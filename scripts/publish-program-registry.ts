@@ -319,7 +319,10 @@ export class RegistryOrigin {
   }
 
   async head(key: string): Promise<Response> {
-    return this.request(key, { method: "HEAD" })
+    return this.request(key, {
+      method: "HEAD",
+      headers: { "accept-encoding": "identity" },
+    })
   }
 
   async getIdentity(
@@ -358,7 +361,7 @@ function assertSignedMetadata(response: Response, object: RegistryObject, method
 
 /**
  * Signed origin readback after every write or idempotent retry.
- * Sends both `GET` with `Accept-Encoding: identity` and `HEAD`, verifying status, exact byte
+ * Sends both `GET` and `HEAD` with `Accept-Encoding: identity`, verifying status, exact byte
  * length, SHA-256, Content-Type, immutable Cache-Control, and `content-encoding === null` on
  * every object (including `application/wasm`, `application/gzip`, and `application/octet-stream`).
  */

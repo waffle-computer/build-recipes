@@ -332,6 +332,31 @@ async function handleMockR2Put(
   return new Response(null, { status: 200 })
 }
 
+function buildMockR2ReadHeaders(
+  entry: StoredR2Entry,
+  acceptEncoding: string | null,
+): Record<string, string> {
+  const baseHeaders: Record<string, string> = {
+    "content-type": entry.contentType,
+    "cache-control": entry.cacheControl,
+    etag: entry.etag,
+  }
+  if (entry.contentEncoding !== null) {
+    return {
+      ...baseHeaders,
+      "content-encoding": entry.contentEncoding,
+      "content-length": String(entry.bytes.byteLength),
+    }
+  }
+  const compressibleText =
+    entry.contentType.startsWith("text/") || entry.contentType === mediaType.json
+  if (compressibleText && acceptEncoding !== "identity") {
+    // Mirror Cloudflare R2 S3 transfer compression when Accept-Encoding: identity is omitted.
+    return { ...baseHeaders, "content-encoding": "gzip" }
+  }
+  return { ...baseHeaders, "content-length": String(entry.bytes.byteLength) }
+}
+
 function createMockR2Origin(
   options: {
     readonly failOnKey?: string
@@ -359,23 +384,17 @@ function createMockR2Origin(
     }
 
     if (request.method === "HEAD" || request.method === "GET") {
+      const acceptEncoding = request.headers.get("accept-encoding")
       readBackHeaders.push({
         key,
         method: request.method,
-        acceptEncoding: request.headers.get("accept-encoding"),
+        acceptEncoding,
       })
       const entry = store.get(key)
       if (!entry) return new Response("Not Found", { status: 404 })
-      const headers: Record<string, string> = {
-        "content-type": entry.contentType,
-        "cache-control": entry.cacheControl,
-        "content-length": String(entry.bytes.byteLength),
-        etag: entry.etag,
-      }
-      if (entry.contentEncoding !== null) headers["content-encoding"] = entry.contentEncoding
       return new Response(request.method === "HEAD" ? null : entry.bytes, {
         status: 200,
-        headers,
+        headers: buildMockR2ReadHeaders(entry, acceptEncoding),
       })
     }
 
@@ -500,17 +519,26 @@ async function runPublishOrderAndRetryChecks(): Promise<void> {
     expect(manifestIdx).toBeLessThan(catalogIdx)
     expect(catalogIdx).toBe(filenames.length - 1)
 
-    // Verify every signed GET readBack used Accept-Encoding: identity.
+    // Verify every signed GET and HEAD readBack used Accept-Encoding: identity.
     const getReads = mockR2.readBackHeaders.filter((item) => item.method === "GET")
+    const headReads = mockR2.readBackHeaders.filter((item) => item.method === "HEAD")
     expect(getReads.length).toBeGreaterThanOrEqual(first.objects.length)
+    expect(headReads.length).toBeGreaterThanOrEqual(first.objects.length)
     expect(getReads.every((item) => item.acceptEncoding === "identity")).toBe(true)
+    expect(headReads.every((item) => item.acceptEncoding === "identity")).toBe(true)
 
-    // Identical retry must return outcome: "identical" for every object.
+    // Identical retry must return outcome: "identical" for every object and send identity on 412 HEAD too.
+    const headCountBeforeRetry = headReads.length
     const retry = await publishRelease(fixture.dir, mockR2.api, {
       expectedCatalogSha256: fixture.catalogSha256,
       fetchImpl: runtimeFetch,
     })
     expect(retry.objects.every((obj) => obj.outcome === uploadOutcome.identical)).toBe(true)
+    const retryHeadReads = mockR2.readBackHeaders
+      .filter((item) => item.method === "HEAD")
+      .slice(headCountBeforeRetry)
+    expect(retryHeadReads.length).toBeGreaterThanOrEqual(retry.objects.length * 2)
+    expect(retryHeadReads.every((item) => item.acceptEncoding === "identity")).toBe(true)
 
     // Conflict on HTTP 412 (different bytes) must fail closed without overwriting.
     const origin = new RegistryOrigin(mockR2.api)
