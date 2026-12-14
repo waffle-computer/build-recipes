@@ -491,6 +491,8 @@ async function createSession(
   }
 }
 
+const THREADED_PROGRAM_PATHS: ReadonlySet<string> = new Set(["/usr/bin/dd", "/usr/bin/rg-threads"])
+
 async function createInstalledSession(
   options: ProgramAcceptanceOptions,
 ): Promise<InstalledSession> {
@@ -514,11 +516,34 @@ async function createInstalledSession(
       },
     })
   }
-  const installation = await installPrograms(runtime, packages, { launcher })
+  const regularPackages: ProgramPackage[] = []
+  const threadedPackages: ProgramPackage[] = []
+  for (const pkg of packages) {
+    const regular = pkg.programs.filter((program) => !THREADED_PROGRAM_PATHS.has(program.path))
+    const threaded = pkg.programs.filter((program) => THREADED_PROGRAM_PATHS.has(program.path))
+    if (regular.length > 0) regularPackages.push({ name: pkg.name, programs: regular })
+    if (threaded.length > 0) {
+      threadedPackages.push({ name: `${pkg.name}-threads`, programs: threaded })
+    }
+  }
+  const regularInstall = await installPrograms(runtime, regularPackages, { launcher })
+  let threadedInstall: ProgramInstallation | undefined
   try {
+    if (threadedPackages.length > 0) {
+      threadedInstall = await installPrograms(runtime, threadedPackages)
+    }
+    const installation: ProgramInstallation = {
+      path: Array.from(new Set(regularInstall.path.concat(threadedInstall?.path ?? []))),
+      executables: regularInstall.executables.concat(threadedInstall?.executables ?? []),
+      dispose: async () => {
+        await threadedInstall?.dispose()
+        await regularInstall.dispose()
+      },
+    }
     return { session: await createSession(runtime, launches, redirectFiles), installation }
   } catch (error) {
-    await installation.dispose()
+    await threadedInstall?.dispose()
+    await regularInstall.dispose()
     throw error
   }
 }
@@ -849,8 +874,14 @@ async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise
   // Threaded dd copies bytes and launches + joins its progress and alarm sibling threads.
   await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n")
   const ddBaseline = captureThreadBaseline(session.runtime)
-  const dd = commandRequest(["dd", "if=dd.in", "of=dd.out", "bs=8"], "/accept-coreutils")
-  expectCommandExit(await session.exec(dd), dd.argv, 0)
+  const ddResult = await session.runtime.run("/usr/bin/dd", ["if=dd.in", "of=dd.out", "bs=8"], {
+    cwd: "/accept-coreutils",
+    env: { PATH, PWD: "/accept-coreutils" },
+  })
+  assert(
+    ddResult.exit?.kind === "exited" && ddResult.exit.code === 0,
+    `Unexpected dd exit: ${JSON.stringify(ddResult.exit)} stderr=${decoder.decode(ddResult.stderr.bytes)}`,
+  )
   const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"))
   assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`)
   assertDepartedSiblingThreads(session.runtime, ddBaseline, EXPECTED_DD_SIBLING_THREADS, "dd")
@@ -885,18 +916,21 @@ async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<v
 
   // Parallel rg-threads must NOT pass --sort (which forces single-threaded execution in ripgrep).
   const rgBaseline = captureThreadBaseline(session.runtime)
-  const rgThreads = commandRequest(
-    ["rg-threads", "-j2", "--no-heading", "waffle-hit"],
-    "/accept-rg",
+  const rgThreadsRes = await session.runtime.run(
+    "/usr/bin/rg-threads",
+    ["-j2", "--no-heading", "-n", "waffle-hit"].concat(dirs),
+    { cwd: "/accept-rg", env: { PATH, PWD: "/accept-rg" } },
   )
-  const rgThreadsRes = await session.exec(rgThreads)
-  expectCommandExit(rgThreadsRes, rgThreads.argv, 0)
   assert(
-    rgThreadsRes.stderr.length === 0,
-    `Unexpected rg-threads stderr: ${decoder.decode(rgThreadsRes.stderr)}`,
+    rgThreadsRes.exit?.kind === "exited" && rgThreadsRes.exit.code === 0,
+    `Unexpected rg-threads exit: ${JSON.stringify(rgThreadsRes.exit)} stderr=${decoder.decode(rgThreadsRes.stderr.bytes)}`,
+  )
+  assert(
+    rgThreadsRes.stderr.bytes.length === 0,
+    `Unexpected rg-threads stderr: ${decoder.decode(rgThreadsRes.stderr.bytes)}`,
   )
   const actualSorted = decoder
-    .decode(rgThreadsRes.stdout)
+    .decode(rgThreadsRes.stdout.bytes)
     .trim()
     .split("\n")
     .filter(Boolean)
