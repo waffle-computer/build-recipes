@@ -18,6 +18,7 @@ export const PYTHON_REQUIRED_ASSETS = [
 export const PYTHON_RETIRED_PAYLOAD_PATTERN = /(?:^|\/)python-(?:files(?:\/|$)|stdlib\.json$)/
 export const PYTHON_CANONICAL_ARGV0 = PYTHON_CONTRACT.argv0
 export const PYTHON_UPSTREAM_ARCHIVE = Object.freeze({
+  url: "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz",
   sha256: "8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
   bytes: 27960396,
   label: "cpython",

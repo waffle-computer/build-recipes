@@ -9,6 +9,7 @@ import { RELEASE_SCHEMA_VERSION } from "../tools/release-schema.ts"
 import {
   buildConsumerViteSite,
   CONSUMER_TRANSPORT,
+  ENCODED_SHA256_MISMATCH_PREFIX,
   evaluateCorruptProbeResult,
   HTTP_ERROR_PREFIX,
   INTEGRITY_ERROR_PREFIX,
@@ -33,7 +34,7 @@ function collectFiles(directory: string): string[] {
 }
 
 describe("program-registry-consumer Vite build and verification", () => {
-  test("verifies catalog SHA-256 before parsing and rejects tampered bytes or schema drift", () => {
+  test("verifies catalog SHA-256 before parsing and rejects tampered bytes or schema drift", async () => {
     const validCatalog = JSON.stringify({
       schema: RELEASE_SCHEMA_VERSION,
       families: [],
@@ -41,69 +42,91 @@ describe("program-registry-consumer Vite build and verification", () => {
     const bytes = new TextEncoder().encode(validCatalog)
     const digest = sha256Hex(bytes)
 
-    const parsed = verifyAndParseCatalogBytes(bytes, digest)
+    const parsed = await verifyAndParseCatalogBytes(bytes, digest)
     expect(parsed.schema).toBe(RELEASE_SCHEMA_VERSION)
 
     // Digest check must fire BEFORE JSON.parse on invalid JSON with wrong digest.
     const invalidJson = new TextEncoder().encode("{not-valid-json")
-    assert.throws(
-      () => verifyAndParseCatalogBytes(invalidJson, digest),
+    await assert.rejects(
+      verifyAndParseCatalogBytes(invalidJson, digest),
       /Catalog SHA-256 mismatch before parse/,
     )
 
     const wrongSchema = new TextEncoder().encode(JSON.stringify({ schema: "wrong/1" }))
-    assert.throws(
-      () => verifyAndParseCatalogBytes(wrongSchema, sha256Hex(wrongSchema)),
+    await assert.rejects(
+      verifyAndParseCatalogBytes(wrongSchema, sha256Hex(wrongSchema)),
       /Unexpected catalog schema/,
     )
   })
 
-  test("verifies raw wasm without Brotli and verifies encoded + decoded gzip companion digests", () => {
+  test("verifies raw wasm without Brotli and verifies encoded + decoded gzip companion digests", async () => {
     const raw = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
     const gzip = new Uint8Array(gzipSync(raw))
     const rawMeta = { bytes: raw.byteLength, sha256: sha256Hex(raw) }
     const gzipMeta = { bytes: gzip.byteLength, sha256: sha256Hex(gzip) }
 
-    expect(verifyProgramPayloadBytes(raw, rawMeta, undefined, CONSUMER_TRANSPORT.RAW)).toEqual(raw)
-    expect(verifyProgramPayloadBytes(gzip, rawMeta, gzipMeta, CONSUMER_TRANSPORT.GZIP)).toEqual(raw)
+    expect(
+      await verifyProgramPayloadBytes(raw, rawMeta, undefined, CONSUMER_TRANSPORT.RAW),
+    ).toEqual(raw)
+    expect(
+      await verifyProgramPayloadBytes(gzip, rawMeta, gzipMeta, CONSUMER_TRANSPORT.GZIP),
+    ).toEqual(raw)
 
-    // Reject raw digest mismatch.
+    // Reject raw digest mismatch with specific encoded SHA-256 mismatch prefix.
     const tamperedRaw = new Uint8Array(raw)
     tamperedRaw[7] = 1
-    assert.throws(
-      () => verifyProgramPayloadBytes(tamperedRaw, rawMeta, undefined, CONSUMER_TRANSPORT.RAW),
-      /Raw wasm SHA-256 mismatch/,
+    await assert.rejects(
+      verifyProgramPayloadBytes(tamperedRaw, rawMeta, undefined, CONSUMER_TRANSPORT.RAW),
+      { message: new RegExp(`^${ENCODED_SHA256_MISMATCH_PREFIX}`) },
     )
 
-    // Reject companion encoded digest mismatch and decoded mismatch.
-    const tamperedGzip = new Uint8Array(gzipSync(tamperedRaw))
-    assert.throws(
-      () => verifyProgramPayloadBytes(tamperedGzip, rawMeta, gzipMeta, CONSUMER_TRANSPORT.GZIP),
-      /Gzip companion/,
+    // Flipping the gzip trailer must fail encoded SHA-256 check BEFORE decompression.
+    const flippedGzip = new Uint8Array(gzip)
+    flippedGzip[flippedGzip.byteLength - 1] =
+      (flippedGzip[flippedGzip.byteLength - 1]! ^ 0xff) & 0xff
+    await assert.rejects(
+      verifyProgramPayloadBytes(flippedGzip, rawMeta, gzipMeta, CONSUMER_TRANSPORT.GZIP),
+      { message: new RegExp(`^${ENCODED_SHA256_MISMATCH_PREFIX}`) },
     )
+
+    // Forged encoded metadata pointing to tampered gzip must still fail decoded SHA-256 check.
+    const tamperedGzip = new Uint8Array(gzipSync(tamperedRaw))
     const forgedGzipMeta = { bytes: tamperedGzip.byteLength, sha256: sha256Hex(tamperedGzip) }
-    assert.throws(
-      () =>
-        verifyProgramPayloadBytes(tamperedGzip, rawMeta, forgedGzipMeta, CONSUMER_TRANSPORT.GZIP),
-      /Decoded wasm SHA-256 mismatch/,
+    await assert.rejects(
+      verifyProgramPayloadBytes(tamperedGzip, rawMeta, forgedGzipMeta, CONSUMER_TRANSPORT.GZIP),
+      /Decoded SHA-256 mismatch/,
     )
   })
 
-  test("readResponseBytesBounded cancels and rejects an oversized chunked stream without waiting for EOF", async () => {
-    let cancelled = false
-    let emittedChunks = 0
+  test("readResponseBytesBounded cancels the underlying stream and rejects oversized chunked responses without EOF", async () => {
+    let streamCancelled = false
+    let pulls = 0
+    const directStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1
+        controller.enqueue(new Uint8Array(4096))
+      },
+      cancel() {
+        streamCancelled = true
+      },
+    })
+    await assert.rejects(
+      readResponseBytesBounded(new Response(directStream), 8192, "direct-stream"),
+      /INTEGRITY_MISMATCH: direct-stream exceeds byte limit 8192/,
+    )
+    expect(pulls).toBe(3)
+    expect(streamCancelled).toBe(true)
+
+    let serverChunks = 0
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       fetch() {
         const stream = new ReadableStream<Uint8Array>({
           pull(controller) {
-            emittedChunks += 1
+            serverChunks += 1
             controller.enqueue(new Uint8Array(4096))
             // Intentionally never close the stream after emitting overflow bytes.
-          },
-          cancel() {
-            cancelled = true
           },
         })
         return new Response(stream, {
@@ -118,22 +141,20 @@ describe("program-registry-consumer Vite build and verification", () => {
         readResponseBytesBounded(response, 8192, "never-ending"),
         /INTEGRITY_MISMATCH: never-ending exceeds byte limit 8192/,
       )
-      expect(emittedChunks).toBeGreaterThanOrEqual(3)
-      // Give the local server a brief tick to observe client cancellation if still propagating.
-      await new Promise((resolveTick) => setTimeout(resolveTick, 25))
-      expect(typeof cancelled).toBe("boolean")
+      expect(serverChunks).toBeGreaterThanOrEqual(3)
     } finally {
       await server.stop(true)
     }
   })
 
-  test("qualifyConsumer rejects an absent or empty failureUrl before launching", async () => {
+  test("qualifyConsumer rejects an absent or empty failureUrl or httpErrorUrl before launching", async () => {
     await assert.rejects(
       qualifyConsumer({
         engine: "chromium",
         catalogUrl: "http://127.0.0.1:1/catalog.json",
         catalogSha256: "0".repeat(64),
         failureUrl: "",
+        httpErrorUrl: "http://127.0.0.1:1/missing.wasm",
         command: {
           family: "awk",
           programId: "awk",
@@ -145,15 +166,38 @@ describe("program-registry-consumer Vite build and verification", () => {
       }),
       /requires a non-empty failureUrl/,
     )
+    await assert.rejects(
+      qualifyConsumer({
+        engine: "chromium",
+        catalogUrl: "http://127.0.0.1:1/catalog.json",
+        catalogSha256: "0".repeat(64),
+        failureUrl: "http://127.0.0.1:1/corrupt.wasm",
+        httpErrorUrl: "",
+        command: {
+          family: "awk",
+          programId: "awk",
+          path: "/usr/bin/awk",
+          argv: [],
+          expectedStatus: 0,
+          expectedStdout: "",
+        },
+      }),
+      /requires a non-empty httpErrorUrl/,
+    )
   })
 
-  test("evaluateCorruptProbeResult rejects HTTP errors and accepts only integrity failures with start-failed", () => {
+  test("evaluateCorruptProbeResult requires encoded SHA-256 mismatch and rejects generic or HTTP errors", () => {
+    expect(
+      evaluateCorruptProbeResult(`${ENCODED_SHA256_MISMATCH_PREFIX} dead != beef`, "start-failed")
+        .rejected,
+    ).toBe(true)
+    // Generic decompression failure must NOT satisfy the encoded SHA-256 check on same-length fixtures.
     expect(
       evaluateCorruptProbeResult(
-        `${INTEGRITY_ERROR_PREFIX} Encoded SHA-256 mismatch`,
+        `${INTEGRITY_ERROR_PREFIX} Gzip decompression failed: bad crc`,
         "start-failed",
       ).rejected,
-    ).toBe(true)
+    ).toBe(false)
     expect(
       evaluateCorruptProbeResult(
         `${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP 404`,
@@ -168,12 +212,12 @@ describe("program-registry-consumer Vite build and verification", () => {
     ).toBe(false)
     expect(evaluateCorruptProbeResult("", "start-failed").rejected).toBe(false)
     expect(
-      evaluateCorruptProbeResult(`${INTEGRITY_ERROR_PREFIX} Encoded SHA-256 mismatch`, "exited")
+      evaluateCorruptProbeResult(`${ENCODED_SHA256_MISMATCH_PREFIX} dead != beef`, "exited")
         .rejected,
     ).toBe(false)
   })
 
-  test("builds with waffle() from @waffle-os/runtime/vite and public worker exports only", async () => {
+  test("builds with waffle() from @waffle-os/runtime/vite and bundles the shared consumer client", async () => {
     const scratch = mkdtempSync(resolve(tmpdir(), "waffle-consumer-vite-"))
     try {
       const outDir = await buildConsumerViteSite(scratch)
@@ -186,12 +230,14 @@ describe("program-registry-consumer Vite build and verification", () => {
       expect(source).toContain("@waffle-os/runtime/workers/preview1")
       expect(source).toContain("@waffle-os/runtime/workers/notification")
       expect(source).toContain("@waffle-os/runtime/workers/process-owner")
-      expect(source).toContain("readResponseBytesBounded")
-      expect(source).toContain(INTEGRITY_ERROR_PREFIX)
-      expect(source).toContain(HTTP_ERROR_PREFIX)
+      expect(source).toContain("program-registry-consumer-client.ts")
       expect(source).not.toContain("response.arrayBuffer()")
       expect(source).not.toContain("browser/worker/support")
       expect(source).not.toContain("@waffle-os/python/archive")
+
+      const bundledJs = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n")
+      expect(bundledJs).toContain(ENCODED_SHA256_MISMATCH_PREFIX)
+      expect(bundledJs).toContain(HTTP_ERROR_PREFIX)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

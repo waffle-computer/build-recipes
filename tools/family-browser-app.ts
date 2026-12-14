@@ -256,6 +256,12 @@ async function verifyPythonDisposalCleanup(
   pythonPayload: ReturnType<typeof createPythonPayload>,
   borrowed: BrowserBorrowedStdlibMember,
 ): Promise<void> {
+  const presentBeforeDispose = await runtime.filesystem.lookup(OWNED_PYTHON_PROBE_PATH)
+  if (presentBeforeDispose === undefined) {
+    throw new Error(
+      `Owned stdlib file ${OWNED_PYTHON_PROBE_PATH} was missing before Python payload disposal`,
+    )
+  }
   const expectedBorrowedBytes = decodeBase64(borrowed.contentBase64)
   await pythonPayload.dispose()
   const removed = await runtime.filesystem.lookup(OWNED_PYTHON_PROBE_PATH)

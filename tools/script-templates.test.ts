@@ -93,7 +93,7 @@ describe("scriptTemplates pin verification and embedded SPDX markers", () => {
         /is pinned as a script template at sha256/,
       )
 
-      // 2. Placeholder inside a comment
+      // 2. Placeholder inside a comment (line comment and inside template literal expression)
       const commentTemplate = new TextEncoder().encode("// {{FLAMEGRAPH_DATA}}\nconst x = 1;\n")
       writeScriptTemplateRecipe(scratch, {
         path: `${archivePath}!/${memberPath}`,
@@ -112,6 +112,54 @@ describe("scriptTemplates pin verification and embedded SPDX markers", () => {
           }),
         /has a template placeholder inside a comment/,
       )
+
+      const templateExprComment = new TextEncoder().encode(
+        "const x = `${/* {{FLAMEGRAPH_DATA}} */ 1}`;\n",
+      )
+      writeScriptTemplateRecipe(scratch, {
+        path: `${archivePath}!/${memberPath}`,
+        sha256: sha256Hex(templateExprComment),
+        substitutions: [{ placeholder: "{{FLAMEGRAPH_DATA}}", replacement: "null" }],
+      })
+      assert.throws(
+        () =>
+          verifyAdmittedScriptTemplates({
+            packageRoot: scratch,
+            declaredFiles: [archivePath],
+            family: "python",
+            archiveMembersByArchive: new Map([
+              [archivePath, new Map([[memberPath, templateExprComment]])],
+            ]),
+          }),
+        /has a template placeholder inside a comment/,
+      )
+
+      // 2b. SPDX marker inside a template literal expression comment must be extracted.
+      const templateExprSpdx = new TextEncoder().encode(
+        "const x = `${/* SPDX-License-Identifier: MIT */ 1}`;\n",
+      )
+      writeFileSync(
+        join(scratch, "package-artifacts.json"),
+        '{"files":["dist/python-stdlib.tgz"]}\n',
+      )
+      const extracted = verifyAdmittedScriptTemplates({
+        packageRoot: scratch,
+        declaredFiles: [archivePath],
+        family: "python",
+        archiveMembersByArchive: new Map([
+          [archivePath, new Map([[memberPath, templateExprSpdx]])],
+        ]),
+      })
+      expect(extracted.embeddedLicenseMarkers).toEqual([
+        { path: `${archivePath}!/${memberPath}`, expression: "MIT" },
+      ])
+
+      // Restore pin before checking missing member
+      writeScriptTemplateRecipe(scratch, {
+        path: `${archivePath}!/${memberPath}`,
+        sha256: sha256Hex(commentTemplate),
+        substitutions: [{ placeholder: "{{FLAMEGRAPH_DATA}}", replacement: "null" }],
+      })
 
       // 3. Missing member in archive
       assert.throws(

@@ -1,6 +1,8 @@
 # Build the Python assets
 
-Run `node scripts/build-python.ts` (or `bun scripts/build-family.ts python`) with Node 26+, Python
+Run `node scripts/build-python.ts` (or `bun scripts/build-family.ts python` with
+`WAFFLE_UPSTREAM_ARCHIVE_DIR` populated via
+`bun scripts/download-upstream-archives.ts python --out-dir <dir>`) with Node 26+, Python
 3.13+, a native C compiler, make, and wasi-sdk 34.0 on `PATH`. Set `WASI_SDK_PATH` to the SDK
 directory and `WASM_OPT` to the pinned Binaryen `wasm-opt` executable. The build limits CPython's
 official helper to two make jobs via `-X cpu_count=2`, uses CPython's `Platforms/WASI` stages
@@ -32,9 +34,10 @@ wrappers.
 
 `bun run test:node` qualifies the staged raw objects under Node against the installed
 `@waffle-os/runtime` package. `bun run test:network` runs the socket and DNS cases under Bun using
-self-contained host UDP fixtures. `scripts/qualify-browser.ts --families python` qualifies the
-admitted family bundle across Chromium, Firefox, and WebKit with lazy stdlib hydration, disposal
-cleanup, and in-page DNS and UDP egress fixtures.
+self-contained host UDP fixtures.
+`bun scripts/qualify-browser.ts --engine <chromium|firefox|webkit> --bundles-dir <dir> --families python`
+qualifies the admitted family bundle across Chromium, Firefox, and WebKit (once per `--engine`)
+with lazy stdlib hydration, disposal cleanup, and in-page DNS and UDP egress fixtures.
 
 To requalify an existing producer artifact against the currently locked `@waffle-os/runtime`, run
 `node scripts/build-python.ts --qualify /absolute/artifact --output /absolute/evidence.json`. This

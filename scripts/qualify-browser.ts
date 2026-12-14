@@ -183,7 +183,7 @@ const CONSUMER_PROBE_BY_FAMILY: Readonly<Record<CanonicalFamily, ConsumerCommand
     family: FAMILY.FINDUTILS,
     programId: "find",
     path: "/usr/bin/find",
-    argv: ["/"],
+    argv: ["/", "-maxdepth", "0"],
     expectedStatus: 0,
     expectedStdout: "/\n",
   },
@@ -381,6 +381,7 @@ async function runViteConsumerQualification(
       transport: CONSUMER_TRANSPORT.RAW,
       command,
       failureUrl: `${origin}/assets/corrupt-raw.wasm`,
+      httpErrorUrl: `${origin}/assets/http-error-404.wasm`,
     })
     const gzip = await qualifyConsumer({
       engine,
@@ -389,6 +390,7 @@ async function runViteConsumerQualification(
       transport: CONSUMER_TRANSPORT.GZIP,
       command,
       failureUrl: `${origin}/assets/corrupt-gzip.wasm.gz`,
+      httpErrorUrl: `${origin}/assets/http-error-404.wasm.gz`,
     })
     return { raw, gzip }
   } finally {
@@ -472,6 +474,8 @@ async function main(): Promise<void> {
         fetchedUrls: consumerQualification.raw.fetchedUrls,
         failureRejected: consumerQualification.raw.failureRejected,
         failureMessage: consumerQualification.raw.failureMessage,
+        httpErrorRejectedAsIntegrity: consumerQualification.raw.httpErrorRejectedAsIntegrity,
+        httpErrorMessage: consumerQualification.raw.httpErrorMessage,
         disposed: consumerQualification.raw.disposed,
       },
       gzip: {
@@ -479,6 +483,8 @@ async function main(): Promise<void> {
         fetchedUrls: consumerQualification.gzip.fetchedUrls,
         failureRejected: consumerQualification.gzip.failureRejected,
         failureMessage: consumerQualification.gzip.failureMessage,
+        httpErrorRejectedAsIntegrity: consumerQualification.gzip.httpErrorRejectedAsIntegrity,
+        httpErrorMessage: consumerQualification.gzip.httpErrorMessage,
         disposed: consumerQualification.gzip.disposed,
       },
     },

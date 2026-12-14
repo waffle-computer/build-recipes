@@ -2,11 +2,12 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { basename, posix, resolve, sep } from "node:path"
-import { Script } from "node:vm"
+import { parseSync } from "oxc-parser"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "./program-spdx.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
 const SCRIPT_FILE_PATTERN = /\.[cm]?[jt]sx?$/
+const COMMONJS_FILE_PATTERN = /\.c[jt]s$/
 const SHA256_HEX = /^[0-9a-f]{64}$/
 const TEMPLATE_PLACEHOLDER = /^\{\{[A-Z][A-Z0-9_]*\}\}$/
 const TEMPLATE_REPLACEMENT = "null"
@@ -95,6 +96,29 @@ function parseTemplatePin(item: unknown, family: string): ScriptTemplatePin {
   return { path, sha256, placeholders }
 }
 
+function normalizeTemplatePinPath(
+  rawPath: string,
+  declaredFiles: readonly string[],
+  family: string,
+  flatPublicArchiveMode: boolean,
+): string {
+  if (!rawPath.includes(ARCHIVE_QUALIFIER)) return rawPath
+  const [archiveRel, memberRel] = rawPath.split(ARCHIVE_QUALIFIER) as [string, string]
+  const flatArchive = basename(archiveRel)
+  if (
+    flatPublicArchiveMode &&
+    !declaredFiles.includes(archiveRel) &&
+    declaredFiles.includes(flatArchive)
+  ) {
+    return `${flatArchive}${ARCHIVE_QUALIFIER}${memberRel}`
+  }
+  assert.ok(
+    declaredFiles.includes(archiveRel),
+    `${family}: scriptTemplates archive "${archiveRel}" is not declared in files`,
+  )
+  return rawPath
+}
+
 /** Read and validate `scriptTemplates` pins from `package-artifacts.json` under `recipeRoot`. */
 export function readScriptTemplatePins(
   recipeRoot: string,
@@ -111,23 +135,12 @@ export function readScriptTemplatePins(
   const pins: ScriptTemplatePin[] = []
   for (const item of parsed.scriptTemplates) {
     const rawPin = parseTemplatePin(item, family)
-    let normalizedPath = rawPin.path
-    if (rawPin.path.includes(ARCHIVE_QUALIFIER)) {
-      const [archiveRel, memberRel] = rawPin.path.split(ARCHIVE_QUALIFIER) as [string, string]
-      const flatArchive = basename(archiveRel)
-      if (
-        flatPublicArchiveMode &&
-        !declaredFiles.includes(archiveRel) &&
-        declaredFiles.includes(flatArchive)
-      ) {
-        normalizedPath = `${flatArchive}${ARCHIVE_QUALIFIER}${memberRel}`
-      } else {
-        assert.ok(
-          declaredFiles.includes(archiveRel),
-          `${family}: scriptTemplates archive "${archiveRel}" is not declared in files`,
-        )
-      }
-    }
+    const normalizedPath = normalizeTemplatePinPath(
+      rawPin.path,
+      declaredFiles,
+      family,
+      flatPublicArchiveMode,
+    )
     assert.ok(
       !seenPaths.has(normalizedPath),
       `${family}: duplicate script template ${normalizedPath}`,
@@ -138,63 +151,46 @@ export function readScriptTemplatePins(
   return pins
 }
 
-function assertValidJavaScriptSyntax(path: string, text: string): void {
-  try {
-    if (typeof Bun !== "undefined") {
-      const transpiler = new Bun.Transpiler({ loader: "js" })
-      transpiler.transformSync(text)
-      return
-    }
-    new Script(text, { filename: path })
-  } catch (error) {
+/**
+ * Parse a JS/TS script using `oxc-parser` and return parser-extracted comment bodies,
+ * including comments nested inside template literal expressions. Rejects unparseable scripts.
+ */
+function parseScriptComments(path: string, text: string): string[] {
+  const logicalFilename = path.includes(ARCHIVE_QUALIFIER)
+    ? basename(path.split(ARCHIVE_QUALIFIER)[1]!)
+    : basename(path)
+  const sourceType = COMMONJS_FILE_PATTERN.test(logicalFilename) ? "commonjs" : "module"
+  const parsed = parseSync(logicalFilename, text, { sourceType })
+  const error = parsed.errors.find((item) => item.severity === "Error")
+  if (error) {
     throw new Error(
-      `${path} does not parse, so its license comments cannot be read: ${error instanceof Error ? error.message : String(error)}`,
-      { cause: error },
+      `${path} does not parse, so its license comments cannot be read: ${error.message}`,
     )
   }
+  return parsed.comments.map((comment) => comment.value)
 }
 
-function skipQuotedLiteral(text: string, start: number, quote: string): number {
-  let index = start + 1
-  while (index < text.length) {
-    const ch = text[index]!
-    if (ch === "\\") {
-      index += 2
-      continue
-    }
-    if (ch === quote) return index + 1
-    index += 1
+function extractSpdxMarkersFromSingleComment(
+  path: string,
+  comment: string,
+  markers: EmbeddedLicenseMarker[],
+): void {
+  for (const match of comment.matchAll(SPDX_TAG_PATTERN)) {
+    const value = match[1]!.trim()
+    assert.ok(value.length > 0, `${path} declares an empty SPDX-License-Identifier`)
+    const evaluation = evaluateSpdxExpression(value, LICENSE_POLICY.COPYLEFT_OPT_IN, path)
+    markers.push({ path, expression: evaluation.effectiveSpdx })
   }
-  return text.length
-}
-
-function scanJsComments(text: string): string[] {
-  const comments: string[] = []
-  let index = 0
-  while (index < text.length) {
-    const ch = text[index]!
-    const next = text[index + 1]
-    if (ch === "'" || ch === '"' || ch === "`") {
-      index = skipQuotedLiteral(text, index, ch)
-      continue
+  for (const match of comment.matchAll(LICENSE_TAG_PATTERN)) {
+    const candidate = match[1]!.trim()
+    if (!candidate) continue
+    try {
+      const evaluation = evaluateSpdxExpression(candidate, LICENSE_POLICY.COPYLEFT_OPT_IN, path)
+      markers.push({ path, expression: evaluation.effectiveSpdx })
+    } catch {
+      // Non-SPDX prose notice like "@license React v17" is ignored, matching upstream convention.
     }
-    if (ch === "/" && next === "/") {
-      const end = text.indexOf("\n", index + 2)
-      const sliceEnd = end === -1 ? text.length : end
-      comments.push(text.slice(index + 2, sliceEnd))
-      index = sliceEnd
-      continue
-    }
-    if (ch === "/" && next === "*") {
-      const end = text.indexOf("*/", index + 2)
-      const sliceEnd = end === -1 ? text.length : end
-      comments.push(text.slice(index + 2, sliceEnd))
-      index = end === -1 ? text.length : end + 2
-      continue
-    }
-    index += 1
   }
-  return comments
 }
 
 function extractSpdxMarkersFromComments(
@@ -203,22 +199,7 @@ function extractSpdxMarkersFromComments(
 ): EmbeddedLicenseMarker[] {
   const markers: EmbeddedLicenseMarker[] = []
   for (const comment of comments) {
-    for (const match of comment.matchAll(SPDX_TAG_PATTERN)) {
-      const value = match[1]!.trim()
-      assert.ok(value.length > 0, `${path} declares an empty SPDX-License-Identifier`)
-      const evaluation = evaluateSpdxExpression(value, LICENSE_POLICY.COPYLEFT_OPT_IN, path)
-      markers.push({ path, expression: evaluation.effectiveSpdx })
-    }
-    for (const match of comment.matchAll(LICENSE_TAG_PATTERN)) {
-      const candidate = match[1]!.trim()
-      if (!candidate) continue
-      try {
-        const evaluation = evaluateSpdxExpression(candidate, LICENSE_POLICY.COPYLEFT_OPT_IN, path)
-        markers.push({ path, expression: evaluation.effectiveSpdx })
-      } catch {
-        // Non-SPDX prose notice like "@license React v17" is ignored, matching upstream convention.
-      }
-    }
+    extractSpdxMarkersFromSingleComment(path, comment, markers)
   }
   return markers
 }
@@ -242,12 +223,8 @@ function verifySingleScriptTemplate(
       (current, placeholder) => current.replaceAll(placeholder, replacement),
       text,
     )
-  const filledNull = fill(TEMPLATE_REPLACEMENT)
-  const filledProbe = fill(TEMPLATE_PROBE)
-  assertValidJavaScriptSyntax(pin.path, filledNull)
-  assertValidJavaScriptSyntax(pin.path, filledProbe)
-  const commentsNull = scanJsComments(filledNull)
-  const commentsProbe = scanJsComments(filledProbe)
+  const commentsNull = parseScriptComments(pin.path, fill(TEMPLATE_REPLACEMENT))
+  const commentsProbe = parseScriptComments(pin.path, fill(TEMPLATE_PROBE))
   assert.deepEqual(
     commentsProbe,
     commentsNull,
@@ -269,6 +246,46 @@ function readUnarchivedScriptBytes(packageRoot: string, relPath: string): Uint8A
   const stat = lstatSync(fullPath)
   assert.ok(stat.isFile(), `Script template must be a regular file: ${relPath}`)
   return readFileSync(fullPath)
+}
+
+function inspectArchiveMemberScript(
+  fullLogicalPath: string,
+  memberBytes: Uint8Array,
+  pinByPath: ReadonlyMap<string, ScriptTemplatePin>,
+  state: {
+    readonly seenArchivePaths: Set<string>
+    readonly verifiedTemplates: VerifiedScriptTemplate[]
+    readonly embeddedLicenseMarkers: EmbeddedLicenseMarker[]
+  },
+): void {
+  const pin = pinByPath.get(fullLogicalPath)
+  if (pin) {
+    state.seenArchivePaths.add(fullLogicalPath)
+    const verified = verifySingleScriptTemplate(pin, memberBytes)
+    state.verifiedTemplates.push(verified)
+    state.embeddedLicenseMarkers.push(...verified.markers)
+    return
+  }
+  const text = Buffer.from(memberBytes).toString("utf8")
+  const comments = parseScriptComments(fullLogicalPath, text)
+  state.embeddedLicenseMarkers.push(...extractSpdxMarkersFromComments(fullLogicalPath, comments))
+}
+
+function inspectArchiveScripts(
+  archiveRel: string,
+  members: ReadonlyMap<string, Uint8Array>,
+  pinByPath: ReadonlyMap<string, ScriptTemplatePin>,
+  state: {
+    readonly seenArchivePaths: Set<string>
+    readonly verifiedTemplates: VerifiedScriptTemplate[]
+    readonly embeddedLicenseMarkers: EmbeddedLicenseMarker[]
+  },
+): void {
+  for (const [memberPath, memberBytes] of members) {
+    if (!SCRIPT_FILE_PATTERN.test(memberPath)) continue
+    const fullLogicalPath = `${archiveRel}${ARCHIVE_QUALIFIER}${memberPath}`
+    inspectArchiveMemberScript(fullLogicalPath, memberBytes, pinByPath, state)
+  }
 }
 
 /**
@@ -296,41 +313,30 @@ export function verifyAdmittedScriptTemplates(options: {
     flatPublicArchiveMode,
   )
   const pinByPath = new Map(pins.map((pin) => [pin.path, pin]))
-  const verifiedTemplates: VerifiedScriptTemplate[] = []
-  const embeddedLicenseMarkers: EmbeddedLicenseMarker[] = []
-  const seenArchivePaths = new Set<string>()
+  const state = {
+    seenArchivePaths: new Set<string>(),
+    verifiedTemplates: [] as VerifiedScriptTemplate[],
+    embeddedLicenseMarkers: [] as EmbeddedLicenseMarker[],
+  }
 
   for (const [archiveRel, members] of options.archiveMembersByArchive ?? []) {
-    for (const [memberPath, memberBytes] of members) {
-      if (!SCRIPT_FILE_PATTERN.test(memberPath)) continue
-      const fullLogicalPath = `${archiveRel}${ARCHIVE_QUALIFIER}${memberPath}`
-      const pin = pinByPath.get(fullLogicalPath)
-      if (pin) {
-        seenArchivePaths.add(fullLogicalPath)
-        const verified = verifySingleScriptTemplate(pin, memberBytes)
-        verifiedTemplates.push(verified)
-        embeddedLicenseMarkers.push(...verified.markers)
-        continue
-      }
-      const text = Buffer.from(memberBytes).toString("utf8")
-      assertValidJavaScriptSyntax(fullLogicalPath, text)
-      embeddedLicenseMarkers.push(
-        ...extractSpdxMarkersFromComments(fullLogicalPath, scanJsComments(text)),
-      )
-    }
+    inspectArchiveScripts(archiveRel, members, pinByPath, state)
   }
 
   for (const pin of pins) {
-    if (seenArchivePaths.has(pin.path)) continue
+    if (state.seenArchivePaths.has(pin.path)) continue
     assert.ok(
       !pin.path.includes(ARCHIVE_QUALIFIER),
       `Pinned script template not found in admitted archive: ${pin.path}`,
     )
     const bytes = readUnarchivedScriptBytes(options.packageRoot, pin.path)
     const verified = verifySingleScriptTemplate(pin, bytes)
-    verifiedTemplates.push(verified)
-    embeddedLicenseMarkers.push(...verified.markers)
+    state.verifiedTemplates.push(verified)
+    state.embeddedLicenseMarkers.push(...verified.markers)
   }
 
-  return { verifiedTemplates, embeddedLicenseMarkers }
+  return {
+    verifiedTemplates: state.verifiedTemplates,
+    embeddedLicenseMarkers: state.embeddedLicenseMarkers,
+  }
 }

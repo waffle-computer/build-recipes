@@ -14,6 +14,7 @@ import {
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/python-descriptor.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { CPYTHON, PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
 
@@ -22,9 +23,9 @@ export const pythonSource = Object.freeze({
   revision: CPYTHON,
   tag: "v3.15.2",
   tagObject: "a4ed3466611d5941876ff91610601eb29543a5ff",
-  archiveUrl: "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz",
-  archiveSha256: "8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
-  archiveBytes: 27960396,
+  archiveUrl: PYTHON_UPSTREAM_ARCHIVE.url,
+  archiveSha256: PYTHON_UPSTREAM_ARCHIVE.sha256,
+  archiveBytes: PYTHON_UPSTREAM_ARCHIVE.bytes,
   argv0: PYTHON_ARGV0,
 })
 
@@ -119,11 +120,7 @@ export function verifyPythonSource(root: string, source: string): void {
 export async function readOrDownloadPythonArchive(): Promise<Uint8Array> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    return readPinnedUpstreamArchive(archiveDir, {
-      sha256: pythonSource.archiveSha256,
-      bytes: pythonSource.archiveBytes,
-      label: "cpython",
-    })
+    return readPinnedUpstreamArchive(archiveDir, PYTHON_UPSTREAM_ARCHIVE)
   }
   const response = await fetch(pythonSource.archiveUrl)
   assert.ok(response.ok, `CPython download failed: ${response.status}`)
@@ -146,11 +143,7 @@ export async function ensurePreparedPythonSource(packageRoot: string): Promise<s
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   const verifiedOfflineArchive =
     archiveDir !== undefined
-      ? readPinnedUpstreamArchive(archiveDir, {
-          sha256: pythonSource.archiveSha256,
-          bytes: pythonSource.archiveBytes,
-          label: "cpython",
-        })
+      ? readPinnedUpstreamArchive(archiveDir, PYTHON_UPSTREAM_ARCHIVE)
       : undefined
   const target = preparedPythonSourceDir(packageRoot)
   const receiptPath = resolve(target, SOURCE_RECEIPT_FILE)

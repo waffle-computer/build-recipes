@@ -136,7 +136,7 @@ const sharedBaseInputs: readonly string[] = [
   ".github/actions/setup-tools",
   ".github/actions/wasi-libc-cache",
   "scripts/build-family.ts",
-  "tools/family-offline-proof.ts",
+  "tools/offline",
   "tools/linked-artifacts.ts",
   "tools/linked-imports.ts",
   "tools/program-admission.ts",

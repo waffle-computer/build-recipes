@@ -34,7 +34,7 @@ import {
   type FamilyBundleProgramRecord,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
-import { verifyFamilyOfflineProof } from "../tools/family-offline-proof.ts"
+import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
   deriveUpstreamsFromSourceLock,
   FAMILY_LICENSE_METADATA,
@@ -946,6 +946,10 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       extraEvidenceFiles: ["dist/tar.sizes.json", "dist/tar.source.json"],
     },
   }
+}
+
+export function rawRoutesForFamily(family: OnboardedFamily): readonly RawRouteCheck[] {
+  return buildFamilySpecs()[family].rawRoutes
 }
 
 function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
