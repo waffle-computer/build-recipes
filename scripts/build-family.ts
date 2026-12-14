@@ -944,7 +944,7 @@ function publicFilenameForAdmittedFile(family: OnboardedFamily, base: string): s
 
 export function cargoGraphsForFamily(family: OnboardedFamily): readonly CargoGraphInput[] {
   if (family === FAMILY.SED) {
-    return [{ manifestRoot: REPO_ROOT, roots: ["shell-sed"], targets: [wasiTarget] }]
+    return [{ manifestRoot: pkgDir("sed"), roots: ["shell-sed"], targets: [wasiTarget] }]
   }
   if (family === FAMILY.FINDUTILS) {
     return [{ manifestRoot: REPO_ROOT, roots: ["waffle-findutils-source"], targets: [wasiTarget] }]
@@ -1064,7 +1064,20 @@ function hasNonEmptyDirectory(directory: string): boolean {
 
 function prepareOfflineSourcesForRestore(family: OnboardedFamily): void {
   const cleanEnv = stripTokens(process.env)
-  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS || family === FAMILY.SED) {
+  if (family === FAMILY.SED) {
+    const sedRoot = pkgDir("sed")
+    execFileSync(
+      "cargo",
+      ["fetch", "--locked", "--manifest-path", resolve(sedRoot, "Cargo.toml")],
+      {
+        cwd: sedRoot,
+        env: cleanEnv,
+        stdio: "inherit",
+      },
+    )
+    return
+  }
+  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS) {
     execFileSync(
       "cargo",
       ["fetch", "--locked", "--manifest-path", resolve(REPO_ROOT, "Cargo.toml")],
@@ -1078,6 +1091,14 @@ function prepareOfflineSourcesForRestore(family: OnboardedFamily): void {
   if (family === FAMILY.COREUTILS) {
     prepareChecksumSource()
     prepareUtilitiesSource()
+    const coreutilsRoot = pkgDir("coreutils")
+    for (const rel of ["crates/checksums/Cargo.toml", "crates/utilities/Cargo.toml"]) {
+      execFileSync("cargo", ["fetch", "--locked", "--manifest-path", resolve(coreutilsRoot, rel)], {
+        cwd: coreutilsRoot,
+        env: cleanEnv,
+        stdio: "inherit",
+      })
+    }
     return
   }
   if (family === FAMILY.RIPGREP) {
