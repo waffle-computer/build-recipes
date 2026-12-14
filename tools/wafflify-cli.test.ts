@@ -376,23 +376,26 @@ async function assertObservableAtomicOverlap(cacheDir: string, scratch: string):
   const readyOne = join(scratch, "writer-1.ready")
   const readyTwo = join(scratch, "writer-2.ready")
   const releaseFile = join(scratch, "release.flag")
-
-  const writerOne = spawnCoordinatedCacheWriter(
-    cacheDir,
-    "overlap.bin",
-    "complete-payload-alpha",
-    readyOne,
-    releaseFile,
-  )
-  const writerTwo = spawnCoordinatedCacheWriter(
-    cacheDir,
-    "overlap.bin",
-    "complete-payload-beta",
-    readyTwo,
-    releaseFile,
-  )
+  const writers: CoordinatedWriterHandle[] = []
 
   try {
+    const writerOne = spawnCoordinatedCacheWriter(
+      cacheDir,
+      "overlap.bin",
+      "complete-payload-alpha",
+      readyOne,
+      releaseFile,
+    )
+    writers.push(writerOne)
+    const writerTwo = spawnCoordinatedCacheWriter(
+      cacheDir,
+      "overlap.bin",
+      "complete-payload-beta",
+      readyTwo,
+      releaseFile,
+    )
+    writers.push(writerTwo)
+
     await waitForFileExists(readyOne, 5_000)
     await waitForFileExists(readyTwo, 5_000)
     const tempOne = readFileSync(readyOne, "utf8").trim()
@@ -409,7 +412,7 @@ async function assertObservableAtomicOverlap(cacheDir: string, scratch: string):
     expect(["complete-payload-alpha", "complete-payload-beta"]).toContain(finalContent)
     expect(readdirSync(cacheDir).filter((file) => file.endsWith(".tmp"))).toEqual([])
   } finally {
-    await releaseAndAwaitWriters(releaseFile, [writerOne, writerTwo])
+    await releaseAndAwaitWriters(releaseFile, writers)
   }
 }
 
@@ -428,6 +431,8 @@ async function assertIncompleteTeardownSettlesWithoutClose(scratch: string): Pro
         },
       }),
     ).rejects.toThrow(/timed out[\s\S]*incomplete process-group teardown/)
+    expect(leakedPgid).toBeDefined()
+    expect(isPidAlive(leakedPgid!)).toBe(true)
   } finally {
     if (leakedPgid !== undefined) killProcessGroup(leakedPgid, "SIGKILL")
   }
