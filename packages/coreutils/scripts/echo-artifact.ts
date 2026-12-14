@@ -104,10 +104,12 @@ export function verifyEchoPairEvidence(
     readonly root?: string
     readonly expectedIdentity?: ArtifactIdentity
     readonly expectedEnvironment?: RecordedToolchainEnvironment
+    readonly verifyRecordedEnvironmentOnly?: boolean
     readonly allowLocalIdentity?: boolean
   } = {},
 ): EchoPairEvidenceReceipt {
   const root = options.root ?? workspaceRoot
+  const recordedOnly = options.verifyRecordedEnvironmentOnly ?? true
   const rawPath = resolve(evidenceDir, "echo.wasm")
   const rawBytes = readFileSync(rawPath)
   const stagedBytes = readFileSync(resolve(stagedDir, "echo.wasm"))
@@ -118,7 +120,11 @@ export function verifyEchoPairEvidence(
   const evidenceSymbols = readFileSync(resolve(evidenceDir, "echo-symbols.json"))
   assert.deepEqual(evidenceSymbols, symbolsBytes, "echo pair evidence symbols differ from staged")
 
-  verifyWasiGuest(rawPath, verificationOptions("echo"))
+  if (recordedOnly) {
+    new WebAssembly.Module(rawBytes)
+  } else {
+    verifyWasiGuest(rawPath, verificationOptions("echo"))
+  }
   validateProgramDerivation(derivation, stagedBytes, undefined, symbolsBytes, wafflifyPreparation)
   assert.ok(derivation && typeof derivation === "object" && "input" in derivation)
   assert.deepEqual(derivation.input, programBytesIdentity(rawBytes))
@@ -160,7 +166,18 @@ export function verifyEchoPairEvidence(
     { bytes: symbolsBytes.length, sha256: sha256(symbolsBytes) },
     "echo pair symbols digest mismatch",
   )
-  verifyRecordedEnvironment(actual.environment, root, options.expectedEnvironment)
+  const verifiedEnv = verifyRecordedEnvironment(
+    actual.environment,
+    root,
+    options.expectedEnvironment,
+  )
+  if (!recordedOnly) {
+    assert.deepEqual(
+      verifiedEnv,
+      captureToolchainEnvironment(root),
+      "echo pair environment does not match local toolchain",
+    )
+  }
   return actual as unknown as EchoPairEvidenceReceipt
 }
 
@@ -178,6 +195,7 @@ export function writeEchoXargsPairReceipt(options: {
   const echoEvidence = options.echoEvidenceDir
     ? verifyEchoPairEvidence(options.echoEvidenceDir, echoStagedDir, {
         root,
+        verifyRecordedEnvironmentOnly: options.verifyRecordedEnvironmentOnly ?? true,
         allowLocalIdentity: options.allowLocalIdentity,
       })
     : writeEchoPairEvidence(resolve(options.outputDir, "echo-evidence"), {

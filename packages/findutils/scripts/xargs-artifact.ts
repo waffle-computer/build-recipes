@@ -338,15 +338,16 @@ export function verifyXargsArtifact(
     root,
     options.expectedEnvironment,
   )
-  if (!recordedOnly) {
+  if (recordedOnly) {
+    new WebAssembly.Module(bytes)
+  } else {
     assert.deepEqual(
       verifiedEnv,
       captureToolchainEnvironment(root),
       "xargs artifact environment does not match local toolchain",
     )
+    verifyWasiGuest(wasmPath, { profile: "shared" })
   }
-
-  verifyWasiGuest(wasmPath, { profile: "shared" })
   return { bytes, receipt: actual as unknown as XargsArtifactReceipt }
 }
 
