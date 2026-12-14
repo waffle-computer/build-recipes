@@ -27,6 +27,7 @@ import {
 } from "../packages/coreutils/scripts/staged-cache.ts"
 import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
 import {
+  collectBundleSubtreeFiles,
   FAMILY_BUNDLE_SCHEMA,
   verifyFamilyBundleDirectory,
   type FamilyBundleEvidenceFile,
@@ -38,12 +39,14 @@ import {
 import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
   deriveUpstreamsFromSourceLock,
+  FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
   ONBOARDED_FAMILIES_LIST,
   QUALIFICATION_MODE,
   readFamilyInventory,
   type OnboardedFamily,
 } from "../tools/family-spec.ts"
+import { computeFamilyInputDigest } from "../tools/program-staged-cache-key.ts"
 import { LINKED_ARTIFACTS, verifyLinkedInventoryArtifacts } from "../tools/linked-artifacts.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import {
@@ -1242,34 +1245,15 @@ function populateFamilyStagedCache(family: OnboardedFamily, cacheDir: string): v
   populateProgramSnapshot(family as StagedProgramFamily, cacheDir)
 }
 
-function collectSubtreeEvidenceFiles(
-  stagingDir: string,
-  subdir: "evidence" | "sources",
-  results: FamilyBundleEvidenceFile[],
-): void {
-  const absRoot = join(stagingDir, subdir)
-  if (!existsSync(absRoot)) return
-  const stack: string[] = [subdir]
-  while (stack.length > 0) {
-    const current = stack.pop()!
-    for (const entry of readdirSync(join(stagingDir, current), { withFileTypes: true })) {
-      const rel = `${current}/${entry.name}`
-      if (entry.isDirectory()) {
-        stack.push(rel)
-        continue
-      }
-      if (rel === "evidence/manifest.json") continue
-      const bytes = readFileSync(join(stagingDir, rel))
-      results.push({ path: rel, bytes: bytes.byteLength, sha256: sha256Hex(bytes) })
-    }
-  }
-}
-
 function collectEvidenceInventory(stagingDir: string): FamilyBundleEvidenceFile[] {
-  const results: FamilyBundleEvidenceFile[] = []
-  collectSubtreeEvidenceFiles(stagingDir, "evidence", results)
-  collectSubtreeEvidenceFiles(stagingDir, "sources", results)
-  return results.toSorted((left, right) => left.path.localeCompare(right.path))
+  const paths = collectBundleSubtreeFiles(stagingDir, "evidence")
+    .filter((rel) => rel !== "evidence/manifest.json")
+    .concat(collectBundleSubtreeFiles(stagingDir, "sources"))
+    .toSorted()
+  return paths.map((rel) => {
+    const bytes = readFileSync(join(stagingDir, rel))
+    return { path: rel, bytes: bytes.byteLength, sha256: sha256Hex(bytes) }
+  })
 }
 
 function resolveReleaseMetadata(): {
@@ -1386,7 +1370,7 @@ async function main(): Promise<void> {
     )
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 
-    for (const evidenceRel of spec.extraEvidenceFiles) {
+    for (const evidenceRel of FAMILY_EXTRA_EVIDENCE_FILES[args.family]) {
       const admittedEvidence = admitted.fileDigests.get(evidenceRel)
       assert.ok(
         admittedEvidence,
@@ -1476,6 +1460,7 @@ async function main(): Promise<void> {
       qualificationMode = QUALIFICATION_MODE.STAGED_CACHE_RESTORE
     }
     const { sourceCommit, releaseTag } = resolveReleaseMetadata()
+    const inputDigest = computeFamilyInputDigest(REPO_ROOT, args.family, sourceCommit)
     const evidenceFiles = collectEvidenceInventory(stagingDir)
     const manifest: FamilyBundleManifest = {
       schema: FAMILY_BUNDLE_SCHEMA,
@@ -1484,6 +1469,7 @@ async function main(): Promise<void> {
       sourceDirectory: `packages/${args.family}`,
       sourceCommit,
       sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
+      inputDigest,
       ...(releaseTag ? { releaseTag } : {}),
       runId: process.env.GITHUB_RUN_ID ?? "local",
       runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? "1",

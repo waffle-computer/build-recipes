@@ -27,7 +27,10 @@ import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { wasiLibcNotices } from "../tools/program-notices.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
-import { requiredSourceInputsForFamily } from "../tools/program-staged-cache-key.ts"
+import {
+  computeFamilyInputDigest,
+  requiredSourceInputsForFamily,
+} from "../tools/program-staged-cache-key.ts"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
@@ -151,6 +154,41 @@ function runGitTagPreflightChecks(): void {
       /must be dispatched from refs\/heads\/main/,
     )
 
+    // Workflow parity mismatch against a nested composite action (.github/actions/ubuntu-main-archive) must fail closed.
+    mkdirSync(join(scratch, ".github/actions/ubuntu-main-archive"), { recursive: true })
+    writeFileSync(join(scratch, ".github/actions/ubuntu-main-archive/action.yml"), "name: v2\n")
+    runGit(scratch, ["add", "-A"])
+    runGit(scratch, ["commit", "-m", "update nested composite action"])
+    const cNestedAction = runGit(scratch, ["rev-parse", "HEAD"])
+    runGit(scratch, ["update-ref", "refs/remotes/origin/main", cNestedAction])
+    assert.throws(
+      () =>
+        verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2", {
+          workflowSha: cNestedAction,
+          workflowRef: "refs/heads/main",
+          requireHeadAtTag: false,
+        }),
+      /differs from dispatch workflow commit[\s\S]*ubuntu-main-archive/,
+    )
+
+    // Workflow parity mismatch against a publisher helper import (tools/json-strict.ts) must fail closed.
+    runGit(scratch, ["checkout", "-q", "-B", "main", cDocs])
+    mkdirSync(join(scratch, "tools"), { recursive: true })
+    writeFileSync(join(scratch, "tools/json-strict.ts"), "export const strict = 2\n")
+    runGit(scratch, ["add", "-A"])
+    runGit(scratch, ["commit", "-m", "update publisher import"])
+    const cToolImport = runGit(scratch, ["rev-parse", "HEAD"])
+    runGit(scratch, ["update-ref", "refs/remotes/origin/main", cToolImport])
+    assert.throws(
+      () =>
+        verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2", {
+          workflowSha: cToolImport,
+          workflowRef: "refs/heads/main",
+          requireHeadAtTag: false,
+        }),
+      /differs from dispatch workflow commit[\s\S]*tools\/json-strict\.ts/,
+    )
+
     // Workflow parity mismatch against a newer commit editing scripts/program-release.ts must fail closed.
     writeFileSync(join(scratch, "scripts/program-release.ts"), "export const v = 2\n")
     runGit(scratch, ["add", "-A"])
@@ -170,14 +208,22 @@ function runGitTagPreflightChecks(): void {
 async function runKernelRelayIdentityChecks(): Promise<void> {
   const lock = readCommittedSdkLock(REPO_ROOT)
   const expectedAssetUrl = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
+  const sdkArchivesDir = join(defaultSdkCacheDir(REPO_ROOT), "archives")
+  const realWafflifyBytes = readFileSync(
+    join(sdkArchivesDir, `${lock.wafflify.sha256}-${lock.wafflify.filename}`),
+  )
+  let remoteDownloadCount = 0
+
   const makeMockFetch = (
     overrides: {
       readonly peeledSha?: string
       readonly draft?: boolean
       readonly assetSize?: number
-      readonly assetDigest?: string
+      readonly assetDigest?: string | null
       readonly assetState?: string
       readonly assetUrl?: string
+      readonly remoteAssetBytes?: Uint8Array<ArrayBuffer>
+      readonly remoteAssetStatus?: number
     } = {},
   ): typeof fetch =>
     (async (input: RequestInfo | URL) => {
@@ -194,6 +240,8 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
         )
       }
       if (url.includes("/releases/tags/")) {
+        const digestValue =
+          "assetDigest" in overrides ? overrides.assetDigest : `sha256:${lock.wafflify.sha256}`
         return new Response(
           JSON.stringify({
             draft: overrides.draft ?? false,
@@ -203,7 +251,7 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
                 name: lock.wafflify.filename,
                 state: overrides.assetState ?? "uploaded",
                 size: overrides.assetSize ?? lock.wafflify.bytes,
-                digest: overrides.assetDigest ?? `sha256:${lock.wafflify.sha256}`,
+                ...(digestValue !== undefined ? { digest: digestValue } : {}),
                 browser_download_url: overrides.assetUrl ?? expectedAssetUrl,
               },
             ],
@@ -211,10 +259,47 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
           { status: 200 },
         )
       }
+      if (url === expectedAssetUrl) {
+        remoteDownloadCount += 1
+        if (overrides.remoteAssetStatus && overrides.remoteAssetStatus !== 200) {
+          return new Response("Error", { status: overrides.remoteAssetStatus })
+        }
+        const payload =
+          overrides.remoteAssetBytes ??
+          (() => {
+            const copy = new Uint8Array(new ArrayBuffer(realWafflifyBytes.byteLength))
+            copy.set(realWafflifyBytes)
+            return copy
+          })()
+        return new Response(payload, { status: 200 })
+      }
       return new Response("Not Found", { status: 404 })
     }) as typeof fetch
 
   await verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch() })
+  expect(remoteDownloadCount).toBe(0)
+
+  // Missing/null digest must independently fetch and hash remote bytes even on local cache hits.
+  await verifyKernelRelayReleaseIdentity(lock, {
+    fetchImpl: makeMockFetch({ assetDigest: null }),
+  })
+  expect(remoteDownloadCount).toBe(1)
+
+  const tamperedRemote = new Uint8Array(new ArrayBuffer(realWafflifyBytes.byteLength))
+  tamperedRemote.set(realWafflifyBytes)
+  tamperedRemote[0] = (tamperedRemote[0]! ^ 0xff) & 0xff
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ assetDigest: null, remoteAssetBytes: tamperedRemote }),
+    }),
+    /Remote wafflify asset .* sha256 !== locked/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ assetDigest: "", remoteAssetStatus: 503 }),
+    }),
+    /Failed to verify remote wafflify asset/,
+  )
   await assert.rejects(
     verifyKernelRelayReleaseIdentity(lock, {
       fetchImpl: makeMockFetch({ peeledSha: "0".repeat(40) }),
@@ -280,14 +365,14 @@ function runAttemptArtifactSelectionChecks(): void {
     /fresh workflow_dispatch/,
   )
 
-  // Missing webkit browser artifact (mixed / partial attempt) fails with clear rerun guidance.
+  // Missing webkit browser artifact (mixed / partial attempt) fails with fresh-dispatch guidance.
   assert.throws(
     () =>
       selectAssembleArtifacts(
         validArtifacts.filter((item) => item.id !== 5),
         { sha, runId, runAttempt: attempt, families },
       ),
-    /Re-run all jobs/,
+    /fresh workflow_dispatch/,
   )
 
   // Unexpected same-attempt family or browser artifact fails closed.
@@ -568,6 +653,10 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     writeFileSync(join(sourcesDir, builtSource.receipt.archiveFilename), builtSource.archiveBytes)
     writeFileSync(join(evidenceDir, "source-receipt.json"), sourceReceiptJson)
 
+    const awkSizesJson = `${JSON.stringify({ family: FAMILY.AWK, rawBytes: 100, finalBytes: 90 })}\n`
+    writeFileSync(join(evidenceDir, "awk.sizes.json"), awkSizesJson)
+    const awkInputDigest = computeFamilyInputDigest(REPO_ROOT, FAMILY.AWK, sourceCommit)
+
     const admittedAwk = admitProgramArtifacts(publicDir, {
       family: FAMILY.AWK,
       files: publicFiles.map((file) => file.filename),
@@ -581,8 +670,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       currentReceiptJson: string,
       currentSourceFilename: string,
       currentSourceBytes: Uint8Array,
-    ): FamilyBundleEvidenceFile[] =>
-      [
+      includeSizesFile = true,
+    ): FamilyBundleEvidenceFile[] => {
+      const list: FamilyBundleEvidenceFile[] = [
         {
           path: "evidence/source-receipt.json",
           bytes: Buffer.byteLength(currentReceiptJson, "utf8"),
@@ -598,18 +688,29 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           bytes: currentSourceBytes.byteLength,
           sha256: sha256Hex(currentSourceBytes),
         },
-      ].toSorted((left, right) => left.path.localeCompare(right.path))
+      ]
+      if (includeSizesFile) {
+        list.push({
+          path: "evidence/awk.sizes.json",
+          bytes: Buffer.byteLength(awkSizesJson, "utf8"),
+          sha256: sha256Hex(awkSizesJson),
+        })
+      }
+      return list.toSorted((left, right) => left.path.localeCompare(right.path))
+    }
 
     const writeBundleManifest = (
       runId: string,
       runAttempt: string,
       overrides: {
         readonly qualificationMode?: FamilyBundleManifest["qualificationMode"]
+        readonly inputDigest?: string
         readonly releaseTag?: string
         readonly spdxText?: string
         readonly receiptText?: string
         readonly sourceFilename?: string
         readonly sourceBytes?: Uint8Array
+        readonly includeSizesFile?: boolean
       } = {},
     ): string => {
       const currentSpdx = overrides.spdxText ?? spdxJson
@@ -623,6 +724,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         sourceDirectory: "packages/awk",
         sourceCommit,
         sourceTree: awkSourceTree,
+        inputDigest: overrides.inputDigest ?? awkInputDigest,
         releaseTag: overrides.releaseTag ?? "programs-v0.0.99",
         runId,
         runAttempt,
@@ -647,6 +749,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           currentReceipt,
           currentSourceName,
           currentSourceBytes,
+          overrides.includeSizesFile ?? true,
         ),
         spdxSha256: sha256Hex(currentSpdx),
         gates: requiredGatesForFamily(FAMILY.AWK).map((name) => ({ name, passed: true })),
@@ -1049,6 +1152,118 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           sourceCommitOverride: sourceCommit,
         }),
       /no permitted SPDX branch/,
+    )
+
+    // Rebuilt archive + matching receipts with malformed empty licenseTexts: [{}] must fail closed!
+    rmSync(join(sourcesDir, poisonedSource.receipt.archiveFilename))
+    const malformedRefSpdx = {
+      ...spdx,
+      components: spdx.components.map((component, idx) =>
+        idx === 0
+          ? { ...component, licenseTexts: [{} as unknown as { path: string; sha256: string }] }
+          : component,
+      ),
+    }
+    const malformedRefSpdxJson = `${JSON.stringify(malformedRefSpdx, null, 2)}\n`
+    const malformedRefSource = buildCorrespondingSourceArchive({
+      repoRoot: REPO_ROOT,
+      family: FAMILY.AWK,
+      assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.99/",
+      sourceCommit,
+      sourceTree: commitTree,
+      lock,
+      runtimeTarballBytes,
+      wafflifyArchiveBytes,
+      spdx: malformedRefSpdx,
+      publicArtifacts: publicFiles.map((file) => ({
+        path: file.filename,
+        filename: file.filename,
+        bytes: file.bytes,
+        sha256: file.sha256,
+        mediaType: file.mediaType,
+      })),
+      trackedPaths,
+    })
+    const malformedRefReceiptJson = `${JSON.stringify(malformedRefSource.receipt, null, 2)}\n`
+    writeFileSync(
+      join(sourcesDir, malformedRefSource.receipt.archiveFilename),
+      malformedRefSource.archiveBytes,
+    )
+    writeFileSync(join(evidenceDir, "source-receipt.json"), malformedRefReceiptJson)
+    writeFileSync(join(evidenceDir, "spdx.json"), malformedRefSpdxJson)
+    const malformedManifestSha = writeBundleManifest("200", "3", {
+      spdxText: malformedRefSpdxJson,
+      receiptText: malformedRefReceiptJson,
+      sourceFilename: malformedRefSource.receipt.archiveFilename,
+      sourceBytes: malformedRefSource.archiveBytes,
+    })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: malformedManifestSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-malformed-lic-ref"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /must be a non-empty string/,
+    )
+
+    // Omitting required per-family evidence (awk.sizes.json) even with refreshed manifest hashes must fail closed!
+    rmSync(join(sourcesDir, malformedRefSource.receipt.archiveFilename))
+    writeFileSync(join(sourcesDir, builtSource.receipt.archiveFilename), builtSource.archiveBytes)
+    writeFileSync(join(evidenceDir, "source-receipt.json"), sourceReceiptJson)
+    writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
+    rmSync(join(evidenceDir, "awk.sizes.json"))
+    const omittedSizesManifestSha = writeBundleManifest("200", "3", { includeSizesFile: false })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: omittedSizesManifestSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-omitted-sizes"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /omits required evidence file: evidence\/awk\.sizes\.json/,
     )
   } finally {
     rmSync(scratch, { recursive: true, force: true })

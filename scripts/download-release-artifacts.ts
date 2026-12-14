@@ -97,7 +97,7 @@ function selectExactSingleArtifact(
   if (matches.length === 0) {
     throw new Error(
       `Missing ${familyOrLabel} artifact "${expectedName}" for run ${runId} attempt ${runAttempt}. ` +
-        'If this was a partial "Re-run failed jobs", run "Re-run all jobs" or trigger a fresh workflow_dispatch.',
+        "Trigger a fresh workflow_dispatch instead of re-running jobs in an existing run.",
     )
   }
   assert.equal(

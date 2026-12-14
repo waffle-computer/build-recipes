@@ -40,50 +40,14 @@ const ALL_FAMILIES_TOKEN = "all"
 
 const WORKFLOW_PARITY_PATHS = [
   ".github/workflows/program-release.yml",
-  ".github/actions/build-family/action.yml",
-  ".github/actions/playwright-browsers/action.yml",
-  ".github/actions/program-optimizer/action.yml",
-  ".github/actions/program-sdk/action.yml",
-  ".github/actions/rust-build-cache/action.yml",
-  ".github/actions/setup-tools/action.yml",
-  ".github/actions/wasi-libc-cache/action.yml",
+  ".github/actions",
   "package.json",
   "bun.lock",
   "Cargo.toml",
   "Cargo.lock",
   "waffle-sdk.lock.json",
-  "scripts/build-family.ts",
-  "scripts/ci-plan.ts",
-  "scripts/download-family-bundles.ts",
-  "scripts/download-release-artifacts.ts",
-  "scripts/download-upstream-archives.ts",
-  "scripts/pair-qualify.ts",
-  "scripts/program-registry.ts",
-  "scripts/program-registry-consumer.ts",
-  "scripts/program-registry-consumer-client.ts",
-  "scripts/program-registry-fixture.ts",
-  "scripts/program-registry-hosting.ts",
-  "scripts/program-release.ts",
-  "scripts/program-release-preflight.ts",
-  "scripts/publish-program-registry.ts",
-  "scripts/qualify-browser.ts",
-  "scripts/resolve-wafflify-cli.ts",
-  "tools/family-acceptance.ts",
-  "tools/family-browser-app.ts",
-  "tools/family-browser-runner.ts",
-  "tools/family-bundle.ts",
-  "tools/family-spec.ts",
-  "tools/offline/family-offline-proof.ts",
-  "tools/offline/replay-stage-program.ts",
-  "tools/offline/upstream-archives.ts",
-  "tools/program-admission.ts",
-  "tools/program-license-closure.ts",
-  "tools/program-source-archive.ts",
-  "tools/program-spdx.ts",
-  "tools/release-schema.ts",
-  "tools/runtime-bootstrap.ts",
-  "tools/sdk-lock.ts",
-  "tools/wafflify-cli.ts",
+  "scripts",
+  "tools",
 ] as const
 
 export interface ReleasePreflightInputs {
@@ -97,6 +61,7 @@ export interface ReleasePreflightInputs {
   readonly githubOutputPath?: string
   readonly planOutputPath?: string
   readonly verifyRemoteKernel?: boolean
+  readonly verifySdk?: (repoRoot: string, lock: WaffleSdkLock) => Promise<void>
   readonly fetchImpl?: typeof fetch
   readonly githubToken?: string
 }
@@ -349,13 +314,36 @@ export async function verifyKernelRelayReleaseIdentity(
     lock.wafflify.bytes,
     `Kernel release asset ${asset.name} size ${asset.size} !== locked ${lock.wafflify.bytes}`,
   )
-  if (asset.digest) {
+  if (typeof asset.digest === "string" && asset.digest.trim().length > 0) {
     assert.equal(
       asset.digest,
       `sha256:${lock.wafflify.sha256}`,
       `Kernel release asset ${asset.name} digest ${asset.digest} !== locked sha256:${lock.wafflify.sha256}`,
     )
+    return
   }
+  const downloadHeaders: Record<string, string> = options.token
+    ? { Authorization: `Bearer ${options.token}` }
+    : {}
+  const assetResponse = await fetchImpl(asset.browser_download_url, {
+    headers: downloadHeaders,
+    redirect: "follow",
+  })
+  assert.ok(
+    assetResponse.ok,
+    `Failed to verify remote wafflify asset ${asset.browser_download_url} when digest metadata was absent: HTTP ${assetResponse.status}`,
+  )
+  const remoteBytes = new Uint8Array(await assetResponse.arrayBuffer())
+  assert.equal(
+    remoteBytes.byteLength,
+    lock.wafflify.bytes,
+    `Remote wafflify asset ${asset.name} byte length ${remoteBytes.byteLength} !== locked ${lock.wafflify.bytes}`,
+  )
+  assert.equal(
+    sha256Hex(remoteBytes),
+    lock.wafflify.sha256,
+    `Remote wafflify asset ${asset.name} sha256 !== locked ${lock.wafflify.sha256}`,
+  )
 }
 
 export function resolvePairQualificationMode(families: readonly CanonicalFamily[]): {
@@ -408,10 +396,14 @@ export async function runReleasePreflight(
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(repoRoot)
 
-  const cacheDir = defaultSdkCacheDir(repoRoot)
-  const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir })
-  const resolvedCli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir })
-  resolvedCli.dispose()
+  if (inputs.verifySdk) {
+    await inputs.verifySdk(repoRoot, lock)
+  } else {
+    const cacheDir = defaultSdkCacheDir(repoRoot)
+    const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir })
+    const resolvedCli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir })
+    resolvedCli.dispose()
+  }
 
   if (inputs.verifyRemoteKernel ?? true) {
     await verifyKernelRelayReleaseIdentity(lock, {

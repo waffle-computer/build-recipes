@@ -26,7 +26,7 @@ import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { acceptanceCasesForFamilies } from "../tools/family-acceptance.ts"
 import { verifyFamilyBundleDirectory, type VerifiedFamilyBundle } from "../tools/family-bundle.ts"
-import { QUALIFICATION_MODE } from "../tools/family-spec.ts"
+import { admittedLicenseFilenamesForFamily, QUALIFICATION_MODE } from "../tools/family-spec.ts"
 import {
   assertLowerHex40,
   assertLowerHex64,
@@ -689,6 +689,82 @@ function buildReleaseFamilyEntry(
 
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
 
+function verifyVerifiedLicenseTextMap(
+  family: CanonicalFamily,
+  spdx: PackageSpdxClosure,
+  publicDigestMap: ReadonlyMap<string, string>,
+  admittedLicenseFilenames: ReadonlySet<string>,
+): ReadonlyMap<string, string> {
+  assert.ok(
+    Array.isArray(spdx.licenseTexts) && spdx.licenseTexts.length > 0,
+    `${family}: SPDX closure has no verified licenseTexts`,
+  )
+  const licenseTextMap = new Map<string, string>()
+  for (const [index, entry] of spdx.licenseTexts.entries()) {
+    const relPath = assertNonEmptyString(entry?.path, `${family}: spdx.licenseTexts[${index}].path`)
+    const digest = assertLowerHex64(entry?.sha256, `${family}: spdx.licenseTexts[${index}].sha256`)
+    assert.ok(
+      admittedLicenseFilenames.has(relPath),
+      `${family}: spdx.licenseTexts[${index}] references non-license file "${relPath}"`,
+    )
+    const publicDigest = publicDigestMap.get(relPath)
+    assert.ok(
+      publicDigest !== undefined,
+      `${family}: spdx.licenseTexts[${index}] missing from admitted public files (${relPath})`,
+    )
+    assert.equal(
+      digest,
+      publicDigest,
+      `${family}: spdx.licenseTexts[${index}] digest disagrees with admitted public file (${relPath})`,
+    )
+    licenseTextMap.set(relPath, digest)
+  }
+  return licenseTextMap
+}
+
+function verifyComponentLicenseRefs(
+  family: CanonicalFamily,
+  componentName: string,
+  refs: readonly { readonly path?: unknown; readonly sha256?: unknown }[],
+  admittedLicenseFilenames: ReadonlySet<string>,
+  licenseTextMap: ReadonlyMap<string, string>,
+  publicDigestMap: ReadonlyMap<string, string>,
+): void {
+  assert.ok(
+    Array.isArray(refs) && refs.length > 0,
+    `${family}:${componentName} missing verified license text bindings`,
+  )
+  for (const [index, ref] of refs.entries()) {
+    const label = `${family}:${componentName}.licenseTexts[${index}]`
+    const relPath = assertNonEmptyString(ref?.path, `${label}.path`)
+    const digest = assertLowerHex64(ref?.sha256, `${label}.sha256`)
+    assert.ok(
+      admittedLicenseFilenames.has(relPath),
+      `${label} references non-license file "${relPath}"`,
+    )
+    const spdxDigest = licenseTextMap.get(relPath)
+    assert.ok(
+      spdxDigest !== undefined,
+      `${label} path "${relPath}" is not present in spdx.licenseTexts`,
+    )
+    assert.equal(
+      spdxDigest,
+      digest,
+      `${label} digest disagrees with spdx.licenseTexts (${relPath})`,
+    )
+    const publicDigest = publicDigestMap.get(relPath)
+    assert.ok(
+      publicDigest !== undefined,
+      `${label} path "${relPath}" is not present in admitted public files`,
+    )
+    assert.equal(
+      publicDigest,
+      digest,
+      `${label} digest disagrees with admitted public file (${relPath})`,
+    )
+  }
+}
+
 function rederiveFamilyLicenseClassification(
   bundle: VerifiedFamilyBundle,
   spdx: PackageSpdxClosure,
@@ -699,9 +775,15 @@ function rederiveFamilyLicenseClassification(
     : SPDX_POLICY.PERMISSIVE
   assert.equal(spdx.policy, expectedPolicy, `${family}: SPDX policy mismatch`)
   assert.ok(spdx.components.length > 0, `${family}: SPDX closure has no components`)
-  const licenseTextMap = new Map(spdx.licenseTexts.map((entry) => [entry.path, entry.sha256]))
   const publicDigestMap = new Map(
     bundle.manifest.publicFiles.map((file) => [file.filename, file.sha256]),
+  )
+  const admittedLicenseFilenames = admittedLicenseFilenamesForFamily(family)
+  const licenseTextMap = verifyVerifiedLicenseTextMap(
+    family,
+    spdx,
+    publicDigestMap,
+    admittedLicenseFilenames,
   )
 
   const allBranches: string[] = []
@@ -727,22 +809,14 @@ function rederiveFamilyLicenseClassification(
       evaluated.selectedBranches,
       `${family}:${component.name} selectedBranches disagree with evaluated declaredSpdx`,
     )
-    assert.ok(
-      component.licenseTexts.length > 0,
-      `${family}:${component.name} missing verified license text bindings`,
+    verifyComponentLicenseRefs(
+      family,
+      component.name,
+      component.licenseTexts,
+      admittedLicenseFilenames,
+      licenseTextMap,
+      publicDigestMap,
     )
-    for (const ref of component.licenseTexts) {
-      assert.equal(
-        licenseTextMap.get(ref.path),
-        ref.sha256,
-        `${family}:${component.name} license text digest disagrees with spdx.licenseTexts (${ref.path})`,
-      )
-      assert.equal(
-        publicDigestMap.get(ref.path),
-        ref.sha256,
-        `${family}:${component.name} license text digest disagrees with admitted public file (${ref.path})`,
-      )
-    }
     if (evaluated.category === LICENSE_CATEGORY.COPYLEFT) {
       derivedCategory = LICENSE_CATEGORY.COPYLEFT
     }

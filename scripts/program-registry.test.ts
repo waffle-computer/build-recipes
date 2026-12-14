@@ -18,6 +18,7 @@ import {
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
+  requiredTargetsForFamily,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
   THREADED_PROGRAM_IDS,
@@ -166,6 +167,8 @@ function buildSyntheticFamilyFiles(
     left.filename.localeCompare(right.filename),
   )
   const spdx = { schema: "waffle-spdx-closure/1", effectiveSpdx: "MIT" }
+  const readmePath = `packages/${family}/README.md`
+  const readmeBytes = Buffer.from(`# ${family}\n`)
   const sourceManifestBytes = Buffer.from(
     JSON.stringify({
       schema: SOURCE_RECEIPT_SCHEMA,
@@ -177,7 +180,9 @@ function buildSyntheticFamilyFiles(
       runtimeSha256,
       wafflifyTag: lock.wafflify.tag,
       wafflifySha256: lock.wafflify.sha256,
+      targets: Array.from(requiredTargetsForFamily(family)),
       spdxSha256: sha256Hex(JSON.stringify(spdx)),
+      spdx,
       publicArtifacts: sortedArtifacts.map((item) => ({
         path: item.filename,
         filename: item.filename,
@@ -185,11 +190,12 @@ function buildSyntheticFamilyFiles(
         sha256: item.sha256,
         mediaType: item.mediaType,
       })),
+      files: [{ path: readmePath, bytes: readmeBytes.byteLength, sha256: sha256Hex(readmeBytes) }],
     }) + "\n",
   )
   const sourceArchiveBytes = createDeterministicTarGz([
     { path: "CORRESPONDING-SOURCE-MANIFEST.json", bytes: sourceManifestBytes, mode: 0o644 },
-    { path: `packages/${family}/README.md`, bytes: Buffer.from(`# ${family}\n`), mode: 0o644 },
+    { path: readmePath, bytes: readmeBytes, mode: 0o644 },
   ])
   const sourceSha = sha256Hex(sourceArchiveBytes)
   const sourceFilename = `${family}-source-${sourceSha}.tar.gz`

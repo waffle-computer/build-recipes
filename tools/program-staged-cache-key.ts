@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -124,6 +126,45 @@ export function requiredSourceInputsForFamily(family: CanonicalFamily): {
       : [`packages/${family}`],
     requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
   }
+}
+
+/**
+ * Compute a deterministic SHA-256 digest over every tracked Git blob at `sourceCommit`
+ * that belongs to `family`'s declared build inputs (`packages/<family>/`, shared files,
+ * shared Rust trees, and shared `tools/` + `scripts/` prefixes).
+ */
+export function computeFamilyInputDigest(
+  repoRoot: string,
+  family: CanonicalFamily,
+  sourceCommit: string,
+): string {
+  const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
+    requiredSourceInputsForFamily(family)
+  const requiredFileSet = new Set(requiredFiles)
+  const prefixes = requiredTrees.map((tree) => `${tree}/`).concat(requiredTrackedPrefixes)
+  const rawTree = execFileSync("git", ["ls-tree", "-r", "-z", sourceCommit], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  const pairs: string[] = []
+  for (const record of rawTree.split("\0")) {
+    if (record.length === 0) continue
+    const tabIndex = record.indexOf("\t")
+    if (tabIndex <= 0) continue
+    const header = record.slice(0, tabIndex).split(" ")
+    if (header[1] !== "blob") continue
+    const relPath = record.slice(tabIndex + 1)
+    if (requiredFileSet.has(relPath) || prefixes.some((prefix) => relPath.startsWith(prefix))) {
+      pairs.push(`${header[2]} ${relPath}\n`)
+    }
+  }
+  assert.ok(pairs.length > 0, `No tracked build inputs found for ${family} at ${sourceCommit}`)
+  pairs.sort()
+  const hash = createHash("sha256")
+  hash.update(`waffle-family-input-digest/1\n${family}\n${sourceCommit}\n`)
+  for (const line of pairs) hash.update(line)
+  return hash.digest("hex")
 }
 
 const sharedBaseInputs: readonly string[] = [

@@ -24,6 +24,7 @@ import {
 } from "../tools/family-bundle.ts"
 import {
   deriveUpstreamsFromSourceLock,
+  FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
   QUALIFICATION_MODE,
   readFamilyInventory,
@@ -38,7 +39,10 @@ import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { wasiLibcNotices } from "../tools/program-notices.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
-import { requiredSourceInputsForFamily } from "../tools/program-staged-cache-key.ts"
+import {
+  computeFamilyInputDigest,
+  requiredSourceInputsForFamily,
+} from "../tools/program-staged-cache-key.ts"
 import { PYTHON_CANONICAL_ARGV0, PYTHON_PRODUCER_SCHEMA } from "../tools/python-descriptor.ts"
 import {
   BROWSER_ENGINES,
@@ -67,13 +71,7 @@ import { PAIR_QUALIFICATION_SCHEMA } from "./pair-qualify.ts"
 import { errorCacheControl, mediaType, registry, releaseFiles } from "./program-registry.ts"
 import { runFixture } from "./program-registry-fixture.ts"
 import { assembleProgramRelease } from "./program-release.ts"
-import {
-  formatPreflightGithubOutputs,
-  parseReleaseFamiliesSelection,
-  resolvePairQualificationMode,
-  verifyCleanAnnotatedTagCheckout,
-  type FrozenReleasePlan,
-} from "./program-release-preflight.ts"
+import { runReleasePreflight } from "./program-release-preflight.ts"
 import { publishRelease, uploadOutcome } from "./publish-program-registry.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
@@ -287,15 +285,36 @@ function populateFamilyPrograms(params: {
   return { publicList, programRecords }
 }
 
+function writeExtraEvidenceForFamily(
+  family: CanonicalFamily,
+  evidenceDir: string,
+): FamilyBundleEvidenceFile[] {
+  const results: FamilyBundleEvidenceFile[] = []
+  for (const rel of FAMILY_EXTRA_EVIDENCE_FILES[family]) {
+    const filename = rel.split("/").pop()!
+    const payload = Buffer.from(`${JSON.stringify({ family, evidence: filename })}\n`)
+    writeFileSync(join(evidenceDir, filename), payload)
+    results.push({
+      path: `evidence/${filename}`,
+      bytes: payload.byteLength,
+      sha256: sha256Hex(payload),
+    })
+  }
+  return results
+}
+
 function writePairEvidenceForFamily(
   family: CanonicalFamily,
   evidenceDir: string,
   rawWasmBytes: Uint8Array,
+  symbolsBytes: Buffer,
 ): FamilyBundleEvidenceFile[] {
   if (family !== FAMILY.COREUTILS && family !== FAMILY.FINDUTILS) return []
   const pairDir = join(evidenceDir, "pair-evidence")
   mkdirSync(pairDir, { recursive: true })
   const wasmName = family === FAMILY.COREUTILS ? "echo.wasm" : "xargs.wasm"
+  const localesName = `${wasmName}.locales.json`
+  const localesBytes = Buffer.from(`${JSON.stringify({ program: wasmName })}\n`)
   const rawSha = sha256Hex(rawWasmBytes)
   const receiptPayload =
     family === FAMILY.COREUTILS
@@ -303,15 +322,50 @@ function writePairEvidenceForFamily(
       : { guest: { bytes: rawWasmBytes.byteLength, sha256: rawSha } }
   const receiptBytes = Buffer.from(`${JSON.stringify(receiptPayload, null, 2)}\n`)
   writeFileSync(join(pairDir, wasmName), rawWasmBytes)
+  writeFileSync(join(pairDir, localesName), localesBytes)
   writeFileSync(join(pairDir, "receipt.json"), receiptBytes)
-  return [
+  const files: FamilyBundleEvidenceFile[] = [
     { path: `evidence/pair-evidence/${wasmName}`, bytes: rawWasmBytes.byteLength, sha256: rawSha },
+    {
+      path: `evidence/pair-evidence/${localesName}`,
+      bytes: localesBytes.byteLength,
+      sha256: sha256Hex(localesBytes),
+    },
     {
       path: "evidence/pair-evidence/receipt.json",
       bytes: receiptBytes.byteLength,
       sha256: sha256Hex(receiptBytes),
     },
   ]
+  if (family === FAMILY.COREUTILS) {
+    writeFileSync(join(pairDir, "echo-symbols.json"), symbolsBytes)
+    files.push({
+      path: "evidence/pair-evidence/echo-symbols.json",
+      bytes: symbolsBytes.byteLength,
+      sha256: sha256Hex(symbolsBytes),
+    })
+  }
+  return files
+}
+
+async function handleInMemoryR2Put(
+  request: Request,
+  key: string,
+  store: Map<string, StoredObject>,
+): Promise<Response> {
+  if (request.headers.get("if-none-match") === "*" && store.has(key)) {
+    return new Response("<Error/>", { status: 412 })
+  }
+  const raw = new Uint8Array(await request.arrayBuffer())
+  const bytes = new Uint8Array(new ArrayBuffer(raw.byteLength))
+  bytes.set(raw)
+  store.set(key, {
+    bytes,
+    contentType: request.headers.get("content-type") ?? "application/octet-stream",
+    cacheControl: request.headers.get("cache-control") ?? "",
+    etag: `"${sha256Hex(bytes)}"`,
+  })
+  return new Response(null, { status: 200 })
 }
 
 function createInMemoryR2AndEdge(runtimeBytes: Uint8Array<ArrayBuffer>) {
@@ -327,19 +381,7 @@ function createInMemoryR2AndEdge(runtimeBytes: Uint8Array<ArrayBuffer>) {
       : url.pathname.slice(1)
 
     if (request.method === "PUT") {
-      if (request.headers.get("if-none-match") === "*" && store.has(key)) {
-        return new Response("<Error/>", { status: 412 })
-      }
-      const raw = new Uint8Array(await request.arrayBuffer())
-      const bytes = new Uint8Array(new ArrayBuffer(raw.byteLength))
-      bytes.set(raw)
-      store.set(key, {
-        bytes,
-        contentType: request.headers.get("content-type") ?? "application/octet-stream",
-        cacheControl: request.headers.get("cache-control") ?? "",
-        etag: `"${sha256Hex(bytes)}"`,
-      })
-      return new Response(null, { status: 200 })
+      return await handleInMemoryR2Put(request, key, store)
     }
 
     const entry = store.get(key)
@@ -434,43 +476,38 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     runGit(testRepo, ["add", "packages/python/package-artifacts.json"])
     runGit(testRepo, ["commit", "-q", "-m", "test: bind synthetic python template pin"])
     const sourceCommit = runGit(testRepo, ["rev-parse", "HEAD"])
-    runGit(testRepo, ["update-ref", "refs/remotes/origin/main", sourceCommit])
     runGit(testRepo, ["tag", "-a", RELEASE_TAG, "-m", "Waffle E2E test release"])
+    // Advance main by an unrelated docs commit so dispatchCommit !== sourceCommit (tag behind main).
+    writeFileSync(join(testRepo, "README.md"), "# docs ahead of tag\n")
+    runGit(testRepo, ["add", "README.md"])
+    runGit(testRepo, ["commit", "-q", "-m", "docs: commit ahead of release tag"])
+    const dispatchCommit = runGit(testRepo, ["rev-parse", "HEAD"])
+    expect(dispatchCommit).not.toBe(sourceCommit)
+    runGit(testRepo, ["update-ref", "refs/remotes/origin/main", dispatchCommit])
     const commitTree = runGit(testRepo, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
 
-    // Stage 1: Verify real annotated tag on origin/main, emit actual GITHUB_OUTPUT, and parse it.
-    const verifiedTag = verifyCleanAnnotatedTagCheckout(testRepo, RELEASE_TAG, {
-      workflowSha: sourceCommit,
+    // Stage 1: Execute REAL runReleasePreflight from the dispatch checkout and read its actual GITHUB_OUTPUT file!
+    const githubOutputPath = join(scratch, "github-output.txt")
+    const preflightPlan = await runReleasePreflight({
+      repoRoot: testRepo,
+      tag: RELEASE_TAG,
+      familiesRaw: "all",
+      publish: true,
+      workflowSha: dispatchCommit,
       workflowRef: "refs/heads/main",
       requireHeadAtTag: false,
+      githubOutputPath,
+      verifyRemoteKernel: false,
+      verifySdk: async () => {},
     })
-    const selectedFamilies = parseReleaseFamiliesSelection("all", true)
-    const familySourceTrees: Record<string, string> = {}
-    for (const family of selectedFamilies) {
-      familySourceTrees[family] = runGit(testRepo, [
-        "rev-parse",
-        `${sourceCommit}:packages/${family}`,
-      ])
-    }
-    const { hasPairQualify, missingPairPeer } = resolvePairQualificationMode(selectedFamilies)
-    const plan: FrozenReleasePlan = {
-      schema: "waffle-release-preflight/1",
-      tag: RELEASE_TAG,
-      version: verifiedTag.version,
-      publish: true,
-      sourceCommit: verifiedTag.sourceCommit,
-      kernelCommit: lock.runtime.kernelCommit,
-      sdkLockSha256,
-      runtimeVersion: lock.runtime.version,
-      waffleHostInterface: lock.runtime.waffleHostInterface,
-      families: selectedFamilies,
-      hasPairQualify,
-      missingPairPeer,
-      familySourceTrees,
-    }
-    const outputs = parseGithubOutputText(formatPreflightGithubOutputs(plan))
+    const outputs = parseGithubOutputText(readFileSync(githubOutputPath, "utf8"))
     expect(outputs.publish).toBe("true")
+    expect(outputs.source_commit).toBe(sourceCommit)
     expect(outputs.families_csv).toBe(CANONICAL_FAMILIES.join(","))
+    const familySourceTrees = preflightPlan.familySourceTrees
+
+    // Stage 2–4 checkout: switch testRepo to the frozen preflight source_commit (behind main).
+    runGit(testRepo, ["checkout", "-q", outputs.source_commit!])
     const rawWasmPath = join(scratch, "raw-guest.wasm")
     const rawNamedWasmPath = join(scratch, "raw-named-guest.wasm")
     const rawBytes = minimalGuest()
@@ -663,7 +700,13 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       writeFileSync(join(sourcesDir, builtSource.receipt.archiveFilename), builtSource.archiveBytes)
       writeFileSync(join(evidenceDir, "source-receipt.json"), sourceReceiptJson)
 
-      const pairEvidenceFiles = writePairEvidenceForFamily(family, evidenceDir, rawBytes)
+      const extraEvidenceFiles = writeExtraEvidenceForFamily(family, evidenceDir)
+      const pairEvidenceFiles = writePairEvidenceForFamily(
+        family,
+        evidenceDir,
+        rawBytes,
+        symbolsTemplate.symbols!,
+      )
       const evidenceFiles: FamilyBundleEvidenceFile[] = [
         {
           path: "evidence/source-receipt.json",
@@ -680,6 +723,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
           bytes: builtSource.archiveBytes.byteLength,
           sha256: sha256Hex(builtSource.archiveBytes),
         },
+        ...extraEvidenceFiles,
         ...pairEvidenceFiles,
       ].toSorted((left, right) => left.path.localeCompare(right.path))
 
@@ -690,6 +734,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
         sourceDirectory: `packages/${family}`,
         sourceCommit,
         sourceTree: familySourceTrees[family]!,
+        inputDigest: computeFamilyInputDigest(testRepo, family, sourceCommit),
         releaseTag: RELEASE_TAG,
         runId,
         runAttempt,

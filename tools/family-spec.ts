@@ -289,6 +289,53 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
 }
 
+export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+  awk: ["dist/awk.sizes.json"],
+  coreutils: [],
+  diffutils: ["dist/diffutils.sizes.json"],
+  findutils: [],
+  "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
+  grep: ["dist/grep.sizes.json"],
+  jq: ["dist/jq.sizes.json"],
+  python: [],
+  ripgrep: [],
+  sed: [],
+  tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
+}
+
+export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<
+  Partial<Record<OnboardedFamily, readonly string[]>>
+> = {
+  coreutils: [
+    "evidence/pair-evidence/echo.wasm",
+    "evidence/pair-evidence/echo.wasm.locales.json",
+    "evidence/pair-evidence/echo-symbols.json",
+    "evidence/pair-evidence/receipt.json",
+  ],
+  findutils: [
+    "evidence/pair-evidence/xargs.wasm",
+    "evidence/pair-evidence/xargs.wasm.locales.json",
+    "evidence/pair-evidence/receipt.json",
+  ],
+}
+
+export function requiredColdEvidencePathsForFamily(family: CanonicalFamily): readonly string[] {
+  const extra = isOnboardedFamily(family)
+    ? FAMILY_EXTRA_EVIDENCE_FILES[family].map((rel) => `evidence/${rel.split("/").pop()!}`)
+    : []
+  const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : []
+  return ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair).toSorted()
+}
+
+export function admittedLicenseFilenamesForFamily(family: CanonicalFamily): ReadonlySet<string> {
+  const meta = FAMILY_LICENSE_METADATA[family]
+  const names = meta.packageLicenseFiles
+    .concat(meta.extraLicenseFiles)
+    .map((entry) => entry.publicFilename)
+    .concat([`${family}-NOTICES.txt`])
+  return new Set(names)
+}
+
 export function isOnboardedFamily(family: CanonicalFamily): family is OnboardedFamily {
   return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family)
 }

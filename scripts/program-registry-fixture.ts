@@ -23,6 +23,7 @@ import { readDeterministicTarGzEntries } from "@waffle-os/runtime/tooling"
 import { parseStrictJson } from "../tools/json-strict.ts"
 import {
   RELEASE_SCHEMA_VERSION,
+  requiredTargetsForFamily,
   SOURCE_RECEIPT_SCHEMA,
   validateReleaseCatalog,
   type ProgramReleaseCatalog,
@@ -335,7 +336,14 @@ function verifyCorrespondingSourceBinding(
     readonly runtimeSha256?: unknown
     readonly wafflifyTag?: unknown
     readonly wafflifySha256?: unknown
+    readonly targets?: unknown
     readonly spdxSha256?: unknown
+    readonly spdx?: unknown
+    readonly files?: readonly {
+      readonly path?: unknown
+      readonly bytes?: unknown
+      readonly sha256?: unknown
+    }[]
     readonly publicArtifacts?: readonly {
       readonly filename: string
       readonly bytes: number
@@ -380,11 +388,58 @@ function verifyCorrespondingSourceBinding(
     catalog.wafflify.archive.sha256,
     `${source.filename}: manifest wafflifySha256`,
   )
+  assert.ok(Array.isArray(manifest.targets), `${source.filename}: manifest targets missing`)
+  assert.deepEqual(
+    Array.from(manifest.targets),
+    Array.from(requiredTargetsForFamily(family.name)),
+    `${source.filename}: manifest targets disagree with canonical targets`,
+  )
+  assert.ok(
+    manifest.spdx !== undefined && typeof manifest.spdx === "object" && manifest.spdx !== null,
+    `${source.filename}: manifest missing embedded spdx object`,
+  )
+  assert.equal(
+    sha256Hex(JSON.stringify(manifest.spdx)),
+    manifest.spdxSha256,
+    `${source.filename}: manifest embedded spdx digest disagrees with manifest.spdxSha256`,
+  )
+  assert.deepEqual(
+    manifest.spdx,
+    family.spdx,
+    `${source.filename}: manifest embedded spdx disagrees with catalog family.spdx`,
+  )
   assert.equal(
     manifest.spdxSha256,
     sha256Hex(JSON.stringify(family.spdx)),
     `${source.filename}: manifest spdxSha256`,
   )
+  assert.ok(
+    Array.isArray(manifest.files) && manifest.files.length > 0,
+    `${source.filename}: manifest missing files inventory`,
+  )
+  assert.equal(
+    parsed.files.size,
+    manifest.files.length + 1,
+    `${source.filename}: archive file count disagrees with manifest.files`,
+  )
+  for (const record of manifest.files) {
+    assert.equal(typeof record.path, "string", `${source.filename}: invalid manifest file path`)
+    const archivedBytes = parsed.files.get(record.path as string)
+    assert.ok(
+      archivedBytes,
+      `${source.filename}: archive missing declared file ${String(record.path)}`,
+    )
+    assert.equal(
+      archivedBytes.byteLength,
+      record.bytes,
+      `${source.filename}: archived file length mismatch for ${String(record.path)}`,
+    )
+    assert.equal(
+      sha256Hex(archivedBytes),
+      record.sha256,
+      `${source.filename}: archived file sha256 mismatch for ${String(record.path)}`,
+    )
+  }
   const expectedPublic = family.artifacts
     .toSorted((left, right) => left.filename.localeCompare(right.filename))
     .map((item) => ({
