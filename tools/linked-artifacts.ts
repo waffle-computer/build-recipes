@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import {
+  VerificationMode,
   guestImportSignature,
   verifyWasiGuest,
   WASI_THREADS_TARGET,
@@ -37,6 +38,12 @@ const CWD_ROUTE_IMPORT = "cwd_route"
 const WASI_THREAD_SPAWN = "thread-spawn"
 const WASI_THREAD_START = "wasi_thread_start"
 
+export const FORK_PROFILE = {
+  REQUIRED: "required",
+} as const
+
+export type ForkProfilePolicy = (typeof FORK_PROFILE)[keyof typeof FORK_PROFILE]
+
 export interface LinkedRoute {
   readonly id: string
   readonly packageName: string
@@ -44,7 +51,7 @@ export interface LinkedRoute {
   readonly rawCommandAliases?: Readonly<Record<string, string>>
   readonly target: WasiTarget
   readonly sharedMemory?: boolean
-  readonly forkProfile?: "required"
+  readonly forkProfile?: ForkProfilePolicy
 }
 
 export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
@@ -54,7 +61,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     packageName: "git-wasi",
     commands: ["git"],
     target: wasiTarget,
-    forkProfile: "required",
+    forkProfile: FORK_PROFILE.REQUIRED,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },
@@ -370,7 +377,7 @@ export function verifyLinkedInventoryArtifacts(
     verifyWasiGuest(artifact.wasmPath, {
       sdk: options.sdk,
       filesystemAdapter: artifact.filesystemAdapter,
-      profile: "shared",
+      profile: VerificationMode.Shared,
       target: route.target,
       ...(route.sharedMemory ? { sharedMemory: true } : {}),
       ...(route.forkProfile ? { forkProfile: route.forkProfile } : {}),

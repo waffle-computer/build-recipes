@@ -428,29 +428,91 @@ describe("raw-object program admission", () => {
       // Rejects package.json, ./package.json, TypeScript scripts, and zero-program inventories.
       writeFileSync(join(pkgDir, "package.json"), '{"name":"bad"}\n')
       writeFileSync(join(distDir, "wrapper.ts"), "export const x = 1\n")
-      expect(() => admitProgramArtifacts(pkgDir, { files: ["package.json"] })).toThrow(
-        /Disallowed artifact role/,
-      )
-      expect(() => admitProgramArtifacts(pkgDir, { files: ["./package.json"] })).toThrow(
-        /Non-canonical logical artifact path/,
-      )
-      expect(() => admitProgramArtifacts(pkgDir, { files: ["dist/wrapper.ts"] })).toThrow(
-        /Disallowed artifact role/,
-      )
       expect(() =>
-        admitProgramArtifacts(pkgDir, { files: ["dist/THIRD_PARTY_NOTICES.txt"] }),
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["package.json"] }),
+      ).toThrow(/Disallowed artifact role/)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["./package.json"] }),
+      ).toThrow(/Non-canonical logical artifact path/)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["dist/wrapper.ts"] }),
+      ).toThrow(/Disallowed artifact role/)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: ["dist/THIRD_PARTY_NOTICES.txt"],
+        }),
       ).toThrow(/declares zero programs/)
 
       // Rejects undeclared wrapper and generated -prepared.ts present on disk in dist/.
-      expect(() => admitProgramArtifacts(pkgDir, { requireCompanions: true })).toThrow(
-        /Undeclared files in staged output directory/,
-      )
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Undeclared files in staged output directory/)
       rmSync(join(distDir, "wrapper.ts"))
       writeFileSync(join(distDir, "awk-prepared.ts"), "export default {}\n")
-      expect(() => admitProgramArtifacts(pkgDir, { requireCompanions: true })).toThrow(
-        /Generated TypeScript reference present on disk/,
-      )
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Generated TypeScript reference present on disk/)
       rmSync(join(distDir, "awk-prepared.ts"))
+
+      // Rejects orphan companions and orphan derivations declared under an otherwise valid family.
+      writeFileSync(join(distDir, "other.wasm.gz"), gzipSync(Buffer.from("orphan")))
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+            "dist/other.wasm.gz",
+          ],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Orphan program companion/)
+      rmSync(join(distDir, "other.wasm.gz"))
+      writeFileSync(join(distDir, "other-program.json"), '{"orphan":true}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+            "dist/other-program.json",
+          ],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Orphan program derivation/)
+      rmSync(join(distDir, "other-program.json"))
+
+      // Scans flat root-level staged layouts and rejects undeclared files alongside root guests.
+      const flatDir = join(scratch, "flat-awk")
+      mkdirSync(flatDir, { recursive: true })
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(flatDir, "awk.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      writeFileSync(join(flatDir, "stray-extra.txt"), "unlisted\n")
+      expect(() =>
+        admitProgramArtifacts(flatDir, {
+          family: "awk",
+          files: ["awk.wasm", "awk-program.json"],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Undeclared files in staged output directory: stray-extra\.txt/)
+      rmSync(join(flatDir, "stray-extra.txt"))
+      expect(
+        admitProgramArtifacts(flatDir, {
+          family: "awk",
+          files: ["awk.wasm", "awk-program.json"],
+          requireCompanions: true,
+        }).programs[0]?.id,
+      ).toBe("awk")
 
       // Enforces REQUIRED_SYMBOL_PROGRAM_IDS ("echo") even when derivation omits symbols.
       const echoDir = join(scratch, "echo-pkg")
@@ -465,6 +527,7 @@ describe("raw-object program admission", () => {
       writeFileSync(join(echoDir, "dist", "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices(), "utf8")
       expect(() =>
         admitProgramArtifacts(echoDir, {
+          family: "coreutils",
           files: ["dist/echo.wasm", "dist/echo-program.json", "dist/THIRD_PARTY_NOTICES.txt"],
           requireCompanions: true,
           requireWasiLibcNotice: true,
@@ -473,14 +536,15 @@ describe("raw-object program admission", () => {
 
       // Rejects unbound symbol sidecar on disk beside guest.
       writeFileSync(join(distDir, "rogue-symbols.json"), '{"names":[]}\n')
-      expect(() => admitProgramArtifacts(pkgDir, { requireCompanions: true })).toThrow(
-        /Program symbols are not declared/,
-      )
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Program symbols are not declared/)
       rmSync(join(distDir, "rogue-symbols.json"))
 
       // Rejects missing wasi-libc notice when required.
       expect(() =>
         admitProgramArtifacts(pkgDir, {
+          family: "awk",
           files: ["dist/awk.wasm", "dist/awk-program.json", "dist/awk-symbols.json"],
           requireWasiLibcNotice: true,
         }),
@@ -489,29 +553,32 @@ describe("raw-object program admission", () => {
       // Rejects tampered .gz companion and oversized companion bomb.
       const gzBackup = readFileSync(`${stagedPath}.gz`)
       writeFileSync(`${stagedPath}.gz`, gzipSync(Buffer.from("wrong-bytes")))
-      expect(() => admitProgramArtifacts(pkgDir, { requireCompanions: true })).toThrow(
-        /Program companion differs/,
-      )
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Program companion differs/)
       writeFileSync(`${stagedPath}.gz`, gzipSync(Buffer.alloc(1024 * 1024, 0x41)))
-      expect(() => admitProgramArtifacts(pkgDir, { requireCompanions: true })).toThrow()
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow()
       writeFileSync(`${stagedPath}.gz`, gzBackup)
 
       // Rejects retained Wasm name section.
       const wasmBackup = readFileSync(stagedPath)
       writeFileSync(stagedPath, appendFunctionNameSection(wasmBackup, 1, "_start"))
-      expect(() => admitProgramArtifacts(pkgDir, { requireCompanions: false })).toThrow(
-        /still contains a name section/,
-      )
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: false }),
+      ).toThrow(/still contains a name section/)
       writeFileSync(stagedPath, wasmBackup)
 
       // Rejects nonlocal path escape and symlinked asset.
-      expect(() => admitProgramArtifacts(pkgDir, { files: ["../awk-raw.wasm"] })).toThrow(
-        /Non-canonical logical path segment/,
-      )
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["../awk-raw.wasm"] }),
+      ).toThrow(/Non-canonical logical path segment/)
       const linked = join(distDir, "awk-license-bad.txt")
       symlinkSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), linked)
       expect(() =>
         admitProgramArtifacts(pkgDir, {
+          family: "awk",
           files: [
             "dist/awk.wasm",
             "dist/awk-program.json",
@@ -523,35 +590,43 @@ describe("raw-object program admission", () => {
       ).toThrow(/symlinked path/)
       rmSync(linked)
 
-      // Rejects cyclic package dependencies.
-      const depA = join(scratch, "dep-a")
-      const depB = join(scratch, "dep-b")
-      mkdirSync(join(depA, "dist"), { recursive: true })
-      mkdirSync(join(depB, "dist"), { recursive: true })
-      for (const dir of [depA, depB]) {
-        sdk.tooling.stageProgram(
-          rawPath,
-          join(dir, "dist", "awk.wasm"),
-          { profile: sdk.tooling.VerificationMode.None },
-          undefined,
-          { optimizerExecutable, prepare: nativePrep, emitReferences: false },
-        )
-      }
+      // Rejects cyclic package dependencies while enforcing canonical family IDs recursively.
+      const depsRoot = join(scratch, "deps")
+      const depAwk = join(depsRoot, "awk")
+      const depGrep = join(depsRoot, "grep")
+      mkdirSync(join(depAwk, "dist"), { recursive: true })
+      mkdirSync(join(depGrep, "dist"), { recursive: true })
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(depAwk, "dist", "awk.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(depGrep, "dist", "grep.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
       writeFileSync(
-        join(depA, "package-artifacts.json"),
+        join(depAwk, "package-artifacts.json"),
         JSON.stringify({
           files: ["dist/awk.wasm", "dist/awk-program.json"],
-          dependencies: ["dep-b"],
+          dependencies: ["grep"],
         }),
       )
       writeFileSync(
-        join(depB, "package-artifacts.json"),
+        join(depGrep, "package-artifacts.json"),
         JSON.stringify({
-          files: ["dist/awk.wasm", "dist/awk-program.json"],
-          dependencies: ["dep-a"],
+          files: ["dist/grep.wasm", "dist/grep-program.json"],
+          dependencies: ["awk"],
         }),
       )
-      expect(() => admitProgramArtifacts(depA)).toThrow(/Cyclic family admission dependency/)
+      expect(() => admitProgramArtifacts(depAwk, { family: "awk" })).toThrow(
+        /Cyclic family admission dependency/,
+      )
 
       // Python tar verification + release-schema round trip.
       assertPythonAdmissionCases(sdk, nativePrep, optimizerExecutable, scratch)

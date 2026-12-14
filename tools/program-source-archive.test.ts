@@ -81,16 +81,26 @@ async function resolvePinnedOptimizer(
   return join(scratchDir, "binaryen-version_133", "bin", "wasm-opt")
 }
 
-function createFixtureGitRepo(scratch: string): {
+function createFixtureGitRepo(
+  scratch: string,
+  lock: ReturnType<typeof readCommittedSdkLock>,
+): {
   readonly repoDir: string
   readonly commit: string
   readonly tree: string
+  readonly lockText: string
 } {
   const repoDir = join(scratch, "fixture-repo")
-  mkdirSync(join(repoDir, "packages", "ripgrep"), { recursive: true })
+  mkdirSync(join(repoDir, "packages", "ripgrep", "fixtures"), { recursive: true })
   mkdirSync(join(repoDir, "scripts"), { recursive: true })
-  writeFileSync(join(repoDir, "waffle-sdk.lock.json"), "{}\n")
+  const lockText = `${JSON.stringify(lock, null, 2)}\n`
+  writeFileSync(join(repoDir, "waffle-sdk.lock.json"), lockText)
+  writeFileSync(join(repoDir, "package.json"), '{"name":"fixture","private":true}\n')
+  writeFileSync(join(repoDir, "bun.lock"), "{}\n")
+  writeFileSync(join(repoDir, "tsconfig.json"), "{}\n")
+  writeFileSync(join(repoDir, "README.md"), "# fixture\n")
   writeFileSync(join(repoDir, "packages", "ripgrep", "build-recipe.json"), '{"name":"ripgrep"}\n')
+  writeFileSync(join(repoDir, "packages", "ripgrep", "fixtures", "rg-raw.wasm"), minimalGuest())
   const cacheScript = join(repoDir, "scripts", "with-build-cache.sh")
   writeFileSync(cacheScript, "#!/usr/bin/env bash\nexit 0\n")
   chmodSync(cacheScript, 0o755)
@@ -108,21 +118,24 @@ function createFixtureGitRepo(scratch: string): {
     cwd: repoDir,
     encoding: "utf8",
   }).trim()
-  return { repoDir, commit, tree }
+  return { repoDir, commit, tree, lockText }
 }
 
-function makeMockSysrootTarGz(
+async function fetchCachedReleaseArchive(
   sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
-  target: WasiTarget,
-): Buffer {
-  const outputs = wasiSysrootOutputs(target)
-  return sdk.tooling.createDeterministicTarGz(
-    outputs.map((relPath) => ({
-      path: relPath,
-      bytes: Buffer.from(`sysroot-${target}-${relPath}`),
-      mode: 0o644,
-    })),
-  )
+  url: string,
+  assetName: string,
+  expectedSha256: string,
+): Promise<Uint8Array> {
+  const archiveDir = join(SDK_CACHE_DIR, "archives")
+  const cachedPath = join(archiveDir, `${expectedSha256}-${assetName}`)
+  const cached = readCacheFileSafe(cachedPath)
+  if (cached && sha256Hex(cached) === expectedSha256) return cached
+  const response = await sdk.tooling.releaseDownload(url, { expectedSha256 })
+  if (!response.ok) throw new Error(`Failed to download ${url}: HTTP ${response.status}`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  writeCacheFileAtomic(archiveDir, `${expectedSha256}-${assetName}`, bytes)
+  return bytes
 }
 
 function buildSpdxFixture(
@@ -165,8 +178,22 @@ function buildSpdxFixture(
   }
 }
 
+function assertHydratedSysrootOutputs(
+  sysroots: ReadonlyMap<WasiTarget, string>,
+  targets: readonly WasiTarget[],
+): void {
+  for (const target of targets) {
+    const sysrootDir = sysroots.get(target)
+    expect(sysrootDir).toBeDefined()
+    expect(existsSync(join(sysrootDir!, "sysroot"))).toBe(false)
+    for (const relOutput of wasiSysrootOutputs(target)) {
+      expect(existsSync(join(sysrootDir!, relOutput))).toBe(true)
+    }
+  }
+}
+
 describe("corresponding source archives and offline replay", () => {
-  test("verifies tagged Git trees, modes, SPDX closure binding, strict sysroot pin & outputs, and archived CLI/Wasm replay", async () => {
+  test("verifies tagged Git trees, modes, SPDX closure binding, real pinned sysroots, and archived CLI/Wasm replay", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
     const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
@@ -175,21 +202,42 @@ describe("corresponding source archives and offline replay", () => {
       expect(requiredTargetsForFamily("ripgrep")).toEqual([wasiTarget, WASI_THREADS_TARGET])
       expect(requiredTargetsForFamily("awk")).toEqual([wasiTarget])
 
+      const libcPin = sdk.tooling.readWasiLibcPin(sdk.tooling.runtimeBuildInputs().root)
+      const [libcSourceBytes, ordinarySysrootBytes, threadsSysrootBytes] = await Promise.all([
+        fetchCachedReleaseArchive(
+          sdk,
+          libcPin.sourceUrl,
+          libcPin.sourceAsset,
+          libcPin.sourceSha256,
+        ),
+        fetchCachedReleaseArchive(
+          sdk,
+          libcPin.sysroots[wasiTarget].url,
+          libcPin.sysroots[wasiTarget].asset,
+          libcPin.sysroots[wasiTarget].sha256,
+        ),
+        fetchCachedReleaseArchive(
+          sdk,
+          libcPin.sysroots[WASI_THREADS_TARGET].url,
+          libcPin.sysroots[WASI_THREADS_TARGET].asset,
+          libcPin.sysroots[WASI_THREADS_TARGET].sha256,
+        ),
+      ])
+
       const wafflifyArchiveBytes = readFileSync(
         join(SDK_CACHE_DIR, "archives", `${lock.wafflify.sha256}-${lock.wafflify.filename}`),
       )
-      const { repoDir, commit, tree } = createFixtureGitRepo(scratch)
+      const { repoDir, commit, tree, lockText } = createFixtureGitRepo(scratch, lock)
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
       const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
         expectedBinarySha256: resolved.binarySha256,
       })
 
-      // Stage a real guest so offline replay validates actual program input & derivation receipt.
-      const rawGuestPath = join(scratch, "rg-raw.wasm")
+      // Stage the tracked guest committed inside the fixture repo.
+      const trackedGuestPath = join(repoDir, "packages", "ripgrep", "fixtures", "rg-raw.wasm")
       const stagedGuestPath = join(scratch, "rg.wasm")
-      writeFileSync(rawGuestPath, minimalGuest())
       sdk.tooling.stageProgram(
-        rawGuestPath,
+        trackedGuestPath,
         stagedGuestPath,
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
@@ -213,7 +261,16 @@ describe("corresponding source archives and offline replay", () => {
       // Dirty working tree modification must NOT affect the tagged-tree archive bytes.
       writeFileSync(join(repoDir, "waffle-sdk.lock.json"), '{"dirty":true}\n')
 
-      // Rejects arbitrary sourceTree, nonexistent family tree, and extraEntries collision.
+      const fullTrackedPaths = [
+        "waffle-sdk.lock.json",
+        "package.json",
+        "bun.lock",
+        "tsconfig.json",
+        "packages/ripgrep",
+        "scripts",
+      ]
+
+      // Rejects arbitrary sourceTree, nonexistent family tree, omitted shared inputs, lock mismatch, and tracked collisions.
       expect(() =>
         buildCorrespondingSourceArchive({
           repoRoot: repoDir,
@@ -226,7 +283,7 @@ describe("corresponding source archives and offline replay", () => {
           wafflifyArchiveBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
-          trackedPaths: ["waffle-sdk.lock.json", "packages/ripgrep", "scripts/with-build-cache.sh"],
+          trackedPaths: fullTrackedPaths,
         }),
       ).toThrow(/!== declared sourceTree/)
 
@@ -242,10 +299,11 @@ describe("corresponding source archives and offline replay", () => {
           wafflifyArchiveBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
-          trackedPaths: ["waffle-sdk.lock.json"],
+          trackedPaths: fullTrackedPaths,
         }),
       ).toThrow(/has no tracked family tree under packages\/awk\//)
 
+      // Omitting waffle-sdk.lock.json from trackedPaths is rejected even when packages/ripgrep is included.
       expect(() =>
         buildCorrespondingSourceArchive({
           repoRoot: repoDir,
@@ -258,12 +316,48 @@ describe("corresponding source archives and offline replay", () => {
           wafflifyArchiveBytes,
           spdx: spdxV1,
           publicArtifacts: [publicArtifact],
-          trackedPaths: ["waffle-sdk.lock.json", "packages/ripgrep", "scripts/with-build-cache.sh"],
-          extraEntries: [
-            { path: "waffle-sdk.lock.json", bytes: Buffer.from("overwrite"), mode: 0o644 },
-          ],
+          trackedPaths: ["packages/ripgrep"],
         }),
-      ).toThrow(/collides with an existing/)
+      ).toThrow(/omits required shared input: waffle-sdk\.lock\.json/)
+
+      // extraEntries cannot overwrite or shadow any tracked file in the tagged tree (even one omitted from trackedPaths).
+      expect(() =>
+        buildCorrespondingSourceArchive({
+          repoRoot: repoDir,
+          family: "ripgrep",
+          assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.32/",
+          sourceCommit: commit,
+          sourceTree: tree,
+          lock,
+          runtimeTarballBytes: sdk.tarball.archiveBytes,
+          wafflifyArchiveBytes,
+          spdx: spdxV1,
+          publicArtifacts: [publicArtifact],
+          trackedPaths: fullTrackedPaths,
+          extraEntries: [{ path: "README.md", bytes: Buffer.from("shadowed"), mode: 0o644 }],
+        }),
+      ).toThrow(/collides with a tracked or dependency entry/)
+
+      // Tagged waffle-sdk.lock.json must match the supplied SDK lock.
+      const mismatchedLock = {
+        ...lock,
+        runtime: { ...lock.runtime, version: "0.0.999" },
+      }
+      expect(() =>
+        buildCorrespondingSourceArchive({
+          repoRoot: repoDir,
+          family: "ripgrep",
+          assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.32/",
+          sourceCommit: commit,
+          sourceTree: tree,
+          lock: mismatchedLock,
+          runtimeTarballBytes: sdk.tarball.archiveBytes,
+          wafflifyArchiveBytes,
+          spdx: spdxV1,
+          publicArtifacts: [publicArtifact],
+          trackedPaths: fullTrackedPaths,
+        }),
+      ).toThrow(/waffle-sdk\.lock\.json disagrees with supplied SDK lock/)
 
       const builtV1 = buildCorrespondingSourceArchive({
         repoRoot: repoDir,
@@ -276,7 +370,7 @@ describe("corresponding source archives and offline replay", () => {
         wafflifyArchiveBytes,
         spdx: spdxV1,
         publicArtifacts: [publicArtifact],
-        trackedPaths: ["waffle-sdk.lock.json", "packages/ripgrep", "scripts/with-build-cache.sh"],
+        trackedPaths: fullTrackedPaths,
       })
       const builtV2 = buildCorrespondingSourceArchive({
         repoRoot: repoDir,
@@ -289,47 +383,34 @@ describe("corresponding source archives and offline replay", () => {
         wafflifyArchiveBytes,
         spdx: spdxV2,
         publicArtifacts: [publicArtifact],
-        trackedPaths: ["waffle-sdk.lock.json", "packages/ripgrep", "scripts/with-build-cache.sh"],
+        trackedPaths: fullTrackedPaths,
       })
       expect(builtV1.receipt.spdxSha256).not.toBe(builtV2.receipt.spdxSha256)
       expect(builtV1.receipt.archiveSha256).not.toBe(builtV2.receipt.archiveSha256)
 
-      const ordinarySysrootTgz = makeMockSysrootTarGz(sdk, wasiTarget)
-      const threadsSysrootTgz = makeMockSysrootTarGz(sdk, WASI_THREADS_TARGET)
-      const emptySysrootTgz = sdk.tooling.createDeterministicTarGz([
-        {
-          path: "lib/wasm32-wasip1/placeholder.txt",
-          bytes: Buffer.from("incomplete"),
-          mode: 0o644,
-        },
-      ])
-      const fakeLibcSource = Buffer.from("mock-libc-source")
-
-      // Default pin check rejects unpinned libc source & sysroot archive digests.
+      // Rejects unpinned libc source, missing threads sysroot, and swapped pinned sysroots.
       expect(() =>
         prepareExtractedOfflineBuild({
           archiveBytes: builtV1.archiveBytes,
           receipt: builtV1.receipt,
           lock,
-          libcSourceArchiveBytes: fakeLibcSource,
+          libcSourceArchiveBytes: Buffer.from("wrong-libc-source"),
           sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
-            [wasiTarget, ordinarySysrootTgz],
-            [WASI_THREADS_TARGET, threadsSysrootTgz],
+            [wasiTarget, ordinarySysrootBytes],
+            [WASI_THREADS_TARGET, threadsSysrootBytes],
           ]),
         }),
       ).toThrow(/disagrees with archived SDK pin/)
 
-      // Rejects missing threads target, incomplete sysroot outputs, and swapped target archives.
       expect(() =>
         prepareExtractedOfflineBuild({
           archiveBytes: builtV1.archiveBytes,
           receipt: builtV1.receipt,
           lock,
-          libcSourceArchiveBytes: fakeLibcSource,
+          libcSourceArchiveBytes: libcSourceBytes,
           sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
-            [wasiTarget, ordinarySysrootTgz],
+            [wasiTarget, ordinarySysrootBytes],
           ]),
-          verifyLibcPin: () => {},
         }),
       ).toThrow(/missing sysroot archive for required target wasm32-wasip1-threads/)
 
@@ -338,49 +419,43 @@ describe("corresponding source archives and offline replay", () => {
           archiveBytes: builtV1.archiveBytes,
           receipt: builtV1.receipt,
           lock,
-          libcSourceArchiveBytes: fakeLibcSource,
+          libcSourceArchiveBytes: libcSourceBytes,
           sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
-            [wasiTarget, emptySysrootTgz],
-            [WASI_THREADS_TARGET, threadsSysrootTgz],
+            [wasiTarget, threadsSysrootBytes],
+            [WASI_THREADS_TARGET, ordinarySysrootBytes],
           ]),
-          verifyLibcPin: () => {},
         }),
-      ).toThrow(/missing required output/)
+      ).toThrow(/disagrees with archived SDK pin/)
 
-      expect(() =>
-        prepareExtractedOfflineBuild({
-          archiveBytes: builtV1.archiveBytes,
-          receipt: builtV1.receipt,
-          lock,
-          libcSourceArchiveBytes: fakeLibcSource,
-          sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
-            [wasiTarget, threadsSysrootTgz],
-            [WASI_THREADS_TARGET, ordinarySysrootTgz],
-          ]),
-          verifyLibcPin: () => {},
-        }),
-      ).toThrow(/missing required output/)
-
-      // Hydrate cleanly, check 0755 mode preservation, clean tagged content, and archived CLI vs Wasm replay.
+      // Hydrate cleanly using default pin verification and BOTH real pinned sysroot/ archives!
       const hydrated = prepareExtractedOfflineBuild({
         archiveBytes: builtV1.archiveBytes,
         receipt: builtV1.receipt,
         lock,
-        libcSourceArchiveBytes: fakeLibcSource,
+        libcSourceArchiveBytes: libcSourceBytes,
         sysrootArchivesByTarget: new Map<WasiTarget, Uint8Array>([
-          [wasiTarget, ordinarySysrootTgz],
-          [WASI_THREADS_TARGET, threadsSysrootTgz],
+          [wasiTarget, ordinarySysrootBytes],
+          [WASI_THREADS_TARGET, threadsSysrootBytes],
         ]),
         expectedPaths: builtV1.receipt.includedPaths,
-        verifyLibcPin: () => {},
       })
       try {
-        expect(readFileSync(join(hydrated.root, "waffle-sdk.lock.json"), "utf8")).toBe("{}\n")
+        expect(readFileSync(join(hydrated.root, "waffle-sdk.lock.json"), "utf8")).toBe(lockText)
         const scriptMode =
           lstatSync(join(hydrated.root, "scripts", "with-build-cache.sh")).mode & 0o777
         expect(scriptMode).toBe(0o755)
 
-        // Extract archived wafflify CLI directly from hydrated.wafflifyArchivePath and compare to archived Wasm.
+        // Verify both hydrated sysroots stripped the `sysroot/` prefix to match SDK layout.
+        assertHydratedSysrootOutputs(hydrated.sysroots, [wasiTarget, WASI_THREADS_TARGET])
+
+        // Recover input from the hydrated archive and replay with archived CLI and archived Wasm.
+        const archivedGuestInput = join(
+          hydrated.root,
+          "packages",
+          "ripgrep",
+          "fixtures",
+          "rg-raw.wasm",
+        )
         const archivedCli = await resolvePinnedWafflifyCli(lock, sdk.tooling, {
           archiveBytes: readFileSync(hydrated.wafflifyArchivePath),
         })
@@ -394,14 +469,14 @@ describe("corresponding source archives and offline replay", () => {
           const replayNativePath = join(scratch, "rg-replay-native.wasm")
           const replayWasmPath = join(scratch, "rg-replay-wasm.wasm")
           sdk.tooling.stageProgram(
-            rawGuestPath,
+            archivedGuestInput,
             replayNativePath,
             { profile: sdk.tooling.VerificationMode.None },
             undefined,
             { optimizerExecutable, prepare: archivedNativePrep, emitReferences: false },
           )
           sdk.tooling.stageProgram(
-            rawGuestPath,
+            archivedGuestInput,
             replayWasmPath,
             { profile: sdk.tooling.VerificationMode.None },
             undefined,
@@ -409,10 +484,18 @@ describe("corresponding source archives and offline replay", () => {
           )
           const replayedNativeBytes = readFileSync(replayNativePath)
           const replayedWasmBytes = readFileSync(replayWasmPath)
+          const replayedNativeDerivation: unknown = JSON.parse(
+            readFileSync(join(scratch, "rg-replay-native-program.json"), "utf8"),
+          )
+          const replayedWasmDerivation: unknown = JSON.parse(
+            readFileSync(join(scratch, "rg-replay-wasm-program.json"), "utf8"),
+          )
           expect(sha256Hex(replayedNativeBytes)).toBe(sha256Hex(stagedBytes))
           expect(sha256Hex(replayedWasmBytes)).toBe(sha256Hex(stagedBytes))
-          sdk.tooling.validatePreparedProgram(stagedDerivation, replayedNativeBytes)
-          sdk.tooling.validatePreparedProgram(stagedDerivation, replayedWasmBytes)
+          expect(replayedNativeDerivation).toEqual(replayedWasmDerivation)
+          expect(replayedNativeDerivation).toEqual(stagedDerivation)
+          sdk.tooling.validatePreparedProgram(replayedNativeDerivation, replayedNativeBytes)
+          sdk.tooling.validatePreparedProgram(replayedWasmDerivation, replayedWasmBytes)
         } finally {
           archivedCli.dispose()
         }

@@ -1,13 +1,8 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readFileSync } from "node:fs"
-import { resolve, sep } from "node:path"
-import {
-  readWasiLibcPin,
-  runtimeBuildInputs,
-  wasiTarget,
-  type WasiTarget,
-} from "@waffle-os/runtime/tooling"
+import { basename, resolve, sep } from "node:path"
+import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
   cargoLicenseFiles,
   noticeFile,
@@ -27,7 +22,13 @@ import {
   type LicenseCategory,
   type LicensePolicy,
 } from "./program-spdx.ts"
-import { BASE_FAMILIES, COPYLEFT_OPT_IN_FAMILIES, type CanonicalFamily } from "./release-schema.ts"
+import {
+  BASE_FAMILIES,
+  CANONICAL_PROGRAMS,
+  COPYLEFT_OPT_IN_FAMILIES,
+  requiredTargetsForFamily,
+  type CanonicalFamily,
+} from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
 const WASI_LIBC_SPDX = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
@@ -193,14 +194,15 @@ function recordAdmittedLicenseTexts(
   return refs
 }
 
-function collectWasiLibcComponent(
-  options: CollectSpdxClosureOptions,
-  policy: LicensePolicy,
-  licenseRegistry: Map<string, LicenseTextRecord>,
-): SpdxComponentRecord | undefined {
-  const shipsWasm = options.artifacts.some((artifact) => wasmFile.test(artifact.path))
-  if (!shipsWasm) return undefined
-  const noticeArtifacts = options.artifacts
+interface VerifiedNoticeArtifact {
+  readonly path: string
+  readonly text: string
+  readonly bytes: number
+  readonly sha256: string
+}
+
+function loadAdmittedNotices(options: CollectSpdxClosureOptions): VerifiedNoticeArtifact[] {
+  return options.artifacts
     .filter((artifact) => noticeFile.test(artifact.path))
     .map((artifact) => ({
       path: artifact.path,
@@ -208,14 +210,40 @@ function collectWasiLibcComponent(
       bytes: artifact.bytes,
       sha256: artifact.sha256,
     }))
-  const matchedPaths = wasiLibcNoticePaths(
-    noticeArtifacts.map(({ path, text }) => ({ path, text })),
-    `Family ${options.family}`,
+}
+
+function assertFamilyProgramArtifactsPresent(
+  family: CanonicalFamily,
+  artifacts: readonly AdmittedLogicalArtifact[],
+): void {
+  const actualIds = artifacts
+    .filter((artifact) => wasmFile.test(artifact.path))
+    .map((artifact) => basename(artifact.path, ".wasm"))
+    .toSorted()
+  const expectedIds = Array.from(CANONICAL_PROGRAMS[family]).toSorted()
+  assert.deepEqual(
+    actualIds,
+    expectedIds,
+    `Family ${family} SPDX closure Wasm inventory disagrees with canonical programs`,
   )
-  const evaluation = evaluateSpdxExpression(WASI_LIBC_SPDX, policy, `${options.family} wasi-libc`)
+}
+
+function collectWasiLibcComponent(
+  family: CanonicalFamily,
+  admittedNotices: readonly VerifiedNoticeArtifact[],
+  shipsWasm: boolean,
+  policy: LicensePolicy,
+  licenseRegistry: Map<string, LicenseTextRecord>,
+): SpdxComponentRecord | undefined {
+  if (!shipsWasm) return undefined
+  const matchedPaths = wasiLibcNoticePaths(
+    admittedNotices.map(({ path, text }) => ({ path, text })),
+    `Family ${family}`,
+  )
+  const evaluation = evaluateSpdxExpression(WASI_LIBC_SPDX, policy, `${family} wasi-libc`)
   const textRefs: { readonly path: string; readonly sha256: string }[] = []
   for (const matchedPath of matchedPaths) {
-    const found = noticeArtifacts.find((entry) => entry.path === matchedPath)
+    const found = admittedNotices.find((entry) => entry.path === matchedPath)
     assert.ok(found, `Missing admitted notice artifact ${matchedPath}`)
     licenseRegistry.set(found.path, {
       path: found.path,
@@ -238,27 +266,47 @@ function collectWasiLibcComponent(
   }
 }
 
-function recordCargoLicenseFile(
+function matchCargoAdmittedNotices(
   pkgName: string,
   pkgVersion: string,
-  diskFile: string,
+  diskLicenseFiles: readonly string[],
+  admittedNotices: readonly VerifiedNoticeArtifact[],
+  family: CanonicalFamily,
   licenseRegistry: Map<string, LicenseTextRecord>,
-): { readonly path: string; readonly sha256: string } {
-  const bytes = readFileSync(diskFile)
-  const digest = sha256Hex(bytes)
-  const logicalPath = `cargo/${pkgName}-${pkgVersion}/${diskFile.split("/").at(-1)}`
-  licenseRegistry.set(logicalPath, {
-    path: logicalPath,
-    bytes: bytes.byteLength,
-    sha256: digest,
+): { readonly path: string; readonly sha256: string }[] {
+  assert.ok(
+    admittedNotices.length > 0,
+    `${family}: Cargo dependency ${pkgName}@${pkgVersion} requires an admitted notice artifact`,
+  )
+  const heading = `## ${pkgName} ${pkgVersion}`
+  const requiredTexts = diskLicenseFiles.toSorted().map((diskFile) => ({
+    diskFile,
+    text: readFileSync(diskFile, "utf8").trim(),
+  }))
+  const matched = admittedNotices.filter(
+    (notice) =>
+      notice.text.includes(heading) &&
+      requiredTexts.every((entry) => entry.text.length > 0 && notice.text.includes(entry.text)),
+  )
+  assert.ok(
+    matched.length > 0,
+    `${family}: admitted notices missing section or license text for Cargo crate ${pkgName}@${pkgVersion}`,
+  )
+  return matched.map((notice) => {
+    licenseRegistry.set(notice.path, {
+      path: notice.path,
+      bytes: notice.bytes,
+      sha256: notice.sha256,
+    })
+    return { path: notice.path, sha256: notice.sha256 }
   })
-  return { path: logicalPath, sha256: digest }
 }
 
 function buildCargoSpdxComponent(
   pkg: Record<string, unknown>,
   family: CanonicalFamily,
   policy: LicensePolicy,
+  admittedNotices: readonly VerifiedNoticeArtifact[],
   licenseRegistry: Map<string, LicenseTextRecord>,
 ): SpdxComponentRecord {
   const pkgName = String(pkg.name)
@@ -275,9 +323,14 @@ function buildCargoSpdxComponent(
     `${family} crate ${pkgName}@${pkgVersion}`,
   )
   assertCategoryPermitted(evaluation.category, policy, `${family} crate ${pkgName}`)
-  const refs = cargoLicenseFiles(pkg)
-    .toSorted()
-    .map((diskFile) => recordCargoLicenseFile(pkgName, pkgVersion, diskFile, licenseRegistry))
+  const refs = matchCargoAdmittedNotices(
+    pkgName,
+    pkgVersion,
+    cargoLicenseFiles(pkg),
+    admittedNotices,
+    family,
+    licenseRegistry,
+  )
   return {
     name: pkgName,
     version: pkgVersion,
@@ -291,10 +344,28 @@ function buildCargoSpdxComponent(
   }
 }
 
+function resolveGraphTargets(
+  graph: CargoGraphInput,
+  family: CanonicalFamily,
+): readonly WasiTarget[] {
+  const expected = requiredTargetsForFamily(family)
+  if (graph.targets === undefined) return expected
+  assert.ok(graph.targets.length > 0, `${family}: Cargo graph targets must be non-empty`)
+  const actualSorted = Array.from(new Set(graph.targets)).toSorted()
+  const expectedSorted = Array.from(expected).toSorted()
+  assert.deepEqual(
+    actualSorted,
+    expectedSorted,
+    `${family}: Cargo graph targets must cover all required family targets`,
+  )
+  return expected
+}
+
 function collectGraphSelectedPackages(
   graph: CargoGraphInput,
+  family: CanonicalFamily,
 ): Map<string, Record<string, unknown>> {
-  const targets = graph.targets && graph.targets.length > 0 ? graph.targets : [wasiTarget]
+  const targets = resolveGraphTargets(graph, family)
   const merged = new Map<string, Record<string, unknown>>()
   for (const target of targets) {
     const metadata =
@@ -311,16 +382,25 @@ function collectCargoComponents(
   graphs: readonly CargoGraphInput[],
   family: CanonicalFamily,
   policy: LicensePolicy,
+  admittedNotices: readonly VerifiedNoticeArtifact[],
   licenseRegistry: Map<string, LicenseTextRecord>,
 ): SpdxComponentRecord[] {
   const seenIds = new Set<string>()
   const components: SpdxComponentRecord[] = []
   for (const graph of graphs) {
-    const selected = collectGraphSelectedPackages(graph)
+    const selected = collectGraphSelectedPackages(graph, family)
     for (const id of Array.from(selected.keys()).toSorted()) {
       if (seenIds.has(id)) continue
       seenIds.add(id)
-      components.push(buildCargoSpdxComponent(selected.get(id)!, family, policy, licenseRegistry))
+      components.push(
+        buildCargoSpdxComponent(
+          selected.get(id)!,
+          family,
+          policy,
+          admittedNotices,
+          licenseRegistry,
+        ),
+      )
     }
   }
   return components
@@ -399,15 +479,26 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
     })
   }
 
+  assertFamilyProgramArtifactsPresent(options.family, options.artifacts)
+  const admittedNotices = loadAdmittedNotices(options)
+  const shipsWasm = options.artifacts.some((artifact) => wasmFile.test(artifact.path))
+
   const cargoComponents = collectCargoComponents(
     options.cargoGraphs ?? [],
     options.family,
     policy,
+    admittedNotices,
     licenseRegistry,
   )
   components.push(...cargoComponents)
 
-  const wasiLibc = collectWasiLibcComponent(options, policy, licenseRegistry)
+  const wasiLibc = collectWasiLibcComponent(
+    options.family,
+    admittedNotices,
+    shipsWasm,
+    policy,
+    licenseRegistry,
+  )
   if (wasiLibc) components.push(wasiLibc)
 
   assertUniqueSpdxComponents(components, `Family ${options.family}`)

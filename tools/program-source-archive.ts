@@ -16,26 +16,36 @@ import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
-  WASI_THREADS_TARGET,
   createDeterministicTarGz,
   parseWasiLibcPin,
   readDeterministicTarGzEntries,
   wasiSysrootOutputs,
-  wasiTarget,
   type TarEntry,
   type WasiLibcPin,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
-import { CANONICAL_PROGRAMS, THREADED_PROGRAM_IDS, type CanonicalFamily } from "./release-schema.ts"
+import { requiredTargetsForFamily, type CanonicalFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,
   extractNpmTarGzFiles,
   type VerifiedRuntimeTarball,
 } from "./runtime-bootstrap.ts"
-import type { WaffleSdkLock } from "./sdk-lock.ts"
+import { parseWaffleSdkLockJson, type WaffleSdkLock } from "./sdk-lock.ts"
+
+export { requiredTargetsForFamily }
 
 export const CORRESPONDING_SOURCE_SCHEMA = "waffle-corresponding-source/1"
+
+const SYSROOT_ROOT = "sysroot"
+const SYSROOT_PREFIX = "sysroot/"
+const REQUIRED_SHARED_SOURCE_PATHS = [
+  "waffle-sdk.lock.json",
+  "package.json",
+  "bun.lock",
+  "tsconfig.json",
+] as const
+const REQUIRED_SHARED_SOURCE_PREFIXES = ["tools/", "scripts/"] as const
 
 const EXCLUDED_PUBLIC_BASENAMES = new Set([
   "SHA256SUMS",
@@ -116,7 +126,6 @@ export interface BuildSourceArchiveOptions {
   readonly publicArtifacts: readonly PublicArtifactSummary[]
   readonly trackedPaths: readonly string[]
   readonly extraEntries?: readonly TarEntry[]
-  readonly requireFamilyTree?: boolean
 }
 
 export interface BuiltSourceArchive {
@@ -145,21 +154,10 @@ export interface PrepareOfflineBuildOptions {
   readonly libcSourceArchiveBytes: Uint8Array
   readonly sysrootArchivesByTarget: ReadonlyMap<WasiTarget, Uint8Array>
   readonly expectedPaths?: readonly string[]
-  readonly verifyLibcPin?: (
-    pin: WasiLibcPin,
-    libcSourceBytes: Uint8Array,
-    sysrootArchives: ReadonlyMap<WasiTarget, Uint8Array>,
-  ) => void
 }
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
-}
-
-export function requiredTargetsForFamily(family: CanonicalFamily): readonly WasiTarget[] {
-  const programs = CANONICAL_PROGRAMS[family]
-  const needsThreads = programs.some((programId) => THREADED_PROGRAM_IDS.has(programId))
-  return needsThreads ? [wasiTarget, WASI_THREADS_TARGET] : [wasiTarget]
 }
 
 function assertSafeRelativeArchivePath(relPath: string): void {
@@ -242,14 +240,56 @@ function parseGitLsTreeZ(output: string): GitTreeBlob[] {
   return records.toSorted((left, right) => left.path.localeCompare(right.path))
 }
 
+function assertRequiredTaggedPathsIncluded(
+  allTaggedBlobs: readonly GitTreeBlob[],
+  includedPaths: ReadonlySet<string>,
+  family: CanonicalFamily,
+  sourceCommit: string,
+): void {
+  const taggedPathSet = new Set(allTaggedBlobs.map((entry) => entry.path))
+  for (const requiredShared of REQUIRED_SHARED_SOURCE_PATHS) {
+    assert.ok(
+      taggedPathSet.has(requiredShared),
+      `Tagged commit ${sourceCommit} is missing required shared input "${requiredShared}"`,
+    )
+    assert.ok(
+      includedPaths.has(requiredShared),
+      `Corresponding source archive for ${family} omits required shared input: ${requiredShared}`,
+    )
+  }
+
+  const familyPrefix = `packages/${family}/`
+  const familyBlobs = allTaggedBlobs.filter((entry) => entry.path.startsWith(familyPrefix))
+  assert.ok(
+    familyBlobs.length > 0,
+    `Commit ${sourceCommit} has no tracked family tree under ${familyPrefix}`,
+  )
+  for (const required of familyBlobs) {
+    assert.ok(
+      includedPaths.has(required.path),
+      `Corresponding source archive for ${family} omits tracked family file: ${required.path}`,
+    )
+  }
+
+  for (const prefix of REQUIRED_SHARED_SOURCE_PREFIXES) {
+    for (const entry of allTaggedBlobs) {
+      if (!entry.path.startsWith(prefix)) continue
+      assert.ok(
+        includedPaths.has(entry.path),
+        `Corresponding source archive for ${family} omits tracked shared input: ${entry.path}`,
+      )
+    }
+  }
+}
+
 function readVerifiedGitTreeBlobs(
   repoRoot: string,
   sourceCommit: string,
   expectedTree: string,
   family: CanonicalFamily,
   trackedPaths: readonly string[],
-  requireFamilyTree: boolean,
-): GitTreeBlob[] {
+  lock: WaffleSdkLock,
+): { readonly blobs: readonly GitTreeBlob[]; readonly allTaggedPaths: ReadonlySet<string> } {
   const actualTree = execFileSync("git", ["rev-parse", "--verify", `${sourceCommit}^{tree}`], {
     cwd: repoRoot,
     encoding: "utf8",
@@ -259,6 +299,15 @@ function readVerifiedGitTreeBlobs(
     expectedTree,
     `Tagged commit ${sourceCommit} tree ${actualTree} !== declared sourceTree ${expectedTree}`,
   )
+
+  const allRaw = execFileSync("git", ["ls-tree", "-r", "-z", sourceCommit], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  const allTaggedBlobs = parseGitLsTreeZ(allRaw)
+  const allTaggedByPath = new Map(allTaggedBlobs.map((entry) => [entry.path, entry]))
+
   const pathsToRead = Array.from(new Set(trackedPaths))
   assert.ok(pathsToRead.length > 0, "Tracked path list for source archive must be non-empty")
   const rawList = execFileSync(
@@ -268,27 +317,25 @@ function readVerifiedGitTreeBlobs(
   )
   const blobs = parseGitLsTreeZ(rawList)
   assert.ok(blobs.length > 0, `No tracked files resolved in commit ${sourceCommit}`)
-  if (!requireFamilyTree) return blobs
 
-  const familyPrefix = `packages/${family}/`
-  const familyRaw = execFileSync("git", ["ls-tree", "-r", "-z", sourceCommit, "--", familyPrefix], {
+  const includedPaths = new Set(blobs.map((entry) => entry.path))
+  assertRequiredTaggedPathsIncluded(allTaggedBlobs, includedPaths, family, sourceCommit)
+
+  const lockBlob = allTaggedByPath.get("waffle-sdk.lock.json")
+  assert.ok(lockBlob, `Tagged commit ${sourceCommit} is missing waffle-sdk.lock.json`)
+  const taggedLockText = execFileSync("git", ["cat-file", "blob", lockBlob.oid], {
     cwd: repoRoot,
     encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    maxBuffer: 1024 * 1024,
   })
-  const familyBlobs = parseGitLsTreeZ(familyRaw)
-  assert.ok(
-    familyBlobs.length > 0,
-    `Commit ${sourceCommit} has no tracked family tree under ${familyPrefix}`,
+  const taggedLock = parseWaffleSdkLockJson(taggedLockText)
+  assert.deepEqual(
+    taggedLock,
+    lock,
+    `Tagged commit ${sourceCommit} waffle-sdk.lock.json disagrees with supplied SDK lock`,
   )
-  const includedPaths = new Set(blobs.map((entry) => entry.path))
-  for (const required of familyBlobs) {
-    assert.ok(
-      includedPaths.has(required.path),
-      `Corresponding source archive for ${family} omits tracked tree file: ${required.path}`,
-    )
-  }
-  return blobs
+
+  return { blobs, allTaggedPaths: new Set(allTaggedByPath.keys()) }
 }
 
 export function buildCorrespondingSourceArchive(
@@ -319,13 +366,13 @@ export function buildCorrespondingSourceArchive(
 
   const targets = requiredTargetsForFamily(options.family)
   const publicArtifacts = assertPublicArtifactsAndSpdxMatch(options.publicArtifacts, options.spdx)
-  const blobs = readVerifiedGitTreeBlobs(
+  const { blobs, allTaggedPaths } = readVerifiedGitTreeBlobs(
     options.repoRoot,
     options.sourceCommit,
     options.sourceTree,
     options.family,
     options.trackedPaths,
-    options.requireFamilyTree ?? true,
+    options.lock,
   )
 
   const entriesByPath = new Map<string, TarEntry>()
@@ -340,8 +387,8 @@ export function buildCorrespondingSourceArchive(
 
   const runtimeDepPath = `deps/runtime-${options.lock.runtime.version}.tgz`
   const wafflifyDepPath = `deps/${options.lock.wafflify.filename}`
-  assert.ok(!entriesByPath.has(runtimeDepPath), `Tracked file collides with ${runtimeDepPath}`)
-  assert.ok(!entriesByPath.has(wafflifyDepPath), `Tracked file collides with ${wafflifyDepPath}`)
+  assert.ok(!allTaggedPaths.has(runtimeDepPath), `Tracked file collides with ${runtimeDepPath}`)
+  assert.ok(!allTaggedPaths.has(wafflifyDepPath), `Tracked file collides with ${wafflifyDepPath}`)
   entriesByPath.set(runtimeDepPath, {
     path: runtimeDepPath,
     bytes: Buffer.from(options.runtimeTarballBytes),
@@ -357,8 +404,8 @@ export function buildCorrespondingSourceArchive(
     assertSafeRelativeArchivePath(extra.path)
     assert.ok(extra.path !== MANIFEST_FILENAME, "Reserved manifest path cannot be in extraEntries")
     assert.ok(
-      !entriesByPath.has(extra.path),
-      `extraEntries path "${extra.path}" collides with an existing tracked or dependency entry`,
+      !allTaggedPaths.has(extra.path) && !entriesByPath.has(extra.path),
+      `extraEntries path "${extra.path}" collides with a tracked or dependency entry`,
     )
     entriesByPath.set(extra.path, extra)
   }
@@ -556,6 +603,30 @@ function materializeFilesUnderRoot(
   }
 }
 
+function stripSysrootArchiveFiles(
+  assetName: string,
+  archiveBytes: Uint8Array,
+): Map<string, Buffer> {
+  const parsed = readDeterministicTarGzEntries(archiveBytes, assetName, false)
+  assert.equal(parsed.symlinks.size, 0, `${assetName}: sysroot archive must not contain symlinks`)
+  assert.ok(parsed.files.size > 0, `${assetName}: sysroot archive contains no files`)
+  for (const dir of parsed.directories) {
+    assert.ok(
+      dir === SYSROOT_ROOT || dir.startsWith(SYSROOT_PREFIX),
+      `${assetName}: unexpected directory outside ${SYSROOT_PREFIX}: ${dir}`,
+    )
+  }
+  const stripped = new Map<string, Buffer>()
+  for (const [entryPath, payload] of parsed.files) {
+    assert.ok(
+      entryPath.startsWith(SYSROOT_PREFIX),
+      `${assetName}: unexpected entry outside ${SYSROOT_PREFIX}: ${entryPath}`,
+    )
+    stripped.set(entryPath.slice(SYSROOT_PREFIX.length), payload)
+  }
+  return stripped
+}
+
 function hydrateVerifiedSysroots(
   offlineRoot: string,
   targets: readonly WasiTarget[],
@@ -566,12 +637,10 @@ function hydrateVerifiedSysroots(
   for (const target of targets) {
     const archiveBytes = sysrootArchivesByTarget.get(target)
     assert.ok(archiveBytes, `Offline build missing sysroot archive for required target ${target}`)
-    const parsed = readDeterministicTarGzEntries(archiveBytes, pin.sysroots[target].asset, false)
-    assert.equal(parsed.symlinks.size, 0, `Sysroot archive for ${target} must not contain symlinks`)
+    const strippedFiles = stripSysrootArchiveFiles(pin.sysroots[target].asset, archiveBytes)
     const sysrootDir = join(offlineRoot, ".sysroots", target)
-    materializeFilesUnderRoot(sysrootDir, parsed.files)
-    const requiredOutputs = wasiSysrootOutputs(target)
-    for (const relOutput of requiredOutputs) {
+    materializeFilesUnderRoot(sysrootDir, strippedFiles)
+    for (const relOutput of wasiSysrootOutputs(target)) {
       const outputPath = resolve(sysrootDir, relOutput)
       assert.ok(
         existsSync(outputPath) && lstatSync(outputPath).isFile(),
@@ -657,8 +726,7 @@ export function prepareExtractedOfflineBuild(
     assert.ok(archiveBytes, `Offline build missing sysroot archive for required target ${target}`)
     selectedSysrootArchives.set(target, archiveBytes)
   }
-  const verifyPin = options.verifyLibcPin ?? defaultVerifyLibcPin
-  verifyPin(libcPin, options.libcSourceArchiveBytes, selectedSysrootArchives)
+  defaultVerifyLibcPin(libcPin, options.libcSourceArchiveBytes, selectedSysrootArchives)
 
   const root = mkdtempSync(join(tmpdir(), `waffle-offline-${manifest.family}-`))
   try {

@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   findLinkedRoute,
+  FORK_PROFILE,
   LINKED_ARTIFACTS,
   verifyLinkedInventoryArtifacts,
   verifyProgramImports,
@@ -48,9 +49,9 @@ describe("linked program import contracts", () => {
     expect(findLinkedRoute("ripgrep", "rg", WASI_THREADS_TARGET)?.id).toBe("ripgrep-threads-rust")
     expect(findLinkedRoute("ripgrep", "rg", wasiTarget)?.id).toBe("ripgrep-rust")
 
-    // Git route owns forkProfile: "required" directly on the route contract.
+    // Git route owns forkProfile directly on the route contract.
     const gitRoute = findLinkedRoute("git-wasi", "git", wasiTarget)
-    expect(gitRoute?.forkProfile).toBe("required")
+    expect(gitRoute?.forkProfile).toBe(FORK_PROFILE.REQUIRED)
   })
 
   test("rejects unknown routes and empty Wasm modules on both verifyProgramImports and verifyLinkedInventoryArtifacts", () => {

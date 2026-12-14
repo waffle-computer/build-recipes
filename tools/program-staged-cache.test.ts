@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -253,6 +254,53 @@ describe("staged program cache keys and snapshots", () => {
       ).toThrow(/simulated disk full during copy/)
       expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
 
+      // Corrupted staged bytes during restore copy must fail pre-promotion verification before swap.
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          copyFile: (src, dst) => {
+            copyTreeFile(src, dst)
+            if (dst.endsWith("grep.wasm.gz")) writeFileSync(dst, Buffer.from("corrupted-gz"))
+          },
+        }),
+      ).toThrow()
+      expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
+
+      // Failure between backup rename and staged->target rename must restore moved originals!
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          renameDir: (from, to) => {
+            if (to === distDir && from.includes("restore-stage")) {
+              throw new Error("simulated failure on staged-to-target rename")
+            }
+            renameSync(from, to)
+          },
+        }),
+      ).toThrow(/simulated failure on staged-to-target rename/)
+      expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
+      expect(existsSync(join(rawDir, "grep.wasm"))).toBe(true)
+
+      // Post-commit backup removal failure must report the cleanup error WITHOUT deleting committed outputs!
+      const expectedWasmBytes = readFileSync(stagedPath)
+      let failedBackupDelete = false
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          removeDir: (target) => {
+            if (!failedBackupDelete && target.includes("restore-backup")) {
+              failedBackupDelete = true
+              throw new Error("simulated backup cleanup EBUSY")
+            }
+            rmSync(target, { recursive: true, force: true })
+          },
+        }),
+      ).toThrow(/Committed staged outputs but failed to remove/)
+      expect(failedBackupDelete).toBe(true)
+      expect(existsSync(priorGoodSentinel)).toBe(false)
+      expect(readFileSync(stagedPath).equals(expectedWasmBytes)).toBe(true)
+      expect(existsSync(join(rawDir, "grep.wasm"))).toBe(true)
+
       // Symlinked parent on populate must fail BEFORE touching existing snapshot.
       const linkedParent = join(scratch, "linked-parent")
       symlinkSync(scratch, linkedParent)
@@ -262,7 +310,6 @@ describe("staged program cache keys and snapshots", () => {
       expect(existsSync(join(snapshotDir, "dist", "grep.wasm"))).toBe(true)
 
       // Clean warm restore reproduces exact bytes and replaces stale files.
-      const expectedWasmBytes = readFileSync(stagedPath)
       rmSync(rawDir, { recursive: true, force: true })
       rmSync(distDir, { recursive: true, force: true })
       restoreProgramSnapshot("grep", snapshotDir, snapshotOptions)

@@ -153,17 +153,130 @@ describe("family SPDX license closure", () => {
         }),
       ).toThrow(/sha256 drift/)
 
-      // Multi-target Cargo graph merges thread-only dependencies into SPDX closure.
+      // Multi-target Cargo graph requires canonical ripgrep inventory, both targets, and admitted notice text.
       const crateDir = join(scratch, "crate-root")
       const threadCrateDir = join(scratch, "crate-thread")
       mkdirSync(crateDir, { recursive: true })
       mkdirSync(threadCrateDir, { recursive: true })
-      writeFileSync(join(crateDir, "LICENSE"), "MIT\n")
-      writeFileSync(join(threadCrateDir, "LICENSE-APACHE"), "Apache 2.0\n")
+      const demoLicenseText = "MIT Demo Root License Text"
+      const threadLicenseText = "Apache 2.0 Thread-Only Dependency License Text"
+      writeFileSync(join(crateDir, "LICENSE"), `${demoLicenseText}\n`)
+      writeFileSync(join(threadCrateDir, "LICENSE-APACHE"), `${threadLicenseText}\n`)
       const metadataByTarget = new Map<WasiTarget, unknown>([
         [wasiTarget, buildMockCargoMetadata(crateDir)],
         [WASI_THREADS_TARGET, buildMockCargoMetadata(crateDir, threadCrateDir)],
       ])
+
+      const rgWasm = Buffer.from("fake-rg")
+      const rgThreadsWasm = Buffer.from("fake-rg-threads")
+      const rgCompleteNotice = [
+        "# Third-party notices",
+        "## demo-root 0.1.0",
+        "License: MIT",
+        demoLicenseText,
+        "## thread-only-dep 1.2.3",
+        "License: Apache-2.0",
+        threadLicenseText,
+        wasiLibcNotices(),
+      ].join("\n\n")
+      const rgMissingThreadNotice = [
+        "# Third-party notices",
+        "## demo-root 0.1.0",
+        "License: MIT",
+        demoLicenseText,
+        wasiLibcNotices(),
+      ].join("\n\n")
+      writeFileSync(join(scratch, "rg.wasm"), rgWasm)
+      writeFileSync(join(scratch, "rg-threads.wasm"), rgThreadsWasm)
+      writeFileSync(join(scratch, "ripgrep-NOTICES.txt"), rgCompleteNotice)
+      writeFileSync(join(scratch, "ripgrep-partial-NOTICES.txt"), rgMissingThreadNotice)
+
+      const rgArtifacts = [
+        { path: "LICENSE", bytes: Buffer.byteLength(licText), sha256: sha256(licText) },
+        { path: "rg.wasm", bytes: rgWasm.byteLength, sha256: sha256(rgWasm) },
+        { path: "rg-threads.wasm", bytes: rgThreadsWasm.byteLength, sha256: sha256(rgThreadsWasm) },
+        {
+          path: "ripgrep-NOTICES.txt",
+          bytes: Buffer.byteLength(rgCompleteNotice),
+          sha256: sha256(rgCompleteNotice),
+        },
+      ]
+
+      // Rejects ripgrep closure when given awk's inventory instead of rg + rg-threads.
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "ripgrep",
+          packageName: "ripgrep",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["LICENSE"],
+          admittedRoot: scratch,
+          artifacts,
+          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
+        }),
+      ).toThrow(/Wasm inventory disagrees with canonical programs/)
+
+      // Rejects ripgrep Cargo graph that omits the required threads target or passes empty targets.
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "ripgrep",
+          packageName: "ripgrep",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["LICENSE"],
+          admittedRoot: scratch,
+          artifacts: rgArtifacts,
+          cargoGraphs: [
+            {
+              manifestRoot: scratch,
+              roots: ["demo-root"],
+              targets: [wasiTarget],
+              metadataByTarget,
+            },
+          ],
+        }),
+      ).toThrow(/must cover all required family targets/)
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "ripgrep",
+          packageName: "ripgrep",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["LICENSE"],
+          admittedRoot: scratch,
+          artifacts: rgArtifacts,
+          cargoGraphs: [
+            { manifestRoot: scratch, roots: ["demo-root"], targets: [], metadataByTarget },
+          ],
+        }),
+      ).toThrow(/targets must be non-empty/)
+
+      // Rejects when the thread-only dependency's license text is omitted from admitted notices.
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "ripgrep",
+          packageName: "ripgrep",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["LICENSE"],
+          admittedRoot: scratch,
+          artifacts: [
+            rgArtifacts[0]!,
+            rgArtifacts[1]!,
+            rgArtifacts[2]!,
+            {
+              path: "ripgrep-partial-NOTICES.txt",
+              bytes: Buffer.byteLength(rgMissingThreadNotice),
+              sha256: sha256(rgMissingThreadNotice),
+            },
+          ],
+          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
+        }),
+      ).toThrow(
+        /admitted notices missing section or license text for Cargo crate thread-only-dep@1\.2\.3/,
+      )
+
+      // Defaulting targets derives both targets for ripgrep and binds Cargo texts to the admitted notice.
       const multiTargetClosure = collectFamilySpdxClosure({
         family: "ripgrep",
         packageName: "ripgrep",
@@ -171,19 +284,29 @@ describe("family SPDX license closure", () => {
         declaredSpdx: "MIT",
         packageLicensePaths: ["LICENSE"],
         admittedRoot: scratch,
-        artifacts,
-        cargoGraphs: [
-          {
-            manifestRoot: scratch,
-            roots: ["demo-root"],
-            targets: [wasiTarget, WASI_THREADS_TARGET],
-            metadataByTarget,
-          },
-        ],
+        artifacts: rgArtifacts,
+        cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
       })
-      expect(multiTargetClosure.components.some((c) => c.name === "thread-only-dep")).toBe(true)
+      const threadDep = multiTargetClosure.components.find((c) => c.name === "thread-only-dep")
+      expect(threadDep).toBeDefined()
+      expect(threadDep?.licenseTexts).toEqual([
+        { path: "ripgrep-NOTICES.txt", sha256: sha256(rgCompleteNotice) },
+      ])
 
       // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
+      writeFileSync(join(scratch, "grep.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "cmp.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "diff.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "git.wasm"), wasmBytes)
+      const familyArtifacts = (wasmNames: readonly string[]) =>
+        [artifacts[0]!, artifacts[2]!].concat(
+          wasmNames.map((name) => ({
+            path: name,
+            bytes: wasmBytes.byteLength,
+            sha256: sha256(wasmBytes),
+          })),
+        )
+
       expect(() =>
         collectFamilySpdxClosure({
           family: "grep",
@@ -192,7 +315,7 @@ describe("family SPDX license closure", () => {
           declaredSpdx: "GPL-3.0-only",
           packageLicensePaths: ["LICENSE"],
           admittedRoot: scratch,
-          artifacts,
+          artifacts: familyArtifacts(["grep.wasm"]),
         }),
       ).toThrow(/no permitted SPDX branch/)
 
@@ -203,7 +326,7 @@ describe("family SPDX license closure", () => {
         declaredSpdx: "MIT",
         packageLicensePaths: ["LICENSE"],
         admittedRoot: scratch,
-        artifacts,
+        artifacts: familyArtifacts(["cmp.wasm", "diff.wasm"]),
         upstreams: [
           {
             name: "diffutils",
@@ -223,7 +346,7 @@ describe("family SPDX license closure", () => {
           declaredSpdx: "MIT",
           packageLicensePaths: ["LICENSE"],
           admittedRoot: scratch,
-          artifacts,
+          artifacts: familyArtifacts(["git.wasm"]),
           upstreams: [
             {
               name: "git",

@@ -227,7 +227,7 @@ export function generateRustNotices(options: {
   readonly root: string
   readonly packages: readonly string[]
   readonly features?: string
-  readonly targets?: readonly WasiTarget[]
+  readonly targets: readonly WasiTarget[]
   readonly prefix?: string
   readonly outputRelativePath?: string
   readonly isolated?: readonly {
@@ -236,12 +236,23 @@ export function generateRustNotices(options: {
     readonly targets?: readonly WasiTarget[]
   }[]
 }): void {
-  const targets = options.targets && options.targets.length > 0 ? options.targets : [wasiTarget]
+  assert.ok(options.targets.length > 0, "generateRustNotices requires at least one WASI target")
   const selected = new Map<string, Record<string, unknown>>()
-  mergeTargetCargoPackages(selected, options.root, options.packages, targets, options.features)
+  mergeTargetCargoPackages(
+    selected,
+    options.root,
+    options.packages,
+    options.targets,
+    options.features,
+  )
   for (const workspace of options.isolated ?? []) {
-    const workspaceTargets =
-      workspace.targets && workspace.targets.length > 0 ? workspace.targets : targets
+    if (workspace.targets !== undefined) {
+      assert.ok(
+        workspace.targets.length > 0,
+        `Isolated workspace ${workspace.manifest} must specify at least one WASI target`,
+      )
+    }
+    const workspaceTargets = workspace.targets ?? options.targets
     mergeTargetCargoPackages(
       selected,
       options.root,
