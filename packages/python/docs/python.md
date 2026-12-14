@@ -1,0 +1,47 @@
+# Python
+
+The `python` family builds the official CPython 3.15.2 `wasm32-wasip1` interpreter as raw release
+objects (`python.wasm`, `python-program.json`, `python-build.json`, `python-stdlib.tgz`, and
+`THIRD_PARTY_NOTICES.txt`) for the Waffle runtime the page already owns.
+
+Consumers register Python from the `waffle-program-release/4` catalog through
+`defineProgramPackage` and `installPrograms` from `@waffle-os/runtime/programs`. The interpreter
+links Waffle's shared Preview 1 cwd routing object (`waffle-process.o`) so the kernel's requested
+cwd establishes libc cwd before `main` while ordinary `env.PWD` passes through unchanged.
+
+The canonical program path is `/usr/bin/python`. `/usr/bin/python3` and `/bin/python3` are aliases
+of that same program, so a shell can find `python3` through `/usr/bin` or `/bin` on `PATH`. Its
+fixed CPython argv0 is `/cross-build/wasm32-wasip1/python.wasm`. Loading is lazy: registration does
+not fetch `python.wasm` or `python-stdlib.tgz`. The first execution loads the interpreter and
+hydrates the standard library, and concurrent launches share that work.
+
+Serve the [qualified build](python-build.md) with `python.wasm`, `python-stdlib.tgz`, the notices,
+and the license inventory. Serve `python-stdlib.tgz` as stored, without a `Content-Encoding`
+header, so fetch returns the compressed bytes for SHA-256 verification before decompression.
+
+The supported slice is `--version`, `-c`, script files and arguments, standard-library imports
+including `json`, `os`, `sys`, and `sysconfig`, ordinary guest file I/O, stdin/stdout/stderr, exit
+status, and the caller's requested cwd for `os.getcwd()` and relative paths. The `socket` module
+works over Waffle's kernel sockets: TCP and UDP on the runtime's loopback, `getaddrinfo` through
+the kernel's `/etc/hosts` and its DNS forwarder, and `getservbyname` through `/etc/services`.
+Names, datagrams, and connections outside the loopback leave only through the `resolve`,
+`datagram`, and `connect` egress the page passes as `networkEgress` when it launches Python;
+without them, lookups fail with `EAI_AGAIN` and external sends with `ENETUNREACH`. Subprocesses,
+threads, TLS (`ssl`), pip, dynamic native extensions, and interactive REPL behavior are outside
+this slice.
+
+## Payload ownership and cleanup
+
+The stdlib loader checks the compressed length, takes a private copy of supplied bytes, and
+verifies the SHA-256 digest before decompression. It reads through gzip EOF and checks the tar
+length, paths, file count, and total size before creating directories or files. It writes up to
+eight independent files at once and drains the filesystem before returning the interpreter.
+
+A failed load or early disposal aborts both downloads, waits for caller callbacks and outstanding
+writes, and rolls back its own unchanged files. A later launch can retry a failed load. Existing
+identical regular files are borrowed; different files, directories, and symlinks at payload file
+paths cause a collision.
+
+Disposal joins active loading and removes only files this payload created whose bytes remain
+unchanged, preserving directories, borrowed or modified files, and caller data. If the caller
+already disposed its runtime, the payload makes no further filesystem calls.

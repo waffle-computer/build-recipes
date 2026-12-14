@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import {
   WASI_THREADS_TARGET,
   readWasiLibcPin,
@@ -10,6 +10,11 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import {
+  FAMILY_LICENSE_METADATA,
+  ONBOARDED_FAMILIES_LIST,
+  deriveUpstreamsFromSourceLock,
+} from "./family-spec.ts"
 import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
@@ -397,4 +402,30 @@ describe("family SPDX license closure", () => {
       rmSync(scratch, { recursive: true, force: true })
     }
   })
+
+  test("derives valid upstream license declarations and existing license files for all 11 onboarded families", () => {
+    const repoRoot = resolve(import.meta.dirname, "..")
+    for (const family of ONBOARDED_FAMILIES_LIST) {
+      assertFamilyLicenseMetadataValid(repoRoot, family)
+    }
+  })
 })
+
+function assertFamilyLicenseMetadataValid(
+  repoRoot: string,
+  family: (typeof ONBOARDED_FAMILIES_LIST)[number],
+): void {
+  const metadata = FAMILY_LICENSE_METADATA[family]
+  expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
+  for (const file of metadata.packageLicenseFiles.concat(metadata.extraLicenseFiles)) {
+    expect(existsSync(join(repoRoot, "packages", family, file.sourceRelative))).toBe(true)
+  }
+  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
+  expect(upstreams.length).toBeGreaterThan(0)
+  for (const upstream of upstreams) {
+    expect(upstream.name.length).toBeGreaterThan(0)
+    expect(upstream.version.length).toBeGreaterThan(0)
+    expect(upstream.declaredSpdx.length).toBeGreaterThan(0)
+    expect(upstream.licenseTextPaths.length).toBeGreaterThan(0)
+  }
+}

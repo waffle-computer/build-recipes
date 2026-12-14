@@ -31,6 +31,7 @@ import {
   type CanonicalFamily,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
+import type { EmbeddedLicenseMarker } from "./script-templates.ts"
 
 const WASI_LIBC_SPDX = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
@@ -122,6 +123,7 @@ export interface CollectSpdxClosureOptions {
   readonly artifacts: readonly AdmittedLogicalArtifact[]
   readonly upstreams?: readonly UpstreamLicenseDeclaration[]
   readonly cargoGraphs?: readonly CargoGraphInput[]
+  readonly embeddedLicenseMarkers?: readonly EmbeddedLicenseMarker[]
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -579,6 +581,20 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
   const allBranches = Array.from(
     new Set(components.flatMap((component) => component.selectedBranches)),
   ).toSorted()
+  const declaredBranchSet = new Set(allBranches)
+  for (const marker of options.embeddedLicenseMarkers ?? []) {
+    const evaluation = evaluateSpdxExpression(
+      marker.expression,
+      LICENSE_POLICY.COPYLEFT_OPT_IN,
+      `${options.family}: ${marker.path}`,
+    )
+    const missing = evaluation.selectedBranches.filter((branch) => !declaredBranchSet.has(branch))
+    assert.equal(
+      missing.length,
+      0,
+      `${options.family}: ${marker.path} embeds code marked ${marker.expression}, and no closure component declares ${missing.join(", ")}`,
+    )
+  }
   const effectiveSpdx = combineEffectiveSpdx(allBranches)
   const category: LicenseCategory = components.some(
     (component) => component.category === LICENSE_CATEGORY.COPYLEFT,

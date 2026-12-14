@@ -12,6 +12,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   "git-wasi",
   "grep",
   "jq",
+  "python",
   "ripgrep",
   "sed",
   "tar",
@@ -135,6 +136,18 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
+  python: {
+    declaredSpdx: "MIT AND PSF-2.0",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "python-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "third-party/cpython/LICENSE",
+        publicFilename: "python-license-cpython-LICENSE.txt",
+      },
+    ],
+  },
   ripgrep: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [
@@ -187,6 +200,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly strin
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
+  python: ["python:prepare", "python:build", "python:notices"],
   ripgrep: [
     "ripgrep:prepare",
     "ripgrep:fetch",
@@ -244,6 +258,14 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "jq:test:wasi",
     "jq:typecheck",
   ],
+  python: [
+    "python:test:unit",
+    "python:test:composition",
+    "python:test:build",
+    "python:test:node",
+    "python:test:network",
+    "python:typecheck",
+  ],
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
@@ -261,6 +283,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
+  python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
@@ -280,11 +303,14 @@ export function requiredGatesForFamily(
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
     build = FAMILY_RESTORE_GATES[family]
   }
-  return ["sdk-lock-and-cli"].concat(build, FAMILY_VERIFY_GATES[family], [
-    `${family}:linked-imports`,
-    `${family}:admission`,
-    `${family}:spdx-closure`,
-  ])
+  const offlineProof =
+    mode === QUALIFICATION_MODE.PARTIAL_SKIP_BUILD ? [] : [`${family}:offline-source-and-parity`]
+  return ["sdk-lock-and-cli"].concat(
+    build,
+    FAMILY_VERIFY_GATES[family],
+    [`${family}:linked-imports`, `${family}:admission`, `${family}:spdx-closure`],
+    offlineProof,
+  )
 }
 
 export function readFamilyInventory(
@@ -339,6 +365,12 @@ interface CoreutilsFileOpsLock {
 interface CoreutilsClearLock {
   readonly upstream: { readonly name: string; readonly version: string }
   readonly license: { readonly spdx: string }
+}
+
+interface PythonProvenanceLock {
+  readonly tag: string
+  readonly peeled_commit: string
+  readonly release: string
 }
 
 function readPackageJsonFile(repoRoot: string, family: OnboardedFamily, relPath: string): unknown {
@@ -410,6 +442,28 @@ export function deriveUpstreamsFromSourceLock(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
+  if (family === FAMILY.PYTHON) {
+    const provenance = readPackageJsonFile(
+      repoRoot,
+      FAMILY.PYTHON,
+      "third-party/cpython/provenance.json",
+    ) as PythonProvenanceLock
+    assert.ok(
+      typeof provenance.tag === "string" &&
+        provenance.tag.length > 0 &&
+        typeof provenance.peeled_commit === "string" &&
+        provenance.peeled_commit.length >= 12,
+      "Invalid packages/python/third-party/cpython/provenance.json",
+    )
+    return [
+      {
+        name: "cpython",
+        version: `${provenance.tag}+${provenance.peeled_commit.slice(0, 12)}`,
+        declaredSpdx: "PSF-2.0",
+        licenseTextPaths: ["python-license-cpython-LICENSE.txt", "python-NOTICES.txt"],
+      },
+    ]
+  }
   if (
     family === FAMILY.COREUTILS ||
     family === FAMILY.FINDUTILS ||

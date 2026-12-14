@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import { test } from "bun:test"
 import { downloadVerified as readGitArchive } from "../packages/git-wasi/scripts/build-git-wasi.ts"
 import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/build-jq.ts"
+import { readOrDownloadPythonArchive } from "../packages/python/scripts/python-source.ts"
 import { fetchVerifiedArchive as readTarArchive } from "../packages/tar/scripts/build-tar.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../tools/runtime-bootstrap.ts"
@@ -38,8 +39,8 @@ async function withArchiveDirAndBlockedFetch<T>(
   }
 }
 
-test("all three archive-backed families pin exact byte lengths and sha256 digests", () => {
-  for (const family of [FAMILY.GIT_WASI, FAMILY.JQ, FAMILY.TAR] as const) {
+test("all four archive-backed families pin exact byte lengths and sha256 digests", () => {
+  for (const family of [FAMILY.GIT_WASI, FAMILY.JQ, FAMILY.PYTHON, FAMILY.TAR] as const) {
     const archives = pinnedUpstreamArchivesForFamily(family)
     assert.ok(archives.length > 0, `${family} must declare pinned archives`)
     for (const archive of archives) {
@@ -52,6 +53,8 @@ test("all three archive-backed families pin exact byte lengths and sha256 digest
   }
   const jqArchive = pinnedUpstreamArchivesForFamily(FAMILY.JQ)[0]!
   assert.equal(jqArchive.bytes, 1_959_950)
+  const pyArchive = pinnedUpstreamArchivesForFamily(FAMILY.PYTHON)[0]!
+  assert.equal(pyArchive.bytes, 27_960_396)
 })
 
 test("readPinnedUpstreamArchive verifies bytes, rejects missing, corrupt, and symlinked entries", () => {
@@ -134,19 +137,21 @@ async function assertAllReadersReject(
     pattern,
   )
   await assert.rejects(readJqArchive(), pattern)
+  await assert.rejects(readOrDownloadPythonArchive(), pattern)
   await assert.rejects(
     readTarArchive(tarArchive.url, tarArchive.bytes, tarArchive.sha256, "libarchive"),
     pattern,
   )
 }
 
-test("git-wasi, jq, and tar archive readers fail locally on empty env, miss, corruption, and symlinks with zero network calls", async () => {
+test("git-wasi, jq, python, and tar archive readers fail locally on empty env, miss, corruption, and symlinks with zero network calls", async () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "waffle-archive-readers-"))
   try {
     const [gitArchive] = pinnedUpstreamArchivesForFamily(FAMILY.GIT_WASI)
     const [jqArchive] = pinnedUpstreamArchivesForFamily(FAMILY.JQ)
+    const [pyArchive] = pinnedUpstreamArchivesForFamily(FAMILY.PYTHON)
     const [tarArchive] = pinnedUpstreamArchivesForFamily(FAMILY.TAR)
-    assert.ok(gitArchive && jqArchive && tarArchive)
+    assert.ok(gitArchive && jqArchive && pyArchive && tarArchive)
 
     await withArchiveDirAndBlockedFetch("", async () => {
       await assertAllReadersReject(
@@ -161,9 +166,11 @@ test("git-wasi, jq, and tar archive readers fail locally on empty env, miss, cor
 
       const gitPath = join(scratch, cachedUpstreamArchiveFilename(gitArchive.sha256))
       const jqPath = join(scratch, cachedUpstreamArchiveFilename(jqArchive.sha256))
+      const pyPath = join(scratch, cachedUpstreamArchiveFilename(pyArchive.sha256))
       const tarPath = join(scratch, cachedUpstreamArchiveFilename(tarArchive.sha256))
       writeFileSync(gitPath, "corrupt-git")
       writeFileSync(jqPath, "corrupt-jq")
+      writeFileSync(pyPath, "corrupt-python")
       writeFileSync(tarPath, "corrupt-tar")
       await assertAllReadersReject(/byte length mismatch/, gitArchive, tarArchive)
 
@@ -171,9 +178,11 @@ test("git-wasi, jq, and tar archive readers fail locally on empty env, miss, cor
       writeFileSync(outsideTarget, "symlink-target")
       rmSync(gitPath)
       rmSync(jqPath)
+      rmSync(pyPath)
       rmSync(tarPath)
       symlinkSync(outsideTarget, gitPath)
       symlinkSync(outsideTarget, jqPath)
+      symlinkSync(outsideTarget, pyPath)
       symlinkSync(outsideTarget, tarPath)
       await assertAllReadersReject(/symlink/i, gitArchive, tarArchive)
     })

@@ -17,6 +17,8 @@ env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.14.0"
   WASI_SDK_SHA256: "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+  PYTHON_DRIVER_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz"
+  PYTHON_DRIVER_SHA256: "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"
 
 jobs:
   plan:
@@ -163,6 +165,8 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
           wasi-sdk-sha256: ${{ env.WASI_SDK_SHA256 }}
+          python-driver-url: ${{ env.PYTHON_DRIVER_URL }}
+          python-driver-sha256: ${{ env.PYTHON_DRIVER_SHA256 }}
           source-sha: ${{ github.sha }}
 
   browser:

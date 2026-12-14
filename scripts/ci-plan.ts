@@ -10,18 +10,7 @@ import {
   type GuestCrate,
 } from "../tools/release-schema.ts"
 
-export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = [
-  "awk",
-  "coreutils",
-  "diffutils",
-  "findutils",
-  "git-wasi",
-  "grep",
-  "jq",
-  "ripgrep",
-  "sed",
-  "tar",
-]
+export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = CANONICAL_FAMILIES
 export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = GUEST_CRATES
 
 export const CI_EVENTS = {

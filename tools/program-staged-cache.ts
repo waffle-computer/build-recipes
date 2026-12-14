@@ -407,6 +407,7 @@ export function verifyProgramSnapshot(
 
   const admitted = admitProgramArtifacts(snapshotDir, {
     family,
+    recipeRoot: pkgRoot,
     requireCompanions: true,
     files: recipeFiles,
   }).files
@@ -603,8 +604,10 @@ function verifyStagedRestoreTargets(
     assertExactRegularFiles(stageDir, expectedFiles.toSorted(), `${family} staged raw/`)
   }
   assertExactRegularFiles(staged.distStage, expectedDistNames, `${family} staged dist/`)
+  const { pkgRoot } = resolvedPaths(spec, options)
   const admittedFlat = admitProgramArtifacts(staged.distStage, {
     family,
+    recipeRoot: pkgRoot,
     requireCompanions: true,
     files: expectedDistNames,
   }).files

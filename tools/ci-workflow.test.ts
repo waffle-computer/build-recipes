@@ -92,6 +92,8 @@ describe("CI workflow security and gate invariants", () => {
 
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
     expect(buildFamily).toContain("path: .waffle-cache/wasi-sdk/archives")
+    expect(buildFamily).toContain("path: .waffle-cache/python-driver/archives")
+    expect(buildFamily).toContain("$RUNNER_TEMP/python-driver")
     expect(buildFamily).toContain("sha256sum --check --status")
     expect(buildFamily).toContain("scripts/download-upstream-archives.ts")
     expect(buildFamily).toContain("--prepare-only")

@@ -345,7 +345,7 @@ export function defaultSdkCacheDir(
 }
 
 export async function withPinnedWafflifyPreparation<T>(
-  run: (prepare: ProgramPreparation) => T | Promise<T>,
+  run: (prepare: ProgramPreparation<WafflifyProcessOperation>) => T | Promise<T>,
   options: {
     readonly repoRoot?: string
     readonly cacheDir?: string

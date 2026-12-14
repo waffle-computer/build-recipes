@@ -34,6 +34,7 @@ import {
   type FamilyBundleProgramRecord,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
+import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
   deriveUpstreamsFromSourceLock,
   FAMILY_LICENSE_METADATA,
@@ -55,6 +56,7 @@ import type { StagedProgramFamily } from "../tools/staged-cache-snapshot.ts"
 import {
   expectedMediaTypeForFilename,
   FAMILY,
+  PYTHON_CONTRACT,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
@@ -661,6 +663,96 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       ],
       extraEvidenceFiles: ["dist/jq.sizes.json"],
     },
+    python: {
+      family: "python",
+      prepareSteps: [
+        {
+          name: "python:prepare",
+          command: "node",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "python:prepare",
+          command: "node",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "python:prepare",
+          command: "node",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "python:test:unit",
+          command: "bun",
+          args: ["run", "test:unit"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:composition",
+          command: "bun",
+          args: ["run", "test:composition"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:build",
+          command: "bun",
+          args: ["run", "test:build"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:node",
+          command: "bun",
+          args: ["run", "test:node"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:network",
+          command: "bun",
+          args: ["run", "test:network"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "python-cpython-c",
+          wasmPath: resolve(REPO_ROOT, ".build/python/wasm32-wasip1/release/python.wasm"),
+        },
+      ],
+      extraEvidenceFiles: [],
+    },
     ripgrep: {
       family: "ripgrep",
       prepareSteps: [
@@ -854,6 +946,10 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       extraEvidenceFiles: ["dist/tar.sizes.json", "dist/tar.source.json"],
     },
   }
+}
+
+export function rawRoutesForFamily(family: OnboardedFamily): readonly RawRouteCheck[] {
+  return buildFamilySpecs()[family].rawRoutes
 }
 
 function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -1067,6 +1163,7 @@ function copyPublicAndBuildSpdx(
     artifacts: spdxArtifacts,
     upstreams,
     cargoGraphs,
+    embeddedLicenseMarkers: admitted.embeddedLicenseMarkers,
   })
   if (cargoGraphs.length > 0) {
     assert.ok(
@@ -1237,8 +1334,50 @@ async function main(): Promise<void> {
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 
     for (const evidenceRel of spec.extraEvidenceFiles) {
+      const admittedEvidence = admitted.fileDigests.get(evidenceRel)
+      assert.ok(
+        admittedEvidence,
+        `Extra evidence file "${evidenceRel}" missing from admitted files`,
+      )
       const src = resolve(packageRoot, evidenceRel)
-      if (existsSync(src)) copyFileSync(src, join(evidenceDir, basename(evidenceRel)))
+      const dest = join(evidenceDir, basename(evidenceRel))
+      copyFileSync(src, dest)
+      const copiedBytes = readFileSync(dest)
+      assert.equal(
+        copiedBytes.byteLength,
+        admittedEvidence.bytes,
+        `Evidence copy length mismatch for ${evidenceRel}`,
+      )
+      assert.equal(
+        sha256Hex(copiedBytes),
+        admittedEvidence.sha256,
+        `Evidence copy SHA-256 mismatch for ${evidenceRel}`,
+      )
+    }
+
+    if (!args.skipBuild) {
+      await verifyFamilyOfflineProof({
+        repoRoot: REPO_ROOT,
+        family: args.family,
+        packageRoot,
+        sourceCommit: gitRevParse("HEAD"),
+        lock,
+        sdk,
+        spdx,
+        publicArtifacts: publicFiles.map((file) => ({
+          path: file.filename,
+          filename: file.filename,
+          bytes: file.bytes,
+          sha256: file.sha256,
+          mediaType: file.mediaType,
+        })),
+        admitted,
+        rawRoutes: spec.rawRoutes,
+        evidenceDir,
+        sdkCacheDir: cacheDir,
+        upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
+      })
+      gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
     }
 
     if (!args.skipBuild || restoredFromStagedCache) {
@@ -1293,6 +1432,15 @@ async function main(): Promise<void> {
       ),
       spdxSha256,
       gates,
+      ...(args.family === FAMILY.PYTHON && admitted.pythonDescriptor
+        ? {
+            python: {
+              producer: PYTHON_CONTRACT.producerFilename,
+              stdlib: PYTHON_CONTRACT.stdlibFilename,
+              descriptor: admitted.pythonDescriptor,
+            },
+          }
+        : {}),
     }
     writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
 

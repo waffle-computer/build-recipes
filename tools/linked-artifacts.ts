@@ -288,6 +288,16 @@ function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): st
   return aliased
 }
 
+export function resolveCanonicalCommandForRoute(
+  route: LinkedRoute,
+  filePath: string,
+  commandName?: string,
+): string {
+  const inputName =
+    commandName ?? (route.commands.length === 1 ? route.commands[0]! : basename(filePath, ".wasm"))
+  return resolveCanonicalCommand(route, inputName)
+}
+
 function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: string): void {
   const bytes = readFileSync(filePath)
   const module = new WebAssembly.Module(new Uint8Array(bytes))
@@ -305,9 +315,7 @@ function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: 
     expectsImportedMemory ? [expectedMemory] : [],
     `Non-function imports of ${filePath}`,
   )
-  const inputName =
-    commandName ?? (route.commands.length === 1 ? route.commands[0]! : basename(filePath, ".wasm"))
-  const canonicalCommand = resolveCanonicalCommand(route, inputName)
+  const canonicalCommand = resolveCanonicalCommandForRoute(route, filePath, commandName)
   const key = `${route.id}/${canonicalCommand}`
   const expected = linkedImports.get(key)
   assert.ok(expected, `Missing import contract for ${key}`)

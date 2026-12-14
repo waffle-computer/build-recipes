@@ -1,0 +1,491 @@
+import assert from "node:assert/strict"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, extname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import { waffle } from "@waffle-os/runtime/vite"
+import { build as viteBuild } from "vite"
+import {
+  CONSUMER_TRANSPORT,
+  ENCODED_SHA256_MISMATCH_PREFIX,
+  evaluateCorruptProbeResult,
+  fetchVerifiedProgramBytes,
+  gunzipBounded,
+  HTTP_ERROR_PREFIX,
+  INTEGRITY_ERROR_PREFIX,
+  readResponseBytesBounded,
+  runCorruptPayloadProbe,
+  verifyAndParseCatalogBytes,
+  verifyProgramPayloadBytes,
+  type ConsumerTransport,
+} from "./program-registry-consumer-client.ts"
+import {
+  CATALOG_MAX_BYTES,
+  type BrowserEngine,
+  type ProgramReleaseCatalog,
+  type ReleaseFamily,
+  type ReleaseProgram,
+} from "../tools/release-schema.ts"
+
+export {
+  CONSUMER_TRANSPORT,
+  ENCODED_SHA256_MISMATCH_PREFIX,
+  evaluateCorruptProbeResult,
+  fetchVerifiedProgramBytes,
+  gunzipBounded,
+  HTTP_ERROR_PREFIX,
+  INTEGRITY_ERROR_PREFIX,
+  readResponseBytesBounded,
+  runCorruptPayloadProbe,
+  verifyAndParseCatalogBytes,
+  verifyProgramPayloadBytes,
+  type ConsumerTransport,
+}
+
+export interface ConsumerCommandSpec {
+  readonly family: string
+  readonly programId: string
+  readonly path: string
+  readonly argv: readonly string[]
+  readonly expectedStatus: number
+  readonly expectedStdout?: string
+  readonly expectedStdoutContains?: string
+  readonly expectedStderr?: string
+}
+
+export interface ConsumerQualificationOptions {
+  readonly catalogUrl: string
+  readonly catalogSha256: string
+  readonly engine: BrowserEngine
+  readonly transport?: ConsumerTransport
+  readonly command: ConsumerCommandSpec
+  readonly failureUrl: string
+  readonly httpErrorUrl: string
+  readonly scratchRoot?: string
+}
+
+export interface ConsumerPageOutcome {
+  readonly isolated: boolean
+  readonly support: {
+    readonly worker: boolean
+    readonly sharedArrayBuffer: boolean
+  }
+  readonly catalogStatus: number
+  readonly catalogSha256: string
+  readonly transport: ConsumerTransport
+  readonly upfrontFetches: readonly string[]
+  readonly fetchedUrls: readonly string[]
+  readonly command: {
+    readonly status: number
+    readonly stdout: string
+    readonly stderr: string
+  }
+  readonly failureRejected: boolean
+  readonly failureMessage: string
+  readonly httpErrorRejectedAsIntegrity: boolean
+  readonly httpErrorMessage: string
+  readonly disposed: boolean
+}
+
+export interface ConsumerQualificationResult extends ConsumerPageOutcome {
+  readonly engine: BrowserEngine
+  readonly version: string
+}
+
+const MIME_TYPES: Readonly<Record<string, string>> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".json": "application/json",
+}
+
+const CONSUMER_CLIENT_MODULE = resolve(import.meta.dirname, "program-registry-consumer-client.ts")
+
+function consumerEntrySource(): string {
+  const clientImport = JSON.stringify(CONSUMER_CLIENT_MODULE)
+  return `import { createRuntime, probeRuntimeSupport } from "@waffle-os/runtime";
+import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs";
+import fsWorkerUrl from "@waffle-os/runtime/workers/fs?worker&url";
+import preview1WorkerUrl from "@waffle-os/runtime/workers/preview1?worker&url";
+import notificationWorkerUrl from "@waffle-os/runtime/workers/notification?worker&url";
+import processOwnerWorkerUrl from "@waffle-os/runtime/workers/process-owner?worker&url";
+import {
+  CONSUMER_TRANSPORT,
+  ENCODED_SHA256_MISMATCH_PREFIX,
+  HTTP_ERROR_PREFIX,
+  fetchVerifiedProgramBytes,
+  readResponseBytesBounded,
+  runCorruptPayloadProbe,
+  sha256HexWeb,
+  verifyAndParseCatalogBytes,
+} from ${clientImport};
+
+const CATALOG_MAX_BYTES = ${CATALOG_MAX_BYTES};
+const CORRUPT_PROBE_PATH = "/usr/bin/waffle-corrupt-check";
+const HTTP_ERROR_PROBE_PATH = "/usr/bin/waffle-http-error-check";
+const decoder = new TextDecoder();
+
+async function qualify() {
+  const params = new URL(location.href).searchParams;
+  const catalogUrl = params.get("catalog");
+  const expectedCatalogSha = params.get("sha256");
+  const transport = params.get("transport") || CONSUMER_TRANSPORT.RAW;
+  const familyName = params.get("family");
+  const programId = params.get("programId");
+  const commandPath = params.get("path");
+  const argv = JSON.parse(params.get("argv") || "[]");
+  const failureUrl = params.get("failureUrl");
+  const httpErrorUrl = params.get("httpErrorUrl");
+  if (!failureUrl) throw new Error("failureUrl is required for corrupt-payload integrity qualification");
+  if (!httpErrorUrl) throw new Error("httpErrorUrl is required for HTTP error rejection qualification");
+
+  const support = await probeRuntimeSupport();
+  const response = await fetch(catalogUrl, { mode: "cors", credentials: "omit" });
+  if (response.status !== 200) {
+    throw new Error(HTTP_ERROR_PREFIX + " Catalog fetch failed: HTTP " + response.status);
+  }
+  const catalogBytes = await readResponseBytesBounded(response, CATALOG_MAX_BYTES, "catalog.json");
+  const catalog = await verifyAndParseCatalogBytes(catalogBytes, expectedCatalogSha);
+  const actualCatalogSha = await sha256HexWeb(catalogBytes);
+
+  const family = catalog.families.find((entry) => entry.name === familyName);
+  if (!family) throw new Error("Selected family missing from catalog: " + familyName);
+  const program = family.programs.find((entry) => entry.id === programId);
+  if (!program) throw new Error("Selected program missing from catalog: " + programId);
+  const artifactByName = new Map(family.artifacts.map((entry) => [entry.filename, entry]));
+  const rawArtifact = artifactByName.get(program.wasm);
+  const gzipArtifact = artifactByName.get(program.gzip);
+  const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : catalog.assetBase + "/";
+
+  const fetchedUrls = [];
+  let corruptSourceError = "";
+  let httpSourceError = "";
+  const runtime = createRuntime({
+    workers: {
+      fs: new URL(fsWorkerUrl, location.href),
+      preview1: new URL(preview1WorkerUrl, location.href),
+      notification: new URL(notificationWorkerUrl, location.href),
+      processOwner: new URL(processOwnerWorkerUrl, location.href),
+    },
+    filesystem: { storage: "memory" },
+  });
+
+  const loadWithErrorCapture = async (url, recordError) => {
+    try {
+      return await fetchVerifiedProgramBytes(
+        assetBase,
+        rawArtifact,
+        gzipArtifact,
+        transport,
+        fetchedUrls,
+        url,
+      );
+    } catch (error) {
+      recordError(error instanceof Error ? error.message : String(error));
+      throw error;
+    }
+  };
+
+  const packages = [
+    defineProgramPackage({
+      name: family.name,
+      programs: [
+        {
+          path: program.path,
+          aliases: Array.from(program.aliases || []),
+          ...(program.argv0 ? { argv0: program.argv0 } : {}),
+          prepared: program.prepared,
+          source: () =>
+            fetchVerifiedProgramBytes(assetBase, rawArtifact, gzipArtifact, transport, fetchedUrls),
+        },
+      ],
+    }),
+    defineProgramPackage({
+      name: "consumer-failure-check",
+      programs: [
+        {
+          path: CORRUPT_PROBE_PATH,
+          aliases: [],
+          prepared: program.prepared,
+          source: () =>
+            loadWithErrorCapture(failureUrl, (message) => {
+              corruptSourceError = message;
+            }),
+        },
+        {
+          path: HTTP_ERROR_PROBE_PATH,
+          aliases: [],
+          prepared: program.prepared,
+          source: () =>
+            loadWithErrorCapture(httpErrorUrl, (message) => {
+              httpSourceError = message;
+            }),
+        },
+      ],
+    }),
+  ];
+
+  let installation;
+  try {
+    installation = await installPrograms(runtime, packages);
+    const upfrontFetches = fetchedUrls.slice();
+    if (upfrontFetches.length !== 0) {
+      throw new Error("Lazy install unexpectedly fetched payloads: " + upfrontFetches.join(", "));
+    }
+    const run = await runtime.run(commandPath, argv, {
+      env: { PATH: "/usr/bin:/bin" },
+      deadlineMs: 60_000,
+    });
+    const command = {
+      status: run.exit && run.exit.kind === "exited" ? run.exit.code : -1,
+      stdout: decoder.decode(run.stdout.bytes),
+      stderr: decoder.decode(run.stderr.bytes),
+    };
+
+    const corruptProbe = await runCorruptPayloadProbe(
+      runtime,
+      CORRUPT_PROBE_PATH,
+      () => corruptSourceError,
+      ENCODED_SHA256_MISMATCH_PREFIX,
+    );
+    const httpProbe = await runCorruptPayloadProbe(
+      runtime,
+      HTTP_ERROR_PROBE_PATH,
+      () => httpSourceError,
+      ENCODED_SHA256_MISMATCH_PREFIX,
+    );
+
+    await installation.dispose();
+    await runtime.dispose();
+    return {
+      isolated: crossOriginIsolated,
+      support,
+      catalogStatus: response.status,
+      catalogSha256: actualCatalogSha,
+      transport,
+      upfrontFetches,
+      fetchedUrls,
+      command,
+      failureRejected: corruptProbe.rejected,
+      failureMessage: corruptProbe.message,
+      httpErrorRejectedAsIntegrity: httpProbe.rejected,
+      httpErrorMessage: httpSourceError || httpProbe.message,
+      disposed: runtime.disposed,
+    };
+  } finally {
+    await installation?.dispose().catch(() => {});
+    if (!runtime.disposed) await runtime.dispose().catch(() => {});
+  }
+}
+
+globalThis.registryQualification = qualify();
+`
+}
+
+function installedRuntimeRoot(): string {
+  let directory = dirname(fileURLToPath(import.meta.resolve("@waffle-os/runtime")))
+  while (!existsSync(resolve(directory, "package.json"))) {
+    directory = dirname(directory)
+  }
+  return realpathSync(directory)
+}
+
+function ensureConsumerRuntimeLink(projectDir: string): void {
+  const target = join(projectDir, "node_modules", "@waffle-os", "runtime")
+  if (existsSync(target)) return
+  mkdirSync(dirname(target), { recursive: true })
+  symlinkSync(installedRuntimeRoot(), target, "dir")
+}
+
+/**
+ * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`
+ * and public `@waffle-os/runtime/workers/*` exports.
+ */
+export async function buildConsumerViteSite(projectDir: string): Promise<string> {
+  const root = resolve(projectDir)
+  mkdirSync(root, { recursive: true })
+  ensureConsumerRuntimeLink(root)
+  writeFileSync(
+    join(root, "package.json"),
+    `${JSON.stringify({ name: "waffle-registry-consumer", private: true, type: "module" }, null, 2)}\n`,
+  )
+  writeFileSync(
+    join(root, "index.html"),
+    '<!doctype html><html><body><script type="module" src="/main.ts"></script></body></html>\n',
+  )
+  writeFileSync(join(root, "main.ts"), consumerEntrySource())
+  const outDir = join(root, "dist")
+  await viteBuild({
+    root,
+    logLevel: "silent",
+    plugins: [waffle()],
+    build: {
+      outDir,
+      emptyOutDir: true,
+      target: "esnext",
+    },
+  })
+  assert.ok(existsSync(join(outDir, "index.html")), "Vite build did not emit dist/index.html")
+  return outDir
+}
+
+function serveIsolatedDist(siteDir: string) {
+  const resolvedSite = resolve(siteDir)
+  return Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch(request) {
+      const { pathname } = new URL(request.url)
+      const rel = pathname === "/" ? "index.html" : pathname.slice(1)
+      const filePath = resolve(resolvedSite, rel)
+      if (!filePath.startsWith(`${resolvedSite}/`)) {
+        return new Response("Forbidden", { status: 403 })
+      }
+      if (!existsSync(filePath)) {
+        return new Response("Not Found", { status: 404 })
+      }
+      return new Response(Bun.file(filePath), {
+        headers: {
+          "Content-Type": MIME_TYPES[extname(filePath)] ?? "application/octet-stream",
+          "Cross-Origin-Opener-Policy": "same-origin",
+          "Cross-Origin-Embedder-Policy": "require-corp",
+          "Cross-Origin-Resource-Policy": "same-origin",
+          "Cache-Control": "no-store",
+        },
+      })
+    },
+  })
+}
+
+export function selectConsumerProgram(
+  catalog: ProgramReleaseCatalog,
+  familyName: string,
+  programId: string,
+): { readonly family: ReleaseFamily; readonly program: ReleaseProgram } {
+  const family = catalog.families.find((entry) => entry.name === familyName)
+  assert.ok(family, `Catalog missing family ${familyName}`)
+  const program = family.programs.find((entry) => entry.id === programId)
+  assert.ok(program, `Catalog family ${familyName} missing program ${programId}`)
+  return { family, program }
+}
+
+function assertConsumerPageOutcome(
+  outcome: ConsumerPageOutcome,
+  options: ConsumerQualificationOptions,
+): void {
+  assert.equal(outcome.isolated, true, "Consumer page is not cross-origin isolated")
+  assert.equal(outcome.support.worker, true, "probeRuntimeSupport: module worker failed")
+  assert.equal(outcome.support.sharedArrayBuffer, true, "probeRuntimeSupport: no SAB")
+  assert.equal(outcome.catalogStatus, 200, "Consumer catalog status")
+  assert.equal(outcome.catalogSha256, options.catalogSha256, "Consumer catalog digest")
+  assert.deepEqual(outcome.upfrontFetches, [], "Lazy install fetched payloads upfront")
+  assert.ok(outcome.fetchedUrls.length > 0, "Expected lazy fetch on command execution")
+  assert.equal(
+    outcome.command.status,
+    options.command.expectedStatus,
+    `Unexpected command status: stderr=${outcome.command.stderr}`,
+  )
+  if (options.command.expectedStdout !== undefined) {
+    assert.equal(outcome.command.stdout, options.command.expectedStdout)
+  }
+  if (options.command.expectedStdoutContains !== undefined) {
+    assert.ok(
+      outcome.command.stdout.includes(options.command.expectedStdoutContains),
+      `Expected stdout to include ${JSON.stringify(options.command.expectedStdoutContains)}, got ${JSON.stringify(outcome.command.stdout)}`,
+    )
+  }
+  assert.equal(outcome.command.stderr, options.command.expectedStderr ?? "")
+  assert.equal(
+    outcome.failureRejected,
+    true,
+    `Corrupt payload probe did not fail encoded SHA-256 check: ${outcome.failureMessage}`,
+  )
+  assert.ok(
+    outcome.failureMessage.startsWith(ENCODED_SHA256_MISMATCH_PREFIX),
+    `Expected encoded SHA-256 integrity mismatch message, got: ${outcome.failureMessage}`,
+  )
+  assert.equal(
+    outcome.httpErrorRejectedAsIntegrity,
+    false,
+    `HTTP error probe must never pass as an integrity mismatch: ${outcome.httpErrorMessage}`,
+  )
+  assert.ok(
+    outcome.httpErrorMessage.startsWith(HTTP_ERROR_PREFIX),
+    `Expected HTTP error message from page probe, got: ${outcome.httpErrorMessage}`,
+  )
+  assert.equal(outcome.disposed, true, "Consumer runtime did not dispose cleanly")
+}
+
+/**
+ * Qualify a `waffle-program-release/4` catalog from an isolated browser page built with Vite
+ * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
+ * with zero upfront fetches, raw or gzip companion payload verification, real command execution,
+ * encoded SHA-256 integrity rejection on same-length corrupt payloads, distinct HTTP error
+ * handling through the page, and clean disposal.
+ */
+export async function qualifyConsumer(
+  options: ConsumerQualificationOptions,
+): Promise<ConsumerQualificationResult> {
+  assert.ok(
+    typeof options.failureUrl === "string" && options.failureUrl.trim().length > 0,
+    "qualifyConsumer requires a non-empty failureUrl pointing at an altered-byte fixture",
+  )
+  assert.ok(
+    typeof options.httpErrorUrl === "string" && options.httpErrorUrl.trim().length > 0,
+    "qualifyConsumer requires a non-empty httpErrorUrl pointing at an HTTP error fixture",
+  )
+  const transport = options.transport ?? CONSUMER_TRANSPORT.RAW
+  const scratchParent = options.scratchRoot ?? process.env.RUNNER_TEMP ?? tmpdir()
+  mkdirSync(scratchParent, { recursive: true })
+  const projectDir = mkdtempSync(join(scratchParent, "waffle-registry-consumer-"))
+  let server: ReturnType<typeof Bun.serve> | undefined
+  try {
+    const siteDir = await buildConsumerViteSite(projectDir)
+    server = serveIsolatedDist(siteDir)
+    const playwright = await import("playwright")
+    const browser = await playwright[options.engine].launch({
+      headless: true,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    })
+    try {
+      const page = await browser.newPage()
+      const query = new URLSearchParams({
+        catalog: options.catalogUrl,
+        sha256: options.catalogSha256,
+        transport,
+        family: options.command.family,
+        programId: options.command.programId,
+        path: options.command.path,
+        argv: JSON.stringify(options.command.argv),
+        failureUrl: options.failureUrl,
+        httpErrorUrl: options.httpErrorUrl,
+      })
+      await page.goto(`http://127.0.0.1:${server.port}/?${query.toString()}`, { timeout: 30_000 })
+      await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
+        timeout: 60_000,
+      })
+      const outcome = (await page.evaluate(
+        () => (globalThis as { registryQualification?: Promise<unknown> }).registryQualification,
+      )) as ConsumerPageOutcome
+      assertConsumerPageOutcome(outcome, options)
+      return { engine: options.engine, version: browser.version(), ...outcome }
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await server?.stop(true)
+    rmSync(projectDir, { recursive: true, force: true })
+  }
+}
