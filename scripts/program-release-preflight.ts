@@ -239,6 +239,16 @@ function githubApiHeaders(token?: string): Record<string, string> {
   }
 }
 
+function assertMatchesReleaseAssetUrl(actualRaw: string, tag: string, filename: string): void {
+  const encodedTagUrl = deriveWafflifyReleaseUrl(tag, filename)
+  const githubSlashTag = tag.split("/").map(encodeURIComponent).join("/")
+  const githubSlashUrl = `https://github.com/${KERNEL_REPO}/releases/download/${githubSlashTag}/${encodeURIComponent(filename)}`
+  assert.ok(
+    actualRaw === encodedTagUrl || actualRaw === githubSlashUrl,
+    `Kernel release asset ${filename} URL ${actualRaw} !== expected ${encodedTagUrl} (or ${githubSlashUrl})`,
+  )
+}
+
 /**
  * Verify that the pinned kernel relay tag resolves to `lock.runtime.kernelCommit` and that the
  * non-draft GitHub release contains the unique matching wafflify archive asset.
@@ -303,11 +313,10 @@ export async function verifyKernelRelayReleaseIdentity(
     "uploaded",
     `Kernel release asset ${asset.name} state "${String(asset.state)}" must be "uploaded"`,
   )
-  const expectedDownloadUrl = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
-  assert.equal(
+  assertMatchesReleaseAssetUrl(
     asset.browser_download_url,
-    expectedDownloadUrl,
-    `Kernel release asset ${asset.name} URL ${asset.browser_download_url} !== expected ${expectedDownloadUrl}`,
+    lock.wafflify.tag,
+    lock.wafflify.filename,
   )
   assert.equal(
     asset.size,
