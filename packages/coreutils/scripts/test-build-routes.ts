@@ -133,38 +133,62 @@ test("wc retains the scalar target feature and one final guest verification", ()
   assert.match(checks[0].path, /\/wc\.wasm$/)
 })
 
-function syntheticLocaleSelection(program: string, version: string) {
+function syntheticLocaleSourceEntry(
+  program: string,
+  version: string,
+  requiresOwnedSource: boolean,
+) {
   const identity = sourceIdentity(version)
   const keys = selectCatalogs(program, version)
+  return {
+    version,
+    source: requiresOwnedSource ? null : identity.source,
+    buildScript: "/fixture/uucore/build.rs",
+    buildScriptSha256: identity.buildScriptSha256,
+    patchedBuildScriptSha256: "a".repeat(64),
+    catalogs: keys.map((key) => {
+      const entry = Object.entries(identity.catalogs).find(([label]) => label === key)
+      assert.ok(entry, `Missing pinned catalog ${key}`)
+      const catalog = entry[1]
+      return { key, path: `/fixture/${catalog.path}`, sha256: catalog.sha256 }
+    }),
+  }
+}
+
+function syntheticLocaleProof(program: string, sha256: string) {
   const policy = expectedProgramLocalePolicy(program)
   const ownedSource = policy.requiresOwnedSource
     ? {
         directory: `/fixture/${program}`,
-        revision: identity.revision,
+        revision: sourceIdentity(policy.versions[0]!).revision,
         receiptSha256: "b".repeat(64),
       }
     : null
-  return JSON.stringify({
+  const selection = JSON.stringify({
     program,
     policy: "utility-and-common-English-only",
     implementation: programLocaleImplementation(),
     ownedSource,
-    sources: [
-      {
-        version,
-        source: ownedSource ? null : identity.source,
-        buildScript: "/fixture/uucore/build.rs",
-        buildScriptSha256: identity.buildScriptSha256,
-        patchedBuildScriptSha256: "a".repeat(64),
-        catalogs: keys.map((key) => {
-          const entry = Object.entries(identity.catalogs).find(([label]) => label === key)
-          assert.ok(entry, `Missing pinned catalog ${key}`)
-          const catalog = entry[1]
-          return { key, path: `/fixture/${catalog.path}`, sha256: catalog.sha256 }
-        }),
-      },
-    ],
+    sources: policy.versions.map((version) =>
+      syntheticLocaleSourceEntry(program, version, policy.requiresOwnedSource),
+    ),
   })
+  const generated = policy.versions.map((version) => {
+    const keys = selectCatalogs(program, version)
+    const source = keys.map((key) => `"${key}" => Some(""),\n`).join("")
+    return {
+      version,
+      keys,
+      sha256: createHash("sha256").update(source).digest("hex"),
+      source,
+    }
+  })
+  return {
+    program,
+    selection,
+    originalGuest: { sha256 },
+    generated,
+  }
 }
 
 test("artifact receipts preserve names, source identity, verification and staging", () => {
@@ -180,18 +204,9 @@ test("artifact receipts preserve names, source identity, verification and stagin
       writeFileSync(resolve(release, `${name}.wasm`), name)
       if (!usesProgramCatalogs(name)) continue
       const sha256 = createHash("sha256").update(name).digest("hex")
-      const version = ["sort", "uniq"].includes(name) ? "0.12.0" : "0.13.0"
-      const keys = selectCatalogs(name, version)
-      const source = keys.map((key) => `"${key}" => Some(""),\n`).join("")
-      const generated = createHash("sha256").update(source).digest("hex")
       writeFileSync(
         resolve(release, `${name}.wasm.locales.json`),
-        JSON.stringify({
-          program: name,
-          selection: syntheticLocaleSelection(name, version),
-          originalGuest: { sha256 },
-          generated: [{ version, keys, sha256: generated, source }],
-        }),
+        JSON.stringify(syntheticLocaleProof(name, sha256)),
       )
     }
     const checks: { path: string; options: WasiGuestVerification }[] = []

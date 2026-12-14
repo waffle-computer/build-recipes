@@ -17,7 +17,7 @@ export interface PinnedUpstreamArchive {
   readonly label: string
   readonly url: string
   readonly sha256: string
-  readonly bytes?: number
+  readonly bytes: number
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -26,6 +26,14 @@ function sha256Hex(bytes: Uint8Array): string {
 
 function isAuthenticatedArchiveFamily(value: string): value is AuthenticatedArchiveFamily {
   return (AUTHENTICATED_ARCHIVE_FAMILIES as readonly string[]).includes(value)
+}
+
+function assertPositiveArchiveBytes(value: unknown, label: string): number {
+  assert.ok(
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0,
+    `${label} lock is missing a positive integer archiveBytes pin`,
+  )
+  return value
 }
 
 export function pinnedUpstreamArchivesForFamily(
@@ -38,8 +46,16 @@ export function pinnedUpstreamArchivesForFamily(
     const upstream = raw.upstream as {
       readonly archive: string
       readonly archiveSha256: string
+      readonly archiveBytes: number
     }
-    return [{ label: "jq", url: upstream.archive, sha256: upstream.archiveSha256 }]
+    return [
+      {
+        label: "jq",
+        url: upstream.archive,
+        sha256: upstream.archiveSha256,
+        bytes: assertPositiveArchiveBytes(upstream.archiveBytes, "jq"),
+      },
+    ]
   }
   const upstream = raw.upstream as Record<
     string,
@@ -55,7 +71,7 @@ export function pinnedUpstreamArchivesForFamily(
       label: `${family}/${key}`,
       url: entry.archive,
       sha256: entry.archiveSha256,
-      bytes: entry.archiveBytes,
+      bytes: assertPositiveArchiveBytes(entry.archiveBytes, `${family}/${key}`),
     }))
 }
 
@@ -91,8 +107,8 @@ export async function downloadPinnedUpstreamArchives(
     const existing = readCacheFileSafe(filePath)
     if (
       existing &&
-      sha256Hex(existing) === archive.sha256 &&
-      (archive.bytes === undefined || existing.byteLength === archive.bytes)
+      existing.byteLength === archive.bytes &&
+      sha256Hex(existing) === archive.sha256
     ) {
       results.push({ label: archive.label, path: filePath, sha256: archive.sha256, cached: true })
       continue
@@ -100,9 +116,7 @@ export async function downloadPinnedUpstreamArchives(
     const response = await releaseDownload(archive.url, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
     assert.ok(response.ok, `${archive.label} archive download failed: HTTP ${response.status}`)
     const bytes = new Uint8Array(await response.arrayBuffer())
-    if (archive.bytes !== undefined) {
-      assert.equal(bytes.byteLength, archive.bytes, `${archive.label} archive size mismatch`)
-    }
+    assert.equal(bytes.byteLength, archive.bytes, `${archive.label} archive size mismatch`)
     assert.equal(sha256Hex(bytes), archive.sha256, `${archive.label} archive SHA-256 mismatch`)
     writeCacheFileAtomic(resolvedOut, fileName, bytes)
     results.push({ label: archive.label, path: filePath, sha256: archive.sha256, cached: false })

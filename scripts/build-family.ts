@@ -1084,7 +1084,7 @@ function hasNonEmptyDirectory(directory: string): boolean {
   return readdirSync(directory).length > 0
 }
 
-function prepareOfflineSourcesForRestore(family: OnboardedFamily): void {
+function ensureCargoOfflineMetadataReady(family: OnboardedFamily): void {
   const cleanEnv = stripTokens(process.env)
   if (family === FAMILY.SED) {
     const sedRoot = pkgDir("sed")
@@ -1121,26 +1121,6 @@ function prepareOfflineSourcesForRestore(family: OnboardedFamily): void {
         stdio: "inherit",
       })
     }
-    return
-  }
-  if (family === FAMILY.RIPGREP) {
-    const ripgrepRoot = resolve(pkgDir("ripgrep"), ".sources/ripgrep")
-    if (!existsSync(resolve(ripgrepRoot, "Cargo.toml"))) {
-      execFileSync("bun", ["scripts/build-rg.ts", "--prepare-only"], {
-        cwd: pkgDir("ripgrep"),
-        env: cleanEnv,
-        stdio: "inherit",
-      })
-    }
-    execFileSync(
-      "cargo",
-      ["fetch", "--locked", "--manifest-path", resolve(ripgrepRoot, "Cargo.toml")],
-      {
-        cwd: ripgrepRoot,
-        env: cleanEnv,
-        stdio: "inherit",
-      },
-    )
   }
 }
 
@@ -1217,11 +1197,12 @@ async function main(): Promise<void> {
   const restoredFromStagedCache =
     args.stagedCacheDir !== undefined && hasNonEmptyDirectory(args.stagedCacheDir)
   if (restoredFromStagedCache && args.stagedCacheDir) {
-    prepareOfflineSourcesForRestore(args.family)
+    ensureCargoOfflineMetadataReady(args.family)
     restoreFamilyFromStagedCache(args.family, args.stagedCacheDir)
     gates.push({ name: `${args.family}:staged-cache:restore`, passed: true })
     for (const step of spec.postRestoreBuildSteps) runGate(step, gates)
   } else if (!args.skipBuild) {
+    ensureCargoOfflineMetadataReady(args.family)
     for (const step of spec.buildSteps) runGate(step, gates)
   }
   for (const step of spec.verifySteps) runGate(step, gates)

@@ -14,11 +14,23 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 /** The pinned uutils checkout, found through the git uucore the vendored uu_ls builds against. */
 function upstreamCrate(): string {
   const metadata = JSON.parse(
-    execFileSync("cargo", ["metadata", "--offline", "--locked", "--format-version", "1"], {
-      cwd: workspaceRoot,
-      encoding: "utf8",
-      maxBuffer: 32 * 1024 * 1024,
-    }),
+    execFileSync(
+      "cargo",
+      [
+        "metadata",
+        "--offline",
+        "--locked",
+        "--format-version",
+        "1",
+        "--filter-platform",
+        "wasm32-wasip1",
+      ],
+      {
+        cwd: workspaceRoot,
+        encoding: "utf8",
+        maxBuffer: 32 * 1024 * 1024,
+      },
+    ),
   ) as { packages: { name: string; source: string | null; manifest_path: string }[] }
   const pin = `git+${provenance.repository}?rev=${provenance.revision}#${provenance.revision}`
   const uucore = metadata.packages.find((pkg) => pkg.name === "uucore" && pkg.source === pin)

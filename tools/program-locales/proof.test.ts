@@ -7,30 +7,56 @@ import { programLocaleImplementation, readProgramLocaleProof } from "./prepare.t
 import { sha256, sourceIdentity } from "./patch.ts"
 import { selectCatalogs } from "./selection.ts"
 
-function validSelection(program: string, version: string) {
+function buildSourceSelection(program: string, version: string) {
   const identity = sourceIdentity(version)
   const keys = selectCatalogs(program, version)
+  return {
+    version,
+    source: identity.source,
+    buildScript: "/fixture/uucore/build.rs",
+    buildScriptSha256: identity.buildScriptSha256,
+    patchedBuildScriptSha256: "a".repeat(64),
+    catalogs: keys.map((key) => {
+      const entry = Object.entries(identity.catalogs).find(([name]) => name === key)
+      assert.ok(entry, `Missing pinned catalog ${key}`)
+      const catalog = entry[1]
+      return { key, path: `/fixture/${catalog.path}`, sha256: catalog.sha256 }
+    }),
+  }
+}
+
+function buildGeneratedEntry(program: string, version: string) {
+  const keys = selectCatalogs(program, version)
+  const source = keys.map((key) => `        "${key}" => Some("catalog"),\n`).join("")
+  return { version, keys, sha256: sha256(source), source }
+}
+
+function validSelection(program: string, versions: readonly string[]) {
   return {
     program,
     policy: "utility-and-common-English-only",
     implementation: programLocaleImplementation(),
     ownedSource: null,
-    sources: [
-      {
-        version,
-        source: identity.source,
-        buildScript: "/fixture/uucore/build.rs",
-        buildScriptSha256: identity.buildScriptSha256,
-        patchedBuildScriptSha256: "a".repeat(64),
-        catalogs: keys.map((key) => {
-          const entry = Object.entries(identity.catalogs).find(([name]) => name === key)
-          assert.ok(entry, `Missing pinned catalog ${key}`)
-          const catalog = entry[1]
-          return { key, path: `/fixture/${catalog.path}`, sha256: catalog.sha256 }
-        }),
-      },
-    ],
+    sources: versions.map((version) => buildSourceSelection(program, version)),
   }
+}
+
+function writeVersionedProof(
+  wasmPath: string,
+  program: string,
+  bytes: string,
+  versions: readonly string[],
+) {
+  writeFileSync(wasmPath, bytes)
+  writeFileSync(
+    `${wasmPath}.locales.json`,
+    JSON.stringify({
+      program,
+      selection: JSON.stringify(validSelection(program, versions)),
+      originalGuest: { sha256: sha256(bytes) },
+      generated: versions.map((version) => buildGeneratedEntry(program, version)),
+    }),
+  )
 }
 
 test("a catalog proof cannot relabel other bytes or the wrong utility selection", () => {
@@ -41,7 +67,7 @@ test("a catalog proof cannot relabel other bytes or the wrong utility selection"
     writeFileSync(path, bytes)
     const keys = selectCatalogs("echo", "0.13.0")
     const source = keys.map((key) => `        "${key}" => Some("catalog"),\n`).join("")
-    const baseSelection = validSelection("echo", "0.13.0")
+    const baseSelection = validSelection("echo", ["0.13.0"])
     const proof: Record<string, unknown> = {
       program: "echo",
       selection: JSON.stringify(baseSelection),
@@ -99,30 +125,35 @@ test("a catalog proof cannot relabel other bytes or the wrong utility selection"
     assert.throws(() => readProgramLocaleProof(path, "echo"), /producer bytes differ/)
 
     // Consistent wrong version (echo claiming 0.12.0 registry pin in both selection and generated) must fail.
-    writeFileSync(path, bytes)
-    const wrongVersionKeys = selectCatalogs("echo", "0.12.0")
-    const wrongVersionSource = wrongVersionKeys
-      .map((key) => `        "${key}" => Some("catalog"),\n`)
-      .join("")
-    writeFileSync(
-      `${path}.locales.json`,
-      JSON.stringify({
-        program: "echo",
-        selection: JSON.stringify(validSelection("echo", "0.12.0")),
-        originalGuest: { sha256: sha256(bytes) },
-        generated: [
-          {
-            version: "0.12.0",
-            keys: wrongVersionKeys,
-            sha256: sha256(wrongVersionSource),
-            source: wrongVersionSource,
-          },
-        ],
-      }),
-    )
+    writeVersionedProof(path, "echo", bytes, ["0.12.0"])
     assert.throws(() => readProgramLocaleProof(path, "echo"), /must use pinned uucore 0\.13\.0/)
 
-    // Upstream-only programs (echo, xargs) claiming an owned source must fail even with matching revision.
+    // Single-version xargs must accept 0.12.0 and reject 0.13.0.
+    const xargsPath = resolve(directory, "xargs.wasm")
+    writeVersionedProof(xargsPath, "xargs", bytes, ["0.12.0"])
+    readProgramLocaleProof(xargsPath, "xargs")
+    writeVersionedProof(xargsPath, "xargs", bytes, ["0.13.0"])
+    assert.throws(
+      () => readProgramLocaleProof(xargsPath, "xargs"),
+      /must use pinned uucore 0\.12\.0/,
+    )
+
+    // Shared-manifest coreutils (env) must accept both pinned uucore versions and reject dropping either.
+    const envPath = resolve(directory, "env.wasm")
+    writeVersionedProof(envPath, "env", bytes, ["0.12.0", "0.13.0"])
+    readProgramLocaleProof(envPath, "env")
+    writeVersionedProof(envPath, "env", bytes, ["0.13.0"])
+    assert.throws(
+      () => readProgramLocaleProof(envPath, "env"),
+      /must use pinned uucore 0\.12\.0, 0\.13\.0/,
+    )
+    writeVersionedProof(envPath, "env", bytes, ["0.12.0"])
+    assert.throws(
+      () => readProgramLocaleProof(envPath, "env"),
+      /must use pinned uucore 0\.12\.0, 0\.13\.0/,
+    )
+
+    // Upstream-only programs (echo) claiming an owned source must fail even with matching revision.
     const echoOwnedSelection = {
       ...baseSelection,
       ownedSource: {
@@ -132,6 +163,7 @@ test("a catalog proof cannot relabel other bytes or the wrong utility selection"
       },
       sources: [{ ...baseSelection.sources[0]!, source: null }],
     }
+    writeFileSync(path, bytes)
     writeFileSync(
       `${path}.locales.json`,
       JSON.stringify({
@@ -145,20 +177,7 @@ test("a catalog proof cannot relabel other bytes or the wrong utility selection"
 
     // Owned-source programs (md5sum) claiming ownedSource: null must fail.
     const md5Path = resolve(directory, "md5sum.wasm")
-    writeFileSync(md5Path, bytes)
-    const md5Keys = selectCatalogs("md5sum", "0.13.0")
-    const md5Source = md5Keys.map((key) => `        "${key}" => Some("catalog"),\n`).join("")
-    writeFileSync(
-      `${md5Path}.locales.json`,
-      JSON.stringify({
-        program: "md5sum",
-        selection: JSON.stringify(validSelection("md5sum", "0.13.0")),
-        originalGuest: { sha256: sha256(bytes) },
-        generated: [
-          { version: "0.13.0", keys: md5Keys, sha256: sha256(md5Source), source: md5Source },
-        ],
-      }),
-    )
+    writeVersionedProof(md5Path, "md5sum", bytes, ["0.13.0"])
     assert.throws(() => readProgramLocaleProof(md5Path, "md5sum"), /must use an owned source/)
   } finally {
     rmSync(directory, { recursive: true, force: true })

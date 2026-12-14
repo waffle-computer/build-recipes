@@ -24,6 +24,7 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { generateNotices, writeSourceMarker } from "./notices.ts"
@@ -77,7 +78,7 @@ export function sourceIdentity(): string {
   return hasher.digest("hex")
 }
 
-async function fetchVerifiedArchive(
+export async function fetchVerifiedArchive(
   url: string,
   expectedBytes: number,
   expectedSha256: string,
@@ -85,13 +86,11 @@ async function fetchVerifiedArchive(
 ): Promise<Uint8Array> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir) {
-    const cachedPath = resolve(archiveDir, `${expectedSha256}.archive`)
-    if (existsSync(cachedPath)) {
-      const localBytes = new Uint8Array(readFileSync(cachedPath))
-      assert.equal(localBytes.length, expectedBytes, `${label} cached archive byte length`)
-      assert.equal(sha256(localBytes), expectedSha256, `${label} cached archive checksum`)
-      return localBytes
-    }
+    return readPinnedUpstreamArchive(archiveDir, {
+      sha256: expectedSha256,
+      bytes: expectedBytes,
+      label,
+    })
   }
   const response = await releaseDownload(url, { timeoutMs: 120_000 })
   assert.ok(response.ok, `${label} download failed: HTTP ${response.status}`)

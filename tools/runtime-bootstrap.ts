@@ -83,6 +83,35 @@ export function readCacheFileSafe(cachedPath: string): Uint8Array | undefined {
   return new Uint8Array(readFileSync(cachedPath))
 }
 
+export function readPinnedUpstreamArchive(
+  archiveDir: string,
+  expected: {
+    readonly sha256: string
+    readonly bytes: number
+    readonly label: string
+  },
+): Uint8Array {
+  const cachedPath = resolve(archiveDir, `${expected.sha256}.archive`)
+  const localBytes = readCacheFileSafe(cachedPath)
+  if (localBytes === undefined) {
+    throw new Error(
+      `Missing pre-downloaded ${expected.label} archive in WAFFLE_UPSTREAM_ARCHIVE_DIR: "${cachedPath}"`,
+    )
+  }
+  if (localBytes.byteLength !== expected.bytes) {
+    throw new Error(
+      `${expected.label} cached archive byte length mismatch: expected ${expected.bytes}, got ${localBytes.byteLength}`,
+    )
+  }
+  const actualSha256 = sha256Hex(localBytes)
+  if (actualSha256 !== expected.sha256) {
+    throw new Error(
+      `${expected.label} cached archive SHA-256 mismatch: expected ${expected.sha256}, got ${actualSha256}`,
+    )
+  }
+  return localBytes
+}
+
 export function writeCacheFileAtomic(
   cacheDir: string,
   filename: string,

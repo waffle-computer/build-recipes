@@ -422,6 +422,22 @@ test("corrupted locale sidecar copy during restore fails before promotion and pr
   }
 })
 
+function createFailAfterFirstRename(releaseDir: string, distDir: string) {
+  let swappedRelease = false
+  const renameDir = (from: string, to: string) => {
+    if (to === releaseDir && from.includes("restore-stage")) {
+      swappedRelease = true
+      renameSync(from, to)
+      return
+    }
+    if (to === distDir && from.includes("restore-stage")) {
+      throw new Error("simulated failure after first promotion")
+    }
+    renameSync(from, to)
+  }
+  return { renameDir, didSwapRelease: () => swappedRelease }
+}
+
 test("restore rolls back every promoted directory if a failure occurs after the first swap", () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "waffle-coreutils-staged-rollback-"))
   try {
@@ -435,25 +451,14 @@ test("restore rolls back every promoted directory if a failure occurs after the 
     writeFileSync(distSentinel, "original-dist")
 
     // Fail the staged->target swap for distDir AFTER releaseDir has already swapped.
-    let swappedRelease = false
-    const failingRename = (from: string, to: string) => {
-      if (to === releaseDir && from.includes("restore-stage")) {
-        swappedRelease = true
-        renameSync(from, to)
-        return
-      }
-      if (to === distDir && from.includes("restore-stage")) {
-        throw new Error("simulated failure after first promotion")
-      }
-      renameSync(from, to)
-    }
+    const { renameDir, didSwapRelease } = createFailAfterFirstRename(releaseDir, distDir)
 
     assert.throws(
-      () => restoreCoreutilsSnapshot(snapshotDir, { ...options, renameDir: failingRename }),
+      () => restoreCoreutilsSnapshot(snapshotDir, { ...options, renameDir }),
       /simulated failure after first promotion/,
     )
     assert.equal(
-      swappedRelease,
+      didSwapRelease(),
       true,
       "expected first directory promotion to execute before failure",
     )

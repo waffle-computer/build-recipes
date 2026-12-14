@@ -537,10 +537,11 @@ function validateLocaleSelection(
   const selectedVersions = selection.sources.map((entry) =>
     validateLocaleSourceEntry(entry, program, ownedRevision),
   )
+  const expectedVersions = Array.from(expectedPolicy.versions).toSorted()
   assert.deepEqual(
     selectedVersions.toSorted(),
-    [expectedPolicy.version],
-    `Locale proof for ${program} must use pinned uucore ${expectedPolicy.version}`,
+    expectedVersions,
+    `Locale proof for ${program} must use pinned uucore ${expectedVersions.join(", ")}`,
   )
   assert.deepEqual(
     selectedVersions.toSorted(),

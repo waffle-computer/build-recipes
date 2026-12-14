@@ -45,7 +45,17 @@ async function include(label: string, directory: string): Promise<void> {
 const metadata: CargoMetadata = JSON.parse(
   execFileSync(
     "cargo",
-    ["metadata", "--offline", "--locked", "--format-version", "1", "--manifest-path", "Cargo.toml"],
+    [
+      "metadata",
+      "--offline",
+      "--locked",
+      "--format-version",
+      "1",
+      "--filter-platform",
+      wasiTarget,
+      "--manifest-path",
+      "Cargo.toml",
+    ],
     { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
   ),
 )
