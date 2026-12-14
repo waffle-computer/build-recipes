@@ -173,6 +173,36 @@ function admitProgramCompanions(
   return admitted
 }
 
+const PACKAGE_ROOT_METADATA_FILES = new Set([
+  "package-artifacts.json",
+  "package.json",
+  "sources.lock.json",
+  "build-recipe.json",
+  "tsconfig.json",
+  "README.md",
+])
+const PACKAGE_ROOT_SOURCE_DIRS = new Set([
+  "scripts",
+  "tests",
+  "patches",
+  "provenance",
+  "docs",
+  "src",
+  ".build",
+])
+
+function collectImpliedDirectories(paths: readonly string[]): Set<string> {
+  const dirs = new Set<string>()
+  for (const relPath of paths) {
+    let current = dirname(relPath)
+    while (current !== "." && current !== "") {
+      dirs.add(current)
+      current = dirname(current)
+    }
+  }
+  return dirs
+}
+
 function assertStagedEntryClean(
   logical: string,
   admittedSet: ReadonlySet<string>,
@@ -191,6 +221,53 @@ function assertStagedEntryClean(
   if (!admittedSet.has(logical)) undeclared.push(logical)
 }
 
+function isAllowedRootPackageEntry(
+  name: string,
+  isDirectory: boolean,
+  hasRootWasm: boolean,
+  usedManifestFile: boolean,
+): boolean {
+  if (hasRootWasm) return !isDirectory && usedManifestFile && name === "package-artifacts.json"
+  return isDirectory ? PACKAGE_ROOT_SOURCE_DIRS.has(name) : PACKAGE_ROOT_METADATA_FILES.has(name)
+}
+
+function scanStagedDirectory(
+  root: string,
+  directory: string,
+  context: {
+    readonly admittedSet: ReadonlySet<string>
+    readonly impliedDirs: ReadonlySet<string>
+    readonly boundSymbols: ReadonlySet<string>
+    readonly hasRootWasm: boolean
+    readonly usedManifestFile: boolean
+    readonly undeclared: string[]
+  },
+): void {
+  const dirPath = directory === "." ? resolve(root) : confinedPath(root, directory)
+  if (!existsSync(dirPath)) return
+  const prefix = directory === "." ? "" : `${directory}/`
+  for (const dirent of readdirSync(dirPath, { withFileTypes: true })) {
+    const logical = `${prefix}${dirent.name}`
+    if (dirent.isDirectory() && context.impliedDirs.has(logical)) continue
+    if (
+      directory === "." &&
+      isAllowedRootPackageEntry(
+        dirent.name,
+        dirent.isDirectory(),
+        context.hasRootWasm,
+        context.usedManifestFile,
+      )
+    ) {
+      continue
+    }
+    if (dirent.isDirectory()) {
+      context.undeclared.push(logical)
+      continue
+    }
+    assertStagedEntryClean(logical, context.admittedSet, context.boundSymbols, context.undeclared)
+  }
+}
+
 function assertStagedDirectoriesClean(
   root: string,
   declaredFiles: readonly string[],
@@ -198,27 +275,20 @@ function assertStagedDirectoriesClean(
   boundSymbols: ReadonlySet<string>,
   usedManifestFile: boolean,
 ): void {
-  const admittedSet = new Set(allAdmittedFiles)
-  const hasRootWasm = declaredFiles.some(
-    (entry) => entry.endsWith(".wasm") && dirname(entry) === ".",
-  )
-  const directories = new Set(
-    declaredFiles.map(dirname).filter((dir) => dir !== "." || hasRootWasm),
-  )
-  const undeclared: string[] = []
-  for (const directory of directories) {
-    const dirPath = directory === "." ? resolve(root) : confinedPath(root, directory)
-    if (!existsSync(dirPath)) continue
-    const prefix = directory === "." ? "" : `${directory}/`
-    for (const entry of readdirSync(dirPath)) {
-      if (directory === "." && usedManifestFile && entry === "package-artifacts.json") continue
-      assertStagedEntryClean(`${prefix}${entry}`, admittedSet, boundSymbols, undeclared)
-    }
+  const context = {
+    admittedSet: new Set(allAdmittedFiles),
+    impliedDirs: collectImpliedDirectories(allAdmittedFiles),
+    boundSymbols,
+    hasRootWasm: declaredFiles.some((entry) => entry.endsWith(".wasm") && dirname(entry) === "."),
+    usedManifestFile,
+    undeclared: [] as string[],
   }
+  const directories = new Set(declaredFiles.map(dirname))
+  for (const directory of directories) scanStagedDirectory(root, directory, context)
   assert.equal(
-    undeclared.length,
+    context.undeclared.length,
     0,
-    `Undeclared files in staged output directory: ${undeclared.toSorted().join(" ")}`,
+    `Undeclared files in staged output directory: ${context.undeclared.toSorted().join(" ")}`,
   )
 }
 

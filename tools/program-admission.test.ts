@@ -487,25 +487,65 @@ describe("raw-object program admission", () => {
       ).toThrow(/Orphan program derivation/)
       rmSync(join(distDir, "other-program.json"))
 
-      // Scans auxiliary directories represented in the inventory (not only dirs holding .wasm files).
+      // Accepts declared nested auxiliary directories and rejects undeclared sidecars inside them.
       const evidenceDir = join(pkgDir, "evidence")
-      mkdirSync(evidenceDir, { recursive: true })
+      const nestedLicenseDir = join(evidenceDir, "licenses")
+      mkdirSync(nestedLicenseDir, { recursive: true })
       writeFileSync(join(evidenceDir, "awk-evidence.json"), '{"ok":true}\n')
+      writeFileSync(join(nestedLicenseDir, "LICENSE"), "MIT\n")
+      const nestedInventory = [
+        "dist/awk.wasm",
+        "dist/awk-program.json",
+        "dist/awk-symbols.json",
+        "dist/THIRD_PARTY_NOTICES.txt",
+        "evidence/awk-evidence.json",
+        "evidence/licenses/LICENSE",
+      ]
+      expect(
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: nestedInventory,
+          requireCompanions: true,
+        }).programs[0]?.id,
+      ).toBe("awk")
       writeFileSync(join(evidenceDir, "other-program.json"), '{"undeclared":true}\n')
       expect(() =>
         admitProgramArtifacts(pkgDir, {
           family: "awk",
-          files: [
-            "dist/awk.wasm",
-            "dist/awk-program.json",
-            "dist/awk-symbols.json",
-            "dist/THIRD_PARTY_NOTICES.txt",
-            "evidence/awk-evidence.json",
-          ],
+          files: nestedInventory,
           requireCompanions: true,
         }),
       ).toThrow(/Undeclared files in staged output directory: evidence\/other-program\.json/)
       rmSync(evidenceDir, { recursive: true, force: true })
+
+      // Mixed-root layout: root auxiliary output passes alongside package metadata, then fails once a stray root sidecar appears.
+      const rootEvidence = join(pkgDir, "awk-evidence.json")
+      const strayRootSidecar = join(pkgDir, "other-program.json")
+      writeFileSync(rootEvidence, '{"ok":true}\n')
+      const mixedRootInventory = [
+        "dist/awk.wasm",
+        "dist/awk-program.json",
+        "dist/awk-symbols.json",
+        "dist/THIRD_PARTY_NOTICES.txt",
+        "awk-evidence.json",
+      ]
+      expect(
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: mixedRootInventory,
+          requireCompanions: true,
+        }).programs[0]?.id,
+      ).toBe("awk")
+      writeFileSync(strayRootSidecar, '{"undeclared":true}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: mixedRootInventory,
+          requireCompanions: true,
+        }),
+      ).toThrow(/Undeclared files in staged output directory: other-program\.json/)
+      rmSync(rootEvidence)
+      rmSync(strayRootSidecar)
 
       // Scans flat root-level staged layouts and rejects undeclared files alongside root guests.
       const flatDir = join(scratch, "flat-awk")

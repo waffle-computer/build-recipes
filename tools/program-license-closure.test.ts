@@ -50,6 +50,40 @@ function buildMockCargoMetadata(crateDir: string, extraCrateDir?: string) {
   return { packages, resolve: { nodes } }
 }
 
+function assertInvalidCargoNoticesRejected(
+  scratch: string,
+  baseArtifacts: readonly {
+    readonly path: string
+    readonly bytes: number
+    readonly sha256: string
+  }[],
+  metadataByTarget: ReadonlyMap<WasiTarget, unknown>,
+  invalidNotices: readonly (readonly [string, string])[],
+): void {
+  for (const [noticeName, noticeBody] of invalidNotices) {
+    expect(() =>
+      collectFamilySpdxClosure({
+        family: "ripgrep",
+        packageName: "ripgrep",
+        packageVersion: "0.0.1",
+        declaredSpdx: "MIT",
+        packageLicensePaths: ["LICENSE"],
+        admittedRoot: scratch,
+        artifacts: baseArtifacts.concat([
+          {
+            path: noticeName,
+            bytes: Buffer.byteLength(noticeBody),
+            sha256: sha256(noticeBody),
+          },
+        ]),
+        cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
+      }),
+    ).toThrow(
+      /admitted notices missing exact section or license text for Cargo crate thread-only-dep@1\.2\.3/,
+    )
+  }
+}
+
 describe("family SPDX license closure", () => {
   test("enforces fixed base permissive closure and explicit copyleft opt-in only for diffutils and git-wasi", () => {
     expect(familyLicensePolicy("coreutils")).toEqual({
@@ -261,35 +295,16 @@ describe("family SPDX license closure", () => {
       ).toThrow(/targets must be non-empty/)
 
       // Rejects missing section, version-prefix mismatch (1.2.30 vs 1.2.3), and empty section borrowing another crate's text.
-      for (const [noticeName, noticeBody] of [
-        ["ripgrep-partial-NOTICES.txt", rgMissingThreadNotice],
-        ["ripgrep-version-NOTICES.txt", rgWrongVersionPrefixNotice],
-        ["ripgrep-misplaced-NOTICES.txt", rgMisplacedTextNotice],
-      ] as const) {
-        expect(() =>
-          collectFamilySpdxClosure({
-            family: "ripgrep",
-            packageName: "ripgrep",
-            packageVersion: "0.0.1",
-            declaredSpdx: "MIT",
-            packageLicensePaths: ["LICENSE"],
-            admittedRoot: scratch,
-            artifacts: [
-              rgArtifacts[0]!,
-              rgArtifacts[1]!,
-              rgArtifacts[2]!,
-              {
-                path: noticeName,
-                bytes: Buffer.byteLength(noticeBody),
-                sha256: sha256(noticeBody),
-              },
-            ],
-            cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
-          }),
-        ).toThrow(
-          /admitted notices missing exact section or license text for Cargo crate thread-only-dep@1\.2\.3/,
-        )
-      }
+      assertInvalidCargoNoticesRejected(
+        scratch,
+        [rgArtifacts[0]!, rgArtifacts[1]!, rgArtifacts[2]!],
+        metadataByTarget,
+        [
+          ["ripgrep-partial-NOTICES.txt", rgMissingThreadNotice],
+          ["ripgrep-version-NOTICES.txt", rgWrongVersionPrefixNotice],
+          ["ripgrep-misplaced-NOTICES.txt", rgMisplacedTextNotice],
+        ],
+      )
 
       // Defaulting targets derives both targets for ripgrep and binds Cargo texts to the admitted notice.
       const multiTargetClosure = collectFamilySpdxClosure({
