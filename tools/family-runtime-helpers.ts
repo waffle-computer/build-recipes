@@ -11,6 +11,7 @@ const NODE_MODULES_ROOT = `${realpathSync(resolve(REPO_ROOT, "node_modules"))}${
 export const RUNTIME_WORKER = {
   FS: "fs",
   PREVIEW1: "preview1",
+  NOTIFICATION: "notification",
   PROCESS_OWNER: "process-owner",
 } as const
 

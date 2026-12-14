@@ -1,0 +1,4 @@
+{
+  "extends": "../../../tsconfig.json",
+  "include": ["echo-wasi.test.ts", "../scripts/build-echo.ts", "../scripts/echo-artifact.ts"]
+}

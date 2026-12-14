@@ -770,9 +770,89 @@ async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<v
   expectExecution(await session.exec(status), status, 0, "")
 }
 
-export const SIX_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
+async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-coreutils")
+  await session.filesystem.writeFile("/accept-coreutils/lines.txt", "beta\nalpha\nbeta\n")
+
+  const echo = commandRequest(["echo", "-n", "waffle-ok"], "/accept-coreutils")
+  expectExecution(await session.exec(echo), echo, 0, "waffle-ok")
+
+  const sort = commandRequest(["sort", "-u", "lines.txt"], "/accept-coreutils")
+  expectExecution(await session.exec(sort), sort, 0, "alpha\nbeta\n")
+
+  const sha = commandRequest(["sha256sum", "lines.txt"], "/accept-coreutils")
+  const shaRes = await session.exec(sha)
+  expectCommandExit(shaRes, sha.argv, 0)
+  assert(
+    decoder.decode(shaRes.stdout).endsWith("  lines.txt\n"),
+    `Unexpected sha256sum output: ${decoder.decode(shaRes.stdout)}`,
+  )
+
+  // Threaded dd copies bytes and joins its progress worker thread before returning.
+  await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n")
+  const dd = commandRequest(
+    ["dd", "if=dd.in", "of=dd.out", "bs=8", "status=none"],
+    "/accept-coreutils",
+  )
+  expectCommandExit(await session.exec(dd), dd.argv, 0)
+  const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"))
+  assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`)
+}
+
+async function runFindutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-find/sub")
+  await session.filesystem.writeFile("/accept-find/sub/item.txt", "found\n")
+
+  const find = commandRequest(["find", "sub", "-type", "f", "-print"], "/accept-find")
+  expectExecution(await session.exec(find), find, 0, "sub/item.txt\n")
+
+  const xargs = stdinCommandRequest(session, ["xargs", "-n1", "find"], "sub\n", "/accept-find")
+  const xargsRes = await session.exec(xargs)
+  expectCommandExit(xargsRes, xargs.argv, 0)
+  assert(
+    decoder.decode(xargsRes.stdout) === "sub\nsub/item.txt\n",
+    `Unexpected xargs+find output: ${JSON.stringify(decoder.decode(xargsRes.stdout))}`,
+  )
+}
+
+async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-rg")
+  await session.filesystem.writeFile("/accept-rg/a.txt", "alpha\nwaffle-hit\n")
+  await session.filesystem.writeFile("/accept-rg/b.txt", "beta\nwaffle-hit\n")
+
+  const rg = commandRequest(["rg", "--no-heading", "--sort", "path", "waffle-hit"], "/accept-rg")
+  expectExecution(await session.exec(rg), rg, 0, "a.txt:2:waffle-hit\nb.txt:2:waffle-hit\n")
+
+  const rgThreads = commandRequest(
+    ["rg-threads", "-j2", "--no-heading", "--sort", "path", "waffle-hit"],
+    "/accept-rg",
+  )
+  expectExecution(
+    await session.exec(rgThreads),
+    rgThreads,
+    0,
+    "a.txt:2:waffle-hit\nb.txt:2:waffle-hit\n",
+  )
+}
+
+async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  const replace = stdinCommandRequest(session, ["sed", "s/world/waffle/g"], "hello world\n")
+  expectExecution(await session.exec(replace), replace, 0, "hello waffle\n")
+}
+
+export const TEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
+  {
+    name: "coreutils echo, sort, sha256sum, and threaded dd",
+    family: "coreutils",
+    run: runCoreutilsAcceptance,
+  },
   { name: "diffutils unified diff and cmp", family: "diffutils", run: runDiffutilsAcceptance },
+  {
+    name: "findutils find traversal and xargs spawn",
+    family: "findutils",
+    run: runFindutilsAcceptance,
+  },
   {
     name: "git-wasi isolated repo init/add/commit/log",
     family: "git-wasi",
@@ -780,12 +860,20 @@ export const SIX_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   },
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
   { name: "jq json filter and syntax error", family: "jq", run: runJqAcceptance },
+  {
+    name: "ripgrep single-threaded rg and threaded rg-threads",
+    family: "ripgrep",
+    run: runRipgrepAcceptance,
+  },
+  { name: "sed stream substitution", family: "sed", run: runSedAcceptance },
   { name: "tar gzip create and extract roundtrip", family: "tar", run: runTarAcceptance },
 ]
+
+export const SIX_FAMILY_ACCEPTANCE_CASES = TEN_FAMILY_ACCEPTANCE_CASES
 
 export function acceptanceCasesForFamilies(
   families: readonly CanonicalFamily[],
 ): FamilyAcceptanceCase[] {
   const selected = new Set(families)
-  return SIX_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
+  return TEN_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
 }

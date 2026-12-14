@@ -1,8 +1,8 @@
 name: Patched wasi-libc cache
-description: Restore or download the digest-checked wasi-libc sysroot archive and extract it afresh outside the cache.
+description: Restore or download digest-checked wasi-libc sysroot archive(s) and extract them afresh outside the cache.
 inputs:
   target:
-    description: WASI sysroot target triple.
+    description: Comma-separated WASI sysroot target triple(s).
     required: false
     default: wasm32-wasip1
 runs:
@@ -17,16 +17,16 @@ runs:
     - name: Download pinned wasi-libc sysroot archive on cache miss
       shell: bash
       env:
-        WASI_TARGET: ${{ inputs.target }}
+        WASI_TARGETS: ${{ inputs.target }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        bun scripts/provision-wasi-libc.ts --download-only --target "$WASI_TARGET"
+        bun scripts/provision-wasi-libc.ts --download-only --target "$WASI_TARGETS"
 
     - name: Verify wasi-libc archive digest and extract afresh
       shell: bash
       env:
-        WASI_TARGET: ${{ inputs.target }}
+        WASI_TARGETS: ${{ inputs.target }}
       run: |
         set -euo pipefail
-        bun scripts/provision-wasi-libc.ts --extract --target "$WASI_TARGET" --github-env "$GITHUB_ENV"
+        bun scripts/provision-wasi-libc.ts --extract --target "$WASI_TARGETS" --github-env "$GITHUB_ENV"

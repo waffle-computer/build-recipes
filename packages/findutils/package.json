@@ -1,0 +1,47 @@
+{
+  "name": "@waffle-os/findutils",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WASI find and xargs for Waffle runtimes.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/findutils"
+  },
+  "files": [
+    "dist",
+    "src",
+    "docs",
+    "scripts",
+    "provenance",
+    "vendor",
+    "tests",
+    "README.md",
+    "LICENSE",
+    "programs.provisional.json",
+    "manifest.json",
+    "build-recipe.json",
+    "BUILD-TOOLS.md",
+    "CLEANUP.md",
+    "INTEGRATION.md",
+    "package-artifacts.json"
+  ],
+  "type": "module",
+  "scripts": {
+    "build": "bun scripts/build-findutils.ts",
+    "test:build-route": "node --test scripts/test-build-route.ts",
+    "test:source": "node --test scripts/test-find-source.ts scripts/test-xargs-source.ts",
+    "test:native": "cargo test --offline --locked -p waffle-findutils-source",
+    "notices": "bun scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "build:find": "bun scripts/build-find.ts",
+    "build:xargs": "bun scripts/build-xargs.ts",
+    "test:find:wasi": "node --test tests/find-wasi.test.ts",
+    "test:xargs:wasi": "bun test tests/xargs-wasi.test.ts",
+    "test:packed:wasi": "bun test tests/findutils-packed-cwd.test.ts tests/findutils-packed-file-types.test.ts",
+    "test:xargs:ci": "bun run typecheck && bun run test:source && bun run test:build-route && bun run test:native && bun run build:xargs && bun run test:xargs:wasi",
+    "typecheck": "bunx tsc -p tests/tsconfig.json --noEmit"
+  },
+  "waffleHostInterface": 8
+}

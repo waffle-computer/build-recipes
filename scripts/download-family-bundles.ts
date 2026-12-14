@@ -40,6 +40,7 @@ export interface DownloadCliArgs {
   readonly runAttempt: string
   readonly sha: string
   readonly families: readonly CanonicalFamily[]
+  readonly downloadFamilies: readonly CanonicalFamily[]
   readonly destDir: string
 }
 
@@ -82,6 +83,7 @@ export function parseCliArgs(
   let runAttempt = env.GITHUB_RUN_ATTEMPT
   let sha = env.GITHUB_SHA
   let familiesRaw: string | undefined
+  let onlyRaw: string | undefined
   let destDir: string | undefined
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
@@ -90,6 +92,7 @@ export function parseCliArgs(
     else if (arg === "--run-attempt") runAttempt = argv[++i]
     else if (arg === "--sha") sha = argv[++i]
     else if (arg === "--families") familiesRaw = argv[++i]
+    else if (arg === "--only") onlyRaw = argv[++i]
     else if (arg === "--dest") destDir = argv[++i]
     else throw new Error(`Unknown argument: ${arg}`)
   }
@@ -114,7 +117,32 @@ export function parseCliArgs(
       return entry as CanonicalFamily
     })
   assert.ok(families.length > 0, "At least one family is required")
-  return { repo, runId, runAttempt, sha, families, destDir: resolve(destDir) }
+  const downloadFamilies = parseOnlyFilter(onlyRaw, families)
+  return { repo, runId, runAttempt, sha, families, downloadFamilies, destDir: resolve(destDir) }
+}
+
+function parseOnlyFilter(
+  onlyRaw: string | undefined,
+  families: readonly CanonicalFamily[],
+): readonly CanonicalFamily[] {
+  if (!onlyRaw) return families
+  const planned = new Set<CanonicalFamily>(families)
+  const seen = new Set<CanonicalFamily>()
+  const selected: CanonicalFamily[] = []
+  for (const part of onlyRaw.split(",")) {
+    const entry = part.trim()
+    if (entry.length === 0) continue
+    assert.ok(
+      (CANONICAL_FAMILIES as readonly string[]).includes(entry),
+      `Unknown canonical family in --only: ${entry}`,
+    )
+    const family = entry as CanonicalFamily
+    assert.ok(!seen.has(family), `Duplicate family in --only: ${family}`)
+    seen.add(family)
+    if (planned.has(family)) selected.push(family)
+  }
+  assert.ok(selected.length > 0, "--only matched none of the planned --families")
+  return selected
 }
 
 export function selectAttemptFamilyArtifacts(
@@ -380,10 +408,13 @@ async function main(): Promise<void> {
 
   const allArtifacts = await listAllRunArtifacts(args.repo, args.runId, token)
   const selected = selectAttemptFamilyArtifacts(allArtifacts, args)
+  const wanted = new Set<CanonicalFamily>(args.downloadFamilies)
+  const toDownload = selected.filter((entry) => wanted.has(entry.family))
+  assert.ok(toDownload.length > 0, "No family artifacts selected for download")
 
   mkdirSync(args.destDir, { recursive: true })
   const downloaded: DownloadedFamilyArtifactRecord[] = []
-  for (const { family, artifact } of selected) {
+  for (const { family, artifact } of toDownload) {
     downloaded.push(
       await downloadAndExtractArtifact(family, artifact, token, join(args.destDir, family)),
     )

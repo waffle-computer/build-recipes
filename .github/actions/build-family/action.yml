@@ -25,6 +25,12 @@ runs:
         bun-version: ${{ inputs.bun-version }}
         node-version: ${{ inputs.node-version }}
 
+    - name: Setup Rust toolchain and cache (Rust families)
+      if: inputs.family == 'coreutils' || inputs.family == 'findutils' || inputs.family == 'ripgrep' || inputs.family == 'sed'
+      uses: ./.github/actions/rust-build-cache
+      with:
+        cache-key-suffix: family-${{ inputs.family }}
+
     - name: Use main Ubuntu archive
       uses: ./.github/actions/ubuntu-main-archive
 
@@ -79,6 +85,8 @@ runs:
 
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
+      with:
+        target: ${{ (inputs.family == 'coreutils' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer

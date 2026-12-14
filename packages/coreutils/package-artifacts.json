@@ -1,0 +1,288 @@
+{
+  "files": [
+    "dist/b2sum.wasm",
+    "dist/b2sum-program.json",
+    "dist/cat.wasm",
+    "dist/cat-program.json",
+    "dist/cksum.wasm",
+    "dist/cksum-program.json",
+    "dist/clear.wasm",
+    "dist/clear-program.json",
+    "dist/cp.wasm",
+    "dist/cp-program.json",
+    "dist/cut.wasm",
+    "dist/cut-program.json",
+    "dist/date.wasm",
+    "dist/date-program.json",
+    "dist/dd.wasm",
+    "dist/dd-program.json",
+    "dist/echo.wasm",
+    "dist/echo-program.json",
+    "dist/echo-symbols.json",
+    "dist/env.wasm",
+    "dist/env-program.json",
+    "dist/head.wasm",
+    "dist/head-program.json",
+    "dist/ls.wasm",
+    "dist/ls-program.json",
+    "dist/md5sum.wasm",
+    "dist/md5sum-program.json",
+    "dist/mkdir.wasm",
+    "dist/mkdir-program.json",
+    "dist/mv.wasm",
+    "dist/mv-program.json",
+    "dist/nl.wasm",
+    "dist/nl-program.json",
+    "dist/rm.wasm",
+    "dist/rm-program.json",
+    "dist/seq.wasm",
+    "dist/seq-program.json",
+    "dist/sha1sum.wasm",
+    "dist/sha1sum-program.json",
+    "dist/sha224sum.wasm",
+    "dist/sha224sum-program.json",
+    "dist/sha256sum.wasm",
+    "dist/sha256sum-program.json",
+    "dist/sha384sum.wasm",
+    "dist/sha384sum-program.json",
+    "dist/sha512sum.wasm",
+    "dist/sha512sum-program.json",
+    "dist/sort.wasm",
+    "dist/sort-program.json",
+    "dist/sum.wasm",
+    "dist/sum-program.json",
+    "dist/tail.wasm",
+    "dist/tail-program.json",
+    "dist/touch.wasm",
+    "dist/touch-program.json",
+    "dist/tr.wasm",
+    "dist/tr-program.json",
+    "dist/uniq.wasm",
+    "dist/uniq-program.json",
+    "dist/wc.wasm",
+    "dist/wc-program.json",
+    "dist/which.wasm",
+    "dist/which-program.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "b2sum",
+      "path": "/usr/bin/b2sum",
+      "aliases": ["/bin/b2sum"],
+      "wasm": "b2sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "cat",
+      "path": "/usr/bin/cat",
+      "aliases": ["/bin/cat"],
+      "wasm": "cat.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "cksum",
+      "path": "/usr/bin/cksum",
+      "aliases": ["/bin/cksum"],
+      "wasm": "cksum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "clear",
+      "path": "/usr/bin/clear",
+      "aliases": ["/bin/clear"],
+      "wasm": "clear.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "cp",
+      "path": "/usr/bin/cp",
+      "aliases": ["/bin/cp"],
+      "wasm": "cp.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "cut",
+      "path": "/usr/bin/cut",
+      "aliases": ["/bin/cut"],
+      "wasm": "cut.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "date",
+      "path": "/usr/bin/date",
+      "aliases": ["/bin/date"],
+      "wasm": "date.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "dd",
+      "path": "/usr/bin/dd",
+      "aliases": ["/bin/dd"],
+      "wasm": "dd.wasm",
+      "target": "wasm32-wasip1-threads"
+    },
+    {
+      "id": "echo",
+      "path": "/usr/bin/echo",
+      "aliases": ["/bin/echo"],
+      "wasm": "echo.wasm",
+      "target": "wasm32-wasip1",
+      "symbols": "echo-symbols.json"
+    },
+    {
+      "id": "env",
+      "path": "/usr/bin/env",
+      "aliases": ["/bin/env"],
+      "wasm": "env.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "head",
+      "path": "/usr/bin/head",
+      "aliases": ["/bin/head"],
+      "wasm": "head.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "ls",
+      "path": "/usr/bin/ls",
+      "aliases": ["/bin/ls"],
+      "wasm": "ls.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "md5sum",
+      "path": "/usr/bin/md5sum",
+      "aliases": ["/bin/md5sum"],
+      "wasm": "md5sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "mkdir",
+      "path": "/usr/bin/mkdir",
+      "aliases": ["/bin/mkdir"],
+      "wasm": "mkdir.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "mv",
+      "path": "/usr/bin/mv",
+      "aliases": ["/bin/mv"],
+      "wasm": "mv.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "nl",
+      "path": "/usr/bin/nl",
+      "aliases": ["/bin/nl"],
+      "wasm": "nl.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "rm",
+      "path": "/usr/bin/rm",
+      "aliases": ["/bin/rm"],
+      "wasm": "rm.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "seq",
+      "path": "/usr/bin/seq",
+      "aliases": ["/bin/seq"],
+      "wasm": "seq.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sha1sum",
+      "path": "/usr/bin/sha1sum",
+      "aliases": ["/bin/sha1sum"],
+      "wasm": "sha1sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sha224sum",
+      "path": "/usr/bin/sha224sum",
+      "aliases": ["/bin/sha224sum"],
+      "wasm": "sha224sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sha256sum",
+      "path": "/usr/bin/sha256sum",
+      "aliases": ["/bin/sha256sum"],
+      "wasm": "sha256sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sha384sum",
+      "path": "/usr/bin/sha384sum",
+      "aliases": ["/bin/sha384sum"],
+      "wasm": "sha384sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sha512sum",
+      "path": "/usr/bin/sha512sum",
+      "aliases": ["/bin/sha512sum"],
+      "wasm": "sha512sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sort",
+      "path": "/usr/bin/sort",
+      "aliases": ["/bin/sort"],
+      "wasm": "sort.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sum",
+      "path": "/usr/bin/sum",
+      "aliases": ["/bin/sum"],
+      "wasm": "sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "tail",
+      "path": "/usr/bin/tail",
+      "aliases": ["/bin/tail"],
+      "wasm": "tail.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "touch",
+      "path": "/usr/bin/touch",
+      "aliases": ["/bin/touch"],
+      "wasm": "touch.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "tr",
+      "path": "/usr/bin/tr",
+      "aliases": ["/bin/tr"],
+      "wasm": "tr.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "uniq",
+      "path": "/usr/bin/uniq",
+      "aliases": ["/bin/uniq"],
+      "wasm": "uniq.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "wc",
+      "path": "/usr/bin/wc",
+      "aliases": ["/bin/wc"],
+      "wasm": "wc.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "which",
+      "path": "/usr/bin/which",
+      "aliases": ["/bin/which"],
+      "wasm": "which.wasm",
+      "target": "wasm32-wasip1"
+    }
+  ]
+}

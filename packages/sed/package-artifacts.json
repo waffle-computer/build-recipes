@@ -1,0 +1,11 @@
+{
+  "files": ["dist/sed.wasm", "dist/sed-program.json", "dist/THIRD_PARTY_NOTICES.txt"],
+  "programs": [
+    {
+      "id": "sed",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/sed",
+      "aliases": ["/bin/sed"]
+    }
+  ]
+}

@@ -150,7 +150,7 @@ const sharedBaseInputs: readonly string[] = [
 ]
 
 const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(
-  [".github/actions/rust-build-cache"],
+  [".github/actions/rust-build-cache", "tools/program-locales"],
   SHARED_RUST_CRATE_DIRS,
 )
 

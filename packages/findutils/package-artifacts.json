@@ -1,0 +1,25 @@
+{
+  "files": [
+    "dist/find.wasm",
+    "dist/find-program.json",
+    "dist/xargs.wasm",
+    "dist/xargs-program.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "find",
+      "path": "/usr/bin/find",
+      "aliases": ["/bin/find"],
+      "wasm": "find.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "xargs",
+      "path": "/usr/bin/xargs",
+      "aliases": ["/bin/xargs"],
+      "wasm": "xargs.wasm",
+      "target": "wasm32-wasip1"
+    }
+  ]
+}

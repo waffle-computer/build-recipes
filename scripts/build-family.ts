@@ -16,6 +16,8 @@ import {
 } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { writeEchoPairEvidence } from "../packages/coreutils/scripts/echo-artifact.ts"
+import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
 import {
   FAMILY_BUNDLE_SCHEMA,
   verifyFamilyBundleDirectory,
@@ -27,18 +29,22 @@ import {
 import {
   deriveUpstreamsFromSourceLock,
   FAMILY_LICENSE_METADATA,
+  ONBOARDED_FAMILIES_LIST,
   QUALIFICATION_MODE,
   readFamilyInventory,
-  SLICE_2B3_FAMILIES,
   type OnboardedFamily,
 } from "../tools/family-spec.ts"
-import { verifyLinkedInventoryArtifacts } from "../tools/linked-artifacts.ts"
+import { LINKED_ARTIFACTS, verifyLinkedInventoryArtifacts } from "../tools/linked-artifacts.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import {
   collectFamilySpdxClosure,
   type AdmittedLogicalArtifact,
 } from "../tools/program-license-closure.ts"
-import { expectedMediaTypeForFilename, type CanonicalFamily } from "../tools/release-schema.ts"
+import {
+  expectedMediaTypeForFilename,
+  FAMILY,
+  type CanonicalFamily,
+} from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
   defaultSdkCacheDir,
@@ -48,7 +54,7 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 
-export { SLICE_2B3_FAMILIES, type OnboardedFamily }
+export { ONBOARDED_FAMILIES_LIST, type OnboardedFamily }
 
 interface GateCommand {
   readonly name: string
@@ -78,6 +84,26 @@ function sha256Hex(bytes: Uint8Array | string): string {
 
 function pkgDir(family: OnboardedFamily): string {
   return resolve(REPO_ROOT, "packages", family)
+}
+
+function coreutilsRawRoutes(): RawRouteCheck[] {
+  const routes: RawRouteCheck[] = []
+  for (const route of LINKED_ARTIFACTS) {
+    if (route.packageName !== FAMILY.COREUTILS) continue
+    for (const command of route.commands) {
+      routes.push({
+        routeId: route.id,
+        wasmPath: resolve(
+          REPO_ROOT,
+          ".build/coreutils",
+          route.target,
+          "release",
+          `${command}.wasm`,
+        ),
+      })
+    }
+  }
+  return routes
 }
 
 function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec>> {
@@ -119,6 +145,119 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         },
       ],
       extraEvidenceFiles: ["dist/awk.sizes.json"],
+    },
+    coreutils: {
+      family: "coreutils",
+      prepareSteps: [
+        {
+          name: "coreutils:prepare:clear",
+          command: "bun",
+          args: ["scripts/build-clear.ts", "--prepare-only"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "coreutils:build:clear",
+          command: "bun",
+          args: ["run", "build:clear"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:echo",
+          command: "bun",
+          args: ["run", "build:echo"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:utilities",
+          command: "bun",
+          args: ["run", "build:utilities"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:checksums",
+          command: "bun",
+          args: ["run", "build:checksums"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:remaining",
+          command: "bun",
+          args: ["run", "build:remaining"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "coreutils:test:build-routes",
+          command: "bun",
+          args: ["run", "test:build-routes"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:clear:wasi",
+          command: "bun",
+          args: ["run", "test:clear:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:date:wasi",
+          command: "bun",
+          args: ["run", "test:date:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:nl:wasi",
+          command: "bun",
+          args: ["run", "test:nl:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:ls:wasi",
+          command: "bun",
+          args: ["run", "test:ls:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:checksums:wasi",
+          command: "bun",
+          args: ["run", "test:checksums:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:utilities:wasi",
+          command: "bun",
+          args: ["run", "test:utilities:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:cwd:wasi",
+          command: "bun",
+          args: ["run", "test:cwd:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      rawRoutes: coreutilsRawRoutes(),
+      extraEvidenceFiles: [],
     },
     diffutils: {
       family: "diffutils",
@@ -175,6 +314,79 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         },
       ],
       extraEvidenceFiles: ["dist/diffutils.sizes.json"],
+    },
+    findutils: {
+      family: "findutils",
+      prepareSteps: [],
+      buildSteps: [
+        {
+          name: "findutils:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("findutils"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "findutils:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:build-route",
+          command: "bun",
+          args: ["run", "test:build-route"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:find:wasi",
+          command: "bun",
+          args: ["run", "test:find:wasi"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:xargs:wasi",
+          command: "bun",
+          args: ["run", "test:xargs:wasi"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:packed:wasi",
+          command: "bun",
+          args: ["run", "test:packed:wasi"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("findutils"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "findutils-find-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/find.wasm"),
+        },
+        {
+          routeId: "findutils-xargs-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
+        },
+      ],
+      extraEvidenceFiles: [],
     },
     "git-wasi": {
       family: "git-wasi",
@@ -335,6 +547,105 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       ],
       extraEvidenceFiles: ["dist/jq.sizes.json"],
     },
+    ripgrep: {
+      family: "ripgrep",
+      prepareSteps: [
+        {
+          name: "ripgrep:prepare",
+          command: "bun",
+          args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "ripgrep:prepare",
+          command: "bun",
+          args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:build:threads",
+          command: "bun",
+          args: ["run", "build:threads"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "ripgrep:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:test:wasi:threads",
+          command: "bun",
+          args: ["run", "test:wasi:threads"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "ripgrep-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/ripgrep/wasm32-wasip1/release/rg.wasm"),
+        },
+        {
+          routeId: "ripgrep-threads-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/ripgrep/wasm32-wasip1-threads/release/rg.wasm"),
+        },
+      ],
+      extraEvidenceFiles: [],
+    },
+    sed: {
+      family: "sed",
+      prepareSteps: [],
+      buildSteps: [
+        { name: "sed:build", command: "bun", args: ["run", "build"], cwd: pkgDir("sed") },
+        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
+      ],
+      verifySteps: [
+        {
+          name: "sed:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("sed"),
+        },
+        { name: "sed:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("sed") },
+        { name: "sed:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("sed") },
+      ],
+      rawRoutes: [
+        {
+          routeId: "sed-uutils-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
+        },
+      ],
+      extraEvidenceFiles: [],
+    },
     tar: {
       family: "tar",
       prepareSteps: [
@@ -411,8 +722,8 @@ export function parseCliArgs(argv: readonly string[]): {
 } {
   const familyArg = argv[0]
   assert.ok(
-    familyArg && (SLICE_2B3_FAMILIES as readonly string[]).includes(familyArg),
-    `Usage: bun scripts/build-family.ts <${SLICE_2B3_FAMILIES.join("|")}> [--bundle-dir <dir>] [--skip-build] [--prepare-only]`,
+    familyArg && (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(familyArg),
+    `Usage: bun scripts/build-family.ts <${ONBOARDED_FAMILIES_LIST.join("|")}> [--bundle-dir <dir>] [--skip-build] [--prepare-only]`,
   )
   let bundleDir: string | undefined
   let skipBuild = false
@@ -469,6 +780,13 @@ export function publishStagedBundleDirectory(stagingDir: string, targetDir: stri
   rmSync(stagingDir, { recursive: true, force: true })
 }
 
+function publicFilenameForAdmittedFile(family: OnboardedFamily, base: string): string {
+  if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
+    return `${family}-NOTICES.txt`
+  }
+  return base
+}
+
 function copyPublicAndBuildSpdx(
   family: OnboardedFamily,
   packageRoot: string,
@@ -496,7 +814,7 @@ function copyPublicAndBuildSpdx(
   for (const relPath of admitted.files) {
     const base = basename(relPath)
     if (base.endsWith(".sizes.json") || base.endsWith(".source.json")) continue
-    const publicName = base === "THIRD_PARTY_NOTICES.txt" ? `${family}-NOTICES.txt` : base
+    const publicName = publicFilenameForAdmittedFile(family, base)
     recordPublic(resolve(packageRoot, relPath), relPath, publicName)
   }
 
@@ -515,6 +833,17 @@ function copyPublicAndBuildSpdx(
     upstreams,
   })
   return { publicFiles, spdx }
+}
+
+function emitPairEvidenceIfApplicable(family: OnboardedFamily, evidenceDir: string): void {
+  const pairDir = join(evidenceDir, "pair-evidence")
+  if (family === FAMILY.FINDUTILS) {
+    writeXargsArtifact(pairDir, { root: REPO_ROOT })
+    return
+  }
+  if (family === FAMILY.COREUTILS) {
+    writeEchoPairEvidence(pairDir, { root: REPO_ROOT })
+  }
 }
 
 async function main(): Promise<void> {
@@ -598,6 +927,8 @@ async function main(): Promise<void> {
       const src = resolve(packageRoot, evidenceRel)
       if (existsSync(src)) copyFileSync(src, join(evidenceDir, basename(evidenceRel)))
     }
+
+    if (!args.skipBuild) emitPairEvidenceIfApplicable(args.family, evidenceDir)
 
     const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
     writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
