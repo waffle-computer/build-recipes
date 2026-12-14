@@ -239,38 +239,13 @@ function githubApiHeaders(token?: string): Record<string, string> {
   }
 }
 
-function assertMatchesReleaseAssetUrl(
-  actualRaw: string,
-  expectedRaw: string,
-  assetName: string,
-): void {
-  const actual = new URL(actualRaw)
-  const expected = new URL(expectedRaw)
-  assert.equal(
-    actual.origin,
-    expected.origin,
-    `Kernel release asset ${assetName} URL ${actualRaw} !== expected ${expectedRaw}`,
-  )
-  assert.equal(
-    actual.search,
-    "",
-    `Kernel release asset ${assetName} URL ${actualRaw} must not include query parameters`,
-  )
-  assert.equal(
-    actual.hash,
-    "",
-    `Kernel release asset ${assetName} URL ${actualRaw} must not include a fragment`,
-  )
-  const actualDecoded = decodeURIComponent(actual.pathname)
-  const expectedDecoded = decodeURIComponent(expected.pathname)
+function assertMatchesReleaseAssetUrl(actualRaw: string, tag: string, filename: string): void {
+  const encodedTagUrl = deriveWafflifyReleaseUrl(tag, filename)
+  const githubSlashTag = tag.split("/").map(encodeURIComponent).join("/")
+  const githubSlashUrl = `https://github.com/${KERNEL_REPO}/releases/download/${githubSlashTag}/${encodeURIComponent(filename)}`
   assert.ok(
-    !actual.pathname.includes("//") && !actualDecoded.includes(".."),
-    `Kernel release asset ${assetName} URL ${actualRaw} contains non-canonical path`,
-  )
-  assert.equal(
-    actualDecoded,
-    expectedDecoded,
-    `Kernel release asset ${assetName} URL ${actualRaw} !== expected ${expectedRaw}`,
+    actualRaw === encodedTagUrl || actualRaw === githubSlashUrl,
+    `Kernel release asset ${filename} URL ${actualRaw} !== expected ${encodedTagUrl} (or ${githubSlashUrl})`,
   )
 }
 
@@ -338,8 +313,11 @@ export async function verifyKernelRelayReleaseIdentity(
     "uploaded",
     `Kernel release asset ${asset.name} state "${String(asset.state)}" must be "uploaded"`,
   )
-  const expectedDownloadUrl = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
-  assertMatchesReleaseAssetUrl(asset.browser_download_url, expectedDownloadUrl, asset.name)
+  assertMatchesReleaseAssetUrl(
+    asset.browser_download_url,
+    lock.wafflify.tag,
+    lock.wafflify.filename,
+  )
   assert.equal(
     asset.size,
     lock.wafflify.bytes,

@@ -273,7 +273,8 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
           { status: 200 },
         )
       }
-      if (url === expectedAssetUrl) {
+      const githubSlashAssetUrl = expectedAssetUrl.replace("%2F", "/")
+      if (url === expectedAssetUrl || url === githubSlashAssetUrl) {
         remoteDownloadCount += 1
         return buildMockRelayAssetResponse(
           realWafflifyBytes,
@@ -292,24 +293,38 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
   await verifyKernelRelayReleaseIdentity(lock, {
     fetchImpl: makeMockFetch({ assetUrl: githubSlashAssetUrl }),
   })
-  await assert.rejects(
-    verifyKernelRelayReleaseIdentity(lock, {
-      fetchImpl: makeMockFetch({ assetUrl: `${githubSlashAssetUrl}?token=leak` }),
-    }),
-    /must not include query parameters/,
-  )
-  await assert.rejects(
-    verifyKernelRelayReleaseIdentity(lock, {
-      fetchImpl: makeMockFetch({ assetUrl: `${githubSlashAssetUrl}#frag` }),
-    }),
-    /must not include a fragment/,
-  )
+  // Missing digest with GitHub's slash spelling must also independently fetch and hash remote bytes.
+  await verifyKernelRelayReleaseIdentity(lock, {
+    fetchImpl: makeMockFetch({ assetUrl: githubSlashAssetUrl, assetDigest: null }),
+  })
+  expect(remoteDownloadCount).toBe(1)
 
-  // Missing/null digest must independently fetch and hash remote bytes even on local cache hits.
+  const invalidAssetUrls = [
+    `${githubSlashAssetUrl}?`,
+    `${githubSlashAssetUrl}?token=leak`,
+    `${githubSlashAssetUrl}#`,
+    `${githubSlashAssetUrl}#frag`,
+    githubSlashAssetUrl.replace("https://github.com/", "https://user:pass@github.com/"),
+    githubSlashAssetUrl.replace("https://github.com/", "https://evil.invalid/"),
+    githubSlashAssetUrl.replace("/releases/download/", "/releases/../releases/download/"),
+    githubSlashAssetUrl.replace("/releases/download/", "/releases\\download/"),
+    githubSlashAssetUrl.replace(lock.wafflify.filename, "other-wafflify.tar.gz"),
+    githubSlashAssetUrl.replace(encodeURIComponent(lock.runtime.version), "0.0.0"),
+  ]
+  for (const invalidUrl of invalidAssetUrls) {
+    await assert.rejects(
+      verifyKernelRelayReleaseIdentity(lock, {
+        fetchImpl: makeMockFetch({ assetUrl: invalidUrl }),
+      }),
+      /URL .* !== expected/,
+    )
+  }
+
+  // Missing/null digest with %2F spelling must also independently fetch and hash remote bytes.
   await verifyKernelRelayReleaseIdentity(lock, {
     fetchImpl: makeMockFetch({ assetDigest: null }),
   })
-  expect(remoteDownloadCount).toBe(1)
+  expect(remoteDownloadCount).toBe(2)
 
   const tamperedRemote = new Uint8Array(new ArrayBuffer(realWafflifyBytes.byteLength))
   tamperedRemote.set(realWafflifyBytes)
