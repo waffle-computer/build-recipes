@@ -15,7 +15,14 @@
     "packages/*/assets/**",
     "packages/*/public/programs/**",
     {
-      "paths": ["bun.lock", "README.md", "AGENTS.md", "LICENSE"],
+      "paths": [
+        "bun.lock",
+        "README.md",
+        "AGENTS.md",
+        "LICENSE",
+        "packages/coreutils/fixtures/*.json",
+        "packages/ripgrep/tests/fixtures/*.json"
+      ],
       "tools": ["oxfmt"]
     }
   ],

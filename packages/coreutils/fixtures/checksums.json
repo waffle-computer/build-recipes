@@ -58,7 +58,9 @@
     {
       "name": "b2sum reads stdin",
       "utility": "b2sum",
-      "args": ["b2sum"],
+      "args": [
+        "b2sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -68,7 +70,10 @@
     {
       "name": "b2sum reads a relative file",
       "utility": "b2sum",
-      "args": ["b2sum", "input"],
+      "args": [
+        "b2sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -83,7 +88,9 @@
     {
       "name": "cksum reads stdin",
       "utility": "cksum",
-      "args": ["cksum"],
+      "args": [
+        "cksum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -93,7 +100,10 @@
     {
       "name": "cksum reads a relative file",
       "utility": "cksum",
-      "args": ["cksum", "input"],
+      "args": [
+        "cksum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -108,7 +118,9 @@
     {
       "name": "md5sum reads stdin",
       "utility": "md5sum",
-      "args": ["md5sum"],
+      "args": [
+        "md5sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -118,7 +130,10 @@
     {
       "name": "md5sum reads a relative file",
       "utility": "md5sum",
-      "args": ["md5sum", "input"],
+      "args": [
+        "md5sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -133,7 +148,9 @@
     {
       "name": "sha1sum reads stdin",
       "utility": "sha1sum",
-      "args": ["sha1sum"],
+      "args": [
+        "sha1sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -143,7 +160,10 @@
     {
       "name": "sha1sum reads a relative file",
       "utility": "sha1sum",
-      "args": ["sha1sum", "input"],
+      "args": [
+        "sha1sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -158,7 +178,9 @@
     {
       "name": "sha224sum reads stdin",
       "utility": "sha224sum",
-      "args": ["sha224sum"],
+      "args": [
+        "sha224sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -168,7 +190,10 @@
     {
       "name": "sha224sum reads a relative file",
       "utility": "sha224sum",
-      "args": ["sha224sum", "input"],
+      "args": [
+        "sha224sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -183,7 +208,9 @@
     {
       "name": "sha256sum reads stdin",
       "utility": "sha256sum",
-      "args": ["sha256sum"],
+      "args": [
+        "sha256sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -193,7 +220,10 @@
     {
       "name": "sha256sum reads a relative file",
       "utility": "sha256sum",
-      "args": ["sha256sum", "input"],
+      "args": [
+        "sha256sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -208,7 +238,9 @@
     {
       "name": "sha384sum reads stdin",
       "utility": "sha384sum",
-      "args": ["sha384sum"],
+      "args": [
+        "sha384sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -218,7 +250,10 @@
     {
       "name": "sha384sum reads a relative file",
       "utility": "sha384sum",
-      "args": ["sha384sum", "input"],
+      "args": [
+        "sha384sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -233,7 +268,9 @@
     {
       "name": "sha512sum reads stdin",
       "utility": "sha512sum",
-      "args": ["sha512sum"],
+      "args": [
+        "sha512sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -243,7 +280,10 @@
     {
       "name": "sha512sum reads a relative file",
       "utility": "sha512sum",
-      "args": ["sha512sum", "input"],
+      "args": [
+        "sha512sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -258,7 +298,9 @@
     {
       "name": "sum reads stdin",
       "utility": "sum",
-      "args": ["sum"],
+      "args": [
+        "sum"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -268,7 +310,10 @@
     {
       "name": "sum reads a relative file",
       "utility": "sum",
-      "args": ["sum", "input"],
+      "args": [
+        "sum",
+        "input"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -283,7 +328,11 @@
     {
       "name": "b2sum verifies a matching file",
       "utility": "b2sum",
-      "args": ["b2sum", "--check", "expected"],
+      "args": [
+        "b2sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -302,7 +351,11 @@
     {
       "name": "md5sum verifies a matching file",
       "utility": "md5sum",
-      "args": ["md5sum", "--check", "expected"],
+      "args": [
+        "md5sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -321,7 +374,11 @@
     {
       "name": "sha1sum verifies a matching file",
       "utility": "sha1sum",
-      "args": ["sha1sum", "--check", "expected"],
+      "args": [
+        "sha1sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -340,7 +397,11 @@
     {
       "name": "sha224sum verifies a matching file",
       "utility": "sha224sum",
-      "args": ["sha224sum", "--check", "expected"],
+      "args": [
+        "sha224sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -359,7 +420,11 @@
     {
       "name": "sha256sum verifies a matching file",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "expected"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -378,7 +443,11 @@
     {
       "name": "sha384sum verifies a matching file",
       "utility": "sha384sum",
-      "args": ["sha384sum", "--check", "expected"],
+      "args": [
+        "sha384sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -397,7 +466,11 @@
     {
       "name": "sha512sum verifies a matching file",
       "utility": "sha512sum",
-      "args": ["sha512sum", "--check", "expected"],
+      "args": [
+        "sha512sum",
+        "--check",
+        "expected"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -416,7 +489,11 @@
     {
       "name": "sha256sum checks a list from stdin",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "-"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "-"
+      ],
       "inputBase64": "YzE5Y2EwM2Q1ZDU2MDQwMDNmMGIwYjgyNzA2MGQ4ODAwNmNmNmE1OTdhN2IxY2I1Nzg3YjE2NmU1Yjk2MzNmMiAgaW5wdXQK",
       "files": [
         {
@@ -431,7 +508,11 @@
     {
       "name": "sha256sum rejects a mismatching file",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "-"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "-"
+      ],
       "inputBase64": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMCAgaW5wdXQK",
       "files": [
         {
@@ -446,7 +527,11 @@
     {
       "name": "sha256sum reports malformed verification lines",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "-"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "-"
+      ],
       "inputBase64": "bm90IGEgY2hlY2tzdW0K",
       "files": [],
       "status": 1,
@@ -456,7 +541,10 @@
     {
       "name": "sha256sum reports a missing data file",
       "utility": "sha256sum",
-      "args": ["sha256sum", "missing"],
+      "args": [
+        "sha256sum",
+        "missing"
+      ],
       "inputBase64": "",
       "files": [],
       "status": 1,
@@ -466,7 +554,11 @@
     {
       "name": "sha256sum reports a missing checksum list",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "missing"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "missing"
+      ],
       "inputBase64": "",
       "files": [],
       "status": 1,
@@ -476,7 +568,11 @@
     {
       "name": "sha256sum reports a missing verification target",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "-"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "-"
+      ],
       "inputBase64": "YzE5Y2EwM2Q1ZDU2MDQwMDNmMGIwYjgyNzA2MGQ4ODAwNmNmNmE1OTdhN2IxY2I1Nzg3YjE2NmU1Yjk2MzNmMiAgbWlzc2luZwo=",
       "files": [],
       "status": 1,
@@ -486,7 +582,12 @@
     {
       "name": "sha256sum suppresses successful verification output",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--check", "--status", "-"],
+      "args": [
+        "sha256sum",
+        "--check",
+        "--status",
+        "-"
+      ],
       "inputBase64": "YzE5Y2EwM2Q1ZDU2MDQwMDNmMGIwYjgyNzA2MGQ4ODAwNmNmNmE1OTdhN2IxY2I1Nzg3YjE2NmU1Yjk2MzNmMiAgaW5wdXQK",
       "files": [
         {
@@ -501,7 +602,10 @@
     {
       "name": "sha256sum rejects invalid options",
       "utility": "sha256sum",
-      "args": ["sha256sum", "--not-an-option"],
+      "args": [
+        "sha256sum",
+        "--not-an-option"
+      ],
       "inputBase64": "",
       "files": [],
       "status": 1,
@@ -511,7 +615,10 @@
     {
       "name": "sha256sum preserves binary file bytes",
       "utility": "sha256sum",
-      "args": ["sha256sum", "binary"],
+      "args": [
+        "sha256sum",
+        "binary"
+      ],
       "inputBase64": "",
       "files": [
         {
@@ -526,7 +633,10 @@
     {
       "name": "sum supports System V sums",
       "utility": "sum",
-      "args": ["sum", "-s"],
+      "args": [
+        "sum",
+        "-s"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -536,7 +646,10 @@
     {
       "name": "b2sum supports digest lengths",
       "utility": "b2sum",
-      "args": ["b2sum", "--length=128"],
+      "args": [
+        "b2sum",
+        "--length=128"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
@@ -546,7 +659,10 @@
     {
       "name": "cksum supports SHA256 selection",
       "utility": "cksum",
-      "args": ["cksum", "--algorithm=sha256"],
+      "args": [
+        "cksum",
+        "--algorithm=sha256"
+      ],
       "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
       "files": [],
       "status": 0,
