@@ -15,6 +15,7 @@ import {
   INTEGRITY_ERROR_PREFIX,
   qualifyConsumer,
   readResponseBytesBounded,
+  runCorruptPayloadProbe,
   verifyAndParseCatalogBytes,
   verifyProgramPayloadBytes,
 } from "./program-registry-consumer.ts"
@@ -215,6 +216,36 @@ describe("program-registry-consumer Vite build and verification", () => {
       evaluateCorruptProbeResult(`${ENCODED_SHA256_MISMATCH_PREFIX} dead != beef`, "exited")
         .rejected,
     ).toBe(false)
+  })
+
+  test("runCorruptPayloadProbe requires start-failed and propagates unexpected runtime exceptions", async () => {
+    const passing = await runCorruptPayloadProbe(
+      { run: async () => ({ exit: { kind: "start-failed" } }) },
+      "/usr/bin/waffle-corrupt-check",
+      () => `${ENCODED_SHA256_MISMATCH_PREFIX} dead != beef`,
+    )
+    expect(passing.rejected).toBe(true)
+
+    const httpFailure = await runCorruptPayloadProbe(
+      { run: async () => ({ exit: { kind: "start-failed" } }) },
+      "/usr/bin/waffle-http-error-check",
+      () => `${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP 404`,
+    )
+    expect(httpFailure.rejected).toBe(false)
+
+    // Even when the loader recorded an integrity mismatch, an unexpected runtime exception must propagate.
+    await assert.rejects(
+      runCorruptPayloadProbe(
+        {
+          run: async () => {
+            throw new Error("unexpected worker crash")
+          },
+        },
+        "/usr/bin/waffle-corrupt-check",
+        () => `${ENCODED_SHA256_MISMATCH_PREFIX} dead != beef`,
+      ),
+      /unexpected worker crash/,
+    )
   })
 
   test("builds with waffle() from @waffle-os/runtime/vite and bundles the shared consumer client", async () => {

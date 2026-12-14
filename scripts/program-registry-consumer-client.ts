@@ -49,6 +49,14 @@ function concatChunks(chunks: readonly Uint8Array[], total: number): Uint8Array 
   return output
 }
 
+async function cancelReaderQuietly(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  try {
+    await reader.cancel()
+  } catch {
+    // Best-effort cancellation on overflow before throwing the integrity error.
+  }
+}
+
 async function drainBoundedReader(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   maxBytes: number,
@@ -61,7 +69,7 @@ async function drainBoundedReader(
     if (part.done) break
     const chunk = part.value
     if (total + chunk.byteLength > maxBytes) {
-      await reader.cancel().catch(() => {})
+      await cancelReaderQuietly(reader)
       throw new Error(overflowMessage)
     }
     chunks.push(chunk)
@@ -246,7 +254,8 @@ export function evaluateCorruptProbeResult(
 
 /**
  * Run a registered failure-probe program through the runtime and evaluate its verdict using
- * the shared `evaluateCorruptProbeResult` logic.
+ * the shared `evaluateCorruptProbeResult` logic. Unexpected exceptions from `runtime.run`
+ * propagate rather than being treated as an integrity rejection.
  */
 export async function runCorruptPayloadProbe(
   runtime: ProbeRuntimeLike,
@@ -254,15 +263,6 @@ export async function runCorruptPayloadProbe(
   getSourceError: () => string,
   expectedPrefix: string = ENCODED_SHA256_MISMATCH_PREFIX,
 ): Promise<CorruptProbeVerdict> {
-  try {
-    const badRun = await runtime.run(programPath, [], { deadlineMs: 30_000 })
-    return evaluateCorruptProbeResult(getSourceError(), badRun.exit?.kind, expectedPrefix)
-  } catch (error) {
-    const sourceError = getSourceError()
-    const message = error instanceof Error ? error.message : String(error)
-    return {
-      rejected: sourceError.startsWith(expectedPrefix),
-      message: sourceError || message,
-    }
-  }
+  const badRun = await runtime.run(programPath, [], { deadlineMs: 30_000 })
+  return evaluateCorruptProbeResult(getSourceError(), badRun.exit?.kind, expectedPrefix)
 }

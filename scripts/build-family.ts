@@ -1333,6 +1333,28 @@ async function main(): Promise<void> {
     )
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 
+    for (const evidenceRel of spec.extraEvidenceFiles) {
+      const admittedEvidence = admitted.fileDigests.get(evidenceRel)
+      assert.ok(
+        admittedEvidence,
+        `Extra evidence file "${evidenceRel}" missing from admitted files`,
+      )
+      const src = resolve(packageRoot, evidenceRel)
+      const dest = join(evidenceDir, basename(evidenceRel))
+      copyFileSync(src, dest)
+      const copiedBytes = readFileSync(dest)
+      assert.equal(
+        copiedBytes.byteLength,
+        admittedEvidence.bytes,
+        `Evidence copy length mismatch for ${evidenceRel}`,
+      )
+      assert.equal(
+        sha256Hex(copiedBytes),
+        admittedEvidence.sha256,
+        `Evidence copy SHA-256 mismatch for ${evidenceRel}`,
+      )
+    }
+
     if (!args.skipBuild) {
       await verifyFamilyOfflineProof({
         repoRoot: REPO_ROOT,
@@ -1351,15 +1373,11 @@ async function main(): Promise<void> {
         })),
         admitted,
         rawRoutes: spec.rawRoutes,
+        evidenceDir,
         sdkCacheDir: cacheDir,
         upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
       })
       gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
-    }
-
-    for (const evidenceRel of spec.extraEvidenceFiles) {
-      const src = resolve(packageRoot, evidenceRel)
-      if (existsSync(src)) copyFileSync(src, join(evidenceDir, basename(evidenceRel)))
     }
 
     if (!args.skipBuild || restoredFromStagedCache) {

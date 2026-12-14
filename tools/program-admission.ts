@@ -82,8 +82,14 @@ export interface AdmitProgramArtifactsOptions {
   readonly visitedRoots?: Set<string>
 }
 
+export interface AdmittedFileDigest {
+  readonly bytes: number
+  readonly sha256: string
+}
+
 export interface AdmittedFamilyResult {
   readonly files: readonly string[]
+  readonly fileDigests: ReadonlyMap<string, AdmittedFileDigest>
   readonly programs: readonly AdmittedProgramEntry[]
   readonly boundSymbols: ReadonlySet<string>
   readonly pythonDescriptor?: PythonStdlibDescriptor
@@ -507,11 +513,13 @@ export function admitProgramArtifacts(
   })
 
   const programs: AdmittedProgramEntry[] = []
+  const fileDigests = new Map<string, AdmittedFileDigest>()
   const boundArtifacts = new Set<string>()
   const boundSymbols = new Set<string>()
   const extraCompanions: string[] = []
   for (const relPath of declaredFiles) {
     const rawBytes = readRequiredRegularFile(resolvedRoot, relPath)
+    fileDigests.set(relPath, { bytes: rawBytes.byteLength, sha256: sha256Hex(rawBytes) })
     if (!relPath.endsWith(".wasm")) continue
     const producer = basename(relPath) === "python.wasm" ? pythonInfo?.producerBytes : undefined
     const entry = admitSingleWasmProgram(
@@ -528,6 +536,7 @@ export function admitProgramArtifacts(
     boundArtifacts.add(entry.derivationPath)
     for (const companion of entry.companions) {
       boundArtifacts.add(companion.path)
+      fileDigests.set(companion.path, { bytes: companion.bytes, sha256: companion.sha256 })
       if (!declaredFiles.includes(companion.path)) extraCompanions.push(companion.path)
     }
   }
@@ -573,6 +582,7 @@ export function admitProgramArtifacts(
 
   return {
     files: allAdmittedFiles,
+    fileDigests,
     programs,
     boundSymbols,
     ...(pythonInfo ? { pythonDescriptor: pythonInfo.descriptor } : {}),

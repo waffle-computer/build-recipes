@@ -82,6 +82,7 @@ export interface FamilyOfflineProofOptions {
   readonly publicArtifacts: readonly PublicArtifactSummary[]
   readonly admitted: AdmittedFamilyResult
   readonly rawRoutes: readonly RawRouteInput[]
+  readonly evidenceDir?: string
   readonly sdkCacheDir?: string
   readonly wasiLibcArchiveDir?: string
   readonly upstreamArchiveDir?: string
@@ -407,10 +408,66 @@ function verifyPythonPassThroughBinding(
   validatePreparedProgram(replayedDerivation, replayedWasm, producerBytes)
 }
 
+function verifyEvidencePassThrough(
+  options: FamilyOfflineProofOptions,
+  relPath: string,
+  bytes: Uint8Array,
+  hydratedRoot: string,
+): void {
+  const admittedDigest = options.admitted.fileDigests.get(relPath)
+  assert.ok(admittedDigest, `Admitted file digest missing for evidence "${relPath}"`)
+  assert.equal(
+    bytes.byteLength,
+    admittedDigest.bytes,
+    `Evidence byte length drifted since admission for ${relPath}`,
+  )
+  assert.equal(
+    sha256Hex(bytes),
+    admittedDigest.sha256,
+    `Evidence SHA-256 drifted since admission for ${relPath}`,
+  )
+  if (options.evidenceDir) {
+    const bundledPath = join(options.evidenceDir, basename(relPath))
+    assert.ok(
+      existsSync(bundledPath),
+      `Bundled evidence directory missing admitted evidence file ${basename(relPath)}`,
+    )
+    const bundledBytes = readFileSync(bundledPath)
+    assert.equal(
+      bundledBytes.byteLength,
+      admittedDigest.bytes,
+      `Bundled evidence byte length mismatch for ${relPath}`,
+    )
+    assert.equal(
+      sha256Hex(bundledBytes),
+      admittedDigest.sha256,
+      `Bundled evidence SHA-256 mismatch for ${relPath}`,
+    )
+  }
+  const parsed: unknown = JSON.parse(Buffer.from(bytes).toString("utf8"))
+  assert.ok(
+    parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
+    `Pass-through evidence ${relPath} must be a JSON object`,
+  )
+  if (!basename(relPath).endsWith(".source.json")) return
+  const hydratedLockPath = join(hydratedRoot, "packages", options.family, "sources.lock.json")
+  assert.ok(
+    existsSync(hydratedLockPath),
+    `Hydrated source archive missing packages/${options.family}/sources.lock.json`,
+  )
+  const hydratedLockBytes = readFileSync(hydratedLockPath)
+  assert.equal(
+    sha256Hex(bytes),
+    sha256Hex(hydratedLockBytes),
+    `Source evidence ${relPath} differs from hydrated packages/${options.family}/sources.lock.json`,
+  )
+}
+
 function verifyCompleteInventoryAgainstAdmitted(
   options: FamilyOfflineProofOptions,
   expectedReplayedFiles: ReadonlyMap<string, Uint8Array>,
   replayDir: string,
+  hydratedRoot: string,
   manifestPublicArtifacts: readonly PublicArtifactSummary[],
 ): number {
   const publicByFilename = new Map(manifestPublicArtifacts.map((item) => [item.filename, item]))
@@ -437,13 +494,7 @@ function verifyCompleteInventoryAgainstAdmitted(
       isNotice || isEvidence || isPythonAsset,
       `Unexpected non-replayed admitted artifact "${relPath}" in ${options.family} offline proof`,
     )
-    if (isEvidence) {
-      const parsed: unknown = JSON.parse(bytes.toString("utf8"))
-      assert.ok(
-        parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
-        `Pass-through evidence ${relPath} must be a JSON object`,
-      )
-    }
+    if (isEvidence) verifyEvidencePassThrough(options, relPath, bytes, hydratedRoot)
     if (isNotice) noticeInputs.push({ path: relPath, text: bytes.toString("utf8") })
     assertPublicArtifactBinding(options.family, relPath, bytes, publicByFilename)
     passThroughBytes.set(relPath, bytes)
@@ -567,6 +618,7 @@ export async function verifyFamilyOfflineProof(
       options,
       expectedReplayedFiles,
       replayDir,
+      hydrated.root,
       hydrated.manifest.publicArtifacts,
     )
 

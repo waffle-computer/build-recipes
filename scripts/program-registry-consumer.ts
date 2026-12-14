@@ -131,6 +131,8 @@ import {
 } from ${clientImport};
 
 const CATALOG_MAX_BYTES = ${CATALOG_MAX_BYTES};
+const CORRUPT_PROBE_PATH = "/usr/bin/waffle-corrupt-check";
+const HTTP_ERROR_PROBE_PATH = "/usr/bin/waffle-http-error-check";
 const decoder = new TextDecoder();
 
 async function qualify() {
@@ -212,7 +214,7 @@ async function qualify() {
       name: "consumer-failure-check",
       programs: [
         {
-          path: "/usr/bin/waffle-corrupt-check",
+          path: CORRUPT_PROBE_PATH,
           aliases: [],
           prepared: program.prepared,
           source: () =>
@@ -221,7 +223,7 @@ async function qualify() {
             }),
         },
         {
-          path: "/usr/bin/waffle-http-error-check",
+          path: HTTP_ERROR_PROBE_PATH,
           aliases: [],
           prepared: program.prepared,
           source: () =>
@@ -252,13 +254,13 @@ async function qualify() {
 
     const corruptProbe = await runCorruptPayloadProbe(
       runtime,
-      "/usr/bin/waffle-corrupt-check",
+      CORRUPT_PROBE_PATH,
       () => corruptSourceError,
       ENCODED_SHA256_MISMATCH_PREFIX,
     );
     const httpProbe = await runCorruptPayloadProbe(
       runtime,
-      "/usr/bin/waffle-http-error-check",
+      HTTP_ERROR_PROBE_PATH,
       () => httpSourceError,
       ENCODED_SHA256_MISMATCH_PREFIX,
     );

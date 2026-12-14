@@ -1,23 +1,37 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
-import { resolveRawWasmPathForProgram, verifyFamilyOfflineProof } from "./family-offline-proof.ts"
 import { readFamilyInventory } from "../family-spec.ts"
-import { admitProgramArtifacts } from "../program-admission.ts"
+import { admitProgramArtifacts, type AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { wasiLibcNotices } from "../program-notices.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
 import { CANONICAL_FAMILIES, expectedMediaTypeForFilename, FAMILY } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
+import type { WaffleSdkLock } from "../sdk-lock.ts"
+import {
+  defaultSdkCacheDir,
+  verifyAndLoadInstalledSdk,
+  type VerifiedInstalledSdk,
+} from "../wafflify-cli.ts"
+import { resolveRawWasmPathForProgram, verifyFamilyOfflineProof } from "./family-offline-proof.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
-import { defaultSdkCacheDir, verifyAndLoadInstalledSdk } from "../wafflify-cli.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
+const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
 
 function minimalGuest(): Uint8Array {
   return new Uint8Array([
@@ -47,7 +61,8 @@ function buildPublicAndSpdxForAdmitted(
   root: string,
   admittedFiles: readonly string[],
 ): { readonly publicArtifacts: PublicArtifactSummary[]; readonly spdx: PackageSpdxClosure } {
-  const publicArtifacts: PublicArtifactSummary[] = admittedFiles.map((relPath) => {
+  const publicFiles = admittedFiles.filter((relPath) => !EVIDENCE_JSON_PATTERN.test(relPath))
+  const publicArtifacts: PublicArtifactSummary[] = publicFiles.map((relPath) => {
     const filename = publicFilename(family, relPath)
     const bytes = readFileSync(resolve(root, relPath))
     const mediaType = expectedMediaTypeForFilename(filename)
@@ -120,6 +135,85 @@ function stageFixtureWithNode(rawWasmPath: string, destWasmPath: string): void {
   }
 }
 
+async function assertArchiveAndCiFailuresClosed(params: {
+  readonly scratch: string
+  readonly rawWasm: string
+  readonly emptyArchiveDir: string
+  readonly emptyLibcDir: string
+  readonly commit: string
+  readonly lock: WaffleSdkLock
+  readonly sdk: VerifiedInstalledSdk
+  readonly spdx: PackageSpdxClosure
+  readonly publicArtifacts: readonly PublicArtifactSummary[]
+  readonly admitted: AdmittedFamilyResult
+}): Promise<void> {
+  for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        repoRoot: REPO_ROOT,
+        family,
+        packageRoot: params.scratch,
+        sourceCommit: params.commit,
+        lock: params.lock,
+        sdk: params.sdk,
+        spdx: params.spdx,
+        publicArtifacts: params.publicArtifacts,
+        admitted: params.admitted,
+        rawRoutes: rawRoutesForFamily(family),
+        wasiLibcArchiveDir: params.emptyLibcDir,
+        upstreamArchiveDir: undefined,
+      }),
+      new RegExp(`Offline proof for ${family} requires WAFFLE_UPSTREAM_ARCHIVE_DIR`),
+    )
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        repoRoot: REPO_ROOT,
+        family,
+        packageRoot: params.scratch,
+        sourceCommit: params.commit,
+        lock: params.lock,
+        sdk: params.sdk,
+        spdx: params.spdx,
+        publicArtifacts: params.publicArtifacts,
+        admitted: params.admitted,
+        rawRoutes: rawRoutesForFamily(family),
+        wasiLibcArchiveDir: params.emptyLibcDir,
+        upstreamArchiveDir: params.emptyArchiveDir,
+      }),
+      /Missing pre-downloaded .* archive in WAFFLE_UPSTREAM_ARCHIVE_DIR/,
+    )
+  }
+
+  // Token-free CI must still fail closed when wasi-libc cache is missing on non-archive families.
+  await assert.rejects(
+    verifyFamilyOfflineProof({
+      repoRoot: REPO_ROOT,
+      family: FAMILY.AWK,
+      packageRoot: params.scratch,
+      sourceCommit: params.commit,
+      lock: params.lock,
+      sdk: params.sdk,
+      spdx: params.spdx,
+      publicArtifacts: params.publicArtifacts,
+      admitted: params.admitted,
+      rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: params.rawWasm }],
+      wasiLibcArchiveDir: params.emptyLibcDir,
+    }),
+    /Missing pre-cached wasi-libc archive/,
+  )
+}
+
+async function withGithubActionsEnv(fn: () => Promise<void>): Promise<void> {
+  const prevGh = process.env.GITHUB_ACTIONS
+  process.env.GITHUB_ACTIONS = "true"
+  try {
+    await fn()
+  } finally {
+    if (prevGh === undefined) delete process.env.GITHUB_ACTIONS
+    else process.env.GITHUB_ACTIONS = prevGh
+  }
+}
+
 describe("verifyFamilyOfflineProof", () => {
   test("resolves all 44 canonical program raw routes across all 11 families", () => {
     let totalPrograms = 0
@@ -170,73 +264,26 @@ describe("verifyFamilyOfflineProof", () => {
         admitted.files,
       )
 
-      const prevGh = process.env.GITHUB_ACTIONS
-      process.env.GITHUB_ACTIONS = "true"
-      try {
-        for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
-          await assert.rejects(
-            verifyFamilyOfflineProof({
-              repoRoot: REPO_ROOT,
-              family,
-              packageRoot: scratch,
-              sourceCommit: commit,
-              lock,
-              sdk,
-              spdx,
-              publicArtifacts,
-              admitted,
-              rawRoutes: rawRoutesForFamily(family),
-              wasiLibcArchiveDir: emptyLibcDir,
-              upstreamArchiveDir: undefined,
-            }),
-            new RegExp(`Offline proof for ${family} requires WAFFLE_UPSTREAM_ARCHIVE_DIR`),
-          )
-          await assert.rejects(
-            verifyFamilyOfflineProof({
-              repoRoot: REPO_ROOT,
-              family,
-              packageRoot: scratch,
-              sourceCommit: commit,
-              lock,
-              sdk,
-              spdx,
-              publicArtifacts,
-              admitted,
-              rawRoutes: rawRoutesForFamily(family),
-              wasiLibcArchiveDir: emptyLibcDir,
-              upstreamArchiveDir: emptyArchiveDir,
-            }),
-            /Missing pre-downloaded .* archive in WAFFLE_UPSTREAM_ARCHIVE_DIR/,
-          )
-        }
-
-        // Token-free CI must still fail closed when wasi-libc cache is missing on non-archive families.
-        await assert.rejects(
-          verifyFamilyOfflineProof({
-            repoRoot: REPO_ROOT,
-            family: FAMILY.AWK,
-            packageRoot: scratch,
-            sourceCommit: commit,
-            lock,
-            sdk,
-            spdx,
-            publicArtifacts,
-            admitted,
-            rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }],
-            wasiLibcArchiveDir: emptyLibcDir,
-          }),
-          /Missing pre-cached wasi-libc archive/,
-        )
-      } finally {
-        if (prevGh === undefined) delete process.env.GITHUB_ACTIONS
-        else process.env.GITHUB_ACTIONS = prevGh
-      }
+      await withGithubActionsEnv(() =>
+        assertArchiveAndCiFailuresClosed({
+          scratch,
+          rawWasm,
+          emptyArchiveDir,
+          emptyLibcDir,
+          commit,
+          lock,
+          sdk,
+          spdx,
+          publicArtifacts,
+          admitted,
+        }),
+      )
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
   }, 60_000)
 
-  test("verifies exact byte parity on Node replay and rejects encoded gzip drift, omitted outputs, and pass-through drift", async () => {
+  test("verifies exact byte parity on Node replay and rejects gzip drift, omitted outputs, and evidence drift", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
       cacheDir: defaultSdkCacheDir(REPO_ROOT),
@@ -251,15 +298,30 @@ describe("verifyFamilyOfflineProof", () => {
       const rawWasm = join(scratch, "awk.wasm")
       writeFileSync(rawWasm, minimalGuest())
       const distDir = join(scratch, "dist")
+      const evidenceDir = join(scratch, "evidence")
       mkdirSync(distDir, { recursive: true })
+      mkdirSync(evidenceDir, { recursive: true })
       stageFixtureWithNode(rawWasm, join(distDir, "awk.wasm"))
       const noticesText = wasiLibcNotices()
+      const sizesJson = `${JSON.stringify({ schemaVersion: 1, strippedBytes: 42 })}\n`
+      const lockBytes = readFileSync(resolve(REPO_ROOT, "packages/awk/sources.lock.json"))
       writeFileSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), noticesText)
+      writeFileSync(join(distDir, "awk.sizes.json"), sizesJson)
+      writeFileSync(join(distDir, "awk.source.json"), lockBytes)
+      copyFileSync(join(distDir, "awk.sizes.json"), join(evidenceDir, "awk.sizes.json"))
+      copyFileSync(join(distDir, "awk.source.json"), join(evidenceDir, "awk.source.json"))
+
       const admitted = admitProgramArtifacts(scratch, {
         family: FAMILY.AWK,
         requireCompanions: true,
         requireWasiLibcNotice: true,
-        files: ["dist/awk.wasm", "dist/awk-program.json", "dist/THIRD_PARTY_NOTICES.txt"],
+        files: [
+          "dist/awk.wasm",
+          "dist/awk-program.json",
+          "dist/awk.sizes.json",
+          "dist/awk.source.json",
+          "dist/THIRD_PARTY_NOTICES.txt",
+        ],
       })
       const { publicArtifacts, spdx } = buildPublicAndSpdxForAdmitted(
         FAMILY.AWK,
@@ -277,11 +339,12 @@ describe("verifyFamilyOfflineProof", () => {
         publicArtifacts,
         admitted,
         rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }],
+        evidenceDir,
         wasiLibcArchiveDir,
         verificationOverride: {},
       }
 
-      // 1. Clean exact byte-for-byte replay (including .wasm.gz and .wasm.br without substitution).
+      // 1. Clean exact byte-for-byte replay including bound awk.sizes.json and awk.source.json.
       const ok = await verifyFamilyOfflineProof(baseOptions)
       expect(ok.replayedPrograms).toEqual(["awk"])
       expect(ok.verifiedOutputCount).toBe(admitted.files.length)
@@ -319,7 +382,45 @@ describe("verifyFamilyOfflineProof", () => {
       )
       writeFileSync(gzPath, originalGz)
 
-      // 4. Pass-through notice drift against admitted publicArtifacts must fail.
+      // 4. Valid-JSON evidence drift after admission ({} replacing awk.sizes.json) must fail.
+      writeFileSync(join(distDir, "awk.sizes.json"), "{}\n")
+      await assert.rejects(
+        verifyFamilyOfflineProof(baseOptions),
+        /Evidence byte length drifted since admission for dist\/awk\.sizes\.json/,
+      )
+      writeFileSync(join(distDir, "awk.sizes.json"), sizesJson)
+
+      // 5. Omitted evidence file in bundle evidenceDir must fail.
+      rmSync(join(evidenceDir, "awk.sizes.json"))
+      await assert.rejects(
+        verifyFamilyOfflineProof(baseOptions),
+        /Bundled evidence directory missing admitted evidence file awk\.sizes\.json/,
+      )
+      copyFileSync(join(distDir, "awk.sizes.json"), join(evidenceDir, "awk.sizes.json"))
+
+      // 6. Forged valid-JSON *.source.json (even admitted as {}) must fail against hydrated sources.lock.json.
+      writeFileSync(join(distDir, "awk.source.json"), "{}\n")
+      writeFileSync(join(evidenceDir, "awk.source.json"), "{}\n")
+      const forgedSourceAdmitted = admitProgramArtifacts(scratch, {
+        family: FAMILY.AWK,
+        requireCompanions: true,
+        requireWasiLibcNotice: true,
+        files: [
+          "dist/awk.wasm",
+          "dist/awk-program.json",
+          "dist/awk.sizes.json",
+          "dist/awk.source.json",
+          "dist/THIRD_PARTY_NOTICES.txt",
+        ],
+      })
+      await assert.rejects(
+        verifyFamilyOfflineProof({ ...baseOptions, admitted: forgedSourceAdmitted }),
+        /Source evidence dist\/awk\.source\.json differs from hydrated packages\/awk\/sources\.lock\.json/,
+      )
+      writeFileSync(join(distDir, "awk.source.json"), lockBytes)
+      copyFileSync(join(distDir, "awk.source.json"), join(evidenceDir, "awk.source.json"))
+
+      // 7. Pass-through notice drift against admitted publicArtifacts must fail.
       writeFileSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), `${noticesText}\n# drifted\n`)
       await assert.rejects(
         verifyFamilyOfflineProof(baseOptions),
