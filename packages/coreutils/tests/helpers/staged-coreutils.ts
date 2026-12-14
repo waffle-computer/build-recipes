@@ -12,6 +12,7 @@ interface PackageArtifactProgram {
   readonly id: string
   readonly path: string
   readonly aliases?: readonly string[]
+  readonly symbols?: string
 }
 
 interface PackageArtifactsManifest {
@@ -26,6 +27,7 @@ function manifestPrograms(): readonly StagedProgramSpec[] {
     id: program.id,
     path: program.path,
     aliases: program.aliases,
+    ...(program.symbols ? { symbols: program.symbols } : {}),
   }))
 }
 
