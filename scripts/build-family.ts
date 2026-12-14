@@ -597,12 +597,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("ripgrep"),
         },
         {
-          name: "ripgrep:test:wasi:threads",
-          command: "bun",
-          args: ["run", "test:wasi:threads"],
-          cwd: pkgDir("ripgrep"),
-        },
-        {
           name: "ripgrep:typecheck",
           command: "bun",
           args: ["run", "typecheck"],

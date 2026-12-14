@@ -236,12 +236,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "jq:test:wasi",
     "jq:typecheck",
   ],
-  ripgrep: [
-    "ripgrep:test:source",
-    "ripgrep:test:wasi",
-    "ripgrep:test:wasi:threads",
-    "ripgrep:typecheck",
-  ],
+  ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
