@@ -32,6 +32,8 @@ describe("CI workflow security and gate invariants", () => {
   test("pins every external GitHub Action by full 40-char commit SHA", () => {
     assertAllActionsPinned(".github/workflows/ci.yml")
     assertAllActionsPinned(".github/actions/setup-tools/action.yml")
+    assertAllActionsPinned(".github/actions/program-sdk/action.yml")
+    assertAllActionsPinned(".github/actions/rust-build-cache/action.yml")
   })
 
   test("enforces read-only permissions, no persisted credentials, and safe gate evaluation", () => {
@@ -54,8 +56,13 @@ describe("CI workflow security and gate invariants", () => {
     expect(ci).toContain("run: bun run quality")
   })
 
-  test("installs frozen dependencies without lifecycle scripts in setup-tools", () => {
+  test("installs frozen dependencies without lifecycle scripts in setup-tools and caches only SDK archives", () => {
     const setupTools = readRepoFile(".github/actions/setup-tools/action.yml")
     expect(setupTools).toContain("bun install --frozen-lockfile --ignore-scripts")
+    const programSdk = readRepoFile(".github/actions/program-sdk/action.yml")
+    expect(programSdk).toContain("path: ${{ inputs.cache-dir }}/archives")
+    expect(programSdk).toContain("--out-dir")
+    const ci = readRepoFile(".github/workflows/ci.yml")
+    expect(ci).toContain("cargo check --locked -p waffle-process-consumer --target wasm32-wasip1")
   })
 })

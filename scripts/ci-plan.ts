@@ -11,7 +11,7 @@ import {
 } from "../tools/release-schema.ts"
 
 export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = []
-export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = []
+export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = GUEST_CRATES
 
 export const CI_EVENTS = {
   pullRequest: "pull_request",
@@ -57,6 +57,7 @@ const SHARED_ROOT_FILES = new Set([
   "Cargo.lock",
   "Cargo.toml",
   "bun.lock",
+  "bunfig.toml",
   "package.json",
   "rust-toolchain.toml",
   "standards.json",

@@ -1,0 +1,19 @@
+{
+  "runtime": {
+    "version": "0.0.181",
+    "url": "https://registry.npmjs.org/@waffle-os/runtime/-/runtime-0.0.181.tgz",
+    "bytes": 4800097,
+    "sha256": "364b79f066bb85485e7bb227fc2433360a0562b16ed0383b071c5aa7de615da9",
+    "kernelCommit": "511049b7c08b7ab61a6294e89f706b707dc2a23e",
+    "waffleHostInterface": 8
+  },
+  "wafflify": {
+    "target": "x86_64-unknown-linux-musl",
+    "tag": "@waffle-os/relay@0.0.181",
+    "filename": "wafflify-x86_64-unknown-linux-musl.tar.gz",
+    "bytes": 1099928,
+    "sha256": "76a028642aa7cf33629d5ff0e489eb6ae81e6e3683a65309c5355911184d327a",
+    "revision": 5,
+    "interruptRevision": 43
+  }
+}

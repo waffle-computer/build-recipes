@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "waffle-build-recipes",
+      "dependencies": {
+        "@waffle-os/runtime": "0.0.181",
+      },
       "devDependencies": {
         "@shaulavo/standards": "0.2.20",
         "@types/bun": "^1.4.3",
@@ -250,6 +253,8 @@
     "@typescript/typescript-win32-arm64": ["@typescript/typescript-win32-arm64@7.0.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-Gyl1Vy6OsWesLzmq+EP0Fb7b4Nid5232AvcA2SFcdYreldpNtYFFofPjnt62y9hQy7VTaZp65ICJjuAQRaVcIQ=="],
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
+
+    "@waffle-os/runtime": ["@waffle-os/runtime@0.0.181", "", { "peerDependencies": { "playwright": "^1.65.2" }, "optionalPeers": ["playwright"] }, "sha512-5ozSN0BxQ3KIPNwJWbhk0ofdpnLkFjY/omywUYs86FEHqj/vkUQsDs3n24vHXBbLZWSu5rdelAADTGZoDwiLgw=="],
 
     "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
 

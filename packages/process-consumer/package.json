@@ -1,0 +1,5 @@
+{
+  "name": "waffle-process-consumer",
+  "private": true,
+  "description": "WASI process consumer support for Waffle guests."
+}

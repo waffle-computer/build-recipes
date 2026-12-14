@@ -1,0 +1,27 @@
+name: Setup Rust toolchain and build cache
+description: Install the pinned Rust toolchain from rust-toolchain.toml and cache Cargo dependencies
+inputs:
+  cache-key-suffix:
+    description: Extra cache key discriminator
+    required: false
+    default: default
+runs:
+  using: composite
+  steps:
+    - name: Setup pinned Rust toolchain
+      uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      with:
+        toolchain: 1.98.1
+        targets: wasm32-wasip1,wasm32-wasip1-threads
+
+    - name: Cache Cargo registry and target
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          target/
+        key: rust-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key-suffix }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}
+        restore-keys: |
+          rust-${{ runner.os }}-${{ runner.arch }}-${{ inputs.cache-key-suffix }}-
