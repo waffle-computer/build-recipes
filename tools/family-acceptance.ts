@@ -1,4 +1,5 @@
 import type { OperationImage, Runtime } from "@waffle-os/runtime"
+import type { NetworkEgress } from "@waffle-os/runtime/adapter/net"
 import {
   createSharedControlAllocator,
   createWorkerProcessTransport,
@@ -26,7 +27,9 @@ import {
   type ProgramInstallation,
   type ProgramPackage,
 } from "@waffle-os/runtime/programs"
-import type { CanonicalFamily } from "./release-schema.ts"
+import type { DnsWorld } from "./network-fixtures/dns-world.ts"
+import type { UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
+import { PYTHON_CONTRACT, type CanonicalFamily } from "./release-schema.ts"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -74,10 +77,17 @@ export interface FamilyAcceptanceCase {
   readonly run: (session: FamilyAcceptanceSession) => Promise<void>
 }
 
+export interface PythonBrowserNetworkContext {
+  readonly dns: DnsWorld
+  readonly udp: UdpEgressWorld
+  readonly tag: string
+}
+
 export interface FamilyAcceptanceSession {
   readonly runtime: Runtime
   readonly filesystem: Runtime["filesystem"]
   readonly descriptors: DescriptorTable
+  readonly pythonNetwork?: PythonBrowserNetworkContext
   exec(request: LaunchRequest): Promise<Execution>
   spawn(request: LaunchRequest): Promise<RunningProgram>
   filledPipe(input: string | Uint8Array): number
@@ -111,6 +121,7 @@ export interface ProgramAcceptanceOptions {
   readonly workerUrl: URL
   readonly packages: readonly ProgramPackage[]
   readonly redirectFiles?: boolean
+  readonly pythonNetwork?: PythonBrowserNetworkContext
 }
 
 function assert(value: unknown, message: string): asserts value {
@@ -243,6 +254,7 @@ class Session implements FamilyAcceptanceSession {
     private readonly output: Output,
     private readonly files: FilesystemClient,
     private readonly redirectFiles: boolean,
+    readonly pythonNetwork?: PythonBrowserNetworkContext,
   ) {
     this.filesystem = runtime.filesystem
   }
@@ -410,6 +422,7 @@ async function createSession(
   runtime: Runtime,
   launches: LaunchRecord[],
   redirectFiles: boolean,
+  pythonNetwork?: PythonBrowserNetworkContext,
 ): Promise<Session> {
   const service = await runtime.processes()
   const transport = createWorkerProcessTransport({
@@ -483,6 +496,7 @@ async function createSession(
       output,
       files,
       redirectFiles,
+      pythonNetwork,
     )
   } catch (error) {
     descriptors.dispose()
@@ -496,7 +510,13 @@ const THREADED_PROGRAM_PATHS: ReadonlySet<string> = new Set(["/usr/bin/dd", "/us
 async function createInstalledSession(
   options: ProgramAcceptanceOptions,
 ): Promise<InstalledSession> {
-  const { runtime, packages, workerUrl, redirectFiles = false } = options
+  const { runtime, packages, workerUrl, redirectFiles = false, pythonNetwork } = options
+  const pythonEgress: NetworkEgress | undefined = pythonNetwork
+    ? {
+        ...pythonNetwork.dns.egress(pythonNetwork.tag, "192.0.2.1"),
+        ...pythonNetwork.udp.egress(pythonNetwork.tag),
+      }
+    : undefined
   const launches: LaunchRecord[] = []
   const launcher: GuestLauncher = (context, service) => {
     launches.push({
@@ -506,8 +526,12 @@ async function createInstalledSession(
       env: { ...context.request.env },
       fds: context.descriptors.inheritable(),
     })
+    const isPython =
+      context.request.executable === PYTHON_CONTRACT.installPath ||
+      (PYTHON_CONTRACT.aliases as readonly string[]).includes(context.request.executable)
     return service.launchWorker(context, {
       worker: workerUrl.href,
+      ...(isPython && pythonEgress ? { networkEgress: pythonEgress } : {}),
       request: {
         module: context.module,
         args: context.request.argv,
@@ -540,7 +564,10 @@ async function createInstalledSession(
         await regularInstall.dispose()
       },
     }
-    return { session: await createSession(runtime, launches, redirectFiles), installation }
+    return {
+      session: await createSession(runtime, launches, redirectFiles, pythonNetwork),
+      installation,
+    }
   } catch (error) {
     await threadedInstall?.dispose()
     await regularInstall.dispose()
@@ -952,7 +979,189 @@ async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void>
   expectExecution(await session.exec(replace), replace, 0, "hello waffle\n")
 }
 
-export const TEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
+const PYTHON_NET_SCRIPT = String.raw`import http.client, socket, sys
+
+def names(infos):
+    return " ".join(f"{family.name}:{address[0]}" for family, _, _, _, address in infos)
+
+def resolution():
+    stream = socket.SOCK_STREAM
+    print("localhost:", names(socket.getaddrinfo("localhost", 80, type=stream)))
+    print("numeric:", socket.getaddrinfo("192.0.2.1", 80, type=stream)[0][4])
+    print("lab:", names(socket.getaddrinfo("a.test", 443, type=stream)))
+    print("lab v4:", socket.gethostbyname("v4.test"))
+    try:
+        socket.getaddrinfo("nx.test", 80)
+    except socket.gaierror as error:
+        print("unknown:", error.errno == socket.EAI_NONAME, error.strerror)
+    print("http/tcp:", socket.getservbyname("http", "tcp"))
+    print("53/udp:", socket.getservbyport(53, "udp"))
+
+def udp_echo():
+    peer = ("198.51.100.7", 7000)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(30)
+        sock.sendto(b"python datagram", peer)
+        data, source = sock.recvfrom(2048)
+        print("unconnected:", data.decode(), source)
+        sock.connect(peer)
+        sock.send(b"connected datagram")
+        print("connected:", sock.recv(2048).decode())
+
+def udp_loopback(family, host):
+    with socket.socket(family, socket.SOCK_DGRAM) as a, socket.socket(family, socket.SOCK_DGRAM) as b:
+        a.bind((host, 0))
+        b.bind((host, 0))
+        b.sendto(b"ping", a.getsockname())
+        data, source = a.recvfrom(64)
+        a.sendto(data.upper(), source)
+        reply, replier = b.recvfrom(64)
+        print(f"{family.name} loopback:", reply.decode(), source == b.getsockname(), replier == a.getsockname())
+
+def tcp():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        client = http.client.HTTPConnection("localhost", server.getsockname()[1], timeout=30)
+        client.request("GET", "/hello")
+        conn, _ = server.accept()
+        with conn:
+            request = b""
+            while not request.endswith(b"\r\n\r\n"):
+                request += conn.recv(1024)
+            print("request:", request.split(b"\r\n", 1)[0].decode())
+            body = b"hi from waffle"
+            conn.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body))
+        response = client.getresponse()
+        print("response:", response.status, response.read().decode())
+        client.close()
+
+def loopback():
+    udp_loopback(socket.AF_INET, "127.0.0.1")
+    udp_loopback(socket.AF_INET6, "::1")
+
+{"resolution": resolution, "udp-echo": udp_echo, "loopback": loopback, "tcp": tcp}[sys.argv[1]]()
+`
+
+const PYTHON_NETWORK_CASES = [
+  {
+    mode: "resolution",
+    stdout:
+      "localhost: AF_INET6:::1 AF_INET:127.0.0.1\n" +
+      "numeric: ('192.0.2.1', 80)\n" +
+      "lab: AF_INET6:2001:db8::10 AF_INET:192.0.2.10\n" +
+      "lab v4: 192.0.2.11\n" +
+      "unknown: True Name does not resolve\n" +
+      "http/tcp: 80\n" +
+      "53/udp: domain\n",
+  },
+  {
+    mode: "udp-echo",
+    stdout: "unconnected: python datagram ('198.51.100.7', 7000)\nconnected: connected datagram\n",
+  },
+  {
+    mode: "loopback",
+    stdout: "AF_INET loopback: PING True True\nAF_INET6 loopback: PING True True\n",
+  },
+  {
+    mode: "tcp",
+    stdout: "request: GET /hello HTTP/1.1\nresponse: 200 hi from waffle\n",
+  },
+] as const
+
+async function runPythonNetworkAcceptance(
+  session: FamilyAcceptanceSession,
+  pythonNetwork: PythonBrowserNetworkContext,
+): Promise<void> {
+  await session.filesystem.writeFile("/accept-python/net.py", PYTHON_NET_SCRIPT)
+  for (const item of PYTHON_NETWORK_CASES) {
+    const run = await session.runtime.run(
+      PYTHON_CONTRACT.installPath,
+      ["/accept-python/net.py", item.mode],
+      {
+        cwd: "/accept-python",
+        env: { PYTHONDONTWRITEBYTECODE: "1", LC_ALL: "C.UTF-8" },
+        deadlineMs: 60_000,
+      },
+    )
+    const stdout = decoder.decode(run.stdout.bytes)
+    const stderr = decoder.decode(run.stderr.bytes)
+    assert(
+      run.exit?.kind === "exited" && run.exit.code === 0 && stderr === "" && stdout === item.stdout,
+      `Python network mode ${item.mode} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
+    )
+  }
+  const asked = (name: string) => pythonNetwork.dns.callsFor(name).length
+  assert(
+    asked("localhost") === 0 && asked("192.0.2.1") === 0,
+    "hosts/numeric resolution unexpectedly queried lab DNS",
+  )
+  for (const name of ["a.test", "v4.test", "nx.test"]) {
+    assert(asked(name) > 0, `lab DNS record was never asked for ${name}`)
+  }
+  assert(
+    JSON.stringify(pythonNetwork.udp.opened.map((entry) => entry.tag)) ===
+      JSON.stringify([pythonNetwork.tag]),
+    "Unexpected UDP association tags",
+  )
+  assert(await pythonNetwork.udp.allClosed(30_000), "Python UDP association outlived its socket")
+}
+
+async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-python")
+  await session.filesystem.writeFile("/accept-python/input.txt", "hello-python\n")
+
+  const core = await session.runtime.run(
+    PYTHON_CONTRACT.installPath,
+    [
+      "-c",
+      'import json,math,os,pathlib,sys; print(sys.executable); print(os.getcwd()); print(os.environ.get("PWD")); print(json.dumps({"sum": math.isqrt(49), "text": pathlib.Path("input.txt").read_text().strip()}))',
+    ],
+    {
+      cwd: "/accept-python",
+      env: { PYTHONDONTWRITEBYTECODE: "1", PWD: "/stale-pwd" },
+      deadlineMs: 60_000,
+    },
+  )
+  assert(
+    core.exit?.kind === "exited" && core.exit.code === 0,
+    `Python core run failed: ${JSON.stringify(core.exit)} stderr=${decoder.decode(core.stderr.bytes)}`,
+  )
+  assert(
+    decoder.decode(core.stdout.bytes) ===
+      `${PYTHON_CONTRACT.argv0}\n/accept-python\n/stale-pwd\n{"sum": 7, "text": "hello-python"}\n`,
+    `Unexpected Python core stdout: ${JSON.stringify(decoder.decode(core.stdout.bytes))}`,
+  )
+
+  for (const alias of PYTHON_CONTRACT.aliases) {
+    const aliasRun = await session.runtime.run(
+      alias,
+      [
+        "-c",
+        'import sys; print(sys.stdin.read().upper(), end=""); print("py-err", file=sys.stderr); sys.exit(7)',
+      ],
+      {
+        cwd: "/accept-python",
+        env: { PYTHONDONTWRITEBYTECODE: "1" },
+        stdin: encoder.encode("alias ok\n"),
+        deadlineMs: 60_000,
+      },
+    )
+    assert(
+      aliasRun.exit?.kind === "exited" &&
+        aliasRun.exit.code === 7 &&
+        decoder.decode(aliasRun.stdout.bytes) === "ALIAS OK\n" &&
+        decoder.decode(aliasRun.stderr.bytes) === "py-err\n",
+      `Python alias ${alias} failed: exit=${JSON.stringify(aliasRun.exit)}`,
+    )
+  }
+
+  assert(
+    session.pythonNetwork !== undefined,
+    "Python browser acceptance requires in-page DNS and UDP egress context",
+  )
+  await runPythonNetworkAcceptance(session, session.pythonNetwork)
+}
+
+export const ELEVEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
   {
     name: "coreutils echo, sort, sha256sum, and threaded dd",
@@ -973,6 +1182,11 @@ export const TEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
   { name: "jq json filter and syntax error", family: "jq", run: runJqAcceptance },
   {
+    name: "python lazy stdlib, aliases, argv0, sockets, and DNS",
+    family: "python",
+    run: runPythonAcceptance,
+  },
+  {
     name: "ripgrep single-threaded rg and threaded rg-threads",
     family: "ripgrep",
     run: runRipgrepAcceptance,
@@ -985,5 +1199,5 @@ export function acceptanceCasesForFamilies(
   families: readonly CanonicalFamily[],
 ): FamilyAcceptanceCase[] {
   const selected = new Set(families)
-  return TEN_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
+  return ELEVEN_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
 }

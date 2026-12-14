@@ -112,7 +112,29 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
         prepared: program.prepared,
       }
     })
-    return { family: bundle.manifest.family, programs }
+    let pythonStdlib:
+      | {
+          readonly url: string
+          readonly descriptor: NonNullable<typeof bundle.manifest.python>["descriptor"]
+        }
+      | undefined
+    if (bundle.manifest.python) {
+      const stdlibName = bundle.manifest.python.stdlib
+      const stdlibUrl = `/dist/${bundle.manifest.family}/${stdlibName}`
+      routes.set(stdlibUrl, {
+        body: Bun.file(join(bundle.publicDir, stdlibName), { type: "application/gzip" }),
+        contentType: "application/gzip",
+      })
+      pythonStdlib = {
+        url: stdlibUrl,
+        descriptor: bundle.manifest.python.descriptor,
+      }
+    }
+    return {
+      family: bundle.manifest.family,
+      programs,
+      ...(pythonStdlib ? { pythonStdlib } : {}),
+    }
   })
   return { routes, manifest: { families } }
 }
@@ -202,7 +224,7 @@ async function runQualificationPage(
   const heapBefore = cdp ? await cdp.send("Runtime.getHeapUsage") : undefined
   try {
     await navigateTestPage(page, origin, 30_000)
-    await page.waitForSelector('body[data-done="true"]', { timeout: 120_000 })
+    await page.waitForSelector('body[data-done="true"]', { timeout: 300_000 })
   } catch (error) {
     throw new Error(
       `Browser qualification page did not finish (${String(error)}); page errors: ${JSON.stringify(errors)}`,

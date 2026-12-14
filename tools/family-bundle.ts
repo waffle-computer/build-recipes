@@ -29,11 +29,14 @@ import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
   CANONICAL_PROGRAMS,
   expectedMediaTypeForFilename,
+  PYTHON_CONTRACT,
   requiredTargetsForFamily,
   WASI_TARGETS,
   type CanonicalFamily,
+  type PythonReleaseBinding,
   type WasiTargetName,
 } from "./release-schema.ts"
+import { parsePythonStdlibDescriptor } from "./python-descriptor.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
 export const FAMILY_BUNDLE_SCHEMA = "waffle-family-bundle/1" as const
@@ -56,6 +59,7 @@ const MANIFEST_KEYS = [
   "publicFiles",
   "spdxSha256",
   "gates",
+  "python",
 ] as const
 const PROGRAM_KEYS = [
   "id",
@@ -115,6 +119,7 @@ export interface FamilyBundleManifest {
   readonly publicFiles: readonly FamilyBundlePublicFile[]
   readonly spdxSha256: string
   readonly gates: readonly FamilyBundleGateResult[]
+  readonly python?: PythonReleaseBinding
 }
 
 export interface VerifyFamilyBundleOptions {
@@ -262,6 +267,26 @@ function parseBundleManifest(
   assert.ok(Array.isArray(parsed.programs), "manifest.programs must be an array")
   assert.ok(Array.isArray(parsed.publicFiles), "manifest.publicFiles must be an array")
   assert.ok(Array.isArray(parsed.gates), "manifest.gates must be an array")
+  let pythonBinding: PythonReleaseBinding | undefined
+  if (expectedFamily === "python") {
+    const rawPython = assertPlainObject(parsed.python, "manifest.python", [
+      "producer",
+      "stdlib",
+      "descriptor",
+    ])
+    const producer = assertNonEmptyString(rawPython.producer, "manifest.python.producer")
+    const stdlib = assertNonEmptyString(rawPython.stdlib, "manifest.python.stdlib")
+    assert.equal(producer, PYTHON_CONTRACT.producerFilename, "manifest.python.producer mismatch")
+    assert.equal(stdlib, PYTHON_CONTRACT.stdlibFilename, "manifest.python.stdlib mismatch")
+    const descriptor = parsePythonStdlibDescriptor(rawPython.descriptor)
+    pythonBinding = { producer, stdlib, descriptor }
+  } else {
+    assert.equal(
+      parsed.python,
+      undefined,
+      `Non-python bundle ${expectedFamily} must not declare manifest.python`,
+    )
+  }
   return {
     schema: FAMILY_BUNDLE_SCHEMA,
     qualificationMode: qualificationMode as QualificationMode,
@@ -277,6 +302,7 @@ function parseBundleManifest(
     publicFiles: parsed.publicFiles.map(parsePublicFileRecord),
     spdxSha256,
     gates: parsed.gates.map(parseGateResult),
+    ...(pythonBinding ? { python: pythonBinding } : {}),
   }
 }
 
@@ -548,6 +574,23 @@ function verifyProgramEntries(
     requireCompanions: true,
     requireWasiLibcNotice: true,
   })
+  if (manifest.family === "python") {
+    assert.ok(manifest.python, "Python family bundle manifest must declare python binding")
+    assert.ok(admitted.pythonDescriptor, "Admitted python bundle missing stdlib descriptor")
+    assert.deepEqual(
+      manifest.python.descriptor,
+      admitted.pythonDescriptor,
+      "Bundle manifest.python.descriptor disagrees with admitted python-build.json",
+    )
+    assert.ok(
+      publicByName.has(manifest.python.producer),
+      `Missing public Python producer file ${manifest.python.producer}`,
+    )
+    assert.ok(
+      publicByName.has(manifest.python.stdlib),
+      `Missing public Python stdlib archive ${manifest.python.stdlib}`,
+    )
+  }
   const actualIds = manifest.programs.map((program) => program.id).toSorted()
   const expectedIds = Array.from(CANONICAL_PROGRAMS[manifest.family]).toSorted()
   assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)

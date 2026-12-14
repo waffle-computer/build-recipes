@@ -4,13 +4,19 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { releaseDownload } from "@waffle-os/runtime/tooling"
+import { pythonSource } from "../packages/python/scripts/python-source.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { readCacheFileSafe, writeCacheFileAtomic } from "../tools/runtime-bootstrap.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const DOWNLOAD_TIMEOUT_MS = 120_000
 
-const AUTHENTICATED_ARCHIVE_FAMILIES = [FAMILY.GIT_WASI, FAMILY.JQ, FAMILY.TAR] as const
+const AUTHENTICATED_ARCHIVE_FAMILIES = [
+  FAMILY.GIT_WASI,
+  FAMILY.JQ,
+  FAMILY.PYTHON,
+  FAMILY.TAR,
+] as const
 type AuthenticatedArchiveFamily = (typeof AUTHENTICATED_ARCHIVE_FAMILIES)[number]
 
 export interface PinnedUpstreamArchive {
@@ -40,6 +46,16 @@ export function pinnedUpstreamArchivesForFamily(
   family: AuthenticatedArchiveFamily,
   repoRoot = REPO_ROOT,
 ): readonly PinnedUpstreamArchive[] {
+  if (family === FAMILY.PYTHON) {
+    return [
+      {
+        label: "cpython",
+        url: pythonSource.archiveUrl,
+        sha256: pythonSource.archiveSha256,
+        bytes: assertPositiveArchiveBytes(pythonSource.archiveBytes, "cpython"),
+      },
+    ]
+  }
   const lockPath = resolve(repoRoot, "packages", family, "sources.lock.json")
   const raw = JSON.parse(readFileSync(lockPath, "utf8")) as Record<string, unknown>
   if (family === FAMILY.JQ) {

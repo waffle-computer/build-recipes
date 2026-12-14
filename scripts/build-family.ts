@@ -55,6 +55,7 @@ import type { StagedProgramFamily } from "../tools/staged-cache-snapshot.ts"
 import {
   expectedMediaTypeForFilename,
   FAMILY,
+  PYTHON_CONTRACT,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
@@ -660,6 +661,96 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         },
       ],
       extraEvidenceFiles: ["dist/jq.sizes.json"],
+    },
+    python: {
+      family: "python",
+      prepareSteps: [
+        {
+          name: "python:prepare",
+          command: "bun",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "python:prepare",
+          command: "bun",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "python:prepare",
+          command: "bun",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "python:test:unit",
+          command: "bun",
+          args: ["run", "test:unit"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:composition",
+          command: "bun",
+          args: ["run", "test:composition"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:build",
+          command: "bun",
+          args: ["run", "test:build"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:node",
+          command: "bun",
+          args: ["run", "test:node"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:network",
+          command: "bun",
+          args: ["run", "test:network"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "python-cpython-c",
+          wasmPath: resolve(REPO_ROOT, ".build/python/wasm32-wasip1/release/python.wasm"),
+        },
+      ],
+      extraEvidenceFiles: [],
     },
     ripgrep: {
       family: "ripgrep",
@@ -1293,6 +1384,15 @@ async function main(): Promise<void> {
       ),
       spdxSha256,
       gates,
+      ...(args.family === FAMILY.PYTHON && admitted.pythonDescriptor
+        ? {
+            python: {
+              producer: PYTHON_CONTRACT.producerFilename,
+              stdlib: PYTHON_CONTRACT.stdlibFilename,
+              descriptor: admitted.pythonDescriptor,
+            },
+          }
+        : {}),
     }
     writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
 
