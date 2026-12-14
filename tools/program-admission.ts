@@ -283,7 +283,7 @@ function assertStagedDirectoriesClean(
     usedManifestFile,
     undeclared: [] as string[],
   }
-  const directories = new Set(declaredFiles.map(dirname))
+  const directories = new Set(declaredFiles.map(dirname).concat(Array.from(context.impliedDirs)))
   for (const directory of directories) scanStagedDirectory(root, directory, context)
   assert.equal(
     context.undeclared.length,

@@ -487,9 +487,9 @@ describe("raw-object program admission", () => {
       ).toThrow(/Orphan program derivation/)
       rmSync(join(distDir, "other-program.json"))
 
-      // Accepts declared nested auxiliary directories and rejects undeclared sidecars inside them.
+      // Accepts deeper declared nested auxiliary directories and rejects undeclared sidecars at intermediate levels.
       const evidenceDir = join(pkgDir, "evidence")
-      const nestedLicenseDir = join(evidenceDir, "licenses")
+      const nestedLicenseDir = join(evidenceDir, "licenses", "mit")
       mkdirSync(nestedLicenseDir, { recursive: true })
       writeFileSync(join(evidenceDir, "awk-evidence.json"), '{"ok":true}\n')
       writeFileSync(join(nestedLicenseDir, "LICENSE"), "MIT\n")
@@ -499,7 +499,7 @@ describe("raw-object program admission", () => {
         "dist/awk-symbols.json",
         "dist/THIRD_PARTY_NOTICES.txt",
         "evidence/awk-evidence.json",
-        "evidence/licenses/LICENSE",
+        "evidence/licenses/mit/LICENSE",
       ]
       expect(
         admitProgramArtifacts(pkgDir, {
@@ -508,14 +508,16 @@ describe("raw-object program admission", () => {
           requireCompanions: true,
         }).programs[0]?.id,
       ).toBe("awk")
-      writeFileSync(join(evidenceDir, "other-program.json"), '{"undeclared":true}\n')
+      writeFileSync(join(evidenceDir, "licenses", "other-program.json"), '{"undeclared":true}\n')
       expect(() =>
         admitProgramArtifacts(pkgDir, {
           family: "awk",
           files: nestedInventory,
           requireCompanions: true,
         }),
-      ).toThrow(/Undeclared files in staged output directory: evidence\/other-program\.json/)
+      ).toThrow(
+        /Undeclared files in staged output directory: evidence\/licenses\/other-program\.json/,
+      )
       rmSync(evidenceDir, { recursive: true, force: true })
 
       // Mixed-root layout: root auxiliary output passes alongside package metadata, then fails once a stray root sidecar appears.
