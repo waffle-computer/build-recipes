@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/@shaulavo/standards/config/standards.schema.json",
+  "minVersion": "0.2.20",
+  "structure": { "booleanChain": { "maxOperands": 10 } },
+  "exclude": [
+    "**/dist/**",
+    "**/target/**",
+    "**/.build/**",
+    "**/.sources/**",
+    "**/vendor/**",
+    "**/third-party/**",
+    "**/provenance/**",
+    "**/upstream/**",
+    "**/generated/**",
+    "packages/*/assets/**",
+    "packages/*/public/programs/**",
+    {
+      "paths": ["bun.lock", "README.md", "AGENTS.md", "LICENSE"],
+      "tools": ["oxfmt"]
+    }
+  ],
+  "oxlint": {
+    "optIn": ["string-keyed-reflection"],
+    "rules": {
+      "complexity": ["error", { "max": 30, "variant": "modified" }],
+      "max-nested-callbacks": ["error", 3],
+      "max-depth": ["error", 3],
+      "no-restricted-globals": [
+        "error",
+        {
+          "name": "name",
+          "message": "Use an explicit local name, not the browser worker/window global."
+        }
+      ]
+    }
+  },
+  "oxfmt": {
+    "singleQuote": false,
+    "jsxSingleQuote": false
+  }
+}

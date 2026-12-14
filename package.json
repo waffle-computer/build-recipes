@@ -1,0 +1,23 @@
+{
+  "name": "waffle-build-recipes",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "plan": "bun scripts/ci-plan.ts",
+    "test": "bun test tools/ scripts/",
+    "test:tools": "bun test tools/ scripts/",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "standards oxlint .",
+    "lint:structure": "standards structure",
+    "lint:workflows": "standards actionlint",
+    "format": "standards oxfmt .",
+    "format:check": "standards oxfmt --check .",
+    "quality": "bun run typecheck && bun run lint && bun run lint:structure && bun run lint:workflows && bun run format:check"
+  },
+  "devDependencies": {
+    "@shaulavo/standards": "0.2.20",
+    "@types/bun": "^1.4.3",
+    "@types/node": "^25.0.0",
+    "typescript": "^7.0.2"
+  }
+}

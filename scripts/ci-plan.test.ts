@@ -1,0 +1,250 @@
+import { describe, expect, test } from "bun:test"
+import { BROWSER_ENGINES, CANONICAL_FAMILIES, GUEST_CRATES } from "../tools/release-schema.ts"
+import {
+  CI_CONCURRENCY_BUDGET,
+  CI_EVENTS,
+  ONBOARDED_FAMILIES,
+  ONBOARDED_GUEST_CRATES,
+  PAIR_PEERS,
+  SELECTION_REASONS,
+  formatGithubOutputs,
+  parseGitNameStatusZ,
+  planCiMatrix,
+  type SelectionReason,
+} from "./ci-plan.ts"
+
+const FULL_OPTIONS = {
+  onboardedFamilies: CANONICAL_FAMILIES,
+  onboardedGuestCrates: GUEST_CRATES,
+} as const
+
+describe("ci-plan matrix selection", () => {
+  test("Slice 2B.1 defaults onboarded lists to empty until recipes arrive", () => {
+    expect(ONBOARDED_FAMILIES).toEqual([])
+    expect(ONBOARDED_GUEST_CRATES).toEqual([])
+    const plan = planCiMatrix({
+      eventName: CI_EVENTS.push,
+      changedFiles: null,
+    })
+    expect(plan.families.family).toEqual([])
+    expect(plan.rust_guests.guest).toEqual([])
+    expect(plan.browser.engine).toEqual([])
+    expect(plan.has_families).toBe(false)
+    expect(plan.has_rust_guests).toBe(false)
+    expect(plan.has_browser).toBe(false)
+    expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.has_tools).toBe(true)
+  })
+
+  test("selects a single family on PR without triggering guests or pair_qualify", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/jq/scripts/build-jq.ts"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedFamilies)
+    expect(plan.families.family).toEqual(["jq"])
+    expect(plan.rust_guests.guest).toEqual([])
+    expect(plan.browser.engine).toEqual([...BROWSER_ENGINES])
+    expect(plan.has_families).toBe(true)
+    expect(plan.has_rust_guests).toBe(false)
+    expect(plan.has_browser).toBe(true)
+    expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
+  })
+
+  test("preserves canonical family ordering across multi-family PR diffs", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/tar/tests/tar-wasi.test.ts", "packages/awk/scripts/build-awk.ts"],
+    })
+    expect(plan.families.family).toEqual(["awk", "tar"])
+  })
+
+  test("selects both guest crates and pair_qualify with missing peer on coreutils-only or findutils-only PR", () => {
+    const coreutilsOnly = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/coreutils/src/echo.rs"],
+    })
+    expect(coreutilsOnly.families.family).toEqual(["coreutils"])
+    expect(coreutilsOnly.rust_guests.guest).toEqual([...GUEST_CRATES])
+    expect(coreutilsOnly.has_rust_guests).toBe(true)
+    expect(coreutilsOnly.has_pair_qualify).toBe(true)
+    expect(coreutilsOnly.missing_pair_peer).toBe(PAIR_PEERS.findutils)
+
+    const findutilsOnly = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/findutils/scripts/xargs-artifact.ts"],
+    })
+    expect(findutilsOnly.families.family).toEqual(["findutils"])
+    expect(findutilsOnly.rust_guests.guest).toEqual([...GUEST_CRATES])
+    expect(findutilsOnly.has_pair_qualify).toBe(true)
+    expect(findutilsOnly.missing_pair_peer).toBe(PAIR_PEERS.coreutils)
+
+    const both = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/coreutils/src/echo.rs", "packages/findutils/src/xargs.rs"],
+    })
+    expect(both.families.family).toEqual(["coreutils", "findutils"])
+    expect(both.has_pair_qualify).toBe(true)
+    expect(both.missing_pair_peer).toBe(PAIR_PEERS.none)
+  })
+
+  test("runs full matrix on shared tools, locks, guest crates, workflows, unknown paths, and incomplete diffs", () => {
+    const cases: ReadonlyArray<{
+      readonly files: readonly string[] | null
+      readonly reason: SelectionReason
+    }> = [
+      { files: ["waffle-sdk.lock.json"], reason: SELECTION_REASONS.sharedInput },
+      { files: ["Cargo.lock"], reason: SELECTION_REASONS.sharedInput },
+      { files: ["tools/release-schema.ts"], reason: SELECTION_REASONS.sharedInput },
+      { files: ["scripts/ci-plan.ts"], reason: SELECTION_REASONS.sharedInput },
+      { files: [".github/workflows/ci.yml"], reason: SELECTION_REASONS.sharedInput },
+      { files: ["packages/program-support/src/lib.rs"], reason: SELECTION_REASONS.sharedInput },
+      { files: ["packages/process-consumer/src/wasi.rs"], reason: SELECTION_REASONS.sharedInput },
+      { files: ["unexpected-top-level.txt"], reason: SELECTION_REASONS.unknownPath },
+      { files: null, reason: SELECTION_REASONS.incompleteDiff },
+      { files: [], reason: SELECTION_REASONS.incompleteDiff },
+    ]
+    for (const entry of cases) {
+      const plan = planCiMatrix({
+        ...FULL_OPTIONS,
+        eventName: CI_EVENTS.pullRequest,
+        changedFiles: entry.files,
+      })
+      expect(plan.selection_reason).toBe(entry.reason)
+      expect(plan.families.family).toEqual([...CANONICAL_FAMILIES])
+      expect(plan.rust_guests.guest).toEqual([...GUEST_CRATES])
+      expect(plan.browser.engine).toEqual([...BROWSER_ENGINES])
+      expect(plan.has_pair_qualify).toBe(true)
+      expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
+    }
+  })
+
+  test("skips family, guest, browser, and pair jobs on explicit docs-only PRs", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["README.md", "AGENTS.md", "docs/releasing.md"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.docsOnly)
+    expect(plan.families.family).toEqual([])
+    expect(plan.rust_guests.guest).toEqual([])
+    expect(plan.browser.engine).toEqual([])
+    expect(plan.has_families).toBe(false)
+    expect(plan.has_rust_guests).toBe(false)
+    expect(plan.has_browser).toBe(false)
+    expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.has_tools).toBe(true)
+  })
+
+  test("runs full matrix on push to main and workflow_dispatch", () => {
+    for (const eventName of [CI_EVENTS.push, CI_EVENTS.workflowDispatch]) {
+      const plan = planCiMatrix({
+        ...FULL_OPTIONS,
+        eventName,
+        changedFiles: ["README.md"],
+      })
+      expect(plan.selection_reason).toBe(SELECTION_REASONS.fullEvent)
+      expect(plan.families.family).toEqual([...CANONICAL_FAMILIES])
+    }
+  })
+
+  test("parses git diff --name-status -z including renames, copies, and deletions, and rejects malformed records", () => {
+    const raw = Buffer.from(
+      "M\0packages/awk/scripts/build-awk.ts\0" +
+        "D\0packages/grep/tests/old.test.ts\0" +
+        "R100\0packages/sed/a.ts\0packages/tar/b.ts\0" +
+        "C100\0packages/jq/src.ts\0packages/diffutils/dst.ts\0",
+      "utf8",
+    )
+    const files = parseGitNameStatusZ(raw)
+    expect(files).toEqual([
+      "packages/awk/scripts/build-awk.ts",
+      "packages/grep/tests/old.test.ts",
+      "packages/sed/a.ts",
+      "packages/tar/b.ts",
+      "packages/jq/src.ts",
+      "packages/diffutils/dst.ts",
+    ])
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: files,
+    })
+    expect(plan.families.family).toEqual(["awk", "diffutils", "grep", "jq", "sed", "tar"])
+
+    expect(() => parseGitNameStatusZ(Buffer.from("M\0README.md", "utf8"))).toThrow(
+      /missing trailing NUL/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("Z\0README.md\0", "utf8"))).toThrow(
+      /Unsupported git diff status token/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("R999\0docs/a\0docs/b\0", "utf8"))).toThrow(
+      /Unsupported git diff status token/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("C101\0docs/a\0docs/b\0", "utf8"))).toThrow(
+      /Unsupported git diff status token/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("R100\0only-one.ts\0", "utf8"))).toThrow(
+      /Incomplete rename\/copy entry/,
+    )
+  })
+
+  test("preserves literal backslashes as unknown root paths rather than docs-only", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["docs\\file.ts"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.unknownPath)
+    expect(plan.families.family).toEqual([...CANONICAL_FAMILIES])
+  })
+
+  test("rejects malformed paths and formats valid GitHub output lines", () => {
+    expect(() =>
+      planCiMatrix({
+        ...FULL_OPTIONS,
+        eventName: CI_EVENTS.pullRequest,
+        changedFiles: ["/absolute/path.ts"],
+      }),
+    ).toThrow(/Invalid changed file path/)
+
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.push,
+      changedFiles: null,
+    })
+    const formatted = formatGithubOutputs(plan)
+    expect(formatted).toContain('families={"family":["awk","coreutils"')
+    expect(formatted).toContain("has_families=true\n")
+    expect(formatted).toContain("has_pair_qualify=true\n")
+  })
+
+  test("enforces peak concurrency within the 20-slot GitHub hosted account limit", () => {
+    const ciWave1Peak =
+      CI_CONCURRENCY_BUDGET.ciFamilyMaxParallel +
+      CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
+      CI_CONCURRENCY_BUDGET.ciToolsJobs
+    const ciWave2Peak =
+      CI_CONCURRENCY_BUDGET.ciBrowserJobs +
+      CI_CONCURRENCY_BUDGET.ciPairJobs +
+      CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
+      CI_CONCURRENCY_BUDGET.ciToolsJobs
+    expect(ciWave1Peak).toBe(CI_CONCURRENCY_BUDGET.ciPeakSlots)
+    expect(ciWave2Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
+    expect(
+      CI_CONCURRENCY_BUDGET.ciPeakSlots + CI_CONCURRENCY_BUDGET.releasePeakSlots,
+    ).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.accountHostedSlotLimit)
+    expect(
+      1 + CANONICAL_FAMILIES.length + GUEST_CRATES.length + 1 + BROWSER_ENGINES.length + 1 + 1,
+    ).toBe(CI_CONCURRENCY_BUDGET.ciTotalJobsFull)
+    expect(1 + CANONICAL_FAMILIES.length + BROWSER_ENGINES.length + 1 + 1 + 1).toBe(
+      CI_CONCURRENCY_BUDGET.releaseTotalJobsFull,
+    )
+  })
+})

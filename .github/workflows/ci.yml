@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  BUN_VERSION: "1.4.4"
+  NODE_VERSION: "26.14.0"
+
+jobs:
+  plan:
+    name: Plan matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      families: ${{ steps.plan.outputs.families }}
+      rust_guests: ${{ steps.plan.outputs.rust_guests }}
+      tools: ${{ steps.plan.outputs.tools }}
+      browser: ${{ steps.plan.outputs.browser }}
+      has_families: ${{ steps.plan.outputs.has_families }}
+      has_rust_guests: ${{ steps.plan.outputs.has_rust_guests }}
+      has_tools: ${{ steps.plan.outputs.has_tools }}
+      has_browser: ${{ steps.plan.outputs.has_browser }}
+      has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
+      missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
+      selection_reason: ${{ steps.plan.outputs.selection_reason }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Compute CI plan
+        id: plan
+        env:
+          CI_EVENT_NAME: ${{ github.event_name }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bun scripts/ci-plan.ts --github-output "$GITHUB_OUTPUT"
+
+  tools:
+    name: Tools and schema checks
+    needs: [plan]
+    if: needs.plan.outputs.has_tools == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Run quality checks
+        run: bun run quality
+
+      - name: Run tool and schema tests
+        run: bun run test:tools
+
+  gate:
+    name: Complete CI gate
+    needs: [plan, tools]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify planned jobs succeeded
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          HAS_TOOLS: ${{ needs.plan.outputs.has_tools }}
+          TOOLS_RESULT: ${{ needs.tools.result }}
+        run: |
+          set -euo pipefail
+          if [[ "$PLAN_RESULT" != "success" ]]; then
+            echo "Plan job did not succeed: $PLAN_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$HAS_TOOLS" != "true" && "$HAS_TOOLS" != "false" ]]; then
+            echo "Invalid has_tools plan output: $HAS_TOOLS" >&2
+            exit 1
+          fi
+          if [[ "$HAS_TOOLS" == "true" && "$TOOLS_RESULT" != "success" ]]; then
+            echo "Tools job did not succeed: $TOOLS_RESULT" >&2
+            exit 1
+          fi
+          if [[ "$HAS_TOOLS" == "false" && "$TOOLS_RESULT" != "skipped" ]]; then
+            echo "Tools job had unexpected result when skipped: $TOOLS_RESULT" >&2
+            exit 1
+          fi
