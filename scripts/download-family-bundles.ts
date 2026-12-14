@@ -321,7 +321,7 @@ export function verifyZipArchiveBytes(
   return members
 }
 
-async function listAllRunArtifacts(
+export async function listAllRunArtifacts(
   repo: string,
   runId: string,
   token: string,
@@ -357,12 +357,16 @@ function assertExtractedTreeContainsNoSymlinks(rootDir: string): void {
   }
 }
 
-async function downloadAndExtractArtifact(
-  family: CanonicalFamily,
+export async function downloadAndExtractSingleArtifact(
   artifact: GitHubArtifact,
   token: string,
   targetDir: string,
-): Promise<DownloadedFamilyArtifactRecord> {
+): Promise<{
+  readonly artifactId: number
+  readonly artifactName: string
+  readonly zipDigest: string
+  readonly zipBytes: number
+}> {
   const expectedDigest = artifact.digest
   assert.ok(
     typeof expectedDigest === "string" && SHA256_DIGEST_PATTERN.test(expectedDigest),
@@ -393,12 +397,21 @@ async function downloadAndExtractArtifact(
     rmSync(zipPath, { force: true })
   }
   return {
-    family,
     artifactId: artifact.id,
     artifactName: artifact.name,
     zipDigest: expectedDigest,
     zipBytes: bytes.byteLength,
   }
+}
+
+async function downloadAndExtractArtifact(
+  family: CanonicalFamily,
+  artifact: GitHubArtifact,
+  token: string,
+  targetDir: string,
+): Promise<DownloadedFamilyArtifactRecord> {
+  const extracted = await downloadAndExtractSingleArtifact(artifact, token, targetDir)
+  return { family, ...extracted }
 }
 
 async function main(): Promise<void> {

@@ -82,6 +82,14 @@ describe("CI workflow security and gate invariants", () => {
     expect(programOptimizer).toContain("GITHUB_TOKEN: ${{ github.token }}")
     expect(programOptimizer).toContain("$RUNNER_TEMP/waffle-binaryen-bin")
 
+    expect(programSdk).toContain("--download-only")
+    expect(programSdk).toContain("--offline")
+    const sdkVerifyStepStart = programSdk.indexOf(
+      "- name: Verify runtime tarball and extract pinned Wafflify CLI",
+    )
+    expect(sdkVerifyStepStart).toBeGreaterThan(0)
+    expect(programSdk.slice(sdkVerifyStepStart)).not.toContain("GITHUB_TOKEN")
+
     const wasiLibc = readRepoFile(".github/actions/wasi-libc-cache/action.yml")
     expect(wasiLibc).toContain("path: .waffle-cache/wasi-libc/archives")
     expect(wasiLibc).not.toContain("path: .build/wasi-libc")
@@ -126,5 +134,67 @@ describe("CI workflow security and gate invariants", () => {
     expect(pairRunStart).toBeGreaterThan(0)
     expect(gateStart).toBeGreaterThan(pairRunStart)
     expect(ci.slice(pairRunStart, gateStart)).not.toContain("GITHUB_TOKEN")
+  })
+
+  test("enforces program-release.yml unprivileged assemble, isolated publish environment, cold builds, and secret scoping", () => {
+    const release = readRepoFile(".github/workflows/program-release.yml")
+    expect(release).toContain("workflow_dispatch:")
+    expect(release).toContain("permissions:\n  contents: read")
+    expect(release).toContain("cancel-in-progress: false")
+    expect(release).toContain('use-staged-cache: "false"')
+    expect(release).toContain("--require-dispatch-checkout")
+    expect(release).toContain("--source-commit")
+    expect(release).toContain("WAFFLE_PROOF_COMMIT:")
+    expect(release).toContain("release-tag: ${{ needs.preflight.outputs.tag }}")
+    expect(release).not.toContain("pull_request_target")
+
+    const preflightStart = release.indexOf("\n  preflight:\n")
+    const buildFamilyStart = release.indexOf("\n  build-family:\n")
+    const assembleStart = release.indexOf("\n  assemble:\n")
+    const publishStart = release.indexOf("\n  publish:\n")
+    expect(preflightStart).toBeGreaterThan(0)
+    expect(buildFamilyStart).toBeGreaterThan(preflightStart)
+    expect(assembleStart).toBeGreaterThan(buildFamilyStart)
+    expect(publishStart).toBeGreaterThan(assembleStart)
+
+    // Stage 1 preflight must check out dispatch revision first (not untrusted tag code).
+    const preflightSection = release.slice(preflightStart, buildFamilyStart)
+    expect(preflightSection).toContain("ref: ${{ github.sha }}")
+    expect(preflightSection).not.toContain("ref: refs/tags/")
+
+    // Stage 4 assemble must check out frozen commit, have zero environment binding, and zero R2 credentials.
+    const assembleSection = release.slice(assembleStart, publishStart)
+    expect(assembleSection).toContain("ref: ${{ needs.preflight.outputs.source_commit }}")
+    expect(assembleSection).not.toContain("ref: refs/tags/")
+    expect(assembleSection).not.toContain("environment:")
+    expect(assembleSection).not.toContain("R2_ACCOUNT_ID")
+    expect(assembleSection).not.toContain("R2_ACCESS_KEY_ID")
+    expect(assembleSection).not.toContain("R2_SECRET_ACCESS_KEY")
+    expect(assembleSection).toContain("scripts/program-release.ts")
+    expect(assembleSection).toContain("--expected-source-commit")
+    expect(assembleSection).toContain("--expected-sdk-lock-sha256")
+    expect(assembleSection).toContain("catalog_sha256:")
+    expect(assembleSection).toContain("assembled_artifact_id:")
+
+    // Stage 5 publish must gate on inputs.publish, bind program-registry-publish, recheck tag,
+    // and scope R2 credentials strictly to publish-program-registry.ts (never to anonymous readback).
+    const publishSection = release.slice(publishStart)
+    expect(publishSection).toContain("if: inputs.publish")
+    expect(publishSection).toContain("environment: program-registry-publish")
+    expect(publishSection).toContain("git ls-remote origin")
+    const uploadStepStart = publishSection.indexOf(
+      "- name: Publish immutable release objects to R2",
+    )
+    const readbackStepStart = publishSection.indexOf(
+      "- name: Verify anonymous public live delivery readback",
+    )
+    expect(uploadStepStart).toBeGreaterThan(0)
+    expect(readbackStepStart).toBeGreaterThan(uploadStepStart)
+    expect(publishSection.slice(0, uploadStepStart)).not.toContain("secrets.R2_")
+    expect(publishSection.slice(uploadStepStart, readbackStepStart)).toContain(
+      "scripts/publish-program-registry.ts",
+    )
+    expect(publishSection.slice(readbackStepStart)).toContain("scripts/program-registry-fixture.ts")
+    expect(publishSection.slice(readbackStepStart)).not.toContain("secrets.R2_")
   })
 })

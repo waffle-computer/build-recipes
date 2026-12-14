@@ -47,6 +47,7 @@ interface CliArgs {
   readonly families: readonly CanonicalFamily[]
   readonly outputPath?: string
   readonly downloadReceiptPath?: string
+  readonly sourceCommit?: string
 }
 
 function parseCliArgs(argv: readonly string[]): CliArgs {
@@ -55,6 +56,7 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
   let familiesRaw: string | undefined
   let outputPath: string | undefined
   let downloadReceiptPath: string | undefined
+  let sourceCommit: string | undefined
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === "--engine") engineRaw = argv[++i]
@@ -62,6 +64,7 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
     else if (arg === "--families") familiesRaw = argv[++i]
     else if (arg === "--output") outputPath = argv[++i]
     else if (arg === "--download-receipt") downloadReceiptPath = argv[++i]
+    else if (arg === "--source-commit") sourceCommit = argv[++i]
     else throw new Error(`Unknown argument: ${arg}`)
   }
   assert.ok(engineRaw, "Missing --engine <chromium|firefox|webkit>")
@@ -88,12 +91,14 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
     families,
     outputPath: outputPath ? resolve(outputPath) : undefined,
     downloadReceiptPath: downloadReceiptPath ? resolve(downloadReceiptPath) : undefined,
+    sourceCommit: sourceCommit ? assertLowerHex40(sourceCommit, "--source-commit") : undefined,
   }
 }
 
 function readAndVerifyDownloadReceipt(
   receiptPath: string,
   expectedFamilies: readonly CanonicalFamily[],
+  expectedSourceCommit?: string,
 ): ReadonlyMap<CanonicalFamily, DownloadedFamilyArtifactRecord> {
   const parsed = assertPlainObject(
     parseStrictJson(readFileSync(receiptPath, "utf8")),
@@ -107,7 +112,7 @@ function readAndVerifyDownloadReceipt(
   const sha = assertLowerHex40(parsed.sha, "downloadReceipt.sha")
   if (process.env.GITHUB_RUN_ID) assert.equal(runId, process.env.GITHUB_RUN_ID)
   if (process.env.GITHUB_RUN_ATTEMPT) assert.equal(runAttempt, process.env.GITHUB_RUN_ATTEMPT)
-  if (process.env.GITHUB_SHA) assert.equal(sha, process.env.GITHUB_SHA)
+  if (expectedSourceCommit) assert.equal(sha, expectedSourceCommit)
   assert.ok(Array.isArray(parsed.artifacts), "downloadReceipt.artifacts must be an array")
   const byFamily = new Map<CanonicalFamily, DownloadedFamilyArtifactRecord>()
   const receiptFamilies: string[] = []
@@ -413,8 +418,10 @@ async function main(): Promise<void> {
       "Download receipt with verified GitHub artifact IDs and digests is required under GITHUB_ACTIONS=true",
     )
   }
+  const expectedSourceCommit =
+    args.sourceCommit ?? process.env.WAFFLE_PROOF_COMMIT ?? process.env.GITHUB_SHA
   const downloadRecords = resolvedReceiptPath
-    ? readAndVerifyDownloadReceipt(resolvedReceiptPath, args.families)
+    ? readAndVerifyDownloadReceipt(resolvedReceiptPath, args.families, expectedSourceCommit)
     : undefined
 
   // Verify every family bundle independently in its own isolated subdirectory (never merged).
@@ -427,7 +434,7 @@ async function main(): Promise<void> {
       ...(process.env.GITHUB_RUN_ATTEMPT
         ? { expectedRunAttempt: process.env.GITHUB_RUN_ATTEMPT }
         : {}),
-      ...(process.env.GITHUB_SHA ? { expectedSourceCommit: process.env.GITHUB_SHA } : {}),
+      ...(expectedSourceCommit ? { expectedSourceCommit } : {}),
     }),
   )
   const result = await runFamilyBrowserQualification({

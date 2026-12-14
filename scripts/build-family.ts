@@ -27,8 +27,10 @@ import {
 } from "../packages/coreutils/scripts/staged-cache.ts"
 import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
 import {
+  collectBundleSubtreeFiles,
   FAMILY_BUNDLE_SCHEMA,
   verifyFamilyBundleDirectory,
+  type FamilyBundleEvidenceFile,
   type FamilyBundleGateResult,
   type FamilyBundleManifest,
   type FamilyBundleProgramRecord,
@@ -37,12 +39,14 @@ import {
 import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
   deriveUpstreamsFromSourceLock,
+  FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
   ONBOARDED_FAMILIES_LIST,
   QUALIFICATION_MODE,
   readFamilyInventory,
   type OnboardedFamily,
 } from "../tools/family-spec.ts"
+import { computeFamilyInputDigest } from "../tools/program-staged-cache-key.ts"
 import { LINKED_ARTIFACTS, verifyLinkedInventoryArtifacts } from "../tools/linked-artifacts.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import {
@@ -90,7 +94,6 @@ interface FamilyProducerSpec {
   readonly postRestoreBuildSteps: readonly GateCommand[]
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
-  readonly extraEvidenceFiles: readonly string[]
 }
 
 function sha256Hex(bytes: Uint8Array | string): string {
@@ -162,7 +165,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/awk/wasm32-wasip1/release/awk.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/awk.sizes.json"],
     },
     coreutils: {
       family: "coreutils",
@@ -308,7 +310,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         },
       ],
       rawRoutes: coreutilsRawRoutes(),
-      extraEvidenceFiles: [],
     },
     diffutils: {
       family: "diffutils",
@@ -378,7 +379,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/cmp"),
         },
       ],
-      extraEvidenceFiles: ["dist/diffutils.sizes.json"],
     },
     findutils: {
       family: "findutils",
@@ -459,7 +459,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     "git-wasi": {
       family: "git-wasi",
@@ -544,7 +543,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/git-wasi/wasm32-wasip1/release/git.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/git.sizes.json", "dist/git.source.json"],
     },
     grep: {
       family: "grep",
@@ -599,7 +597,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/grep/wasm32-wasip1/release/grep.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/grep.sizes.json"],
     },
     jq: {
       family: "jq",
@@ -661,7 +658,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(pkgDir("jq"), ".build/jq-build/jq"),
         },
       ],
-      extraEvidenceFiles: ["dist/jq.sizes.json"],
     },
     python: {
       family: "python",
@@ -751,7 +747,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/python/wasm32-wasip1/release/python.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     ripgrep: {
       family: "ripgrep",
@@ -855,7 +850,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/ripgrep/wasm32-wasip1-threads/release/rg.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     sed: {
       family: "sed",
@@ -883,7 +877,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     tar: {
       family: "tar",
@@ -943,7 +936,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/tar/wasm32-wasip1/release/tar.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/tar.sizes.json", "dist/tar.source.json"],
     },
   }
 }
@@ -1050,6 +1042,10 @@ export function publishStagedBundleDirectory(stagingDir: string, targetDir: stri
   }
   renameSync(join(stagingDir, "public"), join(resolvedTarget, "public"))
   renameSync(join(stagingDir, "evidence"), join(resolvedTarget, "evidence"))
+  const stagedSources = join(stagingDir, "sources")
+  if (existsSync(stagedSources)) {
+    renameSync(stagedSources, join(resolvedTarget, "sources"))
+  }
   rmSync(stagingDir, { recursive: true, force: true })
 }
 
@@ -1237,6 +1233,35 @@ function populateFamilyStagedCache(family: OnboardedFamily, cacheDir: string): v
   populateProgramSnapshot(family as StagedProgramFamily, cacheDir)
 }
 
+function collectEvidenceInventory(stagingDir: string): FamilyBundleEvidenceFile[] {
+  const paths = collectBundleSubtreeFiles(stagingDir, "evidence")
+    .filter((rel) => rel !== "evidence/manifest.json")
+    .concat(collectBundleSubtreeFiles(stagingDir, "sources"))
+    .toSorted()
+  return paths.map((rel) => {
+    const bytes = readFileSync(join(stagingDir, rel))
+    return { path: rel, bytes: bytes.byteLength, sha256: sha256Hex(bytes) }
+  })
+}
+
+function resolveReleaseMetadata(): {
+  readonly sourceCommit: string
+  readonly releaseTag?: string
+} {
+  const sourceCommit = gitRevParse("HEAD")
+  const proofCommit = process.env.WAFFLE_PROOF_COMMIT?.trim()
+  if (proofCommit) {
+    assert.equal(
+      sourceCommit,
+      proofCommit,
+      `Checked-out HEAD ${sourceCommit} !== WAFFLE_PROOF_COMMIT ${proofCommit}`,
+    )
+  }
+  const rawTag = process.env.WAFFLE_RELEASE_TAG?.trim()
+  const releaseTag = rawTag && rawTag.length > 0 ? rawTag : undefined
+  return { sourceCommit, releaseTag }
+}
+
 function emitPairEvidenceIfApplicable(family: OnboardedFamily, evidenceDir: string): void {
   const pairDir = join(evidenceDir, "pair-evidence")
   if (family === FAMILY.FINDUTILS) {
@@ -1333,7 +1358,7 @@ async function main(): Promise<void> {
     )
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 
-    for (const evidenceRel of spec.extraEvidenceFiles) {
+    for (const evidenceRel of FAMILY_EXTRA_EVIDENCE_FILES[args.family]) {
       const admittedEvidence = admitted.fileDigests.get(evidenceRel)
       assert.ok(
         admittedEvidence,
@@ -1356,7 +1381,7 @@ async function main(): Promise<void> {
     }
 
     if (!args.skipBuild) {
-      await verifyFamilyOfflineProof({
+      const offlineProof = await verifyFamilyOfflineProof({
         repoRoot: REPO_ROOT,
         family: args.family,
         packageRoot,
@@ -1377,6 +1402,13 @@ async function main(): Promise<void> {
         sdkCacheDir: cacheDir,
         upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
       })
+      const sourcesDir = join(stagingDir, "sources")
+      mkdirSync(sourcesDir, { recursive: true })
+      writeFileSync(join(sourcesDir, offlineProof.archiveFilename), offlineProof.archiveData)
+      writeFileSync(
+        join(evidenceDir, "source-receipt.json"),
+        `${JSON.stringify(offlineProof.receipt, null, 2)}\n`,
+      )
       gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
     }
 
@@ -1415,13 +1447,18 @@ async function main(): Promise<void> {
     } else if (restoredFromStagedCache) {
       qualificationMode = QUALIFICATION_MODE.STAGED_CACHE_RESTORE
     }
+    const { sourceCommit, releaseTag } = resolveReleaseMetadata()
+    const inputDigest = computeFamilyInputDigest(REPO_ROOT, args.family, sourceCommit)
+    const evidenceFiles = collectEvidenceInventory(stagingDir)
     const manifest: FamilyBundleManifest = {
       schema: FAMILY_BUNDLE_SCHEMA,
       qualificationMode,
       family: args.family as CanonicalFamily,
       sourceDirectory: `packages/${args.family}`,
-      sourceCommit: gitRevParse("HEAD"),
+      sourceCommit,
       sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
+      inputDigest,
+      ...(releaseTag ? { releaseTag } : {}),
       runId: process.env.GITHUB_RUN_ID ?? "local",
       runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? "1",
       waffleHostInterface: lock.runtime.waffleHostInterface,
@@ -1430,6 +1467,7 @@ async function main(): Promise<void> {
       publicFiles: publicFiles.toSorted((left, right) =>
         left.filename.localeCompare(right.filename),
       ),
+      evidenceFiles,
       spdxSha256,
       gates,
       ...(args.family === FAMILY.PYTHON && admitted.pythonDescriptor
@@ -1448,6 +1486,7 @@ async function main(): Promise<void> {
       repoRoot: REPO_ROOT,
       expectedSdkLockSha256: sdkLockSha256,
       expectedWaffleHostInterface: lock.runtime.waffleHostInterface,
+      ...(releaseTag ? { expectedReleaseTag: releaseTag } : {}),
       allowPartialSkipBuild: args.skipBuild,
     })
     publishStagedBundleDirectory(stagingDir, targetBundleDir)

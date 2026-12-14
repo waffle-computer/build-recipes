@@ -27,6 +27,7 @@ import {
   prepareExtractedOfflineBuild,
   requiredTargetsForFamily,
   verifyReconstructedPathSet,
+  type CorrespondingSourceReceipt,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
 import { requiredSourceInputsForFamily } from "../program-staged-cache-key.ts"
@@ -94,6 +95,8 @@ export interface FamilyOfflineProofResult {
   readonly archiveFilename: string
   readonly archiveSha256: string
   readonly archiveBytes: number
+  readonly archiveData: Buffer
+  readonly receipt: CorrespondingSourceReceipt
   readonly replayedPrograms: readonly string[]
   readonly verifiedOutputCount: number
 }
@@ -626,6 +629,8 @@ export async function verifyFamilyOfflineProof(
       archiveFilename: built.receipt.archiveFilename,
       archiveSha256: built.receipt.archiveSha256,
       archiveBytes: built.receipt.archiveBytes,
+      archiveData: built.archiveBytes,
+      receipt: built.receipt,
       replayedPrograms,
       verifiedOutputCount,
     }

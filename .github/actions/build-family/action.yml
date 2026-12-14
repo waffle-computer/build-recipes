@@ -24,6 +24,14 @@ inputs:
   source-sha:
     description: Git commit SHA being qualified.
     required: true
+  use-staged-cache:
+    description: Whether to restore/save exact staged family snapshot cache (false for cold release builds).
+    required: false
+    default: "true"
+  release-tag:
+    description: Optional annotated release tag bound into emitted family bundle metadata.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -159,6 +167,7 @@ runs:
         bun scripts/build-family.ts "$FAMILY" --prepare-only
 
     - name: Compute exact staged cache key
+      if: inputs.use-staged-cache == 'true'
       id: staged-key
       shell: bash
       env:
@@ -173,6 +182,7 @@ runs:
         echo "key=$key" >> "$GITHUB_OUTPUT"
 
     - name: Restore exact staged family snapshot cache
+      if: inputs.use-staged-cache == 'true'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/waffle-staged-cache/${{ inputs.family }}
@@ -182,12 +192,20 @@ runs:
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
+        USE_STAGED_CACHE: ${{ inputs.use-staged-cache }}
+        WAFFLE_PROOF_COMMIT: ${{ inputs.source-sha }}
+        WAFFLE_RELEASE_TAG: ${{ inputs.release-tag }}
         WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
       run: |
         set -euo pipefail
-        bun scripts/build-family.ts "$FAMILY" \
-          --staged-cache-dir "$RUNNER_TEMP/waffle-staged-cache/$FAMILY" \
-          --bundle-dir "$RUNNER_TEMP/family-bundle-$FAMILY"
+        if [[ "$USE_STAGED_CACHE" == "true" ]]; then
+          bun scripts/build-family.ts "$FAMILY" \
+            --staged-cache-dir "$RUNNER_TEMP/waffle-staged-cache/$FAMILY" \
+            --bundle-dir "$RUNNER_TEMP/family-bundle-$FAMILY"
+        else
+          bun scripts/build-family.ts "$FAMILY" \
+            --bundle-dir "$RUNNER_TEMP/family-bundle-$FAMILY"
+        fi
 
     - name: Upload immutable family bundle
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
