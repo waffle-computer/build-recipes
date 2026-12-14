@@ -173,6 +173,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
 export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
   coreutils: [
+    "coreutils:native-checksum-oracle",
     "coreutils:build:clear",
     "coreutils:build:echo",
     "coreutils:build:utilities",

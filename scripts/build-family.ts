@@ -14,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { writeEchoPairEvidence } from "../packages/coreutils/scripts/echo-artifact.ts"
@@ -158,6 +159,17 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       ],
       buildSteps: [
         {
+          name: "coreutils:native-checksum-oracle",
+          command: "bun",
+          args: ["scripts/build-native-checksum-oracle.ts"],
+          cwd: pkgDir("coreutils"),
+          env: {
+            GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
+            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
+              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
+          },
+        },
+        {
           name: "coreutils:build:clear",
           command: "bun",
           args: ["run", "build:clear"],
@@ -236,6 +248,9 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           command: "bun",
           args: ["run", "test:checksums:wasi"],
           cwd: pkgDir("coreutils"),
+          env: {
+            GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
+          },
         },
         {
           name: "coreutils:test:utilities:wasi",
