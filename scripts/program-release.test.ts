@@ -287,6 +287,24 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
   await verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch() })
   expect(remoteDownloadCount).toBe(0)
 
+  // GitHub's REST API encodes "@" as "%40" while leaving "/" unencoded in scoped tag URLs.
+  const githubSlashAssetUrl = expectedAssetUrl.replace("%2F", "/")
+  await verifyKernelRelayReleaseIdentity(lock, {
+    fetchImpl: makeMockFetch({ assetUrl: githubSlashAssetUrl }),
+  })
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ assetUrl: `${githubSlashAssetUrl}?token=leak` }),
+    }),
+    /must not include query parameters/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ assetUrl: `${githubSlashAssetUrl}#frag` }),
+    }),
+    /must not include a fragment/,
+  )
+
   // Missing/null digest must independently fetch and hash remote bytes even on local cache hits.
   await verifyKernelRelayReleaseIdentity(lock, {
     fetchImpl: makeMockFetch({ assetDigest: null }),
