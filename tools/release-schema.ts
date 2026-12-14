@@ -694,10 +694,21 @@ function parsePythonBinding(
     MEDIA_TYPES.gzip,
     `${label}.stdlib`,
   )
+  const descriptor = parsePythonDescriptor(record.descriptor, `${label}.descriptor`)
+  const stdlibArtifact = artifactsByFilename.get(stdlib)
+  if (!stdlibArtifact) throw new Error(`${label}.stdlib missing from artifact table`)
+  if (descriptor.compressedBytes !== stdlibArtifact.bytes) {
+    throw new Error(
+      `${label}.descriptor.compressedBytes (${descriptor.compressedBytes}) must match ${stdlib} artifact bytes (${stdlibArtifact.bytes})`,
+    )
+  }
+  if (descriptor.compressedSha256 !== stdlibArtifact.sha256) {
+    throw new Error(`${label}.descriptor.compressedSha256 must match ${stdlib} artifact sha256`)
+  }
   return {
     producer,
     stdlib,
-    descriptor: parsePythonDescriptor(record.descriptor, `${label}.descriptor`),
+    descriptor,
   }
 }
 
@@ -899,6 +910,15 @@ function parseReleaseWafflify(value: unknown, runtimeVersion: string): ReleaseWa
   }
 }
 
+function recordInstallPaths(paths: readonly string[], seenPaths: Set<string>): void {
+  for (const installPath of paths) {
+    if (seenPaths.has(installPath)) {
+      throw new Error(`Duplicate install path or alias "${installPath}"`)
+    }
+    seenPaths.add(installPath)
+  }
+}
+
 function recordProgramUniqueness(
   programs: readonly ReleaseProgram[],
   seenPrograms: Set<string>,
@@ -909,13 +929,7 @@ function recordProgramUniqueness(
       throw new Error(`Duplicate program ID "${program.id}"`)
     }
     seenPrograms.add(program.id)
-    const allPaths = [program.path].concat(program.aliases)
-    for (const installPath of allPaths) {
-      if (seenPaths.has(installPath)) {
-        throw new Error(`Duplicate install path or alias "${installPath}"`)
-      }
-      seenPaths.add(installPath)
-    }
+    recordInstallPaths([program.path].concat(program.aliases), seenPaths)
   }
 }
 

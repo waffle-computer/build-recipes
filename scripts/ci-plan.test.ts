@@ -184,6 +184,12 @@ describe("ci-plan matrix selection", () => {
     expect(() => parseGitNameStatusZ(Buffer.from("Z\0README.md\0", "utf8"))).toThrow(
       /Unsupported git diff status token/,
     )
+    expect(() => parseGitNameStatusZ(Buffer.from("R999\0docs/a\0docs/b\0", "utf8"))).toThrow(
+      /Unsupported git diff status token/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("C101\0docs/a\0docs/b\0", "utf8"))).toThrow(
+      /Unsupported git diff status token/,
+    )
     expect(() => parseGitNameStatusZ(Buffer.from("R100\0only-one.ts\0", "utf8"))).toThrow(
       /Incomplete rename\/copy entry/,
     )

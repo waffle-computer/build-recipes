@@ -68,7 +68,7 @@ const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
 const SINGLE_PATH_STATUS_PATTERN = /^[AMDTUXB]$/
-const DUAL_PATH_STATUS_PATTERN = /^[RC]\d{1,3}$/
+const DUAL_PATH_STATUS_PATTERN = /^[RC](?:100|0?\d{1,2})$/
 
 export type CiPlanInput = {
   readonly eventName: string
@@ -261,6 +261,19 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
   )
 }
 
+function readDualPathEntry(
+  parts: readonly string[],
+  index: number,
+  status: string,
+): readonly [string, string] {
+  const oldPath = parts[index + 1]
+  const newPath = parts[index + 2]
+  if (!oldPath || !newPath) {
+    throw new Error(`Incomplete rename/copy entry in git diff: "${status}"`)
+  }
+  return [oldPath, newPath]
+}
+
 export function parseGitNameStatusZ(raw: Buffer): string[] {
   if (raw.length === 0) return []
   if (raw[raw.length - 1] !== 0) {
@@ -276,11 +289,7 @@ export function parseGitNameStatusZ(raw: Buffer): string[] {
     const status = parts[index]
     if (!status) throw new Error(`Empty status token in git diff at field ${index}`)
     if (DUAL_PATH_STATUS_PATTERN.test(status)) {
-      const oldPath = parts[index + 1]
-      const newPath = parts[index + 2]
-      if (!oldPath || !newPath) {
-        throw new Error(`Incomplete rename/copy entry in git diff: "${status}"`)
-      }
+      const [oldPath, newPath] = readDualPathEntry(parts, index, status)
       files.push(oldPath, newPath)
       index += 3
       continue

@@ -103,9 +103,7 @@ function makeFullCatalogFixture() {
       const needsSymbols = REQUIRED_SYMBOL_PROGRAM_IDS.has(id)
       const isThreaded = THREADED_PROGRAM_IDS.has(id)
       const isPython = id === PYTHON_CONTRACT.programId
-      for (const item of makeProgramArtifacts(id, seed, { symbols: needsSymbols })) {
-        artifacts.push(item)
-      }
+      artifacts.push(...makeProgramArtifacts(id, seed, { symbols: needsSymbols }))
       return {
         id,
         target: isThreaded ? WASI_TARGETS.wasip1Threads : WASI_TARGETS.wasip1,
@@ -308,6 +306,16 @@ describe("waffle-program-release/4 schema", () => {
     const python3 = emptyPythonDescriptor.families.find((family) => family.name === "python")!
     python3.python = { ...python3.python!, descriptor: {} as never }
     expect(() => validateReleaseCatalog(emptyPythonDescriptor)).toThrow(/descriptor\.argv0/)
+
+    const mismatchedStdlibBytes = makeFullCatalogFixture()
+    const python4 = mismatchedStdlibBytes.families.find((family) => family.name === "python")!
+    python4.python!.descriptor.compressedBytes = 4_000_001
+    expect(() => validateReleaseCatalog(mismatchedStdlibBytes)).toThrow(/compressedBytes/)
+
+    const mismatchedStdlibSha = makeFullCatalogFixture()
+    const python5 = mismatchedStdlibSha.families.find((family) => family.name === "python")!
+    python5.python!.descriptor.compressedSha256 = "b".repeat(64)
+    expect(() => validateReleaseCatalog(mismatchedStdlibSha)).toThrow(/compressedSha256/)
   })
 
   test("maps allowed filenames to exact media types and rejects unknown suffixes", () => {
