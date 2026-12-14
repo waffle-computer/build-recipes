@@ -5,9 +5,15 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
-import { stageProgram } from "@waffle-os/runtime/tooling"
+import {
+  createDeterministicTarGz,
+  readDeterministicTarGzEntries,
+  stageProgram,
+} from "@waffle-os/runtime/tooling"
+import { acceptanceCasesForFamilies } from "../tools/family-acceptance.ts"
 import {
   FAMILY_BUNDLE_SCHEMA,
+  type FamilyBundleEvidenceFile,
   type FamilyBundleManifest,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
@@ -24,22 +30,26 @@ import { buildCorrespondingSourceArchive } from "../tools/program-source-archive
 import { requiredSourceInputsForFamily } from "../tools/program-staged-cache-key.ts"
 import {
   BROWSER_ENGINES,
+  CANONICAL_FAMILIES,
   expectedMediaTypeForFilename,
   FAMILY,
   RELEASE_OPERATIONS,
   WASI_TARGETS,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
+import { deriveWafflifyReleaseUrl } from "../tools/sdk-lock.ts"
 import {
   defaultSdkCacheDir,
   verifyAndLoadInstalledSdk,
   withPinnedWafflifyPreparation,
 } from "../tools/wafflify-cli.ts"
+import { PAIR_PEERS } from "./ci-plan.ts"
 import type { GitHubArtifact } from "./download-family-bundles.ts"
 import {
   assembledArtifactName,
   browserArtifactName,
   pairArtifactName,
+  RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
   selectAssembleArtifacts,
   selectAssembledArtifactForPublish,
 } from "./download-release-artifacts.ts"
@@ -119,6 +129,28 @@ function runGitTagPreflightChecks(): void {
     )
     rmSync(join(scratch, "dirty.txt"))
 
+    // Unrelated commit ahead of the tag on main (distinct tag vs dispatch commit) succeeds in dispatch mode!
+    writeFileSync(join(scratch, "README.md"), "# docs note\n")
+    runGit(scratch, ["add", "-A"])
+    runGit(scratch, ["commit", "-m", "docs note ahead of tag"])
+    const cDocs = runGit(scratch, ["rev-parse", "HEAD"])
+    runGit(scratch, ["update-ref", "refs/remotes/origin/main", cDocs])
+    const behindTag = verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2", {
+      workflowSha: cDocs,
+      workflowRef: "refs/heads/main",
+      requireHeadAtTag: false,
+    })
+    expect(behindTag.sourceCommit).toBe(c1)
+    assert.throws(
+      () =>
+        verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2", {
+          workflowSha: cDocs,
+          workflowRef: "refs/heads/feature",
+          requireHeadAtTag: false,
+        }),
+      /must be dispatched from refs\/heads\/main/,
+    )
+
     // Workflow parity mismatch against a newer commit editing scripts/program-release.ts must fail closed.
     writeFileSync(join(scratch, "scripts/program-release.ts"), "export const v = 2\n")
     runGit(scratch, ["add", "-A"])
@@ -137,12 +169,15 @@ function runGitTagPreflightChecks(): void {
 
 async function runKernelRelayIdentityChecks(): Promise<void> {
   const lock = readCommittedSdkLock(REPO_ROOT)
+  const expectedAssetUrl = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
   const makeMockFetch = (
     overrides: {
       readonly peeledSha?: string
       readonly draft?: boolean
       readonly assetSize?: number
       readonly assetDigest?: string
+      readonly assetState?: string
+      readonly assetUrl?: string
     } = {},
   ): typeof fetch =>
     (async (input: RequestInfo | URL) => {
@@ -166,9 +201,10 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
             assets: [
               {
                 name: lock.wafflify.filename,
+                state: overrides.assetState ?? "uploaded",
                 size: overrides.assetSize ?? lock.wafflify.bytes,
                 digest: overrides.assetDigest ?? `sha256:${lock.wafflify.sha256}`,
-                browser_download_url: "https://example.invalid/wafflify.tar.gz",
+                browser_download_url: overrides.assetUrl ?? expectedAssetUrl,
               },
             ],
           }),
@@ -188,6 +224,16 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
   await assert.rejects(
     verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch({ draft: true }) }),
     /must not be a draft/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch({ assetState: "starter" }) }),
+    /must be "uploaded"/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ assetUrl: "https://example.invalid/wafflify.tar.gz" }),
+    }),
+    /URL .* !== expected/,
   )
   await assert.rejects(
     verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch({ assetSize: 123 }) }),
@@ -213,8 +259,6 @@ function runAttemptArtifactSelectionChecks(): void {
     makeArtifact(4, browserArtifactName("firefox", sha, runId, attempt)),
     makeArtifact(5, browserArtifactName("webkit", sha, runId, attempt)),
     makeArtifact(6, pairArtifactName(sha, runId, attempt)),
-    // Earlier attempt artifacts from Re-run all jobs are ignored cleanly.
-    makeArtifact(99, `family-awk-${sha}-${runId}-1`),
   ]
   const selected = selectAssembleArtifacts(validArtifacts, {
     sha,
@@ -225,6 +269,16 @@ function runAttemptArtifactSelectionChecks(): void {
   expect(selected.families).toHaveLength(2)
   expect(selected.browsers).toHaveLength(3)
   expect(selected.pair?.id).toBe(6)
+
+  // Stale prior-attempt release artifacts in the same run must be rejected with fresh-dispatch guidance.
+  assert.throws(
+    () =>
+      selectAssembleArtifacts(
+        validArtifacts.concat([makeArtifact(99, `family-awk-${sha}-${runId}-1`)]),
+        { sha, runId, runAttempt: attempt, families },
+      ),
+    /fresh workflow_dispatch/,
+  )
 
   // Missing webkit browser artifact (mixed / partial attempt) fails with clear rerun guidance.
   assert.throws(
@@ -251,10 +305,10 @@ function runAttemptArtifactSelectionChecks(): void {
         validArtifacts.concat([makeArtifact(8, `browser-extra-${sha}-${runId}-${attempt}`)]),
         { sha, runId, runAttempt: attempt, families },
       ),
-    /Unexpected same-attempt artifact/,
+    /Unexpected release artifact/,
   )
 
-  // Publish assembled artifact lookup requires exact ID and exact canonical name.
+  // Publish assembled artifact lookup requires exact ID, exact canonical name, and no extra assembled artifacts.
   const assembled = makeArtifact(42, assembledArtifactName(sha, runId, attempt))
   expect(
     selectAssembledArtifactForPublish([assembled], {
@@ -274,6 +328,14 @@ function runAttemptArtifactSelectionChecks(): void {
       }),
     /Assembled artifact ID 42 disagrees with expected 43/,
   )
+  assert.throws(
+    () =>
+      selectAssembledArtifactForPublish(
+        [assembled, makeArtifact(41, assembledArtifactName(sha, runId, "1"))],
+        { sha, runId, runAttempt: attempt, artifactId: 42 },
+      ),
+    /Unexpected extra assembled release artifact/,
+  )
 }
 
 function writeBrowserReceiptFixture(
@@ -285,6 +347,10 @@ function writeBrowserReceiptFixture(
     readonly runId: string
     readonly runAttempt: string
     readonly version: string
+    readonly artifactId: number
+    readonly artifactName: string
+    readonly artifactZipDigest: string
+    readonly completedCases?: readonly string[]
     readonly consumerFailureRejected?: boolean
   },
 ): void {
@@ -304,9 +370,13 @@ function writeBrowserReceiptFixture(
         manifestSha256: params.manifestSha256,
         runId: params.runId,
         runAttempt: params.runAttempt,
+        artifactId: params.artifactId,
+        artifactName: params.artifactName,
+        artifactZipDigest: params.artifactZipDigest,
       },
     ],
-    completedCases: ["awk:smoke"],
+    completedCases:
+      params.completedCases ?? acceptanceCasesForFamilies([FAMILY.AWK]).map((entry) => entry.name),
     fetchedPrograms: ["awk"],
     observedAssetFetches: ["/dist/awk/awk.wasm"],
     workers: [],
@@ -335,6 +405,42 @@ function writeBrowserReceiptFixture(
     join(browsersDir, `browser-${engine}.json`),
     `${JSON.stringify(receipt, null, 2)}\n`,
   )
+}
+
+function writeDownloadReceiptFixture(
+  destPath: string,
+  params: {
+    readonly sha: string
+    readonly runId: string
+    readonly runAttempt: string
+    readonly awkArtifactId: number
+    readonly awkZipDigest: string
+  },
+): void {
+  const receipt = {
+    schema: RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
+    repo: "waffle-computer/build-recipes",
+    runId: params.runId,
+    runAttempt: params.runAttempt,
+    sha: params.sha,
+    families: [
+      {
+        family: FAMILY.AWK,
+        artifactId: params.awkArtifactId,
+        artifactName: `family-awk-${params.sha}-${params.runId}-${params.runAttempt}`,
+        zipDigest: params.awkZipDigest,
+        zipBytes: 1234,
+      },
+    ],
+    browsers: BROWSER_ENGINES.map((engine, index) => ({
+      engine,
+      artifactId: params.awkArtifactId + 10 + index,
+      artifactName: browserArtifactName(engine, params.sha, params.runId, params.runAttempt),
+      zipDigest: `sha256:${String(index + 1).repeat(64)}`,
+      zipBytes: 512,
+    })),
+  }
+  writeFileSync(destPath, `${JSON.stringify(receipt, null, 2)}\n`)
 }
 
 async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
@@ -458,11 +564,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       })),
       trackedPaths,
     })
+    const sourceReceiptJson = `${JSON.stringify(builtSource.receipt, null, 2)}\n`
     writeFileSync(join(sourcesDir, builtSource.receipt.archiveFilename), builtSource.archiveBytes)
-    writeFileSync(
-      join(evidenceDir, "source-receipt.json"),
-      `${JSON.stringify(builtSource.receipt, null, 2)}\n`,
-    )
+    writeFileSync(join(evidenceDir, "source-receipt.json"), sourceReceiptJson)
 
     const admittedAwk = admitProgramArtifacts(publicDir, {
       family: FAMILY.AWK,
@@ -472,14 +576,54 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       requireWasiLibcNotice: true,
     })
     const preparedReceipt = admittedAwk.programs[0]!.prepared
-    const writeBundleManifest = (runId: string, runAttempt: string): string => {
+    const buildEvidenceFiles = (
+      currentSpdxJson: string,
+      currentReceiptJson: string,
+      currentSourceFilename: string,
+      currentSourceBytes: Uint8Array,
+    ): FamilyBundleEvidenceFile[] =>
+      [
+        {
+          path: "evidence/source-receipt.json",
+          bytes: Buffer.byteLength(currentReceiptJson, "utf8"),
+          sha256: sha256Hex(currentReceiptJson),
+        },
+        {
+          path: "evidence/spdx.json",
+          bytes: Buffer.byteLength(currentSpdxJson, "utf8"),
+          sha256: sha256Hex(currentSpdxJson),
+        },
+        {
+          path: `sources/${currentSourceFilename}`,
+          bytes: currentSourceBytes.byteLength,
+          sha256: sha256Hex(currentSourceBytes),
+        },
+      ].toSorted((left, right) => left.path.localeCompare(right.path))
+
+    const writeBundleManifest = (
+      runId: string,
+      runAttempt: string,
+      overrides: {
+        readonly qualificationMode?: FamilyBundleManifest["qualificationMode"]
+        readonly releaseTag?: string
+        readonly spdxText?: string
+        readonly receiptText?: string
+        readonly sourceFilename?: string
+        readonly sourceBytes?: Uint8Array
+      } = {},
+    ): string => {
+      const currentSpdx = overrides.spdxText ?? spdxJson
+      const currentReceipt = overrides.receiptText ?? sourceReceiptJson
+      const currentSourceName = overrides.sourceFilename ?? builtSource.receipt.archiveFilename
+      const currentSourceBytes = overrides.sourceBytes ?? builtSource.archiveBytes
       const manifest: FamilyBundleManifest = {
         schema: FAMILY_BUNDLE_SCHEMA,
-        qualificationMode: QUALIFICATION_MODE.FULL,
+        qualificationMode: overrides.qualificationMode ?? QUALIFICATION_MODE.FULL,
         family: FAMILY.AWK,
         sourceDirectory: "packages/awk",
         sourceCommit,
         sourceTree: awkSourceTree,
+        releaseTag: overrides.releaseTag ?? "programs-v0.0.99",
         runId,
         runAttempt,
         waffleHostInterface: lock.runtime.waffleHostInterface,
@@ -498,13 +642,38 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           },
         ],
         publicFiles,
-        spdxSha256: sha256Hex(spdxJson),
+        evidenceFiles: buildEvidenceFiles(
+          currentSpdx,
+          currentReceipt,
+          currentSourceName,
+          currentSourceBytes,
+        ),
+        spdxSha256: sha256Hex(currentSpdx),
         gates: requiredGatesForFamily(FAMILY.AWK).map((name) => ({ name, passed: true })),
       }
       const text = `${JSON.stringify(manifest, null, 2)}\n`
       writeFileSync(join(evidenceDir, "manifest.json"), text)
       return sha256Hex(text)
     }
+
+    const downloadReceipt1 = join(scratch, "download-receipt-1.json")
+    const downloadReceipt2 = join(scratch, "download-receipt-2.json")
+    const awkZipDigest1 = `sha256:${"a".repeat(64)}`
+    const awkZipDigest2 = `sha256:${"b".repeat(64)}`
+    writeDownloadReceiptFixture(downloadReceipt1, {
+      sha: sourceCommit,
+      runId: "100",
+      runAttempt: "1",
+      awkArtifactId: 1001,
+      awkZipDigest: awkZipDigest1,
+    })
+    writeDownloadReceiptFixture(downloadReceipt2, {
+      sha: sourceCommit,
+      runId: "200",
+      runAttempt: "3",
+      awkArtifactId: 2001,
+      awkZipDigest: awkZipDigest2,
+    })
 
     // Run 1 (runId=100, attempt=1)
     const manifestSha1 = writeBundleManifest("100", "1")
@@ -515,6 +684,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         runId: "100",
         runAttempt: "1",
         version: "130.0.1",
+        artifactId: 1001,
+        artifactName: `family-awk-${sourceCommit}-100-1`,
+        artifactZipDigest: awkZipDigest1,
       })
     }
     const run1 = assembleProgramRelease({
@@ -524,9 +696,13 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       operation: RELEASE_OPERATIONS.dryRun,
       bundlesDir,
       browsersDir: browsersDir1,
+      downloadReceiptPath: downloadReceipt1,
       outDir: join(scratch, "out-1"),
       expectedRunId: "100",
       expectedRunAttempt: "1",
+      expectedSourceCommit: sourceCommit,
+      expectedSdkLockSha256: sdkLockSha256,
+      expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
     })
@@ -540,6 +716,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         runId: "200",
         runAttempt: "3",
         version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
       })
     }
     const run2 = assembleProgramRelease({
@@ -549,9 +728,13 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       operation: RELEASE_OPERATIONS.dryRun,
       bundlesDir,
       browsersDir: browsersDir2,
+      downloadReceiptPath: downloadReceipt2,
       outDir: join(scratch, "out-2"),
       expectedRunId: "200",
       expectedRunAttempt: "3",
+      expectedSourceCommit: sourceCommit,
+      expectedSdkLockSha256: sdkLockSha256,
+      expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
     })
@@ -578,11 +761,91 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           operation: RELEASE_OPERATIONS.publish,
           bundlesDir,
           browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
           outDir: join(scratch, "out-sub"),
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
       /Live publication requires all 11 canonical families/,
+    )
+
+    // Staged cache restore bundle must be rejected for cold release assembly.
+    const stagedRestoreSha = writeBundleManifest("200", "3", {
+      qualificationMode: QUALIFICATION_MODE.STAGED_CACHE_RESTORE,
+    })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: stagedRestoreSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-staged-restore"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /must be built cold/,
+    )
+    writeBundleManifest("200", "3")
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: manifestSha2,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+
+    // Wrong completedCases in browser receipt must fail closed.
+    writeBrowserReceiptFixture(browsersDir2, "webkit", {
+      sdkLockSha256,
+      manifestSha256: manifestSha2,
+      runId: "200",
+      runAttempt: "3",
+      version: "131.0.9",
+      artifactId: 2001,
+      artifactName: `family-awk-${sourceCommit}-200-3`,
+      artifactZipDigest: awkZipDigest2,
+      completedCases: ["awk:smoke"],
+    })
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-bad-cases"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /completedCases disagree/,
     )
 
     // Missing browser receipt (e.g. webkit deleted) must fail closed.
@@ -596,6 +859,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           operation: RELEASE_OPERATIONS.dryRun,
           bundlesDir,
           browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
           outDir: join(scratch, "out-missing-browser"),
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
@@ -610,6 +874,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       runId: "200",
       runAttempt: "3",
       version: "131.0.9",
+      artifactId: 2001,
+      artifactName: `family-awk-${sourceCommit}-200-3`,
+      artifactZipDigest: awkZipDigest2,
     })
     assert.throws(
       () =>
@@ -620,6 +887,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           operation: RELEASE_OPERATIONS.dryRun,
           bundlesDir,
           browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
           outDir: join(scratch, "out-swapped-browser"),
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
@@ -627,19 +895,71 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       /manifestSha256 mismatch/,
     )
 
-    // Restore valid webkit receipt, then tamper corresponding-source archive bytes -> must fail closed!
-    writeBrowserReceiptFixture(browsersDir2, "webkit", {
-      sdkLockSha256,
-      manifestSha256: manifestSha2,
-      runId: "200",
-      runAttempt: "3",
-      version: "131.0.9",
+    // Internally consistent source archive missing deps/runtime-*.tgz must fail closed AS DATA!
+    const parsedSource = readDeterministicTarGzEntries(
+      builtSource.archiveBytes,
+      builtSource.receipt.archiveFilename,
+      false,
+    )
+    const strippedEntries: {
+      readonly path: string
+      readonly bytes: Buffer
+      readonly mode: number
+    }[] = []
+    const strippedManifest = JSON.parse(
+      parsedSource.files.get("CORRESPONDING-SOURCE-MANIFEST.json")!.toString("utf8"),
+    ) as {
+      files: { path: string; bytes: number; sha256: string }[]
+    }
+    const runtimeDepPath = `deps/runtime-${lock.runtime.version}.tgz`
+    strippedManifest.files = strippedManifest.files.filter((entry) => entry.path !== runtimeDepPath)
+    const strippedManifestBytes = Buffer.from(`${JSON.stringify(strippedManifest, null, 2)}\n`)
+    strippedEntries.push({
+      path: "CORRESPONDING-SOURCE-MANIFEST.json",
+      bytes: strippedManifestBytes,
+      mode: 0o644,
     })
-    const sourceArchivePath = join(sourcesDir, builtSource.receipt.archiveFilename)
-    const tamperedSource = Buffer.from(builtSource.archiveBytes)
-    const lastIndex = tamperedSource.byteLength - 1
-    tamperedSource[lastIndex] = (tamperedSource[lastIndex]! ^ 0xff) & 0xff
-    writeFileSync(sourceArchivePath, tamperedSource)
+    for (const [entryPath, payload] of parsedSource.files) {
+      if (entryPath === "CORRESPONDING-SOURCE-MANIFEST.json" || entryPath === runtimeDepPath) {
+        continue
+      }
+      strippedEntries.push({ path: entryPath, bytes: payload, mode: 0o644 })
+    }
+    const missingDepArchive = createDeterministicTarGz(strippedEntries)
+    const missingDepSha = sha256Hex(missingDepArchive)
+    const missingDepFilename = `awk-source-${missingDepSha}.tar.gz`
+    const missingDepReceiptJson = `${JSON.stringify(
+      {
+        ...builtSource.receipt,
+        archiveFilename: missingDepFilename,
+        archiveBytes: missingDepArchive.byteLength,
+        archiveSha256: missingDepSha,
+        manifestSha256: sha256Hex(strippedManifestBytes),
+        includedPaths: strippedManifest.files.map((entry) => entry.path),
+      },
+      null,
+      2,
+    )}\n`
+    rmSync(join(sourcesDir, builtSource.receipt.archiveFilename))
+    writeFileSync(join(sourcesDir, missingDepFilename), missingDepArchive)
+    writeFileSync(join(evidenceDir, "source-receipt.json"), missingDepReceiptJson)
+    const missingDepManifestSha = writeBundleManifest("200", "3", {
+      receiptText: missingDepReceiptJson,
+      sourceFilename: missingDepFilename,
+      sourceBytes: missingDepArchive,
+    })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: missingDepManifestSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
     assert.throws(
       () =>
         assembleProgramRelease({
@@ -649,11 +969,86 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           operation: RELEASE_OPERATIONS.dryRun,
           bundlesDir,
           browsersDir: browsersDir2,
-          outDir: join(scratch, "out-tampered-source"),
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-missing-dep"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /Source archive sha256 mismatch/,
+      /Archive missing locked runtime tarball/,
+    )
+
+    // Build an internally consistent bundle + source archive with a conflicting copyleft component!
+    rmSync(join(sourcesDir, missingDepFilename))
+    const poisonedSpdx = {
+      ...spdx,
+      components: spdx.components.map((component, idx) =>
+        idx === 0 ? { ...component, declaredSpdx: "GPL-3.0-only" } : component,
+      ),
+    }
+    const poisonedSpdxJson = `${JSON.stringify(poisonedSpdx, null, 2)}\n`
+    const poisonedSource = buildCorrespondingSourceArchive({
+      repoRoot: REPO_ROOT,
+      family: FAMILY.AWK,
+      assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.99/",
+      sourceCommit,
+      sourceTree: commitTree,
+      lock,
+      runtimeTarballBytes,
+      wafflifyArchiveBytes,
+      spdx: poisonedSpdx,
+      publicArtifacts: publicFiles.map((file) => ({
+        path: file.filename,
+        filename: file.filename,
+        bytes: file.bytes,
+        sha256: file.sha256,
+        mediaType: file.mediaType,
+      })),
+      trackedPaths,
+    })
+    const poisonedSourceReceiptJson = `${JSON.stringify(poisonedSource.receipt, null, 2)}\n`
+    writeFileSync(
+      join(sourcesDir, poisonedSource.receipt.archiveFilename),
+      poisonedSource.archiveBytes,
+    )
+    writeFileSync(join(evidenceDir, "source-receipt.json"), poisonedSourceReceiptJson)
+    writeFileSync(join(evidenceDir, "spdx.json"), poisonedSpdxJson)
+    const poisonedManifestSha = writeBundleManifest("200", "3", {
+      spdxText: poisonedSpdxJson,
+      receiptText: poisonedSourceReceiptJson,
+      sourceFilename: poisonedSource.receipt.archiveFilename,
+      sourceBytes: poisonedSource.archiveBytes,
+    })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: poisonedManifestSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-bad-spdx"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /no permitted SPDX branch/,
     )
   } finally {
     rmSync(scratch, { recursive: true, force: true })
@@ -665,9 +1060,17 @@ describe("program-release preflight, artifact selection, and deterministic assem
     expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
     assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)
     expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(11)
+    // Preflight emits expanded canonical CSV; live publish MUST accept all 11 canonical families!
+    expect(parseReleaseFamiliesSelection(CANONICAL_FAMILIES.join(","), true)).toEqual(
+      Array.from(CANONICAL_FAMILIES),
+    )
     expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
     assert.throws(
       () => parseReleaseFamiliesSelection("awk", true),
+      /Live publication requires all 11 canonical families/,
+    )
+    assert.throws(
+      () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 10).join(","), true),
       /Live publication requires all 11 canonical families/,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
@@ -690,6 +1093,25 @@ describe("program-release preflight, artifact selection, and deterministic assem
     const scratch = mkdtempSync(join(tmpdir(), "waffle-pair-receipt-check-"))
     try {
       const receiptPath = join(scratch, "pair-qualification.json")
+      const coreDir = join(scratch, "coreutils")
+      const findDir = join(scratch, "findutils")
+      mkdirSync(join(coreDir, "evidence", "pair-evidence"), { recursive: true })
+      mkdirSync(join(findDir, "evidence", "pair-evidence"), { recursive: true })
+      const echoBytes = Buffer.from("echo-raw-guest")
+      const xargsBytes = Buffer.from("xargs-raw-guest")
+      const echoSha = sha256Hex(echoBytes)
+      const xargsSha = sha256Hex(xargsBytes)
+      writeFileSync(join(coreDir, "evidence", "pair-evidence", "echo.wasm"), echoBytes)
+      writeFileSync(
+        join(coreDir, "evidence", "pair-evidence", "receipt.json"),
+        JSON.stringify({ echoGuest: { bytes: echoBytes.byteLength, sha256: echoSha } }),
+      )
+      writeFileSync(join(findDir, "evidence", "pair-evidence", "xargs.wasm"), xargsBytes)
+      writeFileSync(
+        join(findDir, "evidence", "pair-evidence", "receipt.json"),
+        JSON.stringify({ guest: { bytes: xargsBytes.byteLength, sha256: xargsSha } }),
+      )
+
       const coreSha = "1".repeat(64)
       const findSha = "2".repeat(64)
       const lockSha = "3".repeat(64)
@@ -699,23 +1121,41 @@ describe("program-release preflight, artifact selection, and deterministic assem
         sourceCommit: commitSha,
         runId: "55",
         runAttempt: "1",
-        missingPeer: "none",
+        missingPeer: PAIR_PEERS.none,
         sdkLockSha256: lockSha,
         coreutilsBundleManifestSha256: coreSha,
         findutilsBundleManifestSha256: findSha,
-        echoGuestSha256: "4".repeat(64),
-        xargsGuestSha256: "5".repeat(64),
+        echoGuestSha256: echoSha,
+        xargsGuestSha256: xargsSha,
         passed: true,
       }
       const fakeBundles = new Map([
-        [FAMILY.COREUTILS, { manifestSha256: coreSha }],
-        [FAMILY.FINDUTILS, { manifestSha256: findSha }],
+        [
+          FAMILY.COREUTILS,
+          { bundleDir: coreDir, manifest: { family: FAMILY.COREUTILS }, manifestSha256: coreSha },
+        ],
+        [
+          FAMILY.FINDUTILS,
+          { bundleDir: findDir, manifest: { family: FAMILY.FINDUTILS }, manifestSha256: findSha },
+        ],
       ]) as unknown as Parameters<typeof verifyPairQualificationReceipt>[1]
 
       writeFileSync(receiptPath, JSON.stringify(baseReceipt))
       verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha, "55", "1")
 
-      writeFileSync(receiptPath, JSON.stringify({ ...baseReceipt, missingPeer: FAMILY.FINDUTILS }))
+      writeFileSync(
+        receiptPath,
+        JSON.stringify({ ...baseReceipt, echoGuestSha256: "f".repeat(64) }),
+      )
+      assert.throws(
+        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
+        /echo\.wasm sha256 disagrees/,
+      )
+
+      writeFileSync(
+        receiptPath,
+        JSON.stringify({ ...baseReceipt, missingPeer: PAIR_PEERS.findutils }),
+      )
       assert.throws(
         () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
         /must verify both bundles/,

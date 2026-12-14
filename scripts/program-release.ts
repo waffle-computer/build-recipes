@@ -24,6 +24,7 @@ import {
 } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { acceptanceCasesForFamilies } from "../tools/family-acceptance.ts"
 import { verifyFamilyBundleDirectory, type VerifiedFamilyBundle } from "../tools/family-bundle.ts"
 import { QUALIFICATION_MODE } from "../tools/family-spec.ts"
 import {
@@ -41,6 +42,15 @@ import {
 } from "../tools/offline/upstream-archives.ts"
 import type { PackageSpdxClosure } from "../tools/program-license-closure.ts"
 import {
+  LICENSE_CATEGORY,
+  LICENSE_POLICY as SPDX_POLICY,
+  assertCategoryPermitted,
+  assertGpl2OnlyCompatible,
+  combineEffectiveSpdx,
+  evaluateSpdxExpression,
+  type LicenseCategory,
+} from "../tools/program-spdx.ts"
+import {
   verifyArchiveAgainstReceipt,
   type CorrespondingSourceReceipt,
 } from "../tools/program-source-archive.ts"
@@ -50,6 +60,7 @@ import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAMS,
+  COPYLEFT_OPT_IN_FAMILIES,
   expectedAssetBase,
   FAMILY,
   LICENSE_POLICY,
@@ -71,6 +82,7 @@ import {
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import { SDK_LOCK_CONSTANTS, type WaffleSdkLock } from "../tools/sdk-lock.ts"
+import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
   type DownloadedFamilyArtifactRecord,
@@ -102,9 +114,13 @@ export interface AssembleReleaseOptions {
   readonly githubOutputPath?: string
   readonly expectedRunId?: string
   readonly expectedRunAttempt?: string
+  readonly expectedSourceCommit?: string
+  readonly expectedSdkLockSha256?: string
+  readonly expectedReleaseTag?: string
   readonly skipTagCheckoutCheck?: boolean
   readonly sourceCommitOverride?: string
   readonly mainRef?: string
+  readonly resolveUpstreamArchives?: typeof pinnedUpstreamArchivesForFamily
 }
 
 export interface AssembledReleaseResult {
@@ -253,9 +269,17 @@ function verifyBrowserReceiptForEngine(
   assert.equal(raw.engine, engine, `browser(${engine}) engine mismatch`)
   const version = assertNonEmptyString(raw.version, `browser(${engine}).version`)
   assert.equal(raw.sdkLockSha256, sdkLockSha256, `browser(${engine}) sdkLockSha256 mismatch`)
+  const expectedCases = acceptanceCasesForFamilies(
+    bundles.map((bundle) => bundle.manifest.family),
+  ).map((entry) => entry.name)
   assert.ok(
-    Array.isArray(raw.completedCases) && raw.completedCases.length > 0,
-    `browser(${engine}) must record non-empty completedCases`,
+    Array.isArray(raw.completedCases),
+    `browser(${engine}) must record completedCases array`,
+  )
+  assert.deepEqual(
+    raw.completedCases,
+    expectedCases,
+    `browser(${engine}) completedCases disagree with selected family acceptance suite`,
   )
   verifyConsumerQualificationRecord(raw.consumerQualification, engine)
   assert.ok(Array.isArray(raw.families), `browser(${engine}) missing families array`)
@@ -337,6 +361,39 @@ function resolvePairReceiptPath(explicitPath: string | undefined, bundlesDir: st
   throw new Error("Missing required pair-qualify receipt for coreutils/findutils release")
 }
 
+function verifyBundlePairGuestSha(
+  bundle: VerifiedFamilyBundle,
+  wasmFilename: "echo.wasm" | "xargs.wasm",
+  receiptShaField: "echoGuest" | "guest",
+  expectedGuestSha256: string,
+): void {
+  const pairDir = join(bundle.bundleDir, "evidence", "pair-evidence")
+  const rawWasmPath = join(pairDir, wasmFilename)
+  const rawReceiptPath = join(pairDir, "receipt.json")
+  assertNoSymlinkPath(rawWasmPath)
+  assertNoSymlinkPath(rawReceiptPath)
+  assert.ok(existsSync(rawWasmPath), `Bundle ${bundle.manifest.family} missing ${wasmFilename}`)
+  assert.ok(
+    existsSync(rawReceiptPath),
+    `Bundle ${bundle.manifest.family} missing evidence/pair-evidence/receipt.json`,
+  )
+  const actualWasmSha = sha256Hex(readFileSync(rawWasmPath))
+  assert.equal(
+    expectedGuestSha256,
+    actualWasmSha,
+    `Pair receipt ${wasmFilename} sha256 disagrees with bundle evidence/pair-evidence/${wasmFilename}`,
+  )
+  const parsed = parseStrictJson(readFileSync(rawReceiptPath, "utf8")) as Record<
+    string,
+    { readonly sha256?: unknown } | undefined
+  >
+  assert.equal(
+    parsed[receiptShaField]?.sha256,
+    actualWasmSha,
+    `Bundle ${bundle.manifest.family} pair-evidence receipt disagrees with ${wasmFilename}`,
+  )
+}
+
 export function verifyPairQualificationReceipt(
   receiptPath: string,
   bundlesByFamily: ReadonlyMap<CanonicalFamily, VerifiedFamilyBundle>,
@@ -360,7 +417,11 @@ export function verifyPairQualificationReceipt(
   assertLowerHex64(receipt.echoGuestSha256, "pair.echoGuestSha256")
   assertLowerHex64(receipt.xargsGuestSha256, "pair.xargsGuestSha256")
   if (coreutils && findutils) {
-    assert.equal(receipt.missingPeer, "none", "Pair receipt must verify both bundles when selected")
+    assert.equal(
+      receipt.missingPeer,
+      PAIR_PEERS.none,
+      "Pair receipt must verify both bundles when selected",
+    )
     assert.equal(
       receipt.coreutilsBundleManifestSha256,
       coreutils.manifestSha256,
@@ -371,12 +432,14 @@ export function verifyPairQualificationReceipt(
       findutils.manifestSha256,
       "Pair receipt findutils manifestSha256 mismatch",
     )
+    verifyBundlePairGuestSha(coreutils, "echo.wasm", "echoGuest", receipt.echoGuestSha256)
+    verifyBundlePairGuestSha(findutils, "xargs.wasm", "guest", receipt.xargsGuestSha256)
     return
   }
   if (coreutils) {
     assert.equal(
       receipt.missingPeer,
-      FAMILY.FINDUTILS,
+      PAIR_PEERS.findutils,
       "Pair receipt missingPeer must be findutils when only coreutils is selected",
     )
     assert.equal(
@@ -389,12 +452,13 @@ export function verifyPairQualificationReceipt(
       null,
       "Pair receipt findutils manifestSha256 must be null when only coreutils is selected",
     )
+    verifyBundlePairGuestSha(coreutils, "echo.wasm", "echoGuest", receipt.echoGuestSha256)
     return
   }
   if (findutils) {
     assert.equal(
       receipt.missingPeer,
-      FAMILY.COREUTILS,
+      PAIR_PEERS.coreutils,
       "Pair receipt missingPeer must be coreutils when only findutils is selected",
     )
     assert.equal(
@@ -407,6 +471,7 @@ export function verifyPairQualificationReceipt(
       null,
       "Pair receipt coreutils manifestSha256 must be null when only findutils is selected",
     )
+    verifyBundlePairGuestSha(findutils, "xargs.wasm", "guest", receipt.xargsGuestSha256)
   }
 }
 
@@ -451,6 +516,7 @@ function assertCorrespondingSourceCoversTaggedInputs(
   family: CanonicalFamily,
   trackedBlobs: ReadonlyMap<string, string>,
   archivedFiles: ReadonlyMap<string, Buffer>,
+  resolveUpstreamArchives: typeof pinnedUpstreamArchivesForFamily,
 ): void {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
     requiredSourceInputsForFamily(family)
@@ -481,7 +547,7 @@ function assertCorrespondingSourceCoversTaggedInputs(
     )
   }
   if (!isUpstreamArchiveFamily(family)) return
-  for (const archive of pinnedUpstreamArchivesForFamily(family, repoRoot)) {
+  for (const archive of resolveUpstreamArchives(family, repoRoot)) {
     const entryPath = upstreamArchiveEntryPath(archive.sha256)
     const archived = archivedFiles.get(entryPath)
     assert.ok(archived, `Source archive for ${family} missing pinned upstream archive ${entryPath}`)
@@ -506,6 +572,7 @@ function verifyFamilySourceArchiveAsData(
   trackedBlobs: ReadonlyMap<string, string>,
   lock: WaffleSdkLock,
   spdxObj: PackageSpdxClosure,
+  resolveUpstreamArchives: typeof pinnedUpstreamArchivesForFamily,
 ): { readonly archivePath: string; readonly receipt: CorrespondingSourceReceipt } {
   const family = bundle.manifest.family
   const receiptPath = join(bundle.bundleDir, "evidence", "source-receipt.json")
@@ -553,7 +620,13 @@ function verifyFamilySourceArchiveAsData(
     expectedPublic,
     `Source archive publicArtifacts disagrees with verified bundle public files for ${family}`,
   )
-  assertCorrespondingSourceCoversTaggedInputs(repoRoot, family, trackedBlobs, archivedFiles)
+  assertCorrespondingSourceCoversTaggedInputs(
+    repoRoot,
+    family,
+    trackedBlobs,
+    archivedFiles,
+    resolveUpstreamArchives,
+  )
   return { archivePath, receipt }
 }
 
@@ -614,22 +687,99 @@ function buildReleaseFamilyEntry(
   }
 }
 
+const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
+
+function rederiveFamilyLicenseClassification(
+  bundle: VerifiedFamilyBundle,
+  spdx: PackageSpdxClosure,
+): FamilyLicenseClassification {
+  const family = bundle.manifest.family
+  const expectedPolicy = COPYLEFT_OPT_IN_SET.has(family)
+    ? SPDX_POLICY.COPYLEFT_OPT_IN
+    : SPDX_POLICY.PERMISSIVE
+  assert.equal(spdx.policy, expectedPolicy, `${family}: SPDX policy mismatch`)
+  assert.ok(spdx.components.length > 0, `${family}: SPDX closure has no components`)
+  const licenseTextMap = new Map(spdx.licenseTexts.map((entry) => [entry.path, entry.sha256]))
+  const publicDigestMap = new Map(
+    bundle.manifest.publicFiles.map((file) => [file.filename, file.sha256]),
+  )
+
+  const allBranches: string[] = []
+  let derivedCategory: LicenseCategory = LICENSE_CATEGORY.PERMISSIVE
+  for (const component of spdx.components) {
+    const evaluated = evaluateSpdxExpression(
+      component.declaredSpdx,
+      expectedPolicy,
+      `${family}:${component.name}`,
+    )
+    assert.equal(
+      component.category,
+      evaluated.category,
+      `${family}:${component.name} category disagrees with evaluated declaredSpdx`,
+    )
+    assert.equal(
+      component.effectiveSpdx,
+      evaluated.effectiveSpdx,
+      `${family}:${component.name} effectiveSpdx disagrees with evaluated declaredSpdx`,
+    )
+    assert.deepEqual(
+      Array.from(component.selectedBranches),
+      evaluated.selectedBranches,
+      `${family}:${component.name} selectedBranches disagree with evaluated declaredSpdx`,
+    )
+    assert.ok(
+      component.licenseTexts.length > 0,
+      `${family}:${component.name} missing verified license text bindings`,
+    )
+    for (const ref of component.licenseTexts) {
+      assert.equal(
+        licenseTextMap.get(ref.path),
+        ref.sha256,
+        `${family}:${component.name} license text digest disagrees with spdx.licenseTexts (${ref.path})`,
+      )
+      assert.equal(
+        publicDigestMap.get(ref.path),
+        ref.sha256,
+        `${family}:${component.name} license text digest disagrees with admitted public file (${ref.path})`,
+      )
+    }
+    if (evaluated.category === LICENSE_CATEGORY.COPYLEFT) {
+      derivedCategory = LICENSE_CATEGORY.COPYLEFT
+    }
+    allBranches.push(...evaluated.selectedBranches)
+  }
+
+  assertGpl2OnlyCompatible(spdx.components, `${family} SPDX closure`)
+  assertCategoryPermitted(derivedCategory, expectedPolicy, `${family} SPDX closure`)
+  const derivedEffective = combineEffectiveSpdx(allBranches)
+  assert.equal(
+    spdx.effectiveSpdx,
+    derivedEffective,
+    `${family}: spdx.effectiveSpdx disagrees with derived component closure`,
+  )
+  assert.equal(
+    spdx.category,
+    derivedCategory,
+    `${family}: spdx.category disagrees with derived component closure`,
+  )
+  const classificationCategory =
+    derivedCategory === LICENSE_CATEGORY.PERMISSIVE
+      ? LICENSE_POLICY.permissive
+      : LICENSE_POLICY.copyleft
+  return {
+    family,
+    category: classificationCategory,
+    expression: derivedEffective,
+  }
+}
+
 function buildLicenseGate(
   bundles: readonly VerifiedFamilyBundle[],
   spdxByFamily: ReadonlyMap<CanonicalFamily, PackageSpdxClosure>,
 ): Readonly<Record<string, unknown>> {
-  const classifications: FamilyLicenseClassification[] = bundles.map((bundle) => {
-    const spdx = spdxByFamily.get(bundle.manifest.family)!
-    const category =
-      spdx.category === LICENSE_POLICY.permissive
-        ? LICENSE_POLICY.permissive
-        : LICENSE_POLICY.copyleft
-    return {
-      family: bundle.manifest.family,
-      category,
-      expression: spdx.effectiveSpdx,
-    }
-  })
+  const classifications = bundles.map((bundle) =>
+    rederiveFamilyLicenseClassification(bundle, spdxByFamily.get(bundle.manifest.family)!),
+  )
   validateBaseLicensePolicy(classifications, BASE_FAMILIES)
   return {
     passed: true,
@@ -673,8 +823,22 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   }
 
   const { sourceCommit, version, commitTree } = resolveReleaseGitIdentity(repoRoot, options)
+  if (options.expectedSourceCommit) {
+    assert.equal(
+      sourceCommit,
+      options.expectedSourceCommit,
+      `Resolved sourceCommit ${sourceCommit} !== preflight source_commit ${options.expectedSourceCommit}`,
+    )
+  }
   const lockBytes = readFileSync(join(repoRoot, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
+  if (options.expectedSdkLockSha256) {
+    assert.equal(
+      sdkLockSha256,
+      options.expectedSdkLockSha256,
+      `Checked-out waffle-sdk.lock.json (${sdkLockSha256}) !== preflight sdk_lock_sha256 (${options.expectedSdkLockSha256})`,
+    )
+  }
   const lock: WaffleSdkLock = readCommittedSdkLock(repoRoot)
 
   if (process.env.GITHUB_ACTIONS === "true" && !options.downloadReceiptPath) {
@@ -691,6 +855,8 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     : undefined
 
   // 1. Independently verify every family bundle directory (never merging before verification).
+  const expectedReleaseTag =
+    options.expectedReleaseTag ?? (process.env.GITHUB_ACTIONS === "true" ? options.tag : undefined)
   const bundles: VerifiedFamilyBundle[] = []
   const bundlesByFamily = new Map<CanonicalFamily, VerifiedFamilyBundle>()
   const spdxByFamily = new Map<CanonicalFamily, PackageSpdxClosure>()
@@ -700,14 +866,16 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       expectedSdkLockSha256: sdkLockSha256,
       expectedWaffleHostInterface: lock.runtime.waffleHostInterface,
       expectedSourceCommit: sourceCommit,
+      ...(expectedReleaseTag ? { expectedReleaseTag } : {}),
       ...(options.expectedRunId ? { expectedRunId: options.expectedRunId } : {}),
       ...(options.expectedRunAttempt ? { expectedRunAttempt: options.expectedRunAttempt } : {}),
+      requireColdBuild: true,
       allowPartialSkipBuild: false,
     })
-    assert.notEqual(
+    assert.equal(
       bundle.manifest.qualificationMode,
-      QUALIFICATION_MODE.PARTIAL_SKIP_BUILD,
-      `Refusing partial --skip-build bundle for ${family}`,
+      QUALIFICATION_MODE.FULL,
+      `Release assembly requires cold full build for ${family} (got ${bundle.manifest.qualificationMode})`,
     )
     const spdxObj = parseStrictJson(
       readFileSync(join(bundle.bundleDir, "evidence", "spdx.json"), "utf8"),
@@ -746,6 +914,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   }
 
   // 4. Verify corresponding-source archives strictly AS DATA against tagged Git tree and lock.
+  const resolveUpstreamArchives = options.resolveUpstreamArchives ?? pinnedUpstreamArchivesForFamily
   const trackedBlobs = listTrackedBlobsAtCommit(repoRoot, sourceCommit)
   const releaseFamilies: ReleaseFamily[] = []
   const sourceArchivePaths: { readonly filename: string; readonly fullPath: string }[] = []
@@ -766,6 +935,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       trackedBlobs,
       lock,
       spdxObj,
+      resolveUpstreamArchives,
     )
     sourceArchivePaths.push({
       filename: verifiedSource.receipt.archiveFilename,
@@ -881,6 +1051,8 @@ function parseAssembleCliArgs(argv: readonly string[]): AssembleReleaseOptions {
   let downloadReceiptPath: string | undefined
   let outDir: string | undefined
   let githubOutputPath: string | undefined
+  let expectedSourceCommit: string | undefined
+  let expectedSdkLockSha256: string | undefined
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
@@ -899,6 +1071,8 @@ function parseAssembleCliArgs(argv: readonly string[]): AssembleReleaseOptions {
     else if (arg === "--download-receipt") downloadReceiptPath = argv[++i]
     else if (arg === "--out-dir") outDir = argv[++i]
     else if (arg === "--github-output") githubOutputPath = argv[++i]
+    else if (arg === "--expected-source-commit") expectedSourceCommit = argv[++i]
+    else if (arg === "--expected-sdk-lock-sha256") expectedSdkLockSha256 = argv[++i]
     else throw new Error(`Unknown argument: ${arg}`)
   }
 
@@ -916,6 +1090,12 @@ function parseAssembleCliArgs(argv: readonly string[]): AssembleReleaseOptions {
     downloadReceiptPath: downloadReceiptPath ? resolve(downloadReceiptPath) : undefined,
     outDir: resolve(outDir),
     githubOutputPath: githubOutputPath ? resolve(githubOutputPath) : undefined,
+    expectedSourceCommit: expectedSourceCommit
+      ? assertLowerHex40(expectedSourceCommit, "--expected-source-commit")
+      : undefined,
+    expectedSdkLockSha256: expectedSdkLockSha256
+      ? assertLowerHex64(expectedSdkLockSha256, "--expected-sdk-lock-sha256")
+      : undefined,
     expectedRunId: process.env.GITHUB_RUN_ID,
     expectedRunAttempt: process.env.GITHUB_RUN_ATTEMPT,
   }

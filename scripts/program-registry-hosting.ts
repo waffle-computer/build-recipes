@@ -139,6 +139,7 @@ class Hosting {
       name: registry.bucket,
       storageClass: "Standard",
     })
+    this.changed = true
   }
 
   async domain(): Promise<void> {
@@ -150,9 +151,11 @@ class Hosting {
     if (!this.differs(`custom domain ${registry.host} is missing or differs`)) return
     if (current) {
       await this.api.call("PUT", `${path}/${registry.host}`, wanted)
+      this.changed = true
       return
     }
     await this.api.call("POST", path, { domain: registry.host, zoneId: this.zone, ...wanted })
+    this.changed = true
   }
 
   async cors(): Promise<void> {
@@ -161,8 +164,8 @@ class Hosting {
     const wanted = bucketCors.map((rule) => structuredClone(rule))
     if (isDeepStrictEqual(current?.rules ?? [], wanted)) return
     if (!this.differs("bucket CORS differs")) return
-    this.changed = true
     await this.api.call("PUT", path, { rules: wanted })
+    this.changed = true
   }
 
   async route(): Promise<void> {
@@ -177,6 +180,7 @@ class Hosting {
     if (current) return
     if (!this.differs(`script-less route ${pattern} is missing`)) return
     await this.api.call("POST", path, { pattern })
+    this.changed = true
   }
 
   async rules(phase: RulePhase, created = false): Promise<void> {
@@ -189,12 +193,15 @@ class Hosting {
     const declared = zoneRules[phase]
     if (rulesMatch(stored, declared)) return
     if (!this.differs(`${phase} rules differ or are not last`)) return
-    this.changed = true
     if (!entry) {
       assert.ok(!created, `${phase} entrypoint is still missing after creation`)
       const ruleset = { name: `zone ${phase}`, kind: "zone", phase, rules: declared }
       const made = await this.api.attempt("POST", `/zones/${this.zone}/rulesets`, ruleset)
-      if (!made) await this.rules(phase, true)
+      if (!made) {
+        await this.rules(phase, true)
+        return
+      }
+      this.changed = true
       return
     }
     const rules = `/zones/${this.zone}/rulesets/${entry.id}/rules`
@@ -202,6 +209,7 @@ class Hosting {
       await this.api.call("DELETE", `${rules}/${rule.id}`)
     }
     for (const rule of declared) await this.api.call("POST", rules, rule)
+    this.changed = true
   }
 
   async purge(): Promise<void> {

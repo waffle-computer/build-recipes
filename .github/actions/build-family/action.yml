@@ -28,6 +28,10 @@ inputs:
     description: Whether to restore/save exact staged family snapshot cache (false for cold release builds).
     required: false
     default: "true"
+  release-tag:
+    description: Optional annotated release tag bound into emitted family bundle metadata.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -189,6 +193,8 @@ runs:
       env:
         FAMILY: ${{ inputs.family }}
         USE_STAGED_CACHE: ${{ inputs.use-staged-cache }}
+        WAFFLE_PROOF_COMMIT: ${{ inputs.source-sha }}
+        WAFFLE_RELEASE_TAG: ${{ inputs.release-tag }}
         WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
       run: |
         set -euo pipefail

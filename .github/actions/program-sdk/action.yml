@@ -14,8 +14,12 @@ runs:
         path: ${{ inputs.cache-dir }}/archives
         key: waffle-sdk-archives-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('waffle-sdk.lock.json') }}
 
-    - name: Verify runtime tarball and extract pinned Wafflify CLI into private temp dir
+    - name: Download digest-checked SDK archives into cache
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
-      run: bun scripts/resolve-wafflify-cli.ts --cache-dir "${{ inputs.cache-dir }}" --out-dir "${{ runner.temp }}/waffle-wafflify-bin" --github-env "$GITHUB_ENV"
+      run: bun scripts/resolve-wafflify-cli.ts --download-only --cache-dir "${{ inputs.cache-dir }}"
+
+    - name: Verify runtime tarball and extract pinned Wafflify CLI into private temp dir
+      shell: bash
+      run: bun scripts/resolve-wafflify-cli.ts --offline --cache-dir "${{ inputs.cache-dir }}" --out-dir "${{ runner.temp }}/waffle-wafflify-bin" --github-env "$GITHUB_ENV"

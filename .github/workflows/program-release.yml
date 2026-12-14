@@ -48,19 +48,19 @@ jobs:
       missing_pair_peer: ${{ steps.preflight.outputs.missing_pair_peer }}
       browser: ${{ steps.preflight.outputs.browser }}
     steps:
-      - name: Checkout annotated release tag
+      - name: Checkout dispatch revision on main
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch main branch and dispatch workflow commit
+      - name: Fetch main branch and target annotated tag
         env:
-          WORKFLOW_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "$WORKFLOW_SHA"
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
 
       - name: Setup tools
         uses: ./.github/actions/setup-tools
@@ -81,6 +81,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_WORKFLOW_SHA: ${{ github.sha }}
+          WORKFLOW_REF: ${{ github.ref }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_FAMILIES: ${{ inputs.families }}
           RELEASE_PUBLISH: ${{ inputs.publish }}
@@ -91,6 +92,8 @@ jobs:
             --families "$RELEASE_FAMILIES" \
             --publish "$RELEASE_PUBLISH" \
             --workflow-sha "$GITHUB_WORKFLOW_SHA" \
+            --workflow-ref "$WORKFLOW_REF" \
+            --require-dispatch-checkout \
             --github-output "$GITHUB_OUTPUT" \
             --output "$RUNNER_TEMP/preflight-plan.json"
 
@@ -121,6 +124,7 @@ jobs:
           python-driver-url: ${{ env.PYTHON_DRIVER_URL }}
           python-driver-sha256: ${{ env.PYTHON_DRIVER_SHA256 }}
           source-sha: ${{ needs.preflight.outputs.source_commit }}
+          release-tag: ${{ needs.preflight.outputs.tag }}
           use-staged-cache: "false"
 
   browser-qualify:
@@ -172,7 +176,7 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
           FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
-          GITHUB_SHA: ${{ needs.preflight.outputs.source_commit }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
         run: |
           set -euo pipefail
           bun scripts/qualify-browser.ts \
@@ -180,6 +184,7 @@ jobs:
             --bundles-dir "$RUNNER_TEMP/family-bundles" \
             --download-receipt "$RUNNER_TEMP/family-bundles/download-receipt.json" \
             --families "$FAMILIES_CSV" \
+            --source-commit "$SOURCE_COMMIT" \
             --output "$RUNNER_TEMP/browser-$ENGINE.json"
 
       - name: Upload browser qualification receipt
@@ -279,7 +284,7 @@ jobs:
       - name: Run echo and xargs pair qualification
         env:
           MISSING_PAIR_PEER: ${{ needs.preflight.outputs.missing_pair_peer }}
-          GITHUB_SHA: ${{ needs.preflight.outputs.source_commit }}
+          WAFFLE_PROOF_COMMIT: ${{ needs.preflight.outputs.source_commit }}
         run: |
           set -euo pipefail
           bun scripts/pair-qualify.ts \
@@ -315,17 +320,19 @@ jobs:
       catalog_sha256: ${{ steps.assemble.outputs.catalog_sha256 }}
       assembled_artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
-      - name: Checkout annotated release tag
+      - name: Checkout frozen release commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: refs/tags/${{ needs.preflight.outputs.tag }}
+          ref: ${{ needs.preflight.outputs.source_commit }}
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch main branch for tag ancestry verification
+      - name: Fetch main branch and annotated tag for ancestry verification
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
 
       - name: Setup tools
         uses: ./.github/actions/setup-tools
@@ -353,6 +360,8 @@ jobs:
         id: assemble
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
+          SDK_LOCK_SHA256: ${{ needs.preflight.outputs.sdk_lock_sha256 }}
           FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
           RELEASE_PUBLISH: ${{ needs.preflight.outputs.publish }}
           HAS_PAIR_QUALIFY: ${{ needs.preflight.outputs.has_pair_qualify }}
@@ -368,6 +377,8 @@ jobs:
           fi
           bun scripts/program-release.ts \
             --tag "$RELEASE_TAG" \
+            --expected-source-commit "$SOURCE_COMMIT" \
+            --expected-sdk-lock-sha256 "$SDK_LOCK_SHA256" \
             --families "$FAMILIES_CSV" \
             --operation "$operation" \
             --bundles-dir "$RUNNER_TEMP/release-inputs/bundles" \

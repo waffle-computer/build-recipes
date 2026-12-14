@@ -480,6 +480,51 @@ export function buildCorrespondingSourceArchive(
   return { archiveBytes, receipt, manifestJson }
 }
 
+function verifyLockedArchiveDependencies(
+  files: ReadonlyMap<string, Buffer>,
+  lock: WaffleSdkLock,
+): {
+  readonly runtimeTgz: Buffer
+  readonly wafflifyTgz: Buffer
+  readonly runtimeFiles: Map<string, Buffer>
+} {
+  const runtimeDepPath = `deps/runtime-${lock.runtime.version}.tgz`
+  const wafflifyDepPath = `deps/${lock.wafflify.filename}`
+  const runtimeTgz = files.get(runtimeDepPath)
+  const wafflifyTgz = files.get(wafflifyDepPath)
+  assert.ok(runtimeTgz, `Archive missing locked runtime tarball ${runtimeDepPath}`)
+  assert.ok(wafflifyTgz, `Archive missing locked wafflify archive ${wafflifyDepPath}`)
+  assert.equal(runtimeTgz.byteLength, lock.runtime.bytes, "Archived runtime byte length mismatch")
+  assert.equal(sha256Hex(runtimeTgz), lock.runtime.sha256, "Archived runtime sha256 mismatch")
+  assert.equal(
+    wafflifyTgz.byteLength,
+    lock.wafflify.bytes,
+    "Archived wafflify byte length mismatch",
+  )
+  assert.equal(sha256Hex(wafflifyTgz), lock.wafflify.sha256, "Archived wafflify sha256 mismatch")
+
+  const runtimeFiles = extractNpmTarGzFiles(runtimeTgz)
+  const runtimePkgBytes = runtimeFiles.get("package.json")
+  assert.ok(runtimePkgBytes, "Archived runtime tarball missing package/package.json")
+  const runtimePkg = JSON.parse(runtimePkgBytes.toString("utf8")) as {
+    readonly gitHead?: string
+    readonly version?: string
+    readonly waffleHostInterface?: number
+  }
+  assert.equal(runtimePkg.version, lock.runtime.version, "Archived runtime version mismatch")
+  assert.equal(
+    runtimePkg.gitHead,
+    lock.runtime.kernelCommit,
+    "Archived runtime gitHead must match kernelCommit, not recipes commit",
+  )
+  assert.equal(
+    runtimePkg.waffleHostInterface,
+    lock.runtime.waffleHostInterface,
+    "Archived runtime waffleHostInterface mismatch",
+  )
+  return { runtimeTgz, wafflifyTgz, runtimeFiles }
+}
+
 export function verifyArchiveAgainstReceipt(
   archiveBytes: Uint8Array,
   receipt: CorrespondingSourceReceipt,
@@ -487,6 +532,8 @@ export function verifyArchiveAgainstReceipt(
 ): {
   readonly files: ReadonlyMap<string, Buffer>
   readonly manifest: CorrespondingSourceManifest
+  readonly runtimeFiles: Map<string, Buffer>
+  readonly wafflifyTgz: Buffer
 } {
   assert.equal(
     receipt.schema,
@@ -568,7 +615,8 @@ export function verifyArchiveAgainstReceipt(
     assert.equal(content.byteLength, record.bytes, `File length mismatch for ${record.path}`)
     assert.equal(sha256Hex(content), record.sha256, `File sha256 mismatch for ${record.path}`)
   }
-  return { files: parsed.files, manifest }
+  const { runtimeFiles, wafflifyTgz } = verifyLockedArchiveDependencies(parsed.files, lock)
+  return { files: parsed.files, manifest, runtimeFiles, wafflifyTgz }
 }
 
 function defaultVerifyLibcPin(
@@ -664,7 +712,7 @@ function hydrateVerifiedSysroots(
 export function prepareExtractedOfflineBuild(
   options: PrepareOfflineBuildOptions,
 ): HydratedOfflineBuild {
-  const { files, manifest } = verifyArchiveAgainstReceipt(
+  const { files, manifest, runtimeFiles } = verifyArchiveAgainstReceipt(
     options.archiveBytes,
     options.receipt,
     options.lock,
@@ -679,47 +727,7 @@ export function prepareExtractedOfflineBuild(
     )
   }
 
-  const runtimeDepPath = `deps/runtime-${options.lock.runtime.version}.tgz`
   const wafflifyDepPath = `deps/${options.lock.wafflify.filename}`
-  const runtimeTgz = files.get(runtimeDepPath)
-  const wafflifyTgz = files.get(wafflifyDepPath)
-  assert.ok(runtimeTgz, `Archive missing locked runtime tarball ${runtimeDepPath}`)
-  assert.ok(wafflifyTgz, `Archive missing locked wafflify archive ${wafflifyDepPath}`)
-  assert.equal(
-    sha256Hex(runtimeTgz),
-    options.lock.runtime.sha256,
-    "Archived runtime sha256 mismatch",
-  )
-  assert.equal(
-    sha256Hex(wafflifyTgz),
-    options.lock.wafflify.sha256,
-    "Archived wafflify sha256 mismatch",
-  )
-
-  const runtimeFiles = extractNpmTarGzFiles(runtimeTgz)
-  const runtimePkgBytes = runtimeFiles.get("package.json")
-  assert.ok(runtimePkgBytes, "Archived runtime tarball missing package/package.json")
-  const runtimePkg = JSON.parse(runtimePkgBytes.toString("utf8")) as {
-    readonly gitHead?: string
-    readonly version?: string
-    readonly waffleHostInterface?: number
-  }
-  assert.equal(
-    runtimePkg.version,
-    options.lock.runtime.version,
-    "Archived runtime version mismatch",
-  )
-  assert.equal(
-    runtimePkg.gitHead,
-    options.lock.runtime.kernelCommit,
-    "Archived runtime gitHead must match kernelCommit, not recipes commit",
-  )
-  assert.equal(
-    runtimePkg.waffleHostInterface,
-    options.lock.runtime.waffleHostInterface,
-    "Archived runtime waffleHostInterface mismatch",
-  )
-
   const libcPinBytes = runtimeFiles.get("scripts/wasi-libc.json")
   assert.ok(libcPinBytes, "Archived runtime tarball missing scripts/wasi-libc.json")
   const libcPin = parseWasiLibcPin(libcPinBytes)

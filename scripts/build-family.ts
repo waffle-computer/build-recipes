@@ -29,6 +29,7 @@ import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact
 import {
   FAMILY_BUNDLE_SCHEMA,
   verifyFamilyBundleDirectory,
+  type FamilyBundleEvidenceFile,
   type FamilyBundleGateResult,
   type FamilyBundleManifest,
   type FamilyBundleProgramRecord,
@@ -1241,6 +1242,54 @@ function populateFamilyStagedCache(family: OnboardedFamily, cacheDir: string): v
   populateProgramSnapshot(family as StagedProgramFamily, cacheDir)
 }
 
+function collectSubtreeEvidenceFiles(
+  stagingDir: string,
+  subdir: "evidence" | "sources",
+  results: FamilyBundleEvidenceFile[],
+): void {
+  const absRoot = join(stagingDir, subdir)
+  if (!existsSync(absRoot)) return
+  const stack: string[] = [subdir]
+  while (stack.length > 0) {
+    const current = stack.pop()!
+    for (const entry of readdirSync(join(stagingDir, current), { withFileTypes: true })) {
+      const rel = `${current}/${entry.name}`
+      if (entry.isDirectory()) {
+        stack.push(rel)
+        continue
+      }
+      if (rel === "evidence/manifest.json") continue
+      const bytes = readFileSync(join(stagingDir, rel))
+      results.push({ path: rel, bytes: bytes.byteLength, sha256: sha256Hex(bytes) })
+    }
+  }
+}
+
+function collectEvidenceInventory(stagingDir: string): FamilyBundleEvidenceFile[] {
+  const results: FamilyBundleEvidenceFile[] = []
+  collectSubtreeEvidenceFiles(stagingDir, "evidence", results)
+  collectSubtreeEvidenceFiles(stagingDir, "sources", results)
+  return results.toSorted((left, right) => left.path.localeCompare(right.path))
+}
+
+function resolveReleaseMetadata(): {
+  readonly sourceCommit: string
+  readonly releaseTag?: string
+} {
+  const sourceCommit = gitRevParse("HEAD")
+  const proofCommit = process.env.WAFFLE_PROOF_COMMIT?.trim()
+  if (proofCommit) {
+    assert.equal(
+      sourceCommit,
+      proofCommit,
+      `Checked-out HEAD ${sourceCommit} !== WAFFLE_PROOF_COMMIT ${proofCommit}`,
+    )
+  }
+  const rawTag = process.env.WAFFLE_RELEASE_TAG?.trim()
+  const releaseTag = rawTag && rawTag.length > 0 ? rawTag : undefined
+  return { sourceCommit, releaseTag }
+}
+
 function emitPairEvidenceIfApplicable(family: OnboardedFamily, evidenceDir: string): void {
   const pairDir = join(evidenceDir, "pair-evidence")
   if (family === FAMILY.FINDUTILS) {
@@ -1426,13 +1475,16 @@ async function main(): Promise<void> {
     } else if (restoredFromStagedCache) {
       qualificationMode = QUALIFICATION_MODE.STAGED_CACHE_RESTORE
     }
+    const { sourceCommit, releaseTag } = resolveReleaseMetadata()
+    const evidenceFiles = collectEvidenceInventory(stagingDir)
     const manifest: FamilyBundleManifest = {
       schema: FAMILY_BUNDLE_SCHEMA,
       qualificationMode,
       family: args.family as CanonicalFamily,
       sourceDirectory: `packages/${args.family}`,
-      sourceCommit: gitRevParse("HEAD"),
+      sourceCommit,
       sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
+      ...(releaseTag ? { releaseTag } : {}),
       runId: process.env.GITHUB_RUN_ID ?? "local",
       runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? "1",
       waffleHostInterface: lock.runtime.waffleHostInterface,
@@ -1441,6 +1493,7 @@ async function main(): Promise<void> {
       publicFiles: publicFiles.toSorted((left, right) =>
         left.filename.localeCompare(right.filename),
       ),
+      evidenceFiles,
       spdxSha256,
       gates,
       ...(args.family === FAMILY.PYTHON && admitted.pythonDescriptor
@@ -1459,6 +1512,7 @@ async function main(): Promise<void> {
       repoRoot: REPO_ROOT,
       expectedSdkLockSha256: sdkLockSha256,
       expectedWaffleHostInterface: lock.runtime.waffleHostInterface,
+      ...(releaseTag ? { expectedReleaseTag: releaseTag } : {}),
       allowPartialSkipBuild: args.skipBuild,
     })
     publishStagedBundleDirectory(stagingDir, targetBundleDir)

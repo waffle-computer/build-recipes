@@ -51,16 +51,20 @@ const MANIFEST_KEYS = [
   "sourceDirectory",
   "sourceCommit",
   "sourceTree",
+  "releaseTag",
   "runId",
   "runAttempt",
   "waffleHostInterface",
   "sdkLockSha256",
   "programs",
   "publicFiles",
+  "evidenceFiles",
   "spdxSha256",
   "gates",
   "python",
 ] as const
+const EVIDENCE_FILE_KEYS = ["path", "bytes", "sha256"] as const
+const ALLOWED_TOP_LEVEL_DIRS = new Set(["public", "evidence", "sources"])
 const PROGRAM_KEYS = [
   "id",
   "target",
@@ -104,6 +108,12 @@ export interface FamilyBundleGateResult {
   readonly passed: boolean
 }
 
+export interface FamilyBundleEvidenceFile {
+  readonly path: string
+  readonly bytes: number
+  readonly sha256: string
+}
+
 export interface FamilyBundleManifest {
   readonly schema: typeof FAMILY_BUNDLE_SCHEMA
   readonly qualificationMode: QualificationMode
@@ -111,12 +121,14 @@ export interface FamilyBundleManifest {
   readonly sourceDirectory: string
   readonly sourceCommit: string
   readonly sourceTree: string
+  readonly releaseTag?: string
   readonly runId: string
   readonly runAttempt: string
   readonly waffleHostInterface: number
   readonly sdkLockSha256: string
   readonly programs: readonly FamilyBundleProgramRecord[]
   readonly publicFiles: readonly FamilyBundlePublicFile[]
+  readonly evidenceFiles?: readonly FamilyBundleEvidenceFile[]
   readonly spdxSha256: string
   readonly gates: readonly FamilyBundleGateResult[]
   readonly python?: PythonReleaseBinding
@@ -129,6 +141,8 @@ export interface VerifyFamilyBundleOptions {
   readonly expectedRunId?: string
   readonly expectedRunAttempt?: string
   readonly expectedSourceCommit?: string
+  readonly expectedReleaseTag?: string
+  readonly requireColdBuild?: boolean
   readonly allowPartialSkipBuild?: boolean
 }
 
@@ -230,6 +244,22 @@ function parseGateResult(value: unknown, index: number): FamilyBundleGateResult 
   return { name, passed: obj.passed as boolean }
 }
 
+function parseEvidenceFileRecord(value: unknown, index: number): FamilyBundleEvidenceFile {
+  const obj = assertPlainObject(value, `manifest.evidenceFiles[${index}]`, EVIDENCE_FILE_KEYS)
+  const relPath = assertNonEmptyString(obj.path, `manifest.evidenceFiles[${index}].path`)
+  assert.ok(
+    relPath.startsWith("evidence/") || relPath.startsWith("sources/"),
+    `manifest.evidenceFiles[${index}].path must be under evidence/ or sources/: ${relPath}`,
+  )
+  assert.notEqual(relPath, "evidence/manifest.json", "manifest.evidenceFiles must not list itself")
+  assertCanonicalLogicalPath(relPath)
+  return {
+    path: relPath,
+    bytes: assertPositiveSafeInt(obj.bytes, `manifest.evidenceFiles[${index}].bytes`),
+    sha256: assertLowerHex64(obj.sha256, `manifest.evidenceFiles[${index}].sha256`),
+  }
+}
+
 function parseBundleManifest(
   rawText: string,
   expectedFamily: CanonicalFamily,
@@ -256,6 +286,10 @@ function parseBundleManifest(
   assert.equal(parsed.sourceDirectory, `packages/${expectedFamily}`)
   const sourceCommit = assertLowerHex40(parsed.sourceCommit, "manifest.sourceCommit")
   const sourceTree = assertLowerHex40(parsed.sourceTree, "manifest.sourceTree")
+  const releaseTag =
+    parsed.releaseTag === undefined
+      ? undefined
+      : assertNonEmptyString(parsed.releaseTag, "manifest.releaseTag")
   const runId = assertNonEmptyString(parsed.runId, "manifest.runId")
   const runAttempt = assertNonEmptyString(parsed.runAttempt, "manifest.runAttempt")
   const waffleHostInterface = assertPositiveSafeInt(
@@ -267,6 +301,13 @@ function parseBundleManifest(
   assert.ok(Array.isArray(parsed.programs), "manifest.programs must be an array")
   assert.ok(Array.isArray(parsed.publicFiles), "manifest.publicFiles must be an array")
   assert.ok(Array.isArray(parsed.gates), "manifest.gates must be an array")
+  const evidenceFiles =
+    parsed.evidenceFiles === undefined
+      ? undefined
+      : (() => {
+          assert.ok(Array.isArray(parsed.evidenceFiles), "manifest.evidenceFiles must be an array")
+          return parsed.evidenceFiles.map(parseEvidenceFileRecord)
+        })()
   let pythonBinding: PythonReleaseBinding | undefined
   if (expectedFamily === "python") {
     const rawPython = assertPlainObject(parsed.python, "manifest.python", [
@@ -294,12 +335,14 @@ function parseBundleManifest(
     sourceDirectory: `packages/${expectedFamily}`,
     sourceCommit,
     sourceTree,
+    ...(releaseTag !== undefined ? { releaseTag } : {}),
     runId,
     runAttempt,
     waffleHostInterface,
     sdkLockSha256,
     programs: parsed.programs.map(parseProgramRecord),
     publicFiles: parsed.publicFiles.map(parsePublicFileRecord),
+    ...(evidenceFiles !== undefined ? { evidenceFiles } : {}),
     spdxSha256,
     gates: parsed.gates.map(parseGateResult),
     ...(pythonBinding ? { python: pythonBinding } : {}),
@@ -310,12 +353,26 @@ function verifyExpectedBindings(
   manifest: FamilyBundleManifest,
   options: VerifyFamilyBundleOptions,
 ): void {
+  if (options.requireColdBuild) {
+    assert.equal(
+      manifest.qualificationMode,
+      QUALIFICATION_MODE.FULL,
+      `Bundle ${manifest.family} must be built cold ("full"), got "${manifest.qualificationMode}"`,
+    )
+  }
   const isFullQualification =
     manifest.qualificationMode === QUALIFICATION_MODE.FULL ||
     manifest.qualificationMode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE
   if (!isFullQualification && !options.allowPartialSkipBuild) {
     throw new Error(
       `Bundle ${manifest.family} was emitted in "${manifest.qualificationMode}" mode and is not a full qualification bundle`,
+    )
+  }
+  if (options.expectedReleaseTag !== undefined) {
+    assert.equal(
+      manifest.releaseTag,
+      options.expectedReleaseTag,
+      `Bundle ${manifest.family} releaseTag "${String(manifest.releaseTag)}" !== expected "${options.expectedReleaseTag}"`,
     )
   }
   if (options.expectedSdkLockSha256 !== undefined) {
@@ -654,6 +711,74 @@ function verifyProgramEntries(
   }
 }
 
+function collectBundleSubtreeFiles(bundleDir: string, subdir: string): string[] {
+  const root = join(bundleDir, subdir)
+  if (!existsSync(root)) return []
+  const collected: string[] = []
+  const stack: string[] = [subdir]
+  while (stack.length > 0) {
+    const current = stack.pop()!
+    const absCurrent = join(bundleDir, current)
+    assertNoSymlinkPath(absCurrent)
+    for (const entry of readdirSync(absCurrent, { withFileTypes: true })) {
+      assert.ok(!entry.isSymbolicLink(), `Bundle contains symlink: ${current}/${entry.name}`)
+      const rel = `${current}/${entry.name}`
+      if (entry.isDirectory()) {
+        stack.push(rel)
+        continue
+      }
+      assert.ok(entry.isFile(), `Bundle contains non-regular file: ${rel}`)
+      collected.push(rel)
+    }
+  }
+  return collected.toSorted()
+}
+
+function verifyBundleEvidenceInventory(
+  bundleDir: string,
+  manifest: FamilyBundleManifest,
+  requireEvidenceInventory: boolean,
+): void {
+  for (const entry of readdirSync(bundleDir, { withFileTypes: true })) {
+    assert.ok(!entry.isSymbolicLink(), `Bundle root contains symlink: ${entry.name}`)
+    assert.ok(
+      entry.isDirectory() && ALLOWED_TOP_LEVEL_DIRS.has(entry.name),
+      `Unexpected bundle root entry for ${manifest.family}: ${entry.name}`,
+    )
+  }
+  if (!manifest.evidenceFiles) {
+    assert.ok(
+      !requireEvidenceInventory,
+      `Bundle ${manifest.family} missing required manifest.evidenceFiles inventory`,
+    )
+    return
+  }
+  const actualPaths = collectBundleSubtreeFiles(bundleDir, "evidence")
+    .filter((rel) => rel !== "evidence/manifest.json")
+    .concat(collectBundleSubtreeFiles(bundleDir, "sources"))
+    .toSorted()
+  const expectedByPath = new Map<string, FamilyBundleEvidenceFile>()
+  for (const entry of manifest.evidenceFiles) {
+    assert.ok(
+      !expectedByPath.has(entry.path),
+      `Duplicate manifest.evidenceFiles entry for ${manifest.family}: ${entry.path}`,
+    )
+    expectedByPath.set(entry.path, entry)
+  }
+  const expectedPaths = Array.from(expectedByPath.keys()).toSorted()
+  assert.deepEqual(
+    actualPaths,
+    expectedPaths,
+    `Bundle ${manifest.family} evidence/sources inventory disagrees with manifest.evidenceFiles`,
+  )
+  for (const relPath of expectedPaths) {
+    const expected = expectedByPath.get(relPath)!
+    const bytes = assertRegularNonEmptyFile(join(bundleDir, relPath), `Bundle evidence ${relPath}`)
+    assert.equal(bytes.byteLength, expected.bytes, `Evidence size mismatch: ${relPath}`)
+    assert.equal(sha256Hex(bytes), expected.sha256, `Evidence sha256 mismatch: ${relPath}`)
+  }
+}
+
 export function verifyFamilyBundleDirectory(
   bundleDirectory: string,
   expectedFamily: CanonicalFamily,
@@ -682,6 +807,7 @@ export function verifyFamilyBundleDirectory(
   const publicByName = verifyPublicFiles(publicDir, manifest)
   verifySpdxClosureBindings(spdxBytes, expectedFamily, publicByName, repoRoot)
   verifyProgramEntries(publicDir, manifest, publicByName, repoRoot)
+  verifyBundleEvidenceInventory(bundleDir, manifest, normalizedOptions.requireColdBuild === true)
 
   return {
     bundleDir,

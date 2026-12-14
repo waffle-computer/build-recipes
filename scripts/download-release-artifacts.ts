@@ -110,20 +110,20 @@ function selectExactSingleArtifact(
   return chosen
 }
 
-function assertNoUnexpectedAttemptArtifacts(
+const RELEASE_ARTIFACT_PREFIXES = ["family-", "browser-", "pair-", "assembled-"] as const
+
+function assertNoUnexpectedReleaseArtifacts(
   allArtifacts: readonly GitHubArtifact[],
   expectedNames: ReadonlySet<string>,
   runId: string,
   runAttempt: string,
 ): void {
-  const attemptSuffix = `-${runId}-${runAttempt}`
-  const scopedPrefixes = ["family-", "browser-", "pair-", "assembled-"]
   for (const artifact of allArtifacts) {
-    if (!artifact.name.endsWith(attemptSuffix)) continue
-    if (!scopedPrefixes.some((prefix) => artifact.name.startsWith(prefix))) continue
+    if (!RELEASE_ARTIFACT_PREFIXES.some((prefix) => artifact.name.startsWith(prefix))) continue
     assert.ok(
       expectedNames.has(artifact.name),
-      `Unexpected same-attempt artifact "${artifact.name}" (${artifact.id}) in run ${runId} attempt ${runAttempt}`,
+      `Unexpected release artifact "${artifact.name}" (${artifact.id}) in run ${runId} attempt ${runAttempt}. ` +
+        "Trigger a fresh workflow_dispatch instead of re-running jobs in an existing run.",
     )
   }
 }
@@ -179,7 +179,7 @@ export function selectAssembleArtifacts(
     ),
     ...(pair ? [pair.name] : []),
   ])
-  assertNoUnexpectedAttemptArtifacts(allArtifacts, expectedNames, options.runId, options.runAttempt)
+  assertNoUnexpectedReleaseArtifacts(allArtifacts, expectedNames, options.runId, options.runAttempt)
   return { families: selectedFamilies, browsers: selectedBrowsers, ...(pair ? { pair } : {}) }
 }
 
@@ -204,6 +204,14 @@ export function selectAssembledArtifactForPublish(
     chosen.id,
     options.artifactId,
     `Assembled artifact ID ${chosen.id} disagrees with expected ${options.artifactId}`,
+  )
+  const extraAssembled = allArtifacts.filter(
+    (artifact) => artifact.name.startsWith("assembled-") && artifact.id !== chosen.id,
+  )
+  assert.equal(
+    extraAssembled.length,
+    0,
+    `Unexpected extra assembled release artifact(s) in run ${options.runId}: ${extraAssembled.map((entry) => entry.name).join(", ")}. Trigger a fresh workflow_dispatch instead of re-running jobs.`,
   )
   return chosen
 }

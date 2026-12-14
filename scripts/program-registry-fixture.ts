@@ -23,6 +23,7 @@ import { readDeterministicTarGzEntries } from "@waffle-os/runtime/tooling"
 import { parseStrictJson } from "../tools/json-strict.ts"
 import {
   RELEASE_SCHEMA_VERSION,
+  SOURCE_RECEIPT_SCHEMA,
   validateReleaseCatalog,
   type ProgramReleaseCatalog,
 } from "../tools/release-schema.ts"
@@ -217,7 +218,10 @@ async function verifyImmutableObject(
   report.push(coldSeen)
   assertImmutableObservation(coldSeen, expected)
 
-  const head = await observe(expected.url, fetchImpl, { method: "HEAD" })
+  const head = await observe(expected.url, fetchImpl, {
+    method: "HEAD",
+    headers: { "accept-encoding": "identity" },
+  })
   const headSeen: Observation = { ...head.observation, read: READ_KIND.head }
   report.push(headSeen)
   assertImmutableObservation(headSeen, expected)
@@ -307,6 +311,7 @@ function verifyCompanionDecoding(
 }
 
 function verifyCorrespondingSourceBinding(
+  catalog: ProgramReleaseCatalog,
   family: ProgramReleaseCatalog["families"][number],
   archiveBytes: Uint8Array,
 ): void {
@@ -319,6 +324,87 @@ function verifyCorrespondingSourceBinding(
     sha256Hex(manifestBytes),
     source.manifestSha256,
     `${source.filename}: embedded manifest sha256 disagrees with catalog receipt`,
+  )
+  const manifest = parseStrictJson(manifestBytes.toString("utf8")) as {
+    readonly schema?: unknown
+    readonly family?: unknown
+    readonly sourceCommit?: unknown
+    readonly sourceTree?: unknown
+    readonly kernelCommit?: unknown
+    readonly runtimeVersion?: unknown
+    readonly runtimeSha256?: unknown
+    readonly wafflifyTag?: unknown
+    readonly wafflifySha256?: unknown
+    readonly spdxSha256?: unknown
+    readonly publicArtifacts?: readonly {
+      readonly filename: string
+      readonly bytes: number
+      readonly sha256: string
+      readonly mediaType: string
+    }[]
+  }
+  assert.equal(manifest.schema, SOURCE_RECEIPT_SCHEMA, `${source.filename}: manifest schema`)
+  assert.equal(manifest.family, family.name, `${source.filename}: manifest family`)
+  assert.equal(
+    manifest.sourceCommit,
+    catalog.sourceCommit,
+    `${source.filename}: manifest sourceCommit`,
+  )
+  assert.equal(
+    typeof manifest.sourceTree === "string" && /^[0-9a-f]{40}$/.test(manifest.sourceTree),
+    true,
+    `${source.filename}: sourceTree`,
+  )
+  assert.equal(
+    manifest.kernelCommit,
+    catalog.runtime.commit,
+    `${source.filename}: manifest kernelCommit`,
+  )
+  assert.equal(
+    manifest.runtimeVersion,
+    catalog.runtime.version,
+    `${source.filename}: manifest runtimeVersion`,
+  )
+  assert.equal(
+    manifest.runtimeSha256,
+    catalog.runtime.sha256,
+    `${source.filename}: manifest runtimeSha256`,
+  )
+  assert.equal(
+    manifest.wafflifyTag,
+    catalog.wafflify.tag,
+    `${source.filename}: manifest wafflifyTag`,
+  )
+  assert.equal(
+    manifest.wafflifySha256,
+    catalog.wafflify.archive.sha256,
+    `${source.filename}: manifest wafflifySha256`,
+  )
+  assert.equal(
+    manifest.spdxSha256,
+    sha256Hex(JSON.stringify(family.spdx)),
+    `${source.filename}: manifest spdxSha256`,
+  )
+  const expectedPublic = family.artifacts
+    .toSorted((left, right) => left.filename.localeCompare(right.filename))
+    .map((item) => ({
+      filename: item.filename,
+      bytes: item.bytes,
+      sha256: item.sha256,
+      mediaType: item.mediaType,
+    }))
+  const actualPublic = (manifest.publicArtifacts ?? [])
+    .toSorted((left, right) => left.filename.localeCompare(right.filename))
+    .map((item) => ({
+      filename: item.filename,
+      bytes: item.bytes,
+      sha256: item.sha256,
+      mediaType: item.mediaType,
+    }))
+  assert.deepEqual(
+    actualPublic,
+    expectedPublic,
+    `${source.filename}: manifest publicArtifacts disagrees with catalog`,
   )
 }
 
@@ -395,7 +481,7 @@ export async function runFixture(options: FixtureOptions): Promise<FixtureReport
       skipEdgeHit,
       report,
     )
-    verifyCorrespondingSourceBinding(family, sourceBytes)
+    verifyCorrespondingSourceBinding(catalog, family, sourceBytes)
     verifiedObjects += 1
     verifiedSources += 1
   }

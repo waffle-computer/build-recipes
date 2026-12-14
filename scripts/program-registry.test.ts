@@ -82,7 +82,8 @@ function buildSyntheticFamilyFiles(
   assetsDir: string,
   family: CanonicalFamily,
   familyIndex: number,
-  waffleHostInterface: number,
+  lock: ReturnType<typeof readCommittedSdkLock>,
+  runtimeSha256: string,
 ): ReleaseFamily {
   const artifacts: ReleaseArtifact[] = []
   const programs: ReleaseProgram[] = []
@@ -161,8 +162,30 @@ function buildSyntheticFamilyFiles(
     }
   }
 
+  const sortedArtifacts = artifacts.toSorted((left, right) =>
+    left.filename.localeCompare(right.filename),
+  )
+  const spdx = { schema: "waffle-spdx-closure/1", effectiveSpdx: "MIT" }
   const sourceManifestBytes = Buffer.from(
-    JSON.stringify({ schema: SOURCE_RECEIPT_SCHEMA, family }) + "\n",
+    JSON.stringify({
+      schema: SOURCE_RECEIPT_SCHEMA,
+      family,
+      sourceCommit: SOURCE_COMMIT,
+      sourceTree: FAMILY_TREE,
+      kernelCommit: lock.runtime.kernelCommit,
+      runtimeVersion: lock.runtime.version,
+      runtimeSha256,
+      wafflifyTag: lock.wafflify.tag,
+      wafflifySha256: lock.wafflify.sha256,
+      spdxSha256: sha256Hex(JSON.stringify(spdx)),
+      publicArtifacts: sortedArtifacts.map((item) => ({
+        path: item.filename,
+        filename: item.filename,
+        bytes: item.bytes,
+        sha256: item.sha256,
+        mediaType: item.mediaType,
+      })),
+    }) + "\n",
   )
   const sourceArchiveBytes = createDeterministicTarGz([
     { path: "CORRESPONDING-SOURCE-MANIFEST.json", bytes: sourceManifestBytes, mode: 0o644 },
@@ -176,10 +199,10 @@ function buildSyntheticFamilyFiles(
     name: family,
     sourceDirectory: `packages/${family}`,
     sourceTree: FAMILY_TREE,
-    waffleHostInterface,
+    waffleHostInterface: lock.runtime.waffleHostInterface,
     programs,
-    artifacts: artifacts.toSorted((left, right) => left.filename.localeCompare(right.filename)),
-    spdx: { schema: "waffle-spdx-closure/1", effectiveSpdx: "MIT" },
+    artifacts: sortedArtifacts,
+    spdx,
     correspondingSource: {
       schema: SOURCE_RECEIPT_SCHEMA,
       filename: sourceFilename,
@@ -207,9 +230,10 @@ function createSyntheticReleaseDir(
   const dir = mkdtempSync(join(tmpdir(), "waffle-registry-fixture-"))
   const runtimeBytes = new Uint8Array(new ArrayBuffer(64))
   runtimeBytes.fill(0x5a)
+  const runtimeSha256 = sha256Hex(runtimeBytes)
 
   const families = selected.map((family, index) =>
-    buildSyntheticFamilyFiles(dir, family, index, lock.runtime.waffleHostInterface),
+    buildSyntheticFamilyFiles(dir, family, index, lock, runtimeSha256),
   )
   const catalog: ProgramReleaseCatalog = {
     schema: RELEASE_SCHEMA_VERSION,
@@ -272,6 +296,36 @@ interface StoredR2Entry {
   readonly etag: string
 }
 
+async function handleMockR2Put(
+  request: Request,
+  key: string,
+  store: Map<string, StoredR2Entry>,
+  putOrder: string[],
+  options: {
+    readonly failOnKey?: string
+    readonly forceStoredEncodingOnKey?: string
+  },
+): Promise<Response> {
+  if (options.failOnKey === key) {
+    return new Response("<Error><Code>InternalError</Code></Error>", { status: 500 })
+  }
+  if (request.headers.get("if-none-match") === "*" && store.has(key)) {
+    return new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412 })
+  }
+  const raw = new Uint8Array(await request.arrayBuffer())
+  const bytes = new Uint8Array(new ArrayBuffer(raw.byteLength))
+  bytes.set(raw)
+  store.set(key, {
+    bytes,
+    contentType: request.headers.get("content-type") ?? "application/octet-stream",
+    cacheControl: request.headers.get("cache-control") ?? "",
+    contentEncoding: options.forceStoredEncodingOnKey === key ? "gzip" : null,
+    etag: `"${sha256Hex(bytes)}"`,
+  })
+  putOrder.push(key)
+  return new Response(null, { status: 200 })
+}
+
 function createMockR2Origin(
   options: {
     readonly failOnKey?: string
@@ -295,24 +349,7 @@ function createMockR2Origin(
       : url.pathname.slice(1)
 
     if (request.method === "PUT") {
-      if (options.failOnKey === key) {
-        return new Response("<Error><Code>InternalError</Code></Error>", { status: 500 })
-      }
-      if (request.headers.get("if-none-match") === "*" && store.has(key)) {
-        return new Response("<Error><Code>PreconditionFailed</Code></Error>", { status: 412 })
-      }
-      const raw = new Uint8Array(await request.arrayBuffer())
-      const bytes = new Uint8Array(new ArrayBuffer(raw.byteLength))
-      bytes.set(raw)
-      store.set(key, {
-        bytes,
-        contentType: request.headers.get("content-type") ?? "application/octet-stream",
-        cacheControl: request.headers.get("cache-control") ?? "",
-        contentEncoding: options.forceStoredEncodingOnKey === key ? "gzip" : null,
-        etag: `"${sha256Hex(bytes)}"`,
-      })
-      putOrder.push(key)
-      return new Response(null, { status: 200 })
+      return await handleMockR2Put(request, key, store, putOrder, options)
     }
 
     if (request.method === "HEAD" || request.method === "GET") {
@@ -402,16 +439,12 @@ function createMockPublicEdgeFetch(
     }
 
     const filename = key.split("/").pop() ?? ""
-    const isIdentityOrHead = request.method === "HEAD" || acceptEncoding === "identity"
-    if (isIdentityOrHead && options.leakStoredEncodingOnIdentity === filename) {
+    const isIdentity = acceptEncoding === "identity"
+    if (isIdentity && options.leakStoredEncodingOnIdentity === filename) {
       headers["content-encoding"] = "gzip"
-    } else if (!isIdentityOrHead && options.doubleCompressGzipFilename === filename) {
+    } else if (!isIdentity && options.doubleCompressGzipFilename === filename) {
       headers["content-encoding"] = "gzip"
-    } else if (
-      !isIdentityOrHead &&
-      options.edgeCompressWasm &&
-      entry.contentType === mediaType.wasm
-    ) {
+    } else if (!isIdentity && options.edgeCompressWasm && entry.contentType === mediaType.wasm) {
       headers["content-encoding"] = "br"
     }
 
@@ -625,28 +658,149 @@ async function runAnonymousFixtureReadbackChecks(): Promise<void> {
   }
 }
 
-async function runHostingReconcileCheck(): Promise<void> {
-  const calls: string[] = []
-  const mockCfFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = requestUrl(input)
+interface MockCloudflareState {
+  bucketCreated: boolean
+  customDomain: { domain: string; enabled: boolean; minTLS: string } | null
+  corsRules: unknown[]
+  routes: { pattern: string; script?: string }[]
+  rulesets: Map<string, { id: string; rules: { id: string; ref?: string; [k: string]: unknown }[] }>
+  purges: number
+}
+
+function createStatefulCloudflareMock(
+  initialRules?: {
+    readonly id: string
+    readonly ref?: string
+    readonly [k: string]: unknown
+  }[],
+): { readonly state: MockCloudflareState; readonly fetchImpl: typeof fetch } {
+  let nextRuleId = 10
+  const rulesets = new Map<
+    string,
+    { id: string; rules: { id: string; ref?: string; [k: string]: unknown }[] }
+  >()
+  if (initialRules) {
+    rulesets.set(rulePhase.cache, { id: "rs-cache", rules: initialRules.map((r) => ({ ...r })) })
+  }
+  const state: MockCloudflareState = {
+    bucketCreated: false,
+    customDomain: null,
+    corsRules: [],
+    routes: [],
+    rulesets,
+    purges: 0,
+  }
+  const ok = (result: unknown) => new Response(JSON.stringify({ success: true, result }))
+
+  const handleRulesetCall = (method: string, path: string, body: unknown): Response | null => {
+    const entryMatch = /^\/zones\/zone-1\/rulesets\/phases\/([^/]+)\/entrypoint$/.exec(path)
+    if (entryMatch && method === "GET") {
+      const existing = state.rulesets.get(entryMatch[1]!)
+      return existing ? ok(existing) : new Response("Not Found", { status: 404 })
+    }
+    if (path === "/zones/zone-1/rulesets" && method === "POST") {
+      const payload = body as { phase: string; rules: Record<string, unknown>[] }
+      state.rulesets.set(payload.phase, {
+        id: `rs-${payload.phase}`,
+        rules: payload.rules.map((r) => ({ id: `rule-${nextRuleId++}`, ...r })),
+      })
+      return ok({})
+    }
+    const delMatch = /^\/zones\/zone-1\/rulesets\/([^/]+)\/rules\/([^/]+)$/.exec(path)
+    if (delMatch && method === "DELETE") {
+      for (const rs of state.rulesets.values()) {
+        if (rs.id === delMatch[1]) rs.rules = rs.rules.filter((r) => r.id !== delMatch[2])
+      }
+      return ok({})
+    }
+    const addMatch = /^\/zones\/zone-1\/rulesets\/([^/]+)\/rules$/.exec(path)
+    if (addMatch && method === "POST") {
+      for (const rs of state.rulesets.values()) {
+        if (rs.id === addMatch[1]) {
+          rs.rules.push({ id: `rule-${nextRuleId++}`, ...(body as Record<string, unknown>) })
+        }
+      }
+      return ok({})
+    }
+    return null
+  }
+
+  const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = requestUrl(input).replace("https://api.cloudflare.com/client/v4", "")
     const method = init?.method ?? "GET"
-    calls.push(`${method} ${url.replace("https://api.cloudflare.com/client/v4", "")}`)
-    if (url.endsWith("/accounts")) {
-      return new Response(JSON.stringify({ success: true, result: [{ id: "acc-1" }] }))
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+
+    if (path === "/accounts") return ok([{ id: "acc-1" }])
+    if (path.startsWith("/zones?name=")) return ok([{ id: "zone-1" }])
+    if (path === `/accounts/acc-1/r2/buckets/${registry.bucket}` && method === "GET") {
+      return state.bucketCreated
+        ? ok({ storage_class: "Standard" })
+        : new Response("Not Found", { status: 404 })
     }
-    if (url.includes("/zones?name=")) {
-      return new Response(JSON.stringify({ success: true, result: [{ id: "zone-1" }] }))
+    if (path === "/accounts/acc-1/r2/buckets" && method === "POST") {
+      state.bucketCreated = true
+      return ok({})
     }
-    if (method === "GET") return new Response("Not Found", { status: 404 })
-    return new Response(JSON.stringify({ success: true, result: {} }))
+    if (path.endsWith("/domains/custom") && method === "GET") {
+      return ok({ domains: state.customDomain ? [state.customDomain] : [] })
+    }
+    if (path.endsWith("/domains/custom") && method === "POST") {
+      state.customDomain = { domain: body.domain, enabled: body.enabled, minTLS: body.minTLS }
+      return ok({})
+    }
+    if (path.endsWith("/cors") && method === "GET") return ok({ rules: state.corsRules })
+    if (path.endsWith("/cors") && method === "PUT") {
+      state.corsRules = body.rules
+      return ok({})
+    }
+    if (path === "/zones/zone-1/workers/routes" && method === "GET") return ok(state.routes)
+    if (path === "/zones/zone-1/workers/routes" && method === "POST") {
+      state.routes.push({ pattern: body.pattern })
+      return ok({})
+    }
+    if (path === "/zones/zone-1/purge_cache" && method === "POST") {
+      state.purges += 1
+      return ok({})
+    }
+    const rulesetResponse = handleRulesetCall(method, path, body)
+    if (rulesetResponse) return rulesetResponse
+    return new Response("Not Found", { status: 404 })
   }) as typeof fetch
 
-  const api = new CloudflareApi("test-token", mockCfFetch)
-  const drift = await reconcile(api, hostingMode.check)
-  expect(drift.length).toBeGreaterThanOrEqual(5)
+  return { state, fetchImpl }
+}
+
+async function runHostingReconcileCheck(): Promise<void> {
+  const unrelatedRule = {
+    id: "user-unrelated-1",
+    ref: "custom_other_host_rule",
+    action: "skip",
+    expression: '(http.host eq "other.waffleos.dev")',
+    enabled: true,
+  }
+  const { state, fetchImpl } = createStatefulCloudflareMock([unrelatedRule])
+  const api = new CloudflareApi("test-token", fetchImpl)
+
+  // Initial check detects drift without mutating or purging.
+  const initialDrift = await reconcile(api, hostingMode.check)
+  expect(initialDrift.length).toBeGreaterThanOrEqual(5)
+  expect(state.purges).toBe(0)
+
+  // Apply reconciles all resources, triggers purge, preserves unrelated rule, and converges to no-op.
+  await reconcile(api, hostingMode.apply)
+  expect(state.purges).toBe(1)
+  expect(state.rulesets.get(rulePhase.cache)?.rules[0]?.ref).toBe("custom_other_host_rule")
+  expect(await reconcile(api, hostingMode.check)).toEqual([])
+
+  // Removing only the script-less route and re-applying must still trigger cache purge.
+  state.routes = []
+  expect(await reconcile(api, hostingMode.check)).toHaveLength(1)
+  await reconcile(api, hostingMode.apply)
+  expect(state.purges).toBe(2)
+  expect(await reconcile(api, hostingMode.check)).toEqual([])
+
   expect(rulesMatch(zoneRules[rulePhase.cache], zoneRules[rulePhase.cache])).toBe(true)
   expect(rulesMatch([], zoneRules[rulePhase.cache])).toBe(false)
-  expect(calls.length).toBeGreaterThan(0)
 }
 
 describe("program registry contract, publisher, hosting, and anonymous delivery fixture", () => {

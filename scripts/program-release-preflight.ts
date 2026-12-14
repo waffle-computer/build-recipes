@@ -13,9 +13,18 @@ import { createHash } from "node:crypto"
 import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { CANONICAL_FAMILIES, FAMILY, type CanonicalFamily } from "../tools/release-schema.ts"
+import {
+  BROWSER_ENGINES,
+  CANONICAL_FAMILIES,
+  FAMILY,
+  type CanonicalFamily,
+} from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
-import { expectedRelayReleaseTag, type WaffleSdkLock } from "../tools/sdk-lock.ts"
+import {
+  deriveWafflifyReleaseUrl,
+  expectedRelayReleaseTag,
+  type WaffleSdkLock,
+} from "../tools/sdk-lock.ts"
 import {
   defaultSdkCacheDir,
   resolvePinnedWafflifyCli,
@@ -32,23 +41,49 @@ const ALL_FAMILIES_TOKEN = "all"
 const WORKFLOW_PARITY_PATHS = [
   ".github/workflows/program-release.yml",
   ".github/actions/build-family/action.yml",
-  ".github/actions/program-sdk/action.yml",
+  ".github/actions/playwright-browsers/action.yml",
   ".github/actions/program-optimizer/action.yml",
-  ".github/actions/wasi-libc-cache/action.yml",
+  ".github/actions/program-sdk/action.yml",
+  ".github/actions/rust-build-cache/action.yml",
   ".github/actions/setup-tools/action.yml",
+  ".github/actions/wasi-libc-cache/action.yml",
+  "package.json",
+  "bun.lock",
+  "Cargo.toml",
+  "Cargo.lock",
   "waffle-sdk.lock.json",
   "scripts/build-family.ts",
+  "scripts/ci-plan.ts",
   "scripts/download-family-bundles.ts",
   "scripts/download-release-artifacts.ts",
-  "scripts/program-release-preflight.ts",
-  "scripts/program-release.ts",
+  "scripts/download-upstream-archives.ts",
+  "scripts/pair-qualify.ts",
   "scripts/program-registry.ts",
-  "scripts/publish-program-registry.ts",
+  "scripts/program-registry-consumer.ts",
+  "scripts/program-registry-consumer-client.ts",
   "scripts/program-registry-fixture.ts",
-  "tools/release-schema.ts",
+  "scripts/program-registry-hosting.ts",
+  "scripts/program-release.ts",
+  "scripts/program-release-preflight.ts",
+  "scripts/publish-program-registry.ts",
+  "scripts/qualify-browser.ts",
+  "scripts/resolve-wafflify-cli.ts",
+  "tools/family-acceptance.ts",
+  "tools/family-browser-app.ts",
+  "tools/family-browser-runner.ts",
+  "tools/family-bundle.ts",
+  "tools/family-spec.ts",
+  "tools/offline/family-offline-proof.ts",
+  "tools/offline/replay-stage-program.ts",
+  "tools/offline/upstream-archives.ts",
   "tools/program-admission.ts",
   "tools/program-license-closure.ts",
   "tools/program-source-archive.ts",
+  "tools/program-spdx.ts",
+  "tools/release-schema.ts",
+  "tools/runtime-bootstrap.ts",
+  "tools/sdk-lock.ts",
+  "tools/wafflify-cli.ts",
 ] as const
 
 export interface ReleasePreflightInputs {
@@ -57,6 +92,8 @@ export interface ReleasePreflightInputs {
   readonly publish: boolean
   readonly repoRoot?: string
   readonly workflowSha?: string
+  readonly workflowRef?: string
+  readonly requireHeadAtTag?: boolean
   readonly githubOutputPath?: string
   readonly planOutputPath?: string
   readonly verifyRemoteKernel?: boolean
@@ -97,10 +134,6 @@ export function parseReleaseFamiliesSelection(
   const trimmed = raw.trim()
   assert.ok(trimmed.length > 0, "Release families selection must be non-empty")
   if (trimmed === ALL_FAMILIES_TOKEN) return Array.from(CANONICAL_FAMILIES)
-  assert.ok(
-    !publish,
-    `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families (use families="all")`,
-  )
   const seen = new Set<string>()
   const parsed: CanonicalFamily[] = []
   for (const part of trimmed.split(",")) {
@@ -115,17 +148,46 @@ export function parseReleaseFamiliesSelection(
     parsed.push(entry as CanonicalFamily)
   }
   assert.ok(parsed.length > 0, "At least one canonical family must be selected")
-  return CANONICAL_FAMILIES.filter((family) => seen.has(family))
+  const normalized = CANONICAL_FAMILIES.filter((family) => seen.has(family))
+  if (publish) {
+    assert.equal(
+      normalized.length,
+      CANONICAL_FAMILIES.length,
+      `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families (got ${normalized.length})`,
+    )
+  }
+  return normalized
 }
 
 function runGit(repoRoot: string, args: readonly string[]): string {
   return execFileSync("git", Array.from(args), { cwd: repoRoot, encoding: "utf8" }).trim()
 }
 
+function assertCommitAncestorOf(
+  repoRoot: string,
+  commit: string,
+  targetRef: string,
+  label: string,
+): void {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", commit, targetRef], {
+      cwd: repoRoot,
+      stdio: "pipe",
+    })
+  } catch {
+    throw new Error(`${label} (${commit}) is not reachable from ${targetRef}`)
+  }
+}
+
 export function verifyCleanAnnotatedTagCheckout(
   repoRoot: string,
   tag: string,
-  options: { readonly mainRef?: string; readonly workflowSha?: string } = {},
+  options: {
+    readonly mainRef?: string
+    readonly workflowSha?: string
+    readonly workflowRef?: string
+    readonly requireHeadAtTag?: boolean
+  } = {},
 ): { readonly sourceCommit: string; readonly version: string } {
   const version = parseReleaseTagVersion(tag)
   const status = runGit(repoRoot, ["status", "--porcelain"])
@@ -138,26 +200,46 @@ export function verifyCleanAnnotatedTagCheckout(
   const headCommit = runGit(repoRoot, ["rev-parse", "HEAD"])
   const peeledCommit = runGit(repoRoot, ["rev-parse", `${tagRef}^{commit}`])
   assert.ok(HEX_40.test(headCommit), `Invalid HEAD commit: ${headCommit}`)
-  assert.equal(
-    headCommit,
-    peeledCommit,
-    `Checked-out HEAD ${headCommit} does not equal peeled tag ${tag} (${peeledCommit})`,
-  )
+  assert.ok(HEX_40.test(peeledCommit), `Invalid peeled tag commit: ${peeledCommit}`)
 
   const mainRef = options.mainRef ?? "origin/main"
-  try {
-    execFileSync("git", ["merge-base", "--is-ancestor", headCommit, mainRef], {
-      cwd: repoRoot,
-      stdio: "pipe",
-    })
-  } catch {
-    throw new Error(`Release tag ${tag} (${headCommit}) is not reachable from ${mainRef}`)
+  assertCommitAncestorOf(repoRoot, peeledCommit, mainRef, `Release tag ${tag}`)
+
+  if (options.workflowRef !== undefined) {
+    assert.equal(
+      options.workflowRef,
+      "refs/heads/main",
+      `Release workflow must be dispatched from refs/heads/main (got ${options.workflowRef})`,
+    )
   }
 
-  if (options.workflowSha && HEX_40.test(options.workflowSha)) {
+  const requireHeadAtTag = options.requireHeadAtTag ?? true
+  if (requireHeadAtTag) {
+    assert.equal(
+      headCommit,
+      peeledCommit,
+      `Checked-out HEAD ${headCommit} does not equal peeled tag ${tag} (${peeledCommit})`,
+    )
+  } else {
+    assert.ok(
+      options.workflowSha && HEX_40.test(options.workflowSha),
+      "Dispatch checkout verification requires a 40-hex workflowSha",
+    )
+    assert.equal(
+      headCommit,
+      options.workflowSha,
+      `Checked-out HEAD ${headCommit} does not equal dispatch workflowSha ${options.workflowSha}`,
+    )
+  }
+
+  if (options.workflowSha) {
+    assert.ok(HEX_40.test(options.workflowSha), `Invalid workflowSha: ${options.workflowSha}`)
+    assertCommitAncestorOf(repoRoot, options.workflowSha, mainRef, "Dispatch workflow commit")
     const diff = runGit(
       repoRoot,
-      ["diff", "--name-only", options.workflowSha, headCommit, "--"].concat(WORKFLOW_PARITY_PATHS),
+      ["diff", "--name-only", options.workflowSha, peeledCommit, "--"].concat(
+        WORKFLOW_PARITY_PATHS,
+      ),
     )
     assert.equal(
       diff,
@@ -165,7 +247,7 @@ export function verifyCleanAnnotatedTagCheckout(
       `Release tag ${tag} differs from dispatch workflow commit ${options.workflowSha} in protected release files:\n${diff}`,
     )
   }
-  return { sourceCommit: headCommit, version }
+  return { sourceCommit: peeledCommit, version }
 }
 
 interface GitHubReleaseAsset {
@@ -252,6 +334,17 @@ export async function verifyKernelRelayReleaseIdentity(
   )
   const asset = matchingAssets[0]!
   assert.equal(
+    asset.state,
+    "uploaded",
+    `Kernel release asset ${asset.name} state "${String(asset.state)}" must be "uploaded"`,
+  )
+  const expectedDownloadUrl = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
+  assert.equal(
+    asset.browser_download_url,
+    expectedDownloadUrl,
+    `Kernel release asset ${asset.name} URL ${asset.browser_download_url} !== expected ${expectedDownloadUrl}`,
+  )
+  assert.equal(
     asset.size,
     lock.wafflify.bytes,
     `Kernel release asset ${asset.name} size ${asset.size} !== locked ${lock.wafflify.bytes}`,
@@ -283,6 +376,23 @@ export function resolvePairQualificationMode(families: readonly CanonicalFamily[
   return { hasPairQualify: false, missingPairPeer: PAIR_PEERS.none }
 }
 
+export function formatPreflightGithubOutputs(plan: FrozenReleasePlan): string {
+  const lines = [
+    `tag=${plan.tag}`,
+    `version=${plan.version}`,
+    `publish=${String(plan.publish)}`,
+    `source_commit=${plan.sourceCommit}`,
+    `kernel_commit=${plan.kernelCommit}`,
+    `sdk_lock_sha256=${plan.sdkLockSha256}`,
+    `families=${JSON.stringify({ family: plan.families })}`,
+    `families_csv=${plan.families.join(",")}`,
+    `has_pair_qualify=${String(plan.hasPairQualify)}`,
+    `missing_pair_peer=${plan.missingPairPeer}`,
+    `browser=${JSON.stringify({ engine: Array.from(BROWSER_ENGINES) })}`,
+  ]
+  return `${lines.join("\n")}\n`
+}
+
 export async function runReleasePreflight(
   inputs: ReleasePreflightInputs,
 ): Promise<FrozenReleasePlan> {
@@ -290,6 +400,8 @@ export async function runReleasePreflight(
   const families = parseReleaseFamiliesSelection(inputs.familiesRaw, inputs.publish)
   const { sourceCommit, version } = verifyCleanAnnotatedTagCheckout(repoRoot, inputs.tag, {
     workflowSha: inputs.workflowSha,
+    workflowRef: inputs.workflowRef,
+    requireHeadAtTag: inputs.requireHeadAtTag,
   })
 
   const lockBytes = readFileSync(join(repoRoot, "waffle-sdk.lock.json"))
@@ -339,20 +451,7 @@ export async function runReleasePreflight(
     writeFileSync(outPath, `${JSON.stringify(plan, null, 2)}\n`)
   }
   if (inputs.githubOutputPath) {
-    const lines = [
-      `tag=${plan.tag}`,
-      `version=${plan.version}`,
-      `publish=${String(plan.publish)}`,
-      `source_commit=${plan.sourceCommit}`,
-      `kernel_commit=${plan.kernelCommit}`,
-      `sdk_lock_sha256=${plan.sdkLockSha256}`,
-      `families=${JSON.stringify({ family: plan.families })}`,
-      `families_csv=${plan.families.join(",")}`,
-      `has_pair_qualify=${String(plan.hasPairQualify)}`,
-      `missing_pair_peer=${plan.missingPairPeer}`,
-      `browser=${JSON.stringify({ engine: ["chromium", "firefox", "webkit"] })}`,
-    ]
-    appendFileSync(inputs.githubOutputPath, `${lines.join("\n")}\n`)
+    appendFileSync(inputs.githubOutputPath, formatPreflightGithubOutputs(plan))
   }
   return plan
 }
@@ -362,6 +461,8 @@ function parsePreflightCliArgs(argv: readonly string[]): ReleasePreflightInputs 
   let familiesRaw = ALL_FAMILIES_TOKEN
   let publish = false
   let workflowSha = process.env.GITHUB_WORKFLOW_SHA
+  let workflowRef: string | undefined
+  let requireHeadAtTag = true
   let githubOutputPath: string | undefined
   let planOutputPath: string | undefined
   let verifyRemoteKernel = true
@@ -372,6 +473,8 @@ function parsePreflightCliArgs(argv: readonly string[]): ReleasePreflightInputs 
     else if (arg === "--families") familiesRaw = argv[++i] ?? ""
     else if (arg === "--publish") publish = (argv[++i] ?? "false") === "true"
     else if (arg === "--workflow-sha") workflowSha = argv[++i]
+    else if (arg === "--workflow-ref") workflowRef = argv[++i]
+    else if (arg === "--require-dispatch-checkout") requireHeadAtTag = false
     else if (arg === "--github-output") githubOutputPath = argv[++i]
     else if (arg === "--output") planOutputPath = argv[++i]
     else if (arg === "--skip-remote-kernel-check") verifyRemoteKernel = false
@@ -383,6 +486,8 @@ function parsePreflightCliArgs(argv: readonly string[]): ReleasePreflightInputs 
     familiesRaw,
     publish,
     workflowSha,
+    workflowRef,
+    requireHeadAtTag,
     githubOutputPath,
     planOutputPath,
     verifyRemoteKernel,
