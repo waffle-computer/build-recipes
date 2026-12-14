@@ -34,6 +34,89 @@ function collectFiles(directory: string): string[] {
   return results.toSorted()
 }
 
+function createInfiniteChunkResponse(onPull: () => void, onCancel?: () => void): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      onPull()
+      controller.enqueue(new Uint8Array(4096))
+      // Intentionally never close the stream after emitting overflow bytes.
+    },
+    cancel() {
+      onCancel?.()
+    },
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "application/octet-stream" },
+  })
+}
+
+async function runBoundedCancellationCheck(): Promise<void> {
+  let streamCancelled = false
+  let pulls = 0
+  const directResponse = createInfiniteChunkResponse(
+    () => {
+      pulls += 1
+    },
+    () => {
+      streamCancelled = true
+    },
+  )
+  await assert.rejects(
+    readResponseBytesBounded(directResponse, 8192, "direct-stream"),
+    /INTEGRITY_MISMATCH: direct-stream exceeds byte limit 8192/,
+  )
+  expect(pulls).toBe(3)
+  expect(streamCancelled).toBe(true)
+
+  let serverChunks = 0
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch() {
+      return createInfiniteChunkResponse(() => {
+        serverChunks += 1
+      })
+    },
+  })
+  try {
+    const response = await fetch(`http://127.0.0.1:${server.port}/never-ending`)
+    await assert.rejects(
+      readResponseBytesBounded(response, 8192, "never-ending"),
+      /INTEGRITY_MISMATCH: never-ending exceeds byte limit 8192/,
+    )
+    expect(serverChunks).toBeGreaterThanOrEqual(3)
+  } finally {
+    await server.stop(true)
+  }
+}
+
+async function runViteConsumerBuildCheck(): Promise<void> {
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-consumer-vite-"))
+  try {
+    const outDir = await buildConsumerViteSite(scratch)
+    const files = collectFiles(outDir)
+    const jsFiles = files.filter((file) => file.endsWith(".js"))
+    expect(jsFiles.length).toBeGreaterThanOrEqual(5) // main entry + 4 public single-file workers
+
+    const source = readFileSync(join(scratch, "main.ts"), "utf8")
+    expect(source).toContain("@waffle-os/runtime/workers/fs")
+    expect(source).toContain("@waffle-os/runtime/workers/preview1")
+    expect(source).toContain("@waffle-os/runtime/workers/notification")
+    expect(source).toContain("@waffle-os/runtime/workers/process-owner")
+    expect(source).toContain("program-registry-consumer-client.ts")
+    expect(source).not.toContain("response.arrayBuffer()")
+    expect(source).not.toContain("browser/worker/support")
+    expect(source).not.toContain("@waffle-os/python/archive")
+
+    const bundledJs = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n")
+    expect(bundledJs).toContain(ENCODED_SHA256_MISMATCH_PREFIX)
+    expect(bundledJs).toContain(HTTP_ERROR_PREFIX)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 describe("program-registry-consumer Vite build and verification", () => {
   test("verifies catalog SHA-256 before parsing and rejects tampered bytes or schema drift", async () => {
     const validCatalog = JSON.stringify({
@@ -99,54 +182,10 @@ describe("program-registry-consumer Vite build and verification", () => {
     )
   })
 
-  test("readResponseBytesBounded cancels the underlying stream and rejects oversized chunked responses without EOF", async () => {
-    let streamCancelled = false
-    let pulls = 0
-    const directStream = new ReadableStream<Uint8Array>({
-      pull(controller) {
-        pulls += 1
-        controller.enqueue(new Uint8Array(4096))
-      },
-      cancel() {
-        streamCancelled = true
-      },
-    })
-    await assert.rejects(
-      readResponseBytesBounded(new Response(directStream), 8192, "direct-stream"),
-      /INTEGRITY_MISMATCH: direct-stream exceeds byte limit 8192/,
-    )
-    expect(pulls).toBe(3)
-    expect(streamCancelled).toBe(true)
-
-    let serverChunks = 0
-    const server = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch() {
-        const stream = new ReadableStream<Uint8Array>({
-          pull(controller) {
-            serverChunks += 1
-            controller.enqueue(new Uint8Array(4096))
-            // Intentionally never close the stream after emitting overflow bytes.
-          },
-        })
-        return new Response(stream, {
-          status: 200,
-          headers: { "Content-Type": "application/octet-stream" },
-        })
-      },
-    })
-    try {
-      const response = await fetch(`http://127.0.0.1:${server.port}/never-ending`)
-      await assert.rejects(
-        readResponseBytesBounded(response, 8192, "never-ending"),
-        /INTEGRITY_MISMATCH: never-ending exceeds byte limit 8192/,
-      )
-      expect(serverChunks).toBeGreaterThanOrEqual(3)
-    } finally {
-      await server.stop(true)
-    }
-  })
+  test(
+    "readResponseBytesBounded cancels the underlying stream and rejects oversized chunked responses without EOF",
+    runBoundedCancellationCheck,
+  )
 
   test("qualifyConsumer rejects an absent or empty failureUrl or httpErrorUrl before launching", async () => {
     await assert.rejects(
@@ -248,29 +287,9 @@ describe("program-registry-consumer Vite build and verification", () => {
     )
   })
 
-  test("builds with waffle() from @waffle-os/runtime/vite and bundles the shared consumer client", async () => {
-    const scratch = mkdtempSync(resolve(tmpdir(), "waffle-consumer-vite-"))
-    try {
-      const outDir = await buildConsumerViteSite(scratch)
-      const files = collectFiles(outDir)
-      const jsFiles = files.filter((file) => file.endsWith(".js"))
-      expect(jsFiles.length).toBeGreaterThanOrEqual(5) // main entry + 4 public single-file workers
-
-      const source = readFileSync(join(scratch, "main.ts"), "utf8")
-      expect(source).toContain("@waffle-os/runtime/workers/fs")
-      expect(source).toContain("@waffle-os/runtime/workers/preview1")
-      expect(source).toContain("@waffle-os/runtime/workers/notification")
-      expect(source).toContain("@waffle-os/runtime/workers/process-owner")
-      expect(source).toContain("program-registry-consumer-client.ts")
-      expect(source).not.toContain("response.arrayBuffer()")
-      expect(source).not.toContain("browser/worker/support")
-      expect(source).not.toContain("@waffle-os/python/archive")
-
-      const bundledJs = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n")
-      expect(bundledJs).toContain(ENCODED_SHA256_MISMATCH_PREFIX)
-      expect(bundledJs).toContain(HTTP_ERROR_PREFIX)
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
-    }
-  }, 30_000)
+  test(
+    "builds with waffle() from @waffle-os/runtime/vite and bundles the shared consumer client",
+    runViteConsumerBuildCheck,
+    30_000,
+  )
 })
