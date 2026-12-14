@@ -1,6 +1,11 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { selectCatalogs, usesProgramCatalogs } from "../../../tools/program-locales/selection.ts"
+import { sourceIdentity } from "../../../tools/program-locales/patch.ts"
+import {
+  programLocaleImplementation,
+  type prepareProgramLocales,
+} from "../../../tools/program-locales/prepare.ts"
 import type { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -20,7 +25,6 @@ import {
 } from "./build-config.ts"
 import { buildFamilyPrograms, cargoJobs } from "./build-family.ts"
 import { buildWc } from "./build-wc.ts"
-import type { prepareProgramLocales } from "../../../tools/program-locales/prepare.ts"
 import {
   coreutilsNames,
   coreutilsPackageNames,
@@ -125,6 +129,32 @@ test("wc retains the scalar target feature and one final guest verification", ()
   assert.match(checks[0].path, /\/wc\.wasm$/)
 })
 
+function syntheticLocaleSelection(program: string, version: string) {
+  const identity = sourceIdentity(version)
+  const keys = selectCatalogs(program, version)
+  return JSON.stringify({
+    program,
+    policy: "utility-and-common-English-only",
+    implementation: programLocaleImplementation(),
+    ownedSource: null,
+    sources: [
+      {
+        version,
+        source: identity.source,
+        buildScript: "/fixture/uucore/build.rs",
+        buildScriptSha256: identity.buildScriptSha256,
+        patchedBuildScriptSha256: "a".repeat(64),
+        catalogs: keys.map((key) => {
+          const entry = Object.entries(identity.catalogs).find(([label]) => label === key)
+          assert.ok(entry, `Missing pinned catalog ${key}`)
+          const catalog = entry[1]
+          return { key, path: `/fixture/${catalog.path}`, sha256: catalog.sha256 }
+        }),
+      },
+    ],
+  })
+}
+
 test("artifact receipts preserve names, source identity, verification and staging", () => {
   const parent = resolve(packageRoot, ".build")
   mkdirSync(parent, { recursive: true })
@@ -146,6 +176,7 @@ test("artifact receipts preserve names, source identity, verification and stagin
         resolve(release, `${name}.wasm.locales.json`),
         JSON.stringify({
           program: name,
+          selection: syntheticLocaleSelection(name, version),
           originalGuest: { sha256 },
           generated: [{ version, keys, sha256: generated, source }],
         }),
