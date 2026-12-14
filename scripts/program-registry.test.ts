@@ -332,6 +332,31 @@ async function handleMockR2Put(
   return new Response(null, { status: 200 })
 }
 
+function buildMockR2ReadHeaders(
+  entry: StoredR2Entry,
+  acceptEncoding: string | null,
+): Record<string, string> {
+  const baseHeaders: Record<string, string> = {
+    "content-type": entry.contentType,
+    "cache-control": entry.cacheControl,
+    etag: entry.etag,
+  }
+  if (entry.contentEncoding !== null) {
+    return {
+      ...baseHeaders,
+      "content-encoding": entry.contentEncoding,
+      "content-length": String(entry.bytes.byteLength),
+    }
+  }
+  const compressibleText =
+    entry.contentType.startsWith("text/") || entry.contentType === mediaType.json
+  if (compressibleText && acceptEncoding !== "identity") {
+    // Mirror Cloudflare R2 S3 transfer compression when Accept-Encoding: identity is omitted.
+    return { ...baseHeaders, "content-encoding": "gzip" }
+  }
+  return { ...baseHeaders, "content-length": String(entry.bytes.byteLength) }
+}
+
 function createMockR2Origin(
   options: {
     readonly failOnKey?: string
@@ -367,25 +392,9 @@ function createMockR2Origin(
       })
       const entry = store.get(key)
       if (!entry) return new Response("Not Found", { status: 404 })
-      const headers: Record<string, string> = {
-        "content-type": entry.contentType,
-        "cache-control": entry.cacheControl,
-        etag: entry.etag,
-      }
-      const compressibleText =
-        entry.contentType.startsWith("text/") || entry.contentType === mediaType.json
-      if (entry.contentEncoding !== null) {
-        headers["content-encoding"] = entry.contentEncoding
-        headers["content-length"] = String(entry.bytes.byteLength)
-      } else if (compressibleText && acceptEncoding !== "identity") {
-        // Mirror Cloudflare R2 S3 transfer compression when Accept-Encoding: identity is omitted.
-        headers["content-encoding"] = "gzip"
-      } else {
-        headers["content-length"] = String(entry.bytes.byteLength)
-      }
       return new Response(request.method === "HEAD" ? null : entry.bytes, {
         status: 200,
-        headers,
+        headers: buildMockR2ReadHeaders(entry, acceptEncoding),
       })
     }
 
