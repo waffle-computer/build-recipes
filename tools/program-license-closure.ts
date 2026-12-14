@@ -427,22 +427,44 @@ function collectCargoComponents(
 ): SpdxComponentRecord[] {
   if (graphs.length === 0) return []
   const seenIds = new Set<string>()
+  const byNameVersion = new Map<string, SpdxComponentRecord>()
   const coveredTargets = new Set<WasiTarget>()
-  const components: SpdxComponentRecord[] = []
   for (const graph of graphs) {
     const selected = collectGraphSelectedPackages(graph, family, coveredTargets)
     for (const id of Array.from(selected.keys()).toSorted()) {
       if (seenIds.has(id)) continue
       seenIds.add(id)
-      components.push(
-        buildCargoSpdxComponent(
-          selected.get(id)!,
-          family,
-          policy,
-          admittedNotices,
-          licenseRegistry,
-        ),
+      const component = buildCargoSpdxComponent(
+        selected.get(id)!,
+        family,
+        policy,
+        admittedNotices,
+        licenseRegistry,
       )
+      const key = `${component.name}@${component.version}`
+      const existing = byNameVersion.get(key)
+      if (!existing) {
+        byNameVersion.set(key, component)
+        continue
+      }
+      assert.equal(
+        component.declaredSpdx,
+        existing.declaredSpdx,
+        `${family}: conflicting SPDX declarations across Cargo workspaces for ${key}`,
+      )
+      assert.equal(
+        component.effectiveSpdx,
+        existing.effectiveSpdx,
+        `${family}: conflicting effective SPDX across Cargo workspaces for ${key}`,
+      )
+      assert.equal(
+        component.category,
+        existing.category,
+        `${family}: conflicting license category across Cargo workspaces for ${key}`,
+      )
+      if (existing.source === null && component.source !== null) {
+        byNameVersion.set(key, component)
+      }
     }
   }
   const expectedTargets = Array.from(requiredTargetsForFamily(family)).toSorted()
@@ -451,7 +473,9 @@ function collectCargoComponents(
     expectedTargets,
     `${family}: Cargo graph targets must cover all required family targets`,
   )
-  return components
+  return Array.from(byNameVersion.keys())
+    .toSorted()
+    .map((key) => byNameVersion.get(key)!)
 }
 
 export function assertUniqueSpdxComponents(
