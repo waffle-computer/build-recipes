@@ -34,47 +34,66 @@ export type ExpectedExternBinding = {
 }
 
 const LINK_BLOCK_PATTERN =
-  /#\[link\(wasm_import_module\s*=\s*"([^"]+)"\)\]\s*unsafe\s+extern\s+"C"\s*\{([\s\S]*?)\}/g
+  /#\[\s*link\s*\(\s*wasm_import_module\s*=\s*"([^"]+)"\s*\)\s*\]\s*(?:unsafe\s+)?extern\s+"C"\s*\{([\s\S]*?)\}/g
+const LINK_ATTR_OCCURRENCE_PATTERN = /#\[\s*link\b/g
+const WASM_IMPORT_MODULE_OCCURRENCE_PATTERN = /\bwasm_import_module\b/g
 const EXTERN_FN_STATEMENT_PATTERN =
-  /^(?:#\[link_name\s*=\s*"([^"]+)"\]\s*)?(?:pub(?:\([^)]*\))?\s+)?fn\s+([a-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->\s*([a-z0-9_* ]+?)\s*)?$/
+  /^(?:#\[\s*link_name\s*=\s*"([^"]+)"\s*\]\s*)?(?:pub(?:\([^)]*\))?\s+)?fn\s+([a-z0-9_]+)\s*\(([\s\S]*?)\)\s*(?:->\s*([a-z0-9_* ]+?)\s*)?$/
+
+type ScanResult = {
+  readonly nextIndex: number
+  readonly text: string
+}
+
+function scanBlockComment(source: string, startIndex: number): number {
+  let index = startIndex + 2
+  let depth = 1
+  while (index < source.length && depth > 0) {
+    const ch = source[index]
+    const next = source[index + 1]
+    if (ch === "/" && next === "*") {
+      depth += 1
+      index += 2
+      continue
+    }
+    if (ch === "*" && next === "/") {
+      depth -= 1
+      index += 2
+      continue
+    }
+    index += 1
+  }
+  return index
+}
+
+function scanStringLiteral(source: string, startIndex: number): ScanResult {
+  let out = '"'
+  let index = startIndex + 1
+  while (index < source.length) {
+    const ch = source[index]!
+    const next = source[index + 1]
+    out += ch
+    if (ch === "\\" && next !== undefined) {
+      out += next
+      index += 2
+      continue
+    }
+    index += 1
+    if (ch === '"') break
+  }
+  return { nextIndex: index, text: out }
+}
 
 function stripRustComments(source: string): string {
   let out = ""
   let index = 0
-  let inString = false
-  let blockDepth = 0
   while (index < source.length) {
-    const ch = source[index]
+    const ch = source[index]!
     const next = source[index + 1]
-    if (blockDepth > 0) {
-      if (ch === "/" && next === "*") {
-        blockDepth += 1
-        index += 2
-        continue
-      }
-      if (ch === "*" && next === "/") {
-        blockDepth -= 1
-        index += 2
-        continue
-      }
-      index += 1
-      continue
-    }
-    if (inString) {
-      out += ch
-      if (ch === "\\" && next !== undefined) {
-        out += next
-        index += 2
-        continue
-      }
-      if (ch === '"') inString = false
-      index += 1
-      continue
-    }
     if (ch === '"') {
-      inString = true
-      out += ch
-      index += 1
+      const literal = scanStringLiteral(source, index)
+      out += literal.text
+      index = literal.nextIndex
       continue
     }
     if (ch === "/" && next === "/") {
@@ -85,8 +104,7 @@ function stripRustComments(source: string): string {
       continue
     }
     if (ch === "/" && next === "*") {
-      blockDepth = 1
-      index += 2
+      index = scanBlockComment(source, index)
       continue
     }
     out += ch
@@ -148,15 +166,47 @@ function parseExternBlockStatements(
   }
 }
 
+function isInsideSpan(
+  index: number,
+  spans: ReadonlyArray<readonly [start: number, end: number]>,
+): boolean {
+  for (const [start, end] of spans) {
+    if (index >= start && index < end) return true
+  }
+  return false
+}
+
+function assertAllLinkAttributesMatched(
+  cleaned: string,
+  matchedSpans: ReadonlyArray<readonly [start: number, end: number]>,
+): void {
+  for (const attrMatch of cleaned.matchAll(LINK_ATTR_OCCURRENCE_PATTERN)) {
+    const start = attrMatch.index
+    if (start !== undefined && !isInsideSpan(start, matchedSpans)) {
+      throw new Error(`Unparsed #[link(...)] attribute at offset ${start}`)
+    }
+  }
+  for (const tokenMatch of cleaned.matchAll(WASM_IMPORT_MODULE_OCCURRENCE_PATTERN)) {
+    const start = tokenMatch.index
+    if (start !== undefined && !isInsideSpan(start, matchedSpans)) {
+      throw new Error(`Unparsed wasm_import_module attribute at offset ${start}`)
+    }
+  }
+}
+
 export function parseRustWasmExterns(source: string): RustExternDeclaration[] {
   const cleaned = stripRustComments(source)
   const declarations: RustExternDeclaration[] = []
+  const matchedSpans: Array<readonly [number, number]> = []
   for (const blockMatch of cleaned.matchAll(LINK_BLOCK_PATTERN)) {
     const moduleName = blockMatch[1]
     const body = blockMatch[2]
-    if (!moduleName || body === undefined) continue
+    const matchStart = blockMatch.index
+    if (!moduleName || body === undefined || matchStart === undefined) continue
+    matchedSpans.push([matchStart, matchStart + blockMatch[0].length])
     parseExternBlockStatements(moduleName, body, declarations)
   }
+  assertAllLinkAttributesMatched(cleaned, matchedSpans)
   return declarations
 }
 

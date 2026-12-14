@@ -1,4 +1,3 @@
-import { spawn, spawnSync } from "node:child_process"
 import {
   chmodSync,
   existsSync,
@@ -10,13 +9,19 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import type {
   ProgramPreparation,
   ReleaseDownloadOptions,
   WafflifyProcessOperation,
 } from "@waffle-os/runtime/tooling"
 import {
-  assertNoSymlinkPath,
+  runProcessGroupAsync,
+  runProcessGroupSync,
+  type ProcessGroupAsyncOptions,
+} from "./process-group.ts"
+import {
+  readCacheFileSafe,
   readCommittedSdkLock,
   sha256Hex,
   verifyRuntimeBeforeImport,
@@ -30,10 +35,8 @@ const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflif
 const ELF_MAGIC = [0x7f, 0x45, 0x4c, 0x46] as const
 const DEFAULT_PROCESS_TIMEOUT_MS = 120_000
 const DEFAULT_ABI_TIMEOUT_MS = 15_000
-const TIMEOUT_EXIT_CODE = 124
-const TIMEOUT_KILL_EXIT_CODE = 137
 
-type ToolingModule = typeof import("@waffle-os/runtime/tooling")
+export type ToolingModule = typeof import("@waffle-os/runtime/tooling")
 
 export type VerifiedInstalledSdk = {
   readonly lock: WaffleSdkLock
@@ -62,7 +65,15 @@ export type WafflifyAbiReport = {
   readonly fork_profile: string
 }
 
-export { readCommittedSdkLock, sha256Hex }
+export type PinnedPreparationOptions = {
+  readonly timeoutMs?: number
+  readonly killGraceMs?: number
+  readonly signal?: AbortSignal
+  readonly cancelFile?: string
+  readonly expectedBinarySha256?: string
+}
+
+export { readCommittedSdkLock, runProcessGroupAsync, runProcessGroupSync, sha256Hex }
 
 function cleanupScratchPreservingError(scratch: string, primaryError: unknown): void {
   try {
@@ -79,7 +90,8 @@ export async function verifyAndLoadInstalledSdk(
   options: RuntimeBootstrapOptions = {},
 ): Promise<VerifiedInstalledSdk> {
   const tarball = await verifyRuntimeBeforeImport(repoRoot, lock, options)
-  const tooling = await import("@waffle-os/runtime/tooling")
+  const toolingUrl = pathToFileURL(tarball.toolingEntryPath).href
+  const tooling = (await import(toolingUrl)) as ToolingModule
   const inputs = tooling.runtimeBuildInputs()
   if (realpathSync(inputs.root) !== tarball.installedRoot) {
     throw new Error(
@@ -114,11 +126,11 @@ export async function verifyAndLoadInstalledSdk(
   return { lock, tarball, inputs, tooling }
 }
 
-export async function verifyWafflifyArchiveBytes(
+export function verifyWafflifyArchiveBytes(
   archiveBytes: Uint8Array,
   lock: WaffleSdkLock,
-  tooling?: Pick<ToolingModule, "readDeterministicTarGzEntries">,
-): Promise<ReadonlyMap<string, Buffer>> {
+  tooling: Pick<ToolingModule, "readDeterministicTarGzEntries">,
+): ReadonlyMap<string, Buffer> {
   if (archiveBytes.byteLength !== lock.wafflify.bytes) {
     throw new Error(
       `wafflify archive size ${archiveBytes.byteLength} does not match locked ${lock.wafflify.bytes}`,
@@ -130,12 +142,7 @@ export async function verifyWafflifyArchiveBytes(
       `wafflify archive sha256 ${digest} does not match locked ${lock.wafflify.sha256}`,
     )
   }
-  const tarReader = tooling ?? (await import("@waffle-os/runtime/tooling"))
-  const parsed = tarReader.readDeterministicTarGzEntries(
-    archiveBytes,
-    lock.wafflify.filename,
-    false,
-  )
+  const parsed = tooling.readDeterministicTarGzEntries(archiveBytes, lock.wafflify.filename, false)
   if (parsed.symlinks.size > 0) {
     throw new Error(`${lock.wafflify.filename} must not contain symlinks`)
   }
@@ -164,6 +171,20 @@ export async function verifyWafflifyArchiveBytes(
   return parsed.files
 }
 
+function tryReadCachedWafflifyArchive(
+  archiveDir: string | undefined,
+  archiveFilename: string,
+  lock: WaffleSdkLock,
+  tooling: Pick<ToolingModule, "readDeterministicTarGzEntries">,
+): Uint8Array | undefined {
+  if (!archiveDir) return undefined
+  const cachedPath = join(archiveDir, archiveFilename)
+  const cachedBytes = readCacheFileSafe(cachedPath)
+  if (!cachedBytes) return undefined
+  verifyWafflifyArchiveBytes(cachedBytes, lock, tooling)
+  return cachedBytes
+}
+
 async function fetchPinnedWafflifyArchive(
   lock: WaffleSdkLock,
   options: ResolveWafflifyOptions,
@@ -172,15 +193,8 @@ async function fetchPinnedWafflifyArchive(
   if (options.archiveBytes) return options.archiveBytes
   const archiveDir = options.cacheDir ? join(options.cacheDir, "archives") : undefined
   const archiveFilename = `${lock.wafflify.sha256}-${lock.wafflify.filename}`
-  if (archiveDir) {
-    const cachedPath = join(archiveDir, archiveFilename)
-    if (existsSync(cachedPath)) {
-      assertNoSymlinkPath(cachedPath, archiveDir)
-      const cachedBytes = new Uint8Array(readFileSync(cachedPath))
-      await verifyWafflifyArchiveBytes(cachedBytes, lock, tooling)
-      return cachedBytes
-    }
-  }
+  const cached = tryReadCachedWafflifyArchive(archiveDir, archiveFilename, lock, tooling)
+  if (cached) return cached
   const url = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
   const response = await tooling.releaseDownload(url, {
     expectedSha256: lock.wafflify.sha256,
@@ -191,7 +205,7 @@ async function fetchPinnedWafflifyArchive(
     throw new Error(`Failed to download ${url}: HTTP ${response.status} ${response.statusText}`)
   }
   const downloaded = new Uint8Array(await response.arrayBuffer())
-  await verifyWafflifyArchiveBytes(downloaded, lock, tooling)
+  verifyWafflifyArchiveBytes(downloaded, lock, tooling)
   if (archiveDir) {
     writeCacheFileAtomic(archiveDir, archiveFilename, downloaded)
   }
@@ -200,12 +214,11 @@ async function fetchPinnedWafflifyArchive(
 
 export async function resolvePinnedWafflifyCli(
   lock: WaffleSdkLock,
+  tooling: Pick<ToolingModule, "releaseDownload" | "readDeterministicTarGzEntries">,
   options: ResolveWafflifyOptions = {},
-  tooling?: Pick<ToolingModule, "releaseDownload" | "readDeterministicTarGzEntries">,
 ): Promise<ResolvedWafflifyCli> {
-  const sdk = tooling ?? (await import("@waffle-os/runtime/tooling"))
-  const archiveBytes = await fetchPinnedWafflifyArchive(lock, options, sdk)
-  const members = await verifyWafflifyArchiveBytes(archiveBytes, lock, sdk)
+  const archiveBytes = await fetchPinnedWafflifyArchive(lock, options, tooling)
+  const members = verifyWafflifyArchiveBytes(archiveBytes, lock, tooling)
   const scratch = mkdtempSync(join(tmpdir(), "waffle-wafflify-cli-"))
   let primaryError: unknown
   try {
@@ -235,105 +248,10 @@ export async function resolvePinnedWafflifyCli(
   }
 }
 
-function runProcessGroupSync(
-  executablePath: string,
-  args: readonly string[],
-  timeoutMs: number,
-): { readonly stdout: string; readonly stderr: string } {
-  const timeoutSec = Math.max(0.05, timeoutMs / 1000).toFixed(3)
-  const result = spawnSync(
-    "timeout",
-    ["--signal=TERM", "--kill-after=1s", `${timeoutSec}s`, executablePath, ...args],
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-      encoding: "utf8",
-    },
-  )
-  if (result.error) throw result.error
-  if (result.status === TIMEOUT_EXIT_CODE || result.status === TIMEOUT_KILL_EXIT_CODE) {
-    throw new Error(`Command timed out after ${timeoutMs}ms: ${executablePath}`)
-  }
-  if (result.status !== 0) {
-    throw new Error(`Command exited with status ${String(result.status)}: ${result.stderr ?? ""}`)
-  }
-  return { stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
-}
-
-export async function runProcessGroupAsync(
-  executablePath: string,
-  args: readonly string[],
-  options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
-): Promise<{ readonly stdout: string; readonly stderr: string }> {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_ABI_TIMEOUT_MS
-  return await new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(executablePath, args, {
-      detached: true,
-      stdio: ["ignore", "pipe", "pipe"],
-    })
-    const stdoutChunks: Buffer[] = []
-    const stderrChunks: Buffer[] = []
-    let timedOut = false
-    let aborted = false
-    let killTimer: ReturnType<typeof setTimeout> | undefined
-
-    const killGroup = (sig: NodeJS.Signals) => {
-      if (child.pid === undefined) return
-      try {
-        process.kill(-child.pid, sig)
-      } catch {
-        // Process group already exited.
-      }
-    }
-
-    const terminate = (reason: "timeout" | "abort") => {
-      if (reason === "timeout") timedOut = true
-      else aborted = true
-      killGroup("SIGTERM")
-      killTimer = setTimeout(() => killGroup("SIGKILL"), 1_000)
-    }
-
-    const timer = setTimeout(() => terminate("timeout"), timeoutMs)
-    const onAbort = () => terminate("abort")
-    if (options.signal) {
-      if (options.signal.aborted) terminate("abort")
-      else options.signal.addEventListener("abort", onAbort, { once: true })
-    }
-
-    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk))
-    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk))
-    child.on("error", (error) => {
-      clearTimeout(timer)
-      if (killTimer) clearTimeout(killTimer)
-      options.signal?.removeEventListener("abort", onAbort)
-      rejectPromise(error)
-    })
-    child.on("close", (code) => {
-      clearTimeout(timer)
-      if (killTimer) clearTimeout(killTimer)
-      options.signal?.removeEventListener("abort", onAbort)
-      const stdout = Buffer.concat(stdoutChunks).toString("utf8")
-      const stderr = Buffer.concat(stderrChunks).toString("utf8")
-      if (aborted) {
-        rejectPromise(new Error(`Command aborted: ${executablePath}`))
-        return
-      }
-      if (timedOut) {
-        rejectPromise(new Error(`Command timed out after ${timeoutMs}ms: ${executablePath}`))
-        return
-      }
-      if (code !== 0) {
-        rejectPromise(new Error(`Command exited with status ${String(code)}: ${stderr}`))
-        return
-      }
-      resolvePromise({ stdout, stderr })
-    })
-  })
-}
-
 export function createPinnedWafflifyPreparation(
   executablePath: string,
   tooling: Pick<ToolingModule, "createWafflifyPreparation">,
-  options: { readonly timeoutMs?: number; readonly expectedBinarySha256?: string } = {},
+  options: PinnedPreparationOptions = {},
 ): ProgramPreparation<WafflifyProcessOperation> {
   if (!executablePath || !existsSync(executablePath)) {
     throw new Error(`Missing pinned wafflify executable at "${executablePath}"`)
@@ -369,7 +287,12 @@ export function createPinnedWafflifyPreparation(
           "--profile",
           profile,
         ],
-        timeoutMs,
+        {
+          timeoutMs,
+          killGraceMs: options.killGraceMs,
+          signal: options.signal,
+          cancelFile: options.cancelFile,
+        },
       )
       const wasm = new Uint8Array(readFileSync(outputPath))
       const receipt: unknown = JSON.parse(readFileSync(receiptPath, "utf8"))
@@ -385,10 +308,11 @@ export function createPinnedWafflifyPreparation(
 
 export async function verifyWafflifyBinaryAbi(
   executablePath: string,
-  options: { readonly timeoutMs?: number; readonly signal?: AbortSignal } = {},
+  options: ProcessGroupAsyncOptions = {},
 ): Promise<WafflifyAbiReport> {
   const { stdout } = await runProcessGroupAsync(executablePath, ["abi", "--json"], {
     timeoutMs: options.timeoutMs ?? DEFAULT_ABI_TIMEOUT_MS,
+    killGraceMs: options.killGraceMs,
     signal: options.signal,
   })
   const parsed: unknown = JSON.parse(stdout)

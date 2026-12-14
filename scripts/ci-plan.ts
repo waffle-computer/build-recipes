@@ -57,6 +57,7 @@ const SHARED_ROOT_FILES = new Set([
   "Cargo.lock",
   "Cargo.toml",
   "bun.lock",
+  "bunfig.toml",
   "package.json",
   "rust-toolchain.toml",
   "standards.json",

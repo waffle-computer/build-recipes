@@ -147,5 +147,25 @@ describe("guest Rust ABI declarations against installed @waffle-os/runtime", () 
     expect(() => verifyRustGuestExterns(wrongSignature, "mismatch", [])).toThrow(
       /ABI mismatch for runtime_proc\.job_of/,
     )
+
+    const extraWhitespaceBlock = `${readGuestSource("packages/process-consumer/src/wasi.rs")}
+      #[link( wasm_import_module = "runtime_proc" )]
+      unsafe extern "C" {
+        fn dup(fd: u32) -> i32;
+      }
+    `
+    expect(() =>
+      verifyRustGuestExterns(extraWhitespaceBlock, "extra-whitespace", PROCESS_CONSUMER_BINDINGS),
+    ).toThrow(/expected exact 10 extern declarations, found 11/)
+
+    const unmatchedLinkBlock = `
+      #[link(wasm_import_module = "runtime_proc", kind = "dylib")]
+      unsafe extern "C" {
+        fn job_of(pid: u32) -> i32;
+      }
+    `
+    expect(() => verifyRustGuestExterns(unmatchedLinkBlock, "unmatched-link", [])).toThrow(
+      /Unparsed #\[link\(\.\.\.\)\] attribute/,
+    )
   })
 })

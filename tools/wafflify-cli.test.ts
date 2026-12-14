@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import {
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -15,6 +16,7 @@ import { join, resolve } from "node:path"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { provisionVerifiedWafflify } from "../scripts/resolve-wafflify-cli.ts"
 import {
+  readCacheFileSafe,
   readCommittedSdkLock,
   sha256Hex,
   verifyRuntimeBeforeImport,
@@ -24,6 +26,7 @@ import {
   createPinnedWafflifyPreparation,
   resolvePinnedWafflifyCli,
   runProcessGroupAsync,
+  runProcessGroupSync,
   verifyAndLoadInstalledSdk,
   verifyWafflifyArchiveBytes,
   verifyWafflifyBinaryAbi,
@@ -134,10 +137,8 @@ async function resolvePinnedOptimizer(
   const archiveSha = sdk.tooling.programOptimizer.archiveSha256
   const archiveDir = join(SDK_CACHE_DIR, "archives")
   const cachedPath = join(archiveDir, `${archiveSha}-${archiveName}`)
-  let archiveBytes: Uint8Array
-  if (existsSync(cachedPath)) {
-    archiveBytes = new Uint8Array(readFileSync(cachedPath))
-  } else {
+  let archiveBytes = readCacheFileSafe(cachedPath)
+  if (!archiveBytes) {
     const url = `https://github.com/WebAssembly/binaryen/releases/download/version_133/${archiveName}`
     const response = await sdk.tooling.releaseDownload(url, { expectedSha256: archiveSha })
     if (!response.ok) throw new Error(`Failed to download ${url}: HTTP ${response.status}`)
@@ -176,6 +177,23 @@ function runClockGuestWithRunner(
   }
 }
 
+function assertNativeAndWasmParity(
+  nativePrep: ReturnType<typeof createPinnedWafflifyPreparation>,
+  wasmPrep: Awaited<
+    ReturnType<
+      Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>["tooling"]["loadWafflifyPreparation"]
+    >
+  >,
+  expectedProfile: "ordinary" | "supervised-thread",
+  guestBytes: Uint8Array,
+): void {
+  const nativeOut = nativePrep.prepare(guestBytes)
+  const wasmOut = wasmPrep.prepare(guestBytes)
+  expect(nativeOut.operation.receipt.profile).toBe(expectedProfile)
+  expect(Buffer.compare(Buffer.from(nativeOut.bytes), Buffer.from(wasmOut.bytes))).toBe(0)
+  expect(nativeOut.operation.receipt).toEqual(wasmOut.operation.receipt)
+}
+
 function isPidAlive(pid: number): boolean {
   try {
     process.kill(pid, 0)
@@ -185,17 +203,59 @@ function isPidAlive(pid: number): boolean {
   }
 }
 
-async function waitForPidExit(pid: number, timeoutMs: number): Promise<boolean> {
+async function waitForFileExists(path: string, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (Date.now() < deadline) {
-    if (!isPidAlive(pid)) return true
-    await new Promise((r) => setTimeout(r, 25))
+    if (existsSync(path)) return
+    await new Promise((r) => setTimeout(r, 15))
   }
-  return !isPidAlive(pid)
+  throw new Error(`Timed out waiting for readiness file "${path}"`)
+}
+
+function writeTermIgnoringDescendantScript(
+  scriptPath: string,
+  pidFile: string,
+  readyFile: string,
+): void {
+  writeFileSync(
+    scriptPath,
+    [
+      "#!/usr/bin/env bash",
+      `(trap '' TERM; exec </dev/null >/dev/null 2>&1; sleep 30) &`,
+      `echo $! > "${pidFile}"`,
+      `touch "${readyFile}"`,
+      "sleep 30",
+    ].join("\n") + "\n",
+    { mode: 0o755 },
+  )
+}
+
+function runConcurrentWriterChild(
+  cacheDir: string,
+  filename: string,
+  content: string,
+): Promise<void> {
+  const bootstrapPath = resolve(REPO_ROOT, "tools", "runtime-bootstrap.ts")
+  const code = `import { writeCacheFileAtomic } from ${JSON.stringify(bootstrapPath)}; writeCacheFileAtomic(${JSON.stringify(cacheDir)}, ${JSON.stringify(filename)}, Buffer.from(${JSON.stringify(content)}));`
+  return new Promise((resolveChild, rejectChild) => {
+    const child = spawn(process.execPath, ["-e", code], { stdio: ["ignore", "pipe", "pipe"] })
+    const stderr: Buffer[] = []
+    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk))
+    child.on("error", rejectChild)
+    child.on("close", (exitCode) => {
+      if (exitCode === 0) {
+        resolveChild()
+        return
+      }
+      rejectChild(
+        new Error(`Writer exited ${String(exitCode)}: ${Buffer.concat(stderr).toString("utf8")}`),
+      )
+    })
+  })
 }
 
 describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolver", () => {
-  test("verifies runtime tarball length, sha256, gitHead, and all installed files before importing tooling", async () => {
+  test("verifies runtime tarball, checkout confinement, and tooling entry binding before importing", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const verified = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
     expect(verified.tarball.files.size).toBeGreaterThan(1000)
@@ -226,23 +286,54 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
       ),
     ).rejects.toThrow(/Runtime tarball gitHead/)
 
-    const scratchCheckout = mkdtempSync(join(tmpdir(), "waffle-tampered-install-"))
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-bootstrap-checks-"))
     try {
-      writeFileSync(
-        join(scratchCheckout, "package.json"),
-        readFileSync(join(REPO_ROOT, "package.json")),
-      )
-      const installedDir = join(scratchCheckout, "node_modules", "@waffle-os", "runtime")
-      mkdirSync(join(scratchCheckout, "node_modules", "@waffle-os"), { recursive: true })
+      const checkout = join(scratch, "checkout")
+      const installedDir = join(checkout, "node_modules", "@waffle-os", "runtime")
+      mkdirSync(join(checkout, "node_modules", "@waffle-os"), { recursive: true })
+      writeFileSync(join(checkout, "package.json"), readFileSync(join(REPO_ROOT, "package.json")))
       cpSync(verified.tarball.installedRoot, installedDir, { recursive: true })
+
+      // 1. Mismatched tooling entry must fail BEFORE importing the sentinel file.
+      const sentinelFlag = join(scratch, "sentinel-ran.txt")
+      const sentinelEntry = join(scratch, "evil-tooling.mjs")
+      writeFileSync(
+        sentinelEntry,
+        `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(sentinelFlag)}, "RAN"); export function runtimeBuildInputs() { return {}; }\n`,
+      )
+      await expect(
+        verifyAndLoadInstalledSdk(checkout, lock, {
+          archiveBytes: verified.tarball.archiveBytes,
+          resolveToolingEntry: () => sentinelEntry,
+        }),
+      ).rejects.toThrow(/does not match verified checkout entry/)
+      expect(existsSync(sentinelFlag)).toBe(false)
+
+      // 2. Tampered installed file fails before import.
       writeFileSync(join(installedDir, "README.md"), "tampered\n")
       await expect(
-        verifyRuntimeBeforeImport(scratchCheckout, lock, {
+        verifyRuntimeBeforeImport(checkout, lock, {
           archiveBytes: verified.tarball.archiveBytes,
         }),
       ).rejects.toThrow(/differs from verified tarball bytes/)
+
+      // 3. External symlinked copy with byte-identical files must fail before import.
+      const externalCopy = join(scratch, "external-runtime")
+      cpSync(verified.tarball.installedRoot, externalCopy, { recursive: true })
+      const externalCheckout = join(scratch, "external-checkout")
+      mkdirSync(join(externalCheckout, "node_modules", "@waffle-os"), { recursive: true })
+      writeFileSync(
+        join(externalCheckout, "package.json"),
+        readFileSync(join(REPO_ROOT, "package.json")),
+      )
+      symlinkSync(externalCopy, join(externalCheckout, "node_modules", "@waffle-os", "runtime"))
+      await expect(
+        verifyAndLoadInstalledSdk(externalCheckout, lock, {
+          archiveBytes: verified.tarball.archiveBytes,
+        }),
+      ).rejects.toThrow(/escapes checkout node_modules/)
     } finally {
-      rmSync(scratchCheckout, { recursive: true, force: true })
+      rmSync(scratch, { recursive: true, force: true })
     }
   }, 60_000)
 
@@ -277,24 +368,24 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
         sha256: sha256Hex(goodArchive),
       },
     }
-    const members = await verifyWafflifyArchiveBytes(goodArchive, goodLock, sdk.tooling)
+    const members = verifyWafflifyArchiveBytes(goodArchive, goodLock, sdk.tooling)
     expect(members.size).toBe(3)
 
-    await expect(
+    expect(() =>
       verifyWafflifyArchiveBytes(
         goodArchive,
         { ...goodLock, wafflify: { ...goodLock.wafflify, bytes: goodArchive.byteLength + 1 } },
         sdk.tooling,
       ),
-    ).rejects.toThrow(/archive size/)
+    ).toThrow(/archive size/)
 
-    await expect(
+    expect(() =>
       verifyWafflifyArchiveBytes(
         goodArchive,
         { ...goodLock, wafflify: { ...goodLock.wafflify, sha256: "f".repeat(64) } },
         sdk.tooling,
       ),
-    ).rejects.toThrow(/archive sha256/)
+    ).toThrow(/archive sha256/)
 
     const extraMember = makeArchive([
       { path: "LICENSE", bytes: Buffer.from("MIT\n") },
@@ -302,7 +393,7 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
       { path: "extra.txt", bytes: Buffer.from("nope\n") },
       { path: "wafflify", bytes: FAKE_ELF, mode: 0o755 },
     ])
-    await expect(
+    expect(() =>
       verifyWafflifyArchiveBytes(
         extraMember,
         {
@@ -315,14 +406,14 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
         },
         sdk.tooling,
       ),
-    ).rejects.toThrow(/exact members/)
+    ).toThrow(/exact members/)
 
     const nonElf = makeArchive([
       { path: "LICENSE", bytes: Buffer.from("MIT\n") },
       { path: "dependency-licenses.txt", bytes: Buffer.from("licenses\n") },
       { path: "wafflify", bytes: Buffer.from("#!/bin/sh\necho hi\n".padEnd(80, " ")), mode: 0o755 },
     ])
-    await expect(
+    expect(() =>
       verifyWafflifyArchiveBytes(
         nonElf,
         {
@@ -331,24 +422,69 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
         },
         sdk.tooling,
       ),
-    ).rejects.toThrow(/not an ELF executable/)
+    ).toThrow(/not an ELF executable/)
   }, 60_000)
 
-  test("publishes cache files atomically, rejects symlinked cache paths, and overwrites stale exported CLI binaries", async () => {
+  test("publishes cache files atomically across concurrent writers, handles interrupted writes, rejects symlinked parent caches on hits, and overwrites stale binaries", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
     const scratch = mkdtempSync(join(tmpdir(), "waffle-atomic-cache-"))
     try {
       const cacheDir = join(scratch, "cache")
-      const payload = Buffer.from("verified-bytes")
-      const written = await Promise.all([
-        Promise.resolve().then(() => writeCacheFileAtomic(cacheDir, "entry.bin", payload)),
-        Promise.resolve().then(() => writeCacheFileAtomic(cacheDir, "entry.bin", payload)),
+      const originalPayload = Buffer.from("original-verified-bytes")
+      const targetPath = writeCacheFileAtomic(cacheDir, "entry.bin", originalPayload)
+
+      // Interrupted write before rename must preserve previous entry and clean temp files.
+      expect(() =>
+        writeCacheFileAtomic(cacheDir, "entry.bin", Buffer.from("partial-bad-bytes"), {
+          beforeRename: () => {
+            throw new Error("simulated crash before rename")
+          },
+        }),
+      ).toThrow(/simulated crash before rename/)
+      expect(readFileSync(targetPath).equals(originalPayload)).toBe(true)
+      expect(readdirSync(cacheDir)).toEqual(["entry.bin"])
+
+      // Real overlapping multi-process concurrent writers on the same cache entry.
+      await Promise.all([
+        runConcurrentWriterChild(cacheDir, "concurrent.bin", "shared-concurrent-payload"),
+        runConcurrentWriterChild(cacheDir, "concurrent.bin", "shared-concurrent-payload"),
+        runConcurrentWriterChild(cacheDir, "concurrent.bin", "shared-concurrent-payload"),
+        runConcurrentWriterChild(cacheDir, "concurrent.bin", "shared-concurrent-payload"),
       ])
-      expect(readFileSync(written[0]!).equals(payload)).toBe(true)
+      expect(readFileSync(join(cacheDir, "concurrent.bin"), "utf8")).toBe(
+        "shared-concurrent-payload",
+      )
+      expect(readdirSync(cacheDir).filter((name) => name.endsWith(".tmp"))).toEqual([])
 
-      const symlinkDir = join(scratch, "symlink-dir")
-      symlinkSync(cacheDir, symlinkDir)
-      expect(() => writeCacheFileAtomic(symlinkDir, "bad.bin", payload)).toThrow(/symlinked path/)
+      // Symlinked parent cache directory must be rejected on BOTH writes AND cache hits.
+      const realSdkCache = join(scratch, "real-sdk-cache")
+      const realArchives = join(realSdkCache, "archives")
+      writeCacheFileAtomic(
+        realArchives,
+        `runtime-${lock.runtime.version}-${lock.runtime.sha256}.tgz`,
+        sdk.tarball.archiveBytes,
+      )
+      const linkedParent = join(scratch, "linked-sdk-cache")
+      symlinkSync(realSdkCache, linkedParent)
+      expect(() => writeCacheFileAtomic(linkedParent, "bad.bin", originalPayload)).toThrow(
+        /symlinked path/,
+      )
+      await expect(
+        verifyRuntimeBeforeImport(REPO_ROOT, lock, { cacheDir: linkedParent, skipNetwork: true }),
+      ).rejects.toThrow(/symlinked path/)
+      const wafflifyCachedName = `${lock.wafflify.sha256}-${lock.wafflify.filename}`
+      const wafflifyRealArchive = join(SDK_CACHE_DIR, "archives", wafflifyCachedName)
+      if (existsSync(wafflifyRealArchive)) {
+        writeCacheFileAtomic(realArchives, wafflifyCachedName, readFileSync(wafflifyRealArchive))
+      } else {
+        writeCacheFileAtomic(realArchives, wafflifyCachedName, Buffer.from("placeholder"))
+      }
+      await expect(
+        resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: linkedParent }),
+      ).rejects.toThrow(/symlinked path/)
 
+      // Stale exported CLI binary is atomically overwritten and verified.
       const outDir = join(scratch, "out-bin")
       mkdirSync(outDir, { recursive: true })
       const staleBinary = join(outDir, "wafflify")
@@ -363,48 +499,120 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
       expect(provisioned.executablePath).toBe(staleBinary)
       expect(sha256Hex(readFileSync(staleBinary))).toBe(provisioned.binarySha256)
       expect(provisioned.abi.fork_profile).toBe("continuation")
+
+      // Primary error must be preserved even if resolved.dispose() also throws.
+      const fakeBin = join(scratch, "fake-wafflify")
+      writeFileSync(fakeBin, FAKE_ELF, { mode: 0o755 })
+      await expect(
+        provisionVerifiedWafflify({
+          cacheDir: SDK_CACHE_DIR,
+          outDir: join(scratch, "preserve-out"),
+          resolveCli: async () => ({
+            executablePath: fakeBin,
+            binarySha256: sha256Hex(FAKE_ELF),
+            archiveSha256: "0".repeat(64),
+            archiveBytes: 128,
+            dispose: () => {
+              throw new Error("secondary dispose failure")
+            },
+          }),
+          verifyAbi: async () => {
+            throw new Error("primary abi failure")
+          },
+        }),
+      ).rejects.toThrow(/primary abi failure/)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
   }, 60_000)
 
-  test("reaps child process groups including sleeping descendants on timeout and abort", async () => {
+  test("reaps TERM-ignoring stdio-closed descendants before returning on async and sync timeout or cancellation", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
     const scratch = mkdtempSync(join(tmpdir(), "waffle-pgroup-"))
     try {
-      const pidFile = join(scratch, "descendant.pid")
-      const scriptPath = join(scratch, "spawn-descendant.sh")
-      writeFileSync(scriptPath, `#!/usr/bin/env bash\nsleep 30 &\necho $! > "${pidFile}"\nwait\n`, {
-        mode: 0o755,
-      })
-      await expect(runProcessGroupAsync(scriptPath, [], { timeoutMs: 250 })).rejects.toThrow(
-        /timed out/,
-      )
-      const timeoutPid = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10)
-      expect(await waitForPidExit(timeoutPid, 3_000)).toBe(true)
-
-      const abortPidFile = join(scratch, "abort-descendant.pid")
-      const abortScript = join(scratch, "spawn-abort.sh")
-      writeFileSync(
-        abortScript,
-        `#!/usr/bin/env bash\nsleep 30 &\necho $! > "${abortPidFile}"\nwait\n`,
-        { mode: 0o755 },
-      )
-      const controller = new AbortController()
-      setTimeout(() => controller.abort(), 200)
+      // 1. Async timeout with TERM-ignoring, stdio-closed descendant.
+      const asyncTimeoutPidFile = join(scratch, "async-timeout.pid")
+      const asyncTimeoutReady = join(scratch, "async-timeout.ready")
+      const asyncTimeoutScript = join(scratch, "async-timeout.sh")
+      writeTermIgnoringDescendantScript(asyncTimeoutScript, asyncTimeoutPidFile, asyncTimeoutReady)
       await expect(
-        runProcessGroupAsync(abortScript, [], { timeoutMs: 5_000, signal: controller.signal }),
-      ).rejects.toThrow(/aborted/)
-      const abortPid = Number.parseInt(readFileSync(abortPidFile, "utf8").trim(), 10)
-      expect(await waitForPidExit(abortPid, 3_000)).toBe(true)
+        runProcessGroupAsync(asyncTimeoutScript, [], { timeoutMs: 250, killGraceMs: 150 }),
+      ).rejects.toThrow(/timed out/)
+      const asyncTimeoutPid = Number.parseInt(readFileSync(asyncTimeoutPidFile, "utf8").trim(), 10)
+      expect(isPidAlive(asyncTimeoutPid)).toBe(false)
+
+      // 2. Async abort after readiness with TERM-ignoring, stdio-closed descendant.
+      const asyncAbortPidFile = join(scratch, "async-abort.pid")
+      const asyncAbortReady = join(scratch, "async-abort.ready")
+      const asyncAbortScript = join(scratch, "async-abort.sh")
+      writeTermIgnoringDescendantScript(asyncAbortScript, asyncAbortPidFile, asyncAbortReady)
+      const controller = new AbortController()
+      const abortRun = runProcessGroupAsync(asyncAbortScript, [], {
+        timeoutMs: 10_000,
+        killGraceMs: 150,
+        signal: controller.signal,
+      })
+      await waitForFileExists(asyncAbortReady, 3_000)
+      controller.abort()
+      await expect(abortRun).rejects.toThrow(/aborted/)
+      const asyncAbortPid = Number.parseInt(readFileSync(asyncAbortPidFile, "utf8").trim(), 10)
+      expect(isPidAlive(asyncAbortPid)).toBe(false)
+
+      // 3. Sync preparation timeout with TERM-ignoring, stdio-closed descendant.
+      const syncTimeoutPidFile = join(scratch, "sync-timeout.pid")
+      const syncTimeoutReady = join(scratch, "sync-timeout.ready")
+      const syncTimeoutScript = join(scratch, "sync-timeout.sh")
+      writeTermIgnoringDescendantScript(syncTimeoutScript, syncTimeoutPidFile, syncTimeoutReady)
+      const timeoutPrep = createPinnedWafflifyPreparation(syncTimeoutScript, sdk.tooling, {
+        timeoutMs: 250,
+        killGraceMs: 150,
+      })
+      expect(() => timeoutPrep.prepare(minimalWasiClockGuest())).toThrow(/timed out/)
+      const syncTimeoutPid = Number.parseInt(readFileSync(syncTimeoutPidFile, "utf8").trim(), 10)
+      expect(isPidAlive(syncTimeoutPid)).toBe(false)
+
+      // 4. Sync preparation cancellation (pre-aborted AbortSignal + live cancelFile).
+      const preAbortedPrep = createPinnedWafflifyPreparation(syncTimeoutScript, sdk.tooling, {
+        signal: AbortSignal.abort(),
+      })
+      expect(() => preAbortedPrep.prepare(minimalWasiClockGuest())).toThrow(/aborted/)
+
+      const syncCancelPidFile = join(scratch, "sync-cancel.pid")
+      const syncCancelReady = join(scratch, "sync-cancel.ready")
+      const syncCancelFile = join(scratch, "sync-cancel.flag")
+      const syncCancelScript = join(scratch, "sync-cancel.sh")
+      writeTermIgnoringDescendantScript(syncCancelScript, syncCancelPidFile, syncCancelReady)
+      const triggerChild = spawn(
+        "bash",
+        [
+          "-c",
+          `while [ ! -f "${syncCancelReady}" ]; do sleep 0.02; done; touch "${syncCancelFile}"`,
+        ],
+        { stdio: "ignore" },
+      )
+      try {
+        expect(() =>
+          runProcessGroupSync(syncCancelScript, [], {
+            timeoutMs: 10_000,
+            killGraceMs: 150,
+            cancelFile: syncCancelFile,
+          }),
+        ).toThrow(/aborted/)
+        const syncCancelPid = Number.parseInt(readFileSync(syncCancelPidFile, "utf8").trim(), 10)
+        expect(isPidAlive(syncCancelPid)).toBe(false)
+      } finally {
+        triggerChild.kill("SIGKILL")
+      }
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
-  }, 30_000)
+  }, 60_000)
 
   test("stages a guest outside the checkout with native/Wasm parity and executes staged output under Node and Bun", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
-    const resolved = await resolvePinnedWafflifyCli(lock, { cacheDir: SDK_CACHE_DIR }, sdk.tooling)
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
     const isolatedDir = mkdtempSync(join(tmpdir(), "waffle-isolated-consumer-"))
     try {
       const abi = await verifyWafflifyBinaryAbi(resolved.executablePath)
@@ -417,17 +625,8 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
         expectedBinarySha256: resolved.binarySha256,
       })
       const wasmPrep = await sdk.tooling.loadWafflifyPreparation()
-
-      for (const [expectedProfile, guestBytes] of [
-        ["ordinary", ordinaryGuest],
-        ["supervised-thread", supervisedGuest],
-      ] as const) {
-        const nativeOut = nativePrep.prepare(guestBytes)
-        const wasmOut = wasmPrep.prepare(guestBytes)
-        expect(nativeOut.operation.receipt.profile).toBe(expectedProfile)
-        expect(Buffer.compare(Buffer.from(nativeOut.bytes), Buffer.from(wasmOut.bytes))).toBe(0)
-        expect(nativeOut.operation.receipt).toEqual(wasmOut.operation.receipt)
-      }
+      assertNativeAndWasmParity(nativePrep, wasmPrep, "ordinary", ordinaryGuest)
+      assertNativeAndWasmParity(nativePrep, wasmPrep, "supervised-thread", supervisedGuest)
 
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, isolatedDir)
       const rawPath = join(isolatedDir, "clock-raw.wasm")
