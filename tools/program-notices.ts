@@ -155,6 +155,7 @@ export function readCargoMetadata(
   features?: string,
   manifest?: string,
   target: WasiTarget = wasiTarget,
+  noDefaultFeatures = false,
 ): unknown {
   const args = [
     "metadata",
@@ -165,6 +166,7 @@ export function readCargoMetadata(
     "--filter-platform",
     target,
   ]
+  if (noDefaultFeatures) args.push("--no-default-features")
   if (features) args.push("--features", features)
   if (manifest) args.push("--manifest-path", manifest)
   return JSON.parse(

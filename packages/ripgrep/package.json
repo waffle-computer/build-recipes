@@ -13,7 +13,7 @@
     "build": "node scripts/build-rg.ts",
     "build:threads": "node scripts/build-rg.ts --threads",
     "notices": "node scripts/build-rg.ts --notices",
-    "test:build-routes": "node --test ../../tools/test-family-build-routes.ts",
+    "test:build-routes": "node --test ../../scripts/test-family-build-routes.ts",
     "test:source": "node --test scripts/test-rg-source.ts scripts/test-rg-threads-recording.ts",
     "test:wasi": "node scripts/test-rg-wasi.ts && bun test tests/rg-wasi.test.ts tests/rg-threads-wasi.test.ts",
     "test:threads:wasi": "bun test tests/rg-threads-wasi.test.ts",

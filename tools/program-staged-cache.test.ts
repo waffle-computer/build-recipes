@@ -365,4 +365,81 @@ describe("staged program cache keys and snapshots", () => {
       rmSync(scratch, { recursive: true, force: true })
     }
   }, 60_000)
+
+  test("populates and restores multi-target ripgrep across ordinary and threads release directories", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-staged-ripgrep-test-"))
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+        expectedBinarySha256: resolved.binarySha256,
+      })
+
+      const fakeRoot = join(scratch, "workspace")
+      const pkgRoot = join(fakeRoot, "packages", "ripgrep")
+      const ordinaryDir = join(fakeRoot, ".build", "ripgrep", "wasm32-wasip1", "release")
+      const threadsDir = join(fakeRoot, ".build", "ripgrep", "wasm32-wasip1-threads", "release")
+      const distDir = join(pkgRoot, "dist")
+      mkdirSync(ordinaryDir, { recursive: true })
+      mkdirSync(threadsDir, { recursive: true })
+      mkdirSync(distDir, { recursive: true })
+
+      const rgRaw = join(ordinaryDir, "rg.wasm")
+      const rgThreadsRaw = join(threadsDir, "rg.wasm")
+      writeFileSync(rgRaw, minimalGuest())
+      writeFileSync(rgThreadsRaw, minimalGuest())
+      sdk.tooling.stageProgram(
+        rgRaw,
+        join(distDir, "rg.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      sdk.tooling.stageProgram(
+        rgThreadsRaw,
+        join(distDir, "rg-threads.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      writeFileSync(
+        join(pkgRoot, "package-artifacts.json"),
+        JSON.stringify({
+          files: [
+            "dist/rg.wasm",
+            "dist/rg-program.json",
+            "dist/rg-threads.wasm",
+            "dist/rg-threads-program.json",
+            "dist/rg.NOTICES.txt",
+          ],
+        }),
+      )
+
+      const snapshotDir = join(scratch, "ripgrep-snapshot")
+      const snapshotOptions = { root: fakeRoot, verifier: () => {} }
+      const expectedRgBytes = readFileSync(join(distDir, "rg.wasm"))
+      const expectedThreadsBytes = readFileSync(join(distDir, "rg-threads.wasm"))
+
+      const populated = populateProgramSnapshot("ripgrep", snapshotDir, snapshotOptions)
+      expect(populated.length).toBe(8)
+      expect(existsSync(join(snapshotDir, "raw", "rg.wasm"))).toBe(true)
+      expect(existsSync(join(snapshotDir, "raw", "rg-threads.wasm"))).toBe(true)
+
+      // Clean workspace and restore both targets atomically.
+      rmSync(ordinaryDir, { recursive: true, force: true })
+      rmSync(threadsDir, { recursive: true, force: true })
+      rmSync(distDir, { recursive: true, force: true })
+      restoreProgramSnapshot("ripgrep", snapshotDir, snapshotOptions)
+
+      expect(existsSync(rgRaw)).toBe(true)
+      expect(existsSync(rgThreadsRaw)).toBe(true)
+      expect(readFileSync(join(distDir, "rg.wasm")).equals(expectedRgBytes)).toBe(true)
+      expect(readFileSync(join(distDir, "rg-threads.wasm")).equals(expectedThreadsBytes)).toBe(true)
+    } finally {
+      resolved.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60_000)
 })

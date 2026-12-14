@@ -114,6 +114,7 @@ async function main(): Promise<void> {
       processOwner: new URL(FamilyBrowserRoute.PROCESS_OWNER_WORKER, location.href),
     },
     filesystem: { storage: "memory" },
+    observeOperations: true,
   })
   try {
     const completed = await withProgramAcceptance(

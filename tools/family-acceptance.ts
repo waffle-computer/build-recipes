@@ -1,4 +1,4 @@
-import type { Runtime } from "@waffle-os/runtime"
+import type { OperationImage, Runtime } from "@waffle-os/runtime"
 import {
   createSharedControlAllocator,
   createWorkerProcessTransport,
@@ -770,6 +770,64 @@ async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<v
   expectExecution(await session.exec(status), status, 0, "")
 }
 
+const OperationDiagnosticsStatus = {
+  EMPTY: "empty",
+  RECORDING: "recording",
+} as const
+
+const MAIN_THREAD_ID = 1
+const EXPECTED_DD_SIBLING_THREADS = 2
+const EXPECTED_RG_SIBLING_THREADS = 2
+
+function readOperationImages(runtime: Runtime): {
+  readonly owned: readonly OperationImage[]
+  readonly departed: readonly OperationImage[]
+} {
+  const snapshot = runtime.operationDiagnostics()
+  if (snapshot.status === OperationDiagnosticsStatus.EMPTY) {
+    return { owned: [], departed: [] }
+  }
+  assert(
+    snapshot.status === OperationDiagnosticsStatus.RECORDING,
+    `Operation diagnostics must be recording, got ${snapshot.status}`,
+  )
+  assert(snapshot.skippedImages === 0, `Incomplete thread history: ${snapshot.skippedImages}`)
+  return snapshot
+}
+
+function captureThreadBaseline(runtime: Runtime): number {
+  const { owned, departed } = readOperationImages(runtime)
+  assert(owned.length === 0, `Previous command still owns ${owned.length} thread(s)`)
+  return departed.reduce((max, image) => Math.max(max, image.captureId), 0)
+}
+
+function assertDepartedSiblingThreads(
+  runtime: Runtime,
+  baseline: number,
+  expectedCount: number,
+  label: string,
+): void {
+  const { owned, departed } = readOperationImages(runtime)
+  assert(owned.length === 0, `${label}: ${owned.length} thread(s) outlived their process`)
+  const current = departed.filter((image) => image.captureId > baseline)
+  const main = current.find((image) => image.tid === MAIN_THREAD_ID)
+  assert(main !== undefined, `${label}: missing main thread operation record`)
+  const tids = current.map((image) => {
+    assert(image.pid === main.pid, `${label}: unexpected pid ${image.pid} !== ${main.pid}`)
+    assert(
+      image.generation === main.generation,
+      `${label}: unexpected generation ${image.generation} !== ${main.generation}`,
+    )
+    return image.tid
+  })
+  assert(new Set(tids).size === tids.length, `${label}: duplicate thread id recorded`)
+  const siblings = tids.filter((tid) => tid !== MAIN_THREAD_ID)
+  assert(
+    siblings.length === expectedCount,
+    `${label}: expected ${expectedCount} sibling thread(s) to launch and retire, saw ${siblings.length}`,
+  )
+}
+
 async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-coreutils")
   await session.filesystem.writeFile("/accept-coreutils/lines.txt", "beta\nalpha\nbeta\n")
@@ -788,15 +846,14 @@ async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise
     `Unexpected sha256sum output: ${decoder.decode(shaRes.stdout)}`,
   )
 
-  // Threaded dd copies bytes and joins its progress worker thread before returning.
+  // Threaded dd copies bytes and launches + joins its progress and alarm sibling threads.
   await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n")
-  const dd = commandRequest(
-    ["dd", "if=dd.in", "of=dd.out", "bs=8", "status=none"],
-    "/accept-coreutils",
-  )
+  const ddBaseline = captureThreadBaseline(session.runtime)
+  const dd = commandRequest(["dd", "if=dd.in", "of=dd.out", "bs=8"], "/accept-coreutils")
   expectCommandExit(await session.exec(dd), dd.argv, 0)
   const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"))
   assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`)
+  assertDepartedSiblingThreads(session.runtime, ddBaseline, EXPECTED_DD_SIBLING_THREADS, "dd")
 }
 
 async function runFindutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
@@ -816,22 +873,43 @@ async function runFindutilsAcceptance(session: FamilyAcceptanceSession): Promise
 }
 
 async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp("/accept-rg")
-  await session.filesystem.writeFile("/accept-rg/a.txt", "alpha\nwaffle-hit\n")
-  await session.filesystem.writeFile("/accept-rg/b.txt", "beta\nwaffle-hit\n")
+  const dirs = ["dir1", "dir2", "dir3", "dir4"] as const
+  for (const dir of dirs) {
+    await session.filesystem.mkdirp(`/accept-rg/${dir}`)
+    await session.filesystem.writeFile(`/accept-rg/${dir}/hit.txt`, `${dir}\nwaffle-hit\n`)
+  }
+  const expectedSorted = dirs.map((dir) => `${dir}/hit.txt:2:waffle-hit`)
 
   const rg = commandRequest(["rg", "--no-heading", "--sort", "path", "waffle-hit"], "/accept-rg")
-  expectExecution(await session.exec(rg), rg, 0, "a.txt:2:waffle-hit\nb.txt:2:waffle-hit\n")
+  expectExecution(await session.exec(rg), rg, 0, `${expectedSorted.join("\n")}\n`)
 
+  // Parallel rg-threads must NOT pass --sort (which forces single-threaded execution in ripgrep).
+  const rgBaseline = captureThreadBaseline(session.runtime)
   const rgThreads = commandRequest(
-    ["rg-threads", "-j2", "--no-heading", "--sort", "path", "waffle-hit"],
+    ["rg-threads", "-j2", "--no-heading", "waffle-hit"],
     "/accept-rg",
   )
-  expectExecution(
-    await session.exec(rgThreads),
-    rgThreads,
-    0,
-    "a.txt:2:waffle-hit\nb.txt:2:waffle-hit\n",
+  const rgThreadsRes = await session.exec(rgThreads)
+  expectCommandExit(rgThreadsRes, rgThreads.argv, 0)
+  assert(
+    rgThreadsRes.stderr.length === 0,
+    `Unexpected rg-threads stderr: ${decoder.decode(rgThreadsRes.stderr)}`,
+  )
+  const actualSorted = decoder
+    .decode(rgThreadsRes.stdout)
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .toSorted()
+  assert(
+    JSON.stringify(actualSorted) === JSON.stringify(expectedSorted),
+    `Unexpected rg-threads output: ${JSON.stringify(actualSorted)}`,
+  )
+  assertDepartedSiblingThreads(
+    session.runtime,
+    rgBaseline,
+    EXPECTED_RG_SIBLING_THREADS,
+    "rg-threads",
   )
 }
 
@@ -868,8 +946,6 @@ export const TEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "sed stream substitution", family: "sed", run: runSedAcceptance },
   { name: "tar gzip create and extract roundtrip", family: "tar", run: runTarAcceptance },
 ]
-
-export const SIX_FAMILY_ACCEPTANCE_CASES = TEN_FAMILY_ACCEPTANCE_CASES
 
 export function acceptanceCasesForFamilies(
   families: readonly CanonicalFamily[],

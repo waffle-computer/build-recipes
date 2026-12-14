@@ -29,7 +29,7 @@ test("locale metadata uses its isolated Cargo environment and only the selected 
     localPackage(root, "unrelated-dependency", "")
     const env = { ...process.env, CARGO_HOME: resolve(root, "cargo-home") }
     const manifest = resolve(root, "selected/Cargo.toml")
-    execFileSync("cargo", ["generate-lockfile", "--manifest-path", manifest], { env })
+    execFileSync("cargo", ["generate-lockfile", "--manifest-path", manifest], { cwd: root, env })
     const lock = readFileSync(resolve(root, "Cargo.lock"), "utf8")
     const names = programLocalePackages(manifest, env)
       .map((entry) => entry.name)
@@ -40,4 +40,4 @@ test("locale metadata uses its isolated Cargo environment and only the selected 
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-})
+}, 30_000)

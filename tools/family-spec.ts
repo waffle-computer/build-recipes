@@ -21,6 +21,7 @@ export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
 
 export const QUALIFICATION_MODE = {
   FULL: "full",
+  STAGED_CACHE_RESTORE: "staged-cache-restore",
   PARTIAL_SKIP_BUILD: "partial-skip-build",
 } as const
 
@@ -242,6 +243,23 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
 
+export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+  awk: ["awk:staged-cache:restore", "awk:notices"],
+  coreutils: [
+    "coreutils:staged-cache:restore",
+    "coreutils:native-checksum-oracle",
+    "coreutils:notices",
+  ],
+  diffutils: ["diffutils:staged-cache:restore", "diffutils:native-oracle", "diffutils:notices"],
+  findutils: ["findutils:staged-cache:restore", "findutils:notices"],
+  "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
+  grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
+  jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
+  ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:notices"],
+  sed: ["sed:staged-cache:restore", "sed:notices"],
+  tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
+}
+
 export function isOnboardedFamily(family: CanonicalFamily): family is OnboardedFamily {
   return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family)
 }
@@ -250,7 +268,12 @@ export function requiredGatesForFamily(
   family: OnboardedFamily,
   mode: QualificationMode = QUALIFICATION_MODE.FULL,
 ): readonly string[] {
-  const build = mode === QUALIFICATION_MODE.FULL ? FAMILY_BUILD_GATES[family] : []
+  let build: readonly string[] = []
+  if (mode === QUALIFICATION_MODE.FULL) {
+    build = FAMILY_BUILD_GATES[family]
+  } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
+    build = FAMILY_RESTORE_GATES[family]
+  }
   return ["sdk-lock-and-cli"].concat(build, FAMILY_VERIFY_GATES[family], [
     `${family}:linked-imports`,
     `${family}:admission`,

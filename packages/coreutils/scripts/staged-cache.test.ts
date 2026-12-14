@@ -15,7 +15,7 @@ import { resolve } from "node:path"
 import { test } from "node:test"
 import { brotliCompressSync } from "node:zlib"
 import { loadWafflifyPreparation, stageProgram } from "@waffle-os/runtime/tooling"
-import { sha256 } from "../../../tools/program-locales/patch.ts"
+import { sha256, sourceIdentity } from "../../../tools/program-locales/patch.ts"
 import { programLocaleImplementation } from "../../../tools/program-locales/prepare.ts"
 import { selectCatalogs } from "../../../tools/program-locales/selection.ts"
 import { cappedWasiFixture, namedWasiFixture } from "../../../tools/program-symbols-fixture.ts"
@@ -35,16 +35,35 @@ function buildLocaleProof(
   rawBytes: Uint8Array,
   ownedSource: { directory: string; revision: string; receiptSha256: string } | null,
 ) {
-  const keys = selectCatalogs(program, "0.13.0")
+  const version = "0.13.0"
+  const identity = sourceIdentity(version)
+  const keys = selectCatalogs(program, version)
   const source = keys.map((key) => `        "${key}" => Some("catalog"),\n`).join("")
   return {
     program,
     selection: JSON.stringify({
+      program,
+      policy: "utility-and-common-English-only",
       implementation: programLocaleImplementation(),
       ownedSource,
+      sources: [
+        {
+          version,
+          source: ownedSource ? null : identity.source,
+          buildScript: "/fixture/uucore/build.rs",
+          buildScriptSha256: identity.buildScriptSha256,
+          patchedBuildScriptSha256: "a".repeat(64),
+          catalogs: keys.map((key) => {
+            const entry = Object.entries(identity.catalogs).find(([name]) => name === key)
+            assert.ok(entry, `Missing pinned catalog ${key}`)
+            const catalog = entry[1]
+            return { key, path: `/fixture/${catalog.path}`, sha256: catalog.sha256 }
+          }),
+        },
+      ],
     }),
     originalGuest: { sha256: sha256(rawBytes) },
-    generated: [{ version: "0.13.0", keys, sha256: sha256(source), source }],
+    generated: [{ version, keys, sha256: sha256(source), source }],
   }
 }
 
@@ -173,6 +192,23 @@ test("populate and restore verify disjoint snapshots and clear stale workspace o
     rmSync(scratch, { recursive: true, force: true })
   }
 })
+
+function runNegativeRestoreCase(
+  entry: { readonly label: string; readonly mutate: () => () => void; readonly pattern: RegExp },
+  snapshotDir: string,
+  sentinel: string,
+  releaseDir: string,
+  options: CoreutilsSnapshotOptions,
+): void {
+  const undo = entry.mutate()
+  try {
+    assert.throws(() => restoreCoreutilsSnapshot(snapshotDir, options), entry.pattern, entry.label)
+    assert.ok(existsSync(sentinel), `${entry.label}: workspace modified before verification`)
+    assert.ok(existsSync(resolve(releaseDir, "echo.wasm")))
+  } finally {
+    undo()
+  }
+}
 
 test("incomplete, tampered, extra, symlinked, or locale-mismatched snapshots fail closed before touching workspace", () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "waffle-coreutils-staged-fail-"))
@@ -334,24 +370,57 @@ test("incomplete, tampered, extra, symlinked, or locale-mismatched snapshots fai
     ]
 
     for (const entry of cases) {
-      const undo = entry.mutate()
-      try {
-        assert.throws(
-          () => restoreCoreutilsSnapshot(snapshotDir, options),
-          entry.pattern,
-          entry.label,
-        )
-        assert.ok(existsSync(sentinel), `${entry.label}: workspace modified before verification`)
-        assert.ok(existsSync(resolve(releaseDir, "echo.wasm")))
-      } finally {
-        undo()
-      }
+      runNegativeRestoreCase(entry, snapshotDir, sentinel, releaseDir, options)
     }
 
     assert.throws(
       () => verifyCoreutilsSnapshot(resolve(pkgRoot, "dist"), options),
       /must be disjoint/,
     )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test("restore rolls back every promoted directory if a failure occurs after the first swap", () => {
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-coreutils-staged-rollback-"))
+  try {
+    const { pkgRoot, releaseDir, snapshotDir, options } = setupFixtureWorkspace(scratch)
+    populateCoreutilsSnapshot(snapshotDir, options)
+
+    const distDir = resolve(pkgRoot, "dist")
+    const releaseSentinel = resolve(releaseDir, "prior-release.keep")
+    const distSentinel = resolve(distDir, "prior-dist.keep")
+    writeFileSync(releaseSentinel, "original-release")
+    writeFileSync(distSentinel, "original-dist")
+
+    // Fail the staged->target swap for distDir AFTER releaseDir has already swapped.
+    let swappedRelease = false
+    const failingRename = (from: string, to: string) => {
+      if (to === releaseDir && from.includes("restore-stage")) {
+        swappedRelease = true
+        renameSync(from, to)
+        return
+      }
+      if (to === distDir && from.includes("restore-stage")) {
+        throw new Error("simulated failure after first promotion")
+      }
+      renameSync(from, to)
+    }
+
+    assert.throws(
+      () => restoreCoreutilsSnapshot(snapshotDir, { ...options, renameDir: failingRename }),
+      /simulated failure after first promotion/,
+    )
+    assert.equal(
+      swappedRelease,
+      true,
+      "expected first directory promotion to execute before failure",
+    )
+    assert.equal(readFileSync(releaseSentinel, "utf8"), "original-release")
+    assert.equal(readFileSync(distSentinel, "utf8"), "original-dist")
+    assert.ok(existsSync(resolve(releaseDir, "echo.wasm")))
+    assert.ok(existsSync(resolve(distDir, "echo.wasm")))
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

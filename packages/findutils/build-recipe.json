@@ -1,13 +1,10 @@
 {
   "schema": "waffle-program-build-recipe/v1",
-  "status": "caller wired; final monorepo layout and guest qualification pending",
-  "sourceCommit": "9ef027d7b8544be7d2d84ee59beea8adf0b33cd8",
-  "sharedTools": "../../../tools/program-build-tools.ts",
-  "sharedToolsCommit": "74490abce8067d3d23b857d9774ba4f235f43a1d",
+  "status": "qualified in build-recipes via @waffle-os/runtime/tooling",
+  "sharedTools": "@waffle-os/runtime/tooling",
   "copiedHelpers": false,
   "familyRecipe": {
-    "root": "monorepo root",
-    "waffle": "packages/waffle",
+    "root": "repository root",
     "targetDirectory": ".build/findutils",
     "releaseDirectory": ".build/findutils/wasm32-wasip1/release"
   },

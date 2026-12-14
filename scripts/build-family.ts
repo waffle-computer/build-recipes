@@ -17,7 +17,14 @@ import {
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import { writeEchoPairEvidence } from "../packages/coreutils/scripts/echo-artifact.ts"
+import { prepareChecksumSource } from "../packages/coreutils/scripts/prepare-checksum-source.ts"
+import { prepareUtilitiesSource } from "../packages/coreutils/scripts/prepare-utilities-source.ts"
+import {
+  populateCoreutilsSnapshot,
+  restoreCoreutilsSnapshot,
+} from "../packages/coreutils/scripts/staged-cache.ts"
 import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
 import {
   FAMILY_BUNDLE_SCHEMA,
@@ -39,8 +46,12 @@ import { LINKED_ARTIFACTS, verifyLinkedInventoryArtifacts } from "../tools/linke
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import {
   collectFamilySpdxClosure,
+  SPDX_COMPONENT_ROLE,
   type AdmittedLogicalArtifact,
+  type CargoGraphInput,
 } from "../tools/program-license-closure.ts"
+import { populateProgramSnapshot, restoreProgramSnapshot } from "../tools/program-staged-cache.ts"
+import type { StagedProgramFamily } from "../tools/staged-cache-snapshot.ts"
 import {
   expectedMediaTypeForFilename,
   FAMILY,
@@ -74,6 +85,7 @@ interface FamilyProducerSpec {
   readonly family: OnboardedFamily
   readonly prepareSteps: readonly GateCommand[]
   readonly buildSteps: readonly GateCommand[]
+  readonly postRestoreBuildSteps: readonly GateCommand[]
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
   readonly extraEvidenceFiles: readonly string[]
@@ -114,6 +126,9 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       prepareSteps: [],
       buildSteps: [
         { name: "awk:build", command: "bun", args: ["run", "prepare:package"], cwd: pkgDir("awk") },
+        { name: "awk:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("awk") },
+      ],
+      postRestoreBuildSteps: [
         { name: "awk:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("awk") },
       ],
       verifySteps: [
@@ -198,6 +213,25 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           command: "bun",
           args: ["run", "build:remaining"],
           cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "coreutils:native-checksum-oracle",
+          command: "bun",
+          args: ["scripts/build-native-checksum-oracle.ts"],
+          cwd: pkgDir("coreutils"),
+          env: {
+            GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
+            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
+              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
+          },
         },
         {
           name: "coreutils:notices",
@@ -297,6 +331,20 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("diffutils"),
         },
       ],
+      postRestoreBuildSteps: [
+        {
+          name: "diffutils:native-oracle",
+          command: "bun",
+          args: ["run", "native-oracle"],
+          cwd: pkgDir("diffutils"),
+        },
+        {
+          name: "diffutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("diffutils"),
+        },
+      ],
       verifySteps: [
         {
           name: "diffutils:test:source",
@@ -340,6 +388,14 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           args: ["run", "build"],
           cwd: pkgDir("findutils"),
         },
+        {
+          name: "findutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("findutils"),
+        },
+      ],
+      postRestoreBuildSteps: [
         {
           name: "findutils:notices",
           command: "bun",
@@ -439,6 +495,20 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("git-wasi"),
         },
       ],
+      postRestoreBuildSteps: [
+        {
+          name: "git-wasi:prepare",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts", "--prepare"],
+          cwd: pkgDir("git-wasi"),
+        },
+        {
+          name: "git-wasi:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("git-wasi"),
+        },
+      ],
       verifySteps: [
         {
           name: "git-wasi:test:source",
@@ -491,6 +561,20 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("grep"),
         },
       ],
+      postRestoreBuildSteps: [
+        {
+          name: "grep:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("grep"),
+        },
+        {
+          name: "grep:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("grep"),
+        },
+      ],
       verifySteps: [
         {
           name: "grep:test:build-route",
@@ -539,6 +623,21 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("jq"),
         },
         { name: "jq:build", command: "bun", args: ["run", "prepare:package"], cwd: pkgDir("jq") },
+        { name: "jq:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("jq") },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "jq:prepare",
+          command: "node",
+          args: ["scripts/build-jq.ts", "--prepare"],
+          cwd: pkgDir("jq"),
+        },
+        {
+          name: "jq:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("jq"),
+        },
         { name: "jq:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("jq") },
       ],
       verifySteps: [
@@ -598,6 +697,20 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("ripgrep"),
         },
       ],
+      postRestoreBuildSteps: [
+        {
+          name: "ripgrep:prepare",
+          command: "bun",
+          args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
       verifySteps: [
         {
           name: "ripgrep:test:source",
@@ -635,6 +748,9 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       prepareSteps: [],
       buildSteps: [
         { name: "sed:build", command: "bun", args: ["run", "build"], cwd: pkgDir("sed") },
+        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
+      ],
+      postRestoreBuildSteps: [
         { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
       ],
       verifySteps: [
@@ -681,6 +797,15 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         { name: "tar:build", command: "node", args: ["scripts/build-tar.ts"], cwd: pkgDir("tar") },
         { name: "tar:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("tar") },
       ],
+      postRestoreBuildSteps: [
+        {
+          name: "tar:prepare",
+          command: "node",
+          args: ["scripts/build-tar.ts", "--prepare"],
+          cwd: pkgDir("tar"),
+        },
+        { name: "tar:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("tar") },
+      ],
       verifySteps: [
         {
           name: "tar:test:native",
@@ -709,10 +834,17 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
   }
 }
 
+function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const cleaned: NodeJS.ProcessEnv = { ...env }
+  delete cleaned.GITHUB_TOKEN
+  delete cleaned.GH_TOKEN
+  return cleaned
+}
+
 function runGate(step: GateCommand, gates: FamilyBundleGateResult[]): void {
   execFileSync(step.command, Array.from(step.args), {
     cwd: step.cwd,
-    env: { ...process.env, ...step.env },
+    env: stripTokens({ ...process.env, ...step.env }),
     stdio: "inherit",
     maxBuffer: 32 * 1024 * 1024,
   })
@@ -726,15 +858,17 @@ function gitRevParse(spec: string): string {
 export function parseCliArgs(argv: readonly string[]): {
   readonly family: OnboardedFamily
   readonly bundleDir?: string
+  readonly stagedCacheDir?: string
   readonly skipBuild: boolean
   readonly prepareOnly: boolean
 } {
   const familyArg = argv[0]
   assert.ok(
     familyArg && (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(familyArg),
-    `Usage: bun scripts/build-family.ts <${ONBOARDED_FAMILIES_LIST.join("|")}> [--bundle-dir <dir>] [--skip-build] [--prepare-only]`,
+    `Usage: bun scripts/build-family.ts <${ONBOARDED_FAMILIES_LIST.join("|")}> [--bundle-dir <dir>] [--staged-cache-dir <dir>] [--skip-build] [--prepare-only]`,
   )
   let bundleDir: string | undefined
+  let stagedCacheDir: string | undefined
   let skipBuild = false
   let prepareOnly = false
   for (let i = 1; i < argv.length; i += 1) {
@@ -742,6 +876,9 @@ export function parseCliArgs(argv: readonly string[]): {
     if (arg === "--bundle-dir") {
       bundleDir = argv[++i]
       assert.ok(bundleDir, "Missing value for --bundle-dir")
+    } else if (arg === "--staged-cache-dir") {
+      stagedCacheDir = argv[++i]
+      assert.ok(stagedCacheDir, "Missing value for --staged-cache-dir")
     } else if (arg === "--skip-build") {
       skipBuild = true
     } else if (arg === "--prepare-only") {
@@ -751,9 +888,18 @@ export function parseCliArgs(argv: readonly string[]): {
     }
   }
   assert.ok(!(skipBuild && prepareOnly), "--skip-build and --prepare-only cannot be combined")
+  assert.ok(
+    !(stagedCacheDir && prepareOnly),
+    "--staged-cache-dir and --prepare-only cannot be combined",
+  )
+  assert.ok(
+    !(stagedCacheDir && skipBuild),
+    "--staged-cache-dir and --skip-build cannot be combined",
+  )
   return {
     family: familyArg as OnboardedFamily,
     bundleDir: bundleDir ? resolve(bundleDir) : undefined,
+    stagedCacheDir: stagedCacheDir ? resolve(stagedCacheDir) : undefined,
     skipBuild,
     prepareOnly,
   }
@@ -796,6 +942,63 @@ function publicFilenameForAdmittedFile(family: OnboardedFamily, base: string): s
   return base
 }
 
+export function cargoGraphsForFamily(family: OnboardedFamily): readonly CargoGraphInput[] {
+  if (family === FAMILY.SED) {
+    return [{ manifestRoot: REPO_ROOT, roots: ["shell-sed"], targets: [wasiTarget] }]
+  }
+  if (family === FAMILY.FINDUTILS) {
+    return [{ manifestRoot: REPO_ROOT, roots: ["waffle-findutils-source"], targets: [wasiTarget] }]
+  }
+  if (family === FAMILY.RIPGREP) {
+    const ripgrepRoot = resolve(pkgDir("ripgrep"), ".sources/ripgrep")
+    return [
+      {
+        manifestRoot: ripgrepRoot,
+        roots: ["ripgrep"],
+        targets: [wasiTarget],
+        noDefaultFeatures: true,
+      },
+      {
+        manifestRoot: ripgrepRoot,
+        roots: ["ripgrep"],
+        targets: [WASI_THREADS_TARGET],
+        noDefaultFeatures: true,
+        features: "wasi-threads",
+      },
+    ]
+  }
+  if (family === FAMILY.COREUTILS) {
+    const coreutilsDir = pkgDir("coreutils")
+    return [
+      {
+        manifestRoot: REPO_ROOT,
+        roots: [
+          "waffle-coreutils",
+          "waffle-cut",
+          "waffle-tr",
+          "waffle-wc",
+          "waffle-echo",
+          "waffle-date",
+        ],
+        targets: [wasiTarget],
+      },
+      {
+        manifestRoot: coreutilsDir,
+        manifestPath: resolve(coreutilsDir, "crates/checksums/Cargo.toml"),
+        roots: ["waffle-coreutils-checksums"],
+        targets: [wasiTarget],
+      },
+      {
+        manifestRoot: coreutilsDir,
+        manifestPath: resolve(coreutilsDir, "crates/utilities/Cargo.toml"),
+        roots: ["waffle-coreutils-utilities"],
+        targets: [wasiTarget, WASI_THREADS_TARGET],
+      },
+    ]
+  }
+  return []
+}
+
 function copyPublicAndBuildSpdx(
   family: OnboardedFamily,
   packageRoot: string,
@@ -807,6 +1010,7 @@ function copyPublicAndBuildSpdx(
 } {
   const licenseMeta = FAMILY_LICENSE_METADATA[family]
   const upstreams = deriveUpstreamsFromSourceLock(REPO_ROOT, family)
+  const cargoGraphs = cargoGraphsForFamily(family)
   const publicFiles: FamilyBundlePublicFile[] = []
   const spdxArtifacts: AdmittedLogicalArtifact[] = []
   const recordPublic = (srcPath: string, logicalPath: string, filename: string) => {
@@ -840,8 +1044,77 @@ function copyPublicAndBuildSpdx(
     admittedRoot: publicDir,
     artifacts: spdxArtifacts,
     upstreams,
+    cargoGraphs,
   })
+  if (cargoGraphs.length > 0) {
+    assert.ok(
+      spdx.components.some((component) => component.role === SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY),
+      `${family}: SPDX closure must contain verified Cargo dependency components`,
+    )
+  }
   return { publicFiles, spdx }
+}
+
+function hasNonEmptyDirectory(directory: string): boolean {
+  if (!existsSync(directory)) return false
+  const stat = lstatSync(directory)
+  if (!stat.isDirectory()) return false
+  return readdirSync(directory).length > 0
+}
+
+function prepareOfflineSourcesForRestore(family: OnboardedFamily): void {
+  const cleanEnv = stripTokens(process.env)
+  if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS || family === FAMILY.SED) {
+    execFileSync(
+      "cargo",
+      ["fetch", "--locked", "--manifest-path", resolve(REPO_ROOT, "Cargo.toml")],
+      {
+        cwd: REPO_ROOT,
+        env: cleanEnv,
+        stdio: "inherit",
+      },
+    )
+  }
+  if (family === FAMILY.COREUTILS) {
+    prepareChecksumSource()
+    prepareUtilitiesSource()
+    return
+  }
+  if (family === FAMILY.RIPGREP) {
+    const ripgrepRoot = resolve(pkgDir("ripgrep"), ".sources/ripgrep")
+    if (!existsSync(resolve(ripgrepRoot, "Cargo.toml"))) {
+      execFileSync("bun", ["scripts/build-rg.ts", "--prepare-only"], {
+        cwd: pkgDir("ripgrep"),
+        env: cleanEnv,
+        stdio: "inherit",
+      })
+    }
+    execFileSync(
+      "cargo",
+      ["fetch", "--locked", "--manifest-path", resolve(ripgrepRoot, "Cargo.toml")],
+      {
+        cwd: ripgrepRoot,
+        env: cleanEnv,
+        stdio: "inherit",
+      },
+    )
+  }
+}
+
+function restoreFamilyFromStagedCache(family: OnboardedFamily, cacheDir: string): void {
+  if (family === FAMILY.COREUTILS) {
+    restoreCoreutilsSnapshot(cacheDir)
+    return
+  }
+  restoreProgramSnapshot(family as StagedProgramFamily, cacheDir)
+}
+
+function populateFamilyStagedCache(family: OnboardedFamily, cacheDir: string): void {
+  if (family === FAMILY.COREUTILS) {
+    populateCoreutilsSnapshot(cacheDir)
+    return
+  }
+  populateProgramSnapshot(family as StagedProgramFamily, cacheDir)
 }
 
 function emitPairEvidenceIfApplicable(family: OnboardedFamily, evidenceDir: string): void {
@@ -898,7 +1171,14 @@ async function main(): Promise<void> {
   resolvedCli.dispose()
 
   const gates: FamilyBundleGateResult[] = [{ name: "sdk-lock-and-cli", passed: true }]
-  if (!args.skipBuild) {
+  const restoredFromStagedCache =
+    args.stagedCacheDir !== undefined && hasNonEmptyDirectory(args.stagedCacheDir)
+  if (restoredFromStagedCache && args.stagedCacheDir) {
+    prepareOfflineSourcesForRestore(args.family)
+    restoreFamilyFromStagedCache(args.family, args.stagedCacheDir)
+    gates.push({ name: `${args.family}:staged-cache:restore`, passed: true })
+    for (const step of spec.postRestoreBuildSteps) runGate(step, gates)
+  } else if (!args.skipBuild) {
     for (const step of spec.buildSteps) runGate(step, gates)
   }
   for (const step of spec.verifySteps) runGate(step, gates)
@@ -937,7 +1217,9 @@ async function main(): Promise<void> {
       if (existsSync(src)) copyFileSync(src, join(evidenceDir, basename(evidenceRel)))
     }
 
-    if (!args.skipBuild) emitPairEvidenceIfApplicable(args.family, evidenceDir)
+    if (!args.skipBuild || restoredFromStagedCache) {
+      emitPairEvidenceIfApplicable(args.family, evidenceDir)
+    }
 
     const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
     writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
@@ -963,9 +1245,13 @@ async function main(): Promise<void> {
       }
     })
 
-    const qualificationMode = args.skipBuild
-      ? QUALIFICATION_MODE.PARTIAL_SKIP_BUILD
-      : QUALIFICATION_MODE.FULL
+    let qualificationMode: (typeof QUALIFICATION_MODE)[keyof typeof QUALIFICATION_MODE] =
+      QUALIFICATION_MODE.FULL
+    if (args.skipBuild) {
+      qualificationMode = QUALIFICATION_MODE.PARTIAL_SKIP_BUILD
+    } else if (restoredFromStagedCache) {
+      qualificationMode = QUALIFICATION_MODE.STAGED_CACHE_RESTORE
+    }
     const manifest: FamilyBundleManifest = {
       schema: FAMILY_BUNDLE_SCHEMA,
       qualificationMode,
@@ -993,6 +1279,9 @@ async function main(): Promise<void> {
       allowPartialSkipBuild: args.skipBuild,
     })
     publishStagedBundleDirectory(stagingDir, targetBundleDir)
+    if (args.stagedCacheDir && !restoredFromStagedCache) {
+      populateFamilyStagedCache(args.family, args.stagedCacheDir)
+    }
     console.log(
       JSON.stringify(
         {

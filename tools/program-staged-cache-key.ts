@@ -8,6 +8,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { programLocaleImplementation } from "./program-locales/prepare.ts"
 import type { CanonicalFamily } from "./release-schema.ts"
 import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
 import {
@@ -374,7 +375,13 @@ export function programStagedCacheKey(
       label: family,
     }),
     toolchains:
-      options.toolchains ?? measureFamilyToolchains(spec, root, env, options.localeImplementation),
+      options.toolchains ??
+      measureFamilyToolchains(
+        spec,
+        root,
+        env,
+        options.localeImplementation ?? programLocaleImplementation,
+      ),
     effectiveEnv: effectiveBuildEnv(env),
     files: options.fileHashes ?? hashTrackedInputs(root, spec.trackedInputPaths, family),
   }

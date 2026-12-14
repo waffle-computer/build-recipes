@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import {
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs"
 import { dirname, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import { programBytesIdentity, verifyWasiGuest } from "@waffle-os/runtime/tooling"
@@ -11,6 +19,15 @@ import {
   readProgramLocaleProof,
 } from "../../../tools/program-locales/prepare.ts"
 import { usesProgramCatalogs } from "../../../tools/program-locales/selection.ts"
+import {
+  assertDestinationsDisjointAndReal,
+  cleanupStagedOnly,
+  defaultRemoveDir,
+  promoteDirectoriesAtomically,
+  uniqueSiblingPath,
+  type DirectoryPromotion,
+  type PromotionFsOps,
+} from "../../../tools/program-staged-cache.ts"
 import { packageRoot, programReleaseDirectory } from "./build-config.ts"
 import { verifyChecksumLocaleSelection } from "./checksum-artifact.ts"
 import { checksumSource } from "./prepare-checksum-source.ts"
@@ -32,6 +49,9 @@ export interface CoreutilsSnapshotOptions {
   readonly usesLocales?: (name: string) => boolean
   readonly checksumSourceDir?: string
   readonly utilitiesSourceDir?: string
+  readonly copyFile?: (source: string, destination: string) => void
+  readonly renameDir?: (from: string, to: string) => void
+  readonly removeDir?: (target: string) => void
 }
 
 const checksumSet = new Set<string>(checksumNames)
@@ -282,35 +302,128 @@ function copyTreeFile(source: string, destination: string): void {
   copyFileSync(source, destination)
 }
 
+function verifyStagedCoreutilsRestore(
+  rawStages: ReadonlyMap<string, string>,
+  distStage: string,
+  expectedDistNames: readonly string[],
+  rawDirectory: (name: string) => string,
+  names: readonly string[],
+  usesLocales: (name: string) => boolean,
+  options: CoreutilsSnapshotOptions,
+): void {
+  const expectedByRawDir = new Map<string, string[]>()
+  for (const name of names) {
+    const dir = rawDirectory(name)
+    const files = expectedByRawDir.get(dir) ?? []
+    files.push(`${name}.wasm`)
+    if (usesLocales(name)) files.push(`${name}.wasm.locales.json`)
+    expectedByRawDir.set(dir, files)
+  }
+  for (const [dir, expectedFiles] of expectedByRawDir) {
+    const stageDir = rawStages.get(dir)
+    assert.ok(stageDir, `Missing staged release dir for ${dir}`)
+    assertExactRegularFiles(stageDir, expectedFiles, "Coreutils restore staged raw/")
+  }
+  assertExactRegularFiles(distStage, expectedDistNames, "Coreutils restore staged dist/")
+  const admittedFlat = admitProgramArtifacts(distStage, {
+    family: "coreutils",
+    ...(options.names ? { expectedProgramIds: options.names } : {}),
+    requireCompanions: true,
+    files: expectedDistNames,
+  }).files
+  assert.deepEqual(
+    admittedFlat.toSorted(),
+    expectedDistNames.toSorted(),
+    "Coreutils restore staged dist/ differs from expected recipe closure",
+  )
+  for (const name of names) {
+    const stageRawDir = rawStages.get(rawDirectory(name))!
+    const rawPath = resolve(stageRawDir, `${name}.wasm`)
+    const rawBytes = assertRegularFile(rawPath, `Coreutils restore staged raw ${name}`)
+    const receiptPath = resolve(distStage, `${name}-program.json`)
+    const receipt: unknown = JSON.parse(
+      assertRegularFile(receiptPath, `Coreutils restore staged receipt ${name}`).toString("utf8"),
+    )
+    assert.ok(
+      receipt && typeof receipt === "object" && "input" in receipt,
+      `Coreutils restore receipt missing input identity: ${name}`,
+    )
+    assert.deepEqual(
+      receipt.input,
+      programBytesIdentity(rawBytes),
+      `Coreutils restore raw guest disagrees with staged receipt: ${name}`,
+    )
+  }
+}
+
 /**
- * Verifies a disjoint Coreutils snapshot in-place, clears workspace Coreutils output paths so stale
- * intermediate caches can never mask missing files, and stages verified `raw/` and `dist/` outputs.
+ * Verifies a disjoint Coreutils snapshot in-place, stages and verifies all target directories
+ * outside the workspace destinations, then promotes all destinations atomically with rollback.
  */
 export function restoreCoreutilsSnapshot(
   snapshotDirectory: string,
   options: CoreutilsSnapshotOptions = {},
 ): readonly string[] {
   const snapshotDir = resolve(snapshotDirectory)
-  const admitted = verifyCoreutilsSnapshot(snapshotDir, options)
+  const copy = options.copyFile ?? copyTreeFile
+  const ops: PromotionFsOps = {
+    rename: options.renameDir ?? renameSync,
+    remove: options.removeDir ?? defaultRemoveDir,
+  }
   const { rawDirectory, releaseDirs, distDir } = resolvedPaths(options)
+  const destinations = Array.from(releaseDirs).concat([distDir])
+  assertDestinationsDisjointAndReal(destinations)
+  const admitted = verifyCoreutilsSnapshot(snapshotDir, options)
   const names = options.names ?? coreutilsNames
   const usesLocales = options.usesLocales ?? usesProgramCatalogs
+  const distNames = admitted.map((entry) => relative("dist", entry)).toSorted()
 
-  for (const directory of releaseDirs) rmSync(directory, { recursive: true, force: true })
-  rmSync(distDir, { recursive: true, force: true })
-  for (const directory of releaseDirs) mkdirSync(directory, { recursive: true })
-  mkdirSync(distDir, { recursive: true })
+  const promotions: DirectoryPromotion[] = destinations.map((target) => ({
+    staged: uniqueSiblingPath(target, "restore-stage"),
+    target,
+    backup: uniqueSiblingPath(target, "restore-backup"),
+    movedOriginal: false,
+    swapped: false,
+  }))
+  const stageOf = (target: string): string =>
+    promotions.find((entry) => entry.target === target)!.staged
 
-  for (const name of names) {
-    const raw = resolve(rawDirectory(name), `${name}.wasm`)
-    copyTreeFile(resolve(snapshotDir, "raw", `${name}.wasm`), raw)
-    if (!usesLocales(name)) continue
-    copyTreeFile(resolve(snapshotDir, "raw", `${name}.wasm.locales.json`), `${raw}.locales.json`)
+  try {
+    const rawStages = new Map<string, string>()
+    for (const dir of releaseDirs) {
+      const stageDir = stageOf(dir)
+      mkdirSync(stageDir, { recursive: true })
+      rawStages.set(dir, stageDir)
+    }
+    const distStage = stageOf(distDir)
+    mkdirSync(distStage, { recursive: true })
+
+    for (const name of names) {
+      const stageRawDir = rawStages.get(rawDirectory(name))!
+      const rawDest = resolve(stageRawDir, `${name}.wasm`)
+      copy(resolve(snapshotDir, "raw", `${name}.wasm`), rawDest)
+      if (!usesLocales(name)) continue
+      copy(resolve(snapshotDir, "raw", `${name}.wasm.locales.json`), `${rawDest}.locales.json`)
+    }
+    for (const rel of distNames) {
+      copy(resolve(snapshotDir, "dist", rel), resolve(distStage, rel))
+    }
+
+    verifyStagedCoreutilsRestore(
+      rawStages,
+      distStage,
+      distNames,
+      rawDirectory,
+      names,
+      usesLocales,
+      options,
+    )
+  } catch (error) {
+    cleanupStagedOnly(promotions, ops)
+    throw error
   }
-  for (const entry of admitted) {
-    const rel = relative("dist", entry)
-    copyTreeFile(resolve(snapshotDir, entry), resolve(distDir, rel))
-  }
+
+  promoteDirectoriesAtomically(promotions, ops)
   return admitted
 }
 

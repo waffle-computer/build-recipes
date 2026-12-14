@@ -5,7 +5,10 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
+  loadWafflifyPreparation,
+  programBytesIdentity,
   runtimeBuildInputs,
+  validateProgramDerivation,
   verifyWasiGuest,
   wasiBuildConfiguration,
   wasiSysrootCommand,
@@ -21,6 +24,8 @@ const SHA1_PATTERN = /^[a-f0-9]{40}$/
 const DIGITS_PATTERN = /^\d+$/
 
 export const XARGS_ARTIFACT_SCHEMA = "waffle-xargs-process-artifact/v2" as const
+
+const wafflifyPreparation = await loadWafflifyPreparation()
 
 const inputs = [
   "Cargo.toml",
@@ -72,6 +77,7 @@ export interface XargsArtifactReceipt {
 
 export interface VerifyXargsArtifactOptions {
   readonly root?: string
+  readonly stagedDir?: string
   readonly expectedIdentity?: ArtifactIdentity
   readonly expectedEnvironment?: RecordedToolchainEnvironment
   readonly verifyRecordedEnvironmentOnly?: boolean
@@ -331,6 +337,23 @@ export function verifyXargsArtifact(
     { bytes: bytes.length, sha256: sha256(bytes) },
     "xargs artifact guest digest mismatch",
   )
+
+  if (options.stagedDir) {
+    const stagedBytes = readFileSync(resolve(options.stagedDir, "xargs.wasm"))
+    const derivation: unknown = JSON.parse(
+      readFileSync(resolve(options.stagedDir, "xargs-program.json"), "utf8"),
+    )
+    validateProgramDerivation(derivation, stagedBytes, undefined, undefined, wafflifyPreparation)
+    assert.ok(
+      derivation && typeof derivation === "object" && "input" in derivation,
+      "xargs derivation receipt missing input identity",
+    )
+    assert.deepEqual(
+      derivation.input,
+      programBytesIdentity(bytes),
+      "xargs pair evidence raw guest differs from admitted staged xargs-program.json input",
+    )
+  }
 
   const recordedOnly = options.verifyRecordedEnvironmentOnly ?? true
   const verifiedEnv = verifyRecordedEnvironment(

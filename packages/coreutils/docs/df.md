@@ -59,8 +59,7 @@ before the commands, then remove that directory after child processes stop.
 The shared WASI producer prepares or verifies its patched libc there.
 
 ```sh
-bun test packages/coreutils/tests/df-source.test.ts packages/coreutils/tests/df-capacity.test.ts
-DF_BUILD_ROOT="$scratch" bun packages/coreutils/scripts/df-capacity-control.ts
+bun test packages/coreutils/tests/df-source.test.ts
 DF_BUILD_ROOT="$scratch" bun packages/coreutils/scripts/build-df.ts
 ```
 

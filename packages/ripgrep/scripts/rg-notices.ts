@@ -15,18 +15,25 @@ function readTargetPackages(
   source: string,
   env: NodeJS.ProcessEnv,
   target: string,
+  features?: string,
 ): CargoPackageInfo[] {
+  const args = [
+    "metadata",
+    "--offline",
+    "--locked",
+    "--format-version",
+    "1",
+    "--filter-platform",
+    target,
+    "--no-default-features",
+  ].concat(features ? ["--features", features] : [])
   const metadata: unknown = JSON.parse(
-    execFileSync(
-      "cargo",
-      ["metadata", "--locked", "--format-version", "1", "--filter-platform", target],
-      {
-        cwd: source,
-        env,
-        encoding: "utf8",
-        maxBuffer: 16 * 1024 * 1024,
-      },
-    ),
+    execFileSync("cargo", args, {
+      cwd: source,
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    }),
   )
   assert.ok(metadata && typeof metadata === "object" && "packages" in metadata)
   assert.ok(Array.isArray(metadata.packages))
@@ -35,8 +42,12 @@ function readTargetPackages(
 
 export async function ripgrepNotices(source: string, env: NodeJS.ProcessEnv): Promise<string> {
   const byKey = new Map<string, CargoPackageInfo>()
-  for (const target of [wasiTarget, WASI_THREADS_TARGET]) {
-    for (const pkg of readTargetPackages(source, env, target)) {
+  const queries: readonly (readonly [string, string | undefined])[] = [
+    [wasiTarget, undefined],
+    [WASI_THREADS_TARGET, "wasi-threads"],
+  ]
+  for (const [target, features] of queries) {
+    for (const pkg of readTargetPackages(source, env, target, features)) {
       const key = `${pkg.name}@${pkg.version}`
       if (!byKey.has(key)) byKey.set(key, pkg)
     }

@@ -75,6 +75,11 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
 
+      - name: Setup pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.98.1
+
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
 

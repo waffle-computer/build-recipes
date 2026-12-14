@@ -25,7 +25,7 @@ const revision = "6892bc2b7efe5909cbbeec8f757ed2c4c76b1d30"
 const archiveSha256 = "bc5a3bc1c3d58a192a3c4731c6f2aa159e74b007ce6200d7f6ef05d8fb4e000e"
 const source = resolve(packageRoot, ".sources/ripgrep")
 const patch = resolve(packageRoot, "patches/ripgrep-wasi.patch")
-const receipt = resolve(source, ".bash-web-recipe")
+const receipt = resolve(source, ".waffle-ripgrep-recipe")
 const THREADS_FLAG = "--threads"
 
 export type Execute = (

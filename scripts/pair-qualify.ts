@@ -14,12 +14,14 @@ import {
   proofIdentity,
   verifyXargsArtifact,
   writeXargsArtifact,
+  type ArtifactIdentity,
   type XargsArtifactReceipt,
 } from "../packages/findutils/scripts/xargs-artifact.ts"
 import { verifyFamilyBundleDirectory, type VerifiedFamilyBundle } from "../tools/family-bundle.ts"
 import { parseStrictJson } from "../tools/json-strict.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import { PAIR_PEERS, type MissingPairPeer } from "./ci-plan.ts"
+import { DOWNLOAD_RECEIPT_SCHEMA } from "./download-family-bundles.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 
@@ -96,21 +98,60 @@ function stripGithubTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return cleaned
 }
 
-function verifyDownloadReceiptBindings(
+type PairFamily = typeof PAIR_PEERS.coreutils | typeof PAIR_PEERS.findutils
+
+export function verifyDownloadReceiptBindings(
   receiptPath: string,
-  expectedFamilies: readonly ("coreutils" | "findutils")[],
-  sourceCommit: string,
+  expectedFamilies: readonly PairFamily[],
+  identity: ArtifactIdentity,
 ): void {
   const raw = parseStrictJson(readFileSync(receiptPath, "utf8")) as {
+    readonly schema?: unknown
     readonly sha?: unknown
+    readonly runId?: unknown
+    readonly runAttempt?: unknown
     readonly artifacts?: readonly { readonly family?: unknown }[]
   }
-  assert.equal(raw.sha, sourceCommit, "Download receipt sha does not match checked-out commit")
-  assert.ok(Array.isArray(raw.artifacts), "Download receipt missing artifacts array")
-  const downloaded = new Set(raw.artifacts.map((entry) => entry.family))
-  for (const family of expectedFamilies) {
-    assert.ok(downloaded.has(family), `Download receipt missing expected bundle for ${family}`)
+  assert.equal(raw.schema, DOWNLOAD_RECEIPT_SCHEMA, "Download receipt schema mismatch")
+  assert.equal(
+    raw.sha,
+    identity.sourceCommit,
+    "Download receipt sha does not match checked-out commit",
+  )
+  if (identity.runId !== null) {
+    assert.equal(
+      typeof raw.runId === "string" ? raw.runId : "",
+      identity.runId,
+      "Download receipt runId does not match current run",
+    )
   }
+  if (identity.runAttempt !== null) {
+    assert.equal(
+      typeof raw.runAttempt === "string" ? raw.runAttempt : "",
+      identity.runAttempt,
+      "Download receipt runAttempt does not match current attempt",
+    )
+  }
+  assert.ok(Array.isArray(raw.artifacts), "Download receipt missing artifacts array")
+  const downloaded: string[] = []
+  for (const entry of raw.artifacts) {
+    assert.ok(
+      typeof entry.family === "string" && entry.family.length > 0,
+      "Download receipt artifact entry missing family name",
+    )
+    downloaded.push(entry.family)
+  }
+  const uniqueDownloaded = Array.from(new Set(downloaded))
+  assert.equal(
+    uniqueDownloaded.length,
+    downloaded.length,
+    "Download receipt contains duplicate family entries",
+  )
+  assert.deepEqual(
+    uniqueDownloaded.toSorted(),
+    Array.from(expectedFamilies).toSorted(),
+    `Download receipt families (${uniqueDownloaded.join(", ")}) do not match planned pair subset (${expectedFamilies.join(", ")})`,
+  )
 }
 
 export interface RunPairQualificationOptions {
@@ -120,6 +161,13 @@ export interface RunPairQualificationOptions {
   readonly missingPeer: MissingPairPeer
   readonly outputPath?: string
   readonly allowLocalIdentity?: boolean
+  readonly verifyBundle?: typeof verifyFamilyBundleDirectory
+  readonly writeLocalXargs?: typeof writeXargsArtifact
+  readonly writeLocalEcho?: typeof writeEchoPairEvidence
+  readonly localDistDirs?: {
+    readonly coreutils?: string
+    readonly findutils?: string
+  }
   readonly runCommand?: (
     command: string,
     args: readonly string[],
@@ -145,6 +193,9 @@ export function runPairQualification(
 ): PairQualificationReceipt {
   const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)
   const runCmd = options.runCommand ?? defaultRunCommand
+  const verifyBundle = options.verifyBundle ?? verifyFamilyBundleDirectory
+  const writeLocalXargs = options.writeLocalXargs ?? writeXargsArtifact
+  const writeLocalEcho = options.writeLocalEcho ?? writeEchoPairEvidence
   const cleanEnv = stripGithubTokens(process.env)
   const lockBytes = readFileSync(join(repoRoot, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
@@ -154,16 +205,12 @@ export function runPairQualification(
     allowLocalIdentity: options.allowLocalIdentity ?? true,
   })
 
-  const expectedBundles: ("coreutils" | "findutils")[] = []
-  if (options.missingPeer !== PAIR_PEERS.coreutils) expectedBundles.push("coreutils")
-  if (options.missingPeer !== PAIR_PEERS.findutils) expectedBundles.push("findutils")
+  const expectedBundles: PairFamily[] = []
+  if (options.missingPeer !== PAIR_PEERS.coreutils) expectedBundles.push(PAIR_PEERS.coreutils)
+  if (options.missingPeer !== PAIR_PEERS.findutils) expectedBundles.push(PAIR_PEERS.findutils)
 
   if (options.downloadReceiptPath) {
-    verifyDownloadReceiptBindings(
-      options.downloadReceiptPath,
-      expectedBundles,
-      identity.sourceCommit,
-    )
+    verifyDownloadReceiptBindings(options.downloadReceiptPath, expectedBundles, identity)
   }
 
   const bundleOptions = {
@@ -177,17 +224,17 @@ export function runPairQualification(
 
   let coreutilsBundle: VerifiedFamilyBundle | undefined
   let findutilsBundle: VerifiedFamilyBundle | undefined
-  if (expectedBundles.includes("coreutils")) {
-    coreutilsBundle = verifyFamilyBundleDirectory(
-      join(options.bundlesDir, "coreutils"),
-      "coreutils",
+  if (expectedBundles.includes(PAIR_PEERS.coreutils)) {
+    coreutilsBundle = verifyBundle(
+      join(options.bundlesDir, PAIR_PEERS.coreutils),
+      PAIR_PEERS.coreutils,
       bundleOptions,
     )
   }
-  if (expectedBundles.includes("findutils")) {
-    findutilsBundle = verifyFamilyBundleDirectory(
-      join(options.bundlesDir, "findutils"),
-      "findutils",
+  if (expectedBundles.includes(PAIR_PEERS.findutils)) {
+    findutilsBundle = verifyBundle(
+      join(options.bundlesDir, PAIR_PEERS.findutils),
+      PAIR_PEERS.findutils,
       bundleOptions,
     )
   }
@@ -207,12 +254,14 @@ export function runPairQualification(
         {
           root: repoRoot,
           expectedIdentity: identity,
+          verifyRecordedEnvironmentOnly: true,
           allowLocalIdentity: options.allowLocalIdentity,
         },
       )
       xargsDir = join(findutilsBundle.bundleDir, "evidence", "pair-evidence")
       xargsReceipt = verifyXargsArtifact(xargsDir, {
         root: repoRoot,
+        stagedDir: findutilsBundle.publicDir,
         expectedIdentity: identity,
         expectedEnvironment: echoEvidence.environment,
         verifyRecordedEnvironmentOnly: true,
@@ -226,21 +275,26 @@ export function runPairQualification(
         {
           root: repoRoot,
           expectedIdentity: identity,
+          verifyRecordedEnvironmentOnly: true,
           allowLocalIdentity: options.allowLocalIdentity,
         },
       )
       runCmd("bun", ["run", "build:xargs"], {
-        cwd: join(repoRoot, "packages", "findutils"),
+        cwd: join(repoRoot, "packages", PAIR_PEERS.findutils),
         env: cleanEnv,
       })
       xargsDir = join(scratch, "xargs-fixture")
-      writeXargsArtifact(xargsDir, {
+      writeLocalXargs(xargsDir, {
         root: repoRoot,
         allowLocalIdentity: options.allowLocalIdentity,
       })
       xargsReceipt = verifyXargsArtifact(xargsDir, {
         root: repoRoot,
+        stagedDir:
+          options.localDistDirs?.findutils ??
+          join(repoRoot, "packages", PAIR_PEERS.findutils, "dist"),
         expectedIdentity: identity,
+        expectedEnvironment: echoEvidence.environment,
         verifyRecordedEnvironmentOnly: true,
         allowLocalIdentity: options.allowLocalIdentity,
       }).receipt
@@ -249,23 +303,33 @@ export function runPairQualification(
       xargsDir = join(findutilsBundle.bundleDir, "evidence", "pair-evidence")
       xargsReceipt = verifyXargsArtifact(xargsDir, {
         root: repoRoot,
+        stagedDir: findutilsBundle.publicDir,
         expectedIdentity: identity,
         verifyRecordedEnvironmentOnly: true,
         allowLocalIdentity: options.allowLocalIdentity,
       }).receipt
       runCmd("bun", ["run", "build:echo"], {
-        cwd: join(repoRoot, "packages", "coreutils"),
+        cwd: join(repoRoot, "packages", PAIR_PEERS.coreutils),
         env: cleanEnv,
       })
-      echoDistDir = join(repoRoot, "packages", "coreutils", "dist")
-      echoEvidence = writeEchoPairEvidence(join(scratch, "echo-fixture"), {
+      echoDistDir =
+        options.localDistDirs?.coreutils ?? join(repoRoot, "packages", PAIR_PEERS.coreutils, "dist")
+      const echoFixtureDir = join(scratch, "echo-fixture")
+      writeLocalEcho(echoFixtureDir, {
         root: repoRoot,
+        allowLocalIdentity: options.allowLocalIdentity,
+      })
+      echoEvidence = verifyEchoPairEvidence(echoFixtureDir, echoDistDir, {
+        root: repoRoot,
+        expectedIdentity: identity,
+        expectedEnvironment: xargsReceipt.environment,
+        verifyRecordedEnvironmentOnly: true,
         allowLocalIdentity: options.allowLocalIdentity,
       })
     }
 
     runCmd("bun", ["test", "tests/echo-wasi.test.ts"], {
-      cwd: join(repoRoot, "packages", "coreutils"),
+      cwd: join(repoRoot, "packages", PAIR_PEERS.coreutils),
       env: {
         ...cleanEnv,
         ECHO_XARGS_ARTIFACT: xargsDir,

@@ -24,6 +24,9 @@ const LOCALE_PROGRAM = {
   XARGS: "xargs",
 } as const
 
+const LOCALE_POLICY = "utility-and-common-English-only" as const
+const SHA256_PATTERN = /^[a-f0-9]{64}$/
+
 function parseCargoPackageEntry(entry: unknown): CargoPackage {
   assert.ok(entry !== null && typeof entry === "object" && !Array.isArray(entry))
   const record = entry as Record<string, unknown>
@@ -61,7 +64,7 @@ export function programLocalePackages(manifest: string, env: NodeJS.ProcessEnv):
         "--manifest-path",
         manifest,
       ],
-      { env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+      { cwd: dirname(manifest), env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     ),
   )
   assert.ok(
@@ -258,7 +261,7 @@ export function prepareProgramLocales(options: {
   const implementation = programLocaleImplementation()
   const receipt = {
     program,
-    policy: "utility-and-common-English-only",
+    policy: LOCALE_POLICY,
     implementation,
     ownedSource: ownedSource ?? null,
     sources: selections,
@@ -413,6 +416,128 @@ export function programLocaleCargoCommand(
   ]
 }
 
+function validateLocaleSourceEntry(
+  entry: unknown,
+  program: string,
+  ownedRevision: string | null,
+): string {
+  assert.ok(
+    entry !== null && typeof entry === "object" && !Array.isArray(entry),
+    "Locale selection source entry must be an object",
+  )
+  const source = entry as Record<string, unknown>
+  assert.ok(typeof source.version === "string", "Locale selection source missing version")
+  const identity = sourceIdentity(source.version)
+  assert.equal(
+    source.buildScriptSha256,
+    identity.buildScriptSha256,
+    `Locale selection build.rs digest mismatch for ${source.version}`,
+  )
+  assert.ok(
+    typeof source.patchedBuildScriptSha256 === "string" &&
+      SHA256_PATTERN.test(source.patchedBuildScriptSha256),
+    `Locale selection patched build.rs digest invalid for ${source.version}`,
+  )
+  if (ownedRevision === null) {
+    assert.equal(
+      source.source,
+      identity.source,
+      `Locale selection upstream source mismatch for ${source.version}`,
+    )
+  } else {
+    assert.equal(
+      ownedRevision,
+      identity.revision,
+      `Locale selection ownedSource revision mismatch for ${source.version}`,
+    )
+    assert.equal(source.source, null, `Owned locale source must have null registry source`)
+  }
+  const expectedKeys = selectCatalogs(program, source.version)
+  assert.ok(
+    Array.isArray(source.catalogs),
+    `Locale selection catalogs missing for ${source.version}`,
+  )
+  assert.equal(
+    source.catalogs.length,
+    expectedKeys.length,
+    `Locale selection catalog count mismatch for ${program}`,
+  )
+  for (let i = 0; i < expectedKeys.length; i += 1) {
+    const key = expectedKeys[i]!
+    const catalog = source.catalogs[i] as Record<string, unknown> | undefined
+    const pinnedCatalog = Object.entries(identity.catalogs).find(([name]) => name === key)?.[1]
+    assert.ok(pinnedCatalog, `Missing pinned catalog ${source.version}/${key}`)
+    assert.ok(
+      catalog !== undefined && catalog !== null && typeof catalog === "object",
+      `Locale selection catalog entry ${key} must be an object`,
+    )
+    assert.equal(catalog.key, key, `Locale selection catalog key mismatch`)
+    assert.equal(
+      catalog.sha256,
+      pinnedCatalog.sha256,
+      `Locale selection catalog digest mismatch: ${key}`,
+    )
+    assert.ok(
+      typeof catalog.path === "string" && catalog.path.endsWith(pinnedCatalog.path),
+      `Locale selection catalog path mismatch: ${key}`,
+    )
+  }
+  return source.version
+}
+
+function validateLocaleSelection(
+  rawSelection: unknown,
+  program: string,
+  generatedVersions: readonly string[],
+): void {
+  assert.ok(
+    typeof rawSelection === "string" && rawSelection.length > 0,
+    `Locale proof missing selection payload for ${program}`,
+  )
+  const parsed: unknown = JSON.parse(rawSelection)
+  assert.ok(
+    parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
+    `Locale selection must be a JSON object for ${program}`,
+  )
+  const selection = parsed as Record<string, unknown>
+  assert.equal(selection.program, program, "Locale selection program mismatch")
+  assert.equal(selection.policy, LOCALE_POLICY, "Locale selection policy mismatch")
+  assert.deepEqual(
+    selection.implementation,
+    programLocaleImplementation(),
+    `Locale selection implementation differs from checkout for ${program}`,
+  )
+  let ownedRevision: string | null = null
+  if (selection.ownedSource !== null && selection.ownedSource !== undefined) {
+    assert.ok(
+      typeof selection.ownedSource === "object" && !Array.isArray(selection.ownedSource),
+      "Locale selection ownedSource must be an object or null",
+    )
+    const owned = selection.ownedSource as Record<string, unknown>
+    assert.ok(
+      typeof owned.revision === "string" && owned.revision.length > 0,
+      "Locale selection ownedSource missing revision",
+    )
+    assert.ok(
+      typeof owned.receiptSha256 === "string" && SHA256_PATTERN.test(owned.receiptSha256),
+      "Locale selection ownedSource missing valid receiptSha256",
+    )
+    ownedRevision = owned.revision
+  }
+  assert.ok(
+    Array.isArray(selection.sources) && selection.sources.length > 0,
+    `Locale selection sources missing for ${program}`,
+  )
+  const selectedVersions = selection.sources.map((entry) =>
+    validateLocaleSourceEntry(entry, program, ownedRevision),
+  )
+  assert.deepEqual(
+    selectedVersions.toSorted(),
+    Array.from(generatedVersions).toSorted(),
+    `Locale selection versions disagree with generated catalogs for ${program}`,
+  )
+}
+
 export function readProgramLocaleProof(guest: string, program: string): unknown {
   const proof: unknown = JSON.parse(readFileSync(`${guest}.locales.json`, "utf8"))
   assert.ok(proof && typeof proof === "object" && "program" in proof && proof.program === program)
@@ -423,6 +548,7 @@ export function readProgramLocaleProof(guest: string, program: string): unknown 
       "sha256" in proof.originalGuest,
   )
   assert.ok("generated" in proof && Array.isArray(proof.generated) && proof.generated.length > 0)
+  const generatedVersions: string[] = []
   for (const generated of proof.generated) {
     assert.ok(
       generated &&
@@ -431,6 +557,7 @@ export function readProgramLocaleProof(guest: string, program: string): unknown 
         typeof generated.version === "string" &&
         "keys" in generated,
     )
+    generatedVersions.push(generated.version)
     assert.deepEqual(
       generated.keys,
       selectCatalogs(program, generated.version),
@@ -450,6 +577,11 @@ export function readProgramLocaleProof(guest: string, program: string): unknown 
       "Generated locale source differs",
     )
   }
+  validateLocaleSelection(
+    "selection" in proof ? proof.selection : undefined,
+    program,
+    generatedVersions,
+  )
   assert.equal(
     proof.originalGuest.sha256,
     sha256(readFileSync(guest)),

@@ -20,6 +20,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { FORK_PROFILE, verifyProgramImports, type ForkProfilePolicy } from "./linked-artifacts.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
+import { readProgramLocaleProof } from "./program-locales/prepare.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import {
   assertExactRegularFiles,
@@ -42,6 +43,8 @@ export const STAGED_CACHE_COMMANDS = {
 export interface RawProgramSpec {
   readonly name: string
   readonly rawFile: string
+  readonly workspaceRawDir?: string
+  readonly workspaceRawFile?: string
   readonly target?: WasiTarget
 }
 
@@ -118,7 +121,7 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     ],
     usesLocales: true,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
-    recreatePublic: true,
+    recreatePublic: false,
   },
   "git-wasi": {
     family: "git-wasi",
@@ -168,11 +171,17 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     rawDir: ".build/ripgrep/wasm32-wasip1/release",
     rawPrograms: [
       { name: "rg", rawFile: "rg.wasm" },
-      { name: "rg-threads", rawFile: "rg-threads.wasm", target: WASI_THREADS_TARGET },
+      {
+        name: "rg-threads",
+        rawFile: "rg-threads.wasm",
+        workspaceRawDir: ".build/ripgrep/wasm32-wasip1-threads/release",
+        workspaceRawFile: "rg.wasm",
+        target: WASI_THREADS_TARGET,
+      },
     ],
     usesLocales: false,
     excludedDistFiles: ["dist/rg.NOTICES.txt"],
-    recreatePublic: true,
+    recreatePublic: false,
   },
   sed: {
     family: "sed",
@@ -181,7 +190,7 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     rawPrograms: [{ name: "sed", rawFile: "sed.wasm" }],
     usesLocales: true,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
-    recreatePublic: true,
+    recreatePublic: false,
   },
   tar: {
     family: "tar",
@@ -199,16 +208,34 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   },
 }
 
+function rawProgramWorkspaceLocation(
+  root: string,
+  defaultRawDir: string,
+  program: RawProgramSpec,
+): { readonly dir: string; readonly fileName: string } {
+  return {
+    dir: program.workspaceRawDir ? resolve(root, program.workspaceRawDir) : defaultRawDir,
+    fileName: program.workspaceRawFile ?? program.rawFile,
+  }
+}
+
 function resolvedPaths(spec: FamilySnapshotSpec, options: ProgramSnapshotOptions) {
   const root = resolve(options.root ?? workspaceRoot)
   const pkgRoot = resolve(options.pkgRoot ?? resolve(root, spec.packageDir))
   const rawDir = resolve(options.rawDir ?? resolve(root, spec.rawDir))
+  const rawDirs = Array.from(
+    new Set(
+      spec.rawPrograms.map((program) => rawProgramWorkspaceLocation(root, rawDir, program).dir),
+    ),
+  )
   const nativeDir = spec.native
     ? resolve(options.nativeDir ?? resolve(root, spec.native.directory))
     : undefined
   return {
+    root,
     pkgRoot,
     rawDir,
+    rawDirs,
     distDir: resolve(pkgRoot, "dist"),
     publicDir: resolve(pkgRoot, "public/programs"),
     nativeDir,
@@ -220,8 +247,8 @@ function assertSnapshotDisjoint(
   spec: FamilySnapshotSpec,
   options: ProgramSnapshotOptions,
 ): void {
-  const { pkgRoot, rawDir, distDir, publicDir, nativeDir } = resolvedPaths(spec, options)
-  const paths = [pkgRoot, rawDir, distDir, publicDir].concat(nativeDir ? [nativeDir] : [])
+  const { pkgRoot, rawDirs, distDir, publicDir, nativeDir } = resolvedPaths(spec, options)
+  const paths = [pkgRoot, distDir, publicDir].concat(rawDirs).concat(nativeDir ? [nativeDir] : [])
   for (const workspacePath of paths) {
     assert.ok(
       isDisjointPath(snapshotDir, workspacePath),
@@ -287,9 +314,15 @@ function verifyRawProgram(
   spec: FamilySnapshotSpec,
   program: RawProgramSpec,
   options: ProgramSnapshotOptions,
+  rawFileOverride?: string,
 ): void {
   const verifier = options.verifier ?? verifyWasiGuest
-  const rawPath = resolve(rawRoot, program.rawFile)
+  const localeVerifier =
+    options.localeVerifier ??
+    ((rawPath: string, programName: string) => {
+      readProgramLocaleProof(rawPath, programName)
+    })
+  const rawPath = resolve(rawRoot, rawFileOverride ?? program.rawFile)
   const rawBytes = assertRegularFile(rawPath, `Raw ${spec.family} guest ${program.name}`)
   verifier(rawPath, {
     profile: VerificationMode.Shared,
@@ -301,11 +334,7 @@ function verifyRawProgram(
   }
   if (spec.usesLocales) {
     assertRegularFile(`${rawPath}.locales.json`, `${spec.family} locale proof ${program.name}`)
-    assert.ok(
-      options.localeVerifier,
-      `${spec.family} snapshot verification requires an injected localeVerifier`,
-    )
-    options.localeVerifier(rawPath, program.name, spec.family)
+    localeVerifier(rawPath, program.name, spec.family)
   }
   const receiptPath = resolve(distRoot, `${program.name}-program.json`)
   const receipt: unknown = JSON.parse(
@@ -394,7 +423,7 @@ export function verifyProgramSnapshot(
   return admitted
 }
 
-type DirectoryPromotion = {
+export type DirectoryPromotion = {
   readonly staged: string
   readonly target: string
   readonly backup: string
@@ -402,16 +431,16 @@ type DirectoryPromotion = {
   swapped: boolean
 }
 
-interface PromotionFsOps {
+export interface PromotionFsOps {
   readonly rename: (from: string, to: string) => void
   readonly remove: (target: string) => void
 }
 
-function defaultRemoveDir(target: string): void {
+export function defaultRemoveDir(target: string): void {
   rmSync(target, { recursive: true, force: true })
 }
 
-function uniqueSiblingPath(targetDir: string, tag: string): string {
+export function uniqueSiblingPath(targetDir: string, tag: string): string {
   const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
   return resolve(dirname(targetDir), `.${basename(targetDir)}.${tag}.${suffix}`)
 }
@@ -440,7 +469,10 @@ function rollbackPromotions(promotions: readonly DirectoryPromotion[], ops: Prom
   }
 }
 
-function cleanupStagedOnly(promotions: readonly DirectoryPromotion[], ops: PromotionFsOps): void {
+export function cleanupStagedOnly(
+  promotions: readonly DirectoryPromotion[],
+  ops: PromotionFsOps,
+): void {
   for (const entry of promotions) {
     if (existsSync(entry.staged)) ops.remove(entry.staged)
   }
@@ -467,7 +499,7 @@ function cleanupCommittedBackups(
   }
 }
 
-function promoteDirectoriesAtomically(
+export function promoteDirectoriesAtomically(
   promotions: readonly DirectoryPromotion[],
   ops: PromotionFsOps,
 ): void {
@@ -482,7 +514,7 @@ function promoteDirectoriesAtomically(
   cleanupCommittedBackups(promotions, ops)
 }
 
-function assertDestinationsDisjointAndReal(targets: readonly string[]): void {
+export function assertDestinationsDisjointAndReal(targets: readonly string[]): void {
   for (const target of targets) assertNoSymlinkPath(target)
   for (let i = 0; i < targets.length; i += 1) {
     for (let j = i + 1; j < targets.length; j += 1) {
@@ -547,15 +579,29 @@ function verifyStagedRestoreTargets(
   family: StagedProgramFamily,
   spec: FamilySnapshotSpec,
   expectedDistNames: readonly string[],
+  root: string,
+  defaultRawDir: string,
   staged: {
-    readonly rawStage: string
+    readonly rawStages: ReadonlyMap<string, string>
     readonly distStage: string
     readonly publicStage?: string
     readonly nativeStage?: string
   },
   options: ProgramSnapshotOptions,
 ): void {
-  assertExactRegularFiles(staged.rawStage, expectedRawFileNames(spec), `${family} staged raw/`)
+  const expectedByRawDir = new Map<string, string[]>()
+  for (const program of spec.rawPrograms) {
+    const loc = rawProgramWorkspaceLocation(root, defaultRawDir, program)
+    const files = expectedByRawDir.get(loc.dir) ?? []
+    files.push(loc.fileName)
+    if (spec.usesLocales) files.push(`${loc.fileName}.locales.json`)
+    expectedByRawDir.set(loc.dir, files)
+  }
+  for (const [dir, expectedFiles] of expectedByRawDir) {
+    const stageDir = staged.rawStages.get(dir)
+    assert.ok(stageDir, `Missing raw stage directory for ${dir}`)
+    assertExactRegularFiles(stageDir, expectedFiles.toSorted(), `${family} staged raw/`)
+  }
   assertExactRegularFiles(staged.distStage, expectedDistNames, `${family} staged dist/`)
   const admittedFlat = admitProgramArtifacts(staged.distStage, {
     family,
@@ -568,7 +614,9 @@ function verifyStagedRestoreTargets(
     `${family} staged restore dist/ differs from expected recipe closure`,
   )
   for (const program of spec.rawPrograms) {
-    verifyRawProgram(staged.rawStage, staged.distStage, spec, program, options)
+    const loc = rawProgramWorkspaceLocation(root, defaultRawDir, program)
+    const stageDir = staged.rawStages.get(loc.dir)!
+    verifyRawProgram(stageDir, staged.distStage, spec, program, options, loc.fileName)
   }
   if (staged.nativeStage) verifyNativeOutputs(staged.nativeStage, spec)
   if (!staged.publicStage) return
@@ -594,8 +642,9 @@ export function restoreProgramSnapshot(
     rename: options.renameDir ?? renameSync,
     remove: options.removeDir ?? defaultRemoveDir,
   }
-  const { rawDir, distDir, publicDir, nativeDir } = resolvedPaths(spec, options)
-  const destinations = [rawDir, distDir]
+  const { root, rawDir, rawDirs, distDir, publicDir, nativeDir } = resolvedPaths(spec, options)
+  const destinations = rawDirs
+    .concat([distDir])
     .concat(spec.recreatePublic ? [publicDir] : [])
     .concat(spec.native && nativeDir ? [nativeDir] : [])
   assertDestinationsDisjointAndReal(destinations)
@@ -613,12 +662,28 @@ export function restoreProgramSnapshot(
     promotions.find((entry) => entry.target === target)!.staged
 
   try {
-    const rawStage = stageOf(rawDir)
+    const rawStages = new Map<string, string>()
+    for (const dir of rawDirs) {
+      const stageDir = stageOf(dir)
+      mkdirSync(stageDir, { recursive: true })
+      rawStages.set(dir, stageDir)
+    }
+    for (const program of spec.rawPrograms) {
+      const loc = rawProgramWorkspaceLocation(root, rawDir, program)
+      const stageDir = rawStages.get(loc.dir)!
+      const srcRaw = resolve(snapshotDir, "raw", program.rawFile)
+      assertRegularFile(srcRaw, `Snapshot raw ${program.name}`)
+      copy(srcRaw, resolve(stageDir, loc.fileName))
+      if (!spec.usesLocales) continue
+      const srcLocale = resolve(snapshotDir, "raw", `${program.rawFile}.locales.json`)
+      assertRegularFile(srcLocale, `Snapshot locale proof ${program.name}`)
+      copy(srcLocale, resolve(stageDir, `${loc.fileName}.locales.json`))
+    }
+
     const distStage = stageOf(distDir)
     const publicStage = spec.recreatePublic ? stageOf(publicDir) : undefined
     const nativeStage = spec.native && nativeDir ? stageOf(nativeDir) : undefined
 
-    copyCheckedFiles(resolve(snapshotDir, "raw"), rawStage, expectedRawFileNames(spec), "raw", copy)
     copyCheckedFiles(resolve(snapshotDir, "dist"), distStage, distNames, "dist", copy)
     if (publicStage) stagePublicRestore(distStage, publicStage, distNames, copy)
     if (nativeStage) stageNativeRestore(snapshotDir, nativeStage, spec, copy)
@@ -627,7 +692,9 @@ export function restoreProgramSnapshot(
       family,
       spec,
       distNames,
-      { rawStage, distStage, publicStage, nativeStage },
+      root,
+      rawDir,
+      { rawStages, distStage, publicStage, nativeStage },
       options,
     )
   } catch (error) {
@@ -653,7 +720,7 @@ export function populateProgramSnapshot(
   }
   assertNoSymlinkPath(snapshotDir)
   assertSnapshotDisjoint(snapshotDir, spec, options)
-  const { pkgRoot, rawDir, distDir, nativeDir } = resolvedPaths(spec, options)
+  const { root, pkgRoot, rawDir, distDir, nativeDir } = resolvedPaths(spec, options)
   const recipeFiles = familyStagedRecipeFiles(family, pkgRoot)
   const distNames = expectedDistFileNames(spec, recipeFiles)
 
@@ -667,13 +734,18 @@ export function populateProgramSnapshot(
 
   let admitted: readonly string[]
   try {
-    copyCheckedFiles(
-      rawDir,
-      resolve(promotion.staged, "raw"),
-      expectedRawFileNames(spec),
-      `Workspace ${family} raw output`,
-      copy,
-    )
+    const rawStage = resolve(promotion.staged, "raw")
+    mkdirSync(rawStage, { recursive: true })
+    for (const program of spec.rawPrograms) {
+      const loc = rawProgramWorkspaceLocation(root, rawDir, program)
+      const srcRaw = resolve(loc.dir, loc.fileName)
+      assertRegularFile(srcRaw, `Workspace ${family} raw output ${program.name}`)
+      copy(srcRaw, resolve(rawStage, program.rawFile))
+      if (!spec.usesLocales) continue
+      const srcLocale = `${srcRaw}.locales.json`
+      assertRegularFile(srcLocale, `Workspace ${family} locale proof ${program.name}`)
+      copy(srcLocale, resolve(rawStage, `${program.rawFile}.locales.json`))
+    }
     copyCheckedFiles(
       distDir,
       resolve(promotion.staged, "dist"),
