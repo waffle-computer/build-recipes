@@ -207,6 +207,7 @@ jobs:
           bun scripts/qualify-browser.ts \
             --engine "$ENGINE" \
             --bundles-dir "$RUNNER_TEMP/family-bundles" \
+            --download-receipt "$RUNNER_TEMP/family-bundles/download-receipt.json" \
             --families "$FAMILIES_CSV" \
             --output "$RUNNER_TEMP/browser-$ENGINE.json"
 

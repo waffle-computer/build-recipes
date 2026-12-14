@@ -14,15 +14,26 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
+  assertSafeBundleTargetDirectory,
+  publishStagedBundleDirectory,
+} from "../scripts/build-family.ts"
+import {
   FAMILY_BUNDLE_SCHEMA,
   verifyFamilyBundleDirectory,
   type FamilyBundleManifest,
   type FamilyBundlePublicFile,
 } from "./family-bundle.ts"
+import {
+  deriveUpstreamsFromSourceLock,
+  QUALIFICATION_MODE,
+  readFamilyInventory,
+  requiredGatesForFamily,
+  type OnboardedFamily,
+} from "./family-spec.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
-import { collectFamilySpdxClosure } from "./program-license-closure.ts"
+import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { wasiLibcNotices } from "./program-notices.ts"
-import { expectedMediaTypeForFilename } from "./release-schema.ts"
+import { expectedMediaTypeForFilename, WASI_TARGETS } from "./release-schema.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -125,7 +136,10 @@ async function resolvePinnedOptimizer(
   return join(scratchDir, "binaryen-version_133", "bin", "wasm-opt")
 }
 
-async function createValidGrepBundle(root: string): Promise<{
+async function createValidBundle(
+  root: string,
+  family: Extract<OnboardedFamily, "grep" | "diffutils">,
+): Promise<{
   readonly bundleDir: string
   readonly manifest: FamilyBundleManifest
 }> {
@@ -137,112 +151,126 @@ async function createValidGrepBundle(root: string): Promise<{
   const nativePrep = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling, {
     expectedBinarySha256: cli.binarySha256,
   })
-  const bundleDir = join(root, "bundle")
+  const bundleDir = join(root, `bundle-${family}`)
   const publicDir = join(bundleDir, "public")
   const evidenceDir = join(bundleDir, "evidence")
-  const rawWasmPath = join(root, "grep-raw.wasm")
+  const rawWasmPath = join(root, `${family}-raw.wasm`)
   mkdirSync(publicDir, { recursive: true })
   mkdirSync(evidenceDir, { recursive: true })
   writeFileSync(rawWasmPath, minimalWasiGuest())
 
+  const inventory = readFamilyInventory(REPO_ROOT, family)
   try {
-    sdk.tooling.stageProgram(
-      rawWasmPath,
-      join(publicDir, "grep.wasm"),
-      { profile: sdk.tooling.VerificationMode.None },
-      undefined,
-      { optimizerExecutable, prepare: nativePrep, emitReferences: false },
-    )
+    for (const program of inventory.programs) {
+      sdk.tooling.stageProgram(
+        rawWasmPath,
+        join(publicDir, `${program.id}.wasm`),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+    }
   } finally {
     cli.dispose()
   }
 
-  writeFileSync(join(publicDir, "grep-NOTICES.txt"), `${wasiLibcNotices()}\n`)
-  writeFileSync(join(publicDir, "grep-license-LICENSE.txt"), "MIT License\n")
-  writeFileSync(join(publicDir, "grep-license-LICENSE.freebsd-grep.txt"), "BSD-2-Clause\n")
+  writeFileSync(join(publicDir, `${family}-NOTICES.txt`), `${wasiLibcNotices()}\n`)
+  const licenseFiles =
+    family === "grep"
+      ? [
+          { name: "grep-license-LICENSE.txt", text: "MIT License\n" },
+          { name: "grep-license-LICENSE.freebsd-grep.txt", text: "BSD-2-Clause\n" },
+          { name: "grep-license-wasi-libc-fts-musl-fts-COPYING.txt", text: "BSD-3-Clause\n" },
+        ]
+      : [
+          { name: "diffutils-license-LICENSE.txt", text: "MIT License\n" },
+          { name: "diffutils-license-LICENSE.gnu.txt", text: "GPL-3.0-or-later\n" },
+        ]
+  for (const lic of licenseFiles) {
+    writeFileSync(join(publicDir, lic.name), lic.text)
+  }
 
-  const publicNames = [
-    "grep.wasm",
-    "grep.wasm.gz",
-    "grep.wasm.br",
-    "grep-program.json",
-    "grep-NOTICES.txt",
-    "grep-license-LICENSE.txt",
-    "grep-license-LICENSE.freebsd-grep.txt",
-  ] as const
+  const programFiles = inventory.programs.flatMap((program) => [
+    `${program.id}.wasm`,
+    `${program.id}.wasm.gz`,
+    `${program.id}.wasm.br`,
+    `${program.id}-program.json`,
+  ])
+  const publicNames = programFiles
+    .concat(
+      [`${family}-NOTICES.txt`],
+      licenseFiles.map((lic) => lic.name),
+    )
+    .toSorted()
 
   const admitted = admitProgramArtifacts(publicDir, {
-    family: "grep",
+    family,
     files: publicNames,
     requireCompanions: true,
     requireWasiLibcNotice: true,
   })
-  const admittedGrep = admitted.programs[0]!
-  const publicFiles: FamilyBundlePublicFile[] = publicNames
-    .map((filename) => {
-      const bytes = readFileSync(join(publicDir, filename))
-      const mediaType = expectedMediaTypeForFilename(filename)
-      if (!mediaType) throw new Error(`Missing media type for ${filename}`)
-      return {
-        logicalPath: filename,
-        filename,
-        bytes: bytes.byteLength,
-        sha256: sha256Hex(bytes),
-        mediaType,
-      }
-    })
-    .toSorted((left, right) => left.filename.localeCompare(right.filename))
+  const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
+  const publicFiles: FamilyBundlePublicFile[] = publicNames.map((filename) => {
+    const bytes = readFileSync(join(publicDir, filename))
+    const mediaType = expectedMediaTypeForFilename(filename)
+    if (!mediaType) throw new Error(`Missing media type for ${filename}`)
+    return {
+      logicalPath: filename,
+      filename,
+      bytes: bytes.byteLength,
+      sha256: sha256Hex(bytes),
+      mediaType,
+    }
+  })
 
   const spdx = collectFamilySpdxClosure({
-    family: "grep",
-    packageName: "grep",
+    family,
+    packageName: family,
     packageVersion: "0.0.0",
-    declaredSpdx: "MIT AND BSD-2-Clause",
-    packageLicensePaths: ["grep-license-LICENSE.txt", "grep-license-LICENSE.freebsd-grep.txt"],
+    declaredSpdx: family === "grep" ? "MIT AND BSD-2-Clause" : "MIT AND GPL-3.0-or-later",
+    packageLicensePaths:
+      family === "grep"
+        ? ["grep-license-LICENSE.txt", "grep-license-LICENSE.freebsd-grep.txt"]
+        : ["diffutils-license-LICENSE.txt", "diffutils-license-LICENSE.gnu.txt"],
     admittedRoot: publicDir,
     artifacts: publicFiles.map((file) => ({
       path: file.filename,
       bytes: file.bytes,
       sha256: file.sha256,
     })),
-    upstreams: [
-      {
-        name: "freebsd-grep",
-        version: "14.2",
-        declaredSpdx: "BSD-2-Clause",
-        licenseTextPaths: ["grep-license-LICENSE.freebsd-grep.txt"],
-      },
-    ],
+    upstreams: deriveUpstreamsFromSourceLock(REPO_ROOT, family),
   })
   const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
   writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
 
   const manifest: FamilyBundleManifest = {
     schema: FAMILY_BUNDLE_SCHEMA,
-    family: "grep",
-    sourceDirectory: "packages/grep",
+    qualificationMode: QUALIFICATION_MODE.FULL,
+    family,
+    sourceDirectory: `packages/${family}`,
     sourceCommit: SAMPLE_COMMIT,
     sourceTree: SAMPLE_TREE,
     runId: "9001",
     runAttempt: "2",
     waffleHostInterface: lock.runtime.waffleHostInterface,
     sdkLockSha256: SAMPLE_LOCK_SHA,
-    programs: [
-      {
-        id: "grep",
-        target: "wasm32-wasip1",
-        path: "/usr/bin/grep",
-        aliases: ["/bin/grep", "/usr/bin/egrep"],
-        wasm: "grep.wasm",
-        gzip: "grep.wasm.gz",
-        brotli: "grep.wasm.br",
-        derivation: "grep-program.json",
-        prepared: admittedGrep.prepared,
-      },
-    ],
+    programs: inventory.programs.map((program) => ({
+      id: program.id,
+      target: program.target,
+      path: program.path,
+      aliases: program.aliases,
+      wasm: `${program.id}.wasm`,
+      gzip: `${program.id}.wasm.gz`,
+      brotli: `${program.id}.wasm.br`,
+      derivation: `${program.id}-program.json`,
+      prepared: admittedById.get(program.id)!.prepared,
+    })),
     publicFiles,
     spdxSha256: sha256Hex(spdxJson),
-    gates: [{ name: "grep:test:wasi", passed: true }],
+    gates: requiredGatesForFamily(family, QUALIFICATION_MODE.FULL).map((name) => ({
+      name,
+      passed: true,
+    })),
   }
   writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
   return { bundleDir, manifest }
@@ -254,12 +282,20 @@ function cloneBundle(sourceDir: string, root: string, name: string): string {
   return copyDir
 }
 
-describe("verifyFamilyBundleDirectory", () => {
-  test("verifies a valid bundle and rejects tampered payloads, metadata drift, SPDX mismatches, and symlinks", async () => {
+function writeManifest(bundleDir: string, manifest: unknown): void {
+  writeFileSync(
+    join(bundleDir, "evidence", "manifest.json"),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+  )
+}
+
+describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
+  test("verifies valid bundles and rejects payload, metadata, SPDX, gate, and cross-program reference drift", async () => {
     const root = mkdtempSync(join(tmpdir(), "waffle-family-bundle-test-"))
     try {
-      const { bundleDir, manifest } = await createValidGrepBundle(root)
+      const { bundleDir, manifest } = await createValidBundle(root, "grep")
       const verified = verifyFamilyBundleDirectory(bundleDir, "grep", {
+        repoRoot: REPO_ROOT,
         expectedSdkLockSha256: SAMPLE_LOCK_SHA,
         expectedWaffleHostInterface: manifest.waffleHostInterface,
         expectedRunId: "9001",
@@ -272,8 +308,7 @@ describe("verifyFamilyBundleDirectory", () => {
       // Tampered public payload byte
       const tamperedWasm = cloneBundle(bundleDir, root, "tampered-wasm")
       const wasmPath = join(tamperedWasm, "public", "grep.wasm")
-      const originalWasm = readFileSync(wasmPath)
-      const mutated = Buffer.from(originalWasm)
+      const mutated = Buffer.from(readFileSync(wasmPath))
       mutated[mutated.length - 1] = (mutated[mutated.length - 1]! ^ 0xff) & 0xff
       writeFileSync(wasmPath, mutated)
       expect(() => verifyFamilyBundleDirectory(tamperedWasm, "grep")).toThrow(/SHA-256 mismatch/)
@@ -298,45 +333,81 @@ describe("verifyFamilyBundleDirectory", () => {
         }),
       ).toThrow(/waffleHostInterface/)
 
-      // Failing gate evidence
-      const failedGate = cloneBundle(bundleDir, root, "failed-gate")
-      const failedManifest = {
+      // Incomplete gate list & partial-skip-build mode
+      const incompleteGates = cloneBundle(bundleDir, root, "incomplete-gates")
+      writeManifest(incompleteGates, {
         ...manifest,
-        gates: [{ name: "grep:test:wasi", passed: false }],
-      }
-      writeFileSync(join(failedGate, "evidence", "manifest.json"), JSON.stringify(failedManifest))
-      expect(() => verifyFamilyBundleDirectory(failedGate, "grep")).toThrow(
-        /failing or missing gate/,
+        gates: [{ name: "grep:test:wasi", passed: true }],
+      })
+      expect(() => verifyFamilyBundleDirectory(incompleteGates, "grep")).toThrow(
+        /required gate set/,
       )
+
+      const partialBundle = cloneBundle(bundleDir, root, "partial-bundle")
+      writeManifest(partialBundle, {
+        ...manifest,
+        qualificationMode: QUALIFICATION_MODE.PARTIAL_SKIP_BUILD,
+        gates: requiredGatesForFamily("grep", QUALIFICATION_MODE.PARTIAL_SKIP_BUILD).map(
+          (name) => ({ name, passed: true }),
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(partialBundle, "grep")).toThrow(
+        /not a full qualification bundle/,
+      )
+      expect(
+        verifyFamilyBundleDirectory(partialBundle, "grep", { allowPartialSkipBuild: true }).manifest
+          .qualificationMode,
+      ).toBe(QUALIFICATION_MODE.PARTIAL_SKIP_BUILD)
+
+      // Threaded target on grep (public bytes untouched)
+      const wrongTarget = cloneBundle(bundleDir, root, "wrong-target")
+      writeManifest(wrongTarget, {
+        ...manifest,
+        programs: [{ ...manifest.programs[0]!, target: WASI_TARGETS.wasip1Threads }],
+      })
+      expect(() => verifyFamilyBundleDirectory(wrongTarget, "grep")).toThrow(/not allowed/)
+
+      // Non-canonical logicalPath (public bytes untouched)
+      const badLogical = cloneBundle(bundleDir, root, "bad-logical")
+      writeManifest(badLogical, {
+        ...manifest,
+        publicFiles: manifest.publicFiles.map((file, idx) =>
+          idx === 0 ? { ...file, logicalPath: `./${file.logicalPath}` } : file,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(badLogical, "grep")).toThrow(/non-canonical segment/)
 
       // Duplicate JSON key in manifest
       const dupKey = cloneBundle(bundleDir, root, "dup-key")
       const rawManifest = readFileSync(join(dupKey, "evidence", "manifest.json"), "utf8")
-      const dupManifest = rawManifest.replace(
-        '"runId": "9001",',
-        '"runId": "9001", "runId": "9001",',
+      writeFileSync(
+        join(dupKey, "evidence", "manifest.json"),
+        rawManifest.replace('"runId": "9001",', '"runId": "9001", "runId": "9001",'),
       )
-      writeFileSync(join(dupKey, "evidence", "manifest.json"), dupManifest)
       expect(() => verifyFamilyBundleDirectory(dupKey, "grep")).toThrow(/Duplicate JSON key/)
 
-      // SPDX digest mismatch
-      const spdxMismatch = cloneBundle(bundleDir, root, "spdx-mismatch")
-      writeFileSync(join(spdxMismatch, "evidence", "spdx.json"), '{"family":"grep"}\n')
-      expect(() => verifyFamilyBundleDirectory(spdxMismatch, "grep")).toThrow(/SPDX closure sha256/)
-
-      // SPDX artifact drift even with updated spdxSha256
-      const spdxDrift = cloneBundle(bundleDir, root, "spdx-drift")
+      // Removing all upstream components from SPDX even with updated spdxSha256
+      const strippedUpstreams = cloneBundle(bundleDir, root, "stripped-upstreams")
       const spdxObj = JSON.parse(
-        readFileSync(join(spdxDrift, "evidence", "spdx.json"), "utf8"),
+        readFileSync(join(strippedUpstreams, "evidence", "spdx.json"), "utf8"),
       ) as {
-        readonly artifacts: { sha256: string }[]
+        readonly components: { readonly role: string }[]
       }
-      spdxObj.artifacts[0]!.sha256 = "0".repeat(64)
-      const driftedSpdx = `${JSON.stringify(spdxObj, null, 2)}\n`
-      writeFileSync(join(spdxDrift, "evidence", "spdx.json"), driftedSpdx)
-      const updatedManifest = { ...manifest, spdxSha256: sha256Hex(driftedSpdx) }
-      writeFileSync(join(spdxDrift, "evidence", "manifest.json"), JSON.stringify(updatedManifest))
-      expect(() => verifyFamilyBundleDirectory(spdxDrift, "grep")).toThrow(/SPDX sha256 mismatch/)
+      const noUpstreamsJson = `${JSON.stringify(
+        {
+          ...spdxObj,
+          components: spdxObj.components.filter(
+            (component) => component.role !== SPDX_COMPONENT_ROLE.UPSTREAM,
+          ),
+        },
+        null,
+        2,
+      )}\n`
+      writeFileSync(join(strippedUpstreams, "evidence", "spdx.json"), noUpstreamsJson)
+      writeManifest(strippedUpstreams, { ...manifest, spdxSha256: sha256Hex(noUpstreamsJson) })
+      expect(() => verifyFamilyBundleDirectory(strippedUpstreams, "grep")).toThrow(
+        /SPDX upstream component count/,
+      )
 
       // Symlink inside public/
       const symlinkBundle = cloneBundle(bundleDir, root, "symlink-public")
@@ -346,6 +417,58 @@ describe("verifyFamilyBundleDirectory", () => {
       rmSync(noticePath)
       symlinkSync(targetPath, noticePath)
       expect(() => verifyFamilyBundleDirectory(symlinkBundle, "grep")).toThrow(/symlink/i)
+
+      // Multi-program bundle: diff referencing cmp's gzip/derivation or duplicate alias (public bytes untouched)
+      const diffutils = await createValidBundle(root, "diffutils")
+      expect(
+        verifyFamilyBundleDirectory(diffutils.bundleDir, "diffutils").manifest.programs.map(
+          (p) => p.id,
+        ),
+      ).toEqual(["diff", "cmp"])
+
+      const swappedGzip = cloneBundle(diffutils.bundleDir, root, "swapped-gzip")
+      writeManifest(swappedGzip, {
+        ...diffutils.manifest,
+        programs: diffutils.manifest.programs.map((program) =>
+          program.id === "diff" ? { ...program, gzip: "cmp.wasm.gz" } : program,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(swappedGzip, "diffutils")).toThrow(
+        /gzip reference mismatch/,
+      )
+
+      const swappedDerivation = cloneBundle(diffutils.bundleDir, root, "swapped-derivation")
+      writeManifest(swappedDerivation, {
+        ...diffutils.manifest,
+        programs: diffutils.manifest.programs.map((program) =>
+          program.id === "diff" ? { ...program, derivation: "cmp-program.json" } : program,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(swappedDerivation, "diffutils")).toThrow(
+        /derivation reference mismatch/,
+      )
+
+      const dupAlias = cloneBundle(diffutils.bundleDir, root, "dup-alias")
+      writeManifest(dupAlias, {
+        ...diffutils.manifest,
+        programs: diffutils.manifest.programs.map((program) =>
+          program.id === "diff" ? { ...program, aliases: ["/bin/cmp"] } : program,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(dupAlias, "diffutils")).toThrow(
+        /aliases differ from checked-in inventory/,
+      )
+
+      // Safe bundle publishing refuses non-empty target directory and preserves pre-existing sentinel file
+      const nonEmptyTarget = join(root, "existing-target")
+      mkdirSync(nonEmptyTarget, { recursive: true })
+      const sentinelPath = join(nonEmptyTarget, "sentinel.txt")
+      writeFileSync(sentinelPath, "preserve-me\n")
+      expect(() => assertSafeBundleTargetDirectory(nonEmptyTarget)).toThrow(/non-empty target/)
+      expect(() => publishStagedBundleDirectory(bundleDir, nonEmptyTarget)).toThrow(
+        /non-empty target/,
+      )
+      expect(readFileSync(sentinelPath, "utf8")).toBe("preserve-me\n")
     } finally {
       rmSync(root, { recursive: true, force: true })
     }

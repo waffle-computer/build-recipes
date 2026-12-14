@@ -11,10 +11,11 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build-jq.ts",
+    "build:native": "node scripts/build-jq.ts --native",
     "test": "node scripts/test-jq.ts",
     "test:upstream": "node scripts/test-upstream.ts",
     "test:wasi": "bun test tests/jq-wasi.test.ts",
-    "test:oracle": "node scripts/test-jq.ts --native jq",
+    "test:oracle": "node scripts/test-jq.ts --native .build/native/jq",
     "test:source": "node --test scripts/jq-source.test.ts tests/command-deadline.test.ts",
     "typecheck": "tsc -p .",
     "prepare:package": "bun run build"

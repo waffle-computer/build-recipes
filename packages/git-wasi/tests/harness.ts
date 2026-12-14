@@ -487,6 +487,20 @@ async function readOptionalWaffleBytes(
   return bytes ? Buffer.from(bytes) : undefined
 }
 
+function createPtyTimeoutPromise(
+  args: readonly string[],
+  onTimer: (timer: ReturnType<typeof setTimeout>) => void,
+): Promise<never> {
+  return new Promise<never>((_resolve, reject) => {
+    const fail = () => {
+      reject(
+        new Error(`Waffle PTY step timed out after ${STEP_TIMEOUT_MS}ms: git ${args.join(" ")}`),
+      )
+    }
+    onTimer(setTimeout(fail, STEP_TIMEOUT_MS + 5_000))
+  })
+}
+
 async function runWafflePtyStep(
   runtime: Runtime,
   args: readonly string[],
@@ -514,12 +528,8 @@ async function runWafflePtyStep(
       terminal,
       deadlineMs: STEP_TIMEOUT_MS,
     })
-    const timeoutError = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        reject(
-          new Error(`Waffle PTY step timed out after ${STEP_TIMEOUT_MS}ms: git ${args.join(" ")}`),
-        )
-      }, STEP_TIMEOUT_MS + 5_000)
+    const timeoutError = createPtyTimeoutPromise(args, (handle) => {
+      timer = handle
     })
     const run = await Promise.race([proc.result, timeoutError, outputFailure])
     settled = true
@@ -684,14 +694,30 @@ async function runWaffleGitStep(
   }
 }
 
+async function executeWaffleScenarioSteps(
+  runtime: Runtime,
+  steps: readonly ScenarioStep[],
+  fixtures: BuiltFixtures,
+  mode: MaintenanceModeValue,
+): Promise<StepOutcome[]> {
+  const outcomes: StepOutcome[] = []
+  let traceIndex = 0
+  for (const step of steps) {
+    if (step.kind !== "git") {
+      await applyWaffleFsStep(runtime, step, fixtures, traceIndex)
+      continue
+    }
+    outcomes.push(await runWaffleGitStep(runtime, step, mode, traceIndex++))
+  }
+  return outcomes
+}
+
 async function runWaffleScenario(
   scenario: GitScenario,
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
 ): Promise<StepOutcome[]> {
   const runtime = createRuntime()
-  const outcomes: StepOutcome[] = []
-  let traceIndex = 0
   try {
     await runtime.programs.onDemand(gitWasi, makeFixturePackage(fixtures))
     await runtime.filesystem.mkdirp("/repo")
@@ -699,18 +725,10 @@ async function runWaffleScenario(
     await runtime.filesystem.mkdirp("/tmp")
     // Ensure non-executable fixture binding is 0o644 so exec fails with EACCES.
     await runtime.filesystem.chmod(`/usr/bin/${FixtureName.NOEXEC}`, FILE_MODE)
-
-    for (const step of scenario.steps) {
-      if (step.kind !== "git") {
-        await applyWaffleFsStep(runtime, step, fixtures, traceIndex)
-        continue
-      }
-      outcomes.push(await runWaffleGitStep(runtime, step, mode, traceIndex++))
-    }
+    return await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
   } finally {
     await runtime.dispose()
   }
-  return outcomes
 }
 
 const NATIVE_PTY_PYTHON = `
@@ -1061,6 +1079,25 @@ function runNativeGitStep(
   }
 }
 
+function executeNativeScenarioSteps(
+  root: string,
+  scenario: GitScenario,
+  fixtures: BuiltFixtures,
+  mode: MaintenanceModeValue,
+): StepOutcome[] {
+  const outcomes: StepOutcome[] = []
+  let traceIndex = 0
+  for (const step of scenario.steps) {
+    if (step.kind !== "git") {
+      applyNativeFsStep(root, step, fixtures)
+      continue
+    }
+    const stepLabel = `${scenario.name} [${mode}] step ${traceIndex} (git ${step.args.join(" ")})`
+    outcomes.push(runNativeGitStep(root, step, fixtures, mode, traceIndex++, stepLabel))
+  }
+  return outcomes
+}
+
 function runNativeScenario(
   scenario: GitScenario,
   fixtures: BuiltFixtures,
@@ -1070,22 +1107,12 @@ function runNativeScenario(
     process.env.GIT_WASI_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
   mkdirSync(scratchParent, { recursive: true })
   const root = mkdtempSync(resolve(scratchParent, "waffle-git-native-run-"))
-  const outcomes: StepOutcome[] = []
-  let traceIndex = 0
   try {
     for (const dir of ["repo", "home", "tmp"]) mkdirSync(join(root, dir))
-    for (const step of scenario.steps) {
-      if (step.kind !== "git") {
-        applyNativeFsStep(root, step, fixtures)
-        continue
-      }
-      const stepLabel = `${scenario.name} [${mode}] step ${traceIndex} (git ${step.args.join(" ")})`
-      outcomes.push(runNativeGitStep(root, step, fixtures, mode, traceIndex++, stepLabel))
-    }
+    return executeNativeScenarioSteps(root, scenario, fixtures, mode)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
-  return outcomes
 }
 
 function formatByteMismatch(label: string, stream: string, waffle: Buffer, native: Buffer): string {

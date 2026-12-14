@@ -1,11 +1,11 @@
 # Waffle diffutils
 
-GNU `diff` and `cmp` 3.12 as optional WASI programs for Waffle. Import `diffutils` and pass it, or selections from it, to Waffle's program catalog. Neither command is part of the base package.
+Builds GNU `diff` and `cmp` 3.12 as raw `wasm32-wasip1` programs for Waffle runtimes, exposing `/usr/bin/diff`, `/bin/diff`, `/usr/bin/cmp`, and `/bin/cmp`.
 
-The build downloads only the checksum-verified GNU release archive. The patched source tree and Wasm artifacts stay out of Git.
+The build downloads only the checksum-verified GNU release archive. Patched source trees and compiled Wasm artifacts stay out of Git.
 
 ```sh
-bun run --cwd packages/diffutils prepare:package
+bun scripts/build-family.ts diffutils
 bun run --cwd packages/diffutils test
 bun run --cwd packages/diffutils test:wasi
 ```

@@ -12,6 +12,8 @@ runs:
     - name: Download pinned Binaryen archive on cache miss
       if: steps.binaryen.outputs.cache-hit != 'true'
       shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64

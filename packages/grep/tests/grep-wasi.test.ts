@@ -996,6 +996,16 @@ async function proveDevFd7(session: FamilyAcceptanceSession): Promise<void> {
   }
 }
 
+async function runCaseBatch(
+  session: FamilyAcceptanceSession,
+  cases: readonly GrepCase[],
+  indexOffset: number,
+): Promise<void> {
+  for (const [index, fixture] of cases.entries()) {
+    await runCase(session, fixture, indexOffset + index)
+  }
+}
+
 test("FreeBSD grep WASI binary passes core usage cases, real-world flags, EISDIR, symlinks, and /dev/fd/N", async () => {
   const runtime = createRuntime({
     workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
@@ -1020,20 +1030,12 @@ test("FreeBSD grep WASI binary passes core usage cases, real-world flags, EISDIR
         {
           name: "core grep usage contract",
           family: "grep",
-          async run(session) {
-            for (const [index, fixture] of coreCases.entries()) {
-              await runCase(session, fixture, index)
-            }
-          },
+          run: (session) => runCaseBatch(session, coreCases, 0),
         },
         {
           name: "real-world FreeBSD grep options, recursion, symlinks, EISDIR, binary",
           family: "grep",
-          async run(session) {
-            for (const [index, fixture] of realWorldCases.entries()) {
-              await runCase(session, fixture, coreCases.length + index)
-            }
-          },
+          run: (session) => runCaseBatch(session, realWorldCases, coreCases.length),
         },
         {
           name: "forwarded /dev/fd/7 descriptor",
@@ -1073,6 +1075,17 @@ function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
   }
   return out
 }
+
+const WasiErrno = {
+  SUCCESS: 0,
+  BADF: 8,
+  IO: 29,
+  SPIPE: 70,
+} as const
+
+const WasiFileType = {
+  CHARACTER_DEVICE: 2,
+} as const
 
 class ExitSignal extends Error {
   constructor(readonly code: number) {
@@ -1138,26 +1151,26 @@ function runDirectGrepWithFaultyStdin(
       }
       return 0
     },
-    fd_prestat_get: () => 8,
-    fd_prestat_dir_name: () => 8,
+    fd_prestat_get: () => WasiErrno.BADF,
+    fd_prestat_dir_name: () => WasiErrno.BADF,
     fd_fdstat_get: (fd: number, statPtr: number) => {
-      if (fd < 0 || fd > 2) return 8
+      if (fd < 0 || fd > 2) return WasiErrno.BADF
       const { u8, dv } = view()
       u8.fill(0, statPtr, statPtr + 24)
-      u8[statPtr] = 2 // CHARACTER_DEVICE
+      u8[statPtr] = WasiFileType.CHARACTER_DEVICE
       dv.setBigUint64(statPtr + 8, 0xffffffffffffffffn, true)
       dv.setBigUint64(statPtr + 16, 0xffffffffffffffffn, true)
-      return 0
+      return WasiErrno.SUCCESS
     },
     fd_filestat_get: (fd: number, statPtr: number) => {
-      if (fd < 0 || fd > 2) return 8
+      if (fd < 0 || fd > 2) return WasiErrno.BADF
       const { u8 } = view()
       u8.fill(0, statPtr, statPtr + 64)
-      u8[statPtr + 16] = 2
-      return 0
+      u8[statPtr + 16] = WasiFileType.CHARACTER_DEVICE
+      return WasiErrno.SUCCESS
     },
     fd_read: (fd: number, iovsPtr: number, iovsLen: number, nreadPtr: number) => {
-      if (fd !== 0) return 8
+      if (fd !== 0) return WasiErrno.BADF
       if (stdinOffset >= payload.length) return errno
       const { u8, dv } = view()
       let total = 0
@@ -1171,10 +1184,10 @@ function runDirectGrepWithFaultyStdin(
         total += take
       }
       dv.setUint32(nreadPtr, total, true)
-      return 0
+      return WasiErrno.SUCCESS
     },
     fd_write: (fd: number, iovsPtr: number, iovsLen: number, nwrittenPtr: number) => {
-      if (fd !== 1 && fd !== 2) return 8
+      if (fd !== 1 && fd !== 2) return WasiErrno.BADF
       const { u8, dv } = view()
       let total = 0
       for (let i = 0; i < iovsLen; i += 1) {
@@ -1186,14 +1199,14 @@ function runDirectGrepWithFaultyStdin(
         total += len
       }
       dv.setUint32(nwrittenPtr, total, true)
-      return 0
+      return WasiErrno.SUCCESS
     },
-    fd_close: () => 0,
-    fd_seek: () => 70, // ESPIPE
-    fd_fdstat_set_flags: () => 0,
+    fd_close: () => WasiErrno.SUCCESS,
+    fd_seek: () => WasiErrno.SPIPE,
+    fd_fdstat_set_flags: () => WasiErrno.SUCCESS,
     clock_time_get: (_id: number, _prec: bigint, outPtr: number) => {
       view().dv.setBigUint64(outPtr, 0n, true)
-      return 0
+      return WasiErrno.SUCCESS
     },
     proc_exit: (code: number) => {
       throw new ExitSignal(code)
@@ -1443,11 +1456,56 @@ const parityVectors: readonly ParityVector[] = [
   },
 ]
 
-async function collectParityResults(): Promise<
-  readonly { readonly status: number; readonly stdout: string; readonly stderr: string }[]
-> {
-  const results: { readonly status: number; readonly stdout: string; readonly stderr: string }[] =
-    []
+interface ParityResult {
+  readonly status: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+async function runParityVector(
+  session: FamilyAcceptanceSession,
+  vector: (typeof parityVectors)[number],
+): Promise<ParityResult> {
+  const stdinFd = session.filledPipe("")
+  try {
+    const outcome = await bounded(
+      vector.label,
+      session.exec({
+        executable: "/usr/bin/grep",
+        argv: ["grep"].concat(vector.args),
+        cwd: "/parity",
+        env: { ...vector.env },
+        fds: [
+          { child: 0, parent: stdinFd },
+          { child: 1, parent: 1 },
+          { child: 2, parent: 2 },
+        ],
+      }),
+    )
+    assert.ok(outcome.exit.status !== null, `${vector.label}: missing exit status`)
+    return {
+      status: outcome.exit.status,
+      stdout: decoder.decode(outcome.stdout),
+      stderr: decoder.decode(outcome.stderr),
+    }
+  } finally {
+    session.descriptors.close(stdinFd)
+  }
+}
+
+async function runAllParityVectors(
+  session: FamilyAcceptanceSession,
+  results: ParityResult[],
+): Promise<void> {
+  await session.filesystem.mkdirp("/parity")
+  await writeFixtureFiles(session, "/parity", parityFiles)
+  for (const vector of parityVectors) {
+    results.push(await runParityVector(session, vector))
+  }
+}
+
+async function collectParityResults(): Promise<readonly ParityResult[]> {
+  const results: ParityResult[] = []
   const runtime = createRuntime({
     workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
     filesystem: {
@@ -1471,37 +1529,7 @@ async function collectParityResults(): Promise<
         {
           name: "parity vectors",
           family: "grep",
-          async run(session) {
-            await session.filesystem.mkdirp("/parity")
-            await writeFixtureFiles(session, "/parity", parityFiles)
-            for (const vector of parityVectors) {
-              const stdinFd = session.filledPipe("")
-              try {
-                const outcome = await bounded(
-                  vector.label,
-                  session.exec({
-                    executable: "/usr/bin/grep",
-                    argv: ["grep"].concat(vector.args),
-                    cwd: "/parity",
-                    env: { ...vector.env },
-                    fds: [
-                      { child: 0, parent: stdinFd },
-                      { child: 1, parent: 1 },
-                      { child: 2, parent: 2 },
-                    ],
-                  }),
-                )
-                assert.ok(outcome.exit.status !== null, `${vector.label}: missing exit status`)
-                results.push({
-                  status: outcome.exit.status,
-                  stdout: decoder.decode(outcome.stdout),
-                  stderr: decoder.decode(outcome.stderr),
-                })
-              } finally {
-                session.descriptors.close(stdinFd)
-              }
-            }
-          },
+          run: (session) => runAllParityVectors(session, results),
         },
       ],
     })

@@ -1,10 +1,9 @@
 # Waffle tar
 
-Optional upstream `libarchive` 3.8.11 (`bsdtar`) and `zlib` 1.4 for Waffle, built as a WASI guest.
+Builds upstream `libarchive` 3.8.11 (`bsdtar`) and `zlib` 1.4 as a raw `wasm32-wasip1` program bundle for Waffle runtimes.
 
-```ts
-import { tar } from "@waffle-os/tar"
-await runtime.programs.onDemand(tar.pick("tar"))
+```sh
+bun scripts/build-family.ts tar
 ```
 
 `/usr/bin/tar` and `/bin/tar` share one lazy program. It creates, lists, and extracts plain and gzip tar archives, preserving POSIX modes, timestamps, symlinks, and hard links through Waffle's capability ABI. Unsupported ownership, ACL, xattr, file-flag, special-node, and external-filter operations fail explicitly.

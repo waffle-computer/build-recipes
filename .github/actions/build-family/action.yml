@@ -74,14 +74,23 @@ runs:
         echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
         echo "WASI_LIBC_SCRATCH_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
-    - name: Cache pinned wasi-libc sysroot
+    - name: Verify SDK lock and provision Wafflify CLI
+      uses: ./.github/actions/program-sdk
+
+    - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
 
-    - name: Verify SDK lock and provision Wafflify CLI
-      uses: ./.github/actions/program-sdk
+    - name: Prepare pinned upstream sources
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        bun scripts/build-family.ts "$FAMILY" --prepare-only
 
     - name: Build, verify, and emit admitted family bundle
       shell: bash

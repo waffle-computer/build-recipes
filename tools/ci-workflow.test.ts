@@ -30,17 +30,21 @@ function listWorkflowAndActionFiles(): string[] {
   return workflowFiles.concat(actionFiles)
 }
 
+function countAndAssertPinnedActions(relativePath: string): number {
+  const externalUses = collectExternalUses(readRepoFile(relativePath))
+  for (const actionRef of externalUses) {
+    expect(PINNED_SHA_PATTERN.test(actionRef)).toBe(true)
+  }
+  return externalUses.length
+}
+
 describe("CI workflow security and gate invariants", () => {
   test("pins every external GitHub Action by full 40-char commit SHA across all workflows and actions", () => {
     const files = listWorkflowAndActionFiles()
     expect(files.length).toBeGreaterThanOrEqual(8)
     let totalExternalUses = 0
     for (const relativePath of files) {
-      const externalUses = collectExternalUses(readRepoFile(relativePath))
-      totalExternalUses += externalUses.length
-      for (const actionRef of externalUses) {
-        expect(PINNED_SHA_PATTERN.test(actionRef)).toBe(true)
-      }
+      totalExternalUses += countAndAssertPinnedActions(relativePath)
     }
     expect(totalExternalUses).toBeGreaterThan(0)
   })
@@ -68,20 +72,38 @@ describe("CI workflow security and gate invariants", () => {
   test("installs frozen dependencies without lifecycle scripts and caches only digest-checked archives", () => {
     const setupTools = readRepoFile(".github/actions/setup-tools/action.yml")
     expect(setupTools).toContain("bun install --frozen-lockfile --ignore-scripts")
+
     const programSdk = readRepoFile(".github/actions/program-sdk/action.yml")
     expect(programSdk).toContain("path: ${{ inputs.cache-dir }}/archives")
     expect(programSdk).toContain("--out-dir")
+
     const programOptimizer = readRepoFile(".github/actions/program-optimizer/action.yml")
     expect(programOptimizer).toContain("path: .waffle-cache/binaryen/archives")
+    expect(programOptimizer).toContain("GITHUB_TOKEN: ${{ github.token }}")
     expect(programOptimizer).toContain("$RUNNER_TEMP/waffle-binaryen-bin")
+
+    const wasiLibc = readRepoFile(".github/actions/wasi-libc-cache/action.yml")
+    expect(wasiLibc).toContain("path: .waffle-cache/wasi-libc/archives")
+    expect(wasiLibc).not.toContain("path: .build/wasi-libc")
+    expect(wasiLibc).toContain("--download-only")
+    expect(wasiLibc).toContain("--extract")
+
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
     expect(buildFamily).toContain("path: .waffle-cache/wasi-sdk/archives")
     expect(buildFamily).toContain("sha256sum --check --status")
-    expect(buildFamily).not.toContain("GITHUB_TOKEN")
+    expect(buildFamily).toContain("--prepare-only")
+    const buildStepStart = buildFamily.indexOf(
+      "- name: Build, verify, and emit admitted family bundle",
+    )
+    expect(buildStepStart).toBeGreaterThan(0)
+    const buildStepChunk = buildFamily.slice(buildStepStart)
+    expect(buildStepChunk).not.toContain("GITHUB_TOKEN")
+
     const ci = readRepoFile(".github/workflows/ci.yml")
     expect(ci).toContain("cargo check --locked -p waffle-process-consumer --target wasm32-wasip1")
     expect(ci).toContain("max-parallel: 6")
     expect(ci).toContain("actions: read")
+    expect(ci).toContain("--download-receipt")
     expect(ci).toContain('check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"')
     expect(ci).toContain('check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"')
   })

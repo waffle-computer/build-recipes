@@ -1,8 +1,21 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { basename, join, resolve } from "node:path"
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { basename, dirname, join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import {
   FAMILY_BUNDLE_SCHEMA,
   verifyFamilyBundleDirectory,
@@ -11,19 +24,22 @@ import {
   type FamilyBundleProgramRecord,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
+import {
+  deriveUpstreamsFromSourceLock,
+  FAMILY_LICENSE_METADATA,
+  QUALIFICATION_MODE,
+  readFamilyInventory,
+  SLICE_2B3_FAMILIES,
+  type OnboardedFamily,
+} from "../tools/family-spec.ts"
 import { verifyLinkedInventoryArtifacts } from "../tools/linked-artifacts.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import {
   collectFamilySpdxClosure,
   type AdmittedLogicalArtifact,
-  type UpstreamLicenseDeclaration,
 } from "../tools/program-license-closure.ts"
-import {
-  expectedMediaTypeForFilename,
-  type CanonicalFamily,
-  type WasiTargetName,
-} from "../tools/release-schema.ts"
-import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
+import { expectedMediaTypeForFilename, type CanonicalFamily } from "../tools/release-schema.ts"
+import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
   defaultSdkCacheDir,
   resolvePinnedWafflifyCli,
@@ -32,8 +48,7 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 
-export const SLICE_2B3_FAMILIES = ["awk", "diffutils", "git-wasi", "grep", "jq", "tar"] as const
-export type OnboardedFamily = (typeof SLICE_2B3_FAMILIES)[number]
+export { SLICE_2B3_FAMILIES, type OnboardedFamily }
 
 interface GateCommand {
   readonly name: string
@@ -43,11 +58,6 @@ interface GateCommand {
   readonly env?: Readonly<Record<string, string>>
 }
 
-interface LicenseFileCopy {
-  readonly sourceRelative: string
-  readonly publicFilename: string
-}
-
 interface RawRouteCheck {
   readonly routeId: string
   readonly wasmPath: string
@@ -55,10 +65,7 @@ interface RawRouteCheck {
 
 interface FamilyProducerSpec {
   readonly family: OnboardedFamily
-  readonly declaredSpdx: string
-  readonly packageLicenseFiles: readonly LicenseFileCopy[]
-  readonly extraLicenseFiles: readonly LicenseFileCopy[]
-  readonly upstreams: readonly UpstreamLicenseDeclaration[]
+  readonly prepareSteps: readonly GateCommand[]
   readonly buildSteps: readonly GateCommand[]
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
@@ -77,19 +84,7 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
   return {
     awk: {
       family: "awk",
-      declaredSpdx: "MIT",
-      packageLicenseFiles: [
-        { sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" },
-      ],
-      extraLicenseFiles: [],
-      upstreams: [
-        {
-          name: "onetrueawk",
-          version: "20250116",
-          declaredSpdx: "Lucent Technologies permissive license",
-          licenseTextPaths: ["awk-license-LICENSE.txt"],
-        },
-      ],
+      prepareSteps: [],
       buildSteps: [
         { name: "awk:build", command: "bun", args: ["run", "prepare:package"], cwd: pkgDir("awk") },
         { name: "awk:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("awk") },
@@ -127,20 +122,7 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
     },
     diffutils: {
       family: "diffutils",
-      declaredSpdx: "MIT AND GPL-3.0-or-later",
-      packageLicenseFiles: [
-        { sourceRelative: "LICENSE", publicFilename: "diffutils-license-LICENSE.txt" },
-        { sourceRelative: "LICENSE.gnu", publicFilename: "diffutils-license-LICENSE.gnu.txt" },
-      ],
-      extraLicenseFiles: [],
-      upstreams: [
-        {
-          name: "diffutils",
-          version: "3.12",
-          declaredSpdx: "GPL-3.0-or-later",
-          licenseTextPaths: ["diffutils-license-LICENSE.gnu.txt"],
-        },
-      ],
+      prepareSteps: [],
       buildSteps: [
         {
           name: "diffutils:native-oracle",
@@ -196,32 +178,12 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
     },
     "git-wasi": {
       family: "git-wasi",
-      declaredSpdx: "GPL-2.0-only",
-      packageLicenseFiles: [
-        { sourceRelative: "LICENSE", publicFilename: "git-wasi-license-LICENSE.txt" },
+      prepareSteps: [
         {
-          sourceRelative: "licenses/LICENSE.git",
-          publicFilename: "git-wasi-license-LICENSE.git.txt",
-        },
-      ],
-      extraLicenseFiles: [
-        {
-          sourceRelative: "licenses/LICENSE.zlib",
-          publicFilename: "git-wasi-license-LICENSE.zlib.txt",
-        },
-      ],
-      upstreams: [
-        {
-          name: "git",
-          version: "2.56.0",
-          declaredSpdx: "GPL-2.0-only",
-          licenseTextPaths: ["git-wasi-license-LICENSE.git.txt"],
-        },
-        {
-          name: "zlib",
-          version: "1.4",
-          declaredSpdx: "Zlib",
-          licenseTextPaths: ["git-wasi-license-LICENSE.zlib.txt"],
+          name: "git-wasi:prepare",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts", "--prepare"],
+          cwd: pkgDir("git-wasi"),
         },
       ],
       buildSteps: [
@@ -287,24 +249,14 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
     },
     grep: {
       family: "grep",
-      declaredSpdx: "MIT AND BSD-2-Clause",
-      packageLicenseFiles: [
-        { sourceRelative: "LICENSE", publicFilename: "grep-license-LICENSE.txt" },
-        {
-          sourceRelative: "licenses/LICENSE.freebsd-grep",
-          publicFilename: "grep-license-LICENSE.freebsd-grep.txt",
-        },
-      ],
-      extraLicenseFiles: [],
-      upstreams: [
-        {
-          name: "freebsd-grep",
-          version: "14.2",
-          declaredSpdx: "BSD-2-Clause",
-          licenseTextPaths: ["grep-license-LICENSE.freebsd-grep.txt"],
-        },
-      ],
+      prepareSteps: [],
       buildSteps: [
+        {
+          name: "grep:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("grep"),
+        },
         {
           name: "grep:build",
           command: "bun",
@@ -317,6 +269,12 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           name: "grep:test:build-route",
           command: "bun",
           args: ["run", "test:build-route"],
+          cwd: pkgDir("grep"),
+        },
+        {
+          name: "grep:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
           cwd: pkgDir("grep"),
         },
         { name: "grep:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("grep") },
@@ -332,29 +290,12 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
     },
     jq: {
       family: "jq",
-      declaredSpdx: "MIT",
-      packageLicenseFiles: [
-        { sourceRelative: "LICENSE", publicFilename: "jq-license-LICENSE.txt" },
-        { sourceRelative: "LICENSE.jq", publicFilename: "jq-license-LICENSE.jq.txt" },
-      ],
-      extraLicenseFiles: [
+      prepareSteps: [
         {
-          sourceRelative: "licenses/oniguruma-COPYING.txt",
-          publicFilename: "jq-license-oniguruma-COPYING.txt",
-        },
-      ],
-      upstreams: [
-        {
-          name: "jq",
-          version: "1.8.2",
-          declaredSpdx: "MIT",
-          licenseTextPaths: ["jq-license-LICENSE.jq.txt"],
-        },
-        {
-          name: "oniguruma",
-          version: "6.9.10",
-          declaredSpdx: "BSD-2-Clause",
-          licenseTextPaths: ["jq-license-oniguruma-COPYING.txt"],
+          name: "jq:prepare",
+          command: "node",
+          args: ["scripts/build-jq.ts", "--prepare"],
+          cwd: pkgDir("jq"),
         },
       ],
       buildSteps: [
@@ -362,6 +303,12 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           name: "jq:prepare",
           command: "node",
           args: ["scripts/build-jq.ts", "--prepare"],
+          cwd: pkgDir("jq"),
+        },
+        {
+          name: "jq:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
           cwd: pkgDir("jq"),
         },
         { name: "jq:build", command: "bun", args: ["run", "prepare:package"], cwd: pkgDir("jq") },
@@ -390,32 +337,12 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
     },
     tar: {
       family: "tar",
-      declaredSpdx: "MIT",
-      packageLicenseFiles: [
-        { sourceRelative: "LICENSE", publicFilename: "tar-license-LICENSE.txt" },
-      ],
-      extraLicenseFiles: [
+      prepareSteps: [
         {
-          sourceRelative: "licenses/LICENSE.libarchive",
-          publicFilename: "tar-license-LICENSE.libarchive.txt",
-        },
-        {
-          sourceRelative: "licenses/LICENSE.zlib",
-          publicFilename: "tar-license-LICENSE.zlib.txt",
-        },
-      ],
-      upstreams: [
-        {
-          name: "libarchive",
-          version: "3.8.11",
-          declaredSpdx: "BSD-2-Clause AND CC0-1.0",
-          licenseTextPaths: ["tar-license-LICENSE.libarchive.txt"],
-        },
-        {
-          name: "zlib",
-          version: "1.4",
-          declaredSpdx: "Zlib",
-          licenseTextPaths: ["tar-license-LICENSE.zlib.txt"],
+          name: "tar:prepare",
+          command: "node",
+          args: ["scripts/build-tar.ts", "--prepare"],
+          cwd: pkgDir("tar"),
         },
       ],
       buildSteps: [
@@ -476,44 +403,74 @@ function gitRevParse(spec: string): string {
   return execFileSync("git", ["rev-parse", spec], { cwd: REPO_ROOT, encoding: "utf8" }).trim()
 }
 
-function parseCliArgs(argv: readonly string[]): {
+export function parseCliArgs(argv: readonly string[]): {
   readonly family: OnboardedFamily
   readonly bundleDir?: string
   readonly skipBuild: boolean
+  readonly prepareOnly: boolean
 } {
   const familyArg = argv[0]
   assert.ok(
     familyArg && (SLICE_2B3_FAMILIES as readonly string[]).includes(familyArg),
-    `Usage: bun scripts/build-family.ts <${SLICE_2B3_FAMILIES.join("|")}> [--bundle-dir <dir>] [--skip-build]`,
+    `Usage: bun scripts/build-family.ts <${SLICE_2B3_FAMILIES.join("|")}> [--bundle-dir <dir>] [--skip-build] [--prepare-only]`,
   )
   let bundleDir: string | undefined
   let skipBuild = false
+  let prepareOnly = false
   for (let i = 1; i < argv.length; i += 1) {
     const arg = argv[i]
-    if (arg === "--bundle-dir") bundleDir = argv[++i]
-    else if (arg === "--skip-build") skipBuild = true
-    else throw new Error(`Unknown argument: ${arg}`)
+    if (arg === "--bundle-dir") {
+      bundleDir = argv[++i]
+      assert.ok(bundleDir, "Missing value for --bundle-dir")
+    } else if (arg === "--skip-build") {
+      skipBuild = true
+    } else if (arg === "--prepare-only") {
+      prepareOnly = true
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
   }
+  assert.ok(!(skipBuild && prepareOnly), "--skip-build and --prepare-only cannot be combined")
   return {
     family: familyArg as OnboardedFamily,
     bundleDir: bundleDir ? resolve(bundleDir) : undefined,
     skipBuild,
+    prepareOnly,
   }
 }
 
-interface PackageInventoryManifest {
-  readonly files: readonly string[]
-  readonly programs: readonly {
-    readonly id: string
-    readonly target: WasiTargetName
-    readonly path: string
-    readonly aliases: readonly string[]
-    readonly argv0?: string
-  }[]
+export function assertSafeBundleTargetDirectory(targetDir: string): void {
+  const resolved = resolve(targetDir)
+  assert.ok(resolved !== "/", "Refusing to write bundle into filesystem root")
+  const parent = dirname(resolved)
+  assertNoSymlinkPath(parent)
+  if (!existsSync(resolved)) return
+  const stat = lstatSync(resolved)
+  assert.ok(!stat.isSymbolicLink(), `Refusing to write bundle through symlink: ${resolved}`)
+  assert.ok(stat.isDirectory(), `Bundle target exists and is not a directory: ${resolved}`)
+  const existing = readdirSync(resolved)
+  assert.equal(
+    existing.length,
+    0,
+    `Refusing to overwrite non-empty target directory (${existing.length} entries): ${resolved}`,
+  )
+}
+
+export function publishStagedBundleDirectory(stagingDir: string, targetDir: string): void {
+  const resolvedTarget = resolve(targetDir)
+  assertSafeBundleTargetDirectory(resolvedTarget)
+  mkdirSync(dirname(resolvedTarget), { recursive: true })
+  if (!existsSync(resolvedTarget)) {
+    renameSync(stagingDir, resolvedTarget)
+    return
+  }
+  renameSync(join(stagingDir, "public"), join(resolvedTarget, "public"))
+  renameSync(join(stagingDir, "evidence"), join(resolvedTarget, "evidence"))
+  rmSync(stagingDir, { recursive: true, force: true })
 }
 
 function copyPublicAndBuildSpdx(
-  spec: FamilyProducerSpec,
+  family: OnboardedFamily,
   packageRoot: string,
   admitted: ReturnType<typeof admitProgramArtifacts>,
   publicDir: string,
@@ -521,6 +478,8 @@ function copyPublicAndBuildSpdx(
   readonly publicFiles: FamilyBundlePublicFile[]
   readonly spdx: ReturnType<typeof collectFamilySpdxClosure>
 } {
+  const licenseMeta = FAMILY_LICENSE_METADATA[family]
+  const upstreams = deriveUpstreamsFromSourceLock(REPO_ROOT, family)
   const publicFiles: FamilyBundlePublicFile[] = []
   const spdxArtifacts: AdmittedLogicalArtifact[] = []
   const recordPublic = (srcPath: string, logicalPath: string, filename: string) => {
@@ -537,23 +496,23 @@ function copyPublicAndBuildSpdx(
   for (const relPath of admitted.files) {
     const base = basename(relPath)
     if (base.endsWith(".sizes.json") || base.endsWith(".source.json")) continue
-    const publicName = base === "THIRD_PARTY_NOTICES.txt" ? `${spec.family}-NOTICES.txt` : base
+    const publicName = base === "THIRD_PARTY_NOTICES.txt" ? `${family}-NOTICES.txt` : base
     recordPublic(resolve(packageRoot, relPath), relPath, publicName)
   }
 
-  for (const lic of spec.packageLicenseFiles.concat(spec.extraLicenseFiles)) {
+  for (const lic of licenseMeta.packageLicenseFiles.concat(licenseMeta.extraLicenseFiles)) {
     recordPublic(resolve(packageRoot, lic.sourceRelative), lic.sourceRelative, lic.publicFilename)
   }
 
   const spdx = collectFamilySpdxClosure({
-    family: spec.family,
-    packageName: spec.family,
+    family,
+    packageName: family,
     packageVersion: "0.0.0",
-    declaredSpdx: spec.declaredSpdx,
-    packageLicensePaths: spec.packageLicenseFiles.map((entry) => entry.publicFilename),
+    declaredSpdx: licenseMeta.declaredSpdx,
+    packageLicensePaths: licenseMeta.packageLicenseFiles.map((entry) => entry.publicFilename),
     admittedRoot: publicDir,
     artifacts: spdxArtifacts,
-    upstreams: spec.upstreams,
+    upstreams,
   })
   return { publicFiles, spdx }
 }
@@ -562,6 +521,26 @@ async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2))
   const spec = buildFamilySpecs()[args.family]
   const packageRoot = pkgDir(args.family)
+
+  if (args.prepareOnly) {
+    const prepareGates: FamilyBundleGateResult[] = []
+    for (const step of spec.prepareSteps) runGate(step, prepareGates)
+    console.log(
+      JSON.stringify({
+        family: args.family,
+        preparedSteps: prepareGates.map((gate) => gate.name),
+      }),
+    )
+    return
+  }
+
+  if (args.skipBuild && process.env.GITHUB_ACTIONS === "true") {
+    throw new Error("--skip-build is forbidden under GITHUB_ACTIONS=true")
+  }
+
+  const targetBundleDir = args.bundleDir ?? resolve(REPO_ROOT, ".build", "bundles", args.family)
+  assertSafeBundleTargetDirectory(targetBundleDir)
+
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
@@ -598,78 +577,105 @@ async function main(): Promise<void> {
   })
   gates.push({ name: `${args.family}:admission`, passed: true })
 
-  const bundleDir = args.bundleDir ?? resolve(REPO_ROOT, ".build", "bundles", args.family)
-  rmSync(bundleDir, { recursive: true, force: true })
-  const publicDir = join(bundleDir, "public")
-  const evidenceDir = join(bundleDir, "evidence")
-  mkdirSync(publicDir, { recursive: true })
-  mkdirSync(evidenceDir, { recursive: true })
+  const parentDir = dirname(targetBundleDir)
+  mkdirSync(parentDir, { recursive: true })
+  const stagingDir = mkdtempSync(join(parentDir, `.family-bundle-stage-${args.family}-`))
+  try {
+    const publicDir = join(stagingDir, "public")
+    const evidenceDir = join(stagingDir, "evidence")
+    mkdirSync(publicDir, { recursive: true })
+    mkdirSync(evidenceDir, { recursive: true })
 
-  const { publicFiles, spdx } = copyPublicAndBuildSpdx(spec, packageRoot, admitted, publicDir)
-  gates.push({ name: `${args.family}:spdx-closure`, passed: true })
+    const { publicFiles, spdx } = copyPublicAndBuildSpdx(
+      args.family,
+      packageRoot,
+      admitted,
+      publicDir,
+    )
+    gates.push({ name: `${args.family}:spdx-closure`, passed: true })
 
-  for (const evidenceRel of spec.extraEvidenceFiles) {
-    const src = resolve(packageRoot, evidenceRel)
-    if (existsSync(src)) copyFileSync(src, join(evidenceDir, basename(evidenceRel)))
-  }
-
-  const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
-  writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
-  const spdxSha256 = sha256Hex(spdxJson)
-
-  const pkgInventory = JSON.parse(
-    readFileSync(join(packageRoot, "package-artifacts.json"), "utf8"),
-  ) as PackageInventoryManifest
-  const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
-  const programs: FamilyBundleProgramRecord[] = pkgInventory.programs.map((program) => {
-    const admittedEntry = admittedById.get(program.id)
-    assert.ok(admittedEntry, `Missing admitted program entry for ${program.id}`)
-    return {
-      id: program.id,
-      target: program.target,
-      path: program.path,
-      aliases: program.aliases,
-      ...(program.argv0 ? { argv0: program.argv0 } : {}),
-      wasm: `${program.id}.wasm`,
-      gzip: `${program.id}.wasm.gz`,
-      brotli: `${program.id}.wasm.br`,
-      derivation: `${program.id}-program.json`,
-      prepared: admittedEntry.prepared,
-      ...(admittedEntry.symbolsPath ? { symbols: basename(admittedEntry.symbolsPath) } : {}),
+    for (const evidenceRel of spec.extraEvidenceFiles) {
+      const src = resolve(packageRoot, evidenceRel)
+      if (existsSync(src)) copyFileSync(src, join(evidenceDir, basename(evidenceRel)))
     }
-  })
 
-  const manifest: FamilyBundleManifest = {
-    schema: FAMILY_BUNDLE_SCHEMA,
-    family: args.family as CanonicalFamily,
-    sourceDirectory: `packages/${args.family}`,
-    sourceCommit: gitRevParse("HEAD"),
-    sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
-    runId: process.env.GITHUB_RUN_ID ?? "local",
-    runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? "1",
-    waffleHostInterface: lock.runtime.waffleHostInterface,
-    sdkLockSha256,
-    programs,
-    publicFiles: publicFiles.toSorted((left, right) => left.filename.localeCompare(right.filename)),
-    spdxSha256,
-    gates,
+    const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
+    writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
+    const spdxSha256 = sha256Hex(spdxJson)
+
+    const pkgInventory = readFamilyInventory(REPO_ROOT, args.family)
+    const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
+    const programs: FamilyBundleProgramRecord[] = pkgInventory.programs.map((program) => {
+      const admittedEntry = admittedById.get(program.id)
+      assert.ok(admittedEntry, `Missing admitted program entry for ${program.id}`)
+      return {
+        id: program.id,
+        target: program.target,
+        path: program.path,
+        aliases: program.aliases,
+        ...(program.argv0 ? { argv0: program.argv0 } : {}),
+        wasm: `${program.id}.wasm`,
+        gzip: `${program.id}.wasm.gz`,
+        brotli: `${program.id}.wasm.br`,
+        derivation: `${program.id}-program.json`,
+        prepared: admittedEntry.prepared,
+        ...(admittedEntry.symbolsPath ? { symbols: basename(admittedEntry.symbolsPath) } : {}),
+      }
+    })
+
+    const qualificationMode = args.skipBuild
+      ? QUALIFICATION_MODE.PARTIAL_SKIP_BUILD
+      : QUALIFICATION_MODE.FULL
+    const manifest: FamilyBundleManifest = {
+      schema: FAMILY_BUNDLE_SCHEMA,
+      qualificationMode,
+      family: args.family as CanonicalFamily,
+      sourceDirectory: `packages/${args.family}`,
+      sourceCommit: gitRevParse("HEAD"),
+      sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
+      runId: process.env.GITHUB_RUN_ID ?? "local",
+      runAttempt: process.env.GITHUB_RUN_ATTEMPT ?? "1",
+      waffleHostInterface: lock.runtime.waffleHostInterface,
+      sdkLockSha256,
+      programs,
+      publicFiles: publicFiles.toSorted((left, right) =>
+        left.filename.localeCompare(right.filename),
+      ),
+      spdxSha256,
+      gates,
+    }
+    writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
+
+    const verified = verifyFamilyBundleDirectory(stagingDir, args.family, {
+      repoRoot: REPO_ROOT,
+      expectedSdkLockSha256: sdkLockSha256,
+      expectedWaffleHostInterface: lock.runtime.waffleHostInterface,
+      allowPartialSkipBuild: args.skipBuild,
+    })
+    publishStagedBundleDirectory(stagingDir, targetBundleDir)
+    console.log(
+      JSON.stringify(
+        {
+          family: verified.manifest.family,
+          qualificationMode: verified.manifest.qualificationMode,
+          bundleDir: targetBundleDir,
+          manifestSha256: verified.manifestSha256,
+          publicFileCount: verified.manifest.publicFiles.length,
+          gateCount: verified.manifest.gates.length,
+        },
+        null,
+        2,
+      ),
+    )
+  } finally {
+    rmSync(stagingDir, { recursive: true, force: true })
   }
-  writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
-
-  const verified = verifyFamilyBundleDirectory(bundleDir, args.family, sdkLockSha256)
-  console.log(
-    JSON.stringify(
-      {
-        family: verified.manifest.family,
-        bundleDir: verified.bundleDir,
-        manifestSha256: verified.manifestSha256,
-        publicFileCount: verified.manifest.publicFiles.length,
-        gateCount: verified.manifest.gates.length,
-      },
-      null,
-      2,
-    ),
-  )
 }
 
-await main()
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
+
+if (isEntrypoint) {
+  await main()
+}

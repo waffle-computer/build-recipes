@@ -4,7 +4,13 @@ import {
   type PreparedReceipt,
   type ProgramPackage,
 } from "@waffle-os/runtime/programs"
-import { acceptanceCasesForFamilies, runCases, withProgramAcceptance } from "./family-acceptance.ts"
+import {
+  acceptanceCasesForFamilies,
+  runCases,
+  withProgramAcceptance,
+  type FamilyAcceptanceCase,
+  type FamilyAcceptanceSession,
+} from "./family-acceptance.ts"
 import { FamilyBrowserRoute } from "./family-browser-routes.ts"
 import type { CanonicalFamily } from "./release-schema.ts"
 
@@ -76,6 +82,17 @@ function buildLazyProgramPackages(
   )
 }
 
+async function runVerifiedLazyCases(
+  session: FamilyAcceptanceSession,
+  cases: readonly FamilyAcceptanceCase[],
+  fetchedIds: readonly string[],
+): Promise<readonly string[]> {
+  if (fetchedIds.length !== 0) {
+    throw new Error(`Lazy program install unexpectedly fetched payloads: ${fetchedIds.join(", ")}`)
+  }
+  return runCases(session, cases)
+}
+
 async function main(): Promise<void> {
   const manifestResponse = await fetch(FamilyBrowserRoute.MANIFEST)
   if (!manifestResponse.ok) {
@@ -103,14 +120,7 @@ async function main(): Promise<void> {
         workerUrl: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
         packages,
       },
-      async (session) => {
-        if (fetchedIds.length !== 0) {
-          throw new Error(
-            `Lazy program install unexpectedly fetched payloads: ${fetchedIds.join(", ")}`,
-          )
-        }
-        return runCases(session, cases)
-      },
+      (session) => runVerifiedLazyCases(session, cases, fetchedIds),
     )
     document.body.textContent = JSON.stringify({
       ok: true,

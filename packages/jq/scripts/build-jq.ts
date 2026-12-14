@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -272,9 +273,51 @@ export async function stageJq(guest = guestBinary, distDirectory = resolve(packa
   return sizes
 }
 
+export async function buildNativeJq(
+  sourceDir = source,
+  nativeOutput = resolve(packageRoot, ".build/native/jq"),
+): Promise<string> {
+  await prepareJqSource(sourceDir)
+  const nativeBuildDir = resolve(packageRoot, ".build/native-build")
+  rmSync(nativeBuildDir, { recursive: true, force: true })
+  mkdirSync(nativeBuildDir, { recursive: true })
+  mkdirSync(dirname(nativeOutput), { recursive: true })
+  const jobs = Math.max(1, Number(process.env.JQ_BUILD_JOBS ?? "4"))
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    LC_ALL: "C",
+    TZ: "UTC",
+    SOURCE_DATE_EPOCH: "0",
+  }
+  execFileSync(
+    resolve(sourceDir, "configure"),
+    [
+      "--disable-docs",
+      "--disable-maintainer-mode",
+      "--disable-shared",
+      "--enable-static",
+      "--with-oniguruma=builtin",
+    ],
+    { cwd: nativeBuildDir, env, stdio: "inherit" },
+  )
+  execFileSync("make", ["-C", nativeBuildDir, `-j${jobs}`], {
+    cwd: workspaceRoot,
+    env,
+    stdio: "inherit",
+  })
+  const builtBinary = resolve(nativeBuildDir, "jq")
+  assert.ok(existsSync(builtBinary), `Missing compiled native jq binary: ${builtBinary}`)
+  copyFileSync(builtBinary, nativeOutput)
+  const versionOutput = execFileSync(nativeOutput, ["--version"], { encoding: "utf8" }).trim()
+  assert.equal(versionOutput, `jq-${sourceLock.upstream.version}`, "Pinned native jq version")
+  return nativeOutput
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (process.argv.includes("--prepare")) {
     await prepareJqSource()
+  } else if (process.argv.includes("--native")) {
+    console.log(await buildNativeJq())
   } else {
     const guest = await buildJq()
     console.log(JSON.stringify(await stageJq(guest)))

@@ -1,19 +1,13 @@
 # Waffle grep
 
-`@waffle-os/grep` packages FreeBSD `grep` `2.6.0-FreeBSD` under the BSD-2-Clause license, compiled to `wasm32-wasip1` for Waffle runtimes. Pass the `grep` catalog to `installPrograms` to install `/usr/bin/grep` and `/bin/grep`.
+Builds FreeBSD `grep` `2.6.0-FreeBSD` (BSD-2-Clause) as a raw `wasm32-wasip1` program bundle for Waffle runtimes, exposing `/usr/bin/grep` and `/bin/grep`.
 
-```ts
-import { grep } from "@waffle-os/grep"
-import { installPrograms } from "@waffle-os/runtime/programs"
-
-await installPrograms(runtime, [grep], { launcher })
-```
-
-Build and test:
+Build and verify:
 
 ```sh
-bun run --cwd packages/grep prepare:package
-bun run --cwd packages/grep test
+bun scripts/build-family.ts grep
+bun run --cwd packages/grep test:native
+bun run --cwd packages/grep test:wasi
 ```
 
 See [docs/grep.md](docs/grep.md), [sources.lock.json](sources.lock.json), and [build-recipe.json](build-recipe.json).

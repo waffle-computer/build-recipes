@@ -46,6 +46,22 @@ test("tar upstream pins, patch, and license closure have immutable identities", 
   assert.doesNotMatch(lock.spdxClosure, /GPL|LGPL|AGPL/i)
 })
 
+function simulateCmakeBuildStep(command: string, args: readonly string[]): Buffer {
+  if (command !== "cmake" || args[0] !== "--build") return Buffer.alloc(0)
+  const buildDir = args[1]
+  assert.ok(buildDir)
+  if (args.includes("zlibstatic")) {
+    mkdirSync(buildDir, { recursive: true })
+    writeFileSync(resolve(buildDir, "libz.a"), "fixture-libz")
+    writeFileSync(resolve(buildDir, "zconf.h"), "/* fixture zconf.h */\n")
+  }
+  if (args.includes("bsdtar")) {
+    mkdirSync(resolve(buildDir, "bin"), { recursive: true })
+    writeFileSync(resolve(buildDir, "bin/bsdtar"), "fixture-bsdtar")
+  }
+  return Buffer.alloc(0)
+}
+
 test("WASI build passes shared exnref setjmp flags and command-cwd to zlib and libarchive without mode wrappers", async (context) => {
   const fixture = createReceiptedWasiRecipe()
   context.after(fixture.cleanup)
@@ -68,20 +84,7 @@ test("WASI build passes shared exnref setjmp flags and command-cwd to zlib and l
     prepare: async () => {},
     execute(command, args, cwd) {
       calls.push({ command, args, cwd })
-      if (command === "cmake" && args[0] === "--build") {
-        const buildDir = args[1]
-        assert.ok(buildDir)
-        if (args.includes("zlibstatic")) {
-          mkdirSync(buildDir, { recursive: true })
-          writeFileSync(resolve(buildDir, "libz.a"), "fixture-libz")
-          writeFileSync(resolve(buildDir, "zconf.h"), "/* fixture zconf.h */\n")
-        }
-        if (args.includes("bsdtar")) {
-          mkdirSync(resolve(buildDir, "bin"), { recursive: true })
-          writeFileSync(resolve(buildDir, "bin/bsdtar"), "fixture-bsdtar")
-        }
-      }
-      return Buffer.alloc(0)
+      return simulateCmakeBuildStep(command, args)
     },
     verify(artifacts, options) {
       verified.push({ artifacts, options })

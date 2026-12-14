@@ -1,14 +1,31 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { CANONICAL_FAMILIES, type CanonicalFamily } from "../tools/release-schema.ts"
+
+export const DOWNLOAD_RECEIPT_SCHEMA = "waffle-family-download/1" as const
+export const DOWNLOAD_RECEIPT_FILENAME = "download-receipt.json"
+
+const SHA256_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/
+const ZIP_EOCD_SIGNATURE = 0x06054b50
+const ZIP_CD_SIGNATURE = 0x02014b50
+const ZIP_EOCD_MIN_BYTES = 22
+const ZIP_EOCD_MAX_COMMENT = 0xffff
+const ZIP_CD_HEADER_BYTES = 46
+const ZIP_HOST_UNIX = 3
+const UNIX_FILE_TYPE_MASK = 0o170000
+const UNIX_TYPE_REG = 0o100000
+const UNIX_TYPE_DIR = 0o040000
+const UNIX_TYPE_SYMLINK = 0o120000
 
 export interface GitHubArtifact {
   readonly id: number
   readonly name: string
   readonly expired: boolean
+  readonly digest?: string | null
   readonly archive_download_url: string
 }
 
@@ -24,6 +41,27 @@ export interface DownloadCliArgs {
   readonly sha: string
   readonly families: readonly CanonicalFamily[]
   readonly destDir: string
+}
+
+export interface DownloadedFamilyArtifactRecord {
+  readonly family: CanonicalFamily
+  readonly artifactId: number
+  readonly artifactName: string
+  readonly zipDigest: string
+  readonly zipBytes: number
+}
+
+export interface FamilyDownloadReceipt {
+  readonly schema: typeof DOWNLOAD_RECEIPT_SCHEMA
+  readonly repo: string
+  readonly runId: string
+  readonly runAttempt: string
+  readonly sha: string
+  readonly artifacts: readonly DownloadedFamilyArtifactRecord[]
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
 }
 
 export function familyArtifactName(
@@ -114,9 +152,145 @@ export function selectAttemptFamilyArtifacts(
     )
     const artifact = matches[0]!
     assert.equal(artifact.expired, false, `Artifact "${canonicalName}" is expired`)
+    assert.ok(
+      typeof artifact.digest === "string" && SHA256_DIGEST_PATTERN.test(artifact.digest),
+      `Artifact "${canonicalName}" (${artifact.id}) is missing a valid sha256 digest: ${String(artifact.digest)}`,
+    )
     selected.push({ family, artifact })
   }
   return selected
+}
+
+function findZipEndOfCentralDirectory(bytes: Uint8Array, view: DataView): number {
+  assert.ok(bytes.byteLength >= ZIP_EOCD_MIN_BYTES, "Archive is too small to be a valid ZIP")
+  const minOffset = Math.max(0, bytes.byteLength - ZIP_EOCD_MIN_BYTES - ZIP_EOCD_MAX_COMMENT)
+  for (let offset = bytes.byteLength - ZIP_EOCD_MIN_BYTES; offset >= minOffset; offset -= 1) {
+    if (view.getUint32(offset, true) !== ZIP_EOCD_SIGNATURE) continue
+    const commentLength = view.getUint16(offset + 20, true)
+    if (offset + ZIP_EOCD_MIN_BYTES + commentLength === bytes.byteLength) return offset
+  }
+  throw new Error("ZIP archive is missing End of Central Directory record")
+}
+
+function normalizeAndValidateZipEntryName(rawName: string): {
+  readonly normalized: string
+  readonly isDirEntry: boolean
+} {
+  assert.ok(rawName.length > 0, "ZIP archive contains an empty entry name")
+  assert.ok(!rawName.includes("\0"), `ZIP entry contains NUL byte: ${rawName}`)
+  assert.ok(!rawName.startsWith("/"), `ZIP entry must be relative: ${rawName}`)
+  assert.ok(!rawName.includes("\\"), `ZIP entry contains backslash: ${rawName}`)
+  const isDirEntry = rawName.endsWith("/")
+  const trimmed = isDirEntry ? rawName.slice(0, -1) : rawName
+  assert.ok(trimmed.length > 0, `ZIP entry resolves to empty path: ${rawName}`)
+  const segments = trimmed.split("/")
+  for (const segment of segments) {
+    assert.ok(
+      segment.length > 0 && segment !== "." && segment !== "..",
+      `ZIP entry contains unsafe path segment "${segment}": ${rawName}`,
+    )
+  }
+  return { normalized: segments.join("/"), isDirEntry }
+}
+
+function assertZipMemberTypeSafe(
+  rawName: string,
+  versionMadeBy: number,
+  externalAttrs: number,
+  isDirEntry: boolean,
+): void {
+  const hostOs = versionMadeBy >>> 8
+  if (hostOs !== ZIP_HOST_UNIX) return
+  const unixMode = (externalAttrs >>> 16) & UNIX_FILE_TYPE_MASK
+  if (unixMode === 0) return
+  if (unixMode === UNIX_TYPE_SYMLINK) {
+    throw new Error(`ZIP archive contains symlink entry: ${rawName}`)
+  }
+  if (unixMode === UNIX_TYPE_DIR) {
+    assert.ok(isDirEntry, `ZIP directory entry must end with "/": ${rawName}`)
+    return
+  }
+  assert.equal(
+    unixMode,
+    UNIX_TYPE_REG,
+    `ZIP archive contains unsupported special file type 0o${unixMode.toString(8)}: ${rawName}`,
+  )
+}
+
+export function verifyZipArchiveBytes(
+  bytes: Uint8Array,
+  expectedDigest?: string,
+): readonly string[] {
+  if (expectedDigest !== undefined) {
+    assert.ok(
+      SHA256_DIGEST_PATTERN.test(expectedDigest),
+      `Invalid expected artifact digest: ${expectedDigest}`,
+    )
+    const actualDigest = `sha256:${sha256Hex(bytes)}`
+    assert.equal(
+      actualDigest,
+      expectedDigest,
+      `Artifact ZIP digest mismatch: got ${actualDigest}, expected ${expectedDigest}`,
+    )
+  }
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const eocdOffset = findZipEndOfCentralDirectory(bytes, view)
+  const totalEntries = view.getUint16(eocdOffset + 10, true)
+  const centralDirSize = view.getUint32(eocdOffset + 12, true)
+  const centralDirOffset = view.getUint32(eocdOffset + 16, true)
+  assert.ok(totalEntries > 0, "ZIP archive contains zero entries")
+  assert.ok(
+    totalEntries !== 0xffff && centralDirOffset !== 0xffffffff,
+    "ZIP64 bundles are unsupported",
+  )
+  assert.ok(
+    centralDirOffset + centralDirSize <= eocdOffset,
+    "ZIP central directory extends past EOCD",
+  )
+
+  const decoder = new TextDecoder("utf-8", { fatal: true })
+  const seenRaw = new Set<string>()
+  const seenNormalized = new Set<string>()
+  const members: string[] = []
+  let cursor = centralDirOffset
+  for (let i = 0; i < totalEntries; i += 1) {
+    assert.ok(
+      cursor + ZIP_CD_HEADER_BYTES <= centralDirOffset + centralDirSize,
+      "Truncated ZIP central directory header",
+    )
+    assert.equal(
+      view.getUint32(cursor, true),
+      ZIP_CD_SIGNATURE,
+      "Invalid ZIP central directory signature",
+    )
+    const versionMadeBy = view.getUint16(cursor + 4, true)
+    const nameLen = view.getUint16(cursor + 28, true)
+    const extraLen = view.getUint16(cursor + 30, true)
+    const commentLen = view.getUint16(cursor + 32, true)
+    const externalAttrs = view.getUint32(cursor + 38, true)
+    const nameStart = cursor + ZIP_CD_HEADER_BYTES
+    const nameEnd = nameStart + nameLen
+    assert.ok(nameEnd <= centralDirOffset + centralDirSize, "Truncated ZIP entry filename")
+    const rawName = decoder.decode(bytes.subarray(nameStart, nameEnd))
+    assert.ok(!seenRaw.has(rawName), `ZIP archive contains duplicate entry: ${rawName}`)
+    seenRaw.add(rawName)
+    const { normalized, isDirEntry } = normalizeAndValidateZipEntryName(rawName)
+    assert.ok(
+      !seenNormalized.has(normalized),
+      `ZIP archive contains colliding normalized path "${normalized}" (${rawName})`,
+    )
+    seenNormalized.add(normalized)
+    assertZipMemberTypeSafe(rawName, versionMadeBy, externalAttrs, isDirEntry)
+    members.push(normalized)
+    cursor = nameEnd + extraLen + commentLen
+  }
+  assert.equal(
+    cursor,
+    centralDirOffset + centralDirSize,
+    "Trailing unread bytes in ZIP central directory",
+  )
+  return members
 }
 
 async function listAllRunArtifacts(
@@ -142,24 +316,6 @@ async function listAllRunArtifacts(
   throw new Error(`Exceeded 100 pages enumerating artifacts for ${repo} run ${runId}`)
 }
 
-function assertArchiveMembersSafe(zipPath: string): void {
-  const listed = execFileSync("unzip", ["-Z1", zipPath], {
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  })
-  const entries = listed
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-  assert.ok(entries.length > 0, `Artifact archive ${zipPath} is empty`)
-  for (const entry of entries) {
-    assert.ok(!entry.startsWith("/"), `Archive entry must be relative: ${entry}`)
-    assert.ok(!entry.includes("\\"), `Archive entry contains backslash: ${entry}`)
-    const segments = entry.split("/")
-    assert.ok(!segments.includes(".."), `Archive entry traverses parent directory: ${entry}`)
-  }
-}
-
 function assertExtractedTreeContainsNoSymlinks(rootDir: string): void {
   const stack = [rootDir]
   while (stack.length > 0) {
@@ -174,10 +330,16 @@ function assertExtractedTreeContainsNoSymlinks(rootDir: string): void {
 }
 
 async function downloadAndExtractArtifact(
+  family: CanonicalFamily,
   artifact: GitHubArtifact,
   token: string,
   targetDir: string,
-): Promise<void> {
+): Promise<DownloadedFamilyArtifactRecord> {
+  const expectedDigest = artifact.digest
+  assert.ok(
+    typeof expectedDigest === "string" && SHA256_DIGEST_PATTERN.test(expectedDigest),
+    `Missing verified sha256 digest for artifact ${artifact.name}`,
+  )
   const response = await fetch(artifact.archive_download_url, {
     headers: {
       Authorization: `Bearer ${token}`,
@@ -189,17 +351,25 @@ async function downloadAndExtractArtifact(
     response.ok,
     `Failed to download artifact ${artifact.name} (${artifact.id}): HTTP ${response.status}`,
   )
-  const zipPath = `${targetDir}.zip`
   const bytes = new Uint8Array(await response.arrayBuffer())
+  verifyZipArchiveBytes(bytes, expectedDigest)
+
+  const zipPath = `${targetDir}.zip`
   await Bun.write(zipPath, bytes)
   try {
-    assertArchiveMembersSafe(zipPath)
     rmSync(targetDir, { recursive: true, force: true })
     mkdirSync(targetDir, { recursive: true })
-    execFileSync("unzip", ["-q", "-o", zipPath, "-d", targetDir], { stdio: "pipe" })
+    execFileSync("unzip", ["-q", "-n", zipPath, "-d", targetDir], { stdio: "pipe" })
     assertExtractedTreeContainsNoSymlinks(targetDir)
   } finally {
     rmSync(zipPath, { force: true })
+  }
+  return {
+    family,
+    artifactId: artifact.id,
+    artifactName: artifact.name,
+    zipDigest: expectedDigest,
+    zipBytes: bytes.byteLength,
   }
 }
 
@@ -212,17 +382,25 @@ async function main(): Promise<void> {
   const selected = selectAttemptFamilyArtifacts(allArtifacts, args)
 
   mkdirSync(args.destDir, { recursive: true })
+  const downloaded: DownloadedFamilyArtifactRecord[] = []
   for (const { family, artifact } of selected) {
-    await downloadAndExtractArtifact(artifact, token, join(args.destDir, family))
+    downloaded.push(
+      await downloadAndExtractArtifact(family, artifact, token, join(args.destDir, family)),
+    )
   }
-  console.log(
-    JSON.stringify({
-      downloadedFamilies: Array.from(args.families),
-      runId: args.runId,
-      runAttempt: args.runAttempt,
-      destDir: args.destDir,
-    }),
+  const receipt: FamilyDownloadReceipt = {
+    schema: DOWNLOAD_RECEIPT_SCHEMA,
+    repo: args.repo,
+    runId: args.runId,
+    runAttempt: args.runAttempt,
+    sha: args.sha,
+    artifacts: downloaded,
+  }
+  writeFileSync(
+    join(args.destDir, DOWNLOAD_RECEIPT_FILENAME),
+    `${JSON.stringify(receipt, null, 2)}\n`,
   )
+  console.log(JSON.stringify(receipt))
 }
 
 const isEntrypoint =

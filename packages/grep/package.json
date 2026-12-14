@@ -14,6 +14,7 @@
     "build": "node scripts/build-grep.ts",
     "build:native": "node scripts/build-grep.ts --native",
     "test": "bun test tests/grep-wasi.test.ts",
+    "test:native": "node scripts/test-native.ts",
     "test:wasi": "bun test tests/grep-wasi.test.ts",
     "test:build-route": "node --test scripts/test-build-route.ts",
     "typecheck": "tsc -p .",
