@@ -140,7 +140,7 @@ async function assertAllReadersReject(
   )
 }
 
-test("git-wasi, jq, and tar archive readers fail locally on miss and corruption with zero network calls", async () => {
+test("git-wasi, jq, and tar archive readers fail locally on empty env, miss, corruption, and symlinks with zero network calls", async () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "waffle-archive-readers-"))
   try {
     const [gitArchive] = pinnedUpstreamArchivesForFamily(FAMILY.GIT_WASI)
@@ -148,13 +148,34 @@ test("git-wasi, jq, and tar archive readers fail locally on miss and corruption 
     const [tarArchive] = pinnedUpstreamArchivesForFamily(FAMILY.TAR)
     assert.ok(gitArchive && jqArchive && tarArchive)
 
+    await withArchiveDirAndBlockedFetch("", async () => {
+      await assertAllReadersReject(
+        /WAFFLE_UPSTREAM_ARCHIVE_DIR must be a non-empty/,
+        gitArchive,
+        tarArchive,
+      )
+    })
+
     await withArchiveDirAndBlockedFetch(scratch, async () => {
       await assertAllReadersReject(/Missing pre-downloaded/, gitArchive, tarArchive)
 
-      writeFileSync(join(scratch, cachedUpstreamArchiveFilename(gitArchive.sha256)), "corrupt-git")
-      writeFileSync(join(scratch, cachedUpstreamArchiveFilename(jqArchive.sha256)), "corrupt-jq")
-      writeFileSync(join(scratch, cachedUpstreamArchiveFilename(tarArchive.sha256)), "corrupt-tar")
+      const gitPath = join(scratch, cachedUpstreamArchiveFilename(gitArchive.sha256))
+      const jqPath = join(scratch, cachedUpstreamArchiveFilename(jqArchive.sha256))
+      const tarPath = join(scratch, cachedUpstreamArchiveFilename(tarArchive.sha256))
+      writeFileSync(gitPath, "corrupt-git")
+      writeFileSync(jqPath, "corrupt-jq")
+      writeFileSync(tarPath, "corrupt-tar")
       await assertAllReadersReject(/byte length mismatch/, gitArchive, tarArchive)
+
+      const outsideTarget = join(scratch, "outside-archive.bin")
+      writeFileSync(outsideTarget, "symlink-target")
+      rmSync(gitPath)
+      rmSync(jqPath)
+      rmSync(tarPath)
+      symlinkSync(outsideTarget, gitPath)
+      symlinkSync(outsideTarget, jqPath)
+      symlinkSync(outsideTarget, tarPath)
+      await assertAllReadersReject(/symlink/i, gitArchive, tarArchive)
     })
   } finally {
     rmSync(scratch, { recursive: true, force: true })

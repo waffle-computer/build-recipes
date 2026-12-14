@@ -91,6 +91,11 @@ export function readPinnedUpstreamArchive(
     readonly label: string
   },
 ): Uint8Array {
+  if (archiveDir.trim().length === 0) {
+    throw new Error(
+      `WAFFLE_UPSTREAM_ARCHIVE_DIR must be a non-empty directory path for ${expected.label}`,
+    )
+  }
   const cachedPath = resolve(archiveDir, `${expected.sha256}.archive`)
   const localBytes = readCacheFileSafe(cachedPath)
   if (localBytes === undefined) {

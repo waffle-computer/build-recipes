@@ -111,7 +111,7 @@ export async function downloadVerified(
   label: string,
 ): Promise<Uint8Array> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  if (archiveDir) {
+  if (archiveDir !== undefined) {
     return readPinnedUpstreamArchive(archiveDir, {
       sha256: expectedSha256,
       bytes: expectedBytes,

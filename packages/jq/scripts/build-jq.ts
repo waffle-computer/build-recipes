@@ -103,7 +103,7 @@ export async function readOrDownloadArchive(archivePath?: string): Promise<Uint8
     return localBytes
   }
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  if (archiveDir) {
+  if (archiveDir !== undefined) {
     return readPinnedUpstreamArchive(archiveDir, {
       sha256: sourceLock.upstream.archiveSha256,
       bytes: sourceLock.upstream.archiveBytes,
