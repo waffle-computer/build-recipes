@@ -406,19 +406,26 @@ describe("family SPDX license closure", () => {
   test("derives valid upstream license declarations and existing license files for all 11 onboarded families", () => {
     const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
-      const metadata = FAMILY_LICENSE_METADATA[family]
-      expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
-      for (const file of metadata.packageLicenseFiles.concat(metadata.extraLicenseFiles)) {
-        expect(existsSync(join(repoRoot, "packages", family, file.sourceRelative))).toBe(true)
-      }
-      const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
-      expect(upstreams.length).toBeGreaterThan(0)
-      for (const upstream of upstreams) {
-        expect(upstream.name.length).toBeGreaterThan(0)
-        expect(upstream.version.length).toBeGreaterThan(0)
-        expect(upstream.declaredSpdx.length).toBeGreaterThan(0)
-        expect(upstream.licenseTextPaths.length).toBeGreaterThan(0)
-      }
+      assertFamilyLicenseMetadataValid(repoRoot, family)
     }
   })
 })
+
+function assertFamilyLicenseMetadataValid(
+  repoRoot: string,
+  family: (typeof ONBOARDED_FAMILIES_LIST)[number],
+): void {
+  const metadata = FAMILY_LICENSE_METADATA[family]
+  expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
+  for (const file of metadata.packageLicenseFiles.concat(metadata.extraLicenseFiles)) {
+    expect(existsSync(join(repoRoot, "packages", family, file.sourceRelative))).toBe(true)
+  }
+  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
+  expect(upstreams.length).toBeGreaterThan(0)
+  for (const upstream of upstreams) {
+    expect(upstream.name.length).toBeGreaterThan(0)
+    expect(upstream.version.length).toBeGreaterThan(0)
+    expect(upstream.declaredSpdx.length).toBeGreaterThan(0)
+    expect(upstream.licenseTextPaths.length).toBeGreaterThan(0)
+  }
+}

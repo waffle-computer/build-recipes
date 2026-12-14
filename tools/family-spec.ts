@@ -303,11 +303,14 @@ export function requiredGatesForFamily(
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
     build = FAMILY_RESTORE_GATES[family]
   }
-  return ["sdk-lock-and-cli"].concat(build, FAMILY_VERIFY_GATES[family], [
-    `${family}:linked-imports`,
-    `${family}:admission`,
-    `${family}:spdx-closure`,
-  ])
+  const offlineProof =
+    mode === QUALIFICATION_MODE.PARTIAL_SKIP_BUILD ? [] : [`${family}:offline-source-and-parity`]
+  return ["sdk-lock-and-cli"].concat(
+    build,
+    FAMILY_VERIFY_GATES[family],
+    [`${family}:linked-imports`, `${family}:admission`, `${family}:spdx-closure`],
+    offlineProof,
+  )
 }
 
 export function readFamilyInventory(

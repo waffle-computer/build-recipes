@@ -27,21 +27,33 @@ import {
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import { producerFixture } from "../tests/stdlib-fixture.ts"
 import {
+  buildPythonProducerReceiptObject,
   commandHarness,
   compilePythonWasi,
   familyRecipe,
   familyTargetRoot,
   logicalPythonRecipeSteps,
+  portableToolchainIdentity,
   pythonGuestVerification,
   pythonHostRunnerTemplate,
   pythonStartupRouteId,
   repositoryRoot,
+  resolveNodeRunner,
   stagePythonArtifact,
   stagePythonPayload,
   validatePythonPayload,
   withPythonWorkspace,
 } from "./build-python.ts"
-import { regularFiles, sha256, verifyPythonSource } from "./python-source.ts"
+import {
+  SOURCE_RECEIPT_FILE,
+  SOURCE_TREE_SCHEMA,
+  computeSourceTreeDigest,
+  ensurePreparedPythonSource,
+  pythonSource,
+  regularFiles,
+  sha256,
+  verifyPythonSource,
+} from "./python-source.ts"
 import { cappedWasiFixture } from "./wasi-artifact-fixture.ts"
 
 function wasmInteger(value: number): number[] {
@@ -497,4 +509,144 @@ test("owned compiler scratch is removed after failure while caller data survives
   )
   assert.equal(readFileSync(resolve(directory, "scratch/caller.txt"), "utf8"), "preserve")
   assert.throws(() => readFileSync(resolve(created, "compiler-output")), /ENOENT/)
+})
+
+test("full serialized producer receipts are byte-identical across different SDK and scratch roots", (context) => {
+  const { directory, put } = fixture(context)
+  const makeToolchain = (prefix: string) => {
+    put(`${prefix}/sdk/VERSION`, "wasi-sdk-34.0\n")
+    put(`${prefix}/sysroot/lib/wasm32-wasip1/libc.a`, "fake-libc-bytes")
+    put(`${prefix}/sysroot/lib/waffle-process.o`, "fake-process-object")
+    put(`${prefix}/sysroot/lib/waffle-sockets.o`, "fake-sockets-object")
+    return {
+      sdk: resolve(directory, `${prefix}/sdk`),
+      sysroot: resolve(directory, `${prefix}/sysroot`),
+      processObject: resolve(directory, `${prefix}/sysroot/lib/waffle-process.o`),
+      socketsObject: resolve(directory, `${prefix}/sysroot/lib/waffle-sockets.o`),
+      cFlags: ["-mllvm"],
+      cLinkFlags: [],
+    }
+  }
+  const toolchainA = makeToolchain("root-alpha")
+  const toolchainB = makeToolchain("nested/root-beta")
+  const nodeRunner = resolveNodeRunner()
+  assert.ok(!nodeRunner.executable.toLowerCase().endsWith("/bun"))
+  assert.ok(pythonHostRunnerTemplate().startsWith(`${nodeRunner.executable} `))
+  const runtimeIdentity = {
+    name: "@waffle-os/runtime" as const,
+    version: "0.0.181",
+    commit: "511049b7c8624087272191bb306b21a396f16d4f",
+    sha256: "a".repeat(64),
+    waffleHostInterface: 8,
+    commandRunnerSha256: "b".repeat(64),
+  }
+  const shared = {
+    nodeRunner,
+    buildDriverPython: "Python 3.14.10",
+    runtimeIdentity,
+    releaseDescriptor: {
+      revision: pythonSource.revision,
+      argv0: pythonSource.argv0,
+      compressedSha256: "c".repeat(64),
+      compressedBytes: 123,
+      tarBytes: 456,
+      payloadCount: 2,
+      payloadBytes: 78,
+    },
+    descriptor: {
+      cpython: pythonSource.revision,
+      argv0: pythonSource.argv0,
+      sha256: "c".repeat(64),
+      compressedBytes: 123,
+      tarBytes: 456,
+      payloadFiles: 2,
+      payloadBytes: 78,
+    },
+    assets: {
+      "python.wasm": "d".repeat(64),
+      "python-stdlib.tgz": "c".repeat(64),
+      "python.NOTICES.txt": "e".repeat(64),
+      "python-licenses.json": "f".repeat(64),
+    },
+    interpreterBytes: 1000,
+    interpreterGzipBytes: 500,
+    audit: {
+      waffle: runtimeIdentity,
+      imports: [],
+      exports: [],
+      nameSectionBytes: [],
+      preopens: { "/": "/" },
+      qualification: [],
+    },
+    qualification: [],
+    nativeOracle: null,
+  }
+  const receiptA = JSON.stringify(
+    buildPythonProducerReceiptObject({ ...shared, config: toolchainA }),
+    null,
+    2,
+  )
+  const receiptB = JSON.stringify(
+    buildPythonProducerReceiptObject({ ...shared, config: toolchainB }),
+    null,
+    2,
+  )
+  assert.equal(receiptA, receiptB)
+  assert.ok(!receiptA.includes("root-alpha"))
+  assert.ok(!receiptB.includes("root-beta"))
+  const idA = portableToolchainIdentity(toolchainA, [])
+  const idB = portableToolchainIdentity(toolchainB, [])
+  assert.equal(idA, idB)
+})
+
+test("ensurePreparedPythonSource validates offline archive and detects unlisted warm-tree edits", async (context) => {
+  const { directory, put } = fixture(context)
+  const pkgRoot = resolve(directory, "pkg")
+  const sourceDir = resolve(pkgRoot, ".sources/cpython")
+  const archiveDir = resolve(directory, "archives")
+  put("pkg/.sources/cpython/Include/patchlevel.h", '#define PY_VERSION "3.15.2"\n')
+  put("pkg/.sources/cpython/Platforms/WASI/config.toml", 'host-triple = "wasm32-wasip1"\n')
+  put("pkg/.sources/cpython/Lib/os.py", "# original os.py\n")
+  put(
+    "pkg/third-party/cpython/provenance.json",
+    JSON.stringify({
+      appliedPatches: [],
+      sourceCorrespondence: {
+        "Platforms/WASI/config.toml": sha256('host-triple = "wasm32-wasip1"\n'),
+      },
+    }),
+  )
+  const treeSha256 = computeSourceTreeDigest(sourceDir)
+  put(
+    `pkg/.sources/cpython/${SOURCE_RECEIPT_FILE}`,
+    JSON.stringify({
+      schema: SOURCE_TREE_SCHEMA,
+      archiveSha256: pythonSource.archiveSha256,
+      treeSha256,
+    }),
+  )
+  mkdirSync(archiveDir, { recursive: true })
+  const prevArchiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = (() => {
+    throw new Error("Unexpected network fetch during offline warm preparation")
+  }) as unknown as typeof fetch
+  try {
+    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = archiveDir
+    await assert.rejects(
+      ensurePreparedPythonSource(pkgRoot),
+      /Missing pre-downloaded cpython archive/,
+    )
+    delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+    assert.equal(await ensurePreparedPythonSource(pkgRoot), sourceDir)
+    put("pkg/.sources/cpython/Lib/os.py", "# tampered unlisted file\n")
+    await assert.rejects(
+      ensurePreparedPythonSource(pkgRoot),
+      /Prepared CPython source tree modified on disk/,
+    )
+  } finally {
+    globalThis.fetch = prevFetch
+    if (prevArchiveDir === undefined) delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+    else process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = prevArchiveDir
+  }
 })

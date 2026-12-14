@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import { appendFileSync, realpathSync, rmSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import type { WasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -43,7 +43,7 @@ function parseTargets(raw: string): WasiTarget[] {
   const unique: WasiTarget[] = []
   for (const part of parts) {
     assert.ok(
-      part === "wasm32-wasip1" || part === "wasm32-wasip1-threads",
+      part === wasiTarget || part === WASI_THREADS_TARGET,
       `Unsupported WASI target: ${part}`,
     )
     if (!unique.includes(part)) unique.push(part)
@@ -134,6 +134,13 @@ async function main(): Promise<void> {
   }
 
   if (args.mode === MODE.DOWNLOAD_ONLY) {
+    const source = await ensureCachedArchive(
+      sdk,
+      args.archiveDir,
+      pin.sourceUrl,
+      pin.sourceAsset,
+      pin.sourceSha256,
+    )
     const downloaded = []
     for (const target of args.targets) {
       const sysroot = pin.sysroots[target]
@@ -146,7 +153,7 @@ async function main(): Promise<void> {
       )
       downloaded.push({ target, ...result })
     }
-    console.log(JSON.stringify({ targets: downloaded }))
+    console.log(JSON.stringify({ source, targets: downloaded }))
     return
   }
 

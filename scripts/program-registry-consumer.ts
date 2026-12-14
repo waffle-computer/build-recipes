@@ -32,13 +32,34 @@ export const CONSUMER_TRANSPORT = {
 
 export type ConsumerTransport = (typeof CONSUMER_TRANSPORT)[keyof typeof CONSUMER_TRANSPORT]
 
+export const INTEGRITY_ERROR_PREFIX = "INTEGRITY_MISMATCH:"
+export const HTTP_ERROR_PREFIX = "HTTP_ERROR:"
+
+/**
+ * Evaluate whether a corrupt-payload probe genuinely failed integrity verification
+ * (requiring an HTTP 200 altered-byte mismatch, never an HTTP error or missing fixture).
+ */
+export function evaluateCorruptProbeResult(
+  sourceError: string,
+  exitKind: string | undefined,
+): { readonly rejected: boolean; readonly message: string } {
+  if (exitKind === "start-failed" && sourceError.startsWith(INTEGRITY_ERROR_PREFIX)) {
+    return { rejected: true, message: `${sourceError} (exit: ${exitKind})` }
+  }
+  return {
+    rejected: false,
+    message: `Corrupt probe did not fail integrity check: sourceError=${sourceError} exit=${String(exitKind)}`,
+  }
+}
+
 export interface ConsumerCommandSpec {
   readonly family: string
   readonly programId: string
   readonly path: string
   readonly argv: readonly string[]
   readonly expectedStatus: number
-  readonly expectedStdout: string
+  readonly expectedStdout?: string
+  readonly expectedStdoutContains?: string
   readonly expectedStderr?: string
 }
 
@@ -48,7 +69,7 @@ export interface ConsumerQualificationOptions {
   readonly engine: BrowserEngine
   readonly transport?: ConsumerTransport
   readonly command: ConsumerCommandSpec
-  readonly failureUrl?: string
+  readonly failureUrl: string
   readonly scratchRoot?: string
 }
 
@@ -89,6 +110,45 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
 
 function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
+}
+
+/**
+ * Stream a Response body up to `maxBytes`, cancelling the underlying reader immediately on
+ * overflow rather than buffering an unbounded payload to EOF.
+ */
+export async function readResponseBytesBounded(
+  response: Response,
+  maxBytes: number,
+  label: string,
+): Promise<Uint8Array> {
+  assert.ok(Number.isSafeInteger(maxBytes) && maxBytes > 0, `Invalid maxBytes for ${label}`)
+  const body = response.body
+  assert.ok(body, `${label}: response has no readable body stream`)
+  const reader = body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  try {
+    for (;;) {
+      const part = await reader.read()
+      if (part.done) break
+      const chunk = part.value
+      if (total + chunk.byteLength > maxBytes) {
+        await reader.cancel().catch(() => {})
+        throw new Error(`${INTEGRITY_ERROR_PREFIX} ${label} exceeds byte limit ${maxBytes}`)
+      }
+      chunks.push(chunk)
+      total += chunk.byteLength
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  const output = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    output.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return output
 }
 
 /**
@@ -148,6 +208,9 @@ import processOwnerWorkerUrl from "@waffle-os/runtime/workers/process-owner?work
 
 const CATALOG_MAX_BYTES = ${CATALOG_MAX_BYTES};
 const EXPECTED_SCHEMA = ${JSON.stringify(RELEASE_SCHEMA_VERSION)};
+const TRANSPORT = ${JSON.stringify(CONSUMER_TRANSPORT)};
+const INTEGRITY_PREFIX = ${JSON.stringify(INTEGRITY_ERROR_PREFIX)};
+const HTTP_PREFIX = ${JSON.stringify(HTTP_ERROR_PREFIX)};
 const decoder = new TextDecoder();
 
 async function sha256Hex(bytes) {
@@ -155,6 +218,35 @@ async function sha256Hex(bytes) {
   copy.set(bytes);
   const digest = await crypto.subtle.digest("SHA-256", copy);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function readResponseBytesBounded(response, maxBytes, label) {
+  if (!response.body) throw new Error(INTEGRITY_PREFIX + " " + label + " missing readable body");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      const chunk = part.value;
+      if (total + chunk.byteLength > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(INTEGRITY_PREFIX + " " + label + " exceeds byte limit " + maxBytes);
+      }
+      chunks.push(chunk);
+      total += chunk.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const output = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return output;
 }
 
 async function gunzipBounded(encoded, maxBytes) {
@@ -170,12 +262,15 @@ async function gunzipBounded(encoded, maxBytes) {
       if (part.done) break;
       total += part.value.byteLength;
       if (total > maxBytes) {
-        await reader.cancel();
-        throw new Error("Decompressed wasm exceeds declared raw byte length");
+        await reader.cancel().catch(() => {});
+        throw new Error(INTEGRITY_PREFIX + " Decompressed wasm exceeds declared raw byte length");
       }
       chunks.push(part.value);
     }
     await writePromise;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith(INTEGRITY_PREFIX)) throw error;
+    throw new Error(INTEGRITY_PREFIX + " Gzip decompression failed: " + String(error));
   } finally {
     reader.releaseLock();
     writer.releaseLock();
@@ -189,54 +284,93 @@ async function gunzipBounded(encoded, maxBytes) {
   return output;
 }
 
-async function fetchVerifiedProgramBytes(assetBase, rawArtifact, gzipArtifact, transport, fetchedUrls) {
-  const targetArtifact = transport === "gzip" ? gzipArtifact : rawArtifact;
+async function fetchVerifiedProgramBytes(
+  assetBase,
+  rawArtifact,
+  gzipArtifact,
+  transport,
+  fetchedUrls,
+  urlOverride,
+) {
+  const targetArtifact = transport === TRANSPORT.GZIP ? gzipArtifact : rawArtifact;
   if (!targetArtifact) throw new Error("Missing catalog artifact record for selected transport");
-  const url = new URL(targetArtifact.filename, assetBase).href;
-  fetchedUrls.push(url);
+  const url = urlOverride ?? new URL(targetArtifact.filename, assetBase).href;
+  if (!urlOverride) fetchedUrls.push(url);
   const response = await fetch(url, { mode: "cors", credentials: "omit" });
-  if (!response.ok) throw new Error("Payload fetch failed: HTTP " + response.status);
-  const fetched = new Uint8Array(await response.arrayBuffer());
+  if (response.status !== 200) {
+    throw new Error(HTTP_PREFIX + " Payload fetch failed: HTTP " + response.status);
+  }
+  const fetched = await readResponseBytesBounded(response, targetArtifact.bytes, targetArtifact.filename);
   if (fetched.byteLength !== targetArtifact.bytes) {
-    throw new Error("Encoded byte length mismatch: " + fetched.byteLength + " !== " + targetArtifact.bytes);
+    throw new Error(
+      INTEGRITY_PREFIX + " Encoded byte length mismatch: " + fetched.byteLength + " !== " + targetArtifact.bytes,
+    );
   }
   const fetchedSha = await sha256Hex(fetched);
   if (fetchedSha !== targetArtifact.sha256) {
-    throw new Error("Encoded SHA-256 mismatch: " + fetchedSha + " !== " + targetArtifact.sha256);
+    throw new Error(
+      INTEGRITY_PREFIX + " Encoded SHA-256 mismatch: " + fetchedSha + " !== " + targetArtifact.sha256,
+    );
   }
-  if (transport === "raw") return fetched;
+  if (transport === TRANSPORT.RAW) return fetched;
   const decoded = await gunzipBounded(fetched, rawArtifact.bytes);
   if (decoded.byteLength !== rawArtifact.bytes) {
-    throw new Error("Decoded byte length mismatch: " + decoded.byteLength + " !== " + rawArtifact.bytes);
+    throw new Error(
+      INTEGRITY_PREFIX + " Decoded byte length mismatch: " + decoded.byteLength + " !== " + rawArtifact.bytes,
+    );
   }
   const decodedSha = await sha256Hex(decoded);
   if (decodedSha !== rawArtifact.sha256) {
-    throw new Error("Decoded SHA-256 mismatch: " + decodedSha + " !== " + rawArtifact.sha256);
+    throw new Error(
+      INTEGRITY_PREFIX + " Decoded SHA-256 mismatch: " + decodedSha + " !== " + rawArtifact.sha256,
+    );
   }
   return decoded;
+}
+
+async function runCorruptPayloadProbe(runtime, getCorruptError) {
+  try {
+    const badRun = await runtime.run("/usr/bin/waffle-corrupt-check", [], { deadlineMs: 30_000 });
+    const sourceError = getCorruptError();
+    if (badRun.exit && badRun.exit.kind === "start-failed" && sourceError.startsWith(INTEGRITY_PREFIX)) {
+      return { rejected: true, message: sourceError + " (exit: " + badRun.exit.kind + ")" };
+    }
+    return {
+      rejected: false,
+      message: "Corrupt probe did not fail integrity check: sourceError=" + sourceError + " exit=" + JSON.stringify(badRun.exit),
+    };
+  } catch (error) {
+    const sourceError = getCorruptError();
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      rejected: sourceError.startsWith(INTEGRITY_PREFIX),
+      message: sourceError || message,
+    };
+  }
 }
 
 async function qualify() {
   const params = new URL(location.href).searchParams;
   const catalogUrl = params.get("catalog");
   const expectedCatalogSha = params.get("sha256");
-  const transport = params.get("transport") || "raw";
+  const transport = params.get("transport") || TRANSPORT.RAW;
   const familyName = params.get("family");
   const programId = params.get("programId");
   const commandPath = params.get("path");
   const argv = JSON.parse(params.get("argv") || "[]");
   const failureUrl = params.get("failureUrl");
+  if (!failureUrl) throw new Error("failureUrl is required for corrupt-payload integrity qualification");
 
   const support = await probeRuntimeSupport();
   const response = await fetch(catalogUrl, { mode: "cors", credentials: "omit" });
-  if (!response.ok) throw new Error("Catalog fetch failed: HTTP " + response.status);
-  const catalogBytes = new Uint8Array(await response.arrayBuffer());
-  if (catalogBytes.byteLength === 0 || catalogBytes.byteLength > CATALOG_MAX_BYTES) {
-    throw new Error("Catalog size out of bounds: " + catalogBytes.byteLength);
+  if (response.status !== 200) throw new Error(HTTP_PREFIX + " Catalog fetch failed: HTTP " + response.status);
+  const catalogBytes = await readResponseBytesBounded(response, CATALOG_MAX_BYTES, "catalog.json");
+  if (catalogBytes.byteLength === 0) {
+    throw new Error(INTEGRITY_PREFIX + " Empty catalog response");
   }
   const actualCatalogSha = await sha256Hex(catalogBytes);
   if (actualCatalogSha !== expectedCatalogSha) {
-    throw new Error("Catalog SHA-256 mismatch: " + actualCatalogSha + " !== " + expectedCatalogSha);
+    throw new Error(INTEGRITY_PREFIX + " Catalog SHA-256 mismatch: " + actualCatalogSha + " !== " + expectedCatalogSha);
   }
 
   const catalog = JSON.parse(decoder.decode(catalogBytes));
@@ -253,6 +387,7 @@ async function qualify() {
   const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : catalog.assetBase + "/";
 
   const fetchedUrls = [];
+  let corruptSourceError = "";
   const runtime = createRuntime({
     workers: {
       fs: new URL(fsWorkerUrl, location.href),
@@ -262,6 +397,22 @@ async function qualify() {
     },
     filesystem: { storage: "memory" },
   });
+
+  const loadCorruptThroughSameLoader = async () => {
+    try {
+      return await fetchVerifiedProgramBytes(
+        assetBase,
+        rawArtifact,
+        gzipArtifact,
+        transport,
+        fetchedUrls,
+        failureUrl,
+      );
+    } catch (error) {
+      corruptSourceError = error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  };
 
   const packages = [
     defineProgramPackage({
@@ -277,37 +428,18 @@ async function qualify() {
         },
       ],
     }),
+    defineProgramPackage({
+      name: "consumer-failure-check",
+      programs: [
+        {
+          path: "/usr/bin/waffle-corrupt-check",
+          aliases: [],
+          prepared: program.prepared,
+          source: loadCorruptThroughSameLoader,
+        },
+      ],
+    }),
   ];
-
-  let corruptSourceError = "";
-  if (failureUrl) {
-    packages.push(
-      defineProgramPackage({
-        name: "consumer-failure-check",
-        programs: [
-          {
-            path: "/usr/bin/waffle-corrupt-check",
-            aliases: [],
-            prepared: program.prepared,
-            source: async () => {
-              const badResponse = await fetch(failureUrl, { mode: "cors", credentials: "omit" });
-              if (!badResponse.ok) {
-                corruptSourceError = "Corrupt payload HTTP " + badResponse.status;
-                throw new Error(corruptSourceError);
-              }
-              const badBytes = new Uint8Array(await badResponse.arrayBuffer());
-              const badSha = await sha256Hex(badBytes);
-              if (badSha !== rawArtifact.sha256) {
-                corruptSourceError = "Verified payload digest mismatch on failure probe";
-                throw new Error(corruptSourceError);
-              }
-              return badBytes;
-            },
-          },
-        ],
-      }),
-    );
-  }
 
   let installation;
   try {
@@ -326,22 +458,7 @@ async function qualify() {
       stderr: decoder.decode(run.stderr.bytes),
     };
 
-    let failureRejected = !failureUrl;
-    let failureMessage = "";
-    if (failureUrl) {
-      try {
-        const badRun = await runtime.run("/usr/bin/waffle-corrupt-check", [], { deadlineMs: 30_000 });
-        if (badRun.exit && badRun.exit.kind === "start-failed" && corruptSourceError.length > 0) {
-          failureRejected = true;
-          failureMessage = corruptSourceError + " (exit: " + badRun.exit.kind + ")";
-        } else {
-          failureMessage = "Unexpected corrupt probe exit: " + JSON.stringify(badRun.exit);
-        }
-      } catch (error) {
-        failureRejected = corruptSourceError.length > 0;
-        failureMessage = error instanceof Error ? error.message : String(error);
-      }
-    }
+    const probe = await runCorruptPayloadProbe(runtime, () => corruptSourceError);
 
     await installation.dispose();
     await runtime.dispose();
@@ -354,8 +471,8 @@ async function qualify() {
       upfrontFetches,
       fetchedUrls,
       command,
-      failureRejected,
-      failureMessage,
+      failureRejected: probe.rejected,
+      failureMessage: probe.message,
       disposed: runtime.disposed,
     };
   } finally {
@@ -457,12 +574,17 @@ export function selectConsumerProgram(
 
 /**
  * Qualify a `waffle-program-release/4` catalog from an isolated browser page built with Vite
- * and `waffle()`. Verifies catalog digest before parse, lazy install with zero upfront fetches,
- * raw or gzip companion payload verification, real command execution, and failure cleanup.
+ * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
+ * with zero upfront fetches, raw or gzip companion payload verification, real command execution,
+ * unified corrupt-payload integrity rejection, and clean disposal.
  */
 export async function qualifyConsumer(
   options: ConsumerQualificationOptions,
 ): Promise<ConsumerQualificationResult> {
+  assert.ok(
+    typeof options.failureUrl === "string" && options.failureUrl.trim().length > 0,
+    "qualifyConsumer requires a non-empty failureUrl pointing at an altered-byte fixture",
+  )
   const transport = options.transport ?? CONSUMER_TRANSPORT.RAW
   const scratchParent = options.scratchRoot ?? process.env.RUNNER_TEMP ?? tmpdir()
   mkdirSync(scratchParent, { recursive: true })
@@ -488,8 +610,8 @@ export async function qualifyConsumer(
         programId: options.command.programId,
         path: options.command.path,
         argv: JSON.stringify(options.command.argv),
+        failureUrl: options.failureUrl,
       })
-      if (options.failureUrl) query.set("failureUrl", options.failureUrl)
       await page.goto(`http://127.0.0.1:${server.port}/?${query.toString()}`, { timeout: 30_000 })
       await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
         timeout: 60_000,
@@ -510,9 +632,25 @@ export async function qualifyConsumer(
         options.command.expectedStatus,
         `Unexpected command status: stderr=${outcome.command.stderr}`,
       )
-      assert.equal(outcome.command.stdout, options.command.expectedStdout)
+      if (options.command.expectedStdout !== undefined) {
+        assert.equal(outcome.command.stdout, options.command.expectedStdout)
+      }
+      if (options.command.expectedStdoutContains !== undefined) {
+        assert.ok(
+          outcome.command.stdout.includes(options.command.expectedStdoutContains),
+          `Expected stdout to include ${JSON.stringify(options.command.expectedStdoutContains)}, got ${JSON.stringify(outcome.command.stdout)}`,
+        )
+      }
       assert.equal(outcome.command.stderr, options.command.expectedStderr ?? "")
-      assert.equal(outcome.failureRejected, true, "Corrupt payload probe did not reject")
+      assert.equal(
+        outcome.failureRejected,
+        true,
+        `Corrupt payload probe did not fail integrity check: ${outcome.failureMessage}`,
+      )
+      assert.ok(
+        outcome.failureMessage.startsWith(INTEGRITY_ERROR_PREFIX),
+        `Expected integrity failure message, got: ${outcome.failureMessage}`,
+      )
       assert.equal(outcome.disposed, true, "Consumer runtime did not dispose cleanly")
       return { engine: options.engine, version: browser.version(), ...outcome }
     } finally {

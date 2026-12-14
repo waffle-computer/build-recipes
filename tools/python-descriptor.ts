@@ -17,6 +17,11 @@ export const PYTHON_REQUIRED_ASSETS = [
 ] as const
 export const PYTHON_RETIRED_PAYLOAD_PATTERN = /(?:^|\/)python-(?:files(?:\/|$)|stdlib\.json$)/
 export const PYTHON_CANONICAL_ARGV0 = PYTHON_CONTRACT.argv0
+export const PYTHON_UPSTREAM_ARCHIVE = Object.freeze({
+  sha256: "8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
+  bytes: 27960396,
+  label: "cpython",
+})
 
 export type PythonProducerReceipt = {
   readonly schema: typeof PYTHON_PRODUCER_SCHEMA
@@ -77,7 +82,10 @@ export function parsePythonStdlibDescriptor(raw: unknown): PythonStdlibDescripto
   }
 }
 
-function verifyPythonStdlibTarball(stdlibBytes: Buffer, descriptor: PythonStdlibDescriptor): void {
+function verifyPythonStdlibTarball(
+  stdlibBytes: Buffer,
+  descriptor: PythonStdlibDescriptor,
+): ReadonlyMap<string, Uint8Array> {
   assert.equal(
     stdlibBytes.byteLength,
     descriptor.compressedBytes,
@@ -111,6 +119,7 @@ function verifyPythonStdlibTarball(stdlibBytes: Buffer, descriptor: PythonStdlib
     descriptor.payloadBytes,
     "python-stdlib.tgz payloadBytes disagrees with descriptor.payloadBytes",
   )
+  return parsed.files
 }
 
 export function verifyPythonProducerReceipt(
@@ -120,6 +129,7 @@ export function verifyPythonProducerReceipt(
   readonly receipt: PythonProducerReceipt
   readonly descriptor: PythonStdlibDescriptor
   readonly stdlibBytes: Buffer
+  readonly stdlibFiles: ReadonlyMap<string, Uint8Array>
 } {
   const parsed: unknown = JSON.parse(Buffer.from(producerBytes).toString("utf8"))
   assert.ok(isRecord(parsed), "python-build.json must be a JSON object")
@@ -136,7 +146,7 @@ export function verifyPythonProducerReceipt(
     "Python stdlib descriptor revision disagrees with python-build.json",
   )
   const stdlibBytes = assertConfinedRegularFile(directory, PYTHON_CONTRACT.stdlibFilename)
-  verifyPythonStdlibTarball(stdlibBytes, descriptor)
+  const stdlibFiles = verifyPythonStdlibTarball(stdlibBytes, descriptor)
   return {
     receipt: {
       schema: PYTHON_PRODUCER_SCHEMA,
@@ -146,5 +156,6 @@ export function verifyPythonProducerReceipt(
     },
     descriptor,
     stdlibBytes,
+    stdlibFiles,
   }
 }

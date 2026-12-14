@@ -28,7 +28,14 @@ export const pythonSource = Object.freeze({
   argv0: PYTHON_ARGV0,
 })
 
-const SOURCE_RECEIPT_FILE = ".waffle-source"
+export const SOURCE_RECEIPT_FILE = ".waffle-source"
+export const SOURCE_TREE_SCHEMA = "waffle-cpython-source-tree/1"
+
+interface SourceTreeReceipt {
+  readonly schema: typeof SOURCE_TREE_SCHEMA
+  readonly archiveSha256: string
+  readonly treeSha256: string
+}
 
 export function sha256(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -43,6 +50,50 @@ export function regularFiles(directory: string, prefix = ""): string[] {
       return [name]
     })
     .toSorted()
+}
+
+/**
+ * Compute a deterministic SHA-256 digest over every regular file in a prepared source tree
+ * (excluding `.waffle-source`), rejecting symlinks or non-regular entries.
+ */
+export function computeSourceTreeDigest(directory: string): string {
+  const hash = createHash("sha256")
+  hash.update(`${SOURCE_TREE_SCHEMA}\n`)
+  const files = regularFiles(directory).filter((entry) => entry !== SOURCE_RECEIPT_FILE)
+  for (const relPath of files) {
+    const content = readFileSync(resolve(directory, relPath))
+    hash.update(`${relPath}\0${content.byteLength}\0${sha256(content)}\n`)
+  }
+  return hash.digest("hex")
+}
+
+function parseSourceTreeReceipt(raw: string): SourceTreeReceipt {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error("Stale or legacy CPython source receipt; expected JSON tree manifest")
+  }
+  assert.ok(
+    parsed !== null && typeof parsed === "object" && !Array.isArray(parsed),
+    "Invalid CPython source receipt object",
+  )
+  const record = parsed as Record<string, unknown>
+  assert.equal(record.schema, SOURCE_TREE_SCHEMA, "Unexpected CPython source receipt schema")
+  assert.equal(
+    record.archiveSha256,
+    pythonSource.archiveSha256,
+    "Stale or mismatched CPython source receipt archiveSha256",
+  )
+  assert.ok(
+    typeof record.treeSha256 === "string" && /^[0-9a-f]{64}$/.test(record.treeSha256),
+    "Invalid CPython source receipt treeSha256",
+  )
+  return {
+    schema: SOURCE_TREE_SCHEMA,
+    archiveSha256: pythonSource.archiveSha256,
+    treeSha256: record.treeSha256,
+  }
 }
 
 export function verifyPythonSource(root: string, source: string): void {
@@ -87,23 +138,35 @@ export function preparedPythonSourceDir(packageRoot: string): string {
 }
 
 /**
- * Extract and verify the pinned CPython source tree into `<packageRoot>/.sources/cpython` once.
- * Reuses an already-verified tree when `.waffle-source` matches the pinned archive SHA-256.
+ * Extract and verify the pinned CPython source tree into `<packageRoot>/.sources/cpython`.
+ * Always validates the configured offline archive first when `WAFFLE_UPSTREAM_ARCHIVE_DIR` is
+ * set, and verifies the complete file tree digest before reusing an existing extraction.
  */
 export async function ensurePreparedPythonSource(packageRoot: string): Promise<string> {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  const verifiedOfflineArchive =
+    archiveDir !== undefined
+      ? readPinnedUpstreamArchive(archiveDir, {
+          sha256: pythonSource.archiveSha256,
+          bytes: pythonSource.archiveBytes,
+          label: "cpython",
+        })
+      : undefined
   const target = preparedPythonSourceDir(packageRoot)
   const receiptPath = resolve(target, SOURCE_RECEIPT_FILE)
   if (existsSync(receiptPath)) {
+    const receipt = parseSourceTreeReceipt(readFileSync(receiptPath, "utf8"))
+    const actualTreeSha256 = computeSourceTreeDigest(target)
     assert.equal(
-      readFileSync(receiptPath, "utf8").trim(),
-      pythonSource.archiveSha256,
-      "Stale or mismatched CPython source receipt",
+      actualTreeSha256,
+      receipt.treeSha256,
+      `Prepared CPython source tree modified on disk (${actualTreeSha256} !== ${receipt.treeSha256})`,
     )
     verifyPythonSource(packageRoot, target)
     return target
   }
   assert.ok(!existsSync(target), `Unverified CPython source directory: ${target}`)
-  const archiveBytes = await readOrDownloadPythonArchive()
+  const archiveBytes = verifiedOfflineArchive ?? (await readOrDownloadPythonArchive())
   const parent = dirname(target)
   mkdirSync(parent, { recursive: true })
   const scratch = mkdtempSync(resolve(parent, ".cpython-extract-"))
@@ -114,7 +177,13 @@ export async function ensurePreparedPythonSource(packageRoot: string): Promise<s
     mkdirSync(unpacked)
     execFileSync("tar", ["-xJf", archivePath, "--strip-components=1", "-C", unpacked])
     verifyPythonSource(packageRoot, unpacked)
-    writeFileSync(resolve(unpacked, SOURCE_RECEIPT_FILE), `${pythonSource.archiveSha256}\n`, {
+    const treeSha256 = computeSourceTreeDigest(unpacked)
+    const receipt: SourceTreeReceipt = {
+      schema: SOURCE_TREE_SCHEMA,
+      archiveSha256: pythonSource.archiveSha256,
+      treeSha256,
+    }
+    writeFileSync(resolve(unpacked, SOURCE_RECEIPT_FILE), `${JSON.stringify(receipt, null, 2)}\n`, {
       flag: "wx",
     })
     renameSync(unpacked, target)

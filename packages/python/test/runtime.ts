@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
 import { validatePreparedProgram } from "@waffle-os/runtime/tooling"
@@ -81,8 +81,24 @@ async function runPublicUsageCases(runtime: Runtime): Promise<void> {
   }
 }
 
-async function main(): Promise<void> {
-  const packageRoot = fileURLToPath(new URL("..", import.meta.url))
+export interface NodeRuntimeSessionOptions {
+  readonly packageRoot?: string
+  readonly disposeInstallation?: (
+    installation: Awaited<ReturnType<typeof installPrograms>>,
+  ) => Promise<void>
+  readonly disposePayload?: (payload: ReturnType<typeof createPythonPayload>) => Promise<void>
+  readonly disposeRuntime?: (runtime: Runtime) => Promise<void>
+}
+
+export async function runWithNodeRuntimeSession<T>(
+  options: NodeRuntimeSessionOptions,
+  body: (context: {
+    readonly runtime: Runtime
+    readonly serverOrigin: string
+    readonly getFetchCount: () => number
+  }) => Promise<T>,
+): Promise<T> {
+  const packageRoot = options.packageRoot ?? fileURLToPath(new URL("..", import.meta.url))
   const distDir = resolve(packageRoot, "dist")
   const wasmBytes = readFileSync(resolve(distDir, "python.wasm"))
   const derivation = JSON.parse(readFileSync(resolve(distDir, "python-program.json"), "utf8"))
@@ -91,47 +107,82 @@ async function main(): Promise<void> {
   const { receipt: prepared } = validatePreparedProgram(derivation, wasmBytes, producerBytes)
   const stdlib = fromReleaseStdlibDescriptor(descriptor)
 
-  const server = await serveTestFiles(packageRoot)
-  installNodeWorkers()
-  const runtime = createRuntime({
-    workers: {
-      fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
-      preview1: new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1")),
-      notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
-      processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
-    },
-    filesystem: { storage: "memory" },
-  })
+  const disposeRuntime = options.disposeRuntime ?? ((runtime: Runtime) => runtime.dispose())
+  const disposePayload =
+    options.disposePayload ??
+    ((payload: ReturnType<typeof createPythonPayload>) => payload.dispose())
+  const disposeInstallation =
+    options.disposeInstallation ??
+    ((installation: Awaited<ReturnType<typeof installPrograms>>) => installation.dispose())
 
-  const wasmUrl = new URL("/dist/python.wasm", server.origin)
-  const archiveUrl = new URL("/dist/python-stdlib.tgz", server.origin)
-  let fetchCount = 0
-  const payload = createPythonPayload(runtime, stdlib, { archiveUrl })
-  const pkg = defineProgramPackage({
-    name: "python",
-    programs: [
-      {
-        path: "/usr/bin/python",
-        aliases: ["/usr/bin/python3", "/bin/python3"],
-        argv0: PYTHON_ARGV0,
-        prepared,
-        source: () =>
-          payload.load(async (signal) => {
-            fetchCount += 1
-            const response = await fetch(wasmUrl, { signal })
-            assert.equal(response.status, 200)
-            return new Uint8Array(await response.arrayBuffer())
-          }),
-      },
-    ],
-  })
-  let installation: Awaited<ReturnType<typeof installPrograms>> | undefined
-  try {
-    installation = await installPrograms(runtime, [pkg])
-    assert.equal(fetchCount, 0, "Lazy install must not fetch python.wasm before first execution")
+  let runtimeRef: Runtime | undefined
+  let result: T
+  {
+    await using stack = new AsyncDisposableStack()
+    const server = stack.adopt(await serveTestFiles(packageRoot), (served) => served.close())
+    installNodeWorkers()
+    stack.defer(() => stopNodeWorkers())
+    const runtime = stack.adopt(
+      createRuntime({
+        workers: {
+          fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
+          preview1: new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1")),
+          notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
+          processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
+        },
+        filesystem: { storage: "memory" },
+      }),
+      disposeRuntime,
+    )
+    runtimeRef = runtime
+    const wasmUrl = new URL("/dist/python.wasm", server.origin)
+    const archiveUrl = new URL("/dist/python-stdlib.tgz", server.origin)
+    let fetchCount = 0
+    const payload = stack.adopt(
+      createPythonPayload(runtime, stdlib, { archiveUrl }),
+      disposePayload,
+    )
+    const loadPythonWasm = () =>
+      payload.load(async (signal) => {
+        fetchCount += 1
+        const response = await fetch(wasmUrl, { signal })
+        assert.equal(response.status, 200)
+        return new Uint8Array(await response.arrayBuffer())
+      })
+    const pkg = defineProgramPackage({
+      name: "python",
+      programs: [
+        {
+          path: "/usr/bin/python",
+          aliases: ["/usr/bin/python3", "/bin/python3"],
+          argv0: PYTHON_ARGV0,
+          prepared,
+          source: loadPythonWasm,
+        },
+      ],
+    })
+    stack.adopt(await installPrograms(runtime, [pkg]), disposeInstallation)
+    result = await body({
+      runtime,
+      serverOrigin: server.origin,
+      getFetchCount: () => fetchCount,
+    })
+  }
+  assert.equal(runtimeRef?.disposed, true)
+  assert.equal(liveNodeWorkers(), 0)
+  return result
+}
+
+async function main(): Promise<void> {
+  await runWithNodeRuntimeSession({}, async ({ runtime, getFetchCount }) => {
+    assert.equal(
+      getFetchCount(),
+      0,
+      "Lazy install must not fetch python.wasm before first execution",
+    )
     await seedGuestScripts(runtime)
     await runCoreCases(runtime)
-    assert.equal(fetchCount, 1, "Repeated Python runs must reuse the loaded module")
+    assert.equal(getFetchCount(), 1, "Repeated Python runs must reuse the loaded module")
     await runAliasChecks(runtime)
     await runPublicUsageCases(runtime)
     console.log(
@@ -139,21 +190,15 @@ async function main(): Promise<void> {
         engine: "Node",
         node: process.version,
         cases: cases.length + publicUsageCases.length + 2,
-        fetchCount,
+        fetchCount: getFetchCount(),
       }),
     )
-  } finally {
-    await installation?.dispose()
-    await payload.dispose()
-    await runtime.dispose()
-    await stopNodeWorkers()
-    await server.close()
-  }
-  assert.equal(runtime.disposed, true)
-  assert.equal(liveNodeWorkers(), 0)
+  })
   console.log(
     JSON.stringify({ cleanup: { runtimeDisposed: true, liveNodeWorkers: 0, serverClosed: true } }),
   )
 }
 
-await main()
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await main()
+}

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import {
   copyFileSync,
   existsSync,
@@ -97,15 +98,48 @@ const ALLOWED_IMPORT_MODULES: ReadonlySet<string> = new Set([
   "runtime_net",
 ])
 
+export interface NodeRunnerInfo {
+  readonly executable: string
+  readonly version: string
+}
+
+let cachedNodeRunner: NodeRunnerInfo | undefined
+
+/**
+ * Resolve the provisioned Node.js executable explicitly rather than trusting `process.execPath`,
+ * which points at Bun when this script is launched via `bun`.
+ */
+export function resolveNodeRunner(env: NodeJS.ProcessEnv = process.env): NodeRunnerInfo {
+  const explicit = env.WAFFLE_NODE_BIN
+  if (!explicit && cachedNodeRunner) return cachedNodeRunner
+  const candidate = explicit ?? "node"
+  const raw = execFileSync(candidate, ["-p", "`${process.execPath}\\n${process.version}`"], {
+    env: explicit ? env : process.env,
+    encoding: "utf8",
+  }).trim()
+  const [executable, version] = raw.split("\n")
+  assert.ok(
+    executable && version && version.startsWith("v"),
+    `Unexpected Node probe output: ${raw}`,
+  )
+  assert.ok(
+    !executable.toLowerCase().endsWith("/bun"),
+    `Expected Node executable, got Bun at ${executable}`,
+  )
+  const info: NodeRunnerInfo = { executable, version }
+  if (!explicit) cachedNodeRunner = info
+  return info
+}
+
 export function pythonHostRunnerTemplate(
-  nodeExecutable = process.execPath,
+  nodeExecutable = resolveNodeRunner().executable,
   harness = commandHarness,
 ): string {
   return `${nodeExecutable} --disable-warning=ExperimentalWarning ${harness} --cwd / --argv0 {ARGV0} --dir /={CHECKOUT} --`
 }
 
 /** The shared recipe's C toolchain: the sysroot and its compile and link flags. */
-interface PythonToolchain {
+export interface PythonToolchain {
   readonly sdk: string
   readonly sysroot: string
   readonly processObject: string
@@ -114,9 +148,10 @@ interface PythonToolchain {
   readonly cLinkFlags: readonly string[]
 }
 
-function pythonBuildRecipe(
+export function pythonBuildRecipe(
   { sdk, sysroot, cFlags, cLinkFlags }: PythonToolchain,
   env: NodeJS.ProcessEnv = process.env,
+  nodeExecutable = resolveNodeRunner(env).executable,
 ) {
   const nativeEnv: NodeJS.ProcessEnv = {
     ...env,
@@ -143,7 +178,7 @@ function pythonBuildRecipe(
       args: [
         "configure-host",
         "--host-runner",
-        pythonHostRunnerTemplate(),
+        pythonHostRunnerTemplate(nodeExecutable),
         "--",
         "--config-cache",
         // configure turns IPv6 off for every WASI host unless asked; Waffle has AF_INET6.
@@ -156,14 +191,18 @@ function pythonBuildRecipe(
   ]
 }
 
-function stabilizeToolPaths(text: string | undefined, config: PythonToolchain): string | undefined {
+function stabilizeToolPaths(
+  text: string | undefined,
+  config: PythonToolchain,
+  nodeExecutable: string,
+): string | undefined {
   if (text === undefined) return undefined
   return text
     .replaceAll(config.processObject, LOGICAL_PLACEHOLDERS.processObject)
     .replaceAll(config.socketsObject, LOGICAL_PLACEHOLDERS.socketsObject)
     .replaceAll(config.sysroot, LOGICAL_PLACEHOLDERS.sysroot)
     .replaceAll(commandHarness, LOGICAL_PLACEHOLDERS.wasiCommand)
-    .replaceAll(process.execPath, LOGICAL_PLACEHOLDERS.node)
+    .replaceAll(nodeExecutable, LOGICAL_PLACEHOLDERS.node)
 }
 
 /**
@@ -173,13 +212,41 @@ function stabilizeToolPaths(text: string | undefined, config: PythonToolchain): 
 export function logicalPythonRecipeSteps(
   steps: ReturnType<typeof pythonBuildRecipe>,
   config: PythonToolchain,
+  nodeExecutable = resolveNodeRunner().executable,
 ) {
   return steps.map((step) => ({
-    args: step.args.map((arg) => stabilizeToolPaths(arg, config) ?? arg),
-    CFLAGS: stabilizeToolPaths(step.env.CFLAGS, config),
-    CPPFLAGS: stabilizeToolPaths(step.env.CPPFLAGS, config),
-    LDFLAGS: stabilizeToolPaths(step.env.LDFLAGS, config),
+    args: step.args.map((arg) => stabilizeToolPaths(arg, config, nodeExecutable) ?? arg),
+    CFLAGS: stabilizeToolPaths(step.env.CFLAGS, config, nodeExecutable),
+    CPPFLAGS: stabilizeToolPaths(step.env.CPPFLAGS, config, nodeExecutable),
+    LDFLAGS: stabilizeToolPaths(step.env.LDFLAGS, config, nodeExecutable),
   }))
+}
+
+/**
+ * Compute a path-independent toolchain identity from the pinned SDK VERSION, wasi-libc pin/build
+ * recipe, linked object bytes, libc archive bytes, and logical build steps. Keeps the path-keyed
+ * local sysroot cache key private so moving identical SDK bytes does not alter `python-build.json`.
+ */
+export function portableToolchainIdentity(
+  config: PythonToolchain,
+  recipeSteps: ReturnType<typeof logicalPythonRecipeSteps>,
+  waffleRoot: string = waffleSourceRoot,
+): string {
+  const hash = createHash("sha256")
+  hash.update("waffle-python-portable-toolchain/1\n")
+  hash.update(readFileSync(resolve(config.sdk, "VERSION"), "utf8").trim())
+  hash.update("\n")
+  hash.update(readFileSync(resolve(waffleRoot, "scripts/wasi-libc.json")))
+  hash.update(readFileSync(resolve(waffleRoot, "scripts/build-wasi-libc.sh")))
+  hash.update(sha256(readFileSync(config.processObject)))
+  hash.update("\n")
+  hash.update(sha256(readFileSync(config.socketsObject)))
+  hash.update("\n")
+  const libcArchive = resolve(config.sysroot, "lib/wasm32-wasip1/libc.a")
+  hash.update(existsSync(libcArchive) ? sha256(readFileSync(libcArchive)) : "no-libc-archive")
+  hash.update("\n")
+  hash.update(JSON.stringify(recipeSteps))
+  return hash.digest("hex")
 }
 
 /**
@@ -443,7 +510,7 @@ export async function auditWaffle(
   }
 }
 
-function qualifyPythonCommand(output: string) {
+function qualifyPythonCommand(output: string, nodeRunner: NodeRunnerInfo = resolveNodeRunner()) {
   const scratchParent = resolve(root, ".build")
   mkdirSync(scratchParent, { recursive: true })
   const scratch = mkdtempSync(resolve(scratchParent, "python-qualification-"))
@@ -468,7 +535,7 @@ function qualifyPythonCommand(output: string) {
         "--dir",
         `/=${scratch}`,
       ].concat(envArgs, ["--", resolve(output, "python.wasm")], fixture.args)
-      const result = spawnSync(process.execPath, args, {
+      const result = spawnSync(nodeRunner.executable, args, {
         input: fixture.input,
         timeout: 60_000,
         encoding: "utf8",
@@ -617,10 +684,69 @@ async function runPythonProducer(producerDir: string, work: string) {
   assertPythonProducerReceipt(producerDir, bytes)
 }
 
+export interface PythonProducerReceiptInputs {
+  readonly config: PythonToolchain
+  readonly nodeRunner: NodeRunnerInfo
+  readonly buildDriverPython: string
+  readonly runtimeIdentity: InstalledRuntimeIdentity
+  readonly releaseDescriptor: ReturnType<typeof toReleaseStdlibDescriptor>
+  readonly descriptor: ReturnType<typeof validatePythonPayload>["descriptor"]
+  readonly assets: Readonly<Record<string, string>>
+  readonly interpreterBytes: number
+  readonly interpreterGzipBytes: number
+  readonly audit: Awaited<ReturnType<typeof auditWaffle>>
+  readonly qualification: ReturnType<typeof qualifyPythonCommand>
+  readonly nativeOracle: unknown
+  readonly waffleRoot?: string
+}
+
+export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptInputs) {
+  const recipe = logicalPythonRecipeSteps(
+    pythonBuildRecipe(inputs.config, process.env, inputs.nodeRunner.executable),
+    inputs.config,
+    inputs.nodeRunner.executable,
+  )
+  const sysrootRecipe = portableToolchainIdentity(inputs.config, recipe, inputs.waffleRoot)
+  return {
+    schema: PYTHON_PRODUCER_SCHEMA,
+    revision: pythonSource.revision,
+    argv0: pythonSource.argv0,
+    stdlib: inputs.releaseDescriptor,
+    cpython: pythonSource.revision,
+    source: pythonSource,
+    appliedPatches: [],
+    startupRouteId: pythonStartupRouteId,
+    profile: "shared",
+    waffle: inputs.audit.waffle,
+    sdk: readFileSync(resolve(inputs.config.sdk, "VERSION"), "utf8"),
+    sysrootRecipe,
+    recipe,
+    assets: inputs.assets,
+    interpreterBytes: inputs.interpreterBytes,
+    archiveBytes: inputs.descriptor.compressedBytes,
+    tarBytes: inputs.descriptor.tarBytes,
+    payloadFiles: inputs.descriptor.payloadFiles,
+    payloadBytes: inputs.descriptor.payloadBytes,
+    audit: inputs.audit,
+    qualification: inputs.qualification,
+    memoryMaximumBytes: 268435456,
+    nativeOracle: inputs.nativeOracle,
+    qualificationTools: {
+      node: inputs.nodeRunner.version,
+      commandHarness: LOGICAL_PLACEHOLDERS.wasiCommand,
+      commandRunnerSha256: inputs.runtimeIdentity.commandRunnerSha256,
+      buildDriverPython: inputs.buildDriverPython,
+    },
+    transfer: {
+      interpreterGzipBytes: inputs.interpreterGzipBytes,
+    },
+  }
+}
+
 async function qualifyPythonArtifact(output: string, nativeOracle: unknown = null) {
   const runtimeIdentity = auditWaffleSource(repositoryRoot)
+  const nodeRunner = resolveNodeRunner()
   const config = wasiBuildConfiguration(familyRecipe, pythonLinkOptions)
-  const recipe = logicalPythonRecipeSteps(pythonBuildRecipe(config, process.env), config)
   const wasmPath = resolve(output, "python.wasm")
   verifyWasiGuest(wasmPath, pythonGuestVerification(config.sdk))
   verifyLinkedInventoryArtifacts([{ routeId: pythonStartupRouteId, wasmPath }], {
@@ -629,44 +755,25 @@ async function qualifyPythonArtifact(output: string, nativeOracle: unknown = nul
   const { descriptor } = validatePythonPayload(output)
   const releaseDescriptor = toReleaseStdlibDescriptor(descriptor)
   const audit = await auditWaffle(output, runtimeIdentity)
-  const qualification = qualifyPythonCommand(output)
+  const qualification = qualifyPythonCommand(output, nodeRunner)
   const assets = Object.fromEntries(
     producerAssets.map((name) => [name, sha256(readFileSync(resolve(output, name)))]),
   )
-  const receipt = {
-    schema: PYTHON_PRODUCER_SCHEMA,
-    revision: pythonSource.revision,
-    argv0: pythonSource.argv0,
-    stdlib: releaseDescriptor,
-    cpython: pythonSource.revision,
-    source: pythonSource,
-    appliedPatches: [],
-    startupRouteId: pythonStartupRouteId,
-    profile: "shared",
-    waffle: audit.waffle,
-    sdk: readFileSync(resolve(config.sdk, "VERSION"), "utf8"),
-    sysrootRecipe: config.identity,
-    recipe,
+  const wasmBytes = readFileSync(wasmPath)
+  const receipt = buildPythonProducerReceiptObject({
+    config,
+    nodeRunner,
+    buildDriverPython: execFileSync("python3", ["--version"], { encoding: "utf8" }).trim(),
+    runtimeIdentity,
+    releaseDescriptor,
+    descriptor,
     assets,
-    interpreterBytes: readFileSync(resolve(output, "python.wasm")).length,
-    archiveBytes: descriptor.compressedBytes,
-    tarBytes: descriptor.tarBytes,
-    payloadFiles: descriptor.payloadFiles,
-    payloadBytes: descriptor.payloadBytes,
+    interpreterBytes: wasmBytes.length,
+    interpreterGzipBytes: gzipSync(wasmBytes).length,
     audit,
     qualification,
-    memoryMaximumBytes: 268435456,
     nativeOracle,
-    qualificationTools: {
-      node: process.version,
-      commandHarness: LOGICAL_PLACEHOLDERS.wasiCommand,
-      commandRunnerSha256: runtimeIdentity.commandRunnerSha256,
-      buildDriverPython: execFileSync("python3", ["--version"], { encoding: "utf8" }).trim(),
-    },
-    transfer: {
-      interpreterGzipBytes: gzipSync(readFileSync(resolve(output, "python.wasm"))).length,
-    },
-  }
+  })
   assert.equal(assets[archiveName], descriptor.sha256)
   console.log(`Qualified CPython artifact: ${output}`)
   return receipt

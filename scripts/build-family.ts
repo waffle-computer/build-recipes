@@ -34,6 +34,7 @@ import {
   type FamilyBundleProgramRecord,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
+import { verifyFamilyOfflineProof } from "../tools/family-offline-proof.ts"
 import {
   deriveUpstreamsFromSourceLock,
   FAMILY_LICENSE_METADATA,
@@ -667,7 +668,7 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       prepareSteps: [
         {
           name: "python:prepare",
-          command: "bun",
+          command: "node",
           args: ["scripts/build-python.ts", "--prepare-only"],
           cwd: pkgDir("python"),
         },
@@ -675,7 +676,7 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       buildSteps: [
         {
           name: "python:prepare",
-          command: "bun",
+          command: "node",
           args: ["scripts/build-python.ts", "--prepare-only"],
           cwd: pkgDir("python"),
         },
@@ -695,7 +696,7 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       postRestoreBuildSteps: [
         {
           name: "python:prepare",
-          command: "bun",
+          command: "node",
           args: ["scripts/build-python.ts", "--prepare-only"],
           cwd: pkgDir("python"),
         },
@@ -1158,6 +1159,7 @@ function copyPublicAndBuildSpdx(
     artifacts: spdxArtifacts,
     upstreams,
     cargoGraphs,
+    embeddedLicenseMarkers: admitted.embeddedLicenseMarkers,
   })
   if (cargoGraphs.length > 0) {
     assert.ok(
@@ -1326,6 +1328,30 @@ async function main(): Promise<void> {
       publicDir,
     )
     gates.push({ name: `${args.family}:spdx-closure`, passed: true })
+
+    if (!args.skipBuild) {
+      await verifyFamilyOfflineProof({
+        repoRoot: REPO_ROOT,
+        family: args.family,
+        packageRoot,
+        sourceCommit: gitRevParse("HEAD"),
+        lock,
+        sdk,
+        spdx,
+        publicArtifacts: publicFiles.map((file) => ({
+          path: file.filename,
+          filename: file.filename,
+          bytes: file.bytes,
+          sha256: file.sha256,
+          mediaType: file.mediaType,
+        })),
+        admitted,
+        rawRoutes: spec.rawRoutes,
+        sdkCacheDir: cacheDir,
+        upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
+      })
+      gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
+    }
 
     for (const evidenceRel of spec.extraEvidenceFiles) {
       const src = resolve(packageRoot, evidenceRel)

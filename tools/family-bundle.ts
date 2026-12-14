@@ -571,6 +571,7 @@ function verifyProgramEntries(
   const admitted = admitProgramArtifacts(publicDir, {
     family: manifest.family,
     files: Array.from(publicByName.keys()).toSorted(),
+    recipeRoot: join(repoRoot, "packages", manifest.family),
     requireCompanions: true,
     requireWasiLibcNotice: true,
   })

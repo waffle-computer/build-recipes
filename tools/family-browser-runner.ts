@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { arch, cpus, platform, release, tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
+import { gunzipSync } from "node:zlib"
 import {
   chromium,
   firefox,
@@ -12,7 +13,11 @@ import {
   type Route,
 } from "playwright"
 import playwrightPkg from "playwright/package.json" with { type: "json" }
-import type { BrowserQualificationManifest } from "./family-browser-app.ts"
+import { StdlibTar } from "../packages/python/src/stdlib-tar.ts"
+import type {
+  BrowserBorrowedStdlibMember,
+  BrowserQualificationManifest,
+} from "./family-browser-app.ts"
 import { FamilyBrowserRoute } from "./family-browser-routes.ts"
 import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
@@ -86,6 +91,31 @@ async function bundleEntry(outdir: string, entry: string): Promise<Blob> {
   return js
 }
 
+const BORROWED_PYTHON_STDLIB_MEMBER = "Lib/this.py"
+
+function extractBorrowedPythonStdlibMember(
+  stdlibPath: string,
+  descriptor: NonNullable<VerifiedFamilyBundle["manifest"]["python"]>["descriptor"],
+): BrowserBorrowedStdlibMember {
+  const tarBytes = gunzipSync(readFileSync(stdlibPath), { maxOutputLength: descriptor.tarBytes })
+  const parser = new StdlibTar({
+    tarBytes: descriptor.tarBytes,
+    payloadFiles: descriptor.payloadCount,
+    payloadBytes: descriptor.payloadBytes,
+  })
+  parser.push(tarBytes)
+  const files = parser.finish()
+  const memberBytes = files.get(BORROWED_PYTHON_STDLIB_MEMBER)
+  assert.ok(
+    memberBytes && memberBytes.byteLength > 0,
+    `Python stdlib archive missing borrowed member ${BORROWED_PYTHON_STDLIB_MEMBER}`,
+  )
+  return {
+    path: `/${BORROWED_PYTHON_STDLIB_MEMBER}`,
+    contentBase64: Buffer.from(memberBytes).toString("base64"),
+  }
+}
+
 function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]): {
   readonly routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>
   readonly manifest: BrowserQualificationManifest
@@ -116,18 +146,24 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
       | {
           readonly url: string
           readonly descriptor: NonNullable<typeof bundle.manifest.python>["descriptor"]
+          readonly borrowedMember: BrowserBorrowedStdlibMember
         }
       | undefined
     if (bundle.manifest.python) {
       const stdlibName = bundle.manifest.python.stdlib
+      const stdlibPath = join(bundle.publicDir, stdlibName)
       const stdlibUrl = `/dist/${bundle.manifest.family}/${stdlibName}`
       routes.set(stdlibUrl, {
-        body: Bun.file(join(bundle.publicDir, stdlibName), { type: "application/gzip" }),
+        body: Bun.file(stdlibPath, { type: "application/gzip" }),
         contentType: "application/gzip",
       })
       pythonStdlib = {
         url: stdlibUrl,
         descriptor: bundle.manifest.python.descriptor,
+        borrowedMember: extractBorrowedPythonStdlibMember(
+          stdlibPath,
+          bundle.manifest.python.descriptor,
+        ),
       }
     }
     return {
@@ -187,6 +223,7 @@ export interface BrowserQualificationRunResult {
     readonly families: readonly string[]
     readonly completed: readonly string[]
     readonly fetchedPrograms: readonly string[]
+    readonly observedAssetFetches: readonly string[]
   }
 }
 

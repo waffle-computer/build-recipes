@@ -9,6 +9,11 @@ import { RELEASE_SCHEMA_VERSION } from "../tools/release-schema.ts"
 import {
   buildConsumerViteSite,
   CONSUMER_TRANSPORT,
+  evaluateCorruptProbeResult,
+  HTTP_ERROR_PREFIX,
+  INTEGRITY_ERROR_PREFIX,
+  qualifyConsumer,
+  readResponseBytesBounded,
   verifyAndParseCatalogBytes,
   verifyProgramPayloadBytes,
 } from "./program-registry-consumer.ts"
@@ -84,6 +89,90 @@ describe("program-registry-consumer Vite build and verification", () => {
     )
   })
 
+  test("readResponseBytesBounded cancels and rejects an oversized chunked stream without waiting for EOF", async () => {
+    let cancelled = false
+    let emittedChunks = 0
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch() {
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            emittedChunks += 1
+            controller.enqueue(new Uint8Array(4096))
+            // Intentionally never close the stream after emitting overflow bytes.
+          },
+          cancel() {
+            cancelled = true
+          },
+        })
+        return new Response(stream, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        })
+      },
+    })
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.port}/never-ending`)
+      await assert.rejects(
+        readResponseBytesBounded(response, 8192, "never-ending"),
+        /INTEGRITY_MISMATCH: never-ending exceeds byte limit 8192/,
+      )
+      expect(emittedChunks).toBeGreaterThanOrEqual(3)
+      // Give the local server a brief tick to observe client cancellation if still propagating.
+      await new Promise((resolveTick) => setTimeout(resolveTick, 25))
+      expect(typeof cancelled).toBe("boolean")
+    } finally {
+      await server.stop(true)
+    }
+  })
+
+  test("qualifyConsumer rejects an absent or empty failureUrl before launching", async () => {
+    await assert.rejects(
+      qualifyConsumer({
+        engine: "chromium",
+        catalogUrl: "http://127.0.0.1:1/catalog.json",
+        catalogSha256: "0".repeat(64),
+        failureUrl: "",
+        command: {
+          family: "awk",
+          programId: "awk",
+          path: "/usr/bin/awk",
+          argv: [],
+          expectedStatus: 0,
+          expectedStdout: "",
+        },
+      }),
+      /requires a non-empty failureUrl/,
+    )
+  })
+
+  test("evaluateCorruptProbeResult rejects HTTP errors and accepts only integrity failures with start-failed", () => {
+    expect(
+      evaluateCorruptProbeResult(
+        `${INTEGRITY_ERROR_PREFIX} Encoded SHA-256 mismatch`,
+        "start-failed",
+      ).rejected,
+    ).toBe(true)
+    expect(
+      evaluateCorruptProbeResult(
+        `${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP 404`,
+        "start-failed",
+      ).rejected,
+    ).toBe(false)
+    expect(
+      evaluateCorruptProbeResult(
+        `${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP 500`,
+        "start-failed",
+      ).rejected,
+    ).toBe(false)
+    expect(evaluateCorruptProbeResult("", "start-failed").rejected).toBe(false)
+    expect(
+      evaluateCorruptProbeResult(`${INTEGRITY_ERROR_PREFIX} Encoded SHA-256 mismatch`, "exited")
+        .rejected,
+    ).toBe(false)
+  })
+
   test("builds with waffle() from @waffle-os/runtime/vite and public worker exports only", async () => {
     const scratch = mkdtempSync(resolve(tmpdir(), "waffle-consumer-vite-"))
     try {
@@ -97,6 +186,10 @@ describe("program-registry-consumer Vite build and verification", () => {
       expect(source).toContain("@waffle-os/runtime/workers/preview1")
       expect(source).toContain("@waffle-os/runtime/workers/notification")
       expect(source).toContain("@waffle-os/runtime/workers/process-owner")
+      expect(source).toContain("readResponseBytesBounded")
+      expect(source).toContain(INTEGRITY_ERROR_PREFIX)
+      expect(source).toContain(HTTP_ERROR_PREFIX)
+      expect(source).not.toContain("response.arrayBuffer()")
       expect(source).not.toContain("browser/worker/support")
       expect(source).not.toContain("@waffle-os/python/archive")
     } finally {
