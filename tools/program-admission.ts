@@ -89,7 +89,7 @@ function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
 
-function assertCanonicalLogicalPath(relPath: string): void {
+export function assertCanonicalLogicalPath(relPath: string): void {
   assert.ok(
     relPath.length > 0 &&
       !relPath.startsWith("/") &&

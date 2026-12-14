@@ -101,6 +101,18 @@ function runWasm(args: readonly string[], cwd: string, stdin: string) {
   }
 }
 
+function writeFixtureFiles(
+  workDir: string,
+  files: Readonly<Record<string, string>> | undefined,
+): void {
+  if (!files) return
+  for (const [relPath, content] of Object.entries(files)) {
+    const full = join(workDir, relPath)
+    mkdirSync(resolve(full, ".."), { recursive: true })
+    writeFileSync(full, content)
+  }
+}
+
 function main(): void {
   assert.ok(existsSync(nativeGrep), `Build native grep first: ${nativeGrep}`)
   assert.ok(existsSync(wasmGrep), `Build Wasm grep first: ${wasmGrep}`)
@@ -112,11 +124,7 @@ function main(): void {
     for (const [index, fixture] of PARITY_CASES.entries()) {
       const workDir = join(scratch, `case-${index}`)
       mkdirSync(workDir, { recursive: true })
-      for (const [relPath, content] of Object.entries(fixture.files ?? {})) {
-        const full = join(workDir, relPath)
-        mkdirSync(resolve(full, ".."), { recursive: true })
-        writeFileSync(full, content)
-      }
+      writeFixtureFiles(workDir, fixture.files)
       const stdin = fixture.stdin ?? ""
       const nativeResult = runNative(fixture.args, workDir, stdin)
       const wasmResult = runWasm(fixture.args, workDir, stdin)

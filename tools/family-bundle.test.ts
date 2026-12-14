@@ -333,6 +333,18 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         }),
       ).toThrow(/waffleHostInterface/)
 
+      // Complete gate list with one failed result
+      const failedGate = cloneBundle(bundleDir, root, "failed-gate")
+      writeManifest(failedGate, {
+        ...manifest,
+        gates: manifest.gates.map((gate, idx) =>
+          idx === manifest.gates.length - 1 ? { ...gate, passed: false } : gate,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(failedGate, "grep")).toThrow(
+        /failing or missing gate/,
+      )
+
       // Incomplete gate list & partial-skip-build mode
       const incompleteGates = cloneBundle(bundleDir, root, "incomplete-gates")
       writeManifest(incompleteGates, {
@@ -367,7 +379,7 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
       })
       expect(() => verifyFamilyBundleDirectory(wrongTarget, "grep")).toThrow(/not allowed/)
 
-      // Non-canonical logicalPath (public bytes untouched)
+      // Non-canonical logicalPath (dot segment & embedded NUL, public bytes untouched)
       const badLogical = cloneBundle(bundleDir, root, "bad-logical")
       writeManifest(badLogical, {
         ...manifest,
@@ -375,7 +387,59 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
           idx === 0 ? { ...file, logicalPath: `./${file.logicalPath}` } : file,
         ),
       })
-      expect(() => verifyFamilyBundleDirectory(badLogical, "grep")).toThrow(/non-canonical segment/)
+      expect(() => verifyFamilyBundleDirectory(badLogical, "grep")).toThrow(
+        /Non-canonical logical artifact path/,
+      )
+
+      const nulLogical = cloneBundle(bundleDir, root, "nul-logical")
+      writeManifest(nulLogical, {
+        ...manifest,
+        publicFiles: manifest.publicFiles.map((file, idx) =>
+          idx === 0 ? { ...file, logicalPath: `${file.logicalPath}\0extra` } : file,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(nulLogical, "grep")).toThrow(
+        /Non-canonical logical artifact path/,
+      )
+
+      // Manifest-only symbols, install path, and argv0 drift (public bytes untouched)
+      const badSymbols = cloneBundle(bundleDir, root, "bad-symbols")
+      writeManifest(badSymbols, {
+        ...manifest,
+        programs: [{ ...manifest.programs[0]!, symbols: "grep-symbols.json" }],
+      })
+      expect(() => verifyFamilyBundleDirectory(badSymbols, "grep")).toThrow(
+        /Symbols record mismatch/,
+      )
+
+      const badInstallPath = cloneBundle(bundleDir, root, "bad-install-path")
+      writeManifest(badInstallPath, {
+        ...manifest,
+        programs: [{ ...manifest.programs[0]!, path: "/usr/bin/other-grep" }],
+      })
+      expect(() => verifyFamilyBundleDirectory(badInstallPath, "grep")).toThrow(
+        /path differs from checked-in inventory/,
+      )
+
+      const badArgv0 = cloneBundle(bundleDir, root, "bad-argv0")
+      writeManifest(badArgv0, {
+        ...manifest,
+        programs: [{ ...manifest.programs[0]!, argv0: "/bin/other-grep" }],
+      })
+      expect(() => verifyFamilyBundleDirectory(badArgv0, "grep")).toThrow(
+        /argv0 differs from checked-in inventory/,
+      )
+
+      // Missing checked-in inventory for an onboarded family must fail (never silently skip)
+      const emptyRepo = join(root, "missing-inventory-repo")
+      mkdirSync(join(emptyRepo, "packages", "grep"), { recursive: true })
+      cpSync(
+        join(REPO_ROOT, "packages", "grep", "sources.lock.json"),
+        join(emptyRepo, "packages", "grep", "sources.lock.json"),
+      )
+      expect(() => verifyFamilyBundleDirectory(bundleDir, "grep", { repoRoot: emptyRepo })).toThrow(
+        /Missing required checked-in inventory/,
+      )
 
       // Duplicate JSON key in manifest
       const dupKey = cloneBundle(bundleDir, root, "dup-key")
@@ -385,6 +449,32 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         rawManifest.replace('"runId": "9001",', '"runId": "9001", "runId": "9001",'),
       )
       expect(() => verifyFamilyBundleDirectory(dupKey, "grep")).toThrow(/Duplicate JSON key/)
+
+      // Stale SPDX closure digest mismatch
+      const staleSpdx = cloneBundle(bundleDir, root, "stale-spdx")
+      writeFileSync(
+        join(staleSpdx, "evidence", "spdx.json"),
+        '{"schema":"waffle-spdx-closure/1"}\n',
+      )
+      expect(() => verifyFamilyBundleDirectory(staleSpdx, "grep")).toThrow(/SPDX closure sha256/)
+
+      // Changed SPDX artifact hash even with recomputed closure digest
+      const driftedSpdxArtifact = cloneBundle(bundleDir, root, "drifted-spdx-artifact")
+      const spdxWithArtifacts = JSON.parse(
+        readFileSync(join(driftedSpdxArtifact, "evidence", "spdx.json"), "utf8"),
+      ) as {
+        readonly artifacts: { sha256: string }[]
+      }
+      spdxWithArtifacts.artifacts[0]!.sha256 = "0".repeat(64)
+      const driftedSpdxJson = `${JSON.stringify(spdxWithArtifacts, null, 2)}\n`
+      writeFileSync(join(driftedSpdxArtifact, "evidence", "spdx.json"), driftedSpdxJson)
+      writeManifest(driftedSpdxArtifact, {
+        ...manifest,
+        spdxSha256: sha256Hex(driftedSpdxJson),
+      })
+      expect(() => verifyFamilyBundleDirectory(driftedSpdxArtifact, "grep")).toThrow(
+        /SPDX sha256 mismatch/,
+      )
 
       // Removing all upstream components from SPDX even with updated spdxSha256
       const strippedUpstreams = cloneBundle(bundleDir, root, "stripped-upstreams")
@@ -426,6 +516,28 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         ),
       ).toEqual(["diff", "cmp"])
 
+      const swappedWasm = cloneBundle(diffutils.bundleDir, root, "swapped-wasm")
+      writeManifest(swappedWasm, {
+        ...diffutils.manifest,
+        programs: diffutils.manifest.programs.map((program) =>
+          program.id === "diff" ? { ...program, wasm: "cmp.wasm" } : program,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(swappedWasm, "diffutils")).toThrow(
+        /wasm reference mismatch/,
+      )
+
+      const swappedBrotli = cloneBundle(diffutils.bundleDir, root, "swapped-brotli")
+      writeManifest(swappedBrotli, {
+        ...diffutils.manifest,
+        programs: diffutils.manifest.programs.map((program) =>
+          program.id === "diff" ? { ...program, brotli: "cmp.wasm.br" } : program,
+        ),
+      })
+      expect(() => verifyFamilyBundleDirectory(swappedBrotli, "diffutils")).toThrow(
+        /brotli reference mismatch/,
+      )
+
       const swappedGzip = cloneBundle(diffutils.bundleDir, root, "swapped-gzip")
       writeManifest(swappedGzip, {
         ...diffutils.manifest,
@@ -456,7 +568,7 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         ),
       })
       expect(() => verifyFamilyBundleDirectory(dupAlias, "diffutils")).toThrow(
-        /aliases differ from checked-in inventory/,
+        /Duplicate install alias/,
       )
 
       // Safe bundle publishing refuses non-empty target directory and preserves pre-existing sentinel file

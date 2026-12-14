@@ -78,12 +78,18 @@ jobs:
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
 
+      - name: Provision pinned Binaryen optimizer
+        uses: ./.github/actions/program-optimizer
+
+      - name: Download pinned wasi-libc archives for tools tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun scripts/provision-wasi-libc.ts --download-all --archive-dir .waffle-cache/sdk/archives
+
       - name: Run quality checks
         run: bun run quality
 
       - name: Run tool, ABI, and SDK tests
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
         run: bun run test:tools
 
   rust-guests:

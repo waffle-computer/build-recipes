@@ -19,7 +19,11 @@ import {
   assertPositiveSafeInt,
   parseStrictJson,
 } from "./json-strict.ts"
-import { admitProgramArtifacts, type PreparedReceipt } from "./program-admission.ts"
+import {
+  admitProgramArtifacts,
+  assertCanonicalLogicalPath,
+  type PreparedReceipt,
+} from "./program-admission.ts"
 import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
@@ -138,22 +142,9 @@ function assertCanonicalAbsolutePath(value: string, label: string): void {
   assert.ok(value.startsWith("/"), `${label} must be an absolute path: ${value}`)
   assert.ok(!value.endsWith("/"), `${label} must not end with "/": ${value}`)
   assert.ok(!value.includes("\\"), `${label} must not contain backslashes: ${value}`)
+  assert.ok(!value.includes("\0"), `${label} must not contain NUL bytes: ${value}`)
   assert.ok(!value.includes("//"), `${label} must not contain empty path segments: ${value}`)
   const segments = value.slice(1).split("/")
-  for (const segment of segments) {
-    assert.ok(
-      segment.length > 0 && segment !== "." && segment !== "..",
-      `${label} contains non-canonical segment "${segment}": ${value}`,
-    )
-  }
-}
-
-function assertCanonicalLogicalPath(value: string, label: string): void {
-  assert.ok(!value.startsWith("/"), `${label} must be relative: ${value}`)
-  assert.ok(!value.endsWith("/"), `${label} must not end with "/": ${value}`)
-  assert.ok(!value.includes("\\"), `${label} must not contain backslashes: ${value}`)
-  assert.ok(!value.includes("//"), `${label} must not contain empty path segments: ${value}`)
-  const segments = value.split("/")
   for (const segment of segments) {
     assert.ok(
       segment.length > 0 && segment !== "." && segment !== "..",
@@ -217,7 +208,7 @@ function parsePublicFileRecord(value: unknown, index: number): FamilyBundlePubli
     obj.logicalPath,
     `manifest.publicFiles[${index}].logicalPath`,
   )
-  assertCanonicalLogicalPath(logicalPath, `manifest.publicFiles[${index}].logicalPath`)
+  assertCanonicalLogicalPath(logicalPath)
   return {
     logicalPath,
     filename: assertNonEmptyString(obj.filename, `manifest.publicFiles[${index}].filename`),
@@ -487,48 +478,59 @@ function verifyPublicFiles(
   return publicByName
 }
 
+function verifyUniqueInstallPaths(programs: readonly FamilyBundleProgramRecord[]): void {
+  const seenInstallPaths = new Set<string>()
+  for (const program of programs) {
+    assert.ok(
+      !seenInstallPaths.has(program.path),
+      `Duplicate install path across family: ${program.path}`,
+    )
+    seenInstallPaths.add(program.path)
+    for (const alias of program.aliases) {
+      assert.ok(!seenInstallPaths.has(alias), `Duplicate install alias across family: ${alias}`)
+      seenInstallPaths.add(alias)
+    }
+  }
+}
+
 function verifyProgramAgainstInventory(
   program: FamilyBundleProgramRecord,
   inventoryById: ReadonlyMap<string, PackageInventoryProgram>,
   allowedTargets: ReadonlySet<string>,
-  seenInstallPaths: Set<string>,
+  requireCheckedInInventory: boolean,
 ): void {
   assert.ok(
     allowedTargets.has(program.target),
     `Program ${program.id} target ${program.target} is not allowed for this family`,
   )
   const checkedIn = inventoryById.get(program.id)
-  if (checkedIn) {
-    assert.equal(
-      program.target,
-      checkedIn.target,
-      `Program ${program.id} target differs from checked-in inventory`,
-    )
-    assert.equal(
-      program.path,
-      checkedIn.path,
-      `Program ${program.id} path differs from checked-in inventory`,
-    )
-    assert.deepEqual(
-      program.aliases,
-      checkedIn.aliases,
-      `Program ${program.id} aliases differ from checked-in inventory`,
-    )
-    assert.equal(
-      program.argv0,
-      checkedIn.argv0,
-      `Program ${program.id} argv0 differs from checked-in inventory`,
+  if (requireCheckedInInventory) {
+    assert.ok(
+      checkedIn,
+      `Checked-in package-artifacts.json is missing program entry for "${program.id}"`,
     )
   }
-  assert.ok(
-    !seenInstallPaths.has(program.path),
-    `Duplicate install path across family: ${program.path}`,
+  if (!checkedIn) return
+  assert.equal(
+    program.target,
+    checkedIn.target,
+    `Program ${program.id} target differs from checked-in inventory`,
   )
-  seenInstallPaths.add(program.path)
-  for (const alias of program.aliases) {
-    assert.ok(!seenInstallPaths.has(alias), `Duplicate install alias across family: ${alias}`)
-    seenInstallPaths.add(alias)
-  }
+  assert.equal(
+    program.path,
+    checkedIn.path,
+    `Program ${program.id} path differs from checked-in inventory`,
+  )
+  assert.deepEqual(
+    program.aliases,
+    checkedIn.aliases,
+    `Program ${program.id} aliases differ from checked-in inventory`,
+  )
+  assert.equal(
+    program.argv0,
+    checkedIn.argv0,
+    `Program ${program.id} argv0 differs from checked-in inventory`,
+  )
 }
 
 function verifyProgramEntries(
@@ -547,17 +549,26 @@ function verifyProgramEntries(
   const expectedIds = Array.from(CANONICAL_PROGRAMS[manifest.family]).toSorted()
   assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)
 
+  verifyUniqueInstallPaths(manifest.programs)
+
+  const requireCheckedInInventory = isOnboardedFamily(manifest.family)
+  const inventoryPath = join(repoRoot, "packages", manifest.family, "package-artifacts.json")
   const inventoryById = new Map<string, PackageInventoryProgram>()
-  if (existsSync(join(repoRoot, "packages", manifest.family, "package-artifacts.json"))) {
+  if (requireCheckedInInventory) {
+    assert.ok(
+      existsSync(inventoryPath),
+      `Missing required checked-in inventory for onboarded family ${manifest.family}: ${inventoryPath}`,
+    )
+  }
+  if (existsSync(inventoryPath)) {
     const inventory = readFamilyInventory(repoRoot, manifest.family)
     for (const entry of inventory.programs) inventoryById.set(entry.id, entry)
   }
   const allowedTargets = new Set<string>(requiredTargetsForFamily(manifest.family))
-  const seenInstallPaths = new Set<string>()
   const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
 
   for (const program of manifest.programs) {
-    verifyProgramAgainstInventory(program, inventoryById, allowedTargets, seenInstallPaths)
+    verifyProgramAgainstInventory(program, inventoryById, allowedTargets, requireCheckedInInventory)
     const admittedEntry = admittedById.get(program.id)
     assert.ok(admittedEntry, `Missing admitted entry for ${program.id}`)
 

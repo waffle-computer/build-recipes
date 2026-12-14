@@ -1119,7 +1119,7 @@ function runDirectGrepWithFaultyStdin(
         argvBytes.reduce((sum, entry) => sum + entry.byteLength, 0),
         true,
       )
-      return 0
+      return WasiErrno.SUCCESS
     },
     args_get: (argvPtr: number, bufPtr: number) => {
       const { u8, dv } = view()
@@ -1129,7 +1129,7 @@ function runDirectGrepWithFaultyStdin(
         u8.set(entry, cursor)
         cursor += entry.byteLength
       }
-      return 0
+      return WasiErrno.SUCCESS
     },
     environ_sizes_get: (countPtr: number, bufSizePtr: number) => {
       const { dv } = view()
@@ -1139,7 +1139,7 @@ function runDirectGrepWithFaultyStdin(
         envBytes.reduce((sum, entry) => sum + entry.byteLength, 0),
         true,
       )
-      return 0
+      return WasiErrno.SUCCESS
     },
     environ_get: (envPtr: number, bufPtr: number) => {
       const { u8, dv } = view()
@@ -1149,7 +1149,7 @@ function runDirectGrepWithFaultyStdin(
         u8.set(entry, cursor)
         cursor += entry.byteLength
       }
-      return 0
+      return WasiErrno.SUCCESS
     },
     fd_prestat_get: () => WasiErrno.BADF,
     fd_prestat_dir_name: () => WasiErrno.BADF,
@@ -1248,18 +1248,17 @@ function runDirectGrepWithFaultyStdin(
 test("mid-stream stdin read failure reports error status 2 and preserves -q match precedence", () => {
   const bytes = readFileSync(new URL("../dist/grep.wasm", import.meta.url))
   const module = new WebAssembly.Module(bytes)
-  const EIO = 29
   const hitPayload = encoder.encode("hit\n".repeat(10_000))
   const missPayload = encoder.encode("miss\n".repeat(8_000))
 
-  const countResult = runDirectGrepWithFaultyStdin(module, ["-c", "hit"], hitPayload, EIO)
+  const countResult = runDirectGrepWithFaultyStdin(module, ["-c", "hit"], hitPayload, WasiErrno.IO)
   assert.equal(countResult.status, 2, `count stderr=${JSON.stringify(countResult.stderr)}`)
   assert.ok(
     countResult.stderr.includes("I/O error"),
     `expected I/O error diagnostic, got ${JSON.stringify(countResult.stderr)}`,
   )
 
-  const quietResult = runDirectGrepWithFaultyStdin(module, ["-q", "hit"], hitPayload, EIO)
+  const quietResult = runDirectGrepWithFaultyStdin(module, ["-q", "hit"], hitPayload, WasiErrno.IO)
   assert.equal(quietResult.status, 0)
   assert.equal(quietResult.stdout, "")
   assert.equal(quietResult.stderr, "")
@@ -1268,13 +1267,18 @@ test("mid-stream stdin read failure reports error status 2 and preserves -q matc
     module,
     ["-L", "hit"],
     hitPayload,
-    EIO,
+    WasiErrno.IO,
   )
   assert.equal(filesWithoutMatchMatched.status, 0)
   assert.equal(filesWithoutMatchMatched.stdout, "")
   assert.equal(filesWithoutMatchMatched.stderr, "")
 
-  const filesWithoutMatch = runDirectGrepWithFaultyStdin(module, ["-L", "hit"], missPayload, EIO)
+  const filesWithoutMatch = runDirectGrepWithFaultyStdin(
+    module,
+    ["-L", "hit"],
+    missPayload,
+    WasiErrno.IO,
+  )
   assert.equal(filesWithoutMatch.status, 2, `-L stderr=${JSON.stringify(filesWithoutMatch.stderr)}`)
   assert.equal(filesWithoutMatch.stdout, "")
   assert.ok(
