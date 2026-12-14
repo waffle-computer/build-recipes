@@ -1,0 +1,5 @@
+{
+  "name": "waffle-program-support",
+  "private": true,
+  "description": "Neutral Rust support for cooperative Waffle guests."
+}

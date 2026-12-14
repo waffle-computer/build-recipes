@@ -73,15 +73,60 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
 
+      - name: Verify SDK lock and provision Wafflify CLI
+        uses: ./.github/actions/program-sdk
+
       - name: Run quality checks
         run: bun run quality
 
-      - name: Run tool and schema tests
+      - name: Run tool, ABI, and SDK tests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun run test:tools
+
+  rust-guests:
+    name: Rust guest (${{ matrix.guest }})
+    needs: [plan]
+    if: needs.plan.outputs.has_rust_guests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.rust_guests) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup Rust toolchain and cache
+        uses: ./.github/actions/rust-build-cache
+        with:
+          cache-key-suffix: guest-${{ matrix.guest }}
+
+      - name: Test program-support (native and WASI preopen)
+        if: matrix.guest == 'program-support'
+        run: |
+          set -euo pipefail
+          bash scripts/with-build-cache.sh cargo test --locked -p waffle-program-support
+          CARGO_TARGET_WASM32_WASIP1_RUNNER="node ${{ github.workspace }}/scripts/program-support-wasi-runner.ts" \
+            RUSTFLAGS="-C link-arg=--max-memory=268435456 -C link-arg=--demangle" \
+            bash scripts/with-build-cache.sh cargo test --locked --release -p waffle-program-support --features cooperative-wasi --target wasm32-wasip1 --test wasi_root_preopen
+
+      - name: Test process-consumer (native)
+        if: matrix.guest == 'process-consumer'
+        run: bash scripts/with-build-cache.sh cargo test --locked -p waffle-process-consumer
 
   gate:
     name: Complete CI gate
-    needs: [plan, tools]
+    needs: [plan, tools, rust-guests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -91,21 +136,28 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           HAS_TOOLS: ${{ needs.plan.outputs.has_tools }}
           TOOLS_RESULT: ${{ needs.tools.result }}
+          HAS_RUST_GUESTS: ${{ needs.plan.outputs.has_rust_guests }}
+          RUST_GUESTS_RESULT: ${{ needs.rust-guests.result }}
         run: |
           set -euo pipefail
           if [[ "$PLAN_RESULT" != "success" ]]; then
             echo "Plan job did not succeed: $PLAN_RESULT" >&2
             exit 1
           fi
-          if [[ "$HAS_TOOLS" != "true" && "$HAS_TOOLS" != "false" ]]; then
-            echo "Invalid has_tools plan output: $HAS_TOOLS" >&2
-            exit 1
-          fi
-          if [[ "$HAS_TOOLS" == "true" && "$TOOLS_RESULT" != "success" ]]; then
-            echo "Tools job did not succeed: $TOOLS_RESULT" >&2
-            exit 1
-          fi
-          if [[ "$HAS_TOOLS" == "false" && "$TOOLS_RESULT" != "skipped" ]]; then
-            echo "Tools job had unexpected result when skipped: $TOOLS_RESULT" >&2
-            exit 1
-          fi
+          check_job() {
+            local label=$1 expected=$2 actual=$3
+            if [[ "$expected" != "true" && "$expected" != "false" ]]; then
+              echo "Invalid plan flag for $label: $expected" >&2
+              exit 1
+            fi
+            if [[ "$expected" == "true" && "$actual" != "success" ]]; then
+              echo "$label did not succeed: $actual" >&2
+              exit 1
+            fi
+            if [[ "$expected" == "false" && "$actual" != "skipped" ]]; then
+              echo "$label had unexpected result when skipped: $actual" >&2
+              exit 1
+            fi
+          }
+          check_job "tools" "$HAS_TOOLS" "$TOOLS_RESULT"
+          check_job "rust-guests" "$HAS_RUST_GUESTS" "$RUST_GUESTS_RESULT"

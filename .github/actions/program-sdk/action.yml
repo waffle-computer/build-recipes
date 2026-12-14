@@ -1,0 +1,21 @@
+name: Verify pinned Waffle SDK and provision Wafflify CLI
+description: Verify waffle-sdk.lock.json against installed @waffle-os/runtime and provision the pinned wafflify CLI binary
+inputs:
+  cache-dir:
+    description: Local directory for digest-checked SDK downloads
+    required: false
+    default: .waffle-cache/sdk
+runs:
+  using: composite
+  steps:
+    - name: Restore digest-checked SDK download cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ inputs.cache-dir }}
+        key: waffle-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('waffle-sdk.lock.json') }}
+
+    - name: Verify installed SDK lock and extract pinned Wafflify CLI
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: bun scripts/resolve-wafflify-cli.ts --cache-dir "${{ inputs.cache-dir }}" --github-env "$GITHUB_ENV"

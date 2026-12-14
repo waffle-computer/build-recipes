@@ -32,6 +32,8 @@ describe("CI workflow security and gate invariants", () => {
   test("pins every external GitHub Action by full 40-char commit SHA", () => {
     assertAllActionsPinned(".github/workflows/ci.yml")
     assertAllActionsPinned(".github/actions/setup-tools/action.yml")
+    assertAllActionsPinned(".github/actions/program-sdk/action.yml")
+    assertAllActionsPinned(".github/actions/rust-build-cache/action.yml")
   })
 
   test("enforces read-only permissions, no persisted credentials, and safe gate evaluation", () => {
