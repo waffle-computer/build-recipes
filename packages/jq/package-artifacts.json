@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/jq.wasm",
+    "dist/jq-program.json",
+    "dist/jq.wasm.gz",
+    "dist/jq.wasm.br",
+    "dist/jq.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "jq",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/jq",
+      "aliases": ["/bin/jq"]
+    }
+  ]
+}

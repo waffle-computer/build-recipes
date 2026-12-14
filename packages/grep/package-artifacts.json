@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/grep.wasm",
+    "dist/grep-program.json",
+    "dist/grep.wasm.gz",
+    "dist/grep.wasm.br",
+    "dist/grep.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "grep",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/grep",
+      "aliases": ["/bin/grep"]
+    }
+  ]
+}

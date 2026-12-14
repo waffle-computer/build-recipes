@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type {
   ProgramPreparation,
@@ -332,5 +332,38 @@ export async function verifyWafflifyBinaryAbi(
   return {
     abi_revision: record.abi_revision,
     fork_profile: record.fork_profile,
+  }
+}
+
+const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "..")
+
+export function defaultSdkCacheDir(
+  repoRoot = DEFAULT_REPO_ROOT,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return env.WAFFLE_SDK_CACHE_DIR ?? join(repoRoot, ".waffle-cache", "sdk")
+}
+
+export async function withPinnedWafflifyPreparation<T>(
+  run: (prepare: ProgramPreparation) => T | Promise<T>,
+  options: {
+    readonly repoRoot?: string
+    readonly cacheDir?: string
+    readonly env?: NodeJS.ProcessEnv
+  } = {},
+): Promise<T> {
+  const repoRoot = options.repoRoot ?? DEFAULT_REPO_ROOT
+  const env = options.env ?? process.env
+  const cacheDir = options.cacheDir ?? defaultSdkCacheDir(repoRoot, env)
+  const lock = readCommittedSdkLock(repoRoot)
+  const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir })
+  const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir, env })
+  try {
+    const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+      expectedBinarySha256: resolved.binarySha256,
+    })
+    return await run(prepare)
+  } finally {
+    resolved.dispose()
   }
 }

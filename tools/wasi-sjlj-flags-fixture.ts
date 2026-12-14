@@ -9,6 +9,10 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 
+/**
+ * The exnref setjmp/longjmp flags every C and Rust WASI producer must pass, written out
+ * independently of the shared recipe so that dropping one from the recipe fails its tests.
+ */
 export const expectedSjljCompileFlags = [
   "-mllvm",
   "-wasm-enable-sjlj",
@@ -22,6 +26,7 @@ export const expectedSjljLinkFlags = [
   "-lsetjmp",
 ] as const
 
+/** Clang alone owns the driver option. Cargo shares only the SjLj options. */
 export const expectedCLinkFlags = Array.from<string>(expectedSjljLinkFlags).concat("--no-wasm-opt")
 
 export function writeFixtureSdk(sdk: string): void {
@@ -35,6 +40,10 @@ export interface ReceiptedWasiRecipeOptions {
   readonly extraLibraries?: readonly string[]
 }
 
+/**
+ * Temporary wasi-sdk 34.0 + pre-receipted patched sysroot so producer route tests exercise
+ * the real `wasiBuildConfiguration` and `wasiBuildEnvironment` without building wasi-libc.
+ */
 export function createReceiptedWasiRecipe(options: ReceiptedWasiRecipeOptions = {}) {
   const configured = process.env.RUNNER_TEMP ?? tmpdir()
   const scratchParent = existsSync(configured) ? configured : tmpdir()
@@ -58,8 +67,8 @@ export function createReceiptedWasiRecipe(options: ReceiptedWasiRecipeOptions = 
   writeFileSync(outputsManifest, `${wasiSysrootOutputs(wasiTarget).join("\n")}\n`)
   const libDir = resolve(config.sysroot, "lib", wasiTarget)
   mkdirSync(libDir, { recursive: true })
-  for (const libraryName of options.extraLibraries ?? []) {
-    writeFileSync(resolve(libDir, libraryName), `fixture ${libraryName}`)
+  for (const name of options.extraLibraries ?? []) {
+    writeFileSync(resolve(libDir, name), `fixture ${name}`)
   }
   writeFileSync(resolve(config.directory, "recipe.sha256"), config.identity)
   return {
@@ -67,7 +76,7 @@ export function createReceiptedWasiRecipe(options: ReceiptedWasiRecipeOptions = 
     sdk,
     recipe,
     config,
-    cleanup(): void {
+    cleanup() {
       rmSync(root, { recursive: true, force: true })
     },
   }

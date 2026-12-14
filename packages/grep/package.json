@@ -1,0 +1,24 @@
+{
+  "name": "@waffle-os/grep",
+  "version": "0.0.0",
+  "private": true,
+  "description": "FreeBSD grep (BSD-2-Clause) as a WASI program for Waffle runtimes.",
+  "license": "MIT AND BSD-2-Clause",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/grep"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-grep.ts",
+    "build:native": "node scripts/build-grep.ts --native",
+    "test": "bun test tests/grep-wasi.test.ts",
+    "test:wasi": "bun test tests/grep-wasi.test.ts",
+    "test:build-route": "node --test scripts/test-build-route.ts",
+    "typecheck": "tsc -p .",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices"
+  },
+  "waffleHostInterface": 8
+}

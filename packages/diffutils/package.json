@@ -1,0 +1,24 @@
+{
+  "name": "@waffle-os/diffutils",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GNU diff and cmp WASI programs for Waffle runtimes.",
+  "license": "MIT AND GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/diffutils"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-diffutils.ts",
+    "test": "node scripts/test-diffutils.ts",
+    "native-oracle": "node scripts/build-native-oracle.ts",
+    "test:wasi": "bun test tests/diffutils-wasi.test.ts",
+    "test:source": "node --test scripts/gnu-source.test.ts tests/command-deadline.test.ts",
+    "typecheck": "tsc -p .",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build"
+  },
+  "waffleHostInterface": 8
+}

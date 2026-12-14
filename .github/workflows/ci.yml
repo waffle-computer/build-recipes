@@ -16,6 +16,7 @@ concurrency:
 env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.14.0"
+  WASI_SDK_SHA256: "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
 
 jobs:
   plan:
@@ -24,6 +25,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       families: ${{ steps.plan.outputs.families }}
+      families_csv: ${{ steps.plan.outputs.families_csv }}
       rust_guests: ${{ steps.plan.outputs.rust_guests }}
       tools: ${{ steps.plan.outputs.tools }}
       browser: ${{ steps.plan.outputs.browser }}
@@ -127,9 +129,98 @@ jobs:
           bash scripts/with-build-cache.sh cargo test --locked -p waffle-process-consumer
           bash scripts/with-build-cache.sh cargo check --locked -p waffle-process-consumer --target wasm32-wasip1
 
+  build-family:
+    name: Family (${{ matrix.family }})
+    needs: [plan]
+    if: needs.plan.outputs.has_families == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.plan.outputs.families) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Build, qualify, and upload family bundle
+        uses: ./.github/actions/build-family
+        with:
+          family: ${{ matrix.family }}
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+          wasi-sdk-sha256: ${{ env.WASI_SDK_SHA256 }}
+          source-sha: ${{ github.sha }}
+
+  browser:
+    name: Browser (${{ matrix.engine }})
+    needs: [plan, build-family]
+    if: needs.plan.outputs.has_browser == 'true'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.browser) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Playwright browser
+        uses: ./.github/actions/playwright-browsers
+        with:
+          browsers: ${{ matrix.engine }}
+
+      - name: Download verified run-attempt family bundles
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          FAMILIES_CSV: ${{ needs.plan.outputs.families_csv }}
+        run: |
+          set -euo pipefail
+          bun scripts/download-family-bundles.ts \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --sha "$GITHUB_SHA" \
+            --families "$FAMILIES_CSV" \
+            --dest "$RUNNER_TEMP/family-bundles"
+
+      - name: Qualify admitted raw bundles in browser
+        env:
+          ENGINE: ${{ matrix.engine }}
+          FAMILIES_CSV: ${{ needs.plan.outputs.families_csv }}
+        run: |
+          set -euo pipefail
+          bun scripts/qualify-browser.ts \
+            --engine "$ENGINE" \
+            --bundles-dir "$RUNNER_TEMP/family-bundles" \
+            --families "$FAMILIES_CSV" \
+            --output "$RUNNER_TEMP/browser-$ENGINE.json"
+
+      - name: Upload browser qualification receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-${{ matrix.engine }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-${{ matrix.engine }}.json
+          if-no-files-found: error
+          retention-days: 7
+
   gate:
     name: Complete CI gate
-    needs: [plan, tools, rust-guests]
+    needs: [plan, tools, rust-guests, build-family, browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -141,6 +232,10 @@ jobs:
           TOOLS_RESULT: ${{ needs.tools.result }}
           HAS_RUST_GUESTS: ${{ needs.plan.outputs.has_rust_guests }}
           RUST_GUESTS_RESULT: ${{ needs.rust-guests.result }}
+          HAS_FAMILIES: ${{ needs.plan.outputs.has_families }}
+          BUILD_FAMILY_RESULT: ${{ needs.build-family.result }}
+          HAS_BROWSER: ${{ needs.plan.outputs.has_browser }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
         run: |
           set -euo pipefail
           if [[ "$PLAN_RESULT" != "success" ]]; then
@@ -164,3 +259,5 @@ jobs:
           }
           check_job "tools" "$HAS_TOOLS" "$TOOLS_RESULT"
           check_job "rust-guests" "$HAS_RUST_GUESTS" "$RUST_GUESTS_RESULT"
+          check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"
+          check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"

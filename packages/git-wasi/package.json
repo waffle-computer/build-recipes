@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/git-wasi",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unmodified upstream Git 2.56.0 (NO_PTHREADS) built against Waffle's WASI fork-to-exec profile.",
+  "license": "GPL-2.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/git-wasi"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-git-wasi.ts",
+    "build:native": "node scripts/build-git-wasi.ts --native",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test --parallel=2 tests/git-foreground-wasi.test.ts tests/git-local-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}

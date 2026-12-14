@@ -1,5 +1,5 @@
 name: Playwright browsers
-description: Install Playwright browsers and the Ubuntu packages they need, tolerating archive publication skew.
+description: Install Playwright browsers and required Ubuntu packages, tolerating archive publication skew.
 inputs:
   browsers:
     description: Space-separated Playwright browser names.
