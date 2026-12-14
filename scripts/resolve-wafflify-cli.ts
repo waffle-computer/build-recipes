@@ -1,17 +1,20 @@
 import {
   appendFileSync,
-  existsSync,
+  chmodSync,
   mkdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { assertNoSymlinkPath, readCommittedSdkLock, sha256Hex } from "../tools/runtime-bootstrap.ts"
 import {
-  readCommittedSdkLock,
   resolvePinnedWafflifyCli,
-  verifyInstalledSdkAgainstLock,
+  verifyAndLoadInstalledSdk,
   verifyWafflifyBinaryAbi,
 } from "../tools/wafflify-cli.ts"
 
@@ -22,27 +25,60 @@ function flagValue(argv: readonly string[], flag: string): string | undefined {
   return index === -1 ? undefined : argv[index + 1]
 }
 
-async function runCli(argv: readonly string[]): Promise<void> {
-  const lock = readCommittedSdkLock(REPO_ROOT)
-  verifyInstalledSdkAgainstLock(REPO_ROOT, lock)
-  const cacheDir = flagValue(argv, "--cache-dir") ?? join(REPO_ROOT, ".waffle-cache", "sdk")
-  const outDir = flagValue(argv, "--out-dir") ?? join(cacheDir, "bin", lock.wafflify.sha256)
-  const githubEnv = flagValue(argv, "--github-env")
-  const resolved = await resolvePinnedWafflifyCli(lock, { cacheDir })
+export async function provisionVerifiedWafflify(options: {
+  readonly repoRoot?: string
+  readonly cacheDir: string
+  readonly outDir: string
+  readonly githubEnv?: string
+}): Promise<{
+  readonly executablePath: string
+  readonly binarySha256: string
+  readonly abi: { readonly abi_revision: number; readonly fork_profile: string }
+}> {
+  const repoRoot = options.repoRoot ?? REPO_ROOT
+  const lock = readCommittedSdkLock(repoRoot)
+  const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir: options.cacheDir })
+  const resolved = await resolvePinnedWafflifyCli(lock, { cacheDir: options.cacheDir }, sdk.tooling)
   try {
-    mkdirSync(outDir, { recursive: true })
-    const destination = join(outDir, "wafflify")
-    if (!existsSync(destination)) {
-      writeFileSync(destination, readFileSync(resolved.executablePath), { mode: 0o755 })
+    assertNoSymlinkPath(options.outDir)
+    mkdirSync(options.outDir, { recursive: true })
+    const destination = join(options.outDir, "wafflify")
+    assertNoSymlinkPath(destination, options.outDir)
+    const verifiedBytes = readFileSync(resolved.executablePath)
+    const tempPath = join(
+      options.outDir,
+      `.wafflify.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`,
+    )
+    try {
+      writeFileSync(tempPath, verifiedBytes, { flag: "wx", mode: 0o755 })
+      chmodSync(tempPath, 0o755)
+      renameSync(tempPath, destination)
+    } catch (error) {
+      rmSync(tempPath, { force: true })
+      throw error
     }
-    const abi = verifyWafflifyBinaryAbi(destination)
-    if (githubEnv) {
-      appendFileSync(githubEnv, `WAFFLIFY_CLI=${destination}\n`, "utf8")
+    const actualSha = sha256Hex(readFileSync(destination))
+    if (actualSha !== resolved.binarySha256) {
+      throw new Error(`Exported wafflify digest ${actualSha} !== verified ${resolved.binarySha256}`)
     }
-    process.stdout.write(`${JSON.stringify({ executablePath: destination, abi })}\n`)
+    const abi = await verifyWafflifyBinaryAbi(destination)
+    if (options.githubEnv) {
+      appendFileSync(options.githubEnv, `WAFFLIFY_CLI=${destination}\n`, "utf8")
+    }
+    return { executablePath: destination, binarySha256: resolved.binarySha256, abi }
   } finally {
     resolved.dispose()
   }
+}
+
+async function runCli(argv: readonly string[]): Promise<void> {
+  const cacheDir = flagValue(argv, "--cache-dir") ?? join(REPO_ROOT, ".waffle-cache", "sdk")
+  const outDir =
+    flagValue(argv, "--out-dir") ??
+    join(tmpdir(), `waffle-wafflify-bin-${process.pid}-${Date.now()}`)
+  const githubEnv = flagValue(argv, "--github-env")
+  const result = await provisionVerifiedWafflify({ cacheDir, outDir, githubEnv })
+  process.stdout.write(`${JSON.stringify(result)}\n`)
 }
 
 const isEntrypoint =

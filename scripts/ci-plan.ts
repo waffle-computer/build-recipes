@@ -11,7 +11,7 @@ import {
 } from "../tools/release-schema.ts"
 
 export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = []
-export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = ["program-support", "process-consumer"]
+export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = GUEST_CRATES
 
 export const CI_EVENTS = {
   pullRequest: "pull_request",

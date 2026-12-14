@@ -120,9 +120,12 @@ jobs:
             RUSTFLAGS="-C link-arg=--max-memory=268435456 -C link-arg=--demangle" \
             bash scripts/with-build-cache.sh cargo test --locked --release -p waffle-program-support --features cooperative-wasi --target wasm32-wasip1 --test wasi_root_preopen
 
-      - name: Test process-consumer (native)
+      - name: Test process-consumer (native and WASI compilation)
         if: matrix.guest == 'process-consumer'
-        run: bash scripts/with-build-cache.sh cargo test --locked -p waffle-process-consumer
+        run: |
+          set -euo pipefail
+          bash scripts/with-build-cache.sh cargo test --locked -p waffle-process-consumer
+          bash scripts/with-build-cache.sh cargo check --locked -p waffle-process-consumer --target wasm32-wasip1
 
   gate:
     name: Complete CI gate
