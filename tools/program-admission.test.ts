@@ -1,0 +1,700 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { gunzipSync, gzipSync } from "node:zlib"
+import { admitProgramArtifacts } from "./program-admission.ts"
+import { wasiLibcNotices } from "./program-notices.ts"
+import { PYTHON_CANONICAL_ARGV0, PYTHON_PRODUCER_SCHEMA } from "./python-descriptor.ts"
+import {
+  PYTHON_CONTRACT,
+  validateReleaseCatalog,
+  type PythonStdlibDescriptor,
+} from "./release-schema.ts"
+import {
+  readCacheFileSafe,
+  readCommittedSdkLock,
+  sha256Hex,
+  writeCacheFileAtomic,
+} from "./runtime-bootstrap.ts"
+import {
+  createPinnedWafflifyPreparation,
+  resolvePinnedWafflifyCli,
+  verifyAndLoadInstalledSdk,
+} from "./wafflify-cli.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
+const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
+
+function encodeU32(value: number): number[] {
+  const bytes: number[] = []
+  let current = value >>> 0
+  do {
+    let byte = current & 0x7f
+    current >>>= 7
+    if (current !== 0) byte |= 0x80
+    bytes.push(byte)
+  } while (current !== 0)
+  return bytes
+}
+
+function encodeName(text: string): number[] {
+  const raw = Array.from(Buffer.from(text, "utf8"))
+  return encodeU32(raw.length).concat(raw)
+}
+
+function wasmSection(id: number, payload: readonly number[]): number[] {
+  return [id].concat(encodeU32(payload.length), payload)
+}
+
+function wasmBody(instructions: readonly number[]): number[] {
+  const body = [0x00].concat(instructions, [0x0b])
+  return encodeU32(body.length).concat(body)
+}
+
+function minimalWasiClockGuest(): Uint8Array {
+  return new Uint8Array([
+    0x00,
+    0x61,
+    0x73,
+    0x6d,
+    0x01,
+    0x00,
+    0x00,
+    0x00,
+    ...wasmSection(1, [0x02, 0x60, 0x03, 0x7f, 0x7e, 0x7f, 0x01, 0x7f, 0x60, 0x00, 0x00]),
+    ...wasmSection(
+      2,
+      [0x01].concat(
+        encodeName("wasi_snapshot_preview1"),
+        encodeName("clock_time_get"),
+        [0x00, 0x00],
+      ),
+    ),
+    ...wasmSection(3, [0x01, 0x01]),
+    ...wasmSection(5, [0x01, 0x01, 0x01].concat(encodeU32(4096))),
+    ...wasmSection(
+      7,
+      [0x02].concat(encodeName("memory"), [0x02, 0x00], encodeName("_start"), [0x00, 0x01]),
+    ),
+    ...wasmSection(
+      10,
+      [0x01].concat(wasmBody([0x41, 0x00, 0x42, 0x00, 0x41, 0x00, 0x10, 0x00, 0x1a])),
+    ),
+  ])
+}
+
+function appendFunctionNameSection(
+  wasmBytes: Uint8Array,
+  funcIndex: number,
+  funcName: string,
+): Uint8Array {
+  const entry = encodeU32(funcIndex).concat(encodeName(funcName))
+  const subsectionBody = encodeU32(1).concat(entry)
+  const subsection = [0x01].concat(encodeU32(subsectionBody.length), subsectionBody)
+  const section = wasmSection(0, encodeName("name").concat(subsection))
+  return Buffer.concat([Buffer.from(wasmBytes), Buffer.from(section)])
+}
+
+function minimalWasiClockGuestWithNames(): Uint8Array {
+  return appendFunctionNameSection(minimalWasiClockGuest(), 1, "_start")
+}
+
+async function resolvePinnedOptimizer(
+  sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
+  scratchDir: string,
+): Promise<string> {
+  const expectedSha = sdk.tooling.programOptimizer.linuxX64Sha256
+  const candidates = [
+    process.env.WASM_OPT,
+    "/work/cache/binaryen-version_133/binaryen-version_133/bin/wasm-opt",
+  ]
+  for (const candidate of candidates) {
+    if (!candidate || !existsSync(candidate)) continue
+    if (sha256Hex(readFileSync(candidate)) === expectedSha) return candidate
+  }
+  const archiveName = sdk.tooling.programOptimizer.archive
+  const archiveSha = sdk.tooling.programOptimizer.archiveSha256
+  const archiveDir = join(SDK_CACHE_DIR, "archives")
+  const cachedPath = join(archiveDir, `${archiveSha}-${archiveName}`)
+  let archiveBytes = readCacheFileSafe(cachedPath)
+  if (!archiveBytes) {
+    const url = `https://github.com/WebAssembly/binaryen/releases/download/version_133/${archiveName}`
+    const response = await sdk.tooling.releaseDownload(url, { expectedSha256: archiveSha })
+    if (!response.ok) throw new Error(`Failed to download ${url}: HTTP ${response.status}`)
+    archiveBytes = new Uint8Array(await response.arrayBuffer())
+    writeCacheFileAtomic(archiveDir, `${archiveSha}-${archiveName}`, archiveBytes)
+  }
+  const archiveFile = join(scratchDir, archiveName)
+  writeFileSync(archiveFile, archiveBytes)
+  execFileSync("tar", ["-xzf", archiveFile, "-C", scratchDir, "binaryen-version_133/bin/wasm-opt"])
+  return join(scratchDir, "binaryen-version_133", "bin", "wasm-opt")
+}
+
+function buildPythonProducerBytes(
+  rawWasmBytes: Uint8Array,
+  stdlibTarGz: Buffer,
+  overrides: Partial<PythonStdlibDescriptor> = {},
+): Buffer {
+  const revision = "a".repeat(40)
+  const tarSize = overrides.tarBytes ?? gunzipSync(stdlibTarGz).byteLength
+  const descriptor: PythonStdlibDescriptor = {
+    revision,
+    argv0: PYTHON_CANONICAL_ARGV0,
+    compressedBytes: stdlibTarGz.byteLength,
+    compressedSha256: createHash("sha256").update(stdlibTarGz).digest("hex"),
+    tarBytes: tarSize,
+    payloadCount: overrides.payloadCount ?? 2,
+    payloadBytes: overrides.payloadBytes ?? 14,
+    ...overrides,
+  }
+  return Buffer.from(
+    JSON.stringify({
+      schema: PYTHON_PRODUCER_SCHEMA,
+      revision,
+      argv0: PYTHON_CANONICAL_ARGV0,
+      interpreterBytes: rawWasmBytes.byteLength,
+      assets: {
+        "python.wasm": createHash("sha256").update(rawWasmBytes).digest("hex"),
+      },
+      stdlib: descriptor,
+    }),
+  )
+}
+
+function assertPythonAdmissionCases(
+  sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
+  nativePrep: ReturnType<typeof createPinnedWafflifyPreparation>,
+  optimizerExecutable: string,
+  scratch: string,
+): void {
+  const pyDir = join(scratch, "python")
+  const pyAssets = join(pyDir, "assets")
+  mkdirSync(pyAssets, { recursive: true })
+  const rawPyPath = join(scratch, "python-raw.wasm")
+  const rawPyBytes = minimalWasiClockGuest()
+  writeFileSync(rawPyPath, rawPyBytes)
+
+  const stdlibTarGz = sdk.tooling.createDeterministicTarGz([
+    { path: "lib/python3.13/os.py", bytes: Buffer.from("print(1)\n"), mode: 0o644 },
+    { path: "lib/python3.13/sys.py", bytes: Buffer.from("x = 2"), mode: 0o644 },
+  ])
+  const validProducer = buildPythonProducerBytes(rawPyBytes, stdlibTarGz)
+  const producerFile = join(pyAssets, PYTHON_CONTRACT.producerFilename)
+  writeFileSync(join(pyAssets, PYTHON_CONTRACT.stdlibFilename), stdlibTarGz)
+  writeFileSync(producerFile, validProducer)
+  writeFileSync(join(pyAssets, "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices())
+  sdk.tooling.stageProgram(
+    rawPyPath,
+    join(pyAssets, "python.wasm"),
+    { profile: sdk.tooling.VerificationMode.None },
+    producerFile,
+    { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+  )
+
+  const pyFiles = [
+    "assets/python.wasm",
+    "assets/python-program.json",
+    "assets/python-build.json",
+    "assets/python-stdlib.tgz",
+    "assets/THIRD_PARTY_NOTICES.txt",
+  ]
+  const admitted = admitProgramArtifacts(pyDir, {
+    family: "python",
+    files: pyFiles,
+    requireCompanions: true,
+    requireWasiLibcNotice: true,
+  })
+  expect(admitted.pythonDescriptor?.payloadCount).toBe(2)
+  expect(admitted.pythonDescriptor?.payloadBytes).toBe(14)
+
+  // Round-trip pythonDescriptor through release-schema.ts (verifies identical field names).
+  const descriptor = admitted.pythonDescriptor!
+  expect(descriptor.revision).toBe("a".repeat(40))
+  expect(() =>
+    validateReleaseCatalog({
+      schema: "waffle-program-release/4",
+      operation: "dry-run",
+      tag: "programs-v0.0.32",
+      version: "0.0.32",
+      sourceCommit: "b".repeat(40),
+      dirty: false,
+      tagState: "clean-annotated",
+      assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.32/",
+      runtime: {
+        name: "@waffle-os/runtime",
+        version: "0.0.181",
+        url: "https://registry.npmjs.org/@waffle-os/runtime/-/runtime-0.0.181.tgz",
+        bytes: 100,
+        sha256: "c".repeat(64),
+        waffleHostInterface: 8,
+        commit: "d".repeat(40),
+      },
+      wafflify: {
+        target: "x86_64-unknown-linux-musl",
+        tag: "@waffle-os/relay@0.0.181",
+        archive: {
+          filename: "wafflify-x86_64-unknown-linux-musl.tar.gz",
+          bytes: 100,
+          sha256: "e".repeat(64),
+          mediaType: "application/gzip",
+        },
+        revision: 5,
+        interruptRevision: 43,
+      },
+      licenseGate: {
+        passed: true,
+        baseClosurePermissive: true,
+        copyleftOptInFamilies: ["diffutils", "git-wasi"],
+        families: [{ family: "python", category: "permissive", expression: "PSF-2.0" }],
+      },
+      baseFamilies: ["coreutils", "findutils", "grep", "ripgrep", "sed"],
+      families: [
+        {
+          name: "python",
+          sourceDirectory: "packages/python",
+          sourceTree: "f".repeat(40),
+          waffleHostInterface: 8,
+          programs: [
+            {
+              id: "python",
+              target: "wasm32-wasip1",
+              path: "/usr/bin/python",
+              aliases: ["/usr/bin/python3", "/bin/python3"],
+              argv0: PYTHON_CANONICAL_ARGV0,
+              wasm: "python.wasm",
+              gzip: "python.wasm.gz",
+              brotli: "python.wasm.br",
+              derivation: "python-program.json",
+              prepared: { ok: true },
+            },
+          ],
+          artifacts: [
+            {
+              filename: "python.wasm",
+              path: "assets/python.wasm",
+              bytes: 10,
+              sha256: "1".repeat(64),
+              mediaType: "application/wasm",
+            },
+            {
+              filename: "python.wasm.gz",
+              path: "assets/python.wasm.gz",
+              bytes: 10,
+              sha256: "2".repeat(64),
+              mediaType: "application/gzip",
+            },
+            {
+              filename: "python.wasm.br",
+              path: "assets/python.wasm.br",
+              bytes: 10,
+              sha256: "3".repeat(64),
+              mediaType: "application/octet-stream",
+            },
+            {
+              filename: "python-program.json",
+              path: "assets/python-program.json",
+              bytes: 10,
+              sha256: "4".repeat(64),
+              mediaType: "application/json",
+            },
+            {
+              filename: "python-build.json",
+              path: "assets/python-build.json",
+              bytes: 10,
+              sha256: "5".repeat(64),
+              mediaType: "application/json",
+            },
+            {
+              filename: "python-stdlib.tgz",
+              path: "assets/python-stdlib.tgz",
+              bytes: descriptor.compressedBytes,
+              sha256: descriptor.compressedSha256,
+              mediaType: "application/gzip",
+            },
+            {
+              filename: "python-NOTICES.txt",
+              path: "assets/python-NOTICES.txt",
+              bytes: 10,
+              sha256: "6".repeat(64),
+              mediaType: "text/plain; charset=utf-8",
+            },
+          ],
+          spdx: { ok: true },
+          correspondingSource: {
+            schema: "waffle-corresponding-source/1",
+            filename: `python-source-${"9".repeat(64)}.tar.gz`,
+            bytes: 100,
+            sha256: "9".repeat(64),
+            manifestSha256: "8".repeat(64),
+            sourceCommit: "b".repeat(40),
+            sourceTree: "f".repeat(40),
+          },
+          python: {
+            producer: "python-build.json",
+            stdlib: "python-stdlib.tgz",
+            descriptor,
+          },
+        },
+      ],
+    }),
+  ).not.toThrow()
+
+  // Plain text with matching compressed digest must be rejected as invalid gzip/tar.
+  const plainText = Buffer.from("definitely not a tar.gz archive")
+  writeFileSync(join(pyAssets, PYTHON_CONTRACT.stdlibFilename), plainText)
+  writeFileSync(
+    join(pyAssets, PYTHON_CONTRACT.producerFilename),
+    buildPythonProducerBytes(rawPyBytes, plainText, { tarBytes: plainText.byteLength }),
+  )
+  expect(() => admitProgramArtifacts(pyDir, { family: "python", files: pyFiles })).toThrow()
+
+  // Wrong payloadCount with valid tar.gz must be rejected.
+  writeFileSync(join(pyAssets, PYTHON_CONTRACT.stdlibFilename), stdlibTarGz)
+  writeFileSync(
+    join(pyAssets, PYTHON_CONTRACT.producerFilename),
+    buildPythonProducerBytes(rawPyBytes, stdlibTarGz, { payloadCount: 99 }),
+  )
+  expect(() => admitProgramArtifacts(pyDir, { family: "python", files: pyFiles })).toThrow(
+    /payloadCount disagrees/,
+  )
+
+  // Retired python-stdlib.json on disk must be rejected.
+  writeFileSync(join(pyAssets, PYTHON_CONTRACT.producerFilename), validProducer)
+  writeFileSync(join(pyAssets, "python-stdlib.json"), "{}\n")
+  expect(() => admitProgramArtifacts(pyDir, { family: "python", files: pyFiles })).toThrow(
+    /Retired Python payload/,
+  )
+}
+
+describe("raw-object program admission", () => {
+  test("admits valid staged artifacts and enforces canonical paths, required symbols, clean directories, and Python tar verification", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-admit-test-"))
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+        expectedBinarySha256: resolved.binarySha256,
+      })
+
+      const pkgDir = join(scratch, "pkg")
+      const distDir = join(pkgDir, "dist")
+      mkdirSync(distDir, { recursive: true })
+      const rawPath = join(scratch, "awk-raw.wasm")
+      const stagedPath = join(distDir, "awk.wasm")
+      writeFileSync(rawPath, minimalWasiClockGuestWithNames())
+      sdk.tooling.stageProgram(
+        rawPath,
+        stagedPath,
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false, emitSymbols: true },
+      )
+      writeFileSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices(), "utf8")
+      writeFileSync(
+        join(pkgDir, "package-artifacts.json"),
+        JSON.stringify({
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+          ],
+        }),
+      )
+
+      const admitted = admitProgramArtifacts(pkgDir, {
+        family: "awk",
+        requireCompanions: true,
+        requireWasiLibcNotice: true,
+      })
+      expect(admitted.programs.length).toBe(1)
+      expect(admitted.programs[0]!.symbolsPath).toBe("dist/awk-symbols.json")
+      expect(admitted.programs[0]!.companions.length).toBe(2)
+      expect(admitted.wasiLibcNotices).toEqual(["dist/THIRD_PARTY_NOTICES.txt"])
+
+      // Rejects package.json, ./package.json, TypeScript scripts, and zero-program inventories.
+      writeFileSync(join(pkgDir, "package.json"), '{"name":"bad"}\n')
+      writeFileSync(join(distDir, "wrapper.ts"), "export const x = 1\n")
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["package.json"] }),
+      ).toThrow(/Disallowed artifact role/)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["./package.json"] }),
+      ).toThrow(/Non-canonical logical artifact path/)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["dist/wrapper.ts"] }),
+      ).toThrow(/Disallowed artifact role/)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: ["dist/THIRD_PARTY_NOTICES.txt"],
+        }),
+      ).toThrow(/declares zero programs/)
+
+      // Rejects undeclared wrapper and generated -prepared.ts present on disk in dist/.
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Undeclared files in staged output directory/)
+      rmSync(join(distDir, "wrapper.ts"))
+      writeFileSync(join(distDir, "awk-prepared.ts"), "export default {}\n")
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Generated TypeScript reference present on disk/)
+      rmSync(join(distDir, "awk-prepared.ts"))
+
+      // Rejects orphan companions and orphan derivations declared under an otherwise valid family.
+      writeFileSync(join(distDir, "other.wasm.gz"), gzipSync(Buffer.from("orphan")))
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+            "dist/other.wasm.gz",
+          ],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Orphan program companion/)
+      rmSync(join(distDir, "other.wasm.gz"))
+      writeFileSync(join(distDir, "other-program.json"), '{"orphan":true}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+            "dist/other-program.json",
+          ],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Orphan program derivation/)
+      rmSync(join(distDir, "other-program.json"))
+
+      // Accepts deeper declared nested auxiliary directories and rejects undeclared sidecars at intermediate levels.
+      const evidenceDir = join(pkgDir, "evidence")
+      const nestedLicenseDir = join(evidenceDir, "licenses", "mit")
+      mkdirSync(nestedLicenseDir, { recursive: true })
+      writeFileSync(join(evidenceDir, "awk-evidence.json"), '{"ok":true}\n')
+      writeFileSync(join(nestedLicenseDir, "LICENSE"), "MIT\n")
+      const nestedInventory = [
+        "dist/awk.wasm",
+        "dist/awk-program.json",
+        "dist/awk-symbols.json",
+        "dist/THIRD_PARTY_NOTICES.txt",
+        "evidence/awk-evidence.json",
+        "evidence/licenses/mit/LICENSE",
+      ]
+      expect(
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: nestedInventory,
+          requireCompanions: true,
+        }).programs[0]?.id,
+      ).toBe("awk")
+      writeFileSync(join(evidenceDir, "licenses", "other-program.json"), '{"undeclared":true}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: nestedInventory,
+          requireCompanions: true,
+        }),
+      ).toThrow(
+        /Undeclared files in staged output directory: evidence\/licenses\/other-program\.json/,
+      )
+      rmSync(evidenceDir, { recursive: true, force: true })
+
+      // Mixed-root layout: root auxiliary output passes alongside package metadata, then fails once a stray root sidecar appears.
+      const rootEvidence = join(pkgDir, "awk-evidence.json")
+      const strayRootSidecar = join(pkgDir, "other-program.json")
+      writeFileSync(rootEvidence, '{"ok":true}\n')
+      const mixedRootInventory = [
+        "dist/awk.wasm",
+        "dist/awk-program.json",
+        "dist/awk-symbols.json",
+        "dist/THIRD_PARTY_NOTICES.txt",
+        "awk-evidence.json",
+      ]
+      expect(
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: mixedRootInventory,
+          requireCompanions: true,
+        }).programs[0]?.id,
+      ).toBe("awk")
+      writeFileSync(strayRootSidecar, '{"undeclared":true}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: mixedRootInventory,
+          requireCompanions: true,
+        }),
+      ).toThrow(/Undeclared files in staged output directory: other-program\.json/)
+      rmSync(rootEvidence)
+      rmSync(strayRootSidecar)
+
+      // Scans flat root-level staged layouts and rejects undeclared files alongside root guests.
+      const flatDir = join(scratch, "flat-awk")
+      mkdirSync(flatDir, { recursive: true })
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(flatDir, "awk.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      writeFileSync(join(flatDir, "stray-extra.txt"), "unlisted\n")
+      expect(() =>
+        admitProgramArtifacts(flatDir, {
+          family: "awk",
+          files: ["awk.wasm", "awk-program.json"],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Undeclared files in staged output directory: stray-extra\.txt/)
+      rmSync(join(flatDir, "stray-extra.txt"))
+      expect(
+        admitProgramArtifacts(flatDir, {
+          family: "awk",
+          files: ["awk.wasm", "awk-program.json"],
+          requireCompanions: true,
+        }).programs[0]?.id,
+      ).toBe("awk")
+
+      // Enforces REQUIRED_SYMBOL_PROGRAM_IDS ("echo") even when derivation omits symbols.
+      const echoDir = join(scratch, "echo-pkg")
+      mkdirSync(join(echoDir, "dist"), { recursive: true })
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(echoDir, "dist", "echo.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false, emitSymbols: false },
+      )
+      writeFileSync(join(echoDir, "dist", "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices(), "utf8")
+      expect(() =>
+        admitProgramArtifacts(echoDir, {
+          family: "coreutils",
+          files: ["dist/echo.wasm", "dist/echo-program.json", "dist/THIRD_PARTY_NOTICES.txt"],
+          requireCompanions: true,
+          requireWasiLibcNotice: true,
+        }),
+      ).toThrow(/Required symbol sidecar missing from derivation for "echo"/)
+
+      // Rejects unbound symbol sidecar on disk beside guest.
+      writeFileSync(join(distDir, "rogue-symbols.json"), '{"names":[]}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Program symbols are not declared/)
+      rmSync(join(distDir, "rogue-symbols.json"))
+
+      // Rejects missing wasi-libc notice when required.
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: ["dist/awk.wasm", "dist/awk-program.json", "dist/awk-symbols.json"],
+          requireWasiLibcNotice: true,
+        }),
+      ).toThrow(/Undeclared files|lacks the wasi-libc notice/)
+
+      // Rejects tampered .gz companion and oversized companion bomb.
+      const gzBackup = readFileSync(`${stagedPath}.gz`)
+      writeFileSync(`${stagedPath}.gz`, gzipSync(Buffer.from("wrong-bytes")))
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow(/Program companion differs/)
+      writeFileSync(`${stagedPath}.gz`, gzipSync(Buffer.alloc(1024 * 1024, 0x41)))
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: true }),
+      ).toThrow()
+      writeFileSync(`${stagedPath}.gz`, gzBackup)
+
+      // Rejects retained Wasm name section.
+      const wasmBackup = readFileSync(stagedPath)
+      writeFileSync(stagedPath, appendFunctionNameSection(wasmBackup, 1, "_start"))
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", requireCompanions: false }),
+      ).toThrow(/still contains a name section/)
+      writeFileSync(stagedPath, wasmBackup)
+
+      // Rejects nonlocal path escape and symlinked asset.
+      expect(() =>
+        admitProgramArtifacts(pkgDir, { family: "awk", files: ["../awk-raw.wasm"] }),
+      ).toThrow(/Non-canonical logical path segment/)
+      const linked = join(distDir, "awk-license-bad.txt")
+      symlinkSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), linked)
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+            "dist/awk-license-bad.txt",
+          ],
+        }),
+      ).toThrow(/symlinked path/)
+      rmSync(linked)
+
+      // Rejects cyclic package dependencies while enforcing canonical family IDs recursively.
+      const depsRoot = join(scratch, "deps")
+      const depAwk = join(depsRoot, "awk")
+      const depGrep = join(depsRoot, "grep")
+      mkdirSync(join(depAwk, "dist"), { recursive: true })
+      mkdirSync(join(depGrep, "dist"), { recursive: true })
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(depAwk, "dist", "awk.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      sdk.tooling.stageProgram(
+        rawPath,
+        join(depGrep, "dist", "grep.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      writeFileSync(
+        join(depAwk, "package-artifacts.json"),
+        JSON.stringify({
+          files: ["dist/awk.wasm", "dist/awk-program.json"],
+          dependencies: ["grep"],
+        }),
+      )
+      writeFileSync(
+        join(depGrep, "package-artifacts.json"),
+        JSON.stringify({
+          files: ["dist/grep.wasm", "dist/grep-program.json"],
+          dependencies: ["awk"],
+        }),
+      )
+      expect(() => admitProgramArtifacts(depAwk, { family: "awk" })).toThrow(
+        /Cyclic family admission dependency/,
+      )
+
+      // Python tar verification + release-schema round trip.
+      assertPythonAdmissionCases(sdk, nativePrep, optimizerExecutable, scratch)
+    } finally {
+      resolved.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60_000)
+})

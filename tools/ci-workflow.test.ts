@@ -34,6 +34,8 @@ describe("CI workflow security and gate invariants", () => {
     assertAllActionsPinned(".github/actions/setup-tools/action.yml")
     assertAllActionsPinned(".github/actions/program-sdk/action.yml")
     assertAllActionsPinned(".github/actions/rust-build-cache/action.yml")
+    assertAllActionsPinned(".github/actions/program-optimizer/action.yml")
+    assertAllActionsPinned(".github/actions/wasi-libc-cache/action.yml")
   })
 
   test("enforces read-only permissions, no persisted credentials, and safe gate evaluation", () => {
@@ -62,6 +64,9 @@ describe("CI workflow security and gate invariants", () => {
     const programSdk = readRepoFile(".github/actions/program-sdk/action.yml")
     expect(programSdk).toContain("path: ${{ inputs.cache-dir }}/archives")
     expect(programSdk).toContain("--out-dir")
+    const programOptimizer = readRepoFile(".github/actions/program-optimizer/action.yml")
+    expect(programOptimizer).toContain("path: .waffle-cache/binaryen/archives")
+    expect(programOptimizer).toContain("$RUNNER_TEMP/waffle-binaryen-bin")
     const ci = readRepoFile(".github/workflows/ci.yml")
     expect(ci).toContain("cargo check --locked -p waffle-process-consumer --target wasm32-wasip1")
   })

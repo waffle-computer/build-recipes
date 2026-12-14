@@ -1,0 +1,368 @@
+import { describe, expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  populateProgramSnapshot,
+  restoreProgramSnapshot,
+  verifyProgramSnapshot,
+} from "./program-staged-cache.ts"
+import {
+  programStagedCacheKey,
+  stagedProgramFamilies,
+  type FamilyStagedKeyToolchains,
+} from "./program-staged-cache-key.ts"
+import { copyTreeFile } from "./staged-cache-snapshot.ts"
+import {
+  readCacheFileSafe,
+  readCommittedSdkLock,
+  sha256Hex,
+  writeCacheFileAtomic,
+} from "./runtime-bootstrap.ts"
+import {
+  createPinnedWafflifyPreparation,
+  resolvePinnedWafflifyCli,
+  verifyAndLoadInstalledSdk,
+} from "./wafflify-cli.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
+const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
+
+const MOCK_WORKFLOW = `
+name: CI
+jobs:
+  build-family:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: ./.github/actions/setup-tools
+      - uses: ./.github/actions/program-sdk
+      - uses: ./.github/actions/program-optimizer
+      - uses: ./.github/actions/wasi-libc-cache
+`
+
+const MOCK_BUILD_FAMILY_ACTION = `
+name: Build family
+inputs:
+  family:
+    required: true
+  mode:
+    default: release
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo build
+`
+
+const MOCK_TOOLCHAINS: FamilyStagedKeyToolchains = {
+  node: { version: "v24.0.0", zlib: "1.3", brotli: "1.1", binarySha256: "a".repeat(64) },
+  bun: { version: "1.4.4", revision: "rev1" },
+  wasiSdk: {
+    identities: { [wasiTarget]: "id-ordinary", [WASI_THREADS_TARGET]: "id-threads" },
+    version: "34.0",
+    treeSha256: "b".repeat(64),
+  },
+  wasmOpt: {
+    version: "wasm-opt version 133 (version_133)",
+    binarySha256: "c".repeat(64),
+    policy: "release",
+    flags: ["-O2"],
+    env: {},
+    releaseEnv: {},
+  },
+}
+
+const MOCK_ENV: NodeJS.ProcessEnv = {
+  RUNNER_OS: "Linux",
+  RUNNER_ARCH: "X64",
+  ImageOS: "ubuntu24",
+  ImageVersion: "20261201.1",
+}
+
+function minimalGuest(): Uint8Array {
+  return new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02,
+    0x01, 0x00, 0x05, 0x05, 0x01, 0x01, 0x01, 0x80, 0x20, 0x07, 0x13, 0x02, 0x06, 0x6d, 0x65, 0x6d,
+    0x6f, 0x72, 0x79, 0x02, 0x00, 0x06, 0x5f, 0x73, 0x74, 0x61, 0x72, 0x74, 0x00, 0x00, 0x0a, 0x04,
+    0x01, 0x02, 0x00, 0x0b,
+  ])
+}
+
+async function resolvePinnedOptimizer(
+  sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
+  scratchDir: string,
+): Promise<string> {
+  const expectedSha = sdk.tooling.programOptimizer.linuxX64Sha256
+  const candidates = [
+    process.env.WASM_OPT,
+    "/work/cache/binaryen-version_133/binaryen-version_133/bin/wasm-opt",
+  ]
+  for (const candidate of candidates) {
+    if (!candidate || !existsSync(candidate)) continue
+    if (sha256Hex(readFileSync(candidate)) === expectedSha) return candidate
+  }
+  const archiveName = sdk.tooling.programOptimizer.archive
+  const archiveSha = sdk.tooling.programOptimizer.archiveSha256
+  const archiveDir = join(SDK_CACHE_DIR, "archives")
+  const cachedPath = join(archiveDir, `${archiveSha}-${archiveName}`)
+  let archiveBytes = readCacheFileSafe(cachedPath)
+  if (!archiveBytes) {
+    const url = `https://github.com/WebAssembly/binaryen/releases/download/version_133/${archiveName}`
+    const response = await sdk.tooling.releaseDownload(url, { expectedSha256: archiveSha })
+    if (!response.ok) throw new Error(`Failed to download ${url}: HTTP ${response.status}`)
+    archiveBytes = new Uint8Array(await response.arrayBuffer())
+    writeCacheFileAtomic(archiveDir, `${archiveSha}-${archiveName}`, archiveBytes)
+  }
+  const archiveFile = join(scratchDir, archiveName)
+  writeFileSync(archiveFile, archiveBytes)
+  execFileSync("tar", ["-xzf", archiveFile, "-C", scratchDir, "binaryen-version_133/bin/wasm-opt"])
+  return join(scratchDir, "binaryen-version_133", "bin", "wasm-opt")
+}
+
+function makeNthFailingCopy(failAt: number): (src: string, dst: string) => void {
+  let copyCount = 0
+  return (src, dst) => {
+    copyCount += 1
+    if (copyCount === failAt) throw new Error("simulated disk full during copy")
+    copyTreeFile(src, dst)
+  }
+}
+
+function makeCorruptingCopy(suffix: string): (src: string, dst: string) => void {
+  return (src, dst) => {
+    copyTreeFile(src, dst)
+    if (dst.endsWith(suffix)) writeFileSync(dst, Buffer.from("corrupted-gz"))
+  }
+}
+
+function makeFailingStagedRename(targetDir: string): (from: string, to: string) => void {
+  return (from, to) => {
+    if (to === targetDir && from.includes("restore-stage")) {
+      throw new Error("simulated failure on staged-to-target rename")
+    }
+    renameSync(from, to)
+  }
+}
+
+function makeFailingBackupRemove(): {
+  readonly removeDir: (target: string) => void
+  readonly didFail: () => boolean
+} {
+  let failed = false
+  return {
+    removeDir: (target) => {
+      if (!failed && target.includes("restore-backup")) {
+        failed = true
+        throw new Error("simulated backup cleanup EBUSY")
+      }
+      rmSync(target, { recursive: true, force: true })
+    },
+    didFail: () => failed,
+  }
+}
+
+describe("staged program cache keys and snapshots", () => {
+  test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
+    expect(stagedProgramFamilies).toContain("grep")
+    expect(stagedProgramFamilies).toContain("python")
+    expect(stagedProgramFamilies.length).toBe(10)
+
+    const baseOpts = {
+      root: REPO_ROOT,
+      env: MOCK_ENV,
+      workflowText: MOCK_WORKFLOW,
+      buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
+      toolchains: MOCK_TOOLCHAINS,
+      fileHashes: [
+        { path: "packages/ripgrep/build-recipe.json", mode: 0o644, sha256: "1".repeat(64) },
+      ],
+    }
+    const baseKey = programStagedCacheKey("ripgrep", baseOpts)
+    expect(programStagedCacheKey("ripgrep", baseOpts)).toBe(baseKey)
+
+    // Changing only build-family.defaults.run.working-directory must change the key.
+    const changedJobDefaultsKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      workflowText: MOCK_WORKFLOW.replace("working-directory: .", "working-directory: packages"),
+    })
+    expect(changedJobDefaultsKey).not.toBe(baseKey)
+
+    // Changing only action input defaults must change the key.
+    const changedActionDefaultKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION.replace("default: release", "default: debug"),
+    })
+    expect(changedActionDefaultKey).not.toBe(baseKey)
+
+    // Mode-only file change (0644 -> 0755) must change the key.
+    const changedModeKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      fileHashes: [
+        { path: "packages/ripgrep/build-recipe.json", mode: 0o755, sha256: "1".repeat(64) },
+      ],
+    })
+    expect(changedModeKey).not.toBe(baseKey)
+
+    // Threaded sysroot identity drift must change the key.
+    const changedThreadsSysrootKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      toolchains: {
+        ...MOCK_TOOLCHAINS,
+        wasiSdk: {
+          ...MOCK_TOOLCHAINS.wasiSdk,
+          identities: { [wasiTarget]: "id-ordinary", [WASI_THREADS_TARGET]: "id-threads-v2" },
+        },
+      },
+    })
+    expect(changedThreadsSysrootKey).not.toBe(baseKey)
+
+    // Build env drift must change the key.
+    const changedEnvKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      env: { ...MOCK_ENV, CFLAGS: "-O3" },
+    })
+    expect(changedEnvKey).not.toBe(baseKey)
+  })
+
+  test("populates, verifies, and atomically restores snapshots while preserving prior good outputs on copy failure or symlinked parent", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-staged-cache-test-"))
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+        expectedBinarySha256: resolved.binarySha256,
+      })
+
+      const fakeRoot = join(scratch, "workspace")
+      const pkgRoot = join(fakeRoot, "packages", "grep")
+      const rawDir = join(fakeRoot, ".build", "grep", "wasm32-wasip1", "release")
+      const distDir = join(pkgRoot, "dist")
+      mkdirSync(rawDir, { recursive: true })
+      mkdirSync(distDir, { recursive: true })
+
+      const rawPath = join(rawDir, "grep.wasm")
+      const stagedPath = join(distDir, "grep.wasm")
+      writeFileSync(rawPath, minimalGuest())
+      sdk.tooling.stageProgram(
+        rawPath,
+        stagedPath,
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      writeFileSync(
+        join(pkgRoot, "package-artifacts.json"),
+        JSON.stringify({
+          files: ["dist/grep.wasm", "dist/grep-program.json", "dist/THIRD_PARTY_NOTICES.txt"],
+        }),
+      )
+
+      const snapshotDir = join(scratch, "snapshot")
+      const snapshotOptions = { root: fakeRoot, pkgRoot, rawDir, verifier: () => {} }
+
+      // Cold populate -> verifies in-place and promotes atomically.
+      const populated = populateProgramSnapshot("grep", snapshotDir, snapshotOptions)
+      expect(populated.length).toBe(4)
+
+      // Mid-restore copy failure must leave existing workspace outputs completely intact.
+      const priorGoodSentinel = join(distDir, "prior-good-sentinel.txt")
+      writeFileSync(priorGoodSentinel, "keep-me")
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          copyFile: makeNthFailingCopy(2),
+        }),
+      ).toThrow(/simulated disk full during copy/)
+      expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
+
+      // Corrupted staged bytes during restore copy must fail pre-promotion verification before swap.
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          copyFile: makeCorruptingCopy("grep.wasm.gz"),
+        }),
+      ).toThrow()
+      expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
+
+      // Failure between backup rename and staged->target rename must restore moved originals!
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          renameDir: makeFailingStagedRename(distDir),
+        }),
+      ).toThrow(/simulated failure on staged-to-target rename/)
+      expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
+      expect(existsSync(join(rawDir, "grep.wasm"))).toBe(true)
+
+      // Post-commit backup removal failure must report the cleanup error WITHOUT deleting committed outputs!
+      const expectedWasmBytes = readFileSync(stagedPath)
+      const backupFault = makeFailingBackupRemove()
+      expect(() =>
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          removeDir: backupFault.removeDir,
+        }),
+      ).toThrow(/Committed staged outputs but failed to remove/)
+      expect(backupFault.didFail()).toBe(true)
+      expect(existsSync(priorGoodSentinel)).toBe(false)
+      expect(readFileSync(stagedPath).equals(expectedWasmBytes)).toBe(true)
+      expect(existsSync(join(rawDir, "grep.wasm"))).toBe(true)
+
+      // Symlinked parent on populate must fail BEFORE touching existing snapshot.
+      const linkedParent = join(scratch, "linked-parent")
+      symlinkSync(scratch, linkedParent)
+      expect(() =>
+        populateProgramSnapshot("grep", join(linkedParent, "snapshot"), snapshotOptions),
+      ).toThrow(/symlinked path/)
+      expect(existsSync(join(snapshotDir, "dist", "grep.wasm"))).toBe(true)
+
+      // Clean warm restore reproduces exact bytes and replaces stale files.
+      rmSync(rawDir, { recursive: true, force: true })
+      rmSync(distDir, { recursive: true, force: true })
+      restoreProgramSnapshot("grep", snapshotDir, snapshotOptions)
+      expect(readFileSync(stagedPath).equals(expectedWasmBytes)).toBe(true)
+
+      // Overlapping snapshot path and symlinked snapshot directory are rejected.
+      expect(() =>
+        populateProgramSnapshot("grep", join(pkgRoot, "bad-snap"), snapshotOptions),
+      ).toThrow(/must be disjoint/)
+      const linkedSnap = join(scratch, "linked-snap")
+      symlinkSync(snapshotDir, linkedSnap)
+      expect(() => verifyProgramSnapshot("grep", linkedSnap, snapshotOptions)).toThrow(
+        /symlinked path/,
+      )
+
+      // Tampered raw guest and partial snapshot are rejected.
+      const rawBackup = readFileSync(join(snapshotDir, "raw", "grep.wasm"))
+      writeFileSync(join(snapshotDir, "raw", "grep.wasm"), Buffer.from("corrupted-raw"))
+      expect(() => verifyProgramSnapshot("grep", snapshotDir, snapshotOptions)).toThrow(
+        /does not match staged receipt input/,
+      )
+      writeFileSync(join(snapshotDir, "raw", "grep.wasm"), rawBackup)
+
+      rmSync(join(snapshotDir, "dist", "grep.wasm.br"))
+      expect(() => verifyProgramSnapshot("grep", snapshotDir, snapshotOptions)).toThrow(
+        /inventory mismatch/,
+      )
+    } finally {
+      resolved.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60_000)
+})

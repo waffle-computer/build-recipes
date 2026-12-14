@@ -1,0 +1,26 @@
+name: Playwright browsers
+description: Install Playwright browsers and the Ubuntu packages they need, tolerating archive publication skew.
+inputs:
+  browsers:
+    description: Space-separated Playwright browser names.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/ubuntu-main-archive
+    - shell: bash
+      env:
+        BROWSERS: ${{ inputs.browsers }}
+      run: |
+        set -euo pipefail
+        read -ra browsers <<< "$BROWSERS"
+        bunx playwright install "${browsers[@]}"
+        probe_config=$(mktemp "$RUNNER_TEMP/playwright-apt.XXXXXX")
+        trap 'rm -f "$probe_config"' EXIT
+        echo 'APT::Get::Upgrade "false";' > "$probe_config"
+        sudo apt-get update || echo "::warning::apt-get update left some indexes stale; installing from the ones it loaded"
+        mapfile -t missing < <(APT_CONFIG="$probe_config" bunx playwright install-deps --dry-run "${browsers[@]}" | sed -n 's/^  \([^ ]\+\)$/\1/p')
+        if ((${#missing[@]})); then
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-upgrade --no-install-recommends "${missing[@]}"
+        fi
+        APT_CONFIG="$probe_config" bunx playwright install-deps --dry-run "${browsers[@]}"

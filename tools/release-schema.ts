@@ -101,6 +101,19 @@ export type WasiTargetName = (typeof WASI_TARGETS)[keyof typeof WASI_TARGETS]
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set(["dd", "rg-threads"])
 export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
 
+export function requiredTargetsForFamily(family: CanonicalFamily): readonly WasiTargetName[] {
+  const targets: WasiTargetName[] = []
+  let needsOrdinary = false
+  let needsThreads = false
+  for (const programId of CANONICAL_PROGRAMS[family]) {
+    if (THREADED_PROGRAM_IDS.has(programId)) needsThreads = true
+    else needsOrdinary = true
+  }
+  if (needsOrdinary) targets.push(WASI_TARGETS.wasip1)
+  if (needsThreads) targets.push(WASI_TARGETS.wasip1Threads)
+  return targets
+}
+
 export const PYTHON_CONTRACT = {
   programId: "python",
   installPath: "/usr/bin/python",
