@@ -417,29 +417,35 @@ function verifyCorrespondingSourceBinding(
     Array.isArray(manifest.files) && manifest.files.length > 0,
     `${source.filename}: manifest missing files inventory`,
   )
-  assert.equal(
-    parsed.files.size,
-    manifest.files.length + 1,
-    `${source.filename}: archive file count disagrees with manifest.files`,
-  )
+  const declaredPaths: string[] = []
+  const seenDeclared = new Set<string>()
   for (const record of manifest.files) {
     assert.equal(typeof record.path, "string", `${source.filename}: invalid manifest file path`)
-    const archivedBytes = parsed.files.get(record.path as string)
-    assert.ok(
-      archivedBytes,
-      `${source.filename}: archive missing declared file ${String(record.path)}`,
-    )
+    const relPath = record.path as string
+    assert.ok(!seenDeclared.has(relPath), `${source.filename}: duplicate manifest file ${relPath}`)
+    seenDeclared.add(relPath)
+    declaredPaths.push(relPath)
+    const archivedBytes = parsed.files.get(relPath)
+    assert.ok(archivedBytes, `${source.filename}: archive missing declared file ${relPath}`)
     assert.equal(
       archivedBytes.byteLength,
       record.bytes,
-      `${source.filename}: archived file length mismatch for ${String(record.path)}`,
+      `${source.filename}: archived file length mismatch for ${relPath}`,
     )
     assert.equal(
       sha256Hex(archivedBytes),
       record.sha256,
-      `${source.filename}: archived file sha256 mismatch for ${String(record.path)}`,
+      `${source.filename}: archived file sha256 mismatch for ${relPath}`,
     )
   }
+  const actualArchivePaths = Array.from(parsed.files.keys())
+    .filter((entryPath) => entryPath !== SOURCE_MANIFEST_FILENAME)
+    .toSorted()
+  assert.deepEqual(
+    declaredPaths.toSorted(),
+    actualArchivePaths,
+    `${source.filename}: archive file inventory disagrees with manifest.files`,
+  )
   const expectedPublic = family.artifacts
     .toSorted((left, right) => left.filename.localeCompare(right.filename))
     .map((item) => ({

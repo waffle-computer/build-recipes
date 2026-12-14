@@ -205,6 +205,20 @@ function runGitTagPreflightChecks(): void {
   }
 }
 
+function buildMockRelayAssetResponse(
+  realWafflifyBytes: Buffer,
+  remoteAssetBytes?: Uint8Array<ArrayBuffer>,
+  remoteAssetStatus?: number,
+): Response {
+  if (remoteAssetStatus && remoteAssetStatus !== 200) {
+    return new Response("Error", { status: remoteAssetStatus })
+  }
+  if (remoteAssetBytes) return new Response(remoteAssetBytes, { status: 200 })
+  const copy = new Uint8Array(new ArrayBuffer(realWafflifyBytes.byteLength))
+  copy.set(realWafflifyBytes)
+  return new Response(copy, { status: 200 })
+}
+
 async function runKernelRelayIdentityChecks(): Promise<void> {
   const lock = readCommittedSdkLock(REPO_ROOT)
   const expectedAssetUrl = deriveWafflifyReleaseUrl(lock.wafflify.tag, lock.wafflify.filename)
@@ -261,17 +275,11 @@ async function runKernelRelayIdentityChecks(): Promise<void> {
       }
       if (url === expectedAssetUrl) {
         remoteDownloadCount += 1
-        if (overrides.remoteAssetStatus && overrides.remoteAssetStatus !== 200) {
-          return new Response("Error", { status: overrides.remoteAssetStatus })
-        }
-        const payload =
-          overrides.remoteAssetBytes ??
-          (() => {
-            const copy = new Uint8Array(new ArrayBuffer(realWafflifyBytes.byteLength))
-            copy.set(realWafflifyBytes)
-            return copy
-          })()
-        return new Response(payload, { status: 200 })
+        return buildMockRelayAssetResponse(
+          realWafflifyBytes,
+          overrides.remoteAssetBytes,
+          overrides.remoteAssetStatus,
+        )
       }
       return new Response("Not Found", { status: 404 })
     }) as typeof fetch
@@ -528,6 +536,40 @@ function writeDownloadReceiptFixture(
   writeFileSync(destPath, `${JSON.stringify(receipt, null, 2)}\n`)
 }
 
+function buildAwkEvidenceFiles(params: {
+  readonly spdxJson: string
+  readonly receiptJson: string
+  readonly sourceFilename: string
+  readonly sourceBytes: Uint8Array
+  readonly sizesJson?: string
+}): FamilyBundleEvidenceFile[] {
+  const list: FamilyBundleEvidenceFile[] = [
+    {
+      path: "evidence/source-receipt.json",
+      bytes: Buffer.byteLength(params.receiptJson, "utf8"),
+      sha256: sha256Hex(params.receiptJson),
+    },
+    {
+      path: "evidence/spdx.json",
+      bytes: Buffer.byteLength(params.spdxJson, "utf8"),
+      sha256: sha256Hex(params.spdxJson),
+    },
+    {
+      path: `sources/${params.sourceFilename}`,
+      bytes: params.sourceBytes.byteLength,
+      sha256: sha256Hex(params.sourceBytes),
+    },
+  ]
+  if (params.sizesJson !== undefined) {
+    list.push({
+      path: "evidence/awk.sizes.json",
+      bytes: Buffer.byteLength(params.sizesJson, "utf8"),
+      sha256: sha256Hex(params.sizesJson),
+    })
+  }
+  return list.toSorted((left, right) => left.path.localeCompare(right.path))
+}
+
 async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
@@ -665,46 +707,12 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       requireWasiLibcNotice: true,
     })
     const preparedReceipt = admittedAwk.programs[0]!.prepared
-    const buildEvidenceFiles = (
-      currentSpdxJson: string,
-      currentReceiptJson: string,
-      currentSourceFilename: string,
-      currentSourceBytes: Uint8Array,
-      includeSizesFile = true,
-    ): FamilyBundleEvidenceFile[] => {
-      const list: FamilyBundleEvidenceFile[] = [
-        {
-          path: "evidence/source-receipt.json",
-          bytes: Buffer.byteLength(currentReceiptJson, "utf8"),
-          sha256: sha256Hex(currentReceiptJson),
-        },
-        {
-          path: "evidence/spdx.json",
-          bytes: Buffer.byteLength(currentSpdxJson, "utf8"),
-          sha256: sha256Hex(currentSpdxJson),
-        },
-        {
-          path: `sources/${currentSourceFilename}`,
-          bytes: currentSourceBytes.byteLength,
-          sha256: sha256Hex(currentSourceBytes),
-        },
-      ]
-      if (includeSizesFile) {
-        list.push({
-          path: "evidence/awk.sizes.json",
-          bytes: Buffer.byteLength(awkSizesJson, "utf8"),
-          sha256: sha256Hex(awkSizesJson),
-        })
-      }
-      return list.toSorted((left, right) => left.path.localeCompare(right.path))
-    }
-
     const writeBundleManifest = (
       runId: string,
       runAttempt: string,
       overrides: {
         readonly qualificationMode?: FamilyBundleManifest["qualificationMode"]
-        readonly inputDigest?: string
+        readonly inputDigest?: string | null
         readonly releaseTag?: string
         readonly spdxText?: string
         readonly receiptText?: string
@@ -717,6 +725,8 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       const currentReceipt = overrides.receiptText ?? sourceReceiptJson
       const currentSourceName = overrides.sourceFilename ?? builtSource.receipt.archiveFilename
       const currentSourceBytes = overrides.sourceBytes ?? builtSource.archiveBytes
+      const resolvedInputDigest =
+        overrides.inputDigest === null ? undefined : (overrides.inputDigest ?? awkInputDigest)
       const manifest: FamilyBundleManifest = {
         schema: FAMILY_BUNDLE_SCHEMA,
         qualificationMode: overrides.qualificationMode ?? QUALIFICATION_MODE.FULL,
@@ -724,7 +734,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         sourceDirectory: "packages/awk",
         sourceCommit,
         sourceTree: awkSourceTree,
-        inputDigest: overrides.inputDigest ?? awkInputDigest,
+        ...(resolvedInputDigest !== undefined ? { inputDigest: resolvedInputDigest } : {}),
         releaseTag: overrides.releaseTag ?? "programs-v0.0.99",
         runId,
         runAttempt,
@@ -744,13 +754,13 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           },
         ],
         publicFiles,
-        evidenceFiles: buildEvidenceFiles(
-          currentSpdx,
-          currentReceipt,
-          currentSourceName,
-          currentSourceBytes,
-          overrides.includeSizesFile ?? true,
-        ),
+        evidenceFiles: buildAwkEvidenceFiles({
+          spdxJson: currentSpdx,
+          receiptJson: currentReceipt,
+          sourceFilename: currentSourceName,
+          sourceBytes: currentSourceBytes,
+          ...(overrides.includeSizesFile === false ? {} : { sizesJson: awkSizesJson }),
+        }),
         spdxSha256: sha256Hex(currentSpdx),
         gates: requiredGatesForFamily(FAMILY.AWK).map((name) => ({ name, passed: true })),
       }
@@ -1264,6 +1274,72 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           sourceCommitOverride: sourceCommit,
         }),
       /omits required evidence file: evidence\/awk\.sizes\.json/,
+    )
+
+    // Restore awk.sizes.json, then verify missing and mismatched inputDigest fail closed!
+    writeFileSync(join(evidenceDir, "awk.sizes.json"), awkSizesJson)
+    const missingInputDigestSha = writeBundleManifest("200", "3", { inputDigest: null })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: missingInputDigestSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-missing-input-digest"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /missing required manifest\.inputDigest/,
+    )
+
+    const wrongInputDigestSha = writeBundleManifest("200", "3", { inputDigest: "0".repeat(64) })
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: wrongInputDigestSha,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+        artifactId: 2001,
+        artifactName: `family-awk-${sourceCommit}-200-3`,
+        artifactZipDigest: awkZipDigest2,
+      })
+    }
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-wrong-input-digest"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /inputDigest disagrees with tagged build inputs/,
     )
   } finally {
     rmSync(scratch, { recursive: true, force: true })

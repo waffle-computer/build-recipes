@@ -94,7 +94,6 @@ interface FamilyProducerSpec {
   readonly postRestoreBuildSteps: readonly GateCommand[]
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
-  readonly extraEvidenceFiles: readonly string[]
 }
 
 function sha256Hex(bytes: Uint8Array | string): string {
@@ -166,7 +165,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/awk/wasm32-wasip1/release/awk.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/awk.sizes.json"],
     },
     coreutils: {
       family: "coreutils",
@@ -312,7 +310,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         },
       ],
       rawRoutes: coreutilsRawRoutes(),
-      extraEvidenceFiles: [],
     },
     diffutils: {
       family: "diffutils",
@@ -382,7 +379,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/cmp"),
         },
       ],
-      extraEvidenceFiles: ["dist/diffutils.sizes.json"],
     },
     findutils: {
       family: "findutils",
@@ -463,7 +459,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     "git-wasi": {
       family: "git-wasi",
@@ -548,7 +543,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/git-wasi/wasm32-wasip1/release/git.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/git.sizes.json", "dist/git.source.json"],
     },
     grep: {
       family: "grep",
@@ -603,7 +597,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/grep/wasm32-wasip1/release/grep.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/grep.sizes.json"],
     },
     jq: {
       family: "jq",
@@ -665,7 +658,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(pkgDir("jq"), ".build/jq-build/jq"),
         },
       ],
-      extraEvidenceFiles: ["dist/jq.sizes.json"],
     },
     python: {
       family: "python",
@@ -755,7 +747,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/python/wasm32-wasip1/release/python.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     ripgrep: {
       family: "ripgrep",
@@ -859,7 +850,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/ripgrep/wasm32-wasip1-threads/release/rg.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     sed: {
       family: "sed",
@@ -887,7 +877,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
         },
       ],
-      extraEvidenceFiles: [],
     },
     tar: {
       family: "tar",
@@ -947,7 +936,6 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           wasmPath: resolve(REPO_ROOT, ".build/tar/wasm32-wasip1/release/tar.wasm"),
         },
       ],
-      extraEvidenceFiles: ["dist/tar.sizes.json", "dist/tar.source.json"],
     },
   }
 }

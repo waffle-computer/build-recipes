@@ -659,6 +659,89 @@ async function runAnonymousFixtureReadbackChecks(): Promise<void> {
       }),
       /digest mismatch/,
     )
+
+    // 6. Archive containing two files (README + hidden extra) with duplicate manifest record for README must fail closed!
+    const awkFamily = fixture.catalog.families.find((entry) => entry.name === FAMILY.AWK)!
+    const readmePath = "packages/awk/README.md"
+    const readmeBytes = Buffer.from("# awk\n")
+    const hiddenBytes = Buffer.from("unchecked payload\n")
+    const dupManifestBytes = Buffer.from(
+      JSON.stringify({
+        schema: SOURCE_RECEIPT_SCHEMA,
+        family: FAMILY.AWK,
+        sourceCommit: fixture.catalog.sourceCommit,
+        sourceTree: awkFamily.sourceTree,
+        kernelCommit: fixture.catalog.runtime.commit,
+        runtimeVersion: fixture.catalog.runtime.version,
+        runtimeSha256: fixture.catalog.runtime.sha256,
+        wafflifyTag: fixture.catalog.wafflify.tag,
+        wafflifySha256: fixture.catalog.wafflify.archive.sha256,
+        targets: Array.from(requiredTargetsForFamily(FAMILY.AWK)),
+        spdxSha256: sha256Hex(JSON.stringify(awkFamily.spdx)),
+        spdx: awkFamily.spdx,
+        publicArtifacts: awkFamily.artifacts.map((item) => ({
+          path: item.filename,
+          filename: item.filename,
+          bytes: item.bytes,
+          sha256: item.sha256,
+          mediaType: item.mediaType,
+        })),
+        files: [
+          { path: readmePath, bytes: readmeBytes.byteLength, sha256: sha256Hex(readmeBytes) },
+          { path: readmePath, bytes: readmeBytes.byteLength, sha256: sha256Hex(readmeBytes) },
+        ],
+      }) + "\n",
+    )
+    const dupArchive = createDeterministicTarGz([
+      { path: "CORRESPONDING-SOURCE-MANIFEST.json", bytes: dupManifestBytes, mode: 0o644 },
+      { path: readmePath, bytes: readmeBytes, mode: 0o644 },
+      { path: "packages/awk/HIDDEN.txt", bytes: hiddenBytes, mode: 0o644 },
+    ])
+    const dupArchiveSha = sha256Hex(dupArchive)
+    const dupFilename = `awk-source-${dupArchiveSha}.tar.gz`
+    const dupCatalog: ProgramReleaseCatalog = {
+      ...fixture.catalog,
+      families: fixture.catalog.families.map((entry) =>
+        entry.name === FAMILY.AWK
+          ? {
+              ...entry,
+              correspondingSource: {
+                ...entry.correspondingSource,
+                filename: dupFilename,
+                bytes: dupArchive.byteLength,
+                sha256: dupArchiveSha,
+                manifestSha256: sha256Hex(dupManifestBytes),
+              },
+            }
+          : entry,
+      ),
+    }
+    const dupCatalogBytes = Buffer.from(`${JSON.stringify(dupCatalog, null, 2)}\n`, "utf8")
+    const dupCatalogSha = sha256Hex(dupCatalogBytes)
+    const dupSums = computeReleaseSums(dupCatalog)
+    const putStoreBytes = (filename: string, raw: Uint8Array, contentType: string) => {
+      const copy = new Uint8Array(new ArrayBuffer(raw.byteLength))
+      copy.set(raw)
+      mockR2.store.set(releaseKey(fixture.tag, filename), {
+        bytes: copy,
+        contentType,
+        cacheControl: immutableCacheControl,
+        contentEncoding: null,
+        etag: `"${sha256Hex(copy)}"`,
+      })
+    }
+    putStoreBytes(dupFilename, dupArchive, mediaType.gzip)
+    putStoreBytes(releaseFiles.sourceSums, Buffer.from(dupSums.sourceSums, "utf8"), mediaType.text)
+    putStoreBytes(releaseFiles.manifest, dupCatalogBytes, mediaType.json)
+    putStoreBytes(releaseFiles.catalog, dupCatalogBytes, mediaType.json)
+    await assert.rejects(
+      runFixture({
+        releaseId: fixture.tag,
+        catalogSha256: dupCatalogSha,
+        fetchImpl: createMockPublicEdgeFetch(mockR2.store, { edgeCompressWasm: true }),
+      }),
+      /duplicate manifest file/,
+    )
   } finally {
     rmSync(fixture.dir, { recursive: true, force: true })
   }
