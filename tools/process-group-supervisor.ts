@@ -21,6 +21,20 @@ function classifySupervisorError(message: string): SupervisorOutput {
   return { status: SUPERVISOR_STATUS.ERROR, message }
 }
 
+function startCancelWatcher(
+  cancelFile: string | undefined,
+  controller: AbortController,
+): ReturnType<typeof setInterval> | undefined {
+  if (!cancelFile) return undefined
+  if (existsSync(cancelFile)) {
+    controller.abort()
+    return undefined
+  }
+  return setInterval(() => {
+    if (existsSync(cancelFile)) controller.abort()
+  }, CANCEL_POLL_MS)
+}
+
 async function main(): Promise<void> {
   const rawPayload = process.argv[2]
   if (!rawPayload) {
@@ -31,18 +45,7 @@ async function main(): Promise<void> {
   }
   const payload = JSON.parse(rawPayload) as SupervisorPayload
   const controller = new AbortController()
-  let cancelTimer: ReturnType<typeof setInterval> | undefined
-
-  if (payload.cancelFile) {
-    const cancelPath = payload.cancelFile
-    if (existsSync(cancelPath)) {
-      controller.abort()
-    } else {
-      cancelTimer = setInterval(() => {
-        if (existsSync(cancelPath)) controller.abort()
-      }, CANCEL_POLL_MS)
-    }
-  }
+  const cancelTimer = startCancelWatcher(payload.cancelFile, controller)
 
   try {
     const result = await runProcessGroupAsync(payload.executablePath, payload.args, {

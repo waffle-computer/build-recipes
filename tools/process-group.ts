@@ -1,5 +1,6 @@
-import { spawn, spawnSync } from "node:child_process"
+import { spawn, spawnSync, type ChildProcessByStdio } from "node:child_process"
 import { resolve } from "node:path"
+import type { Readable } from "node:stream"
 
 export const TERMINATION_REASON = {
   TIMEOUT: "timeout",
@@ -63,6 +64,11 @@ export type SupervisorOutput =
       readonly message: string
     }
 
+type ReapOutcome = {
+  readonly reaped: boolean
+  readonly pgid: number
+}
+
 function delayMs(ms: number): Promise<void> {
   return new Promise((resolveDelay) => setTimeout(resolveDelay, ms))
 }
@@ -95,13 +101,14 @@ async function waitForGroupExit(pgid: number, maxWaitMs: number): Promise<boolea
 export async function reapProcessGroupAsync(
   pgid: number,
   killGraceMs = DEFAULT_KILL_GRACE_MS,
-): Promise<void> {
-  if (!isProcessGroupAlive(pgid)) return
+): Promise<ReapOutcome> {
+  if (!isProcessGroupAlive(pgid)) return { reaped: true, pgid }
   killProcessGroup(pgid, "SIGTERM")
   const exitedGracefully = await waitForGroupExit(pgid, killGraceMs)
-  if (exitedGracefully) return
+  if (exitedGracefully) return { reaped: true, pgid }
   killProcessGroup(pgid, "SIGKILL")
-  await waitForGroupExit(pgid, SIGKILL_WAIT_CAP_MS)
+  const reaped = await waitForGroupExit(pgid, SIGKILL_WAIT_CAP_MS)
+  return { reaped, pgid }
 }
 
 function buildCloseError(
@@ -123,6 +130,68 @@ function buildCloseError(
   return undefined
 }
 
+async function awaitTeardownNote(
+  teardownPromise: Promise<ReapOutcome> | undefined,
+): Promise<string | undefined> {
+  if (!teardownPromise) return undefined
+  try {
+    const outcome = await teardownPromise
+    return outcome.reaped ? undefined : `incomplete process-group teardown for pgid ${outcome.pgid}`
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return `process-group teardown failed: ${detail}`
+  }
+}
+
+function attachTeardownNote(error: Error | undefined, note: string | undefined): Error | undefined {
+  if (!note) return error
+  if (!error) return new Error(note)
+  return new Error(`${error.message} (${note})`)
+}
+
+type ManagedRunContext = {
+  readonly child: ChildProcessByStdio<null, Readable, Readable>
+  readonly executablePath: string
+  readonly timeoutMs: number
+  readonly killGraceMs: number
+  readonly signal?: AbortSignal
+  readonly stdoutChunks: Buffer[]
+  readonly stderrChunks: Buffer[]
+  readonly timer: ReturnType<typeof setTimeout>
+  readonly onAbort: () => void
+  terminationReason?: TerminationReason
+  teardownPromise?: Promise<ReapOutcome>
+  settled: boolean
+}
+
+function triggerTermination(context: ManagedRunContext, reason: TerminationReason): void {
+  if (context.terminationReason !== undefined) return
+  context.terminationReason = reason
+  clearTimeout(context.timer)
+  if (context.child.pid === undefined) return
+  context.teardownPromise = reapProcessGroupAsync(context.child.pid, context.killGraceMs)
+}
+
+async function finishManagedRun(
+  context: ManagedRunContext,
+  primaryError: Error | undefined,
+  result: ProcessGroupResult | undefined,
+  resolvePromise: (value: ProcessGroupResult) => void,
+  rejectPromise: (reason: Error) => void,
+): Promise<void> {
+  if (context.settled) return
+  context.settled = true
+  clearTimeout(context.timer)
+  context.signal?.removeEventListener("abort", context.onAbort)
+  const teardownNote = await awaitTeardownNote(context.teardownPromise)
+  const finalError = attachTeardownNote(primaryError, teardownNote)
+  if (finalError) {
+    rejectPromise(finalError)
+    return
+  }
+  resolvePromise(result!)
+}
+
 export async function runProcessGroupAsync(
   executablePath: string,
   args: readonly string[],
@@ -139,55 +208,35 @@ export async function runProcessGroupAsync(
       detached: true,
       stdio: ["ignore", "pipe", "pipe"],
     })
-    const stdoutChunks: Buffer[] = []
-    const stderrChunks: Buffer[] = []
-    let terminationReason: TerminationReason | undefined
-    let teardownPromise: Promise<void> | undefined
-    let settled = false
-
-    const terminate = (reason: TerminationReason): void => {
-      if (terminationReason !== undefined) return
-      terminationReason = reason
-      clearTimeout(timer)
-      if (child.pid !== undefined) {
-        teardownPromise = reapProcessGroupAsync(child.pid, killGraceMs)
-      }
+    const context: ManagedRunContext = {
+      child,
+      executablePath,
+      timeoutMs,
+      killGraceMs,
+      signal: options.signal,
+      stdoutChunks: [],
+      stderrChunks: [],
+      timer: setTimeout(() => triggerTermination(context, TERMINATION_REASON.TIMEOUT), timeoutMs),
+      onAbort: () => triggerTermination(context, TERMINATION_REASON.ABORT),
+      settled: false,
     }
-
-    const timer = setTimeout(() => terminate(TERMINATION_REASON.TIMEOUT), timeoutMs)
-    const onAbort = (): void => terminate(TERMINATION_REASON.ABORT)
-    options.signal?.addEventListener("abort", onAbort, { once: true })
-
-    const clearWatchers = (): void => {
-      clearTimeout(timer)
-      options.signal?.removeEventListener("abort", onAbort)
-    }
-
-    const settleWithTeardown = async (
-      error: Error | undefined,
-      result?: ProcessGroupResult,
-    ): Promise<void> => {
-      if (settled) return
-      settled = true
-      clearWatchers()
-      if (teardownPromise) await teardownPromise
-      if (error) {
-        rejectPromise(error)
-        return
-      }
-      resolvePromise(result!)
-    }
-
-    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk))
-    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk))
+    options.signal?.addEventListener("abort", context.onAbort, { once: true })
+    child.stdout.on("data", (chunk: Buffer) => context.stdoutChunks.push(chunk))
+    child.stderr.on("data", (chunk: Buffer) => context.stderrChunks.push(chunk))
     child.on("error", (error) => {
-      void settleWithTeardown(error)
+      void finishManagedRun(context, error, undefined, resolvePromise, rejectPromise)
     })
     child.on("close", (code) => {
-      const stdout = Buffer.concat(stdoutChunks).toString("utf8")
-      const stderr = Buffer.concat(stderrChunks).toString("utf8")
-      const closeError = buildCloseError(terminationReason, code, executablePath, timeoutMs, stderr)
-      void settleWithTeardown(closeError, { stdout, stderr })
+      const stdout = Buffer.concat(context.stdoutChunks).toString("utf8")
+      const stderr = Buffer.concat(context.stderrChunks).toString("utf8")
+      const closeError = buildCloseError(
+        context.terminationReason,
+        code,
+        executablePath,
+        timeoutMs,
+        stderr,
+      )
+      void finishManagedRun(context, closeError, { stdout, stderr }, resolvePromise, rejectPromise)
     })
   })
 }
