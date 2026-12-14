@@ -25,10 +25,12 @@ import {
 import {
   createPinnedWafflifyPreparation,
   resolvePinnedWafflifyCli,
+  runProcessGroupAsync,
   verifyAndLoadInstalledSdk,
   verifyWafflifyArchiveBytes,
   verifyWafflifyBinaryAbi,
 } from "./wafflify-cli.ts"
+import { killProcessGroup } from "./process-group.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
@@ -229,18 +231,32 @@ function writeTermIgnoringDescendantScript(
   )
 }
 
+function handleChildClose(
+  exitCode: number | null,
+  stderrChunks: readonly Buffer[],
+  resolveChild: () => void,
+  rejectChild: (error: Error) => void,
+): void {
+  if (exitCode === 0) {
+    resolveChild()
+    return
+  }
+  const stderr = Buffer.concat(stderrChunks).toString("utf8")
+  rejectChild(new Error(`Writer exited ${String(exitCode)}: ${stderr}`))
+}
+
 function waitForChildExit(child: ReturnType<typeof spawn>, stderrChunks: Buffer[]): Promise<void> {
   return new Promise((resolveChild, rejectChild) => {
     child.on("error", rejectChild)
     child.on("close", (exitCode) => {
-      if (exitCode === 0) {
-        resolveChild()
-        return
-      }
-      const stderr = Buffer.concat(stderrChunks).toString("utf8")
-      rejectChild(new Error(`Writer exited ${String(exitCode)}: ${stderr}`))
+      handleChildClose(exitCode, stderrChunks, resolveChild, rejectChild)
     })
   })
+}
+
+type CoordinatedWriterHandle = {
+  readonly child: ReturnType<typeof spawn>
+  readonly exited: Promise<void>
 }
 
 function spawnCoordinatedCacheWriter(
@@ -249,23 +265,26 @@ function spawnCoordinatedCacheWriter(
   content: string,
   readyMarkerPath: string,
   releasePath: string,
-): Promise<void> {
+): CoordinatedWriterHandle {
   const bootstrapPath = resolve(REPO_ROOT, "tools", "runtime-bootstrap.ts")
+  const markerTmp = `${readyMarkerPath}.tmp`
   const code = [
-    `import { existsSync, writeFileSync } from "node:fs";`,
+    `import { existsSync, renameSync, writeFileSync } from "node:fs";`,
     `import { writeCacheFileAtomic } from ${JSON.stringify(bootstrapPath)};`,
     `writeCacheFileAtomic(${JSON.stringify(cacheDir)}, ${JSON.stringify(filename)}, Buffer.from(${JSON.stringify(content)}), {`,
     `  beforeRename: (tempPath) => {`,
-    `    writeFileSync(${JSON.stringify(readyMarkerPath)}, tempPath, "utf8");`,
+    `    writeFileSync(${JSON.stringify(markerTmp)}, tempPath, "utf8");`,
+    `    renameSync(${JSON.stringify(markerTmp)}, ${JSON.stringify(readyMarkerPath)});`,
     `    const shared = new Int32Array(new SharedArrayBuffer(4));`,
-    `    while (!existsSync(${JSON.stringify(releasePath)})) { Atomics.wait(shared, 0, 0, 15); }`,
+    `    const deadline = Date.now() + 10_000;`,
+    `    while (!existsSync(${JSON.stringify(releasePath)}) && Date.now() < deadline) { Atomics.wait(shared, 0, 0, 15); }`,
     `  },`,
     `});`,
   ].join("\n")
   const child = spawn(process.execPath, ["-e", code], { stdio: ["ignore", "pipe", "pipe"] })
   const stderrChunks: Buffer[] = []
   child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk))
-  return waitForChildExit(child, stderrChunks)
+  return { child, exited: waitForChildExit(child, stderrChunks) }
 }
 
 function populateSymlinkedParentCache(
@@ -336,6 +355,21 @@ function assertSyncLiveCancellation(
   }
 }
 
+async function releaseAndAwaitWriters(
+  releaseFile: string,
+  writers: readonly CoordinatedWriterHandle[],
+): Promise<void> {
+  try {
+    writeFileSync(releaseFile, "release\n")
+  } catch {
+    // Ignore if scratch already gone.
+  }
+  for (const writer of writers) {
+    if (writer.child.exitCode === null) writer.child.kill("SIGKILL")
+  }
+  await Promise.allSettled(writers.map((writer) => writer.exited))
+}
+
 async function assertObservableAtomicOverlap(cacheDir: string, scratch: string): Promise<void> {
   const previousBytes = Buffer.from("previous-entry-bytes")
   const entryPath = writeCacheFileAtomic(cacheDir, "overlap.bin", previousBytes)
@@ -358,21 +392,45 @@ async function assertObservableAtomicOverlap(cacheDir: string, scratch: string):
     releaseFile,
   )
 
-  await waitForFileExists(readyOne, 5_000)
-  await waitForFileExists(readyTwo, 5_000)
-  const tempOne = readFileSync(readyOne, "utf8").trim()
-  const tempTwo = readFileSync(readyTwo, "utf8").trim()
-  expect(tempOne).not.toBe(tempTwo)
-  expect(existsSync(tempOne)).toBe(true)
-  expect(existsSync(tempTwo)).toBe(true)
-  expect(readFileSync(entryPath).equals(previousBytes)).toBe(true)
+  try {
+    await waitForFileExists(readyOne, 5_000)
+    await waitForFileExists(readyTwo, 5_000)
+    const tempOne = readFileSync(readyOne, "utf8").trim()
+    const tempTwo = readFileSync(readyTwo, "utf8").trim()
+    expect(tempOne).not.toBe(tempTwo)
+    expect(existsSync(tempOne)).toBe(true)
+    expect(existsSync(tempTwo)).toBe(true)
+    expect(readFileSync(entryPath).equals(previousBytes)).toBe(true)
 
-  writeFileSync(releaseFile, "go\n")
-  await Promise.all([writerOne, writerTwo])
+    writeFileSync(releaseFile, "go\n")
+    await Promise.all([writerOne.exited, writerTwo.exited])
 
-  const finalContent = readFileSync(entryPath, "utf8")
-  expect(["complete-payload-alpha", "complete-payload-beta"]).toContain(finalContent)
-  expect(readdirSync(cacheDir).filter((file) => file.endsWith(".tmp"))).toEqual([])
+    const finalContent = readFileSync(entryPath, "utf8")
+    expect(["complete-payload-alpha", "complete-payload-beta"]).toContain(finalContent)
+    expect(readdirSync(cacheDir).filter((file) => file.endsWith(".tmp"))).toEqual([])
+  } finally {
+    await releaseAndAwaitWriters(releaseFile, [writerOne, writerTwo])
+  }
+}
+
+async function assertIncompleteTeardownSettlesWithoutClose(scratch: string): Promise<void> {
+  const holdScript = join(scratch, "hold-stdout.sh")
+  writeFileSync(holdScript, "#!/usr/bin/env bash\nsleep 30\n", { mode: 0o755 })
+  let leakedPgid: number | undefined
+  try {
+    await expect(
+      runProcessGroupAsync(holdScript, [], {
+        timeoutMs: 120,
+        killGraceMs: 50,
+        reapGroup: async (pgid) => {
+          leakedPgid = pgid
+          return { reaped: false, pgid }
+        },
+      }),
+    ).rejects.toThrow(/timed out[\s\S]*incomplete process-group teardown/)
+  } finally {
+    if (leakedPgid !== undefined) killProcessGroup(leakedPgid, "SIGKILL")
+  }
 }
 
 function failBeforeRename(): void {
@@ -672,6 +730,9 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
       })
       expect(() => preAbortedPrep.prepare(minimalWasiClockGuest())).toThrow(/aborted/)
       assertSyncLiveCancellation(sdk, scratch)
+
+      // 5. Incomplete teardown settles with both timeout and teardown reasons even if close never fires.
+      await assertIncompleteTeardownSettlesWithoutClose(scratch)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
