@@ -1,0 +1,25 @@
+name: Setup build-recipes tools
+description: Install pinned Bun and Node versions and install frozen dependencies without lifecycle scripts
+inputs:
+  bun-version:
+    description: Exact Bun version
+    required: true
+  node-version:
+    description: Exact Node version
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Setup Node
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Install frozen dependencies
+      shell: bash
+      run: bun install --frozen-lockfile --ignore-scripts
