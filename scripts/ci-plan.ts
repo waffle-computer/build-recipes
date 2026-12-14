@@ -10,7 +10,14 @@ import {
   type GuestCrate,
 } from "../tools/release-schema.ts"
 
-export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = []
+export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = [
+  "awk",
+  "diffutils",
+  "git-wasi",
+  "grep",
+  "jq",
+  "tar",
+]
 export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = GUEST_CRATES
 
 export const CI_EVENTS = {
@@ -324,6 +331,7 @@ function readPullRequestChangedFiles(
 export function formatGithubOutputs(plan: CiPlanResult): string {
   const lines = [
     `families=${JSON.stringify(plan.families)}`,
+    `families_csv=${plan.families.family.join(",")}`,
     `rust_guests=${JSON.stringify(plan.rust_guests)}`,
     `tools=${JSON.stringify(plan.tools)}`,
     `browser=${JSON.stringify(plan.browser)}`,

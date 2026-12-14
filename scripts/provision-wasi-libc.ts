@@ -1,0 +1,182 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { appendFileSync, realpathSync, rmSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import type { WasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  readCacheFileSafe,
+  readCommittedSdkLock,
+  sha256Hex,
+  writeCacheFileAtomic,
+} from "../tools/runtime-bootstrap.ts"
+import {
+  defaultSdkCacheDir,
+  verifyAndLoadInstalledSdk,
+  type VerifiedInstalledSdk,
+} from "../tools/wafflify-cli.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
+const DEFAULT_ARCHIVE_DIR = resolve(REPO_ROOT, ".waffle-cache", "wasi-libc", "archives")
+
+const MODE = {
+  DOWNLOAD_ONLY: "download-only",
+  DOWNLOAD_ALL: "download-all",
+  EXTRACT: "extract",
+} as const
+
+type ProvisionMode = (typeof MODE)[keyof typeof MODE]
+
+interface ProvisionArgs {
+  readonly mode: ProvisionMode
+  readonly target: WasiTarget
+  readonly archiveDir: string
+  readonly githubEnv?: string
+}
+
+function parseProvisionArgs(argv: readonly string[]): ProvisionArgs {
+  let mode: ProvisionMode | undefined
+  let target: WasiTarget = "wasm32-wasip1"
+  let archiveDir = DEFAULT_ARCHIVE_DIR
+  let githubEnv: string | undefined
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]
+    if (arg === "--download-only") mode = MODE.DOWNLOAD_ONLY
+    else if (arg === "--download-all") mode = MODE.DOWNLOAD_ALL
+    else if (arg === "--extract") mode = MODE.EXTRACT
+    else if (arg === "--target") {
+      const value = argv[++i]
+      assert.ok(
+        value === "wasm32-wasip1" || value === "wasm32-wasip1-threads",
+        `Unsupported WASI target: ${String(value)}`,
+      )
+      target = value
+    } else if (arg === "--archive-dir") {
+      const value = argv[++i]
+      assert.ok(value, "Missing value for --archive-dir")
+      archiveDir = resolve(value)
+    } else if (arg === "--github-env") {
+      githubEnv = argv[++i]
+      assert.ok(githubEnv, "Missing value for --github-env")
+    } else {
+      throw new Error(`Unknown argument: ${arg}`)
+    }
+  }
+  assert.ok(mode, "Specify one of --download-only, --download-all, or --extract")
+  return { mode, target, archiveDir, githubEnv }
+}
+
+async function ensureCachedArchive(
+  sdk: VerifiedInstalledSdk,
+  archiveDir: string,
+  url: string,
+  assetName: string,
+  expectedSha256: string,
+): Promise<{ readonly cached: boolean; readonly archive: string }> {
+  const fileName = `${expectedSha256}-${assetName}`
+  const cachedPath = join(archiveDir, fileName)
+  const existing = readCacheFileSafe(cachedPath)
+  if (existing && sha256Hex(existing) === expectedSha256) {
+    return { cached: true, archive: cachedPath }
+  }
+  const response = await sdk.tooling.releaseDownload(url, { expectedSha256 })
+  assert.ok(response.ok, `Failed to download ${url}: HTTP ${response.status}`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  assert.equal(sha256Hex(bytes), expectedSha256, `SHA-256 mismatch for ${assetName}`)
+  writeCacheFileAtomic(archiveDir, fileName, bytes)
+  return { cached: false, archive: cachedPath }
+}
+
+async function main(): Promise<void> {
+  const args = parseProvisionArgs(process.argv.slice(2))
+  const lock = readCommittedSdkLock(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
+    cacheDir: defaultSdkCacheDir(REPO_ROOT),
+  })
+  const pin = sdk.tooling.readWasiLibcPin(sdk.inputs.root)
+
+  if (args.mode === MODE.DOWNLOAD_ALL) {
+    const assets = [
+      { url: pin.sourceUrl, asset: pin.sourceAsset, sha256: pin.sourceSha256 },
+      {
+        url: pin.sysroots["wasm32-wasip1"].url,
+        asset: pin.sysroots["wasm32-wasip1"].asset,
+        sha256: pin.sysroots["wasm32-wasip1"].sha256,
+      },
+      {
+        url: pin.sysroots["wasm32-wasip1-threads"].url,
+        asset: pin.sysroots["wasm32-wasip1-threads"].asset,
+        sha256: pin.sysroots["wasm32-wasip1-threads"].sha256,
+      },
+    ]
+    const results = []
+    for (const item of assets) {
+      results.push(
+        await ensureCachedArchive(sdk, args.archiveDir, item.url, item.asset, item.sha256),
+      )
+    }
+    console.log(JSON.stringify({ archives: results }))
+    return
+  }
+
+  const sysroot = pin.sysroots[args.target]
+  const fileName = `${sysroot.sha256}-${sysroot.asset}`
+  const cachedPath = join(args.archiveDir, fileName)
+
+  if (args.mode === MODE.DOWNLOAD_ONLY) {
+    const result = await ensureCachedArchive(
+      sdk,
+      args.archiveDir,
+      sysroot.url,
+      sysroot.asset,
+      sysroot.sha256,
+    )
+    console.log(JSON.stringify({ target: args.target, ...result }))
+    return
+  }
+
+  const cached = readCacheFileSafe(cachedPath)
+  assert.ok(cached, `Missing verified wasi-libc archive: ${cachedPath}`)
+  assert.equal(sha256Hex(cached), sysroot.sha256, "Cached wasi-libc archive digest mismatch")
+
+  const sysrootCacheDir = resolve(REPO_ROOT, ".build", "wasi-libc")
+  rmSync(sysrootCacheDir, { recursive: true, force: true })
+
+  const envWithoutToken: NodeJS.ProcessEnv = {
+    ...process.env,
+    WAFFLE_WASI_LIBC_ARCHIVE: cachedPath,
+  }
+  delete envWithoutToken.GITHUB_TOKEN
+  delete envWithoutToken.GH_TOKEN
+  const [command, commandArgs] = sdk.tooling.wasiSysrootCommand({
+    root: REPO_ROOT,
+    waffle: sdk.inputs.root,
+    target: args.target,
+    env: envWithoutToken,
+  })
+  execFileSync(command, commandArgs, {
+    cwd: REPO_ROOT,
+    env: envWithoutToken,
+    stdio: "inherit",
+  })
+
+  if (args.githubEnv) {
+    appendFileSync(args.githubEnv, `WAFFLE_WASI_LIBC_ARCHIVE=${cachedPath}\n`, "utf8")
+  }
+  console.log(
+    JSON.stringify({
+      target: args.target,
+      extracted: true,
+      archive: cachedPath,
+      sha256: sysroot.sha256,
+    }),
+  )
+}
+
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
+
+if (isEntrypoint) {
+  await main()
+}

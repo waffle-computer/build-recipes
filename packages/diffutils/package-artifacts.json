@@ -1,0 +1,28 @@
+{
+  "files": [
+    "dist/diff.wasm",
+    "dist/diff-program.json",
+    "dist/diff.wasm.gz",
+    "dist/diff.wasm.br",
+    "dist/cmp.wasm",
+    "dist/cmp-program.json",
+    "dist/cmp.wasm.gz",
+    "dist/cmp.wasm.br",
+    "dist/diffutils.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "diff",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/diff",
+      "aliases": ["/bin/diff"]
+    },
+    {
+      "id": "cmp",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/cmp",
+      "aliases": ["/bin/cmp"]
+    }
+  ]
+}

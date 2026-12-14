@@ -1,0 +1,25 @@
+{
+  "name": "@waffle-os/awk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The One True Awk as an optional WASI program for Waffle runtimes.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/awk"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-awk.ts",
+    "build:native": "node scripts/build-awk.ts --native",
+    "test": "bun test tests/awk-wasi.test.ts",
+    "test:oracle": "node scripts/test-awk.ts",
+    "test:wasi": "bun test tests/awk-wasi.test.ts",
+    "test:source": "node --test scripts/awk-source.test.ts tests/command-deadline.test.ts",
+    "typecheck": "tsc -p .",
+    "prepare:package": "bun run build",
+    "test:wasm": "node scripts/test-wasm.ts",
+    "test:artifacts": "node scripts/verify-package.ts"
+  },
+  "waffleHostInterface": 8
+}

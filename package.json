@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "plan": "bun scripts/ci-plan.ts",
+    "build:family": "bun scripts/build-family.ts",
+    "qualify:browser": "bun scripts/qualify-browser.ts",
     "test": "bun test tools/ scripts/",
     "test:tools": "bun test tools/ scripts/",
     "typecheck": "tsc -p tsconfig.json",
@@ -21,6 +23,7 @@
     "@shaulavo/standards": "0.2.20",
     "@types/bun": "^1.4.3",
     "@types/node": "^25.0.0",
+    "playwright": "1.65.2",
     "typescript": "^7.0.2"
   }
 }

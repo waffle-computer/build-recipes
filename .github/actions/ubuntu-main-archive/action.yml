@@ -5,7 +5,6 @@ runs:
   steps:
     - shell: bash
       run: |
-        set -euo pipefail
         for file in /etc/apt/apt-mirrors.txt /etc/apt/sources.list /etc/apt/sources.list.d/*; do
           [ -f "$file" ] || continue
           sudo sed -i -E 's#https?://[a-z0-9.-]+\.archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' "$file"

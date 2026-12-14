@@ -1,0 +1,645 @@
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
+import { basename, join, resolve } from "node:path"
+import {
+  deriveUpstreamsFromSourceLock,
+  isOnboardedFamily,
+  QUALIFICATION_MODE,
+  readFamilyInventory,
+  requiredGatesForFamily,
+  type PackageInventoryProgram,
+  type QualificationMode,
+} from "./family-spec.ts"
+import {
+  assertLowerHex40,
+  assertLowerHex64,
+  assertNonEmptyString,
+  assertPlainObject,
+  assertPositiveSafeInt,
+  parseStrictJson,
+} from "./json-strict.ts"
+import {
+  admitProgramArtifacts,
+  assertCanonicalLogicalPath,
+  type PreparedReceipt,
+} from "./program-admission.ts"
+import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
+import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
+import {
+  CANONICAL_PROGRAMS,
+  expectedMediaTypeForFilename,
+  requiredTargetsForFamily,
+  WASI_TARGETS,
+  type CanonicalFamily,
+  type WasiTargetName,
+} from "./release-schema.ts"
+import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
+
+export const FAMILY_BUNDLE_SCHEMA = "waffle-family-bundle/1" as const
+
+const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "..")
+const VALID_WASI_TARGETS = new Set<string>(Object.values(WASI_TARGETS))
+const VALID_QUALIFICATION_MODES = new Set<string>(Object.values(QUALIFICATION_MODE))
+const MANIFEST_KEYS = [
+  "schema",
+  "qualificationMode",
+  "family",
+  "sourceDirectory",
+  "sourceCommit",
+  "sourceTree",
+  "runId",
+  "runAttempt",
+  "waffleHostInterface",
+  "sdkLockSha256",
+  "programs",
+  "publicFiles",
+  "spdxSha256",
+  "gates",
+] as const
+const PROGRAM_KEYS = [
+  "id",
+  "target",
+  "path",
+  "aliases",
+  "argv0",
+  "wasm",
+  "gzip",
+  "brotli",
+  "derivation",
+  "prepared",
+  "symbols",
+] as const
+const PUBLIC_FILE_KEYS = ["logicalPath", "filename", "bytes", "sha256", "mediaType"] as const
+const GATE_KEYS = ["name", "passed"] as const
+
+export interface FamilyBundleProgramRecord {
+  readonly id: string
+  readonly target: WasiTargetName
+  readonly path: string
+  readonly aliases: readonly string[]
+  readonly argv0?: string
+  readonly wasm: string
+  readonly gzip: string
+  readonly brotli: string
+  readonly derivation: string
+  readonly prepared: PreparedReceipt
+  readonly symbols?: string
+}
+
+export interface FamilyBundlePublicFile {
+  readonly logicalPath: string
+  readonly filename: string
+  readonly bytes: number
+  readonly sha256: string
+  readonly mediaType: string
+}
+
+export interface FamilyBundleGateResult {
+  readonly name: string
+  readonly passed: boolean
+}
+
+export interface FamilyBundleManifest {
+  readonly schema: typeof FAMILY_BUNDLE_SCHEMA
+  readonly qualificationMode: QualificationMode
+  readonly family: CanonicalFamily
+  readonly sourceDirectory: string
+  readonly sourceCommit: string
+  readonly sourceTree: string
+  readonly runId: string
+  readonly runAttempt: string
+  readonly waffleHostInterface: number
+  readonly sdkLockSha256: string
+  readonly programs: readonly FamilyBundleProgramRecord[]
+  readonly publicFiles: readonly FamilyBundlePublicFile[]
+  readonly spdxSha256: string
+  readonly gates: readonly FamilyBundleGateResult[]
+}
+
+export interface VerifyFamilyBundleOptions {
+  readonly repoRoot?: string
+  readonly expectedSdkLockSha256?: string
+  readonly expectedWaffleHostInterface?: number
+  readonly expectedRunId?: string
+  readonly expectedRunAttempt?: string
+  readonly expectedSourceCommit?: string
+  readonly allowPartialSkipBuild?: boolean
+}
+
+export interface VerifiedFamilyBundle {
+  readonly bundleDir: string
+  readonly publicDir: string
+  readonly manifest: FamilyBundleManifest
+  readonly manifestSha256: string
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
+function assertCanonicalAbsolutePath(value: string, label: string): void {
+  assert.ok(value.startsWith("/"), `${label} must be an absolute path: ${value}`)
+  assert.ok(!value.endsWith("/"), `${label} must not end with "/": ${value}`)
+  assert.ok(!value.includes("\\"), `${label} must not contain backslashes: ${value}`)
+  assert.ok(!value.includes("\0"), `${label} must not contain NUL bytes: ${value}`)
+  assert.ok(!value.includes("//"), `${label} must not contain empty path segments: ${value}`)
+  const segments = value.slice(1).split("/")
+  for (const segment of segments) {
+    assert.ok(
+      segment.length > 0 && segment !== "." && segment !== "..",
+      `${label} contains non-canonical segment "${segment}": ${value}`,
+    )
+  }
+}
+
+function assertRegularNonEmptyFile(filePath: string, label: string): Buffer {
+  assertNoSymlinkPath(filePath)
+  assert.ok(existsSync(filePath), `${label} does not exist: ${filePath}`)
+  assert.ok(lstatSync(filePath).isFile(), `${label} must be a regular file: ${filePath}`)
+  const bytes = readFileSync(filePath)
+  assert.ok(bytes.byteLength > 0, `${label} must be non-empty: ${filePath}`)
+  return bytes
+}
+
+function parseProgramRecord(value: unknown, index: number): FamilyBundleProgramRecord {
+  const obj = assertPlainObject(value, `manifest.programs[${index}]`, PROGRAM_KEYS)
+  const id = assertNonEmptyString(obj.id, `manifest.programs[${index}].id`)
+  const target = assertNonEmptyString(obj.target, `manifest.programs[${index}].target`)
+  assert.ok(VALID_WASI_TARGETS.has(target), `Unsupported WASI target: ${target}`)
+  const installPath = assertNonEmptyString(obj.path, `manifest.programs[${index}].path`)
+  assertCanonicalAbsolutePath(installPath, `manifest.programs[${index}].path`)
+  assert.ok(Array.isArray(obj.aliases), `manifest.programs[${index}].aliases must be an array`)
+  const aliases = obj.aliases.map((alias, aliasIndex) => {
+    const text = assertNonEmptyString(alias, `manifest.programs[${index}].aliases[${aliasIndex}]`)
+    assertCanonicalAbsolutePath(text, `manifest.programs[${index}].aliases[${aliasIndex}]`)
+    return text
+  })
+  const argv0 =
+    obj.argv0 === undefined
+      ? undefined
+      : assertNonEmptyString(obj.argv0, `manifest.programs[${index}].argv0`)
+  const symbols =
+    obj.symbols === undefined
+      ? undefined
+      : assertNonEmptyString(obj.symbols, `manifest.programs[${index}].symbols`)
+  assert.ok(
+    typeof obj.prepared === "object" && obj.prepared !== null && !Array.isArray(obj.prepared),
+    `manifest.programs[${index}].prepared must be an object`,
+  )
+  return {
+    id,
+    target: target as WasiTargetName,
+    path: installPath,
+    aliases,
+    ...(argv0 !== undefined ? { argv0 } : {}),
+    wasm: assertNonEmptyString(obj.wasm, `manifest.programs[${index}].wasm`),
+    gzip: assertNonEmptyString(obj.gzip, `manifest.programs[${index}].gzip`),
+    brotli: assertNonEmptyString(obj.brotli, `manifest.programs[${index}].brotli`),
+    derivation: assertNonEmptyString(obj.derivation, `manifest.programs[${index}].derivation`),
+    prepared: obj.prepared as PreparedReceipt,
+    ...(symbols !== undefined ? { symbols } : {}),
+  }
+}
+
+function parsePublicFileRecord(value: unknown, index: number): FamilyBundlePublicFile {
+  const obj = assertPlainObject(value, `manifest.publicFiles[${index}]`, PUBLIC_FILE_KEYS)
+  const logicalPath = assertNonEmptyString(
+    obj.logicalPath,
+    `manifest.publicFiles[${index}].logicalPath`,
+  )
+  assertCanonicalLogicalPath(logicalPath)
+  return {
+    logicalPath,
+    filename: assertNonEmptyString(obj.filename, `manifest.publicFiles[${index}].filename`),
+    bytes: assertPositiveSafeInt(obj.bytes, `manifest.publicFiles[${index}].bytes`),
+    sha256: assertLowerHex64(obj.sha256, `manifest.publicFiles[${index}].sha256`),
+    mediaType: assertNonEmptyString(obj.mediaType, `manifest.publicFiles[${index}].mediaType`),
+  }
+}
+
+function parseGateResult(value: unknown, index: number): FamilyBundleGateResult {
+  const obj = assertPlainObject(value, `manifest.gates[${index}]`, GATE_KEYS)
+  const name = assertNonEmptyString(obj.name, `manifest.gates[${index}].name`)
+  assert.equal(typeof obj.passed, "boolean", `manifest.gates[${index}].passed must be boolean`)
+  return { name, passed: obj.passed as boolean }
+}
+
+function parseBundleManifest(
+  rawText: string,
+  expectedFamily: CanonicalFamily,
+): FamilyBundleManifest {
+  const parsed = assertPlainObject(
+    parseStrictJson(rawText),
+    "family bundle manifest",
+    MANIFEST_KEYS,
+  )
+  assert.equal(parsed.schema, FAMILY_BUNDLE_SCHEMA, "Unexpected family bundle schema")
+  const qualificationMode = assertNonEmptyString(
+    parsed.qualificationMode,
+    "manifest.qualificationMode",
+  )
+  assert.ok(
+    VALID_QUALIFICATION_MODES.has(qualificationMode),
+    `Invalid qualificationMode: ${qualificationMode}`,
+  )
+  assert.equal(
+    parsed.family,
+    expectedFamily,
+    `Bundle family ${String(parsed.family)} !== expected ${expectedFamily}`,
+  )
+  assert.equal(parsed.sourceDirectory, `packages/${expectedFamily}`)
+  const sourceCommit = assertLowerHex40(parsed.sourceCommit, "manifest.sourceCommit")
+  const sourceTree = assertLowerHex40(parsed.sourceTree, "manifest.sourceTree")
+  const runId = assertNonEmptyString(parsed.runId, "manifest.runId")
+  const runAttempt = assertNonEmptyString(parsed.runAttempt, "manifest.runAttempt")
+  const waffleHostInterface = assertPositiveSafeInt(
+    parsed.waffleHostInterface,
+    "manifest.waffleHostInterface",
+  )
+  const sdkLockSha256 = assertLowerHex64(parsed.sdkLockSha256, "manifest.sdkLockSha256")
+  const spdxSha256 = assertLowerHex64(parsed.spdxSha256, "manifest.spdxSha256")
+  assert.ok(Array.isArray(parsed.programs), "manifest.programs must be an array")
+  assert.ok(Array.isArray(parsed.publicFiles), "manifest.publicFiles must be an array")
+  assert.ok(Array.isArray(parsed.gates), "manifest.gates must be an array")
+  return {
+    schema: FAMILY_BUNDLE_SCHEMA,
+    qualificationMode: qualificationMode as QualificationMode,
+    family: expectedFamily,
+    sourceDirectory: `packages/${expectedFamily}`,
+    sourceCommit,
+    sourceTree,
+    runId,
+    runAttempt,
+    waffleHostInterface,
+    sdkLockSha256,
+    programs: parsed.programs.map(parseProgramRecord),
+    publicFiles: parsed.publicFiles.map(parsePublicFileRecord),
+    spdxSha256,
+    gates: parsed.gates.map(parseGateResult),
+  }
+}
+
+function verifyExpectedBindings(
+  manifest: FamilyBundleManifest,
+  options: VerifyFamilyBundleOptions,
+): void {
+  if (manifest.qualificationMode !== QUALIFICATION_MODE.FULL && !options.allowPartialSkipBuild) {
+    throw new Error(
+      `Bundle ${manifest.family} was emitted in "${manifest.qualificationMode}" mode and is not a full qualification bundle`,
+    )
+  }
+  if (options.expectedSdkLockSha256 !== undefined) {
+    assert.equal(
+      manifest.sdkLockSha256,
+      options.expectedSdkLockSha256,
+      `Bundle ${manifest.family} sdkLockSha256 differs from committed waffle-sdk.lock.json`,
+    )
+  }
+  if (options.expectedWaffleHostInterface !== undefined) {
+    assert.equal(
+      manifest.waffleHostInterface,
+      options.expectedWaffleHostInterface,
+      `Bundle ${manifest.family} waffleHostInterface differs from committed SDK lock`,
+    )
+  }
+  if (options.expectedRunId !== undefined) {
+    assert.equal(
+      manifest.runId,
+      options.expectedRunId,
+      `Bundle ${manifest.family} runId differs from current workflow run`,
+    )
+  }
+  if (options.expectedRunAttempt !== undefined) {
+    assert.equal(
+      manifest.runAttempt,
+      options.expectedRunAttempt,
+      `Bundle ${manifest.family} runAttempt differs from current workflow attempt`,
+    )
+  }
+  if (options.expectedSourceCommit !== undefined) {
+    assert.equal(
+      manifest.sourceCommit,
+      options.expectedSourceCommit,
+      `Bundle ${manifest.family} sourceCommit differs from checked-out SHA`,
+    )
+  }
+}
+
+function verifyGates(manifest: FamilyBundleManifest): void {
+  assert.ok(
+    manifest.gates.length > 0 && manifest.gates.every((gate) => gate.passed),
+    `Family bundle ${manifest.family} has failing or missing gate evidence`,
+  )
+  const seen = new Set<string>()
+  for (const gate of manifest.gates) {
+    assert.ok(!seen.has(gate.name), `Duplicate gate evidence entry: ${gate.name}`)
+    seen.add(gate.name)
+  }
+  if (!isOnboardedFamily(manifest.family)) return
+  const expectedGates = requiredGatesForFamily(manifest.family, manifest.qualificationMode)
+  assert.deepEqual(
+    manifest.gates.map((gate) => gate.name).toSorted(),
+    Array.from(expectedGates).toSorted(),
+    `Family bundle ${manifest.family} gates do not match required gate set`,
+  )
+}
+
+function verifySpdxUpstreamComponents(
+  components: readonly {
+    readonly role?: unknown
+    readonly name?: unknown
+    readonly version?: unknown
+    readonly declaredSpdx?: unknown
+  }[],
+  expectedFamily: CanonicalFamily,
+  repoRoot: string,
+): void {
+  if (!isOnboardedFamily(expectedFamily)) return
+  const expectedUpstreams = deriveUpstreamsFromSourceLock(repoRoot, expectedFamily)
+  const actualUpstreams = components.filter(
+    (component) => component.role === SPDX_COMPONENT_ROLE.UPSTREAM,
+  )
+  assert.equal(
+    actualUpstreams.length,
+    expectedUpstreams.length,
+    `SPDX upstream component count (${actualUpstreams.length}) !== locked (${expectedUpstreams.length}) for ${expectedFamily}`,
+  )
+  for (const expected of expectedUpstreams) {
+    const match = actualUpstreams.find(
+      (component) => component.name === expected.name && component.version === expected.version,
+    )
+    assert.ok(
+      match,
+      `SPDX closure missing locked upstream component ${expected.name}@${expected.version} for ${expectedFamily}`,
+    )
+    const expectedDeclared = normalizeUpstreamLicenseLabel(expected.declaredSpdx)
+    assert.equal(
+      match.declaredSpdx,
+      expectedDeclared,
+      `SPDX declaredSpdx mismatch for ${expected.name}@${expected.version}`,
+    )
+  }
+}
+
+function verifySpdxClosureBindings(
+  spdxBytes: Buffer,
+  expectedFamily: CanonicalFamily,
+  publicByName: ReadonlyMap<string, FamilyBundlePublicFile>,
+  repoRoot: string,
+): void {
+  const parsed = parseStrictJson(spdxBytes.toString("utf8"))
+  assert.ok(
+    typeof parsed === "object" && parsed !== null && !Array.isArray(parsed),
+    `Family bundle ${expectedFamily} SPDX closure must be a JSON object`,
+  )
+  const spdx = parsed as {
+    readonly schema?: unknown
+    readonly components?: readonly {
+      readonly role?: unknown
+      readonly name?: unknown
+      readonly version?: unknown
+      readonly declaredSpdx?: unknown
+    }[]
+    readonly artifacts?: readonly {
+      readonly path?: unknown
+      readonly bytes?: unknown
+      readonly sha256?: unknown
+    }[]
+  }
+  assert.equal(
+    spdx.schema,
+    SPDX_CLOSURE_SCHEMA,
+    `Family bundle ${expectedFamily} SPDX closure schema mismatch`,
+  )
+  assert.ok(Array.isArray(spdx.components), `SPDX closure missing components array`)
+  const packageComponent = spdx.components.find(
+    (component) => component.role === SPDX_COMPONENT_ROLE.PACKAGE,
+  )
+  assert.equal(
+    packageComponent?.name,
+    expectedFamily,
+    `Family bundle ${expectedFamily} SPDX package component mismatch`,
+  )
+  verifySpdxUpstreamComponents(spdx.components, expectedFamily, repoRoot)
+
+  assert.ok(Array.isArray(spdx.artifacts), `SPDX closure missing artifacts array`)
+  assert.equal(
+    spdx.artifacts.length,
+    publicByName.size,
+    `SPDX closure artifact count (${spdx.artifacts.length}) !== publicFiles (${publicByName.size})`,
+  )
+  const seenSpdx = new Set<string>()
+  for (const artifact of spdx.artifacts) {
+    const filename = assertNonEmptyString(artifact.path, "spdx.artifacts[].path")
+    assert.ok(!seenSpdx.has(filename), `Duplicate SPDX artifact entry: ${filename}`)
+    seenSpdx.add(filename)
+    const record = publicByName.get(filename)
+    assert.ok(record, `SPDX artifact ${filename} missing from manifest publicFiles`)
+    assert.equal(artifact.bytes, record.bytes, `SPDX bytes mismatch for ${filename}`)
+    assert.equal(artifact.sha256, record.sha256, `SPDX sha256 mismatch for ${filename}`)
+  }
+}
+
+function verifyPublicFiles(
+  publicDir: string,
+  manifest: FamilyBundleManifest,
+): Map<string, FamilyBundlePublicFile> {
+  assertNoSymlinkPath(publicDir)
+  assert.ok(existsSync(publicDir) && lstatSync(publicDir).isDirectory(), "Missing bundle public/")
+  const actualPublicNames = readdirSync(publicDir).toSorted()
+  const declaredPublicNames = manifest.publicFiles.map((entry) => entry.filename).toSorted()
+  assert.deepEqual(
+    actualPublicNames,
+    declaredPublicNames,
+    `Family bundle ${manifest.family} public/ files differ from manifest`,
+  )
+  const publicByName = new Map<string, FamilyBundlePublicFile>()
+  const seenLogicalPaths = new Set<string>()
+  for (const record of manifest.publicFiles) {
+    assert.equal(basename(record.filename), record.filename, `Unsafe filename: ${record.filename}`)
+    assert.ok(!publicByName.has(record.filename), `Duplicate public filename: ${record.filename}`)
+    assert.ok(
+      !seenLogicalPaths.has(record.logicalPath),
+      `Duplicate logicalPath: ${record.logicalPath}`,
+    )
+    seenLogicalPaths.add(record.logicalPath)
+    const expectedMediaType = expectedMediaTypeForFilename(record.filename)
+    assert.ok(expectedMediaType, `Disallowed public release filename: ${record.filename}`)
+    assert.equal(record.mediaType, expectedMediaType, `Media type mismatch for ${record.filename}`)
+    const bytes = assertRegularNonEmptyFile(
+      join(publicDir, record.filename),
+      `${manifest.family} public/${record.filename}`,
+    )
+    assert.equal(bytes.byteLength, record.bytes, `Byte length mismatch for ${record.filename}`)
+    assert.equal(sha256Hex(bytes), record.sha256, `SHA-256 mismatch for ${record.filename}`)
+    publicByName.set(record.filename, record)
+  }
+  return publicByName
+}
+
+function verifyUniqueInstallPaths(programs: readonly FamilyBundleProgramRecord[]): void {
+  const seenInstallPaths = new Set<string>()
+  for (const program of programs) {
+    assert.ok(
+      !seenInstallPaths.has(program.path),
+      `Duplicate install path across family: ${program.path}`,
+    )
+    seenInstallPaths.add(program.path)
+    for (const alias of program.aliases) {
+      assert.ok(!seenInstallPaths.has(alias), `Duplicate install alias across family: ${alias}`)
+      seenInstallPaths.add(alias)
+    }
+  }
+}
+
+function verifyProgramAgainstInventory(
+  program: FamilyBundleProgramRecord,
+  inventoryById: ReadonlyMap<string, PackageInventoryProgram>,
+  allowedTargets: ReadonlySet<string>,
+  requireCheckedInInventory: boolean,
+): void {
+  assert.ok(
+    allowedTargets.has(program.target),
+    `Program ${program.id} target ${program.target} is not allowed for this family`,
+  )
+  const checkedIn = inventoryById.get(program.id)
+  if (requireCheckedInInventory) {
+    assert.ok(
+      checkedIn,
+      `Checked-in package-artifacts.json is missing program entry for "${program.id}"`,
+    )
+  }
+  if (!checkedIn) return
+  assert.equal(
+    program.target,
+    checkedIn.target,
+    `Program ${program.id} target differs from checked-in inventory`,
+  )
+  assert.equal(
+    program.path,
+    checkedIn.path,
+    `Program ${program.id} path differs from checked-in inventory`,
+  )
+  assert.deepEqual(
+    program.aliases,
+    checkedIn.aliases,
+    `Program ${program.id} aliases differ from checked-in inventory`,
+  )
+  assert.equal(
+    program.argv0,
+    checkedIn.argv0,
+    `Program ${program.id} argv0 differs from checked-in inventory`,
+  )
+}
+
+function verifyProgramEntries(
+  publicDir: string,
+  manifest: FamilyBundleManifest,
+  publicByName: ReadonlyMap<string, FamilyBundlePublicFile>,
+  repoRoot: string,
+): void {
+  const admitted = admitProgramArtifacts(publicDir, {
+    family: manifest.family,
+    files: Array.from(publicByName.keys()).toSorted(),
+    requireCompanions: true,
+    requireWasiLibcNotice: true,
+  })
+  const actualIds = manifest.programs.map((program) => program.id).toSorted()
+  const expectedIds = Array.from(CANONICAL_PROGRAMS[manifest.family]).toSorted()
+  assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)
+
+  verifyUniqueInstallPaths(manifest.programs)
+
+  const requireCheckedInInventory = isOnboardedFamily(manifest.family)
+  const inventoryPath = join(repoRoot, "packages", manifest.family, "package-artifacts.json")
+  const inventoryById = new Map<string, PackageInventoryProgram>()
+  if (requireCheckedInInventory) {
+    assert.ok(
+      existsSync(inventoryPath),
+      `Missing required checked-in inventory for onboarded family ${manifest.family}: ${inventoryPath}`,
+    )
+  }
+  if (existsSync(inventoryPath)) {
+    const inventory = readFamilyInventory(repoRoot, manifest.family)
+    for (const entry of inventory.programs) inventoryById.set(entry.id, entry)
+  }
+  const allowedTargets = new Set<string>(requiredTargetsForFamily(manifest.family))
+  const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
+
+  for (const program of manifest.programs) {
+    verifyProgramAgainstInventory(program, inventoryById, allowedTargets, requireCheckedInInventory)
+    const admittedEntry = admittedById.get(program.id)
+    assert.ok(admittedEntry, `Missing admitted entry for ${program.id}`)
+
+    const expectedWasm = basename(admittedEntry.wasmPath)
+    const expectedGzip = `${expectedWasm}.gz`
+    const expectedBrotli = `${expectedWasm}.br`
+    const expectedDerivation = basename(admittedEntry.derivationPath)
+    const expectedSymbols = admittedEntry.symbolsPath
+      ? basename(admittedEntry.symbolsPath)
+      : undefined
+
+    assert.equal(program.wasm, expectedWasm, `Program ${program.id} wasm reference mismatch`)
+    assert.equal(program.gzip, expectedGzip, `Program ${program.id} gzip reference mismatch`)
+    assert.equal(program.brotli, expectedBrotli, `Program ${program.id} brotli reference mismatch`)
+    assert.equal(
+      program.derivation,
+      expectedDerivation,
+      `Program ${program.id} derivation reference mismatch`,
+    )
+    assert.equal(program.symbols, expectedSymbols, `Symbols record mismatch for ${program.id}`)
+    assert.ok(publicByName.has(program.wasm), `Missing wasm ${program.wasm} in public/`)
+    assert.ok(publicByName.has(program.gzip), `Missing gzip ${program.gzip} in public/`)
+    assert.ok(publicByName.has(program.brotli), `Missing brotli ${program.brotli} in public/`)
+    assert.ok(
+      publicByName.has(program.derivation),
+      `Missing derivation ${program.derivation} in public/`,
+    )
+    if (program.symbols !== undefined) {
+      assert.ok(publicByName.has(program.symbols), `Missing symbols ${program.symbols} in public/`)
+    }
+    assert.deepEqual(
+      program.prepared,
+      admittedEntry.prepared,
+      `Prepared receipt mismatch for ${program.id}`,
+    )
+  }
+}
+
+export function verifyFamilyBundleDirectory(
+  bundleDirectory: string,
+  expectedFamily: CanonicalFamily,
+  options: VerifyFamilyBundleOptions | string = {},
+): VerifiedFamilyBundle {
+  const normalizedOptions: VerifyFamilyBundleOptions =
+    typeof options === "string" ? { expectedSdkLockSha256: options } : options
+  const repoRoot = resolve(normalizedOptions.repoRoot ?? DEFAULT_REPO_ROOT)
+  const bundleDir = resolve(bundleDirectory)
+  assertNoSymlinkPath(bundleDir)
+  const manifestPath = join(bundleDir, "evidence", "manifest.json")
+  const manifestBytes = assertRegularNonEmptyFile(manifestPath, "Family bundle manifest")
+  const manifest = parseBundleManifest(manifestBytes.toString("utf8"), expectedFamily)
+  verifyExpectedBindings(manifest, normalizedOptions)
+  verifyGates(manifest)
+
+  const spdxPath = join(bundleDir, "evidence", "spdx.json")
+  const spdxBytes = assertRegularNonEmptyFile(spdxPath, "Family bundle SPDX closure")
+  assert.equal(
+    sha256Hex(spdxBytes),
+    manifest.spdxSha256,
+    `Family bundle ${expectedFamily} SPDX closure sha256 mismatch`,
+  )
+
+  const publicDir = join(bundleDir, "public")
+  const publicByName = verifyPublicFiles(publicDir, manifest)
+  verifySpdxClosureBindings(spdxBytes, expectedFamily, publicByName, repoRoot)
+  verifyProgramEntries(publicDir, manifest, publicByName, repoRoot)
+
+  return {
+    bundleDir,
+    publicDir,
+    manifest,
+    manifestSha256: sha256Hex(manifestBytes),
+  }
+}

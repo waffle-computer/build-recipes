@@ -19,19 +19,19 @@ const FULL_OPTIONS = {
 } as const
 
 describe("ci-plan matrix selection", () => {
-  test("Slice 2B.2 onboards both guest crates while keeping families empty until 2B.3", () => {
-    expect(ONBOARDED_FAMILIES).toEqual([])
+  test("Slice 2B.3b onboards both guest crates and the first six WASI program families", () => {
+    expect(ONBOARDED_FAMILIES).toEqual(["awk", "diffutils", "git-wasi", "grep", "jq", "tar"])
     expect(ONBOARDED_GUEST_CRATES).toEqual([...GUEST_CRATES])
     const plan = planCiMatrix({
       eventName: CI_EVENTS.push,
       changedFiles: null,
     })
-    expect(plan.families.family).toEqual([])
+    expect(plan.families.family).toEqual(["awk", "diffutils", "git-wasi", "grep", "jq", "tar"])
     expect(plan.rust_guests.guest).toEqual([...GUEST_CRATES])
-    expect(plan.browser.engine).toEqual([])
-    expect(plan.has_families).toBe(false)
+    expect(plan.browser.engine).toEqual([...BROWSER_ENGINES])
+    expect(plan.has_families).toBe(true)
     expect(plan.has_rust_guests).toBe(true)
-    expect(plan.has_browser).toBe(false)
+    expect(plan.has_browser).toBe(true)
     expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
   })

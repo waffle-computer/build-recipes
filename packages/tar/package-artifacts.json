@@ -1,0 +1,19 @@
+{
+  "files": [
+    "dist/tar.wasm",
+    "dist/tar-program.json",
+    "dist/tar.wasm.gz",
+    "dist/tar.wasm.br",
+    "dist/tar.sizes.json",
+    "dist/tar.source.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "tar",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/tar",
+      "aliases": ["/bin/tar"]
+    }
+  ]
+}
