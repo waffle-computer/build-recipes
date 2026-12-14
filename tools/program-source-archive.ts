@@ -480,7 +480,7 @@ export function buildCorrespondingSourceArchive(
   return { archiveBytes, receipt, manifestJson }
 }
 
-function verifyArchiveAgainstReceipt(
+export function verifyArchiveAgainstReceipt(
   archiveBytes: Uint8Array,
   receipt: CorrespondingSourceReceipt,
   lock: WaffleSdkLock,

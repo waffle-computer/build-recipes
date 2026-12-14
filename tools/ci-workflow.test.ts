@@ -127,4 +127,49 @@ describe("CI workflow security and gate invariants", () => {
     expect(gateStart).toBeGreaterThan(pairRunStart)
     expect(ci.slice(pairRunStart, gateStart)).not.toContain("GITHUB_TOKEN")
   })
+
+  test("enforces program-release.yml unprivileged assemble, isolated publish environment, cold builds, and secret scoping", () => {
+    const release = readRepoFile(".github/workflows/program-release.yml")
+    expect(release).toContain("workflow_dispatch:")
+    expect(release).toContain("permissions:\n  contents: read")
+    expect(release).toContain("cancel-in-progress: false")
+    expect(release).toContain('use-staged-cache: "false"')
+    expect(release).not.toContain("pull_request_target")
+
+    const assembleStart = release.indexOf("\n  assemble:\n")
+    const publishStart = release.indexOf("\n  publish:\n")
+    expect(assembleStart).toBeGreaterThan(0)
+    expect(publishStart).toBeGreaterThan(assembleStart)
+
+    // Stage 4 assemble must have zero environment binding and zero R2 credentials.
+    const assembleSection = release.slice(assembleStart, publishStart)
+    expect(assembleSection).not.toContain("environment:")
+    expect(assembleSection).not.toContain("R2_ACCOUNT_ID")
+    expect(assembleSection).not.toContain("R2_ACCESS_KEY_ID")
+    expect(assembleSection).not.toContain("R2_SECRET_ACCESS_KEY")
+    expect(assembleSection).toContain("scripts/program-release.ts")
+    expect(assembleSection).toContain("catalog_sha256:")
+    expect(assembleSection).toContain("assembled_artifact_id:")
+
+    // Stage 5 publish must gate on inputs.publish, bind program-registry-publish, recheck tag,
+    // and scope R2 credentials strictly to publish-program-registry.ts (never to anonymous readback).
+    const publishSection = release.slice(publishStart)
+    expect(publishSection).toContain("if: inputs.publish")
+    expect(publishSection).toContain("environment: program-registry-publish")
+    expect(publishSection).toContain("git ls-remote origin")
+    const uploadStepStart = publishSection.indexOf(
+      "- name: Publish immutable release objects to R2",
+    )
+    const readbackStepStart = publishSection.indexOf(
+      "- name: Verify anonymous public live delivery readback",
+    )
+    expect(uploadStepStart).toBeGreaterThan(0)
+    expect(readbackStepStart).toBeGreaterThan(uploadStepStart)
+    expect(publishSection.slice(0, uploadStepStart)).not.toContain("secrets.R2_")
+    expect(publishSection.slice(uploadStepStart, readbackStepStart)).toContain(
+      "scripts/publish-program-registry.ts",
+    )
+    expect(publishSection.slice(readbackStepStart)).toContain("scripts/program-registry-fixture.ts")
+    expect(publishSection.slice(readbackStepStart)).not.toContain("secrets.R2_")
+  })
 })

@@ -1050,6 +1050,10 @@ export function publishStagedBundleDirectory(stagingDir: string, targetDir: stri
   }
   renameSync(join(stagingDir, "public"), join(resolvedTarget, "public"))
   renameSync(join(stagingDir, "evidence"), join(resolvedTarget, "evidence"))
+  const stagedSources = join(stagingDir, "sources")
+  if (existsSync(stagedSources)) {
+    renameSync(stagedSources, join(resolvedTarget, "sources"))
+  }
   rmSync(stagingDir, { recursive: true, force: true })
 }
 
@@ -1356,7 +1360,7 @@ async function main(): Promise<void> {
     }
 
     if (!args.skipBuild) {
-      await verifyFamilyOfflineProof({
+      const offlineProof = await verifyFamilyOfflineProof({
         repoRoot: REPO_ROOT,
         family: args.family,
         packageRoot,
@@ -1377,6 +1381,13 @@ async function main(): Promise<void> {
         sdkCacheDir: cacheDir,
         upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
       })
+      const sourcesDir = join(stagingDir, "sources")
+      mkdirSync(sourcesDir, { recursive: true })
+      writeFileSync(join(sourcesDir, offlineProof.archiveFilename), offlineProof.archiveData)
+      writeFileSync(
+        join(evidenceDir, "source-receipt.json"),
+        `${JSON.stringify(offlineProof.receipt, null, 2)}\n`,
+      )
       gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
     }
 

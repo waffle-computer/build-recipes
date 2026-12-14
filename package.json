@@ -17,7 +17,8 @@
     "quality": "bun run typecheck && bun run lint && bun run lint:structure && bun run lint:workflows && bun run format:check"
   },
   "dependencies": {
-    "@waffle-os/runtime": "0.0.181"
+    "@waffle-os/runtime": "0.0.181",
+    "aws4fetch": "1.0.20"
   },
   "devDependencies": {
     "@shaulavo/standards": "0.2.20",

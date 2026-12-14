@@ -1,0 +1,474 @@
+name: Program Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing annotated programs-vX.Y.Z tag reachable from main
+        required: true
+        type: string
+      families:
+        description: Comma-separated canonical families or "all" (live publish requires all 11)
+        default: all
+        type: string
+      publish:
+        description: Publish immutable waffle-program-release/4 release to packages.waffleos.dev
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: program-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: "1.4.4"
+  NODE_VERSION: "26.14.0"
+  WASI_SDK_SHA256: "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4"
+  PYTHON_DRIVER_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz"
+  PYTHON_DRIVER_SHA256: "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"
+
+jobs:
+  preflight:
+    name: Preflight release inputs and pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      tag: ${{ steps.preflight.outputs.tag }}
+      version: ${{ steps.preflight.outputs.version }}
+      publish: ${{ steps.preflight.outputs.publish }}
+      source_commit: ${{ steps.preflight.outputs.source_commit }}
+      kernel_commit: ${{ steps.preflight.outputs.kernel_commit }}
+      sdk_lock_sha256: ${{ steps.preflight.outputs.sdk_lock_sha256 }}
+      families: ${{ steps.preflight.outputs.families }}
+      families_csv: ${{ steps.preflight.outputs.families_csv }}
+      has_pair_qualify: ${{ steps.preflight.outputs.has_pair_qualify }}
+      missing_pair_peer: ${{ steps.preflight.outputs.missing_pair_peer }}
+      browser: ${{ steps.preflight.outputs.browser }}
+    steps:
+      - name: Checkout annotated release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch main branch and dispatch workflow commit
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "$WORKFLOW_SHA"
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Verify SDK lock and provision Wafflify CLI
+        uses: ./.github/actions/program-sdk
+
+      - name: Verify guest ABI and release policy tests
+        run: |
+          set -euo pipefail
+          bun test tools/guest-abi.test.ts tools/release-schema.test.ts tools/program-spdx.test.ts tools/ci-workflow.test.ts
+
+      - name: Validate release tag, workflow parity, and kernel identity
+        id: preflight
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_WORKFLOW_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_FAMILIES: ${{ inputs.families }}
+          RELEASE_PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          bun scripts/program-release-preflight.ts \
+            --tag "$RELEASE_TAG" \
+            --families "$RELEASE_FAMILIES" \
+            --publish "$RELEASE_PUBLISH" \
+            --workflow-sha "$GITHUB_WORKFLOW_SHA" \
+            --github-output "$GITHUB_OUTPUT" \
+            --output "$RUNNER_TEMP/preflight-plan.json"
+
+  build-family:
+    name: Build (${{ matrix.family }})
+    needs: [preflight]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.preflight.outputs.families) }}
+    steps:
+      - name: Checkout frozen release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Build cold, qualify, and upload immutable family bundle
+        uses: ./.github/actions/build-family
+        with:
+          family: ${{ matrix.family }}
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+          wasi-sdk-sha256: ${{ env.WASI_SDK_SHA256 }}
+          python-driver-url: ${{ env.PYTHON_DRIVER_URL }}
+          python-driver-sha256: ${{ env.PYTHON_DRIVER_SHA256 }}
+          source-sha: ${{ needs.preflight.outputs.source_commit }}
+          use-staged-cache: "false"
+
+  browser-qualify:
+    name: Browser (${{ matrix.engine }})
+    needs: [preflight, build-family]
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.preflight.outputs.browser) }}
+    steps:
+      - name: Checkout frozen release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_commit }}
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install Playwright browser
+        uses: ./.github/actions/playwright-browsers
+        with:
+          browsers: ${{ matrix.engine }}
+
+      - name: Download verified run-attempt family bundles
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
+          FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
+        run: |
+          set -euo pipefail
+          bun scripts/download-family-bundles.ts \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --sha "$SOURCE_COMMIT" \
+            --families "$FAMILIES_CSV" \
+            --dest "$RUNNER_TEMP/family-bundles"
+
+      - name: Qualify admitted raw bundles in browser
+        env:
+          ENGINE: ${{ matrix.engine }}
+          FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
+          GITHUB_SHA: ${{ needs.preflight.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          bun scripts/qualify-browser.ts \
+            --engine "$ENGINE" \
+            --bundles-dir "$RUNNER_TEMP/family-bundles" \
+            --download-receipt "$RUNNER_TEMP/family-bundles/download-receipt.json" \
+            --families "$FAMILIES_CSV" \
+            --output "$RUNNER_TEMP/browser-$ENGINE.json"
+
+      - name: Upload browser qualification receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: browser-${{ matrix.engine }}-${{ needs.preflight.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/browser-${{ matrix.engine }}.json
+          if-no-files-found: error
+          retention-days: 7
+
+  pair-qualify:
+    name: Pair qualification (echo + xargs)
+    needs: [preflight, build-family]
+    if: needs.preflight.outputs.has_pair_qualify == 'true'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout frozen release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_commit }}
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download verified pair family bundles
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
+          FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
+        run: |
+          set -euo pipefail
+          bun scripts/download-family-bundles.ts \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --sha "$SOURCE_COMMIT" \
+            --families "$FAMILIES_CSV" \
+            --only coreutils,findutils \
+            --dest "$RUNNER_TEMP/pair-bundles"
+
+      - name: Restore digest-checked wasi-sdk 34.0 archive cache (single-half peer)
+        if: needs.preflight.outputs.missing_pair_peer != 'none'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/wasi-sdk/archives
+          key: ${{ runner.os }}-wasi-sdk-34-archive-${{ env.WASI_SDK_SHA256 }}
+
+      - name: Verify and unpack pinned wasi-sdk 34.0 (single-half peer)
+        if: needs.preflight.outputs.missing_pair_peer != 'none'
+        env:
+          WASI_SDK_SHA256: ${{ env.WASI_SDK_SHA256 }}
+        run: |
+          set -euo pipefail
+          archive_dir="$PWD/.waffle-cache/wasi-sdk/archives"
+          archive="$archive_dir/wasi-sdk-34.0-x86_64-linux.tar.gz"
+          mkdir -p "$archive_dir"
+          if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status; then
+            rm -f "$archive"
+            curl --fail --location --retry 3 --silent --show-error \
+              https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz \
+              -o "$archive.tmp"
+            printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive.tmp" | sha256sum --check --status
+            mv -f "$archive.tmp" "$archive"
+          fi
+          printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status
+          rm -rf "$RUNNER_TEMP/wasi-sdk-34.0-x86_64-linux"
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-34.0-x86_64-linux" >> "$GITHUB_ENV"
+          echo "WASI_LIBC_SCRATCH_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
+
+      - name: Setup Rust toolchain and cache (single-half peer)
+        if: needs.preflight.outputs.missing_pair_peer != 'none'
+        uses: ./.github/actions/rust-build-cache
+        with:
+          cache-key-suffix: release-pair-${{ needs.preflight.outputs.missing_pair_peer }}
+
+      - name: Verify SDK lock and provision Wafflify CLI (single-half peer)
+        if: needs.preflight.outputs.missing_pair_peer != 'none'
+        uses: ./.github/actions/program-sdk
+
+      - name: Provision digest-checked wasi-libc sysroot (single-half peer)
+        if: needs.preflight.outputs.missing_pair_peer != 'none'
+        uses: ./.github/actions/wasi-libc-cache
+
+      - name: Provision pinned Binaryen optimizer (single-half peer)
+        if: needs.preflight.outputs.missing_pair_peer != 'none'
+        uses: ./.github/actions/program-optimizer
+
+      - name: Run echo and xargs pair qualification
+        env:
+          MISSING_PAIR_PEER: ${{ needs.preflight.outputs.missing_pair_peer }}
+          GITHUB_SHA: ${{ needs.preflight.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          bun scripts/pair-qualify.ts \
+            --bundles-dir "$RUNNER_TEMP/pair-bundles" \
+            --download-receipt "$RUNNER_TEMP/pair-bundles/download-receipt.json" \
+            --missing-peer "$MISSING_PAIR_PEER" \
+            --output "$RUNNER_TEMP/pair-qualification.json"
+
+      - name: Upload pair qualification receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pair-${{ needs.preflight.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pair-qualification.json
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Assemble immutable release (unprivileged)
+    needs: [preflight, build-family, browser-qualify, pair-qualify]
+    if: >-
+      always() &&
+      needs.preflight.result == 'success' &&
+      needs.build-family.result == 'success' &&
+      needs.browser-qualify.result == 'success' &&
+      (needs.pair-qualify.result == 'success' ||
+        (needs.preflight.outputs.has_pair_qualify != 'true' && needs.pair-qualify.result == 'skipped'))
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      catalog_sha256: ${{ steps.assemble.outputs.catalog_sha256 }}
+      assembled_artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout annotated release tag
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: refs/tags/${{ needs.preflight.outputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch main branch for tag ancestry verification
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download verified run-attempt family, browser, and pair artifacts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
+          FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
+        run: |
+          set -euo pipefail
+          bun scripts/download-release-artifacts.ts \
+            --mode assemble \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --sha "$SOURCE_COMMIT" \
+            --families "$FAMILIES_CSV" \
+            --dest "$RUNNER_TEMP/release-inputs"
+
+      - name: Assemble deterministic waffle-program-release/4 catalog
+        id: assemble
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          FAMILIES_CSV: ${{ needs.preflight.outputs.families_csv }}
+          RELEASE_PUBLISH: ${{ needs.preflight.outputs.publish }}
+          HAS_PAIR_QUALIFY: ${{ needs.preflight.outputs.has_pair_qualify }}
+        run: |
+          set -euo pipefail
+          operation="dry-run"
+          if [[ "$RELEASE_PUBLISH" == "true" ]]; then
+            operation="publish"
+          fi
+          pair_args=()
+          if [[ "$HAS_PAIR_QUALIFY" == "true" ]]; then
+            pair_args=(--pair-receipt "$RUNNER_TEMP/release-inputs/pair/pair-qualification.json")
+          fi
+          bun scripts/program-release.ts \
+            --tag "$RELEASE_TAG" \
+            --families "$FAMILIES_CSV" \
+            --operation "$operation" \
+            --bundles-dir "$RUNNER_TEMP/release-inputs/bundles" \
+            --browsers-dir "$RUNNER_TEMP/release-inputs/browsers" \
+            ${pair_args[@]+"${pair_args[@]}"} \
+            --download-receipt "$RUNNER_TEMP/release-inputs/release-download-receipt.json" \
+            --out-dir "$RUNNER_TEMP/assembled-release" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload immutable assembled release artifact
+        id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: assembled-${{ needs.preflight.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/assembled-release
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish immutable release to packages.waffleos.dev
+    needs: [preflight, assemble]
+    if: inputs.publish
+    environment: program-registry-publish
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout frozen release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.preflight.outputs.source_commit }}
+          persist-credentials: false
+
+      - name: Recheck remote annotated tag before touching R2 credentials
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
+        run: |
+          set -euo pipefail
+          peeled="$(git ls-remote origin "refs/tags/${RELEASE_TAG}^{}" | awk '{print $1}')"
+          if [[ "$peeled" != "$SOURCE_COMMIT" ]]; then
+            echo "Remote tag ${RELEASE_TAG} peeled commit (${peeled}) !== frozen source_commit (${SOURCE_COMMIT})" >&2
+            exit 1
+          fi
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download exact assembled artifact and verify catalog SHA-256
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ needs.preflight.outputs.source_commit }}
+          ASSEMBLED_ARTIFACT_ID: ${{ needs.assemble.outputs.assembled_artifact_id }}
+          CATALOG_SHA256: ${{ needs.assemble.outputs.catalog_sha256 }}
+        run: |
+          set -euo pipefail
+          bun scripts/download-release-artifacts.ts \
+            --mode publish \
+            --repo "$GITHUB_REPOSITORY" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --sha "$SOURCE_COMMIT" \
+            --artifact-id "$ASSEMBLED_ARTIFACT_ID" \
+            --expected-catalog-sha256 "$CATALOG_SHA256" \
+            --dest "$RUNNER_TEMP/assembled-release"
+
+      - name: Publish immutable release objects to R2 (write-once with signed readback)
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CATALOG_SHA256: ${{ needs.assemble.outputs.catalog_sha256 }}
+        run: |
+          set -euo pipefail
+          bun scripts/publish-program-registry.ts \
+            "$RUNNER_TEMP/assembled-release/assets" \
+            --expected-catalog-sha256 "$CATALOG_SHA256" \
+            --output "$RUNNER_TEMP/publish-receipt.json"
+
+      - name: Verify anonymous public live delivery readback
+        env:
+          RELEASE_TAG: ${{ needs.preflight.outputs.tag }}
+          CATALOG_SHA256: ${{ needs.assemble.outputs.catalog_sha256 }}
+        run: |
+          set -euo pipefail
+          bun scripts/program-registry-fixture.ts \
+            "$RELEASE_TAG" \
+            --catalog-sha256 "$CATALOG_SHA256" \
+            --output "$RUNNER_TEMP/readback-receipt.json"
+
+      - name: Upload publish and live readback receipts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: publish-receipt-${{ needs.preflight.outputs.source_commit }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/publish-receipt.json
+            ${{ runner.temp }}/readback-receipt.json
+          if-no-files-found: error
+          retention-days: 30

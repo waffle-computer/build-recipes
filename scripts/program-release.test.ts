@@ -1,0 +1,747 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { describe, expect, test } from "bun:test"
+import { stageProgram } from "@waffle-os/runtime/tooling"
+import {
+  FAMILY_BUNDLE_SCHEMA,
+  type FamilyBundleManifest,
+  type FamilyBundlePublicFile,
+} from "../tools/family-bundle.ts"
+import {
+  deriveUpstreamsFromSourceLock,
+  FAMILY_LICENSE_METADATA,
+  QUALIFICATION_MODE,
+  requiredGatesForFamily,
+} from "../tools/family-spec.ts"
+import { admitProgramArtifacts } from "../tools/program-admission.ts"
+import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
+import { wasiLibcNotices } from "../tools/program-notices.ts"
+import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
+import { requiredSourceInputsForFamily } from "../tools/program-staged-cache-key.ts"
+import {
+  BROWSER_ENGINES,
+  expectedMediaTypeForFilename,
+  FAMILY,
+  RELEASE_OPERATIONS,
+  WASI_TARGETS,
+} from "../tools/release-schema.ts"
+import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
+import {
+  defaultSdkCacheDir,
+  verifyAndLoadInstalledSdk,
+  withPinnedWafflifyPreparation,
+} from "../tools/wafflify-cli.ts"
+import type { GitHubArtifact } from "./download-family-bundles.ts"
+import {
+  assembledArtifactName,
+  browserArtifactName,
+  pairArtifactName,
+  selectAssembleArtifacts,
+  selectAssembledArtifactForPublish,
+} from "./download-release-artifacts.ts"
+import { PAIR_QUALIFICATION_SCHEMA } from "./pair-qualify.ts"
+import { assembleProgramRelease, verifyPairQualificationReceipt } from "./program-release.ts"
+import { computeReleaseSums, releaseFiles } from "./program-registry.ts"
+import {
+  parseReleaseFamiliesSelection,
+  parseReleaseTagVersion,
+  verifyCleanAnnotatedTagCheckout,
+  verifyKernelRelayReleaseIdentity,
+} from "./program-release-preflight.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input
+  if (input instanceof URL) return input.href
+  return input.url
+}
+
+function sha256Hex(bytes: string | Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
+function minimalGuest(): Uint8Array {
+  return new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02,
+    0x01, 0x00, 0x05, 0x05, 0x01, 0x01, 0x01, 0x80, 0x20, 0x07, 0x13, 0x02, 0x06, 0x6d, 0x65, 0x6d,
+    0x6f, 0x72, 0x79, 0x02, 0x00, 0x06, 0x5f, 0x73, 0x74, 0x61, 0x72, 0x74, 0x00, 0x00, 0x0a, 0x04,
+    0x01, 0x02, 0x00, 0x0b,
+  ])
+}
+
+function runGit(cwd: string, args: readonly string[]): string {
+  return execFileSync("git", Array.from(args), { cwd, encoding: "utf8" }).trim()
+}
+
+function makeArtifact(id: number, name: string, expired = false): GitHubArtifact {
+  return {
+    id,
+    name,
+    expired,
+    digest: `sha256:${"a".repeat(64)}`,
+    archive_download_url: `https://api.github.com/artifacts/${id}/zip`,
+  }
+}
+
+function runGitTagPreflightChecks(): void {
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-preflight-git-"))
+  try {
+    runGit(scratch, ["init", "-b", "main"])
+    runGit(scratch, ["config", "user.email", "test@waffleos.dev"])
+    runGit(scratch, ["config", "user.name", "Waffle Test"])
+    mkdirSync(join(scratch, "scripts"), { recursive: true })
+    writeFileSync(join(scratch, "scripts/program-release.ts"), "export const v = 1\n")
+    runGit(scratch, ["add", "-A"])
+    runGit(scratch, ["commit", "-m", "initial"])
+    const c1 = runGit(scratch, ["rev-parse", "HEAD"])
+    runGit(scratch, ["tag", "programs-v0.0.1"]) // lightweight tag -> must be rejected!
+    runGit(scratch, ["tag", "-a", "programs-v0.0.2", "-m", "annotated release"])
+    runGit(scratch, ["update-ref", "refs/remotes/origin/main", c1])
+
+    assert.throws(
+      () => verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.1"),
+      /must be an annotated tag/,
+    )
+    const ok = verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2", { workflowSha: c1 })
+    expect(ok.sourceCommit).toBe(c1)
+    expect(ok.version).toBe("0.0.2")
+
+    // Dirty tree must fail closed.
+    writeFileSync(join(scratch, "dirty.txt"), "x\n")
+    assert.throws(
+      () => verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2"),
+      /Refusing dirty checkout/,
+    )
+    rmSync(join(scratch, "dirty.txt"))
+
+    // Workflow parity mismatch against a newer commit editing scripts/program-release.ts must fail closed.
+    writeFileSync(join(scratch, "scripts/program-release.ts"), "export const v = 2\n")
+    runGit(scratch, ["add", "-A"])
+    runGit(scratch, ["commit", "-m", "update publisher"])
+    const c2 = runGit(scratch, ["rev-parse", "HEAD"])
+    runGit(scratch, ["update-ref", "refs/remotes/origin/main", c2])
+    runGit(scratch, ["checkout", "-q", c1])
+    assert.throws(
+      () => verifyCleanAnnotatedTagCheckout(scratch, "programs-v0.0.2", { workflowSha: c2 }),
+      /differs from dispatch workflow commit/,
+    )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+async function runKernelRelayIdentityChecks(): Promise<void> {
+  const lock = readCommittedSdkLock(REPO_ROOT)
+  const makeMockFetch = (
+    overrides: {
+      readonly peeledSha?: string
+      readonly draft?: boolean
+      readonly assetSize?: number
+      readonly assetDigest?: string
+    } = {},
+  ): typeof fetch =>
+    (async (input: RequestInfo | URL) => {
+      const url = requestUrl(input)
+      if (url.includes("/git/ref/tags/")) {
+        return new Response(JSON.stringify({ object: { type: "tag", sha: "9".repeat(40) } }), {
+          status: 200,
+        })
+      }
+      if (url.includes("/git/tags/")) {
+        return new Response(
+          JSON.stringify({ object: { sha: overrides.peeledSha ?? lock.runtime.kernelCommit } }),
+          { status: 200 },
+        )
+      }
+      if (url.includes("/releases/tags/")) {
+        return new Response(
+          JSON.stringify({
+            draft: overrides.draft ?? false,
+            tag_name: lock.wafflify.tag,
+            assets: [
+              {
+                name: lock.wafflify.filename,
+                size: overrides.assetSize ?? lock.wafflify.bytes,
+                digest: overrides.assetDigest ?? `sha256:${lock.wafflify.sha256}`,
+                browser_download_url: "https://example.invalid/wafflify.tar.gz",
+              },
+            ],
+          }),
+          { status: 200 },
+        )
+      }
+      return new Response("Not Found", { status: 404 })
+    }) as typeof fetch
+
+  await verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch() })
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ peeledSha: "0".repeat(40) }),
+    }),
+    /Peeled kernel relay tag .* !== locked runtime\.kernelCommit/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch({ draft: true }) }),
+    /must not be a draft/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, { fetchImpl: makeMockFetch({ assetSize: 123 }) }),
+    /size 123 !== locked/,
+  )
+  await assert.rejects(
+    verifyKernelRelayReleaseIdentity(lock, {
+      fetchImpl: makeMockFetch({ assetDigest: `sha256:${"0".repeat(64)}` }),
+    }),
+    /digest .* !== locked/,
+  )
+}
+
+function runAttemptArtifactSelectionChecks(): void {
+  const sha = "a".repeat(40)
+  const runId = "777"
+  const attempt = "2"
+  const families = [FAMILY.AWK, FAMILY.COREUTILS] as const
+  const validArtifacts: GitHubArtifact[] = [
+    makeArtifact(1, `family-awk-${sha}-${runId}-${attempt}`),
+    makeArtifact(2, `family-coreutils-${sha}-${runId}-${attempt}`),
+    makeArtifact(3, browserArtifactName("chromium", sha, runId, attempt)),
+    makeArtifact(4, browserArtifactName("firefox", sha, runId, attempt)),
+    makeArtifact(5, browserArtifactName("webkit", sha, runId, attempt)),
+    makeArtifact(6, pairArtifactName(sha, runId, attempt)),
+    // Earlier attempt artifacts from Re-run all jobs are ignored cleanly.
+    makeArtifact(99, `family-awk-${sha}-${runId}-1`),
+  ]
+  const selected = selectAssembleArtifacts(validArtifacts, {
+    sha,
+    runId,
+    runAttempt: attempt,
+    families,
+  })
+  expect(selected.families).toHaveLength(2)
+  expect(selected.browsers).toHaveLength(3)
+  expect(selected.pair?.id).toBe(6)
+
+  // Missing webkit browser artifact (mixed / partial attempt) fails with clear rerun guidance.
+  assert.throws(
+    () =>
+      selectAssembleArtifacts(
+        validArtifacts.filter((item) => item.id !== 5),
+        { sha, runId, runAttempt: attempt, families },
+      ),
+    /Re-run all jobs/,
+  )
+
+  // Unexpected same-attempt family or browser artifact fails closed.
+  assert.throws(
+    () =>
+      selectAssembleArtifacts(
+        validArtifacts.concat([makeArtifact(7, `family-grep-${sha}-${runId}-${attempt}`)]),
+        { sha, runId, runAttempt: attempt, families },
+      ),
+    /Found unexpected family artifacts/,
+  )
+  assert.throws(
+    () =>
+      selectAssembleArtifacts(
+        validArtifacts.concat([makeArtifact(8, `browser-extra-${sha}-${runId}-${attempt}`)]),
+        { sha, runId, runAttempt: attempt, families },
+      ),
+    /Unexpected same-attempt artifact/,
+  )
+
+  // Publish assembled artifact lookup requires exact ID and exact canonical name.
+  const assembled = makeArtifact(42, assembledArtifactName(sha, runId, attempt))
+  expect(
+    selectAssembledArtifactForPublish([assembled], {
+      sha,
+      runId,
+      runAttempt: attempt,
+      artifactId: 42,
+    }).id,
+  ).toBe(42)
+  assert.throws(
+    () =>
+      selectAssembledArtifactForPublish([assembled], {
+        sha,
+        runId,
+        runAttempt: attempt,
+        artifactId: 43,
+      }),
+    /Assembled artifact ID 42 disagrees with expected 43/,
+  )
+}
+
+function writeBrowserReceiptFixture(
+  browsersDir: string,
+  engine: (typeof BROWSER_ENGINES)[number],
+  params: {
+    readonly sdkLockSha256: string
+    readonly manifestSha256: string
+    readonly runId: string
+    readonly runAttempt: string
+    readonly version: string
+    readonly consumerFailureRejected?: boolean
+  },
+): void {
+  const receipt = {
+    schema: "waffle-browser-qualification/1",
+    engine,
+    version: params.version,
+    playwright: "1.65.2",
+    browserBuild: "1",
+    platform: "linux",
+    arch: "x64",
+    bun: "1.4.4",
+    sdkLockSha256: params.sdkLockSha256,
+    families: [
+      {
+        family: FAMILY.AWK,
+        manifestSha256: params.manifestSha256,
+        runId: params.runId,
+        runAttempt: params.runAttempt,
+      },
+    ],
+    completedCases: ["awk:smoke"],
+    fetchedPrograms: ["awk"],
+    observedAssetFetches: ["/dist/awk/awk.wasm"],
+    workers: [],
+    consumerQualification: {
+      raw: {
+        transport: "raw",
+        fetchedUrls: ["http://127.0.0.1/assets/awk.wasm"],
+        failureRejected: params.consumerFailureRejected ?? true,
+        failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
+        httpErrorRejectedAsIntegrity: false,
+        httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+        disposed: true,
+      },
+      gzip: {
+        transport: "gzip",
+        fetchedUrls: ["http://127.0.0.1/assets/awk.wasm.gz"],
+        failureRejected: true,
+        failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
+        httpErrorRejectedAsIntegrity: false,
+        httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+        disposed: true,
+      },
+    },
+  }
+  writeFileSync(
+    join(browsersDir, `browser-${engine}.json`),
+    `${JSON.stringify(receipt, null, 2)}\n`,
+  )
+}
+
+async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
+  const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
+  const sdkLockSha256 = sha256Hex(lockBytes)
+  const lock = readCommittedSdkLock(REPO_ROOT)
+  await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: defaultSdkCacheDir(REPO_ROOT) })
+  const sourceCommit = runGit(REPO_ROOT, ["rev-parse", "HEAD"])
+  const commitTree = runGit(REPO_ROOT, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
+  const awkSourceTree = runGit(REPO_ROOT, ["rev-parse", `${sourceCommit}:packages/awk`])
+
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-assemble-e2e-"))
+  try {
+    const bundlesDir = join(scratch, "bundles")
+    const awkBundleDir = join(bundlesDir, FAMILY.AWK)
+    const publicDir = join(awkBundleDir, "public")
+    const evidenceDir = join(awkBundleDir, "evidence")
+    const sourcesDir = join(awkBundleDir, "sources")
+    const browsersDir1 = join(scratch, "browsers-1")
+    const browsersDir2 = join(scratch, "browsers-2")
+    mkdirSync(publicDir, { recursive: true })
+    mkdirSync(evidenceDir, { recursive: true })
+    mkdirSync(sourcesDir, { recursive: true })
+    mkdirSync(browsersDir1, { recursive: true })
+    mkdirSync(browsersDir2, { recursive: true })
+
+    const rawWasm = join(scratch, "raw-awk.wasm")
+    writeFileSync(rawWasm, minimalGuest())
+    await withPinnedWafflifyPreparation((prepare) => {
+      stageProgram(rawWasm, join(publicDir, "awk.wasm"), {}, undefined, {
+        prepare,
+        emitReferences: false,
+      })
+    })
+    writeFileSync(join(publicDir, "awk-NOTICES.txt"), wasiLibcNotices())
+
+    const licenseMeta = FAMILY_LICENSE_METADATA.awk
+    const pkgRoot = join(REPO_ROOT, "packages", FAMILY.AWK)
+    for (const lic of licenseMeta.packageLicenseFiles.concat(licenseMeta.extraLicenseFiles)) {
+      copyFileSync(resolve(pkgRoot, lic.sourceRelative), join(publicDir, lic.publicFilename))
+    }
+
+    const publicFileList: [string, string][] = [
+      ["dist/awk.wasm", "awk.wasm"],
+      ["dist/awk.wasm.gz", "awk.wasm.gz"],
+      ["dist/awk.wasm.br", "awk.wasm.br"],
+      ["dist/awk-program.json", "awk-program.json"],
+      ["dist/THIRD_PARTY_NOTICES.txt", "awk-NOTICES.txt"],
+      ...licenseMeta.packageLicenseFiles
+        .concat(licenseMeta.extraLicenseFiles)
+        .map((entry): [string, string] => [entry.sourceRelative, entry.publicFilename]),
+    ]
+    const publicFiles: FamilyBundlePublicFile[] = publicFileList
+      .map(([logicalPath, filename]) => {
+        const bytes = readFileSync(join(publicDir, filename))
+        const mediaType = expectedMediaTypeForFilename(filename)
+        assert.ok(mediaType, `Missing media type for ${filename}`)
+        return {
+          logicalPath,
+          filename,
+          bytes: bytes.byteLength,
+          sha256: sha256Hex(bytes),
+          mediaType,
+        }
+      })
+      .toSorted((left, right) => left.filename.localeCompare(right.filename))
+
+    const spdx = collectFamilySpdxClosure({
+      family: FAMILY.AWK,
+      packageName: FAMILY.AWK,
+      packageVersion: "0.0.0",
+      declaredSpdx: licenseMeta.declaredSpdx,
+      packageLicensePaths: licenseMeta.packageLicenseFiles.map((entry) => entry.publicFilename),
+      admittedRoot: publicDir,
+      artifacts: publicFiles.map((file) => ({
+        path: file.filename,
+        bytes: file.bytes,
+        sha256: file.sha256,
+      })),
+      upstreams: deriveUpstreamsFromSourceLock(REPO_ROOT, FAMILY.AWK),
+    })
+    const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
+    writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
+
+    const sdkArchivesDir = join(defaultSdkCacheDir(REPO_ROOT), "archives")
+    const runtimeTarballBytes = readFileSync(
+      join(sdkArchivesDir, `runtime-${lock.runtime.version}-${lock.runtime.sha256}.tgz`),
+    )
+    const wafflifyArchiveBytes = readFileSync(
+      join(sdkArchivesDir, `${lock.wafflify.sha256}-${lock.wafflify.filename}`),
+    )
+    const { requiredFiles, requiredTrees, requiredTrackedPrefixes } = requiredSourceInputsForFamily(
+      FAMILY.AWK,
+    )
+    const trackedPaths = Array.from(
+      new Set([
+        `packages/${FAMILY.AWK}`,
+        ...requiredFiles,
+        ...requiredTrees,
+        ...requiredTrackedPrefixes.map((prefix) =>
+          prefix.endsWith("/") ? prefix.slice(0, -1) : prefix,
+        ),
+      ]),
+    )
+    const builtSource = buildCorrespondingSourceArchive({
+      repoRoot: REPO_ROOT,
+      family: FAMILY.AWK,
+      assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.99/",
+      sourceCommit,
+      sourceTree: commitTree,
+      lock,
+      runtimeTarballBytes,
+      wafflifyArchiveBytes,
+      spdx,
+      publicArtifacts: publicFiles.map((file) => ({
+        path: file.filename,
+        filename: file.filename,
+        bytes: file.bytes,
+        sha256: file.sha256,
+        mediaType: file.mediaType,
+      })),
+      trackedPaths,
+    })
+    writeFileSync(join(sourcesDir, builtSource.receipt.archiveFilename), builtSource.archiveBytes)
+    writeFileSync(
+      join(evidenceDir, "source-receipt.json"),
+      `${JSON.stringify(builtSource.receipt, null, 2)}\n`,
+    )
+
+    const admittedAwk = admitProgramArtifacts(publicDir, {
+      family: FAMILY.AWK,
+      files: publicFiles.map((file) => file.filename),
+      recipeRoot: pkgRoot,
+      requireCompanions: true,
+      requireWasiLibcNotice: true,
+    })
+    const preparedReceipt = admittedAwk.programs[0]!.prepared
+    const writeBundleManifest = (runId: string, runAttempt: string): string => {
+      const manifest: FamilyBundleManifest = {
+        schema: FAMILY_BUNDLE_SCHEMA,
+        qualificationMode: QUALIFICATION_MODE.FULL,
+        family: FAMILY.AWK,
+        sourceDirectory: "packages/awk",
+        sourceCommit,
+        sourceTree: awkSourceTree,
+        runId,
+        runAttempt,
+        waffleHostInterface: lock.runtime.waffleHostInterface,
+        sdkLockSha256,
+        programs: [
+          {
+            id: "awk",
+            target: WASI_TARGETS.wasip1,
+            path: "/usr/bin/awk",
+            aliases: ["/bin/awk"],
+            wasm: "awk.wasm",
+            gzip: "awk.wasm.gz",
+            brotli: "awk.wasm.br",
+            derivation: "awk-program.json",
+            prepared: preparedReceipt,
+          },
+        ],
+        publicFiles,
+        spdxSha256: sha256Hex(spdxJson),
+        gates: requiredGatesForFamily(FAMILY.AWK).map((name) => ({ name, passed: true })),
+      }
+      const text = `${JSON.stringify(manifest, null, 2)}\n`
+      writeFileSync(join(evidenceDir, "manifest.json"), text)
+      return sha256Hex(text)
+    }
+
+    // Run 1 (runId=100, attempt=1)
+    const manifestSha1 = writeBundleManifest("100", "1")
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir1, engine, {
+        sdkLockSha256,
+        manifestSha256: manifestSha1,
+        runId: "100",
+        runAttempt: "1",
+        version: "130.0.1",
+      })
+    }
+    const run1 = assembleProgramRelease({
+      repoRoot: REPO_ROOT,
+      tag: "programs-v0.0.99",
+      familiesRaw: FAMILY.AWK,
+      operation: RELEASE_OPERATIONS.dryRun,
+      bundlesDir,
+      browsersDir: browsersDir1,
+      outDir: join(scratch, "out-1"),
+      expectedRunId: "100",
+      expectedRunAttempt: "1",
+      skipTagCheckoutCheck: true,
+      sourceCommitOverride: sourceCommit,
+    })
+
+    // Run 2 (different runId=200, attempt=3, different browser version -> MUST emit byte-identical catalog!)
+    const manifestSha2 = writeBundleManifest("200", "3")
+    for (const engine of BROWSER_ENGINES) {
+      writeBrowserReceiptFixture(browsersDir2, engine, {
+        sdkLockSha256,
+        manifestSha256: manifestSha2,
+        runId: "200",
+        runAttempt: "3",
+        version: "131.0.9",
+      })
+    }
+    const run2 = assembleProgramRelease({
+      repoRoot: REPO_ROOT,
+      tag: "programs-v0.0.99",
+      familiesRaw: FAMILY.AWK,
+      operation: RELEASE_OPERATIONS.dryRun,
+      bundlesDir,
+      browsersDir: browsersDir2,
+      outDir: join(scratch, "out-2"),
+      expectedRunId: "200",
+      expectedRunAttempt: "3",
+      skipTagCheckoutCheck: true,
+      sourceCommitOverride: sourceCommit,
+    })
+    expect(run1.catalogSha256).toBe(run2.catalogSha256)
+    expect(run1.sourceCommit).toBe(sourceCommit)
+    expect(run1.kernelCommit).toBe(lock.runtime.kernelCommit)
+    expect(run1.sourceCommit).not.toBe(run1.kernelCommit)
+    const catalog1 = readFileSync(join(run1.assetsDir, releaseFiles.catalog), "utf8")
+    const manifest1 = readFileSync(join(run1.assetsDir, releaseFiles.manifest), "utf8")
+    expect(manifest1).toBe(catalog1)
+    const expectedSums = computeReleaseSums(JSON.parse(catalog1))
+    expect(readFileSync(join(run1.assetsDir, releaseFiles.sums), "utf8")).toBe(expectedSums.sums)
+    expect(readFileSync(join(run1.assetsDir, releaseFiles.sourceSums), "utf8")).toBe(
+      expectedSums.sourceSums,
+    )
+
+    // Subset refusal on publish operation.
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.publish,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          outDir: join(scratch, "out-sub"),
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /Live publication requires all 11 canonical families/,
+    )
+
+    // Missing browser receipt (e.g. webkit deleted) must fail closed.
+    rmSync(join(browsersDir2, "browser-webkit.json"))
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          outDir: join(scratch, "out-missing-browser"),
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /Missing browser qualification receipt for webkit/,
+    )
+
+    // Restoring webkit with wrong manifestSha256 (swapped receipt) must fail closed.
+    writeBrowserReceiptFixture(browsersDir2, "webkit", {
+      sdkLockSha256,
+      manifestSha256: manifestSha1, // stale manifest from run 100!
+      runId: "200",
+      runAttempt: "3",
+      version: "131.0.9",
+    })
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          outDir: join(scratch, "out-swapped-browser"),
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /manifestSha256 mismatch/,
+    )
+
+    // Restore valid webkit receipt, then tamper corresponding-source archive bytes -> must fail closed!
+    writeBrowserReceiptFixture(browsersDir2, "webkit", {
+      sdkLockSha256,
+      manifestSha256: manifestSha2,
+      runId: "200",
+      runAttempt: "3",
+      version: "131.0.9",
+    })
+    const sourceArchivePath = join(sourcesDir, builtSource.receipt.archiveFilename)
+    const tamperedSource = Buffer.from(builtSource.archiveBytes)
+    const lastIndex = tamperedSource.byteLength - 1
+    tamperedSource[lastIndex] = (tamperedSource[lastIndex]! ^ 0xff) & 0xff
+    writeFileSync(sourceArchivePath, tamperedSource)
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          outDir: join(scratch, "out-tampered-source"),
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /Source archive sha256 mismatch/,
+    )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+describe("program-release preflight, artifact selection, and deterministic assembly", () => {
+  test("parses tags and enforces full-set selection for live publish", () => {
+    expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
+    assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)
+    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(11)
+    expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
+    assert.throws(
+      () => parseReleaseFamiliesSelection("awk", true),
+      /Live publication requires all 11 canonical families/,
+    )
+    assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
+    expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")
+  })
+
+  test(
+    "verifies annotated tags on main, clean trees, and workflow parity",
+    runGitTagPreflightChecks,
+  )
+  test(
+    "verifies kernel relay tag and non-draft release asset independently of recipes commit",
+    runKernelRelayIdentityChecks,
+  )
+  test(
+    "selects exact run-attempt release artifacts and rejects mixed or extra artifacts",
+    runAttemptArtifactSelectionChecks,
+  )
+  test("enforces pair qualification receipt bindings for dual and single-half selections", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-pair-receipt-check-"))
+    try {
+      const receiptPath = join(scratch, "pair-qualification.json")
+      const coreSha = "1".repeat(64)
+      const findSha = "2".repeat(64)
+      const lockSha = "3".repeat(64)
+      const commitSha = "a".repeat(40)
+      const baseReceipt = {
+        schema: PAIR_QUALIFICATION_SCHEMA,
+        sourceCommit: commitSha,
+        runId: "55",
+        runAttempt: "1",
+        missingPeer: "none",
+        sdkLockSha256: lockSha,
+        coreutilsBundleManifestSha256: coreSha,
+        findutilsBundleManifestSha256: findSha,
+        echoGuestSha256: "4".repeat(64),
+        xargsGuestSha256: "5".repeat(64),
+        passed: true,
+      }
+      const fakeBundles = new Map([
+        [FAMILY.COREUTILS, { manifestSha256: coreSha }],
+        [FAMILY.FINDUTILS, { manifestSha256: findSha }],
+      ]) as unknown as Parameters<typeof verifyPairQualificationReceipt>[1]
+
+      writeFileSync(receiptPath, JSON.stringify(baseReceipt))
+      verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha, "55", "1")
+
+      writeFileSync(receiptPath, JSON.stringify({ ...baseReceipt, missingPeer: FAMILY.FINDUTILS }))
+      assert.throws(
+        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
+        /must verify both bundles/,
+      )
+
+      writeFileSync(receiptPath, JSON.stringify({ ...baseReceipt, passed: false }))
+      assert.throws(
+        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
+        /did not pass/,
+      )
+
+      writeFileSync(
+        receiptPath,
+        JSON.stringify({ ...baseReceipt, coreutilsBundleManifestSha256: "9".repeat(64) }),
+      )
+      assert.throws(
+        () => verifyPairQualificationReceipt(receiptPath, fakeBundles, commitSha, lockSha),
+        /coreutils manifestSha256 mismatch/,
+      )
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+  test(
+    "assembles deterministic catalogs across distinct runs and rejects subsets, missing/swapped browser receipts, and forged sources",
+    runAssemblyDeterminismAndTamperChecks,
+    60_000,
+  )
+})
