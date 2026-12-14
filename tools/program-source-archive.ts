@@ -2,10 +2,12 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -16,13 +18,16 @@ import { pathToFileURL } from "node:url"
 import {
   WASI_THREADS_TARGET,
   createDeterministicTarGz,
+  parseWasiLibcPin,
   readDeterministicTarGzEntries,
+  wasiSysrootOutputs,
   wasiTarget,
   type TarEntry,
+  type WasiLibcPin,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
-import type { CanonicalFamily } from "./release-schema.ts"
+import { CANONICAL_PROGRAMS, THREADED_PROGRAM_IDS, type CanonicalFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,
   extractNpmTarGzFiles,
@@ -41,6 +46,7 @@ const EXCLUDED_PUBLIC_BASENAMES = new Set([
 const SOURCE_ARCHIVE_BASENAME = /^[a-z0-9-]+-source-[0-9a-f]{64}\.tar\.gz$/
 const HEX_40 = /^[0-9a-f]{40}$/
 const HEX_64 = /^[0-9a-f]{64}$/
+const MANIFEST_FILENAME = "CORRESPONDING-SOURCE-MANIFEST.json"
 
 export interface PublicArtifactSummary {
   readonly path: string
@@ -48,6 +54,13 @@ export interface PublicArtifactSummary {
   readonly bytes: number
   readonly sha256: string
   readonly mediaType: string
+}
+
+export interface ArchivedFileRecord {
+  readonly path: string
+  readonly mode: number
+  readonly bytes: number
+  readonly sha256: string
 }
 
 export interface CorrespondingSourceReceipt {
@@ -66,45 +79,11 @@ export interface CorrespondingSourceReceipt {
   readonly archiveBytes: number
   readonly archiveSha256: string
   readonly manifestSha256: string
+  readonly spdxSha256: string
   readonly spdxEffective: string
   readonly spdxPolicy: PackageSpdxClosure["policy"]
   readonly publicArtifacts: readonly PublicArtifactSummary[]
   readonly includedPaths: readonly string[]
-}
-
-export interface BuildSourceArchiveOptions {
-  readonly repoRoot: string
-  readonly family: CanonicalFamily
-  readonly assetBase: string
-  readonly sourceCommit: string
-  readonly sourceTree: string
-  readonly lock: WaffleSdkLock
-  readonly runtimeTarballBytes: Uint8Array
-  readonly wafflifyArchiveBytes: Uint8Array
-  readonly targets: readonly WasiTarget[]
-  readonly spdx: PackageSpdxClosure
-  readonly publicArtifacts: readonly PublicArtifactSummary[]
-  readonly trackedPaths: readonly string[]
-  readonly extraEntries?: readonly TarEntry[]
-  readonly checkGitTree?: boolean
-}
-
-export interface BuiltSourceArchive {
-  readonly archiveBytes: Buffer
-  readonly receipt: CorrespondingSourceReceipt
-  readonly manifestJson: string
-}
-
-export interface HydratedOfflineBuild {
-  readonly root: string
-  readonly runtimeDir: string
-  readonly wafflifyArchivePath: string
-  readonly sysroots: ReadonlyMap<WasiTarget, string>
-  readonly manifest: CorrespondingSourceManifest
-  readonly loadArchivedWafflifyWasm: () => Promise<
-    Awaited<ReturnType<typeof import("@waffle-os/runtime/tooling").loadWafflifyPreparation>>
-  >
-  readonly dispose: () => void
 }
 
 export interface CorrespondingSourceManifest {
@@ -118,26 +97,69 @@ export interface CorrespondingSourceManifest {
   readonly wafflifyTag: string
   readonly wafflifySha256: string
   readonly targets: readonly WasiTarget[]
-  readonly spdxEffective: string
-  readonly spdxPolicy: PackageSpdxClosure["policy"]
+  readonly spdxSha256: string
+  readonly spdx: PackageSpdxClosure
   readonly publicArtifacts: readonly PublicArtifactSummary[]
-  readonly files: readonly {
-    readonly path: string
-    readonly bytes: number
-    readonly sha256: string
-  }[]
+  readonly files: readonly ArchivedFileRecord[]
+}
+
+export interface BuildSourceArchiveOptions {
+  readonly repoRoot: string
+  readonly family: CanonicalFamily
+  readonly assetBase: string
+  readonly sourceCommit: string
+  readonly sourceTree: string
+  readonly lock: WaffleSdkLock
+  readonly runtimeTarballBytes: Uint8Array
+  readonly wafflifyArchiveBytes: Uint8Array
+  readonly spdx: PackageSpdxClosure
+  readonly publicArtifacts: readonly PublicArtifactSummary[]
+  readonly trackedPaths: readonly string[]
+  readonly extraEntries?: readonly TarEntry[]
+  readonly requireFamilyTree?: boolean
+}
+
+export interface BuiltSourceArchive {
+  readonly archiveBytes: Buffer
+  readonly receipt: CorrespondingSourceReceipt
+  readonly manifestJson: string
+}
+
+export interface HydratedOfflineBuild {
+  readonly root: string
+  readonly runtimeDir: string
+  readonly wafflifyArchivePath: string
+  readonly libcPin: WasiLibcPin
+  readonly sysroots: ReadonlyMap<WasiTarget, string>
+  readonly manifest: CorrespondingSourceManifest
+  readonly loadArchivedWafflifyWasm: () => Promise<
+    Awaited<ReturnType<typeof import("@waffle-os/runtime/tooling").loadWafflifyPreparation>>
+  >
+  readonly dispose: () => void
 }
 
 export interface PrepareOfflineBuildOptions {
   readonly archiveBytes: Uint8Array
   readonly receipt: CorrespondingSourceReceipt
   readonly lock: WaffleSdkLock
-  readonly sysrootsByTarget: ReadonlyMap<WasiTarget, string>
+  readonly libcSourceArchiveBytes: Uint8Array
+  readonly sysrootArchivesByTarget: ReadonlyMap<WasiTarget, Uint8Array>
   readonly expectedPaths?: readonly string[]
+  readonly verifyLibcPin?: (
+    pin: WasiLibcPin,
+    libcSourceBytes: Uint8Array,
+    sysrootArchives: ReadonlyMap<WasiTarget, Uint8Array>,
+  ) => void
 }
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
+}
+
+export function requiredTargetsForFamily(family: CanonicalFamily): readonly WasiTarget[] {
+  const programs = CANONICAL_PROGRAMS[family]
+  const needsThreads = programs.some((programId) => THREADED_PROGRAM_IDS.has(programId))
+  return needsThreads ? [wasiTarget, WASI_THREADS_TARGET] : [wasiTarget]
 }
 
 function assertSafeRelativeArchivePath(relPath: string): void {
@@ -156,8 +178,9 @@ function assertSafeRelativeArchivePath(relPath: string): void {
   }
 }
 
-function assertPublicArtifactsExcludeSelfAndCatalogs(
+function assertPublicArtifactsAndSpdxMatch(
   artifacts: readonly PublicArtifactSummary[],
+  spdx: PackageSpdxClosure,
 ): PublicArtifactSummary[] {
   const seen = new Set<string>()
   const normalized: PublicArtifactSummary[] = []
@@ -174,57 +197,98 @@ function assertPublicArtifactsExcludeSelfAndCatalogs(
     seen.add(artifact.path)
     normalized.push(artifact)
   }
-  return normalized.toSorted((left, right) => left.path.localeCompare(right.path))
+  const ordered = normalized.toSorted((left, right) => left.path.localeCompare(right.path))
+  const expectedBinding = ordered.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 }))
+  const spdxBinding = spdx.artifacts
+    .toSorted((left, right) => left.path.localeCompare(right.path))
+    .map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 }))
+  assert.deepEqual(
+    spdxBinding,
+    expectedBinding,
+    "SPDX closure artifact bindings do not match public artifact inventory",
+  )
+  return ordered
 }
 
-function listGitTrackedFiles(repoRoot: string, paths: readonly string[]): string[] {
-  const output = execFileSync("git", ["ls-files", "-z", "--"].concat(paths), {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  return output
-    .split("\0")
-    .filter((entry) => entry.length > 0)
-    .toSorted()
+type GitTreeBlob = {
+  readonly path: string
+  readonly mode: number
+  readonly oid: string
 }
 
-function assertGitTreeCompleteness(
+function parseGitLsTreeZ(output: string): GitTreeBlob[] {
+  const records: GitTreeBlob[] = []
+  for (const line of output.split("\0")) {
+    if (line.length === 0) continue
+    const tabIndex = line.indexOf("\t")
+    assert.ok(tabIndex > 0, `Malformed git ls-tree record: ${line}`)
+    const header = line.slice(0, tabIndex).split(" ")
+    const modeOctal = header[0]
+    const objectType = header[1]
+    const oid = header[2]
+    const filePath = line.slice(tabIndex + 1)
+    assert.equal(objectType, "blob", `Expected git blob for ${filePath}, got ${String(objectType)}`)
+    assert.ok(
+      modeOctal === "100644" || modeOctal === "100755",
+      `Unsupported git blob mode ${String(modeOctal)} for ${filePath}`,
+    )
+    assert.ok(oid && HEX_40.test(oid), `Invalid git blob sha for ${filePath}`)
+    records.push({
+      path: filePath,
+      mode: modeOctal === "100755" ? 0o755 : 0o644,
+      oid,
+    })
+  }
+  return records.toSorted((left, right) => left.path.localeCompare(right.path))
+}
+
+function readVerifiedGitTreeBlobs(
   repoRoot: string,
   sourceCommit: string,
+  expectedTree: string,
   family: CanonicalFamily,
-  includedTrackedPaths: readonly string[],
-): void {
-  const prefix = `packages/${family}/`
-  const expectedOutput = execFileSync(
-    "git",
-    ["ls-tree", "-r", "--name-only", "-z", sourceCommit, "--", prefix],
-    {
-      cwd: repoRoot,
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    },
+  trackedPaths: readonly string[],
+  requireFamilyTree: boolean,
+): GitTreeBlob[] {
+  const actualTree = execFileSync("git", ["rev-parse", "--verify", `${sourceCommit}^{tree}`], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim()
+  assert.equal(
+    actualTree,
+    expectedTree,
+    `Tagged commit ${sourceCommit} tree ${actualTree} !== declared sourceTree ${expectedTree}`,
   )
-  const expectedFiles = expectedOutput.split("\0").filter((entry) => entry.length > 0)
-  const includedSet = new Set(includedTrackedPaths)
-  for (const expected of expectedFiles) {
-    assert.ok(
-      includedSet.has(expected),
-      `Corresponding source archive for ${family} omits tracked tree file: ${expected}`,
-    )
-  }
-}
+  const pathsToRead = Array.from(new Set(trackedPaths))
+  assert.ok(pathsToRead.length > 0, "Tracked path list for source archive must be non-empty")
+  const rawList = execFileSync(
+    "git",
+    ["ls-tree", "-r", "-z", sourceCommit, "--"].concat(pathsToRead),
+    { cwd: repoRoot, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+  )
+  const blobs = parseGitLsTreeZ(rawList)
+  assert.ok(blobs.length > 0, `No tracked files resolved in commit ${sourceCommit}`)
+  if (!requireFamilyTree) return blobs
 
-function normalizeTargets(targets: readonly WasiTarget[]): WasiTarget[] {
-  const unique = Array.from(new Set(targets)).toSorted()
-  assert.ok(unique.length > 0, "Corresponding source archive must declare at least one WASI target")
-  for (const target of unique) {
+  const familyPrefix = `packages/${family}/`
+  const familyRaw = execFileSync("git", ["ls-tree", "-r", "-z", sourceCommit, "--", familyPrefix], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  })
+  const familyBlobs = parseGitLsTreeZ(familyRaw)
+  assert.ok(
+    familyBlobs.length > 0,
+    `Commit ${sourceCommit} has no tracked family tree under ${familyPrefix}`,
+  )
+  const includedPaths = new Set(blobs.map((entry) => entry.path))
+  for (const required of familyBlobs) {
     assert.ok(
-      target === wasiTarget || target === WASI_THREADS_TARGET,
-      `Unsupported WASI target in source archive: ${target}`,
+      includedPaths.has(required.path),
+      `Corresponding source archive for ${family} omits tracked tree file: ${required.path}`,
     )
   }
-  return unique
+  return blobs
 }
 
 export function buildCorrespondingSourceArchive(
@@ -253,33 +317,31 @@ export function buildCorrespondingSourceArchive(
     "wafflifyArchiveBytes sha256 disagrees with lock",
   )
 
-  const targets = normalizeTargets(options.targets)
-  const publicArtifacts = assertPublicArtifactsExcludeSelfAndCatalogs(options.publicArtifacts)
-  const trackedFiles =
-    options.trackedPaths.length > 0
-      ? listGitTrackedFiles(options.repoRoot, options.trackedPaths)
-      : []
-  if (options.checkGitTree) {
-    assertGitTreeCompleteness(options.repoRoot, options.sourceCommit, options.family, trackedFiles)
-  }
+  const targets = requiredTargetsForFamily(options.family)
+  const publicArtifacts = assertPublicArtifactsAndSpdxMatch(options.publicArtifacts, options.spdx)
+  const blobs = readVerifiedGitTreeBlobs(
+    options.repoRoot,
+    options.sourceCommit,
+    options.sourceTree,
+    options.family,
+    options.trackedPaths,
+    options.requireFamilyTree ?? true,
+  )
 
   const entriesByPath = new Map<string, TarEntry>()
-  const resolvedRoot = resolve(options.repoRoot)
-  for (const relPath of trackedFiles) {
-    assertSafeRelativeArchivePath(relPath)
-    const fullPath = resolve(resolvedRoot, relPath)
-    assert.ok(fullPath.startsWith(resolvedRoot + sep), `Tracked file escapes root: ${relPath}`)
-    const stat = lstatSync(fullPath)
-    assert.ok(stat.isFile(), `Tracked input must be a regular file: ${relPath}`)
-    entriesByPath.set(relPath, {
-      path: relPath,
-      bytes: readFileSync(fullPath),
-      mode: (stat.mode & 0o111) !== 0 ? 0o755 : 0o644,
+  for (const blob of blobs) {
+    assertSafeRelativeArchivePath(blob.path)
+    const content = execFileSync("git", ["cat-file", "blob", blob.oid], {
+      cwd: options.repoRoot,
+      maxBuffer: 64 * 1024 * 1024,
     })
+    entriesByPath.set(blob.path, { path: blob.path, bytes: content, mode: blob.mode })
   }
 
   const runtimeDepPath = `deps/runtime-${options.lock.runtime.version}.tgz`
   const wafflifyDepPath = `deps/${options.lock.wafflify.filename}`
+  assert.ok(!entriesByPath.has(runtimeDepPath), `Tracked file collides with ${runtimeDepPath}`)
+  assert.ok(!entriesByPath.has(wafflifyDepPath), `Tracked file collides with ${wafflifyDepPath}`)
   entriesByPath.set(runtimeDepPath, {
     path: runtimeDepPath,
     bytes: Buffer.from(options.runtimeTarballBytes),
@@ -293,9 +355,10 @@ export function buildCorrespondingSourceArchive(
 
   for (const extra of options.extraEntries ?? []) {
     assertSafeRelativeArchivePath(extra.path)
+    assert.ok(extra.path !== MANIFEST_FILENAME, "Reserved manifest path cannot be in extraEntries")
     assert.ok(
-      extra.path !== "CORRESPONDING-SOURCE-MANIFEST.json",
-      "Reserved manifest path cannot be passed in extraEntries",
+      !entriesByPath.has(extra.path),
+      `extraEntries path "${extra.path}" collides with an existing tracked or dependency entry`,
     )
     entriesByPath.set(extra.path, extra)
   }
@@ -303,6 +366,7 @@ export function buildCorrespondingSourceArchive(
   const orderedContentEntries = Array.from(entriesByPath.values()).toSorted((left, right) =>
     left.path.localeCompare(right.path),
   )
+  const spdxSha256 = sha256Hex(JSON.stringify(options.spdx))
   const manifest: CorrespondingSourceManifest = {
     schema: CORRESPONDING_SOURCE_SCHEMA,
     family: options.family,
@@ -314,11 +378,12 @@ export function buildCorrespondingSourceArchive(
     wafflifyTag: options.lock.wafflify.tag,
     wafflifySha256: options.lock.wafflify.sha256,
     targets,
-    spdxEffective: options.spdx.effectiveSpdx,
-    spdxPolicy: options.spdx.policy,
+    spdxSha256,
+    spdx: options.spdx,
     publicArtifacts,
     files: orderedContentEntries.map((entry) => ({
       path: entry.path,
+      mode: entry.mode ?? 0o644,
       bytes: entry.bytes.byteLength,
       sha256: sha256Hex(entry.bytes),
     })),
@@ -328,7 +393,7 @@ export function buildCorrespondingSourceArchive(
   const manifestSha256 = sha256Hex(manifestBytes)
 
   const allEntries = orderedContentEntries
-    .concat([{ path: "CORRESPONDING-SOURCE-MANIFEST.json", bytes: manifestBytes, mode: 0o644 }])
+    .concat([{ path: MANIFEST_FILENAME, bytes: manifestBytes, mode: 0o644 }])
     .toSorted((left, right) => left.path.localeCompare(right.path))
 
   const archiveBytes = createDeterministicTarGz(allEntries)
@@ -354,6 +419,7 @@ export function buildCorrespondingSourceArchive(
     archiveBytes: archiveBytes.byteLength,
     archiveSha256,
     manifestSha256,
+    spdxSha256,
     spdxEffective: options.spdx.effectiveSpdx,
     spdxPolicy: options.spdx.policy,
     publicArtifacts,
@@ -383,6 +449,12 @@ function verifyArchiveAgainstReceipt(
     `${receipt.family}-source-${receipt.archiveSha256}.tar.gz`,
     "Source archive filename does not match content hash",
   )
+  const expectedTargets = requiredTargetsForFamily(receipt.family)
+  assert.deepEqual(
+    Array.from(receipt.targets),
+    Array.from(expectedTargets),
+    `Receipt targets for ${receipt.family} disagree with canonical required targets`,
+  )
   assert.equal(receipt.kernelCommit, lock.runtime.kernelCommit, "Receipt kernelCommit !== lock")
   assert.equal(receipt.runtimeVersion, lock.runtime.version, "Receipt runtimeVersion !== lock")
   assert.equal(receipt.runtimeSha256, lock.runtime.sha256, "Receipt runtimeSha256 !== lock")
@@ -391,11 +463,8 @@ function verifyArchiveAgainstReceipt(
 
   const parsed = readDeterministicTarGzEntries(archiveBytes, receipt.archiveFilename, false)
   assert.equal(parsed.symlinks.size, 0, "Corresponding source archive must not contain symlinks")
-  const manifestBytes = parsed.files.get("CORRESPONDING-SOURCE-MANIFEST.json")
-  assert.ok(
-    manifestBytes,
-    "Corresponding source archive missing CORRESPONDING-SOURCE-MANIFEST.json",
-  )
+  const manifestBytes = parsed.files.get(MANIFEST_FILENAME)
+  assert.ok(manifestBytes, `Corresponding source archive missing ${MANIFEST_FILENAME}`)
   assert.equal(
     sha256Hex(manifestBytes),
     receipt.manifestSha256,
@@ -411,24 +480,34 @@ function verifyArchiveAgainstReceipt(
   assert.equal(manifest.runtimeSha256, lock.runtime.sha256, "Manifest runtimeSha256 mismatch")
   assert.equal(manifest.wafflifyTag, lock.wafflify.tag, "Manifest wafflifyTag mismatch")
   assert.equal(manifest.wafflifySha256, lock.wafflify.sha256, "Manifest wafflifySha256 mismatch")
-  assert.equal(manifest.spdxEffective, receipt.spdxEffective, "Manifest spdxEffective mismatch")
-  assert.equal(manifest.spdxPolicy, receipt.spdxPolicy, "Manifest spdxPolicy mismatch")
-  assert.deepEqual(manifest.targets, receipt.targets, "Manifest targets mismatch")
   assert.deepEqual(
-    manifest.publicArtifacts,
-    receipt.publicArtifacts,
-    "Manifest publicArtifacts mismatch",
+    Array.from(manifest.targets),
+    Array.from(expectedTargets),
+    "Manifest targets disagree with canonical required targets",
   )
+  assert.equal(manifest.spdxSha256, receipt.spdxSha256, "Manifest spdxSha256 mismatch")
+  assert.equal(
+    sha256Hex(JSON.stringify(manifest.spdx)),
+    manifest.spdxSha256,
+    "Manifest embedded SPDX closure digest mismatch",
+  )
+  assert.equal(
+    manifest.spdx.effectiveSpdx,
+    receipt.spdxEffective,
+    "Manifest spdxEffective mismatch",
+  )
+  assert.equal(manifest.spdx.policy, receipt.spdxPolicy, "Manifest spdxPolicy mismatch")
+  assertPublicArtifactsAndSpdxMatch(manifest.publicArtifacts, manifest.spdx)
+  assert.deepEqual(manifest.publicArtifacts, receipt.publicArtifacts, "Manifest artifacts mismatch")
   assert.deepEqual(
     manifest.files.map((entry) => entry.path),
     Array.from(receipt.includedPaths),
     "Manifest included file list disagrees with receipt",
   )
 
-  const expectedArchiveFileCount = manifest.files.length + 1
   assert.equal(
     parsed.files.size,
-    expectedArchiveFileCount,
+    manifest.files.length + 1,
     "Source archive contains undeclared extra files",
   )
   for (const record of manifest.files) {
@@ -440,25 +519,31 @@ function verifyArchiveAgainstReceipt(
   return { files: parsed.files, manifest }
 }
 
-function assertSysrootsMatchTargets(
-  targets: readonly WasiTarget[],
-  sysrootsByTarget: ReadonlyMap<WasiTarget, string>,
-): Map<WasiTarget, string> {
-  const verified = new Map<WasiTarget, string>()
-  for (const target of targets) {
-    const dir = sysrootsByTarget.get(target)
-    assert.ok(dir && existsSync(dir), `Offline build missing sysroot for target ${target}`)
-    const targetLibDir = join(dir, "lib", target)
-    assert.ok(
-      existsSync(targetLibDir),
-      `Offline build sysroot at "${dir}" does not contain lib/${target} (swapped target?)`,
+function defaultVerifyLibcPin(
+  pin: WasiLibcPin,
+  libcSourceBytes: Uint8Array,
+  sysrootArchives: ReadonlyMap<WasiTarget, Uint8Array>,
+): void {
+  assert.equal(
+    sha256Hex(libcSourceBytes),
+    pin.sourceSha256,
+    `wasi-libc source archive sha256 disagrees with archived SDK pin ${pin.sourceAsset}`,
+  )
+  for (const [target, archiveBytes] of sysrootArchives) {
+    const expected = pin.sysroots[target]
+    assert.equal(
+      sha256Hex(archiveBytes),
+      expected.sha256,
+      `Sysroot archive for ${target} disagrees with archived SDK pin ${expected.asset}`,
     )
-    verified.set(target, resolve(dir))
   }
-  return verified
 }
 
-function materializeFilesUnderRoot(root: string, files: ReadonlyMap<string, Buffer>): void {
+function materializeFilesUnderRoot(
+  root: string,
+  files: ReadonlyMap<string, Buffer>,
+  modesByPath?: ReadonlyMap<string, number>,
+): void {
   const resolvedRoot = resolve(root)
   for (const [relPath, bytes] of files) {
     assertSafeRelativeArchivePath(relPath)
@@ -466,7 +551,40 @@ function materializeFilesUnderRoot(root: string, files: ReadonlyMap<string, Buff
     assert.ok(targetPath.startsWith(resolvedRoot + sep), `Extracted path escapes root: ${relPath}`)
     mkdirSync(dirname(targetPath), { recursive: true })
     writeFileSync(targetPath, bytes)
+    const mode = modesByPath?.get(relPath)
+    if (mode !== undefined) chmodSync(targetPath, mode)
   }
+}
+
+function hydrateVerifiedSysroots(
+  offlineRoot: string,
+  targets: readonly WasiTarget[],
+  pin: WasiLibcPin,
+  sysrootArchivesByTarget: ReadonlyMap<WasiTarget, Uint8Array>,
+): Map<WasiTarget, string> {
+  const hydrated = new Map<WasiTarget, string>()
+  for (const target of targets) {
+    const archiveBytes = sysrootArchivesByTarget.get(target)
+    assert.ok(archiveBytes, `Offline build missing sysroot archive for required target ${target}`)
+    const parsed = readDeterministicTarGzEntries(archiveBytes, pin.sysroots[target].asset, false)
+    assert.equal(parsed.symlinks.size, 0, `Sysroot archive for ${target} must not contain symlinks`)
+    const sysrootDir = join(offlineRoot, ".sysroots", target)
+    materializeFilesUnderRoot(sysrootDir, parsed.files)
+    const requiredOutputs = wasiSysrootOutputs(target)
+    for (const relOutput of requiredOutputs) {
+      const outputPath = resolve(sysrootDir, relOutput)
+      assert.ok(
+        existsSync(outputPath) && lstatSync(outputPath).isFile(),
+        `Hydrated sysroot for ${target} is missing required output "${relOutput}"`,
+      )
+      assert.ok(
+        readFileSync(outputPath).byteLength > 0,
+        `Hydrated sysroot for ${target} has empty required output "${relOutput}"`,
+      )
+    }
+    hydrated.set(target, sysrootDir)
+  }
+  return hydrated
 }
 
 export function prepareExtractedOfflineBuild(
@@ -504,35 +622,58 @@ export function prepareExtractedOfflineBuild(
     "Archived wafflify sha256 mismatch",
   )
 
-  const verifiedSysroots = assertSysrootsMatchTargets(manifest.targets, options.sysrootsByTarget)
+  const runtimeFiles = extractNpmTarGzFiles(runtimeTgz)
+  const runtimePkgBytes = runtimeFiles.get("package.json")
+  assert.ok(runtimePkgBytes, "Archived runtime tarball missing package/package.json")
+  const runtimePkg = JSON.parse(runtimePkgBytes.toString("utf8")) as {
+    readonly gitHead?: string
+    readonly version?: string
+    readonly waffleHostInterface?: number
+  }
+  assert.equal(
+    runtimePkg.version,
+    options.lock.runtime.version,
+    "Archived runtime version mismatch",
+  )
+  assert.equal(
+    runtimePkg.gitHead,
+    options.lock.runtime.kernelCommit,
+    "Archived runtime gitHead must match kernelCommit, not recipes commit",
+  )
+  assert.equal(
+    runtimePkg.waffleHostInterface,
+    options.lock.runtime.waffleHostInterface,
+    "Archived runtime waffleHostInterface mismatch",
+  )
+
+  const libcPinBytes = runtimeFiles.get("scripts/wasi-libc.json")
+  assert.ok(libcPinBytes, "Archived runtime tarball missing scripts/wasi-libc.json")
+  const libcPin = parseWasiLibcPin(libcPinBytes)
+
+  const requiredTargets = requiredTargetsForFamily(manifest.family)
+  const selectedSysrootArchives = new Map<WasiTarget, Uint8Array>()
+  for (const target of requiredTargets) {
+    const archiveBytes = options.sysrootArchivesByTarget.get(target)
+    assert.ok(archiveBytes, `Offline build missing sysroot archive for required target ${target}`)
+    selectedSysrootArchives.set(target, archiveBytes)
+  }
+  const verifyPin = options.verifyLibcPin ?? defaultVerifyLibcPin
+  verifyPin(libcPin, options.libcSourceArchiveBytes, selectedSysrootArchives)
+
   const root = mkdtempSync(join(tmpdir(), `waffle-offline-${manifest.family}-`))
   try {
-    materializeFilesUnderRoot(root, files)
+    const modesByPath = new Map<string, number>(
+      manifest.files.map((record) => [record.path, record.mode]),
+    )
+    materializeFilesUnderRoot(root, files, modesByPath)
     const runtimeDir = join(root, "node_modules", "@waffle-os", "runtime")
-    const runtimeFiles = extractNpmTarGzFiles(runtimeTgz)
-    const runtimePkgBytes = runtimeFiles.get("package.json")
-    assert.ok(runtimePkgBytes, "Archived runtime tarball missing package/package.json")
-    const runtimePkg = JSON.parse(runtimePkgBytes.toString("utf8")) as {
-      readonly gitHead?: string
-      readonly version?: string
-      readonly waffleHostInterface?: number
-    }
-    assert.equal(
-      runtimePkg.version,
-      options.lock.runtime.version,
-      "Archived runtime version mismatch",
-    )
-    assert.equal(
-      runtimePkg.gitHead,
-      options.lock.runtime.kernelCommit,
-      "Archived runtime gitHead must match kernelCommit, not recipes commit",
-    )
-    assert.equal(
-      runtimePkg.waffleHostInterface,
-      options.lock.runtime.waffleHostInterface,
-      "Archived runtime waffleHostInterface mismatch",
-    )
     materializeFilesUnderRoot(runtimeDir, runtimeFiles)
+    const hydratedSysroots = hydrateVerifiedSysroots(
+      root,
+      requiredTargets,
+      libcPin,
+      selectedSysrootArchives,
+    )
 
     const toolingEntry = join(runtimeDir, "tooling", "program", "program-build-tools.ts")
     assert.ok(existsSync(toolingEntry), "Archived runtime missing tooling entrypoint")
@@ -545,7 +686,8 @@ export function prepareExtractedOfflineBuild(
       root,
       runtimeDir,
       wafflifyArchivePath: join(root, wafflifyDepPath),
-      sysroots: verifiedSysroots,
+      libcPin,
+      sysroots: hydratedSysroots,
       manifest,
       loadArchivedWafflifyWasm: async () => {
         const mod = (await import(
@@ -561,19 +703,35 @@ export function prepareExtractedOfflineBuild(
   }
 }
 
+function collectDiskFiles(currentDir: string, prefix: string, out: string[]): void {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    const fullPath = join(currentDir, entry.name)
+    const relPath = prefix ? `${prefix}/${entry.name}` : entry.name
+    assert.ok(!entry.isSymbolicLink(), `Reconstructed output contains symlink: ${relPath}`)
+    if (entry.isDirectory()) {
+      collectDiskFiles(fullPath, relPath, out)
+      continue
+    }
+    assert.ok(entry.isFile(), `Reconstructed output contains non-regular entry: ${relPath}`)
+    out.push(relPath)
+  }
+}
+
 export function verifyReconstructedPathSet(
   expectedFiles: ReadonlyMap<string, Uint8Array>,
   reconstructedRoot: string,
-  reconstructedPaths: readonly string[],
 ): void {
+  const resolvedRoot = resolve(reconstructedRoot)
+  assertNoSymlinkPath(resolvedRoot)
+  const actualPaths: string[] = []
+  collectDiskFiles(resolvedRoot, "", actualPaths)
+  const actualKeys = actualPaths.toSorted()
   const expectedKeys = Array.from(expectedFiles.keys()).toSorted()
-  const actualKeys = Array.from(reconstructedPaths).toSorted()
   assert.deepEqual(
     actualKeys,
     expectedKeys,
-    "Reconstructed path set must match the complete expected path set without omissions",
+    "Reconstructed output directory files must match the complete expected inventory without omissions or extras",
   )
-  const resolvedRoot = resolve(reconstructedRoot)
   for (const relPath of expectedKeys) {
     assertSafeRelativeArchivePath(relPath)
     const fullPath = resolve(resolvedRoot, relPath)
@@ -582,10 +740,6 @@ export function verifyReconstructedPathSet(
       `Reconstructed file escapes root: ${relPath}`,
     )
     assertNoSymlinkPath(fullPath, resolvedRoot)
-    assert.ok(
-      lstatSync(fullPath).isFile(),
-      `Reconstructed entry must be a regular file: ${relPath}`,
-    )
     const actualBytes = readFileSync(fullPath)
     const expectedBytes = Buffer.from(expectedFiles.get(relPath)!)
     assert.equal(

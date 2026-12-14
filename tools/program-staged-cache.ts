@@ -1,6 +1,15 @@
 import assert from "node:assert/strict"
-import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
-import { relative, resolve } from "node:path"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+} from "node:fs"
+import { basename, dirname, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   WASI_THREADS_TARGET,
@@ -10,6 +19,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { verifyProgramImports } from "./linked-artifacts.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
+import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import {
   assertExactRegularFiles,
   assertRealDirectory,
@@ -21,6 +31,12 @@ import {
   stagedProgramFamilies,
   type StagedProgramFamily,
 } from "./staged-cache-snapshot.ts"
+
+export const STAGED_CACHE_COMMANDS = {
+  VERIFY: "verify",
+  RESTORE: "restore",
+  POPULATE: "populate",
+} as const
 
 export interface RawProgramSpec {
   readonly name: string
@@ -57,6 +73,7 @@ export interface ProgramSnapshotOptions {
     programName: string,
     family: StagedProgramFamily,
   ) => void
+  readonly copyFile?: (source: string, destination: string) => void
 }
 
 const workspaceRoot = resolve(import.meta.dirname, "..")
@@ -359,6 +376,7 @@ export function verifyProgramSnapshot(
   assertExactRegularFiles(resolve(snapshotDir, "dist"), expectedDistNames, `${family} staged dist/`)
 
   const admitted = admitProgramArtifacts(snapshotDir, {
+    family,
     requireCompanions: true,
     files: recipeFiles,
   }).files
@@ -373,24 +391,81 @@ export function verifyProgramSnapshot(
   return admitted
 }
 
-function recreatePublicPrograms(
-  distDir: string,
-  publicDir: string,
-  admitted: readonly string[],
+type DirectoryPromotion = {
+  readonly staged: string
+  readonly target: string
+  readonly backup: string
+  hadExisting: boolean
+  swapped: boolean
+}
+
+function uniqueSiblingPath(targetDir: string, tag: string): string {
+  const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+  return resolve(dirname(targetDir), `.${basename(targetDir)}.${tag}.${suffix}`)
+}
+
+function rollbackPromotions(promotions: readonly DirectoryPromotion[]): void {
+  for (const entry of promotions.toReversed()) {
+    if (!entry.swapped) continue
+    rmSync(entry.target, { recursive: true, force: true })
+    if (entry.hadExisting && existsSync(entry.backup)) {
+      renameSync(entry.backup, entry.target)
+    }
+  }
+}
+
+function cleanupStagingDirs(promotions: readonly DirectoryPromotion[]): void {
+  for (const entry of promotions) {
+    rmSync(entry.staged, { recursive: true, force: true })
+    rmSync(entry.backup, { recursive: true, force: true })
+  }
+}
+
+function promoteDirectoriesAtomically(promotions: readonly DirectoryPromotion[]): void {
+  try {
+    for (const entry of promotions) {
+      mkdirSync(dirname(entry.target), { recursive: true })
+      if (existsSync(entry.target)) {
+        renameSync(entry.target, entry.backup)
+        entry.hadExisting = true
+      }
+      renameSync(entry.staged, entry.target)
+      entry.swapped = true
+    }
+    for (const entry of promotions) {
+      rmSync(entry.backup, { recursive: true, force: true })
+    }
+  } catch (error) {
+    rollbackPromotions(promotions)
+    cleanupStagingDirs(promotions)
+    throw error
+  }
+}
+
+function assertDestinationsDisjointAndReal(targets: readonly string[]): void {
+  for (const target of targets) assertNoSymlinkPath(target)
+  for (let i = 0; i < targets.length; i += 1) {
+    for (let j = i + 1; j < targets.length; j += 1) {
+      assert.ok(
+        isDisjointPath(targets[i]!, targets[j]!),
+        `Restore destinations overlap: ${targets[i]} and ${targets[j]}`,
+      )
+    }
+  }
+}
+
+function stageNativeRestore(
+  snapshotDir: string,
+  nativeStage: string,
+  spec: FamilySnapshotSpec,
+  copy: (source: string, destination: string) => void,
 ): void {
-  rmSync(publicDir, { recursive: true, force: true })
-  mkdirSync(publicDir, { recursive: true })
-  for (const entry of admitted) {
-    assert.ok(entry.startsWith("dist/"), `Unexpected non-dist asset: ${entry}`)
-    const rel = relative("dist", entry)
-    const source = resolve(distDir, rel)
-    const destination = resolve(publicDir, rel)
-    copyTreeFile(source, destination)
-    assert.deepEqual(
-      readFileSync(destination),
-      readFileSync(source),
-      `Recreated public/programs asset differs from verified dist/: ${rel}`,
-    )
+  if (!spec.native) return
+  mkdirSync(nativeStage, { recursive: true })
+  for (const file of expectedNativeFileNames(spec)) {
+    const target = resolve(nativeStage, file)
+    copy(resolve(snapshotDir, "native", file), target)
+    if (file === spec.native.executable) chmodSync(target, 0o755)
   }
 }
 
@@ -401,32 +476,63 @@ export function restoreProgramSnapshot(
 ): readonly string[] {
   const spec = familySnapshotSpecs[family]
   const snapshotDir = resolve(snapshotDirectory)
-  const admitted = verifyProgramSnapshot(family, snapshotDir, options)
+  const copy = options.copyFile ?? copyTreeFile
   const { rawDir, distDir, publicDir, nativeDir } = resolvedPaths(spec, options)
+  const destinations = [rawDir, distDir]
+    .concat(spec.recreatePublic ? [publicDir] : [])
+    .concat(spec.native && nativeDir ? [nativeDir] : [])
+  assertDestinationsDisjointAndReal(destinations)
+  const admitted = verifyProgramSnapshot(family, snapshotDir, options)
 
-  rmSync(rawDir, { recursive: true, force: true })
-  rmSync(distDir, { recursive: true, force: true })
-  mkdirSync(rawDir, { recursive: true })
-  mkdirSync(distDir, { recursive: true })
+  const promotions: DirectoryPromotion[] = destinations.map((target) => ({
+    staged: uniqueSiblingPath(target, "restore-stage"),
+    target,
+    backup: uniqueSiblingPath(target, "restore-backup"),
+    hadExisting: false,
+    swapped: false,
+  }))
+  const stageOf = (target: string): string =>
+    promotions.find((entry) => entry.target === target)!.staged
 
-  for (const rawFile of expectedRawFileNames(spec)) {
-    copyTreeFile(resolve(snapshotDir, "raw", rawFile), resolve(rawDir, rawFile))
-  }
-  for (const entry of admitted) {
-    const rel = relative("dist", entry)
-    copyTreeFile(resolve(snapshotDir, "dist", rel), resolve(distDir, rel))
-  }
-  if (spec.recreatePublic) recreatePublicPrograms(distDir, publicDir, admitted)
-
-  if (spec.native && nativeDir) {
-    rmSync(nativeDir, { recursive: true, force: true })
-    mkdirSync(nativeDir, { recursive: true })
-    for (const file of expectedNativeFileNames(spec)) {
-      const target = resolve(nativeDir, file)
-      copyTreeFile(resolve(snapshotDir, "native", file), target)
-      if (file === spec.native.executable) chmodSync(target, 0o755)
+  try {
+    const rawStage = stageOf(rawDir)
+    mkdirSync(rawStage, { recursive: true })
+    for (const rawFile of expectedRawFileNames(spec)) {
+      copy(resolve(snapshotDir, "raw", rawFile), resolve(rawStage, rawFile))
     }
+
+    const distStage = stageOf(distDir)
+    mkdirSync(distStage, { recursive: true })
+    for (const entry of admitted) {
+      const rel = relative("dist", entry)
+      copy(resolve(snapshotDir, "dist", rel), resolve(distStage, rel))
+    }
+
+    if (spec.recreatePublic) {
+      const publicStage = stageOf(publicDir)
+      mkdirSync(publicStage, { recursive: true })
+      for (const entry of admitted) {
+        const rel = relative("dist", entry)
+        const source = resolve(distStage, rel)
+        const destination = resolve(publicStage, rel)
+        copy(source, destination)
+        assert.deepEqual(
+          readFileSync(destination),
+          readFileSync(source),
+          `Recreated public/programs asset differs from staged dist/: ${rel}`,
+        )
+      }
+    }
+
+    if (spec.native && nativeDir) {
+      stageNativeRestore(snapshotDir, stageOf(nativeDir), spec, copy)
+    }
+  } catch (error) {
+    cleanupStagingDirs(promotions)
+    throw error
   }
+
+  promoteDirectoriesAtomically(promotions)
   return admitted
 }
 
@@ -437,35 +543,52 @@ export function populateProgramSnapshot(
 ): readonly string[] {
   const spec = familySnapshotSpecs[family]
   const snapshotDir = resolve(snapshotDirectory)
+  const copy = options.copyFile ?? copyTreeFile
+  assertNoSymlinkPath(snapshotDir)
   assertSnapshotDisjoint(snapshotDir, spec, options)
   const { pkgRoot, rawDir, distDir, nativeDir } = resolvedPaths(spec, options)
   const recipeFiles = familyStagedRecipeFiles(family, pkgRoot)
   const distNames = expectedDistFileNames(spec, recipeFiles)
 
-  rmSync(snapshotDir, { recursive: true, force: true })
-  mkdirSync(resolve(snapshotDir, "raw"), { recursive: true })
-  mkdirSync(resolve(snapshotDir, "dist"), { recursive: true })
+  const promotion: DirectoryPromotion = {
+    staged: uniqueSiblingPath(snapshotDir, "populate-stage"),
+    target: snapshotDir,
+    backup: uniqueSiblingPath(snapshotDir, "populate-backup"),
+    hadExisting: false,
+    swapped: false,
+  }
 
-  for (const rawFile of expectedRawFileNames(spec)) {
-    const source = resolve(rawDir, rawFile)
-    assertRegularFile(source, `Workspace ${family} raw output ${rawFile}`)
-    copyTreeFile(source, resolve(snapshotDir, "raw", rawFile))
-  }
-  for (const distName of distNames) {
-    const source = resolve(distDir, distName)
-    assertRegularFile(source, `Workspace ${family} dist output ${distName}`)
-    copyTreeFile(source, resolve(snapshotDir, "dist", distName))
-  }
-  if (spec.native && nativeDir) {
-    mkdirSync(resolve(snapshotDir, "native"), { recursive: true })
-    for (const file of expectedNativeFileNames(spec)) {
-      const source = resolve(nativeDir, file)
-      assertRegularFile(source, `Workspace ${family} native output ${file}`)
-      copyTreeFile(source, resolve(snapshotDir, "native", file))
+  let admitted: readonly string[]
+  try {
+    mkdirSync(resolve(promotion.staged, "raw"), { recursive: true })
+    mkdirSync(resolve(promotion.staged, "dist"), { recursive: true })
+
+    for (const rawFile of expectedRawFileNames(spec)) {
+      const source = resolve(rawDir, rawFile)
+      assertRegularFile(source, `Workspace ${family} raw output ${rawFile}`)
+      copy(source, resolve(promotion.staged, "raw", rawFile))
     }
+    for (const distName of distNames) {
+      const source = resolve(distDir, distName)
+      assertRegularFile(source, `Workspace ${family} dist output ${distName}`)
+      copy(source, resolve(promotion.staged, "dist", distName))
+    }
+    if (spec.native && nativeDir) {
+      mkdirSync(resolve(promotion.staged, "native"), { recursive: true })
+      for (const file of expectedNativeFileNames(spec)) {
+        const source = resolve(nativeDir, file)
+        assertRegularFile(source, `Workspace ${family} native output ${file}`)
+        copy(source, resolve(promotion.staged, "native", file))
+      }
+    }
+    admitted = verifyProgramSnapshot(family, promotion.staged, options)
+  } catch (error) {
+    cleanupStagingDirs([promotion])
+    throw error
   }
 
-  return verifyProgramSnapshot(family, snapshotDir, options)
+  promoteDirectoriesAtomically([promotion])
+  return admitted
 }
 
 const isEntrypoint =
@@ -476,15 +599,15 @@ if (isEntrypoint) {
   const [command, family, snapshotDir] = process.argv.slice(2)
   assert.ok(
     command && family && snapshotDir && isStagedProgramFamily(family),
-    `Usage: bun tools/program-staged-cache.ts <verify|restore|populate> <${stagedProgramFamilies.join("|")}> <snapshot-dir>`,
+    `Usage: bun tools/program-staged-cache.ts <${Object.values(STAGED_CACHE_COMMANDS).join("|")}> <${stagedProgramFamilies.join("|")}> <snapshot-dir>`,
   )
-  if (command === "verify") {
+  if (command === STAGED_CACHE_COMMANDS.VERIFY) {
     const admitted = verifyProgramSnapshot(family, snapshotDir)
     console.log(`Verified ${family} staged snapshot (${admitted.length} dist files)`)
-  } else if (command === "restore") {
+  } else if (command === STAGED_CACHE_COMMANDS.RESTORE) {
     const admitted = restoreProgramSnapshot(family, snapshotDir)
     console.log(`Restored ${family} staged snapshot (${admitted.length} dist files)`)
-  } else if (command === "populate") {
+  } else if (command === STAGED_CACHE_COMMANDS.POPULATE) {
     const admitted = populateProgramSnapshot(family, snapshotDir)
     console.log(`Populated ${family} staged snapshot (${admitted.length} dist files)`)
   } else {

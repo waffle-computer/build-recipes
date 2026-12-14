@@ -11,6 +11,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   populateProgramSnapshot,
   restoreProgramSnapshot,
@@ -21,6 +22,7 @@ import {
   stagedProgramFamilies,
   type FamilyStagedKeyToolchains,
 } from "./program-staged-cache-key.ts"
+import { copyTreeFile } from "./staged-cache-snapshot.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -41,6 +43,9 @@ name: CI
 jobs:
   build-family:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: ./.github/actions/setup-tools
       - uses: ./.github/actions/program-sdk
@@ -48,10 +53,28 @@ jobs:
       - uses: ./.github/actions/wasi-libc-cache
 `
 
+const MOCK_BUILD_FAMILY_ACTION = `
+name: Build family
+inputs:
+  family:
+    required: true
+  mode:
+    default: release
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo build
+`
+
 const MOCK_TOOLCHAINS: FamilyStagedKeyToolchains = {
   node: { version: "v24.0.0", zlib: "1.3", brotli: "1.1", binarySha256: "a".repeat(64) },
   bun: { version: "1.4.4", revision: "rev1" },
-  wasiSdk: { identity: "id1", version: "34.0", treeSha256: "b".repeat(64) },
+  wasiSdk: {
+    identities: { [wasiTarget]: "id-ordinary", [WASI_THREADS_TARGET]: "id-threads" },
+    version: "34.0",
+    treeSha256: "b".repeat(64),
+  },
   wasmOpt: {
     version: "wasm-opt version 133 (version_133)",
     binarySha256: "c".repeat(64),
@@ -110,59 +133,69 @@ async function resolvePinnedOptimizer(
 }
 
 describe("staged program cache keys and snapshots", () => {
-  test("covers all 10 non-coreutils families including grep and python and invalidates on env, tool, or input drift", () => {
+  test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
     expect(stagedProgramFamilies).toContain("grep")
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies.length).toBe(10)
 
-    const baseKey = programStagedCacheKey("grep", {
+    const baseOpts = {
       root: REPO_ROOT,
       env: MOCK_ENV,
       workflowText: MOCK_WORKFLOW,
+      buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
       toolchains: MOCK_TOOLCHAINS,
-      fileHashes: [{ path: "packages/grep/build-recipe.json", sha256: "1".repeat(64) }],
-    })
-    const sameKey = programStagedCacheKey("grep", {
-      root: REPO_ROOT,
-      env: MOCK_ENV,
-      workflowText: MOCK_WORKFLOW,
-      toolchains: MOCK_TOOLCHAINS,
-      fileHashes: [{ path: "packages/grep/build-recipe.json", sha256: "1".repeat(64) }],
-    })
-    expect(baseKey).toBe(sameKey)
+      fileHashes: [
+        { path: "packages/ripgrep/build-recipe.json", mode: 0o644, sha256: "1".repeat(64) },
+      ],
+    }
+    const baseKey = programStagedCacheKey("ripgrep", baseOpts)
+    expect(programStagedCacheKey("ripgrep", baseOpts)).toBe(baseKey)
 
-    const changedFileKey = programStagedCacheKey("grep", {
-      root: REPO_ROOT,
-      env: MOCK_ENV,
-      workflowText: MOCK_WORKFLOW,
-      toolchains: MOCK_TOOLCHAINS,
-      fileHashes: [{ path: "packages/grep/build-recipe.json", sha256: "2".repeat(64) }],
+    // Changing only build-family.defaults.run.working-directory must change the key.
+    const changedJobDefaultsKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      workflowText: MOCK_WORKFLOW.replace("working-directory: .", "working-directory: packages"),
     })
-    expect(changedFileKey).not.toBe(baseKey)
+    expect(changedJobDefaultsKey).not.toBe(baseKey)
 
-    const changedEnvKey = programStagedCacheKey("grep", {
-      root: REPO_ROOT,
-      env: { ...MOCK_ENV, CFLAGS: "-O3" },
-      workflowText: MOCK_WORKFLOW,
-      toolchains: MOCK_TOOLCHAINS,
-      fileHashes: [{ path: "packages/grep/build-recipe.json", sha256: "1".repeat(64) }],
+    // Changing only action input defaults must change the key.
+    const changedActionDefaultKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION.replace("default: release", "default: debug"),
     })
-    expect(changedEnvKey).not.toBe(baseKey)
+    expect(changedActionDefaultKey).not.toBe(baseKey)
 
-    const changedToolKey = programStagedCacheKey("grep", {
-      root: REPO_ROOT,
-      env: MOCK_ENV,
-      workflowText: MOCK_WORKFLOW,
+    // Mode-only file change (0644 -> 0755) must change the key.
+    const changedModeKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      fileHashes: [
+        { path: "packages/ripgrep/build-recipe.json", mode: 0o755, sha256: "1".repeat(64) },
+      ],
+    })
+    expect(changedModeKey).not.toBe(baseKey)
+
+    // Threaded sysroot identity drift must change the key.
+    const changedThreadsSysrootKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
       toolchains: {
         ...MOCK_TOOLCHAINS,
-        wasmOpt: { ...MOCK_TOOLCHAINS.wasmOpt, binarySha256: "d".repeat(64) },
+        wasiSdk: {
+          ...MOCK_TOOLCHAINS.wasiSdk,
+          identities: { [wasiTarget]: "id-ordinary", [WASI_THREADS_TARGET]: "id-threads-v2" },
+        },
       },
-      fileHashes: [{ path: "packages/grep/build-recipe.json", sha256: "1".repeat(64) }],
     })
-    expect(changedToolKey).not.toBe(baseKey)
+    expect(changedThreadsSysrootKey).not.toBe(baseKey)
+
+    // Build env drift must change the key.
+    const changedEnvKey = programStagedCacheKey("ripgrep", {
+      ...baseOpts,
+      env: { ...MOCK_ENV, CFLAGS: "-O3" },
+    })
+    expect(changedEnvKey).not.toBe(baseKey)
   })
 
-  test("populates, verifies, and restores a standalone snapshot and rejects tampered, partial, overlapping, or symlinked snapshots", async () => {
+  test("populates, verifies, and atomically restores snapshots while preserving prior good outputs on copy failure or symlinked parent", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
     const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
@@ -188,11 +221,7 @@ describe("staged program cache keys and snapshots", () => {
         stagedPath,
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        {
-          optimizerExecutable,
-          prepare: nativePrep,
-          emitReferences: false,
-        },
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
       )
       writeFileSync(
         join(pkgRoot, "package-artifacts.json"),
@@ -202,37 +231,54 @@ describe("staged program cache keys and snapshots", () => {
       )
 
       const snapshotDir = join(scratch, "snapshot")
-      const snapshotOptions = {
-        root: fakeRoot,
-        pkgRoot,
-        rawDir,
-        verifier: () => {},
-      }
+      const snapshotOptions = { root: fakeRoot, pkgRoot, rawDir, verifier: () => {} }
 
-      // Cold populate -> verifies in-place.
+      // Cold populate -> verifies in-place and promotes atomically.
       const populated = populateProgramSnapshot("grep", snapshotDir, snapshotOptions)
       expect(populated.length).toBe(4)
 
-      // Overlapping snapshot path inside pkgRoot must be rejected.
+      // Mid-restore copy failure must leave existing workspace outputs completely intact.
+      const priorGoodSentinel = join(distDir, "prior-good-sentinel.txt")
+      writeFileSync(priorGoodSentinel, "keep-me")
+      let copyCount = 0
       expect(() =>
-        populateProgramSnapshot("grep", join(pkgRoot, "bad-snap"), snapshotOptions),
-      ).toThrow(/must be disjoint/)
+        restoreProgramSnapshot("grep", snapshotDir, {
+          ...snapshotOptions,
+          copyFile: (src, dst) => {
+            copyCount += 1
+            if (copyCount === 2) throw new Error("simulated disk full during copy")
+            copyTreeFile(src, dst)
+          },
+        }),
+      ).toThrow(/simulated disk full during copy/)
+      expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
 
-      // Clean warm restore after deleting workspace outputs reproduces exact bytes.
+      // Symlinked parent on populate must fail BEFORE touching existing snapshot.
+      const linkedParent = join(scratch, "linked-parent")
+      symlinkSync(scratch, linkedParent)
+      expect(() =>
+        populateProgramSnapshot("grep", join(linkedParent, "snapshot"), snapshotOptions),
+      ).toThrow(/symlinked path/)
+      expect(existsSync(join(snapshotDir, "dist", "grep.wasm"))).toBe(true)
+
+      // Clean warm restore reproduces exact bytes and replaces stale files.
       const expectedWasmBytes = readFileSync(stagedPath)
       rmSync(rawDir, { recursive: true, force: true })
       rmSync(distDir, { recursive: true, force: true })
       restoreProgramSnapshot("grep", snapshotDir, snapshotOptions)
       expect(readFileSync(stagedPath).equals(expectedWasmBytes)).toBe(true)
 
-      // Symlinked snapshot directory is rejected.
+      // Overlapping snapshot path and symlinked snapshot directory are rejected.
+      expect(() =>
+        populateProgramSnapshot("grep", join(pkgRoot, "bad-snap"), snapshotOptions),
+      ).toThrow(/must be disjoint/)
       const linkedSnap = join(scratch, "linked-snap")
       symlinkSync(snapshotDir, linkedSnap)
       expect(() => verifyProgramSnapshot("grep", linkedSnap, snapshotOptions)).toThrow(
         /symlinked path/,
       )
 
-      // Tampered raw guest is rejected.
+      // Tampered raw guest and partial snapshot are rejected.
       const rawBackup = readFileSync(join(snapshotDir, "raw", "grep.wasm"))
       writeFileSync(join(snapshotDir, "raw", "grep.wasm"), Buffer.from("corrupted-raw"))
       expect(() => verifyProgramSnapshot("grep", snapshotDir, snapshotOptions)).toThrow(
@@ -240,7 +286,6 @@ describe("staged program cache keys and snapshots", () => {
       )
       writeFileSync(join(snapshotDir, "raw", "grep.wasm"), rawBackup)
 
-      // Partial snapshot missing a companion is rejected.
       rmSync(join(snapshotDir, "dist", "grep.wasm.br"))
       expect(() => verifyProgramSnapshot("grep", snapshotDir, snapshotOptions)).toThrow(
         /inventory mismatch/,

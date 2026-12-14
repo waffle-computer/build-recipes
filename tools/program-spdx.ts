@@ -10,6 +10,21 @@ export const LICENSE_CATEGORY = {
   COPYLEFT: "copyleft",
 } as const
 
+const SPDX_TOKEN = {
+  LPAREN: "lparen",
+  RPAREN: "rparen",
+  AND: "and",
+  OR: "or",
+  WITH: "with",
+  ID: "id",
+} as const
+
+const SPDX_NODE = {
+  LEAF: "leaf",
+  AND: "and",
+  OR: "or",
+} as const
+
 export type LicensePolicy = (typeof LICENSE_POLICY)[keyof typeof LICENSE_POLICY]
 export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CATEGORY]
 
@@ -58,9 +73,9 @@ const UPSTREAM_LICENSE_ALIASES: ReadonlyMap<string, string> = new Map([
 ])
 
 export type SpdxNode =
-  | { readonly kind: "leaf"; readonly id: string }
-  | { readonly kind: "and"; readonly left: SpdxNode; readonly right: SpdxNode }
-  | { readonly kind: "or"; readonly left: SpdxNode; readonly right: SpdxNode }
+  | { readonly kind: typeof SPDX_NODE.LEAF; readonly id: string }
+  | { readonly kind: typeof SPDX_NODE.AND; readonly left: SpdxNode; readonly right: SpdxNode }
+  | { readonly kind: typeof SPDX_NODE.OR; readonly left: SpdxNode; readonly right: SpdxNode }
 
 export interface SpdxEvaluation {
   readonly declared: string
@@ -71,12 +86,12 @@ export interface SpdxEvaluation {
 }
 
 type Token =
-  | { readonly kind: "lparen" }
-  | { readonly kind: "rparen" }
-  | { readonly kind: "and" }
-  | { readonly kind: "or" }
-  | { readonly kind: "with" }
-  | { readonly kind: "id"; readonly value: string }
+  | { readonly kind: typeof SPDX_TOKEN.LPAREN }
+  | { readonly kind: typeof SPDX_TOKEN.RPAREN }
+  | { readonly kind: typeof SPDX_TOKEN.AND }
+  | { readonly kind: typeof SPDX_TOKEN.OR }
+  | { readonly kind: typeof SPDX_TOKEN.WITH }
+  | { readonly kind: typeof SPDX_TOKEN.ID; readonly value: string }
 
 const idChar = /^[A-Za-z0-9.+_-]$/
 
@@ -92,10 +107,10 @@ function readIdentifier(
 }
 
 function classifyIdentifier(value: string): Token {
-  if (value === "AND") return { kind: "and" }
-  if (value === "OR") return { kind: "or" }
-  if (value === "WITH") return { kind: "with" }
-  return { kind: "id", value }
+  if (value === "AND") return { kind: SPDX_TOKEN.AND }
+  if (value === "OR") return { kind: SPDX_TOKEN.OR }
+  if (value === "WITH") return { kind: SPDX_TOKEN.WITH }
+  return { kind: SPDX_TOKEN.ID, value }
 }
 
 function tokenizeSpdx(input: string): Token[] {
@@ -108,17 +123,17 @@ function tokenizeSpdx(input: string): Token[] {
       continue
     }
     if (ch === "(") {
-      tokens.push({ kind: "lparen" })
+      tokens.push({ kind: SPDX_TOKEN.LPAREN })
       index++
       continue
     }
     if (ch === ")") {
-      tokens.push({ kind: "rparen" })
+      tokens.push({ kind: SPDX_TOKEN.RPAREN })
       index++
       continue
     }
     if (ch === "/") {
-      tokens.push({ kind: "or" })
+      tokens.push({ kind: SPDX_TOKEN.OR })
       index++
       continue
     }
@@ -162,38 +177,46 @@ class SpdxParser {
 
   private parseOr(): SpdxNode {
     let left = this.parseAnd()
-    while (this.peek()?.kind === "or") {
+    while (this.peek()?.kind === SPDX_TOKEN.OR) {
       this.consume()
       const right = this.parseAnd()
-      left = { kind: "or", left, right }
+      left = { kind: SPDX_NODE.OR, left, right }
     }
     return left
   }
 
   private parseAnd(): SpdxNode {
     let left = this.parsePrimary()
-    while (this.peek()?.kind === "and") {
+    while (this.peek()?.kind === SPDX_TOKEN.AND) {
       this.consume()
       const right = this.parsePrimary()
-      left = { kind: "and", left, right }
+      left = { kind: SPDX_NODE.AND, left, right }
     }
     return left
   }
 
   private parsePrimary(): SpdxNode {
     const token = this.consume()
-    if (token.kind === "lparen") {
+    if (token.kind === SPDX_TOKEN.LPAREN) {
       const inner = this.parseOr()
       const closing = this.consume()
-      assert.equal(closing.kind, "rparen", `Unclosed parenthesis in SPDX expression: "${this.raw}"`)
+      assert.equal(
+        closing.kind,
+        SPDX_TOKEN.RPAREN,
+        `Unclosed parenthesis in SPDX expression: "${this.raw}"`,
+      )
       return inner
     }
-    assert.equal(token.kind, "id", `Expected SPDX license identifier in "${this.raw}"`)
-    if (this.peek()?.kind !== "with") return { kind: "leaf", id: token.value }
+    assert.equal(token.kind, SPDX_TOKEN.ID, `Expected SPDX license identifier in "${this.raw}"`)
+    if (this.peek()?.kind !== SPDX_TOKEN.WITH) return { kind: SPDX_NODE.LEAF, id: token.value }
     this.consume()
     const exception = this.consume()
-    assert.equal(exception.kind, "id", `Expected SPDX exception after WITH in "${this.raw}"`)
-    return { kind: "leaf", id: `${token.value} WITH ${exception.value}` }
+    assert.equal(
+      exception.kind,
+      SPDX_TOKEN.ID,
+      `Expected SPDX exception after WITH in "${this.raw}"`,
+    )
+    return { kind: SPDX_NODE.LEAF, id: `${token.value} WITH ${exception.value}` }
   }
 }
 
@@ -204,12 +227,14 @@ export function parseSpdxExpression(expression: string): SpdxNode {
 }
 
 export function formatSpdxNode(node: SpdxNode): string {
-  if (node.kind === "leaf") return node.id
-  if (node.kind === "and") {
+  if (node.kind === SPDX_NODE.LEAF) return node.id
+  if (node.kind === SPDX_NODE.AND) {
     const left =
-      node.left.kind === "or" ? `(${formatSpdxNode(node.left)})` : formatSpdxNode(node.left)
+      node.left.kind === SPDX_NODE.OR ? `(${formatSpdxNode(node.left)})` : formatSpdxNode(node.left)
     const right =
-      node.right.kind === "or" ? `(${formatSpdxNode(node.right)})` : formatSpdxNode(node.right)
+      node.right.kind === SPDX_NODE.OR
+        ? `(${formatSpdxNode(node.right)})`
+        : formatSpdxNode(node.right)
     return `${left} AND ${right}`
   }
   return `${formatSpdxNode(node.left)} OR ${formatSpdxNode(node.right)}`
@@ -265,8 +290,8 @@ function evaluateNode(
   policy: LicensePolicy,
   rejected: Set<string>,
 ): BranchChoice | undefined {
-  if (node.kind === "leaf") return chooseLeaf(node.id, policy, rejected)
-  if (node.kind === "or") {
+  if (node.kind === SPDX_NODE.LEAF) return chooseLeaf(node.id, policy, rejected)
+  if (node.kind === SPDX_NODE.OR) {
     const left = evaluateNode(node.left, policy, rejected)
     const right = evaluateNode(node.right, policy, rejected)
     if (!left) return right

@@ -8,8 +8,6 @@ import {
   stripWasmNames,
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
-
-export type PreparedReceipt = ReturnType<typeof validatePreparedProgram>["receipt"]
 import { noticeFile, wasiLibcNoticePaths, wasmFile } from "./program-notices.ts"
 import {
   PYTHON_REQUIRED_ASSETS,
@@ -17,10 +15,30 @@ import {
   verifyPythonProducerReceipt,
   type PythonStdlibDescriptor,
 } from "./python-descriptor.ts"
+import {
+  CANONICAL_PROGRAMS,
+  REQUIRED_SYMBOL_PROGRAM_IDS,
+  type CanonicalFamily,
+} from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
+
+export type PreparedReceipt = ReturnType<typeof validatePreparedProgram>["receipt"]
 
 const SYMBOL_FILE_PATTERN = /-symbols\.[^/]*$/
 const PREPARED_TS_PATTERN = /-(?:prepared|symbols)\.ts$/
+const ALLOWED_ARTIFACT_BASENAME_PATTERNS = [
+  /^[a-z0-9][a-z0-9._+-]*\.wasm(?:\.(?:gz|br))?$/,
+  /^[a-z0-9][a-z0-9._+-]*-program\.json$/,
+  /^[a-z0-9][a-z0-9._+-]*-symbols\.json(?:\.(?:gz|br))?$/,
+  /^python-build\.json$/,
+  /^python-stdlib\.tgz$/,
+  /^(?:THIRD_PARTY_NOTICES|[a-z0-9-]+-NOTICES|[a-z0-9.]+\.NOTICES)\.txt$/,
+  /^[a-z0-9-]+-license-[A-Za-z0-9._+-]+\.txt$/,
+  /^LICENSE(?:\.[A-Za-z0-9._+-]+)?$/,
+  /^[a-z0-9-]+-(?:spdx|evidence)\.json$/,
+  /^[a-z0-9-]+\.(?:sizes|source)\.json$/,
+] as const
+
 const COMPANION_DECODERS = [
   [".gz", gunzipSync],
   [".br", brotliDecompressSync],
@@ -33,6 +51,7 @@ export interface AdmittedCompanion {
 }
 
 export interface AdmittedProgramEntry {
+  readonly id: string
   readonly wasmPath: string
   readonly derivationPath: string
   readonly bytes: number
@@ -43,6 +62,7 @@ export interface AdmittedProgramEntry {
 }
 
 export interface AdmitProgramArtifactsOptions {
+  readonly family?: CanonicalFamily
   readonly requireCompanions?: boolean
   readonly files?: readonly string[]
   readonly requireWasiLibcNotice?: boolean
@@ -65,11 +85,39 @@ function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
 
-function confinedPath(root: string, relPath: string): string {
+function assertCanonicalLogicalPath(relPath: string): void {
   assert.ok(
-    relPath.length > 0 && !relPath.startsWith("/") && !relPath.includes("\0"),
-    `Invalid relative artifact path: ${relPath}`,
+    relPath.length > 0 &&
+      !relPath.startsWith("/") &&
+      !relPath.startsWith("./") &&
+      !relPath.includes("\\") &&
+      !relPath.includes("\0"),
+    `Non-canonical logical artifact path: "${relPath}"`,
   )
+  for (const segment of relPath.split("/")) {
+    assert.ok(
+      segment.length > 0 && segment !== "." && segment !== "..",
+      `Non-canonical logical path segment in "${relPath}"`,
+    )
+  }
+}
+
+function assertAllowedArtifactRole(relPath: string): void {
+  assert.ok(!PYTHON_RETIRED_PAYLOAD_PATTERN.test(relPath), `Retired Python payload: ${relPath}`)
+  assert.ok(
+    !PREPARED_TS_PATTERN.test(relPath),
+    `Generated TypeScript reference must not be admitted in raw-object releases: ${relPath}`,
+  )
+  if (relPath.startsWith("licenses/") && /^[A-Za-z0-9._+-]+\.txt$/.test(basename(relPath))) {
+    return
+  }
+  const base = basename(relPath)
+  const allowed = ALLOWED_ARTIFACT_BASENAME_PATTERNS.some((pattern) => pattern.test(base))
+  assert.ok(allowed, `Disallowed artifact role in raw-object inventory: "${relPath}"`)
+}
+
+function confinedPath(root: string, relPath: string): string {
+  assertCanonicalLogicalPath(relPath)
   const resolvedRoot = resolve(root)
   const fullPath = resolve(resolvedRoot, relPath)
   assert.ok(fullPath.startsWith(resolvedRoot + sep), `Nonlocal package asset: ${relPath}`)
@@ -94,16 +142,6 @@ function readOptionalRegularFile(root: string, relPath: string): Buffer | undefi
   const bytes = readFileSync(fullPath)
   assert.ok(bytes.byteLength > 0, `Empty program companion: ${relPath}`)
   return bytes
-}
-
-function rejectDisallowedFiles(paths: readonly string[]): void {
-  for (const relPath of paths) {
-    assert.ok(!PYTHON_RETIRED_PAYLOAD_PATTERN.test(relPath), `Retired Python payload: ${relPath}`)
-    assert.ok(
-      !PREPARED_TS_PATTERN.test(relPath),
-      `Generated TypeScript reference must not be admitted in raw-object releases: ${relPath}`,
-    )
-  }
 }
 
 function admitProgramCompanions(
@@ -131,18 +169,41 @@ function admitProgramCompanions(
   return admitted
 }
 
-function listSymbolFilesBesideGuests(root: string, files: readonly string[]): string[] {
-  const directories = new Set(files.filter((entry) => entry.endsWith(".wasm")).map(dirname))
-  const found: string[] = []
+function assertStagedDirectoriesClean(
+  root: string,
+  declaredFiles: readonly string[],
+  allAdmittedFiles: readonly string[],
+  boundSymbols: ReadonlySet<string>,
+): void {
+  const admittedSet = new Set(allAdmittedFiles)
+  const directories = new Set(
+    declaredFiles
+      .filter((entry) => entry.endsWith(".wasm"))
+      .map(dirname)
+      .filter((dir) => dir !== "."),
+  )
+  const undeclared: string[] = []
   for (const directory of directories) {
-    const dirPath = directory === "." ? resolve(root) : confinedPath(root, directory)
+    const dirPath = confinedPath(root, directory)
     if (!existsSync(dirPath)) continue
     for (const entry of readdirSync(dirPath)) {
-      if (!SYMBOL_FILE_PATTERN.test(entry)) continue
-      found.push(directory === "." ? entry : `${directory}/${entry}`)
+      const logical = `${directory}/${entry}`
+      assert.ok(!PYTHON_RETIRED_PAYLOAD_PATTERN.test(logical), `Retired Python payload: ${logical}`)
+      assert.ok(
+        !PREPARED_TS_PATTERN.test(logical),
+        `Generated TypeScript reference present on disk: ${logical}`,
+      )
+      if (SYMBOL_FILE_PATTERN.test(logical) && !boundSymbols.has(logical)) {
+        throw new Error(`Program symbols are not declared: ${logical}`)
+      }
+      if (!admittedSet.has(logical)) undeclared.push(logical)
     }
   }
-  return found
+  assert.equal(
+    undeclared.length,
+    0,
+    `Undeclared files in staged output directory: ${undeclared.toSorted().join(" ")}`,
+  )
 }
 
 function assertAllSymbolFilesBound(
@@ -164,7 +225,10 @@ function admitPythonAssets(
   const assetDir = dirname(pythonWasmEntry)
   const prefix = assetDir === "." ? "" : `${assetDir}/`
   const diskDir = assetDir === "." ? resolve(root) : confinedPath(root, assetDir)
-  rejectDisallowedFiles(readdirSync(diskDir).map((entry) => `${prefix}${entry}`))
+  for (const diskEntry of readdirSync(diskDir)) {
+    const rel = `${prefix}${diskEntry}`
+    assert.ok(!PYTHON_RETIRED_PAYLOAD_PATTERN.test(rel), `Retired Python payload: ${rel}`)
+  }
   for (const required of PYTHON_REQUIRED_ASSETS) {
     const expectedPath = `${prefix}${required}`
     assert.ok(files.includes(expectedPath), `Missing declared Python asset: ${expectedPath}`)
@@ -183,6 +247,7 @@ function admitSingleWasmProgram(
   requireCompanions: boolean,
   boundSymbols: Set<string>,
 ): AdmittedProgramEntry {
+  const programId = basename(wasmPath, ".wasm")
   assert.ok(
     stripWasmNames(rawBytes) === rawBytes,
     `Program still contains a name section: ${wasmPath}`,
@@ -197,6 +262,14 @@ function admitSingleWasmProgram(
     readRequiredRegularFile(root, derivationPath).toString("utf8"),
   )
   assert.ok(isRecord(derivationRaw), `Invalid derivation JSON: ${derivationPath}`)
+
+  const requiresSymbols = REQUIRED_SYMBOL_PROGRAM_IDS.has(programId)
+  if (requiresSymbols) {
+    assert.ok(
+      derivationRaw.symbols !== undefined,
+      `Required symbol sidecar missing from derivation for "${programId}"`,
+    )
+  }
 
   let symbolsPath: string | undefined
   let symbolBytes: Buffer | undefined
@@ -214,6 +287,7 @@ function admitSingleWasmProgram(
     for (const companion of symbolCompanions) boundSymbols.add(companion.path)
   }
   return {
+    id: programId,
     wasmPath,
     derivationPath,
     bytes: rawBytes.byteLength,
@@ -282,9 +356,13 @@ export function admitProgramArtifacts(
     declaredFiles.length,
     `Duplicate entries in artifact list under ${resolvedRoot}`,
   )
-  rejectDisallowedFiles(declaredFiles)
+  for (const relPath of declaredFiles) {
+    assertCanonicalLogicalPath(relPath)
+    assertAllowedArtifactRole(relPath)
+  }
 
   const isPython =
+    options.family === "python" ||
     declaredFiles.some((entry) => basename(entry) === "python.wasm") ||
     basename(resolvedRoot) === "python"
   const pythonInfo = isPython ? admitPythonAssets(resolvedRoot, declaredFiles) : undefined
@@ -310,11 +388,20 @@ export function admitProgramArtifacts(
       if (!declaredFiles.includes(companion.path)) extraCompanions.push(companion.path)
     }
   }
+  assert.ok(programs.length > 0, `Admission inventory under ${resolvedRoot} declares zero programs`)
+  if (options.family) {
+    const actualIds = programs.map((program) => program.id).toSorted()
+    const expectedIds = Array.from(CANONICAL_PROGRAMS[options.family]).toSorted()
+    assert.deepEqual(
+      actualIds,
+      expectedIds,
+      `Admitted program IDs for ${options.family} differ from canonical inventory`,
+    )
+  }
 
-  assertAllSymbolFilesBound(
-    declaredFiles.concat(listSymbolFilesBesideGuests(resolvedRoot, declaredFiles)),
-    boundSymbols,
-  )
+  const allAdmittedFiles = declaredFiles.concat(extraCompanions)
+  assertAllSymbolFilesBound(declaredFiles, boundSymbols)
+  assertStagedDirectoriesClean(resolvedRoot, declaredFiles, allAdmittedFiles, boundSymbols)
   const wasiLibcNotices = collectWasiLibcNotices(resolvedRoot, declaredFiles, requireWasiLibcNotice)
 
   for (const depName of recipe?.dependencies ?? []) {
@@ -327,7 +414,7 @@ export function admitProgramArtifacts(
   visited.delete(resolvedRoot)
 
   return {
-    files: declaredFiles.concat(extraCompanions),
+    files: allAdmittedFiles,
     programs,
     boundSymbols,
     ...(pythonInfo ? { pythonDescriptor: pythonInfo.descriptor } : {}),

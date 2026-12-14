@@ -4,6 +4,7 @@ import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 
 const PINNED_CRATE_LICENSES = [
   "fluent-langneg-0.13.1",
@@ -141,7 +142,12 @@ export function rustDependencyNotices(metadata: unknown, roots: readonly string[
   return formatNotices(selectedCargoPackages(metadata, roots))
 }
 
-export function readCargoMetadata(root: string, features?: string, manifest?: string): unknown {
+export function readCargoMetadata(
+  root: string,
+  features?: string,
+  manifest?: string,
+  target: WasiTarget = wasiTarget,
+): unknown {
   const args = [
     "metadata",
     "--offline",
@@ -149,7 +155,7 @@ export function readCargoMetadata(root: string, features?: string, manifest?: st
     "--format-version",
     "1",
     "--filter-platform",
-    "wasm32-wasip1",
+    target,
   ]
   if (features) args.push("--features", features)
   if (manifest) args.push("--manifest-path", manifest)
@@ -201,26 +207,49 @@ export function wasiLibcNotices(): string {
     .join("\n")
 }
 
+function mergeTargetCargoPackages(
+  selected: Map<string, Record<string, unknown>>,
+  root: string,
+  packages: readonly string[],
+  targets: readonly WasiTarget[],
+  features?: string,
+  manifest?: string,
+): void {
+  for (const target of targets) {
+    const metadata = readCargoMetadata(root, features, manifest, target)
+    for (const [id, pkg] of selectedCargoPackages(metadata, packages)) {
+      selected.set(id, pkg)
+    }
+  }
+}
+
 export function generateRustNotices(options: {
   readonly root: string
   readonly packages: readonly string[]
   readonly features?: string
+  readonly targets?: readonly WasiTarget[]
   readonly prefix?: string
   readonly outputRelativePath?: string
   readonly isolated?: readonly {
     readonly manifest: string
     readonly packages: readonly string[]
+    readonly targets?: readonly WasiTarget[]
   }[]
 }): void {
-  const selected = selectedCargoPackages(
-    readCargoMetadata(options.root, options.features),
-    options.packages,
-  )
+  const targets = options.targets && options.targets.length > 0 ? options.targets : [wasiTarget]
+  const selected = new Map<string, Record<string, unknown>>()
+  mergeTargetCargoPackages(selected, options.root, options.packages, targets, options.features)
   for (const workspace of options.isolated ?? []) {
-    const metadata = readCargoMetadata(options.root, undefined, workspace.manifest)
-    for (const [id, pkg] of selectedCargoPackages(metadata, workspace.packages)) {
-      selected.set(id, pkg)
-    }
+    const workspaceTargets =
+      workspace.targets && workspace.targets.length > 0 ? workspace.targets : targets
+    mergeTargetCargoPackages(
+      selected,
+      options.root,
+      workspace.packages,
+      workspaceTargets,
+      undefined,
+      workspace.manifest,
+    )
   }
   const output = resolve(options.root, options.outputRelativePath ?? "dist/THIRD_PARTY_NOTICES.txt")
   mkdirSync(dirname(output), { recursive: true })

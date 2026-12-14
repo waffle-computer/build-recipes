@@ -3,6 +3,12 @@ import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import {
+  readWasiLibcPin,
+  runtimeBuildInputs,
+  wasiTarget,
+  type WasiTarget,
+} from "@waffle-os/runtime/tooling"
+import {
   cargoLicenseFiles,
   noticeFile,
   readCargoMetadata,
@@ -22,6 +28,7 @@ import {
   type LicensePolicy,
 } from "./program-spdx.ts"
 import { BASE_FAMILIES, COPYLEFT_OPT_IN_FAMILIES, type CanonicalFamily } from "./release-schema.ts"
+import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
 const WASI_LIBC_SPDX = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
@@ -83,7 +90,6 @@ export interface AdmittedLogicalArtifact {
   readonly path: string
   readonly bytes: number
   readonly sha256: string
-  readonly diskPath: string
 }
 
 export interface UpstreamLicenseDeclaration {
@@ -97,9 +103,10 @@ export interface UpstreamLicenseDeclaration {
 export interface CargoGraphInput {
   readonly manifestRoot: string
   readonly roots: readonly string[]
+  readonly targets?: readonly WasiTarget[]
   readonly features?: string
   readonly manifestPath?: string
-  readonly metadata?: unknown
+  readonly metadataByTarget?: ReadonlyMap<WasiTarget, unknown>
 }
 
 export interface CollectSpdxClosureOptions {
@@ -112,30 +119,38 @@ export interface CollectSpdxClosureOptions {
   readonly artifacts: readonly AdmittedLogicalArtifact[]
   readonly upstreams?: readonly UpstreamLicenseDeclaration[]
   readonly cargoGraphs?: readonly CargoGraphInput[]
-  readonly wasiLibcVersion: string
-  readonly wasiLibcSource?: string
 }
 
 function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
 
-function assertConfinedRegularFile(
-  root: string,
-  relPath: string,
-): {
-  readonly path: string
-  readonly bytes: Buffer
-} {
-  const resolvedRoot = resolve(root)
-  const fullPath = resolve(resolvedRoot, relPath)
-  assert.ok(fullPath.startsWith(resolvedRoot + sep), `License text escapes root: ${relPath}`)
-  assert.ok(existsSync(fullPath), `Missing license text: ${relPath}`)
+function readVerifiedAdmittedArtifact(
+  admittedRoot: string,
+  artifact: AdmittedLogicalArtifact,
+): Buffer {
+  const resolvedRoot = resolve(admittedRoot)
+  const fullPath = resolve(resolvedRoot, artifact.path)
+  assert.ok(
+    fullPath.startsWith(resolvedRoot + sep),
+    `Admitted artifact escapes root: ${artifact.path}`,
+  )
+  assertNoSymlinkPath(fullPath, resolvedRoot)
+  assert.ok(existsSync(fullPath), `Missing admitted artifact on disk: ${artifact.path}`)
   const stat = lstatSync(fullPath)
-  assert.ok(stat.isFile(), `License text must be a regular file: ${relPath}`)
+  assert.ok(stat.isFile(), `Admitted artifact must be a regular file: ${artifact.path}`)
   const bytes = readFileSync(fullPath)
-  assert.ok(bytes.byteLength > 0, `Empty license text: ${relPath}`)
-  return { path: relPath, bytes }
+  assert.equal(
+    bytes.byteLength,
+    artifact.bytes,
+    `Admitted artifact byte length drift for ${artifact.path}`,
+  )
+  assert.equal(
+    sha256Hex(bytes),
+    artifact.sha256,
+    `Admitted artifact sha256 drift for ${artifact.path}`,
+  )
+  return bytes
 }
 
 /**
@@ -156,18 +171,24 @@ export function familyLicensePolicy(family: CanonicalFamily): {
   return { inBaseClosure: false, policy }
 }
 
-function recordLicenseTexts(
-  root: string,
+function recordAdmittedLicenseTexts(
+  admittedRoot: string,
   relPaths: readonly string[],
+  artifactsByPath: ReadonlyMap<string, AdmittedLogicalArtifact>,
   registry: Map<string, LicenseTextRecord>,
 ): { readonly path: string; readonly sha256: string }[] {
   assert.ok(relPaths.length > 0, "Component must declare at least one license text path")
   const refs: { readonly path: string; readonly sha256: string }[] = []
   for (const relPath of relPaths.toSorted()) {
-    const { bytes } = assertConfinedRegularFile(root, relPath)
-    const digest = sha256Hex(bytes)
-    registry.set(relPath, { path: relPath, bytes: bytes.byteLength, sha256: digest })
-    refs.push({ path: relPath, sha256: digest })
+    const artifact = artifactsByPath.get(relPath)
+    assert.ok(artifact, `License text "${relPath}" must be part of the admitted artifact inventory`)
+    readVerifiedAdmittedArtifact(admittedRoot, artifact)
+    registry.set(artifact.path, {
+      path: artifact.path,
+      bytes: artifact.bytes,
+      sha256: artifact.sha256,
+    })
+    refs.push({ path: artifact.path, sha256: artifact.sha256 })
   }
   return refs
 }
@@ -183,7 +204,7 @@ function collectWasiLibcComponent(
     .filter((artifact) => noticeFile.test(artifact.path))
     .map((artifact) => ({
       path: artifact.path,
-      text: readFileSync(artifact.diskPath, "utf8"),
+      text: readVerifiedAdmittedArtifact(options.admittedRoot, artifact).toString("utf8"),
       bytes: artifact.bytes,
       sha256: artifact.sha256,
     }))
@@ -203,17 +224,87 @@ function collectWasiLibcComponent(
     })
     textRefs.push({ path: found.path, sha256: found.sha256 })
   }
+  const libcPin = readWasiLibcPin(runtimeBuildInputs().root)
   return {
     name: "wasi-libc",
-    version: options.wasiLibcVersion,
+    version: `${libcPin.tag}+${libcPin.commit.slice(0, 12)}`,
     role: SPDX_COMPONENT_ROLE.WASI_LIBC,
-    source: options.wasiLibcSource ?? null,
+    source: libcPin.sourceUrl,
     declaredSpdx: WASI_LIBC_SPDX,
     selectedBranches: evaluation.selectedBranches,
     effectiveSpdx: evaluation.effectiveSpdx,
     category: evaluation.category,
     licenseTexts: textRefs,
   }
+}
+
+function recordCargoLicenseFile(
+  pkgName: string,
+  pkgVersion: string,
+  diskFile: string,
+  licenseRegistry: Map<string, LicenseTextRecord>,
+): { readonly path: string; readonly sha256: string } {
+  const bytes = readFileSync(diskFile)
+  const digest = sha256Hex(bytes)
+  const logicalPath = `cargo/${pkgName}-${pkgVersion}/${diskFile.split("/").at(-1)}`
+  licenseRegistry.set(logicalPath, {
+    path: logicalPath,
+    bytes: bytes.byteLength,
+    sha256: digest,
+  })
+  return { path: logicalPath, sha256: digest }
+}
+
+function buildCargoSpdxComponent(
+  pkg: Record<string, unknown>,
+  family: CanonicalFamily,
+  policy: LicensePolicy,
+  licenseRegistry: Map<string, LicenseTextRecord>,
+): SpdxComponentRecord {
+  const pkgName = String(pkg.name)
+  const pkgVersion = String(pkg.version)
+  const rawLicense = typeof pkg.license === "string" ? pkg.license : undefined
+  assert.ok(
+    rawLicense && rawLicense.trim().length > 0,
+    `${family}: Cargo crate ${pkgName} ${pkgVersion} is missing an SPDX license field`,
+  )
+  const normalized = normalizeUpstreamLicenseLabel(rawLicense)
+  const evaluation = evaluateSpdxExpression(
+    normalized,
+    policy,
+    `${family} crate ${pkgName}@${pkgVersion}`,
+  )
+  assertCategoryPermitted(evaluation.category, policy, `${family} crate ${pkgName}`)
+  const refs = cargoLicenseFiles(pkg)
+    .toSorted()
+    .map((diskFile) => recordCargoLicenseFile(pkgName, pkgVersion, diskFile, licenseRegistry))
+  return {
+    name: pkgName,
+    version: pkgVersion,
+    role: SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY,
+    source: typeof pkg.source === "string" ? pkg.source : null,
+    declaredSpdx: normalized,
+    selectedBranches: evaluation.selectedBranches,
+    effectiveSpdx: evaluation.effectiveSpdx,
+    category: evaluation.category,
+    licenseTexts: refs,
+  }
+}
+
+function collectGraphSelectedPackages(
+  graph: CargoGraphInput,
+): Map<string, Record<string, unknown>> {
+  const targets = graph.targets && graph.targets.length > 0 ? graph.targets : [wasiTarget]
+  const merged = new Map<string, Record<string, unknown>>()
+  for (const target of targets) {
+    const metadata =
+      graph.metadataByTarget?.get(target) ??
+      readCargoMetadata(graph.manifestRoot, graph.features, graph.manifestPath, target)
+    for (const [id, pkg] of selectedCargoPackages(metadata, graph.roots)) {
+      merged.set(id, pkg)
+    }
+  }
+  return merged
 }
 
 function collectCargoComponents(
@@ -225,50 +316,11 @@ function collectCargoComponents(
   const seenIds = new Set<string>()
   const components: SpdxComponentRecord[] = []
   for (const graph of graphs) {
-    const metadata =
-      graph.metadata ?? readCargoMetadata(graph.manifestRoot, graph.features, graph.manifestPath)
-    const selected = selectedCargoPackages(metadata, graph.roots)
+    const selected = collectGraphSelectedPackages(graph)
     for (const id of Array.from(selected.keys()).toSorted()) {
       if (seenIds.has(id)) continue
       seenIds.add(id)
-      const pkg = selected.get(id)!
-      const pkgName = String(pkg.name)
-      const pkgVersion = String(pkg.version)
-      const rawLicense = typeof pkg.license === "string" ? pkg.license : undefined
-      assert.ok(
-        rawLicense && rawLicense.trim().length > 0,
-        `${family}: Cargo crate ${pkgName} ${pkgVersion} is missing an SPDX license field`,
-      )
-      const normalized = normalizeUpstreamLicenseLabel(rawLicense)
-      const evaluation = evaluateSpdxExpression(
-        normalized,
-        policy,
-        `${family} crate ${pkgName}@${pkgVersion}`,
-      )
-      assertCategoryPermitted(evaluation.category, policy, `${family} crate ${pkgName}`)
-      const diskFiles = cargoLicenseFiles(pkg)
-      const refs = diskFiles.toSorted().map((diskFile) => {
-        const bytes = readFileSync(diskFile)
-        const digest = sha256Hex(bytes)
-        const logicalPath = `cargo/${pkgName}-${pkgVersion}/${diskFile.split("/").at(-1)}`
-        licenseRegistry.set(logicalPath, {
-          path: logicalPath,
-          bytes: bytes.byteLength,
-          sha256: digest,
-        })
-        return { path: logicalPath, sha256: digest }
-      })
-      components.push({
-        name: pkgName,
-        version: pkgVersion,
-        role: SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY,
-        source: typeof pkg.source === "string" ? pkg.source : null,
-        declaredSpdx: normalized,
-        selectedBranches: evaluation.selectedBranches,
-        effectiveSpdx: evaluation.effectiveSpdx,
-        category: evaluation.category,
-        licenseTexts: refs,
-      })
+      components.push(buildCargoSpdxComponent(selected.get(id)!, family, policy, licenseRegistry))
     }
   }
   return components
@@ -288,6 +340,12 @@ export function assertUniqueSpdxComponents(
 
 export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): PackageSpdxClosure {
   const { inBaseClosure, policy } = familyLicensePolicy(options.family)
+  const artifactsByPath = new Map<string, AdmittedLogicalArtifact>()
+  for (const artifact of options.artifacts) {
+    assert.ok(!artifactsByPath.has(artifact.path), `Duplicate admitted artifact: ${artifact.path}`)
+    artifactsByPath.set(artifact.path, artifact)
+  }
+
   const licenseRegistry = new Map<string, LicenseTextRecord>()
   const components: SpdxComponentRecord[] = []
 
@@ -303,9 +361,10 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
     selectedBranches: pkgEval.selectedBranches,
     effectiveSpdx: pkgEval.effectiveSpdx,
     category: pkgEval.category,
-    licenseTexts: recordLicenseTexts(
+    licenseTexts: recordAdmittedLicenseTexts(
       options.admittedRoot,
       options.packageLicensePaths,
+      artifactsByPath,
       licenseRegistry,
     ),
   })
@@ -331,9 +390,10 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       selectedBranches: evaluation.selectedBranches,
       effectiveSpdx: evaluation.effectiveSpdx,
       category: evaluation.category,
-      licenseTexts: recordLicenseTexts(
+      licenseTexts: recordAdmittedLicenseTexts(
         options.admittedRoot,
         upstream.licenseTextPaths,
+        artifactsByPath,
         licenseRegistry,
       ),
     })

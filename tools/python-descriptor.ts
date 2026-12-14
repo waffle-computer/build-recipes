@@ -2,31 +2,25 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { lstatSync, readFileSync } from "node:fs"
 import { resolve, sep } from "node:path"
+import { gunzipSync } from "node:zlib"
+import { readDeterministicTarGzEntries } from "@waffle-os/runtime/tooling"
+import { PYTHON_CONTRACT, type PythonStdlibDescriptor } from "./release-schema.ts"
+
+export type { PythonStdlibDescriptor }
 
 export const PYTHON_PRODUCER_SCHEMA = "waffle-python-build/1"
 export const PYTHON_REQUIRED_ASSETS = [
   "python.wasm",
   "python-program.json",
-  "python-build.json",
-  "python-stdlib.tgz",
+  PYTHON_CONTRACT.producerFilename,
+  PYTHON_CONTRACT.stdlibFilename,
 ] as const
 export const PYTHON_RETIRED_PAYLOAD_PATTERN = /(?:^|\/)python-(?:files(?:\/|$)|stdlib\.json$)/
-export const PYTHON_CANONICAL_ARGV0 = "/cross-build/wasm32-wasip1/python.wasm"
-
-export type PythonStdlibDescriptor = {
-  readonly filename: "python-stdlib.tgz"
-  readonly cpythonRevision: string
-  readonly argv0: string
-  readonly compressedBytes: number
-  readonly compressedSha256: string
-  readonly tarBytes: number
-  readonly fileCount: number
-  readonly payloadBytes: number
-}
+export const PYTHON_CANONICAL_ARGV0 = PYTHON_CONTRACT.argv0
 
 export type PythonProducerReceipt = {
   readonly schema: typeof PYTHON_PRODUCER_SCHEMA
-  readonly cpythonRevision: string
+  readonly revision: string
   readonly argv0: string
   readonly stdlib: PythonStdlibDescriptor
 }
@@ -59,14 +53,9 @@ function assertConfinedRegularFile(directory: string, filename: string): Buffer 
 
 export function parsePythonStdlibDescriptor(raw: unknown): PythonStdlibDescriptor {
   assert.ok(isRecord(raw), "Python stdlib descriptor must be an object")
-  assert.equal(
-    raw.filename,
-    "python-stdlib.tgz",
-    "Python stdlib filename must be python-stdlib.tgz",
-  )
   assert.ok(
-    typeof raw.cpythonRevision === "string" && HEX_40.test(raw.cpythonRevision),
-    "Python stdlib cpythonRevision must be a 40-char lowercase git sha",
+    typeof raw.revision === "string" && HEX_40.test(raw.revision),
+    "Python stdlib revision must be a 40-char lowercase git sha",
   )
   assert.equal(raw.argv0, PYTHON_CANONICAL_ARGV0, `Python argv0 must be ${PYTHON_CANONICAL_ARGV0}`)
   const compressedBytes = positiveSafeInt(raw.compressedBytes, "stdlib.compressedBytes")
@@ -75,18 +64,53 @@ export function parsePythonStdlibDescriptor(raw: unknown): PythonStdlibDescripto
     "stdlib.compressedSha256 must be lowercase 64-hex",
   )
   const tarBytes = positiveSafeInt(raw.tarBytes, "stdlib.tarBytes")
-  const fileCount = positiveSafeInt(raw.fileCount, "stdlib.fileCount")
+  const payloadCount = positiveSafeInt(raw.payloadCount, "stdlib.payloadCount")
   const payloadBytes = positiveSafeInt(raw.payloadBytes, "stdlib.payloadBytes")
   return {
-    filename: "python-stdlib.tgz",
-    cpythonRevision: raw.cpythonRevision,
+    revision: raw.revision,
     argv0: raw.argv0,
     compressedBytes,
     compressedSha256: raw.compressedSha256,
     tarBytes,
-    fileCount,
+    payloadCount,
     payloadBytes,
   }
+}
+
+function verifyPythonStdlibTarball(stdlibBytes: Buffer, descriptor: PythonStdlibDescriptor): void {
+  assert.equal(
+    stdlibBytes.byteLength,
+    descriptor.compressedBytes,
+    "python-stdlib.tgz byte length disagrees with python-build.json descriptor",
+  )
+  const actualSha = createHash("sha256").update(stdlibBytes).digest("hex")
+  assert.equal(
+    actualSha,
+    descriptor.compressedSha256,
+    "python-stdlib.tgz sha256 disagrees with python-build.json descriptor",
+  )
+  const decompressed = gunzipSync(stdlibBytes, { maxOutputLength: descriptor.tarBytes })
+  assert.equal(
+    decompressed.byteLength,
+    descriptor.tarBytes,
+    "python-stdlib.tgz decompressed tar size disagrees with descriptor.tarBytes",
+  )
+  const parsed = readDeterministicTarGzEntries(stdlibBytes, PYTHON_CONTRACT.stdlibFilename, false)
+  assert.equal(parsed.symlinks.size, 0, "python-stdlib.tgz must not contain symlinks")
+  assert.equal(
+    parsed.files.size,
+    descriptor.payloadCount,
+    "python-stdlib.tgz payloadCount disagrees with descriptor.payloadCount",
+  )
+  let totalPayloadBytes = 0
+  for (const content of parsed.files.values()) {
+    totalPayloadBytes += content.byteLength
+  }
+  assert.equal(
+    totalPayloadBytes,
+    descriptor.payloadBytes,
+    "python-stdlib.tgz payloadBytes disagrees with descriptor.payloadBytes",
+  )
 }
 
 export function verifyPythonProducerReceipt(
@@ -99,34 +123,24 @@ export function verifyPythonProducerReceipt(
 } {
   const parsed: unknown = JSON.parse(Buffer.from(producerBytes).toString("utf8"))
   assert.ok(isRecord(parsed), "python-build.json must be a JSON object")
-  assert.equal(parsed.schema, PYTHON_PRODUCER_SCHEMA, `Unexpected python-build.json schema`)
+  assert.equal(parsed.schema, PYTHON_PRODUCER_SCHEMA, "Unexpected python-build.json schema")
   assert.ok(
-    typeof parsed.cpythonRevision === "string" && HEX_40.test(parsed.cpythonRevision),
-    "python-build.json cpythonRevision must be a 40-char lowercase git sha",
+    typeof parsed.revision === "string" && HEX_40.test(parsed.revision),
+    "python-build.json revision must be a 40-char lowercase git sha",
   )
   assert.equal(parsed.argv0, PYTHON_CANONICAL_ARGV0, "python-build.json argv0 mismatch")
   const descriptor = parsePythonStdlibDescriptor(parsed.stdlib)
   assert.equal(
-    descriptor.cpythonRevision,
-    parsed.cpythonRevision,
-    "Python stdlib descriptor cpythonRevision disagrees with python-build.json",
+    descriptor.revision,
+    parsed.revision,
+    "Python stdlib descriptor revision disagrees with python-build.json",
   )
-  const stdlibBytes = assertConfinedRegularFile(directory, descriptor.filename)
-  assert.equal(
-    stdlibBytes.byteLength,
-    descriptor.compressedBytes,
-    "python-stdlib.tgz byte length disagrees with python-build.json descriptor",
-  )
-  const actualSha = createHash("sha256").update(stdlibBytes).digest("hex")
-  assert.equal(
-    actualSha,
-    descriptor.compressedSha256,
-    "python-stdlib.tgz sha256 disagrees with python-build.json descriptor",
-  )
+  const stdlibBytes = assertConfinedRegularFile(directory, PYTHON_CONTRACT.stdlibFilename)
+  verifyPythonStdlibTarball(stdlibBytes, descriptor)
   return {
     receipt: {
       schema: PYTHON_PRODUCER_SCHEMA,
-      cpythonRevision: parsed.cpythonRevision,
+      revision: parsed.revision,
       argv0: parsed.argv0,
       stdlib: descriptor,
     },

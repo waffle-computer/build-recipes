@@ -2,45 +2,69 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { LINKED_ARTIFACTS, verifyProgramImports } from "./linked-artifacts.ts"
+import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  findLinkedRoute,
+  LINKED_ARTIFACTS,
+  verifyLinkedInventoryArtifacts,
+  verifyProgramImports,
+} from "./linked-artifacts.ts"
 import { linkedImports } from "./linked-imports.ts"
-import { CANONICAL_FAMILIES } from "./release-schema.ts"
+import {
+  CANONICAL_FAMILIES,
+  CANONICAL_PROGRAM_COUNT,
+  CANONICAL_PROGRAMS,
+  THREADED_PROGRAM_IDS,
+} from "./release-schema.ts"
 
 describe("linked program import contracts", () => {
-  test("covers all 11 canonical families including threaded dd and rg-threads with bidirectional import rows", () => {
+  test("matches every canonical (family, programId, target) pair and enforces route-owned fork policy", () => {
     const families = new Set(LINKED_ARTIFACTS.map((route) => route.packageName))
     expect(Array.from(families).toSorted()).toEqual(Array.from(CANONICAL_FAMILIES).toSorted())
 
+    let canonicalCount = 0
     const declaredKeys = new Set<string>()
-    for (const route of LINKED_ARTIFACTS) {
-      for (const command of route.commands) {
-        const key = `${route.id}/${command}`
+    for (const family of CANONICAL_FAMILIES) {
+      for (const programId of CANONICAL_PROGRAMS[family]) {
+        canonicalCount += 1
+        const expectedTarget = THREADED_PROGRAM_IDS.has(programId)
+          ? WASI_THREADS_TARGET
+          : wasiTarget
+        const route = findLinkedRoute(family, programId, expectedTarget)
+        expect(route).toBeDefined()
+        expect(route!.commands).toContain(programId)
+        const key = `${route!.id}/${programId}`
         expect(linkedImports.has(key)).toBe(true)
         declaredKeys.add(key)
       }
     }
+    expect(canonicalCount).toBe(CANONICAL_PROGRAM_COUNT)
     expect(Array.from(linkedImports.keys()).toSorted()).toEqual(Array.from(declaredKeys).toSorted())
 
-    const threadedRoutes = LINKED_ARTIFACTS.filter((route) => route.target === WASI_THREADS_TARGET)
-    expect(threadedRoutes.map((route) => route.id).toSorted()).toEqual([
-      "coreutils-dd-threads-rust",
-      "ripgrep-threads-rust",
-    ])
-    const rgThreadsRoute = threadedRoutes.find((route) => route.id === "ripgrep-threads-rust")
-    expect(rgThreadsRoute?.commands).toContain("rg-threads")
+    // Distinguishes private threaded raw input "rg" from public command "rg-threads".
+    const rgThreaded = findLinkedRoute("ripgrep", "rg-threads", WASI_THREADS_TARGET)
+    expect(rgThreaded?.id).toBe("ripgrep-threads-rust")
+    expect(rgThreaded?.commands).toEqual(["rg-threads"])
+    expect(findLinkedRoute("ripgrep", "rg", WASI_THREADS_TARGET)?.id).toBe("ripgrep-threads-rust")
+    expect(findLinkedRoute("ripgrep", "rg", wasiTarget)?.id).toBe("ripgrep-rust")
+
+    // Git route owns forkProfile: "required" directly on the route contract.
+    const gitRoute = findLinkedRoute("git-wasi", "git", wasiTarget)
+    expect(gitRoute?.forkProfile).toBe("required")
   })
 
-  test("rejects unknown family routes and mismatched imports on real Wasm bytes", () => {
+  test("rejects unknown routes and empty Wasm modules on both verifyProgramImports and verifyLinkedInventoryArtifacts", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-linked-test-"))
     try {
-      const wasmPath = join(scratch, "minimal.wasm")
-      // Minimal valid Wasm module with zero imports.
+      const wasmPath = join(scratch, "empty.wasm")
       writeFileSync(wasmPath, new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]))
       expect(() => verifyProgramImports("unknown", "nope", wasmPath)).toThrow(
         /Unknown program contract/,
       )
       expect(() => verifyProgramImports("jq", "jq", wasmPath)).toThrow(/Retained function imports/)
+      expect(() =>
+        verifyLinkedInventoryArtifacts([{ routeId: "git-wasi-upstream-c", wasmPath }]),
+      ).toThrow(/Retained function imports/)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

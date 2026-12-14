@@ -262,7 +262,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
-    ["ripgrep-threads-rust/rg", "ripgrep-threads-rust/rg-threads"],
+    ["ripgrep-threads-rust/rg-threads"],
     {
       runtime_fs:
         "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_filestat_ext path_open_mode",

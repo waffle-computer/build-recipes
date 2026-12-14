@@ -20,6 +20,8 @@ import {
   programReleaseEnvironment,
   runtimeBuildInputs,
   wasiBuildConfiguration,
+  wasiTarget,
+  type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { sha256 } from "./staged-cache-snapshot.ts"
 export {
@@ -61,7 +63,7 @@ export interface CargoToolchainFingerprint {
 }
 
 export interface WasiSdkFingerprint {
-  readonly identity: string
+  readonly identities: Readonly<Record<string, string>>
   readonly version: string
   readonly treeSha256: string
 }
@@ -79,6 +81,12 @@ export interface HostToolFingerprint {
   readonly command: string
   readonly version: string
   readonly binarySha256: string
+}
+
+export interface TrackedFileDigest {
+  readonly path: string
+  readonly mode: number
+  readonly sha256: string
 }
 
 export const defaultBuildEnvPattern =
@@ -106,8 +114,8 @@ export interface ExtractBuildFamilyRecipeOptions {
 }
 
 /**
- * Extracts workflow-level and `build-family` job + composite action steps affecting staged outputs
- * in `build-recipes` (replacing kernel's monolithic `jobs.programs` extractor).
+ * Extracts workflow-level and `build-family` job + composite action configuration (including job
+ * defaults, strategy, and action input defaults) affecting staged outputs in `build-recipes`.
  */
 export function extractBuildFamilyProducerRecipe(options: ExtractBuildFamilyRecipeOptions) {
   const workflow = asRecord(YAML.parse(options.workflowText), "workflow")
@@ -118,27 +126,25 @@ export function extractBuildFamilyProducerRecipe(options: ExtractBuildFamilyReci
     ? asRecord(YAML.parse(options.buildFamilyActionText), "build-family action")
     : undefined
 
-  const serialized = JSON.stringify({
+  const extracted = {
     workflowEnv: workflow.env ?? null,
     workflowDefaults: workflow.defaults ?? null,
-    buildJob: buildJob ?? null,
-    action: action ?? null,
-  })
+    buildJobRunsOn: buildJob?.["runs-on"] ?? null,
+    buildJobDefaults: buildJob?.defaults ?? null,
+    buildJobStrategy: buildJob?.strategy ?? null,
+    buildJobEnv: buildJob?.env ?? null,
+    buildJobSteps: buildJob?.steps ?? null,
+    buildFamilyActionInputs: action?.inputs ?? null,
+    buildFamilyActionRuns: action?.runs ?? null,
+  }
+  const serialized = JSON.stringify(extracted)
   for (const anchor of options.requiredAnchors) {
     assert.ok(
       serialized.includes(anchor),
       `${options.label} staged cache key recipe missed required producer anchor: ${anchor}`,
     )
   }
-
-  return {
-    workflowEnv: workflow.env ?? null,
-    workflowDefaults: workflow.defaults ?? null,
-    buildJobRunsOn: buildJob?.["runs-on"] ?? null,
-    buildJobEnv: buildJob?.env ?? null,
-    buildJobSteps: buildJob?.steps ?? null,
-    buildFamilyActionRuns: action?.runs ?? null,
-  }
+  return extracted
 }
 
 export function resolveCommandPath(
@@ -418,15 +424,28 @@ export function measureNodeToolchain(
   }
 }
 
-export function measureWasiSdk(root: string, env: NodeJS.ProcessEnv): WasiSdkFingerprint {
-  const wasiConfig = wasiBuildConfiguration(
-    { root, waffle: runtimeBuildInputs().root, env },
-    { profile: true },
-  )
+export function measureWasiSdk(
+  root: string,
+  env: NodeJS.ProcessEnv,
+  targets: readonly WasiTarget[] = [wasiTarget],
+): WasiSdkFingerprint {
+  const waffleRoot = runtimeBuildInputs().root
+  const orderedTargets = Array.from(new Set(targets)).toSorted()
+  assert.ok(orderedTargets.length > 0, "measureWasiSdk requires at least one WASI target")
+  const identities: Record<string, string> = {}
+  let sdkDir = ""
+  for (const target of orderedTargets) {
+    const config = wasiBuildConfiguration(
+      { root, waffle: waffleRoot, env, target },
+      { profile: true },
+    )
+    identities[target] = config.identity
+    sdkDir = config.sdk
+  }
   return {
-    identity: wasiConfig.identity,
-    version: readFileSync(resolve(wasiConfig.sdk, "VERSION"), "utf8"),
-    treeSha256: hashDirectoryTree(wasiConfig.sdk),
+    identities,
+    version: readFileSync(resolve(sdkDir, "VERSION"), "utf8"),
+    treeSha256: hashDirectoryTree(sdkDir),
   }
 }
 
@@ -468,7 +487,7 @@ export function hashTrackedInputs(
   root: string,
   trackedPaths: readonly string[],
   label: string,
-): { readonly path: string; readonly sha256: string }[] {
+): TrackedFileDigest[] {
   const output = execFileSync("git", ["ls-files", "-z", "--"].concat(trackedPaths), {
     cwd: root,
     encoding: "utf8",
@@ -479,7 +498,12 @@ export function hashTrackedInputs(
     .filter((entry) => entry.length > 0)
     .toSorted()
   assert.ok(files.length > 0, `No tracked ${label} input files found`)
-  return files.map((filePath) => ({ path: filePath, sha256: fileSha256(resolve(root, filePath)) }))
+  return files.map((filePath) => {
+    const absPath = resolve(root, filePath)
+    const stat = lstatSync(absPath)
+    const mode = (stat.mode & 0o111) !== 0 ? 0o755 : 0o644
+    return { path: filePath, mode, sha256: fileSha256(absPath) }
+  })
 }
 
 export function effectiveBuildEnv(

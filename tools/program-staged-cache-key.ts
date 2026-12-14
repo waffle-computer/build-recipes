@@ -2,7 +2,12 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
+import {
+  WASI_THREADS_TARGET,
+  runtimeBuildInputs,
+  wasiTarget,
+  type WasiTarget,
+} from "@waffle-os/runtime/tooling"
 import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
 import {
   effectiveBuildEnv,
@@ -18,6 +23,7 @@ import {
   type CompilerFingerprint,
   type HostToolFingerprint,
   type NodeToolchainFingerprint,
+  type TrackedFileDigest,
   type WasiSdkFingerprint,
   type WasmOptFingerprint,
 } from "./staged-cache-primitives.ts"
@@ -35,6 +41,7 @@ export {
 
 export interface FamilyKeySpec {
   readonly family: StagedProgramFamily
+  readonly targets: readonly WasiTarget[]
   readonly needsCargo: boolean
   readonly needsNativeCc: boolean
   readonly needsBison: boolean
@@ -66,7 +73,7 @@ export interface ProgramStagedKeyOptions {
   readonly workflowText?: string
   readonly buildFamilyActionText?: string
   readonly toolchains?: FamilyStagedKeyToolchains
-  readonly fileHashes?: readonly { readonly path: string; readonly sha256: string }[]
+  readonly fileHashes?: readonly TrackedFileDigest[]
   readonly localeImplementation?: () => unknown
   readonly requiredAnchors?: readonly string[]
 }
@@ -109,6 +116,7 @@ const sharedRustInputs: readonly string[] = [
 export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>> = {
   awk: {
     family: "awk",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: true,
     needsBison: true,
@@ -123,6 +131,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   diffutils: {
     family: "diffutils",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: false,
     needsBison: false,
@@ -137,6 +146,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   findutils: {
     family: "findutils",
+    targets: [wasiTarget],
     needsCargo: true,
     needsNativeCc: false,
     needsBison: false,
@@ -148,6 +158,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   "git-wasi": {
     family: "git-wasi",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: true,
     needsBison: false,
@@ -162,6 +173,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   grep: {
     family: "grep",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: false,
     needsBison: false,
@@ -173,6 +185,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   jq: {
     family: "jq",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: false,
     needsBison: false,
@@ -187,6 +200,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   python: {
     family: "python",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: true,
     needsBison: false,
@@ -201,6 +215,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   ripgrep: {
     family: "ripgrep",
+    targets: [wasiTarget, WASI_THREADS_TARGET],
     needsCargo: true,
     needsNativeCc: false,
     needsBison: false,
@@ -212,6 +227,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   sed: {
     family: "sed",
+    targets: [wasiTarget],
     needsCargo: true,
     needsNativeCc: false,
     needsBison: false,
@@ -223,6 +239,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   tar: {
     family: "tar",
+    targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: true,
     needsBison: false,
@@ -253,7 +270,7 @@ function measureFamilyToolchains(
   return {
     node: measureNodeToolchain(root, env),
     bun: { version: Bun.version, revision: Bun.revision },
-    wasiSdk: measureWasiSdk(root, env),
+    wasiSdk: measureWasiSdk(root, env, spec.targets),
     wasmOpt: measureWasmOpt(root, env),
     ...(cargoTool ? { compiler: cargoTool.compiler, cargo: cargoTool.cargo } : {}),
     ...(spec.needsNativeCc ? { cc: measureHostTool("cc", ["--version"], root, env) } : {}),
@@ -293,6 +310,7 @@ export function programStagedCacheKey(
   const sdkInputs = runtimeBuildInputs()
   const payload = {
     schema: `waffle-recipes-staged-key/v1/${family}`,
+    targets: spec.targets,
     runner: {
       os: runnerOs,
       arch: runnerArch,

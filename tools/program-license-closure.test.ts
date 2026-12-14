@@ -4,6 +4,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  WASI_THREADS_TARGET,
+  readWasiLibcPin,
+  runtimeBuildInputs,
+  wasiTarget,
+  type WasiTarget,
+} from "@waffle-os/runtime/tooling"
+import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
   SPDX_CLOSURE_SCHEMA,
@@ -13,6 +20,34 @@ import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
 function sha256(content: string | Buffer): string {
   return createHash("sha256").update(content).digest("hex")
+}
+
+function buildMockCargoMetadata(crateDir: string, extraCrateDir?: string) {
+  const packages: Record<string, unknown>[] = [
+    {
+      id: "demo-root 0.1.0",
+      name: "demo-root",
+      version: "0.1.0",
+      license: "MIT",
+      source: null,
+      manifest_path: join(crateDir, "Cargo.toml"),
+    },
+  ]
+  const deps: Record<string, unknown>[] = []
+  const nodes: Record<string, unknown>[] = [{ id: "demo-root 0.1.0", deps }]
+  if (extraCrateDir) {
+    packages.push({
+      id: "thread-only-dep 1.2.3",
+      name: "thread-only-dep",
+      version: "1.2.3",
+      license: "Apache-2.0",
+      source: "registry+https://github.com/rust-lang/crates.io-index",
+      manifest_path: join(extraCrateDir, "Cargo.toml"),
+    })
+    deps.push({ pkg: "thread-only-dep 1.2.3", dep_kinds: [{ kind: null }] })
+    nodes.push({ id: "thread-only-dep 1.2.3", deps: [] })
+  }
+  return { packages, resolve: { nodes } }
 }
 
 describe("family SPDX license closure", () => {
@@ -39,7 +74,7 @@ describe("family SPDX license closure", () => {
     })
   })
 
-  test("computes permissive and copyleft-opt-in closures from admitted raw objects and rejects policy/compatibility drift", () => {
+  test("resolves texts strictly through admitted artifacts, derives wasi-libc from SDK pin, merges multi-target Cargo graphs, and rejects drift", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-spdx-closure-"))
     try {
       const licPath = join(scratch, "LICENSE")
@@ -53,17 +88,12 @@ describe("family SPDX license closure", () => {
       writeFileSync(wasmPath, wasmBytes)
 
       const artifacts = [
-        {
-          path: "awk.wasm",
-          bytes: wasmBytes.byteLength,
-          sha256: sha256(wasmBytes),
-          diskPath: wasmPath,
-        },
+        { path: "LICENSE", bytes: Buffer.byteLength(licText), sha256: sha256(licText) },
+        { path: "awk.wasm", bytes: wasmBytes.byteLength, sha256: sha256(wasmBytes) },
         {
           path: "awk-NOTICES.txt",
           bytes: Buffer.byteLength(noticesText),
           sha256: sha256(noticesText),
-          diskPath: noticesPath,
         },
       ]
 
@@ -83,14 +113,77 @@ describe("family SPDX license closure", () => {
             licenseTextPaths: ["LICENSE"],
           },
         ],
-        wasiLibcVersion: "2e6fb9d8ee0c",
       })
+      const libcPin = readWasiLibcPin(runtimeBuildInputs().root)
+      const libcComp = closure.components.find((entry) => entry.role === "wasi-libc")
       expect(closure.schema).toBe(SPDX_CLOSURE_SCHEMA)
       expect(closure.category).toBe(LICENSE_CATEGORY.PERMISSIVE)
       expect(closure.selectedBranches).toContain("LicenseRef-Lucent-One-True-Awk")
-      expect(closure.components.some((entry) => entry.role === "wasi-libc")).toBe(true)
+      expect(libcComp?.version).toBe(`${libcPin.tag}+${libcPin.commit.slice(0, 12)}`)
+      expect(libcComp?.source).toBe(libcPin.sourceUrl)
 
-      // Base family must reject copyleft.
+      // Rejects package license text that is NOT part of the admitted artifact inventory.
+      writeFileSync(join(scratch, "OUTSIDE_LICENSE.txt"), "MIT\n")
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "awk",
+          packageName: "awk",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["OUTSIDE_LICENSE.txt"],
+          admittedRoot: scratch,
+          artifacts,
+        }),
+      ).toThrow(/must be part of the admitted artifact inventory/)
+
+      // Rejects admitted artifact whose on-disk hash drifted.
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "awk",
+          packageName: "awk",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["LICENSE"],
+          admittedRoot: scratch,
+          artifacts: [
+            { path: "LICENSE", bytes: Buffer.byteLength(licText), sha256: "f".repeat(64) },
+            artifacts[1]!,
+            artifacts[2]!,
+          ],
+        }),
+      ).toThrow(/sha256 drift/)
+
+      // Multi-target Cargo graph merges thread-only dependencies into SPDX closure.
+      const crateDir = join(scratch, "crate-root")
+      const threadCrateDir = join(scratch, "crate-thread")
+      mkdirSync(crateDir, { recursive: true })
+      mkdirSync(threadCrateDir, { recursive: true })
+      writeFileSync(join(crateDir, "LICENSE"), "MIT\n")
+      writeFileSync(join(threadCrateDir, "LICENSE-APACHE"), "Apache 2.0\n")
+      const metadataByTarget = new Map<WasiTarget, unknown>([
+        [wasiTarget, buildMockCargoMetadata(crateDir)],
+        [WASI_THREADS_TARGET, buildMockCargoMetadata(crateDir, threadCrateDir)],
+      ])
+      const multiTargetClosure = collectFamilySpdxClosure({
+        family: "ripgrep",
+        packageName: "ripgrep",
+        packageVersion: "0.0.1",
+        declaredSpdx: "MIT",
+        packageLicensePaths: ["LICENSE"],
+        admittedRoot: scratch,
+        artifacts,
+        cargoGraphs: [
+          {
+            manifestRoot: scratch,
+            roots: ["demo-root"],
+            targets: [wasiTarget, WASI_THREADS_TARGET],
+            metadataByTarget,
+          },
+        ],
+      })
+      expect(multiTargetClosure.components.some((c) => c.name === "thread-only-dep")).toBe(true)
+
+      // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
       expect(() =>
         collectFamilySpdxClosure({
           family: "grep",
@@ -100,11 +193,9 @@ describe("family SPDX license closure", () => {
           packageLicensePaths: ["LICENSE"],
           admittedRoot: scratch,
           artifacts,
-          wasiLibcVersion: "2e6fb9d8ee0c",
         }),
       ).toThrow(/no permitted SPDX branch/)
 
-      // Copyleft opt-in family accepts GPL-3.0-or-later.
       const gplClosure = collectFamilySpdxClosure({
         family: "diffutils",
         packageName: "diffutils",
@@ -121,11 +212,9 @@ describe("family SPDX license closure", () => {
             licenseTextPaths: ["LICENSE"],
           },
         ],
-        wasiLibcVersion: "2e6fb9d8ee0c",
       })
       expect(gplClosure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
 
-      // GPL-2.0-only combined with Apache-2.0 must fail compatibility check.
       expect(() =>
         collectFamilySpdxClosure({
           family: "git-wasi",
@@ -149,49 +238,8 @@ describe("family SPDX license closure", () => {
               licenseTextPaths: ["LICENSE"],
             },
           ],
-          wasiLibcVersion: "2e6fb9d8ee0c",
         }),
       ).toThrow(/GPL-2\.0-only cannot be combined with/)
-
-      // Missing wasi-libc notice text must fail when shipping Wasm.
-      const badNoticePath = join(scratch, "bad-NOTICES.txt")
-      writeFileSync(badNoticePath, "incomplete notices\n")
-      expect(() =>
-        collectFamilySpdxClosure({
-          family: "awk",
-          packageName: "awk",
-          packageVersion: "0.0.1",
-          declaredSpdx: "MIT",
-          packageLicensePaths: ["LICENSE"],
-          admittedRoot: scratch,
-          artifacts: [
-            artifacts[0]!,
-            {
-              path: "bad-NOTICES.txt",
-              bytes: 19,
-              sha256: sha256("incomplete notices\n"),
-              diskPath: badNoticePath,
-            },
-          ],
-          wasiLibcVersion: "2e6fb9d8ee0c",
-        }),
-      ).toThrow(/lacks the wasi-libc notice/)
-
-      // Missing license text file must fail.
-      const emptyDir = join(scratch, "empty")
-      mkdirSync(emptyDir)
-      expect(() =>
-        collectFamilySpdxClosure({
-          family: "awk",
-          packageName: "awk",
-          packageVersion: "0.0.1",
-          declaredSpdx: "MIT",
-          packageLicensePaths: ["MISSING.txt"],
-          admittedRoot: emptyDir,
-          artifacts: [],
-          wasiLibcVersion: "2e6fb9d8ee0c",
-        }),
-      ).toThrow(/Missing license text/)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
