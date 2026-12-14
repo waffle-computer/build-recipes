@@ -1,0 +1,36 @@
+name: Pinned program optimizer
+description: Restore or download hash-checked Binaryen 133 archive and extract verified wasm-opt outside the cache.
+runs:
+  using: composite
+  steps:
+    - name: Restore pinned Binaryen archive cache
+      id: binaryen
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: .waffle-cache/binaryen/archives
+        key: binaryen-133-archive-linux-x64-2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+    - name: Download pinned Binaryen archive on cache miss
+      if: steps.binaryen.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+        bun scripts/download-release-asset.ts \
+          https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz \
+          .waffle-cache/binaryen/archives/binaryen-version_133-x86_64-linux.tar.gz \
+          2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+    - name: Verify archive, extract into private runner storage, and expose WASM_OPT
+      shell: bash
+      run: |
+        set -euo pipefail
+        test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+        archive=.waffle-cache/binaryen/archives/binaryen-version_133-x86_64-linux.tar.gz
+        printf '%s  %s\n' 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489 "$archive" | sha256sum --check --status
+        out_dir="$RUNNER_TEMP/waffle-binaryen-bin"
+        rm -rf -- "$out_dir"
+        mkdir -p "$out_dir"
+        tar -xzf "$archive" -C "$out_dir" binaryen-version_133/bin/wasm-opt
+        wasm_opt="$out_dir/binaryen-version_133/bin/wasm-opt"
+        printf '%s  %s\n' 8f25e9fd5db0fc5f210003aaa432922feb2e52d309e430def2f929e34da9466b "$wasm_opt" | sha256sum --check --status
+        test "$("$wasm_opt" --version)" = 'wasm-opt version 133 (version_133)'
+        echo "WASM_OPT=$wasm_opt" >> "$GITHUB_ENV"

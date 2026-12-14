@@ -1,0 +1,9 @@
+name: Patched wasi-libc cache
+description: Restore and save the patched wasi-libc sysroot under .build/wasi-libc, keyed on waffle-sdk.lock.json.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: .build/wasi-libc
+        key: wasi-libc-34.0-recipes-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('waffle-sdk.lock.json') }}

@@ -1,0 +1,338 @@
+import assert from "node:assert/strict"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
+import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
+import {
+  effectiveBuildEnv,
+  extractBuildFamilyProducerRecipe,
+  hashTrackedInputs,
+  measureCargoToolchain,
+  measureHostTool,
+  measureNodeToolchain,
+  measureWasiSdk,
+  measureWasmOpt,
+  requiredEnv,
+  type CargoToolchainFingerprint,
+  type CompilerFingerprint,
+  type HostToolFingerprint,
+  type NodeToolchainFingerprint,
+  type WasiSdkFingerprint,
+  type WasmOptFingerprint,
+} from "./staged-cache-primitives.ts"
+import {
+  isStagedProgramFamily,
+  sha256,
+  stagedProgramFamilies,
+  type StagedProgramFamily,
+} from "./staged-cache-snapshot.ts"
+export {
+  isStagedProgramFamily,
+  stagedProgramFamilies,
+  type StagedProgramFamily,
+} from "./staged-cache-snapshot.ts"
+
+export interface FamilyKeySpec {
+  readonly family: StagedProgramFamily
+  readonly needsCargo: boolean
+  readonly needsNativeCc: boolean
+  readonly needsBison: boolean
+  readonly needsCmakeNinja: boolean
+  readonly needsLocales: boolean
+  readonly needsPythonDriver: boolean
+  readonly requiredAnchors: readonly string[]
+  readonly trackedInputPaths: readonly string[]
+}
+
+export interface FamilyStagedKeyToolchains {
+  readonly node: NodeToolchainFingerprint
+  readonly bun: { readonly version: string; readonly revision: string }
+  readonly wasiSdk: WasiSdkFingerprint
+  readonly wasmOpt: WasmOptFingerprint
+  readonly compiler?: CompilerFingerprint
+  readonly cargo?: CargoToolchainFingerprint
+  readonly cc?: HostToolFingerprint
+  readonly bison?: HostToolFingerprint
+  readonly cmake?: HostToolFingerprint
+  readonly ninja?: HostToolFingerprint
+  readonly python3?: HostToolFingerprint
+  readonly locales?: unknown
+}
+
+export interface ProgramStagedKeyOptions {
+  readonly root?: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly workflowText?: string
+  readonly buildFamilyActionText?: string
+  readonly toolchains?: FamilyStagedKeyToolchains
+  readonly fileHashes?: readonly { readonly path: string; readonly sha256: string }[]
+  readonly localeImplementation?: () => unknown
+  readonly requiredAnchors?: readonly string[]
+}
+
+const workspaceRoot = resolve(import.meta.dirname, "..")
+
+const sharedBaseInputs: readonly string[] = [
+  "bun.lock",
+  "bunfig.toml",
+  "package.json",
+  "waffle-sdk.lock.json",
+  ".github/actions/program-optimizer",
+  ".github/actions/program-sdk",
+  ".github/actions/setup-tools",
+  ".github/actions/wasi-libc-cache",
+  "tools/linked-artifacts.ts",
+  "tools/linked-imports.ts",
+  "tools/program-admission.ts",
+  "tools/program-notices.ts",
+  "tools/program-staged-cache-key.ts",
+  "tools/program-staged-cache.ts",
+  "tools/python-descriptor.ts",
+  "tools/runtime-bootstrap.ts",
+  "tools/sdk-lock.ts",
+  "tools/staged-cache-primitives.ts",
+  "tools/staged-cache-snapshot.ts",
+  "tools/wafflify-cli.ts",
+  "tools/licenses/wasi-libc",
+]
+
+const sharedRustInputs: readonly string[] = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+  ".github/actions/rust-build-cache",
+  "packages/program-support",
+  "packages/process-consumer",
+]
+
+export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>> = {
+  awk: {
+    family: "awk",
+    needsCargo: false,
+    needsNativeCc: true,
+    needsBison: true,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "packages/awk",
+    ]),
+  },
+  diffutils: {
+    family: "diffutils",
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "packages/diffutils",
+    ]),
+  },
+  findutils: {
+    family: "findutils",
+    needsCargo: true,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: true,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/findutils"]),
+  },
+  "git-wasi": {
+    family: "git-wasi",
+    needsCargo: false,
+    needsNativeCc: true,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "packages/git-wasi",
+    ]),
+  },
+  grep: {
+    family: "grep",
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat(["packages/grep"]),
+  },
+  jq: {
+    family: "jq",
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "packages/jq",
+    ]),
+  },
+  python: {
+    family: "python",
+    needsCargo: false,
+    needsNativeCc: true,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: true,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "packages/python",
+    ]),
+  },
+  ripgrep: {
+    family: "ripgrep",
+    needsCargo: true,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/ripgrep"]),
+  },
+  sed: {
+    family: "sed",
+    needsCargo: true,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: true,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/sed"]),
+  },
+  tar: {
+    family: "tar",
+    needsCargo: false,
+    needsNativeCc: true,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "packages/tar",
+    ]),
+  },
+}
+
+function measureFamilyToolchains(
+  spec: FamilyKeySpec,
+  root: string,
+  env: NodeJS.ProcessEnv,
+  localeImplementation?: () => unknown,
+): FamilyStagedKeyToolchains {
+  const cargoTool = spec.needsCargo ? measureCargoToolchain(root, env) : undefined
+  if (spec.needsLocales) {
+    assert.ok(
+      localeImplementation,
+      `Family ${spec.family} requires localeImplementation provider for cache key calculation`,
+    )
+  }
+  return {
+    node: measureNodeToolchain(root, env),
+    bun: { version: Bun.version, revision: Bun.revision },
+    wasiSdk: measureWasiSdk(root, env),
+    wasmOpt: measureWasmOpt(root, env),
+    ...(cargoTool ? { compiler: cargoTool.compiler, cargo: cargoTool.cargo } : {}),
+    ...(spec.needsNativeCc ? { cc: measureHostTool("cc", ["--version"], root, env) } : {}),
+    ...(spec.needsBison ? { bison: measureHostTool("bison", ["--version"], root, env) } : {}),
+    ...(spec.needsCmakeNinja
+      ? {
+          cmake: measureHostTool("cmake", ["--version"], root, env),
+          ninja: measureHostTool("ninja", ["--version"], root, env),
+        }
+      : {}),
+    ...(spec.needsPythonDriver
+      ? { python3: measureHostTool("python3", ["--version"], root, env) }
+      : {}),
+    ...(spec.needsLocales && localeImplementation ? { locales: localeImplementation() } : {}),
+  }
+}
+
+export function programStagedCacheKey(
+  family: StagedProgramFamily,
+  options: ProgramStagedKeyOptions = {},
+): string {
+  const spec = familyKeySpecs[family]
+  const root = realpathSync(resolve(options.root ?? workspaceRoot))
+  const env = options.env ?? process.env
+  const runnerOs = requiredEnv(env, "RUNNER_OS")
+  const runnerArch = requiredEnv(env, "RUNNER_ARCH")
+  const imageOs = requiredEnv(env, "ImageOS")
+  const imageVersion = requiredEnv(env, "ImageVersion")
+  const workflowText =
+    options.workflowText ?? readFileSync(resolve(root, ".github/workflows/ci.yml"), "utf8")
+  const buildActionPath = resolve(root, ".github/actions/build-family/action.yml")
+  const buildFamilyActionText =
+    options.buildFamilyActionText ??
+    (existsSync(buildActionPath) ? readFileSync(buildActionPath, "utf8") : undefined)
+
+  const lock = readCommittedSdkLock(root)
+  const sdkInputs = runtimeBuildInputs()
+  const payload = {
+    schema: `waffle-recipes-staged-key/v1/${family}`,
+    runner: {
+      os: runnerOs,
+      arch: runnerArch,
+      imageOs,
+      imageVersion,
+      workspaceRoot: root,
+    },
+    sdkLock: lock,
+    sdkRuntime: {
+      version: sdkInputs.version,
+      waffleHostInterface: sdkInputs.waffleHostInterface,
+      revision: sdkInputs.revision,
+      interruptRevision: sdkInputs.interruptRevision,
+      transformer: sdkInputs.transformer,
+    },
+    workflowProducer: extractBuildFamilyProducerRecipe({
+      workflowText,
+      buildFamilyActionText,
+      requiredAnchors: options.requiredAnchors ?? spec.requiredAnchors,
+      label: family,
+    }),
+    toolchains:
+      options.toolchains ?? measureFamilyToolchains(spec, root, env, options.localeImplementation),
+    effectiveEnv: effectiveBuildEnv(env),
+    files: options.fileHashes ?? hashTrackedInputs(root, spec.trackedInputPaths, family),
+  }
+
+  const digest = sha256(JSON.stringify(payload))
+  return `${runnerOs}-${runnerArch}-${imageOs}-${imageVersion}-${family}-staged-v1-${digest}`
+}
+
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
+
+if (isEntrypoint) {
+  const family = process.argv[2]
+  assert.ok(
+    process.argv.length === 3 && family && isStagedProgramFamily(family),
+    `Usage: bun tools/program-staged-cache-key.ts <${stagedProgramFamilies.join("|")}>`,
+  )
+  console.log(programStagedCacheKey(family, { root: workspaceRoot }))
+}
