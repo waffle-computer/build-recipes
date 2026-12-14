@@ -100,6 +100,19 @@ async function readOrDownloadArchive(archivePath?: string): Promise<Uint8Array> 
     assert.equal(sha256(localBytes), sourceLock.upstream.archiveSha256, "jq local archive checksum")
     return localBytes
   }
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir) {
+    const cachedPath = resolve(archiveDir, `${sourceLock.upstream.archiveSha256}.archive`)
+    if (existsSync(cachedPath)) {
+      const localBytes = readFileSync(cachedPath)
+      assert.equal(
+        sha256(localBytes),
+        sourceLock.upstream.archiveSha256,
+        "jq cached archive checksum",
+      )
+      return localBytes
+    }
+  }
   const response = await releaseDownload(sourceLock.upstream.archive, { timeoutMs: 60_000 })
   assert.ok(response.ok, `jq source download failed: ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())

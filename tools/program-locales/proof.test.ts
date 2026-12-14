@@ -97,6 +97,69 @@ test("a catalog proof cannot relabel other bytes or the wrong utility selection"
     writeProof()
     writeFileSync(path, "other bytes")
     assert.throws(() => readProgramLocaleProof(path, "echo"), /producer bytes differ/)
+
+    // Consistent wrong version (echo claiming 0.12.0 registry pin in both selection and generated) must fail.
+    writeFileSync(path, bytes)
+    const wrongVersionKeys = selectCatalogs("echo", "0.12.0")
+    const wrongVersionSource = wrongVersionKeys
+      .map((key) => `        "${key}" => Some("catalog"),\n`)
+      .join("")
+    writeFileSync(
+      `${path}.locales.json`,
+      JSON.stringify({
+        program: "echo",
+        selection: JSON.stringify(validSelection("echo", "0.12.0")),
+        originalGuest: { sha256: sha256(bytes) },
+        generated: [
+          {
+            version: "0.12.0",
+            keys: wrongVersionKeys,
+            sha256: sha256(wrongVersionSource),
+            source: wrongVersionSource,
+          },
+        ],
+      }),
+    )
+    assert.throws(() => readProgramLocaleProof(path, "echo"), /must use pinned uucore 0\.13\.0/)
+
+    // Upstream-only programs (echo, xargs) claiming an owned source must fail even with matching revision.
+    const echoOwnedSelection = {
+      ...baseSelection,
+      ownedSource: {
+        directory: "/fake/owned",
+        revision: sourceIdentity("0.13.0").revision,
+        receiptSha256: "b".repeat(64),
+      },
+      sources: [{ ...baseSelection.sources[0]!, source: null }],
+    }
+    writeFileSync(
+      `${path}.locales.json`,
+      JSON.stringify({
+        program: "echo",
+        selection: JSON.stringify(echoOwnedSelection),
+        originalGuest: { sha256: sha256(bytes) },
+        generated: [{ version: "0.13.0", keys, sha256: sha256(source), source }],
+      }),
+    )
+    assert.throws(() => readProgramLocaleProof(path, "echo"), /must not use an owned source/)
+
+    // Owned-source programs (md5sum) claiming ownedSource: null must fail.
+    const md5Path = resolve(directory, "md5sum.wasm")
+    writeFileSync(md5Path, bytes)
+    const md5Keys = selectCatalogs("md5sum", "0.13.0")
+    const md5Source = md5Keys.map((key) => `        "${key}" => Some("catalog"),\n`).join("")
+    writeFileSync(
+      `${md5Path}.locales.json`,
+      JSON.stringify({
+        program: "md5sum",
+        selection: JSON.stringify(validSelection("md5sum", "0.13.0")),
+        originalGuest: { sha256: sha256(bytes) },
+        generated: [
+          { version: "0.13.0", keys: md5Keys, sha256: sha256(md5Source), source: md5Source },
+        ],
+      }),
+    )
+    assert.throws(() => readProgramLocaleProof(md5Path, "md5sum"), /must use an owned source/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

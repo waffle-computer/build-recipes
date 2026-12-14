@@ -91,10 +91,28 @@ runs:
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
 
+    - name: Restore digest-checked upstream release archive cache
+      if: inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'tar'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .waffle-cache/upstream-archives/${{ inputs.family }}
+        key: upstream-archives-${{ inputs.family }}-${{ hashFiles('packages/*/sources.lock.json') }}
+
+    - name: Download pinned upstream release archives
+      if: inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'tar'
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        bun scripts/download-upstream-archives.ts "$FAMILY" --out-dir ".waffle-cache/upstream-archives/$FAMILY"
+
     - name: Prepare pinned upstream sources
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
       run: |
         set -euo pipefail
         bun scripts/build-family.ts "$FAMILY" --prepare-only
@@ -123,6 +141,7 @@ runs:
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
       run: |
         set -euo pipefail
         bun scripts/build-family.ts "$FAMILY" \

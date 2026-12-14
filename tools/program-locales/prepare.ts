@@ -13,7 +13,7 @@ import {
 } from "node:fs"
 import { basename, dirname, relative, resolve } from "node:path"
 import { patchBuildScript, sha256, sourceIdentity } from "./patch.ts"
-import { selectCatalogs } from "./selection.ts"
+import { expectedProgramLocalePolicy, selectCatalogs } from "./selection.ts"
 import type { WasiTarget } from "@waffle-os/runtime/tooling"
 
 import { FAMILY } from "../release-schema.ts"
@@ -507,6 +507,7 @@ function validateLocaleSelection(
     programLocaleImplementation(),
     `Locale selection implementation differs from checkout for ${program}`,
   )
+  const expectedPolicy = expectedProgramLocalePolicy(program)
   let ownedRevision: string | null = null
   if (selection.ownedSource !== null && selection.ownedSource !== undefined) {
     assert.ok(
@@ -524,12 +525,22 @@ function validateLocaleSelection(
     )
     ownedRevision = owned.revision
   }
+  assert.equal(
+    ownedRevision !== null,
+    expectedPolicy.requiresOwnedSource,
+    `Locale proof for ${program} must${expectedPolicy.requiresOwnedSource ? "" : " not"} use an owned source`,
+  )
   assert.ok(
     Array.isArray(selection.sources) && selection.sources.length > 0,
     `Locale selection sources missing for ${program}`,
   )
   const selectedVersions = selection.sources.map((entry) =>
     validateLocaleSourceEntry(entry, program, ownedRevision),
+  )
+  assert.deepEqual(
+    selectedVersions.toSorted(),
+    [expectedPolicy.version],
+    `Locale proof for ${program} must use pinned uucore ${expectedPolicy.version}`,
   )
   assert.deepEqual(
     selectedVersions.toSorted(),

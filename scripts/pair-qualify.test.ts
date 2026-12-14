@@ -205,6 +205,23 @@ function stubVerifiedBundle(
   }
 }
 
+function createCommandRecorder(): {
+  readonly commands: string[]
+  readonly run: (_cmd: string, args: readonly string[]) => void
+} {
+  const commands: string[] = []
+  return {
+    commands,
+    run: (_cmd, args) => {
+      commands.push(args.join(" "))
+    },
+  }
+}
+
+function stubPairVerifier(dir: string, family: string): VerifiedFamilyBundle {
+  return stubVerifiedBundle(dir, family as "coreutils" | "findutils")
+}
+
 describe("pair-qualify CLI and receipt verification", () => {
   test("parses valid CLI options and rejects missing or unknown flags", () => {
     const parsed = parsePairQualifyArgs([
@@ -357,7 +374,7 @@ describe("pair-qualify CLI and receipt verification", () => {
     }
   })
 
-  test("single-half qualification enforces peer environment agreement and exact receipt membership in both directions", () => {
+  test("full two-bundle and single-half qualification enforce peer agreement, exact receipts, and zero builds when both bundles exist", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-pair-single-half-"))
     try {
       const identity = proofIdentity({ root: REPO_ROOT, allowLocalIdentity: true })
@@ -369,8 +386,6 @@ describe("pair-qualify CLI and receipt verification", () => {
       const echoRaw = namedWasiFixture(["_start", "echo_entry"])
       const xargsRaw = cappedWasiFixture
 
-      // Setup fake repo dist dirs for local fallback peers using a clean temporary mirror?
-      // Instead, test coreutils-only and findutils-only with isolated dist dirs cleanly cleaned up.
       const bundlesDir = join(scratch, "bundles")
       const coreutilsBundleDir = join(bundlesDir, PAIR_PEERS.coreutils)
       const findutilsBundleDir = join(bundlesDir, PAIR_PEERS.findutils)
@@ -389,6 +404,32 @@ describe("pair-qualify CLI and receipt verification", () => {
         matchingEnv,
       )
 
+      // 0) Full two-bundle path runs ZERO build commands and succeeds toolchain-free.
+      const receiptBoth = join(scratch, "receipt-both.json")
+      writeFileSync(
+        receiptBoth,
+        JSON.stringify({
+          schema: DOWNLOAD_RECEIPT_SCHEMA,
+          sha: identity.sourceCommit,
+          runId: identity.runId ?? "local",
+          runAttempt: identity.runAttempt ?? "1",
+          artifacts: [{ family: PAIR_PEERS.coreutils }, { family: PAIR_PEERS.findutils }],
+        }),
+      )
+      const bothRecorder = createCommandRecorder()
+      const bothRes = runPairQualification({
+        repoRoot: REPO_ROOT,
+        bundlesDir,
+        downloadReceiptPath: receiptBoth,
+        missingPeer: PAIR_PEERS.none,
+        verifyBundle: stubPairVerifier,
+        runCommand: bothRecorder.run,
+      })
+      expect(bothRes.passed).toBe(true)
+      expect(bothRes.coreutilsBundleManifestSha256).toBe("1".repeat(64))
+      expect(bothRes.findutilsBundleManifestSha256).toBe("2".repeat(64))
+      expect(bothRecorder.commands).toEqual(["test tests/echo-wasi.test.ts"])
+
       const fakeFindutilsDist = join(scratch, "local-findutils-dist")
       const fakeCoreutilsDist = join(scratch, "local-coreutils-dist")
       const localDistDirs = { coreutils: fakeCoreutilsDist, findutils: fakeFindutilsDist }
@@ -405,31 +446,28 @@ describe("pair-qualify CLI and receipt verification", () => {
           artifacts: [{ family: PAIR_PEERS.coreutils }],
         }),
       )
-      let ranCommands: string[] = []
-      const noopRun = (_cmd: string, args: readonly string[]) => {
-        ranCommands.push(args.join(" "))
-      }
       const makeLocalXargsWriter = (envToRecord: RecordedToolchainEnvironment) => (dir: string) =>
         writeSyntheticXargsEvidence(dir, fakeFindutilsDist, xargsRaw, identity, envToRecord)
       const makeLocalEchoWriter = (envToRecord: RecordedToolchainEnvironment) => (dir: string) =>
         writeSyntheticEchoEvidence(dir, fakeCoreutilsDist, echoRaw, identity, envToRecord)
 
+      const rec1 = createCommandRecorder()
       const res1 = runPairQualification({
         repoRoot: REPO_ROOT,
         bundlesDir,
         downloadReceiptPath: receiptCoreutilsOnly,
         missingPeer: PAIR_PEERS.findutils,
         localDistDirs,
-        verifyBundle: (dir, family) => stubVerifiedBundle(dir, family as "coreutils" | "findutils"),
+        verifyBundle: stubPairVerifier,
         writeLocalXargs: makeLocalXargsWriter(matchingEnv),
-        runCommand: noopRun,
+        runCommand: rec1.run,
       })
       expect(res1.passed).toBe(true)
       expect(res1.findutilsBundleManifestSha256).toBeNull()
-      expect(ranCommands).toEqual(["run build:xargs", "test tests/echo-wasi.test.ts"])
+      expect(rec1.commands).toEqual(["run build:xargs", "test tests/echo-wasi.test.ts"])
 
       // Mismatched local xargs environment must fail before echo-wasi tests run.
-      ranCommands = []
+      const rec1Drift = createCommandRecorder()
       expect(() =>
         runPairQualification({
           repoRoot: REPO_ROOT,
@@ -437,13 +475,12 @@ describe("pair-qualify CLI and receipt verification", () => {
           downloadReceiptPath: receiptCoreutilsOnly,
           missingPeer: PAIR_PEERS.findutils,
           localDistDirs,
-          verifyBundle: (dir, family) =>
-            stubVerifiedBundle(dir, family as "coreutils" | "findutils"),
+          verifyBundle: stubPairVerifier,
           writeLocalXargs: makeLocalXargsWriter(driftedEnv),
-          runCommand: noopRun,
+          runCommand: rec1Drift.run,
         }),
       ).toThrow(/disagrees with peer bundle/)
-      expect(ranCommands).toEqual(["run build:xargs"])
+      expect(rec1Drift.commands).toEqual(["run build:xargs"])
 
       // 2) findutils bundle + local echo (missingPeer = coreutils)
       const receiptFindutilsOnly = join(scratch, "receipt-findutils.json")
@@ -457,23 +494,23 @@ describe("pair-qualify CLI and receipt verification", () => {
           artifacts: [{ family: PAIR_PEERS.findutils }],
         }),
       )
-      ranCommands = []
+      const rec2 = createCommandRecorder()
       const res2 = runPairQualification({
         repoRoot: REPO_ROOT,
         bundlesDir,
         downloadReceiptPath: receiptFindutilsOnly,
         missingPeer: PAIR_PEERS.coreutils,
         localDistDirs,
-        verifyBundle: (dir, family) => stubVerifiedBundle(dir, family as "coreutils" | "findutils"),
+        verifyBundle: stubPairVerifier,
         writeLocalEcho: makeLocalEchoWriter(matchingEnv),
-        runCommand: noopRun,
+        runCommand: rec2.run,
       })
       expect(res2.passed).toBe(true)
       expect(res2.coreutilsBundleManifestSha256).toBeNull()
-      expect(ranCommands).toEqual(["run build:echo", "test tests/echo-wasi.test.ts"])
+      expect(rec2.commands).toEqual(["run build:echo", "test tests/echo-wasi.test.ts"])
 
       // Mismatched local echo environment must fail before echo-wasi tests run.
-      ranCommands = []
+      const rec2Drift = createCommandRecorder()
       expect(() =>
         runPairQualification({
           repoRoot: REPO_ROOT,
@@ -481,13 +518,12 @@ describe("pair-qualify CLI and receipt verification", () => {
           downloadReceiptPath: receiptFindutilsOnly,
           missingPeer: PAIR_PEERS.coreutils,
           localDistDirs,
-          verifyBundle: (dir, family) =>
-            stubVerifiedBundle(dir, family as "coreutils" | "findutils"),
+          verifyBundle: stubPairVerifier,
           writeLocalEcho: makeLocalEchoWriter(driftedEnv),
-          runCommand: noopRun,
+          runCommand: rec2Drift.run,
         }),
       ).toThrow(/disagrees with peer bundle/)
-      expect(ranCommands).toEqual(["run build:echo"])
+      expect(rec2Drift.commands).toEqual(["run build:echo"])
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

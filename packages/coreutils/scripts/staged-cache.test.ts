@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import { test } from "node:test"
 import { brotliCompressSync } from "node:zlib"
 import { loadWafflifyPreparation, stageProgram } from "@waffle-os/runtime/tooling"
@@ -210,6 +211,161 @@ function runNegativeRestoreCase(
   }
 }
 
+function buildNegativeCases(
+  snapshotDir: string,
+  scratch: string,
+  checksumSourceDir: string,
+): readonly {
+  readonly label: string
+  readonly mutate: () => () => void
+  readonly pattern: RegExp
+}[] {
+  return [
+    {
+      label: "missing raw wasm",
+      mutate: () => {
+        const target = resolve(snapshotDir, "raw/clear.wasm")
+        const saved = readFileSync(target)
+        rmSync(target)
+        return () => writeFileSync(target, saved)
+      },
+      pattern: /inventory mismatch/,
+    },
+    {
+      label: "missing locale proof",
+      mutate: () => {
+        const target = resolve(snapshotDir, "raw/echo.wasm.locales.json")
+        const saved = readFileSync(target)
+        rmSync(target)
+        return () => writeFileSync(target, saved)
+      },
+      pattern: /inventory mismatch/,
+    },
+    {
+      label: "extra raw file",
+      mutate: () => {
+        const target = resolve(snapshotDir, "raw/extra.wasm")
+        writeFileSync(target, cappedWasiFixture)
+        return () => rmSync(target, { force: true })
+      },
+      pattern: /inventory mismatch/,
+    },
+    {
+      label: "unexpected symbols companion in dist/",
+      mutate: () => {
+        const target = resolve(snapshotDir, "dist/echo-symbols.json.br")
+        const bytes = readFileSync(resolve(snapshotDir, "dist/echo-symbols.json"))
+        writeFileSync(target, brotliCompressSync(bytes))
+        return () => rmSync(target, { force: true })
+      },
+      pattern: /inventory mismatch/,
+    },
+    {
+      label: "symlinked dist/echo.wasm pointing outside snapshot",
+      mutate: () => {
+        const target = resolve(snapshotDir, "dist/echo.wasm")
+        const saved = readFileSync(target)
+        const external = resolve(scratch, "external-echo.wasm")
+        writeFileSync(external, saved)
+        rmSync(target)
+        symlinkSync(external, target)
+        return () => {
+          rmSync(target, { force: true })
+          writeFileSync(target, saved)
+          rmSync(external, { force: true })
+        }
+      },
+      pattern: /must be a regular file/,
+    },
+    {
+      label: "symlinked raw/ directory",
+      mutate: () => {
+        const rawDir = resolve(snapshotDir, "raw")
+        const relocated = resolve(scratch, "relocated-raw")
+        renameSync(rawDir, relocated)
+        symlinkSync(relocated, rawDir)
+        return () => {
+          rmSync(rawDir, { force: true })
+          renameSync(relocated, rawDir)
+        }
+      },
+      pattern: /must be a real directory/,
+    },
+    {
+      label: "dangling public symlink at snapshot root",
+      mutate: () => {
+        const target = resolve(snapshotDir, "public")
+        symlinkSync(resolve(scratch, "does-not-exist"), target)
+        return () => rmSync(target, { force: true })
+      },
+      pattern: /root must contain only dist\/ and raw\//,
+    },
+    {
+      label: "snapshot caches THIRD_PARTY_NOTICES.txt",
+      mutate: () => {
+        const target = resolve(snapshotDir, "dist/THIRD_PARTY_NOTICES.txt")
+        writeFileSync(target, "stale notices\n")
+        return () => rmSync(target, { force: true })
+      },
+      pattern: /inventory mismatch/,
+    },
+    {
+      label: "missing .gz companion",
+      mutate: () => {
+        const target = resolve(snapshotDir, "dist/clear.wasm.gz")
+        const saved = readFileSync(target)
+        rmSync(target)
+        return () => writeFileSync(target, saved)
+      },
+      pattern: /inventory mismatch/,
+    },
+    {
+      label: "raw wasm disagrees with staged receipt input",
+      mutate: () => {
+        const target = resolve(snapshotDir, "raw/clear.wasm")
+        const saved = readFileSync(target)
+        writeFileSync(target, namedWasiFixture(["_start", "outer"]))
+        return () => writeFileSync(target, saved)
+      },
+      pattern: /raw guest does not match staged receipt input: clear/,
+    },
+    {
+      label: "checksum locale proof records a different checkout root",
+      mutate: () => {
+        const target = resolve(snapshotDir, "raw/md5sum.wasm.locales.json")
+        const saved = readFileSync(target, "utf8")
+        const parsed = JSON.parse(saved) as Record<string, unknown>
+        const selection = JSON.parse(String(parsed.selection)) as {
+          implementation: unknown
+          ownedSource: { directory: string; revision: string; receiptSha256: string }
+        }
+        selection.ownedSource.directory = `${checksumSourceDir}-other-checkout`
+        parsed.selection = JSON.stringify(selection)
+        writeFileSync(target, JSON.stringify(parsed))
+        return () => writeFileSync(target, saved)
+      },
+      pattern: /Checksum locale source receipt changed/,
+    },
+    {
+      label: "utilities locale proof records a mismatched source receipt",
+      mutate: () => {
+        const target = resolve(snapshotDir, "raw/cat.wasm.locales.json")
+        const saved = readFileSync(target, "utf8")
+        const parsed = JSON.parse(saved) as Record<string, unknown>
+        const selection = JSON.parse(String(parsed.selection)) as {
+          implementation: unknown
+          ownedSource: { directory: string; revision: string; receiptSha256: string }
+        }
+        selection.ownedSource.receiptSha256 = "0".repeat(64)
+        parsed.selection = JSON.stringify(selection)
+        writeFileSync(target, JSON.stringify(parsed))
+        return () => writeFileSync(target, saved)
+      },
+      pattern: /Utilities locale source receipt changed: cat/,
+    },
+  ]
+}
+
 test("incomplete, tampered, extra, symlinked, or locale-mismatched snapshots fail closed before touching workspace", () => {
   const scratch = mkdtempSync(resolve(tmpdir(), "waffle-coreutils-staged-fail-"))
   try {
@@ -220,155 +376,7 @@ test("incomplete, tampered, extra, symlinked, or locale-mismatched snapshots fai
     const sentinel = resolve(pkgRoot, "dist/sentinel.keep")
     writeFileSync(sentinel, "untouched")
 
-    const cases: readonly {
-      label: string
-      mutate: () => () => void
-      pattern: RegExp
-    }[] = [
-      {
-        label: "missing raw wasm",
-        mutate: () => {
-          const target = resolve(snapshotDir, "raw/clear.wasm")
-          const saved = readFileSync(target)
-          rmSync(target)
-          return () => writeFileSync(target, saved)
-        },
-        pattern: /inventory mismatch/,
-      },
-      {
-        label: "missing locale proof",
-        mutate: () => {
-          const target = resolve(snapshotDir, "raw/echo.wasm.locales.json")
-          const saved = readFileSync(target)
-          rmSync(target)
-          return () => writeFileSync(target, saved)
-        },
-        pattern: /inventory mismatch/,
-      },
-      {
-        label: "extra raw file",
-        mutate: () => {
-          const target = resolve(snapshotDir, "raw/extra.wasm")
-          writeFileSync(target, cappedWasiFixture)
-          return () => rmSync(target, { force: true })
-        },
-        pattern: /inventory mismatch/,
-      },
-      {
-        label: "unexpected symbols companion in dist/",
-        mutate: () => {
-          const target = resolve(snapshotDir, "dist/echo-symbols.json.br")
-          const bytes = readFileSync(resolve(snapshotDir, "dist/echo-symbols.json"))
-          writeFileSync(target, brotliCompressSync(bytes))
-          return () => rmSync(target, { force: true })
-        },
-        pattern: /inventory mismatch/,
-      },
-      {
-        label: "symlinked dist/echo.wasm pointing outside snapshot",
-        mutate: () => {
-          const target = resolve(snapshotDir, "dist/echo.wasm")
-          const saved = readFileSync(target)
-          const external = resolve(scratch, "external-echo.wasm")
-          writeFileSync(external, saved)
-          rmSync(target)
-          symlinkSync(external, target)
-          return () => {
-            rmSync(target, { force: true })
-            writeFileSync(target, saved)
-            rmSync(external, { force: true })
-          }
-        },
-        pattern: /must be a regular file/,
-      },
-      {
-        label: "symlinked raw/ directory",
-        mutate: () => {
-          const rawDir = resolve(snapshotDir, "raw")
-          const relocated = resolve(scratch, "relocated-raw")
-          renameSync(rawDir, relocated)
-          symlinkSync(relocated, rawDir)
-          return () => {
-            rmSync(rawDir, { force: true })
-            renameSync(relocated, rawDir)
-          }
-        },
-        pattern: /must be a real directory/,
-      },
-      {
-        label: "dangling public symlink at snapshot root",
-        mutate: () => {
-          const target = resolve(snapshotDir, "public")
-          symlinkSync(resolve(scratch, "does-not-exist"), target)
-          return () => rmSync(target, { force: true })
-        },
-        pattern: /root must contain only dist\/ and raw\//,
-      },
-      {
-        label: "snapshot caches THIRD_PARTY_NOTICES.txt",
-        mutate: () => {
-          const target = resolve(snapshotDir, "dist/THIRD_PARTY_NOTICES.txt")
-          writeFileSync(target, "stale notices\n")
-          return () => rmSync(target, { force: true })
-        },
-        pattern: /inventory mismatch/,
-      },
-      {
-        label: "missing .gz companion",
-        mutate: () => {
-          const target = resolve(snapshotDir, "dist/clear.wasm.gz")
-          const saved = readFileSync(target)
-          rmSync(target)
-          return () => writeFileSync(target, saved)
-        },
-        pattern: /inventory mismatch/,
-      },
-      {
-        label: "raw wasm disagrees with staged receipt input",
-        mutate: () => {
-          const target = resolve(snapshotDir, "raw/clear.wasm")
-          const saved = readFileSync(target)
-          writeFileSync(target, namedWasiFixture(["_start", "outer"]))
-          return () => writeFileSync(target, saved)
-        },
-        pattern: /raw guest does not match staged receipt input: clear/,
-      },
-      {
-        label: "checksum locale proof records a different checkout root",
-        mutate: () => {
-          const target = resolve(snapshotDir, "raw/md5sum.wasm.locales.json")
-          const saved = readFileSync(target, "utf8")
-          const parsed = JSON.parse(saved) as Record<string, unknown>
-          const selection = JSON.parse(String(parsed.selection)) as {
-            implementation: unknown
-            ownedSource: { directory: string; revision: string; receiptSha256: string }
-          }
-          selection.ownedSource.directory = `${checksumSourceDir}-other-checkout`
-          parsed.selection = JSON.stringify(selection)
-          writeFileSync(target, JSON.stringify(parsed))
-          return () => writeFileSync(target, saved)
-        },
-        pattern: /Checksum locale source receipt changed/,
-      },
-      {
-        label: "utilities locale proof records a mismatched source receipt",
-        mutate: () => {
-          const target = resolve(snapshotDir, "raw/cat.wasm.locales.json")
-          const saved = readFileSync(target, "utf8")
-          const parsed = JSON.parse(saved) as Record<string, unknown>
-          const selection = JSON.parse(String(parsed.selection)) as {
-            implementation: unknown
-            ownedSource: { directory: string; revision: string; receiptSha256: string }
-          }
-          selection.ownedSource.receiptSha256 = "0".repeat(64)
-          parsed.selection = JSON.stringify(selection)
-          writeFileSync(target, JSON.stringify(parsed))
-          return () => writeFileSync(target, saved)
-        },
-        pattern: /Utilities locale source receipt changed: cat/,
-      },
-    ]
-
+    const cases = buildNegativeCases(snapshotDir, scratch, checksumSourceDir)
     for (const entry of cases) {
       runNegativeRestoreCase(entry, snapshotDir, sentinel, releaseDir, options)
     }
@@ -377,6 +385,38 @@ test("incomplete, tampered, extra, symlinked, or locale-mismatched snapshots fai
       () => verifyCoreutilsSnapshot(resolve(pkgRoot, "dist"), options),
       /must be disjoint/,
     )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+function corruptingLocaleCopy(source: string, destination: string): void {
+  mkdirSync(dirname(destination), { recursive: true })
+  if (destination.endsWith("echo.wasm.locales.json")) {
+    writeFileSync(destination, '{"corrupted":true}\n')
+    return
+  }
+  copyFileSync(source, destination)
+}
+
+test("corrupted locale sidecar copy during restore fails before promotion and preserves prior outputs", () => {
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-coreutils-staged-locale-copy-"))
+  try {
+    const { pkgRoot, releaseDir, snapshotDir, options } = setupFixtureWorkspace(scratch)
+    populateCoreutilsSnapshot(snapshotDir, options)
+
+    const distDir = resolve(pkgRoot, "dist")
+    const releaseSentinel = resolve(releaseDir, "prior-release.keep")
+    const distSentinel = resolve(distDir, "prior-dist.keep")
+    writeFileSync(releaseSentinel, "original-release")
+    writeFileSync(distSentinel, "original-dist")
+
+    assert.throws(
+      () => restoreCoreutilsSnapshot(snapshotDir, { ...options, copyFile: corruptingLocaleCopy }),
+      /staged locale proof differs from verified snapshot: echo/,
+    )
+    assert.equal(readFileSync(releaseSentinel, "utf8"), "original-release")
+    assert.equal(readFileSync(distSentinel, "utf8"), "original-dist")
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

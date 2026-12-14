@@ -42,6 +42,39 @@ const checksumCommon = new Set([
 ])
 const registryUtilities = new Set(["sort", "uniq"])
 const commonOnly = new Set(["clear", "which", "find", "xargs", "sed"])
+const registryCommonOnly = new Set(["find", "xargs", "sed"])
+const ownedCoreutils = new Set([
+  "b2sum",
+  "cksum",
+  "md5sum",
+  "sha1sum",
+  "sha224sum",
+  "sha256sum",
+  "sha384sum",
+  "sha512sum",
+  "sum",
+  "cat",
+  "mkdir",
+  "seq",
+  "tail",
+  "head",
+  "dd",
+])
+
+export interface ExpectedProgramLocalePolicy {
+  readonly version: "0.12.0" | "0.13.0"
+  readonly requiresOwnedSource: boolean
+}
+
+export function expectedProgramLocalePolicy(program: string): ExpectedProgramLocalePolicy {
+  if (registryUtilities.has(program) || registryCommonOnly.has(program)) {
+    return { version: "0.12.0", requiresOwnedSource: false }
+  }
+  if (gitUtilities.has(program)) {
+    return { version: "0.13.0", requiresOwnedSource: ownedCoreutils.has(program) }
+  }
+  throw new Error(`Program ${program} does not have a pinned uucore locale policy`)
+}
 
 export function selectCatalogs(program: string, version: string): string[] {
   assert.ok(

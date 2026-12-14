@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { selectCatalogs, usesProgramCatalogs } from "../../../tools/program-locales/selection.ts"
+import {
+  expectedProgramLocalePolicy,
+  selectCatalogs,
+  usesProgramCatalogs,
+} from "../../../tools/program-locales/selection.ts"
 import { sourceIdentity } from "../../../tools/program-locales/patch.ts"
 import {
   programLocaleImplementation,
@@ -132,15 +136,23 @@ test("wc retains the scalar target feature and one final guest verification", ()
 function syntheticLocaleSelection(program: string, version: string) {
   const identity = sourceIdentity(version)
   const keys = selectCatalogs(program, version)
+  const policy = expectedProgramLocalePolicy(program)
+  const ownedSource = policy.requiresOwnedSource
+    ? {
+        directory: `/fixture/${program}`,
+        revision: identity.revision,
+        receiptSha256: "b".repeat(64),
+      }
+    : null
   return JSON.stringify({
     program,
     policy: "utility-and-common-English-only",
     implementation: programLocaleImplementation(),
-    ownedSource: null,
+    ownedSource,
     sources: [
       {
         version,
-        source: identity.source,
+        source: ownedSource ? null : identity.source,
         buildScript: "/fixture/uucore/build.rs",
         buildScriptSha256: identity.buildScriptSha256,
         patchedBuildScriptSha256: "a".repeat(64),

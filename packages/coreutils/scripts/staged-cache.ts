@@ -303,6 +303,7 @@ function copyTreeFile(source: string, destination: string): void {
 }
 
 function verifyStagedCoreutilsRestore(
+  snapshotDir: string,
   rawStages: ReadonlyMap<string, string>,
   distStage: string,
   expectedDistNames: readonly string[],
@@ -340,6 +341,23 @@ function verifyStagedCoreutilsRestore(
     const stageRawDir = rawStages.get(rawDirectory(name))!
     const rawPath = resolve(stageRawDir, `${name}.wasm`)
     const rawBytes = assertRegularFile(rawPath, `Coreutils restore staged raw ${name}`)
+    if (usesLocales(name)) {
+      const stagedLocaleBytes = assertRegularFile(
+        `${rawPath}.locales.json`,
+        `Coreutils restore staged locale proof ${name}`,
+      )
+      const snapshotLocaleBytes = assertRegularFile(
+        resolve(snapshotDir, "raw", `${name}.wasm.locales.json`),
+        `Coreutils snapshot locale proof ${name}`,
+      )
+      assert.deepEqual(
+        stagedLocaleBytes,
+        snapshotLocaleBytes,
+        `Coreutils restore staged locale proof differs from verified snapshot: ${name}`,
+      )
+      if (options.localeProof) options.localeProof(rawPath, name)
+      else verifyLocaleSelectionProof(rawPath, name, options)
+    }
     const receiptPath = resolve(distStage, `${name}-program.json`)
     const receipt: unknown = JSON.parse(
       assertRegularFile(receiptPath, `Coreutils restore staged receipt ${name}`).toString("utf8"),
@@ -410,6 +428,7 @@ export function restoreCoreutilsSnapshot(
     }
 
     verifyStagedCoreutilsRestore(
+      snapshotDir,
       rawStages,
       distStage,
       distNames,

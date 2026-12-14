@@ -109,6 +109,20 @@ async function downloadVerified(
   expectedSha256: string,
   label: string,
 ): Promise<Uint8Array> {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir) {
+    const cachedPath = resolve(archiveDir, `${expectedSha256}.archive`)
+    if (existsSync(cachedPath)) {
+      const localBytes = new Uint8Array(readFileSync(cachedPath))
+      assert.equal(localBytes.length, expectedBytes, `${label} cached archive size mismatch`)
+      assert.equal(
+        sha256Hex(localBytes),
+        expectedSha256,
+        `${label} cached archive SHA-256 mismatch`,
+      )
+      return localBytes
+    }
+  }
   const response = await releaseDownload(url, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
   assert.ok(response.ok, `${label} archive download failed: HTTP ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())

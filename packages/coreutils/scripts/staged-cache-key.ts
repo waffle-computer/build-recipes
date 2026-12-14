@@ -75,6 +75,7 @@ export const coreutilsStagedTrackedInputPaths: readonly string[] = [
   ".github/actions/rust-build-cache",
   ".github/actions/wasi-libc-cache",
   ".github/actions/build-family",
+  "scripts/build-family.ts",
   "tools/linked-artifacts.ts",
   "tools/linked-imports.ts",
   "tools/program-admission.ts",

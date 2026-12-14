@@ -187,7 +187,13 @@ export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly strin
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
-  ripgrep: ["ripgrep:prepare", "ripgrep:build", "ripgrep:build:threads", "ripgrep:notices"],
+  ripgrep: [
+    "ripgrep:prepare",
+    "ripgrep:fetch",
+    "ripgrep:build",
+    "ripgrep:build:threads",
+    "ripgrep:notices",
+  ],
   sed: ["sed:build", "sed:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
 }
@@ -255,7 +261,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
-  ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:notices"],
+  ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
 }

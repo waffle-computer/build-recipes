@@ -14,15 +14,21 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  coreutilsStagedCacheKey,
+  coreutilsStagedTrackedInputPaths,
+} from "../packages/coreutils/scripts/staged-cache-key.ts"
+import {
   populateProgramSnapshot,
   restoreProgramSnapshot,
   verifyProgramSnapshot,
 } from "./program-staged-cache.ts"
 import {
+  familyKeySpecs,
   programStagedCacheKey,
   stagedProgramFamilies,
   type FamilyStagedKeyToolchains,
 } from "./program-staged-cache-key.ts"
+import { namedWasiFixture } from "./program-symbols-fixture.ts"
 import { copyTreeFile } from "./staged-cache-snapshot.ts"
 import {
   readCacheFileSafe,
@@ -236,6 +242,61 @@ describe("staged program cache keys and snapshots", () => {
       env: { ...MOCK_ENV, CFLAGS: "-O3" },
     })
     expect(changedEnvKey).not.toBe(baseKey)
+
+    // Both generic and coreutils staged keys must track scripts/build-family.ts and invalidate when it changes.
+    for (const family of stagedProgramFamilies) {
+      expect(familyKeySpecs[family].trackedInputPaths).toContain("scripts/build-family.ts")
+    }
+    expect(coreutilsStagedTrackedInputPaths).toContain("scripts/build-family.ts")
+
+    const producerBaseHashes = [
+      { path: "scripts/build-family.ts", mode: 0o644, sha256: "2".repeat(64) },
+    ]
+    const producerChangedHashes = [
+      { path: "scripts/build-family.ts", mode: 0o644, sha256: "3".repeat(64) },
+    ]
+    expect(
+      programStagedCacheKey("ripgrep", { ...baseOpts, fileHashes: producerChangedHashes }),
+    ).not.toBe(programStagedCacheKey("ripgrep", { ...baseOpts, fileHashes: producerBaseHashes }))
+    const coreutilsToolchains = {
+      ...MOCK_TOOLCHAINS,
+      compiler: {
+        command: "rustc",
+        version: "rustc 1.98.1",
+        sysroot: "/sysroot",
+        binarySha256: "d".repeat(64),
+        sysrootBinarySha256: "d".repeat(64),
+        wrapper: null,
+        workspaceWrapper: null,
+      },
+      cargo: {
+        command: "cargo",
+        version: "cargo 1.98.1",
+        binarySha256: "e".repeat(64),
+        effectiveConfig: {},
+      },
+      clearOracle: { version: "6.6" },
+      locales: [{ path: "tools/program-locales/prepare.ts", sha256: "f".repeat(64) }],
+    }
+    expect(
+      coreutilsStagedCacheKey({
+        root: REPO_ROOT,
+        env: MOCK_ENV,
+        workflowText: MOCK_WORKFLOW,
+        buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
+        toolchains: coreutilsToolchains,
+        fileHashes: producerChangedHashes,
+      }),
+    ).not.toBe(
+      coreutilsStagedCacheKey({
+        root: REPO_ROOT,
+        env: MOCK_ENV,
+        workflowText: MOCK_WORKFLOW,
+        buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
+        toolchains: coreutilsToolchains,
+        fileHashes: producerBaseHashes,
+      }),
+    )
   })
 
   test("populates, verifies, and atomically restores snapshots while preserving prior good outputs on copy failure or symlinked parent", async () => {
@@ -388,8 +449,11 @@ describe("staged program cache keys and snapshots", () => {
 
       const rgRaw = join(ordinaryDir, "rg.wasm")
       const rgThreadsRaw = join(threadsDir, "rg.wasm")
-      writeFileSync(rgRaw, minimalGuest())
-      writeFileSync(rgThreadsRaw, minimalGuest())
+      const rgOrdinaryBytes = namedWasiFixture(["_start", "rg_ordinary_entry"])
+      const rgThreadsBytes = namedWasiFixture(["_start", "rg_threads_entry"])
+      expect(Buffer.from(rgOrdinaryBytes).equals(Buffer.from(rgThreadsBytes))).toBe(false)
+      writeFileSync(rgRaw, rgOrdinaryBytes)
+      writeFileSync(rgThreadsRaw, rgThreadsBytes)
       sdk.tooling.stageProgram(
         rgRaw,
         join(distDir, "rg.wasm"),
@@ -435,6 +499,8 @@ describe("staged program cache keys and snapshots", () => {
 
       expect(existsSync(rgRaw)).toBe(true)
       expect(existsSync(rgThreadsRaw)).toBe(true)
+      expect(readFileSync(rgRaw).equals(Buffer.from(rgOrdinaryBytes))).toBe(true)
+      expect(readFileSync(rgThreadsRaw).equals(Buffer.from(rgThreadsBytes))).toBe(true)
       expect(readFileSync(join(distDir, "rg.wasm")).equals(expectedRgBytes)).toBe(true)
       expect(readFileSync(join(distDir, "rg-threads.wasm")).equals(expectedThreadsBytes)).toBe(true)
     } finally {

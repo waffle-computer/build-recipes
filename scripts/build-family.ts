@@ -679,6 +679,17 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           cwd: pkgDir("ripgrep"),
         },
         {
+          name: "ripgrep:fetch",
+          command: "cargo",
+          args: [
+            "fetch",
+            "--locked",
+            "--manifest-path",
+            resolve(pkgDir("ripgrep"), ".sources/ripgrep/Cargo.toml"),
+          ],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
           name: "ripgrep:build",
           command: "bun",
           args: ["run", "build"],
@@ -702,6 +713,17 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
           name: "ripgrep:prepare",
           command: "bun",
           args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:fetch",
+          command: "cargo",
+          args: [
+            "fetch",
+            "--locked",
+            "--manifest-path",
+            resolve(pkgDir("ripgrep"), ".sources/ripgrep/Cargo.toml"),
+          ],
           cwd: pkgDir("ripgrep"),
         },
         {
