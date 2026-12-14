@@ -69,6 +69,7 @@ export interface AdmitProgramArtifactsOptions {
   readonly family: CanonicalFamily
   readonly requireCompanions?: boolean
   readonly files?: readonly string[]
+  readonly expectedProgramIds?: readonly string[]
   readonly requireWasiLibcNotice?: boolean
   readonly visitedRoots?: Set<string>
 }
@@ -502,7 +503,17 @@ export function admitProgramArtifacts(
   }
   assert.ok(programs.length > 0, `Admission inventory under ${resolvedRoot} declares zero programs`)
   const actualIds = programs.map((program) => program.id).toSorted()
-  const expectedIds = Array.from(CANONICAL_PROGRAMS[family]).toSorted()
+  const canonicalIds = new Set(CANONICAL_PROGRAMS[family])
+  if (options.expectedProgramIds) {
+    assert.ok(
+      options.expectedProgramIds.length > 0 &&
+        options.expectedProgramIds.every((id) => canonicalIds.has(id)),
+      `expectedProgramIds for ${family} must be a non-empty subset of canonical inventory`,
+    )
+  }
+  const expectedIds = Array.from(
+    options.expectedProgramIds ?? CANONICAL_PROGRAMS[family],
+  ).toSorted()
   assert.deepEqual(
     actualIds,
     expectedIds,

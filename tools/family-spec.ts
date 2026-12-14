@@ -2,13 +2,26 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
-import type { CanonicalFamily, WasiTargetName } from "./release-schema.ts"
+import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
 
-export const SLICE_2B3_FAMILIES = ["awk", "diffutils", "git-wasi", "grep", "jq", "tar"] as const
-export type OnboardedFamily = (typeof SLICE_2B3_FAMILIES)[number]
+export const ONBOARDED_FAMILIES_LIST = [
+  "awk",
+  "coreutils",
+  "diffutils",
+  "findutils",
+  "git-wasi",
+  "grep",
+  "jq",
+  "ripgrep",
+  "sed",
+  "tar",
+] as const
+
+export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
 
 export const QUALIFICATION_MODE = {
   FULL: "full",
+  STAGED_CACHE_RESTORE: "staged-cache-restore",
   PARTIAL_SKIP_BUILD: "partial-skip-build",
 } as const
 
@@ -20,6 +33,7 @@ export interface PackageInventoryProgram {
   readonly path: string
   readonly aliases: readonly string[]
   readonly argv0?: string
+  readonly symbols?: string
 }
 
 export interface PackageInventoryManifest {
@@ -44,6 +58,18 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" }],
     extraLicenseFiles: [],
   },
+  coreutils: {
+    declaredSpdx: "MIT AND X11-distribute-modifications-variant",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "coreutils-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "clear/LICENSE.ncurses",
+        publicFilename: "coreutils-license-LICENSE.ncurses.txt",
+      },
+    ],
+  },
   diffutils: {
     declaredSpdx: "MIT AND GPL-3.0-or-later",
     packageLicenseFiles: [
@@ -51,6 +77,18 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       { sourceRelative: "LICENSE.gnu", publicFilename: "diffutils-license-LICENSE.gnu.txt" },
     ],
     extraLicenseFiles: [],
+  },
+  findutils: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "findutils-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "vendor/uutils-find/LICENSE",
+        publicFilename: "findutils-license-uutils-find-LICENSE.txt",
+      },
+    ],
   },
   "git-wasi": {
     declaredSpdx: "GPL-2.0-only",
@@ -97,6 +135,26 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
+  ripgrep: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      {
+        sourceRelative: "LICENSE.integration",
+        publicFilename: "ripgrep-license-LICENSE.integration.txt",
+      },
+    ],
+    extraLicenseFiles: [],
+  },
+  sed: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "sed-license-LICENSE.txt" }],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "third-party/uutils-sed/LICENSE",
+        publicFilename: "sed-license-uutils-sed-LICENSE.txt",
+      },
+    ],
+  },
   tar: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "tar-license-LICENSE.txt" }],
@@ -115,10 +173,28 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
 
 export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
+  coreutils: [
+    "coreutils:native-checksum-oracle",
+    "coreutils:build:clear",
+    "coreutils:build:echo",
+    "coreutils:build:utilities",
+    "coreutils:build:checksums",
+    "coreutils:build:remaining",
+    "coreutils:notices",
+  ],
   diffutils: ["diffutils:native-oracle", "diffutils:build", "diffutils:notices"],
+  findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
+  ripgrep: [
+    "ripgrep:prepare",
+    "ripgrep:fetch",
+    "ripgrep:build",
+    "ripgrep:build:threads",
+    "ripgrep:notices",
+  ],
+  sed: ["sed:build", "sed:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
 }
 
@@ -131,11 +207,32 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "awk:test:artifacts",
     "awk:typecheck",
   ],
+  coreutils: [
+    "coreutils:test:build-routes",
+    "coreutils:test:native",
+    "coreutils:test:clear:wasi",
+    "coreutils:test:date:wasi",
+    "coreutils:test:nl:wasi",
+    "coreutils:test:ls:wasi",
+    "coreutils:test:checksums:wasi",
+    "coreutils:test:utilities:wasi",
+    "coreutils:test:cwd:wasi",
+    "coreutils:typecheck",
+  ],
   diffutils: [
     "diffutils:test:source",
     "diffutils:test",
     "diffutils:test:wasi",
     "diffutils:typecheck",
+  ],
+  findutils: [
+    "findutils:test:source",
+    "findutils:test:build-route",
+    "findutils:test:native",
+    "findutils:test:find:wasi",
+    "findutils:test:xargs:wasi",
+    "findutils:test:packed:wasi",
+    "findutils:typecheck",
   ],
   "git-wasi": ["git-wasi:test:source", "git-wasi:typecheck", "git-wasi:test:wasi"],
   grep: ["grep:test:build-route", "grep:test:native", "grep:test:wasi", "grep:typecheck"],
@@ -147,18 +244,42 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "jq:test:wasi",
     "jq:typecheck",
   ],
+  ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
+  sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
 
+export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+  awk: ["awk:staged-cache:restore", "awk:notices"],
+  coreutils: [
+    "coreutils:staged-cache:restore",
+    "coreutils:native-checksum-oracle",
+    "coreutils:notices",
+  ],
+  diffutils: ["diffutils:staged-cache:restore", "diffutils:native-oracle", "diffutils:notices"],
+  findutils: ["findutils:staged-cache:restore", "findutils:notices"],
+  "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
+  grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
+  jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
+  ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
+  sed: ["sed:staged-cache:restore", "sed:notices"],
+  tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
+}
+
 export function isOnboardedFamily(family: CanonicalFamily): family is OnboardedFamily {
-  return (SLICE_2B3_FAMILIES as readonly string[]).includes(family)
+  return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family)
 }
 
 export function requiredGatesForFamily(
   family: OnboardedFamily,
   mode: QualificationMode = QUALIFICATION_MODE.FULL,
 ): readonly string[] {
-  const build = mode === QUALIFICATION_MODE.FULL ? FAMILY_BUILD_GATES[family] : []
+  let build: readonly string[] = []
+  if (mode === QUALIFICATION_MODE.FULL) {
+    build = FAMILY_BUILD_GATES[family]
+  } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
+    build = FAMILY_RESTORE_GATES[family]
+  }
   return ["sdk-lock-and-cli"].concat(build, FAMILY_VERIFY_GATES[family], [
     `${family}:linked-imports`,
     `${family}:admission`,
@@ -205,15 +326,99 @@ interface MultiUpstreamLock {
   >
 }
 
-function readSourceLockJson(repoRoot: string, family: OnboardedFamily): unknown {
-  return JSON.parse(readFileSync(join(repoRoot, "packages", family, "sources.lock.json"), "utf8"))
+interface RustRecipeLock {
+  readonly upstream: string
+  readonly revision: string
+}
+
+interface CoreutilsFileOpsLock {
+  readonly repository: string
+  readonly revision: string
+}
+
+interface CoreutilsClearLock {
+  readonly upstream: { readonly name: string; readonly version: string }
+  readonly license: { readonly spdx: string }
+}
+
+function readPackageJsonFile(repoRoot: string, family: OnboardedFamily, relPath: string): unknown {
+  return JSON.parse(readFileSync(join(repoRoot, "packages", family, relPath), "utf8"))
+}
+
+function deriveRustRecipeUpstreams(
+  repoRoot: string,
+  family: "coreutils" | "findutils" | "ripgrep" | "sed",
+): readonly UpstreamLicenseDeclaration[] {
+  if (family === FAMILY.COREUTILS) {
+    const uutils = readPackageJsonFile(
+      repoRoot,
+      FAMILY.COREUTILS,
+      "provenance/file-operations.source.json",
+    ) as CoreutilsFileOpsLock
+    const ncurses = readPackageJsonFile(
+      repoRoot,
+      FAMILY.COREUTILS,
+      "provenance/clear.source.json",
+    ) as CoreutilsClearLock
+    return [
+      {
+        name: "uutils/coreutils",
+        version: uutils.revision,
+        declaredSpdx: "MIT",
+        licenseTextPaths: ["coreutils-NOTICES.txt"],
+      },
+      {
+        name: ncurses.upstream.name,
+        version: ncurses.upstream.version,
+        declaredSpdx: ncurses.license.spdx,
+        licenseTextPaths: ["coreutils-license-LICENSE.ncurses.txt"],
+      },
+    ]
+  }
+  const recipe = readPackageJsonFile(repoRoot, family, "build-recipe.json") as RustRecipeLock
+  if (family === FAMILY.FINDUTILS) {
+    return [
+      {
+        name: recipe.upstream,
+        version: recipe.revision,
+        declaredSpdx: "MIT",
+        licenseTextPaths: ["findutils-license-uutils-find-LICENSE.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.RIPGREP) {
+    return [
+      {
+        name: recipe.upstream,
+        version: recipe.revision,
+        declaredSpdx: "MIT OR Unlicense",
+        licenseTextPaths: ["ripgrep-NOTICES.txt"],
+      },
+    ]
+  }
+  return [
+    {
+      name: recipe.upstream,
+      version: recipe.revision,
+      declaredSpdx: "MIT",
+      licenseTextPaths: ["sed-license-uutils-sed-LICENSE.txt"],
+    },
+  ]
 }
 
 export function deriveUpstreamsFromSourceLock(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
-  const raw = readSourceLockJson(repoRoot, family)
+  if (
+    family === FAMILY.COREUTILS ||
+    family === FAMILY.FINDUTILS ||
+    family === FAMILY.RIPGREP ||
+    family === FAMILY.SED
+  ) {
+    return deriveRustRecipeUpstreams(repoRoot, family)
+  }
+  const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock
     return [

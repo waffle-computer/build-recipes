@@ -1,32 +1,46 @@
 name: Patched wasi-libc cache
-description: Restore or download the digest-checked wasi-libc sysroot archive and extract it afresh outside the cache.
+description: Restore or download digest-checked wasi-libc sysroot archive(s) and extract them afresh outside the cache.
 inputs:
   target:
-    description: WASI sysroot target triple.
+    description: Comma-separated WASI sysroot target triple(s).
     required: false
     default: wasm32-wasip1
 runs:
   using: composite
   steps:
+    - name: Compute comma-free target cache key
+      id: cache-key
+      shell: bash
+      env:
+        WASI_TARGETS: ${{ inputs.target }}
+      run: |
+        set -euo pipefail
+        target_key="$(printf '%s\n' "$WASI_TARGETS" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u | paste -sd '+' -)"
+        if [[ -z "$target_key" ]]; then
+          echo "Empty wasi-libc target list" >&2
+          exit 1
+        fi
+        echo "target_key=$target_key" >> "$GITHUB_OUTPUT"
+
     - name: Restore digest-checked wasi-libc archive cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: .waffle-cache/wasi-libc/archives
-        key: wasi-libc-archive-${{ inputs.target }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('waffle-sdk.lock.json') }}
+        key: wasi-libc-archive-${{ steps.cache-key.outputs.target_key }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('waffle-sdk.lock.json') }}
 
     - name: Download pinned wasi-libc sysroot archive on cache miss
       shell: bash
       env:
-        WASI_TARGET: ${{ inputs.target }}
+        WASI_TARGETS: ${{ inputs.target }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        bun scripts/provision-wasi-libc.ts --download-only --target "$WASI_TARGET"
+        bun scripts/provision-wasi-libc.ts --download-only --target "$WASI_TARGETS"
 
     - name: Verify wasi-libc archive digest and extract afresh
       shell: bash
       env:
-        WASI_TARGET: ${{ inputs.target }}
+        WASI_TARGETS: ${{ inputs.target }}
       run: |
         set -euo pipefail
-        bun scripts/provision-wasi-libc.ts --extract --target "$WASI_TARGET" --github-env "$GITHUB_ENV"
+        bun scripts/provision-wasi-libc.ts --extract --target "$WASI_TARGETS" --github-env "$GITHUB_ENV"

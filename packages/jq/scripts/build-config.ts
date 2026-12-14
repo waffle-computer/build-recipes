@@ -27,6 +27,7 @@ export interface SourceLock {
     readonly revision: string
     readonly archive: string
     readonly archiveSha256: string
+    readonly archiveBytes: number
     readonly license: string
     readonly licensePath: string
     readonly licenseSha256: string
@@ -77,6 +78,10 @@ function readSourceLock(): SourceLock {
   assert.equal(parsed.upstream.name, "jq")
   assert.match(parsed.upstream.revision, /^[0-9a-f]{40}$/)
   assert.match(parsed.upstream.archiveSha256, /^[0-9a-f]{64}$/)
+  assert.ok(
+    Number.isSafeInteger(parsed.upstream.archiveBytes) && parsed.upstream.archiveBytes > 0,
+    "jq lock must pin positive integer archiveBytes",
+  )
   assert.match(parsed.upstream.licenseSha256, /^[0-9a-f]{64}$/)
   assert.match(parsed.upstream.bundled.oniguruma.licenseSha256, /^[0-9a-f]{64}$/)
   for (const notice of parsed.upstream.bundled.oniguruma.sourceNotices)

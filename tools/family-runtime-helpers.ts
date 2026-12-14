@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync, realpathSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import { defineProgramPackage, type ProgramCatalog } from "@waffle-os/runtime/programs"
@@ -11,6 +11,7 @@ const NODE_MODULES_ROOT = `${realpathSync(resolve(REPO_ROOT, "node_modules"))}${
 export const RUNTIME_WORKER = {
   FS: "fs",
   PREVIEW1: "preview1",
+  NOTIFICATION: "notification",
   PROCESS_OWNER: "process-owner",
 } as const
 
@@ -35,6 +36,7 @@ export interface StagedProgramSpec {
   readonly path: string
   readonly aliases?: readonly string[]
   readonly argv0?: string
+  readonly symbols?: string
 }
 
 export function loadStagedProgramPackage(options: {
@@ -50,7 +52,10 @@ export function loadStagedProgramPackage(options: {
       const derivationPath = resolve(distRoot, `${program.id}-program.json`)
       const wasmBytes = readFileSync(wasmPath)
       const derivation: unknown = JSON.parse(readFileSync(derivationPath, "utf8"))
-      const validated = validatePreparedProgram(derivation, wasmBytes)
+      const symbolsFile = program.symbols ?? `${program.id}-symbols.json`
+      const symbolsPath = resolve(distRoot, symbolsFile)
+      const symbolBytes = existsSync(symbolsPath) ? readFileSync(symbolsPath) : undefined
+      const validated = validatePreparedProgram(derivation, wasmBytes, undefined, symbolBytes)
       return {
         path: program.path,
         ...(program.aliases ? { aliases: Array.from(program.aliases) } : {}),

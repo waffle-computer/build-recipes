@@ -1,0 +1,23 @@
+{
+  "files": [
+    "dist/rg.wasm",
+    "dist/rg-program.json",
+    "dist/rg-threads.wasm",
+    "dist/rg-threads-program.json",
+    "dist/rg.NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "rg",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/rg",
+      "aliases": ["/bin/rg"]
+    },
+    {
+      "id": "rg-threads",
+      "target": "wasm32-wasip1-threads",
+      "path": "/usr/bin/rg-threads",
+      "aliases": []
+    }
+  ]
+}

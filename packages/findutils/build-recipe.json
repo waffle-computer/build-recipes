@@ -1,0 +1,32 @@
+{
+  "schema": "waffle-program-build-recipe/v1",
+  "status": "qualified in build-recipes via @waffle-os/runtime/tooling",
+  "sharedTools": "@waffle-os/runtime/tooling",
+  "copiedHelpers": false,
+  "familyRecipe": {
+    "root": "repository root",
+    "targetDirectory": ".build/findutils",
+    "releaseDirectory": ".build/findutils/wasm32-wasip1/release"
+  },
+  "wasiSdk": "34.0",
+  "wasiLibc": "2e6fb9d8ee0c",
+  "maxMemoryBytes": 268435456,
+  "toolRecipe": "scripts/build-findutils.ts",
+  "sourceVerification": ["scripts/test-find-source.ts", "scripts/test-xargs-source.ts"],
+  "generatedOutputs": ["find.wasm", "xargs.wasm"],
+  "note": "Active recipe uses the singular shared helper; no installer, public package or produced guest is claimed.",
+  "upstream": "uutils/findutils",
+  "revision": "505421d4e03586efeb7b9c55adf057599e192e0a",
+  "archiveSha256": "6b2426289c34e78256c2e3de7ac9486d08227faf11b46ea004cf3cd1ae52a545",
+  "patches": {
+    "find": {
+      "path": "vendor/uutils-find/wasi.patch",
+      "sha256": "bd00f0dde81393020ec3e5c93c071ede168564da9e8d57fe0f6367a4c57dd4bf"
+    },
+    "xargs": {
+      "path": "vendor/uutils-xargs/wasi.patch",
+      "sha256": "b0a494e8adfc5dc4512197c78789fa8580d210da0fd1e18125160668f507faa5"
+    }
+  },
+  "nativeQualification": "Bounded native find and xargs contract tests only; no WASI artifact or browser qualification is claimed."
+}

@@ -1,0 +1,16 @@
+import { resolve } from "node:path"
+import { stageCoreutilsArtifacts } from "./artifacts.ts"
+import { buildFamilyPrograms, stageFamilyPrograms } from "./build-family.ts"
+import { programReleaseDirectory, workspaceRoot } from "./build-config.ts"
+import { buildWc } from "./build-wc.ts"
+import { coreutilsNames, coreutilsPackageNames } from "./programs.ts"
+
+const artifacts = process.env.COREUTILS_ARTIFACTS
+if (artifacts) {
+  stageCoreutilsArtifacts(workspaceRoot, resolve(workspaceRoot, artifacts), programReleaseDirectory)
+} else {
+  buildFamilyPrograms(["-p", "waffle-cut", "-p", "waffle-tr", "--bins"], ["cut", "tr"])
+  buildWc()
+  buildFamilyPrograms(["-p", "waffle-coreutils", "--bins"], coreutilsPackageNames)
+}
+await stageFamilyPrograms(coreutilsNames)

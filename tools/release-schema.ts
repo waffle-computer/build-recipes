@@ -18,18 +18,32 @@ export const CATALOG_MAX_BYTES = 16 * 1024 * 1024
 export const REGISTRY_ORIGIN = "https://packages.waffleos.dev"
 export const REGISTRY_RELEASE_PREFIX = `${REGISTRY_ORIGIN}/v1/program-releases/`
 
+export const FAMILY = {
+  AWK: "awk",
+  COREUTILS: "coreutils",
+  DIFFUTILS: "diffutils",
+  FINDUTILS: "findutils",
+  GIT_WASI: "git-wasi",
+  GREP: "grep",
+  JQ: "jq",
+  PYTHON: "python",
+  RIPGREP: "ripgrep",
+  SED: "sed",
+  TAR: "tar",
+} as const
+
 export const CANONICAL_FAMILIES = [
-  "awk",
-  "coreutils",
-  "diffutils",
-  "findutils",
-  "git-wasi",
-  "grep",
-  "jq",
-  "python",
-  "ripgrep",
-  "sed",
-  "tar",
+  FAMILY.AWK,
+  FAMILY.COREUTILS,
+  FAMILY.DIFFUTILS,
+  FAMILY.FINDUTILS,
+  FAMILY.GIT_WASI,
+  FAMILY.GREP,
+  FAMILY.JQ,
+  FAMILY.PYTHON,
+  FAMILY.RIPGREP,
+  FAMILY.SED,
+  FAMILY.TAR,
 ] as const
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]

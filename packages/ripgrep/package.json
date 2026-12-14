@@ -1,0 +1,25 @@
+{
+  "name": "@waffle-os/ripgrep",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WASI ripgrep (single-threaded rg and threaded rg-threads) for Waffle runtimes.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/ripgrep"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-rg.ts",
+    "build:threads": "node scripts/build-rg.ts --threads",
+    "notices": "node scripts/build-rg.ts --notices",
+    "test:build-routes": "node --test ../../scripts/test-family-build-routes.ts",
+    "test:source": "node --test scripts/test-rg-source.ts scripts/test-rg-threads-recording.ts",
+    "test:wasi": "node scripts/test-rg-wasi.ts && bun test tests/rg-wasi.test.ts tests/rg-threads-wasi.test.ts",
+    "test:threads:wasi": "bun test tests/rg-threads-wasi.test.ts",
+    "record:threads": "node scripts/record-rg-threads.ts",
+    "typecheck": "tsc -p .",
+    "prepare:package": "bun run build && bun run build:threads && bun run notices"
+  },
+  "waffleHostInterface": 8
+}

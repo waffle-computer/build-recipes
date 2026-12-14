@@ -109,9 +109,12 @@ async function main(): Promise<void> {
   const runtime = createRuntime({
     workers: {
       fs: new URL(FamilyBrowserRoute.FS_WORKER, location.href),
+      preview1: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
+      notification: new URL(FamilyBrowserRoute.NOTIFICATION_WORKER, location.href),
       processOwner: new URL(FamilyBrowserRoute.PROCESS_OWNER_WORKER, location.href),
     },
     filesystem: { storage: "memory" },
+    observeOperations: true,
   })
   try {
     const completed = await withProgramAcceptance(

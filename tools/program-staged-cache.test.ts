@@ -14,15 +14,21 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  coreutilsStagedCacheKey,
+  coreutilsStagedTrackedInputPaths,
+} from "../packages/coreutils/scripts/staged-cache-key.ts"
+import {
   populateProgramSnapshot,
   restoreProgramSnapshot,
   verifyProgramSnapshot,
 } from "./program-staged-cache.ts"
 import {
+  familyKeySpecs,
   programStagedCacheKey,
   stagedProgramFamilies,
   type FamilyStagedKeyToolchains,
 } from "./program-staged-cache-key.ts"
+import { namedWasiFixture } from "./program-symbols-fixture.ts"
 import { copyTreeFile } from "./staged-cache-snapshot.ts"
 import {
   readCacheFileSafe,
@@ -236,6 +242,61 @@ describe("staged program cache keys and snapshots", () => {
       env: { ...MOCK_ENV, CFLAGS: "-O3" },
     })
     expect(changedEnvKey).not.toBe(baseKey)
+
+    // Both generic and coreutils staged keys must track scripts/build-family.ts and invalidate when it changes.
+    for (const family of stagedProgramFamilies) {
+      expect(familyKeySpecs[family].trackedInputPaths).toContain("scripts/build-family.ts")
+    }
+    expect(coreutilsStagedTrackedInputPaths).toContain("scripts/build-family.ts")
+
+    const producerBaseHashes = [
+      { path: "scripts/build-family.ts", mode: 0o644, sha256: "2".repeat(64) },
+    ]
+    const producerChangedHashes = [
+      { path: "scripts/build-family.ts", mode: 0o644, sha256: "3".repeat(64) },
+    ]
+    expect(
+      programStagedCacheKey("ripgrep", { ...baseOpts, fileHashes: producerChangedHashes }),
+    ).not.toBe(programStagedCacheKey("ripgrep", { ...baseOpts, fileHashes: producerBaseHashes }))
+    const coreutilsToolchains = {
+      ...MOCK_TOOLCHAINS,
+      compiler: {
+        command: "rustc",
+        version: "rustc 1.98.1",
+        sysroot: "/sysroot",
+        binarySha256: "d".repeat(64),
+        sysrootBinarySha256: "d".repeat(64),
+        wrapper: null,
+        workspaceWrapper: null,
+      },
+      cargo: {
+        command: "cargo",
+        version: "cargo 1.98.1",
+        binarySha256: "e".repeat(64),
+        effectiveConfig: {},
+      },
+      clearOracle: { version: "6.6" },
+      locales: [{ path: "tools/program-locales/prepare.ts", sha256: "f".repeat(64) }],
+    }
+    expect(
+      coreutilsStagedCacheKey({
+        root: REPO_ROOT,
+        env: MOCK_ENV,
+        workflowText: MOCK_WORKFLOW,
+        buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
+        toolchains: coreutilsToolchains,
+        fileHashes: producerChangedHashes,
+      }),
+    ).not.toBe(
+      coreutilsStagedCacheKey({
+        root: REPO_ROOT,
+        env: MOCK_ENV,
+        workflowText: MOCK_WORKFLOW,
+        buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
+        toolchains: coreutilsToolchains,
+        fileHashes: producerBaseHashes,
+      }),
+    )
   })
 
   test("populates, verifies, and atomically restores snapshots while preserving prior good outputs on copy failure or symlinked parent", async () => {
@@ -360,6 +421,88 @@ describe("staged program cache keys and snapshots", () => {
       expect(() => verifyProgramSnapshot("grep", snapshotDir, snapshotOptions)).toThrow(
         /inventory mismatch/,
       )
+    } finally {
+      resolved.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test("populates and restores multi-target ripgrep across ordinary and threads release directories", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-staged-ripgrep-test-"))
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+        expectedBinarySha256: resolved.binarySha256,
+      })
+
+      const fakeRoot = join(scratch, "workspace")
+      const pkgRoot = join(fakeRoot, "packages", "ripgrep")
+      const ordinaryDir = join(fakeRoot, ".build", "ripgrep", "wasm32-wasip1", "release")
+      const threadsDir = join(fakeRoot, ".build", "ripgrep", "wasm32-wasip1-threads", "release")
+      const distDir = join(pkgRoot, "dist")
+      mkdirSync(ordinaryDir, { recursive: true })
+      mkdirSync(threadsDir, { recursive: true })
+      mkdirSync(distDir, { recursive: true })
+
+      const rgRaw = join(ordinaryDir, "rg.wasm")
+      const rgThreadsRaw = join(threadsDir, "rg.wasm")
+      const rgOrdinaryBytes = namedWasiFixture(["_start", "rg_ordinary_entry"])
+      const rgThreadsBytes = namedWasiFixture(["_start", "rg_threads_entry"])
+      expect(Buffer.from(rgOrdinaryBytes).equals(Buffer.from(rgThreadsBytes))).toBe(false)
+      writeFileSync(rgRaw, rgOrdinaryBytes)
+      writeFileSync(rgThreadsRaw, rgThreadsBytes)
+      sdk.tooling.stageProgram(
+        rgRaw,
+        join(distDir, "rg.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      sdk.tooling.stageProgram(
+        rgThreadsRaw,
+        join(distDir, "rg-threads.wasm"),
+        { profile: sdk.tooling.VerificationMode.None },
+        undefined,
+        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+      )
+      writeFileSync(
+        join(pkgRoot, "package-artifacts.json"),
+        JSON.stringify({
+          files: [
+            "dist/rg.wasm",
+            "dist/rg-program.json",
+            "dist/rg-threads.wasm",
+            "dist/rg-threads-program.json",
+            "dist/rg.NOTICES.txt",
+          ],
+        }),
+      )
+
+      const snapshotDir = join(scratch, "ripgrep-snapshot")
+      const snapshotOptions = { root: fakeRoot, verifier: () => {} }
+      const expectedRgBytes = readFileSync(join(distDir, "rg.wasm"))
+      const expectedThreadsBytes = readFileSync(join(distDir, "rg-threads.wasm"))
+
+      const populated = populateProgramSnapshot("ripgrep", snapshotDir, snapshotOptions)
+      expect(populated.length).toBe(8)
+      expect(existsSync(join(snapshotDir, "raw", "rg.wasm"))).toBe(true)
+      expect(existsSync(join(snapshotDir, "raw", "rg-threads.wasm"))).toBe(true)
+
+      // Clean workspace and restore both targets atomically.
+      rmSync(ordinaryDir, { recursive: true, force: true })
+      rmSync(threadsDir, { recursive: true, force: true })
+      rmSync(distDir, { recursive: true, force: true })
+      restoreProgramSnapshot("ripgrep", snapshotDir, snapshotOptions)
+
+      expect(existsSync(rgRaw)).toBe(true)
+      expect(existsSync(rgThreadsRaw)).toBe(true)
+      expect(readFileSync(rgRaw).equals(Buffer.from(rgOrdinaryBytes))).toBe(true)
+      expect(readFileSync(rgThreadsRaw).equals(Buffer.from(rgThreadsBytes))).toBe(true)
+      expect(readFileSync(join(distDir, "rg.wasm")).equals(expectedRgBytes)).toBe(true)
+      expect(readFileSync(join(distDir, "rg-threads.wasm")).equals(expectedThreadsBytes)).toBe(true)
     } finally {
       resolved.dispose()
       rmSync(scratch, { recursive: true, force: true })

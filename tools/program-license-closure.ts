@@ -107,6 +107,7 @@ export interface CargoGraphInput {
   readonly roots: readonly string[]
   readonly targets?: readonly WasiTarget[]
   readonly features?: string
+  readonly noDefaultFeatures?: boolean
   readonly manifestPath?: string
   readonly metadataByTarget?: ReadonlyMap<WasiTarget, unknown>
 }
@@ -379,29 +380,37 @@ function resolveGraphTargets(
   graph: CargoGraphInput,
   family: CanonicalFamily,
 ): readonly WasiTarget[] {
-  const expected = requiredTargetsForFamily(family)
-  if (graph.targets === undefined) return expected
+  const allowed = new Set<WasiTarget>(requiredTargetsForFamily(family))
+  if (graph.targets === undefined) return Array.from(allowed)
   assert.ok(graph.targets.length > 0, `${family}: Cargo graph targets must be non-empty`)
-  const actualSorted = Array.from(new Set(graph.targets)).toSorted()
-  const expectedSorted = Array.from(expected).toSorted()
-  assert.deepEqual(
-    actualSorted,
-    expectedSorted,
-    `${family}: Cargo graph targets must cover all required family targets`,
-  )
-  return expected
+  const unique = Array.from(new Set(graph.targets))
+  for (const target of unique) {
+    assert.ok(
+      allowed.has(target),
+      `${family}: unexpected Cargo graph target ${target} (allowed: ${Array.from(allowed).join(", ")})`,
+    )
+  }
+  return unique
 }
 
 function collectGraphSelectedPackages(
   graph: CargoGraphInput,
   family: CanonicalFamily,
+  coveredTargets: Set<WasiTarget>,
 ): Map<string, Record<string, unknown>> {
   const targets = resolveGraphTargets(graph, family)
   const merged = new Map<string, Record<string, unknown>>()
   for (const target of targets) {
+    coveredTargets.add(target)
     const metadata =
       graph.metadataByTarget?.get(target) ??
-      readCargoMetadata(graph.manifestRoot, graph.features, graph.manifestPath, target)
+      readCargoMetadata(
+        graph.manifestRoot,
+        graph.features,
+        graph.manifestPath,
+        target,
+        graph.noDefaultFeatures ?? false,
+      )
     for (const [id, pkg] of selectedCargoPackages(metadata, graph.roots)) {
       merged.set(id, pkg)
     }
@@ -416,25 +425,57 @@ function collectCargoComponents(
   admittedNotices: readonly VerifiedNoticeArtifact[],
   licenseRegistry: Map<string, LicenseTextRecord>,
 ): SpdxComponentRecord[] {
+  if (graphs.length === 0) return []
   const seenIds = new Set<string>()
-  const components: SpdxComponentRecord[] = []
+  const byNameVersion = new Map<string, SpdxComponentRecord>()
+  const coveredTargets = new Set<WasiTarget>()
   for (const graph of graphs) {
-    const selected = collectGraphSelectedPackages(graph, family)
+    const selected = collectGraphSelectedPackages(graph, family, coveredTargets)
     for (const id of Array.from(selected.keys()).toSorted()) {
       if (seenIds.has(id)) continue
       seenIds.add(id)
-      components.push(
-        buildCargoSpdxComponent(
-          selected.get(id)!,
-          family,
-          policy,
-          admittedNotices,
-          licenseRegistry,
-        ),
+      const component = buildCargoSpdxComponent(
+        selected.get(id)!,
+        family,
+        policy,
+        admittedNotices,
+        licenseRegistry,
       )
+      const key = `${component.name}@${component.version}`
+      const existing = byNameVersion.get(key)
+      if (!existing) {
+        byNameVersion.set(key, component)
+        continue
+      }
+      assert.equal(
+        component.declaredSpdx,
+        existing.declaredSpdx,
+        `${family}: conflicting SPDX declarations across Cargo workspaces for ${key}`,
+      )
+      assert.equal(
+        component.effectiveSpdx,
+        existing.effectiveSpdx,
+        `${family}: conflicting effective SPDX across Cargo workspaces for ${key}`,
+      )
+      assert.equal(
+        component.category,
+        existing.category,
+        `${family}: conflicting license category across Cargo workspaces for ${key}`,
+      )
+      if (existing.source === null && component.source !== null) {
+        byNameVersion.set(key, component)
+      }
     }
   }
-  return components
+  const expectedTargets = Array.from(requiredTargetsForFamily(family)).toSorted()
+  assert.deepEqual(
+    Array.from(coveredTargets).toSorted(),
+    expectedTargets,
+    `${family}: Cargo graph targets must cover all required family targets`,
+  )
+  return Array.from(byNameVersion.keys())
+    .toSorted()
+    .map((key) => byNameVersion.get(key)!)
 }
 
 export function assertUniqueSpdxComponents(

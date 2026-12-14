@@ -284,7 +284,10 @@ function verifyExpectedBindings(
   manifest: FamilyBundleManifest,
   options: VerifyFamilyBundleOptions,
 ): void {
-  if (manifest.qualificationMode !== QUALIFICATION_MODE.FULL && !options.allowPartialSkipBuild) {
+  const isFullQualification =
+    manifest.qualificationMode === QUALIFICATION_MODE.FULL ||
+    manifest.qualificationMode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE
+  if (!isFullQualification && !options.allowPartialSkipBuild) {
     throw new Error(
       `Bundle ${manifest.family} was emitted in "${manifest.qualificationMode}" mode and is not a full qualification bundle`,
     )

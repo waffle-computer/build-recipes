@@ -1,4 +1,4 @@
-import type { Runtime } from "@waffle-os/runtime"
+import type { OperationImage, Runtime } from "@waffle-os/runtime"
 import {
   createSharedControlAllocator,
   createWorkerProcessTransport,
@@ -491,6 +491,8 @@ async function createSession(
   }
 }
 
+const THREADED_PROGRAM_PATHS: ReadonlySet<string> = new Set(["/usr/bin/dd", "/usr/bin/rg-threads"])
+
 async function createInstalledSession(
   options: ProgramAcceptanceOptions,
 ): Promise<InstalledSession> {
@@ -514,11 +516,34 @@ async function createInstalledSession(
       },
     })
   }
-  const installation = await installPrograms(runtime, packages, { launcher })
+  const regularPackages: ProgramPackage[] = []
+  const threadedPackages: ProgramPackage[] = []
+  for (const pkg of packages) {
+    const regular = pkg.programs.filter((program) => !THREADED_PROGRAM_PATHS.has(program.path))
+    const threaded = pkg.programs.filter((program) => THREADED_PROGRAM_PATHS.has(program.path))
+    if (regular.length > 0) regularPackages.push({ name: pkg.name, programs: regular })
+    if (threaded.length > 0) {
+      threadedPackages.push({ name: `${pkg.name}-threads`, programs: threaded })
+    }
+  }
+  const regularInstall = await installPrograms(runtime, regularPackages, { launcher })
+  let threadedInstall: ProgramInstallation | undefined
   try {
+    if (threadedPackages.length > 0) {
+      threadedInstall = await installPrograms(runtime, threadedPackages)
+    }
+    const installation: ProgramInstallation = {
+      path: Array.from(new Set(regularInstall.path.concat(threadedInstall?.path ?? []))),
+      executables: regularInstall.executables.concat(threadedInstall?.executables ?? []),
+      dispose: async () => {
+        await threadedInstall?.dispose()
+        await regularInstall.dispose()
+      },
+    }
     return { session: await createSession(runtime, launches, redirectFiles), installation }
   } catch (error) {
-    await installation.dispose()
+    await threadedInstall?.dispose()
+    await regularInstall.dispose()
     throw error
   }
 }
@@ -770,9 +795,176 @@ async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<v
   expectExecution(await session.exec(status), status, 0, "")
 }
 
-export const SIX_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
+const OperationDiagnosticsStatus = {
+  EMPTY: "empty",
+  RECORDING: "recording",
+} as const
+
+const MAIN_THREAD_ID = 1
+const EXPECTED_DD_SIBLING_THREADS = 2
+const EXPECTED_RG_SIBLING_THREADS = 2
+
+function readOperationImages(runtime: Runtime): {
+  readonly owned: readonly OperationImage[]
+  readonly departed: readonly OperationImage[]
+} {
+  const snapshot = runtime.operationDiagnostics()
+  if (snapshot.status === OperationDiagnosticsStatus.EMPTY) {
+    return { owned: [], departed: [] }
+  }
+  assert(
+    snapshot.status === OperationDiagnosticsStatus.RECORDING,
+    `Operation diagnostics must be recording, got ${snapshot.status}`,
+  )
+  assert(snapshot.skippedImages === 0, `Incomplete thread history: ${snapshot.skippedImages}`)
+  return snapshot
+}
+
+function captureThreadBaseline(runtime: Runtime): number {
+  const { owned, departed } = readOperationImages(runtime)
+  assert(owned.length === 0, `Previous command still owns ${owned.length} thread(s)`)
+  return departed.reduce((max, image) => Math.max(max, image.captureId), 0)
+}
+
+function assertDepartedSiblingThreads(
+  runtime: Runtime,
+  baseline: number,
+  expectedCount: number,
+  label: string,
+): void {
+  const { owned, departed } = readOperationImages(runtime)
+  assert(owned.length === 0, `${label}: ${owned.length} thread(s) outlived their process`)
+  const current = departed.filter((image) => image.captureId > baseline)
+  const main = current.find((image) => image.tid === MAIN_THREAD_ID)
+  assert(main !== undefined, `${label}: missing main thread operation record`)
+  const tids = current.map((image) => {
+    assert(image.pid === main.pid, `${label}: unexpected pid ${image.pid} !== ${main.pid}`)
+    assert(
+      image.generation === main.generation,
+      `${label}: unexpected generation ${image.generation} !== ${main.generation}`,
+    )
+    return image.tid
+  })
+  assert(new Set(tids).size === tids.length, `${label}: duplicate thread id recorded`)
+  const siblings = tids.filter((tid) => tid !== MAIN_THREAD_ID)
+  assert(
+    siblings.length === expectedCount,
+    `${label}: expected ${expectedCount} sibling thread(s) to launch and retire, saw ${siblings.length}`,
+  )
+}
+
+async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-coreutils")
+  await session.filesystem.writeFile("/accept-coreutils/lines.txt", "beta\nalpha\nbeta\n")
+
+  const echo = commandRequest(["echo", "-n", "waffle-ok"], "/accept-coreutils")
+  expectExecution(await session.exec(echo), echo, 0, "waffle-ok")
+
+  const sort = commandRequest(["sort", "-u", "lines.txt"], "/accept-coreutils")
+  expectExecution(await session.exec(sort), sort, 0, "alpha\nbeta\n")
+
+  const sha = commandRequest(["sha256sum", "lines.txt"], "/accept-coreutils")
+  const shaRes = await session.exec(sha)
+  expectCommandExit(shaRes, sha.argv, 0)
+  assert(
+    decoder.decode(shaRes.stdout).endsWith("  lines.txt\n"),
+    `Unexpected sha256sum output: ${decoder.decode(shaRes.stdout)}`,
+  )
+
+  // Threaded dd copies bytes and launches + joins its progress and alarm sibling threads.
+  await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n")
+  const ddBaseline = captureThreadBaseline(session.runtime)
+  const ddResult = await session.runtime.run("/usr/bin/dd", ["if=dd.in", "of=dd.out", "bs=8"], {
+    cwd: "/accept-coreutils",
+    env: { PATH, PWD: "/accept-coreutils" },
+  })
+  assert(
+    ddResult.exit?.kind === "exited" && ddResult.exit.code === 0,
+    `Unexpected dd exit: ${JSON.stringify(ddResult.exit)} stderr=${decoder.decode(ddResult.stderr.bytes)}`,
+  )
+  const ddOut = decoder.decode(await session.filesystem.readFile("/accept-coreutils/dd.out"))
+  assert(ddOut === "threaded-dd-payload\n", `Unexpected dd output: ${JSON.stringify(ddOut)}`)
+  assertDepartedSiblingThreads(session.runtime, ddBaseline, EXPECTED_DD_SIBLING_THREADS, "dd")
+}
+
+async function runFindutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-find/sub")
+  await session.filesystem.writeFile("/accept-find/sub/item.txt", "found\n")
+
+  const find = commandRequest(["find", "sub", "-type", "f", "-print"], "/accept-find")
+  expectExecution(await session.exec(find), find, 0, "sub/item.txt\n")
+
+  const xargs = stdinCommandRequest(session, ["xargs", "-n1", "find"], "sub\n", "/accept-find")
+  const xargsRes = await session.exec(xargs)
+  expectCommandExit(xargsRes, xargs.argv, 0)
+  assert(
+    decoder.decode(xargsRes.stdout) === "sub\nsub/item.txt\n",
+    `Unexpected xargs+find output: ${JSON.stringify(decoder.decode(xargsRes.stdout))}`,
+  )
+}
+
+async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  const dirs = ["dir1", "dir2", "dir3", "dir4"] as const
+  for (const dir of dirs) {
+    await session.filesystem.mkdirp(`/accept-rg/${dir}`)
+    await session.filesystem.writeFile(`/accept-rg/${dir}/hit.txt`, `${dir}\nwaffle-hit\n`)
+  }
+  const expectedSorted = dirs.map((dir) => `${dir}/hit.txt:2:waffle-hit`)
+
+  const rg = commandRequest(["rg", "--no-heading", "--sort", "path", "waffle-hit"], "/accept-rg")
+  expectExecution(await session.exec(rg), rg, 0, `${expectedSorted.join("\n")}\n`)
+
+  // Parallel rg-threads must NOT pass --sort (which forces single-threaded execution in ripgrep).
+  const rgBaseline = captureThreadBaseline(session.runtime)
+  const rgThreadsRes = await session.runtime.run(
+    "/usr/bin/rg-threads",
+    ["-j2", "--no-heading", "-n", "waffle-hit"].concat(dirs),
+    { cwd: "/accept-rg", env: { PATH, PWD: "/accept-rg" } },
+  )
+  assert(
+    rgThreadsRes.exit?.kind === "exited" && rgThreadsRes.exit.code === 0,
+    `Unexpected rg-threads exit: ${JSON.stringify(rgThreadsRes.exit)} stderr=${decoder.decode(rgThreadsRes.stderr.bytes)}`,
+  )
+  assert(
+    rgThreadsRes.stderr.bytes.length === 0,
+    `Unexpected rg-threads stderr: ${decoder.decode(rgThreadsRes.stderr.bytes)}`,
+  )
+  const actualSorted = decoder
+    .decode(rgThreadsRes.stdout.bytes)
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .toSorted()
+  assert(
+    JSON.stringify(actualSorted) === JSON.stringify(expectedSorted),
+    `Unexpected rg-threads output: ${JSON.stringify(actualSorted)}`,
+  )
+  assertDepartedSiblingThreads(
+    session.runtime,
+    rgBaseline,
+    EXPECTED_RG_SIBLING_THREADS,
+    "rg-threads",
+  )
+}
+
+async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  const replace = stdinCommandRequest(session, ["sed", "s/world/waffle/g"], "hello world\n")
+  expectExecution(await session.exec(replace), replace, 0, "hello waffle\n")
+}
+
+export const TEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
+  {
+    name: "coreutils echo, sort, sha256sum, and threaded dd",
+    family: "coreutils",
+    run: runCoreutilsAcceptance,
+  },
   { name: "diffutils unified diff and cmp", family: "diffutils", run: runDiffutilsAcceptance },
+  {
+    name: "findutils find traversal and xargs spawn",
+    family: "findutils",
+    run: runFindutilsAcceptance,
+  },
   {
     name: "git-wasi isolated repo init/add/commit/log",
     family: "git-wasi",
@@ -780,6 +972,12 @@ export const SIX_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   },
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
   { name: "jq json filter and syntax error", family: "jq", run: runJqAcceptance },
+  {
+    name: "ripgrep single-threaded rg and threaded rg-threads",
+    family: "ripgrep",
+    run: runRipgrepAcceptance,
+  },
+  { name: "sed stream substitution", family: "sed", run: runSedAcceptance },
   { name: "tar gzip create and extract roundtrip", family: "tar", run: runTarAcceptance },
 ]
 
@@ -787,5 +985,5 @@ export function acceptanceCasesForFamilies(
   families: readonly CanonicalFamily[],
 ): FamilyAcceptanceCase[] {
   const selected = new Set(families)
-  return SIX_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
+  return TEN_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
 }

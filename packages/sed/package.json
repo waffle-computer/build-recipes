@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/sed",
+  "version": "0.0.0",
+  "private": true,
+  "description": "WASI sed for Waffle runtimes.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/sed"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-sed.ts",
+    "test:build-routes": "node --test ../../scripts/test-family-build-routes.ts",
+    "test:source": "node --test scripts/test-sed-source.ts",
+    "test:wasi": "bun test tests/sed-wasi.test.ts",
+    "typecheck": "tsc -p .",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices"
+  },
+  "waffleHostInterface": 8
+}

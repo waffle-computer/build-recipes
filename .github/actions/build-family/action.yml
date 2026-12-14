@@ -25,6 +25,12 @@ runs:
         bun-version: ${{ inputs.bun-version }}
         node-version: ${{ inputs.node-version }}
 
+    - name: Setup Rust toolchain and cache (Rust families)
+      if: inputs.family == 'coreutils' || inputs.family == 'findutils' || inputs.family == 'ripgrep' || inputs.family == 'sed'
+      uses: ./.github/actions/rust-build-cache
+      with:
+        cache-key-suffix: family-${{ inputs.family }}
+
     - name: Use main Ubuntu archive
       uses: ./.github/actions/ubuntu-main-archive
 
@@ -79,26 +85,68 @@ runs:
 
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
+      with:
+        target: ${{ (inputs.family == 'coreutils' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
 
-    - name: Prepare pinned upstream sources
+    - name: Restore digest-checked upstream release archive cache
+      if: inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'tar'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .waffle-cache/upstream-archives/${{ inputs.family }}
+        key: upstream-archives-${{ inputs.family }}-${{ hashFiles('packages/*/sources.lock.json') }}
+
+    - name: Download pinned upstream release archives
+      if: inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'tar'
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
+        bun scripts/download-upstream-archives.ts "$FAMILY" --out-dir ".waffle-cache/upstream-archives/$FAMILY"
+
+    - name: Prepare pinned upstream sources
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
+      run: |
+        set -euo pipefail
         bun scripts/build-family.ts "$FAMILY" --prepare-only
 
-    - name: Build, verify, and emit admitted family bundle
+    - name: Compute exact staged cache key
+      id: staged-key
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
       run: |
         set -euo pipefail
-        bun scripts/build-family.ts "$FAMILY" --bundle-dir "$RUNNER_TEMP/family-bundle-$FAMILY"
+        if [[ "$FAMILY" == "coreutils" ]]; then
+          key="$(bun packages/coreutils/scripts/staged-cache-key.ts)"
+        else
+          key="$(bun tools/program-staged-cache-key.ts "$FAMILY")"
+        fi
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+
+    - name: Restore exact staged family snapshot cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ${{ runner.temp }}/waffle-staged-cache/${{ inputs.family }}
+        key: ${{ steps.staged-key.outputs.key }}
+
+    - name: Build, verify, and emit admitted family bundle
+      shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
+      run: |
+        set -euo pipefail
+        bun scripts/build-family.ts "$FAMILY" \
+          --staged-cache-dir "$RUNNER_TEMP/waffle-staged-cache/$FAMILY" \
+          --bundle-dir "$RUNNER_TEMP/family-bundle-$FAMILY"
 
     - name: Upload immutable family bundle
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

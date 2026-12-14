@@ -24,6 +24,7 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildDirectory,
@@ -94,15 +95,25 @@ function verifyExtractedLicenses(root: string): void {
   }
 }
 
-async function readOrDownloadArchive(archivePath?: string): Promise<Uint8Array> {
+export async function readOrDownloadArchive(archivePath?: string): Promise<Uint8Array> {
   if (archivePath) {
     const localBytes = readFileSync(archivePath)
+    assert.equal(localBytes.byteLength, sourceLock.upstream.archiveBytes, "jq local archive size")
     assert.equal(sha256(localBytes), sourceLock.upstream.archiveSha256, "jq local archive checksum")
     return localBytes
+  }
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    return readPinnedUpstreamArchive(archiveDir, {
+      sha256: sourceLock.upstream.archiveSha256,
+      bytes: sourceLock.upstream.archiveBytes,
+      label: "jq",
+    })
   }
   const response = await releaseDownload(sourceLock.upstream.archive, { timeoutMs: 60_000 })
   assert.ok(response.ok, `jq source download failed: ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
+  assert.equal(bytes.byteLength, sourceLock.upstream.archiveBytes, "jq source archive size")
   assert.equal(sha256(bytes), sourceLock.upstream.archiveSha256, "jq source archive checksum")
   return bytes
 }

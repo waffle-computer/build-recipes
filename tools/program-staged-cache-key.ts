@@ -8,6 +8,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { programLocaleImplementation } from "./program-locales/prepare.ts"
 import type { CanonicalFamily } from "./release-schema.ts"
 import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
 import {
@@ -134,6 +135,7 @@ const sharedBaseInputs: readonly string[] = [
   ".github/actions/program-sdk",
   ".github/actions/setup-tools",
   ".github/actions/wasi-libc-cache",
+  "scripts/build-family.ts",
   "tools/linked-artifacts.ts",
   "tools/linked-imports.ts",
   "tools/program-admission.ts",
@@ -150,7 +152,7 @@ const sharedBaseInputs: readonly string[] = [
 ]
 
 const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(
-  [".github/actions/rust-build-cache"],
+  [".github/actions/rust-build-cache", "tools/program-locales"],
   SHARED_RUST_CRATE_DIRS,
 )
 
@@ -374,7 +376,13 @@ export function programStagedCacheKey(
       label: family,
     }),
     toolchains:
-      options.toolchains ?? measureFamilyToolchains(spec, root, env, options.localeImplementation),
+      options.toolchains ??
+      measureFamilyToolchains(
+        spec,
+        root,
+        env,
+        options.localeImplementation ?? programLocaleImplementation,
+      ),
     effectiveEnv: effectiveBuildEnv(env),
     files: options.fileHashes ?? hashTrackedInputs(root, spec.trackedInputPaths, family),
   }

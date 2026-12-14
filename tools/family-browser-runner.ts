@@ -286,6 +286,7 @@ export async function runFamilyBrowserQualification(options: {
       [FamilyBrowserRoute.FS_WORKER, runtimeWorkerPath(RUNTIME_WORKER.FS)],
       [FamilyBrowserRoute.PROCESS_OWNER_WORKER, runtimeWorkerPath(RUNTIME_WORKER.PROCESS_OWNER)],
       [FamilyBrowserRoute.PREVIEW1_WORKER, runtimeWorkerPath(RUNTIME_WORKER.PREVIEW1)],
+      [FamilyBrowserRoute.NOTIFICATION_WORKER, runtimeWorkerPath(RUNTIME_WORKER.NOTIFICATION)],
     ]
     const bundled = await Promise.all(
       entries.map(async ([route, path]) => [route, await bundleEntry(bundleOut, path)] as const),

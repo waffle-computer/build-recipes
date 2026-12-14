@@ -29,14 +29,31 @@ type ProvisionMode = (typeof MODE)[keyof typeof MODE]
 
 interface ProvisionArgs {
   readonly mode: ProvisionMode
-  readonly target: WasiTarget
+  readonly targets: readonly WasiTarget[]
   readonly archiveDir: string
   readonly githubEnv?: string
 }
 
+function parseTargets(raw: string): WasiTarget[] {
+  const parts = raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+  assert.ok(parts.length > 0, "Specify at least one WASI target")
+  const unique: WasiTarget[] = []
+  for (const part of parts) {
+    assert.ok(
+      part === "wasm32-wasip1" || part === "wasm32-wasip1-threads",
+      `Unsupported WASI target: ${part}`,
+    )
+    if (!unique.includes(part)) unique.push(part)
+  }
+  return unique
+}
+
 function parseProvisionArgs(argv: readonly string[]): ProvisionArgs {
   let mode: ProvisionMode | undefined
-  let target: WasiTarget = "wasm32-wasip1"
+  let targets: WasiTarget[] = ["wasm32-wasip1"]
   let archiveDir = DEFAULT_ARCHIVE_DIR
   let githubEnv: string | undefined
   for (let i = 0; i < argv.length; i += 1) {
@@ -44,13 +61,10 @@ function parseProvisionArgs(argv: readonly string[]): ProvisionArgs {
     if (arg === "--download-only") mode = MODE.DOWNLOAD_ONLY
     else if (arg === "--download-all") mode = MODE.DOWNLOAD_ALL
     else if (arg === "--extract") mode = MODE.EXTRACT
-    else if (arg === "--target") {
+    else if (arg === "--target" || arg === "--targets") {
       const value = argv[++i]
-      assert.ok(
-        value === "wasm32-wasip1" || value === "wasm32-wasip1-threads",
-        `Unsupported WASI target: ${String(value)}`,
-      )
-      target = value
+      assert.ok(value, `Missing value for ${arg}`)
+      targets = parseTargets(value)
     } else if (arg === "--archive-dir") {
       const value = argv[++i]
       assert.ok(value, "Missing value for --archive-dir")
@@ -63,7 +77,7 @@ function parseProvisionArgs(argv: readonly string[]): ProvisionArgs {
     }
   }
   assert.ok(mode, "Specify one of --download-only, --download-all, or --extract")
-  return { mode, target, archiveDir, githubEnv }
+  return { mode, targets, archiveDir, githubEnv }
 }
 
 async function ensureCachedArchive(
@@ -119,58 +133,66 @@ async function main(): Promise<void> {
     return
   }
 
-  const sysroot = pin.sysroots[args.target]
-  const fileName = `${sysroot.sha256}-${sysroot.asset}`
-  const cachedPath = join(args.archiveDir, fileName)
-
   if (args.mode === MODE.DOWNLOAD_ONLY) {
-    const result = await ensureCachedArchive(
-      sdk,
-      args.archiveDir,
-      sysroot.url,
-      sysroot.asset,
-      sysroot.sha256,
-    )
-    console.log(JSON.stringify({ target: args.target, ...result }))
+    const downloaded = []
+    for (const target of args.targets) {
+      const sysroot = pin.sysroots[target]
+      const result = await ensureCachedArchive(
+        sdk,
+        args.archiveDir,
+        sysroot.url,
+        sysroot.asset,
+        sysroot.sha256,
+      )
+      downloaded.push({ target, ...result })
+    }
+    console.log(JSON.stringify({ targets: downloaded }))
     return
   }
 
-  const cached = readCacheFileSafe(cachedPath)
-  assert.ok(cached, `Missing verified wasi-libc archive: ${cachedPath}`)
-  assert.equal(sha256Hex(cached), sysroot.sha256, "Cached wasi-libc archive digest mismatch")
-
+  // Wipe extracted sysroots once, then verify and extract every requested target afresh.
   const sysrootCacheDir = resolve(REPO_ROOT, ".build", "wasi-libc")
   rmSync(sysrootCacheDir, { recursive: true, force: true })
 
-  const envWithoutToken: NodeJS.ProcessEnv = {
-    ...process.env,
-    WAFFLE_WASI_LIBC_ARCHIVE: cachedPath,
-  }
-  delete envWithoutToken.GITHUB_TOKEN
-  delete envWithoutToken.GH_TOKEN
-  const [command, commandArgs] = sdk.tooling.wasiSysrootCommand({
-    root: REPO_ROOT,
-    waffle: sdk.inputs.root,
-    target: args.target,
-    env: envWithoutToken,
-  })
-  execFileSync(command, commandArgs, {
-    cwd: REPO_ROOT,
-    env: envWithoutToken,
-    stdio: "inherit",
-  })
+  const extracted = []
+  let singleArchivePath: string | undefined
+  for (const target of args.targets) {
+    const sysroot = pin.sysroots[target]
+    const fileName = `${sysroot.sha256}-${sysroot.asset}`
+    const cachedPath = join(args.archiveDir, fileName)
+    const cached = readCacheFileSafe(cachedPath)
+    assert.ok(cached, `Missing verified wasi-libc archive: ${cachedPath}`)
+    assert.equal(
+      sha256Hex(cached),
+      sysroot.sha256,
+      `Cached wasi-libc archive digest mismatch: ${target}`,
+    )
 
-  if (args.githubEnv) {
-    appendFileSync(args.githubEnv, `WAFFLE_WASI_LIBC_ARCHIVE=${cachedPath}\n`, "utf8")
+    const envWithoutToken: NodeJS.ProcessEnv = {
+      ...process.env,
+      WAFFLE_WASI_LIBC_ARCHIVE: cachedPath,
+    }
+    delete envWithoutToken.GITHUB_TOKEN
+    delete envWithoutToken.GH_TOKEN
+    const [command, commandArgs] = sdk.tooling.wasiSysrootCommand({
+      root: REPO_ROOT,
+      waffle: sdk.inputs.root,
+      target,
+      env: envWithoutToken,
+    })
+    execFileSync(command, commandArgs, {
+      cwd: REPO_ROOT,
+      env: envWithoutToken,
+      stdio: "inherit",
+    })
+    singleArchivePath = cachedPath
+    extracted.push({ target, extracted: true, archive: cachedPath, sha256: sysroot.sha256 })
   }
-  console.log(
-    JSON.stringify({
-      target: args.target,
-      extracted: true,
-      archive: cachedPath,
-      sha256: sysroot.sha256,
-    }),
-  )
+
+  if (args.githubEnv && args.targets.length === 1 && singleArchivePath) {
+    appendFileSync(args.githubEnv, `WAFFLE_WASI_LIBC_ARCHIVE=${singleArchivePath}\n`, "utf8")
+  }
+  console.log(JSON.stringify({ targets: extracted }))
 }
 
 const isEntrypoint =
