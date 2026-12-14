@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+.build/
+packages/*/dist/
+packages/*/assets/
+packages/*/.sources/
+packages/*/public/programs/
+.browser-controls/
+/.oxlintrc.json
+/.oxfmtrc.json
