@@ -121,12 +121,20 @@ export function selectedCargoPackages(
   return selected
 }
 
+export function cargoNoticeSectionHeading(
+  pkgName: string,
+  pkgVersion: string,
+  fileName: string,
+): string {
+  return `${pkgName} ${pkgVersion} / ${fileName}`
+}
+
 function formatPackageNoticeSection(pkg: Record<string, unknown>): string {
   const files = cargoLicenseFiles(pkg)
   return files
     .map(
       (path) =>
-        `## ${text(pkg.name)} ${text(pkg.version)} / ${path.split("/").at(-1)}\n\n${readFileSync(path, "utf8")}\n`,
+        `## ${cargoNoticeSectionHeading(text(pkg.name), text(pkg.version), path.split("/").at(-1) ?? path)}\n\n${readFileSync(path, "utf8")}\n`,
     )
     .join("\n")
 }

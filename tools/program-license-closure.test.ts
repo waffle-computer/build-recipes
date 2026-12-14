@@ -171,25 +171,34 @@ describe("family SPDX license closure", () => {
       const rgThreadsWasm = Buffer.from("fake-rg-threads")
       const rgCompleteNotice = [
         "# Third-party notices",
-        "## demo-root 0.1.0",
-        "License: MIT",
-        demoLicenseText,
-        "## thread-only-dep 1.2.3",
-        "License: Apache-2.0",
-        threadLicenseText,
+        `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
+        `## thread-only-dep 1.2.3 / LICENSE-APACHE\n\n${threadLicenseText}`,
         wasiLibcNotices(),
       ].join("\n\n")
       const rgMissingThreadNotice = [
         "# Third-party notices",
-        "## demo-root 0.1.0",
-        "License: MIT",
-        demoLicenseText,
+        `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
+        wasiLibcNotices(),
+      ].join("\n\n")
+      const rgWrongVersionPrefixNotice = [
+        "# Third-party notices",
+        `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
+        `## thread-only-dep 1.2.30 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        wasiLibcNotices(),
+      ].join("\n\n")
+      const rgMisplacedTextNotice = [
+        "# Third-party notices",
+        `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
+        "## thread-only-dep 1.2.3 / LICENSE-APACHE\n",
+        `## unrelated-crate 9.9.9 / LICENSE-APACHE\n\n${threadLicenseText}`,
         wasiLibcNotices(),
       ].join("\n\n")
       writeFileSync(join(scratch, "rg.wasm"), rgWasm)
       writeFileSync(join(scratch, "rg-threads.wasm"), rgThreadsWasm)
       writeFileSync(join(scratch, "ripgrep-NOTICES.txt"), rgCompleteNotice)
       writeFileSync(join(scratch, "ripgrep-partial-NOTICES.txt"), rgMissingThreadNotice)
+      writeFileSync(join(scratch, "ripgrep-version-NOTICES.txt"), rgWrongVersionPrefixNotice)
+      writeFileSync(join(scratch, "ripgrep-misplaced-NOTICES.txt"), rgMisplacedTextNotice)
 
       const rgArtifacts = [
         { path: "LICENSE", bytes: Buffer.byteLength(licText), sha256: sha256(licText) },
@@ -251,30 +260,36 @@ describe("family SPDX license closure", () => {
         }),
       ).toThrow(/targets must be non-empty/)
 
-      // Rejects when the thread-only dependency's license text is omitted from admitted notices.
-      expect(() =>
-        collectFamilySpdxClosure({
-          family: "ripgrep",
-          packageName: "ripgrep",
-          packageVersion: "0.0.1",
-          declaredSpdx: "MIT",
-          packageLicensePaths: ["LICENSE"],
-          admittedRoot: scratch,
-          artifacts: [
-            rgArtifacts[0]!,
-            rgArtifacts[1]!,
-            rgArtifacts[2]!,
-            {
-              path: "ripgrep-partial-NOTICES.txt",
-              bytes: Buffer.byteLength(rgMissingThreadNotice),
-              sha256: sha256(rgMissingThreadNotice),
-            },
-          ],
-          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
-        }),
-      ).toThrow(
-        /admitted notices missing section or license text for Cargo crate thread-only-dep@1\.2\.3/,
-      )
+      // Rejects missing section, version-prefix mismatch (1.2.30 vs 1.2.3), and empty section borrowing another crate's text.
+      for (const [noticeName, noticeBody] of [
+        ["ripgrep-partial-NOTICES.txt", rgMissingThreadNotice],
+        ["ripgrep-version-NOTICES.txt", rgWrongVersionPrefixNotice],
+        ["ripgrep-misplaced-NOTICES.txt", rgMisplacedTextNotice],
+      ] as const) {
+        expect(() =>
+          collectFamilySpdxClosure({
+            family: "ripgrep",
+            packageName: "ripgrep",
+            packageVersion: "0.0.1",
+            declaredSpdx: "MIT",
+            packageLicensePaths: ["LICENSE"],
+            admittedRoot: scratch,
+            artifacts: [
+              rgArtifacts[0]!,
+              rgArtifacts[1]!,
+              rgArtifacts[2]!,
+              {
+                path: noticeName,
+                bytes: Buffer.byteLength(noticeBody),
+                sha256: sha256(noticeBody),
+              },
+            ],
+            cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
+          }),
+        ).toThrow(
+          /admitted notices missing exact section or license text for Cargo crate thread-only-dep@1\.2\.3/,
+        )
+      }
 
       // Defaulting targets derives both targets for ripgrep and binds Cargo texts to the admitted notice.
       const multiTargetClosure = collectFamilySpdxClosure({

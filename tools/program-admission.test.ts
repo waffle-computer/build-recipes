@@ -487,6 +487,26 @@ describe("raw-object program admission", () => {
       ).toThrow(/Orphan program derivation/)
       rmSync(join(distDir, "other-program.json"))
 
+      // Scans auxiliary directories represented in the inventory (not only dirs holding .wasm files).
+      const evidenceDir = join(pkgDir, "evidence")
+      mkdirSync(evidenceDir, { recursive: true })
+      writeFileSync(join(evidenceDir, "awk-evidence.json"), '{"ok":true}\n')
+      writeFileSync(join(evidenceDir, "other-program.json"), '{"undeclared":true}\n')
+      expect(() =>
+        admitProgramArtifacts(pkgDir, {
+          family: "awk",
+          files: [
+            "dist/awk.wasm",
+            "dist/awk-program.json",
+            "dist/awk-symbols.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+            "evidence/awk-evidence.json",
+          ],
+          requireCompanions: true,
+        }),
+      ).toThrow(/Undeclared files in staged output directory: evidence\/other-program\.json/)
+      rmSync(evidenceDir, { recursive: true, force: true })
+
       // Scans flat root-level staged layouts and rejects undeclared files alongside root guests.
       const flatDir = join(scratch, "flat-awk")
       mkdirSync(flatDir, { recursive: true })

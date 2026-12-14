@@ -133,6 +133,48 @@ async function resolvePinnedOptimizer(
   return join(scratchDir, "binaryen-version_133", "bin", "wasm-opt")
 }
 
+function makeNthFailingCopy(failAt: number): (src: string, dst: string) => void {
+  let copyCount = 0
+  return (src, dst) => {
+    copyCount += 1
+    if (copyCount === failAt) throw new Error("simulated disk full during copy")
+    copyTreeFile(src, dst)
+  }
+}
+
+function makeCorruptingCopy(suffix: string): (src: string, dst: string) => void {
+  return (src, dst) => {
+    copyTreeFile(src, dst)
+    if (dst.endsWith(suffix)) writeFileSync(dst, Buffer.from("corrupted-gz"))
+  }
+}
+
+function makeFailingStagedRename(targetDir: string): (from: string, to: string) => void {
+  return (from, to) => {
+    if (to === targetDir && from.includes("restore-stage")) {
+      throw new Error("simulated failure on staged-to-target rename")
+    }
+    renameSync(from, to)
+  }
+}
+
+function makeFailingBackupRemove(): {
+  readonly removeDir: (target: string) => void
+  readonly didFail: () => boolean
+} {
+  let failed = false
+  return {
+    removeDir: (target) => {
+      if (!failed && target.includes("restore-backup")) {
+        failed = true
+        throw new Error("simulated backup cleanup EBUSY")
+      }
+      rmSync(target, { recursive: true, force: true })
+    },
+    didFail: () => failed,
+  }
+}
+
 describe("staged program cache keys and snapshots", () => {
   test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
     expect(stagedProgramFamilies).toContain("grep")
@@ -241,15 +283,10 @@ describe("staged program cache keys and snapshots", () => {
       // Mid-restore copy failure must leave existing workspace outputs completely intact.
       const priorGoodSentinel = join(distDir, "prior-good-sentinel.txt")
       writeFileSync(priorGoodSentinel, "keep-me")
-      let copyCount = 0
       expect(() =>
         restoreProgramSnapshot("grep", snapshotDir, {
           ...snapshotOptions,
-          copyFile: (src, dst) => {
-            copyCount += 1
-            if (copyCount === 2) throw new Error("simulated disk full during copy")
-            copyTreeFile(src, dst)
-          },
+          copyFile: makeNthFailingCopy(2),
         }),
       ).toThrow(/simulated disk full during copy/)
       expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
@@ -258,10 +295,7 @@ describe("staged program cache keys and snapshots", () => {
       expect(() =>
         restoreProgramSnapshot("grep", snapshotDir, {
           ...snapshotOptions,
-          copyFile: (src, dst) => {
-            copyTreeFile(src, dst)
-            if (dst.endsWith("grep.wasm.gz")) writeFileSync(dst, Buffer.from("corrupted-gz"))
-          },
+          copyFile: makeCorruptingCopy("grep.wasm.gz"),
         }),
       ).toThrow()
       expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
@@ -270,12 +304,7 @@ describe("staged program cache keys and snapshots", () => {
       expect(() =>
         restoreProgramSnapshot("grep", snapshotDir, {
           ...snapshotOptions,
-          renameDir: (from, to) => {
-            if (to === distDir && from.includes("restore-stage")) {
-              throw new Error("simulated failure on staged-to-target rename")
-            }
-            renameSync(from, to)
-          },
+          renameDir: makeFailingStagedRename(distDir),
         }),
       ).toThrow(/simulated failure on staged-to-target rename/)
       expect(readFileSync(priorGoodSentinel, "utf8")).toBe("keep-me")
@@ -283,20 +312,14 @@ describe("staged program cache keys and snapshots", () => {
 
       // Post-commit backup removal failure must report the cleanup error WITHOUT deleting committed outputs!
       const expectedWasmBytes = readFileSync(stagedPath)
-      let failedBackupDelete = false
+      const backupFault = makeFailingBackupRemove()
       expect(() =>
         restoreProgramSnapshot("grep", snapshotDir, {
           ...snapshotOptions,
-          removeDir: (target) => {
-            if (!failedBackupDelete && target.includes("restore-backup")) {
-              failedBackupDelete = true
-              throw new Error("simulated backup cleanup EBUSY")
-            }
-            rmSync(target, { recursive: true, force: true })
-          },
+          removeDir: backupFault.removeDir,
         }),
       ).toThrow(/Committed staged outputs but failed to remove/)
-      expect(failedBackupDelete).toBe(true)
+      expect(backupFault.didFail()).toBe(true)
       expect(existsSync(priorGoodSentinel)).toBe(false)
       expect(readFileSync(stagedPath).equals(expectedWasmBytes)).toBe(true)
       expect(existsSync(join(rawDir, "grep.wasm"))).toBe(true)

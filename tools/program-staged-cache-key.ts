@@ -8,6 +8,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import type { CanonicalFamily } from "./release-schema.ts"
 import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
 import {
   effectiveBuildEnv,
@@ -80,6 +81,50 @@ export interface ProgramStagedKeyOptions {
 
 const workspaceRoot = resolve(import.meta.dirname, "..")
 
+export const SHARED_ROOT_SOURCE_FILES: readonly string[] = [
+  "waffle-sdk.lock.json",
+  "package.json",
+  "bun.lock",
+  "tsconfig.json",
+]
+
+export const SHARED_SOURCE_PREFIXES: readonly string[] = ["tools/", "scripts/"]
+
+export const SHARED_RUST_ROOT_FILES: readonly string[] = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "rust-toolchain.toml",
+]
+
+export const SHARED_RUST_CRATE_DIRS: readonly string[] = [
+  "packages/program-support",
+  "packages/process-consumer",
+]
+
+const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
+  "coreutils",
+  "findutils",
+  "ripgrep",
+  "sed",
+])
+
+export function requiredSourceInputsForFamily(family: CanonicalFamily): {
+  readonly requiredFiles: readonly string[]
+  readonly requiredTrees: readonly string[]
+  readonly requiredTrackedPrefixes: readonly string[]
+} {
+  const isRust = RUST_SOURCE_FAMILIES.has(family)
+  return {
+    requiredFiles: isRust
+      ? SHARED_ROOT_SOURCE_FILES.concat(SHARED_RUST_ROOT_FILES)
+      : SHARED_ROOT_SOURCE_FILES,
+    requiredTrees: isRust
+      ? [`packages/${family}`].concat(SHARED_RUST_CRATE_DIRS)
+      : [`packages/${family}`],
+    requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
+  }
+}
+
 const sharedBaseInputs: readonly string[] = [
   "bun.lock",
   "bunfig.toml",
@@ -104,14 +149,10 @@ const sharedBaseInputs: readonly string[] = [
   "tools/licenses/wasi-libc",
 ]
 
-const sharedRustInputs: readonly string[] = [
-  "Cargo.toml",
-  "Cargo.lock",
-  "rust-toolchain.toml",
-  ".github/actions/rust-build-cache",
-  "packages/program-support",
-  "packages/process-consumer",
-]
+const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(
+  [".github/actions/rust-build-cache"],
+  SHARED_RUST_CRATE_DIRS,
+)
 
 export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>> = {
   awk: {

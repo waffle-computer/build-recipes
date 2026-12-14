@@ -25,6 +25,7 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
+import { requiredSourceInputsForFamily } from "./program-staged-cache-key.ts"
 import { requiredTargetsForFamily, type CanonicalFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,
@@ -39,13 +40,6 @@ export const CORRESPONDING_SOURCE_SCHEMA = "waffle-corresponding-source/1"
 
 const SYSROOT_ROOT = "sysroot"
 const SYSROOT_PREFIX = "sysroot/"
-const REQUIRED_SHARED_SOURCE_PATHS = [
-  "waffle-sdk.lock.json",
-  "package.json",
-  "bun.lock",
-  "tsconfig.json",
-] as const
-const REQUIRED_SHARED_SOURCE_PREFIXES = ["tools/", "scripts/"] as const
 
 const EXCLUDED_PUBLIC_BASENAMES = new Set([
   "SHA256SUMS",
@@ -240,38 +234,49 @@ function parseGitLsTreeZ(output: string): GitTreeBlob[] {
   return records.toSorted((left, right) => left.path.localeCompare(right.path))
 }
 
+function assertRequiredTreeIncluded(
+  allTaggedBlobs: readonly GitTreeBlob[],
+  includedPaths: ReadonlySet<string>,
+  family: CanonicalFamily,
+  treeDir: string,
+  sourceCommit: string,
+): void {
+  const prefix = `${treeDir}/`
+  const treeBlobs = allTaggedBlobs.filter((entry) => entry.path.startsWith(prefix))
+  assert.ok(treeBlobs.length > 0, `Commit ${sourceCommit} has no tracked tree under ${prefix}`)
+  for (const required of treeBlobs) {
+    assert.ok(
+      includedPaths.has(required.path),
+      `Corresponding source archive for ${family} omits tracked file: ${required.path}`,
+    )
+  }
+}
+
 function assertRequiredTaggedPathsIncluded(
   allTaggedBlobs: readonly GitTreeBlob[],
   includedPaths: ReadonlySet<string>,
   family: CanonicalFamily,
   sourceCommit: string,
 ): void {
+  const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
+    requiredSourceInputsForFamily(family)
   const taggedPathSet = new Set(allTaggedBlobs.map((entry) => entry.path))
-  for (const requiredShared of REQUIRED_SHARED_SOURCE_PATHS) {
+  for (const requiredFile of requiredFiles) {
     assert.ok(
-      taggedPathSet.has(requiredShared),
-      `Tagged commit ${sourceCommit} is missing required shared input "${requiredShared}"`,
+      taggedPathSet.has(requiredFile),
+      `Tagged commit ${sourceCommit} is missing required shared input "${requiredFile}"`,
     )
     assert.ok(
-      includedPaths.has(requiredShared),
-      `Corresponding source archive for ${family} omits required shared input: ${requiredShared}`,
-    )
-  }
-
-  const familyPrefix = `packages/${family}/`
-  const familyBlobs = allTaggedBlobs.filter((entry) => entry.path.startsWith(familyPrefix))
-  assert.ok(
-    familyBlobs.length > 0,
-    `Commit ${sourceCommit} has no tracked family tree under ${familyPrefix}`,
-  )
-  for (const required of familyBlobs) {
-    assert.ok(
-      includedPaths.has(required.path),
-      `Corresponding source archive for ${family} omits tracked family file: ${required.path}`,
+      includedPaths.has(requiredFile),
+      `Corresponding source archive for ${family} omits required shared input: ${requiredFile}`,
     )
   }
 
-  for (const prefix of REQUIRED_SHARED_SOURCE_PREFIXES) {
+  for (const treeDir of requiredTrees) {
+    assertRequiredTreeIncluded(allTaggedBlobs, includedPaths, family, treeDir, sourceCommit)
+  }
+
+  for (const prefix of requiredTrackedPrefixes) {
     for (const entry of allTaggedBlobs) {
       if (!entry.path.startsWith(prefix)) continue
       assert.ok(

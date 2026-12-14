@@ -199,7 +199,12 @@ function assertStagedDirectoriesClean(
   usedManifestFile: boolean,
 ): void {
   const admittedSet = new Set(allAdmittedFiles)
-  const directories = new Set(declaredFiles.filter((entry) => entry.endsWith(".wasm")).map(dirname))
+  const hasRootWasm = declaredFiles.some(
+    (entry) => entry.endsWith(".wasm") && dirname(entry) === ".",
+  )
+  const directories = new Set(
+    declaredFiles.map(dirname).filter((dir) => dir !== "." || hasRootWasm),
+  )
   const undeclared: string[] = []
   for (const directory of directories) {
     const dirPath = directory === "." ? resolve(root) : confinedPath(root, directory)

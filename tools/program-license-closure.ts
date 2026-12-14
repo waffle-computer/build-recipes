@@ -5,6 +5,7 @@ import { basename, resolve, sep } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
   cargoLicenseFiles,
+  cargoNoticeSectionHeading,
   noticeFile,
   readCargoMetadata,
   selectedCargoPackages,
@@ -197,19 +198,38 @@ function recordAdmittedLicenseTexts(
 interface VerifiedNoticeArtifact {
   readonly path: string
   readonly text: string
+  readonly sections: ReadonlyMap<string, string>
   readonly bytes: number
   readonly sha256: string
+}
+
+function parseNoticeSections(text: string): Map<string, string> {
+  const sections = new Map<string, string>()
+  const normalized = text.replace(/\r\n/g, "\n")
+  const matches = Array.from(normalized.matchAll(/^## ([^\n]+ \/ [^\n]+)\n/gm))
+  for (let i = 0; i < matches.length; i += 1) {
+    const match = matches[i]!
+    const heading = match[1]!.trim()
+    const bodyStart = match.index! + match[0].length
+    const bodyEnd = i + 1 < matches.length ? matches[i + 1]!.index! : normalized.length
+    sections.set(heading, normalized.slice(bodyStart, bodyEnd).trim())
+  }
+  return sections
 }
 
 function loadAdmittedNotices(options: CollectSpdxClosureOptions): VerifiedNoticeArtifact[] {
   return options.artifacts
     .filter((artifact) => noticeFile.test(artifact.path))
-    .map((artifact) => ({
-      path: artifact.path,
-      text: readVerifiedAdmittedArtifact(options.admittedRoot, artifact).toString("utf8"),
-      bytes: artifact.bytes,
-      sha256: artifact.sha256,
-    }))
+    .map((artifact) => {
+      const text = readVerifiedAdmittedArtifact(options.admittedRoot, artifact).toString("utf8")
+      return {
+        path: artifact.path,
+        text,
+        sections: parseNoticeSections(text),
+        bytes: artifact.bytes,
+        sha256: artifact.sha256,
+      }
+    })
 }
 
 function assertFamilyProgramArtifactsPresent(
@@ -266,6 +286,16 @@ function collectWasiLibcComponent(
   }
 }
 
+function noticeMatchesAllCargoFiles(
+  notice: VerifiedNoticeArtifact,
+  requiredSections: readonly { readonly heading: string; readonly expectedBody: string }[],
+): boolean {
+  return requiredSections.every(({ heading, expectedBody }) => {
+    const actualBody = notice.sections.get(heading)
+    return actualBody !== undefined && actualBody.length > 0 && actualBody === expectedBody
+  })
+}
+
 function matchCargoAdmittedNotices(
   pkgName: string,
   pkgVersion: string,
@@ -278,19 +308,20 @@ function matchCargoAdmittedNotices(
     admittedNotices.length > 0,
     `${family}: Cargo dependency ${pkgName}@${pkgVersion} requires an admitted notice artifact`,
   )
-  const heading = `## ${pkgName} ${pkgVersion}`
-  const requiredTexts = diskLicenseFiles.toSorted().map((diskFile) => ({
-    diskFile,
-    text: readFileSync(diskFile, "utf8").trim(),
+  assert.ok(
+    diskLicenseFiles.length > 0,
+    `${family}: Cargo dependency ${pkgName}@${pkgVersion} has no license files`,
+  )
+  const requiredSections = diskLicenseFiles.toSorted().map((diskFile) => ({
+    heading: cargoNoticeSectionHeading(pkgName, pkgVersion, basename(diskFile)),
+    expectedBody: readFileSync(diskFile, "utf8").replace(/\r\n/g, "\n").trim(),
   }))
-  const matched = admittedNotices.filter(
-    (notice) =>
-      notice.text.includes(heading) &&
-      requiredTexts.every((entry) => entry.text.length > 0 && notice.text.includes(entry.text)),
+  const matched = admittedNotices.filter((notice) =>
+    noticeMatchesAllCargoFiles(notice, requiredSections),
   )
   assert.ok(
     matched.length > 0,
-    `${family}: admitted notices missing section or license text for Cargo crate ${pkgName}@${pkgVersion}`,
+    `${family}: admitted notices missing exact section or license text for Cargo crate ${pkgName}@${pkgVersion}`,
   )
   return matched.map((notice) => {
     licenseRegistry.set(notice.path, {

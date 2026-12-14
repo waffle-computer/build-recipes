@@ -92,15 +92,28 @@ function createFixtureGitRepo(
 } {
   const repoDir = join(scratch, "fixture-repo")
   mkdirSync(join(repoDir, "packages", "ripgrep", "fixtures"), { recursive: true })
+  mkdirSync(join(repoDir, "packages", "program-support"), { recursive: true })
+  mkdirSync(join(repoDir, "packages", "process-consumer"), { recursive: true })
   mkdirSync(join(repoDir, "scripts"), { recursive: true })
   const lockText = `${JSON.stringify(lock, null, 2)}\n`
   writeFileSync(join(repoDir, "waffle-sdk.lock.json"), lockText)
   writeFileSync(join(repoDir, "package.json"), '{"name":"fixture","private":true}\n')
   writeFileSync(join(repoDir, "bun.lock"), "{}\n")
   writeFileSync(join(repoDir, "tsconfig.json"), "{}\n")
+  writeFileSync(join(repoDir, "Cargo.toml"), "[workspace]\nmembers = []\n")
+  writeFileSync(join(repoDir, "Cargo.lock"), "# lock\nversion = 4\n")
+  writeFileSync(join(repoDir, "rust-toolchain.toml"), '[toolchain]\nchannel = "1.98.1"\n')
   writeFileSync(join(repoDir, "README.md"), "# fixture\n")
   writeFileSync(join(repoDir, "packages", "ripgrep", "build-recipe.json"), '{"name":"ripgrep"}\n')
   writeFileSync(join(repoDir, "packages", "ripgrep", "fixtures", "rg-raw.wasm"), minimalGuest())
+  writeFileSync(
+    join(repoDir, "packages", "program-support", "Cargo.toml"),
+    '[package]\nname = "program-support"\n',
+  )
+  writeFileSync(
+    join(repoDir, "packages", "process-consumer", "Cargo.toml"),
+    '[package]\nname = "process-consumer"\n',
+  )
   const cacheScript = join(repoDir, "scripts", "with-build-cache.sh")
   writeFileSync(cacheScript, "#!/usr/bin/env bash\nexit 0\n")
   chmodSync(cacheScript, 0o755)
@@ -266,7 +279,12 @@ describe("corresponding source archives and offline replay", () => {
         "package.json",
         "bun.lock",
         "tsconfig.json",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml",
         "packages/ripgrep",
+        "packages/program-support",
+        "packages/process-consumer",
         "scripts",
       ]
 
@@ -301,9 +319,9 @@ describe("corresponding source archives and offline replay", () => {
           publicArtifacts: [publicArtifact],
           trackedPaths: fullTrackedPaths,
         }),
-      ).toThrow(/has no tracked family tree under packages\/awk\//)
+      ).toThrow(/has no tracked tree under packages\/awk\//)
 
-      // Omitting waffle-sdk.lock.json from trackedPaths is rejected even when packages/ripgrep is included.
+      // Omitting waffle-sdk.lock.json, Cargo.lock, or shared Rust crates from ripgrep is rejected.
       expect(() =>
         buildCorrespondingSourceArchive({
           repoRoot: repoDir,
@@ -319,6 +337,42 @@ describe("corresponding source archives and offline replay", () => {
           trackedPaths: ["packages/ripgrep"],
         }),
       ).toThrow(/omits required shared input: waffle-sdk\.lock\.json/)
+
+      const withoutCargoLock = fullTrackedPaths.filter((path) => path !== "Cargo.lock")
+      const withoutSupportCrate = fullTrackedPaths.filter(
+        (path) => path !== "packages/program-support",
+      )
+      expect(() =>
+        buildCorrespondingSourceArchive({
+          repoRoot: repoDir,
+          family: "ripgrep",
+          assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.32/",
+          sourceCommit: commit,
+          sourceTree: tree,
+          lock,
+          runtimeTarballBytes: sdk.tarball.archiveBytes,
+          wafflifyArchiveBytes,
+          spdx: spdxV1,
+          publicArtifacts: [publicArtifact],
+          trackedPaths: withoutCargoLock,
+        }),
+      ).toThrow(/omits required shared input: Cargo\.lock/)
+
+      expect(() =>
+        buildCorrespondingSourceArchive({
+          repoRoot: repoDir,
+          family: "ripgrep",
+          assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.32/",
+          sourceCommit: commit,
+          sourceTree: tree,
+          lock,
+          runtimeTarballBytes: sdk.tarball.archiveBytes,
+          wafflifyArchiveBytes,
+          spdx: spdxV1,
+          publicArtifacts: [publicArtifact],
+          trackedPaths: withoutSupportCrate,
+        }),
+      ).toThrow(/omits tracked file: packages\/program-support\/Cargo\.toml/)
 
       // extraEntries cannot overwrite or shadow any tracked file in the tagged tree (even one omitted from trackedPaths).
       expect(() =>
