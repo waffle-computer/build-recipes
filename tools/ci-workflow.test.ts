@@ -20,17 +20,18 @@ function collectExternalUses(yamlText: string): string[] {
   return uses
 }
 
+function assertAllActionsPinned(relativePath: string): void {
+  const externalUses = collectExternalUses(readRepoFile(relativePath))
+  expect(externalUses.length).toBeGreaterThan(0)
+  for (const actionRef of externalUses) {
+    expect(PINNED_SHA_PATTERN.test(actionRef)).toBe(true)
+  }
+}
+
 describe("CI workflow security and gate invariants", () => {
   test("pins every external GitHub Action by full 40-char commit SHA", () => {
-    const files = [".github/workflows/ci.yml", ".github/actions/setup-tools/action.yml"]
-    for (const file of files) {
-      const content = readRepoFile(file)
-      const externalUses = collectExternalUses(content)
-      expect(externalUses.length).toBeGreaterThan(0)
-      for (const actionRef of externalUses) {
-        expect(PINNED_SHA_PATTERN.test(actionRef)).toBe(true)
-      }
-    }
+    assertAllActionsPinned(".github/workflows/ci.yml")
+    assertAllActionsPinned(".github/actions/setup-tools/action.yml")
   })
 
   test("enforces read-only permissions, no persisted credentials, and safe gate evaluation", () => {
@@ -41,6 +42,16 @@ describe("CI workflow security and gate invariants", () => {
     expect(ci).toContain("persist-credentials: false")
     expect(ci).toContain("if: always()")
     expect(ci).toContain('if [[ "$PLAN_RESULT" != "success" ]]; then')
+  })
+
+  test("runs pinned actionlint inside the quality gate invoked by CI tools", () => {
+    const pkg = JSON.parse(readRepoFile("package.json")) as {
+      readonly scripts: Readonly<Record<string, string>>
+    }
+    expect(pkg.scripts["lint:workflows"]).toBe("standards actionlint")
+    expect(pkg.scripts.quality).toContain("bun run lint:workflows")
+    const ci = readRepoFile(".github/workflows/ci.yml")
+    expect(ci).toContain("run: bun run quality")
   })
 
   test("installs frozen dependencies without lifecycle scripts in setup-tools", () => {

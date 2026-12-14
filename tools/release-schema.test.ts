@@ -2,12 +2,17 @@ import { describe, expect, test } from "bun:test"
 import {
   BASE_FAMILIES,
   CANONICAL_FAMILIES,
+  CANONICAL_PROGRAMS,
+  CANONICAL_PROGRAM_COUNT,
   LICENSE_POLICY,
   MEDIA_TYPES,
+  PYTHON_CONTRACT,
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
+  REQUIRED_SYMBOL_PROGRAM_IDS,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
+  THREADED_PROGRAM_IDS,
   WASI_TARGETS,
   assertInstallPath,
   assertProgramId,
@@ -18,7 +23,6 @@ import {
   parseReleaseCatalogJson,
   validateBaseLicensePolicy,
   validateReleaseCatalog,
-  type CanonicalFamily,
 } from "./release-schema.ts"
 import {
   SDK_LOCK_CONSTANTS,
@@ -83,59 +87,8 @@ function makeProgramArtifacts(
 
 function makeFullCatalogFixture() {
   let seed = 1
-  const commandSpec: Readonly<Record<CanonicalFamily, readonly string[]>> = {
-    awk: ["awk"],
-    coreutils: [
-      "basename",
-      "cat",
-      "chmod",
-      "clear",
-      "cp",
-      "cut",
-      "date",
-      "dd",
-      "df",
-      "dirname",
-      "du",
-      "echo",
-      "env",
-      "head",
-      "ln",
-      "ls",
-      "md5sum",
-      "mkdir",
-      "mktemp",
-      "mv",
-      "nl",
-      "realpath",
-      "rm",
-      "sha1sum",
-      "sha256sum",
-      "sleep",
-      "sort",
-      "stat",
-      "tail",
-      "tee",
-      "touch",
-      "tr",
-      "uname",
-      "uniq",
-      "wc",
-      "which",
-    ],
-    diffutils: ["cmp", "diff"],
-    findutils: ["find", "xargs"],
-    "git-wasi": ["git"],
-    grep: ["grep"],
-    jq: ["jq"],
-    python: ["python"],
-    ripgrep: ["rg", "rg-threads"],
-    sed: ["sed"],
-    tar: ["tar"],
-  }
-
   const families = CANONICAL_FAMILIES.map((family) => {
-    const ids = commandSpec[family]
+    const ids = CANONICAL_PROGRAMS[family]
     const artifacts: Array<Record<string, unknown>> = [
       {
         filename: `${family}-NOTICES.txt`,
@@ -147,39 +100,39 @@ function makeFullCatalogFixture() {
     ]
     const programs = ids.map((id) => {
       seed += 1
-      const isEcho = id === "echo"
-      const isThreaded = id === "dd" || id === "rg-threads"
-      const isPython = id === "python"
-      for (const item of makeProgramArtifacts(id, seed, { symbols: isEcho })) {
+      const needsSymbols = REQUIRED_SYMBOL_PROGRAM_IDS.has(id)
+      const isThreaded = THREADED_PROGRAM_IDS.has(id)
+      const isPython = id === PYTHON_CONTRACT.programId
+      for (const item of makeProgramArtifacts(id, seed, { symbols: needsSymbols })) {
         artifacts.push(item)
       }
       return {
         id,
         target: isThreaded ? WASI_TARGETS.wasip1Threads : WASI_TARGETS.wasip1,
         path: `/usr/bin/${id}`,
-        aliases: isPython ? ["/usr/bin/python3", "/bin/python3"] : [],
-        ...(isPython ? { argv0: "/cross-build/wasm32-wasip1/python.wasm" } : {}),
+        aliases: isPython ? [...PYTHON_CONTRACT.aliases] : [],
+        ...(isPython ? { argv0: PYTHON_CONTRACT.argv0 } : {}),
         wasm: `${id}.wasm`,
         gzip: `${id}.wasm.gz`,
         brotli: `${id}.wasm.br`,
         derivation: `${id}-program.json`,
         prepared: { revision: 5, interruptRevision: 43 },
-        ...(isEcho ? { symbols: `${id}-symbols.json` } : {}),
+        ...(needsSymbols ? { symbols: `${id}-symbols.json` } : {}),
       }
     })
 
     if (family === "python") {
       artifacts.push(
         {
-          filename: "python-build.json",
-          path: "meta/python-build.json",
+          filename: PYTHON_CONTRACT.producerFilename,
+          path: `meta/${PYTHON_CONTRACT.producerFilename}`,
           bytes: 512,
           sha256: hex64(99001),
           mediaType: MEDIA_TYPES.json,
         },
         {
-          filename: "python-stdlib.tgz",
-          path: "payload/python-stdlib.tgz",
+          filename: PYTHON_CONTRACT.stdlibFilename,
+          path: `payload/${PYTHON_CONTRACT.stdlibFilename}`,
           bytes: 4_000_000,
           sha256: hex64(99002),
           mediaType: MEDIA_TYPES.gzip,
@@ -208,9 +161,17 @@ function makeFullCatalogFixture() {
       ...(family === "python"
         ? {
             python: {
-              producer: "python-build.json",
-              stdlib: "python-stdlib.tgz",
-              descriptor: { revision: "3.15.2", argv0: "/cross-build/wasm32-wasip1/python.wasm" },
+              producer: PYTHON_CONTRACT.producerFilename,
+              stdlib: PYTHON_CONTRACT.stdlibFilename,
+              descriptor: {
+                revision: "3.15.2",
+                argv0: PYTHON_CONTRACT.argv0,
+                compressedBytes: 4_000_000,
+                compressedSha256: hex64(99002),
+                tarBytes: 16_000_000,
+                payloadCount: 820,
+                payloadBytes: 15_500_000,
+              },
             },
           }
         : {}),
@@ -219,12 +180,12 @@ function makeFullCatalogFixture() {
 
   return {
     schema: RELEASE_SCHEMA_VERSION,
-    operation: RELEASE_OPERATIONS.publish,
+    operation: RELEASE_OPERATIONS.publish as string,
     tag: "programs-v0.0.32",
     version: "0.0.32",
     sourceCommit: COMMIT_RECIPES,
     dirty: false,
-    tagState: TAG_STATES.cleanAnnotated,
+    tagState: TAG_STATES.cleanAnnotated as string,
     assetBase: expectedAssetBase("programs-v0.0.32"),
     runtime: {
       name: SDK_LOCK_CONSTANTS.runtimePackageName,
@@ -254,17 +215,99 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/4 schema", () => {
-  test("validates a complete 11-family catalog with distinct rg and rg-threads", () => {
+  test("validates the exact 11-family 44-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
+    const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
     expect(catalog.families.length).toBe(11)
+    expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
     expect(ripgrep?.programs.map((program) => program.id)).toEqual(["rg", "rg-threads"])
-    expect(ripgrep?.programs.map((program) => program.path)).toEqual([
-      "/usr/bin/rg",
-      "/usr/bin/rg-threads",
+    expect(ripgrep?.programs.map((program) => program.target)).toEqual([
+      WASI_TARGETS.wasip1,
+      WASI_TARGETS.wasip1Threads,
     ])
+  })
+
+  test("rejects unbound or disallowed extra artifacts in the reverse direction", () => {
+    const badExtras = [
+      { filename: "ghost.wasm", path: "bin/ghost.wasm", mediaType: MEDIA_TYPES.wasm },
+      { filename: "awk-symbols.json", path: "meta/awk-symbols.json", mediaType: MEDIA_TYPES.json },
+      { filename: "random.json", path: "meta/random.json", mediaType: MEDIA_TYPES.json },
+      { filename: "random.txt", path: "meta/random.txt", mediaType: MEDIA_TYPES.text },
+      {
+        filename: "anything-LICENSE.bin",
+        path: "meta/anything-LICENSE.bin",
+        mediaType: MEDIA_TYPES.text,
+      },
+    ]
+    for (const extra of badExtras) {
+      const fixture = makeFullCatalogFixture()
+      fixture.families[0]!.artifacts.push({
+        ...extra,
+        bytes: 123,
+        sha256: hex64(88888),
+      })
+      expect(() => validateReleaseCatalog(fixture)).toThrow()
+    }
+  })
+
+  test("enforces clean annotated tag, passing license gate, and full set for publish catalogs", () => {
+    const dirtyPublish = makeFullCatalogFixture()
+    dirtyPublish.dirty = true
+    expect(() => validateReleaseCatalog(dirtyPublish)).toThrow(/dirty: true/)
+
+    const untaggedPublish = makeFullCatalogFixture()
+    untaggedPublish.tagState = TAG_STATES.untagged
+    expect(() => validateReleaseCatalog(untaggedPublish)).toThrow(/clean-annotated/)
+
+    const failedGatePublish = makeFullCatalogFixture()
+    failedGatePublish.licenseGate = { passed: false }
+    expect(() => validateReleaseCatalog(failedGatePublish)).toThrow(/licenseGate\.passed === true/)
+
+    const partialPublish = makeFullCatalogFixture()
+    partialPublish.families = partialPublish.families.slice(0, 1)
+    expect(() => validateReleaseCatalog(partialPublish)).toThrow(
+      /requires all 11 canonical families/,
+    )
+
+    const partialDryRun = makeFullCatalogFixture()
+    partialDryRun.operation = RELEASE_OPERATIONS.dryRun
+    partialDryRun.families = partialDryRun.families.slice(0, 1)
+    expect(() => validateReleaseCatalog(partialDryRun)).not.toThrow()
+  })
+
+  test("enforces exact canonical programs, threaded targets, and Python contract", () => {
+    const missingRgThreads = makeFullCatalogFixture()
+    const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!
+    ripgrep1.programs = ripgrep1.programs.filter((program) => program.id !== "rg-threads")
+    ripgrep1.artifacts = ripgrep1.artifacts.filter(
+      (artifact) => !String(artifact.filename).startsWith("rg-threads"),
+    )
+    expect(() => validateReleaseCatalog(missingRgThreads)).toThrow(/exact canonical programs/)
+
+    const wrongRgThreadsTarget = makeFullCatalogFixture()
+    const ripgrep2 = wrongRgThreadsTarget.families.find((family) => family.name === "ripgrep")!
+    ripgrep2.programs[1]!.target = WASI_TARGETS.wasip1
+    expect(() => validateReleaseCatalog(wrongRgThreadsTarget)).toThrow(
+      /must use target "wasm32-wasip1-threads"/,
+    )
+
+    const missingPythonAliases = makeFullCatalogFixture()
+    const python1 = missingPythonAliases.families.find((family) => family.name === "python")!
+    python1.programs[0]!.aliases = []
+    expect(() => validateReleaseCatalog(missingPythonAliases)).toThrow(/aliases must equal/)
+
+    const missingPythonArgv0 = makeFullCatalogFixture()
+    const python2 = missingPythonArgv0.families.find((family) => family.name === "python")!
+    delete python2.programs[0]!.argv0
+    expect(() => validateReleaseCatalog(missingPythonArgv0)).toThrow(/argv0 must equal/)
+
+    const emptyPythonDescriptor = makeFullCatalogFixture()
+    const python3 = emptyPythonDescriptor.families.find((family) => family.name === "python")!
+    python3.python = { ...python3.python!, descriptor: {} as never }
+    expect(() => validateReleaseCatalog(emptyPythonDescriptor)).toThrow(/descriptor\.argv0/)
   })
 
   test("maps allowed filenames to exact media types and rejects unknown suffixes", () => {
@@ -274,17 +317,31 @@ describe("waffle-program-release/4 schema", () => {
     expect(expectedMediaTypeForFilename("python-stdlib.tgz")).toBe(MEDIA_TYPES.gzip)
     expect(expectedMediaTypeForFilename("awk-program.json")).toBe(MEDIA_TYPES.json)
     expect(expectedMediaTypeForFilename("awk-NOTICES.txt")).toBe(MEDIA_TYPES.text)
+    expect(expectedMediaTypeForFilename("awk-license-mit.txt")).toBe(MEDIA_TYPES.text)
     expect(expectedMediaTypeForFilename("SHA256SUMS")).toBe(MEDIA_TYPES.text)
+    expect(expectedMediaTypeForFilename("random.json")).toBeNull()
+    expect(expectedMediaTypeForFilename("random.txt")).toBeNull()
+    expect(expectedMediaTypeForFilename("anything-LICENSE.bin")).toBeNull()
     expect(expectedMediaTypeForFilename("waffle-os-awk-0.0.1.tgz")).toBeNull()
   })
 
-  test("rejects path traversal, unsafe basenames, and invalid install paths", () => {
+  test("rejects dot install leaves, duplicate logical paths, and mismatched sourceTree", () => {
+    expect(() => assertInstallPath("/usr/bin/.", "install")).toThrow(/dot segment/)
+    expect(() => assertInstallPath("/bin/..", "install")).toThrow()
     expect(() => assertSafeBasename("../evil.wasm", "file")).toThrow()
     expect(() => assertSafeBasename("dir/evil.wasm", "file")).toThrow()
     expect(() => assertSafeRelativePath("/etc/passwd", "path")).toThrow()
     expect(() => assertSafeRelativePath("a/../b", "path")).toThrow()
     expect(() => assertInstallPath("usr/bin/git", "install")).toThrow()
     expect(() => assertProgramId("Bad_ID", "id")).toThrow()
+
+    const dupLogicalPath = makeFullCatalogFixture()
+    dupLogicalPath.families[0]!.artifacts[2]!.path = dupLogicalPath.families[0]!.artifacts[1]!.path
+    expect(() => validateReleaseCatalog(dupLogicalPath)).toThrow(/duplicate logical artifact path/)
+
+    const mismatchedTree = makeFullCatalogFixture()
+    mismatchedTree.families[0]!.correspondingSource.sourceTree = "2".repeat(40)
+    expect(() => validateReleaseCatalog(mismatchedTree)).toThrow(/must match family\.sourceTree/)
   })
 
   test("rejects duplicate install aliases across families", () => {
@@ -337,14 +394,6 @@ describe("waffle-program-release/4 schema", () => {
 
     expect(() => validateBaseLicensePolicy([], ["coreutils", "findutils"])).toThrow(
       /fixed 5-family base set/,
-    )
-  })
-
-  test("rejects subset catalogs when requireFullSet is true", () => {
-    const fixture = makeFullCatalogFixture()
-    fixture.families = fixture.families.slice(0, 3)
-    expect(() => validateReleaseCatalog(fixture, { requireFullSet: true })).toThrow(
-      /requires all 11 canonical families/,
     )
   })
 })

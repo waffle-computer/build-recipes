@@ -154,11 +154,12 @@ describe("ci-plan matrix selection", () => {
     }
   })
 
-  test("parses git diff --name-status -z including both sides of renames and deletions", () => {
+  test("parses git diff --name-status -z including renames, copies, and deletions, and rejects malformed records", () => {
     const raw = Buffer.from(
       "M\0packages/awk/scripts/build-awk.ts\0" +
         "D\0packages/grep/tests/old.test.ts\0" +
-        "R100\0packages/sed/a.ts\0packages/tar/b.ts\0",
+        "R100\0packages/sed/a.ts\0packages/tar/b.ts\0" +
+        "C100\0packages/jq/src.ts\0packages/diffutils/dst.ts\0",
       "utf8",
     )
     const files = parseGitNameStatusZ(raw)
@@ -167,13 +168,35 @@ describe("ci-plan matrix selection", () => {
       "packages/grep/tests/old.test.ts",
       "packages/sed/a.ts",
       "packages/tar/b.ts",
+      "packages/jq/src.ts",
+      "packages/diffutils/dst.ts",
     ])
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
       eventName: CI_EVENTS.pullRequest,
       changedFiles: files,
     })
-    expect(plan.families.family).toEqual(["awk", "grep", "sed", "tar"])
+    expect(plan.families.family).toEqual(["awk", "diffutils", "grep", "jq", "sed", "tar"])
+
+    expect(() => parseGitNameStatusZ(Buffer.from("M\0README.md", "utf8"))).toThrow(
+      /missing trailing NUL/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("Z\0README.md\0", "utf8"))).toThrow(
+      /Unsupported git diff status token/,
+    )
+    expect(() => parseGitNameStatusZ(Buffer.from("R100\0only-one.ts\0", "utf8"))).toThrow(
+      /Incomplete rename\/copy entry/,
+    )
+  })
+
+  test("preserves literal backslashes as unknown root paths rather than docs-only", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["docs\\file.ts"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.unknownPath)
+    expect(plan.families.family).toEqual([...CANONICAL_FAMILIES])
   })
 
   test("rejects malformed paths and formats valid GitHub output lines", () => {

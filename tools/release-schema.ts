@@ -34,6 +34,54 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
+export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
+  awk: ["awk"],
+  coreutils: [
+    "b2sum",
+    "cat",
+    "cksum",
+    "clear",
+    "cp",
+    "cut",
+    "date",
+    "dd",
+    "echo",
+    "env",
+    "head",
+    "ls",
+    "md5sum",
+    "mkdir",
+    "mv",
+    "nl",
+    "rm",
+    "seq",
+    "sha1sum",
+    "sha224sum",
+    "sha256sum",
+    "sha384sum",
+    "sha512sum",
+    "sort",
+    "sum",
+    "tail",
+    "touch",
+    "tr",
+    "uniq",
+    "wc",
+    "which",
+  ],
+  diffutils: ["cmp", "diff"],
+  findutils: ["find", "xargs"],
+  "git-wasi": ["git"],
+  grep: ["grep"],
+  jq: ["jq"],
+  python: ["python"],
+  ripgrep: ["rg", "rg-threads"],
+  sed: ["sed"],
+  tar: ["tar"],
+} as const
+
+export const CANONICAL_PROGRAM_COUNT = 44
+
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
 
@@ -49,6 +97,18 @@ export const WASI_TARGETS = {
 } as const
 
 export type WasiTargetName = (typeof WASI_TARGETS)[keyof typeof WASI_TARGETS]
+
+export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set(["dd", "rg-threads"])
+export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
+
+export const PYTHON_CONTRACT = {
+  programId: "python",
+  installPath: "/usr/bin/python",
+  aliases: ["/usr/bin/python3", "/bin/python3"],
+  argv0: "/cross-build/wasm32-wasip1/python.wasm",
+  producerFilename: "python-build.json",
+  stdlibFilename: "python-stdlib.tgz",
+} as const
 
 export const MEDIA_TYPES = {
   wasm: "application/wasm",
@@ -90,6 +150,17 @@ const EXACT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?bin\/[A-Za-z0-9._+-]+$/
 const SOURCE_ARCHIVE_PATTERN = /^([a-z0-9-]+)-source-([0-9a-f]{64})\.tar\.gz$/
 const FAMILY_NOTICES_PATTERN = /^([a-z0-9-]+)-NOTICES\.txt$/
+const FAMILY_LICENSE_TEXT_PATTERN = /^([a-z0-9-]+)-license-[A-Za-z0-9._+-]+\.txt$/
+const FAMILY_EVIDENCE_JSON_PATTERN = /^([a-z0-9-]+)-(?:spdx|evidence)\.json$/
+const PROGRAM_DERIVATION_PATTERN = /^([a-z0-9][a-z0-9._+-]*)-program\.json$/
+const PROGRAM_SYMBOLS_PATTERN = /^([a-z0-9][a-z0-9._+-]*)-symbols\.json$/
+
+const RESERVED_TOP_LEVEL_OBJECTS = [
+  "SHA256SUMS",
+  "SOURCE-SHA256SUMS",
+  "program-release.json",
+  "catalog.json",
+] as const
 
 export type ReleaseFile = {
   readonly filename: string
@@ -126,10 +197,20 @@ export type SourceReceipt = {
   readonly sourceTree: string
 }
 
+export type PythonStdlibDescriptor = {
+  readonly revision: string
+  readonly argv0: string
+  readonly compressedBytes: number
+  readonly compressedSha256: string
+  readonly tarBytes: number
+  readonly payloadCount: number
+  readonly payloadBytes: number
+}
+
 export type PythonReleaseBinding = {
   readonly producer: string
   readonly stdlib: string
-  readonly descriptor: Readonly<Record<string, unknown>>
+  readonly descriptor: PythonStdlibDescriptor
 }
 
 export type FamilyLicenseClassification = {
@@ -209,6 +290,15 @@ const SOURCE_RECEIPT_KEYS = [
   "sourceTree",
 ] as const
 const PYTHON_KEYS = ["producer", "stdlib", "descriptor"] as const
+const PYTHON_DESCRIPTOR_KEYS = [
+  "revision",
+  "argv0",
+  "compressedBytes",
+  "compressedSha256",
+  "tarBytes",
+  "payloadCount",
+  "payloadBytes",
+] as const
 const FAMILY_KEYS = [
   "name",
   "sourceDirectory",
@@ -286,21 +376,35 @@ export function assertInstallPath(value: unknown, label: string): string {
   if (!INSTALL_PATH_PATTERN.test(installPath) || installPath.includes("..")) {
     throw new Error(`${label} must be an absolute /bin or /usr/bin path: "${installPath}"`)
   }
+  const leaf = installPath.slice(installPath.lastIndexOf("/") + 1)
+  if (leaf === "." || leaf === "..") {
+    throw new Error(`${label} cannot end with a dot segment: "${installPath}"`)
+  }
   return installPath
 }
 
 export function expectedMediaTypeForFilename(filename: string): ReleaseMediaType | null {
   if (filename.endsWith(".wasm")) return MEDIA_TYPES.wasm
-  if (filename.endsWith(".wasm.gz") || filename === "python-stdlib.tgz") return MEDIA_TYPES.gzip
+  if (filename.endsWith(".wasm.gz") || filename === PYTHON_CONTRACT.stdlibFilename) {
+    return MEDIA_TYPES.gzip
+  }
   if (SOURCE_ARCHIVE_PATTERN.test(filename)) return MEDIA_TYPES.gzip
   if (filename.endsWith(".wasm.br")) return MEDIA_TYPES.brotli
-  if (filename.endsWith(".json")) return MEDIA_TYPES.json
+  if (
+    filename === PYTHON_CONTRACT.producerFilename ||
+    filename === "program-release.json" ||
+    filename === "catalog.json" ||
+    PROGRAM_DERIVATION_PATTERN.test(filename) ||
+    PROGRAM_SYMBOLS_PATTERN.test(filename) ||
+    FAMILY_EVIDENCE_JSON_PATTERN.test(filename)
+  ) {
+    return MEDIA_TYPES.json
+  }
   if (
     FAMILY_NOTICES_PATTERN.test(filename) ||
+    FAMILY_LICENSE_TEXT_PATTERN.test(filename) ||
     filename === "SHA256SUMS" ||
-    filename === "SOURCE-SHA256SUMS" ||
-    filename.endsWith(".txt") ||
-    filename.includes("-LICENSE")
+    filename === "SOURCE-SHA256SUMS"
   ) {
     return MEDIA_TYPES.text
   }
@@ -391,6 +495,7 @@ function parseReleaseArtifact(value: unknown, label: string): ReleaseArtifact {
 
 function assertArtifactRef(
   artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
+  boundFilenames: Set<string>,
   filename: string,
   expectedMediaType: ReleaseMediaType,
   label: string,
@@ -402,12 +507,40 @@ function assertArtifactRef(
       `${label} artifact "${filename}" must have mediaType "${expectedMediaType}", got "${artifact.mediaType}"`,
     )
   }
+  boundFilenames.add(filename)
+}
+
+function assertProgramRoleContract(program: ReleaseProgram, label: string): void {
+  const expectedTarget = THREADED_PROGRAM_IDS.has(program.id)
+    ? WASI_TARGETS.wasip1Threads
+    : WASI_TARGETS.wasip1
+  if (program.target !== expectedTarget) {
+    throw new Error(`${label} "${program.id}" must use target "${expectedTarget}"`)
+  }
+  if (REQUIRED_SYMBOL_PROGRAM_IDS.has(program.id) && program.symbols === undefined) {
+    throw new Error(`${label} "${program.id}" must declare a symbols sidecar`)
+  }
+  if (program.id !== PYTHON_CONTRACT.programId) return
+  if (program.path !== PYTHON_CONTRACT.installPath) {
+    throw new Error(`${label}.path must equal "${PYTHON_CONTRACT.installPath}"`)
+  }
+  if (program.argv0 !== PYTHON_CONTRACT.argv0) {
+    throw new Error(`${label}.argv0 must equal "${PYTHON_CONTRACT.argv0}"`)
+  }
+  if (
+    program.aliases.length !== PYTHON_CONTRACT.aliases.length ||
+    program.aliases[0] !== PYTHON_CONTRACT.aliases[0] ||
+    program.aliases[1] !== PYTHON_CONTRACT.aliases[1]
+  ) {
+    throw new Error(`${label}.aliases must equal ${JSON.stringify(PYTHON_CONTRACT.aliases)}`)
+  }
 }
 
 function parseReleaseProgram(
   value: unknown,
   label: string,
   artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
+  boundFilenames: Set<string>,
 ): ReleaseProgram {
   const record = assertPlainObject(value, label, PROGRAM_KEYS)
   const id = assertProgramId(record.id, `${label}.id`)
@@ -428,10 +561,22 @@ function parseReleaseProgram(
   if (derivation !== `${id}-program.json`) {
     throw new Error(`${label}.derivation must equal "${id}-program.json"`)
   }
-  assertArtifactRef(artifactsByFilename, wasm, MEDIA_TYPES.wasm, `${label}.wasm`)
-  assertArtifactRef(artifactsByFilename, gzip, MEDIA_TYPES.gzip, `${label}.gzip`)
-  assertArtifactRef(artifactsByFilename, brotli, MEDIA_TYPES.brotli, `${label}.brotli`)
-  assertArtifactRef(artifactsByFilename, derivation, MEDIA_TYPES.json, `${label}.derivation`)
+  assertArtifactRef(artifactsByFilename, boundFilenames, wasm, MEDIA_TYPES.wasm, `${label}.wasm`)
+  assertArtifactRef(artifactsByFilename, boundFilenames, gzip, MEDIA_TYPES.gzip, `${label}.gzip`)
+  assertArtifactRef(
+    artifactsByFilename,
+    boundFilenames,
+    brotli,
+    MEDIA_TYPES.brotli,
+    `${label}.brotli`,
+  )
+  assertArtifactRef(
+    artifactsByFilename,
+    boundFilenames,
+    derivation,
+    MEDIA_TYPES.json,
+    `${label}.derivation`,
+  )
   if (
     typeof record.prepared !== "object" ||
     record.prepared === null ||
@@ -445,11 +590,17 @@ function parseReleaseProgram(
     if (symbols !== `${id}-symbols.json`) {
       throw new Error(`${label}.symbols must equal "${id}-symbols.json"`)
     }
-    assertArtifactRef(artifactsByFilename, symbols, MEDIA_TYPES.json, `${label}.symbols`)
+    assertArtifactRef(
+      artifactsByFilename,
+      boundFilenames,
+      symbols,
+      MEDIA_TYPES.json,
+      `${label}.symbols`,
+    )
   }
   const argv0 =
     record.argv0 === undefined ? undefined : assertNonEmptyString(record.argv0, `${label}.argv0`)
-  return {
+  const program: ReleaseProgram = {
     id,
     target: target as WasiTargetName,
     path: installPath,
@@ -462,9 +613,16 @@ function parseReleaseProgram(
     prepared: record.prepared as Readonly<Record<string, unknown>>,
     ...(symbols === undefined ? {} : { symbols }),
   }
+  assertProgramRoleContract(program, label)
+  return program
 }
 
-function parseSourceReceipt(value: unknown, familyName: string, label: string): SourceReceipt {
+function parseSourceReceipt(
+  value: unknown,
+  familyName: string,
+  familySourceTree: string,
+  label: string,
+): SourceReceipt {
   const record = assertPlainObject(value, label, SOURCE_RECEIPT_KEYS)
   if (record.schema !== SOURCE_RECEIPT_SCHEMA) {
     throw new Error(`${label}.schema must be "${SOURCE_RECEIPT_SCHEMA}"`)
@@ -475,6 +633,10 @@ function parseSourceReceipt(value: unknown, familyName: string, label: string): 
   if (filename !== expectedFilename) {
     throw new Error(`${label}.filename must equal "${expectedFilename}", got "${filename}"`)
   }
+  const sourceTree = assertLowerHex40(record.sourceTree, `${label}.sourceTree`)
+  if (sourceTree !== familySourceTree) {
+    throw new Error(`${label}.sourceTree must match family.sourceTree "${familySourceTree}"`)
+  }
   return {
     schema: SOURCE_RECEIPT_SCHEMA,
     filename,
@@ -482,7 +644,24 @@ function parseSourceReceipt(value: unknown, familyName: string, label: string): 
     sha256,
     manifestSha256: assertLowerHex64(record.manifestSha256, `${label}.manifestSha256`),
     sourceCommit: assertLowerHex40(record.sourceCommit, `${label}.sourceCommit`),
-    sourceTree: assertLowerHex40(record.sourceTree, `${label}.sourceTree`),
+    sourceTree,
+  }
+}
+
+function parsePythonDescriptor(value: unknown, label: string): PythonStdlibDescriptor {
+  const record = assertPlainObject(value, label, PYTHON_DESCRIPTOR_KEYS)
+  const argv0 = assertNonEmptyString(record.argv0, `${label}.argv0`)
+  if (argv0 !== PYTHON_CONTRACT.argv0) {
+    throw new Error(`${label}.argv0 must equal "${PYTHON_CONTRACT.argv0}"`)
+  }
+  return {
+    revision: assertNonEmptyString(record.revision, `${label}.revision`),
+    argv0,
+    compressedBytes: assertPositiveSafeInt(record.compressedBytes, `${label}.compressedBytes`),
+    compressedSha256: assertLowerHex64(record.compressedSha256, `${label}.compressedSha256`),
+    tarBytes: assertPositiveSafeInt(record.tarBytes, `${label}.tarBytes`),
+    payloadCount: assertPositiveSafeInt(record.payloadCount, `${label}.payloadCount`),
+    payloadBytes: assertPositiveSafeInt(record.payloadBytes, `${label}.payloadBytes`),
   }
 }
 
@@ -490,67 +669,147 @@ function parsePythonBinding(
   value: unknown,
   label: string,
   artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
+  boundFilenames: Set<string>,
 ): PythonReleaseBinding {
   const record = assertPlainObject(value, label, PYTHON_KEYS)
   const producer = assertSafeBasename(record.producer, `${label}.producer`)
   const stdlib = assertSafeBasename(record.stdlib, `${label}.stdlib`)
-  if (producer !== "python-build.json") {
-    throw new Error(`${label}.producer must equal "python-build.json"`)
+  if (producer !== PYTHON_CONTRACT.producerFilename) {
+    throw new Error(`${label}.producer must equal "${PYTHON_CONTRACT.producerFilename}"`)
   }
-  if (stdlib !== "python-stdlib.tgz") {
-    throw new Error(`${label}.stdlib must equal "python-stdlib.tgz"`)
+  if (stdlib !== PYTHON_CONTRACT.stdlibFilename) {
+    throw new Error(`${label}.stdlib must equal "${PYTHON_CONTRACT.stdlibFilename}"`)
   }
-  assertArtifactRef(artifactsByFilename, producer, MEDIA_TYPES.json, `${label}.producer`)
-  assertArtifactRef(artifactsByFilename, stdlib, MEDIA_TYPES.gzip, `${label}.stdlib`)
-  if (
-    typeof record.descriptor !== "object" ||
-    record.descriptor === null ||
-    Array.isArray(record.descriptor)
-  ) {
-    throw new Error(`${label}.descriptor must be an object`)
-  }
+  assertArtifactRef(
+    artifactsByFilename,
+    boundFilenames,
+    producer,
+    MEDIA_TYPES.json,
+    `${label}.producer`,
+  )
+  assertArtifactRef(
+    artifactsByFilename,
+    boundFilenames,
+    stdlib,
+    MEDIA_TYPES.gzip,
+    `${label}.stdlib`,
+  )
   return {
     producer,
     stdlib,
-    descriptor: record.descriptor as Readonly<Record<string, unknown>>,
+    descriptor: parsePythonDescriptor(record.descriptor, `${label}.descriptor`),
+  }
+}
+
+function isAllowedFamilyMetadataArtifact(
+  familyName: CanonicalFamily,
+  artifact: ReleaseArtifact,
+): boolean {
+  if (artifact.filename === `${familyName}-NOTICES.txt`) {
+    return artifact.mediaType === MEDIA_TYPES.text
+  }
+  const licenseMatch = FAMILY_LICENSE_TEXT_PATTERN.exec(artifact.filename)
+  if (licenseMatch && licenseMatch[1] === familyName) {
+    return artifact.mediaType === MEDIA_TYPES.text
+  }
+  const evidenceMatch = FAMILY_EVIDENCE_JSON_PATTERN.exec(artifact.filename)
+  if (evidenceMatch && evidenceMatch[1] === familyName) {
+    return artifact.mediaType === MEDIA_TYPES.json
+  }
+  return false
+}
+
+function assertAllArtifactsBound(
+  familyName: CanonicalFamily,
+  artifacts: readonly ReleaseArtifact[],
+  boundFilenames: ReadonlySet<string>,
+  label: string,
+): void {
+  const noticesFilename = `${familyName}-NOTICES.txt`
+  let hasNotices = false
+  for (const artifact of artifacts) {
+    if (artifact.filename === noticesFilename) hasNotices = true
+    if (boundFilenames.has(artifact.filename)) continue
+    if (isAllowedFamilyMetadataArtifact(familyName, artifact)) continue
+    throw new Error(
+      `${label} contains unbound or disallowed artifact "${artifact.filename}" (${artifact.mediaType})`,
+    )
+  }
+  if (!hasNotices) {
+    throw new Error(`${label} is missing required notices artifact "${noticesFilename}"`)
+  }
+}
+
+function assertCanonicalFamilyPrograms(
+  familyName: CanonicalFamily,
+  programs: readonly ReleaseProgram[],
+  label: string,
+): void {
+  const expected = CANONICAL_PROGRAMS[familyName]
+  if (programs.length !== expected.length) {
+    throw new Error(
+      `${label} must declare exact canonical programs (${expected.length}), got ${programs.length}`,
+    )
+  }
+  for (let index = 0; index < expected.length; index += 1) {
+    if (programs[index]?.id !== expected[index]) {
+      throw new Error(
+        `${label}.programs[${index}] must be "${expected[index]}" in canonical order, got "${programs[index]?.id}"`,
+      )
+    }
   }
 }
 
 export function validateReleaseFamily(value: unknown, label = "family"): ReleaseFamily {
   const record = assertPlainObject(value, label, FAMILY_KEYS)
-  const familyName = assertNonEmptyString(record.name, `${label}.name`)
-  if (!CANONICAL_FAMILY_SET.has(familyName)) {
-    throw new Error(`${label}.name is not a canonical family: "${familyName}"`)
+  const familyNameRaw = assertNonEmptyString(record.name, `${label}.name`)
+  if (!CANONICAL_FAMILY_SET.has(familyNameRaw)) {
+    throw new Error(`${label}.name is not a canonical family: "${familyNameRaw}"`)
   }
+  const familyName = familyNameRaw as CanonicalFamily
   const sourceDirectory = assertSafeRelativePath(record.sourceDirectory, `${label}.sourceDirectory`)
   if (sourceDirectory !== `packages/${familyName}`) {
     throw new Error(`${label}.sourceDirectory must equal "packages/${familyName}"`)
   }
+  const sourceTree = assertLowerHex40(record.sourceTree, `${label}.sourceTree`)
   if (!Array.isArray(record.artifacts) || record.artifacts.length === 0) {
     throw new Error(`${label}.artifacts must be a non-empty array`)
   }
   const artifactsByFilename = new Map<string, ReleaseArtifact>()
+  const seenLogicalPaths = new Set<string>()
   const artifacts: ReleaseArtifact[] = []
   for (let index = 0; index < record.artifacts.length; index += 1) {
     const artifact = parseReleaseArtifact(record.artifacts[index], `${label}.artifacts[${index}]`)
     if (artifactsByFilename.has(artifact.filename)) {
       throw new Error(`${label} has duplicate artifact filename "${artifact.filename}"`)
     }
+    if (seenLogicalPaths.has(artifact.path)) {
+      throw new Error(`${label} has duplicate logical artifact path "${artifact.path}"`)
+    }
     artifactsByFilename.set(artifact.filename, artifact)
+    seenLogicalPaths.add(artifact.path)
     artifacts.push(artifact)
   }
   if (!Array.isArray(record.programs) || record.programs.length === 0) {
     throw new Error(`${label}.programs must be a non-empty array`)
   }
+  const boundFilenames = new Set<string>()
   const programs = record.programs.map((program, index) =>
-    parseReleaseProgram(program, `${label}.programs[${index}]`, artifactsByFilename),
+    parseReleaseProgram(
+      program,
+      `${label}.programs[${index}]`,
+      artifactsByFilename,
+      boundFilenames,
+    ),
   )
+  assertCanonicalFamilyPrograms(familyName, programs, label)
   if (typeof record.spdx !== "object" || record.spdx === null || Array.isArray(record.spdx)) {
     throw new Error(`${label}.spdx must be an object`)
   }
   const correspondingSource = parseSourceReceipt(
     record.correspondingSource,
     familyName,
+    sourceTree,
     `${label}.correspondingSource`,
   )
   if (artifactsByFilename.has(correspondingSource.filename)) {
@@ -558,14 +817,20 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
   }
   let python: PythonReleaseBinding | undefined
   if (familyName === "python") {
-    python = parsePythonBinding(record.python, `${label}.python`, artifactsByFilename)
+    python = parsePythonBinding(
+      record.python,
+      `${label}.python`,
+      artifactsByFilename,
+      boundFilenames,
+    )
   } else if (record.python !== undefined) {
     throw new Error(`${label}.python is only allowed on the "python" family`)
   }
+  assertAllArtifactsBound(familyName, artifacts, boundFilenames, label)
   return {
-    name: familyName as CanonicalFamily,
+    name: familyName,
     sourceDirectory,
-    sourceTree: assertLowerHex40(record.sourceTree, `${label}.sourceTree`),
+    sourceTree,
     waffleHostInterface: assertPositiveSafeInt(
       record.waffleHostInterface,
       `${label}.waffleHostInterface`,
@@ -654,18 +919,26 @@ function recordProgramUniqueness(
   }
 }
 
+function recordFamilyObjects(family: ReleaseFamily, seenObjects: Set<string>): void {
+  if (seenObjects.has(family.correspondingSource.filename)) {
+    throw new Error(`Duplicate public object filename "${family.correspondingSource.filename}"`)
+  }
+  seenObjects.add(family.correspondingSource.filename)
+  for (const artifact of family.artifacts) {
+    if (seenObjects.has(artifact.filename)) {
+      throw new Error(`Duplicate public object filename "${artifact.filename}"`)
+    }
+    seenObjects.add(artifact.filename)
+  }
+}
+
 function assertGlobalUniqueness(
   families: readonly ReleaseFamily[],
   runtimeHostInterface: number,
   sourceCommit: string,
 ): void {
   const seenFamilies = new Set<string>()
-  const seenObjects = new Set<string>([
-    "SHA256SUMS",
-    "SOURCE-SHA256SUMS",
-    "program-release.json",
-    "catalog.json",
-  ])
+  const seenObjects = new Set<string>(RESERVED_TOP_LEVEL_OBJECTS)
   const seenPrograms = new Set<string>()
   const seenPaths = new Set<string>()
 
@@ -684,17 +957,45 @@ function assertGlobalUniqueness(
         `Family "${family.name}" source receipt commit does not match catalog sourceCommit`,
       )
     }
-    if (seenObjects.has(family.correspondingSource.filename)) {
-      throw new Error(`Duplicate public object filename "${family.correspondingSource.filename}"`)
-    }
-    seenObjects.add(family.correspondingSource.filename)
-    for (const artifact of family.artifacts) {
-      if (seenObjects.has(artifact.filename)) {
-        throw new Error(`Duplicate public object filename "${artifact.filename}"`)
-      }
-      seenObjects.add(artifact.filename)
-    }
+    recordFamilyObjects(family, seenObjects)
     recordProgramUniqueness(family.programs, seenPrograms, seenPaths)
+  }
+}
+
+function assertFullCanonicalSet(families: readonly ReleaseFamily[]): void {
+  if (families.length !== CANONICAL_FAMILIES.length) {
+    throw new Error(
+      `Full release requires all ${CANONICAL_FAMILIES.length} canonical families, got ${families.length}`,
+    )
+  }
+  let totalPrograms = 0
+  for (let index = 0; index < CANONICAL_FAMILIES.length; index += 1) {
+    const family = families[index]
+    if (!family || family.name !== CANONICAL_FAMILIES[index]) {
+      throw new Error(
+        `families[${index}] must be "${CANONICAL_FAMILIES[index]}" in canonical order`,
+      )
+    }
+    totalPrograms += family.programs.length
+  }
+  if (totalPrograms !== CANONICAL_PROGRAM_COUNT) {
+    throw new Error(
+      `Full release must contain exactly ${CANONICAL_PROGRAM_COUNT} programs, got ${totalPrograms}`,
+    )
+  }
+}
+
+function assertPublishInvariants(
+  dirty: boolean,
+  tagState: string,
+  licenseGate: Readonly<Record<string, unknown>>,
+): void {
+  if (dirty) throw new Error("Publish catalog cannot have dirty: true")
+  if (tagState !== TAG_STATES.cleanAnnotated) {
+    throw new Error(`Publish catalog requires tagState "${TAG_STATES.cleanAnnotated}"`)
+  }
+  if (licenseGate.passed !== true) {
+    throw new Error("Publish catalog requires licenseGate.passed === true")
   }
 }
 
@@ -738,6 +1039,10 @@ export function validateReleaseCatalog(
   ) {
     throw new Error("licenseGate must be an object")
   }
+  const licenseGate = root.licenseGate as Readonly<Record<string, unknown>>
+  if (operation === RELEASE_OPERATIONS.publish) {
+    assertPublishInvariants(root.dirty, tagState, licenseGate)
+  }
   if (!Array.isArray(root.baseFamilies)) throw new Error("baseFamilies must be an array")
   const baseFamilies = root.baseFamilies.map((item, index) =>
     assertNonEmptyString(item, `baseFamilies[${index}]`),
@@ -750,19 +1055,8 @@ export function validateReleaseCatalog(
     validateReleaseFamily(family, `families[${index}]`),
   )
   assertGlobalUniqueness(families, runtime.waffleHostInterface, sourceCommit)
-  if (options.requireFullSet === true) {
-    if (families.length !== CANONICAL_FAMILIES.length) {
-      throw new Error(
-        `Full release requires all ${CANONICAL_FAMILIES.length} canonical families, got ${families.length}`,
-      )
-    }
-    for (let index = 0; index < CANONICAL_FAMILIES.length; index += 1) {
-      if (families[index]?.name !== CANONICAL_FAMILIES[index]) {
-        throw new Error(
-          `families[${index}] must be "${CANONICAL_FAMILIES[index]}" in canonical order`,
-        )
-      }
-    }
+  if (options.requireFullSet === true || operation === RELEASE_OPERATIONS.publish) {
+    assertFullCanonicalSet(families)
   }
   return {
     schema: RELEASE_SCHEMA_VERSION,
@@ -775,7 +1069,7 @@ export function validateReleaseCatalog(
     assetBase,
     runtime,
     wafflify,
-    licenseGate: root.licenseGate as Readonly<Record<string, unknown>>,
+    licenseGate,
     baseFamilies: BASE_FAMILIES,
     families,
   }

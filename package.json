@@ -9,9 +9,10 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "standards oxlint .",
     "lint:structure": "standards structure",
+    "lint:workflows": "standards actionlint",
     "format": "standards oxfmt .",
     "format:check": "standards oxfmt --check .",
-    "quality": "bun run typecheck && bun run lint && bun run lint:structure && bun run format:check"
+    "quality": "bun run typecheck && bun run lint && bun run lint:structure && bun run lint:workflows && bun run format:check"
   },
   "devDependencies": {
     "@shaulavo/standards": "0.2.20",

@@ -66,7 +66,9 @@ const SHARED_ROOT_FILES = new Set([
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
-const PAIR_FAMILIES = new Set<string>(["coreutils", "findutils"])
+const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
+const SINGLE_PATH_STATUS_PATTERN = /^[AMDTUXB]$/
+const DUAL_PATH_STATUS_PATTERN = /^[RC]\d{1,3}$/
 
 export type CiPlanInput = {
   readonly eventName: string
@@ -90,7 +92,7 @@ export type CiPlanResult = {
 }
 
 function normalizePath(rawPath: string): string {
-  const normalized = rawPath.replace(/\\/g, "/").replace(/^\.\//, "")
+  const normalized = rawPath.startsWith("./") ? rawPath.slice(2) : rawPath
   if (normalized.length === 0 || normalized.startsWith("/") || normalized.includes("\0")) {
     throw new Error(`Invalid changed file path: "${rawPath}"`)
   }
@@ -139,11 +141,11 @@ function computePairSelection(
   onboarded: readonly CanonicalFamily[],
 ): { readonly hasPair: boolean; readonly missingPeer: MissingPairPeer } {
   const onboardedSet = new Set<CanonicalFamily>(onboarded)
-  if (!onboardedSet.has("coreutils") || !onboardedSet.has("findutils")) {
+  if (!onboardedSet.has(PAIR_PEERS.coreutils) || !onboardedSet.has(PAIR_PEERS.findutils)) {
     return { hasPair: false, missingPeer: PAIR_PEERS.none }
   }
-  const hasCoreutils = selectedFamilies.includes("coreutils")
-  const hasFindutils = selectedFamilies.includes("findutils")
+  const hasCoreutils = selectedFamilies.includes(PAIR_PEERS.coreutils)
+  const hasFindutils = selectedFamilies.includes(PAIR_PEERS.findutils)
   if (hasCoreutils && hasFindutils) {
     return { hasPair: true, missingPeer: PAIR_PEERS.none }
   }
@@ -260,23 +262,31 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
 }
 
 export function parseGitNameStatusZ(raw: Buffer): string[] {
-  const parts = raw.toString("utf8").split("\0")
+  if (raw.length === 0) return []
+  if (raw[raw.length - 1] !== 0) {
+    throw new Error("Truncated git diff --name-status -z output (missing trailing NUL)")
+  }
+  const parts = raw
+    .subarray(0, raw.length - 1)
+    .toString("utf8")
+    .split("\0")
   const files: string[] = []
   let index = 0
   while (index < parts.length) {
     const status = parts[index]
-    if (!status) {
-      index += 1
-      continue
-    }
-    const code = status[0]
-    if (code === "R" || code === "C") {
+    if (!status) throw new Error(`Empty status token in git diff at field ${index}`)
+    if (DUAL_PATH_STATUS_PATTERN.test(status)) {
       const oldPath = parts[index + 1]
       const newPath = parts[index + 2]
-      if (!oldPath || !newPath) throw new Error(`Incomplete rename entry in git diff: "${status}"`)
+      if (!oldPath || !newPath) {
+        throw new Error(`Incomplete rename/copy entry in git diff: "${status}"`)
+      }
       files.push(oldPath, newPath)
       index += 3
       continue
+    }
+    if (!SINGLE_PATH_STATUS_PATTERN.test(status)) {
+      throw new Error(`Unsupported git diff status token: "${status}"`)
     }
     const changedPath = parts[index + 1]
     if (!changedPath) throw new Error(`Incomplete diff entry in git diff: "${status}"`)
