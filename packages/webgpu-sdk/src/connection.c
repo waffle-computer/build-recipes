@@ -1,6 +1,37 @@
 #include "waffle_wgpu_internal.h"
 
-static void waffle_wgpu_obj_finalize(WaffleWgpuObjectHeader *hdr) {
+enum {
+    WAFFLE_WGPU_DISPATCH_STACK_CAP = 8u
+};
+
+static void waffle_wgpu_conn_close_runtime(WaffleWgpuConnection *conn) {
+    if (conn == NULL || !conn->opened || conn->runtime_closed) return;
+    conn->runtime_closed = 1u;
+    (void)waffle_runtime_gpu_close(conn->conn_id);
+}
+
+static void waffle_wgpu_conn_destroy(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    if (conn->opened && !conn->closed) {
+        (void)waffle_wgpu_conn_flush(conn);
+    }
+    waffle_wgpu_conn_close_runtime(conn);
+    waffle_wgpu_conn_mark_closed(conn, 0u);
+    waffle_wgpu_uncaptured_free_all(conn);
+    if (conn->futures != NULL) {
+        for (size_t i = 0u; i < conn->futures_cap; ++i) {
+            waffle_wgpu_future_free_result(&conn->futures[i].result);
+        }
+        free(conn->futures);
+    }
+    free(conn->pub_buf);
+    free(conn->comp_buf);
+    free(conn->discard_buf);
+    waffle_mutex_destroy(&conn->mutex);
+    free(conn);
+}
+
+static void waffle_wgpu_obj_finalize_locked(WaffleWgpuObjectHeader *hdr) {
     WaffleWgpuConnection *conn = hdr->conn;
     if (hdr->wire_published && !hdr->wire_released) {
         hdr->wire_released = 1u;
@@ -13,17 +44,20 @@ static void waffle_wgpu_obj_finalize(WaffleWgpuObjectHeader *hdr) {
         hdr->destroy(hdr);
     }
     free(hdr);
+    waffle_wgpu_conn_release(conn);
 }
 
 WaffleWgpuConnection *waffle_wgpu_conn_create(void) {
     WaffleWgpuConnection *conn = (WaffleWgpuConnection *)calloc(1u, sizeof(*conn));
     if (conn == NULL) return NULL;
     waffle_mutex_init(&conn->mutex);
+    waffle_atomic_store(&conn->conn_refs, 1u);
     conn->handles[WAFFLE_GPU_ROOT_ID].generation = WAFFLE_GPU_ROOT_GENERATION;
     conn->handles[WAFFLE_GPU_ROOT_ID].in_use = 1u;
     conn->next_handle_hint = 2u;
     conn->next_wire_token = 1u;
     conn->next_future_id = 1u;
+    conn->futures_free_head = WAFFLE_WGPU_FREE_NONE;
 
     conn->pub_buf = (uint8_t *)malloc(WAFFLE_WGPU_PUB_INITIAL_BYTES);
     conn->comp_buf = (uint8_t *)malloc(WAFFLE_WGPU_COMPLETION_BUF_BYTES);
@@ -37,40 +71,65 @@ WaffleWgpuConnection *waffle_wgpu_conn_create(void) {
     conn->pub_cap = WAFFLE_WGPU_PUB_INITIAL_BYTES;
     conn->comp_cap = WAFFLE_WGPU_COMPLETION_BUF_BYTES;
     conn->futures_cap = WAFFLE_WGPU_INITIAL_FUTURES_CAP;
+    for (size_t i = 0u; i < conn->futures_cap; ++i) {
+        conn->futures[i].next_free = (i + 1u < conn->futures_cap) ? (i + 1u) : WAFFLE_WGPU_FREE_NONE;
+    }
+    conn->futures_free_head = 0u;
     return conn;
 }
 
-void waffle_wgpu_conn_destroy(WaffleWgpuConnection *conn) {
+void waffle_wgpu_conn_retain(WaffleWgpuConnection *conn) {
     if (conn == NULL) return;
-    if (conn->opened && !conn->closed) {
-        (void)waffle_wgpu_conn_flush(conn);
-        (void)waffle_runtime_gpu_close(conn->conn_id);
-        conn->closed = 1u;
+    (void)waffle_atomic_inc(&conn->conn_refs);
+}
+
+void waffle_wgpu_conn_release(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    if (waffle_atomic_dec(&conn->conn_refs) == 0u) {
+        waffle_wgpu_conn_destroy(conn);
     }
-    waffle_wgpu_payload_abort_all(conn);
-    waffle_wgpu_futures_settle_all_closed(conn);
-    if (conn->futures != NULL) {
-        for (size_t i = 0u; i < conn->futures_cap; ++i) {
-            WaffleWgpuGuestFuture *f = &conn->futures[i];
-            free(f->result.message);
-            if (f->result.comp_messages != NULL) {
-                for (size_t j = 0u; j < f->result.comp_message_count; ++j) {
-                    free((void *)f->result.comp_messages[j].message.data);
-                }
-                free(f->result.comp_messages);
-            }
-        }
-        free(conn->futures);
+}
+
+void waffle_wgpu_conn_lock(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    waffle_wgpu_conn_retain(conn);
+    waffle_mutex_lock(&conn->mutex);
+}
+
+void waffle_wgpu_conn_unlock(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    waffle_mutex_unlock(&conn->mutex);
+    waffle_wgpu_conn_release(conn);
+}
+
+void waffle_wgpu_conn_unlock_and_dispatch(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) {
+        waffle_mutex_unlock(&conn->mutex);
+        waffle_wgpu_conn_release(conn);
+        return;
     }
-    free(conn->pub_buf);
-    free(conn->comp_buf);
-    free(conn->discard_buf);
-    waffle_mutex_destroy(&conn->mutex);
-    free(conn);
+    WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
+    conn->uncaptured_head = NULL;
+    conn->uncaptured_tail = NULL;
+
+    WaffleWgpuGuestFuture stack_buf[WAFFLE_WGPU_DISPATCH_STACK_CAP];
+    WaffleWgpuGuestFuture *heap_buf = NULL;
+    size_t count = waffle_wgpu_take_spontaneous_ready(
+        conn, stack_buf, WAFFLE_WGPU_DISPATCH_STACK_CAP, &heap_buf
+    );
+    waffle_mutex_unlock(&conn->mutex);
+
+    WaffleWgpuGuestFuture *list = (heap_buf != NULL) ? heap_buf : stack_buf;
+    waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, list, count);
+    free(heap_buf);
+    waffle_wgpu_conn_release(conn);
 }
 
 void waffle_wgpu_conn_mark_closed(WaffleWgpuConnection *conn, uint32_t reason) {
-    if (conn == NULL || conn->closed) return;
+    if (conn == NULL) return;
+    waffle_wgpu_conn_close_runtime(conn);
+    if (conn->closed) return;
     conn->closed = 1u;
     conn->closed_reason = reason;
     conn->pub_len = 0u;
@@ -167,6 +226,7 @@ void waffle_wgpu_obj_init(
     void (*on_last_ext_ref)(WaffleWgpuObjectHeader *),
     void (*destroy)(WaffleWgpuObjectHeader *)
 ) {
+    waffle_wgpu_conn_retain(conn);
     hdr->conn = conn;
     hdr->handle = handle;
     hdr->object_kind = object_kind;
@@ -183,16 +243,27 @@ void waffle_wgpu_obj_add_ref(WaffleWgpuObjectHeader *hdr) {
     (void)waffle_atomic_inc(&hdr->ext_ref);
 }
 
-void waffle_wgpu_obj_release(WaffleWgpuObjectHeader *hdr) {
+void waffle_wgpu_obj_release_locked(WaffleWgpuObjectHeader *hdr) {
     if (hdr == NULL) return;
     uint32_t rem = waffle_atomic_dec(&hdr->ext_ref);
     if (rem > 0u) return;
     if (hdr->on_last_ext_ref != NULL) {
+        waffle_wgpu_obj_retain_internal(hdr);
         hdr->on_last_ext_ref(hdr);
+        waffle_wgpu_obj_release_internal_locked(hdr);
+        return;
     }
     if (waffle_atomic_load(&hdr->int_ref) == 0u) {
-        waffle_wgpu_obj_finalize(hdr);
+        waffle_wgpu_obj_finalize_locked(hdr);
     }
+}
+
+void waffle_wgpu_obj_release(WaffleWgpuObjectHeader *hdr) {
+    if (hdr == NULL) return;
+    WaffleWgpuConnection *conn = hdr->conn;
+    waffle_wgpu_conn_lock(conn);
+    waffle_wgpu_obj_release_locked(hdr);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void waffle_wgpu_obj_retain_internal(WaffleWgpuObjectHeader *hdr) {
@@ -200,12 +271,12 @@ void waffle_wgpu_obj_retain_internal(WaffleWgpuObjectHeader *hdr) {
     (void)waffle_atomic_inc(&hdr->int_ref);
 }
 
-void waffle_wgpu_obj_release_internal(WaffleWgpuObjectHeader *hdr) {
+void waffle_wgpu_obj_release_internal_locked(WaffleWgpuObjectHeader *hdr) {
     if (hdr == NULL) return;
     uint32_t rem = waffle_atomic_dec(&hdr->int_ref);
     if (rem > 0u) return;
     if (waffle_atomic_load(&hdr->ext_ref) == 0u) {
-        waffle_wgpu_obj_finalize(hdr);
+        waffle_wgpu_obj_finalize_locked(hdr);
     }
 }
 
@@ -291,17 +362,174 @@ void wgpuQueueWriteBuffer(
     if (queue == NULL || buffer == NULL) return;
     if (size > 0u && data == NULL) return;
     WaffleWgpuConnection *conn = queue->header.conn;
+    waffle_wgpu_conn_lock(conn);
     const uint8_t *src = (const uint8_t *)data;
     if (size <= WAFFLE_WGPU_WRITE_CHUNK_BYTES) {
         write_buffer_chunk(conn, queue->header.handle, buffer, bufferOffset, src, size, 0);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return;
     }
     size_t written = 0u;
-    while (written < size) {
+    while (written < size && !conn->closed) {
         size_t rem = size - written;
         size_t chunk = (rem > WAFFLE_WGPU_WRITE_CHUNK_BYTES) ? WAFFLE_WGPU_WRITE_CHUNK_BYTES : rem;
         write_buffer_chunk(conn, queue->header.handle, buffer, bufferOffset + written, src + written, chunk, 1);
         written += chunk;
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
+}
+
+typedef struct WaffleTextureBlockInfo {
+    uint32_t block_width;
+    uint32_t block_height;
+    uint32_t bytes_per_block;
+} WaffleTextureBlockInfo;
+
+static int texture_format_block_info(WGPUTextureFormat format, WaffleTextureBlockInfo *out) {
+    switch (format) {
+        case WGPUTextureFormat_R8Unorm:
+        case WGPUTextureFormat_R8Snorm:
+        case WGPUTextureFormat_R8Uint:
+        case WGPUTextureFormat_R8Sint:
+        case WGPUTextureFormat_Stencil8:
+            *out = (WaffleTextureBlockInfo){ 1u, 1u, 1u };
+            return 1;
+        case WGPUTextureFormat_R16Unorm:
+        case WGPUTextureFormat_R16Snorm:
+        case WGPUTextureFormat_R16Uint:
+        case WGPUTextureFormat_R16Sint:
+        case WGPUTextureFormat_R16Float:
+        case WGPUTextureFormat_RG8Unorm:
+        case WGPUTextureFormat_RG8Snorm:
+        case WGPUTextureFormat_RG8Uint:
+        case WGPUTextureFormat_RG8Sint:
+        case WGPUTextureFormat_Depth16Unorm:
+            *out = (WaffleTextureBlockInfo){ 1u, 1u, 2u };
+            return 1;
+        case WGPUTextureFormat_R32Float:
+        case WGPUTextureFormat_R32Uint:
+        case WGPUTextureFormat_R32Sint:
+        case WGPUTextureFormat_RG16Unorm:
+        case WGPUTextureFormat_RG16Snorm:
+        case WGPUTextureFormat_RG16Uint:
+        case WGPUTextureFormat_RG16Sint:
+        case WGPUTextureFormat_RG16Float:
+        case WGPUTextureFormat_RGBA8Unorm:
+        case WGPUTextureFormat_RGBA8UnormSrgb:
+        case WGPUTextureFormat_RGBA8Snorm:
+        case WGPUTextureFormat_RGBA8Uint:
+        case WGPUTextureFormat_RGBA8Sint:
+        case WGPUTextureFormat_BGRA8Unorm:
+        case WGPUTextureFormat_BGRA8UnormSrgb:
+        case WGPUTextureFormat_RGB10A2Uint:
+        case WGPUTextureFormat_RGB10A2Unorm:
+        case WGPUTextureFormat_RG11B10Ufloat:
+        case WGPUTextureFormat_RGB9E5Ufloat:
+        case WGPUTextureFormat_Depth24Plus:
+        case WGPUTextureFormat_Depth24PlusStencil8:
+        case WGPUTextureFormat_Depth32Float:
+        case WGPUTextureFormat_Depth32FloatStencil8:
+            *out = (WaffleTextureBlockInfo){ 1u, 1u, 4u };
+            return 1;
+        case WGPUTextureFormat_RG32Float:
+        case WGPUTextureFormat_RG32Uint:
+        case WGPUTextureFormat_RG32Sint:
+        case WGPUTextureFormat_RGBA16Unorm:
+        case WGPUTextureFormat_RGBA16Snorm:
+        case WGPUTextureFormat_RGBA16Uint:
+        case WGPUTextureFormat_RGBA16Sint:
+        case WGPUTextureFormat_RGBA16Float:
+            *out = (WaffleTextureBlockInfo){ 1u, 1u, 8u };
+            return 1;
+        case WGPUTextureFormat_RGBA32Float:
+        case WGPUTextureFormat_RGBA32Uint:
+        case WGPUTextureFormat_RGBA32Sint:
+            *out = (WaffleTextureBlockInfo){ 1u, 1u, 16u };
+            return 1;
+        case WGPUTextureFormat_BC1RGBAUnorm:
+        case WGPUTextureFormat_BC1RGBAUnormSrgb:
+        case WGPUTextureFormat_BC4RUnorm:
+        case WGPUTextureFormat_BC4RSnorm:
+        case WGPUTextureFormat_ETC2RGB8Unorm:
+        case WGPUTextureFormat_ETC2RGB8UnormSrgb:
+        case WGPUTextureFormat_ETC2RGB8A1Unorm:
+        case WGPUTextureFormat_ETC2RGB8A1UnormSrgb:
+        case WGPUTextureFormat_EACR11Unorm:
+        case WGPUTextureFormat_EACR11Snorm:
+            *out = (WaffleTextureBlockInfo){ 4u, 4u, 8u };
+            return 1;
+        case WGPUTextureFormat_BC2RGBAUnorm:
+        case WGPUTextureFormat_BC2RGBAUnormSrgb:
+        case WGPUTextureFormat_BC3RGBAUnorm:
+        case WGPUTextureFormat_BC3RGBAUnormSrgb:
+        case WGPUTextureFormat_BC5RGUnorm:
+        case WGPUTextureFormat_BC5RGSnorm:
+        case WGPUTextureFormat_BC6HRGBUfloat:
+        case WGPUTextureFormat_BC6HRGBFloat:
+        case WGPUTextureFormat_BC7RGBAUnorm:
+        case WGPUTextureFormat_BC7RGBAUnormSrgb:
+        case WGPUTextureFormat_ETC2RGBA8Unorm:
+        case WGPUTextureFormat_ETC2RGBA8UnormSrgb:
+        case WGPUTextureFormat_EACRG11Unorm:
+        case WGPUTextureFormat_EACRG11Snorm:
+        case WGPUTextureFormat_ASTC4x4Unorm:
+        case WGPUTextureFormat_ASTC4x4UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 4u, 4u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC5x4Unorm:
+        case WGPUTextureFormat_ASTC5x4UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 5u, 4u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC5x5Unorm:
+        case WGPUTextureFormat_ASTC5x5UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 5u, 5u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC6x5Unorm:
+        case WGPUTextureFormat_ASTC6x5UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 6u, 5u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC6x6Unorm:
+        case WGPUTextureFormat_ASTC6x6UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 6u, 6u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC8x5Unorm:
+        case WGPUTextureFormat_ASTC8x5UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 8u, 5u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC8x6Unorm:
+        case WGPUTextureFormat_ASTC8x6UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 8u, 6u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC8x8Unorm:
+        case WGPUTextureFormat_ASTC8x8UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 8u, 8u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC10x5Unorm:
+        case WGPUTextureFormat_ASTC10x5UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 10u, 5u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC10x6Unorm:
+        case WGPUTextureFormat_ASTC10x6UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 10u, 6u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC10x8Unorm:
+        case WGPUTextureFormat_ASTC10x8UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 10u, 8u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC10x10Unorm:
+        case WGPUTextureFormat_ASTC10x10UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 10u, 10u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC12x10Unorm:
+        case WGPUTextureFormat_ASTC12x10UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 12u, 10u, 16u };
+            return 1;
+        case WGPUTextureFormat_ASTC12x12Unorm:
+        case WGPUTextureFormat_ASTC12x12UnormSrgb:
+            *out = (WaffleTextureBlockInfo){ 12u, 12u, 16u };
+            return 1;
+        default:
+            return 0;
     }
 }
 
@@ -322,10 +550,10 @@ static void emit_write_texture_record(
     (void)waffle_wgpu_pub_commit(conn, &writer, force_flush);
 }
 
-static uint32_t choose_rows_per_tile(uint32_t bytes_per_row, uint32_t total_rows) {
+static uint32_t choose_block_rows_per_tile(uint32_t bytes_per_row, uint32_t total_block_rows, uint32_t bh) {
     uint32_t max_rows = WAFFLE_WGPU_WRITE_CHUNK_BYTES / bytes_per_row;
     if (max_rows == 0u) return 1u;
-    if (max_rows >= WAFFLE_WGPU_TEXTURE_TILE_ROW_ALIGN && total_rows > max_rows) {
+    if (bh == 1u && max_rows >= WAFFLE_WGPU_TEXTURE_TILE_ROW_ALIGN && total_block_rows > max_rows) {
         max_rows -= (max_rows % WAFFLE_WGPU_TEXTURE_TILE_ROW_ALIGN);
     }
     return max_rows;
@@ -339,31 +567,99 @@ static void write_texture_layer_rows(
     size_t layer_avail,
     uint32_t bytes_per_row,
     const WGPUExtent3D *write_size,
+    uint32_t total_block_rows,
+    WaffleTextureBlockInfo block,
     uint32_t z_index
 ) {
-    uint32_t rows_per_tile = choose_rows_per_tile(bytes_per_row, write_size->height);
-    uint32_t y = 0u;
-    while (y < write_size->height) {
-        uint32_t tile_rows = write_size->height - y;
-        if (tile_rows > rows_per_tile) tile_rows = rows_per_tile;
-        size_t row_off = (size_t)y * (size_t)bytes_per_row;
-        if (row_off >= layer_avail) return;
-        size_t need = (size_t)tile_rows * (size_t)bytes_per_row;
-        size_t avail = layer_avail - row_off;
-        size_t tile_bytes = (need < avail) ? need : avail;
+    if (base_dest->origin.z > UINT32_MAX - z_index) return;
+    uint32_t block_rows_per_tile = choose_block_rows_per_tile(bytes_per_row, total_block_rows, block.block_height);
+    uint32_t block_y = 0u;
+    while (block_y < total_block_rows && !conn->closed) {
+        uint32_t tile_block_rows = total_block_rows - block_y;
+        if (tile_block_rows > block_rows_per_tile) tile_block_rows = block_rows_per_tile;
+
+        uint64_t texel_y = (uint64_t)block_y * (uint64_t)block.block_height;
+        if (texel_y >= (uint64_t)write_size->height) return;
+        if (texel_y > (uint64_t)(UINT32_MAX - base_dest->origin.y)) return;
+
+        uint64_t rem_texels = (uint64_t)write_size->height - texel_y;
+        uint64_t tile_texel_h = (uint64_t)tile_block_rows * (uint64_t)block.block_height;
+        if (tile_texel_h > rem_texels) tile_texel_h = rem_texels;
+
+        uint64_t row_off = (uint64_t)block_y * (uint64_t)bytes_per_row;
+        if (row_off > (uint64_t)SIZE_MAX || (size_t)row_off >= layer_avail) return;
+
+        uint64_t need = (uint64_t)tile_block_rows * (uint64_t)bytes_per_row;
+        size_t avail = layer_avail - (size_t)row_off;
+        size_t tile_bytes = (need < (uint64_t)avail) ? (size_t)need : avail;
 
         WGPUTexelCopyTextureInfo dest = *base_dest;
-        dest.origin.y += y;
+        dest.origin.y += (uint32_t)texel_y;
         dest.origin.z += z_index;
         WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
         layout.offset = 0u;
         layout.bytesPerRow = bytes_per_row;
-        layout.rowsPerImage = tile_rows;
+        layout.rowsPerImage = tile_block_rows;
         WGPUExtent3D extent = *write_size;
-        extent.height = tile_rows;
+        extent.height = (uint32_t)tile_texel_h;
         extent.depthOrArrayLayers = 1u;
-        emit_write_texture_record(conn, queue_handle, &dest, layer_data + row_off, tile_bytes, &layout, &extent, 1);
-        y += tile_rows;
+        emit_write_texture_record(
+            conn, queue_handle, &dest, layer_data + (size_t)row_off, tile_bytes, &layout, &extent, 1
+        );
+        block_y += tile_block_rows;
+    }
+}
+
+static void queue_write_texture_tiled_locked(
+    WaffleWgpuConnection *conn,
+    WaffleGpuHandle queue_handle,
+    const WGPUTexelCopyTextureInfo *destination,
+    const uint8_t *src,
+    size_t dataSize,
+    const WGPUTexelCopyBufferLayout *dataLayout,
+    const WGPUExtent3D *writeSize
+) {
+    if (destination->texture == NULL) return;
+    WaffleTextureBlockInfo block;
+    if (!texture_format_block_info(destination->texture->format, &block)) return;
+
+    uint32_t bpr = dataLayout->bytesPerRow;
+    if (bpr == 0u || bpr == WGPU_COPY_STRIDE_UNDEFINED) {
+        if (dataSize > WAFFLE_WGPU_SAFE_RECORD_LIMIT) return;
+        emit_write_texture_record(conn, queue_handle, destination, src, dataSize, dataLayout, writeSize, 1);
+        return;
+    }
+    if (bpr > WAFFLE_WGPU_SAFE_RECORD_LIMIT) return;
+    if (dataLayout->offset > (uint64_t)dataSize) return;
+    if ((destination->origin.x % block.block_width) != 0u) return;
+    if ((destination->origin.y % block.block_height) != 0u) return;
+    if (writeSize->width == 0u || writeSize->height == 0u || writeSize->depthOrArrayLayers == 0u) return;
+    if (writeSize->height > UINT32_MAX - (block.block_height - 1u)) return;
+
+    uint32_t total_block_rows = (writeSize->height + block.block_height - 1u) / block.block_height;
+    uint32_t rpi_block_rows = (dataLayout->rowsPerImage == WGPU_COPY_STRIDE_UNDEFINED || dataLayout->rowsPerImage == 0u)
+        ? total_block_rows
+        : dataLayout->rowsPerImage;
+    uint64_t image_bytes = (uint64_t)bpr * (uint64_t)rpi_block_rows;
+
+    const uint8_t *base = src + (size_t)dataLayout->offset;
+    size_t avail = dataSize - (size_t)dataLayout->offset;
+    for (uint32_t z = 0u; z < writeSize->depthOrArrayLayers && !conn->closed; ++z) {
+        if (z > 0u && image_bytes > UINT64_MAX / (uint64_t)z) return;
+        uint64_t layer_off = (uint64_t)z * image_bytes;
+        if (layer_off > (uint64_t)SIZE_MAX || (size_t)layer_off >= avail) return;
+        write_texture_layer_rows(
+            conn,
+            queue_handle,
+            destination,
+            base + (size_t)layer_off,
+            avail - (size_t)layer_off,
+            bpr,
+            writeSize,
+            total_block_rows,
+            block,
+            z
+        );
     }
 }
 
@@ -378,39 +674,13 @@ void wgpuQueueWriteTexture(
     if (queue == NULL || destination == NULL || dataLayout == NULL || writeSize == NULL) return;
     if (dataSize > 0u && data == NULL) return;
     WaffleWgpuConnection *conn = queue->header.conn;
+    waffle_wgpu_conn_lock(conn);
     const uint8_t *src = (const uint8_t *)data;
     if (dataSize <= WAFFLE_WGPU_WRITE_CHUNK_BYTES) {
         emit_write_texture_record(conn, queue->header.handle, destination, src, dataSize, dataLayout, writeSize, 0);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return;
     }
-    uint32_t bpr = dataLayout->bytesPerRow;
-    if (bpr == 0u || bpr == WGPU_COPY_STRIDE_UNDEFINED) {
-        if (dataSize > WAFFLE_WGPU_SAFE_RECORD_LIMIT) return;
-        emit_write_texture_record(conn, queue->header.handle, destination, src, dataSize, dataLayout, writeSize, 1);
-        return;
-    }
-    if (bpr > WAFFLE_WGPU_SAFE_RECORD_LIMIT) return;
-    if (dataLayout->offset > dataSize) return;
-    const uint8_t *base = src + (size_t)dataLayout->offset;
-    size_t avail = dataSize - (size_t)dataLayout->offset;
-    uint32_t depth = writeSize->depthOrArrayLayers;
-    if (depth == 0u) return;
-    uint32_t rpi = (dataLayout->rowsPerImage == WGPU_COPY_STRIDE_UNDEFINED || dataLayout->rowsPerImage == 0u)
-        ? writeSize->height
-        : dataLayout->rowsPerImage;
-    size_t image_bytes = (size_t)bpr * (size_t)rpi;
-    for (uint32_t z = 0u; z < depth; ++z) {
-        size_t layer_off = (size_t)z * image_bytes;
-        if (layer_off >= avail) return;
-        write_texture_layer_rows(
-            conn,
-            queue->header.handle,
-            destination,
-            base + layer_off,
-            avail - layer_off,
-            bpr,
-            writeSize,
-            z
-        );
-    }
+    queue_write_texture_tiled_locked(conn, queue->header.handle, destination, src, dataSize, dataLayout, writeSize);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }

@@ -9,7 +9,7 @@ import {
   sdkDemosDir,
   type BuiltWebGpuSdk,
 } from "../scripts/build-sdk.ts"
-import { MockGpuService } from "./mock-gpu-service.ts"
+import { MockGpuService, WASI_ERRNO, type AppendFaultRule } from "./mock-gpu-service.ts"
 import { runWasiWithMockGpu } from "./mock-wasi-runner.ts"
 
 const MAX_WRITE_CHUNK_BYTES = 8 * 1024 * 1024
@@ -19,6 +19,7 @@ setDefaultTimeout(120_000)
 
 let sdk: BuiltWebGpuSdk
 let guestWasmPath: string
+let waylandEagainWasmPath: string
 
 beforeAll(async () => {
   sdk = await buildWebGpuSdk()
@@ -27,10 +28,16 @@ beforeAll(async () => {
     name: "conformance_guest",
     sources: [join(sdkDemosDir, "conformance_guest.c")],
   })
+  waylandEagainWasmPath = linkWebGpuGuest(sdk, {
+    target: wasiTarget,
+    name: "wayland_eagain_guest",
+    sources: [join(sdkDemosDir, "wayland_eagain_guest.c")],
+    extraLibs: [sdk.targets[wasiTarget].waylandLib],
+  })
 })
 
-function runScenario(scenario: string): MockGpuService {
-  const mock = new MockGpuService()
+function runScenario(scenario: string, appendFault?: AppendFaultRule): MockGpuService {
+  const mock = new MockGpuService(appendFault ? { appendFault } : undefined)
   const result = runWasiWithMockGpu(guestWasmPath, ["conformance_guest", scenario], mock.imports())
   assert.equal(
     result.exitCode,
@@ -72,6 +79,103 @@ function assertOrderingInvariants(mock: MockGpuService): void {
     "root instance (1,1) must be exempt from 0x1000 release",
   )
 }
+
+function verifyBc3LayerBytes(data: Uint8Array, z: number): void {
+  for (let row = 0; row < 512; row += 1) {
+    const base = (z * 512 + row) * 8192
+    for (let x = 0; x < 8192; x += 1) {
+      const expected = ((z + 1) * 53 + row * 19 + (x & 0x3f)) & 0xff
+      if (data[base + x] !== expected) {
+        assert.fail(
+          `BC3 array byte mismatch at z=${z}, row=${row}, x=${x}: got ${data[base + x]}, expected ${expected}`,
+        )
+      }
+    }
+  }
+}
+
+function countReleasedKind(mock: MockGpuService, kinds: readonly string[]): number {
+  let count = 0
+  for (const h of mock.stats.releasedHandles) {
+    if (kinds.includes(h.kind)) count += 1
+  }
+  return count
+}
+
+function verifyBc3ReconstructedTextures(mock: MockGpuService): void {
+  assert.equal(mock.stats.textures.length, 2, "expected 2 BC3 textures")
+
+  const tex1 = mock.stats.textures[0]!
+  assert.equal(tex1.width, 4096)
+  assert.equal(tex1.height, 4096)
+  assert.equal(tex1.tiles.length, 2, "16 MiB BC3 4096x4096 must split into exactly 2 tiles")
+  assert.deepEqual(tex1.tiles[0], {
+    originX: 0,
+    originY: 0,
+    originZ: 0,
+    width: 4096,
+    height: 2048,
+    depth: 1,
+    bytesPerRow: 16384,
+    rowsPerImage: 512,
+    byteLength: 8 * 1024 * 1024,
+  })
+  assert.deepEqual(tex1.tiles[1], {
+    originX: 0,
+    originY: 2048,
+    originZ: 0,
+    width: 4096,
+    height: 2048,
+    depth: 1,
+    bytesPerRow: 16384,
+    rowsPerImage: 512,
+    byteLength: 8 * 1024 * 1024,
+  })
+  assert.equal(tex1.data.byteLength, 16 * 1024 * 1024)
+  for (let row = 0; row < 1024; row += 1) {
+    const base = row * 16384
+    for (let x = 0; x < 16384; x += 1) {
+      const expected = ((row * 73) ^ (x * 13) ^ (row >>> 4)) & 0xff
+      if (tex1.data[base + x] !== expected) {
+        assert.fail(
+          `BC3 4096x4096 byte mismatch at blockRow=${row}, x=${x}: got ${tex1.data[base + x]}, expected ${expected}`,
+        )
+      }
+    }
+  }
+
+  const tex2 = mock.stats.textures[1]!
+  assert.equal(tex2.width, 2048)
+  assert.equal(tex2.height, 2048)
+  assert.equal(tex2.depth, 3)
+  assert.equal(tex2.tiles.length, 3, "3-layer 2048x2048 BC3 emits 1 tile per layer")
+  for (let z = 0; z < 3; z += 1) {
+    assert.equal(tex2.tiles[z]!.originZ, z)
+    assert.equal(tex2.tiles[z]!.originY, 0)
+    assert.equal(tex2.tiles[z]!.height, 2048)
+    verifyBc3LayerBytes(tex2.data, z)
+  }
+}
+
+const APPEND_FAIL_CASES = [
+  {
+    scenario: "append-fail-adapter",
+    callName: "instance.request_adapter",
+    errno: WASI_ERRNO.EPIPE,
+  },
+  { scenario: "append-fail-device", callName: "adapter.request_device", errno: WASI_ERRNO.ENOBUFS },
+  { scenario: "append-fail-map", callName: "buffer.map_async", errno: WASI_ERRNO.EPIPE },
+  {
+    scenario: "append-fail-comp",
+    callName: "shader_module.get_compilation_info",
+    errno: WASI_ERRNO.ENOBUFS,
+  },
+  {
+    scenario: "append-fail-work",
+    callName: "queue.on_submitted_work_done",
+    errno: WASI_ERRNO.EPIPE,
+  },
+] as const
 
 describe("libwaffle-webgpu.a W1-B conformance suite", () => {
   test("headless guest linked against libwaffle-webgpu.a has zero Wayland imports", () => {
@@ -141,6 +245,7 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
       test("6. 65 WaitAnyOnly + TimedWaitAny caps + ProcessEvents/Spontaneous + error scopes + scoped device loss + closed", () => {
         const mock = runScenario("futures")
         assert.equal(mock.stats.openCount, 2, "two instances opened lazily")
+        assert.equal(mock.stats.closeCount, 2, "both instances closed runtime_gpu exactly once")
         assert.equal(mock.stats.maxWireInflight, 64, "65 submissions must cap wire in-flight at 64")
       })
 
@@ -166,6 +271,119 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           5,
           "second Timeout on A while awaiting_credit must NOT send a redundant acquire wire op",
         )
+      })
+
+      test("8. P1 #1: negative append failure (-EPIPE / -ENOBUFS) single cancellation, single cleanup, exact single close()", () => {
+        for (const item of APPEND_FAIL_CASES) {
+          const mock = runScenario(item.scenario, {
+            callName: item.callName,
+            errno: item.errno,
+          })
+          assert.equal(
+            mock.stats.closeCount,
+            1,
+            `${item.scenario} must call runtime_gpu.close() exactly once`,
+          )
+        }
+      })
+
+      test("9. P1 #2: child-last teardown after root instance release", () => {
+        const mock = runScenario("child-last-teardown")
+        assert.equal(mock.stats.openCount, 1)
+        assert.equal(mock.stats.closeCount, 1, "runtime closed once when last child releases")
+        assert.ok(
+          countReleasedKind(mock, ["adapter"]) > 0,
+          "adapter released cleanly after instance release",
+        )
+        assert.ok(
+          countReleasedKind(mock, ["device"]) > 0,
+          "device released cleanly after instance release",
+        )
+      })
+
+      test("10. P1 #3 & Gap (b): >4096 unfinished encoder+pass drops reclaim slots + active_pass nesting validation", () => {
+        const mock = runScenario("encoder-cycle-nesting")
+        const encReleaseCount = countReleasedKind(mock, ["command_encoder"])
+        const passReleaseCount = countReleasedKind(mock, [
+          "render_pass_encoder",
+          "compute_pass_encoder",
+        ])
+        assert.ok(
+          encReleaseCount >= 4202,
+          `expected >=4202 published command_encoder releases, got ${encReleaseCount}`,
+        )
+        assert.equal(
+          passReleaseCount,
+          0,
+          "unpublished passes on dropped/errored encoders must NEVER emit 0x1000",
+        )
+        assert.equal(
+          mock.stats.encodeCalls,
+          0,
+          "invalid active_pass nesting must NEVER emit 0x1001 to host",
+        )
+      })
+
+      test("11. P1 #4: single-batch [workDone, mapAsync] nested wgpuDeviceGetLimits without deadlock + WASI ENOBUFS retry", () => {
+        const mock = runScenario("nested-batch-callback")
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("12. P1 #5: 5,000 sequential completions recycle future slots with bounded capacity & repeated WaitAny", () => {
+        const mock = runScenario("futures-recycling")
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("13. P1 #6: device A destroy invalidates mappedAtCreation writebacks; sibling device B readback succeeds", () => {
+        const mock = runScenario("device-destroy-writeback")
+        assert.equal(
+          mock.stats.unmapWritesCalls,
+          0,
+          "zero 0x1003 emitted for destroyed device A buffers",
+        )
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("14. P1 #7: strict webgpu.h Read/Write/GetMappedRange rules, alignment, partial WHOLE_MAP_SIZE, SIZE_MAX guard", () => {
+        const mock = runScenario("mapped-range-rules")
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("15. P1 #8: block-compressed 4096x4096 (16 MiB) + 3-layer BC3 writeTexture exact bytes and tile coordinates", () => {
+        const mock = runScenario("bc3-tiled-upload")
+        verifyBc3ReconstructedTextures(mock)
+      })
+
+      test("16. P1 #9 & Gap (a): checked Create*PipelineAsync validation errors + DeviceLost NULL pointer rules", () => {
+        const mock = runScenario("async-pipelines-device-lost")
+        assert.equal(
+          countReleasedKind(mock, ["compute_pipeline"]),
+          2,
+          "both valid (user-released) and invalid (auto-released) compute pipelines release cleanly",
+        )
+        assert.equal(
+          countReleasedKind(mock, ["render_pipeline"]),
+          2,
+          "both valid (user-released) and invalid (auto-released) render pipelines release cleanly",
+        )
+      })
+
+      test("17. P1 #10: Wayland commit boundary & non-blocking EAGAIN flush recovery (surface.c + real wayland_surface.c)", () => {
+        const mock = runScenario("wayland-commit-eagain")
+        assert.equal(mock.stats.closeCount, 1)
+
+        const wlMock = new MockGpuService()
+        const wlRes = runWasiWithMockGpu(
+          waylandEagainWasmPath,
+          ["wayland_eagain_guest"],
+          wlMock.imports(),
+        )
+        assert.equal(
+          wlRes.exitCode,
+          0,
+          `wayland_eagain_guest failed:\nstdout: ${wlRes.stdout}\nstderr: ${wlRes.stderr}`,
+        )
+        assert.ok(wlRes.stdout.includes("PASS wayland-eagain-unit"))
       })
     })
   }

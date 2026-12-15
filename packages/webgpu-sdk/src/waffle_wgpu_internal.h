@@ -1,6 +1,7 @@
 #ifndef WAFFLE_WGPU_INTERNAL_H
 #define WAFFLE_WGPU_INTERNAL_H
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -12,8 +13,17 @@
 #include "waffle_webgpu.h"
 #include "waffle_wgpu_imports.h"
 
+#ifdef __wasi__
+_Static_assert(EAGAIN == 6, "WASI EAGAIN must be 6");
+_Static_assert(EBUSY == 10, "WASI EBUSY must be 10");
+_Static_assert(EINVAL == 28, "WASI EINVAL must be 28");
+_Static_assert(EMFILE == 33, "WASI EMFILE must be 33");
+_Static_assert(ENOBUFS == 42, "WASI ENOBUFS must be 42");
+_Static_assert(EPIPE == 64, "WASI EPIPE must be 64");
+#endif
+
 /* Thread-safety primitives: zero atomic instructions emitted on wasm32-wasip1. */
-#ifdef __wasm_atomics__
+#if defined(__wasm_atomics__) || defined(_REENTRANT)
 #include <pthread.h>
 #include <stdatomic.h>
 typedef _Atomic uint32_t waffle_atomic_u32;
@@ -65,15 +75,22 @@ enum {
     WAFFLE_WGPU_MAP_OFFSET_ALIGN = 8u,
     WAFFLE_WGPU_MAP_SIZE_ALIGN = 4u,
     WAFFLE_WGPU_TEXTURE_TILE_ROW_ALIGN = 4u,
-    WAFFLE_WGPU_ERRNO_EPIPE = -32,
-    WAFFLE_WGPU_ERRNO_ENOBUFS = -55
+    WAFFLE_WGPU_ERRNO_EAGAIN = -EAGAIN,
+    WAFFLE_WGPU_ERRNO_EBUSY = -EBUSY,
+    WAFFLE_WGPU_ERRNO_EINVAL = -EINVAL,
+    WAFFLE_WGPU_ERRNO_EMFILE = -EMFILE,
+    WAFFLE_WGPU_ERRNO_ENOBUFS = -ENOBUFS,
+    WAFFLE_WGPU_ERRNO_EPIPE = -EPIPE
 };
+
+#define WAFFLE_WGPU_FREE_NONE SIZE_MAX
 
 /* Forward declarations. */
 typedef struct WaffleWgpuConnection WaffleWgpuConnection;
 typedef struct WaffleWgpuObjectHeader WaffleWgpuObjectHeader;
 typedef struct WaffleWgpuPayloadOp WaffleWgpuPayloadOp;
 typedef struct WaffleWgpuGuestFuture WaffleWgpuGuestFuture;
+typedef struct WaffleWgpuPendingUncapturedError WaffleWgpuPendingUncapturedError;
 
 /* Generic object header embedded as first member of every WGPU*Impl struct. */
 struct WaffleWgpuObjectHeader {
@@ -111,8 +128,7 @@ typedef enum WaffleWgpuFutureKind {
 typedef enum WaffleWgpuFutureState {
     WAFFLE_FUTURE_STATE_FREE = 0u,
     WAFFLE_FUTURE_STATE_PENDING = 1u,
-    WAFFLE_FUTURE_STATE_READY = 2u,
-    WAFFLE_FUTURE_STATE_DELIVERED = 3u
+    WAFFLE_FUTURE_STATE_READY = 2u
 } WaffleWgpuFutureState;
 
 typedef struct WaffleWgpuFutureResult {
@@ -127,6 +143,7 @@ typedef struct WaffleWgpuFutureResult {
 
 struct WaffleWgpuGuestFuture {
     uint64_t id;
+    size_t next_free;
     WaffleWgpuFutureKind kind;
     WaffleWgpuFutureState state;
     WGPUCallbackMode mode;
@@ -148,6 +165,17 @@ struct WaffleWgpuGuestFuture {
     WaffleWgpuFutureResult result;
 };
 
+struct WaffleWgpuPendingUncapturedError {
+    WaffleWgpuPendingUncapturedError *next;
+    struct WGPUDeviceImpl *device;
+    WGPUErrorType type;
+    WGPUUncapturedErrorCallback cb;
+    void *ud1;
+    void *ud2;
+    char *message;
+    size_t message_len;
+};
+
 /* Wire in-flight token entry (at most 64 concurrent wire tokens). */
 typedef enum WaffleWgpuWireOpKind {
     WAFFLE_WIRE_OP_NONE = 0u,
@@ -157,7 +185,9 @@ typedef enum WaffleWgpuWireOpKind {
     WAFFLE_WIRE_OP_QUEUE_WORK_DONE = 4u,
     WAFFLE_WIRE_OP_SURFACE_ACQUIRE = 5u,
     WAFFLE_WIRE_OP_SURFACE_PRESENT = 6u,
-    WAFFLE_WIRE_OP_PAYLOAD = 7u
+    WAFFLE_WIRE_OP_PAYLOAD = 7u,
+    WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC = 8u,
+    WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC = 9u
 } WaffleWgpuWireOpKind;
 
 typedef struct WaffleWgpuSyncReply {
@@ -219,6 +249,7 @@ struct WGPUDeviceImpl {
     WaffleWgpuObjectHeader header;
     uint64_t lost_future_id;
     uint8_t lost;
+    uint8_t destroyed;
     WGPUUncapturedErrorCallback uncaptured_cb;
     void *uncaptured_ud1;
     void *uncaptured_ud2;
@@ -231,6 +262,7 @@ struct WGPUQueueImpl {
 
 struct WGPUBufferImpl {
     WaffleWgpuObjectHeader header;
+    WaffleGpuHandle device_handle;
     uint64_t size;
     WGPUBufferUsage usage;
     WGPUBufferMapState map_state;
@@ -243,7 +275,9 @@ struct WGPUBufferImpl {
     uint8_t mapped_at_creation;
     uint8_t dirty_write;
     uint8_t destroyed;
+    uint8_t device_invalidated;
     uint8_t *shadow;
+    struct WGPUBufferImpl *next_buffer;
 };
 
 struct WGPUTextureImpl {
@@ -366,12 +400,15 @@ struct WGPUSurfaceImpl {
     struct WGPUSurfaceImpl *next_surface;
 };
 
-/* Connection singleton owned by the root WGPUInstance. */
+/* Connection storage shared across the root WGPUInstance and all child objects. */
 struct WaffleWgpuConnection {
     waffle_mutex_t mutex;
+    waffle_atomic_u32 conn_refs;
     uint32_t conn_id;
     uint8_t opened;
+    uint8_t runtime_closed;
     uint8_t closed;
+    uint8_t instance_retired;
     uint32_t closed_reason;
     uint32_t last_call_exception_opcode;
 
@@ -389,10 +426,17 @@ struct WaffleWgpuConnection {
     WaffleWgpuWireSlot wire_slots[WAFFLE_WGPU_MAX_WIRE_INFLIGHT];
     uint32_t wire_inflight_count;
 
-    /* Dynamically growable guest futures table. */
+    /* Dynamically growable & recycled guest futures table. */
     WaffleWgpuGuestFuture *futures;
     size_t futures_cap;
+    size_t futures_free_head;
+    size_t futures_active_count;
+    uint32_t spontaneous_ready_count;
     uint64_t next_future_id;
+
+    /* Deferred uncaptured error callbacks dispatched outside conn->mutex. */
+    WaffleWgpuPendingUncapturedError *uncaptured_head;
+    WaffleWgpuPendingUncapturedError *uncaptured_tail;
 
     /* Connection-wide payload-producer FIFO queue (<=1 in flight on wire). */
     WaffleWgpuPayloadOp *payload_head;
@@ -405,8 +449,9 @@ struct WaffleWgpuConnection {
     uint8_t *comp_buf;
     size_t comp_cap;
 
-    /* Live devices & surfaces registries for token-0 unsolicited events. */
+    /* Live devices, buffers & surfaces registries. */
     struct WGPUDeviceImpl *devices;
+    struct WGPUBufferImpl *buffers;
     struct WGPUSurfaceImpl *surfaces;
 };
 
@@ -414,7 +459,11 @@ struct WaffleWgpuConnection {
 /* connection.c                                                              */
 /* ------------------------------------------------------------------------- */
 WaffleWgpuConnection *waffle_wgpu_conn_create(void);
-void waffle_wgpu_conn_destroy(WaffleWgpuConnection *conn);
+void waffle_wgpu_conn_retain(WaffleWgpuConnection *conn);
+void waffle_wgpu_conn_release(WaffleWgpuConnection *conn);
+void waffle_wgpu_conn_lock(WaffleWgpuConnection *conn);
+void waffle_wgpu_conn_unlock(WaffleWgpuConnection *conn);
+void waffle_wgpu_conn_unlock_and_dispatch(WaffleWgpuConnection *conn);
 int waffle_wgpu_conn_ensure_open(WaffleWgpuConnection *conn);
 int waffle_wgpu_conn_flush(WaffleWgpuConnection *conn);
 void waffle_wgpu_conn_mark_closed(WaffleWgpuConnection *conn, uint32_t reason);
@@ -434,8 +483,9 @@ void waffle_wgpu_obj_init(
 );
 void waffle_wgpu_obj_add_ref(WaffleWgpuObjectHeader *hdr);
 void waffle_wgpu_obj_release(WaffleWgpuObjectHeader *hdr);
+void waffle_wgpu_obj_release_locked(WaffleWgpuObjectHeader *hdr);
 void waffle_wgpu_obj_retain_internal(WaffleWgpuObjectHeader *hdr);
-void waffle_wgpu_obj_release_internal(WaffleWgpuObjectHeader *hdr);
+void waffle_wgpu_obj_release_internal_locked(WaffleWgpuObjectHeader *hdr);
 
 WaffleGpuHandle waffle_wgpu_resolve_handle_direct(const void *object, uint32_t object_kind, void *userdata);
 int waffle_wgpu_pub_begin(WaffleWgpuConnection *conn, size_t min_bytes, WaffleGpuWriter *out_writer);
@@ -465,8 +515,22 @@ WaffleWgpuGuestFuture *waffle_wgpu_future_create(
 );
 WaffleWgpuGuestFuture *waffle_wgpu_future_find(WaffleWgpuConnection *conn, uint64_t future_id);
 void waffle_wgpu_future_settle(WaffleWgpuConnection *conn, uint64_t future_id, const WaffleWgpuFutureResult *res);
-void waffle_wgpu_future_deliver(WaffleWgpuGuestFuture *f);
+void waffle_wgpu_future_deliver_copy(WaffleWgpuGuestFuture *copy);
+void waffle_wgpu_future_free_result(WaffleWgpuFutureResult *res);
 void waffle_wgpu_futures_settle_all_closed(WaffleWgpuConnection *conn);
+void waffle_wgpu_uncaptured_free_all(WaffleWgpuConnection *conn);
+void waffle_wgpu_dispatch_pending_unlocked(
+    WaffleWgpuConnection *conn,
+    WaffleWgpuPendingUncapturedError *uncaptured,
+    WaffleWgpuGuestFuture *futures,
+    size_t future_count
+);
+size_t waffle_wgpu_take_spontaneous_ready(
+    WaffleWgpuConnection *conn,
+    WaffleWgpuGuestFuture *stack_buf,
+    size_t stack_cap,
+    WaffleWgpuGuestFuture **out_heap_buf
+);
 int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns);
 void waffle_wgpu_wait_sync_reply(WaffleWgpuConnection *conn, WaffleWgpuSyncReply *reply);
 
@@ -510,6 +574,7 @@ void waffle_wgpu_buffer_on_slice_complete(
     const uint8_t *payload_bytes,
     uint32_t payload_len
 );
+void waffle_wgpu_buffers_invalidate_device(WaffleWgpuConnection *conn, WaffleGpuHandle device_handle);
 
 /* ------------------------------------------------------------------------- */
 /* surface.c                                                                 */
@@ -518,6 +583,7 @@ void waffle_wgpu_surface_on_frame_credit(WaffleWgpuConnection *conn, WaffleGpuHa
 void waffle_wgpu_surface_on_lost(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle);
 void waffle_wgpu_surface_on_present_failed(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle);
 void waffle_wgpu_surfaces_mark_all_lost(WaffleWgpuConnection *conn);
+void waffle_wgpu_surfaces_poll_wayland(WaffleWgpuConnection *conn);
 
 static inline size_t waffle_wgpu_string_len(WGPUStringView v) {
     if (v.data == NULL) return 0u;

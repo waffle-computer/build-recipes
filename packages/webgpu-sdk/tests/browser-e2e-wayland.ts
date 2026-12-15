@@ -1,8 +1,10 @@
-import type { DisplayGpuBinding, DisplayGpuClient, DisplaySurface } from "@waffle-os/runtime"
 import type {
+  DisplayGpuBinding,
+  DisplayGpuClient,
+  DisplaySurface,
   LocalSocketEvent,
   RuntimeLocalListener,
-} from "../../../node_modules/@waffle-os/runtime/browser/net/local-listener.ts"
+} from "@waffle-os/runtime"
 
 const WL = {
   DISPLAY_ID: 1,
@@ -36,17 +38,36 @@ const WL = {
   REVOKE_RESIZED: 2,
 } as const
 
-type ObjKind =
-  | "display"
-  | "registry"
-  | "compositor"
-  | "xdg_wm_base"
-  | "wl_surface"
-  | "xdg_surface"
-  | "xdg_toplevel"
-  | "gpu_manager"
-  | "gpu_surface"
-  | "wl_buffer"
+const OBJ_KIND = {
+  DISPLAY: "display",
+  REGISTRY: "registry",
+  COMPOSITOR: "compositor",
+  XDG_WM_BASE: "xdg_wm_base",
+  WL_SURFACE: "wl_surface",
+  XDG_SURFACE: "xdg_surface",
+  XDG_TOPLEVEL: "xdg_toplevel",
+  GPU_MANAGER: "gpu_manager",
+  GPU_SURFACE: "gpu_surface",
+  WL_BUFFER: "wl_buffer",
+} as const
+
+type ObjKind = (typeof OBJ_KIND)[keyof typeof OBJ_KIND]
+
+const WL_IFACE = {
+  COMPOSITOR: "wl_compositor",
+  XDG_WM_BASE: "xdg_wm_base",
+  WEBGPU_MANAGER: "waffle_webgpu_manager_v1",
+} as const
+
+const WL_HEADER_BYTES = 8
+const WL_RECV_CHUNK_BYTES = 16384
+const WL_COMPOSITOR_VER = 4
+const WL_SINGLE_VER = 1
+
+export interface FrameSize {
+  readonly width: number
+  readonly height: number
+}
 
 interface RedeemedBuffer {
   readonly bufferId: number
@@ -56,13 +77,57 @@ interface RedeemedBuffer {
   readonly binding: DisplayGpuBinding
 }
 
+interface WindowSlot {
+  readonly index: number
+  readonly displaySurface: DisplaySurface
+  wlSurfaceId: number
+  xdgSurfaceId: number
+  xdgToplevelId: number
+  gpuSurfaceId: number
+  activeBinding: DisplayGpuBinding | null
+  pendingBufferId: number
+  heldBuffer: RedeemedBuffer | null
+  holdCommits: boolean
+  initialConfigured: boolean
+  pendingResizeSerial: number
+  frameCount: number
+  heldCount: number
+  readonly publishedFrames: Map<number, FrameSize>
+  readonly frameWaiters: Map<number, (info: FrameSize) => void>
+  readonly heldFrames: Map<number, FrameSize>
+  readonly heldWaiters: Map<number, (info: FrameSize) => void>
+}
+
+function createWindowSlot(index: number, displaySurface: DisplaySurface): WindowSlot {
+  return {
+    index,
+    displaySurface,
+    wlSurfaceId: 0,
+    xdgSurfaceId: 0,
+    xdgToplevelId: 0,
+    gpuSurfaceId: 0,
+    activeBinding: null,
+    pendingBufferId: 0,
+    heldBuffer: null,
+    holdCommits: false,
+    initialConfigured: false,
+    pendingResizeSerial: 0,
+    frameCount: 0,
+    heldCount: 0,
+    publishedFrames: new Map(),
+    frameWaiters: new Map(),
+    heldFrames: new Map(),
+    heldWaiters: new Map(),
+  }
+}
+
 function encodeMessage(objectId: number, opcode: number, payload: Uint8Array): Uint8Array {
-  const total = 8 + payload.byteLength
+  const total = WL_HEADER_BYTES + payload.byteLength
   const out = new Uint8Array(total)
   const dv = new DataView(out.buffer)
   dv.setUint32(0, objectId, true)
   dv.setUint32(4, ((total << 16) | (opcode & 0xffff)) >>> 0, true)
-  out.set(payload, 8)
+  out.set(payload, WL_HEADER_BYTES)
   return out
 }
 
@@ -104,41 +169,72 @@ function readWlString(
   return { text, next: offset + 4 + padded }
 }
 
+function recordIndexedSize(
+  map: Map<number, FrameSize>,
+  waiters: Map<number, (info: FrameSize) => void>,
+  seq: number,
+  info: FrameSize,
+): void {
+  map.set(seq, info)
+  const resolve = waiters.get(seq)
+  if (!resolve) return
+  waiters.delete(seq)
+  resolve(info)
+}
+
+function waitIndexedSize(
+  map: Map<number, FrameSize>,
+  waiters: Map<number, (info: FrameSize) => void>,
+  seq: number,
+): Promise<FrameSize> {
+  const existing = map.get(seq)
+  if (existing) return Promise.resolve(existing)
+  return new Promise((resolve) => {
+    waiters.set(seq, resolve)
+  })
+}
+
 export interface MiniWaylandCompositor {
-  sendResize(width: number, height: number): void
-  sendClose(): void
-  waitForFrame(frameNumber: number): Promise<{ readonly width: number; readonly height: number }>
+  setHold(winIndex: number, hold: boolean): void
+  sendResize(width: number, height: number, winIndex?: number): void
+  sendClose(winIndex?: number): void
+  waitForFrame(frameNumber: number, winIndex?: number): Promise<FrameSize>
+  waitForHeld(heldNumber: number, winIndex?: number): Promise<FrameSize>
+  releaseHeld(winIndex?: number): Promise<FrameSize>
+  getPublishedFrameCount(winIndex?: number): number
   close(): Promise<void>
 }
 
 export function startMiniWaylandCompositor(
   listener: RuntimeLocalListener,
-  displaySurface: DisplaySurface,
+  displaySurface: DisplaySurface | readonly DisplaySurface[],
   waitGpuClient: () => Promise<DisplayGpuClient>,
 ): MiniWaylandCompositor {
+  const surfaces: readonly DisplaySurface[] = Array.isArray(displaySurface)
+    ? displaySurface
+    : [displaySurface]
+  const windows: WindowSlot[] = surfaces.map((surf, idx) => createWindowSlot(idx, surf))
+  const wlSurfaceToWin = new Map<number, WindowSlot>()
+  const xdgSurfaceToWin = new Map<number, WindowSlot>()
+  const gpuSurfaceToWin = new Map<number, WindowSlot>()
+  const objects = new Map<number, ObjKind>([[WL.DISPLAY_ID, OBJ_KIND.DISPLAY]])
+  const buffers = new Map<number, RedeemedBuffer>()
+
   let reqId = 1
   let activeClient = -1
   let recvBuf: Uint8Array = new Uint8Array(0)
-  const objects = new Map<number, ObjKind>([[WL.DISPLAY_ID, "display"]])
-  const buffers = new Map<number, RedeemedBuffer>()
-  let xdgSurfaceId = 0
-  let xdgToplevelId = 0
-  let gpuSurfaceId = 0
-  let activeBinding: DisplayGpuBinding | null = null
-  let pendingBufferId = 0
-  let initialConfigured = false
+  let assignedWindows = 0
   let nextSerial = 1
   let nextResizeGen = 1
-  let pendingResizeSerial = 0
-  let frameCount = 0
-  const frameWaiters = new Map<
-    number,
-    { resolve: (info: { width: number; height: number }) => void }
-  >()
-  const publishedFrames = new Map<number, { width: number; height: number }>()
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
+
+  const getWindow = (winIndex: number): WindowSlot => {
+    const slot = windows[winIndex]
+    if (!slot) throw new Error(`Invalid Wayland window index ${winIndex}`)
+    return slot
+  }
 
   const rpc = (
     payload: Record<string, unknown>,
@@ -159,14 +255,32 @@ export function startMiniWaylandCompositor(
     })
   }
 
-  const sendConfigure = (width: number, height: number, isResize: boolean): void => {
-    if (xdgToplevelId === 0 || xdgSurfaceId === 0) return
+  const sendConfigure = (
+    slot: WindowSlot,
+    width: number,
+    height: number,
+    isResize: boolean,
+  ): void => {
+    if (slot.xdgToplevelId === 0 || slot.xdgSurfaceId === 0) return
     const serial = nextSerial++
-    if (isResize) pendingResizeSerial = serial
+    if (isResize) slot.pendingResizeSerial = serial
     sendBytes(
-      encodeMessage(xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CONFIGURE, u32Words([width, height, 0])),
+      encodeMessage(
+        slot.xdgToplevelId,
+        WL.XDG_TOPLEVEL_EVENT_CONFIGURE,
+        u32Words([width, height, 0]),
+      ),
     )
-    sendBytes(encodeMessage(xdgSurfaceId, WL.XDG_SURFACE_EVENT_CONFIGURE, u32Words([serial])))
+    sendBytes(encodeMessage(slot.xdgSurfaceId, WL.XDG_SURFACE_EVENT_CONFIGURE, u32Words([serial])))
+  }
+
+  const publishBuffer = async (slot: WindowSlot, buf: RedeemedBuffer): Promise<FrameSize> => {
+    await buf.binding.commit(buf.ticket)
+    sendBytes(encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
+    slot.frameCount += 1
+    const info: FrameSize = { width: buf.width, height: buf.height }
+    recordIndexedSize(slot.publishedFrames, slot.frameWaiters, slot.frameCount, info)
+    return info
   }
 
   const handleDisplayReq = (opcode: number, dv: DataView): void => {
@@ -176,35 +290,51 @@ export function startMiniWaylandCompositor(
       sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([cbId])))
       return
     }
-    if (opcode === WL.DISPLAY_GET_REGISTRY) {
-      const regId = dv.getUint32(8, true)
-      objects.set(regId, "registry")
-      sendBytes(encodeRegistryGlobal(regId, WL.GLOBAL_COMPOSITOR, "wl_compositor", 4))
-      sendBytes(encodeRegistryGlobal(regId, WL.GLOBAL_XDG_WM_BASE, "xdg_wm_base", 1))
-      sendBytes(
-        encodeRegistryGlobal(regId, WL.GLOBAL_WEBGPU_MANAGER, "waffle_webgpu_manager_v1", 1),
-      )
-    }
+    if (opcode !== WL.DISPLAY_GET_REGISTRY) return
+    const regId = dv.getUint32(8, true)
+    objects.set(regId, OBJ_KIND.REGISTRY)
+    sendBytes(
+      encodeRegistryGlobal(regId, WL.GLOBAL_COMPOSITOR, WL_IFACE.COMPOSITOR, WL_COMPOSITOR_VER),
+    )
+    sendBytes(
+      encodeRegistryGlobal(regId, WL.GLOBAL_XDG_WM_BASE, WL_IFACE.XDG_WM_BASE, WL_SINGLE_VER),
+    )
+    sendBytes(
+      encodeRegistryGlobal(regId, WL.GLOBAL_WEBGPU_MANAGER, WL_IFACE.WEBGPU_MANAGER, WL_SINGLE_VER),
+    )
   }
 
   const handleRegistryBind = (dv: DataView, u8: Uint8Array): void => {
     const { text, next } = readWlString(dv, u8, 12)
     const newId = dv.getUint32(next + 4, true)
-    if (text === "wl_compositor") objects.set(newId, "compositor")
-    else if (text === "xdg_wm_base") objects.set(newId, "xdg_wm_base")
-    else if (text === "waffle_webgpu_manager_v1") objects.set(newId, "gpu_manager")
+    if (text === WL_IFACE.COMPOSITOR) {
+      objects.set(newId, OBJ_KIND.COMPOSITOR)
+      return
+    }
+    if (text === WL_IFACE.XDG_WM_BASE) {
+      objects.set(newId, OBJ_KIND.XDG_WM_BASE)
+      return
+    }
+    if (text === WL_IFACE.WEBGPU_MANAGER) {
+      objects.set(newId, OBJ_KIND.GPU_MANAGER)
+    }
   }
 
-  const handleGpuGetSurface = async (newId: number): Promise<void> => {
-    objects.set(newId, "gpu_surface")
-    gpuSurfaceId = newId
-    if (activeBinding) {
-      await activeBinding.dispose()
-      activeBinding = null
+  const handleGpuGetSurface = async (newId: number, wlSurfId: number): Promise<void> => {
+    const slot = wlSurfaceToWin.get(wlSurfId)
+    if (!slot) return
+    objects.set(newId, OBJ_KIND.GPU_SURFACE)
+    slot.gpuSurfaceId = newId
+    gpuSurfaceToWin.set(newId, slot)
+    if (slot.activeBinding) {
+      const old = slot.activeBinding
+      slot.activeBinding = null
+      slot.heldBuffer = null
+      await old.dispose()
     }
     const gpuClient = await waitGpuClient()
-    const binding = await gpuClient.bind(displaySurface, nextResizeGen++)
-    activeBinding = binding
+    const binding = await gpuClient.bind(slot.displaySurface, nextResizeGen++)
+    slot.activeBinding = binding
     sendBytes(
       encodeMessage(
         newId,
@@ -214,40 +344,107 @@ export function startMiniWaylandCompositor(
     )
   }
 
-  const handleSurfaceCommit = async (): Promise<void> => {
-    if (!initialConfigured) {
-      initialConfigured = true
-      sendConfigure(0, 0, false)
+  const handleSurfaceCommit = async (slot: WindowSlot): Promise<void> => {
+    if (!slot.initialConfigured) {
+      slot.initialConfigured = true
+      sendConfigure(slot, 0, 0, false)
       return
     }
-    if (pendingBufferId === 0) return
-    const buf = buffers.get(pendingBufferId)
-    pendingBufferId = 0
+    if (slot.pendingBufferId === 0) return
+    const buf = buffers.get(slot.pendingBufferId)
+    slot.pendingBufferId = 0
     if (!buf) return
-    await buf.binding.commit(buf.ticket)
-    sendBytes(encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
-    frameCount += 1
-    const info = { width: buf.width, height: buf.height }
-    publishedFrames.set(frameCount, info)
-    const waiter = frameWaiters.get(frameCount)
-    if (waiter) {
-      frameWaiters.delete(frameCount)
-      waiter.resolve(info)
+    if (slot.holdCommits) {
+      slot.heldBuffer = buf
+      slot.heldCount += 1
+      const info: FrameSize = { width: buf.width, height: buf.height }
+      recordIndexedSize(slot.heldFrames, slot.heldWaiters, slot.heldCount, info)
+      return
+    }
+    await publishBuffer(slot, buf)
+  }
+
+  const handleAckConfigure = async (slot: WindowSlot, serial: number): Promise<void> => {
+    if (slot.pendingResizeSerial === 0 || serial !== slot.pendingResizeSerial) return
+    slot.pendingResizeSerial = 0
+    slot.heldBuffer = null
+    if (slot.gpuSurfaceId !== 0) {
+      sendBytes(
+        encodeMessage(slot.gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
+      )
+    }
+    if (!slot.activeBinding) return
+    const old = slot.activeBinding
+    slot.activeBinding = null
+    await old.dispose()
+  }
+
+  const handleXdgSurfaceReq = async (
+    objectId: number,
+    opcode: number,
+    dv: DataView,
+  ): Promise<void> => {
+    const slot = xdgSurfaceToWin.get(objectId)
+    if (!slot) return
+    if (opcode === WL.XDG_SURFACE_GET_TOPLEVEL) {
+      slot.xdgToplevelId = dv.getUint32(8, true)
+      objects.set(slot.xdgToplevelId, OBJ_KIND.XDG_TOPLEVEL)
+      return
+    }
+    if (opcode === WL.XDG_SURFACE_ACK_CONFIGURE) {
+      await handleAckConfigure(slot, dv.getUint32(8, true))
     }
   }
 
-  const handleAckConfigure = async (serial: number): Promise<void> => {
-    if (pendingResizeSerial === 0 || serial !== pendingResizeSerial) return
-    pendingResizeSerial = 0
-    if (gpuSurfaceId !== 0) {
-      sendBytes(
-        encodeMessage(gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
-      )
+  const handleWlSurfaceReq = async (
+    objectId: number,
+    opcode: number,
+    dv: DataView,
+  ): Promise<void> => {
+    const slot = wlSurfaceToWin.get(objectId)
+    if (!slot) return
+    if (opcode === WL.SURFACE_ATTACH) {
+      slot.pendingBufferId = dv.getUint32(8, true)
+      return
     }
-    if (activeBinding) {
-      const old = activeBinding
-      activeBinding = null
-      await old.dispose()
+    if (opcode === WL.SURFACE_COMMIT) {
+      await handleSurfaceCommit(slot)
+    }
+  }
+
+  const handleGpuSurfaceReq = async (
+    objectId: number,
+    opcode: number,
+    dv: DataView,
+  ): Promise<void> => {
+    const slot = gpuSurfaceToWin.get(objectId)
+    if (opcode === WL.GPU_SURF_DESTROY) {
+      objects.delete(objectId)
+      gpuSurfaceToWin.delete(objectId)
+      if (slot && slot.gpuSurfaceId === objectId) {
+        slot.gpuSurfaceId = 0
+        slot.heldBuffer = null
+      }
+      if (slot?.activeBinding) {
+        const old = slot.activeBinding
+        slot.activeBinding = null
+        await old.dispose()
+      }
+      sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
+      return
+    }
+    if (!slot?.activeBinding) return
+    if (opcode === WL.GPU_SURF_REDEEM_TICKET) {
+      const bufferId = dv.getUint32(8, true)
+      const ticket = dv.getUint32(12, true)
+      const width = dv.getUint32(20, true)
+      const height = dv.getUint32(24, true)
+      objects.set(bufferId, OBJ_KIND.WL_BUFFER)
+      buffers.set(bufferId, { bufferId, ticket, width, height, binding: slot.activeBinding })
+      return
+    }
+    if (opcode === WL.GPU_SURF_ABANDON_TICKET) {
+      await slot.activeBinding.abandon(dv.getUint32(8, true))
     }
   }
 
@@ -258,98 +455,74 @@ export function startMiniWaylandCompositor(
   ): Promise<void> => {
     const dv = new DataView(msgBytes.buffer, msgBytes.byteOffset, msgBytes.byteLength)
     const kind = objects.get(objectId)
-    if (kind === "display") {
+    if (kind === OBJ_KIND.DISPLAY) {
       handleDisplayReq(opcode, dv)
       return
     }
-    if (kind === "registry" && opcode === WL.REGISTRY_BIND) {
+    if (kind === OBJ_KIND.REGISTRY && opcode === WL.REGISTRY_BIND) {
       handleRegistryBind(dv, msgBytes)
       return
     }
-    if (kind === "compositor" && opcode === WL.COMPOSITOR_CREATE_SURFACE) {
-      objects.set(dv.getUint32(8, true), "wl_surface")
-      return
-    }
-    if (kind === "xdg_wm_base" && opcode === WL.XDG_WM_BASE_GET_SURFACE) {
-      xdgSurfaceId = dv.getUint32(8, true)
-      objects.set(xdgSurfaceId, "xdg_surface")
-      return
-    }
-    if (kind === "xdg_surface") {
-      if (opcode === WL.XDG_SURFACE_GET_TOPLEVEL) {
-        xdgToplevelId = dv.getUint32(8, true)
-        objects.set(xdgToplevelId, "xdg_toplevel")
-      } else if (opcode === WL.XDG_SURFACE_ACK_CONFIGURE) {
-        await handleAckConfigure(dv.getUint32(8, true))
+    if (kind === OBJ_KIND.COMPOSITOR && opcode === WL.COMPOSITOR_CREATE_SURFACE) {
+      const newId = dv.getUint32(8, true)
+      objects.set(newId, OBJ_KIND.WL_SURFACE)
+      const slot = windows[assignedWindows]
+      if (slot) {
+        assignedWindows += 1
+        slot.wlSurfaceId = newId
+        wlSurfaceToWin.set(newId, slot)
       }
       return
     }
-    if (kind === "wl_surface") {
-      if (opcode === WL.SURFACE_ATTACH) {
-        pendingBufferId = dv.getUint32(8, true)
-      } else if (opcode === WL.SURFACE_COMMIT) {
-        await handleSurfaceCommit()
+    if (kind === OBJ_KIND.XDG_WM_BASE && opcode === WL.XDG_WM_BASE_GET_SURFACE) {
+      const newId = dv.getUint32(8, true)
+      const wlSurfId = dv.getUint32(12, true)
+      objects.set(newId, OBJ_KIND.XDG_SURFACE)
+      const slot = wlSurfaceToWin.get(wlSurfId)
+      if (slot) {
+        slot.xdgSurfaceId = newId
+        xdgSurfaceToWin.set(newId, slot)
       }
       return
     }
-    if (kind === "gpu_manager") {
+    if (kind === OBJ_KIND.XDG_SURFACE) {
+      await handleXdgSurfaceReq(objectId, opcode, dv)
+      return
+    }
+    if (kind === OBJ_KIND.WL_SURFACE) {
+      await handleWlSurfaceReq(objectId, opcode, dv)
+      return
+    }
+    if (kind === OBJ_KIND.GPU_MANAGER) {
       if (opcode === WL.GPU_MGR_GET_SURFACE) {
-        await handleGpuGetSurface(dv.getUint32(8, true))
-      } else if (opcode === WL.GPU_MGR_DESTROY) {
+        await handleGpuGetSurface(dv.getUint32(8, true), dv.getUint32(12, true))
+        return
+      }
+      if (opcode === WL.GPU_MGR_DESTROY) {
         objects.delete(objectId)
         sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
       }
       return
     }
-    if (kind === "gpu_surface") {
+    if (kind === OBJ_KIND.GPU_SURFACE) {
       await handleGpuSurfaceReq(objectId, opcode, dv)
       return
     }
-    if (kind === "wl_buffer" && opcode === WL.BUFFER_DESTROY) {
+    if (kind === OBJ_KIND.WL_BUFFER && opcode === WL.BUFFER_DESTROY) {
       buffers.delete(objectId)
       objects.delete(objectId)
       sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
     }
   }
 
-  const handleGpuSurfaceReq = async (
-    objectId: number,
-    opcode: number,
-    dv: DataView,
-  ): Promise<void> => {
-    if (opcode === WL.GPU_SURF_DESTROY) {
-      objects.delete(objectId)
-      if (gpuSurfaceId === objectId) gpuSurfaceId = 0
-      if (activeBinding) {
-        const old = activeBinding
-        activeBinding = null
-        await old.dispose()
-      }
-      sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
-      return
-    }
-    if (opcode === WL.GPU_SURF_REDEEM_TICKET && activeBinding) {
-      const bufferId = dv.getUint32(8, true)
-      const ticket = dv.getUint32(12, true)
-      const width = dv.getUint32(20, true)
-      const height = dv.getUint32(24, true)
-      objects.set(bufferId, "wl_buffer")
-      buffers.set(bufferId, { bufferId, ticket, width, height, binding: activeBinding })
-      return
-    }
-    if (opcode === WL.GPU_SURF_ABANDON_TICKET && activeBinding) {
-      await activeBinding.abandon(dv.getUint32(8, true))
-    }
-  }
-
   const consumeRecvBuffer = async (): Promise<void> => {
-    while (recvBuf.byteLength >= 8) {
+    while (recvBuf.byteLength >= WL_HEADER_BYTES) {
       const dv = new DataView(recvBuf.buffer, recvBuf.byteOffset, recvBuf.byteLength)
       const objectId = dv.getUint32(0, true)
       const sizeOp = dv.getUint32(4, true)
       const size = sizeOp >>> 16
       const opcode = sizeOp & 0xffff
-      if (size < 8 || recvBuf.byteLength < size) break
+      if (size < WL_HEADER_BYTES || recvBuf.byteLength < size) break
       const msg = recvBuf.slice(0, size)
       recvBuf = recvBuf.slice(size)
       await dispatchMessage(objectId, opcode, msg)
@@ -359,7 +532,7 @@ export function startMiniWaylandCompositor(
   const startRecvLoop = (client: number): void => {
     const step = async (): Promise<void> => {
       while (activeClient === client) {
-        const reply = await rpc({ op: "receive", client, length: 16384, capacity: 0 })
+        const reply = await rpc({ op: "receive", client, length: WL_RECV_CHUNK_BYTES, capacity: 0 })
         if (reply.errno !== 0 || !reply.data || reply.data.byteLength === 0) break
         const combined = new Uint8Array(recvBuf.byteLength + reply.data.byteLength)
         combined.set(recvBuf, 0)
@@ -379,35 +552,49 @@ export function startMiniWaylandCompositor(
       return
     }
     const resolve = pendingReplies.get(data.id)
-    if (resolve) {
-      pendingReplies.delete(data.id)
-      resolve(data)
-    }
+    if (!resolve) return
+    pendingReplies.delete(data.id)
+    resolve(data)
   }
 
   return {
-    sendResize(width: number, height: number): void {
-      sendConfigure(width, height, true)
+    setHold(winIndex: number, hold: boolean): void {
+      getWindow(winIndex).holdCommits = hold
     },
-    sendClose(): void {
-      if (xdgToplevelId !== 0) {
-        sendBytes(encodeMessage(xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0)))
-      }
+    sendResize(width: number, height: number, winIndex = 0): void {
+      sendConfigure(getWindow(winIndex), width, height, true)
     },
-    waitForFrame(
-      frameNumber: number,
-    ): Promise<{ readonly width: number; readonly height: number }> {
-      const existing = publishedFrames.get(frameNumber)
-      if (existing) return Promise.resolve(existing)
-      return new Promise((resolve) => {
-        frameWaiters.set(frameNumber, { resolve })
-      })
+    sendClose(winIndex = 0): void {
+      const slot = getWindow(winIndex)
+      if (slot.xdgToplevelId === 0) return
+      sendBytes(encodeMessage(slot.xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0)))
+    },
+    waitForFrame(frameNumber: number, winIndex = 0): Promise<FrameSize> {
+      const slot = getWindow(winIndex)
+      return waitIndexedSize(slot.publishedFrames, slot.frameWaiters, frameNumber)
+    },
+    waitForHeld(heldNumber: number, winIndex = 0): Promise<FrameSize> {
+      const slot = getWindow(winIndex)
+      return waitIndexedSize(slot.heldFrames, slot.heldWaiters, heldNumber)
+    },
+    async releaseHeld(winIndex = 0): Promise<FrameSize> {
+      const slot = getWindow(winIndex)
+      const held = slot.heldBuffer
+      if (!held) throw new Error(`Window ${winIndex} has no held buffer to release`)
+      slot.heldBuffer = null
+      return await publishBuffer(slot, held)
+    },
+    getPublishedFrameCount(winIndex = 0): number {
+      return getWindow(winIndex).frameCount
     },
     async close(): Promise<void> {
       activeClient = -1
-      if (activeBinding) {
-        await activeBinding.dispose()
-        activeBinding = null
+      for (const slot of windows) {
+        slot.heldBuffer = null
+        if (slot.activeBinding) {
+          await slot.activeBinding.dispose()
+          slot.activeBinding = null
+        }
       }
       await listener.close()
     },

@@ -36,8 +36,10 @@ WGPUProc wgpuGetProcAddress(WGPUStringView procName) {
 }
 
 static void instance_destroy_obj(WaffleWgpuObjectHeader *hdr) {
-    waffle_wgpu_conn_destroy(hdr->conn);
-    hdr->conn = NULL;
+    /* Retire the root instance logically; connection storage lives until conn_refs reaches 0. */
+    if (hdr->conn != NULL) {
+        hdr->conn->instance_retired = 1u;
+    }
 }
 
 WGPUInstance wgpuCreateInstance(WGPUInstanceDescriptor const *descriptor) {
@@ -70,11 +72,13 @@ WGPUInstance wgpuCreateInstance(WGPUInstanceDescriptor const *descriptor) {
 
     struct WGPUInstanceImpl *inst = (struct WGPUInstanceImpl *)calloc(1u, sizeof(*inst));
     if (inst == NULL) {
-        waffle_wgpu_conn_destroy(conn);
+        waffle_wgpu_conn_release(conn);
         return NULL;
     }
     WaffleGpuHandle root = { WAFFLE_GPU_ROOT_ID, WAFFLE_GPU_ROOT_GENERATION };
     waffle_wgpu_obj_init(&inst->header, conn, root, WAFFLE_GPU_OBJECT_INSTANCE, 1u, NULL, instance_destroy_obj);
+    /* Transfer initial creator conn_ref ownership to the instance object. */
+    waffle_wgpu_conn_release(conn);
     inst->timed_wait_any_enabled = timed_enabled;
     inst->timed_wait_any_max_count = timed_max;
     return inst;
@@ -90,7 +94,20 @@ void wgpuInstanceRelease(WGPUInstance instance) {
 
 uint32_t waffle_wgpu_instance_last_call_exception_opcode(WGPUInstance instance) {
     if (instance == NULL || instance->header.conn == NULL) return 0u;
-    return instance->header.conn->last_call_exception_opcode;
+    WaffleWgpuConnection *conn = instance->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    uint32_t op = conn->last_call_exception_opcode;
+    waffle_wgpu_conn_unlock(conn);
+    return op;
+}
+
+size_t waffle_wgpu_instance_futures_capacity(WGPUInstance instance) {
+    if (instance == NULL || instance->header.conn == NULL) return 0u;
+    WaffleWgpuConnection *conn = instance->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    size_t cap = conn->futures_cap;
+    waffle_wgpu_conn_unlock(conn);
+    return cap;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -217,6 +234,19 @@ WGPUBool wgpuInstanceHasWGSLLanguageFeature(
 /* ------------------------------------------------------------------------- */
 /* RequestAdapter & Adapter methods                                          */
 /* ------------------------------------------------------------------------- */
+static void settle_adapter_failure(
+    WaffleWgpuConnection *conn,
+    uint64_t fid,
+    WGPURequestAdapterStatus status,
+    const char *msg
+) {
+    WaffleWgpuFutureResult res;
+    memset(&res, 0, sizeof(res));
+    res.status_u32 = (uint32_t)status;
+    res.message = waffle_wgpu_dup_cstr(msg, &res.message_len);
+    waffle_wgpu_future_settle(conn, fid, &res);
+}
+
 WGPUFuture wgpuInstanceRequestAdapter(
     WGPUInstance instance,
     WGPURequestAdapterOptions const *options,
@@ -225,21 +255,22 @@ WGPUFuture wgpuInstanceRequestAdapter(
     WGPUFuture zero = { 0u };
     if (instance == NULL) return zero;
     WaffleWgpuConnection *conn = instance->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_REQUEST_ADAPTER, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.request_adapter = callbackInfo.callback;
     uint64_t fid = f->id;
+    WGPUFuture out = { fid };
 
     if (waffle_wgpu_conn_ensure_open(conn) != 0) {
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestAdapterStatus_Unavailable;
-        res.message = waffle_wgpu_dup_cstr("GPU connection unavailable", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        settle_adapter_failure(conn, fid, WGPURequestAdapterStatus_Unavailable, "GPU connection unavailable");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
 
@@ -249,44 +280,33 @@ WGPUFuture wgpuInstanceRequestAdapter(
     if (adapter == NULL || token == 0u) {
         free(adapter);
         if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestAdapterStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to allocate adapter request", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        settle_adapter_failure(conn, fid, WGPURequestAdapterStatus_Error, "Failed to allocate adapter request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
 
     waffle_wgpu_obj_init(&adapter->header, conn, h, WAFFLE_GPU_OBJECT_ADAPTER, 1u, NULL, NULL);
-    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_REQUEST_ADAPTER, fid, &adapter->header, NULL, NULL);
 
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 128u, &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         adapter->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&adapter->header);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestAdapterStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to encode adapter request", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        waffle_wgpu_obj_release_locked(&adapter->header);
+        settle_adapter_failure(conn, fid, WGPURequestAdapterStatus_Error, "Failed to encode adapter request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_instance_request_adapter(&ctx, h, token, instance->header.handle, options);
+    /* Register wire slot ONLY after commit succeeds: single rollback owner on failed append. */
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         adapter->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&adapter->header);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestAdapterStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to send adapter request", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
+        waffle_wgpu_obj_release_locked(&adapter->header);
+        settle_adapter_failure(conn, fid, WGPURequestAdapterStatus_CallbackCancelled, "Failed to send adapter request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
     }
-    WGPUFuture out = { fid };
+    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_REQUEST_ADAPTER, fid, &adapter->header, NULL, NULL);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
@@ -374,6 +394,9 @@ void wgpuAdapterRelease(WGPUAdapter adapter) {
 static void device_on_last_ext_ref(WaffleWgpuObjectHeader *hdr) {
     struct WGPUDeviceImpl *dev = (struct WGPUDeviceImpl *)hdr;
     WaffleWgpuConnection *conn = hdr->conn;
+    /* Clear device pointer BEFORE settling/delivering final-release loss per webgpu.h:1429-1434. */
+    WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, dev->lost_future_id);
+    if (lf != NULL) lf->device_ptr = NULL;
     if (!dev->lost && dev->lost_future_id != 0u) {
         dev->lost = 1u;
         WaffleWgpuFutureResult res;
@@ -382,8 +405,6 @@ static void device_on_last_ext_ref(WaffleWgpuObjectHeader *hdr) {
         res.message = waffle_wgpu_dup_cstr("Device released", &res.message_len);
         waffle_wgpu_future_settle(conn, dev->lost_future_id, &res);
     }
-    WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, dev->lost_future_id);
-    if (lf != NULL) lf->device_ptr = NULL;
 }
 
 static void device_destroy_obj(WaffleWgpuObjectHeader *hdr) {
@@ -399,6 +420,41 @@ static size_t estimate_device_descriptor_bytes(const WGPUDeviceDescriptor *desc)
         + 512u;
 }
 
+static void settle_device_failure(
+    WaffleWgpuConnection *conn,
+    uint64_t fid,
+    WGPURequestDeviceStatus status,
+    const char *msg
+) {
+    WaffleWgpuFutureResult res;
+    memset(&res, 0, sizeof(res));
+    res.status_u32 = (uint32_t)status;
+    res.message = waffle_wgpu_dup_cstr(msg, &res.message_len);
+    waffle_wgpu_future_settle(conn, fid, &res);
+}
+
+static void rollback_device_request(
+    WaffleWgpuConnection *conn,
+    struct WGPUDeviceImpl *dev,
+    uint64_t fid,
+    uint64_t lost_fid,
+    WGPURequestDeviceStatus req_status,
+    const char *msg
+) {
+    dev->lost = 1u;
+    WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, lost_fid);
+    if (lf != NULL) lf->device_ptr = NULL;
+    WaffleWgpuFutureResult lost_res;
+    memset(&lost_res, 0, sizeof(lost_res));
+    lost_res.status_u32 = (uint32_t)WGPUDeviceLostReason_FailedCreation;
+    lost_res.message = waffle_wgpu_dup_cstr(msg, &lost_res.message_len);
+    waffle_wgpu_future_settle(conn, lost_fid, &lost_res);
+
+    dev->header.wire_published = 0u;
+    waffle_wgpu_obj_release_locked(&dev->header);
+    settle_device_failure(conn, fid, req_status, msg);
+}
+
 WGPUFuture wgpuAdapterRequestDevice(
     WGPUAdapter adapter,
     WGPUDeviceDescriptor const *descriptor,
@@ -407,13 +463,18 @@ WGPUFuture wgpuAdapterRequestDevice(
     WGPUFuture zero = { 0u };
     if (adapter == NULL) return zero;
     WaffleWgpuConnection *conn = adapter->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_REQUEST_DEVICE, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.request_device = callbackInfo.callback;
     uint64_t fid = f->id;
+    WGPUFuture out = { fid };
 
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
     struct WGPUDeviceImpl *dev = (h.id != 0u) ? (struct WGPUDeviceImpl *)calloc(1u, sizeof(*dev)) : NULL;
@@ -421,12 +482,8 @@ WGPUFuture wgpuAdapterRequestDevice(
     if (dev == NULL || token == 0u) {
         free(dev);
         if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestDeviceStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to allocate device request", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        settle_device_failure(conn, fid, WGPURequestDeviceStatus_Error, "Failed to allocate device request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
 
@@ -450,78 +507,74 @@ WGPUFuture wgpuAdapterRequestDevice(
     if (lost_f == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
         free(dev);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestDeviceStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to allocate device lost future", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        settle_device_failure(conn, fid, WGPURequestDeviceStatus_Error, "Failed to allocate device lost future");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
     lost_f->cb.device_lost = lost_info.callback;
     lost_f->device_handle = h;
-    lost_f->device_ptr = dev;
-    dev->lost_future_id = lost_f->id;
+    lost_f->device_ptr = NULL;
+    uint64_t lost_fid = lost_f->id;
+    dev->lost_future_id = lost_fid;
 
     waffle_wgpu_obj_init(
         &dev->header, conn, h, WAFFLE_GPU_OBJECT_DEVICE, 1u, device_on_last_ext_ref, device_destroy_obj
     );
     waffle_wgpu_register_device(conn, dev);
-    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_REQUEST_DEVICE, fid, &dev->header, NULL, NULL);
 
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, estimate_device_descriptor_bytes(descriptor), &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
-        dev->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&dev->header);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestDeviceStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to encode device request", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        rollback_device_request(conn, dev, fid, lost_fid, WGPURequestDeviceStatus_Error, "Failed to encode device request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_adapter_request_device(&ctx, h, token, adapter->header.handle, descriptor);
+    /* Register wire slot & attach device_ptr ONLY after commit succeeds: single rollback owner. */
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
-        dev->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&dev->header);
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPURequestDeviceStatus_Error;
-        res.message = waffle_wgpu_dup_cstr("Failed to send device request", &res.message_len);
-        waffle_wgpu_future_settle(conn, fid, &res);
+        rollback_device_request(conn, dev, fid, lost_fid, WGPURequestDeviceStatus_CallbackCancelled, "Failed to send device request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
     }
-    WGPUFuture out = { fid };
+    WaffleWgpuGuestFuture *live_lf = waffle_wgpu_future_find(conn, lost_fid);
+    if (live_lf != NULL) live_lf->device_ptr = dev;
+    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_REQUEST_DEVICE, fid, &dev->header, NULL, NULL);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
 WGPUQueue wgpuDeviceGetQueue(WGPUDevice device) {
     if (device == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUQueueImpl *q = (struct WGPUQueueImpl *)calloc(1u, sizeof(*q));
     if (q == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&q->header, conn, h, WAFFLE_GPU_OBJECT_QUEUE, 1u, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
         q->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&q->header);
+        waffle_wgpu_obj_release_locked(&q->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_get_queue(&ctx, h, device->header.handle);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         q->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&q->header);
+        waffle_wgpu_obj_release_locked(&q->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return q;
 }
 
@@ -603,24 +656,32 @@ WGPUFuture wgpuDeviceGetLostFuture(WGPUDevice device) {
 void wgpuDevicePushErrorScope(WGPUDevice device, WGPUErrorFilter filter) {
     if (device == NULL) return;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, filter);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, filter);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackInfo callbackInfo) {
     WGPUFuture zero = { 0u };
     if (device == NULL) return zero;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_POP_ERROR_SCOPE, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.pop_error_scope = callbackInfo.callback;
     uint64_t fid = f->id;
+    WGPUFuture out = { fid };
 
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
     if (token == 0u) {
@@ -629,53 +690,63 @@ WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackI
         res.status_u32 = (uint32_t)WGPUPopErrorScopeStatus_CallbackCancelled;
         res.extra_u32 = (uint32_t)WGPUErrorType_Unknown;
         waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_POP_ERROR_SCOPE, fid, NULL, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         WaffleWgpuFutureResult res;
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUPopErrorScopeStatus_Error;
         res.extra_u32 = (uint32_t)WGPUErrorType_Unknown;
         waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_pop_error_scope(&ctx, token, device->header.handle);
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         WaffleWgpuFutureResult res;
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUPopErrorScopeStatus_CallbackCancelled;
         res.extra_u32 = (uint32_t)WGPUErrorType_Unknown;
         waffle_wgpu_future_settle(conn, fid, &res);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
     }
-    WGPUFuture out = { fid };
+    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_POP_ERROR_SCOPE, fid, NULL, NULL, NULL);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
 void wgpuDeviceDestroy(WGPUDevice device) {
     if (device == NULL) return;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    device->destroyed = 1u;
+    /* Invalidate mapped-at-creation / write mappings on this device generation immediately
+       so subsequent buffer unmap/release never emits 0x1003 after host device.destroy(). */
+    waffle_wgpu_buffers_invalidate_device(conn, device->header.handle);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_device_destroy(&ctx, device->header.handle);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+    if (waffle_wgpu_pub_begin(conn, 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_device_destroy(&ctx, device->header.handle);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuDeviceSetLabel(WGPUDevice device, WGPUStringView label) {
     if (device == NULL) return;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_device_set_label(&ctx, device->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_device_set_label(&ctx, device->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuDeviceAddRef(WGPUDevice device) {
@@ -693,24 +764,32 @@ void wgpuQueueSubmit(WGPUQueue queue, size_t commandCount, WGPUCommandBuffer con
     if (queue == NULL) return;
     if (commandCount > 0u && commands == NULL) return;
     WaffleWgpuConnection *conn = queue->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, commandCount * 8u + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_queue_submit(&ctx, queue->header.handle, commandCount, commands);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+    if (waffle_wgpu_pub_begin(conn, commandCount * 8u + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_queue_submit(&ctx, queue->header.handle, commandCount, commands);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 WGPUFuture wgpuQueueOnSubmittedWorkDone(WGPUQueue queue, WGPUQueueWorkDoneCallbackInfo callbackInfo) {
     WGPUFuture zero = { 0u };
     if (queue == NULL) return zero;
     WaffleWgpuConnection *conn = queue->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_QUEUE_WORK_DONE, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.queue_work_done = callbackInfo.callback;
     uint64_t fid = f->id;
+    WGPUFuture out = { fid };
 
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
     if (token == 0u) {
@@ -718,41 +797,44 @@ WGPUFuture wgpuQueueOnSubmittedWorkDone(WGPUQueue queue, WGPUQueueWorkDoneCallba
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUQueueWorkDoneStatus_CallbackCancelled;
         waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_QUEUE_WORK_DONE, fid, NULL, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         WaffleWgpuFutureResult res;
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUQueueWorkDoneStatus_Error;
         waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_queue_on_submitted_work_done(&ctx, token, queue->header.handle);
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         WaffleWgpuFutureResult res;
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUQueueWorkDoneStatus_CallbackCancelled;
         waffle_wgpu_future_settle(conn, fid, &res);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
     }
-    WGPUFuture out = { fid };
+    (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_QUEUE_WORK_DONE, fid, NULL, NULL, NULL);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
 void wgpuQueueSetLabel(WGPUQueue queue, WGPUStringView label) {
     if (queue == NULL) return;
     WaffleWgpuConnection *conn = queue->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_queue_set_label(&ctx, queue->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_queue_set_label(&ctx, queue->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuQueueAddRef(WGPUQueue queue) {

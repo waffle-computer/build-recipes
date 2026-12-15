@@ -1,5 +1,21 @@
-import { createRuntime, type DisplayGpuClient } from "@waffle-os/runtime"
-import { startMiniWaylandCompositor } from "./browser-e2e-wayland.ts"
+import {
+  createRuntime,
+  type DisplayGpuClient,
+  type Runtime,
+  type RuntimeDisplay,
+  type RuntimeNetwork,
+} from "@waffle-os/runtime"
+import { startMiniWaylandCompositor, type FrameSize } from "./browser-e2e-wayland.ts"
+
+const CANVAS_INIT_DIM = 128
+const RESIZE_W = 192
+const RESIZE_H = 160
+const WIN_A = 0
+const WIN_B = 1
+const RACE_KIND = {
+  EVENT: "event",
+  EXIT: "exit",
+} as const
 
 interface BrowserE2eResult {
   readonly headless: {
@@ -11,11 +27,23 @@ interface BrowserE2eResult {
     readonly exitCode: number
     readonly stdout: string
     readonly stderr: string
-    readonly frame1Size: { readonly width: number; readonly height: number }
+    readonly frame1Size: FrameSize
     readonly frame1CenterPixel: readonly number[]
     readonly frame1CornerPixel: readonly number[]
-    readonly frame2Size: { readonly width: number; readonly height: number }
+    readonly frame2Size: FrameSize
     readonly frame2CenterPixel: readonly number[]
+  }
+  readonly twoWindow: {
+    readonly exitCode: number
+    readonly stdout: string
+    readonly stderr: string
+    readonly aPublishedBeforeRelease: number
+    readonly aHeld1Size: FrameSize
+    readonly aHeld2Size: FrameSize
+    readonly aReleasedSize: FrameSize
+    readonly aCenterPixelAfterRelease: readonly number[]
+    readonly bFrame2CenterPixel: readonly number[]
+    readonly bFrame3CenterPixel: readonly number[]
   }
 }
 
@@ -29,6 +57,30 @@ function sampleCanvas(canvas: HTMLCanvasElement, x: number, y: number): number[]
   return Array.from(ctx.getImageData(x, y, 1, 1).data)
 }
 
+function pixelsEqual(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false
+  }
+  return true
+}
+
+async function sampleAfterCommit(
+  canvas: HTMLCanvasElement,
+  x: number,
+  y: number,
+  previousPixel?: readonly number[],
+): Promise<number[]> {
+  const maxFrames = 15
+  let sampled: number[] = []
+  for (let i = 0; i < maxFrames; i += 1) {
+    await waitAnimationFrame()
+    sampled = sampleCanvas(canvas, x, y)
+    if (!previousPixel || !pixelsEqual(sampled, previousPixel)) return sampled
+  }
+  return sampled
+}
+
 function waitAnimationFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()))
 }
@@ -37,6 +89,203 @@ async function fetchWasm(url: string): Promise<Uint8Array> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`)
   return new Uint8Array(await response.arrayBuffer())
+}
+
+function createTestCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement("canvas")
+  canvas.width = CANVAS_INIT_DIM
+  canvas.height = CANVAS_INIT_DIM
+  document.body.appendChild(canvas)
+  return canvas
+}
+
+async function listenWaylandSocket(runtime: Runtime, net: RuntimeNetwork, name: string) {
+  const runDir = await runtime.filesystem.directoryHandle("/run")
+  try {
+    return await net.listenLocal({
+      directory: runDir.handle,
+      name,
+      credentials: { pid: 0, uid: 1000, gid: 1000 },
+    })
+  } finally {
+    runDir.release()
+  }
+}
+
+async function raceWithExit<T>(
+  label: string,
+  eventPromise: Promise<T>,
+  exitPromise: Promise<{ readonly stderr: { readonly bytes: Uint8Array } }>,
+  decoder: TextDecoder,
+): Promise<T> {
+  const winner = await Promise.race([
+    eventPromise.then((value) => ({ kind: RACE_KIND.EVENT, value })),
+    exitPromise.then((res) => ({ kind: RACE_KIND.EXIT, res })),
+  ])
+  if (winner.kind === RACE_KIND.EXIT) {
+    throw new Error(`${label} exited early: ${decoder.decode(winner.res.stderr.bytes)}`)
+  }
+  return winner.value
+}
+
+async function runSingleWindowWayland(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  decoder: TextDecoder,
+): Promise<BrowserE2eResult["wayland"]> {
+  const canvas = createTestCanvas()
+  const displaySurface = display.createSurface(canvas)
+  let resolveClient!: (client: DisplayGpuClient) => void
+  const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
+    resolveClient = resolve
+  })
+  const session = display.createGraphicsSession((client) => {
+    resolveClient(client)
+  })
+  const listener = await listenWaylandSocket(runtime, net, "wayland-0")
+  const compositor = startMiniWaylandCompositor(listener, displaySurface, () => clientPromise)
+  const proc = runtime.spawn("/bin/wgpu-wayland", ["/bin/wgpu-wayland"], {
+    graphics: session,
+    env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-0" },
+  })
+
+  try {
+    const frame1Size = await raceWithExit(
+      "wgpu-wayland frame 1",
+      compositor.waitForFrame(1),
+      proc.result,
+      decoder,
+    )
+    await waitAnimationFrame()
+    const frame1CenterPixel = sampleCanvas(canvas, 64, 64)
+    const frame1CornerPixel = sampleCanvas(canvas, 4, 4)
+
+    compositor.sendResize(RESIZE_W, RESIZE_H)
+    const frame2Size = await raceWithExit(
+      "wgpu-wayland frame 2",
+      compositor.waitForFrame(2),
+      proc.result,
+      decoder,
+    )
+    await waitAnimationFrame()
+    const frame2CenterPixel = sampleCanvas(canvas, 96, 80)
+
+    compositor.sendClose()
+    const waylandRun = await proc.result
+    return {
+      exitCode: waylandRun.exit?.kind === "exited" ? waylandRun.exit.code : -1,
+      stdout: decoder.decode(waylandRun.stdout.bytes),
+      stderr: decoder.decode(waylandRun.stderr.bytes),
+      frame1Size,
+      frame1CenterPixel,
+      frame1CornerPixel,
+      frame2Size,
+      frame2CenterPixel,
+    }
+  } finally {
+    await compositor.close()
+    displaySurface.dispose()
+  }
+}
+
+async function runTwoWindowWayland(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  decoder: TextDecoder,
+): Promise<BrowserE2eResult["twoWindow"]> {
+  const canvasA = createTestCanvas()
+  const canvasB = createTestCanvas()
+  const surfaceA = display.createSurface(canvasA)
+  const surfaceB = display.createSurface(canvasB)
+
+  let resolveClient!: (client: DisplayGpuClient) => void
+  const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
+    resolveClient = resolve
+  })
+  const session = display.createGraphicsSession((client) => {
+    resolveClient(client)
+  })
+  const listener = await listenWaylandSocket(runtime, net, "wayland-1")
+  const compositor = startMiniWaylandCompositor(listener, [surfaceA, surfaceB], () => clientPromise)
+  compositor.setHold(WIN_A, true)
+
+  const proc = runtime.spawn("/bin/wgpu-wayland-two", ["/bin/wgpu-wayland-two"], {
+    graphics: session,
+    env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-1" },
+  })
+
+  try {
+    const aHeld1Size = await raceWithExit(
+      "two-window A held 1",
+      compositor.waitForHeld(1, WIN_A),
+      proc.result,
+      decoder,
+    )
+    await raceWithExit(
+      "two-window B frame 1",
+      compositor.waitForFrame(1, WIN_B),
+      proc.result,
+      decoder,
+    )
+    const bFrame1CenterPixel = await sampleAfterCommit(canvasB, 64, 64)
+    await raceWithExit(
+      "two-window B frame 2",
+      compositor.waitForFrame(2, WIN_B),
+      proc.result,
+      decoder,
+    )
+    const bFrame2CenterPixel = await sampleAfterCommit(canvasB, 64, 64, bFrame1CenterPixel)
+    const aPublishedBeforeRelease = compositor.getPublishedFrameCount(WIN_A)
+
+    /* Resize Window A while its frame tick is still held */
+    compositor.sendResize(RESIZE_W, RESIZE_H, WIN_A)
+    const aHeld2Size = await raceWithExit(
+      "two-window A held 2",
+      compositor.waitForHeld(2, WIN_A),
+      proc.result,
+      decoder,
+    )
+    await raceWithExit(
+      "two-window B frame 3",
+      compositor.waitForFrame(3, WIN_B),
+      proc.result,
+      decoder,
+    )
+    const bFrame3CenterPixel = await sampleAfterCommit(canvasB, 64, 64, bFrame2CenterPixel)
+
+    /* Release Window A's held tick so Window A recovers frame-credit cleanly */
+    const aReleasedSize = await compositor.releaseHeld(WIN_A)
+    const aCenterPixelAfterRelease = await sampleAfterCommit(canvasA, 96, 80, [0, 0, 0, 0])
+
+    /* Window A submits Frame 3 (held again); close Window A BEFORE its tick */
+    await raceWithExit(
+      "two-window A held 3",
+      compositor.waitForHeld(3, WIN_A),
+      proc.result,
+      decoder,
+    )
+    compositor.sendClose(WIN_A)
+
+    const run = await proc.result
+    return {
+      exitCode: run.exit?.kind === "exited" ? run.exit.code : -1,
+      stdout: decoder.decode(run.stdout.bytes),
+      stderr: decoder.decode(run.stderr.bytes),
+      aPublishedBeforeRelease,
+      aHeld1Size,
+      aHeld2Size,
+      aReleasedSize,
+      aCenterPixelAfterRelease,
+      bFrame2CenterPixel,
+      bFrame3CenterPixel,
+    }
+  } finally {
+    await compositor.close()
+    surfaceA.dispose()
+    surfaceB.dispose()
+  }
 }
 
 async function runE2e(): Promise<BrowserE2eResult> {
@@ -54,102 +303,33 @@ async function runE2e(): Promise<BrowserE2eResult> {
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const [demoBytes, waylandBytes] = await Promise.all([
+    const [demoBytes, waylandBytes, twoWinBytes] = await Promise.all([
       fetchWasm("/wasm/wgpu_demo.wasm"),
       fetchWasm("/wasm/wgpu_wayland_triangle.wasm"),
+      fetchWasm("/wasm/wgpu_wayland_two_window.wasm"),
     ])
     await runtime.filesystem.writeFile("/bin/wgpu-demo", demoBytes, { mode: 0o755 })
     await runtime.filesystem.writeFile("/bin/wgpu-wayland", waylandBytes, { mode: 0o755 })
+    await runtime.filesystem.writeFile("/bin/wgpu-wayland-two", twoWinBytes, { mode: 0o755 })
 
     const display = await runtime.display()
+    const net = await runtime.network()
     const decoder = new TextDecoder()
 
-    /* 1. Headless C webgpu.h triangle RGBA readback + compute + >1MiB multi-slice readback */
     const headlessSession = display.createGraphicsSession(() => {})
     const headlessRun = await runtime.run("/bin/wgpu-demo", ["/bin/wgpu-demo"], {
       graphics: headlessSession,
     })
-    const headlessResult = {
+    const headless = {
       exitCode: headlessRun.exit?.kind === "exited" ? headlessRun.exit.code : -1,
       stdout: decoder.decode(headlessRun.stdout.bytes),
       stderr: decoder.decode(headlessRun.stderr.bytes),
     }
 
-    /* 2. Real Wayland C webgpu.h triangle + initial 0x0 configure + live resize rebind */
-    const canvas = document.createElement("canvas")
-    canvas.width = 128
-    canvas.height = 128
-    document.body.appendChild(canvas)
-    const displaySurface = display.createSurface(canvas)
+    const wayland = await runSingleWindowWayland(runtime, display, net, decoder)
+    const twoWindow = await runTwoWindowWayland(runtime, display, net, decoder)
 
-    let resolveClient!: (client: DisplayGpuClient) => void
-    const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-      resolveClient = resolve
-    })
-    const waylandSession = display.createGraphicsSession((client) => {
-      resolveClient(client)
-    })
-
-    const runDir = await runtime.filesystem.directoryHandle("/run")
-    const net = await runtime.network()
-    let listener
-    try {
-      listener = await net.listenLocal({
-        directory: runDir.handle,
-        name: "wayland-0",
-        credentials: { pid: 0, uid: 1000, gid: 1000 },
-      })
-    } finally {
-      runDir.release()
-    }
-
-    const compositor = startMiniWaylandCompositor(listener, displaySurface, () => clientPromise)
-    const proc = runtime.spawn("/bin/wgpu-wayland", ["/bin/wgpu-wayland"], {
-      graphics: waylandSession,
-      env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-0" },
-    })
-
-    const waitFrameOrExit = async (frameNum: number) => {
-      const winner = await Promise.race([
-        compositor.waitForFrame(frameNum).then((info) => ({ kind: "frame" as const, info })),
-        proc.result.then((res) => ({ kind: "exit" as const, res })),
-      ])
-      if (winner.kind === "exit") {
-        throw new Error(
-          `wgpu-wayland exited before frame ${frameNum}: ${decoder.decode(winner.res.stderr.bytes)}`,
-        )
-      }
-      return winner.info
-    }
-
-    const frame1Size = await waitFrameOrExit(1)
-    await waitAnimationFrame()
-    const frame1CenterPixel = sampleCanvas(canvas, 64, 64)
-    const frame1CornerPixel = sampleCanvas(canvas, 4, 4)
-
-    compositor.sendResize(192, 160)
-    const frame2Size = await waitFrameOrExit(2)
-    await waitAnimationFrame()
-    const frame2CenterPixel = sampleCanvas(canvas, 96, 80)
-
-    compositor.sendClose()
-    const waylandRun = await proc.result
-    await compositor.close()
-    displaySurface.dispose()
-
-    return {
-      headless: headlessResult,
-      wayland: {
-        exitCode: waylandRun.exit?.kind === "exited" ? waylandRun.exit.code : -1,
-        stdout: decoder.decode(waylandRun.stdout.bytes),
-        stderr: decoder.decode(waylandRun.stderr.bytes),
-        frame1Size,
-        frame1CenterPixel,
-        frame1CornerPixel,
-        frame2Size,
-        frame2CenterPixel,
-      },
-    }
+    return { headless, wayland, twoWindow }
   } finally {
     await runtime.dispose()
   }

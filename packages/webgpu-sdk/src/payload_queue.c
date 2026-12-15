@@ -112,7 +112,7 @@ static void fail_unpublished_op(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp 
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUCompilationInfoRequestStatus_CallbackCancelled;
         waffle_wgpu_future_settle(conn, op->future_id, &res);
-        if (op->target_obj != NULL) waffle_wgpu_obj_release_internal(op->target_obj);
+        if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
         free(op);
         return;
     }
@@ -129,16 +129,12 @@ static int publish_payload_op(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp *o
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
     if (token == 0u || conn->closed) return -1;
     if (is_map_op_canceled(op)) {
-        if (op->target_obj != NULL) waffle_wgpu_obj_release_internal(op->target_obj);
+        if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
         free(op);
         return 1;
     }
-    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_PAYLOAD, op->future_id, op->target_obj, op, NULL) == NULL) {
-        return -1;
-    }
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 128u, &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         return -1;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
@@ -154,15 +150,17 @@ static int publish_payload_op(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp *o
         enc_ok = encode_query_call(&ctx, token, op);
     }
     if (enc_ok != 0 || writer.error) {
-        waffle_wgpu_wire_unregister(conn, token);
+        return -1;
+    }
+    /* Never install payload_inflight or register wire slot before commit succeeds:
+       keeps rollback in payload_pump as the single cleanup owner on failed append. */
+    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
+        return -1;
+    }
+    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_PAYLOAD, op->future_id, op->target_obj, op, NULL) == NULL) {
         return -1;
     }
     conn->payload_inflight = op;
-    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        if (conn->payload_inflight == op) conn->payload_inflight = NULL;
-        waffle_wgpu_wire_unregister(conn, token);
-        return -1;
-    }
     return 0;
 }
 
@@ -175,7 +173,7 @@ void waffle_wgpu_payload_pump(WaffleWgpuConnection *conn) {
         op->next = NULL;
 
         if (is_map_op_canceled(op)) {
-            if (op->target_obj != NULL) waffle_wgpu_obj_release_internal(op->target_obj);
+            if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
             free(op);
             continue;
         }
@@ -280,7 +278,7 @@ static void complete_compilation_op(
         }
     }
     waffle_wgpu_future_settle(conn, op->future_id, &res);
-    if (op->target_obj != NULL) waffle_wgpu_obj_release_internal(op->target_obj);
+    if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
     free(op);
 }
 
@@ -358,8 +356,12 @@ int waffle_wgpu_run_sync_query(
 ) {
     *out_bytes = NULL;
     *out_len = 0u;
-    if (conn == NULL || conn->closed) return -1;
-    if (waffle_wgpu_conn_ensure_open(conn) != 0) return -1;
+    if (conn == NULL) return -1;
+    waffle_wgpu_conn_lock(conn);
+    if (conn->closed || waffle_wgpu_conn_ensure_open(conn) != 0) {
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return -1;
+    }
 
     WaffleWgpuPayloadOp op;
     memset(&op, 0, sizeof(op));
@@ -372,11 +374,13 @@ int waffle_wgpu_run_sync_query(
     while (!op.query_done && !conn->closed) {
         if (waffle_wgpu_drain_completions(conn, -1) < 0) break;
     }
-    if (!op.query_done || op.query_status != 0) {
+    int ok = (op.query_done && op.query_status == 0) ? 0 : -1;
+    if (ok == 0) {
+        *out_bytes = op.query_bytes;
+        *out_len = op.query_len;
+    } else {
         free(op.query_bytes);
-        return -1;
     }
-    *out_bytes = op.query_bytes;
-    *out_len = op.query_len;
-    return 0;
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
+    return ok;
 }

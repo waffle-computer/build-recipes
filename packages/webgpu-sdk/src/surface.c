@@ -72,11 +72,23 @@ void waffle_wgpu_surfaces_mark_all_lost(WaffleWgpuConnection *conn) {
     }
 }
 
+void waffle_wgpu_surfaces_poll_wayland(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    struct WGPUSurfaceImpl *cur = conn->surfaces;
+    while (cur != NULL) {
+        if (cur->wl_surface != NULL && cur->wl_bridge != NULL
+            && cur->wl_bridge->poll_private_queue != NULL) {
+            cur->wl_bridge->poll_private_queue(cur->wl_surface);
+        }
+        cur = cur->next_surface;
+    }
+}
+
 static void release_current_texture_ref(struct WGPUSurfaceImpl *surf) {
     if (surf->current_texture != NULL) {
         struct WGPUTextureImpl *tex = surf->current_texture;
         surf->current_texture = NULL;
-        waffle_wgpu_obj_release_internal(&tex->header);
+        waffle_wgpu_obj_release_internal_locked(&tex->header);
     }
     surf->has_current_texture = 0u;
 }
@@ -94,7 +106,6 @@ static void surface_destroy_obj(WaffleWgpuObjectHeader *hdr) {
 WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescriptor const *descriptor) {
     if (instance == NULL || descriptor == NULL || descriptor->nextInChain == NULL) return NULL;
     WaffleWgpuConnection *conn = instance->header.conn;
-    if (waffle_wgpu_conn_ensure_open(conn) != 0) return NULL;
 
     uint32_t surface_id = 0u;
     const WaffleWgpuWaylandBridge *wl_bridge = NULL;
@@ -116,8 +127,18 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescript
         return NULL;
     }
 
+    waffle_wgpu_conn_lock(conn);
+    if (waffle_wgpu_conn_ensure_open(conn) != 0) {
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        if (wl_surface != NULL && wl_bridge != NULL && wl_bridge->destroy != NULL) {
+            wl_bridge->destroy(wl_surface);
+        }
+        return NULL;
+    }
+
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
     if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
         if (wl_surface != NULL && wl_bridge != NULL && wl_bridge->destroy != NULL) {
             wl_bridge->destroy(wl_surface);
         }
@@ -126,6 +147,7 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescript
     struct WGPUSurfaceImpl *surf = (struct WGPUSurfaceImpl *)calloc(1u, sizeof(*surf));
     if (surf == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         if (wl_surface != NULL && wl_bridge != NULL && wl_bridge->destroy != NULL) {
             wl_bridge->destroy(wl_surface);
         }
@@ -148,28 +170,38 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescript
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         surf->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&surf->header);
+        waffle_wgpu_obj_release_locked(&surf->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_instance_create_surface(&ctx, h, instance->header.handle, &wire_desc);
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
         surf->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&surf->header);
+        waffle_wgpu_obj_release_locked(&surf->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return surf;
 }
 
 void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *config) {
     if (surface == NULL || config == NULL) return;
     WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
     size_t reserve = config->viewFormatCount * 4u + 160u;
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) return;
+    if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return;
+    }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_surface_configure(&ctx, surface->header.handle, config);
-    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) return;
+    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return;
+    }
 
     surface->width = config->width;
     surface->height = config->height;
@@ -179,20 +211,24 @@ void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *c
     surface->awaiting_credit = 0u;
     surface->frame_credit_pending = 0u;
     release_current_texture_ref(surface);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuSurfaceUnconfigure(WGPUSurface surface) {
     if (surface == NULL) return;
     WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
     surface->configured = 0u;
     surface->awaiting_credit = 0u;
     surface->frame_credit_pending = 0u;
     release_current_texture_ref(surface);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_surface_unconfigure(&ctx, surface->header.handle);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+    if (waffle_wgpu_pub_begin(conn, 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_surface_unconfigure(&ctx, surface->header.handle);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 static int surface_is_lost_or_revoked(struct WGPUSurfaceImpl *surf) {
@@ -228,14 +264,16 @@ static WGPUTexture create_acquired_texture(struct WGPUSurfaceImpl *surf, WaffleG
     return tex;
 }
 
-void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {
-    if (surfaceTexture == NULL) return;
-    *surfaceTexture = (WGPUSurfaceTexture)WGPU_SURFACE_TEXTURE_INIT;
-    if (surface == NULL || !surface->configured) {
+static void surface_get_current_texture_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    WGPUSurfaceTexture *surfaceTexture
+) {
+    if (!surface->configured) {
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
         return;
     }
-    WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_surfaces_poll_wayland(conn);
     if (conn->opened && !conn->closed) {
         while (waffle_wgpu_drain_completions(conn, 0) > 0) {
             /* Drain pending unsolicited frame-credit / surface-lost / present-failed events. */
@@ -268,17 +306,8 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
     }
     surface->frame_credit_pending = 0u;
 
-    WaffleWgpuSyncReply reply;
-    memset(&reply, 0, sizeof(reply));
-    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_SURFACE_ACQUIRE, 0u, NULL, NULL, &reply) == NULL) {
-        waffle_wgpu_handle_reclaim_unpublished(conn, tex_h);
-        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
-        return;
-    }
-
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         waffle_wgpu_handle_reclaim_unpublished(conn, tex_h);
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
         return;
@@ -286,9 +315,16 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_surface_get_current_texture(&ctx, tex_h, token, surface->header.handle);
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         waffle_wgpu_handle_reclaim_unpublished(conn, tex_h);
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+        return;
+    }
+
+    WaffleWgpuSyncReply reply;
+    memset(&reply, 0, sizeof(reply));
+    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_SURFACE_ACQUIRE, 0u, NULL, NULL, &reply) == NULL) {
+        waffle_wgpu_handle_release_published(conn, WAFFLE_GPU_OBJECT_TEXTURE, tex_h);
+        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
         return;
     }
 
@@ -327,9 +363,25 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
     surfaceTexture->status = st;
 }
 
-WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
-    if (surface == NULL || !surface->configured) return WGPUStatus_Error;
+void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {
+    if (surfaceTexture == NULL) return;
+    *surfaceTexture = (WGPUSurfaceTexture)WGPU_SURFACE_TEXTURE_INIT;
+    if (surface == NULL) {
+        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
+        return;
+    }
     WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    surface_get_current_texture_locked(conn, surface, surfaceTexture);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
+}
+
+static WGPUStatus surface_present_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface
+) {
+    if (!surface->configured) return WGPUStatus_Error;
+    waffle_wgpu_surfaces_poll_wayland(conn);
     if (surface_is_lost_or_revoked(surface)) {
         surface->present_failed = 1u;
         return WGPUStatus_Error;
@@ -340,23 +392,22 @@ WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
         surface->present_failed = 1u;
         return WGPUStatus_Error;
     }
-    WaffleWgpuSyncReply reply;
-    memset(&reply, 0, sizeof(reply));
-    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_SURFACE_PRESENT, 0u, NULL, NULL, &reply) == NULL) {
-        surface->present_failed = 1u;
-        return WGPUStatus_Error;
-    }
 
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
         surface->present_failed = 1u;
         return WGPUStatus_Error;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_surface_present(&ctx, token, surface->header.handle);
     if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        waffle_wgpu_wire_unregister(conn, token);
+        surface->present_failed = 1u;
+        return WGPUStatus_Error;
+    }
+
+    WaffleWgpuSyncReply reply;
+    memset(&reply, 0, sizeof(reply));
+    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_SURFACE_PRESENT, 0u, NULL, NULL, &reply) == NULL) {
         surface->present_failed = 1u;
         return WGPUStatus_Error;
     }
@@ -379,15 +430,35 @@ WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
     }
     int revoked = (surface->wl_bridge->revoke_reason != NULL
         && surface->wl_bridge->revoke_reason(surface->wl_surface) != WAFFLE_WGPU_WAYLAND_REVOKE_NONE);
-    if (!revoked && surface->wl_bridge->redeem_and_commit != NULL
-        && surface->wl_bridge->redeem_and_commit(surface->wl_surface, reply.ticket_u32, surface->width, surface->height) == 0) {
-        return WGPUStatus_Success;
+    if (!revoked && surface->wl_bridge->redeem_and_commit != NULL) {
+        int commit_rc = surface->wl_bridge->redeem_and_commit(
+            surface->wl_surface, reply.ticket_u32, surface->width, surface->height
+        );
+        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_OK
+            || commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) {
+            return WGPUStatus_Success;
+        }
+        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT) {
+            /* Ticket already committed into Wayland stream: MUST NOT abandon_ticket. */
+            surface->present_failed = 1u;
+            return WGPUStatus_Error;
+        }
     }
+    /* Only abandon when aborting BEFORE wl_surface_commit. */
     if (surface->wl_bridge->abandon_ticket != NULL) {
         (void)surface->wl_bridge->abandon_ticket(surface->wl_surface, reply.ticket_u32);
     }
     surface->present_failed = 1u;
     return WGPUStatus_Error;
+}
+
+WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
+    if (surface == NULL) return WGPUStatus_Error;
+    WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    WGPUStatus st = surface_present_locked(conn, surface);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
+    return st;
 }
 
 /* Deferred in W1 per W0-BASELINE-AND-W1-DESIGN.md §3.1. */
@@ -411,11 +482,14 @@ void wgpuSurfaceCapabilitiesFreeMembers(WGPUSurfaceCapabilities surfaceCapabilit
 void wgpuSurfaceSetLabel(WGPUSurface surface, WGPUStringView label) {
     if (surface == NULL) return;
     WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_surface_set_label(&ctx, surface->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_surface_set_label(&ctx, surface->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuSurfaceAddRef(WGPUSurface surface) {
@@ -427,22 +501,36 @@ void wgpuSurfaceRelease(WGPUSurface surface) {
 }
 
 WGPUBool waffle_wgpu_surface_is_present_failed(WGPUSurface surface) {
-    return (surface != NULL && surface->present_failed) ? WGPU_TRUE : WGPU_FALSE;
+    if (surface == NULL) return WGPU_FALSE;
+    WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    WGPUBool failed = surface->present_failed ? WGPU_TRUE : WGPU_FALSE;
+    waffle_wgpu_conn_unlock(conn);
+    return failed;
 }
 
 WGPUBool waffle_wgpu_surface_is_awaiting_credit(WGPUSurface surface) {
-    return (surface != NULL && surface->awaiting_credit) ? WGPU_TRUE : WGPU_FALSE;
+    if (surface == NULL) return WGPU_FALSE;
+    WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    WGPUBool waiting = surface->awaiting_credit ? WGPU_TRUE : WGPU_FALSE;
+    waffle_wgpu_conn_unlock(conn);
+    return waiting;
 }
 
 WaffleWgpuWaylandRevokeReason waffle_wgpu_surface_wayland_revoke_reason(WGPUSurface surface) {
-    if (surface == NULL || surface->wl_surface == NULL || surface->wl_bridge == NULL) {
-        return WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    if (surface == NULL) return WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    WaffleWgpuWaylandRevokeReason reason = WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    if (surface->wl_surface != NULL && surface->wl_bridge != NULL) {
+        if (surface->wl_bridge->poll_private_queue != NULL) {
+            surface->wl_bridge->poll_private_queue(surface->wl_surface);
+        }
+        if (surface->wl_bridge->revoke_reason != NULL) {
+            reason = surface->wl_bridge->revoke_reason(surface->wl_surface);
+        }
     }
-    if (surface->wl_bridge->poll_private_queue != NULL) {
-        surface->wl_bridge->poll_private_queue(surface->wl_surface);
-    }
-    if (surface->wl_bridge->revoke_reason == NULL) {
-        return WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
-    }
-    return surface->wl_bridge->revoke_reason(surface->wl_surface);
+    waffle_wgpu_conn_unlock(conn);
+    return reason;
 }

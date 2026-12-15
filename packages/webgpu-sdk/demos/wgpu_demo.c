@@ -47,6 +47,8 @@ static const char k_compute_wgsl[] =
 typedef struct { WGPURequestAdapterStatus status; WGPUAdapter adapter; } AdapterOut;
 typedef struct { WGPURequestDeviceStatus status; WGPUDevice device; } DeviceOut;
 typedef struct { WGPUMapAsyncStatus status; } MapOut;
+typedef struct { WGPUCreatePipelineAsyncStatus status; WGPUComputePipeline pipeline; } ComputePipeOut;
+typedef struct { WGPUCreatePipelineAsyncStatus status; WGPURenderPipeline pipeline; } RenderPipeOut;
 
 static void on_adapter(WGPURequestAdapterStatus st, WGPUAdapter a, WGPUStringView msg, void *u1, void *u2) {
     (void)msg; (void)u2;
@@ -66,6 +68,32 @@ static void on_map(WGPUMapAsyncStatus st, WGPUStringView msg, void *u1, void *u2
     (void)msg; (void)u2;
     MapOut *out = (MapOut *)u1;
     out->status = st;
+}
+
+static void on_compute_pipe_async(
+    WGPUCreatePipelineAsyncStatus st,
+    WGPUComputePipeline p,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)msg; (void)u2;
+    ComputePipeOut *out = (ComputePipeOut *)u1;
+    out->status = st;
+    out->pipeline = p;
+}
+
+static void on_render_pipe_async(
+    WGPUCreatePipelineAsyncStatus st,
+    WGPURenderPipeline p,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)msg; (void)u2;
+    RenderPipeOut *out = (RenderPipeOut *)u1;
+    out->status = st;
+    out->pipeline = p;
 }
 
 static void wait_future(WGPUInstance inst, WGPUFuture f) {
@@ -296,6 +324,68 @@ static void run_multislice_readback(WGPUInstance inst, WGPUDevice dev, WGPUQueue
     wgpuBufferRelease(buf);
 }
 
+static void run_async_pipeline_validation(WGPUInstance inst, WGPUDevice dev) {
+    WGPUShaderModule cs_mod = make_shader(dev, k_compute_wgsl);
+    WGPUShaderModule rs_mod = make_shader(dev, k_triangle_wgsl);
+
+    /* 1. Valid compute pipeline async -> Success + non-NULL pipeline */
+    WGPUComputePipelineDescriptor cpd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd.compute.module = cs_mod;
+    cpd.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+    ComputePipeOut cp_ok = { WGPUCreatePipelineAsyncStatus_InternalError, NULL };
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    ccb.mode = WGPUCallbackMode_WaitAnyOnly;
+    ccb.callback = on_compute_pipe_async;
+    ccb.userdata1 = &cp_ok;
+    wait_future(inst, wgpuDeviceCreateComputePipelineAsync(dev, &cpd, ccb));
+    DEMO_CHECK(
+        cp_ok.status == WGPUCreatePipelineAsyncStatus_Success && cp_ok.pipeline != NULL,
+        "valid async compute pipeline must succeed"
+    );
+    wgpuComputePipelineRelease(cp_ok.pipeline);
+
+    /* 2. Invalid compute entry point -> ValidationError + NULL pipeline */
+    cpd.compute.entryPoint = (WGPUStringView){ "nonexistent_compute_entry", WGPU_STRLEN };
+    ComputePipeOut cp_bad = { WGPUCreatePipelineAsyncStatus_Success, (WGPUComputePipeline)(uintptr_t)0x1 };
+    ccb.userdata1 = &cp_bad;
+    wait_future(inst, wgpuDeviceCreateComputePipelineAsync(dev, &cpd, ccb));
+    DEMO_CHECK(
+        cp_bad.status != WGPUCreatePipelineAsyncStatus_Success && cp_bad.pipeline == NULL,
+        "invalid compute entry point async pipeline must fail with NULL"
+    );
+
+    /* 3. Invalid render entry point -> ValidationError + NULL pipeline */
+    WGPUColorTargetState color_target = WGPU_COLOR_TARGET_STATE_INIT;
+    color_target.format = WGPUTextureFormat_RGBA8Unorm;
+    color_target.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
+    frag.module = rs_mod;
+    frag.entryPoint = (WGPUStringView){ "fs", WGPU_STRLEN };
+    frag.targetCount = 1u;
+    frag.targets = &color_target;
+    WGPURenderPipelineDescriptor rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    rpd.vertex.module = rs_mod;
+    rpd.vertex.entryPoint = (WGPUStringView){ "nonexistent_vertex_entry", WGPU_STRLEN };
+    rpd.primitive.topology = WGPUPrimitiveTopology_TriangleList;
+    rpd.multisample.count = 1u;
+    rpd.multisample.mask = 0xFFFFFFFFu;
+    rpd.fragment = &frag;
+    RenderPipeOut rp_bad = { WGPUCreatePipelineAsyncStatus_Success, (WGPURenderPipeline)(uintptr_t)0x1 };
+    WGPUCreateRenderPipelineAsyncCallbackInfo rcb = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    rcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    rcb.callback = on_render_pipe_async;
+    rcb.userdata1 = &rp_bad;
+    wait_future(inst, wgpuDeviceCreateRenderPipelineAsync(dev, &rpd, rcb));
+    DEMO_CHECK(
+        rp_bad.status != WGPUCreatePipelineAsyncStatus_Success && rp_bad.pipeline == NULL,
+        "invalid render entry point async pipeline must fail with NULL"
+    );
+
+    printf("ASYNC_PIPELINE_CHECK_OK\n");
+    wgpuShaderModuleRelease(rs_mod);
+    wgpuShaderModuleRelease(cs_mod);
+}
+
 int main(void) {
     WGPUInstanceFeatureName feat = WGPUInstanceFeatureName_TimedWaitAny;
     WGPUInstanceLimits ilim = WGPU_INSTANCE_LIMITS_INIT;
@@ -335,6 +425,7 @@ int main(void) {
     run_triangle_readback(inst, dout.device, queue);
     run_compute_readback(inst, dout.device, queue);
     run_multislice_readback(inst, dout.device, queue);
+    run_async_pipeline_validation(inst, dout.device);
 
     wgpuQueueRelease(queue);
     wgpuDeviceRelease(dout.device);

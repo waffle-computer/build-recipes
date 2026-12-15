@@ -14,6 +14,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   releaseDownload,
+  runtimeBuildInputs,
   WASI_THREADS_TARGET,
   wasiBuildConfiguration,
   wasiSysrootCommand,
@@ -24,7 +25,7 @@ import lockManifest from "../sources.lock.json" with { type: "json" }
 
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
-export const runtimePackageRoot = realpathSync(resolve(repoRoot, "node_modules/@waffle-os/runtime"))
+export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
 export const waylandSdkInputsDir = join(runtimePackageRoot, "tooling/program/wayland-sdk")
 export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")
@@ -76,17 +77,24 @@ function resolveVerifiedProtocolXml(): string {
 }
 
 async function ensureVerifiedTarball(label: string, pin: UpstreamPin): Promise<string> {
-  mkdirSync(waylandCacheDir, { recursive: true })
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  const fileName = `${pin.sha256}-${label}.tar.gz`
   if (archiveDir !== undefined) {
-    const offlinePath = join(archiveDir, `${pin.sha256}.tar.gz`)
-    if (existsSync(offlinePath)) {
-      const bytes = readFileSync(offlinePath)
-      assert.equal(sha256Hex(bytes), pin.sha256, `${label} offline archive checksum mismatch`)
-      return offlinePath
-    }
+    const candidates = [
+      join(archiveDir, `${pin.sha256}.tar.gz`),
+      join(archiveDir, `${pin.sha256}.archive`),
+      join(archiveDir, `${pin.sha256}-${label}.tar.gz`),
+    ]
+    const offlinePath = candidates.find((candidate) => existsSync(candidate))
+    assert.ok(
+      offlinePath,
+      `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned ${label} archive (${pin.sha256})`,
+    )
+    const bytes = readFileSync(offlinePath)
+    assert.equal(sha256Hex(bytes), pin.sha256, `${label} offline archive checksum mismatch`)
+    return offlinePath
   }
+  mkdirSync(waylandCacheDir, { recursive: true })
+  const fileName = `${pin.sha256}-${label}.tar.gz`
   const cachedPath = join(waylandCacheDir, fileName)
   if (existsSync(cachedPath) && sha256Hex(readFileSync(cachedPath)) === pin.sha256) {
     return cachedPath

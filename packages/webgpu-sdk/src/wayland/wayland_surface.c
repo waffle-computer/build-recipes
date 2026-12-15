@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,8 @@ struct WaffleWgpuWaylandSurface {
     uint32_t binding_id;
     uint32_t resize_generation;
     uint8_t bound;
+    uint8_t flush_pending;
+    uint8_t fatal_error;
     WaffleWgpuWaylandRevokeReason revoke_reason;
     struct wl_buffer **live_buffers;
     size_t live_count;
@@ -31,6 +34,22 @@ typedef struct RegistryProbe {
     uint32_t manager_name;
     uint8_t found;
 } RegistryProbe;
+
+static int try_flush_nonblocking(WaffleWgpuWaylandSurface *ws) {
+    if (ws == NULL || ws->display == NULL) return -1;
+    errno = 0;
+    if (wl_display_flush(ws->display) >= 0) {
+        ws->flush_pending = 0u;
+        return 0;
+    }
+    if (errno == EAGAIN) {
+        ws->flush_pending = 1u;
+        return 1;
+    }
+    ws->flush_pending = 0u;
+    ws->fatal_error = 1u;
+    return -1;
+}
 
 static void registry_global(
     void *data,
@@ -226,20 +245,29 @@ static int wayland_bridge_redeem_and_commit(
     uint32_t width,
     uint32_t height
 ) {
-    if (ws == NULL || ws->surface_proxy == NULL) return -1;
+    if (ws == NULL || ws->surface_proxy == NULL || ws->fatal_error) {
+        return WAFFLE_WGPU_WAYLAND_COMMIT_ABORTED_BEFORE_COMMIT;
+    }
+    if (ws->flush_pending && try_flush_nonblocking(ws) < 0) {
+        return WAFFLE_WGPU_WAYLAND_COMMIT_ABORTED_BEFORE_COMMIT;
+    }
     (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
-    if (ws->revoke_reason != WAFFLE_WGPU_WAYLAND_REVOKE_NONE || !ws->bound) return -1;
+    if (ws->revoke_reason != WAFFLE_WGPU_WAYLAND_REVOKE_NONE || !ws->bound) {
+        return WAFFLE_WGPU_WAYLAND_COMMIT_ABORTED_BEFORE_COMMIT;
+    }
 
     struct wl_buffer *buffer = waffle_webgpu_surface_v1_redeem_ticket(
         ws->surface_proxy, ticket, ws->resize_generation, width, height
     );
-    if (buffer == NULL) return -1;
+    if (buffer == NULL) return WAFFLE_WGPU_WAYLAND_COMMIT_ABORTED_BEFORE_COMMIT;
     wl_buffer_add_listener(buffer, &k_buffer_listener, ws);
     if (track_live_buffer(ws, buffer) != 0) {
         wl_buffer_destroy(buffer);
-        return -1;
+        return WAFFLE_WGPU_WAYLAND_COMMIT_ABORTED_BEFORE_COMMIT;
     }
 
+    /* Commit boundary: once wl_surface_commit is queued in libwayland, the ticket
+       is committed and MUST NEVER be abandoned even if wl_display_flush returns EAGAIN. */
     wl_surface_attach(ws->wl_surface, buffer, 0, 0);
     uint32_t ver = wl_proxy_get_version((struct wl_proxy *)ws->wl_surface);
     if (ver >= WAFFLE_WL_MIN_DAMAGE_BUFFER_VERSION) {
@@ -248,24 +276,30 @@ static int wayland_bridge_redeem_and_commit(
         wl_surface_damage(ws->wl_surface, 0, 0, (int32_t)width, (int32_t)height);
     }
     wl_surface_commit(ws->wl_surface);
-    if (wl_display_flush(ws->display) < 0) return -1;
-    return 0;
+
+    int fl = try_flush_nonblocking(ws);
+    if (fl == 0) return WAFFLE_WGPU_WAYLAND_COMMIT_OK;
+    if (fl > 0) return WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING;
+    return WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT;
 }
 
 static int wayland_bridge_abandon_ticket(WaffleWgpuWaylandSurface *ws, uint32_t ticket) {
     if (ws == NULL || ws->surface_proxy == NULL) return -1;
     waffle_webgpu_surface_v1_abandon_ticket(ws->surface_proxy, ticket, ws->resize_generation);
-    (void)wl_display_flush(ws->display);
+    (void)try_flush_nonblocking(ws);
     return 0;
 }
 
 static void wayland_bridge_poll_private_queue(WaffleWgpuWaylandSurface *ws) {
     if (ws == NULL || ws->display == NULL || ws->queue == NULL) return;
+    if (ws->flush_pending) {
+        (void)try_flush_nonblocking(ws);
+    }
     (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
 }
 
 static WaffleWgpuWaylandRevokeReason wayland_bridge_revoke_reason(WaffleWgpuWaylandSurface *ws) {
-    if (ws == NULL) return WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    if (ws == NULL || ws->fatal_error) return WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
     return ws->revoke_reason;
 }
 

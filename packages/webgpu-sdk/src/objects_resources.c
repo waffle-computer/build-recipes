@@ -55,11 +55,16 @@ WGPUShaderModule wgpuDeviceCreateShaderModule(
 ) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUShaderModuleImpl *mod = (struct WGPUShaderModuleImpl *)calloc(1u, sizeof(*mod));
     if (mod == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&mod->header, conn, h, WAFFLE_GPU_OBJECT_SHADER_MODULE, 1u, NULL, NULL);
@@ -67,16 +72,19 @@ WGPUShaderModule wgpuDeviceCreateShaderModule(
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, estimate_shader_module_bytes(descriptor), &writer) != 0) {
         mod->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&mod->header);
+        waffle_wgpu_obj_release_locked(&mod->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_shader_module(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         mod->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&mod->header);
+        waffle_wgpu_obj_release_locked(&mod->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return mod;
 }
 
@@ -87,13 +95,18 @@ WGPUFuture wgpuShaderModuleGetCompilationInfo(
     WGPUFuture zero = { 0u };
     if (shaderModule == NULL) return zero;
     WaffleWgpuConnection *conn = shaderModule->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_COMPILATION_INFO, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.compilation_info = callbackInfo.callback;
     uint64_t fid = f->id;
+    WGPUFuture out = { fid };
 
     WaffleWgpuPayloadOp *op = (WaffleWgpuPayloadOp *)calloc(1u, sizeof(*op));
     if (op == NULL) {
@@ -101,7 +114,7 @@ WGPUFuture wgpuShaderModuleGetCompilationInfo(
         memset(&res, 0, sizeof(res));
         res.status_u32 = (uint32_t)WGPUCompilationInfoRequestStatus_CallbackCancelled;
         waffle_wgpu_future_settle(conn, fid, &res);
-        WGPUFuture out = { fid };
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
     op->kind = WAFFLE_PAYLOAD_OP_COMPILATION_INFO;
@@ -109,18 +122,21 @@ WGPUFuture wgpuShaderModuleGetCompilationInfo(
     op->target_obj = &shaderModule->header;
     waffle_wgpu_obj_retain_internal(&shaderModule->header);
     waffle_wgpu_payload_enqueue(conn, op);
-    WGPUFuture out = { fid };
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
 void wgpuShaderModuleSetLabel(WGPUShaderModule shaderModule, WGPUStringView label) {
     if (shaderModule == NULL) return;
     WaffleWgpuConnection *conn = shaderModule->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_shader_module_set_label(&ctx, shaderModule->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_shader_module_set_label(&ctx, shaderModule->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuShaderModuleAddRef(WGPUShaderModule shaderModule) {
@@ -140,11 +156,16 @@ WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(
 ) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUBindGroupLayoutImpl *bgl = (struct WGPUBindGroupLayoutImpl *)calloc(1u, sizeof(*bgl));
     if (bgl == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&bgl->header, conn, h, WAFFLE_GPU_OBJECT_BIND_GROUP_LAYOUT, 1u, NULL, NULL);
@@ -152,27 +173,33 @@ WGPUBindGroupLayout wgpuDeviceCreateBindGroupLayout(
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         bgl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bgl->header);
+        waffle_wgpu_obj_release_locked(&bgl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_bind_group_layout(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         bgl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bgl->header);
+        waffle_wgpu_obj_release_locked(&bgl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return bgl;
 }
 
 void wgpuBindGroupLayoutSetLabel(WGPUBindGroupLayout bgl, WGPUStringView label) {
     if (bgl == NULL) return;
     WaffleWgpuConnection *conn = bgl->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_bind_group_layout_set_label(&ctx, bgl->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_bind_group_layout_set_label(&ctx, bgl->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuBindGroupLayoutAddRef(WGPUBindGroupLayout bgl) {
@@ -189,11 +216,16 @@ WGPUPipelineLayout wgpuDeviceCreatePipelineLayout(
 ) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUPipelineLayoutImpl *pl = (struct WGPUPipelineLayoutImpl *)calloc(1u, sizeof(*pl));
     if (pl == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&pl->header, conn, h, WAFFLE_GPU_OBJECT_PIPELINE_LAYOUT, 1u, NULL, NULL);
@@ -201,27 +233,33 @@ WGPUPipelineLayout wgpuDeviceCreatePipelineLayout(
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         pl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&pl->header);
+        waffle_wgpu_obj_release_locked(&pl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_pipeline_layout(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         pl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&pl->header);
+        waffle_wgpu_obj_release_locked(&pl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return pl;
 }
 
 void wgpuPipelineLayoutSetLabel(WGPUPipelineLayout pl, WGPUStringView label) {
     if (pl == NULL) return;
     WaffleWgpuConnection *conn = pl->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_pipeline_layout_set_label(&ctx, pl->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_pipeline_layout_set_label(&ctx, pl->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuPipelineLayoutAddRef(WGPUPipelineLayout pl) {
@@ -238,11 +276,16 @@ WGPUBindGroup wgpuDeviceCreateBindGroup(
 ) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUBindGroupImpl *bg = (struct WGPUBindGroupImpl *)calloc(1u, sizeof(*bg));
     if (bg == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&bg->header, conn, h, WAFFLE_GPU_OBJECT_BIND_GROUP, 1u, NULL, NULL);
@@ -250,27 +293,33 @@ WGPUBindGroup wgpuDeviceCreateBindGroup(
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         bg->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bg->header);
+        waffle_wgpu_obj_release_locked(&bg->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_bind_group(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         bg->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bg->header);
+        waffle_wgpu_obj_release_locked(&bg->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return bg;
 }
 
 void wgpuBindGroupSetLabel(WGPUBindGroup bg, WGPUStringView label) {
     if (bg == NULL) return;
     WaffleWgpuConnection *conn = bg->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_bind_group_set_label(&ctx, bg->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_bind_group_set_label(&ctx, bg->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuBindGroupAddRef(WGPUBindGroup bg) {
@@ -284,11 +333,16 @@ void wgpuBindGroupRelease(WGPUBindGroup bg) {
 WGPUSampler wgpuDeviceCreateSampler(WGPUDevice device, WGPUSamplerDescriptor const *descriptor) {
     if (device == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUSamplerImpl *samp = (struct WGPUSamplerImpl *)calloc(1u, sizeof(*samp));
     if (samp == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&samp->header, conn, h, WAFFLE_GPU_OBJECT_SAMPLER, 1u, NULL, NULL);
@@ -296,27 +350,33 @@ WGPUSampler wgpuDeviceCreateSampler(WGPUDevice device, WGPUSamplerDescriptor con
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         samp->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&samp->header);
+        waffle_wgpu_obj_release_locked(&samp->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_sampler(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         samp->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&samp->header);
+        waffle_wgpu_obj_release_locked(&samp->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return samp;
 }
 
 void wgpuSamplerSetLabel(WGPUSampler samp, WGPUStringView label) {
     if (samp == NULL) return;
     WaffleWgpuConnection *conn = samp->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_sampler_set_label(&ctx, samp->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_sampler_set_label(&ctx, samp->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuSamplerAddRef(WGPUSampler samp) {
@@ -339,11 +399,16 @@ static WGPUTextureViewDimension default_binding_view_dim(WGPUTextureDimension di
 WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, WGPUTextureDescriptor const *descriptor) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUTextureImpl *tex = (struct WGPUTextureImpl *)calloc(1u, sizeof(*tex));
     if (tex == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&tex->header, conn, h, WAFFLE_GPU_OBJECT_TEXTURE, 1u, NULL, NULL);
@@ -363,16 +428,19 @@ WGPUTexture wgpuDeviceCreateTexture(WGPUDevice device, WGPUTextureDescriptor con
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         tex->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&tex->header);
+        waffle_wgpu_obj_release_locked(&tex->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_texture(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         tex->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&tex->header);
+        waffle_wgpu_obj_release_locked(&tex->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return tex;
 }
 
@@ -382,11 +450,16 @@ WGPUTextureView wgpuTextureCreateView(
 ) {
     if (texture == NULL) return NULL;
     WaffleWgpuConnection *conn = texture->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUTextureViewImpl *view = (struct WGPUTextureViewImpl *)calloc(1u, sizeof(*view));
     if (view == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&view->header, conn, h, WAFFLE_GPU_OBJECT_TEXTURE_VIEW, 1u, NULL, NULL);
@@ -394,27 +467,33 @@ WGPUTextureView wgpuTextureCreateView(
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
         view->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&view->header);
+        waffle_wgpu_obj_release_locked(&view->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_texture_create_view(&ctx, h, texture->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         view->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&view->header);
+        waffle_wgpu_obj_release_locked(&view->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return view;
 }
 
 void wgpuTextureDestroy(WGPUTexture texture) {
     if (texture == NULL) return;
     WaffleWgpuConnection *conn = texture->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_texture_destroy(&ctx, texture->header.handle);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_texture_destroy(&ctx, texture->header.handle);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 uint32_t wgpuTextureGetWidth(WGPUTexture texture) { return (texture != NULL) ? texture->width : 0u; }
@@ -432,11 +511,14 @@ WGPUTextureViewDimension wgpuTextureGetTextureBindingViewDimension(WGPUTexture t
 void wgpuTextureSetLabel(WGPUTexture texture, WGPUStringView label) {
     if (texture == NULL) return;
     WaffleWgpuConnection *conn = texture->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_texture_set_label(&ctx, texture->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_texture_set_label(&ctx, texture->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuTextureAddRef(WGPUTexture texture) {
@@ -450,11 +532,14 @@ void wgpuTextureRelease(WGPUTexture texture) {
 void wgpuTextureViewSetLabel(WGPUTextureView view, WGPUStringView label) {
     if (view == NULL) return;
     WaffleWgpuConnection *conn = view->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_texture_view_set_label(&ctx, view->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_texture_view_set_label(&ctx, view->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuTextureViewAddRef(WGPUTextureView view) {
@@ -468,33 +553,55 @@ void wgpuTextureViewRelease(WGPUTextureView view) {
 /* ------------------------------------------------------------------------- */
 /* RenderPipeline & ComputePipeline                                          */
 /* ------------------------------------------------------------------------- */
+static void settle_pipeline_async_failure(
+    WaffleWgpuConnection *conn,
+    uint64_t fid,
+    WGPUCreatePipelineAsyncStatus status,
+    const char *msg
+) {
+    WaffleWgpuFutureResult res;
+    memset(&res, 0, sizeof(res));
+    res.status_u32 = (uint32_t)status;
+    res.object = NULL;
+    res.message = waffle_wgpu_dup_cstr(msg, &res.message_len);
+    waffle_wgpu_future_settle(conn, fid, &res);
+}
+
 WGPURenderPipeline wgpuDeviceCreateRenderPipeline(
     WGPUDevice device,
     WGPURenderPipelineDescriptor const *descriptor
 ) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPURenderPipelineImpl *pipe = (struct WGPURenderPipelineImpl *)calloc(1u, sizeof(*pipe));
     if (pipe == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_RENDER_PIPELINE, 1u, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, estimate_render_pipeline_bytes(descriptor), &writer) != 0) {
         pipe->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&pipe->header);
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_render_pipeline(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         pipe->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&pipe->header);
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return pipe;
 }
 
@@ -506,23 +613,73 @@ WGPUFuture wgpuDeviceCreateRenderPipelineAsync(
     WGPUFuture zero = { 0u };
     if (device == NULL) return zero;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_CREATE_RENDER_PIPELINE, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.create_render_pipeline = callbackInfo.callback;
     uint64_t fid = f->id;
-
-    WGPURenderPipeline pipe = wgpuDeviceCreateRenderPipeline(device, descriptor);
-    WaffleWgpuFutureResult res;
-    memset(&res, 0, sizeof(res));
-    res.status_u32 = (pipe != NULL)
-        ? (uint32_t)WGPUCreatePipelineAsyncStatus_Success
-        : (uint32_t)WGPUCreatePipelineAsyncStatus_InternalError;
-    res.object = pipe;
-    waffle_wgpu_future_settle(conn, fid, &res);
     WGPUFuture out = { fid };
+
+    if (descriptor == NULL) {
+        settle_pipeline_async_failure(
+            conn, fid, WGPUCreatePipelineAsyncStatus_ValidationError, "RenderPipeline descriptor is NULL"
+        );
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
+    struct WGPURenderPipelineImpl *pipe = (h.id != 0u)
+        ? (struct WGPURenderPipelineImpl *)calloc(1u, sizeof(*pipe))
+        : NULL;
+    uint32_t token = (pipe != NULL) ? waffle_wgpu_wire_alloc_token(conn) : 0u;
+    if (pipe == NULL || token == 0u) {
+        free(pipe);
+        if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        WGPUCreatePipelineAsyncStatus st = conn->closed
+            ? WGPUCreatePipelineAsyncStatus_CallbackCancelled
+            : WGPUCreatePipelineAsyncStatus_InternalError;
+        settle_pipeline_async_failure(conn, fid, st, "Failed to allocate render pipeline async request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_RENDER_PIPELINE, 1u, NULL, NULL);
+
+    /* Wrap pipeline creation in PushErrorScope(Validation) + Create + PopErrorScope(token)
+       so validation errors settle with ValidationError and NULL pipeline. */
+    size_t reserve = estimate_render_pipeline_bytes(descriptor) + 192u;
+    WaffleGpuWriter writer;
+    if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
+        pipe->header.wire_published = 0u;
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        settle_pipeline_async_failure(
+            conn, fid, WGPUCreatePipelineAsyncStatus_InternalError, "Failed to encode render pipeline async"
+        );
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, WGPUErrorFilter_Validation);
+    waffle_gpu_encode_call_device_create_render_pipeline(&ctx, h, device->header.handle, descriptor);
+    waffle_gpu_encode_call_device_pop_error_scope(&ctx, token, device->header.handle);
+    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
+        pipe->header.wire_published = 0u;
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        settle_pipeline_async_failure(
+            conn, fid, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "Failed to send render pipeline async"
+        );
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    (void)waffle_wgpu_wire_register(
+        conn, token, WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC, fid, &pipe->header, NULL, NULL
+    );
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
@@ -532,38 +689,49 @@ WGPUBindGroupLayout wgpuRenderPipelineGetBindGroupLayout(
 ) {
     if (renderPipeline == NULL) return NULL;
     WaffleWgpuConnection *conn = renderPipeline->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUBindGroupLayoutImpl *bgl = (struct WGPUBindGroupLayoutImpl *)calloc(1u, sizeof(*bgl));
     if (bgl == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&bgl->header, conn, h, WAFFLE_GPU_OBJECT_BIND_GROUP_LAYOUT, 1u, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
         bgl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bgl->header);
+        waffle_wgpu_obj_release_locked(&bgl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_render_pipeline_get_bind_group_layout(&ctx, h, renderPipeline->header.handle, groupIndex);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         bgl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bgl->header);
+        waffle_wgpu_obj_release_locked(&bgl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return bgl;
 }
 
 void wgpuRenderPipelineSetLabel(WGPURenderPipeline pipe, WGPUStringView label) {
     if (pipe == NULL) return;
     WaffleWgpuConnection *conn = pipe->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_render_pipeline_set_label(&ctx, pipe->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_render_pipeline_set_label(&ctx, pipe->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuRenderPipelineAddRef(WGPURenderPipeline pipe) {
@@ -580,27 +748,35 @@ WGPUComputePipeline wgpuDeviceCreateComputePipeline(
 ) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUComputePipelineImpl *pipe = (struct WGPUComputePipelineImpl *)calloc(1u, sizeof(*pipe));
     if (pipe == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_COMPUTE_PIPELINE, 1u, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, estimate_compute_pipeline_bytes(descriptor), &writer) != 0) {
         pipe->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&pipe->header);
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_compute_pipeline(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         pipe->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&pipe->header);
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return pipe;
 }
 
@@ -612,23 +788,73 @@ WGPUFuture wgpuDeviceCreateComputePipelineAsync(
     WGPUFuture zero = { 0u };
     if (device == NULL) return zero;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
         conn, WAFFLE_FUTURE_CREATE_COMPUTE_PIPELINE, callbackInfo.mode,
         callbackInfo.userdata1, callbackInfo.userdata2
     );
-    if (f == NULL) return zero;
+    if (f == NULL) {
+        waffle_wgpu_conn_unlock(conn);
+        return zero;
+    }
     f->cb.create_compute_pipeline = callbackInfo.callback;
     uint64_t fid = f->id;
-
-    WGPUComputePipeline pipe = wgpuDeviceCreateComputePipeline(device, descriptor);
-    WaffleWgpuFutureResult res;
-    memset(&res, 0, sizeof(res));
-    res.status_u32 = (pipe != NULL)
-        ? (uint32_t)WGPUCreatePipelineAsyncStatus_Success
-        : (uint32_t)WGPUCreatePipelineAsyncStatus_InternalError;
-    res.object = pipe;
-    waffle_wgpu_future_settle(conn, fid, &res);
     WGPUFuture out = { fid };
+
+    if (descriptor == NULL) {
+        settle_pipeline_async_failure(
+            conn, fid, WGPUCreatePipelineAsyncStatus_ValidationError, "ComputePipeline descriptor is NULL"
+        );
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
+    struct WGPUComputePipelineImpl *pipe = (h.id != 0u)
+        ? (struct WGPUComputePipelineImpl *)calloc(1u, sizeof(*pipe))
+        : NULL;
+    uint32_t token = (pipe != NULL) ? waffle_wgpu_wire_alloc_token(conn) : 0u;
+    if (pipe == NULL || token == 0u) {
+        free(pipe);
+        if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        WGPUCreatePipelineAsyncStatus st = conn->closed
+            ? WGPUCreatePipelineAsyncStatus_CallbackCancelled
+            : WGPUCreatePipelineAsyncStatus_InternalError;
+        settle_pipeline_async_failure(conn, fid, st, "Failed to allocate compute pipeline async request");
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_COMPUTE_PIPELINE, 1u, NULL, NULL);
+
+    /* Wrap pipeline creation in PushErrorScope(Validation) + Create + PopErrorScope(token)
+       so validation errors settle with ValidationError and NULL pipeline. */
+    size_t reserve = estimate_compute_pipeline_bytes(descriptor) + 192u;
+    WaffleGpuWriter writer;
+    if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
+        pipe->header.wire_published = 0u;
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        settle_pipeline_async_failure(
+            conn, fid, WGPUCreatePipelineAsyncStatus_InternalError, "Failed to encode compute pipeline async"
+        );
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, WGPUErrorFilter_Validation);
+    waffle_gpu_encode_call_device_create_compute_pipeline(&ctx, h, device->header.handle, descriptor);
+    waffle_gpu_encode_call_device_pop_error_scope(&ctx, token, device->header.handle);
+    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
+        pipe->header.wire_published = 0u;
+        waffle_wgpu_obj_release_locked(&pipe->header);
+        settle_pipeline_async_failure(
+            conn, fid, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "Failed to send compute pipeline async"
+        );
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
+    (void)waffle_wgpu_wire_register(
+        conn, token, WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC, fid, &pipe->header, NULL, NULL
+    );
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
 
@@ -638,38 +864,49 @@ WGPUBindGroupLayout wgpuComputePipelineGetBindGroupLayout(
 ) {
     if (computePipeline == NULL) return NULL;
     WaffleWgpuConnection *conn = computePipeline->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUBindGroupLayoutImpl *bgl = (struct WGPUBindGroupLayoutImpl *)calloc(1u, sizeof(*bgl));
     if (bgl == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&bgl->header, conn, h, WAFFLE_GPU_OBJECT_BIND_GROUP_LAYOUT, 1u, NULL, NULL);
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) {
         bgl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bgl->header);
+        waffle_wgpu_obj_release_locked(&bgl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_compute_pipeline_get_bind_group_layout(&ctx, h, computePipeline->header.handle, groupIndex);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         bgl->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&bgl->header);
+        waffle_wgpu_obj_release_locked(&bgl->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return bgl;
 }
 
 void wgpuComputePipelineSetLabel(WGPUComputePipeline pipe, WGPUStringView label) {
     if (pipe == NULL) return;
     WaffleWgpuConnection *conn = pipe->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_compute_pipeline_set_label(&ctx, pipe->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_compute_pipeline_set_label(&ctx, pipe->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuComputePipelineAddRef(WGPUComputePipeline pipe) {
@@ -686,11 +923,16 @@ void wgpuComputePipelineRelease(WGPUComputePipeline pipe) {
 WGPUQuerySet wgpuDeviceCreateQuerySet(WGPUDevice device, WGPUQuerySetDescriptor const *descriptor) {
     if (device == NULL || descriptor == NULL) return NULL;
     WaffleWgpuConnection *conn = device->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
-    if (h.id == 0u) return NULL;
+    if (h.id == 0u) {
+        waffle_wgpu_conn_unlock(conn);
+        return NULL;
+    }
     struct WGPUQuerySetImpl *qs = (struct WGPUQuerySetImpl *)calloc(1u, sizeof(*qs));
     if (qs == NULL) {
         waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock(conn);
         return NULL;
     }
     waffle_wgpu_obj_init(&qs->header, conn, h, WAFFLE_GPU_OBJECT_QUERY_SET, 1u, NULL, NULL);
@@ -699,27 +941,33 @@ WGPUQuerySet wgpuDeviceCreateQuerySet(WGPUDevice device, WGPUQuerySetDescriptor 
     WaffleGpuWriter writer;
     if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(descriptor->label) + 128u, &writer) != 0) {
         qs->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&qs->header);
+        waffle_wgpu_obj_release_locked(&qs->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
     WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
     waffle_gpu_encode_call_device_create_query_set(&ctx, h, device->header.handle, descriptor);
     if (waffle_wgpu_pub_commit(conn, &writer, 0) != 0) {
         qs->header.wire_published = 0u;
-        waffle_wgpu_obj_release(&qs->header);
+        waffle_wgpu_obj_release_locked(&qs->header);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
     return qs;
 }
 
 void wgpuQuerySetDestroy(WGPUQuerySet querySet) {
     if (querySet == NULL) return;
     WaffleWgpuConnection *conn = querySet->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_query_set_destroy(&ctx, querySet->header.handle);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_query_set_destroy(&ctx, querySet->header.handle);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 WGPUQueryType wgpuQuerySetGetType(WGPUQuerySet querySet) {
@@ -733,11 +981,14 @@ uint32_t wgpuQuerySetGetCount(WGPUQuerySet querySet) {
 void wgpuQuerySetSetLabel(WGPUQuerySet querySet, WGPUStringView label) {
     if (querySet == NULL) return;
     WaffleWgpuConnection *conn = querySet->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_query_set_set_label(&ctx, querySet->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_query_set_set_label(&ctx, querySet->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuQuerySetAddRef(WGPUQuerySet querySet) {
@@ -751,11 +1002,14 @@ void wgpuQuerySetRelease(WGPUQuerySet querySet) {
 void wgpuCommandBufferSetLabel(WGPUCommandBuffer cb, WGPUStringView label) {
     if (cb == NULL) return;
     WaffleWgpuConnection *conn = cb->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_command_buffer_set_label(&ctx, cb->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_command_buffer_set_label(&ctx, cb->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuCommandBufferAddRef(WGPUCommandBuffer cb) {
@@ -769,11 +1023,14 @@ void wgpuCommandBufferRelease(WGPUCommandBuffer cb) {
 void wgpuRenderBundleSetLabel(WGPURenderBundle rb, WGPUStringView label) {
     if (rb == NULL) return;
     WaffleWgpuConnection *conn = rb->header.conn;
+    waffle_wgpu_conn_lock(conn);
     WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) != 0) return;
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_render_bundle_set_label(&ctx, rb->header.handle, label);
-    (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    if (waffle_wgpu_pub_begin(conn, waffle_wgpu_string_len(label) + 64u, &writer) == 0) {
+        WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+        waffle_gpu_encode_call_render_bundle_set_label(&ctx, rb->header.handle, label);
+        (void)waffle_wgpu_pub_commit(conn, &writer, 0);
+    }
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
 void wgpuRenderBundleAddRef(WGPURenderBundle rb) {

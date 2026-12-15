@@ -1,23 +1,21 @@
 import assert from "node:assert/strict"
-import {
-  completionBytes,
-  decodeCall,
-  outputStruct,
-  recordHeader,
-  wireArray,
-  wireBytes,
-  wireHandle,
-  wireNumber,
-  wireObject,
-  WireReader,
-  type DecodedCall,
-  type WireObject,
-} from "../../../node_modules/@waffle-os/runtime/browser/gpu/codec.ts"
-import {
-  gpuObjectKinds,
-  gpuStream,
-} from "../../../node_modules/@waffle-os/runtime/browser/gpu/generated/tables.ts"
 import type { MockGpuImports } from "./mock-wasi-runner.ts"
+import {
+  callByOpcode,
+  encodeCompletionBytes,
+  encodeMockAdapterInfoPayload,
+  encodeMockCompilationInfoPayload,
+  encodeMockFeatureListPayload,
+  encodeMockHasFeaturePayload,
+  encodeMockLimitsPayload,
+  gpuEnum,
+  OBJECT_KIND_BY_NUM,
+  readRecordHeader,
+  streamMetadata,
+  WireCursor,
+  type StreamCallSpec,
+  type WireHandle,
+} from "./wire-codec.ts"
 
 const WIRE_OP = {
   RELEASE: 0x1000,
@@ -26,23 +24,22 @@ const WIRE_OP = {
   BUFFER_UNMAP_WRITES: 0x1003,
 } as const
 
+/** Canonical WASI Preview1 negative errno return values. */
+export const WASI_ERRNO = {
+  EAGAIN: -6,
+  EBADF: -8,
+  EBUSY: -10,
+  EINVAL: -28,
+  EMFILE: -33,
+  ENOBUFS: -42,
+  EPIPE: -64,
+} as const
+
 const MOCK_LIMITS = {
   MAX_LOGICAL_BYTES: 16 * 1024 * 1024,
   MAX_WIRE_INFLIGHT: 64,
-  COMPLETION_CAP: 65536,
-  ERRNO_EBADF: -8,
-  ERRNO_EPIPE: -32,
-  ERRNO_ENOBUFS: -55,
+  WHOLE_MAP_SIZE: 0xffffffffffffffffn,
 } as const
-
-const OBJ_KIND_BY_NUM = new Map<number, string>(
-  Object.entries(gpuObjectKinds).map(([kind, num]) => [num, kind]),
-)
-
-interface WireHandle {
-  readonly id: number
-  readonly generation: number
-}
 
 interface HandleRecord {
   generation: number
@@ -52,10 +49,37 @@ interface HandleRecord {
 
 interface MockBuffer {
   readonly handle: WireHandle
+  readonly deviceKey: string
   readonly size: number
   readonly data: Uint8Array
   label: string
+  mappedForWrite: boolean
   pendingCancelToken: number | null
+}
+
+export interface RecordedTextureTile {
+  readonly originX: number
+  readonly originY: number
+  readonly originZ: number
+  readonly width: number
+  readonly height: number
+  readonly depth: number
+  readonly bytesPerRow: number
+  readonly rowsPerImage: number
+  readonly byteLength: number
+}
+
+export interface MockTextureRecord {
+  readonly handle: WireHandle
+  readonly width: number
+  readonly height: number
+  readonly depth: number
+  readonly format: number
+  readonly blockWidth: number
+  readonly blockHeight: number
+  readonly bytesPerBlock: number
+  readonly data: Uint8Array
+  readonly tiles: RecordedTextureTile[]
 }
 
 interface MockSurface {
@@ -72,6 +96,11 @@ interface MockPayloadSlot {
   consumed: boolean
 }
 
+interface ErrorScopeEntry {
+  errorType: "no_error" | "validation"
+  message: string
+}
+
 export interface MockGpuStats {
   openCount: number
   closeCount: number
@@ -82,6 +111,7 @@ export interface MockGpuStats {
   zeroPayloadHandleCalls: number
   mapAsyncCalls: number
   unmapWritesCalls: number
+  unmapWritesByDevice: Map<string, number>
   writeBufferCalls: number
   maxWriteBufferChunk: number
   writeTextureCalls: number
@@ -93,57 +123,30 @@ export interface MockGpuStats {
   surfaceAcquiresBySurfaceId: Map<number, number>
   surfacePresentsBySurfaceId: Map<number, number>
   unusableSurfaceTextureReleases: number
+  textures: MockTextureRecord[]
+}
+
+export interface AppendFaultRule {
+  readonly callName: string
+  readonly errno: number
 }
 
 function handleKey(h: WireHandle): string {
   return `${h.id}:${h.generation}`
 }
 
-const ENUMS_TABLE: Readonly<Record<string, Readonly<Record<string, number>>>> = gpuStream.enums
-
-function wireString(value: unknown): string {
-  return typeof value === "string" ? value : ""
-}
-
-function enumVal(enumName: string, entryName: string): number {
-  const table = ENUMS_TABLE[enumName]
-  assert.ok(table, `Missing enum ${enumName}`)
-  const value = table[entryName]
-  assert.ok(value !== undefined, `Missing enum ${enumName}.${entryName}`)
-  return value
-}
-
-function defaultMockLimits(): WireObject {
-  const out: WireObject = { next_in_chain: [] }
-  const layout = gpuStream.structs.limits
-  assert.ok(layout, "Missing limits layout")
-  for (const field of layout.fields) {
-    if (field.name === "next_in_chain") continue
-    if (field.type === "uint64") {
-      out[field.name] = BigInt(1024 * 1024 * 1024)
-    } else if (field.name === "max_texture_dimension_2D") {
-      out[field.name] = 8192
-    } else {
-      out[field.name] = 256
-    }
+function textureBlockDims(format: number): { bw: number; bh: number; bpb: number } {
+  const bc3 = gpuEnum("enum.texture_format", "BC3_RGBA_unorm")
+  const bc3Srgb = gpuEnum("enum.texture_format", "BC3_RGBA_unorm_srgb")
+  const bc1 = gpuEnum("enum.texture_format", "BC1_RGBA_unorm")
+  const bc7 = gpuEnum("enum.texture_format", "BC7_RGBA_unorm")
+  if (format === bc3 || format === bc3Srgb || format === bc7) {
+    return { bw: 4, bh: 4, bpb: 16 }
   }
-  return out
-}
-
-function mockAdapterInfo(): WireObject {
-  return {
-    next_in_chain: [],
-    vendor: "waffle-mock",
-    architecture: "mock-gpu",
-    device: "mock-adapter",
-    description: "Deterministic Mock WebGPU Service",
-    backend_type: enumVal("enum.backend_type", "WebGPU"),
-    adapter_type: enumVal("enum.adapter_type", "unknown"),
-    vendor_ID: 0,
-    device_ID: 0,
-    subgroup_min_size: 4,
-    subgroup_max_size: 32,
+  if (format === bc1) {
+    return { bw: 4, bh: 4, bpb: 8 }
   }
+  return { bw: 1, bh: 1, bpb: 4 }
 }
 
 export class MockGpuService {
@@ -157,6 +160,7 @@ export class MockGpuService {
     zeroPayloadHandleCalls: 0,
     mapAsyncCalls: 0,
     unmapWritesCalls: 0,
+    unmapWritesByDevice: new Map(),
     writeBufferCalls: 0,
     maxWriteBufferChunk: 0,
     writeTextureCalls: 0,
@@ -168,6 +172,7 @@ export class MockGpuService {
     surfaceAcquiresBySurfaceId: new Map(),
     surfacePresentsBySurfaceId: new Map(),
     unusableSurfaceTextureReleases: 0,
+    textures: [],
   }
 
   #memory: WebAssembly.Memory | null = null
@@ -177,15 +182,22 @@ export class MockGpuService {
   #inflightTokens = new Set<number>()
   #handles = new Map<number, HandleRecord>()
   #buffers = new Map<string, MockBuffer>()
+  #textures = new Map<string, MockTextureRecord>()
   #surfaces = new Map<string, MockSurface>()
   #unusableSurfaceTexKeys = new Set<string>()
   #shaderLabels = new Map<string, string>()
+  #deviceScopes = new Map<string, ErrorScopeEntry[]>()
   #replies: Array<{ readonly token: number; readonly bytes: Uint8Array }> = []
+  #heldBatchReplies: Array<{ readonly token: number; readonly bytes: Uint8Array }> = []
+  #holdingBatch = false
   #payloads: MockPayloadSlot[] = []
   #nextPayloadGen = 1
   #holdNextWorkAndClose = false
+  #appendFault: AppendFaultRule | null = null
+  #failNextCompletionsEnobufs = false
 
-  constructor() {
+  constructor(options?: { readonly appendFault?: AppendFaultRule }) {
+    this.#appendFault = options?.appendFault ?? null
     this.#resetConnectionState()
   }
 
@@ -196,10 +208,14 @@ export class MockGpuService {
     this.#handles.clear()
     this.#handles.set(1, { generation: 1, kind: "instance", live: true })
     this.#buffers.clear()
+    this.#textures.clear()
     this.#surfaces.clear()
     this.#unusableSurfaceTexKeys.clear()
     this.#shaderLabels.clear()
+    this.#deviceScopes.clear()
     this.#replies.length = 0
+    this.#heldBatchReplies.length = 0
+    this.#holdingBatch = false
     this.#payloads.length = 0
     this.#holdNextWorkAndClose = false
   }
@@ -261,9 +277,26 @@ export class MockGpuService {
     )
   }
 
-  #pushReply(name: string, token: number, status: number, value: WireObject): void {
-    const bytes = completionBytes(name, token, status, value, MOCK_LIMITS.COMPLETION_CAP)
+  #pushReply(
+    name: string,
+    token: number,
+    status: number,
+    values: Readonly<Record<string, number | WireHandle | string | null>>,
+  ): void {
+    const bytes = encodeCompletionBytes(name, token, status, values)
+    if (this.#holdingBatch) {
+      this.#heldBatchReplies.push({ token, bytes })
+      return
+    }
     this.#replies.push({ token, bytes })
+  }
+
+  #flushHeldBatch(): void {
+    this.#holdingBatch = false
+    for (const item of this.#heldBatchReplies) {
+      this.#replies.push(item)
+    }
+    this.#heldBatchReplies.length = 0
   }
 
   #allocPayload(bytes: Uint8Array): WireHandle {
@@ -314,16 +347,38 @@ export class MockGpuService {
     }
     this.#buffers.delete(key)
     this.#surfaces.delete(key)
+    this.#textures.delete(key)
+  }
+
+  #shouldFailAppend(raw: Uint8Array): number | null {
+    if (!this.#appendFault) return null
+    let offset = 0
+    while (offset < raw.byteLength) {
+      const hdr = readRecordHeader(raw, offset)
+      if (hdr.opcode < WIRE_OP.RELEASE) {
+        const spec = callByOpcode(hdr.opcode)
+        if (spec.name === this.#appendFault.callName) {
+          const errno = this.#appendFault.errno
+          this.#appendFault = null
+          this.#closed = true
+          return errno
+        }
+      }
+      offset += hdr.length
+    }
+    return null
   }
 
   #append(connId: number, ptr: number, len: number): number {
-    if (connId !== this.#connId || this.#closed) return MOCK_LIMITS.ERRNO_EPIPE
+    if (connId !== this.#connId || this.#closed) return WASI_ERRNO.EPIPE
     assert.ok(len <= MOCK_LIMITS.MAX_LOGICAL_BYTES, `Logical append exceeds 16 MiB: ${len}`)
     this.stats.appendCalls += 1
     const raw = this.#memU8().slice(ptr, ptr + len)
+    const injectedErrno = this.#shouldFailAppend(raw)
+    if (injectedErrno !== null) return injectedErrno
     let offset = 0
     while (offset < raw.byteLength) {
-      const hdr = recordHeader(raw, offset)
+      const hdr = readRecordHeader(raw, offset)
       const slice = raw.subarray(offset, offset + hdr.length)
       this.#dispatchRecord(hdr.opcode, slice)
       offset += hdr.length
@@ -333,13 +388,13 @@ export class MockGpuService {
 
   #dispatchRecord(opcode: number, bytes: Uint8Array): void {
     if (opcode === WIRE_OP.RELEASE) {
-      const layout = gpuStream.records.find((entry) => entry.opcode === WIRE_OP.RELEASE)!
-      const reader = new WireReader(bytes, 8)
-      const fields = reader.fields(layout.fields)
-      reader.finish()
-      const kind = OBJ_KIND_BY_NUM.get(wireNumber(fields.object_kind))
-      assert.ok(kind, "Unknown release object_kind")
-      this.#releaseHandle(wireHandle(fields.object), kind)
+      const cursor = new WireCursor(bytes, 8)
+      const kindNum = cursor.u32()
+      const handle = cursor.handle()!
+      cursor.finish()
+      const kind = OBJECT_KIND_BY_NUM.get(kindNum)
+      assert.ok(kind, `Unknown release object_kind ${kindNum}`)
+      this.#releaseHandle(handle, kind)
       return
     }
     if (opcode === WIRE_OP.ENCODE || opcode === WIRE_OP.RENDER_BUNDLE) {
@@ -350,95 +405,165 @@ export class MockGpuService {
       this.#handleUnmapWrites(bytes)
       return
     }
-    const call = decodeCall(bytes)
-    this.#handleTopCall(call)
+    this.#handleTopCall(callByOpcode(opcode), bytes)
   }
 
   #handleEncodeBlob(opcode: number, bytes: Uint8Array): void {
-    const layout = gpuStream.records.find((entry) => entry.opcode === opcode)!
-    const reader = new WireReader(bytes, 8)
-    const fields = reader.fields(layout.fields)
-    reader.finish()
-    const encHandle = wireHandle(fields.encoder)
-    const cmdBytes = fields.commands
-    assert.ok(cmdBytes instanceof Uint8Array, "Missing encode command bytes")
+    const cursor = new WireCursor(bytes, 8)
+    const encHandle = cursor.handle()!
+    const cmdBytes = cursor.bytes()
+    cursor.finish()
     this.stats.encodeCalls += 1
     this.stats.eventOrder.push(`encode:${encHandle.id}:${encHandle.generation}`)
 
     let pos = 0
+    let activePassKind: string | null = null
+    let finished = false
+    const isCommandEncoder = opcode === WIRE_OP.ENCODE
     while (pos < cmdBytes.byteLength) {
-      const hdr = recordHeader(cmdBytes, pos)
-      const call = decodeCall(cmdBytes.subarray(pos, pos + hdr.length))
-      if (call.layout.result.kind === "handle") {
-        const res = wireHandle(call.fields.result)
-        this.#reserveHandle(res, call.layout.result.object)
-        this.stats.eventOrder.push(`nested:${call.layout.name}:${res.id}:${res.generation}`)
+      const hdr = readRecordHeader(cmdBytes, pos)
+      const spec = callByOpcode(hdr.opcode)
+      assert.ok(!finished, `Nested command ${spec.name} after encoder finish`)
+      if (isCommandEncoder) {
+        const expectedContext = activePassKind ? "pass" : "encoder"
+        const expectedReceiver = activePassKind ?? "command_encoder"
+        assert.equal(
+          spec.context,
+          expectedContext,
+          `Invalid encoder/pass nesting: ${spec.name} in ${expectedContext}`,
+        )
+        assert.equal(spec.receiver, expectedReceiver, `Wrong pass receiver for ${spec.name}`)
       }
+      if (spec.result.kind === "handle") {
+        const inner = new WireCursor(cmdBytes.subarray(pos, pos + hdr.length), 8)
+        const res = inner.handle()!
+        this.#reserveHandle(res, spec.result.object)
+        this.stats.eventOrder.push(`nested:${spec.name}:${res.id}:${res.generation}`)
+      }
+      if (spec.name === "command_encoder.begin_render_pass") activePassKind = "render_pass_encoder"
+      else if (spec.name === "command_encoder.begin_compute_pass")
+        activePassKind = "compute_pass_encoder"
+      else if (spec.name === "render_pass_encoder.end" || spec.name === "compute_pass_encoder.end")
+        activePassKind = null
+      else if (
+        spec.name === "command_encoder.finish" ||
+        spec.name === "render_bundle_encoder.finish"
+      )
+        finished = true
       pos += hdr.length
     }
+    assert.equal(activePassKind, null, "Unclosed pass in 0x1001 encode blob")
   }
 
   #handleUnmapWrites(bytes: Uint8Array): void {
-    const layout = gpuStream.records.find((entry) => entry.opcode === WIRE_OP.BUFFER_UNMAP_WRITES)!
-    const reader = new WireReader(bytes, 8)
-    const fields = reader.fields(layout.fields)
-    reader.finish()
-    const h = wireHandle(fields.buffer)
+    const cursor = new WireCursor(bytes, 8)
+    const h = cursor.handle()!
+    const count = cursor.u32()
     const buf = this.#buffers.get(handleKey(h))
     assert.ok(buf, "Unknown buffer for 0x1003 unmap writes")
-    for (const entry of wireArray(fields.ranges)) {
-      const obj = wireObject(entry)
-      const off = Number(obj.offset as bigint)
-      const data = wireBytes(obj.data)
+    assert.ok(
+      buf.mappedForWrite,
+      `Protocol error: 0x1003 unmap writes sent for non-mapped/destroyed-device buffer (${h.id},${h.generation})`,
+    )
+    for (let i = 0; i < count; i += 1) {
+      const off = Number(cursor.u64())
+      const data = cursor.bytes()
       buf.data.set(data, off)
+      cursor.align(4)
     }
+    buf.mappedForWrite = false
     this.stats.unmapWritesCalls += 1
+    const prev = this.stats.unmapWritesByDevice.get(buf.deviceKey) ?? 0
+    this.stats.unmapWritesByDevice.set(buf.deviceKey, prev + 1)
   }
 
-  #handleTopCall(call: DecodedCall): void {
-    const { layout, fields } = call
-    const result = layout.result.kind === "handle" ? wireHandle(fields.result) : null
-    if (result && layout.result.kind === "handle") {
-      this.#reserveHandle(result, layout.result.object)
+  #handleTopCall(spec: StreamCallSpec, bytes: Uint8Array): void {
+    const cursor = new WireCursor(bytes, 8)
+    const result = spec.result.kind === "handle" ? cursor.handle()! : null
+    if (result && spec.result.kind === "handle") {
+      this.#reserveHandle(result, spec.result.object)
     }
-    if (layout.token) {
-      this.#admitToken(wireNumber(fields.token))
+    const token = spec.token ? cursor.token() : 0
+    if (token !== 0) {
+      this.#admitToken(token)
     }
-    if (this.#handleAsyncOrLifecycleCall(call, result)) return
-    if (this.#handleSurfaceCall(call, result)) return
-    if (this.#handleQueryCall(call)) return
-    this.#handleResourceCall(call, result)
+    const receiver = cursor.handle()!
+
+    if (this.#handleAsyncOrLifecycleCall(spec, result, token, receiver, cursor)) return
+    if (this.#handleSurfaceCall(spec, result, token, receiver, cursor)) return
+    if (this.#handleQueryCall(spec, token)) return
+    this.#handleResourceCall(spec, result, token, receiver, cursor)
   }
 
-  #handleAsyncOrLifecycleCall(call: DecodedCall, result: WireHandle | null): boolean {
-    const { layout, fields } = call
-    const name = layout.name
+  #recordScopeValidationError(deviceKey: string, message: string): void {
+    const stack = this.#deviceScopes.get(deviceKey)
+    if (!stack || stack.length === 0) return
+    const top = stack[stack.length - 1]!
+    if (top.errorType === "no_error") {
+      top.errorType = "validation"
+      top.message = message
+    }
+  }
+
+  #handleAsyncOrLifecycleCall(
+    spec: StreamCallSpec,
+    result: WireHandle | null,
+    token: number,
+    receiver: WireHandle,
+    cursor: WireCursor,
+  ): boolean {
+    const name = spec.name
     if (name === "instance.request_adapter") {
-      this.#pushReply("adapter", wireNumber(fields.token), 0, {
-        status: enumVal("enum.request_adapter_status", "success"),
-        adapter: { ...result! },
+      this.#pushReply("adapter", token, 0, {
+        status: gpuEnum("enum.request_adapter_status", "success"),
+        adapter: result!,
         message: "",
       })
       return true
     }
     if (name === "adapter.request_device") {
-      this.#pushReply("device", wireNumber(fields.token), 0, {
-        status: enumVal("enum.request_device_status", "success"),
-        device: { ...result! },
+      const hasDesc = cursor.u32() === 1
+      let label = ""
+      if (hasDesc) {
+        assert.equal(cursor.u32(), 0) /* nextInChain */
+        label = cursor.string(false) ?? ""
+      }
+      if (label === "FAIL_DEVICE_CREATION") {
+        this.#pushReply("device", token, WASI_ERRNO.EINVAL, {
+          status: gpuEnum("enum.request_device_status", "error"),
+          device: result!,
+          message: "mock device creation failed",
+        })
+        return true
+      }
+      this.#deviceScopes.set(handleKey(result!), [])
+      this.#pushReply("device", token, 0, {
+        status: gpuEnum("enum.request_device_status", "success"),
+        device: result!,
         message: "",
       })
       return true
     }
+    if (name === "device.push_error_scope") {
+      const key = handleKey(receiver)
+      const stack = this.#deviceScopes.get(key) ?? []
+      stack.push({ errorType: "no_error", message: "" })
+      this.#deviceScopes.set(key, stack)
+      return true
+    }
     if (name === "device.pop_error_scope") {
-      this.#pushReply("error-scope", wireNumber(fields.token), 0, {
-        status: enumVal("enum.pop_error_scope_status", "success"),
-        type: enumVal("enum.error_type", "validation"),
-        message: "mock validation error",
+      const stack = this.#deviceScopes.get(handleKey(receiver))
+      const entry = stack?.pop()
+      const errType = entry ? entry.errorType : "validation"
+      const message = entry ? entry.message : "mock validation error"
+      this.#pushReply("error-scope", token, 0, {
+        status: gpuEnum("enum.pop_error_scope_status", "success"),
+        type: gpuEnum("enum.error_type", errType),
+        message,
       })
       return true
     }
     if (name === "queue.on_submitted_work_done") {
-      const token = wireNumber(fields.token)
       if (this.#holdNextWorkAndClose) {
         this.#holdNextWorkAndClose = false
         this.#pushReply("closed", 0, 0, { reason: 1 })
@@ -446,49 +571,67 @@ export class MockGpuService {
         return true
       }
       this.#pushReply("queue-work-result", token, 0, {
-        status: enumVal("enum.queue_work_done_status", "success"),
+        status: gpuEnum("enum.queue_work_done_status", "success"),
         message: "",
       })
       return true
     }
     if (name === "device.destroy") {
-      const devHandle = wireHandle(fields.receiver)
+      const devKey = handleKey(receiver)
+      for (const buf of this.#buffers.values()) {
+        if (buf.deviceKey === devKey) {
+          buf.mappedForWrite = false
+        }
+      }
       this.#pushReply("device-lost", 0, 0, {
-        device: { ...devHandle },
-        reason: enumVal("enum.device_lost_reason", "destroyed"),
+        device: receiver,
+        reason: gpuEnum("enum.device_lost_reason", "destroyed"),
         message: "device destroyed",
       })
       this.#pushReply("uncaptured-error", 0, 0, {
-        device: { ...devHandle },
-        type: enumVal("enum.error_type", "validation"),
+        device: receiver,
+        type: gpuEnum("enum.error_type", "validation"),
         message: "post-loss must be suppressed",
       })
       return true
     }
     if (name === "device.set_label") {
-      const devHandle = wireHandle(fields.receiver)
-      const label = wireString(fields.label)
+      const label = cursor.string(false) ?? ""
       if (label === "EMIT_UNCAPTURED_ERROR") {
         this.#pushReply("uncaptured-error", 0, 0, {
-          device: { ...devHandle },
-          type: enumVal("enum.error_type", "validation"),
+          device: receiver,
+          type: gpuEnum("enum.error_type", "validation"),
           message: "mock uncaptured error",
         })
       } else if (label === "HOLD_NEXT_WORK_AND_CLOSE") {
         this.#holdNextWorkAndClose = true
+      } else if (label === "RECORD_SCOPE_VALIDATION_ERROR") {
+        this.#recordScopeValidationError(handleKey(receiver), "mock validation error")
+      } else if (label === "HOLD_BATCH_START") {
+        this.#holdingBatch = true
+      } else if (label === "HOLD_BATCH_FLUSH") {
+        this.#flushHeldBatch()
+      } else if (label === "INJECT_ENOBUFS_ONCE") {
+        this.#failNextCompletionsEnobufs = true
       }
       return true
     }
     return false
   }
 
-  #handleSurfaceCall(call: DecodedCall, result: WireHandle | null): boolean {
-    const { layout, fields } = call
-    if (layout.name === "instance.create_surface") {
-      const desc = wireObject(fields.descriptor)
-      const chain = wireArray(desc.next_in_chain)
-      const first = wireObject(wireObject(chain[0]).value)
-      const surfaceId = wireNumber(first.surface_id)
+  #handleSurfaceCall(
+    spec: StreamCallSpec,
+    result: WireHandle | null,
+    token: number,
+    receiver: WireHandle,
+    cursor: WireCursor,
+  ): boolean {
+    if (spec.name === "instance.create_surface") {
+      const chainCount = cursor.u32()
+      assert.equal(chainCount, 1, "Expected waffle surface chain")
+      const sType = cursor.u32()
+      assert.equal(sType, 4096, "Expected surface_source_waffle sType 4096")
+      const surfaceId = cursor.u32()
       this.#surfaces.set(handleKey(result!), {
         handle: result!,
         surfaceId,
@@ -497,112 +640,155 @@ export class MockGpuService {
       })
       return true
     }
-    if (layout.name === "surface.configure") {
-      const surf = this.#surfaces.get(handleKey(wireHandle(fields.receiver)))
+    if (spec.name === "surface.configure") {
+      const surf = this.#surfaces.get(handleKey(receiver))
       assert.ok(surf, "Unknown surface in configure")
       surf.hasCredit = true
       return true
     }
-    if (layout.name === "surface.set_label") {
-      const surf = this.#surfaces.get(handleKey(wireHandle(fields.receiver)))
-      if (surf && fields.label === "GRANT_FRAME_CREDIT") {
+    if (spec.name === "surface.set_label") {
+      const surf = this.#surfaces.get(handleKey(receiver))
+      const label = cursor.string(false) ?? ""
+      if (surf && label === "GRANT_FRAME_CREDIT") {
         surf.hasCredit = true
-        this.#pushReply("frame-credit", 0, 0, { surface: { ...surf.handle } })
+        this.#pushReply("frame-credit", 0, 0, { surface: surf.handle })
       }
       return true
     }
-    if (layout.name === "surface.get_current_texture") {
-      const surf = this.#surfaces.get(handleKey(wireHandle(fields.receiver)))
+    if (spec.name === "surface.get_current_texture") {
+      const surf = this.#surfaces.get(handleKey(receiver))
       assert.ok(surf, "Unknown surface in acquire")
       const prevCount = this.stats.surfaceAcquiresBySurfaceId.get(surf.surfaceId) ?? 0
       this.stats.surfaceAcquiresBySurfaceId.set(surf.surfaceId, prevCount + 1)
       if (!surf.hasCredit) {
         this.#unusableSurfaceTexKeys.add(handleKey(result!))
-        this.#pushReply("surface-texture", wireNumber(fields.token), 0, {
-          texture: { ...result! },
-          status: enumVal("enum.surface_get_current_texture_status", "timeout"),
+        this.#pushReply("surface-texture", token, 0, {
+          texture: result!,
+          status: gpuEnum("enum.surface_get_current_texture_status", "timeout"),
         })
         return true
       }
-      this.#pushReply("surface-texture", wireNumber(fields.token), 0, {
-        texture: { ...result! },
-        status: enumVal("enum.surface_get_current_texture_status", "success_optimal"),
+      this.#pushReply("surface-texture", token, 0, {
+        texture: result!,
+        status: gpuEnum("enum.surface_get_current_texture_status", "success_optimal"),
       })
       return true
     }
-    if (layout.name === "surface.present") {
-      const surf = this.#surfaces.get(handleKey(wireHandle(fields.receiver)))
+    if (spec.name === "surface.present") {
+      const surf = this.#surfaces.get(handleKey(receiver))
       assert.ok(surf, "Unknown surface in present")
       surf.presentCount += 1
       this.stats.surfacePresentsBySurfaceId.set(surf.surfaceId, surf.presentCount)
       if (surf.surfaceId === 101) {
         surf.hasCredit = false
       }
-      this.#pushReply("present", wireNumber(fields.token), 0, {
-        status: enumVal("enum.status", "success"),
-        ticket: 0,
+      const ticket = surf.surfaceId >= 200 ? surf.presentCount : 0
+      this.#pushReply("present", token, 0, {
+        status: gpuEnum("enum.status", "success"),
+        ticket,
       })
       return true
     }
     return false
   }
 
-  #handleQueryCall(call: DecodedCall): boolean {
-    const { layout, fields } = call
-    if (layout.lowering.kind !== "query" || !layout.output) return false
-    const token = wireNumber(fields.token)
-    const value: WireObject = {}
-    if (layout.cReturn === "enum.status") {
-      value.returned = enumVal("enum.status", "success")
-    }
-    const adapter = layout.lowering.adapter
-    if (adapter === "limits") {
-      value.limits = defaultMockLimits()
-    } else if (adapter === "info") {
-      const outField = layout.output.fields.find((f) => f.type === "struct.adapter_info")!
-      value[outField.name] = mockAdapterInfo()
-    } else if (adapter === "has-feature" || adapter === "has-wgsl-feature") {
-      value.returned = true
+  #handleQueryCall(spec: StreamCallSpec, token: number): boolean {
+    if (spec.lowering.kind !== "query") return false
+    const cOutput = streamMetadata.cOutput[spec.name]
+    assert.ok(cOutput, `Missing cOutput for query ${spec.name}`)
+    let bytes: Uint8Array
+    if (spec.lowering.adapter === "limits") {
+      bytes = encodeMockLimitsPayload()
+    } else if (spec.lowering.adapter === "info") {
+      bytes = encodeMockAdapterInfoPayload()
+    } else if (
+      spec.lowering.adapter === "has-feature" ||
+      spec.lowering.adapter === "has-wgsl-feature"
+    ) {
+      bytes = encodeMockHasFeaturePayload(true)
     } else {
-      value.features = { features: [] }
+      bytes = encodeMockFeatureListPayload([])
     }
-    const len = outputStruct(layout.output.payload, value)
-    const buf = new Uint8Array(len)
-    outputStruct(layout.output.payload, value, buf)
-    const payload = this.#allocPayload(buf)
+    const payload = this.#allocPayload(bytes)
     this.#pushReply("query-result", token, 0, {
-      opcode: layout.opcode,
-      payload: { ...payload },
-      length: len,
+      opcode: spec.opcode,
+      payload,
+      length: bytes.byteLength,
     })
     return true
   }
 
-  #handleResourceCall(call: DecodedCall, result: WireHandle | null): void {
-    const { layout, fields } = call
-    const name = layout.name
+  #handleResourceCall(
+    spec: StreamCallSpec,
+    result: WireHandle | null,
+    token: number,
+    receiver: WireHandle,
+    cursor: WireCursor,
+  ): void {
+    const name = spec.name
     if (name === "device.create_buffer") {
-      const desc = wireObject(fields.descriptor)
-      const size = Number(desc.size as bigint)
+      assert.equal(cursor.u32(), 0) /* nextInChain */
+      const label = cursor.string(false) ?? ""
+      cursor.u64() /* usage */
+      const size = Number(cursor.u64())
+      const mappedAtCreation = cursor.bool()
+      const allocBytes = size <= MOCK_LIMITS.MAX_LOGICAL_BYTES ? size : 0
       this.#buffers.set(handleKey(result!), {
         handle: result!,
+        deviceKey: handleKey(receiver),
         size,
-        data: new Uint8Array(size),
-        label: wireString(desc.label),
+        data: new Uint8Array(allocBytes),
+        label,
+        mappedForWrite: mappedAtCreation,
         pendingCancelToken: null,
       })
       return
     }
+    if (name === "device.create_texture") {
+      this.#handleCreateTexture(result!, cursor)
+      return
+    }
+    if (name === "device.create_compute_pipeline") {
+      assert.equal(cursor.u32(), 0) /* nextInChain */
+      cursor.string(false) /* label */
+      cursor.handle(true) /* layout */
+      assert.equal(cursor.u32(), 0) /* compute.nextInChain */
+      cursor.handle(false) /* compute.module */
+      const entryPoint = cursor.string(true) ?? ""
+      if (entryPoint === "INVALID_ENTRY_POINT") {
+        this.#recordScopeValidationError(
+          handleKey(receiver),
+          `Invalid compute entry point: ${entryPoint}`,
+        )
+      }
+      return
+    }
+    if (name === "device.create_render_pipeline") {
+      assert.equal(cursor.u32(), 0) /* nextInChain */
+      cursor.string(false) /* label */
+      cursor.handle(true) /* layout */
+      assert.equal(cursor.u32(), 0) /* vertex.nextInChain */
+      cursor.handle(false) /* vertex.module */
+      const entryPoint = cursor.string(true) ?? ""
+      if (entryPoint === "INVALID_ENTRY_POINT") {
+        this.#recordScopeValidationError(
+          handleKey(receiver),
+          `Invalid vertex entry point: ${entryPoint}`,
+        )
+      }
+      return
+    }
     if (name === "buffer.set_label") {
-      const buf = this.#buffers.get(handleKey(wireHandle(fields.receiver)))
-      if (buf) buf.label = wireString(fields.label)
+      const buf = this.#buffers.get(handleKey(receiver))
+      if (buf) buf.label = cursor.string(false) ?? ""
       return
     }
     if (name === "queue.write_buffer") {
-      const buf = this.#buffers.get(handleKey(wireHandle(fields.buffer)))
+      const bufHandle = cursor.handle()!
+      const buf = this.#buffers.get(handleKey(bufHandle))
       assert.ok(buf, "Unknown buffer in writeBuffer")
-      const offset = Number(fields.buffer_offset as bigint)
-      const data = wireBytes(fields.data)
+      const offset = Number(cursor.u64())
+      const data = cursor.bytes()
       this.stats.writeBufferCalls += 1
       if (data.byteLength > this.stats.maxWriteBufferChunk) {
         this.stats.maxWriteBufferChunk = data.byteLength
@@ -611,91 +797,171 @@ export class MockGpuService {
       return
     }
     if (name === "queue.write_texture") {
-      const data = wireBytes(fields.data)
-      this.stats.writeTextureCalls += 1
-      if (data.byteLength > this.stats.maxWriteTextureChunk) {
-        this.stats.maxWriteTextureChunk = data.byteLength
-      }
+      this.#handleWriteTexture(cursor)
       return
     }
     if (name === "buffer.map_async") {
-      this.#handleMapAsync(fields)
+      this.#handleMapAsync(token, receiver, cursor)
       return
     }
     if (name === "buffer.unmap") {
-      const buf = this.#buffers.get(handleKey(wireHandle(fields.receiver)))
-      if (buf && buf.pendingCancelToken !== null) {
-        const tok = buf.pendingCancelToken
-        buf.pendingCancelToken = null
-        this.#pushReply("map-result", tok, 0, {
-          status: enumVal("enum.map_async_status", "aborted"),
-          message: "canceled before complete",
-          payload: null,
-          length: 0,
-        })
+      const buf = this.#buffers.get(handleKey(receiver))
+      if (buf) {
+        buf.mappedForWrite = false
+        if (buf.pendingCancelToken !== null) {
+          const tok = buf.pendingCancelToken
+          buf.pendingCancelToken = null
+          this.#pushReply("map-result", tok, 0, {
+            status: gpuEnum("enum.map_async_status", "aborted"),
+            message: "canceled before complete",
+            payload: null,
+            length: 0,
+          })
+        }
       }
       return
     }
     if (name === "device.create_shader_module") {
-      const desc = wireObject(fields.descriptor)
-      const chain = wireArray(desc.next_in_chain)
-      const wgsl = chain.length > 0 ? wireString(wireObject(wireObject(chain[0]).value).code) : ""
+      const chainCount = cursor.u32()
+      let wgsl = ""
+      if (chainCount === 1) {
+        const sType = cursor.u32()
+        assert.equal(sType, 2, "Expected ShaderSourceWGSL sType 2")
+        wgsl = cursor.string(false) ?? ""
+      }
       this.#shaderLabels.set(handleKey(result!), wgsl)
       return
     }
     if (name === "shader_module.get_compilation_info") {
-      this.#handleCompilationInfo(fields)
+      this.#handleCompilationInfo(token, receiver)
     }
   }
 
-  #handleMapAsync(fields: WireObject): void {
-    const buf = this.#buffers.get(handleKey(wireHandle(fields.receiver)))
+  #handleCreateTexture(result: WireHandle, cursor: WireCursor): void {
+    assert.equal(cursor.u32(), 0) /* nextInChain */
+    cursor.string(false) /* label */
+    cursor.u64() /* usage */
+    cursor.u32() /* dimension */
+    const width = cursor.u32()
+    const height = cursor.u32()
+    const depth = cursor.u32()
+    const format = cursor.u32()
+    const dims = textureBlockDims(format)
+    const blocksX = Math.ceil(width / dims.bw)
+    const blocksY = Math.ceil(height / dims.bh)
+    const totalBytes = blocksX * blocksY * depth * dims.bpb
+    const record: MockTextureRecord = {
+      handle: result,
+      width,
+      height,
+      depth,
+      format,
+      blockWidth: dims.bw,
+      blockHeight: dims.bh,
+      bytesPerBlock: dims.bpb,
+      data: new Uint8Array(totalBytes),
+      tiles: [],
+    }
+    this.#textures.set(handleKey(result), record)
+    this.stats.textures.push(record)
+  }
+
+  #handleWriteTexture(cursor: WireCursor): void {
+    const texHandle = cursor.handle()!
+    cursor.u32() /* mipLevel */
+    const originX = cursor.u32()
+    const originY = cursor.u32()
+    const originZ = cursor.u32()
+    cursor.u32() /* aspect */
+    const data = cursor.bytes()
+    cursor.align(4)
+    const layoutOffset = Number(cursor.u64())
+    const bytesPerRow = cursor.u32()
+    const rowsPerImage = cursor.u32()
+    const width = cursor.u32()
+    const height = cursor.u32()
+    const depth = cursor.u32()
+
+    this.stats.writeTextureCalls += 1
+    if (data.byteLength > this.stats.maxWriteTextureChunk) {
+      this.stats.maxWriteTextureChunk = data.byteLength
+    }
+
+    const tex = this.#textures.get(handleKey(texHandle))
+    if (!tex) return
+    tex.tiles.push({
+      originX,
+      originY,
+      originZ,
+      width,
+      height,
+      depth,
+      bytesPerRow,
+      rowsPerImage,
+      byteLength: data.byteLength,
+    })
+
+    const dstBlocksX = Math.ceil(tex.width / tex.blockWidth)
+    const dstBlocksY = Math.ceil(tex.height / tex.blockHeight)
+    const dstRowBytes = dstBlocksX * tex.bytesPerBlock
+    const dstLayerBytes = dstRowBytes * dstBlocksY
+    const copyBlocksX = Math.ceil(width / tex.blockWidth)
+    const copyBlocksY = Math.ceil(height / tex.blockHeight)
+    const copyRowBytes = copyBlocksX * tex.bytesPerBlock
+    const srcBpr = bytesPerRow === 0 || bytesPerRow === 0xffffffff ? copyRowBytes : bytesPerRow
+    const srcRpi = rowsPerImage === 0 || rowsPerImage === 0xffffffff ? copyBlocksY : rowsPerImage
+
+    for (let z = 0; z < depth; z += 1) {
+      for (let by = 0; by < copyBlocksY; by += 1) {
+        const srcOff = layoutOffset + (z * srcRpi + by) * srcBpr
+        if (srcOff >= data.byteLength) continue
+        const avail = Math.min(copyRowBytes, data.byteLength - srcOff)
+        const dstBlockY = originY / tex.blockHeight + by
+        const dstBlockX = originX / tex.blockWidth
+        const dstOff =
+          (originZ + z) * dstLayerBytes + dstBlockY * dstRowBytes + dstBlockX * tex.bytesPerBlock
+        if (dstOff + avail <= tex.data.byteLength) {
+          tex.data.set(data.subarray(srcOff, srcOff + avail), dstOff)
+        }
+      }
+    }
+  }
+
+  #handleMapAsync(token: number, receiver: WireHandle, cursor: WireCursor): void {
+    const buf = this.#buffers.get(handleKey(receiver))
     assert.ok(buf, "Unknown buffer in map_async")
-    const token = wireNumber(fields.token)
-    const offset = Number(fields.offset as bigint)
-    const rawSize = fields.size as bigint
-    const size = rawSize === 0xffffffffffffffffn ? buf.size - offset : Number(rawSize)
+    const mode = Number(cursor.u64())
+    const offset = Number(cursor.u64())
+    const rawSize = cursor.u64()
+    const size = rawSize === MOCK_LIMITS.WHOLE_MAP_SIZE ? buf.size - offset : Number(rawSize)
     this.stats.mapAsyncCalls += 1
     if (buf.label === "CANCEL_BEFORE_COMPLETE") {
       buf.pendingCancelToken = token
       return
     }
+    if (mode === 2) {
+      buf.mappedForWrite = true
+    }
     const slice = buf.data.subarray(offset, offset + size)
     const payload = this.#allocPayload(slice)
     this.#pushReply("map-result", token, 0, {
-      status: enumVal("enum.map_async_status", "success"),
+      status: gpuEnum("enum.map_async_status", "success"),
       message: "",
-      payload: { ...payload },
+      payload,
       length: slice.byteLength,
     })
   }
 
-  #handleCompilationInfo(fields: WireObject): void {
-    const token = wireNumber(fields.token)
-    const code = this.#shaderLabels.get(handleKey(wireHandle(fields.receiver))) ?? ""
+  #handleCompilationInfo(token: number, receiver: WireHandle): void {
+    const code = this.#shaderLabels.get(handleKey(receiver)) ?? ""
     const count = code.includes("LARGE_DIAGNOSTICS") ? 24 : 1
-    const messages: WireObject[] = []
-    for (let i = 0; i < count; i += 1) {
-      messages.push({
-        next_in_chain: [],
-        message: `mock diagnostic #${i}: ${"x".repeat(120)}`,
-        type: enumVal("enum.compilation_message_type", "info"),
-        line_num: BigInt(i + 1),
-        line_pos: 1n,
-        offset: 0n,
-        length: 4n,
-      })
-    }
-    const value: WireObject = { next_in_chain: [], messages }
-    const len = outputStruct("compilation_info", value)
-    const bytes = new Uint8Array(len)
-    outputStruct("compilation_info", value, bytes)
+    const bytes = encodeMockCompilationInfoPayload(count)
     const payload = this.#allocPayload(bytes)
     this.#pushReply("compilation-result", token, 0, {
-      status: enumVal("enum.compilation_info_request_status", "success"),
+      status: gpuEnum("enum.compilation_info_request_status", "success"),
       message: "",
-      payload: { ...payload },
-      length: len,
+      payload,
+      length: bytes.byteLength,
     })
   }
 
@@ -706,17 +972,21 @@ export class MockGpuService {
     _timeoutNs: bigint,
     outWrittenPtr: number,
   ): number {
-    if (connId !== this.#connId) return MOCK_LIMITS.ERRNO_EBADF
+    if (connId !== this.#connId) return WASI_ERRNO.EBADF
+    if (this.#failNextCompletionsEnobufs) {
+      this.#failNextCompletionsEnobufs = false
+      return WASI_ERRNO.ENOBUFS
+    }
     if (this.#replies.length === 0) {
       this.#memView().setUint32(outWrittenPtr, 0, true)
-      return this.#closed ? MOCK_LIMITS.ERRNO_EPIPE : 0
+      return this.#closed ? WASI_ERRNO.EPIPE : 0
     }
     const mem = this.#memU8()
     let written = 0
     while (this.#replies.length > 0) {
       const next = this.#replies[0]!
       if (written + next.bytes.byteLength > dstLen) {
-        if (written === 0) return MOCK_LIMITS.ERRNO_ENOBUFS
+        if (written === 0) return WASI_ERRNO.ENOBUFS
         break
       }
       mem.set(next.bytes, dstPtr + written)
@@ -731,21 +1001,21 @@ export class MockGpuService {
   }
 
   #payload(connId: number, handlePtr: number, dstPtr: number, dstLen: number): number {
-    if (connId !== this.#connId || this.#closed) return MOCK_LIMITS.ERRNO_EPIPE
+    if (connId !== this.#connId || this.#closed) return WASI_ERRNO.EPIPE
     const dv = this.#memView()
     const id = dv.getUint32(handlePtr, true)
     const generation = dv.getUint32(handlePtr + 4, true)
     this.stats.payloadCalls += 1
     if (id === 0 || generation === 0) {
       this.stats.zeroPayloadHandleCalls += 1
-      return MOCK_LIMITS.ERRNO_EBADF
+      return WASI_ERRNO.EBADF
     }
     const slot = this.#payloads[id - 1]
     if (!slot || slot.consumed || slot.generation !== generation) {
-      return MOCK_LIMITS.ERRNO_EBADF
+      return WASI_ERRNO.EBADF
     }
     if (dstLen < slot.bytes.byteLength) {
-      return MOCK_LIMITS.ERRNO_ENOBUFS
+      return WASI_ERRNO.ENOBUFS
     }
     this.#memU8().set(slot.bytes, dstPtr)
     slot.consumed = true

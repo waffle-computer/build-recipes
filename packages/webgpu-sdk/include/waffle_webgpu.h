@@ -28,6 +28,13 @@ typedef enum WaffleWgpuWaylandRevokeReason {
     WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED = 3u
 } WaffleWgpuWaylandRevokeReason;
 
+typedef enum WaffleWgpuWaylandCommitResult {
+    WAFFLE_WGPU_WAYLAND_COMMIT_OK = 0,
+    WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING = 1,
+    WAFFLE_WGPU_WAYLAND_COMMIT_ABORTED_BEFORE_COMMIT = -1,
+    WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT = -2
+} WaffleWgpuWaylandCommitResult;
+
 typedef struct WaffleWgpuWaylandSurface WaffleWgpuWaylandSurface;
 
 typedef struct WaffleWgpuWaylandBridge {
@@ -53,6 +60,9 @@ WaffleWgpuWaylandRevokeReason waffle_wgpu_surface_wayland_revoke_reason(WGPUSurf
 
 /** Returns the last non-zero runtime_gpu call-exception opcode recorded on this instance's connection, if any. */
 uint32_t waffle_wgpu_instance_last_call_exception_opcode(WGPUInstance instance);
+
+/** Returns the current allocated guest future table capacity for this instance's connection. */
+size_t waffle_wgpu_instance_futures_capacity(WGPUInstance instance);
 
 #ifdef __cplusplus
 }
