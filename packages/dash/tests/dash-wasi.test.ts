@@ -1,11 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { constants as osConstants } from "node:os"
 import { resolve } from "node:path"
 import type { Runtime } from "@waffle-os/runtime"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
+import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import {
   buildShellTestFixtures,
   COMMON_POSIX_SHELL_CASES,
   createShellTestRuntime,
+  EXIT_KIND,
   makeShellFixturePackage,
   runNativeShellCase,
   runWaffleShellCase,
@@ -16,11 +19,11 @@ import {
 import { dashPackageRoot, nativeDashBinary } from "../scripts/build-dash.ts"
 
 const dashPackage = loadStagedProgramPackage({
-  name: "dash",
+  name: FAMILY.DASH,
   distDir: resolve(dashPackageRoot, "dist"),
   programs: [
     {
-      id: "dash",
+      id: DASH_PROGRAM_ID,
       path: "/usr/bin/dash",
       aliases: ["/bin/dash", "/bin/sh", "/usr/bin/sh"],
     },
@@ -73,8 +76,43 @@ describe("dash 0.5.12 differential POSIX conformance against native dash", () =>
           'fixture vfork-ok; (exit 23) & p1=$!; (exit 24) & p2=$!; wait $p1; r1=$?; wait $p2; r2=$?; echo "$r1:$r2"',
           `/work/dash-alias-${alias.replace(/\W+/g, "-")}`,
         )
-        expect(res).toEqual({ exit: 0, stdout: "vfork-ok\n23:24\n", stderr: "" })
+        expect(res).toEqual({
+          exit: { kind: EXIT_KIND.EXITED, code: 0 },
+          stdout: "vfork-ok\n23:24\n",
+          stderr: "",
+        })
       }
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "distinguishes untrapped SIGTERM termination from normal exit 143",
+    async () => {
+      const signaledExpected = runNativeShellCase(nativeDashBinary, fixtures, "kill -TERM $$")
+      const signaledActual = await runWaffleShellCase(
+        runtime,
+        "/usr/bin/dash",
+        "kill -TERM $$",
+        "/work/dash-untrapped-sigterm",
+      )
+      expect(signaledActual).toEqual(signaledExpected)
+      expect(signaledActual.exit).toEqual({
+        kind: EXIT_KIND.SIGNALED,
+        signal: osConstants.signals.SIGTERM,
+        name: "SIGTERM",
+      })
+
+      const exitedExpected = runNativeShellCase(nativeDashBinary, fixtures, "exit 143")
+      const exitedActual = await runWaffleShellCase(
+        runtime,
+        "/usr/bin/dash",
+        "exit 143",
+        "/work/dash-exit-143",
+      )
+      expect(exitedActual).toEqual(exitedExpected)
+      expect(exitedActual.exit).toEqual({ kind: EXIT_KIND.EXITED, code: 143 })
+      expect(signaledActual.exit).not.toEqual(exitedActual.exit)
     },
     TEST_TIMEOUT_MS,
   )
@@ -113,8 +151,8 @@ describe("dash 0.5.12 interactive PTY behavior", () => {
         await pty.send("true\n")
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
         await pty.send("\x04")
-        const exitCode = await pty.waitForExit()
-        expect(exitCode).toBe(0)
+        const exitStatus = await pty.waitForExit()
+        expect(exitStatus).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
       } finally {
         await pty.close()
       }

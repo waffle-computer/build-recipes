@@ -1,0 +1,41 @@
+{
+  "schema": "waffle-program-build-recipe/v1",
+  "status": "optional package implementation",
+  "sharedTools": "@waffle-os/runtime/tooling",
+  "copiedHelpers": false,
+  "familyRecipe": {
+    "root": "build-recipes root",
+    "waffle": "@waffle-os/runtime",
+    "targetDirectory": ".build/bash",
+    "releaseDirectory": ".build/bash/wasm32-wasip1/release"
+  },
+  "wasiSdk": "35.0",
+  "wasiLibc": "1b72a152edb3",
+  "wasiLibcTag": "waffle-v0.4.24",
+  "maxMemoryBytes": 268435456,
+  "target": "wasm32-wasip1",
+  "stackSizeBytes": 8388608,
+  "forkProfile": "continuation",
+  "toolRecipe": "scripts/build-bash.ts",
+  "generatedOutputs": [
+    "bash.wasm",
+    "bash-program.json",
+    "bash.wasm.gz",
+    "bash.wasm.br",
+    "bash.sizes.json",
+    "bash.source.json",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "upstream": {
+    "bash": {
+      "version": "5.3",
+      "repository": "https://git.savannah.gnu.org/git/bash.git",
+      "archiveSha256": "0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba",
+      "licenseSha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    }
+  },
+  "patches": [],
+  "nativeOracle": "The native executable is compiled from the same pinned GNU Bash 5.3 source archive with matching local configure features.",
+  "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest with profile=shared and forkProfile=continuation, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
+  "optimizationPolicy": "waffle-program-size-v2"
+}

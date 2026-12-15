@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import {
@@ -13,8 +13,10 @@ import {
 import {
   FAMILY_LICENSE_METADATA,
   ONBOARDED_FAMILIES_LIST,
+  admittedLicenseFilenamesForFamily,
   deriveUpstreamsFromSourceLock,
 } from "./family-spec.ts"
+import { FAMILY } from "./release-schema.ts"
 import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
@@ -407,6 +409,82 @@ describe("family SPDX license closure", () => {
     const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
       assertFamilyLicenseMetadataValid(repoRoot, family)
+    }
+  })
+
+  test("dash admitted license bundle and notices include full canonical GPL-2.0 text beyond the Debian pointer", () => {
+    const repoRoot = resolve(import.meta.dirname, "..")
+    const dashMeta = FAMILY_LICENSE_METADATA[FAMILY.DASH]
+    const admittedNames = admittedLicenseFilenamesForFamily(FAMILY.DASH)
+    expect(admittedNames.has("dash-license-LICENSE.GPL-2.0-or-later.txt")).toBe(true)
+
+    const gplEntry = dashMeta.packageLicenseFiles.find(
+      (entry) => entry.publicFilename === "dash-license-LICENSE.GPL-2.0-or-later.txt",
+    )
+    expect(gplEntry).toBeDefined()
+    const gplText = readFileSync(
+      join(repoRoot, "packages", FAMILY.DASH, gplEntry!.sourceRelative),
+      "utf8",
+    )
+    expect(gplText).toContain("GNU GENERAL PUBLIC LICENSE")
+    expect(gplText).toContain("Version 2, June 1991")
+    expect(gplText).toContain("TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION")
+    expect(gplText).toContain("END OF TERMS AND CONDITIONS")
+    expect(gplText).not.toContain("/usr/share/common-licenses/GPL")
+
+    const dashUpstreams = deriveUpstreamsFromSourceLock(repoRoot, FAMILY.DASH)
+    expect(dashUpstreams[0]?.licenseTextPaths).toContain(
+      "dash-license-LICENSE.GPL-2.0-or-later.txt",
+    )
+
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-dash-spdx-"))
+    try {
+      const wasmBytes = Buffer.from("fake-dash-wasm")
+      const noticesText = [
+        "# Third-party notices",
+        "## GNU General Public License Version 2 (GPL-2.0-or-later)",
+        gplText,
+        wasiLibcNotices(),
+      ].join("\n\n")
+      writeFileSync(join(scratch, "dash.wasm"), wasmBytes)
+      writeFileSync(join(scratch, "dash-NOTICES.txt"), noticesText)
+      const artifacts: {
+        readonly path: string
+        readonly bytes: number
+        readonly sha256: string
+      }[] = [
+        { path: "dash.wasm", bytes: wasmBytes.byteLength, sha256: sha256(wasmBytes) },
+        {
+          path: "dash-NOTICES.txt",
+          bytes: Buffer.byteLength(noticesText),
+          sha256: sha256(noticesText),
+        },
+      ]
+      for (const file of dashMeta.packageLicenseFiles.concat(dashMeta.extraLicenseFiles)) {
+        const bytes = readFileSync(join(repoRoot, "packages", FAMILY.DASH, file.sourceRelative))
+        writeFileSync(join(scratch, file.publicFilename), bytes)
+        artifacts.push({
+          path: file.publicFilename,
+          bytes: bytes.byteLength,
+          sha256: sha256(bytes),
+        })
+      }
+      const closure = collectFamilySpdxClosure({
+        family: FAMILY.DASH,
+        packageName: FAMILY.DASH,
+        packageVersion: "0.0.1",
+        declaredSpdx: dashMeta.declaredSpdx,
+        packageLicensePaths: dashMeta.packageLicenseFiles.map((entry) => entry.publicFilename),
+        admittedRoot: scratch,
+        artifacts,
+        upstreams: dashUpstreams,
+      })
+      expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+      expect(
+        closure.licenseTexts.some((t) => t.path === "dash-license-LICENSE.GPL-2.0-or-later.txt"),
+      ).toBe(true)
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
     }
   })
 })

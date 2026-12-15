@@ -200,7 +200,7 @@ test(
     assert.ok(!runtimeProcImports.includes("cwd"), "tar must not import retired runtime_proc.cwd")
     assert.deepEqual(
       runtimeProcImports.toSorted(),
-      ["claim_signal", "fd_cloexec", "fd_dup", "signal", "signal_mask"]
+      ["claim_signal", "clock_nanosleep", "fd_cloexec", "fd_dup", "signal", "signal_mask"]
         .concat(validatePreparedProgram(derivation, bytes).imports)
         .toSorted(),
       "tar must import only the waffle-process.o profile, libc signal/abort paths and the interrupt instrumentation from runtime_proc",

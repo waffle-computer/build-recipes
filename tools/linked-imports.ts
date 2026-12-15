@@ -6,9 +6,9 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs:
         "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode umask uname_release",
-      runtime_proc: "claim_signal fd_cloexec fd_dup signal signal_mask",
+      runtime_proc: "claim_signal clock_nanosleep fd_cloexec fd_dup signal signal_mask",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get",
     },
   ],
   [
@@ -55,18 +55,19 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs:
         "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "fd_cloexec fd_dup signal",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
     ["awk-onetrueawk-c/awk"],
     {
-      runtime_fs: "cwd_route fd_add_seals fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "fd_cloexec fd_dup signal",
+      runtime_fs:
+        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_prestat_dir_name fd_prestat_get fd_read fd_renumber fd_seek fd_write path_filestat_get path_open proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_renumber fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
@@ -74,9 +75,9 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs:
         "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "claim_signal fd_cloexec fd_dup signal signal_mask",
+      runtime_proc: "claim_signal clock_nanosleep fd_cloexec fd_dup signal signal_mask",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit",
     },
   ],
   [
@@ -84,9 +85,9 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs:
         "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "fd_cloexec fd_dup signal",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_tell fd_write path_filestat_get path_open proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_tell fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
@@ -208,9 +209,9 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs:
         "cwd_route fd_filestat_ext getcwd nprocessors path_create_directory_mode path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_proc: "clock_nanosleep signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_unlink_file proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get sched_yield",
     },
   ],
   [
@@ -245,19 +246,19 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["coreutils-clear-ncurses-c/clear"],
     {
       runtime_fs:
-        "cwd_route fd_add_seals fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode",
-      runtime_proc: "fd_cloexec fd_dup signal sigsuspend tty_ioctl",
+        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal sigsuspend tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
     ["findutils-find-rust/find"],
     {
       runtime_fs: "cwd_route fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
-      runtime_proc: "signal",
+      runtime_proc: "clock_nanosleep signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_filestat_get path_open path_readlink path_remove_directory path_unlink_file poll_oneoff proc_exit random_get",
     },
   ],
   [
@@ -305,9 +306,9 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs:
         "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "fd_cloexec fd_dup signal",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get",
     },
   ],
   [

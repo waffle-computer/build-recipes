@@ -56,7 +56,7 @@ function coreutilsRawRoutes(): RawRouteCheck[] {
 }
 
 function offlineShellRawRebuild(
-  shell: "dash" | "bash",
+  shell: typeof FAMILY.DASH | typeof FAMILY.BASH,
   routeId: string,
 ): OfflineRawRebuildCallback {
   return (context) => {
@@ -121,14 +121,14 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    bash: {
-      family: "bash",
+    [FAMILY.BASH]: {
+      family: FAMILY.BASH,
       prepareSteps: [
         {
           name: "bash:prepare",
           command: "node",
           args: ["scripts/build-bash.ts", "--prepare"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
       ],
       buildSteps: [
@@ -136,25 +136,25 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "bash:prepare",
           command: "node",
           args: ["scripts/build-bash.ts", "--prepare"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
         {
           name: "bash:native",
           command: "node",
           args: ["scripts/build-bash.ts", "--native"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
         {
           name: "bash:build",
           command: "node",
           args: ["scripts/build-bash.ts"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
         {
           name: "bash:notices",
           command: "node",
           args: ["scripts/notices.ts"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
       ],
       postRestoreBuildSteps: [
@@ -162,13 +162,13 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "bash:prepare",
           command: "node",
           args: ["scripts/build-bash.ts", "--prepare"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
         {
           name: "bash:notices",
           command: "node",
           args: ["scripts/notices.ts"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
       ],
       verifySteps: [
@@ -176,20 +176,20 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "bash:test:source",
           command: "node",
           args: ["--test", "tests/source.test.ts"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
           env: { BASH_CHECK_ARTIFACTS: "1" },
         },
         {
           name: "bash:typecheck",
           command: "bun",
           args: ["run", "typecheck"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
         },
         {
           name: "bash:test:wasi",
           command: "bun",
           args: ["run", "test:wasi"],
-          cwd: pkgDir("bash"),
+          cwd: pkgDir(FAMILY.BASH),
           env: { BASH_CHECK_ARTIFACTS: "1" },
         },
       ],
@@ -199,7 +199,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/bash/wasm32-wasip1/release/bash.wasm"),
         },
       ],
-      rebuildRaw: offlineShellRawRebuild("bash", "bash-gnu-c"),
+      rebuildRaw: offlineShellRawRebuild(FAMILY.BASH, "bash-gnu-c"),
     },
     coreutils: {
       family: "coreutils",
@@ -346,14 +346,14 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       ],
       rawRoutes: coreutilsRawRoutes(),
     },
-    dash: {
-      family: "dash",
+    [FAMILY.DASH]: {
+      family: FAMILY.DASH,
       prepareSteps: [
         {
           name: "dash:prepare",
           command: "node",
           args: ["scripts/build-dash.ts", "--prepare"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
       ],
       buildSteps: [
@@ -361,25 +361,25 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "dash:prepare",
           command: "node",
           args: ["scripts/build-dash.ts", "--prepare"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
         {
           name: "dash:native",
           command: "node",
           args: ["scripts/build-dash.ts", "--native"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
         {
           name: "dash:build",
           command: "node",
           args: ["scripts/build-dash.ts"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
         {
           name: "dash:notices",
           command: "node",
           args: ["scripts/notices.ts"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
       ],
       postRestoreBuildSteps: [
@@ -387,13 +387,13 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "dash:prepare",
           command: "node",
           args: ["scripts/build-dash.ts", "--prepare"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
         {
           name: "dash:notices",
           command: "node",
           args: ["scripts/notices.ts"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
       ],
       verifySteps: [
@@ -401,20 +401,20 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "dash:test:source",
           command: "node",
           args: ["--test", "tests/source.test.ts"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
           env: { DASH_CHECK_ARTIFACTS: "1" },
         },
         {
           name: "dash:typecheck",
           command: "bun",
           args: ["run", "typecheck"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
         },
         {
           name: "dash:test:wasi",
           command: "bun",
           args: ["run", "test:wasi"],
-          cwd: pkgDir("dash"),
+          cwd: pkgDir(FAMILY.DASH),
           env: { DASH_CHECK_ARTIFACTS: "1" },
         },
       ],
@@ -424,7 +424,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/dash/wasm32-wasip1/release/dash.wasm"),
         },
       ],
-      rebuildRaw: offlineShellRawRebuild("dash", "dash-upstream-c"),
+      rebuildRaw: offlineShellRawRebuild(FAMILY.DASH, "dash-upstream-c"),
     },
     diffutils: {
       family: "diffutils",

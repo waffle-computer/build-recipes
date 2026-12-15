@@ -11,7 +11,7 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { programLocaleImplementation } from "./program-locales/prepare.ts"
-import type { CanonicalFamily } from "./release-schema.ts"
+import { FAMILY, type CanonicalFamily } from "./release-schema.ts"
 import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
 import {
   effectiveBuildEnv,
@@ -216,8 +216,8 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "packages/awk",
     ]),
   },
-  bash: {
-    family: "bash",
+  [FAMILY.BASH]: {
+    family: FAMILY.BASH,
     targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: true,
@@ -228,12 +228,12 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
-      "packages/bash",
+      `packages/${FAMILY.BASH}`,
       "scripts/shell-wasi-harness.ts",
     ]),
   },
-  dash: {
-    family: "dash",
+  [FAMILY.DASH]: {
+    family: FAMILY.DASH,
     targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: true,
@@ -244,7 +244,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
-      "packages/dash",
+      `packages/${FAMILY.DASH}`,
       "scripts/shell-wasi-harness.ts",
     ]),
   },

@@ -6,19 +6,19 @@ import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
 
 export const ONBOARDED_FAMILIES_LIST = [
-  "awk",
-  "bash",
-  "coreutils",
-  "dash",
-  "diffutils",
-  "findutils",
-  "git-wasi",
-  "grep",
-  "jq",
-  "python",
-  "ripgrep",
-  "sed",
-  "tar",
+  FAMILY.AWK,
+  FAMILY.BASH,
+  FAMILY.COREUTILS,
+  FAMILY.DASH,
+  FAMILY.DIFFUTILS,
+  FAMILY.FINDUTILS,
+  FAMILY.GIT_WASI,
+  FAMILY.GREP,
+  FAMILY.JQ,
+  FAMILY.PYTHON,
+  FAMILY.RIPGREP,
+  FAMILY.SED,
+  FAMILY.TAR,
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
@@ -90,13 +90,17 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
-  dash: {
+  [FAMILY.DASH]: {
     declaredSpdx: "BSD-3-Clause AND GPL-2.0-or-later",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "dash-license-LICENSE.txt" },
       {
         sourceRelative: "licenses/LICENSE.dash",
         publicFilename: "dash-license-LICENSE.dash.txt",
+      },
+      {
+        sourceRelative: "licenses/LICENSE.GPL-2.0-or-later.txt",
+        publicFilename: "dash-license-LICENSE.GPL-2.0-or-later.txt",
       },
     ],
     extraLicenseFiles: [],
@@ -618,7 +622,11 @@ export function deriveUpstreamsFromSourceLock(
         name: dash.name,
         version: dash.version,
         declaredSpdx: dash.spdx,
-        licenseTextPaths: ["dash-license-LICENSE.dash.txt", "dash-NOTICES.txt"],
+        licenseTextPaths: [
+          "dash-license-LICENSE.dash.txt",
+          "dash-license-LICENSE.GPL-2.0-or-later.txt",
+          "dash-NOTICES.txt",
+        ],
       },
     ]
   }

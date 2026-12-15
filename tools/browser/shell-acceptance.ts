@@ -62,6 +62,83 @@ interface BrowserPtySession {
   readonly close: () => Promise<void>
 }
 
+interface BrowserPtyState {
+  transcript: string
+  readDone: boolean
+}
+
+type BrowserTerminal = ReturnType<Runtime["openTerminal"]>
+type BrowserProcess = ReturnType<Runtime["spawn"]>
+
+async function readBrowserTerminalChunks(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  state: BrowserPtyState,
+): Promise<void> {
+  for (;;) {
+    const next = await reader.read()
+    if (next.done) break
+    state.transcript += decoder.decode(next.value, { stream: true })
+  }
+  state.transcript += decoder.decode()
+}
+
+async function drainBrowserTerminal(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  state: BrowserPtyState,
+): Promise<void> {
+  try {
+    await readBrowserTerminalChunks(reader, state)
+  } finally {
+    state.readDone = true
+  }
+}
+
+async function waitForBrowserOutput(
+  state: BrowserPtyState,
+  needle: string,
+  fromIndex: number,
+): Promise<number> {
+  const deadline = Date.now() + PTY_TIMEOUT_MS
+  for (;;) {
+    const idx = state.transcript.indexOf(needle, fromIndex)
+    if (idx !== -1) return idx + needle.length
+    if (Date.now() > deadline || state.readDone) {
+      throw new Error(
+        `PTY wait timed out for ${JSON.stringify(needle)} in ${JSON.stringify(state.transcript.slice(fromIndex))}`,
+      )
+    }
+    await new Promise((resolve) => setTimeout(resolve, PTY_POLL_MS))
+  }
+}
+
+async function writeBrowserTerminal(terminal: BrowserTerminal, text: string): Promise<void> {
+  const bytes = encoder.encode(text)
+  let offset = 0
+  while (offset < bytes.byteLength) {
+    const written = terminal.write(bytes.subarray(offset))
+    if (written > 0) {
+      offset += written
+      continue
+    }
+    await terminal.writable()
+  }
+}
+
+async function awaitBrowserPtyExit(
+  proc: BrowserProcess,
+  terminal: BrowserTerminal,
+  pump: Promise<void>,
+): Promise<number> {
+  const result = await proc.result
+  terminal.close()
+  await pump.catch(() => undefined)
+  assert(
+    result.exit?.kind === EXIT_KIND.EXITED,
+    `PTY shell exited abnormally: ${JSON.stringify(result.exit)}`,
+  )
+  return result.exit.code
+}
+
 function startBrowserPtyShell(
   runtime: Runtime,
   executable: string,
@@ -70,21 +147,8 @@ function startBrowserPtyShell(
 ): BrowserPtySession {
   const terminal = runtime.openTerminal({ cols: PTY_COLS, rows: PTY_ROWS })
   const reader = terminal.output.getReader()
-  let transcript = ""
-  let readDone = false
-
-  const pump = (async () => {
-    try {
-      for (;;) {
-        const next = await reader.read()
-        if (next.done) break
-        transcript += decoder.decode(next.value, { stream: true })
-      }
-      transcript += decoder.decode()
-    } finally {
-      readDone = true
-    }
-  })()
+  const state: BrowserPtyState = { transcript: "", readDone: false }
+  const pump = drainBrowserTerminal(reader, state)
 
   const proc = runtime.spawn(executable, Array.from(args), {
     cwd: "/",
@@ -100,56 +164,16 @@ function startBrowserPtyShell(
     deadlineMs: SHELL_DEADLINE_MS,
   })
 
-  const waitFor = async (needle: string, fromIndex = 0): Promise<number> => {
-    const deadline = Date.now() + PTY_TIMEOUT_MS
-    for (;;) {
-      const idx = transcript.indexOf(needle, fromIndex)
-      if (idx !== -1) return idx + needle.length
-      if (Date.now() > deadline || readDone) {
-        throw new Error(
-          `PTY wait timed out for ${JSON.stringify(needle)} in ${JSON.stringify(transcript.slice(fromIndex))}`,
-        )
-      }
-      await new Promise((resolve) => setTimeout(resolve, PTY_POLL_MS))
-    }
-  }
-
-  const waitForExit = async (): Promise<number> => {
-    const result = await proc.result
-    terminal.close()
-    await pump.catch(() => undefined)
-    assert(
-      result.exit?.kind === EXIT_KIND.EXITED,
-      `PTY shell exited abnormally: ${JSON.stringify(result.exit)}`,
-    )
-    return result.exit.code
-  }
-
-  const close = async () => {
-    await proc.kill().catch(() => undefined)
-    terminal.close()
-    await reader.cancel().catch(() => undefined)
-    await pump.catch(() => undefined)
-  }
-
-  const send = async (text: string): Promise<void> => {
-    const bytes = encoder.encode(text)
-    let offset = 0
-    while (offset < bytes.byteLength) {
-      const written = terminal.write(bytes.subarray(offset))
-      if (written > 0) {
-        offset += written
-        continue
-      }
-      await terminal.writable()
-    }
-  }
-
   return {
-    send,
-    waitFor,
-    waitForExit,
-    close,
+    send: (text) => writeBrowserTerminal(terminal, text),
+    waitFor: (needle, fromIndex = 0) => waitForBrowserOutput(state, needle, fromIndex),
+    waitForExit: () => awaitBrowserPtyExit(proc, terminal, pump),
+    close: async () => {
+      await proc.kill().catch(() => undefined)
+      terminal.close()
+      await reader.cancel().catch(() => undefined)
+      await pump.catch(() => undefined)
+    },
   }
 }
 

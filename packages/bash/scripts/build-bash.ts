@@ -29,6 +29,7 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
@@ -94,7 +95,7 @@ const BASH_CROSS_ANSWERS: Readonly<Record<string, string>> = {
 }
 
 export function bashLinkedRoute() {
-  const route = findLinkedRoute("bash", "bash", wasiTarget)
+  const route = findLinkedRoute(FAMILY.BASH, BASH_PROGRAM_ID, wasiTarget)
   assert.ok(route, "Missing linked route for bash/bash")
   return route
 }
@@ -347,7 +348,7 @@ export async function buildNativeOracle(): Promise<string> {
   const work = mkdtempSync(resolve(base, "waffle-bash-native-"))
   try {
     const bashWork = resolve(work, "bash")
-    cpSync(bashUpstreamDir, bashWork, { recursive: true })
+    cpSync(bashUpstreamDir, bashWork, { recursive: true, preserveTimestamps: true })
     executeBounded("./configure", BASH_CONFIGURE_FEATURES, bashWork)
     executeBounded("make", [`-j${BUILD_PARALLELISM}`], bashWork)
     const built = resolve(bashWork, "bash")
@@ -415,7 +416,7 @@ export async function buildWasiBash(options: BashWasiBuildOptions = {}): Promise
   const work = mkdtempSync(resolve(base, "waffle-bash-wasi-"))
   try {
     const bashWork = resolve(work, "bash")
-    cpSync(bashSource, bashWork, { recursive: true })
+    cpSync(bashSource, bashWork, { recursive: true, preserveTimestamps: true })
     const flags = formatBashWasiFlags({ config, buildDir: bashWork })
     if (!options.execute) {
       assert.ok(

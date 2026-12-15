@@ -20,6 +20,7 @@ import {
 import { findLinkedRoute, guestVerification, verifyProgramImports } from "./linked-artifacts.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { readProgramLocaleProof } from "./program-locales/prepare.ts"
+import { BASH_PROGRAM_ID, DASH_PROGRAM_ID, FAMILY } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import {
   assertExactRegularFiles,
@@ -97,32 +98,32 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "awk.json",
     },
   },
-  bash: {
-    family: "bash",
-    packageDir: "packages/bash",
-    rawDir: ".build/bash/wasm32-wasip1/release",
-    rawPrograms: [{ name: "bash", rawFile: "bash.wasm" }],
+  [FAMILY.BASH]: {
+    family: FAMILY.BASH,
+    packageDir: `packages/${FAMILY.BASH}`,
+    rawDir: `.build/${FAMILY.BASH}/wasm32-wasip1/release`,
+    rawPrograms: [{ name: BASH_PROGRAM_ID, rawFile: `${BASH_PROGRAM_ID}.wasm` }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt", "dist/bash.source.json"],
     recreatePublic: false,
     native: {
-      directory: "packages/bash/.build/native",
-      executable: "bash",
-      receipt: "bash.json",
+      directory: `packages/${FAMILY.BASH}/.build/native`,
+      executable: BASH_PROGRAM_ID,
+      receipt: `${BASH_PROGRAM_ID}.json`,
     },
   },
-  dash: {
-    family: "dash",
-    packageDir: "packages/dash",
-    rawDir: ".build/dash/wasm32-wasip1/release",
-    rawPrograms: [{ name: "dash", rawFile: "dash.wasm" }],
+  [FAMILY.DASH]: {
+    family: FAMILY.DASH,
+    packageDir: `packages/${FAMILY.DASH}`,
+    rawDir: `.build/${FAMILY.DASH}/wasm32-wasip1/release`,
+    rawPrograms: [{ name: DASH_PROGRAM_ID, rawFile: `${DASH_PROGRAM_ID}.wasm` }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt", "dist/dash.source.json"],
     recreatePublic: false,
     native: {
-      directory: "packages/dash/.build/native",
-      executable: "dash",
-      receipt: "dash.json",
+      directory: `packages/${FAMILY.DASH}/.build/native`,
+      executable: DASH_PROGRAM_ID,
+      receipt: `${DASH_PROGRAM_ID}.json`,
     },
   },
   diffutils: {

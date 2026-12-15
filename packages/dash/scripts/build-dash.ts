@@ -29,6 +29,7 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
@@ -76,7 +77,7 @@ const WASI_EMULATED_LINK_FLAGS: readonly string[] = [
 ]
 
 export function dashLinkedRoute() {
-  const route = findLinkedRoute("dash", "dash", wasiTarget)
+  const route = findLinkedRoute(FAMILY.DASH, DASH_PROGRAM_ID, wasiTarget)
   assert.ok(route, "Missing linked route for dash/dash")
   return route
 }
@@ -203,6 +204,11 @@ function checkExtractedLicenses(dashDir = dashUpstreamDir): void {
     dash.licenseSha256,
     "Tracked LICENSE.dash checksum mismatch",
   )
+  assert.equal(
+    sha256Hex(readFileSync(resolve(dashPackageRoot, dash.gpl2LicensePath))),
+    dash.gpl2LicenseSha256,
+    "Tracked LICENSE.GPL-2.0-or-later.txt checksum mismatch",
+  )
   for (const notice of dash.sourceNotices) {
     const extracted = extractDashSourceNotice(dashDir, notice.sourcePath)
     const tracked = readFileSync(resolve(dashPackageRoot, notice.licensePath))
@@ -309,7 +315,7 @@ export async function buildNativeOracle(): Promise<string> {
   const work = mkdtempSync(resolve(base, "waffle-dash-native-"))
   try {
     const dashWork = resolve(work, "dash")
-    cpSync(dashUpstreamDir, dashWork, { recursive: true })
+    cpSync(dashUpstreamDir, dashWork, { recursive: true, preserveTimestamps: true })
     executeBounded("./configure", [], dashWork)
     executeBounded("make", [`-j${BUILD_PARALLELISM}`], dashWork)
     const built = resolve(dashWork, "src/dash")
@@ -374,7 +380,7 @@ export async function buildWasiDash(options: DashWasiBuildOptions = {}): Promise
   const work = mkdtempSync(resolve(base, "waffle-dash-wasi-"))
   try {
     const dashWork = resolve(work, "dash")
-    cpSync(dashSource, dashWork, { recursive: true })
+    cpSync(dashSource, dashWork, { recursive: true, preserveTimestamps: true })
     const env = formatDashWasiEnv({ config, buildDir: dashWork })
     execute("./configure", [`--host=${wasiTarget}`], dashWork, { env })
     execute("make", ["-C", "src", "builtins.def", "CFLAGS=-O2"], dashWork, { env })

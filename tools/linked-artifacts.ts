@@ -13,6 +13,7 @@ import {
   BASH_PROGRAM_ID,
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
+  FAMILY,
   GIT_PROGRAM_ID,
 } from "./release-schema.ts"
 import { linkedImports } from "./linked-imports.ts"
@@ -73,14 +74,14 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   },
   {
     id: "dash-upstream-c",
-    packageName: "dash",
+    packageName: FAMILY.DASH,
     commands: [DASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,
   },
   {
     id: "bash-gnu-c",
-    packageName: "bash",
+    packageName: FAMILY.BASH,
     commands: [BASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,

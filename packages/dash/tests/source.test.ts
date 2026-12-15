@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "node:test"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
@@ -42,6 +42,15 @@ test("dash pins unmodified dash 0.5.12 with verified licenses and notices", () =
     sha256Hex(readFileSync(resolve(dashPackageRoot, lock.upstream.dash.licensePath))),
     lock.upstream.dash.licenseSha256,
   )
+  const gpl2Text = readFileSync(
+    resolve(dashPackageRoot, lock.upstream.dash.gpl2LicensePath),
+    "utf8",
+  )
+  assert.equal(sha256Hex(gpl2Text), lock.upstream.dash.gpl2LicenseSha256)
+  assert.match(gpl2Text, /GNU GENERAL PUBLIC LICENSE/)
+  assert.match(gpl2Text, /Version 2, June 1991/)
+  assert.match(gpl2Text, /TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION/)
+  assert.match(gpl2Text, /END OF TERMS AND CONDITIONS/)
   for (const notice of lock.upstream.dash.sourceNotices) {
     assert.equal(
       sha256Hex(readFileSync(resolve(dashPackageRoot, notice.licensePath))),
@@ -134,6 +143,77 @@ test("WASI dash build wires continuation fork, exnref SjLj, 8 MiB stack, and zer
   assert.deepEqual(verified, [{ wasmPath: built.guest, sdk: fixture.sdk }])
 })
 
+test("buildWasiDash preserves source timestamps so autotools generated files stay newer than inputs", async (context) => {
+  const fixture = createReceiptedWasiRecipe({
+    target: wasiTarget,
+    forkProfile: "continuation",
+  })
+  context.after(fixture.cleanup)
+
+  const dashSrc = resolve(fixture.root, "dash-src-timestamps")
+  const releaseDir = resolve(fixture.root, "out-timestamps")
+  mkdirSync(resolve(dashSrc, "src"), { recursive: true })
+
+  const sourceInputs = ["configure.ac", "Makefile.am", "src/Makefile.am"]
+  const generatedOutputs = ["aclocal.m4", "configure", "Makefile.in", "src/Makefile.in"]
+  const inputDate = new Date("2022-01-10T00:00:00Z")
+  const generatedDate = new Date("2022-12-09T00:00:00Z")
+
+  for (const rel of sourceInputs) {
+    const file = resolve(dashSrc, rel)
+    writeFileSync(file, `# ${rel}\n`)
+    utimesSync(file, inputDate, inputDate)
+  }
+  for (const rel of generatedOutputs) {
+    const file = resolve(dashSrc, rel)
+    writeFileSync(file, `# generated ${rel}\n`)
+    utimesSync(file, generatedDate, generatedDate)
+  }
+
+  let checkedConfigureTimestamps = false
+  await buildWasiDash({
+    recipe: fixture.recipe,
+    releaseDir,
+    sourceDir: dashSrc,
+    prepare: async () => {},
+    execute(command, args, cwd) {
+      if (command === "./configure") {
+        const inputMtimes = sourceInputs.map((rel) => statSync(resolve(cwd, rel)).mtimeMs)
+        const generatedMtimes = generatedOutputs.map((rel) => statSync(resolve(cwd, rel)).mtimeMs)
+        const newestInput = Math.max(...inputMtimes)
+        const oldestGenerated = Math.min(...generatedMtimes)
+        assert.ok(
+          oldestGenerated > newestInput,
+          `Expected generated autotools files (${oldestGenerated}) to remain newer than inputs (${newestInput})`,
+        )
+        for (const rel of sourceInputs) {
+          assert.equal(
+            Math.floor(statSync(resolve(cwd, rel)).mtimeMs / 1000),
+            Math.floor(inputDate.getTime() / 1000),
+            `Lost timestamp on ${rel}`,
+          )
+        }
+        for (const rel of generatedOutputs) {
+          assert.equal(
+            Math.floor(statSync(resolve(cwd, rel)).mtimeMs / 1000),
+            Math.floor(generatedDate.getTime() / 1000),
+            `Lost timestamp on ${rel}`,
+          )
+        }
+        checkedConfigureTimestamps = true
+      }
+      if (command === "make" && args[0]?.startsWith("-j")) {
+        mkdirSync(resolve(cwd, "src"), { recursive: true })
+        writeFileSync(resolve(cwd, "src/dash"), "fixture-dash")
+      }
+      return Buffer.alloc(0)
+    },
+    verify() {},
+  })
+
+  assert.equal(checkedConfigureTimestamps, true)
+})
+
 test(
   "staged dash Wasm, ordinary continuation receipt, companions, notices, and receipts match",
   { skip: !process.env.DASH_CHECK_ARTIFACTS },
@@ -156,6 +236,10 @@ test(
 
     const notices = readPkg("dist/THIRD_PARTY_NOTICES.txt")
     assert.match(notices, /dash 0\.5\.12/)
+    assert.match(notices, /GNU GENERAL PUBLIC LICENSE/)
+    assert.match(notices, /Version 2, June 1991/)
+    assert.match(notices, /TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION/)
+    assert.match(notices, /END OF TERMS AND CONDITIONS/)
     assert.match(notices, /src\/bltin\/test\.c/)
     assert.match(notices, /src\/miscbltin\.c/)
     assert.match(notices, /src\/mksignames\.c/)

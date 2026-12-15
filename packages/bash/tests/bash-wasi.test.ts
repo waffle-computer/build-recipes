@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { constants as osConstants } from "node:os"
 import { resolve } from "node:path"
 import type { Runtime } from "@waffle-os/runtime"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
+import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import {
   BASH_SPECIFIC_SHELL_CASES,
   BASH_TERMCAP,
   buildShellTestFixtures,
   COMMON_POSIX_SHELL_CASES,
   createShellTestRuntime,
+  EXIT_KIND,
   makeShellFixturePackage,
   runNativeShellCase,
   runWaffleShellCase,
@@ -18,11 +21,11 @@ import {
 import { bashPackageRoot, nativeBashBinary } from "../scripts/build-bash.ts"
 
 const bashPackage = loadStagedProgramPackage({
-  name: "bash",
+  name: FAMILY.BASH,
   distDir: resolve(bashPackageRoot, "dist"),
   programs: [
     {
-      id: "bash",
+      id: BASH_PROGRAM_ID,
       path: "/usr/bin/bash",
       aliases: ["/bin/bash"],
     },
@@ -76,9 +79,40 @@ describe("GNU Bash 5.3 differential conformance against native bash", () => {
         "/work/bash-alias",
         { PROBE: "world" },
       )
-      expect(res.exit).toBe(0)
+      expect(res.exit).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
       expect(res.stderr).toBe("")
       expect(res.stdout).toMatch(/^5\.3\.0\(1\)-release:world\n$/)
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "distinguishes untrapped SIGTERM termination from normal exit 143",
+    async () => {
+      const signaledExpected = runNativeShellCase(nativeBashBinary, fixtures, "kill -TERM $$")
+      const signaledActual = await runWaffleShellCase(
+        runtime,
+        "/usr/bin/bash",
+        "kill -TERM $$",
+        "/work/bash-untrapped-sigterm",
+      )
+      expect(signaledActual).toEqual(signaledExpected)
+      expect(signaledActual.exit).toEqual({
+        kind: EXIT_KIND.SIGNALED,
+        signal: osConstants.signals.SIGTERM,
+        name: "SIGTERM",
+      })
+
+      const exitedExpected = runNativeShellCase(nativeBashBinary, fixtures, "exit 143")
+      const exitedActual = await runWaffleShellCase(
+        runtime,
+        "/usr/bin/bash",
+        "exit 143",
+        "/work/bash-exit-143",
+      )
+      expect(exitedActual).toEqual(exitedExpected)
+      expect(exitedActual.exit).toEqual({ kind: EXIT_KIND.EXITED, code: 143 })
+      expect(signaledActual.exit).not.toEqual(exitedActual.exit)
     },
     TEST_TIMEOUT_MS,
   )
@@ -128,8 +162,8 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         await pty.send("true\n")
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
         await pty.send("\x04")
-        const exitCode = await pty.waitForExit()
-        expect(exitCode).toBe(0)
+        const exitStatus = await pty.waitForExit()
+        expect(exitStatus).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
       } finally {
         await pty.close()
       }
@@ -171,8 +205,8 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
 
         await pty.send("exit 0\n")
-        const exitCode = await pty.waitForExit()
-        expect(exitCode).toBe(0)
+        const exitStatus = await pty.waitForExit()
+        expect(exitStatus).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
       } finally {
         await pty.close()
       }

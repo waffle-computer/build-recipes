@@ -183,6 +183,10 @@ export function pythonBuildRecipe(
         "--config-cache",
         // configure turns IPv6 off for every WASI host unless asked; Waffle has AF_INET6.
         "--enable-ipv6",
+        // wasi-libc exposes wait3/wait4, but WASI's struct rusage ABI only defines ru_utime/ru_stime
+        // (omitting ru_nswap and other BSD fields that CPython's Modules/posixmodule.c reads).
+        "ac_cv_func_wait3=no",
+        "ac_cv_func_wait4=no",
       ],
       env: hostEnv,
     },

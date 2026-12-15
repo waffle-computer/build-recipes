@@ -21,6 +21,7 @@ function loadCheckedText(relativePath: string, expectedDigest: string): string {
 export function emitDashNotices(): string {
   const dash = lock.upstream.dash
   const mainLicense = loadCheckedText(dash.licensePath, dash.licenseSha256)
+  const gpl2License = loadCheckedText(dash.gpl2LicensePath, dash.gpl2LicenseSha256)
   const metaLines = [
     `Source: ${dash.archive}`,
     `Archive SHA-256: ${dash.archiveSha256}`,
@@ -33,6 +34,7 @@ export function emitDashNotices(): string {
   const blocks = [
     `# Third-party notices\n\nSPDX closure: ${lock.spdxClosure}\n`,
     `## ${dash.name} ${dash.version}\n\n${metaLines.join("\n")}\n\n${mainLicense}\n`,
+    `## GNU General Public License Version 2 (GPL-2.0-or-later)\n\n${gpl2License}\n`,
   ].concat(sourceNoticeSections, [wasiLibcNotices()])
   const output = blocks.join("\n")
   mkdirSync(resolve(packageDir, "dist"), { recursive: true })

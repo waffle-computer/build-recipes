@@ -11,6 +11,8 @@
       "spdx": "BSD-3-Clause AND GPL-2.0-or-later",
       "licensePath": "licenses/LICENSE.dash",
       "licenseSha256": "254a7894923ff62e69184a991dcbccae97edee58a1105e8efbe78caf10595d72",
+      "gpl2LicensePath": "licenses/LICENSE.GPL-2.0-or-later.txt",
+      "gpl2LicenseSha256": "aaf135472f81c5b4a0dca9367e5bb5e9750032b5bebe5442b36e4c0a47430df3",
       "sourceNotices": [
         {
           "sourcePath": "src/bltin/test.c",

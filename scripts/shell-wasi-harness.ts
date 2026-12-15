@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { constants as osConstants, tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
@@ -20,17 +20,55 @@ const STEP_TIMEOUT_MS = 30_000
 const PTY_STEP_TIMEOUT_MS = 25_000
 const PTY_COLS = 80
 const PTY_ROWS = 24
-const SIGNAL_EXIT_BASE = 128
-const UNKNOWN_EXIT_CODE = -1
 const HEREDOC_LARGE_BYTES = 8_192
 const HEREDOC_HUGE_BYTES = 70_000
 const MAX_BUFFER_BYTES = 8 * 1024 * 1024
 const POLL_INTERVAL_MS = 15
 
-const EXIT_KIND = {
+export const EXIT_KIND = {
   EXITED: "exited",
   SIGNALED: "signaled",
+  UNKNOWN: "unknown",
 } as const
+
+export type ShellExitStatus =
+  | { readonly kind: typeof EXIT_KIND.EXITED; readonly code: number }
+  | {
+      readonly kind: typeof EXIT_KIND.SIGNALED
+      readonly signal: number
+      readonly name: NodeJS.Signals | null
+    }
+  | { readonly kind: typeof EXIT_KIND.UNKNOWN }
+
+const CANONICAL_SIGNAL_NAMES: readonly NodeJS.Signals[] = [
+  "SIGHUP",
+  "SIGINT",
+  "SIGQUIT",
+  "SIGILL",
+  "SIGTRAP",
+  "SIGABRT",
+  "SIGBUS",
+  "SIGFPE",
+  "SIGKILL",
+  "SIGUSR1",
+  "SIGSEGV",
+  "SIGUSR2",
+  "SIGPIPE",
+  "SIGALRM",
+  "SIGTERM",
+  "SIGCHLD",
+  "SIGCONT",
+  "SIGSTOP",
+  "SIGTSTP",
+  "SIGTTIN",
+  "SIGTTOU",
+]
+
+const SIGNAL_NAME_BY_NUMBER = new Map<number, NodeJS.Signals>()
+for (const signalName of CANONICAL_SIGNAL_NAMES) {
+  const signalNumber = osConstants.signals[signalName]
+  if (typeof signalNumber === "number") SIGNAL_NAME_BY_NUMBER.set(signalNumber, signalName)
+}
 
 export const SHELL_PROMPT = "probe> "
 export const BASH_TERMCAP = "xterm|probe:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:"
@@ -41,7 +79,7 @@ export interface ShellDifferentialCase {
 }
 
 export interface ShellRunOutcome {
-  readonly exit: number
+  readonly exit: ShellExitStatus
   readonly stdout: string
   readonly stderr: string
 }
@@ -259,24 +297,56 @@ export function makeShellFixturePackage(fixtures: BuiltShellFixtures): ProgramCa
   })
 }
 
-export function exitCodeOf(
-  exit:
-    | { readonly kind: "exited"; readonly code: number }
-    | { readonly kind: "signaled"; readonly signal: number }
-    | { readonly kind: string }
-    | null
-    | undefined,
-): number {
-  if (!exit) return UNKNOWN_EXIT_CODE
-  if (exit.kind === EXIT_KIND.EXITED && "code" in exit) return exit.code
-  if (exit.kind === EXIT_KIND.SIGNALED && "signal" in exit) return SIGNAL_EXIT_BASE + exit.signal
-  return UNKNOWN_EXIT_CODE
+function signalNameForNumber(signal: number): NodeJS.Signals | null {
+  const canonical = SIGNAL_NAME_BY_NUMBER.get(signal)
+  if (canonical !== undefined) return canonical
+  for (const [name, num] of Object.entries(osConstants.signals)) {
+    if (num === signal) return name as NodeJS.Signals
+  }
+  return null
 }
 
-function nativeExitCode(status: number | null, signal: NodeJS.Signals | null): number {
-  if (status !== null) return status
-  if (signal !== null) return SIGNAL_EXIT_BASE
-  return UNKNOWN_EXIT_CODE
+function signalNumberForName(signal: NodeJS.Signals): number {
+  const num = osConstants.signals[signal]
+  assert.ok(typeof num === "number", `Unknown POSIX signal name: ${signal}`)
+  return num
+}
+
+export function waffleExitStatus(
+  exit:
+    | { readonly kind: "exited"; readonly code: number }
+    | { readonly kind: "signaled"; readonly code: number }
+    | { readonly kind: string; readonly code?: number }
+    | null
+    | undefined,
+): ShellExitStatus {
+  if (!exit) return { kind: EXIT_KIND.UNKNOWN }
+  if (exit.kind === EXIT_KIND.EXITED && typeof exit.code === "number") {
+    return { kind: EXIT_KIND.EXITED, code: exit.code }
+  }
+  if (exit.kind === EXIT_KIND.SIGNALED && typeof exit.code === "number") {
+    return {
+      kind: EXIT_KIND.SIGNALED,
+      signal: exit.code,
+      name: signalNameForNumber(exit.code),
+    }
+  }
+  return { kind: EXIT_KIND.UNKNOWN }
+}
+
+export function nativeExitStatus(
+  status: number | null,
+  signal: NodeJS.Signals | null,
+): ShellExitStatus {
+  if (signal !== null) {
+    return {
+      kind: EXIT_KIND.SIGNALED,
+      signal: signalNumberForName(signal),
+      name: signal,
+    }
+  }
+  if (status !== null) return { kind: EXIT_KIND.EXITED, code: status }
+  return { kind: EXIT_KIND.UNKNOWN }
 }
 
 export function runNativeShellCase(
@@ -302,7 +372,7 @@ export function runNativeShellCase(
       encoding: "utf8",
     })
     assert.equal(result.error, undefined, `Native shell error: ${String(result.error)}`)
-    const exit = nativeExitCode(result.status, result.signal)
+    const exit = nativeExitStatus(result.status, result.signal)
     return { exit, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
   } finally {
     rmSync(work, { recursive: true, force: true })
@@ -335,7 +405,7 @@ export async function runWaffleShellCase(
   assert.equal(run.stdout.truncated, false, "Waffle stdout truncated")
   assert.equal(run.stderr.truncated, false, "Waffle stderr truncated")
   return {
-    exit: exitCodeOf(run.exit),
+    exit: waffleExitStatus(run.exit),
     stdout: Buffer.from(run.stdout.bytes).toString("utf8"),
     stderr: Buffer.from(run.stderr.bytes).toString("utf8"),
   }
@@ -349,8 +419,110 @@ export interface InteractivePtySession {
     fromIndex?: number,
     timeoutMs?: number,
   ) => Promise<number>
-  readonly waitForExit: (timeoutMs?: number) => Promise<number>
+  readonly waitForExit: (timeoutMs?: number) => Promise<ShellExitStatus>
   readonly close: () => Promise<void>
+}
+
+interface PtyTranscriptState {
+  transcript: string
+  readDone: boolean
+}
+
+type WaffleTerminal = ReturnType<Runtime["openTerminal"]>
+type WaffleProcess = ReturnType<Runtime["spawn"]>
+
+async function readTerminalChunks(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  decoder: TextDecoder,
+  state: PtyTranscriptState,
+): Promise<void> {
+  for (;;) {
+    const next = await reader.read()
+    if (next.done) break
+    state.transcript += decoder.decode(next.value, { stream: true })
+  }
+  state.transcript += decoder.decode()
+}
+
+async function drainTerminalOutput(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  decoder: TextDecoder,
+  state: PtyTranscriptState,
+): Promise<void> {
+  try {
+    await readTerminalChunks(reader, decoder, state)
+  } finally {
+    state.readDone = true
+  }
+}
+
+async function writeTerminalInput(
+  terminal: WaffleTerminal,
+  encoder: TextEncoder,
+  text: string,
+): Promise<void> {
+  const bytes = encoder.encode(text)
+  let offset = 0
+  while (offset < bytes.byteLength) {
+    const written = terminal.write(bytes.subarray(offset))
+    if (written > 0) {
+      offset += written
+      continue
+    }
+    await terminal.writable()
+  }
+}
+
+function findOutputMatchEnd(slice: string, needle: string | RegExp): number {
+  if (typeof needle === "string") {
+    const found = slice.indexOf(needle)
+    return found === -1 ? -1 : found + needle.length
+  }
+  const match = needle.exec(slice)
+  return match ? match.index + match[0].length : -1
+}
+
+async function waitForTranscriptMatch(
+  state: PtyTranscriptState,
+  needle: string | RegExp,
+  fromIndex: number,
+  timeoutMs: number,
+): Promise<number> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const slice = state.transcript.slice(fromIndex)
+    const matchEnd = findOutputMatchEnd(slice, needle)
+    if (matchEnd !== -1) return fromIndex + matchEnd
+    if (Date.now() > deadline || state.readDone) {
+      throw new Error(
+        `Timed out waiting for ${String(needle)} in PTY output (from=${fromIndex}, done=${state.readDone}): ${JSON.stringify(slice)}`,
+      )
+    }
+    await Bun.sleep(POLL_INTERVAL_MS)
+  }
+}
+
+async function awaitPtyExit(
+  proc: WaffleProcess,
+  terminal: WaffleTerminal,
+  pump: Promise<void>,
+  state: PtyTranscriptState,
+  timeoutMs: number,
+): Promise<ShellExitStatus> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`Timed out waiting for PTY shell exit: ${JSON.stringify(state.transcript)}`))
+    }, timeoutMs)
+  })
+  try {
+    const result = await Promise.race([proc.result, timeout])
+    terminal.close()
+    await pump.catch(() => undefined)
+    return waffleExitStatus(result.exit)
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export function startWafflePtyShell(
@@ -363,21 +535,8 @@ export function startWafflePtyShell(
   const reader = terminal.output.getReader()
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
-  let transcript = ""
-  let readDone = false
-
-  const pump = (async () => {
-    try {
-      for (;;) {
-        const next = await reader.read()
-        if (next.done) break
-        transcript += decoder.decode(next.value, { stream: true })
-      }
-      transcript += decoder.decode()
-    } finally {
-      readDone = true
-    }
-  })()
+  const state: PtyTranscriptState = { transcript: "", readDone: false }
+  const pump = drainTerminalOutput(reader, decoder, state)
 
   const proc = runtime.spawn(shellPath, Array.from(args), {
     cwd: "/",
@@ -394,72 +553,18 @@ export function startWafflePtyShell(
     deadlineMs: PTY_STEP_TIMEOUT_MS * 3,
   })
 
-  const send = async (text: string): Promise<void> => {
-    const bytes = encoder.encode(text)
-    let offset = 0
-    while (offset < bytes.byteLength) {
-      const written = terminal.write(bytes.subarray(offset))
-      if (written > 0) {
-        offset += written
-        continue
-      }
-      await terminal.writable()
-    }
-  }
-
-  const waitFor = async (
-    needle: string | RegExp,
-    fromIndex = 0,
-    timeoutMs = PTY_STEP_TIMEOUT_MS,
-  ): Promise<number> => {
-    const deadline = Date.now() + timeoutMs
-    for (;;) {
-      const slice = transcript.slice(fromIndex)
-      if (typeof needle === "string") {
-        const found = slice.indexOf(needle)
-        if (found !== -1) return fromIndex + found + needle.length
-      } else {
-        const match = needle.exec(slice)
-        if (match) return fromIndex + match.index + match[0].length
-      }
-      if (Date.now() > deadline || readDone) {
-        throw new Error(
-          `Timed out waiting for ${String(needle)} in PTY output (from=${fromIndex}, done=${readDone}): ${JSON.stringify(slice)}`,
-        )
-      }
-      await Bun.sleep(POLL_INTERVAL_MS)
-    }
-  }
-
-  const waitForExit = async (timeoutMs = PTY_STEP_TIMEOUT_MS): Promise<number> => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => {
-        reject(new Error(`Timed out waiting for PTY shell exit: ${JSON.stringify(transcript)}`))
-      }, timeoutMs)
-    })
-    try {
-      const result = await Promise.race([proc.result, timeout])
-      terminal.close()
-      await pump.catch(() => undefined)
-      return exitCodeOf(result.exit)
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-
-  const close = async () => {
-    await proc.kill().catch(() => undefined)
-    terminal.close()
-    await reader.cancel().catch(() => undefined)
-    await pump.catch(() => undefined)
-  }
-
   return {
-    send,
-    output: () => transcript,
-    waitFor,
-    waitForExit,
-    close,
+    send: (text) => writeTerminalInput(terminal, encoder, text),
+    output: () => state.transcript,
+    waitFor: (needle, fromIndex = 0, timeoutMs = PTY_STEP_TIMEOUT_MS) =>
+      waitForTranscriptMatch(state, needle, fromIndex, timeoutMs),
+    waitForExit: (timeoutMs = PTY_STEP_TIMEOUT_MS) =>
+      awaitPtyExit(proc, terminal, pump, state, timeoutMs),
+    close: async () => {
+      await proc.kill().catch(() => undefined)
+      terminal.close()
+      await reader.cancel().catch(() => undefined)
+      await pump.catch(() => undefined)
+    },
   }
 }

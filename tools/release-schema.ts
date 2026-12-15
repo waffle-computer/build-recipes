@@ -52,9 +52,13 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
+export const GIT_PROGRAM_ID = "git"
+export const DASH_PROGRAM_ID = "dash"
+export const BASH_PROGRAM_ID = "bash"
+
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
-  bash: ["bash"],
+  [FAMILY.BASH]: [BASH_PROGRAM_ID],
   coreutils: [
     "b2sum",
     "cat",
@@ -88,10 +92,10 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "wc",
     "which",
   ],
-  dash: ["dash"],
+  [FAMILY.DASH]: [DASH_PROGRAM_ID],
   diffutils: ["cmp", "diff"],
   findutils: ["find", "xargs"],
-  "git-wasi": ["git"],
+  [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
   jq: ["jq"],
   python: ["python"],
@@ -108,8 +112,19 @@ export type GuestCrate = (typeof GUEST_CRATES)[number]
 export const BROWSER_ENGINES = ["chromium", "firefox", "webkit"] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
-export const BASE_FAMILIES = ["coreutils", "findutils", "grep", "ripgrep", "sed"] as const
-export const COPYLEFT_OPT_IN_FAMILIES = ["bash", "dash", "diffutils", "git-wasi"] as const
+export const BASE_FAMILIES = [
+  FAMILY.COREUTILS,
+  FAMILY.FINDUTILS,
+  FAMILY.GREP,
+  FAMILY.RIPGREP,
+  FAMILY.SED,
+] as const
+export const COPYLEFT_OPT_IN_FAMILIES = [
+  FAMILY.BASH,
+  FAMILY.DASH,
+  FAMILY.DIFFUTILS,
+  FAMILY.GIT_WASI,
+] as const
 
 export const WASI_TARGETS = {
   wasip1: "wasm32-wasip1",
@@ -118,9 +133,6 @@ export const WASI_TARGETS = {
 
 export type WasiTargetName = (typeof WASI_TARGETS)[keyof typeof WASI_TARGETS]
 
-export const GIT_PROGRAM_ID = "git"
-export const DASH_PROGRAM_ID = "dash"
-export const BASH_PROGRAM_ID = "bash"
 export const CONTINUATION_FORK = "continuation"
 export const ORDINARY_PROFILE = "ordinary"
 export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
