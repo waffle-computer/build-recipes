@@ -1,0 +1,47 @@
+Upstream base: https://dawn.googlesource.com/dawn @ cdda346c7ce9483630118c275e20ee128b736afb
+Provenance: MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+  (wink/patches/tint-spirv-reader-skip-validation.patch).
+License: BSD-3-Clause (Dawn) / MIT (mesa-wink).
+Purpose: Skip redundant SPIR-V validation on driver-emitted SPIR-V unless TINT_SPIRV_VALIDATE=1.
+
+--- a/src/tint/lang/spirv/reader/ast_parser/ast_parser.cc
++++ b/src/tint/lang/spirv/reader/ast_parser/ast_parser.cc
+@@ -28,6 +28,7 @@
+ #include "src/tint/lang/spirv/reader/ast_parser/ast_parser.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <limits>
+ #include <string_view>
+ #include <utility>
+@@ -334,7 +335,16 @@
+ 
+     // Only consider modules valid for Vulkan 1.0.  On failure, the message
+     // consumer will set the error status.
+-    if (!spv_tools.Validate(spv_binary_)) {
++    //
++    // wink: the SPIR-V here is the driver's own (zink's emitter), and checking
++    // it took a third of a megabyte of SPIRV-Tools and time on every shader
++    // compile. TINT_SPIRV_VALIDATE=1 in the environment turns the check back
++    // on, for debugging the emitter.
++    static const bool validate = [] {
++        const char* v = getenv("TINT_SPIRV_VALIDATE");
++        return v && *v && *v != '0';
++    }();
++    if (validate && !spv_tools.Validate(spv_binary_)) {
+         success_ = false;
+         return false;
+     }
+@@ -348,7 +358,11 @@
+         optimizer.RegisterPass(spvtools::CreateSplitCombinedImageSamplerPass());
+         optimizer.RegisterPass(spvtools::CreateResolveBindingConflictsPass());
+         std::vector<uint32_t> new_binary;
+-        if (!optimizer.Run(spv_binary_.data(), spv_binary_.size(), &new_binary)) {
++        // wink: Optimizer::Run validates its input first, the same check
++        // again; it follows TINT_SPIRV_VALIDATE too.
++        spvtools::OptimizerOptions opt_options;
++        opt_options.set_run_validator(validate);
++        if (!optimizer.Run(spv_binary_.data(), spv_binary_.size(), &new_binary, opt_options)) {
+             return false;
+         }
+         spv_binary_ = std::move(new_binary);

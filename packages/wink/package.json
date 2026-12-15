@@ -1,0 +1,21 @@
+{
+  "name": "@waffle-os/wink",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Wink (Mesa gex_wgpu + Dawn Tint) OpenGL/GLES over WebGPU static libraries and Waffle Wayland demos.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/wink"
+  },
+  "type": "module",
+  "scripts": {
+    "build:tint": "bun scripts/build-tint.ts",
+    "build:wink": "bun scripts/build-wink.ts",
+    "build:demos": "bun scripts/build-demos.ts",
+    "build": "bun scripts/build-tint.ts && bun scripts/build-wink.ts && bun scripts/build-demos.ts",
+    "test:e2e": "bun test --timeout 240000 tests/browser-e2e.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}
