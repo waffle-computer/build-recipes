@@ -9,6 +9,7 @@ import {
   applyPatchFile,
   buildRoot,
   cloneDirectoryTree,
+  ensureAtomicPinnedSourceCache,
   ensureCppWasiConfig,
   fileByteSize,
   isStampCurrent,
@@ -23,10 +24,11 @@ import {
   wasiLibcPinFile,
   winkOutDir,
   writeStamp,
+  type SourcePinEntry,
 } from "./common.ts"
 import { buildTint, type BuiltTintArtifact } from "./build-tint.ts"
 
-const MESA_FETCH_MARKER = ".waffle-fetched"
+const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
 const LOCAL_MESA_REF = "/work/projects/references/mesa-wink"
 const MESON_VENV_PACKAGES = ["meson>=1.4,<2", "mako>=1.1", "pyyaml>=6.0", "packaging>=21"] as const
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
@@ -107,24 +109,36 @@ function populateMesaSourceDir(mesaDir: string, repository: string, revision: st
   execFileSync("git", ["-C", mesaDir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
 }
 
-function ensureMesaSourceCache(): string {
-  const pin = sourcesLock.upstreams.mesaWink
-  const cacheDir = resolveSourceCacheDir()
-  const mesaDir = join(cacheDir, `mesa-wink-${pin.revision.slice(0, 8)}`)
-  if (existsSync(join(mesaDir, MESA_FETCH_MARKER))) {
-    return mesaDir
-  }
-  mkdirSync(cacheDir, { recursive: true })
-  rmSync(mesaDir, { recursive: true, force: true })
-  mkdirSync(mesaDir, { recursive: true })
-  try {
-    populateMesaSourceDir(mesaDir, pin.repository, pin.revision)
-    writeFileSync(join(mesaDir, MESA_FETCH_MARKER), `${pin.revision}\n`)
-  } catch (error) {
-    rmSync(mesaDir, { recursive: true, force: true })
-    throw error
-  }
-  return mesaDir
+export interface MesaUpstreamPin {
+  readonly repository: string
+  readonly revision: string
+}
+
+export interface EnsureMesaSourceCacheOptions {
+  readonly cacheDir?: string
+  readonly pin?: MesaUpstreamPin
+  readonly populate?: (stageDir: string, pin: MesaUpstreamPin) => void
+}
+
+export function getMesaSourcePins(
+  pin: MesaUpstreamPin = sourcesLock.upstreams.mesaWink,
+): readonly SourcePinEntry[] {
+  return [{ name: "mesaWink", repository: pin.repository, revision: pin.revision }]
+}
+
+export function ensureMesaSourceCache(options: EnsureMesaSourceCacheOptions = {}): string {
+  const pin = options.pin ?? sourcesLock.upstreams.mesaWink
+  const cacheDir = options.cacheDir ?? resolveSourceCacheDir()
+  const populate =
+    options.populate ??
+    ((stageDir: string, targetPin: MesaUpstreamPin) =>
+      populateMesaSourceDir(stageDir, targetPin.repository, targetPin.revision))
+  return ensureAtomicPinnedSourceCache({
+    cacheDir,
+    prefix: MESA_SOURCE_CACHE_PREFIX,
+    pins: getMesaSourcePins(pin),
+    populate: (stageDir) => populate(stageDir, pin),
+  })
 }
 
 function stageWebGpuIncludeRoot(): string {
@@ -217,7 +231,7 @@ function computeWinkBuildKey(
   )
   return sha256String(
     JSON.stringify({
-      mesaWink: sourcesLock.upstreams.mesaWink.revision,
+      mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
       patches: patchHashes,
       winkWaffleC: sha256File(join(packageRoot, "src/wink_waffle.c")),
       winkWaffleH: sha256File(join(packageRoot, "include/wink_waffle.h")),

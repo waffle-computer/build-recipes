@@ -5,9 +5,11 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -38,6 +40,8 @@ const MISE_NINJA_SPEC = "ninja@1.13.2"
 const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
 const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
 const STAMP_FILE = ".waffle-stamp"
+export const SOURCE_PIN_MANIFEST_FILE = ".waffle-source-pins.json"
+const SOURCE_PIN_SCHEMA_VERSION = 1
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
 const OBJDUMP_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const FORBIDDEN_EMSCRIPTEN_SYMBOLS = /\b(?:wink_js_|gex_wgpu_jspi_|emscripten_)\w*/
@@ -117,6 +121,166 @@ export function isStampCurrent(dir: string, key: string): boolean {
 export function writeStamp(dir: string, key: string): void {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, STAMP_FILE), `${key}\n`)
+}
+
+export interface SourcePinEntry {
+  readonly name: string
+  readonly repository: string
+  readonly revision: string
+}
+
+export interface SourcePinManifest {
+  readonly schemaVersion: typeof SOURCE_PIN_SCHEMA_VERSION
+  readonly key: string
+  readonly pins: readonly SourcePinEntry[]
+}
+
+export interface PinnedSourceCacheOptions {
+  readonly cacheDir: string
+  readonly prefix: string
+  readonly pins: readonly SourcePinEntry[]
+  readonly populate: (stageDir: string) => void
+}
+
+function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly SourcePinEntry[] {
+  return pins
+    .map((pin) => ({ name: pin.name, repository: pin.repository, revision: pin.revision }))
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+}
+
+export function computeSourcePinKey(pins: readonly SourcePinEntry[]): string {
+  const canonical = canonicalizeSourcePins(pins)
+  return sha256String(JSON.stringify({ schemaVersion: SOURCE_PIN_SCHEMA_VERSION, pins: canonical }))
+}
+
+export function resolvePinnedSourceCache(
+  cacheDir: string,
+  prefix: string,
+  pins: readonly SourcePinEntry[],
+): { readonly key: string; readonly dir: string; readonly pins: readonly SourcePinEntry[] } {
+  const canonical = canonicalizeSourcePins(pins)
+  const key = computeSourcePinKey(canonical)
+  return { key, dir: join(cacheDir, `${prefix}-${key}`), pins: canonical }
+}
+
+function isSourcePinEntry(value: unknown): value is SourcePinEntry {
+  if (typeof value !== "object" || value === null) return false
+  const rec = value as Record<string, unknown>
+  return (
+    typeof rec.name === "string" &&
+    typeof rec.repository === "string" &&
+    typeof rec.revision === "string"
+  )
+}
+
+function parseSourcePinManifest(raw: string): SourcePinManifest | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== "object" || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.schemaVersion !== SOURCE_PIN_SCHEMA_VERSION) return null
+  if (typeof rec.key !== "string" || !Array.isArray(rec.pins)) return null
+  if (!rec.pins.every(isSourcePinEntry)) return null
+  return {
+    schemaVersion: SOURCE_PIN_SCHEMA_VERSION,
+    key: rec.key,
+    pins: rec.pins,
+  }
+}
+
+export function isPinnedSourceCacheValid(dir: string, pins: readonly SourcePinEntry[]): boolean {
+  const manifestPath = join(dir, SOURCE_PIN_MANIFEST_FILE)
+  if (!existsSync(manifestPath)) return false
+  const manifest = parseSourcePinManifest(readFileSync(manifestPath, "utf8"))
+  if (!manifest) return false
+  const canonical = canonicalizeSourcePins(pins)
+  const expectedKey = computeSourcePinKey(canonical)
+  if (manifest.key !== expectedKey || manifest.pins.length !== canonical.length) return false
+  for (let i = 0; i < canonical.length; i += 1) {
+    const have = manifest.pins[i]!
+    const want = canonical[i]!
+    if (
+      have.name !== want.name ||
+      have.repository !== want.repository ||
+      have.revision !== want.revision
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+function publishStagedSourceDir(
+  cacheDir: string,
+  prefix: string,
+  stageDir: string,
+  targetDir: string,
+  pins: readonly SourcePinEntry[],
+): void {
+  try {
+    renameSync(stageDir, targetDir)
+    return
+  } catch {
+    if (isPinnedSourceCacheValid(targetDir, pins)) {
+      rmSync(stageDir, { recursive: true, force: true })
+      return
+    }
+  }
+  /* Target exists with an incomplete or mismatched stamp: quarantine and replace atomically. */
+  const staleDir = mkdtempSync(join(cacheDir, `.${prefix}-stale-`))
+  rmSync(staleDir, { recursive: true, force: true })
+  try {
+    renameSync(targetDir, staleDir)
+  } catch {
+    /* Another process may have replaced or removed targetDir concurrently. */
+  }
+  rmSync(staleDir, { recursive: true, force: true })
+  try {
+    renameSync(stageDir, targetDir)
+  } catch (error) {
+    if (isPinnedSourceCacheValid(targetDir, pins)) {
+      rmSync(stageDir, { recursive: true, force: true })
+      return
+    }
+    throw error
+  }
+}
+
+export function ensureAtomicPinnedSourceCache(options: PinnedSourceCacheOptions): string {
+  const { key, dir, pins } = resolvePinnedSourceCache(
+    options.cacheDir,
+    options.prefix,
+    options.pins,
+  )
+  if (isPinnedSourceCacheValid(dir, pins)) return dir
+
+  mkdirSync(options.cacheDir, { recursive: true })
+  const stageDir = mkdtempSync(join(options.cacheDir, `.${options.prefix}-${key.slice(0, 12)}-`))
+  try {
+    options.populate(stageDir)
+    const manifest: SourcePinManifest = {
+      schemaVersion: SOURCE_PIN_SCHEMA_VERSION,
+      key,
+      pins,
+    }
+    writeFileSync(
+      join(stageDir, SOURCE_PIN_MANIFEST_FILE),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    )
+    assert.ok(
+      isPinnedSourceCacheValid(stageDir, pins),
+      `Staged source cache manifest validation failed in ${stageDir}`,
+    )
+    publishStagedSourceDir(options.cacheDir, options.prefix, stageDir, dir, pins)
+  } catch (error) {
+    rmSync(stageDir, { recursive: true, force: true })
+    throw error
+  }
+  return dir
 }
 
 export function applyPatchFile(targetDir: string, patchPath: string): void {

@@ -1,7 +1,8 @@
 Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
 License: MIT (Mesa / mesa-wink).
 Purpose: Apply browser-vs-native WINK_BROWSER guards on WASI (never defining __EMSCRIPTEN__)
-  and replace JSPI map wait loops with WGPUCallbackMode_WaitAnyOnly + wink_waffle_wait_future.
+  and route blocking buffer readback maps through wink_waffle_map_buffer_read (heap-owned
+  WaitAnyOnly callback state).
 
 diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
 --- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
@@ -19,12 +20,14 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
  /* The clock GEX_WGPU_TIMING reads, in ns. In the browser, performance.now()
   * straight: os_time_get_nano goes through clock_gettime and WASI's
   * clock_time_get, which adds the time origin and stores a BigInt, several
-@@ -492,8 +498,12 @@ gex_wgpu_queue_write(WGPUQueue queue, WGPUBuffer buffer, uint64_t offset,
+@@ -492,8 +498,14 @@
  #define wgpuBufferMapAsync(...) \
     (gex_wgpu_coalesce_flush(), wgpuBufferMapAsync(__VA_ARGS__))
  
 +#ifdef __wasi__
-+extern bool wink_waffle_wait_future(WGPUFuture future);
++extern bool wink_waffle_map_buffer_read(void *buffer, size_t offset, size_t size,
++                                        uint32_t *out_status, char *out_message,
++                                        size_t out_message_cap);
 +#else
  extern void gex_wgpu_jspi_wait(void);
  extern void gex_wgpu_jspi_signal(void);
@@ -32,25 +35,30 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
  
  /* st/mesa enables ARB_uniform_buffer_object only when a stage offers at least
   * 12 uniform blocks, which is 13 constant buffers counting GL's default block.
-@@ -7107,6 +7117,30 @@ static void gex_wgpu_map_callback(WGPUMapAsyncStatus status,
+@@ -7103,9 +7115,34 @@
+    return true;
+ }
+ 
++#ifndef __wasi__
+ static void gex_wgpu_map_callback(WGPUMapAsyncStatus status,
                                    WGPUStringView message,
                                    void *userdata1, void *userdata2);
- 
++#endif
++
 +static void
 +gex_wgpu_map_read_blocking(WGPUBuffer buffer, size_t offset, size_t size,
 +                           struct gex_wgpu_map_state *state)
 +{
-+   WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 +#ifdef __wasi__
-+   callback.mode = WGPUCallbackMode_WaitAnyOnly;
-+   callback.callback = gex_wgpu_map_callback;
-+   callback.userdata1 = state;
-+   WGPUFuture future = wgpuBufferMapAsync(buffer, WGPUMapMode_Read, offset, size, callback);
-+   if (!wink_waffle_wait_future(future) || !state->done) {
-+      state->status = WGPUMapAsyncStatus_Error;
-+      state->done = true;
-+   }
++   gex_wgpu_coalesce_flush();
++   uint32_t map_status = (uint32_t)WGPUMapAsyncStatus_Error;
++   state->message[0] = '\0';
++   bool ok = wink_waffle_map_buffer_read(buffer, offset, size, &map_status,
++                                         state->message, sizeof(state->message));
++   state->status = ok ? (WGPUMapAsyncStatus)map_status : WGPUMapAsyncStatus_Error;
++   state->done = true;
 +#else
++   WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
 +   callback.mode = WGPUCallbackMode_AllowSpontaneous;
 +   callback.callback = gex_wgpu_map_callback;
 +   callback.userdata1 = state;
@@ -59,11 +67,10 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
 +      gex_wgpu_jspi_wait();
 +#endif
 +}
-+
+ 
  /* Read a 4-byte-aligned range of a buffer back from the GPU. Used both by a
   * read map of a GPU-written buffer and to fill a shadow that is being created
-  * after the fact -- once the aligned-subdata path below stops creating one
-@@ -7534,13 +7568,7 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
+@@ -7534,13 +7571,7 @@
     struct gex_wgpu_map_state state = {WGPUMapAsyncStatus_Success, false};
     bool ok = false;
     if (staging) {
@@ -78,7 +85,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
        if (state.status == WGPUMapAsyncStatus_Success)
           ok = gex_wgpu_read_mapped(staging, 0, dest, size);
        wgpuBufferUnmap(staging);
-@@ -7715,14 +7743,7 @@ gex_wgpu_verify_check(struct gex_wgpu_context *ctx)
+@@ -7715,14 +7746,7 @@
     if (!ctx->verify_count)
        return;
     struct gex_wgpu_map_state state = {WGPUMapAsyncStatus_Success, false};
@@ -94,17 +101,23 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
     const uint64_t was = gex_wgpu_verify_checked;
     uint8_t *have = NULL;
     if (state.status == WGPUMapAsyncStatus_Success)
-@@ -23917,7 +23938,9 @@ gex_wgpu_map_callback(WGPUMapAsyncStatus status, WGPUStringView message,
-       state->message[n] = '\0';
-    }
-    state->done = true;
-+#ifndef __wasi__
-    gex_wgpu_jspi_signal();
-+#endif
+@@ -23904,6 +23928,7 @@
+       pipe_sampler_view_reference(&slots[start_slot + num_views + i], NULL);
  }
  
++#ifndef __wasi__
+ static void
+ gex_wgpu_map_callback(WGPUMapAsyncStatus status, WGPUStringView message,
+                       void *userdata1, void *userdata2)
+@@ -23919,6 +23944,7 @@
+    state->done = true;
+    gex_wgpu_jspi_signal();
+ }
++#endif
+ 
  /* Which depth-upload pipeline a format needs: the depth-stencil state has to
-@@ -24737,26 +24760,13 @@ gex_wgpu_read_depth(struct gex_wgpu_context *ctx,
+  * name the attachment's exact format, so one pipeline per format this driver
+@@ -24737,26 +24763,13 @@
     bool depth_mapped = false, stencil_mapped = false;
     if (ok) {
        struct gex_wgpu_map_state state = {WGPUMapAsyncStatus_Success, false};
@@ -133,7 +146,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
        stencil_mapped = state.status == WGPUMapAsyncStatus_Success;
        ok = stencil_mapped;
     }
-@@ -25174,16 +25184,7 @@ gex_wgpu_texture_map(struct pipe_context *pipe,
+@@ -25174,16 +25187,7 @@
     wgpuCommandBufferRelease(command);
  
     struct gex_wgpu_map_state state = {0};
@@ -151,7 +164,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
  
     /* Read a row at a time out of the mapping: see gex_wgpu_read_mapped.
      * Not all of it through a pointer, which in a browser is a copy of the
-@@ -25419,13 +25420,7 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25419,13 +25423,7 @@
        struct gex_wgpu_map_state state = {WGPUMapAsyncStatus_Success, false};
        bool mapped = false;
        if (staging) {
@@ -166,7 +179,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
           mapped = state.status == WGPUMapAsyncStatus_Success;
        }
        if (mapped) {
-@@ -26683,14 +26678,7 @@ gex_wgpu_occlusion_read(struct gex_wgpu_context *ctx, unsigned slot,
+@@ -26683,14 +26681,7 @@
     wgpuCommandBufferRelease(commands);
  
     struct gex_wgpu_map_state state = {WGPUMapAsyncStatus_Success, false};
@@ -182,7 +195,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
     const bool mapped = state.status == WGPUMapAsyncStatus_Success &&
                         gex_wgpu_read_mapped(ctx->occlusion_readback, 0, out, sizeof(*out));
     wgpuBufferUnmap(ctx->occlusion_readback);
-@@ -55035,7 +55023,7 @@ gex_wgpu_screen_create(WGPUDevice device)
+@@ -55035,7 +55026,7 @@
      * browser they stay undefined -- which the fallbacks below expect. */
     uint32_t storage_buffers_vertex = WGPU_LIMIT_U32_UNDEFINED;
     uint32_t storage_buffers_fragment = WGPU_LIMIT_U32_UNDEFINED;
@@ -191,7 +204,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
     WGPUCompatibilityModeLimits stage_limits = WGPU_COMPATIBILITY_MODE_LIMITS_INIT;
     limits.nextInChain = &stage_limits.chain;
  #endif
-@@ -55062,7 +55050,7 @@ gex_wgpu_screen_create(WGPUDevice device)
+@@ -55062,7 +55053,7 @@
  #if !defined(WGPU_COMPATIBILITY_MODE_LIMITS_INIT)
     storage_buffers_vertex = limits.maxStorageBuffersInVertexStage;
     storage_buffers_fragment = limits.maxStorageBuffersInFragmentStage;
@@ -200,7 +213,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
     storage_buffers_vertex = stage_limits.maxStorageBuffersInVertexStage;
     storage_buffers_fragment = stage_limits.maxStorageBuffersInFragmentStage;
  #endif
-@@ -55241,7 +55229,7 @@ gex_wgpu_screen_create(WGPUDevice device)
+@@ -55241,7 +55232,7 @@
        wgpuDeviceHasFeature(device, WGPUFeatureName_TextureFormatsTier1) &&
        !getenv("GEX_WGPU_NO_TIER1");
     gex_wgpu_native_unorm16 = screen->texture_formats_tier1;
@@ -209,7 +222,7 @@ diff --git a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c b/src/gallium/driver
     /* Browser tier 1 exposes norm16 with an unfilterable-float sample type.
      * GL permits linear filtering, so retain the float32 backing until the
      * sampler lowering can implement filtering for these native textures. */
-@@ -55253,7 +55241,7 @@ gex_wgpu_screen_create(WGPUDevice device)
+@@ -55253,7 +55244,7 @@
        wgpuDeviceHasFeature(device, WGPUFeatureName_Float32Blendable);
     screen->dual_source_blending =
        wgpuDeviceHasFeature(device, WGPUFeatureName_DualSourceBlending);

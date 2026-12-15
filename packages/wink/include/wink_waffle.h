@@ -10,10 +10,21 @@
 extern "C" {
 #endif
 
+enum {
+    WINK_WAFFLE_MAX_SURFACE_DIM = 4096u
+};
+
 typedef enum WinkWaffleSurfaceKind {
     WINK_WAFFLE_SURFACE_DIRECT = 0u,
     WINK_WAFFLE_SURFACE_WAYLAND = 1u
 } WinkWaffleSurfaceKind;
+
+typedef enum WinkWaffleSwapResult {
+    WINK_WAFFLE_SWAP_OK = 0,
+    WINK_WAFFLE_SWAP_TIMEOUT = 1,
+    WINK_WAFFLE_SWAP_NO_CANVAS = 2,
+    WINK_WAFFLE_SWAP_DEVICE_LOST = 3
+} WinkWaffleSwapResult;
 
 /* Passed via wink_surface_attribs.native_layer on Waffle (__wasi__).
  * Copied by wink_surface_create so stack-allocated descriptors are safe. */
@@ -31,12 +42,44 @@ void wink_waffle_release_device(void);
 void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc);
 void *wink_waffle_create_wayland_surface(void *wl_display, void *wl_surface);
 void *wink_waffle_create_direct_surface(uint32_t surface_id);
+bool wink_waffle_configure_surface(
+    void *device,
+    void *surface,
+    uint32_t width,
+    uint32_t height,
+    bool opaque,
+    bool *io_configured,
+    bool *io_confirmed
+);
+WinkWaffleSwapResult wink_waffle_swap_surface(
+    void *device,
+    void *surface,
+    void *from_texture,
+    uint32_t width,
+    uint32_t height,
+    bool opaque,
+    bool *io_configured,
+    bool *io_confirmed
+);
+bool wink_waffle_map_buffer_read(
+    void *buffer,
+    size_t offset,
+    size_t size,
+    uint32_t *out_status,
+    char *out_message,
+    size_t out_message_cap
+);
 void wink_waffle_yield_frames(int frames);
 
 /* Diagnostic counters and helpers for tests and windowing layers. */
 void *wink_waffle_webgpu_instance(void);
 uint32_t wink_waffle_webgpu_error_count(void);
 void wink_waffle_reset_error_count(void);
+int wink_waffle_unexpected_device_lost(void);
+void wink_waffle_reset_device_lost(void);
+void wink_waffle_handle_device_lost(uint32_t reason, const char *message, size_t message_len);
+uint32_t wink_waffle_live_map_waits(void);
+void wink_waffle_shutdown_instance(void);
 
 #ifdef __cplusplus
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -10,6 +10,7 @@ import {
   buildRoot,
   cloneDirectoryTree,
   copyMatchingTree,
+  ensureAtomicPinnedSourceCache,
   ensureCppWasiConfig,
   fileByteSize,
   findFilesByPattern,
@@ -25,11 +26,25 @@ import {
   verifySingleThreadedArchiveHygiene,
   wasiLibcPinFile,
   writeStamp,
+  type SourcePinEntry,
 } from "./common.ts"
 
-const DAWN_FETCH_MARKER = ".waffle-fetched"
+const TINT_SOURCE_CACHE_PREFIX = "dawn"
 const TINT_HEADER_EXTENSIONS = [".h", ".inc"] as const
 const TINT_WARN_SUPPRESSIONS = "-Wno-c2y-extensions -Wno-deprecated-pragma"
+
+export interface TintUpstreamPins {
+  readonly dawn: { readonly repository: string; readonly revision: string }
+  readonly spirvTools: { readonly repository: string; readonly revision: string }
+  readonly spirvHeaders: { readonly repository: string; readonly revision: string }
+  readonly [key: string]: { readonly repository: string; readonly revision: string }
+}
+
+export interface EnsureDawnSourceCacheOptions {
+  readonly cacheDir?: string
+  readonly upstreams?: TintUpstreamPins
+  readonly populate?: (stageDir: string, upstreams: TintUpstreamPins) => void
+}
 
 export interface BuiltTintArtifact {
   readonly outDir: string
@@ -50,39 +65,49 @@ function fetchGitAt(dir: string, repoUrl: string, revision: string): void {
   execFileSync("git", ["-C", dir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
 }
 
-function ensureDawnSourceCache(): string {
-  const dawnPin = sourcesLock.upstreams.dawn
-  const spvToolsPin = sourcesLock.upstreams.spirvTools
-  const spvHeadersPin = sourcesLock.upstreams.spirvHeaders
-  const cacheDir = resolveSourceCacheDir()
-  const dawnDir = join(cacheDir, `dawn-${dawnPin.revision.slice(0, 8)}`)
-  if (existsSync(join(dawnDir, DAWN_FETCH_MARKER))) {
-    return dawnDir
+export function getTintSourcePins(
+  upstreams: TintUpstreamPins = sourcesLock.upstreams,
+): readonly SourcePinEntry[] {
+  const pins: SourcePinEntry[] = []
+  for (const [name, entry] of Object.entries(upstreams)) {
+    if (name === "mesaWink") continue
+    pins.push({ name, repository: entry.repository, revision: entry.revision })
   }
-  mkdirSync(cacheDir, { recursive: true })
-  try {
-    fetchGitAt(dawnDir, dawnPin.repository, dawnPin.revision)
-    execFileSync(
-      "python3",
-      [join(dawnDir, "tools/fetch_dawn_dependencies.py"), "-d", dawnDir, "-s"],
-      { stdio: "inherit" },
-    )
-    fetchGitAt(
-      join(dawnDir, "third_party/spirv-tools/src"),
-      spvToolsPin.repository,
-      spvToolsPin.revision,
-    )
-    fetchGitAt(
-      join(dawnDir, "third_party/spirv-headers/src"),
-      spvHeadersPin.repository,
-      spvHeadersPin.revision,
-    )
-    writeFileSync(join(dawnDir, DAWN_FETCH_MARKER), `${dawnPin.revision}\n`)
-  } catch (error) {
-    rmSync(dawnDir, { recursive: true, force: true })
-    throw error
-  }
-  return dawnDir
+  return pins
+}
+
+function populateDawnSourceDir(stageDir: string, upstreams: TintUpstreamPins): void {
+  const dawnPin = upstreams.dawn
+  const spvToolsPin = upstreams.spirvTools
+  const spvHeadersPin = upstreams.spirvHeaders
+  fetchGitAt(stageDir, dawnPin.repository, dawnPin.revision)
+  execFileSync(
+    "python3",
+    [join(stageDir, "tools/fetch_dawn_dependencies.py"), "-d", stageDir, "-s"],
+    { stdio: "inherit" },
+  )
+  fetchGitAt(
+    join(stageDir, "third_party/spirv-tools/src"),
+    spvToolsPin.repository,
+    spvToolsPin.revision,
+  )
+  fetchGitAt(
+    join(stageDir, "third_party/spirv-headers/src"),
+    spvHeadersPin.repository,
+    spvHeadersPin.revision,
+  )
+}
+
+export function ensureDawnSourceCache(options: EnsureDawnSourceCacheOptions = {}): string {
+  const upstreams = options.upstreams ?? sourcesLock.upstreams
+  const cacheDir = options.cacheDir ?? resolveSourceCacheDir()
+  const populate = options.populate ?? populateDawnSourceDir
+  return ensureAtomicPinnedSourceCache({
+    cacheDir,
+    prefix: TINT_SOURCE_CACHE_PREFIX,
+    pins: getTintSourcePins(upstreams),
+    populate: (stageDir) => populate(stageDir, upstreams),
+  })
 }
 
 function computeTintBuildKey(sdkPath: string, sysrootPath: string): string {
@@ -91,9 +116,7 @@ function computeTintBuildKey(sdkPath: string, sysrootPath: string): string {
   )
   return sha256String(
     JSON.stringify({
-      dawn: sourcesLock.upstreams.dawn.revision,
-      spirvTools: sourcesLock.upstreams.spirvTools.revision,
-      spirvHeaders: sourcesLock.upstreams.spirvHeaders.revision,
+      sourcePins: getTintSourcePins(sourcesLock.upstreams),
       patches: patchHashes,
       sdkPath,
       sysrootPath,

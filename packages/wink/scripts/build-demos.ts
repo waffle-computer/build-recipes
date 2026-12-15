@@ -126,6 +126,19 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
   return wasmPath
 }
 
+export function buildWinkLifecycleTestWasm(wink: BuiltWinkArtifact, sdk: BuiltWebGpuSdk): string {
+  return linkWinkDemo(
+    {
+      name: "wink-lifecycle-test",
+      sources: [join(packageRoot, "tests/wink_wasi_lifecycle_test.c")],
+      includeWayland: false,
+      extraCFlags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+    },
+    wink,
+    sdk,
+  )
+}
+
 export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
   const { env } = ensureCppWasiConfig(wasiTarget)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {

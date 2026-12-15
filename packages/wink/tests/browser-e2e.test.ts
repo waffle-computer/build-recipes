@@ -5,8 +5,13 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
-import { buildWinkDemos, type BuiltWinkDemos } from "../scripts/build-demos.ts"
+import {
+  buildWinkDemos,
+  buildWinkLifecycleTestWasm,
+  type BuiltWinkDemos,
+} from "../scripts/build-demos.ts"
 import type { WinkE2eOutput } from "./browser-e2e-page.ts"
+import { assertSmokePassesAndFeatureChange } from "./smoke-report.ts"
 
 const SOFTWARE_WEBGPU_ARGS = [
   "--enable-unsafe-webgpu",
@@ -67,6 +72,7 @@ let baseUrl: string
 
 beforeAll(async () => {
   demos = await buildWinkDemos()
+  const lifecycleWasm = buildWinkLifecycleTestWasm(demos.wink, demos.sdk)
   scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "w2-wink-e2e-"))
 
   const [appJs, fsJs, procOwnerJs, preview1Js, notificationJs, displayJs] = await Promise.all([
@@ -101,6 +107,7 @@ beforeAll(async () => {
     ["/workers/preview1.js", { body: preview1Js, type: "text/javascript; charset=utf-8" }],
     ["/workers/notification.js", { body: notificationJs, type: "text/javascript; charset=utf-8" }],
     ["/workers/display.js", { body: displayJs, type: "text/javascript; charset=utf-8" }],
+    ["/wasm/wink-lifecycle-test.wasm", { body: Bun.file(lifecycleWasm), type: "application/wasm" }],
     ["/wasm/wink_smoke.wasm", { body: Bun.file(demos.smokeWasm), type: "application/wasm" }],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
@@ -133,6 +140,32 @@ afterAll(async () => {
   }
 })
 
+function assertLifecyclePassed(
+  lifecycleExt: WinkE2eOutput["lifecycleExt"],
+  lifecycle: WinkE2eOutput["lifecycle"],
+): void {
+  assert.equal(
+    lifecycleExt.exitCode,
+    0,
+    `wink-lifecycle-test external-device failed (exit ${lifecycleExt.exitCode}):\nstdout: ${lifecycleExt.stdout}\nstderr: ${lifecycleExt.stderr}`,
+  )
+  assert.ok(
+    lifecycleExt.stdout.includes("LIFECYCLE_EXT_OK ext_rejected=1"),
+    `Unexpected external-device guest output:\n${lifecycleExt.stdout}\n${lifecycleExt.stderr}`,
+  )
+  assert.equal(
+    lifecycle.exitCode,
+    0,
+    `wink-lifecycle-test failed (exit ${lifecycle.exitCode}):\nstdout: ${lifecycle.stdout}\nstderr: ${lifecycle.stderr}`,
+  )
+  assert.ok(
+    lifecycle.stdout.includes(
+      "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1",
+    ),
+    `Unexpected lifecycle guest output:\n${lifecycle.stdout}\n${lifecycle.stderr}`,
+  )
+}
+
 function assertWinkSmokeMatchesDonor(smoke: WinkE2eOutput["smoke"]): void {
   const combined = `${smoke.stdout}\n${smoke.stderr}`
   assert.ok(
@@ -156,8 +189,7 @@ function assertWinkSmokeMatchesDonor(smoke: WinkE2eOutput["smoke"]): void {
     combined.includes("3.2 (Compatibility Profile)"),
     "Missing GL 3.2 Compatibility version string",
   )
-  assert.ok(combined.includes("-- native compression"), "Missing native compression pass")
-  assert.ok(combined.includes("-- cpu-decoded compression"), "Missing CPU-decoded compression pass")
+  assertSmokePassesAndFeatureChange(smoke.stdout, smoke.stderr)
 }
 
 function assertGearsPassed(gears: WinkE2eOutput["gears"]): void {
@@ -240,44 +272,47 @@ function assertScenePassed(scene: WinkE2eOutput["scene"]): void {
   )
 }
 
+async function runSingleChromiumPass(run: number): Promise<void> {
+  const browser = await chromium.launch({
+    headless: true,
+    args: Array.from(SOFTWARE_WEBGPU_ARGS),
+  })
+  try {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const consoleErrors: string[] = []
+    page.on("pageerror", (err) => consoleErrors.push(String(err)))
+    page.on("console", (msg) => {
+      if (msg.type() === "error") consoleErrors.push(msg.text())
+    })
+
+    await page.goto(baseUrl, { waitUntil: "load" })
+    const result = await page.evaluate(async () => {
+      const fn = (globalThis as { __runWinkE2e?: () => Promise<WinkE2eOutput> }).__runWinkE2e
+      if (!fn) throw new Error("Missing __runWinkE2e entrypoint")
+      return await fn()
+    })
+
+    const reportPath = process.env.WINK_E2E_CAPTURE_JSON
+    if (reportPath && run === 1) {
+      writeFileSync(reportPath, JSON.stringify({ sizes: demos.sizes, result }, null, 2))
+    }
+
+    assertLifecyclePassed(result.lifecycleExt, result.lifecycle)
+    assertWinkSmokeMatchesDonor(result.smoke)
+    assertGearsPassed(result.gears)
+    assertScenePassed(result.scene)
+    assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
+  } finally {
+    await browser.close()
+  }
+}
+
 describe("Wink OpenGL/GLES over WebGPU + Wayland Chromium SwiftShader E2E", () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
       `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
-      async () => {
-        const browser = await chromium.launch({
-          headless: true,
-          args: Array.from(SOFTWARE_WEBGPU_ARGS),
-        })
-        try {
-          const context = await browser.newContext()
-          const page = await context.newPage()
-          const consoleErrors: string[] = []
-          page.on("pageerror", (err) => consoleErrors.push(String(err)))
-          page.on("console", (msg) => {
-            if (msg.type() === "error") consoleErrors.push(msg.text())
-          })
-
-          await page.goto(baseUrl, { waitUntil: "load" })
-          const result = await page.evaluate(async () => {
-            const fn = (globalThis as { __runWinkE2e?: () => Promise<WinkE2eOutput> }).__runWinkE2e
-            if (!fn) throw new Error("Missing __runWinkE2e entrypoint")
-            return await fn()
-          })
-
-          const reportPath = process.env.WINK_E2E_CAPTURE_JSON
-          if (reportPath && run === 1) {
-            writeFileSync(reportPath, JSON.stringify({ sizes: demos.sizes, result }, null, 2))
-          }
-
-          assertWinkSmokeMatchesDonor(result.smoke)
-          assertGearsPassed(result.gears)
-          assertScenePassed(result.scene)
-          assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
-        } finally {
-          await browser.close()
-        }
-      },
+      () => runSingleChromiumPass(run),
       TEST_TIMEOUT_MS,
     )
   }

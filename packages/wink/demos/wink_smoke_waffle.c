@@ -18,12 +18,13 @@
 int main(void) {
     size_t mem_init_pages = __builtin_wasm_memory_size(0);
     wink_waffle_reset_error_count();
+    wink_waffle_reset_device_lost();
 
     int failed = wink_smoke_upstream_main();
 
     size_t mem_peak_pages = __builtin_wasm_memory_size(0);
     uint32_t wgpu_errors = wink_waffle_webgpu_error_count();
-    int device_lost = wink_device_lost();
+    int device_lost = wink_waffle_unexpected_device_lost();
 
     printf(
         "WAFFLE_SMOKE_SUMMARY failed=%d webgpu_errors=%u device_lost=%d "

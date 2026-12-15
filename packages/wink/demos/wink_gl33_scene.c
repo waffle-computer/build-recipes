@@ -426,6 +426,7 @@ static void create_fbo_targets(
 int main(void) {
     size_t mem_init_pages = __builtin_wasm_memory_size(0);
     wink_waffle_reset_error_count();
+    wink_waffle_reset_device_lost();
 
     WinkWaylandWindow win;
     if (!wink_wl_window_open(&win, "Waffle Wink GL 3.2 Core Scene + Picking", SCENE_WIDTH, SCENE_HEIGHT)) {
@@ -607,7 +608,7 @@ int main(void) {
     printf(
         "SCENE_OK webgpu_errors=%u device_lost=%d mem_init_pages=%zu mem_peak_pages=%zu\n",
         wink_waffle_webgpu_error_count(),
-        wink_device_lost(),
+        wink_waffle_unexpected_device_lost(),
         mem_init_pages,
         mem_peak_pages
     );

@@ -1,13 +1,28 @@
 import {
   createRuntime,
   type DisplayGpuClient,
+  type DisplaySurface,
   type Runtime,
   type RuntimeDisplay,
   type RuntimeNetwork,
 } from "@waffle-os/runtime"
-import { startWinkWaylandCompositor, type FrameSize } from "./wayland-compositor.ts"
+import {
+  startWinkWaylandCompositor,
+  type FrameSize,
+  type WinkWaylandCompositor,
+} from "./wayland-compositor.ts"
 
 export interface WinkE2eOutput {
+  readonly lifecycleExt: {
+    readonly exitCode: number
+    readonly stdout: string
+    readonly stderr: string
+  }
+  readonly lifecycle: {
+    readonly exitCode: number
+    readonly stdout: string
+    readonly stderr: string
+  }
   readonly smoke: {
     readonly exitCode: number
     readonly stdout: string
@@ -54,6 +69,12 @@ const RACE_KIND = {
   FRAME: "frame",
   EXIT: "exit",
 } as const
+
+interface WindowContext {
+  readonly canvas: HTMLCanvasElement
+  readonly session: ReturnType<RuntimeDisplay["createGraphicsSession"]>
+  readonly compositor: WinkWaylandCompositor
+}
 
 function readCanvasPixels(canvas: HTMLCanvasElement): Uint8ClampedArray {
   const probe = document.createElement("canvas")
@@ -134,16 +155,56 @@ function createWindowCanvas(): HTMLCanvasElement {
   return canvas
 }
 
-async function listenWaylandSocket(runtime: Runtime, net: RuntimeNetwork, name: string) {
+async function listenWaylandSocket(runtime: Runtime, net: RuntimeNetwork, socketName: string) {
   const runDir = await runtime.filesystem.directoryHandle("/run")
   try {
     return await net.listenLocal({
       directory: runDir.handle,
-      name,
+      name: socketName,
       credentials: { pid: 0, uid: 1000, gid: 1000 },
     })
   } finally {
     runDir.release()
+  }
+}
+
+function disposeSurfaceAndCanvas(
+  displaySurface: DisplaySurface | undefined,
+  canvas: HTMLCanvasElement,
+): void {
+  try {
+    if (displaySurface) displaySurface.dispose()
+  } finally {
+    canvas.remove()
+  }
+}
+
+async function withWaylandWindow<T>(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  socketName: string,
+  run: (ctx: WindowContext) => Promise<T>,
+): Promise<T> {
+  const canvas = createWindowCanvas()
+  let displaySurface: DisplaySurface | undefined
+  let compositor: WinkWaylandCompositor | undefined
+  try {
+    displaySurface = display.createSurface(canvas)
+    let resolveClient!: (client: DisplayGpuClient) => void
+    const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
+      resolveClient = resolve
+    })
+    const session = display.createGraphicsSession((client) => resolveClient(client))
+    const listener = await listenWaylandSocket(runtime, net, socketName)
+    compositor = startWinkWaylandCompositor(listener, displaySurface, () => clientPromise)
+    return await run({ canvas, session, compositor })
+  } finally {
+    try {
+      if (compositor) await compositor.close()
+    } finally {
+      disposeSurfaceAndCanvas(displaySurface, canvas)
+    }
   }
 }
 
@@ -168,169 +229,169 @@ async function waitFrameOrExit(
   return winner.info
 }
 
-async function runGearsWindow(
+function runGearsWindow(
   runtime: Runtime,
   display: RuntimeDisplay,
   net: RuntimeNetwork,
   decoder: TextDecoder,
 ): Promise<WinkE2eOutput["gears"]> {
-  const canvas = createWindowCanvas()
-  const displaySurface = display.createSurface(canvas)
-  let resolveClient!: (client: DisplayGpuClient) => void
-  const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-    resolveClient = resolve
-  })
-  const session = display.createGraphicsSession((client) => resolveClient(client))
-  const listener = await listenWaylandSocket(runtime, net, "wayland-gears")
-  const compositor = startWinkWaylandCompositor(listener, displaySurface, () => clientPromise)
+  return withWaylandWindow(
+    runtime,
+    display,
+    net,
+    "wayland-gears",
+    async ({ canvas, session, compositor }) => {
+      const proc = runtime.spawn("/bin/wink-gears", ["/bin/wink-gears"], {
+        graphics: session,
+        env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-gears" },
+      })
 
-  try {
-    const proc = runtime.spawn("/bin/wink-gears", ["/bin/wink-gears"], {
-      graphics: session,
-      env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-gears" },
-    })
+      const frame1Size = await waitFrameOrExit(
+        "wink-gears frame 1",
+        compositor.waitForFrame(1),
+        proc.result,
+        decoder,
+      )
+      const frame1Pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
 
-    const frame1Size = await waitFrameOrExit(
-      "wink-gears frame 1",
-      compositor.waitForFrame(1),
-      proc.result,
-      decoder,
-    )
-    const frame1Pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
+      compositor.sendPing()
+      const frame2Size = await waitFrameOrExit(
+        "wink-gears frame 2",
+        compositor.waitForFrame(2),
+        proc.result,
+        decoder,
+      )
+      const frame2Pixels = await waitPresentedCanvas(
+        canvas,
+        frame2Size.width,
+        frame2Size.height,
+        frame1Pixels,
+      )
 
-    compositor.sendPing()
-    const frame2Size = await waitFrameOrExit(
-      "wink-gears frame 2",
-      compositor.waitForFrame(2),
-      proc.result,
-      decoder,
-    )
-    const frame2Pixels = await waitPresentedCanvas(
-      canvas,
-      frame2Size.width,
-      frame2Size.height,
-      frame1Pixels,
-    )
+      compositor.sendResize(GEARS_SHRINK_W, GEARS_SHRINK_H)
+      const frame3Size = await waitFrameOrExit(
+        "wink-gears frame 3",
+        compositor.waitForFrame(3),
+        proc.result,
+        decoder,
+      )
+      const frame3Pixels = await waitPresentedCanvas(canvas, frame3Size.width, frame3Size.height)
 
-    compositor.sendResize(GEARS_SHRINK_W, GEARS_SHRINK_H)
-    const frame3Size = await waitFrameOrExit(
-      "wink-gears frame 3",
-      compositor.waitForFrame(3),
-      proc.result,
-      decoder,
-    )
-    const frame3Pixels = await waitPresentedCanvas(canvas, frame3Size.width, frame3Size.height)
+      compositor.sendResize(GEARS_REGROW_W, GEARS_REGROW_H)
+      const frame4Size = await waitFrameOrExit(
+        "wink-gears frame 4",
+        compositor.waitForFrame(4),
+        proc.result,
+        decoder,
+      )
+      const frame4Pixels = await waitPresentedCanvas(canvas, frame4Size.width, frame4Size.height)
 
-    compositor.sendResize(GEARS_REGROW_W, GEARS_REGROW_H)
-    const frame4Size = await waitFrameOrExit(
-      "wink-gears frame 4",
-      compositor.waitForFrame(4),
-      proc.result,
-      decoder,
-    )
-    const frame4Pixels = await waitPresentedCanvas(canvas, frame4Size.width, frame4Size.height)
+      compositor.sendPing()
+      const frame5Size = await waitFrameOrExit(
+        "wink-gears frame 5",
+        compositor.waitForFrame(5),
+        proc.result,
+        decoder,
+      )
+      const frame5Pixels = await waitPresentedCanvas(
+        canvas,
+        frame5Size.width,
+        frame5Size.height,
+        frame4Pixels,
+      )
 
-    compositor.sendPing()
-    const frame5Size = await waitFrameOrExit(
-      "wink-gears frame 5",
-      compositor.waitForFrame(5),
-      proc.result,
-      decoder,
-    )
-    const frame5Pixels = await waitPresentedCanvas(
-      canvas,
-      frame5Size.width,
-      frame5Size.height,
-      frame4Pixels,
-    )
+      compositor.sendClose()
+      const result = await proc.result
 
-    compositor.sendClose()
-    const result = await proc.result
-
-    return {
-      exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
-      stdout: decoder.decode(result.stdout.bytes),
-      stderr: decoder.decode(result.stderr.bytes),
-      frame1Size,
-      frame2Size,
-      frame3Size,
-      frame4Size,
-      frame5Size,
-      frame1LitPixels: countLitPixels(frame1Pixels),
-      frame2LitPixels: countLitPixels(frame2Pixels),
-      frame1To2DiffPixels: countDiffPixels(frame1Pixels, frame2Pixels),
-      frame3LitPixels: countLitPixels(frame3Pixels),
-      frame4LitPixels: countLitPixels(frame4Pixels),
-      frame4To5DiffPixels: countDiffPixels(frame4Pixels, frame5Pixels),
-    }
-  } finally {
-    await compositor.close()
-    displaySurface.dispose()
-    canvas.remove()
-  }
+      return {
+        exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+        stdout: decoder.decode(result.stdout.bytes),
+        stderr: decoder.decode(result.stderr.bytes),
+        frame1Size,
+        frame2Size,
+        frame3Size,
+        frame4Size,
+        frame5Size,
+        frame1LitPixels: countLitPixels(frame1Pixels),
+        frame2LitPixels: countLitPixels(frame2Pixels),
+        frame1To2DiffPixels: countDiffPixels(frame1Pixels, frame2Pixels),
+        frame3LitPixels: countLitPixels(frame3Pixels),
+        frame4LitPixels: countLitPixels(frame4Pixels),
+        frame4To5DiffPixels: countDiffPixels(frame4Pixels, frame5Pixels),
+      }
+    },
+  )
 }
 
-async function runSceneWindow(
+function runSceneWindow(
   runtime: Runtime,
   display: RuntimeDisplay,
   net: RuntimeNetwork,
   decoder: TextDecoder,
 ): Promise<WinkE2eOutput["scene"]> {
-  const canvas = createWindowCanvas()
-  const displaySurface = display.createSurface(canvas)
-  let resolveClient!: (client: DisplayGpuClient) => void
-  const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-    resolveClient = resolve
-  })
-  const session = display.createGraphicsSession((client) => resolveClient(client))
-  const listener = await listenWaylandSocket(runtime, net, "wayland-scene")
-  const compositor = startWinkWaylandCompositor(listener, displaySurface, () => clientPromise)
+  return withWaylandWindow(
+    runtime,
+    display,
+    net,
+    "wayland-scene",
+    async ({ canvas, session, compositor }) => {
+      const proc = runtime.spawn("/bin/wink-gl33-scene", ["/bin/wink-gl33-scene"], {
+        graphics: session,
+        env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-scene" },
+      })
 
-  try {
-    const proc = runtime.spawn("/bin/wink-gl33-scene", ["/bin/wink-gl33-scene"], {
-      graphics: session,
-      env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-scene" },
-    })
+      const frame1Size = await waitFrameOrExit(
+        "wink-gl33-scene frame 1",
+        compositor.waitForFrame(1),
+        proc.result,
+        decoder,
+      )
+      const pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
+      const leftPixel = samplePixel(
+        pixels,
+        canvas.width,
+        Math.floor(canvas.width / 4),
+        Math.floor(canvas.height / 2),
+      )
+      const rightPixel = samplePixel(
+        pixels,
+        canvas.width,
+        Math.floor((canvas.width * 3) / 4),
+        Math.floor(canvas.height / 2),
+      )
+      const cornerPixel = samplePixel(pixels, canvas.width, SCENE_CORNER_COORD, SCENE_CORNER_COORD)
+      const litPixels = countLitPixels(pixels)
 
-    const frame1Size = await waitFrameOrExit(
-      "wink-gl33-scene frame 1",
-      compositor.waitForFrame(1),
-      proc.result,
-      decoder,
-    )
-    const pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
-    const leftPixel = samplePixel(
-      pixels,
-      canvas.width,
-      Math.floor(canvas.width / 4),
-      Math.floor(canvas.height / 2),
-    )
-    const rightPixel = samplePixel(
-      pixels,
-      canvas.width,
-      Math.floor((canvas.width * 3) / 4),
-      Math.floor(canvas.height / 2),
-    )
-    const cornerPixel = samplePixel(pixels, canvas.width, SCENE_CORNER_COORD, SCENE_CORNER_COORD)
-    const litPixels = countLitPixels(pixels)
+      compositor.sendClose()
+      const result = await proc.result
 
-    compositor.sendClose()
-    const result = await proc.result
+      return {
+        exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+        stdout: decoder.decode(result.stdout.bytes),
+        stderr: decoder.decode(result.stderr.bytes),
+        frame1Size,
+        leftPixel,
+        rightPixel,
+        cornerPixel,
+        litPixels,
+      }
+    },
+  )
+}
 
-    return {
-      exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
-      stdout: decoder.decode(result.stdout.bytes),
-      stderr: decoder.decode(result.stderr.bytes),
-      frame1Size,
-      leftPixel,
-      rightPixel,
-      cornerPixel,
-      litPixels,
-    }
-  } finally {
-    await compositor.close()
-    displaySurface.dispose()
-    canvas.remove()
+async function runOffscreenGuest(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  binPath: string,
+  args: readonly string[],
+  decoder: TextDecoder,
+): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
+  const session = display.createGraphicsSession(() => {})
+  const run = await runtime.run(binPath, args, { graphics: session })
+  return {
+    exitCode: run.exit?.kind === "exited" ? run.exit.code : -1,
+    stdout: decoder.decode(run.stdout.bytes),
+    stderr: decoder.decode(run.stderr.bytes),
   }
 }
 
@@ -349,12 +410,14 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const [smokeBytes, gearsBytes, sceneBytes] = await Promise.all([
+    const [lifecycleBytes, smokeBytes, gearsBytes, sceneBytes] = await Promise.all([
+      fetchWasm("/wasm/wink-lifecycle-test.wasm"),
       fetchWasm("/wasm/wink_smoke.wasm"),
       fetchWasm("/wasm/wink-gears.wasm"),
       fetchWasm("/wasm/wink-gl33-scene.wasm"),
     ])
     await Promise.all([
+      runtime.filesystem.writeFile("/bin/wink-lifecycle-test", lifecycleBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-smoke", smokeBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gears", gearsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gl33-scene", sceneBytes, { mode: 0o755 }),
@@ -364,16 +427,24 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
     const net = await runtime.network()
     const decoder = new TextDecoder()
 
+    /* 0. Real WASI lifecycle regression checks (external device, bounds, latched device loss). */
+    const lifecycleExt = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-lifecycle-test",
+      ["external-device"],
+      decoder,
+    )
+    const lifecycle = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-lifecycle-test",
+      [],
+      decoder,
+    )
+
     /* 1. Upstream wink_smoke suite (both passes: native compression + CPU-decoded). */
-    const smokeSession = display.createGraphicsSession(() => {})
-    const smokeRun = await runtime.run("/bin/wink-smoke", ["/bin/wink-smoke"], {
-      graphics: smokeSession,
-    })
-    const smoke = {
-      exitCode: smokeRun.exit?.kind === "exited" ? smokeRun.exit.code : -1,
-      stdout: decoder.decode(smokeRun.stdout.bytes),
-      stderr: decoder.decode(smokeRun.stderr.bytes),
-    }
+    const smoke = await runOffscreenGuest(runtime, display, "/bin/wink-smoke", [], decoder)
 
     /* 2. Animated 3D gears on GLES 3.0 in Wayland xdg_toplevel + shrink/regrow resize. */
     const gears = await runGearsWindow(runtime, display, net, decoder)
@@ -381,7 +452,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
     /* 3. GL 3.2 Core lit 3D scene + offscreen FBO + GL_R32UI integer picking + Wayland present. */
     const scene = await runSceneWindow(runtime, display, net, decoder)
 
-    return { smoke, gears, scene }
+    return { lifecycleExt, lifecycle, smoke, gears, scene }
   } finally {
     await runtime.dispose()
   }

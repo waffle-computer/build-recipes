@@ -1,10 +1,12 @@
 Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
 License: MIT (Mesa / mesa-wink).
-Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + explicit positive
-  dimensions + Fifo + wgpuSurfacePresent with error propagation, zero-size guards, retain
-  configured on Timeout, rebind Wayland surface on wink_surface_resize, and release adapter/instance
-  on init failure and shutdown).
+Purpose: Wire Waffle platform hooks in wink.c (reject external webgpu_device on WASI,
+  bypass JSPI, validate direct surface IDs and 4096 surface dimension bounds, distinguish
+  submitted vs confirmed surface configure, route checked copy/submit/present through
+  wink_waffle_swap_surface with Timeout retention and unconfigure-on-failure, rebind
+  Wayland surface on resize, and release adapter/instance on init failure and shutdown).
 
+diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-wasm/wink.c
 --- a/src/gallium/targets/wink-wasm/wink.c
 +++ b/src/gallium/targets/wink-wasm/wink.c
 @@ -52,6 +52,15 @@
@@ -23,17 +25,18 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  #ifdef __EMSCRIPTEN__
  #include <emscripten/emscripten.h>
  #include <emscripten/threading.h>
-@@ -75,6 +84,9 @@
+@@ -75,6 +84,10 @@
     bool opaque;
     WGPUSurface canvas;
     bool configured;
 +#ifdef __wasi__
++   bool configure_confirmed;
 +   WinkWaffleSurfaceDesc waffle_surface;
 +#endif
     /* On the main thread: how many frames a swap waits for, and the two swaps
      * that may be in flight. */
     int swap_interval;
-@@ -217,7 +229,11 @@
+@@ -217,7 +230,11 @@
  static void
  wink_kick(struct util_queue *queue)
  {
@@ -45,7 +48,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  }
  
  /* library_wink.js's runner, on the main thread, through
-@@ -352,6 +368,7 @@
+@@ -352,6 +369,7 @@
  
  /* Module.winkEnv, as "NAME=value" lines: the driver and Mesa read their
   * switches with getenv, and a browser's environment is otherwise empty. */
@@ -53,7 +56,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  static void
  apply_js_env(void)
  {
-@@ -374,22 +391,29 @@
+@@ -374,22 +392,32 @@
     }
     free(buf);
  }
@@ -69,6 +72,9 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
        return WINK_ERROR_NO_JSPI;
  
     apply_js_env();
++#else
++   if (a->webgpu_device)
++      return WINK_ERROR_BAD_ATTRIBUTE;
 +#endif
  
     WGPUDevice device = a->webgpu_device;
@@ -83,7 +89,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
     if (!device)
        return WINK_ERROR_NO_WEBGPU;
  
-@@ -400,7 +424,13 @@
+@@ -400,7 +428,13 @@
      * reference taken above is what keeps it alive until wink_shutdown. */
     wink.fscreen.screen = gex_wgpu_screen_create(device);
     if (!wink.fscreen.screen) {
@@ -97,7 +103,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
        return WINK_ERROR_NO_WEBGPU;
     }
  #if MESA_GLTHREAD_REMOTE
-@@ -492,7 +522,13 @@
+@@ -492,7 +526,13 @@
     pthread_mutex_unlock(&image_mutex);
     st_screen_destroy(&wink.fscreen);
     wink.fscreen.screen->destroy(wink.fscreen.screen);
@@ -111,7 +117,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  }
  
  void
-@@ -692,7 +728,7 @@
+@@ -692,7 +732,7 @@
      * and an opaque composite mode is what hides the alpha channel. A native
      * surface is BGRA8, which is what Metal presents. */
     s->visual.buffer_mask = ST_ATTACHMENT_FRONT_LEFT_MASK | ST_ATTACHMENT_BACK_LEFT_MASK;
@@ -120,22 +126,45 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
     s->visual.color_format = a->srgb ? PIPE_FORMAT_R8G8B8A8_SRGB : PIPE_FORMAT_R8G8B8A8_UNORM;
  #else
     s->visual.color_format = a->srgb ? PIPE_FORMAT_B8G8R8A8_SRGB : PIPE_FORMAT_B8G8R8A8_UNORM;
-@@ -718,7 +754,13 @@
+@@ -718,7 +758,21 @@
     s->base.flush_swapbuffers = surface_flush_swapbuffers;
  
     if (!s->offscreen) {
 -#ifdef __EMSCRIPTEN__
 +#ifdef __wasi__
-+      if (a->native_layer)
-+         memcpy(&s->waffle_surface, a->native_layer, sizeof(s->waffle_surface));
-+      else
-+         memset(&s->waffle_surface, 0, sizeof(s->waffle_surface));
++      if (!a->native_layer) {
++         free(s);
++         set_status(status, WINK_ERROR_BAD_ATTRIBUTE);
++         return NULL;
++      }
++      memcpy(&s->waffle_surface, a->native_layer, sizeof(s->waffle_surface));
++      if (s->waffle_surface.kind == WINK_WAFFLE_SURFACE_DIRECT &&
++          s->waffle_surface.surface_id == 0u) {
++         free(s);
++         set_status(status, WINK_ERROR_BAD_ATTRIBUTE);
++         return NULL;
++      }
 +      s->canvas = wink_waffle_create_surface(&s->waffle_surface);
 +#elif defined(__EMSCRIPTEN__)
        s->canvas = wink_js_create_surface(a->canvas);
  #else
        s->canvas = wink_native_create_surface(a->native_layer);
-@@ -812,9 +854,12 @@
+@@ -765,6 +819,14 @@
+       set_status(status, WINK_ERROR_BAD_ATTRIBUTE);
+       return NULL;
+    }
++#ifdef __wasi__
++   if (!a.offscreen &&
++       (a.width > (int32_t)WINK_WAFFLE_MAX_SURFACE_DIM ||
++        a.height > (int32_t)WINK_WAFFLE_MAX_SURFACE_DIM)) {
++      set_status(status, WINK_ERROR_BAD_ATTRIBUTE);
++      return NULL;
++   }
++#endif
+    struct surface_create_rpc rpc = { &a, WINK_OK, NULL };
+    wink_rpc(surface_create_rpc, &rpc);
+    set_status(status, rpc.status);
+@@ -812,9 +874,12 @@
  struct resize_rpc {
     wink_surface *s;
     unsigned width, height;
@@ -149,7 +178,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  surface_resize_here(wink_surface *s, unsigned width, unsigned height)
  {
     /* The attachments are the old size: drop them so validate builds new
-@@ -824,7 +869,25 @@
+@@ -824,7 +889,27 @@
     s->height = height;
     drop_attachments(s);
     p_atomic_inc(&s->base.stamp);
@@ -163,11 +192,13 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
 +         s->canvas = NULL;
 +      }
 +      s->configured = false;
++      s->configure_confirmed = false;
 +      s->canvas = wink_waffle_create_surface(&s->waffle_surface);
 +      if (!s->canvas || !configure_canvas(s))
-+         status = WINK_ERROR_NO_CANVAS;
++         status = wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
 +   } else {
 +      s->configured = false;
++      s->configure_confirmed = false;
 +   }
 +#else
     s->configured = false;
@@ -175,7 +206,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
     /* And the stamp is only looked at while framebuffer state is dirty, as
      * DRI's drawable invalidation knows: without this a context bound to the
      * surface keeps drawing into, and reading from, the old size. A context
-@@ -832,13 +895,14 @@
+@@ -832,13 +917,14 @@
     struct st_context *st = st_api_get_current();
     if (st)
        st_context_invalidate_state(st, ST_INVALIDATE_FB_STATE);
@@ -191,12 +222,17 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  }
  
  #if MESA_GLTHREAD_REMOTE
-@@ -860,9 +924,15 @@
+@@ -860,9 +946,20 @@
        return WINK_ERROR_BAD_SURFACE;
     if (width <= 0 || height <= 0)
        return WINK_ERROR_BAD_ATTRIBUTE;
 +#ifdef __wasi__
-+   const bool needs_rebind = !s->offscreen && (!s->canvas || !s->configured);
++   if (!s->offscreen &&
++       ((unsigned)width > WINK_WAFFLE_MAX_SURFACE_DIM ||
++        (unsigned)height > WINK_WAFFLE_MAX_SURFACE_DIM))
++      return WINK_ERROR_BAD_ATTRIBUTE;
++   const bool needs_rebind =
++      !s->offscreen && (!s->canvas || !s->configured || !s->configure_confirmed);
 +   if ((unsigned)width == s->width && (unsigned)height == s->height && !needs_rebind)
 +      return WINK_OK;
 +#else
@@ -208,7 +244,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  #if MESA_GLTHREAD_REMOTE
     /* After the frames already recorded against the old size, not before. */
     if (wink.remote && tls_current && (tls_draw == s || tls_read == s)) {
-@@ -871,7 +941,7 @@
+@@ -871,7 +968,7 @@
     }
  #endif
     wink_rpc(resize_rpc, &rpc);
@@ -217,7 +253,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  }
  
  void
-@@ -895,7 +965,11 @@
+@@ -895,7 +992,11 @@
  void
  wink_yield_frames(int frames)
  {
@@ -229,8 +265,15 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  }
  
  /* ---------------------------------------------------------------------- */
-@@ -1274,11 +1348,17 @@
+@@ -1272,8 +1373,15 @@
+ static bool
+ configure_canvas(wink_surface *s)
  {
++#ifdef __wasi__
++   return wink_waffle_configure_surface(
++      wink.device, s->canvas, s->width, s->height, s->opaque,
++      &s->configured, &s->configure_confirmed);
++#else
     if (s->configured)
        return true;
 +   if (!s->canvas || s->width == 0 || s->height == 0)
@@ -238,17 +281,15 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
     WGPUSurfaceConfiguration cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.device = wink.device;
-    cfg.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst;
--#ifdef __EMSCRIPTEN__
-+#ifdef __wasi__
-+   cfg.format = WGPUTextureFormat_RGBA8Unorm;
-+   cfg.width = s->width;
-+   cfg.height = s->height;
-+#elif defined(__EMSCRIPTEN__)
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
-    /* emdawnwebgpu sets the canvas element's size from these unless they are
-     * zero; zero leaves the page in charge of it. */
-@@ -1358,7 +1438,7 @@
+@@ -1298,6 +1406,7 @@
+    wgpuSurfaceConfigure(s->canvas, &cfg);
+    s->configured = true;
+    return true;
++#endif
+ }
+ 
+ #ifndef __EMSCRIPTEN__
+@@ -1358,7 +1467,7 @@
  #endif
  
  /* Flush the current context and copy the back buffer onto the canvas. */
@@ -257,7 +298,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  swap_here(wink_surface *s)
  {
     /* END_OF_FRAME submits the frame. Not glFinish: that also refreshes
-@@ -1367,27 +1447,42 @@
+@@ -1367,17 +1476,30 @@
     if (st)
        st_context_flush(st, ST_FLUSH_END_OF_FRAME, NULL, NULL, NULL);
     if (s->offscreen)
@@ -276,35 +317,31 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  #endif
  
 -   configure_canvas(s);
++#ifdef __wasi__
++   WinkWaffleSwapResult sw = wink_waffle_swap_surface(
++      wink.device, s->canvas, from, s->width, s->height, s->opaque,
++      &s->configured, &s->configure_confirmed);
++   if (sw == WINK_WAFFLE_SWAP_OK || sw == WINK_WAFFLE_SWAP_TIMEOUT)
++      return WINK_OK;
++   if (sw == WINK_WAFFLE_SWAP_DEVICE_LOST || wink_device_lost())
++      return WINK_ERROR_DEVICE_LOST;
++   return WINK_ERROR_NO_CANVAS;
++#else
 +   if (!configure_canvas(s))
 +      return WINK_ERROR_NO_CANVAS;
     WGPUSurfaceTexture current;
     memset(&current, 0, sizeof(current));
     wgpuSurfaceGetCurrentTexture(s->canvas, &current);
-+#ifdef __wasi__
-+   if (current.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
-+      if (current.texture)
-+         wgpuTextureRelease(current.texture);
-+      /* Retain s->configured = true on Timeout: reconfiguring would cancel the pending frame. */
-+      return WINK_OK;
-+   }
-+#endif
-    if (!current.texture ||
-        (current.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
-         current.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)) {
+@@ -1387,7 +1509,7 @@
        if (current.texture)
           wgpuTextureRelease(current.texture);
        s->configured = false;
 -      return;
-+#ifdef __wasi__
-+      return wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
-+#else
 +      return WINK_OK;
-+#endif
     }
  
     /* The canvas may be a different size from the surface -- the page resized
-@@ -1398,35 +1493,50 @@
+@@ -1398,35 +1520,54 @@
        MIN2(s->height, wgpuTextureGetHeight(current.texture)),
        1,
     };
@@ -321,8 +358,10 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
 -         wgpuQueueSubmit(queue, 1, &commands);
 -         wgpuQueueRelease(queue);
 -         wgpuCommandBufferRelease(commands);
++   bool copied = false;
 +   if (extent.width > 0 && extent.height > 0) {
-+      WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(wink.device, NULL);
++      WGPUQueue queue = wgpuDeviceGetQueue(wink.device);
++      WGPUCommandEncoder encoder = queue ? wgpuDeviceCreateCommandEncoder(wink.device, NULL) : NULL;
 +      if (encoder) {
 +         WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
 +         src.texture = from;
@@ -330,31 +369,32 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
 +         dst.texture = current.texture;
 +         wgpuCommandEncoderCopyTextureToTexture(encoder, &src, &dst, &extent);
 +         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
-+         if (commands) {
-+            WGPUQueue queue = wgpuDeviceGetQueue(wink.device);
-+            wgpuQueueSubmit(queue, 1, &commands);
-+            wgpuQueueRelease(queue);
-+            wgpuCommandBufferRelease(commands);
-+         }
 +         wgpuCommandEncoderRelease(encoder);
++         if (commands) {
++            wgpuQueueSubmit(queue, 1, &commands);
++            wgpuCommandBufferRelease(commands);
++            copied = true;
++         }
        }
 -      wgpuCommandEncoderRelease(encoder);
++      if (queue)
++         wgpuQueueRelease(queue);
     }
     /* No wgpuSurfacePresent in a browser: the frame is presented when this
      * thread next yields to its event loop. Natively it is presented here,
      * FIFO, which is also the pacing. */
--#ifndef __EMSCRIPTEN__
-+   int present_status = WINK_OK;
-+#ifdef __wasi__
-+   if (wgpuSurfacePresent(s->canvas) != WGPUStatus_Success) {
++   if (!copied) {
++      wgpuTextureRelease(current.texture);
++      wgpuSurfaceUnconfigure(s->canvas);
 +      s->configured = false;
-+      present_status = wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
++      return wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
 +   }
-+#elif !defined(__EMSCRIPTEN__)
+ #ifndef __EMSCRIPTEN__
     wgpuSurfacePresent(s->canvas);
  #endif
     wgpuTextureRelease(current.texture);
-+   return present_status;
++   return WINK_OK;
++#endif
  }
  
 +struct swap_rpc {
@@ -371,7 +411,7 @@ Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + exp
  }
  
  #if MESA_GLTHREAD_REMOTE
-@@ -1538,12 +1648,17 @@
+@@ -1538,12 +1679,17 @@
        return WINK_OK;
     }
  #endif
