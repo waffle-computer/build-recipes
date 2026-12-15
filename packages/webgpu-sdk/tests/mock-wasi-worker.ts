@@ -1,4 +1,5 @@
 import {
+  PARKED_SYNC_SLOT,
   THREAD_RPC_OP,
   THREAD_RPC_SLOT,
   THREAD_RPC_STATE,
@@ -19,7 +20,8 @@ const FD = {
 
 const SUBSCRIPTION_CLOCK_TAG = 0
 const SUBSCRIPTION_ABSTIME_FLAG = 1
-const SUBSCRIPTION_BYTES = 48
+const WASI_EVENT_BYTES = 32
+const PARKED_WAIT_SLICE_MS = 10
 
 class WasiExit extends Error {
   readonly code: number
@@ -66,6 +68,7 @@ function createRpcCaller(workerId: number, rpcI32: Int32Array) {
 
 function runWorker(init: WorkerInitMessage): void {
   const rpcI32 = new Int32Array(init.rpcSab)
+  const parkedI32 = new Int32Array(init.parkedSab)
   const callRpc = createRpcCaller(init.workerId, rpcI32)
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
@@ -149,7 +152,7 @@ function runWorker(init: WorkerInitMessage): void {
         sleepMs(Math.max(1, Number(waitNs / 1_000_000n)))
       }
       const mem = u8()
-      mem.fill(0, outPtr, outPtr + SUBSCRIPTION_BYTES)
+      mem.fill(0, outPtr, outPtr + WASI_EVENT_BYTES)
       dv.setBigUint64(outPtr, userdata, true)
       dv.setUint16(outPtr + 8, ERRNO.SUCCESS, true)
       dv.setUint8(outPtr + 10, SUBSCRIPTION_CLOCK_TAG)
@@ -207,6 +210,16 @@ function runWorker(init: WorkerInitMessage): void {
       payload: (connId: number, handlePtr: number, dstPtr: number, dstLen: number): number =>
         callRpc(THREAD_RPC_OP.GPU_PAYLOAD, connId, handlePtr, dstPtr, dstLen),
       close: (connId: number): number => callRpc(THREAD_RPC_OP.GPU_CLOSE, connId, 0, 0, 0),
+    },
+    test_sync: {
+      parked_completions_total: (): number => Atomics.load(parkedI32, PARKED_SYNC_SLOT.TOTAL),
+      wait_parked_completions: (targetTotal: number): number => {
+        for (;;) {
+          const cur = Atomics.load(parkedI32, PARKED_SYNC_SLOT.TOTAL)
+          if (cur >= targetTotal) return Atomics.load(parkedI32, PARKED_SYNC_SLOT.COUNT)
+          Atomics.wait(parkedI32, PARKED_SYNC_SLOT.TOTAL, cur, PARKED_WAIT_SLICE_MS)
+        }
+      },
     },
   })
 

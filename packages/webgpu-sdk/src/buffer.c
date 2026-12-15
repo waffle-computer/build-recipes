@@ -79,6 +79,30 @@ static void cancel_active_buffer_map(struct WGPUBufferImpl *buf, WGPUMapAsyncSta
     }
 }
 
+void waffle_wgpu_buffer_cancel_retired_map(
+    WaffleWgpuConnection *conn,
+    struct WGPUBufferImpl *buf,
+    uint32_t map_generation,
+    int emit_unmap
+) {
+    if (buf == NULL || buf->destroyed) return;
+    if (buf->map_state != WGPUBufferMapState_Pending) return;
+    if (buf->map_generation != map_generation) return;
+    buf->map_generation += 1u;
+    buf->map_future_id = 0u;
+    buf->map_state = WGPUBufferMapState_Unmapped;
+    buf->mapped_at_creation = 0u;
+    buf->dirty_write = 0u;
+    free(buf->shadow);
+    buf->shadow = NULL;
+    buf->map_offset = 0u;
+    buf->map_size = 0u;
+    buf->map_slice_done = 0u;
+    if (emit_unmap && !buf->device_invalidated) {
+        emit_buffer_unmap_wire(conn, buf->header.handle);
+    }
+}
+
 static void buffer_unmap_locked(struct WGPUBufferImpl *buffer) {
     if (buffer == NULL || buffer->destroyed) return;
     if (buffer->map_state == WGPUBufferMapState_Unmapped) return;
@@ -319,6 +343,18 @@ static WGPUFuture buffer_map_async_locked(
     WGPUBufferMapCallbackInfo callbackInfo
 ) {
     WGPUFuture zero = { 0u };
+    if (conn->instance_retired) {
+        WaffleWgpuGuestFuture *f = waffle_wgpu_future_create(
+            conn, WAFFLE_FUTURE_BUFFER_MAP, callbackInfo.mode,
+            callbackInfo.userdata1, callbackInfo.userdata2
+        );
+        if (f == NULL) return zero;
+        f->cb.buffer_map = callbackInfo.callback;
+        uint64_t fid = f->id;
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        WGPUFuture out = { fid };
+        return out;
+    }
     if (buffer->destroyed) {
         return settle_immediate_map_error_locked(conn, callbackInfo, WGPUMapAsyncStatus_Error, "Buffer is destroyed");
     }

@@ -3,12 +3,14 @@ import { beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import type { DisplayGpuBinding, DisplaySurface, RuntimeLocalListener } from "@waffle-os/runtime"
 import {
   buildWebGpuSdk,
   linkWebGpuGuest,
   sdkDemosDir,
   type BuiltWebGpuSdk,
 } from "../scripts/build-sdk.ts"
+import { startMiniWaylandCompositor } from "./browser-e2e-wayland.ts"
 import { MockGpuService, WASI_ERRNO, type AppendFaultRule } from "./mock-gpu-service.ts"
 import { runThreadedWasiWithMockGpu, runWasiWithMockGpu } from "./mock-wasi-runner.ts"
 
@@ -21,6 +23,7 @@ let sdk: BuiltWebGpuSdk
 let guestWasmPath: string
 let waylandEagainWasmPath: string
 let threadedGuestWasmPath: string
+let threadedWaylandStressWasmPath: string
 
 beforeAll(async () => {
   sdk = await buildWebGpuSdk()
@@ -39,6 +42,12 @@ beforeAll(async () => {
     target: WASI_THREADS_TARGET,
     name: "threaded_conformance_guest",
     sources: [join(sdkDemosDir, "threaded_conformance_guest.c")],
+  })
+  threadedWaylandStressWasmPath = linkWebGpuGuest(sdk, {
+    target: WASI_THREADS_TARGET,
+    name: "threaded_wayland_stress_guest",
+    sources: [join(sdkDemosDir, "threaded_wayland_stress_guest.c")],
+    extraLibs: [sdk.targets[WASI_THREADS_TARGET].waylandLib],
   })
 })
 
@@ -466,7 +475,7 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         assert.equal(mock.stats.closeCount, 1)
       })
 
-      test("23. wasm32-wasip1-threads multi-Worker WaitAny(-1) unblock, concurrent encoder sync, reentrant Wayland poll", async () => {
+      test("23. wasm32-wasip1-threads multi-Worker WaitAny(-1) unblock (incl. suppressed DEVICE_LOST), encoder sync, reentrant poll, saturated FIFO backpressure", async () => {
         const mock = new MockGpuService()
         const res = await runThreadedWasiWithMockGpu(
           threadedGuestWasmPath,
@@ -481,10 +490,300 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         assert.ok(res.stdout.includes("THREADED_WAITANY_UNBLOCK_OK"))
         assert.ok(res.stdout.includes("THREADED_ENCODER_SYNC_OK"))
         assert.ok(res.stdout.includes("THREADED_REENTRANT_POLL_OK"))
+        assert.ok(res.stdout.includes("THREADED_FIFO_BACKPRESSURE_OK"))
         assert.ok(res.stdout.includes("PASS threaded-conformance"))
-        assert.equal(mock.stats.openCount, 3)
-        assert.equal(mock.stats.closeCount, 3)
+        assert.ok(
+          mock.stats.maxConcurrentPayloads <= 1,
+          `Expected <= 1 concurrent payload under saturated backpressure, saw ${mock.stats.maxConcurrentPayloads}`,
+        )
+        assert.equal(mock.stats.openCount, 4)
+        assert.equal(mock.stats.closeCount, 4)
+      })
+
+      test("24. instance drop retires AllowSpontaneous & rejects post-drop async requests with zero stranded refs", () => {
+        const mock = runScenario("instance-drop-retired")
+        assert.equal(mock.stats.openCount, 4)
+        assert.equal(mock.stats.closeCount, 4, "every instance closed runtime_gpu exactly once")
+        assert.equal(
+          countReleasedKind(mock, ["device"]),
+          1,
+          "post-drop WaitAnyOnly & AllowSpontaneous RequestDevice must allocate zero stranded devices",
+        )
+      })
+
+      test("25. instance drop unwinds retained buffer Pending state for both in-flight & queued maps", () => {
+        const mock = runScenario("instance-drop-map-unwind")
+        assert.equal(mock.stats.openCount, 1)
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("26. sync Create*Pipeline lowering CALL_EXCEPTION isolated from following valid Create*PipelineAsync", () => {
+        const mock = runScenario("sync-async-pipeline-isolation")
+        assert.equal(mock.stats.closeCount, 1)
+        assert.equal(
+          countReleasedKind(mock, ["compute_pipeline"]),
+          2,
+          "sync bad + async good compute pipelines both released cleanly",
+        )
+        assert.equal(
+          countReleasedKind(mock, ["render_pipeline"]),
+          2,
+          "sync bad + async good render pipelines both released cleanly",
+        )
+      })
+
+      test("27. wasm32-wasip1-threads overlapping ProcessEvents poll + Present stress on real wayland_surface.c", async () => {
+        const mock = new MockGpuService()
+        const res = await runThreadedWasiWithMockGpu(
+          threadedWaylandStressWasmPath,
+          ["threaded_wayland_stress_guest"],
+          mock,
+        )
+        assert.equal(
+          res.exitCode,
+          0,
+          `threaded_wayland_stress_guest failed (exit ${res.exitCode}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`,
+        )
+        assert.ok(res.stdout.includes("THREADED_WAYLAND_BRIDGE_STRESS_OK"))
+        assert.ok(res.stdout.includes("PASS threaded-wayland-stress"))
+        assert.equal(mock.stats.openCount, 1)
+        assert.equal(mock.stats.closeCount, 1)
       })
     })
   }
+})
+
+function wlMsg(objectId: number, opcode: number, words: readonly number[]): Uint8Array {
+  const total = 8 + words.length * 4
+  const out = new Uint8Array(total)
+  const dv = new DataView(out.buffer)
+  dv.setUint32(0, objectId, true)
+  dv.setUint32(4, ((total << 16) | (opcode & 0xffff)) >>> 0, true)
+  for (let i = 0; i < words.length; i += 1) {
+    dv.setUint32(8 + i * 4, words[i]! >>> 0, true)
+  }
+  return out
+}
+
+function wlRegistryBindMsg(
+  registryId: number,
+  name: number,
+  iface: string,
+  newId: number,
+): Uint8Array {
+  const raw = new TextEncoder().encode(`${iface}\0`)
+  const padded = Math.ceil(raw.byteLength / 4) * 4
+  const total = 8 + 4 + 4 + padded + 4 + 4
+  const out = new Uint8Array(total)
+  const dv = new DataView(out.buffer)
+  dv.setUint32(0, registryId, true)
+  dv.setUint32(4, ((total << 16) | 0) >>> 0, true)
+  dv.setUint32(8, name, true)
+  dv.setUint32(12, raw.byteLength, true)
+  out.set(raw, 16)
+  dv.setUint32(16 + padded, 1, true)
+  dv.setUint32(20 + padded, newId, true)
+  return out
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const total = parts.reduce((sum, part) => sum + part.byteLength, 0)
+  const out = new Uint8Array(total)
+  let off = 0
+  for (const part of parts) {
+    out.set(part, off)
+    off += part.byteLength
+  }
+  return out
+}
+
+function buildWaylandBindStream(): Uint8Array {
+  return concatBytes([
+    wlMsg(1, 1, [2]),
+    wlRegistryBindMsg(2, 1, "wl_compositor", 3),
+    wlRegistryBindMsg(2, 3, "waffle_webgpu_manager_v1", 4),
+    wlMsg(3, 0, [5]),
+    wlMsg(4, 1, [6, 5]),
+  ])
+}
+
+function buildWaylandCommitStream(): Uint8Array {
+  return concatBytes([
+    wlMsg(5, 6, []),
+    wlMsg(6, 1, [7, 1, 1, 64, 64]),
+    wlMsg(5, 1, [7, 0, 0]),
+    wlMsg(5, 6, []),
+  ])
+}
+
+interface FakeListenerHarness {
+  readonly listener: RuntimeLocalListener
+  readonly pushChunk: (chunk: Uint8Array) => void
+  readonly pushRecvError: (errno: number) => void
+  readonly waitForSend: () => Promise<void>
+}
+
+function createFakeLocalListener(): FakeListenerHarness {
+  const channel = new MessageChannel()
+  const queued: Array<{ readonly errno: number; readonly data?: Uint8Array }> = []
+  let pendingRecvId: number | null = null
+  let sendWaiter: (() => void) | null = null
+  let sendCount = 0
+
+  const flushRecv = (): void => {
+    if (pendingRecvId === null || queued.length === 0) return
+    const next = queued.shift()!
+    const id = pendingRecvId
+    pendingRecvId = null
+    channel.port2.postMessage({ op: "reply", id, errno: next.errno, data: next.data })
+  }
+
+  channel.port2.onmessage = (event: MessageEvent<{ op: string; id: number }>) => {
+    const req = event.data
+    if (req.op === "receive") {
+      pendingRecvId = req.id
+      flushRecv()
+      return
+    }
+    if (req.op === "send") {
+      channel.port2.postMessage({ op: "reply", id: req.id, errno: 0, count: 1 })
+      sendCount += 1
+      if (sendWaiter) {
+        const done = sendWaiter
+        sendWaiter = null
+        done()
+      }
+    }
+  }
+
+  const listener: RuntimeLocalListener = {
+    port: channel.port1,
+    close: async () => {
+      channel.port1.close()
+      channel.port2.close()
+    },
+  } as unknown as RuntimeLocalListener
+
+  queueMicrotask(() => {
+    channel.port2.postMessage({ op: "accepted", client: 1 })
+  })
+
+  return {
+    listener,
+    pushChunk(chunk: Uint8Array) {
+      queued.push({ errno: 0, data: chunk })
+      flushRecv()
+    },
+    pushRecvError(errno: number) {
+      queued.push({ errno })
+      flushRecv()
+    },
+    waitForSend(): Promise<void> {
+      if (sendCount > 0) return Promise.resolve()
+      return new Promise((resolve) => {
+        sendWaiter = resolve
+      })
+    },
+  }
+}
+
+describe("MiniWaylandCompositor shutdown disposal & error propagation", () => {
+  test("disposes live binding left active when close() runs", async () => {
+    const harness = createFakeLocalListener()
+    let disposeCalls = 0
+    const binding: DisplayGpuBinding = {
+      id: 42,
+      resizeGeneration: 1,
+      commit: async () => {},
+      abandon: async () => {},
+      dispose: async () => {
+        disposeCalls += 1
+      },
+    }
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => binding,
+      }),
+    )
+
+    harness.pushChunk(buildWaylandBindStream())
+    await harness.waitForSend()
+    await compositor.close()
+    assert.equal(disposeCalls, 1, "live binding left at close() must have dispose() invoked once")
+  })
+
+  test("surfaces a failing commit() racing close() instead of hiding the rejection", async () => {
+    const harness = createFakeLocalListener()
+    let rejectCommit!: (error: Error) => void
+    let markCommitStarted!: () => void
+    const commitStarted = new Promise<void>((resolve) => {
+      markCommitStarted = resolve
+    })
+    const commitGate = new Promise<void>((_resolve, reject) => {
+      rejectCommit = reject
+    })
+    let disposeCalls = 0
+    const binding: DisplayGpuBinding = {
+      id: 43,
+      resizeGeneration: 1,
+      commit: async () => {
+        markCommitStarted()
+        await commitGate
+      },
+      abandon: async () => {},
+      dispose: async () => {
+        disposeCalls += 1
+      },
+    }
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => binding,
+      }),
+    )
+
+    harness.pushChunk(concatBytes([buildWaylandBindStream(), buildWaylandCommitStream()]))
+    await commitStarted
+
+    const closePromise = compositor.close()
+    rejectCommit(new Error("Simulated GPU commit failure during close"))
+    await assert.rejects(closePromise, /Simulated GPU commit failure during close/)
+    assert.equal(disposeCalls, 1, "active binding was still disposed during close()")
+  })
+
+  test("propagates non-EOF receive errno before close() as fatal error", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => ({
+          id: 44,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {},
+        }),
+      }),
+    )
+
+    harness.pushRecvError(5)
+    await assert.rejects(compositor.waitForFrame(1), /Wayland socket receive failed with errno 5/)
+    await assert.rejects(compositor.close(), /Wayland socket receive failed with errno 5/)
+  })
 })

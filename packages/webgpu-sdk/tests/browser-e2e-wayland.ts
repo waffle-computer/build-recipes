@@ -63,6 +63,7 @@ const WL_HEADER_BYTES = 8
 const WL_RECV_CHUNK_BYTES = 16384
 const WL_COMPOSITOR_VER = 4
 const WL_SINGLE_VER = 1
+const WASI_ECONNRESET = 15
 const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
 const BINDING_REVOKED_ERR = "GPU binding revoked"
 
@@ -247,9 +248,9 @@ export function startMiniWaylandCompositor(
   let assignedWindows = 0
   let nextSerial = 1
   let nextResizeGen = 1
+  let closeRequested = false
   let closing = false
   let fatalError: unknown = null
-  let resolvedClient: DisplayGpuClient | null = null
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
   const pendingDisposals = new Set<Promise<void>>()
   const recvLoops = new Set<Promise<void>>()
@@ -268,9 +269,6 @@ export function startMiniWaylandCompositor(
     const old = slot.activeBinding
     if (!old) return Promise.resolve()
     slot.activeBinding = null
-    if (allowTeardownRevoke && (closing || resolvedClient?.signal.aborted)) {
-      return Promise.resolve()
-    }
     const task = old
       .dispose()
       .catch((error: unknown) => {
@@ -387,7 +385,6 @@ export function startMiniWaylandCompositor(
     slot.heldBuffer = null
     await disposeSlotBinding(slot, false)
     const gpuClient = await waitGpuClient()
-    resolvedClient = gpuClient
     const binding = await gpuClient.bind(slot.displaySurface, nextResizeGen++)
     slot.activeBinding = binding
     sendBytes(
@@ -580,32 +577,51 @@ export function startMiniWaylandCompositor(
     }
   }
 
+  const appendRecvBytes = (chunk: Uint8Array): void => {
+    const combined = new Uint8Array(recvBuf.byteLength + chunk.byteLength)
+    combined.set(recvBuf, 0)
+    combined.set(chunk, recvBuf.byteLength)
+    recvBuf = combined
+  }
+
+  const runRecvLoop = async (client: number): Promise<void> => {
+    while (activeClient === client && !closing) {
+      const reply = await rpc({
+        op: "receive",
+        client,
+        length: WL_RECV_CHUNK_BYTES,
+        capacity: 0,
+      })
+      if (closing) break
+      if (reply.errno === WASI_ECONNRESET && closeRequested) break
+      if (reply.errno !== 0) {
+        throw new Error(`Wayland socket receive failed with errno ${reply.errno}`)
+      }
+      if (!reply.data || reply.data.byteLength === 0) break
+      appendRecvBytes(reply.data)
+      pumpChain = pumpChain.then(() => consumeRecvBuffer())
+      await pumpChain
+    }
+  }
+
   const startRecvLoop = (client: number): void => {
-    const step = async (): Promise<void> => {
-      try {
-        while (activeClient === client && !closing) {
-          const reply = await rpc({
-            op: "receive",
-            client,
-            length: WL_RECV_CHUNK_BYTES,
-            capacity: 0,
-          })
-          if (closing || reply.errno !== 0 || !reply.data || reply.data.byteLength === 0) break
-          const combined = new Uint8Array(recvBuf.byteLength + reply.data.byteLength)
-          combined.set(recvBuf, 0)
-          combined.set(reply.data, recvBuf.byteLength)
-          recvBuf = combined
-          pumpChain = pumpChain.then(() => consumeRecvBuffer())
-          await pumpChain
-        }
-      } catch (error: unknown) {
-        if (!closing) recordFatalError(error)
+    const loop = runRecvLoop(client)
+      .catch((error: unknown) => {
+        recordFatalError(error)
+      })
+      .finally(() => {
+        recvLoops.delete(loop)
+      })
+    recvLoops.add(loop)
+  }
+
+  const collectSettledErrors = async (tasks: readonly Promise<unknown>[]): Promise<void> => {
+    const results = await Promise.allSettled(tasks)
+    for (const res of results) {
+      if (res.status === "rejected") {
+        recordFatalError(res.reason)
       }
     }
-    const loop = step().finally(() => {
-      recvLoops.delete(loop)
-    })
-    recvLoops.add(loop)
   }
 
   listener.port.onmessage = ({ data }: MessageEvent<LocalSocketEvent>) => {
@@ -630,6 +646,7 @@ export function startMiniWaylandCompositor(
     sendClose(winIndex = 0): void {
       const slot = getWindow(winIndex)
       if (slot.xdgToplevelId === 0) return
+      closeRequested = true
       sendBytes(encodeMessage(slot.xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0)))
     },
     waitForFrame(frameNumber: number, winIndex = 0): Promise<FrameSize> {
@@ -651,6 +668,11 @@ export function startMiniWaylandCompositor(
       return getWindow(winIndex).frameCount
     },
     async close(): Promise<void> {
+      const initialDisposals: Promise<void>[] = []
+      for (const slot of windows) {
+        slot.heldBuffer = null
+        initialDisposals.push(disposeSlotBinding(slot, true))
+      }
       closing = true
       activeClient = -1
       for (const [id, resolve] of pendingReplies) {
@@ -658,16 +680,18 @@ export function startMiniWaylandCompositor(
         resolve({ op: "reply", id, errno: -1 })
       }
       await listener.close()
-      const inFlight: Promise<unknown>[] = Array.from(recvLoops).concat(
+      const inFlight: Promise<unknown>[] = initialDisposals.concat(
+        Array.from(recvLoops),
         [pumpChain, sendChain],
         Array.from(pendingDisposals),
       )
-      await Promise.allSettled(inFlight)
+      await collectSettledErrors(inFlight)
+      const lateDisposals: Promise<void>[] = []
       for (const slot of windows) {
         slot.heldBuffer = null
-        await disposeSlotBinding(slot, true)
+        lateDisposals.push(disposeSlotBinding(slot, true))
       }
-      await Promise.allSettled(Array.from(pendingDisposals))
+      await collectSettledErrors(lateDisposals.concat(Array.from(pendingDisposals)))
       if (fatalError !== null) {
         const err = fatalError
         fatalError = null

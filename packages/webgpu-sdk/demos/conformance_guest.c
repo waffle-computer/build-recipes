@@ -2143,6 +2143,287 @@ static void test_wait_any_multi_batch(void) {
     wgpuInstanceRelease(inst);
 }
 
+/* Scenario 23: Instance drop retires AllowSpontaneous AND rejects post-drop async requests */
+static void test_instance_drop_retired(void) {
+    /* Part A: In-flight AllowSpontaneous RequestAdapter -> immediate wgpuInstanceRelease */
+    WGPUInstance inst1 = create_timed_instance(16u);
+    CHECK(inst1 != NULL, "inst1");
+    AdapterRes ar1 = { 0, WGPURequestAdapterStatus_Success, (WGPUAdapter)(uintptr_t)0x1 };
+    WGPURequestAdapterCallbackInfo acb1 = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+    acb1.mode = WGPUCallbackMode_AllowSpontaneous;
+    acb1.callback = on_adapter;
+    acb1.userdata1 = &ar1;
+    (void)wgpuInstanceRequestAdapter(inst1, NULL, acb1);
+    wgpuInstanceRelease(inst1);
+    CHECK(ar1.called == 1 && ar1.status == WGPURequestAdapterStatus_CallbackCancelled && ar1.adapter == NULL,
+          "in-flight AllowSpontaneous RequestAdapter must cancel and release adapter on instance drop");
+
+    /* Part B: Retain adapter, release instance, RequestDevice(WaitAnyOnly) -> immediate cancel */
+    WGPUInstance inst2 = create_timed_instance(16u);
+    CHECK(inst2 != NULL, "inst2");
+    AdapterRes ar2 = { 0, WGPURequestAdapterStatus_Error, NULL };
+    WGPURequestAdapterCallbackInfo acb2 = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+    acb2.mode = WGPUCallbackMode_WaitAnyOnly;
+    acb2.callback = on_adapter;
+    acb2.userdata1 = &ar2;
+    wait_one(inst2, wgpuInstanceRequestAdapter(inst2, NULL, acb2));
+    CHECK(ar2.adapter != NULL, "retained adapter B");
+    wgpuInstanceRelease(inst2);
+
+    WGPULimits lim = WGPU_LIMITS_INIT;
+    CHECK(wgpuAdapterGetLimits(ar2.adapter, &lim) == WGPUStatus_Success,
+          "sync adapter query stays usable after instance drop");
+
+    DeviceRes dr2 = { 0, WGPURequestDeviceStatus_Success, (WGPUDevice)(uintptr_t)0x1 };
+    WGPURequestDeviceCallbackInfo dcb2 = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    dcb2.mode = WGPUCallbackMode_WaitAnyOnly;
+    dcb2.callback = on_device;
+    dcb2.userdata1 = &dr2;
+    (void)wgpuAdapterRequestDevice(ar2.adapter, NULL, dcb2);
+    CHECK(dr2.called == 1 && dr2.status == WGPURequestDeviceStatus_CallbackCancelled && dr2.device == NULL,
+          "post-drop WaitAnyOnly RequestDevice must immediately cancel with NULL device");
+    wgpuAdapterRelease(ar2.adapter);
+
+    /* Part C: Retain adapter, release instance, RequestDevice(AllowSpontaneous) -> immediate cancel */
+    WGPUInstance inst3 = create_timed_instance(16u);
+    CHECK(inst3 != NULL, "inst3");
+    AdapterRes ar3 = { 0, WGPURequestAdapterStatus_Error, NULL };
+    acb2.userdata1 = &ar3;
+    wait_one(inst3, wgpuInstanceRequestAdapter(inst3, NULL, acb2));
+    CHECK(ar3.adapter != NULL, "retained adapter C");
+    wgpuInstanceRelease(inst3);
+
+    DeviceRes dr3 = { 0, WGPURequestDeviceStatus_Success, (WGPUDevice)(uintptr_t)0x1 };
+    WGPURequestDeviceCallbackInfo dcb3 = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    dcb3.mode = WGPUCallbackMode_AllowSpontaneous;
+    dcb3.callback = on_device;
+    dcb3.userdata1 = &dr3;
+    (void)wgpuAdapterRequestDevice(ar3.adapter, NULL, dcb3);
+    CHECK(dr3.called == 1 && dr3.status == WGPURequestDeviceStatus_CallbackCancelled && dr3.device == NULL,
+          "post-drop AllowSpontaneous RequestDevice must immediately cancel with NULL device");
+    wgpuAdapterRelease(ar3.adapter);
+
+    /* Part D: Retain device/queue/buffer/shader across instance release -> sync ops work, async ops cancel */
+    WGPUInstance inst4 = NULL;
+    WGPUAdapter adapter4 = NULL;
+    WGPUDevice dev4 = NULL;
+    WGPUQueue q4 = NULL;
+    setup_basic(&inst4, &adapter4, &dev4, &q4, NULL, NULL);
+    WGPUBuffer buf4 = create_buf(dev4, 64u, WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead, WGPU_FALSE);
+    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    wgsl.code = (WGPUStringView){ "@compute @workgroup_size(1) fn main() {}", WGPU_STRLEN };
+    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    smd.nextInChain = &wgsl.chain;
+    WGPUShaderModule sm4 = wgpuDeviceCreateShaderModule(dev4, &smd);
+    wgpuInstanceRelease(inst4);
+
+    /* Synchronous queue write on surviving child objects still succeeds. */
+    uint8_t bytes[64];
+    memset(bytes, 0x5Au, sizeof(bytes));
+    wgpuQueueWriteBuffer(q4, buf4, 0u, bytes, sizeof(bytes));
+
+    WorkRes wr = { 0, WGPUQueueWorkDoneStatus_Success };
+    WGPUQueueWorkDoneCallbackInfo wcb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    wcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    wcb.callback = on_work;
+    wcb.userdata1 = &wr;
+    (void)wgpuQueueOnSubmittedWorkDone(q4, wcb);
+    CHECK(wr.called == 1 && wr.status == WGPUQueueWorkDoneStatus_CallbackCancelled,
+          "post-drop OnSubmittedWorkDone cancels immediately");
+
+    ScopeRes sr = { 0, WGPUPopErrorScopeStatus_Success, WGPUErrorType_Validation };
+    WGPUPopErrorScopeCallbackInfo scb = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+    scb.mode = WGPUCallbackMode_WaitAnyOnly;
+    scb.callback = on_scope;
+    scb.userdata1 = &sr;
+    (void)wgpuDevicePopErrorScope(dev4, scb);
+    CHECK(sr.called == 1 && sr.status == WGPUPopErrorScopeStatus_CallbackCancelled,
+          "post-drop PopErrorScope cancels immediately");
+
+    CompRes cr = { 0, WGPUCompilationInfoRequestStatus_Success, 99u };
+    WGPUCompilationInfoCallbackInfo cicb = WGPU_COMPILATION_INFO_CALLBACK_INFO_INIT;
+    cicb.mode = WGPUCallbackMode_WaitAnyOnly;
+    cicb.callback = on_comp;
+    cicb.userdata1 = &cr;
+    (void)wgpuShaderModuleGetCompilationInfo(sm4, cicb);
+    CHECK(cr.called == 1 && cr.status == WGPUCompilationInfoRequestStatus_CallbackCancelled,
+          "post-drop GetCompilationInfo cancels immediately");
+
+    ComputePipeRes cpr = { 0, WGPUCreatePipelineAsyncStatus_Success, (WGPUComputePipeline)(uintptr_t)0x1 };
+    WGPUComputePipelineDescriptor cpd = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd.compute.module = sm4;
+    cpd.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    ccb.mode = WGPUCallbackMode_WaitAnyOnly;
+    ccb.callback = on_compute_pipe;
+    ccb.userdata1 = &cpr;
+    (void)wgpuDeviceCreateComputePipelineAsync(dev4, &cpd, ccb);
+    CHECK(cpr.called == 1 && cpr.status == WGPUCreatePipelineAsyncStatus_CallbackCancelled && cpr.pipeline == NULL,
+          "post-drop CreateComputePipelineAsync cancels immediately");
+
+    RenderPipeRes rpr = { 0, WGPUCreatePipelineAsyncStatus_Success, (WGPURenderPipeline)(uintptr_t)0x1 };
+    WGPURenderPipelineDescriptor rpd = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    rpd.vertex.module = sm4;
+    rpd.vertex.entryPoint = (WGPUStringView){ "vs", WGPU_STRLEN };
+    WGPUCreateRenderPipelineAsyncCallbackInfo rcb = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    rcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    rcb.callback = on_render_pipe;
+    rcb.userdata1 = &rpr;
+    (void)wgpuDeviceCreateRenderPipelineAsync(dev4, &rpd, rcb);
+    CHECK(rpr.called == 1 && rpr.status == WGPUCreatePipelineAsyncStatus_CallbackCancelled && rpr.pipeline == NULL,
+          "post-drop CreateRenderPipelineAsync cancels immediately");
+
+    wgpuShaderModuleRelease(sm4);
+    wgpuBufferRelease(buf4);
+    wgpuQueueRelease(q4);
+    wgpuDeviceRelease(dev4);
+    wgpuAdapterRelease(adapter4);
+}
+
+/* Scenario 24: Unwind retained buffer Pending state for in-flight & queued maps on instance drop */
+static void test_instance_drop_map_unwind(void) {
+    WGPUInstance inst = NULL;
+    WGPUAdapter adapter = NULL;
+    WGPUDevice dev = NULL;
+    WGPUQueue q = NULL;
+    setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
+
+    WGPUBuffer buf_inflight = create_buf(dev, 64u, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, WGPU_FALSE);
+    WGPUBuffer buf_queued = create_buf(dev, 64u, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, WGPU_FALSE);
+    wgpuBufferSetLabel(buf_inflight, (WGPUStringView){ "CANCEL_BEFORE_COMPLETE", WGPU_STRLEN });
+
+    MapRes m_inflight = { 0, WGPUMapAsyncStatus_Success };
+    WGPUBufferMapCallbackInfo mcb1 = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb1.mode = WGPUCallbackMode_WaitAnyOnly;
+    mcb1.callback = on_map;
+    mcb1.userdata1 = &m_inflight;
+    (void)wgpuBufferMapAsync(buf_inflight, WGPUMapMode_Read, 0u, 64u, mcb1);
+
+    MapRes m_queued = { 0, WGPUMapAsyncStatus_Success };
+    WGPUBufferMapCallbackInfo mcb2 = mcb1;
+    mcb2.userdata1 = &m_queued;
+    (void)wgpuBufferMapAsync(buf_queued, WGPUMapMode_Read, 0u, 64u, mcb2);
+
+    CHECK(wgpuBufferGetMapState(buf_inflight) == WGPUBufferMapState_Pending, "inflight buffer pending");
+    CHECK(wgpuBufferGetMapState(buf_queued) == WGPUBufferMapState_Pending, "queued buffer pending");
+
+    /* Drop instance while retaining both buffers! */
+    wgpuInstanceRelease(inst);
+    CHECK(m_inflight.called == 1 && m_inflight.status == WGPUMapAsyncStatus_CallbackCancelled,
+          "in-flight map cancelled on instance drop");
+    CHECK(m_queued.called == 1 && m_queued.status == WGPUMapAsyncStatus_CallbackCancelled,
+          "queued map cancelled on instance drop");
+    CHECK(wgpuBufferGetMapState(buf_inflight) == WGPUBufferMapState_Unmapped,
+          "in-flight retained buffer unwound to Unmapped immediately");
+    CHECK(wgpuBufferGetMapState(buf_queued) == WGPUBufferMapState_Unmapped,
+          "queued retained buffer unwound to Unmapped immediately");
+
+    /* Subsequent map calls must NOT fail with 'already mapped or pending' (Error); they cancel cleanly. */
+    MapRes m_again1 = { 0, WGPUMapAsyncStatus_Error };
+    mcb1.userdata1 = &m_again1;
+    (void)wgpuBufferMapAsync(buf_inflight, WGPUMapMode_Read, 0u, 64u, mcb1);
+    CHECK(m_again1.called == 1 && m_again1.status == WGPUMapAsyncStatus_CallbackCancelled,
+          "remap on unwound in-flight buffer does not fail as already pending");
+
+    MapRes m_again2 = { 0, WGPUMapAsyncStatus_Error };
+    mcb2.userdata1 = &m_again2;
+    (void)wgpuBufferMapAsync(buf_queued, WGPUMapMode_Read, 0u, 64u, mcb2);
+    CHECK(m_again2.called == 1 && m_again2.status == WGPUMapAsyncStatus_CallbackCancelled,
+          "remap on unwound queued buffer does not fail as already pending");
+
+    /* Sync query drains the late aborted host reply from OP_BUFFER_UNMAP cleanly. */
+    WGPULimits lim = WGPU_LIMITS_INIT;
+    CHECK(wgpuAdapterGetLimits(adapter, &lim) == WGPUStatus_Success,
+          "sync query after unwound in-flight map drains cleanly");
+    CHECK(wgpuBufferGetMapState(buf_inflight) == WGPUBufferMapState_Unmapped,
+          "in-flight buffer remains Unmapped after late reply drain");
+
+    wgpuBufferRelease(buf_queued);
+    wgpuBufferRelease(buf_inflight);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+}
+
+/* Scenario 25: Sync Create*Pipeline lowering exception must NOT fail following valid Async create */
+static void test_sync_async_pipeline_isolation(void) {
+    WGPUInstance inst = NULL;
+    WGPUAdapter adapter = NULL;
+    WGPUDevice dev = NULL;
+    WGPUQueue q = NULL;
+    setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
+
+    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    wgsl.code = (WGPUStringView){ "@compute @workgroup_size(1) fn main() {}", WGPU_STRLEN };
+    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    smd.nextInChain = &wgsl.chain;
+    WGPUShaderModule sm = wgpuDeviceCreateShaderModule(dev, &smd);
+
+    WGPUConstantEntry dup_consts[2] = { WGPU_CONSTANT_ENTRY_INIT, WGPU_CONSTANT_ENTRY_INIT };
+    dup_consts[0].key = (WGPUStringView){ "dup_k", WGPU_STRLEN };
+    dup_consts[0].value = 1.0;
+    dup_consts[1].key = (WGPUStringView){ "dup_k", WGPU_STRLEN };
+    dup_consts[1].value = 2.0;
+
+    /* 1. [sync bad compute (duplicate constants), async good compute] back-to-back with NO drain */
+    WGPUComputePipelineDescriptor cpd_bad = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_bad.compute.module = sm;
+    cpd_bad.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+    cpd_bad.compute.constantCount = 2u;
+    cpd_bad.compute.constants = dup_consts;
+
+    WGPUComputePipelineDescriptor cpd_ok = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_ok.compute.module = sm;
+    cpd_ok.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+
+    WGPUComputePipeline sync_cp = wgpuDeviceCreateComputePipeline(dev, &cpd_bad);
+    CHECK(sync_cp != NULL, "sync bad compute handle created");
+
+    ComputePipeRes async_cp = { 0, WGPUCreatePipelineAsyncStatus_InternalError, NULL };
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    ccb.mode = WGPUCallbackMode_WaitAnyOnly;
+    ccb.callback = on_compute_pipe;
+    ccb.userdata1 = &async_cp;
+    wait_one(inst, wgpuDeviceCreateComputePipelineAsync(dev, &cpd_ok, ccb));
+    CHECK(async_cp.called == 1 && async_cp.status == WGPUCreatePipelineAsyncStatus_Success
+          && async_cp.pipeline != NULL,
+          "valid async compute create MUST succeed after buffered bad sync compute create");
+    wgpuComputePipelineRelease(async_cp.pipeline);
+    wgpuComputePipelineRelease(sync_cp);
+
+    /* 2. [sync bad render (duplicate constants), async good render] back-to-back with NO drain */
+    WGPURenderPipelineDescriptor rpd_bad = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    rpd_bad.vertex.module = sm;
+    rpd_bad.vertex.entryPoint = (WGPUStringView){ "vs", WGPU_STRLEN };
+    rpd_bad.vertex.constantCount = 2u;
+    rpd_bad.vertex.constants = dup_consts;
+
+    WGPURenderPipelineDescriptor rpd_ok = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+    rpd_ok.vertex.module = sm;
+    rpd_ok.vertex.entryPoint = (WGPUStringView){ "vs", WGPU_STRLEN };
+
+    WGPURenderPipeline sync_rp = wgpuDeviceCreateRenderPipeline(dev, &rpd_bad);
+    CHECK(sync_rp != NULL, "sync bad render handle created");
+
+    RenderPipeRes async_rp = { 0, WGPUCreatePipelineAsyncStatus_InternalError, NULL };
+    WGPUCreateRenderPipelineAsyncCallbackInfo rcb = WGPU_CREATE_RENDER_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    rcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    rcb.callback = on_render_pipe;
+    rcb.userdata1 = &async_rp;
+    wait_one(inst, wgpuDeviceCreateRenderPipelineAsync(dev, &rpd_ok, rcb));
+    CHECK(async_rp.called == 1 && async_rp.status == WGPUCreatePipelineAsyncStatus_Success
+          && async_rp.pipeline != NULL,
+          "valid async render create MUST succeed after buffered bad sync render create");
+    wgpuRenderPipelineRelease(async_rp.pipeline);
+    wgpuRenderPipelineRelease(sync_rp);
+
+    wgpuShaderModuleRelease(sm);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
 int main(int argc, char **argv) {
     CHECK(argc >= 2, "pass scenario name");
     const char *name = argv[1];
@@ -2190,6 +2471,12 @@ int main(int argc, char **argv) {
         test_write_texture_offset_short_row();
     } else if (strcmp(name, "wait-any-multi-batch") == 0) {
         test_wait_any_multi_batch();
+    } else if (strcmp(name, "instance-drop-retired") == 0) {
+        test_instance_drop_retired();
+    } else if (strcmp(name, "instance-drop-map-unwind") == 0) {
+        test_instance_drop_map_unwind();
+    } else if (strcmp(name, "sync-async-pipeline-isolation") == 0) {
+        test_sync_async_pipeline_isolation();
     } else {
         fprintf(stderr, "Unknown scenario: %s\n", name);
         return 2;

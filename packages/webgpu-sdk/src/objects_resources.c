@@ -107,6 +107,11 @@ WGPUFuture wgpuShaderModuleGetCompilationInfo(
     f->cb.compilation_info = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     WaffleWgpuPayloadOp *op = (WaffleWgpuPayloadOp *)calloc(1u, sizeof(*op));
     if (op == NULL) {
@@ -601,6 +606,7 @@ WGPURenderPipeline wgpuDeviceCreateRenderPipeline(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    conn->sync_pipeline_create_pending = 1u;
     waffle_wgpu_conn_unlock_and_dispatch(conn);
     return pipe;
 }
@@ -635,6 +641,11 @@ WGPUFuture wgpuDeviceCreateRenderPipelineAsync(
     f->cb.create_render_pipeline = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     if (descriptor == NULL) {
         settle_pipeline_async_failure(
@@ -796,6 +807,7 @@ WGPUComputePipeline wgpuDeviceCreateComputePipeline(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return NULL;
     }
+    conn->sync_pipeline_create_pending = 1u;
     waffle_wgpu_conn_unlock_and_dispatch(conn);
     return pipe;
 }
@@ -820,6 +832,11 @@ WGPUFuture wgpuDeviceCreateComputePipelineAsync(
     f->cb.create_compute_pipeline = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     if (descriptor == NULL) {
         settle_pipeline_async_failure(

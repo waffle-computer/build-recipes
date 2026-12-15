@@ -166,25 +166,47 @@ static int publish_payload_op(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp *o
     return 0;
 }
 
-void waffle_wgpu_payload_pump(WaffleWgpuConnection *conn) {
-    if (conn == NULL || conn->closed || conn->in_batch_dispatch) return;
-    while (conn->payload_inflight == NULL && conn->payload_head != NULL && !conn->closed) {
-        WaffleWgpuPayloadOp *op = conn->payload_head;
-        conn->payload_head = op->next;
-        if (conn->payload_head == NULL) conn->payload_tail = NULL;
-        op->next = NULL;
+static WaffleWgpuPayloadOp *pop_payload_head(WaffleWgpuConnection *conn) {
+    WaffleWgpuPayloadOp *op = conn->payload_head;
+    if (op == NULL) return NULL;
+    conn->payload_head = op->next;
+    if (conn->payload_head == NULL) conn->payload_tail = NULL;
+    op->next = NULL;
+    return op;
+}
 
-        if (is_map_op_canceled(op)) {
-            if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
-            free(op);
+static void fail_payload_head_if_open(WaffleWgpuConnection *conn) {
+    if (conn->closed) return;
+    WaffleWgpuPayloadOp *op = pop_payload_head(conn);
+    if (op != NULL) fail_unpublished_op(conn, op);
+}
+
+void waffle_wgpu_payload_pump(WaffleWgpuConnection *conn) {
+    if (conn == NULL || conn->closed || conn->in_batch_dispatch || conn->payload_pumping) return;
+    conn->payload_pumping = 1u;
+    while (conn->payload_inflight == NULL && conn->payload_head != NULL && !conn->closed) {
+        if (is_map_op_canceled(conn->payload_head)) {
+            WaffleWgpuPayloadOp *canceled = pop_payload_head(conn);
+            if (canceled->target_obj != NULL) {
+                waffle_wgpu_obj_release_internal_locked(canceled->target_obj);
+            }
+            free(canceled);
             continue;
         }
+        if (conn->wire_inflight_count >= WAFFLE_WGPU_MAX_WIRE_INFLIGHT) {
+            if (waffle_wgpu_wire_wait_slot_available(conn) != 0) {
+                fail_payload_head_if_open(conn);
+            }
+            continue;
+        }
+        WaffleWgpuPayloadOp *op = pop_payload_head(conn);
         int pub = publish_payload_op(conn, op);
         if (pub == 1) continue;
         if (pub != 0) {
             fail_unpublished_op(conn, op);
         }
     }
+    conn->payload_pumping = 0u;
 }
 
 void waffle_wgpu_payload_enqueue(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp *op) {
@@ -343,16 +365,27 @@ void waffle_wgpu_payload_handle_completion(
     }
 }
 
+static void retire_payload_op_target(
+    WaffleWgpuConnection *conn,
+    WaffleWgpuPayloadOp *op,
+    int is_inflight
+) {
+    if (op->target_obj == NULL) return;
+    if (op->kind == WAFFLE_PAYLOAD_OP_MAP_SLICE) {
+        struct WGPUBufferImpl *buf = (struct WGPUBufferImpl *)op->target_obj;
+        waffle_wgpu_buffer_cancel_retired_map(conn, buf, op->map_generation, is_inflight);
+    }
+    WaffleWgpuObjectHeader *target = op->target_obj;
+    op->target_obj = NULL;
+    waffle_wgpu_obj_release_internal_locked(target);
+}
+
 void waffle_wgpu_payload_retire_for_future(WaffleWgpuConnection *conn, uint64_t future_id) {
     if (conn == NULL || future_id == 0u) return;
     if (conn->payload_inflight != NULL && conn->payload_inflight->future_id == future_id) {
         WaffleWgpuPayloadOp *op = conn->payload_inflight;
         op->future_id = 0u;
-        if (op->target_obj != NULL) {
-            WaffleWgpuObjectHeader *target = op->target_obj;
-            op->target_obj = NULL;
-            waffle_wgpu_obj_release_internal_locked(target);
-        }
+        retire_payload_op_target(conn, op, 1);
     }
     WaffleWgpuPayloadOp *prev = NULL;
     WaffleWgpuPayloadOp *cur = conn->payload_head;
@@ -371,9 +404,7 @@ void waffle_wgpu_payload_retire_for_future(WaffleWgpuConnection *conn, uint64_t 
         if (conn->payload_tail == cur) {
             conn->payload_tail = prev;
         }
-        if (cur->target_obj != NULL) {
-            waffle_wgpu_obj_release_internal_locked(cur->target_obj);
-        }
+        retire_payload_op_target(conn, cur, 0);
         free(cur);
         cur = next;
     }

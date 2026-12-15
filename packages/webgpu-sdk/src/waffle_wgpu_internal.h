@@ -195,7 +195,8 @@ typedef enum WaffleWgpuWireOpKind {
     WAFFLE_WIRE_OP_SURFACE_PRESENT = 6u,
     WAFFLE_WIRE_OP_PAYLOAD = 7u,
     WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC = 8u,
-    WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC = 9u
+    WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC = 9u,
+    WAFFLE_WIRE_OP_SYNC_BARRIER = 10u
 } WaffleWgpuWireOpKind;
 
 enum {
@@ -476,6 +477,7 @@ struct WaffleWgpuConnection {
     WaffleWgpuPayloadOp *payload_head;
     WaffleWgpuPayloadOp *payload_tail;
     WaffleWgpuPayloadOp *payload_inflight;
+    uint8_t payload_pumping;
     uint8_t *discard_buf;
     size_t discard_cap;
 
@@ -483,6 +485,8 @@ struct WaffleWgpuConnection {
     WaffleWgpuPendingAsyncPipeline *async_pipe_head;
     WaffleWgpuPendingAsyncPipeline *async_pipe_tail;
     WaffleWgpuPendingAsyncPipeline *async_pipe_inflight;
+    uint8_t async_pipe_pumping;
+    uint8_t sync_pipeline_create_pending;
 
     /* Completion read staging buffer. */
     uint8_t *comp_buf;
@@ -536,6 +540,7 @@ int waffle_wgpu_pub_commit(WaffleWgpuConnection *conn, const WaffleGpuWriter *wr
 /* ------------------------------------------------------------------------- */
 /* futures.c                                                                 */
 /* ------------------------------------------------------------------------- */
+int waffle_wgpu_wire_wait_slot_available(WaffleWgpuConnection *conn);
 uint32_t waffle_wgpu_wire_alloc_token(WaffleWgpuConnection *conn);
 WaffleWgpuWireSlot *waffle_wgpu_wire_register(
     WaffleWgpuConnection *conn,
@@ -560,6 +565,7 @@ void waffle_wgpu_future_settle(WaffleWgpuConnection *conn, uint64_t future_id, c
 void waffle_wgpu_future_deliver_copy(WaffleWgpuConnection *conn, WaffleWgpuGuestFuture *copy);
 void waffle_wgpu_future_free_result(WaffleWgpuFutureResult *res);
 void waffle_wgpu_futures_settle_all_closed(WaffleWgpuConnection *conn);
+void waffle_wgpu_future_cancel_instance_retired(WaffleWgpuConnection *conn, WaffleWgpuGuestFuture *f);
 void waffle_wgpu_futures_retire_on_instance_drop(WaffleWgpuConnection *conn);
 void waffle_wgpu_uncaptured_free_all(WaffleWgpuConnection *conn);
 void waffle_wgpu_dispatch_pending_unlocked(
@@ -621,6 +627,12 @@ void waffle_wgpu_buffer_on_slice_complete(
     WaffleGpuStringSlice message,
     const uint8_t *payload_bytes,
     uint32_t payload_len
+);
+void waffle_wgpu_buffer_cancel_retired_map(
+    WaffleWgpuConnection *conn,
+    struct WGPUBufferImpl *buf,
+    uint32_t map_generation,
+    int emit_unmap
 );
 void waffle_wgpu_buffers_invalidate_device(WaffleWgpuConnection *conn, WaffleGpuHandle device_handle);
 

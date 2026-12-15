@@ -30,6 +30,13 @@ export const THREAD_RPC_SLOT = {
 
 export const THREAD_RPC_BYTES = 64
 
+export const PARKED_SYNC_SLOT = {
+  COUNT: 0,
+  TOTAL: 1,
+} as const
+
+export const PARKED_SYNC_BYTES = 8
+
 export interface WorkerInitMessage {
   readonly kind: "init"
   readonly workerId: number
@@ -40,6 +47,7 @@ export interface WorkerInitMessage {
   readonly wasmModule: WebAssembly.Module
   readonly memory: WebAssembly.Memory
   readonly rpcSab: SharedArrayBuffer
+  readonly parkedSab: SharedArrayBuffer
 }
 
 export type WorkerOutboundMessage =
@@ -269,6 +277,8 @@ export async function runThreadedWasiWithMockGpu(
   const stderrChunks: string[] = []
   const workers = new Map<number, { readonly worker: Worker; readonly rpcI32: Int32Array }>()
   const waiters: PendingCompletionWaiter[] = []
+  const parkedSab = new SharedArrayBuffer(PARKED_SYNC_BYTES)
+  const parkedI32 = new Int32Array(parkedSab)
   let nextWorkerId = 1
   let nextTid = 1
   let settled = false
@@ -284,6 +294,7 @@ export async function runThreadedWasiWithMockGpu(
     if (waiters.length === 0) return
     if (mock.pendingReplyCount === 0 && !mock.isClosed) return
     const ready = waiters.splice(0, waiters.length)
+    Atomics.sub(parkedI32, PARKED_SYNC_SLOT.COUNT, ready.length)
     for (const waiter of ready) {
       if (waiter.timer !== null) clearTimeout(waiter.timer)
       const rc = gpu.completions(
@@ -299,6 +310,9 @@ export async function runThreadedWasiWithMockGpu(
 
   const cancelAllWaiters = (): void => {
     const remaining = waiters.splice(0, waiters.length)
+    if (remaining.length > 0) {
+      Atomics.sub(parkedI32, PARKED_SYNC_SLOT.COUNT, remaining.length)
+    }
     for (const waiter of remaining) {
       if (waiter.timer !== null) clearTimeout(waiter.timer)
       replyWorkerRpc(waiter.rpcI32, -64)
@@ -334,11 +348,15 @@ export async function runThreadedWasiWithMockGpu(
         const idx = waiters.indexOf(entry)
         if (idx < 0) return
         waiters.splice(idx, 1)
+        Atomics.sub(parkedI32, PARKED_SYNC_SLOT.COUNT, 1)
         const rc = gpu.completions(connId, dstPtr, dstLen, 0n, outWrittenPtr)
         replyWorkerRpc(rpcI32, rc)
       }, ms)
     }
     waiters.push(entry)
+    Atomics.add(parkedI32, PARKED_SYNC_SLOT.COUNT, 1)
+    Atomics.add(parkedI32, PARKED_SYNC_SLOT.TOTAL, 1)
+    Atomics.notify(parkedI32, PARKED_SYNC_SLOT.TOTAL)
   }
 
   const handleWorkerRpc = (workerId: number): void => {
@@ -436,6 +454,7 @@ export async function runThreadedWasiWithMockGpu(
       wasmModule,
       memory,
       rpcSab,
+      parkedSab,
     }
     worker.postMessage(initMsg)
     return tid

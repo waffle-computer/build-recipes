@@ -187,6 +187,7 @@ export class MockGpuService {
   #unusableSurfaceTexKeys = new Set<string>()
   #shaderLabels = new Map<string, string>()
   #deviceScopes = new Map<string, ErrorScopeEntry[]>()
+  #suppressDeviceLostKeys = new Set<string>()
   #replies: Array<{ readonly token: number; readonly bytes: Uint8Array }> = []
   #heldBatchReplies: Array<{ readonly token: number; readonly bytes: Uint8Array }> = []
   #holdingBatch = false
@@ -213,6 +214,7 @@ export class MockGpuService {
     this.#unusableSurfaceTexKeys.clear()
     this.#shaderLabels.clear()
     this.#deviceScopes.clear()
+    this.#suppressDeviceLostKeys.clear()
     this.#replies.length = 0
     this.#heldBatchReplies.length = 0
     this.#holdingBatch = false
@@ -591,16 +593,18 @@ export class MockGpuService {
           buf.mappedForWrite = false
         }
       }
-      this.#pushReply("device-lost", 0, 0, {
-        device: receiver,
-        reason: gpuEnum("enum.device_lost_reason", "destroyed"),
-        message: "device destroyed",
-      })
-      this.#pushReply("uncaptured-error", 0, 0, {
-        device: receiver,
-        type: gpuEnum("enum.error_type", "validation"),
-        message: "post-loss must be suppressed",
-      })
+      if (!this.#suppressDeviceLostKeys.has(devKey)) {
+        this.#pushReply("device-lost", 0, 0, {
+          device: receiver,
+          reason: gpuEnum("enum.device_lost_reason", "destroyed"),
+          message: "device destroyed",
+        })
+        this.#pushReply("uncaptured-error", 0, 0, {
+          device: receiver,
+          type: gpuEnum("enum.error_type", "validation"),
+          message: "post-loss must be suppressed",
+        })
+      }
       return true
     }
     if (name === "device.set_label") {
@@ -621,6 +625,8 @@ export class MockGpuService {
         this.#flushHeldBatch()
       } else if (label === "INJECT_ENOBUFS_ONCE") {
         this.#failNextCompletionsEnobufs = true
+      } else if (label === "SUPPRESS_DEVICE_LOST_ON_DESTROY") {
+        this.#suppressDeviceLostKeys.add(handleKey(receiver))
       }
       return true
     }

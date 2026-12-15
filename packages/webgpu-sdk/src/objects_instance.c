@@ -277,6 +277,11 @@ WGPUFuture wgpuInstanceRequestAdapter(
     f->cb.request_adapter = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     if (waffle_wgpu_conn_ensure_open(conn) != 0) {
         settle_adapter_failure(conn, fid, WGPURequestAdapterStatus_Unavailable, "GPU connection unavailable");
@@ -493,6 +498,11 @@ WGPUFuture wgpuAdapterRequestDevice(
     f->cb.request_device = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
     struct WGPUDeviceImpl *dev = (h.id != 0u) ? (struct WGPUDeviceImpl *)calloc(1u, sizeof(*dev)) : NULL;
@@ -697,6 +707,11 @@ WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackI
     f->cb.pop_error_scope = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
     if (token == 0u) {
@@ -805,6 +820,11 @@ WGPUFuture wgpuQueueOnSubmittedWorkDone(WGPUQueue queue, WGPUQueueWorkDoneCallba
     f->cb.queue_work_done = callbackInfo.callback;
     uint64_t fid = f->id;
     WGPUFuture out = { fid };
+    if (conn->instance_retired) {
+        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
 
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
     if (token == 0u) {
