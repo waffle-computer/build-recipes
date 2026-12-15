@@ -33,6 +33,7 @@ import {
   isStampCurrent,
   packageRoot,
   resolveNinjaPath,
+  resolveOfflineSysrootEnv,
   resolveSourceCacheDir,
   sdlOutDir,
   sha256File,
@@ -367,15 +368,27 @@ function buildSdl3Target(
   }
 }
 
+function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTarget[]): void {
+  resolveOfflineArchive(archiveDir, "sdl3", sourcesLock.upstreams.sdl3.archiveSha256)
+  for (const target of targets) {
+    resolveOfflineSysrootEnv({ target, cpp: true })
+  }
+}
+
 export async function buildSdl3(
   targets: readonly WasiTarget[] = ALL_SDL3_TARGETS,
 ): Promise<BuiltSdl3Artifacts> {
-  const { env } = ensureWasiConfig(wasiTarget, true)
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    verifyOfflineSdl3Preflight(archiveDir, targets)
+  }
+  const primaryTarget = targets[0] ?? wasiTarget
+  const { env } = ensureWasiConfig(primaryTarget, true)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
     process.env.WASI_SDK_PATH = env.WASI_SDK_PATH
   }
   const webgpuHeaders = stageWebGpuSdkHeaders()
-  const wink = buildWink()
+  const wink = buildWink(primaryTarget)
   const waylandDeps = await buildWaylandDeps(targets)
   let cachedPatchedDir: string | null = null
   const getPatchedSdlDir = (): string => {

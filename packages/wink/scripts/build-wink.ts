@@ -278,6 +278,10 @@ function computeWinkBuildKey(
 }
 
 export function buildWink(target: WasiTarget = wasiTarget): BuiltWinkArtifact {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    resolveOfflineArchive(archiveDir, "mesa-wink", sourcesLock.upstreams.mesaWink.archiveSha256)
+  }
   const tint = buildTint(target)
   const { cfg, env } = ensureCppWasiConfig(target)
   const outDir = winkOutDirForTarget(target)

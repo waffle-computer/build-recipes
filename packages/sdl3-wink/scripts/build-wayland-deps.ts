@@ -30,6 +30,7 @@ import {
   ensureWasiConfig,
   isStampCurrent,
   repoRoot,
+  resolveOfflineSysrootEnv,
   resolveSourceCacheDir,
   runtimePackageRoot,
   sha256Bytes,
@@ -107,6 +108,10 @@ export function getWaylandDepSourcePins(sources: WaylandSourcesJson): readonly S
 }
 
 function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamPin): string {
+  assert.ok(
+    archiveDir.trim().length > 0,
+    `Strict offline mode: WAFFLE_UPSTREAM_ARCHIVE_DIR must be a non-empty directory path for ${label}`,
+  )
   const candidates = [
     join(archiveDir, `${pin.sha256}.tar.gz`),
     join(archiveDir, `${pin.sha256}.archive`),
@@ -372,15 +377,33 @@ function buildTargetDeps(ctx: TargetBuildContext): TargetWaylandDeps {
   return result
 }
 
+function verifyOfflineWaylandPreflight(
+  archiveDir: string,
+  sources: WaylandSourcesJson,
+  targets: readonly WasiTarget[],
+): void {
+  resolveOfflineTarball(archiveDir, "wayland", sources.wayland)
+  resolveOfflineTarball(archiveDir, "wayland-protocols", sources["wayland-protocols"])
+  resolveOfflineTarball(archiveDir, "libxkbcommon", sources.libxkbcommon)
+  for (const target of targets) {
+    resolveOfflineSysrootEnv({ target, cpp: false })
+  }
+}
+
 export async function buildWaylandDeps(
   targets: readonly WasiTarget[] = ALL_SDL3_TARGETS,
 ): Promise<BuiltWaylandDeps> {
-  const { env } = ensureWasiConfig(wasiTarget, false)
+  const sources = readWaylandSourcesJson()
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    verifyOfflineWaylandPreflight(archiveDir, sources, targets)
+  }
+  const primaryTarget = targets[0] ?? wasiTarget
+  const { env } = ensureWasiConfig(primaryTarget, false)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
     process.env.WASI_SDK_PATH = env.WASI_SDK_PATH
   }
   const baseWayland = await buildWaylandSdk(targets)
-  const sources = readWaylandSourcesJson()
   const sourcePins = getWaylandDepSourcePins(sources)
   const xkbTar = await ensureVerifiedTarball("libxkbcommon", sources.libxkbcommon)
   const xkbDir = ensurePinnedXkbSourceCache(xkbTar, sourcePins)

@@ -14,11 +14,14 @@ import { dirname, join, resolve } from "node:path"
 import {
   runtimeBuildInputs,
   WASI_THREADS_TARGET,
-  wasiBuildConfiguration,
-  wasiSysrootCommand,
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import {
+  ensureWasiSysrootConfig,
+  resolveOfflineSysrootEnv,
+  resolvePinnedWasiEnv,
+} from "../../webgpu-sdk/scripts/offline-sysroot.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 
 export const ALL_SDL3_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET]
@@ -35,8 +38,6 @@ export const sourcesLock = lockManifest
 
 const SHARED_SDL_CACHE = "/work/cache/sdl3-sources"
 const MISE_NINJA_SPEC = "ninja@1.13.2"
-const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
-const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
 const STAMP_FILE = ".waffle-stamp"
 
 export function resolveSourceCacheDir(): string {
@@ -71,29 +72,10 @@ export function resolveNinjaPath(): string {
   )
 }
 
-export function resolvePinnedWasiEnv(): NodeJS.ProcessEnv {
-  if (process.env.WASI_SDK_PATH && existsSync(process.env.WASI_SDK_PATH)) {
-    return process.env
-  }
-  const libcPin = JSON.parse(readFileSync(wasiLibcPinFile, "utf8")) as {
-    readonly wasiSdkVersion?: string
-  }
-  const version = libcPin.wasiSdkVersion
-  if (!version) return process.env
-  const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
-  if (!existsSync(join(candidate, "bin/clang"))) return process.env
-  return { ...process.env, WASI_SDK_PATH: candidate }
-}
+export { ensureWasiSysrootConfig, resolveOfflineSysrootEnv, resolvePinnedWasiEnv }
 
 export function ensureWasiConfig(target: WasiTarget = wasiTarget, cpp = true) {
-  const env = resolvePinnedWasiEnv()
-  const recipe = { root: repoRoot, waffle: runtimePackageRoot, target, cpp, env }
-  const [program, args] = wasiSysrootCommand(recipe)
-  execFileSync(program, args, { cwd: repoRoot, env, stdio: "inherit" })
-  return {
-    env,
-    cfg: wasiBuildConfiguration(recipe, { profile: true, sockets: true }),
-  }
+  return ensureWasiSysrootConfig({ target, cpp })
 }
 
 export function sha256Bytes(bytes: Uint8Array): string {

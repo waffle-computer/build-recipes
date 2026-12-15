@@ -40,6 +40,9 @@ const MIN_REGROW_LIT_PIXELS = 1500
 const MIN_RESIZE_ANIM_DIFF_PIXELS = 200
 const MIN_HIDPI_LIT_PIXELS = 5000
 const MIN_CONTRACT_REINIT_LIT_PIXELS = 1000
+const WATCH_MAGENTA_MIN_R = 200
+const WATCH_MAGENTA_MAX_G = 60
+const WATCH_MAGENTA_MIN_B = 190
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
@@ -277,9 +280,19 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
     out.contract.postClipboardLitPixels > MIN_CONTRACT_REINIT_LIT_PIXELS,
     `Post-clipboard GL swap lit pixels too low: ${out.contract.postClipboardLitPixels}`,
   )
+  assert.deepEqual(out.contract.watchResizeSize, { width: 224, height: 168 })
+  assert.ok(
+    out.contract.watchResizeGen > out.contract.preWatchResizeGen,
+    `Expected watch-only resize frame to use newer binding generation (${out.contract.watchResizeGen} <= ${out.contract.preWatchResizeGen})`,
+  )
+  const [watchR, watchG, watchB] = out.contract.watchResizeCenterRgb
+  assert.ok(
+    watchR >= WATCH_MAGENTA_MIN_R && watchG <= WATCH_MAGENTA_MAX_G && watchB >= WATCH_MAGENTA_MIN_B,
+    `Expected watch-only magenta frame RGB, got [${watchR}, ${watchG}, ${watchB}]`,
+  )
   assert.ok(
     out.contract.stdout.includes(
-      "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 clipboard_closed_reader=1 device_loss_reinit=1",
+      "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 clipboard_closed_reader=1 resize_watch_only_frame=1 device_loss_reinit=1",
     ),
     `Missing contract test pass marker:\n${out.contract.stdout}`,
   )

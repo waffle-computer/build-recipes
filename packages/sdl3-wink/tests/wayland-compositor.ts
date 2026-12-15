@@ -154,7 +154,17 @@ const WL_SEAT_VER = 5
 const WL_DATA_DEVICE_MANAGER_VER = 3
 const WL_SINGLE_VER = 1
 const CLIPBOARD_READ_CHUNK_BYTES = 4096
+const WASI_ECONNABORTED = 13
 const WASI_ECONNRESET = 15
+const WASI_ENOTCONN = 53
+const WASI_EPIPE = 64
+const PEER_DISCONNECT_ERRNOS: ReadonlySet<number> = new Set([
+  DISCONNECTED_ERRNO,
+  WASI_ECONNABORTED,
+  WASI_ECONNRESET,
+  WASI_ENOTCONN,
+  WASI_EPIPE,
+])
 const INITIAL_TIMESTAMP_MS = 100
 const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
 const BINDING_REVOKED_ERR = "GPU binding revoked"
@@ -400,6 +410,10 @@ function isTeardownBindingError(error: unknown): boolean {
   return error.message === BINDING_UNAVAILABLE_ERR || error.message === BINDING_REVOKED_ERR
 }
 
+function isPeerDisconnectErrno(errno: number): boolean {
+  return PEER_DISCONNECT_ERRNOS.has(errno)
+}
+
 function isExpectedClientDisconnect(state: CompositorState): boolean {
   let sawCloseSent = false
   for (const slot of state.slotsByIndex.values()) {
@@ -509,9 +523,9 @@ async function performSendBytes(
     msg.handles = handles
   }
   const reply = await socketRpc(state, msg)
-  if (reply.errno !== 0 && !state.closing && !isExpectedClientDisconnect(state)) {
-    throw new Error(`Wayland socket send failed with errno ${reply.errno}`)
-  }
+  if (reply.errno === 0 || state.closing) return
+  if (isExpectedClientDisconnect(state) && isPeerDisconnectErrno(reply.errno)) return
+  throw new Error(`Wayland socket send failed with errno ${reply.errno}`)
 }
 
 function sendBytes(state: CompositorState, bytes: Uint8Array, handles?: readonly string[]): void {
@@ -1269,7 +1283,7 @@ async function runRecvLoop(state: CompositorState, client: number): Promise<void
       capacity: 0,
     })
     if (state.closing) break
-    if (reply.errno === WASI_ECONNRESET && isExpectedClientDisconnect(state)) break
+    if (isExpectedClientDisconnect(state) && isPeerDisconnectErrno(reply.errno)) break
     if (reply.errno !== 0) {
       throw new Error(`Wayland socket receive failed with errno ${reply.errno}`)
     }

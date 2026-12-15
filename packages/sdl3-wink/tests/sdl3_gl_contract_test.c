@@ -37,6 +37,8 @@
 enum {
     TEST_WIN_W = 160,
     TEST_WIN_H = 120,
+    TEST_WATCH_RESIZE_W = 224,
+    TEST_WATCH_RESIZE_H = 168,
     TEST_GL_MAJOR = 3,
     TEST_GL_MINOR = 2,
     TEST_LOSS_POLL_MAX = 1000,
@@ -63,6 +65,7 @@ static const char TEST_CLIPBOARD_PAYLOAD[] = "waffle-clipboard-payload";
 typedef struct ContractGl {
     void (APIENTRY *ClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
     void (APIENTRY *Clear)(GLbitfield);
+    void (APIENTRY *Viewport)(GLint, GLint, GLsizei, GLsizei);
     void (APIENTRY *GenTextures)(GLsizei, GLuint *);
     void (APIENTRY *BindTexture)(GLenum, GLuint);
     void (APIENTRY *TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
@@ -83,6 +86,7 @@ static void load_contract_gl(void)
 {
     LOAD_PROC(ClearColor, "glClearColor");
     LOAD_PROC(Clear, "glClear");
+    LOAD_PROC(Viewport, "glViewport");
     LOAD_PROC(GenTextures, "glGenTextures");
     LOAD_PROC(BindTexture, "glBindTexture");
     LOAD_PROC(TexImage2D, "glTexImage2D");
@@ -109,7 +113,12 @@ static void create_window_and_ctx(
 )
 {
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, share_current ? 1 : 0);
-    SDL_Window *win = SDL_CreateWindow(title, TEST_WIN_W, TEST_WIN_H, SDL_WINDOW_OPENGL);
+    SDL_Window *win = SDL_CreateWindow(
+        title,
+        TEST_WIN_W,
+        TEST_WIN_H,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
+    );
     CHECK(win != NULL, "SDL_CreateWindow failed");
     SDL_GLContext ctx = SDL_GL_CreateContext(win);
     CHECK(ctx != NULL, "SDL_GL_CreateContext failed");
@@ -251,6 +260,79 @@ static void test_closed_clipboard_reader(SDL_Window *win)
     pump_until_key(win, SDLK_R);
 }
 
+typedef struct WatchResizeState {
+    SDL_Window *window;
+    SDL_GLContext ctx;
+    SDL_WindowID window_id;
+    int expected_w;
+    int expected_h;
+    bool drawn;
+} WatchResizeState;
+
+static bool SDLCALL watch_only_resize_cb(void *userdata, SDL_Event *event)
+{
+    WatchResizeState *state = (WatchResizeState *)userdata;
+    if (state == NULL || event == NULL || state->drawn) {
+        return true;
+    }
+    if (event->type != SDL_EVENT_WINDOW_RESIZED &&
+        event->type != SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        return true;
+    }
+    if (event->window.windowID != state->window_id) {
+        return true;
+    }
+    int lw = 0;
+    int lh = 0;
+    int pw = 0;
+    int ph = 0;
+    SDL_GetWindowSize(state->window, &lw, &lh);
+    SDL_GetWindowSizeInPixels(state->window, &pw, &ph);
+    if (lw != state->expected_w || lh != state->expected_h) {
+        return true;
+    }
+    CHECK(
+        pw == state->expected_w && ph == state->expected_h,
+        "SDL_GetWindowSizeInPixels inside resize watch did not match resized dimensions"
+    );
+    CHECK(
+        SDL_GL_MakeCurrent(state->window, state->ctx),
+        "SDL_GL_MakeCurrent inside resize watch failed"
+    );
+    g_gl.Viewport(0, 0, pw, ph);
+    /* Distinct magenta watch-only frame; main-loop rendering stays paused until browser sees it. */
+    g_gl.ClearColor(0.95f, 0.10f, 0.90f, 1.0f);
+    g_gl.Clear(GL_COLOR_BUFFER_BIT);
+    CHECK(
+        SDL_GL_SwapWindow(state->window),
+        "SDL_GL_SwapWindow inside resize watch failed"
+    );
+    state->drawn = true;
+    return true;
+}
+
+static void test_resize_watch_only_frame(SDL_Window *win, SDL_GLContext ctx)
+{
+    WatchResizeState state;
+    memset(&state, 0, sizeof(state));
+    state.window = win;
+    state.ctx = ctx;
+    state.window_id = SDL_GetWindowID(win);
+    state.expected_w = TEST_WATCH_RESIZE_W;
+    state.expected_h = TEST_WATCH_RESIZE_H;
+
+    CHECK(SDL_AddEventWatch(watch_only_resize_cb, &state), "SDL_AddEventWatch failed");
+    /* Swap one pre-resize barrier frame so the compositor knows the watch is installed
+       and main-loop rendering is now paused. */
+    g_gl.ClearColor(0.10f, 0.30f, 0.35f, 1.0f);
+    g_gl.Clear(GL_COLOR_BUFFER_BIT);
+    CHECK(SDL_GL_SwapWindow(win), "Pre-resize watch barrier swap failed");
+
+    pump_until_key(win, SDLK_N);
+    SDL_RemoveEventWatch(watch_only_resize_cb, &state);
+    CHECK(state.drawn, "Resize event watch never presented the watch-only frame");
+}
+
 static void pump_until_close(SDL_Window *win)
 {
     SDL_WindowID target_id = SDL_GetWindowID(win);
@@ -322,6 +404,7 @@ int main(void)
     g_gl.Clear(GL_COLOR_BUFFER_BIT);
     CHECK(SDL_GL_SwapWindow(win_c), "SwapWindow(win_c) after closing Win A failed");
     test_closed_clipboard_reader(win_c);
+    test_resize_watch_only_frame(win_c, ctx_c);
 
     /* 4. Device loss while ctx_c is current -> DestroyContext -> UnloadLibrary -> full reinit. */
     CHECK(SDL_GL_GetCurrentContext() == ctx_c, "Expected ctx_c current before device loss");
@@ -365,7 +448,7 @@ int main(void)
     SDL_Quit();
 
     printf(
-        "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 clipboard_closed_reader=1 device_loss_reinit=1\n"
+        "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 clipboard_closed_reader=1 resize_watch_only_frame=1 device_loss_reinit=1\n"
     );
     fflush(stdout);
     return 0;

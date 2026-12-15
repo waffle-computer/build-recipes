@@ -1,7 +1,15 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { describe, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type {
@@ -10,9 +18,13 @@ import type {
   DisplaySurface,
   RuntimeLocalListener,
 } from "@waffle-os/runtime"
+import { wasiTarget } from "@waffle-os/runtime/tooling"
 import { stagedIncludeDir, stageWebGpuSdkHeaders } from "../../webgpu-sdk/scripts/build-sdk.ts"
+import { resolveOfflineSysrootEnv } from "../../webgpu-sdk/scripts/offline-sysroot.ts"
 import { sha256Bytes, sha256File } from "../../wink/scripts/common.ts"
-import { ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
+import { buildSdl3, ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
+import { buildWaylandDeps } from "../scripts/build-wayland-deps.ts"
+import { runtimePackageRoot, sourcesLock } from "../scripts/common.ts"
 import { startMultiWindowWaylandCompositor } from "./wayland-compositor.ts"
 
 const TEST_CLIENT_ID = 1
@@ -21,6 +33,8 @@ const TEST_TICKET = 7
 const TEST_WIDTH = 160
 const TEST_HEIGHT = 120
 const TEST_CLOSE_ERRNO = 32
+const TEST_SYNC_NON_DISCONNECT_ERRNO = 29
+const TEST_SYNC_EPIPE_ERRNO = 64
 const WL_HEADER_BYTES = 8
 const WL_DISPLAY_ID = 1
 const WL_REGISTRY_ID = 2
@@ -32,9 +46,12 @@ const WL_XDG_SURFACE_ID = 7
 const WL_XDG_TOPLEVEL_ID = 8
 const WL_GPU_SURFACE_ID = 9
 const WL_BUFFER_ID = 10
+const WL_SYNC_CALLBACK_ID = 11
 
 const WL_OP = {
+  DISPLAY_SYNC: 0,
   DISPLAY_GET_REGISTRY: 1,
+  CALLBACK_EVENT_DONE: 0,
   REGISTRY_BIND: 0,
   COMPOSITOR_CREATE_SURFACE: 0,
   XDG_WM_BASE_GET_SURFACE: 2,
@@ -45,6 +62,8 @@ const WL_OP = {
   SURFACE_ATTACH: 1,
   SURFACE_COMMIT: 6,
 } as const
+
+const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
 
 const WL_OPCODE_MASK = 0xffff
 
@@ -151,15 +170,22 @@ interface MockListenerHarness {
   readonly listener: RuntimeLocalListener
   readonly pushClientBytes: (bytes: Uint8Array) => void
   readonly failCloseEventSendWith: (errno: number) => void
+  readonly failSyncDoneSendWith: (errno: number) => void
+  readonly waitCloseSent: () => Promise<void>
+  readonly waitSyncDoneSent: () => Promise<void>
   readonly closePeer: () => void
 }
 
-function isToplevelClosePacket(bytes: Uint8Array | undefined): boolean {
+function isWlPacket(
+  bytes: Uint8Array | undefined,
+  expectedObj: number,
+  expectedOp: number,
+): boolean {
   if (!bytes || bytes.byteLength < WL_HEADER_BYTES) return false
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const objectId = dv.getUint32(0, true)
   const opcode = dv.getUint32(4, true) & WL_OPCODE_MASK
-  return objectId === WL_XDG_TOPLEVEL_ID && opcode === WL_OP.XDG_TOPLEVEL_EVENT_CLOSE
+  return objectId === expectedObj && opcode === expectedOp
 }
 
 function createMockListenerHarness(): MockListenerHarness {
@@ -167,7 +193,18 @@ function createMockListenerHarness(): MockListenerHarness {
   const recvQueue: Uint8Array[] = []
   let pendingRecvId: number | null = null
   let closeSendErrno = 0
+  let syncDoneErrno = 0
   let closed = false
+  let closeSentSeen = false
+  let resolveCloseSent: (() => void) | null = null
+  const closeSentPromise = new Promise<void>((resolve) => {
+    resolveCloseSent = resolve
+  })
+  let syncDoneSentSeen = false
+  let resolveSyncDoneSent: (() => void) | null = null
+  const syncDoneSentPromise = new Promise<void>((resolve) => {
+    resolveSyncDoneSent = resolve
+  })
 
   const flushRecv = (): void => {
     if (pendingRecvId === null || recvQueue.length === 0) return
@@ -177,12 +214,26 @@ function createMockListenerHarness(): MockListenerHarness {
     channel.port2.postMessage({ op: MOCK_SOCK_OP.REPLY, id, errno: 0, data })
   }
 
+  const resolveSendErrno = (bytes: Uint8Array | undefined): number => {
+    if (isWlPacket(bytes, WL_XDG_TOPLEVEL_ID, WL_OP.XDG_TOPLEVEL_EVENT_CLOSE)) {
+      closeSentSeen = true
+      resolveCloseSent?.()
+      return closeSendErrno
+    }
+    if (isWlPacket(bytes, WL_SYNC_CALLBACK_ID, WL_OP.CALLBACK_EVENT_DONE)) {
+      syncDoneSentSeen = true
+      resolveSyncDoneSent?.()
+      return syncDoneErrno
+    }
+    return 0
+  }
+
   channel.port2.onmessage = ({
     data,
   }: MessageEvent<{ op: string; id: number; data?: Uint8Array }>) => {
     if (closed) return
     if (data.op === MOCK_SOCK_OP.SEND) {
-      const errno = closeSendErrno !== 0 && isToplevelClosePacket(data.data) ? closeSendErrno : 0
+      const errno = resolveSendErrno(data.data)
       channel.port2.postMessage({ op: MOCK_SOCK_OP.REPLY, id: data.id, errno })
       return
     }
@@ -211,6 +262,15 @@ function createMockListenerHarness(): MockListenerHarness {
     },
     failCloseEventSendWith(errno: number): void {
       closeSendErrno = errno
+    },
+    failSyncDoneSendWith(errno: number): void {
+      syncDoneErrno = errno
+    },
+    waitCloseSent(): Promise<void> {
+      return closeSentSeen ? Promise.resolve() : closeSentPromise
+    },
+    waitSyncDoneSent(): Promise<void> {
+      return syncDoneSentSeen ? Promise.resolve() : syncDoneSentPromise
     },
     closePeer(): void {
       closed = true
@@ -411,7 +471,208 @@ async function testCompositorCloseSendFailureDoesNotHang(): Promise<void> {
   }
 }
 
-describe("SDL3 Wink unit tests (P1 #1, P1 #4, P2 #4)", () => {
+async function withAsyncNetworkTrapped<T>(
+  trapDir: string,
+  envOverrides: Readonly<Record<string, string | undefined>>,
+  run: (logFile: string) => Promise<T>,
+): Promise<T> {
+  const binDir = join(trapDir, "bin")
+  const logFile = join(trapDir, "network-attempted.log")
+  mkdirSync(binDir, { recursive: true })
+  for (const cmd of NETWORK_TRAP_COMMANDS) {
+    const scriptPath = join(binDir, cmd)
+    writeFileSync(
+      scriptPath,
+      `#!/bin/sh\necho "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
+    )
+    chmodSync(scriptPath, 0o755)
+  }
+
+  const saved = new Map<string, string | undefined>()
+  const merged = { ...envOverrides, PATH: `${binDir}:${process.env.PATH ?? ""}` }
+  for (const [key, value] of Object.entries(merged)) {
+    saved.set(key, process.env[key])
+    if (value === undefined) {
+      delete process.env[key]
+    } else {
+      process.env[key] = value
+    }
+  }
+
+  const prevFetch = globalThis.fetch
+  globalThis.fetch = ((input: unknown) => {
+    writeFileSync(logFile, `fetch ${String(input)}\n`, { flag: "a" })
+    throw new Error(`NETWORK_TRAP: unexpected fetch(${String(input)})`)
+  }) as unknown as typeof globalThis.fetch
+
+  try {
+    return await run(logFile)
+  } finally {
+    globalThis.fetch = prevFetch
+    for (const [key, value] of saved) {
+      if (value === undefined) {
+        delete process.env[key]
+      } else {
+        process.env[key] = value
+      }
+    }
+  }
+}
+
+async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
+  const base = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
+  const root = mkdtempSync(join(base, "sdl3-cold-offline-"))
+  try {
+    const emptyArchiveDir = join(root, "empty-archives")
+    const corruptArchiveDir = join(root, "corrupt-archives")
+    const coldSysrootRoot = join(root, "cold-sysroot")
+    const coldSdlCache = join(root, "cold-sdl-cache")
+    const coldWinkCache = join(root, "cold-wink-cache")
+    mkdirSync(emptyArchiveDir, { recursive: true })
+    mkdirSync(corruptArchiveDir, { recursive: true })
+    mkdirSync(coldSysrootRoot, { recursive: true })
+    mkdirSync(coldSdlCache, { recursive: true })
+    mkdirSync(coldWinkCache, { recursive: true })
+
+    const waylandSources = JSON.parse(
+      readFileSync(join(runtimePackageRoot, "tooling/program/wayland-sdk/sources.json"), "utf8"),
+    ) as { readonly wayland: { readonly sha256: string } }
+    writeFileSync(join(corruptArchiveDir, `${waylandSources.wayland.sha256}.tar.gz`), "bad-wayland")
+    writeFileSync(
+      join(corruptArchiveDir, `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`),
+      "bad-sdl3",
+    )
+
+    const coldBaseEnv = {
+      WAFFLE_SYSROOT_ROOT: coldSysrootRoot,
+      WAFFLE_SDL3_SOURCE_CACHE: coldSdlCache,
+      WAFFLE_WINK_SOURCE_CACHE: coldWinkCache,
+      WAFFLE_WASI_LIBC_ARCHIVE: undefined,
+      WAFFLE_WASI_CXX_ARCHIVE: undefined,
+      WAFFLE_DEV_SYSROOT: undefined,
+    }
+
+    /* 1. Missing archives fail buildWaylandDeps, buildSdl3, and sysroot resolution before any network call. */
+    await withAsyncNetworkTrapped(
+      join(root, "trap-missing"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyArchiveDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildWaylandDeps([wasiTarget]),
+          /Strict offline mode.*missing pinned wayland archive/,
+        )
+        await assert.rejects(
+          () => buildSdl3([wasiTarget]),
+          /Strict offline mode.*missing pinned sdl3 archive/,
+        )
+        assert.throws(
+          () => resolveOfflineSysrootEnv({ target: wasiTarget, cpp: false }),
+          /Strict offline mode.*missing pinned wasi-libc/,
+        )
+        assert.equal(existsSync(logFile), false, "Network attempted on cold missing offline build")
+      },
+    )
+
+    /* 2. Corrupt archives fail checksum verification before any sysroot or source network call. */
+    await withAsyncNetworkTrapped(
+      join(root, "trap-corrupt"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: corruptArchiveDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildWaylandDeps([wasiTarget]),
+          /wayland offline archive checksum mismatch/,
+        )
+        await assert.rejects(
+          () => buildSdl3([wasiTarget]),
+          /Strict offline mode.*sdl3 archive checksum mismatch/,
+        )
+        assert.equal(existsSync(logFile), false, "Network attempted on cold corrupt offline build")
+      },
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+async function testCompositorPostCloseSyncFailureRejectsPromptly(): Promise<void> {
+  const harness = createMockListenerHarness()
+  const gpuClient = createMockGpuClient(async () => {})
+  const compositor = startMultiWindowWaylandCompositor({
+    listener: harness.listener,
+    keymapHandle: "mock-keymap-handle",
+    keymapSize: 16,
+    waitGpuClient: async () => gpuClient,
+    createDisplaySurface: () => ({
+      canvas: {} as HTMLCanvasElement,
+      surface: { dispose: () => {} } as unknown as DisplaySurface,
+    }),
+  })
+
+  try {
+    harness.listener.port.onmessage?.(
+      new MessageEvent("message", {
+        data: { op: MOCK_SOCK_OP.ACCEPTED, client: TEST_CLIENT_ID },
+      }),
+    )
+    harness.pushClientBytes(buildWindowSetupPackets())
+    await compositor.waitForWindow(1)
+
+    /* Send final close and wait until it succeeds (slot.closeSent === true). */
+    compositor.sendClose(1)
+    await harness.waitCloseSent()
+
+    /* Inject a non-disconnect error on the teardown wl_callback.done sync reply. */
+    harness.failSyncDoneSendWith(TEST_SYNC_NON_DISCONNECT_ERRNO)
+    const neverExitingProcess = new Promise<void>(() => {})
+    harness.pushClientBytes(encodeWlMsg(WL_DISPLAY_ID, WL_OP.DISPLAY_SYNC, [WL_SYNC_CALLBACK_ID]))
+    await assert.rejects(
+      () => compositor.raceFatal(neverExitingProcess),
+      /Wayland socket send failed with errno 29/,
+    )
+  } finally {
+    await assert.rejects(() => compositor.close(), /Wayland socket send failed with errno 29/)
+    harness.closePeer()
+  }
+}
+
+async function testCompositorPostCloseDisconnectErrnoIsSuppressed(): Promise<void> {
+  const harness = createMockListenerHarness()
+  const gpuClient = createMockGpuClient(async () => {})
+  const compositor = startMultiWindowWaylandCompositor({
+    listener: harness.listener,
+    keymapHandle: "mock-keymap-handle",
+    keymapSize: 16,
+    waitGpuClient: async () => gpuClient,
+    createDisplaySurface: () => ({
+      canvas: {} as HTMLCanvasElement,
+      surface: { dispose: () => {} } as unknown as DisplaySurface,
+    }),
+  })
+
+  try {
+    harness.listener.port.onmessage?.(
+      new MessageEvent("message", {
+        data: { op: MOCK_SOCK_OP.ACCEPTED, client: TEST_CLIENT_ID },
+      }),
+    )
+    harness.pushClientBytes(buildWindowSetupPackets())
+    await compositor.waitForWindow(1)
+
+    compositor.sendClose(1)
+    await harness.waitCloseSent()
+
+    /* Peer-disconnect EPIPE on trailing teardown reply must NOT fail clean close. */
+    harness.failSyncDoneSendWith(TEST_SYNC_EPIPE_ERRNO)
+    harness.pushClientBytes(encodeWlMsg(WL_DISPLAY_ID, WL_OP.DISPLAY_SYNC, [WL_SYNC_CALLBACK_ID]))
+    await harness.waitSyncDoneSent()
+    await compositor.raceFatal(Promise.resolve("exited"))
+    await compositor.close()
+  } finally {
+    harness.closePeer()
+  }
+}
+
+describe("SDL3 Wink unit tests (offline builds, headers, and compositor teardown)", () => {
   test(
     "stageWebGpuSdkHeaders recreates webgpu/webgpu.h from clean output",
     testStageWebGpuHeadersFromCleanDir,
@@ -421,11 +682,23 @@ describe("SDL3 Wink unit tests (P1 #1, P1 #4, P2 #4)", () => {
     testSdlOfflineCompleteMissingAndCorruptArchives,
   )
   test(
+    "cold buildWaylandDeps and buildSdl3 fail offline before any network attempt",
+    testColdBuildEntrypointsOfflineNetworkTrapped,
+  )
+  test(
     "compositor final commit rejection fails raceFatal promptly instead of hanging",
     testCompositorFinalCommitRejectionDoesNotHang,
   )
   test(
     "compositor close send failure fails raceFatal promptly instead of hanging",
     testCompositorCloseSendFailureDoesNotHang,
+  )
+  test(
+    "compositor post-close non-disconnect wl_callback.done failure rejects raceFatal promptly",
+    testCompositorPostCloseSyncFailureRejectsPromptly,
+  )
+  test(
+    "compositor post-close peer-disconnect EPIPE on trailing reply is suppressed cleanly",
+    testCompositorPostCloseDisconnectErrnoIsSuppressed,
   )
 })

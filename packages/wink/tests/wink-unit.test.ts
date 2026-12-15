@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { describe, test } from "bun:test"
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -13,10 +14,12 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { readWasiLibcPin, wasiTarget, type WasiLibcPin } from "@waffle-os/runtime/tooling"
 import {
   ensureAtomicPinnedSourceCache,
   isPinnedSourceCacheValid,
   packageRoot,
+  resolveOfflineSysrootEnv,
   resolvePinnedSourceCache,
   runtimePackageRoot,
   sha256Bytes,
@@ -24,6 +27,7 @@ import {
   sourcesLock,
 } from "../scripts/common.ts"
 import {
+  buildTint,
   ensureDawnSourceCache,
   getTintSourcePins,
   type TintUpstreamPins,
@@ -109,6 +113,10 @@ function testTintNestedPinCacheInvalidation(): void {
       dawn: {
         repository: sourcesLock.upstreams.dawn.repository,
         revision: sourcesLock.upstreams.dawn.revision,
+      },
+      abseilCpp: {
+        repository: sourcesLock.upstreams.abseilCpp.repository,
+        revision: sourcesLock.upstreams.abseilCpp.revision,
       },
       spirvTools: {
         repository: sourcesLock.upstreams.spirvTools.repository,
@@ -346,21 +354,75 @@ function testSmokeReportRejectsDrift(): void {
   assert.throws(() => assertSmokePassesAndFeatureChange(driftedStdout, validStderr))
 }
 
-function withOfflineArchiveEnv<T>(archiveDir: string | undefined, run: () => T): T {
-  const prev = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  if (archiveDir === undefined) {
-    delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  } else {
-    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = archiveDir
+const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
+const SHA256_HEX_RE = /^[a-f0-9]{64}$/
+
+function createNetworkTrapBin(trapDir: string): {
+  readonly binDir: string
+  readonly logFile: string
+} {
+  const binDir = join(trapDir, "bin")
+  const logFile = join(trapDir, "network-attempted.log")
+  mkdirSync(binDir, { recursive: true })
+  for (const cmd of NETWORK_TRAP_COMMANDS) {
+    const scriptPath = join(binDir, cmd)
+    writeFileSync(
+      scriptPath,
+      `#!/bin/sh\necho "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
+    )
+    chmodSync(scriptPath, 0o755)
+  }
+  return { binDir, logFile }
+}
+
+function withScopedEnv<T>(
+  overrides: Readonly<Record<string, string | undefined>>,
+  run: () => T,
+): T {
+  const saved = new Map<string, string | undefined>()
+  for (const [key, value] of Object.entries(overrides)) {
+    saved.set(key, process.env[key])
+    if (value === undefined) {
+      delete process.env[key]
+    } else {
+      process.env[key] = value
+    }
   }
   try {
     return run()
   } finally {
-    if (prev === undefined) {
-      delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-    } else {
-      process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = prev
+    for (const [key, value] of saved) {
+      if (value === undefined) {
+        delete process.env[key]
+      } else {
+        process.env[key] = value
+      }
     }
+  }
+}
+
+function withNetworkTrapped<T>(
+  trapDir: string,
+  envOverrides: Readonly<Record<string, string | undefined>>,
+  run: (logFile: string) => T,
+): T {
+  const { binDir, logFile } = createNetworkTrapBin(trapDir)
+  const prevFetch = globalThis.fetch
+  const trappedFetch = ((input: unknown) => {
+    writeFileSync(logFile, `fetch ${String(input)}\n`, { flag: "a" })
+    throw new Error(`NETWORK_TRAP: unexpected fetch(${String(input)})`)
+  }) as unknown as typeof globalThis.fetch
+  globalThis.fetch = trappedFetch
+  try {
+    return withScopedEnv(
+      {
+        ...envOverrides,
+        PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      },
+      () => run(logFile),
+    )
+  } finally {
+    globalThis.fetch = prevFetch
   }
 }
 
@@ -373,8 +435,9 @@ function createOfflineTarball(
   const stageParent = mkdtempSync(join(archiveDir, ".tar-src-"))
   try {
     const topDir = join(stageParent, topDirName)
-    mkdirSync(topDir, { recursive: true })
-    writeFileSync(join(topDir, markerFile), markerContent)
+    const targetPath = join(topDir, markerFile)
+    mkdirSync(join(targetPath, ".."), { recursive: true })
+    writeFileSync(targetPath, markerContent)
     const tmpTar = join(stageParent, `${topDirName}.tar.gz`)
     execFileSync("tar", ["-czf", tmpTar, "-C", stageParent, topDirName])
     const bytes = readFileSync(tmpTar)
@@ -386,7 +449,22 @@ function createOfflineTarball(
   }
 }
 
+function assertCheckedInWinkArchivePins(): void {
+  const entries = [
+    sourcesLock.upstreams.mesaWink,
+    sourcesLock.upstreams.dawn,
+    sourcesLock.upstreams.abseilCpp,
+    sourcesLock.upstreams.spirvTools,
+    sourcesLock.upstreams.spirvHeaders,
+  ]
+  for (const entry of entries) {
+    assert.ok(entry.archive.startsWith("https://"), `Expected archive URL: ${entry.archive}`)
+    assert.match(entry.archiveSha256, SHA256_HEX_RE)
+  }
+}
+
 function testWinkOfflineArchiveEnforcement(): void {
+  assertCheckedInWinkArchivePins()
   withTempDir("wink-offline-archives-", (root) => {
     const archiveDir = join(root, "archives")
     mkdirSync(archiveDir, { recursive: true })
@@ -397,6 +475,12 @@ function testWinkOfflineArchiveEnforcement(): void {
       "project('m')\n",
     )
     const dawnSha = createOfflineTarball(archiveDir, "dawn-test", "CMakeLists.txt", "# dawn\n")
+    const abseilSha = createOfflineTarball(
+      archiveDir,
+      "abseil-test",
+      "absl/base/config.h",
+      "// absl\n",
+    )
     const spvToolsSha = createOfflineTarball(archiveDir, "spv-tools-test", "tools.txt", "ok\n")
     const spvHeadersSha = createOfflineTarball(
       archiveDir,
@@ -416,6 +500,11 @@ function testWinkOfflineArchiveEnforcement(): void {
         revision: sourcesLock.upstreams.dawn.revision,
         archiveSha256: dawnSha,
       },
+      abseilCpp: {
+        repository: "https://invalid.example.test/abseil-cpp.git",
+        revision: sourcesLock.upstreams.abseilCpp.revision,
+        archiveSha256: abseilSha,
+      },
       spirvTools: {
         repository: "https://invalid.example.test/spirv-tools.git",
         revision: sourcesLock.upstreams.spirvTools.revision,
@@ -429,62 +518,191 @@ function testWinkOfflineArchiveEnforcement(): void {
     }
 
     /* 1. Complete verified archives populate cold caches offline with zero git/network calls. */
-    const mesaDir = withOfflineArchiveEnv(archiveDir, () =>
-      ensureMesaSourceCache({ cacheDir: join(root, "mesa-complete"), pin: mesaPin }),
+    const mesaDir = withNetworkTrapped(
+      join(root, "trap-complete-mesa"),
+      { WAFFLE_UPSTREAM_ARCHIVE_DIR: archiveDir },
+      (logFile) => {
+        const dir = ensureMesaSourceCache({ cacheDir: join(root, "mesa-complete"), pin: mesaPin })
+        assert.equal(existsSync(logFile), false, "Unexpected network call during Mesa offline load")
+        return dir
+      },
     )
     assert.ok(existsSync(join(mesaDir, "meson.build")))
 
-    const dawnDir = withOfflineArchiveEnv(archiveDir, () =>
-      ensureDawnSourceCache({ cacheDir: join(root, "dawn-complete"), upstreams: tintPins }),
+    const dawnDir = withNetworkTrapped(
+      join(root, "trap-complete-dawn"),
+      { WAFFLE_UPSTREAM_ARCHIVE_DIR: archiveDir },
+      (logFile) => {
+        const dir = ensureDawnSourceCache({
+          cacheDir: join(root, "dawn-complete"),
+          upstreams: tintPins,
+        })
+        assert.equal(existsSync(logFile), false, "Unexpected network call during Dawn offline load")
+        return dir
+      },
     )
     assert.ok(existsSync(join(dawnDir, "CMakeLists.txt")))
+    assert.ok(existsSync(join(dawnDir, "third_party/abseil-cpp/absl/base/config.h")))
     assert.ok(existsSync(join(dawnDir, "third_party/spirv-tools/src/tools.txt")))
     assert.ok(existsSync(join(dawnDir, "third_party/spirv-headers/src/headers.txt")))
 
-    /* 2. Missing archives in WAFFLE_UPSTREAM_ARCHIVE_DIR fail immediately before git fetch. */
+    /* 2. Real checked-in sources.lock.json pins fail immediately on missing or corrupt Dawn archive. */
     const emptyDir = join(root, "empty")
     mkdirSync(emptyDir, { recursive: true })
-    assert.throws(
-      () =>
-        withOfflineArchiveEnv(emptyDir, () =>
-          ensureMesaSourceCache({ cacheDir: join(root, "mesa-missing"), pin: mesaPin }),
-        ),
-      /Strict offline mode.*missing pinned mesa-wink archive/,
-    )
-    assert.throws(
-      () =>
-        withOfflineArchiveEnv(emptyDir, () =>
-          ensureDawnSourceCache({ cacheDir: join(root, "dawn-missing"), upstreams: tintPins }),
-        ),
-      /Strict offline mode.*missing pinned dawn archive/,
-    )
-    /* Unpinned default Dawn also fails immediately in strict offline mode without running git. */
-    assert.throws(
-      () =>
-        withOfflineArchiveEnv(emptyDir, () =>
-          ensureDawnSourceCache({ cacheDir: join(root, "dawn-unpinned") }),
-        ),
-      /Strict offline mode.*missing pinned archiveSha256 for dawn/,
+    withNetworkTrapped(
+      join(root, "trap-real-missing"),
+      { WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyDir },
+      (logFile) => {
+        assert.throws(
+          () => ensureDawnSourceCache({ cacheDir: join(root, "dawn-real-missing") }),
+          /Strict offline mode.*missing pinned dawn archive/,
+        )
+        assert.throws(
+          () => ensureMesaSourceCache({ cacheDir: join(root, "mesa-real-missing") }),
+          /Strict offline mode.*missing pinned mesa-wink archive/,
+        )
+        assert.equal(existsSync(logFile), false, "Network attempted on missing offline archive")
+      },
     )
 
-    /* 3. Corrupt archives fail SHA-256 verification immediately before git fetch. */
     const corruptDir = join(root, "corrupt")
     mkdirSync(corruptDir, { recursive: true })
-    writeFileSync(join(corruptDir, `${mesaSha}.tar.gz`), "bad-mesa-bytes")
-    writeFileSync(join(corruptDir, `${dawnSha}.tar.gz`), "bad-dawn-bytes")
-    assert.throws(
-      () =>
-        withOfflineArchiveEnv(corruptDir, () =>
-          ensureMesaSourceCache({ cacheDir: join(root, "mesa-corrupt"), pin: mesaPin }),
-        ),
-      /Strict offline mode.*mesa-wink archive checksum mismatch/,
+    writeFileSync(join(corruptDir, `${sourcesLock.upstreams.mesaWink.archiveSha256}.tar.gz`), "bad")
+    writeFileSync(join(corruptDir, `${sourcesLock.upstreams.dawn.archiveSha256}.tar.gz`), "bad")
+    withNetworkTrapped(
+      join(root, "trap-real-corrupt"),
+      { WAFFLE_UPSTREAM_ARCHIVE_DIR: corruptDir },
+      (logFile) => {
+        assert.throws(
+          () => ensureMesaSourceCache({ cacheDir: join(root, "mesa-real-corrupt") }),
+          /Strict offline mode.*mesa-wink archive checksum mismatch/,
+        )
+        assert.throws(
+          () => ensureDawnSourceCache({ cacheDir: join(root, "dawn-real-corrupt") }),
+          /Strict offline mode.*dawn archive checksum mismatch/,
+        )
+        assert.equal(existsSync(logFile), false, "Network attempted on corrupt offline archive")
+      },
     )
-    assert.throws(
-      () =>
-        withOfflineArchiveEnv(corruptDir, () =>
-          ensureDawnSourceCache({ cacheDir: join(root, "dawn-corrupt"), upstreams: tintPins }),
-        ),
-      /Strict offline mode.*dawn archive checksum mismatch/,
+  })
+}
+
+function testBuildTintAndSysrootColdOfflineTrapsNetwork(): void {
+  withTempDir("wink-cold-offline-", (root) => {
+    const emptyArchiveDir = join(root, "empty-archives")
+    const coldSysrootRoot = join(root, "cold-sysroot")
+    const coldSourceCache = join(root, "cold-sources")
+    mkdirSync(emptyArchiveDir, { recursive: true })
+    mkdirSync(coldSysrootRoot, { recursive: true })
+    mkdirSync(coldSourceCache, { recursive: true })
+
+    /* 1. Cold buildTint entry point fails before any sysroot or source network download. */
+    withNetworkTrapped(
+      join(root, "trap-build-tint"),
+      {
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyArchiveDir,
+        WAFFLE_SYSROOT_ROOT: coldSysrootRoot,
+        WAFFLE_WINK_SOURCE_CACHE: coldSourceCache,
+        WAFFLE_WASI_LIBC_ARCHIVE: undefined,
+        WAFFLE_WASI_CXX_ARCHIVE: undefined,
+        WAFFLE_DEV_SYSROOT: undefined,
+      },
+      (logFile) => {
+        assert.throws(() => buildTint(wasiTarget), /Strict offline mode.*missing pinned dawn/)
+        assert.throws(
+          () =>
+            resolveOfflineSysrootEnv({
+              target: wasiTarget,
+              cpp: true,
+              sysrootRoot: coldSysrootRoot,
+            }),
+          /Strict offline mode.*missing pinned wasi-libc/,
+        )
+        assert.equal(existsSync(logFile), false, "Network attempted during cold buildTint")
+      },
+    )
+
+    /* 2. Complete local sysroot archives resolve offline with SHA-256 verification and zero network. */
+    const completeSysrootDir = join(root, "complete-sysroots")
+    mkdirSync(completeSysrootDir, { recursive: true })
+    const realPin = readWasiLibcPin(runtimePackageRoot)
+    const cBytes = new TextEncoder().encode("synthetic-c-sysroot-archive")
+    const cxxBytes = new TextEncoder().encode("synthetic-cxx-sysroot-archive")
+    const cAssetName = realPin.sysroots[wasiTarget].asset
+    const cxxAssetName = realPin.cxxSysroots[wasiTarget].asset
+    const cPath = join(completeSysrootDir, cAssetName)
+    const cxxPath = join(completeSysrootDir, cxxAssetName)
+    writeFileSync(cPath, cBytes)
+    writeFileSync(cxxPath, cxxBytes)
+
+    const syntheticPin: WasiLibcPin = {
+      ...realPin,
+      sysroots: {
+        ...realPin.sysroots,
+        [wasiTarget]: {
+          ...realPin.sysroots[wasiTarget],
+          sha256: sha256Bytes(cBytes),
+        },
+      },
+      cxxSysroots: {
+        ...realPin.cxxSysroots,
+        [wasiTarget]: {
+          ...realPin.cxxSysroots[wasiTarget],
+          sha256: sha256Bytes(cxxBytes),
+        },
+      },
+    }
+
+    withNetworkTrapped(
+      join(root, "trap-sysroot-complete"),
+      {
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: completeSysrootDir,
+        WAFFLE_SYSROOT_ROOT: coldSysrootRoot,
+        WAFFLE_WASI_LIBC_ARCHIVE: undefined,
+        WAFFLE_WASI_CXX_ARCHIVE: undefined,
+        WAFFLE_DEV_SYSROOT: undefined,
+      },
+      (logFile) => {
+        const resolvedEnv = resolveOfflineSysrootEnv({
+          target: wasiTarget,
+          cpp: true,
+          sysrootRoot: coldSysrootRoot,
+          pin: syntheticPin,
+        })
+        assert.equal(resolvedEnv.WAFFLE_WASI_LIBC_ARCHIVE, cPath)
+        assert.equal(resolvedEnv.WAFFLE_WASI_CXX_ARCHIVE, cxxPath)
+        assert.equal(
+          existsSync(logFile),
+          false,
+          "Network attempted during complete sysroot resolve",
+        )
+      },
+    )
+
+    /* 3. Corrupt C++ sysroot fails checksum verification before any network call. */
+    writeFileSync(cxxPath, "corrupted-cxx-bytes")
+    withNetworkTrapped(
+      join(root, "trap-sysroot-corrupt"),
+      {
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: completeSysrootDir,
+        WAFFLE_SYSROOT_ROOT: coldSysrootRoot,
+        WAFFLE_WASI_LIBC_ARCHIVE: undefined,
+        WAFFLE_WASI_CXX_ARCHIVE: undefined,
+        WAFFLE_DEV_SYSROOT: undefined,
+      },
+      (logFile) => {
+        assert.throws(
+          () =>
+            resolveOfflineSysrootEnv({
+              target: wasiTarget,
+              cpp: true,
+              sysrootRoot: coldSysrootRoot,
+              pin: syntheticPin,
+            }),
+          /Strict offline mode.*wasi-cxx.*checksum mismatch/,
+        )
+        assert.equal(existsSync(logFile), false, "Network attempted on corrupt C++ sysroot")
+      },
     )
   })
 }
@@ -510,10 +728,14 @@ describe("Wink full-pin atomic source cache (P1 #3)", () => {
   )
 })
 
-describe("Wink strict offline archive enforcement (P1 #4)", () => {
+describe("Wink strict offline archive and sysroot enforcement", () => {
   test(
-    "enforces WAFFLE_UPSTREAM_ARCHIVE_DIR for Mesa and Dawn/Tint with complete/missing/corrupt archives",
+    "enforces WAFFLE_UPSTREAM_ARCHIVE_DIR using real checked-in Dawn, Abseil, SPIR-V, and Mesa pins",
     testWinkOfflineArchiveEnforcement,
+  )
+  test(
+    "cold buildTint and sysroot resolution fail before network and verify local archives offline",
+    testBuildTintAndSysrootColdOfflineTrapsNetwork,
   )
 })
 

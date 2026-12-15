@@ -252,8 +252,7 @@ static wink_surface *ensure_window_wink_surface(SDL_VideoDevice *_this, SDL_Wind
     data->wink_surface = surf;
     data->wink_width = width;
     data->wink_height = height;
-    data->wink_swap_interval = WINK_SUPPORTED_SWAP_INTERVAL;
-    data->wink_resize_pending = data->in_xdg_configure;
+    data->wink_resize_pending = (data->pending_xdg_ack_surface != NULL);
     return surf;
 }
 
@@ -457,10 +456,6 @@ bool Wayland_Wink_SetSwapInterval(SDL_VideoDevice *_this, int interval)
         );
     }
 
-    SDL_Window *current_win = SDL_GL_GetCurrentWindow();
-    if (current_win != NULL && current_win->internal != NULL) {
-        current_win->internal->wink_swap_interval = WINK_SUPPORTED_SWAP_INTERVAL;
-    }
     return true;
 }
 
@@ -487,10 +482,6 @@ bool Wayland_Wink_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_WindowData *data = window->internal;
     if (data->shell_surface_status != WAYLAND_SHELL_SURFACE_STATUS_SHOWN &&
         data->shell_surface_status != WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME) {
-        return true;
-    }
-    if (data->in_xdg_configure) {
-        /* Defer presentation until after xdg_surface.ack_configure and replacement bind. */
         return true;
     }
     if (data->wink_surface == NULL) {
@@ -539,7 +530,7 @@ void Wayland_Wink_MarkResizePending(SDL_WindowData *data)
         return;
     }
     data->wink_resize_pending = true;
-    if (!data->in_xdg_configure) {
+    if (data->pending_xdg_ack_surface == NULL) {
         (void)Wayland_Wink_CommitPendingResize(data);
     }
 }
@@ -549,7 +540,7 @@ bool Wayland_Wink_CommitPendingResize(SDL_WindowData *data)
     if (data == NULL || !data->wink_resize_pending || data->wink_surface == NULL) {
         return true;
     }
-    if (data->in_xdg_configure) {
+    if (data->pending_xdg_ack_surface != NULL) {
         return true;
     }
     if (wink_device_lost() != 0) {

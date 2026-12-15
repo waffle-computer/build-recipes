@@ -23,6 +23,10 @@ export interface Sdl3ContractOutput {
   readonly clipboardOffers: readonly string[]
   readonly clipboardText: string
   readonly postClipboardLitPixels: number
+  readonly preWatchResizeGen: number
+  readonly watchResizeGen: number
+  readonly watchResizeSize: { readonly width: number; readonly height: number }
+  readonly watchResizeCenterRgb: readonly [number, number, number]
   readonly reinitLitPixels: number
 }
 
@@ -69,6 +73,8 @@ const WAYLAND_SOCKET_NAME = "wayland-sdl3"
 const CONTRACT_SOCKET_NAME = "wayland-sdl3-contract"
 const CONTRACT_SHARED_SLOT = 3
 const CONTRACT_REINIT_SLOT = 4
+const CONTRACT_WATCH_RESIZE_W = 224
+const CONTRACT_WATCH_RESIZE_H = 168
 const CLIPBOARD_TEXT_MIME = "text/plain;charset=utf-8"
 const SHRINK_W = 200
 const SHRINK_H = 160
@@ -131,6 +137,17 @@ function countDiffPixels(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
     }
   }
   return diff
+}
+
+function sampleCenterRgb(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+): readonly [number, number, number] {
+  const cx = Math.floor(width / 2)
+  const cy = Math.floor(height / 2)
+  const offset = (cy * width + cx) * 4
+  return [data[offset]!, data[offset + 1]!, data[offset + 2]!]
 }
 
 function waitAnimationFrame(): Promise<void> {
@@ -572,6 +589,20 @@ async function runContractScenario(
   )
   compositor.sendKey(CONTRACT_SHARED_SLOT, EVDEV_KEYS.R)
 
+  /* Wait for the watch-installed barrier frame (frame 3), then trigger resize while main-loop rendering is paused. */
+  const preWatchFrame = await guardExit(
+    compositor.waitForFrame(CONTRACT_SHARED_SLOT, 3),
+    "contract watch barrier frame 3",
+  )
+  compositor.sendResize(CONTRACT_SHARED_SLOT, CONTRACT_WATCH_RESIZE_W, CONTRACT_WATCH_RESIZE_H)
+  const watchFrame = await guardExit(
+    compositor.waitForFrame(CONTRACT_SHARED_SLOT, 4),
+    "contract watch-only resize frame 4",
+  )
+  const watchPixels = await waitPresentedCanvas(sharedCanvas, watchFrame.width, watchFrame.height)
+  const watchResizeCenterRgb = sampleCenterRgb(watchPixels, watchFrame.width, watchFrame.height)
+  compositor.sendKey(CONTRACT_SHARED_SLOT, EVDEV_KEYS.N)
+
   const reinitCanvas = await guardExit(
     compositor.waitForWindow(CONTRACT_REINIT_SLOT),
     "contract reinit window open",
@@ -595,6 +626,10 @@ async function runContractScenario(
     clipboardOffers: selection.mimeTypes,
     clipboardText,
     postClipboardLitPixels: countLitPixels(postClipboardPixels),
+    preWatchResizeGen: preWatchFrame.resizeGeneration,
+    watchResizeGen: watchFrame.resizeGeneration,
+    watchResizeSize: { width: watchFrame.width, height: watchFrame.height },
+    watchResizeCenterRgb,
     reinitLitPixels: countLitPixels(reinitPixels),
   }
 }
