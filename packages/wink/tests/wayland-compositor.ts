@@ -177,6 +177,10 @@ export function startWinkWaylandCompositor(
   const publishedFrames = new Map<number, FrameSize>()
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
   const pendingDisposals = new Set<Promise<void>>()
+  const pendingTeardownRevocations: Array<{
+    readonly client: DisplayGpuClient
+    readonly error: unknown
+  }> = []
   const recvLoops = new Set<Promise<void>>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
@@ -189,6 +193,20 @@ export function startWinkWaylandCompositor(
     }
   }
 
+  const flushLiveClientRevocations = (client: DisplayGpuClient): void => {
+    let liveFailure: unknown = null
+    for (let i = pendingTeardownRevocations.length - 1; i >= 0; i -= 1) {
+      const entry = pendingTeardownRevocations[i]!
+      if (entry.client !== client && entry.client.signal !== client.signal) continue
+      pendingTeardownRevocations.splice(i, 1)
+      if (!entry.client.signal.aborted) {
+        recordFatalError(entry.error)
+        if (liveFailure === null) liveFailure = entry.error
+      }
+    }
+    if (liveFailure !== null) throw liveFailure
+  }
+
   const disposeActiveBinding = (allowTeardownRevoke: boolean): Promise<void> => {
     const old = activeBinding
     const client = activeGpuClient
@@ -198,9 +216,11 @@ export function startWinkWaylandCompositor(
     const task = old
       .dispose()
       .catch((error: unknown) => {
-        const confirmedRevoked = Boolean(client?.signal.aborted)
-        if (allowTeardownRevoke && confirmedRevoked && isTeardownBindingError(error)) return
-        throw error
+        if (!allowTeardownRevoke || !client || !isTeardownBindingError(error)) {
+          throw error
+        }
+        if (client.signal.aborted) return
+        pendingTeardownRevocations.push({ client, error })
       })
       .finally(() => {
         pendingDisposals.delete(task)
@@ -290,6 +310,7 @@ export function startWinkWaylandCompositor(
     gpuSurfaceId = newId
     await disposeActiveBinding(false)
     const gpuClient = await waitGpuClient()
+    flushLiveClientRevocations(gpuClient)
     const binding = await gpuClient.bind(displaySurface, nextResizeGen++)
     activeBinding = binding
     activeGpuClient = gpuClient
@@ -312,6 +333,7 @@ export function startWinkWaylandCompositor(
     const buf = buffers.get(pendingBufferId)
     pendingBufferId = 0
     if (!buf) return
+    if (activeGpuClient) flushLiveClientRevocations(activeGpuClient)
     await buf.binding.commit(buf.ticket)
     sendBytes(encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
     frameCount += 1
@@ -565,6 +587,12 @@ export function startWinkWaylandCompositor(
       await collectSettledErrors(inFlight)
       const lateDisposal = disposeActiveBinding(true)
       await collectSettledErrors([lateDisposal].concat(Array.from(pendingDisposals)))
+      for (const entry of pendingTeardownRevocations) {
+        if (!entry.client.signal.aborted) {
+          recordFatalError(entry.error)
+        }
+      }
+      pendingTeardownRevocations.length = 0
       if (fatalError !== null) {
         const err = fatalError
         fatalError = null

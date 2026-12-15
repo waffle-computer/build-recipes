@@ -105,16 +105,18 @@ async function waitPresentedCanvas(
   canvas: HTMLCanvasElement,
   expectedWidth: number,
   expectedHeight: number,
+  previousPixels?: Uint8ClampedArray,
 ): Promise<Uint8ClampedArray> {
   for (let i = 0; i < MAX_PRESENT_WAIT_FRAMES; i += 1) {
     await waitAnimationFrame()
-    if (canvas.width === expectedWidth && canvas.height === expectedHeight) {
-      await waitAnimationFrame()
-      return readCanvasPixels(canvas)
-    }
+    if (canvas.width !== expectedWidth || canvas.height !== expectedHeight) continue
+    const pixels = readCanvasPixels(canvas)
+    if (countLitPixels(pixels) === 0) continue
+    if (previousPixels && countDiffPixels(pixels, previousPixels) === 0) continue
+    return pixels
   }
   throw new Error(
-    `Timed out waiting for canvas ${expectedWidth}x${expectedHeight}, got ${canvas.width}x${canvas.height}`,
+    `Timed out waiting for lit canvas ${expectedWidth}x${expectedHeight}, got ${canvas.width}x${canvas.height}`,
   )
 }
 
@@ -203,7 +205,12 @@ async function runGearsWindow(
       proc.result,
       decoder,
     )
-    const frame2Pixels = await waitPresentedCanvas(canvas, frame2Size.width, frame2Size.height)
+    const frame2Pixels = await waitPresentedCanvas(
+      canvas,
+      frame2Size.width,
+      frame2Size.height,
+      frame1Pixels,
+    )
 
     compositor.sendResize(GEARS_SHRINK_W, GEARS_SHRINK_H)
     const frame3Size = await waitFrameOrExit(
@@ -230,7 +237,12 @@ async function runGearsWindow(
       proc.result,
       decoder,
     )
-    const frame5Pixels = await waitPresentedCanvas(canvas, frame5Size.width, frame5Size.height)
+    const frame5Pixels = await waitPresentedCanvas(
+      canvas,
+      frame5Size.width,
+      frame5Size.height,
+      frame4Pixels,
+    )
 
     compositor.sendClose()
     const result = await proc.result
