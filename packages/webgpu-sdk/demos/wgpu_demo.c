@@ -381,6 +381,72 @@ static void run_async_pipeline_validation(WGPUInstance inst, WGPUDevice dev) {
         "invalid render entry point async pipeline must fail with NULL"
     );
 
+    /* 4. Duplicate specialization constant keys on compute + render async pipelines (hits browser/gpu/lowering.ts)
+          followed by valid async pipeline creates (verifying zero error misattribution). */
+    WGPUConstantEntry dup_consts[2] = { WGPU_CONSTANT_ENTRY_INIT, WGPU_CONSTANT_ENTRY_INIT };
+    dup_consts[0].key = (WGPUStringView){ "dup_const", WGPU_STRLEN };
+    dup_consts[0].value = 1.0;
+    dup_consts[1].key = (WGPUStringView){ "dup_const", WGPU_STRLEN };
+    dup_consts[1].value = 2.0;
+
+    WGPUComputePipelineDescriptor cpd_dup = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_dup.compute.module = cs_mod;
+    cpd_dup.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+    cpd_dup.compute.constantCount = 2u;
+    cpd_dup.compute.constants = dup_consts;
+
+    WGPUComputePipelineDescriptor cpd_after = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_after.compute.module = cs_mod;
+    cpd_after.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+
+    ComputePipeOut cp_dup = { WGPUCreatePipelineAsyncStatus_Success, (WGPUComputePipeline)(uintptr_t)0x1 };
+    ComputePipeOut cp_after = { WGPUCreatePipelineAsyncStatus_InternalError, NULL };
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb_dup = ccb;
+    ccb_dup.userdata1 = &cp_dup;
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb_after = ccb;
+    ccb_after.userdata1 = &cp_after;
+    WGPUFuture f_cp_dup = wgpuDeviceCreateComputePipelineAsync(dev, &cpd_dup, ccb_dup);
+    WGPUFuture f_cp_after = wgpuDeviceCreateComputePipelineAsync(dev, &cpd_after, ccb_after);
+    wait_future(inst, f_cp_dup);
+    wait_future(inst, f_cp_after);
+    DEMO_CHECK(
+        cp_dup.status != WGPUCreatePipelineAsyncStatus_Success && cp_dup.pipeline == NULL,
+        "duplicate constant keys compute async pipeline must fail with NULL"
+    );
+    DEMO_CHECK(
+        cp_after.status == WGPUCreatePipelineAsyncStatus_Success && cp_after.pipeline != NULL,
+        "valid async compute pipeline after duplicate-key create must succeed"
+    );
+    wgpuComputePipelineRelease(cp_after.pipeline);
+
+    rpd.vertex.entryPoint = (WGPUStringView){ "vs", WGPU_STRLEN };
+    rpd.vertex.constantCount = 2u;
+    rpd.vertex.constants = dup_consts;
+    WGPURenderPipelineDescriptor rpd_after = rpd;
+    rpd_after.vertex.constantCount = 0u;
+    rpd_after.vertex.constants = NULL;
+
+    RenderPipeOut rp_dup = { WGPUCreatePipelineAsyncStatus_Success, (WGPURenderPipeline)(uintptr_t)0x1 };
+    RenderPipeOut rp_after = { WGPUCreatePipelineAsyncStatus_InternalError, NULL };
+    WGPUCreateRenderPipelineAsyncCallbackInfo rcb_dup = rcb;
+    rcb_dup.userdata1 = &rp_dup;
+    WGPUCreateRenderPipelineAsyncCallbackInfo rcb_after = rcb;
+    rcb_after.userdata1 = &rp_after;
+    WGPUFuture f_rp_dup = wgpuDeviceCreateRenderPipelineAsync(dev, &rpd, rcb_dup);
+    WGPUFuture f_rp_after = wgpuDeviceCreateRenderPipelineAsync(dev, &rpd_after, rcb_after);
+    wait_future(inst, f_rp_dup);
+    wait_future(inst, f_rp_after);
+    DEMO_CHECK(
+        rp_dup.status != WGPUCreatePipelineAsyncStatus_Success && rp_dup.pipeline == NULL,
+        "duplicate constant keys render async pipeline must fail with NULL"
+    );
+    DEMO_CHECK(
+        rp_after.status == WGPUCreatePipelineAsyncStatus_Success && rp_after.pipeline != NULL,
+        "valid async render pipeline after duplicate-key create must succeed"
+    );
+    wgpuRenderPipelineRelease(rp_after.pipeline);
+
+    printf("ASYNC_PIPELINE_DUP_CONST_OK\n");
     printf("ASYNC_PIPELINE_CHECK_OK\n");
     wgpuShaderModuleRelease(rs_mod);
     wgpuShaderModuleRelease(cs_mod);

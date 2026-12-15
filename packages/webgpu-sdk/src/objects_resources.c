@@ -605,6 +605,16 @@ WGPURenderPipeline wgpuDeviceCreateRenderPipeline(
     return pipe;
 }
 
+static void async_pipe_add_dep(WaffleWgpuPendingAsyncPipeline *op, WaffleWgpuObjectHeader *hdr) {
+    if (op == NULL || hdr == NULL) return;
+    for (size_t i = 0u; i < op->dep_count; ++i) {
+        if (op->deps[i] == hdr) return;
+    }
+    if (op->dep_count >= WAFFLE_WGPU_ASYNC_PIPE_MAX_DEPS) return;
+    waffle_wgpu_obj_retain_internal(hdr);
+    op->deps[op->dep_count++] = hdr;
+}
+
 WGPUFuture wgpuDeviceCreateRenderPipelineAsync(
     WGPUDevice device,
     WGPURenderPipelineDescriptor const *descriptor,
@@ -637,8 +647,14 @@ WGPUFuture wgpuDeviceCreateRenderPipelineAsync(
     struct WGPURenderPipelineImpl *pipe = (h.id != 0u)
         ? (struct WGPURenderPipelineImpl *)calloc(1u, sizeof(*pipe))
         : NULL;
-    uint32_t token = (pipe != NULL) ? waffle_wgpu_wire_alloc_token(conn) : 0u;
-    if (pipe == NULL || token == 0u) {
+    WaffleWgpuPendingAsyncPipeline *op = (pipe != NULL)
+        ? (WaffleWgpuPendingAsyncPipeline *)calloc(1u, sizeof(*op))
+        : NULL;
+    size_t reserve = estimate_render_pipeline_bytes(descriptor) + 128u;
+    uint8_t *buf = (op != NULL) ? (uint8_t *)malloc(reserve) : NULL;
+    if (pipe == NULL || op == NULL || buf == NULL) {
+        free(buf);
+        free(op);
         free(pipe);
         if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
         WGPUCreatePipelineAsyncStatus st = conn->closed
@@ -648,14 +664,18 @@ WGPUFuture wgpuDeviceCreateRenderPipelineAsync(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_RENDER_PIPELINE, 1u, NULL, NULL);
+    waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_RENDER_PIPELINE, 0u, NULL, NULL);
 
     /* Wrap pipeline creation in PushErrorScope(Validation) + Create + PopErrorScope(token)
-       so validation errors settle with ValidationError and NULL pipeline. */
-    size_t reserve = estimate_render_pipeline_bytes(descriptor) + 192u;
-    WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
-        pipe->header.wire_published = 0u;
+       serialized through conn->async_pipe_head so token-0 lowering CALL_EXCEPTIONs attribute
+       deterministically without blaming concurrent creates. */
+    WaffleGpuWriter writer = { buf, reserve, 0u, 0 };
+    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, WGPUErrorFilter_Validation);
+    waffle_gpu_encode_call_device_create_render_pipeline(&ctx, h, device->header.handle, descriptor);
+    if (writer.error) {
+        free(buf);
+        free(op);
         waffle_wgpu_obj_release_locked(&pipe->header);
         settle_pipeline_async_failure(
             conn, fid, WGPUCreatePipelineAsyncStatus_InternalError, "Failed to encode render pipeline async"
@@ -663,22 +683,22 @@ WGPUFuture wgpuDeviceCreateRenderPipelineAsync(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, WGPUErrorFilter_Validation);
-    waffle_gpu_encode_call_device_create_render_pipeline(&ctx, h, device->header.handle, descriptor);
-    waffle_gpu_encode_call_device_pop_error_scope(&ctx, token, device->header.handle);
-    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        pipe->header.wire_published = 0u;
-        waffle_wgpu_obj_release_locked(&pipe->header);
-        settle_pipeline_async_failure(
-            conn, fid, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "Failed to send render pipeline async"
-        );
-        waffle_wgpu_conn_unlock_and_dispatch(conn);
-        return out;
+
+    op->wire_kind = WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC;
+    op->create_opcode = WAFFLE_GPU_OP_DEVICE_CREATE_RENDER_PIPELINE;
+    op->future_id = fid;
+    op->device_handle = device->header.handle;
+    op->target_obj = &pipe->header;
+    op->encoded_bytes = buf;
+    op->encoded_len = writer.offset;
+    async_pipe_add_dep(op, &device->header);
+    if (descriptor->layout != NULL) async_pipe_add_dep(op, &descriptor->layout->header);
+    if (descriptor->vertex.module != NULL) async_pipe_add_dep(op, &descriptor->vertex.module->header);
+    if (descriptor->fragment != NULL && descriptor->fragment->module != NULL) {
+        async_pipe_add_dep(op, &descriptor->fragment->module->header);
     }
-    (void)waffle_wgpu_wire_register(
-        conn, token, WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC, fid, &pipe->header, NULL, NULL
-    );
+
+    waffle_wgpu_async_pipe_enqueue(conn, op);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }
@@ -812,8 +832,14 @@ WGPUFuture wgpuDeviceCreateComputePipelineAsync(
     struct WGPUComputePipelineImpl *pipe = (h.id != 0u)
         ? (struct WGPUComputePipelineImpl *)calloc(1u, sizeof(*pipe))
         : NULL;
-    uint32_t token = (pipe != NULL) ? waffle_wgpu_wire_alloc_token(conn) : 0u;
-    if (pipe == NULL || token == 0u) {
+    WaffleWgpuPendingAsyncPipeline *op = (pipe != NULL)
+        ? (WaffleWgpuPendingAsyncPipeline *)calloc(1u, sizeof(*op))
+        : NULL;
+    size_t reserve = estimate_compute_pipeline_bytes(descriptor) + 128u;
+    uint8_t *buf = (op != NULL) ? (uint8_t *)malloc(reserve) : NULL;
+    if (pipe == NULL || op == NULL || buf == NULL) {
+        free(buf);
+        free(op);
         free(pipe);
         if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
         WGPUCreatePipelineAsyncStatus st = conn->closed
@@ -823,14 +849,15 @@ WGPUFuture wgpuDeviceCreateComputePipelineAsync(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_COMPUTE_PIPELINE, 1u, NULL, NULL);
+    waffle_wgpu_obj_init(&pipe->header, conn, h, WAFFLE_GPU_OBJECT_COMPUTE_PIPELINE, 0u, NULL, NULL);
 
-    /* Wrap pipeline creation in PushErrorScope(Validation) + Create + PopErrorScope(token)
-       so validation errors settle with ValidationError and NULL pipeline. */
-    size_t reserve = estimate_compute_pipeline_bytes(descriptor) + 192u;
-    WaffleGpuWriter writer;
-    if (waffle_wgpu_pub_begin(conn, reserve, &writer) != 0) {
-        pipe->header.wire_published = 0u;
+    WaffleGpuWriter writer = { buf, reserve, 0u, 0 };
+    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, WGPUErrorFilter_Validation);
+    waffle_gpu_encode_call_device_create_compute_pipeline(&ctx, h, device->header.handle, descriptor);
+    if (writer.error) {
+        free(buf);
+        free(op);
         waffle_wgpu_obj_release_locked(&pipe->header);
         settle_pipeline_async_failure(
             conn, fid, WGPUCreatePipelineAsyncStatus_InternalError, "Failed to encode compute pipeline async"
@@ -838,22 +865,19 @@ WGPUFuture wgpuDeviceCreateComputePipelineAsync(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
-    waffle_gpu_encode_call_device_push_error_scope(&ctx, device->header.handle, WGPUErrorFilter_Validation);
-    waffle_gpu_encode_call_device_create_compute_pipeline(&ctx, h, device->header.handle, descriptor);
-    waffle_gpu_encode_call_device_pop_error_scope(&ctx, token, device->header.handle);
-    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) {
-        pipe->header.wire_published = 0u;
-        waffle_wgpu_obj_release_locked(&pipe->header);
-        settle_pipeline_async_failure(
-            conn, fid, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "Failed to send compute pipeline async"
-        );
-        waffle_wgpu_conn_unlock_and_dispatch(conn);
-        return out;
-    }
-    (void)waffle_wgpu_wire_register(
-        conn, token, WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC, fid, &pipe->header, NULL, NULL
-    );
+
+    op->wire_kind = WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC;
+    op->create_opcode = WAFFLE_GPU_OP_DEVICE_CREATE_COMPUTE_PIPELINE;
+    op->future_id = fid;
+    op->device_handle = device->header.handle;
+    op->target_obj = &pipe->header;
+    op->encoded_bytes = buf;
+    op->encoded_len = writer.offset;
+    async_pipe_add_dep(op, &device->header);
+    if (descriptor->layout != NULL) async_pipe_add_dep(op, &descriptor->layout->header);
+    if (descriptor->compute.module != NULL) async_pipe_add_dep(op, &descriptor->compute.module->header);
+
+    waffle_wgpu_async_pipe_enqueue(conn, op);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;
 }

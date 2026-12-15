@@ -3,7 +3,7 @@
 #include <time.h>
 
 enum {
-    WAFFLE_WAIT_STACK_CAP = 8u
+    WAFFLE_WAIT_BATCH_CAP = 16u
 };
 
 static uint64_t monotonic_now_ns(void) {
@@ -213,7 +213,40 @@ static void recycle_future_slot(WaffleWgpuConnection *conn, WaffleWgpuGuestFutur
     if (conn->futures_active_count > 0u) conn->futures_active_count -= 1u;
 }
 
-void waffle_wgpu_future_deliver_copy(WaffleWgpuGuestFuture *copy) {
+static void deliver_device_lost_unlocked(
+    WaffleWgpuConnection *conn,
+    const WaffleWgpuGuestFuture *copy,
+    WGPUStringView msg
+) {
+    if (copy->cb.device_lost == NULL) return;
+    WGPUDevice dev_val = NULL;
+    struct WGPUDeviceImpl *pinned = NULL;
+    if (copy->result.status_u32 != (uint32_t)WGPUDeviceLostReason_FailedCreation
+        && conn != NULL && copy->device_handle.id != 0u) {
+        waffle_wgpu_conn_lock(conn);
+        struct WGPUDeviceImpl *live = waffle_wgpu_find_device(conn, copy->device_handle);
+        if (live != NULL && waffle_atomic_load(&live->header.ext_ref) > 0u) {
+            waffle_wgpu_obj_retain_internal(&live->header);
+            pinned = live;
+            dev_val = live;
+        }
+        waffle_wgpu_conn_unlock(conn);
+    }
+    copy->cb.device_lost(
+        &dev_val,
+        (WGPUDeviceLostReason)copy->result.status_u32,
+        msg,
+        copy->userdata1,
+        copy->userdata2
+    );
+    if (pinned != NULL) {
+        waffle_wgpu_conn_lock(conn);
+        waffle_wgpu_obj_release_internal_locked(&pinned->header);
+        waffle_wgpu_conn_unlock(conn);
+    }
+}
+
+void waffle_wgpu_future_deliver_copy(WaffleWgpuConnection *conn, WaffleWgpuGuestFuture *copy) {
     if (copy == NULL || copy->state != WAFFLE_FUTURE_STATE_READY) return;
     WGPUStringView msg = { copy->result.message, copy->result.message_len };
     switch (copy->kind) {
@@ -284,18 +317,7 @@ void waffle_wgpu_future_deliver_copy(WaffleWgpuGuestFuture *copy) {
             }
             break;
         case WAFFLE_FUTURE_DEVICE_LOST:
-            if (copy->cb.device_lost != NULL) {
-                WGPUDevice dev_val = (copy->result.status_u32 == (uint32_t)WGPUDeviceLostReason_FailedCreation)
-                    ? NULL
-                    : copy->device_ptr;
-                copy->cb.device_lost(
-                    &dev_val,
-                    (WGPUDeviceLostReason)copy->result.status_u32,
-                    msg,
-                    copy->userdata1,
-                    copy->userdata2
-                );
-            }
+            deliver_device_lost_unlocked(conn, copy, msg);
             break;
         case WAFFLE_FUTURE_CREATE_RENDER_PIPELINE:
             if (copy->cb.create_render_pipeline != NULL) {
@@ -343,33 +365,21 @@ void waffle_wgpu_future_settle(
     if (f->mode == WGPUCallbackMode_AllowSpontaneous) {
         conn->spontaneous_ready_count += 1u;
     }
+    waffle_wgpu_conn_wake_waiters(conn);
 }
 
 size_t waffle_wgpu_take_spontaneous_ready(
     WaffleWgpuConnection *conn,
-    WaffleWgpuGuestFuture *stack_buf,
-    size_t stack_cap,
-    WaffleWgpuGuestFuture **out_heap_buf
+    WaffleWgpuGuestFuture *buf,
+    size_t cap
 ) {
-    *out_heap_buf = NULL;
-    if (conn == NULL || conn->spontaneous_ready_count == 0u) return 0u;
-    size_t need = (size_t)conn->spontaneous_ready_count;
-    WaffleWgpuGuestFuture *dst = stack_buf;
-    size_t cap = stack_cap;
-    if (need > stack_cap) {
-        WaffleWgpuGuestFuture *heap = (WaffleWgpuGuestFuture *)malloc(need * sizeof(WaffleWgpuGuestFuture));
-        if (heap != NULL) {
-            *out_heap_buf = heap;
-            dst = heap;
-            cap = need;
-        }
-    }
+    if (conn == NULL || conn->spontaneous_ready_count == 0u || cap == 0u) return 0u;
     size_t count = 0u;
     for (size_t i = 0u; i < conn->futures_cap && count < cap; ++i) {
         WaffleWgpuGuestFuture *f = &conn->futures[i];
         if (f->state != WAFFLE_FUTURE_STATE_READY) continue;
         if (f->mode != WGPUCallbackMode_AllowSpontaneous) continue;
-        recycle_future_slot(conn, f, &dst[count]);
+        recycle_future_slot(conn, f, &buf[count]);
         count += 1u;
     }
     return count;
@@ -377,39 +387,24 @@ size_t waffle_wgpu_take_spontaneous_ready(
 
 static size_t take_process_events_ready(
     WaffleWgpuConnection *conn,
-    WaffleWgpuGuestFuture *stack_buf,
-    size_t stack_cap,
-    WaffleWgpuGuestFuture **out_heap_buf
+    WaffleWgpuGuestFuture *buf,
+    size_t cap,
+    int *out_has_more
 ) {
-    *out_heap_buf = NULL;
-    if (conn == NULL || conn->futures_active_count == 0u) return 0u;
-    size_t need = 0u;
-    for (size_t i = 0u; i < conn->futures_cap; ++i) {
-        WaffleWgpuGuestFuture *f = &conn->futures[i];
-        if (f->state != WAFFLE_FUTURE_STATE_READY) continue;
-        if (f->mode == WGPUCallbackMode_AllowProcessEvents || f->mode == WGPUCallbackMode_AllowSpontaneous) {
-            need += 1u;
-        }
-    }
-    if (need == 0u) return 0u;
-    WaffleWgpuGuestFuture *dst = stack_buf;
-    size_t cap = stack_cap;
-    if (need > stack_cap) {
-        WaffleWgpuGuestFuture *heap = (WaffleWgpuGuestFuture *)malloc(need * sizeof(WaffleWgpuGuestFuture));
-        if (heap != NULL) {
-            *out_heap_buf = heap;
-            dst = heap;
-            cap = need;
-        }
-    }
+    *out_has_more = 0;
+    if (conn == NULL || conn->futures_active_count == 0u || cap == 0u) return 0u;
     size_t count = 0u;
-    for (size_t i = 0u; i < conn->futures_cap && count < cap; ++i) {
+    for (size_t i = 0u; i < conn->futures_cap; ++i) {
         WaffleWgpuGuestFuture *f = &conn->futures[i];
         if (f->state != WAFFLE_FUTURE_STATE_READY) continue;
         if (f->mode != WGPUCallbackMode_AllowProcessEvents && f->mode != WGPUCallbackMode_AllowSpontaneous) {
             continue;
         }
-        recycle_future_slot(conn, f, &dst[count]);
+        if (count == cap) {
+            *out_has_more = 1;
+            break;
+        }
+        recycle_future_slot(conn, f, &buf[count]);
         count += 1u;
     }
     return count;
@@ -455,7 +450,7 @@ void waffle_wgpu_dispatch_pending_unlocked(
         cur = next;
     }
     for (size_t i = 0u; i < future_count; ++i) {
-        waffle_wgpu_future_deliver_copy(&futures[i]);
+        waffle_wgpu_future_deliver_copy(conn, &futures[i]);
     }
 }
 
@@ -474,11 +469,245 @@ static uint32_t closed_status_for_kind(WaffleWgpuFutureKind kind) {
     }
 }
 
+static uint32_t instance_dropped_status_for_kind(WaffleWgpuFutureKind kind) {
+    if (kind == WAFFLE_FUTURE_DEVICE_LOST) {
+        return (uint32_t)WGPUDeviceLostReason_CallbackCancelled;
+    }
+    return closed_status_for_kind(kind);
+}
+
+static int future_kind_owns_result_obj(WaffleWgpuFutureKind kind) {
+    return kind == WAFFLE_FUTURE_REQUEST_ADAPTER
+        || kind == WAFFLE_FUTURE_REQUEST_DEVICE
+        || kind == WAFFLE_FUTURE_CREATE_RENDER_PIPELINE
+        || kind == WAFFLE_FUTURE_CREATE_COMPUTE_PIPELINE;
+}
+
 static int wire_slot_owns_target_obj(WaffleWgpuWireOpKind kind) {
     return kind == WAFFLE_WIRE_OP_REQUEST_ADAPTER
         || kind == WAFFLE_WIRE_OP_REQUEST_DEVICE
         || kind == WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC
         || kind == WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC;
+}
+
+static void release_unhanded_device_obj(WaffleWgpuObjectHeader *obj) {
+    struct WGPUDeviceImpl *dev = (struct WGPUDeviceImpl *)obj;
+    dev->lost = 1u;
+    dev->destroyed = 1u;
+    waffle_wgpu_obj_release_locked(&dev->header);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Serialized Create*PipelineAsync FIFO queue (<=1 in flight on wire)        */
+/* ------------------------------------------------------------------------- */
+static void async_pipe_release_deps_locked(WaffleWgpuPendingAsyncPipeline *op) {
+    for (size_t i = 0u; i < op->dep_count; ++i) {
+        if (op->deps[i] != NULL) {
+            waffle_wgpu_obj_release_internal_locked(op->deps[i]);
+            op->deps[i] = NULL;
+        }
+    }
+    op->dep_count = 0u;
+}
+
+static void async_pipe_free_node(WaffleWgpuPendingAsyncPipeline *op) {
+    if (op == NULL) return;
+    free(op->encoded_bytes);
+    free(op->exception_message);
+    free(op);
+}
+
+static void async_pipe_fail_unpublished_locked(
+    WaffleWgpuConnection *conn,
+    WaffleWgpuPendingAsyncPipeline *op,
+    WGPUCreatePipelineAsyncStatus status,
+    const char *msg
+) {
+    async_pipe_release_deps_locked(op);
+    if (op->target_obj != NULL) {
+        op->target_obj->wire_published = 0u;
+        waffle_wgpu_obj_release_locked(op->target_obj);
+        op->target_obj = NULL;
+    }
+    if (op->future_id != 0u) {
+        WaffleWgpuFutureResult res;
+        memset(&res, 0, sizeof(res));
+        res.status_u32 = (uint32_t)status;
+        res.message = waffle_wgpu_dup_cstr(msg, &res.message_len);
+        waffle_wgpu_future_settle(conn, op->future_id, &res);
+    }
+    async_pipe_free_node(op);
+}
+
+static int async_pipe_publish_locked(WaffleWgpuConnection *conn, WaffleWgpuPendingAsyncPipeline *op) {
+    uint32_t token = waffle_wgpu_wire_alloc_token(conn);
+    if (token == 0u || conn->closed) return -1;
+    WaffleGpuWriter writer;
+    if (waffle_wgpu_pub_begin(conn, op->encoded_len + 64u, &writer) != 0) return -1;
+    if (op->encoded_len > 0u) {
+        memcpy(writer.data + writer.offset, op->encoded_bytes, op->encoded_len);
+        writer.offset += op->encoded_len;
+    }
+    WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+    waffle_gpu_encode_call_device_pop_error_scope(&ctx, token, op->device_handle);
+    if (waffle_wgpu_pub_commit(conn, &writer, 1) != 0) return -1;
+
+    if (op->target_obj != NULL) {
+        op->target_obj->wire_published = 1u;
+    }
+    async_pipe_release_deps_locked(op);
+    free(op->encoded_bytes);
+    op->encoded_bytes = NULL;
+    op->encoded_len = 0u;
+    op->token = token;
+    if (waffle_wgpu_wire_register(conn, token, op->wire_kind, op->future_id, op->target_obj, NULL, NULL) == NULL) {
+        return -1;
+    }
+    conn->async_pipe_inflight = op;
+    return 0;
+}
+
+void waffle_wgpu_async_pipe_pump(WaffleWgpuConnection *conn) {
+    if (conn == NULL || conn->closed || conn->in_batch_dispatch) return;
+    while (conn->async_pipe_inflight == NULL && conn->async_pipe_head != NULL && !conn->closed) {
+        WaffleWgpuPendingAsyncPipeline *op = conn->async_pipe_head;
+        conn->async_pipe_head = op->next;
+        if (conn->async_pipe_head == NULL) conn->async_pipe_tail = NULL;
+        op->next = NULL;
+        if (async_pipe_publish_locked(conn, op) != 0) {
+            WGPUCreatePipelineAsyncStatus st = conn->closed
+                ? WGPUCreatePipelineAsyncStatus_CallbackCancelled
+                : WGPUCreatePipelineAsyncStatus_InternalError;
+            async_pipe_fail_unpublished_locked(conn, op, st, "Failed to publish async pipeline request");
+        }
+    }
+}
+
+void waffle_wgpu_async_pipe_enqueue(WaffleWgpuConnection *conn, WaffleWgpuPendingAsyncPipeline *op) {
+    if (conn == NULL || op == NULL) return;
+    op->next = NULL;
+    if (conn->closed) {
+        async_pipe_fail_unpublished_locked(
+            conn, op, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "GPU connection closed"
+        );
+        return;
+    }
+    if (conn->async_pipe_tail != NULL) {
+        conn->async_pipe_tail->next = op;
+    } else {
+        conn->async_pipe_head = op;
+    }
+    conn->async_pipe_tail = op;
+    waffle_wgpu_async_pipe_pump(conn);
+}
+
+void waffle_wgpu_async_pipe_abort_all(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    if (conn->async_pipe_inflight != NULL) {
+        WaffleWgpuPendingAsyncPipeline *inflight = conn->async_pipe_inflight;
+        conn->async_pipe_inflight = NULL;
+        async_pipe_release_deps_locked(inflight);
+        /* Target obj and future for inflight are owned by wire_slot / settled in futures_settle_all_closed. */
+        async_pipe_free_node(inflight);
+    }
+    while (conn->async_pipe_head != NULL) {
+        WaffleWgpuPendingAsyncPipeline *op = conn->async_pipe_head;
+        conn->async_pipe_head = op->next;
+        if (conn->async_pipe_head == NULL) conn->async_pipe_tail = NULL;
+        op->next = NULL;
+        async_pipe_fail_unpublished_locked(
+            conn, op, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "GPU connection closed"
+        );
+    }
+}
+
+void waffle_wgpu_async_pipe_retire_for_future(WaffleWgpuConnection *conn, uint64_t future_id) {
+    if (conn == NULL || future_id == 0u) return;
+    if (conn->async_pipe_inflight != NULL && conn->async_pipe_inflight->future_id == future_id) {
+        WaffleWgpuPendingAsyncPipeline *inflight = conn->async_pipe_inflight;
+        conn->async_pipe_inflight = NULL;
+        async_pipe_release_deps_locked(inflight);
+        async_pipe_free_node(inflight);
+    }
+    WaffleWgpuPendingAsyncPipeline *prev = NULL;
+    WaffleWgpuPendingAsyncPipeline *cur = conn->async_pipe_head;
+    while (cur != NULL) {
+        WaffleWgpuPendingAsyncPipeline *next = cur->next;
+        if (cur->future_id != future_id) {
+            prev = cur;
+            cur = next;
+            continue;
+        }
+        if (prev != NULL) {
+            prev->next = next;
+        } else {
+            conn->async_pipe_head = next;
+        }
+        if (conn->async_pipe_tail == cur) {
+            conn->async_pipe_tail = prev;
+        }
+        cur->future_id = 0u;
+        async_pipe_fail_unpublished_locked(
+            conn, cur, WGPUCreatePipelineAsyncStatus_CallbackCancelled, "Instance dropped"
+        );
+        cur = next;
+    }
+}
+
+static void retire_wire_slot_for_future(WaffleWgpuConnection *conn, uint64_t future_id) {
+    for (uint32_t i = 0u; i < WAFFLE_WGPU_MAX_WIRE_INFLIGHT; ++i) {
+        WaffleWgpuWireSlot *slot = &conn->wire_slots[i];
+        if (slot->token == 0u || slot->future_id != future_id) continue;
+        if (slot->kind == WAFFLE_WIRE_OP_PAYLOAD) {
+            slot->future_id = 0u;
+            slot->target_obj = NULL;
+            continue;
+        }
+        WaffleWgpuWireSlot copy = *slot;
+        memset(slot, 0, sizeof(*slot));
+        if (conn->wire_inflight_count > 0u) conn->wire_inflight_count -= 1u;
+        if (wire_slot_owns_target_obj(copy.kind) && copy.target_obj != NULL) {
+            if (copy.kind == WAFFLE_WIRE_OP_REQUEST_DEVICE) {
+                release_unhanded_device_obj(copy.target_obj);
+            } else {
+                waffle_wgpu_obj_release_locked(copy.target_obj);
+            }
+        }
+    }
+}
+
+void waffle_wgpu_futures_retire_on_instance_drop(WaffleWgpuConnection *conn) {
+    if (conn == NULL || conn->futures == NULL) return;
+    for (size_t i = 0u; i < conn->futures_cap; ++i) {
+        WaffleWgpuGuestFuture *f = &conn->futures[i];
+        if (f->state == WAFFLE_FUTURE_STATE_FREE) continue;
+        if (f->mode == WGPUCallbackMode_AllowSpontaneous) continue;
+        uint64_t fid = f->id;
+        retire_wire_slot_for_future(conn, fid);
+        waffle_wgpu_payload_retire_for_future(conn, fid);
+        waffle_wgpu_async_pipe_retire_for_future(conn, fid);
+        if (f->state == WAFFLE_FUTURE_STATE_READY) {
+            if (f->result.object != NULL && future_kind_owns_result_obj(f->kind)) {
+                WaffleWgpuObjectHeader *obj = (WaffleWgpuObjectHeader *)f->result.object;
+                f->result.object = NULL;
+                if (f->kind == WAFFLE_FUTURE_REQUEST_DEVICE) {
+                    release_unhanded_device_obj(obj);
+                } else {
+                    waffle_wgpu_obj_release_locked(obj);
+                }
+            }
+            waffle_wgpu_future_free_result(&f->result);
+        }
+        memset(&f->result, 0, sizeof(f->result));
+        f->result.status_u32 = instance_dropped_status_for_kind(f->kind);
+        f->result.extra_u32 = (uint32_t)WGPUErrorType_NoError;
+        f->result.message = waffle_wgpu_dup_cstr("Instance dropped", &f->result.message_len);
+        f->state = WAFFLE_FUTURE_STATE_READY;
+        f->mode = WGPUCallbackMode_AllowSpontaneous;
+        conn->spontaneous_ready_count += 1u;
+    }
+    waffle_wgpu_async_pipe_pump(conn);
+    waffle_wgpu_conn_wake_waiters(conn);
 }
 
 void waffle_wgpu_futures_settle_all_closed(WaffleWgpuConnection *conn) {
@@ -497,12 +726,10 @@ void waffle_wgpu_futures_settle_all_closed(WaffleWgpuConnection *conn) {
         }
         if (wire_slot_owns_target_obj(copy.kind) && copy.target_obj != NULL) {
             if (copy.kind == WAFFLE_WIRE_OP_REQUEST_DEVICE) {
-                struct WGPUDeviceImpl *dev = (struct WGPUDeviceImpl *)copy.target_obj;
-                WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, dev->lost_future_id);
-                if (lf != NULL) lf->device_ptr = NULL;
-                dev->lost = 1u;
+                release_unhanded_device_obj(copy.target_obj);
+            } else {
+                waffle_wgpu_obj_release_locked(copy.target_obj);
             }
-            waffle_wgpu_obj_release_locked(copy.target_obj);
         }
     }
     conn->wire_inflight_count = 0u;
@@ -559,9 +786,7 @@ static void handle_reply_device(
     if (dev != NULL) {
         uint64_t lost_id = dev->lost_future_id;
         dev->lost = 1u;
-        /* Clear device pointer BEFORE settling FailedCreation loss per webgpu.h:1429-1434. */
-        WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, lost_id);
-        if (lf != NULL) lf->device_ptr = NULL;
+        dev->destroyed = 1u;
         WaffleWgpuFutureResult lost_res;
         memset(&lost_res, 0, sizeof(lost_res));
         lost_res.status_u32 = (uint32_t)WGPUDeviceLostReason_FailedCreation;
@@ -592,28 +817,51 @@ static void handle_reply_pipeline_async_scope(
     const WaffleWgpuWireSlot *slot,
     WaffleGpuReader *rec
 ) {
+    WaffleWgpuPendingAsyncPipeline *op = NULL;
+    if (conn->async_pipe_inflight != NULL && conn->async_pipe_inflight->token == slot->token) {
+        op = conn->async_pipe_inflight;
+        conn->async_pipe_inflight = NULL;
+    }
     WaffleGpuReplyErrorScope rep;
-    if (!waffle_gpu_decode_reply_error_scope(rec, &rep)) return;
+    if (!waffle_gpu_decode_reply_error_scope(rec, &rep)) {
+        async_pipe_free_node(op);
+        return;
+    }
     WaffleWgpuFutureResult res;
     memset(&res, 0, sizeof(res));
-    if (rep.status == WGPUPopErrorScopeStatus_Success && rep.type == WGPUErrorType_NoError) {
+    int failed_by_exc = (op != NULL && op->failed_by_exception != 0u);
+    if (!failed_by_exc && rep.status == WGPUPopErrorScopeStatus_Success && rep.type == WGPUErrorType_NoError) {
         res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_Success;
         res.object = slot->target_obj;
         waffle_wgpu_future_settle(conn, slot->future_id, &res);
+        async_pipe_free_node(op);
         return;
     }
     if (slot->target_obj != NULL) {
         waffle_wgpu_obj_release_locked(slot->target_obj);
     }
     res.object = NULL;
-    res.message = waffle_wgpu_dup_slice(rep.message, &res.message_len);
-    if (rep.status == WGPUPopErrorScopeStatus_Success && rep.type == WGPUErrorType_Validation) {
+    if (failed_by_exc) {
         res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_ValidationError;
-    } else if (rep.status == WGPUPopErrorScopeStatus_CallbackCancelled) {
-        res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_CallbackCancelled;
+        if (op->exception_message != NULL) {
+            res.message = op->exception_message;
+            res.message_len = op->exception_message_len;
+            op->exception_message = NULL;
+            op->exception_message_len = 0u;
+        } else {
+            res.message = waffle_wgpu_dup_cstr("Pipeline lowering exception", &res.message_len);
+        }
     } else {
-        res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_InternalError;
+        res.message = waffle_wgpu_dup_slice(rep.message, &res.message_len);
+        if (rep.status == WGPUPopErrorScopeStatus_Success && rep.type == WGPUErrorType_Validation) {
+            res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_ValidationError;
+        } else if (rep.status == WGPUPopErrorScopeStatus_CallbackCancelled) {
+            res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_CallbackCancelled;
+        } else {
+            res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_InternalError;
+        }
     }
+    async_pipe_free_node(op);
     waffle_wgpu_future_settle(conn, slot->future_id, &res);
 }
 
@@ -712,6 +960,11 @@ static void handle_unsolicited_record(
         WaffleGpuReplyCallException ev;
         if (waffle_gpu_decode_reply_call_exception(rec, &ev)) {
             conn->last_call_exception_opcode = ev.opcode;
+            WaffleWgpuPendingAsyncPipeline *op = conn->async_pipe_inflight;
+            if (op != NULL && op->create_opcode == ev.opcode && !op->failed_by_exception) {
+                op->failed_by_exception = 1u;
+                op->exception_message = waffle_wgpu_dup_slice(ev.message, &op->exception_message_len);
+            }
         }
     }
 }
@@ -756,8 +1009,7 @@ static void handle_token_exception(
             struct WGPUDeviceImpl *dev = (struct WGPUDeviceImpl *)slot->target_obj;
             uint64_t lost_id = dev->lost_future_id;
             dev->lost = 1u;
-            WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, lost_id);
-            if (lf != NULL) lf->device_ptr = NULL;
+            dev->destroyed = 1u;
             WaffleWgpuFutureResult lost_res;
             memset(&lost_res, 0, sizeof(lost_res));
             lost_res.status_u32 = (uint32_t)WGPUDeviceLostReason_FailedCreation;
@@ -767,6 +1019,11 @@ static void handle_token_exception(
         }
     } else if (slot->kind == WAFFLE_WIRE_OP_CREATE_RENDER_PIPELINE_ASYNC
                || slot->kind == WAFFLE_WIRE_OP_CREATE_COMPUTE_PIPELINE_ASYNC) {
+        if (conn->async_pipe_inflight != NULL && conn->async_pipe_inflight->token == slot->token) {
+            WaffleWgpuPendingAsyncPipeline *op = conn->async_pipe_inflight;
+            conn->async_pipe_inflight = NULL;
+            async_pipe_free_node(op);
+        }
         res.status_u32 = (uint32_t)WGPUCreatePipelineAsyncStatus_InternalError;
         if (slot->target_obj != NULL) waffle_wgpu_obj_release_locked(slot->target_obj);
     }
@@ -831,10 +1088,56 @@ static void handle_token_record(
     }
 }
 
+static int wait_for_active_reader_locked(WaffleWgpuConnection *conn, int64_t timeout_ns) {
+    if (timeout_ns == 0) return 0;
+    uint64_t observed_epoch = conn->state_epoch;
+    while (conn->reader_active && !conn->closed && conn->state_epoch == observed_epoch) {
+        int rc = waffle_wgpu_cond_timedwait_ns(&conn->wait_cond, &conn->mutex, timeout_ns);
+        if (rc == ETIMEDOUT) return 0;
+    }
+    if (conn->closed) return -1;
+    if (conn->state_epoch != observed_epoch) return 0;
+    return conn->reader_active ? 0 : 1;
+}
+
+static int32_t read_completions_unlocked(
+    uint32_t conn_id,
+    uint8_t **io_buf,
+    size_t *io_cap,
+    int64_t timeout_ns,
+    uint32_t *out_written
+) {
+    uint8_t *buf = *io_buf;
+    size_t cap = *io_cap;
+    int32_t rc = 0;
+    *out_written = 0u;
+    for (int attempt = 0; attempt < 6; ++attempt) {
+        rc = waffle_runtime_gpu_completions(conn_id, buf, (uint32_t)cap, timeout_ns, out_written);
+        if (rc != WAFFLE_WGPU_ERRNO_ENOBUFS) break;
+        size_t next_cap = cap * 2u;
+        uint8_t *grown = (uint8_t *)realloc(buf, next_cap);
+        if (grown == NULL) {
+            rc = WAFFLE_WGPU_ERRNO_ENOBUFS;
+            break;
+        }
+        buf = grown;
+        cap = next_cap;
+    }
+    *io_buf = buf;
+    *io_cap = cap;
+    return rc;
+}
+
 int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns) {
     if (conn == NULL || conn->closed) return -1;
     if (!conn->opened) return 0;
     if (conn->pub_len > 0u && waffle_wgpu_conn_flush(conn) != 0) return -1;
+
+    if (conn->reader_active) {
+        int cont = wait_for_active_reader_locked(conn, timeout_ns);
+        if (cont <= 0) return cont;
+        if (conn->pub_len > 0u && waffle_wgpu_conn_flush(conn) != 0) return -1;
+    }
 
     if (conn->comp_buf == NULL) {
         conn->comp_buf = (uint8_t *)malloc(WAFFLE_WGPU_COMPLETION_BUF_BYTES);
@@ -842,32 +1145,34 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
         conn->comp_cap = WAFFLE_WGPU_COMPLETION_BUF_BYTES;
     }
 
+    uint32_t conn_id = conn->conn_id;
+    uint8_t *buf = conn->comp_buf;
+    size_t cap = conn->comp_cap;
+    conn->reader_active = 1u;
+
+    /* Release conn->mutex across runtime_gpu.completions() so other threads can acquire
+       conn->mutex to call wgpuDeviceDestroy, wgpuDeviceRelease, or record commands. */
+    waffle_mutex_unlock(&conn->mutex);
     uint32_t written = 0u;
-    int32_t rc = 0;
-    for (int attempt = 0; attempt < 6; ++attempt) {
-        rc = waffle_runtime_gpu_completions(
-            conn->conn_id,
-            conn->comp_buf,
-            (uint32_t)conn->comp_cap,
-            timeout_ns,
-            &written
-        );
-        if (rc != WAFFLE_WGPU_ERRNO_ENOBUFS) break;
-        size_t next_cap = conn->comp_cap * 2u;
-        uint8_t *grown = (uint8_t *)realloc(conn->comp_buf, next_cap);
-        if (grown == NULL) return -1;
-        conn->comp_buf = grown;
-        conn->comp_cap = next_cap;
-    }
+    int32_t rc = read_completions_unlocked(conn_id, &buf, &cap, timeout_ns, &written);
+    waffle_mutex_lock(&conn->mutex);
+
+    conn->comp_buf = buf;
+    conn->comp_cap = cap;
     if (rc < 0) {
+        conn->reader_active = 0u;
         waffle_wgpu_conn_mark_closed(conn, 0u);
         return -1;
     }
-    if (written == 0u) return 0;
+    if (written == 0u) {
+        conn->reader_active = 0u;
+        waffle_cond_broadcast(&conn->wait_cond);
+        return 0;
+    }
 
-    /* Process EVERY record in the batch into internal state BEFORE any user callback runs.
-       This prevents nested callbacks (e.g. wgpuDeviceGetLimits) from deadlocking behind
-       unconsumed sibling records in the same completions() batch. */
+    /* Process EVERY record in the batch into internal state BEFORE any user callback or
+       recursive pump runs, keeping comp_buf exclusively owned while reader_active is set. */
+    conn->in_batch_dispatch = 1u;
     WaffleGpuReader batch = { conn->comp_buf, (size_t)written, 0u, 0 };
     while (batch.offset < batch.length && !batch.error) {
         WaffleGpuCompletionHeader hdr;
@@ -879,7 +1184,11 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
             handle_token_record(conn, &hdr, &rec);
         }
     }
+    conn->in_batch_dispatch = 0u;
+    conn->reader_active = 0u;
+    waffle_wgpu_conn_wake_waiters(conn);
     waffle_wgpu_payload_pump(conn);
+    waffle_wgpu_async_pipe_pump(conn);
     return 1;
 }
 
@@ -896,123 +1205,124 @@ void wgpuInstanceProcessEvents(WGPUInstance instance) {
     if (instance == NULL) return;
     WaffleWgpuConnection *conn = instance->header.conn;
     waffle_wgpu_conn_lock(conn);
-    waffle_wgpu_surfaces_poll_wayland(conn);
+    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
     if (conn->opened && !conn->closed) {
         while (waffle_wgpu_drain_completions(conn, 0) > 0) {
             /* Drain all currently ready completion batches without blocking. */
         }
     }
-    WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
-    conn->uncaptured_head = NULL;
-    conn->uncaptured_tail = NULL;
+    for (;;) {
+        WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
+        conn->uncaptured_head = NULL;
+        conn->uncaptured_tail = NULL;
 
-    WaffleWgpuGuestFuture stack_buf[WAFFLE_WAIT_STACK_CAP];
-    WaffleWgpuGuestFuture *heap_buf = NULL;
-    size_t count = take_process_events_ready(conn, stack_buf, WAFFLE_WAIT_STACK_CAP, &heap_buf);
-    waffle_mutex_unlock(&conn->mutex);
+        WaffleWgpuGuestFuture batch[WAFFLE_WAIT_BATCH_CAP];
+        int has_more = 0;
+        size_t count = take_process_events_ready(conn, batch, WAFFLE_WAIT_BATCH_CAP, &has_more);
+        waffle_mutex_unlock(&conn->mutex);
 
-    WaffleWgpuGuestFuture *list = (heap_buf != NULL) ? heap_buf : stack_buf;
-    waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, list, count);
-    free(heap_buf);
-    waffle_wgpu_conn_release(conn);
+        waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, batch, count);
+        if (!has_more) {
+            waffle_wgpu_conn_release(conn);
+            return;
+        }
+        waffle_mutex_lock(&conn->mutex);
+    }
 }
 
-static size_t collect_and_pop_wait_infos(
+static int has_any_wait_ready(
+    WaffleWgpuConnection *conn,
+    size_t future_count,
+    const WGPUFutureWaitInfo *futures
+) {
+    for (size_t i = 0u; i < future_count; ++i) {
+        WaffleWgpuGuestFuture *f = waffle_wgpu_future_find(conn, futures[i].future.id);
+        if (f == NULL || f->state == WAFFLE_FUTURE_STATE_READY) return 1;
+    }
+    return 0;
+}
+
+static size_t pop_wait_ready_batch(
     WaffleWgpuConnection *conn,
     size_t future_count,
     WGPUFutureWaitInfo *futures,
-    WaffleWgpuGuestFuture *stack_buf,
-    size_t stack_cap,
-    WaffleWgpuGuestFuture **out_heap_buf,
-    size_t *out_deliver_count
+    WaffleWgpuGuestFuture *batch,
+    size_t cap,
+    int *out_more_wait
 ) {
-    *out_heap_buf = NULL;
-    *out_deliver_count = 0u;
-    size_t ready_count = 0u;
-    size_t to_deliver = 0u;
+    *out_more_wait = 0;
+    size_t count = 0u;
     for (size_t i = 0u; i < future_count; ++i) {
-        futures[i].completed = WGPU_FALSE;
+        if (futures[i].completed) continue;
         WaffleWgpuGuestFuture *f = waffle_wgpu_future_find(conn, futures[i].future.id);
         if (f == NULL) {
             futures[i].completed = WGPU_TRUE;
-            ready_count += 1u;
             continue;
         }
-        if (f->state == WAFFLE_FUTURE_STATE_READY) {
-            futures[i].completed = WGPU_TRUE;
-            ready_count += 1u;
-            to_deliver += 1u;
+        if (f->state != WAFFLE_FUTURE_STATE_READY) continue;
+        if (count == cap) {
+            *out_more_wait = 1;
+            break;
         }
+        recycle_future_slot(conn, f, &batch[count]);
+        futures[i].completed = WGPU_TRUE;
+        count += 1u;
     }
-    if (ready_count == 0u || to_deliver == 0u) return ready_count;
-
-    WaffleWgpuGuestFuture *dst = stack_buf;
-    size_t cap = stack_cap;
-    if (to_deliver > stack_cap) {
-        WaffleWgpuGuestFuture *heap = (WaffleWgpuGuestFuture *)malloc(to_deliver * sizeof(WaffleWgpuGuestFuture));
-        if (heap != NULL) {
-            *out_heap_buf = heap;
-            dst = heap;
-            cap = to_deliver;
-        }
-    }
-    size_t popped = 0u;
-    for (size_t i = 0u; i < future_count && popped < cap; ++i) {
-        if (!futures[i].completed) continue;
-        WaffleWgpuGuestFuture *f = waffle_wgpu_future_find(conn, futures[i].future.id);
-        if (f != NULL && f->state == WAFFLE_FUTURE_STATE_READY) {
-            recycle_future_slot(conn, f, &dst[popped]);
-            popped += 1u;
-        }
-    }
-    *out_deliver_count = popped;
-    return ready_count;
+    return count;
 }
 
-static void dispatch_wait_batch_and_unlock(
+static void dispatch_wait_ready_and_unlock(
     WaffleWgpuConnection *conn,
-    WaffleWgpuGuestFuture *wait_list,
-    size_t wait_count,
-    WaffleWgpuGuestFuture *wait_heap
+    size_t future_count,
+    WGPUFutureWaitInfo *futures
 ) {
-    WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
-    conn->uncaptured_head = NULL;
-    conn->uncaptured_tail = NULL;
-
-    WaffleWgpuGuestFuture spon_stack[WAFFLE_WAIT_STACK_CAP];
-    WaffleWgpuGuestFuture *spon_heap = NULL;
-    size_t spon_count = waffle_wgpu_take_spontaneous_ready(
-        conn, spon_stack, WAFFLE_WAIT_STACK_CAP, &spon_heap
-    );
-    waffle_mutex_unlock(&conn->mutex);
-
-    WaffleWgpuGuestFuture *spon_list = (spon_heap != NULL) ? spon_heap : spon_stack;
-    waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, spon_list, spon_count);
-    for (size_t i = 0u; i < wait_count; ++i) {
-        waffle_wgpu_future_deliver_copy(&wait_list[i]);
+    for (size_t i = 0u; i < future_count; ++i) {
+        futures[i].completed = WGPU_FALSE;
     }
-    free(spon_heap);
-    free(wait_heap);
-    waffle_wgpu_conn_release(conn);
+    for (;;) {
+        WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
+        conn->uncaptured_head = NULL;
+        conn->uncaptured_tail = NULL;
+
+        WaffleWgpuGuestFuture wait_batch[WAFFLE_WAIT_BATCH_CAP];
+        int more_wait = 0;
+        size_t wait_count = pop_wait_ready_batch(
+            conn, future_count, futures, wait_batch, WAFFLE_WAIT_BATCH_CAP, &more_wait
+        );
+        WaffleWgpuGuestFuture spon_batch[WAFFLE_WAIT_BATCH_CAP];
+        size_t spon_count = waffle_wgpu_take_spontaneous_ready(
+            conn, spon_batch, WAFFLE_WAIT_BATCH_CAP
+        );
+        int more = more_wait || (conn->spontaneous_ready_count > 0u);
+        waffle_mutex_unlock(&conn->mutex);
+
+        waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, spon_batch, spon_count);
+        for (size_t i = 0u; i < wait_count; ++i) {
+            waffle_wgpu_future_deliver_copy(conn, &wait_batch[i]);
+        }
+        if (!more) {
+            waffle_wgpu_conn_release(conn);
+            return;
+        }
+        waffle_mutex_lock(&conn->mutex);
+    }
 }
 
 static void flush_spontaneous_between_waits(WaffleWgpuConnection *conn) {
-    if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) return;
-    WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
-    conn->uncaptured_head = NULL;
-    conn->uncaptured_tail = NULL;
+    while (conn->spontaneous_ready_count > 0u || conn->uncaptured_head != NULL) {
+        WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
+        conn->uncaptured_head = NULL;
+        conn->uncaptured_tail = NULL;
 
-    WaffleWgpuGuestFuture spon_stack[WAFFLE_WAIT_STACK_CAP];
-    WaffleWgpuGuestFuture *spon_heap = NULL;
-    size_t spon_count = waffle_wgpu_take_spontaneous_ready(
-        conn, spon_stack, WAFFLE_WAIT_STACK_CAP, &spon_heap
-    );
-    waffle_mutex_unlock(&conn->mutex);
+        WaffleWgpuGuestFuture spon_batch[WAFFLE_WAIT_BATCH_CAP];
+        size_t spon_count = waffle_wgpu_take_spontaneous_ready(
+            conn, spon_batch, WAFFLE_WAIT_BATCH_CAP
+        );
+        waffle_mutex_unlock(&conn->mutex);
 
-    WaffleWgpuGuestFuture *spon_list = (spon_heap != NULL) ? spon_heap : spon_stack;
-    waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, spon_list, spon_count);
-    free(spon_heap);
-    waffle_mutex_lock(&conn->mutex);
+        waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, spon_batch, spon_count);
+        waffle_mutex_lock(&conn->mutex);
+    }
 }
 
 WGPUWaitStatus wgpuInstanceWaitAny(
@@ -1035,23 +1345,22 @@ WGPUWaitStatus wgpuInstanceWaitAny(
     if (conn->opened && !conn->closed) {
         (void)waffle_wgpu_conn_flush(conn);
         waffle_wgpu_payload_pump(conn);
+        waffle_wgpu_async_pipe_pump(conn);
     }
 
-    WaffleWgpuGuestFuture stack_buf[WAFFLE_WAIT_STACK_CAP];
-    WaffleWgpuGuestFuture *heap_buf = NULL;
-    size_t deliver_count = 0u;
-    if (collect_and_pop_wait_infos(conn, futureCount, futures, stack_buf, WAFFLE_WAIT_STACK_CAP, &heap_buf, &deliver_count) > 0u) {
-        dispatch_wait_batch_and_unlock(conn, (heap_buf != NULL) ? heap_buf : stack_buf, deliver_count, heap_buf);
+    if (has_any_wait_ready(conn, futureCount, futures)) {
+        dispatch_wait_ready_and_unlock(conn, futureCount, futures);
         return WGPUWaitStatus_Success;
     }
     if (conn->opened && !conn->closed) {
         (void)waffle_wgpu_drain_completions(conn, 0);
-        if (collect_and_pop_wait_infos(conn, futureCount, futures, stack_buf, WAFFLE_WAIT_STACK_CAP, &heap_buf, &deliver_count) > 0u) {
-            dispatch_wait_batch_and_unlock(conn, (heap_buf != NULL) ? heap_buf : stack_buf, deliver_count, heap_buf);
+        if (has_any_wait_ready(conn, futureCount, futures)) {
+            dispatch_wait_ready_and_unlock(conn, futureCount, futures);
             return WGPUWaitStatus_Success;
         }
     }
-    if (timeoutNS == 0u) {
+    if (timeoutNS == 0u || !conn->opened) {
+        for (size_t i = 0u; i < futureCount; ++i) futures[i].completed = WGPU_FALSE;
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return WGPUWaitStatus_TimedOut;
     }
@@ -1059,14 +1368,15 @@ WGPUWaitStatus wgpuInstanceWaitAny(
     uint64_t start_ns = (timeoutNS == UINT64_MAX) ? 0u : monotonic_now_ns();
     for (;;) {
         flush_spontaneous_between_waits(conn);
-        if (collect_and_pop_wait_infos(conn, futureCount, futures, stack_buf, WAFFLE_WAIT_STACK_CAP, &heap_buf, &deliver_count) > 0u) {
-            dispatch_wait_batch_and_unlock(conn, (heap_buf != NULL) ? heap_buf : stack_buf, deliver_count, heap_buf);
+        if (has_any_wait_ready(conn, futureCount, futures)) {
+            dispatch_wait_ready_and_unlock(conn, futureCount, futures);
             return WGPUWaitStatus_Success;
         }
         int64_t wait_ns = -1;
         if (timeoutNS != UINT64_MAX) {
             uint64_t elapsed = monotonic_now_ns() - start_ns;
             if (elapsed >= timeoutNS) {
+                for (size_t i = 0u; i < futureCount; ++i) futures[i].completed = WGPU_FALSE;
                 waffle_wgpu_conn_unlock_and_dispatch(conn);
                 return WGPUWaitStatus_TimedOut;
             }
@@ -1074,11 +1384,12 @@ WGPUWaitStatus wgpuInstanceWaitAny(
             wait_ns = (rem > (uint64_t)INT64_MAX) ? INT64_MAX : (int64_t)rem;
         }
         int drained = waffle_wgpu_drain_completions(conn, wait_ns);
-        if (collect_and_pop_wait_infos(conn, futureCount, futures, stack_buf, WAFFLE_WAIT_STACK_CAP, &heap_buf, &deliver_count) > 0u) {
-            dispatch_wait_batch_and_unlock(conn, (heap_buf != NULL) ? heap_buf : stack_buf, deliver_count, heap_buf);
+        if (has_any_wait_ready(conn, futureCount, futures)) {
+            dispatch_wait_ready_and_unlock(conn, futureCount, futures);
             return WGPUWaitStatus_Success;
         }
         if (drained < 0 || conn->closed) {
+            for (size_t i = 0u; i < futureCount; ++i) futures[i].completed = WGPU_FALSE;
             waffle_wgpu_conn_unlock_and_dispatch(conn);
             return WGPUWaitStatus_TimedOut;
         }

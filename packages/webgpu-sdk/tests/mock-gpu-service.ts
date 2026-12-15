@@ -220,6 +220,14 @@ export class MockGpuService {
     this.#holdNextWorkAndClose = false
   }
 
+  get pendingReplyCount(): number {
+    return this.#replies.length
+  }
+
+  get isClosed(): boolean {
+    return this.#closed
+  }
+
   imports(): MockGpuImports {
     return {
       setMemory: (mem) => {
@@ -718,6 +726,21 @@ export class MockGpuService {
     return true
   }
 
+  #hasDuplicateConstants(cursor: WireCursor): boolean {
+    const count = cursor.u32()
+    cursor.align(4)
+    const seen = new Set<string>()
+    for (let i = 0; i < count; i += 1) {
+      cursor.align(4)
+      assert.equal(cursor.u32(), 0) /* constant.nextInChain */
+      const key = cursor.string(false) ?? ""
+      cursor.u64() /* f64 value */
+      if (seen.has(key)) return true
+      seen.add(key)
+    }
+    return false
+  }
+
   #handleResourceCall(
     spec: StreamCallSpec,
     result: WireHandle | null,
@@ -755,6 +778,13 @@ export class MockGpuService {
       assert.equal(cursor.u32(), 0) /* compute.nextInChain */
       cursor.handle(false) /* compute.module */
       const entryPoint = cursor.string(true) ?? ""
+      if (this.#hasDuplicateConstants(cursor)) {
+        this.#pushReply("call-exception", 0, WASI_ERRNO.EINVAL, {
+          opcode: spec.opcode,
+          message: "Invalid or duplicate constant key",
+        })
+        return
+      }
       if (entryPoint === "INVALID_ENTRY_POINT") {
         this.#recordScopeValidationError(
           handleKey(receiver),
@@ -770,6 +800,13 @@ export class MockGpuService {
       assert.equal(cursor.u32(), 0) /* vertex.nextInChain */
       cursor.handle(false) /* vertex.module */
       const entryPoint = cursor.string(true) ?? ""
+      if (this.#hasDuplicateConstants(cursor)) {
+        this.#pushReply("call-exception", 0, WASI_ERRNO.EINVAL, {
+          opcode: spec.opcode,
+          message: "Invalid or duplicate constant key",
+        })
+        return
+      }
       if (entryPoint === "INVALID_ENTRY_POINT") {
         this.#recordScopeValidationError(
           handleKey(receiver),

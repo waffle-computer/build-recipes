@@ -248,6 +248,10 @@ describe("Chromium SwiftShader real WebGPU E2E (headless + single & two-window W
             "Missing MULTISLICE_OK",
           )
           assert.ok(
+            result.headless.stdout.includes("ASYNC_PIPELINE_DUP_CONST_OK"),
+            "Missing ASYNC_PIPELINE_DUP_CONST_OK",
+          )
+          assert.ok(
             result.headless.stdout.includes("ASYNC_PIPELINE_CHECK_OK"),
             "Missing ASYNC_PIPELINE_CHECK_OK",
           )

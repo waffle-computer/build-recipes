@@ -174,6 +174,27 @@ jobs:
       - name: Build libwaffle-webgpu.a and libwaffle-webgpu-wayland.a
         run: bun packages/webgpu-sdk/scripts/build-sdk.ts
 
+      - name: Verify strict offline Wayland SDK rebuild and missing-input failure
+        run: |
+          set -euo pipefail
+          empty_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/w1b-empty-archives-XXXXXX")"
+          offline_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/w1b-offline-archives-XXXXXX")"
+          cleanup() {
+            if [[ -d "$offline_dir" ]] && compgen -G "$offline_dir/*.tar.gz" >/dev/null; then
+              mkdir -p .waffle-cache/wayland-sdk
+              cp -n "$offline_dir"/*.tar.gz .waffle-cache/wayland-sdk/
+            fi
+            rm -rf "$empty_dir" "$offline_dir"
+          }
+          trap cleanup EXIT
+          if WAFFLE_UPSTREAM_ARCHIVE_DIR="$empty_dir" bun packages/webgpu-sdk/scripts/build-wayland-sdk.ts; then
+            echo "Expected offline build with empty WAFFLE_UPSTREAM_ARCHIVE_DIR to fail closed" >&2
+            exit 1
+          fi
+          cp .waffle-cache/wayland-sdk/*.tar.gz "$offline_dir/"
+          rm -rf .waffle-cache/wayland-sdk
+          WAFFLE_UPSTREAM_ARCHIVE_DIR="$offline_dir" bun packages/webgpu-sdk/scripts/build-wayland-sdk.ts
+
       - name: Run C WebGPU SDK conformance suite
         run: bun test packages/webgpu-sdk/tests/webgpu-conformance.test.ts
 

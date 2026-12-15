@@ -108,10 +108,12 @@ static void fail_unpublished_op(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp 
         return;
     }
     if (op->kind == WAFFLE_PAYLOAD_OP_COMPILATION_INFO) {
-        WaffleWgpuFutureResult res;
-        memset(&res, 0, sizeof(res));
-        res.status_u32 = (uint32_t)WGPUCompilationInfoRequestStatus_CallbackCancelled;
-        waffle_wgpu_future_settle(conn, op->future_id, &res);
+        if (op->future_id != 0u) {
+            WaffleWgpuFutureResult res;
+            memset(&res, 0, sizeof(res));
+            res.status_u32 = (uint32_t)WGPUCompilationInfoRequestStatus_CallbackCancelled;
+            waffle_wgpu_future_settle(conn, op->future_id, &res);
+        }
         if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
         free(op);
         return;
@@ -165,7 +167,7 @@ static int publish_payload_op(WaffleWgpuConnection *conn, WaffleWgpuPayloadOp *o
 }
 
 void waffle_wgpu_payload_pump(WaffleWgpuConnection *conn) {
-    if (conn == NULL || conn->closed) return;
+    if (conn == NULL || conn->closed || conn->in_batch_dispatch) return;
     while (conn->payload_inflight == NULL && conn->payload_head != NULL && !conn->closed) {
         WaffleWgpuPayloadOp *op = conn->payload_head;
         conn->payload_head = op->next;
@@ -263,6 +265,18 @@ static void complete_compilation_op(
     uint16_t reply_kind,
     WaffleGpuReader *rec
 ) {
+    if (op->future_id == 0u) {
+        if (reply_kind == WAFFLE_GPU_REPLY_COMPILATION_RESULT && rec != NULL) {
+            WaffleGpuReplyCompilationResult rep;
+            if (waffle_gpu_decode_reply_compilation_result(rec, &rep)) {
+                uint8_t *unused = NULL;
+                (void)consume_payload_bytes(conn, rep.payload, rep.length, 1, &unused);
+            }
+        }
+        if (op->target_obj != NULL) waffle_wgpu_obj_release_internal_locked(op->target_obj);
+        free(op);
+        return;
+    }
     WaffleWgpuFutureResult res;
     memset(&res, 0, sizeof(res));
     res.status_u32 = (uint32_t)WGPUCompilationInfoRequestStatus_CallbackCancelled;
@@ -327,7 +341,42 @@ void waffle_wgpu_payload_handle_completion(
     } else if (op->kind == WAFFLE_PAYLOAD_OP_QUERY) {
         complete_query_op(conn, op, reply_kind, header_status, rec);
     }
-    waffle_wgpu_payload_pump(conn);
+}
+
+void waffle_wgpu_payload_retire_for_future(WaffleWgpuConnection *conn, uint64_t future_id) {
+    if (conn == NULL || future_id == 0u) return;
+    if (conn->payload_inflight != NULL && conn->payload_inflight->future_id == future_id) {
+        WaffleWgpuPayloadOp *op = conn->payload_inflight;
+        op->future_id = 0u;
+        if (op->target_obj != NULL) {
+            WaffleWgpuObjectHeader *target = op->target_obj;
+            op->target_obj = NULL;
+            waffle_wgpu_obj_release_internal_locked(target);
+        }
+    }
+    WaffleWgpuPayloadOp *prev = NULL;
+    WaffleWgpuPayloadOp *cur = conn->payload_head;
+    while (cur != NULL) {
+        WaffleWgpuPayloadOp *next = cur->next;
+        if (cur->future_id != future_id) {
+            prev = cur;
+            cur = next;
+            continue;
+        }
+        if (prev != NULL) {
+            prev->next = next;
+        } else {
+            conn->payload_head = next;
+        }
+        if (conn->payload_tail == cur) {
+            conn->payload_tail = prev;
+        }
+        if (cur->target_obj != NULL) {
+            waffle_wgpu_obj_release_internal_locked(cur->target_obj);
+        }
+        free(cur);
+        cur = next;
+    }
 }
 
 void waffle_wgpu_payload_abort_all(WaffleWgpuConnection *conn) {

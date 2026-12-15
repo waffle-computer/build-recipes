@@ -35,8 +35,15 @@ WGPUProc wgpuGetProcAddress(WGPUStringView procName) {
     return NULL;
 }
 
+static void instance_on_last_ext_ref(WaffleWgpuObjectHeader *hdr) {
+    /* Retire the root instance and cancel undeliverable WaitAny/ProcessEvents futures
+       while preserving already handed-out live child objects. */
+    if (hdr->conn == NULL) return;
+    hdr->conn->instance_retired = 1u;
+    waffle_wgpu_futures_retire_on_instance_drop(hdr->conn);
+}
+
 static void instance_destroy_obj(WaffleWgpuObjectHeader *hdr) {
-    /* Retire the root instance logically; connection storage lives until conn_refs reaches 0. */
     if (hdr->conn != NULL) {
         hdr->conn->instance_retired = 1u;
     }
@@ -76,7 +83,10 @@ WGPUInstance wgpuCreateInstance(WGPUInstanceDescriptor const *descriptor) {
         return NULL;
     }
     WaffleGpuHandle root = { WAFFLE_GPU_ROOT_ID, WAFFLE_GPU_ROOT_GENERATION };
-    waffle_wgpu_obj_init(&inst->header, conn, root, WAFFLE_GPU_OBJECT_INSTANCE, 1u, NULL, instance_destroy_obj);
+    waffle_wgpu_obj_init(
+        &inst->header, conn, root, WAFFLE_GPU_OBJECT_INSTANCE, 1u,
+        instance_on_last_ext_ref, instance_destroy_obj
+    );
     /* Transfer initial creator conn_ref ownership to the instance object. */
     waffle_wgpu_conn_release(conn);
     inst->timed_wait_any_enabled = timed_enabled;
@@ -394,9 +404,18 @@ void wgpuAdapterRelease(WGPUAdapter adapter) {
 static void device_on_last_ext_ref(WaffleWgpuObjectHeader *hdr) {
     struct WGPUDeviceImpl *dev = (struct WGPUDeviceImpl *)hdr;
     WaffleWgpuConnection *conn = hdr->conn;
-    /* Clear device pointer BEFORE settling/delivering final-release loss per webgpu.h:1429-1434. */
-    WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, dev->lost_future_id);
-    if (lf != NULL) lf->device_ptr = NULL;
+    /* Emit OP_DEVICE_DESTROY before OP_RELEASE_OBJECT when a live device is dropped so
+       a host DEVICE_LOST reply wakes any thread parked in runtime_gpu.completions(-1). */
+    if (!dev->destroyed && !dev->lost && dev->header.wire_published && !conn->closed && conn->opened) {
+        dev->destroyed = 1u;
+        waffle_wgpu_buffers_invalidate_device(conn, dev->header.handle);
+        WaffleGpuWriter writer;
+        if (waffle_wgpu_pub_begin(conn, 64u, &writer) == 0) {
+            WaffleGpuEncodeContext ctx = { &writer, waffle_wgpu_resolve_handle_direct, NULL };
+            waffle_gpu_encode_call_device_destroy(&ctx, dev->header.handle);
+            (void)waffle_wgpu_pub_commit(conn, &writer, 1);
+        }
+    }
     if (!dev->lost && dev->lost_future_id != 0u) {
         dev->lost = 1u;
         WaffleWgpuFutureResult res;
@@ -442,8 +461,7 @@ static void rollback_device_request(
     const char *msg
 ) {
     dev->lost = 1u;
-    WaffleWgpuGuestFuture *lf = waffle_wgpu_future_find(conn, lost_fid);
-    if (lf != NULL) lf->device_ptr = NULL;
+    dev->destroyed = 1u;
     WaffleWgpuFutureResult lost_res;
     memset(&lost_res, 0, sizeof(lost_res));
     lost_res.status_u32 = (uint32_t)WGPUDeviceLostReason_FailedCreation;
@@ -513,7 +531,6 @@ WGPUFuture wgpuAdapterRequestDevice(
     }
     lost_f->cb.device_lost = lost_info.callback;
     lost_f->device_handle = h;
-    lost_f->device_ptr = NULL;
     uint64_t lost_fid = lost_f->id;
     dev->lost_future_id = lost_fid;
 
@@ -536,8 +553,6 @@ WGPUFuture wgpuAdapterRequestDevice(
         waffle_wgpu_conn_unlock_and_dispatch(conn);
         return out;
     }
-    WaffleWgpuGuestFuture *live_lf = waffle_wgpu_future_find(conn, lost_fid);
-    if (live_lf != NULL) live_lf->device_ptr = dev;
     (void)waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_REQUEST_DEVICE, fid, &dev->header, NULL, NULL);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
     return out;

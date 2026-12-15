@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   buildWebGpuSdk,
   linkWebGpuGuest,
@@ -10,7 +10,7 @@ import {
   type BuiltWebGpuSdk,
 } from "../scripts/build-sdk.ts"
 import { MockGpuService, WASI_ERRNO, type AppendFaultRule } from "./mock-gpu-service.ts"
-import { runWasiWithMockGpu } from "./mock-wasi-runner.ts"
+import { runThreadedWasiWithMockGpu, runWasiWithMockGpu } from "./mock-wasi-runner.ts"
 
 const MAX_WRITE_CHUNK_BYTES = 8 * 1024 * 1024
 const STABILITY_RUNS = 3
@@ -20,6 +20,7 @@ setDefaultTimeout(120_000)
 let sdk: BuiltWebGpuSdk
 let guestWasmPath: string
 let waylandEagainWasmPath: string
+let threadedGuestWasmPath: string
 
 beforeAll(async () => {
   sdk = await buildWebGpuSdk()
@@ -33,6 +34,11 @@ beforeAll(async () => {
     name: "wayland_eagain_guest",
     sources: [join(sdkDemosDir, "wayland_eagain_guest.c")],
     extraLibs: [sdk.targets[wasiTarget].waylandLib],
+  })
+  threadedGuestWasmPath = linkWebGpuGuest(sdk, {
+    target: WASI_THREADS_TARGET,
+    name: "threaded_conformance_guest",
+    sources: [join(sdkDemosDir, "threaded_conformance_guest.c")],
   })
 })
 
@@ -154,6 +160,37 @@ function verifyBc3ReconstructedTextures(mock: MockGpuService): void {
     assert.equal(tex2.tiles[z]!.originY, 0)
     assert.equal(tex2.tiles[z]!.height, 2048)
     verifyBc3LayerBytes(tex2.data, z)
+  }
+}
+
+function verifyWriteTextureOffsetAndShortRow(mock: MockGpuService): void {
+  assert.equal(mock.stats.textures.length, 2, "expected 2 textures (4x4 BC3 + 1000x2050 RGBA8)")
+  const bc3 = mock.stats.textures[0]!
+  assert.equal(bc3.tiles.length, 1, "16 MiB source with offset 16 MiB - 16 emits 1 single tile")
+  assert.equal(bc3.tiles[0]!.byteLength, 16, "single 4x4 BC3 block must be exactly 16 bytes")
+  for (let i = 0; i < 16; i += 1) {
+    assert.equal(bc3.data[i], (0xa0 + i) & 0xff, `BC3 offset byte mismatch at ${i}`)
+  }
+
+  const rgba = mock.stats.textures[1]!
+  assert.equal(rgba.width, 1000)
+  assert.equal(rgba.height, 2050)
+  assert.equal(
+    rgba.tiles.length,
+    2,
+    "short final row >8 MiB write emits 2 tiles; insufficient buffer emits 0 extra tiles",
+  )
+  assert.ok(mock.stats.maxWriteTextureChunk <= MAX_WRITE_CHUNK_BYTES)
+  for (let y = 0; y < 2050; y += 1) {
+    const rowOff = y * 4000
+    for (let x = 0; x < 4000; x += 1) {
+      const expected = ((y * 37) ^ (x * 11)) & 0xff
+      if (rgba.data[rowOff + x] !== expected) {
+        assert.fail(
+          `RGBA short-final-row mismatch at y=${y}, x=${x}: got ${rgba.data[rowOff + x]}, expected ${expected}`,
+        )
+      }
+    }
   }
 }
 
@@ -384,6 +421,69 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           `wayland_eagain_guest failed:\nstdout: ${wlRes.stdout}\nstderr: ${wlRes.stderr}`,
         )
         assert.ok(wlRes.stdout.includes("PASS wayland-eagain-unit"))
+      })
+
+      test("18. immediate wgpuInstanceRelease retires in-flight & ready WaitAnyOnly RequestAdapter with exact single close()", () => {
+        const mock = runScenario("instance-drop-waitany")
+        assert.equal(mock.stats.openCount, 2, "two instances opened")
+        assert.equal(mock.stats.closeCount, 2, "each instance closed runtime_gpu exactly once")
+        assert.equal(
+          countReleasedKind(mock, ["adapter"]),
+          2,
+          "both in-flight and ready-but-undelivered adapters released cleanly",
+        )
+      })
+
+      test("19. detached DeviceLost in WaitAny & ProcessEvents passes NULL after prior callback releases last device ref", () => {
+        const mock = runScenario("device-lost-ordering")
+        assert.equal(mock.stats.openCount, 2)
+        assert.equal(mock.stats.closeCount, 2)
+      })
+
+      test("20. pipelined Create*PipelineAsync attributes lowering CALL_EXCEPTION (duplicate constant keys) without misattribution", () => {
+        const mock = runScenario("async-pipeline-lowering-exc")
+        assert.equal(mock.stats.closeCount, 1)
+        assert.equal(
+          countReleasedKind(mock, ["compute_pipeline"]),
+          2,
+          "failed + valid pipelined compute pipelines both released",
+        )
+        assert.equal(
+          countReleasedKind(mock, ["render_pipeline"]),
+          2,
+          "failed + valid pipelined render pipelines both released",
+        )
+      })
+
+      test("21. writeTexture nonzero offset (>8 MiB buffer), tight short final row, and insufficient buffer rejection", () => {
+        const mock = runScenario("write-texture-offset-short-row")
+        verifyWriteTextureOffsetAndShortRow(mock)
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("22. >16 ready futures in single WaitAny delivered via bounded stack batches", () => {
+        const mock = runScenario("wait-any-multi-batch")
+        assert.equal(mock.stats.closeCount, 1)
+      })
+
+      test("23. wasm32-wasip1-threads multi-Worker WaitAny(-1) unblock, concurrent encoder sync, reentrant Wayland poll", async () => {
+        const mock = new MockGpuService()
+        const res = await runThreadedWasiWithMockGpu(
+          threadedGuestWasmPath,
+          ["threaded_conformance_guest"],
+          mock,
+        )
+        assert.equal(
+          res.exitCode,
+          0,
+          `threaded_conformance_guest failed (exit ${res.exitCode}):\nstdout: ${res.stdout}\nstderr: ${res.stderr}`,
+        )
+        assert.ok(res.stdout.includes("THREADED_WAITANY_UNBLOCK_OK"))
+        assert.ok(res.stdout.includes("THREADED_ENCODER_SYNC_OK"))
+        assert.ok(res.stdout.includes("THREADED_REENTRANT_POLL_OK"))
+        assert.ok(res.stdout.includes("PASS threaded-conformance"))
+        assert.equal(mock.stats.openCount, 3)
+        assert.equal(mock.stats.closeCount, 3)
       })
     })
   }

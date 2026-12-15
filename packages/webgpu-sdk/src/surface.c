@@ -72,16 +72,76 @@ void waffle_wgpu_surfaces_mark_all_lost(WaffleWgpuConnection *conn) {
     }
 }
 
-void waffle_wgpu_surfaces_poll_wayland(WaffleWgpuConnection *conn) {
-    if (conn == NULL) return;
-    struct WGPUSurfaceImpl *cur = conn->surfaces;
-    while (cur != NULL) {
+enum {
+    WAFFLE_WL_POLL_STACK_CAP = 16u
+};
+
+typedef struct WaffleWaylandPollTarget {
+    struct WGPUSurfaceImpl *surf;
+    WaffleWgpuWaylandSurface *wl_surface;
+    void (*poll_fn)(WaffleWgpuWaylandSurface *);
+} WaffleWaylandPollTarget;
+
+static void poll_single_surface_wayland_from_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surf
+) {
+    if (conn == NULL || surf == NULL || surf->wl_surface == NULL || surf->wl_bridge == NULL) return;
+    void (*poll_fn)(WaffleWgpuWaylandSurface *) = surf->wl_bridge->poll_private_queue;
+    if (poll_fn == NULL) return;
+    WaffleWgpuWaylandSurface *wl_surf = surf->wl_surface;
+    waffle_wgpu_obj_retain_internal(&surf->header);
+    waffle_mutex_unlock(&conn->mutex);
+    poll_fn(wl_surf);
+    waffle_mutex_lock(&conn->mutex);
+    waffle_wgpu_obj_release_internal_locked(&surf->header);
+}
+
+void waffle_wgpu_surfaces_poll_wayland_from_locked(WaffleWgpuConnection *conn) {
+    if (conn == NULL || conn->surfaces == NULL) return;
+    size_t total = 0u;
+    for (struct WGPUSurfaceImpl *cur = conn->surfaces; cur != NULL; cur = cur->next_surface) {
         if (cur->wl_surface != NULL && cur->wl_bridge != NULL
             && cur->wl_bridge->poll_private_queue != NULL) {
-            cur->wl_bridge->poll_private_queue(cur->wl_surface);
+            total += 1u;
         }
-        cur = cur->next_surface;
     }
+    if (total == 0u) return;
+
+    WaffleWaylandPollTarget stack_buf[WAFFLE_WL_POLL_STACK_CAP];
+    WaffleWaylandPollTarget *heap_buf = NULL;
+    WaffleWaylandPollTarget *targets = stack_buf;
+    size_t cap = WAFFLE_WL_POLL_STACK_CAP;
+    if (total > cap) {
+        heap_buf = (WaffleWaylandPollTarget *)malloc(total * sizeof(*heap_buf));
+        if (heap_buf != NULL) {
+            targets = heap_buf;
+            cap = total;
+        }
+    }
+
+    size_t count = 0u;
+    for (struct WGPUSurfaceImpl *cur = conn->surfaces; cur != NULL && count < cap; cur = cur->next_surface) {
+        if (cur->wl_surface == NULL || cur->wl_bridge == NULL
+            || cur->wl_bridge->poll_private_queue == NULL) {
+            continue;
+        }
+        waffle_wgpu_obj_retain_internal(&cur->header);
+        targets[count].surf = cur;
+        targets[count].wl_surface = cur->wl_surface;
+        targets[count].poll_fn = cur->wl_bridge->poll_private_queue;
+        count += 1u;
+    }
+
+    waffle_mutex_unlock(&conn->mutex);
+    for (size_t i = 0u; i < count; ++i) {
+        targets[i].poll_fn(targets[i].wl_surface);
+    }
+    waffle_mutex_lock(&conn->mutex);
+    for (size_t i = 0u; i < count; ++i) {
+        waffle_wgpu_obj_release_internal_locked(&targets[i].surf->header);
+    }
+    free(heap_buf);
 }
 
 static void release_current_texture_ref(struct WGPUSurfaceImpl *surf) {
@@ -231,16 +291,14 @@ void wgpuSurfaceUnconfigure(WGPUSurface surface) {
     waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
-static int surface_is_lost_or_revoked(struct WGPUSurfaceImpl *surf) {
-    if (surf->surface_lost || surf->present_failed || surf->header.conn->closed) return 1;
-    if (surf->wl_surface != NULL && surf->wl_bridge != NULL) {
-        if (surf->wl_bridge->poll_private_queue != NULL) {
-            surf->wl_bridge->poll_private_queue(surf->wl_surface);
-        }
-        if (surf->wl_bridge->revoke_reason != NULL
-            && surf->wl_bridge->revoke_reason(surf->wl_surface) != WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
-            return 1;
-        }
+static int surface_is_lost_or_revoked(WaffleWgpuConnection *conn, struct WGPUSurfaceImpl *surf) {
+    if (surf->surface_lost || surf->present_failed || conn->closed) return 1;
+    poll_single_surface_wayland_from_locked(conn, surf);
+    if (surf->surface_lost || surf->present_failed || conn->closed) return 1;
+    if (surf->wl_surface != NULL && surf->wl_bridge != NULL
+        && surf->wl_bridge->revoke_reason != NULL
+        && surf->wl_bridge->revoke_reason(surf->wl_surface) != WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
+        return 1;
     }
     return 0;
 }
@@ -273,13 +331,13 @@ static void surface_get_current_texture_locked(
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
         return;
     }
-    waffle_wgpu_surfaces_poll_wayland(conn);
+    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
     if (conn->opened && !conn->closed) {
         while (waffle_wgpu_drain_completions(conn, 0) > 0) {
             /* Drain pending unsolicited frame-credit / surface-lost / present-failed events. */
         }
     }
-    if (surface_is_lost_or_revoked(surface)) {
+    if (surface_is_lost_or_revoked(conn, surface)) {
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
         return;
     }
@@ -334,7 +392,7 @@ static void surface_get_current_texture_locked(
         ? reply.handle
         : tex_h;
 
-    if (surface_is_lost_or_revoked(surface)) {
+    if (surface_is_lost_or_revoked(conn, surface)) {
         waffle_wgpu_handle_release_published(conn, WAFFLE_GPU_OBJECT_TEXTURE, wire_tex);
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
         return;
@@ -372,7 +430,9 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
     }
     WaffleWgpuConnection *conn = surface->header.conn;
     waffle_wgpu_conn_lock(conn);
+    waffle_wgpu_obj_retain_internal(&surface->header);
     surface_get_current_texture_locked(conn, surface, surfaceTexture);
+    waffle_wgpu_obj_release_internal_locked(&surface->header);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
 }
 
@@ -381,8 +441,8 @@ static WGPUStatus surface_present_locked(
     struct WGPUSurfaceImpl *surface
 ) {
     if (!surface->configured) return WGPUStatus_Error;
-    waffle_wgpu_surfaces_poll_wayland(conn);
-    if (surface_is_lost_or_revoked(surface)) {
+    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
+    if (surface_is_lost_or_revoked(conn, surface)) {
         surface->present_failed = 1u;
         return WGPUStatus_Error;
     }
@@ -425,9 +485,7 @@ static WGPUStatus surface_present_locked(
         surface->present_failed = 1u;
         return WGPUStatus_Error;
     }
-    if (surface->wl_bridge->poll_private_queue != NULL) {
-        surface->wl_bridge->poll_private_queue(surface->wl_surface);
-    }
+    poll_single_surface_wayland_from_locked(conn, surface);
     int revoked = (surface->wl_bridge->revoke_reason != NULL
         && surface->wl_bridge->revoke_reason(surface->wl_surface) != WAFFLE_WGPU_WAYLAND_REVOKE_NONE);
     if (!revoked && surface->wl_bridge->redeem_and_commit != NULL) {
@@ -456,7 +514,9 @@ WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
     if (surface == NULL) return WGPUStatus_Error;
     WaffleWgpuConnection *conn = surface->header.conn;
     waffle_wgpu_conn_lock(conn);
+    waffle_wgpu_obj_retain_internal(&surface->header);
     WGPUStatus st = surface_present_locked(conn, surface);
+    waffle_wgpu_obj_release_internal_locked(&surface->header);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
     return st;
 }
@@ -522,15 +582,14 @@ WaffleWgpuWaylandRevokeReason waffle_wgpu_surface_wayland_revoke_reason(WGPUSurf
     if (surface == NULL) return WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
     WaffleWgpuConnection *conn = surface->header.conn;
     waffle_wgpu_conn_lock(conn);
+    waffle_wgpu_obj_retain_internal(&surface->header);
+    poll_single_surface_wayland_from_locked(conn, surface);
     WaffleWgpuWaylandRevokeReason reason = WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
-    if (surface->wl_surface != NULL && surface->wl_bridge != NULL) {
-        if (surface->wl_bridge->poll_private_queue != NULL) {
-            surface->wl_bridge->poll_private_queue(surface->wl_surface);
-        }
-        if (surface->wl_bridge->revoke_reason != NULL) {
-            reason = surface->wl_bridge->revoke_reason(surface->wl_surface);
-        }
+    if (surface->wl_surface != NULL && surface->wl_bridge != NULL
+        && surface->wl_bridge->revoke_reason != NULL) {
+        reason = surface->wl_bridge->revoke_reason(surface->wl_surface);
     }
+    waffle_wgpu_obj_release_internal_locked(&surface->header);
     waffle_wgpu_conn_unlock(conn);
     return reason;
 }

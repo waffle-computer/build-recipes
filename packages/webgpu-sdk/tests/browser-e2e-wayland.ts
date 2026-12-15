@@ -63,10 +63,17 @@ const WL_HEADER_BYTES = 8
 const WL_RECV_CHUNK_BYTES = 16384
 const WL_COMPOSITOR_VER = 4
 const WL_SINGLE_VER = 1
+const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
+const BINDING_REVOKED_ERR = "GPU binding revoked"
 
 export interface FrameSize {
   readonly width: number
   readonly height: number
+}
+
+interface SizeWaiter {
+  readonly resolve: (info: FrameSize) => void
+  readonly reject: (error: unknown) => void
 }
 
 interface RedeemedBuffer {
@@ -93,9 +100,9 @@ interface WindowSlot {
   frameCount: number
   heldCount: number
   readonly publishedFrames: Map<number, FrameSize>
-  readonly frameWaiters: Map<number, (info: FrameSize) => void>
+  readonly frameWaiters: Map<number, SizeWaiter>
   readonly heldFrames: Map<number, FrameSize>
-  readonly heldWaiters: Map<number, (info: FrameSize) => void>
+  readonly heldWaiters: Map<number, SizeWaiter>
 }
 
 function createWindowSlot(index: number, displaySurface: DisplaySurface): WindowSlot {
@@ -171,27 +178,41 @@ function readWlString(
 
 function recordIndexedSize(
   map: Map<number, FrameSize>,
-  waiters: Map<number, (info: FrameSize) => void>,
+  waiters: Map<number, SizeWaiter>,
   seq: number,
   info: FrameSize,
 ): void {
   map.set(seq, info)
-  const resolve = waiters.get(seq)
-  if (!resolve) return
+  const waiter = waiters.get(seq)
+  if (!waiter) return
   waiters.delete(seq)
-  resolve(info)
+  waiter.resolve(info)
 }
 
 function waitIndexedSize(
   map: Map<number, FrameSize>,
-  waiters: Map<number, (info: FrameSize) => void>,
+  waiters: Map<number, SizeWaiter>,
   seq: number,
+  fatalError: unknown,
 ): Promise<FrameSize> {
+  if (fatalError !== null) return Promise.reject(fatalError)
   const existing = map.get(seq)
   if (existing) return Promise.resolve(existing)
-  return new Promise((resolve) => {
-    waiters.set(seq, resolve)
+  return new Promise((resolve, reject) => {
+    waiters.set(seq, { resolve, reject })
   })
+}
+
+function rejectAllWaiters(waiters: Map<number, SizeWaiter>, error: unknown): void {
+  for (const [seq, waiter] of waiters) {
+    waiters.delete(seq)
+    waiter.reject(error)
+  }
+}
+
+function isTeardownBindingError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return error.message === BINDING_UNAVAILABLE_ERR || error.message === BINDING_REVOKED_ERR
 }
 
 export interface MiniWaylandCompositor {
@@ -226,9 +247,42 @@ export function startMiniWaylandCompositor(
   let assignedWindows = 0
   let nextSerial = 1
   let nextResizeGen = 1
+  let closing = false
+  let fatalError: unknown = null
+  let resolvedClient: DisplayGpuClient | null = null
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
+  const pendingDisposals = new Set<Promise<void>>()
+  const recvLoops = new Set<Promise<void>>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
+
+  const recordFatalError = (error: unknown): void => {
+    if (fatalError === null) fatalError = error
+    for (const slot of windows) {
+      rejectAllWaiters(slot.frameWaiters, error)
+      rejectAllWaiters(slot.heldWaiters, error)
+    }
+  }
+
+  const disposeSlotBinding = (slot: WindowSlot, allowTeardownRevoke: boolean): Promise<void> => {
+    const old = slot.activeBinding
+    if (!old) return Promise.resolve()
+    slot.activeBinding = null
+    if (allowTeardownRevoke && (closing || resolvedClient?.signal.aborted)) {
+      return Promise.resolve()
+    }
+    const task = old
+      .dispose()
+      .catch((error: unknown) => {
+        if (allowTeardownRevoke && isTeardownBindingError(error)) return
+        throw error
+      })
+      .finally(() => {
+        pendingDisposals.delete(task)
+      })
+    pendingDisposals.add(task)
+    return task
+  }
 
   const getWindow = (winIndex: number): WindowSlot => {
     const slot = windows[winIndex]
@@ -248,11 +302,15 @@ export function startMiniWaylandCompositor(
 
   const sendBytes = (bytes: Uint8Array): void => {
     const client = activeClient
-    if (client < 0) return
-    sendChain = sendChain.then(async () => {
-      if (activeClient !== client) return
-      await rpc({ op: "send", client, data: bytes })
-    })
+    if (client < 0 || closing) return
+    sendChain = sendChain
+      .then(async () => {
+        if (activeClient !== client || closing) return
+        await rpc({ op: "send", client, data: bytes })
+      })
+      .catch((error: unknown) => {
+        if (!closing) recordFatalError(error)
+      })
   }
 
   const sendConfigure = (
@@ -326,13 +384,10 @@ export function startMiniWaylandCompositor(
     objects.set(newId, OBJ_KIND.GPU_SURFACE)
     slot.gpuSurfaceId = newId
     gpuSurfaceToWin.set(newId, slot)
-    if (slot.activeBinding) {
-      const old = slot.activeBinding
-      slot.activeBinding = null
-      slot.heldBuffer = null
-      await old.dispose()
-    }
+    slot.heldBuffer = null
+    await disposeSlotBinding(slot, false)
     const gpuClient = await waitGpuClient()
+    resolvedClient = gpuClient
     const binding = await gpuClient.bind(slot.displaySurface, nextResizeGen++)
     slot.activeBinding = binding
     sendBytes(
@@ -373,10 +428,7 @@ export function startMiniWaylandCompositor(
         encodeMessage(slot.gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
       )
     }
-    if (!slot.activeBinding) return
-    const old = slot.activeBinding
-    slot.activeBinding = null
-    await old.dispose()
+    await disposeSlotBinding(slot, false)
   }
 
   const handleXdgSurfaceReq = async (
@@ -425,10 +477,9 @@ export function startMiniWaylandCompositor(
         slot.gpuSurfaceId = 0
         slot.heldBuffer = null
       }
-      if (slot?.activeBinding) {
-        const old = slot.activeBinding
-        slot.activeBinding = null
-        await old.dispose()
+      if (slot) {
+        /* Guest surface destroy can race runtime_gpu.close() on process teardown. */
+        await disposeSlotBinding(slot, true)
       }
       sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
       return
@@ -531,18 +582,30 @@ export function startMiniWaylandCompositor(
 
   const startRecvLoop = (client: number): void => {
     const step = async (): Promise<void> => {
-      while (activeClient === client) {
-        const reply = await rpc({ op: "receive", client, length: WL_RECV_CHUNK_BYTES, capacity: 0 })
-        if (reply.errno !== 0 || !reply.data || reply.data.byteLength === 0) break
-        const combined = new Uint8Array(recvBuf.byteLength + reply.data.byteLength)
-        combined.set(recvBuf, 0)
-        combined.set(reply.data, recvBuf.byteLength)
-        recvBuf = combined
-        pumpChain = pumpChain.then(() => consumeRecvBuffer())
-        await pumpChain
+      try {
+        while (activeClient === client && !closing) {
+          const reply = await rpc({
+            op: "receive",
+            client,
+            length: WL_RECV_CHUNK_BYTES,
+            capacity: 0,
+          })
+          if (closing || reply.errno !== 0 || !reply.data || reply.data.byteLength === 0) break
+          const combined = new Uint8Array(recvBuf.byteLength + reply.data.byteLength)
+          combined.set(recvBuf, 0)
+          combined.set(reply.data, recvBuf.byteLength)
+          recvBuf = combined
+          pumpChain = pumpChain.then(() => consumeRecvBuffer())
+          await pumpChain
+        }
+      } catch (error: unknown) {
+        if (!closing) recordFatalError(error)
       }
     }
-    void step()
+    const loop = step().finally(() => {
+      recvLoops.delete(loop)
+    })
+    recvLoops.add(loop)
   }
 
   listener.port.onmessage = ({ data }: MessageEvent<LocalSocketEvent>) => {
@@ -571,11 +634,11 @@ export function startMiniWaylandCompositor(
     },
     waitForFrame(frameNumber: number, winIndex = 0): Promise<FrameSize> {
       const slot = getWindow(winIndex)
-      return waitIndexedSize(slot.publishedFrames, slot.frameWaiters, frameNumber)
+      return waitIndexedSize(slot.publishedFrames, slot.frameWaiters, frameNumber, fatalError)
     },
     waitForHeld(heldNumber: number, winIndex = 0): Promise<FrameSize> {
       const slot = getWindow(winIndex)
-      return waitIndexedSize(slot.heldFrames, slot.heldWaiters, heldNumber)
+      return waitIndexedSize(slot.heldFrames, slot.heldWaiters, heldNumber, fatalError)
     },
     async releaseHeld(winIndex = 0): Promise<FrameSize> {
       const slot = getWindow(winIndex)
@@ -588,15 +651,28 @@ export function startMiniWaylandCompositor(
       return getWindow(winIndex).frameCount
     },
     async close(): Promise<void> {
+      closing = true
       activeClient = -1
-      for (const slot of windows) {
-        slot.heldBuffer = null
-        if (slot.activeBinding) {
-          await slot.activeBinding.dispose()
-          slot.activeBinding = null
-        }
+      for (const [id, resolve] of pendingReplies) {
+        pendingReplies.delete(id)
+        resolve({ op: "reply", id, errno: -1 })
       }
       await listener.close()
+      const inFlight: Promise<unknown>[] = Array.from(recvLoops).concat(
+        [pumpChain, sendChain],
+        Array.from(pendingDisposals),
+      )
+      await Promise.allSettled(inFlight)
+      for (const slot of windows) {
+        slot.heldBuffer = null
+        await disposeSlotBinding(slot, true)
+      }
+      await Promise.allSettled(Array.from(pendingDisposals))
+      if (fatalError !== null) {
+        const err = fatalError
+        fatalError = null
+        throw err
+      }
     },
   }
 }
