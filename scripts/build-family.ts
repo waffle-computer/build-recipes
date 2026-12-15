@@ -528,12 +528,9 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         {
           name: "git-wasi:test:wasi",
           command: "bun",
-          args: [
-            "test",
-            "--parallel=2",
-            "tests/git-foreground-wasi.test.ts",
-            "tests/git-local-wasi.test.ts",
-          ],
+          // Use the package command so Bun 1.4.4 skips the mimalloc free-list sweep that
+          // can fault in mi_page_purge_holes_walk during repeated pthread tests.
+          args: ["run", "test:wasi"],
           cwd: pkgDir("git-wasi"),
           env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
         },
