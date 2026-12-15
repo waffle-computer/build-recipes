@@ -63,6 +63,10 @@ import {
   verifyAndLoadInstalledSdk,
   withPinnedWafflifyPreparation,
 } from "../tools/wafflify-cli.ts"
+import {
+  BROWSER_RECEIPT_SCHEMA,
+  CONSUMER_PROBE_BY_FAMILY,
+} from "./browser-qualification-receipt.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   browserArtifactName,
@@ -819,12 +823,40 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     const allExpectedCases = acceptanceCasesForFamilies(CANONICAL_FAMILIES).map(
       (entry) => entry.name,
     )
-    for (const engine of BROWSER_ENGINES) {
+    const allConsumerEntries = CANONICAL_FAMILIES.map((family) => {
+      const programId = CONSUMER_PROBE_BY_FAMILY[family].programId
+      return {
+        family,
+        programId,
+        raw: {
+          transport: "raw",
+          fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm`],
+          failureRejected: true,
+          failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
+          httpErrorRejectedAsIntegrity: false,
+          httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+          disposed: true,
+        },
+        gzip: {
+          transport: "gzip",
+          fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm.gz`],
+          failureRejected: true,
+          failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
+          httpErrorRejectedAsIntegrity: false,
+          httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+          disposed: true,
+        },
+      }
+    })
+    const writeFullBrowserReceipt = (
+      engine: (typeof BROWSER_ENGINES)[number],
+      consumerQualification = allConsumerEntries,
+    ) => {
       writeFileSync(
         join(browsersDir, `browser-${engine}.json`),
         `${JSON.stringify(
           {
-            schema: "waffle-browser-qualification/1",
+            schema: BROWSER_RECEIPT_SCHEMA,
             engine,
             version: "130.0.0",
             playwright: "1.65.2",
@@ -848,31 +880,15 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
               browserHelpers(FAMILY.GIT_WASI).map((helper) => `/${helper.evidence}`),
             ),
             workers: [],
-            consumerQualification: {
-              raw: {
-                transport: "raw",
-                fetchedUrls: ["http://127.0.0.1/assets/awk.wasm"],
-                failureRejected: true,
-                failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
-                httpErrorRejectedAsIntegrity: false,
-                httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
-                disposed: true,
-              },
-              gzip: {
-                transport: "gzip",
-                fetchedUrls: ["http://127.0.0.1/assets/awk.wasm.gz"],
-                failureRejected: true,
-                failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
-                httpErrorRejectedAsIntegrity: false,
-                httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
-                disposed: true,
-              },
-            },
+            consumerQualification,
           },
           null,
           2,
         )}\n`,
       )
+    }
+    for (const engine of BROWSER_ENGINES) {
+      writeFullBrowserReceipt(engine)
     }
 
     const pairReceiptPath = join(scratch, "pair-qualification.json")
@@ -897,6 +913,34 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
         2,
       )}\n`,
     )
+
+    // Negative check: omitting any required family from consumerQualification fails 11-family assembly.
+    writeFullBrowserReceipt(
+      "webkit",
+      allConsumerEntries.filter((entry) => entry.family !== FAMILY.TAR),
+    )
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: testRepo,
+          tag: outputs.tag!,
+          familiesRaw: outputs.families_csv!,
+          operation: RELEASE_OPERATIONS.publish,
+          bundlesDir,
+          browsersDir,
+          pairReceiptPath,
+          downloadReceiptPath,
+          outDir: join(scratch, "assembled-missing-consumer"),
+          expectedRunId: runId,
+          expectedRunAttempt: runAttempt,
+          expectedSourceCommit: outputs.source_commit!,
+          expectedSdkLockSha256: outputs.sdk_lock_sha256!,
+          expectedReleaseTag: outputs.tag!,
+          resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
+        }),
+      /missing required families: tar/,
+    )
+    writeFullBrowserReceipt("webkit")
 
     // Stage 4: Assemble using the EXACT outputs emitted by preflight (families_csv + publish=true)!
     const assembled = assembleProgramRelease({

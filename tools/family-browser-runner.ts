@@ -19,7 +19,7 @@ import type {
   BrowserQualificationManifest,
 } from "./family-browser-app.ts"
 import { browserHelpers } from "./family-spec.ts"
-import { FamilyBrowserRoute } from "./family-browser-routes.ts"
+import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
 

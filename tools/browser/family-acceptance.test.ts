@@ -1,0 +1,381 @@
+import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
+import { describe, expect, test } from "bun:test"
+import { createRuntime } from "@waffle-os/runtime"
+import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
+import {
+  acceptanceCasesForFamilies,
+  commandRequest,
+  type FamilyAcceptanceCase,
+} from "../family-acceptance.ts"
+import {
+  executeBrowserQualificationManifest,
+  partitionBrowserFamilies,
+  type BrowserFamilyDescriptor,
+  type BrowserHelper,
+  type BrowserQualificationManifest,
+} from "./family-browser-scopes.ts"
+import { RUNTIME_WORKER, runtimeWorkerUrl } from "../family-runtime-helpers.ts"
+import { assertBrowserHelperFetches, browserHelpers } from "../family-spec.ts"
+import { FAMILY } from "../release-schema.ts"
+import { FixtureName } from "../threads/git-fixtures.ts"
+
+const SHARED_SH_EXIT_CODE = 42
+const GIT_SYNTHETIC_SH_EXIT_CODE = 7
+const GIT_MAIN_EXIT_CODE = 11
+const GIT_CLEAN_EXIT_CODE = 13
+const GIT_MASK_EXIT_CODE = 17
+const GIT_HOOK_EXIT_CODE = 19
+const GREP_EXIT_CODE = 23
+
+const WASI_HEADER: readonly number[] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
+
+function encodeSection(id: number, payload: readonly number[]): number[] {
+  assert.ok(payload.length < 128, "Test Wasm section payload must fit in single-byte LEB128")
+  return [id, payload.length].concat(payload)
+}
+
+function encodeName(text: string): number[] {
+  const bytes = Array.from(new TextEncoder().encode(text))
+  return [bytes.length].concat(bytes)
+}
+
+/**
+ * Builds a minimal valid WASI Preview 1 command module whose `_start` calls `proc_exit(exitCode)`.
+ */
+function buildExitGuestWasm(exitCode: number): Uint8Array {
+  assert.ok(
+    Number.isInteger(exitCode) && exitCode >= 0 && exitCode <= 63,
+    `exitCode must fit in single-byte signed LEB128: ${exitCode}`,
+  )
+  const typeSection = encodeSection(1, [0x02, 0x60, 0x01, 0x7f, 0x00, 0x60, 0x00, 0x00])
+  const importSection = encodeSection(
+    2,
+    [0x01].concat(encodeName("wasi_snapshot_preview1"), encodeName("proc_exit"), [0x00, 0x00]),
+  )
+  const funcSection = encodeSection(3, [0x01, 0x01])
+  const memorySection = encodeSection(5, [0x01, 0x00, 0x01])
+  const exportSection = encodeSection(
+    7,
+    [0x02].concat(encodeName("memory"), [0x02, 0x00], encodeName("_start"), [0x00, 0x01]),
+  )
+  const codeSection = encodeSection(10, [0x01, 0x06, 0x00, 0x41, exitCode, 0x10, 0x00, 0x0b])
+  return new Uint8Array(
+    WASI_HEADER.concat(
+      typeSection,
+      importSection,
+      funcSection,
+      memorySection,
+      exportSection,
+      codeSection,
+    ),
+  )
+}
+
+function sha256Hex(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
+function createMemoryRuntime() {
+  return createRuntime({
+    workers: {
+      fs: runtimeWorkerUrl(RUNTIME_WORKER.FS),
+      preview1: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      notification: runtimeWorkerUrl(RUNTIME_WORKER.NOTIFICATION),
+      processOwner: runtimeWorkerUrl(RUNTIME_WORKER.PROCESS_OWNER),
+    },
+    filesystem: { storage: "memory" },
+    observeOperations: true,
+  })
+}
+
+const HELPER_EXIT_CODE: Readonly<Record<string, number>> = {
+  [FixtureName.CLEAN]: GIT_CLEAN_EXIT_CODE,
+  [FixtureName.MASK]: GIT_MASK_EXIT_CODE,
+  [FixtureName.SHELL]: GIT_SYNTHETIC_SH_EXIT_CODE,
+  [FixtureName.HOOK]: GIT_HOOK_EXIT_CODE,
+}
+
+function buildTestFixtures(): {
+  readonly assets: ReadonlyMap<string, Uint8Array>
+  readonly sharedShellFamily: BrowserFamilyDescriptor
+  readonly gitFamily: BrowserFamilyDescriptor
+  readonly grepFamily: BrowserFamilyDescriptor
+} {
+  const assets = new Map<string, Uint8Array>()
+  const register = (url: string, exitCode: number) => {
+    const bytes = buildExitGuestWasm(exitCode)
+    assets.set(url, bytes)
+    return { url, bytes: bytes.byteLength, sha256: sha256Hex(bytes) }
+  }
+
+  const sharedSh = register("/dist/awk/shared-sh.wasm", SHARED_SH_EXIT_CODE)
+  const gitBin = register("/dist/git-wasi/git.wasm", GIT_MAIN_EXIT_CODE)
+  const grepBin = register("/dist/grep/grep.wasm", GREP_EXIT_CODE)
+  const gitHelpers: BrowserHelper[] = browserHelpers(FAMILY.GIT_WASI).map((helper) => {
+    const exitCode = HELPER_EXIT_CODE[helper.id]
+    assert.ok(exitCode !== undefined, `Missing exit code for helper ${helper.id}`)
+    const registered = register(`/${helper.evidence}`, exitCode)
+    return {
+      id: helper.id,
+      path: helper.path,
+      aliases: helper.aliases,
+      url: registered.url,
+      bytes: registered.bytes,
+      sha256: registered.sha256,
+    }
+  })
+
+  return {
+    assets,
+    sharedShellFamily: {
+      family: FAMILY.AWK,
+      programs: [
+        {
+          id: "shared-sh",
+          path: "/usr/bin/sh",
+          aliases: ["/bin/sh"],
+          ...sharedSh,
+        },
+      ],
+      helpers: [],
+    },
+    gitFamily: {
+      family: FAMILY.GIT_WASI,
+      programs: [
+        {
+          id: "git",
+          path: "/usr/bin/git",
+          aliases: ["/bin/git"],
+          ...gitBin,
+        },
+      ],
+      helpers: gitHelpers,
+    },
+    grepFamily: {
+      family: FAMILY.GREP,
+      programs: [
+        {
+          id: "grep",
+          path: "/usr/bin/grep",
+          aliases: [],
+          ...grepBin,
+        },
+      ],
+      helpers: [],
+    },
+  }
+}
+
+async function expectCommandExitCode(
+  session: Parameters<FamilyAcceptanceCase["run"]>[0],
+  executable: string,
+  expectedCode: number,
+): Promise<void> {
+  const result = await session.exec({
+    ...commandRequest([executable]),
+    executable,
+  })
+  expect(result.exit.kind).toBe("exited")
+  if (result.exit.kind === "exited") {
+    expect(result.exit.code).toBe(expectedCode)
+  }
+}
+
+describe("family browser scope isolation for git-wasi synthetic /bin/sh helper", () => {
+  test("partitions families with synthetic helpers into isolated scopes", () => {
+    const { sharedShellFamily, gitFamily, grepFamily } = buildTestFixtures()
+    const plan = partitionBrowserFamilies([sharedShellFamily, gitFamily, grepFamily])
+    expect(plan.shared.map((entry) => entry.family)).toEqual([FAMILY.AWK, FAMILY.GREP])
+    expect(plan.isolated.map((entry) => entry.family)).toEqual([FAMILY.GIT_WASI])
+
+    const gitOnly = partitionBrowserFamilies([gitFamily])
+    expect(gitOnly.shared).toEqual([])
+    expect(gitOnly.isolated.map((entry) => entry.family)).toEqual([FAMILY.GIT_WASI])
+  })
+
+  test("isolates all four git-wasi cases from a shared-VFS /bin/sh program while preserving case order and helper fetches", async () => {
+    const { assets, sharedShellFamily, gitFamily, grepFamily } = buildTestFixtures()
+
+    // Baseline proof: installing both /bin/sh owners into one shared runtime collides.
+    const collidingRuntime = createMemoryRuntime()
+    try {
+      const shBytes = assets.get("/dist/awk/shared-sh.wasm")!
+      const gitShHelper = gitFamily.helpers.find((entry) => entry.path === "/bin/sh")!
+      const gitShBytes = assets.get(gitShHelper.url)!
+      await assert.rejects(
+        installPrograms(collidingRuntime, [
+          defineProgramPackage({
+            name: "shared-sh",
+            programs: [{ path: "/usr/bin/sh", aliases: ["/bin/sh"], source: async () => shBytes }],
+          }),
+          defineProgramPackage({
+            name: "git-wasi-fixtures",
+            programs: [{ path: "/bin/sh", aliases: [], source: async () => gitShBytes }],
+          }),
+        ]),
+        /\/bin\/sh/,
+      )
+    } finally {
+      await collidingRuntime.dispose()
+    }
+
+    const realGitCaseNames = acceptanceCasesForFamilies([FAMILY.GIT_WASI]).map(
+      (entry) => entry.name,
+    )
+    expect(realGitCaseNames).toHaveLength(4)
+
+    const observedAssetPaths: string[] = []
+    const runtimeIdsByCase = new Map<string, object>()
+    const gitCases: FamilyAcceptanceCase[] = [
+      {
+        name: realGitCaseNames[0]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          runtimeIdsByCase.set(realGitCaseNames[0]!, session.runtime)
+          await expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE)
+          expect(await session.filesystem.lookup("/usr/bin/grep")).toBeUndefined()
+        },
+      },
+      {
+        name: realGitCaseNames[1]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          runtimeIdsByCase.set(realGitCaseNames[1]!, session.runtime)
+          await expectCommandExitCode(session, "/usr/bin/clean-fixture", GIT_CLEAN_EXIT_CODE)
+          await expectCommandExitCode(session, "/usr/bin/mask-fixture", GIT_MASK_EXIT_CODE)
+        },
+      },
+      {
+        name: realGitCaseNames[2]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          runtimeIdsByCase.set(realGitCaseNames[2]!, session.runtime)
+          await expectCommandExitCode(session, "/bin/sh", GIT_SYNTHETIC_SH_EXIT_CODE)
+        },
+      },
+      {
+        name: realGitCaseNames[3]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          runtimeIdsByCase.set(realGitCaseNames[3]!, session.runtime)
+          await expectCommandExitCode(session, "/hooks/pre-commit", GIT_HOOK_EXIT_CODE)
+        },
+      },
+    ]
+
+    const sharedBeforeCase: FamilyAcceptanceCase = {
+      name: "shared /bin/sh runs before git-wasi without seeing git fixtures",
+      family: FAMILY.AWK,
+      run: async (session) => {
+        runtimeIdsByCase.set(sharedBeforeCase.name, session.runtime)
+        await expectCommandExitCode(session, "/bin/sh", SHARED_SH_EXIT_CODE)
+        expect(await session.filesystem.lookup("/usr/bin/clean-fixture")).toBeUndefined()
+        expect(await session.filesystem.lookup("/usr/bin/mask-fixture")).toBeUndefined()
+        expect(await session.filesystem.lookup("/hooks/pre-commit")).toBeUndefined()
+      },
+    }
+    const sharedAfterCase: FamilyAcceptanceCase = {
+      name: "shared grep runs after git-wasi in the shared runtime",
+      family: FAMILY.GREP,
+      run: async (session) => {
+        runtimeIdsByCase.set(sharedAfterCase.name, session.runtime)
+        await expectCommandExitCode(session, "/usr/bin/grep", GREP_EXIT_CODE)
+      },
+    }
+
+    const cases: FamilyAcceptanceCase[] = [sharedBeforeCase]
+      .concat(gitCases)
+      .concat([sharedAfterCase])
+    const manifest: BrowserQualificationManifest = {
+      families: [sharedShellFamily, gitFamily, grepFamily],
+    }
+
+    const result = await executeBrowserQualificationManifest({
+      manifest,
+      cases,
+      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      createRuntime: createMemoryRuntime,
+      observedAssetPaths,
+      fetchWasm: async (program) => {
+        observedAssetPaths.push(program.url)
+        const bytes = assets.get(program.url)
+        assert.ok(bytes, `Unexpected asset fetch ${program.url}`)
+        return bytes
+      },
+    })
+
+    // Exact ordered case results are preserved even though git-wasi ran in an isolated runtime.
+    expect(result.completed).toEqual(cases.map((entry) => entry.name))
+    expect(result.runtimeCount).toBe(2)
+    expect(result.disposed).toBe(true)
+
+    // Shared cases share one runtime; all 4 git-wasi cases share one distinct isolated runtime.
+    const sharedRuntime = runtimeIdsByCase.get(sharedBeforeCase.name)
+    const gitRuntime = runtimeIdsByCase.get(realGitCaseNames[0]!)
+    expect(sharedRuntime).toBeDefined()
+    expect(gitRuntime).toBeDefined()
+    expect(sharedRuntime).not.toBe(gitRuntime)
+    expect(runtimeIdsByCase.get(sharedAfterCase.name)).toBe(sharedRuntime)
+    for (const gitCaseName of realGitCaseNames) {
+      expect(runtimeIdsByCase.get(gitCaseName)).toBe(gitRuntime)
+    }
+
+    // All four git-wasi helper fetches are recorded and pass assertBrowserHelperFetches.
+    assertBrowserHelperFetches([FAMILY.AWK, FAMILY.GIT_WASI, FAMILY.GREP], observedAssetPaths)
+    expect(result.fetchedPrograms).toEqual(["shared-sh", "grep", "git"])
+  }, 30_000)
+
+  test("single-family git-wasi runs in one isolated runtime with all four cases and helpers", async () => {
+    const { assets, gitFamily } = buildTestFixtures()
+    const realGitCaseNames = acceptanceCasesForFamilies([FAMILY.GIT_WASI]).map(
+      (entry) => entry.name,
+    )
+    const observedAssetPaths: string[] = []
+    const gitCases: FamilyAcceptanceCase[] = [
+      {
+        name: realGitCaseNames[0]!,
+        family: FAMILY.GIT_WASI,
+        run: (session) => expectCommandExitCode(session, "/usr/bin/git", GIT_MAIN_EXIT_CODE),
+      },
+      {
+        name: realGitCaseNames[1]!,
+        family: FAMILY.GIT_WASI,
+        run: async (session) => {
+          await expectCommandExitCode(session, "/usr/bin/clean-fixture", GIT_CLEAN_EXIT_CODE)
+          await expectCommandExitCode(session, "/usr/bin/mask-fixture", GIT_MASK_EXIT_CODE)
+        },
+      },
+      {
+        name: realGitCaseNames[2]!,
+        family: FAMILY.GIT_WASI,
+        run: (session) => expectCommandExitCode(session, "/bin/sh", GIT_SYNTHETIC_SH_EXIT_CODE),
+      },
+      {
+        name: realGitCaseNames[3]!,
+        family: FAMILY.GIT_WASI,
+        run: (session) => expectCommandExitCode(session, "/hooks/pre-commit", GIT_HOOK_EXIT_CODE),
+      },
+    ]
+
+    const result = await executeBrowserQualificationManifest({
+      manifest: { families: [gitFamily] },
+      cases: gitCases,
+      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      createRuntime: createMemoryRuntime,
+      observedAssetPaths,
+      fetchWasm: async (program) => {
+        observedAssetPaths.push(program.url)
+        const bytes = assets.get(program.url)
+        assert.ok(bytes, `Unexpected asset fetch ${program.url}`)
+        return bytes
+      },
+    })
+
+    expect(result.completed).toEqual(realGitCaseNames)
+    expect(result.runtimeCount).toBe(1)
+    expect(result.disposed).toBe(true)
+    assertBrowserHelperFetches([FAMILY.GIT_WASI], observedAssetPaths)
+    expect(result.fetchedPrograms).toEqual(["git"])
+  }, 30_000)
+})

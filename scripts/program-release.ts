@@ -35,7 +35,6 @@ import {
   assertLowerHex40,
   assertLowerHex64,
   assertNonEmptyString,
-  assertPlainObject,
   assertPositiveSafeInt,
   parseStrictJson,
 } from "../tools/json-strict.ts"
@@ -86,6 +85,10 @@ import {
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import { SDK_LOCK_CONSTANTS, type WaffleSdkLock } from "../tools/sdk-lock.ts"
+import {
+  BROWSER_RECEIPT_SCHEMA,
+  verifyConsumerQualificationEntries,
+} from "./browser-qualification-receipt.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
@@ -101,7 +104,6 @@ import {
 } from "./program-release-preflight.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
-const BROWSER_RECEIPT_SCHEMA = "waffle-browser-qualification/1" as const
 
 export type ReleaseOperation = (typeof RELEASE_OPERATIONS)[keyof typeof RELEASE_OPERATIONS]
 
@@ -226,37 +228,6 @@ function resolveBrowserReceiptPath(browsersDir: string, engine: BrowserEngine): 
   throw new Error(`Missing browser qualification receipt for ${engine} under ${browsersDir}`)
 }
 
-function verifyConsumerQualificationRecord(raw: unknown, engine: BrowserEngine): void {
-  const record = assertPlainObject(raw, `browser(${engine}).consumerQualification`, ["raw", "gzip"])
-  for (const transport of ["raw", "gzip"] as const) {
-    const entry = assertPlainObject(
-      record[transport],
-      `browser(${engine}).consumerQualification.${transport}`,
-      [
-        "transport",
-        "fetchedUrls",
-        "failureRejected",
-        "failureMessage",
-        "httpErrorRejectedAsIntegrity",
-        "httpErrorMessage",
-        "disposed",
-      ],
-    )
-    assert.equal(entry.transport, transport, `browser(${engine}) consumer transport mismatch`)
-    assert.equal(
-      entry.failureRejected,
-      true,
-      `browser(${engine}) ${transport} corrupt probe failed`,
-    )
-    assert.equal(
-      entry.httpErrorRejectedAsIntegrity,
-      false,
-      `browser(${engine}) ${transport} accepted HTTP error as integrity failure`,
-    )
-    assert.equal(entry.disposed, true, `browser(${engine}) ${transport} did not dispose cleanly`)
-  }
-}
-
 function verifyBrowserReceiptForEngine(
   browsersDir: string,
   engine: BrowserEngine,
@@ -285,7 +256,7 @@ function verifyBrowserReceiptForEngine(
     expectedCases,
     `browser(${engine}) completedCases disagree with selected family acceptance suite`,
   )
-  verifyConsumerQualificationRecord(raw.consumerQualification, engine)
+  verifyConsumerQualificationEntries(raw.consumerQualification, engine, families)
   assert.ok(Array.isArray(raw.families), `browser(${engine}) missing families array`)
   assert.equal(
     raw.families.length,

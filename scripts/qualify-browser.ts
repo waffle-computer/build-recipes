@@ -18,12 +18,19 @@ import {
 } from "../tools/json-strict.ts"
 import {
   CANONICAL_FAMILIES,
-  FAMILY,
   RELEASE_SCHEMA_VERSION,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../tools/sdk-lock.ts"
+import {
+  BROWSER_RECEIPT_SCHEMA,
+  CONSUMER_PROBE_BY_FAMILY,
+  requiredConsumerProbeFamilies,
+  verifyConsumerQualificationEntries,
+  type ConsumerTransportReceipt,
+  type FamilyConsumerQualificationReceipt,
+} from "./browser-qualification-receipt.ts"
 import {
   DOWNLOAD_RECEIPT_FILENAME,
   DOWNLOAD_RECEIPT_SCHEMA,
@@ -32,9 +39,10 @@ import {
 } from "./download-family-bundles.ts"
 import {
   CONSUMER_TRANSPORT,
-  qualifyConsumer,
+  qualifyConsumers,
   type ConsumerCommandSpec,
   type ConsumerQualificationResult,
+  type ConsumerQualificationRun,
 } from "./program-registry-consumer.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
@@ -160,118 +168,6 @@ function readAndVerifyDownloadReceipt(
   return byFamily as ReadonlyMap<CanonicalFamily, DownloadedFamilyArtifactRecord>
 }
 
-const CONSUMER_PROBE_BY_FAMILY: Readonly<Record<CanonicalFamily, ConsumerCommandSpec>> = {
-  [FAMILY.AWK]: {
-    family: FAMILY.AWK,
-    programId: "awk",
-    path: "/usr/bin/awk",
-    argv: ['BEGIN { print "consumer-ok" }'],
-    expectedStatus: 0,
-    expectedStdout: "consumer-ok\n",
-  },
-  [FAMILY.COREUTILS]: {
-    family: FAMILY.COREUTILS,
-    programId: "echo",
-    path: "/usr/bin/echo",
-    argv: ["consumer-ok"],
-    expectedStatus: 0,
-    expectedStdout: "consumer-ok\n",
-  },
-  [FAMILY.DIFFUTILS]: {
-    family: FAMILY.DIFFUTILS,
-    programId: "diff",
-    path: "/usr/bin/diff",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdoutContains: "diff",
-  },
-  [FAMILY.FINDUTILS]: {
-    family: FAMILY.FINDUTILS,
-    programId: "find",
-    path: "/usr/bin/find",
-    argv: ["/", "-maxdepth", "0"],
-    expectedStatus: 0,
-    expectedStdout: "/\n",
-  },
-  [FAMILY.GIT_WASI]: {
-    family: FAMILY.GIT_WASI,
-    programId: "git",
-    path: "/usr/bin/git",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdoutContains: "git version",
-  },
-  [FAMILY.GREP]: {
-    family: FAMILY.GREP,
-    programId: "grep",
-    path: "/usr/bin/grep",
-    argv: ["-V"],
-    expectedStatus: 0,
-    expectedStdoutContains: "grep",
-  },
-  [FAMILY.JQ]: {
-    family: FAMILY.JQ,
-    programId: "jq",
-    path: "/usr/bin/jq",
-    argv: ["-n", '"consumer-ok"'],
-    expectedStatus: 0,
-    expectedStdout: '"consumer-ok"\n',
-  },
-  [FAMILY.PYTHON]: {
-    family: FAMILY.PYTHON,
-    programId: "python",
-    path: "/usr/bin/python",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdout: "Python 3.15.2\n",
-  },
-  [FAMILY.RIPGREP]: {
-    family: FAMILY.RIPGREP,
-    programId: "rg",
-    path: "/usr/bin/rg",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdoutContains: "ripgrep",
-  },
-  [FAMILY.SED]: {
-    family: FAMILY.SED,
-    programId: "sed",
-    path: "/usr/bin/sed",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdoutContains: "sed",
-  },
-  [FAMILY.TAR]: {
-    family: FAMILY.TAR,
-    programId: "tar",
-    path: "/usr/bin/tar",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdoutContains: "bsdtar",
-  },
-}
-
-const DETERMINISTIC_CONSUMER_FAMILIES: readonly CanonicalFamily[] = [
-  FAMILY.AWK,
-  FAMILY.COREUTILS,
-  FAMILY.JQ,
-  FAMILY.FINDUTILS,
-  FAMILY.PYTHON,
-]
-
-function selectConsumerBundle(bundles: readonly VerifiedFamilyBundle[]): {
-  readonly bundle: VerifiedFamilyBundle
-  readonly command: ConsumerCommandSpec
-} {
-  for (const preferred of DETERMINISTIC_CONSUMER_FAMILIES) {
-    const found = bundles.find((entry) => entry.manifest.family === preferred)
-    if (found) return { bundle: found, command: CONSUMER_PROBE_BY_FAMILY[preferred] }
-  }
-  const fallback = bundles[0]
-  assert.ok(fallback, "At least one verified bundle is required for consumer qualification")
-  return { bundle: fallback, command: CONSUMER_PROBE_BY_FAMILY[fallback.manifest.family] }
-}
-
 function flipLastByte(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   assert.ok(bytes.byteLength > 0, "Cannot corrupt an empty payload")
   const mutated = new Uint8Array(bytes.byteLength)
@@ -280,28 +176,124 @@ function flipLastByte(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   return mutated
 }
 
-async function runViteConsumerQualification(
-  engine: FamilyBrowser,
-  bundles: readonly VerifiedFamilyBundle[],
-  lock: WaffleSdkLock,
-): Promise<{
-  readonly raw: ConsumerQualificationResult
-  readonly gzip: ConsumerQualificationResult
-}> {
-  const { bundle, command } = selectConsumerBundle(bundles)
+interface ConsumerServedAsset {
+  readonly bytes: Uint8Array<ArrayBuffer>
+  readonly contentType: string
+}
+
+interface PreparedConsumerProbe {
+  readonly family: CanonicalFamily
+  readonly command: ConsumerCommandSpec
+  readonly corruptRawPath: string
+  readonly corruptGzipPath: string
+  readonly catalogFamily: {
+    readonly name: CanonicalFamily
+    readonly programs: readonly Record<string, unknown>[]
+    readonly artifacts: readonly Record<string, unknown>[]
+  }
+}
+
+function toArrayBufferView(bytes: Buffer): Uint8Array<ArrayBuffer> {
+  const copy = new Uint8Array(new ArrayBuffer(bytes.byteLength))
+  copy.set(bytes)
+  return copy
+}
+
+function prepareConsumerProbeTarget(
+  bundle: VerifiedFamilyBundle,
+  command: ConsumerCommandSpec,
+  assetRoutes: Map<string, ConsumerServedAsset>,
+): PreparedConsumerProbe {
+  const family = bundle.manifest.family
   const program = bundle.manifest.programs.find((entry) => entry.id === command.programId)
-  assert.ok(program, `Bundle ${bundle.manifest.family} missing program ${command.programId}`)
-  const wasmBytes = readFileSync(join(bundle.publicDir, program.wasm))
-  const gzipBytes = readFileSync(join(bundle.publicDir, program.gzip))
+  assert.ok(program, `Bundle ${family} missing program ${command.programId}`)
+  const wasmBytes = toArrayBufferView(readFileSync(join(bundle.publicDir, program.wasm)))
+  const gzipBytes = toArrayBufferView(readFileSync(join(bundle.publicDir, program.gzip)))
   const corruptRawBytes = flipLastByte(wasmBytes)
   const corruptGzipBytes = flipLastByte(gzipBytes)
   const wasmSha = createHash("sha256").update(wasmBytes).digest("hex")
   const gzipSha = createHash("sha256").update(gzipBytes).digest("hex")
+
+  const rawPath = `/assets/${program.wasm}`
+  const gzipPath = `/assets/${program.gzip}`
+  const corruptRawPath = `/assets/corrupt/${family}/${program.wasm}`
+  const corruptGzipPath = `/assets/corrupt/${family}/${program.gzip}`
+  assetRoutes.set(rawPath, { bytes: wasmBytes, contentType: "application/wasm" })
+  assetRoutes.set(gzipPath, { bytes: gzipBytes, contentType: "application/gzip" })
+  assetRoutes.set(corruptRawPath, { bytes: corruptRawBytes, contentType: "application/wasm" })
+  assetRoutes.set(corruptGzipPath, { bytes: corruptGzipBytes, contentType: "application/gzip" })
+
+  return {
+    family,
+    command,
+    corruptRawPath,
+    corruptGzipPath,
+    catalogFamily: {
+      name: family,
+      programs: [
+        {
+          id: program.id,
+          path: program.path,
+          aliases: program.aliases,
+          ...(program.argv0 ? { argv0: program.argv0 } : {}),
+          wasm: program.wasm,
+          gzip: program.gzip,
+          prepared: program.prepared,
+        },
+      ],
+      artifacts: [
+        {
+          filename: program.wasm,
+          sha256: wasmSha,
+          bytes: wasmBytes.byteLength,
+          mediaType: "application/wasm",
+        },
+        {
+          filename: program.gzip,
+          sha256: gzipSha,
+          bytes: gzipBytes.byteLength,
+          mediaType: "application/gzip",
+        },
+      ],
+    },
+  }
+}
+
+function toTransportReceipt(result: ConsumerQualificationResult): ConsumerTransportReceipt {
+  return {
+    transport: result.transport,
+    fetchedUrls: result.fetchedUrls,
+    failureRejected: result.failureRejected,
+    failureMessage: result.failureMessage,
+    httpErrorRejectedAsIntegrity: result.httpErrorRejectedAsIntegrity,
+    httpErrorMessage: result.httpErrorMessage,
+    disposed: result.disposed,
+  }
+}
+
+async function runViteConsumerQualification(
+  engine: FamilyBrowser,
+  bundles: readonly VerifiedFamilyBundle[],
+  lock: WaffleSdkLock,
+): Promise<readonly FamilyConsumerQualificationReceipt[]> {
+  const byFamily = new Map(bundles.map((bundle) => [bundle.manifest.family, bundle]))
+  const probeFamilies = requiredConsumerProbeFamilies(
+    bundles.map((bundle) => bundle.manifest.family),
+  )
+  assert.ok(probeFamilies.length > 0, "At least one family must define a consumer probe")
+  const assetRoutes = new Map<string, ConsumerServedAsset>()
+  const targets = probeFamilies.map((family) => {
+    const bundle = byFamily.get(family)
+    assert.ok(bundle, `Missing verified bundle for consumer probe family ${family}`)
+    return prepareConsumerProbeTarget(bundle, CONSUMER_PROBE_BY_FAMILY[family], assetRoutes)
+  })
+  const firstBundle = bundles[0]
+  assert.ok(firstBundle, "At least one verified bundle is required for consumer qualification")
+
   const cors = {
     "Access-Control-Allow-Origin": "*",
     "Cross-Origin-Resource-Policy": "cross-origin",
   }
-
   let catalogBytes = Buffer.alloc(0)
   const server = Bun.serve({
     port: 0,
@@ -313,20 +305,10 @@ async function runViteConsumerQualification(
           headers: { ...cors, "Content-Type": "application/json" },
         })
       }
-      if (pathname === `/assets/${program.wasm}`) {
-        return new Response(wasmBytes, { headers: { ...cors, "Content-Type": "application/wasm" } })
-      }
-      if (pathname === `/assets/${program.gzip}`) {
-        return new Response(gzipBytes, { headers: { ...cors, "Content-Type": "application/gzip" } })
-      }
-      if (pathname === "/assets/corrupt-raw.wasm") {
-        return new Response(corruptRawBytes, {
-          headers: { ...cors, "Content-Type": "application/wasm" },
-        })
-      }
-      if (pathname === "/assets/corrupt-gzip.wasm.gz") {
-        return new Response(corruptGzipBytes, {
-          headers: { ...cors, "Content-Type": "application/gzip" },
+      const served = assetRoutes.get(pathname)
+      if (served) {
+        return new Response(served.bytes, {
+          headers: { ...cors, "Content-Type": served.contentType },
         })
       }
       return new Response("Not Found", { status: 404, headers: cors })
@@ -339,7 +321,7 @@ async function runViteConsumerQualification(
       schema: RELEASE_SCHEMA_VERSION,
       tag: "programs-v0.0.0-qualify",
       publishedAt: new Date().toISOString(),
-      sourceCommit: bundle.manifest.sourceCommit,
+      sourceCommit: firstBundle.manifest.sourceCommit,
       assetBase: `${origin}/assets/`,
       runtime: {
         package: "@waffle-os/runtime",
@@ -347,58 +329,42 @@ async function runViteConsumerQualification(
         commit: lock.runtime.kernelCommit,
         hostInterface: lock.runtime.waffleHostInterface,
       },
-      families: [
-        {
-          name: bundle.manifest.family,
-          programs: [
-            {
-              id: program.id,
-              path: program.path,
-              aliases: program.aliases,
-              ...(program.argv0 ? { argv0: program.argv0 } : {}),
-              wasm: program.wasm,
-              gzip: program.gzip,
-              prepared: program.prepared,
-            },
-          ],
-          artifacts: [
-            {
-              filename: program.wasm,
-              sha256: wasmSha,
-              bytes: wasmBytes.byteLength,
-              mediaType: "application/wasm",
-            },
-            {
-              filename: program.gzip,
-              sha256: gzipSha,
-              bytes: gzipBytes.byteLength,
-              mediaType: "application/gzip",
-            },
-          ],
-        },
-      ],
+      families: targets.map((target) => target.catalogFamily),
     }
     catalogBytes = Buffer.from(JSON.stringify(catalog))
     const catalogSha256 = createHash("sha256").update(catalogBytes).digest("hex")
-    const raw = await qualifyConsumer({
-      engine,
-      catalogUrl: `${origin}/catalog.json`,
-      catalogSha256,
-      transport: CONSUMER_TRANSPORT.RAW,
-      command,
-      failureUrl: `${origin}/assets/corrupt-raw.wasm`,
-      httpErrorUrl: `${origin}/assets/http-error-404.wasm`,
-    })
-    const gzip = await qualifyConsumer({
-      engine,
-      catalogUrl: `${origin}/catalog.json`,
-      catalogSha256,
-      transport: CONSUMER_TRANSPORT.GZIP,
-      command,
-      failureUrl: `${origin}/assets/corrupt-gzip.wasm.gz`,
-      httpErrorUrl: `${origin}/assets/http-error-404.wasm.gz`,
-    })
-    return { raw, gzip }
+    const catalogUrl = `${origin}/catalog.json`
+
+    const runs: ConsumerQualificationRun[] = []
+    for (const target of targets) {
+      runs.push(
+        {
+          catalogUrl,
+          catalogSha256,
+          transport: CONSUMER_TRANSPORT.RAW,
+          command: target.command,
+          failureUrl: `${origin}${target.corruptRawPath}`,
+          httpErrorUrl: `${origin}/assets/http-error-404-${target.family}.wasm`,
+        },
+        {
+          catalogUrl,
+          catalogSha256,
+          transport: CONSUMER_TRANSPORT.GZIP,
+          command: target.command,
+          failureUrl: `${origin}${target.corruptGzipPath}`,
+          httpErrorUrl: `${origin}/assets/http-error-404-${target.family}.wasm.gz`,
+        },
+      )
+    }
+
+    const results = await qualifyConsumers({ engine, runs })
+    const receipts: FamilyConsumerQualificationReceipt[] = targets.map((target, index) => ({
+      family: target.family,
+      programId: target.command.programId,
+      raw: toTransportReceipt(results[index * 2]!),
+      gzip: toTransportReceipt(results[index * 2 + 1]!),
+    }))
+    return verifyConsumerQualificationEntries(receipts, engine, probeFamilies)
   } finally {
     await server.stop(true)
   }
@@ -445,7 +411,7 @@ async function main(): Promise<void> {
   assertBrowserHelperFetches(args.families, result.pageResult.observedAssetFetches)
   const consumerQualification = await runViteConsumerQualification(args.engine, bundles, lock)
   const receipt = {
-    schema: "waffle-browser-qualification/1",
+    schema: BROWSER_RECEIPT_SCHEMA,
     engine: result.engine,
     version: result.version,
     playwright: result.playwright,
@@ -477,26 +443,7 @@ async function main(): Promise<void> {
     fetchedPrograms: result.pageResult.fetchedPrograms,
     observedAssetFetches: result.pageResult.observedAssetFetches,
     workers: result.workers,
-    consumerQualification: {
-      raw: {
-        transport: consumerQualification.raw.transport,
-        fetchedUrls: consumerQualification.raw.fetchedUrls,
-        failureRejected: consumerQualification.raw.failureRejected,
-        failureMessage: consumerQualification.raw.failureMessage,
-        httpErrorRejectedAsIntegrity: consumerQualification.raw.httpErrorRejectedAsIntegrity,
-        httpErrorMessage: consumerQualification.raw.httpErrorMessage,
-        disposed: consumerQualification.raw.disposed,
-      },
-      gzip: {
-        transport: consumerQualification.gzip.transport,
-        fetchedUrls: consumerQualification.gzip.fetchedUrls,
-        failureRejected: consumerQualification.gzip.failureRejected,
-        failureMessage: consumerQualification.gzip.failureMessage,
-        httpErrorRejectedAsIntegrity: consumerQualification.gzip.httpErrorRejectedAsIntegrity,
-        httpErrorMessage: consumerQualification.gzip.httpErrorMessage,
-        disposed: consumerQualification.gzip.disposed,
-      },
-    },
+    consumerQualification,
   }
   const serialized = `${JSON.stringify(receipt, null, 2)}\n`
   if (args.outputPath) {
