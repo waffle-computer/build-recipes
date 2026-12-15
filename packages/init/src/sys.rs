@@ -44,7 +44,9 @@ pub const SIGTTIN: i32 = 21;
 pub const SIGTTOU: i32 = 22;
 
 pub const SIG_DFL: usize = 0;
-pub const SIG_IGN: usize = 1;
+// Waffle wasi-libc `<signal.h>` defines `SIG_IGN` as `((void (*)(int))-2)`
+// because table slot 1 can hold a real handler.
+pub const SIG_IGN: usize = usize::MAX - 1;
 pub const SIG_SETMASK: i32 = 2;
 pub const SA_RESTART: i32 = 0x1000_0000;
 
@@ -61,6 +63,7 @@ pub const ECHILD: i32 = 12;
 pub const ECONNREFUSED: i32 = 14;
 pub const EINTR: i32 = 27;
 pub const ENOENT: i32 = 44;
+pub const ENXIO: i32 = 60;
 pub const ESRCH: i32 = 71;
 
 const UNIX_PATH_MAX: usize = 108;
@@ -113,6 +116,7 @@ const _: () = assert!(size_of::<SigSet>() == 128);
 const _: () = assert!(size_of::<SigAction>() == 140);
 const _: () = assert!(size_of::<SockAddrUn>() == 110);
 const _: () = assert!(size_of::<TimeVal>() == 16);
+const _: () = assert!(SIG_IGN == -2isize as usize);
 
 unsafe extern "C" {
     fn __errno_location() -> *mut c_int;
@@ -176,19 +180,24 @@ pub fn set_nonblock(fd: i32) -> Result<(), i32> {
     Ok(())
 }
 
-pub fn make_cloexec_pipe() -> Result<(i32, i32), i32> {
+pub fn make_cloexec_blocking_pipe() -> Result<(i32, i32), i32> {
     let mut fds = [-1i32; 2];
     if unsafe { pipe2(fds.as_mut_ptr(), O_CLOEXEC) } < 0 {
         return Err(last_errno());
     }
-    if let Err(err) = set_nonblock(fds[0]).and_then(|()| set_nonblock(fds[1])) {
+    Ok((fds[0], fds[1]))
+}
+
+pub fn make_cloexec_pipe() -> Result<(i32, i32), i32> {
+    let (rd, wr) = make_cloexec_blocking_pipe()?;
+    if let Err(err) = set_nonblock(rd).and_then(|()| set_nonblock(wr)) {
         unsafe {
-            close(fds[0]);
-            close(fds[1]);
+            close(rd);
+            close(wr);
         }
         return Err(err);
     }
-    Ok((fds[0], fds[1]))
+    Ok((rd, wr))
 }
 
 pub fn install_signal_handler(sig: i32, handler: usize, flags: i32) -> Result<(), i32> {

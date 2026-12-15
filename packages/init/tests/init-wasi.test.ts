@@ -480,6 +480,13 @@ async function startMockLifecycleHost(runtime: Runtime, consoleGeneration: numbe
       if (lifecycleClient === undefined) throw new Error("Missing lifecycle client")
       await sendJson(lifecycleClient, payload)
     },
+    sendCommandAndClose: async (payload: Record<string, unknown>) => {
+      await registered
+      if (lifecycleClient === undefined) throw new Error("Missing lifecycle client")
+      const client = lifecycleClient
+      await sendJson(client, payload)
+      await callPort({ op: LOCAL_OP.CLOSE, client })
+    },
     waitForEvent,
     close: async () => {
       await listener.close()
@@ -499,6 +506,96 @@ async function waitForOrphanReaped(runtime: Runtime, orphanPid: string): Promise
       throw new Error(`Orphan PID ${orphanPid} was not reaped: ${orphanProc}`)
     }
     await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+async function runPrimaryCloseNoRespawnCase(
+  probe: { readonly bytes: Uint8Array; readonly receipt: PreparedReceipt },
+  closeBeforeHangup: boolean,
+): Promise<void> {
+  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  try {
+    await installPrograms(runtime, [
+      loadInitPackage(),
+      defineProgramPackage({
+        name: "probe",
+        programs: [
+          {
+            path: "/usr/bin/probe",
+            prepared: probe.receipt,
+            source: async () => probe.bytes,
+          },
+        ],
+      }),
+    ])
+    await runtime.filesystem.mkdirp("/etc")
+    await runtime.filesystem.mkdirp("/tmp")
+    await runtime.filesystem.writeFile(
+      "/etc/init.toml",
+      'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/probe"]\ncwd = "/tmp"\nrespawn = true\n',
+    )
+    const host = await startMockLifecycleHost(runtime, 1)
+    try {
+      const booted = await runtime.boot("/sbin/init")
+      const primaryOut = startConsoleCollector(booted.console.output)
+      await host.registered
+      await primaryOut.waitFor("PROBE pid=")
+      await host.waitForEvent(
+        (ev) => ev.event === "tty-started" && ev.tty === "/dev/console" && ev.generation === 1,
+      )
+
+      const secondTerm = booted.openTerminal({ cols: 80, rows: 24 })
+      const secondReady = await secondTerm.ready
+      const secondOut = startConsoleCollector(secondTerm.output)
+      await host.sendCommand({
+        event: "open-tty",
+        tty: secondReady.slavePath,
+        generation: secondReady.generation,
+      })
+      await host.waitForEvent(
+        (ev) =>
+          ev.event === "tty-started" &&
+          ev.tty === secondReady.slavePath &&
+          ev.generation === secondReady.generation,
+      )
+      await secondOut.waitFor("PROBE pid=")
+
+      if (closeBeforeHangup) {
+        await host.sendCommand({ event: "close-tty", tty: "/dev/console", generation: 1 })
+        await booted.console.closeAndDrain()
+        await host.waitForEvent(
+          (ev) => ev.event === "tty-exited" && ev.tty === "/dev/console" && ev.generation === 1,
+        )
+      } else {
+        await booted.console.closeAndDrain()
+        await host.waitForEvent(
+          (ev) => ev.event === "tty-exited" && ev.tty === "/dev/console" && ev.generation === 1,
+        )
+        await host.sendCommand({ event: "close-tty", tty: "/dev/console", generation: 1 })
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      const primaryStarts = host.events.filter(
+        (ev) => ev.event === "tty-started" && ev.tty === "/dev/console",
+      )
+      expect(primaryStarts).toHaveLength(1)
+
+      // Second window must stay alive and responsive.
+      await writeTerminal(secondTerm, "ping\n")
+      await secondOut.waitFor("PONG pid=")
+
+      await host.sendCommand({ event: "shutdown", mode: "poweroff", timeout_ms: 500 })
+      const outcome = await booted.result
+      await secondTerm.closeAndDrain()
+      expect(outcome).toEqual({
+        kind: BootOutcomeKind.POWER_ACTION,
+        action: PowerAction.PowerOff,
+      })
+    } finally {
+      await host.close()
+    }
+  } finally {
+    await runtime.dispose()
   }
 }
 
@@ -527,6 +624,173 @@ describe("init WASI PID 1 integration", () => {
 
       const syncRes = await runtime.run("/usr/bin/sync", [])
       expect(syncRes.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 0 })
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test("emits tty-failed (never tty-started) on unavailable extra PTY and missing executable", async () => {
+    const probe = await compileProbeGuest()
+
+    // Case A: unavailable / closed extra PTY must emit tty-failed and never run on primary console.
+    const runtimeA = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtimeA, [
+        loadInitPackage(),
+        defineProgramPackage({
+          name: "probe",
+          programs: [
+            {
+              path: "/usr/bin/probe",
+              prepared: probe.receipt,
+              source: async () => probe.bytes,
+            },
+          ],
+        }),
+      ])
+      await runtimeA.filesystem.mkdirp("/etc")
+      await runtimeA.filesystem.mkdirp("/tmp")
+      await runtimeA.filesystem.writeFile(
+        "/etc/init.toml",
+        'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/probe"]\ncwd = "/tmp"\nrespawn = false\n',
+      )
+      const host = await startMockLifecycleHost(runtimeA, 1)
+      try {
+        const booted = await runtimeA.boot("/sbin/init")
+        const consoleOut = startConsoleCollector(booted.console.output)
+        await host.registered
+        await consoleOut.waitFor("PROBE pid=")
+        await host.waitForEvent((ev) => ev.event === "tty-started" && ev.tty === "/dev/console")
+
+        const closedTerm = booted.openTerminal({ cols: 80, rows: 24 })
+        const closedReady = await closedTerm.ready
+        await closedTerm.closeAndDrain()
+
+        await host.sendCommand({
+          event: "open-tty",
+          tty: closedReady.slavePath,
+          generation: closedReady.generation,
+        })
+        const closedFailed = await host.waitForEvent(
+          (ev) =>
+            ev.event === "tty-failed" &&
+            ev.tty === closedReady.slavePath &&
+            ev.generation === closedReady.generation,
+        )
+        expect(closedFailed.error).toContain(`open(${closedReady.slavePath}) failed`)
+        expect(
+          host.events.some(
+            (ev) =>
+              ev.event === "tty-started" &&
+              ev.tty === closedReady.slavePath &&
+              ev.generation === closedReady.generation,
+          ),
+        ).toBe(false)
+
+        await host.sendCommand({ event: "open-tty", tty: "/dev/pts/999", generation: 999 })
+        const missingTtyFailed = await host.waitForEvent(
+          (ev) => ev.event === "tty-failed" && ev.tty === "/dev/pts/999" && ev.generation === 999,
+        )
+        expect(missingTtyFailed.error).toContain("open(/dev/pts/999) failed")
+
+        // Confirm only the single primary PROBE ran on /dev/console (no fallback bleed-through).
+        const probeHits = consoleOut.text().match(/PROBE pid=/g) ?? []
+        expect(probeHits).toHaveLength(1)
+
+        await host.sendCommand({ event: "shutdown", mode: "poweroff", timeout_ms: 500 })
+        const outcome = await booted.result
+        expect(outcome).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: PowerAction.PowerOff,
+        })
+      } finally {
+        await host.close()
+      }
+    } finally {
+      await runtimeA.dispose()
+    }
+
+    // Case B: missing executable must emit tty-failed, never tty-started or tty-exited.
+    const runtimeB = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtimeB, [loadInitPackage()])
+      await runtimeB.filesystem.mkdirp("/etc")
+      await runtimeB.filesystem.writeFile(
+        "/etc/init.toml",
+        'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/no-such-shell"]\ncwd = "/"\nrespawn = false\n',
+      )
+      const host = await startMockLifecycleHost(runtimeB, 1)
+      try {
+        const booted = await runtimeB.boot("/sbin/init")
+        await host.registered
+        const failed = await host.waitForEvent(
+          (ev) => ev.event === "tty-failed" && ev.tty === "/dev/console" && ev.generation === 1,
+        )
+        expect(failed.error).toContain("exec(/usr/bin/no-such-shell) failed")
+        expect(host.events.some((ev) => ev.event === "tty-started")).toBe(false)
+        expect(host.events.some((ev) => ev.event === "tty-exited")).toBe(false)
+
+        await host.sendCommand({ event: "shutdown", mode: "halt", timeout_ms: 500 })
+        const outcome = await booted.result
+        expect(outcome).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: PowerAction.Halt,
+        })
+      } finally {
+        await host.close()
+      }
+    } finally {
+      await runtimeB.dispose()
+    }
+  })
+
+  test("does not respawn an intentionally closed primary console in either close-tty/hangup order", async () => {
+    const probe = await compileProbeGuest()
+    await runPrimaryCloseNoRespawnCase(probe, true)
+    await runPrimaryCloseNoRespawnCase(probe, false)
+  })
+
+  test("dispatches a complete shutdown command received immediately before lifecycle EOF", async () => {
+    const probe = await compileProbeGuest()
+    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtime, [
+        loadInitPackage(),
+        defineProgramPackage({
+          name: "probe",
+          programs: [
+            {
+              path: "/usr/bin/probe",
+              prepared: probe.receipt,
+              source: async () => probe.bytes,
+            },
+          ],
+        }),
+      ])
+      await runtime.filesystem.mkdirp("/etc")
+      await runtime.filesystem.mkdirp("/tmp")
+      await runtime.filesystem.writeFile(
+        "/etc/init.toml",
+        'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/probe"]\ncwd = "/tmp"\nrespawn = false\n',
+      )
+      const host = await startMockLifecycleHost(runtime, 1)
+      try {
+        const booted = await runtime.boot("/sbin/init")
+        const consoleOut = startConsoleCollector(booted.console.output)
+        await host.registered
+        await consoleOut.waitFor("PROBE pid=")
+        await host.waitForEvent((ev) => ev.event === "tty-started" && ev.tty === "/dev/console")
+
+        await host.sendCommandAndClose({ event: "shutdown", mode: "halt", timeout_ms: 500 })
+        const outcome = await booted.result
+        await consoleOut.done
+        expect(outcome).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: PowerAction.Halt,
+        })
+      } finally {
+        await host.close()
+      }
     } finally {
       await runtime.dispose()
     }

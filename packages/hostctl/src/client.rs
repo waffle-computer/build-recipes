@@ -8,8 +8,9 @@ use crate::protocol::{
     HostFrame, MAX_HOSTCTL_FRAME_BYTES, encode_cancel, encode_request, parse_host_frame,
 };
 use crate::sys::{
-    self, EAGAIN, ECONNREFUSED, EINTR, ENOENT, FD_STDERR, FD_STDOUT, MSG_NOSIGNAL, POLLERR,
-    POLLHUP, POLLIN, POLLNVAL, PollFd, SHUT_WR, SIG_IGN, SIGINT, SIGPIPE, SIGTERM,
+    self, EAGAIN, EBADF, ECONNREFUSED, EINTR, ENOENT, EPIPE, FD_STDERR, FD_STDOUT, MSG_NOSIGNAL,
+    POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, PollFd, SHUT_WR, SIG_IGN, SIGINT, SIGPIPE,
+    SIGTERM,
 };
 
 const SIGNAL_EXIT_BASE: i32 = 128;
@@ -27,6 +28,13 @@ extern "C" fn cancel_trampoline(sig: i32) {
     }
 }
 
+enum WriteOutcome {
+    Ok,
+    BrokenPipe,
+    Cancelled(i32),
+    Err(i32),
+}
+
 pub fn invoke_host(cmd: &str, argv: &[String]) -> i32 {
     let cwd = std::env::current_dir()
         .map(|p| p.to_string_lossy().into_owned())
@@ -38,9 +46,12 @@ pub fn invoke_host(cmd: &str, argv: &[String]) -> i32 {
             return EXIT_ERR;
         }
     };
+    if let Err(err) = sys::install_signal_handler(SIGPIPE, SIG_IGN) {
+        write_stderr(&format!("{cmd}: sigaction(SIGPIPE) failed: errno={err}\n"));
+        return EXIT_ERR;
+    }
     let sock_path =
         std::env::var(ENV_HOST_SOCK).unwrap_or_else(|_| String::from(DEFAULT_HOST_SOCK_PATH));
-    let _ = sys::install_signal_handler(SIGPIPE, SIG_IGN);
     let fd = match sys::connect_unix(&sock_path) {
         Ok(fd) => fd,
         Err(err) if err == ENOENT || err == ECONNREFUSED => {
@@ -88,9 +99,20 @@ fn setup_cancel_pipe() -> Result<(i32, i32), i32> {
 }
 
 fn exchange_frames(cmd: &str, sock_fd: i32, pipe_rd: i32, request: &[u8]) -> i32 {
-    if let Err(err) = send_all_blocking(sock_fd, request) {
-        write_stderr(&format!("{cmd}: failed to send request: errno={err}\n"));
-        return EXIT_ERR;
+    match send_all_interruptible(sock_fd, request, pipe_rd) {
+        WriteOutcome::Ok => {}
+        WriteOutcome::Cancelled(sig) => {
+            send_cancel_and_shutdown(sock_fd);
+            return SIGNAL_EXIT_BASE + sig;
+        }
+        WriteOutcome::BrokenPipe => {
+            write_stderr(&format!("{cmd}: failed to send request: errno={EPIPE}\n"));
+            return EXIT_ERR;
+        }
+        WriteOutcome::Err(err) => {
+            write_stderr(&format!("{cmd}: failed to send request: errno={err}\n"));
+            return EXIT_ERR;
+        }
     }
     if let Err(err) = sys::set_nonblock(sock_fd) {
         write_stderr(&format!("{cmd}: fcntl(O_NONBLOCK) failed: errno={err}\n"));
@@ -98,6 +120,10 @@ fn exchange_frames(cmd: &str, sock_fd: i32, pipe_rd: i32, request: &[u8]) -> i32
     }
     let mut in_buf = Vec::with_capacity(1024);
     loop {
+        if let Some(sig) = read_cancel_signal(pipe_rd) {
+            send_cancel_and_shutdown(sock_fd);
+            return SIGNAL_EXIT_BASE + sig;
+        }
         let mut pfds = [
             PollFd {
                 fd: pipe_rd,
@@ -122,7 +148,7 @@ fn exchange_frames(cmd: &str, sock_fd: i32, pipe_rd: i32, request: &[u8]) -> i32
         if (pfds[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) == 0 {
             continue;
         }
-        if let Some(code) = drain_host_socket(cmd, sock_fd, &mut in_buf) {
+        if let Some(code) = drain_host_socket(cmd, sock_fd, pipe_rd, &mut in_buf) {
             return code;
         }
     }
@@ -147,23 +173,32 @@ fn send_cancel_and_shutdown(sock_fd: i32) {
     }
 }
 
-fn drain_host_socket(cmd: &str, sock_fd: i32, in_buf: &mut Vec<u8>) -> Option<i32> {
+fn drain_host_socket(
+    cmd: &str,
+    sock_fd: i32,
+    pipe_rd: i32,
+    in_buf: &mut Vec<u8>,
+) -> Option<i32> {
     let mut chunk = [0u8; 4096];
     loop {
+        if let Some(sig) = read_cancel_signal(pipe_rd) {
+            send_cancel_and_shutdown(sock_fd);
+            return Some(SIGNAL_EXIT_BASE + sig);
+        }
         let rc = unsafe { sys::recv(sock_fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0) };
         if rc > 0 {
             in_buf.extend_from_slice(&chunk[..rc as usize]);
+            if let Some(code) = consume_complete_lines(cmd, sock_fd, pipe_rd, in_buf) {
+                return Some(code);
+            }
             if in_buf.len() > MAX_HOSTCTL_FRAME_BYTES * 2 {
                 write_stderr(&format!("{cmd}: host frame exceeded 64 KiB limit\n"));
                 return Some(EXIT_ERR);
             }
-            if let Some(code) = consume_complete_lines(cmd, in_buf) {
-                return Some(code);
-            }
             continue;
         }
         if rc == 0 {
-            if let Some(code) = consume_trailing_line(cmd, in_buf) {
+            if let Some(code) = consume_trailing_line(cmd, sock_fd, pipe_rd, in_buf) {
                 return Some(code);
             }
             write_stderr(&format!("{cmd}: host closed connection before exit\n"));
@@ -181,25 +216,47 @@ fn drain_host_socket(cmd: &str, sock_fd: i32, in_buf: &mut Vec<u8>) -> Option<i3
     }
 }
 
-fn consume_complete_lines(cmd: &str, in_buf: &mut Vec<u8>) -> Option<i32> {
+fn consume_complete_lines(
+    cmd: &str,
+    sock_fd: i32,
+    pipe_rd: i32,
+    in_buf: &mut Vec<u8>,
+) -> Option<i32> {
     while let Some(pos) = in_buf.iter().position(|&b| b == b'\n') {
+        if let Some(sig) = read_cancel_signal(pipe_rd) {
+            send_cancel_and_shutdown(sock_fd);
+            return Some(SIGNAL_EXIT_BASE + sig);
+        }
         let raw: Vec<u8> = in_buf.drain(..=pos).collect();
-        if let Some(code) = process_raw_line(cmd, &raw[..pos]) {
+        if let Some(code) = process_raw_line(cmd, sock_fd, pipe_rd, &raw[..pos]) {
             return Some(code);
         }
     }
     None
 }
 
-fn consume_trailing_line(cmd: &str, in_buf: &mut Vec<u8>) -> Option<i32> {
+fn consume_trailing_line(
+    cmd: &str,
+    sock_fd: i32,
+    pipe_rd: i32,
+    in_buf: &mut Vec<u8>,
+) -> Option<i32> {
     if in_buf.is_empty() {
         return None;
     }
+    if let Some(sig) = read_cancel_signal(pipe_rd) {
+        send_cancel_and_shutdown(sock_fd);
+        return Some(SIGNAL_EXIT_BASE + sig);
+    }
     let raw = std::mem::take(in_buf);
-    process_raw_line(cmd, &raw)
+    process_raw_line(cmd, sock_fd, pipe_rd, &raw)
 }
 
-fn process_raw_line(cmd: &str, raw: &[u8]) -> Option<i32> {
+fn process_raw_line(cmd: &str, sock_fd: i32, pipe_rd: i32, raw: &[u8]) -> Option<i32> {
+    if let Some(sig) = read_cancel_signal(pipe_rd) {
+        send_cancel_and_shutdown(sock_fd);
+        return Some(SIGNAL_EXIT_BASE + sig);
+    }
     let Ok(line) = std::str::from_utf8(raw) else {
         write_stderr(&format!("{cmd}: invalid UTF-8 frame from host\n"));
         return Some(EXIT_ERR);
@@ -209,19 +266,28 @@ fn process_raw_line(cmd: &str, raw: &[u8]) -> Option<i32> {
     }
     match parse_host_frame(line) {
         Ok(HostFrame::Stdout(data)) => {
-            let _ = sys::write_all(FD_STDOUT, data.as_bytes());
-            None
+            stream_output(cmd, sock_fd, FD_STDOUT, data.as_bytes(), pipe_rd)
         }
         Ok(HostFrame::Stderr(data)) => {
-            let _ = sys::write_all(FD_STDERR, data.as_bytes());
-            None
+            stream_output(cmd, sock_fd, FD_STDERR, data.as_bytes(), pipe_rd)
         }
-        Ok(HostFrame::Exit(code)) => Some(code),
+        Ok(HostFrame::Exit(code)) => {
+            if let Some(sig) = read_cancel_signal(pipe_rd) {
+                send_cancel_and_shutdown(sock_fd);
+                return Some(SIGNAL_EXIT_BASE + sig);
+            }
+            Some(code)
+        }
         Ok(HostFrame::Error { message, code }) => {
-            if message.ends_with('\n') {
-                write_stderr(&message);
+            let formatted = if message.ends_with('\n') {
+                message
             } else {
-                write_stderr(&format!("{cmd}: {message}\n"));
+                format!("{cmd}: {message}\n")
+            };
+            if let Some(exit_code) =
+                stream_output(cmd, sock_fd, FD_STDERR, formatted.as_bytes(), pipe_rd)
+            {
+                return Some(exit_code);
             }
             Some(code)
         }
@@ -232,9 +298,117 @@ fn process_raw_line(cmd: &str, raw: &[u8]) -> Option<i32> {
     }
 }
 
-fn send_all_blocking(fd: i32, bytes: &[u8]) -> Result<(), i32> {
+fn stream_output(
+    cmd: &str,
+    sock_fd: i32,
+    fd: i32,
+    bytes: &[u8],
+    pipe_rd: i32,
+) -> Option<i32> {
+    match write_interruptible(fd, bytes, pipe_rd) {
+        WriteOutcome::Ok => None,
+        WriteOutcome::Cancelled(sig) => {
+            send_cancel_and_shutdown(sock_fd);
+            Some(SIGNAL_EXIT_BASE + sig)
+        }
+        WriteOutcome::BrokenPipe => {
+            send_cancel_and_shutdown(sock_fd);
+            Some(SIGNAL_EXIT_BASE + SIGPIPE)
+        }
+        WriteOutcome::Err(err) => {
+            send_cancel_and_shutdown(sock_fd);
+            if fd != FD_STDERR {
+                write_stderr(&format!("{cmd}: write failed: errno={err}\n"));
+            }
+            Some(EXIT_ERR)
+        }
+    }
+}
+
+fn write_interruptible(fd: i32, bytes: &[u8], pipe_rd: i32) -> WriteOutcome {
     let mut offset = 0usize;
     while offset < bytes.len() {
+        if let Some(sig) = read_cancel_signal(pipe_rd) {
+            return WriteOutcome::Cancelled(sig);
+        }
+        if let Some(outcome) = wait_writable_or_cancel(fd, pipe_rd) {
+            return outcome;
+        }
+        let rc = unsafe {
+            sys::write(
+                fd,
+                bytes[offset..].as_ptr().cast::<c_void>(),
+                bytes.len() - offset,
+            )
+        };
+        if rc > 0 {
+            offset += rc as usize;
+            continue;
+        }
+        if let Some(outcome) = classify_write_failure(rc, pipe_rd) {
+            return outcome;
+        }
+    }
+    WriteOutcome::Ok
+}
+
+fn wait_writable_or_cancel(fd: i32, pipe_rd: i32) -> Option<WriteOutcome> {
+    loop {
+        let mut pfds = [
+            PollFd {
+                fd: pipe_rd,
+                events: POLLIN,
+                revents: 0,
+            },
+            PollFd {
+                fd,
+                events: POLLOUT,
+                revents: 0,
+            },
+        ];
+        let rc = unsafe { sys::poll(pfds.as_mut_ptr(), pfds.len(), -1) };
+        if let Some(sig) = read_cancel_signal(pipe_rd) {
+            return Some(WriteOutcome::Cancelled(sig));
+        }
+        if rc < 0 {
+            let err = sys::last_errno();
+            if err == EINTR {
+                continue;
+            }
+            return Some(WriteOutcome::Err(err));
+        }
+        if (pfds[1].revents & POLLNVAL) != 0 {
+            return Some(WriteOutcome::Err(EBADF));
+        }
+        if (pfds[1].revents & (POLLOUT | POLLERR | POLLHUP)) != 0 {
+            return None;
+        }
+    }
+}
+
+fn classify_write_failure(rc: isize, pipe_rd: i32) -> Option<WriteOutcome> {
+    if rc == 0 {
+        return Some(WriteOutcome::BrokenPipe);
+    }
+    let err = sys::last_errno();
+    if err == EINTR {
+        return read_cancel_signal(pipe_rd).map(WriteOutcome::Cancelled);
+    }
+    if err == EAGAIN {
+        return None;
+    }
+    if err == EPIPE {
+        return Some(WriteOutcome::BrokenPipe);
+    }
+    Some(WriteOutcome::Err(err))
+}
+
+fn send_all_interruptible(fd: i32, bytes: &[u8], pipe_rd: i32) -> WriteOutcome {
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        if let Some(sig) = read_cancel_signal(pipe_rd) {
+            return WriteOutcome::Cancelled(sig);
+        }
         let rc = unsafe {
             sys::send(
                 fd,
@@ -247,12 +421,11 @@ fn send_all_blocking(fd: i32, bytes: &[u8]) -> Result<(), i32> {
             offset += rc as usize;
             continue;
         }
-        if rc < 0 && sys::last_errno() == EINTR {
-            continue;
+        if let Some(outcome) = classify_write_failure(rc, pipe_rd) {
+            return outcome;
         }
-        return Err(sys::last_errno());
     }
-    Ok(())
+    WriteOutcome::Ok
 }
 
 fn write_stderr(text: &str) {

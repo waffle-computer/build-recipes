@@ -231,6 +231,9 @@ fn apply_console_entry(
 ) -> Result<(), String> {
     match key {
         KEY_COMMAND => {
+            if out.command_array.is_some() || out.command_scalar.is_some() {
+                return Err(format!("line {line_no}: duplicate [console].command"));
+            }
             if val.starts_with('[') {
                 out.command_array = Some(parse_string_array(val, line_no)?);
                 return Ok(());
@@ -239,6 +242,9 @@ fn apply_console_entry(
             Ok(())
         }
         KEY_ARGV => {
+            if out.argv.is_some() {
+                return Err(format!("line {line_no}: duplicate [console].argv"));
+            }
             out.argv = Some(parse_string_array(val, line_no)?);
             Ok(())
         }
@@ -381,16 +387,20 @@ fn parse_toml_string(raw: &str, line_no: usize) -> Result<String, String> {
 }
 
 fn parse_toml_string_prefix(raw: &str, line_no: usize) -> Result<(String, &str), String> {
-    if let Some(after_open) = raw.strip_prefix('\'') {
+    let (decoded, rest) = if let Some(after_open) = raw.strip_prefix('\'') {
         let Some(end) = after_open.find('\'') else {
             return Err(format!("line {line_no}: unterminated literal string"));
         };
-        return Ok((String::from(&after_open[..end]), &after_open[end + 1..]));
-    }
-    let Some(after_open) = raw.strip_prefix('"') else {
+        (String::from(&after_open[..end]), &after_open[end + 1..])
+    } else if let Some(after_open) = raw.strip_prefix('"') {
+        decode_basic_toml_string(after_open, line_no)?
+    } else {
         return Err(format!("line {line_no}: expected quoted string"));
     };
-    decode_basic_toml_string(after_open, line_no)
+    if decoded.contains('\0') {
+        return Err(format!("line {line_no}: NUL byte is not allowed in string"));
+    }
+    Ok((decoded, rest))
 }
 
 fn decode_basic_toml_string(input: &str, line_no: usize) -> Result<(String, &str), String> {
@@ -475,8 +485,7 @@ TERMCAP = "xterm-256color|xterm:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\
     #[test]
     fn parses_revision4_default_init_toml() {
         let Ok(cfg) = parse_init_toml(SAMPLE_TOML) else {
-            assert!(false, "expected valid init.toml");
-            return;
+            panic!("expected valid init.toml");
         };
         assert_eq!(cfg.version, 1);
         assert_eq!(cfg.shutdown_timeout_ms, 2000);
@@ -497,8 +506,7 @@ TERMCAP = "xterm-256color|xterm:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\
     fn supports_scalar_command_with_argv() {
         let toml = "version = 1\n[console]\ncommand = \"/bin/dash\"\nargv = [\"-l\"]\n";
         let Ok(cfg) = parse_init_toml(toml) else {
-            assert!(false, "expected valid scalar command");
-            return;
+            panic!("expected valid scalar command");
         };
         assert_eq!(cfg.console.command, vec!["/bin/dash", "-l"]);
     }
@@ -510,5 +518,35 @@ TERMCAP = "xterm-256color|xterm:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\
         assert!(parse_init_toml("[service.foo]\ncommand = [\"/bin/true\"]\n").is_err());
         assert!(parse_init_toml("[console]\nbogus = true\n").is_err());
         assert!(parse_init_toml("shutdown_timeout_ms = 5\n").is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_command_and_nul_bytes() {
+        assert!(
+            parse_init_toml(
+                "version = 1\n[console]\ncommand = [\"/bin/sh\"]\ncommand = \"/bin/dash\"\n"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_init_toml(
+                "version = 1\n[console]\ncommand = \"/bin/dash\"\ncommand = [\"/bin/sh\"]\n"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_init_toml(
+                "version = 1\n[console]\ncommand = [\"/bin/sh\", \"arg\\u0000tail\"]\n"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_init_toml(
+                "version = 1\n[console]\ncommand = \"/bin/sh\"\nargv = [\"-c\", \"a\\U00000000b\"]\n"
+            )
+            .is_err()
+        );
+        assert!(parse_init_toml("version = 1\n[console]\ncwd = \"/tmp\\u0000\"\n").is_err());
+        assert!(parse_init_toml("version = 1\n[env]\nFOO = 'bar\0baz'\n").is_err());
     }
 }

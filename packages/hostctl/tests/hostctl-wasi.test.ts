@@ -2,7 +2,23 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import { Signal } from "@waffle-os/runtime/adapter/host"
+import {
+  createSharedControlAllocator,
+  createWorkerProcessTransport,
+  publishHostSpawn,
+  Signal,
+  WorkerPipeHost,
+  type ProcessExit,
+} from "@waffle-os/runtime/adapter/host"
+import {
+  createRuntimeTerminalCodec,
+  DescriptorTable,
+  ownerAttachmentPort,
+  SignalClaim,
+  WorkerProcessClient,
+  workerProcessPipeRegistry,
+  type WorkerProcessMessage,
+} from "@waffle-os/runtime/adapter/worker"
 import {
   defineProgramPackage,
   installPrograms,
@@ -29,6 +45,12 @@ const LOCAL_OP = {
 const EXIT_KIND = {
   EXITED: "exited",
 } as const
+
+const PIPE_READ_RIGHTS = (1n << 1n) | (1n << 21n) | (1n << 27n)
+const PIPE_WRITE_RIGHTS = (1n << 6n) | (1n << 21n) | (1n << 27n)
+const STREAM_CHUNK_BYTES = 4096
+const STREAM_CHUNK_COUNT = 64
+const TOTAL_STREAM_BYTES = STREAM_CHUNK_BYTES * STREAM_CHUNK_COUNT
 
 interface ReceivedHostRequest {
   readonly cmd: string
@@ -275,6 +297,184 @@ async function runSigintCancelTest(runtime: Runtime): Promise<void> {
   }
 }
 
+async function spawnHostctlWithStdoutPipe(
+  runtime: Runtime,
+  executable: string,
+  argv: string[],
+  options: { readonly closeReaderBeforeStart: boolean },
+): Promise<{
+  readonly exit: Promise<ProcessExit>
+  readonly signal: (sig: (typeof Signal)[keyof typeof Signal]) => Promise<void>
+  readonly drainStdoutBytes: () => number
+  readonly dispose: () => Promise<void>
+}> {
+  const service = await runtime.processes()
+  const transport = createWorkerProcessTransport({
+    pid: runtime.identities.pid(),
+    job: runtime.identities.job(),
+    identity: runtime.identities.buffer,
+  })
+  transport.data = { filesystem: runtime.filesystem.createIdentity() }
+  await service.adoptRuntimeRoot(transport, { memory: [], output: () => {} })
+  const notices: WorkerProcessMessage[] = []
+  const descriptors = new DescriptorTable()
+  const pipes = new WorkerPipeHost({
+    allocateShared: createSharedControlAllocator(
+      service.rootControlGrant(transport.pid),
+      (buffer) => service.rootControlAllocated(transport.pid, buffer),
+    ),
+    transport,
+    registry: workerProcessPipeRegistry(transport),
+    notice: (handle) => ownerAttachmentPort(service.processOwner(transport.pid)).postPipe(handle),
+  })
+  const [stdoutReader, stdoutWriter] = pipes.createPipe()
+  if (options.closeReaderBeforeStart) stdoutReader.close?.()
+  descriptors.openAt(
+    0,
+    {
+      kind: "terminal",
+      read: () => 0,
+      write: () => 0,
+      readiness: () => ({ readable: true, writable: false, hangup: true }),
+    },
+    PIPE_READ_RIGHTS,
+    0n,
+  )
+  descriptors.openAt(1, stdoutWriter, PIPE_WRITE_RIGHTS, 0n)
+  descriptors.openAt(
+    2,
+    {
+      kind: "terminal",
+      read: () => 0,
+      write: (chunks) => chunks.reduce((sum, c) => sum + c.byteLength, 0),
+      readiness: () => ({ readable: false, writable: true, hangup: false }),
+    },
+    PIPE_WRITE_RIGHTS,
+    0n,
+  )
+  const client = new WorkerProcessClient({
+    transport,
+    descriptors,
+    codec: createRuntimeTerminalCodec({ descriptors, fallback: pipes.codec() }),
+    processOwner: service.processOwner(transport.pid),
+    signalClaim: SignalClaim.MAIN,
+    postMessage: (message) => notices.push(message),
+  })
+  const flush = async () => {
+    for (;;) {
+      const msg = notices.shift()
+      if (!msg) return
+      await service.runtimeMessage(msg, transport.pid)
+    }
+  }
+  const supervisor = await service.ready()
+  const child = await publishHostSpawn(client, transport.pid, {
+    executable,
+    argv,
+    env: { PATH: "/usr/bin:/bin", PWD: "/" },
+    cwd: "/",
+    job: -1,
+    fds: [
+      { child: 0, parent: 0 },
+      { child: 1, parent: 1 },
+      { child: 2, parent: 2 },
+    ],
+  })
+  await flush()
+  await service.admitted(child)
+  // Close parent's copy of stdoutWriter so only the child holds the write end.
+  descriptors.close(1)
+  const exit = supervisor.waitForExit(transport.pid, child).then(async (res) => {
+    client.wait(transport.pid, child)
+    await flush()
+    return res
+  })
+  return {
+    exit,
+    signal: (sig) => service.kill(child, sig),
+    drainStdoutBytes: () => {
+      let total = 0
+      const buf = new Uint8Array(16 * 1024)
+      for (;;) {
+        const n = stdoutReader.read([buf])
+        if (typeof n !== "number" || n <= 0) break
+        total += n
+      }
+      return total
+    },
+    dispose: async () => {
+      stdoutReader.close?.()
+      descriptors.dispose()
+    },
+  }
+}
+
+async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
+  let sawCancel = false
+  const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
+    await sendFrame({ type: "stdout", data: "pkg-line-1\npkg-line-2\n" })
+    const outcome = await waitForCancelOrClose()
+    sawCancel = outcome.cancelled
+  })
+  try {
+    const proc = await spawnHostctlWithStdoutPipe(runtime, "/usr/bin/pkg", ["pkg", "list"], {
+      closeReaderBeforeStart: true,
+    })
+    try {
+      const exit = await proc.exit
+      expect(exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 141 })
+      expect(sawCancel).toBe(true)
+    } finally {
+      await proc.dispose()
+    }
+  } finally {
+    await server.close()
+  }
+}
+
+async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
+  let sawCancel = false
+  let resolveStarted!: () => void
+  const started = new Promise<void>((resolve) => {
+    resolveStarted = resolve
+  })
+  const payload = "x".repeat(STREAM_CHUNK_BYTES)
+  const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
+    const cancelPromise = waitForCancelOrClose()
+    const streamTask = (async () => {
+      for (let i = 0; i < STREAM_CHUNK_COUNT; i += 1) {
+        await sendFrame({ type: "stdout", data: payload })
+        if (i === 0) resolveStarted()
+      }
+      await sendFrame({ type: "exit", code: 0 })
+    })()
+    const outcome = await cancelPromise
+    sawCancel = outcome.cancelled
+    await streamTask.catch(() => {})
+  })
+  try {
+    const proc = await spawnHostctlWithStdoutPipe(runtime, "/usr/bin/pkg", ["pkg", "list"], {
+      closeReaderBeforeStart: false,
+    })
+    try {
+      await started
+      // Let hostctl fill the paused stdout pipe buffer and block on write/poll.
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      await proc.signal(Signal.SIGINT)
+      const exit = await proc.exit
+      expect(exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 130 })
+      expect(sawCancel).toBe(true)
+      const delivered = proc.drainStdoutBytes()
+      expect(delivered).toBeGreaterThan(0)
+      expect(delivered).toBeLessThan(TOTAL_STREAM_BYTES)
+    } finally {
+      await proc.dispose()
+    }
+  } finally {
+    await server.close()
+  }
+}
+
 describe("hostctl WASI integration", () => {
   test("fails cleanly with non-zero exit when /run/waffle-host.sock is absent", async () => {
     await withHostctlRuntime(async (runtime) => {
@@ -292,4 +492,10 @@ describe("hostctl WASI integration", () => {
 
   test("forwards SIGINT cancellation and revokes pending host confirmation", () =>
     withHostctlRuntime(runSigintCancelTest))
+
+  test("handles closed stdout pipe cleanly without trapping on SIGPIPE", () =>
+    withHostctlRuntime(runBrokenStdoutPipeTest))
+
+  test("interrupts blocked stdout stream promptly on SIGINT with cancel and exit 130", () =>
+    withHostctlRuntime(runBlockedStdoutSigintTest))
 })

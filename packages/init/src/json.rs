@@ -343,8 +343,7 @@ mod tests {
     fn parses_objects_arrays_escapes_and_ints() {
         let v = parse_json(r#"{"event":"open-tty","tty":"/dev/pts/1","generation":42,"ok":true}"#);
         let Ok(obj) = v else {
-            assert!(false, "expected valid JSON");
-            return;
+            panic!("expected valid JSON");
         };
         assert_eq!(obj.field("event").and_then(JsonValue::as_str), Some("open-tty"));
         assert_eq!(obj.field("tty").and_then(JsonValue::as_str), Some("/dev/pts/1"));

@@ -20,10 +20,10 @@ use crate::protocol::{
     parse_init_request,
 };
 use crate::sys::{
-    self, EAGAIN, ECHILD, EINTR, ESRCH, FD_STDERR, FD_STDIN, FD_STDOUT, MSG_NOSIGNAL, O_RDWR,
-    PID_INIT, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, PollFd, SA_RESTART, SIG_DFL, SIG_IGN,
-    SIG_SETMASK, SIGCHLD, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGTERM, SIGTTIN, SIGTTOU, SIGUSR1,
-    SIGUSR2, SOCK_CLOEXEC, SOCK_NONBLOCK, SigSet, TIOCSCTTY, WNOHANG,
+    self, EAGAIN, ECHILD, EINTR, ENOENT, ENXIO, ESRCH, FD_STDERR, FD_STDIN, FD_STDOUT,
+    MSG_NOSIGNAL, O_RDWR, PID_INIT, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, PollFd,
+    SA_RESTART, SIG_DFL, SIG_IGN, SIG_SETMASK, SIGCHLD, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGTERM,
+    SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SOCK_CLOEXEC, SOCK_NONBLOCK, SigSet, TIOCSCTTY, WNOHANG,
 };
 
 const DEV_CONSOLE: &str = "/dev/console";
@@ -32,13 +32,22 @@ const PROC_UPTIME: &str = "/proc/uptime";
 
 const MAX_INIT_CLIENTS: usize = 16;
 const MAX_HOST_OUTBUF_BYTES: usize = 64 * 1024;
+const MAX_CLOSED_TTYS: usize = 128;
 const MAX_MOTD_BYTES: usize = 16 * 1024;
 const CLIENT_DEADLINE_SECS: u64 = 5;
+const HOST_OUTBUF_STALL_SECS: u64 = 5;
 const HOST_HANDSHAKE_TIMEOUT_SECS: i64 = 2;
 const CLOSE_TTY_ESCALATION_MS: u64 = 500;
 const SIGKILL_DRAIN_MS: u64 = 250;
 const POLL_IDLE_MS: i32 = 250;
 const SHUTDOWN_POLL_SLICE_MS: i32 = 50;
+
+const CHILD_STAGE_SETSID: u32 = 1;
+const CHILD_STAGE_OPEN_TTY: u32 = 2;
+const CHILD_STAGE_TIOCSCTTY: u32 = 3;
+const CHILD_STAGE_DUP2: u32 = 4;
+const CHILD_STAGE_EXEC: u32 = 5;
+const CHILD_EXEC_ERROR_BYTES: usize = 8;
 
 static SELF_PIPE_WR: AtomicI32 = AtomicI32::new(-1);
 
@@ -58,6 +67,7 @@ struct ManagedTty {
     tty: String,
     generation: u64,
     primary: bool,
+    closing: bool,
     kill_deadline: Option<Instant>,
 }
 
@@ -75,6 +85,7 @@ struct HostChannel {
     in_buf: Vec<u8>,
     out_buf: Vec<u8>,
     out_pos: usize,
+    out_stalled_since: Option<Instant>,
 }
 
 struct Supervisor {
@@ -86,7 +97,16 @@ struct Supervisor {
     host: Option<HostChannel>,
     clients: Vec<InitClient>,
     ttys: Vec<ManagedTty>,
+    primary_tty: String,
+    primary_generation: u64,
+    primary_closed: bool,
+    closed_ttys: Vec<(String, u64)>,
     pending_shutdown: Option<(PowerMode, u64)>,
+}
+
+struct ChildExecFailure {
+    stage: u32,
+    errno: i32,
 }
 
 pub fn run_pid1(config_path: &str) -> i32 {
@@ -125,6 +145,10 @@ pub fn run_pid1(config_path: &str) -> i32 {
         host,
         clients: Vec::new(),
         ttys: Vec::new(),
+        primary_tty: console_tty.clone(),
+        primary_generation: console_gen,
+        primary_closed: false,
+        closed_ttys: Vec::new(),
         pending_shutdown: None,
     };
     sup.spawn_console(&console_tty, console_gen, true);
@@ -160,7 +184,7 @@ fn print_boot_banner() {
 }
 
 fn setup_signals_and_self_pipe() -> Result<(i32, i32), i32> {
-    let _ = sys::install_signal_handler(SIGPIPE, SIG_IGN, 0);
+    sys::install_signal_handler(SIGPIPE, SIG_IGN, 0)?;
     let (rd, wr) = sys::make_cloexec_pipe()?;
     SELF_PIPE_WR.store(wr, Ordering::Release);
     let handler = signal_trampoline as *const () as usize;
@@ -206,6 +230,7 @@ fn connect_host_lifecycle(path: &str) -> (Option<HostChannel>, String, u64) {
         in_buf: leftover,
         out_buf: Vec::new(),
         out_pos: 0,
+        out_stalled_since: None,
     };
     (Some(channel), tty, reply.console_generation)
 }
@@ -268,6 +293,7 @@ impl Supervisor {
             self.reap_children();
             self.check_close_deadlines();
             self.expire_stale_clients();
+            self.expire_stalled_host_output();
             let timeout_ms = self.next_poll_timeout_ms();
             let mut pfds = self.build_pollfds();
             let rc = unsafe { sys::poll(pfds.as_mut_ptr(), pfds.len(), timeout_ms) };
@@ -288,6 +314,12 @@ impl Supervisor {
         }
         for client in &self.clients {
             best = best.min(client.deadline.saturating_duration_since(now));
+        }
+        if let Some(host) = &self.host
+            && let Some(since) = host.out_stalled_since
+        {
+            let dl = since + Duration::from_secs(HOST_OUTBUF_STALL_SECS);
+            best = best.min(dl.saturating_duration_since(now));
         }
         best.as_millis().min(POLL_IDLE_MS as u128) as i32
     }
@@ -329,26 +361,32 @@ impl Supervisor {
     }
 
     fn handle_poll_events(&mut self, pfds: &[PollFd]) {
-        let mut idx = 0usize;
-        if let Some(pfd) = pfds.get(idx) {
-            if (pfd.revents & POLLIN) != 0 {
-                self.drain_self_pipe();
-            }
+        let self_pipe_revents = pfds.first().map_or(0, |p| p.revents);
+        let mut idx = usize::from(!pfds.is_empty());
+        let listener_revents = if self.listener_fd >= 0 {
+            let rev = pfds.get(idx).map_or(0, |p| p.revents);
             idx += 1;
+            rev
+        } else {
+            0
+        };
+        let host_revents = if self.host.is_some() {
+            let rev = pfds.get(idx).map_or(0, |p| p.revents);
+            idx += 1;
+            rev
+        } else {
+            0
+        };
+        // Process host lifecycle commands (e.g. `close-tty`, `shutdown`) before
+        // `SIGCHLD` reaping so intentional close markers win same-wakeup races.
+        if self.host.is_some() && host_revents != 0 {
+            self.service_host_channel(host_revents);
         }
-        if self.listener_fd >= 0 {
-            if let Some(pfd) = pfds.get(idx)
-                && (pfd.revents & POLLIN) != 0
-            {
-                self.accept_init_clients();
-            }
-            idx += 1;
+        if (self_pipe_revents & POLLIN) != 0 {
+            self.drain_self_pipe();
         }
-        if self.host.is_some() {
-            if let Some(pfd) = pfds.get(idx) {
-                self.service_host_channel(pfd.revents);
-            }
-            idx += 1;
+        if self.listener_fd >= 0 && (listener_revents & POLLIN) != 0 {
+            self.accept_init_clients();
         }
         self.service_init_clients(&pfds[idx..]);
     }
@@ -406,7 +444,13 @@ impl Supervisor {
         let exited = self.ttys.swap_remove(pos);
         let msg = encode_tty_exited(&exited.tty, exited.generation, pid, status);
         self.queue_host_message(&msg);
-        if exited.primary && self.config.console.respawn && self.pending_shutdown.is_none() {
+        let should_respawn = exited.primary
+            && self.config.console.respawn
+            && !exited.closing
+            && !self.primary_closed
+            && !self.is_tty_closed(&exited.tty, exited.generation)
+            && self.pending_shutdown.is_none();
+        if should_respawn {
             self.spawn_console(&exited.tty, exited.generation, true);
         }
     }
@@ -439,20 +483,13 @@ impl Supervisor {
                 )
             };
             if fd < 0 {
-                let err = sys::last_errno();
-                if err == EINTR {
+                if sys::last_errno() == EINTR {
                     continue;
                 }
                 break;
             }
             if self.clients.len() >= MAX_INIT_CLIENTS {
-                let msg = encode_error_reply("too many concurrent init clients");
-                let _ = unsafe {
-                    sys::send(fd, msg.as_ptr().cast::<c_void>(), msg.len(), MSG_NOSIGNAL)
-                };
-                unsafe {
-                    sys::close(fd);
-                }
+                reject_excess_client(fd);
                 continue;
             }
             self.clients.push(InitClient {
@@ -475,9 +512,18 @@ impl Supervisor {
                 unsafe {
                     sys::close(client.fd);
                 }
-            } else {
-                idx += 1;
+                continue;
             }
+            idx += 1;
+        }
+    }
+
+    fn expire_stalled_host_output(&mut self) {
+        let Some(since) = self.host.as_ref().and_then(|h| h.out_stalled_since) else {
+            return;
+        };
+        if since.elapsed() >= Duration::from_secs(HOST_OUTBUF_STALL_SECS) {
+            self.drop_host_channel();
         }
     }
 
@@ -485,31 +531,29 @@ impl Supervisor {
         let mut to_close = Vec::new();
         let count = self.clients.len().min(pfds.len());
         for i in 0..count {
-            let revents = pfds[i].revents;
-            if revents == 0 {
-                continue;
-            }
-            if (revents & (POLLERR | POLLNVAL)) != 0 {
-                to_close.push(i);
-                continue;
-            }
-            if self.clients[i].request_done {
-                if (revents & POLLOUT) != 0 && self.flush_init_client(i) {
-                    to_close.push(i);
-                }
-                continue;
-            }
-            if (revents & (POLLIN | POLLHUP)) != 0 && self.read_init_client(i) {
+            if self.service_single_init_client(i, pfds[i].revents) {
                 to_close.push(i);
             }
         }
-        to_close.sort_unstable();
         for idx in to_close.into_iter().rev() {
             let client = self.clients.swap_remove(idx);
             unsafe {
                 sys::close(client.fd);
             }
         }
+    }
+
+    fn service_single_init_client(&mut self, idx: usize, revents: i16) -> bool {
+        if revents == 0 {
+            return false;
+        }
+        if (revents & (POLLERR | POLLNVAL)) != 0 {
+            return true;
+        }
+        if self.clients[idx].request_done {
+            return (revents & POLLOUT) != 0 && self.flush_init_client(idx);
+        }
+        (revents & (POLLIN | POLLHUP)) != 0 && self.read_init_client(idx)
     }
 
     fn read_init_client(&mut self, idx: usize) -> bool {
@@ -592,40 +636,37 @@ impl Supervisor {
     }
 
     fn service_host_channel(&mut self, revents: i16) {
+        // Drain incoming commands before handling error/close so a shutdown command
+        // followed immediately by peer EOF is always dispatched.
+        if (revents & (POLLIN | POLLHUP)) != 0 && !self.drain_host_channel_input() {
+            self.drop_host_channel();
+            return;
+        }
         if (revents & (POLLERR | POLLNVAL)) != 0 {
+            self.process_host_buffered_lines();
             self.drop_host_channel();
             return;
         }
         if (revents & POLLOUT) != 0 && !self.flush_host_outbuf() {
             self.drop_host_channel();
-            return;
-        }
-        if (revents & (POLLIN | POLLHUP)) != 0 {
-            if !self.read_host_channel() {
-                self.drop_host_channel();
-                return;
-            }
-            self.process_host_buffered_lines();
         }
     }
 
-    fn read_host_channel(&mut self) -> bool {
-        let Some(host) = &mut self.host else {
-            return false;
-        };
+    fn drain_host_channel_input(&mut self) -> bool {
         let mut chunk = [0u8; 1024];
         loop {
-            let rc = unsafe {
-                sys::recv(host.fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0)
+            let Some(fd) = self.host.as_ref().map(|h| h.fd) else {
+                return false;
             };
+            let rc = unsafe { sys::recv(fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0) };
             if rc > 0 {
-                host.in_buf.extend_from_slice(&chunk[..rc as usize]);
-                if host.in_buf.len() > MAX_IPC_FRAME_BYTES * 2 {
+                if !self.append_and_process_host_bytes(&chunk[..rc as usize]) {
                     return false;
                 }
                 continue;
             }
             if rc == 0 {
+                self.process_host_buffered_lines();
                 return false;
             }
             let err = sys::last_errno();
@@ -635,23 +676,29 @@ impl Supervisor {
             if err == EINTR {
                 continue;
             }
+            self.process_host_buffered_lines();
             return false;
         }
     }
 
+    fn append_and_process_host_bytes(&mut self, bytes: &[u8]) -> bool {
+        let Some(host) = &mut self.host else {
+            return false;
+        };
+        host.in_buf.extend_from_slice(bytes);
+        self.process_host_buffered_lines();
+        let Some(host) = &self.host else {
+            return false;
+        };
+        host.in_buf.len() <= MAX_IPC_FRAME_BYTES
+    }
+
     fn process_host_buffered_lines(&mut self) {
         loop {
-            let next_line = {
-                let Some(host) = &mut self.host else {
-                    return;
-                };
-                let Some(pos) = host.in_buf.iter().position(|&b| b == b'\n') else {
-                    return;
-                };
-                let line_bytes: Vec<u8> = host.in_buf.drain(..=pos).collect();
-                String::from_utf8(line_bytes[..pos].to_vec()).ok()
+            let Some(next_line) = self.take_next_host_line() else {
+                return;
             };
-            let Some(line) = next_line else {
+            let Ok(line) = String::from_utf8(next_line) else {
                 continue;
             };
             if line.trim().is_empty() {
@@ -659,6 +706,14 @@ impl Supervisor {
             }
             self.handle_host_line(&line);
         }
+    }
+
+    fn take_next_host_line(&mut self) -> Option<Vec<u8>> {
+        let host = self.host.as_mut()?;
+        let pos = host.in_buf.iter().position(|&b| b == b'\n')?;
+        let mut line_bytes: Vec<u8> = host.in_buf.drain(..=pos).collect();
+        line_bytes.truncate(pos);
+        Some(line_bytes)
     }
 
     fn handle_host_line(&mut self, line: &str) {
@@ -676,11 +731,35 @@ impl Supervisor {
         }
     }
 
+    fn record_closed_tty(&mut self, tty: &str, generation: u64) {
+        if self.is_tty_closed(tty, generation) {
+            return;
+        }
+        if self.closed_ttys.len() >= MAX_CLOSED_TTYS {
+            self.closed_ttys.remove(0);
+        }
+        self.closed_ttys.push((String::from(tty), generation));
+    }
+
+    fn is_tty_closed(&self, tty: &str, generation: u64) -> bool {
+        self.closed_ttys
+            .iter()
+            .any(|(closed_tty, closed_gen)| closed_tty == tty && *closed_gen == generation)
+    }
+
     fn close_managed_tty(&mut self, tty: &str, generation: u64) {
+        self.record_closed_tty(tty, generation);
+        if tty == self.primary_tty && generation == self.primary_generation {
+            self.primary_closed = true;
+        }
         let deadline = Instant::now() + Duration::from_millis(CLOSE_TTY_ESCALATION_MS);
         for entry in &mut self.ttys {
             if entry.tty != tty || entry.generation != generation {
                 continue;
+            }
+            entry.closing = true;
+            if entry.primary {
+                self.primary_closed = true;
             }
             unsafe {
                 sys::kill(-entry.pid, SIGHUP);
@@ -694,7 +773,8 @@ impl Supervisor {
         let Some(host) = &mut self.host else {
             return;
         };
-        if host.out_buf.len() - host.out_pos + msg.len() > MAX_HOST_OUTBUF_BYTES {
+        compact_host_outbuf(host);
+        if host.out_buf.len() + msg.len() > MAX_HOST_OUTBUF_BYTES {
             self.drop_host_channel();
             return;
         }
@@ -720,9 +800,12 @@ impl Supervisor {
             };
             if rc > 0 {
                 host.out_pos += rc as usize;
+                host.out_stalled_since = None;
                 continue;
             }
             if rc < 0 && sys::last_errno() == EAGAIN {
+                compact_host_outbuf(host);
+                host.out_stalled_since.get_or_insert_with(Instant::now);
                 return true;
             }
             if rc < 0 && sys::last_errno() == EINTR {
@@ -732,6 +815,7 @@ impl Supervisor {
         }
         host.out_buf.clear();
         host.out_pos = 0;
+        host.out_stalled_since = None;
         true
     }
 
@@ -744,6 +828,11 @@ impl Supervisor {
     }
 
     fn spawn_console(&mut self, tty: &str, generation: u64, primary: bool) {
+        if self.is_tty_closed(tty, generation) || (primary && self.primary_closed) {
+            let msg = encode_tty_failed(tty, generation, "tty generation already closed");
+            self.queue_host_message(&msg);
+            return;
+        }
         let prepared = match PreparedChild::build(&self.config, tty, primary) {
             Ok(p) => p,
             Err(err) => {
@@ -752,22 +841,63 @@ impl Supervisor {
                 return;
             }
         };
+        let (status_rd, status_wr) = match sys::make_cloexec_blocking_pipe() {
+            Ok(pair) => pair,
+            Err(err) => {
+                let msg = encode_tty_failed(tty, generation, &format!("pipe2 failed: errno={err}"));
+                self.queue_host_message(&msg);
+                return;
+            }
+        };
         let pid = unsafe { sys::fork() };
         if pid < 0 {
             let err = format!("fork failed: errno={}", sys::last_errno());
+            unsafe {
+                sys::close(status_rd);
+                sys::close(status_wr);
+            }
             let msg = encode_tty_failed(tty, generation, &err);
             self.queue_host_message(&msg);
             return;
         }
         if pid == 0 {
+            unsafe {
+                sys::close(status_rd);
+            }
             self.close_control_fds_in_child();
-            prepared.exec_in_child();
+            prepared.exec_in_child(status_wr);
+        }
+        unsafe {
+            sys::close(status_wr);
+        }
+        let child_status = read_child_exec_status(status_rd);
+        unsafe {
+            sys::close(status_rd);
+        }
+        if let Some(failure) = child_status {
+            reap_specific_child(pid);
+            if primary
+                && failure.stage == CHILD_STAGE_OPEN_TTY
+                && (failure.errno == ENXIO || failure.errno == ENOENT)
+            {
+                self.primary_closed = true;
+                self.record_closed_tty(tty, generation);
+            }
+            let reason = format_child_failure(
+                failure,
+                tty,
+                &prepared.exec_path.to_string_lossy(),
+            );
+            let msg = encode_tty_failed(tty, generation, &reason);
+            self.queue_host_message(&msg);
+            return;
         }
         self.ttys.push(ManagedTty {
             pid,
             tty: String::from(tty),
             generation,
             primary,
+            closing: false,
             kill_deadline: None,
         });
         let msg = encode_tty_started(tty, generation, pid);
@@ -814,22 +944,7 @@ impl Supervisor {
     fn wait_for_processes_to_exit(&mut self, budget: Duration) {
         let deadline = Instant::now() + budget;
         loop {
-            let mut status: i32 = 0;
-            let mut saw_echild = false;
-            loop {
-                let pid = unsafe { sys::waitpid(-1, &mut status, WNOHANG) };
-                if pid > 0 {
-                    continue;
-                }
-                if pid < 0 && sys::last_errno() == EINTR {
-                    continue;
-                }
-                if pid < 0 && sys::last_errno() == ECHILD {
-                    saw_echild = true;
-                }
-                break;
-            }
-            if saw_echild && !any_other_process_alive() {
+            if reap_all_nonblocking() && !any_other_process_alive() {
                 return;
             }
             let now = Instant::now();
@@ -845,11 +960,7 @@ impl Supervisor {
             };
             let _ = unsafe { sys::poll(&mut pfd, 1, slice) };
             if (pfd.revents & POLLIN) != 0 {
-                let mut discard = [0u8; 64];
-                while unsafe {
-                    sys::read(self.pipe_rd, discard.as_mut_ptr().cast::<c_void>(), discard.len())
-                } > 0
-                {}
+                drain_pipe_nonblocking(self.pipe_rd);
             }
         }
     }
@@ -875,6 +986,119 @@ impl Supervisor {
     }
 }
 
+fn compact_host_outbuf(host: &mut HostChannel) {
+    if host.out_pos == 0 {
+        return;
+    }
+    if host.out_pos >= host.out_buf.len() {
+        host.out_buf.clear();
+        host.out_pos = 0;
+        return;
+    }
+    host.out_buf.drain(..host.out_pos);
+    host.out_pos = 0;
+}
+
+fn reject_excess_client(fd: i32) {
+    let msg = encode_error_reply("too many concurrent init clients");
+    unsafe {
+        let _ = sys::send(fd, msg.as_ptr().cast::<c_void>(), msg.len(), MSG_NOSIGNAL);
+        sys::close(fd);
+    }
+}
+
+fn reap_all_nonblocking() -> bool {
+    let mut status: i32 = 0;
+    loop {
+        let pid = unsafe { sys::waitpid(-1, &mut status, WNOHANG) };
+        if pid > 0 {
+            continue;
+        }
+        if pid < 0 && sys::last_errno() == EINTR {
+            continue;
+        }
+        return pid < 0 && sys::last_errno() == ECHILD;
+    }
+}
+
+fn reap_specific_child(pid: i32) {
+    let mut status: i32 = 0;
+    loop {
+        let rc = unsafe { sys::waitpid(pid, &mut status, 0) };
+        if rc < 0 && sys::last_errno() == EINTR {
+            continue;
+        }
+        return;
+    }
+}
+
+fn drain_pipe_nonblocking(fd: i32) {
+    let mut discard = [0u8; 64];
+    while unsafe { sys::read(fd, discard.as_mut_ptr().cast::<c_void>(), discard.len()) } > 0 {}
+}
+
+fn read_child_exec_status(fd: i32) -> Option<ChildExecFailure> {
+    let mut buf = [0u8; CHILD_EXEC_ERROR_BYTES];
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        let rc = unsafe {
+            sys::read(
+                fd,
+                buf[filled..].as_mut_ptr().cast::<c_void>(),
+                buf.len() - filled,
+            )
+        };
+        if rc > 0 {
+            filled += rc as usize;
+            continue;
+        }
+        if rc == 0 {
+            break;
+        }
+        if sys::last_errno() == EINTR {
+            continue;
+        }
+        return Some(ChildExecFailure {
+            stage: CHILD_STAGE_EXEC,
+            errno: sys::last_errno(),
+        });
+    }
+    if filled == 0 {
+        return None;
+    }
+    if filled < buf.len() {
+        return Some(ChildExecFailure {
+            stage: CHILD_STAGE_EXEC,
+            errno: 0,
+        });
+    }
+    let stage = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
+    let errno = i32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
+    Some(ChildExecFailure { stage, errno })
+}
+
+fn format_child_failure(failure: ChildExecFailure, tty: &str, exec_path: &str) -> String {
+    let errno = failure.errno;
+    match failure.stage {
+        CHILD_STAGE_SETSID => format!("setsid failed: errno={errno}"),
+        CHILD_STAGE_OPEN_TTY => format!("open({tty}) failed: errno={errno}"),
+        CHILD_STAGE_TIOCSCTTY => format!("ioctl({tty}, TIOCSCTTY) failed: errno={errno}"),
+        CHILD_STAGE_DUP2 => format!("dup2({tty}) failed: errno={errno}"),
+        _ => format!("exec({exec_path}) failed: errno={errno}"),
+    }
+}
+
+fn fail_child(status_wr: i32, stage: u32, errno: i32) -> ! {
+    let mut payload = [0u8; CHILD_EXEC_ERROR_BYTES];
+    payload[..4].copy_from_slice(&stage.to_le_bytes());
+    payload[4..].copy_from_slice(&errno.to_le_bytes());
+    sys::write_best_effort(status_wr, &payload);
+    unsafe {
+        sys::close(status_wr);
+        sys::_exit(EXIT_EXEC_FAILED);
+    }
+}
+
 fn any_other_process_alive() -> bool {
     let rc = unsafe { sys::kill(-1, 0) };
     if rc == 0 {
@@ -890,7 +1114,6 @@ struct PreparedChild {
     argv: Vec<CString>,
     envp: Vec<CString>,
     motd: Vec<u8>,
-    primary: bool,
 }
 
 impl PreparedChild {
@@ -921,23 +1144,29 @@ impl PreparedChild {
             argv,
             envp,
             motd,
-            primary,
         })
     }
 
-    fn exec_in_child(&self) -> ! {
+    fn exec_in_child(&self, status_wr: i32) -> ! {
         restore_child_signals();
-        let _ = unsafe { sys::setsid() };
-        let tty_fd = open_child_tty(&self.tty, self.primary);
-        if tty_fd >= 0 {
+        if unsafe { sys::setsid() } < 0 {
+            fail_child(status_wr, CHILD_STAGE_SETSID, sys::last_errno());
+        }
+        let tty_fd = unsafe { sys::open(self.tty.as_ptr(), O_RDWR) };
+        if tty_fd < 0 {
+            fail_child(status_wr, CHILD_STAGE_OPEN_TTY, sys::last_errno());
+        }
+        if unsafe { sys::ioctl(tty_fd, TIOCSCTTY, 0i32) } < 0 {
+            fail_child(status_wr, CHILD_STAGE_TIOCSCTTY, sys::last_errno());
+        }
+        for target in [FD_STDIN, FD_STDOUT, FD_STDERR] {
+            if unsafe { sys::dup2(tty_fd, target) } < 0 {
+                fail_child(status_wr, CHILD_STAGE_DUP2, sys::last_errno());
+            }
+        }
+        if tty_fd > FD_STDERR {
             unsafe {
-                let _ = sys::ioctl(tty_fd, TIOCSCTTY, 0i32);
-                let _ = sys::dup2(tty_fd, FD_STDIN);
-                let _ = sys::dup2(tty_fd, FD_STDOUT);
-                let _ = sys::dup2(tty_fd, FD_STDERR);
-                if tty_fd > FD_STDERR {
-                    sys::close(tty_fd);
-                }
+                sys::close(tty_fd);
             }
         }
         unsafe {
@@ -956,23 +1185,9 @@ impl PreparedChild {
                 argv_ptrs.as_ptr(),
                 envp_ptrs.as_ptr(),
             );
-            let err = sys::last_errno();
-            let msg = format!(
-                "init: exec {} failed: errno={err}\n",
-                self.exec_path.to_string_lossy()
-            );
-            sys::write_best_effort(FD_STDERR, msg.as_bytes());
-            sys::_exit(EXIT_EXEC_FAILED);
         }
+        fail_child(status_wr, CHILD_STAGE_EXEC, sys::last_errno());
     }
-}
-
-fn open_child_tty(tty: &CString, primary: bool) -> i32 {
-    let fd = unsafe { sys::open(tty.as_ptr(), O_RDWR) };
-    if fd >= 0 {
-        return fd;
-    }
-    if primary { FD_STDIN } else { -1 }
 }
 
 fn restore_child_signals() {
@@ -992,9 +1207,9 @@ fn build_merged_envp(overrides: &[(String, String)]) -> Vec<CString> {
     for (key, val) in overrides {
         if let Some((_, existing)) = pairs.iter_mut().find(|(k, _)| k == key) {
             *existing = val.clone();
-        } else {
-            pairs.push((key.clone(), val.clone()));
+            continue;
         }
+        pairs.push((key.clone(), val.clone()));
     }
     let mut envp = Vec::with_capacity(pairs.len());
     for (k, v) in pairs {

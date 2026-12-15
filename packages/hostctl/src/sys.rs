@@ -18,6 +18,7 @@ pub const MSG_NOSIGNAL: i32 = 0x4000;
 pub const SHUT_WR: i32 = 2;
 
 pub const POLLIN: i16 = 0x0001;
+pub const POLLOUT: i16 = 0x0002;
 pub const POLLERR: i16 = 0x1000;
 pub const POLLHUP: i16 = 0x2000;
 pub const POLLNVAL: i16 = 0x4000;
@@ -25,12 +26,16 @@ pub const POLLNVAL: i16 = 0x4000;
 pub const SIGINT: i32 = 2;
 pub const SIGPIPE: i32 = 13;
 pub const SIGTERM: i32 = 15;
-pub const SIG_IGN: usize = 1;
+// Waffle wasi-libc `<signal.h>` defines `SIG_IGN` as `((void (*)(int))-2)`
+// because table slot 1 can hold a real handler.
+pub const SIG_IGN: usize = usize::MAX - 1;
 
 pub const EAGAIN: i32 = 6;
+pub const EBADF: i32 = 8;
 pub const ECONNREFUSED: i32 = 14;
 pub const EINTR: i32 = 27;
 pub const ENOENT: i32 = 44;
+pub const EPIPE: i32 = 64;
 
 const UNIX_PATH_MAX: usize = 108;
 
@@ -74,6 +79,7 @@ const _: () = assert!(size_of::<PollFd>() == 8);
 const _: () = assert!(size_of::<SigSet>() == 128);
 const _: () = assert!(size_of::<SigAction>() == 140);
 const _: () = assert!(size_of::<SockAddrUn>() == 110);
+const _: () = assert!(SIG_IGN == -2isize as usize);
 
 unsafe extern "C" {
     fn __errno_location() -> *mut c_int;
