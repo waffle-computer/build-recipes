@@ -84,7 +84,8 @@ export async function buildSdl3Demo(): Promise<BuiltSdl3Demo> {
     targetWayland.ffiLib,
   ]
 
-  if (!isOutputUpToDate(wasmPath, [demoSrc].concat(libs))) {
+  const cacheInputs = [demoSrc, join(sdlTarget.includeDir, "SDL3/SDL.h")].concat(libs)
+  if (!isOutputUpToDate(wasmPath, cacheInputs)) {
     const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
     const cFlags = cfg.cFlags.concat(
       targetFlags,

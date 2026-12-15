@@ -4,37 +4,45 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import {
-  releaseDownload,
-  WASI_THREADS_TARGET,
-  wasiTarget,
-  type WasiTarget,
-} from "@waffle-os/runtime/tooling"
+import { releaseDownload, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
   buildWaylandSdk,
   type PreparedWaylandSdk,
 } from "../../webgpu-sdk/scripts/build-wayland-sdk.ts"
 import {
+  ensureAtomicPinnedSourceCache,
+  verifyArchiveNoEmscriptenSymbols,
+  verifySingleThreadedArchiveHygiene,
+  type SourcePinEntry,
+} from "../../wink/scripts/common.ts"
+import {
+  ALL_SDL3_TARGETS,
   ensureWasiConfig,
   isStampCurrent,
   repoRoot,
+  resolveSourceCacheDir,
   runtimePackageRoot,
   sha256Bytes,
+  sha256File,
   sha256String,
+  wasiLibcPinFile,
   waylandDepsOutDir,
   writeStamp,
 } from "./common.ts"
 
 const WAYLAND_SDK_INPUTS_DIR = join(runtimePackageRoot, "tooling/program/wayland-sdk")
 const WAYLAND_CACHE_DIR = join(repoRoot, ".waffle-cache/wayland-sdk")
+const WAYLAND_XKB_CACHE_PREFIX = "wayland-deps-xkb"
 const WAYLAND_CURSOR_SRCS = ["wayland-cursor.c", "os-compatibility.c", "xcursor.c"] as const
 const EXPECTED_XKB_SOURCE_COUNT = 39
 
@@ -45,6 +53,7 @@ interface UpstreamPin {
 
 interface WaylandSourcesJson {
   readonly wayland: UpstreamPin
+  readonly "wayland-protocols": UpstreamPin
   readonly libxkbcommon: UpstreamPin
 }
 
@@ -64,6 +73,7 @@ export interface BuiltWaylandDeps {
   readonly waylandVersion: string
   readonly xkbcommonVersion: string
   readonly baseWayland: PreparedWaylandSdk
+  readonly sourcePins: readonly SourcePinEntry[]
   readonly targets: Readonly<Record<WasiTarget, TargetWaylandDeps>>
 }
 
@@ -73,20 +83,54 @@ function readWaylandSourcesJson(): WaylandSourcesJson {
   return JSON.parse(readFileSync(path, "utf8")) as WaylandSourcesJson
 }
 
+export function getWaylandDepSourcePins(sources: WaylandSourcesJson): readonly SourcePinEntry[] {
+  const ffiHash = sha256String(
+    JSON.stringify({
+      c: sha256File(join(WAYLAND_SDK_INPUTS_DIR, "ffi/ffi.c")),
+      h: sha256File(join(WAYLAND_SDK_INPUTS_DIR, "ffi/ffi.h")),
+    }),
+  )
+  return [
+    { name: "wayland", repository: sources.wayland.url, revision: sources.wayland.sha256 },
+    {
+      name: "wayland-protocols",
+      repository: sources["wayland-protocols"].url,
+      revision: sources["wayland-protocols"].sha256,
+    },
+    { name: "libffi", repository: "runtime/tooling/program/wayland-sdk/ffi", revision: ffiHash },
+    {
+      name: "libxkbcommon",
+      repository: sources.libxkbcommon.url,
+      revision: sources.libxkbcommon.sha256,
+    },
+  ]
+}
+
+function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamPin): string {
+  const candidates = [
+    join(archiveDir, `${pin.sha256}.tar.gz`),
+    join(archiveDir, `${pin.sha256}.archive`),
+    join(archiveDir, `${pin.sha256}-${label}.tar.gz`),
+  ]
+  const offlinePath = candidates.find((candidate) => existsSync(candidate))
+  assert.ok(
+    offlinePath,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned ${label} archive (${pin.sha256})`,
+  )
+  assert.equal(
+    sha256Bytes(readFileSync(offlinePath)),
+    pin.sha256,
+    `${label} offline archive checksum mismatch`,
+  )
+  return offlinePath
+}
+
 async function ensureVerifiedTarball(label: string, pin: UpstreamPin): Promise<string> {
-  mkdirSync(WAYLAND_CACHE_DIR, { recursive: true })
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    const offlinePath = join(archiveDir, `${pin.sha256}.tar.gz`)
-    if (existsSync(offlinePath)) {
-      assert.equal(
-        sha256Bytes(readFileSync(offlinePath)),
-        pin.sha256,
-        `${label} offline archive checksum mismatch`,
-      )
-      return offlinePath
-    }
+    return resolveOfflineTarball(archiveDir, label, pin)
   }
+  mkdirSync(WAYLAND_CACHE_DIR, { recursive: true })
   const cachedPath = join(WAYLAND_CACHE_DIR, `${pin.sha256}-${label}.tar.gz`)
   if (existsSync(cachedPath) && sha256Bytes(readFileSync(cachedPath)) === pin.sha256) {
     return cachedPath
@@ -95,14 +139,29 @@ async function ensureVerifiedTarball(label: string, pin: UpstreamPin): Promise<s
   assert.ok(response.ok, `Failed to download ${pin.url}: HTTP ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
   assert.equal(sha256Bytes(bytes), pin.sha256, `${label} downloaded archive checksum mismatch`)
-  writeFileSync(cachedPath, bytes)
+
+  const tempDir = mkdtempSync(join(WAYLAND_CACHE_DIR, `.${label}-`))
+  try {
+    const tempFile = join(tempDir, `${pin.sha256}-${label}.tar.gz`)
+    writeFileSync(tempFile, bytes)
+    renameSync(tempFile, cachedPath)
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
+  }
   return cachedPath
 }
 
-function extractTarball(archivePath: string, destDir: string): void {
-  rmSync(destDir, { recursive: true, force: true })
-  mkdirSync(destDir, { recursive: true })
-  execFileSync("tar", ["-xzf", archivePath, "--strip-components=1", "-C", destDir])
+function extractTarballIntoStage(archivePath: string, stageDir: string): void {
+  execFileSync("tar", ["-xzf", archivePath, "--strip-components=1", "-C", stageDir])
+}
+
+function ensurePinnedXkbSourceCache(archivePath: string, pins: readonly SourcePinEntry[]): string {
+  return ensureAtomicPinnedSourceCache({
+    cacheDir: resolveSourceCacheDir(),
+    prefix: WAYLAND_XKB_CACHE_PREFIX,
+    pins,
+    populate: (stageDir) => extractTarballIntoStage(archivePath, stageDir),
+  })
 }
 
 function parseMesonVersion(dirPath: string): string {
@@ -196,15 +255,28 @@ function writePkgConfigFiles(
   )
 }
 
-function buildTargetDeps(
-  target: WasiTarget,
-  baseWayland: PreparedWaylandSdk,
-  xkbDir: string,
-  xkbSources: readonly string[],
-  includeDir: string,
-  waylandVersion: string,
-  xkbVersion: string,
-): TargetWaylandDeps {
+function verifyDepArchiveHygiene(sdkPath: string, archivePath: string, target: WasiTarget): void {
+  const label = `${basename(archivePath)} (${target})`
+  if (target === wasiTarget) {
+    verifySingleThreadedArchiveHygiene(sdkPath, archivePath, label)
+    return
+  }
+  verifyArchiveNoEmscriptenSymbols(sdkPath, archivePath, label)
+}
+
+interface TargetBuildContext {
+  readonly target: WasiTarget
+  readonly baseWayland: PreparedWaylandSdk
+  readonly xkbDir: string
+  readonly xkbSources: readonly string[]
+  readonly includeDir: string
+  readonly waylandVersion: string
+  readonly xkbVersion: string
+  readonly sourcePins: readonly SourcePinEntry[]
+}
+
+function buildTargetDeps(ctx: TargetBuildContext): TargetWaylandDeps {
+  const { target, baseWayland, xkbDir, xkbSources, includeDir, waylandVersion, xkbVersion } = ctx
   const { cfg, env } = ensureWasiConfig(target, false)
   const targetDir = join(waylandDepsOutDir, target)
   const objDir = join(targetDir, "obj")
@@ -223,31 +295,30 @@ function buildTargetDeps(
       target,
       sdk: cfg.sdk,
       sysroot: cfg.sysroot,
+      wasiLibcPinHash: sha256File(wasiLibcPinFile),
+      sourcePins: ctx.sourcePins,
+      waylandClientHash: sha256File(waylandClientLib),
+      ffiHash: sha256File(ffiLib),
       waylandVersion,
       xkbVersion,
     }),
   )
+  const result: TargetWaylandDeps = {
+    target,
+    libDir: targetDir,
+    pkgConfigDir,
+    waylandClientLib,
+    waylandCursorLib,
+    xkbcommonLib,
+    ffiLib,
+  }
   if (
     isStampCurrent(targetDir, stampKey) &&
     existsSync(waylandCursorLib) &&
     existsSync(xkbcommonLib)
   ) {
-    writePkgConfigFiles(
-      pkgConfigDir,
-      includeDir,
-      { target, libDir: targetDir, waylandClientLib, waylandCursorLib, xkbcommonLib, ffiLib },
-      waylandVersion,
-      xkbVersion,
-    )
-    return {
-      target,
-      libDir: targetDir,
-      pkgConfigDir,
-      waylandClientLib,
-      waylandCursorLib,
-      xkbcommonLib,
-      ffiLib,
-    }
+    writePkgConfigFiles(pkgConfigDir, includeDir, result, waylandVersion, xkbVersion)
+    return result
   }
 
   const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
@@ -277,6 +348,7 @@ function buildTargetDeps(
     })
     rmSync(libPath, { force: true })
     execFileSync(llvmAr, ["rcs", libPath].concat(objects), { env, stdio: "inherit" })
+    verifyDepArchiveHygiene(cfg.sdk, libPath, target)
   }
 
   const cursorSources = WAYLAND_CURSOR_SRCS.map((name) => join(waylandDir, "cursor", name))
@@ -295,22 +367,13 @@ function buildTargetDeps(
   ]
   compileAndArchive(xkbcommonLib, xkbSources, xkbFlags)
 
-  const result: TargetWaylandDeps = {
-    target,
-    libDir: targetDir,
-    pkgConfigDir,
-    waylandClientLib,
-    waylandCursorLib,
-    xkbcommonLib,
-    ffiLib,
-  }
   writePkgConfigFiles(pkgConfigDir, includeDir, result, waylandVersion, xkbVersion)
   writeStamp(targetDir, stampKey)
   return result
 }
 
 export async function buildWaylandDeps(
-  targets: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET],
+  targets: readonly WasiTarget[] = ALL_SDL3_TARGETS,
 ): Promise<BuiltWaylandDeps> {
   const { env } = ensureWasiConfig(wasiTarget, false)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
@@ -318,11 +381,9 @@ export async function buildWaylandDeps(
   }
   const baseWayland = await buildWaylandSdk(targets)
   const sources = readWaylandSourcesJson()
+  const sourcePins = getWaylandDepSourcePins(sources)
   const xkbTar = await ensureVerifiedTarball("libxkbcommon", sources.libxkbcommon)
-  const xkbDir = join(waylandDepsOutDir, "libxkbcommon")
-  if (!existsSync(join(xkbDir, "meson.build"))) {
-    extractTarball(xkbTar, xkbDir)
-  }
+  const xkbDir = ensurePinnedXkbSourceCache(xkbTar, sourcePins)
 
   const waylandDir = join(baseWayland.buildDir, "wayland")
   const waylandVersion = parseMesonVersion(waylandDir)
@@ -333,15 +394,16 @@ export async function buildWaylandDeps(
 
   const builtTargets: Partial<Record<WasiTarget, TargetWaylandDeps>> = {}
   for (const target of targets) {
-    builtTargets[target] = buildTargetDeps(
+    builtTargets[target] = buildTargetDeps({
       target,
       baseWayland,
       xkbDir,
       xkbSources,
       includeDir,
       waylandVersion,
-      xkbcommonVersion,
-    )
+      xkbVersion: xkbcommonVersion,
+      sourcePins,
+    })
   }
 
   const waylandScanner = join(baseWayland.buildDir, "wayland-scanner")
@@ -353,6 +415,7 @@ export async function buildWaylandDeps(
     waylandVersion,
     xkbcommonVersion,
     baseWayland,
+    sourcePins,
     targets: builtTargets as Record<WasiTarget, TargetWaylandDeps>,
   }
 }

@@ -12,6 +12,8 @@ import {
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import {
+  runtimeBuildInputs,
+  WASI_THREADS_TARGET,
   wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
@@ -19,17 +21,16 @@ import {
 } from "@waffle-os/runtime/tooling"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 
+export const ALL_SDL3_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET]
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
-const runtimePackageLink = resolve(repoRoot, "node_modules/@waffle-os/runtime")
-export const runtimePackageRoot = existsSync(runtimePackageLink)
-  ? realpathSync(runtimePackageLink)
-  : runtimePackageLink
+export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
 export const buildRoot = join(packageRoot, ".build")
 export const waylandDepsOutDir = join(buildRoot, "wayland-deps")
 export const sdlOutDir = join(buildRoot, "sdl3")
 export const demoOutDir = join(buildRoot, "demos")
 export const toolchainFile = join(runtimePackageRoot, "cmake/waffle-toolchain.cmake")
+export const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
 export const sourcesLock = lockManifest
 
 const SHARED_SDL_CACHE = "/work/cache/sdl3-sources"
@@ -74,18 +75,14 @@ export function resolvePinnedWasiEnv(): NodeJS.ProcessEnv {
   if (process.env.WASI_SDK_PATH && existsSync(process.env.WASI_SDK_PATH)) {
     return process.env
   }
-  const libcPinPath = join(runtimePackageRoot, "scripts/wasi-libc.json")
-  const libcPin = JSON.parse(readFileSync(libcPinPath, "utf8")) as {
+  const libcPin = JSON.parse(readFileSync(wasiLibcPinFile, "utf8")) as {
     readonly wasiSdkVersion?: string
   }
   const version = libcPin.wasiSdkVersion
-  if (version) {
-    const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
-    if (existsSync(join(candidate, "bin/clang"))) {
-      return { ...process.env, WASI_SDK_PATH: candidate }
-    }
-  }
-  return process.env
+  if (!version) return process.env
+  const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
+  if (!existsSync(join(candidate, "bin/clang"))) return process.env
+  return { ...process.env, WASI_SDK_PATH: candidate }
 }
 
 export function ensureWasiConfig(target: WasiTarget = wasiTarget, cpp = true) {

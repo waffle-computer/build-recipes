@@ -105,7 +105,7 @@ diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_wayla
 +#endif
      xdg_surface_ack_configure(xdg, serial);
 +#ifdef SDL_VIDEO_OPENGL_WINK
-+    Wayland_Wink_CommitPendingResize(wind);
++    (void)Wayland_Wink_CommitPendingResize(wind);
 +#endif
  
      if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {

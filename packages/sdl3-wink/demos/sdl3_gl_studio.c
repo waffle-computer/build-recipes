@@ -14,6 +14,14 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_opengl.h>
 
+#ifdef __wasi__
+/* Diagnostic latch hooks exported by libwink.a (zero direct Wink/Wayland headers). */
+extern void wink_waffle_reset_error_count(void);
+extern void wink_waffle_reset_device_lost(void);
+extern uint32_t wink_waffle_webgpu_error_count(void);
+extern int wink_waffle_unexpected_device_lost(void);
+#endif
+
 enum {
     STUDIO_WIN1_INIT_W = 320,
     STUDIO_WIN1_INIT_H = 240,
@@ -158,6 +166,7 @@ typedef struct StudioState {
     float last_x;
     float last_y;
     bool running;
+    bool render_failed;
 } StudioState;
 
 #define LOAD_GL(field, sym)                                                              \
@@ -835,7 +844,12 @@ static void render_window1(StudioState *state)
 {
     StudioWindow *sw = &state->win1;
     if (sw->window == NULL || sw->ctx == NULL) return;
-    if (!SDL_GL_MakeCurrent(sw->window, sw->ctx)) return;
+    if (!SDL_GL_MakeCurrent(sw->window, sw->ctx)) {
+        fprintf(stderr, "sdl3-gl-studio: SDL_GL_MakeCurrent(win1) failed: %s\n", SDL_GetError());
+        state->render_failed = true;
+        state->running = false;
+        return;
+    }
 
     SDL_GetWindowSizeInPixels(sw->window, &sw->pixel_w, &sw->pixel_h);
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0u);
@@ -875,7 +889,12 @@ static void render_window1(StudioState *state)
     g_gl.BindVertexArray(sw->mesh_vao);
     g_gl.DrawArrays(GL_TRIANGLES, 0, STUDIO_CUBE_VERTS);
 
-    SDL_GL_SwapWindow(sw->window);
+    if (!SDL_GL_SwapWindow(sw->window)) {
+        fprintf(stderr, "sdl3-gl-studio: SDL_GL_SwapWindow(win1) failed: %s\n", SDL_GetError());
+        state->render_failed = true;
+        state->running = false;
+        return;
+    }
     sw->frame_count += 1u;
     if (sw->frame_count <= 4u) {
         printf("SDL3_FRAME window=1 n=%u size=%dx%d\n", sw->frame_count, sw->pixel_w, sw->pixel_h);
@@ -887,7 +906,12 @@ static void render_window2(StudioState *state)
 {
     StudioWindow *sw = &state->win2;
     if (sw->window == NULL || sw->ctx == NULL) return;
-    if (!SDL_GL_MakeCurrent(sw->window, sw->ctx)) return;
+    if (!SDL_GL_MakeCurrent(sw->window, sw->ctx)) {
+        fprintf(stderr, "sdl3-gl-studio: SDL_GL_MakeCurrent(win2) failed: %s\n", SDL_GetError());
+        state->render_failed = true;
+        state->running = false;
+        return;
+    }
 
     SDL_GetWindowSizeInPixels(sw->window, &sw->pixel_w, &sw->pixel_h);
     g_gl.BindFramebuffer(GL_FRAMEBUFFER, 0u);
@@ -912,10 +936,37 @@ static void render_window2(StudioState *state)
     g_gl.BindVertexArray(sw->mesh_vao);
     g_gl.DrawArrays(GL_TRIANGLES, 0, STUDIO_OCTA_VERTS);
 
-    SDL_GL_SwapWindow(sw->window);
+    if (!SDL_GL_SwapWindow(sw->window)) {
+        fprintf(stderr, "sdl3-gl-studio: SDL_GL_SwapWindow(win2) failed: %s\n", SDL_GetError());
+        state->render_failed = true;
+        state->running = false;
+        return;
+    }
     sw->frame_count += 1u;
     if (sw->frame_count <= 4u) {
         printf("SDL3_FRAME window=2 n=%u size=%dx%d\n", sw->frame_count, sw->pixel_w, sw->pixel_h);
+        fflush(stdout);
+    }
+}
+
+static void handle_reopen_window_key(StudioState *state)
+{
+    if (state->win2.window == NULL) {
+        if (open_studio_window(
+            &state->win2, 2, "Wink Shader Monitor",
+            STUDIO_WIN2_INIT_W, STUDIO_WIN2_INIT_H, true, &state->shared
+        )) {
+            printf("SDL3_WINDOW_REOPENED slot=2\n");
+            fflush(stdout);
+        }
+        return;
+    }
+    if (state->win1.window != NULL) return;
+    if (open_studio_window(
+        &state->win1, 1, "Wink 3D Viewport",
+        STUDIO_WIN1_INIT_W, STUDIO_WIN1_INIT_H, true, &state->shared
+    )) {
+        printf("SDL3_WINDOW_REOPENED slot=1\n");
         fflush(stdout);
     }
 }
@@ -943,25 +994,7 @@ static void handle_key_down(StudioState *state, SDL_Keycode key)
         return;
     }
     if (key == SDLK_N) {
-        if (state->win2.window == NULL) {
-            if (open_studio_window(
-                &state->win2, 2, "Wink Shader Monitor",
-                STUDIO_WIN2_INIT_W, STUDIO_WIN2_INIT_H, true, &state->shared
-            )) {
-                printf("SDL3_WINDOW_REOPENED slot=2\n");
-                fflush(stdout);
-            }
-            return;
-        }
-        if (state->win1.window == NULL) {
-            if (open_studio_window(
-                &state->win1, 1, "Wink 3D Viewport",
-                STUDIO_WIN1_INIT_W, STUDIO_WIN1_INIT_H, true, &state->shared
-            )) {
-                printf("SDL3_WINDOW_REOPENED slot=1\n");
-                fflush(stdout);
-            }
-        }
+        handle_reopen_window_key(state);
     }
 }
 
@@ -1034,6 +1067,30 @@ static void handle_mouse_motion(StudioState *state, const SDL_MouseMotionEvent *
     }
 }
 
+static void handle_mouse_button_down(StudioState *state, const SDL_MouseButtonEvent *ev)
+{
+    if (state->win1.window == NULL || ev->windowID != state->win1.id) return;
+    if (ev->button != SDL_BUTTON_LEFT) return;
+    state->dragging = true;
+    state->dragged_far = false;
+    state->press_x = ev->x;
+    state->press_y = ev->y;
+    state->last_x = ev->x;
+    state->last_y = ev->y;
+}
+
+static void handle_mouse_button_up(StudioState *state, const SDL_MouseButtonEvent *ev)
+{
+    if (!state->dragging || ev->button != SDL_BUTTON_LEFT) return;
+    state->dragging = false;
+    if (state->dragged_far) {
+        printf("SDL3_ORBIT window=1 yaw=%.3f pitch=%.3f\n", (double)state->yaw, (double)state->pitch);
+        fflush(stdout);
+        return;
+    }
+    (void)perform_window1_pick(state, ev->x, ev->y);
+}
+
 static void dispatch_event(StudioState *state, const SDL_Event *ev)
 {
     switch (ev->type) {
@@ -1051,32 +1108,26 @@ static void dispatch_event(StudioState *state, const SDL_Event *ev)
         handle_key_down(state, ev->key.key);
         return;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (state->win1.window != NULL && ev->button.windowID == state->win1.id
-            && ev->button.button == SDL_BUTTON_LEFT) {
-            state->dragging = true;
-            state->dragged_far = false;
-            state->press_x = ev->button.x;
-            state->press_y = ev->button.y;
-            state->last_x = ev->button.x;
-            state->last_y = ev->button.y;
-        }
+        handle_mouse_button_down(state, &ev->button);
         return;
     case SDL_EVENT_MOUSE_MOTION:
         handle_mouse_motion(state, &ev->motion);
         return;
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (state->dragging && ev->button.button == SDL_BUTTON_LEFT) {
-            state->dragging = false;
-            if (state->dragged_far) {
-                printf("SDL3_ORBIT window=1 yaw=%.3f pitch=%.3f\n", (double)state->yaw, (double)state->pitch);
-                fflush(stdout);
-            } else {
-                (void)perform_window1_pick(state, ev->button.x, ev->button.y);
-            }
-        }
+        handle_mouse_button_up(state, &ev->button);
         return;
     default:
         return;
+    }
+}
+
+static void pump_studio_events(StudioState *state)
+{
+    SDL_Event ev;
+    if (!SDL_WaitEventTimeout(&ev, STUDIO_EVENT_WAIT_MS)) return;
+    dispatch_event(state, &ev);
+    while (state->running && SDL_PollEvent(&ev)) {
+        dispatch_event(state, &ev);
     }
 }
 
@@ -1113,6 +1164,10 @@ static void cleanup_shared_resources(StudioState *state)
 
 int main(void)
 {
+#ifdef __wasi__
+    wink_waffle_reset_error_count();
+    wink_waffle_reset_device_lost();
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         fprintf(stderr, "sdl3-gl-studio: SDL_Init failed: %s\n", SDL_GetError());
         return 1;
@@ -1169,13 +1224,7 @@ int main(void)
     fflush(stdout);
 
     while (state.running) {
-        SDL_Event ev;
-        if (SDL_WaitEventTimeout(&ev, STUDIO_EVENT_WAIT_MS)) {
-            dispatch_event(&state, &ev);
-            while (state.running && SDL_PollEvent(&ev)) {
-                dispatch_event(&state, &ev);
-            }
-        }
+        pump_studio_events(&state);
         if (!state.running) break;
 
         if (!state.spin_paused) {
@@ -1183,6 +1232,7 @@ int main(void)
             state.spin_win2 += STUDIO_SPIN_STEP_WIN2;
         }
         render_window1(&state);
+        if (!state.running) break;
         render_window2(&state);
     }
 
@@ -1190,12 +1240,35 @@ int main(void)
     close_studio_window(&state.win1);
     close_studio_window(&state.win2);
     SDL_Quit();
+#ifdef __wasi__
+    const uint32_t webgpu_errors = wink_waffle_webgpu_error_count();
+    const int device_lost = wink_waffle_unexpected_device_lost();
+#else
+    const uint32_t webgpu_errors = 0u;
+    const int device_lost = 0;
+#endif
 #ifdef __wasm__
     size_t peak_pages = __builtin_wasm_memory_size(0);
 #else
     size_t peak_pages = 0u;
 #endif
-    printf("SDL3_STUDIO_OK peak_pages=%zu\n", peak_pages);
+    if (state.render_failed || webgpu_errors != 0u || device_lost != 0) {
+        fprintf(
+            stderr,
+            "sdl3-gl-studio: failed (render_failed=%d webgpu_errors=%u device_lost=%d peak_pages=%zu)\n",
+            state.render_failed ? 1 : 0,
+            webgpu_errors,
+            device_lost,
+            peak_pages
+        );
+        return 1;
+    }
+    printf(
+        "SDL3_STUDIO_OK webgpu_errors=%u device_lost=%d peak_pages=%zu\n",
+        webgpu_errors,
+        device_lost,
+        peak_pages
+    );
     fflush(stdout);
     return 0;
 }

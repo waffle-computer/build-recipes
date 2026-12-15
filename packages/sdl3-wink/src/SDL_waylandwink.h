@@ -22,7 +22,7 @@ extern bool Wayland_Wink_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool Wayland_Wink_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context);
 
 extern void Wayland_Wink_MarkResizePending(SDL_WindowData *data);
-extern void Wayland_Wink_CommitPendingResize(SDL_WindowData *data);
+extern bool Wayland_Wink_CommitPendingResize(SDL_WindowData *data);
 extern void Wayland_Wink_DestroyWindowSurface(SDL_WindowData *data);
 
 #endif /* SDL_VIDEO_OPENGL_WINK */

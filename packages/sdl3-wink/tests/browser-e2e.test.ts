@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
-import { afterAll, beforeAll, describe, test } from "bun:test"
+import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
 import { buildSdl3Demo, type BuiltSdl3Demo } from "../scripts/build-demo.ts"
-import { runtimePackageRoot } from "../scripts/common.ts"
 import type { Sdl3E2eOutput } from "./browser-e2e-page.ts"
 
 const SOFTWARE_WEBGPU_ARGS = [
@@ -25,7 +25,19 @@ const ISOLATION_HEADERS = {
 } as const
 
 const STABILITY_RUNS = 3
+const TEST_TIMEOUT_MS = 240_000
+const MIN_INIT_LIT_PIXELS = 2000
+const MIN_INIT_ANIM_DIFF_PIXELS = 300
+const MIN_ORBIT_DIFF_PIXELS = 500
+const MAX_RESET_DIFF_PIXELS = 50
+const MIN_PICK_DIFF_PIXELS = 500
+const MIN_SHRINK_LIT_PIXELS = 800
+const MIN_REGROW_LIT_PIXELS = 1500
+const MIN_RESIZE_ANIM_DIFF_PIXELS = 200
+const MIN_HIDPI_LIT_PIXELS = 5000
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
+
+setDefaultTimeout(TEST_TIMEOUT_MS)
 
 async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> {
   const built = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
@@ -35,9 +47,13 @@ async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> 
   return js
 }
 
+function resolveWorkerEntry(specifier: string): string {
+  return fileURLToPath(import.meta.resolve(specifier))
+}
+
 let demo: BuiltSdl3Demo
-let scratchDir: string
-let server: ReturnType<typeof Bun.serve>
+let scratchDir: string | undefined
+let server: ReturnType<typeof Bun.serve> | undefined
 let baseUrl: string
 
 beforeAll(async () => {
@@ -50,22 +66,22 @@ beforeAll(async () => {
       join(scratchDir, "app"),
       resolve(import.meta.dirname, "browser-e2e-page.ts"),
     ),
-    bundleBrowserEntry(join(scratchDir, "fs"), join(runtimePackageRoot, "browser/fs-worker.ts")),
+    bundleBrowserEntry(join(scratchDir, "fs"), resolveWorkerEntry("@waffle-os/runtime/workers/fs")),
     bundleBrowserEntry(
       join(scratchDir, "proc"),
-      join(runtimePackageRoot, "browser/process-owner-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/process-owner"),
     ),
     bundleBrowserEntry(
       join(scratchDir, "p1"),
-      join(runtimePackageRoot, "browser/preview1-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/preview1"),
     ),
     bundleBrowserEntry(
       join(scratchDir, "notif"),
-      join(runtimePackageRoot, "browser/notification-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/notification"),
     ),
     bundleBrowserEntry(
       join(scratchDir, "disp"),
-      join(runtimePackageRoot, "browser/display/service-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/display"),
     ),
   ])
 
@@ -96,11 +112,14 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (server) {
-    await server.stop(true)
-  }
-  if (scratchDir) {
-    rmSync(scratchDir, { recursive: true, force: true })
+  try {
+    if (server) {
+      await server.stop(true)
+    }
+  } finally {
+    if (scratchDir) {
+      rmSync(scratchDir, { recursive: true, force: true })
+    }
   }
 })
 
@@ -122,22 +141,34 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
   assert.equal(out.win2Title, "Wink Shader Monitor")
   assert.deepEqual(out.win1InitSize, { width: 320, height: 240 })
   assert.deepEqual(out.win2InitSize, { width: 240, height: 240 })
-  assert.ok(out.win1InitLitPixels > 2000, `win1 lit pixels too low: ${out.win1InitLitPixels}`)
-  assert.ok(out.win2InitLitPixels > 2000, `win2 lit pixels too low: ${out.win2InitLitPixels}`)
-  assert.ok(out.win1AnimDiffPixels > 300, `win1 did not animate: ${out.win1AnimDiffPixels}`)
-  assert.ok(out.win2AnimDiffPixels > 300, `win2 did not animate: ${out.win2AnimDiffPixels}`)
+  assert.ok(
+    out.win1InitLitPixels > MIN_INIT_LIT_PIXELS,
+    `win1 lit pixels too low: ${out.win1InitLitPixels}`,
+  )
+  assert.ok(
+    out.win2InitLitPixels > MIN_INIT_LIT_PIXELS,
+    `win2 lit pixels too low: ${out.win2InitLitPixels}`,
+  )
+  assert.ok(
+    out.win1AnimDiffPixels > MIN_INIT_ANIM_DIFF_PIXELS,
+    `win1 did not animate: ${out.win1AnimDiffPixels}`,
+  )
+  assert.ok(
+    out.win2AnimDiffPixels > MIN_INIT_ANIM_DIFF_PIXELS,
+    `win2 did not animate: ${out.win2AnimDiffPixels}`,
+  )
 
   /* 2 & 4. Keyboard Space pause, pointer drag orbit, and R reset. */
   assert.ok(out.stdout.includes("SDL3_KEY action=toggle_spin paused=1"), "Missing spin pause log")
   assert.equal(out.pausedDiffPixels, 0, `Paused frame still changed: ${out.pausedDiffPixels}`)
   assert.ok(out.stdout.includes("SDL3_ORBIT window=1"), "Missing pointer orbit log")
   assert.ok(
-    out.dragOrbitDiffPixels > 500,
+    out.dragOrbitDiffPixels > MIN_ORBIT_DIFF_PIXELS,
     `Pointer drag did not change 3D orbit pixels: ${out.dragOrbitDiffPixels}`,
   )
   assert.ok(out.stdout.includes("SDL3_KEY action=reset_camera"), "Missing camera reset log")
   assert.ok(
-    out.resetVsPreDragDiffPixels < 50,
+    out.resetVsPreDragDiffPixels < MAX_RESET_DIFF_PIXELS,
     `Reset camera diverged from pre-drag baseline: ${out.resetVsPreDragDiffPixels}`,
   )
 
@@ -145,46 +176,61 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
   assert.ok(out.stdout.includes("SDL3_PICK window=1 obj=1"), `Missing mesh pick:\n${out.stdout}`)
   assert.ok(out.stdout.includes("SDL3_PICK window=1 obj=0"), `Missing bg pick:\n${out.stdout}`)
   assert.ok(
-    out.pickHighlightDiffPixels > 500,
+    out.pickHighlightDiffPixels > MIN_PICK_DIFF_PIXELS,
     `Mesh pick did not visually highlight: ${out.pickHighlightDiffPixels}`,
   )
 
   /* 5. Live shrink, regrow, continued animation, and 2x HiDPI scale. */
   assert.deepEqual(out.shrinkSize, { width: 200, height: 160 })
-  assert.ok(out.shrinkLitPixels > 800, `Shrink lit pixels too low: ${out.shrinkLitPixels}`)
-  assert.deepEqual(out.regrowSize, { width: 280, height: 220 })
-  assert.ok(out.regrowLitPixels > 1500, `Regrow lit pixels too low: ${out.regrowLitPixels}`)
   assert.ok(
-    out.afterResizeAnimDiffPixels > 200,
+    out.shrinkLitPixels > MIN_SHRINK_LIT_PIXELS,
+    `Shrink lit pixels too low: ${out.shrinkLitPixels}`,
+  )
+  assert.deepEqual(out.regrowSize, { width: 280, height: 220 })
+  assert.ok(
+    out.regrowLitPixels > MIN_REGROW_LIT_PIXELS,
+    `Regrow lit pixels too low: ${out.regrowLitPixels}`,
+  )
+  assert.ok(
+    out.afterResizeAnimDiffPixels > MIN_RESIZE_ANIM_DIFF_PIXELS,
     `Window 1 stopped animating after resize: ${out.afterResizeAnimDiffPixels}`,
   )
   assert.deepEqual(out.hidpiSize, { width: 560, height: 440 })
-  assert.ok(out.hidpiLitPixels > 5000, `HiDPI lit pixels too low: ${out.hidpiLitPixels}`)
+  assert.ok(
+    out.hidpiLitPixels > MIN_HIDPI_LIT_PIXELS,
+    `HiDPI lit pixels too low: ${out.hidpiLitPixels}`,
+  )
   assert.ok(out.stdout.includes("pixel=560x440"), `Missing HiDPI resize log:\n${out.stdout}`)
 
   /* 6. Closing Window 1 keeps Window 2 rendering uninterrupted with shared GL objects. */
   assert.ok(out.stdout.includes("SDL3_WINDOW_CLOSED window=1"), "Missing Window 1 close log")
   assert.ok(
-    out.win2AfterWin1CloseLitPixels > 1500,
+    out.win2AfterWin1CloseLitPixels > MIN_REGROW_LIT_PIXELS,
     `Window 2 stopped rendering after Window 1 closed: ${out.win2AfterWin1CloseLitPixels}`,
   )
   assert.ok(
-    out.win2AfterWin1CloseAnimDiffPixels > 200,
+    out.win2AfterWin1CloseAnimDiffPixels > MIN_RESIZE_ANIM_DIFF_PIXELS,
     `Window 2 stopped animating after Window 1 closed: ${out.win2AfterWin1CloseAnimDiffPixels}`,
   )
 
-  /* 7. Repeated open/close lifecycle & clean exit. */
+  /* 7. Repeated open/close lifecycle & clean exit with latched WebGPU/device-loss check. */
   assert.ok(out.stdout.includes("SDL3_WINDOW_REOPENED slot=1"), "Missing reopen log")
-  assert.ok(out.reopenedLitPixels > 2000, `Reopened window lit too low: ${out.reopenedLitPixels}`)
   assert.ok(
-    out.reopenedAnimDiffPixels > 200,
+    out.reopenedLitPixels > MIN_INIT_LIT_PIXELS,
+    `Reopened window lit too low: ${out.reopenedLitPixels}`,
+  )
+  assert.ok(
+    out.reopenedAnimDiffPixels > MIN_RESIZE_ANIM_DIFF_PIXELS,
     `Reopened window did not animate: ${out.reopenedAnimDiffPixels}`,
   )
   assert.ok(out.stdout.includes("SDL3_WINDOW_CLOSED window=2"), "Missing Window 2 close log")
+  const okMatch = out.stdout.match(/SDL3_STUDIO_OK webgpu_errors=0 device_lost=0 peak_pages=(\d+)/)
   assert.ok(
-    /SDL3_STUDIO_OK peak_pages=\d+/.test(out.stdout),
-    `Missing clean shutdown marker with peak_pages:\n${out.stdout}`,
+    okMatch,
+    `Missing clean shutdown marker with zero errors/device_lost and peak_pages:\n${out.stdout}`,
   )
+  const peakPages = Number(okMatch[1])
+  assert.ok(peakPages > 0, `Expected positive peak_pages, got ${peakPages}`)
 }
 
 async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
@@ -219,12 +265,16 @@ async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
 
 describe("SDL3 Wayland + Wink multi-window interactive OpenGL Chromium SwiftShader E2E", () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
-    test(`real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`, async () => {
-      const output = await runSingleBrowserPass()
-      const reportPath = process.env.SDL3_E2E_CAPTURE_JSON
-      if (reportPath && run === 1) {
-        writeFileSync(reportPath, JSON.stringify({ sizes: demo.sizes, output }, null, 2))
-      }
-    }, 240_000)
+    test(
+      `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
+      async () => {
+        const output = await runSingleBrowserPass()
+        const reportPath = process.env.SDL3_E2E_CAPTURE_JSON
+        if (reportPath && run === 1) {
+          writeFileSync(reportPath, JSON.stringify({ sizes: demo.sizes, output }, null, 2))
+        }
+      },
+      TEST_TIMEOUT_MS,
+    )
   }
 })
