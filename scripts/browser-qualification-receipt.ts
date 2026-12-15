@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { assertNonEmptyString, assertPlainObject } from "../tools/json-strict.ts"
 import {
+  BASH_PROGRAM_ID,
   CANONICAL_FAMILIES,
+  DASH_PROGRAM_ID,
   FAMILY,
   type BrowserEngine,
   type CanonicalFamily,
@@ -54,11 +56,27 @@ export const CONSUMER_PROBE_BY_FAMILY: Readonly<Record<CanonicalFamily, Consumer
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
   },
+  [FAMILY.BASH]: {
+    family: FAMILY.BASH,
+    programId: BASH_PROGRAM_ID,
+    path: "/usr/bin/bash",
+    argv: ["-c", "echo consumer-ok"],
+    expectedStatus: 0,
+    expectedStdout: "consumer-ok\n",
+  },
   [FAMILY.COREUTILS]: {
     family: FAMILY.COREUTILS,
     programId: "echo",
     path: "/usr/bin/echo",
     argv: ["consumer-ok"],
+    expectedStatus: 0,
+    expectedStdout: "consumer-ok\n",
+  },
+  [FAMILY.DASH]: {
+    family: FAMILY.DASH,
+    programId: DASH_PROGRAM_ID,
+    path: "/usr/bin/dash",
+    argv: ["-c", "echo consumer-ok"],
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
   },

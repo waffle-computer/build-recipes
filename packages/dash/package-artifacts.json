@@ -1,0 +1,19 @@
+{
+  "files": [
+    "dist/dash.wasm",
+    "dist/dash-program.json",
+    "dist/dash.wasm.gz",
+    "dist/dash.wasm.br",
+    "dist/dash.sizes.json",
+    "dist/dash.source.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "dash",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/dash",
+      "aliases": ["/bin/dash", "/bin/sh", "/usr/bin/sh"]
+    }
+  ]
+}

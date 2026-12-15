@@ -85,6 +85,12 @@ function makeProgramArtifacts(
   return artifacts
 }
 
+function fixturePreparedReceipt(id: string): Record<string, unknown> {
+  if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
+  if (id === "dash" || id === "bash") return { profile: "ordinary", fork: "continuation" }
+  return { revision: 5, interruptRevision: 43 }
+}
+
 function makeFullCatalogFixture() {
   let seed = 1
   const families = CANONICAL_FAMILIES.map((family) => {
@@ -114,10 +120,7 @@ function makeFullCatalogFixture() {
         gzip: `${id}.wasm.gz`,
         brotli: `${id}.wasm.br`,
         derivation: `${id}-program.json`,
-        prepared:
-          id === "git"
-            ? { profile: "supervised-thread", fork: "continuation" }
-            : { revision: 5, interruptRevision: 43 },
+        prepared: fixturePreparedReceipt(id),
         ...(needsSymbols ? { symbols: `${id}-symbols.json` } : {}),
       }
     })
@@ -216,11 +219,11 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/4 schema", () => {
-  test("validates the exact 11-family 44-program catalog including distinct rg and rg-threads", () => {
+  test("validates the exact 13-family 46-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
-    expect(catalog.families.length).toBe(11)
+    expect(catalog.families.length).toBe(13)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
@@ -270,7 +273,7 @@ describe("waffle-program-release/4 schema", () => {
     const partialPublish = makeFullCatalogFixture()
     partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
-      /requires all 11 canonical families/,
+      /requires all 13 canonical families/,
     )
 
     const partialDryRun = makeFullCatalogFixture()
@@ -288,6 +291,15 @@ describe("waffle-program-release/4 schema", () => {
     for (const profile of ["ordinary", "shared", "supervised-thread"]) {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
+    }
+    for (const shellFamily of ["dash", "bash"] as const) {
+      const shellCatalog = makeFullCatalogFixture()
+      const shell = shellCatalog.families.find((family) => family.name === shellFamily)!
+        .programs[0]!
+      Object.assign(shell.prepared, { profile: "shared", fork: "continuation" })
+      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/ordinary receipt/)
+      Object.assign(shell.prepared, { profile: "ordinary", fork: null })
+      expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/continuation fork/)
     }
     const missingRgThreads = makeFullCatalogFixture()
     const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!
@@ -395,6 +407,12 @@ describe("waffle-program-release/4 schema", () => {
     expect(() =>
       validateBaseLicensePolicy([
         { family: "coreutils", category: LICENSE_POLICY.permissive, expression: "MIT" },
+        { family: "bash", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
+        {
+          family: "dash",
+          category: LICENSE_POLICY.copyleft,
+          expression: "BSD-3-Clause AND GPL-2.0-or-later",
+        },
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
       ]),

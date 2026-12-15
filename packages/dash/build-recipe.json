@@ -1,0 +1,42 @@
+{
+  "schema": "waffle-program-build-recipe/v1",
+  "status": "optional package implementation",
+  "sharedTools": "@waffle-os/runtime/tooling",
+  "copiedHelpers": false,
+  "familyRecipe": {
+    "root": "build-recipes root",
+    "waffle": "@waffle-os/runtime",
+    "targetDirectory": ".build/dash",
+    "releaseDirectory": ".build/dash/wasm32-wasip1/release"
+  },
+  "wasiSdk": "35.0",
+  "wasiLibc": "1b72a152edb3",
+  "wasiLibcTag": "waffle-v0.4.24",
+  "maxMemoryBytes": 268435456,
+  "target": "wasm32-wasip1",
+  "stackSizeBytes": 8388608,
+  "forkProfile": "continuation",
+  "toolRecipe": "scripts/build-dash.ts",
+  "generatedOutputs": [
+    "dash.wasm",
+    "dash-program.json",
+    "dash.wasm.gz",
+    "dash.wasm.br",
+    "dash.sizes.json",
+    "dash.source.json",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "upstream": {
+    "dash": {
+      "version": "0.5.12",
+      "repository": "https://git.kernel.org/pub/scm/utils/dash/dash.git",
+      "archiveSha256": "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a",
+      "licenseSha256": "254a7894923ff62e69184a991dcbccae97edee58a1105e8efbe78caf10595d72",
+      "gpl2LicenseSha256": "aaf135472f81c5b4a0dca9367e5bb5e9750032b5bebe5442b36e4c0a47430df3"
+    }
+  },
+  "patches": [],
+  "nativeOracle": "The native executable is compiled from the same pinned dash 0.5.12 source archive.",
+  "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest with profile=shared and forkProfile=continuation, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
+  "optimizationPolicy": "waffle-program-size-v2"
+}

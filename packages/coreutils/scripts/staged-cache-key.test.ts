@@ -11,6 +11,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
+import { readWasiLibcPin, runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { workspaceRoot } from "./build-config.ts"
 import {
   coreutilsStagedCacheKey,
@@ -25,12 +26,15 @@ const buildActionPath = resolve(workspaceRoot, ".github/actions/build-family/act
 const baseWorkflow = readFileSync(workflowPath, "utf8")
 const baseBuildAction = readFileSync(buildActionPath, "utf8")
 
+const pinnedWasiLibc = readWasiLibcPin(runtimeBuildInputs().root)
+const pinnedSdkVersion = `${pinnedWasiLibc.wasiSdkBuildVersion}\nwasi-libc: ${pinnedWasiLibc.wasiSdkLibcRevision}\nllvm: ${pinnedWasiLibc.llvmRevision.slice(0, 12)}\n`
+
 const baseEnv: NodeJS.ProcessEnv = {
   RUNNER_OS: "Linux",
   RUNNER_ARCH: "X64",
   ImageOS: "ubuntu24",
   ImageVersion: "20261201.1.0",
-  WASI_SDK_PATH: "/home/runner/work/_temp/wasi-sdk-34.0-x86_64-linux",
+  WASI_SDK_PATH: `/home/runner/work/_temp/wasi-sdk-${pinnedWasiLibc.wasiSdkVersion}-x86_64-linux`,
 }
 
 const baseToolchains: CoreutilsStagedKeyToolchains = {
@@ -61,7 +65,7 @@ const baseToolchains: CoreutilsStagedKeyToolchains = {
       "wasm32-wasip1": "b".repeat(64),
       "wasm32-wasip1-threads": "e".repeat(64),
     },
-    version: "34.0\nwasi-libc: 2e6fb9d8ee0c\n",
+    version: pinnedSdkVersion,
     treeSha256: "c".repeat(64),
   },
   wasmOpt: {
@@ -115,7 +119,7 @@ function createLiveRepoFixture(scratch: string) {
 
   const fakeSdk = resolve(scratch, "wasi-sdk")
   mkdirSync(resolve(fakeSdk, "bin"), { recursive: true })
-  writeFileSync(resolve(fakeSdk, "VERSION"), "34.0\nwasi-libc: 2e6fb9d8ee0c\n")
+  writeFileSync(resolve(fakeSdk, "VERSION"), pinnedSdkVersion)
   writeFileSync(resolve(fakeSdk, "bin/clang"), "clang-bytes", { mode: 0o755 })
   writeFileSync(resolve(fakeSdk, "bin/wasm-ld"), "lld-bytes")
 
@@ -235,7 +239,7 @@ test("hashDirectoryTree detects changes to bin/wasm-ld even when VERSION and cla
   try {
     const sdk = resolve(scratch, "wasi-sdk")
     mkdirSync(resolve(sdk, "bin"), { recursive: true })
-    writeFileSync(resolve(sdk, "VERSION"), "34.0\n")
+    writeFileSync(resolve(sdk, "VERSION"), "35.0+m\n")
     writeFileSync(resolve(sdk, "bin/clang"), "clang-bytes")
     writeFileSync(resolve(sdk, "bin/lld"), "lld-v1")
     symlinkSync("lld", resolve(sdk, "bin/wasm-ld"))

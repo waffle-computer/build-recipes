@@ -81,7 +81,7 @@ const MOCK_TOOLCHAINS: FamilyStagedKeyToolchains = {
   bun: { version: "1.4.4", revision: "rev1" },
   wasiSdk: {
     identities: { [wasiTarget]: "id-ordinary", [WASI_THREADS_TARGET]: "id-threads" },
-    version: "34.0",
+    version: "35.0+m",
     treeSha256: "b".repeat(64),
   },
   wasmOpt: {
@@ -185,9 +185,11 @@ function makeFailingBackupRemove(): {
 
 describe("staged program cache keys and snapshots", () => {
   test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
+    expect(stagedProgramFamilies).toContain("bash")
+    expect(stagedProgramFamilies).toContain("dash")
     expect(stagedProgramFamilies).toContain("grep")
     expect(stagedProgramFamilies).toContain("python")
-    expect(stagedProgramFamilies.length).toBe(10)
+    expect(stagedProgramFamilies.length).toBe(12)
 
     const baseOpts = {
       root: REPO_ROOT,

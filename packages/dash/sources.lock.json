@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "upstream": {
+    "dash": {
+      "name": "dash",
+      "version": "0.5.12",
+      "repository": "https://git.kernel.org/pub/scm/utils/dash/dash.git",
+      "archive": "https://deb.debian.org/debian/pool/main/d/dash/dash_0.5.12.orig.tar.gz",
+      "archiveSha256": "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a",
+      "archiveBytes": 246054,
+      "spdx": "BSD-3-Clause AND GPL-2.0-or-later",
+      "licensePath": "licenses/LICENSE.dash",
+      "licenseSha256": "254a7894923ff62e69184a991dcbccae97edee58a1105e8efbe78caf10595d72",
+      "gpl2LicensePath": "licenses/LICENSE.GPL-2.0-or-later.txt",
+      "gpl2LicenseSha256": "aaf135472f81c5b4a0dca9367e5bb5e9750032b5bebe5442b36e4c0a47430df3",
+      "sourceNotices": [
+        {
+          "sourcePath": "src/bltin/test.c",
+          "licensePath": "licenses/NOTICE.dash-test.txt",
+          "sha256": "300db1d0231041b64598d0cc79cabfee5b77236044d88279f5f1a2cfe9693b9c"
+        },
+        {
+          "sourcePath": "src/miscbltin.c",
+          "licensePath": "licenses/NOTICE.dash-miscbltin.txt",
+          "sha256": "1302f6ea881a31788f97a1f65233939c4d67b5f7b20fd2632d3f6f4521337411"
+        },
+        {
+          "sourcePath": "src/mksignames.c",
+          "licensePath": "licenses/NOTICE.dash-mksignames.txt",
+          "sha256": "ccd6bdc0b69a9efb8752c614f0221e6a05722aca68996be3aec8f9bff6f856ff"
+        }
+      ]
+    }
+  },
+  "patches": [],
+  "wasiLibc": {
+    "tag": "waffle-v0.4.24",
+    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
+  },
+  "spdxClosure": "BSD-3-Clause AND GPL-2.0-or-later AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause",
+  "adaptation": "Unmodified dash 0.5.12 compiled against the Waffle wasm32-wasip1 sysroot with waffle-process.o, waffle-continuation-fork.o, and exnref SjLj."
+}

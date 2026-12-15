@@ -5,6 +5,8 @@ import { PYTHON_UPSTREAM_ARCHIVE } from "../python-descriptor.ts"
 import { FAMILY } from "../release-schema.ts"
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [
+  FAMILY.BASH,
+  FAMILY.DASH,
   FAMILY.GIT_WASI,
   FAMILY.JQ,
   FAMILY.PYTHON,

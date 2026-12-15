@@ -1,0 +1,19 @@
+{
+  "files": [
+    "dist/bash.wasm",
+    "dist/bash-program.json",
+    "dist/bash.wasm.gz",
+    "dist/bash.wasm.br",
+    "dist/bash.sizes.json",
+    "dist/bash.source.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "bash",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/bash",
+      "aliases": ["/bin/bash"]
+    }
+  ]
+}

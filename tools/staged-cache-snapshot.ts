@@ -2,19 +2,22 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, resolve, sep } from "node:path"
+import { FAMILY } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
 export const stagedProgramFamilies = [
-  "awk",
-  "diffutils",
-  "findutils",
-  "git-wasi",
-  "grep",
-  "jq",
-  "python",
-  "ripgrep",
-  "sed",
-  "tar",
+  FAMILY.AWK,
+  FAMILY.BASH,
+  FAMILY.DASH,
+  FAMILY.DIFFUTILS,
+  FAMILY.FINDUTILS,
+  FAMILY.GIT_WASI,
+  FAMILY.GREP,
+  FAMILY.JQ,
+  FAMILY.PYTHON,
+  FAMILY.RIPGREP,
+  FAMILY.SED,
+  FAMILY.TAR,
 ] as const
 
 export type StagedProgramFamily = (typeof stagedProgramFamilies)[number]

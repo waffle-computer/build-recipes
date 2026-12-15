@@ -9,7 +9,13 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { CONTINUATION_FORK, GIT_PROGRAM_ID } from "./release-schema.ts"
+import {
+  BASH_PROGRAM_ID,
+  CONTINUATION_FORK,
+  DASH_PROGRAM_ID,
+  FAMILY,
+  GIT_PROGRAM_ID,
+} from "./release-schema.ts"
 import { linkedImports } from "./linked-imports.ts"
 
 const WASM_SECTION = {
@@ -65,6 +71,20 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: WASI_THREADS_TARGET,
     forkProfile: FORK_PROFILE.CONTINUATION,
     threadMaximumPages: 4096,
+  },
+  {
+    id: "dash-upstream-c",
+    packageName: FAMILY.DASH,
+    commands: [DASH_PROGRAM_ID],
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+  },
+  {
+    id: "bash-gnu-c",
+    packageName: FAMILY.BASH,
+    commands: [BASH_PROGRAM_ID],
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },

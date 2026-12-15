@@ -944,7 +944,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /Live publication requires all 11 canonical families/,
+      /Live publication requires all 13 canonical families/,
     )
 
     // Staged cache restore bundle must be rejected for cold release assembly.
@@ -1446,19 +1446,19 @@ describe("program-release preflight, artifact selection, and deterministic assem
   test("parses tags and enforces full-set selection for live publish", () => {
     expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
     assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)
-    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(11)
-    // Preflight emits expanded canonical CSV; live publish MUST accept all 11 canonical families!
+    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(13)
+    // Preflight emits expanded canonical CSV; live publish MUST accept all 13 canonical families!
     expect(parseReleaseFamiliesSelection(CANONICAL_FAMILIES.join(","), true)).toEqual(
       Array.from(CANONICAL_FAMILIES),
     )
     expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
     assert.throws(
       () => parseReleaseFamiliesSelection("awk", true),
-      /Live publication requires all 11 canonical families/,
+      /Live publication requires all 13 canonical families/,
     )
     assert.throws(
-      () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 10).join(","), true),
-      /Live publication requires all 11 canonical families/,
+      () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 12).join(","), true),
+      /Live publication requires all 13 canonical families/,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
     expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")
@@ -1579,7 +1579,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     expect(verifiedSubset.map((entry) => entry.family)).toEqual(Array.from(subset))
     expect(verifiedSubset.map((entry) => entry.programId)).toEqual(["awk", "grep", "sed"])
 
-    // All 11 canonical families round-trip cleanly in canonical order.
+    // All 13 canonical families round-trip cleanly in canonical order.
     const serializedAll = JSON.stringify(
       CANONICAL_FAMILIES.map((family) => makeFamilyConsumerReceipt(family)),
     )
@@ -1589,6 +1589,17 @@ describe("program-release preflight, artifact selection, and deterministic assem
       CANONICAL_FAMILIES,
     )
     expect(verifiedAll.map((entry) => entry.family)).toEqual(Array.from(CANONICAL_FAMILIES))
+
+    // Omitting either shell's consumer probe fails full-release qualification.
+    for (const omittedShell of [FAMILY.DASH, FAMILY.BASH] as const) {
+      const missingShell = CANONICAL_FAMILIES.filter((family) => family !== omittedShell).map(
+        (family) => makeFamilyConsumerReceipt(family),
+      )
+      assert.throws(
+        () => verifyConsumerQualificationEntries(missingShell, "chromium", CANONICAL_FAMILIES),
+        new RegExp(`missing required families: ${omittedShell}`),
+      )
+    }
 
     // Omitting a required family's consumer probe fails release qualification.
     const omittedSed = [

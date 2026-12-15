@@ -1,4 +1,5 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
+import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
 import type { Runtime } from "@waffle-os/runtime"
 import type { NetworkEgress } from "@waffle-os/runtime/adapter/net"
@@ -31,7 +32,12 @@ import {
 } from "@waffle-os/runtime/programs"
 import type { DnsWorld } from "./network-fixtures/dns-world.ts"
 import type { UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
-import { SUPERVISED_THREAD, PYTHON_CONTRACT, type CanonicalFamily } from "./release-schema.ts"
+import {
+  CONTINUATION_FORK,
+  PYTHON_CONTRACT,
+  SUPERVISED_THREAD,
+  type CanonicalFamily,
+} from "./release-schema.ts"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -541,30 +547,28 @@ async function createInstalledSession(
     })
   }
   const regularPackages: ProgramPackage[] = []
-  const threadedPackages: ProgramPackage[] = []
+  const runtimeOwnedPackages: ProgramPackage[] = []
+  const isRuntimeOwned = (program: ProgramPackage["programs"][number]): boolean =>
+    program.prepared?.profile === SUPERVISED_THREAD || program.prepared?.fork === CONTINUATION_FORK
   for (const pkg of packages) {
-    const regular = pkg.programs.filter(
-      (program) => program.prepared?.profile !== SUPERVISED_THREAD,
-    )
-    const threaded = pkg.programs.filter(
-      (program) => program.prepared?.profile === SUPERVISED_THREAD,
-    )
+    const regular = pkg.programs.filter((program) => !isRuntimeOwned(program))
+    const runtimeOwned = pkg.programs.filter(isRuntimeOwned)
     if (regular.length > 0) regularPackages.push({ name: pkg.name, programs: regular })
-    if (threaded.length > 0) {
-      threadedPackages.push({ name: `${pkg.name}-threads`, programs: threaded })
+    if (runtimeOwned.length > 0) {
+      runtimeOwnedPackages.push({ name: `${pkg.name}-runtime-owned`, programs: runtimeOwned })
     }
   }
   const regularInstall = await installPrograms(runtime, regularPackages, { launcher })
-  let threadedInstall: ProgramInstallation | undefined
+  let runtimeOwnedInstall: ProgramInstallation | undefined
   try {
-    if (threadedPackages.length > 0) {
-      threadedInstall = await installPrograms(runtime, threadedPackages)
+    if (runtimeOwnedPackages.length > 0) {
+      runtimeOwnedInstall = await installPrograms(runtime, runtimeOwnedPackages)
     }
     const installation: ProgramInstallation = {
-      path: Array.from(new Set(regularInstall.path.concat(threadedInstall?.path ?? []))),
-      executables: regularInstall.executables.concat(threadedInstall?.executables ?? []),
+      path: Array.from(new Set(regularInstall.path.concat(runtimeOwnedInstall?.path ?? []))),
+      executables: regularInstall.executables.concat(runtimeOwnedInstall?.executables ?? []),
       dispose: async () => {
-        await threadedInstall?.dispose()
+        await runtimeOwnedInstall?.dispose()
         await regularInstall.dispose()
       },
     }
@@ -573,7 +577,7 @@ async function createInstalledSession(
       installation,
     }
   } catch (error) {
-    await threadedInstall?.dispose()
+    await runtimeOwnedInstall?.dispose()
     await regularInstall.dispose()
     throw error
   }
@@ -1113,7 +1117,7 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
   await runPythonNetworkAcceptance(session, session.pythonNetwork)
 }
 
-export const ELEVEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
+const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
   {
     name: "coreutils echo, sort, sha256sum, and threaded dd",
@@ -1131,7 +1135,9 @@ export const ELEVEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
     family: "git-wasi",
     run: runGitWasiAcceptance,
   },
-  ...gitThreadCases,
+]
+
+const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
   { name: "jq json filter and syntax error", family: "jq", run: runJqAcceptance },
   {
@@ -1148,9 +1154,16 @@ export const ELEVEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "tar gzip create and extract roundtrip", family: "tar", run: runTarAcceptance },
 ]
 
+export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] =
+  BASE_FAMILY_ACCEPTANCE_CASES.concat(
+    gitThreadCases,
+    shellAcceptanceCases,
+    TAIL_FAMILY_ACCEPTANCE_CASES,
+  )
+
 export function acceptanceCasesForFamilies(
   families: readonly CanonicalFamily[],
 ): FamilyAcceptanceCase[] {
   const selected = new Set(families)
-  return ELEVEN_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
+  return CANONICAL_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
 }
