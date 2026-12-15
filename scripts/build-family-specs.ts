@@ -79,6 +79,30 @@ function offlineShellRawRebuild(
   }
 }
 
+function offlineFirstPartyRustRawRebuild(
+  family: typeof FAMILY.HOSTCTL | typeof FAMILY.INIT,
+  routeId: string,
+): OfflineRawRebuildCallback {
+  return (context) => {
+    const sysroot = context.sysroots.get(wasiTarget)
+    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${wasiTarget} sysroot`)
+    const outPath = join(context.outputDir, `${family}.wasm`)
+    context.runOfflineCommand(
+      "node",
+      [
+        `packages/${family}/scripts/build-${family}.ts`,
+        "--raw-only",
+        "--out",
+        outPath,
+        "--sysroot",
+        sysroot,
+      ],
+      { cwd: context.hydratedRoot, stdio: "inherit" },
+    )
+    return [{ routeId, wasmPath: outPath }]
+  }
+}
+
 export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec>> {
   return {
     awk: {
@@ -709,6 +733,112 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/grep/wasm32-wasip1/release/grep.wasm"),
         },
       ],
+    },
+    [FAMILY.HOSTCTL]: {
+      family: FAMILY.HOSTCTL,
+      prepareSteps: [],
+      buildSteps: [
+        {
+          name: "hostctl:build",
+          command: "node",
+          args: ["scripts/build-hostctl.ts"],
+          cwd: pkgDir(FAMILY.HOSTCTL),
+        },
+        {
+          name: "hostctl:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir(FAMILY.HOSTCTL),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "hostctl:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir(FAMILY.HOSTCTL),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "hostctl:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir(FAMILY.HOSTCTL),
+        },
+        {
+          name: "hostctl:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir(FAMILY.HOSTCTL),
+        },
+        {
+          name: "hostctl:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir(FAMILY.HOSTCTL),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "hostctl-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/hostctl/wasm32-wasip1/release/hostctl.wasm"),
+        },
+      ],
+      rebuildRaw: offlineFirstPartyRustRawRebuild(FAMILY.HOSTCTL, "hostctl-rust"),
+    },
+    [FAMILY.INIT]: {
+      family: FAMILY.INIT,
+      prepareSteps: [],
+      buildSteps: [
+        {
+          name: "init:build",
+          command: "node",
+          args: ["scripts/build-init.ts"],
+          cwd: pkgDir(FAMILY.INIT),
+        },
+        {
+          name: "init:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir(FAMILY.INIT),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "init:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir(FAMILY.INIT),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "init:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir(FAMILY.INIT),
+        },
+        {
+          name: "init:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir(FAMILY.INIT),
+        },
+        {
+          name: "init:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir(FAMILY.INIT),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "init-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/init/wasm32-wasip1/release/init.wasm"),
+        },
+      ],
+      rebuildRaw: offlineFirstPartyRustRawRebuild(FAMILY.INIT, "init-rust"),
     },
     jq: {
       family: "jq",

@@ -19,7 +19,7 @@ const FULL_OPTIONS = {
 } as const
 
 describe("ci-plan matrix selection", () => {
-  test("onboards both guest crates and all thirteen canonical WASI program families", () => {
+  test("onboards both guest crates and all fifteen canonical WASI program families", () => {
     expect(ONBOARDED_FAMILIES).toEqual([...CANONICAL_FAMILIES])
     expect(ONBOARDED_GUEST_CRATES).toEqual([...GUEST_CRATES])
     const plan = planCiMatrix({

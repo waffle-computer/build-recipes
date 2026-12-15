@@ -9,6 +9,20 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import {
+  familyRecipe as hostctlRecipe,
+  packageRoot as hostctlRoot,
+  releaseDirectory as hostctlRelease,
+  targetDirectory as hostctlTarget,
+} from "../packages/hostctl/scripts/build-config.ts"
+import { buildHostctl } from "../packages/hostctl/scripts/build-hostctl.ts"
+import {
+  familyRecipe as initRecipe,
+  packageRoot as initRoot,
+  releaseDirectory as initRelease,
+  targetDirectory as initTarget,
+} from "../packages/init/scripts/build-config.ts"
+import { buildInit } from "../packages/init/scripts/build-init.ts"
+import {
   familyRecipe as ripgrepRecipe,
   packageRoot as ripgrepRoot,
   targetDirectory as ripgrepTarget,
@@ -153,4 +167,88 @@ async function checkRipgrep(targetTriple?: WasiTarget) {
 test("ripgrep packages a single-threaded command and builds the parallel gate separately", async () => {
   await checkRipgrep()
   await checkRipgrep(WASI_THREADS_TARGET)
+})
+
+test("init uses its standalone Cargo route with continuation fork and sockets", () => {
+  const { calls, execute } = capture()
+  const checks: { path: string; options: WasiGuestVerification }[] = []
+  buildInit({
+    execute,
+    environment(recipe, target, options) {
+      assert.deepEqual(recipe, initRecipe)
+      assert.equal(recipe.root, workspaceRoot)
+      assert.equal(recipe.waffle, expectedRuntimeRoot)
+      assert.equal(target, initTarget)
+      assert.deepEqual(options, { profile: true, forkProfile: "continuation", sockets: true })
+      return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+    },
+    verifier(path, options = {}) {
+      checks.push({ path, options })
+    },
+  })
+  const call = onlyCall(calls)
+  assert.equal(call.command, "cargo")
+  assert.equal(call.cwd, workspaceRoot)
+  assert.deepEqual(call.args, [
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--target",
+    "wasm32-wasip1",
+    "--manifest-path",
+    resolve(initRoot, "Cargo.toml"),
+    "--bin",
+    "init",
+    "-j2",
+  ])
+  assert.ok(call.env.CARGO_ENCODED_RUSTFLAGS?.startsWith("fixture-flags\x1f--remap-path-prefix="))
+  assert.deepEqual(checks, [
+    {
+      path: resolve(initRelease, "init.wasm"),
+      options: { profile: "shared", target: "wasm32-wasip1", forkProfile: "continuation" },
+    },
+  ])
+})
+
+test("hostctl uses its standalone Cargo route with profile and sockets (no fork)", () => {
+  const { calls, execute } = capture()
+  const checks: { path: string; options: WasiGuestVerification }[] = []
+  buildHostctl({
+    execute,
+    environment(recipe, target, options) {
+      assert.deepEqual(recipe, hostctlRecipe)
+      assert.equal(recipe.root, workspaceRoot)
+      assert.equal(recipe.waffle, expectedRuntimeRoot)
+      assert.equal(target, hostctlTarget)
+      assert.deepEqual(options, { profile: true, sockets: true })
+      return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+    },
+    verifier(path, options = {}) {
+      checks.push({ path, options })
+    },
+  })
+  const call = onlyCall(calls)
+  assert.equal(call.command, "cargo")
+  assert.equal(call.cwd, workspaceRoot)
+  assert.deepEqual(call.args, [
+    "build",
+    "--offline",
+    "--locked",
+    "--release",
+    "--target",
+    "wasm32-wasip1",
+    "--manifest-path",
+    resolve(hostctlRoot, "Cargo.toml"),
+    "--bin",
+    "hostctl",
+    "-j2",
+  ])
+  assert.ok(call.env.CARGO_ENCODED_RUSTFLAGS?.startsWith("fixture-flags\x1f--remap-path-prefix="))
+  assert.deepEqual(checks, [
+    {
+      path: resolve(hostctlRelease, "hostctl.wasm"),
+      options: { profile: "shared", target: "wasm32-wasip1" },
+    },
+  ])
 })

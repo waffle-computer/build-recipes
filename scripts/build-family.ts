@@ -197,6 +197,14 @@ function publicFilenameForAdmittedFile(family: OnboardedFamily, base: string): s
 }
 
 export function cargoGraphsForFamily(family: OnboardedFamily): readonly CargoGraphInput[] {
+  if (family === FAMILY.HOSTCTL) {
+    return [
+      { manifestRoot: pkgDir(FAMILY.HOSTCTL), roots: ["waffle-hostctl"], targets: [wasiTarget] },
+    ]
+  }
+  if (family === FAMILY.INIT) {
+    return [{ manifestRoot: pkgDir(FAMILY.INIT), roots: ["waffle-init"], targets: [wasiTarget] }]
+  }
   if (family === FAMILY.SED) {
     return [{ manifestRoot: pkgDir("sed"), roots: ["shell-sed"], targets: [wasiTarget] }]
   }

@@ -1,0 +1,711 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { BootOutcomeKind, createRuntime, PowerAction, type Runtime } from "@waffle-os/runtime"
+import {
+  defineProgramPackage,
+  installPrograms,
+  type PreparedReceipt,
+} from "@waffle-os/runtime/programs"
+import {
+  ForkProfileMode,
+  runtimeBuildInputs,
+  stageProgram,
+  wasiBuildConfiguration,
+  wasiSysrootCommand,
+  wasiTarget,
+  type WasiBuildRecipe,
+} from "@waffle-os/runtime/tooling"
+import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+
+setDefaultTimeout(60_000)
+
+const PACKAGE_ROOT = resolve(import.meta.dirname, "..")
+const WORKSPACE_ROOT = resolve(PACKAGE_ROOT, "../..")
+const INIT_WASM = resolve(PACKAGE_ROOT, "dist/init.wasm")
+const INIT_DERIVATION = resolve(PACKAGE_ROOT, "dist/init-program.json")
+
+const ENCODER = new TextEncoder()
+const DECODER = new TextDecoder()
+
+const EXIT_KIND = {
+  EXITED: "exited",
+} as const
+
+const LOCAL_OP = {
+  ACCEPTED: "accepted",
+  REPLY: "reply",
+  RECEIVE: "receive",
+  SEND: "send",
+  CLOSE: "close",
+} as const
+
+type LocalEvent =
+  | {
+      readonly op: typeof LOCAL_OP.ACCEPTED
+      readonly client: number
+      readonly credentials: { readonly pid: number; readonly uid: number; readonly gid: number }
+      readonly generation?: number
+    }
+  | {
+      readonly op: typeof LOCAL_OP.REPLY
+      readonly id: number
+      readonly errno: number
+      readonly data?: Uint8Array
+    }
+
+const PROBE_GUEST_C = `
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static volatile sig_atomic_t saw_term = 0;
+static void on_term(int sig) { (void)sig; saw_term = 1; }
+
+static int check_leaked_fds(void) {
+  int leaked = 0;
+  for (int fd = 4; fd < 32; fd++) {
+    if (fcntl(fd, F_GETFD) != -1 || errno != EBADF) {
+      printf("LEAKED_FD=%d\\n", fd);
+      leaked++;
+    }
+  }
+  return leaked;
+}
+
+static void run_console_probe(void) {
+  pid_t me = getpid();
+  pid_t ppid = getppid();
+  pid_t pgrp = tcgetpgrp(0);
+  int leaked = check_leaked_fds();
+  printf("PROBE pid=%d ppid=%d tcgetpgrp=%d leaked=%d env=%s\\n",
+         (int)me, (int)ppid, (int)pgrp, leaked,
+         getenv("INIT_TEST_VAR") ? getenv("INIT_TEST_VAR") : "");
+  fflush(stdout);
+  if (me <= 1 || ppid != 1 || pgrp != me || leaked != 0) _exit(10);
+
+  // Spawn an intermediate child that forks an orphan grandchild and exits immediately.
+  pid_t mid = fork();
+  if (mid == 0) {
+    pid_t grand = fork();
+    if (grand == 0) {
+      // Wait briefly until mid exits and kernel reparents us to PID 1.
+      for (int i = 0; i < 100 && getppid() != 1; i++) usleep(10000);
+      int fd = open("/tmp/orphan.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+      if (fd >= 0) {
+        char buf[64];
+        int n = snprintf(buf, sizeof(buf), "orphan_pid=%d orphan_ppid=%d\\n", (int)getpid(), (int)getppid());
+        if (n > 0) (void)write(fd, buf, (size_t)n);
+        close(fd);
+      }
+      _exit(0);
+    }
+    _exit(0);
+  }
+  int status = 0;
+  (void)waitpid(mid, &status, 0);
+
+  // Wait for orphan marker file so we know the orphan exited and PID 1 can reap it.
+  struct stat st;
+  for (int i = 0; i < 200; i++) {
+    if (stat("/tmp/orphan.txt", &st) == 0 && st.st_size > 0) break;
+    usleep(10000);
+  }
+  printf("ORPHAN_DONE\\n");
+  fflush(stdout);
+  // Keep alive waiting for extra-tty / shutdown test commands via stdin line or signal.
+  char line[64];
+  while (fgets(line, sizeof(line), stdin)) {
+    if (strncmp(line, "ping", 4) == 0) {
+      printf("PONG pid=%d\\n", (int)getpid());
+      fflush(stdout);
+    } else if (strncmp(line, "exit", 4) == 0) {
+      _exit(0);
+    }
+  }
+  _exit(0);
+}
+
+static void run_extra_tty_probe(void) {
+  pid_t me = getpid();
+  pid_t pgrp = tcgetpgrp(0);
+  int leaked = check_leaked_fds();
+  printf("EXTRA pid=%d tcgetpgrp=%d leaked=%d\\n", (int)me, (int)pgrp, leaked);
+  fflush(stdout);
+  if (pgrp != me || leaked != 0) _exit(11);
+  char line[64];
+  if (fgets(line, sizeof(line), stdin)) {
+    printf("EXTRA_ECHO=%s", line);
+    fflush(stdout);
+  }
+  _exit(0);
+}
+
+static void run_stubborn_shutdown_probe(const char *power_bin) {
+  // Spawn a SIGTERM-ignoring child so PID 1 must escalate SIGTERM -> SIGKILL.
+  pid_t stubborn = fork();
+  if (stubborn == 0) {
+    (void)setsid();
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = on_term;
+    sigaction(SIGTERM, &sa, NULL);
+    int fd = open("/tmp/stubborn.ready", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { (void)write(fd, "ok\\n", 3); close(fd); }
+    int wrote_term = 0;
+    for (;;) {
+      if (saw_term && !wrote_term) {
+        int tf = open("/tmp/stubborn.sigterm", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (tf >= 0) { (void)write(tf, "term\\n", 5); close(tf); }
+        wrote_term = 1;
+      }
+      usleep(20000);
+    }
+  }
+  struct stat st;
+  for (int i = 0; i < 200; i++) {
+    if (stat("/tmp/stubborn.ready", &st) == 0) break;
+    usleep(10000);
+  }
+  char *const argv[] = { (char *)power_bin, NULL };
+  execv(power_bin, argv);
+  _exit(126);
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "extra") == 0) {
+    run_extra_tty_probe();
+    return 0;
+  }
+  if (argc >= 3 && strcmp(argv[1], "stubborn") == 0) {
+    run_stubborn_shutdown_probe(argv[2]);
+    return 0;
+  }
+  run_console_probe();
+  return 0;
+}
+`
+
+let cachedProbeArtifact:
+  | Promise<{ readonly bytes: Uint8Array; readonly receipt: PreparedReceipt }>
+  | undefined
+
+function extractPreparedReceipt(derivation: {
+  readonly operations: readonly {
+    readonly operation?: string
+    readonly receipt?: PreparedReceipt
+  }[]
+}): PreparedReceipt {
+  const receipt = derivation.operations.find(
+    (entry) => entry.operation === "wafflify-process",
+  )?.receipt
+  if (!receipt) throw new Error("Missing wafflify-process receipt in derivation")
+  return receipt
+}
+
+function loadInitPackage() {
+  const bytes = new Uint8Array(readFileSync(INIT_WASM))
+  const derivation = JSON.parse(readFileSync(INIT_DERIVATION, "utf8")) as {
+    readonly operations: readonly {
+      readonly operation?: string
+      readonly receipt?: PreparedReceipt
+    }[]
+  }
+  return defineProgramPackage({
+    name: "init",
+    programs: [
+      {
+        path: "/sbin/init",
+        aliases: [
+          "/sbin/reboot",
+          "/sbin/poweroff",
+          "/sbin/halt",
+          "/usr/bin/reboot",
+          "/usr/bin/poweroff",
+          "/usr/bin/halt",
+          "/usr/bin/sync",
+        ],
+        prepared: extractPreparedReceipt(derivation),
+        source: async () => bytes,
+      },
+    ],
+  })
+}
+
+async function compileProbeGuest(): Promise<{
+  readonly bytes: Uint8Array
+  readonly receipt: PreparedReceipt
+}> {
+  if (cachedProbeArtifact) return cachedProbeArtifact
+  cachedProbeArtifact = (async () => {
+    const recipe: WasiBuildRecipe = {
+      root: WORKSPACE_ROOT,
+      target: wasiTarget,
+      waffle: runtimeBuildInputs().root,
+    }
+    const config = wasiBuildConfiguration(recipe, {
+      profile: true,
+      forkProfile: ForkProfileMode.Continuation,
+    })
+    const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
+    execFileSync(sysrootCmd, sysrootArgs, { cwd: WORKSPACE_ROOT, stdio: "inherit" })
+
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-init-probe-"))
+    try {
+      const srcPath = join(scratch, "probe.c")
+      const rawPath = join(scratch, "probe-raw.wasm")
+      const stagedPath = join(scratch, "probe.wasm")
+      writeFileSync(srcPath, PROBE_GUEST_C, "utf8")
+      execFileSync(
+        config.linker,
+        [
+          `--target=${wasiTarget}`,
+          `--sysroot=${config.sysroot}`,
+          "-Oz",
+          "-D_WASI_EMULATED_SIGNAL",
+          "-D_WASI_EMULATED_GETPID",
+        ].concat(
+          config.cFlags,
+          [srcPath, "-o", rawPath, "-Wl,--max-memory=268435456"],
+          config.cLinkFlags,
+          ["-lwasi-emulated-signal", "-lwasi-emulated-getpid"],
+        ),
+        { cwd: scratch, stdio: "inherit" },
+      )
+      const derivation = await withPinnedWafflifyPreparation((prepare) =>
+        stageProgram(
+          rawPath,
+          stagedPath,
+          {
+            sdk: config.sdk,
+            profile: "shared",
+            target: wasiTarget,
+            forkProfile: ForkProfileMode.Continuation,
+          },
+          undefined,
+          {
+            prepare,
+            emitReferences: false,
+            ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),
+          },
+        ),
+      )
+      return {
+        bytes: new Uint8Array(readFileSync(stagedPath)),
+        receipt: extractPreparedReceipt(
+          derivation as unknown as {
+            readonly operations: readonly {
+              readonly operation?: string
+              readonly receipt?: PreparedReceipt
+            }[]
+          },
+        ),
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })()
+  return cachedProbeArtifact
+}
+
+function startConsoleCollector(stream: ReadableStream<Uint8Array>) {
+  const reader = stream.getReader()
+  let text = ""
+  let closed = false
+  const done = (async () => {
+    try {
+      for (;;) {
+        const next = await reader.read()
+        if (next.done) break
+        text += DECODER.decode(next.value, { stream: true })
+      }
+      text += DECODER.decode()
+    } finally {
+      closed = true
+    }
+  })()
+
+  async function waitFor(needle: string, timeoutMs = 15_000): Promise<string> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      if (text.includes(needle)) return text
+      if (closed || Date.now() > deadline) {
+        throw new Error(
+          `Timed out waiting for ${JSON.stringify(needle)} in console output: ${JSON.stringify(text)}`,
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  }
+
+  return { text: () => text, done, waitFor }
+}
+
+async function writeTerminal(
+  terminal: { write(chunk: Uint8Array): number; writable(): Promise<void> },
+  text: string,
+): Promise<void> {
+  const bytes = ENCODER.encode(text)
+  let offset = 0
+  while (offset < bytes.byteLength) {
+    const written = terminal.write(bytes.subarray(offset))
+    if (written > 0) {
+      offset += written
+      continue
+    }
+    await terminal.writable()
+  }
+}
+
+interface HostLifecycleEvent {
+  readonly event: string
+  readonly tty?: string
+  readonly generation?: number
+  readonly pid?: number
+  readonly status?: number
+  readonly error?: string
+}
+
+async function startMockLifecycleHost(runtime: Runtime, consoleGeneration: number) {
+  await runtime.filesystem.mkdirp("/run")
+  const dir = await runtime.filesystem.directoryHandle("/run")
+  const network = await runtime.network()
+  let listener: Awaited<ReturnType<typeof network.listenLocal>>
+  try {
+    listener = await network.listenLocal({
+      directory: dir.handle,
+      name: "waffle-host.sock",
+      credentials: { pid: 0, uid: 1000, gid: 1000 },
+    })
+  } finally {
+    dir.release()
+  }
+
+  let nextId = 1
+  const pending = new Map<number, (ev: Extract<LocalEvent, { op: "reply" }>) => void>()
+  const events: HostLifecycleEvent[] = []
+  let lifecycleClient: number | undefined
+  let lifecyclePid: number | undefined
+  let lifecycleGen: number | undefined
+  let resolveRegistered!: () => void
+  const registered = new Promise<void>((resolve) => {
+    resolveRegistered = resolve
+  })
+
+  const callPort = (msg: Record<string, unknown>) =>
+    new Promise<Extract<LocalEvent, { op: "reply" }>>((resolve) => {
+      const id = nextId++
+      pending.set(id, resolve)
+      listener.port.postMessage({ id, ...msg })
+    })
+
+  const sendJson = async (client: number, payload: Record<string, unknown>) => {
+    await callPort({
+      op: LOCAL_OP.SEND,
+      client,
+      data: ENCODER.encode(`${JSON.stringify(payload)}\n`),
+    })
+  }
+
+  const readLoop = async (client: number, pid: number, generation: number | undefined) => {
+    let buffered = ""
+    for (;;) {
+      const reply = await callPort({ op: LOCAL_OP.RECEIVE, client, length: 4096, capacity: 0 })
+      if (reply.errno !== 0 || !reply.data || reply.data.byteLength === 0) break
+      buffered += DECODER.decode(reply.data, { stream: true })
+      for (;;) {
+        const nl = buffered.indexOf("\n")
+        if (nl === -1) break
+        const line = buffered.slice(0, nl)
+        buffered = buffered.slice(nl + 1)
+        const parsed = JSON.parse(line) as Record<string, unknown>
+        if (parsed.role === "init-lifecycle") {
+          lifecycleClient = client
+          lifecyclePid = pid
+          lifecycleGen = generation
+          await sendJson(client, {
+            ok: true,
+            console: { tty: "/dev/console", generation: consoleGeneration },
+          })
+          resolveRegistered()
+          continue
+        }
+        events.push(parsed as unknown as HostLifecycleEvent)
+      }
+    }
+  }
+
+  listener.port.onmessage = ({ data }: MessageEvent<LocalEvent>) => {
+    if (data.op === LOCAL_OP.REPLY) {
+      const resolve = pending.get(data.id)
+      pending.delete(data.id)
+      resolve?.(data)
+      return
+    }
+    if (data.op === LOCAL_OP.ACCEPTED) {
+      void readLoop(data.client, data.credentials.pid, data.generation)
+    }
+  }
+
+  async function waitForEvent(
+    predicate: (ev: HostLifecycleEvent) => boolean,
+    timeoutMs = 15_000,
+  ): Promise<HostLifecycleEvent> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const hit = events.find(predicate)
+      if (hit) return hit
+      if (Date.now() > deadline) {
+        throw new Error(`Timed out waiting for lifecycle event; got ${JSON.stringify(events)}`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+  }
+
+  return {
+    registered,
+    events,
+    peer: () => ({ pid: lifecyclePid, generation: lifecycleGen }),
+    sendCommand: async (payload: Record<string, unknown>) => {
+      await registered
+      if (lifecycleClient === undefined) throw new Error("Missing lifecycle client")
+      await sendJson(lifecycleClient, payload)
+    },
+    waitForEvent,
+    close: async () => {
+      await listener.close()
+      listener.port.close()
+    },
+  }
+}
+
+async function waitForOrphanReaped(runtime: Runtime, orphanPid: string): Promise<void> {
+  const deadline = Date.now() + 5000
+  for (;;) {
+    const orphanProc = await runtime.filesystem
+      .readText(`/proc/${orphanPid}/status`)
+      .catch(() => undefined)
+    if (orphanProc === undefined) return
+    if (Date.now() > deadline) {
+      throw new Error(`Orphan PID ${orphanPid} was not reaped: ${orphanProc}`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+}
+
+describe("init WASI PID 1 integration", () => {
+  test("refuses non-PID-1 invocation, validates /etc/init.toml, and runs sync(2)", async () => {
+    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtime, [loadInitPackage()])
+      await runtime.filesystem.mkdirp("/etc")
+      await runtime.filesystem.writeFile(
+        "/etc/init.toml",
+        'version = 1\nshutdown_timeout_ms = 2000\n[console]\ncommand = ["/bin/sh"]\n',
+      )
+      await runtime.filesystem.writeFile("/etc/bad.toml", "version = 9\n")
+
+      const nonPid1 = await runtime.run("/sbin/init", [])
+      expect(nonPid1.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 1 })
+      expect(DECODER.decode(nonPid1.stderr.bytes)).toContain("must be run as PID 1")
+
+      const okCfg = await runtime.run("/sbin/init", ["--check-config", "/etc/init.toml"])
+      expect(okCfg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 0 })
+
+      const badCfg = await runtime.run("/sbin/init", ["--check-config", "/etc/bad.toml"])
+      expect(badCfg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 1 })
+      expect(DECODER.decode(badCfg.stderr.bytes)).toContain("unsupported init.toml version 9")
+
+      const syncRes = await runtime.run("/usr/bin/sync", [])
+      expect(syncRes.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 0 })
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test("boots PID 1, sets ctty with zero leaked FDs, adopts/reaps orphans, and supervises extra open-tty terminals", async () => {
+    const probe = await compileProbeGuest()
+    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtime, [
+        loadInitPackage(),
+        defineProgramPackage({
+          name: "probe",
+          programs: [
+            {
+              path: "/usr/bin/probe",
+              prepared: probe.receipt,
+              source: async () => probe.bytes,
+            },
+          ],
+        }),
+      ])
+      await runtime.filesystem.mkdirp("/etc")
+      await runtime.filesystem.mkdirp("/tmp")
+      await runtime.filesystem.writeFile("/etc/motd", "Hello Waffle MOTD\n")
+      await runtime.filesystem.writeFile(
+        "/etc/init.toml",
+        [
+          "version = 1",
+          "shutdown_timeout_ms = 1000",
+          "",
+          "[console]",
+          'command = ["/usr/bin/probe"]',
+          'cwd = "/tmp"',
+          "respawn = false",
+          'motd = "/etc/motd"',
+          "",
+          "[env]",
+          'INIT_TEST_VAR = "from-toml"',
+          'PATH = "/usr/bin:/bin:/sbin"',
+          "",
+        ].join("\n"),
+      )
+
+      const host = await startMockLifecycleHost(runtime, 1)
+      try {
+        const booted = await runtime.boot("/sbin/init")
+        const consoleOut = startConsoleCollector(booted.console.output)
+        await host.registered
+        expect(host.peer().generation).toBe(booted.initImageGeneration)
+
+        await consoleOut.waitFor("waffle init: kernel ")
+        await consoleOut.waitFor("Hello Waffle MOTD")
+        await consoleOut.waitFor("PROBE pid=")
+        const bannerText = consoleOut.text()
+        expect(bannerText).toContain("ppid=1")
+        expect(bannerText).toContain("leaked=0")
+        expect(bannerText).toContain("env=from-toml")
+
+        await consoleOut.waitFor("ORPHAN_DONE")
+        // Verify orphan grandchild was reparented to PID 1 and reaped cleanly with zero zombies.
+        const orphanText = await runtime.filesystem.readText("/tmp/orphan.txt")
+        expect(orphanText).toMatch(/^orphan_pid=\d+ orphan_ppid=1\n$/)
+        const orphanPid = /^orphan_pid=(\d+)/.exec(orphanText ?? "")?.[1]
+        expect(orphanPid).toBeDefined()
+        await waitForOrphanReaped(runtime, orphanPid!)
+
+        // Wait for primary tty-started lifecycle event.
+        const primaryStarted = await host.waitForEvent(
+          (ev) => ev.event === "tty-started" && ev.tty === "/dev/console",
+        )
+        expect(primaryStarted.pid).toBeGreaterThan(1)
+
+        // Open an extra terminal via boot.openTerminal() + open-tty lifecycle event.
+        // Update init.toml to verify open-tty spawns configured shell, or keep /usr/bin/probe
+        // (probe reads stdin and echoes PONG / exits on "exit").
+        const extraTerm = booted.openTerminal({ cols: 80, rows: 24 })
+        const extraReady = await extraTerm.ready
+        const extraOut = startConsoleCollector(extraTerm.output)
+        await host.sendCommand({
+          event: "open-tty",
+          tty: extraReady.slavePath,
+          generation: extraReady.generation,
+        })
+        const extraStarted = await host.waitForEvent(
+          (ev) =>
+            ev.event === "tty-started" &&
+            ev.tty === extraReady.slavePath &&
+            ev.generation === extraReady.generation,
+        )
+        expect(extraStarted.pid).toBeGreaterThan(1)
+        await extraOut.waitFor("PROBE pid=")
+        expect(extraOut.text()).toContain("leaked=0")
+
+        // Exit extra terminal without taking down primary console.
+        await writeTerminal(extraTerm, "exit\n")
+        const extraExited = await host.waitForEvent(
+          (ev) =>
+            ev.event === "tty-exited" &&
+            ev.tty === extraReady.slavePath &&
+            ev.generation === extraReady.generation,
+        )
+        expect(extraExited.pid).toBe(extraStarted.pid)
+        await extraTerm.closeAndDrain()
+
+        // Primary console must still be alive and responsive!
+        await writeTerminal(booted.console, "ping\n")
+        await consoleOut.waitFor("PONG pid=")
+
+        // Shut down cleanly via host lifecycle shutdown event.
+        await host.sendCommand({ event: "shutdown", mode: "poweroff", timeout_ms: 500 })
+        const outcome = await booted.result
+        await consoleOut.done
+        expect(outcome).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: PowerAction.PowerOff,
+        })
+      } finally {
+        await host.close()
+      }
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
+  test("executes SIGTERM -> SIGKILL escalation, sync(), and exact reboot/poweroff/halt BootOutcomes", async () => {
+    const probe = await compileProbeGuest()
+    const cases = [
+      { binary: "/sbin/reboot", action: PowerAction.Reboot },
+      { binary: "/sbin/poweroff", action: PowerAction.PowerOff },
+      { binary: "/sbin/halt", action: PowerAction.Halt },
+    ] as const
+
+    for (const item of cases) {
+      const runtime = createRuntime({ filesystem: { storage: "memory" } })
+      try {
+        await installPrograms(runtime, [
+          loadInitPackage(),
+          defineProgramPackage({
+            name: "probe",
+            programs: [
+              {
+                path: "/usr/bin/probe",
+                prepared: probe.receipt,
+                source: async () => probe.bytes,
+              },
+            ],
+          }),
+        ])
+        await runtime.filesystem.mkdirp("/etc")
+        await runtime.filesystem.mkdirp("/tmp")
+        await runtime.filesystem.writeFile(
+          "/etc/init.toml",
+          [
+            "version = 1",
+            "shutdown_timeout_ms = 200",
+            "",
+            "[console]",
+            `command = ["/usr/bin/probe", "stubborn", "${item.binary}"]`,
+            'cwd = "/"',
+            "respawn = false",
+            "",
+          ].join("\n"),
+        )
+        const booted = await runtime.boot("/sbin/init")
+        const consoleOut = startConsoleCollector(booted.console.output)
+        const outcome = await booted.result
+        await consoleOut.done
+        expect(outcome).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: item.action,
+        })
+        expect(consoleOut.text()).toContain("init: stopping processes...")
+        // Stubborn child received SIGTERM first, ignored it, and PID 1 escalated to SIGKILL -> reboot.
+        const sawTerm = await runtime.filesystem.readText("/tmp/stubborn.sigterm")
+        expect(sawTerm).toBe("term\n")
+      } finally {
+        await runtime.dispose()
+      }
+    }
+  })
+})

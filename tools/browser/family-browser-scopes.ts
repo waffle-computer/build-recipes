@@ -9,6 +9,7 @@ import {
   withProgramAcceptance,
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
+  type PostDisposeAcceptanceTask,
   type PythonBrowserNetworkContext,
 } from "../family-acceptance.ts"
 import { FAMILY, type CanonicalFamily, type PythonStdlibDescriptor } from "../release-schema.ts"
@@ -177,9 +178,12 @@ function buildProgramEntry(
   fetchWasm: (program: BrowserHelper) => Promise<Uint8Array>,
   pythonHooks: PythonScopeHooks | undefined,
 ) {
+  let cached: Promise<Uint8Array> | undefined
   const loadDirect = () => {
+    if (cached) return cached
     fetchedIds.push(program.id)
-    return fetchWasm(program)
+    cached = fetchWasm(program)
+    return cached
   }
   const source =
     family === FAMILY.PYTHON && pythonHooks ? pythonHooks.wrapProgramLoader(loadDirect) : loadDirect
@@ -249,7 +253,9 @@ async function runScopeInRuntime(params: {
   const { scopeFamilies, includeHelpers, groupCases, options, fetchedIds, createdRuntimes } = params
   const runtime = options.createRuntime()
   createdRuntimes.push(runtime)
+  const postDisposeTasks: PostDisposeAcceptanceTask[] = []
   let pythonHooks: PythonScopeHooks | undefined
+  let completed: readonly string[]
   try {
     const pythonDescriptor = scopeFamilies.find(
       (entry) => entry.family === FAMILY.PYTHON && entry.pythonStdlib !== undefined,
@@ -266,11 +272,14 @@ async function runScopeInRuntime(params: {
     )
     const fetchedBefore = fetchedIds.length
     const observedBefore = options.observedAssetPaths.length
-    const completed = await withProgramAcceptance(
+    completed = await withProgramAcceptance(
       {
         runtime,
         workerUrl: options.workerUrl,
         packages,
+        scheduleAfterRuntimeDispose: (task) => {
+          postDisposeTasks.push(task)
+        },
         ...(pythonHooks?.network ? { pythonNetwork: pythonHooks.network } : {}),
       },
       async (session) => {
@@ -287,11 +296,19 @@ async function runScopeInRuntime(params: {
       },
     )
     if (pythonHooks) await pythonHooks.verifyDisposal(runtime)
-    return completed
   } finally {
     await pythonHooks?.dispose().catch(() => {})
     await runtime.dispose()
   }
+  const createTrackedRuntime = (): Runtime => {
+    const next = options.createRuntime()
+    createdRuntimes.push(next)
+    return next
+  }
+  for (const task of postDisposeTasks) {
+    await task(createTrackedRuntime)
+  }
+  return completed
 }
 
 export async function executeBrowserQualificationManifest(

@@ -87,8 +87,10 @@ function makeProgramArtifacts(
 
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash") return { profile: "ordinary", fork: "continuation" }
-  return { revision: 5, interruptRevision: 43 }
+  if (id === "dash" || id === "bash" || id === "init") {
+    return { profile: "ordinary", fork: "continuation" }
+  }
+  return { revision: 5, interruptRevision: 46 }
 }
 
 function makeFullCatalogFixture() {
@@ -219,11 +221,11 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/4 schema", () => {
-  test("validates the exact 13-family 46-program catalog including distinct rg and rg-threads", () => {
+  test("validates the exact 15-family 48-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
-    expect(catalog.families.length).toBe(13)
+    expect(catalog.families.length).toBe(15)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
@@ -273,7 +275,7 @@ describe("waffle-program-release/4 schema", () => {
     const partialPublish = makeFullCatalogFixture()
     partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
-      /requires all 13 canonical families/,
+      /requires all 15 canonical families/,
     )
 
     const partialDryRun = makeFullCatalogFixture()
@@ -292,9 +294,9 @@ describe("waffle-program-release/4 schema", () => {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
-    for (const shellFamily of ["dash", "bash"] as const) {
+    for (const continuationFamily of ["dash", "bash", "init"] as const) {
       const shellCatalog = makeFullCatalogFixture()
-      const shell = shellCatalog.families.find((family) => family.name === shellFamily)!
+      const shell = shellCatalog.families.find((family) => family.name === continuationFamily)!
         .programs[0]!
       Object.assign(shell.prepared, { profile: "shared", fork: "continuation" })
       expect(() => validateReleaseCatalog(shellCatalog)).toThrow(/ordinary receipt/)
