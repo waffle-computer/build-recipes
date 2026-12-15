@@ -2,6 +2,7 @@ import {
   createRuntime,
   type DisplayGpuClient,
   type DisplaySurface,
+  type PreparedReceipt,
   type Runtime,
   type RuntimeDisplay,
   type RuntimeNetwork,
@@ -58,6 +59,17 @@ export interface WinkE2eOutput {
     readonly rightPixel: readonly number[]
     readonly cornerPixel: readonly number[]
     readonly litPixels: number
+  }
+  readonly threaded: {
+    readonly exitCode: number
+    readonly stdout: string
+    readonly stderr: string
+    readonly frame1Size: FrameSize
+    readonly frame2Size: FrameSize
+    readonly frame3Size: FrameSize
+    readonly frame1CenterPixel: readonly number[]
+    readonly frame2CenterPixel: readonly number[]
+    readonly frame3CenterPixel: readonly number[]
   }
 }
 
@@ -150,6 +162,12 @@ async function fetchWasm(url: string): Promise<Uint8Array> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`)
   return new Uint8Array(await response.arrayBuffer())
+}
+
+async function fetchReceipt(url: string): Promise<PreparedReceipt> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`)
+  return (await response.json()) as PreparedReceipt
 }
 
 function createWindowCanvas(): HTMLCanvasElement {
@@ -458,7 +476,97 @@ async function runOffscreenGuest(
   }
 }
 
+function runThreadedWindow(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  decoder: TextDecoder,
+): Promise<WinkE2eOutput["threaded"]> {
+  return withWaylandWindow(
+    runtime,
+    display,
+    net,
+    "wayland-threaded",
+    async ({ canvas, session, compositor }) => {
+      const proc = runtime.spawn("/bin/wink-threaded-test", ["/bin/wink-threaded-test"], {
+        graphics: session,
+        env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-threaded" },
+      })
+
+      const frame1Size = await waitFrameOrExit(
+        "wink-threaded frame 1 (Thread A)",
+        compositor.waitForFrame(1),
+        proc.result,
+        decoder,
+      )
+      const frame1Pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
+      const frame1CenterPixel = samplePixel(
+        frame1Pixels,
+        frame1Size.width,
+        Math.floor(frame1Size.width / 2),
+        Math.floor(frame1Size.height / 2),
+      )
+
+      compositor.sendPing()
+      const frame2Size = await waitFrameOrExit(
+        "wink-threaded frame 2 (Thread B handoff)",
+        compositor.waitForFrame(2),
+        proc.result,
+        decoder,
+      )
+      const frame2Pixels = await waitPresentedCanvas(
+        canvas,
+        frame2Size.width,
+        frame2Size.height,
+        frame1Pixels,
+      )
+      const frame2CenterPixel = samplePixel(
+        frame2Pixels,
+        frame2Size.width,
+        Math.floor(frame2Size.width / 2),
+        Math.floor(frame2Size.height / 2),
+      )
+
+      compositor.sendPing()
+      const frame3Size = await waitFrameOrExit(
+        "wink-threaded frame 3 (Main after sibling exit)",
+        compositor.waitForFrame(3),
+        proc.result,
+        decoder,
+      )
+      const frame3Pixels = await waitPresentedCanvas(
+        canvas,
+        frame3Size.width,
+        frame3Size.height,
+        frame2Pixels,
+      )
+      const frame3CenterPixel = samplePixel(
+        frame3Pixels,
+        frame3Size.width,
+        Math.floor(frame3Size.width / 2),
+        Math.floor(frame3Size.height / 2),
+      )
+
+      compositor.sendClose()
+      const result = await proc.result
+
+      return {
+        exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+        stdout: decoder.decode(result.stdout.bytes),
+        stderr: decoder.decode(result.stderr.bytes),
+        frame1Size,
+        frame2Size,
+        frame3Size,
+        frame1CenterPixel,
+        frame2CenterPixel,
+        frame3CenterPixel,
+      }
+    },
+  )
+}
+
 async function runWinkE2e(): Promise<WinkE2eOutput> {
+  const threadedReceipt = await fetchReceipt("/wasm/wink-threaded-test.receipt.json")
   const runtime = createRuntime({
     workers: {
       fs: new URL("/workers/fs.js", location.origin),
@@ -468,22 +576,25 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       display: new URL("/workers/display.js", location.origin),
     },
     filesystem: { storage: "memory" },
+    preparedReceipts: [threadedReceipt],
   })
 
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const [lifecycleBytes, smokeBytes, gearsBytes, sceneBytes] = await Promise.all([
+    const [lifecycleBytes, smokeBytes, gearsBytes, sceneBytes, threadedBytes] = await Promise.all([
       fetchWasm("/wasm/wink-lifecycle-test.wasm"),
       fetchWasm("/wasm/wink_smoke.wasm"),
       fetchWasm("/wasm/wink-gears.wasm"),
       fetchWasm("/wasm/wink-gl33-scene.wasm"),
+      fetchWasm("/wasm/wink-threaded-test.wasm"),
     ])
     await Promise.all([
       runtime.filesystem.writeFile("/bin/wink-lifecycle-test", lifecycleBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-smoke", smokeBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gears", gearsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gl33-scene", sceneBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wink-threaded-test", threadedBytes, { mode: 0o755 }),
     ])
 
     const display = await runtime.display()
@@ -509,7 +620,10 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
     /* 3. GL 3.2 Core lit 3D scene + offscreen FBO + GL_R32UI integer picking + Wayland present. */
     const scene = await runSceneWindow(runtime, display, net, decoder)
 
-    return { lifecycleExt, lifecycle, smoke, gears, scene }
+    /* 4. Multi-threaded Wink OpenGL 3.2 Core (W3-B qualification gates). */
+    const threaded = await runThreadedWindow(runtime, display, net, decoder)
+
+    return { lifecycleExt, lifecycle, smoke, gears, scene, threaded }
   } finally {
     await runtime.dispose()
   }

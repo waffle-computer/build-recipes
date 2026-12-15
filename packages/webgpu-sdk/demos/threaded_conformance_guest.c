@@ -16,6 +16,12 @@ extern uint32_t test_sync_parked_completions_total(void);
 __attribute__((import_module("test_sync"), import_name("wait_parked_completions")))
 extern uint32_t test_sync_wait_parked_completions(uint32_t target_total);
 
+__attribute__((import_module("test_sync"), import_name("gpu_close_count")))
+extern uint32_t test_sync_gpu_close_count(void);
+
+__attribute__((import_module("test_sync"), import_name("wait_gpu_close_count")))
+extern uint32_t test_sync_wait_gpu_close_count(uint32_t target_count);
+
 #define TCHECK(cond, msg) do { \
     if (!(cond)) { \
         fprintf(stderr, "THREADED_FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); \
@@ -719,6 +725,174 @@ static void test_saturated_request_device_vs_instance_drop(void) {
     wgpuAdapterRelease(adapter);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Test 7: Completion arriving BEFORE waiter enters wgpuInstanceWaitAny      */
+/* ------------------------------------------------------------------------- */
+typedef struct SponSignalOut {
+    _Atomic int done;
+    WGPUQueueWorkDoneStatus status;
+} SponSignalOut;
+
+static void on_spon_signal(WGPUQueueWorkDoneStatus st, WGPUStringView msg, void *u1, void *u2) {
+    (void)msg; (void)u2;
+    SponSignalOut *s = (SponSignalOut *)u1;
+    s->status = st;
+    atomic_store_explicit(&s->done, 1, memory_order_release);
+}
+
+static void test_pre_arrival_before_wait_any(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = 64u;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buf = wgpuDeviceCreateBuffer(dev, &bd);
+    uint8_t fill[64];
+    memset(fill, 0x5Au, sizeof(fill));
+    wgpuQueueWriteBuffer(q, buf, 0u, fill, sizeof(fill));
+
+    MapOut mout = { 0, WGPUMapAsyncStatus_Error };
+    WGPUBufferMapCallbackInfo mcb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    mcb.callback = on_map;
+    mcb.userdata1 = &mout;
+    WGPUFuture map_fut = wgpuBufferMapAsync(buf, WGPUMapMode_Read, 0u, 64u, mcb);
+
+    SponSignalOut sig = { 0, WGPUQueueWorkDoneStatus_Error };
+    WGPUQueueWorkDoneCallbackInfo scb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    scb.mode = WGPUCallbackMode_AllowSpontaneous;
+    scb.callback = on_spon_signal;
+    scb.userdata1 = &sig;
+    (void)wgpuQueueOnSubmittedWorkDone(q, scb);
+
+    /* Wait for the sole-reader dispatcher to drain BOTH replies BEFORE calling WaitAny. */
+    struct timespec nap = { 0, 1000000 };
+    while (atomic_load_explicit(&sig.done, memory_order_acquire) == 0) {
+        nanosleep(&nap, NULL);
+    }
+    TCHECK(sig.status == WGPUQueueWorkDoneStatus_Success, "spontaneous sentinel succeeded");
+    /* WaitAnyOnly callback MUST NOT have been invoked by the dispatcher! */
+    TCHECK(mout.called == 0, "WaitAnyOnly callback must stay pending until WaitAny");
+
+    /* Now call WaitAny with timeout=0: must observe pre-arrived completion immediately. */
+    WGPUFutureWaitInfo wi = WGPU_FUTURE_WAIT_INFO_INIT;
+    wi.future = map_fut;
+    WGPUWaitStatus ws = wgpuInstanceWaitAny(inst, 1u, &wi, 0u);
+    TCHECK(ws == WGPUWaitStatus_Success && wi.completed, "zero-timeout WaitAny observes pre-arrived map");
+    TCHECK(mout.called == 1 && mout.status == WGPUMapAsyncStatus_Success, "pre-arrived map succeeded");
+    const uint8_t *mapped = (const uint8_t *)wgpuBufferGetConstMappedRange(buf, 0u, 64u);
+    TCHECK(mapped != NULL && mapped[0] == 0x5Au && mapped[63] == 0x5Au, "pre-arrived bytes intact");
+    wgpuBufferUnmap(buf);
+
+    wgpuBufferRelease(buf);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 8: Dispatcher-thread callback reentrant query + self-release         */
+/* ------------------------------------------------------------------------- */
+typedef struct SelfReleaseOut {
+    WGPUInstance inst;
+    WGPUAdapter adapter;
+    WGPUDevice dev;
+    WGPUQueue queue;
+    _Atomic int done;
+    int limits_ok;
+} SelfReleaseOut;
+
+static void on_spon_reentrant_and_self_release(
+    WGPUQueueWorkDoneStatus st,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)msg; (void)u2;
+    SelfReleaseOut *s = (SelfReleaseOut *)u1;
+    TCHECK(st == WGPUQueueWorkDoneStatus_Success, "self-release workDone success");
+    /* Reentrant blocking sync query ON the dispatcher thread must NOT deadlock! */
+    WGPULimits lim = WGPU_LIMITS_INIT;
+    s->limits_ok = (wgpuDeviceGetLimits(s->dev, &lim) == WGPUStatus_Success);
+    /* Drop EVERY remaining reference (including last conn_ref) ON the dispatcher thread! */
+    wgpuQueueRelease(s->queue);
+    wgpuDeviceRelease(s->dev);
+    wgpuAdapterRelease(s->adapter);
+    wgpuInstanceRelease(s->inst);
+    atomic_store_explicit(&s->done, 1, memory_order_release);
+}
+
+static void test_dispatcher_reentrant_and_self_release(void) {
+    uint32_t expected_closes = test_sync_gpu_close_count() + 1u;
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    SelfReleaseOut ctx = { inst, adapter, dev, q, 0, 0 };
+    WGPUQueueWorkDoneCallbackInfo cb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowSpontaneous;
+    cb.callback = on_spon_reentrant_and_self_release;
+    cb.userdata1 = &ctx;
+    (void)wgpuQueueOnSubmittedWorkDone(q, cb);
+
+    struct timespec nap = { 0, 1000000 };
+    while (atomic_load_explicit(&ctx.done, memory_order_acquire) == 0) {
+        nanosleep(&nap, NULL);
+    }
+    (void)test_sync_wait_gpu_close_count(expected_closes);
+    TCHECK(ctx.limits_ok == 1, "reentrant wgpuDeviceGetLimits on dispatcher thread succeeded");
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 9: Dispatcher drops last buffer/conn ref while applying map batch    */
+/* ------------------------------------------------------------------------- */
+static void on_inflight_drop_map(
+    WGPUMapAsyncStatus st,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)st; (void)msg; (void)u1; (void)u2;
+}
+
+static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
+    enum { INFLIGHT_MAP_BYTES = 1024u * 1024u };
+    uint32_t expected_closes = test_sync_gpu_close_count() + 1u;
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = INFLIGHT_MAP_BYTES;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buf = wgpuDeviceCreateBuffer(dev, &bd);
+    TCHECK(buf != NULL, "inflight drop buffer");
+
+    /* Start a multi-slice readback map (WaitAnyOnly), then immediately drop EVERY
+       application handle while the map op's internal buffer ref still keeps conn alive.
+       When the dispatcher processes the map completion and drops the buffer's last ref,
+       conn must close cleanly without self-deadlocking on conn->mutex. */
+    WGPUBufferMapCallbackInfo mcb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    mcb.callback = on_inflight_drop_map;
+    (void)wgpuBufferMapAsync(buf, WGPUMapMode_Read, 0u, INFLIGHT_MAP_BYTES, mcb);
+
+    wgpuBufferRelease(buf);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+
+    /* Keep guest alive until the mock proves runtime_gpu.close() actually ran. */
+    (void)test_sync_wait_gpu_close_count(expected_closes);
+}
+
 int main(void) {
     test_waitany_unblocked_by_other_thread();
     printf("THREADED_WAITANY_UNBLOCK_OK\n");
@@ -738,6 +912,18 @@ int main(void) {
 
     test_saturated_request_device_vs_instance_drop();
     printf("THREADED_SATURATED_REQ_DEV_DROP_OK\n");
+    fflush(stdout);
+
+    test_pre_arrival_before_wait_any();
+    printf("THREADED_PRE_ARRIVAL_OK\n");
+    fflush(stdout);
+
+    test_dispatcher_reentrant_and_self_release();
+    printf("THREADED_DISPATCHER_SELF_RELEASE_OK\n");
+    fflush(stdout);
+
+    test_dispatcher_inflight_map_final_drop_closes_connection();
+    printf("THREADED_INFLIGHT_MAP_FINAL_DROP_OK\n");
     fflush(stdout);
 
     printf("PASS threaded-conformance\n");

@@ -496,22 +496,30 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         assert.ok(res.stdout.includes("THREADED_ENCODER_SYNC_OK"))
         assert.ok(res.stdout.includes("THREADED_REENTRANT_POLL_OK"))
         assert.ok(res.stdout.includes("THREADED_FIFO_BACKPRESSURE_OK"))
+        assert.ok(res.stdout.includes("THREADED_PRE_ARRIVAL_OK"))
+        assert.ok(res.stdout.includes("THREADED_DISPATCHER_SELF_RELEASE_OK"))
+        assert.ok(res.stdout.includes("THREADED_INFLIGHT_MAP_FINAL_DROP_OK"))
         assert.ok(res.stdout.includes("PASS threaded-conformance"))
+        assert.equal(
+          res.maxConcurrentCompletionReaders,
+          1,
+          "Sole-reader dispatcher invariant: at most 1 thread may call runtime_gpu.completions()",
+        )
         assert.ok(
           mock.stats.maxConcurrentPayloads <= 1,
           `Expected <= 1 concurrent payload under saturated backpressure, saw ${mock.stats.maxConcurrentPayloads}`,
         )
-        assert.equal(mock.stats.openCount, 5)
-        assert.equal(mock.stats.closeCount, 5)
+        assert.equal(mock.stats.openCount, 8)
+        assert.equal(mock.stats.closeCount, 8)
         assert.equal(
           mock.stats.requestDeviceCalls,
-          7,
+          10,
           "parked RequestDevice cancelled by instance drop must NOT publish adapter.request_device",
         )
         assert.equal(
           countReleasedKind(mock, ["device"]),
-          7,
-          "all 7 published devices released with zero stranded devices",
+          10,
+          "all 10 published devices released with zero stranded devices",
         )
       })
 
@@ -568,6 +576,11 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         )
         assert.ok(res.stdout.includes("THREADED_WAYLAND_BRIDGE_STRESS_OK"))
         assert.ok(res.stdout.includes("PASS threaded-wayland-stress"))
+        assert.equal(
+          res.maxConcurrentCompletionReaders,
+          1,
+          "Sole-reader dispatcher invariant on Wayland threaded stress",
+        )
         assert.equal(mock.stats.openCount, 1)
         assert.equal(mock.stats.closeCount, 1)
       })

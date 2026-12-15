@@ -49,6 +49,12 @@ const BG_RED_MAX = 40
 const BG_GREEN_MAX = 45
 const BG_BLUE_MAX = 55
 const PIXEL_ALPHA_OPAQUE = 255
+const THREADED_WIN_DIM = 128
+const THREADED_PIXEL_TOLERANCE = 8
+const THREADED_TEX_R = 200
+const THREADED_TEX_G = 160
+const THREADED_MAX_PEAK_PAGES = 3072
+const THREADED_TEX_B = 240
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
@@ -111,6 +117,14 @@ beforeAll(async () => {
     ["/wasm/wink_smoke.wasm", { body: Bun.file(demos.smokeWasm), type: "application/wasm" }],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
+    [
+      "/wasm/wink-threaded-test.wasm",
+      { body: Bun.file(demos.threadedTest.preparedWasmPath), type: "application/wasm" },
+    ],
+    [
+      "/wasm/wink-threaded-test.receipt.json",
+      { body: JSON.stringify(demos.threadedTest.receipt), type: "application/json; charset=utf-8" },
+    ],
   ])
 
   server = Bun.serve({
@@ -282,6 +296,75 @@ function assertScenePassed(scene: WinkE2eOutput["scene"]): void {
   )
 }
 
+function assertPixelNear(
+  pixel: readonly number[],
+  expected: readonly [number, number, number, number],
+  label: string,
+): void {
+  for (let i = 0; i < 4; i += 1) {
+    assert.ok(
+      Math.abs(pixel[i]! - expected[i]!) <= THREADED_PIXEL_TOLERANCE,
+      `${label}: expected [${expected.join(",")}] (±${THREADED_PIXEL_TOLERANCE}), got [${pixel.join(",")}]`,
+    )
+  }
+}
+
+function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
+  assert.equal(
+    threaded.exitCode,
+    0,
+    `wink-threaded-test failed (exit ${threaded.exitCode}):\nstdout: ${threaded.stdout}\nstderr: ${threaded.stderr}`,
+  )
+  assert.ok(
+    threaded.stdout.includes("WINK_PRE_ARRIVAL_OK bytes=256"),
+    "Missing WINK_PRE_ARRIVAL_OK",
+  )
+  assert.ok(
+    threaded.stdout.includes("WINK_CONTEXT_EXCLUSION_OK"),
+    "Missing WINK_CONTEXT_EXCLUSION_OK",
+  )
+  assert.ok(threaded.stdout.includes("WINK_THREAD_A_FRAME1_OK"), "Missing WINK_THREAD_A_FRAME1_OK")
+  assert.ok(
+    threaded.stdout.includes("WINK_SHARED_RESOURCE_OK r=200 g=0 b=0"),
+    "Missing WINK_SHARED_RESOURCE_OK",
+  )
+  assert.ok(
+    threaded.stdout.includes("WINK_CONTEXT_HANDOFF_OK r=0 g=160 b=0"),
+    "Missing WINK_CONTEXT_HANDOFF_OK",
+  )
+  assert.ok(
+    threaded.stdout.includes("WINK_MAIN_AFTER_SIBLING_EXIT_OK r=0 g=0 b=240"),
+    "Missing WINK_MAIN_AFTER_SIBLING_EXIT_OK",
+  )
+  const okMatch = threaded.stdout.match(
+    /WINK_THREADED_OK webgpu_errors=0 device_lost=0 peak_pages=(\d+)/,
+  )
+  assert.ok(okMatch, `Missing WINK_THREADED_OK summary:\n${threaded.stdout}`)
+  const peakPages = Number(okMatch[1])
+  assert.ok(
+    peakPages > 0 && peakPages <= THREADED_MAX_PEAK_PAGES,
+    `Expected peak_pages in (0, ${THREADED_MAX_PEAK_PAGES}], got ${peakPages}`,
+  )
+  assert.deepEqual(threaded.frame1Size, { width: THREADED_WIN_DIM, height: THREADED_WIN_DIM })
+  assert.deepEqual(threaded.frame2Size, { width: THREADED_WIN_DIM, height: THREADED_WIN_DIM })
+  assert.deepEqual(threaded.frame3Size, { width: THREADED_WIN_DIM, height: THREADED_WIN_DIM })
+  assertPixelNear(
+    threaded.frame1CenterPixel,
+    [THREADED_TEX_R, THREADED_TEX_G, THREADED_TEX_B, PIXEL_ALPHA_OPAQUE],
+    "Threaded Frame 1 (Thread A lavender)",
+  )
+  assertPixelNear(
+    threaded.frame2CenterPixel,
+    [0, THREADED_TEX_G, 0, PIXEL_ALPHA_OPAQUE],
+    "Threaded Frame 2 (Thread B handoff green)",
+  )
+  assertPixelNear(
+    threaded.frame3CenterPixel,
+    [0, 0, THREADED_TEX_B, PIXEL_ALPHA_OPAQUE],
+    "Threaded Frame 3 (Main after sibling exit blue)",
+  )
+}
+
 async function runSingleChromiumPass(run: number): Promise<void> {
   const browser = await chromium.launch({
     headless: true,
@@ -312,12 +395,12 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     assertWinkSmokeMatchesDonor(result.smoke)
     assertGearsPassed(result.gears)
     assertScenePassed(result.scene)
+    assertThreadedWinkPassed(result.threaded)
     assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
   } finally {
     await browser.close()
   }
 }
-
 describe("Wink OpenGL/GLES over WebGPU + Wayland Chromium SwiftShader E2E", () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(

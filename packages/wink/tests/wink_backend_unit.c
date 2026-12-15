@@ -13,12 +13,21 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_REENTRANT)
+#include <pthread.h>
+static pthread_mutex_t g_mock_mutex = PTHREAD_MUTEX_INITIALIZER;
+static inline void mock_lock(void) { pthread_mutex_lock(&g_mock_mutex); }
+static inline void mock_unlock(void) { pthread_mutex_unlock(&g_mock_mutex); }
+#else
+static inline void mock_lock(void) {}
+static inline void mock_unlock(void) {}
+#endif
 
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu.h"
 #include "wink_waffle.h"
 
-struct WGPUInstanceImpl { int tag; };
+struct WGPUInstanceImpl { int refs; };
 struct WGPUAdapterImpl { int tag; };
 struct WGPUDeviceImpl { int tag; };
 struct WGPUQueueImpl { int tag; };
@@ -98,8 +107,19 @@ int wink_device_lost(void) {
 
 WGPUInstance wgpuCreateInstance(WGPUInstanceDescriptor const *descriptor) {
     (void)descriptor;
+    mock_lock();
     g_mock.live_instances += 1;
-    return (WGPUInstance)calloc(1u, sizeof(struct WGPUInstanceImpl));
+    mock_unlock();
+    struct WGPUInstanceImpl *inst = (struct WGPUInstanceImpl *)calloc(1u, sizeof(*inst));
+    if (inst != NULL) inst->refs = 1;
+    return inst;
+}
+
+void wgpuInstanceAddRef(WGPUInstance instance) {
+    if (instance == NULL) return;
+    mock_lock();
+    instance->refs += 1;
+    mock_unlock();
 }
 
 void wgpuInstanceProcessEvents(WGPUInstance instance) {
@@ -108,39 +128,50 @@ void wgpuInstanceProcessEvents(WGPUInstance instance) {
 
 void wgpuInstanceRelease(WGPUInstance instance) {
     if (instance == NULL) return;
+    mock_lock();
+    instance->refs -= 1;
+    if (instance->refs > 0) {
+        mock_unlock();
+        return;
+    }
+    PendingFutureKind kind = g_mock.pending_kind;
+    WGPUBufferMapCallback map_cb = g_mock.pending_map_cb;
+    WGPURequestAdapterCallback adapter_cb = g_mock.pending_adapter_cb;
+    WGPURequestDeviceCallback device_cb = g_mock.pending_device_cb;
+    void *ud1 = g_mock.pending_userdata1;
+    void *ud2 = g_mock.pending_userdata2;
+    g_mock.pending_kind = PENDING_NONE;
+    g_mock.pending_map_cb = NULL;
+    g_mock.pending_adapter_cb = NULL;
+    g_mock.pending_device_cb = NULL;
+    mock_unlock();
+
     /* Simulate packages/webgpu-sdk/src/futures.c retiring live WaitAnyOnly futures on drop. */
-    if (g_mock.pending_kind == PENDING_MAP && g_mock.pending_map_cb != NULL) {
-        WGPUBufferMapCallback cb = g_mock.pending_map_cb;
-        void *ud1 = g_mock.pending_userdata1;
-        void *ud2 = g_mock.pending_userdata2;
-        g_mock.pending_kind = PENDING_NONE;
-        g_mock.pending_map_cb = NULL;
+    if (kind == PENDING_MAP && map_cb != NULL) {
         WGPUStringView msg = { "Instance dropped", 16u };
+        mock_lock();
         g_mock.map_callbacks_dispatched += 1;
         g_mock.last_map_status = WGPUMapAsyncStatus_CallbackCancelled;
-        cb(WGPUMapAsyncStatus_CallbackCancelled, msg, ud1, ud2);
-    } else if (g_mock.pending_kind == PENDING_ADAPTER && g_mock.pending_adapter_cb != NULL) {
-        WGPURequestAdapterCallback cb = g_mock.pending_adapter_cb;
-        void *ud1 = g_mock.pending_userdata1;
-        void *ud2 = g_mock.pending_userdata2;
-        g_mock.pending_kind = PENDING_NONE;
-        g_mock.pending_adapter_cb = NULL;
+        mock_unlock();
+        map_cb(WGPUMapAsyncStatus_CallbackCancelled, msg, ud1, ud2);
+    } else if (kind == PENDING_ADAPTER && adapter_cb != NULL) {
+        mock_lock();
         g_mock.live_adapters += 1;
+        mock_unlock();
         WGPUAdapter late_adapter = (WGPUAdapter)calloc(1u, sizeof(struct WGPUAdapterImpl));
         WGPUStringView msg = { "late adapter", 12u };
-        cb(WGPURequestAdapterStatus_Success, late_adapter, msg, ud1, ud2);
-    } else if (g_mock.pending_kind == PENDING_DEVICE && g_mock.pending_device_cb != NULL) {
-        WGPURequestDeviceCallback cb = g_mock.pending_device_cb;
-        void *ud1 = g_mock.pending_userdata1;
-        void *ud2 = g_mock.pending_userdata2;
-        g_mock.pending_kind = PENDING_NONE;
-        g_mock.pending_device_cb = NULL;
+        adapter_cb(WGPURequestAdapterStatus_Success, late_adapter, msg, ud1, ud2);
+    } else if (kind == PENDING_DEVICE && device_cb != NULL) {
+        mock_lock();
         g_mock.live_devices += 1;
+        mock_unlock();
         WGPUDevice late_device = (WGPUDevice)calloc(1u, sizeof(struct WGPUDeviceImpl));
         WGPUStringView msg = { "late device", 11u };
-        cb(WGPURequestDeviceStatus_Success, late_device, msg, ud1, ud2);
+        device_cb(WGPURequestDeviceStatus_Success, late_device, msg, ud1, ud2);
     }
+    mock_lock();
     g_mock.live_instances -= 1;
+    mock_unlock();
     free(instance);
 }
 
@@ -193,7 +224,9 @@ WGPUFuture wgpuBufferMapAsync(
     (void)mode;
     (void)offset;
     (void)size;
+    mock_lock();
     if (g_mock.return_zero_map_future) {
+        mock_unlock();
         WGPUFuture zero = { 0u };
         return zero;
     }
@@ -203,9 +236,14 @@ WGPUFuture wgpuBufferMapAsync(
     g_mock.pending_map_cb = callbackInfo.callback;
     g_mock.pending_userdata1 = callbackInfo.userdata1;
     g_mock.pending_userdata2 = callbackInfo.userdata2;
+    mock_unlock();
     WGPUFuture out = { fid };
     return out;
 }
+
+#if defined(_REENTRANT)
+static void (*g_on_wait_any_fail_hook)(void) = NULL;
+#endif
 
 WGPUWaitStatus wgpuInstanceWaitAny(
     WGPUInstance instance,
@@ -215,7 +253,12 @@ WGPUWaitStatus wgpuInstanceWaitAny(
 ) {
     (void)instance;
     (void)timeoutNS;
-    if (g_mock.fail_wait_any) return WGPUWaitStatus_Error;
+    if (g_mock.fail_wait_any) {
+#if defined(_REENTRANT)
+        if (g_on_wait_any_fail_hook != NULL) g_on_wait_any_fail_hook();
+#endif
+        return WGPUWaitStatus_Error;
+    }
     if (futureCount == 0u || futures == NULL) return WGPUWaitStatus_Error;
     if (futures[0].future.id != g_mock.pending_future_id) return WGPUWaitStatus_Error;
 
@@ -684,12 +727,131 @@ static void test_device_loss_latch_survives_shutdown_and_reinit(void) {
     wink_waffle_shutdown_instance();
 }
 
+#if defined(_REENTRANT)
+typedef struct DispatcherRaceArgs {
+    pthread_mutex_t mu;
+    pthread_cond_t cv;
+    bool armed;
+    bool stop;
+    WGPUBufferMapCallback cb;
+    void *ud1;
+    void *ud2;
+    int dispatched;
+} DispatcherRaceArgs;
+
+static void *dispatcher_race_thread(void *arg) {
+    DispatcherRaceArgs *st = (DispatcherRaceArgs *)arg;
+    for (;;) {
+        pthread_mutex_lock(&st->mu);
+        while (!st->armed && !st->stop) {
+            pthread_cond_wait(&st->cv, &st->mu);
+        }
+        if (st->stop && !st->armed) {
+            pthread_mutex_unlock(&st->mu);
+            break;
+        }
+        WGPUBufferMapCallback cb = st->cb;
+        void *ud1 = st->ud1;
+        void *ud2 = st->ud2;
+        st->armed = false;
+        pthread_mutex_unlock(&st->mu);
+
+        if (cb != NULL) {
+            WGPUStringView msg = { "race-ok", 7u };
+            cb(WGPUMapAsyncStatus_Success, msg, ud1, ud2);
+        }
+        pthread_mutex_lock(&st->mu);
+        st->dispatched += 1;
+        pthread_cond_signal(&st->cv);
+        pthread_mutex_unlock(&st->mu);
+    }
+    return NULL;
+}
+
+static DispatcherRaceArgs *g_active_race = NULL;
+
+static void arm_dispatcher_on_wait_fail(void) {
+    DispatcherRaceArgs *st = g_active_race;
+    if (st == NULL) return;
+    mock_lock();
+    WGPUBufferMapCallback cb = g_mock.pending_map_cb;
+    void *ud1 = g_mock.pending_userdata1;
+    void *ud2 = g_mock.pending_userdata2;
+    g_mock.pending_kind = PENDING_NONE;
+    g_mock.pending_map_cb = NULL;
+    mock_unlock();
+    if (cb == NULL) return;
+
+    pthread_mutex_lock(&st->mu);
+    st->cb = cb;
+    st->ud1 = ud1;
+    st->ud2 = ud2;
+    st->armed = true;
+    pthread_cond_signal(&st->cv);
+    pthread_mutex_unlock(&st->mu);
+}
+
+static void test_concurrent_wait_block_refcount(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+
+    DispatcherRaceArgs st;
+    memset(&st, 0, sizeof(st));
+    pthread_mutex_init(&st.mu, NULL);
+    pthread_cond_init(&st.cv, NULL);
+    g_active_race = &st;
+    g_on_wait_any_fail_hook = arm_dispatcher_on_wait_fail;
+    pthread_t tid;
+    assert(pthread_create(&tid, NULL, dispatcher_race_thread, &st) == 0);
+
+    struct WGPUBufferImpl buf = { 1 };
+    g_mock.fail_wait_any = true;
+    const int iterations = 200;
+    for (int i = 0; i < iterations; ++i) {
+        uint32_t status = 999u;
+        char msg[64];
+        bool ok = wink_waffle_map_buffer_read(&buf, 0u, 16u, &status, msg, sizeof(msg));
+        assert(!ok);
+
+        pthread_mutex_lock(&st.mu);
+        while (st.dispatched <= i) {
+            pthread_cond_wait(&st.cv, &st.mu);
+        }
+        pthread_mutex_unlock(&st.mu);
+    }
+
+    g_on_wait_any_fail_hook = NULL;
+    g_active_race = NULL;
+    pthread_mutex_lock(&st.mu);
+    st.stop = true;
+    pthread_cond_signal(&st.cv);
+    pthread_mutex_unlock(&st.mu);
+    assert(pthread_join(tid, NULL) == 0);
+    pthread_cond_destroy(&st.cv);
+    pthread_mutex_destroy(&st.mu);
+
+    assert(wink_waffle_live_map_waits() == 0u);
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+    assert(g_mock.live_instances == 0);
+    assert(g_mock.live_adapters == 0);
+    assert(g_mock.live_devices == 0);
+}
+#endif
+
 int main(void) {
     test_map_wait_heap_storage();
     test_acquire_failed_wait_live_future_cancel();
     test_swap_checked_copy_submit_and_timeout();
     test_direct_surface_and_configure_bounds();
     test_device_loss_latch_survives_shutdown_and_reinit();
+#if defined(_REENTRANT)
+    test_concurrent_wait_block_refcount();
+#endif
     printf("WINK_BACKEND_UNIT_OK\n");
     return 0;
 }

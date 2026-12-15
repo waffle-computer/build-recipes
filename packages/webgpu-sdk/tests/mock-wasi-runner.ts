@@ -33,9 +33,10 @@ export const THREAD_RPC_BYTES = 64
 export const PARKED_SYNC_SLOT = {
   COUNT: 0,
   TOTAL: 1,
+  CLOSE_COUNT: 2,
 } as const
 
-export const PARKED_SYNC_BYTES = 8
+export const PARKED_SYNC_BYTES = 12
 
 export interface WorkerInitMessage {
   readonly kind: "init"
@@ -99,6 +100,7 @@ export interface WasiRunResult {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string
+  readonly maxConcurrentCompletionReaders?: number
 }
 
 export function runWasiWithMockGpu(
@@ -282,6 +284,7 @@ export async function runThreadedWasiWithMockGpu(
   let nextWorkerId = 1
   let nextTid = 1
   let settled = false
+  let maxConcurrentCompletionReaders = 0
 
   let resolveRun!: (result: WasiRunResult) => void
   let rejectRun!: (error: Error) => void
@@ -326,6 +329,10 @@ export async function runThreadedWasiWithMockGpu(
     const outWrittenPtr = Atomics.load(rpcI32, THREAD_RPC_SLOT.ARG3)
     const timeoutNs = readTimeoutNs(rpcI32)
 
+    const concurrentReaders = waiters.length + 1
+    if (concurrentReaders > maxConcurrentCompletionReaders) {
+      maxConcurrentCompletionReaders = concurrentReaders
+    }
     if (mock.pendingReplyCount > 0 || mock.isClosed || timeoutNs === 0n) {
       const rc = gpu.completions(connId, dstPtr, dstLen, timeoutNs, outWrittenPtr)
       replyWorkerRpc(rpcI32, rc)
@@ -389,6 +396,8 @@ export async function runThreadedWasiWithMockGpu(
     }
     if (op === THREAD_RPC_OP.GPU_CLOSE) {
       const rc = gpu.close(a0)
+      Atomics.add(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT, 1)
+      Atomics.notify(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT)
       replyWorkerRpc(rpcI32, rc)
       wakePendingCompletions()
       return
@@ -431,6 +440,7 @@ export async function runThreadedWasiWithMockGpu(
           exitCode: msg.exitCode,
           stdout: stdoutChunks.join(""),
           stderr: stderrChunks.join(""),
+          maxConcurrentCompletionReaders,
         })
       } else if (!msg.isMain) {
         workers.delete(msg.workerId)

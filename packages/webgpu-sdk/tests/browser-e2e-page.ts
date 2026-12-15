@@ -1,6 +1,7 @@
 import {
   createRuntime,
   type DisplayGpuClient,
+  type PreparedReceipt,
   type Runtime,
   type RuntimeDisplay,
   type RuntimeNetwork,
@@ -19,12 +20,17 @@ const RACE_KIND = {
   EXIT: "exit",
 } as const
 
+interface ProcessTextOutput {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
 interface BrowserE2eResult {
-  readonly headless: {
-    readonly exitCode: number
-    readonly stdout: string
-    readonly stderr: string
-  }
+  readonly headless: ProcessTextOutput
+  readonly threadedMain: ProcessTextOutput
+  readonly threadedTeardown: ProcessTextOutput
+  readonly threadedPostTeardown: ProcessTextOutput
   readonly wayland: {
     readonly exitCode: number
     readonly stdout: string
@@ -90,6 +96,28 @@ async function fetchWasm(url: string): Promise<Uint8Array> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`)
   return new Uint8Array(await response.arrayBuffer())
+}
+
+async function fetchReceipt(url: string): Promise<PreparedReceipt> {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`Failed to fetch ${url}: HTTP ${response.status}`)
+  return (await response.json()) as PreparedReceipt
+}
+
+async function runHeadlessGpuProgram(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  decoder: TextDecoder,
+  path: string,
+  argv: readonly string[],
+): Promise<ProcessTextOutput> {
+  const session = display.createGraphicsSession(() => {})
+  const run = await runtime.run(path, Array.from(argv), { graphics: session })
+  return {
+    exitCode: run.exit?.kind === "exited" ? run.exit.code : -1,
+    stdout: decoder.decode(run.stdout.bytes),
+    stderr: decoder.decode(run.stderr.bytes),
+  }
 }
 
 function createTestCanvas(): HTMLCanvasElement {
@@ -289,6 +317,7 @@ async function runTwoWindowWayland(
 }
 
 async function runE2e(): Promise<BrowserE2eResult> {
+  const threadedReceipt = await fetchReceipt("/wasm/wgpu_threaded_e2e.receipt.json")
   const runtime = createRuntime({
     workers: {
       fs: new URL("/workers/fs.js", location.origin),
@@ -298,38 +327,65 @@ async function runE2e(): Promise<BrowserE2eResult> {
       display: new URL("/workers/display.js", location.origin),
     },
     filesystem: { storage: "memory" },
+    preparedReceipts: [threadedReceipt],
   })
 
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const [demoBytes, waylandBytes, twoWinBytes] = await Promise.all([
+    const [demoBytes, threadedBytes, waylandBytes, twoWinBytes] = await Promise.all([
       fetchWasm("/wasm/wgpu_demo.wasm"),
+      fetchWasm("/wasm/wgpu_threaded_e2e.wasm"),
       fetchWasm("/wasm/wgpu_wayland_triangle.wasm"),
       fetchWasm("/wasm/wgpu_wayland_two_window.wasm"),
     ])
-    await runtime.filesystem.writeFile("/bin/wgpu-demo", demoBytes, { mode: 0o755 })
-    await runtime.filesystem.writeFile("/bin/wgpu-wayland", waylandBytes, { mode: 0o755 })
-    await runtime.filesystem.writeFile("/bin/wgpu-wayland-two", twoWinBytes, { mode: 0o755 })
+    await Promise.all([
+      runtime.filesystem.writeFile("/bin/wgpu-demo", demoBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wgpu-threaded", threadedBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wgpu-wayland", waylandBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wgpu-wayland-two", twoWinBytes, { mode: 0o755 }),
+    ])
 
     const display = await runtime.display()
     const net = await runtime.network()
     const decoder = new TextDecoder()
 
-    const headlessSession = display.createGraphicsSession(() => {})
-    const headlessRun = await runtime.run("/bin/wgpu-demo", ["/bin/wgpu-demo"], {
-      graphics: headlessSession,
-    })
-    const headless = {
-      exitCode: headlessRun.exit?.kind === "exited" ? headlessRun.exit.code : -1,
-      stdout: decoder.decode(headlessRun.stdout.bytes),
-      stderr: decoder.decode(headlessRun.stderr.bytes),
-    }
+    const headless = await runHeadlessGpuProgram(runtime, display, decoder, "/bin/wgpu-demo", [
+      "/bin/wgpu-demo",
+    ])
+    const threadedMain = await runHeadlessGpuProgram(
+      runtime,
+      display,
+      decoder,
+      "/bin/wgpu-threaded",
+      ["main"],
+    )
+    const threadedTeardown = await runHeadlessGpuProgram(
+      runtime,
+      display,
+      decoder,
+      "/bin/wgpu-threaded",
+      ["teardown"],
+    )
+    const threadedPostTeardown = await runHeadlessGpuProgram(
+      runtime,
+      display,
+      decoder,
+      "/bin/wgpu-threaded",
+      ["main"],
+    )
 
     const wayland = await runSingleWindowWayland(runtime, display, net, decoder)
     const twoWindow = await runTwoWindowWayland(runtime, display, net, decoder)
 
-    return { headless, wayland, twoWindow }
+    return {
+      headless,
+      threadedMain,
+      threadedTeardown,
+      threadedPostTeardown,
+      wayland,
+      twoWindow,
+    }
   } finally {
     await runtime.dispose()
   }

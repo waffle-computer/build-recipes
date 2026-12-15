@@ -17,6 +17,7 @@ import {
 import { dirname, join, relative, resolve } from "node:path"
 import {
   runtimeBuildInputs,
+  WASI_THREADS_TARGET,
   wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
@@ -24,6 +25,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 
+export const ALL_WINK_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET]
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
 export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
@@ -35,11 +37,20 @@ export const toolchainFile = join(runtimePackageRoot, "cmake/waffle-toolchain.cm
 export const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
 export const sourcesLock = lockManifest
 
+export function tintOutDirForTarget(target: WasiTarget): string {
+  return join(tintOutDir, target)
+}
+
+export function winkOutDirForTarget(target: WasiTarget): string {
+  return join(winkOutDir, target)
+}
+
 const SHARED_WINK_CACHE = "/work/cache/wink-sources"
 const MISE_NINJA_SPEC = "ninja@1.13.2"
 const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
 const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
 const STAMP_FILE = ".waffle-stamp"
+export const WASI_THREADS_COMPILE_FLAGS = ["-pthread", "-matomics", "-mbulk-memory"] as const
 export const SOURCE_PIN_MANIFEST_FILE = ".waffle-source-pins.json"
 const SOURCE_PIN_SCHEMA_VERSION = 1
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
@@ -421,13 +432,12 @@ export function findFilesByPattern(rootDir: string, pattern: RegExp): string[] {
   return matches
 }
 
-export function verifySingleThreadedArchiveHygiene(
+export function verifyArchiveNoEmscriptenSymbols(
   sdkPath: string,
   archivePath: string,
   label: string,
 ): void {
   const llvmNm = join(sdkPath, "bin/llvm-nm")
-  const llvmObjdump = join(sdkPath, "bin/llvm-objdump")
   const undefs = execFileSync(llvmNm, ["-u", archivePath], {
     encoding: "utf8",
     maxBuffer: NM_MAX_BUFFER_BYTES,
@@ -438,6 +448,15 @@ export function verifySingleThreadedArchiveHygiene(
     null,
     `${label} must not reference Emscripten/JSPI symbols, found: ${forbidden?.[0]}`,
   )
+}
+
+export function verifySingleThreadedArchiveHygiene(
+  sdkPath: string,
+  archivePath: string,
+  label: string,
+): void {
+  verifyArchiveNoEmscriptenSymbols(sdkPath, archivePath, label)
+  const llvmObjdump = join(sdkPath, "bin/llvm-objdump")
   const disasm = execFileSync(llvmObjdump, ["-d", archivePath], {
     encoding: "utf8",
     maxBuffer: OBJDUMP_MAX_BUFFER_BYTES,
