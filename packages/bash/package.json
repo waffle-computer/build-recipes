@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/bash",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unmodified GNU Bash 5.3 shell with Waffle continuation fork.",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/bash"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-bash.ts",
+    "build:native": "node scripts/build-bash.ts --native",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/bash-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}

@@ -1,0 +1,1057 @@
+import assert from "node:assert/strict"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { wasiTarget } from "@waffle-os/runtime/tooling"
+import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
+import type { OnboardedFamily } from "../tools/family-spec.ts"
+import { LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
+import { FAMILY } from "../tools/release-schema.ts"
+
+export const REPO_ROOT = resolve(import.meta.dirname, "..")
+export interface GateCommand {
+  readonly name: string
+  readonly command: string
+  readonly args: readonly string[]
+  readonly cwd: string
+  readonly env?: Readonly<Record<string, string>>
+}
+
+export interface RawRouteCheck {
+  readonly routeId: string
+  readonly wasmPath: string
+}
+
+export interface FamilyProducerSpec {
+  readonly family: OnboardedFamily
+  readonly prepareSteps: readonly GateCommand[]
+  readonly buildSteps: readonly GateCommand[]
+  readonly postRestoreBuildSteps: readonly GateCommand[]
+  readonly verifySteps: readonly GateCommand[]
+  readonly rawRoutes: readonly RawRouteCheck[]
+  readonly rebuildRaw?: OfflineRawRebuildCallback
+}
+
+export function pkgDir(family: OnboardedFamily): string {
+  return resolve(REPO_ROOT, "packages", family)
+}
+
+function coreutilsRawRoutes(): RawRouteCheck[] {
+  const routes: RawRouteCheck[] = []
+  for (const route of LINKED_ARTIFACTS) {
+    if (route.packageName !== FAMILY.COREUTILS) continue
+    for (const command of route.commands) {
+      routes.push({
+        routeId: route.id,
+        wasmPath: resolve(
+          REPO_ROOT,
+          ".build/coreutils",
+          route.target,
+          "release",
+          `${command}.wasm`,
+        ),
+      })
+    }
+  }
+  return routes
+}
+
+function offlineShellRawRebuild(
+  shell: "dash" | "bash",
+  routeId: string,
+): OfflineRawRebuildCallback {
+  return (context) => {
+    const sysroot = context.sysroots.get(wasiTarget)
+    assert.ok(sysroot, `Offline raw rebuild for ${shell} missing hydrated ${wasiTarget} sysroot`)
+    const outPath = join(context.outputDir, `${shell}.wasm`)
+    context.runOfflineCommand(
+      "node",
+      [
+        `packages/${shell}/scripts/build-${shell}.ts`,
+        "--raw-only",
+        "--out",
+        outPath,
+        "--sysroot",
+        sysroot,
+      ],
+      { cwd: context.hydratedRoot, stdio: "inherit" },
+    )
+    return [{ routeId, wasmPath: outPath }]
+  }
+}
+
+export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec>> {
+  return {
+    awk: {
+      family: "awk",
+      prepareSteps: [],
+      buildSteps: [
+        { name: "awk:build", command: "bun", args: ["run", "prepare:package"], cwd: pkgDir("awk") },
+        { name: "awk:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("awk") },
+      ],
+      postRestoreBuildSteps: [
+        { name: "awk:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("awk") },
+      ],
+      verifySteps: [
+        {
+          name: "awk:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("awk"),
+        },
+        {
+          name: "awk:test:oracle",
+          command: "bun",
+          args: ["run", "test:oracle"],
+          cwd: pkgDir("awk"),
+        },
+        { name: "awk:test:wasm", command: "bun", args: ["run", "test:wasm"], cwd: pkgDir("awk") },
+        { name: "awk:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("awk") },
+        {
+          name: "awk:test:artifacts",
+          command: "bun",
+          args: ["run", "test:artifacts"],
+          cwd: pkgDir("awk"),
+        },
+        { name: "awk:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("awk") },
+      ],
+      rawRoutes: [
+        {
+          routeId: "awk-onetrueawk-c",
+          wasmPath: resolve(REPO_ROOT, ".build/awk/wasm32-wasip1/release/awk.wasm"),
+        },
+      ],
+    },
+    bash: {
+      family: "bash",
+      prepareSteps: [
+        {
+          name: "bash:prepare",
+          command: "node",
+          args: ["scripts/build-bash.ts", "--prepare"],
+          cwd: pkgDir("bash"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "bash:prepare",
+          command: "node",
+          args: ["scripts/build-bash.ts", "--prepare"],
+          cwd: pkgDir("bash"),
+        },
+        {
+          name: "bash:native",
+          command: "node",
+          args: ["scripts/build-bash.ts", "--native"],
+          cwd: pkgDir("bash"),
+        },
+        {
+          name: "bash:build",
+          command: "node",
+          args: ["scripts/build-bash.ts"],
+          cwd: pkgDir("bash"),
+        },
+        {
+          name: "bash:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("bash"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "bash:prepare",
+          command: "node",
+          args: ["scripts/build-bash.ts", "--prepare"],
+          cwd: pkgDir("bash"),
+        },
+        {
+          name: "bash:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("bash"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "bash:test:source",
+          command: "node",
+          args: ["--test", "tests/source.test.ts"],
+          cwd: pkgDir("bash"),
+          env: { BASH_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "bash:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("bash"),
+        },
+        {
+          name: "bash:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir("bash"),
+          env: { BASH_CHECK_ARTIFACTS: "1" },
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "bash-gnu-c",
+          wasmPath: resolve(REPO_ROOT, ".build/bash/wasm32-wasip1/release/bash.wasm"),
+        },
+      ],
+      rebuildRaw: offlineShellRawRebuild("bash", "bash-gnu-c"),
+    },
+    coreutils: {
+      family: "coreutils",
+      prepareSteps: [
+        {
+          name: "coreutils:prepare:clear",
+          command: "bun",
+          args: ["scripts/build-clear.ts", "--prepare-only"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "coreutils:native-checksum-oracle",
+          command: "bun",
+          args: ["scripts/build-native-checksum-oracle.ts"],
+          cwd: pkgDir("coreutils"),
+          env: {
+            GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
+            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
+              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
+          },
+        },
+        {
+          name: "coreutils:build:clear",
+          command: "bun",
+          args: ["run", "build:clear"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:echo",
+          command: "bun",
+          args: ["run", "build:echo"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:utilities",
+          command: "bun",
+          args: ["run", "build:utilities"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:checksums",
+          command: "bun",
+          args: ["run", "build:checksums"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:build:remaining",
+          command: "bun",
+          args: ["run", "build:remaining"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "coreutils:native-checksum-oracle",
+          command: "bun",
+          args: ["scripts/build-native-checksum-oracle.ts"],
+          cwd: pkgDir("coreutils"),
+          env: {
+            GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
+            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
+              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
+          },
+        },
+        {
+          name: "coreutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "coreutils:test:build-routes",
+          command: "bun",
+          args: ["run", "test:build-routes"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:clear:wasi",
+          command: "bun",
+          args: ["run", "test:clear:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:date:wasi",
+          command: "bun",
+          args: ["run", "test:date:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:nl:wasi",
+          command: "bun",
+          args: ["run", "test:nl:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:ls:wasi",
+          command: "bun",
+          args: ["run", "test:ls:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:checksums:wasi",
+          command: "bun",
+          args: ["run", "test:checksums:wasi"],
+          cwd: pkgDir("coreutils"),
+          env: {
+            GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
+          },
+        },
+        {
+          name: "coreutils:test:utilities:wasi",
+          command: "bun",
+          args: ["run", "test:utilities:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:cwd:wasi",
+          command: "bun",
+          args: ["run", "test:cwd:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("coreutils"),
+        },
+      ],
+      rawRoutes: coreutilsRawRoutes(),
+    },
+    dash: {
+      family: "dash",
+      prepareSteps: [
+        {
+          name: "dash:prepare",
+          command: "node",
+          args: ["scripts/build-dash.ts", "--prepare"],
+          cwd: pkgDir("dash"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "dash:prepare",
+          command: "node",
+          args: ["scripts/build-dash.ts", "--prepare"],
+          cwd: pkgDir("dash"),
+        },
+        {
+          name: "dash:native",
+          command: "node",
+          args: ["scripts/build-dash.ts", "--native"],
+          cwd: pkgDir("dash"),
+        },
+        {
+          name: "dash:build",
+          command: "node",
+          args: ["scripts/build-dash.ts"],
+          cwd: pkgDir("dash"),
+        },
+        {
+          name: "dash:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("dash"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "dash:prepare",
+          command: "node",
+          args: ["scripts/build-dash.ts", "--prepare"],
+          cwd: pkgDir("dash"),
+        },
+        {
+          name: "dash:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("dash"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "dash:test:source",
+          command: "node",
+          args: ["--test", "tests/source.test.ts"],
+          cwd: pkgDir("dash"),
+          env: { DASH_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "dash:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("dash"),
+        },
+        {
+          name: "dash:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir("dash"),
+          env: { DASH_CHECK_ARTIFACTS: "1" },
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "dash-upstream-c",
+          wasmPath: resolve(REPO_ROOT, ".build/dash/wasm32-wasip1/release/dash.wasm"),
+        },
+      ],
+      rebuildRaw: offlineShellRawRebuild("dash", "dash-upstream-c"),
+    },
+    diffutils: {
+      family: "diffutils",
+      prepareSteps: [],
+      buildSteps: [
+        {
+          name: "diffutils:native-oracle",
+          command: "bun",
+          args: ["run", "native-oracle"],
+          cwd: pkgDir("diffutils"),
+        },
+        {
+          name: "diffutils:build",
+          command: "bun",
+          args: ["run", "prepare:package"],
+          cwd: pkgDir("diffutils"),
+        },
+        {
+          name: "diffutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("diffutils"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "diffutils:native-oracle",
+          command: "bun",
+          args: ["run", "native-oracle"],
+          cwd: pkgDir("diffutils"),
+        },
+        {
+          name: "diffutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("diffutils"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "diffutils:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("diffutils"),
+        },
+        { name: "diffutils:test", command: "bun", args: ["run", "test"], cwd: pkgDir("diffutils") },
+        {
+          name: "diffutils:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir("diffutils"),
+        },
+        {
+          name: "diffutils:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("diffutils"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "diffutils-gnu-c",
+          wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/diff"),
+        },
+        {
+          routeId: "diffutils-gnu-c",
+          wasmPath: resolve(pkgDir("diffutils"), ".build/build/src/cmp"),
+        },
+      ],
+    },
+    findutils: {
+      family: "findutils",
+      prepareSteps: [],
+      buildSteps: [
+        {
+          name: "findutils:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("findutils"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "findutils:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("findutils"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "findutils:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:build-route",
+          command: "bun",
+          args: ["run", "test:build-route"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:find:wasi",
+          command: "bun",
+          args: ["run", "test:find:wasi"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:xargs:wasi",
+          command: "bun",
+          args: ["run", "test:xargs:wasi"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:test:packed:wasi",
+          command: "bun",
+          args: ["run", "test:packed:wasi"],
+          cwd: pkgDir("findutils"),
+        },
+        {
+          name: "findutils:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("findutils"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "findutils-find-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/find.wasm"),
+        },
+        {
+          routeId: "findutils-xargs-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/findutils/wasm32-wasip1/release/xargs.wasm"),
+        },
+      ],
+    },
+    "git-wasi": {
+      family: "git-wasi",
+      prepareSteps: [
+        {
+          name: "git-wasi:prepare",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts", "--prepare"],
+          cwd: pkgDir("git-wasi"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "git-wasi:prepare",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts", "--prepare"],
+          cwd: pkgDir("git-wasi"),
+        },
+        {
+          name: "git-wasi:native",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts", "--native"],
+          cwd: pkgDir("git-wasi"),
+        },
+        {
+          name: "git-wasi:build",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts"],
+          cwd: pkgDir("git-wasi"),
+        },
+        {
+          name: "git-wasi:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("git-wasi"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "git-wasi:prepare",
+          command: "node",
+          args: ["scripts/build-git-wasi.ts", "--prepare"],
+          cwd: pkgDir("git-wasi"),
+        },
+        {
+          name: "git-wasi:notices",
+          command: "node",
+          args: ["scripts/notices.ts"],
+          cwd: pkgDir("git-wasi"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "git-wasi:test:source",
+          command: "node",
+          args: ["--test", "tests/source.test.ts"],
+          cwd: pkgDir("git-wasi"),
+          env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "git-wasi:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("git-wasi"),
+        },
+        {
+          name: "git-wasi:test:wasi",
+          command: "bun",
+          // Run each WASI test file in its own sequential Bun process so Worker churn
+          // stays bounded below Bun 1.4.4's mimalloc teardown corruption threshold.
+          args: ["run", "test:wasi"],
+          cwd: pkgDir("git-wasi"),
+          env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "git-wasi-upstream-c",
+          wasmPath: resolve(REPO_ROOT, ".build/git-wasi/wasm32-wasip1-threads/release/git.wasm"),
+        },
+      ],
+    },
+    grep: {
+      family: "grep",
+      prepareSteps: [],
+      buildSteps: [
+        {
+          name: "grep:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("grep"),
+        },
+        {
+          name: "grep:build",
+          command: "bun",
+          args: ["run", "prepare:package"],
+          cwd: pkgDir("grep"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "grep:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("grep"),
+        },
+        {
+          name: "grep:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("grep"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "grep:test:build-route",
+          command: "bun",
+          args: ["run", "test:build-route"],
+          cwd: pkgDir("grep"),
+        },
+        {
+          name: "grep:test:native",
+          command: "bun",
+          args: ["run", "test:native"],
+          cwd: pkgDir("grep"),
+        },
+        { name: "grep:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("grep") },
+        { name: "grep:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("grep") },
+      ],
+      rawRoutes: [
+        {
+          routeId: "grep-freebsd-c",
+          wasmPath: resolve(REPO_ROOT, ".build/grep/wasm32-wasip1/release/grep.wasm"),
+        },
+      ],
+    },
+    jq: {
+      family: "jq",
+      prepareSteps: [
+        {
+          name: "jq:prepare",
+          command: "node",
+          args: ["scripts/build-jq.ts", "--prepare"],
+          cwd: pkgDir("jq"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "jq:prepare",
+          command: "node",
+          args: ["scripts/build-jq.ts", "--prepare"],
+          cwd: pkgDir("jq"),
+        },
+        {
+          name: "jq:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("jq"),
+        },
+        { name: "jq:build", command: "bun", args: ["run", "prepare:package"], cwd: pkgDir("jq") },
+        { name: "jq:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("jq") },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "jq:prepare",
+          command: "node",
+          args: ["scripts/build-jq.ts", "--prepare"],
+          cwd: pkgDir("jq"),
+        },
+        {
+          name: "jq:build:native",
+          command: "bun",
+          args: ["run", "build:native"],
+          cwd: pkgDir("jq"),
+        },
+        { name: "jq:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("jq") },
+      ],
+      verifySteps: [
+        { name: "jq:test:source", command: "bun", args: ["run", "test:source"], cwd: pkgDir("jq") },
+        { name: "jq:test:oracle", command: "bun", args: ["run", "test:oracle"], cwd: pkgDir("jq") },
+        { name: "jq:test", command: "bun", args: ["run", "test"], cwd: pkgDir("jq") },
+        {
+          name: "jq:test:upstream",
+          command: "bun",
+          args: ["run", "test:upstream"],
+          cwd: pkgDir("jq"),
+        },
+        { name: "jq:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("jq") },
+        { name: "jq:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("jq") },
+      ],
+      rawRoutes: [
+        {
+          routeId: "jq-upstream-c",
+          wasmPath: resolve(pkgDir("jq"), ".build/jq-build/jq"),
+        },
+      ],
+    },
+    python: {
+      family: "python",
+      prepareSteps: [
+        {
+          name: "python:prepare",
+          command: "node",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "python:prepare",
+          command: "node",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "python:prepare",
+          command: "node",
+          args: ["scripts/build-python.ts", "--prepare-only"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "python:test:unit",
+          command: "bun",
+          args: ["run", "test:unit"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:composition",
+          command: "bun",
+          args: ["run", "test:composition"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:build",
+          command: "bun",
+          args: ["run", "test:build"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:node",
+          command: "bun",
+          args: ["run", "test:node"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:network",
+          command: "bun",
+          args: ["run", "test:network"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("python"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "python-cpython-c",
+          wasmPath: resolve(REPO_ROOT, ".build/python/wasm32-wasip1/release/python.wasm"),
+        },
+      ],
+    },
+    ripgrep: {
+      family: "ripgrep",
+      prepareSteps: [
+        {
+          name: "ripgrep:prepare",
+          command: "bun",
+          args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "ripgrep:prepare",
+          command: "bun",
+          args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:fetch",
+          command: "cargo",
+          args: [
+            "fetch",
+            "--locked",
+            "--manifest-path",
+            resolve(pkgDir("ripgrep"), ".sources/ripgrep/Cargo.toml"),
+          ],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:build",
+          command: "bun",
+          args: ["run", "build"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:build:threads",
+          command: "bun",
+          args: ["run", "build:threads"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "ripgrep:prepare",
+          command: "bun",
+          args: ["scripts/build-rg.ts", "--prepare-only"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:fetch",
+          command: "cargo",
+          args: [
+            "fetch",
+            "--locked",
+            "--manifest-path",
+            resolve(pkgDir("ripgrep"), ".sources/ripgrep/Cargo.toml"),
+          ],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:notices",
+          command: "bun",
+          args: ["run", "notices"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      verifySteps: [
+        {
+          name: "ripgrep:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:test:wasi",
+          command: "bun",
+          args: ["run", "test:wasi"],
+          cwd: pkgDir("ripgrep"),
+        },
+        {
+          name: "ripgrep:typecheck",
+          command: "bun",
+          args: ["run", "typecheck"],
+          cwd: pkgDir("ripgrep"),
+        },
+      ],
+      rawRoutes: [
+        {
+          routeId: "ripgrep-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/ripgrep/wasm32-wasip1/release/rg.wasm"),
+        },
+        {
+          routeId: "ripgrep-threads-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/ripgrep/wasm32-wasip1-threads/release/rg.wasm"),
+        },
+      ],
+    },
+    sed: {
+      family: "sed",
+      prepareSteps: [],
+      buildSteps: [
+        { name: "sed:build", command: "bun", args: ["run", "build"], cwd: pkgDir("sed") },
+        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
+      ],
+      postRestoreBuildSteps: [
+        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
+      ],
+      verifySteps: [
+        {
+          name: "sed:test:source",
+          command: "bun",
+          args: ["run", "test:source"],
+          cwd: pkgDir("sed"),
+        },
+        { name: "sed:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("sed") },
+        { name: "sed:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("sed") },
+      ],
+      rawRoutes: [
+        {
+          routeId: "sed-uutils-rust",
+          wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
+        },
+      ],
+    },
+    tar: {
+      family: "tar",
+      prepareSteps: [
+        {
+          name: "tar:prepare",
+          command: "node",
+          args: ["scripts/build-tar.ts", "--prepare"],
+          cwd: pkgDir("tar"),
+        },
+      ],
+      buildSteps: [
+        {
+          name: "tar:prepare",
+          command: "node",
+          args: ["scripts/build-tar.ts", "--prepare"],
+          cwd: pkgDir("tar"),
+        },
+        {
+          name: "tar:native",
+          command: "node",
+          args: ["scripts/build-tar.ts", "--native"],
+          cwd: pkgDir("tar"),
+        },
+        { name: "tar:build", command: "node", args: ["scripts/build-tar.ts"], cwd: pkgDir("tar") },
+        { name: "tar:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("tar") },
+      ],
+      postRestoreBuildSteps: [
+        {
+          name: "tar:prepare",
+          command: "node",
+          args: ["scripts/build-tar.ts", "--prepare"],
+          cwd: pkgDir("tar"),
+        },
+        { name: "tar:notices", command: "node", args: ["scripts/notices.ts"], cwd: pkgDir("tar") },
+      ],
+      verifySteps: [
+        {
+          name: "tar:test:native",
+          command: "node",
+          args: ["scripts/test-native.ts"],
+          cwd: pkgDir("tar"),
+        },
+        {
+          name: "tar:test:source",
+          command: "node",
+          args: ["--test", "tests/source.test.ts"],
+          cwd: pkgDir("tar"),
+          env: { TAR_CHECK_ARTIFACTS: "1" },
+        },
+        { name: "tar:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("tar") },
+        { name: "tar:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("tar") },
+      ],
+      rawRoutes: [
+        {
+          routeId: "tar-libarchive-c",
+          wasmPath: resolve(REPO_ROOT, ".build/tar/wasm32-wasip1/release/tar.wasm"),
+        },
+      ],
+    },
+  }
+}
+
+export function rawRoutesForFamily(family: OnboardedFamily): readonly RawRouteCheck[] {
+  return buildFamilySpecs()[family].rawRoutes
+}

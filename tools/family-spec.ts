@@ -7,7 +7,9 @@ import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-sch
 
 export const ONBOARDED_FAMILIES_LIST = [
   "awk",
+  "bash",
   "coreutils",
+  "dash",
   "diffutils",
   "findutils",
   "git-wasi",
@@ -60,6 +62,22 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" }],
     extraLicenseFiles: [],
   },
+  bash: {
+    declaredSpdx: "GPL-3.0-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "bash-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.bash",
+        publicFilename: "bash-license-LICENSE.bash.txt",
+      },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "licenses/LICENSE.readline",
+        publicFilename: "bash-license-LICENSE.readline.txt",
+      },
+    ],
+  },
   coreutils: {
     declaredSpdx: "MIT AND X11-distribute-modifications-variant",
     packageLicenseFiles: [
@@ -71,6 +89,17 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
         publicFilename: "coreutils-license-LICENSE.ncurses.txt",
       },
     ],
+  },
+  dash: {
+    declaredSpdx: "BSD-3-Clause AND GPL-2.0-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "dash-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.dash",
+        publicFilename: "dash-license-LICENSE.dash.txt",
+      },
+    ],
+    extraLicenseFiles: [],
   },
   diffutils: {
     declaredSpdx: "MIT AND GPL-3.0-or-later",
@@ -187,6 +216,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
 
 export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
+  bash: ["bash:prepare", "bash:native", "bash:build", "bash:notices"],
   coreutils: [
     "coreutils:native-checksum-oracle",
     "coreutils:build:clear",
@@ -196,6 +226,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly strin
     "coreutils:build:remaining",
     "coreutils:notices",
   ],
+  dash: ["dash:prepare", "dash:native", "dash:build", "dash:notices"],
   diffutils: ["diffutils:native-oracle", "diffutils:build", "diffutils:notices"],
   findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
@@ -222,6 +253,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "awk:test:artifacts",
     "awk:typecheck",
   ],
+  bash: ["bash:test:source", "bash:typecheck", "bash:test:wasi"],
   coreutils: [
     "coreutils:test:build-routes",
     "coreutils:test:native",
@@ -234,6 +266,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "coreutils:test:cwd:wasi",
     "coreutils:typecheck",
   ],
+  dash: ["dash:test:source", "dash:typecheck", "dash:test:wasi"],
   diffutils: [
     "diffutils:test:source",
     "diffutils:test",
@@ -274,11 +307,13 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:staged-cache:restore", "awk:notices"],
+  bash: ["bash:staged-cache:restore", "bash:prepare", "bash:notices"],
   coreutils: [
     "coreutils:staged-cache:restore",
     "coreutils:native-checksum-oracle",
     "coreutils:notices",
   ],
+  dash: ["dash:staged-cache:restore", "dash:prepare", "dash:notices"],
   diffutils: ["diffutils:staged-cache:restore", "diffutils:native-oracle", "diffutils:notices"],
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
@@ -292,7 +327,9 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["dist/awk.sizes.json"],
+  bash: ["dist/bash.sizes.json", "dist/bash.source.json"],
   coreutils: [],
+  dash: ["dist/dash.sizes.json", "dist/dash.source.json"],
   diffutils: ["dist/diffutils.sizes.json"],
   findutils: [],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
@@ -552,6 +589,36 @@ export function deriveUpstreamsFromSourceLock(
         version: lock.upstream.version,
         declaredSpdx: lock.upstream.license,
         licenseTextPaths: ["awk-license-LICENSE.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.BASH) {
+    const lock = raw as MultiUpstreamLock
+    const bash = lock.upstream.bash
+    assert.ok(bash, "bash sources.lock.json must declare bash upstream")
+    return [
+      {
+        name: bash.name,
+        version: bash.version,
+        declaredSpdx: bash.spdx,
+        licenseTextPaths: [
+          "bash-license-LICENSE.bash.txt",
+          "bash-license-LICENSE.readline.txt",
+          "bash-NOTICES.txt",
+        ],
+      },
+    ]
+  }
+  if (family === FAMILY.DASH) {
+    const lock = raw as MultiUpstreamLock
+    const dash = lock.upstream.dash
+    assert.ok(dash, "dash sources.lock.json must declare dash upstream")
+    return [
+      {
+        name: dash.name,
+        version: dash.version,
+        declaredSpdx: dash.spdx,
+        licenseTextPaths: ["dash-license-LICENSE.dash.txt", "dash-NOTICES.txt"],
       },
     ]
   }

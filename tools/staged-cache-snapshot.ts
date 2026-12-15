@@ -6,6 +6,8 @@ import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
 export const stagedProgramFamilies = [
   "awk",
+  "bash",
+  "dash",
   "diffutils",
   "findutils",
   "git-wasi",

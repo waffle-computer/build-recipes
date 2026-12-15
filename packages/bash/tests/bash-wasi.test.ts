@@ -1,0 +1,182 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { resolve } from "node:path"
+import type { Runtime } from "@waffle-os/runtime"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
+import {
+  BASH_SPECIFIC_SHELL_CASES,
+  BASH_TERMCAP,
+  buildShellTestFixtures,
+  COMMON_POSIX_SHELL_CASES,
+  createShellTestRuntime,
+  makeShellFixturePackage,
+  runNativeShellCase,
+  runWaffleShellCase,
+  SHELL_PROMPT,
+  startWafflePtyShell,
+  type BuiltShellFixtures,
+} from "../../../scripts/shell-wasi-harness.ts"
+import { bashPackageRoot, nativeBashBinary } from "../scripts/build-bash.ts"
+
+const bashPackage = loadStagedProgramPackage({
+  name: "bash",
+  distDir: resolve(bashPackageRoot, "dist"),
+  programs: [
+    {
+      id: "bash",
+      path: "/usr/bin/bash",
+      aliases: ["/bin/bash"],
+    },
+  ],
+})
+
+const ALL_BASH_CASES = COMMON_POSIX_SHELL_CASES.concat(BASH_SPECIFIC_SHELL_CASES)
+const TEST_TIMEOUT_MS = 60_000
+const PTY_TEST_TIMEOUT_MS = 90_000
+
+let fixtures: BuiltShellFixtures
+let runtime: Runtime
+
+beforeAll(async () => {
+  fixtures = buildShellTestFixtures()
+  runtime = createShellTestRuntime()
+  await runtime.programs.onDemand(bashPackage, makeShellFixturePackage(fixtures))
+  await runtime.filesystem.mkdirp("/tmp")
+})
+
+afterAll(async () => {
+  await runtime?.dispose()
+  fixtures?.cleanup()
+})
+
+describe("GNU Bash 5.3 differential conformance against native bash", () => {
+  for (const [index, entry] of ALL_BASH_CASES.entries()) {
+    test(
+      `matches native bash on case ${entry.name}`,
+      async () => {
+        const expected = runNativeShellCase(nativeBashBinary, fixtures, entry.script)
+        const actual = await runWaffleShellCase(
+          runtime,
+          "/usr/bin/bash",
+          entry.script,
+          `/work/bash-case-${index}`,
+        )
+        expect(actual).toEqual(expected)
+      },
+      TEST_TIMEOUT_MS,
+    )
+  }
+
+  test(
+    "executes cleanly via /bin/bash alias and reads 3-argument main envp",
+    async () => {
+      const res = await runWaffleShellCase(
+        runtime,
+        "/bin/bash",
+        'printf "%s:%s\\n" "$BASH_VERSION" "$PROBE"',
+        "/work/bash-alias",
+        { PROBE: "world" },
+      )
+      expect(res.exit).toBe(0)
+      expect(res.stderr).toBe("")
+      expect(res.stdout).toMatch(/^5\.3\.0\(1\)-release:world\n$/)
+    },
+    TEST_TIMEOUT_MS,
+  )
+})
+
+describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () => {
+  test(
+    "supports Readline editing (DEL, Left, Ctrl-A, Ctrl-K), TERMCAP bracketed paste, Ctrl-C, and Ctrl-D",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/bash", ["--norc", "--noprofile", "-i"], {
+        TERMCAP: BASH_TERMCAP,
+      })
+      try {
+        let cursor = await pty.waitFor(SHELL_PROMPT, 0)
+        // With TERMCAP supplied, Readline emits bracketed-paste enable sequence.
+        expect(pty.output()).toContain("\x1b[?2004h")
+
+        await pty.send("bind -v | grep -F enable-bracketed-paste || bind -v\n")
+        cursor = await pty.waitFor("enable-bracketed-paste on", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        // DEL edits "worlX" -> "worl" + "d".
+        await pty.send("echo worlX\x7fd\n")
+        cursor = await pty.waitFor("world", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        // Left arrow inserts "bc" before "d" -> "abcd".
+        await pty.send("echo ad\x1b[Dbc\n")
+        cursor = await pty.waitFor("abcd", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        // Ctrl-A + Ctrl-K clears "echo wrong" and executes "echo edited".
+        await pty.send("echo wrong\x01\x0becho edited\n")
+        cursor = await pty.waitFor("edited", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        // Ctrl-C discards partial line and reports status 130.
+        await pty.send("echo canceled")
+        cursor = await pty.waitFor("echo canceled", cursor)
+        await pty.send("\x03")
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+        await pty.send("echo status=$?\n")
+        cursor = await pty.waitFor("status=130", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        // Reset status to 0 and exit cleanly with Ctrl-D.
+        await pty.send("true\n")
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+        await pty.send("\x04")
+        const exitCode = await pty.waitForExit()
+        expect(exitCode).toBe(0)
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "supports set -m monitor mode, Ctrl-Z suspend, jobs, fg resume, and Ctrl-C interrupt",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/bash", ["--norc", "--noprofile", "-i"], {
+        TERMCAP: BASH_TERMCAP,
+      })
+      try {
+        let cursor = await pty.waitFor(SHELL_PROMPT, 0)
+
+        await pty.send("set -m; echo flags=$- \n")
+        cursor = await pty.waitFor(/flags=.*m/, cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        // Foreground reader suspended with Ctrl-Z, inspected with jobs, resumed with fg, then interrupted with Ctrl-C.
+        await pty.send("bash -c 'printf \"RDY%s\\n\" OK; read line'\n")
+        cursor = await pty.waitFor("RDYOK", cursor)
+        await pty.send("\x1a")
+        cursor = await pty.waitFor("Stopped", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        await pty.send("jobs\n")
+        cursor = await pty.waitFor("Stopped", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        await pty.send("fg\n")
+        cursor = await pty.waitFor("bash -c", cursor)
+        await pty.send("\x03")
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        await pty.send("echo after=$?\n")
+        cursor = await pty.waitFor("after=130", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+
+        await pty.send("exit 0\n")
+        const exitCode = await pty.waitForExit()
+        expect(exitCode).toBe(0)
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
+})

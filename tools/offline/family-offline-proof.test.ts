@@ -872,12 +872,12 @@ describe("verifyFamilyOfflineProof", () => {
     ).toThrow(/Missing linked route/)
   })
 
-  test("resolves all 44 canonical program raw routes across all 11 families", () => {
+  test("resolves all 46 canonical program raw routes across all 13 families", () => {
     let totalPrograms = 0
     for (const family of CANONICAL_FAMILIES) {
       totalPrograms += countVerifiedFamilyRoutes(family)
     }
-    expect(totalPrograms).toBe(44)
+    expect(totalPrograms).toBe(46)
   })
 
   test(

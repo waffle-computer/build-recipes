@@ -14,7 +14,10 @@ import {
   type ProgramPreparation,
   type WafflifyProcessOperation,
 } from "@waffle-os/runtime/tooling"
-import { stageThreadedForkFixture } from "../tools/threads/threaded-fork-fixture.ts"
+import {
+  stageOrdinaryContinuationFixture,
+  stageThreadedForkFixture,
+} from "../tools/threads/threaded-fork-fixture.ts"
 import { acceptanceCasesForFamilies } from "../tools/family-acceptance.ts"
 import {
   FAMILY_BUNDLE_SCHEMA,
@@ -226,12 +229,29 @@ function copyTemplateProgramFiles(
   return list
 }
 
+function selectProgramTemplate(
+  programId: string,
+  hasSymbols: boolean,
+  templates: {
+    readonly gitTemplate: StagedTemplate
+    readonly shellTemplate: StagedTemplate
+    readonly plainTemplate: StagedTemplate
+    readonly symbolsTemplate: StagedTemplate
+  },
+): StagedTemplate {
+  if (programId === "git") return templates.gitTemplate
+  if (programId === "dash" || programId === "bash") return templates.shellTemplate
+  if (hasSymbols) return templates.symbolsTemplate
+  return templates.plainTemplate
+}
+
 function populateFamilyPrograms(params: {
   readonly repoRoot: string
   readonly family: CanonicalFamily
   readonly publicDir: string
   readonly inventory: ReturnType<typeof readFamilyInventory>
   readonly gitTemplate: StagedTemplate
+  readonly shellTemplate: StagedTemplate
   readonly plainTemplate: StagedTemplate
   readonly symbolsTemplate: StagedTemplate
   readonly pythonAssets: ReturnType<typeof createSyntheticPythonAssets>
@@ -273,8 +293,7 @@ function populateFamilyPrograms(params: {
   }
   for (const prog of params.inventory.programs) {
     const hasSymbols = Boolean(prog.symbols)
-    const ordinary = hasSymbols ? params.symbolsTemplate : params.plainTemplate
-    const tpl = prog.id === "git" ? params.gitTemplate : ordinary
+    const tpl = selectProgramTemplate(prog.id, hasSymbols, params)
     publicList.push(...copyTemplateProgramFiles(params.publicDir, prog.id, tpl, hasSymbols))
     programRecords.push({
       id: prog.id,
@@ -531,6 +550,9 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     const gitTplDir = join(scratch, "tpl-git")
     const gitRaw = join(scratch, "git-raw.wasm")
     mkdirSync(gitTplDir)
+    const shellTplDir = join(scratch, "tpl-shell")
+    const shellRaw = join(scratch, "shell-raw.wasm")
+    mkdirSync(shellTplDir)
     const plainTplDir = join(scratch, "tpl-plain")
     const symTplDir = join(scratch, "tpl-sym")
     mkdirSync(plainTplDir, { recursive: true })
@@ -543,6 +565,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
 
     await withPinnedWafflifyPreparation((prepare) => {
       stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare)
+      stageOrdinaryContinuationFixture(shellRaw, join(shellTplDir, "dash.wasm"), prepare)
       stageProgram(rawWasmPath, join(plainTplDir, "awk.wasm"), {}, undefined, {
         prepare,
         emitReferences: false,
@@ -569,6 +592,19 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       brotli: readFileSync(join(gitTplDir, "git.wasm.br")),
       derivation: readFileSync(join(gitTplDir, "git-program.json")),
       prepared: gitAdmitted.programs[0]!.prepared,
+    }
+    const shellAdmitted = admitProgramArtifacts(shellTplDir, {
+      family: FAMILY.DASH,
+      files: ["dash.wasm", "dash-program.json"],
+      requireCompanions: true,
+    })
+    const shellTemplate: StagedTemplate = {
+      rawBytes: readFileSync(shellRaw),
+      wasm: readFileSync(join(shellTplDir, "dash.wasm")),
+      gzip: readFileSync(join(shellTplDir, "dash.wasm.gz")),
+      brotli: readFileSync(join(shellTplDir, "dash.wasm.br")),
+      derivation: readFileSync(join(shellTplDir, "dash-program.json")),
+      prepared: shellAdmitted.programs[0]!.prepared,
     }
     const plainAdmitted = admitProgramArtifacts(plainTplDir, {
       family: FAMILY.AWK,
@@ -601,7 +637,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       prepared: symAdmitted.programs[0]!.prepared,
     }
 
-    // Build all 11 cold family bundles (44 canonical programs) with synthetic upstream archives for archive-backed families.
+    // Build all 13 cold family bundles (46 canonical programs) with synthetic upstream archives for archive-backed families.
     const fakeUpstreamArchives = new Map<CanonicalFamily, readonly PinnedUpstreamArchive[]>()
     const manifestShaByFamily = new Map<CanonicalFamily, string>()
     const runId = "900"
@@ -623,6 +659,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
         publicDir,
         inventory,
         gitTemplate,
+        shellTemplate,
         plainTemplate,
         symbolsTemplate,
         pythonAssets: pythonAssets!,
@@ -962,7 +999,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
     })
     expect(assembled.families).toEqual(CANONICAL_FAMILIES)
-    expect(assembled.sourceArchiveCount).toBe(11)
+    expect(assembled.sourceArchiveCount).toBe(13)
 
     // Stage 5: Publish assembled assets directory directly to mock R2, then verify anonymous edge readback!
     const runtimeCopy = new Uint8Array(new ArrayBuffer(runtimeTarballBytes.byteLength))
@@ -983,17 +1020,17 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       catalogSha256: assembled.catalogSha256,
       fetchImpl: edgeFetch,
     })
-    expect(readback.verifiedSources).toBe(11)
-    expect(readback.verifiedCompanions).toBe(88)
+    expect(readback.verifiedSources).toBe(13)
+    expect(readback.verifiedCompanions).toBe(92)
     expect(readback.catalogSha256).toBe(assembled.catalogSha256)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
 }
 
-describe("end-to-end 11-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end 13-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 11-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full 13-family assembly, write-once R2 publish, and anonymous edge readback",
     runFullElevenFamilyPipelineEndToEnd,
     60_000,
   )

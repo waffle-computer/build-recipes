@@ -1,0 +1,295 @@
+import type { Runtime } from "@waffle-os/runtime"
+import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../family-acceptance.ts"
+import { FAMILY } from "../release-schema.ts"
+
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+const SHELL_PATH = "/usr/bin:/bin"
+const SHELL_DEADLINE_MS = 60_000
+const PTY_COLS = 80
+const PTY_ROWS = 24
+const PTY_TIMEOUT_MS = 30_000
+const PTY_POLL_MS = 20
+const LARGE_HEREDOC_LEN = 70_000
+const PROMPT_TEXT = "accept> "
+const BASH_TERMCAP = "xterm|accept:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:"
+
+const EXIT_KIND = {
+  EXITED: "exited",
+} as const
+
+function assert(condition: unknown, message: string): asserts condition {
+  if (!condition) throw new Error(message)
+}
+
+async function runShellCommand(
+  runtime: Runtime,
+  executable: string,
+  script: string,
+  cwd: string,
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+  const result = await runtime.run(executable, ["-c", script], {
+    cwd,
+    env: {
+      HOME: "/",
+      TERM: "xterm",
+      LC_ALL: "C",
+      PATH: SHELL_PATH,
+      PWD: cwd,
+    },
+    deadlineMs: SHELL_DEADLINE_MS,
+  })
+  assert(
+    result.stopRequested === undefined,
+    `${executable} stopped (${String(result.stopRequested)}) on ${script}`,
+  )
+  assert(
+    result.exit?.kind === EXIT_KIND.EXITED,
+    `${executable} exited abnormally: ${JSON.stringify(result.exit)}`,
+  )
+  return {
+    code: result.exit.code,
+    stdout: decoder.decode(result.stdout.bytes),
+    stderr: decoder.decode(result.stderr.bytes),
+  }
+}
+
+interface BrowserPtySession {
+  readonly send: (text: string) => Promise<void>
+  readonly waitFor: (needle: string, fromIndex?: number) => Promise<number>
+  readonly waitForExit: () => Promise<number>
+  readonly close: () => Promise<void>
+}
+
+function startBrowserPtyShell(
+  runtime: Runtime,
+  executable: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+): BrowserPtySession {
+  const terminal = runtime.openTerminal({ cols: PTY_COLS, rows: PTY_ROWS })
+  const reader = terminal.output.getReader()
+  let transcript = ""
+  let readDone = false
+
+  const pump = (async () => {
+    try {
+      for (;;) {
+        const next = await reader.read()
+        if (next.done) break
+        transcript += decoder.decode(next.value, { stream: true })
+      }
+      transcript += decoder.decode()
+    } finally {
+      readDone = true
+    }
+  })()
+
+  const proc = runtime.spawn(executable, Array.from(args), {
+    cwd: "/",
+    env: {
+      HOME: "/",
+      TERM: "xterm",
+      LC_ALL: "C",
+      PATH: SHELL_PATH,
+      PS1: PROMPT_TEXT,
+      ...env,
+    },
+    terminal,
+    deadlineMs: SHELL_DEADLINE_MS,
+  })
+
+  const waitFor = async (needle: string, fromIndex = 0): Promise<number> => {
+    const deadline = Date.now() + PTY_TIMEOUT_MS
+    for (;;) {
+      const idx = transcript.indexOf(needle, fromIndex)
+      if (idx !== -1) return idx + needle.length
+      if (Date.now() > deadline || readDone) {
+        throw new Error(
+          `PTY wait timed out for ${JSON.stringify(needle)} in ${JSON.stringify(transcript.slice(fromIndex))}`,
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, PTY_POLL_MS))
+    }
+  }
+
+  const waitForExit = async (): Promise<number> => {
+    const result = await proc.result
+    terminal.close()
+    await pump.catch(() => undefined)
+    assert(
+      result.exit?.kind === EXIT_KIND.EXITED,
+      `PTY shell exited abnormally: ${JSON.stringify(result.exit)}`,
+    )
+    return result.exit.code
+  }
+
+  const close = async () => {
+    await proc.kill().catch(() => undefined)
+    terminal.close()
+    await reader.cancel().catch(() => undefined)
+    await pump.catch(() => undefined)
+  }
+
+  const send = async (text: string): Promise<void> => {
+    const bytes = encoder.encode(text)
+    let offset = 0
+    while (offset < bytes.byteLength) {
+      const written = terminal.write(bytes.subarray(offset))
+      if (written > 0) {
+        offset += written
+        continue
+      }
+      await terminal.writable()
+    }
+  }
+
+  return {
+    send,
+    waitFor,
+    waitForExit,
+    close,
+  }
+}
+
+async function runDashAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-dash")
+  await session.filesystem.mkdirp("/tmp")
+
+  const pipeAndSub = await runShellCommand(
+    session.runtime,
+    "/usr/bin/dash",
+    'printf "alpha\\n" | { read x; echo "p:$x"; }; v=outer; (v=inner; echo "s:$v"); echo "o:$v"; c=$(echo cmdsub); echo "c:$c"',
+    "/accept-dash",
+  )
+  assert(
+    pipeAndSub.code === 0 &&
+      pipeAndSub.stderr === "" &&
+      pipeAndSub.stdout === "p:alpha\ns:inner\no:outer\nc:cmdsub\n",
+    `Unexpected dash pipeline/subshell output: ${JSON.stringify(pipeAndSub)}`,
+  )
+
+  const heredoc = await runShellCommand(
+    session.runtime,
+    "/usr/bin/dash",
+    `read line <<'EOF'\n${"x".repeat(LARGE_HEREDOC_LEN)}\nEOF\necho "\${#line}"`,
+    "/accept-dash",
+  )
+  assert(
+    heredoc.code === 0 && heredoc.stderr === "" && heredoc.stdout === `${LARGE_HEREDOC_LEN}\n`,
+    `Unexpected dash >64 KiB heredoc output: ${JSON.stringify(heredoc)}`,
+  )
+
+  const trapsAndExec = await runShellCommand(
+    session.runtime,
+    "/bin/sh",
+    "trap 'echo caught' INT; kill -INT $$; exec /usr/bin/dash -c 'echo exec-ok'",
+    "/accept-dash",
+  )
+  assert(
+    trapsAndExec.code === 0 &&
+      trapsAndExec.stderr === "" &&
+      trapsAndExec.stdout === "caught\nexec-ok\n",
+    `Unexpected dash trap/exec output: ${JSON.stringify(trapsAndExec)}`,
+  )
+
+  const pty = startBrowserPtyShell(session.runtime, "/usr/bin/dash", ["-i"], {})
+  try {
+    let cursor = await pty.waitFor(PROMPT_TEXT, 0)
+    await pty.send("echo partial")
+    cursor = await pty.waitFor("echo partial", cursor)
+    await pty.send("\x03")
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("echo code=$?\n")
+    cursor = await pty.waitFor("code=130", cursor)
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("true\n")
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("\x04")
+    const exitCode = await pty.waitForExit()
+    assert(exitCode === 0, `dash PTY Ctrl-D exited with ${exitCode}`)
+  } finally {
+    await pty.close()
+  }
+}
+
+async function runBashAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/accept-bash")
+  await session.filesystem.mkdirp("/tmp")
+
+  const features = await runShellCommand(
+    session.runtime,
+    "/usr/bin/bash",
+    'a=(one "two three" four); declare -A m=([k]=val); read -r ps < <(echo procsub); echo "${#a[@]}:${a[1]}:${m[k]}:$ps"; printf "pipe\\n" | { read x; echo "got:$x"; }',
+    "/accept-bash",
+  )
+  assert(
+    features.code === 0 &&
+      features.stderr === "" &&
+      features.stdout === "3:two three:val:procsub\ngot:pipe\n",
+    `Unexpected bash features output: ${JSON.stringify(features)}`,
+  )
+
+  const pipefail = await runShellCommand(
+    session.runtime,
+    "/bin/bash",
+    "set -o pipefail; false | true",
+    "/accept-bash",
+  )
+  assert(
+    pipefail.code === 1 && pipefail.stdout === "" && pipefail.stderr === "",
+    `Unexpected bash pipefail outcome: ${JSON.stringify(pipefail)}`,
+  )
+
+  const pty = startBrowserPtyShell(
+    session.runtime,
+    "/usr/bin/bash",
+    ["--norc", "--noprofile", "-i"],
+    { TERMCAP: BASH_TERMCAP },
+  )
+  try {
+    let cursor = await pty.waitFor(PROMPT_TEXT, 0)
+    await pty.send("echo aborted")
+    cursor = await pty.waitFor("echo aborted", cursor)
+    await pty.send("\x03")
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("echo int=$?\n")
+    cursor = await pty.waitFor("int=130", cursor)
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+
+    await pty.send("set -m\n")
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("/usr/bin/bash -c 'printf \"RDY%s\\n\" OK; read line'\n")
+    cursor = await pty.waitFor("RDYOK", cursor)
+    await pty.send("\x1a")
+    cursor = await pty.waitFor("Stopped", cursor)
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("jobs\n")
+    cursor = await pty.waitFor("Stopped", cursor)
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("fg\n")
+    cursor = await pty.waitFor("/usr/bin/bash -c", cursor)
+    await pty.send("\x03")
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+
+    await pty.send("exit 0\n")
+    const exitCode = await pty.waitForExit()
+    assert(exitCode === 0, `bash PTY exited with ${exitCode}`)
+  } finally {
+    await pty.close()
+  }
+}
+
+export const shellAcceptanceCases: readonly FamilyAcceptanceCase[] = [
+  {
+    name: "bash arrays, pipefail, process substitution, pipelines, and interactive PTY job control",
+    family: FAMILY.BASH,
+    run: runBashAcceptance,
+  },
+  {
+    name: "dash pipelines, subshells, >64 KiB heredoc, traps, exec, and interactive PTY",
+    family: FAMILY.DASH,
+    run: runDashAcceptance,
+  },
+]

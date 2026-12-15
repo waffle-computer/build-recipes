@@ -141,14 +141,14 @@ runs:
         echo "$python_dir/bin" >> "$GITHUB_PATH"
 
     - name: Restore digest-checked upstream release archive cache
-      if: inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'dash' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: .waffle-cache/upstream-archives/${{ inputs.family }}
         key: upstream-archives-${{ inputs.family }}-${{ hashFiles('packages/*/sources.lock.json', 'packages/python/scripts/python-source.ts', 'tools/python-descriptor.ts') }}
 
     - name: Download pinned upstream release archives
-      if: inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'dash' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}

@@ -185,9 +185,11 @@ function makeFailingBackupRemove(): {
 
 describe("staged program cache keys and snapshots", () => {
   test("invalidates on job defaults, action input defaults, mode-only file changes, threaded sysroot drift, and env/tool changes", () => {
+    expect(stagedProgramFamilies).toContain("bash")
+    expect(stagedProgramFamilies).toContain("dash")
     expect(stagedProgramFamilies).toContain("grep")
     expect(stagedProgramFamilies).toContain("python")
-    expect(stagedProgramFamilies.length).toBe(10)
+    expect(stagedProgramFamilies.length).toBe(12)
 
     const baseOpts = {
       root: REPO_ROOT,

@@ -20,7 +20,9 @@ export const REGISTRY_RELEASE_PREFIX = `${REGISTRY_ORIGIN}/v1/program-releases/`
 
 export const FAMILY = {
   AWK: "awk",
+  BASH: "bash",
   COREUTILS: "coreutils",
+  DASH: "dash",
   DIFFUTILS: "diffutils",
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
@@ -34,7 +36,9 @@ export const FAMILY = {
 
 export const CANONICAL_FAMILIES = [
   FAMILY.AWK,
+  FAMILY.BASH,
   FAMILY.COREUTILS,
+  FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
@@ -50,6 +54,7 @@ export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
+  bash: ["bash"],
   coreutils: [
     "b2sum",
     "cat",
@@ -83,6 +88,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "wc",
     "which",
   ],
+  dash: ["dash"],
   diffutils: ["cmp", "diff"],
   findutils: ["find", "xargs"],
   "git-wasi": ["git"],
@@ -94,7 +100,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 44
+export const CANONICAL_PROGRAM_COUNT = 46
 
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
@@ -103,7 +109,7 @@ export const BROWSER_ENGINES = ["chromium", "firefox", "webkit"] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
 export const BASE_FAMILIES = ["coreutils", "findutils", "grep", "ripgrep", "sed"] as const
-export const COPYLEFT_OPT_IN_FAMILIES = ["diffutils", "git-wasi"] as const
+export const COPYLEFT_OPT_IN_FAMILIES = ["bash", "dash", "diffutils", "git-wasi"] as const
 
 export const WASI_TARGETS = {
   wasip1: "wasm32-wasip1",
@@ -113,7 +119,14 @@ export const WASI_TARGETS = {
 export type WasiTargetName = (typeof WASI_TARGETS)[keyof typeof WASI_TARGETS]
 
 export const GIT_PROGRAM_ID = "git"
+export const DASH_PROGRAM_ID = "dash"
+export const BASH_PROGRAM_ID = "bash"
 export const CONTINUATION_FORK = "continuation"
+export const ORDINARY_PROFILE = "ordinary"
+export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
+  DASH_PROGRAM_ID,
+  BASH_PROGRAM_ID,
+])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   "dd",
   GIT_PROGRAM_ID,
@@ -549,9 +562,15 @@ export function assertPreparedProfile(
   id: string,
   prepared: { readonly profile?: unknown; readonly fork?: unknown },
 ): void {
-  if (id !== GIT_PROGRAM_ID) return
-  if (prepared.profile !== SUPERVISED_THREAD || prepared.fork !== CONTINUATION_FORK) {
-    throw new Error("Git requires a supervised-thread receipt with continuation fork")
+  if (id === GIT_PROGRAM_ID) {
+    if (prepared.profile !== SUPERVISED_THREAD || prepared.fork !== CONTINUATION_FORK) {
+      throw new Error("Git requires a supervised-thread receipt with continuation fork")
+    }
+    return
+  }
+  if (!ORDINARY_CONTINUATION_PROGRAM_IDS.has(id)) return
+  if (prepared.profile !== ORDINARY_PROFILE || prepared.fork !== CONTINUATION_FORK) {
+    throw new Error(`Program "${id}" requires an ordinary receipt with continuation fork`)
   }
 }
 

@@ -1,0 +1,465 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { createRuntime, type Runtime } from "@waffle-os/runtime"
+import { defineProgramPackage, type ProgramCatalog } from "@waffle-os/runtime/programs"
+import {
+  runtimeBuildInputs,
+  wasiBuildConfiguration,
+  wasiSysrootCommand,
+  wasiTarget,
+  type WasiBuildRecipe,
+} from "@waffle-os/runtime/tooling"
+import { RUNTIME_WORKER, runtimeWorkerUrl } from "../tools/family-runtime-helpers.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
+const STEP_TIMEOUT_MS = 30_000
+const PTY_STEP_TIMEOUT_MS = 25_000
+const PTY_COLS = 80
+const PTY_ROWS = 24
+const SIGNAL_EXIT_BASE = 128
+const UNKNOWN_EXIT_CODE = -1
+const HEREDOC_LARGE_BYTES = 8_192
+const HEREDOC_HUGE_BYTES = 70_000
+const MAX_BUFFER_BYTES = 8 * 1024 * 1024
+const POLL_INTERVAL_MS = 15
+
+const EXIT_KIND = {
+  EXITED: "exited",
+  SIGNALED: "signaled",
+} as const
+
+export const SHELL_PROMPT = "probe> "
+export const BASH_TERMCAP = "xterm|probe:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:"
+
+export interface ShellDifferentialCase {
+  readonly name: string
+  readonly script: string
+}
+
+export interface ShellRunOutcome {
+  readonly exit: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+export interface BuiltShellFixtures {
+  readonly root: string
+  readonly nativeBinDir: string
+  readonly nativeFixturePath: string
+  readonly fixtureWasmUrl: URL
+  readonly cleanup: () => void
+}
+
+const FIXTURE_C_SOURCE = String.raw`#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int ends_with(const char *str, const char *suffix) {
+  size_t len = strlen(str);
+  size_t slen = strlen(suffix);
+  return len >= slen && strcmp(str + len - slen, suffix) == 0;
+}
+
+static int copy_stream(FILE *in) {
+  unsigned char buf[8192];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+    if (fwrite(buf, 1, n, stdout) != n) return 1;
+  }
+  return ferror(in) ? 1 : 0;
+}
+
+static int run_cat(int argc, char **argv, int start) {
+  if (start >= argc) return copy_stream(stdin);
+  for (int i = start; i < argc; i++) {
+    FILE *fp = strcmp(argv[i], "-") == 0 ? stdin : fopen(argv[i], "rb");
+    if (!fp) {
+      perror(argv[i]);
+      return 1;
+    }
+    int rc = copy_stream(fp);
+    if (fp != stdin) fclose(fp);
+    if (rc != 0) return rc;
+  }
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  if (argc > 0 && (strcmp(argv[0], "cat") == 0 || ends_with(argv[0], "/cat"))) {
+    return run_cat(argc, argv, 1);
+  }
+  if (argc < 2) return 0;
+  if (strcmp(argv[1], "emit") == 0) {
+    char chunk[4096];
+    memset(chunk, 'X', sizeof(chunk));
+    for (int i = 0; i < 32; i++) {
+      if (fwrite(chunk, 1, sizeof(chunk), stdout) != sizeof(chunk)) return 1;
+    }
+    return 0;
+  }
+  if (strcmp(argv[1], "count") == 0) {
+    unsigned char buf[8192];
+    size_t total = 0;
+    size_t n;
+    while ((n = fread(buf, 1, sizeof(buf), stdin)) > 0) total += n;
+    printf("%zu\n", total);
+    return 0;
+  }
+  if (strcmp(argv[1], "cat") == 0) {
+    return run_cat(argc, argv, 2);
+  }
+  printf("%s\n", argv[1]);
+  return 0;
+}
+`
+
+export const COMMON_POSIX_SHELL_CASES: readonly ShellDifferentialCase[] = [
+  { name: "two", script: "printf 'alpha\\n' | { read x; echo \"got:$x\"; }" },
+  {
+    name: "three",
+    script: 'echo fish | { read x; echo "$x! "; } | { read x; echo "[$x]"; }',
+  },
+  {
+    name: "redirect",
+    script: 'echo saved | { read x; echo "file=$x"; } >out; read line <out; echo "$line"',
+  },
+  { name: "bigpipe", script: "fixture emit | fixture count" },
+  { name: "sub", script: "echo start; (echo sub); echo end" },
+  { name: "nested", script: "(echo out; (echo in); echo out); echo root" },
+  { name: "isolation", script: "v=p; (v=c; echo $v); echo $v" },
+  { name: "substitution", script: "x=$(echo one; echo two); printf '<%s>\\n' \"$x\"" },
+  { name: "ticks", script: "x=`echo tick`; echo $x" },
+  { name: "small", script: "fixture count <<'EOF'\nxxxxxxxxxxxx\nEOF\n" },
+  {
+    name: "large",
+    script: `fixture count <<'EOF'\n${"x".repeat(HEREDOC_LARGE_BYTES)}\nEOF\n`,
+  },
+  {
+    name: "huge",
+    script: `fixture count <<'EOF'\n${"x".repeat(HEREDOC_HUGE_BYTES)}\nEOF\n`,
+  },
+  { name: "bsmall", script: "read x <<'EOF'\nabc\nEOF\necho ${#x}" },
+  { name: "status", script: "false; echo $?; (exit 42); echo $?" },
+  { name: "errexit", script: "set -e; echo A; false; echo B" },
+  { name: "boolean", script: "false && echo fail || echo good; true || echo bad" },
+  { name: "ret", script: "f() { return 34; }; f; echo $?" },
+  { name: "exit", script: "exit 17" },
+  { name: "trapexit", script: "trap 'echo bye:$?' EXIT; exit 9" },
+  { name: "interrupt", script: "trap 'echo caught' INT; kill -INT $$; echo live" },
+  { name: "term", script: "trap 'echo term' TERM; kill -TERM $$; echo live" },
+  { name: "background", script: "(exit 23) & pid=$!; wait $pid; echo waited:$?" },
+  { name: "bgpipe", script: "(echo abc | { read x; echo $x; }) & wait $!; echo done:$?" },
+  { name: "path", script: "fixture via-path; echo status:$?" },
+  { name: "absolute", script: "$FIX absolute; echo status:$?" },
+  { name: "exec", script: "exec fixture replaced; echo impossible" },
+  { name: "lookup", script: 'command -v fixture | { read f; echo "${f##*/}"; }' },
+]
+
+export const BASH_SPECIFIC_SHELL_CASES: readonly ShellDifferentialCase[] = [
+  { name: "array", script: 'a=(one "two three" four); echo "${#a[@]}:${a[1]}"' },
+  { name: "assoc", script: 'declare -A m=([k]=val); echo "${m[k]}"' },
+  { name: "pattern", script: "[[ hello123 == he*3 ]] && echo match" },
+  {
+    name: "regex",
+    script: '[[ "hello123" =~ ([a-z]+)([0-9]+) ]] && echo "${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"',
+  },
+  { name: "pipefail", script: "set -o pipefail; false | true" },
+  {
+    name: "func",
+    script: 'x=9; f() { local x=2; ((x+=3)); echo "$((x*2))"; }; f; echo "$x"; echo {1..5}',
+  },
+  { name: "psin", script: "cat <(echo hi)" },
+  { name: "psread", script: 'read -r word < <(echo hi); echo "read:$?:$word"' },
+  { name: "psout", script: 'echo hi > >(cat); wait "$!"' },
+  { name: "string", script: 'cat <<< "hello world"' },
+  { name: "psname", script: "printf '%s\\n' <(echo hi)" },
+  { name: "builtinstr", script: 'read -r line <<< "hello world"; echo "$line"' },
+]
+
+export function createShellTestRuntime(): Runtime {
+  return createRuntime({
+    workers: {
+      fs: runtimeWorkerUrl(RUNTIME_WORKER.FS),
+      processOwner: runtimeWorkerUrl(RUNTIME_WORKER.PROCESS_OWNER),
+      preview1: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      notification: runtimeWorkerUrl(RUNTIME_WORKER.NOTIFICATION),
+    },
+    filesystem: { storage: "memory" },
+    observeOperations: true,
+  })
+}
+
+export function buildShellTestFixtures(): BuiltShellFixtures {
+  const recipe: WasiBuildRecipe = {
+    root: REPO_ROOT,
+    target: wasiTarget,
+    waffle: runtimeBuildInputs().root,
+  }
+  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
+  execFileSync(sysrootCmd, sysrootArgs, { cwd: REPO_ROOT, stdio: "inherit" })
+
+  const parent = process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
+  mkdirSync(parent, { recursive: true })
+  const root = mkdtempSync(resolve(parent, "waffle-shell-fixtures-"))
+  const cleanup = () => {
+    rmSync(root, { recursive: true, force: true })
+  }
+  try {
+    const sourcePath = resolve(root, "fixture.c")
+    const nativeBinDir = resolve(root, "native-bin")
+    const nativeFixturePath = resolve(nativeBinDir, "fixture")
+    const nativeCatPath = resolve(nativeBinDir, "cat")
+    const fixtureWasmPath = resolve(root, "fixture.wasm")
+    mkdirSync(nativeBinDir, { recursive: true })
+    writeFileSync(sourcePath, FIXTURE_C_SOURCE)
+
+    const wasmArgs = [
+      `--target=${config.target}`,
+      `--sysroot=${config.sysroot}`,
+      "-O2",
+      "-Wl,--max-memory=268435456",
+      sourcePath,
+      "-o",
+      fixtureWasmPath,
+    ].concat(config.cFlags, config.cLinkFlags)
+    execFileSync(config.linker, wasmArgs, { stdio: "inherit" })
+
+    execFileSync("cc", ["-O2", sourcePath, "-o", nativeFixturePath], { stdio: "inherit" })
+    chmodSync(nativeFixturePath, 0o755)
+    execFileSync("ln", ["-sf", nativeFixturePath, nativeCatPath])
+
+    return {
+      root,
+      nativeBinDir,
+      nativeFixturePath,
+      fixtureWasmUrl: pathToFileURL(fixtureWasmPath),
+      cleanup,
+    }
+  } catch (error) {
+    cleanup()
+    throw error
+  }
+}
+
+export function makeShellFixturePackage(fixtures: BuiltShellFixtures): ProgramCatalog {
+  return defineProgramPackage({
+    name: "shell-test-fixtures",
+    programs: [
+      {
+        path: "/bin/fixture",
+        aliases: ["/usr/bin/fixture", "/bin/cat", "/usr/bin/cat"],
+        wasm: fixtures.fixtureWasmUrl,
+      },
+    ],
+  })
+}
+
+export function exitCodeOf(
+  exit:
+    | { readonly kind: "exited"; readonly code: number }
+    | { readonly kind: "signaled"; readonly signal: number }
+    | { readonly kind: string }
+    | null
+    | undefined,
+): number {
+  if (!exit) return UNKNOWN_EXIT_CODE
+  if (exit.kind === EXIT_KIND.EXITED && "code" in exit) return exit.code
+  if (exit.kind === EXIT_KIND.SIGNALED && "signal" in exit) return SIGNAL_EXIT_BASE + exit.signal
+  return UNKNOWN_EXIT_CODE
+}
+
+function nativeExitCode(status: number | null, signal: NodeJS.Signals | null): number {
+  if (status !== null) return status
+  if (signal !== null) return SIGNAL_EXIT_BASE
+  return UNKNOWN_EXIT_CODE
+}
+
+export function runNativeShellCase(
+  nativeShellPath: string,
+  fixtures: BuiltShellFixtures,
+  script: string,
+  extraEnv: Readonly<Record<string, string>> = {},
+): ShellRunOutcome {
+  const work = mkdtempSync(resolve(fixtures.root, "native-case-"))
+  try {
+    const result = spawnSync(nativeShellPath, ["-c", script], {
+      cwd: work,
+      env: {
+        HOME: work,
+        TERM: "xterm",
+        LC_ALL: "C",
+        PATH: `${fixtures.nativeBinDir}:/usr/bin:/bin`,
+        FIX: fixtures.nativeFixturePath,
+        ...extraEnv,
+      },
+      timeout: STEP_TIMEOUT_MS,
+      maxBuffer: MAX_BUFFER_BYTES,
+      encoding: "utf8",
+    })
+    assert.equal(result.error, undefined, `Native shell error: ${String(result.error)}`)
+    const exit = nativeExitCode(result.status, result.signal)
+    return { exit, stdout: result.stdout ?? "", stderr: result.stderr ?? "" }
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+}
+
+export async function runWaffleShellCase(
+  runtime: Runtime,
+  shellPath: string,
+  script: string,
+  workDir: string,
+  extraEnv: Readonly<Record<string, string>> = {},
+): Promise<ShellRunOutcome> {
+  await runtime.filesystem.mkdirp(workDir)
+  const run = await runtime.run(shellPath, ["-c", script], {
+    cwd: workDir,
+    env: {
+      HOME: "/",
+      TERM: "xterm",
+      LC_ALL: "C",
+      PATH: "/bin:/usr/bin",
+      FIX: "/bin/fixture",
+      ...extraEnv,
+    },
+    deadlineMs: STEP_TIMEOUT_MS,
+    stdout: { limitBytes: MAX_BUFFER_BYTES },
+    stderr: { limitBytes: MAX_BUFFER_BYTES },
+  })
+  assert.equal(run.stopRequested, undefined, `Waffle shell stopped: ${String(run.stopRequested)}`)
+  assert.equal(run.stdout.truncated, false, "Waffle stdout truncated")
+  assert.equal(run.stderr.truncated, false, "Waffle stderr truncated")
+  return {
+    exit: exitCodeOf(run.exit),
+    stdout: Buffer.from(run.stdout.bytes).toString("utf8"),
+    stderr: Buffer.from(run.stderr.bytes).toString("utf8"),
+  }
+}
+
+export interface InteractivePtySession {
+  readonly send: (text: string) => Promise<void>
+  readonly output: () => string
+  readonly waitFor: (
+    needle: string | RegExp,
+    fromIndex?: number,
+    timeoutMs?: number,
+  ) => Promise<number>
+  readonly waitForExit: (timeoutMs?: number) => Promise<number>
+  readonly close: () => Promise<void>
+}
+
+export function startWafflePtyShell(
+  runtime: Runtime,
+  shellPath: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string>>,
+): InteractivePtySession {
+  const terminal = runtime.openTerminal({ cols: PTY_COLS, rows: PTY_ROWS })
+  const reader = terminal.output.getReader()
+  const encoder = new TextEncoder()
+  const decoder = new TextDecoder()
+  let transcript = ""
+  let readDone = false
+
+  const pump = (async () => {
+    try {
+      for (;;) {
+        const next = await reader.read()
+        if (next.done) break
+        transcript += decoder.decode(next.value, { stream: true })
+      }
+      transcript += decoder.decode()
+    } finally {
+      readDone = true
+    }
+  })()
+
+  const proc = runtime.spawn(shellPath, Array.from(args), {
+    cwd: "/",
+    env: {
+      HOME: "/",
+      TERM: "xterm",
+      LC_ALL: "C",
+      PATH: "/bin:/usr/bin",
+      FIX: "/bin/fixture",
+      PS1: SHELL_PROMPT,
+      ...env,
+    },
+    terminal,
+    deadlineMs: PTY_STEP_TIMEOUT_MS * 3,
+  })
+
+  const send = async (text: string): Promise<void> => {
+    const bytes = encoder.encode(text)
+    let offset = 0
+    while (offset < bytes.byteLength) {
+      const written = terminal.write(bytes.subarray(offset))
+      if (written > 0) {
+        offset += written
+        continue
+      }
+      await terminal.writable()
+    }
+  }
+
+  const waitFor = async (
+    needle: string | RegExp,
+    fromIndex = 0,
+    timeoutMs = PTY_STEP_TIMEOUT_MS,
+  ): Promise<number> => {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const slice = transcript.slice(fromIndex)
+      if (typeof needle === "string") {
+        const found = slice.indexOf(needle)
+        if (found !== -1) return fromIndex + found + needle.length
+      } else {
+        const match = needle.exec(slice)
+        if (match) return fromIndex + match.index + match[0].length
+      }
+      if (Date.now() > deadline || readDone) {
+        throw new Error(
+          `Timed out waiting for ${String(needle)} in PTY output (from=${fromIndex}, done=${readDone}): ${JSON.stringify(slice)}`,
+        )
+      }
+      await Bun.sleep(POLL_INTERVAL_MS)
+    }
+  }
+
+  const waitForExit = async (timeoutMs = PTY_STEP_TIMEOUT_MS): Promise<number> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`Timed out waiting for PTY shell exit: ${JSON.stringify(transcript)}`))
+      }, timeoutMs)
+    })
+    try {
+      const result = await Promise.race([proc.result, timeout])
+      terminal.close()
+      await pump.catch(() => undefined)
+      return exitCodeOf(result.exit)
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  const close = async () => {
+    await proc.kill().catch(() => undefined)
+    terminal.close()
+    await reader.cancel().catch(() => undefined)
+    await pump.catch(() => undefined)
+  }
+
+  return {
+    send,
+    output: () => transcript,
+    waitFor,
+    waitForExit,
+    close,
+  }
+}

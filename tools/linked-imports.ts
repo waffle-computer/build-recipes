@@ -25,6 +25,32 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["dash-upstream-c/dash"],
+    {
+      runtime_fs:
+        "chdir cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_filestat_ext path_open_mode umask",
+      runtime_proc:
+        "claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume getpgid kill kill_group parent_process_id pipe2 probe_process process_id setpgid signal signal_mask sigsuspend tty_ioctl waitid",
+      wafflify: "suspend",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_write path_filestat_get path_open poll_oneoff proc_exit",
+    },
+  ],
+  [
+    ["bash-gnu-c/bash"],
+    {
+      runtime_fs:
+        "chdir cwd_route fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals getcwd memfd_create nprocessors path_access path_filestat_ext path_open_mode umask uname_release",
+      runtime_net:
+        "bind connect getpeername getsockname getsockopt recvmsg send sendmsg sendto setsockopt socket",
+      runtime_proc:
+        "claim_signal clock_nanosleep exec fd_cloexec fd_dup fork_reserve fork_resume getpgid itimer_set kill kill_group parent_process_id pipe2 probe_process process_id setpgid signal signal_mask sigsuspend tty_ioctl waitid",
+      wafflify: "suspend",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink path_rename path_unlink_file poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
     ["grep-freebsd-c/grep"],
     {
       runtime_fs:
