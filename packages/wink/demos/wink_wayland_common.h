@@ -2,6 +2,8 @@
 #ifndef WINK_WAYLAND_COMMON_H
 #define WINK_WAYLAND_COMMON_H
 
+#include <errno.h>
+#include <poll.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -14,7 +16,8 @@
 
 enum {
     WINK_WL_COMPOSITOR_MAX_VERSION = 4u,
-    WINK_WL_XDG_WM_BASE_VERSION = 1u
+    WINK_WL_XDG_WM_BASE_VERSION = 1u,
+    WINK_WL_MAX_DRAIN_ITERS = 64u
 };
 
 typedef struct WinkWaylandWindow {
@@ -25,6 +28,7 @@ typedef struct WinkWaylandWindow {
     struct wl_surface *wl_surface;
     struct xdg_surface *xdg_surface;
     struct xdg_toplevel *xdg_toplevel;
+    struct wl_callback *frame_cb;
     uint32_t width;
     uint32_t height;
     uint32_t pending_width;
@@ -32,6 +36,7 @@ typedef struct WinkWaylandWindow {
     bool configured;
     bool resized;
     bool pinged;
+    bool frame_ready;
     bool closed;
 } WinkWaylandWindow;
 
@@ -126,7 +131,36 @@ static const struct xdg_surface_listener k_wink_wl_xdg_surface_listener = {
     .configure = wink_wl_xdg_surface_configure,
 };
 
+static inline void wink_wl_window_cancel_frame(WinkWaylandWindow *win) {
+    if (win->frame_cb == NULL) return;
+    wl_callback_destroy(win->frame_cb);
+    win->frame_cb = NULL;
+}
+
+static inline void wink_wl_frame_done(void *data, struct wl_callback *cb, uint32_t callback_time) {
+    (void)callback_time;
+    WinkWaylandWindow *win = (WinkWaylandWindow *)data;
+    if (win->frame_cb == cb) {
+        win->frame_cb = NULL;
+        win->frame_ready = true;
+    }
+    wl_callback_destroy(cb);
+}
+
+static inline bool wink_wl_window_request_frame(WinkWaylandWindow *win) {
+    static const struct wl_callback_listener k_frame_listener = {
+        .done = wink_wl_frame_done,
+    };
+    if (win->wl_surface == NULL) return false;
+    wink_wl_window_cancel_frame(win);
+    win->frame_cb = wl_surface_frame(win->wl_surface);
+    if (win->frame_cb == NULL) return false;
+    wl_callback_add_listener(win->frame_cb, &k_frame_listener, win);
+    return true;
+}
+
 static void wink_wl_window_close(WinkWaylandWindow *win) {
+    if (win->frame_cb != NULL) wl_callback_destroy(win->frame_cb);
     if (win->xdg_toplevel != NULL) xdg_toplevel_destroy(win->xdg_toplevel);
     if (win->xdg_surface != NULL) xdg_surface_destroy(win->xdg_surface);
     if (win->wl_surface != NULL) wl_surface_destroy(win->wl_surface);
@@ -183,6 +217,44 @@ static bool wink_wl_window_open(
 
 static bool wink_wl_window_wait_event(WinkWaylandWindow *win) {
     return wl_display_dispatch(win->display) >= 0;
+}
+
+static inline int wink_wl_drain_one_batch(WinkWaylandWindow *win, int fd) {
+    while (wl_display_prepare_read(win->display) != 0) {
+        if (wl_display_dispatch_pending(win->display) < 0) return -1;
+    }
+    if (wl_display_flush(win->display) < 0 && errno != EAGAIN) {
+        wl_display_cancel_read(win->display);
+        return -1;
+    }
+    struct pollfd pfd;
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    int ready = poll(&pfd, 1, 0);
+    if (ready < 0) {
+        wl_display_cancel_read(win->display);
+        return (errno == EINTR) ? 1 : -1;
+    }
+    if (ready == 0 || (pfd.revents & POLLIN) == 0) {
+        wl_display_cancel_read(win->display);
+        return 0;
+    }
+    if (wl_display_read_events(win->display) < 0) return -1;
+    if (wl_display_dispatch_pending(win->display) < 0) return -1;
+    return 1;
+}
+
+static inline bool wink_wl_window_drain_events(WinkWaylandWindow *win) {
+    if (wl_display_dispatch_pending(win->display) < 0) return false;
+    int fd = wl_display_get_fd(win->display);
+    if (fd < 0) return true;
+    for (uint32_t iter = 0u; iter < WINK_WL_MAX_DRAIN_ITERS && !win->closed; ++iter) {
+        int rc = wink_wl_drain_one_batch(win, fd);
+        if (rc < 0) return false;
+        if (rc == 0) return true;
+    }
+    return true;
 }
 
 #endif /* WINK_WAYLAND_COMMON_H */

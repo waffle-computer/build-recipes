@@ -27,6 +27,7 @@ const WL = {
   XDG_TOPLEVEL_EVENT_CONFIGURE: 0,
   XDG_TOPLEVEL_EVENT_CLOSE: 1,
   SURFACE_ATTACH: 1,
+  SURFACE_FRAME: 3,
   SURFACE_COMMIT: 6,
   BUFFER_DESTROY: 0,
   BUFFER_EVENT_RELEASE: 0,
@@ -114,6 +115,7 @@ type SocketReply = Extract<LocalSocketEvent, { op: "reply" }>
 
 export interface WinkWaylandCompositorOptions {
   readonly failBindAttempt?: number
+  readonly autoFrameCallbacks?: boolean
 }
 
 interface CompositorState {
@@ -121,6 +123,7 @@ interface CompositorState {
   readonly displaySurface: DisplaySurface
   readonly waitGpuClient: () => Promise<DisplayGpuClient>
   readonly failBindAttempt: number
+  readonly autoFrameCallbacks: boolean
   bindAttempts: number
   pongCount: number
   reqId: number
@@ -138,6 +141,11 @@ interface CompositorState {
   closing: boolean
   fatalError: unknown
   pendingBufferId: number
+  readonly pendingFrameCallbacks: number[]
+  readonly committedFrameCallbacks: number[]
+  readonly frameCallbackRafIds: Set<number>
+  readonly pendingSendChunks: Uint8Array[]
+  sendFlushScheduled: boolean
   initialConfigured: boolean
   nextSerial: number
   nextResizeGen: number
@@ -158,6 +166,7 @@ interface CompositorState {
 export interface WinkWaylandCompositor {
   sendPing(): void
   sendResize(width: number, height: number): void
+  flushFrameCallbacks(): void
   revokeBinding(reason: WaylandRevokeReason): Promise<void>
   getBindAttempts(): number
   waitForBindAttempt(attempt: number): Promise<void>
@@ -311,11 +320,36 @@ function recordSendError(state: CompositorState, error: unknown): void {
   if (!state.closing) recordFatalError(state, error)
 }
 
+function concatByteChunks(chunks: readonly Uint8Array[]): Uint8Array {
+  if (chunks.length === 1) return chunks[0]!
+  let total = 0
+  for (const chunk of chunks) {
+    total += chunk.byteLength
+  }
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+async function flushPendingSends(state: CompositorState, client: number): Promise<void> {
+  state.sendFlushScheduled = false
+  if (state.pendingSendChunks.length === 0) return
+  const chunks = state.pendingSendChunks.splice(0)
+  await performSendBytes(state, client, concatByteChunks(chunks))
+}
+
 function sendBytes(state: CompositorState, bytes: Uint8Array): void {
   const client = state.activeClient
   if (client === NO_ACTIVE_CLIENT || state.closing) return
+  state.pendingSendChunks.push(bytes)
+  if (state.sendFlushScheduled) return
+  state.sendFlushScheduled = true
   state.sendChain = state.sendChain
-    .then(() => performSendBytes(state, client, bytes))
+    .then(() => flushPendingSends(state, client))
     .catch((error: unknown) => recordSendError(state, error))
 }
 
@@ -441,19 +475,51 @@ async function revokeBinding(state: CompositorState, reason: WaylandRevokeReason
   await state.sendChain
 }
 
+function sendFrameCallbackDone(state: CompositorState, callbacks: readonly number[]): void {
+  if (callbacks.length === 0 || state.closing || state.closeSent) return
+  const nowMs = Math.round(performance.now()) >>> 0
+  for (const cbId of callbacks) {
+    sendBytes(state, encodeMessage(cbId, WL.CALLBACK_EVENT_DONE, u32Words([nowMs])))
+    sendBytes(state, encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([cbId])))
+  }
+}
+
+function retireOrQueueFrameCallbacks(state: CompositorState, callbacks: readonly number[]): void {
+  if (callbacks.length === 0) return
+  if (!state.autoFrameCallbacks) {
+    for (const cbId of callbacks) {
+      state.committedFrameCallbacks.push(cbId)
+    }
+    return
+  }
+  const rafId = requestAnimationFrame(() => {
+    state.frameCallbackRafIds.delete(rafId)
+    sendFrameCallbackDone(state, callbacks)
+  })
+  state.frameCallbackRafIds.add(rafId)
+}
+
 async function handleSurfaceCommit(state: CompositorState): Promise<void> {
   if (!state.initialConfigured) {
     state.initialConfigured = true
     sendConfigure(state, 0, 0, false)
     return
   }
-  if (state.pendingBufferId === 0) return
+  const callbacks = state.pendingFrameCallbacks.splice(0)
+  if (state.pendingBufferId === 0) {
+    retireOrQueueFrameCallbacks(state, callbacks)
+    return
+  }
   const buf = state.buffers.get(state.pendingBufferId)
   state.pendingBufferId = 0
-  if (!buf) return
+  if (!buf) {
+    retireOrQueueFrameCallbacks(state, callbacks)
+    return
+  }
   if (state.activeGpuClient) flushLiveClientRevocations(state, state.activeGpuClient)
   await buf.binding.commit(buf.ticket)
   sendBytes(state, encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
+  retireOrQueueFrameCallbacks(state, callbacks)
   state.frameCount += 1
   const info: FrameSize = { width: buf.width, height: buf.height }
   state.publishedFrames.set(state.frameCount, info)
@@ -497,6 +563,10 @@ async function handleWlSurfaceReq(
 ): Promise<void> {
   if (opcode === WL.SURFACE_ATTACH) {
     state.pendingBufferId = dv.getUint32(8, true)
+    return
+  }
+  if (opcode === WL.SURFACE_FRAME) {
+    state.pendingFrameCallbacks.push(dv.getUint32(8, true))
     return
   }
   if (opcode === WL.SURFACE_COMMIT) {
@@ -681,6 +751,14 @@ async function closeCompositor(state: CompositorState): Promise<void> {
   const initialDisposal = disposeActiveBinding(state, true)
   state.closing = true
   state.activeClient = NO_ACTIVE_CLIENT
+  for (const rafId of state.frameCallbackRafIds) {
+    cancelAnimationFrame(rafId)
+  }
+  state.frameCallbackRafIds.clear()
+  state.pendingFrameCallbacks.length = 0
+  state.committedFrameCallbacks.length = 0
+  state.pendingSendChunks.length = 0
+  state.sendFlushScheduled = false
   for (const [id, resolve] of state.pendingReplies) {
     state.pendingReplies.delete(id)
     resolve({ op: "reply", id, errno: DISCONNECTED_ERRNO })
@@ -712,6 +790,7 @@ export function startWinkWaylandCompositor(
     displaySurface,
     waitGpuClient,
     failBindAttempt: options.failBindAttempt ?? 0,
+    autoFrameCallbacks: options.autoFrameCallbacks ?? false,
     bindAttempts: 0,
     pongCount: 0,
     reqId: 1,
@@ -729,6 +808,11 @@ export function startWinkWaylandCompositor(
     closing: false,
     fatalError: null,
     pendingBufferId: 0,
+    pendingFrameCallbacks: [],
+    committedFrameCallbacks: [],
+    frameCallbackRafIds: new Set<number>(),
+    pendingSendChunks: [],
+    sendFlushScheduled: false,
     initialConfigured: false,
     nextSerial: 1,
     nextResizeGen: 1,
@@ -766,6 +850,10 @@ export function startWinkWaylandCompositor(
     },
     sendResize(width: number, height: number): void {
       sendConfigure(state, width, height, true)
+    },
+    flushFrameCallbacks(): void {
+      const callbacks = state.committedFrameCallbacks.splice(0)
+      sendFrameCallbackDone(state, callbacks)
     },
     revokeBinding(reason: WaylandRevokeReason): Promise<void> {
       return revokeBinding(state, reason)
