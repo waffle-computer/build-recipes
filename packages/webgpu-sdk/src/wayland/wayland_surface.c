@@ -1,0 +1,287 @@
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <wayland-client.h>
+#include "waffle-webgpu-v1-client-protocol.h"
+#include "waffle_webgpu_wayland.h"
+
+enum {
+    WAFFLE_WL_MIN_DAMAGE_BUFFER_VERSION = 4u,
+    WAFFLE_WL_INIT_LIVE_BUFFERS = 8u
+};
+
+struct WaffleWgpuWaylandSurface {
+    struct wl_display *display;
+    struct wl_surface *wl_surface;
+    struct wl_event_queue *queue;
+    void *display_wrapper;
+    struct waffle_webgpu_manager_v1 *manager;
+    struct waffle_webgpu_surface_v1 *surface_proxy;
+    uint32_t binding_id;
+    uint32_t resize_generation;
+    uint8_t bound;
+    WaffleWgpuWaylandRevokeReason revoke_reason;
+    struct wl_buffer **live_buffers;
+    size_t live_count;
+    size_t live_cap;
+};
+
+typedef struct RegistryProbe {
+    uint32_t manager_name;
+    uint8_t found;
+} RegistryProbe;
+
+static void registry_global(
+    void *data,
+    struct wl_registry *registry,
+    uint32_t name,
+    const char *interface,
+    uint32_t version
+) {
+    (void)registry;
+    (void)version;
+    RegistryProbe *probe = (RegistryProbe *)data;
+    if (interface == NULL) return;
+    if (strcmp(interface, waffle_webgpu_manager_v1_interface.name) == 0) {
+        probe->manager_name = name;
+        probe->found = 1u;
+    }
+}
+
+static void registry_global_remove(void *data, struct wl_registry *registry, uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener k_registry_listener = {
+    .global = registry_global,
+    .global_remove = registry_global_remove,
+};
+
+static WaffleWgpuWaylandRevokeReason decode_revoke_reason(uint32_t wire_reason) {
+    if (wire_reason == WAFFLE_WEBGPU_SURFACE_V1_REVOKE_REASON_GRANT_REVOKED) {
+        return WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    }
+    if (wire_reason == WAFFLE_WEBGPU_SURFACE_V1_REVOKE_REASON_RESIZED) {
+        return WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    }
+    return WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+}
+
+static void surface_handle_bound(
+    void *data,
+    struct waffle_webgpu_surface_v1 *proxy,
+    uint32_t binding_id,
+    uint32_t resize_generation
+) {
+    (void)proxy;
+    WaffleWgpuWaylandSurface *ws = (WaffleWgpuWaylandSurface *)data;
+    ws->binding_id = binding_id;
+    ws->resize_generation = resize_generation;
+    ws->bound = 1u;
+}
+
+static void surface_handle_revoked(
+    void *data,
+    struct waffle_webgpu_surface_v1 *proxy,
+    uint32_t reason
+) {
+    (void)proxy;
+    WaffleWgpuWaylandSurface *ws = (WaffleWgpuWaylandSurface *)data;
+    ws->revoke_reason = decode_revoke_reason(reason);
+}
+
+static const struct waffle_webgpu_surface_v1_listener k_surface_listener = {
+    .bound = surface_handle_bound,
+    .revoked = surface_handle_revoked,
+};
+
+static void buffer_handle_release(void *data, struct wl_buffer *buffer) {
+    WaffleWgpuWaylandSurface *ws = (WaffleWgpuWaylandSurface *)data;
+    for (size_t i = 0u; i < ws->live_count; ++i) {
+        if (ws->live_buffers[i] != buffer) continue;
+        ws->live_buffers[i] = ws->live_buffers[ws->live_count - 1u];
+        ws->live_count -= 1u;
+        break;
+    }
+    wl_buffer_destroy(buffer);
+}
+
+static const struct wl_buffer_listener k_buffer_listener = {
+    .release = buffer_handle_release,
+};
+
+static int track_live_buffer(WaffleWgpuWaylandSurface *ws, struct wl_buffer *buffer) {
+    if (ws->live_count == ws->live_cap) {
+        size_t next_cap = (ws->live_cap == 0u) ? WAFFLE_WL_INIT_LIVE_BUFFERS : (ws->live_cap * 2u);
+        struct wl_buffer **grown = (struct wl_buffer **)realloc(
+            ws->live_buffers, next_cap * sizeof(*grown)
+        );
+        if (grown == NULL) return -1;
+        ws->live_buffers = grown;
+        ws->live_cap = next_cap;
+    }
+    ws->live_buffers[ws->live_count++] = buffer;
+    return 0;
+}
+
+static void wayland_bridge_destroy(WaffleWgpuWaylandSurface *ws) {
+    if (ws == NULL) return;
+    if (ws->display != NULL && ws->queue != NULL) {
+        (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
+    }
+    for (size_t i = 0u; i < ws->live_count; ++i) {
+        wl_buffer_destroy(ws->live_buffers[i]);
+    }
+    free(ws->live_buffers);
+    if (ws->surface_proxy != NULL) {
+        waffle_webgpu_surface_v1_destroy(ws->surface_proxy);
+    }
+    if (ws->manager != NULL) {
+        waffle_webgpu_manager_v1_destroy(ws->manager);
+    }
+    if (ws->display != NULL) {
+        (void)wl_display_flush(ws->display);
+    }
+    if (ws->display_wrapper != NULL) {
+        wl_proxy_wrapper_destroy(ws->display_wrapper);
+    }
+    if (ws->queue != NULL) {
+        wl_event_queue_destroy(ws->queue);
+    }
+    free(ws);
+}
+
+static WaffleWgpuWaylandSurface *wayland_bridge_bind(
+    void *wl_display_raw,
+    void *wl_surface_raw,
+    uint32_t *out_binding_id,
+    uint32_t *out_resize_gen
+) {
+    if (wl_display_raw == NULL || wl_surface_raw == NULL) return NULL;
+    struct wl_display *display = (struct wl_display *)wl_display_raw;
+    struct wl_surface *wl_surface = (struct wl_surface *)wl_surface_raw;
+
+    WaffleWgpuWaylandSurface *ws = (WaffleWgpuWaylandSurface *)calloc(1u, sizeof(*ws));
+    if (ws == NULL) return NULL;
+    ws->display = display;
+    ws->wl_surface = wl_surface;
+    ws->revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+
+    ws->queue = wl_display_create_queue(display);
+    if (ws->queue == NULL) {
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+    ws->display_wrapper = wl_proxy_create_wrapper(display);
+    if (ws->display_wrapper == NULL) {
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+    wl_proxy_set_queue((struct wl_proxy *)ws->display_wrapper, ws->queue);
+
+    struct wl_registry *registry = wl_display_get_registry((struct wl_display *)ws->display_wrapper);
+    if (registry == NULL) {
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+    RegistryProbe probe = { 0u, 0u };
+    wl_registry_add_listener(registry, &k_registry_listener, &probe);
+    if (wl_display_roundtrip_queue(display, ws->queue) < 0 || !probe.found) {
+        wl_registry_destroy(registry);
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+
+    ws->manager = (struct waffle_webgpu_manager_v1 *)wl_registry_bind(
+        registry, probe.manager_name, &waffle_webgpu_manager_v1_interface, 1u
+    );
+    wl_registry_destroy(registry);
+    if (ws->manager == NULL) {
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+
+    ws->surface_proxy = waffle_webgpu_manager_v1_get_surface(ws->manager, wl_surface);
+    if (ws->surface_proxy == NULL) {
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+    waffle_webgpu_surface_v1_add_listener(ws->surface_proxy, &k_surface_listener, ws);
+    if (wl_display_roundtrip_queue(display, ws->queue) < 0 || !ws->bound || ws->binding_id == 0u) {
+        wayland_bridge_destroy(ws);
+        return NULL;
+    }
+
+    if (out_binding_id != NULL) *out_binding_id = ws->binding_id;
+    if (out_resize_gen != NULL) *out_resize_gen = ws->resize_generation;
+    return ws;
+}
+
+static int wayland_bridge_redeem_and_commit(
+    WaffleWgpuWaylandSurface *ws,
+    uint32_t ticket,
+    uint32_t width,
+    uint32_t height
+) {
+    if (ws == NULL || ws->surface_proxy == NULL) return -1;
+    (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
+    if (ws->revoke_reason != WAFFLE_WGPU_WAYLAND_REVOKE_NONE || !ws->bound) return -1;
+
+    struct wl_buffer *buffer = waffle_webgpu_surface_v1_redeem_ticket(
+        ws->surface_proxy, ticket, ws->resize_generation, width, height
+    );
+    if (buffer == NULL) return -1;
+    wl_buffer_add_listener(buffer, &k_buffer_listener, ws);
+    if (track_live_buffer(ws, buffer) != 0) {
+        wl_buffer_destroy(buffer);
+        return -1;
+    }
+
+    wl_surface_attach(ws->wl_surface, buffer, 0, 0);
+    uint32_t ver = wl_proxy_get_version((struct wl_proxy *)ws->wl_surface);
+    if (ver >= WAFFLE_WL_MIN_DAMAGE_BUFFER_VERSION) {
+        wl_surface_damage_buffer(ws->wl_surface, 0, 0, (int32_t)width, (int32_t)height);
+    } else {
+        wl_surface_damage(ws->wl_surface, 0, 0, (int32_t)width, (int32_t)height);
+    }
+    wl_surface_commit(ws->wl_surface);
+    if (wl_display_flush(ws->display) < 0) return -1;
+    return 0;
+}
+
+static int wayland_bridge_abandon_ticket(WaffleWgpuWaylandSurface *ws, uint32_t ticket) {
+    if (ws == NULL || ws->surface_proxy == NULL) return -1;
+    waffle_webgpu_surface_v1_abandon_ticket(ws->surface_proxy, ticket, ws->resize_generation);
+    (void)wl_display_flush(ws->display);
+    return 0;
+}
+
+static void wayland_bridge_poll_private_queue(WaffleWgpuWaylandSurface *ws) {
+    if (ws == NULL || ws->display == NULL || ws->queue == NULL) return;
+    (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
+}
+
+static WaffleWgpuWaylandRevokeReason wayland_bridge_revoke_reason(WaffleWgpuWaylandSurface *ws) {
+    if (ws == NULL) return WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    return ws->revoke_reason;
+}
+
+static const WaffleWgpuWaylandBridge k_wayland_bridge = {
+    .bind = wayland_bridge_bind,
+    .redeem_and_commit = wayland_bridge_redeem_and_commit,
+    .abandon_ticket = wayland_bridge_abandon_ticket,
+    .poll_private_queue = wayland_bridge_poll_private_queue,
+    .revoke_reason = wayland_bridge_revoke_reason,
+    .destroy = wayland_bridge_destroy,
+};
+
+const WaffleWgpuWaylandBridge *waffle_wgpu_wayland_bridge_default(void) {
+    return &k_wayland_bridge;
+}
+
+void waffle_wgpu_wayland_init(void) {
+    waffle_wgpu_register_wayland_bridge(&k_wayland_bridge);
+}
