@@ -188,8 +188,10 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("bash")
     expect(stagedProgramFamilies).toContain("dash")
     expect(stagedProgramFamilies).toContain("grep")
+    expect(stagedProgramFamilies).toContain("hostctl")
+    expect(stagedProgramFamilies).toContain("init")
     expect(stagedProgramFamilies).toContain("python")
-    expect(stagedProgramFamilies.length).toBe(12)
+    expect(stagedProgramFamilies.length).toBe(14)
 
     const baseOpts = {
       root: REPO_ROOT,

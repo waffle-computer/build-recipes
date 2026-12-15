@@ -27,6 +27,8 @@ export const FAMILY = {
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
+  HOSTCTL: "hostctl",
+  INIT: "init",
   JQ: "jq",
   PYTHON: "python",
   RIPGREP: "ripgrep",
@@ -43,6 +45,8 @@ export const CANONICAL_FAMILIES = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.HOSTCTL,
+  FAMILY.INIT,
   FAMILY.JQ,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -55,6 +59,8 @@ export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 export const GIT_PROGRAM_ID = "git"
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
+export const HOSTCTL_PROGRAM_ID = "hostctl"
+export const INIT_PROGRAM_ID = "init"
 
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
@@ -97,6 +103,8 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
+  [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
+  [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
@@ -104,7 +112,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 46
+export const CANONICAL_PROGRAM_COUNT = 48
 
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
@@ -138,6 +146,7 @@ export const ORDINARY_PROFILE = "ordinary"
 export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   DASH_PROGRAM_ID,
   BASH_PROGRAM_ID,
+  INIT_PROGRAM_ID,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
   "dd",
@@ -205,7 +214,7 @@ const PROGRAM_ID_PATTERN = /^[a-z0-9][a-z0-9._+-]*$/
 const SAFE_FILENAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
 const RELEASE_TAG_PATTERN = /^programs-v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
 const EXACT_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
-const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?bin\/[A-Za-z0-9._+-]+$/
+const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?s?bin\/[A-Za-z0-9._+-]+$/
 const SOURCE_ARCHIVE_PATTERN = /^([a-z0-9-]+)-source-([0-9a-f]{64})\.tar\.gz$/
 const FAMILY_NOTICES_PATTERN = /^([a-z0-9-]+)-NOTICES\.txt$/
 const FAMILY_LICENSE_TEXT_PATTERN = /^([a-z0-9-]+)-license-[A-Za-z0-9._+-]+\.txt$/
@@ -432,7 +441,9 @@ export function assertSafeRelativePath(value: unknown, label: string): string {
 export function assertInstallPath(value: unknown, label: string): string {
   const installPath = assertNonEmptyString(value, label)
   if (!INSTALL_PATH_PATTERN.test(installPath) || installPath.includes("..")) {
-    throw new Error(`${label} must be an absolute /bin or /usr/bin path: "${installPath}"`)
+    throw new Error(
+      `${label} must be an absolute /bin, /sbin, /usr/bin, or /usr/sbin path: "${installPath}"`,
+    )
   }
   const leaf = installPath.slice(installPath.lastIndexOf("/") + 1)
   if (leaf === "." || leaf === "..") {

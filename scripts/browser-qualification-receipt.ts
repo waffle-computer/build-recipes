@@ -5,6 +5,8 @@ import {
   CANONICAL_FAMILIES,
   DASH_PROGRAM_ID,
   FAMILY,
+  HOSTCTL_PROGRAM_ID,
+  INIT_PROGRAM_ID,
   type BrowserEngine,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
@@ -111,6 +113,22 @@ export const CONSUMER_PROBE_BY_FAMILY: Readonly<Record<CanonicalFamily, Consumer
     argv: ["-V"],
     expectedStatus: 0,
     expectedStdoutContains: "grep",
+  },
+  [FAMILY.HOSTCTL]: {
+    family: FAMILY.HOSTCTL,
+    programId: HOSTCTL_PROGRAM_ID,
+    path: "/usr/bin/hostctl",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "waffle-hostctl",
+  },
+  [FAMILY.INIT]: {
+    family: FAMILY.INIT,
+    programId: INIT_PROGRAM_ID,
+    path: "/sbin/init",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "waffle-init",
   },
   [FAMILY.JQ]: {
     family: FAMILY.JQ,

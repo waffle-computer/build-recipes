@@ -14,6 +14,8 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.HOSTCTL,
+  FAMILY.INIT,
   FAMILY.JQ,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
@@ -22,6 +24,11 @@ export const ONBOARDED_FAMILIES_LIST = [
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
+
+export const FIRST_PARTY_FAMILIES: ReadonlySet<OnboardedFamily> = new Set([
+  FAMILY.HOSTCTL,
+  FAMILY.INIT,
+])
 
 export const QUALIFICATION_MODE = {
   FULL: "full",
@@ -157,6 +164,20 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
+  [FAMILY.HOSTCTL]: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "hostctl-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [],
+  },
+  [FAMILY.INIT]: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "init-license-LICENSE.txt" },
+    ],
+    extraLicenseFiles: [],
+  },
   jq: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [
@@ -235,6 +256,8 @@ export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly strin
   findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
+  hostctl: ["hostctl:build", "hostctl:notices"],
+  init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
   python: ["python:prepare", "python:build", "python:notices"],
   ripgrep: [
@@ -288,6 +311,8 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
   ],
   "git-wasi": ["git-wasi:test:source", "git-wasi:typecheck", "git-wasi:test:wasi"],
   grep: ["grep:test:build-route", "grep:test:native", "grep:test:wasi", "grep:typecheck"],
+  hostctl: ["hostctl:test:native", "hostctl:typecheck", "hostctl:test:wasi"],
+  init: ["init:test:native", "init:typecheck", "init:test:wasi"],
   jq: [
     "jq:test:source",
     "jq:test:oracle",
@@ -322,6 +347,8 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
+  hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
+  init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
@@ -338,6 +365,8 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, reado
   findutils: [],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
   grep: ["dist/grep.sizes.json"],
+  hostctl: [],
+  init: [],
   jq: ["dist/jq.sizes.json"],
   python: [],
   ripgrep: [],
@@ -554,6 +583,7 @@ export function deriveUpstreamsFromSourceLock(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
+  if (FIRST_PARTY_FAMILIES.has(family)) return []
   if (family === FAMILY.PYTHON) {
     const provenance = readPackageJsonFile(
       repoRoot,

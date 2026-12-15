@@ -12,6 +12,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   FAMILY_LICENSE_METADATA,
+  FIRST_PARTY_FAMILIES,
   ONBOARDED_FAMILIES_LIST,
   admittedLicenseFilenamesForFamily,
   deriveUpstreamsFromSourceLock,
@@ -405,7 +406,7 @@ describe("family SPDX license closure", () => {
     }
   })
 
-  test("derives valid upstream license declarations and existing license files for all 13 onboarded families", () => {
+  test("derives valid upstream license declarations and existing license files for all 15 onboarded families", () => {
     const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
       assertFamilyLicenseMetadataValid(repoRoot, family)
@@ -499,6 +500,10 @@ function assertFamilyLicenseMetadataValid(
     expect(existsSync(join(repoRoot, "packages", family, file.sourceRelative))).toBe(true)
   }
   const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
+  if (FIRST_PARTY_FAMILIES.has(family)) {
+    expect(upstreams.length).toBe(0)
+    return
+  }
   expect(upstreams.length).toBeGreaterThan(0)
   for (const upstream of upstreams) {
     expect(upstream.name.length).toBeGreaterThan(0)
