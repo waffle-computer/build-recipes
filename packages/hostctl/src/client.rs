@@ -173,6 +173,12 @@ fn send_cancel_and_shutdown(sock_fd: i32) {
     }
 }
 
+enum RecvStep {
+    Continue,
+    WaitAgain,
+    Exit(i32),
+}
+
 fn drain_host_socket(
     cmd: &str,
     sock_fd: i32,
@@ -181,39 +187,67 @@ fn drain_host_socket(
 ) -> Option<i32> {
     let mut chunk = [0u8; 4096];
     loop {
-        if let Some(sig) = read_cancel_signal(pipe_rd) {
-            send_cancel_and_shutdown(sock_fd);
-            return Some(SIGNAL_EXIT_BASE + sig);
+        match step_host_recv(cmd, sock_fd, pipe_rd, in_buf, &mut chunk) {
+            RecvStep::Continue => {}
+            RecvStep::WaitAgain => return None,
+            RecvStep::Exit(code) => return Some(code),
         }
-        let rc = unsafe { sys::recv(sock_fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0) };
-        if rc > 0 {
-            in_buf.extend_from_slice(&chunk[..rc as usize]);
-            if let Some(code) = consume_complete_lines(cmd, sock_fd, pipe_rd, in_buf) {
-                return Some(code);
-            }
-            if in_buf.len() > MAX_HOSTCTL_FRAME_BYTES * 2 {
-                write_stderr(&format!("{cmd}: host frame exceeded 64 KiB limit\n"));
-                return Some(EXIT_ERR);
-            }
-            continue;
-        }
-        if rc == 0 {
-            if let Some(code) = consume_trailing_line(cmd, sock_fd, pipe_rd, in_buf) {
-                return Some(code);
-            }
-            write_stderr(&format!("{cmd}: host closed connection before exit\n"));
-            return Some(EXIT_ERR);
-        }
-        let err = sys::last_errno();
-        if err == EAGAIN {
-            return None;
-        }
-        if err == EINTR {
-            continue;
-        }
-        write_stderr(&format!("{cmd}: recv failed: errno={err}\n"));
-        return Some(EXIT_ERR);
     }
+}
+
+fn step_host_recv(
+    cmd: &str,
+    sock_fd: i32,
+    pipe_rd: i32,
+    in_buf: &mut Vec<u8>,
+    chunk: &mut [u8],
+) -> RecvStep {
+    if let Some(sig) = read_cancel_signal(pipe_rd) {
+        send_cancel_and_shutdown(sock_fd);
+        return RecvStep::Exit(SIGNAL_EXIT_BASE + sig);
+    }
+    let rc = unsafe { sys::recv(sock_fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0) };
+    if rc > 0 {
+        return handle_host_socket_chunk(cmd, sock_fd, pipe_rd, in_buf, &chunk[..rc as usize]);
+    }
+    if rc == 0 {
+        return RecvStep::Exit(handle_host_socket_eof(cmd, sock_fd, pipe_rd, in_buf));
+    }
+    let err = sys::last_errno();
+    if err == EAGAIN {
+        return RecvStep::WaitAgain;
+    }
+    if err == EINTR {
+        return RecvStep::Continue;
+    }
+    write_stderr(&format!("{cmd}: recv failed: errno={err}\n"));
+    RecvStep::Exit(EXIT_ERR)
+}
+
+fn handle_host_socket_chunk(
+    cmd: &str,
+    sock_fd: i32,
+    pipe_rd: i32,
+    in_buf: &mut Vec<u8>,
+    bytes: &[u8],
+) -> RecvStep {
+    in_buf.extend_from_slice(bytes);
+    if let Some(code) = consume_complete_lines(cmd, sock_fd, pipe_rd, in_buf) {
+        return RecvStep::Exit(code);
+    }
+    if in_buf.len() > MAX_HOSTCTL_FRAME_BYTES * 2 {
+        write_stderr(&format!("{cmd}: host frame exceeded 64 KiB limit\n"));
+        return RecvStep::Exit(EXIT_ERR);
+    }
+    RecvStep::Continue
+}
+
+fn handle_host_socket_eof(cmd: &str, sock_fd: i32, pipe_rd: i32, in_buf: &mut Vec<u8>) -> i32 {
+    if let Some(code) = consume_trailing_line(cmd, sock_fd, pipe_rd, in_buf) {
+        return code;
+    }
+    write_stderr(&format!("{cmd}: host closed connection before exit\n"));
+    EXIT_ERR
 }
 
 fn consume_complete_lines(

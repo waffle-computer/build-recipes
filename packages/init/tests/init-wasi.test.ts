@@ -487,6 +487,14 @@ async function startMockLifecycleHost(runtime: Runtime, consoleGeneration: numbe
       await sendJson(client, payload)
       await callPort({ op: LOCAL_OP.CLOSE, client })
     },
+    sendBatchAndClose: async (payloads: readonly Record<string, unknown>[]) => {
+      await registered
+      if (lifecycleClient === undefined) throw new Error("Missing lifecycle client")
+      const client = lifecycleClient
+      const combined = payloads.map((item) => `${JSON.stringify(item)}\n`).join("")
+      await callPort({ op: LOCAL_OP.SEND, client, data: ENCODER.encode(combined) })
+      await callPort({ op: LOCAL_OP.CLOSE, client })
+    },
     waitForEvent,
     close: async () => {
       await listener.close()
@@ -590,6 +598,64 @@ async function runPrimaryCloseNoRespawnCase(
       expect(outcome).toEqual({
         kind: BootOutcomeKind.POWER_ACTION,
         action: PowerAction.PowerOff,
+      })
+    } finally {
+      await host.close()
+    }
+  } finally {
+    await runtime.dispose()
+  }
+}
+
+async function runTwoFrameEofCase(
+  probe: { readonly bytes: Uint8Array; readonly receipt: PreparedReceipt },
+  useLiveExtraPty: boolean,
+): Promise<void> {
+  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  try {
+    await installPrograms(runtime, [
+      loadInitPackage(),
+      defineProgramPackage({
+        name: "probe",
+        programs: [
+          {
+            path: "/usr/bin/probe",
+            prepared: probe.receipt,
+            source: async () => probe.bytes,
+          },
+        ],
+      }),
+    ])
+    await runtime.filesystem.mkdirp("/etc")
+    await runtime.filesystem.mkdirp("/tmp")
+    await runtime.filesystem.writeFile(
+      "/etc/init.toml",
+      'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/probe"]\ncwd = "/tmp"\nrespawn = false\n',
+    )
+    const host = await startMockLifecycleHost(runtime, 1)
+    try {
+      const booted = await runtime.boot("/sbin/init")
+      const consoleOut = startConsoleCollector(booted.console.output)
+      await host.registered
+      await consoleOut.waitFor("PROBE pid=")
+      await host.waitForEvent((ev) => ev.event === "tty-started" && ev.tty === "/dev/console")
+
+      const extraTerm = useLiveExtraPty ? booted.openTerminal({ cols: 80, rows: 24 }) : undefined
+      const extraTarget = extraTerm
+        ? await extraTerm.ready
+        : { slavePath: "/dev/pts/998", generation: 998 }
+
+      // Send open-tty + shutdown (halt) in ONE single write and immediately close the peer socket.
+      await host.sendBatchAndClose([
+        { event: "open-tty", tty: extraTarget.slavePath, generation: extraTarget.generation },
+        { event: "shutdown", mode: "halt", timeout_ms: 500 },
+      ])
+      const outcome = await booted.result
+      await consoleOut.done
+      if (extraTerm) await extraTerm.closeAndDrain()
+      expect(outcome).toEqual({
+        kind: BootOutcomeKind.POWER_ACTION,
+        action: PowerAction.Halt,
       })
     } finally {
       await host.close()
@@ -742,6 +808,50 @@ describe("init WASI PID 1 integration", () => {
     } finally {
       await runtimeB.dispose()
     }
+
+    // Case C: missing configured cwd must fail with chdir error instead of silently running in /.
+    const runtimeC = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtimeC, [
+        loadInitPackage(),
+        defineProgramPackage({
+          name: "probe",
+          programs: [
+            {
+              path: "/usr/bin/probe",
+              prepared: probe.receipt,
+              source: async () => probe.bytes,
+            },
+          ],
+        }),
+      ])
+      await runtimeC.filesystem.mkdirp("/etc")
+      await runtimeC.filesystem.writeFile(
+        "/etc/init.toml",
+        'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/probe"]\ncwd = "/no-such-cwd"\nrespawn = false\n',
+      )
+      const host = await startMockLifecycleHost(runtimeC, 1)
+      try {
+        const booted = await runtimeC.boot("/sbin/init")
+        await host.registered
+        const failed = await host.waitForEvent(
+          (ev) => ev.event === "tty-failed" && ev.tty === "/dev/console" && ev.generation === 1,
+        )
+        expect(failed.error).toContain("chdir(/no-such-cwd) failed")
+        expect(host.events.some((ev) => ev.event === "tty-started")).toBe(false)
+
+        await host.sendCommand({ event: "shutdown", mode: "halt", timeout_ms: 500 })
+        const outcome = await booted.result
+        expect(outcome).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: PowerAction.Halt,
+        })
+      } finally {
+        await host.close()
+      }
+    } finally {
+      await runtimeC.dispose()
+    }
   })
 
   test("does not respawn an intentionally closed primary console in either close-tty/hangup order", async () => {
@@ -794,6 +904,12 @@ describe("init WASI PID 1 integration", () => {
     } finally {
       await runtime.dispose()
     }
+  })
+
+  test("preserves buffered shutdown line when an earlier open-tty reply fails on a closed lifecycle peer", async () => {
+    const probe = await compileProbeGuest()
+    await runTwoFrameEofCase(probe, true)
+    await runTwoFrameEofCase(probe, false)
   })
 
   test("boots PID 1, sets ctty with zero leaked FDs, adopts/reaps orphans, and supervises extra open-tty terminals", async () => {

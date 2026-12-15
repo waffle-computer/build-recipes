@@ -46,7 +46,8 @@ const CHILD_STAGE_SETSID: u32 = 1;
 const CHILD_STAGE_OPEN_TTY: u32 = 2;
 const CHILD_STAGE_TIOCSCTTY: u32 = 3;
 const CHILD_STAGE_DUP2: u32 = 4;
-const CHILD_STAGE_EXEC: u32 = 5;
+const CHILD_STAGE_CHDIR: u32 = 5;
+const CHILD_STAGE_EXEC: u32 = 6;
 const CHILD_EXEC_ERROR_BYTES: usize = 8;
 
 static SELF_PIPE_WR: AtomicI32 = AtomicI32::new(-1);
@@ -86,6 +87,13 @@ struct HostChannel {
     out_buf: Vec<u8>,
     out_pos: usize,
     out_stalled_since: Option<Instant>,
+    write_closed: bool,
+}
+
+enum HostRecvStep {
+    Continue,
+    WaitAgain,
+    Closed,
 }
 
 struct Supervisor {
@@ -231,6 +239,7 @@ fn connect_host_lifecycle(path: &str) -> (Option<HostChannel>, String, u64) {
         out_buf: Vec::new(),
         out_pos: 0,
         out_stalled_since: None,
+        write_closed: false,
     };
     (Some(channel), tty, reply.console_generation)
 }
@@ -294,6 +303,7 @@ impl Supervisor {
             self.check_close_deadlines();
             self.expire_stale_clients();
             self.expire_stalled_host_output();
+            self.reap_closed_host_channel();
             let timeout_ms = self.next_poll_timeout_ms();
             let mut pfds = self.build_pollfds();
             let rc = unsafe { sys::poll(pfds.as_mut_ptr(), pfds.len(), timeout_ms) };
@@ -340,7 +350,7 @@ impl Supervisor {
         }
         if let Some(host) = &self.host {
             let mut events = POLLIN;
-            if host.out_pos < host.out_buf.len() {
+            if !host.write_closed && host.out_pos < host.out_buf.len() {
                 events |= POLLOUT;
             }
             pfds.push(PollFd {
@@ -523,8 +533,17 @@ impl Supervisor {
             return;
         };
         if since.elapsed() >= Duration::from_secs(HOST_OUTBUF_STALL_SECS) {
-            self.drop_host_channel();
+            self.mark_host_write_closed();
         }
+    }
+
+    fn reap_closed_host_channel(&mut self) {
+        let is_closed = self.host.as_ref().is_some_and(|h| h.write_closed);
+        if !is_closed {
+            return;
+        }
+        let _ = self.drain_host_channel_input();
+        self.drop_host_channel();
     }
 
     fn service_init_clients(&mut self, pfds: &[PollFd]) {
@@ -637,7 +656,8 @@ impl Supervisor {
 
     fn service_host_channel(&mut self, revents: i16) {
         // Drain incoming commands before handling error/close so a shutdown command
-        // followed immediately by peer EOF is always dispatched.
+        // followed immediately by peer EOF is always dispatched even if an earlier
+        // reply fails to write to the closed peer.
         if (revents & (POLLIN | POLLHUP)) != 0 && !self.drain_host_channel_input() {
             self.drop_host_channel();
             return;
@@ -648,37 +668,48 @@ impl Supervisor {
             return;
         }
         if (revents & POLLOUT) != 0 && !self.flush_host_outbuf() {
-            self.drop_host_channel();
+            self.mark_host_write_closed();
         }
+        self.reap_closed_host_channel();
     }
 
     fn drain_host_channel_input(&mut self) -> bool {
         let mut chunk = [0u8; 1024];
         loop {
-            let Some(fd) = self.host.as_ref().map(|h| h.fd) else {
-                return false;
-            };
-            let rc = unsafe { sys::recv(fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0) };
-            if rc > 0 {
-                if !self.append_and_process_host_bytes(&chunk[..rc as usize]) {
-                    return false;
-                }
-                continue;
+            match self.step_host_recv(&mut chunk) {
+                HostRecvStep::Continue => {}
+                HostRecvStep::WaitAgain => return true,
+                HostRecvStep::Closed => return false,
             }
-            if rc == 0 {
-                self.process_host_buffered_lines();
-                return false;
-            }
-            let err = sys::last_errno();
-            if err == EAGAIN {
-                return true;
-            }
-            if err == EINTR {
-                continue;
-            }
-            self.process_host_buffered_lines();
-            return false;
         }
+    }
+
+    fn step_host_recv(&mut self, chunk: &mut [u8]) -> HostRecvStep {
+        let Some(fd) = self.host.as_ref().map(|h| h.fd) else {
+            return HostRecvStep::Closed;
+        };
+        let rc = unsafe { sys::recv(fd, chunk.as_mut_ptr().cast::<c_void>(), chunk.len(), 0) };
+        if rc > 0 {
+            let ok = self.append_and_process_host_bytes(&chunk[..rc as usize]);
+            return if ok {
+                HostRecvStep::Continue
+            } else {
+                HostRecvStep::Closed
+            };
+        }
+        if rc == 0 {
+            self.process_host_buffered_lines();
+            return HostRecvStep::Closed;
+        }
+        let err = sys::last_errno();
+        if err == EAGAIN {
+            return HostRecvStep::WaitAgain;
+        }
+        if err == EINTR {
+            return HostRecvStep::Continue;
+        }
+        self.process_host_buffered_lines();
+        HostRecvStep::Closed
     }
 
     fn append_and_process_host_bytes(&mut self, bytes: &[u8]) -> bool {
@@ -773,15 +804,28 @@ impl Supervisor {
         let Some(host) = &mut self.host else {
             return;
         };
+        if host.write_closed {
+            return;
+        }
         compact_host_outbuf(host);
         if host.out_buf.len() + msg.len() > MAX_HOST_OUTBUF_BYTES {
-            self.drop_host_channel();
+            self.mark_host_write_closed();
             return;
         }
         host.out_buf.extend_from_slice(msg.as_bytes());
         if !self.flush_host_outbuf() {
-            self.drop_host_channel();
+            self.mark_host_write_closed();
         }
+    }
+
+    fn mark_host_write_closed(&mut self) {
+        let Some(host) = &mut self.host else {
+            return;
+        };
+        host.write_closed = true;
+        host.out_buf.clear();
+        host.out_pos = 0;
+        host.out_stalled_since = None;
     }
 
     fn flush_host_outbuf(&mut self) -> bool {
@@ -886,6 +930,7 @@ impl Supervisor {
             let reason = format_child_failure(
                 failure,
                 tty,
+                &prepared.cwd.to_string_lossy(),
                 &prepared.exec_path.to_string_lossy(),
             );
             let msg = encode_tty_failed(tty, generation, &reason);
@@ -1077,13 +1122,14 @@ fn read_child_exec_status(fd: i32) -> Option<ChildExecFailure> {
     Some(ChildExecFailure { stage, errno })
 }
 
-fn format_child_failure(failure: ChildExecFailure, tty: &str, exec_path: &str) -> String {
+fn format_child_failure(failure: ChildExecFailure, tty: &str, cwd: &str, exec_path: &str) -> String {
     let errno = failure.errno;
     match failure.stage {
         CHILD_STAGE_SETSID => format!("setsid failed: errno={errno}"),
         CHILD_STAGE_OPEN_TTY => format!("open({tty}) failed: errno={errno}"),
         CHILD_STAGE_TIOCSCTTY => format!("ioctl({tty}, TIOCSCTTY) failed: errno={errno}"),
         CHILD_STAGE_DUP2 => format!("dup2({tty}) failed: errno={errno}"),
+        CHILD_STAGE_CHDIR => format!("chdir({cwd}) failed: errno={errno}"),
         _ => format!("exec({exec_path}) failed: errno={errno}"),
     }
 }
@@ -1169,8 +1215,8 @@ impl PreparedChild {
                 sys::close(tty_fd);
             }
         }
-        unsafe {
-            let _ = sys::chdir(self.cwd.as_ptr());
+        if unsafe { sys::chdir(self.cwd.as_ptr()) } < 0 {
+            fail_child(status_wr, CHILD_STAGE_CHDIR, sys::last_errno());
         }
         if !self.motd.is_empty() {
             sys::write_best_effort(FD_STDOUT, &self.motd);

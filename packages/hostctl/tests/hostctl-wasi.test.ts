@@ -51,6 +51,7 @@ const PIPE_WRITE_RIGHTS = (1n << 6n) | (1n << 21n) | (1n << 27n)
 const STREAM_CHUNK_BYTES = 4096
 const STREAM_CHUNK_COUNT = 64
 const TOTAL_STREAM_BYTES = STREAM_CHUNK_BYTES * STREAM_CHUNK_COUNT
+const STDOUT_PIPE_CAPACITY_BYTES = 65_536
 
 interface ReceivedHostRequest {
   readonly cmd: string
@@ -305,6 +306,7 @@ async function spawnHostctlWithStdoutPipe(
 ): Promise<{
   readonly exit: Promise<ProcessExit>
   readonly signal: (sig: (typeof Signal)[keyof typeof Signal]) => Promise<void>
+  readonly waitForStdoutPipeFull: (timeoutMs?: number) => Promise<number>
   readonly drainStdoutBytes: () => number
   readonly dispose: () => Promise<void>
 }> {
@@ -326,6 +328,7 @@ async function spawnHostctlWithStdoutPipe(
     transport,
     registry: workerProcessPipeRegistry(transport),
     notice: (handle) => ownerAttachmentPort(service.processOwner(transport.pid)).postPipe(handle),
+    pipe: { capacity: STDOUT_PIPE_CAPACITY_BYTES },
   })
   const [stdoutReader, stdoutWriter] = pipes.createPipe()
   if (options.closeReaderBeforeStart) stdoutReader.close?.()
@@ -392,6 +395,20 @@ async function spawnHostctlWithStdoutPipe(
   return {
     exit,
     signal: (sig) => service.kill(child, sig),
+    waitForStdoutPipeFull: async (timeoutMs = 10_000) => {
+      const deadline = Date.now() + timeoutMs
+      for (;;) {
+        const state = stdoutReader.readiness()
+        const buffered = state.nbytes ?? 0
+        if (buffered >= STDOUT_PIPE_CAPACITY_BYTES) return buffered
+        if (Date.now() > deadline) {
+          throw new Error(
+            `Timed out waiting for stdout pipe to fill (${buffered}/${STDOUT_PIPE_CAPACITY_BYTES} bytes)`,
+          )
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+    },
     drainStdoutBytes: () => {
       let total = 0
       const buf = new Uint8Array(16 * 1024)
@@ -458,8 +475,9 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
     })
     try {
       await started
-      // Let hostctl fill the paused stdout pipe buffer and block on write/poll.
-      await new Promise((resolve) => setTimeout(resolve, 150))
+      // Wait deterministically until the paused stdout pipe reaches full capacity / backpressure.
+      const bufferedBeforeInterrupt = await proc.waitForStdoutPipeFull()
+      expect(bufferedBeforeInterrupt).toBeGreaterThan(0)
       await proc.signal(Signal.SIGINT)
       const exit = await proc.exit
       expect(exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 130 })
