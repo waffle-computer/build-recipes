@@ -210,67 +210,86 @@ function testMesaAtomicCacheRaceAndPinChange(): void {
 
 const CONCURRENT_CHILD_TIMEOUT_MS = 10_000
 const CONCURRENT_POLL_MS = 10
-const CONCURRENT_LOCK_HOLD_MS = 50
 const WAIT_WORD_INDEX = 0
 const WAIT_WORD_EXPECTED = 0
 
+function waitForFlagFile(flagPath: string): void {
+  const waitWord = new Int32Array(new SharedArrayBuffer(4))
+  const deadline = Date.now() + CONCURRENT_CHILD_TIMEOUT_MS
+  while (!existsSync(flagPath) && Date.now() < deadline) {
+    Atomics.wait(waitWord, WAIT_WORD_INDEX, WAIT_WORD_EXPECTED, CONCURRENT_POLL_MS)
+  }
+  assert.ok(existsSync(flagPath), `Timed out waiting for ${flagPath}`)
+}
+
+function spawnConcurrentCachePublisher(
+  cacheDir: string,
+  pins: ReturnType<typeof getMesaSourcePins>,
+  contendedFlag: string,
+): ReturnType<typeof Bun.spawn> {
+  const commonModulePath = join(import.meta.dir, "../scripts/common.ts")
+  const childScript = [
+    `import { existsSync, writeFileSync } from "node:fs";`,
+    `import { join } from "node:path";`,
+    `import { ensureAtomicPinnedSourceCache } from ${JSON.stringify(commonModulePath)};`,
+    `const dir = ensureAtomicPinnedSourceCache({`,
+    `  cacheDir: ${JSON.stringify(cacheDir)},`,
+    `  prefix: "mesa-wink",`,
+    `  pins: ${JSON.stringify(pins)},`,
+    `  populate: (stageDir) => writeFileSync(join(stageDir, "from-loser.txt"), "loser"),`,
+    `  onLockContention: () => {`,
+    `    if (!existsSync(${JSON.stringify(contendedFlag)})) writeFileSync(${JSON.stringify(contendedFlag)}, "contended");`,
+    `  },`,
+    `});`,
+    `process.stdout.write(dir);`,
+  ].join("\n")
+  return Bun.spawn([process.execPath, "-e", childScript], {
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+}
+
+async function cleanupSpawnedChild(
+  childProc: ReturnType<typeof Bun.spawn> | undefined,
+  exited: boolean,
+): Promise<void> {
+  if (!childProc || exited) return
+  childProc.kill()
+  await childProc.exited
+}
+
 async function testConcurrentStaleCacheRepairPreservesWinner(): Promise<void> {
   const root = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "wink-stale-race-"))
+  let childProc: ReturnType<typeof Bun.spawn> | undefined
+  let childExited = false
   try {
     const pins = getMesaSourcePins({
       repository: sourcesLock.upstreams.mesaWink.repository,
       revision: sourcesLock.upstreams.mesaWink.revision,
     })
     const resolved = resolvePinnedSourceCache(root, "mesa-wink", pins)
+    const contendedFlag = join(root, "child-contended.flag")
 
     /* Start from a corrupt/unstamped target directory. */
     mkdirSync(resolved.dir, { recursive: true })
     writeFileSync(join(resolved.dir, "corrupt.txt"), "incomplete")
 
-    const commonModulePath = join(import.meta.dir, "../scripts/common.ts")
-    const childReadyFile = join(root, "child-populated.flag")
-    const childScript = [
-      `import { writeFileSync } from "node:fs";`,
-      `import { join } from "node:path";`,
-      `import { ensureAtomicPinnedSourceCache } from ${JSON.stringify(commonModulePath)};`,
-      `const dir = ensureAtomicPinnedSourceCache({`,
-      `  cacheDir: ${JSON.stringify(root)},`,
-      `  prefix: "mesa-wink",`,
-      `  pins: ${JSON.stringify(pins)},`,
-      `  populate: (stageDir) => {`,
-      `    writeFileSync(join(stageDir, "from-loser.txt"), "loser");`,
-      `    writeFileSync(${JSON.stringify(childReadyFile)}, "ready");`,
-      `  },`,
-      `});`,
-      `process.stdout.write(dir);`,
-    ].join("\n")
-
-    let childProc: ReturnType<typeof Bun.spawn> | undefined
-    const waitWord = new Int32Array(new SharedArrayBuffer(4))
-
-    /* Publisher A holds the lock, quarantines corrupt targetDir, then pauses while
-       Publisher B populates and reaches acquireDirLock before A's final rename. */
+    /* Publisher A holds the lock, quarantines corrupt targetDir, then waits deterministically
+       until Publisher B observes lock contention before A completes its final rename. */
     const resultA = ensureAtomicPinnedSourceCache({
       cacheDir: root,
       prefix: "mesa-wink",
       pins,
       populate: (stageA) => writeFileSync(join(stageA, "from-winner.txt"), "winner"),
       onAfterQuarantine: () => {
-        childProc = Bun.spawn([process.execPath, "-e", childScript], {
-          stdout: "pipe",
-          stderr: "pipe",
-        })
-        const deadline = Date.now() + CONCURRENT_CHILD_TIMEOUT_MS
-        while (!existsSync(childReadyFile) && Date.now() < deadline) {
-          Atomics.wait(waitWord, WAIT_WORD_INDEX, WAIT_WORD_EXPECTED, CONCURRENT_POLL_MS)
-        }
-        assert.ok(existsSync(childReadyFile), "Concurrent publisher B did not finish populate")
-        Atomics.wait(waitWord, WAIT_WORD_INDEX, WAIT_WORD_EXPECTED, CONCURRENT_LOCK_HOLD_MS)
+        childProc = spawnConcurrentCachePublisher(root, pins, contendedFlag)
+        waitForFlagFile(contendedFlag)
       },
     })
 
     assert.ok(childProc, "Concurrent publisher B was not spawned")
     const exitCodeB = await childProc.exited
+    childExited = true
     const stdoutB = await new Response(childProc.stdout as ReadableStream<Uint8Array>).text()
     const stderrB = await new Response(childProc.stderr as ReadableStream<Uint8Array>).text()
     assert.equal(exitCodeB, 0, `Concurrent publisher B failed: ${stderrB}`)
@@ -281,6 +300,7 @@ async function testConcurrentStaleCacheRepairPreservesWinner(): Promise<void> {
     assert.equal(existsSync(join(resolved.dir, "corrupt.txt")), false)
     assert.deepEqual(listHiddenEntries(root), [])
   } finally {
+    await cleanupSpawnedChild(childProc, childExited)
     rmSync(root, { recursive: true, force: true })
   }
 }

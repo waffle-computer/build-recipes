@@ -141,6 +141,7 @@ export interface PinnedSourceCacheOptions {
   readonly pins: readonly SourcePinEntry[]
   readonly populate: (stageDir: string) => void
   readonly onAfterQuarantine?: () => void
+  readonly onLockContention?: () => void
 }
 
 function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly SourcePinEntry[] {
@@ -243,12 +244,13 @@ function tryAcquireDirLock(lockDir: string): boolean {
   }
 }
 
-function acquireDirLock(lockDir: string): () => void {
+function acquireDirLock(lockDir: string, onLockContention?: () => void): () => void {
   const deadline = Date.now() + CACHE_LOCK_MAX_WAIT_MS
   for (;;) {
     if (tryAcquireDirLock(lockDir)) {
       return () => rmSync(lockDir, { recursive: true, force: true })
     }
+    onLockContention?.()
     if (Date.now() >= deadline) {
       throw new Error(`Timed out waiting for source cache lock ${lockDir}`)
     }
@@ -264,10 +266,11 @@ function publishStagedSourceDir(
   targetDir: string,
   pins: readonly SourcePinEntry[],
   onAfterQuarantine?: () => void,
+  onLockContention?: () => void,
 ): void {
   /* Serialize all publication renames per key so concurrent publishers never collide or evict. */
   const lockDir = join(cacheDir, `.${prefix}-${key.slice(0, 12)}.lock`)
-  const releaseLock = acquireDirLock(lockDir)
+  const releaseLock = acquireDirLock(lockDir, onLockContention)
   try {
     if (isPinnedSourceCacheValid(targetDir, pins)) {
       rmSync(stageDir, { recursive: true, force: true })
@@ -319,6 +322,7 @@ export function ensureAtomicPinnedSourceCache(options: PinnedSourceCacheOptions)
       dir,
       pins,
       options.onAfterQuarantine,
+      options.onLockContention,
     )
   } catch (error) {
     rmSync(stageDir, { recursive: true, force: true })
