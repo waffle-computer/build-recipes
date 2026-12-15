@@ -23,8 +23,16 @@ typedef enum WinkWaffleSwapResult {
     WINK_WAFFLE_SWAP_OK = 0,
     WINK_WAFFLE_SWAP_TIMEOUT = 1,
     WINK_WAFFLE_SWAP_NO_CANVAS = 2,
-    WINK_WAFFLE_SWAP_DEVICE_LOST = 3
+    WINK_WAFFLE_SWAP_DEVICE_LOST = 3,
+    WINK_WAFFLE_SWAP_NEEDS_REBIND = 4
 } WinkWaffleSwapResult;
+
+typedef enum WinkWaffleSurfaceHealth {
+    WINK_WAFFLE_SURFACE_HEALTHY = 0,
+    WINK_WAFFLE_SURFACE_NEEDS_REBIND = 1,
+    WINK_WAFFLE_SURFACE_FATAL = 2,
+    WINK_WAFFLE_SURFACE_DEVICE_LOST = 3
+} WinkWaffleSurfaceHealth;
 
 /* Passed via wink_surface_attribs.native_layer on Waffle (__wasi__).
  * Copied by wink_surface_create so stack-allocated descriptors are safe. */
@@ -42,6 +50,7 @@ void wink_waffle_release_device(void);
 void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc);
 void *wink_waffle_create_wayland_surface(void *wl_display, void *wl_surface);
 void *wink_waffle_create_direct_surface(uint32_t surface_id);
+WinkWaffleSurfaceHealth wink_waffle_surface_health(void *surface);
 bool wink_waffle_configure_surface(
     void *device,
     void *surface,

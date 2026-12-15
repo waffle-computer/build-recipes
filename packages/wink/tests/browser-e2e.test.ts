@@ -10,7 +10,7 @@ import {
   buildWinkLifecycleTestWasm,
   type BuiltWinkDemos,
 } from "../scripts/build-demos.ts"
-import type { WinkE2eOutput } from "./browser-e2e-page.ts"
+import type { FatalRevokeCaseOutput, WinkE2eOutput } from "./browser-e2e-page.ts"
 import { assertSmokePassesAndFeatureChange } from "./smoke-report.ts"
 
 const SOFTWARE_WEBGPU_ARGS = [
@@ -55,6 +55,11 @@ const THREADED_TEX_R = 200
 const THREADED_TEX_G = 160
 const THREADED_MAX_PEAK_PAGES = 3072
 const THREADED_TEX_B = 240
+const LIFECYCLE_INITIAL_BIND_ATTEMPTS = 1
+const LIFECYCLE_SWAP_REBIND_ATTEMPTS = 4
+const LIFECYCLE_SAME_SIZE_REVOKED_ATTEMPTS = 5
+const LIFECYCLE_FRAME3_GREEN: readonly [number, number, number, number] = [38, 235, 64, 255]
+const LIFECYCLE_FRAME4_MAGENTA: readonly [number, number, number, number] = [230, 51, 230, 255]
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
@@ -174,12 +179,16 @@ function assertLifecyclePassed(
   )
   assert.ok(
     lifecycle.stdout.includes(
-      "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1 replacement_swap=1 same_size_retry=1",
+      "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1 replacement_swap=1 same_size_retry=1 swap_rebind=1 same_size_revoked_rebind=1 webgpu_errors=0",
     ),
     `Unexpected lifecycle guest output:\n${lifecycle.stdout}\n${lifecycle.stderr}`,
   )
   assert.deepEqual(lifecycle.frame1Size, { width: 128, height: 128 })
   assert.deepEqual(lifecycle.frame2Size, { width: 192, height: 160 })
+  assert.deepEqual(lifecycle.frame3Size, { width: 192, height: 160 })
+  assert.deepEqual(lifecycle.frame4Size, { width: 192, height: 160 })
+  assert.equal(lifecycle.bindAttemptsAfterFrame3, LIFECYCLE_SWAP_REBIND_ATTEMPTS)
+  assert.equal(lifecycle.bindAttemptsAfterFrame4, LIFECYCLE_SAME_SIZE_REVOKED_ATTEMPTS)
   assert.ok(
     lifecycle.frame1LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
     `Expected lit pixels on replacement-device frame 1, got ${lifecycle.frame1LitPixels}`,
@@ -187,6 +196,49 @@ function assertLifecyclePassed(
   assert.ok(
     lifecycle.frame2LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
     `Expected lit pixels on same-size retry frame 2, got ${lifecycle.frame2LitPixels}`,
+  )
+  assert.ok(
+    lifecycle.frame3LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected lit pixels on swap-rebind frame 3, got ${lifecycle.frame3LitPixels}`,
+  )
+  assert.ok(
+    lifecycle.frame4LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected lit pixels on same-size revoked resize frame 4, got ${lifecycle.frame4LitPixels}`,
+  )
+  assertPixelNear(
+    lifecycle.frame3CenterPixel,
+    LIFECYCLE_FRAME3_GREEN,
+    "Lifecycle Frame 3 (swap rebind after Reason.Resized)",
+  )
+  assertPixelNear(
+    lifecycle.frame4CenterPixel,
+    LIFECYCLE_FRAME4_MAGENTA,
+    "Lifecycle Frame 4 (same-size wink_surface_resize after Reason.Resized)",
+  )
+}
+
+function assertFatalRevokeCasePassed(label: string, out: FatalRevokeCaseOutput): void {
+  assert.equal(
+    out.exitCode,
+    0,
+    `${label} failed (exit ${out.exitCode}):\nstdout: ${out.stdout}\nstderr: ${out.stderr}`,
+  )
+  assert.ok(
+    out.stdout.includes(
+      "LIFECYCLE_FATAL_REVOKE_OK same_size_no_canvas=1 diff_size_no_canvas=1 swap_no_canvas=1 webgpu_errors=0",
+    ),
+    `Unexpected ${label} output:\n${out.stdout}\n${out.stderr}`,
+  )
+  assert.deepEqual(out.frame1Size, { width: 128, height: 128 })
+  assert.ok(
+    out.frame1LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected lit pixels on ${label} frame 1, got ${out.frame1LitPixels}`,
+  )
+  assert.equal(out.bindAttemptsBeforeRevoke, LIFECYCLE_INITIAL_BIND_ATTEMPTS)
+  assert.equal(
+    out.bindAttemptsAfterRevoke,
+    out.bindAttemptsBeforeRevoke,
+    `${label} must not request a new Wayland surface binding during resize or swap`,
   )
 }
 
@@ -392,6 +444,8 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     }
 
     assertLifecyclePassed(result.lifecycleExt, result.lifecycle)
+    assertFatalRevokeCasePassed("Fatal revoke (GrantRevoked)", result.fatalGrantRevoked)
+    assertFatalRevokeCasePassed("Fatal revoke (SurfaceLost)", result.fatalSurfaceLost)
     assertWinkSmokeMatchesDonor(result.smoke)
     assertGearsPassed(result.gears)
     assertScenePassed(result.scene)
