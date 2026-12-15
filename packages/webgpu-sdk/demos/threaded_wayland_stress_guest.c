@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include <errno.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -188,9 +189,31 @@ int wl_display_dispatch_queue_pending(struct wl_display *d, struct wl_event_queu
     return dispatched;
 }
 
+/* Flush stub state for testing stale success vs concurrent EAGAIN retry ordering */
+static _Atomic int g_flush_mode = 0; /* 0 = ok, 1 = EAGAIN, 2 = first call parks & returns ok while second returns EAGAIN */
+static _Atomic int g_stale_flush_entered = 0;
+static _Atomic int g_stale_flush_release = 0;
+static _Atomic uint32_t g_flush_calls_after_race = 0u;
+
 int wl_display_flush(struct wl_display *d) {
     (void)d;
-    return 0;
+    int mode = atomic_load_explicit(&g_flush_mode, memory_order_acquire);
+    if (mode == 0) {
+        atomic_fetch_add_explicit(&g_flush_calls_after_race, 1u, memory_order_relaxed);
+        return 0;
+    }
+    if (mode == 1) {
+        errno = EAGAIN;
+        return -1;
+    }
+    if (atomic_exchange_explicit(&g_stale_flush_entered, 1, memory_order_acq_rel) == 0) {
+        while (atomic_load_explicit(&g_stale_flush_release, memory_order_acquire) == 0) {
+            /* Spin briefly until the overlapping Present hits EAGAIN. */
+        }
+        return 0;
+    }
+    errno = EAGAIN;
+    return -1;
 }
 
 const struct wl_interface wl_registry_interface = { "wl_registry", 1, 0, NULL, 0, NULL };
@@ -227,6 +250,54 @@ static void *poll_events_worker(void *arg) {
         atomic_fetch_add_explicit(a->poll_iters, 1u, memory_order_relaxed);
     }
     return NULL;
+}
+
+static void *poll_once_worker(void *arg) {
+    WGPUInstance inst = (WGPUInstance)arg;
+    wgpuInstanceProcessEvents(inst);
+    return NULL;
+}
+
+static void test_overlapping_stale_flush_vs_eagain(WGPUInstance inst, WGPUSurface surf) {
+    /* 1. Trigger initial EAGAIN so flush_pending becomes 1. */
+    atomic_store_explicit(&g_flush_mode, 1, memory_order_release);
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(surf, &st);
+    SCHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.texture != NULL,
+           "acquire before initial EAGAIN");
+    wgpuTextureRelease(st.texture);
+    SCHECK(wgpuSurfacePresent(surf) == WGPUStatus_Success, "present 1 with EAGAIN succeeds");
+
+    /* 2. Start Thread A polling: it claims flush_pending=0 and parks inside wl_display_flush
+          before returning 0 (stale success). */
+    atomic_store_explicit(&g_stale_flush_entered, 0, memory_order_release);
+    atomic_store_explicit(&g_stale_flush_release, 0, memory_order_release);
+    atomic_store_explicit(&g_flush_mode, 2, memory_order_release);
+    pthread_t stale_poller;
+    SCHECK(pthread_create(&stale_poller, NULL, poll_once_worker, inst) == 0, "pthread_create stale_poller");
+    while (atomic_load_explicit(&g_stale_flush_entered, memory_order_acquire) == 0) {
+        /* Wait until Thread A is paused inside wl_display_flush. */
+    }
+
+    /* 3. While Thread A is paused, main thread presents a newer frame that gets EAGAIN
+          (re-arming flush_pending=1). */
+    st = (WGPUSurfaceTexture)WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(surf, &st);
+    SCHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.texture != NULL,
+           "acquire during stale flush overlap");
+    wgpuTextureRelease(st.texture);
+    SCHECK(wgpuSurfacePresent(surf) == WGPUStatus_Success, "present 2 overlapping EAGAIN succeeds");
+
+    /* 4. Unblock Thread A so its older flush returns 0 — must NOT erase present 2's retry! */
+    atomic_store_explicit(&g_stale_flush_release, 1, memory_order_release);
+    SCHECK(pthread_join(stale_poller, NULL) == 0, "pthread_join stale_poller");
+
+    /* 5. Switch stub to ok and call ProcessEvents WITHOUT another Present: retry MUST flush! */
+    atomic_store_explicit(&g_flush_calls_after_race, 0u, memory_order_release);
+    atomic_store_explicit(&g_flush_mode, 0, memory_order_release);
+    wgpuInstanceProcessEvents(inst);
+    SCHECK(atomic_load_explicit(&g_flush_calls_after_race, memory_order_acquire) >= 1u,
+           "newer EAGAIN retry MUST NOT be erased by stale successful flush");
 }
 
 int main(void) {
@@ -298,6 +369,9 @@ int main(void) {
     atomic_store_explicit(&stop, 1, memory_order_release);
     SCHECK(pthread_join(poller, NULL) == 0, "pthread_join poller");
 
+    test_overlapping_stale_flush_vs_eagain(inst, surf);
+    wgpuInstanceProcessEvents(inst);
+
     wgpuSurfaceRelease(surf);
     wgpuDeviceRelease(dout.device);
     wgpuAdapterRelease(ao.adapter);
@@ -307,8 +381,9 @@ int main(void) {
     uint32_t destroyed = atomic_load_explicit(&g_total_destroyed, memory_order_acquire);
     uint32_t doubles = atomic_load_explicit(&g_double_destroys, memory_order_acquire);
     uint32_t polls = atomic_load_explicit(&poll_iters, memory_order_acquire);
-    SCHECK(redeemed == WL_STRESS_FRAMES, "exact 200 frames redeemed");
-    SCHECK(destroyed == WL_STRESS_FRAMES, "exact 200 wl_buffers destroyed with zero leaks");
+    const uint32_t expected_frames = WL_STRESS_FRAMES + 2u;
+    SCHECK(redeemed == expected_frames, "exact 202 frames redeemed");
+    SCHECK(destroyed == expected_frames, "exact 202 wl_buffers destroyed with zero leaks");
     SCHECK(doubles == 0u, "zero double-destroys under concurrent poll + present");
     SCHECK(polls > 0u, "concurrent poller ran ProcessEvents");
 

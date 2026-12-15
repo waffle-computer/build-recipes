@@ -623,20 +623,25 @@ static void async_pipe_fail_head_if_open(WaffleWgpuConnection *conn) {
     );
 }
 
+static void async_pipe_step_barrier_or_slot_locked(WaffleWgpuConnection *conn) {
+    if (conn->sync_pipeline_create_pending) {
+        if (async_pipe_drain_sync_barrier_locked(conn) != 0) {
+            async_pipe_fail_head_if_open(conn);
+        }
+        return;
+    }
+    if (waffle_wgpu_wire_wait_slot_available(conn) != 0) {
+        async_pipe_fail_head_if_open(conn);
+    }
+}
+
 void waffle_wgpu_async_pipe_pump(WaffleWgpuConnection *conn) {
     if (conn == NULL || conn->closed || conn->in_batch_dispatch || conn->async_pipe_pumping) return;
     conn->async_pipe_pumping = 1u;
     while (conn->async_pipe_inflight == NULL && conn->async_pipe_head != NULL && !conn->closed) {
-        if (conn->sync_pipeline_create_pending) {
-            if (async_pipe_drain_sync_barrier_locked(conn) != 0) {
-                async_pipe_fail_head_if_open(conn);
-            }
-            continue;
-        }
-        if (conn->wire_inflight_count >= WAFFLE_WGPU_MAX_WIRE_INFLIGHT) {
-            if (waffle_wgpu_wire_wait_slot_available(conn) != 0) {
-                async_pipe_fail_head_if_open(conn);
-            }
+        if (conn->sync_pipeline_create_pending ||
+            conn->wire_inflight_count >= WAFFLE_WGPU_MAX_WIRE_INFLIGHT) {
+            async_pipe_step_barrier_or_slot_locked(conn);
             continue;
         }
         WaffleWgpuPendingAsyncPipeline *op = pop_async_pipe_head(conn);

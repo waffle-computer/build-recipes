@@ -93,6 +93,8 @@ interface WindowSlot {
   xdgToplevelId: number
   gpuSurfaceId: number
   activeBinding: DisplayGpuBinding | null
+  activeClient: DisplayGpuClient | null
+  closeSent: boolean
   pendingBufferId: number
   heldBuffer: RedeemedBuffer | null
   holdCommits: boolean
@@ -115,6 +117,8 @@ function createWindowSlot(index: number, displaySurface: DisplaySurface): Window
     xdgToplevelId: 0,
     gpuSurfaceId: 0,
     activeBinding: null,
+    activeClient: null,
+    closeSent: false,
     pendingBufferId: 0,
     heldBuffer: null,
     holdCommits: false,
@@ -248,7 +252,6 @@ export function startMiniWaylandCompositor(
   let assignedWindows = 0
   let nextSerial = 1
   let nextResizeGen = 1
-  let closeRequested = false
   let closing = false
   let fatalError: unknown = null
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
@@ -267,12 +270,15 @@ export function startMiniWaylandCompositor(
 
   const disposeSlotBinding = (slot: WindowSlot, allowTeardownRevoke: boolean): Promise<void> => {
     const old = slot.activeBinding
+    const client = slot.activeClient
     if (!old) return Promise.resolve()
     slot.activeBinding = null
+    slot.activeClient = null
     const task = old
       .dispose()
       .catch((error: unknown) => {
-        if (allowTeardownRevoke && isTeardownBindingError(error)) return
+        const confirmedRevoked = Boolean(client?.signal.aborted)
+        if (allowTeardownRevoke && confirmedRevoked && isTeardownBindingError(error)) return
         throw error
       })
       .finally(() => {
@@ -280,6 +286,15 @@ export function startMiniWaylandCompositor(
       })
     pendingDisposals.add(task)
     return task
+  }
+
+  const isExpectedDisconnect = (): boolean => {
+    let anyCloseSent = false
+    for (const slot of windows) {
+      if (slot.closeSent) anyCloseSent = true
+      if (slot.gpuSurfaceId !== 0 && !slot.closeSent) return false
+    }
+    return anyCloseSent
   }
 
   const getWindow = (winIndex: number): WindowSlot => {
@@ -387,6 +402,7 @@ export function startMiniWaylandCompositor(
     const gpuClient = await waitGpuClient()
     const binding = await gpuClient.bind(slot.displaySurface, nextResizeGen++)
     slot.activeBinding = binding
+    slot.activeClient = gpuClient
     sendBytes(
       encodeMessage(
         newId,
@@ -593,7 +609,7 @@ export function startMiniWaylandCompositor(
         capacity: 0,
       })
       if (closing) break
-      if (reply.errno === WASI_ECONNRESET && closeRequested) break
+      if (reply.errno === WASI_ECONNRESET && isExpectedDisconnect()) break
       if (reply.errno !== 0) {
         throw new Error(`Wayland socket receive failed with errno ${reply.errno}`)
       }
@@ -646,8 +662,18 @@ export function startMiniWaylandCompositor(
     sendClose(winIndex = 0): void {
       const slot = getWindow(winIndex)
       if (slot.xdgToplevelId === 0) return
-      closeRequested = true
-      sendBytes(encodeMessage(slot.xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0)))
+      const client = activeClient
+      if (client < 0) return
+      const bytes = encodeMessage(
+        slot.xdgToplevelId,
+        WL.XDG_TOPLEVEL_EVENT_CLOSE,
+        new Uint8Array(0),
+      )
+      sendChain = sendChain.then(async () => {
+        if (activeClient !== client) return
+        const reply = await rpc({ op: "send", client, data: bytes })
+        if (reply.errno === 0) slot.closeSent = true
+      })
     },
     waitForFrame(frameNumber: number, winIndex = 0): Promise<FrameSize> {
       const slot = getWindow(winIndex)

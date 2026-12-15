@@ -669,6 +669,56 @@ static void test_saturated_fifo_backpressure(void) {
     wgpuInstanceRelease(inst);
 }
 
+/* ------------------------------------------------------------------------- */
+/* Test 6: Saturated RequestDevice parked in wire_alloc_token vs instance drop */
+/* ------------------------------------------------------------------------- */
+typedef struct DevReqParkArgs {
+    WGPUAdapter adapter;
+    WGPURequestDeviceCallbackInfo cb;
+    WGPUFuture out_future;
+} DevReqParkArgs;
+
+static void *request_device_park_thread(void *arg) {
+    DevReqParkArgs *a = (DevReqParkArgs *)arg;
+    a->out_future = wgpuAdapterRequestDevice(a->adapter, NULL, a->cb);
+    return NULL;
+}
+
+static void test_saturated_request_device_vs_instance_drop(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    WorkOut wouts[64];
+    WGPUFuture wfuts[64];
+    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+
+    DeviceOut d_parked = { 0, WGPURequestDeviceStatus_Success, NULL };
+    WGPURequestDeviceCallbackInfo dcb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    dcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    dcb.callback = on_device;
+    dcb.userdata1 = &d_parked;
+
+    uint32_t target_park = test_sync_parked_completions_total() + 1u;
+    DevReqParkArgs args = { adapter, dcb, { 0u } };
+    pthread_t t;
+    TCHECK(pthread_create(&t, NULL, request_device_park_thread, &args) == 0, "pthread_create parked req_dev");
+    (void)test_sync_wait_parked_completions(target_park);
+
+    /* Release instance on main thread while Thread A is parked in wire_alloc_token;
+       then release dev/queue and flush held batch so Thread A exits its read slice cleanly. */
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuInstanceRelease(inst);
+    TCHECK(pthread_join(t, NULL) == 0, "pthread_join parked req_dev");
+
+    TCHECK(d_parked.called == 1 && d_parked.status == WGPURequestDeviceStatus_CallbackCancelled
+           && d_parked.device == NULL,
+           "parked RequestDevice must cancel exactly once with NULL device on instance drop");
+    wgpuAdapterRelease(adapter);
+}
+
 int main(void) {
     test_waitany_unblocked_by_other_thread();
     printf("THREADED_WAITANY_UNBLOCK_OK\n");
@@ -684,6 +734,10 @@ int main(void) {
 
     test_saturated_fifo_backpressure();
     printf("THREADED_FIFO_BACKPRESSURE_OK\n");
+    fflush(stdout);
+
+    test_saturated_request_device_vs_instance_drop();
+    printf("THREADED_SATURATED_REQ_DEV_DROP_OK\n");
     fflush(stdout);
 
     printf("PASS threaded-conformance\n");

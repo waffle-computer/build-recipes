@@ -54,21 +54,21 @@ typedef struct RegistryProbe {
 
 static int try_flush_nonblocking(WaffleWgpuWaylandSurface *ws) {
     if (ws == NULL || ws->display == NULL) return -1;
+    /* Claim pending retry BEFORE calling wl_display_flush so a concurrent EAGAIN
+       from another thread's newer commit cannot be erased by an older flush succeeding. */
+    waffle_wl_mutex_lock(&ws->mu);
+    ws->flush_pending = 0u;
+    waffle_wl_mutex_unlock(&ws->mu);
     errno = 0;
     int rc = wl_display_flush(ws->display);
     int saved_errno = errno;
+    if (rc >= 0) return 0;
     waffle_wl_mutex_lock(&ws->mu);
-    if (rc >= 0) {
-        ws->flush_pending = 0u;
-        waffle_wl_mutex_unlock(&ws->mu);
-        return 0;
-    }
     if (saved_errno == EAGAIN) {
         ws->flush_pending = 1u;
         waffle_wl_mutex_unlock(&ws->mu);
         return 1;
     }
-    ws->flush_pending = 0u;
     ws->fatal_error = 1u;
     waffle_wl_mutex_unlock(&ws->mu);
     return -1;

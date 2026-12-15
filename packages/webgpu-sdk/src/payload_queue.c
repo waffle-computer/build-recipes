@@ -181,22 +181,31 @@ static void fail_payload_head_if_open(WaffleWgpuConnection *conn) {
     if (op != NULL) fail_unpublished_op(conn, op);
 }
 
+static void drop_canceled_payload_head(WaffleWgpuConnection *conn) {
+    WaffleWgpuPayloadOp *canceled = pop_payload_head(conn);
+    if (canceled == NULL) return;
+    if (canceled->target_obj != NULL) {
+        waffle_wgpu_obj_release_internal_locked(canceled->target_obj);
+    }
+    free(canceled);
+}
+
+static void wait_payload_wire_slot(WaffleWgpuConnection *conn) {
+    if (waffle_wgpu_wire_wait_slot_available(conn) != 0) {
+        fail_payload_head_if_open(conn);
+    }
+}
+
 void waffle_wgpu_payload_pump(WaffleWgpuConnection *conn) {
     if (conn == NULL || conn->closed || conn->in_batch_dispatch || conn->payload_pumping) return;
     conn->payload_pumping = 1u;
     while (conn->payload_inflight == NULL && conn->payload_head != NULL && !conn->closed) {
         if (is_map_op_canceled(conn->payload_head)) {
-            WaffleWgpuPayloadOp *canceled = pop_payload_head(conn);
-            if (canceled->target_obj != NULL) {
-                waffle_wgpu_obj_release_internal_locked(canceled->target_obj);
-            }
-            free(canceled);
+            drop_canceled_payload_head(conn);
             continue;
         }
         if (conn->wire_inflight_count >= WAFFLE_WGPU_MAX_WIRE_INFLIGHT) {
-            if (waffle_wgpu_wire_wait_slot_available(conn) != 0) {
-                fail_payload_head_if_open(conn);
-            }
+            wait_payload_wire_slot(conn);
             continue;
         }
         WaffleWgpuPayloadOp *op = pop_payload_head(conn);
@@ -370,13 +379,17 @@ static void retire_payload_op_target(
     WaffleWgpuPayloadOp *op,
     int is_inflight
 ) {
-    if (op->target_obj == NULL) return;
-    if (op->kind == WAFFLE_PAYLOAD_OP_MAP_SLICE) {
-        struct WGPUBufferImpl *buf = (struct WGPUBufferImpl *)op->target_obj;
-        waffle_wgpu_buffer_cancel_retired_map(conn, buf, op->map_generation, is_inflight);
-    }
     WaffleWgpuObjectHeader *target = op->target_obj;
+    if (target == NULL) return;
+    WaffleWgpuPayloadOpKind kind = op->kind;
+    uint64_t map_gen = op->map_generation;
     op->target_obj = NULL;
+    /* Cancel map may flush OP_BUFFER_UNMAP, which on append failure aborts and frees `op`.
+       Never touch `op` after clearing its target pointer above. */
+    if (kind == WAFFLE_PAYLOAD_OP_MAP_SLICE) {
+        struct WGPUBufferImpl *buf = (struct WGPUBufferImpl *)target;
+        waffle_wgpu_buffer_cancel_retired_map(conn, buf, map_gen, is_inflight);
+    }
     waffle_wgpu_obj_release_internal_locked(target);
 }
 

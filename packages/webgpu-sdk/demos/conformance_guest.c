@@ -2345,6 +2345,38 @@ static void test_instance_drop_map_unwind(void) {
     wgpuAdapterRelease(adapter);
 }
 
+/* Scenario 26: Failed OP_BUFFER_UNMAP append during instance-drop retirement must not UAF/double-free */
+static void test_instance_drop_map_unmap_fail(void) {
+    WGPUInstance inst = NULL;
+    WGPUAdapter adapter = NULL;
+    WGPUDevice dev = NULL;
+    WGPUQueue q = NULL;
+    setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
+
+    WGPUBuffer buf_inflight = create_buf(dev, 64u, WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst, WGPU_FALSE);
+    wgpuBufferSetLabel(buf_inflight, (WGPUStringView){ "CANCEL_BEFORE_COMPLETE", WGPU_STRLEN });
+
+    MapRes m_inflight = { 0, WGPUMapAsyncStatus_Success };
+    WGPUBufferMapCallbackInfo mcb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    mcb.callback = on_map;
+    mcb.userdata1 = &m_inflight;
+    (void)wgpuBufferMapAsync(buf_inflight, WGPUMapMode_Read, 0u, 64u, mcb);
+    CHECK(wgpuBufferGetMapState(buf_inflight) == WGPUBufferMapState_Pending, "inflight map pending before drop");
+
+    /* Mock injects -EPIPE on buffer.unmap flush inside retire_payload_op_target. */
+    wgpuInstanceRelease(inst);
+    CHECK(m_inflight.called == 1 && m_inflight.status == WGPUMapAsyncStatus_CallbackCancelled,
+          "in-flight map cancelled cleanly once despite unmap append failure");
+    CHECK(wgpuBufferGetMapState(buf_inflight) == WGPUBufferMapState_Unmapped,
+          "retained buffer unwound to Unmapped despite unmap append failure");
+
+    wgpuBufferRelease(buf_inflight);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+}
+
 /* Scenario 25: Sync Create*Pipeline lowering exception must NOT fail following valid Async create */
 static void test_sync_async_pipeline_isolation(void) {
     WGPUInstance inst = NULL;
@@ -2475,6 +2507,8 @@ int main(int argc, char **argv) {
         test_instance_drop_retired();
     } else if (strcmp(name, "instance-drop-map-unwind") == 0) {
         test_instance_drop_map_unwind();
+    } else if (strcmp(name, "instance-drop-map-unmap-fail") == 0) {
+        test_instance_drop_map_unmap_fail();
     } else if (strcmp(name, "sync-async-pipeline-isolation") == 0) {
         test_sync_async_pipeline_isolation();
     } else {

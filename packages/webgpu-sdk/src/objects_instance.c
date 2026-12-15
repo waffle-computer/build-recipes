@@ -292,6 +292,12 @@ WGPUFuture wgpuInstanceRequestAdapter(
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
     struct WGPUAdapterImpl *adapter = (h.id != 0u) ? (struct WGPUAdapterImpl *)calloc(1u, sizeof(*adapter)) : NULL;
     uint32_t token = (adapter != NULL) ? waffle_wgpu_wire_alloc_token(conn) : 0u;
+    if (conn->instance_retired) {
+        free(adapter);
+        if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
     if (adapter == NULL || token == 0u) {
         free(adapter);
         if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
@@ -507,6 +513,12 @@ WGPUFuture wgpuAdapterRequestDevice(
     WaffleGpuHandle h = waffle_wgpu_handle_alloc(conn);
     struct WGPUDeviceImpl *dev = (h.id != 0u) ? (struct WGPUDeviceImpl *)calloc(1u, sizeof(*dev)) : NULL;
     uint32_t token = (dev != NULL) ? waffle_wgpu_wire_alloc_token(conn) : 0u;
+    if (conn->instance_retired) {
+        free(dev);
+        if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
     if (dev == NULL || token == 0u) {
         free(dev);
         if (h.id != 0u) waffle_wgpu_handle_reclaim_unpublished(conn, h);
@@ -714,6 +726,10 @@ WGPUFuture wgpuDevicePopErrorScope(WGPUDevice device, WGPUPopErrorScopeCallbackI
     }
 
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
+    if (conn->instance_retired) {
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
     if (token == 0u) {
         WaffleWgpuFutureResult res;
         memset(&res, 0, sizeof(res));
@@ -827,6 +843,10 @@ WGPUFuture wgpuQueueOnSubmittedWorkDone(WGPUQueue queue, WGPUQueueWorkDoneCallba
     }
 
     uint32_t token = waffle_wgpu_wire_alloc_token(conn);
+    if (conn->instance_retired) {
+        waffle_wgpu_conn_unlock_and_dispatch(conn);
+        return out;
+    }
     if (token == 0u) {
         WaffleWgpuFutureResult res;
         memset(&res, 0, sizeof(res));

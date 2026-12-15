@@ -110,6 +110,7 @@ export interface MockGpuStats {
   payloadCalls: number
   zeroPayloadHandleCalls: number
   mapAsyncCalls: number
+  requestDeviceCalls: number
   unmapWritesCalls: number
   unmapWritesByDevice: Map<string, number>
   writeBufferCalls: number
@@ -159,6 +160,7 @@ export class MockGpuService {
     payloadCalls: 0,
     zeroPayloadHandleCalls: 0,
     mapAsyncCalls: 0,
+    requestDeviceCalls: 0,
     unmapWritesCalls: 0,
     unmapWritesByDevice: new Map(),
     writeBufferCalls: 0,
@@ -532,6 +534,7 @@ export class MockGpuService {
       return true
     }
     if (name === "adapter.request_device") {
+      this.stats.requestDeviceCalls += 1
       const hasDesc = cursor.u32() === 1
       let label = ""
       if (hasDesc) {

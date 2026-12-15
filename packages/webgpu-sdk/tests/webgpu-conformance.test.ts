@@ -496,8 +496,18 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           mock.stats.maxConcurrentPayloads <= 1,
           `Expected <= 1 concurrent payload under saturated backpressure, saw ${mock.stats.maxConcurrentPayloads}`,
         )
-        assert.equal(mock.stats.openCount, 4)
-        assert.equal(mock.stats.closeCount, 4)
+        assert.equal(mock.stats.openCount, 5)
+        assert.equal(mock.stats.closeCount, 5)
+        assert.equal(
+          mock.stats.requestDeviceCalls,
+          7,
+          "parked RequestDevice cancelled by instance drop must NOT publish adapter.request_device",
+        )
+        assert.equal(
+          countReleasedKind(mock, ["device"]),
+          7,
+          "all 7 published devices released with zero stranded devices",
+        )
       })
 
       test("24. instance drop retires AllowSpontaneous & rejects post-drop async requests with zero stranded refs", () => {
@@ -511,10 +521,17 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         )
       })
 
-      test("25. instance drop unwinds retained buffer Pending state for both in-flight & queued maps", () => {
+      test("25. instance drop unwinds retained buffer Pending state for both in-flight & queued maps (including unmap append failure)", () => {
         const mock = runScenario("instance-drop-map-unwind")
         assert.equal(mock.stats.openCount, 1)
         assert.equal(mock.stats.closeCount, 1)
+
+        const failMock = runScenario("instance-drop-map-unmap-fail", {
+          callName: "buffer.unmap",
+          errno: WASI_ERRNO.EPIPE,
+        })
+        assert.equal(failMock.stats.openCount, 1)
+        assert.equal(failMock.stats.closeCount, 1)
       })
 
       test("26. sync Create*Pipeline lowering CALL_EXCEPTION isolated from following valid Create*PipelineAsync", () => {
@@ -607,6 +624,25 @@ function buildWaylandBindStream(): Uint8Array {
   ])
 }
 
+function buildTwoWindowBindStream(): Uint8Array {
+  return concatBytes([
+    wlMsg(1, 1, [2]),
+    wlRegistryBindMsg(2, 1, "wl_compositor", 3),
+    wlRegistryBindMsg(2, 2, "xdg_wm_base", 10),
+    wlRegistryBindMsg(2, 3, "waffle_webgpu_manager_v1", 4),
+    /* Window 0: wl_surface 5, xdg_surface 11, xdg_toplevel 12, gpu_surface 6 */
+    wlMsg(3, 0, [5]),
+    wlMsg(10, 2, [11, 5]),
+    wlMsg(11, 1, [12]),
+    wlMsg(4, 1, [6, 5]),
+    /* Window 1: wl_surface 25, xdg_surface 21, xdg_toplevel 22, gpu_surface 26 */
+    wlMsg(3, 0, [25]),
+    wlMsg(10, 2, [21, 25]),
+    wlMsg(21, 1, [22]),
+    wlMsg(4, 1, [26, 25]),
+  ])
+}
+
 function buildWaylandCommitStream(): Uint8Array {
   return concatBytes([
     wlMsg(5, 6, []),
@@ -678,10 +714,14 @@ function createFakeLocalListener(): FakeListenerHarness {
       queued.push({ errno })
       flushRecv()
     },
-    waitForSend(): Promise<void> {
-      if (sendCount > 0) return Promise.resolve()
+    waitForSend(targetCount = 1): Promise<void> {
+      if (sendCount >= targetCount) return Promise.resolve()
       return new Promise((resolve) => {
-        sendWaiter = resolve
+        const check = () => {
+          if (sendCount >= targetCount) resolve()
+          else sendWaiter = check
+        }
+        sendWaiter = check
       })
     },
   }
@@ -785,5 +825,97 @@ describe("MiniWaylandCompositor shutdown disposal & error propagation", () => {
     harness.pushRecvError(5)
     await assert.rejects(compositor.waitForFrame(1), /Wayland socket receive failed with errno 5/)
     await assert.rejects(compositor.close(), /Wayland socket receive failed with errno 5/)
+  })
+
+  test("rejects ECONNRESET when a second window is still active after closing window 0", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    let bindSeq = 50
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      [{} as DisplaySurface, {} as DisplaySurface],
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => ({
+          id: bindSeq++,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {},
+        }),
+      }),
+    )
+
+    harness.pushChunk(buildTwoWindowBindStream())
+    /* Wait until both window bound events are sent */
+    await harness.waitForSend(5)
+    compositor.sendClose(0)
+    await harness.waitForSend(6)
+    /* ECONNRESET while window 1 is still active MUST NOT be treated as benign EOF */
+    const WASI_ECONNRESET = 15
+    harness.pushRecvError(WASI_ECONNRESET)
+    await assert.rejects(
+      compositor.waitForFrame(1, 1),
+      /Wayland socket receive failed with errno 15/,
+    )
+    await assert.rejects(compositor.close(), /Wayland socket receive failed with errno 15/)
+  })
+
+  test("surfaces live-client binding disposal failure when client signal is not aborted", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => ({
+          id: 60,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {
+            throw new Error("GPU binding or frame unavailable")
+          },
+        }),
+      }),
+    )
+
+    harness.pushChunk(buildWaylandBindStream())
+    await harness.waitForSend(4)
+    /* Client signal is STILL LIVE (not aborted) -> close() MUST reject instead of suppressing! */
+    await assert.rejects(compositor.close(), /GPU binding or frame unavailable/)
+  })
+
+  test("suppresses teardown binding revocation only when client signal is already aborted", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => ({
+          id: 61,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {
+            throw new Error("GPU binding or frame unavailable")
+          },
+        }),
+      }),
+    )
+
+    harness.pushChunk(buildWaylandBindStream())
+    await harness.waitForSend(4)
+    controller.abort()
+    await compositor.close()
   })
 })
