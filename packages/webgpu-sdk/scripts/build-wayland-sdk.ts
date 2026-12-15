@@ -24,7 +24,7 @@ import lockManifest from "../sources.lock.json" with { type: "json" }
 
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
-export const runtimePackageRoot = resolve(repoRoot, "node_modules/@waffle-os/runtime")
+export const runtimePackageRoot = realpathSync(resolve(repoRoot, "node_modules/@waffle-os/runtime"))
 export const waylandSdkInputsDir = join(runtimePackageRoot, "tooling/program/wayland-sdk")
 export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")

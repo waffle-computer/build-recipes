@@ -34,6 +34,7 @@ export const SELECTION_REASONS = {
   unknownPath: "unknown-path",
   docsOnly: "docs-only",
   scopedFamilies: "scoped-families",
+  scopedWebGpuSdk: "scoped-webgpu-sdk",
 } as const
 
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
@@ -43,10 +44,11 @@ export const CI_CONCURRENCY_BUDGET = {
   ciFamilyMaxParallel: 6,
   ciGuestMaxParallel: 2,
   ciToolsJobs: 1,
+  ciWebGpuSdkJobs: 1,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
   ciPeakSlots: 9,
-  ciTotalJobsFull: 22,
+  ciTotalJobsFull: 23,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 20,
 } as const
@@ -65,6 +67,7 @@ const SHARED_ROOT_FILES = new Set([
   "waffle-sdk.lock.json",
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
+const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
@@ -86,6 +89,7 @@ export type CiPlanResult = {
   readonly has_families: boolean
   readonly has_rust_guests: boolean
   readonly has_tools: boolean
+  readonly has_webgpu_sdk: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
   readonly missing_pair_peer: MissingPairPeer
@@ -159,6 +163,7 @@ function buildPlan(
   selectedFamilies: readonly CanonicalFamily[],
   includeGuests: boolean,
   includeTools: boolean,
+  includeWebGpuSdk: boolean,
   onboardedFamilies: readonly CanonicalFamily[],
   onboardedGuestCrates: readonly GuestCrate[],
   reason: SelectionReason,
@@ -174,6 +179,7 @@ function buildPlan(
     has_families: selectedFamilies.length > 0,
     has_rust_guests: guests.length > 0,
     has_tools: includeTools,
+    has_webgpu_sdk: includeWebGpuSdk,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
     missing_pair_peer: pair.missingPeer,
@@ -191,6 +197,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       filterCanonicalFamilies(allFamilies, onboardedFamilies),
       true,
       true,
+      true,
       onboardedFamilies,
       onboardedGuestCrates,
       SELECTION_REASONS.fullEvent,
@@ -202,6 +209,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       filterCanonicalFamilies(allFamilies, onboardedFamilies),
       true,
       true,
+      true,
       onboardedFamilies,
       onboardedGuestCrates,
       SELECTION_REASONS.incompleteDiff,
@@ -209,6 +217,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
   }
 
   const matchedFamilies = new Set<CanonicalFamily>()
+  let matchedWebGpuSdk = false
   let allDocsOnly = true
 
   for (const rawPath of input.changedFiles) {
@@ -220,15 +229,21 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
         filterCanonicalFamilies(allFamilies, onboardedFamilies),
         true,
         true,
+        true,
         onboardedFamilies,
         onboardedGuestCrates,
         SELECTION_REASONS.sharedInput,
       )
     }
+    if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
+      matchedWebGpuSdk = true
+      continue
+    }
     const family = familyFromPath(filePath)
     if (family === null) {
       return buildPlan(
         filterCanonicalFamilies(allFamilies, onboardedFamilies),
+        true,
         true,
         true,
         onboardedFamilies,
@@ -244,6 +259,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       [],
       false,
       true,
+      false,
       onboardedFamilies,
       onboardedGuestCrates,
       SELECTION_REASONS.docsOnly,
@@ -252,13 +268,18 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
 
   const selectedFamilies = filterCanonicalFamilies(matchedFamilies, onboardedFamilies)
   const needsGuests = selectedFamilies.some((family) => PAIR_FAMILIES.has(family))
+  const reason =
+    selectedFamilies.length === 0 && matchedWebGpuSdk
+      ? SELECTION_REASONS.scopedWebGpuSdk
+      : SELECTION_REASONS.scopedFamilies
   return buildPlan(
     selectedFamilies,
     needsGuests,
     true,
+    matchedWebGpuSdk,
     onboardedFamilies,
     onboardedGuestCrates,
-    SELECTION_REASONS.scopedFamilies,
+    reason,
   )
 }
 
@@ -331,6 +352,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_families=${String(plan.has_families)}`,
     `has_rust_guests=${String(plan.has_rust_guests)}`,
     `has_tools=${String(plan.has_tools)}`,
+    `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,
     `missing_pair_peer=${plan.missing_pair_peer}`,

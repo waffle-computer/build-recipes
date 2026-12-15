@@ -120,6 +120,9 @@ export function runWasiWithMockGpu(
       dv.setUint32(nwrittenPtr, total, true)
       return ERRNO.SUCCESS
     },
+    poll_oneoff(): number {
+      return ERRNO.NOSYS
+    },
     proc_exit(code: number): never {
       throw new WasiExit(code)
     },
@@ -127,7 +130,7 @@ export function runWasiWithMockGpu(
 
   const instance = new WebAssembly.Instance(module, {
     wasi_snapshot_preview1: wasiImports,
-    runtime_proc: { signal: () => 0 },
+    runtime_proc: { signal: () => 0, clock_nanosleep: () => 0 },
     runtime_gpu: {
       open: gpu.open,
       append: gpu.append,

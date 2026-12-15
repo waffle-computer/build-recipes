@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
-import { afterAll, beforeAll, describe, test } from "bun:test"
+import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { chromium } from "playwright"
 import { wasiTarget } from "@waffle-os/runtime/tooling"
@@ -29,6 +30,8 @@ const ISOLATION_HEADERS = {
 } as const
 
 const STABILITY_RUNS = 3
+
+setDefaultTimeout(120_000)
 
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
@@ -78,7 +81,7 @@ beforeAll(async () => {
     extraCFlags: ["-Wno-unused-parameter"],
   })
 
-  scratchDir = mkdtempSync("/work/tmp/w1b-e2e-bundle-")
+  scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "w1b-e2e-bundle-"))
   const [appJs, fsJs, procOwnerJs, preview1Js, notificationJs, displayJs] = await Promise.all([
     bundleBrowserEntry(
       join(scratchDir, "app"),

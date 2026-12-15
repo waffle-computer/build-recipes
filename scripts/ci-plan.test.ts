@@ -35,6 +35,25 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_pair_qualify).toBe(true)
     expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
     expect(plan.has_tools).toBe(true)
+    expect(plan.has_webgpu_sdk).toBe(true)
+  })
+
+  test("scopes packages/webgpu-sdk PRs to tools and webgpu-sdk without rebuilding CLI families", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/webgpu-sdk/src/connection.c"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedWebGpuSdk)
+    expect(plan.families.family).toEqual([])
+    expect(plan.rust_guests.guest).toEqual([])
+    expect(plan.browser.engine).toEqual([])
+    expect(plan.has_families).toBe(false)
+    expect(plan.has_rust_guests).toBe(false)
+    expect(plan.has_browser).toBe(false)
+    expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.has_tools).toBe(true)
+    expect(plan.has_webgpu_sdk).toBe(true)
   })
 
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
@@ -151,6 +170,7 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_browser).toBe(false)
     expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
+    expect(plan.has_webgpu_sdk).toBe(false)
   })
 
   test("runs full matrix on push to main and workflow_dispatch", () => {
@@ -245,6 +265,7 @@ describe("ci-plan matrix selection", () => {
       CI_CONCURRENCY_BUDGET.ciBrowserJobs +
       CI_CONCURRENCY_BUDGET.ciPairJobs +
       CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
+      CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
       CI_CONCURRENCY_BUDGET.ciToolsJobs
     expect(ciWave1Peak).toBe(CI_CONCURRENCY_BUDGET.ciPeakSlots)
     expect(ciWave2Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
@@ -252,7 +273,14 @@ describe("ci-plan matrix selection", () => {
       CI_CONCURRENCY_BUDGET.ciPeakSlots + CI_CONCURRENCY_BUDGET.releasePeakSlots,
     ).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.accountHostedSlotLimit)
     expect(
-      1 + CANONICAL_FAMILIES.length + GUEST_CRATES.length + 1 + BROWSER_ENGINES.length + 1 + 1,
+      1 +
+        CANONICAL_FAMILIES.length +
+        GUEST_CRATES.length +
+        1 +
+        CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
+        BROWSER_ENGINES.length +
+        1 +
+        1,
     ).toBe(CI_CONCURRENCY_BUDGET.ciTotalJobsFull)
     expect(1 + CANONICAL_FAMILIES.length + BROWSER_ENGINES.length + 1 + 1 + 1).toBe(
       CI_CONCURRENCY_BUDGET.releaseTotalJobsFull,

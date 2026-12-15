@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { beforeAll, describe, test } from "bun:test"
+import { beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { wasiTarget } from "@waffle-os/runtime/tooling"
@@ -14,6 +14,8 @@ import { runWasiWithMockGpu } from "./mock-wasi-runner.ts"
 
 const MAX_WRITE_CHUNK_BYTES = 8 * 1024 * 1024
 const STABILITY_RUNS = 3
+
+setDefaultTimeout(120_000)
 
 let sdk: BuiltWebGpuSdk
 let guestWasmPath: string
