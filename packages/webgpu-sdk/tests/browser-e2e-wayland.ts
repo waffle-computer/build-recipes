@@ -256,6 +256,10 @@ export function startMiniWaylandCompositor(
   let fatalError: unknown = null
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
   const pendingDisposals = new Set<Promise<void>>()
+  const pendingTeardownRevocations: Array<{
+    readonly client: DisplayGpuClient
+    readonly error: unknown
+  }> = []
   const recvLoops = new Set<Promise<void>>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
@@ -268,6 +272,20 @@ export function startMiniWaylandCompositor(
     }
   }
 
+  const flushLiveClientRevocations = (client: DisplayGpuClient): void => {
+    let liveFailure: unknown = null
+    for (let i = pendingTeardownRevocations.length - 1; i >= 0; i -= 1) {
+      const entry = pendingTeardownRevocations[i]!
+      if (entry.client !== client && entry.client.signal !== client.signal) continue
+      pendingTeardownRevocations.splice(i, 1)
+      if (!entry.client.signal.aborted) {
+        recordFatalError(entry.error)
+        if (liveFailure === null) liveFailure = entry.error
+      }
+    }
+    if (liveFailure !== null) throw liveFailure
+  }
+
   const disposeSlotBinding = (slot: WindowSlot, allowTeardownRevoke: boolean): Promise<void> => {
     const old = slot.activeBinding
     const client = slot.activeClient
@@ -277,9 +295,11 @@ export function startMiniWaylandCompositor(
     const task = old
       .dispose()
       .catch((error: unknown) => {
-        const confirmedRevoked = Boolean(client?.signal.aborted)
-        if (allowTeardownRevoke && confirmedRevoked && isTeardownBindingError(error)) return
-        throw error
+        if (!allowTeardownRevoke || !client || !isTeardownBindingError(error)) {
+          throw error
+        }
+        if (client.signal.aborted) return
+        pendingTeardownRevocations.push({ client, error })
       })
       .finally(() => {
         pendingDisposals.delete(task)
@@ -346,6 +366,7 @@ export function startMiniWaylandCompositor(
   }
 
   const publishBuffer = async (slot: WindowSlot, buf: RedeemedBuffer): Promise<FrameSize> => {
+    if (slot.activeClient) flushLiveClientRevocations(slot.activeClient)
     await buf.binding.commit(buf.ticket)
     sendBytes(encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
     slot.frameCount += 1
@@ -400,6 +421,7 @@ export function startMiniWaylandCompositor(
     slot.heldBuffer = null
     await disposeSlotBinding(slot, false)
     const gpuClient = await waitGpuClient()
+    flushLiveClientRevocations(gpuClient)
     const binding = await gpuClient.bind(slot.displaySurface, nextResizeGen++)
     slot.activeBinding = binding
     slot.activeClient = gpuClient
@@ -718,6 +740,12 @@ export function startMiniWaylandCompositor(
         lateDisposals.push(disposeSlotBinding(slot, true))
       }
       await collectSettledErrors(lateDisposals.concat(Array.from(pendingDisposals)))
+      for (const entry of pendingTeardownRevocations) {
+        if (!entry.client.signal.aborted) {
+          recordFatalError(entry.error)
+        }
+      }
+      pendingTeardownRevocations.length = 0
       if (fatalError !== null) {
         const err = fatalError
         fatalError = null

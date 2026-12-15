@@ -3,7 +3,12 @@ import { beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
-import type { DisplayGpuBinding, DisplaySurface, RuntimeLocalListener } from "@waffle-os/runtime"
+import type {
+  DisplayGpuBinding,
+  DisplayGpuClient,
+  DisplaySurface,
+  RuntimeLocalListener,
+} from "@waffle-os/runtime"
 import {
   buildWebGpuSdk,
   linkWebGpuGuest,
@@ -917,5 +922,84 @@ describe("MiniWaylandCompositor shutdown disposal & error propagation", () => {
     await harness.waitForSend(4)
     controller.abort()
     await compositor.close()
+  })
+
+  test("suppresses teardown binding revocation when client signal aborts after sealed unbind reply before close()", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => ({
+          id: 62,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {
+            throw new Error("GPU binding or frame unavailable")
+          },
+        }),
+      }),
+    )
+
+    harness.pushChunk(buildWaylandBindStream())
+    await harness.waitForSend(4)
+    /* Guest sends GPU_SURF_DESTROY after runtime_gpu.close() sealed the worker owner,
+       so gpuUnbind rejects before ServiceMessageType.closed aborts client.signal. */
+    harness.pushChunk(wlMsg(6, 0, []))
+    await harness.waitForSend(5)
+    controller.abort()
+    await compositor.close()
+  })
+
+  test("surfaces deferred binding disposal error if client stays live and commits another frame before aborting", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    let bindSeq = 70
+    const gpuClient: DisplayGpuClient = {
+      pid: 1,
+      generation: 1,
+      signal: controller.signal,
+      bind: async () => {
+        const id = bindSeq++
+        return {
+          id,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {
+            if (id === 70) throw new Error("GPU binding or frame unavailable")
+          },
+        }
+      },
+    }
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      [{} as DisplaySurface, {} as DisplaySurface],
+      async () => gpuClient,
+    )
+
+    harness.pushChunk(buildTwoWindowBindStream())
+    await harness.waitForSend(5)
+    /* Window 0 destroys gpu_surface 6 and its dispose() fails unexpectedly while live */
+    harness.pushChunk(wlMsg(6, 0, []))
+    await harness.waitForSend(6)
+    /* Window 1 stays live and commits a frame (wl_surface 25, gpu_surface 26) */
+    harness.pushChunk(
+      concatBytes([
+        wlMsg(25, 6, []),
+        wlMsg(26, 1, [37, 1, 1, 64, 64]),
+        wlMsg(25, 1, [37, 0, 0]),
+        wlMsg(25, 6, []),
+      ]),
+    )
+    await assert.rejects(compositor.waitForFrame(1, 1), /GPU binding or frame unavailable/)
+    /* Even if client.signal later aborts on process exit, the live-client failure stays fatal */
+    controller.abort()
+    await assert.rejects(compositor.close(), /GPU binding or frame unavailable/)
   })
 })
