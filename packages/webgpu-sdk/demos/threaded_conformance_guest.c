@@ -1,0 +1,745 @@
+#define _POSIX_C_SOURCE 200809L
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <webgpu/webgpu.h>
+#include "waffle_webgpu.h"
+
+__attribute__((import_module("test_sync"), import_name("parked_completions_total")))
+extern uint32_t test_sync_parked_completions_total(void);
+
+__attribute__((import_module("test_sync"), import_name("wait_parked_completions")))
+extern uint32_t test_sync_wait_parked_completions(uint32_t target_total);
+
+#define TCHECK(cond, msg) do { \
+    if (!(cond)) { \
+        fprintf(stderr, "THREADED_FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); \
+        exit(1); \
+    } \
+} while (0)
+
+typedef struct { int called; WGPURequestAdapterStatus status; WGPUAdapter adapter; } AdapterOut;
+typedef struct { int called; WGPURequestDeviceStatus status; WGPUDevice device; } DeviceOut;
+typedef struct { int called; WGPUDeviceLostReason reason; WGPUDevice reported_device; } LossOut;
+typedef struct { int called; WGPUQueueWorkDoneStatus status; } WorkOut;
+typedef struct { int called; WGPUMapAsyncStatus status; } MapOut;
+typedef struct { int called; WGPUCreatePipelineAsyncStatus status; WGPUComputePipeline pipeline; } ComputePipeOut;
+
+static void on_adapter(WGPURequestAdapterStatus st, WGPUAdapter a, WGPUStringView msg, void *u1, void *u2) {
+    (void)msg; (void)u2;
+    AdapterOut *o = (AdapterOut *)u1;
+    o->called += 1;
+    o->status = st;
+    o->adapter = a;
+}
+
+static void on_device(WGPURequestDeviceStatus st, WGPUDevice d, WGPUStringView msg, void *u1, void *u2) {
+    (void)msg; (void)u2;
+    DeviceOut *o = (DeviceOut *)u1;
+    o->called += 1;
+    o->status = st;
+    o->device = d;
+}
+
+static void on_lost(
+    WGPUDevice const *dev,
+    WGPUDeviceLostReason reason,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)msg; (void)u2;
+    LossOut *o = (LossOut *)u1;
+    o->called += 1;
+    o->reason = reason;
+    o->reported_device = (dev != NULL) ? *dev : (WGPUDevice)(uintptr_t)0xBAD;
+}
+
+static void on_work(WGPUQueueWorkDoneStatus st, WGPUStringView msg, void *u1, void *u2) {
+    (void)msg; (void)u2;
+    WorkOut *o = (WorkOut *)u1;
+    o->called += 1;
+    o->status = st;
+}
+
+static void on_map(WGPUMapAsyncStatus st, WGPUStringView msg, void *u1, void *u2) {
+    (void)msg; (void)u2;
+    MapOut *o = (MapOut *)u1;
+    o->called += 1;
+    o->status = st;
+}
+
+static void on_compute_pipe(
+    WGPUCreatePipelineAsyncStatus st,
+    WGPUComputePipeline p,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)msg; (void)u2;
+    ComputePipeOut *o = (ComputePipeOut *)u1;
+    o->called += 1;
+    o->status = st;
+    o->pipeline = p;
+}
+
+static void wait_one(WGPUInstance inst, WGPUFuture f) {
+    WGPUFutureWaitInfo wi = WGPU_FUTURE_WAIT_INFO_INIT;
+    wi.future = f;
+    WGPUWaitStatus ws = wgpuInstanceWaitAny(inst, 1u, &wi, UINT64_MAX);
+    TCHECK(ws == WGPUWaitStatus_Success && wi.completed, "wait_one");
+}
+
+static WGPUInstance create_timed_instance(void) {
+    WGPUInstanceFeatureName feat = WGPUInstanceFeatureName_TimedWaitAny;
+    WGPUInstanceLimits lim = WGPU_INSTANCE_LIMITS_INIT;
+    lim.timedWaitAnyMaxCount = 16u;
+    WGPUInstanceDescriptor desc = WGPU_INSTANCE_DESCRIPTOR_INIT;
+    desc.requiredFeatureCount = 1u;
+    desc.requiredFeatures = &feat;
+    desc.requiredLimits = &lim;
+    WGPUInstance inst = wgpuCreateInstance(&desc);
+    TCHECK(inst != NULL, "create_timed_instance");
+    return inst;
+}
+
+static WGPUAdapter request_adapter(WGPUInstance inst) {
+    AdapterOut ao = { 0, WGPURequestAdapterStatus_Error, NULL };
+    WGPURequestAdapterCallbackInfo cb = WGPU_REQUEST_ADAPTER_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_WaitAnyOnly;
+    cb.callback = on_adapter;
+    cb.userdata1 = &ao;
+    wait_one(inst, wgpuInstanceRequestAdapter(inst, NULL, cb));
+    TCHECK(ao.called == 1 && ao.adapter != NULL, "request_adapter");
+    return ao.adapter;
+}
+
+static WGPUDevice request_device(WGPUInstance inst, WGPUAdapter adapter, LossOut *loss) {
+    DeviceOut dout = { 0, WGPURequestDeviceStatus_Error, NULL };
+    WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
+    if (loss != NULL) {
+        dd.deviceLostCallbackInfo.mode = WGPUCallbackMode_WaitAnyOnly;
+        dd.deviceLostCallbackInfo.callback = on_lost;
+        dd.deviceLostCallbackInfo.userdata1 = loss;
+    }
+    WGPURequestDeviceCallbackInfo cb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_WaitAnyOnly;
+    cb.callback = on_device;
+    cb.userdata1 = &dout;
+    wait_one(inst, wgpuAdapterRequestDevice(adapter, &dd, cb));
+    TCHECK(dout.called == 1 && dout.device != NULL, "request_device");
+    return dout.device;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 1 & 2: WaitAny(-1) unblocked by concurrent DeviceDestroy / final DeviceRelease */
+/* ------------------------------------------------------------------------- */
+enum DeviceActionMode {
+    DEV_ACTION_DESTROY = 0,
+    DEV_ACTION_RELEASE = 1,
+    DEV_ACTION_RELEASE_AND_PROCESS = 2
+};
+
+typedef struct DeviceActionArgs {
+    WGPUInstance inst;
+    WGPUDevice dev;
+    uint32_t target_parked;
+    enum DeviceActionMode mode;
+} DeviceActionArgs;
+
+static void *device_action_thread(void *arg) {
+    DeviceActionArgs *a = (DeviceActionArgs *)arg;
+    /* Deterministic barrier: wait until Thread A has genuinely entered runtime_gpu.completions. */
+    (void)test_sync_wait_parked_completions(a->target_parked);
+    if (a->mode == DEV_ACTION_DESTROY) {
+        wgpuDeviceDestroy(a->dev);
+        return NULL;
+    }
+    wgpuDeviceRelease(a->dev);
+    if (a->mode == DEV_ACTION_RELEASE_AND_PROCESS) {
+        wgpuInstanceProcessEvents(a->inst);
+    }
+    return NULL;
+}
+
+static void test_waitany_unblocked_by_other_thread(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+
+    /* Case A: Thread A blocks in WaitAny(UINT64_MAX) while Thread B calls wgpuDeviceDestroy */
+    LossOut loss_destroy = { 0, WGPUDeviceLostReason_Unknown, NULL };
+    WGPUDevice dev1 = request_device(inst, adapter, &loss_destroy);
+    WGPUFuture lost_f1 = wgpuDeviceGetLostFuture(dev1);
+
+    uint32_t target1 = test_sync_parked_completions_total() + 1u;
+    DeviceActionArgs args1 = { inst, dev1, target1, DEV_ACTION_DESTROY };
+    pthread_t t1;
+    TCHECK(pthread_create(&t1, NULL, device_action_thread, &args1) == 0, "pthread_create destroy");
+
+    WGPUFutureWaitInfo wi1 = WGPU_FUTURE_WAIT_INFO_INIT;
+    wi1.future = lost_f1;
+    WGPUWaitStatus ws1 = wgpuInstanceWaitAny(inst, 1u, &wi1, UINT64_MAX);
+    TCHECK(pthread_join(t1, NULL) == 0, "pthread_join destroy");
+    TCHECK(ws1 == WGPUWaitStatus_Success && wi1.completed, "WaitAny must wake on concurrent DeviceDestroy");
+    TCHECK(loss_destroy.called == 1 && loss_destroy.reason == WGPUDeviceLostReason_Destroyed
+           && loss_destroy.reported_device == dev1,
+           "DeviceDestroy loss must report live device");
+    wgpuDeviceRelease(dev1);
+
+    /* Case B: Thread A blocks in WaitAny(UINT64_MAX) while Thread B calls final wgpuDeviceRelease */
+    LossOut loss_release = { 0, WGPUDeviceLostReason_Unknown, (WGPUDevice)(uintptr_t)0x1 };
+    WGPUDevice dev2 = request_device(inst, adapter, &loss_release);
+    WGPUFuture lost_f2 = wgpuDeviceGetLostFuture(dev2);
+
+    uint32_t target2 = test_sync_parked_completions_total() + 1u;
+    DeviceActionArgs args2 = { inst, dev2, target2, DEV_ACTION_RELEASE };
+    pthread_t t2;
+    TCHECK(pthread_create(&t2, NULL, device_action_thread, &args2) == 0, "pthread_create release");
+
+    WGPUFutureWaitInfo wi2 = WGPU_FUTURE_WAIT_INFO_INIT;
+    wi2.future = lost_f2;
+    WGPUWaitStatus ws2 = wgpuInstanceWaitAny(inst, 1u, &wi2, UINT64_MAX);
+    TCHECK(pthread_join(t2, NULL) == 0, "pthread_join release");
+    TCHECK(ws2 == WGPUWaitStatus_Success && wi2.completed, "WaitAny must wake on concurrent final DeviceRelease");
+    TCHECK(loss_release.called == 1 && loss_release.reason == WGPUDeviceLostReason_Destroyed
+           && loss_release.reported_device == NULL,
+           "final DeviceRelease loss must report NULL device");
+
+    /* Case C: Host suppresses DEVICE_LOST when OP_RELEASE_OBJECT follows OP_DEVICE_DESTROY;
+       Thread B releases device + calls ProcessEvents while Thread A is parked in WaitAny(-1). */
+    LossOut loss_suppressed = { 0, WGPUDeviceLostReason_Unknown, (WGPUDevice)(uintptr_t)0x1 };
+    WGPUDevice dev3 = request_device(inst, adapter, &loss_suppressed);
+    WGPUFuture lost_f3 = wgpuDeviceGetLostFuture(dev3);
+    wgpuDeviceSetLabel(dev3, (WGPUStringView){ "SUPPRESS_DEVICE_LOST_ON_DESTROY", WGPU_STRLEN });
+    wgpuInstanceProcessEvents(inst);
+
+    uint32_t target3 = test_sync_parked_completions_total() + 1u;
+    DeviceActionArgs args3 = { inst, dev3, target3, DEV_ACTION_RELEASE_AND_PROCESS };
+    pthread_t t3;
+    TCHECK(pthread_create(&t3, NULL, device_action_thread, &args3) == 0, "pthread_create suppressed");
+
+    WGPUFutureWaitInfo wi3 = WGPU_FUTURE_WAIT_INFO_INIT;
+    wi3.future = lost_f3;
+    WGPUWaitStatus ws3 = wgpuInstanceWaitAny(inst, 1u, &wi3, UINT64_MAX);
+    TCHECK(pthread_join(t3, NULL) == 0, "pthread_join suppressed");
+    TCHECK(ws3 == WGPUWaitStatus_Success && wi3.completed,
+           "WaitAny must wake via local settlement even when host suppresses DEVICE_LOST");
+    TCHECK(loss_suppressed.called == 1 && loss_suppressed.reason == WGPUDeviceLostReason_Destroyed
+           && loss_suppressed.reported_device == NULL,
+           "suppressed-host final DeviceRelease loss must report NULL device");
+
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 3: Concurrent pass / bundle recording racing End & Finish            */
+/* ------------------------------------------------------------------------- */
+typedef struct RenderRaceArgs {
+    WGPURenderPassEncoder rp;
+    _Atomic int *go;
+} RenderRaceArgs;
+
+static void *render_record_thread(void *arg) {
+    RenderRaceArgs *a = (RenderRaceArgs *)arg;
+    while (atomic_load_explicit(a->go, memory_order_acquire) == 0) {}
+    for (uint32_t i = 0u; i < 200u; ++i) {
+        wgpuRenderPassEncoderDraw(a->rp, 3u, 1u, 0u, 0u);
+        wgpuRenderPassEncoderInsertDebugMarker(a->rp, (WGPUStringView){ "tA", 2u });
+    }
+    return NULL;
+}
+
+typedef struct ComputeRaceArgs {
+    WGPUComputePassEncoder cp;
+    _Atomic int *go;
+} ComputeRaceArgs;
+
+static void *compute_record_thread(void *arg) {
+    ComputeRaceArgs *a = (ComputeRaceArgs *)arg;
+    while (atomic_load_explicit(a->go, memory_order_acquire) == 0) {}
+    for (uint32_t i = 0u; i < 200u; ++i) {
+        wgpuComputePassEncoderDispatchWorkgroups(a->cp, 1u, 1u, 1u);
+        wgpuComputePassEncoderInsertDebugMarker(a->cp, (WGPUStringView){ "cA", 2u });
+    }
+    return NULL;
+}
+
+typedef struct BundleRaceArgs {
+    WGPURenderBundleEncoder rbe;
+    _Atomic int *go;
+} BundleRaceArgs;
+
+static void *bundle_record_thread(void *arg) {
+    BundleRaceArgs *a = (BundleRaceArgs *)arg;
+    while (atomic_load_explicit(a->go, memory_order_acquire) == 0) {}
+    for (uint32_t i = 0u; i < 200u; ++i) {
+        wgpuRenderBundleEncoderDraw(a->rbe, 3u, 1u, 0u, 0u);
+        wgpuRenderBundleEncoderInsertDebugMarker(a->rbe, (WGPUStringView){ "bA", 2u });
+    }
+    return NULL;
+}
+
+static void test_concurrent_encoder_recording(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue queue = wgpuDeviceGetQueue(dev);
+
+    WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    td.size.width = 16u;
+    td.size.height = 16u;
+    td.size.depthOrArrayLayers = 1u;
+    td.mipLevelCount = 1u;
+    td.sampleCount = 1u;
+    td.dimension = WGPUTextureDimension_2D;
+    td.format = WGPUTextureFormat_RGBA8Unorm;
+    td.usage = WGPUTextureUsage_RenderAttachment;
+    WGPUTexture tex = wgpuDeviceCreateTexture(dev, &td);
+    WGPUTextureView view = wgpuTextureCreateView(tex, NULL);
+
+    /* Render pass recording racing End + Finish */
+    WGPUCommandEncoder enc1 = wgpuDeviceCreateCommandEncoder(dev, NULL);
+    WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+    ca.view = view;
+    ca.loadOp = WGPULoadOp_Clear;
+    ca.storeOp = WGPUStoreOp_Store;
+    WGPURenderPassDescriptor rpd = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    rpd.colorAttachmentCount = 1u;
+    rpd.colorAttachments = &ca;
+    WGPURenderPassEncoder rp = wgpuCommandEncoderBeginRenderPass(enc1, &rpd);
+    TCHECK(rp != NULL, "begin render pass");
+
+    _Atomic int go1 = 0;
+    RenderRaceArgs rargs = { rp, &go1 };
+    pthread_t tr;
+    TCHECK(pthread_create(&tr, NULL, render_record_thread, &rargs) == 0, "pthread_create render");
+    atomic_store_explicit(&go1, 1, memory_order_release);
+    for (uint32_t i = 0u; i < 60u; ++i) {
+        wgpuRenderPassEncoderDraw(rp, 3u, 1u, 0u, 0u);
+    }
+    wgpuRenderPassEncoderEnd(rp);
+    WGPUCommandBuffer cb1 = wgpuCommandEncoderFinish(enc1, NULL);
+    TCHECK(pthread_join(tr, NULL) == 0, "pthread_join render");
+    TCHECK(cb1 != NULL, "render finish after concurrent recording");
+    wgpuQueueSubmit(queue, 1u, &cb1);
+    wgpuCommandBufferRelease(cb1);
+    wgpuRenderPassEncoderRelease(rp);
+    wgpuCommandEncoderRelease(enc1);
+
+    /* Compute pass recording racing End + Finish */
+    WGPUCommandEncoder enc2 = wgpuDeviceCreateCommandEncoder(dev, NULL);
+    WGPUComputePassEncoder cp = wgpuCommandEncoderBeginComputePass(enc2, NULL);
+    TCHECK(cp != NULL, "begin compute pass");
+    _Atomic int go2 = 0;
+    ComputeRaceArgs cargs = { cp, &go2 };
+    pthread_t tc;
+    TCHECK(pthread_create(&tc, NULL, compute_record_thread, &cargs) == 0, "pthread_create compute");
+    atomic_store_explicit(&go2, 1, memory_order_release);
+    for (uint32_t i = 0u; i < 60u; ++i) {
+        wgpuComputePassEncoderDispatchWorkgroups(cp, 1u, 1u, 1u);
+    }
+    wgpuComputePassEncoderEnd(cp);
+    WGPUCommandBuffer cb2 = wgpuCommandEncoderFinish(enc2, NULL);
+    TCHECK(pthread_join(tc, NULL) == 0, "pthread_join compute");
+    TCHECK(cb2 != NULL, "compute finish after concurrent recording");
+    wgpuQueueSubmit(queue, 1u, &cb2);
+    wgpuCommandBufferRelease(cb2);
+    wgpuComputePassEncoderRelease(cp);
+    wgpuCommandEncoderRelease(enc2);
+
+    /* Render bundle recording racing Finish */
+    WGPUTextureFormat fmt = WGPUTextureFormat_RGBA8Unorm;
+    WGPURenderBundleEncoderDescriptor rbed = WGPU_RENDER_BUNDLE_ENCODER_DESCRIPTOR_INIT;
+    rbed.colorFormatCount = 1u;
+    rbed.colorFormats = &fmt;
+    rbed.sampleCount = 1u;
+    WGPURenderBundleEncoder rbe = wgpuDeviceCreateRenderBundleEncoder(dev, &rbed);
+    TCHECK(rbe != NULL, "create render bundle encoder");
+    _Atomic int go3 = 0;
+    BundleRaceArgs bargs = { rbe, &go3 };
+    pthread_t tb;
+    TCHECK(pthread_create(&tb, NULL, bundle_record_thread, &bargs) == 0, "pthread_create bundle");
+    atomic_store_explicit(&go3, 1, memory_order_release);
+    for (uint32_t i = 0u; i < 60u; ++i) {
+        wgpuRenderBundleEncoderDraw(rbe, 3u, 1u, 0u, 0u);
+    }
+    WGPURenderBundle rb = wgpuRenderBundleEncoderFinish(rbe, NULL);
+    TCHECK(pthread_join(tb, NULL) == 0, "pthread_join bundle");
+    TCHECK(rb != NULL, "bundle finish after concurrent recording");
+    wgpuRenderBundleRelease(rb);
+    wgpuRenderBundleEncoderRelease(rbe);
+
+    wgpuTextureViewRelease(view);
+    wgpuTextureRelease(tex);
+    wgpuQueueRelease(queue);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 4: Reentrant Wayland poll_private_queue on real pthread mutex        */
+/* ------------------------------------------------------------------------- */
+typedef struct ReentrantWlState {
+    WGPUSurface surface;
+    int poll_calls;
+    int reentrant_checks;
+} ReentrantWlState;
+
+static ReentrantWlState g_wl_state = { NULL, 0, 0 };
+
+static WaffleWgpuWaylandSurface *reentrant_wl_bind(
+    void *wl_display,
+    void *wl_surface,
+    uint32_t *out_binding_id,
+    uint32_t *out_resize_gen
+) {
+    (void)wl_display; (void)wl_surface;
+    *out_binding_id = 301u;
+    *out_resize_gen = 1u;
+    return (WaffleWgpuWaylandSurface *)&g_wl_state;
+}
+
+static int reentrant_wl_redeem_and_commit(
+    WaffleWgpuWaylandSurface *ws,
+    uint32_t ticket,
+    uint32_t width,
+    uint32_t height
+) {
+    (void)ws; (void)ticket; (void)width; (void)height;
+    return WAFFLE_WGPU_WAYLAND_COMMIT_OK;
+}
+
+static int reentrant_wl_abandon(WaffleWgpuWaylandSurface *ws, uint32_t ticket) {
+    (void)ws; (void)ticket;
+    return 0;
+}
+
+static void reentrant_wl_poll(WaffleWgpuWaylandSurface *ws) {
+    ReentrantWlState *st = (ReentrantWlState *)ws;
+    st->poll_calls += 1;
+    if (st->surface != NULL) {
+        /* Acquires conn->mutex (non-recursive pthread_mutex_t on wasm32-wasip1-threads)!
+           Would self-deadlock immediately if poll_private_queue ran inside conn->mutex. */
+        (void)waffle_wgpu_surface_is_awaiting_credit(st->surface);
+        (void)waffle_wgpu_surface_is_present_failed(st->surface);
+        st->reentrant_checks += 1;
+    }
+}
+
+static WaffleWgpuWaylandRevokeReason reentrant_wl_revoke(WaffleWgpuWaylandSurface *ws) {
+    (void)ws;
+    return WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+}
+
+static void reentrant_wl_destroy(WaffleWgpuWaylandSurface *ws) {
+    (void)ws;
+}
+
+static const WaffleWgpuWaylandBridge k_reentrant_bridge = {
+    .bind = reentrant_wl_bind,
+    .redeem_and_commit = reentrant_wl_redeem_and_commit,
+    .abandon_ticket = reentrant_wl_abandon,
+    .poll_private_queue = reentrant_wl_poll,
+    .revoke_reason = reentrant_wl_revoke,
+    .destroy = reentrant_wl_destroy,
+};
+
+static void test_reentrant_wayland_poll_hook(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+
+    g_wl_state.surface = NULL;
+    g_wl_state.poll_calls = 0;
+    g_wl_state.reentrant_checks = 0;
+    waffle_wgpu_register_wayland_bridge(&k_reentrant_bridge);
+
+    WGPUSurfaceSourceWaylandSurface wl_src = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
+    wl_src.display = &g_wl_state;
+    wl_src.surface = &g_wl_state;
+    WGPUSurfaceDescriptor sdesc = WGPU_SURFACE_DESCRIPTOR_INIT;
+    sdesc.nextInChain = &wl_src.chain;
+    WGPUSurface surf = wgpuInstanceCreateSurface(inst, &sdesc);
+    TCHECK(surf != NULL, "create reentrant wayland surface");
+    g_wl_state.surface = surf;
+
+    WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
+    cfg.device = dev;
+    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.usage = WGPUTextureUsage_RenderAttachment;
+    cfg.width = 64u;
+    cfg.height = 64u;
+    cfg.alphaMode = WGPUCompositeAlphaMode_Opaque;
+    cfg.presentMode = WGPUPresentMode_Fifo;
+    wgpuSurfaceConfigure(surf, &cfg);
+
+    /* Exercise every path that invokes poll_private_queue! */
+    wgpuInstanceProcessEvents(inst);
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(surf, &st);
+    TCHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.texture != NULL,
+           "reentrant poll during GetCurrentTexture");
+    wgpuTextureRelease(st.texture);
+    TCHECK(wgpuSurfacePresent(surf) == WGPUStatus_Success, "reentrant poll during Present");
+    TCHECK(waffle_wgpu_surface_wayland_revoke_reason(surf) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE,
+           "reentrant poll during revoke_reason");
+    TCHECK(g_wl_state.poll_calls >= 4 && g_wl_state.reentrant_checks >= 4,
+           "reentrant Wayland poll_private_queue hooks ran without self-deadlock");
+
+    g_wl_state.surface = NULL;
+    wgpuSurfaceRelease(surf);
+    waffle_wgpu_register_wayland_bridge(NULL);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 5: Saturated 64-slot FIFO backpressure (async_pipe & payload_queue)  */
+/* ------------------------------------------------------------------------- */
+typedef struct AsyncPipePubArgs {
+    WGPUDevice dev;
+    const WGPUComputePipelineDescriptor *desc;
+    WGPUCreateComputePipelineAsyncCallbackInfo cb;
+    WGPUFuture out_future;
+} AsyncPipePubArgs;
+
+static void *async_pipe_pub_thread(void *arg) {
+    AsyncPipePubArgs *a = (AsyncPipePubArgs *)arg;
+    a->out_future = wgpuDeviceCreateComputePipelineAsync(a->dev, a->desc, a->cb);
+    return NULL;
+}
+
+typedef struct MapPubArgs {
+    WGPUBuffer buf;
+    WGPUBufferMapCallbackInfo cb;
+    WGPUFuture out_future;
+} MapPubArgs;
+
+static void *map_pub_thread(void *arg) {
+    MapPubArgs *a = (MapPubArgs *)arg;
+    a->out_future = wgpuBufferMapAsync(a->buf, WGPUMapMode_Read, 0u, 64u, a->cb);
+    return NULL;
+}
+
+static void saturate_wire_slots(WGPUInstance inst, WGPUDevice dev, WGPUQueue q, WorkOut *outs, WGPUFuture *futs) {
+    wgpuDeviceSetLabel(dev, (WGPUStringView){ "HOLD_BATCH_START", WGPU_STRLEN });
+    wgpuInstanceProcessEvents(inst);
+    for (uint32_t i = 0u; i < 64u; ++i) {
+        outs[i].called = 0;
+        outs[i].status = WGPUQueueWorkDoneStatus_Error;
+        WGPUQueueWorkDoneCallbackInfo wcb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+        wcb.mode = WGPUCallbackMode_WaitAnyOnly;
+        wcb.callback = on_work;
+        wcb.userdata1 = &outs[i];
+        futs[i] = wgpuQueueOnSubmittedWorkDone(q, wcb);
+    }
+}
+
+static void drain_saturated_work(WGPUInstance inst, WorkOut *outs, WGPUFuture *futs) {
+    for (uint32_t i = 0u; i < 64u; ++i) {
+        wait_one(inst, futs[i]);
+        TCHECK(outs[i].called == 1 && outs[i].status == WGPUQueueWorkDoneStatus_Success,
+               "saturated workDone completed");
+    }
+}
+
+static void test_saturated_fifo_backpressure(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    WGPUShaderSourceWGSL wgsl = WGPU_SHADER_SOURCE_WGSL_INIT;
+    wgsl.code = (WGPUStringView){ "@compute @workgroup_size(1) fn main() {}", WGPU_STRLEN };
+    WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    smd.nextInChain = &wgsl.chain;
+    WGPUShaderModule sm = wgpuDeviceCreateShaderModule(dev, &smd);
+
+    WGPUConstantEntry dup_consts[2] = { WGPU_CONSTANT_ENTRY_INIT, WGPU_CONSTANT_ENTRY_INIT };
+    dup_consts[0].key = (WGPUStringView){ "dup_k", WGPU_STRLEN };
+    dup_consts[0].value = 1.0;
+    dup_consts[1].key = (WGPUStringView){ "dup_k", WGPU_STRLEN };
+    dup_consts[1].value = 2.0;
+
+    WGPUComputePipelineDescriptor cpd_bad = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_bad.compute.module = sm;
+    cpd_bad.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+    cpd_bad.compute.constantCount = 2u;
+    cpd_bad.compute.constants = dup_consts;
+
+    WGPUComputePipelineDescriptor cpd_ok = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_ok.compute.module = sm;
+    cpd_ok.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
+
+    /* Subtest A: async_pipe saturated 64 wire slots + 2 concurrent publishers */
+    WorkOut wouts[64];
+    WGPUFuture wfuts[64];
+    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+
+    ComputePipeOut cp1 = { 0, WGPUCreatePipelineAsyncStatus_Success, (WGPUComputePipeline)(uintptr_t)0x1 };
+    ComputePipeOut cp2 = { 0, WGPUCreatePipelineAsyncStatus_InternalError, NULL };
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb1 = WGPU_CREATE_COMPUTE_PIPELINE_ASYNC_CALLBACK_INFO_INIT;
+    ccb1.mode = WGPUCallbackMode_WaitAnyOnly;
+    ccb1.callback = on_compute_pipe;
+    ccb1.userdata1 = &cp1;
+    WGPUCreateComputePipelineAsyncCallbackInfo ccb2 = ccb1;
+    ccb2.userdata1 = &cp2;
+
+    uint32_t target_a = test_sync_parked_completions_total() + 1u;
+    AsyncPipePubArgs ap_args = { dev, &cpd_bad, ccb1, { 0u } };
+    pthread_t tp1;
+    TCHECK(pthread_create(&tp1, NULL, async_pipe_pub_thread, &ap_args) == 0, "pthread_create async_pipe");
+    (void)test_sync_wait_parked_completions(target_a);
+
+    WGPUFuture f_cp2 = wgpuDeviceCreateComputePipelineAsync(dev, &cpd_ok, ccb2);
+    wgpuDeviceSetLabel(dev, (WGPUStringView){ "HOLD_BATCH_FLUSH", WGPU_STRLEN });
+    wgpuInstanceProcessEvents(inst);
+    TCHECK(pthread_join(tp1, NULL) == 0, "pthread_join async_pipe");
+
+    wait_one(inst, ap_args.out_future);
+    wait_one(inst, f_cp2);
+    drain_saturated_work(inst, wouts, wfuts);
+    TCHECK(cp1.called == 1 && cp1.status != WGPUCreatePipelineAsyncStatus_Success && cp1.pipeline == NULL,
+           "saturated async_pipe publisher 1 kept exception attribution without overwrite");
+    TCHECK(cp2.called == 1 && cp2.status == WGPUCreatePipelineAsyncStatus_Success && cp2.pipeline != NULL,
+           "saturated async_pipe publisher 2 succeeded strictly after publisher 1");
+    wgpuComputePipelineRelease(cp2.pipeline);
+
+    /* Subtest B: payload_queue saturated 64 wire slots + 2 concurrent publishers */
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = 64u;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buf1 = wgpuDeviceCreateBuffer(dev, &bd);
+    WGPUBuffer buf2 = wgpuDeviceCreateBuffer(dev, &bd);
+    uint8_t fill1[64];
+    uint8_t fill2[64];
+    memset(fill1, 0xA1u, sizeof(fill1));
+    memset(fill2, 0xB2u, sizeof(fill2));
+    wgpuQueueWriteBuffer(q, buf1, 0u, fill1, sizeof(fill1));
+    wgpuQueueWriteBuffer(q, buf2, 0u, fill2, sizeof(fill2));
+
+    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+
+    MapOut m1 = { 0, WGPUMapAsyncStatus_Error };
+    MapOut m2 = { 0, WGPUMapAsyncStatus_Error };
+    WGPUBufferMapCallbackInfo mcb1 = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb1.mode = WGPUCallbackMode_WaitAnyOnly;
+    mcb1.callback = on_map;
+    mcb1.userdata1 = &m1;
+    WGPUBufferMapCallbackInfo mcb2 = mcb1;
+    mcb2.userdata1 = &m2;
+
+    uint32_t target_b = test_sync_parked_completions_total() + 1u;
+    MapPubArgs mp_args = { buf1, mcb1, { 0u } };
+    pthread_t tp2;
+    TCHECK(pthread_create(&tp2, NULL, map_pub_thread, &mp_args) == 0, "pthread_create payload_queue");
+    (void)test_sync_wait_parked_completions(target_b);
+
+    WGPUFuture f_m2 = wgpuBufferMapAsync(buf2, WGPUMapMode_Read, 0u, 64u, mcb2);
+    wgpuDeviceSetLabel(dev, (WGPUStringView){ "HOLD_BATCH_FLUSH", WGPU_STRLEN });
+    wgpuInstanceProcessEvents(inst);
+    TCHECK(pthread_join(tp2, NULL) == 0, "pthread_join payload_queue");
+
+    wait_one(inst, mp_args.out_future);
+    wait_one(inst, f_m2);
+    drain_saturated_work(inst, wouts, wfuts);
+    TCHECK(m1.called == 1 && m1.status == WGPUMapAsyncStatus_Success, "saturated payload pub 1 succeeded");
+    TCHECK(m2.called == 1 && m2.status == WGPUMapAsyncStatus_Success, "saturated payload pub 2 succeeded");
+    const uint8_t *p1 = (const uint8_t *)wgpuBufferGetConstMappedRange(buf1, 0u, 64u);
+    const uint8_t *p2 = (const uint8_t *)wgpuBufferGetConstMappedRange(buf2, 0u, 64u);
+    TCHECK(p1 != NULL && p1[0] == 0xA1u && p1[63] == 0xA1u, "payload pub 1 bytes intact");
+    TCHECK(p2 != NULL && p2[0] == 0xB2u && p2[63] == 0xB2u, "payload pub 2 bytes intact");
+    wgpuBufferUnmap(buf1);
+    wgpuBufferUnmap(buf2);
+
+    wgpuBufferRelease(buf2);
+    wgpuBufferRelease(buf1);
+    wgpuShaderModuleRelease(sm);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Test 6: Saturated RequestDevice parked in wire_alloc_token vs instance drop */
+/* ------------------------------------------------------------------------- */
+typedef struct DevReqParkArgs {
+    WGPUAdapter adapter;
+    WGPURequestDeviceCallbackInfo cb;
+    WGPUFuture out_future;
+} DevReqParkArgs;
+
+static void *request_device_park_thread(void *arg) {
+    DevReqParkArgs *a = (DevReqParkArgs *)arg;
+    a->out_future = wgpuAdapterRequestDevice(a->adapter, NULL, a->cb);
+    return NULL;
+}
+
+static void test_saturated_request_device_vs_instance_drop(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    WorkOut wouts[64];
+    WGPUFuture wfuts[64];
+    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+
+    DeviceOut d_parked = { 0, WGPURequestDeviceStatus_Success, NULL };
+    WGPURequestDeviceCallbackInfo dcb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+    dcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    dcb.callback = on_device;
+    dcb.userdata1 = &d_parked;
+
+    uint32_t target_park = test_sync_parked_completions_total() + 1u;
+    DevReqParkArgs args = { adapter, dcb, { 0u } };
+    pthread_t t;
+    TCHECK(pthread_create(&t, NULL, request_device_park_thread, &args) == 0, "pthread_create parked req_dev");
+    (void)test_sync_wait_parked_completions(target_park);
+
+    /* Release instance on main thread while Thread A is parked in wire_alloc_token;
+       then release dev/queue and flush held batch so Thread A exits its read slice cleanly. */
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuInstanceRelease(inst);
+    TCHECK(pthread_join(t, NULL) == 0, "pthread_join parked req_dev");
+
+    TCHECK(d_parked.called == 1 && d_parked.status == WGPURequestDeviceStatus_CallbackCancelled
+           && d_parked.device == NULL,
+           "parked RequestDevice must cancel exactly once with NULL device on instance drop");
+    wgpuAdapterRelease(adapter);
+}
+
+int main(void) {
+    test_waitany_unblocked_by_other_thread();
+    printf("THREADED_WAITANY_UNBLOCK_OK\n");
+    fflush(stdout);
+
+    test_concurrent_encoder_recording();
+    printf("THREADED_ENCODER_SYNC_OK\n");
+    fflush(stdout);
+
+    test_reentrant_wayland_poll_hook();
+    printf("THREADED_REENTRANT_POLL_OK\n");
+    fflush(stdout);
+
+    test_saturated_fifo_backpressure();
+    printf("THREADED_FIFO_BACKPRESSURE_OK\n");
+    fflush(stdout);
+
+    test_saturated_request_device_vs_instance_drop();
+    printf("THREADED_SATURATED_REQ_DEV_DROP_OK\n");
+    fflush(stdout);
+
+    printf("PASS threaded-conformance\n");
+    return 0;
+}

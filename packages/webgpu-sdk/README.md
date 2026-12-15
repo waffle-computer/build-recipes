@@ -1,0 +1,25 @@
+# `@waffle-os/webgpu-sdk`
+
+C11 `webgpu.h` guest client (`libwaffle-webgpu.a`) and optional private-queue Wayland `waffle_webgpu_v1` surface bridge (`libwaffle-webgpu-wayland.a`) targeting `wasm32-wasip1` and `wasm32-wasip1-threads`.
+
+## Architecture
+
+- **`libwaffle-webgpu.a`** (`src/`):
+  - `connection.c`: lazy `runtime_gpu.open`, single connection-ordered publication buffer (1 MiB auto-flush, chunked `> 8 MiB` `writeBuffer`, tiled `> 8 MiB` `writeTexture`), 4096-slot generational handle table with root `(1, 1)` exempt from wire `0x1000 release`.
+  - `futures.c`: decoupled 64-slot wire in-flight token table vs. growable 64-bit `WGPUFuture` table, `WaitAnyOnly` / `AllowProcessEvents` / `AllowSpontaneous`, `TimedWaitAny` + `timedWaitAnyMaxCount` enforcement (`timeoutNS > 0`), repeating `uncaptured-error` (suppressed after device loss), device-generation-scoped `device-lost`, and global settlement on connection close.
+  - `payload_queue.c` & `buffer.c`: single connection-wide payload-producer FIFO queue (`<= 1` wire payload op in flight across `buffer.map_async` `<= 512 KiB` slices, `shader_module.get_compilation_info`, and metadata queries), null-payload fast release, full-sized discard drain on late cancellations, logical `PENDING -> MAPPED -> UNMAPPED` lifetime across 8-byte-aligned slices, internal refcount protection on non-final `Release`, `mappedAtCreation` + `0x1003` unmap writes, and `> 512 KiB` `MAP_WRITE` rejection.
+  - `encoder.c`: encoder-local command recording with strong dependency & pass-wrapper retention until `Finish` publishes `0x1001` / `0x1002`, post-publish `0x1000` release, and local handle reclamation for dropped unfinished encoders.
+  - `surface.c`: direct-grant `WGPUSurfaceSourceWaffle` (`sType = 4096`) and optional Wayland bridge hook (`WGPUSurfaceSourceWaylandSurface`), immediate release of unusable handles on non-success acquire, non-blocking per-surface `Timeout` backpressure (`awaiting_credit` cleared on `frame-credit`), and frame-texture retention across `wgpuSurfacePresent`.
+  - `objects_instance.c` & `objects_resources.c`: `webgpu.h` instance, adapter, device, queue, pipeline, texture, sampler, bind-group, query-set, and shader-module APIs.
+- **`libwaffle-webgpu-wayland.a`** (`src/wayland/wayland_surface.c`):
+  - Private `wl_event_queue` bridge generated from pinned `waffle-webgpu-v1.xml` (`sources.lock.json`) and packaged `@waffle-os/runtime` Wayland SDK inputs.
+  - Headless/direct-grant binaries linking only `libwaffle-webgpu.a` never pull in `libwayland-client.a`.
+
+## Commands
+
+```sh
+bun run --cwd packages/webgpu-sdk build
+bun run --cwd packages/webgpu-sdk test
+bun run --cwd packages/webgpu-sdk test:e2e
+bun run --cwd packages/webgpu-sdk typecheck
+```

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "protocols": {
+    "waffleWebgpuV1": {
+      "repository": "https://github.com/waffle-computer/os",
+      "revision": "fcaf0a04307d3a95941c2a8d92a07eb6dd34add0",
+      "sourcePath": "tools/wayland-codegen/waffle-webgpu-v1.xml",
+      "localPath": "protocols/waffle-webgpu-v1.xml",
+      "bytes": 3179,
+      "sha256": "8d5959567dd57b9b3b68cb824791234264922c4898529bf4fd1be595ba82e5f1"
+    }
+  },
+  "runtimeInputs": {
+    "webgpuHeader": "browser/gpu/upstream/webgpu.h",
+    "webgpuLicense": "browser/gpu/upstream/LICENSE",
+    "streamHeader": "browser/gpu/generated/waffle_gpu_stream.h",
+    "wireHeader": "browser/gpu/generated/waffle_gpu_wire.h",
+    "waylandSdkSources": "tooling/program/wayland-sdk/sources.json"
+  }
+}
