@@ -5,14 +5,17 @@ import { test } from "bun:test"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { installPrograms, type PreparedReceipt } from "@waffle-os/runtime/programs"
 import { validatePreparedProgram } from "@waffle-os/runtime/tooling"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
+import {
+  RUNTIME_WORKER,
+  runtimeWorkerUrl,
+  programThreadRuntime,
+} from "../../../tools/family-runtime-helpers.ts"
 import { nativeOracleEnvironment, sha256 } from "../../../tools/native-program-oracle.ts"
 import {
   departedThreads,
   ownedThreads,
-  programThreadRuntime,
   threadBaseline,
-} from "../../../tools/thread-diagnostics.ts"
+} from "../../../tools/threads/diagnostics.ts"
 import {
   DdDestination,
   ddInputs,

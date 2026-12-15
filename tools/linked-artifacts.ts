@@ -9,6 +9,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { CONTINUATION_FORK, GIT_PROGRAM_ID } from "./release-schema.ts"
 import { linkedImports } from "./linked-imports.ts"
 
 const WASM_SECTION = {
@@ -39,7 +40,7 @@ const WASI_THREAD_SPAWN = "thread-spawn"
 const WASI_THREAD_START = "wasi_thread_start"
 
 export const FORK_PROFILE = {
-  REQUIRED: "required",
+  CONTINUATION: CONTINUATION_FORK,
 } as const
 
 export type ForkProfilePolicy = (typeof FORK_PROFILE)[keyof typeof FORK_PROFILE]
@@ -50,6 +51,7 @@ export interface LinkedRoute {
   readonly commands: readonly string[]
   readonly rawCommandAliases?: Readonly<Record<string, string>>
   readonly target: WasiTarget
+  readonly threadMaximumPages?: number
   readonly sharedMemory?: boolean
   readonly forkProfile?: ForkProfilePolicy
 }
@@ -59,9 +61,10 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   {
     id: "git-wasi-upstream-c",
     packageName: "git-wasi",
-    commands: ["git"],
-    target: wasiTarget,
-    forkProfile: FORK_PROFILE.REQUIRED,
+    commands: [GIT_PROGRAM_ID],
+    target: WASI_THREADS_TARGET,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+    threadMaximumPages: 4096,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },
@@ -356,6 +359,16 @@ export function findLinkedRoute(
   )
 }
 
+export function guestVerification(route: LinkedRoute) {
+  return {
+    profile: VerificationMode.Shared,
+    target: route.target,
+    ...(route.sharedMemory ? { sharedMemory: true } : {}),
+    ...(route.forkProfile ? { forkProfile: route.forkProfile } : {}),
+    ...(route.threadMaximumPages ? { threadMaximumPages: route.threadMaximumPages } : {}),
+  }
+}
+
 export function verifyProgramImports(
   family: string,
   commandName: string,
@@ -385,10 +398,7 @@ export function verifyLinkedInventoryArtifacts(
     verifyWasiGuest(artifact.wasmPath, {
       sdk: options.sdk,
       filesystemAdapter: artifact.filesystemAdapter,
-      profile: VerificationMode.Shared,
-      target: route.target,
-      ...(route.sharedMemory ? { sharedMemory: true } : {}),
-      ...(route.forkProfile ? { forkProfile: route.forkProfile } : {}),
+      ...guestVerification(route),
     })
   }
 }

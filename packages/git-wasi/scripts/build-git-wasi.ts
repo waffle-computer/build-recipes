@@ -19,13 +19,16 @@ import {
   releaseDownload,
   runtimeBuildInputs,
   stageProgram,
-  verifyWasiGuest,
   wasiBuildConfiguration,
   wasiSysrootCommand,
-  wasiTarget,
+  WASI_THREADS_TARGET,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
-import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import {
+  findLinkedRoute,
+  guestVerification,
+  verifyLinkedInventoryArtifacts,
+} from "../../../tools/linked-artifacts.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
@@ -38,18 +41,20 @@ export const gitSourcesRoot = resolve(gitWasiPackageRoot, ".sources", sourceKey)
 export const gitUpstreamDir = resolve(gitSourcesRoot, "git")
 export const zlibUpstreamDir = resolve(gitSourcesRoot, "zlib")
 export const gitTargetDir = ".build/git-wasi"
-export const gitReleaseDir = resolve(monorepoRoot, gitTargetDir, wasiTarget, "release")
+export const gitReleaseDir = resolve(monorepoRoot, gitTargetDir, WASI_THREADS_TARGET, "release")
 export const nativeGitBinary = resolve(gitWasiPackageRoot, ".build/native/git")
-export const gitStartupRouteId = "git-wasi-upstream-c"
+const gitRoute = findLinkedRoute("git-wasi", "git", WASI_THREADS_TARGET)!
+export const gitStartupRouteId = gitRoute.id
 
 const MAX_MEMORY_BYTES = 268_435_456
-const STACK_SIZE_BYTES = 8_388_608
+const STACK_SIZE_BYTES = 1_048_576
 const BUILD_PARALLELISM = "8"
 const DEFAULT_TIMEOUT_SECONDS = 600
 const DOWNLOAD_TIMEOUT_MS = 180_000
 
 export const gitWasiRecipe = {
   root: monorepoRoot,
+  target: WASI_THREADS_TARGET,
   waffle: runtimeBuildInputs().root,
 } satisfies WasiBuildRecipe
 
@@ -211,6 +216,7 @@ export async function prepareGitSources(): Promise<void> {
 }
 
 const COMMON_GIT_MAKE_KNOBS: readonly string[] = [
+  "prefix = /usr",
   "NO_RUST = YesPlease",
   "NO_OPENSSL = YesPlease",
   "NO_CURL = YesPlease",
@@ -220,7 +226,8 @@ const COMMON_GIT_MAKE_KNOBS: readonly string[] = [
   "NO_TCLTK = YesPlease",
   "NO_GETTEXT = YesPlease",
   "NO_ICONV = YesPlease",
-  "NO_PTHREADS = YesPlease",
+  "PTHREAD_CFLAGS = -pthread",
+  "PTHREAD_LIBS = -lpthread",
   "NO_INSTALL_HARDLINKS = YesPlease",
 ]
 
@@ -289,16 +296,16 @@ export function formatWasiConfigMak(options: {
   readonly gitBuildDir: string
 }): string {
   assert.ok(
-    options.cFlags.includes("-D_WAFFLE_FORK_PROFILE"),
-    "git-wasi must compile with -D_WAFFLE_FORK_PROFILE",
+    options.cFlags.includes("-D_WAFFLE_CONTINUATION_FORK"),
+    "git-wasi must compile with -D_WAFFLE_CONTINUATION_FORK",
   )
   assert.ok(
     options.cLinkFlags.some((flag) => flag.endsWith("waffle-process.o")),
     "git-wasi must link waffle-process.o",
   )
   assert.ok(
-    options.cLinkFlags.some((flag) => flag.endsWith("waffle-fork.o")),
-    "git-wasi must link waffle-fork.o",
+    options.cLinkFlags.some((flag) => flag.endsWith("waffle-continuation-fork.o")),
+    "git-wasi must link waffle-continuation-fork.o",
   )
   const cflags = [
     "-Oz",
@@ -311,13 +318,13 @@ export function formatWasiConfigMak(options: {
   const ldflags = [
     `-Wl,-z,stack-size=${STACK_SIZE_BYTES}`,
     `-L${options.zlibLibDir}`,
-    `-Wl,--max-memory=${MAX_MEMORY_BYTES}`,
+    `-Wl,--import-memory,--shared-memory,--export-memory,--max-memory=${MAX_MEMORY_BYTES}`,
     "-lwasi-emulated-process-clocks",
   ]
     .concat(options.cLinkFlags)
     .join(" ")
   return [
-    `CC = ${options.linker} --target=${wasiTarget} --sysroot=${options.sysroot}`,
+    `CC = ${options.linker} --target=${WASI_THREADS_TARGET} --sysroot=${options.sysroot}`,
     `AR = ${resolve(options.sdk, "bin/llvm-ar")}`,
     `CFLAGS = ${cflags}`,
     `LDFLAGS = ${ldflags}`,
@@ -329,11 +336,6 @@ export function formatWasiConfigMak(options: {
 
 function defaultVerifyWasiGit(wasmPath: string, sdk: string): void {
   verifyLinkedInventoryArtifacts([{ routeId: gitStartupRouteId, wasmPath }], { sdk })
-  verifyWasiGuest(wasmPath, {
-    sdk,
-    profile: "shared",
-    forkProfile: "required",
-  })
 }
 
 export async function buildNativeOracle(): Promise<string> {
@@ -402,13 +404,17 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   readonly forkObject: string
   readonly linker: string
 }> {
-  await (options.prepare ?? prepareGitSources)()
   const recipe = options.recipe ?? gitWasiRecipe
+  assert.equal(recipe.target, gitRoute.target, "Git requires the threads target")
+  await (options.prepare ?? prepareGitSources)()
   const execute = options.execute ?? executeBounded
   const verify = options.verify ?? defaultVerifyWasiGit
   const gitSource = options.gitSourceDir ?? gitUpstreamDir
   const zlibSource = options.zlibSourceDir ?? zlibUpstreamDir
-  const config = wasiBuildConfiguration(recipe, { profile: true, forkProfile: true })
+  const config = wasiBuildConfiguration(recipe, {
+    profile: true,
+    forkProfile: gitRoute.forkProfile,
+  })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execute(sysrootCmd, sysrootArgs, recipe.root)
 
@@ -418,7 +424,7 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   try {
     // MinSizeRel optimizes target objects. An -O flag here also runs wasm-opt on CMake probes.
     const zlibCFlags = [
-      `--target=${wasiTarget}`,
+      `--target=${WASI_THREADS_TARGET}`,
       `--sysroot=${config.sysroot}`,
       `-ffile-prefix-map=${zlibSource}=zlib`,
     ]
@@ -492,8 +498,7 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
       destination,
       {
         sdk: built.sdk,
-        profile: "shared",
-        forkProfile: "required",
+        ...guestVerification(gitRoute),
       },
       undefined,
       {
@@ -516,7 +521,9 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
     zlibArchiveSha256: lock.upstream.zlib.archiveSha256,
     patches: lock.patches,
     libcRecipeIdentity: built.identity,
-    libcSha256: sha256Hex(readFileSync(resolve(built.sysroot, "lib", wasiTarget, "libc.a"))),
+    libcSha256: sha256Hex(
+      readFileSync(resolve(built.sysroot, "lib", WASI_THREADS_TARGET, "libc.a")),
+    ),
     processObjectSha256: sha256Hex(readFileSync(built.processObject)),
     forkObjectSha256: sha256Hex(readFileSync(built.forkObject)),
     raw: { bytes: raw.length, sha256: sha256Hex(raw) },

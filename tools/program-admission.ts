@@ -16,6 +16,8 @@ import {
   type PythonStdlibDescriptor,
 } from "./python-descriptor.ts"
 import {
+  GIT_PROGRAM_ID,
+  assertPreparedProfile,
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAMS,
   FAMILY,
@@ -32,6 +34,17 @@ import {
 
 export type PreparedReceipt = ReturnType<typeof validatePreparedProgram>["receipt"]
 
+const GIT_CONTINUATION_REQUIRED_EXPORTS = [
+  "wasi_thread_start",
+  "__wafflify_rewind",
+  "__wafflify_rewind_thread",
+] as const
+const WASM_FUNCTION_KIND = "function"
+const WASI_THREAD_SPAWN_IMPORT = {
+  module: "wasi",
+  name: "thread-spawn",
+  kind: WASM_FUNCTION_KIND,
+} as const
 const SYMBOL_FILE_PATTERN = /-symbols\.[^/]*$/
 const DERIVATION_FILE_PATTERN = /-program\.json$/
 const WASM_COMPANION_PATTERN = /\.wasm\.(?:gz|br)$/
@@ -389,7 +402,8 @@ function admitSingleWasmProgram(
     stripWasmNames(rawBytes) === rawBytes,
     `Program still contains a name section: ${wasmPath}`,
   )
-  assertNoRetiredRuntimeFsImports(wasmPath, new WebAssembly.Module(new Uint8Array(rawBytes)))
+  const module = new WebAssembly.Module(new Uint8Array(rawBytes))
+  assertNoRetiredRuntimeFsImports(wasmPath, module)
   const derivationPath = wasmPath.replace(/\.wasm$/, "-program.json")
   assert.ok(
     files.includes(derivationPath),
@@ -418,6 +432,26 @@ function admitSingleWasmProgram(
   }
 
   const validated = validatePreparedProgram(derivationRaw, rawBytes, producerBytes, symbolBytes)
+  assertPreparedProfile(programId, validated.receipt)
+  if (programId === GIT_PROGRAM_ID) {
+    const functions = new Set(
+      WebAssembly.Module.exports(module)
+        .filter((entry) => entry.kind === WASM_FUNCTION_KIND)
+        .map((entry) => entry.name),
+    )
+    for (const name of GIT_CONTINUATION_REQUIRED_EXPORTS) {
+      assert.ok(functions.has(name), `Git missing threaded continuation export ${name}`)
+    }
+    assert.ok(
+      WebAssembly.Module.imports(module).some(
+        (entry) =>
+          entry.module === WASI_THREAD_SPAWN_IMPORT.module &&
+          entry.name === WASI_THREAD_SPAWN_IMPORT.name &&
+          entry.kind === WASI_THREAD_SPAWN_IMPORT.kind,
+      ),
+      `Git missing ${WASI_THREAD_SPAWN_IMPORT.module}.${WASI_THREAD_SPAWN_IMPORT.name}`,
+    )
+  }
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
   if (symbolsPath && symbolBytes) {
     const symbolCompanions = admitProgramCompanions(root, symbolsPath, symbolBytes, false)

@@ -7,6 +7,7 @@ import {
   wasiSysrootOutputs,
   wasiTarget,
   type WasiBuildRecipe,
+  type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 
 /**
@@ -37,6 +38,8 @@ export function writeFixtureSdk(sdk: string): void {
 
 export interface ReceiptedWasiRecipeOptions {
   readonly env?: NodeJS.ProcessEnv
+  readonly target?: WasiTarget
+  readonly forkProfile?: "continuation"
   readonly extraLibraries?: readonly string[]
 }
 
@@ -53,19 +56,20 @@ export function createReceiptedWasiRecipe(options: ReceiptedWasiRecipeOptions = 
   writeFixtureSdk(sdk)
   const recipe: WasiBuildRecipe = {
     root,
+    target: options.target ?? wasiTarget,
     waffle: runtimeBuildInputs().root,
     env: { ...process.env, WAFFLE_DEV_SYSROOT: undefined, ...options.env, WASI_SDK_PATH: sdk },
   }
-  const config = wasiBuildConfiguration(recipe, { profile: true })
-  for (const rel of wasiSysrootOutputs(wasiTarget)) {
+  const config = wasiBuildConfiguration(recipe, { profile: true, forkProfile: options.forkProfile })
+  for (const rel of wasiSysrootOutputs(config.target)) {
     const target = resolve(config.sysroot, rel)
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target, `fixture ${rel}`)
   }
-  const outputsManifest = resolve(config.sysroot, "share", wasiTarget, "sysroot-outputs.txt")
+  const outputsManifest = resolve(config.sysroot, "share", config.target, "sysroot-outputs.txt")
   mkdirSync(dirname(outputsManifest), { recursive: true })
-  writeFileSync(outputsManifest, `${wasiSysrootOutputs(wasiTarget).join("\n")}\n`)
-  const libDir = resolve(config.sysroot, "lib", wasiTarget)
+  writeFileSync(outputsManifest, `${wasiSysrootOutputs(config.target).join("\n")}\n`)
+  const libDir = resolve(config.sysroot, "lib", config.target)
   mkdirSync(libDir, { recursive: true })
   for (const name of options.extraLibraries ?? []) {
     writeFileSync(resolve(libDir, name), `fixture ${name}`)

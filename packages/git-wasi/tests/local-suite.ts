@@ -2,12 +2,13 @@ import { describe, expect, test, type afterAll, type beforeAll } from "bun:test"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
-import { buildTestFixtures, type BuiltFixtures } from "./fixtures.ts"
+import { testFixtures, type BuiltFixtures } from "./fixtures.ts"
 import {
   MaintenanceMode,
   type MaintenanceModeValue,
   verifyScenarioAgainstOracle,
 } from "./harness.ts"
+import { THREADED_SCENARIOS } from "./threaded-scenarios.ts"
 import { ADDED_SCENARIOS, LOCAL_SCENARIOS } from "./scenarios.ts"
 
 const stagedGitWasm = resolve(gitWasiPackageRoot, "dist/git.wasm")
@@ -68,7 +69,7 @@ export function testGitScenarios(
 
   describe.skipIf(!artifactsReady)("unmodified Git 2.56.0 local S3 verification", () => {
     before(() => {
-      fixtures = buildTestFixtures()
+      fixtures = testFixtures()
     })
 
     after(() => {
@@ -85,4 +86,36 @@ export function testGitScenarios(
     describe(`50 named local scenarios (${localMaintenance})`, localScenarios)
     describe(`4 added S3 scenarios (${maintenance})`, addedScenarios)
   })
+}
+
+export function testGitThreadedScenarios(
+  mode: MaintenanceModeValue,
+  before: typeof beforeAll,
+  after: typeof afterAll,
+  scenarios: readonly (typeof THREADED_SCENARIOS)[number][] = THREADED_SCENARIOS,
+): void {
+  const foreground = mode === MaintenanceMode.FOREGROUND
+  const maintenance = foreground ? "foreground auto-maintenance" : "maintenance.auto=false"
+  let fixtures: BuiltFixtures
+
+  describe.skipIf(!artifactsReady)(
+    `unmodified Git 2.56.0 threaded verification (${maintenance})`,
+    () => {
+      before(() => {
+        fixtures = testFixtures()
+      })
+
+      after(() => {
+        fixtures?.cleanup()
+      })
+
+      test.each(scenarios)(
+        `threaded (${maintenance}) > $name`,
+        async (scenario) => {
+          await verifyScenarioAgainstOracle(scenario, fixtures, mode)
+        },
+        SCENARIO_TIMEOUT_MS,
+      )
+    },
+  )
 }

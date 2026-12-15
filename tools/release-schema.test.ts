@@ -114,7 +114,10 @@ function makeFullCatalogFixture() {
         gzip: `${id}.wasm.gz`,
         brotli: `${id}.wasm.br`,
         derivation: `${id}-program.json`,
-        prepared: { revision: 5, interruptRevision: 43 },
+        prepared:
+          id === "git"
+            ? { profile: "supervised-thread", fork: "continuation" }
+            : { revision: 5, interruptRevision: 43 },
         ...(needsSymbols ? { symbols: `${id}-symbols.json` } : {}),
       }
     })
@@ -277,6 +280,15 @@ describe("waffle-program-release/4 schema", () => {
   })
 
   test("enforces exact canonical programs, threaded targets, and Python contract", () => {
+    const gitCatalog = makeFullCatalogFixture()
+    const git = gitCatalog.families.find((family) => family.name === "git-wasi")!.programs[0]!
+    git.target = WASI_TARGETS.wasip1
+    expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/must use target/)
+    git.target = WASI_TARGETS.wasip1Threads
+    for (const profile of ["ordinary", "shared", "supervised-thread"]) {
+      Object.assign(git.prepared, { profile, fork: null })
+      expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
+    }
     const missingRgThreads = makeFullCatalogFixture()
     const ripgrep1 = missingRgThreads.families.find((family) => family.name === "ripgrep")!
     ripgrep1.programs = ripgrep1.programs.filter((program) => program.id !== "rg-threads")

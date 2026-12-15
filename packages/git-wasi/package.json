@@ -2,7 +2,7 @@
   "name": "@waffle-os/git-wasi",
   "version": "0.0.0",
   "private": true,
-  "description": "Unmodified upstream Git 2.56.0 (NO_PTHREADS) built against Waffle's WASI fork-to-exec profile.",
+  "description": "Unmodified threaded Git 2.56.0 with Waffle continuation fork.",
   "license": "GPL-2.0-only",
   "repository": {
     "type": "git",
@@ -16,7 +16,7 @@
     "notices": "node scripts/notices.ts",
     "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
-    "test:wasi": "bun test --parallel=2 tests/git-foreground-wasi.test.ts tests/git-local-wasi.test.ts",
+    "test:wasi": "bun test tests/git-local-wasi.test.ts && bun test tests/git-foreground-wasi.test.ts && bun test tests/git-threaded-wasi.test.ts && bun test tests/git-threaded-foreground-wasi.test.ts && bun test tests/git-fetch-stress-wasi.test.ts",
     "typecheck": "tsc -p ."
   },
   "waffleHostInterface": 8

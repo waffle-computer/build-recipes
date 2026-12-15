@@ -1,11 +1,17 @@
 # Waffle git-wasi
 
-Builds unmodified upstream Git 2.56.0 (`NO_PTHREADS`) and `zlib` 1.4 as a raw `wasm32-wasip1` program bundle on Waffle's Phase 1 C fork-to-exec profile.
+This recipe builds unmodified Git 2.56.0 and static zlib 1.4 for `wasm32-wasip1-threads`. Waffle installs one executable at `/usr/bin/git` with the alias `/bin/git` and mode `0755`. Wafflify prepares both the main entry and the pthread entry for continuation fork.
 
 ```sh
 bun scripts/build-family.ts git-wasi
 ```
 
-`/usr/bin/git` and `/bin/git` share one lazy program installed with executable mode (`0o755`). Local Git operations — including hooks, direct `!` aliases, editors, textconv, PTY pagers, foreground auto-maintenance, merge, stash, rebase, worktrees, repack, archive, and bundle — run unmodified against Waffle's `fork()` / `execve()` / pipe / signal / PTY kernel primitives.
+Git uses its default thread counts for grep, packing and index work. The runtime allows four secondary threads per process and 32 MiB of memory per threaded image. The build reserves a 1 MiB stack. Git sizes its index preload pool from the index entry count. At 2,500 entries it requests a fifth thread. For larger indexes, disable preloading on commands that use it.
 
-See [build recipe](build-recipe.json) and [pinned provenance](sources.lock.json).
+```sh
+git -c core.preloadindex=false diff
+```
+
+Hooks, external filters, editors and pagers need their executables installed. Local transport such as `git clone --no-local` also needs a shell at `/bin/sh` and an upload-pack command. The test suite supplies a restricted helper for its fixture repository. The public package contains only Git and its release files. This build omits HTTP and HTTPS transport.
+
+See the [build recipe](build-recipe.json) and [pinned sources and licenses](sources.lock.json).

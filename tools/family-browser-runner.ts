@@ -18,6 +18,7 @@ import type {
   BrowserBorrowedStdlibMember,
   BrowserQualificationManifest,
 } from "./family-browser-app.ts"
+import { browserHelpers } from "./family-spec.ts"
 import { FamilyBrowserRoute } from "./family-browser-routes.ts"
 import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
@@ -142,6 +143,18 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
         prepared: program.prepared,
       }
     })
+    const helpers = browserHelpers(bundle.manifest.family).map(
+      ({ id, path, aliases, evidence }) => {
+        const record = bundle.manifest.evidenceFiles?.find((file) => file.path === evidence)
+        assert.ok(record, `Missing verified fixture ${evidence}`)
+        const url = `/${evidence}`
+        routes.set(url, {
+          body: Bun.file(join(bundle.bundleDir, evidence)),
+          contentType: "application/wasm",
+        })
+        return { id, path, aliases, url, bytes: record.bytes, sha256: record.sha256 }
+      },
+    )
     let pythonStdlib:
       | {
           readonly url: string
@@ -169,6 +182,7 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
     return {
       family: bundle.manifest.family,
       programs,
+      helpers,
       ...(pythonStdlib ? { pythonStdlib } : {}),
     }
   })
@@ -280,6 +294,9 @@ async function runQualificationPage(
   const disposed = await page.locator("body").getAttribute("data-disposed")
   assert.equal(disposed, "true", "Runtime did not report disposed=true")
   assert.deepEqual(errors, [], `Unexpected browser errors on ${engine}: ${JSON.stringify(errors)}`)
+  const locks = await page.evaluate(() => navigator.locks.query())
+  assert.deepEqual(locks.held, [], "Web Locks survived disposal")
+  assert.deepEqual(locks.pending, [], "Pending Web Locks survived disposal")
   const heapAfter = cdp ? await cdp.send("Runtime.getHeapUsage") : undefined
   await cdp?.detach()
   return { workers, heapBefore, heapAfter, pageResult: parsed }

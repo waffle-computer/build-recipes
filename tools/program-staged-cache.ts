@@ -12,13 +12,12 @@ import {
 import { basename, dirname, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
-  VerificationMode,
   WASI_THREADS_TARGET,
   programBytesIdentity,
   verifyWasiGuest,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { FORK_PROFILE, verifyProgramImports, type ForkProfilePolicy } from "./linked-artifacts.ts"
+import { findLinkedRoute, guestVerification, verifyProgramImports } from "./linked-artifacts.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { readProgramLocaleProof } from "./program-locales/prepare.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
@@ -62,7 +61,6 @@ export interface FamilySnapshotSpec {
   readonly usesLocales: boolean
   readonly excludedDistFiles: readonly string[]
   readonly recreatePublic: boolean
-  readonly forkProfile?: ForkProfilePolicy
   readonly native?: NativeOutputSpec
 }
 
@@ -126,12 +124,11 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
   "git-wasi": {
     family: "git-wasi",
     packageDir: "packages/git-wasi",
-    rawDir: ".build/git-wasi/wasm32-wasip1/release",
-    rawPrograms: [{ name: "git", rawFile: "git.wasm" }],
+    rawDir: ".build/git-wasi/wasm32-wasip1-threads/release",
+    rawPrograms: [{ name: "git", rawFile: "git.wasm", target: WASI_THREADS_TARGET }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt", "dist/git.source.json"],
     recreatePublic: false,
-    forkProfile: FORK_PROFILE.REQUIRED,
     native: {
       directory: "packages/git-wasi/.build/native",
       executable: "git",
@@ -324,11 +321,9 @@ function verifyRawProgram(
     })
   const rawPath = resolve(rawRoot, rawFileOverride ?? program.rawFile)
   const rawBytes = assertRegularFile(rawPath, `Raw ${spec.family} guest ${program.name}`)
-  verifier(rawPath, {
-    profile: VerificationMode.Shared,
-    ...(program.target ? { target: program.target } : {}),
-    ...(spec.forkProfile ? { forkProfile: spec.forkProfile } : {}),
-  })
+  const route = findLinkedRoute(spec.family, program.name, program.target)
+  assert.ok(route, `Missing route for ${spec.family}/${program.name}`)
+  verifier(rawPath, guestVerification(route))
   if (!options.verifier) {
     verifyProgramImports(spec.family, program.name, rawPath, program.target)
   }

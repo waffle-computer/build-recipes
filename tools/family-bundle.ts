@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import {
+  browserHelpers,
   deriveUpstreamsFromSourceLock,
   isOnboardedFamily,
   QUALIFICATION_MODE,
@@ -804,9 +805,10 @@ function verifyBundleEvidenceInventory(
       `Unexpected bundle root entry for ${manifest.family}: ${entry.name}`,
     )
   }
+  const helpers = browserHelpers(manifest.family)
   if (!manifest.evidenceFiles) {
     assert.ok(
-      !requireColdBuild,
+      !requireColdBuild && helpers.length === 0,
       `Bundle ${manifest.family} missing required manifest.evidenceFiles inventory`,
     )
     return
@@ -822,6 +824,9 @@ function verifyBundleEvidenceInventory(
       `Duplicate manifest.evidenceFiles entry for ${manifest.family}: ${entry.path}`,
     )
     expectedByPath.set(entry.path, entry)
+  }
+  for (const { evidence } of helpers) {
+    assert.ok(expectedByPath.has(evidence), `Missing required browser helper: ${evidence}`)
   }
   if (requireColdBuild) {
     assertColdRequiredEvidenceInventory(repoRoot, manifest, expectedByPath)

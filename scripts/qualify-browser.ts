@@ -7,6 +7,7 @@ import {
   runFamilyBrowserQualification,
   type FamilyBrowser,
 } from "../tools/family-browser-runner.ts"
+import { assertBrowserHelperFetches } from "../tools/family-spec.ts"
 import { verifyFamilyBundleDirectory, type VerifiedFamilyBundle } from "../tools/family-bundle.ts"
 import {
   assertLowerHex40,
@@ -441,6 +442,7 @@ async function main(): Promise<void> {
     engine: args.engine,
     bundles,
   })
+  assertBrowserHelperFetches(args.families, result.pageResult.observedAssetFetches)
   const consumerQualification = await runViteConsumerQualification(args.engine, bundles, lock)
   const receipt = {
     schema: "waffle-browser-qualification/1",

@@ -11,7 +11,7 @@
   "programs": [
     {
       "id": "git",
-      "target": "wasm32-wasip1",
+      "target": "wasm32-wasip1-threads",
       "path": "/usr/bin/git",
       "aliases": ["/bin/git"]
     }

@@ -54,6 +54,16 @@ describe("ci-plan matrix selection", () => {
     expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
   })
 
+  test("qualifies Git-only changes on all engines", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/git-wasi/scripts/build-git-wasi.ts"],
+    })
+    expect(plan.families.family).toEqual(["git-wasi"])
+    expect(plan.browser.engine).toEqual([...BROWSER_ENGINES])
+  })
+
   test("preserves canonical family ordering across multi-family PR diffs", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
