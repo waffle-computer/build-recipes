@@ -1,14 +1,30 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { PROGRAM_MAX_MEMORY_BYTES, wasiTarget } from "@waffle-os/runtime/tooling"
+import type { PreparedReceipt } from "@waffle-os/runtime"
+import {
+  PROGRAM_MAX_MEMORY_BYTES,
+  WASI_THREADS_TARGET,
+  wasiTarget,
+  type WasiTarget,
+} from "@waffle-os/runtime/tooling"
+import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { buildWebGpuSdk, type BuiltWebGpuSdk } from "../../webgpu-sdk/scripts/build-sdk.ts"
-import { buildRoot, demosOutDir, ensureCppWasiConfig, fileByteSize, packageRoot } from "./common.ts"
+import {
+  ALL_WINK_TARGETS,
+  buildRoot,
+  demosOutDir,
+  ensureCppWasiConfig,
+  fileByteSize,
+  packageRoot,
+} from "./common.ts"
 import { buildWink, type BuiltWinkArtifact } from "./build-wink.ts"
 
 const WINK_DEMO_STACK_BYTES = 16 * 1024 * 1024
+const WINK_THREADED_MAIN_STACK_BYTES = 4 * 1024 * 1024
+const WINK_THREADED_MAX_MEMORY_BYTES = 192 * 1024 * 1024
 const WINK_DEMO_COMMON_CFLAGS = [
   "-std=c11",
   "-O2",
@@ -20,22 +36,36 @@ const WINK_DEMO_COMMON_CFLAGS = [
   "-D_WASI_EMULATED_GETPID",
 ] as const
 
+export interface PreparedThreadedDemo {
+  readonly rawWasmPath: string
+  readonly preparedWasmPath: string
+  readonly receiptPath: string
+  readonly receipt: PreparedReceipt
+}
+
 export interface BuiltWinkDemos {
   readonly wink: BuiltWinkArtifact
+  readonly winkThreads: BuiltWinkArtifact
   readonly sdk: BuiltWebGpuSdk
   readonly smokeWasm: string
   readonly gearsWasm: string
   readonly sceneWasm: string
+  readonly threadedTest: PreparedThreadedDemo
   readonly sizes: {
     readonly libWinkBytes: number
     readonly libWinkTintBytes: number
+    readonly libWinkThreadsBytes: number
+    readonly libWinkTintThreadsBytes: number
     readonly smokeWasmBytes: number
     readonly gearsWasmBytes: number
     readonly sceneWasmBytes: number
+    readonly threadedRawWasmBytes: number
+    readonly threadedPreparedWasmBytes: number
   }
 }
 
 interface LinkDemoSpec {
+  readonly target: WasiTarget
   readonly name: string
   readonly sources: readonly string[]
   readonly includeWayland: boolean
@@ -53,10 +83,11 @@ function isDemoUpToDate(wasmPath: string, inputs: readonly string[]): boolean {
 }
 
 function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWebGpuSdk): string {
-  const { cfg, env } = ensureCppWasiConfig(wasiTarget)
-  const targetInfo = sdk.targets[wasiTarget]
+  const { cfg, env } = ensureCppWasiConfig(spec.target)
+  const targetInfo = sdk.targets[spec.target]
+  const isThreaded = spec.target === WASI_THREADS_TARGET
   mkdirSync(demosOutDir, { recursive: true })
-  const objDir = join(demosOutDir, "obj")
+  const objDir = join(demosOutDir, "obj", spec.target)
   mkdirSync(objDir, { recursive: true })
 
   const wasmPath = join(demosOutDir, `${spec.name}.wasm`)
@@ -105,6 +136,10 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
     return objPath
   })
 
+  const memoryFlag = isThreaded
+    ? `-Wl,--import-memory,--export-memory,--shared-memory,--max-memory=${WINK_THREADED_MAX_MEMORY_BYTES}`
+    : `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`
+  const stackBytes = isThreaded ? WINK_THREADED_MAIN_STACK_BYTES : WINK_DEMO_STACK_BYTES
   const cxxLinker = join(cfg.sdk, "bin/clang++")
   const linkArgs = targetFlags.concat(
     "-fno-exceptions",
@@ -115,8 +150,8 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
     "-lwasi-emulated-process-clocks",
     "-lm",
     cfg.cLinkFlags,
-    `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
-    `-Wl,-z,stack-size=${WINK_DEMO_STACK_BYTES}`,
+    memoryFlag,
+    `-Wl,-z,stack-size=${stackBytes}`,
     "-Wl,--gc-sections",
     "-o",
     wasmPath,
@@ -129,6 +164,7 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
 export function buildWinkLifecycleTestWasm(wink: BuiltWinkArtifact, sdk: BuiltWebGpuSdk): string {
   return linkWinkDemo(
     {
+      target: wasiTarget,
       name: "wink-lifecycle-test",
       sources: [
         join(packageRoot, "tests/wink_wasi_lifecycle_test.c"),
@@ -143,13 +179,37 @@ export function buildWinkLifecycleTestWasm(wink: BuiltWinkArtifact, sdk: BuiltWe
   )
 }
 
+async function prepareThreadedDemo(rawWasmPath: string): Promise<PreparedThreadedDemo> {
+  const preparedWasmPath = rawWasmPath.replace(/\.wasm$/, ".prepared.wasm")
+  const receiptPath = rawWasmPath.replace(/\.wasm$/, ".receipt.json")
+  const lockPath = join(packageRoot, "../../waffle-sdk.lock.json")
+  if (
+    isDemoUpToDate(preparedWasmPath, [rawWasmPath, lockPath]) &&
+    isDemoUpToDate(receiptPath, [rawWasmPath, lockPath])
+  ) {
+    const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as PreparedReceipt
+    return { rawWasmPath, preparedWasmPath, receiptPath, receipt }
+  }
+  const rawBytes = new Uint8Array(readFileSync(rawWasmPath))
+  const prepared = await withPinnedWafflifyPreparation((prepare) => prepare.prepare(rawBytes))
+  writeFileSync(preparedWasmPath, prepared.bytes)
+  writeFileSync(receiptPath, JSON.stringify(prepared.operation.receipt, null, 2))
+  return {
+    rawWasmPath,
+    preparedWasmPath,
+    receiptPath,
+    receipt: prepared.operation.receipt,
+  }
+}
+
 export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
   const { env } = ensureCppWasiConfig(wasiTarget)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
     process.env.WASI_SDK_PATH = env.WASI_SDK_PATH
   }
-  const sdk = await buildWebGpuSdk([wasiTarget])
-  const wink = buildWink()
+  const sdk = await buildWebGpuSdk(ALL_WINK_TARGETS)
+  const wink = buildWink(wasiTarget)
+  const winkThreads = buildWink(WASI_THREADS_TARGET)
   const mesaTestDir = join(buildRoot, "src/mesa-wink/wink/test")
   const mesaIncludeDir = join(buildRoot, "src/mesa-wink/include")
   assert.ok(
@@ -159,6 +219,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
 
   const smokeWasm = linkWinkDemo(
     {
+      target: wasiTarget,
       name: "wink_smoke",
       sources: [join(packageRoot, "demos/wink_smoke_waffle.c")],
       includeWayland: false,
@@ -176,6 +237,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
 
   const gearsWasm = linkWinkDemo(
     {
+      target: wasiTarget,
       name: "wink-gears",
       sources: [join(packageRoot, "demos/wink_gears.c"), sdk.wayland.xdgShellProtocolC],
       includeWayland: true,
@@ -187,6 +249,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
 
   const sceneWasm = linkWinkDemo(
     {
+      target: wasiTarget,
       name: "wink-gl33-scene",
       sources: [join(packageRoot, "demos/wink_gl33_scene.c"), sdk.wayland.xdgShellProtocolC],
       includeWayland: true,
@@ -196,18 +259,37 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const threadedRawWasm = linkWinkDemo(
+    {
+      target: WASI_THREADS_TARGET,
+      name: "wink-threaded-test",
+      sources: [join(packageRoot, "demos/wink_threaded_test.c"), sdk.wayland.xdgShellProtocolC],
+      includeWayland: true,
+      extraCFlags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+    },
+    winkThreads,
+    sdk,
+  )
+  const threadedTest = await prepareThreadedDemo(threadedRawWasm)
+
   return {
     wink,
+    winkThreads,
     sdk,
     smokeWasm,
     gearsWasm,
     sceneWasm,
+    threadedTest,
     sizes: {
       libWinkBytes: wink.winkBytes,
       libWinkTintBytes: wink.tintBytes,
+      libWinkThreadsBytes: winkThreads.winkBytes,
+      libWinkTintThreadsBytes: winkThreads.tintBytes,
       smokeWasmBytes: fileByteSize(smokeWasm),
       gearsWasmBytes: fileByteSize(gearsWasm),
       sceneWasmBytes: fileByteSize(sceneWasm),
+      threadedRawWasmBytes: fileByteSize(threadedRawWasm),
+      threadedPreparedWasmBytes: fileByteSize(threadedTest.preparedWasmPath),
     },
   }
 }

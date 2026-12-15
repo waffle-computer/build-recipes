@@ -4,8 +4,9 @@ import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSyn
 import { availableParallelism } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  ALL_WINK_TARGETS,
   applyPatchFile,
   buildRoot,
   cloneDirectoryTree,
@@ -20,9 +21,10 @@ import {
   sha256File,
   sha256String,
   sourcesLock,
+  verifyArchiveNoEmscriptenSymbols,
   verifySingleThreadedArchiveHygiene,
   wasiLibcPinFile,
-  winkOutDir,
+  winkOutDirForTarget,
   writeStamp,
   type SourcePinEntry,
 } from "./common.ts"
@@ -53,6 +55,7 @@ const WINK_MESA_ARCHIVES = [
 ] as const
 
 export interface BuiltWinkArtifact {
+  readonly target: WasiTarget
   readonly outDir: string
   readonly libWinkPath: string
   readonly libWinkTintPath: string
@@ -166,9 +169,11 @@ function writeWasiCrossFile(
   crossPath: string,
   sdkPath: string,
   sysrootPath: string,
-  targetTriple: string,
+  targetTriple: WasiTarget,
   tintId: string,
 ): void {
+  const isThreaded = targetTriple === WASI_THREADS_TARGET
+  const threadFlags = isThreaded ? ["-pthread", "-matomics", "-mbulk-memory"] : []
   const baseArgs = [
     `--target=${targetTriple}`,
     `--sysroot=${sysrootPath}`,
@@ -183,7 +188,7 @@ function writeWasiCrossFile(
     "-D_WASI_EMULATED_PROCESS_CLOCKS",
     "-D_WASI_EMULATED_GETPID",
     `-DGEX_TINT_ID="${tintId}"`,
-  ]
+  ].concat(threadFlags)
   const cppArgs = baseArgs.concat("-fno-exceptions", "-fno-rtti")
   const linkArgs = [
     `--target=${targetTriple}`,
@@ -191,7 +196,7 @@ function writeWasiCrossFile(
     "-Wl,-mllvm,-wasm-enable-sjlj",
     "-Wl,-mllvm,-wasm-use-legacy-eh=false",
     "--no-wasm-opt",
-  ]
+  ].concat(isThreaded ? ["-pthread"] : [])
   const content = [
     "[binaries]",
     `c = '${join(sdkPath, "bin/clang")}'`,
@@ -222,6 +227,7 @@ function writeWasiCrossFile(
 }
 
 function computeWinkBuildKey(
+  target: WasiTarget,
   sdkPath: string,
   sysrootPath: string,
   tint: BuiltTintArtifact,
@@ -231,6 +237,7 @@ function computeWinkBuildKey(
   )
   return sha256String(
     JSON.stringify({
+      target,
       mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
       patches: patchHashes,
       winkWaffleC: sha256File(join(packageRoot, "src/wink_waffle.c")),
@@ -245,21 +252,23 @@ function computeWinkBuildKey(
   )
 }
 
-export function buildWink(): BuiltWinkArtifact {
-  const tint = buildTint()
-  const { cfg, env } = ensureCppWasiConfig(wasiTarget)
-  const buildKey = computeWinkBuildKey(cfg.sdk, cfg.sysroot, tint)
-  const libWinkPath = join(winkOutDir, "libwink.a")
-  const includeDir = join(winkOutDir, "include")
+export function buildWink(target: WasiTarget = wasiTarget): BuiltWinkArtifact {
+  const tint = buildTint(target)
+  const { cfg, env } = ensureCppWasiConfig(target)
+  const outDir = winkOutDirForTarget(target)
+  const buildKey = computeWinkBuildKey(target, cfg.sdk, cfg.sysroot, tint)
+  const libWinkPath = join(outDir, "libwink.a")
+  const includeDir = join(outDir, "include")
 
   if (
-    isStampCurrent(winkOutDir, buildKey) &&
+    isStampCurrent(outDir, buildKey) &&
     existsSync(libWinkPath) &&
     existsSync(join(includeDir, "wink.h")) &&
     existsSync(join(includeDir, "wink_waffle.h"))
   ) {
     return {
-      outDir: winkOutDir,
+      target,
+      outDir,
       libWinkPath,
       libWinkTintPath: tint.libWinkTintPath,
       includeDir,
@@ -285,11 +294,12 @@ export function buildWink(): BuiltWinkArtifact {
   }
 
   const webgpuRoot = stageWebGpuIncludeRoot()
-  const crossFile = join(buildRoot, "wasi.cross.ini")
+  const crossFile = join(buildRoot, `wasi-${target}.cross.ini`)
   const tintId = `waffle-wink-tint-${sourcesLock.upstreams.dawn.revision.slice(0, 8)}`
-  writeWasiCrossFile(crossFile, cfg.sdk, cfg.sysroot, cfg.target, tintId)
+  writeWasiCrossFile(crossFile, cfg.sdk, cfg.sysroot, target, tintId)
 
-  const mesonBuildDir = join(buildRoot, "meson-wink")
+  const isThreaded = target === WASI_THREADS_TARGET
+  const mesonBuildDir = join(buildRoot, `meson-wink-${target}`)
   const mesonArgs = [
     "setup",
     mesonBuildDir,
@@ -332,7 +342,7 @@ export function buildWink(): BuiltWinkArtifact {
     `-Dgex-emdawn-dir=${webgpuRoot}`,
     `-Dgex-tint-dir=${tint.outDir}`,
     "-Dwink=enabled",
-    "-Dgex-wasm-threads=disabled",
+    `-Dgex-wasm-threads=${isThreaded ? "enabled" : "disabled"}`,
   ]
   if (existsSync(join(mesonBuildDir, "build.ninja"))) {
     mesonArgs.splice(1, 0, "--wipe")
@@ -346,20 +356,7 @@ export function buildWink(): BuiltWinkArtifact {
     stdio: "inherit",
   })
 
-  const winkRelocObj = join(mesonBuildDir, "src/gallium/targets/wink-wasm/wink.o")
-  const wasmLd = join(cfg.sdk, "bin/wasm-ld")
-  const relocArgs = [
-    "-r",
-    "-o",
-    winkRelocObj,
-    "--whole-archive",
-    join(mesonBuildDir, WINK_MESA_WHOLE_ARCHIVE),
-    "--no-whole-archive",
-  ].concat(WINK_MESA_ARCHIVES.map((relPath) => join(mesonBuildDir, relPath)))
-  execFileSync(wasmLd, relocArgs, { env: toolEnv, stdio: "inherit" })
-  assert.ok(existsSync(winkRelocObj), `Missing wink.o at ${winkRelocObj}`)
-
-  const winkWaffleObj = join(buildRoot, "wink_waffle.o")
+  const winkWaffleObj = join(buildRoot, `wink_waffle-${target}.o`)
   const webgpuSdkIncludeDir = join(packageRoot, "../webgpu-sdk/include")
   execFileSync(
     cfg.linker,
@@ -387,22 +384,54 @@ export function buildWink(): BuiltWinkArtifact {
   mkdirSync(includeDir, { recursive: true })
   rmSync(libWinkPath, { force: true })
   const llvmAr = join(cfg.sdk, "bin/llvm-ar")
-  execFileSync(llvmAr, ["rcs", libWinkPath, winkRelocObj, winkWaffleObj], {
-    env: toolEnv,
-    stdio: "inherit",
-  })
+  if (isThreaded) {
+    /* wasm-ld -r cannot emit TLS relocations against external libc `errno` under shared memory;
+       merge the Mesa static archives + wink_waffle.o directly via an llvm-ar MRI script. */
+    const mriArchives = [WINK_MESA_WHOLE_ARCHIVE].concat(Array.from(WINK_MESA_ARCHIVES))
+    const mriLines = [`create ${libWinkPath}`].concat(
+      mriArchives.map((relPath) => `addlib ${join(mesonBuildDir, relPath)}`),
+      [`addmod ${winkWaffleObj}`, "save", "end", ""],
+    )
+    execFileSync(llvmAr, ["-M"], {
+      env: toolEnv,
+      input: mriLines.join("\n"),
+      stdio: ["pipe", "inherit", "inherit"],
+    })
+  } else {
+    const winkRelocObj = join(mesonBuildDir, "src/gallium/targets/wink-wasm/wink.o")
+    const wasmLd = join(cfg.sdk, "bin/wasm-ld")
+    const relocArgs = [
+      "-r",
+      "-o",
+      winkRelocObj,
+      "--whole-archive",
+      join(mesonBuildDir, WINK_MESA_WHOLE_ARCHIVE),
+      "--no-whole-archive",
+    ].concat(WINK_MESA_ARCHIVES.map((relPath) => join(mesonBuildDir, relPath)))
+    execFileSync(wasmLd, relocArgs, { env: toolEnv, stdio: "inherit" })
+    assert.ok(existsSync(winkRelocObj), `Missing wink.o at ${winkRelocObj}`)
+    execFileSync(llvmAr, ["rcs", libWinkPath, winkRelocObj, winkWaffleObj], {
+      env: toolEnv,
+      stdio: "inherit",
+    })
+  }
 
-  verifySingleThreadedArchiveHygiene(cfg.sdk, libWinkPath, "libwink.a")
+  if (target === wasiTarget) {
+    verifySingleThreadedArchiveHygiene(cfg.sdk, libWinkPath, "libwink.a")
+  } else {
+    verifyArchiveNoEmscriptenSymbols(cfg.sdk, libWinkPath, `libwink.a (${target})`)
+  }
 
   copyFileSync(
     join(patchedMesaDir, "src/gallium/targets/wink-wasm/wink.h"),
     join(includeDir, "wink.h"),
   )
   copyFileSync(join(packageRoot, "include/wink_waffle.h"), join(includeDir, "wink_waffle.h"))
-  writeStamp(winkOutDir, buildKey)
+  writeStamp(outDir, buildKey)
 
   return {
-    outDir: winkOutDir,
+    target,
+    outDir,
     libWinkPath,
     libWinkTintPath: tint.libWinkTintPath,
     includeDir,
@@ -417,15 +446,19 @@ const isEntrypoint =
   pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
 
 if (isEntrypoint) {
-  const result = buildWink()
+  const targets = process.argv.includes("--all") ? ALL_WINK_TARGETS : [wasiTarget]
+  const results = targets.map((target) => buildWink(target))
   console.log(
     JSON.stringify(
       {
         status: "ok",
-        libWinkPath: result.libWinkPath,
-        winkBytes: result.winkBytes,
-        libWinkTintPath: result.libWinkTintPath,
-        tintBytes: result.tintBytes,
+        results: results.map((result) => ({
+          target: result.target,
+          libWinkPath: result.libWinkPath,
+          winkBytes: result.winkBytes,
+          libWinkTintPath: result.libWinkTintPath,
+          tintBytes: result.tintBytes,
+        })),
       },
       null,
       2,

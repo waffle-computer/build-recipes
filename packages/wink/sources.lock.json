@@ -10,7 +10,8 @@
         "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",
         "patches/mesa-wink/0002-gex-wgpu-wasi-browser-and-waitany.patch",
         "patches/mesa-wink/0003-wink-waffle-surface-swap-and-resize.patch",
-        "patches/mesa-wink/0004-gex-wgpu-tint-deterministic-id.patch"
+        "patches/mesa-wink/0004-gex-wgpu-tint-deterministic-id.patch",
+        "patches/mesa-wink/0005-wink-waffle-threaded-executor.patch"
       ]
     },
     "dawn": {

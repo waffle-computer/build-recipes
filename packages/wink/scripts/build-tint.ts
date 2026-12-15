@@ -4,8 +4,9 @@ import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs"
 import { availableParallelism } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  ALL_WINK_TARGETS,
   applyPatchFile,
   buildRoot,
   cloneDirectoryTree,
@@ -21,8 +22,9 @@ import {
   sha256File,
   sha256String,
   sourcesLock,
-  tintOutDir,
+  tintOutDirForTarget,
   toolchainFile,
+  verifyArchiveNoEmscriptenSymbols,
   verifySingleThreadedArchiveHygiene,
   wasiLibcPinFile,
   writeStamp,
@@ -47,6 +49,7 @@ export interface EnsureDawnSourceCacheOptions {
 }
 
 export interface BuiltTintArtifact {
+  readonly target: WasiTarget
   readonly outDir: string
   readonly libTintPath: string
   readonly libWinkTintPath: string
@@ -110,12 +113,13 @@ export function ensureDawnSourceCache(options: EnsureDawnSourceCacheOptions = {}
   })
 }
 
-function computeTintBuildKey(sdkPath: string, sysrootPath: string): string {
+function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: string): string {
   const patchHashes = sourcesLock.upstreams.dawn.patches.map((relPath) =>
     sha256File(join(packageRoot, relPath)),
   )
   return sha256String(
     JSON.stringify({
+      target,
       sourcePins: getTintSourcePins(sourcesLock.upstreams),
       patches: patchHashes,
       sdkPath,
@@ -143,22 +147,24 @@ function mergeArchivesWithMri(
   execFileSync(llvmAr, ["t", outArchive], { stdio: "ignore" })
 }
 
-export function buildTint(): BuiltTintArtifact {
-  const { cfg, env } = ensureCppWasiConfig(wasiTarget)
+export function buildTint(target: WasiTarget = wasiTarget): BuiltTintArtifact {
+  const { cfg, env } = ensureCppWasiConfig(target)
   const ninjaPath = resolveNinjaPath()
-  const buildKey = computeTintBuildKey(cfg.sdk, cfg.sysroot)
-  const libTintPath = join(tintOutDir, "libtint.a")
-  const libWinkTintPath = join(tintOutDir, "libwink_tint.a")
-  const includeDir = join(tintOutDir, "include")
+  const outDir = tintOutDirForTarget(target)
+  const buildKey = computeTintBuildKey(target, cfg.sdk, cfg.sysroot)
+  const libTintPath = join(outDir, "libtint.a")
+  const libWinkTintPath = join(outDir, "libwink_tint.a")
+  const includeDir = join(outDir, "include")
 
   if (
-    isStampCurrent(tintOutDir, buildKey) &&
+    isStampCurrent(outDir, buildKey) &&
     existsSync(libTintPath) &&
     existsSync(libWinkTintPath) &&
     existsSync(join(includeDir, "src/tint"))
   ) {
     return {
-      outDir: tintOutDir,
+      target,
+      outDir,
       libTintPath,
       libWinkTintPath,
       includeDir,
@@ -174,14 +180,15 @@ export function buildTint(): BuiltTintArtifact {
     applyPatchFile(patchedDawnDir, join(packageRoot, relPatch))
   }
 
-  const cmakeBuildDir = join(buildRoot, "cmake-tint")
-  const stageDir = join(buildRoot, "tint.staging")
+  const cmakeBuildDir = join(buildRoot, `cmake-tint-${target}`)
+  const stageDir = join(buildRoot, `tint-${target}.staging`)
   rmSync(cmakeBuildDir, { recursive: true, force: true })
   rmSync(stageDir, { recursive: true, force: true })
   mkdirSync(cmakeBuildDir, { recursive: true })
 
-  const cFlags = `${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
-  const cxxFlags = `-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
+  const threadFlags = target === WASI_THREADS_TARGET ? "-pthread -matomics -mbulk-memory " : ""
+  const cFlags = `${threadFlags}${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
+  const cxxFlags = `${threadFlags}-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
   const jobs = String(Math.max(1, availableParallelism()))
 
   let mergedArchives = 0
@@ -250,7 +257,11 @@ export function buildTint(): BuiltTintArtifact {
     const llvmAr = join(cfg.sdk, "bin/llvm-ar")
     const stagedWinkTint = join(stageDir, "libwink_tint.a")
     mergeArchivesWithMri(llvmAr, archives, stagedWinkTint)
-    verifySingleThreadedArchiveHygiene(cfg.sdk, stagedWinkTint, "libwink_tint.a")
+    if (target === wasiTarget) {
+      verifySingleThreadedArchiveHygiene(cfg.sdk, stagedWinkTint, "libwink_tint.a")
+    } else {
+      verifyArchiveNoEmscriptenSymbols(cfg.sdk, stagedWinkTint, `libwink_tint.a (${target})`)
+    }
     /* Mesa's src/wink/compiler/meson.build searches for libtint.a via cpp.find_library('tint'). */
     execFileSync("cp", ["--reflink=auto", stagedWinkTint, join(stageDir, "libtint.a")])
 
@@ -269,16 +280,18 @@ export function buildTint(): BuiltTintArtifact {
     )
     assert.ok(tintHeaders > 0 && abslHeaders > 0, "Failed to stage Tint/Abseil headers")
 
-    rmSync(tintOutDir, { recursive: true, force: true })
-    execFileSync("mv", [stageDir, tintOutDir])
-    writeStamp(tintOutDir, buildKey)
+    rmSync(outDir, { recursive: true, force: true })
+    mkdirSync(dirname(outDir), { recursive: true })
+    execFileSync("mv", [stageDir, outDir])
+    writeStamp(outDir, buildKey)
   } finally {
     rmSync(cmakeBuildDir, { recursive: true, force: true })
     rmSync(stageDir, { recursive: true, force: true })
   }
 
   return {
-    outDir: tintOutDir,
+    target,
+    outDir,
     libTintPath,
     libWinkTintPath,
     includeDir,
@@ -292,6 +305,7 @@ const isEntrypoint =
   pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
 
 if (isEntrypoint) {
-  const result = buildTint()
-  console.log(JSON.stringify({ status: "ok", ...result }, null, 2))
+  const targets = process.argv.includes("--all") ? ALL_WINK_TARGETS : [wasiTarget]
+  const results = targets.map((target) => buildTint(target))
+  console.log(JSON.stringify({ status: "ok", results }, null, 2))
 }

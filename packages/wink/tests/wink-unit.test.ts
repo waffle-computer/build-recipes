@@ -58,8 +58,8 @@ function buildSyntheticSmokePass(label: string): string {
   return lines.join("\n")
 }
 
-function runBackendCUnitSuite(): void {
-  withTempDir("wink-c-unit-", (dir) => {
+function runBackendCUnitSuite(threaded: boolean): void {
+  withTempDir(threaded ? "wink-c-unit-threaded-" : "wink-c-unit-", (dir) => {
     const webgpuIncludeRoot = join(dir, "include")
     mkdirSync(join(webgpuIncludeRoot, "webgpu"), { recursive: true })
     copyFileSync(
@@ -68,6 +68,7 @@ function runBackendCUnitSuite(): void {
     )
 
     const binPath = join(dir, "wink_backend_unit")
+    const extraFlags = threaded ? ["-pthread"] : []
     execFileSync(
       "clang",
       [
@@ -79,6 +80,8 @@ function runBackendCUnitSuite(): void {
         "-Werror",
         "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer",
+      ].concat(
+        extraFlags,
         `-I${webgpuIncludeRoot}`,
         `-I${join(packageRoot, "include")}`,
         `-I${join(packageRoot, "../webgpu-sdk/include")}`,
@@ -86,7 +89,7 @@ function runBackendCUnitSuite(): void {
         join(packageRoot, "tests/wink_backend_unit.c"),
         "-o",
         binPath,
-      ],
+      ),
       { stdio: "inherit" },
     )
 
@@ -339,7 +342,9 @@ function testSmokeReportRejectsDrift(): void {
 }
 
 describe("Wink backend C unit suite (P1 #1, #2, #4 + bounds & direct surface)", () => {
-  test("compiles and passes wink_waffle.c with ASan/UBSan", runBackendCUnitSuite)
+  test("compiles and passes wink_waffle.c with ASan/UBSan", () => runBackendCUnitSuite(false))
+  test("compiles and passes threaded wink_waffle.c with ASan/UBSan", () =>
+    runBackendCUnitSuite(true))
 })
 
 describe("Wink full-pin atomic source cache (P1 #3)", () => {
