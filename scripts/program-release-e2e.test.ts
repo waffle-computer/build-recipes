@@ -240,7 +240,9 @@ function selectProgramTemplate(
   },
 ): StagedTemplate {
   if (programId === "git") return templates.gitTemplate
-  if (programId === "dash" || programId === "bash") return templates.shellTemplate
+  if (programId === "dash" || programId === "bash" || programId === "init") {
+    return templates.shellTemplate
+  }
   if (hasSymbols) return templates.symbolsTemplate
   return templates.plainTemplate
 }
@@ -999,7 +1001,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
     })
     expect(assembled.families).toEqual(CANONICAL_FAMILIES)
-    expect(assembled.sourceArchiveCount).toBe(13)
+    expect(assembled.sourceArchiveCount).toBe(15)
 
     // Stage 5: Publish assembled assets directory directly to mock R2, then verify anonymous edge readback!
     const runtimeCopy = new Uint8Array(new ArrayBuffer(runtimeTarballBytes.byteLength))
@@ -1020,17 +1022,17 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       catalogSha256: assembled.catalogSha256,
       fetchImpl: edgeFetch,
     })
-    expect(readback.verifiedSources).toBe(13)
-    expect(readback.verifiedCompanions).toBe(92)
+    expect(readback.verifiedSources).toBe(15)
+    expect(readback.verifiedCompanions).toBe(96)
     expect(readback.catalogSha256).toBe(assembled.catalogSha256)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
 }
 
-describe("end-to-end 13-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end 15-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 13-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full 15-family assembly, write-once R2 publish, and anonymous edge readback",
     runFullElevenFamilyPipelineEndToEnd,
     60_000,
   )

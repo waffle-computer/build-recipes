@@ -81,10 +81,37 @@ struct WGPUDeviceImpl *waffle_wgpu_find_device(WaffleWgpuConnection *conn, Waffl
     return NULL;
 }
 
+#ifdef WAFFLE_WGPU_THREADED
+static _Atomic uintptr_t g_wire_slot_wait_hook = 0u;
+
+void waffle_wgpu_set_wire_slot_wait_hook(void (*hook)(void)) {
+    atomic_store_explicit(&g_wire_slot_wait_hook, (uintptr_t)hook, memory_order_release);
+}
+#else
+static uintptr_t g_wire_slot_wait_hook = 0u;
+
+void waffle_wgpu_set_wire_slot_wait_hook(void (*hook)(void)) {
+    g_wire_slot_wait_hook = (uintptr_t)hook;
+}
+#endif
+
+static inline void invoke_wire_slot_wait_hook(void) {
+#ifdef WAFFLE_WGPU_THREADED
+    uintptr_t hook_addr = atomic_load_explicit(&g_wire_slot_wait_hook, memory_order_acquire);
+#else
+    uintptr_t hook_addr = g_wire_slot_wait_hook;
+#endif
+    if (hook_addr == 0u) return;
+    void (*hook)(void) = NULL;
+    memcpy(&hook, &hook_addr, sizeof(hook));
+    hook();
+}
+
 int waffle_wgpu_wire_wait_slot_available(WaffleWgpuConnection *conn) {
     if (conn == NULL || conn->closed) return -1;
     while (conn->wire_inflight_count >= WAFFLE_WGPU_MAX_WIRE_INFLIGHT && !conn->closed) {
         if (waffle_wgpu_conn_flush(conn) != 0) return -1;
+        invoke_wire_slot_wait_hook();
         if (waffle_wgpu_drain_completions(conn, -1) < 0) return -1;
     }
     return conn->closed ? -1 : 0;

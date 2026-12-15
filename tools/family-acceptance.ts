@@ -1,4 +1,5 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
+import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
 import type { Runtime } from "@waffle-os/runtime"
@@ -91,11 +92,15 @@ export interface PythonBrowserNetworkContext {
   readonly tag: string
 }
 
+export type PostDisposeAcceptanceTask = (createRuntime: () => Runtime) => Promise<void>
+
 export interface FamilyAcceptanceSession {
   readonly runtime: Runtime
   readonly filesystem: Runtime["filesystem"]
   readonly descriptors: DescriptorTable
   readonly pythonNetwork?: PythonBrowserNetworkContext
+  readonly scheduleAfterRuntimeDispose?: (task: PostDisposeAcceptanceTask) => void
+  readonly packages?: readonly ProgramPackage[]
   exec(request: LaunchRequest): Promise<Execution>
   spawn(request: LaunchRequest): Promise<RunningProgram>
   filledPipe(input: string | Uint8Array): number
@@ -130,6 +135,7 @@ export interface ProgramAcceptanceOptions {
   readonly packages: readonly ProgramPackage[]
   readonly redirectFiles?: boolean
   readonly pythonNetwork?: PythonBrowserNetworkContext
+  readonly scheduleAfterRuntimeDispose?: (task: PostDisposeAcceptanceTask) => void
 }
 
 function assert(value: unknown, message: string): asserts value {
@@ -263,6 +269,8 @@ class Session implements FamilyAcceptanceSession {
     private readonly files: FilesystemClient,
     private readonly redirectFiles: boolean,
     readonly pythonNetwork?: PythonBrowserNetworkContext,
+    readonly scheduleAfterRuntimeDispose?: (task: PostDisposeAcceptanceTask) => void,
+    readonly packages?: readonly ProgramPackage[],
   ) {
     this.filesystem = runtime.filesystem
   }
@@ -431,6 +439,8 @@ async function createSession(
   launches: LaunchRecord[],
   redirectFiles: boolean,
   pythonNetwork?: PythonBrowserNetworkContext,
+  scheduleAfterRuntimeDispose?: (task: PostDisposeAcceptanceTask) => void,
+  packages?: readonly ProgramPackage[],
 ): Promise<Session> {
   const service = await runtime.processes()
   const transport = createWorkerProcessTransport({
@@ -505,6 +515,8 @@ async function createSession(
       files,
       redirectFiles,
       pythonNetwork,
+      scheduleAfterRuntimeDispose,
+      packages,
     )
   } catch (error) {
     descriptors.dispose()
@@ -573,7 +585,14 @@ async function createInstalledSession(
       },
     }
     return {
-      session: await createSession(runtime, launches, redirectFiles, pythonNetwork),
+      session: await createSession(
+        runtime,
+        launches,
+        redirectFiles,
+        pythonNetwork,
+        options.scheduleAfterRuntimeDispose,
+        options.packages,
+      ),
       installation,
     }
   } catch (error) {
@@ -1157,6 +1176,7 @@ const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
 export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] =
   BASE_FAMILY_ACCEPTANCE_CASES.concat(
     gitThreadCases,
+    initHostctlAcceptanceCases,
     shellAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )

@@ -1,0 +1,25 @@
+{
+  "files": [
+    "dist/init.wasm",
+    "dist/init-program.json",
+    "dist/init.wasm.gz",
+    "dist/init.wasm.br",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "init",
+      "target": "wasm32-wasip1",
+      "path": "/sbin/init",
+      "aliases": [
+        "/sbin/reboot",
+        "/sbin/poweroff",
+        "/sbin/halt",
+        "/usr/bin/reboot",
+        "/usr/bin/poweroff",
+        "/usr/bin/halt",
+        "/usr/bin/sync"
+      ]
+    }
+  ]
+}

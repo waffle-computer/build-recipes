@@ -413,4 +413,52 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(created).toHaveLength(1)
     expect(created[0]!.disposed).toBe(true)
   }, 30_000)
+
+  test("runs scheduleAfterRuntimeDispose tasks sequentially after disposing the scope runtime", async () => {
+    const { assets, grepFamily } = buildTestFixtures()
+    const created: ReturnType<typeof createMemoryRuntime>[] = []
+    let scopeRuntimeDisposedBeforeTask = false
+    let postTaskRan = false
+
+    const deferredCase: FamilyAcceptanceCase = {
+      name: "grep schedules post-dispose runtime task",
+      family: FAMILY.GREP,
+      run: async (session) => {
+        const scopeRuntime = session.runtime
+        await expectCommandExitCode(session, "/usr/bin/grep", GREP_EXIT_CODE)
+        session.scheduleAfterRuntimeDispose?.(async (createNextRuntime) => {
+          scopeRuntimeDisposedBeforeTask = scopeRuntime.disposed
+          const next = createNextRuntime()
+          try {
+            postTaskRan = true
+          } finally {
+            await next.dispose()
+          }
+        })
+      },
+    }
+
+    const result = await executeBrowserQualificationManifest({
+      manifest: { families: [grepFamily] },
+      cases: [deferredCase],
+      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      createRuntime: () => {
+        const runtime = createMemoryRuntime()
+        created.push(runtime)
+        return runtime
+      },
+      observedAssetPaths: [],
+      fetchWasm: async (program) => {
+        const bytes = assets.get(program.url)
+        assert.ok(bytes, `Unexpected asset fetch ${program.url}`)
+        return bytes
+      },
+    })
+
+    expect(postTaskRan).toBe(true)
+    expect(scopeRuntimeDisposedBeforeTask).toBe(true)
+    expect(created).toHaveLength(2)
+    expect(result.runtimeCount).toBe(2)
+    expect(result.disposed).toBe(true)
+  }, 30_000)
 })

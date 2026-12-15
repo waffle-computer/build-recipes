@@ -81,7 +81,9 @@ interface SyntheticReleaseFixture {
 
 function syntheticPreparedReceipt(id: string): Readonly<Record<string, unknown>> {
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash") return { profile: "ordinary", fork: "continuation" }
+  if (id === "dash" || id === "bash" || id === "init") {
+    return { profile: "ordinary", fork: "continuation" }
+  }
   return { profile: "shared" }
 }
 
@@ -613,7 +615,7 @@ async function runPlanRejectionChecks(): Promise<void> {
   const badSumsFixture = createSyntheticReleaseDir()
   try {
     assert.throws(() => planRelease(dryRunFixture.dir), /Only publish releases can be uploaded/)
-    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 13/)
+    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 15/)
     assert.throws(
       () => planRelease(badSumsFixture.dir, { expectedCatalogSha256: "0".repeat(64) }),
       /catalog\.json sha256/,
@@ -642,8 +644,8 @@ async function runAnonymousFixtureReadbackChecks(): Promise<void> {
       catalogSha256: fixture.catalogSha256,
       fetchImpl: okEdgeFetch,
     })
-    expect(report.verifiedSources).toBe(13)
-    expect(report.verifiedCompanions).toBe(92)
+    expect(report.verifiedSources).toBe(15)
+    expect(report.verifiedCompanions).toBe(96)
 
     // 2. Double-compressed precompressed artifact (.wasm.gz) must fail closed!
     const badGzipEdge = createMockPublicEdgeFetch(mockR2.store, {

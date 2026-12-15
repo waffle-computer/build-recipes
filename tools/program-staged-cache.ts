@@ -20,7 +20,13 @@ import {
 import { findLinkedRoute, guestVerification, verifyProgramImports } from "./linked-artifacts.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { readProgramLocaleProof } from "./program-locales/prepare.ts"
-import { BASH_PROGRAM_ID, DASH_PROGRAM_ID, FAMILY } from "./release-schema.ts"
+import {
+  BASH_PROGRAM_ID,
+  DASH_PROGRAM_ID,
+  FAMILY,
+  HOSTCTL_PROGRAM_ID,
+  INIT_PROGRAM_ID,
+} from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import {
   assertExactRegularFiles,
@@ -169,6 +175,24 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     packageDir: "packages/grep",
     rawDir: ".build/grep/wasm32-wasip1/release",
     rawPrograms: [{ name: "grep", rawFile: "grep.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.HOSTCTL]: {
+    family: FAMILY.HOSTCTL,
+    packageDir: `packages/${FAMILY.HOSTCTL}`,
+    rawDir: `.build/${FAMILY.HOSTCTL}/wasm32-wasip1/release`,
+    rawPrograms: [{ name: HOSTCTL_PROGRAM_ID, rawFile: `${HOSTCTL_PROGRAM_ID}.wasm` }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.INIT]: {
+    family: FAMILY.INIT,
+    packageDir: `packages/${FAMILY.INIT}`,
+    rawDir: `.build/${FAMILY.INIT}/wasm32-wasip1/release`,
+    rawPrograms: [{ name: INIT_PROGRAM_ID, rawFile: `${INIT_PROGRAM_ID}.wasm` }],
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,

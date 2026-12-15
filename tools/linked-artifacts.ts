@@ -15,6 +15,8 @@ import {
   DASH_PROGRAM_ID,
   FAMILY,
   GIT_PROGRAM_ID,
+  HOSTCTL_PROGRAM_ID,
+  INIT_PROGRAM_ID,
 } from "./release-schema.ts"
 import { linkedImports } from "./linked-imports.ts"
 
@@ -85,6 +87,19 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [BASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,
+  },
+  {
+    id: "init-rust",
+    packageName: FAMILY.INIT,
+    commands: [INIT_PROGRAM_ID],
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+  },
+  {
+    id: "hostctl-rust",
+    packageName: FAMILY.HOSTCTL,
+    commands: [HOSTCTL_PROGRAM_ID],
+    target: wasiTarget,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },

@@ -521,6 +521,18 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           10,
           "all 10 published devices released with zero stranded devices",
         )
+        const pipe1Idx = mock.stats.eventOrder.indexOf("compute_pipeline:FIFO_PIPE_1")
+        const pipe2Idx = mock.stats.eventOrder.indexOf("compute_pipeline:FIFO_PIPE_2")
+        assert.ok(
+          pipe1Idx >= 0 && pipe2Idx > pipe1Idx,
+          `Expected FIFO_PIPE_1 published strictly before FIFO_PIPE_2, got indices ${pipe1Idx}, ${pipe2Idx}`,
+        )
+        const map1Idx = mock.stats.eventOrder.indexOf("map_async:FIFO_MAP_1")
+        const map2Idx = mock.stats.eventOrder.indexOf("map_async:FIFO_MAP_2")
+        assert.ok(
+          map1Idx >= 0 && map2Idx > map1Idx,
+          `Expected FIFO_MAP_1 published strictly before FIFO_MAP_2, got indices ${map1Idx}, ${map2Idx}`,
+        )
       })
 
       test("24. instance drop retires AllowSpontaneous & rejects post-drop async requests with zero stranded refs", () => {

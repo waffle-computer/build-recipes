@@ -1,0 +1,17 @@
+{
+  "files": [
+    "dist/hostctl.wasm",
+    "dist/hostctl-program.json",
+    "dist/hostctl.wasm.gz",
+    "dist/hostctl.wasm.br",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "hostctl",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/hostctl",
+      "aliases": ["/usr/bin/pkg", "/usr/bin/status", "/usr/bin/save", "/usr/bin/reset"]
+    }
+  ]
+}
