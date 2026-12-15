@@ -753,6 +753,10 @@ static bool surface_is_healthy(WGPUSurface surface) {
     return waffle_wgpu_surface_wayland_revoke_reason(surface) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
 }
 
+bool wink_waffle_surface_is_healthy(void *surface) {
+    return surface_is_healthy((WGPUSurface)surface);
+}
+
 static bool surface_dims_valid(uint32_t width, uint32_t height) {
     if (width == 0u || height == 0u) return false;
     return width <= WINK_WAFFLE_MAX_SURFACE_DIM && height <= WINK_WAFFLE_MAX_SURFACE_DIM;
@@ -849,6 +853,39 @@ static WinkWaffleSwapResult fail_swap_state(bool *io_configured, bool *io_confir
         : WINK_WAFFLE_SWAP_NO_CANVAS;
 }
 
+static WinkWaffleSwapResult rebind_swap_state(bool *io_configured, bool *io_confirmed) {
+    *io_configured = false;
+    *io_confirmed = false;
+    return wink_device_lost() != 0
+        ? WINK_WAFFLE_SWAP_DEVICE_LOST
+        : WINK_WAFFLE_SWAP_NEEDS_REBIND;
+}
+
+static bool surface_has_resize_revoke(WGPUSurface surf) {
+    if (surf == NULL || wink_device_lost() != 0) return false;
+    return waffle_wgpu_surface_wayland_revoke_reason(surf) == WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+}
+
+static WinkWaffleSwapResult classify_acquire_failure(
+    WGPUSurface surf,
+    WGPUSurfaceGetCurrentTextureStatus status,
+    bool *io_configured,
+    bool *io_confirmed
+) {
+    if (wink_device_lost() != 0) {
+        return fail_swap_state(io_configured, io_confirmed);
+    }
+    WaffleWgpuWaylandRevokeReason revoke = waffle_wgpu_surface_wayland_revoke_reason(surf);
+    if (revoke == WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED) {
+        return rebind_swap_state(io_configured, io_confirmed);
+    }
+    if (status == WGPUSurfaceGetCurrentTextureStatus_Outdated
+        && revoke == WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
+        return rebind_swap_state(io_configured, io_confirmed);
+    }
+    return fail_swap_state(io_configured, io_confirmed);
+}
+
 WinkWaffleSwapResult wink_waffle_swap_surface(
     void *device,
     void *surface,
@@ -859,20 +896,37 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
     bool *io_configured,
     bool *io_confirmed
 ) {
-    if (io_configured == NULL || io_confirmed == NULL || surface == NULL || device == NULL) {
-        return WINK_WAFFLE_SWAP_NO_CANVAS;
+    if (io_configured == NULL || io_confirmed == NULL) {
+        return wink_device_lost() != 0
+            ? WINK_WAFFLE_SWAP_DEVICE_LOST
+            : WINK_WAFFLE_SWAP_NO_CANVAS;
+    }
+    if (wink_device_lost() != 0) {
+        return fail_swap_state(io_configured, io_confirmed);
+    }
+    if (surface == NULL || device == NULL) {
+        return fail_swap_state(io_configured, io_confirmed);
+    }
+    WGPUSurface surf = (WGPUSurface)surface;
+    if (!surface_dims_valid(width, height)) {
+        return fail_swap_state(io_configured, io_confirmed);
     }
     if (!wink_waffle_configure_surface(
             device, surface, width, height, opaque, io_configured, io_confirmed)) {
+        if (surface_has_resize_revoke(surf)) {
+            return rebind_swap_state(io_configured, io_confirmed);
+        }
         return fail_swap_state(io_configured, io_confirmed);
     }
 
-    WGPUSurface surf = (WGPUSurface)surface;
     WGPUSurfaceTexture current = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(surf, &current);
 
     if (current.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
         if (current.texture != NULL) wgpuTextureRelease(current.texture);
+        if (wink_device_lost() != 0) {
+            return fail_swap_state(io_configured, io_confirmed);
+        }
         /* Retain *io_configured = true on Timeout: reconfiguring cancels the pending frame. */
         return WINK_WAFFLE_SWAP_TIMEOUT;
     }
@@ -882,7 +936,7 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
             || current.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal);
     if (!acquired_ok) {
         if (current.texture != NULL) wgpuTextureRelease(current.texture);
-        return fail_swap_state(io_configured, io_confirmed);
+        return classify_acquire_failure(surf, current.status, io_configured, io_confirmed);
     }
 
     *io_confirmed = true;
@@ -897,6 +951,9 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
     WGPUStatus present = wgpuSurfacePresent(surf);
     wgpuTextureRelease(current.texture);
     if (present != WGPUStatus_Success) {
+        if (surface_has_resize_revoke(surf)) {
+            return rebind_swap_state(io_configured, io_confirmed);
+        }
         return fail_swap_state(io_configured, io_confirmed);
     }
     return WINK_WAFFLE_SWAP_OK;

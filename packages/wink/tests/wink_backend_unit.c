@@ -63,6 +63,11 @@ typedef struct MockState {
     bool surface_present_failed;
     WaffleWgpuWaylandRevokeReason surface_revoke_reason;
     WGPUSurfaceGetCurrentTextureStatus next_acquire_status;
+    WaffleWgpuWaylandRevokeReason acquire_sets_revoke_reason;
+    bool acquire_sets_device_lost;
+    bool present_sets_present_failed;
+    WaffleWgpuWaylandRevokeReason present_sets_revoke_reason;
+    bool present_sets_device_lost;
 
     WGPUDeviceLostCallback registered_device_lost_cb;
     void *registered_device_lost_ud1;
@@ -352,6 +357,12 @@ void wgpuSurfaceUnconfigure(WGPUSurface surface) {
 void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {
     (void)surface;
     *surfaceTexture = (WGPUSurfaceTexture)WGPU_SURFACE_TEXTURE_INIT;
+    if (g_mock.acquire_sets_revoke_reason != WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
+        g_mock.surface_revoke_reason = g_mock.acquire_sets_revoke_reason;
+    }
+    if (g_mock.acquire_sets_device_lost) {
+        g_mock.wink_lost_flag = 1;
+    }
     surfaceTexture->status = g_mock.next_acquire_status;
     if (g_mock.next_acquire_status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
         || g_mock.next_acquire_status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
@@ -366,6 +377,15 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
 WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
     (void)surface;
     g_mock.present_calls += 1;
+    if (g_mock.present_sets_present_failed) {
+        g_mock.surface_present_failed = true;
+    }
+    if (g_mock.present_sets_revoke_reason != WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
+        g_mock.surface_revoke_reason = g_mock.present_sets_revoke_reason;
+    }
+    if (g_mock.present_sets_device_lost) {
+        g_mock.wink_lost_flag = 1;
+    }
     return g_mock.fail_surface_present ? WGPUStatus_Error : WGPUStatus_Success;
 }
 
@@ -843,10 +863,207 @@ static void test_concurrent_wait_block_refcount(void) {
 }
 #endif
 
+static void test_surface_health_and_swap_rebind_classification(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    struct WGPUDeviceImpl dev = { 1 };
+    struct WGPUSurfaceImpl surf = { 2 };
+    struct WGPUTextureImpl from = { 256u, 256u };
+
+    /* 1. wink_waffle_surface_is_healthy covers null, healthy, present_failed, revokes, device lost. */
+    assert(!wink_waffle_surface_is_healthy(NULL));
+    assert(wink_waffle_surface_is_healthy(&surf));
+    g_mock.surface_present_failed = true;
+    assert(!wink_waffle_surface_is_healthy(&surf));
+    g_mock.surface_present_failed = false;
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    assert(!wink_waffle_surface_is_healthy(&surf));
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    assert(!wink_waffle_surface_is_healthy(&surf));
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    assert(!wink_waffle_surface_is_healthy(&surf));
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    g_mock.wink_lost_flag = 1;
+    assert(!wink_waffle_surface_is_healthy(&surf));
+    g_mock.wink_lost_flag = 0;
+    assert(wink_waffle_surface_is_healthy(&surf));
+
+    /* 2. Pre-configure REVOKE_RESIZED returns NEEDS_REBIND (even with configured/present_failed). */
+    bool configured = true;
+    bool confirmed = true;
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NEEDS_REBIND
+    );
+    assert(!configured && !confirmed);
+
+    g_mock.surface_present_failed = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NEEDS_REBIND
+    );
+    assert(!configured && !confirmed);
+    g_mock.surface_present_failed = false;
+
+    /* Device loss always takes precedence over REVOKE_RESIZED. */
+    g_mock.wink_lost_flag = 1;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_DEVICE_LOST
+    );
+    g_mock.wink_lost_flag = 0;
+
+    /* Non-resize revokes stay strictly NO_CANVAS before configure. */
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+
+    /* 3. Acquire Lost + REVOKE_RESIZED -> NEEDS_REBIND; Lost + fatal/none -> NO_CANVAS. */
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+    g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NEEDS_REBIND
+    );
+    assert(!configured && !confirmed);
+
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+    g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(!configured && !confirmed);
+
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+    g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(!configured && !confirmed);
+
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(!configured && !confirmed);
+
+    /* 4. Acquire Outdated -> NEEDS_REBIND when healthy; NO_CANVAS on fatal revoke; DEVICE_LOST on loss. */
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NEEDS_REBIND
+    );
+    assert(!configured && !confirmed);
+
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
+    g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(!configured && !confirmed);
+
+    reset_mock();
+    configured = true;
+    confirmed = true;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
+    g_mock.acquire_sets_device_lost = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_DEVICE_LOST
+    );
+    assert(!configured && !confirmed);
+
+    /* 5. Present failure with present_failed=1 + REVOKE_RESIZED -> NEEDS_REBIND. */
+    reset_mock();
+    configured = false;
+    confirmed = false;
+    g_mock.fail_surface_present = true;
+    g_mock.present_sets_present_failed = true;
+    g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NEEDS_REBIND
+    );
+    assert(!configured && !confirmed);
+
+    /* Present failure with GRANT_REVOKED / SURFACE_LOST / NONE -> NO_CANVAS; device lost -> DEVICE_LOST. */
+    reset_mock();
+    g_mock.fail_surface_present = true;
+    g_mock.present_sets_present_failed = true;
+    g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+
+    reset_mock();
+    g_mock.fail_surface_present = true;
+    g_mock.present_sets_present_failed = true;
+    g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+
+    reset_mock();
+    g_mock.fail_surface_present = true;
+    g_mock.present_sets_present_failed = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+
+    reset_mock();
+    g_mock.fail_surface_present = true;
+    g_mock.present_sets_present_failed = true;
+    g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    g_mock.present_sets_device_lost = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_DEVICE_LOST
+    );
+
+    assert(
+        g_mock.live_textures == 0 && g_mock.live_queues == 0
+        && g_mock.live_encoders == 0 && g_mock.live_cmds == 0
+    );
+}
+
 int main(void) {
     test_map_wait_heap_storage();
     test_acquire_failed_wait_live_future_cancel();
     test_swap_checked_copy_submit_and_timeout();
+    test_surface_health_and_swap_rebind_classification();
     test_direct_surface_and_configure_bounds();
     test_device_loss_latch_survives_shutdown_and_reinit();
 #if defined(_REENTRANT)

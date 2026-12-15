@@ -26,8 +26,16 @@ export interface WinkE2eOutput {
     readonly stderr: string
     readonly frame1Size: FrameSize
     readonly frame2Size: FrameSize
+    readonly frame3Size: FrameSize
+    readonly frame4Size: FrameSize
     readonly frame1LitPixels: number
     readonly frame2LitPixels: number
+    readonly frame3LitPixels: number
+    readonly frame4LitPixels: number
+    readonly frame3CenterPixel: readonly number[]
+    readonly frame4CenterPixel: readonly number[]
+    readonly bindAttemptsAfterFrame3: number
+    readonly bindAttemptsAfterFrame4: number
   }
   readonly smoke: {
     readonly exitCode: number
@@ -408,6 +416,26 @@ function runSceneWindow(
   )
 }
 
+function waitBindOrExit(
+  label: string,
+  bindPromise: Promise<void>,
+  exitPromise: Promise<{
+    readonly stdout: { readonly bytes: Uint8Array }
+    readonly stderr: { readonly bytes: Uint8Array }
+  }>,
+  decoder: TextDecoder,
+): Promise<void> {
+  return Promise.race([
+    bindPromise.then(() => ({ kind: RACE_KIND.FRAME })),
+    exitPromise.then((res) => ({ kind: RACE_KIND.EXIT, res })),
+  ]).then((winner) => {
+    if (winner.kind !== RACE_KIND.EXIT) return
+    throw new Error(
+      `${label} exited early:\nstdout: ${decoder.decode(winner.res.stdout.bytes)}\nstderr: ${decoder.decode(winner.res.stderr.bytes)}`,
+    )
+  })
+}
+
 function runLifecycleWindow(
   runtime: Runtime,
   display: RuntimeDisplay,
@@ -415,6 +443,7 @@ function runLifecycleWindow(
   decoder: TextDecoder,
 ): Promise<WinkE2eOutput["lifecycle"]> {
   const FAIL_REBIND_ATTEMPT = 2
+  const SAME_SIZE_REVOKED_REBIND_ATTEMPT = 5
   return withWaylandWindow(
     runtime,
     display,
@@ -443,6 +472,60 @@ function runLifecycleWindow(
       )
       const frame2Pixels = await waitPresentedCanvas(canvas, frame2Size.width, frame2Size.height)
 
+      /* (a) Revoke with Reason.Resized BEFORE wink_swap_buffers without prior wink_surface_resize. */
+      await compositor.revokeBindingResized()
+      compositor.sendPing()
+      const frame3Size = await waitFrameOrExit(
+        "wink-lifecycle-test frame 3 (swap rebind)",
+        compositor.waitForFrame(3),
+        proc.result,
+        decoder,
+      )
+      const frame3Pixels = await waitPresentedCanvas(
+        canvas,
+        frame3Size.width,
+        frame3Size.height,
+        frame2Pixels,
+      )
+      const frame3CenterPixel = samplePixel(
+        frame3Pixels,
+        frame3Size.width,
+        Math.floor(frame3Size.width / 2),
+        Math.floor(frame3Size.height / 2),
+      )
+      const bindAttemptsAfterFrame3 = compositor.getBindAttempts()
+
+      /* (b) Revoke with Reason.Resized followed by same-size wink_surface_resize:
+       *     bind attempt 5 must arrive from wink_surface_resize BEFORE ping unlocks swap. */
+      await compositor.revokeBindingResized()
+      compositor.sendPing()
+      await waitBindOrExit(
+        "wink-lifecycle-test same-size revoked rebind",
+        compositor.waitForBindAttempt(SAME_SIZE_REVOKED_REBIND_ATTEMPT),
+        proc.result,
+        decoder,
+      )
+      compositor.sendPing()
+      const frame4Size = await waitFrameOrExit(
+        "wink-lifecycle-test frame 4 (same-size revoked resize)",
+        compositor.waitForFrame(4),
+        proc.result,
+        decoder,
+      )
+      const frame4Pixels = await waitPresentedCanvas(
+        canvas,
+        frame4Size.width,
+        frame4Size.height,
+        frame3Pixels,
+      )
+      const frame4CenterPixel = samplePixel(
+        frame4Pixels,
+        frame4Size.width,
+        Math.floor(frame4Size.width / 2),
+        Math.floor(frame4Size.height / 2),
+      )
+      const bindAttemptsAfterFrame4 = compositor.getBindAttempts()
+
       compositor.sendClose()
       const result = await proc.result
 
@@ -452,8 +535,16 @@ function runLifecycleWindow(
         stderr: decoder.decode(result.stderr.bytes),
         frame1Size,
         frame2Size,
+        frame3Size,
+        frame4Size,
         frame1LitPixels: countLitPixels(frame1Pixels),
         frame2LitPixels: countLitPixels(frame2Pixels),
+        frame3LitPixels: countLitPixels(frame3Pixels),
+        frame4LitPixels: countLitPixels(frame4Pixels),
+        frame3CenterPixel,
+        frame4CenterPixel,
+        bindAttemptsAfterFrame3,
+        bindAttemptsAfterFrame4,
       }
     },
     { failBindAttempt: FAIL_REBIND_ATTEMPT },

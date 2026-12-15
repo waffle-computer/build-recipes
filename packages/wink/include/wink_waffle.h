@@ -23,7 +23,8 @@ typedef enum WinkWaffleSwapResult {
     WINK_WAFFLE_SWAP_OK = 0,
     WINK_WAFFLE_SWAP_TIMEOUT = 1,
     WINK_WAFFLE_SWAP_NO_CANVAS = 2,
-    WINK_WAFFLE_SWAP_DEVICE_LOST = 3
+    WINK_WAFFLE_SWAP_DEVICE_LOST = 3,
+    WINK_WAFFLE_SWAP_NEEDS_REBIND = 4
 } WinkWaffleSwapResult;
 
 /* Passed via wink_surface_attribs.native_layer on Waffle (__wasi__).
@@ -42,6 +43,7 @@ void wink_waffle_release_device(void);
 void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc);
 void *wink_waffle_create_wayland_surface(void *wl_display, void *wl_surface);
 void *wink_waffle_create_direct_surface(uint32_t surface_id);
+bool wink_waffle_surface_is_healthy(void *surface);
 bool wink_waffle_configure_surface(
     void *device,
     void *surface,

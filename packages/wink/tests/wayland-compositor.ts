@@ -82,6 +82,11 @@ interface FrameWaiter {
   readonly reject: (error: unknown) => void
 }
 
+interface BindWaiter {
+  readonly resolve: () => void
+  readonly reject: (error: unknown) => void
+}
+
 interface RedeemedBuffer {
   readonly bufferId: number
   readonly ticket: number
@@ -128,6 +133,7 @@ interface CompositorState {
   pendingResizeSerial: number
   frameCount: number
   readonly frameWaiters: Map<number, FrameWaiter>
+  readonly bindWaiters: Map<number, BindWaiter>
   readonly publishedFrames: Map<number, FrameSize>
   readonly pendingReplies: Map<number, (ev: SocketReply) => void>
   readonly pendingDisposals: Set<Promise<void>>
@@ -140,6 +146,9 @@ interface CompositorState {
 export interface WinkWaylandCompositor {
   sendPing(): void
   sendResize(width: number, height: number): void
+  revokeBindingResized(): Promise<void>
+  getBindAttempts(): number
+  waitForBindAttempt(attempt: number): Promise<void>
   sendClose(): void
   waitForFrame(frameNumber: number): Promise<FrameSize>
   close(): Promise<void>
@@ -202,6 +211,10 @@ function recordFatalError(state: CompositorState, error: unknown): void {
   if (state.fatalError === null) state.fatalError = error
   for (const [seq, waiter] of state.frameWaiters) {
     state.frameWaiters.delete(seq)
+    waiter.reject(error)
+  }
+  for (const [attempt, waiter] of state.bindWaiters) {
+    state.bindWaiters.delete(attempt)
     waiter.reject(error)
   }
 }
@@ -388,6 +401,22 @@ async function handleGpuGetSurface(state: CompositorState, newId: number): Promi
     state,
     encodeMessage(newId, WL.GPU_SURF_EVENT_BOUND, u32Words([binding.id, binding.resizeGeneration])),
   )
+  for (const [attempt, waiter] of state.bindWaiters) {
+    if (attempt > state.bindAttempts) continue
+    state.bindWaiters.delete(attempt)
+    waiter.resolve()
+  }
+}
+
+async function revokeBindingResized(state: CompositorState): Promise<void> {
+  if (state.gpuSurfaceId !== 0) {
+    sendBytes(
+      state,
+      encodeMessage(state.gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
+    )
+  }
+  await disposeActiveBinding(state, false)
+  await state.sendChain
 }
 
 async function handleSurfaceCommit(state: CompositorState): Promise<void> {
@@ -676,6 +705,7 @@ export function startWinkWaylandCompositor(
     pendingResizeSerial: 0,
     frameCount: 0,
     frameWaiters: new Map<number, FrameWaiter>(),
+    bindWaiters: new Map<number, BindWaiter>(),
     publishedFrames: new Map<number, FrameSize>(),
     pendingReplies: new Map<number, (ev: SocketReply) => void>(),
     pendingDisposals: new Set<Promise<void>>(),
@@ -705,6 +735,19 @@ export function startWinkWaylandCompositor(
     },
     sendResize(width: number, height: number): void {
       sendConfigure(state, width, height, true)
+    },
+    revokeBindingResized(): Promise<void> {
+      return revokeBindingResized(state)
+    },
+    getBindAttempts(): number {
+      return state.bindAttempts
+    },
+    waitForBindAttempt(attempt: number): Promise<void> {
+      if (state.fatalError !== null) return Promise.reject(state.fatalError)
+      if (state.bindAttempts >= attempt) return Promise.resolve()
+      return new Promise((resolve, reject) => {
+        state.bindWaiters.set(attempt, { resolve, reject })
+      })
     },
     sendClose(): void {
       sendCloseEvent(state)

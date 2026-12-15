@@ -284,6 +284,7 @@ static void test_replacement_device_swap_and_same_size_resize_retry(void) {
     memcpy(&gl_clear, &sym_cl, sizeof(sym_cl));
 
     /* 1. Healthy replacement device MUST present onscreen even with diagnostic latch == 1. */
+    wink_waffle_reset_error_count();
     CHECK_OR_FAIL(wink_device_lost() == 0, "Replacement device must not be lost");
     CHECK_OR_FAIL(
         wink_waffle_unexpected_device_lost() == 1,
@@ -324,6 +325,56 @@ static void test_replacement_device_swap_and_same_size_resize_retry(void) {
     CHECK_OR_FAIL(
         wink_swap_buffers(surf) == WINK_OK,
         "Onscreen swap after same-size resize retry must succeed"
+    );
+
+    /* Wait until compositor revokes the binding with Reason.Resized and pings for Frame 3. */
+    while (!win.pinged && !win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for frame-2 revoke ping failed");
+    }
+    win.pinged = false;
+
+    /* 4. Revoked with Reason.Resized BEFORE swap (no prior wink_surface_resize):
+     *    wink_swap_buffers must transparently rebind and present Frame 3 with 0 WebGPU errors. */
+    gl_clear_color(0.15f, 0.92f, 0.25f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    CHECK_OR_FAIL(
+        wink_swap_buffers(surf) == WINK_OK,
+        "Onscreen swap after Reason.Resized revoke without wink_surface_resize must recover"
+    );
+    CHECK_OR_FAIL(
+        wink_waffle_webgpu_error_count() == 0u,
+        "Swap recovery after Reason.Resized must produce 0 WebGPU errors"
+    );
+
+    /* Wait until compositor revokes again with Reason.Resized and pings for same-size resize test. */
+    while (!win.pinged && !win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for frame-3 revoke ping failed");
+    }
+    win.pinged = false;
+
+    /* 5. Revoked with Reason.Resized followed by SAME-SIZE wink_surface_resize:
+     *    must NOT early-return; must rebind immediately before ping 4 unlocks swap. */
+    int resize_after_revoke = wink_surface_resize(
+        surf, (int32_t)TEST_WAYLAND_RETRY_W, (int32_t)TEST_WAYLAND_RETRY_H
+    );
+    CHECK_OR_FAIL(
+        resize_after_revoke == WINK_OK,
+        "Same-size wink_surface_resize after Reason.Resized revoke must rebind and succeed"
+    );
+    while (!win.pinged && !win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for post-resize ping failed");
+    }
+    win.pinged = false;
+
+    gl_clear_color(0.90f, 0.20f, 0.90f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    CHECK_OR_FAIL(
+        wink_swap_buffers(surf) == WINK_OK,
+        "Onscreen swap after same-size revoked wink_surface_resize must succeed"
+    );
+    CHECK_OR_FAIL(
+        wink_waffle_webgpu_error_count() == 0u,
+        "Same-size resize recovery after Reason.Resized must produce 0 WebGPU errors"
     );
 
     while (!win.closed) {
@@ -439,7 +490,8 @@ int main(int argc, char **argv) {
     test_surface_validation_and_readback();
     test_injected_device_loss_survives_shutdown_and_reinit();
     printf(
-        "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1 replacement_swap=1 same_size_retry=1\n"
+        "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1 replacement_swap=1 same_size_retry=1 swap_rebind=1 same_size_revoked_rebind=1 webgpu_errors=%u\n",
+        wink_waffle_webgpu_error_count()
     );
     fflush(stdout);
     return 0;
