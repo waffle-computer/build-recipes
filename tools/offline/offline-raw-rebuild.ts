@@ -44,16 +44,65 @@ const OFFLINE_ENV_KEYS = {
 const OFFLINE_GUARD_FILENAME = "waffle-offline-network-guard.cjs"
 const OFFLINE_NETWORK_ERROR = "Offline raw rebuild refused child network access"
 const UNSHARE_COMMAND = "unshare"
+const SUDO_COMMAND = "sudo"
+const SETPRIV_COMMAND = "setpriv"
+const ENV_COMMAND = "env"
 const UNSHARE_NET_ARGS: readonly string[] = ["-r", "-n", "--"]
 
-export type NetworkNamespaceProbe = () => {
+const NETWORK_NAMESPACE_MODE = {
+  UNPRIVILEGED_UNSHARE: "unprivileged-unshare",
+  SUDO_UNSHARE_SETPRIV: "sudo-unshare-setpriv",
+} as const
+
+type NetworkNamespaceMode = (typeof NETWORK_NAMESPACE_MODE)[keyof typeof NETWORK_NAMESPACE_MODE]
+
+export interface NetworkNamespaceProbeResult {
   readonly ok: boolean
+  readonly mode?: NetworkNamespaceMode
   readonly detail?: string
 }
 
-let cachedUnshareNetResult: { readonly ok: boolean; readonly detail?: string } | undefined
+export type NetworkNamespaceProbe = () => NetworkNamespaceProbeResult
 
-export function probeLinuxNetworkNamespace(): { readonly ok: boolean; readonly detail?: string } {
+let cachedUnshareNetResult: NetworkNamespaceProbeResult | undefined
+
+function currentUnixIds(): { readonly uid: number; readonly gid: number } | undefined {
+  if (typeof process.getuid !== "function" || typeof process.getgid !== "function") return undefined
+  return { uid: process.getuid(), gid: process.getgid() }
+}
+
+function buildSudoUnshareArgs(
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+): readonly string[] {
+  const ids = currentUnixIds()
+  assert.ok(ids, "POSIX uid/gid required for sudo network namespace isolation")
+  const envEntries: string[] = []
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined) envEntries.push(`${key}=${value}`)
+  }
+  return [
+    "-n",
+    UNSHARE_COMMAND,
+    "-n",
+    "--",
+    SETPRIV_COMMAND,
+    `--reuid=${ids.uid}`,
+    `--regid=${ids.gid}`,
+    "--clear-groups",
+    "--",
+    ENV_COMMAND,
+    "-i",
+  ].concat(envEntries, ["--", command], args)
+}
+
+function describeProbeFailure(probe: ReturnType<typeof spawnSync>): string {
+  const stderr = typeof probe.stderr === "string" ? probe.stderr.trim() : ""
+  return probe.error?.message ?? (stderr || `exit status ${String(probe.status)}`)
+}
+
+export function probeLinuxNetworkNamespace(): NetworkNamespaceProbeResult {
   if (cachedUnshareNetResult !== undefined) return cachedUnshareNetResult
   if (process.platform !== "linux") {
     cachedUnshareNetResult = {
@@ -62,22 +111,35 @@ export function probeLinuxNetworkNamespace(): { readonly ok: boolean; readonly d
     }
     return cachedUnshareNetResult
   }
-  const probe = spawnSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat("true"), { encoding: "utf8" })
-  if (probe.status === 0) {
-    cachedUnshareNetResult = { ok: true }
+  const direct = spawnSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat("true"), { encoding: "utf8" })
+  if (direct.status === 0) {
+    cachedUnshareNetResult = { ok: true, mode: NETWORK_NAMESPACE_MODE.UNPRIVILEGED_UNSHARE }
     return cachedUnshareNetResult
   }
-  const stderr = typeof probe.stderr === "string" ? probe.stderr.trim() : ""
-  const detail = probe.error?.message ?? (stderr || `exit status ${String(probe.status)}`)
-  cachedUnshareNetResult = { ok: false, detail }
+  const directDetail = describeProbeFailure(direct)
+  const ids = currentUnixIds()
+  if (ids) {
+    const sudoArgs = buildSudoUnshareArgs("true", [], { PATH: process.env.PATH ?? "/usr/bin:/bin" })
+    const elevated = spawnSync(SUDO_COMMAND, sudoArgs, { encoding: "utf8" })
+    if (elevated.status === 0) {
+      cachedUnshareNetResult = { ok: true, mode: NETWORK_NAMESPACE_MODE.SUDO_UNSHARE_SETPRIV }
+      return cachedUnshareNetResult
+    }
+    cachedUnshareNetResult = {
+      ok: false,
+      detail: `${directDetail}; sudo fallback: ${describeProbeFailure(elevated)}`,
+    }
+    return cachedUnshareNetResult
+  }
+  cachedUnshareNetResult = { ok: false, detail: directDetail }
   return cachedUnshareNetResult
 }
 
 export function assertNetworkNamespaceAvailable(
   probe: NetworkNamespaceProbe = probeLinuxNetworkNamespace,
-): void {
+): NetworkNamespaceMode {
   const result = probe()
-  if (result.ok) return
+  if (result.ok) return result.mode ?? NETWORK_NAMESPACE_MODE.UNPRIVILEGED_UNSHARE
   throw new Error(
     `Offline raw rebuild requires Linux network namespace isolation (${UNSHARE_COMMAND} -r -n): ${result.detail ?? "unavailable"}`,
   )
@@ -432,9 +494,16 @@ export function createOfflineCommandRunner(params: {
 }): OfflineRawRebuildContext["runOfflineCommand"] {
   const probe = params.probeNetworkNamespace ?? probeLinuxNetworkNamespace
   return (command, args, options = {}) => {
-    assertNetworkNamespaceAvailable(probe)
-    return execFileSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat(command, args), {
-      cwd: options.cwd ?? params.defaultCwd,
+    const mode = assertNetworkNamespaceAvailable(probe)
+    const cwd = options.cwd ?? params.defaultCwd
+    const execCommand =
+      mode === NETWORK_NAMESPACE_MODE.SUDO_UNSHARE_SETPRIV ? SUDO_COMMAND : UNSHARE_COMMAND
+    const execArgs =
+      mode === NETWORK_NAMESPACE_MODE.SUDO_UNSHARE_SETPRIV
+        ? buildSudoUnshareArgs(command, args, params.env)
+        : UNSHARE_NET_ARGS.concat(command, args)
+    return execFileSync(execCommand, execArgs, {
+      cwd,
       env: params.env,
       encoding: "utf8",
       stdio: options.stdio ?? "pipe",
