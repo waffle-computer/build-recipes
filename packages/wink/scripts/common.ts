@@ -140,6 +140,7 @@ export interface PinnedSourceCacheOptions {
   readonly prefix: string
   readonly pins: readonly SourcePinEntry[]
   readonly populate: (stageDir: string) => void
+  readonly onAfterQuarantine?: () => void
 }
 
 function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly SourcePinEntry[] {
@@ -232,19 +233,26 @@ function isErrnoCode(error: unknown, code: string): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === code)
 }
 
+function tryAcquireDirLock(lockDir: string): boolean {
+  try {
+    mkdirSync(lockDir)
+    return true
+  } catch (error) {
+    if (!isErrnoCode(error, "EEXIST")) throw error
+    return false
+  }
+}
+
 function acquireDirLock(lockDir: string): () => void {
   const deadline = Date.now() + CACHE_LOCK_MAX_WAIT_MS
   for (;;) {
-    try {
-      mkdirSync(lockDir)
+    if (tryAcquireDirLock(lockDir)) {
       return () => rmSync(lockDir, { recursive: true, force: true })
-    } catch (error) {
-      if (!isErrnoCode(error, "EEXIST")) throw error
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for source cache lock ${lockDir}`)
-      }
-      sleepSync(CACHE_LOCK_POLL_MS)
     }
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for source cache lock ${lockDir}`)
+    }
+    sleepSync(CACHE_LOCK_POLL_MS)
   }
 }
 
@@ -255,18 +263,9 @@ function publishStagedSourceDir(
   stageDir: string,
   targetDir: string,
   pins: readonly SourcePinEntry[],
+  onAfterQuarantine?: () => void,
 ): void {
-  try {
-    renameSync(stageDir, targetDir)
-    return
-  } catch {
-    if (isPinnedSourceCacheValid(targetDir, pins)) {
-      rmSync(stageDir, { recursive: true, force: true })
-      return
-    }
-  }
-
-  /* Serialize stale-entry repair per key so a concurrent valid publisher is never evicted. */
+  /* Serialize all publication renames per key so concurrent publishers never collide or evict. */
   const lockDir = join(cacheDir, `.${prefix}-${key.slice(0, 12)}.lock`)
   const releaseLock = acquireDirLock(lockDir)
   try {
@@ -279,6 +278,7 @@ function publishStagedSourceDir(
       rmSync(staleDir, { recursive: true, force: true })
       renameSync(targetDir, staleDir)
       rmSync(staleDir, { recursive: true, force: true })
+      onAfterQuarantine?.()
     }
     renameSync(stageDir, targetDir)
   } finally {
@@ -311,7 +311,15 @@ export function ensureAtomicPinnedSourceCache(options: PinnedSourceCacheOptions)
       isPinnedSourceCacheValid(stageDir, pins),
       `Staged source cache manifest validation failed in ${stageDir}`,
     )
-    publishStagedSourceDir(options.cacheDir, options.prefix, key, stageDir, dir, pins)
+    publishStagedSourceDir(
+      options.cacheDir,
+      options.prefix,
+      key,
+      stageDir,
+      dir,
+      pins,
+      options.onAfterQuarantine,
+    )
   } catch (error) {
     rmSync(stageDir, { recursive: true, force: true })
     throw error

@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  ensureAtomicPinnedSourceCache,
   isPinnedSourceCacheValid,
   packageRoot,
   resolvePinnedSourceCache,
@@ -207,41 +208,81 @@ function testMesaAtomicCacheRaceAndPinChange(): void {
   })
 }
 
-function testConcurrentStaleCacheRepairPreservesWinner(): void {
-  withTempDir("wink-stale-race-", (cacheDir) => {
-    const pin = {
+const CONCURRENT_CHILD_TIMEOUT_MS = 10_000
+const CONCURRENT_POLL_MS = 10
+const CONCURRENT_LOCK_HOLD_MS = 50
+const WAIT_WORD_INDEX = 0
+const WAIT_WORD_EXPECTED = 0
+
+async function testConcurrentStaleCacheRepairPreservesWinner(): Promise<void> {
+  const root = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "wink-stale-race-"))
+  try {
+    const pins = getMesaSourcePins({
       repository: sourcesLock.upstreams.mesaWink.repository,
       revision: sourcesLock.upstreams.mesaWink.revision,
-    }
-    const resolved = resolvePinnedSourceCache(cacheDir, "mesa-wink", getMesaSourcePins(pin))
+    })
+    const resolved = resolvePinnedSourceCache(root, "mesa-wink", pins)
 
-    /* Both publishers start from the same corrupt/unstamped target directory. */
+    /* Start from a corrupt/unstamped target directory. */
     mkdirSync(resolved.dir, { recursive: true })
     writeFileSync(join(resolved.dir, "corrupt.txt"), "incomplete")
 
-    const resultB = ensureMesaSourceCache({
-      cacheDir,
-      pin,
-      populate: (stageB) => {
-        writeFileSync(join(stageB, "from-loser.txt"), "loser")
-        /* Publisher A repairs the corrupt target while Publisher B is still populating. */
-        const resultA = ensureMesaSourceCache({
-          cacheDir,
-          pin,
-          populate: (stageA) => writeFileSync(join(stageA, "from-winner.txt"), "winner"),
+    const commonModulePath = join(import.meta.dir, "../scripts/common.ts")
+    const childReadyFile = join(root, "child-populated.flag")
+    const childScript = [
+      `import { writeFileSync } from "node:fs";`,
+      `import { join } from "node:path";`,
+      `import { ensureAtomicPinnedSourceCache } from ${JSON.stringify(commonModulePath)};`,
+      `const dir = ensureAtomicPinnedSourceCache({`,
+      `  cacheDir: ${JSON.stringify(root)},`,
+      `  prefix: "mesa-wink",`,
+      `  pins: ${JSON.stringify(pins)},`,
+      `  populate: (stageDir) => {`,
+      `    writeFileSync(join(stageDir, "from-loser.txt"), "loser");`,
+      `    writeFileSync(${JSON.stringify(childReadyFile)}, "ready");`,
+      `  },`,
+      `});`,
+      `process.stdout.write(dir);`,
+    ].join("\n")
+
+    let childProc: ReturnType<typeof Bun.spawn> | undefined
+    const waitWord = new Int32Array(new SharedArrayBuffer(4))
+
+    /* Publisher A holds the lock, quarantines corrupt targetDir, then pauses while
+       Publisher B populates and reaches acquireDirLock before A's final rename. */
+    const resultA = ensureAtomicPinnedSourceCache({
+      cacheDir: root,
+      prefix: "mesa-wink",
+      pins,
+      populate: (stageA) => writeFileSync(join(stageA, "from-winner.txt"), "winner"),
+      onAfterQuarantine: () => {
+        childProc = Bun.spawn([process.execPath, "-e", childScript], {
+          stdout: "pipe",
+          stderr: "pipe",
         })
-        assert.equal(resultA, resolved.dir)
-        assert.ok(existsSync(join(resultA, "from-winner.txt")))
+        const deadline = Date.now() + CONCURRENT_CHILD_TIMEOUT_MS
+        while (!existsSync(childReadyFile) && Date.now() < deadline) {
+          Atomics.wait(waitWord, WAIT_WORD_INDEX, WAIT_WORD_EXPECTED, CONCURRENT_POLL_MS)
+        }
+        assert.ok(existsSync(childReadyFile), "Concurrent publisher B did not finish populate")
+        Atomics.wait(waitWord, WAIT_WORD_INDEX, WAIT_WORD_EXPECTED, CONCURRENT_LOCK_HOLD_MS)
       },
     })
 
-    /* Publisher B must see A's valid tree under the lock and leave it untouched. */
-    assert.equal(resultB, resolved.dir)
-    assert.ok(existsSync(join(resultB, "from-winner.txt")))
-    assert.equal(existsSync(join(resultB, "from-loser.txt")), false)
-    assert.equal(existsSync(join(resultB, "corrupt.txt")), false)
-    assert.deepEqual(listHiddenEntries(cacheDir), [])
-  })
+    assert.ok(childProc, "Concurrent publisher B was not spawned")
+    const exitCodeB = await childProc.exited
+    const stdoutB = await new Response(childProc.stdout as ReadableStream<Uint8Array>).text()
+    const stderrB = await new Response(childProc.stderr as ReadableStream<Uint8Array>).text()
+    assert.equal(exitCodeB, 0, `Concurrent publisher B failed: ${stderrB}`)
+    assert.equal(resultA, resolved.dir)
+    assert.equal(stdoutB, resolved.dir)
+    assert.ok(existsSync(join(resolved.dir, "from-winner.txt")))
+    assert.equal(existsSync(join(resolved.dir, "from-loser.txt")), false)
+    assert.equal(existsSync(join(resolved.dir, "corrupt.txt")), false)
+    assert.deepEqual(listHiddenEntries(root), [])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 }
 
 function testSmokeReportAcceptsValidPasses(): void {
