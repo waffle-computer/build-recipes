@@ -94,7 +94,8 @@ function buildSudoUnshareArgs(
     "--",
     ENV_COMMAND,
     "-i",
-  ].concat(envEntries, ["--", command], args)
+    "--",
+  ].concat(envEntries, [command], args)
 }
 
 function describeProbeFailure(probe: ReturnType<typeof spawnSync>): string {
