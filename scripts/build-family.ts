@@ -528,8 +528,8 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
         {
           name: "git-wasi:test:wasi",
           command: "bun",
-          // Use the package command so Bun 1.4.4 skips the mimalloc free-list sweep that
-          // can fault in mi_page_purge_holes_walk during repeated pthread tests.
+          // Run each WASI test file in its own sequential Bun process so Worker churn
+          // stays bounded below Bun 1.4.4's mimalloc teardown corruption threshold.
           args: ["run", "test:wasi"],
           cwd: pkgDir("git-wasi"),
           env: { GIT_WASI_CHECK_ARTIFACTS: "1" },

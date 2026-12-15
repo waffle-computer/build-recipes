@@ -93,6 +93,8 @@ export function assertGitThreads(runtime: Runtime, baseline: number, label: stri
   const groups = Map.groupBy(current, (image) => `${image.pid}/${image.generation}`)
   let siblings = 0
   for (const group of groups.values()) {
+    const tids = group.map((image) => image.tid)
+    assert(new Set(tids).size === tids.length, `${label}: duplicate thread id`)
     assert(
       group.some((image) => image.tid === MAIN_THREAD_ID),
       `${label}: missing main thread`,

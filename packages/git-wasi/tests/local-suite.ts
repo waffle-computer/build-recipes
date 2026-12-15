@@ -8,7 +8,7 @@ import {
   type MaintenanceModeValue,
   verifyScenarioAgainstOracle,
 } from "./harness.ts"
-import { THREADED_SCENARIOS, transportScenario } from "./threaded-scenarios.ts"
+import { THREADED_SCENARIOS } from "./threaded-scenarios.ts"
 import { ADDED_SCENARIOS, LOCAL_SCENARIOS } from "./scenarios.ts"
 
 const stagedGitWasm = resolve(gitWasiPackageRoot, "dist/git.wasm")
@@ -83,17 +83,39 @@ export function testGitScenarios(
       )
     }
 
-    const threaded = foreground
-      ? THREADED_SCENARIOS
-      : THREADED_SCENARIOS.concat(transportScenario(15))
-    test.each(threaded)(
-      `threaded (${maintenance}) > $name`,
-      async (scenario) => {
-        await verifyScenarioAgainstOracle(scenario, fixtures, mode)
-      },
-      SCENARIO_TIMEOUT_MS,
-    )
     describe(`50 named local scenarios (${localMaintenance})`, localScenarios)
     describe(`4 added S3 scenarios (${maintenance})`, addedScenarios)
   })
+}
+
+export function testGitThreadedScenarios(
+  mode: MaintenanceModeValue,
+  before: typeof beforeAll,
+  after: typeof afterAll,
+  scenarios: readonly (typeof THREADED_SCENARIOS)[number][] = THREADED_SCENARIOS,
+): void {
+  const foreground = mode === MaintenanceMode.FOREGROUND
+  const maintenance = foreground ? "foreground auto-maintenance" : "maintenance.auto=false"
+  let fixtures: BuiltFixtures
+
+  describe.skipIf(!artifactsReady)(
+    `unmodified Git 2.56.0 threaded verification (${maintenance})`,
+    () => {
+      before(() => {
+        fixtures = testFixtures()
+      })
+
+      after(() => {
+        fixtures?.cleanup()
+      })
+
+      test.each(scenarios)(
+        `threaded (${maintenance}) > $name`,
+        async (scenario) => {
+          await verifyScenarioAgainstOracle(scenario, fixtures, mode)
+        },
+        SCENARIO_TIMEOUT_MS,
+      )
+    },
+  )
 }

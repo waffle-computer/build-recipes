@@ -34,6 +34,17 @@ import {
 
 export type PreparedReceipt = ReturnType<typeof validatePreparedProgram>["receipt"]
 
+const GIT_CONTINUATION_REQUIRED_EXPORTS = [
+  "wasi_thread_start",
+  "__wafflify_rewind",
+  "__wafflify_rewind_thread",
+] as const
+const WASM_FUNCTION_KIND = "function"
+const WASI_THREAD_SPAWN_IMPORT = {
+  module: "wasi",
+  name: "thread-spawn",
+  kind: WASM_FUNCTION_KIND,
+} as const
 const SYMBOL_FILE_PATTERN = /-symbols\.[^/]*$/
 const DERIVATION_FILE_PATTERN = /-program\.json$/
 const WASM_COMPANION_PATTERN = /\.wasm\.(?:gz|br)$/
@@ -425,18 +436,20 @@ function admitSingleWasmProgram(
   if (programId === GIT_PROGRAM_ID) {
     const functions = new Set(
       WebAssembly.Module.exports(module)
-        .filter((entry) => entry.kind === "function")
+        .filter((entry) => entry.kind === WASM_FUNCTION_KIND)
         .map((entry) => entry.name),
     )
-    for (const name of ["wasi_thread_start", "__wafflify_rewind", "__wafflify_rewind_thread"]) {
+    for (const name of GIT_CONTINUATION_REQUIRED_EXPORTS) {
       assert.ok(functions.has(name), `Git missing threaded continuation export ${name}`)
     }
     assert.ok(
       WebAssembly.Module.imports(module).some(
         (entry) =>
-          entry.module === "wasi" && entry.name === "thread-spawn" && entry.kind === "function",
+          entry.module === WASI_THREAD_SPAWN_IMPORT.module &&
+          entry.name === WASI_THREAD_SPAWN_IMPORT.name &&
+          entry.kind === WASI_THREAD_SPAWN_IMPORT.kind,
       ),
-      "Git missing wasi.thread-spawn",
+      `Git missing ${WASI_THREAD_SPAWN_IMPORT.module}.${WASI_THREAD_SPAWN_IMPORT.name}`,
     )
   }
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
