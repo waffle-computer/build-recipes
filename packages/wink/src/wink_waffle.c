@@ -746,15 +746,19 @@ void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc) {
     return wink_waffle_create_direct_surface(desc->surface_id);
 }
 
-static bool surface_is_healthy(WGPUSurface surface) {
-    if (surface == NULL) return false;
-    if (wink_device_lost() != 0) return false;
-    if (waffle_wgpu_surface_is_present_failed(surface)) return false;
-    return waffle_wgpu_surface_wayland_revoke_reason(surface) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+WinkWaffleSurfaceHealth wink_waffle_surface_health(void *surface) {
+    if (wink_device_lost() != 0) return WINK_WAFFLE_SURFACE_DEVICE_LOST;
+    if (surface == NULL) return WINK_WAFFLE_SURFACE_FATAL;
+    WGPUSurface surf = (WGPUSurface)surface;
+    WaffleWgpuWaylandRevokeReason revoke = waffle_wgpu_surface_wayland_revoke_reason(surf);
+    if (revoke == WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED) return WINK_WAFFLE_SURFACE_NEEDS_REBIND;
+    if (revoke != WAFFLE_WGPU_WAYLAND_REVOKE_NONE) return WINK_WAFFLE_SURFACE_FATAL;
+    if (waffle_wgpu_surface_is_present_failed(surf)) return WINK_WAFFLE_SURFACE_FATAL;
+    return WINK_WAFFLE_SURFACE_HEALTHY;
 }
 
-bool wink_waffle_surface_is_healthy(void *surface) {
-    return surface_is_healthy((WGPUSurface)surface);
+static bool surface_is_healthy(WGPUSurface surface) {
+    return wink_waffle_surface_health(surface) == WINK_WAFFLE_SURFACE_HEALTHY;
 }
 
 static bool surface_dims_valid(uint32_t width, uint32_t height) {

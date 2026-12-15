@@ -1,5 +1,5 @@
 diff --git i/src/gallium/targets/wink-wasm/wink.c w/src/gallium/targets/wink-wasm/wink.c
-index c3c97bb..12e21a3 100644
+index c3c97bb..130ec50 100644
 --- i/src/gallium/targets/wink-wasm/wink.c
 +++ w/src/gallium/targets/wink-wasm/wink.c
 @@ -52,6 +52,15 @@
@@ -157,7 +157,7 @@ index c3c97bb..12e21a3 100644
     struct surface_create_rpc rpc = { &a, WINK_OK, NULL };
     wink_rpc(surface_create_rpc, &rpc);
     set_status(status, rpc.status);
-@@ -812,11 +874,38 @@ wink_surface_destroy(wink_surface *s)
+@@ -812,11 +874,60 @@ wink_surface_destroy(wink_surface *s)
  struct resize_rpc {
     wink_surface *s;
     unsigned width, height;
@@ -169,11 +169,10 @@ index c3c97bb..12e21a3 100644
 +
 +#ifdef __wasi__
 +static bool
-+rebind_waffle_surface(wink_surface *s, bool unconfigure_old)
++rebind_waffle_surface(wink_surface *s)
 +{
 +   if (s->canvas) {
-+      if (unconfigure_old)
-+         wgpuSurfaceUnconfigure(s->canvas);
++      wgpuSurfaceUnconfigure(s->canvas);
 +      wgpuSurfaceRelease(s->canvas);
 +      s->canvas = NULL;
 +   }
@@ -182,22 +181,45 @@ index c3c97bb..12e21a3 100644
 +   s->canvas = wink_waffle_create_surface(&s->waffle_surface);
 +   return s->canvas != NULL;
 +}
++
++static int
++preflight_waffle_resize(const wink_surface *s, unsigned width, unsigned height, bool *out_skip)
++{
++   *out_skip = false;
++   if (s->offscreen) {
++      *out_skip = (width == s->width && height == s->height);
++      return WINK_OK;
++   }
++   if (wink_device_lost())
++      return WINK_ERROR_DEVICE_LOST;
++   if (!s->canvas)
++      return WINK_OK;
++   const WinkWaffleSurfaceHealth health = wink_waffle_surface_health(s->canvas);
++   if (health == WINK_WAFFLE_SURFACE_DEVICE_LOST)
++      return WINK_ERROR_DEVICE_LOST;
++   if (health == WINK_WAFFLE_SURFACE_FATAL)
++      return WINK_ERROR_NO_CANVAS;
++   const bool needs_rebind =
++      !s->configured || !s->configure_confirmed ||
++      health == WINK_WAFFLE_SURFACE_NEEDS_REBIND;
++   *out_skip = (width == s->width && height == s->height && !needs_rebind);
++   return WINK_OK;
++}
 +#endif
 +
 +static int
  surface_resize_here(wink_surface *s, unsigned width, unsigned height)
  {
 +#ifdef __wasi__
-+   const bool needs_rebind =
-+      !s->offscreen && (!s->canvas || !s->configured || !s->configure_confirmed ||
-+                        !wink_waffle_surface_is_healthy(s->canvas));
-+   if (width == s->width && height == s->height && !needs_rebind)
-+      return WINK_OK;
++   bool skip_resize = false;
++   int preflight = preflight_waffle_resize(s, width, height, &skip_resize);
++   if (preflight != WINK_OK || skip_resize)
++      return preflight;
 +#endif
     /* The attachments are the old size: drop them so validate builds new
      * ones, and bump the stamp, which is the only thing that makes st/mesa
      * ask again. The canvas is reconfigured by the next swap. */
-@@ -824,7 +913,17 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
+@@ -824,7 +935,17 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
     s->height = height;
     drop_attachments(s);
     p_atomic_inc(&s->base.stamp);
@@ -206,7 +228,7 @@ index c3c97bb..12e21a3 100644
 +   if (s->offscreen) {
 +      s->configured = false;
 +      s->configure_confirmed = false;
-+   } else if (!rebind_waffle_surface(s, s->configured) || !configure_canvas(s)) {
++   } else if (!rebind_waffle_surface(s) || !configure_canvas(s)) {
 +      status = wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
 +   }
 +#else
@@ -215,7 +237,7 @@ index c3c97bb..12e21a3 100644
     /* And the stamp is only looked at while framebuffer state is dirty, as
      * DRI's drawable invalidation knows: without this a context bound to the
      * surface keeps drawing into, and reading from, the old size. A context
-@@ -832,13 +931,14 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
+@@ -832,13 +953,14 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
     struct st_context *st = st_api_get_current();
     if (st)
        st_context_invalidate_state(st, ST_INVALIDATE_FB_STATE);
@@ -231,7 +253,7 @@ index c3c97bb..12e21a3 100644
  }
  
  #if MESA_GLTHREAD_REMOTE
-@@ -860,9 +960,16 @@ wink_surface_resize(wink_surface *s, int width, int height)
+@@ -860,9 +982,16 @@ wink_surface_resize(wink_surface *s, int width, int height)
        return WINK_ERROR_BAD_SURFACE;
     if (width <= 0 || height <= 0)
        return WINK_ERROR_BAD_ATTRIBUTE;
@@ -249,7 +271,7 @@ index c3c97bb..12e21a3 100644
  #if MESA_GLTHREAD_REMOTE
     /* After the frames already recorded against the old size, not before. */
     if (wink.remote && tls_current && (tls_draw == s || tls_read == s)) {
-@@ -871,7 +978,7 @@ wink_surface_resize(wink_surface *s, int width, int height)
+@@ -871,7 +1000,7 @@ wink_surface_resize(wink_surface *s, int width, int height)
     }
  #endif
     wink_rpc(resize_rpc, &rpc);
@@ -258,7 +280,7 @@ index c3c97bb..12e21a3 100644
  }
  
  void
-@@ -895,7 +1002,11 @@ wink_swap_interval(wink_surface *s, int interval)
+@@ -895,7 +1024,11 @@ wink_swap_interval(wink_surface *s, int interval)
  void
  wink_yield_frames(int frames)
  {
@@ -270,7 +292,7 @@ index c3c97bb..12e21a3 100644
  }
  
  /* ---------------------------------------------------------------------- */
-@@ -1272,8 +1383,15 @@ wink_get_proc_address(const char *name)
+@@ -1272,8 +1405,15 @@ wink_get_proc_address(const char *name)
  static bool
  configure_canvas(wink_surface *s)
  {
@@ -286,7 +308,7 @@ index c3c97bb..12e21a3 100644
     WGPUSurfaceConfiguration cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.device = wink.device;
-@@ -1298,6 +1416,7 @@ configure_canvas(wink_surface *s)
+@@ -1298,6 +1438,7 @@ configure_canvas(wink_surface *s)
     wgpuSurfaceConfigure(s->canvas, &cfg);
     s->configured = true;
     return true;
@@ -294,7 +316,7 @@ index c3c97bb..12e21a3 100644
  }
  
  #ifndef __EMSCRIPTEN__
-@@ -1358,7 +1477,7 @@ maybe_capture(struct st_context *st, struct pipe_resource *back)
+@@ -1358,7 +1499,7 @@ maybe_capture(struct st_context *st, struct pipe_resource *back)
  #endif
  
  /* Flush the current context and copy the back buffer onto the canvas. */
@@ -303,7 +325,7 @@ index c3c97bb..12e21a3 100644
  swap_here(wink_surface *s)
  {
     /* END_OF_FRAME submits the frame. Not glFinish: that also refreshes
-@@ -1367,17 +1486,39 @@ swap_here(wink_surface *s)
+@@ -1367,17 +1508,38 @@ swap_here(wink_surface *s)
     if (st)
        st_context_flush(st, ST_FLUSH_END_OF_FRAME, NULL, NULL, NULL);
     if (s->offscreen)
@@ -323,13 +345,12 @@ index c3c97bb..12e21a3 100644
  
 -   configure_canvas(s);
 +#ifdef __wasi__
-+   const bool was_configured = s->configured;
 +   WinkWaffleSwapResult sw = wink_waffle_swap_surface(
 +      wink.device, s->canvas, from, s->width, s->height, s->opaque,
 +      &s->configured, &s->configure_confirmed);
 +   if (sw == WINK_WAFFLE_SWAP_NEEDS_REBIND) {
 +      if (s->waffle_surface.kind == WINK_WAFFLE_SURFACE_WAYLAND &&
-+          !rebind_waffle_surface(s, was_configured || s->configured))
++          !rebind_waffle_surface(s))
 +         return wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
 +      sw = wink_waffle_swap_surface(
 +         wink.device, s->canvas, from, s->width, s->height, s->opaque,
@@ -346,7 +367,7 @@ index c3c97bb..12e21a3 100644
     WGPUSurfaceTexture current;
     memset(&current, 0, sizeof(current));
     wgpuSurfaceGetCurrentTexture(s->canvas, &current);
-@@ -1387,7 +1528,7 @@ swap_here(wink_surface *s)
+@@ -1387,7 +1549,7 @@ swap_here(wink_surface *s)
        if (current.texture)
           wgpuTextureRelease(current.texture);
        s->configured = false;
@@ -355,7 +376,7 @@ index c3c97bb..12e21a3 100644
     }
  
     /* The canvas may be a different size from the surface -- the page resized
-@@ -1421,12 +1562,20 @@ swap_here(wink_surface *s)
+@@ -1421,12 +1583,20 @@ swap_here(wink_surface *s)
     wgpuSurfacePresent(s->canvas);
  #endif
     wgpuTextureRelease(current.texture);
@@ -377,7 +398,7 @@ index c3c97bb..12e21a3 100644
  }
  
  #if MESA_GLTHREAD_REMOTE
-@@ -1538,12 +1687,17 @@ wink_swap_buffers(wink_surface *s)
+@@ -1538,12 +1708,17 @@ wink_swap_buffers(wink_surface *s)
        return WINK_OK;
     }
  #endif

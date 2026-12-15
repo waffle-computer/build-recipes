@@ -37,8 +37,18 @@ const WL = {
   GPU_SURF_ABANDON_TICKET: 2,
   GPU_SURF_EVENT_BOUND: 0,
   GPU_SURF_EVENT_REVOKED: 1,
+  REVOKE_SURFACE_LOST: 0,
+  REVOKE_GRANT_REVOKED: 1,
   REVOKE_RESIZED: 2,
 } as const
+
+export const WAYLAND_REVOKE_REASON = {
+  SURFACE_LOST: WL.REVOKE_SURFACE_LOST,
+  GRANT_REVOKED: WL.REVOKE_GRANT_REVOKED,
+  RESIZED: WL.REVOKE_RESIZED,
+} as const
+
+export type WaylandRevokeReason = (typeof WAYLAND_REVOKE_REASON)[keyof typeof WAYLAND_REVOKE_REASON]
 
 const OBJ_KIND = {
   DISPLAY: "display",
@@ -82,7 +92,7 @@ interface FrameWaiter {
   readonly reject: (error: unknown) => void
 }
 
-interface BindWaiter {
+interface CountWaiter {
   readonly resolve: () => void
   readonly reject: (error: unknown) => void
 }
@@ -112,6 +122,7 @@ interface CompositorState {
   readonly waitGpuClient: () => Promise<DisplayGpuClient>
   readonly failBindAttempt: number
   bindAttempts: number
+  pongCount: number
   reqId: number
   activeClient: number
   recvBuf: Uint8Array
@@ -133,7 +144,8 @@ interface CompositorState {
   pendingResizeSerial: number
   frameCount: number
   readonly frameWaiters: Map<number, FrameWaiter>
-  readonly bindWaiters: Map<number, BindWaiter>
+  readonly bindWaiters: Map<number, CountWaiter>
+  readonly pongWaiters: Map<number, CountWaiter>
   readonly publishedFrames: Map<number, FrameSize>
   readonly pendingReplies: Map<number, (ev: SocketReply) => void>
   readonly pendingDisposals: Set<Promise<void>>
@@ -146,9 +158,10 @@ interface CompositorState {
 export interface WinkWaylandCompositor {
   sendPing(): void
   sendResize(width: number, height: number): void
-  revokeBindingResized(): Promise<void>
+  revokeBinding(reason: WaylandRevokeReason): Promise<void>
   getBindAttempts(): number
   waitForBindAttempt(attempt: number): Promise<void>
+  waitForPong(count: number): Promise<void>
   sendClose(): void
   waitForFrame(frameNumber: number): Promise<FrameSize>
   close(): Promise<void>
@@ -207,16 +220,29 @@ function isTeardownBindingError(error: unknown): boolean {
   return error.message === BINDING_UNAVAILABLE_ERR || error.message === BINDING_REVOKED_ERR
 }
 
+function resolveCountWaiters(waiters: Map<number, CountWaiter>, current: number): void {
+  for (const [target, waiter] of waiters) {
+    if (target > current) continue
+    waiters.delete(target)
+    waiter.resolve()
+  }
+}
+
+function rejectCountWaiters(waiters: Map<number, CountWaiter>, error: unknown): void {
+  for (const [target, waiter] of waiters) {
+    waiters.delete(target)
+    waiter.reject(error)
+  }
+}
+
 function recordFatalError(state: CompositorState, error: unknown): void {
   if (state.fatalError === null) state.fatalError = error
   for (const [seq, waiter] of state.frameWaiters) {
     state.frameWaiters.delete(seq)
     waiter.reject(error)
   }
-  for (const [attempt, waiter] of state.bindWaiters) {
-    state.bindWaiters.delete(attempt)
-    waiter.reject(error)
-  }
+  rejectCountWaiters(state.bindWaiters, error)
+  rejectCountWaiters(state.pongWaiters, error)
 }
 
 function flushLiveClientRevocations(state: CompositorState, client: DisplayGpuClient): void {
@@ -401,18 +427,14 @@ async function handleGpuGetSurface(state: CompositorState, newId: number): Promi
     state,
     encodeMessage(newId, WL.GPU_SURF_EVENT_BOUND, u32Words([binding.id, binding.resizeGeneration])),
   )
-  for (const [attempt, waiter] of state.bindWaiters) {
-    if (attempt > state.bindAttempts) continue
-    state.bindWaiters.delete(attempt)
-    waiter.resolve()
-  }
+  resolveCountWaiters(state.bindWaiters, state.bindAttempts)
 }
 
-async function revokeBindingResized(state: CompositorState): Promise<void> {
+async function revokeBinding(state: CompositorState, reason: WaylandRevokeReason): Promise<void> {
   if (state.gpuSurfaceId !== 0) {
     sendBytes(
       state,
-      encodeMessage(state.gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
+      encodeMessage(state.gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([reason])),
     )
   }
   await disposeActiveBinding(state, false)
@@ -547,9 +569,16 @@ async function dispatchMessage(
     state.objects.set(dv.getUint32(8, true), OBJ_KIND.WL_SURFACE)
     return
   }
-  if (kind === OBJ_KIND.XDG_WM_BASE && opcode === WL.XDG_WM_BASE_GET_SURFACE) {
-    state.xdgSurfaceId = dv.getUint32(8, true)
-    state.objects.set(state.xdgSurfaceId, OBJ_KIND.XDG_SURFACE)
+  if (kind === OBJ_KIND.XDG_WM_BASE) {
+    if (opcode === WL.XDG_WM_BASE_GET_SURFACE) {
+      state.xdgSurfaceId = dv.getUint32(8, true)
+      state.objects.set(state.xdgSurfaceId, OBJ_KIND.XDG_SURFACE)
+      return
+    }
+    if (opcode === WL.XDG_WM_BASE_PONG) {
+      state.pongCount += 1
+      resolveCountWaiters(state.pongWaiters, state.pongCount)
+    }
     return
   }
   if (kind === OBJ_KIND.XDG_SURFACE) {
@@ -684,6 +713,7 @@ export function startWinkWaylandCompositor(
     waitGpuClient,
     failBindAttempt: options.failBindAttempt ?? 0,
     bindAttempts: 0,
+    pongCount: 0,
     reqId: 1,
     activeClient: NO_ACTIVE_CLIENT,
     recvBuf: new Uint8Array(0),
@@ -705,7 +735,8 @@ export function startWinkWaylandCompositor(
     pendingResizeSerial: 0,
     frameCount: 0,
     frameWaiters: new Map<number, FrameWaiter>(),
-    bindWaiters: new Map<number, BindWaiter>(),
+    bindWaiters: new Map<number, CountWaiter>(),
+    pongWaiters: new Map<number, CountWaiter>(),
     publishedFrames: new Map<number, FrameSize>(),
     pendingReplies: new Map<number, (ev: SocketReply) => void>(),
     pendingDisposals: new Set<Promise<void>>(),
@@ -736,8 +767,8 @@ export function startWinkWaylandCompositor(
     sendResize(width: number, height: number): void {
       sendConfigure(state, width, height, true)
     },
-    revokeBindingResized(): Promise<void> {
-      return revokeBindingResized(state)
+    revokeBinding(reason: WaylandRevokeReason): Promise<void> {
+      return revokeBinding(state, reason)
     },
     getBindAttempts(): number {
       return state.bindAttempts
@@ -747,6 +778,13 @@ export function startWinkWaylandCompositor(
       if (state.bindAttempts >= attempt) return Promise.resolve()
       return new Promise((resolve, reject) => {
         state.bindWaiters.set(attempt, { resolve, reject })
+      })
+    },
+    waitForPong(count: number): Promise<void> {
+      if (state.fatalError !== null) return Promise.reject(state.fatalError)
+      if (state.pongCount >= count) return Promise.resolve()
+      return new Promise((resolve, reject) => {
+        state.pongWaiters.set(count, { resolve, reject })
       })
     },
     sendClose(): void {

@@ -480,10 +480,127 @@ static void test_injected_device_loss_survives_shutdown_and_reinit(void) {
     );
 }
 
+static void test_fatal_revoke_not_swallowed_by_resize(void) {
+    wink_waffle_reset_error_count();
+    wink_waffle_reset_device_lost();
+
+    wink_init_attribs ia;
+    wink_init_attribs_default(&ia);
+    CHECK_OR_FAIL(wink_init(&ia) == WINK_OK, "wink_init for fatal-revoke failed");
+
+    WinkWaylandWindow win;
+    CHECK_OR_FAIL(
+        wink_wl_window_open(&win, "Wink Fatal Revoke", TEST_WAYLAND_INIT_DIM, TEST_WAYLAND_INIT_DIM),
+        "Wayland window open failed for fatal-revoke"
+    );
+
+    WinkWaffleSurfaceDesc wdesc = {
+        WINK_WAFFLE_SURFACE_WAYLAND,
+        win.display,
+        win.wl_surface,
+        0u,
+    };
+    wink_surface_attribs sa;
+    wink_surface_attribs_default(&sa);
+    sa.width = (int32_t)TEST_WAYLAND_INIT_DIM;
+    sa.height = (int32_t)TEST_WAYLAND_INIT_DIM;
+    sa.offscreen = 0;
+    sa.alpha_bits = 8;
+    sa.native_layer = &wdesc;
+    int status = WINK_OK;
+    wink_surface *surf = wink_surface_create(&sa, &status);
+    CHECK_OR_FAIL(surf != NULL && status == WINK_OK, "Fatal-revoke onscreen surface create failed");
+
+    wink_context_attribs ca;
+    wink_context_attribs_default(&ca);
+    ca.api = WINK_API_OPENGL_ES;
+    ca.major = 3;
+    ca.minor = 0;
+    wink_context *ctx = wink_context_create(&ca, &status);
+    CHECK_OR_FAIL(ctx != NULL && status == WINK_OK, "Fatal-revoke GLES 3.0 context create failed");
+    CHECK_OR_FAIL(wink_make_current(ctx, surf, surf) == WINK_OK, "Fatal-revoke make_current failed");
+
+    void (*gl_clear_color)(GLfloat, GLfloat, GLfloat, GLfloat) = NULL;
+    void (*gl_clear)(GLbitfield) = NULL;
+    void *sym_cc = wink_get_proc_address("glClearColor");
+    void *sym_cl = wink_get_proc_address("glClear");
+    CHECK_OR_FAIL(sym_cc != NULL && sym_cl != NULL, "Missing GL clear procs");
+    memcpy(&gl_clear_color, &sym_cc, sizeof(sym_cc));
+    memcpy(&gl_clear, &sym_cl, sizeof(sym_cl));
+
+    /* Present Frame 1 cleanly before the compositor injects a fatal revoke. */
+    gl_clear_color(0.15f, 0.70f, 0.95f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    CHECK_OR_FAIL(wink_swap_buffers(surf) == WINK_OK, "Fatal-revoke Frame 1 swap failed");
+
+    /* Wait for ping 1 delivered AFTER compositor sends GrantRevoked / SurfaceLost. */
+    while (!win.pinged && !win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for fatal-revoke ping 1 failed");
+    }
+    win.pinged = false;
+
+    /* Neither same-size nor different-size resize may swallow a fatal Wayland revoke. */
+    int same_resize = wink_surface_resize(
+        surf, (int32_t)TEST_WAYLAND_INIT_DIM, (int32_t)TEST_WAYLAND_INIT_DIM
+    );
+    CHECK_OR_FAIL(
+        same_resize == WINK_ERROR_NO_CANVAS,
+        "Same-size wink_surface_resize after fatal revoke must return WINK_ERROR_NO_CANVAS"
+    );
+    int diff_resize = wink_surface_resize(
+        surf, (int32_t)TEST_WAYLAND_RETRY_W, (int32_t)TEST_WAYLAND_RETRY_H
+    );
+    CHECK_OR_FAIL(
+        diff_resize == WINK_ERROR_NO_CANVAS,
+        "Different-size wink_surface_resize after fatal revoke must return WINK_ERROR_NO_CANVAS"
+    );
+
+    /* Subsequent swap must still observe WINK_ERROR_NO_CANVAS (error preserved, not swallowed). */
+    gl_clear_color(0.95f, 0.20f, 0.20f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    CHECK_OR_FAIL(
+        wink_swap_buffers(surf) == WINK_ERROR_NO_CANVAS,
+        "wink_swap_buffers after fatal revoke and resize must still return WINK_ERROR_NO_CANVAS"
+    );
+
+    /* Flush Wayland socket and synchronize with ping 2 before close so host observes final binds. */
+    CHECK_OR_FAIL(wl_display_roundtrip(win.display) >= 0, "Fatal-revoke roundtrip failed");
+    while (!win.pinged && !win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for fatal-revoke ping 2 failed");
+    }
+    while (!win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for fatal-revoke close failed");
+    }
+
+    wink_make_current(NULL, NULL, NULL);
+    wink_context_destroy(ctx);
+    wink_surface_destroy(surf);
+    wink_shutdown();
+    wink_wl_window_close(&win);
+
+    CHECK_OR_FAIL(
+        wink_waffle_unexpected_device_lost() == 0,
+        "Fatal Wayland revoke must not latch unexpected device_lost"
+    );
+    CHECK_OR_FAIL(
+        wink_waffle_webgpu_error_count() == 0u,
+        "Fatal Wayland revoke handling must produce 0 WebGPU errors"
+    );
+}
+
 int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "external-device") == 0) {
         test_reject_external_device();
         printf("LIFECYCLE_EXT_OK ext_rejected=1\n");
+        fflush(stdout);
+        return 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "fatal-revoke") == 0) {
+        test_fatal_revoke_not_swallowed_by_resize();
+        printf(
+            "LIFECYCLE_FATAL_REVOKE_OK same_size_no_canvas=1 diff_size_no_canvas=1 swap_no_canvas=1 webgpu_errors=%u\n",
+            wink_waffle_webgpu_error_count()
+        );
         fflush(stdout);
         return 0;
     }

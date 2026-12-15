@@ -870,23 +870,41 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     struct WGPUSurfaceImpl surf = { 2 };
     struct WGPUTextureImpl from = { 256u, 256u };
 
-    /* 1. wink_waffle_surface_is_healthy covers null, healthy, present_failed, revokes, device lost. */
-    assert(!wink_waffle_surface_is_healthy(NULL));
-    assert(wink_waffle_surface_is_healthy(&surf));
+    /* 1. wink_waffle_surface_health covers all 4 classifications and precedence rules. */
+    assert(wink_waffle_surface_health(NULL) == WINK_WAFFLE_SURFACE_FATAL);
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_HEALTHY);
     g_mock.surface_present_failed = true;
-    assert(!wink_waffle_surface_is_healthy(&surf));
-    g_mock.surface_present_failed = false;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_FATAL);
     g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
-    assert(!wink_waffle_surface_is_healthy(&surf));
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_NEEDS_REBIND);
+    g_mock.surface_present_failed = false;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_NEEDS_REBIND);
     g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
-    assert(!wink_waffle_surface_is_healthy(&surf));
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_FATAL);
+    g_mock.surface_present_failed = true;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_FATAL);
     g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
-    assert(!wink_waffle_surface_is_healthy(&surf));
-    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_FATAL);
+    g_mock.surface_present_failed = false;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_FATAL);
+
+    /* Device loss takes highest precedence over NULL, healthy, Resized, GrantRevoked, SurfaceLost. */
     g_mock.wink_lost_flag = 1;
-    assert(!wink_waffle_surface_is_healthy(&surf));
+    assert(wink_waffle_surface_health(NULL) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
+    g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    g_mock.surface_present_failed = true;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
+    g_mock.surface_present_failed = false;
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_DEVICE_LOST);
     g_mock.wink_lost_flag = 0;
-    assert(wink_waffle_surface_is_healthy(&surf));
+    assert(wink_waffle_surface_health(&surf) == WINK_WAFFLE_SURFACE_HEALTHY);
 
     /* 2. Pre-configure REVOKE_RESIZED returns NEEDS_REBIND (even with configured/present_failed). */
     bool configured = true;
@@ -971,6 +989,17 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     assert(!configured && !confirmed);
 
     /* 4. Acquire Outdated -> NEEDS_REBIND when healthy; NO_CANVAS on fatal revoke; DEVICE_LOST on loss. */
+    reset_mock();
+    configured = false;
+    confirmed = false;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NEEDS_REBIND
+    );
+    assert(g_mock.configure_calls == 1);
+    assert(!configured && !confirmed);
+
     reset_mock();
     configured = true;
     confirmed = true;

@@ -9,10 +9,22 @@ import {
 } from "@waffle-os/runtime"
 import {
   startWinkWaylandCompositor,
+  WAYLAND_REVOKE_REASON,
   type FrameSize,
+  type WaylandRevokeReason,
   type WinkWaylandCompositor,
   type WinkWaylandCompositorOptions,
 } from "./wayland-compositor.ts"
+
+export interface FatalRevokeCaseOutput {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+  readonly frame1Size: FrameSize
+  readonly frame1LitPixels: number
+  readonly bindAttemptsBeforeRevoke: number
+  readonly bindAttemptsAfterRevoke: number
+}
 
 export interface WinkE2eOutput {
   readonly lifecycleExt: {
@@ -37,6 +49,8 @@ export interface WinkE2eOutput {
     readonly bindAttemptsAfterFrame3: number
     readonly bindAttemptsAfterFrame4: number
   }
+  readonly fatalGrantRevoked: FatalRevokeCaseOutput
+  readonly fatalSurfaceLost: FatalRevokeCaseOutput
   readonly smoke: {
     readonly exitCode: number
     readonly stdout: string
@@ -473,7 +487,7 @@ function runLifecycleWindow(
       const frame2Pixels = await waitPresentedCanvas(canvas, frame2Size.width, frame2Size.height)
 
       /* (a) Revoke with Reason.Resized BEFORE wink_swap_buffers without prior wink_surface_resize. */
-      await compositor.revokeBindingResized()
+      await compositor.revokeBinding(WAYLAND_REVOKE_REASON.RESIZED)
       compositor.sendPing()
       const frame3Size = await waitFrameOrExit(
         "wink-lifecycle-test frame 3 (swap rebind)",
@@ -497,7 +511,7 @@ function runLifecycleWindow(
 
       /* (b) Revoke with Reason.Resized followed by same-size wink_surface_resize:
        *     bind attempt 5 must arrive from wink_surface_resize BEFORE ping unlocks swap. */
-      await compositor.revokeBindingResized()
+      await compositor.revokeBinding(WAYLAND_REVOKE_REASON.RESIZED)
       compositor.sendPing()
       await waitBindOrExit(
         "wink-lifecycle-test same-size revoked rebind",
@@ -548,6 +562,57 @@ function runLifecycleWindow(
       }
     },
     { failBindAttempt: FAIL_REBIND_ATTEMPT },
+  )
+}
+
+function runFatalRevokeCase(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  decoder: TextDecoder,
+  socketName: string,
+  reason: WaylandRevokeReason,
+): Promise<FatalRevokeCaseOutput> {
+  return withWaylandWindow(
+    runtime,
+    display,
+    net,
+    socketName,
+    async ({ canvas, session, compositor }) => {
+      const proc = runtime.spawn("/bin/wink-lifecycle-test", ["fatal-revoke"], {
+        graphics: session,
+        env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: socketName },
+      })
+
+      const frame1Size = await waitFrameOrExit(
+        `${socketName} frame 1`,
+        compositor.waitForFrame(1),
+        proc.result,
+        decoder,
+      )
+      const frame1Pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
+      const bindAttemptsBeforeRevoke = compositor.getBindAttempts()
+
+      await compositor.revokeBinding(reason)
+      compositor.sendPing()
+      await waitBindOrExit(`${socketName} pong 1`, compositor.waitForPong(1), proc.result, decoder)
+      compositor.sendPing()
+      await waitBindOrExit(`${socketName} pong 2`, compositor.waitForPong(2), proc.result, decoder)
+      const bindAttemptsAfterRevoke = compositor.getBindAttempts()
+
+      compositor.sendClose()
+      const result = await proc.result
+
+      return {
+        exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+        stdout: decoder.decode(result.stdout.bytes),
+        stderr: decoder.decode(result.stderr.bytes),
+        frame1Size,
+        frame1LitPixels: countLitPixels(frame1Pixels),
+        bindAttemptsBeforeRevoke,
+        bindAttemptsAfterRevoke,
+      }
+    },
   )
 }
 
@@ -701,6 +766,22 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       decoder,
     )
     const lifecycle = await runLifecycleWindow(runtime, display, net, decoder)
+    const fatalGrantRevoked = await runFatalRevokeCase(
+      runtime,
+      display,
+      net,
+      decoder,
+      "wayland-fatal-grant",
+      WAYLAND_REVOKE_REASON.GRANT_REVOKED,
+    )
+    const fatalSurfaceLost = await runFatalRevokeCase(
+      runtime,
+      display,
+      net,
+      decoder,
+      "wayland-fatal-lost",
+      WAYLAND_REVOKE_REASON.SURFACE_LOST,
+    )
 
     /* 1. Upstream wink_smoke suite (both passes: native compression + CPU-decoded). */
     const smoke = await runOffscreenGuest(runtime, display, "/bin/wink-smoke", [], decoder)
@@ -714,7 +795,16 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
     /* 4. Multi-threaded Wink OpenGL 3.2 Core (W3-B qualification gates). */
     const threaded = await runThreadedWindow(runtime, display, net, decoder)
 
-    return { lifecycleExt, lifecycle, smoke, gears, scene, threaded }
+    return {
+      lifecycleExt,
+      lifecycle,
+      fatalGrantRevoked,
+      fatalSurfaceLost,
+      smoke,
+      gears,
+      scene,
+      threaded,
+    }
   } finally {
     await runtime.dispose()
   }
