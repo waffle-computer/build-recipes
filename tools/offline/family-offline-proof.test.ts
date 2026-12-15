@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawnSync } from "node:child_process"
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import {
   copyFileSync,
   existsSync,
@@ -11,8 +11,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs"
-import { createServer, type Server } from "node:http"
-import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
@@ -37,6 +35,7 @@ import {
   verifyFamilyOfflineProof,
   type OfflineRawRebuildContext,
 } from "./family-offline-proof.ts"
+import { appendNodeRequireOption, createOfflineCommandRunner } from "./offline-raw-rebuild.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
@@ -457,29 +456,59 @@ function assertOfflineRebuildContext(context: OfflineRawRebuildContext): void {
   )
 }
 
-function startLocalFixtureServer(): Promise<{
-  readonly server: Server
+interface IndependentFixtureServer {
   readonly url: string
-  readonly requests: string[]
-}> {
-  const requests: string[] = []
-  const server = createServer((req, res) => {
-    requests.push(req.url ?? "/")
-    res.writeHead(200, { "content-type": "text/plain" })
-    res.end("leaked-from-parent-http")
-  })
-  return new Promise((resolvePromise, reject) => {
-    server.once("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address() as AddressInfo
-      resolvePromise({ server, url: `http://127.0.0.1:${address.port}/probe`, requests })
-    })
+  readonly hitLogPath: string
+  readonly stop: () => Promise<void>
+}
+
+function stopChildProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null) return Promise.resolve()
+  return new Promise((done) => {
+    child.once("exit", () => done())
+    child.kill("SIGTERM")
   })
 }
 
-function closeServer(server: Server): Promise<void> {
-  return new Promise((resolvePromise) => {
-    server.close(() => resolvePromise())
+function startIndependentFixtureServer(scratchDir: string): Promise<IndependentFixtureServer> {
+  const hitLogPath = join(scratchDir, "fixture-server-hits.log")
+  writeFileSync(hitLogPath, "", "utf8")
+  const serverScript = [
+    "const fs = require('node:fs');",
+    "const http = require('node:http');",
+    "const hitLogPath = process.argv[1];",
+    "const server = http.createServer((req, res) => {",
+    "  fs.appendFileSync(hitLogPath, (req.url || '/') + '\\n');",
+    "  res.writeHead(200, { 'content-type': 'text/plain' });",
+    "  res.end('fixture-ok');",
+    "});",
+    "server.listen(0, '127.0.0.1', () => {",
+    "  const addr = server.address();",
+    "  process.stdout.write(`http://127.0.0.1:${addr.port}/probe\\n`);",
+    "});",
+  ].join("\n")
+  const child = spawn("node", ["-e", serverScript, hitLogPath], {
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  return new Promise((resolvePromise, reject) => {
+    let stdout = ""
+    let stderr = ""
+    child.stderr?.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString("utf8")
+    })
+    child.once("error", reject)
+    child.once("exit", (code) => {
+      if (!stdout.includes("\n")) {
+        reject(new Error(`Fixture server exited early (${String(code)}): ${stderr}`))
+      }
+    })
+    child.stdout?.on("data", (chunk: Buffer) => {
+      stdout += chunk.toString("utf8")
+      const newline = stdout.indexOf("\n")
+      if (newline === -1) return
+      const url = stdout.slice(0, newline).trim()
+      resolvePromise({ url, hitLogPath, stop: () => stopChildProcess(child) })
+    })
   })
 }
 
@@ -504,6 +533,24 @@ function runRelativeInputSubprocess(
   return { routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }
 }
 
+function assertNodeOptionsWorksWithSpacedDir(scratch: string): void {
+  const spacedDir = join(scratch, "dir with spaces")
+  mkdirSync(spacedDir, { recursive: true })
+  const guardPath = join(spacedDir, "guard.cjs")
+  writeFileSync(guardPath, "globalThis.__WAFFLE_SPACED_GUARD__ = 'loaded';\n", "utf8")
+  const nodeOptions = appendNodeRequireOption("--max-old-space-size=512", guardPath)
+  const check = spawnSync(
+    "node",
+    ["-e", "process.stdout.write(String(globalThis.__WAFFLE_SPACED_GUARD__))"],
+    {
+      env: { ...process.env, NODE_OPTIONS: nodeOptions },
+      encoding: "utf8",
+    },
+  )
+  expect(check.status).toBe(0)
+  expect(check.stdout).toBe("loaded")
+}
+
 async function runOfflineIsolationSubchecks(
   baseOptions: Omit<Parameters<typeof verifyFamilyOfflineProof>[0], "rawRoutes" | "rebuildRaw">,
   scratch: string,
@@ -511,30 +558,78 @@ async function runOfflineIsolationSubchecks(
   rawBytes: Uint8Array,
 ): Promise<void> {
   const checkoutRoutes = [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }]
-  const { server, url, requests } = await startLocalFixtureServer()
+
+  // 1. Failing network namespace probe must fail closed BEFORE running rebuildRaw or any command.
+  let invokedRebuild = false
+  await assert.rejects(
+    verifyFamilyOfflineProof({
+      ...baseOptions,
+      rawRoutes: checkoutRoutes,
+      probeNetworkNamespace: () => ({ ok: false, detail: "mocked unshare unavailable" }),
+      rebuildRaw: () => {
+        invokedRebuild = true
+        return []
+      },
+    }),
+    /requires Linux network namespace isolation/,
+  )
+  expect(invokedRebuild).toBe(false)
+
+  const sentinelFile = join(scratch, "must-not-run-sentinel")
+  const runner = createOfflineCommandRunner({
+    defaultCwd: scratch,
+    env: process.env,
+    probeNetworkNamespace: () => ({ ok: false, detail: "mocked unshare unavailable" }),
+  })
+  assert.throws(
+    () =>
+      runner("node", [
+        "-e",
+        `require('node:fs').writeFileSync(${JSON.stringify(sentinelFile)}, 'ran')`,
+      ]),
+    /requires Linux network namespace isolation/,
+  )
+  expect(existsSync(sentinelFile)).toBe(false)
+
+  // 2. Spaced guard paths in NODE_OPTIONS must remain quoted and loadable alongside existing options.
+  assertNodeOptionsWorksWithSpacedDir(scratch)
+
+  // 3. Independent HTTP server positive control, then verify BOTH Node preload and non-Node namespace isolation.
+  const fixtureServer = await startIndependentFixtureServer(scratch)
   try {
-    // Child Node process with context.env AND runOfflineCommand must both fail to fetch local HTTP fixture.
+    const control = await fetch(fixtureServer.url)
+    expect(control.status).toBe(200)
+    expect(await control.text()).toBe("fixture-ok")
+    writeFileSync(fixtureServer.hitLogPath, "", "utf8")
+
     await verifyFamilyOfflineProof({
       ...baseOptions,
       rawRoutes: checkoutRoutes,
       rebuildRaw: (context) => {
-        const fetchScript = `fetch(${JSON.stringify(url)}).then(() => process.exit(0), () => process.exit(42))`
-        const directChild = spawnSync("node", ["-e", fetchScript], {
+        const nodeFetchScript = `fetch(${JSON.stringify(fixtureServer.url)}).then(() => process.exit(0), (e) => { process.stderr.write(String(e)); process.exit(42); })`
+        const directChild = spawnSync("node", ["-e", nodeFetchScript], {
           cwd: context.hydratedRoot,
           env: context.env,
           encoding: "utf8",
         })
         expect(directChild.status).not.toBe(0)
-        assert.throws(() => context.runOfflineCommand("node", ["-e", fetchScript]))
+        expect(directChild.stderr).toContain("Offline raw rebuild refused child network access")
+
+        // Non-Node tool (python3, unaffected by NODE_OPTIONS) must still fail inside Linux network namespace.
+        const pythonFetch = `import urllib.request; urllib.request.urlopen(${JSON.stringify(fixtureServer.url)})`
+        assert.throws(
+          () => context.runOfflineCommand("python3", ["-c", pythonFetch]),
+          /Network is unreachable|URLError|Command failed/,
+        )
         return [runRelativeInputSubprocess(context, "packages/awk/sources.lock.json", rawBytes)]
       },
     })
-    expect(requests).toEqual([])
+    expect(readFileSync(fixtureServer.hitLogPath, "utf8")).toBe("")
   } finally {
-    await closeServer(server)
+    await fixtureServer.stop()
   }
 
-  // Replacing outputDir with a symlink to checkout scratch must fail root containment.
+  // 4. Replacing outputDir with a symlink to checkout scratch must fail root containment.
   await assert.rejects(
     verifyFamilyOfflineProof({
       ...baseOptions,
@@ -550,7 +645,7 @@ async function runOfflineIsolationSubchecks(
     /root directory must not be a symlink/,
   )
 
-  // expectedBytes must be enforced even when expectedSha256 is omitted.
+  // 5. expectedBytes must be enforced even when expectedSha256 is omitted.
   await assert.rejects(
     verifyFamilyOfflineProof({
       ...baseOptions,

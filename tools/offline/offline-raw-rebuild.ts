@@ -46,17 +46,41 @@ const OFFLINE_NETWORK_ERROR = "Offline raw rebuild refused child network access"
 const UNSHARE_COMMAND = "unshare"
 const UNSHARE_NET_ARGS: readonly string[] = ["-r", "-n", "--"]
 
-let cachedUnshareNetAvailable: boolean | undefined
+export type NetworkNamespaceProbe = () => {
+  readonly ok: boolean
+  readonly detail?: string
+}
 
-function supportsLinuxNetworkNamespace(): boolean {
-  if (cachedUnshareNetAvailable !== undefined) return cachedUnshareNetAvailable
+let cachedUnshareNetResult: { readonly ok: boolean; readonly detail?: string } | undefined
+
+export function probeLinuxNetworkNamespace(): { readonly ok: boolean; readonly detail?: string } {
+  if (cachedUnshareNetResult !== undefined) return cachedUnshareNetResult
   if (process.platform !== "linux") {
-    cachedUnshareNetAvailable = false
-    return false
+    cachedUnshareNetResult = {
+      ok: false,
+      detail: `unsupported platform "${process.platform}"`,
+    }
+    return cachedUnshareNetResult
   }
-  const probe = spawnSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat("true"), { stdio: "ignore" })
-  cachedUnshareNetAvailable = probe.status === 0
-  return cachedUnshareNetAvailable
+  const probe = spawnSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat("true"), { encoding: "utf8" })
+  if (probe.status === 0) {
+    cachedUnshareNetResult = { ok: true }
+    return cachedUnshareNetResult
+  }
+  const stderr = typeof probe.stderr === "string" ? probe.stderr.trim() : ""
+  const detail = probe.error?.message ?? (stderr || `exit status ${String(probe.status)}`)
+  cachedUnshareNetResult = { ok: false, detail }
+  return cachedUnshareNetResult
+}
+
+export function assertNetworkNamespaceAvailable(
+  probe: NetworkNamespaceProbe = probeLinuxNetworkNamespace,
+): void {
+  const result = probe()
+  if (result.ok) return
+  throw new Error(
+    `Offline raw rebuild requires Linux network namespace isolation (${UNSHARE_COMMAND} -r -n): ${result.detail ?? "unavailable"}`,
+  )
 }
 
 function writeOfflineNetworkGuard(scratchDir: string): string {
@@ -86,8 +110,13 @@ function writeOfflineNetworkGuard(scratchDir: string): string {
   return guardPath
 }
 
-function appendNodeRequireOption(existing: string | undefined, guardPath: string): string {
-  const flag = `--require=${guardPath}`
+function quoteNodeOptionArg(value: string): string {
+  const escaped = value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+  return `"${escaped}"`
+}
+
+export function appendNodeRequireOption(existing: string | undefined, guardPath: string): string {
+  const flag = `--require=${quoteNodeOptionArg(guardPath)}`
   if (!existing || existing.trim().length === 0) return flag
   if (existing.includes(flag)) return existing
   return `${existing} ${flag}`
@@ -396,6 +425,24 @@ function verifyRebuiltRawBytes(
   return { bytes: rebuiltBytes.byteLength, sha256: actualSha }
 }
 
+export function createOfflineCommandRunner(params: {
+  readonly defaultCwd: string
+  readonly env: NodeJS.ProcessEnv
+  readonly probeNetworkNamespace?: NetworkNamespaceProbe
+}): OfflineRawRebuildContext["runOfflineCommand"] {
+  const probe = params.probeNetworkNamespace ?? probeLinuxNetworkNamespace
+  return (command, args, options = {}) => {
+    assertNetworkNamespaceAvailable(probe)
+    return execFileSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat(command, args), {
+      cwd: options.cwd ?? params.defaultCwd,
+      env: params.env,
+      encoding: "utf8",
+      stdio: options.stdio ?? "pipe",
+      timeout: options.timeout,
+    })
+  }
+}
+
 export async function runOfflineRawRebuild(params: {
   readonly family: OnboardedFamily
   readonly hydratedRoot: string
@@ -411,7 +458,9 @@ export async function runOfflineRawRebuild(params: {
   readonly defaultTarget: WasiTarget
   readonly expectedRawRoutes: readonly RawRouteInput[]
   readonly rebuildRaw: OfflineRawRebuildCallback
+  readonly probeNetworkNamespace?: NetworkNamespaceProbe
 }): Promise<VerifiedOfflineRawRebuild> {
+  assertNetworkNamespaceAvailable(params.probeNetworkNamespace)
   mkdirSync(params.outputDir, { recursive: true })
   mkdirSync(params.scratchDir, { recursive: true })
 
@@ -440,23 +489,11 @@ export async function runOfflineRawRebuild(params: {
     upstreamArchiveDir: params.upstreamArchiveDir,
     networkGuardPath,
   })
-  const runOfflineCommand: OfflineRawRebuildContext["runOfflineCommand"] = (
-    command,
-    args,
-    options = {},
-  ) => {
-    const cwd = options.cwd ?? params.hydratedRoot
-    const useNamespace = supportsLinuxNetworkNamespace()
-    const execCommand = useNamespace ? UNSHARE_COMMAND : command
-    const execArgs = useNamespace ? UNSHARE_NET_ARGS.concat(command, args) : Array.from(args)
-    return execFileSync(execCommand, execArgs, {
-      cwd,
-      env: offlineEnv,
-      encoding: "utf8",
-      stdio: options.stdio ?? "pipe",
-      timeout: options.timeout,
-    })
-  }
+  const runOfflineCommand = createOfflineCommandRunner({
+    defaultCwd: params.hydratedRoot,
+    env: offlineEnv,
+    probeNetworkNamespace: params.probeNetworkNamespace,
+  })
   const context: OfflineRawRebuildContext = {
     family: params.family,
     hydratedRoot: params.hydratedRoot,

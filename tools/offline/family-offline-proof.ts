@@ -38,6 +38,7 @@ import {
   resolveRawRouteForProgram,
   runOfflineRawRebuild,
   stripTokens,
+  type NetworkNamespaceProbe,
   type OfflineRawRebuildCallback,
   type OfflineRawRebuildContext,
   type OfflineRebuildProgramTarget,
@@ -91,6 +92,7 @@ export interface FamilyOfflineProofOptions {
   readonly admitted: AdmittedFamilyResult
   readonly rawRoutes: readonly RawRouteInput[]
   readonly rebuildRaw?: OfflineRawRebuildCallback
+  readonly probeNetworkNamespace?: NetworkNamespaceProbe
   readonly evidenceDir?: string
   readonly sdkCacheDir?: string
   readonly wasiLibcArchiveDir?: string
@@ -640,6 +642,9 @@ export async function verifyFamilyOfflineProof(
         defaultTarget: wasiTarget,
         expectedRawRoutes: options.rawRoutes,
         rebuildRaw: options.rebuildRaw,
+        ...(options.probeNetworkNamespace
+          ? { probeNetworkNamespace: options.probeNetworkNamespace }
+          : {}),
       })
       rawWasmPathByProgram = rebuilt.rawWasmPathByProgram
       rebuiltRawPrograms = rebuilt.rebuiltRawPrograms
