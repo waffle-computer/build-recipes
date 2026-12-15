@@ -18,11 +18,15 @@ import { dirname, join, relative, resolve } from "node:path"
 import {
   runtimeBuildInputs,
   WASI_THREADS_TARGET,
-  wasiBuildConfiguration,
-  wasiSysrootCommand,
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import {
+  ensureWasiSysrootConfig,
+  resolveOfflineSysrootEnv,
+  resolvePinnedWasiEnv,
+  type SysrootInstaller,
+} from "../../webgpu-sdk/scripts/offline-sysroot.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 
 export const ALL_WINK_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET]
@@ -47,8 +51,6 @@ export function winkOutDirForTarget(target: WasiTarget): string {
 
 const SHARED_WINK_CACHE = "/work/cache/wink-sources"
 const MISE_NINJA_SPEC = "ninja@1.13.2"
-const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
-const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
 const STAMP_FILE = ".waffle-stamp"
 export const WASI_THREADS_COMPILE_FLAGS = ["-pthread", "-matomics", "-mbulk-memory"] as const
 export const SOURCE_PIN_MANIFEST_FILE = ".waffle-source-pins.json"
@@ -90,29 +92,47 @@ export function resolveNinjaPath(): string {
   )
 }
 
-export function resolvePinnedWasiEnv(): NodeJS.ProcessEnv {
-  if (process.env.WASI_SDK_PATH && existsSync(process.env.WASI_SDK_PATH)) {
-    return process.env
-  }
-  const libcPin = JSON.parse(readFileSync(wasiLibcPinFile, "utf8")) as {
-    readonly wasiSdkVersion?: string
-  }
-  const version = libcPin.wasiSdkVersion
-  if (!version) return process.env
-  const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
-  if (!existsSync(join(candidate, "bin/clang"))) return process.env
-  return { ...process.env, WASI_SDK_PATH: candidate }
+export {
+  ensureWasiSysrootConfig,
+  resolveOfflineSysrootEnv,
+  resolvePinnedWasiEnv,
+  type SysrootInstaller,
 }
 
-export function ensureCppWasiConfig(target: WasiTarget = wasiTarget) {
-  const env = resolvePinnedWasiEnv()
-  const recipe = { root: repoRoot, waffle: runtimePackageRoot, target, cpp: true, env }
-  const [program, args] = wasiSysrootCommand(recipe)
-  execFileSync(program, args, { cwd: repoRoot, env, stdio: "inherit" })
-  return {
-    env,
-    cfg: wasiBuildConfiguration(recipe, { profile: true, sockets: true }),
+export function ensureCppWasiConfig(
+  target: WasiTarget = wasiTarget,
+  runInstaller?: SysrootInstaller,
+) {
+  return ensureWasiSysrootConfig({ target, cpp: true, runInstaller })
+}
+
+function setOrDeleteEnv(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[key]
+    return
   }
+  process.env[key] = value
+}
+
+export function applyEnvOverrides(
+  overrides: Readonly<Record<string, string | undefined>>,
+): Map<string, string | undefined> {
+  const saved = new Map<string, string | undefined>()
+  for (const [key, value] of Object.entries(overrides)) {
+    saved.set(key, process.env[key])
+    setOrDeleteEnv(key, value)
+  }
+  return saved
+}
+
+export function restoreEnv(saved: ReadonlyMap<string, string | undefined>): void {
+  for (const [key, value] of saved) {
+    setOrDeleteEnv(key, value)
+  }
+}
+
+export function sha256Bytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
 }
 
 export function sha256String(text: string): string {
@@ -121,6 +141,45 @@ export function sha256String(text: string): string {
 
 export function sha256File(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex")
+}
+
+export function resolveOfflineArchive(
+  archiveDir: string,
+  label: string,
+  expectedSha256: string | undefined,
+): string {
+  assert.ok(
+    archiveDir.trim().length > 0,
+    `Strict offline mode: WAFFLE_UPSTREAM_ARCHIVE_DIR must be a non-empty directory path for ${label}`,
+  )
+  assert.ok(
+    expectedSha256 && expectedSha256.length > 0,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned archiveSha256 for ${label}`,
+  )
+  const candidates = [
+    join(archiveDir, `${expectedSha256}.tar.gz`),
+    join(archiveDir, `${expectedSha256}.archive`),
+    join(archiveDir, `${expectedSha256}-${label}.tar.gz`),
+  ]
+  const offlinePath = candidates.find((candidate) => existsSync(candidate))
+  assert.ok(
+    offlinePath,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned ${label} archive (${expectedSha256})`,
+  )
+  const actualSha256 = sha256Bytes(readFileSync(offlinePath))
+  assert.equal(
+    actualSha256,
+    expectedSha256,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): ${label} archive checksum mismatch`,
+  )
+  return offlinePath
+}
+
+export function extractTarballIntoDir(archivePath: string, targetDir: string): void {
+  mkdirSync(targetDir, { recursive: true })
+  execFileSync("tar", ["-xzf", archivePath, "--strip-components=1", "-C", targetDir], {
+    stdio: "inherit",
+  })
 }
 
 export function isStampCurrent(dir: string, key: string): boolean {

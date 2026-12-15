@@ -6,8 +6,6 @@ import { pathToFileURL } from "node:url"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
   WASI_THREADS_TARGET,
-  wasiBuildConfiguration,
-  wasiSysrootCommand,
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
@@ -15,10 +13,10 @@ import {
   ALL_WASI_TARGETS,
   buildWaylandSdk,
   packageRoot,
-  repoRoot,
   runtimePackageRoot,
   type PreparedWaylandSdk,
 } from "./build-wayland-sdk.ts"
+import { ensureWasiSysrootConfig } from "./offline-sysroot.ts"
 
 export const sdkBuildDir = join(packageRoot, ".build/sdk")
 export const stagedIncludeDir = join(sdkBuildDir, "include")
@@ -63,29 +61,43 @@ export interface BuiltTargetArchives {
   readonly ffiLib: string
 }
 
+export interface StagedWebGpuSdkHeaders {
+  readonly stagedIncludeDir: string
+  readonly publicIncludeDir: string
+  readonly generatedIncludeDir: string
+  readonly includeDirs: readonly string[]
+  readonly inputFiles: readonly string[]
+}
+
 export interface BuiltWebGpuSdk {
   readonly includeDirs: readonly string[]
   readonly wayland: PreparedWaylandSdk
   readonly targets: Readonly<Record<WasiTarget, BuiltTargetArchives>>
 }
 
-function stageRuntimeHeaders(): void {
+export function stageWebGpuSdkHeaders(): StagedWebGpuSdkHeaders {
   const webgpuDir = join(stagedIncludeDir, "webgpu")
   mkdirSync(webgpuDir, { recursive: true })
   const srcHeader = join(gpuUpstreamDir, "webgpu.h")
+  const wireHeader = join(gpuGeneratedDir, "waffle_gpu_wire.h")
+  const publicWebGpuHeader = join(sdkPublicIncludeDir, "waffle_webgpu.h")
+  const publicWaylandHeader = join(sdkPublicIncludeDir, "waffle_webgpu_wayland.h")
   assert.ok(existsSync(srcHeader), `Missing packaged webgpu.h at ${srcHeader}`)
+  assert.ok(existsSync(wireHeader), `Missing generated waffle_gpu_wire.h in ${gpuGeneratedDir}`)
+  assert.ok(existsSync(publicWebGpuHeader), `Missing public header at ${publicWebGpuHeader}`)
+  assert.ok(existsSync(publicWaylandHeader), `Missing public header at ${publicWaylandHeader}`)
   copyFileSync(srcHeader, join(webgpuDir, "webgpu.h"))
-  assert.ok(
-    existsSync(join(gpuGeneratedDir, "waffle_gpu_wire.h")),
-    `Missing generated waffle_gpu_wire.h in ${gpuGeneratedDir}`,
-  )
+  return {
+    stagedIncludeDir,
+    publicIncludeDir: sdkPublicIncludeDir,
+    generatedIncludeDir: gpuGeneratedDir,
+    includeDirs: [stagedIncludeDir, gpuGeneratedDir, sdkPublicIncludeDir],
+    inputFiles: [srcHeader, wireHeader, publicWebGpuHeader, publicWaylandHeader],
+  }
 }
 
 function ensureTargetConfig(target: WasiTarget) {
-  const recipe = { root: repoRoot, waffle: runtimePackageRoot, target }
-  const [program, args] = wasiSysrootCommand(recipe)
-  execFileSync(program, args, { cwd: repoRoot, stdio: "inherit" })
-  return wasiBuildConfiguration(recipe, { profile: true, sockets: true })
+  return ensureWasiSysrootConfig({ target, cpp: false })
 }
 
 function verifyZeroAtomicInstructions(llvmObjdump: string, archivePath: string): void {
@@ -105,7 +117,7 @@ function compileAndArchiveTarget(
   target: WasiTarget,
   wayland: PreparedWaylandSdk,
 ): BuiltTargetArchives {
-  const cfg = ensureTargetConfig(target)
+  const { cfg, env } = ensureTargetConfig(target)
   const outDir = join(sdkBuildDir, target)
   mkdirSync(outDir, { recursive: true })
 
@@ -122,6 +134,7 @@ function compileAndArchiveTarget(
   const compileOne = (sourcePath: string, extraFlags: readonly string[] = []): string => {
     const objPath = join(outDir, `${basename(sourcePath, ".c")}.o`)
     execFileSync(cfg.linker, commonFlags.concat(extraFlags, "-c", sourcePath, "-o", objPath), {
+      env,
       stdio: "inherit",
     })
     return objPath
@@ -133,7 +146,7 @@ function compileAndArchiveTarget(
   const coreObjs = CORE_C_SOURCES.map((file) => compileOne(join(sdkSrcDir, file)))
   const webgpuLib = join(outDir, "libwaffle-webgpu.a")
   rmSync(webgpuLib, { force: true })
-  execFileSync(llvmAr, ["rcs", webgpuLib].concat(coreObjs), { stdio: "inherit" })
+  execFileSync(llvmAr, ["rcs", webgpuLib].concat(coreObjs), { env, stdio: "inherit" })
 
   const waylandFlags = [`-I${wayland.includeDir}`]
   const waylandObjs = [
@@ -142,7 +155,7 @@ function compileAndArchiveTarget(
   ]
   const waylandLib = join(outDir, "libwaffle-webgpu-wayland.a")
   rmSync(waylandLib, { force: true })
-  execFileSync(llvmAr, ["rcs", waylandLib].concat(waylandObjs), { stdio: "inherit" })
+  execFileSync(llvmAr, ["rcs", waylandLib].concat(waylandObjs), { env, stdio: "inherit" })
 
   if (target === wasiTarget) {
     verifyZeroAtomicInstructions(llvmObjdump, webgpuLib)
@@ -171,7 +184,7 @@ export interface LinkGuestOptions {
 }
 
 export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions): string {
-  const cfg = ensureTargetConfig(options.target)
+  const { cfg, env } = ensureTargetConfig(options.target)
   const targetInfo = sdk.targets[options.target]
   const outDir = join(sdkBuildDir, "guests", options.target)
   mkdirSync(outDir, { recursive: true })
@@ -187,7 +200,10 @@ export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions):
 
   const objects = options.sources.map((sourcePath, index) => {
     const objPath = join(outDir, `${options.name}-${index}-${basename(sourcePath, ".c")}.o`)
-    execFileSync(cfg.linker, cFlags.concat("-c", sourcePath, "-o", objPath), { stdio: "inherit" })
+    execFileSync(cfg.linker, cFlags.concat("-c", sourcePath, "-o", objPath), {
+      env,
+      stdio: "inherit",
+    })
     return objPath
   })
 
@@ -227,7 +243,7 @@ export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions):
       "-o",
       wasmPath,
     ),
-    { stdio: "inherit" },
+    { env, stdio: "inherit" },
   )
   return wasmPath
 }
@@ -235,14 +251,14 @@ export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions):
 export async function buildWebGpuSdk(
   targets: readonly WasiTarget[] = ALL_WASI_TARGETS,
 ): Promise<BuiltWebGpuSdk> {
-  stageRuntimeHeaders()
+  const headers = stageWebGpuSdkHeaders()
   const wayland = await buildWaylandSdk(targets)
   const built: Partial<Record<WasiTarget, BuiltTargetArchives>> = {}
   for (const target of targets) {
     built[target] = compileAndArchiveTarget(target, wayland)
   }
   return {
-    includeDirs: [stagedIncludeDir, gpuGeneratedDir, sdkPublicIncludeDir, wayland.includeDir],
+    includeDirs: headers.includeDirs.concat(wayland.includeDir),
     wayland,
     targets: built as Record<WasiTarget, BuiltTargetArchives>,
   }

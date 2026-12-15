@@ -5,18 +5,23 @@
       "repository": "https://github.com/MercuryWorkshop/mesa-wink.git",
       "branch": "wink",
       "revision": "83a665eef4d10496044cdcc35fa69aa0b375e56e",
+      "archive": "https://github.com/MercuryWorkshop/mesa-wink/archive/83a665eef4d10496044cdcc35fa69aa0b375e56e.tar.gz",
+      "archiveSha256": "d1f38b61c710d1def36a1a83ed9c6b189e38e7bb39695ff6216916c87fa28544",
       "license": "MIT",
       "patches": [
         "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",
         "patches/mesa-wink/0002-gex-wgpu-wasi-browser-and-waitany.patch",
         "patches/mesa-wink/0003-wink-waffle-surface-swap-and-resize.patch",
         "patches/mesa-wink/0004-gex-wgpu-tint-deterministic-id.patch",
-        "patches/mesa-wink/0005-wink-waffle-threaded-executor.patch"
+        "patches/mesa-wink/0005-wink-waffle-threaded-executor.patch",
+        "patches/mesa-wink/0006-wink-detach-on-device-lost.patch"
       ]
     },
     "dawn": {
       "repository": "https://dawn.googlesource.com/dawn",
       "revision": "cdda346c7ce9483630118c275e20ee128b736afb",
+      "archive": "https://github.com/google/dawn/archive/cdda346c7ce9483630118c275e20ee128b736afb.tar.gz",
+      "archiveSha256": "bd2711edbbe20afd77e98d6d4a8ea13c8d6b96c3ec1161d270dd36aa155da6c5",
       "license": "BSD-3-Clause",
       "patches": [
         "patches/tint/0001-dawn-tint-wasi.patch",
@@ -24,14 +29,25 @@
         "patches/tint/0003-tint-spirv-reader-skip-validation.patch"
       ]
     },
+    "abseilCpp": {
+      "repository": "https://github.com/abseil/abseil-cpp",
+      "revision": "cf2b48cf458c18c9c5ff726ff27de273a4740d8b",
+      "archive": "https://github.com/abseil/abseil-cpp/archive/cf2b48cf458c18c9c5ff726ff27de273a4740d8b.tar.gz",
+      "archiveSha256": "d674de58e5b3027e7b410e93a71a7ad8d1e325776637cadd91f47ef72f36af29",
+      "license": "Apache-2.0"
+    },
     "spirvTools": {
       "repository": "https://github.com/KhronosGroup/SPIRV-Tools",
       "revision": "33e02568181e3312f49a3cf33df470bf96ef293a",
+      "archive": "https://github.com/KhronosGroup/SPIRV-Tools/archive/33e02568181e3312f49a3cf33df470bf96ef293a.tar.gz",
+      "archiveSha256": "44d1005880c583fc00a0fb41c839214c68214b000ea8dcb54d352732fee600ff",
       "license": "Apache-2.0"
     },
     "spirvHeaders": {
       "repository": "https://github.com/KhronosGroup/SPIRV-Headers",
       "revision": "2a611a970fdbc41ac2e3e328802aed9985352dca",
+      "archive": "https://github.com/KhronosGroup/SPIRV-Headers/archive/2a611a970fdbc41ac2e3e328802aed9985352dca.tar.gz",
+      "archiveSha256": "c2225a49c3d7efa5c4f4ce4a6b42081e6ea3daca376f3353d9d7c2722d77a28a",
       "license": "MIT"
     }
   }

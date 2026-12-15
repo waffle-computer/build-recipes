@@ -13,11 +13,14 @@ import {
   copyMatchingTree,
   ensureAtomicPinnedSourceCache,
   ensureCppWasiConfig,
+  extractTarballIntoDir,
   fileByteSize,
   findFilesByPattern,
   isStampCurrent,
   packageRoot,
   resolveNinjaPath,
+  resolveOfflineArchive,
+  resolveOfflineSysrootEnv,
   resolveSourceCacheDir,
   sha256File,
   sha256String,
@@ -30,17 +33,26 @@ import {
   wasiLibcPinFile,
   writeStamp,
   type SourcePinEntry,
+  type SysrootInstaller,
 } from "./common.ts"
 
 const TINT_SOURCE_CACHE_PREFIX = "dawn"
 const TINT_HEADER_EXTENSIONS = [".h", ".inc"] as const
 const TINT_WARN_SUPPRESSIONS = "-Wno-c2y-extensions -Wno-deprecated-pragma"
 
+export interface TintUpstreamEntry {
+  readonly repository: string
+  readonly revision: string
+  readonly archive?: string
+  readonly archiveSha256?: string
+}
+
 export interface TintUpstreamPins {
-  readonly dawn: { readonly repository: string; readonly revision: string }
-  readonly spirvTools: { readonly repository: string; readonly revision: string }
-  readonly spirvHeaders: { readonly repository: string; readonly revision: string }
-  readonly [key: string]: { readonly repository: string; readonly revision: string }
+  readonly dawn: TintUpstreamEntry
+  readonly abseilCpp: TintUpstreamEntry
+  readonly spirvTools: TintUpstreamEntry
+  readonly spirvHeaders: TintUpstreamEntry
+  readonly [key: string]: TintUpstreamEntry
 }
 
 export interface EnsureDawnSourceCacheOptions {
@@ -80,16 +92,57 @@ export function getTintSourcePins(
   return pins
 }
 
+interface VerifiedTintOfflineArchives {
+  readonly dawnArchive: string
+  readonly abseilArchive: string
+  readonly spvToolsArchive: string
+  readonly spvHeadersArchive: string
+}
+
+export function verifyTintOfflineArchives(
+  archiveDir: string,
+  upstreams: TintUpstreamPins = sourcesLock.upstreams,
+): VerifiedTintOfflineArchives {
+  return {
+    dawnArchive: resolveOfflineArchive(archiveDir, "dawn", upstreams.dawn.archiveSha256),
+    abseilArchive: resolveOfflineArchive(
+      archiveDir,
+      "abseil-cpp",
+      upstreams.abseilCpp.archiveSha256,
+    ),
+    spvToolsArchive: resolveOfflineArchive(
+      archiveDir,
+      "spirv-tools",
+      upstreams.spirvTools.archiveSha256,
+    ),
+    spvHeadersArchive: resolveOfflineArchive(
+      archiveDir,
+      "spirv-headers",
+      upstreams.spirvHeaders.archiveSha256,
+    ),
+  }
+}
+
 function populateDawnSourceDir(stageDir: string, upstreams: TintUpstreamPins): void {
   const dawnPin = upstreams.dawn
+  const abseilPin = upstreams.abseilCpp
   const spvToolsPin = upstreams.spirvTools
   const spvHeadersPin = upstreams.spirvHeaders
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    const verified = verifyTintOfflineArchives(archiveDir, upstreams)
+    extractTarballIntoDir(verified.dawnArchive, stageDir)
+    extractTarballIntoDir(verified.abseilArchive, join(stageDir, "third_party/abseil-cpp"))
+    extractTarballIntoDir(verified.spvToolsArchive, join(stageDir, "third_party/spirv-tools/src"))
+    extractTarballIntoDir(
+      verified.spvHeadersArchive,
+      join(stageDir, "third_party/spirv-headers/src"),
+    )
+    return
+  }
+
   fetchGitAt(stageDir, dawnPin.repository, dawnPin.revision)
-  execFileSync(
-    "python3",
-    [join(stageDir, "tools/fetch_dawn_dependencies.py"), "-d", stageDir, "-s"],
-    { stdio: "inherit" },
-  )
+  fetchGitAt(join(stageDir, "third_party/abseil-cpp"), abseilPin.repository, abseilPin.revision)
   fetchGitAt(
     join(stageDir, "third_party/spirv-tools/src"),
     spvToolsPin.repository,
@@ -148,8 +201,24 @@ function mergeArchivesWithMri(
   execFileSync(llvmAr, ["t", outArchive], { stdio: "ignore" })
 }
 
-export function buildTint(target: WasiTarget = wasiTarget): BuiltTintArtifact {
-  const { cfg, env } = ensureCppWasiConfig(target)
+export function verifyOfflineTintPreflight(archiveDir: string, target: WasiTarget): void {
+  verifyTintOfflineArchives(archiveDir)
+  resolveOfflineSysrootEnv({ target, cpp: true })
+}
+
+export interface BuildTintOptions {
+  readonly runInstaller?: SysrootInstaller
+}
+
+export function buildTint(
+  target: WasiTarget = wasiTarget,
+  options: BuildTintOptions = {},
+): BuiltTintArtifact {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    verifyOfflineTintPreflight(archiveDir, target)
+  }
+  const { cfg, env } = ensureCppWasiConfig(target, options.runInstaller)
   const ninjaPath = resolveNinjaPath()
   const outDir = tintOutDirForTarget(target)
   const buildKey = computeTintBuildKey(target, cfg.sdk, cfg.sysroot)
@@ -225,8 +294,10 @@ export function buildTint(target: WasiTarget = wasiTarget): BuiltTintArtifact {
         "-DDAWN_BUILD_SAMPLES=OFF",
         "-DDAWN_BUILD_TESTS=OFF",
         "-DDAWN_BUILD_BENCHMARKS=OFF",
+        "-DDAWN_BUILD_PROTOBUF=OFF",
         "-DTINT_BUILD_TESTS=OFF",
         "-DTINT_BUILD_CMD_TOOLS=OFF",
+        "-DTINT_BUILD_IR_BINARY=OFF",
         "-DTINT_BUILD_SPV_READER=ON",
         "-DTINT_BUILD_WGSL_WRITER=ON",
         "-DTINT_BUILD_WGSL_READER=ON",

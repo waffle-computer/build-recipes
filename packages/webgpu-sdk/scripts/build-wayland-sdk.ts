@@ -16,12 +16,11 @@ import {
   releaseDownload,
   runtimeBuildInputs,
   WASI_THREADS_TARGET,
-  wasiBuildConfiguration,
-  wasiSysrootCommand,
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import lockManifest from "../sources.lock.json" with { type: "json" }
+import { ensureWasiSysrootConfig, resolveOfflineSysrootEnv } from "./offline-sysroot.ts"
 
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
@@ -168,14 +167,11 @@ export interface PreparedWaylandSdk {
 }
 
 function ensureWasiSysroot(target: WasiTarget) {
-  const recipe = { root: repoRoot, waffle: runtimePackageRoot, target }
-  const [program, args] = wasiSysrootCommand(recipe)
-  execFileSync(program, args, { cwd: repoRoot, stdio: "inherit" })
-  return wasiBuildConfiguration(recipe, { profile: true, sockets: true })
+  return ensureWasiSysrootConfig({ target, cpp: false })
 }
 
 function buildWaylandArchivesForTarget(target: WasiTarget, waylandDir: string): string {
-  const cfg = ensureWasiSysroot(target)
+  const { cfg, env } = ensureWasiSysroot(target)
   const outDir = join(waylandBuildDir, target)
   mkdirSync(outDir, { recursive: true })
   const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
@@ -192,6 +188,7 @@ function buildWaylandArchivesForTarget(target: WasiTarget, waylandDir: string): 
   const compileObj = (sourcePath: string): string => {
     const objPath = join(outDir, `${basename(dirname(sourcePath))}-${basename(sourcePath, ".c")}.o`)
     execFileSync(cfg.linker, baseFlags.concat("-c", sourcePath, "-o", objPath), {
+      env,
       stdio: "inherit",
     })
     return objPath
@@ -201,6 +198,7 @@ function buildWaylandArchivesForTarget(target: WasiTarget, waylandDir: string): 
     const objects = sources.map((sourcePath) => compileObj(sourcePath))
     rmSync(archivePath, { force: true })
     execFileSync(join(cfg.sdk, "bin/llvm-ar"), ["rcs", archivePath].concat(objects), {
+      env,
       stdio: "inherit",
     })
     return archivePath
@@ -225,6 +223,11 @@ export async function buildWaylandSdk(
     ensureVerifiedTarball("wayland", sources.wayland),
     ensureVerifiedTarball("wayland-protocols", sources["wayland-protocols"]),
   ])
+  if (process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR !== undefined) {
+    for (const target of targets) {
+      resolveOfflineSysrootEnv({ target, cpp: false })
+    }
+  }
 
   const waylandDir = join(waylandBuildDir, "wayland")
   const protocolsDir = join(waylandBuildDir, "wayland-protocols")

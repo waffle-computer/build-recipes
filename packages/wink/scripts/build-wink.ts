@@ -12,10 +12,12 @@ import {
   cloneDirectoryTree,
   ensureAtomicPinnedSourceCache,
   ensureCppWasiConfig,
+  extractTarballIntoDir,
   fileByteSize,
   isStampCurrent,
   packageRoot,
   resolveNinjaPath,
+  resolveOfflineArchive,
   resolveSourceCacheDir,
   runtimePackageRoot,
   sha256File,
@@ -28,8 +30,9 @@ import {
   winkOutDirForTarget,
   writeStamp,
   type SourcePinEntry,
+  type SysrootInstaller,
 } from "./common.ts"
-import { buildTint, type BuiltTintArtifact } from "./build-tint.ts"
+import { buildTint, verifyOfflineTintPreflight, type BuiltTintArtifact } from "./build-tint.ts"
 
 const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
 const LOCAL_MESA_REF = "/work/projects/references/mesa-wink"
@@ -76,6 +79,12 @@ function ensureMesonVenv(): { readonly mesonBin: string; readonly venvBinDir: st
   if (check.status === 0) {
     return { mesonBin, venvBinDir: join(venvDir, "bin") }
   }
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  assert.equal(
+    archiveDir,
+    undefined,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pre-populated meson venv at ${venvDir}`,
+  )
   mkdirSync(dirname(venvDir), { recursive: true })
   execFileSync("uv", ["venv", "--clear", venvDir], { stdio: "inherit" })
   execFileSync(
@@ -87,18 +96,29 @@ function ensureMesonVenv(): { readonly mesonBin: string; readonly venvBinDir: st
   return { mesonBin, venvBinDir: join(venvDir, "bin") }
 }
 
-function populateMesaSourceDir(mesaDir: string, repository: string, revision: string): void {
+function populateMesaSourceDir(mesaDir: string, pin: MesaUpstreamPin): void {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    const archivePath = resolveOfflineArchive(archiveDir, "mesa-wink", pin.archiveSha256)
+    extractTarballIntoDir(archivePath, mesaDir)
+    return
+  }
+
   const hasLocalRef =
     existsSync(join(LOCAL_MESA_REF, ".git")) &&
-    spawnSync("git", ["-C", LOCAL_MESA_REF, "cat-file", "-e", `${revision}^{commit}`], {
+    spawnSync("git", ["-C", LOCAL_MESA_REF, "cat-file", "-e", `${pin.revision}^{commit}`], {
       stdio: "ignore",
     }).status === 0
 
   if (hasLocalRef) {
     /* Read-only export from local reference clone; never modifies /work/projects/references/. */
-    const tar = execFileSync("git", ["-C", LOCAL_MESA_REF, "archive", "--format=tar", revision], {
-      maxBuffer: GIT_ARCHIVE_MAX_BUFFER_BYTES,
-    })
+    const tar = execFileSync(
+      "git",
+      ["-C", LOCAL_MESA_REF, "archive", "--format=tar", pin.revision],
+      {
+        maxBuffer: GIT_ARCHIVE_MAX_BUFFER_BYTES,
+      },
+    )
     execFileSync("tar", ["-xf", "-", "-C", mesaDir], {
       input: tar,
       stdio: ["pipe", "inherit", "inherit"],
@@ -107,15 +127,21 @@ function populateMesaSourceDir(mesaDir: string, repository: string, revision: st
   }
 
   execFileSync("git", ["-C", mesaDir, "init", "-q"], { stdio: "inherit" })
-  execFileSync("git", ["-C", mesaDir, "fetch", "-q", "--depth", "1", repository, revision], {
-    stdio: "inherit",
-  })
+  execFileSync(
+    "git",
+    ["-C", mesaDir, "fetch", "-q", "--depth", "1", pin.repository, pin.revision],
+    {
+      stdio: "inherit",
+    },
+  )
   execFileSync("git", ["-C", mesaDir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
 }
 
 export interface MesaUpstreamPin {
   readonly repository: string
   readonly revision: string
+  readonly archive?: string
+  readonly archiveSha256?: string
 }
 
 export interface EnsureMesaSourceCacheOptions {
@@ -135,8 +161,7 @@ export function ensureMesaSourceCache(options: EnsureMesaSourceCacheOptions = {}
   const cacheDir = options.cacheDir ?? resolveSourceCacheDir()
   const populate =
     options.populate ??
-    ((stageDir: string, targetPin: MesaUpstreamPin) =>
-      populateMesaSourceDir(stageDir, targetPin.repository, targetPin.revision))
+    ((stageDir: string, targetPin: MesaUpstreamPin) => populateMesaSourceDir(stageDir, targetPin))
   return ensureAtomicPinnedSourceCache({
     cacheDir,
     prefix: MESA_SOURCE_CACHE_PREFIX,
@@ -253,9 +278,25 @@ function computeWinkBuildKey(
   )
 }
 
-export function buildWink(target: WasiTarget = wasiTarget): BuiltWinkArtifact {
-  const tint = buildTint(target)
-  const { cfg, env } = ensureCppWasiConfig(target)
+export function verifyOfflineWinkPreflight(archiveDir: string, target: WasiTarget): void {
+  resolveOfflineArchive(archiveDir, "mesa-wink", sourcesLock.upstreams.mesaWink.archiveSha256)
+  verifyOfflineTintPreflight(archiveDir, target)
+}
+
+export interface BuildWinkOptions {
+  readonly runInstaller?: SysrootInstaller
+}
+
+export function buildWink(
+  target: WasiTarget = wasiTarget,
+  options: BuildWinkOptions = {},
+): BuiltWinkArtifact {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    verifyOfflineWinkPreflight(archiveDir, target)
+  }
+  const tint = buildTint(target, options)
+  const { cfg, env } = ensureCppWasiConfig(target, options.runInstaller)
   const outDir = winkOutDirForTarget(target)
   const buildKey = computeWinkBuildKey(target, cfg.sdk, cfg.sysroot, tint)
   const libWinkPath = join(outDir, "libwink.a")

@@ -1,0 +1,21 @@
+{
+  "name": "@waffle-os/sdl3-wink",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Static SDL3 Wayland + Wink OpenGL/GLES port for Waffle WASI and multi-window interactive OpenGL studio demo.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/sdl3-wink"
+  },
+  "type": "module",
+  "scripts": {
+    "build:wayland-deps": "bun scripts/build-wayland-deps.ts",
+    "build:sdl3": "bun scripts/build-sdl3.ts",
+    "build:demo": "bun scripts/build-demo.ts",
+    "build": "bun scripts/build-wayland-deps.ts && bun scripts/build-sdl3.ts && bun scripts/build-demo.ts",
+    "test:e2e": "bun test --timeout 240000 tests/browser-e2e.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}
