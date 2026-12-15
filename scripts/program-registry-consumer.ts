@@ -61,14 +61,23 @@ export interface ConsumerCommandSpec {
   readonly expectedStderr?: string
 }
 
-export interface ConsumerQualificationOptions {
+export interface ConsumerQualificationRun {
   readonly catalogUrl: string
   readonly catalogSha256: string
-  readonly engine: BrowserEngine
   readonly transport?: ConsumerTransport
   readonly command: ConsumerCommandSpec
   readonly failureUrl: string
   readonly httpErrorUrl: string
+}
+
+export interface ConsumerQualificationOptions extends ConsumerQualificationRun {
+  readonly engine: BrowserEngine
+  readonly scratchRoot?: string
+}
+
+export interface ConsumerQualificationBatchOptions {
+  readonly engine: BrowserEngine
+  readonly runs: readonly ConsumerQualificationRun[]
   readonly scratchRoot?: string
 }
 
@@ -426,6 +435,93 @@ function assertConsumerPageOutcome(
   assert.equal(outcome.disposed, true, "Consumer runtime did not dispose cleanly")
 }
 
+function assertConsumerRunInputs(run: ConsumerQualificationRun): void {
+  assert.ok(
+    typeof run.failureUrl === "string" && run.failureUrl.trim().length > 0,
+    "qualifyConsumer requires a non-empty failureUrl pointing at an altered-byte fixture",
+  )
+  assert.ok(
+    typeof run.httpErrorUrl === "string" && run.httpErrorUrl.trim().length > 0,
+    "qualifyConsumer requires a non-empty httpErrorUrl pointing at an HTTP error fixture",
+  )
+}
+
+async function runSingleConsumerProbe(
+  browser: import("playwright").Browser,
+  origin: string,
+  engine: BrowserEngine,
+  run: ConsumerQualificationRun,
+): Promise<ConsumerQualificationResult> {
+  const transport = run.transport ?? CONSUMER_TRANSPORT.RAW
+  const context = await browser.newContext()
+  try {
+    const page = await context.newPage()
+    const query = new URLSearchParams({
+      catalog: run.catalogUrl,
+      sha256: run.catalogSha256,
+      transport,
+      family: run.command.family,
+      programId: run.command.programId,
+      path: run.command.path,
+      argv: JSON.stringify(run.command.argv),
+      failureUrl: run.failureUrl,
+      httpErrorUrl: run.httpErrorUrl,
+    })
+    await page.goto(`${origin}/?${query.toString()}`, { timeout: 30_000 })
+    await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
+      timeout: 60_000,
+    })
+    const outcome = (await page.evaluate(
+      () => (globalThis as { registryQualification?: Promise<unknown> }).registryQualification,
+    )) as ConsumerPageOutcome
+    assertConsumerPageOutcome(outcome, { ...run, engine })
+    return { engine, version: browser.version(), ...outcome }
+  } finally {
+    await context.close()
+  }
+}
+
+/**
+ * Qualify one or more `waffle-program-release/4` catalog consumer probes against a single Vite
+ * build and Playwright browser launch, isolating each probe in its own fresh BrowserContext.
+ */
+export async function qualifyConsumers(
+  options: ConsumerQualificationBatchOptions,
+): Promise<ConsumerQualificationResult[]> {
+  assert.ok(options.runs.length > 0, "qualifyConsumers requires at least one consumer probe run")
+  for (const run of options.runs) {
+    assertConsumerRunInputs(run)
+  }
+  const scratchParent = options.scratchRoot ?? process.env.RUNNER_TEMP ?? tmpdir()
+  mkdirSync(scratchParent, { recursive: true })
+  const projectDir = mkdtempSync(join(scratchParent, "waffle-registry-consumer-"))
+  let server: ReturnType<typeof Bun.serve> | undefined
+  try {
+    const siteDir = await buildConsumerViteSite(projectDir)
+    server = serveIsolatedDist(siteDir)
+    const origin = `http://127.0.0.1:${server.port}`
+    const playwright = await import("playwright")
+    const browser = await playwright[options.engine].launch({
+      headless: true,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
+    })
+    try {
+      const results: ConsumerQualificationResult[] = []
+      for (const run of options.runs) {
+        results.push(await runSingleConsumerProbe(browser, origin, options.engine, run))
+      }
+      return results
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await server?.stop(true)
+    rmSync(projectDir, { recursive: true, force: true })
+  }
+}
+
 /**
  * Qualify a `waffle-program-release/4` catalog from an isolated browser page built with Vite
  * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
@@ -436,56 +532,10 @@ function assertConsumerPageOutcome(
 export async function qualifyConsumer(
   options: ConsumerQualificationOptions,
 ): Promise<ConsumerQualificationResult> {
-  assert.ok(
-    typeof options.failureUrl === "string" && options.failureUrl.trim().length > 0,
-    "qualifyConsumer requires a non-empty failureUrl pointing at an altered-byte fixture",
-  )
-  assert.ok(
-    typeof options.httpErrorUrl === "string" && options.httpErrorUrl.trim().length > 0,
-    "qualifyConsumer requires a non-empty httpErrorUrl pointing at an HTTP error fixture",
-  )
-  const transport = options.transport ?? CONSUMER_TRANSPORT.RAW
-  const scratchParent = options.scratchRoot ?? process.env.RUNNER_TEMP ?? tmpdir()
-  mkdirSync(scratchParent, { recursive: true })
-  const projectDir = mkdtempSync(join(scratchParent, "waffle-registry-consumer-"))
-  let server: ReturnType<typeof Bun.serve> | undefined
-  try {
-    const siteDir = await buildConsumerViteSite(projectDir)
-    server = serveIsolatedDist(siteDir)
-    const playwright = await import("playwright")
-    const browser = await playwright[options.engine].launch({
-      headless: true,
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    })
-    try {
-      const page = await browser.newPage()
-      const query = new URLSearchParams({
-        catalog: options.catalogUrl,
-        sha256: options.catalogSha256,
-        transport,
-        family: options.command.family,
-        programId: options.command.programId,
-        path: options.command.path,
-        argv: JSON.stringify(options.command.argv),
-        failureUrl: options.failureUrl,
-        httpErrorUrl: options.httpErrorUrl,
-      })
-      await page.goto(`http://127.0.0.1:${server.port}/?${query.toString()}`, { timeout: 30_000 })
-      await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
-        timeout: 60_000,
-      })
-      const outcome = (await page.evaluate(
-        () => (globalThis as { registryQualification?: Promise<unknown> }).registryQualification,
-      )) as ConsumerPageOutcome
-      assertConsumerPageOutcome(outcome, options)
-      return { engine: options.engine, version: browser.version(), ...outcome }
-    } finally {
-      await browser.close()
-    }
-  } finally {
-    await server?.stop(true)
-    rmSync(projectDir, { recursive: true, force: true })
-  }
+  const results = await qualifyConsumers({
+    engine: options.engine,
+    runs: [options],
+    scratchRoot: options.scratchRoot,
+  })
+  return results[0]!
 }

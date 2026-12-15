@@ -1,60 +1,32 @@
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import {
-  defineProgramPackage,
-  type PreparedReceipt,
-  type ProgramPackage,
-} from "@waffle-os/runtime/programs"
 import { createPythonPayload } from "../packages/python/src/python-payload.ts"
 import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
+import { acceptanceCasesForFamilies, type FamilyAcceptanceSession } from "./family-acceptance.ts"
+import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import {
-  acceptanceCasesForFamilies,
-  runCases,
-  withProgramAcceptance,
-  type FamilyAcceptanceCase,
-  type FamilyAcceptanceSession,
-  type PythonBrowserNetworkContext,
-} from "./family-acceptance.ts"
-import { FamilyBrowserRoute } from "./family-browser-routes.ts"
+  executeBrowserQualificationManifest,
+  type BrowserBorrowedStdlibMember,
+  type BrowserFamilyDescriptor,
+  type BrowserHelper,
+  type BrowserProgramDescriptor,
+  type BrowserPythonStdlibDescriptor,
+  type BrowserQualificationManifest,
+  type PythonScopeHooks,
+} from "./browser/family-browser-scopes.ts"
 import { DnsWorld, pageDnsTransport } from "./network-fixtures/dns-world.ts"
 import { pageTransport, UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
-import { FAMILY, type CanonicalFamily, type PythonStdlibDescriptor } from "./release-schema.ts"
+import { FAMILY, type PythonStdlibDescriptor } from "./release-schema.ts"
 
-export interface BrowserProgramDescriptor {
-  readonly id: string
-  readonly path: string
-  readonly aliases: readonly string[]
-  readonly argv0?: string
-  readonly url: string
-  readonly bytes: number
-  readonly sha256: string
-  readonly prepared: PreparedReceipt
-}
-
-type BrowserHelper = Omit<BrowserProgramDescriptor, "prepared">
-
-export interface BrowserBorrowedStdlibMember {
-  readonly path: string
-  readonly contentBase64: string
-}
-
-export interface BrowserPythonStdlibDescriptor {
-  readonly url: string
-  readonly descriptor: PythonStdlibDescriptor
-  readonly borrowedMember: BrowserBorrowedStdlibMember
-}
-
-export interface BrowserFamilyDescriptor {
-  readonly family: CanonicalFamily
-  readonly programs: readonly BrowserProgramDescriptor[]
-  readonly helpers: readonly BrowserHelper[]
-  readonly pythonStdlib?: BrowserPythonStdlibDescriptor
-}
-
-export interface BrowserQualificationManifest {
-  readonly families: readonly BrowserFamilyDescriptor[]
+export type {
+  BrowserBorrowedStdlibMember,
+  BrowserFamilyDescriptor,
+  BrowserProgramDescriptor,
+  BrowserPythonStdlibDescriptor,
+  BrowserQualificationManifest,
 }
 
 const OWNED_PYTHON_PROBE_PATH = "/Lib/os.py"
+const PYTHON_WASM_ROUTE = "/dist/python/python.wasm"
 
 function decodeBase64(encoded: string): Uint8Array {
   const binary = atob(encoded)
@@ -139,84 +111,6 @@ function toPythonStdlib(descriptor: PythonStdlibDescriptor): PythonStdlib {
   }
 }
 
-interface LazyBuildResult {
-  readonly packages: ProgramPackage[]
-  readonly pythonPayload?: ReturnType<typeof createPythonPayload>
-  readonly pythonStdlib?: BrowserPythonStdlibDescriptor
-}
-
-function createProgramSourceLoader(
-  family: CanonicalFamily,
-  program: BrowserProgramDescriptor,
-  fetchedIds: string[],
-  pythonPayload: ReturnType<typeof createPythonPayload> | undefined,
-): () => Promise<Uint8Array> {
-  const loadDirect = () => {
-    fetchedIds.push(program.id)
-    return fetchVerifiedWasm(program)
-  }
-  if (family === FAMILY.PYTHON && pythonPayload) {
-    return () => pythonPayload.load(loadDirect)
-  }
-  return loadDirect
-}
-
-function buildProgramEntry(
-  family: CanonicalFamily,
-  program: BrowserProgramDescriptor,
-  fetchedIds: string[],
-  pythonPayload: ReturnType<typeof createPythonPayload> | undefined,
-) {
-  return {
-    path: program.path,
-    aliases: Array.from(program.aliases),
-    ...(program.argv0 ? { argv0: program.argv0 } : {}),
-    prepared: program.prepared,
-    source: createProgramSourceLoader(family, program, fetchedIds, pythonPayload),
-  }
-}
-
-function buildLazyProgramPackages(
-  runtime: Runtime,
-  manifest: BrowserQualificationManifest,
-  fetchedIds: string[],
-): LazyBuildResult {
-  let pythonPayload: ReturnType<typeof createPythonPayload> | undefined
-  let pythonStdlib: BrowserPythonStdlibDescriptor | undefined
-  const packages: ProgramPackage[] = manifest.families.map((family) => {
-    if (family.family === FAMILY.PYTHON && family.pythonStdlib) {
-      pythonStdlib = family.pythonStdlib
-      pythonPayload = createPythonPayload(runtime, toPythonStdlib(family.pythonStdlib.descriptor), {
-        archiveUrl: new URL(family.pythonStdlib.url, location.href),
-      })
-    }
-    return defineProgramPackage({
-      name: family.family,
-      programs: family.programs.map((program) =>
-        buildProgramEntry(family.family, program, fetchedIds, pythonPayload),
-      ),
-    })
-  })
-  for (const family of manifest.families) {
-    if (!family.helpers.length) continue
-    packages.push(
-      defineProgramPackage({
-        name: `${family.family}-fixtures`,
-        programs: family.helpers.map((helper) => ({
-          path: helper.path,
-          aliases: helper.aliases,
-          source: () => fetchVerifiedWasm(helper),
-        })),
-      }),
-    )
-  }
-  return {
-    packages,
-    ...(pythonPayload ? { pythonPayload } : {}),
-    ...(pythonStdlib ? { pythonStdlib } : {}),
-  }
-}
-
 async function seedBorrowedPythonMember(
   session: FamilyAcceptanceSession,
   borrowed: BrowserBorrowedStdlibMember,
@@ -234,37 +128,22 @@ async function seedBorrowedPythonMember(
   await session.filesystem.writeFile(borrowed.path, decodeBase64(borrowed.contentBase64))
 }
 
-async function runVerifiedLazyCases(
-  session: FamilyAcceptanceSession,
-  cases: readonly FamilyAcceptanceCase[],
-  fetchedIds: readonly string[],
+function verifyPythonFetchCounts(
   observedAssetPaths: readonly string[],
-  pythonStdlib: BrowserPythonStdlibDescriptor | undefined,
-): Promise<readonly string[]> {
-  if (fetchedIds.length !== 0 || observedAssetPaths.length !== 0) {
+  pythonStdlib: BrowserPythonStdlibDescriptor,
+): void {
+  const archiveFetches = observedAssetPaths.filter((entry) => entry === pythonStdlib.url)
+  if (archiveFetches.length !== 1) {
     throw new Error(
-      `Lazy program install unexpectedly fetched assets: programs=${fetchedIds.join(",")} urls=${observedAssetPaths.join(",")}`,
+      `Expected exactly 1 lazy fetch of ${pythonStdlib.url}, observed ${archiveFetches.length}`,
     )
   }
-  if (pythonStdlib) {
-    await seedBorrowedPythonMember(session, pythonStdlib.borrowedMember)
+  const wasmFetches = observedAssetPaths.filter((entry) => entry === PYTHON_WASM_ROUTE)
+  if (wasmFetches.length !== 1) {
+    throw new Error(
+      `Expected exactly 1 lazy fetch of ${PYTHON_WASM_ROUTE}, observed ${wasmFetches.length}`,
+    )
   }
-  const completed = await runCases(session, cases)
-  if (pythonStdlib) {
-    const archiveFetches = observedAssetPaths.filter((entry) => entry === pythonStdlib.url)
-    if (archiveFetches.length !== 1) {
-      throw new Error(
-        `Expected exactly 1 lazy fetch of ${pythonStdlib.url}, observed ${archiveFetches.length}`,
-      )
-    }
-    const wasmFetches = observedAssetPaths.filter((entry) => entry === "/dist/python/python.wasm")
-    if (wasmFetches.length !== 1) {
-      throw new Error(
-        `Expected exactly 1 lazy fetch of /dist/python/python.wasm, observed ${wasmFetches.length}`,
-      )
-    }
-  }
-  return completed
 }
 
 async function verifyPythonDisposalCleanup(
@@ -294,8 +173,56 @@ async function verifyPythonDisposalCleanup(
   }
 }
 
+async function setupBrowserPython(
+  runtime: Runtime,
+  pythonStdlib: BrowserPythonStdlibDescriptor,
+): Promise<PythonScopeHooks> {
+  const pythonPayload = createPythonPayload(runtime, toPythonStdlib(pythonStdlib.descriptor), {
+    archiveUrl: new URL(pythonStdlib.url, location.href),
+  })
+  const dns = new DnsWorld(pageDnsTransport())
+  const udp = new UdpEgressWorld(pageTransport())
+  try {
+    await udp.start()
+  } catch (error) {
+    udp.dispose()
+    dns.dispose()
+    await pythonPayload.dispose().catch(() => {})
+    throw error
+  }
+  return {
+    network: { dns, udp, tag: FAMILY.PYTHON },
+    wrapProgramLoader: (loadDirect) => () => pythonPayload.load(loadDirect),
+    beforeCases: (session) => seedBorrowedPythonMember(session, pythonStdlib.borrowedMember),
+    afterCases: (observedAssetPaths) => verifyPythonFetchCounts(observedAssetPaths, pythonStdlib),
+    verifyDisposal: (targetRuntime) =>
+      verifyPythonDisposalCleanup(targetRuntime, pythonPayload, pythonStdlib.borrowedMember),
+    dispose: async () => {
+      await pythonPayload.dispose().catch(() => {})
+      udp.dispose()
+      dns.dispose()
+    },
+  }
+}
+
+function createBrowserRuntime(createdRuntimes: Runtime[]): Runtime {
+  const runtime = createRuntime({
+    workers: {
+      fs: new URL(FamilyBrowserRoute.FS_WORKER, location.href),
+      preview1: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
+      notification: new URL(FamilyBrowserRoute.NOTIFICATION_WORKER, location.href),
+      processOwner: new URL(FamilyBrowserRoute.PROCESS_OWNER_WORKER, location.href),
+    },
+    filesystem: { storage: "memory" },
+    observeOperations: true,
+  })
+  createdRuntimes.push(runtime)
+  return runtime
+}
+
 async function main(): Promise<void> {
   const observer = installAssetFetchObserver()
+  const createdRuntimes: Runtime[] = []
   try {
     const manifestResponse = await fetch(FamilyBrowserRoute.MANIFEST)
     if (!manifestResponse.ok) {
@@ -305,75 +232,33 @@ async function main(): Promise<void> {
     }
     const manifest = (await manifestResponse.json()) as BrowserQualificationManifest
     const families = manifest.families.map((entry) => entry.family)
-    const hasPython = families.includes(FAMILY.PYTHON)
     const cases = acceptanceCasesForFamilies(families)
-    const fetchedIds: string[] = []
-
-    const runtime = createRuntime({
-      workers: {
-        fs: new URL(FamilyBrowserRoute.FS_WORKER, location.href),
-        preview1: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-        notification: new URL(FamilyBrowserRoute.NOTIFICATION_WORKER, location.href),
-        processOwner: new URL(FamilyBrowserRoute.PROCESS_OWNER_WORKER, location.href),
-      },
-      filesystem: { storage: "memory" },
-      observeOperations: true,
-    })
-
-    let pythonNetwork: PythonBrowserNetworkContext | undefined
-    if (hasPython) {
-      const dns = new DnsWorld(pageDnsTransport())
-      const udp = new UdpEgressWorld(pageTransport())
-      await udp.start()
-      pythonNetwork = { dns, udp, tag: FAMILY.PYTHON }
-    }
-
-    const { packages, pythonPayload, pythonStdlib } = buildLazyProgramPackages(
-      runtime,
+    const outcome = await executeBrowserQualificationManifest({
       manifest,
-      fetchedIds,
-    )
-    try {
-      const completed = await withProgramAcceptance(
-        {
-          runtime,
-          workerUrl: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-          packages,
-          ...(pythonNetwork ? { pythonNetwork } : {}),
-        },
-        (session) =>
-          runVerifiedLazyCases(
-            session,
-            cases,
-            fetchedIds,
-            observer.observedAssetPaths,
-            pythonStdlib,
-          ),
-      )
-      if (pythonPayload && pythonStdlib) {
-        await verifyPythonDisposalCleanup(runtime, pythonPayload, pythonStdlib.borrowedMember)
-      }
-      document.body.textContent = JSON.stringify({
-        ok: true,
-        families,
-        completed,
-        fetchedPrograms: fetchedIds,
-        observedAssetFetches: observer.observedAssetPaths,
-      })
-    } catch (error) {
-      document.body.textContent = JSON.stringify({
-        ok: false,
-        error: error instanceof Error ? (error.stack ?? error.message) : String(error),
-      })
-    } finally {
-      await pythonPayload?.dispose().catch(() => {})
-      pythonNetwork?.udp.dispose()
-      pythonNetwork?.dns.dispose()
-      await runtime.dispose()
-      document.body.dataset.done = "true"
-      document.body.dataset.disposed = String(runtime.disposed)
-    }
+      cases,
+      workerUrl: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
+      createRuntime: () => createBrowserRuntime(createdRuntimes),
+      fetchWasm: fetchVerifiedWasm,
+      observedAssetPaths: observer.observedAssetPaths,
+      setupPython: setupBrowserPython,
+    })
+    document.body.textContent = JSON.stringify({
+      ok: true,
+      families,
+      completed: outcome.completed,
+      fetchedPrograms: outcome.fetchedPrograms,
+      observedAssetFetches: observer.observedAssetPaths,
+    })
+  } catch (error) {
+    document.body.textContent = JSON.stringify({
+      ok: false,
+      error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+    })
   } finally {
+    document.body.dataset.done = "true"
+    document.body.dataset.disposed = String(
+      createdRuntimes.length > 0 && createdRuntimes.every((runtime) => runtime.disposed),
+    )
     observer.restore()
   }
 }

@@ -38,6 +38,7 @@ import {
   FAMILY,
   RELEASE_OPERATIONS,
   WASI_TARGETS,
+  type CanonicalFamily,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import { deriveWafflifyReleaseUrl } from "../tools/sdk-lock.ts"
@@ -46,6 +47,12 @@ import {
   verifyAndLoadInstalledSdk,
   withPinnedWafflifyPreparation,
 } from "../tools/wafflify-cli.ts"
+import {
+  BROWSER_RECEIPT_SCHEMA,
+  CONSUMER_PROBE_BY_FAMILY,
+  verifyConsumerQualificationEntries,
+  type FamilyConsumerQualificationReceipt,
+} from "./browser-qualification-receipt.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import type { GitHubArtifact } from "./download-family-bundles.ts"
 import {
@@ -464,6 +471,41 @@ function runAttemptArtifactSelectionChecks(): void {
   )
 }
 
+function makeFamilyConsumerReceipt(
+  family: CanonicalFamily,
+  overrides: {
+    readonly programId?: string
+    readonly failureRejected?: boolean
+    readonly httpErrorRejectedAsIntegrity?: boolean
+    readonly disposed?: boolean
+    readonly fetchedUrls?: readonly string[]
+  } = {},
+): FamilyConsumerQualificationReceipt {
+  const programId = overrides.programId ?? CONSUMER_PROBE_BY_FAMILY[family].programId
+  return {
+    family,
+    programId,
+    raw: {
+      transport: "raw",
+      fetchedUrls: overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm`],
+      failureRejected: overrides.failureRejected ?? true,
+      failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
+      httpErrorRejectedAsIntegrity: overrides.httpErrorRejectedAsIntegrity ?? false,
+      httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+      disposed: overrides.disposed ?? true,
+    },
+    gzip: {
+      transport: "gzip",
+      fetchedUrls: overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm.gz`],
+      failureRejected: true,
+      failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
+      httpErrorRejectedAsIntegrity: false,
+      httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+      disposed: true,
+    },
+  }
+}
+
 function writeBrowserReceiptFixture(
   browsersDir: string,
   engine: (typeof BROWSER_ENGINES)[number],
@@ -478,10 +520,11 @@ function writeBrowserReceiptFixture(
     readonly artifactZipDigest: string
     readonly completedCases?: readonly string[]
     readonly consumerFailureRejected?: boolean
+    readonly consumerQualification?: readonly FamilyConsumerQualificationReceipt[]
   },
 ): void {
   const receipt = {
-    schema: "waffle-browser-qualification/1",
+    schema: BROWSER_RECEIPT_SCHEMA,
     engine,
     version: params.version,
     playwright: "1.65.2",
@@ -506,26 +549,11 @@ function writeBrowserReceiptFixture(
     fetchedPrograms: ["awk"],
     observedAssetFetches: ["/dist/awk/awk.wasm"],
     workers: [],
-    consumerQualification: {
-      raw: {
-        transport: "raw",
-        fetchedUrls: ["http://127.0.0.1/assets/awk.wasm"],
+    consumerQualification: params.consumerQualification ?? [
+      makeFamilyConsumerReceipt(FAMILY.AWK, {
         failureRejected: params.consumerFailureRejected ?? true,
-        failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
-        httpErrorRejectedAsIntegrity: false,
-        httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
-        disposed: true,
-      },
-      gzip: {
-        transport: "gzip",
-        fetchedUrls: ["http://127.0.0.1/assets/awk.wasm.gz"],
-        failureRejected: true,
-        failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
-        httpErrorRejectedAsIntegrity: false,
-        httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
-        disposed: true,
-      },
-    },
+      }),
+    ],
   }
   writeFileSync(
     join(browsersDir, `browser-${engine}.json`),
@@ -962,6 +990,37 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         artifactZipDigest: awkZipDigest2,
       })
     }
+
+    // Omitting required family consumer probe evidence in a browser receipt must fail closed.
+    writeBrowserReceiptFixture(browsersDir2, "webkit", {
+      sdkLockSha256,
+      manifestSha256: manifestSha2,
+      runId: "200",
+      runAttempt: "3",
+      version: "131.0.9",
+      artifactId: 2001,
+      artifactName: `family-awk-${sourceCommit}-200-3`,
+      artifactZipDigest: awkZipDigest2,
+      consumerQualification: [],
+    })
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-missing-consumer-probe"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+        }),
+      /missing required families: awk/,
+    )
 
     // Wrong completedCases in browser receipt must fail closed.
     writeBrowserReceiptFixture(browsersDir2, "webkit", {
@@ -1502,6 +1561,115 @@ describe("program-release preflight, artifact selection, and deterministic assem
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
+  })
+  test("round-trips multi-family consumer probe entries and rejects omitted or malformed entries", () => {
+    const subset: readonly CanonicalFamily[] = [FAMILY.AWK, FAMILY.GREP, FAMILY.SED]
+    const serializedSubset = JSON.stringify(
+      subset.map((family) => makeFamilyConsumerReceipt(family)),
+    )
+    const verifiedSubset = verifyConsumerQualificationEntries(
+      JSON.parse(serializedSubset),
+      "chromium",
+      subset,
+    )
+    expect(verifiedSubset.map((entry) => entry.family)).toEqual(Array.from(subset))
+    expect(verifiedSubset.map((entry) => entry.programId)).toEqual(["awk", "grep", "sed"])
+
+    // All 11 canonical families round-trip cleanly in canonical order.
+    const serializedAll = JSON.stringify(
+      CANONICAL_FAMILIES.map((family) => makeFamilyConsumerReceipt(family)),
+    )
+    const verifiedAll = verifyConsumerQualificationEntries(
+      JSON.parse(serializedAll),
+      "firefox",
+      CANONICAL_FAMILIES,
+    )
+    expect(verifiedAll.map((entry) => entry.family)).toEqual(Array.from(CANONICAL_FAMILIES))
+
+    // Omitting a required family's consumer probe fails release qualification.
+    const omittedSed = [
+      makeFamilyConsumerReceipt(FAMILY.AWK),
+      makeFamilyConsumerReceipt(FAMILY.GREP),
+    ]
+    assert.throws(
+      () => verifyConsumerQualificationEntries(omittedSed, "webkit", subset),
+      /missing required families: sed/,
+    )
+
+    // Legacy single-object `{ raw, gzip }` format without per-family entries is rejected.
+    const legacySingle = {
+      raw: makeFamilyConsumerReceipt(FAMILY.AWK).raw,
+      gzip: makeFamilyConsumerReceipt(FAMILY.AWK).gzip,
+    }
+    assert.throws(
+      () => verifyConsumerQualificationEntries(legacySingle, "chromium", [FAMILY.AWK]),
+      /must be an array of per-family probe entries/,
+    )
+
+    // Duplicate family entry, unexpected unselected family, wrong programId, and failed probes fail closed.
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK), makeFamilyConsumerReceipt(FAMILY.AWK)],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /duplicate family "awk"/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK), makeFamilyConsumerReceipt(FAMILY.SED)],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /unexpected families: sed/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { programId: "sed" })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /programId "sed" !== expected "awk"/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { failureRejected: false })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /corrupt probe failed/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { httpErrorRejectedAsIntegrity: true })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /accepted HTTP error as integrity failure/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { disposed: false })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /did not dispose cleanly/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { fetchedUrls: [] })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /fetchedUrls must be a non-empty array/,
+    )
   })
   test(
     "assembles deterministic catalogs across distinct runs and rejects subsets, missing/swapped browser receipts, and forged sources",
