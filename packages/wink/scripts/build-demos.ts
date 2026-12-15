@@ -40,6 +40,7 @@ interface LinkDemoSpec {
   readonly sources: readonly string[]
   readonly includeWayland: boolean
   readonly extraCFlags?: readonly string[]
+  readonly extraCacheInputs?: readonly string[]
 }
 
 function isDemoUpToDate(wasmPath: string, inputs: readonly string[]): boolean {
@@ -70,7 +71,15 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
   } else {
     libs.push(targetInfo.webgpuLib)
   }
-  const cacheInputs = spec.sources.concat(libs, join(packageRoot, "demos/wink_wayland_common.h"))
+  const cacheInputs = spec.sources.concat(
+    libs,
+    join(wink.includeDir, "wink.h"),
+    join(wink.includeDir, "wink_waffle.h"),
+    join(packageRoot, "demos/wink_wayland_common.h"),
+    join(packageRoot, "../webgpu-sdk/include/waffle_webgpu.h"),
+    join(packageRoot, "../webgpu-sdk/include/waffle_webgpu_wayland.h"),
+    spec.extraCacheInputs ?? [],
+  )
   if (isDemoUpToDate(wasmPath, cacheInputs)) {
     return wasmPath
   }
@@ -142,6 +151,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
         "-Wno-unused-function",
         "-Wno-unused-parameter",
       ],
+      extraCacheInputs: [join(mesaTestDir, "wink_smoke.c")],
     },
     wink,
     sdk,

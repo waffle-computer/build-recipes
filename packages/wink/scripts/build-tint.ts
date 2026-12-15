@@ -22,6 +22,8 @@ import {
   sourcesLock,
   tintOutDir,
   toolchainFile,
+  verifySingleThreadedArchiveHygiene,
+  wasiLibcPinFile,
   writeStamp,
 } from "./common.ts"
 
@@ -58,23 +60,28 @@ function ensureDawnSourceCache(): string {
     return dawnDir
   }
   mkdirSync(cacheDir, { recursive: true })
-  fetchGitAt(dawnDir, dawnPin.repository, dawnPin.revision)
-  execFileSync(
-    "python3",
-    [join(dawnDir, "tools/fetch_dawn_dependencies.py"), "-d", dawnDir, "-s"],
-    { stdio: "inherit" },
-  )
-  fetchGitAt(
-    join(dawnDir, "third_party/spirv-tools/src"),
-    spvToolsPin.repository,
-    spvToolsPin.revision,
-  )
-  fetchGitAt(
-    join(dawnDir, "third_party/spirv-headers/src"),
-    spvHeadersPin.repository,
-    spvHeadersPin.revision,
-  )
-  writeFileSync(join(dawnDir, DAWN_FETCH_MARKER), `${dawnPin.revision}\n`)
+  try {
+    fetchGitAt(dawnDir, dawnPin.repository, dawnPin.revision)
+    execFileSync(
+      "python3",
+      [join(dawnDir, "tools/fetch_dawn_dependencies.py"), "-d", dawnDir, "-s"],
+      { stdio: "inherit" },
+    )
+    fetchGitAt(
+      join(dawnDir, "third_party/spirv-tools/src"),
+      spvToolsPin.repository,
+      spvToolsPin.revision,
+    )
+    fetchGitAt(
+      join(dawnDir, "third_party/spirv-headers/src"),
+      spvHeadersPin.repository,
+      spvHeadersPin.revision,
+    )
+    writeFileSync(join(dawnDir, DAWN_FETCH_MARKER), `${dawnPin.revision}\n`)
+  } catch (error) {
+    rmSync(dawnDir, { recursive: true, force: true })
+    throw error
+  }
   return dawnDir
 }
 
@@ -91,6 +98,7 @@ function computeTintBuildKey(sdkPath: string, sysrootPath: string): string {
       sdkPath,
       sysrootPath,
       toolchainHash: sha256File(toolchainFile),
+      wasiLibcPinHash: sha256File(wasiLibcPinFile),
       flags: TINT_WARN_SUPPRESSIONS,
     }),
   )
@@ -144,96 +152,107 @@ export function buildTint(): BuiltTintArtifact {
   }
 
   const cmakeBuildDir = join(buildRoot, "cmake-tint")
+  const stageDir = join(buildRoot, "tint.staging")
   rmSync(cmakeBuildDir, { recursive: true, force: true })
+  rmSync(stageDir, { recursive: true, force: true })
   mkdirSync(cmakeBuildDir, { recursive: true })
 
   const cFlags = `${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
   const cxxFlags = `-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
   const jobs = String(Math.max(1, availableParallelism()))
 
-  execFileSync(
-    "cmake",
-    [
-      "-S",
+  let mergedArchives = 0
+  try {
+    execFileSync(
+      "cmake",
+      [
+        "-S",
+        patchedDawnDir,
+        "-B",
+        cmakeBuildDir,
+        "-G",
+        "Ninja",
+        `-DCMAKE_MAKE_PROGRAM=${ninjaPath}`,
+        `-DCMAKE_TOOLCHAIN_FILE=${toolchainFile}`,
+        `-DWAFFLE_SDK_PATH=${cfg.sdk}`,
+        `-DWAFFLE_SYSROOT=${cfg.sysroot}`,
+        `-DWAFFLE_TARGET=${cfg.target}`,
+        "-DWAFFLE_EXCEPTIONS=OFF",
+        "-DCMAKE_BUILD_TYPE=Release",
+        `-DCMAKE_C_FLAGS=${cFlags}`,
+        `-DCMAKE_CXX_FLAGS=${cxxFlags}`,
+        "-DTINT_BUILD_AS_OTHER_OS=ON",
+        "-DDAWN_ENABLE_VULKAN=OFF",
+        "-DDAWN_ENABLE_D3D11=OFF",
+        "-DDAWN_ENABLE_D3D12=OFF",
+        "-DDAWN_ENABLE_METAL=OFF",
+        "-DDAWN_ENABLE_OPENGLES=OFF",
+        "-DDAWN_ENABLE_DESKTOP_GL=OFF",
+        "-DDAWN_ENABLE_NULL=OFF",
+        "-DDAWN_ENABLE_SWIFTSHADER=OFF",
+        "-DDAWN_BUILD_SAMPLES=OFF",
+        "-DDAWN_BUILD_TESTS=OFF",
+        "-DDAWN_BUILD_BENCHMARKS=OFF",
+        "-DTINT_BUILD_TESTS=OFF",
+        "-DTINT_BUILD_CMD_TOOLS=OFF",
+        "-DTINT_BUILD_SPV_READER=ON",
+        "-DTINT_BUILD_WGSL_WRITER=ON",
+        "-DTINT_BUILD_WGSL_READER=ON",
+        "-DTINT_BUILD_GLSL_WRITER=OFF",
+        "-DTINT_BUILD_GLSL_VALIDATOR=OFF",
+        "-DTINT_BUILD_MSL_WRITER=OFF",
+        "-DTINT_BUILD_HLSL_WRITER=OFF",
+        "-DTINT_BUILD_SPV_WRITER=OFF",
+        "-DDAWN_USE_GLFW=OFF",
+        "-DDAWN_USE_X11=OFF",
+        "-DDAWN_USE_WAYLAND=OFF",
+        "-DDAWN_ENABLE_INSTALL=OFF",
+        "-DTINT_ENABLE_INSTALL=OFF",
+      ],
+      { env, stdio: "inherit" },
+    )
+
+    execFileSync("cmake", ["--build", cmakeBuildDir, "--target", "tint_api", "-j", jobs], {
+      env,
+      stdio: "inherit",
+    })
+
+    const archives = findFilesByPattern(join(cmakeBuildDir, "src/tint"), /^libtint_.*\.a$/).concat(
+      findFilesByPattern(cmakeBuildDir, /^libabsl_.*\.a$/),
+      findFilesByPattern(join(cmakeBuildDir, "third_party/spirv-tools"), /^libSPIRV-Tools.*\.a$/),
+    )
+    mergedArchives = archives.length
+
+    mkdirSync(stageDir, { recursive: true })
+    const llvmAr = join(cfg.sdk, "bin/llvm-ar")
+    const stagedWinkTint = join(stageDir, "libwink_tint.a")
+    mergeArchivesWithMri(llvmAr, archives, stagedWinkTint)
+    verifySingleThreadedArchiveHygiene(cfg.sdk, stagedWinkTint, "libwink_tint.a")
+    /* Mesa's src/wink/compiler/meson.build searches for libtint.a via cpp.find_library('tint'). */
+    execFileSync("cp", ["--reflink=auto", stagedWinkTint, join(stageDir, "libtint.a")])
+
+    const stagedInclude = join(stageDir, "include")
+    const tintHeaders = copyMatchingTree(
       patchedDawnDir,
-      "-B",
-      cmakeBuildDir,
-      "-G",
-      "Ninja",
-      `-DCMAKE_MAKE_PROGRAM=${ninjaPath}`,
-      `-DCMAKE_TOOLCHAIN_FILE=${toolchainFile}`,
-      `-DWAFFLE_SDK_PATH=${cfg.sdk}`,
-      `-DWAFFLE_SYSROOT=${cfg.sysroot}`,
-      `-DWAFFLE_TARGET=${cfg.target}`,
-      "-DWAFFLE_EXCEPTIONS=OFF",
-      "-DCMAKE_BUILD_TYPE=Release",
-      `-DCMAKE_C_FLAGS=${cFlags}`,
-      `-DCMAKE_CXX_FLAGS=${cxxFlags}`,
-      "-DTINT_BUILD_AS_OTHER_OS=ON",
-      "-DDAWN_ENABLE_VULKAN=OFF",
-      "-DDAWN_ENABLE_D3D11=OFF",
-      "-DDAWN_ENABLE_D3D12=OFF",
-      "-DDAWN_ENABLE_METAL=OFF",
-      "-DDAWN_ENABLE_OPENGLES=OFF",
-      "-DDAWN_ENABLE_DESKTOP_GL=OFF",
-      "-DDAWN_ENABLE_NULL=OFF",
-      "-DDAWN_ENABLE_SWIFTSHADER=OFF",
-      "-DDAWN_BUILD_SAMPLES=OFF",
-      "-DDAWN_BUILD_TESTS=OFF",
-      "-DDAWN_BUILD_BENCHMARKS=OFF",
-      "-DTINT_BUILD_TESTS=OFF",
-      "-DTINT_BUILD_CMD_TOOLS=OFF",
-      "-DTINT_BUILD_SPV_READER=ON",
-      "-DTINT_BUILD_WGSL_WRITER=ON",
-      "-DTINT_BUILD_WGSL_READER=ON",
-      "-DTINT_BUILD_GLSL_WRITER=OFF",
-      "-DTINT_BUILD_GLSL_VALIDATOR=OFF",
-      "-DTINT_BUILD_MSL_WRITER=OFF",
-      "-DTINT_BUILD_HLSL_WRITER=OFF",
-      "-DTINT_BUILD_SPV_WRITER=OFF",
-      "-DDAWN_USE_GLFW=OFF",
-      "-DDAWN_USE_X11=OFF",
-      "-DDAWN_USE_WAYLAND=OFF",
-      "-DDAWN_ENABLE_INSTALL=OFF",
-      "-DTINT_ENABLE_INSTALL=OFF",
-    ],
-    { env, stdio: "inherit" },
-  )
+      "src",
+      stagedInclude,
+      TINT_HEADER_EXTENSIONS,
+    )
+    const abslHeaders = copyMatchingTree(
+      join(patchedDawnDir, "third_party/abseil-cpp"),
+      "absl",
+      stagedInclude,
+      TINT_HEADER_EXTENSIONS,
+    )
+    assert.ok(tintHeaders > 0 && abslHeaders > 0, "Failed to stage Tint/Abseil headers")
 
-  execFileSync("cmake", ["--build", cmakeBuildDir, "--target", "tint_api", "-j", jobs], {
-    env,
-    stdio: "inherit",
-  })
-
-  const archives = findFilesByPattern(join(cmakeBuildDir, "src/tint"), /^libtint_.*\.a$/).concat(
-    findFilesByPattern(cmakeBuildDir, /^libabsl_.*\.a$/),
-    findFilesByPattern(join(cmakeBuildDir, "third_party/spirv-tools"), /^libSPIRV-Tools.*\.a$/),
-  )
-
-  const stageDir = join(buildRoot, "tint.staging")
-  rmSync(stageDir, { recursive: true, force: true })
-  mkdirSync(stageDir, { recursive: true })
-
-  const llvmAr = join(cfg.sdk, "bin/llvm-ar")
-  const stagedWinkTint = join(stageDir, "libwink_tint.a")
-  mergeArchivesWithMri(llvmAr, archives, stagedWinkTint)
-  /* Mesa's src/wink/compiler/meson.build searches for libtint.a via cpp.find_library('tint'). */
-  execFileSync("cp", ["--reflink=auto", stagedWinkTint, join(stageDir, "libtint.a")])
-
-  const stagedInclude = join(stageDir, "include")
-  const tintHeaders = copyMatchingTree(patchedDawnDir, "src", stagedInclude, TINT_HEADER_EXTENSIONS)
-  const abslHeaders = copyMatchingTree(
-    join(patchedDawnDir, "third_party/abseil-cpp"),
-    "absl",
-    stagedInclude,
-    TINT_HEADER_EXTENSIONS,
-  )
-  assert.ok(tintHeaders > 0 && abslHeaders > 0, "Failed to stage Tint/Abseil headers")
-
-  rmSync(tintOutDir, { recursive: true, force: true })
-  execFileSync("mv", [stageDir, tintOutDir])
-  writeStamp(tintOutDir, buildKey)
-  rmSync(cmakeBuildDir, { recursive: true, force: true })
+    rmSync(tintOutDir, { recursive: true, force: true })
+    execFileSync("mv", [stageDir, tintOutDir])
+    writeStamp(tintOutDir, buildKey)
+  } finally {
+    rmSync(cmakeBuildDir, { recursive: true, force: true })
+    rmSync(stageDir, { recursive: true, force: true })
+  }
 
   return {
     outDir: tintOutDir,
@@ -241,7 +260,7 @@ export function buildTint(): BuiltTintArtifact {
     libWinkTintPath,
     includeDir,
     bytes: fileByteSize(libWinkTintPath),
-    mergedArchives: archives.length,
+    mergedArchives,
   }
 }
 

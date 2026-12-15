@@ -81,6 +81,42 @@ static WGPUInstance g_waffle_instance = NULL;
 static WGPUAdapter g_waffle_adapter = NULL;
 static uint32_t g_waffle_error_count = 0u;
 static bool g_waffle_shutting_down = false;
+static bool g_waffle_atexit_registered = false;
+
+static void wink_waffle_atexit(void) {
+    g_waffle_shutting_down = true;
+    if (g_waffle_instance != NULL) {
+        wgpuInstanceProcessEvents(g_waffle_instance);
+    }
+    if (g_waffle_adapter != NULL) {
+        wgpuAdapterRelease(g_waffle_adapter);
+        g_waffle_adapter = NULL;
+    }
+    if (g_waffle_instance != NULL) {
+        wgpuInstanceRelease(g_waffle_instance);
+        g_waffle_instance = NULL;
+    }
+}
+
+static const char k_unknown_message[] = "unknown";
+
+static int string_view_len(WGPUStringView message) {
+    if (message.data == NULL) return (int)(sizeof(k_unknown_message) - 1u);
+    if (message.length == WGPU_STRLEN) {
+        size_t len = strlen(message.data);
+        return (len > 0u) ? (int)len : (int)(sizeof(k_unknown_message) - 1u);
+    }
+    if (message.length == 0u) return (int)(sizeof(k_unknown_message) - 1u);
+    return (int)message.length;
+}
+
+static const char *string_view_text(WGPUStringView message) {
+    if (message.data == NULL) return k_unknown_message;
+    if (message.length == WGPU_STRLEN) {
+        return (message.data[0] != '\0') ? message.data : k_unknown_message;
+    }
+    return (message.length > 0u) ? message.data : k_unknown_message;
+}
 
 static void on_adapter_ready(
     WGPURequestAdapterStatus status,
@@ -93,8 +129,13 @@ static void on_adapter_ready(
     AdapterReply *out = (AdapterReply *)userdata1;
     out->status = status;
     out->adapter = adapter;
-    if (status != WGPURequestAdapterStatus_Success && message.data != NULL && message.length > 0u) {
-        fprintf(stderr, "wink: adapter request failed: %.*s\n", (int)message.length, message.data);
+    if (status != WGPURequestAdapterStatus_Success) {
+        fprintf(
+            stderr,
+            "wink: adapter request failed: %.*s\n",
+            string_view_len(message),
+            string_view_text(message)
+        );
     }
 }
 
@@ -109,8 +150,13 @@ static void on_device_ready(
     DeviceReply *out = (DeviceReply *)userdata1;
     out->status = status;
     out->device = device;
-    if (status != WGPURequestDeviceStatus_Success && message.data != NULL && message.length > 0u) {
-        fprintf(stderr, "wink: device request failed: %.*s\n", (int)message.length, message.data);
+    if (status != WGPURequestDeviceStatus_Success) {
+        fprintf(
+            stderr,
+            "wink: device request failed: %.*s\n",
+            string_view_len(message),
+            string_view_text(message)
+        );
     }
 }
 
@@ -126,9 +172,13 @@ static void on_device_lost(
     (void)userdata2;
     if (g_waffle_shutting_down && reason == WGPUDeviceLostReason_Destroyed) return;
     wink_set_device_lost();
-    const char *text = (message.data != NULL && message.length > 0u) ? message.data : "unknown";
-    int text_len = (message.data != NULL && message.length > 0u) ? (int)message.length : 7;
-    fprintf(stderr, "wink: WebGPU device lost (reason=%u): %.*s\n", (unsigned)reason, text_len, text);
+    fprintf(
+        stderr,
+        "wink: WebGPU device lost (reason=%u): %.*s\n",
+        (unsigned)reason,
+        string_view_len(message),
+        string_view_text(message)
+    );
 }
 
 static void on_uncaptured_error(
@@ -144,9 +194,13 @@ static void on_uncaptured_error(
     uint32_t seen = g_waffle_error_count;
     g_waffle_error_count += 1u;
     if (seen >= WINK_WAFFLE_MAX_LOGGED_ERRORS) return;
-    const char *text = (message.data != NULL && message.length > 0u) ? message.data : "unknown";
-    int text_len = (message.data != NULL && message.length > 0u) ? (int)message.length : 7;
-    fprintf(stderr, "wink: WebGPU error (type=%u): %.*s\n", (unsigned)type, text_len, text);
+    fprintf(
+        stderr,
+        "wink: WebGPU error (type=%u): %.*s\n",
+        (unsigned)type,
+        string_view_len(message),
+        string_view_text(message)
+    );
 }
 
 static bool ensure_instance(void) {
@@ -159,6 +213,10 @@ static bool ensure_instance(void) {
     desc.requiredFeatures = &feat;
     desc.requiredLimits = &limits;
     g_waffle_instance = wgpuCreateInstance(&desc);
+    if (g_waffle_instance != NULL && !g_waffle_atexit_registered) {
+        g_waffle_atexit_registered = true;
+        atexit(wink_waffle_atexit);
+    }
     return g_waffle_instance != NULL;
 }
 
@@ -272,6 +330,9 @@ void *wink_waffle_acquire_device(void) {
     if (!wink_waffle_wait_future(adapter_future)
         || adapter_reply.status != WGPURequestAdapterStatus_Success
         || adapter_reply.adapter == NULL) {
+        if (adapter_reply.adapter != NULL) {
+            wgpuAdapterRelease(adapter_reply.adapter);
+        }
         return NULL;
     }
 
@@ -305,6 +366,11 @@ void *wink_waffle_acquire_device(void) {
     if (!wink_waffle_wait_future(dev_future)
         || dev_reply.status != WGPURequestDeviceStatus_Success
         || dev_reply.device == NULL) {
+        if (dev_reply.device != NULL) {
+            wgpuDeviceRelease(dev_reply.device);
+        }
+        wgpuAdapterRelease(g_waffle_adapter);
+        g_waffle_adapter = NULL;
         return NULL;
     }
     return dev_reply.device;
@@ -323,6 +389,9 @@ void wink_waffle_release_device(void) {
         wgpuAdapterRelease(g_waffle_adapter);
         g_waffle_adapter = NULL;
     }
+    /* Keep the process-wide WGPUInstance alive across wink_shutdown()/wink_init()
+     * cycles so primary graphics sessions reuse their single runtime_gpu connection;
+     * wink_waffle_atexit() releases g_waffle_instance cleanly on process exit. */
 }
 
 void *wink_waffle_create_wayland_surface(void *wl_display, void *wl_surface) {
@@ -350,6 +419,9 @@ void *wink_waffle_create_direct_surface(uint32_t surface_id) {
 void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc) {
     if (desc != NULL && desc->kind == WINK_WAFFLE_SURFACE_WAYLAND) {
         return wink_waffle_create_wayland_surface(desc->wl_display, desc->wl_surface);
+    }
+    if (desc != NULL && desc->kind != WINK_WAFFLE_SURFACE_DIRECT) {
+        return NULL;
     }
     uint32_t surface_id = (desc != NULL) ? desc->surface_id : 0u;
     return wink_waffle_create_direct_surface(surface_id);

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
-import { afterAll, beforeAll, describe, test } from "bun:test"
+import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
 import { buildWinkDemos, type BuiltWinkDemos } from "../scripts/build-demos.ts"
-import { runtimePackageRoot } from "../scripts/common.ts"
 import type { WinkE2eOutput } from "./browser-e2e-page.ts"
 
 const SOFTWARE_WEBGPU_ARGS = [
@@ -24,7 +25,28 @@ const ISOLATION_HEADERS = {
 } as const
 
 const STABILITY_RUNS = 3
+const TEST_TIMEOUT_MS = 240_000
+const DONOR_SMOKE_FAILURES = 128
+const GEARS_INIT_DIM = 256
+const GEARS_SHRINK_W = 192
+const GEARS_SHRINK_H = 160
+const GEARS_REGROW_W = 320
+const GEARS_REGROW_H = 240
+const MIN_GEAR_LIT_PIXELS = 2000
+const MIN_GEAR_SHRINK_LIT_PIXELS = 1000
+const MIN_GEAR_DIFF_PIXELS = 500
+const MIN_SCENE_LIT_PIXELS = 3000
+const LEFT_CUBE_RED_MIN = 110
+const RIGHT_CUBE_GREEN_MIN = 95
+const RIGHT_CUBE_BLUE_MIN = 100
+const CUBE_CHANNEL_DELTA_MIN = 50
+const BG_RED_MAX = 40
+const BG_GREEN_MAX = 45
+const BG_BLUE_MAX = 55
+const PIXEL_ALPHA_OPAQUE = 255
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
+
+setDefaultTimeout(TEST_TIMEOUT_MS)
 
 async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> {
   const built = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
@@ -34,36 +56,40 @@ async function bundleBrowserEntry(outdir: string, entry: string): Promise<Blob> 
   return js
 }
 
+function resolveWorkerEntry(specifier: string): string {
+  return fileURLToPath(import.meta.resolve(specifier))
+}
+
 let demos: BuiltWinkDemos
-let scratchDir: string
-let server: ReturnType<typeof Bun.serve>
+let scratchDir: string | undefined
+let server: ReturnType<typeof Bun.serve> | undefined
 let baseUrl: string
 
 beforeAll(async () => {
   demos = await buildWinkDemos()
-  scratchDir = mkdtempSync("/work/tmp/w2-wink-e2e-")
+  scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "w2-wink-e2e-"))
 
   const [appJs, fsJs, procOwnerJs, preview1Js, notificationJs, displayJs] = await Promise.all([
     bundleBrowserEntry(
       join(scratchDir, "app"),
       resolve(import.meta.dirname, "browser-e2e-page.ts"),
     ),
-    bundleBrowserEntry(join(scratchDir, "fs"), join(runtimePackageRoot, "browser/fs-worker.ts")),
+    bundleBrowserEntry(join(scratchDir, "fs"), resolveWorkerEntry("@waffle-os/runtime/workers/fs")),
     bundleBrowserEntry(
       join(scratchDir, "proc"),
-      join(runtimePackageRoot, "browser/process-owner-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/process-owner"),
     ),
     bundleBrowserEntry(
       join(scratchDir, "p1"),
-      join(runtimePackageRoot, "browser/preview1-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/preview1"),
     ),
     bundleBrowserEntry(
       join(scratchDir, "notif"),
-      join(runtimePackageRoot, "browser/notification-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/notification"),
     ),
     bundleBrowserEntry(
       join(scratchDir, "disp"),
-      join(runtimePackageRoot, "browser/display/service-worker.ts"),
+      resolveWorkerEntry("@waffle-os/runtime/workers/display"),
     ),
   ])
 
@@ -96,11 +122,14 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (server) {
-    await server.stop(true)
-  }
-  if (scratchDir) {
-    rmSync(scratchDir, { recursive: true, force: true })
+  try {
+    if (server) {
+      await server.stop(true)
+    }
+  } finally {
+    if (scratchDir) {
+      rmSync(scratchDir, { recursive: true, force: true })
+    }
   }
 })
 
@@ -111,10 +140,16 @@ function assertWinkSmokeMatchesDonor(smoke: WinkE2eOutput["smoke"]): void {
     `Expected SwiftShader versions 32/32/32:\n${combined}`,
   )
   assert.ok(
-    combined.includes("WAFFLE_SMOKE_SUMMARY failed=128 webgpu_errors=0 device_lost=0"),
-    `Expected exact donor parity (failed=128, webgpu_errors=0, device_lost=0):\n${combined}`,
+    combined.includes(
+      `WAFFLE_SMOKE_SUMMARY failed=${DONOR_SMOKE_FAILURES} webgpu_errors=0 device_lost=0`,
+    ),
+    `Expected exact donor parity (failed=${DONOR_SMOKE_FAILURES}, webgpu_errors=0, device_lost=0):\n${combined}`,
   )
-  assert.equal(smoke.exitCode, 128, `Expected wink_smoke exit code 128 matching donor control`)
+  assert.equal(
+    smoke.exitCode,
+    DONOR_SMOKE_FAILURES,
+    `Expected wink_smoke exit code ${DONOR_SMOKE_FAILURES} matching donor control`,
+  )
   assert.ok(combined.includes("OpenGL ES 3.2"), "Missing OpenGL ES 3.2 version string")
   assert.ok(combined.includes("3.2 (Core Profile)"), "Missing GL 3.2 Core version string")
   assert.ok(
@@ -138,35 +173,35 @@ function assertGearsPassed(gears: WinkE2eOutput["gears"]): void {
   assert.ok(gears.stdout.includes("GEARS_FRAME 5 320x240 angle=160"))
   assert.ok(gears.stdout.includes("GEARS_OK frames=5 webgpu_errors=0 device_lost=0"))
 
-  assert.deepEqual(gears.frame1Size, { width: 256, height: 256 })
-  assert.deepEqual(gears.frame2Size, { width: 256, height: 256 })
-  assert.deepEqual(gears.frame3Size, { width: 192, height: 160 })
-  assert.deepEqual(gears.frame4Size, { width: 320, height: 240 })
-  assert.deepEqual(gears.frame5Size, { width: 320, height: 240 })
+  assert.deepEqual(gears.frame1Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.deepEqual(gears.frame2Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.deepEqual(gears.frame3Size, { width: GEARS_SHRINK_W, height: GEARS_SHRINK_H })
+  assert.deepEqual(gears.frame4Size, { width: GEARS_REGROW_W, height: GEARS_REGROW_H })
+  assert.deepEqual(gears.frame5Size, { width: GEARS_REGROW_W, height: GEARS_REGROW_H })
 
   assert.ok(
-    gears.frame1LitPixels > 2000,
-    `Expected >2000 lit gear pixels on frame 1, got ${gears.frame1LitPixels}`,
+    gears.frame1LitPixels > MIN_GEAR_LIT_PIXELS,
+    `Expected >${MIN_GEAR_LIT_PIXELS} lit gear pixels on frame 1, got ${gears.frame1LitPixels}`,
   )
   assert.ok(
-    gears.frame2LitPixels > 2000,
-    `Expected >2000 lit gear pixels on frame 2, got ${gears.frame2LitPixels}`,
+    gears.frame2LitPixels > MIN_GEAR_LIT_PIXELS,
+    `Expected >${MIN_GEAR_LIT_PIXELS} lit gear pixels on frame 2, got ${gears.frame2LitPixels}`,
   )
   assert.ok(
-    gears.frame1To2DiffPixels > 500,
-    `Expected >500 changed pixels between consecutive gear frames, got ${gears.frame1To2DiffPixels}`,
+    gears.frame1To2DiffPixels > MIN_GEAR_DIFF_PIXELS,
+    `Expected >${MIN_GEAR_DIFF_PIXELS} changed pixels between consecutive gear frames, got ${gears.frame1To2DiffPixels}`,
   )
   assert.ok(
-    gears.frame3LitPixels > 1000,
-    `Expected >1000 lit gear pixels after shrink, got ${gears.frame3LitPixels}`,
+    gears.frame3LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected >${MIN_GEAR_SHRINK_LIT_PIXELS} lit gear pixels after shrink, got ${gears.frame3LitPixels}`,
   )
   assert.ok(
-    gears.frame4LitPixels > 2000,
-    `Expected >2000 lit gear pixels after regrow, got ${gears.frame4LitPixels}`,
+    gears.frame4LitPixels > MIN_GEAR_LIT_PIXELS,
+    `Expected >${MIN_GEAR_LIT_PIXELS} lit gear pixels after regrow, got ${gears.frame4LitPixels}`,
   )
   assert.ok(
-    gears.frame4To5DiffPixels > 500,
-    `Expected >500 changed pixels animating after resize, got ${gears.frame4To5DiffPixels}`,
+    gears.frame4To5DiffPixels > MIN_GEAR_DIFF_PIXELS,
+    `Expected >${MIN_GEAR_DIFF_PIXELS} changed pixels animating after resize, got ${gears.frame4To5DiffPixels}`,
   )
 }
 
@@ -179,61 +214,71 @@ function assertScenePassed(scene: WinkE2eOutput["scene"]): void {
   assert.ok(scene.stdout.includes("SCENE_PICK_OK obj1=101 obj2=202 bg=0"))
   assert.ok(scene.stdout.includes("SCENE_FRAME 1 256x256"))
   assert.ok(scene.stdout.includes("SCENE_OK webgpu_errors=0 device_lost=0"))
-  assert.deepEqual(scene.frame1Size, { width: 256, height: 256 })
-  assert.ok(scene.litPixels > 3000, `Expected >3000 lit 3D scene pixels, got ${scene.litPixels}`)
+  assert.deepEqual(scene.frame1Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.ok(
+    scene.litPixels > MIN_SCENE_LIT_PIXELS,
+    `Expected >${MIN_SCENE_LIT_PIXELS} lit 3D scene pixels, got ${scene.litPixels}`,
+  )
 
   const [lr, , lb, la] = scene.leftPixel
   assert.ok(
-    lr! >= 110 && lr! > lb! + 50 && la === 255,
+    lr! >= LEFT_CUBE_RED_MIN && lr! > lb! + CUBE_CHANNEL_DELTA_MIN && la === PIXEL_ALPHA_OPAQUE,
     `Left 3D cube must be lit warm red/amber, got [${scene.leftPixel.join(",")}]`,
   )
   const [rr, rg, rb, ra] = scene.rightPixel
   assert.ok(
-    rg! >= 95 && rb! >= 100 && rb! > rr! + 50 && ra === 255,
+    rg! >= RIGHT_CUBE_GREEN_MIN &&
+      rb! >= RIGHT_CUBE_BLUE_MIN &&
+      rb! > rr! + CUBE_CHANNEL_DELTA_MIN &&
+      ra === PIXEL_ALPHA_OPAQUE,
     `Right 3D cube must be lit cool cyan/teal, got [${scene.rightPixel.join(",")}]`,
   )
   const [cr, cg, cb, ca] = scene.cornerPixel
   assert.ok(
-    cr! <= 40 && cg! <= 45 && cb! <= 55 && ca === 255,
+    cr! <= BG_RED_MAX && cg! <= BG_GREEN_MAX && cb! <= BG_BLUE_MAX && ca === PIXEL_ALPHA_OPAQUE,
     `Corner pixel must be dark background, got [${scene.cornerPixel.join(",")}]`,
   )
 }
 
 describe("Wink OpenGL/GLES over WebGPU + Wayland Chromium SwiftShader E2E", () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
-    test(`real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`, async () => {
-      const browser = await chromium.launch({
-        headless: true,
-        args: Array.from(SOFTWARE_WEBGPU_ARGS),
-      })
-      try {
-        const context = await browser.newContext()
-        const page = await context.newPage()
-        const consoleErrors: string[] = []
-        page.on("pageerror", (err) => consoleErrors.push(String(err)))
-        page.on("console", (msg) => {
-          if (msg.type() === "error") consoleErrors.push(msg.text())
+    test(
+      `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
+      async () => {
+        const browser = await chromium.launch({
+          headless: true,
+          args: Array.from(SOFTWARE_WEBGPU_ARGS),
         })
+        try {
+          const context = await browser.newContext()
+          const page = await context.newPage()
+          const consoleErrors: string[] = []
+          page.on("pageerror", (err) => consoleErrors.push(String(err)))
+          page.on("console", (msg) => {
+            if (msg.type() === "error") consoleErrors.push(msg.text())
+          })
 
-        await page.goto(baseUrl, { waitUntil: "load" })
-        const result = await page.evaluate(async () => {
-          const fn = (globalThis as { __runWinkE2e?: () => Promise<WinkE2eOutput> }).__runWinkE2e
-          if (!fn) throw new Error("Missing __runWinkE2e entrypoint")
-          return await fn()
-        })
+          await page.goto(baseUrl, { waitUntil: "load" })
+          const result = await page.evaluate(async () => {
+            const fn = (globalThis as { __runWinkE2e?: () => Promise<WinkE2eOutput> }).__runWinkE2e
+            if (!fn) throw new Error("Missing __runWinkE2e entrypoint")
+            return await fn()
+          })
 
-        const reportPath = process.env.WINK_E2E_CAPTURE_JSON
-        if (reportPath && run === 1) {
-          writeFileSync(reportPath, JSON.stringify({ sizes: demos.sizes, result }, null, 2))
+          const reportPath = process.env.WINK_E2E_CAPTURE_JSON
+          if (reportPath && run === 1) {
+            writeFileSync(reportPath, JSON.stringify({ sizes: demos.sizes, result }, null, 2))
+          }
+
+          assertWinkSmokeMatchesDonor(result.smoke)
+          assertGearsPassed(result.gears)
+          assertScenePassed(result.scene)
+          assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
+        } finally {
+          await browser.close()
         }
-
-        assertWinkSmokeMatchesDonor(result.smoke)
-        assertGearsPassed(result.gears)
-        assertScenePassed(result.scene)
-        assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
-      } finally {
-        await browser.close()
-      }
-    }, 240_000)
+      },
+      TEST_TIMEOUT_MS,
+    )
   }
 })

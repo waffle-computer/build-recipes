@@ -7,12 +7,14 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs"
 import { dirname, join, relative, resolve } from "node:path"
 import {
+  runtimeBuildInputs,
   wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
@@ -22,12 +24,13 @@ import lockManifest from "../sources.lock.json" with { type: "json" }
 
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
-export const runtimePackageRoot = resolve(repoRoot, "node_modules/@waffle-os/runtime")
+export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
 export const buildRoot = join(packageRoot, ".build")
 export const tintOutDir = join(buildRoot, "tint")
 export const winkOutDir = join(buildRoot, "wink")
 export const demosOutDir = join(buildRoot, "demos")
 export const toolchainFile = join(runtimePackageRoot, "cmake/waffle-toolchain.cmake")
+export const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
 export const sourcesLock = lockManifest
 
 const SHARED_WINK_CACHE = "/work/cache/wink-sources"
@@ -35,6 +38,10 @@ const MISE_NINJA_SPEC = "ninja@1.13.2"
 const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
 const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
 const STAMP_FILE = ".waffle-stamp"
+const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
+const OBJDUMP_MAX_BUFFER_BYTES = 512 * 1024 * 1024
+const FORBIDDEN_EMSCRIPTEN_SYMBOLS = /\b(?:wink_js_|gex_wgpu_jspi_|emscripten_)\w*/
+const ATOMIC_INSTRUCTION_PATTERN = /\b(?:memory\.atomic|i32\.atomic|i64\.atomic|atomic\.fence)\b/
 
 export function resolveSourceCacheDir(): string {
   const override = process.env.WAFFLE_WINK_SOURCE_CACHE
@@ -72,18 +79,14 @@ export function resolvePinnedWasiEnv(): NodeJS.ProcessEnv {
   if (process.env.WASI_SDK_PATH && existsSync(process.env.WASI_SDK_PATH)) {
     return process.env
   }
-  const libcPinPath = join(runtimePackageRoot, "scripts/wasi-libc.json")
-  const libcPin = JSON.parse(readFileSync(libcPinPath, "utf8")) as {
+  const libcPin = JSON.parse(readFileSync(wasiLibcPinFile, "utf8")) as {
     readonly wasiSdkVersion?: string
   }
   const version = libcPin.wasiSdkVersion
-  if (version) {
-    const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
-    if (existsSync(join(candidate, "bin/clang"))) {
-      return { ...process.env, WASI_SDK_PATH: candidate }
-    }
-  }
-  return process.env
+  if (!version) return process.env
+  const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
+  if (!existsSync(join(candidate, "bin/clang"))) return process.env
+  return { ...process.env, WASI_SDK_PATH: candidate }
 }
 
 export function ensureCppWasiConfig(target: WasiTarget = wasiTarget) {
@@ -139,6 +142,29 @@ export function applyPatchFile(targetDir: string, patchPath: string): void {
   })
 }
 
+function copyMatchingDirEntries(
+  current: string,
+  srcRoot: string,
+  destRoot: string,
+  extensions: readonly string[],
+  stack: string[],
+): number {
+  let copied = 0
+  for (const entry of readdirSync(current, { withFileTypes: true })) {
+    const fullPath = join(current, entry.name)
+    if (entry.isDirectory()) {
+      stack.push(fullPath)
+      continue
+    }
+    if (!extensions.some((ext) => entry.name.endsWith(ext))) continue
+    const outPath = join(destRoot, relative(srcRoot, fullPath))
+    mkdirSync(dirname(outPath), { recursive: true })
+    copyFileSync(fullPath, outPath)
+    copied += 1
+  }
+  return copied
+}
+
 export function copyMatchingTree(
   srcRoot: string,
   subDir: string,
@@ -150,22 +176,26 @@ export function copyMatchingTree(
   let copied = 0
   const stack: string[] = [startDir]
   while (stack.length > 0) {
-    const current = stack.pop()!
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const fullPath = join(current, entry.name)
-      if (entry.isDirectory()) {
-        stack.push(fullPath)
-        continue
-      }
-      const matches = extensions.some((ext) => entry.name.endsWith(ext))
-      if (!matches) continue
-      const outPath = join(destRoot, relative(srcRoot, fullPath))
-      mkdirSync(dirname(outPath), { recursive: true })
-      copyFileSync(fullPath, outPath)
-      copied += 1
-    }
+    copied += copyMatchingDirEntries(stack.pop()!, srcRoot, destRoot, extensions, stack)
   }
   return copied
+}
+
+function collectPatternMatchesInDir(
+  current: string,
+  pattern: RegExp,
+  stack: string[],
+  matches: string[],
+): void {
+  for (const entry of readdirSync(current, { withFileTypes: true })) {
+    const fullPath = join(current, entry.name)
+    if (entry.isDirectory()) {
+      stack.push(fullPath)
+      continue
+    }
+    if (!pattern.test(entry.name)) continue
+    matches.push(fullPath)
+  }
 }
 
 export function findFilesByPattern(rootDir: string, pattern: RegExp): string[] {
@@ -173,20 +203,39 @@ export function findFilesByPattern(rootDir: string, pattern: RegExp): string[] {
   const matches: string[] = []
   const stack: string[] = [rootDir]
   while (stack.length > 0) {
-    const current = stack.pop()!
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const fullPath = join(current, entry.name)
-      if (entry.isDirectory()) {
-        stack.push(fullPath)
-        continue
-      }
-      if (pattern.test(entry.name)) {
-        matches.push(fullPath)
-      }
-    }
+    collectPatternMatchesInDir(stack.pop()!, pattern, stack, matches)
   }
   matches.sort()
   return matches
+}
+
+export function verifySingleThreadedArchiveHygiene(
+  sdkPath: string,
+  archivePath: string,
+  label: string,
+): void {
+  const llvmNm = join(sdkPath, "bin/llvm-nm")
+  const llvmObjdump = join(sdkPath, "bin/llvm-objdump")
+  const undefs = execFileSync(llvmNm, ["-u", archivePath], {
+    encoding: "utf8",
+    maxBuffer: NM_MAX_BUFFER_BYTES,
+  })
+  const forbidden = undefs.match(FORBIDDEN_EMSCRIPTEN_SYMBOLS)
+  assert.equal(
+    forbidden,
+    null,
+    `${label} must not reference Emscripten/JSPI symbols, found: ${forbidden?.[0]}`,
+  )
+  const disasm = execFileSync(llvmObjdump, ["-d", archivePath], {
+    encoding: "utf8",
+    maxBuffer: OBJDUMP_MAX_BUFFER_BYTES,
+  })
+  const atomic = disasm.match(ATOMIC_INSTRUCTION_PATTERN)
+  assert.equal(
+    atomic,
+    null,
+    `Single-threaded ${label} must contain zero atomic instructions, found: ${atomic?.[0]}`,
+  )
 }
 
 export function cloneDirectoryTree(srcDir: string, destDir: string): void {

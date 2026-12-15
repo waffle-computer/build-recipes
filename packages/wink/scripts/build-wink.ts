@@ -19,6 +19,8 @@ import {
   sha256File,
   sha256String,
   sourcesLock,
+  verifySingleThreadedArchiveHygiene,
+  wasiLibcPinFile,
   winkOutDir,
   writeStamp,
 } from "./common.ts"
@@ -27,8 +29,7 @@ import { buildTint, type BuiltTintArtifact } from "./build-tint.ts"
 const MESA_FETCH_MARKER = ".waffle-fetched"
 const LOCAL_MESA_REF = "/work/projects/references/mesa-wink"
 const MESON_VENV_PACKAGES = ["meson>=1.4,<2", "mako>=1.1", "pyyaml>=6.0", "packaging>=21"] as const
-const FORBIDDEN_EMSCRIPTEN_SYMBOLS = /\b(?:wink_js_|gex_wgpu_jspi_|emscripten_)\w*/
-const ATOMIC_INSTRUCTION_PATTERN = /\b(?:memory\.atomic|i32\.atomic|i64\.atomic|atomic\.fence)\b/
+const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 
 const WINK_MESA_WHOLE_ARCHIVE = "src/gallium/targets/wink-wasm/libwink_api.a"
 const WINK_MESA_ARCHIVES = [
@@ -80,6 +81,32 @@ function ensureMesonVenv(): { readonly mesonBin: string; readonly venvBinDir: st
   return { mesonBin, venvBinDir: join(venvDir, "bin") }
 }
 
+function populateMesaSourceDir(mesaDir: string, repository: string, revision: string): void {
+  const hasLocalRef =
+    existsSync(join(LOCAL_MESA_REF, ".git")) &&
+    spawnSync("git", ["-C", LOCAL_MESA_REF, "cat-file", "-e", `${revision}^{commit}`], {
+      stdio: "ignore",
+    }).status === 0
+
+  if (hasLocalRef) {
+    /* Read-only export from local reference clone; never modifies /work/projects/references/. */
+    const tar = execFileSync("git", ["-C", LOCAL_MESA_REF, "archive", "--format=tar", revision], {
+      maxBuffer: GIT_ARCHIVE_MAX_BUFFER_BYTES,
+    })
+    execFileSync("tar", ["-xf", "-", "-C", mesaDir], {
+      input: tar,
+      stdio: ["pipe", "inherit", "inherit"],
+    })
+    return
+  }
+
+  execFileSync("git", ["-C", mesaDir, "init", "-q"], { stdio: "inherit" })
+  execFileSync("git", ["-C", mesaDir, "fetch", "-q", "--depth", "1", repository, revision], {
+    stdio: "inherit",
+  })
+  execFileSync("git", ["-C", mesaDir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
+}
+
 function ensureMesaSourceCache(): string {
   const pin = sourcesLock.upstreams.mesaWink
   const cacheDir = resolveSourceCacheDir()
@@ -90,38 +117,13 @@ function ensureMesaSourceCache(): string {
   mkdirSync(cacheDir, { recursive: true })
   rmSync(mesaDir, { recursive: true, force: true })
   mkdirSync(mesaDir, { recursive: true })
-
-  const hasLocalRef =
-    existsSync(join(LOCAL_MESA_REF, ".git")) &&
-    spawnSync("git", ["-C", LOCAL_MESA_REF, "cat-file", "-e", `${pin.revision}^{commit}`], {
-      stdio: "ignore",
-    }).status === 0
-
-  if (hasLocalRef) {
-    /* Read-only export from local reference clone; never modifies /work/projects/references/. */
-    const tar = execFileSync(
-      "git",
-      ["-C", LOCAL_MESA_REF, "archive", "--format=tar", pin.revision],
-      {
-        maxBuffer: 512 * 1024 * 1024,
-      },
-    )
-    execFileSync("tar", ["-xf", "-", "-C", mesaDir], {
-      input: tar,
-      stdio: ["pipe", "inherit", "inherit"],
-    })
-  } else {
-    execFileSync("git", ["-C", mesaDir, "init", "-q"], { stdio: "inherit" })
-    execFileSync(
-      "git",
-      ["-C", mesaDir, "fetch", "-q", "--depth", "1", pin.repository, pin.revision],
-      {
-        stdio: "inherit",
-      },
-    )
-    execFileSync("git", ["-C", mesaDir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
+  try {
+    populateMesaSourceDir(mesaDir, pin.repository, pin.revision)
+    writeFileSync(join(mesaDir, MESA_FETCH_MARKER), `${pin.revision}\n`)
+  } catch (error) {
+    rmSync(mesaDir, { recursive: true, force: true })
+    throw error
   }
-  writeFileSync(join(mesaDir, MESA_FETCH_MARKER), `${pin.revision}\n`)
   return mesaDir
 }
 
@@ -205,32 +207,11 @@ function writeWasiCrossFile(
   writeFileSync(crossPath, content)
 }
 
-function verifyWinkArchiveHygiene(sdkPath: string, archivePath: string): void {
-  const llvmNm = join(sdkPath, "bin/llvm-nm")
-  const llvmObjdump = join(sdkPath, "bin/llvm-objdump")
-  const undefs = execFileSync(llvmNm, ["-u", archivePath], {
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  const forbidden = undefs.match(FORBIDDEN_EMSCRIPTEN_SYMBOLS)
-  assert.equal(
-    forbidden,
-    null,
-    `libwink.a must not reference Emscripten/JSPI symbols, found: ${forbidden?.[0]}`,
-  )
-  const disasm = execFileSync(llvmObjdump, ["-d", archivePath], {
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  })
-  const atomic = disasm.match(ATOMIC_INSTRUCTION_PATTERN)
-  assert.equal(
-    atomic,
-    null,
-    `Single-threaded libwink.a must contain zero atomic instructions, found: ${atomic?.[0]}`,
-  )
-}
-
-function computeWinkBuildKey(sdkPath: string, sysrootPath: string, tintBytes: number): string {
+function computeWinkBuildKey(
+  sdkPath: string,
+  sysrootPath: string,
+  tint: BuiltTintArtifact,
+): string {
   const patchHashes = sourcesLock.upstreams.mesaWink.patches.map((relPath) =>
     sha256File(join(packageRoot, relPath)),
   )
@@ -240,9 +221,12 @@ function computeWinkBuildKey(sdkPath: string, sysrootPath: string, tintBytes: nu
       patches: patchHashes,
       winkWaffleC: sha256File(join(packageRoot, "src/wink_waffle.c")),
       winkWaffleH: sha256File(join(packageRoot, "include/wink_waffle.h")),
+      waffleWebGpuH: sha256File(join(packageRoot, "../webgpu-sdk/include/waffle_webgpu.h")),
+      runtimeWebGpuH: sha256File(join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h")),
+      wasiLibcPinHash: sha256File(wasiLibcPinFile),
       sdkPath,
       sysrootPath,
-      tintBytes,
+      tintHash: sha256File(tint.libWinkTintPath),
     }),
   )
 }
@@ -250,7 +234,7 @@ function computeWinkBuildKey(sdkPath: string, sysrootPath: string, tintBytes: nu
 export function buildWink(): BuiltWinkArtifact {
   const tint = buildTint()
   const { cfg, env } = ensureCppWasiConfig(wasiTarget)
-  const buildKey = computeWinkBuildKey(cfg.sdk, cfg.sysroot, tint.bytes)
+  const buildKey = computeWinkBuildKey(cfg.sdk, cfg.sysroot, tint)
   const libWinkPath = join(winkOutDir, "libwink.a")
   const includeDir = join(winkOutDir, "include")
 
@@ -394,7 +378,7 @@ export function buildWink(): BuiltWinkArtifact {
     stdio: "inherit",
   })
 
-  verifyWinkArchiveHygiene(cfg.sdk, libWinkPath)
+  verifySingleThreadedArchiveHygiene(cfg.sdk, libWinkPath, "libwink.a")
 
   copyFileSync(
     join(patchedMesaDir, "src/gallium/targets/wink-wasm/wink.h"),

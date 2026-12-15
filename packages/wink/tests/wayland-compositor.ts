@@ -1,8 +1,10 @@
-import type { DisplayGpuBinding, DisplayGpuClient, DisplaySurface } from "@waffle-os/runtime"
 import type {
+  DisplayGpuBinding,
+  DisplayGpuClient,
+  DisplaySurface,
   LocalSocketEvent,
   RuntimeLocalListener,
-} from "../../../node_modules/@waffle-os/runtime/browser/net/local-listener.ts"
+} from "@waffle-os/runtime"
 
 const WL = {
   DISPLAY_ID: 1,
@@ -38,17 +40,44 @@ const WL = {
   REVOKE_RESIZED: 2,
 } as const
 
-type ObjKind =
-  | "display"
-  | "registry"
-  | "compositor"
-  | "xdg_wm_base"
-  | "wl_surface"
-  | "xdg_surface"
-  | "xdg_toplevel"
-  | "gpu_manager"
-  | "gpu_surface"
-  | "wl_buffer"
+const OBJ_KIND = {
+  DISPLAY: "display",
+  REGISTRY: "registry",
+  COMPOSITOR: "compositor",
+  XDG_WM_BASE: "xdg_wm_base",
+  WL_SURFACE: "wl_surface",
+  XDG_SURFACE: "xdg_surface",
+  XDG_TOPLEVEL: "xdg_toplevel",
+  GPU_MANAGER: "gpu_manager",
+  GPU_SURFACE: "gpu_surface",
+  WL_BUFFER: "wl_buffer",
+} as const
+
+type ObjKind = (typeof OBJ_KIND)[keyof typeof OBJ_KIND]
+
+const WL_IFACE = {
+  COMPOSITOR: "wl_compositor",
+  XDG_WM_BASE: "xdg_wm_base",
+  WEBGPU_MANAGER: "waffle_webgpu_manager_v1",
+} as const
+
+const WL_HEADER_BYTES = 8
+const WL_RECV_CHUNK_BYTES = 16384
+const WL_COMPOSITOR_VER = 4
+const WL_SINGLE_VER = 1
+const WASI_ECONNRESET = 15
+const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
+const BINDING_REVOKED_ERR = "GPU binding revoked"
+
+export interface FrameSize {
+  readonly width: number
+  readonly height: number
+}
+
+interface FrameWaiter {
+  readonly resolve: (info: FrameSize) => void
+  readonly reject: (error: unknown) => void
+}
 
 interface RedeemedBuffer {
   readonly bufferId: number
@@ -59,12 +88,12 @@ interface RedeemedBuffer {
 }
 
 function encodeMessage(objectId: number, opcode: number, payload: Uint8Array): Uint8Array {
-  const total = 8 + payload.byteLength
+  const total = WL_HEADER_BYTES + payload.byteLength
   const out = new Uint8Array(total)
   const dv = new DataView(out.buffer)
   dv.setUint32(0, objectId, true)
   dv.setUint32(4, ((total << 16) | (opcode & 0xffff)) >>> 0, true)
-  out.set(payload, 8)
+  out.set(payload, WL_HEADER_BYTES)
   return out
 }
 
@@ -106,11 +135,16 @@ function readWlString(
   return { text, next: offset + 4 + padded }
 }
 
+function isTeardownBindingError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  return error.message === BINDING_UNAVAILABLE_ERR || error.message === BINDING_REVOKED_ERR
+}
+
 export interface WinkWaylandCompositor {
   sendPing(): void
   sendResize(width: number, height: number): void
   sendClose(): void
-  waitForFrame(frameNumber: number): Promise<{ readonly width: number; readonly height: number }>
+  waitForFrame(frameNumber: number): Promise<FrameSize>
   close(): Promise<void>
 }
 
@@ -122,27 +156,60 @@ export function startWinkWaylandCompositor(
   let reqId = 1
   let activeClient = -1
   let recvBuf: Uint8Array = new Uint8Array(0)
-  const objects = new Map<number, ObjKind>([[WL.DISPLAY_ID, "display"]])
+  const objects = new Map<number, ObjKind>([[WL.DISPLAY_ID, OBJ_KIND.DISPLAY]])
   const buffers = new Map<number, RedeemedBuffer>()
   let wmBaseId = 0
   let xdgSurfaceId = 0
   let xdgToplevelId = 0
   let gpuSurfaceId = 0
   let activeBinding: DisplayGpuBinding | null = null
+  let activeGpuClient: DisplayGpuClient | null = null
+  let closeSent = false
+  let closing = false
+  let fatalError: unknown = null
   let pendingBufferId = 0
   let initialConfigured = false
   let nextSerial = 1
   let nextResizeGen = 1
   let pendingResizeSerial = 0
   let frameCount = 0
-  const frameWaiters = new Map<
-    number,
-    { resolve: (info: { width: number; height: number }) => void }
-  >()
-  const publishedFrames = new Map<number, { width: number; height: number }>()
+  const frameWaiters = new Map<number, FrameWaiter>()
+  const publishedFrames = new Map<number, FrameSize>()
   const pendingReplies = new Map<number, (ev: Extract<LocalSocketEvent, { op: "reply" }>) => void>()
+  const pendingDisposals = new Set<Promise<void>>()
+  const recvLoops = new Set<Promise<void>>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
+
+  const recordFatalError = (error: unknown): void => {
+    if (fatalError === null) fatalError = error
+    for (const [seq, waiter] of frameWaiters) {
+      frameWaiters.delete(seq)
+      waiter.reject(error)
+    }
+  }
+
+  const disposeActiveBinding = (allowTeardownRevoke: boolean): Promise<void> => {
+    const old = activeBinding
+    const client = activeGpuClient
+    if (!old) return Promise.resolve()
+    activeBinding = null
+    activeGpuClient = null
+    const task = old
+      .dispose()
+      .catch((error: unknown) => {
+        const confirmedRevoked = Boolean(client?.signal.aborted)
+        if (allowTeardownRevoke && confirmedRevoked && isTeardownBindingError(error)) return
+        throw error
+      })
+      .finally(() => {
+        pendingDisposals.delete(task)
+      })
+    pendingDisposals.add(task)
+    return task
+  }
+
+  const isExpectedDisconnect = (): boolean => closeSent
 
   const rpc = (
     payload: Record<string, unknown>,
@@ -156,11 +223,18 @@ export function startWinkWaylandCompositor(
 
   const sendBytes = (bytes: Uint8Array): void => {
     const client = activeClient
-    if (client < 0) return
-    sendChain = sendChain.then(async () => {
-      if (activeClient !== client) return
-      await rpc({ op: "send", client, data: bytes })
-    })
+    if (client < 0 || closing) return
+    sendChain = sendChain
+      .then(async () => {
+        if (activeClient !== client || closing) return
+        const reply = await rpc({ op: "send", client, data: bytes })
+        if (reply.errno !== 0 && !closing && !isExpectedDisconnect()) {
+          throw new Error(`Wayland socket send failed with errno ${reply.errno}`)
+        }
+      })
+      .catch((error: unknown) => {
+        if (!closing) recordFatalError(error)
+      })
   }
 
   const sendConfigure = (width: number, height: number, isResize: boolean): void => {
@@ -180,44 +254,45 @@ export function startWinkWaylandCompositor(
       sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([cbId])))
       return
     }
-    if (opcode === WL.DISPLAY_GET_REGISTRY) {
-      const regId = dv.getUint32(8, true)
-      objects.set(regId, "registry")
-      sendBytes(encodeRegistryGlobal(regId, WL.GLOBAL_COMPOSITOR, "wl_compositor", 4))
-      sendBytes(encodeRegistryGlobal(regId, WL.GLOBAL_XDG_WM_BASE, "xdg_wm_base", 1))
-      sendBytes(
-        encodeRegistryGlobal(regId, WL.GLOBAL_WEBGPU_MANAGER, "waffle_webgpu_manager_v1", 1),
-      )
-    }
+    if (opcode !== WL.DISPLAY_GET_REGISTRY) return
+    const regId = dv.getUint32(8, true)
+    objects.set(regId, OBJ_KIND.REGISTRY)
+    sendBytes(
+      encodeRegistryGlobal(regId, WL.GLOBAL_COMPOSITOR, WL_IFACE.COMPOSITOR, WL_COMPOSITOR_VER),
+    )
+    sendBytes(
+      encodeRegistryGlobal(regId, WL.GLOBAL_XDG_WM_BASE, WL_IFACE.XDG_WM_BASE, WL_SINGLE_VER),
+    )
+    sendBytes(
+      encodeRegistryGlobal(regId, WL.GLOBAL_WEBGPU_MANAGER, WL_IFACE.WEBGPU_MANAGER, WL_SINGLE_VER),
+    )
   }
 
   const handleRegistryBind = (dv: DataView, u8: Uint8Array): void => {
     const { text, next } = readWlString(dv, u8, 12)
     const newId = dv.getUint32(next + 4, true)
-    if (text === "wl_compositor") {
-      objects.set(newId, "compositor")
+    if (text === WL_IFACE.COMPOSITOR) {
+      objects.set(newId, OBJ_KIND.COMPOSITOR)
       return
     }
-    if (text === "xdg_wm_base") {
+    if (text === WL_IFACE.XDG_WM_BASE) {
       wmBaseId = newId
-      objects.set(newId, "xdg_wm_base")
+      objects.set(newId, OBJ_KIND.XDG_WM_BASE)
       return
     }
-    if (text === "waffle_webgpu_manager_v1") {
-      objects.set(newId, "gpu_manager")
+    if (text === WL_IFACE.WEBGPU_MANAGER) {
+      objects.set(newId, OBJ_KIND.GPU_MANAGER)
     }
   }
 
   const handleGpuGetSurface = async (newId: number): Promise<void> => {
-    objects.set(newId, "gpu_surface")
+    objects.set(newId, OBJ_KIND.GPU_SURFACE)
     gpuSurfaceId = newId
-    if (activeBinding) {
-      await activeBinding.dispose()
-      activeBinding = null
-    }
+    await disposeActiveBinding(false)
     const gpuClient = await waitGpuClient()
     const binding = await gpuClient.bind(displaySurface, nextResizeGen++)
     activeBinding = binding
+    activeGpuClient = gpuClient
     sendBytes(
       encodeMessage(
         newId,
@@ -240,13 +315,12 @@ export function startWinkWaylandCompositor(
     await buf.binding.commit(buf.ticket)
     sendBytes(encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
     frameCount += 1
-    const info = { width: buf.width, height: buf.height }
+    const info: FrameSize = { width: buf.width, height: buf.height }
     publishedFrames.set(frameCount, info)
     const waiter = frameWaiters.get(frameCount)
-    if (waiter) {
-      frameWaiters.delete(frameCount)
-      waiter.resolve(info)
-    }
+    if (!waiter) return
+    frameWaiters.delete(frameCount)
+    waiter.resolve(info)
   }
 
   const handleAckConfigure = async (serial: number): Promise<void> => {
@@ -257,10 +331,27 @@ export function startWinkWaylandCompositor(
         encodeMessage(gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
       )
     }
-    if (activeBinding) {
-      const old = activeBinding
-      activeBinding = null
-      await old.dispose()
+    await disposeActiveBinding(false)
+  }
+
+  const handleXdgSurfaceReq = async (opcode: number, dv: DataView): Promise<void> => {
+    if (opcode === WL.XDG_SURFACE_GET_TOPLEVEL) {
+      xdgToplevelId = dv.getUint32(8, true)
+      objects.set(xdgToplevelId, OBJ_KIND.XDG_TOPLEVEL)
+      return
+    }
+    if (opcode === WL.XDG_SURFACE_ACK_CONFIGURE) {
+      await handleAckConfigure(dv.getUint32(8, true))
+    }
+  }
+
+  const handleWlSurfaceReq = async (opcode: number, dv: DataView): Promise<void> => {
+    if (opcode === WL.SURFACE_ATTACH) {
+      pendingBufferId = dv.getUint32(8, true)
+      return
+    }
+    if (opcode === WL.SURFACE_COMMIT) {
+      await handleSurfaceCommit()
     }
   }
 
@@ -272,24 +363,22 @@ export function startWinkWaylandCompositor(
     if (opcode === WL.GPU_SURF_DESTROY) {
       objects.delete(objectId)
       if (gpuSurfaceId === objectId) gpuSurfaceId = 0
-      if (activeBinding) {
-        const old = activeBinding
-        activeBinding = null
-        await old.dispose()
-      }
+      /* Guest surface destroy can race runtime_gpu.close() during clean process teardown. */
+      await disposeActiveBinding(true)
       sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
       return
     }
-    if (opcode === WL.GPU_SURF_REDEEM_TICKET && activeBinding) {
+    if (!activeBinding) return
+    if (opcode === WL.GPU_SURF_REDEEM_TICKET) {
       const bufferId = dv.getUint32(8, true)
       const ticket = dv.getUint32(12, true)
       const width = dv.getUint32(20, true)
       const height = dv.getUint32(24, true)
-      objects.set(bufferId, "wl_buffer")
+      objects.set(bufferId, OBJ_KIND.WL_BUFFER)
       buffers.set(bufferId, { bufferId, ticket, width, height, binding: activeBinding })
       return
     }
-    if (opcode === WL.GPU_SURF_ABANDON_TICKET && activeBinding) {
+    if (opcode === WL.GPU_SURF_ABANDON_TICKET) {
       await activeBinding.abandon(dv.getUint32(8, true))
     }
   }
@@ -301,56 +390,47 @@ export function startWinkWaylandCompositor(
   ): Promise<void> => {
     const dv = new DataView(msgBytes.buffer, msgBytes.byteOffset, msgBytes.byteLength)
     const kind = objects.get(objectId)
-    if (kind === "display") {
+    if (kind === OBJ_KIND.DISPLAY) {
       handleDisplayReq(opcode, dv)
       return
     }
-    if (kind === "registry" && opcode === WL.REGISTRY_BIND) {
+    if (kind === OBJ_KIND.REGISTRY && opcode === WL.REGISTRY_BIND) {
       handleRegistryBind(dv, msgBytes)
       return
     }
-    if (kind === "compositor" && opcode === WL.COMPOSITOR_CREATE_SURFACE) {
-      objects.set(dv.getUint32(8, true), "wl_surface")
+    if (kind === OBJ_KIND.COMPOSITOR && opcode === WL.COMPOSITOR_CREATE_SURFACE) {
+      objects.set(dv.getUint32(8, true), OBJ_KIND.WL_SURFACE)
       return
     }
-    if (kind === "xdg_wm_base") {
-      if (opcode === WL.XDG_WM_BASE_GET_SURFACE) {
-        xdgSurfaceId = dv.getUint32(8, true)
-        objects.set(xdgSurfaceId, "xdg_surface")
-      }
+    if (kind === OBJ_KIND.XDG_WM_BASE && opcode === WL.XDG_WM_BASE_GET_SURFACE) {
+      xdgSurfaceId = dv.getUint32(8, true)
+      objects.set(xdgSurfaceId, OBJ_KIND.XDG_SURFACE)
       return
     }
-    if (kind === "xdg_surface") {
-      if (opcode === WL.XDG_SURFACE_GET_TOPLEVEL) {
-        xdgToplevelId = dv.getUint32(8, true)
-        objects.set(xdgToplevelId, "xdg_toplevel")
-      } else if (opcode === WL.XDG_SURFACE_ACK_CONFIGURE) {
-        await handleAckConfigure(dv.getUint32(8, true))
-      }
+    if (kind === OBJ_KIND.XDG_SURFACE) {
+      await handleXdgSurfaceReq(opcode, dv)
       return
     }
-    if (kind === "wl_surface") {
-      if (opcode === WL.SURFACE_ATTACH) {
-        pendingBufferId = dv.getUint32(8, true)
-      } else if (opcode === WL.SURFACE_COMMIT) {
-        await handleSurfaceCommit()
-      }
+    if (kind === OBJ_KIND.WL_SURFACE) {
+      await handleWlSurfaceReq(opcode, dv)
       return
     }
-    if (kind === "gpu_manager") {
+    if (kind === OBJ_KIND.GPU_MANAGER) {
       if (opcode === WL.GPU_MGR_GET_SURFACE) {
         await handleGpuGetSurface(dv.getUint32(8, true))
-      } else if (opcode === WL.GPU_MGR_DESTROY) {
+        return
+      }
+      if (opcode === WL.GPU_MGR_DESTROY) {
         objects.delete(objectId)
         sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
       }
       return
     }
-    if (kind === "gpu_surface") {
+    if (kind === OBJ_KIND.GPU_SURFACE) {
       await handleGpuSurfaceReq(objectId, opcode, dv)
       return
     }
-    if (kind === "wl_buffer" && opcode === WL.BUFFER_DESTROY) {
+    if (kind === OBJ_KIND.WL_BUFFER && opcode === WL.BUFFER_DESTROY) {
       buffers.delete(objectId)
       objects.delete(objectId)
       sendBytes(encodeMessage(WL.DISPLAY_ID, WL.DISPLAY_EVENT_DELETE_ID, u32Words([objectId])))
@@ -358,33 +438,64 @@ export function startWinkWaylandCompositor(
   }
 
   const consumeRecvBuffer = async (): Promise<void> => {
-    while (recvBuf.byteLength >= 8) {
+    while (recvBuf.byteLength >= WL_HEADER_BYTES) {
       const dv = new DataView(recvBuf.buffer, recvBuf.byteOffset, recvBuf.byteLength)
       const objectId = dv.getUint32(0, true)
       const sizeOp = dv.getUint32(4, true)
       const size = sizeOp >>> 16
       const opcode = sizeOp & 0xffff
-      if (size < 8 || recvBuf.byteLength < size) break
+      if (size < WL_HEADER_BYTES || recvBuf.byteLength < size) break
       const msg = recvBuf.slice(0, size)
       recvBuf = recvBuf.slice(size)
       await dispatchMessage(objectId, opcode, msg)
     }
   }
 
+  const appendRecvBytes = (chunk: Uint8Array): void => {
+    const combined = new Uint8Array(recvBuf.byteLength + chunk.byteLength)
+    combined.set(recvBuf, 0)
+    combined.set(chunk, recvBuf.byteLength)
+    recvBuf = combined
+  }
+
+  const runRecvLoop = async (client: number): Promise<void> => {
+    while (activeClient === client && !closing) {
+      const reply = await rpc({
+        op: "receive",
+        client,
+        length: WL_RECV_CHUNK_BYTES,
+        capacity: 0,
+      })
+      if (closing) break
+      if (reply.errno === WASI_ECONNRESET && isExpectedDisconnect()) break
+      if (reply.errno !== 0) {
+        throw new Error(`Wayland socket receive failed with errno ${reply.errno}`)
+      }
+      if (!reply.data || reply.data.byteLength === 0) break
+      appendRecvBytes(reply.data)
+      pumpChain = pumpChain.then(() => consumeRecvBuffer())
+      await pumpChain
+    }
+  }
+
   const startRecvLoop = (client: number): void => {
-    const step = async (): Promise<void> => {
-      while (activeClient === client) {
-        const reply = await rpc({ op: "receive", client, length: 16384, capacity: 0 })
-        if (reply.errno !== 0 || !reply.data || reply.data.byteLength === 0) break
-        const combined = new Uint8Array(recvBuf.byteLength + reply.data.byteLength)
-        combined.set(recvBuf, 0)
-        combined.set(reply.data, recvBuf.byteLength)
-        recvBuf = combined
-        pumpChain = pumpChain.then(() => consumeRecvBuffer())
-        await pumpChain
+    const loop = runRecvLoop(client)
+      .catch((error: unknown) => {
+        recordFatalError(error)
+      })
+      .finally(() => {
+        recvLoops.delete(loop)
+      })
+    recvLoops.add(loop)
+  }
+
+  const collectSettledErrors = async (tasks: readonly Promise<unknown>[]): Promise<void> => {
+    const results = await Promise.allSettled(tasks)
+    for (const res of results) {
+      if (res.status === "rejected") {
+        recordFatalError(res.reason)
       }
     }
-    void step()
   }
 
   listener.port.onmessage = ({ data }: MessageEvent<LocalSocketEvent>) => {
@@ -394,43 +505,71 @@ export function startWinkWaylandCompositor(
       return
     }
     const resolve = pendingReplies.get(data.id)
-    if (resolve) {
-      pendingReplies.delete(data.id)
-      resolve(data)
-    }
+    if (!resolve) return
+    pendingReplies.delete(data.id)
+    resolve(data)
   }
 
   return {
     sendPing(): void {
-      if (wmBaseId !== 0) {
-        const serial = nextSerial++
-        sendBytes(encodeMessage(wmBaseId, WL.XDG_WM_BASE_EVENT_PING, u32Words([serial])))
-      }
+      if (wmBaseId === 0) return
+      const serial = nextSerial++
+      sendBytes(encodeMessage(wmBaseId, WL.XDG_WM_BASE_EVENT_PING, u32Words([serial])))
     },
     sendResize(width: number, height: number): void {
       sendConfigure(width, height, true)
     },
     sendClose(): void {
-      if (xdgToplevelId !== 0) {
-        sendBytes(encodeMessage(xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0)))
-      }
+      if (xdgToplevelId === 0) return
+      const client = activeClient
+      if (client < 0 || closing) return
+      const bytes = encodeMessage(xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0))
+      sendChain = sendChain
+        .then(async () => {
+          if (activeClient !== client || closing) return
+          const reply = await rpc({ op: "send", client, data: bytes })
+          if (reply.errno === 0) {
+            closeSent = true
+            return
+          }
+          if (!closing) {
+            throw new Error(`Wayland close event send failed with errno ${reply.errno}`)
+          }
+        })
+        .catch((error: unknown) => {
+          if (!closing) recordFatalError(error)
+        })
     },
-    waitForFrame(
-      frameNumber: number,
-    ): Promise<{ readonly width: number; readonly height: number }> {
+    waitForFrame(frameNumber: number): Promise<FrameSize> {
+      if (fatalError !== null) return Promise.reject(fatalError)
       const existing = publishedFrames.get(frameNumber)
       if (existing) return Promise.resolve(existing)
-      return new Promise((resolve) => {
-        frameWaiters.set(frameNumber, { resolve })
+      return new Promise((resolve, reject) => {
+        frameWaiters.set(frameNumber, { resolve, reject })
       })
     },
     async close(): Promise<void> {
+      const initialDisposal = disposeActiveBinding(true)
+      closing = true
       activeClient = -1
-      if (activeBinding) {
-        await activeBinding.dispose()
-        activeBinding = null
+      for (const [id, resolve] of pendingReplies) {
+        pendingReplies.delete(id)
+        resolve({ op: "reply", id, errno: -1 })
       }
       await listener.close()
+      const inFlight: Promise<unknown>[] = [initialDisposal].concat(
+        Array.from(recvLoops),
+        [pumpChain, sendChain],
+        Array.from(pendingDisposals),
+      )
+      await collectSettledErrors(inFlight)
+      const lateDisposal = disposeActiveBinding(true)
+      await collectSettledErrors([lateDisposal].concat(Array.from(pendingDisposals)))
+      if (fatalError !== null) {
+        const err = fatalError
+        fatalError = null
+        throw err
+      }
     },
   }
 }

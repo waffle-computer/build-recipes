@@ -507,6 +507,36 @@ static void render_gears_frame(
     fflush(stdout);
 }
 
+static void step_gears_event(
+    WinkWaylandWindow *win,
+    const GlApi *gl,
+    GLuint prog,
+    GLint u_mvp,
+    GLint u_model,
+    GLint u_color,
+    const GearMesh gears[3],
+    wink_surface *surface,
+    uint32_t *frame,
+    float *angle
+) {
+    if (win->resized) {
+        win->resized = false;
+        win->pinged = false;
+        if (wink_surface_resize(surface, (int)win->width, (int)win->height) != WINK_OK) {
+            GEARS_FAIL("wink_surface_resize failed");
+        }
+        *frame += 1u;
+        *angle += (float)GEARS_ANGLE_STEP_DEG;
+        render_gears_frame(gl, prog, u_mvp, u_model, u_color, gears, win->width, win->height, *angle, surface, *frame);
+        return;
+    }
+    if (!win->pinged) return;
+    win->pinged = false;
+    *frame += 1u;
+    *angle += (float)GEARS_ANGLE_STEP_DEG;
+    render_gears_frame(gl, prog, u_mvp, u_model, u_color, gears, win->width, win->height, *angle, surface, *frame);
+}
+
 int main(void) {
     size_t mem_init_pages = __builtin_wasm_memory_size(0);
     wink_waffle_reset_error_count();
@@ -571,23 +601,7 @@ int main(void) {
     while (!win.closed) {
         if (!wink_wl_window_wait_event(&win)) GEARS_FAIL("wl_display_dispatch failed");
         if (win.closed) break;
-        if (win.resized) {
-            win.resized = false;
-            win.pinged = false;
-            if (wink_surface_resize(surface, (int)win.width, (int)win.height) != WINK_OK) {
-                GEARS_FAIL("wink_surface_resize failed");
-            }
-            frame += 1u;
-            angle += (float)GEARS_ANGLE_STEP_DEG;
-            render_gears_frame(&gl, prog, u_mvp, u_model, u_color, gears, win.width, win.height, angle, surface, frame);
-            continue;
-        }
-        if (win.pinged) {
-            win.pinged = false;
-            frame += 1u;
-            angle += (float)GEARS_ANGLE_STEP_DEG;
-            render_gears_frame(&gl, prog, u_mvp, u_model, u_color, gears, win.width, win.height, angle, surface, frame);
-        }
+        step_gears_event(&win, &gl, prog, u_mvp, u_model, u_color, gears, surface, &frame, &angle);
     }
 
     for (int i = 0; i < 3; ++i) {

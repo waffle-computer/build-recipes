@@ -126,44 +126,6 @@ static const struct xdg_surface_listener k_wink_wl_xdg_surface_listener = {
     .configure = wink_wl_xdg_surface_configure,
 };
 
-static bool wink_wl_window_open(
-    WinkWaylandWindow *win,
-    const char *title,
-    uint32_t initial_width,
-    uint32_t initial_height
-) {
-    memset(win, 0, sizeof(*win));
-    win->width = initial_width;
-    win->height = initial_height;
-    waffle_wgpu_wayland_init();
-
-    win->display = wl_display_connect(NULL);
-    if (win->display == NULL) return false;
-    win->registry = wl_display_get_registry(win->display);
-    if (win->registry == NULL) return false;
-    wl_registry_add_listener(win->registry, &k_wink_wl_registry_listener, win);
-    if (wl_display_roundtrip(win->display) < 0) return false;
-    if (win->compositor == NULL || win->wm_base == NULL) return false;
-
-    xdg_wm_base_add_listener(win->wm_base, &k_wink_wl_wm_base_listener, win);
-    win->wl_surface = wl_compositor_create_surface(win->compositor);
-    win->xdg_surface = xdg_wm_base_get_xdg_surface(win->wm_base, win->wl_surface);
-    xdg_surface_add_listener(win->xdg_surface, &k_wink_wl_xdg_surface_listener, win);
-    win->xdg_toplevel = xdg_surface_get_toplevel(win->xdg_surface);
-    xdg_toplevel_add_listener(win->xdg_toplevel, &k_wink_wl_toplevel_listener, win);
-    xdg_toplevel_set_title(win->xdg_toplevel, title);
-    wl_surface_commit(win->wl_surface);
-
-    while (!win->configured && !win->closed) {
-        if (wl_display_dispatch(win->display) < 0) return false;
-    }
-    return win->configured && !win->closed;
-}
-
-static bool wink_wl_window_wait_event(WinkWaylandWindow *win) {
-    return wl_display_dispatch(win->display) >= 0;
-}
-
 static void wink_wl_window_close(WinkWaylandWindow *win) {
     if (win->xdg_toplevel != NULL) xdg_toplevel_destroy(win->xdg_toplevel);
     if (win->xdg_surface != NULL) xdg_surface_destroy(win->xdg_surface);
@@ -173,6 +135,54 @@ static void wink_wl_window_close(WinkWaylandWindow *win) {
     if (win->registry != NULL) wl_registry_destroy(win->registry);
     if (win->display != NULL) wl_display_disconnect(win->display);
     memset(win, 0, sizeof(*win));
+}
+
+static bool wink_wl_window_fail(WinkWaylandWindow *win) {
+    wink_wl_window_close(win);
+    return false;
+}
+
+static bool wink_wl_window_open(
+    WinkWaylandWindow *win,
+    const char *title,
+    uint32_t initial_width,
+    uint32_t initial_height
+) {
+    memset(win, 0, sizeof(*win));
+    if (initial_width == 0u || initial_height == 0u) return false;
+    win->width = initial_width;
+    win->height = initial_height;
+    waffle_wgpu_wayland_init();
+
+    win->display = wl_display_connect(NULL);
+    if (win->display == NULL) return false;
+    win->registry = wl_display_get_registry(win->display);
+    if (win->registry == NULL) return wink_wl_window_fail(win);
+    wl_registry_add_listener(win->registry, &k_wink_wl_registry_listener, win);
+    if (wl_display_roundtrip(win->display) < 0) return wink_wl_window_fail(win);
+    if (win->compositor == NULL || win->wm_base == NULL) return wink_wl_window_fail(win);
+
+    xdg_wm_base_add_listener(win->wm_base, &k_wink_wl_wm_base_listener, win);
+    win->wl_surface = wl_compositor_create_surface(win->compositor);
+    if (win->wl_surface == NULL) return wink_wl_window_fail(win);
+    win->xdg_surface = xdg_wm_base_get_xdg_surface(win->wm_base, win->wl_surface);
+    if (win->xdg_surface == NULL) return wink_wl_window_fail(win);
+    xdg_surface_add_listener(win->xdg_surface, &k_wink_wl_xdg_surface_listener, win);
+    win->xdg_toplevel = xdg_surface_get_toplevel(win->xdg_surface);
+    if (win->xdg_toplevel == NULL) return wink_wl_window_fail(win);
+    xdg_toplevel_add_listener(win->xdg_toplevel, &k_wink_wl_toplevel_listener, win);
+    xdg_toplevel_set_title(win->xdg_toplevel, title);
+    wl_surface_commit(win->wl_surface);
+
+    while (!win->configured && !win->closed) {
+        if (wl_display_dispatch(win->display) < 0) return wink_wl_window_fail(win);
+    }
+    if (!win->configured || win->closed) return wink_wl_window_fail(win);
+    return true;
+}
+
+static bool wink_wl_window_wait_event(WinkWaylandWindow *win) {
+    return wl_display_dispatch(win->display) >= 0;
 }
 
 #endif /* WINK_WAYLAND_COMMON_H */

@@ -1,10 +1,10 @@
 Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
 License: MIT (Mesa / mesa-wink).
 Purpose: Wire Waffle platform hooks in wink.c (bypass JSPI, use RGBA8Unorm + explicit positive
-  dimensions + Fifo + wgpuSurfacePresent, retain configured on Timeout, rebind Wayland surface
-  on wink_surface_resize).
+  dimensions + Fifo + wgpuSurfacePresent with error propagation, zero-size guards, retain
+  configured on Timeout, rebind Wayland surface on wink_surface_resize, and release adapter/instance
+  on init failure and shutdown).
 
-diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-wasm/wink.c
 --- a/src/gallium/targets/wink-wasm/wink.c
 +++ b/src/gallium/targets/wink-wasm/wink.c
 @@ -52,6 +52,15 @@
@@ -23,7 +23,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  #ifdef __EMSCRIPTEN__
  #include <emscripten/emscripten.h>
  #include <emscripten/threading.h>
-@@ -75,6 +84,9 @@ struct wink_surface {
+@@ -75,6 +84,9 @@
     bool opaque;
     WGPUSurface canvas;
     bool configured;
@@ -33,7 +33,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     /* On the main thread: how many frames a swap waits for, and the two swaps
      * that may be in flight. */
     int swap_interval;
-@@ -217,7 +229,11 @@ take_attribs(void *dst, size_t dst_size, const void *src)
+@@ -217,7 +229,11 @@
  static void
  wink_kick(struct util_queue *queue)
  {
@@ -45,7 +45,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  /* library_wink.js's runner, on the main thread, through
-@@ -352,6 +368,7 @@ wink_setenv(const char *name, const char *value)
+@@ -352,6 +368,7 @@
  
  /* Module.winkEnv, as "NAME=value" lines: the driver and Mesa read their
   * switches with getenv, and a browser's environment is otherwise empty. */
@@ -53,7 +53,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  static void
  apply_js_env(void)
  {
-@@ -374,22 +391,29 @@ apply_js_env(void)
+@@ -374,22 +391,29 @@
     }
     free(buf);
  }
@@ -83,7 +83,21 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     if (!device)
        return WINK_ERROR_NO_WEBGPU;
  
-@@ -492,7 +516,13 @@ shutdown_rpc(void *p)
+@@ -400,7 +424,13 @@
+     * reference taken above is what keeps it alive until wink_shutdown. */
+    wink.fscreen.screen = gex_wgpu_screen_create(device);
+    if (!wink.fscreen.screen) {
++#ifdef __wasi__
++      wink_waffle_begin_shutdown();
++#endif
+       wgpuDeviceRelease(device);
++#ifdef __wasi__
++      wink_waffle_release_device();
++#endif
+       return WINK_ERROR_NO_WEBGPU;
+    }
+ #if MESA_GLTHREAD_REMOTE
+@@ -492,7 +522,13 @@
     pthread_mutex_unlock(&image_mutex);
     st_screen_destroy(&wink.fscreen);
     wink.fscreen.screen->destroy(wink.fscreen.screen);
@@ -97,7 +111,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  void
-@@ -692,7 +722,7 @@ surface_create_here(const wink_surface_attribs *a, int *status)
+@@ -692,7 +728,7 @@
      * and an opaque composite mode is what hides the alpha channel. A native
      * surface is BGRA8, which is what Metal presents. */
     s->visual.buffer_mask = ST_ATTACHMENT_FRONT_LEFT_MASK | ST_ATTACHMENT_BACK_LEFT_MASK;
@@ -106,7 +120,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     s->visual.color_format = a->srgb ? PIPE_FORMAT_R8G8B8A8_SRGB : PIPE_FORMAT_R8G8B8A8_UNORM;
  #else
     s->visual.color_format = a->srgb ? PIPE_FORMAT_B8G8R8A8_SRGB : PIPE_FORMAT_B8G8R8A8_UNORM;
-@@ -718,7 +748,13 @@ surface_create_here(const wink_surface_attribs *a, int *status)
+@@ -718,7 +754,13 @@
     s->base.flush_swapbuffers = surface_flush_swapbuffers;
  
     if (!s->offscreen) {
@@ -121,19 +135,25 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
        s->canvas = wink_js_create_surface(a->canvas);
  #else
        s->canvas = wink_native_create_surface(a->native_layer);
-@@ -814,6 +850,8 @@ struct resize_rpc {
+@@ -812,9 +854,12 @@
+ struct resize_rpc {
+    wink_surface *s;
     unsigned width, height;
++   int status;
  };
  
+-static void
 +static bool configure_canvas(wink_surface *s);
 +
- static void
++static int
  surface_resize_here(wink_surface *s, unsigned width, unsigned height)
  {
-@@ -824,7 +862,24 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
+    /* The attachments are the old size: drop them so validate builds new
+@@ -824,7 +869,25 @@
     s->height = height;
     drop_attachments(s);
     p_atomic_inc(&s->base.stamp);
++   int status = WINK_OK;
 +#ifdef __wasi__
 +   if (!s->offscreen) {
 +      if (s->canvas) {
@@ -144,8 +164,8 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
 +      }
 +      s->configured = false;
 +      s->canvas = wink_waffle_create_surface(&s->waffle_surface);
-+      if (s->canvas)
-+         configure_canvas(s);
++      if (!s->canvas || !configure_canvas(s))
++         status = WINK_ERROR_NO_CANVAS;
 +   } else {
 +      s->configured = false;
 +   }
@@ -155,7 +175,49 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     /* And the stamp is only looked at while framebuffer state is dirty, as
      * DRI's drawable invalidation knows: without this a context bound to the
      * surface keeps drawing into, and reading from, the old size. A context
-@@ -895,7 +950,11 @@ wink_swap_interval(wink_surface *s, int interval)
+@@ -832,13 +895,14 @@
+    struct st_context *st = st_api_get_current();
+    if (st)
+       st_context_invalidate_state(st, ST_INVALIDATE_FB_STATE);
++   return status;
+ }
+ 
+ static void
+ resize_rpc(void *p)
+ {
+    struct resize_rpc *rpc = p;
+-   surface_resize_here(rpc->s, rpc->width, rpc->height);
++   rpc->status = surface_resize_here(rpc->s, rpc->width, rpc->height);
+ }
+ 
+ #if MESA_GLTHREAD_REMOTE
+@@ -860,9 +924,15 @@
+       return WINK_ERROR_BAD_SURFACE;
+    if (width <= 0 || height <= 0)
+       return WINK_ERROR_BAD_ATTRIBUTE;
++#ifdef __wasi__
++   const bool needs_rebind = !s->offscreen && (!s->canvas || !s->configured);
++   if ((unsigned)width == s->width && (unsigned)height == s->height && !needs_rebind)
++      return WINK_OK;
++#else
+    if ((unsigned)width == s->width && (unsigned)height == s->height)
+       return WINK_OK;
+-   struct resize_rpc rpc = { s, (unsigned)width, (unsigned)height };
++#endif
++   struct resize_rpc rpc = { s, (unsigned)width, (unsigned)height, WINK_OK };
+ #if MESA_GLTHREAD_REMOTE
+    /* After the frames already recorded against the old size, not before. */
+    if (wink.remote && tls_current && (tls_draw == s || tls_read == s)) {
+@@ -871,7 +941,7 @@
+    }
+ #endif
+    wink_rpc(resize_rpc, &rpc);
+-   return WINK_OK;
++   return rpc.status;
+ }
+ 
+ void
+@@ -895,7 +965,11 @@
  void
  wink_yield_frames(int frames)
  {
@@ -167,7 +229,13 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  /* ---------------------------------------------------------------------- */
-@@ -1278,7 +1337,11 @@ configure_canvas(wink_surface *s)
+@@ -1274,11 +1348,17 @@
+ {
+    if (s->configured)
+       return true;
++   if (!s->canvas || s->width == 0 || s->height == 0)
++      return false;
+    WGPUSurfaceConfiguration cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.device = wink.device;
     cfg.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst;
@@ -180,16 +248,36 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     cfg.format = WGPUTextureFormat_RGBA8Unorm;
     /* emdawnwebgpu sets the canvas element's size from these unless they are
      * zero; zero leaves the page in charge of it. */
-@@ -1366,7 +1429,7 @@ swap_here(wink_surface *s)
-    struct st_context *st = st_api_get_current();
+@@ -1358,7 +1438,7 @@
+ #endif
+ 
+ /* Flush the current context and copy the back buffer onto the canvas. */
+-static void
++static int
+ swap_here(wink_surface *s)
+ {
+    /* END_OF_FRAME submits the frame. Not glFinish: that also refreshes
+@@ -1367,27 +1447,42 @@
     if (st)
        st_context_flush(st, ST_FLUSH_END_OF_FRAME, NULL, NULL, NULL);
--   if (s->offscreen)
-+   if (s->offscreen || !s->canvas)
-       return;
+    if (s->offscreen)
+-      return;
++      return WINK_OK;
++   if (!s->canvas)
++      return WINK_ERROR_NO_CANVAS;
  
     struct pipe_resource *back = s->attachments[ST_ATTACHMENT_BACK_LEFT];
-@@ -1381,6 +1444,14 @@ swap_here(wink_surface *s)
+    WGPUTexture from = back ? gex_wgpu_resource_texture(back) : NULL;
+    if (!from)
+-      return; /* nothing has been drawn to it yet */
++      return WINK_OK; /* nothing has been drawn to it yet */
+ #ifndef __EMSCRIPTEN__
+    maybe_capture(st, back);
+ #endif
+ 
+-   configure_canvas(s);
++   if (!configure_canvas(s))
++      return WINK_ERROR_NO_CANVAS;
     WGPUSurfaceTexture current;
     memset(&current, 0, sizeof(current));
     wgpuSurfaceGetCurrentTexture(s->canvas, &current);
@@ -198,21 +286,109 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
 +      if (current.texture)
 +         wgpuTextureRelease(current.texture);
 +      /* Retain s->configured = true on Timeout: reconfiguring would cancel the pending frame. */
-+      return;
++      return WINK_OK;
 +   }
 +#endif
     if (!current.texture ||
         (current.status != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal &&
          current.status != WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)) {
-@@ -1542,7 +1613,11 @@ wink_swap_buffers(wink_surface *s)
+       if (current.texture)
+          wgpuTextureRelease(current.texture);
+       s->configured = false;
+-      return;
++#ifdef __wasi__
++      return wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
++#else
++      return WINK_OK;
++#endif
+    }
+ 
+    /* The canvas may be a different size from the surface -- the page resized
+@@ -1398,35 +1493,50 @@
+       MIN2(s->height, wgpuTextureGetHeight(current.texture)),
+       1,
+    };
+-   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(wink.device, NULL);
+-   if (encoder) {
+-      WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+-      src.texture = from;
+-      WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+-      dst.texture = current.texture;
+-      wgpuCommandEncoderCopyTextureToTexture(encoder, &src, &dst, &extent);
+-      WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+-      if (commands) {
+-         WGPUQueue queue = wgpuDeviceGetQueue(wink.device);
+-         wgpuQueueSubmit(queue, 1, &commands);
+-         wgpuQueueRelease(queue);
+-         wgpuCommandBufferRelease(commands);
++   if (extent.width > 0 && extent.height > 0) {
++      WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(wink.device, NULL);
++      if (encoder) {
++         WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
++         src.texture = from;
++         WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
++         dst.texture = current.texture;
++         wgpuCommandEncoderCopyTextureToTexture(encoder, &src, &dst, &extent);
++         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
++         if (commands) {
++            WGPUQueue queue = wgpuDeviceGetQueue(wink.device);
++            wgpuQueueSubmit(queue, 1, &commands);
++            wgpuQueueRelease(queue);
++            wgpuCommandBufferRelease(commands);
++         }
++         wgpuCommandEncoderRelease(encoder);
+       }
+-      wgpuCommandEncoderRelease(encoder);
+    }
+    /* No wgpuSurfacePresent in a browser: the frame is presented when this
+     * thread next yields to its event loop. Natively it is presented here,
+     * FIFO, which is also the pacing. */
+-#ifndef __EMSCRIPTEN__
++   int present_status = WINK_OK;
++#ifdef __wasi__
++   if (wgpuSurfacePresent(s->canvas) != WGPUStatus_Success) {
++      s->configured = false;
++      present_status = wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
++   }
++#elif !defined(__EMSCRIPTEN__)
+    wgpuSurfacePresent(s->canvas);
+ #endif
+    wgpuTextureRelease(current.texture);
++   return present_status;
+ }
+ 
++struct swap_rpc {
++   wink_surface *s;
++   int status;
++};
++
+ static void
+ swap_rpc(void *p)
+ {
+-   swap_here(p);
++   struct swap_rpc *rpc = p;
++   rpc->status = swap_here(rpc->s);
+ }
+ 
+ #if MESA_GLTHREAD_REMOTE
+@@ -1538,12 +1648,17 @@
+       return WINK_OK;
+    }
+ #endif
+-   wink_rpc(swap_rpc, s);
++   struct swap_rpc rpc = { s, WINK_OK };
++   wink_rpc(swap_rpc, &rpc);
     /* Remote without a current context: nothing to pace, and this thread
      * need not be one that can suspend. */
-    if (!wink.remote && s->swap_interval != WINK_SWAP_UNPACED)
+-   if (!wink.remote && s->swap_interval != WINK_SWAP_UNPACED)
++   if (rpc.status == WINK_OK && !wink.remote && s->swap_interval != WINK_SWAP_UNPACED)
 +#ifdef __wasi__
 +      wink_waffle_yield_frames(s->swap_interval);
 +#else
        wink_js_yield_frame(s->swap_interval);
+-   return WINK_OK;
 +#endif
-    return WINK_OK;
++   return rpc.status;
  }
  
+ /* ---------------------------------------------------------------------- */

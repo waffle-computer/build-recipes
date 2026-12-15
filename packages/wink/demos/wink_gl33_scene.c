@@ -24,6 +24,7 @@ enum {
     SCENE_OBJ1_ID = 101u,
     SCENE_OBJ2_ID = 202u,
     SCENE_BG_ID = 0u,
+    SCENE_UNSET_ID = 0xFFFFFFFFu,
     SCENE_CUBE_VERTS = 36u
 };
 
@@ -544,9 +545,9 @@ int main(void) {
     gl.Uniform1ui(gl.GetUniformLocation(pick_prog, "u_object_id"), SCENE_OBJ2_ID);
     gl.DrawArrays(GL_TRIANGLES, 0, SCENE_CUBE_VERTS);
 
-    uint32_t picked_left = 0xFFFFFFFFu;
-    uint32_t picked_right = 0xFFFFFFFFu;
-    uint32_t picked_bg = 0xFFFFFFFFu;
+    uint32_t picked_left = SCENE_UNSET_ID;
+    uint32_t picked_right = SCENE_UNSET_ID;
+    uint32_t picked_bg = SCENE_UNSET_ID;
     gl.ReadPixels(SCENE_WIDTH / 4, SCENE_HEIGHT / 2, 1, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &picked_left);
     gl.ReadPixels((SCENE_WIDTH * 3) / 4, SCENE_HEIGHT / 2, 1, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &picked_right);
     gl.ReadPixels(4, 4, 1, 1, GL_RED_INTEGER, GL_UNSIGNED_INT, &picked_bg);
