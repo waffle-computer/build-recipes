@@ -1,0 +1,47 @@
+Upstream base: https://dawn.googlesource.com/dawn @ cdda346c7ce9483630118c275e20ee128b736afb
+Provenance: Adapted from MercuryWorkshop/mesa-wink wink/patches/dawn-tint-emscripten.patch
+  (originally r58Playz/MobileGL feat/wasm-webgpu-backend tools/tint/dawn-tint-emscripten.patch).
+License: BSD-3-Clause (Dawn) / MIT (mesa-wink).
+Purpose: Allow building Dawn Tint's SPIR-V reader and WGSL reader/writer for WASI and Emscripten
+  targets without enabling emdawnwebgpu or requiring host Threads on single-threaded WASI.
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -464,7 +464,7 @@ add_subdirectory(src/tint)
+ 
+ set(BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS_SAVED})
+ 
+-if (DAWN_ENABLE_D3D11 OR DAWN_ENABLE_D3D12 OR DAWN_ENABLE_METAL OR DAWN_ENABLE_NULL OR DAWN_ENABLE_DESKTOP_GL OR DAWN_ENABLE_OPENGLES OR DAWN_ENABLE_VULKAN OR EMSCRIPTEN)
++if (DAWN_ENABLE_D3D11 OR DAWN_ENABLE_D3D12 OR DAWN_ENABLE_METAL OR DAWN_ENABLE_NULL OR DAWN_ENABLE_DESKTOP_GL OR DAWN_ENABLE_OPENGLES OR DAWN_ENABLE_VULKAN)
+     add_subdirectory(generator)
+     # Note that we must add Emscripten directory first to ensure the correct
+     # headers will be exported upwards.
+--- a/third_party/CMakeLists.txt
++++ b/third_party/CMakeLists.txt
+@@ -113,7 +113,10 @@ endif()
+ ################################################################################
+ # End of Emscripten enabled third party directories
+ ################################################################################
+-if (EMSCRIPTEN)
++# Waffle/Wink: Dawn skips these third-party deps under Wasm because its normal
++# Emscripten build only produces emdawnwebgpu. Building Tint's SPIR-V reader for
++# Wasm (Emscripten or WASI) requires SPIRV-Tools and SPIRV-Headers.
++if ((EMSCRIPTEN OR CMAKE_SYSTEM_NAME STREQUAL "WASI") AND NOT TINT_BUILD_SPV_READER AND NOT TINT_BUILD_SPV_WRITER)
+     return()
+ endif()
+ 
+--- a/src/tint/CMakeLists.txt
++++ b/src/tint/CMakeLists.txt
+@@ -574,8 +574,10 @@ function(tint_target_add_external_dependencies TARGET KIND)
+         "${spirv-tools_BINARY_DIR}"
+       )
+     elseif(${DEPENDENCY} STREQUAL "thread")
+-      find_package(Threads REQUIRED)
+-      target_link_libraries(${TARGET} PRIVATE Threads::Threads)
++      if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
++        find_package(Threads REQUIRED)
++        target_link_libraries(${TARGET} PRIVATE Threads::Threads)
++      endif()
+     elseif(${DEPENDENCY} STREQUAL "winsock")
+       target_link_libraries(${TARGET} PRIVATE ws2_32)
+     elseif(${DEPENDENCY} STREQUAL "src_utils")

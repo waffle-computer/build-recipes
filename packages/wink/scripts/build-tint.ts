@@ -1,0 +1,297 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs"
+import { availableParallelism } from "node:os"
+import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
+import { wasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  applyPatchFile,
+  buildRoot,
+  cloneDirectoryTree,
+  copyMatchingTree,
+  ensureAtomicPinnedSourceCache,
+  ensureCppWasiConfig,
+  fileByteSize,
+  findFilesByPattern,
+  isStampCurrent,
+  packageRoot,
+  resolveNinjaPath,
+  resolveSourceCacheDir,
+  sha256File,
+  sha256String,
+  sourcesLock,
+  tintOutDir,
+  toolchainFile,
+  verifySingleThreadedArchiveHygiene,
+  wasiLibcPinFile,
+  writeStamp,
+  type SourcePinEntry,
+} from "./common.ts"
+
+const TINT_SOURCE_CACHE_PREFIX = "dawn"
+const TINT_HEADER_EXTENSIONS = [".h", ".inc"] as const
+const TINT_WARN_SUPPRESSIONS = "-Wno-c2y-extensions -Wno-deprecated-pragma"
+
+export interface TintUpstreamPins {
+  readonly dawn: { readonly repository: string; readonly revision: string }
+  readonly spirvTools: { readonly repository: string; readonly revision: string }
+  readonly spirvHeaders: { readonly repository: string; readonly revision: string }
+  readonly [key: string]: { readonly repository: string; readonly revision: string }
+}
+
+export interface EnsureDawnSourceCacheOptions {
+  readonly cacheDir?: string
+  readonly upstreams?: TintUpstreamPins
+  readonly populate?: (stageDir: string, upstreams: TintUpstreamPins) => void
+}
+
+export interface BuiltTintArtifact {
+  readonly outDir: string
+  readonly libTintPath: string
+  readonly libWinkTintPath: string
+  readonly includeDir: string
+  readonly bytes: number
+  readonly mergedArchives: number
+}
+
+function fetchGitAt(dir: string, repoUrl: string, revision: string): void {
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
+  execFileSync("git", ["-C", dir, "init", "-q"], { stdio: "inherit" })
+  execFileSync("git", ["-C", dir, "fetch", "-q", "--depth", "1", repoUrl, revision], {
+    stdio: "inherit",
+  })
+  execFileSync("git", ["-C", dir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
+}
+
+export function getTintSourcePins(
+  upstreams: TintUpstreamPins = sourcesLock.upstreams,
+): readonly SourcePinEntry[] {
+  const pins: SourcePinEntry[] = []
+  for (const [name, entry] of Object.entries(upstreams)) {
+    if (name === "mesaWink") continue
+    pins.push({ name, repository: entry.repository, revision: entry.revision })
+  }
+  return pins
+}
+
+function populateDawnSourceDir(stageDir: string, upstreams: TintUpstreamPins): void {
+  const dawnPin = upstreams.dawn
+  const spvToolsPin = upstreams.spirvTools
+  const spvHeadersPin = upstreams.spirvHeaders
+  fetchGitAt(stageDir, dawnPin.repository, dawnPin.revision)
+  execFileSync(
+    "python3",
+    [join(stageDir, "tools/fetch_dawn_dependencies.py"), "-d", stageDir, "-s"],
+    { stdio: "inherit" },
+  )
+  fetchGitAt(
+    join(stageDir, "third_party/spirv-tools/src"),
+    spvToolsPin.repository,
+    spvToolsPin.revision,
+  )
+  fetchGitAt(
+    join(stageDir, "third_party/spirv-headers/src"),
+    spvHeadersPin.repository,
+    spvHeadersPin.revision,
+  )
+}
+
+export function ensureDawnSourceCache(options: EnsureDawnSourceCacheOptions = {}): string {
+  const upstreams = options.upstreams ?? sourcesLock.upstreams
+  const cacheDir = options.cacheDir ?? resolveSourceCacheDir()
+  const populate = options.populate ?? populateDawnSourceDir
+  return ensureAtomicPinnedSourceCache({
+    cacheDir,
+    prefix: TINT_SOURCE_CACHE_PREFIX,
+    pins: getTintSourcePins(upstreams),
+    populate: (stageDir) => populate(stageDir, upstreams),
+  })
+}
+
+function computeTintBuildKey(sdkPath: string, sysrootPath: string): string {
+  const patchHashes = sourcesLock.upstreams.dawn.patches.map((relPath) =>
+    sha256File(join(packageRoot, relPath)),
+  )
+  return sha256String(
+    JSON.stringify({
+      sourcePins: getTintSourcePins(sourcesLock.upstreams),
+      patches: patchHashes,
+      sdkPath,
+      sysrootPath,
+      toolchainHash: sha256File(toolchainFile),
+      wasiLibcPinHash: sha256File(wasiLibcPinFile),
+      flags: TINT_WARN_SUPPRESSIONS,
+    }),
+  )
+}
+
+function mergeArchivesWithMri(
+  llvmAr: string,
+  archives: readonly string[],
+  outArchive: string,
+): void {
+  assert.ok(archives.length > 0, "No Tint/Abseil/SPIRV-Tools static archives found to merge")
+  mkdirSync(dirname(outArchive), { recursive: true })
+  rmSync(outArchive, { force: true })
+  const lines = [`create ${outArchive}`].concat(
+    archives.map((archivePath) => `addlib ${archivePath}`),
+    ["save", "end", ""],
+  )
+  execFileSync(llvmAr, ["-M"], { input: lines.join("\n"), stdio: ["pipe", "inherit", "inherit"] })
+  execFileSync(llvmAr, ["t", outArchive], { stdio: "ignore" })
+}
+
+export function buildTint(): BuiltTintArtifact {
+  const { cfg, env } = ensureCppWasiConfig(wasiTarget)
+  const ninjaPath = resolveNinjaPath()
+  const buildKey = computeTintBuildKey(cfg.sdk, cfg.sysroot)
+  const libTintPath = join(tintOutDir, "libtint.a")
+  const libWinkTintPath = join(tintOutDir, "libwink_tint.a")
+  const includeDir = join(tintOutDir, "include")
+
+  if (
+    isStampCurrent(tintOutDir, buildKey) &&
+    existsSync(libTintPath) &&
+    existsSync(libWinkTintPath) &&
+    existsSync(join(includeDir, "src/tint"))
+  ) {
+    return {
+      outDir: tintOutDir,
+      libTintPath,
+      libWinkTintPath,
+      includeDir,
+      bytes: fileByteSize(libWinkTintPath),
+      mergedArchives: 0,
+    }
+  }
+
+  const cachedDawn = ensureDawnSourceCache()
+  const patchedDawnDir = join(buildRoot, "src/dawn")
+  cloneDirectoryTree(cachedDawn, patchedDawnDir)
+  for (const relPatch of sourcesLock.upstreams.dawn.patches) {
+    applyPatchFile(patchedDawnDir, join(packageRoot, relPatch))
+  }
+
+  const cmakeBuildDir = join(buildRoot, "cmake-tint")
+  const stageDir = join(buildRoot, "tint.staging")
+  rmSync(cmakeBuildDir, { recursive: true, force: true })
+  rmSync(stageDir, { recursive: true, force: true })
+  mkdirSync(cmakeBuildDir, { recursive: true })
+
+  const cFlags = `${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
+  const cxxFlags = `-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
+  const jobs = String(Math.max(1, availableParallelism()))
+
+  let mergedArchives = 0
+  try {
+    execFileSync(
+      "cmake",
+      [
+        "-S",
+        patchedDawnDir,
+        "-B",
+        cmakeBuildDir,
+        "-G",
+        "Ninja",
+        `-DCMAKE_MAKE_PROGRAM=${ninjaPath}`,
+        `-DCMAKE_TOOLCHAIN_FILE=${toolchainFile}`,
+        `-DWAFFLE_SDK_PATH=${cfg.sdk}`,
+        `-DWAFFLE_SYSROOT=${cfg.sysroot}`,
+        `-DWAFFLE_TARGET=${cfg.target}`,
+        "-DWAFFLE_EXCEPTIONS=OFF",
+        "-DCMAKE_BUILD_TYPE=Release",
+        `-DCMAKE_C_FLAGS=${cFlags}`,
+        `-DCMAKE_CXX_FLAGS=${cxxFlags}`,
+        "-DTINT_BUILD_AS_OTHER_OS=ON",
+        "-DDAWN_ENABLE_VULKAN=OFF",
+        "-DDAWN_ENABLE_D3D11=OFF",
+        "-DDAWN_ENABLE_D3D12=OFF",
+        "-DDAWN_ENABLE_METAL=OFF",
+        "-DDAWN_ENABLE_OPENGLES=OFF",
+        "-DDAWN_ENABLE_DESKTOP_GL=OFF",
+        "-DDAWN_ENABLE_NULL=OFF",
+        "-DDAWN_ENABLE_SWIFTSHADER=OFF",
+        "-DDAWN_BUILD_SAMPLES=OFF",
+        "-DDAWN_BUILD_TESTS=OFF",
+        "-DDAWN_BUILD_BENCHMARKS=OFF",
+        "-DTINT_BUILD_TESTS=OFF",
+        "-DTINT_BUILD_CMD_TOOLS=OFF",
+        "-DTINT_BUILD_SPV_READER=ON",
+        "-DTINT_BUILD_WGSL_WRITER=ON",
+        "-DTINT_BUILD_WGSL_READER=ON",
+        "-DTINT_BUILD_GLSL_WRITER=OFF",
+        "-DTINT_BUILD_GLSL_VALIDATOR=OFF",
+        "-DTINT_BUILD_MSL_WRITER=OFF",
+        "-DTINT_BUILD_HLSL_WRITER=OFF",
+        "-DTINT_BUILD_SPV_WRITER=OFF",
+        "-DDAWN_USE_GLFW=OFF",
+        "-DDAWN_USE_X11=OFF",
+        "-DDAWN_USE_WAYLAND=OFF",
+        "-DDAWN_ENABLE_INSTALL=OFF",
+        "-DTINT_ENABLE_INSTALL=OFF",
+      ],
+      { env, stdio: "inherit" },
+    )
+
+    execFileSync("cmake", ["--build", cmakeBuildDir, "--target", "tint_api", "-j", jobs], {
+      env,
+      stdio: "inherit",
+    })
+
+    const archives = findFilesByPattern(join(cmakeBuildDir, "src/tint"), /^libtint_.*\.a$/).concat(
+      findFilesByPattern(cmakeBuildDir, /^libabsl_.*\.a$/),
+      findFilesByPattern(join(cmakeBuildDir, "third_party/spirv-tools"), /^libSPIRV-Tools.*\.a$/),
+    )
+    mergedArchives = archives.length
+
+    mkdirSync(stageDir, { recursive: true })
+    const llvmAr = join(cfg.sdk, "bin/llvm-ar")
+    const stagedWinkTint = join(stageDir, "libwink_tint.a")
+    mergeArchivesWithMri(llvmAr, archives, stagedWinkTint)
+    verifySingleThreadedArchiveHygiene(cfg.sdk, stagedWinkTint, "libwink_tint.a")
+    /* Mesa's src/wink/compiler/meson.build searches for libtint.a via cpp.find_library('tint'). */
+    execFileSync("cp", ["--reflink=auto", stagedWinkTint, join(stageDir, "libtint.a")])
+
+    const stagedInclude = join(stageDir, "include")
+    const tintHeaders = copyMatchingTree(
+      patchedDawnDir,
+      "src",
+      stagedInclude,
+      TINT_HEADER_EXTENSIONS,
+    )
+    const abslHeaders = copyMatchingTree(
+      join(patchedDawnDir, "third_party/abseil-cpp"),
+      "absl",
+      stagedInclude,
+      TINT_HEADER_EXTENSIONS,
+    )
+    assert.ok(tintHeaders > 0 && abslHeaders > 0, "Failed to stage Tint/Abseil headers")
+
+    rmSync(tintOutDir, { recursive: true, force: true })
+    execFileSync("mv", [stageDir, tintOutDir])
+    writeStamp(tintOutDir, buildKey)
+  } finally {
+    rmSync(cmakeBuildDir, { recursive: true, force: true })
+    rmSync(stageDir, { recursive: true, force: true })
+  }
+
+  return {
+    outDir: tintOutDir,
+    libTintPath,
+    libWinkTintPath,
+    includeDir,
+    bytes: fileByteSize(libWinkTintPath),
+    mergedArchives,
+  }
+}
+
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
+
+if (isEntrypoint) {
+  const result = buildTint()
+  console.log(JSON.stringify({ status: "ok", ...result }, null, 2))
+}

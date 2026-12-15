@@ -1,0 +1,695 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Host unit test harness compiled directly with packages/wink/src/wink_waffle.c
+ * against controllable mock WebGPU / Waffle WebGPU entry points.
+ * Verifies P1 #1 (heap-owned WaitAnyOnly callbacks + live-future cancel),
+ * P1 #2 (checked copy/submit/present + unconfigure on null queue/encoder/cmd + Timeout),
+ * P1 #4 (latched unexpected device loss across shutdown & reinit),
+ * and Review Note #1 (direct surface ID == 0 rejection, 4096 bounds, submitted vs confirmed).
+ */
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <webgpu/webgpu.h>
+#include "waffle_webgpu.h"
+#include "wink_waffle.h"
+
+struct WGPUInstanceImpl { int tag; };
+struct WGPUAdapterImpl { int tag; };
+struct WGPUDeviceImpl { int tag; };
+struct WGPUQueueImpl { int tag; };
+struct WGPUBufferImpl { int tag; };
+struct WGPUTextureImpl { uint32_t width; uint32_t height; };
+struct WGPUSurfaceImpl { int tag; };
+struct WGPUCommandEncoderImpl { int tag; };
+struct WGPUCommandBufferImpl { int tag; };
+
+typedef enum PendingFutureKind {
+    PENDING_NONE = 0,
+    PENDING_ADAPTER = 1,
+    PENDING_DEVICE = 2,
+    PENDING_MAP = 3
+} PendingFutureKind;
+
+typedef struct MockState {
+    uint64_t next_future_id;
+    PendingFutureKind pending_kind;
+    uint64_t pending_future_id;
+    WGPURequestAdapterCallback pending_adapter_cb;
+    WGPURequestDeviceCallback pending_device_cb;
+    WGPUBufferMapCallback pending_map_cb;
+    void *pending_userdata1;
+    void *pending_userdata2;
+
+    bool fail_wait_any;
+    bool return_zero_map_future;
+    bool fail_get_queue;
+    bool fail_create_encoder;
+    bool fail_encoder_finish;
+    bool fail_surface_present;
+    bool surface_present_failed;
+    WaffleWgpuWaylandRevokeReason surface_revoke_reason;
+    WGPUSurfaceGetCurrentTextureStatus next_acquire_status;
+
+    WGPUDeviceLostCallback registered_device_lost_cb;
+    void *registered_device_lost_ud1;
+    void *registered_device_lost_ud2;
+
+    int wink_lost_flag;
+    int create_surface_calls;
+    uint32_t last_direct_surface_id;
+    int configure_calls;
+    int unconfigure_calls;
+    int copy_calls;
+    int submit_calls;
+    int present_calls;
+    int map_callbacks_dispatched;
+    WGPUMapAsyncStatus last_map_status;
+
+    int live_instances;
+    int live_adapters;
+    int live_devices;
+    int live_queues;
+    int live_encoders;
+    int live_cmds;
+    int live_textures;
+    int live_surfaces;
+} MockState;
+
+static MockState g_mock;
+
+static void reset_mock(void) {
+    memset(&g_mock, 0, sizeof(g_mock));
+    g_mock.next_future_id = 1u;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+}
+
+void wink_set_device_lost(void) {
+    g_mock.wink_lost_flag = 1;
+}
+
+int wink_device_lost(void) {
+    return g_mock.wink_lost_flag;
+}
+
+WGPUInstance wgpuCreateInstance(WGPUInstanceDescriptor const *descriptor) {
+    (void)descriptor;
+    g_mock.live_instances += 1;
+    return (WGPUInstance)calloc(1u, sizeof(struct WGPUInstanceImpl));
+}
+
+void wgpuInstanceProcessEvents(WGPUInstance instance) {
+    (void)instance;
+}
+
+void wgpuInstanceRelease(WGPUInstance instance) {
+    if (instance == NULL) return;
+    /* Simulate packages/webgpu-sdk/src/futures.c retiring live WaitAnyOnly futures on drop. */
+    if (g_mock.pending_kind == PENDING_MAP && g_mock.pending_map_cb != NULL) {
+        WGPUBufferMapCallback cb = g_mock.pending_map_cb;
+        void *ud1 = g_mock.pending_userdata1;
+        void *ud2 = g_mock.pending_userdata2;
+        g_mock.pending_kind = PENDING_NONE;
+        g_mock.pending_map_cb = NULL;
+        WGPUStringView msg = { "Instance dropped", 16u };
+        g_mock.map_callbacks_dispatched += 1;
+        g_mock.last_map_status = WGPUMapAsyncStatus_CallbackCancelled;
+        cb(WGPUMapAsyncStatus_CallbackCancelled, msg, ud1, ud2);
+    } else if (g_mock.pending_kind == PENDING_ADAPTER && g_mock.pending_adapter_cb != NULL) {
+        WGPURequestAdapterCallback cb = g_mock.pending_adapter_cb;
+        void *ud1 = g_mock.pending_userdata1;
+        void *ud2 = g_mock.pending_userdata2;
+        g_mock.pending_kind = PENDING_NONE;
+        g_mock.pending_adapter_cb = NULL;
+        g_mock.live_adapters += 1;
+        WGPUAdapter late_adapter = (WGPUAdapter)calloc(1u, sizeof(struct WGPUAdapterImpl));
+        WGPUStringView msg = { "late adapter", 12u };
+        cb(WGPURequestAdapterStatus_Success, late_adapter, msg, ud1, ud2);
+    } else if (g_mock.pending_kind == PENDING_DEVICE && g_mock.pending_device_cb != NULL) {
+        WGPURequestDeviceCallback cb = g_mock.pending_device_cb;
+        void *ud1 = g_mock.pending_userdata1;
+        void *ud2 = g_mock.pending_userdata2;
+        g_mock.pending_kind = PENDING_NONE;
+        g_mock.pending_device_cb = NULL;
+        g_mock.live_devices += 1;
+        WGPUDevice late_device = (WGPUDevice)calloc(1u, sizeof(struct WGPUDeviceImpl));
+        WGPUStringView msg = { "late device", 11u };
+        cb(WGPURequestDeviceStatus_Success, late_device, msg, ud1, ud2);
+    }
+    g_mock.live_instances -= 1;
+    free(instance);
+}
+
+WGPUFuture wgpuInstanceRequestAdapter(
+    WGPUInstance instance,
+    WGPURequestAdapterOptions const *options,
+    WGPURequestAdapterCallbackInfo callbackInfo
+) {
+    (void)instance;
+    (void)options;
+    uint64_t fid = g_mock.next_future_id++;
+    g_mock.pending_kind = PENDING_ADAPTER;
+    g_mock.pending_future_id = fid;
+    g_mock.pending_adapter_cb = callbackInfo.callback;
+    g_mock.pending_userdata1 = callbackInfo.userdata1;
+    g_mock.pending_userdata2 = callbackInfo.userdata2;
+    WGPUFuture out = { fid };
+    return out;
+}
+
+WGPUFuture wgpuAdapterRequestDevice(
+    WGPUAdapter adapter,
+    WGPUDeviceDescriptor const *descriptor,
+    WGPURequestDeviceCallbackInfo callbackInfo
+) {
+    (void)adapter;
+    if (descriptor != NULL) {
+        g_mock.registered_device_lost_cb = descriptor->deviceLostCallbackInfo.callback;
+        g_mock.registered_device_lost_ud1 = descriptor->deviceLostCallbackInfo.userdata1;
+        g_mock.registered_device_lost_ud2 = descriptor->deviceLostCallbackInfo.userdata2;
+    }
+    uint64_t fid = g_mock.next_future_id++;
+    g_mock.pending_kind = PENDING_DEVICE;
+    g_mock.pending_future_id = fid;
+    g_mock.pending_device_cb = callbackInfo.callback;
+    g_mock.pending_userdata1 = callbackInfo.userdata1;
+    g_mock.pending_userdata2 = callbackInfo.userdata2;
+    WGPUFuture out = { fid };
+    return out;
+}
+
+WGPUFuture wgpuBufferMapAsync(
+    WGPUBuffer buffer,
+    WGPUMapMode mode,
+    size_t offset,
+    size_t size,
+    WGPUBufferMapCallbackInfo callbackInfo
+) {
+    (void)buffer;
+    (void)mode;
+    (void)offset;
+    (void)size;
+    if (g_mock.return_zero_map_future) {
+        WGPUFuture zero = { 0u };
+        return zero;
+    }
+    uint64_t fid = g_mock.next_future_id++;
+    g_mock.pending_kind = PENDING_MAP;
+    g_mock.pending_future_id = fid;
+    g_mock.pending_map_cb = callbackInfo.callback;
+    g_mock.pending_userdata1 = callbackInfo.userdata1;
+    g_mock.pending_userdata2 = callbackInfo.userdata2;
+    WGPUFuture out = { fid };
+    return out;
+}
+
+WGPUWaitStatus wgpuInstanceWaitAny(
+    WGPUInstance instance,
+    size_t futureCount,
+    WGPUFutureWaitInfo *futures,
+    uint64_t timeoutNS
+) {
+    (void)instance;
+    (void)timeoutNS;
+    if (g_mock.fail_wait_any) return WGPUWaitStatus_Error;
+    if (futureCount == 0u || futures == NULL) return WGPUWaitStatus_Error;
+    if (futures[0].future.id != g_mock.pending_future_id) return WGPUWaitStatus_Error;
+
+    PendingFutureKind kind = g_mock.pending_kind;
+    void *ud1 = g_mock.pending_userdata1;
+    void *ud2 = g_mock.pending_userdata2;
+    g_mock.pending_kind = PENDING_NONE;
+    futures[0].completed = WGPU_TRUE;
+
+    if (kind == PENDING_ADAPTER && g_mock.pending_adapter_cb != NULL) {
+        WGPURequestAdapterCallback cb = g_mock.pending_adapter_cb;
+        g_mock.pending_adapter_cb = NULL;
+        g_mock.live_adapters += 1;
+        WGPUAdapter adapter = (WGPUAdapter)calloc(1u, sizeof(struct WGPUAdapterImpl));
+        WGPUStringView msg = { NULL, 0u };
+        cb(WGPURequestAdapterStatus_Success, adapter, msg, ud1, ud2);
+        return WGPUWaitStatus_Success;
+    }
+    if (kind == PENDING_DEVICE && g_mock.pending_device_cb != NULL) {
+        WGPURequestDeviceCallback cb = g_mock.pending_device_cb;
+        g_mock.pending_device_cb = NULL;
+        g_mock.live_devices += 1;
+        WGPUDevice dev = (WGPUDevice)calloc(1u, sizeof(struct WGPUDeviceImpl));
+        WGPUStringView msg = { NULL, 0u };
+        cb(WGPURequestDeviceStatus_Success, dev, msg, ud1, ud2);
+        return WGPUWaitStatus_Success;
+    }
+    if (kind == PENDING_MAP && g_mock.pending_map_cb != NULL) {
+        WGPUBufferMapCallback cb = g_mock.pending_map_cb;
+        g_mock.pending_map_cb = NULL;
+        WGPUStringView msg = { "mapped-ok", 9u };
+        g_mock.map_callbacks_dispatched += 1;
+        g_mock.last_map_status = WGPUMapAsyncStatus_Success;
+        cb(WGPUMapAsyncStatus_Success, msg, ud1, ud2);
+        return WGPUWaitStatus_Success;
+    }
+    return WGPUWaitStatus_Error;
+}
+
+void wgpuAdapterGetFeatures(WGPUAdapter adapter, WGPUSupportedFeatures *features) {
+    (void)adapter;
+    features->featureCount = 0u;
+    features->features = NULL;
+}
+
+void wgpuSupportedFeaturesFreeMembers(WGPUSupportedFeatures supportedFeatures) {
+    (void)supportedFeatures;
+}
+
+WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits *limits) {
+    (void)adapter;
+    *limits = (WGPULimits)WGPU_LIMITS_INIT;
+    return WGPUStatus_Success;
+}
+
+void wgpuAdapterRelease(WGPUAdapter adapter) {
+    if (adapter == NULL) return;
+    g_mock.live_adapters -= 1;
+    free(adapter);
+}
+
+void wgpuDeviceRelease(WGPUDevice device) {
+    if (device == NULL) return;
+    g_mock.live_devices -= 1;
+    free(device);
+}
+
+WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescriptor const *descriptor) {
+    (void)instance;
+    g_mock.create_surface_calls += 1;
+    if (descriptor != NULL && descriptor->nextInChain != NULL
+        && (uint32_t)descriptor->nextInChain->sType == WAFFLE_GPU_SURFACE_SOURCE_WAFFLE) {
+        const WGPUSurfaceSourceWaffle *src = (const WGPUSurfaceSourceWaffle *)descriptor->nextInChain;
+        g_mock.last_direct_surface_id = src->surfaceId;
+    }
+    g_mock.live_surfaces += 1;
+    return (WGPUSurface)calloc(1u, sizeof(struct WGPUSurfaceImpl));
+}
+
+void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *config) {
+    (void)surface;
+    (void)config;
+    g_mock.configure_calls += 1;
+}
+
+void wgpuSurfaceUnconfigure(WGPUSurface surface) {
+    (void)surface;
+    g_mock.unconfigure_calls += 1;
+}
+
+void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {
+    (void)surface;
+    *surfaceTexture = (WGPUSurfaceTexture)WGPU_SURFACE_TEXTURE_INIT;
+    surfaceTexture->status = g_mock.next_acquire_status;
+    if (g_mock.next_acquire_status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
+        || g_mock.next_acquire_status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal) {
+        g_mock.live_textures += 1;
+        struct WGPUTextureImpl *tex = (struct WGPUTextureImpl *)calloc(1u, sizeof(*tex));
+        tex->width = 256u;
+        tex->height = 256u;
+        surfaceTexture->texture = tex;
+    }
+}
+
+WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
+    (void)surface;
+    g_mock.present_calls += 1;
+    return g_mock.fail_surface_present ? WGPUStatus_Error : WGPUStatus_Success;
+}
+
+uint32_t wgpuTextureGetWidth(WGPUTexture texture) {
+    return (texture != NULL) ? texture->width : 0u;
+}
+
+uint32_t wgpuTextureGetHeight(WGPUTexture texture) {
+    return (texture != NULL) ? texture->height : 0u;
+}
+
+void wgpuTextureRelease(WGPUTexture texture) {
+    if (texture == NULL) return;
+    g_mock.live_textures -= 1;
+    free(texture);
+}
+
+WGPUQueue wgpuDeviceGetQueue(WGPUDevice device) {
+    (void)device;
+    if (g_mock.fail_get_queue) return NULL;
+    g_mock.live_queues += 1;
+    return (WGPUQueue)calloc(1u, sizeof(struct WGPUQueueImpl));
+}
+
+void wgpuQueueSubmit(WGPUQueue queue, size_t commandCount, WGPUCommandBuffer const *commands) {
+    assert(queue != NULL);
+    assert(commandCount == 1u && commands != NULL && commands[0] != NULL);
+    g_mock.submit_calls += 1;
+}
+
+void wgpuQueueRelease(WGPUQueue queue) {
+    if (queue == NULL) return;
+    g_mock.live_queues -= 1;
+    free(queue);
+}
+
+WGPUCommandEncoder wgpuDeviceCreateCommandEncoder(
+    WGPUDevice device,
+    WGPUCommandEncoderDescriptor const *descriptor
+) {
+    (void)device;
+    (void)descriptor;
+    if (g_mock.fail_create_encoder) return NULL;
+    g_mock.live_encoders += 1;
+    return (WGPUCommandEncoder)calloc(1u, sizeof(struct WGPUCommandEncoderImpl));
+}
+
+void wgpuCommandEncoderCopyTextureToTexture(
+    WGPUCommandEncoder commandEncoder,
+    WGPUTexelCopyTextureInfo const *source,
+    WGPUTexelCopyTextureInfo const *destination,
+    WGPUExtent3D const *copySize
+) {
+    assert(commandEncoder != NULL && source != NULL && destination != NULL && copySize != NULL);
+    g_mock.copy_calls += 1;
+}
+
+WGPUCommandBuffer wgpuCommandEncoderFinish(
+    WGPUCommandEncoder commandEncoder,
+    WGPUCommandBufferDescriptor const *descriptor
+) {
+    assert(commandEncoder != NULL);
+    (void)descriptor;
+    if (g_mock.fail_encoder_finish) return NULL;
+    g_mock.live_cmds += 1;
+    return (WGPUCommandBuffer)calloc(1u, sizeof(struct WGPUCommandBufferImpl));
+}
+
+void wgpuCommandEncoderRelease(WGPUCommandEncoder commandEncoder) {
+    if (commandEncoder == NULL) return;
+    g_mock.live_encoders -= 1;
+    free(commandEncoder);
+}
+
+void wgpuCommandBufferRelease(WGPUCommandBuffer commandBuffer) {
+    if (commandBuffer == NULL) return;
+    g_mock.live_cmds -= 1;
+    free(commandBuffer);
+}
+
+WGPUBool waffle_wgpu_surface_is_present_failed(WGPUSurface surface) {
+    (void)surface;
+    return g_mock.surface_present_failed ? WGPU_TRUE : WGPU_FALSE;
+}
+
+WaffleWgpuWaylandRevokeReason waffle_wgpu_surface_wayland_revoke_reason(WGPUSurface surface) {
+    (void)surface;
+    return g_mock.surface_revoke_reason;
+}
+
+static __attribute__((noinline)) void clobber_stack(void) {
+    volatile unsigned char poison[32768];
+    memset((void *)poison, 0xCC, sizeof(poison));
+}
+
+static void invoke_map_in_nested_frame(
+    struct WGPUBufferImpl *buf,
+    bool expected_ok,
+    uint32_t expected_status
+) {
+    uint32_t status = 999u;
+    char msg[64];
+    bool ok = wink_waffle_map_buffer_read(buf, 0u, 16u, &status, msg, sizeof(msg));
+    assert(ok == expected_ok);
+    assert(status == expected_status);
+}
+
+static void test_map_wait_heap_storage(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+
+    struct WGPUBufferImpl buf = { 1 };
+    /* 1. Normal readback completes and releases heap wait block. */
+    invoke_map_in_nested_frame(&buf, true, (uint32_t)WGPUMapAsyncStatus_Success);
+    assert(wink_waffle_live_map_waits() == 0u);
+    assert(g_mock.map_callbacks_dispatched == 1);
+
+    /* 2. Zero future with no synchronous callback frees heap wait immediately. */
+    g_mock.return_zero_map_future = true;
+    invoke_map_in_nested_frame(&buf, false, (uint32_t)WGPUMapAsyncStatus_Error);
+    assert(wink_waffle_live_map_waits() == 0u);
+    g_mock.return_zero_map_future = false;
+
+    /* 3. Failed wait while future stays live -> stack frame exits & gets clobbered ->
+     * instance release cancels future into valid heap storage (zero stack UAF, zero leak). */
+    g_mock.fail_wait_any = true;
+    invoke_map_in_nested_frame(&buf, false, (uint32_t)WGPUMapAsyncStatus_Error);
+    assert(wink_waffle_live_map_waits() == 1u);
+    assert(g_mock.map_callbacks_dispatched == 1);
+
+    clobber_stack();
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+
+    assert(g_mock.map_callbacks_dispatched == 2);
+    assert(g_mock.last_map_status == WGPUMapAsyncStatus_CallbackCancelled);
+    assert(wink_waffle_live_map_waits() == 0u);
+    assert(g_mock.live_instances == 0);
+    assert(g_mock.live_adapters == 0);
+    assert(g_mock.live_devices == 0);
+}
+
+static void test_acquire_failed_wait_live_future_cancel(void) {
+    /* Adapter request wait fails while future stays live; late adapter released on instance drop. */
+    reset_mock();
+    g_mock.fail_wait_any = true;
+    assert(wink_waffle_acquire_device() == NULL);
+    clobber_stack();
+    wink_waffle_shutdown_instance();
+    assert(g_mock.live_adapters == 0);
+    assert(g_mock.live_instances == 0);
+}
+
+static void test_swap_checked_copy_submit_and_timeout(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    struct WGPUDeviceImpl dev = { 1 };
+    struct WGPUSurfaceImpl surf = { 2 };
+    struct WGPUTextureImpl from = { 256u, 256u };
+
+    /* 1. Null queue: never presents, calls unconfigure, clears configured/confirmed, no leaks. */
+    bool configured = false;
+    bool confirmed = false;
+    g_mock.fail_get_queue = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(g_mock.present_calls == 0);
+    assert(g_mock.unconfigure_calls == 1);
+    assert(!configured && !confirmed);
+    assert(g_mock.live_textures == 0 && g_mock.live_queues == 0);
+
+    /* 2. Null encoder: releases queue & texture, calls unconfigure, never presents. */
+    g_mock.fail_get_queue = false;
+    g_mock.fail_create_encoder = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(g_mock.present_calls == 0);
+    assert(g_mock.unconfigure_calls == 2);
+    assert(!configured && !confirmed);
+    assert(g_mock.live_textures == 0 && g_mock.live_queues == 0 && g_mock.live_encoders == 0);
+
+    /* 3. Null cmd: releases encoder, queue & texture, calls unconfigure, never presents. */
+    g_mock.fail_create_encoder = false;
+    g_mock.fail_encoder_finish = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(g_mock.present_calls == 0);
+    assert(g_mock.unconfigure_calls == 3);
+    assert(!configured && !confirmed);
+    assert(
+        g_mock.live_textures == 0 && g_mock.live_queues == 0
+        && g_mock.live_encoders == 0 && g_mock.live_cmds == 0
+    );
+
+    /* 4. Subsequent healthy swap re-configures and succeeds cleanly. */
+    int prev_configures = g_mock.configure_calls;
+    g_mock.fail_encoder_finish = false;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_OK
+    );
+    assert(g_mock.configure_calls == prev_configures + 1);
+    assert(g_mock.submit_calls == 1);
+    assert(g_mock.present_calls == 1);
+    assert(configured && confirmed);
+    assert(
+        g_mock.live_textures == 0 && g_mock.live_queues == 0
+        && g_mock.live_encoders == 0 && g_mock.live_cmds == 0
+    );
+
+    /* 5. Timeout retains configured=true and skips present/unconfigure. */
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_TIMEOUT
+    );
+    assert(configured);
+    assert(g_mock.present_calls == 1);
+    assert(g_mock.unconfigure_calls == 3);
+}
+
+static void test_direct_surface_and_configure_bounds(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+
+    /* Reject missing descriptor and direct surface_id == 0 locally before creating surface. */
+    assert(wink_waffle_create_surface(NULL) == NULL);
+    WinkWaffleSurfaceDesc zero_desc = { WINK_WAFFLE_SURFACE_DIRECT, NULL, NULL, 0u };
+    assert(wink_waffle_create_surface(&zero_desc) == NULL);
+    assert(wink_waffle_create_direct_surface(0u) == NULL);
+    assert(g_mock.create_surface_calls == 0);
+
+    WinkWaffleSurfaceDesc ok_desc = { WINK_WAFFLE_SURFACE_DIRECT, NULL, NULL, 1u };
+    void *surf = wink_waffle_create_surface(&ok_desc);
+    assert(surf != NULL);
+    assert(g_mock.create_surface_calls == 1);
+    assert(g_mock.last_direct_surface_id == 1u);
+
+    /* Reject 0 and > WINK_WAFFLE_MAX_SURFACE_DIM (4096) before wgpuSurfaceConfigure. */
+    struct WGPUDeviceImpl dev = { 1 };
+    bool configured = false;
+    bool confirmed = false;
+    assert(!wink_waffle_configure_surface(&dev, surf, 0u, 256u, true, &configured, &confirmed));
+    assert(!wink_waffle_configure_surface(&dev, surf, 256u, 0u, true, &configured, &confirmed));
+    assert(
+        !wink_waffle_configure_surface(
+            &dev, surf, WINK_WAFFLE_MAX_SURFACE_DIM + 1u, 256u, true, &configured, &confirmed
+        )
+    );
+    assert(
+        !wink_waffle_configure_surface(
+            &dev, surf, 256u, WINK_WAFFLE_MAX_SURFACE_DIM + 1u, true, &configured, &confirmed
+        )
+    );
+    assert(g_mock.configure_calls == 0);
+    assert(!configured && !confirmed);
+
+    /* Failure on unhealthy surface clears configured so same-size retry works once recovered. */
+    g_mock.surface_present_failed = true;
+    assert(!wink_waffle_configure_surface(&dev, surf, 320u, 240u, true, &configured, &confirmed));
+    assert(!configured && !confirmed);
+    g_mock.surface_present_failed = false;
+
+    /* Same-size 320x240 retry succeeds after recovery (configured=true, confirmed=false). */
+    assert(wink_waffle_configure_surface(&dev, surf, 320u, 240u, true, &configured, &confirmed));
+    assert(g_mock.configure_calls == 1);
+    assert(configured && !confirmed);
+
+    /* Valid 4096x4096 marks submitted (configured=true) but NOT confirmed (confirmed=false). */
+    configured = false;
+    assert(
+        wink_waffle_configure_surface(
+            &dev, surf, WINK_WAFFLE_MAX_SURFACE_DIM, WINK_WAFFLE_MAX_SURFACE_DIM, true, &configured, &confirmed
+        )
+    );
+    assert(g_mock.configure_calls == 2);
+    assert(configured && !confirmed);
+
+    free(surf);
+    g_mock.live_surfaces -= 1;
+    wink_waffle_shutdown_instance();
+}
+
+static void test_device_loss_latch_survives_shutdown_and_reinit(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+
+    /* 1. Expected Destroyed during shutdown is NOT latched. */
+    WGPUDevice dev1 = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev1 != NULL && g_mock.registered_device_lost_cb != NULL);
+    wink_waffle_begin_shutdown();
+    WGPUStringView msg = { "expected teardown", 17u };
+    g_mock.registered_device_lost_cb(
+        &dev1, WGPUDeviceLostReason_Destroyed, msg,
+        g_mock.registered_device_lost_ud1, g_mock.registered_device_lost_ud2
+    );
+    wgpuDeviceRelease(dev1);
+    wink_waffle_release_device();
+    assert(wink_waffle_unexpected_device_lost() == 0);
+    assert(g_mock.wink_lost_flag == 0);
+
+    /* 2. Unexpected loss before shutdown latches and survives wink_shutdown() + reinit. */
+    WGPUDevice dev2 = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev2 != NULL);
+    WGPUStringView err_msg = { "gpu reset", 9u };
+    g_mock.registered_device_lost_cb(
+        &dev2, WGPUDeviceLostReason_Unknown, err_msg,
+        g_mock.registered_device_lost_ud1, g_mock.registered_device_lost_ud2
+    );
+    assert(g_mock.wink_lost_flag == 1);
+    assert(wink_waffle_unexpected_device_lost() == 1);
+
+    /* Simulate wink_shutdown() releasing device and zeroing wink.lost. */
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev2);
+    wink_waffle_release_device();
+    g_mock.wink_lost_flag = 0;
+    assert(wink_waffle_unexpected_device_lost() == 1);
+
+    /* Re-init on replacement dev3 must configure & present cleanly while diagnostic latch stays 1. */
+    WGPUDevice dev3 = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev3 != NULL);
+    assert(wink_device_lost() == 0);
+    assert(wink_waffle_unexpected_device_lost() == 1);
+
+    WinkWaffleSurfaceDesc d3 = { WINK_WAFFLE_SURFACE_DIRECT, NULL, NULL, 9u };
+    void *surf3 = wink_waffle_create_surface(&d3);
+    assert(surf3 != NULL);
+    struct WGPUTextureImpl from3 = { 128u, 128u };
+    bool configured3 = false;
+    bool confirmed3 = false;
+    WinkWaffleSwapResult sw3 = wink_waffle_swap_surface(
+        dev3, surf3, &from3, 128u, 128u, true, &configured3, &confirmed3
+    );
+    assert(sw3 == WINK_WAFFLE_SWAP_OK);
+    assert(configured3 && confirmed3);
+    assert(g_mock.present_calls == 1);
+    assert(wink_waffle_unexpected_device_lost() == 1);
+    free(surf3);
+    g_mock.live_surfaces -= 1;
+
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev3);
+    wink_waffle_release_device();
+    assert(wink_waffle_unexpected_device_lost() == 1);
+
+    wink_waffle_reset_device_lost();
+    assert(wink_waffle_unexpected_device_lost() == 0);
+    wink_waffle_shutdown_instance();
+}
+
+int main(void) {
+    test_map_wait_heap_storage();
+    test_acquire_failed_wait_live_future_cancel();
+    test_swap_checked_copy_submit_and_timeout();
+    test_direct_surface_and_configure_bounds();
+    test_device_loss_latch_survives_shutdown_and_reinit();
+    printf("WINK_BACKEND_UNIT_OK\n");
+    return 0;
+}

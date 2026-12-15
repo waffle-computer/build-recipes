@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "upstreams": {
+    "mesaWink": {
+      "repository": "https://github.com/MercuryWorkshop/mesa-wink.git",
+      "branch": "wink",
+      "revision": "83a665eef4d10496044cdcc35fa69aa0b375e56e",
+      "license": "MIT",
+      "patches": [
+        "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",
+        "patches/mesa-wink/0002-gex-wgpu-wasi-browser-and-waitany.patch",
+        "patches/mesa-wink/0003-wink-waffle-surface-swap-and-resize.patch",
+        "patches/mesa-wink/0004-gex-wgpu-tint-deterministic-id.patch"
+      ]
+    },
+    "dawn": {
+      "repository": "https://dawn.googlesource.com/dawn",
+      "revision": "cdda346c7ce9483630118c275e20ee128b736afb",
+      "license": "BSD-3-Clause",
+      "patches": [
+        "patches/tint/0001-dawn-tint-wasi.patch",
+        "patches/tint/0002-tint-spirv-reader-texel-formats.patch",
+        "patches/tint/0003-tint-spirv-reader-skip-validation.patch"
+      ]
+    },
+    "spirvTools": {
+      "repository": "https://github.com/KhronosGroup/SPIRV-Tools",
+      "revision": "33e02568181e3312f49a3cf33df470bf96ef293a",
+      "license": "Apache-2.0"
+    },
+    "spirvHeaders": {
+      "repository": "https://github.com/KhronosGroup/SPIRV-Headers",
+      "revision": "2a611a970fdbc41ac2e3e328802aed9985352dca",
+      "license": "MIT"
+    }
+  }
+}

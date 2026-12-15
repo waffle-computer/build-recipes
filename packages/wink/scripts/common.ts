@@ -1,0 +1,461 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+import {
+  runtimeBuildInputs,
+  wasiBuildConfiguration,
+  wasiSysrootCommand,
+  wasiTarget,
+  type WasiTarget,
+} from "@waffle-os/runtime/tooling"
+import lockManifest from "../sources.lock.json" with { type: "json" }
+
+export const packageRoot = resolve(import.meta.dirname, "..")
+export const repoRoot = resolve(packageRoot, "../..")
+export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
+export const buildRoot = join(packageRoot, ".build")
+export const tintOutDir = join(buildRoot, "tint")
+export const winkOutDir = join(buildRoot, "wink")
+export const demosOutDir = join(buildRoot, "demos")
+export const toolchainFile = join(runtimePackageRoot, "cmake/waffle-toolchain.cmake")
+export const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
+export const sourcesLock = lockManifest
+
+const SHARED_WINK_CACHE = "/work/cache/wink-sources"
+const MISE_NINJA_SPEC = "ninja@1.13.2"
+const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
+const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
+const STAMP_FILE = ".waffle-stamp"
+export const SOURCE_PIN_MANIFEST_FILE = ".waffle-source-pins.json"
+const SOURCE_PIN_SCHEMA_VERSION = 1
+const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
+const OBJDUMP_MAX_BUFFER_BYTES = 512 * 1024 * 1024
+const FORBIDDEN_EMSCRIPTEN_SYMBOLS = /\b(?:wink_js_|gex_wgpu_jspi_|emscripten_)\w*/
+const ATOMIC_INSTRUCTION_PATTERN = /\b(?:memory\.atomic|i32\.atomic|i64\.atomic|atomic\.fence)\b/
+
+export function resolveSourceCacheDir(): string {
+  const override = process.env.WAFFLE_WINK_SOURCE_CACHE
+  if (override && override.length > 0) return resolve(override)
+  if (existsSync("/work/cache")) return SHARED_WINK_CACHE
+  return join(repoRoot, ".waffle-cache/wink-sources")
+}
+
+function isExecutableNinja(candidate: string): boolean {
+  if (!candidate || !existsSync(candidate)) return false
+  return spawnSync(candidate, ["--version"], { stdio: "ignore" }).status === 0
+}
+
+export function resolveNinjaPath(): string {
+  const override = process.env.NINJA
+  if (override && isExecutableNinja(override)) return override
+  const direct = spawnSync("which", ["ninja"], { encoding: "utf8" })
+  if (direct.status === 0) {
+    const candidate = direct.stdout.trim()
+    if (isExecutableNinja(candidate)) return candidate
+  }
+  const viaMise = spawnSync("mise", ["x", MISE_NINJA_SPEC, "--", "which", "ninja"], {
+    encoding: "utf8",
+  })
+  if (viaMise.status === 0) {
+    const candidate = viaMise.stdout.trim()
+    if (isExecutableNinja(candidate)) return candidate
+  }
+  throw new Error(
+    `Unable to locate working ninja on PATH or via 'mise x ${MISE_NINJA_SPEC} -- which ninja'`,
+  )
+}
+
+export function resolvePinnedWasiEnv(): NodeJS.ProcessEnv {
+  if (process.env.WASI_SDK_PATH && existsSync(process.env.WASI_SDK_PATH)) {
+    return process.env
+  }
+  const libcPin = JSON.parse(readFileSync(wasiLibcPinFile, "utf8")) as {
+    readonly wasiSdkVersion?: string
+  }
+  const version = libcPin.wasiSdkVersion
+  if (!version) return process.env
+  const candidate = `${WASI_SDK_CACHE_PREFIX}${version}${WASI_SDK_CACHE_SUFFIX}`
+  if (!existsSync(join(candidate, "bin/clang"))) return process.env
+  return { ...process.env, WASI_SDK_PATH: candidate }
+}
+
+export function ensureCppWasiConfig(target: WasiTarget = wasiTarget) {
+  const env = resolvePinnedWasiEnv()
+  const recipe = { root: repoRoot, waffle: runtimePackageRoot, target, cpp: true, env }
+  const [program, args] = wasiSysrootCommand(recipe)
+  execFileSync(program, args, { cwd: repoRoot, env, stdio: "inherit" })
+  return {
+    env,
+    cfg: wasiBuildConfiguration(recipe, { profile: true, sockets: true }),
+  }
+}
+
+export function sha256String(text: string): string {
+  return createHash("sha256").update(text).digest("hex")
+}
+
+export function sha256File(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex")
+}
+
+export function isStampCurrent(dir: string, key: string): boolean {
+  const stampPath = join(dir, STAMP_FILE)
+  if (!existsSync(stampPath)) return false
+  return readFileSync(stampPath, "utf8").trim() === key
+}
+
+export function writeStamp(dir: string, key: string): void {
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, STAMP_FILE), `${key}\n`)
+}
+
+export interface SourcePinEntry {
+  readonly name: string
+  readonly repository: string
+  readonly revision: string
+}
+
+export interface SourcePinManifest {
+  readonly schemaVersion: typeof SOURCE_PIN_SCHEMA_VERSION
+  readonly key: string
+  readonly pins: readonly SourcePinEntry[]
+}
+
+export interface PinnedSourceCacheOptions {
+  readonly cacheDir: string
+  readonly prefix: string
+  readonly pins: readonly SourcePinEntry[]
+  readonly populate: (stageDir: string) => void
+  readonly onAfterQuarantine?: () => void
+  readonly onLockContention?: () => void
+}
+
+function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly SourcePinEntry[] {
+  return pins
+    .map((pin) => ({ name: pin.name, repository: pin.repository, revision: pin.revision }))
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+}
+
+export function computeSourcePinKey(pins: readonly SourcePinEntry[]): string {
+  const canonical = canonicalizeSourcePins(pins)
+  return sha256String(JSON.stringify({ schemaVersion: SOURCE_PIN_SCHEMA_VERSION, pins: canonical }))
+}
+
+export function resolvePinnedSourceCache(
+  cacheDir: string,
+  prefix: string,
+  pins: readonly SourcePinEntry[],
+): { readonly key: string; readonly dir: string; readonly pins: readonly SourcePinEntry[] } {
+  const canonical = canonicalizeSourcePins(pins)
+  const key = computeSourcePinKey(canonical)
+  return { key, dir: join(cacheDir, `${prefix}-${key}`), pins: canonical }
+}
+
+function isSourcePinEntry(value: unknown): value is SourcePinEntry {
+  if (typeof value !== "object" || value === null) return false
+  const rec = value as Record<string, unknown>
+  return (
+    typeof rec.name === "string" &&
+    typeof rec.repository === "string" &&
+    typeof rec.revision === "string"
+  )
+}
+
+function parseSourcePinManifest(raw: string): SourcePinManifest | null {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof parsed !== "object" || parsed === null) return null
+  const rec = parsed as Record<string, unknown>
+  if (rec.schemaVersion !== SOURCE_PIN_SCHEMA_VERSION) return null
+  if (typeof rec.key !== "string" || !Array.isArray(rec.pins)) return null
+  if (!rec.pins.every(isSourcePinEntry)) return null
+  return {
+    schemaVersion: SOURCE_PIN_SCHEMA_VERSION,
+    key: rec.key,
+    pins: rec.pins,
+  }
+}
+
+export function isPinnedSourceCacheValid(dir: string, pins: readonly SourcePinEntry[]): boolean {
+  const manifestPath = join(dir, SOURCE_PIN_MANIFEST_FILE)
+  if (!existsSync(manifestPath)) return false
+  const manifest = parseSourcePinManifest(readFileSync(manifestPath, "utf8"))
+  if (!manifest) return false
+  const canonical = canonicalizeSourcePins(pins)
+  const expectedKey = computeSourcePinKey(canonical)
+  if (manifest.key !== expectedKey || manifest.pins.length !== canonical.length) return false
+  for (let i = 0; i < canonical.length; i += 1) {
+    const have = manifest.pins[i]!
+    const want = canonical[i]!
+    if (
+      have.name !== want.name ||
+      have.repository !== want.repository ||
+      have.revision !== want.revision
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+const CACHE_LOCK_MAX_WAIT_MS = 10_000
+const CACHE_LOCK_POLL_MS = 10
+const CACHE_LOCK_WAIT_INDEX = 0
+const CACHE_LOCK_WAIT_EXPECTED = 0
+
+function sleepSync(ms: number): void {
+  Atomics.wait(
+    new Int32Array(new SharedArrayBuffer(4)),
+    CACHE_LOCK_WAIT_INDEX,
+    CACHE_LOCK_WAIT_EXPECTED,
+    ms,
+  )
+}
+
+function isErrnoCode(error: unknown, code: string): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && error.code === code)
+}
+
+function tryAcquireDirLock(lockDir: string): boolean {
+  try {
+    mkdirSync(lockDir)
+    return true
+  } catch (error) {
+    if (!isErrnoCode(error, "EEXIST")) throw error
+    return false
+  }
+}
+
+function acquireDirLock(lockDir: string, onLockContention?: () => void): () => void {
+  const deadline = Date.now() + CACHE_LOCK_MAX_WAIT_MS
+  for (;;) {
+    if (tryAcquireDirLock(lockDir)) {
+      return () => rmSync(lockDir, { recursive: true, force: true })
+    }
+    onLockContention?.()
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for source cache lock ${lockDir}`)
+    }
+    sleepSync(CACHE_LOCK_POLL_MS)
+  }
+}
+
+function publishStagedSourceDir(
+  cacheDir: string,
+  prefix: string,
+  key: string,
+  stageDir: string,
+  targetDir: string,
+  pins: readonly SourcePinEntry[],
+  onAfterQuarantine?: () => void,
+  onLockContention?: () => void,
+): void {
+  /* Serialize all publication renames per key so concurrent publishers never collide or evict. */
+  const lockDir = join(cacheDir, `.${prefix}-${key.slice(0, 12)}.lock`)
+  const releaseLock = acquireDirLock(lockDir, onLockContention)
+  try {
+    if (isPinnedSourceCacheValid(targetDir, pins)) {
+      rmSync(stageDir, { recursive: true, force: true })
+      return
+    }
+    if (existsSync(targetDir)) {
+      const staleDir = mkdtempSync(join(cacheDir, `.${prefix}-stale-`))
+      rmSync(staleDir, { recursive: true, force: true })
+      renameSync(targetDir, staleDir)
+      rmSync(staleDir, { recursive: true, force: true })
+      onAfterQuarantine?.()
+    }
+    renameSync(stageDir, targetDir)
+  } finally {
+    releaseLock()
+  }
+}
+
+export function ensureAtomicPinnedSourceCache(options: PinnedSourceCacheOptions): string {
+  const { key, dir, pins } = resolvePinnedSourceCache(
+    options.cacheDir,
+    options.prefix,
+    options.pins,
+  )
+  if (isPinnedSourceCacheValid(dir, pins)) return dir
+
+  mkdirSync(options.cacheDir, { recursive: true })
+  const stageDir = mkdtempSync(join(options.cacheDir, `.${options.prefix}-${key.slice(0, 12)}-`))
+  try {
+    options.populate(stageDir)
+    const manifest: SourcePinManifest = {
+      schemaVersion: SOURCE_PIN_SCHEMA_VERSION,
+      key,
+      pins,
+    }
+    writeFileSync(
+      join(stageDir, SOURCE_PIN_MANIFEST_FILE),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    )
+    assert.ok(
+      isPinnedSourceCacheValid(stageDir, pins),
+      `Staged source cache manifest validation failed in ${stageDir}`,
+    )
+    publishStagedSourceDir(
+      options.cacheDir,
+      options.prefix,
+      key,
+      stageDir,
+      dir,
+      pins,
+      options.onAfterQuarantine,
+      options.onLockContention,
+    )
+  } catch (error) {
+    rmSync(stageDir, { recursive: true, force: true })
+    throw error
+  }
+  return dir
+}
+
+export function applyPatchFile(targetDir: string, patchPath: string): void {
+  assert.ok(existsSync(patchPath), `Missing patch file: ${patchPath}`)
+  const dryRun = spawnSync("patch", ["-p1", "--forward", "--batch", "--dry-run", "-i", patchPath], {
+    cwd: targetDir,
+    encoding: "utf8",
+  })
+  if (dryRun.status !== 0) {
+    const reverseCheck = spawnSync(
+      "patch",
+      ["-p1", "--reverse", "--batch", "--dry-run", "-i", patchPath],
+      { cwd: targetDir, encoding: "utf8" },
+    )
+    if (reverseCheck.status === 0) return
+    throw new Error(
+      `Failed to apply patch ${patchPath} to ${targetDir}:\n${dryRun.stdout}\n${dryRun.stderr}`,
+    )
+  }
+  execFileSync("patch", ["-p1", "--forward", "--batch", "-i", patchPath], {
+    cwd: targetDir,
+    stdio: "inherit",
+  })
+}
+
+function copyMatchingDirEntries(
+  current: string,
+  srcRoot: string,
+  destRoot: string,
+  extensions: readonly string[],
+  stack: string[],
+): number {
+  let copied = 0
+  for (const entry of readdirSync(current, { withFileTypes: true })) {
+    const fullPath = join(current, entry.name)
+    if (entry.isDirectory()) {
+      stack.push(fullPath)
+      continue
+    }
+    if (!extensions.some((ext) => entry.name.endsWith(ext))) continue
+    const outPath = join(destRoot, relative(srcRoot, fullPath))
+    mkdirSync(dirname(outPath), { recursive: true })
+    copyFileSync(fullPath, outPath)
+    copied += 1
+  }
+  return copied
+}
+
+export function copyMatchingTree(
+  srcRoot: string,
+  subDir: string,
+  destRoot: string,
+  extensions: readonly string[],
+): number {
+  const startDir = join(srcRoot, subDir)
+  assert.ok(existsSync(startDir), `Missing source header dir: ${startDir}`)
+  let copied = 0
+  const stack: string[] = [startDir]
+  while (stack.length > 0) {
+    copied += copyMatchingDirEntries(stack.pop()!, srcRoot, destRoot, extensions, stack)
+  }
+  return copied
+}
+
+function collectPatternMatchesInDir(
+  current: string,
+  pattern: RegExp,
+  stack: string[],
+  matches: string[],
+): void {
+  for (const entry of readdirSync(current, { withFileTypes: true })) {
+    const fullPath = join(current, entry.name)
+    if (entry.isDirectory()) {
+      stack.push(fullPath)
+      continue
+    }
+    if (!pattern.test(entry.name)) continue
+    matches.push(fullPath)
+  }
+}
+
+export function findFilesByPattern(rootDir: string, pattern: RegExp): string[] {
+  if (!existsSync(rootDir)) return []
+  const matches: string[] = []
+  const stack: string[] = [rootDir]
+  while (stack.length > 0) {
+    collectPatternMatchesInDir(stack.pop()!, pattern, stack, matches)
+  }
+  matches.sort()
+  return matches
+}
+
+export function verifySingleThreadedArchiveHygiene(
+  sdkPath: string,
+  archivePath: string,
+  label: string,
+): void {
+  const llvmNm = join(sdkPath, "bin/llvm-nm")
+  const llvmObjdump = join(sdkPath, "bin/llvm-objdump")
+  const undefs = execFileSync(llvmNm, ["-u", archivePath], {
+    encoding: "utf8",
+    maxBuffer: NM_MAX_BUFFER_BYTES,
+  })
+  const forbidden = undefs.match(FORBIDDEN_EMSCRIPTEN_SYMBOLS)
+  assert.equal(
+    forbidden,
+    null,
+    `${label} must not reference Emscripten/JSPI symbols, found: ${forbidden?.[0]}`,
+  )
+  const disasm = execFileSync(llvmObjdump, ["-d", archivePath], {
+    encoding: "utf8",
+    maxBuffer: OBJDUMP_MAX_BUFFER_BYTES,
+  })
+  const atomic = disasm.match(ATOMIC_INSTRUCTION_PATTERN)
+  assert.equal(
+    atomic,
+    null,
+    `Single-threaded ${label} must contain zero atomic instructions, found: ${atomic?.[0]}`,
+  )
+}
+
+export function cloneDirectoryTree(srcDir: string, destDir: string): void {
+  rmSync(destDir, { recursive: true, force: true })
+  mkdirSync(dirname(destDir), { recursive: true })
+  execFileSync("cp", ["-a", "--reflink=auto", srcDir, destDir], { stdio: "inherit" })
+}
+
+export function fileByteSize(path: string): number {
+  return statSync(path).size
+}
