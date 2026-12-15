@@ -214,9 +214,44 @@ export function isPinnedSourceCacheValid(dir: string, pins: readonly SourcePinEn
   return true
 }
 
+const CACHE_LOCK_MAX_WAIT_MS = 10_000
+const CACHE_LOCK_POLL_MS = 10
+const CACHE_LOCK_WAIT_INDEX = 0
+const CACHE_LOCK_WAIT_EXPECTED = 0
+
+function sleepSync(ms: number): void {
+  Atomics.wait(
+    new Int32Array(new SharedArrayBuffer(4)),
+    CACHE_LOCK_WAIT_INDEX,
+    CACHE_LOCK_WAIT_EXPECTED,
+    ms,
+  )
+}
+
+function isErrnoCode(error: unknown, code: string): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && error.code === code)
+}
+
+function acquireDirLock(lockDir: string): () => void {
+  const deadline = Date.now() + CACHE_LOCK_MAX_WAIT_MS
+  for (;;) {
+    try {
+      mkdirSync(lockDir)
+      return () => rmSync(lockDir, { recursive: true, force: true })
+    } catch (error) {
+      if (!isErrnoCode(error, "EEXIST")) throw error
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for source cache lock ${lockDir}`)
+      }
+      sleepSync(CACHE_LOCK_POLL_MS)
+    }
+  }
+}
+
 function publishStagedSourceDir(
   cacheDir: string,
   prefix: string,
+  key: string,
   stageDir: string,
   targetDir: string,
   pins: readonly SourcePinEntry[],
@@ -230,23 +265,24 @@ function publishStagedSourceDir(
       return
     }
   }
-  /* Target exists with an incomplete or mismatched stamp: quarantine and replace atomically. */
-  const staleDir = mkdtempSync(join(cacheDir, `.${prefix}-stale-`))
-  rmSync(staleDir, { recursive: true, force: true })
+
+  /* Serialize stale-entry repair per key so a concurrent valid publisher is never evicted. */
+  const lockDir = join(cacheDir, `.${prefix}-${key.slice(0, 12)}.lock`)
+  const releaseLock = acquireDirLock(lockDir)
   try {
-    renameSync(targetDir, staleDir)
-  } catch {
-    /* Another process may have replaced or removed targetDir concurrently. */
-  }
-  rmSync(staleDir, { recursive: true, force: true })
-  try {
-    renameSync(stageDir, targetDir)
-  } catch (error) {
     if (isPinnedSourceCacheValid(targetDir, pins)) {
       rmSync(stageDir, { recursive: true, force: true })
       return
     }
-    throw error
+    if (existsSync(targetDir)) {
+      const staleDir = mkdtempSync(join(cacheDir, `.${prefix}-stale-`))
+      rmSync(staleDir, { recursive: true, force: true })
+      renameSync(targetDir, staleDir)
+      rmSync(staleDir, { recursive: true, force: true })
+    }
+    renameSync(stageDir, targetDir)
+  } finally {
+    releaseLock()
   }
 }
 
@@ -275,7 +311,7 @@ export function ensureAtomicPinnedSourceCache(options: PinnedSourceCacheOptions)
       isPinnedSourceCacheValid(stageDir, pins),
       `Staged source cache manifest validation failed in ${stageDir}`,
     )
-    publishStagedSourceDir(options.cacheDir, options.prefix, stageDir, dir, pins)
+    publishStagedSourceDir(options.cacheDir, options.prefix, key, stageDir, dir, pins)
   } catch (error) {
     rmSync(stageDir, { recursive: true, force: true })
     throw error

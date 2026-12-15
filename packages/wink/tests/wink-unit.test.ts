@@ -207,6 +207,43 @@ function testMesaAtomicCacheRaceAndPinChange(): void {
   })
 }
 
+function testConcurrentStaleCacheRepairPreservesWinner(): void {
+  withTempDir("wink-stale-race-", (cacheDir) => {
+    const pin = {
+      repository: sourcesLock.upstreams.mesaWink.repository,
+      revision: sourcesLock.upstreams.mesaWink.revision,
+    }
+    const resolved = resolvePinnedSourceCache(cacheDir, "mesa-wink", getMesaSourcePins(pin))
+
+    /* Both publishers start from the same corrupt/unstamped target directory. */
+    mkdirSync(resolved.dir, { recursive: true })
+    writeFileSync(join(resolved.dir, "corrupt.txt"), "incomplete")
+
+    const resultB = ensureMesaSourceCache({
+      cacheDir,
+      pin,
+      populate: (stageB) => {
+        writeFileSync(join(stageB, "from-loser.txt"), "loser")
+        /* Publisher A repairs the corrupt target while Publisher B is still populating. */
+        const resultA = ensureMesaSourceCache({
+          cacheDir,
+          pin,
+          populate: (stageA) => writeFileSync(join(stageA, "from-winner.txt"), "winner"),
+        })
+        assert.equal(resultA, resolved.dir)
+        assert.ok(existsSync(join(resultA, "from-winner.txt")))
+      },
+    })
+
+    /* Publisher B must see A's valid tree under the lock and leave it untouched. */
+    assert.equal(resultB, resolved.dir)
+    assert.ok(existsSync(join(resultB, "from-winner.txt")))
+    assert.equal(existsSync(join(resultB, "from-loser.txt")), false)
+    assert.equal(existsSync(join(resultB, "corrupt.txt")), false)
+    assert.deepEqual(listHiddenEntries(cacheDir), [])
+  })
+}
+
 function testSmokeReportAcceptsValidPasses(): void {
   const stdout = [
     buildSyntheticSmokePass(SMOKE_PASS_LABEL.NATIVE),
@@ -252,6 +289,10 @@ describe("Wink full-pin atomic source cache (P1 #3)", () => {
   test(
     "handles concurrent publication race and Mesa full-pin validation atomically",
     testMesaAtomicCacheRaceAndPinChange,
+  )
+  test(
+    "concurrent stale-cache repair preserves the valid winner without eviction",
+    testConcurrentStaleCacheRepairPreservesWinner,
   )
 })
 

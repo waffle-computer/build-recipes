@@ -10,6 +10,7 @@ import {
   startWinkWaylandCompositor,
   type FrameSize,
   type WinkWaylandCompositor,
+  type WinkWaylandCompositorOptions,
 } from "./wayland-compositor.ts"
 
 export interface WinkE2eOutput {
@@ -22,6 +23,10 @@ export interface WinkE2eOutput {
     readonly exitCode: number
     readonly stdout: string
     readonly stderr: string
+    readonly frame1Size: FrameSize
+    readonly frame2Size: FrameSize
+    readonly frame1LitPixels: number
+    readonly frame2LitPixels: number
   }
   readonly smoke: {
     readonly exitCode: number
@@ -185,6 +190,7 @@ async function withWaylandWindow<T>(
   net: RuntimeNetwork,
   socketName: string,
   run: (ctx: WindowContext) => Promise<T>,
+  compositorOptions?: WinkWaylandCompositorOptions,
 ): Promise<T> {
   const canvas = createWindowCanvas()
   let displaySurface: DisplaySurface | undefined
@@ -197,7 +203,12 @@ async function withWaylandWindow<T>(
     })
     const session = display.createGraphicsSession((client) => resolveClient(client))
     const listener = await listenWaylandSocket(runtime, net, socketName)
-    compositor = startWinkWaylandCompositor(listener, displaySurface, () => clientPromise)
+    compositor = startWinkWaylandCompositor(
+      listener,
+      displaySurface,
+      () => clientPromise,
+      compositorOptions,
+    )
     return await run({ canvas, session, compositor })
   } finally {
     try {
@@ -379,6 +390,58 @@ function runSceneWindow(
   )
 }
 
+function runLifecycleWindow(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  decoder: TextDecoder,
+): Promise<WinkE2eOutput["lifecycle"]> {
+  const FAIL_REBIND_ATTEMPT = 2
+  return withWaylandWindow(
+    runtime,
+    display,
+    net,
+    "wayland-lifecycle",
+    async ({ canvas, session, compositor }) => {
+      const proc = runtime.spawn("/bin/wink-lifecycle-test", ["/bin/wink-lifecycle-test"], {
+        graphics: session,
+        env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: "wayland-lifecycle" },
+      })
+
+      const frame1Size = await waitFrameOrExit(
+        "wink-lifecycle-test frame 1",
+        compositor.waitForFrame(1),
+        proc.result,
+        decoder,
+      )
+      const frame1Pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
+      compositor.sendPing()
+
+      const frame2Size = await waitFrameOrExit(
+        "wink-lifecycle-test frame 2",
+        compositor.waitForFrame(2),
+        proc.result,
+        decoder,
+      )
+      const frame2Pixels = await waitPresentedCanvas(canvas, frame2Size.width, frame2Size.height)
+
+      compositor.sendClose()
+      const result = await proc.result
+
+      return {
+        exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+        stdout: decoder.decode(result.stdout.bytes),
+        stderr: decoder.decode(result.stderr.bytes),
+        frame1Size,
+        frame2Size,
+        frame1LitPixels: countLitPixels(frame1Pixels),
+        frame2LitPixels: countLitPixels(frame2Pixels),
+      }
+    },
+    { failBindAttempt: FAIL_REBIND_ATTEMPT },
+  )
+}
+
 async function runOffscreenGuest(
   runtime: Runtime,
   display: RuntimeDisplay,
@@ -435,13 +498,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       ["external-device"],
       decoder,
     )
-    const lifecycle = await runOffscreenGuest(
-      runtime,
-      display,
-      "/bin/wink-lifecycle-test",
-      [],
-      decoder,
-    )
+    const lifecycle = await runLifecycleWindow(runtime, display, net, decoder)
 
     /* 1. Upstream wink_smoke suite (both passes: native compression + CPU-decoded). */
     const smoke = await runOffscreenGuest(runtime, display, "/bin/wink-smoke", [], decoder)

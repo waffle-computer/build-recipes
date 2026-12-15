@@ -130,9 +130,13 @@ export function buildWinkLifecycleTestWasm(wink: BuiltWinkArtifact, sdk: BuiltWe
   return linkWinkDemo(
     {
       name: "wink-lifecycle-test",
-      sources: [join(packageRoot, "tests/wink_wasi_lifecycle_test.c")],
-      includeWayland: false,
+      sources: [
+        join(packageRoot, "tests/wink_wasi_lifecycle_test.c"),
+        sdk.wayland.xdgShellProtocolC,
+      ],
+      includeWayland: true,
       extraCFlags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+      extraCacheInputs: [join(packageRoot, "demos/wink_wayland_common.h")],
     },
     wink,
     sdk,

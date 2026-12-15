@@ -1,14 +1,7 @@
-Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
-License: MIT (Mesa / mesa-wink).
-Purpose: Wire Waffle platform hooks in wink.c (reject external webgpu_device on WASI,
-  bypass JSPI, validate direct surface IDs and 4096 surface dimension bounds, distinguish
-  submitted vs confirmed surface configure, route checked copy/submit/present through
-  wink_waffle_swap_surface with Timeout retention and unconfigure-on-failure, rebind
-  Wayland surface on resize, and release adapter/instance on init failure and shutdown).
-
-diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-wasm/wink.c
---- a/src/gallium/targets/wink-wasm/wink.c
-+++ b/src/gallium/targets/wink-wasm/wink.c
+diff --git i/src/gallium/targets/wink-wasm/wink.c w/src/gallium/targets/wink-wasm/wink.c
+index c3c97bb..f37881f 100644
+--- i/src/gallium/targets/wink-wasm/wink.c
++++ w/src/gallium/targets/wink-wasm/wink.c
 @@ -52,6 +52,15 @@
  #include <assert.h>
  #include "gex_wgpu_public.h"
@@ -25,7 +18,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  #ifdef __EMSCRIPTEN__
  #include <emscripten/emscripten.h>
  #include <emscripten/threading.h>
-@@ -75,6 +84,10 @@
+@@ -75,6 +84,10 @@ struct wink_surface {
     bool opaque;
     WGPUSurface canvas;
     bool configured;
@@ -36,7 +29,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     /* On the main thread: how many frames a swap waits for, and the two swaps
      * that may be in flight. */
     int swap_interval;
-@@ -217,7 +230,11 @@
+@@ -217,7 +230,11 @@ take_attribs(void *dst, size_t dst_size, const void *src)
  static void
  wink_kick(struct util_queue *queue)
  {
@@ -48,7 +41,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  /* library_wink.js's runner, on the main thread, through
-@@ -352,6 +369,7 @@
+@@ -352,6 +369,7 @@ wink_setenv(const char *name, const char *value)
  
  /* Module.winkEnv, as "NAME=value" lines: the driver and Mesa read their
   * switches with getenv, and a browser's environment is otherwise empty. */
@@ -56,7 +49,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  static void
  apply_js_env(void)
  {
-@@ -374,22 +392,32 @@
+@@ -374,22 +392,32 @@ apply_js_env(void)
     }
     free(buf);
  }
@@ -89,7 +82,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     if (!device)
        return WINK_ERROR_NO_WEBGPU;
  
-@@ -400,7 +428,13 @@
+@@ -400,7 +428,13 @@ init_here(const wink_init_attribs *a)
      * reference taken above is what keeps it alive until wink_shutdown. */
     wink.fscreen.screen = gex_wgpu_screen_create(device);
     if (!wink.fscreen.screen) {
@@ -103,7 +96,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
        return WINK_ERROR_NO_WEBGPU;
     }
  #if MESA_GLTHREAD_REMOTE
-@@ -492,7 +526,13 @@
+@@ -492,7 +526,13 @@ shutdown_rpc(void *p)
     pthread_mutex_unlock(&image_mutex);
     st_screen_destroy(&wink.fscreen);
     wink.fscreen.screen->destroy(wink.fscreen.screen);
@@ -117,7 +110,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  void
-@@ -692,7 +732,7 @@
+@@ -692,7 +732,7 @@ surface_create_here(const wink_surface_attribs *a, int *status)
      * and an opaque composite mode is what hides the alpha channel. A native
      * surface is BGRA8, which is what Metal presents. */
     s->visual.buffer_mask = ST_ATTACHMENT_FRONT_LEFT_MASK | ST_ATTACHMENT_BACK_LEFT_MASK;
@@ -126,7 +119,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     s->visual.color_format = a->srgb ? PIPE_FORMAT_R8G8B8A8_SRGB : PIPE_FORMAT_R8G8B8A8_UNORM;
  #else
     s->visual.color_format = a->srgb ? PIPE_FORMAT_B8G8R8A8_SRGB : PIPE_FORMAT_B8G8R8A8_UNORM;
-@@ -718,7 +758,21 @@
+@@ -718,7 +758,21 @@ surface_create_here(const wink_surface_attribs *a, int *status)
     s->base.flush_swapbuffers = surface_flush_swapbuffers;
  
     if (!s->offscreen) {
@@ -149,7 +142,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
        s->canvas = wink_js_create_surface(a->canvas);
  #else
        s->canvas = wink_native_create_surface(a->native_layer);
-@@ -765,6 +819,14 @@
+@@ -765,6 +819,14 @@ wink_surface_create(const wink_surface_attribs *attribs, int *status)
        set_status(status, WINK_ERROR_BAD_ATTRIBUTE);
        return NULL;
     }
@@ -164,7 +157,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     struct surface_create_rpc rpc = { &a, WINK_OK, NULL };
     wink_rpc(surface_create_rpc, &rpc);
     set_status(status, rpc.status);
-@@ -812,9 +874,12 @@
+@@ -812,9 +874,12 @@ wink_surface_destroy(wink_surface *s)
  struct resize_rpc {
     wink_surface *s;
     unsigned width, height;
@@ -178,7 +171,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  surface_resize_here(wink_surface *s, unsigned width, unsigned height)
  {
     /* The attachments are the old size: drop them so validate builds new
-@@ -824,7 +889,27 @@
+@@ -824,7 +889,27 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
     s->height = height;
     drop_attachments(s);
     p_atomic_inc(&s->base.stamp);
@@ -206,7 +199,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     /* And the stamp is only looked at while framebuffer state is dirty, as
      * DRI's drawable invalidation knows: without this a context bound to the
      * surface keeps drawing into, and reading from, the old size. A context
-@@ -832,13 +917,14 @@
+@@ -832,13 +917,14 @@ surface_resize_here(wink_surface *s, unsigned width, unsigned height)
     struct st_context *st = st_api_get_current();
     if (st)
        st_context_invalidate_state(st, ST_INVALIDATE_FB_STATE);
@@ -222,7 +215,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  #if MESA_GLTHREAD_REMOTE
-@@ -860,9 +946,20 @@
+@@ -860,9 +946,20 @@ wink_surface_resize(wink_surface *s, int width, int height)
        return WINK_ERROR_BAD_SURFACE;
     if (width <= 0 || height <= 0)
        return WINK_ERROR_BAD_ATTRIBUTE;
@@ -244,7 +237,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  #if MESA_GLTHREAD_REMOTE
     /* After the frames already recorded against the old size, not before. */
     if (wink.remote && tls_current && (tls_draw == s || tls_read == s)) {
-@@ -871,7 +968,7 @@
+@@ -871,7 +968,7 @@ wink_surface_resize(wink_surface *s, int width, int height)
     }
  #endif
     wink_rpc(resize_rpc, &rpc);
@@ -253,7 +246,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  void
-@@ -895,7 +992,11 @@
+@@ -895,7 +992,11 @@ wink_swap_interval(wink_surface *s, int interval)
  void
  wink_yield_frames(int frames)
  {
@@ -265,7 +258,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  /* ---------------------------------------------------------------------- */
-@@ -1272,8 +1373,15 @@
+@@ -1272,8 +1373,15 @@ wink_get_proc_address(const char *name)
  static bool
  configure_canvas(wink_surface *s)
  {
@@ -281,7 +274,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     WGPUSurfaceConfiguration cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.device = wink.device;
-@@ -1298,6 +1406,7 @@
+@@ -1298,6 +1406,7 @@ configure_canvas(wink_surface *s)
     wgpuSurfaceConfigure(s->canvas, &cfg);
     s->configured = true;
     return true;
@@ -289,7 +282,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  #ifndef __EMSCRIPTEN__
-@@ -1358,7 +1467,7 @@
+@@ -1358,7 +1467,7 @@ maybe_capture(struct st_context *st, struct pipe_resource *back)
  #endif
  
  /* Flush the current context and copy the back buffer onto the canvas. */
@@ -298,7 +291,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  swap_here(wink_surface *s)
  {
     /* END_OF_FRAME submits the frame. Not glFinish: that also refreshes
-@@ -1367,17 +1476,30 @@
+@@ -1367,17 +1476,30 @@ swap_here(wink_surface *s)
     if (st)
        st_context_flush(st, ST_FLUSH_END_OF_FRAME, NULL, NULL, NULL);
     if (s->offscreen)
@@ -332,7 +325,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     WGPUSurfaceTexture current;
     memset(&current, 0, sizeof(current));
     wgpuSurfaceGetCurrentTexture(s->canvas, &current);
-@@ -1387,7 +1509,7 @@
+@@ -1387,7 +1509,7 @@ swap_here(wink_surface *s)
        if (current.texture)
           wgpuTextureRelease(current.texture);
        s->configured = false;
@@ -341,55 +334,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
     }
  
     /* The canvas may be a different size from the surface -- the page resized
-@@ -1398,35 +1520,54 @@
-       MIN2(s->height, wgpuTextureGetHeight(current.texture)),
-       1,
-    };
--   WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(wink.device, NULL);
--   if (encoder) {
--      WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
--      src.texture = from;
--      WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
--      dst.texture = current.texture;
--      wgpuCommandEncoderCopyTextureToTexture(encoder, &src, &dst, &extent);
--      WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
--      if (commands) {
--         WGPUQueue queue = wgpuDeviceGetQueue(wink.device);
--         wgpuQueueSubmit(queue, 1, &commands);
--         wgpuQueueRelease(queue);
--         wgpuCommandBufferRelease(commands);
-+   bool copied = false;
-+   if (extent.width > 0 && extent.height > 0) {
-+      WGPUQueue queue = wgpuDeviceGetQueue(wink.device);
-+      WGPUCommandEncoder encoder = queue ? wgpuDeviceCreateCommandEncoder(wink.device, NULL) : NULL;
-+      if (encoder) {
-+         WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-+         src.texture = from;
-+         WGPUTexelCopyTextureInfo dst = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-+         dst.texture = current.texture;
-+         wgpuCommandEncoderCopyTextureToTexture(encoder, &src, &dst, &extent);
-+         WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
-+         wgpuCommandEncoderRelease(encoder);
-+         if (commands) {
-+            wgpuQueueSubmit(queue, 1, &commands);
-+            wgpuCommandBufferRelease(commands);
-+            copied = true;
-+         }
-       }
--      wgpuCommandEncoderRelease(encoder);
-+      if (queue)
-+         wgpuQueueRelease(queue);
-    }
-    /* No wgpuSurfacePresent in a browser: the frame is presented when this
-     * thread next yields to its event loop. Natively it is presented here,
-     * FIFO, which is also the pacing. */
-+   if (!copied) {
-+      wgpuTextureRelease(current.texture);
-+      wgpuSurfaceUnconfigure(s->canvas);
-+      s->configured = false;
-+      return wink_device_lost() ? WINK_ERROR_DEVICE_LOST : WINK_ERROR_NO_CANVAS;
-+   }
- #ifndef __EMSCRIPTEN__
+@@ -1421,12 +1543,20 @@ swap_here(wink_surface *s)
     wgpuSurfacePresent(s->canvas);
  #endif
     wgpuTextureRelease(current.texture);
@@ -411,7 +356,7 @@ diff --git a/src/gallium/targets/wink-wasm/wink.c b/src/gallium/targets/wink-was
  }
  
  #if MESA_GLTHREAD_REMOTE
-@@ -1538,12 +1679,17 @@
+@@ -1538,12 +1668,17 @@ wink_swap_buffers(wink_surface *s)
        return WINK_OK;
     }
  #endif

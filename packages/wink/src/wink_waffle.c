@@ -16,6 +16,7 @@
 
 /* Defined by wink.c. */
 extern void wink_set_device_lost(void);
+extern int wink_device_lost(void);
 
 enum {
     WINK_WAFFLE_TIMED_WAIT_MAX = 16u,
@@ -638,7 +639,7 @@ void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc) {
 
 static bool surface_is_healthy(WGPUSurface surface) {
     if (surface == NULL) return false;
-    if (g_waffle_unexpected_device_lost) return false;
+    if (wink_device_lost() != 0) return false;
     if (waffle_wgpu_surface_is_present_failed(surface)) return false;
     return waffle_wgpu_surface_wayland_revoke_reason(surface) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
 }
@@ -734,7 +735,7 @@ static bool copy_and_submit_surface_frame(
 static WinkWaffleSwapResult fail_swap_state(bool *io_configured, bool *io_confirmed) {
     *io_configured = false;
     *io_confirmed = false;
-    return g_waffle_unexpected_device_lost
+    return wink_device_lost() != 0
         ? WINK_WAFFLE_SWAP_DEVICE_LOST
         : WINK_WAFFLE_SWAP_NO_CANVAS;
 }

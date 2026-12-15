@@ -97,10 +97,16 @@ interface DeferredRevocation {
 
 type SocketReply = Extract<LocalSocketEvent, { op: "reply" }>
 
+export interface WinkWaylandCompositorOptions {
+  readonly failBindAttempt?: number
+}
+
 interface CompositorState {
   readonly listener: RuntimeLocalListener
   readonly displaySurface: DisplaySurface
   readonly waitGpuClient: () => Promise<DisplayGpuClient>
+  readonly failBindAttempt: number
+  bindAttempts: number
   reqId: number
   activeClient: number
   recvBuf: Uint8Array
@@ -368,6 +374,11 @@ async function handleGpuGetSurface(state: CompositorState, newId: number): Promi
   state.objects.set(newId, OBJ_KIND.GPU_SURFACE)
   state.gpuSurfaceId = newId
   await disposeActiveBinding(state, false)
+  state.bindAttempts += 1
+  if (state.failBindAttempt > 0 && state.bindAttempts === state.failBindAttempt) {
+    sendBytes(state, encodeMessage(newId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])))
+    return
+  }
   const gpuClient = await state.waitGpuClient()
   flushLiveClientRevocations(state, gpuClient)
   const binding = await gpuClient.bind(state.displaySurface, state.nextResizeGen++)
@@ -636,11 +647,14 @@ export function startWinkWaylandCompositor(
   listener: RuntimeLocalListener,
   displaySurface: DisplaySurface,
   waitGpuClient: () => Promise<DisplayGpuClient>,
+  options: WinkWaylandCompositorOptions = {},
 ): WinkWaylandCompositor {
   const state: CompositorState = {
     listener,
     displaySurface,
     waitGpuClient,
+    failBindAttempt: options.failBindAttempt ?? 0,
+    bindAttempts: 0,
     reqId: 1,
     activeClient: NO_ACTIVE_CLIENT,
     recvBuf: new Uint8Array(0),

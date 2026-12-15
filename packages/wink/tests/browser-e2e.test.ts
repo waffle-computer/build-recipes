@@ -160,9 +160,19 @@ function assertLifecyclePassed(
   )
   assert.ok(
     lifecycle.stdout.includes(
-      "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1",
+      "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1 replacement_swap=1 same_size_retry=1",
     ),
     `Unexpected lifecycle guest output:\n${lifecycle.stdout}\n${lifecycle.stderr}`,
+  )
+  assert.deepEqual(lifecycle.frame1Size, { width: 128, height: 128 })
+  assert.deepEqual(lifecycle.frame2Size, { width: 192, height: 160 })
+  assert.ok(
+    lifecycle.frame1LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected lit pixels on replacement-device frame 1, got ${lifecycle.frame1LitPixels}`,
+  )
+  assert.ok(
+    lifecycle.frame2LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected lit pixels on same-size retry frame 2, got ${lifecycle.frame2LitPixels}`,
   )
 }
 

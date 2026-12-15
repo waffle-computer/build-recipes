@@ -92,6 +92,10 @@ void wink_set_device_lost(void) {
     g_mock.wink_lost_flag = 1;
 }
 
+int wink_device_lost(void) {
+    return g_mock.wink_lost_flag;
+}
+
 WGPUInstance wgpuCreateInstance(WGPUInstanceDescriptor const *descriptor) {
     (void)descriptor;
     g_mock.live_instances += 1;
@@ -592,13 +596,19 @@ static void test_direct_surface_and_configure_bounds(void) {
     assert(!configured && !confirmed);
     g_mock.surface_present_failed = false;
 
+    /* Same-size 320x240 retry succeeds after recovery (configured=true, confirmed=false). */
+    assert(wink_waffle_configure_surface(&dev, surf, 320u, 240u, true, &configured, &confirmed));
+    assert(g_mock.configure_calls == 1);
+    assert(configured && !confirmed);
+
     /* Valid 4096x4096 marks submitted (configured=true) but NOT confirmed (confirmed=false). */
+    configured = false;
     assert(
         wink_waffle_configure_surface(
             &dev, surf, WINK_WAFFLE_MAX_SURFACE_DIM, WINK_WAFFLE_MAX_SURFACE_DIM, true, &configured, &confirmed
         )
     );
-    assert(g_mock.configure_calls == 1);
+    assert(g_mock.configure_calls == 2);
     assert(configured && !confirmed);
 
     free(surf);
@@ -642,10 +652,28 @@ static void test_device_loss_latch_survives_shutdown_and_reinit(void) {
     g_mock.wink_lost_flag = 0;
     assert(wink_waffle_unexpected_device_lost() == 1);
 
-    /* Re-init and clean second shutdown still preserve the unexpected loss latch. */
+    /* Re-init on replacement dev3 must configure & present cleanly while diagnostic latch stays 1. */
     WGPUDevice dev3 = (WGPUDevice)wink_waffle_acquire_device();
     assert(dev3 != NULL);
+    assert(wink_device_lost() == 0);
     assert(wink_waffle_unexpected_device_lost() == 1);
+
+    WinkWaffleSurfaceDesc d3 = { WINK_WAFFLE_SURFACE_DIRECT, NULL, NULL, 9u };
+    void *surf3 = wink_waffle_create_surface(&d3);
+    assert(surf3 != NULL);
+    struct WGPUTextureImpl from3 = { 128u, 128u };
+    bool configured3 = false;
+    bool confirmed3 = false;
+    WinkWaffleSwapResult sw3 = wink_waffle_swap_surface(
+        dev3, surf3, &from3, 128u, 128u, true, &configured3, &confirmed3
+    );
+    assert(sw3 == WINK_WAFFLE_SWAP_OK);
+    assert(configured3 && confirmed3);
+    assert(g_mock.present_calls == 1);
+    assert(wink_waffle_unexpected_device_lost() == 1);
+    free(surf3);
+    g_mock.live_surfaces -= 1;
+
     wink_waffle_begin_shutdown();
     wgpuDeviceRelease(dev3);
     wink_waffle_release_device();

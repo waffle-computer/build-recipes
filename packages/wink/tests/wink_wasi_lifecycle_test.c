@@ -22,6 +22,7 @@
 #include "waffle_webgpu.h"
 #include "wink.h"
 #include "wink_waffle.h"
+#include "../demos/wink_wayland_common.h"
 
 typedef unsigned int GLenum;
 typedef int GLint;
@@ -34,7 +35,10 @@ enum {
     GL_RGBA = 0x1908u,
     GL_UNSIGNED_BYTE = 0x1401u,
     TEST_OFFSCREEN_W = 64u,
-    TEST_OFFSCREEN_H = 48u
+    TEST_OFFSCREEN_H = 48u,
+    TEST_WAYLAND_INIT_DIM = 128u,
+    TEST_WAYLAND_RETRY_W = 192u,
+    TEST_WAYLAND_RETRY_H = 160u
 };
 
 #define CHECK_OR_FAIL(cond, msg) do { \
@@ -238,6 +242,100 @@ static void test_surface_validation_and_readback(void) {
     );
 }
 
+static void test_replacement_device_swap_and_same_size_resize_retry(void) {
+    WinkWaylandWindow win;
+    CHECK_OR_FAIL(
+        wink_wl_window_open(&win, "Wink Lifecycle", TEST_WAYLAND_INIT_DIM, TEST_WAYLAND_INIT_DIM),
+        "Wayland window open failed on replacement device"
+    );
+
+    WinkWaffleSurfaceDesc wdesc = {
+        WINK_WAFFLE_SURFACE_WAYLAND,
+        win.display,
+        win.wl_surface,
+        0u,
+    };
+    wink_surface_attribs sa;
+    wink_surface_attribs_default(&sa);
+    sa.width = (int32_t)TEST_WAYLAND_INIT_DIM;
+    sa.height = (int32_t)TEST_WAYLAND_INIT_DIM;
+    sa.offscreen = 0;
+    sa.alpha_bits = 8;
+    sa.native_layer = &wdesc;
+    int status = WINK_OK;
+    wink_surface *surf = wink_surface_create(&sa, &status);
+    CHECK_OR_FAIL(surf != NULL && status == WINK_OK, "Replacement onscreen surface create failed");
+
+    wink_context_attribs ca;
+    wink_context_attribs_default(&ca);
+    ca.api = WINK_API_OPENGL_ES;
+    ca.major = 3;
+    ca.minor = 0;
+    wink_context *ctx = wink_context_create(&ca, &status);
+    CHECK_OR_FAIL(ctx != NULL && status == WINK_OK, "Replacement GLES 3.0 context create failed");
+    CHECK_OR_FAIL(wink_make_current(ctx, surf, surf) == WINK_OK, "Replacement make_current failed");
+
+    void (*gl_clear_color)(GLfloat, GLfloat, GLfloat, GLfloat) = NULL;
+    void (*gl_clear)(GLbitfield) = NULL;
+    void *sym_cc = wink_get_proc_address("glClearColor");
+    void *sym_cl = wink_get_proc_address("glClear");
+    CHECK_OR_FAIL(sym_cc != NULL && sym_cl != NULL, "Missing GL clear procs");
+    memcpy(&gl_clear_color, &sym_cc, sizeof(sym_cc));
+    memcpy(&gl_clear, &sym_cl, sizeof(sym_cl));
+
+    /* 1. Healthy replacement device MUST present onscreen even with diagnostic latch == 1. */
+    CHECK_OR_FAIL(wink_device_lost() == 0, "Replacement device must not be lost");
+    CHECK_OR_FAIL(
+        wink_waffle_unexpected_device_lost() == 1,
+        "Diagnostic latch must remain set during replacement swap"
+    );
+    gl_clear_color(0.05f, 0.85f, 0.90f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    CHECK_OR_FAIL(
+        wink_swap_buffers(surf) == WINK_OK,
+        "Onscreen swap on healthy replacement device must succeed while diagnostic latch == 1"
+    );
+
+    /* Wait until compositor finishes committing & sampling Frame 1 before unconfiguring via resize. */
+    while (!win.pinged && !win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for frame-1 ping failed");
+    }
+    win.pinged = false;
+
+    /* 2. First resize hits compositor's injected bind failure -> must return WINK_ERROR_NO_CANVAS. */
+    int resize_fail = wink_surface_resize(
+        surf, (int32_t)TEST_WAYLAND_RETRY_W, (int32_t)TEST_WAYLAND_RETRY_H
+    );
+    CHECK_OR_FAIL(
+        resize_fail == WINK_ERROR_NO_CANVAS,
+        "Expected failed rebind on first resize to return WINK_ERROR_NO_CANVAS"
+    );
+
+    /* 3. Same-size retry MUST NOT early-return: rebind succeeds and subsequent swap presents. */
+    int resize_retry = wink_surface_resize(
+        surf, (int32_t)TEST_WAYLAND_RETRY_W, (int32_t)TEST_WAYLAND_RETRY_H
+    );
+    CHECK_OR_FAIL(
+        resize_retry == WINK_OK,
+        "Same-size wink_surface_resize retry after failed rebind must succeed"
+    );
+    gl_clear_color(0.95f, 0.85f, 0.10f, 1.0f);
+    gl_clear(GL_COLOR_BUFFER_BIT);
+    CHECK_OR_FAIL(
+        wink_swap_buffers(surf) == WINK_OK,
+        "Onscreen swap after same-size resize retry must succeed"
+    );
+
+    while (!win.closed) {
+        CHECK_OR_FAIL(wink_wl_window_wait_event(&win), "Waiting for lifecycle window close failed");
+    }
+
+    wink_make_current(NULL, NULL, NULL);
+    wink_context_destroy(ctx);
+    wink_surface_destroy(surf);
+    wink_wl_window_close(&win);
+}
+
 static void test_injected_device_loss_survives_shutdown_and_reinit(void) {
     wink_waffle_reset_device_lost();
     wink_init_attribs ia;
@@ -270,12 +368,13 @@ static void test_injected_device_loss_survives_shutdown_and_reinit(void) {
         "Unexpected device_lost latch must survive wink_shutdown()"
     );
 
-    /* Reinit + clean shutdown must STILL keep the unexpected device_lost latch set. */
+    /* Reinit on replacement device: onscreen swap + same-size retry must succeed while latch stays 1. */
     CHECK_OR_FAIL(wink_init(&ia) == WINK_OK, "wink_init reinit after device loss failed");
+    test_replacement_device_swap_and_same_size_resize_retry();
     wink_shutdown();
     CHECK_OR_FAIL(
         wink_waffle_unexpected_device_lost() != 0,
-        "Unexpected device_lost latch must survive reinit and subsequent shutdown"
+        "Unexpected device_lost latch must survive reinit, onscreen swap, and subsequent shutdown"
     );
 }
 
@@ -289,7 +388,7 @@ int main(int argc, char **argv) {
     test_surface_validation_and_readback();
     test_injected_device_loss_survives_shutdown_and_reinit();
     printf(
-        "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1\n"
+        "LIFECYCLE_OK readback_ok=1 clean_shutdown_lost=0 injected_lost_survived=1 replacement_swap=1 same_size_retry=1\n"
     );
     fflush(stdout);
     return 0;
