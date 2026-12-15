@@ -269,7 +269,11 @@ export async function prepareBashSources(): Promise<void> {
     const bashStage = resolve(stage, "bash")
     writeFileSync(tarball, bashBytes)
     mkdirSync(bashStage)
-    executeBounded("tar", ["-xzf", tarball, "--strip-components=1", "-C", bashStage], stage)
+    executeBounded(
+      "tar",
+      ["--no-same-owner", "-xzf", tarball, "--strip-components=1", "-C", bashStage],
+      stage,
+    )
     rmSync(tarball, { force: true })
     checkExtractedLicenses(bashStage)
     writeFileSync(resolve(stage, ".waffle-source"), identity)

@@ -249,7 +249,11 @@ export async function prepareDashSources(): Promise<void> {
     const dashStage = resolve(stage, "dash")
     writeFileSync(tarball, dashBytes)
     mkdirSync(dashStage)
-    executeBounded("tar", ["-xzf", tarball, "--strip-components=1", "-C", dashStage], stage)
+    executeBounded(
+      "tar",
+      ["--no-same-owner", "-xzf", tarball, "--strip-components=1", "-C", dashStage],
+      stage,
+    )
     rmSync(tarball, { force: true })
     checkExtractedLicenses(dashStage)
     writeFileSync(resolve(stage, ".waffle-source"), identity)
