@@ -1,0 +1,201 @@
+Upstream base: https://github.com/libsdl-org/SDL @ 4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9
+License: Zlib (SDL3).
+Purpose: Wire SDL_waylandwink.{h,c} into SDL3 Wayland video/window lifecycle
+  (GL_LoadLibrary, GL_GetProcAddress, GL_CreateContext, GL_MakeCurrent, GL_SwapWindow,
+  GL_DestroyContext, GL_UnloadLibrary, resize after xdg_surface.ack_configure, and
+  per-window Wink surface destruction).
+
+diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
+--- a/src/video/wayland/SDL_waylandvideo.c
++++ b/src/video/wayland/SDL_waylandvideo.c
+@@ -34,6 +34,9 @@
+ #include "SDL_waylandmessagebox.h"
+ #include "SDL_waylandmouse.h"
+ #include "SDL_waylandopengles.h"
++#ifdef SDL_VIDEO_OPENGL_WINK
++#include "SDL_waylandwink.h"
++#endif
+ #include "SDL_waylandvideo.h"
+ 
+ #include "SDL_waylandframebuffer.h"
+@@ -708,6 +711,17 @@ static SDL_VideoDevice *CreateWaylandDevice(bool require_preferred_protocols)
+     device->GL_DestroyContext = Wayland_GLES_DestroyContext;
+     device->GL_SetDefaultProfileConfig = Wayland_GLES_SetDefaultProfileConfig;
+     device->GL_GetEGLSurface = Wayland_GLES_GetEGLSurface;
++#elif defined(SDL_VIDEO_OPENGL_WINK)
++    device->GL_SwapWindow = Wayland_Wink_SwapWindow;
++    device->GL_GetSwapInterval = Wayland_Wink_GetSwapInterval;
++    device->GL_SetSwapInterval = Wayland_Wink_SetSwapInterval;
++    device->GL_MakeCurrent = Wayland_Wink_MakeCurrent;
++    device->GL_CreateContext = Wayland_Wink_CreateContext;
++    device->GL_LoadLibrary = Wayland_Wink_LoadLibrary;
++    device->GL_UnloadLibrary = Wayland_Wink_UnloadLibrary;
++    device->GL_GetProcAddress = Wayland_Wink_GetProcAddress;
++    device->GL_DestroyContext = Wayland_Wink_DestroyContext;
++    device->GL_SetDefaultProfileConfig = Wayland_Wink_SetDefaultProfileConfig;
+ #endif
+ 
+     device->CreateSDLWindow = Wayland_CreateWindow;
+diff --git a/src/video/wayland/SDL_waylandwindow.h b/src/video/wayland/SDL_waylandwindow.h
+--- a/src/video/wayland/SDL_waylandwindow.h
++++ b/src/video/wayland/SDL_waylandwindow.h
+@@ -109,10 +109,18 @@ struct SDL_WindowData
+         WAYLAND_RESIZE_EDGE_CORNER = WAYLAND_RESIZE_EDGE_LR | WAYLAND_RESIZE_EDGE_TB,
+     } resize_edge;
+ 
++#ifdef SDL_VIDEO_OPENGL_EGL
+     struct wl_egl_window *egl_window;
+-#ifdef SDL_VIDEO_OPENGL_EGL
+     EGLSurface egl_surface;
+ #endif
++#ifdef SDL_VIDEO_OPENGL_WINK
++    struct wink_surface *wink_surface;
++    int wink_width;
++    int wink_height;
++    int wink_swap_interval;
++    bool wink_resize_pending;
++    bool in_xdg_configure;
++#endif
+     struct zxdg_toplevel_decoration_v1 *server_decoration;
+     struct zwp_idle_inhibitor_v1 *idle_inhibitor;
+     struct xdg_activation_token_v1 *activation_token;
+diff --git a/src/video/wayland/SDL_waylandwindow.c b/src/video/wayland/SDL_waylandwindow.c
+--- a/src/video/wayland/SDL_waylandwindow.c
++++ b/src/video/wayland/SDL_waylandwindow.c
+@@ -35,6 +35,9 @@
+ #include "SDL_waylandmouse.h"
+ #include "SDL_waylandwindow.h"
+ #include "SDL_waylandvideo.h"
++#ifdef SDL_VIDEO_OPENGL_WINK
++#include "SDL_waylandwink.h"
++#endif
+ #include "../../SDL_hints_c.h"
+ #include "SDL_waylandcolor.h"
+ 
+@@ -572,12 +575,19 @@ static void ConfigureWindowGeometry(SDL_Window *window)
+         }
+     }
+ 
++#ifdef SDL_VIDEO_OPENGL_EGL
+     if (data->egl_window && buffer_size_changed) {
+         WAYLAND_wl_egl_window_resize(data->egl_window,
+                                      data->current.pixel_width,
+                                      data->current.pixel_height,
+                                      0, 0);
+     }
++#endif
++#ifdef SDL_VIDEO_OPENGL_WINK
++    if (data->wink_surface && buffer_size_changed) {
++        Wayland_Wink_MarkResizePending(data);
++    }
++#endif
+ 
+     /* Calculate the mask size and offset.
+      * Fullscreen windows are centered and masked automatically by the compositor, unless it lacks the capability.
+@@ -990,9 +999,18 @@ static void handle_xdg_surface_configure(void *data, struct xdg_surface *xdg, ui
+     SDL_WindowData *wind = (SDL_WindowData *)data;
+     SDL_Window *window = wind->sdlwindow;
+ 
++#ifdef SDL_VIDEO_OPENGL_WINK
++    wind->in_xdg_configure = true;
++#endif
+     ConfigureWindowGeometry(window);
++#ifdef SDL_VIDEO_OPENGL_WINK
++    wind->in_xdg_configure = false;
++#endif
+     xdg_surface_ack_configure(xdg, serial);
++#ifdef SDL_VIDEO_OPENGL_WINK
++    Wayland_Wink_CommitPendingResize(wind);
++#endif
+ 
+     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE) {
+         wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME;
+     }
+@@ -3118,29 +3136,34 @@ bool Wayland_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_W
+      * objects are added and removed as required.
+      */
+     if (flags & SDL_WINDOW_OPENGL) {
++#ifdef SDL_VIDEO_OPENGL_EGL
+         if (!data->egl_window) {
+             data->egl_window = WAYLAND_wl_egl_window_create(data->surface, data->current.pixel_width, data->current.pixel_height);
+         }
+ 
+-#ifdef SDL_VIDEO_OPENGL_EGL
+         data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->egl_window);
+ 
+         if (data->egl_surface == EGL_NO_SURFACE) {
+             return false; // SDL_EGL_CreateSurface should have set the error.
+         }
+ #endif
+     } else {
+ #ifdef SDL_VIDEO_OPENGL_EGL
+         if (data->egl_surface) {
+             SDL_EGL_DestroySurface(_this, data->egl_surface);
+             data->egl_surface = EGL_NO_SURFACE;
+         }
+-#endif
+ 
+         if (data->egl_window) {
+             WAYLAND_wl_egl_window_destroy(data->egl_window);
+             data->egl_window = NULL;
+         }
++#endif
++#ifdef SDL_VIDEO_OPENGL_WINK
++        if (data->wink_surface) {
++            Wayland_Wink_DestroyWindowSurface(data);
++        }
++#endif
+     }
+ 
+     return true;
+@@ -3153,8 +3176,10 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
+     struct wl_surface *external_surface = (struct wl_surface *)SDL_GetPointerProperty(create_props, SDL_PROP_WINDOW_CREATE_WAYLAND_WL_SURFACE_POINTER,
+                                                                                (struct wl_surface *)SDL_GetPointerProperty(create_props, "sdl2-compat.external_window", NULL));
+     const bool custom_surface_role = (external_surface != NULL) || SDL_GetBooleanProperty(create_props, SDL_PROP_WINDOW_CREATE_WAYLAND_SURFACE_ROLE_CUSTOM_BOOLEAN, false);
++#ifdef SDL_VIDEO_OPENGL_EGL
+     const bool create_egl_window = !!(window->flags & SDL_WINDOW_OPENGL) ||
+                                        SDL_GetBooleanProperty(create_props, SDL_PROP_WINDOW_CREATE_WAYLAND_CREATE_EGL_WINDOW_BOOLEAN, false);
++#endif
+ 
+     data = SDL_calloc(1, sizeof(*data));
+     if (!data) {
+@@ -3264,11 +3289,11 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
+         }
+     }
+ 
++#ifdef SDL_VIDEO_OPENGL_EGL
+     if (create_egl_window) {
+         data->egl_window = WAYLAND_wl_egl_window_create(data->surface, data->current.pixel_width, data->current.pixel_height);
+     }
+ 
+-#ifdef SDL_VIDEO_OPENGL_EGL
+     if (window->flags & SDL_WINDOW_OPENGL) {
+         // Create the GLES window surface
+         data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->egl_window);
+@@ -3314,7 +3339,9 @@ bool Wayland_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
+     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, data->waylandData->display);
+     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, data->surface);
+     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_VIEWPORT_POINTER, data->viewport);
++#ifdef SDL_VIDEO_OPENGL_EGL
+     SDL_SetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_EGL_WINDOW_POINTER, data->egl_window);
++#endif
+     if (data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL || data->shell_surface_type == WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
+         const char *window_id = SDL_GetStringProperty(create_props, SDL_PROP_WINDOW_CREATE_WAYLAND_WINDOW_ID_STRING, NULL);
+         if (window_id && *window_id != '\0') {
+@@ -3857,10 +3884,15 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+         if (wind->egl_surface) {
+             SDL_EGL_DestroySurface(_this, wind->egl_surface);
+         }
+-#endif
+         if (wind->egl_window) {
+             WAYLAND_wl_egl_window_destroy(wind->egl_window);
+         }
++#endif
++#ifdef SDL_VIDEO_OPENGL_WINK
++        if (wind->wink_surface) {
++            Wayland_Wink_DestroyWindowSurface(wind);
++        }
++#endif
+ 
+         if (wind->idle_inhibitor) {
+             zwp_idle_inhibitor_v1_destroy(wind->idle_inhibitor);

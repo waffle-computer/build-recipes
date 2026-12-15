@@ -1,0 +1,355 @@
+Upstream base: https://github.com/libsdl-org/SDL @ 4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9
+License: Zlib (SDL3).
+Purpose: Add WASI platform recognition in CMake, enable static Wayland linking without
+  libwayland-egl/EGL/dlopen when SDL_VIDEO_OPENGL_WINK is enabled, and guard optional
+  Linux memfd sealing constants on WASI.
+
+diff --git a/cmake/sdlplatform.cmake b/cmake/sdlplatform.cmake
+--- a/cmake/sdlplatform.cmake
++++ b/cmake/sdlplatform.cmake
+@@ -66,5 +66,7 @@ function(SDL_DetectCMakePlatform)
+   elseif(CMAKE_SYSTEM_NAME MATCHES "Emscripten.*")
+     set(sdl_cmake_platform Emscripten)
++  elseif(CMAKE_SYSTEM_NAME MATCHES "WASI.*")
++    set(sdl_cmake_platform WASI)
+   elseif(CMAKE_SYSTEM_NAME MATCHES "QNX.*")
+     set(sdl_cmake_platform QNX)
+   elseif(CMAKE_SYSTEM_NAME MATCHES "BeOS.*")
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -152,7 +152,7 @@ else()
+   set(SDL_PTHREADS_DEFAULT OFF)
+ endif()
+ 
+-if(UNIX_SYS OR ANDROID)
++if(UNIX_SYS OR ANDROID OR WASI)
+   set(SDL_CLOCK_GETTIME_DEFAULT ON)
+ else()
+   set(SDL_CLOCK_GETTIME_DEFAULT OFF)
+@@ -202,7 +202,7 @@ set(SDL_STATIC_AVAILABLE ON)
+ 
+ # All these *_DEFAULT vars will default to ON if not specified,
+ # so you only need to override them if they need to be disabled.
+-if(EMSCRIPTEN)
++if(EMSCRIPTEN OR WASI)
+   # Set up default values for the currently supported set of subsystems:
+   # Emscripten/Javascript does not have assembly support, a dynamic library
+   # loading architecture, or low-level CPU inspection.
+@@ -2012,6 +2012,45 @@ elseif(EMSCRIPTEN)
+   CheckPTHREAD()
+   CheckLibUnwind()
+ 
++elseif(WASI)
++  set(SDL_DISABLE_DLOPEN_NOTES TRUE)
++
++  set(SDL_TIME_UNIX 1)
++  sdl_glob_sources(
++    "${SDL3_SOURCE_DIR}/src/time/unix/*.c"
++    "${SDL3_SOURCE_DIR}/src/time/unix/*.h"
++  )
++  set(HAVE_SDL_TIME TRUE)
++
++  set(SDL_TIMER_UNIX 1)
++  sdl_glob_sources(
++    "${SDL3_SOURCE_DIR}/src/timer/unix/*.c"
++    "${SDL3_SOURCE_DIR}/src/timer/unix/*.h"
++  )
++  set(HAVE_SDL_TIMERS TRUE)
++
++  if(SDL_CLOCK_GETTIME)
++    set(HAVE_CLOCK_GETTIME 1)
++  endif()
++
++  sdl_sources(
++    "${SDL3_SOURCE_DIR}/src/core/unix/SDL_appid.c"
++    "${SDL3_SOURCE_DIR}/src/core/unix/SDL_appid.h"
++    "${SDL3_SOURCE_DIR}/src/core/unix/SDL_poll.c"
++    "${SDL3_SOURCE_DIR}/src/core/unix/SDL_poll.h"
++  )
++
++  if(SDL_VIDEO)
++    set(SDL_VIDEO_OPENGL_WINK 1)
++    set(SDL_VIDEO_OPENGL 1)
++    set(SDL_VIDEO_OPENGL_ES 1)
++    set(SDL_VIDEO_OPENGL_ES2 1)
++    set(HAVE_OPENGL TRUE)
++    set(HAVE_OPENGLES TRUE)
++    CheckWayland()
++  endif()
++
++  CheckPTHREAD()
+ elseif(UNIX AND NOT (APPLE OR RISCOS OR HAIKU OR CYGWIN))
+ 
+   set(SDL_DISABLE_DLOPEN_NOTES TRUE)
+@@ -4021,7 +4060,7 @@ endif()
+ # We always need to have threads and timers around
+ if(NOT HAVE_SDL_THREADS)
+   # The Emscripten and N-Gage platform has been carefully vetted to work without threads
+-  if(EMSCRIPTEN OR NGAGE)
++  if(EMSCRIPTEN OR NGAGE OR WASI)
+     set(SDL_THREADS_DISABLED 1)
+     sdl_glob_sources(
+       "${SDL3_SOURCE_DIR}/src/thread/generic/*.c"
+diff --git a/cmake/sdlchecks.cmake b/cmake/sdlchecks.cmake
+--- a/cmake/sdlchecks.cmake
++++ b/cmake/sdlchecks.cmake
+@@ -647,7 +647,11 @@ endmacro()
+ # - HAVE_SDL_LOADSO opt
+ macro(CheckWayland)
+   if(SDL_WAYLAND)
+-    set(WAYLAND_PKG_CONFIG_SPEC "wayland-client>=1.18" wayland-egl wayland-cursor "xkbcommon>=0.5.0")
++    if(SDL_VIDEO_OPENGL_WINK)
++      set(WAYLAND_PKG_CONFIG_SPEC "wayland-client>=1.18" wayland-cursor "xkbcommon>=0.5.0")
++    else()
++      set(WAYLAND_PKG_CONFIG_SPEC "wayland-client>=1.18" wayland-egl wayland-cursor "xkbcommon>=0.5.0")
++    endif()
+     if(PKG_CONFIG_FOUND)
+       pkg_check_modules(PC_WAYLAND IMPORTED_TARGET ${WAYLAND_PKG_CONFIG_SPEC})
+     else()
+@@ -678,8 +682,8 @@ macro(CheckWayland)
+       endif()
+     endif()
+ 
+-    # OpenGL presentation on Wayland requires EGL.
+-    if ((HAVE_OPENGL OR HAVE_OPENGLES) AND NOT HAVE_OPENGL_EGL)
++    # OpenGL presentation on Wayland requires EGL unless using Wink.
++    if ((HAVE_OPENGL OR HAVE_OPENGLES) AND NOT HAVE_OPENGL_EGL AND NOT SDL_VIDEO_OPENGL_WINK)
+       message(STATUS "EGL not found and is required for OpenGL presentation on Wayland; disabling")
+       set(WAYLAND_FOUND FALSE)
+     endif()
+@@ -705,10 +709,12 @@ macro(CheckWayland)
+         message(WARNING "You must have SDL_LoadObject() support for dynamic Wayland loading")
+       endif()
+       FindLibraryAndSONAME(wayland-client LIBDIRS ${PC_WAYLAND_LIBRARY_DIRS})
+-      FindLibraryAndSONAME(wayland-egl LIBDIRS ${PC_WAYLAND_LIBRARY_DIRS})
++      if(NOT SDL_VIDEO_OPENGL_WINK)
++        FindLibraryAndSONAME(wayland-egl LIBDIRS ${PC_WAYLAND_LIBRARY_DIRS})
++      endif()
+       FindLibraryAndSONAME(wayland-cursor LIBDIRS ${PC_WAYLAND_LIBRARY_DIRS})
+       FindLibraryAndSONAME(xkbcommon LIBDIRS ${PC_WAYLAND_LIBRARY_DIRS})
+-      if(SDL_WAYLAND_SHARED AND WAYLAND_CLIENT_LIB AND WAYLAND_EGL_LIB AND WAYLAND_CURSOR_LIB AND XKBCOMMON_LIB AND HAVE_SDL_LOADSO)
++      if(SDL_WAYLAND_SHARED AND NOT SDL_VIDEO_OPENGL_WINK AND WAYLAND_CLIENT_LIB AND WAYLAND_EGL_LIB AND WAYLAND_CURSOR_LIB AND XKBCOMMON_LIB AND HAVE_SDL_LOADSO)
+         set(SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC "\"${WAYLAND_CLIENT_LIB_SONAME}\"")
+         set(SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_EGL "\"${WAYLAND_EGL_LIB_SONAME}\"")
+         set(SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_CURSOR "\"${WAYLAND_CURSOR_LIB_SONAME}\"")
+diff --git a/include/build_config/SDL_build_config.h.cmake b/include/build_config/SDL_build_config.h.cmake
+--- a/include/build_config/SDL_build_config.h.cmake
++++ b/include/build_config/SDL_build_config.h.cmake
+@@ -483,6 +483,7 @@
+ #cmakedefine SDL_VIDEO_OPENGL_GLX 1
+ #cmakedefine SDL_VIDEO_OPENGL_WGL 1
+ #cmakedefine SDL_VIDEO_OPENGL_EGL 1
++#cmakedefine SDL_VIDEO_OPENGL_WINK 1
+ 
+ #cmakedefine SDL_VIDEO_STATIC_ANGLE 1
+ 
+diff --git a/src/dynapi/SDL_dynapi.h b/src/dynapi/SDL_dynapi.h
+--- a/src/dynapi/SDL_dynapi.h
++++ b/src/dynapi/SDL_dynapi.h
+@@ -52,6 +52,8 @@
+ #define SDL_DYNAMIC_API 0
+ #elif defined(SDL_PLATFORM_EMSCRIPTEN) // probably not useful on Emscripten.
+ #define SDL_DYNAMIC_API 0
++#elif defined(__wasi__) // static linking on WASI; dlopen is unavailable.
++#define SDL_DYNAMIC_API 0
+ #elif defined(SDL_PLATFORM_PS2) && SDL_PLATFORM_PS2
+ #define SDL_DYNAMIC_API 0
+ #elif defined(SDL_PLATFORM_PSP) && SDL_PLATFORM_PSP
+ 
+diff --git a/src/video/wayland/SDL_waylanddyn.c b/src/video/wayland/SDL_waylanddyn.c
+--- a/src/video/wayland/SDL_waylanddyn.c
++++ b/src/video/wayland/SDL_waylanddyn.c
+@@ -122,7 +122,9 @@ static void *WAYLAND_GetSym(const char *fnname, int *pHasModule, bool required)
+ 
+ #else
+ 
++#ifdef SDL_VIDEO_OPENGL_EGL
+ #include <wayland-egl.h>
++#endif
+ 
+ #endif // SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC
+ 
+diff --git a/src/video/wayland/SDL_waylanddyn.h b/src/video/wayland/SDL_waylanddyn.h
+--- a/src/video/wayland/SDL_waylanddyn.h
++++ b/src/video/wayland/SDL_waylanddyn.h
+@@ -122,7 +122,9 @@ extern void Wayland_UnloadSymbols(void);
+  * pulls in the system Wayland protocol headers instead of ours.
+  */
+ #include "wayland-client-protocol.h"
++#ifdef SDL_VIDEO_OPENGL_EGL
+ #include "wayland-egl.h"
++#endif
+ 
+ #ifdef HAVE_LIBDECOR_H
+ // Must be included before our defines
+@@ -173,7 +175,9 @@ extern void Wayland_UnloadSymbols(void);
+  * pulls in the system Wayland protocol headers instead of ours.
+  */
+ #include "wayland-client-protocol.h"
++#ifdef SDL_VIDEO_OPENGL_EGL
+ #include "wayland-egl.h"
++#endif
+ 
+ #ifdef HAVE_LIBDECOR_H
+ #include <libdecor.h>
+diff --git a/src/video/wayland/SDL_waylandsym.h b/src/video/wayland/SDL_waylandsym.h
+--- a/src/video/wayland/SDL_waylandsym.h
++++ b/src/video/wayland/SDL_waylandsym.h
+@@ -99,11 +99,13 @@ SDL_WAYLAND_SYM(int, wl_display_reconnect, (struct wl_display *))
+ #endif
+ #endif // 0
+ 
++#ifdef SDL_VIDEO_OPENGL_EGL
+ SDL_WAYLAND_MODULE(WAYLAND_EGL)
+ SDL_WAYLAND_SYM(struct wl_egl_window *, wl_egl_window_create, (struct wl_surface *, int, int))
+ SDL_WAYLAND_SYM(void, wl_egl_window_destroy, (struct wl_egl_window *))
+ SDL_WAYLAND_SYM(void, wl_egl_window_resize, (struct wl_egl_window *, int, int, int, int))
+ SDL_WAYLAND_SYM(void, wl_egl_window_get_attached_size, (struct wl_egl_window *, int *, int *))
++#endif
+ 
+ SDL_WAYLAND_MODULE(WAYLAND_CURSOR)
+ SDL_WAYLAND_SYM(struct wl_cursor_theme *, wl_cursor_theme_load, (const char *, int , struct wl_shm *))
+diff --git a/src/video/wayland/SDL_waylandvideo.h b/src/video/wayland/SDL_waylandvideo.h
+--- a/src/video/wayland/SDL_waylandvideo.h
++++ b/src/video/wayland/SDL_waylandvideo.h
+@@ -24,7 +24,9 @@
+ #ifndef SDL_waylandvideo_h_
+ #define SDL_waylandvideo_h_
+ 
++#ifdef SDL_VIDEO_OPENGL_EGL
+ #include <EGL/egl.h>
++#endif
+ #include "wayland-util.h"
+ 
+ #include "../SDL_sysvideo.h"
+diff --git a/src/video/wayland/SDL_waylandshmbuffer.c b/src/video/wayland/SDL_waylandshmbuffer.c
+--- a/src/video/wayland/SDL_waylandshmbuffer.c
++++ b/src/video/wayland/SDL_waylandshmbuffer.c
+@@ -71,9 +71,14 @@ static int CreateTempFD(off_t size)
+     int fd;
+ 
+ #ifdef HAVE_MEMFD_CREATE
++#if defined(MFD_ALLOW_SEALING) && defined(F_ADD_SEALS)
+     fd = memfd_create("SDL", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+     if (fd >= 0) {
+         fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_SEAL);
++#else
++    fd = memfd_create("SDL", MFD_CLOEXEC);
++    if (fd >= 0) {
++#endif
+     } else
+ #endif
+     {
+@@ -119,7 +124,7 @@ Wayland_SHMPool *Wayland_AllocSHMPool(int size)
+     SDL_VideoDevice *vd = SDL_GetVideoDevice();
+     SDL_VideoData *data = vd->internal;
+ 
+-    if (size <= 0) {
++    if (size <= 0 || !data->shm) {
+         return NULL;
+     }
+ 
+diff --git a/src/video/wayland/SDL_waylandmouse.c b/src/video/wayland/SDL_waylandmouse.c
+--- a/src/video/wayland/SDL_waylandmouse.c
++++ b/src/video/wayland/SDL_waylandmouse.c
+@@ -481,6 +481,10 @@ static bool GetSystemCursor(SDL_CursorData *cdata, Wayland_CursorState *state, i
+     double scale_factor = state->scale;
+     int theme_size = dbus_cursor_size;
+ 
++    if (!vdata->shm) {
++        return false;
++    }
++
+     // Fallback envvar if the DBus properties don't exist
+     if (theme_size <= 0) {
+         const char *xcursor_size = SDL_getenv("XCURSOR_SIZE");
+@@ -515,6 +519,9 @@ static bool GetSystemCursor(SDL_CursorData *cdata, Wayland_CursorState *state, i
+         }
+ 
+         theme = WAYLAND_wl_cursor_theme_load(xcursor_theme, scaled_size, vdata->shm);
++        if (!theme) {
++            return false;
++        }
+         vdata->cursor_themes[vdata->num_cursor_themes].size = scaled_size;
+         vdata->cursor_themes[vdata->num_cursor_themes++].theme = theme;
+     }
+diff --git a/src/video/wayland/SDL_waylanddatamanager.c b/src/video/wayland/SDL_waylanddatamanager.c
+--- a/src/video/wayland/SDL_waylanddatamanager.c
++++ b/src/video/wayland/SDL_waylanddatamanager.c
+@@ -133,5 +133,12 @@
+ static int sigtimedwait(const sigset_t *set, siginfo_t *info, const struct timespec *timeout)
+ {
++#ifdef __wasi__
++    (void)set;
++    (void)info;
++    (void)timeout;
++    errno = EAGAIN;
++    return -1;
++#else
+     struct timespec elapsed = { 0 }, rem = { 0 };
+     sigset_t pending;
+ 
+@@ -163,6 +170,7 @@ static int sigtimedwait(const sigset_t *set, siginfo_t *info, const struct times
+ 
+     errno = EAGAIN;
+     return -1;
++#endif
+ }
+ #endif
+ 
+diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
+--- a/src/video/wayland/SDL_waylandvideo.c
++++ b/src/video/wayland/SDL_waylandvideo.c
+@@ -45,6 +45,9 @@
+ #include <sys/types.h>
+ #include <unistd.h>
+ #include <errno.h>
++#ifdef __wasi__
++#include <time.h>
++#endif
+ #include <xkbcommon/xkbcommon.h>
+ 
+ #include <wayland-util.h>
+@@ -1457,7 +1460,12 @@ static void handle_presentation_clock_id(void *data, struct wp_presentation *wp_
+ {
+     SDL_VideoData *viddata = (SDL_VideoData *)data;
+ 
++#ifdef __wasi__
++    (void)clk_id;
++    viddata->presentation_clock_id = CLOCK_MONOTONIC;
++#else
+     viddata->presentation_clock_id = clk_id;
++#endif
+ }
+ 
+ static const struct wp_presentation_listener wp_presentation_listener = {
+diff --git a/src/thread/pthread/SDL_systhread.c b/src/thread/pthread/SDL_systhread.c
+--- a/src/thread/pthread/SDL_systhread.c
++++ b/src/thread/pthread/SDL_systhread.c
+@@ -202,7 +202,7 @@ SDL_ThreadID SDL_GetCurrentThreadID(void)
+ 
+ bool SDL_SYS_SetThreadPriority(SDL_ThreadPriority priority)
+ {
+-#ifdef SDL_PLATFORM_RISCOS
++#if defined(SDL_PLATFORM_RISCOS) || defined(__wasi__)
+     // FIXME: Setting thread priority does not seem to be supported
+     return true;
+ #else
+diff --git a/src/video/wayland/SDL_waylandmessagebox.c b/src/video/wayland/SDL_waylandmessagebox.c
+--- a/src/video/wayland/SDL_waylandmessagebox.c
++++ b/src/video/wayland/SDL_waylandmessagebox.c
+@@ -36,7 +36,13 @@ bool Wayland_ShowMessageBox(const SDL_MessageBoxData *messageboxdata, int *butto
+         }
+     }
+ 
++#ifdef __wasi__
++    (void)messageboxdata;
++    (void)buttonID;
++    return SDL_Unsupported();
++#else
+     return SDL_Zenity_ShowMessageBox(messageboxdata, buttonID);
++#endif
+ }
+ 
+ #endif // SDL_VIDEO_DRIVER_WAYLAND

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "upstreams": {
+    "sdl3": {
+      "repository": "https://github.com/libsdl-org/SDL.git",
+      "revision": "4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9",
+      "license": "Zlib",
+      "patches": [
+        "patches/sdl3/0001-wasi-platform-and-static-wayland.patch",
+        "patches/sdl3/0002-wayland-wink-opengl-backend.patch"
+      ],
+      "stagedSources": ["src/SDL_waylandwink.h", "src/SDL_waylandwink.c"]
+    }
+  }
+}
