@@ -481,6 +481,29 @@ async function runSingleConsumerProbe(
   }
 }
 
+async function runConsumerProbeBatch(
+  engine: BrowserEngine,
+  origin: string,
+  runs: readonly ConsumerQualificationRun[],
+): Promise<ConsumerQualificationResult[]> {
+  const playwright = await import("playwright")
+  const browser = await playwright[engine].launch({
+    headless: true,
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  })
+  try {
+    const results: ConsumerQualificationResult[] = []
+    for (const run of runs) {
+      results.push(await runSingleConsumerProbe(browser, origin, engine, run))
+    }
+    return results
+  } finally {
+    await browser.close()
+  }
+}
+
 /**
  * Qualify one or more `waffle-program-release/4` catalog consumer probes against a single Vite
  * build and Playwright browser launch, isolating each probe in its own fresh BrowserContext.
@@ -500,22 +523,7 @@ export async function qualifyConsumers(
     const siteDir = await buildConsumerViteSite(projectDir)
     server = serveIsolatedDist(siteDir)
     const origin = `http://127.0.0.1:${server.port}`
-    const playwright = await import("playwright")
-    const browser = await playwright[options.engine].launch({
-      headless: true,
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    })
-    try {
-      const results: ConsumerQualificationResult[] = []
-      for (const run of options.runs) {
-        results.push(await runSingleConsumerProbe(browser, origin, options.engine, run))
-      }
-      return results
-    } finally {
-      await browser.close()
-    }
+    return await runConsumerProbeBatch(options.engine, origin, options.runs)
   } finally {
     await server?.stop(true)
     rmSync(projectDir, { recursive: true, force: true })

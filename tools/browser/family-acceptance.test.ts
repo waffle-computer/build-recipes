@@ -378,4 +378,39 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     assertBrowserHelperFetches([FAMILY.GIT_WASI], observedAssetPaths)
     expect(result.fetchedPrograms).toEqual(["git"])
   }, 30_000)
+
+  test("disposes created runtimes even when an acceptance case throws", async () => {
+    const { assets, grepFamily } = buildTestFixtures()
+    const created: ReturnType<typeof createMemoryRuntime>[] = []
+    const failingCase: FamilyAcceptanceCase = {
+      name: "grep failure disposes runtime",
+      family: FAMILY.GREP,
+      run: async () => {
+        throw new Error("simulated acceptance failure")
+      },
+    }
+
+    await assert.rejects(
+      executeBrowserQualificationManifest({
+        manifest: { families: [grepFamily] },
+        cases: [failingCase],
+        workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+        createRuntime: () => {
+          const runtime = createMemoryRuntime()
+          created.push(runtime)
+          return runtime
+        },
+        observedAssetPaths: [],
+        fetchWasm: async (program) => {
+          const bytes = assets.get(program.url)
+          assert.ok(bytes, `Unexpected asset fetch ${program.url}`)
+          return bytes
+        },
+      }),
+      /simulated acceptance failure/,
+    )
+
+    expect(created).toHaveLength(1)
+    expect(created[0]!.disposed).toBe(true)
+  }, 30_000)
 })

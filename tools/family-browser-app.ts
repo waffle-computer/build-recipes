@@ -205,8 +205,8 @@ async function setupBrowserPython(
   }
 }
 
-function createBrowserRuntime(createdRuntimes: Runtime[]): Runtime {
-  const runtime = createRuntime({
+function createBrowserRuntime(): Runtime {
+  return createRuntime({
     workers: {
       fs: new URL(FamilyBrowserRoute.FS_WORKER, location.href),
       preview1: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
@@ -216,13 +216,11 @@ function createBrowserRuntime(createdRuntimes: Runtime[]): Runtime {
     filesystem: { storage: "memory" },
     observeOperations: true,
   })
-  createdRuntimes.push(runtime)
-  return runtime
 }
 
 async function main(): Promise<void> {
   const observer = installAssetFetchObserver()
-  const createdRuntimes: Runtime[] = []
+  let disposed = false
   try {
     const manifestResponse = await fetch(FamilyBrowserRoute.MANIFEST)
     if (!manifestResponse.ok) {
@@ -237,11 +235,12 @@ async function main(): Promise<void> {
       manifest,
       cases,
       workerUrl: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-      createRuntime: () => createBrowserRuntime(createdRuntimes),
+      createRuntime: createBrowserRuntime,
       fetchWasm: fetchVerifiedWasm,
       observedAssetPaths: observer.observedAssetPaths,
       setupPython: setupBrowserPython,
     })
+    disposed = outcome.disposed
     document.body.textContent = JSON.stringify({
       ok: true,
       families,
@@ -250,15 +249,14 @@ async function main(): Promise<void> {
       observedAssetFetches: observer.observedAssetPaths,
     })
   } catch (error) {
+    disposed = false
     document.body.textContent = JSON.stringify({
       ok: false,
       error: error instanceof Error ? (error.stack ?? error.message) : String(error),
     })
   } finally {
+    document.body.dataset.disposed = String(disposed)
     document.body.dataset.done = "true"
-    document.body.dataset.disposed = String(
-      createdRuntimes.length > 0 && createdRuntimes.every((runtime) => runtime.disposed),
-    )
     observer.restore()
   }
 }

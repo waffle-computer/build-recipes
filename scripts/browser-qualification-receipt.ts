@@ -12,6 +12,11 @@ import type { ConsumerCommandSpec } from "./program-registry-consumer.ts"
 export const BROWSER_RECEIPT_SCHEMA = "waffle-browser-qualification/2" as const
 
 const CONSUMER_TRANSPORTS = [CONSUMER_TRANSPORT.RAW, CONSUMER_TRANSPORT.GZIP] as const
+const TRANSPORT_ARTIFACT_EXTENSION: Readonly<Record<ConsumerTransport, string>> = {
+  [CONSUMER_TRANSPORT.RAW]: ".wasm",
+  [CONSUMER_TRANSPORT.GZIP]: ".wasm.gz",
+}
+const ALLOWED_FETCH_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"])
 const FAMILY_CONSUMER_KEYS = ["family", "programId", "raw", "gzip"] as const
 const TRANSPORT_RECEIPT_KEYS = [
   "transport",
@@ -147,10 +152,34 @@ export function requiredConsumerProbeFamilies(
   return required
 }
 
+function parseAndVerifyFetchedUrl(
+  rawUrl: unknown,
+  label: string,
+  expectedFilename: string,
+): string {
+  const url = assertNonEmptyString(rawUrl, label)
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(`${label}: invalid fetched URL "${url}"`)
+  }
+  assert.ok(
+    ALLOWED_FETCH_PROTOCOLS.has(parsed.protocol),
+    `${label}: fetched URL must use http(s), got "${url}"`,
+  )
+  assert.ok(
+    parsed.pathname.endsWith(`/${expectedFilename}`),
+    `${label}: fetched URL path "${parsed.pathname}" does not match expected artifact "${expectedFilename}"`,
+  )
+  return url
+}
+
 function verifyConsumerTransportEntry(
   raw: unknown,
   label: string,
   expectedTransport: ConsumerTransport,
+  expectedProgramId: string,
 ): ConsumerTransportReceipt {
   const entry = assertPlainObject(raw, label, TRANSPORT_RECEIPT_KEYS)
   assert.equal(entry.transport, expectedTransport, `${label}: consumer transport mismatch`)
@@ -158,8 +187,9 @@ function verifyConsumerTransportEntry(
     Array.isArray(entry.fetchedUrls) && entry.fetchedUrls.length > 0,
     `${label}: fetchedUrls must be a non-empty array`,
   )
+  const expectedFilename = `${expectedProgramId}${TRANSPORT_ARTIFACT_EXTENSION[expectedTransport]}`
   const fetchedUrls = entry.fetchedUrls.map((url, idx) =>
-    assertNonEmptyString(url, `${label}.fetchedUrls[${idx}]`),
+    parseAndVerifyFetchedUrl(url, `${label}.fetchedUrls[${idx}]`, expectedFilename),
   )
   assert.equal(entry.failureRejected, true, `${label}: corrupt probe failed`)
   const failureMessage = assertNonEmptyString(entry.failureMessage, `${label}.failureMessage`)
@@ -202,11 +232,13 @@ function verifyFamilyConsumerEntry(
     record[CONSUMER_TRANSPORTS[0]],
     `${label}.${CONSUMER_TRANSPORTS[0]}`,
     CONSUMER_TRANSPORTS[0],
+    programId,
   )
   const gzipEntry = verifyConsumerTransportEntry(
     record[CONSUMER_TRANSPORTS[1]],
     `${label}.${CONSUMER_TRANSPORTS[1]}`,
     CONSUMER_TRANSPORTS[1],
+    programId,
   )
   return { family, programId, raw: rawEntry, gzip: gzipEntry }
 }

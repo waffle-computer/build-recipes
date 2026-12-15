@@ -479,6 +479,8 @@ function makeFamilyConsumerReceipt(
     readonly httpErrorRejectedAsIntegrity?: boolean
     readonly disposed?: boolean
     readonly fetchedUrls?: readonly string[]
+    readonly rawFetchedUrls?: readonly string[]
+    readonly gzipFetchedUrls?: readonly string[]
   } = {},
 ): FamilyConsumerQualificationReceipt {
   const programId = overrides.programId ?? CONSUMER_PROBE_BY_FAMILY[family].programId
@@ -487,7 +489,8 @@ function makeFamilyConsumerReceipt(
     programId,
     raw: {
       transport: "raw",
-      fetchedUrls: overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm`],
+      fetchedUrls: overrides.rawFetchedUrls ??
+        overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm`],
       failureRejected: overrides.failureRejected ?? true,
       failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
       httpErrorRejectedAsIntegrity: overrides.httpErrorRejectedAsIntegrity ?? false,
@@ -496,7 +499,8 @@ function makeFamilyConsumerReceipt(
     },
     gzip: {
       transport: "gzip",
-      fetchedUrls: overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm.gz`],
+      fetchedUrls: overrides.gzipFetchedUrls ??
+        overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm.gz`],
       failureRejected: true,
       failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
       httpErrorRejectedAsIntegrity: false,
@@ -1669,6 +1673,73 @@ describe("program-release preflight, artifact selection, and deterministic assem
           [FAMILY.AWK],
         ),
       /fetchedUrls must be a non-empty array/,
+    )
+
+    // Substituting another family's artifact URLs (e.g. AWK's raw/gzip URLs inside Git's probe) fails closed.
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.GIT_WASI, {
+              rawFetchedUrls: ["http://127.0.0.1/assets/awk.wasm"],
+            }),
+          ],
+          "chromium",
+          [FAMILY.GIT_WASI],
+        ),
+      /does not match expected artifact "git\.wasm"/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.GIT_WASI, {
+              gzipFetchedUrls: ["http://127.0.0.1/assets/awk.wasm.gz"],
+            }),
+          ],
+          "firefox",
+          [FAMILY.GIT_WASI],
+        ),
+      /does not match expected artifact "git\.wasm\.gz"/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.GIT_WASI, {
+              rawFetchedUrls: ["http://127.0.0.1/assets/git.wasm.gz"],
+            }),
+          ],
+          "webkit",
+          [FAMILY.GIT_WASI],
+        ),
+      /does not match expected artifact "git\.wasm"/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.GIT_WASI, {
+              rawFetchedUrls: ["http://127.0.0.1/assets/notgit.wasm"],
+            }),
+          ],
+          "chromium",
+          [FAMILY.GIT_WASI],
+        ),
+      /does not match expected artifact "git\.wasm"/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.GIT_WASI, {
+              rawFetchedUrls: ["git.wasm"],
+            }),
+          ],
+          "chromium",
+          [FAMILY.GIT_WASI],
+        ),
+      /invalid fetched URL/,
     )
   })
   test(

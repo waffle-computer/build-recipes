@@ -36,7 +36,10 @@ import {
   type FamilyBundleProgramRecord,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
-import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
+import {
+  verifyFamilyOfflineProof,
+  type OfflineRawRebuildCallback,
+} from "../tools/offline/family-offline-proof.ts"
 import {
   browserHelpers,
   deriveUpstreamsFromSourceLock,
@@ -95,6 +98,7 @@ interface FamilyProducerSpec {
   readonly postRestoreBuildSteps: readonly GateCommand[]
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
+  readonly rebuildRaw?: OfflineRawRebuildCallback
 }
 
 function sha256Hex(bytes: Uint8Array | string): string {
@@ -1418,6 +1422,7 @@ async function main(): Promise<void> {
         })),
         admitted,
         rawRoutes: spec.rawRoutes,
+        ...(spec.rebuildRaw ? { rebuildRaw: spec.rebuildRaw } : {}),
         evidenceDir,
         sdkCacheDir: cacheDir,
         upstreamArchiveDir: process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
