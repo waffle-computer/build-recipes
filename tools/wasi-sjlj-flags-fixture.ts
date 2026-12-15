@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os"
 import { dirname, resolve } from "node:path"
 import {
+  readWasiLibcPin,
   runtimeBuildInputs,
   wasiBuildConfiguration,
   wasiSysrootOutputs,
@@ -31,8 +32,12 @@ export const expectedSjljLinkFlags = [
 export const expectedCLinkFlags = Array.from<string>(expectedSjljLinkFlags).concat("--no-wasm-opt")
 
 export function writeFixtureSdk(sdk: string): void {
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
   mkdirSync(resolve(sdk, "bin"), { recursive: true })
-  writeFileSync(resolve(sdk, "VERSION"), "34.0\nwasi-libc: 2e6fb9d8ee0c\n")
+  writeFileSync(
+    resolve(sdk, "VERSION"),
+    `${pin.wasiSdkBuildVersion}\nwasi-libc: ${pin.wasiSdkLibcRevision}\nllvm: ${pin.llvmRevision.slice(0, 12)}\n`,
+  )
   writeFileSync(resolve(sdk, "bin/clang"), "#!/bin/sh\nexit 1\n", { mode: 0o755 })
 }
 
@@ -44,7 +49,7 @@ export interface ReceiptedWasiRecipeOptions {
 }
 
 /**
- * Temporary wasi-sdk 34.0 + pre-receipted patched sysroot so producer route tests exercise
+ * Temporary wasi-sdk 35.0 + pre-receipted patched sysroot so producer route tests exercise
  * the real `wasiBuildConfiguration` and `wasiBuildEnvironment` without building wasi-libc.
  */
 export function createReceiptedWasiRecipe(options: ReceiptedWasiRecipeOptions = {}) {

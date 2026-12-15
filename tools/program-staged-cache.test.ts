@@ -81,7 +81,7 @@ const MOCK_TOOLCHAINS: FamilyStagedKeyToolchains = {
   bun: { version: "1.4.4", revision: "rev1" },
   wasiSdk: {
     identities: { [wasiTarget]: "id-ordinary", [WASI_THREADS_TARGET]: "id-threads" },
-    version: "34.0",
+    version: "35.0+m",
     treeSha256: "b".repeat(64),
   },
   wasmOpt: {
