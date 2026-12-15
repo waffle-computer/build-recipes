@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs"
+import { execFileSync, spawnSync, type SpawnSyncOptions } from "node:child_process"
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
 import { isAbsolute, join, relative } from "node:path"
 import type { WasiTarget } from "@waffle-os/runtime/tooling"
 import type { OnboardedFamily } from "../family-spec.ts"
@@ -30,7 +38,60 @@ const OFFLINE_ENV_KEYS = {
   HTTP_PROXY_LOWER: "http_proxy",
   HTTPS_PROXY_LOWER: "https_proxy",
   ALL_PROXY_LOWER: "all_proxy",
+  NODE_OPTIONS: "NODE_OPTIONS",
 } as const
+
+const OFFLINE_GUARD_FILENAME = "waffle-offline-network-guard.cjs"
+const OFFLINE_NETWORK_ERROR = "Offline raw rebuild refused child network access"
+const UNSHARE_COMMAND = "unshare"
+const UNSHARE_NET_ARGS: readonly string[] = ["-r", "-n", "--"]
+
+let cachedUnshareNetAvailable: boolean | undefined
+
+function supportsLinuxNetworkNamespace(): boolean {
+  if (cachedUnshareNetAvailable !== undefined) return cachedUnshareNetAvailable
+  if (process.platform !== "linux") {
+    cachedUnshareNetAvailable = false
+    return false
+  }
+  const probe = spawnSync(UNSHARE_COMMAND, UNSHARE_NET_ARGS.concat("true"), { stdio: "ignore" })
+  cachedUnshareNetAvailable = probe.status === 0
+  return cachedUnshareNetAvailable
+}
+
+function writeOfflineNetworkGuard(scratchDir: string): string {
+  const guardPath = join(scratchDir, OFFLINE_GUARD_FILENAME)
+  const source = [
+    "'use strict';",
+    `const msg = ${JSON.stringify(OFFLINE_NETWORK_ERROR)};`,
+    "const fail = (op) => { throw new Error(msg + ': ' + op); };",
+    "globalThis.fetch = (input) => fail('fetch ' + String(input));",
+    "const http = require('node:http');",
+    "const https = require('node:https');",
+    "const net = require('node:net');",
+    "const tls = require('node:tls');",
+    "const dgram = require('node:dgram');",
+    "http.request = () => fail('http.request');",
+    "http.get = () => fail('http.get');",
+    "https.request = () => fail('https.request');",
+    "https.get = () => fail('https.get');",
+    "net.connect = () => fail('net.connect');",
+    "net.createConnection = () => fail('net.createConnection');",
+    "net.Socket.prototype.connect = function connect() { fail('net.Socket.connect'); };",
+    "tls.connect = () => fail('tls.connect');",
+    "dgram.createSocket = () => fail('dgram.createSocket');",
+    "",
+  ].join("\n")
+  writeFileSync(guardPath, source, "utf8")
+  return guardPath
+}
+
+function appendNodeRequireOption(existing: string | undefined, guardPath: string): string {
+  const flag = `--require=${guardPath}`
+  if (!existing || existing.trim().length === 0) return flag
+  if (existing.includes(flag)) return existing
+  return `${existing} ${flag}`
+}
 
 export const OFFLINE_REBUILD_ENV_VALUES = {
   WAFFLE_OFFLINE: "1",
@@ -82,6 +143,11 @@ export interface OfflineRawRebuildContext {
   readonly scratchDir: string
   readonly programs: readonly OfflineRebuildProgramTarget[]
   readonly env: NodeJS.ProcessEnv
+  readonly runOfflineCommand: (
+    command: string,
+    args: readonly string[],
+    options?: Pick<SpawnSyncOptions, "cwd" | "stdio" | "timeout">,
+  ) => string
 }
 
 export type OfflineRawRebuildCallback = (
@@ -112,6 +178,7 @@ export function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 function offlineEnvPatch(params: {
   readonly tmpDir: string
   readonly upstreamArchiveDir?: string
+  readonly nodeOptions?: string
 }): Readonly<Record<string, string | undefined>> {
   const patch: Record<string, string | undefined> = {
     [OFFLINE_ENV_KEYS.WAFFLE_OFFLINE]: OFFLINE_REBUILD_ENV_VALUES.WAFFLE_OFFLINE,
@@ -119,6 +186,9 @@ function offlineEnvPatch(params: {
     [OFFLINE_ENV_KEYS.NPM_CONFIG_OFFLINE]: OFFLINE_REBUILD_ENV_VALUES.NPM_CONFIG_OFFLINE,
     [OFFLINE_ENV_KEYS.TMPDIR]: params.tmpDir,
     [OFFLINE_ENV_KEYS.UPSTREAM_ARCHIVE_DIR]: params.upstreamArchiveDir,
+    ...(params.nodeOptions !== undefined
+      ? { [OFFLINE_ENV_KEYS.NODE_OPTIONS]: params.nodeOptions }
+      : {}),
   }
   for (const key of STRIPPED_ENV_KEYS) {
     patch[key] = undefined
@@ -131,10 +201,21 @@ function offlineEnvPatch(params: {
 
 export function buildOfflineRebuildEnv(
   baseEnv: NodeJS.ProcessEnv,
-  params: { readonly tmpDir: string; readonly upstreamArchiveDir?: string },
+  params: {
+    readonly tmpDir: string
+    readonly upstreamArchiveDir?: string
+    readonly networkGuardPath?: string
+  },
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = stripTokens(baseEnv)
-  const patch = offlineEnvPatch(params)
+  const nodeOptions = params.networkGuardPath
+    ? appendNodeRequireOption(env[OFFLINE_ENV_KEYS.NODE_OPTIONS], params.networkGuardPath)
+    : undefined
+  const patch = offlineEnvPatch({
+    tmpDir: params.tmpDir,
+    upstreamArchiveDir: params.upstreamArchiveDir,
+    nodeOptions,
+  })
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) delete env[key]
     else env[key] = value
@@ -168,9 +249,11 @@ function formatFetchTarget(input: RequestInfo | URL): string {
 }
 
 async function runWithOfflineGuards<T>(
+  hydratedRoot: string,
   patch: Readonly<Record<string, string | undefined>>,
   fn: () => Promise<T> | T,
 ): Promise<T> {
+  const previousCwd = process.cwd()
   const previousEnv = applyProcessEnvPatch(patch)
   const previousFetch = globalThis.fetch
   const blockedFetch: typeof fetch = Object.assign(
@@ -184,9 +267,11 @@ async function runWithOfflineGuards<T>(
     },
   )
   globalThis.fetch = blockedFetch
+  process.chdir(hydratedRoot)
   try {
     return await fn()
   } finally {
+    process.chdir(previousCwd)
     globalThis.fetch = previousFetch
     restoreProcessEnv(previousEnv)
   }
@@ -246,10 +331,32 @@ function assertContainedRebuiltWasm(
   return realWasm
 }
 
+function assertUnchangedDirectoryRoot(
+  dirPath: string,
+  expectedRealPath: string,
+  label: string,
+): void {
+  const stats = lstatSync(dirPath)
+  assert.ok(!stats.isSymbolicLink(), `${label}: root directory must not be a symlink: "${dirPath}"`)
+  assert.ok(stats.isDirectory(), `${label}: root directory must remain a directory: "${dirPath}"`)
+  const actualRealPath = realpathSync(dirPath)
+  assert.equal(
+    actualRealPath,
+    expectedRealPath,
+    `${label}: root directory was redirected from "${expectedRealPath}" to "${actualRealPath}"`,
+  )
+}
+
 function resolveExpectedRawDigest(
   expectedRoute: RawRouteInput,
   label: string,
 ): { readonly bytes?: number; readonly sha256: string } {
+  if (expectedRoute.expectedBytes !== undefined) {
+    assert.ok(
+      Number.isInteger(expectedRoute.expectedBytes) && expectedRoute.expectedBytes >= 0,
+      `${label}: expectedBytes must be a non-negative integer`,
+    )
+  }
   if (expectedRoute.expectedSha256 !== undefined) {
     assert.ok(
       HEX_64.test(expectedRoute.expectedSha256),
@@ -262,7 +369,7 @@ function resolveExpectedRawDigest(
   }
   const checkoutBytes = readFileSync(expectedRoute.wasmPath)
   return {
-    bytes: checkoutBytes.byteLength,
+    bytes: expectedRoute.expectedBytes ?? checkoutBytes.byteLength,
     sha256: sha256Hex(checkoutBytes),
   }
 }
@@ -315,14 +422,41 @@ export async function runOfflineRawRebuild(params: {
     return { programId: program.id, routeId: route.id, target }
   })
 
+  const expectedOutputRoot = realpathSync(params.outputDir)
+  const expectedHydratedRoot = realpathSync(params.hydratedRoot)
+  const networkGuardPath = writeOfflineNetworkGuard(params.scratchDir)
+  const nodeOptions = appendNodeRequireOption(
+    process.env[OFFLINE_ENV_KEYS.NODE_OPTIONS],
+    networkGuardPath,
+  )
+
   const patch = offlineEnvPatch({
     tmpDir: params.scratchDir,
     upstreamArchiveDir: params.upstreamArchiveDir,
+    nodeOptions,
   })
   const offlineEnv = buildOfflineRebuildEnv(process.env, {
     tmpDir: params.scratchDir,
     upstreamArchiveDir: params.upstreamArchiveDir,
+    networkGuardPath,
   })
+  const runOfflineCommand: OfflineRawRebuildContext["runOfflineCommand"] = (
+    command,
+    args,
+    options = {},
+  ) => {
+    const cwd = options.cwd ?? params.hydratedRoot
+    const useNamespace = supportsLinuxNetworkNamespace()
+    const execCommand = useNamespace ? UNSHARE_COMMAND : command
+    const execArgs = useNamespace ? UNSHARE_NET_ARGS.concat(command, args) : Array.from(args)
+    return execFileSync(execCommand, execArgs, {
+      cwd,
+      env: offlineEnv,
+      encoding: "utf8",
+      stdio: options.stdio ?? "pipe",
+      timeout: options.timeout,
+    })
+  }
   const context: OfflineRawRebuildContext = {
     family: params.family,
     hydratedRoot: params.hydratedRoot,
@@ -336,16 +470,25 @@ export async function runOfflineRawRebuild(params: {
     scratchDir: params.scratchDir,
     programs,
     env: offlineEnv,
+    runOfflineCommand,
   }
 
-  const rebuiltRoutes = await runWithOfflineGuards(patch, () => params.rebuildRaw(context))
+  const rebuiltRoutes = await runWithOfflineGuards(params.hydratedRoot, patch, () =>
+    params.rebuildRaw(context),
+  )
   assert.equal(
     rebuiltRoutes.length,
     params.admittedPrograms.length,
     `Offline raw rebuild for ${params.family} returned ${rebuiltRoutes.length} routes, expected ${params.admittedPrograms.length}`,
   )
 
-  const allowedRoots = [realpathSync(params.outputDir), realpathSync(params.hydratedRoot)]
+  assertUnchangedDirectoryRoot(params.outputDir, expectedOutputRoot, `${params.family} outputDir`)
+  assertUnchangedDirectoryRoot(
+    params.hydratedRoot,
+    expectedHydratedRoot,
+    `${params.family} hydratedRoot`,
+  )
+  const allowedRoots = [expectedOutputRoot, expectedHydratedRoot]
   const rawWasmPathByProgram = new Map<string, string>()
   const rebuiltRawPrograms: RebuiltRawArtifactSummary[] = []
 

@@ -1,15 +1,18 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import {
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs"
+import { createServer, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
@@ -441,6 +444,7 @@ function assertOfflineRebuildContext(context: OfflineRawRebuildContext): void {
   expect(context.programs).toEqual([
     { programId: "awk", routeId: "awk-onetrueawk-c", target: "wasm32-wasip1" },
   ])
+  expect(process.cwd()).toBe(realpathSync(context.hydratedRoot))
   expect(context.env.WAFFLE_OFFLINE).toBe(OFFLINE_REBUILD_ENV_VALUES.WAFFLE_OFFLINE)
   expect(context.env.CARGO_NET_OFFLINE).toBe(OFFLINE_REBUILD_ENV_VALUES.CARGO_NET_OFFLINE)
   expect(context.env.npm_config_offline).toBe(OFFLINE_REBUILD_ENV_VALUES.NPM_CONFIG_OFFLINE)
@@ -450,6 +454,118 @@ function assertOfflineRebuildContext(context: OfflineRawRebuildContext): void {
   assert.throws(
     () => globalThis.fetch("https://example.invalid/should-not-fetch"),
     /Offline raw rebuild refused network fetch/,
+  )
+}
+
+function startLocalFixtureServer(): Promise<{
+  readonly server: Server
+  readonly url: string
+  readonly requests: string[]
+}> {
+  const requests: string[] = []
+  const server = createServer((req, res) => {
+    requests.push(req.url ?? "/")
+    res.writeHead(200, { "content-type": "text/plain" })
+    res.end("leaked-from-parent-http")
+  })
+  return new Promise((resolvePromise, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address() as AddressInfo
+      resolvePromise({ server, url: `http://127.0.0.1:${address.port}/probe`, requests })
+    })
+  })
+}
+
+function closeServer(server: Server): Promise<void> {
+  return new Promise((resolvePromise) => {
+    server.close(() => resolvePromise())
+  })
+}
+
+function runRelativeInputSubprocess(
+  context: OfflineRawRebuildContext,
+  relativeInputPath: string,
+  rawBytes: Uint8Array,
+): { readonly routeId: string; readonly wasmPath: string } {
+  const rebuiltPath = join(context.outputDir, "awk.wasm")
+  const buildScript = [
+    "const fs = require('node:fs');",
+    "fs.readFileSync(process.argv[1]);",
+    "fs.writeFileSync(process.argv[2], Buffer.from(process.argv[3], 'base64'));",
+  ].join(" ")
+  context.runOfflineCommand("node", [
+    "-e",
+    buildScript,
+    relativeInputPath,
+    rebuiltPath,
+    Buffer.from(rawBytes).toString("base64"),
+  ])
+  return { routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }
+}
+
+async function runOfflineIsolationSubchecks(
+  baseOptions: Omit<Parameters<typeof verifyFamilyOfflineProof>[0], "rawRoutes" | "rebuildRaw">,
+  scratch: string,
+  rawWasm: string,
+  rawBytes: Uint8Array,
+): Promise<void> {
+  const checkoutRoutes = [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }]
+  const { server, url, requests } = await startLocalFixtureServer()
+  try {
+    // Child Node process with context.env AND runOfflineCommand must both fail to fetch local HTTP fixture.
+    await verifyFamilyOfflineProof({
+      ...baseOptions,
+      rawRoutes: checkoutRoutes,
+      rebuildRaw: (context) => {
+        const fetchScript = `fetch(${JSON.stringify(url)}).then(() => process.exit(0), () => process.exit(42))`
+        const directChild = spawnSync("node", ["-e", fetchScript], {
+          cwd: context.hydratedRoot,
+          env: context.env,
+          encoding: "utf8",
+        })
+        expect(directChild.status).not.toBe(0)
+        assert.throws(() => context.runOfflineCommand("node", ["-e", fetchScript]))
+        return [runRelativeInputSubprocess(context, "packages/awk/sources.lock.json", rawBytes)]
+      },
+    })
+    expect(requests).toEqual([])
+  } finally {
+    await closeServer(server)
+  }
+
+  // Replacing outputDir with a symlink to checkout scratch must fail root containment.
+  await assert.rejects(
+    verifyFamilyOfflineProof({
+      ...baseOptions,
+      rawRoutes: checkoutRoutes,
+      rebuildRaw: (context) => {
+        rmSync(context.outputDir, { recursive: true, force: true })
+        symlinkSync(scratch, context.outputDir)
+        return [
+          { routeId: "awk-onetrueawk-c", wasmPath: join(context.outputDir, "checkout-awk.wasm") },
+        ]
+      },
+    }),
+    /root directory must not be a symlink/,
+  )
+
+  // expectedBytes must be enforced even when expectedSha256 is omitted.
+  await assert.rejects(
+    verifyFamilyOfflineProof({
+      ...baseOptions,
+      rawRoutes: [
+        {
+          routeId: "awk-onetrueawk-c",
+          wasmPath: rawWasm,
+          expectedBytes: rawBytes.byteLength + 7,
+        },
+      ],
+      rebuildRaw: (context) => [
+        runRelativeInputSubprocess(context, "packages/awk/sources.lock.json", rawBytes),
+      ],
+    }),
+    /Rebuilt raw Wasm byte length mismatch for awk\/awk/,
   )
 }
 
@@ -589,25 +705,30 @@ async function runOfflineRawRebuildChecks(): Promise<void> {
       /must not be a symlink/,
     )
 
-    // 3. When a required archived source input is missing from the hydrated tree, offline proof MUST fail
-    //    even though the warm staged cache, checkout dist/, and checkout raw Wasm are all present.
-    await assert.rejects(
-      verifyFamilyOfflineProof({
-        ...baseOptions,
-        rawRoutes: checkoutRoutes,
-        rebuildRaw: (context) => {
-          const archivedInput = join(context.packageRoot, unarchivedSourceName)
-          assert.ok(
-            existsSync(archivedInput),
-            `Missing required archived source input: ${unarchivedSourceName}`,
-          )
-          const rebuiltPath = join(context.outputDir, "awk.wasm")
-          writeFileSync(rebuiltPath, rawBytes)
-          return [{ routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }]
-        },
-      }),
-      /Missing required archived source input: required-unarchived-input\.c/,
-    )
+    // 3. Exercise the same relative-path subprocess command with an archived input (pass) and with an
+    //    unarchived input that exists ONLY in the caller's cwd (must fail even with warm cache & checkout Wasm).
+    const callerDir = join(scratch, "caller-cwd")
+    mkdirSync(callerDir, { recursive: true })
+    writeFileSync(join(callerDir, unarchivedSourceName), "int main(void) { return 0; }\n")
+    const originalCwd = process.cwd()
+    process.chdir(callerDir)
+    try {
+      expect(existsSync(unarchivedSourceName)).toBe(true)
+      await assert.rejects(
+        verifyFamilyOfflineProof({
+          ...baseOptions,
+          rawRoutes: checkoutRoutes,
+          rebuildRaw: (context) => [
+            runRelativeInputSubprocess(context, unarchivedSourceName, rawBytes),
+          ],
+        }),
+        /ENOENT/,
+      )
+    } finally {
+      process.chdir(originalCwd)
+    }
+
+    await runOfflineIsolationSubchecks(baseOptions, scratch, rawWasm, rawBytes)
 
     // 4. Diverged rebuilt raw bytes (same length 1-byte mutation and length change) must fail clearly.
     const sameLengthMutated = Uint8Array.from(rawBytes)
