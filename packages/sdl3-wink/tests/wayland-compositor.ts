@@ -14,6 +14,7 @@ const WL = {
   GLOBAL_OUTPUT: 4,
   GLOBAL_SEAT: 5,
   GLOBAL_FRACTIONAL_SCALE: 6,
+  GLOBAL_DATA_DEVICE_MANAGER: 7,
   DISPLAY_SYNC: 0,
   DISPLAY_GET_REGISTRY: 1,
   DISPLAY_EVENT_DELETE_ID: 1,
@@ -86,6 +87,14 @@ const WL = {
   GPU_SURF_ABANDON_TICKET: 2,
   GPU_SURF_EVENT_BOUND: 0,
   GPU_SURF_EVENT_REVOKED: 1,
+  DATA_DEVICE_MGR_CREATE_DATA_SOURCE: 0,
+  DATA_DEVICE_MGR_GET_DATA_DEVICE: 1,
+  DATA_DEVICE_MGR_RELEASE: 2,
+  DATA_DEVICE_SET_SELECTION: 1,
+  DATA_DEVICE_RELEASE: 2,
+  DATA_SOURCE_OFFER: 0,
+  DATA_SOURCE_DESTROY: 1,
+  DATA_SOURCE_EVENT_SEND: 1,
   REVOKE_RESIZED: 2,
   WL_FIXED_SCALE: 256,
 } as const
@@ -107,6 +116,9 @@ const OBJ_KIND = {
   GPU_MANAGER: "gpu_manager",
   GPU_SURFACE: "gpu_surface",
   WL_BUFFER: "wl_buffer",
+  DATA_DEVICE_MANAGER: "wl_data_device_manager",
+  DATA_DEVICE: "wl_data_device",
+  DATA_SOURCE: "wl_data_source",
 } as const
 
 type ObjKind = (typeof OBJ_KIND)[keyof typeof OBJ_KIND]
@@ -118,6 +130,7 @@ const WL_IFACE = {
   OUTPUT: "wl_output",
   SEAT: "wl_seat",
   FRACTIONAL_SCALE: "wp_fractional_scale_manager_v1",
+  DATA_DEVICE_MANAGER: "wl_data_device_manager",
 } as const
 
 const SOCKET_OP = {
@@ -138,7 +151,9 @@ const WL_RECV_CHUNK_BYTES = 32768
 const WL_COMPOSITOR_VER = 4
 const WL_OUTPUT_VER = 4
 const WL_SEAT_VER = 5
+const WL_DATA_DEVICE_MANAGER_VER = 3
 const WL_SINGLE_VER = 1
+const CLIPBOARD_READ_CHUNK_BYTES = 4096
 const WASI_ECONNRESET = 15
 const INITIAL_TIMESTAMP_MS = 100
 const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
@@ -193,6 +208,11 @@ export interface PresentedFrameInfo {
   readonly width: number
   readonly height: number
   readonly resizeGeneration: number
+}
+
+export interface ClipboardSelectionInfo {
+  readonly sourceId: number
+  readonly mimeTypes: readonly string[]
 }
 
 interface Waiter<T> {
@@ -250,6 +270,9 @@ export interface MultiWindowWaylandCompositor {
   sendPointerClick(slotIndex: number, x: number, y: number): void
   sendKey(slotIndex: number, evdevCode: number): void
   sendClose(slotIndex: number): void
+  waitForClipboardSelection(): Promise<ClipboardSelectionInfo>
+  sendClipboardClosedReader(mimeType: string): Promise<void>
+  readClipboardSelection(mimeType: string): Promise<string>
   raceFatal<T>(promise: Promise<T>): Promise<T>
   close(): Promise<void>
 }
@@ -281,9 +304,12 @@ interface CompositorState {
   keyboardId: number
   pointerFocusSurfaceId: number
   keyboardFocusSurfaceId: number
+  selectionSourceId: number
   closing: boolean
   fatalError: unknown
   readonly objects: Map<number, ObjKind>
+  readonly dataSourceMimes: Map<number, Set<string>>
+  readonly selectionWaiters: Set<Waiter<ClipboardSelectionInfo>>
   readonly slotsByIndex: Map<number, WindowSlot>
   readonly slotsByWlSurface: Map<number, WindowSlot>
   readonly slotsByXdgSurface: Map<number, WindowSlot>
@@ -399,6 +425,10 @@ function rejectAllWaiters(state: CompositorState, error: unknown): void {
     state.windowWaiters.delete(slotIndex)
     waiter.reject(error)
   }
+  for (const waiter of state.selectionWaiters) {
+    state.selectionWaiters.delete(waiter)
+    waiter.reject(error)
+  }
   for (const slot of state.slotsByIndex.values()) {
     rejectSlotFrameWaiters(slot, error)
   }
@@ -490,6 +520,20 @@ function sendBytes(state: CompositorState, bytes: Uint8Array, handles?: readonly
   state.sendChain = state.sendChain
     .then(() => performSendBytes(state, client, bytes, handles))
     .catch((error: unknown) => recordSendError(state, error))
+}
+
+function sendBytesAndAwait(
+  state: CompositorState,
+  bytes: Uint8Array,
+  handles?: readonly string[],
+): Promise<void> {
+  const client = state.activeClient
+  if (client === NO_ACTIVE_CLIENT || state.closing) {
+    return Promise.reject(new Error(COMPOSITOR_CLOSED_ERR))
+  }
+  const pending = state.sendChain.then(() => performSendBytes(state, client, bytes, handles))
+  state.sendChain = pending.catch((error: unknown) => recordSendError(state, error))
+  return pending
 }
 
 function sendDeleteId(state: CompositorState, objectId: number): void {
@@ -617,6 +661,15 @@ function handleDisplayReq(state: CompositorState, opcode: number, dv: DataView):
       WL_SINGLE_VER,
     ),
   )
+  sendBytes(
+    state,
+    encodeRegistryGlobal(
+      regId,
+      WL.GLOBAL_DATA_DEVICE_MANAGER,
+      WL_IFACE.DATA_DEVICE_MANAGER,
+      WL_DATA_DEVICE_MANAGER_VER,
+    ),
+  )
 }
 
 function sendOutputInitialEvents(state: CompositorState, outputId: number): void {
@@ -679,6 +732,10 @@ function handleRegistryBind(state: CompositorState, dv: DataView, u8: Uint8Array
   }
   if (text === WL_IFACE.FRACTIONAL_SCALE) {
     state.objects.set(newId, OBJ_KIND.FRAC_MANAGER)
+    return
+  }
+  if (text === WL_IFACE.DATA_DEVICE_MANAGER) {
+    state.objects.set(newId, OBJ_KIND.DATA_DEVICE_MANAGER)
   }
 }
 
@@ -1003,6 +1060,124 @@ function handleXdgWmBaseReq(state: CompositorState, opcode: number, dv: DataView
   state.slotsByXdgSurface.set(xdgSurfId, slot)
 }
 
+function handleDataDeviceManagerReq(
+  state: CompositorState,
+  objectId: number,
+  opcode: number,
+  dv: DataView,
+): void {
+  if (opcode === WL.DATA_DEVICE_MGR_CREATE_DATA_SOURCE) {
+    const sourceId = dv.getUint32(8, true)
+    state.objects.set(sourceId, OBJ_KIND.DATA_SOURCE)
+    state.dataSourceMimes.set(sourceId, new Set())
+    return
+  }
+  if (opcode === WL.DATA_DEVICE_MGR_GET_DATA_DEVICE) {
+    state.objects.set(dv.getUint32(8, true), OBJ_KIND.DATA_DEVICE)
+    return
+  }
+  if (opcode === WL.DATA_DEVICE_MGR_RELEASE) {
+    state.objects.delete(objectId)
+    sendDeleteId(state, objectId)
+  }
+}
+
+function handleDataDeviceReq(
+  state: CompositorState,
+  objectId: number,
+  opcode: number,
+  dv: DataView,
+): void {
+  if (opcode === WL.DATA_DEVICE_SET_SELECTION) {
+    const sourceId = dv.getUint32(8, true)
+    state.selectionSourceId = sourceId
+    if (sourceId === NO_OBJECT_ID) return
+    const info: ClipboardSelectionInfo = {
+      sourceId,
+      mimeTypes: Array.from(state.dataSourceMimes.get(sourceId) ?? []),
+    }
+    for (const waiter of state.selectionWaiters) {
+      state.selectionWaiters.delete(waiter)
+      waiter.resolve(info)
+    }
+    return
+  }
+  if (opcode === WL.DATA_DEVICE_RELEASE) {
+    state.objects.delete(objectId)
+    sendDeleteId(state, objectId)
+  }
+}
+
+function handleDataSourceReq(
+  state: CompositorState,
+  objectId: number,
+  opcode: number,
+  dv: DataView,
+  msgBytes: Uint8Array,
+): void {
+  if (opcode === WL.DATA_SOURCE_OFFER) {
+    const { text } = readWlString(dv, msgBytes, 8)
+    state.dataSourceMimes.get(objectId)?.add(text)
+    return
+  }
+  if (opcode === WL.DATA_SOURCE_DESTROY) {
+    state.objects.delete(objectId)
+    state.dataSourceMimes.delete(objectId)
+    if (state.selectionSourceId === objectId) state.selectionSourceId = NO_OBJECT_ID
+    sendDeleteId(state, objectId)
+  }
+}
+
+async function sendClipboardClosedReader(state: CompositorState, mimeType: string): Promise<void> {
+  const sourceId = state.selectionSourceId
+  if (sourceId === NO_OBJECT_ID) {
+    throw new Error("No active Wayland clipboard selection source")
+  }
+  const pipe = await state.listener.createPipe()
+  let readReleased = false
+  try {
+    await state.listener.release(pipe.read)
+    readReleased = true
+    const msg = encodeMessage(sourceId, WL.DATA_SOURCE_EVENT_SEND, encodeWlString(mimeType))
+    await sendBytesAndAwait(state, msg, [pipe.write])
+  } finally {
+    if (!readReleased) await state.listener.release(pipe.read).catch(() => {})
+    await state.listener.release(pipe.write).catch(() => {})
+  }
+}
+
+async function readPipeToString(
+  listener: RuntimeLocalListener,
+  readHandle: string,
+): Promise<string> {
+  const chunks: Uint8Array[] = []
+  while (true) {
+    const chunk = await listener.readPipe(readHandle, CLIPBOARD_READ_CHUNK_BYTES)
+    if (chunk.byteLength === 0) break
+    chunks.push(chunk)
+  }
+  return new TextDecoder().decode(concatBytes(chunks))
+}
+
+async function readClipboardSelection(state: CompositorState, mimeType: string): Promise<string> {
+  const sourceId = state.selectionSourceId
+  if (sourceId === NO_OBJECT_ID) {
+    throw new Error("No active Wayland clipboard selection source")
+  }
+  const pipe = await state.listener.createPipe()
+  let writeReleased = false
+  try {
+    const msg = encodeMessage(sourceId, WL.DATA_SOURCE_EVENT_SEND, encodeWlString(mimeType))
+    await sendBytesAndAwait(state, msg, [pipe.write])
+    await state.listener.release(pipe.write)
+    writeReleased = true
+    return await readPipeToString(state.listener, pipe.read)
+  } finally {
+    if (!writeReleased) await state.listener.release(pipe.write).catch(() => {})
+    await state.listener.release(pipe.read).catch(() => {})
+  }
+}
+
 async function dispatchMessage(
   state: CompositorState,
   objectId: number,
@@ -1048,6 +1223,15 @@ async function dispatchMessage(
       return
     case OBJ_KIND.GPU_SURFACE:
       await handleGpuSurfaceReq(state, objectId, opcode, dv)
+      return
+    case OBJ_KIND.DATA_DEVICE_MANAGER:
+      handleDataDeviceManagerReq(state, objectId, opcode, dv)
+      return
+    case OBJ_KIND.DATA_DEVICE:
+      handleDataDeviceReq(state, objectId, opcode, dv)
+      return
+    case OBJ_KIND.DATA_SOURCE:
+      handleDataSourceReq(state, objectId, opcode, dv, msgBytes)
       return
     case OBJ_KIND.WL_OUTPUT:
     case OBJ_KIND.WL_POINTER:
@@ -1266,9 +1450,12 @@ export function startMultiWindowWaylandCompositor(
     keyboardId: NO_OBJECT_ID,
     pointerFocusSurfaceId: NO_OBJECT_ID,
     keyboardFocusSurfaceId: NO_OBJECT_ID,
+    selectionSourceId: NO_OBJECT_ID,
     closing: false,
     fatalError: null,
     objects: new Map<number, ObjKind>([[WL.DISPLAY_ID, OBJ_KIND.DISPLAY]]),
+    dataSourceMimes: new Map(),
+    selectionWaiters: new Set(),
     slotsByIndex: new Map(),
     slotsByWlSurface: new Map(),
     slotsByXdgSurface: new Map(),
@@ -1383,6 +1570,24 @@ export function startMultiWindowWaylandCompositor(
     },
     sendClose(slotIndex: number): void {
       sendCloseEvent(state, slotIndex)
+    },
+    waitForClipboardSelection(): Promise<ClipboardSelectionInfo> {
+      if (state.fatalError !== null) return Promise.reject(state.fatalError)
+      if (state.selectionSourceId !== NO_OBJECT_ID) {
+        return Promise.resolve({
+          sourceId: state.selectionSourceId,
+          mimeTypes: Array.from(state.dataSourceMimes.get(state.selectionSourceId) ?? []),
+        })
+      }
+      return new Promise((resolve, reject) => {
+        state.selectionWaiters.add({ resolve, reject })
+      })
+    },
+    sendClipboardClosedReader(mimeType: string): Promise<void> {
+      return sendClipboardClosedReader(state, mimeType)
+    },
+    readClipboardSelection(mimeType: string): Promise<string> {
+      return readClipboardSelection(state, mimeType)
     },
     raceFatal<T>(promise: Promise<T>): Promise<T> {
       return raceCompositorFatal(state, promise)

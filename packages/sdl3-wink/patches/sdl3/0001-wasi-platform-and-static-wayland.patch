@@ -274,30 +274,6 @@ diff --git a/src/video/wayland/SDL_waylandmouse.c b/src/video/wayland/SDL_waylan
          vdata->cursor_themes[vdata->num_cursor_themes].size = scaled_size;
          vdata->cursor_themes[vdata->num_cursor_themes++].theme = theme;
      }
-diff --git a/src/video/wayland/SDL_waylanddatamanager.c b/src/video/wayland/SDL_waylanddatamanager.c
---- a/src/video/wayland/SDL_waylanddatamanager.c
-+++ b/src/video/wayland/SDL_waylanddatamanager.c
-@@ -133,5 +133,12 @@
- static int sigtimedwait(const sigset_t *set, siginfo_t *info, const struct timespec *timeout)
- {
-+#ifdef __wasi__
-+    (void)set;
-+    (void)info;
-+    (void)timeout;
-+    errno = EAGAIN;
-+    return -1;
-+#else
-     struct timespec elapsed = { 0 }, rem = { 0 };
-     sigset_t pending;
- 
-@@ -163,6 +170,7 @@ static int sigtimedwait(const sigset_t *set, siginfo_t *info, const struct times
- 
-     errno = EAGAIN;
-     return -1;
-+#endif
- }
- #endif
- 
 diff --git a/src/video/wayland/SDL_waylandvideo.c b/src/video/wayland/SDL_waylandvideo.c
 --- a/src/video/wayland/SDL_waylandvideo.c
 +++ b/src/video/wayland/SDL_waylandvideo.c

@@ -20,6 +20,9 @@ export interface Sdl3ContractOutput {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string
+  readonly clipboardOffers: readonly string[]
+  readonly clipboardText: string
+  readonly postClipboardLitPixels: number
   readonly reinitLitPixels: number
 }
 
@@ -66,6 +69,7 @@ const WAYLAND_SOCKET_NAME = "wayland-sdl3"
 const CONTRACT_SOCKET_NAME = "wayland-sdl3-contract"
 const CONTRACT_SHARED_SLOT = 3
 const CONTRACT_REINIT_SLOT = 4
+const CLIPBOARD_TEXT_MIME = "text/plain;charset=utf-8"
 const SHRINK_W = 200
 const SHRINK_H = 160
 const REGROW_W = 280
@@ -536,8 +540,37 @@ async function runContractScenario(
     compositor.waitForFrame(CONTRACT_SHARED_SLOT, 1),
     "contract shared frame 1",
   )
-  await waitPresentedCanvas(sharedCanvas, sharedFrame.width, sharedFrame.height)
+  const sharedPixels1 = await waitPresentedCanvas(
+    sharedCanvas,
+    sharedFrame.width,
+    sharedFrame.height,
+  )
+
+  const selection = await guardExit(
+    compositor.waitForClipboardSelection(),
+    "contract clipboard selection",
+  )
+  await guardExit(
+    compositor.sendClipboardClosedReader(CLIPBOARD_TEXT_MIME),
+    "contract closed clipboard reader send",
+  )
   compositor.sendKey(CONTRACT_SHARED_SLOT, EVDEV_KEYS.SPACE)
+
+  const postClipboardFrame = await guardExit(
+    compositor.waitForFrame(CONTRACT_SHARED_SLOT, 2),
+    "contract post-clipboard frame 2",
+  )
+  const postClipboardPixels = await waitPresentedCanvas(
+    sharedCanvas,
+    postClipboardFrame.width,
+    postClipboardFrame.height,
+    sharedPixels1,
+  )
+  const clipboardText = await guardExit(
+    compositor.readClipboardSelection(CLIPBOARD_TEXT_MIME),
+    "contract live clipboard read",
+  )
+  compositor.sendKey(CONTRACT_SHARED_SLOT, EVDEV_KEYS.R)
 
   const reinitCanvas = await guardExit(
     compositor.waitForWindow(CONTRACT_REINIT_SLOT),
@@ -559,6 +592,9 @@ async function runContractScenario(
     exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
     stdout: decoder.decode(result.stdout.bytes),
     stderr: decoder.decode(result.stderr.bytes),
+    clipboardOffers: selection.mimeTypes,
+    clipboardText,
+    postClipboardLitPixels: countLitPixels(postClipboardPixels),
     reinitLitPixels: countLitPixels(reinitPixels),
   }
 }

@@ -258,15 +258,28 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
   const peakPages = Number(okMatch[1])
   assert.ok(peakPages > 0, `Expected positive peak_pages, got ${peakPages}`)
 
-  /* 8. Contract test: honest swap interval, opt-in context sharing, and lost-device detach/reinit. */
+  /* 8. Contract test: swap interval, context sharing, closed clipboard reader, and lost-device reinit. */
   assert.equal(
     out.contract.exitCode,
     0,
     `sdl3-gl-contract-test failed (exit ${out.contract.exitCode}):\nstdout:\n${out.contract.stdout}\nstderr:\n${out.contract.stderr}`,
   )
   assert.ok(
+    out.contract.clipboardOffers.includes("text/plain;charset=utf-8"),
+    `Expected UTF-8 text MIME offer in clipboard selection: ${JSON.stringify(out.contract.clipboardOffers)}`,
+  )
+  assert.equal(
+    out.contract.clipboardText,
+    "waffle-clipboard-payload",
+    `Expected live clipboard readback after closed reader survival, got ${JSON.stringify(out.contract.clipboardText)}`,
+  )
+  assert.ok(
+    out.contract.postClipboardLitPixels > MIN_CONTRACT_REINIT_LIT_PIXELS,
+    `Post-clipboard GL swap lit pixels too low: ${out.contract.postClipboardLitPixels}`,
+  )
+  assert.ok(
     out.contract.stdout.includes(
-      "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 device_loss_reinit=1",
+      "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 clipboard_closed_reader=1 device_loss_reinit=1",
     ),
     `Missing contract test pass marker:\n${out.contract.stdout}`,
   )

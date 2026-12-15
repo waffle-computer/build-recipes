@@ -13,9 +13,14 @@
  *  - P1 #3: Lost-device detach while a context is current -> SDL_GL_DestroyContext
  *           clears BOTH SDL_GL_GetCurrentContext() and wink_get_current_context() ->
  *           SDL_GL_UnloadLibrary -> full reinit renders and swaps cleanly.
+ *  - P1 #5: Closed clipboard reader (wl_data_source.send with a pipe whose read end
+ *           is closed) -> WritePipe drains SIGPIPE via real runtime_proc.sigtimedwait,
+ *           process survives with zero pending SIGPIPE and exact original signal mask,
+ *           and subsequent GL rendering + live clipboard transfer succeed.
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -35,8 +40,16 @@ enum {
     TEST_GL_MAJOR = 3,
     TEST_GL_MINOR = 2,
     TEST_LOSS_POLL_MAX = 1000,
-    TEST_LOSS_POLL_NS = 5000000L
+    TEST_LOSS_POLL_NS = 5000000L,
+    TEST_EVENT_POLL_NS = 5000000L,
+#ifdef _NSIG
+    TEST_SIGNAL_LIMIT = _NSIG
+#else
+    TEST_SIGNAL_LIMIT = 32
+#endif
 };
+
+static const char TEST_CLIPBOARD_PAYLOAD[] = "waffle-clipboard-payload";
 
 #define CHECK(cond, msg)                                                                   \
     do {                                                                                   \
@@ -153,16 +166,89 @@ static void trigger_real_device_loss(void)
     CHECK(wink_device_lost() != 0, "Expected wink_device_lost() != 0 after wgpuDeviceDestroy");
 }
 
-static void wait_for_space_key(SDL_Window *win)
+static void pump_until_key(SDL_Window *win, SDL_Keycode key)
 {
     SDL_WindowID target_id = SDL_GetWindowID(win);
-    SDL_Event ev;
-    while (SDL_WaitEvent(&ev)) {
-        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.windowID == target_id && ev.key.key == SDLK_SPACE) {
-            return;
+    struct timespec pause = { 0, TEST_EVENT_POLL_NS };
+    for (;;) {
+        SDL_PumpEvents();
+        SDL_Event ev;
+        while (SDL_PollEvent(&ev)) {
+            if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.windowID == target_id && ev.key.key == key) {
+                return;
+            }
+            CHECK(ev.type != SDL_EVENT_QUIT, "Unexpected SDL_EVENT_QUIT while waiting for key");
         }
+        nanosleep(&pause, NULL);
     }
-    CHECK(false, "SDL_WaitEvent failed while waiting for space key");
+}
+
+static void assert_sigset_equal(const sigset_t *actual, const sigset_t *expected)
+{
+    for (int sig = 1; sig < TEST_SIGNAL_LIMIT; ++sig) {
+        int actual_member = sigismember(actual, sig);
+        int expected_member = sigismember(expected, sig);
+        CHECK(
+            actual_member == expected_member,
+            "Signal mask drifted after closed clipboard reader write"
+        );
+    }
+}
+
+static void test_closed_clipboard_reader(SDL_Window *win)
+{
+    sigset_t saved_mask;
+    sigset_t initial_mask;
+    sigset_t after_mask;
+    sigset_t pending;
+
+    void (*saved_sigpipe)(int) = signal(SIGPIPE, SIG_DFL);
+    CHECK(saved_sigpipe != SIG_ERR, "signal(SIGPIPE, SIG_DFL) failed");
+
+    CHECK(sigprocmask(SIG_SETMASK, NULL, &saved_mask) == 0, "sigprocmask(save) failed");
+    CHECK(sigemptyset(&initial_mask) == 0, "sigemptyset(initial_mask) failed");
+    CHECK(sigaddset(&initial_mask, SIGUSR1) == 0, "sigaddset(SIGUSR1) failed");
+    CHECK(
+        sigprocmask(SIG_SETMASK, &initial_mask, NULL) == 0,
+        "sigprocmask(install initial_mask) failed"
+    );
+
+    CHECK(SDL_SetClipboardText(TEST_CLIPBOARD_PAYLOAD), "SDL_SetClipboardText failed");
+    SDL_ClearError();
+    pump_until_key(win, SDLK_SPACE);
+    SDL_PumpEvents();
+
+    CHECK(
+        strstr(SDL_GetError(), "Pipe ") == NULL,
+        "Expected closed clipboard WritePipe to reach write(EPIPE), not poll error/timeout"
+    );
+    CHECK(sigpending(&pending) == 0, "sigpending failed after closed clipboard write");
+    CHECK(
+        sigismember(&pending, SIGPIPE) == 0,
+        "SIGPIPE remained pending after closed clipboard reader write"
+    );
+
+    CHECK(sigprocmask(SIG_SETMASK, NULL, &after_mask) == 0, "sigprocmask(query after) failed");
+    CHECK(
+        sigismember(&after_mask, SIGUSR1) == 1,
+        "SIGUSR1 must remain blocked after closed clipboard reader write"
+    );
+    CHECK(
+        sigismember(&after_mask, SIGPIPE) == 0,
+        "SIGPIPE must remain unblocked after closed clipboard reader write"
+    );
+    assert_sigset_equal(&after_mask, &initial_mask);
+
+    CHECK(sigprocmask(SIG_SETMASK, &saved_mask, NULL) == 0, "sigprocmask(restore) failed");
+    CHECK(signal(SIGPIPE, saved_sigpipe) != SIG_ERR, "signal(SIGPIPE, restore) failed");
+
+    g_gl.ClearColor(0.85f, 0.35f, 0.15f, 1.0f);
+    g_gl.Clear(GL_COLOR_BUFFER_BIT);
+    CHECK(
+        SDL_GL_SwapWindow(win),
+        "SDL_GL_SwapWindow(win_c) failed after closed clipboard reader write"
+    );
+    pump_until_key(win, SDLK_R);
 }
 
 static void pump_until_close(SDL_Window *win)
@@ -235,7 +321,7 @@ int main(void)
     g_gl.ClearColor(0.20f, 0.55f, 0.90f, 1.0f);
     g_gl.Clear(GL_COLOR_BUFFER_BIT);
     CHECK(SDL_GL_SwapWindow(win_c), "SwapWindow(win_c) after closing Win A failed");
-    wait_for_space_key(win_c);
+    test_closed_clipboard_reader(win_c);
 
     /* 4. Device loss while ctx_c is current -> DestroyContext -> UnloadLibrary -> full reinit. */
     CHECK(SDL_GL_GetCurrentContext() == ctx_c, "Expected ctx_c current before device loss");
@@ -278,7 +364,9 @@ int main(void)
     SDL_GL_UnloadLibrary();
     SDL_Quit();
 
-    printf("SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 device_loss_reinit=1\n");
+    printf(
+        "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 clipboard_closed_reader=1 device_loss_reinit=1\n"
+    );
     fflush(stdout);
     return 0;
 }
