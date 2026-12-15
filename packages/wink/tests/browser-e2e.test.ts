@@ -406,6 +406,8 @@ function assertGearsResizeBurstPassed(gears: WinkE2eOutput["gearsResizeBurst"]):
   )
   assert.deepEqual(gears.frame1Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
   assert.deepEqual(gears.frame2Size, { width: GEARS_BURST_FINAL_W, height: GEARS_BURST_FINAL_H })
+  assert.deepEqual(gears.frame3Size, { width: GEARS_BURST_FINAL_W, height: GEARS_BURST_FINAL_H })
+  assert.deepEqual(gears.frame4Size, { width: GEARS_BURST_FINAL_W, height: GEARS_BURST_FINAL_H })
   assert.equal(
     gears.bindAttemptsAfterBurst,
     gears.bindAttemptsBeforeBurst + 1,
@@ -416,8 +418,24 @@ function assertGearsResizeBurstPassed(gears: WinkE2eOutput["gearsResizeBurst"]):
     `Expected >${MIN_GEAR_SHRINK_LIT_PIXELS} lit pixels after coalesced resize, got ${gears.frame2LitPixels}`,
   )
   assert.ok(
+    gears.frame3LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected >${MIN_GEAR_SHRINK_LIT_PIXELS} lit pixels on post-resize callback frame 3, got ${gears.frame3LitPixels}`,
+  )
+  assert.ok(
+    gears.frame4LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected >${MIN_GEAR_SHRINK_LIT_PIXELS} lit pixels on post-resize callback frame 4, got ${gears.frame4LitPixels}`,
+  )
+  assert.ok(
+    gears.frame2To4DiffPixels > MIN_GEAR_DIFF_PIXELS,
+    `Expected >${MIN_GEAR_DIFF_PIXELS} changed pixels rotating after resize without extra ping/resize, got ${gears.frame2To4DiffPixels}`,
+  )
+  assert.ok(
     gears.stdout.includes(`GEARS_FRAME 2 ${GEARS_BURST_FINAL_W}x${GEARS_BURST_FINAL_H} `),
     `Expected coalesced final resize frame in stdout:\n${gears.stdout}`,
+  )
+  assert.ok(
+    gears.stdout.includes(`GEARS_FRAME 4 ${GEARS_BURST_FINAL_W}x${GEARS_BURST_FINAL_H} `),
+    `Expected post-resize callback frame 4 in stdout:\n${gears.stdout}`,
   )
   assert.equal(
     gears.stdout.includes("240x200"),
@@ -429,7 +447,7 @@ function assertGearsResizeBurstPassed(gears: WinkE2eOutput["gearsResizeBurst"]):
     false,
     `Intermediate burst resize 208x176 should have been coalesced away:\n${gears.stdout}`,
   )
-  assert.ok(gears.stdout.includes("GEARS_OK frames=2 webgpu_errors=0 device_lost=0"))
+  assert.ok(gears.stdout.includes("GEARS_OK frames=4 webgpu_errors=0 device_lost=0"))
 }
 
 function assertScenePassed(scene: WinkE2eOutput["scene"]): void {

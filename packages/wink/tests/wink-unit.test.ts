@@ -874,6 +874,16 @@ function testWasmCustomSectionParserDetectsForbiddenSections(): void {
   const parsedClean = parseWasmCustomSectionNames(cleanWasm)
   assert.deepEqual(parsedClean, ["producers", "target_features"])
   assert.deepEqual(findForbiddenDebugOrNameSections(parsedClean), [])
+
+  /* Reject a 5-byte u32 LEB128 whose fifth byte exceeds 0x0f (would silently wrap to 1). */
+  const overflowLenWasm = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x00, 0x81, 0x80, 0x80, 0x80, 0x10, 0x00,
+  ])
+  assert.throws(
+    () => parseWasmCustomSectionNames(overflowLenWasm),
+    /Invalid u32 LEB128 varint/,
+    "Expected overflowing fifth LEB128 byte to be rejected",
+  )
 }
 
 async function testBuiltWinkDemosStripDebugAndNameSections(): Promise<void> {

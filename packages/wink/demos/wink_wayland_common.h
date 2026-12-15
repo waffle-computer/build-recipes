@@ -131,22 +131,28 @@ static const struct xdg_surface_listener k_wink_wl_xdg_surface_listener = {
     .configure = wink_wl_xdg_surface_configure,
 };
 
+static inline void wink_wl_window_cancel_frame(WinkWaylandWindow *win) {
+    if (win->frame_cb == NULL) return;
+    wl_callback_destroy(win->frame_cb);
+    win->frame_cb = NULL;
+}
+
 static inline void wink_wl_frame_done(void *data, struct wl_callback *cb, uint32_t callback_time) {
     (void)callback_time;
     WinkWaylandWindow *win = (WinkWaylandWindow *)data;
     if (win->frame_cb == cb) {
         win->frame_cb = NULL;
+        win->frame_ready = true;
     }
     wl_callback_destroy(cb);
-    win->frame_ready = true;
 }
 
 static inline bool wink_wl_window_request_frame(WinkWaylandWindow *win) {
     static const struct wl_callback_listener k_frame_listener = {
         .done = wink_wl_frame_done,
     };
-    if (win->frame_cb != NULL) return true;
     if (win->wl_surface == NULL) return false;
+    wink_wl_window_cancel_frame(win);
     win->frame_cb = wl_surface_frame(win->wl_surface);
     if (win->frame_cb == NULL) return false;
     wl_callback_add_listener(win->frame_cb, &k_frame_listener, win);

@@ -517,7 +517,8 @@ static void render_gears_frame(
     float angle_deg,
     wink_surface *surface,
     uint32_t frame_index,
-    bool log_frame
+    bool log_frame,
+    bool commit_frame_after_swap
 ) {
     gl->Viewport(0, 0, (GLsizei)width, (GLsizei)height);
     gl->Enable(GL_DEPTH_TEST);
@@ -547,8 +548,15 @@ static void render_gears_frame(
     );
 
     if (gl->GetError() != GL_NO_ERROR) GEARS_FAIL("GL error during gears draw");
-    if (!wink_wl_window_request_frame(win)) GEARS_FAIL("wl_surface_frame failed");
+    if (!commit_frame_after_swap) {
+        if (!wink_wl_window_request_frame(win)) GEARS_FAIL("wl_surface_frame failed");
+    }
     if (wink_swap_buffers(surface) != WINK_OK) GEARS_FAIL("wink_swap_buffers failed");
+    if (commit_frame_after_swap) {
+        if (!wink_wl_window_request_frame(win)) GEARS_FAIL("wl_surface_frame failed");
+        wl_surface_commit(win->wl_surface);
+        wl_display_flush(win->display);
+    }
     if (!log_frame) return;
     printf("GEARS_FRAME %u %ux%u angle=%.0f\n", frame_index, width, height, (double)angle_deg);
     fflush(stdout);
@@ -583,6 +591,7 @@ static void step_gears_event(
     bool log_frame = should_log_gears_frame(
         anim->frame, resized || pinged, &anim->event_log_count
     );
+    bool commit_frame_after_swap = pinged && !resized && !frame_ready;
     render_gears_frame(
         win,
         gl,
@@ -596,7 +605,8 @@ static void step_gears_event(
         anim->angle_deg,
         surface,
         anim->frame,
-        log_frame
+        log_frame,
+        commit_frame_after_swap
     );
 }
 
@@ -677,7 +687,8 @@ int main(void) {
         anim.angle_deg,
         surface,
         anim.frame,
-        true
+        true,
+        false
     );
 
     while (!win.closed) {

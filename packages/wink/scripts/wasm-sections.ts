@@ -8,7 +8,8 @@ const WASM_CUSTOM_SECTION_ID = 0
 const LEB128_PAYLOAD_MASK = 0x7f
 const LEB128_CONTINUE_BIT = 0x80
 const LEB128_STEP_BITS = 7
-const LEB128_MAX_SHIFT = 35
+const LEB128_LAST_SHIFT = 28
+const LEB128_FIFTH_BYTE_MAX = 0x0f
 const FORBIDDEN_NAME_SECTION = "name"
 const FORBIDDEN_DEBUG_PREFIX = ".debug_"
 
@@ -24,14 +25,14 @@ function readU32Leb128(bytes: Uint8Array, offset: number): Leb128Result {
   while (pos < bytes.byteLength) {
     const byte = bytes[pos]!
     pos += 1
+    if (shift === LEB128_LAST_SHIFT && byte > LEB128_FIFTH_BYTE_MAX) {
+      throw new Error(`Invalid u32 LEB128 varint at byte offset ${offset}`)
+    }
     value |= (byte & LEB128_PAYLOAD_MASK) << shift
     if ((byte & LEB128_CONTINUE_BIT) === 0) {
       return { value: value >>> 0, next: pos }
     }
     shift += LEB128_STEP_BITS
-    if (shift >= LEB128_MAX_SHIFT) {
-      throw new Error(`Invalid u32 LEB128 varint at byte offset ${offset}`)
-    }
   }
   throw new Error(`Truncated u32 LEB128 varint at byte offset ${offset}`)
 }

@@ -91,8 +91,13 @@ export interface WinkE2eOutput {
     readonly stderr: string
     readonly frame1Size: FrameSize
     readonly frame2Size: FrameSize
+    readonly frame3Size: FrameSize
+    readonly frame4Size: FrameSize
     readonly frame1LitPixels: number
     readonly frame2LitPixels: number
+    readonly frame3LitPixels: number
+    readonly frame4LitPixels: number
+    readonly frame2To4DiffPixels: number
     readonly bindAttemptsBeforeBurst: number
     readonly bindAttemptsAfterBurst: number
   }
@@ -132,6 +137,7 @@ const GEARS_BURST_FINAL_W = 176
 const GEARS_BURST_FINAL_H = 144
 const GEARS_CONTINUOUS_MID_FRAME = 10
 const GEARS_CONTINUOUS_LATE_FRAME = 20
+const GEARS_CONTINUOUS_SAMPLE_FRAMES = 6
 const GEARS_PING_STEP_DELAY_MS = 110
 const SCENE_CORNER_COORD = 4
 const GEAR_BG_THRESHOLD = 48
@@ -215,6 +221,28 @@ async function waitPresentedCanvas(
   throw new Error(
     `Timed out waiting for lit canvas ${expectedWidth}x${expectedHeight}, got ${canvas.width}x${canvas.height}`,
   )
+}
+
+async function sampleBestRotatedFrame(
+  canvas: HTMLCanvasElement,
+  expectedWidth: number,
+  expectedHeight: number,
+  baselinePixels: Uint8ClampedArray,
+): Promise<Uint8ClampedArray> {
+  let best = await waitPresentedCanvas(canvas, expectedWidth, expectedHeight, baselinePixels)
+  let bestDiff = countDiffPixels(baselinePixels, best)
+  for (let i = 1; i < GEARS_CONTINUOUS_SAMPLE_FRAMES; i += 1) {
+    await waitAnimationFrame()
+    if (canvas.width !== expectedWidth || canvas.height !== expectedHeight) continue
+    const candidate = readCanvasPixels(canvas)
+    if (countLitPixels(candidate) === 0) continue
+    const diff = countDiffPixels(baselinePixels, candidate)
+    if (diff > bestDiff) {
+      best = candidate
+      bestDiff = diff
+    }
+  }
+  return best
 }
 
 async function fetchWasm(url: string): Promise<Uint8Array> {
@@ -438,13 +466,15 @@ function runGearsContinuousWindow(
       )
       const frame1Pixels = await waitPresentedCanvas(canvas, frame1Size.width, frame1Size.height)
 
+      /* Wait for continuous frame-callback progression and sample across a short window so
+       * periodic 18-degree gear-tooth symmetry cannot alias a single snapshot. */
       const frameMidSize = await waitFrameOrExit(
         "wink-gears continuous mid frame",
         compositor.waitForFrame(GEARS_CONTINUOUS_MID_FRAME),
         proc.result,
         decoder,
       )
-      const frameMidPixels = await waitPresentedCanvas(
+      const frameMidPixels = await sampleBestRotatedFrame(
         canvas,
         frameMidSize.width,
         frameMidSize.height,
@@ -457,7 +487,7 @@ function runGearsContinuousWindow(
         proc.result,
         decoder,
       )
-      const frameLatePixels = await waitPresentedCanvas(
+      const frameLatePixels = await sampleBestRotatedFrame(
         canvas,
         frameLateSize.width,
         frameLateSize.height,
@@ -515,6 +545,16 @@ function runGearsResizeBurstWindow(
       compositor.sendResize(GEARS_BURST_STEP2_W, GEARS_BURST_STEP2_H)
       compositor.sendResize(GEARS_BURST_FINAL_W, GEARS_BURST_FINAL_H)
 
+      /* Release frame 1's held callback during rebind: resized frame 2 must retire the
+       * stale callback and commit its own fresh frame callback so animation never stalls. */
+      await waitBindOrExit(
+        "wink-gears resize burst rebind",
+        compositor.waitForBindAttempt(bindAttemptsBeforeBurst + 1),
+        proc.result,
+        decoder,
+      )
+      compositor.flushFrameCallbacks()
+
       const frame2Size = await waitFrameOrExit(
         "wink-gears resize burst frame 2",
         compositor.waitForFrame(2),
@@ -523,6 +563,32 @@ function runGearsResizeBurstWindow(
       )
       const frame2Pixels = await waitPresentedCanvas(canvas, frame2Size.width, frame2Size.height)
       const bindAttemptsAfterBurst = compositor.getBindAttempts()
+
+      /* Continue animating at the resized dimensions via frame callbacks only (no ping/resize). */
+      await waitMs(GEARS_PING_STEP_DELAY_MS)
+      compositor.flushFrameCallbacks()
+      const frame3Size = await waitFrameOrExit(
+        "wink-gears resize burst post-rebind frame 3",
+        compositor.waitForFrame(3),
+        proc.result,
+        decoder,
+      )
+      const frame3Pixels = await waitPresentedCanvas(canvas, frame3Size.width, frame3Size.height)
+
+      await waitMs(GEARS_PING_STEP_DELAY_MS)
+      compositor.flushFrameCallbacks()
+      const frame4Size = await waitFrameOrExit(
+        "wink-gears resize burst post-rebind frame 4",
+        compositor.waitForFrame(4),
+        proc.result,
+        decoder,
+      )
+      const frame4Pixels = await waitPresentedCanvas(
+        canvas,
+        frame4Size.width,
+        frame4Size.height,
+        frame2Pixels,
+      )
 
       compositor.sendClose()
       const result = await proc.result
@@ -533,8 +599,13 @@ function runGearsResizeBurstWindow(
         stderr: decoder.decode(result.stderr.bytes),
         frame1Size,
         frame2Size,
+        frame3Size,
+        frame4Size,
         frame1LitPixels: countLitPixels(frame1Pixels),
         frame2LitPixels: countLitPixels(frame2Pixels),
+        frame3LitPixels: countLitPixels(frame3Pixels),
+        frame4LitPixels: countLitPixels(frame4Pixels),
+        frame2To4DiffPixels: countDiffPixels(frame2Pixels, frame4Pixels),
         bindAttemptsBeforeBurst,
         bindAttemptsAfterBurst,
       }
