@@ -22,6 +22,21 @@ extern uint32_t test_sync_gpu_close_count(void);
 __attribute__((import_module("test_sync"), import_name("wait_gpu_close_count")))
 extern uint32_t test_sync_wait_gpu_close_count(uint32_t target_count);
 
+extern void waffle_wgpu_set_wire_slot_wait_hook(void (*hook)(void));
+
+static _Atomic uint32_t g_wire_slot_waits = 0u;
+
+static void on_wire_slot_wait(void) {
+    atomic_fetch_add_explicit(&g_wire_slot_waits, 1u, memory_order_release);
+}
+
+static void wait_for_wire_slot_wait(uint32_t target) {
+    struct timespec nap = { 0, 1000000 };
+    while (atomic_load_explicit(&g_wire_slot_waits, memory_order_acquire) < target) {
+        nanosleep(&nap, NULL);
+    }
+}
+
 #define TCHECK(cond, msg) do { \
     if (!(cond)) { \
         fprintf(stderr, "THREADED_FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); \
@@ -510,26 +525,15 @@ static void test_reentrant_wayland_poll_hook(void) {
 /* ------------------------------------------------------------------------- */
 /* Test 5: Saturated 64-slot FIFO backpressure (async_pipe & payload_queue)  */
 /* ------------------------------------------------------------------------- */
-static void wait_entered_and_slice(_Atomic int *entered) {
-    struct timespec nap = { 0, 1000000 };
-    while (atomic_load_explicit(entered, memory_order_acquire) == 0) {
-        nanosleep(&nap, NULL);
-    }
-    uint32_t target = test_sync_parked_completions_total() + 1u;
-    (void)test_sync_wait_parked_completions(target);
-}
-
 typedef struct AsyncPipePubArgs {
     WGPUDevice dev;
     const WGPUComputePipelineDescriptor *desc;
     WGPUCreateComputePipelineAsyncCallbackInfo cb;
     WGPUFuture out_future;
-    _Atomic int entered;
 } AsyncPipePubArgs;
 
 static void *async_pipe_pub_thread(void *arg) {
     AsyncPipePubArgs *a = (AsyncPipePubArgs *)arg;
-    atomic_store_explicit(&a->entered, 1, memory_order_release);
     a->out_future = wgpuDeviceCreateComputePipelineAsync(a->dev, a->desc, a->cb);
     return NULL;
 }
@@ -538,12 +542,10 @@ typedef struct MapPubArgs {
     WGPUBuffer buf;
     WGPUBufferMapCallbackInfo cb;
     WGPUFuture out_future;
-    _Atomic int entered;
 } MapPubArgs;
 
 static void *map_pub_thread(void *arg) {
     MapPubArgs *a = (MapPubArgs *)arg;
-    atomic_store_explicit(&a->entered, 1, memory_order_release);
     a->out_future = wgpuBufferMapAsync(a->buf, WGPUMapMode_Read, 0u, 64u, a->cb);
     return NULL;
 }
@@ -589,12 +591,14 @@ static void test_saturated_fifo_backpressure(void) {
     dup_consts[1].value = 2.0;
 
     WGPUComputePipelineDescriptor cpd_bad = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_bad.label = (WGPUStringView){ "FIFO_PIPE_1", WGPU_STRLEN };
     cpd_bad.compute.module = sm;
     cpd_bad.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
     cpd_bad.compute.constantCount = 2u;
     cpd_bad.compute.constants = dup_consts;
 
     WGPUComputePipelineDescriptor cpd_ok = WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    cpd_ok.label = (WGPUStringView){ "FIFO_PIPE_2", WGPU_STRLEN };
     cpd_ok.compute.module = sm;
     cpd_ok.compute.entryPoint = (WGPUStringView){ "main", WGPU_STRLEN };
 
@@ -612,23 +616,21 @@ static void test_saturated_fifo_backpressure(void) {
     WGPUCreateComputePipelineAsyncCallbackInfo ccb2 = ccb1;
     ccb2.userdata1 = &cp2;
 
-    AsyncPipePubArgs ap_args1 = { dev, &cpd_bad, ccb1, { 0u }, 0 };
-    AsyncPipePubArgs ap_args2 = { dev, &cpd_ok, ccb2, { 0u }, 0 };
+    uint32_t wait_a = atomic_load_explicit(&g_wire_slot_waits, memory_order_acquire) + 1u;
+    AsyncPipePubArgs ap_args = { dev, &cpd_bad, ccb1, { 0u } };
     pthread_t tp1;
-    pthread_t tp2_pipe;
-    TCHECK(pthread_create(&tp1, NULL, async_pipe_pub_thread, &ap_args1) == 0, "pthread_create async_pipe 1");
-    wait_entered_and_slice(&ap_args1.entered);
+    TCHECK(pthread_create(&tp1, NULL, async_pipe_pub_thread, &ap_args) == 0, "pthread_create async_pipe");
+    /* Deterministic barrier: wait until publisher 1 actually blocks in wire_wait_slot_available
+       holding async_pipe_busy, so publisher 2 deterministically queues behind it before flush. */
+    wait_for_wire_slot_wait(wait_a);
 
-    TCHECK(pthread_create(&tp2_pipe, NULL, async_pipe_pub_thread, &ap_args2) == 0, "pthread_create async_pipe 2");
-    wait_entered_and_slice(&ap_args2.entered);
-
+    WGPUFuture f_cp2 = wgpuDeviceCreateComputePipelineAsync(dev, &cpd_ok, ccb2);
     wgpuDeviceSetLabel(dev, (WGPUStringView){ "HOLD_BATCH_FLUSH", WGPU_STRLEN });
     wgpuInstanceProcessEvents(inst);
-    TCHECK(pthread_join(tp1, NULL) == 0, "pthread_join async_pipe 1");
-    TCHECK(pthread_join(tp2_pipe, NULL) == 0, "pthread_join async_pipe 2");
+    TCHECK(pthread_join(tp1, NULL) == 0, "pthread_join async_pipe");
 
-    wait_one(inst, ap_args1.out_future);
-    wait_one(inst, ap_args2.out_future);
+    wait_one(inst, ap_args.out_future);
+    wait_one(inst, f_cp2);
     drain_saturated_work(inst, wouts, wfuts);
     TCHECK(cp1.called == 1 && cp1.status != WGPUCreatePipelineAsyncStatus_Success && cp1.pipeline == NULL,
            "saturated async_pipe publisher 1 kept exception attribution without overwrite");
@@ -637,11 +639,14 @@ static void test_saturated_fifo_backpressure(void) {
     wgpuComputePipelineRelease(cp2.pipeline);
 
     /* Subtest B: payload_queue saturated 64 wire slots + 2 concurrent publishers */
-    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
-    bd.size = 64u;
-    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
-    WGPUBuffer buf1 = wgpuDeviceCreateBuffer(dev, &bd);
-    WGPUBuffer buf2 = wgpuDeviceCreateBuffer(dev, &bd);
+    WGPUBufferDescriptor bd1 = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd1.label = (WGPUStringView){ "FIFO_MAP_1", WGPU_STRLEN };
+    bd1.size = 64u;
+    bd1.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBufferDescriptor bd2 = bd1;
+    bd2.label = (WGPUStringView){ "FIFO_MAP_2", WGPU_STRLEN };
+    WGPUBuffer buf1 = wgpuDeviceCreateBuffer(dev, &bd1);
+    WGPUBuffer buf2 = wgpuDeviceCreateBuffer(dev, &bd2);
     uint8_t fill1[64];
     uint8_t fill2[64];
     memset(fill1, 0xA1u, sizeof(fill1));
@@ -660,23 +665,21 @@ static void test_saturated_fifo_backpressure(void) {
     WGPUBufferMapCallbackInfo mcb2 = mcb1;
     mcb2.userdata1 = &m2;
 
-    MapPubArgs mp_args1 = { buf1, mcb1, { 0u }, 0 };
-    MapPubArgs mp_args2 = { buf2, mcb2, { 0u }, 0 };
+    uint32_t wait_b = atomic_load_explicit(&g_wire_slot_waits, memory_order_acquire) + 1u;
+    MapPubArgs mp_args = { buf1, mcb1, { 0u } };
     pthread_t tp2;
-    pthread_t tp3;
-    TCHECK(pthread_create(&tp2, NULL, map_pub_thread, &mp_args1) == 0, "pthread_create payload_queue 1");
-    wait_entered_and_slice(&mp_args1.entered);
+    TCHECK(pthread_create(&tp2, NULL, map_pub_thread, &mp_args) == 0, "pthread_create payload_queue");
+    /* Deterministic barrier: wait until publisher 1 blocks in wire_wait_slot_available
+       holding payload_busy, so publisher 2 queues behind it and returns before flush. */
+    wait_for_wire_slot_wait(wait_b);
 
-    TCHECK(pthread_create(&tp3, NULL, map_pub_thread, &mp_args2) == 0, "pthread_create payload_queue 2");
-    wait_entered_and_slice(&mp_args2.entered);
-
+    WGPUFuture f_m2 = wgpuBufferMapAsync(buf2, WGPUMapMode_Read, 0u, 64u, mcb2);
     wgpuDeviceSetLabel(dev, (WGPUStringView){ "HOLD_BATCH_FLUSH", WGPU_STRLEN });
     wgpuInstanceProcessEvents(inst);
-    TCHECK(pthread_join(tp2, NULL) == 0, "pthread_join payload_queue 1");
-    TCHECK(pthread_join(tp3, NULL) == 0, "pthread_join payload_queue 2");
+    TCHECK(pthread_join(tp2, NULL) == 0, "pthread_join payload_queue");
 
-    wait_one(inst, mp_args1.out_future);
-    wait_one(inst, mp_args2.out_future);
+    wait_one(inst, mp_args.out_future);
+    wait_one(inst, f_m2);
     drain_saturated_work(inst, wouts, wfuts);
     TCHECK(m1.called == 1 && m1.status == WGPUMapAsyncStatus_Success, "saturated payload pub 1 succeeded");
     TCHECK(m2.called == 1 && m2.status == WGPUMapAsyncStatus_Success, "saturated payload pub 2 succeeded");
@@ -703,12 +706,10 @@ typedef struct DevReqParkArgs {
     WGPUAdapter adapter;
     WGPURequestDeviceCallbackInfo cb;
     WGPUFuture out_future;
-    _Atomic int entered;
 } DevReqParkArgs;
 
 static void *request_device_park_thread(void *arg) {
     DevReqParkArgs *a = (DevReqParkArgs *)arg;
-    atomic_store_explicit(&a->entered, 1, memory_order_release);
     a->out_future = wgpuAdapterRequestDevice(a->adapter, NULL, a->cb);
     return NULL;
 }
@@ -729,10 +730,11 @@ static void test_saturated_request_device_vs_instance_drop(void) {
     dcb.callback = on_device;
     dcb.userdata1 = &d_parked;
 
-    DevReqParkArgs args = { adapter, dcb, { 0u }, 0 };
+    uint32_t wait_park = atomic_load_explicit(&g_wire_slot_waits, memory_order_acquire) + 1u;
+    DevReqParkArgs args = { adapter, dcb, { 0u } };
     pthread_t t;
     TCHECK(pthread_create(&t, NULL, request_device_park_thread, &args) == 0, "pthread_create parked req_dev");
-    wait_entered_and_slice(&args.entered);
+    wait_for_wire_slot_wait(wait_park);
 
     /* Release instance on main thread while Thread A is parked in wire_alloc_token;
        then release dev/queue and flush held batch so Thread A exits its read slice cleanly. */
@@ -916,6 +918,7 @@ static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
 }
 
 int main(void) {
+    waffle_wgpu_set_wire_slot_wait_hook(on_wire_slot_wait);
     test_waitany_unblocked_by_other_thread();
     printf("THREADED_WAITANY_UNBLOCK_OK\n");
     fflush(stdout);
@@ -948,6 +951,7 @@ int main(void) {
     printf("THREADED_INFLIGHT_MAP_FINAL_DROP_OK\n");
     fflush(stdout);
 
+    waffle_wgpu_set_wire_slot_wait_hook(NULL);
     printf("PASS threaded-conformance\n");
     return 0;
 }

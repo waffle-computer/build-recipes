@@ -782,7 +782,8 @@ export class MockGpuService {
     }
     if (name === "device.create_compute_pipeline") {
       assert.equal(cursor.u32(), 0) /* nextInChain */
-      cursor.string(false) /* label */
+      const label = cursor.string(false) ?? ""
+      if (label.length > 0) this.stats.eventOrder.push(`compute_pipeline:${label}`)
       cursor.handle(true) /* layout */
       assert.equal(cursor.u32(), 0) /* compute.nextInChain */
       cursor.handle(false) /* compute.module */
@@ -981,6 +982,7 @@ export class MockGpuService {
     const rawSize = cursor.u64()
     const size = rawSize === MOCK_LIMITS.WHOLE_MAP_SIZE ? buf.size - offset : Number(rawSize)
     this.stats.mapAsyncCalls += 1
+    if (buf.label.length > 0) this.stats.eventOrder.push(`map_async:${buf.label}`)
     if (buf.label === "CANCEL_BEFORE_COMPLETE") {
       buf.pendingCancelToken = token
       return
