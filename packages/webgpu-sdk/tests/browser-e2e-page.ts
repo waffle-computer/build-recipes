@@ -12,6 +12,8 @@ const RESIZE_W = 192
 const RESIZE_H = 160
 const WIN_A = 0
 const WIN_B = 1
+const BLANK_PIXEL: readonly number[] = [0, 0, 0, 0]
+const MAX_COMMIT_SAMPLE_FRAMES = 60
 const RACE_KIND = {
   EVENT: "event",
   EXIT: "exit",
@@ -69,14 +71,13 @@ async function sampleAfterCommit(
   canvas: HTMLCanvasElement,
   x: number,
   y: number,
-  previousPixel?: readonly number[],
+  previousPixel: readonly number[] = BLANK_PIXEL,
 ): Promise<number[]> {
-  const maxFrames = 15
   let sampled: number[] = []
-  for (let i = 0; i < maxFrames; i += 1) {
+  for (let i = 0; i < MAX_COMMIT_SAMPLE_FRAMES; i += 1) {
     await waitAnimationFrame()
     sampled = sampleCanvas(canvas, x, y)
-    if (!previousPixel || !pixelsEqual(sampled, previousPixel)) return sampled
+    if (!pixelsEqual(sampled, BLANK_PIXEL) && !pixelsEqual(sampled, previousPixel)) return sampled
   }
   return sampled
 }
@@ -157,9 +158,9 @@ async function runSingleWindowWayland(
       proc.result,
       decoder,
     )
-    await waitAnimationFrame()
-    const frame1CenterPixel = sampleCanvas(canvas, 64, 64)
+    const frame1CenterPixel = await sampleAfterCommit(canvas, 64, 64, BLANK_PIXEL)
     const frame1CornerPixel = sampleCanvas(canvas, 4, 4)
+    const preResizePixel = sampleCanvas(canvas, 96, 80)
 
     compositor.sendResize(RESIZE_W, RESIZE_H)
     const frame2Size = await raceWithExit(
@@ -168,8 +169,7 @@ async function runSingleWindowWayland(
       proc.result,
       decoder,
     )
-    await waitAnimationFrame()
-    const frame2CenterPixel = sampleCanvas(canvas, 96, 80)
+    const frame2CenterPixel = await sampleAfterCommit(canvas, 96, 80, preResizePixel)
 
     compositor.sendClose()
     const waylandRun = await proc.result
@@ -229,7 +229,7 @@ async function runTwoWindowWayland(
       proc.result,
       decoder,
     )
-    const bFrame1CenterPixel = await sampleAfterCommit(canvasB, 64, 64)
+    const bFrame1CenterPixel = await sampleAfterCommit(canvasB, 64, 64, BLANK_PIXEL)
     await raceWithExit(
       "two-window B frame 2",
       compositor.waitForFrame(2, WIN_B),
@@ -257,7 +257,7 @@ async function runTwoWindowWayland(
 
     /* Release Window A's held tick so Window A recovers frame-credit cleanly */
     const aReleasedSize = await compositor.releaseHeld(WIN_A)
-    const aCenterPixelAfterRelease = await sampleAfterCommit(canvasA, 96, 80, [0, 0, 0, 0])
+    const aCenterPixelAfterRelease = await sampleAfterCommit(canvasA, 96, 80, BLANK_PIXEL)
 
     /* Window A submits Frame 3 (held again); close Window A BEFORE its tick */
     await raceWithExit(
