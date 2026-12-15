@@ -53,6 +53,7 @@ const THREADED_WIN_DIM = 128
 const THREADED_PIXEL_TOLERANCE = 8
 const THREADED_TEX_R = 200
 const THREADED_TEX_G = 160
+const THREADED_MAX_PEAK_PAGES = 3072
 const THREADED_TEX_B = 240
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
@@ -341,8 +342,8 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
   assert.ok(okMatch, `Missing WINK_THREADED_OK summary:\n${threaded.stdout}`)
   const peakPages = Number(okMatch[1])
   assert.ok(
-    peakPages > 0 && peakPages <= 3072,
-    `Expected peak_pages in (0, 3072], got ${peakPages}`,
+    peakPages > 0 && peakPages <= THREADED_MAX_PEAK_PAGES,
+    `Expected peak_pages in (0, ${THREADED_MAX_PEAK_PAGES}], got ${peakPages}`,
   )
   assert.deepEqual(threaded.frame1Size, { width: THREADED_WIN_DIM, height: THREADED_WIN_DIM })
   assert.deepEqual(threaded.frame2Size, { width: THREADED_WIN_DIM, height: THREADED_WIN_DIM })

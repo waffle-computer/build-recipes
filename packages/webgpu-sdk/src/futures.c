@@ -1264,8 +1264,9 @@ static int ensure_comp_buf_locked(WaffleWgpuConnection *conn) {
 
 static int dispatcher_step_once_locked(WaffleWgpuConnection *conn) {
     if (ensure_comp_buf_locked(conn) != 0) {
+        if (!waffle_wgpu_conn_try_retain(conn)) return 0;
         waffle_wgpu_conn_mark_closed(conn, 0u);
-        return 0;
+        return 1;
     }
     uint32_t conn_id = conn->conn_id;
     uint8_t *buf = conn->comp_buf;
@@ -1282,7 +1283,7 @@ static int dispatcher_step_once_locked(WaffleWgpuConnection *conn) {
 
     conn->comp_buf = buf;
     conn->comp_cap = cap;
-    if (conn->dispatcher_stop || waffle_atomic_load(&conn->conn_refs) == 0u) {
+    if (conn->dispatcher_stop || !waffle_wgpu_conn_try_retain(conn)) {
         conn->reader_active = 0u;
         return 0;
     }
@@ -1306,10 +1307,10 @@ void *waffle_wgpu_dispatcher_main(void *arg) {
     while (!conn->dispatcher_stop && !conn->closed && conn->opened) {
         if (waffle_atomic_load(&conn->conn_refs) == 0u) break;
         if (!dispatcher_step_once_locked(conn)) break;
-        if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) continue;
-        if (!waffle_wgpu_conn_try_retain(conn)) break;
+        /* Always release the ref retained by dispatcher_step_once_locked outside conn->mutex so
+           dropping the last object/buffer ref during apply_completion_batch_locked destroys conn
+           via the unlocked detach path instead of self-deadlocking on conn->mutex. */
         if (waffle_wgpu_conn_dispatch_spontaneous_and_release(conn)) {
-            /* Last conn_ref was released on this dispatcher thread; conn is already freed. */
             return NULL;
         }
         waffle_mutex_lock(&conn->mutex);

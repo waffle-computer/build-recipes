@@ -848,6 +848,51 @@ static void test_dispatcher_reentrant_and_self_release(void) {
     TCHECK(ctx.limits_ok == 1, "reentrant wgpuDeviceGetLimits on dispatcher thread succeeded");
 }
 
+/* ------------------------------------------------------------------------- */
+/* Test 9: Dispatcher drops last buffer/conn ref while applying map batch    */
+/* ------------------------------------------------------------------------- */
+static void on_inflight_drop_map(
+    WGPUMapAsyncStatus st,
+    WGPUStringView msg,
+    void *u1,
+    void *u2
+) {
+    (void)st; (void)msg; (void)u1; (void)u2;
+}
+
+static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
+    enum { INFLIGHT_MAP_BYTES = 1024u * 1024u };
+    uint32_t expected_closes = test_sync_gpu_close_count() + 1u;
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+
+    WGPUBufferDescriptor bd = WGPU_BUFFER_DESCRIPTOR_INIT;
+    bd.size = INFLIGHT_MAP_BYTES;
+    bd.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buf = wgpuDeviceCreateBuffer(dev, &bd);
+    TCHECK(buf != NULL, "inflight drop buffer");
+
+    /* Start a multi-slice readback map (WaitAnyOnly), then immediately drop EVERY
+       application handle while the map op's internal buffer ref still keeps conn alive.
+       When the dispatcher processes the map completion and drops the buffer's last ref,
+       conn must close cleanly without self-deadlocking on conn->mutex. */
+    WGPUBufferMapCallbackInfo mcb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    mcb.mode = WGPUCallbackMode_WaitAnyOnly;
+    mcb.callback = on_inflight_drop_map;
+    (void)wgpuBufferMapAsync(buf, WGPUMapMode_Read, 0u, INFLIGHT_MAP_BYTES, mcb);
+
+    wgpuBufferRelease(buf);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+
+    /* Keep guest alive until the mock proves runtime_gpu.close() actually ran. */
+    (void)test_sync_wait_gpu_close_count(expected_closes);
+}
+
 int main(void) {
     test_waitany_unblocked_by_other_thread();
     printf("THREADED_WAITANY_UNBLOCK_OK\n");
@@ -875,6 +920,10 @@ int main(void) {
 
     test_dispatcher_reentrant_and_self_release();
     printf("THREADED_DISPATCHER_SELF_RELEASE_OK\n");
+    fflush(stdout);
+
+    test_dispatcher_inflight_map_final_drop_closes_connection();
+    printf("THREADED_INFLIGHT_MAP_FINAL_DROP_OK\n");
     fflush(stdout);
 
     printf("PASS threaded-conformance\n");

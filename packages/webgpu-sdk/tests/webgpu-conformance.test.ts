@@ -498,6 +498,7 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         assert.ok(res.stdout.includes("THREADED_FIFO_BACKPRESSURE_OK"))
         assert.ok(res.stdout.includes("THREADED_PRE_ARRIVAL_OK"))
         assert.ok(res.stdout.includes("THREADED_DISPATCHER_SELF_RELEASE_OK"))
+        assert.ok(res.stdout.includes("THREADED_INFLIGHT_MAP_FINAL_DROP_OK"))
         assert.ok(res.stdout.includes("PASS threaded-conformance"))
         assert.equal(
           res.maxConcurrentCompletionReaders,
@@ -508,17 +509,17 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           mock.stats.maxConcurrentPayloads <= 1,
           `Expected <= 1 concurrent payload under saturated backpressure, saw ${mock.stats.maxConcurrentPayloads}`,
         )
-        assert.equal(mock.stats.openCount, 7)
-        assert.equal(mock.stats.closeCount, 7)
+        assert.equal(mock.stats.openCount, 8)
+        assert.equal(mock.stats.closeCount, 8)
         assert.equal(
           mock.stats.requestDeviceCalls,
-          9,
+          10,
           "parked RequestDevice cancelled by instance drop must NOT publish adapter.request_device",
         )
         assert.equal(
           countReleasedKind(mock, ["device"]),
-          9,
-          "all 9 published devices released with zero stranded devices",
+          10,
+          "all 10 published devices released with zero stranded devices",
         )
       })
 

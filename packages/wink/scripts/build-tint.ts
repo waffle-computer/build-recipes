@@ -26,6 +26,7 @@ import {
   toolchainFile,
   verifyArchiveNoEmscriptenSymbols,
   verifySingleThreadedArchiveHygiene,
+  WASI_THREADS_COMPILE_FLAGS,
   wasiLibcPinFile,
   writeStamp,
   type SourcePinEntry,
@@ -186,7 +187,8 @@ export function buildTint(target: WasiTarget = wasiTarget): BuiltTintArtifact {
   rmSync(stageDir, { recursive: true, force: true })
   mkdirSync(cmakeBuildDir, { recursive: true })
 
-  const threadFlags = target === WASI_THREADS_TARGET ? "-pthread -matomics -mbulk-memory " : ""
+  const threadFlags =
+    target === WASI_THREADS_TARGET ? `${WASI_THREADS_COMPILE_FLAGS.join(" ")} ` : ""
   const cFlags = `${threadFlags}${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
   const cxxFlags = `${threadFlags}-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
   const jobs = String(Math.max(1, availableParallelism()))

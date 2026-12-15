@@ -23,6 +23,7 @@ import {
   sourcesLock,
   verifyArchiveNoEmscriptenSymbols,
   verifySingleThreadedArchiveHygiene,
+  WASI_THREADS_COMPILE_FLAGS,
   wasiLibcPinFile,
   winkOutDirForTarget,
   writeStamp,
@@ -173,7 +174,7 @@ function writeWasiCrossFile(
   tintId: string,
 ): void {
   const isThreaded = targetTriple === WASI_THREADS_TARGET
-  const threadFlags = isThreaded ? ["-pthread", "-matomics", "-mbulk-memory"] : []
+  const threadFlags: readonly string[] = isThreaded ? WASI_THREADS_COMPILE_FLAGS : []
   const baseArgs = [
     `--target=${targetTriple}`,
     `--sysroot=${sysrootPath}`,

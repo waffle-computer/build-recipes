@@ -1,13 +1,8 @@
-Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
-License: MIT (Mesa / mesa-wink).
-Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wasip1-threads
-  (MESA_GLTHREAD_REMOTE=1), enforce cross-thread wink_make_current exclusion and previous-context
-  draining/unbinding, handle executor self-calls directly, propagate resize/swap status, and
-  replace wink_js_yield_frame with wink_waffle_yield_frames on WASI.
-
---- a/src/gallium/targets/wink-wasm/wink.c	2026-12-15 14:22:43.884811928 +0200
-+++ b/src/gallium/targets/wink-wasm/wink.c	2026-12-15 14:22:43.896563225 +0200
-@@ -98,6 +98,10 @@
+diff --git i/src/gallium/targets/wink-wasm/wink.c w/src/gallium/targets/wink-wasm/wink.c
+index f37881f..acc70e3 100644
+--- i/src/gallium/targets/wink-wasm/wink.c
++++ w/src/gallium/targets/wink-wasm/wink.c
+@@ -99,6 +99,10 @@ struct wink_context {
     struct st_context *st;
     enum wink_api api;
     int major, minor;
@@ -18,7 +13,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  };
  
  struct image_entry {
-@@ -152,10 +156,112 @@
+@@ -153,10 +157,115 @@ static struct {
     struct st_config_options options;
     uint32_t next_drawable_id;
     int lost;
@@ -73,9 +68,12 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
 +         pthread_mutex_unlock(&wink_exec_mutex);
 +         break;
 +      }
++      bool was_full = (wink_exec_count == wink_exec_cap);
 +      struct util_queue *q = wink_exec_ring[wink_exec_head];
 +      wink_exec_head = (wink_exec_head + 1u) % wink_exec_cap;
 +      wink_exec_count -= 1u;
++      if (was_full)
++         pthread_cond_broadcast(&wink_exec_cond);
 +      pthread_mutex_unlock(&wink_exec_mutex);
 +      if (q)
 +         util_queue_run_external(q);
@@ -132,7 +130,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  #ifdef WINK_HAVE_VULKAN
  void wvk_platform_set_remote(bool remote);
  static inline void
-@@ -180,6 +286,10 @@
+@@ -181,6 +290,10 @@ calling_thread_ok(void)
     if (wink.remote)
        return !emscripten_is_main_browser_thread();
     return pthread_equal(pthread_self(), wink.owner);
@@ -143,16 +141,24 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  #else
     return true;
  #endif
-@@ -229,7 +339,18 @@
+@@ -230,7 +343,26 @@ take_attribs(void *dst, size_t dst_size, const void *src)
  static void
  wink_kick(struct util_queue *queue)
  {
 -#ifdef __wasi__
 +#if defined(__wasi__) && MESA_GLTHREAD_REMOTE
 +   pthread_mutex_lock(&wink_exec_mutex);
-+   if (wink_exec_count == wink_exec_cap && !wink_exec_grow_locked()) {
-+      pthread_mutex_unlock(&wink_exec_mutex);
-+      return;
++   while (wink_exec_count == wink_exec_cap && !wink_exec_grow_locked()) {
++      if (wink_exec_stop) {
++         pthread_mutex_unlock(&wink_exec_mutex);
++         return;
++      }
++      if (wink.executor_started && pthread_equal(pthread_self(), wink.executor_thread)) {
++         pthread_mutex_unlock(&wink_exec_mutex);
++         util_queue_run_external(queue);
++         return;
++      }
++      pthread_cond_wait(&wink_exec_cond, &wink_exec_mutex);
 +   }
 +   size_t tail = (wink_exec_head + wink_exec_count) % wink_exec_cap;
 +   wink_exec_ring[tail] = queue;
@@ -163,7 +169,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
     (void)queue;
  #else
     wink_js_kick(queue);
-@@ -270,6 +391,8 @@
+@@ -271,6 +403,8 @@ wink_rpc(void (*fn)(void *arg), void *arg)
  {
  #ifdef __EMSCRIPTEN__
     const bool here = !wink.remote || emscripten_is_main_browser_thread();
@@ -172,7 +178,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  #else
     const bool here = true;
  #endif
-@@ -478,6 +601,9 @@
+@@ -482,6 +616,9 @@ wink_init(const wink_init_attribs *attribs)
     /* Already on the main thread: there is nothing to hand over. */
     if (remote && emscripten_is_main_browser_thread())
        remote = false;
@@ -182,7 +188,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  #else
     if (remote)
        return WINK_ERROR_BAD_ATTRIBUTE;
-@@ -488,11 +614,20 @@
+@@ -492,11 +629,20 @@ wink_init(const wink_init_attribs *attribs)
        if (!util_queue_init_external(&wink.control, "wink", 16, 0, NULL,
                                      wink_kick, NULL))
           return WINK_ERROR_OUT_OF_MEMORY;
@@ -203,7 +209,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
           util_queue_destroy(&wink.control);
           wink.remote = false;
        }
-@@ -539,6 +674,9 @@
+@@ -543,6 +689,9 @@ wink_shutdown(void)
     if (tls_current)
        wink_make_current(NULL, NULL, NULL);
     wink_rpc(shutdown_rpc, NULL);
@@ -213,7 +219,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
     if (wink.remote)
        util_queue_destroy(&wink.control);
     memset(&wink, 0, sizeof(wink));
-@@ -937,7 +1075,7 @@
+@@ -964,7 +1113,7 @@ wink_surface_resize(wink_surface *s, int width, int height)
     /* After the frames already recorded against the old size, not before. */
     if (wink.remote && tls_current && (tls_draw == s || tls_read == s)) {
        _mesa_glthread_call(tls_current->st->ctx, resize_glthread, &rpc);
@@ -222,7 +228,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
     }
  #endif
     wink_rpc(resize_rpc, &rpc);
-@@ -1120,6 +1258,13 @@
+@@ -1147,6 +1296,13 @@ static void
  context_destroy_rpc(void *p)
  {
     wink_context *c = p;
@@ -236,7 +242,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
     st_destroy_context(c->st);
     free(c);
  }
-@@ -1143,8 +1288,12 @@
+@@ -1170,8 +1326,12 @@ wink_context_get_version(const wink_context *c, int *api, int *major, int *minor
  }
  
  struct make_current_rpc {
@@ -249,7 +255,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
     bool ok;
  };
  
-@@ -1152,6 +1301,34 @@
+@@ -1179,6 +1339,34 @@ static void
  make_current_rpc(void *p)
  {
     struct make_current_rpc *rpc = p;
@@ -284,7 +290,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  #if MESA_GLTHREAD_REMOTE
     /* What the application recorded before this must run against the old
      * binding; this is the driver thread, so this runs it. */
-@@ -1178,7 +1355,11 @@
+@@ -1205,7 +1393,11 @@ wink_make_current(wink_context *c, wink_surface *draw, wink_surface *read)
        _mesa_glthread_flush_batch(tls_current->st->ctx);
  #endif
  
@@ -297,7 +303,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
     wink_rpc(make_current_rpc, &rpc);
     if (!rpc.ok)
        return WINK_ERROR_BAD_CONTEXT;
-@@ -1540,9 +1721,18 @@
+@@ -1560,9 +1752,18 @@ swap_rpc(void *p)
  }
  
  #if MESA_GLTHREAD_REMOTE
@@ -319,7 +325,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  static void
  swap_glthread(struct gl_context *ctx, void *p)
  {
-@@ -1552,6 +1742,7 @@
+@@ -1572,6 +1773,7 @@ swap_glthread(struct gl_context *ctx, void *p)
     wink_js_yield_frame(s->swap_interval > 0 ? s->swap_interval : 0);
  }
  #endif
@@ -327,7 +333,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
  
  int
  wink_swap_buffers(wink_surface *s)
-@@ -1564,6 +1755,11 @@
+@@ -1584,6 +1786,11 @@ wink_swap_buffers(wink_surface *s)
  
  #if MESA_GLTHREAD_REMOTE
     if (wink.remote && tls_current) {
@@ -339,7 +345,7 @@ Purpose: Run a dedicated serialized Wink driver executor pthread under wasm32-wa
        /* At most two frames in flight: queue this one, then wait until the
         * one before it has been presented. */
        const unsigned i = s->swap_index;
-@@ -1646,6 +1842,7 @@
+@@ -1666,6 +1873,7 @@ wink_swap_buffers(wink_surface *s)
           last_kicks = kicks;
        }
        return WINK_OK;

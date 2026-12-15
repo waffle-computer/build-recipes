@@ -50,6 +50,7 @@ const MISE_NINJA_SPEC = "ninja@1.13.2"
 const WASI_SDK_CACHE_PREFIX = "/work/cache/wasi-sdk-"
 const WASI_SDK_CACHE_SUFFIX = "-x86_64-linux"
 const STAMP_FILE = ".waffle-stamp"
+export const WASI_THREADS_COMPILE_FLAGS = ["-pthread", "-matomics", "-mbulk-memory"] as const
 export const SOURCE_PIN_MANIFEST_FILE = ".waffle-source-pins.json"
 const SOURCE_PIN_SCHEMA_VERSION = 1
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
