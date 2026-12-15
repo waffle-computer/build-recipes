@@ -5,9 +5,15 @@ import { availableParallelism } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  stageWebGpuSdkHeaders,
+  type StagedWebGpuSdkHeaders,
+} from "../../webgpu-sdk/scripts/build-sdk.ts"
 import { buildWink } from "../../wink/scripts/build-wink.ts"
 import {
   ensureAtomicPinnedSourceCache,
+  extractTarballIntoDir,
+  resolveOfflineArchive,
   verifyArchiveNoEmscriptenSymbols,
   verifySingleThreadedArchiveHygiene,
   type SourcePinEntry,
@@ -47,6 +53,8 @@ const FORBIDDEN_SDL_LOADER_UNDEFS =
 export interface SdlUpstreamPin {
   readonly repository: string
   readonly revision: string
+  readonly archive?: string
+  readonly archiveSha256?: string
 }
 
 export interface EnsureSdlSourceCacheOptions {
@@ -74,18 +82,29 @@ export function getSdlSourcePins(
   return [{ name: "sdl3", repository: pin.repository, revision: pin.revision }]
 }
 
-function populateSdlSourceDir(sdlDir: string, repository: string, revision: string): void {
+function populateSdlSourceDir(sdlDir: string, pin: SdlUpstreamPin): void {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    const archivePath = resolveOfflineArchive(archiveDir, "sdl3", pin.archiveSha256)
+    extractTarballIntoDir(archivePath, sdlDir)
+    return
+  }
+
   const hasLocalRef =
     existsSync(join(LOCAL_SDL_REF, ".git")) &&
-    spawnSync("git", ["-C", LOCAL_SDL_REF, "cat-file", "-e", `${revision}^{commit}`], {
+    spawnSync("git", ["-C", LOCAL_SDL_REF, "cat-file", "-e", `${pin.revision}^{commit}`], {
       stdio: "ignore",
     }).status === 0
 
   if (hasLocalRef) {
     /* Read-only export from local reference clone; never modifies /work/projects/references/. */
-    const tar = execFileSync("git", ["-C", LOCAL_SDL_REF, "archive", "--format=tar", revision], {
-      maxBuffer: GIT_ARCHIVE_MAX_BUFFER_BYTES,
-    })
+    const tar = execFileSync(
+      "git",
+      ["-C", LOCAL_SDL_REF, "archive", "--format=tar", pin.revision],
+      {
+        maxBuffer: GIT_ARCHIVE_MAX_BUFFER_BYTES,
+      },
+    )
     execFileSync("tar", ["-xf", "-", "-C", sdlDir], {
       input: tar,
       stdio: ["pipe", "inherit", "inherit"],
@@ -94,7 +113,7 @@ function populateSdlSourceDir(sdlDir: string, repository: string, revision: stri
   }
 
   execFileSync("git", ["-C", sdlDir, "init", "-q"], { stdio: "inherit" })
-  execFileSync("git", ["-C", sdlDir, "fetch", "-q", "--depth", "1", repository, revision], {
+  execFileSync("git", ["-C", sdlDir, "fetch", "-q", "--depth", "1", pin.repository, pin.revision], {
     stdio: "inherit",
   })
   execFileSync("git", ["-C", sdlDir, "checkout", "-q", "FETCH_HEAD"], { stdio: "inherit" })
@@ -105,8 +124,7 @@ export function ensureSdlSourceCache(options: EnsureSdlSourceCacheOptions = {}):
   const cacheDir = options.cacheDir ?? resolveSourceCacheDir()
   const populate =
     options.populate ??
-    ((stageDir: string, targetPin: SdlUpstreamPin) =>
-      populateSdlSourceDir(stageDir, targetPin.repository, targetPin.revision))
+    ((stageDir: string, targetPin: SdlUpstreamPin) => populateSdlSourceDir(stageDir, targetPin))
   return ensureAtomicPinnedSourceCache({
     cacheDir,
     prefix: SDL_SOURCE_CACHE_PREFIX,
@@ -134,6 +152,7 @@ function computeSdlBuildKey(
   sdkPath: string,
   sysrootPath: string,
   winkIncludeDir: string,
+  webgpuHeaders: StagedWebGpuSdkHeaders,
   targetWayland: TargetWaylandDeps,
   waylandSourcePins: readonly SourcePinEntry[],
 ): string {
@@ -143,6 +162,7 @@ function computeSdlBuildKey(
   const stagedHashes = sourcesLock.upstreams.sdl3.stagedSources.map((relPath) =>
     sha256File(join(packageRoot, relPath)),
   )
+  const webgpuHeaderHashes = webgpuHeaders.inputFiles.map((filePath) => sha256File(filePath))
   return sha256String(
     JSON.stringify({
       sdl3: getSdlSourcePins(sourcesLock.upstreams.sdl3),
@@ -156,6 +176,7 @@ function computeSdlBuildKey(
       toolchainHash: sha256File(toolchainFile),
       winkHeader: sha256File(join(winkIncludeDir, "wink.h")),
       winkWaffleHeader: sha256File(join(winkIncludeDir, "wink_waffle.h")),
+      webgpuHeaders: webgpuHeaderHashes,
       waylandClientHash: sha256File(targetWayland.waylandClientLib),
       waylandCursorHash: sha256File(targetWayland.waylandCursorLib),
       xkbcommonHash: sha256File(targetWayland.xkbcommonLib),
@@ -194,6 +215,7 @@ function buildSdl3Target(
   getPatchedSdlDir: () => string,
   waylandDeps: BuiltWaylandDeps,
   winkIncludeDir: string,
+  webgpuHeaders: StagedWebGpuSdkHeaders,
 ): BuiltSdl3Target {
   const { cfg, env } = ensureWasiConfig(target, true)
   const targetWayland = waylandDeps.targets[target]
@@ -207,6 +229,7 @@ function buildSdl3Target(
     cfg.sdk,
     cfg.sysroot,
     winkIncludeDir,
+    webgpuHeaders,
     targetWayland,
     waylandDeps.sourcePins,
   )
@@ -227,8 +250,6 @@ function buildSdl3Target(
 
   const patchedSdlDir = getPatchedSdlDir()
   const ninjaPath = resolveNinjaPath()
-  const webgpuSdkIncludeDir = join(packageRoot, "../webgpu-sdk/include")
-  const webgpuStagedIncludeDir = join(packageRoot, "../webgpu-sdk/.build/sdk/include")
   const cmakeBuildDir = join(buildRoot, `cmake-sdl3-${target}`)
   const isThreaded = target === WASI_THREADS_TARGET
 
@@ -245,8 +266,8 @@ function buildSdl3Target(
     "-D_WASI_EMULATED_PROCESS_CLOCKS",
     "-D_WASI_EMULATED_GETPID",
     `-I${winkIncludeDir}`,
-    `-I${webgpuSdkIncludeDir}`,
-    `-I${webgpuStagedIncludeDir}`,
+    `-I${webgpuHeaders.publicIncludeDir}`,
+    `-I${webgpuHeaders.stagedIncludeDir}`,
     `-I${waylandDeps.includeDir}`,
   ].join(" ")
 
@@ -353,6 +374,7 @@ export async function buildSdl3(
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
     process.env.WASI_SDK_PATH = env.WASI_SDK_PATH
   }
+  const webgpuHeaders = stageWebGpuSdkHeaders()
   const wink = buildWink()
   const waylandDeps = await buildWaylandDeps(targets)
   let cachedPatchedDir: string | null = null
@@ -363,7 +385,13 @@ export async function buildSdl3(
 
   const built: Partial<Record<WasiTarget, BuiltSdl3Target>> = {}
   for (const target of targets) {
-    built[target] = buildSdl3Target(target, getPatchedSdlDir, waylandDeps, wink.includeDir)
+    built[target] = buildSdl3Target(
+      target,
+      getPatchedSdlDir,
+      waylandDeps,
+      wink.includeDir,
+      webgpuHeaders,
+    )
   }
   return { waylandDeps, targets: built }
 }

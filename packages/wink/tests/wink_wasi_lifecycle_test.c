@@ -342,6 +342,32 @@ static void test_injected_device_loss_survives_shutdown_and_reinit(void) {
     wink_init_attribs_default(&ia);
     CHECK_OR_FAIL(wink_init(&ia) == WINK_OK, "wink_init before device loss failed");
 
+    /* Bind a real context + offscreen surface BEFORE device loss so we verify
+     * lost-device detach clears thread-local bindings cleanly without failing. */
+    wink_surface_attribs sa;
+    wink_surface_attribs_default(&sa);
+    sa.width = TEST_OFFSCREEN_W;
+    sa.height = TEST_OFFSCREEN_H;
+    sa.offscreen = 1;
+    sa.alpha_bits = 8;
+    int status = WINK_OK;
+    wink_surface *lost_surf = wink_surface_create(&sa, &status);
+    CHECK_OR_FAIL(lost_surf != NULL && status == WINK_OK, "Pre-loss surface create failed");
+
+    wink_context_attribs ca;
+    wink_context_attribs_default(&ca);
+    ca.api = WINK_API_OPENGL_ES;
+    ca.major = 3;
+    ca.minor = 0;
+    wink_context *lost_ctx = wink_context_create(&ca, &status);
+    CHECK_OR_FAIL(lost_ctx != NULL && status == WINK_OK, "Pre-loss context create failed");
+    CHECK_OR_FAIL(
+        wink_make_current(lost_ctx, lost_surf, lost_surf) == WINK_OK,
+        "Pre-loss wink_make_current failed"
+    );
+    CHECK_OR_FAIL(wink_get_current_context() == lost_ctx, "Expected lost_ctx current before loss");
+    CHECK_OR_FAIL(wink_get_current_surface() == lost_surf, "Expected lost_surf current before loss");
+
     /* Trigger real unexpected device destruction BEFORE wink_shutdown() and wait
      * for the host's asynchronous DEVICE_LOST completion to reach on_device_lost. */
     WGPUDevice dev = (WGPUDevice)wink_webgpu_device();
@@ -359,6 +385,31 @@ static void test_injected_device_loss_survives_shutdown_and_reinit(void) {
         wink_waffle_unexpected_device_lost() != 0,
         "Expected latched wink_waffle_unexpected_device_lost() before shutdown"
     );
+
+    /* Rebinding on a lost device must still fail, while detaching (NULL, NULL, NULL) MUST succeed
+     * and clear both current context and current surface before destroying them. */
+    CHECK_OR_FAIL(
+        wink_make_current(lost_ctx, lost_surf, lost_surf) == WINK_ERROR_DEVICE_LOST,
+        "Expected rebind on lost device to return WINK_ERROR_DEVICE_LOST"
+    );
+    CHECK_OR_FAIL(
+        wink_make_current(NULL, lost_surf, NULL) == WINK_ERROR_BAD_CONTEXT,
+        "Expected invalid detach with surface to return WINK_ERROR_BAD_CONTEXT"
+    );
+    CHECK_OR_FAIL(
+        wink_make_current(NULL, NULL, NULL) == WINK_OK,
+        "wink_make_current(NULL, NULL, NULL) must succeed even when device is lost"
+    );
+    CHECK_OR_FAIL(
+        wink_get_current_context() == NULL,
+        "Expected wink_get_current_context() == NULL after lost-device detach"
+    );
+    CHECK_OR_FAIL(
+        wink_get_current_surface() == NULL,
+        "Expected wink_get_current_surface() == NULL after lost-device detach"
+    );
+    wink_context_destroy(lost_ctx);
+    wink_surface_destroy(lost_surf);
 
     /* wink_shutdown() zeroes wink.lost, but backend latch MUST remain set. */
     wink_shutdown();

@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: Zlib */
 /*
  * Wink OpenGL/GLES backend for SDL3 Wayland on Waffle WASI.
- * Replaces EGL with direct Wink + Waffle Wayland WebGPU surface calls and a
- * permanent hidden share-root context so sibling windows keep shared objects
- * alive when any window is closed.
+ * Replaces EGL with direct Wink + Waffle Wayland WebGPU surface calls and
+ * refcounted opt-in share groups so independent contexts stay isolated when
+ * SDL_GL_SHARE_WITH_CURRENT_CONTEXT == 0 while shared objects survive window
+ * closes within a share group when SDL_GL_SHARE_WITH_CURRENT_CONTEXT != 0.
  */
 #include "SDL_internal.h"
 
@@ -24,15 +25,21 @@ enum {
     WINK_DEFAULT_ALPHA_BITS = 8,
     WINK_DEFAULT_DEPTH_BITS = 24,
     WINK_DEFAULT_STENCIL_BITS = 8,
-    WINK_MIN_SWAP_INTERVAL = -1,
-    WINK_MAX_SWAP_INTERVAL = 1,
-    WINK_DEFAULT_SWAP_INTERVAL = 0,
+    WINK_SUPPORTED_SWAP_INTERVAL = 0,
     WINK_SHARE_ROOT_AUTO_VERSION = 0
 };
 
+typedef struct WinkShareGroup {
+    wink_context *root;
+    uint32_t refs;
+} WinkShareGroup;
+
+typedef struct WinkGLContext {
+    wink_context *ctx;
+    WinkShareGroup *group;
+} WinkGLContext;
+
 static bool s_wink_initialized = false;
-static wink_context *s_share_root = NULL;
-static int s_default_swap_interval = WINK_DEFAULT_SWAP_INTERVAL;
 
 static void flush_wayland_display(SDL_VideoDevice *_this)
 {
@@ -45,18 +52,21 @@ static void flush_wayland_display(SDL_VideoDevice *_this)
 /* Synchronize the Wayland socket on a private queue (zero re-entrancy on SDL's
  * default queue) so the compositor finishes any queued wl_surface.commit and
  * xdg_surface.ack_configure before Wink unconfigures or destroys the WebGPU surface. */
-static void sync_wayland_display(struct wl_display *display)
+static bool sync_wayland_display(struct wl_display *display)
 {
     if (display == NULL) {
-        return;
+        return SDL_SetError("Wayland display is NULL");
     }
     struct wl_event_queue *queue = WAYLAND_wl_display_create_queue(display);
     if (queue == NULL) {
-        WAYLAND_wl_display_flush(display);
-        return;
+        return SDL_SetError("wl_display_create_queue failed");
     }
-    (void)WAYLAND_wl_display_roundtrip_queue(display, queue);
+    int rc = WAYLAND_wl_display_roundtrip_queue(display, queue);
     WAYLAND_wl_event_queue_destroy(queue);
+    if (rc < 0) {
+        return SDL_SetError("wl_display_roundtrip_queue failed");
+    }
+    return true;
 }
 
 static void cleanup_partial_window_surface(SDL_WindowData *data, bool created_surface)
@@ -66,24 +76,78 @@ static void cleanup_partial_window_surface(SDL_WindowData *data, bool created_su
     }
 }
 
-static wink_context *create_share_root_context(int *out_status)
+static wink_context *try_create_share_root_for_api(enum wink_api api, int *out_status)
 {
     wink_context_attribs attribs;
     wink_context_attribs_default(&attribs);
-    attribs.api = WINK_API_OPENGL_CORE;
-    attribs.major = WINK_SHARE_ROOT_AUTO_VERSION;
-    attribs.minor = WINK_SHARE_ROOT_AUTO_VERSION;
-
-    wink_context *root = wink_context_create(&attribs, out_status);
-    if (root != NULL) {
-        return root;
-    }
-
-    wink_context_attribs_default(&attribs);
-    attribs.api = WINK_API_OPENGL_ES;
+    attribs.api = api;
     attribs.major = WINK_SHARE_ROOT_AUTO_VERSION;
     attribs.minor = WINK_SHARE_ROOT_AUTO_VERSION;
     return wink_context_create(&attribs, out_status);
+}
+
+static wink_context *create_share_root_context(enum wink_api preferred_api, int *out_status)
+{
+    wink_context *root = try_create_share_root_for_api(preferred_api, out_status);
+    if (root != NULL) {
+        return root;
+    }
+    if (preferred_api != WINK_API_OPENGL_CORE) {
+        root = try_create_share_root_for_api(WINK_API_OPENGL_CORE, out_status);
+        if (root != NULL) {
+            return root;
+        }
+    }
+    if (preferred_api != WINK_API_OPENGL_ES) {
+        return try_create_share_root_for_api(WINK_API_OPENGL_ES, out_status);
+    }
+    return NULL;
+}
+
+static void release_share_group(WinkShareGroup *group)
+{
+    if (group == NULL) {
+        return;
+    }
+    if (group->refs > 0u) {
+        group->refs -= 1u;
+    }
+    if (group->refs > 0u) {
+        return;
+    }
+    if (group->root != NULL && s_wink_initialized) {
+        wink_context_destroy(group->root);
+    }
+    SDL_free(group);
+}
+
+static WinkShareGroup *acquire_share_group(
+    SDL_VideoDevice *_this,
+    enum wink_api preferred_api,
+    int *out_status
+)
+{
+    if (_this->gl_config.share_with_current_context != 0) {
+        WinkGLContext *current = (WinkGLContext *)SDL_GL_GetCurrentContext();
+        if (current != NULL && current->group != NULL) {
+            current->group->refs += 1u;
+            *out_status = WINK_OK;
+            return current->group;
+        }
+    }
+
+    WinkShareGroup *group = (WinkShareGroup *)SDL_calloc(1u, sizeof(*group));
+    if (group == NULL) {
+        *out_status = WINK_ERROR_OUT_OF_MEMORY;
+        return NULL;
+    }
+    group->root = create_share_root_context(preferred_api, out_status);
+    if (group->root == NULL) {
+        SDL_free(group);
+        return NULL;
+    }
+    group->refs = 1u;
+    return group;
 }
 
 static enum wink_api select_wink_api(int profile_mask)
@@ -183,13 +247,13 @@ static wink_surface *ensure_window_wink_surface(SDL_VideoDevice *_this, SDL_Wind
         return NULL;
     }
 
-    /* Keep swap pacing non-blocking so holding one window never stalls siblings. */
+    /* Keep swap pacing unpaced so holding one window never stalls siblings. */
     (void)wink_swap_interval(surf, WINK_SWAP_UNPACED);
     data->wink_surface = surf;
     data->wink_width = width;
     data->wink_height = height;
-    data->wink_swap_interval = s_default_swap_interval;
-    data->wink_resize_pending = false;
+    data->wink_swap_interval = WINK_SUPPORTED_SWAP_INTERVAL;
+    data->wink_resize_pending = data->in_xdg_configure;
     return surf;
 }
 
@@ -240,15 +304,6 @@ bool Wayland_Wink_LoadLibrary(SDL_VideoDevice *_this, const char *path)
         s_wink_initialized = true;
     }
 
-    if (s_share_root == NULL) {
-        int root_status = WINK_OK;
-        s_share_root = create_share_root_context(&root_status);
-        if (s_share_root == NULL) {
-            Wayland_Wink_UnloadLibrary(_this);
-            return SDL_SetError("wink share-root context creation failed: %s", wink_status_string(root_status));
-        }
-    }
-
     if (wink_device_lost() != 0) {
         Wayland_Wink_UnloadLibrary(_this);
         return SDL_SetError("Wink WebGPU device is lost");
@@ -272,17 +327,15 @@ SDL_FunctionPointer Wayland_Wink_GetProcAddress(SDL_VideoDevice *_this, const ch
 void Wayland_Wink_UnloadLibrary(SDL_VideoDevice *_this)
 {
     (void)_this;
-    if (s_wink_initialized) {
-        (void)wink_make_current(NULL, NULL, NULL);
+    if (!s_wink_initialized) {
+        return;
     }
-    if (s_share_root != NULL) {
-        wink_context_destroy(s_share_root);
-        s_share_root = NULL;
+    int rc = wink_make_current(NULL, NULL, NULL);
+    if (rc != WINK_OK) {
+        SDL_SetError("wink_make_current(NULL) failed during unload: %s", wink_status_string(rc));
     }
-    if (s_wink_initialized) {
-        wink_shutdown();
-        s_wink_initialized = false;
-    }
+    wink_shutdown();
+    s_wink_initialized = false;
 }
 
 SDL_GLContext Wayland_Wink_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
@@ -291,7 +344,7 @@ SDL_GLContext Wayland_Wink_CreateContext(SDL_VideoDevice *_this, SDL_Window *win
         SDL_SetError("Invalid window");
         return NULL;
     }
-    if (!s_wink_initialized || s_share_root == NULL) {
+    if (!s_wink_initialized) {
         SDL_SetError("Wink OpenGL library is not loaded");
         return NULL;
     }
@@ -306,17 +359,36 @@ SDL_GLContext Wayland_Wink_CreateContext(SDL_VideoDevice *_this, SDL_Window *win
         return NULL;
     }
 
+    enum wink_api api = select_wink_api(_this->gl_config.profile_mask);
+    int group_status = WINK_OK;
+    WinkShareGroup *group = acquire_share_group(_this, api, &group_status);
+    if (group == NULL) {
+        cleanup_partial_window_surface(window->internal, created_surface);
+        SDL_SetError("wink share group creation failed: %s", wink_status_string(group_status));
+        return NULL;
+    }
+
+    WinkGLContext *wrapper = (WinkGLContext *)SDL_calloc(1u, sizeof(*wrapper));
+    if (wrapper == NULL) {
+        release_share_group(group);
+        cleanup_partial_window_surface(window->internal, created_surface);
+        SDL_OutOfMemory();
+        return NULL;
+    }
+
     wink_context_attribs attribs;
     wink_context_attribs_default(&attribs);
-    attribs.api = select_wink_api(_this->gl_config.profile_mask);
+    attribs.api = api;
     attribs.major = _this->gl_config.major_version;
     attribs.minor = _this->gl_config.minor_version;
     attribs.flags = build_wink_context_flags(_this);
-    attribs.share = s_share_root;
+    attribs.share = group->root;
 
     int status = WINK_OK;
     wink_context *ctx = wink_context_create(&attribs, &status);
     if (ctx == NULL) {
+        SDL_free(wrapper);
+        release_share_group(group);
         cleanup_partial_window_surface(window->internal, created_surface);
         SDL_SetError("wink_context_create failed: %s", wink_status_string(status));
         return NULL;
@@ -325,13 +397,17 @@ SDL_GLContext Wayland_Wink_CreateContext(SDL_VideoDevice *_this, SDL_Window *win
     int current_rc = wink_make_current(ctx, surf, surf);
     if (current_rc != WINK_OK) {
         wink_context_destroy(ctx);
+        SDL_free(wrapper);
+        release_share_group(group);
         cleanup_partial_window_surface(window->internal, created_surface);
         SDL_SetError("wink_make_current failed after create: %s", wink_status_string(current_rc));
         return NULL;
     }
 
+    wrapper->ctx = ctx;
+    wrapper->group = group;
     flush_wayland_display(_this);
-    return (SDL_GLContext)ctx;
+    return (SDL_GLContext)wrapper;
 }
 
 bool Wayland_Wink_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context)
@@ -358,7 +434,8 @@ bool Wayland_Wink_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GL
         }
     }
 
-    int rc = wink_make_current((wink_context *)context, surf, surf);
+    WinkGLContext *wrapper = (WinkGLContext *)context;
+    int rc = wink_make_current(wrapper->ctx, surf, surf);
     if (rc != WINK_OK) {
         SDL_WindowData *win_data = (window != NULL) ? window->internal : NULL;
         cleanup_partial_window_surface(win_data, created_surface);
@@ -372,18 +449,17 @@ bool Wayland_Wink_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GL
 bool Wayland_Wink_SetSwapInterval(SDL_VideoDevice *_this, int interval)
 {
     (void)_this;
-    int clamped = interval;
-    if (clamped > WINK_MAX_SWAP_INTERVAL) {
-        clamped = WINK_MAX_SWAP_INTERVAL;
-    }
-    if (clamped < WINK_MIN_SWAP_INTERVAL) {
-        clamped = WINK_MIN_SWAP_INTERVAL;
+    if (interval != WINK_SUPPORTED_SWAP_INTERVAL) {
+        return SDL_SetError(
+            "Wink Wayland backend only supports unpaced swap interval (%d), requested %d",
+            WINK_SUPPORTED_SWAP_INTERVAL,
+            interval
+        );
     }
 
-    s_default_swap_interval = clamped;
     SDL_Window *current_win = SDL_GL_GetCurrentWindow();
     if (current_win != NULL && current_win->internal != NULL) {
-        current_win->internal->wink_swap_interval = clamped;
+        current_win->internal->wink_swap_interval = WINK_SUPPORTED_SWAP_INTERVAL;
     }
     return true;
 }
@@ -391,12 +467,10 @@ bool Wayland_Wink_SetSwapInterval(SDL_VideoDevice *_this, int interval)
 bool Wayland_Wink_GetSwapInterval(SDL_VideoDevice *_this, int *interval)
 {
     (void)_this;
-    SDL_Window *current_win = SDL_GL_GetCurrentWindow();
-    if (current_win != NULL && current_win->internal != NULL) {
-        *interval = current_win->internal->wink_swap_interval;
-        return true;
+    if (interval == NULL) {
+        return SDL_InvalidParamError("interval");
     }
-    *interval = s_default_swap_interval;
+    *interval = WINK_SUPPORTED_SWAP_INTERVAL;
     return true;
 }
 
@@ -413,6 +487,10 @@ bool Wayland_Wink_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_WindowData *data = window->internal;
     if (data->shell_surface_status != WAYLAND_SHELL_SURFACE_STATUS_SHOWN &&
         data->shell_surface_status != WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME) {
+        return true;
+    }
+    if (data->in_xdg_configure) {
+        /* Defer presentation until after xdg_surface.ack_configure and replacement bind. */
         return true;
     }
     if (data->wink_surface == NULL) {
@@ -439,11 +517,18 @@ bool Wayland_Wink_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context)
     if (context == NULL) {
         return true;
     }
-    wink_context *ctx = (wink_context *)context;
-    if (wink_get_current_context() == ctx) {
-        (void)wink_make_current(NULL, NULL, NULL);
+    WinkGLContext *wrapper = (WinkGLContext *)context;
+    if (s_wink_initialized && wink_get_current_context() == wrapper->ctx) {
+        int rc = wink_make_current(NULL, NULL, NULL);
+        if (rc != WINK_OK) {
+            return SDL_SetError("wink_make_current(NULL) failed before destroy: %s", wink_status_string(rc));
+        }
     }
-    wink_context_destroy(ctx);
+    if (s_wink_initialized && wrapper->ctx != NULL) {
+        wink_context_destroy(wrapper->ctx);
+    }
+    release_share_group(wrapper->group);
+    SDL_free(wrapper);
     flush_wayland_display(_this);
     return true;
 }
@@ -464,15 +549,23 @@ bool Wayland_Wink_CommitPendingResize(SDL_WindowData *data)
     if (data == NULL || !data->wink_resize_pending || data->wink_surface == NULL) {
         return true;
     }
+    if (data->in_xdg_configure) {
+        return true;
+    }
     if (wink_device_lost() != 0) {
         return SDL_SetError("Wink WebGPU device is lost");
+    }
+    if (data->waylandData == NULL) {
+        return SDL_SetError("Wayland display data is NULL");
     }
 
     int next_w = SDL_max(data->current.pixel_width, WINK_MIN_SURFACE_DIM);
     int next_h = SDL_max(data->current.pixel_height, WINK_MIN_SURFACE_DIM);
 
     /* Drain queued commits and ack_configure on a private queue before Wink unconfigures/rebinds. */
-    sync_wayland_display(data->waylandData->display);
+    if (!sync_wayland_display(data->waylandData->display)) {
+        return false;
+    }
     int rc = wink_surface_resize(data->wink_surface, next_w, next_h);
     if (rc != WINK_OK) {
         return SDL_SetError("wink_surface_resize failed: %s", wink_status_string(rc));
@@ -489,13 +582,18 @@ void Wayland_Wink_DestroyWindowSurface(SDL_WindowData *data)
     if (data == NULL || data->wink_surface == NULL) {
         return;
     }
-    if (wink_get_current_surface() == data->wink_surface) {
-        (void)wink_make_current(NULL, NULL, NULL);
+    if (s_wink_initialized && wink_get_current_surface() == data->wink_surface) {
+        int rc = wink_make_current(NULL, NULL, NULL);
+        if (rc != WINK_OK) {
+            SDL_SetError("wink_make_current(NULL) failed during surface destroy: %s", wink_status_string(rc));
+        }
     }
     if (data->waylandData != NULL) {
-        sync_wayland_display(data->waylandData->display);
+        (void)sync_wayland_display(data->waylandData->display);
     }
-    wink_surface_destroy(data->wink_surface);
+    if (s_wink_initialized) {
+        wink_surface_destroy(data->wink_surface);
+    }
     data->wink_surface = NULL;
     data->wink_width = 0;
     data->wink_height = 0;

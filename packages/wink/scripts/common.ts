@@ -115,12 +115,55 @@ export function ensureCppWasiConfig(target: WasiTarget = wasiTarget) {
   }
 }
 
+export function sha256Bytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
 export function sha256String(text: string): string {
   return createHash("sha256").update(text).digest("hex")
 }
 
 export function sha256File(path: string): string {
   return createHash("sha256").update(readFileSync(path)).digest("hex")
+}
+
+export function resolveOfflineArchive(
+  archiveDir: string,
+  label: string,
+  expectedSha256: string | undefined,
+): string {
+  assert.ok(
+    archiveDir.trim().length > 0,
+    `Strict offline mode: WAFFLE_UPSTREAM_ARCHIVE_DIR must be a non-empty directory path for ${label}`,
+  )
+  assert.ok(
+    expectedSha256 && expectedSha256.length > 0,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned archiveSha256 for ${label}`,
+  )
+  const candidates = [
+    join(archiveDir, `${expectedSha256}.tar.gz`),
+    join(archiveDir, `${expectedSha256}.archive`),
+    join(archiveDir, `${expectedSha256}-${label}.tar.gz`),
+  ]
+  const offlinePath = candidates.find((candidate) => existsSync(candidate))
+  assert.ok(
+    offlinePath,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned ${label} archive (${expectedSha256})`,
+  )
+  const actualSha256 = sha256Bytes(readFileSync(offlinePath))
+  assert.equal(
+    actualSha256,
+    expectedSha256,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): ${label} archive checksum mismatch`,
+  )
+  return offlinePath
+}
+
+export function extractTarballIntoDir(archivePath: string, targetDir: string): void {
+  mkdirSync(targetDir, { recursive: true })
+  execFileSync("tar", ["-xzf", archivePath, "--strip-components=1", "-C", targetDir], {
+    stdio: "inherit",
+  })
 }
 
 export function isStampCurrent(dir: string, key: string): boolean {

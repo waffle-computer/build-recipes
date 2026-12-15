@@ -167,6 +167,8 @@ typedef struct StudioState {
     float last_y;
     bool running;
     bool render_failed;
+    bool in_resize_watch;
+    uint32_t resize_watch_redraws;
 } StudioState;
 
 #define LOAD_GL(field, sym)                                                              \
@@ -949,9 +951,39 @@ static void render_window2(StudioState *state)
     }
 }
 
+static bool SDLCALL resize_redraw_event_watch(void *userdata, SDL_Event *event)
+{
+    StudioState *state = (StudioState *)userdata;
+    if (state == NULL || event == NULL || !state->running || state->in_resize_watch) {
+        return true;
+    }
+    if (event->type != SDL_EVENT_WINDOW_RESIZED &&
+        event->type != SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
+        return true;
+    }
+    if (state->win1.window == NULL || state->win1.ctx == NULL) {
+        return true;
+    }
+    if (event->window.windowID != state->win1.id) {
+        return true;
+    }
+
+    /* Exercise synchronous MakeCurrent + SwapWindow inside SDL_AddEventWatch during ConfigureWindowGeometry. */
+    state->in_resize_watch = true;
+    render_window1(state);
+    state->in_resize_watch = false;
+    state->resize_watch_redraws += 1u;
+    printf("SDL3_RESIZE_WATCH_REDRAW window=1 count=%u\n", state->resize_watch_redraws);
+    fflush(stdout);
+    return true;
+}
+
 static void handle_reopen_window_key(StudioState *state)
 {
     if (state->win2.window == NULL) {
+        if (state->win1.window != NULL && state->win1.ctx != NULL) {
+            (void)SDL_GL_MakeCurrent(state->win1.window, state->win1.ctx);
+        }
         if (open_studio_window(
             &state->win2, 2, "Wink Shader Monitor",
             STUDIO_WIN2_INIT_W, STUDIO_WIN2_INIT_H, true, &state->shared
@@ -962,6 +994,9 @@ static void handle_reopen_window_key(StudioState *state)
         return;
     }
     if (state->win1.window != NULL) return;
+    if (state->win2.ctx != NULL) {
+        (void)SDL_GL_MakeCurrent(state->win2.window, state->win2.ctx);
+    }
     if (open_studio_window(
         &state->win1, 1, "Wink 3D Viewport",
         STUDIO_WIN1_INIT_W, STUDIO_WIN1_INIT_H, true, &state->shared
@@ -1223,6 +1258,8 @@ int main(void)
     );
     fflush(stdout);
 
+    SDL_AddEventWatch(resize_redraw_event_watch, &state);
+
     while (state.running) {
         pump_studio_events(&state);
         if (!state.running) break;
@@ -1236,6 +1273,7 @@ int main(void)
         render_window2(&state);
     }
 
+    SDL_RemoveEventWatch(resize_redraw_event_watch, &state);
     cleanup_shared_resources(&state);
     close_studio_window(&state.win1);
     close_studio_window(&state.win2);

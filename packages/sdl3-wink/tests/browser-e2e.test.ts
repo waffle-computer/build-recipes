@@ -5,7 +5,11 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
-import { buildSdl3Demo, type BuiltSdl3Demo } from "../scripts/build-demo.ts"
+import {
+  buildSdl3ContractTestWasm,
+  buildSdl3Demo,
+  type BuiltSdl3Demo,
+} from "../scripts/build-demo.ts"
 import type { Sdl3E2eOutput } from "./browser-e2e-page.ts"
 
 const SOFTWARE_WEBGPU_ARGS = [
@@ -35,6 +39,7 @@ const MIN_SHRINK_LIT_PIXELS = 800
 const MIN_REGROW_LIT_PIXELS = 1500
 const MIN_RESIZE_ANIM_DIFF_PIXELS = 200
 const MIN_HIDPI_LIT_PIXELS = 5000
+const MIN_CONTRACT_REINIT_LIT_PIXELS = 1000
 const SHELL_HTML = `<!doctype html><html><body><script type="module" src="/app.js"></script></body></html>`
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
@@ -58,6 +63,7 @@ let baseUrl: string
 
 beforeAll(async () => {
   demo = await buildSdl3Demo()
+  const contractWasm = buildSdl3ContractTestWasm(demo)
   const scratchRoot = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
   scratchDir = mkdtempSync(join(scratchRoot, "w4a-sdl3-e2e-"))
 
@@ -94,6 +100,10 @@ beforeAll(async () => {
     ["/workers/notification.js", { body: notificationJs, type: "text/javascript; charset=utf-8" }],
     ["/workers/display.js", { body: displayJs, type: "text/javascript; charset=utf-8" }],
     ["/wasm/sdl3-gl-studio.wasm", { body: Bun.file(demo.studioWasm), type: "application/wasm" }],
+    [
+      "/wasm/sdl3-gl-contract-test.wasm",
+      { body: Bun.file(contractWasm), type: "application/wasm" },
+    ],
   ])
 
   server = Bun.serve({
@@ -180,13 +190,25 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
     `Mesh pick did not visually highlight: ${out.pickHighlightDiffPixels}`,
   )
 
-  /* 5. Live shrink, regrow, continued animation, and 2x HiDPI scale. */
+  /* 5. Live shrink, regrow, continued animation, and 2x HiDPI scale with synchronous event watch. */
+  assert.ok(
+    out.stdout.includes("SDL3_RESIZE_WATCH_REDRAW window=1"),
+    `Expected synchronous resize event watch redraw:\n${out.stdout}`,
+  )
   assert.deepEqual(out.shrinkSize, { width: 200, height: 160 })
+  assert.ok(
+    out.shrinkResizeGen > out.win1InitResizeGen,
+    `Expected shrink frame to use newer binding generation (${out.shrinkResizeGen} <= ${out.win1InitResizeGen})`,
+  )
   assert.ok(
     out.shrinkLitPixels > MIN_SHRINK_LIT_PIXELS,
     `Shrink lit pixels too low: ${out.shrinkLitPixels}`,
   )
   assert.deepEqual(out.regrowSize, { width: 280, height: 220 })
+  assert.ok(
+    out.regrowResizeGen > out.shrinkResizeGen,
+    `Expected regrow frame to use newer binding generation (${out.regrowResizeGen} <= ${out.shrinkResizeGen})`,
+  )
   assert.ok(
     out.regrowLitPixels > MIN_REGROW_LIT_PIXELS,
     `Regrow lit pixels too low: ${out.regrowLitPixels}`,
@@ -196,6 +218,10 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
     `Window 1 stopped animating after resize: ${out.afterResizeAnimDiffPixels}`,
   )
   assert.deepEqual(out.hidpiSize, { width: 560, height: 440 })
+  assert.ok(
+    out.hidpiResizeGen > out.regrowResizeGen,
+    `Expected HiDPI frame to use newer binding generation (${out.hidpiResizeGen} <= ${out.regrowResizeGen})`,
+  )
   assert.ok(
     out.hidpiLitPixels > MIN_HIDPI_LIT_PIXELS,
     `HiDPI lit pixels too low: ${out.hidpiLitPixels}`,
@@ -231,6 +257,23 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
   )
   const peakPages = Number(okMatch[1])
   assert.ok(peakPages > 0, `Expected positive peak_pages, got ${peakPages}`)
+
+  /* 8. Contract test: honest swap interval, opt-in context sharing, and lost-device detach/reinit. */
+  assert.equal(
+    out.contract.exitCode,
+    0,
+    `sdl3-gl-contract-test failed (exit ${out.contract.exitCode}):\nstdout:\n${out.contract.stdout}\nstderr:\n${out.contract.stderr}`,
+  )
+  assert.ok(
+    out.contract.stdout.includes(
+      "SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 device_loss_reinit=1",
+    ),
+    `Missing contract test pass marker:\n${out.contract.stdout}`,
+  )
+  assert.ok(
+    out.contract.reinitLitPixels > MIN_CONTRACT_REINIT_LIT_PIXELS,
+    `Reinit window lit pixels too low: ${out.contract.reinitLitPixels}`,
+  )
 }
 
 async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
@@ -263,17 +306,19 @@ async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
   }
 }
 
+async function runAndMaybeRecordPass(run: number): Promise<void> {
+  const output = await runSingleBrowserPass()
+  const reportPath = process.env.SDL3_E2E_CAPTURE_JSON
+  if (reportPath && run === 1) {
+    writeFileSync(reportPath, JSON.stringify({ sizes: demo.sizes, output }, null, 2))
+  }
+}
+
 describe("SDL3 Wayland + Wink multi-window interactive OpenGL Chromium SwiftShader E2E", () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
       `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
-      async () => {
-        const output = await runSingleBrowserPass()
-        const reportPath = process.env.SDL3_E2E_CAPTURE_JSON
-        if (reportPath && run === 1) {
-          writeFileSync(reportPath, JSON.stringify({ sizes: demo.sizes, output }, null, 2))
-        }
-      },
+      () => runAndMaybeRecordPass(run),
       TEST_TIMEOUT_MS,
     )
   }

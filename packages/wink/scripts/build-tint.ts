@@ -13,11 +13,13 @@ import {
   copyMatchingTree,
   ensureAtomicPinnedSourceCache,
   ensureCppWasiConfig,
+  extractTarballIntoDir,
   fileByteSize,
   findFilesByPattern,
   isStampCurrent,
   packageRoot,
   resolveNinjaPath,
+  resolveOfflineArchive,
   resolveSourceCacheDir,
   sha256File,
   sha256String,
@@ -36,11 +38,18 @@ const TINT_SOURCE_CACHE_PREFIX = "dawn"
 const TINT_HEADER_EXTENSIONS = [".h", ".inc"] as const
 const TINT_WARN_SUPPRESSIONS = "-Wno-c2y-extensions -Wno-deprecated-pragma"
 
+export interface TintUpstreamEntry {
+  readonly repository: string
+  readonly revision: string
+  readonly archive?: string
+  readonly archiveSha256?: string
+}
+
 export interface TintUpstreamPins {
-  readonly dawn: { readonly repository: string; readonly revision: string }
-  readonly spirvTools: { readonly repository: string; readonly revision: string }
-  readonly spirvHeaders: { readonly repository: string; readonly revision: string }
-  readonly [key: string]: { readonly repository: string; readonly revision: string }
+  readonly dawn: TintUpstreamEntry
+  readonly spirvTools: TintUpstreamEntry
+  readonly spirvHeaders: TintUpstreamEntry
+  readonly [key: string]: TintUpstreamEntry
 }
 
 export interface EnsureDawnSourceCacheOptions {
@@ -84,6 +93,25 @@ function populateDawnSourceDir(stageDir: string, upstreams: TintUpstreamPins): v
   const dawnPin = upstreams.dawn
   const spvToolsPin = upstreams.spirvTools
   const spvHeadersPin = upstreams.spirvHeaders
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    const dawnArchive = resolveOfflineArchive(archiveDir, "dawn", dawnPin.archiveSha256)
+    const spvToolsArchive = resolveOfflineArchive(
+      archiveDir,
+      "spirv-tools",
+      spvToolsPin.archiveSha256,
+    )
+    const spvHeadersArchive = resolveOfflineArchive(
+      archiveDir,
+      "spirv-headers",
+      spvHeadersPin.archiveSha256,
+    )
+    extractTarballIntoDir(dawnArchive, stageDir)
+    extractTarballIntoDir(spvToolsArchive, join(stageDir, "third_party/spirv-tools/src"))
+    extractTarballIntoDir(spvHeadersArchive, join(stageDir, "third_party/spirv-headers/src"))
+    return
+  }
+
   fetchGitAt(stageDir, dawnPin.repository, dawnPin.revision)
   execFileSync(
     "python3",

@@ -1,0 +1,284 @@
+/* SPDX-License-Identifier: MIT */
+/*
+ * Real wasm32-wasip1 SDL3 Wayland + Wink OpenGL contract test linked against
+ * libSDL3.a + libwink.a + libwink_tint.a + libwaffle-webgpu.a and executed in
+ * Chromium SwiftShader.
+ *
+ * Verifies:
+ *  - P2 #3: Honest swap interval reporting (only 0 accepted; 1 and -1 rejected
+ *           with SDL_SetError while leaving SDL_GL_GetSwapInterval() == 0).
+ *  - P2 #1: Opt-in context sharing (SDL_GL_SHARE_WITH_CURRENT_CONTEXT == 0
+ *           isolates GL object namespaces; == 1 shares objects and keeps them
+ *           alive after the creator window/context closes).
+ *  - P1 #3: Lost-device detach while a context is current -> SDL_GL_DestroyContext
+ *           clears BOTH SDL_GL_GetCurrentContext() and wink_get_current_context() ->
+ *           SDL_GL_UnloadLibrary -> full reinit renders and swaps cleanly.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_opengl.h>
+#include <webgpu/webgpu.h>
+#include <wink.h>
+#include <wink_waffle.h>
+
+enum {
+    TEST_WIN_W = 160,
+    TEST_WIN_H = 120,
+    TEST_GL_MAJOR = 3,
+    TEST_GL_MINOR = 2,
+    TEST_LOSS_POLL_MAX = 1000,
+    TEST_LOSS_POLL_NS = 5000000L
+};
+
+#define CHECK(cond, msg)                                                                   \
+    do {                                                                                   \
+        if (!(cond)) {                                                                     \
+            fprintf(stderr, "SDL3_CONTRACT_FAIL [%s:%d]: %s (sdl='%s')\n",                 \
+                    __FILE__, __LINE__, (msg), SDL_GetError());                            \
+            exit(1);                                                                       \
+        }                                                                                  \
+    } while (0)
+
+typedef struct ContractGl {
+    void (APIENTRY *ClearColor)(GLfloat, GLfloat, GLfloat, GLfloat);
+    void (APIENTRY *Clear)(GLbitfield);
+    void (APIENTRY *GenTextures)(GLsizei, GLuint *);
+    void (APIENTRY *BindTexture)(GLenum, GLuint);
+    void (APIENTRY *TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
+    void (APIENTRY *DeleteTextures)(GLsizei, const GLuint *);
+    GLboolean (APIENTRY *IsTexture)(GLuint);
+} ContractGl;
+
+static ContractGl g_gl;
+
+#define LOAD_PROC(field, sym)                                                              \
+    do {                                                                                   \
+        SDL_FunctionPointer fp_ = SDL_GL_GetProcAddress(sym);                              \
+        CHECK(fp_ != NULL, "Missing GL proc: " sym);                                       \
+        memcpy(&g_gl.field, &fp_, sizeof(fp_));                                            \
+    } while (0)
+
+static void load_contract_gl(void)
+{
+    LOAD_PROC(ClearColor, "glClearColor");
+    LOAD_PROC(Clear, "glClear");
+    LOAD_PROC(GenTextures, "glGenTextures");
+    LOAD_PROC(BindTexture, "glBindTexture");
+    LOAD_PROC(TexImage2D, "glTexImage2D");
+    LOAD_PROC(DeleteTextures, "glDeleteTextures");
+    LOAD_PROC(IsTexture, "glIsTexture");
+}
+
+static void configure_gl_attrs(void)
+{
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, TEST_GL_MAJOR);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, TEST_GL_MINOR);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
+    SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
+}
+
+static void create_window_and_ctx(
+    const char *title,
+    bool share_current,
+    SDL_Window **out_win,
+    SDL_GLContext *out_ctx
+)
+{
+    SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, share_current ? 1 : 0);
+    SDL_Window *win = SDL_CreateWindow(title, TEST_WIN_W, TEST_WIN_H, SDL_WINDOW_OPENGL);
+    CHECK(win != NULL, "SDL_CreateWindow failed");
+    SDL_GLContext ctx = SDL_GL_CreateContext(win);
+    CHECK(ctx != NULL, "SDL_GL_CreateContext failed");
+    *out_win = win;
+    *out_ctx = ctx;
+}
+
+static void test_honest_swap_interval(void)
+{
+    int interval = -99;
+    CHECK(SDL_GL_GetSwapInterval(&interval), "SDL_GL_GetSwapInterval failed");
+    CHECK(interval == 0, "Expected initial swap interval == 0");
+
+    CHECK(SDL_GL_SetSwapInterval(0), "SDL_GL_SetSwapInterval(0) must succeed");
+    CHECK(SDL_GL_GetSwapInterval(&interval) && interval == 0, "Expected swap interval 0 after set(0)");
+
+    SDL_ClearError();
+    CHECK(!SDL_GL_SetSwapInterval(1), "SDL_GL_SetSwapInterval(1) must be rejected");
+    CHECK(SDL_GetError()[0] != '\0', "Expected SDL error message after rejecting interval 1");
+    CHECK(SDL_GL_GetSwapInterval(&interval) && interval == 0, "Interval must remain 0 after rejected 1");
+
+    SDL_ClearError();
+    CHECK(!SDL_GL_SetSwapInterval(-1), "SDL_GL_SetSwapInterval(-1) must be rejected");
+    CHECK(SDL_GetError()[0] != '\0', "Expected SDL error message after rejecting interval -1");
+    CHECK(SDL_GL_GetSwapInterval(&interval) && interval == 0, "Interval must remain 0 after rejected -1");
+}
+
+static GLuint create_probe_texture(void)
+{
+    static const uint8_t px[4] = { 220u, 40u, 60u, 255u };
+    GLuint tex = 0u;
+    g_gl.GenTextures(1, &tex);
+    CHECK(tex != 0u, "glGenTextures returned 0");
+    g_gl.BindTexture(GL_TEXTURE_2D, tex);
+    g_gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    g_gl.BindTexture(GL_TEXTURE_2D, 0u);
+    CHECK(g_gl.IsTexture(tex) == GL_TRUE, "Probe texture must be valid in creator context");
+    return tex;
+}
+
+static void trigger_real_device_loss(void)
+{
+    WGPUDevice dev = (WGPUDevice)wink_webgpu_device();
+    WGPUInstance inst = (WGPUInstance)wink_waffle_webgpu_instance();
+    CHECK(dev != NULL && inst != NULL, "Missing Wink WebGPU device/instance before loss");
+    wgpuDeviceDestroy(dev);
+
+    struct timespec pause = { 0, TEST_LOSS_POLL_NS };
+    for (int i = 0; i < TEST_LOSS_POLL_MAX && wink_device_lost() == 0; ++i) {
+        wgpuInstanceProcessEvents(inst);
+        if (wink_device_lost() != 0) break;
+        nanosleep(&pause, NULL);
+    }
+    CHECK(wink_device_lost() != 0, "Expected wink_device_lost() != 0 after wgpuDeviceDestroy");
+}
+
+static void wait_for_space_key(SDL_Window *win)
+{
+    SDL_WindowID target_id = SDL_GetWindowID(win);
+    SDL_Event ev;
+    while (SDL_WaitEvent(&ev)) {
+        if (ev.type == SDL_EVENT_KEY_DOWN && ev.key.windowID == target_id && ev.key.key == SDLK_SPACE) {
+            return;
+        }
+    }
+    CHECK(false, "SDL_WaitEvent failed while waiting for space key");
+}
+
+static void pump_until_close(SDL_Window *win)
+{
+    SDL_WindowID target_id = SDL_GetWindowID(win);
+    SDL_Event ev;
+    while (SDL_WaitEvent(&ev)) {
+        if (ev.type == SDL_EVENT_QUIT) {
+            return;
+        }
+        if (ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && ev.window.windowID == target_id) {
+            return;
+        }
+    }
+    CHECK(false, "SDL_WaitEvent failed while waiting for window close");
+}
+
+int main(void)
+{
+    wink_waffle_reset_error_count();
+    wink_waffle_reset_device_lost();
+
+    CHECK(SDL_Init(SDL_INIT_VIDEO), "SDL_Init failed");
+    CHECK(SDL_GL_LoadLibrary(NULL), "SDL_GL_LoadLibrary failed");
+    configure_gl_attrs();
+
+    /* 1. Create Window A (group 1) and verify honest swap interval reporting. */
+    SDL_Window *win_a = NULL;
+    SDL_GLContext ctx_a = NULL;
+    create_window_and_ctx("Contract Win A", false, &win_a, &ctx_a);
+    load_contract_gl();
+    test_honest_swap_interval();
+    GLuint tex_a = create_probe_texture();
+
+    /* 2. Create Window B with SHARE_WITH_CURRENT_CONTEXT == 0: must be isolated from Win A. */
+    SDL_Window *win_b = NULL;
+    SDL_GLContext ctx_b = NULL;
+    create_window_and_ctx("Contract Win B", false, &win_b, &ctx_b);
+    CHECK(
+        g_gl.IsTexture(tex_a) == GL_FALSE,
+        "Independent context (SHARE_WITH_CURRENT_CONTEXT=0) must not see Win A's texture"
+    );
+    g_gl.DeleteTextures(1, &tex_a);
+    CHECK(SDL_GL_DestroyContext(ctx_b), "Destroy ctx_b failed");
+    SDL_DestroyWindow(win_b);
+
+    CHECK(SDL_GL_MakeCurrent(win_a, ctx_a), "MakeCurrent(win_a) after isolated ctx_b failed");
+    CHECK(
+        g_gl.IsTexture(tex_a) == GL_TRUE,
+        "Win A's texture must remain valid after isolated ctx_b attempted delete"
+    );
+
+    /* 3. Create Window C with SHARE_WITH_CURRENT_CONTEXT == 1: shares tex_a and survives Win A close. */
+    SDL_Window *win_c = NULL;
+    SDL_GLContext ctx_c = NULL;
+    create_window_and_ctx("Contract Win C", true, &win_c, &ctx_c);
+    CHECK(
+        g_gl.IsTexture(tex_a) == GL_TRUE,
+        "Shared context (SHARE_WITH_CURRENT_CONTEXT=1) must see Win A's texture"
+    );
+
+    CHECK(SDL_GL_DestroyContext(ctx_a), "Destroy ctx_a failed");
+    SDL_DestroyWindow(win_a);
+
+    CHECK(SDL_GL_MakeCurrent(win_c, ctx_c), "MakeCurrent(win_c) after closing Win A failed");
+    CHECK(
+        g_gl.IsTexture(tex_a) == GL_TRUE,
+        "Shared texture must survive after creator Win A/ctx_a closed"
+    );
+    g_gl.ClearColor(0.20f, 0.55f, 0.90f, 1.0f);
+    g_gl.Clear(GL_COLOR_BUFFER_BIT);
+    CHECK(SDL_GL_SwapWindow(win_c), "SwapWindow(win_c) after closing Win A failed");
+    wait_for_space_key(win_c);
+
+    /* 4. Device loss while ctx_c is current -> DestroyContext -> UnloadLibrary -> full reinit. */
+    CHECK(SDL_GL_GetCurrentContext() == ctx_c, "Expected ctx_c current before device loss");
+    CHECK(wink_get_current_context() != NULL, "Expected Wink current context before device loss");
+    trigger_real_device_loss();
+
+    CHECK(SDL_GL_DestroyContext(ctx_c), "SDL_GL_DestroyContext(ctx_c) must succeed after device loss");
+    CHECK(
+        SDL_GL_GetCurrentContext() == NULL,
+        "SDL_GL_GetCurrentContext() must be NULL after destroying lost current context"
+    );
+    CHECK(
+        wink_get_current_context() == NULL,
+        "wink_get_current_context() must be NULL after destroying lost current context"
+    );
+    CHECK(
+        wink_get_current_surface() == NULL,
+        "wink_get_current_surface() must be NULL after destroying lost current context"
+    );
+    SDL_DestroyWindow(win_c);
+    SDL_GL_UnloadLibrary();
+    CHECK(wink_device_lost() == 0, "wink_device_lost() must reset after SDL_GL_UnloadLibrary()");
+
+    /* 5. Full reinit on replacement WebGPU device must render and present cleanly. */
+    CHECK(SDL_GL_LoadLibrary(NULL), "SDL_GL_LoadLibrary reinit failed");
+    configure_gl_attrs();
+    SDL_Window *win_d = NULL;
+    SDL_GLContext ctx_d = NULL;
+    create_window_and_ctx("Contract Win D Reinit", false, &win_d, &ctx_d);
+    CHECK(SDL_GL_GetCurrentContext() == ctx_d, "Expected ctx_d current after reinit");
+    CHECK(wink_get_current_context() != NULL, "Expected Wink context current after reinit");
+    g_gl.ClearColor(0.15f, 0.90f, 0.25f, 1.0f);
+    g_gl.Clear(GL_COLOR_BUFFER_BIT);
+    CHECK(SDL_GL_SwapWindow(win_d), "SDL_GL_SwapWindow(win_d) after reinit failed");
+
+    pump_until_close(win_d);
+
+    CHECK(SDL_GL_DestroyContext(ctx_d), "Destroy ctx_d failed");
+    SDL_DestroyWindow(win_d);
+    SDL_GL_UnloadLibrary();
+    SDL_Quit();
+
+    printf("SDL3_CONTRACT_OK swap_interval=1 share_isolation=1 share_survival=1 device_loss_reinit=1\n");
+    fflush(stdout);
+    return 0;
+}

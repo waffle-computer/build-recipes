@@ -16,6 +16,13 @@ import {
   type PresentedFrameInfo,
 } from "./wayland-compositor.ts"
 
+export interface Sdl3ContractOutput {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+  readonly reinitLitPixels: number
+}
+
 export interface Sdl3E2eOutput {
   readonly exitCode: number
   readonly stdout: string
@@ -24,6 +31,7 @@ export interface Sdl3E2eOutput {
   readonly win2Title: string
   readonly win1InitSize: { readonly width: number; readonly height: number }
   readonly win2InitSize: { readonly width: number; readonly height: number }
+  readonly win1InitResizeGen: number
   readonly win1InitLitPixels: number
   readonly win2InitLitPixels: number
   readonly win1AnimDiffPixels: number
@@ -33,16 +41,20 @@ export interface Sdl3E2eOutput {
   readonly resetVsPreDragDiffPixels: number
   readonly pickHighlightDiffPixels: number
   readonly shrinkSize: { readonly width: number; readonly height: number }
+  readonly shrinkResizeGen: number
   readonly shrinkLitPixels: number
   readonly regrowSize: { readonly width: number; readonly height: number }
+  readonly regrowResizeGen: number
   readonly regrowLitPixels: number
   readonly afterResizeAnimDiffPixels: number
   readonly hidpiSize: { readonly width: number; readonly height: number }
+  readonly hidpiResizeGen: number
   readonly hidpiLitPixels: number
   readonly win2AfterWin1CloseLitPixels: number
   readonly win2AfterWin1CloseAnimDiffPixels: number
   readonly reopenedLitPixels: number
   readonly reopenedAnimDiffPixels: number
+  readonly contract: Sdl3ContractOutput
 }
 
 const INITIAL_CANVAS_DIM = 256
@@ -51,6 +63,9 @@ const DIFF_CHANNEL_THRESHOLD = 10
 const CANVAS_WAIT_FRAMES = 60
 const RESIZE_WAIT_MAX_FRAMES = 60
 const WAYLAND_SOCKET_NAME = "wayland-sdl3"
+const CONTRACT_SOCKET_NAME = "wayland-sdl3-contract"
+const CONTRACT_SHARED_SLOT = 3
+const CONTRACT_REINIT_SLOT = 4
 const SHRINK_W = 200
 const SHRINK_H = 160
 const REGROW_W = 280
@@ -235,12 +250,13 @@ async function closeCompositorAndKeymap(
 async function listenWaylandWithKeymap(
   runtime: Runtime,
   net: RuntimeNetwork,
+  socketName: string,
 ): Promise<{ readonly listener: RuntimeLocalListener; readonly keymapHandle: string }> {
   const runDir = await runtime.filesystem.directoryHandle("/run")
   try {
     const listener = await net.listenLocal({
       directory: runDir.handle,
-      name: WAYLAND_SOCKET_NAME,
+      name: socketName,
       credentials: { pid: 0, uid: 1000, gid: 1000 },
     })
     const keymapHandle = await listener.openFile(runDir.handle, "xkb-keymap")
@@ -254,6 +270,7 @@ async function withMultiWindowSession<T>(
   runtime: Runtime,
   display: RuntimeDisplay,
   net: RuntimeNetwork,
+  socketName: string,
   keymapSize: number,
   run: (ctx: MultiWindowSessionContext) => Promise<T>,
 ): Promise<T> {
@@ -269,7 +286,7 @@ async function withMultiWindowSession<T>(
       resolveClient = resolve
     })
     const session = display.createGraphicsSession((client) => resolveClient(client))
-    const bound = await listenWaylandWithKeymap(runtime, net)
+    const bound = await listenWaylandWithKeymap(runtime, net, socketName)
     listener = bound.listener
     keymapHandle = bound.keymapHandle
 
@@ -303,7 +320,7 @@ async function runStudioScenario(
   runtime: Runtime,
   decoder: TextDecoder,
   ctx: MultiWindowSessionContext,
-): Promise<Sdl3E2eOutput> {
+): Promise<Omit<Sdl3E2eOutput, "contract">> {
   const { session, compositor } = ctx
   const proc = runtime.spawn("/bin/sdl3-gl-studio", ["/bin/sdl3-gl-studio"], {
     graphics: session,
@@ -463,7 +480,7 @@ async function runStudioScenario(
   )
   compositor.sendClose(2)
 
-  const result = await proc.result
+  const result = await compositor.raceFatal(proc.result)
   return {
     exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
     stdout: decoder.decode(result.stdout.bytes),
@@ -472,6 +489,7 @@ async function runStudioScenario(
     win2Title,
     win1InitSize: { width: w1f1.width, height: w1f1.height },
     win2InitSize: { width: w2f1.width, height: w2f1.height },
+    win1InitResizeGen: w1f1.resizeGeneration,
     win1InitLitPixels: countLitPixels(w1p1),
     win2InitLitPixels: countLitPixels(w2p1),
     win1AnimDiffPixels: countDiffPixels(w1p1, w1p2),
@@ -481,16 +499,67 @@ async function runStudioScenario(
     resetVsPreDragDiffPixels,
     pickHighlightDiffPixels,
     shrinkSize: { width: shrinkInfo.width, height: shrinkInfo.height },
+    shrinkResizeGen: shrinkInfo.resizeGeneration,
     shrinkLitPixels: countLitPixels(shrinkPixels),
     regrowSize: { width: regrowInfo.width, height: regrowInfo.height },
+    regrowResizeGen: regrowInfo.resizeGeneration,
     regrowLitPixels: countLitPixels(regrowPixelsA),
     afterResizeAnimDiffPixels: countDiffPixels(regrowPixelsA, regrowPixelsB),
     hidpiSize: { width: hidpiInfo.width, height: hidpiInfo.height },
+    hidpiResizeGen: hidpiInfo.resizeGeneration,
     hidpiLitPixels: countLitPixels(hidpiPixels),
     win2AfterWin1CloseLitPixels: countLitPixels(w2AfterPixelsA),
     win2AfterWin1CloseAnimDiffPixels: countDiffPixels(w2AfterPixelsA, w2AfterPixelsB),
     reopenedLitPixels: countLitPixels(w3p1),
     reopenedAnimDiffPixels: countDiffPixels(w3p1, w3p2),
+  }
+}
+
+async function runContractScenario(
+  runtime: Runtime,
+  decoder: TextDecoder,
+  ctx: MultiWindowSessionContext,
+): Promise<Sdl3ContractOutput> {
+  const { session, compositor } = ctx
+  const proc = runtime.spawn("/bin/sdl3-gl-contract-test", ["/bin/sdl3-gl-contract-test"], {
+    graphics: session,
+    env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: CONTRACT_SOCKET_NAME },
+  })
+  const guardExit = <T>(promise: Promise<T>, label: string): Promise<T> =>
+    guardProcessExit(proc.result, decoder, promise, label)
+
+  const sharedCanvas = await guardExit(
+    compositor.waitForWindow(CONTRACT_SHARED_SLOT),
+    "contract shared window open",
+  )
+  const sharedFrame = await guardExit(
+    compositor.waitForFrame(CONTRACT_SHARED_SLOT, 1),
+    "contract shared frame 1",
+  )
+  await waitPresentedCanvas(sharedCanvas, sharedFrame.width, sharedFrame.height)
+  compositor.sendKey(CONTRACT_SHARED_SLOT, EVDEV_KEYS.SPACE)
+
+  const reinitCanvas = await guardExit(
+    compositor.waitForWindow(CONTRACT_REINIT_SLOT),
+    "contract reinit window open",
+  )
+  const reinitFrame = await guardExit(
+    compositor.waitForFrame(CONTRACT_REINIT_SLOT, 1),
+    "contract reinit frame 1",
+  )
+  const reinitPixels = await waitPresentedCanvas(
+    reinitCanvas,
+    reinitFrame.width,
+    reinitFrame.height,
+  )
+
+  compositor.sendClose(CONTRACT_REINIT_SLOT)
+  const result = await compositor.raceFatal(proc.result)
+  return {
+    exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+    stdout: decoder.decode(result.stdout.bytes),
+    stderr: decoder.decode(result.stderr.bytes),
+    reinitLitPixels: countLitPixels(reinitPixels),
   }
 }
 
@@ -510,18 +579,36 @@ async function runSdl3StudioE2e(): Promise<Sdl3E2eOutput> {
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const studioBytes = await fetchWasm("/wasm/sdl3-gl-studio.wasm")
+    const [studioBytes, contractBytes] = await Promise.all([
+      fetchWasm("/wasm/sdl3-gl-studio.wasm"),
+      fetchWasm("/wasm/sdl3-gl-contract-test.wasm"),
+    ])
     const keymapBytes = buildKeymapBytes()
     await Promise.all([
       runtime.filesystem.writeFile("/bin/sdl3-gl-studio", studioBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/sdl3-gl-contract-test", contractBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/run/xkb-keymap", keymapBytes, { mode: 0o644 }),
     ])
 
     const display = await runtime.display()
     const net = await runtime.network()
-    return await withMultiWindowSession(runtime, display, net, keymapBytes.byteLength, (ctx) =>
-      runStudioScenario(runtime, decoder, ctx),
+    const studioOut = await withMultiWindowSession(
+      runtime,
+      display,
+      net,
+      WAYLAND_SOCKET_NAME,
+      keymapBytes.byteLength,
+      (ctx) => runStudioScenario(runtime, decoder, ctx),
     )
+    const contract = await withMultiWindowSession(
+      runtime,
+      display,
+      net,
+      CONTRACT_SOCKET_NAME,
+      keymapBytes.byteLength,
+      (ctx) => runContractScenario(runtime, decoder, ctx),
+    )
+    return { ...studioOut, contract }
   } finally {
     await runtime.dispose()
   }

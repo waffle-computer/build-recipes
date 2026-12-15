@@ -19,6 +19,7 @@ import {
   packageRoot,
   resolvePinnedSourceCache,
   runtimePackageRoot,
+  sha256Bytes,
   SOURCE_PIN_MANIFEST_FILE,
   sourcesLock,
 } from "../scripts/common.ts"
@@ -27,7 +28,11 @@ import {
   getTintSourcePins,
   type TintUpstreamPins,
 } from "../scripts/build-tint.ts"
-import { ensureMesaSourceCache, getMesaSourcePins } from "../scripts/build-wink.ts"
+import {
+  ensureMesaSourceCache,
+  getMesaSourcePins,
+  type MesaUpstreamPin,
+} from "../scripts/build-wink.ts"
 import {
   assertSmokePassesAndFeatureChange,
   EXPECTED_PER_PASS_FAILURES,
@@ -341,6 +346,149 @@ function testSmokeReportRejectsDrift(): void {
   assert.throws(() => assertSmokePassesAndFeatureChange(driftedStdout, validStderr))
 }
 
+function withOfflineArchiveEnv<T>(archiveDir: string | undefined, run: () => T): T {
+  const prev = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir === undefined) {
+    delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  } else {
+    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = archiveDir
+  }
+  try {
+    return run()
+  } finally {
+    if (prev === undefined) {
+      delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+    } else {
+      process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = prev
+    }
+  }
+}
+
+function createOfflineTarball(
+  archiveDir: string,
+  topDirName: string,
+  markerFile: string,
+  markerContent: string,
+): string {
+  const stageParent = mkdtempSync(join(archiveDir, ".tar-src-"))
+  try {
+    const topDir = join(stageParent, topDirName)
+    mkdirSync(topDir, { recursive: true })
+    writeFileSync(join(topDir, markerFile), markerContent)
+    const tmpTar = join(stageParent, `${topDirName}.tar.gz`)
+    execFileSync("tar", ["-czf", tmpTar, "-C", stageParent, topDirName])
+    const bytes = readFileSync(tmpTar)
+    const sha = sha256Bytes(bytes)
+    writeFileSync(join(archiveDir, `${sha}.tar.gz`), bytes)
+    return sha
+  } finally {
+    rmSync(stageParent, { recursive: true, force: true })
+  }
+}
+
+function testWinkOfflineArchiveEnforcement(): void {
+  withTempDir("wink-offline-archives-", (root) => {
+    const archiveDir = join(root, "archives")
+    mkdirSync(archiveDir, { recursive: true })
+    const mesaSha = createOfflineTarball(
+      archiveDir,
+      "mesa-wink-test",
+      "meson.build",
+      "project('m')\n",
+    )
+    const dawnSha = createOfflineTarball(archiveDir, "dawn-test", "CMakeLists.txt", "# dawn\n")
+    const spvToolsSha = createOfflineTarball(archiveDir, "spv-tools-test", "tools.txt", "ok\n")
+    const spvHeadersSha = createOfflineTarball(
+      archiveDir,
+      "spv-headers-test",
+      "headers.txt",
+      "ok\n",
+    )
+
+    const mesaPin: MesaUpstreamPin = {
+      repository: "https://invalid.example.test/mesa-wink.git",
+      revision: sourcesLock.upstreams.mesaWink.revision,
+      archiveSha256: mesaSha,
+    }
+    const tintPins: TintUpstreamPins = {
+      dawn: {
+        repository: "https://invalid.example.test/dawn.git",
+        revision: sourcesLock.upstreams.dawn.revision,
+        archiveSha256: dawnSha,
+      },
+      spirvTools: {
+        repository: "https://invalid.example.test/spirv-tools.git",
+        revision: sourcesLock.upstreams.spirvTools.revision,
+        archiveSha256: spvToolsSha,
+      },
+      spirvHeaders: {
+        repository: "https://invalid.example.test/spirv-headers.git",
+        revision: sourcesLock.upstreams.spirvHeaders.revision,
+        archiveSha256: spvHeadersSha,
+      },
+    }
+
+    /* 1. Complete verified archives populate cold caches offline with zero git/network calls. */
+    const mesaDir = withOfflineArchiveEnv(archiveDir, () =>
+      ensureMesaSourceCache({ cacheDir: join(root, "mesa-complete"), pin: mesaPin }),
+    )
+    assert.ok(existsSync(join(mesaDir, "meson.build")))
+
+    const dawnDir = withOfflineArchiveEnv(archiveDir, () =>
+      ensureDawnSourceCache({ cacheDir: join(root, "dawn-complete"), upstreams: tintPins }),
+    )
+    assert.ok(existsSync(join(dawnDir, "CMakeLists.txt")))
+    assert.ok(existsSync(join(dawnDir, "third_party/spirv-tools/src/tools.txt")))
+    assert.ok(existsSync(join(dawnDir, "third_party/spirv-headers/src/headers.txt")))
+
+    /* 2. Missing archives in WAFFLE_UPSTREAM_ARCHIVE_DIR fail immediately before git fetch. */
+    const emptyDir = join(root, "empty")
+    mkdirSync(emptyDir, { recursive: true })
+    assert.throws(
+      () =>
+        withOfflineArchiveEnv(emptyDir, () =>
+          ensureMesaSourceCache({ cacheDir: join(root, "mesa-missing"), pin: mesaPin }),
+        ),
+      /Strict offline mode.*missing pinned mesa-wink archive/,
+    )
+    assert.throws(
+      () =>
+        withOfflineArchiveEnv(emptyDir, () =>
+          ensureDawnSourceCache({ cacheDir: join(root, "dawn-missing"), upstreams: tintPins }),
+        ),
+      /Strict offline mode.*missing pinned dawn archive/,
+    )
+    /* Unpinned default Dawn also fails immediately in strict offline mode without running git. */
+    assert.throws(
+      () =>
+        withOfflineArchiveEnv(emptyDir, () =>
+          ensureDawnSourceCache({ cacheDir: join(root, "dawn-unpinned") }),
+        ),
+      /Strict offline mode.*missing pinned archiveSha256 for dawn/,
+    )
+
+    /* 3. Corrupt archives fail SHA-256 verification immediately before git fetch. */
+    const corruptDir = join(root, "corrupt")
+    mkdirSync(corruptDir, { recursive: true })
+    writeFileSync(join(corruptDir, `${mesaSha}.tar.gz`), "bad-mesa-bytes")
+    writeFileSync(join(corruptDir, `${dawnSha}.tar.gz`), "bad-dawn-bytes")
+    assert.throws(
+      () =>
+        withOfflineArchiveEnv(corruptDir, () =>
+          ensureMesaSourceCache({ cacheDir: join(root, "mesa-corrupt"), pin: mesaPin }),
+        ),
+      /Strict offline mode.*mesa-wink archive checksum mismatch/,
+    )
+    assert.throws(
+      () =>
+        withOfflineArchiveEnv(corruptDir, () =>
+          ensureDawnSourceCache({ cacheDir: join(root, "dawn-corrupt"), upstreams: tintPins }),
+        ),
+      /Strict offline mode.*dawn archive checksum mismatch/,
+    )
+  })
+}
+
 describe("Wink backend C unit suite (P1 #1, #2, #4 + bounds & direct surface)", () => {
   test("compiles and passes wink_waffle.c with ASan/UBSan", () => runBackendCUnitSuite(false))
   test("compiles and passes threaded wink_waffle.c with ASan/UBSan", () =>
@@ -359,6 +507,13 @@ describe("Wink full-pin atomic source cache (P1 #3)", () => {
   test(
     "concurrent stale-cache repair preserves the valid winner without eviction",
     testConcurrentStaleCacheRepairPreservesWinner,
+  )
+})
+
+describe("Wink strict offline archive enforcement (P1 #4)", () => {
+  test(
+    "enforces WAFFLE_UPSTREAM_ARCHIVE_DIR for Mesa and Dawn/Tint with complete/missing/corrupt archives",
+    testWinkOfflineArchiveEnforcement,
   )
 })
 

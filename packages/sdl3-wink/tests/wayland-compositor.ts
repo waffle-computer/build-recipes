@@ -120,6 +120,16 @@ const WL_IFACE = {
   FRACTIONAL_SCALE: "wp_fractional_scale_manager_v1",
 } as const
 
+const SOCKET_OP = {
+  ACCEPTED: "accepted",
+  RECEIVE: "receive",
+  REPLY: "reply",
+  SEND: "send",
+} as const
+
+const NO_OBJECT_ID = 0
+const NO_SERIAL = 0
+const INITIAL_RESIZE_GEN = 1
 const NO_ACTIVE_CLIENT = -1
 const DISCONNECTED_ERRNO = -1
 const WL_OPCODE_MASK = 0xffff
@@ -133,6 +143,7 @@ const WASI_ECONNRESET = 15
 const INITIAL_TIMESTAMP_MS = 100
 const BINDING_UNAVAILABLE_ERR = "GPU binding or frame unavailable"
 const BINDING_REVOKED_ERR = "GPU binding revoked"
+const COMPOSITOR_CLOSED_ERR = "Wayland compositor closed"
 
 export const EVDEV_KEYS = {
   Q: 16,
@@ -181,6 +192,7 @@ export interface PresentedFrameInfo {
   readonly frameNumber: number
   readonly width: number
   readonly height: number
+  readonly resizeGeneration: number
 }
 
 interface Waiter<T> {
@@ -193,7 +205,7 @@ interface DeferredRevocation {
   readonly error: unknown
 }
 
-type SocketReply = Extract<LocalSocketEvent, { op: "reply" }>
+type SocketReply = Extract<LocalSocketEvent, { op: typeof SOCKET_OP.REPLY }>
 
 interface WindowSlot {
   readonly slotIndex: number
@@ -238,6 +250,7 @@ export interface MultiWindowWaylandCompositor {
   sendPointerClick(slotIndex: number, x: number, y: number): void
   sendKey(slotIndex: number, evdevCode: number): void
   sendClose(slotIndex: number): void
+  raceFatal<T>(promise: Promise<T>): Promise<T>
   close(): Promise<void>
 }
 
@@ -279,6 +292,7 @@ interface CompositorState {
   readonly slotsByFracScale: Map<number, WindowSlot>
   readonly buffers: Map<number, RedeemedBuffer>
   readonly windowWaiters: Map<number, Waiter<HTMLCanvasElement>>
+  readonly fatalWaiters: Set<Waiter<never>>
   readonly pendingReplies: Map<number, (ev: SocketReply) => void>
   readonly pendingDisposals: Set<Promise<void>>
   readonly pendingTeardownRevocations: DeferredRevocation[]
@@ -364,7 +378,7 @@ function isExpectedClientDisconnect(state: CompositorState): boolean {
   let sawCloseSent = false
   for (const slot of state.slotsByIndex.values()) {
     if (slot.closeSent) sawCloseSent = true
-    if (slot.xdgToplevelId !== 0 && !slot.closeSent) return false
+    if (slot.xdgToplevelId !== NO_OBJECT_ID && !slot.closeSent) return false
   }
   return sawCloseSent
 }
@@ -376,8 +390,11 @@ function rejectSlotFrameWaiters(slot: WindowSlot, error: unknown): void {
   }
 }
 
-function recordFatalError(state: CompositorState, error: unknown): void {
-  if (state.fatalError === null) state.fatalError = error
+function rejectAllWaiters(state: CompositorState, error: unknown): void {
+  for (const waiter of state.fatalWaiters) {
+    state.fatalWaiters.delete(waiter)
+    waiter.reject(error)
+  }
   for (const [slotIndex, waiter] of state.windowWaiters) {
     state.windowWaiters.delete(slotIndex)
     waiter.reject(error)
@@ -385,6 +402,11 @@ function recordFatalError(state: CompositorState, error: unknown): void {
   for (const slot of state.slotsByIndex.values()) {
     rejectSlotFrameWaiters(slot, error)
   }
+}
+
+function recordFatalError(state: CompositorState, error: unknown): void {
+  if (state.fatalError === null) state.fatalError = error
+  rejectAllWaiters(state, error)
 }
 
 function flushLiveClientRevocations(state: CompositorState, client: DisplayGpuClient): void {
@@ -452,7 +474,7 @@ async function performSendBytes(
   handles?: readonly string[],
 ): Promise<void> {
   if (state.activeClient !== client || state.closing) return
-  const msg: Record<string, unknown> = { op: "send", client, data: bytes }
+  const msg: Record<string, unknown> = { op: SOCKET_OP.SEND, client, data: bytes }
   if (handles && handles.length > 0) {
     msg.handles = handles
   }
@@ -481,7 +503,7 @@ async function performSendClose(
   bytes: Uint8Array,
 ): Promise<void> {
   if (state.activeClient !== client || state.closing) return
-  const reply = await socketRpc(state, { op: "send", client, data: bytes })
+  const reply = await socketRpc(state, { op: SOCKET_OP.SEND, client, data: bytes })
   if (reply.errno === 0) {
     slot.closeSent = true
     return
@@ -495,7 +517,7 @@ async function performSendClose(
 
 function sendCloseEvent(state: CompositorState, slotIndex: number): void {
   const slot = state.slotsByIndex.get(slotIndex)
-  if (!slot || slot.xdgToplevelId === 0) return
+  if (!slot || slot.xdgToplevelId === NO_OBJECT_ID) return
   const client = state.activeClient
   if (client === NO_ACTIVE_CLIENT || state.closing) return
   const bytes = encodeMessage(slot.xdgToplevelId, WL.XDG_TOPLEVEL_EVENT_CLOSE, new Uint8Array(0))
@@ -511,7 +533,7 @@ function sendConfigure(
   height: number,
   isResize: boolean,
 ): void {
-  if (slot.xdgToplevelId === 0 || slot.xdgSurfaceId === 0) return
+  if (slot.xdgToplevelId === NO_OBJECT_ID || slot.xdgSurfaceId === NO_OBJECT_ID) return
   const serial = state.nextSerial++
   if (isResize) {
     slot.pendingResizeSerial = serial
@@ -540,19 +562,19 @@ function ensureWindowSlot(state: CompositorState, wlSurfaceId: number): WindowSl
     wlSurfaceId,
     displaySurface: created.surface,
     canvas: created.canvas,
-    xdgSurfaceId: 0,
-    xdgToplevelId: 0,
-    gpuSurfaceId: 0,
-    fracScaleId: 0,
+    xdgSurfaceId: NO_OBJECT_ID,
+    xdgToplevelId: NO_OBJECT_ID,
+    gpuSurfaceId: NO_OBJECT_ID,
+    fracScaleId: NO_OBJECT_ID,
     title: "",
     activeBinding: null,
     activeGpuClient: null,
     closeSent: false,
-    pendingBufferId: 0,
+    pendingBufferId: NO_OBJECT_ID,
     pendingFrameCallbacks: [],
     initialConfigured: false,
-    nextResizeGen: 1,
-    pendingResizeSerial: 0,
+    nextResizeGen: INITIAL_RESIZE_GEN,
+    pendingResizeSerial: NO_SERIAL,
     frameCount: 0,
     publishedFrames: new Map(),
     frameWaiters: new Map(),
@@ -730,18 +752,18 @@ function finishFrameCallbacks(state: CompositorState, callbacks: readonly number
 async function handleSurfaceCommit(state: CompositorState, wlSurfaceId: number): Promise<void> {
   const slot = state.slotsByWlSurface.get(wlSurfaceId)
   if (!slot) return
-  if (!slot.initialConfigured && slot.xdgToplevelId !== 0) {
+  if (!slot.initialConfigured && slot.xdgToplevelId !== NO_OBJECT_ID) {
     slot.initialConfigured = true
     sendConfigure(state, slot, 0, 0, false)
     return
   }
   const callbacks = slot.pendingFrameCallbacks.splice(0)
-  if (slot.pendingBufferId === 0) {
+  if (slot.pendingBufferId === NO_OBJECT_ID) {
     finishFrameCallbacks(state, callbacks)
     return
   }
   const buf = state.buffers.get(slot.pendingBufferId)
-  slot.pendingBufferId = 0
+  slot.pendingBufferId = NO_OBJECT_ID
   if (!buf) return
   if (slot.activeGpuClient) flushLiveClientRevocations(state, slot.activeGpuClient)
   await buf.binding.commit(buf.ticket)
@@ -753,6 +775,7 @@ async function handleSurfaceCommit(state: CompositorState, wlSurfaceId: number):
     frameNumber: slot.frameCount,
     width: buf.width,
     height: buf.height,
+    resizeGeneration: buf.binding.resizeGeneration,
   }
   slot.publishedFrames.set(slot.frameCount, info)
   const waiter = slot.frameWaiters.get(slot.frameCount)
@@ -767,9 +790,9 @@ async function handleAckConfigure(
   serial: number,
 ): Promise<void> {
   const slot = state.slotsByXdgSurface.get(xdgSurfaceId)
-  if (!slot || slot.pendingResizeSerial === 0 || serial !== slot.pendingResizeSerial) return
-  slot.pendingResizeSerial = 0
-  if (slot.gpuSurfaceId !== 0) {
+  if (!slot || slot.pendingResizeSerial === NO_SERIAL || serial !== slot.pendingResizeSerial) return
+  slot.pendingResizeSerial = NO_SERIAL
+  if (slot.gpuSurfaceId !== NO_OBJECT_ID) {
     sendBytes(
       state,
       encodeMessage(slot.gpuSurfaceId, WL.GPU_SURF_EVENT_REVOKED, u32Words([WL.REVOKE_RESIZED])),
@@ -789,7 +812,7 @@ async function handleGpuSurfaceReq(
     state.objects.delete(objectId)
     state.slotsByGpuSurface.delete(objectId)
     if (slot && slot.gpuSurfaceId === objectId) {
-      slot.gpuSurfaceId = 0
+      slot.gpuSurfaceId = NO_OBJECT_ID
       /* Guest surface destroy can race runtime_gpu.close() during clean process teardown. */
       await disposeSlotBinding(state, slot, true)
     }
@@ -839,8 +862,8 @@ async function handleSurfaceReq(
   }
   if (opcode !== WL.SURFACE_DESTROY) return
   state.objects.delete(objectId)
-  if (state.pointerFocusSurfaceId === objectId) state.pointerFocusSurfaceId = 0
-  if (state.keyboardFocusSurfaceId === objectId) state.keyboardFocusSurfaceId = 0
+  if (state.pointerFocusSurfaceId === objectId) state.pointerFocusSurfaceId = NO_OBJECT_ID
+  if (state.keyboardFocusSurfaceId === objectId) state.keyboardFocusSurfaceId = NO_OBJECT_ID
   if (slot) {
     state.slotsByWlSurface.delete(objectId)
     await disposeSlotBinding(state, slot, true)
@@ -874,7 +897,7 @@ async function handleXdgSurfaceReq(
   if (opcode === WL.XDG_SURFACE_DESTROY) {
     state.objects.delete(objectId)
     state.slotsByXdgSurface.delete(objectId)
-    if (slot) slot.xdgSurfaceId = 0
+    if (slot) slot.xdgSurfaceId = NO_OBJECT_ID
     sendDeleteId(state, objectId)
   }
 }
@@ -894,7 +917,7 @@ function handleToplevelReq(
   if (opcode === WL.XDG_TOPLEVEL_DESTROY) {
     state.objects.delete(objectId)
     state.slotsByToplevel.delete(objectId)
-    if (slot) slot.xdgToplevelId = 0
+    if (slot) slot.xdgToplevelId = NO_OBJECT_ID
     sendDeleteId(state, objectId)
   }
 }
@@ -944,19 +967,19 @@ function handleReleaseReq(
 ): boolean {
   if (kind === OBJ_KIND.WL_POINTER && opcode === WL.POINTER_RELEASE) {
     state.objects.delete(objectId)
-    if (state.pointerId === objectId) state.pointerId = 0
+    if (state.pointerId === objectId) state.pointerId = NO_OBJECT_ID
     sendDeleteId(state, objectId)
     return true
   }
   if (kind === OBJ_KIND.WL_KEYBOARD && opcode === WL.KEYBOARD_RELEASE) {
     state.objects.delete(objectId)
-    if (state.keyboardId === objectId) state.keyboardId = 0
+    if (state.keyboardId === objectId) state.keyboardId = NO_OBJECT_ID
     sendDeleteId(state, objectId)
     return true
   }
   if (kind === OBJ_KIND.FRAC_SCALE && opcode === WL.FRAC_SCALE_DESTROY) {
     const slot = state.slotsByFracScale.get(objectId)
-    if (slot && slot.fracScaleId === objectId) slot.fracScaleId = 0
+    if (slot && slot.fracScaleId === objectId) slot.fracScaleId = NO_OBJECT_ID
     state.slotsByFracScale.delete(objectId)
     state.objects.delete(objectId)
     sendDeleteId(state, objectId)
@@ -1056,7 +1079,7 @@ async function consumeRecvBuffer(state: CompositorState): Promise<void> {
 async function runRecvLoop(state: CompositorState, client: number): Promise<void> {
   while (state.activeClient === client && !state.closing) {
     const reply = await socketRpc(state, {
-      op: "receive",
+      op: SOCKET_OP.RECEIVE,
       client,
       length: WL_RECV_CHUNK_BYTES,
       capacity: 0,
@@ -1083,9 +1106,9 @@ function startRecvLoop(state: CompositorState, client: number): void {
 }
 
 function ensurePointerFocus(state: CompositorState, slot: WindowSlot, x: number, y: number): void {
-  if (state.pointerId === 0) return
+  if (state.pointerId === NO_OBJECT_ID) return
   if (state.pointerFocusSurfaceId === slot.wlSurfaceId) return
-  if (state.pointerFocusSurfaceId !== 0) {
+  if (state.pointerFocusSurfaceId !== NO_OBJECT_ID) {
     sendBytes(
       state,
       encodeMessage(
@@ -1109,9 +1132,9 @@ function ensurePointerFocus(state: CompositorState, slot: WindowSlot, x: number,
 }
 
 function ensureKeyboardFocus(state: CompositorState, slot: WindowSlot): void {
-  if (state.keyboardId === 0) return
+  if (state.keyboardId === NO_OBJECT_ID) return
   if (state.keyboardFocusSurfaceId === slot.wlSurfaceId) return
-  if (state.keyboardFocusSurfaceId !== 0) {
+  if (state.keyboardFocusSurfaceId !== NO_OBJECT_ID) {
     sendBytes(
       state,
       encodeMessage(
@@ -1193,8 +1216,9 @@ async function closeCompositor(state: CompositorState): Promise<void> {
   state.activeClient = NO_ACTIVE_CLIENT
   for (const [id, resolve] of state.pendingReplies) {
     state.pendingReplies.delete(id)
-    resolve({ op: "reply", id, errno: DISCONNECTED_ERRNO })
+    resolve({ op: SOCKET_OP.REPLY, id, errno: DISCONNECTED_ERRNO })
   }
+  rejectAllWaiters(state, state.fatalError ?? new Error(COMPOSITOR_CLOSED_ERR))
   await state.listener.close()
   const inFlight: Promise<unknown>[] = initialDisposals.concat(
     Array.from(state.recvLoops),
@@ -1209,6 +1233,18 @@ async function closeCompositor(state: CompositorState): Promise<void> {
   const err = state.fatalError
   state.fatalError = null
   throw err
+}
+
+function raceCompositorFatal<T>(state: CompositorState, promise: Promise<T>): Promise<T> {
+  if (state.fatalError !== null) return Promise.reject(state.fatalError)
+  let waiter!: Waiter<never>
+  const fatal = new Promise<never>((resolve, reject) => {
+    waiter = { resolve, reject }
+    state.fatalWaiters.add(waiter)
+  })
+  return Promise.race([promise, fatal]).finally(() => {
+    state.fatalWaiters.delete(waiter)
+  })
 }
 
 export function startMultiWindowWaylandCompositor(
@@ -1226,10 +1262,10 @@ export function startMultiWindowWaylandCompositor(
     nextSerial: 1,
     nextSlotIndex: 1,
     nextTimestamp: INITIAL_TIMESTAMP_MS,
-    pointerId: 0,
-    keyboardId: 0,
-    pointerFocusSurfaceId: 0,
-    keyboardFocusSurfaceId: 0,
+    pointerId: NO_OBJECT_ID,
+    keyboardId: NO_OBJECT_ID,
+    pointerFocusSurfaceId: NO_OBJECT_ID,
+    keyboardFocusSurfaceId: NO_OBJECT_ID,
     closing: false,
     fatalError: null,
     objects: new Map<number, ObjKind>([[WL.DISPLAY_ID, OBJ_KIND.DISPLAY]]),
@@ -1241,6 +1277,7 @@ export function startMultiWindowWaylandCompositor(
     slotsByFracScale: new Map(),
     buffers: new Map(),
     windowWaiters: new Map(),
+    fatalWaiters: new Set(),
     pendingReplies: new Map(),
     pendingDisposals: new Set(),
     pendingTeardownRevocations: [],
@@ -1250,7 +1287,7 @@ export function startMultiWindowWaylandCompositor(
   }
 
   options.listener.port.onmessage = ({ data }: MessageEvent<LocalSocketEvent>) => {
-    if (data.op === "accepted") {
+    if (data.op === SOCKET_OP.ACCEPTED) {
       state.activeClient = data.client
       startRecvLoop(state, data.client)
       return
@@ -1265,7 +1302,9 @@ export function startMultiWindowWaylandCompositor(
     waitForWindow(slotIndex: number): Promise<HTMLCanvasElement> {
       if (state.fatalError !== null) return Promise.reject(state.fatalError)
       const existing = state.slotsByIndex.get(slotIndex)
-      if (existing && existing.xdgToplevelId !== 0) return Promise.resolve(existing.canvas)
+      if (existing && existing.xdgToplevelId !== NO_OBJECT_ID) {
+        return Promise.resolve(existing.canvas)
+      }
       return new Promise((resolve, reject) => {
         state.windowWaiters.set(slotIndex, { resolve, reject })
       })
@@ -1293,7 +1332,7 @@ export function startMultiWindowWaylandCompositor(
     },
     sendFractionalScale(slotIndex: number, scaleNumerator120: number): void {
       const slot = state.slotsByIndex.get(slotIndex)
-      if (!slot || slot.fracScaleId === 0) return
+      if (!slot || slot.fracScaleId === NO_OBJECT_ID) return
       sendBytes(
         state,
         encodeMessage(
@@ -1305,7 +1344,7 @@ export function startMultiWindowWaylandCompositor(
     },
     sendPointerDrag(slotIndex: number, x0: number, y0: number, x1: number, y1: number): void {
       const slot = state.slotsByIndex.get(slotIndex)
-      if (!slot || state.pointerId === 0) return
+      if (!slot || state.pointerId === NO_OBJECT_ID) return
       ensurePointerFocus(state, slot, x0, y0)
       sendPointerStep(state, x0, y0)
       sendPointerButton(state, WL.BUTTON_PRESSED)
@@ -1315,7 +1354,7 @@ export function startMultiWindowWaylandCompositor(
     },
     sendPointerClick(slotIndex: number, x: number, y: number): void {
       const slot = state.slotsByIndex.get(slotIndex)
-      if (!slot || state.pointerId === 0) return
+      if (!slot || state.pointerId === NO_OBJECT_ID) return
       ensurePointerFocus(state, slot, x, y)
       sendPointerStep(state, x, y)
       sendPointerButton(state, WL.BUTTON_PRESSED)
@@ -1323,7 +1362,7 @@ export function startMultiWindowWaylandCompositor(
     },
     sendKey(slotIndex: number, evdevCode: number): void {
       const slot = state.slotsByIndex.get(slotIndex)
-      if (!slot || state.keyboardId === 0) return
+      if (!slot || state.keyboardId === NO_OBJECT_ID) return
       ensureKeyboardFocus(state, slot)
       sendBytes(
         state,
@@ -1344,6 +1383,9 @@ export function startMultiWindowWaylandCompositor(
     },
     sendClose(slotIndex: number): void {
       sendCloseEvent(state, slotIndex)
+    },
+    raceFatal<T>(promise: Promise<T>): Promise<T> {
+      return raceCompositorFatal(state, promise)
     },
     close(): Promise<void> {
       return closeCompositor(state)

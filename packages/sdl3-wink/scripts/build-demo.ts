@@ -37,6 +37,87 @@ export interface BuiltSdl3Demo {
   }
 }
 
+function linkSdl3WasiProgram(
+  cfg: ReturnType<typeof ensureWasiConfig>["cfg"],
+  env: NodeJS.ProcessEnv,
+  srcPath: string,
+  outName: string,
+  includeDirs: readonly string[],
+  libs: readonly string[],
+): string {
+  mkdirSync(demoOutDir, { recursive: true })
+  const objPath = join(demoOutDir, `${outName}.o`)
+  const wasmPath = join(demoOutDir, `${outName}.wasm`)
+
+  const cacheInputs = [srcPath].concat(libs)
+  if (!isOutputUpToDate(wasmPath, cacheInputs)) {
+    const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
+    const includeFlags = includeDirs.map((dir) => `-I${dir}`)
+    const cFlags = cfg.cFlags.concat(
+      targetFlags,
+      DEMO_CFLAGS,
+      includeFlags,
+      "-c",
+      srcPath,
+      "-o",
+      objPath,
+    )
+    execFileSync(cfg.linker, cFlags, { env, stdio: "inherit" })
+
+    const cxxLinker = join(cfg.sdk, "bin/clang++")
+    const linkArgs = targetFlags.concat(
+      "-fno-exceptions",
+      objPath,
+      libs,
+      "-lwasi-emulated-mman",
+      "-lwasi-emulated-signal",
+      "-lwasi-emulated-process-clocks",
+      "-lm",
+      cfg.cLinkFlags,
+      `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
+      `-Wl,-z,stack-size=${DEMO_STACK_BYTES}`,
+      "-Wl,--gc-sections",
+      "-o",
+      wasmPath,
+    )
+    execFileSync(cxxLinker, linkArgs, { env, stdio: "inherit" })
+  }
+
+  assert.ok(existsSync(wasmPath), `Expected linked binary at ${wasmPath}`)
+  return wasmPath
+}
+
+function collectDemoLibs(
+  sdlTarget: NonNullable<BuiltSdl3Artifacts["targets"][typeof wasiTarget]>,
+  wink: BuiltWinkArtifact,
+  sdk: BuiltWebGpuSdk,
+  sdl3: BuiltSdl3Artifacts,
+): readonly string[] {
+  const targetWebGpu = sdk.targets[wasiTarget]
+  const targetWayland = sdl3.waylandDeps.targets[wasiTarget]
+  return [
+    sdlTarget.libSdl3Path,
+    wink.libWinkPath,
+    wink.libWinkTintPath,
+    targetWebGpu.waylandLib,
+    targetWebGpu.webgpuLib,
+    targetWayland.waylandCursorLib,
+    targetWayland.waylandClientLib,
+    targetWayland.xkbcommonLib,
+    targetWayland.ffiLib,
+  ]
+}
+
+export function buildSdl3ContractTestWasm(demo: BuiltSdl3Demo): string {
+  const { cfg, env } = ensureWasiConfig(wasiTarget, true)
+  const sdlTarget = demo.sdl3.targets[wasiTarget]
+  assert.ok(sdlTarget, `Missing built libSDL3.a for ${wasiTarget}`)
+  const libs = collectDemoLibs(sdlTarget, demo.wink, demo.sdk, demo.sdl3)
+  const includeDirs = [sdlTarget.includeDir, demo.wink.includeDir].concat(demo.sdk.includeDirs)
+  const srcPath = join(packageRoot, "tests/sdl3_gl_contract_test.c")
+  return linkSdl3WasiProgram(cfg, env, srcPath, "sdl3-gl-contract-test", includeDirs, libs)
+}
+
 function isOutputUpToDate(outPath: string, inputs: readonly string[]): boolean {
   if (!existsSync(outPath)) return false
   const outMtime = statSync(outPath).mtimeMs
@@ -66,58 +147,16 @@ export async function buildSdl3Demo(): Promise<BuiltSdl3Demo> {
     "sdl3_gl_studio.c must use only public SDL3 headers (zero direct Wink/Wayland includes)",
   )
 
-  mkdirSync(demoOutDir, { recursive: true })
-  const objPath = join(demoOutDir, "sdl3_gl_studio.o")
-  const wasmPath = join(demoOutDir, "sdl3-gl-studio.wasm")
+  const libs = collectDemoLibs(sdlTarget, wink, sdk, sdl3)
+  const wasmPath = linkSdl3WasiProgram(
+    cfg,
+    env,
+    demoSrc,
+    "sdl3-gl-studio",
+    [sdlTarget.includeDir],
+    libs,
+  )
 
-  const targetWebGpu = sdk.targets[wasiTarget]
-  const targetWayland = sdl3.waylandDeps.targets[wasiTarget]
-  const libs = [
-    sdlTarget.libSdl3Path,
-    wink.libWinkPath,
-    wink.libWinkTintPath,
-    targetWebGpu.waylandLib,
-    targetWebGpu.webgpuLib,
-    targetWayland.waylandCursorLib,
-    targetWayland.waylandClientLib,
-    targetWayland.xkbcommonLib,
-    targetWayland.ffiLib,
-  ]
-
-  const cacheInputs = [demoSrc, join(sdlTarget.includeDir, "SDL3/SDL.h")].concat(libs)
-  if (!isOutputUpToDate(wasmPath, cacheInputs)) {
-    const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
-    const cFlags = cfg.cFlags.concat(
-      targetFlags,
-      DEMO_CFLAGS,
-      `-I${sdlTarget.includeDir}`,
-      "-c",
-      demoSrc,
-      "-o",
-      objPath,
-    )
-    execFileSync(cfg.linker, cFlags, { env, stdio: "inherit" })
-
-    const cxxLinker = join(cfg.sdk, "bin/clang++")
-    const linkArgs = targetFlags.concat(
-      "-fno-exceptions",
-      objPath,
-      libs,
-      "-lwasi-emulated-mman",
-      "-lwasi-emulated-signal",
-      "-lwasi-emulated-process-clocks",
-      "-lm",
-      cfg.cLinkFlags,
-      `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
-      `-Wl,-z,stack-size=${DEMO_STACK_BYTES}`,
-      "-Wl,--gc-sections",
-      "-o",
-      wasmPath,
-    )
-    execFileSync(cxxLinker, linkArgs, { env, stdio: "inherit" })
-  }
-
-  assert.ok(existsSync(wasmPath), `Expected linked demo at ${wasmPath}`)
   return {
     sdl3,
     wink,

@@ -63,22 +63,39 @@ export interface BuiltTargetArchives {
   readonly ffiLib: string
 }
 
+export interface StagedWebGpuSdkHeaders {
+  readonly stagedIncludeDir: string
+  readonly publicIncludeDir: string
+  readonly generatedIncludeDir: string
+  readonly includeDirs: readonly string[]
+  readonly inputFiles: readonly string[]
+}
+
 export interface BuiltWebGpuSdk {
   readonly includeDirs: readonly string[]
   readonly wayland: PreparedWaylandSdk
   readonly targets: Readonly<Record<WasiTarget, BuiltTargetArchives>>
 }
 
-function stageRuntimeHeaders(): void {
+export function stageWebGpuSdkHeaders(): StagedWebGpuSdkHeaders {
   const webgpuDir = join(stagedIncludeDir, "webgpu")
   mkdirSync(webgpuDir, { recursive: true })
   const srcHeader = join(gpuUpstreamDir, "webgpu.h")
+  const wireHeader = join(gpuGeneratedDir, "waffle_gpu_wire.h")
+  const publicWebGpuHeader = join(sdkPublicIncludeDir, "waffle_webgpu.h")
+  const publicWaylandHeader = join(sdkPublicIncludeDir, "waffle_webgpu_wayland.h")
   assert.ok(existsSync(srcHeader), `Missing packaged webgpu.h at ${srcHeader}`)
+  assert.ok(existsSync(wireHeader), `Missing generated waffle_gpu_wire.h in ${gpuGeneratedDir}`)
+  assert.ok(existsSync(publicWebGpuHeader), `Missing public header at ${publicWebGpuHeader}`)
+  assert.ok(existsSync(publicWaylandHeader), `Missing public header at ${publicWaylandHeader}`)
   copyFileSync(srcHeader, join(webgpuDir, "webgpu.h"))
-  assert.ok(
-    existsSync(join(gpuGeneratedDir, "waffle_gpu_wire.h")),
-    `Missing generated waffle_gpu_wire.h in ${gpuGeneratedDir}`,
-  )
+  return {
+    stagedIncludeDir,
+    publicIncludeDir: sdkPublicIncludeDir,
+    generatedIncludeDir: gpuGeneratedDir,
+    includeDirs: [stagedIncludeDir, gpuGeneratedDir, sdkPublicIncludeDir],
+    inputFiles: [srcHeader, wireHeader, publicWebGpuHeader, publicWaylandHeader],
+  }
 }
 
 function ensureTargetConfig(target: WasiTarget) {
@@ -235,14 +252,14 @@ export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions):
 export async function buildWebGpuSdk(
   targets: readonly WasiTarget[] = ALL_WASI_TARGETS,
 ): Promise<BuiltWebGpuSdk> {
-  stageRuntimeHeaders()
+  const headers = stageWebGpuSdkHeaders()
   const wayland = await buildWaylandSdk(targets)
   const built: Partial<Record<WasiTarget, BuiltTargetArchives>> = {}
   for (const target of targets) {
     built[target] = compileAndArchiveTarget(target, wayland)
   }
   return {
-    includeDirs: [stagedIncludeDir, gpuGeneratedDir, sdkPublicIncludeDir, wayland.includeDir],
+    includeDirs: headers.includeDirs.concat(wayland.includeDir),
     wayland,
     targets: built as Record<WasiTarget, BuiltTargetArchives>,
   }
