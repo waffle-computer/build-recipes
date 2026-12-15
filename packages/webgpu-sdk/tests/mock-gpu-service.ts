@@ -437,8 +437,8 @@ export class MockGpuService {
       const spec = callByOpcode(hdr.opcode)
       assert.ok(!finished, `Nested command ${spec.name} after encoder finish`)
       if (isCommandEncoder) {
-        const expectedContext = activePassKind ? "pass" : "encoder"
-        const expectedReceiver = activePassKind ?? "command_encoder"
+        const expectedContext: string = activePassKind ? "pass" : "encoder"
+        const expectedReceiver: string = activePassKind ?? "command_encoder"
         assert.equal(
           spec.context,
           expectedContext,

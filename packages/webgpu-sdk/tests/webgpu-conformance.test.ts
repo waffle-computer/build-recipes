@@ -656,7 +656,7 @@ interface FakeListenerHarness {
   readonly listener: RuntimeLocalListener
   readonly pushChunk: (chunk: Uint8Array) => void
   readonly pushRecvError: (errno: number) => void
-  readonly waitForSend: () => Promise<void>
+  readonly waitForSend: (targetCount?: number) => Promise<void>
 }
 
 function createFakeLocalListener(): FakeListenerHarness {

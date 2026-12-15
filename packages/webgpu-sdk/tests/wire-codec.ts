@@ -245,7 +245,7 @@ export function encodeCompletionBytes(
   const spec = COMPLETIONS_BY_NAME.get(name)
   assert.ok(spec, `Unknown completion layout ${name}`)
   const prepared = spec.fields.map((field) => prepareField(field, values[field.name] ?? null))
-  const bodyBytes = prepared.reduce((sum, item) => sum + fieldEncodedBytes(item), 0)
+  const bodyBytes = prepared.reduce<number>((sum, item) => sum + fieldEncodedBytes(item), 0)
   const total =
     Math.ceil((WIRE_CONST.COMPLETION_HEADER_BYTES + bodyBytes) / WIRE_CONST.RECORD_ALIGN) *
     WIRE_CONST.RECORD_ALIGN
