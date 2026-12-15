@@ -5,18 +5,24 @@
  * animated 3D lit gear rotation across consecutive frames, and live resize
  * shrink + regrow with clean Wayland surface rebinding.
  */
+#define _POSIX_C_SOURCE 200809L
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "wink.h"
 #include "wink_waffle.h"
 #include "wink_wayland_common.h"
 
 #define GEARS_PI 3.14159265358979323846f
+#define GEARS_DEG_PER_SEC 70.0f
+#define GEARS_MAX_DT_SEC 0.1f
+#define GEARS_FULL_CIRCLE_DEG 360.0f
+#define GEARS_NS_PER_SEC 1e-9
 
 enum {
     GEARS_INIT_WIDTH = 256u,
@@ -24,7 +30,8 @@ enum {
     GEARS_DEPTH_BITS = 24u,
     GEARS_ALPHA_BITS = 8u,
     GEARS_ANGLE_INIT_DEG = 20u,
-    GEARS_ANGLE_STEP_DEG = 35u,
+    GEARS_INITIAL_LOG_FRAMES = 5u,
+    GEARS_MAX_EVENT_LOG_LINES = 10u,
     GEARS_MAX_VERTS = 4096u
 };
 
@@ -461,7 +468,44 @@ static void draw_one_gear(
     gl->DrawArrays(GL_TRIANGLES, 0, mesh->vertex_count);
 }
 
+typedef struct GearsAnimState {
+    uint32_t frame;
+    uint32_t event_log_count;
+    float angle_deg;
+    double last_time_sec;
+} GearsAnimState;
+
+static double gears_monotonic_sec(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec * GEARS_NS_PER_SEC;
+}
+
+static void advance_gears_angle(GearsAnimState *anim) {
+    double now = gears_monotonic_sec();
+    double dt = now - anim->last_time_sec;
+    anim->last_time_sec = now;
+    if (dt < 0.0) dt = 0.0;
+    if (dt > (double)GEARS_MAX_DT_SEC) dt = (double)GEARS_MAX_DT_SEC;
+    float next = anim->angle_deg + (float)(dt * (double)GEARS_DEG_PER_SEC);
+    next = fmodf(next, GEARS_FULL_CIRCLE_DEG);
+    if (next < 0.0f) next += GEARS_FULL_CIRCLE_DEG;
+    anim->angle_deg = next;
+}
+
+static bool should_log_gears_frame(
+    uint32_t frame_index,
+    bool is_explicit_event,
+    uint32_t *event_log_count
+) {
+    if (frame_index <= GEARS_INITIAL_LOG_FRAMES) return true;
+    if (!is_explicit_event || *event_log_count >= GEARS_MAX_EVENT_LOG_LINES) return false;
+    *event_log_count += 1u;
+    return true;
+}
+
 static void render_gears_frame(
+    WinkWaylandWindow *win,
     const GlApi *gl,
     GLuint prog,
     GLint u_mvp,
@@ -472,7 +516,8 @@ static void render_gears_frame(
     uint32_t height,
     float angle_deg,
     wink_surface *surface,
-    uint32_t frame_index
+    uint32_t frame_index,
+    bool log_frame
 ) {
     gl->Viewport(0, 0, (GLsizei)width, (GLsizei)height);
     gl->Enable(GL_DEPTH_TEST);
@@ -502,7 +547,9 @@ static void render_gears_frame(
     );
 
     if (gl->GetError() != GL_NO_ERROR) GEARS_FAIL("GL error during gears draw");
+    if (!wink_wl_window_request_frame(win)) GEARS_FAIL("wl_surface_frame failed");
     if (wink_swap_buffers(surface) != WINK_OK) GEARS_FAIL("wink_swap_buffers failed");
+    if (!log_frame) return;
     printf("GEARS_FRAME %u %ux%u angle=%.0f\n", frame_index, width, height, (double)angle_deg);
     fflush(stdout);
 }
@@ -516,25 +563,41 @@ static void step_gears_event(
     GLint u_color,
     const GearMesh gears[3],
     wink_surface *surface,
-    uint32_t *frame,
-    float *angle
+    GearsAnimState *anim
 ) {
-    if (win->resized) {
-        win->resized = false;
-        win->pinged = false;
-        if (wink_surface_resize(surface, (int)win->width, (int)win->height) != WINK_OK) {
-            GEARS_FAIL("wink_surface_resize failed");
-        }
-        *frame += 1u;
-        *angle += (float)GEARS_ANGLE_STEP_DEG;
-        render_gears_frame(gl, prog, u_mvp, u_model, u_color, gears, win->width, win->height, *angle, surface, *frame);
-        return;
-    }
-    if (!win->pinged) return;
+    bool resized = win->resized;
+    bool pinged = win->pinged;
+    bool frame_ready = win->frame_ready;
+    if (!resized && !pinged && !frame_ready) return;
+
+    win->resized = false;
     win->pinged = false;
-    *frame += 1u;
-    *angle += (float)GEARS_ANGLE_STEP_DEG;
-    render_gears_frame(gl, prog, u_mvp, u_model, u_color, gears, win->width, win->height, *angle, surface, *frame);
+    win->frame_ready = false;
+
+    if (resized && wink_surface_resize(surface, (int)win->width, (int)win->height) != WINK_OK) {
+        GEARS_FAIL("wink_surface_resize failed");
+    }
+
+    anim->frame += 1u;
+    advance_gears_angle(anim);
+    bool log_frame = should_log_gears_frame(
+        anim->frame, resized || pinged, &anim->event_log_count
+    );
+    render_gears_frame(
+        win,
+        gl,
+        prog,
+        u_mvp,
+        u_model,
+        u_color,
+        gears,
+        win->width,
+        win->height,
+        anim->angle_deg,
+        surface,
+        anim->frame,
+        log_frame
+    );
 }
 
 int main(void) {
@@ -595,14 +658,34 @@ int main(void) {
     gears[1] = build_gear_mesh(&gl, 0.5f, 2.0f, 1.6f, 10, 0.7f);
     gears[2] = build_gear_mesh(&gl, 1.1f, 2.0f, 0.6f, 10, 0.7f);
 
-    uint32_t frame = 1u;
-    float angle = (float)GEARS_ANGLE_INIT_DEG;
-    render_gears_frame(&gl, prog, u_mvp, u_model, u_color, gears, win.width, win.height, angle, surface, frame);
+    GearsAnimState anim = {
+        .frame = 1u,
+        .event_log_count = 0u,
+        .angle_deg = (float)GEARS_ANGLE_INIT_DEG,
+        .last_time_sec = gears_monotonic_sec(),
+    };
+    render_gears_frame(
+        &win,
+        &gl,
+        prog,
+        u_mvp,
+        u_model,
+        u_color,
+        gears,
+        win.width,
+        win.height,
+        anim.angle_deg,
+        surface,
+        anim.frame,
+        true
+    );
 
     while (!win.closed) {
         if (!wink_wl_window_wait_event(&win)) GEARS_FAIL("wl_display_dispatch failed");
         if (win.closed) break;
-        step_gears_event(&win, &gl, prog, u_mvp, u_model, u_color, gears, surface, &frame, &angle);
+        if (!wink_wl_window_drain_events(&win)) GEARS_FAIL("wl_display_drain_events failed");
+        if (win.closed) break;
+        step_gears_event(&win, &gl, prog, u_mvp, u_model, u_color, gears, surface, &anim);
     }
 
     for (int i = 0; i < 3; ++i) {
@@ -619,7 +702,7 @@ int main(void) {
     size_t mem_peak_pages = __builtin_wasm_memory_size(0);
     printf(
         "GEARS_OK frames=%u webgpu_errors=%u device_lost=%d mem_init_pages=%zu mem_peak_pages=%zu\n",
-        frame,
+        anim.frame,
         wink_waffle_webgpu_error_count(),
         wink_waffle_unexpected_device_lost(),
         mem_init_pages,

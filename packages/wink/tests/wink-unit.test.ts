@@ -43,6 +43,12 @@ import {
   getMesaSourcePins,
   type MesaUpstreamPin,
 } from "../scripts/build-wink.ts"
+import { buildWinkDemos, buildWinkLifecycleTestWasm } from "../scripts/build-demos.ts"
+import {
+  assertNoDebugOrNameCustomSections,
+  findForbiddenDebugOrNameSections,
+  parseWasmCustomSectionNames,
+} from "../scripts/wasm-sections.ts"
 import {
   assertSmokePassesAndFeatureChange,
   EXPECTED_PER_PASS_FAILURES,
@@ -813,6 +819,79 @@ describe("Wink strict offline archive and sysroot enforcement", () => {
   )
 })
 
+const DEMO_STRIP_TEST_TIMEOUT_MS = 240_000
+
+function encodeSyntheticCustomSection(
+  sectionName: string,
+  payloadBytes: readonly number[],
+): Uint8Array {
+  const nameBytes = new TextEncoder().encode(sectionName)
+  const sectionSize = 1 + nameBytes.byteLength + payloadBytes.length
+  const out = new Uint8Array(2 + sectionSize)
+  out[0] = 0
+  out[1] = sectionSize
+  out[2] = nameBytes.byteLength
+  out.set(nameBytes, 3)
+  out.set(payloadBytes, 3 + nameBytes.byteLength)
+  return out
+}
+
+function buildSyntheticWasmWithCustomSections(sectionNames: readonly string[]): Uint8Array {
+  const header = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+  const sections = sectionNames.map((sectionName) =>
+    encodeSyntheticCustomSection(sectionName, [0x42]),
+  )
+  let total = header.byteLength
+  for (const section of sections) {
+    total += section.byteLength
+  }
+  const out = new Uint8Array(total)
+  out.set(header, 0)
+  let offset = header.byteLength
+  for (const section of sections) {
+    out.set(section, offset)
+    offset += section.byteLength
+  }
+  return out
+}
+
+function testWasmCustomSectionParserDetectsForbiddenSections(): void {
+  const dirtyWasm = buildSyntheticWasmWithCustomSections([
+    "target_features",
+    "name",
+    ".debug_info",
+    ".debug_line",
+  ])
+  const parsedDirty = parseWasmCustomSectionNames(dirtyWasm)
+  assert.deepEqual(parsedDirty, ["target_features", "name", ".debug_info", ".debug_line"])
+  assert.deepEqual(findForbiddenDebugOrNameSections(parsedDirty), [
+    "name",
+    ".debug_info",
+    ".debug_line",
+  ])
+
+  const cleanWasm = buildSyntheticWasmWithCustomSections(["producers", "target_features"])
+  const parsedClean = parseWasmCustomSectionNames(cleanWasm)
+  assert.deepEqual(parsedClean, ["producers", "target_features"])
+  assert.deepEqual(findForbiddenDebugOrNameSections(parsedClean), [])
+}
+
+async function testBuiltWinkDemosStripDebugAndNameSections(): Promise<void> {
+  const demos = await buildWinkDemos()
+  const lifecycleWasm = buildWinkLifecycleTestWasm(demos.wink, demos.sdk)
+  const artifacts = [
+    demos.gearsWasm,
+    demos.sceneWasm,
+    demos.smokeWasm,
+    demos.threadedTest.rawWasmPath,
+    demos.threadedTest.preparedWasmPath,
+    lifecycleWasm,
+  ]
+  for (const artifact of artifacts) {
+    assertNoDebugOrNameCustomSections(artifact)
+  }
+}
+
 describe("Wink smoke report per-pass identity and feature-change assertions", () => {
   test(
     "accepts matching per-pass identities with astc/etc2 disabled in pass 2",
@@ -821,5 +900,17 @@ describe("Wink smoke report per-pass identity and feature-change assertions", ()
   test(
     "rejects unchanged feature flags or diverged failure identities",
     testSmokeReportRejectsDrift,
+  )
+})
+
+describe("Wink built .wasm debug and custom:name stripping", () => {
+  test(
+    "custom section header parser flags name and .debug_* sections while allowing target_features",
+    testWasmCustomSectionParserDetectsForbiddenSections,
+  )
+  test(
+    "all built Wink demos strip name and .debug_* custom sections",
+    testBuiltWinkDemosStripDebugAndNameSections,
+    DEMO_STRIP_TEST_TIMEOUT_MS,
   )
 })

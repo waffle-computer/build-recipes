@@ -49,7 +49,7 @@ function linkSdl3WasiProgram(
   const objPath = join(demoOutDir, `${outName}.o`)
   const wasmPath = join(demoOutDir, `${outName}.wasm`)
 
-  const cacheInputs = [srcPath].concat(libs)
+  const cacheInputs = [srcPath, import.meta.filename].concat(libs)
   if (!isOutputUpToDate(wasmPath, cacheInputs)) {
     const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
     const includeFlags = includeDirs.map((dir) => `-I${dir}`)
@@ -77,6 +77,7 @@ function linkSdl3WasiProgram(
       `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
       `-Wl,-z,stack-size=${DEMO_STACK_BYTES}`,
       "-Wl,--gc-sections",
+      "-Wl,--strip-all",
       "-o",
       wasmPath,
     )

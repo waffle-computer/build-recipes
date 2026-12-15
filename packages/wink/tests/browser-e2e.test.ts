@@ -37,6 +37,11 @@ const GEARS_SHRINK_W = 192
 const GEARS_SHRINK_H = 160
 const GEARS_REGROW_W = 320
 const GEARS_REGROW_H = 240
+const GEARS_BURST_FINAL_W = 176
+const GEARS_BURST_FINAL_H = 144
+const GEARS_INIT_ANGLE_DEG = 20
+const GEARS_MAX_CLAMPED_STEP_DEG = 10
+const GEARS_CONTINUOUS_MIN_FRAMES = 20
 const MIN_GEAR_LIT_PIXELS = 2000
 const MIN_GEAR_SHRINK_LIT_PIXELS = 1000
 const MIN_GEAR_DIFF_PIXELS = 500
@@ -268,17 +273,50 @@ function assertWinkSmokeMatchesDonor(smoke: WinkE2eOutput["smoke"]): void {
   assertSmokePassesAndFeatureChange(smoke.stdout, smoke.stderr)
 }
 
+function parseGearsFrameAngle(
+  stdout: string,
+  frameNumber: number,
+  width: number,
+  height: number,
+): number {
+  const match = stdout.match(
+    new RegExp(`GEARS_FRAME ${frameNumber} ${width}x${height} angle=(\\d+)`),
+  )
+  assert.ok(
+    match,
+    `Missing GEARS_FRAME ${frameNumber} ${width}x${height} line in stdout:\n${stdout}`,
+  )
+  return Number(match[1])
+}
+
 function assertGearsPassed(gears: WinkE2eOutput["gears"]): void {
   assert.equal(
     gears.exitCode,
     0,
     `wink-gears failed (exit ${gears.exitCode}):\nstdout: ${gears.stdout}\nstderr: ${gears.stderr}`,
   )
-  assert.ok(gears.stdout.includes("GEARS_FRAME 1 256x256 angle=20"))
-  assert.ok(gears.stdout.includes("GEARS_FRAME 2 256x256 angle=55"))
-  assert.ok(gears.stdout.includes("GEARS_FRAME 3 192x160 angle=90"))
-  assert.ok(gears.stdout.includes("GEARS_FRAME 4 320x240 angle=125"))
-  assert.ok(gears.stdout.includes("GEARS_FRAME 5 320x240 angle=160"))
+  const angle1 = parseGearsFrameAngle(gears.stdout, 1, GEARS_INIT_DIM, GEARS_INIT_DIM)
+  const angle2 = parseGearsFrameAngle(gears.stdout, 2, GEARS_INIT_DIM, GEARS_INIT_DIM)
+  const angle3 = parseGearsFrameAngle(gears.stdout, 3, GEARS_SHRINK_W, GEARS_SHRINK_H)
+  const angle4 = parseGearsFrameAngle(gears.stdout, 4, GEARS_REGROW_W, GEARS_REGROW_H)
+  const angle5 = parseGearsFrameAngle(gears.stdout, 5, GEARS_REGROW_W, GEARS_REGROW_H)
+  assert.equal(angle1, GEARS_INIT_ANGLE_DEG)
+  assert.ok(
+    angle2 > angle1 && angle2 <= angle1 + GEARS_MAX_CLAMPED_STEP_DEG,
+    `Expected smooth clamped rotation from frame 1 (${angle1}) to frame 2 (${angle2})`,
+  )
+  assert.ok(
+    angle3 >= angle2 && angle3 <= angle2 + GEARS_MAX_CLAMPED_STEP_DEG,
+    `Expected smooth clamped rotation from frame 2 (${angle2}) to frame 3 (${angle3})`,
+  )
+  assert.ok(
+    angle4 >= angle3 && angle4 <= angle3 + GEARS_MAX_CLAMPED_STEP_DEG,
+    `Expected smooth clamped rotation from frame 3 (${angle3}) to frame 4 (${angle4})`,
+  )
+  assert.ok(
+    angle5 > angle4 && angle5 <= angle4 + GEARS_MAX_CLAMPED_STEP_DEG,
+    `Expected smooth clamped rotation from frame 4 (${angle4}) to frame 5 (${angle5})`,
+  )
   assert.ok(gears.stdout.includes("GEARS_OK frames=5 webgpu_errors=0 device_lost=0"))
 
   assert.deepEqual(gears.frame1Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
@@ -311,6 +349,87 @@ function assertGearsPassed(gears: WinkE2eOutput["gears"]): void {
     gears.frame4To5DiffPixels > MIN_GEAR_DIFF_PIXELS,
     `Expected >${MIN_GEAR_DIFF_PIXELS} changed pixels animating after resize, got ${gears.frame4To5DiffPixels}`,
   )
+}
+
+function assertGearsContinuousPassed(gears: WinkE2eOutput["gearsContinuous"]): void {
+  assert.equal(
+    gears.exitCode,
+    0,
+    `wink-gears continuous animation failed (exit ${gears.exitCode}):\nstdout: ${gears.stdout}\nstderr: ${gears.stderr}`,
+  )
+  assert.ok(gears.stdout.includes("GEARS_GL "), `Missing GEARS_GL header:\n${gears.stdout}`)
+  assert.ok(gears.stdout.includes("GEARS_FRAME 1 256x256 angle=20"))
+  assert.ok(gears.stdout.includes("GEARS_FRAME 4 256x256 "))
+  assert.ok(gears.stdout.includes("GEARS_FRAME 5 256x256 "))
+  assert.equal(
+    gears.stdout.includes("GEARS_FRAME 6 "),
+    false,
+    `Expected continuous frame callback ticks past frame 5 not to spam stdout:\n${gears.stdout}`,
+  )
+  const okMatch = gears.stdout.match(/GEARS_OK frames=(\d+) webgpu_errors=0 device_lost=0/)
+  assert.ok(okMatch, `Missing GEARS_OK summary:\n${gears.stdout}`)
+  const totalFrames = Number(okMatch[1])
+  assert.ok(
+    totalFrames >= GEARS_CONTINUOUS_MIN_FRAMES,
+    `Expected >=${GEARS_CONTINUOUS_MIN_FRAMES} continuous frames, got ${totalFrames}`,
+  )
+  assert.deepEqual(gears.frame1Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.deepEqual(gears.frameMidSize, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.deepEqual(gears.frameLateSize, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.ok(
+    gears.frame1LitPixels > MIN_GEAR_LIT_PIXELS,
+    `Expected >${MIN_GEAR_LIT_PIXELS} lit pixels on frame 1, got ${gears.frame1LitPixels}`,
+  )
+  assert.ok(
+    gears.frameMidLitPixels > MIN_GEAR_LIT_PIXELS,
+    `Expected >${MIN_GEAR_LIT_PIXELS} lit pixels on mid frame, got ${gears.frameMidLitPixels}`,
+  )
+  assert.ok(
+    gears.frameLateLitPixels > MIN_GEAR_LIT_PIXELS,
+    `Expected >${MIN_GEAR_LIT_PIXELS} lit pixels on late frame, got ${gears.frameLateLitPixels}`,
+  )
+  assert.ok(
+    gears.frame1ToMidDiffPixels > MIN_GEAR_DIFF_PIXELS,
+    `Expected >${MIN_GEAR_DIFF_PIXELS} changed pixels from frame 1 to mid frame, got ${gears.frame1ToMidDiffPixels}`,
+  )
+  assert.ok(
+    gears.frameMidToLateDiffPixels > MIN_GEAR_DIFF_PIXELS,
+    `Expected >${MIN_GEAR_DIFF_PIXELS} changed pixels from mid frame to late frame, got ${gears.frameMidToLateDiffPixels}`,
+  )
+}
+
+function assertGearsResizeBurstPassed(gears: WinkE2eOutput["gearsResizeBurst"]): void {
+  assert.equal(
+    gears.exitCode,
+    0,
+    `wink-gears resize burst failed (exit ${gears.exitCode}):\nstdout: ${gears.stdout}\nstderr: ${gears.stderr}`,
+  )
+  assert.deepEqual(gears.frame1Size, { width: GEARS_INIT_DIM, height: GEARS_INIT_DIM })
+  assert.deepEqual(gears.frame2Size, { width: GEARS_BURST_FINAL_W, height: GEARS_BURST_FINAL_H })
+  assert.equal(
+    gears.bindAttemptsAfterBurst,
+    gears.bindAttemptsBeforeBurst + 1,
+    `Expected rapid resize burst to coalesce into a single surface rebind (${gears.bindAttemptsBeforeBurst} -> ${gears.bindAttemptsAfterBurst})`,
+  )
+  assert.ok(
+    gears.frame2LitPixels > MIN_GEAR_SHRINK_LIT_PIXELS,
+    `Expected >${MIN_GEAR_SHRINK_LIT_PIXELS} lit pixels after coalesced resize, got ${gears.frame2LitPixels}`,
+  )
+  assert.ok(
+    gears.stdout.includes(`GEARS_FRAME 2 ${GEARS_BURST_FINAL_W}x${GEARS_BURST_FINAL_H} `),
+    `Expected coalesced final resize frame in stdout:\n${gears.stdout}`,
+  )
+  assert.equal(
+    gears.stdout.includes("240x200"),
+    false,
+    `Intermediate burst resize 240x200 should have been coalesced away:\n${gears.stdout}`,
+  )
+  assert.equal(
+    gears.stdout.includes("208x176"),
+    false,
+    `Intermediate burst resize 208x176 should have been coalesced away:\n${gears.stdout}`,
+  )
+  assert.ok(gears.stdout.includes("GEARS_OK frames=2 webgpu_errors=0 device_lost=0"))
 }
 
 function assertScenePassed(scene: WinkE2eOutput["scene"]): void {
@@ -448,6 +567,8 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     assertFatalRevokeCasePassed("Fatal revoke (SurfaceLost)", result.fatalSurfaceLost)
     assertWinkSmokeMatchesDonor(result.smoke)
     assertGearsPassed(result.gears)
+    assertGearsContinuousPassed(result.gearsContinuous)
+    assertGearsResizeBurstPassed(result.gearsResizeBurst)
     assertScenePassed(result.scene)
     assertThreadedWinkPassed(result.threaded)
     assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)

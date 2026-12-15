@@ -104,6 +104,7 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
   }
   const cacheInputs = spec.sources.concat(
     libs,
+    import.meta.filename,
     join(wink.includeDir, "wink.h"),
     join(wink.includeDir, "wink_waffle.h"),
     join(packageRoot, "demos/wink_wayland_common.h"),
@@ -153,6 +154,7 @@ function linkWinkDemo(spec: LinkDemoSpec, wink: BuiltWinkArtifact, sdk: BuiltWeb
     memoryFlag,
     `-Wl,-z,stack-size=${stackBytes}`,
     "-Wl,--gc-sections",
+    "-Wl,--strip-all",
     "-o",
     wasmPath,
   )

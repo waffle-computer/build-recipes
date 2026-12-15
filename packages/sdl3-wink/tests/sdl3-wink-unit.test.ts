@@ -35,7 +35,9 @@ import {
   sourcesLock as winkSourcesLock,
 } from "../../wink/scripts/common.ts"
 import { buildSdl3, ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
+import { buildSdl3ContractTestWasm, buildSdl3Demo } from "../scripts/build-demo.ts"
 import { buildWaylandDeps } from "../scripts/build-wayland-deps.ts"
+import { assertNoDebugOrNameCustomSections } from "../../wink/scripts/wasm-sections.ts"
 import { buildRoot, repoRoot, runtimePackageRoot, sourcesLock } from "../scripts/common.ts"
 import { startMultiWindowWaylandCompositor } from "./wayland-compositor.ts"
 
@@ -931,6 +933,15 @@ async function testCompositorPostCloseDisconnectErrnoIsSuppressed(): Promise<voi
   }
 }
 
+const DEMO_STRIP_TEST_TIMEOUT_MS = 240_000
+
+async function testBuiltSdl3DemosStripDebugAndNameSections(): Promise<void> {
+  const demo = await buildSdl3Demo()
+  const contractWasm = buildSdl3ContractTestWasm(demo)
+  assertNoDebugOrNameCustomSections(demo.studioWasm)
+  assertNoDebugOrNameCustomSections(contractWasm)
+}
+
 describe("SDL3 Wink unit tests (offline builds, headers, and compositor teardown)", () => {
   test(
     "stageWebGpuSdkHeaders recreates webgpu/webgpu.h from clean output",
@@ -959,5 +970,10 @@ describe("SDL3 Wink unit tests (offline builds, headers, and compositor teardown
   test(
     "compositor post-close peer-disconnect EPIPE on trailing reply is suppressed cleanly",
     testCompositorPostCloseDisconnectErrnoIsSuppressed,
+  )
+  test(
+    "built SDL3 demo and contract test .wasm binaries strip name and .debug_* custom sections",
+    testBuiltSdl3DemosStripDebugAndNameSections,
+    DEMO_STRIP_TEST_TIMEOUT_MS,
   )
 })
