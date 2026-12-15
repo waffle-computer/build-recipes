@@ -124,7 +124,10 @@ function buildSyntheticFamilyFiles(
       gzip: `${id}.wasm.gz`,
       brotli: `${id}.wasm.br`,
       derivation: `${id}-program.json`,
-      prepared: { profile: "shared" },
+      prepared:
+        id === "git"
+          ? { profile: "supervised-thread", fork: "continuation" }
+          : { profile: "shared" },
       ...(symbols ? { symbols } : {}),
     })
   }

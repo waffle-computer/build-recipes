@@ -7,6 +7,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs"
@@ -28,6 +29,7 @@ import {
   stagedProgramFamilies,
   type FamilyStagedKeyToolchains,
 } from "./program-staged-cache-key.ts"
+import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
 import { namedWasiFixture } from "./program-symbols-fixture.ts"
 import { copyTreeFile } from "./staged-cache-snapshot.ts"
 import {
@@ -426,6 +428,89 @@ describe("staged program cache keys and snapshots", () => {
       rmSync(scratch, { recursive: true, force: true })
     }
   }, 60_000)
+
+  test("Git snapshot binds the threaded link and rolls back all outputs on failed oracle promotion", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "git-snapshot-"))
+    try {
+      const optimizer = await resolvePinnedOptimizer(sdk, scratch)
+      const prepare = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling)
+      const root = join(scratch, "workspace")
+      const pkg = join(root, "packages/git-wasi")
+      const dist = join(pkg, "dist")
+      const raw = join(root, ".build/git-wasi", WASI_THREADS_TARGET, "release")
+      const native = join(pkg, ".build/native")
+      for (const dir of [dist, raw, native]) mkdirSync(dir, { recursive: true })
+      const rawPath = join(raw, "git.wasm")
+      const output = join(dist, "git.wasm")
+      const snapshot = join(scratch, "snapshot")
+      expect(familyKeySpecs["git-wasi"].targets).toEqual([WASI_THREADS_TARGET])
+      const options = {
+        root,
+        verifier: (_path: string, verification: unknown) => {
+          expect(verification).toMatchObject({
+            target: WASI_THREADS_TARGET,
+            profile: "shared",
+            forkProfile: "continuation",
+          })
+        },
+      }
+      writeFileSync(
+        join(pkg, "package-artifacts.json"),
+        JSON.stringify({
+          files: [
+            "dist/git.wasm",
+            "dist/git-program.json",
+            "dist/git.source.json",
+            "dist/THIRD_PARTY_NOTICES.txt",
+          ],
+        }),
+      )
+      writeFileSync(join(native, "git"), "oracle", { mode: 0o755 })
+      writeFileSync(
+        join(native, "git.json"),
+        JSON.stringify({ executableSha256: sha256Hex(Buffer.from("oracle")) }),
+      )
+      stageThreadedForkFixture(rawPath, output, prepare, optimizer)
+      populateProgramSnapshot("git-wasi", snapshot, options)
+      for (const dir of [dist, raw, native]) writeFileSync(join(dir, "prior"), "keep")
+      expect(() =>
+        restoreProgramSnapshot("git-wasi", snapshot, {
+          ...options,
+          renameDir: (src, dest) => {
+            if (dest === native && src.includes("restore-stage"))
+              throw new Error("promotion failed")
+            renameSync(src, dest)
+          },
+        }),
+      ).toThrow(/promotion failed/)
+      for (const dir of [dist, raw, native])
+        expect(readFileSync(join(dir, "prior"), "utf8")).toBe("keep")
+      restoreProgramSnapshot("git-wasi", snapshot, options)
+      expect(statSync(join(native, "git")).mode & 0o777).toBe(0o755)
+      expect(existsSync(join(dist, "git.source.json"))).toBe(false)
+      writeFileSync(join(snapshot, "native/git"), "changed")
+      expect(() => verifyProgramSnapshot("git-wasi", snapshot, options)).toThrow(
+        /native executable hash/,
+      )
+      writeFileSync(join(snapshot, "native/git"), "oracle")
+      const stale = join(snapshot, "raw/git.wasm")
+      writeFileSync(stale, minimalGuest())
+      sdk.tooling.stageProgram(stale, join(snapshot, "dist/git.wasm"), {}, undefined, {
+        prepare,
+        optimizerExecutable: optimizer,
+        emitReferences: false,
+      })
+      expect(() => restoreProgramSnapshot("git-wasi", snapshot, options)).toThrow(
+        /supervised-thread/,
+      )
+    } finally {
+      cli.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60000)
 
   test("populates and restores multi-target ripgrep across ordinary and threads release directories", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)

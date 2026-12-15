@@ -50,8 +50,9 @@ describe("linked program import contracts", () => {
     expect(findLinkedRoute("ripgrep", "rg", wasiTarget)?.id).toBe("ripgrep-rust")
 
     // Git route owns forkProfile directly on the route contract.
-    const gitRoute = findLinkedRoute("git-wasi", "git", wasiTarget)
-    expect(gitRoute?.forkProfile).toBe(FORK_PROFILE.REQUIRED)
+    expect(findLinkedRoute("git-wasi", "git", wasiTarget)).toBeUndefined()
+    const gitRoute = findLinkedRoute("git-wasi", "git", WASI_THREADS_TARGET)
+    expect(gitRoute?.forkProfile).toBe(FORK_PROFILE.CONTINUATION)
   })
 
   test("rejects unknown routes and empty Wasm modules on both verifyProgramImports and verifyLinkedInventoryArtifacts", () => {
@@ -65,7 +66,7 @@ describe("linked program import contracts", () => {
       expect(() => verifyProgramImports("jq", "jq", wasmPath)).toThrow(/Retained function imports/)
       expect(() =>
         verifyLinkedInventoryArtifacts([{ routeId: "git-wasi-upstream-c", wasmPath }]),
-      ).toThrow(/Retained function imports/)
+      ).toThrow(/Non-function imports/)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

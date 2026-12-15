@@ -112,7 +112,13 @@ export const WASI_TARGETS = {
 
 export type WasiTargetName = (typeof WASI_TARGETS)[keyof typeof WASI_TARGETS]
 
-export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set(["dd", "rg-threads"])
+export const GIT_PROGRAM_ID = "git"
+export const CONTINUATION_FORK = "continuation"
+export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
+  "dd",
+  GIT_PROGRAM_ID,
+  "rg-threads",
+])
 export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
 
 export function requiredTargetsForFamily(family: CanonicalFamily): readonly WasiTargetName[] {
@@ -537,7 +543,20 @@ function assertArtifactRef(
   boundFilenames.add(filename)
 }
 
+export const SUPERVISED_THREAD = "supervised-thread"
+
+export function assertPreparedProfile(
+  id: string,
+  prepared: { readonly profile?: unknown; readonly fork?: unknown },
+): void {
+  if (id !== GIT_PROGRAM_ID) return
+  if (prepared.profile !== SUPERVISED_THREAD || prepared.fork !== CONTINUATION_FORK) {
+    throw new Error("Git requires a supervised-thread receipt with continuation fork")
+  }
+}
+
 function assertProgramRoleContract(program: ReleaseProgram, label: string): void {
+  assertPreparedProfile(program.id, program.prepared)
   const expectedTarget = THREADED_PROGRAM_IDS.has(program.id)
     ? WASI_TARGETS.wasip1Threads
     : WASI_TARGETS.wasip1

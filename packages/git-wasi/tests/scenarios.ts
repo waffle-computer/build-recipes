@@ -1,6 +1,7 @@
 // Frozen S3 local Git scenario list (Wafflify-v6-regrounded.md §6 S3):
 // 46 unchanged local scenarios + 4 replaced scenarios with controlled Wasm/native twins = 50,
 // plus the 4 added S3 scenarios.
+import type { EntryMaskValue } from "./threaded-inputs.ts"
 import { FixtureName, type FixtureId } from "./fixtures.ts"
 
 export interface NativePathField {
@@ -22,6 +23,11 @@ export type ScenarioStep =
       readonly kind: "git"
       readonly args: readonly string[]
       readonly cwd?: string
+      readonly mask?: EntryMaskValue
+      readonly env?: Readonly<Record<string, string>>
+      readonly checkFiles?: Readonly<Record<string, string>>
+      readonly requireThreads?: boolean
+      readonly transport?: "index-pack" | "unpack-objects"
       readonly clearEnv?: readonly string[]
       readonly pty?: boolean
       readonly markerFile?: string

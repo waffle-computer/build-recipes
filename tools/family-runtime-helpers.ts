@@ -1,3 +1,4 @@
+import { createRuntime } from "@waffle-os/runtime"
 import assert from "node:assert/strict"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { resolve, sep } from "node:path"
@@ -64,5 +65,17 @@ export function loadStagedProgramPackage(options: {
         prepared: validated.receipt,
       }
     }),
+  })
+}
+
+export function programThreadRuntime() {
+  return createRuntime({
+    workers: {
+      fs: runtimeWorkerUrl(RUNTIME_WORKER.FS),
+      preview1: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      notification: runtimeWorkerUrl(RUNTIME_WORKER.NOTIFICATION),
+    },
+    filesystem: { storage: "memory" },
+    observeOperations: true,
   })
 }

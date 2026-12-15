@@ -30,6 +30,8 @@ export interface BrowserProgramDescriptor {
   readonly prepared: PreparedReceipt
 }
 
+type BrowserHelper = Omit<BrowserProgramDescriptor, "prepared">
+
 export interface BrowserBorrowedStdlibMember {
   readonly path: string
   readonly contentBase64: string
@@ -44,6 +46,7 @@ export interface BrowserPythonStdlibDescriptor {
 export interface BrowserFamilyDescriptor {
   readonly family: CanonicalFamily
   readonly programs: readonly BrowserProgramDescriptor[]
+  readonly helpers: readonly BrowserHelper[]
   readonly pythonStdlib?: BrowserPythonStdlibDescriptor
 }
 
@@ -84,7 +87,7 @@ function installAssetFetchObserver(): {
   const originalFetch = globalThis.fetch.bind(globalThis)
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const parsed = new URL(extractFetchUrlString(input), location.href)
-    if (parsed.pathname.startsWith("/dist/")) {
+    if (parsed.pathname.startsWith("/dist/") || parsed.pathname.startsWith("/evidence/")) {
       observedAssetPaths.push(parsed.pathname)
     }
     return originalFetch(input, init)
@@ -104,7 +107,7 @@ async function sha256HexBrowser(bytes: Uint8Array): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
-async function fetchVerifiedWasm(program: BrowserProgramDescriptor): Promise<Uint8Array> {
+async function fetchVerifiedWasm(program: BrowserHelper): Promise<Uint8Array> {
   const response = await fetch(program.url)
   if (!response.ok) {
     throw new Error(`Failed to fetch ${program.url}: HTTP ${response.status}`)
@@ -180,7 +183,7 @@ function buildLazyProgramPackages(
 ): LazyBuildResult {
   let pythonPayload: ReturnType<typeof createPythonPayload> | undefined
   let pythonStdlib: BrowserPythonStdlibDescriptor | undefined
-  const packages = manifest.families.map((family) => {
+  const packages: ProgramPackage[] = manifest.families.map((family) => {
     if (family.family === FAMILY.PYTHON && family.pythonStdlib) {
       pythonStdlib = family.pythonStdlib
       pythonPayload = createPythonPayload(runtime, toPythonStdlib(family.pythonStdlib.descriptor), {
@@ -194,6 +197,19 @@ function buildLazyProgramPackages(
       ),
     })
   })
+  for (const family of manifest.families) {
+    if (!family.helpers.length) continue
+    packages.push(
+      defineProgramPackage({
+        name: `${family.family}-fixtures`,
+        programs: family.helpers.map((helper) => ({
+          path: helper.path,
+          aliases: helper.aliases,
+          source: () => fetchVerifiedWasm(helper),
+        })),
+      }),
+    )
+  }
   return {
     packages,
     ...(pythonPayload ? { pythonPayload } : {}),

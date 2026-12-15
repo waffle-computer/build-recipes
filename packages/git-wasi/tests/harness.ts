@@ -17,6 +17,7 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage } from "@waffle-os/runtime/programs"
+import { threadBaseline, assertGitThreads } from "../../../tools/threads/diagnostics.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
 
@@ -161,6 +162,7 @@ function baseGitEnv(
     LC_ALL: "C",
     TERM: "dumb",
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_TEMPLATE_DIR: "",
     GIT_AUTHOR_NAME: "A U Thor",
     GIT_AUTHOR_EMAIL: "author@example.com",
     GIT_AUTHOR_DATE: "1112911993 -0700",
@@ -451,6 +453,13 @@ function makeFixturePackage(fixtures: BuiltFixtures) {
   return defineProgramPackage({
     name: "git-wasi-test-fixtures",
     programs: [
+      { path: "/bin/sh", wasm: fixtures.wasmUrls[FixtureName.SHELL] },
+      {
+        path: "/usr/bin/clean-fixture",
+        aliases: ["/usr/bin/smudge-fixture"],
+        wasm: fixtures.wasmUrls[FixtureName.CLEAN],
+      },
+      { path: "/usr/bin/mask-fixture", wasm: fixtures.wasmUrls[FixtureName.MASK] },
       { path: "/usr/bin/true", aliases: ["/bin/true"], wasm: fixtures.wasmUrls[FixtureName.TRUE] },
       { path: `/usr/bin/${FixtureName.MARKER}`, wasm: fixtures.wasmUrls[FixtureName.MARKER] },
       { path: `/usr/bin/${FixtureName.TEXTCONV}`, wasm: fixtures.wasmUrls[FixtureName.TEXTCONV] },
@@ -625,8 +634,10 @@ async function runWaffleGitStep(
   traceIndex: number,
 ): Promise<StepOutcome> {
   const tracePath = `/tmp/trace2-${traceIndex}.jsonl`
-  const captureTrace2 = mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child)
+  const captureTrace2 =
+    mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child ?? step.transport)
   const extraEnv: Record<string, string> = {
+    ...step.env,
     GIT_EXEC_PATH: "/usr/bin",
     ...(captureTrace2 ? { GIT_TRACE2_EVENT: tracePath } : {}),
     ...(step.markerFile ? { PAGER_MARKER_PATH: step.markerFile } : {}),
@@ -638,13 +649,22 @@ async function runWaffleGitStep(
   if (step.pty) {
     output = await runWafflePtyStep(runtime, step.args, cwd, env)
   } else {
-    const run = await runtime.run("/usr/bin/git", Array.from(step.args), {
+    const baseline = threadBaseline(runtime)
+    const command = step.mask ? "/usr/bin/mask-fixture" : "/usr/bin/git"
+    const args = step.mask ? [step.mask, "/usr/bin/git"].concat(step.args) : Array.from(step.args)
+    const run = await runtime.run(command, args, {
       cwd,
       env,
       deadlineMs: STEP_TIMEOUT_MS,
       stdout: { limitBytes: STDIO_LIMIT_BYTES },
       stderr: { limitBytes: STDIO_LIMIT_BYTES },
     })
+    if (step.requireThreads)
+      assertGitThreads(
+        runtime,
+        baseline,
+        step.args.join(" ") + ": " + Buffer.from(run.stderr.bytes).toString(),
+      )
     if (run.stopRequested) {
       throw new Error(`Waffle git step stopped (${run.stopRequested}): git ${step.args.join(" ")}`)
     }
@@ -665,6 +685,13 @@ async function runWaffleGitStep(
     }
   }
 
+  for (const [path, text] of Object.entries(step.checkFiles ?? {})) {
+    assert.deepEqual(
+      await readOptionalWaffleBytes(runtime, `/repo/${path}`),
+      Buffer.from(text),
+      path,
+    )
+  }
   const traceBytes = captureTrace2 ? await readOptionalWaffleBytes(runtime, tracePath) : undefined
   const trace2Launches = traceBytes ? parseTrace2Launches(traceBytes.toString("utf8")) : []
   const markerBytes = step.markerFile
@@ -717,7 +744,7 @@ async function runWaffleScenario(
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
 ): Promise<StepOutcome[]> {
-  const runtime = createRuntime()
+  const runtime = createRuntime({ observeOperations: true })
   try {
     await runtime.programs.onDemand(gitWasi, makeFixturePackage(fixtures))
     await runtime.filesystem.mkdirp("/repo")
@@ -1008,9 +1035,11 @@ function runNativeGitStep(
   stepLabel: string,
 ): StepOutcome {
   const tracePath = join(root, "tmp", `trace2-${traceIndex}.jsonl`)
-  const captureTrace2 = mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child)
+  const captureTrace2 =
+    mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child ?? step.transport)
   const markerPath = step.markerFile ? root + step.markerFile : undefined
   const extraEnv: Record<string, string> = {
+    ...step.env,
     PATH: `${fixtures.nativeBinDir}:${dirname(nativeGitBinary)}:/usr/bin:/bin`,
     GIT_EXEC_PATH: dirname(nativeGitBinary),
     ...(captureTrace2 ? { GIT_TRACE2_EVENT: tracePath } : {}),
@@ -1024,7 +1053,9 @@ function runNativeGitStep(
   if (step.pty) {
     output = runNativePtyStep(argv, cwd, env)
   } else {
-    const run = spawnSync(nativeGitBinary, argv, {
+    const command = step.mask ? fixtures.nativePaths[FixtureName.MASK] : nativeGitBinary
+    const args = step.mask ? [step.mask, nativeGitBinary].concat(argv) : argv
+    const run = spawnSync(command, args, {
       cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -1039,6 +1070,9 @@ function runNativeGitStep(
     }
   }
 
+  for (const [path, text] of Object.entries(step.checkFiles ?? {})) {
+    assert.deepEqual(readFileSync(join(root, "repo", path)), Buffer.from(text), path)
+  }
   const mappedStdout = applyNativePathFields(
     "stdout",
     output.stdout,
@@ -1220,6 +1254,20 @@ function assertStepExpectations(label: string, spec: GitStep, waffleOutcome: Ste
   }
 }
 
+function assertTransportChildren(
+  label: string,
+  launches: readonly Trace2ChildLaunch[],
+  receiver: string,
+): void {
+  for (const command of ["upload-pack", "pack-objects", receiver]) {
+    const found = launches.find((child) => child.argv.some((arg) => arg.includes(command)))
+    assert.ok(
+      found && found.childExitCode === 0,
+      `${label}: missing ${command} in ${JSON.stringify(launches)}`,
+    )
+  }
+}
+
 function assertStepOutcome(
   label: string,
   spec: GitStep,
@@ -1281,6 +1329,11 @@ function assertStepOutcome(
     )
   }
 
+  if (spec.transport) {
+    for (const outcome of [nativeOutcome, waffleOutcome]) {
+      assertTransportChildren(label, outcome.trace2Launches, spec.transport)
+    }
+  }
   if (spec.requireTrace2Child) {
     assertRequiredTrace2Child(
       label,

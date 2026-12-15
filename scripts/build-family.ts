@@ -38,6 +38,7 @@ import {
 } from "../tools/family-bundle.ts"
 import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
+  browserHelpers,
   deriveUpstreamsFromSourceLock,
   FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
@@ -540,7 +541,7 @@ function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProducerSpec
       rawRoutes: [
         {
           routeId: "git-wasi-upstream-c",
-          wasmPath: resolve(REPO_ROOT, ".build/git-wasi/wasm32-wasip1/release/git.wasm"),
+          wasmPath: resolve(REPO_ROOT, ".build/git-wasi/wasm32-wasip1-threads/release/git.wasm"),
         },
       ],
     },
@@ -1273,6 +1274,27 @@ function emitPairEvidenceIfApplicable(family: OnboardedFamily, evidenceDir: stri
   }
 }
 
+async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateResult[]) {
+  const evidence = new Map<string, Buffer>()
+  const fixtures =
+    spec.family === FAMILY.GIT_WASI
+      ? (await import("../packages/git-wasi/tests/fixtures.ts")).buildTestFixtures()
+      : undefined
+  try {
+    for (const step of spec.verifySteps) {
+      const env = fixtures ? { ...step.env, GIT_WASI_FIXTURES: fixtures.root } : step.env
+      runGate({ ...step, env }, gates)
+    }
+    if (!fixtures) return evidence
+    for (const helper of browserHelpers(spec.family)) {
+      evidence.set(helper.evidence, readFileSync(fixtures.wasmUrls[helper.id]))
+    }
+    return evidence
+  } finally {
+    fixtures?.cleanup()
+  }
+}
+
 async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2))
   const spec = buildFamilySpecs()[args.family]
@@ -1327,7 +1349,7 @@ async function main(): Promise<void> {
     ensureCargoOfflineMetadataReady(args.family)
     for (const step of spec.buildSteps) runGate(step, gates)
   }
-  for (const step of spec.verifySteps) runGate(step, gates)
+  const helperEvidence = await verifyFamily(spec, gates)
 
   verifyLinkedInventoryArtifacts(
     spec.rawRoutes.map((route) => ({ routeId: route.routeId, wasmPath: route.wasmPath })),
@@ -1349,6 +1371,7 @@ async function main(): Promise<void> {
     const evidenceDir = join(stagingDir, "evidence")
     mkdirSync(publicDir, { recursive: true })
     mkdirSync(evidenceDir, { recursive: true })
+    for (const [path, bytes] of helperEvidence) writeFileSync(join(stagingDir, path), bytes)
 
     const { publicFiles, spdx } = copyPublicAndBuildSpdx(
       args.family,

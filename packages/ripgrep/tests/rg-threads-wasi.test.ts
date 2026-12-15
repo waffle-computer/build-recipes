@@ -2,13 +2,12 @@ import assert from "node:assert/strict"
 import { dirname, resolve } from "node:path"
 import { test } from "bun:test"
 import { installPrograms } from "@waffle-os/runtime/programs"
-import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
-import { nativeOracleEnvironment } from "../../../tools/native-program-oracle.ts"
 import {
-  departedThreads,
+  loadStagedProgramPackage,
   programThreadRuntime,
-  threadBaseline,
-} from "../../../tools/thread-diagnostics.ts"
+} from "../../../tools/family-runtime-helpers.ts"
+import { nativeOracleEnvironment } from "../../../tools/native-program-oracle.ts"
+import { departedThreads, threadBaseline } from "../../../tools/threads/diagnostics.ts"
 import { packageRoot } from "../scripts/build-config.ts"
 import {
   rgThreadRecording,

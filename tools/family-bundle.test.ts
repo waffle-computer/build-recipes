@@ -24,12 +24,17 @@ import {
   type FamilyBundlePublicFile,
 } from "./family-bundle.ts"
 import {
+  browserHelpers,
+  FAMILY_LICENSE_METADATA,
+  requiredColdEvidencePathsForFamily,
   deriveUpstreamsFromSourceLock,
   QUALIFICATION_MODE,
   readFamilyInventory,
   requiredGatesForFamily,
   type OnboardedFamily,
 } from "./family-spec.ts"
+import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
+import { computeFamilyInputDigest } from "./program-staged-cache-key.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { wasiLibcNotices } from "./program-notices.ts"
@@ -138,7 +143,7 @@ async function resolvePinnedOptimizer(
 
 async function createValidBundle(
   root: string,
-  family: Extract<OnboardedFamily, "grep" | "diffutils">,
+  family: Extract<OnboardedFamily, "grep" | "diffutils" | "git-wasi">,
 ): Promise<{
   readonly bundleDir: string
   readonly manifest: FamilyBundleManifest
@@ -162,6 +167,15 @@ async function createValidBundle(
   const inventory = readFamilyInventory(REPO_ROOT, family)
   try {
     for (const program of inventory.programs) {
+      if (family === "git-wasi") {
+        stageThreadedForkFixture(
+          rawWasmPath,
+          join(publicDir, "git.wasm"),
+          nativePrep,
+          optimizerExecutable,
+        )
+        continue
+      }
       sdk.tooling.stageProgram(
         rawWasmPath,
         join(publicDir, `${program.id}.wasm`),
@@ -175,20 +189,11 @@ async function createValidBundle(
   }
 
   writeFileSync(join(publicDir, `${family}-NOTICES.txt`), `${wasiLibcNotices()}\n`)
-  const licenseFiles =
-    family === "grep"
-      ? [
-          { name: "grep-license-LICENSE.txt", text: "MIT License\n" },
-          { name: "grep-license-LICENSE.freebsd-grep.txt", text: "BSD-2-Clause\n" },
-          { name: "grep-license-wasi-libc-fts-musl-fts-COPYING.txt", text: "BSD-3-Clause\n" },
-        ]
-      : [
-          { name: "diffutils-license-LICENSE.txt", text: "MIT License\n" },
-          { name: "diffutils-license-LICENSE.gnu.txt", text: "GPL-3.0-or-later\n" },
-        ]
-  for (const lic of licenseFiles) {
-    writeFileSync(join(publicDir, lic.name), lic.text)
-  }
+  const meta = FAMILY_LICENSE_METADATA[family]
+  const licenseFiles = meta.packageLicenseFiles
+    .concat(meta.extraLicenseFiles)
+    .map((file) => ({ name: file.publicFilename }))
+  for (const lic of licenseFiles) writeFileSync(join(publicDir, lic.name), "fixture license\n")
 
   const programFiles = inventory.programs.flatMap((program) => [
     `${program.id}.wasm`,
@@ -227,11 +232,8 @@ async function createValidBundle(
     family,
     packageName: family,
     packageVersion: "0.0.0",
-    declaredSpdx: family === "grep" ? "MIT AND BSD-2-Clause" : "MIT AND GPL-3.0-or-later",
-    packageLicensePaths:
-      family === "grep"
-        ? ["grep-license-LICENSE.txt", "grep-license-LICENSE.freebsd-grep.txt"]
-        : ["diffutils-license-LICENSE.txt", "diffutils-license-LICENSE.gnu.txt"],
+    declaredSpdx: meta.declaredSpdx,
+    packageLicensePaths: meta.packageLicenseFiles.map((entry) => entry.publicFilename),
     admittedRoot: publicDir,
     artifacts: publicFiles.map((file) => ({
       path: file.filename,
@@ -289,7 +291,65 @@ function writeManifest(bundleDir: string, manifest: unknown): void {
   )
 }
 
+function checkBrowserEvidence(bundleDir: string, base: FamilyBundleManifest, cold: boolean): void {
+  const family = "git-wasi"
+  const mode = cold ? QUALIFICATION_MODE.FULL : QUALIFICATION_MODE.STAGED_CACHE_RESTORE
+  const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  }).trim()
+  const paths = browserHelpers(family)
+    .map((helper) => helper.evidence)
+    .concat(
+      requiredColdEvidencePathsForFamily(family),
+      `sources/git-wasi-source-${"a".repeat(64)}.tar.gz`,
+    )
+  mkdirSync(join(bundleDir, "sources"), { recursive: true })
+  const evidenceFiles = paths.map((path) => {
+    const file = join(bundleDir, path)
+    if (!existsSync(file)) writeFileSync(file, minimalWasiGuest())
+    const bytes = readFileSync(file)
+    return { path, bytes: bytes.length, sha256: sha256Hex(bytes) }
+  })
+  const manifest = {
+    ...base,
+    qualificationMode: mode,
+    sourceCommit,
+    inputDigest: computeFamilyInputDigest(REPO_ROOT, family, sourceCommit),
+    gates: requiredGatesForFamily(family, mode).map((name) => ({ name, passed: true })),
+    evidenceFiles,
+  }
+  const verify = () => verifyFamilyBundleDirectory(bundleDir, family, { requireColdBuild: cold })
+  writeManifest(bundleDir, manifest)
+  expect(verify).not.toThrow()
+  writeManifest(bundleDir, { ...manifest, evidenceFiles: undefined })
+  expect(verify).toThrow(/evidenceFiles/)
+  const helper = evidenceFiles[0]!
+  writeManifest(bundleDir, { ...manifest, evidenceFiles: evidenceFiles.concat(helper) })
+  expect(verify).toThrow(/Duplicate/)
+  writeManifest(bundleDir, manifest)
+  const path = join(bundleDir, helper.path)
+  const bytes = readFileSync(path)
+  writeFileSync(path, "changed")
+  expect(verify).toThrow(/size mismatch/)
+  writeFileSync(path, Buffer.alloc(bytes.length))
+  expect(verify).toThrow(/sha256 mismatch/)
+  rmSync(path)
+  writeManifest(bundleDir, { ...manifest, evidenceFiles: evidenceFiles.slice(1) })
+  expect(verify).toThrow(/Missing required browser helper/)
+}
+
 describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
+  test("requires all hash-bound Git browser helpers in cold and restored bundles", async () => {
+    const root = mkdtempSync(join(tmpdir(), "git-bundle-"))
+    try {
+      const { bundleDir, manifest } = await createValidBundle(root, "git-wasi")
+      checkBrowserEvidence(bundleDir, manifest, true)
+      checkBrowserEvidence(bundleDir, manifest, false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }, 60000)
   test("verifies valid bundles and rejects payload, metadata, SPDX, gate, and cross-program reference drift", async () => {
     const root = mkdtempSync(join(tmpdir(), "waffle-family-bundle-test-"))
     try {

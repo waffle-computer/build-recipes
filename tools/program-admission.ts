@@ -16,6 +16,8 @@ import {
   type PythonStdlibDescriptor,
 } from "./python-descriptor.ts"
 import {
+  GIT_PROGRAM_ID,
+  assertPreparedProfile,
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAMS,
   FAMILY,
@@ -389,7 +391,8 @@ function admitSingleWasmProgram(
     stripWasmNames(rawBytes) === rawBytes,
     `Program still contains a name section: ${wasmPath}`,
   )
-  assertNoRetiredRuntimeFsImports(wasmPath, new WebAssembly.Module(new Uint8Array(rawBytes)))
+  const module = new WebAssembly.Module(new Uint8Array(rawBytes))
+  assertNoRetiredRuntimeFsImports(wasmPath, module)
   const derivationPath = wasmPath.replace(/\.wasm$/, "-program.json")
   assert.ok(
     files.includes(derivationPath),
@@ -418,6 +421,24 @@ function admitSingleWasmProgram(
   }
 
   const validated = validatePreparedProgram(derivationRaw, rawBytes, producerBytes, symbolBytes)
+  assertPreparedProfile(programId, validated.receipt)
+  if (programId === GIT_PROGRAM_ID) {
+    const functions = new Set(
+      WebAssembly.Module.exports(module)
+        .filter((entry) => entry.kind === "function")
+        .map((entry) => entry.name),
+    )
+    for (const name of ["wasi_thread_start", "__wafflify_rewind", "__wafflify_rewind_thread"]) {
+      assert.ok(functions.has(name), `Git missing threaded continuation export ${name}`)
+    }
+    assert.ok(
+      WebAssembly.Module.imports(module).some(
+        (entry) =>
+          entry.module === "wasi" && entry.name === "thread-spawn" && entry.kind === "function",
+      ),
+      "Git missing wasi.thread-spawn",
+    )
+  }
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
   if (symbolsPath && symbolBytes) {
     const symbolCompanions = admitProgramCompanions(root, symbolsPath, symbolBytes, false)

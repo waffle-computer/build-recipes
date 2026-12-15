@@ -2,7 +2,7 @@
   "name": "@waffle-os/git-wasi",
   "version": "0.0.0",
   "private": true,
-  "description": "Unmodified upstream Git 2.56.0 (NO_PTHREADS) built against Waffle's WASI fork-to-exec profile.",
+  "description": "Unmodified threaded Git 2.56.0 with Waffle continuation fork.",
   "license": "GPL-2.0-only",
   "repository": {
     "type": "git",

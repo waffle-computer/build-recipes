@@ -14,6 +14,7 @@ import {
   type ProgramPreparation,
   type WafflifyProcessOperation,
 } from "@waffle-os/runtime/tooling"
+import { stageThreadedForkFixture } from "../tools/threads/threaded-fork-fixture.ts"
 import { acceptanceCasesForFamilies } from "../tools/family-acceptance.ts"
 import {
   FAMILY_BUNDLE_SCHEMA,
@@ -23,6 +24,7 @@ import {
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
 import {
+  browserHelpers,
   deriveUpstreamsFromSourceLock,
   FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
@@ -225,6 +227,7 @@ function populateFamilyPrograms(params: {
   readonly family: CanonicalFamily
   readonly publicDir: string
   readonly inventory: ReturnType<typeof readFamilyInventory>
+  readonly gitTemplate: StagedTemplate
   readonly plainTemplate: StagedTemplate
   readonly symbolsTemplate: StagedTemplate
   readonly pythonAssets: ReturnType<typeof createSyntheticPythonAssets>
@@ -266,7 +269,8 @@ function populateFamilyPrograms(params: {
   }
   for (const prog of params.inventory.programs) {
     const hasSymbols = Boolean(prog.symbols)
-    const tpl = hasSymbols ? params.symbolsTemplate : params.plainTemplate
+    const ordinary = hasSymbols ? params.symbolsTemplate : params.plainTemplate
+    const tpl = prog.id === "git" ? params.gitTemplate : ordinary
     publicList.push(...copyTemplateProgramFiles(params.publicDir, prog.id, tpl, hasSymbols))
     programRecords.push({
       id: prog.id,
@@ -290,6 +294,11 @@ function writeExtraEvidenceForFamily(
   evidenceDir: string,
 ): FamilyBundleEvidenceFile[] {
   const results: FamilyBundleEvidenceFile[] = []
+  for (const { evidence } of browserHelpers(family)) {
+    const payload = minimalGuest()
+    writeFileSync(join(evidenceDir, "..", evidence), payload)
+    results.push({ path: evidence, bytes: payload.byteLength, sha256: sha256Hex(payload) })
+  }
   for (const rel of FAMILY_EXTRA_EVIDENCE_FILES[family]) {
     const filename = rel.split("/").pop()!
     const payload = Buffer.from(`${JSON.stringify({ family, evidence: filename })}\n`)
@@ -515,7 +524,9 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     writeFileSync(rawWasmPath, rawBytes)
     writeFileSync(rawNamedWasmPath, rawNamedBytes)
 
-    // Stage two reusable minimal templates (plain + with symbols for echo) using real pinned wafflify!
+    const gitTplDir = join(scratch, "tpl-git")
+    const gitRaw = join(scratch, "git-raw.wasm")
+    mkdirSync(gitTplDir)
     const plainTplDir = join(scratch, "tpl-plain")
     const symTplDir = join(scratch, "tpl-sym")
     mkdirSync(plainTplDir, { recursive: true })
@@ -527,6 +538,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     mkdirSync(browsersDir, { recursive: true })
 
     await withPinnedWafflifyPreparation((prepare) => {
+      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare)
       stageProgram(rawWasmPath, join(plainTplDir, "awk.wasm"), {}, undefined, {
         prepare,
         emitReferences: false,
@@ -541,6 +553,19 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       pythonAssets = createSyntheticPythonAssets(pyPublicDir, rawWasmPath, rawBytes, prepare)
     })
 
+    const gitAdmitted = admitProgramArtifacts(gitTplDir, {
+      family: FAMILY.GIT_WASI,
+      files: ["git.wasm", "git-program.json"],
+      requireCompanions: true,
+    })
+    const gitTemplate: StagedTemplate = {
+      rawBytes: readFileSync(gitRaw),
+      wasm: readFileSync(join(gitTplDir, "git.wasm")),
+      gzip: readFileSync(join(gitTplDir, "git.wasm.gz")),
+      brotli: readFileSync(join(gitTplDir, "git.wasm.br")),
+      derivation: readFileSync(join(gitTplDir, "git-program.json")),
+      prepared: gitAdmitted.programs[0]!.prepared,
+    }
     const plainAdmitted = admitProgramArtifacts(plainTplDir, {
       family: FAMILY.AWK,
       files: ["awk.wasm", "awk-program.json"],
@@ -593,6 +618,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
         family,
         publicDir,
         inventory,
+        gitTemplate,
         plainTemplate,
         symbolsTemplate,
         pythonAssets: pythonAssets!,
@@ -818,7 +844,9 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
             })),
             completedCases: allExpectedCases,
             fetchedPrograms: ["awk"],
-            observedAssetFetches: ["/dist/awk/awk.wasm"],
+            observedAssetFetches: ["/dist/awk/awk.wasm"].concat(
+              browserHelpers(FAMILY.GIT_WASI).map((helper) => `/${helper.evidence}`),
+            ),
             workers: [],
             consumerQualification: {
               raw: {

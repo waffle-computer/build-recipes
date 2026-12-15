@@ -6,12 +6,18 @@ import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import {
   buildWasiGit,
   gitReleaseDir,
+  gitWasiRecipe,
   gitSourceIdentity,
   gitStartupRouteId,
   gitWasiPackageRoot,
   sha256Hex,
 } from "../scripts/build-git-wasi.ts"
-import { verifyWasiGuest } from "@waffle-os/runtime/tooling"
+import {
+  validatePreparedProgram,
+  wasiBuildConfiguration,
+  WASI_THREADS_TARGET,
+  wasiTarget,
+} from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import {
   createReceiptedWasiRecipe,
@@ -43,6 +49,7 @@ test("git-wasi pins unmodified Git 2.56.0 and zlib 1.4 with verified licenses", 
   assert.match(lock.spdxClosure, /Zlib/)
   const manifest = JSON.parse(readPkg("package-artifacts.json")) as {
     readonly programs: readonly {
+      readonly target: string
       readonly id: string
       readonly path: string
       readonly aliases: readonly string[]
@@ -50,12 +57,20 @@ test("git-wasi pins unmodified Git 2.56.0 and zlib 1.4 with verified licenses", 
   }
   assert.equal(manifest.programs.length, 1)
   assert.equal(manifest.programs[0]?.id, "git")
+  assert.equal(manifest.programs[0]?.target, WASI_THREADS_TARGET)
   assert.equal(manifest.programs[0]?.path, "/usr/bin/git")
   assert.deepEqual(manifest.programs[0]?.aliases, ["/bin/git"])
 })
 
 test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zero compat shims", async (context) => {
-  const fixture = createReceiptedWasiRecipe()
+  const fixture = createReceiptedWasiRecipe({
+    target: WASI_THREADS_TARGET,
+    forkProfile: "continuation",
+  })
+  await assert.rejects(
+    buildWasiGit({ recipe: { ...gitWasiRecipe, target: wasiTarget } }),
+    /threads target/,
+  )
   context.after(fixture.cleanup)
   const gitSrc = resolve(fixture.root, "git-src")
   const zlibSrc = resolve(fixture.root, "zlib-src")
@@ -108,13 +123,27 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")))
   assert.equal(calls[3]?.command, "make")
   assert.match(capturedConfigMak, /\s-Oz\b/)
-  assert.ok(capturedConfigMak.includes("-D_WAFFLE_FORK_PROFILE"), capturedConfigMak)
+  assert.ok(capturedConfigMak.includes("-D_WAFFLE_CONTINUATION_FORK"), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(expectedSjljCompileFlags.join(" ")), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(expectedCLinkFlags.join(" ")), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(fixture.config.processObject), capturedConfigMak)
-  assert.ok(capturedConfigMak.includes(fixture.config.processObject), capturedConfigMak)
+  for (const flags of [cflags, capturedConfigMak]) {
+    assert.ok(flags.includes(`--target=${WASI_THREADS_TARGET}`))
+    assert.ok(flags.includes(`--sysroot=${fixture.config.sysroot}`))
+    assert.match(flags, /-pthread/)
+    assert.doesNotMatch(
+      flags,
+      /NO_PTHREADS|pthread_exit|-include|allow-undefined|waffle-(fork|locks|sockets)\.o/,
+    )
+  }
+  assert.match(capturedConfigMak, /stack-size=1048576/)
+  assert.match(
+    capturedConfigMak,
+    /--import-memory,--shared-memory,--export-memory,--max-memory=268435456/,
+  )
+  assert.match(capturedConfigMak, /PTHREAD_CFLAGS = -pthread/)
+  assert.match(capturedConfigMak, /PTHREAD_LIBS = -lpthread/)
   assert.ok(capturedConfigMak.includes(fixture.config.forkObject), capturedConfigMak)
-  assert.ok(capturedConfigMak.includes("NO_PTHREADS = YesPlease"), capturedConfigMak)
   assert.ok(capturedConfigMak.includes("HAVE_DEV_TTY = YesPlease"), capturedConfigMak)
   assert.doesNotMatch(capturedConfigMak, /NO_ST_BLOCKS_IN_STRUCT_STAT|waffle-git-compat|stubs/)
   assert.deepEqual(verified, [{ wasmPath: built.guest, sdk: fixture.sdk }])
@@ -144,14 +173,61 @@ test(
     assert.match(notices, /wasi-libc/)
     const releaseWasm = resolve(gitReleaseDir, "git.wasm")
     verifyLinkedInventoryArtifacts([{ routeId: gitStartupRouteId, wasmPath: releaseWasm }])
-    verifyWasiGuest(releaseWasm, { profile: "shared", forkProfile: "required" })
+    assert.equal(sha256Hex(readFileSync(releaseWasm)), raw.sha256)
+    const config = wasiBuildConfiguration(gitWasiRecipe, {
+      profile: true,
+      forkProfile: "continuation",
+    })
+    assert.equal(receipt.libcRecipeIdentity, config.identity)
+    assert.equal(
+      receipt.libcSha256,
+      sha256Hex(readFileSync(resolve(config.sysroot, "lib", WASI_THREADS_TARGET, "libc.a"))),
+    )
+    assert.equal(receipt.processObjectSha256, sha256Hex(readFileSync(config.processObject)))
+    assert.equal(receipt.forkObjectSha256, sha256Hex(readFileSync(config.forkObject)))
+    assert.deepEqual(JSON.parse(readPkg("dist/git.source.json")), lock)
+    const prepared = validatePreparedProgram(derivation, bytes).receipt
+    assert.equal(prepared.profile, "supervised-thread")
+    assert.equal(prepared.fork, "continuation")
+    const exports = WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(
+      (entry) => entry.name,
+    )
+    for (const name of [
+      "_start",
+      "__wasi_thread_spawn",
+      "wasi_thread_start",
+      "__wafflify_rewind",
+      "__wafflify_rewind_thread",
+      "__wafflify_state",
+      "__wafflify_arena",
+      "__wafflify_abi",
+    ]) {
+      assert.ok(exports.includes(name), name)
+    }
     const imports = WebAssembly.Module.imports(new WebAssembly.Module(bytes))
     const procImports = imports
       .filter((entry) => entry.module === "runtime_proc")
       .map((entry) => entry.name)
-    for (const required of ["fork_begin", "fork_exit", "fork_restore", "exec", "waitid"]) {
+    for (const required of [
+      "fork_reserve",
+      "fork_resume",
+      "__waffle_fatal",
+      "__waffle_wait32",
+      "__waffle_wait64",
+      "exec",
+      "waitid",
+    ]) {
       assert.ok(procImports.includes(required), `git.wasm missing runtime_proc.${required}`)
     }
+    assert.ok(
+      !imports.some(
+        (entry) =>
+          entry.module === "runtime_net" || entry.module === "wafflify" || entry.name === "flock",
+      ),
+    )
+    assert.ok(
+      !procImports.some((name) => ["fork_begin", "fork_exit", "fork_restore"].includes(name)),
+    )
     assert.ok(!procImports.includes("cwd"), "git.wasm still imports retired runtime_proc.cwd")
     assert.ok(!procImports.includes("wait"), "git.wasm still imports retired runtime_proc.wait")
     assert.ok(

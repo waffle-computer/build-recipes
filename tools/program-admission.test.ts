@@ -425,6 +425,20 @@ describe("raw-object program admission", () => {
       expect(admitted.programs[0]!.companions.length).toBe(2)
       expect(admitted.wasiLibcNotices).toEqual(["dist/THIRD_PARTY_NOTICES.txt"])
 
+      const gitDir = join(scratch, "ordinary-git")
+      mkdirSync(gitDir)
+      sdk.tooling.stageProgram(rawPath, join(gitDir, "git.wasm"), {}, undefined, {
+        optimizerExecutable,
+        prepare: nativePrep,
+        emitReferences: false,
+      })
+      expect(() =>
+        admitProgramArtifacts(gitDir, {
+          family: "git-wasi",
+          files: ["git.wasm", "git-program.json"],
+          requireCompanions: true,
+        }),
+      ).toThrow(/supervised-thread/)
       // Rejects package.json, ./package.json, TypeScript scripts, and zero-program inventories.
       writeFileSync(join(pkgDir, "package.json"), '{"name":"bad"}\n')
       writeFileSync(join(distDir, "wrapper.ts"), "export const x = 1\n")

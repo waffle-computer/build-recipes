@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { FixtureName } from "./threads/git-fixtures.ts"
 import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
 
@@ -301,6 +302,29 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, reado
   ripgrep: [],
   sed: [],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
+}
+
+const GIT_BROWSER_HELPERS = [
+  { id: FixtureName.CLEAN, path: "/usr/bin/clean-fixture", aliases: ["/usr/bin/smudge-fixture"] },
+  { id: FixtureName.MASK, path: "/usr/bin/mask-fixture", aliases: [] },
+  { id: FixtureName.SHELL, path: "/bin/sh", aliases: [] },
+  { id: FixtureName.HOOK, path: "/hooks/pre-commit", aliases: [] },
+].map((helper) => ({ ...helper, evidence: `evidence/${helper.id}.wasm` }))
+
+export function browserHelpers(family: CanonicalFamily) {
+  return family === FAMILY.GIT_WASI ? GIT_BROWSER_HELPERS : []
+}
+
+export function assertBrowserHelperFetches(
+  families: readonly CanonicalFamily[],
+  fetches: unknown,
+): void {
+  for (const { evidence } of families.flatMap(browserHelpers)) {
+    assert.ok(
+      Array.isArray(fetches) && fetches.includes(`/${evidence}`),
+      `Missing browser fetch for ${evidence}`,
+    )
+  }
 }
 
 export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<

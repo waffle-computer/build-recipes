@@ -244,7 +244,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   },
   "git-wasi": {
     family: "git-wasi",
-    targets: [wasiTarget],
+    targets: [WASI_THREADS_TARGET],
     needsCargo: false,
     needsNativeCc: true,
     needsBison: false,
@@ -255,6 +255,8 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
       "packages/git-wasi",
+      "tools/threads/git-fixtures.ts",
+      "tools/threads/diagnostics.ts",
     ]),
   },
   grep: {

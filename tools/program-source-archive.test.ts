@@ -24,6 +24,7 @@ import {
   buildCorrespondingSourceArchive,
   prepareExtractedOfflineBuild,
   requiredTargetsForFamily,
+  verifyArchiveAgainstReceipt,
   verifyReconstructedPathSet,
 } from "./program-source-archive.ts"
 import {
@@ -213,6 +214,7 @@ describe("corresponding source archives and offline replay", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-source-archive-test-"))
     try {
       expect(requiredTargetsForFamily("ripgrep")).toEqual([wasiTarget, WASI_THREADS_TARGET])
+      expect(requiredTargetsForFamily("git-wasi")).toEqual([WASI_THREADS_TARGET])
       expect(requiredTargetsForFamily("awk")).toEqual([wasiTarget])
 
       const libcPin = sdk.tooling.readWasiLibcPin(sdk.tooling.runtimeBuildInputs().root)
@@ -442,6 +444,13 @@ describe("corresponding source archives and offline replay", () => {
       expect(builtV1.receipt.spdxSha256).not.toBe(builtV2.receipt.spdxSha256)
       expect(builtV1.receipt.archiveSha256).not.toBe(builtV2.receipt.archiveSha256)
 
+      expect(() =>
+        verifyArchiveAgainstReceipt(
+          builtV1.archiveBytes,
+          { ...builtV1.receipt, targets: [wasiTarget] },
+          lock,
+        ),
+      ).toThrow(/canonical required targets/)
       // Rejects unpinned libc source, missing threads sysroot, and swapped pinned sysroots.
       expect(() =>
         prepareExtractedOfflineBuild({

@@ -26,7 +26,11 @@ import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { acceptanceCasesForFamilies } from "../tools/family-acceptance.ts"
 import { verifyFamilyBundleDirectory, type VerifiedFamilyBundle } from "../tools/family-bundle.ts"
-import { admittedLicenseFilenamesForFamily, QUALIFICATION_MODE } from "../tools/family-spec.ts"
+import {
+  assertBrowserHelperFetches,
+  admittedLicenseFilenamesForFamily,
+  QUALIFICATION_MODE,
+} from "../tools/family-spec.ts"
 import {
   assertLowerHex40,
   assertLowerHex64,
@@ -269,9 +273,9 @@ function verifyBrowserReceiptForEngine(
   assert.equal(raw.engine, engine, `browser(${engine}) engine mismatch`)
   const version = assertNonEmptyString(raw.version, `browser(${engine}).version`)
   assert.equal(raw.sdkLockSha256, sdkLockSha256, `browser(${engine}) sdkLockSha256 mismatch`)
-  const expectedCases = acceptanceCasesForFamilies(
-    bundles.map((bundle) => bundle.manifest.family),
-  ).map((entry) => entry.name)
+  const families = bundles.map((bundle) => bundle.manifest.family)
+  assertBrowserHelperFetches(families, raw.observedAssetFetches)
+  const expectedCases = acceptanceCasesForFamilies(families).map((entry) => entry.name)
   assert.ok(
     Array.isArray(raw.completedCases),
     `browser(${engine}) must record completedCases array`,

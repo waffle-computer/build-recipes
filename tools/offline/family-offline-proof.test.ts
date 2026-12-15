@@ -426,6 +426,16 @@ async function runExactParityAndDriftChecks(): Promise<void> {
 }
 
 describe("verifyFamilyOfflineProof", () => {
+  test("only resolves Git through the threaded raw link", () => {
+    const routes = rawRoutesForFamily(FAMILY.GIT_WASI)
+    expect(
+      resolveRawWasmPathForProgram(FAMILY.GIT_WASI, "git", "wasm32-wasip1-threads", routes),
+    ).toEndWith("/wasm32-wasip1-threads/release/git.wasm")
+    expect(() =>
+      resolveRawWasmPathForProgram(FAMILY.GIT_WASI, "git", "wasm32-wasip1", routes),
+    ).toThrow(/Missing linked route/)
+  })
+
   test("resolves all 44 canonical program raw routes across all 11 families", () => {
     let totalPrograms = 0
     for (const family of CANONICAL_FAMILIES) {

@@ -4,8 +4,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import {
-  VerificationMode,
-  WASI_THREADS_TARGET,
   validatePreparedProgram,
   wasiTarget,
   type TarEntry,
@@ -14,7 +12,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { readFamilyInventory, type OnboardedFamily } from "../family-spec.ts"
 import {
-  FORK_PROFILE,
+  guestVerification,
   LINKED_ARTIFACTS,
   findLinkedRoute,
   resolveCanonicalCommandForRoute,
@@ -252,25 +250,16 @@ export function resolveRawWasmPathForProgram(
 
 function verificationForProgram(
   family: OnboardedFamily,
+  program: string,
   target: WasiTarget,
 ): WasiGuestVerification {
-  const sdk = process.env.WASI_SDK_PATH
-  if (family === FAMILY.GIT_WASI) {
-    return sdk
-      ? { sdk, profile: VerificationMode.Shared, forkProfile: FORK_PROFILE.REQUIRED }
-      : { profile: VerificationMode.Shared, forkProfile: FORK_PROFILE.REQUIRED }
+  const route = findLinkedRoute(family, program, target)
+  assert.ok(route, `Missing route for ${family}/${program}`)
+  return {
+    ...guestVerification(route),
+    sdk: process.env.WASI_SDK_PATH,
+    ...(family === FAMILY.PYTHON ? { requiredImports: PYTHON_REQUIRED_IMPORTS } : {}),
   }
-  if (family === FAMILY.PYTHON) {
-    return sdk
-      ? { sdk, profile: VerificationMode.Shared, requiredImports: PYTHON_REQUIRED_IMPORTS }
-      : { profile: VerificationMode.Shared, requiredImports: PYTHON_REQUIRED_IMPORTS }
-  }
-  if (target === WASI_THREADS_TARGET) {
-    return sdk
-      ? { sdk, profile: VerificationMode.Shared, target }
-      : { profile: VerificationMode.Shared, target }
-  }
-  return sdk ? { sdk, profile: VerificationMode.Shared } : { profile: VerificationMode.Shared }
 }
 
 function expectedReplayedPathsForProgram(
@@ -330,7 +319,8 @@ function runArchivedStageProgramReplay(
     return {
       rawWasmPath,
       destWasmPath: join(replayDir, program.wasmPath),
-      verification: options.verificationOverride ?? verificationForProgram(options.family, target),
+      verification:
+        options.verificationOverride ?? verificationForProgram(options.family, program.id, target),
       ...(producerReceiptPath ? { producerReceiptPath } : {}),
       emitSymbols: program.symbolsPath !== undefined,
     }

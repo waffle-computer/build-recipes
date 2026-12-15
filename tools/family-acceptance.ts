@@ -1,4 +1,6 @@
-import type { OperationImage, Runtime } from "@waffle-os/runtime"
+import { gitThreadCases } from "./threads/git-acceptance.ts"
+import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
+import type { Runtime } from "@waffle-os/runtime"
 import type { NetworkEgress } from "@waffle-os/runtime/adapter/net"
 import {
   createSharedControlAllocator,
@@ -29,7 +31,7 @@ import {
 } from "@waffle-os/runtime/programs"
 import type { DnsWorld } from "./network-fixtures/dns-world.ts"
 import type { UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
-import { PYTHON_CONTRACT, type CanonicalFamily } from "./release-schema.ts"
+import { SUPERVISED_THREAD, PYTHON_CONTRACT, type CanonicalFamily } from "./release-schema.ts"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
@@ -505,8 +507,6 @@ async function createSession(
   }
 }
 
-const THREADED_PROGRAM_PATHS: ReadonlySet<string> = new Set(["/usr/bin/dd", "/usr/bin/rg-threads"])
-
 async function createInstalledSession(
   options: ProgramAcceptanceOptions,
 ): Promise<InstalledSession> {
@@ -543,8 +543,12 @@ async function createInstalledSession(
   const regularPackages: ProgramPackage[] = []
   const threadedPackages: ProgramPackage[] = []
   for (const pkg of packages) {
-    const regular = pkg.programs.filter((program) => !THREADED_PROGRAM_PATHS.has(program.path))
-    const threaded = pkg.programs.filter((program) => THREADED_PROGRAM_PATHS.has(program.path))
+    const regular = pkg.programs.filter(
+      (program) => program.prepared?.profile !== SUPERVISED_THREAD,
+    )
+    const threaded = pkg.programs.filter(
+      (program) => program.prepared?.profile === SUPERVISED_THREAD,
+    )
     if (regular.length > 0) regularPackages.push({ name: pkg.name, programs: regular })
     if (threaded.length > 0) {
       threadedPackages.push({ name: `${pkg.name}-threads`, programs: threaded })
@@ -819,66 +823,14 @@ async function runGitWasiAcceptance(session: FamilyAcceptanceSession): Promise<v
   assert(decoder.decode(logRes.stdout) === "initial\n", "git log did not return initial commit")
 
   const status = commandRequest(["git", "status", "--porcelain"], "/accept-git", [], [], gitEnv)
-  expectExecution(await session.exec(status), status, 0, "")
+  const result = await session.exec(status)
+  expectCommandExit(result, status.argv, 0)
+  expectBytes(result.stdout, "", "git status")
+  expectBytes(result.stderr, "", "git status stderr")
 }
 
-const OperationDiagnosticsStatus = {
-  EMPTY: "empty",
-  RECORDING: "recording",
-} as const
-
-const MAIN_THREAD_ID = 1
 const EXPECTED_DD_SIBLING_THREADS = 2
 const EXPECTED_RG_SIBLING_THREADS = 2
-
-function readOperationImages(runtime: Runtime): {
-  readonly owned: readonly OperationImage[]
-  readonly departed: readonly OperationImage[]
-} {
-  const snapshot = runtime.operationDiagnostics()
-  if (snapshot.status === OperationDiagnosticsStatus.EMPTY) {
-    return { owned: [], departed: [] }
-  }
-  assert(
-    snapshot.status === OperationDiagnosticsStatus.RECORDING,
-    `Operation diagnostics must be recording, got ${snapshot.status}`,
-  )
-  assert(snapshot.skippedImages === 0, `Incomplete thread history: ${snapshot.skippedImages}`)
-  return snapshot
-}
-
-function captureThreadBaseline(runtime: Runtime): number {
-  const { owned, departed } = readOperationImages(runtime)
-  assert(owned.length === 0, `Previous command still owns ${owned.length} thread(s)`)
-  return departed.reduce((max, image) => Math.max(max, image.captureId), 0)
-}
-
-function assertDepartedSiblingThreads(
-  runtime: Runtime,
-  baseline: number,
-  expectedCount: number,
-  label: string,
-): void {
-  const { owned, departed } = readOperationImages(runtime)
-  assert(owned.length === 0, `${label}: ${owned.length} thread(s) outlived their process`)
-  const current = departed.filter((image) => image.captureId > baseline)
-  const main = current.find((image) => image.tid === MAIN_THREAD_ID)
-  assert(main !== undefined, `${label}: missing main thread operation record`)
-  const tids = current.map((image) => {
-    assert(image.pid === main.pid, `${label}: unexpected pid ${image.pid} !== ${main.pid}`)
-    assert(
-      image.generation === main.generation,
-      `${label}: unexpected generation ${image.generation} !== ${main.generation}`,
-    )
-    return image.tid
-  })
-  assert(new Set(tids).size === tids.length, `${label}: duplicate thread id recorded`)
-  const siblings = tids.filter((tid) => tid !== MAIN_THREAD_ID)
-  assert(
-    siblings.length === expectedCount,
-    `${label}: expected ${expectedCount} sibling thread(s) to launch and retire, saw ${siblings.length}`,
-  )
-}
 
 async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-coreutils")
@@ -900,7 +852,7 @@ async function runCoreutilsAcceptance(session: FamilyAcceptanceSession): Promise
 
   // Threaded dd copies bytes and launches + joins its progress and alarm sibling threads.
   await session.filesystem.writeFile("/accept-coreutils/dd.in", "threaded-dd-payload\n")
-  const ddBaseline = captureThreadBaseline(session.runtime)
+  const ddBaseline = threadBaseline(session.runtime)
   const ddResult = await session.runtime.run("/usr/bin/dd", ["if=dd.in", "of=dd.out", "bs=8"], {
     cwd: "/accept-coreutils",
     env: { PATH, PWD: "/accept-coreutils" },
@@ -942,7 +894,7 @@ async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<v
   expectExecution(await session.exec(rg), rg, 0, `${expectedSorted.join("\n")}\n`)
 
   // Parallel rg-threads must NOT pass --sort (which forces single-threaded execution in ripgrep).
-  const rgBaseline = captureThreadBaseline(session.runtime)
+  const rgBaseline = threadBaseline(session.runtime)
   const rgThreadsRes = await session.runtime.run(
     "/usr/bin/rg-threads",
     ["-j2", "--no-heading", "-n", "waffle-hit"].concat(dirs),
@@ -1179,6 +1131,7 @@ export const ELEVEN_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
     family: "git-wasi",
     run: runGitWasiAcceptance,
   },
+  ...gitThreadCases,
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
   { name: "jq json filter and syntax error", family: "jq", run: runJqAcceptance },
   {

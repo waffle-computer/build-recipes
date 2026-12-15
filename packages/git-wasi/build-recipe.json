@@ -7,12 +7,14 @@
     "root": "build-recipes root",
     "waffle": "@waffle-os/runtime",
     "targetDirectory": ".build/git-wasi",
-    "releaseDirectory": ".build/git-wasi/wasm32-wasip1/release"
+    "releaseDirectory": ".build/git-wasi/wasm32-wasip1-threads/release"
   },
   "wasiSdk": "34.0",
   "wasiLibc": "2e6fb9d8ee0c",
   "maxMemoryBytes": 268435456,
-  "forkProfile": true,
+  "target": "wasm32-wasip1-threads",
+  "stackSizeBytes": 1048576,
+  "forkProfile": "continuation",
   "toolRecipe": "scripts/build-git-wasi.ts",
   "generatedOutputs": [
     "git.wasm",
@@ -20,6 +22,7 @@
     "git.wasm.gz",
     "git.wasm.br",
     "git.sizes.json",
+    "git.source.json",
     "THIRD_PARTY_NOTICES.txt"
   ],
   "upstream": {
@@ -39,6 +42,6 @@
   },
   "patches": [],
   "nativeOracle": "The native executable is compiled from the same pinned Git 2.56.0 and zlib 1.4 source trees with matching local build knobs.",
-  "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest with profile=shared and forkProfile=required, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
+  "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest with profile=shared and forkProfile=continuation, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
   "optimizationPolicy": "waffle-program-size-v2"
 }
