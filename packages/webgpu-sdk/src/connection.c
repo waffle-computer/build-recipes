@@ -52,12 +52,44 @@ static void waffle_wgpu_conn_close_runtime(WaffleWgpuConnection *conn) {
     (void)waffle_runtime_gpu_close(conn->conn_id);
 }
 
-static void waffle_wgpu_conn_destroy(WaffleWgpuConnection *conn) {
-    if (conn == NULL) return;
+#ifdef WAFFLE_WGPU_THREADED
+static void stop_and_join_dispatcher_for_destroy(WaffleWgpuConnection *conn) {
+    waffle_mutex_lock(&conn->mutex);
+    conn->dispatcher_stop = 1u;
     if (conn->opened && !conn->closed) {
         (void)waffle_wgpu_conn_flush(conn);
     }
     waffle_wgpu_conn_close_runtime(conn);
+    waffle_cond_broadcast(&conn->wait_cond);
+
+    int should_join = 0;
+    pthread_t disp_tid = conn->dispatcher_thread;
+    if (conn->dispatcher_started) {
+        conn->dispatcher_started = 0u;
+        if (pthread_equal(pthread_self(), disp_tid)) {
+            (void)pthread_detach(disp_tid);
+        } else {
+            should_join = 1;
+        }
+    }
+    waffle_mutex_unlock(&conn->mutex);
+
+    if (should_join) {
+        (void)pthread_join(disp_tid, NULL);
+    }
+}
+#endif
+
+static void waffle_wgpu_conn_destroy(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+#ifdef WAFFLE_WGPU_THREADED
+    stop_and_join_dispatcher_for_destroy(conn);
+#else
+    if (conn->opened && !conn->closed) {
+        (void)waffle_wgpu_conn_flush(conn);
+    }
+    waffle_wgpu_conn_close_runtime(conn);
+#endif
     waffle_wgpu_conn_mark_closed(conn, 0u);
     waffle_wgpu_uncaptured_free_all(conn);
     if (conn->futures != NULL) {
@@ -127,6 +159,22 @@ void waffle_wgpu_conn_retain(WaffleWgpuConnection *conn) {
     (void)waffle_atomic_inc(&conn->conn_refs);
 }
 
+#ifdef WAFFLE_WGPU_THREADED
+int waffle_wgpu_conn_try_retain(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return 0;
+    return waffle_atomic_try_inc_nonzero(&conn->conn_refs);
+}
+
+int waffle_wgpu_conn_release_check(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return 0;
+    if (waffle_atomic_dec(&conn->conn_refs) == 0u) {
+        waffle_wgpu_conn_destroy(conn);
+        return 1;
+    }
+    return 0;
+}
+#endif
+
 void waffle_wgpu_conn_release(WaffleWgpuConnection *conn) {
     if (conn == NULL) return;
     if (waffle_atomic_dec(&conn->conn_refs) == 0u) {
@@ -146,13 +194,16 @@ void waffle_wgpu_conn_unlock(WaffleWgpuConnection *conn) {
     waffle_wgpu_conn_release(conn);
 }
 
-void waffle_wgpu_conn_unlock_and_dispatch(WaffleWgpuConnection *conn) {
-    if (conn == NULL) return;
+static int dispatch_spontaneous_loop_and_release(WaffleWgpuConnection *conn) {
     for (;;) {
         if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) {
             waffle_mutex_unlock(&conn->mutex);
+#ifdef WAFFLE_WGPU_THREADED
+            return waffle_wgpu_conn_release_check(conn);
+#else
             waffle_wgpu_conn_release(conn);
-            return;
+            return 0;
+#endif
         }
         WaffleWgpuPendingUncapturedError *uncaptured = conn->uncaptured_head;
         conn->uncaptured_head = NULL;
@@ -167,11 +218,27 @@ void waffle_wgpu_conn_unlock_and_dispatch(WaffleWgpuConnection *conn) {
 
         waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, batch, count);
         if (!more) {
+#ifdef WAFFLE_WGPU_THREADED
+            return waffle_wgpu_conn_release_check(conn);
+#else
             waffle_wgpu_conn_release(conn);
-            return;
+            return 0;
+#endif
         }
         waffle_mutex_lock(&conn->mutex);
     }
+}
+
+#ifdef WAFFLE_WGPU_THREADED
+int waffle_wgpu_conn_dispatch_spontaneous_and_release(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return 0;
+    return dispatch_spontaneous_loop_and_release(conn);
+}
+#endif
+
+void waffle_wgpu_conn_unlock_and_dispatch(WaffleWgpuConnection *conn) {
+    if (conn == NULL) return;
+    (void)dispatch_spontaneous_loop_and_release(conn);
 }
 
 void waffle_wgpu_conn_mark_closed(WaffleWgpuConnection *conn, uint32_t reason) {
@@ -188,9 +255,36 @@ void waffle_wgpu_conn_mark_closed(WaffleWgpuConnection *conn, uint32_t reason) {
     waffle_wgpu_conn_wake_waiters(conn);
 }
 
+#ifdef WAFFLE_WGPU_THREADED
+static int start_dispatcher_quiescent_locked(WaffleWgpuConnection *conn) {
+    conn->dispatcher_stop = 0u;
+    conn->dispatcher_exited = 0u;
+    conn->dispatcher_ready = 0u;
+    if (pthread_create(&conn->dispatcher_thread, NULL, waffle_wgpu_dispatcher_main, conn) != 0) {
+        waffle_wgpu_conn_mark_closed(conn, 0u);
+        return -1;
+    }
+    conn->dispatcher_started = 1u;
+    while (!conn->dispatcher_ready && !conn->dispatcher_exited && !conn->closed) {
+        waffle_cond_wait(&conn->wait_cond, &conn->mutex);
+    }
+    return conn->closed ? -1 : 0;
+}
+#endif
+
 int waffle_wgpu_conn_ensure_open(WaffleWgpuConnection *conn) {
     if (conn == NULL || conn->closed) return -1;
-    if (conn->opened) return 0;
+    if (conn->opened) {
+#ifdef WAFFLE_WGPU_THREADED
+        while (conn->dispatcher_started && !conn->dispatcher_ready
+               && !conn->dispatcher_exited && !conn->closed) {
+            waffle_cond_wait(&conn->wait_cond, &conn->mutex);
+        }
+        return conn->closed ? -1 : 0;
+#else
+        return 0;
+#endif
+    }
     uint32_t id = 0u;
     int32_t rc = waffle_runtime_gpu_open(0u, &id);
     if (rc < 0 || id == 0u) {
@@ -199,7 +293,11 @@ int waffle_wgpu_conn_ensure_open(WaffleWgpuConnection *conn) {
     }
     conn->conn_id = id;
     conn->opened = 1u;
+#ifdef WAFFLE_WGPU_THREADED
+    return start_dispatcher_quiescent_locked(conn);
+#else
     return 0;
+#endif
 }
 
 int waffle_wgpu_conn_flush(WaffleWgpuConnection *conn) {

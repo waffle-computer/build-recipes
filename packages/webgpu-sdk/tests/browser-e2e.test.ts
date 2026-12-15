@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import { afterAll, beforeAll, describe, setDefaultTimeout, test } from "bun:test"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { chromium } from "playwright"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildWebGpuSdk,
   linkWebGpuGuest,
@@ -31,6 +32,7 @@ const ISOLATION_HEADERS = {
 
 const STABILITY_RUNS = 3
 const TEST_TIMEOUT_MS = 120_000
+const THREADED_GPU_MAX_MEMORY_BYTES = 64 * 1024 * 1024
 const PIXEL_LOW_MAX = 15
 const PIXEL_HIGH_MIN = 240
 const PIXEL_ORANGE_G_MIN = 115
@@ -60,12 +62,17 @@ interface FrameSize {
   readonly height: number
 }
 
+interface ProcessTextOutput {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
 interface E2ePageOutput {
-  readonly headless: {
-    readonly exitCode: number
-    readonly stdout: string
-    readonly stderr: string
-  }
+  readonly headless: ProcessTextOutput
+  readonly threadedMain: ProcessTextOutput
+  readonly threadedTeardown: ProcessTextOutput
+  readonly threadedPostTeardown: ProcessTextOutput
   readonly wayland: {
     readonly exitCode: number
     readonly stdout: string
@@ -118,17 +125,44 @@ function assertYellowPixel(pixel: readonly number[], label: string): void {
   )
 }
 
+function assertThreadedWebGpuMainPassed(output: ProcessTextOutput, label: string): void {
+  assert.equal(
+    output.exitCode,
+    0,
+    `${label} failed (exit ${output.exitCode}):\nstdout: ${output.stdout}\nstderr: ${output.stderr}`,
+  )
+  assert.ok(output.stdout.includes("PRE_ARRIVAL_OK elems=256"), `${label}: missing PRE_ARRIVAL_OK`)
+  assert.ok(
+    output.stdout.includes("CONCURRENT_HANDOFF_OK handoff=8 concurrent=8"),
+    `${label}: missing CONCURRENT_HANDOFF_OK`,
+  )
+  assert.ok(
+    output.stdout.includes("INFLIGHT_WAIT_CANCEL_OK"),
+    `${label}: missing INFLIGHT_WAIT_CANCEL_OK`,
+  )
+  assert.ok(
+    output.stdout.includes("THREADED_WEBGPU_E2E_OK errors=0 lost=0"),
+    `${label}: missing THREADED_WEBGPU_E2E_OK`,
+  )
+}
+
 let sdk: BuiltWebGpuSdk
 let scratchDir: string
 let server: ReturnType<typeof Bun.serve>
 let baseUrl: string
 
 beforeAll(async () => {
-  sdk = await buildWebGpuSdk([wasiTarget])
+  sdk = await buildWebGpuSdk([wasiTarget, WASI_THREADS_TARGET])
   const demoWasm = linkWebGpuGuest(sdk, {
     target: wasiTarget,
     name: "wgpu_demo",
     sources: [join(sdkDemosDir, "wgpu_demo.c")],
+  })
+  const threadedRawWasm = linkWebGpuGuest(sdk, {
+    target: WASI_THREADS_TARGET,
+    name: "wgpu_threaded_e2e",
+    sources: [join(sdkDemosDir, "wgpu_threaded_e2e.c")],
+    maxMemoryBytes: THREADED_GPU_MAX_MEMORY_BYTES,
   })
   const waylandWasm = linkWebGpuGuest(sdk, {
     target: wasiTarget,
@@ -146,6 +180,13 @@ beforeAll(async () => {
   })
 
   scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "w1b-e2e-bundle-"))
+  const preparedThreaded = await withPinnedWafflifyPreparation((prepare) =>
+    prepare.prepare(new Uint8Array(readFileSync(threadedRawWasm))),
+  )
+  const threadedPreparedPath = join(scratchDir, "wgpu_threaded_e2e.wasm")
+  writeFileSync(threadedPreparedPath, preparedThreaded.bytes)
+  const threadedReceiptJson = JSON.stringify(preparedThreaded.operation.receipt)
+
   const [appJs, fsJs, procOwnerJs, preview1Js, notificationJs, displayJs] = await Promise.all([
     bundleBrowserEntry(
       join(scratchDir, "app"),
@@ -179,6 +220,14 @@ beforeAll(async () => {
     ["/workers/notification.js", { body: notificationJs, type: "text/javascript; charset=utf-8" }],
     ["/workers/display.js", { body: displayJs, type: "text/javascript; charset=utf-8" }],
     ["/wasm/wgpu_demo.wasm", { body: Bun.file(demoWasm), type: "application/wasm" }],
+    [
+      "/wasm/wgpu_threaded_e2e.wasm",
+      { body: Bun.file(threadedPreparedPath), type: "application/wasm" },
+    ],
+    [
+      "/wasm/wgpu_threaded_e2e.receipt.json",
+      { body: threadedReceiptJson, type: "application/json; charset=utf-8" },
+    ],
     ["/wasm/wgpu_wayland_triangle.wasm", { body: Bun.file(waylandWasm), type: "application/wasm" }],
     [
       "/wasm/wgpu_wayland_two_window.wasm",
@@ -254,6 +303,21 @@ describe("Chromium SwiftShader real WebGPU E2E (headless + single & two-window W
           assert.ok(
             result.headless.stdout.includes("ASYNC_PIPELINE_CHECK_OK"),
             "Missing ASYNC_PIPELINE_CHECK_OK",
+          )
+
+          assertThreadedWebGpuMainPassed(result.threadedMain, "wgpu_threaded_e2e main")
+          assert.equal(
+            result.threadedTeardown.exitCode,
+            0,
+            `wgpu_threaded_e2e teardown failed (exit ${result.threadedTeardown.exitCode}):\nstdout: ${result.threadedTeardown.stdout}\nstderr: ${result.threadedTeardown.stderr}`,
+          )
+          assert.ok(
+            result.threadedTeardown.stdout.includes("TEARDOWN_INFLIGHT_OK"),
+            "Missing TEARDOWN_INFLIGHT_OK",
+          )
+          assertThreadedWebGpuMainPassed(
+            result.threadedPostTeardown,
+            "wgpu_threaded_e2e post-teardown",
           )
 
           assert.equal(

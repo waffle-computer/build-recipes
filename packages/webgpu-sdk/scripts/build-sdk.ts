@@ -167,6 +167,7 @@ export interface LinkGuestOptions {
   readonly includeWayland?: boolean
   readonly extraCFlags?: readonly string[]
   readonly extraLibs?: readonly string[]
+  readonly maxMemoryBytes?: number
 }
 
 export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions): string {
@@ -205,10 +206,13 @@ export function linkWebGpuGuest(sdk: BuiltWebGpuSdk, options: LinkGuestOptions):
     libs.push(...options.extraLibs)
   }
 
+  const maxMemory =
+    options.maxMemoryBytes ??
+    (options.target === WASI_THREADS_TARGET ? THREAD_MAX_MEMORY_BYTES : PROGRAM_MAX_MEMORY_BYTES)
   const memoryFlag =
     options.target === WASI_THREADS_TARGET
-      ? `-Wl,--import-memory,--export-memory,--shared-memory,--max-memory=${THREAD_MAX_MEMORY_BYTES}`
-      : `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`
+      ? `-Wl,--import-memory,--export-memory,--shared-memory,--max-memory=${maxMemory}`
+      : `-Wl,--max-memory=${maxMemory}`
 
   const wasmPath = join(outDir, `${options.name}.wasm`)
   execFileSync(

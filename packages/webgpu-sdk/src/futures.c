@@ -1221,10 +1221,120 @@ static int32_t read_completions_unlocked(
     return rc;
 }
 
+static void apply_completion_batch_locked(WaffleWgpuConnection *conn, uint32_t written) {
+    /* Process EVERY record in the batch into internal state BEFORE any user callback or
+       recursive pump runs, keeping comp_buf exclusively owned while reader_active is set. */
+    conn->in_batch_dispatch = 1u;
+    WaffleGpuReader batch = { conn->comp_buf, (size_t)written, 0u, 0 };
+    while (batch.offset < batch.length && !batch.error) {
+        WaffleGpuCompletionHeader hdr;
+        WaffleGpuReader rec;
+        if (!waffle_gpu_read_completion_record(&batch, &hdr, &rec)) break;
+        if (hdr.token == 0u) {
+            handle_unsolicited_record(conn, hdr.kind, &rec);
+        } else {
+            handle_token_record(conn, &hdr, &rec);
+        }
+    }
+    conn->in_batch_dispatch = 0u;
+    conn->reader_active = 0u;
+    waffle_wgpu_conn_wake_waiters(conn);
+    waffle_wgpu_payload_pump(conn);
+    waffle_wgpu_async_pipe_pump(conn);
+}
+
+#ifdef WAFFLE_WGPU_THREADED
+static int wait_for_dispatcher_locked(WaffleWgpuConnection *conn, int64_t timeout_ns) {
+    if (timeout_ns == 0) return 0;
+    if (conn->closed || conn->dispatcher_exited) return -1;
+    uint64_t observed_epoch = conn->state_epoch;
+    int rc = waffle_wgpu_cond_timedwait_ns(&conn->wait_cond, &conn->mutex, timeout_ns);
+    if (conn->closed) return -1;
+    if (rc == ETIMEDOUT) return 0;
+    return (conn->state_epoch != observed_epoch) ? 1 : 0;
+}
+
+static int ensure_comp_buf_locked(WaffleWgpuConnection *conn) {
+    if (conn->comp_buf != NULL) return 0;
+    conn->comp_buf = (uint8_t *)malloc(WAFFLE_WGPU_COMPLETION_BUF_BYTES);
+    if (conn->comp_buf == NULL) return -1;
+    conn->comp_cap = WAFFLE_WGPU_COMPLETION_BUF_BYTES;
+    return 0;
+}
+
+static int dispatcher_step_once_locked(WaffleWgpuConnection *conn) {
+    if (ensure_comp_buf_locked(conn) != 0) {
+        waffle_wgpu_conn_mark_closed(conn, 0u);
+        return 0;
+    }
+    uint32_t conn_id = conn->conn_id;
+    uint8_t *buf = conn->comp_buf;
+    size_t cap = conn->comp_cap;
+    conn->reader_active = 1u;
+
+    /* Release conn->mutex across runtime_gpu.completions() with bounded poll slice. */
+    waffle_mutex_unlock(&conn->mutex);
+    uint32_t written = 0u;
+    int32_t rc = read_completions_unlocked(
+        conn_id, &buf, &cap, (int64_t)WAFFLE_WGPU_THREADED_POLL_SLICE_NS, &written
+    );
+    waffle_mutex_lock(&conn->mutex);
+
+    conn->comp_buf = buf;
+    conn->comp_cap = cap;
+    if (conn->dispatcher_stop || waffle_atomic_load(&conn->conn_refs) == 0u) {
+        conn->reader_active = 0u;
+        return 0;
+    }
+    if (rc < 0) {
+        conn->reader_active = 0u;
+        waffle_wgpu_conn_mark_closed(conn, 0u);
+    } else if (written > 0u) {
+        apply_completion_batch_locked(conn, written);
+    } else {
+        conn->reader_active = 0u;
+    }
+    return 1;
+}
+
+void *waffle_wgpu_dispatcher_main(void *arg) {
+    WaffleWgpuConnection *conn = (WaffleWgpuConnection *)arg;
+    waffle_mutex_lock(&conn->mutex);
+    conn->dispatcher_ready = 1u;
+    waffle_cond_broadcast(&conn->wait_cond);
+
+    while (!conn->dispatcher_stop && !conn->closed && conn->opened) {
+        if (waffle_atomic_load(&conn->conn_refs) == 0u) break;
+        if (!dispatcher_step_once_locked(conn)) break;
+        if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) continue;
+        if (!waffle_wgpu_conn_try_retain(conn)) break;
+        if (waffle_wgpu_conn_dispatch_spontaneous_and_release(conn)) {
+            /* Last conn_ref was released on this dispatcher thread; conn is already freed. */
+            return NULL;
+        }
+        waffle_mutex_lock(&conn->mutex);
+    }
+
+    conn->dispatcher_exited = 1u;
+    waffle_cond_broadcast(&conn->wait_cond);
+    waffle_mutex_unlock(&conn->mutex);
+    return NULL;
+}
+#endif
+
 int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns) {
     if (conn == NULL || conn->closed) return -1;
     if (!conn->opened) return 0;
     if (conn->pub_len > 0u && waffle_wgpu_conn_flush(conn) != 0) return -1;
+
+#ifdef WAFFLE_WGPU_THREADED
+    if (conn->dispatcher_started) {
+        if (!pthread_equal(pthread_self(), conn->dispatcher_thread)) {
+            return wait_for_dispatcher_locked(conn, timeout_ns);
+        }
+        if (conn->dispatcher_stop) return -1;
+    }
+#endif
 
     if (conn->reader_active) {
         int cont = wait_for_active_reader_locked(conn, timeout_ns);
@@ -1242,7 +1352,7 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
     uint8_t *buf = conn->comp_buf;
     size_t cap = conn->comp_cap;
     int64_t read_timeout_ns = timeout_ns;
-#if defined(__wasm_atomics__) || defined(_REENTRANT)
+#ifdef WAFFLE_WGPU_THREADED
     if (read_timeout_ns < 0 || read_timeout_ns > (int64_t)WAFFLE_WGPU_THREADED_POLL_SLICE_NS) {
         read_timeout_ns = (int64_t)WAFFLE_WGPU_THREADED_POLL_SLICE_NS;
     }
@@ -1269,25 +1379,7 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
         return conn->closed ? -1 : 0;
     }
 
-    /* Process EVERY record in the batch into internal state BEFORE any user callback or
-       recursive pump runs, keeping comp_buf exclusively owned while reader_active is set. */
-    conn->in_batch_dispatch = 1u;
-    WaffleGpuReader batch = { conn->comp_buf, (size_t)written, 0u, 0 };
-    while (batch.offset < batch.length && !batch.error) {
-        WaffleGpuCompletionHeader hdr;
-        WaffleGpuReader rec;
-        if (!waffle_gpu_read_completion_record(&batch, &hdr, &rec)) break;
-        if (hdr.token == 0u) {
-            handle_unsolicited_record(conn, hdr.kind, &rec);
-        } else {
-            handle_token_record(conn, &hdr, &rec);
-        }
-    }
-    conn->in_batch_dispatch = 0u;
-    conn->reader_active = 0u;
-    waffle_wgpu_conn_wake_waiters(conn);
-    waffle_wgpu_payload_pump(conn);
-    waffle_wgpu_async_pipe_pump(conn);
+    apply_completion_batch_locked(conn, written);
     return 1;
 }
 
