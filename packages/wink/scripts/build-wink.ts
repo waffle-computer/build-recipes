@@ -30,8 +30,9 @@ import {
   winkOutDirForTarget,
   writeStamp,
   type SourcePinEntry,
+  type SysrootInstaller,
 } from "./common.ts"
-import { buildTint, type BuiltTintArtifact } from "./build-tint.ts"
+import { buildTint, verifyOfflineTintPreflight, type BuiltTintArtifact } from "./build-tint.ts"
 
 const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
 const LOCAL_MESA_REF = "/work/projects/references/mesa-wink"
@@ -277,13 +278,25 @@ function computeWinkBuildKey(
   )
 }
 
-export function buildWink(target: WasiTarget = wasiTarget): BuiltWinkArtifact {
+export function verifyOfflineWinkPreflight(archiveDir: string, target: WasiTarget): void {
+  resolveOfflineArchive(archiveDir, "mesa-wink", sourcesLock.upstreams.mesaWink.archiveSha256)
+  verifyOfflineTintPreflight(archiveDir, target)
+}
+
+export interface BuildWinkOptions {
+  readonly runInstaller?: SysrootInstaller
+}
+
+export function buildWink(
+  target: WasiTarget = wasiTarget,
+  options: BuildWinkOptions = {},
+): BuiltWinkArtifact {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    resolveOfflineArchive(archiveDir, "mesa-wink", sourcesLock.upstreams.mesaWink.archiveSha256)
+    verifyOfflineWinkPreflight(archiveDir, target)
   }
-  const tint = buildTint(target)
-  const { cfg, env } = ensureCppWasiConfig(target)
+  const tint = buildTint(target, options)
+  const { cfg, env } = ensureCppWasiConfig(target, options.runInstaller)
   const outDir = winkOutDirForTarget(target)
   const buildKey = computeWinkBuildKey(target, cfg.sdk, cfg.sysroot, tint)
   const libWinkPath = join(outDir, "libwink.a")

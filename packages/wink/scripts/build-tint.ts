@@ -20,6 +20,7 @@ import {
   packageRoot,
   resolveNinjaPath,
   resolveOfflineArchive,
+  resolveOfflineSysrootEnv,
   resolveSourceCacheDir,
   sha256File,
   sha256String,
@@ -32,6 +33,7 @@ import {
   wasiLibcPinFile,
   writeStamp,
   type SourcePinEntry,
+  type SysrootInstaller,
 } from "./common.ts"
 
 const TINT_SOURCE_CACHE_PREFIX = "dawn"
@@ -199,12 +201,24 @@ function mergeArchivesWithMri(
   execFileSync(llvmAr, ["t", outArchive], { stdio: "ignore" })
 }
 
-export function buildTint(target: WasiTarget = wasiTarget): BuiltTintArtifact {
+export function verifyOfflineTintPreflight(archiveDir: string, target: WasiTarget): void {
+  verifyTintOfflineArchives(archiveDir)
+  resolveOfflineSysrootEnv({ target, cpp: true })
+}
+
+export interface BuildTintOptions {
+  readonly runInstaller?: SysrootInstaller
+}
+
+export function buildTint(
+  target: WasiTarget = wasiTarget,
+  options: BuildTintOptions = {},
+): BuiltTintArtifact {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyTintOfflineArchives(archiveDir)
+    verifyOfflineTintPreflight(archiveDir, target)
   }
-  const { cfg, env } = ensureCppWasiConfig(target)
+  const { cfg, env } = ensureCppWasiConfig(target, options.runInstaller)
   const ninjaPath = resolveNinjaPath()
   const outDir = tintOutDirForTarget(target)
   const buildKey = computeTintBuildKey(target, cfg.sdk, cfg.sysroot)

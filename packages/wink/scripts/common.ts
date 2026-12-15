@@ -25,6 +25,7 @@ import {
   ensureWasiSysrootConfig,
   resolveOfflineSysrootEnv,
   resolvePinnedWasiEnv,
+  type SysrootInstaller,
 } from "../../webgpu-sdk/scripts/offline-sysroot.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 
@@ -91,10 +92,43 @@ export function resolveNinjaPath(): string {
   )
 }
 
-export { ensureWasiSysrootConfig, resolveOfflineSysrootEnv, resolvePinnedWasiEnv }
+export {
+  ensureWasiSysrootConfig,
+  resolveOfflineSysrootEnv,
+  resolvePinnedWasiEnv,
+  type SysrootInstaller,
+}
 
-export function ensureCppWasiConfig(target: WasiTarget = wasiTarget) {
-  return ensureWasiSysrootConfig({ target, cpp: true })
+export function ensureCppWasiConfig(
+  target: WasiTarget = wasiTarget,
+  runInstaller?: SysrootInstaller,
+) {
+  return ensureWasiSysrootConfig({ target, cpp: true, runInstaller })
+}
+
+function setOrDeleteEnv(key: string, value: string | undefined): void {
+  if (value === undefined) {
+    delete process.env[key]
+    return
+  }
+  process.env[key] = value
+}
+
+export function applyEnvOverrides(
+  overrides: Readonly<Record<string, string | undefined>>,
+): Map<string, string | undefined> {
+  const saved = new Map<string, string | undefined>()
+  for (const [key, value] of Object.entries(overrides)) {
+    saved.set(key, process.env[key])
+    setOrDeleteEnv(key, value)
+  }
+  return saved
+}
+
+export function restoreEnv(saved: ReadonlyMap<string, string | undefined>): void {
+  for (const [key, value] of saved) {
+    setOrDeleteEnv(key, value)
+  }
 }
 
 export function sha256Bytes(bytes: Uint8Array): string {

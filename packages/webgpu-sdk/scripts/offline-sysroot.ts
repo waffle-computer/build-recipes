@@ -29,6 +29,12 @@ export interface OfflineSysrootOptions {
   readonly pin?: WasiLibcPin
 }
 
+export type SysrootInstaller = (
+  program: string,
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+) => void
+
 export interface EnsureWasiSysrootOptions {
   readonly target?: WasiTarget
   readonly cpp?: boolean
@@ -36,6 +42,7 @@ export interface EnsureWasiSysrootOptions {
   readonly sysrootRoot?: string
   readonly profile?: boolean
   readonly sockets?: boolean
+  readonly runInstaller?: SysrootInstaller
 }
 
 function sha256FileBytes(path: string): string {
@@ -159,7 +166,12 @@ export function ensureWasiSysrootConfig(options: EnsureWasiSysrootOptions = {}) 
   const env = resolveOfflineSysrootEnv({ target, cpp, env: baseEnv, sysrootRoot: root })
   const recipe = { root, waffle: runtimePackageRoot, target, cpp, env }
   const [program, args] = wasiSysrootCommand(recipe)
-  execFileSync(program, args, { cwd: root, env, stdio: "inherit" })
+  const installer =
+    options.runInstaller ??
+    ((cmd, cmdArgs, opts) => {
+      execFileSync(cmd, cmdArgs, { cwd: opts.cwd, env: opts.env, stdio: "inherit" })
+    })
+  installer(program, args, { cwd: root, env })
   return {
     env,
     cfg: wasiBuildConfiguration(recipe, {

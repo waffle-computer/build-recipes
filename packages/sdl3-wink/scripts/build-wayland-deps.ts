@@ -39,6 +39,7 @@ import {
   wasiLibcPinFile,
   waylandDepsOutDir,
   writeStamp,
+  type SysrootInstaller,
 } from "./common.ts"
 
 const WAYLAND_SDK_INPUTS_DIR = join(runtimePackageRoot, "tooling/program/wayland-sdk")
@@ -377,10 +378,10 @@ function buildTargetDeps(ctx: TargetBuildContext): TargetWaylandDeps {
   return result
 }
 
-function verifyOfflineWaylandPreflight(
+export function verifyOfflineWaylandDepsPreflight(
   archiveDir: string,
-  sources: WaylandSourcesJson,
   targets: readonly WasiTarget[],
+  sources: WaylandSourcesJson = readWaylandSourcesJson(),
 ): void {
   resolveOfflineTarball(archiveDir, "wayland", sources.wayland)
   resolveOfflineTarball(archiveDir, "wayland-protocols", sources["wayland-protocols"])
@@ -390,16 +391,21 @@ function verifyOfflineWaylandPreflight(
   }
 }
 
+export interface BuildWaylandDepsOptions {
+  readonly runInstaller?: SysrootInstaller
+}
+
 export async function buildWaylandDeps(
   targets: readonly WasiTarget[] = ALL_SDL3_TARGETS,
+  options: BuildWaylandDepsOptions = {},
 ): Promise<BuiltWaylandDeps> {
   const sources = readWaylandSourcesJson()
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyOfflineWaylandPreflight(archiveDir, sources, targets)
+    verifyOfflineWaylandDepsPreflight(archiveDir, targets, sources)
   }
   const primaryTarget = targets[0] ?? wasiTarget
-  const { env } = ensureWasiConfig(primaryTarget, false)
+  const { env } = ensureWasiConfig(primaryTarget, false, options.runInstaller)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
     process.env.WASI_SDK_PATH = env.WASI_SDK_PATH
   }

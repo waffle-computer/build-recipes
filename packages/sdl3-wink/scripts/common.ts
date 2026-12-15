@@ -21,6 +21,7 @@ import {
   ensureWasiSysrootConfig,
   resolveOfflineSysrootEnv,
   resolvePinnedWasiEnv,
+  type SysrootInstaller,
 } from "../../webgpu-sdk/scripts/offline-sysroot.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 
@@ -72,10 +73,19 @@ export function resolveNinjaPath(): string {
   )
 }
 
-export { ensureWasiSysrootConfig, resolveOfflineSysrootEnv, resolvePinnedWasiEnv }
+export {
+  ensureWasiSysrootConfig,
+  resolveOfflineSysrootEnv,
+  resolvePinnedWasiEnv,
+  type SysrootInstaller,
+}
 
-export function ensureWasiConfig(target: WasiTarget = wasiTarget, cpp = true) {
-  return ensureWasiSysrootConfig({ target, cpp })
+export function ensureWasiConfig(
+  target: WasiTarget = wasiTarget,
+  cpp = true,
+  runInstaller?: SysrootInstaller,
+) {
+  return ensureWasiSysrootConfig({ target, cpp, runInstaller })
 }
 
 export function sha256Bytes(bytes: Uint8Array): string {

@@ -9,7 +9,7 @@ import {
   stageWebGpuSdkHeaders,
   type StagedWebGpuSdkHeaders,
 } from "../../webgpu-sdk/scripts/build-sdk.ts"
-import { buildWink } from "../../wink/scripts/build-wink.ts"
+import { buildWink, verifyOfflineWinkPreflight } from "../../wink/scripts/build-wink.ts"
 import {
   ensureAtomicPinnedSourceCache,
   extractTarballIntoDir,
@@ -20,6 +20,7 @@ import {
 } from "../../wink/scripts/common.ts"
 import {
   buildWaylandDeps,
+  verifyOfflineWaylandDepsPreflight,
   type BuiltWaylandDeps,
   type TargetWaylandDeps,
 } from "./build-wayland-deps.ts"
@@ -42,6 +43,7 @@ import {
   toolchainFile,
   wasiLibcPinFile,
   writeStamp,
+  type SysrootInstaller,
 } from "./common.ts"
 
 const SDL_SOURCE_CACHE_PREFIX = "sdl3"
@@ -369,27 +371,35 @@ function buildSdl3Target(
 }
 
 function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTarget[]): void {
+  const primaryTarget = targets[0] ?? wasiTarget
   resolveOfflineArchive(archiveDir, "sdl3", sourcesLock.upstreams.sdl3.archiveSha256)
+  verifyOfflineWinkPreflight(archiveDir, primaryTarget)
+  verifyOfflineWaylandDepsPreflight(archiveDir, targets)
   for (const target of targets) {
     resolveOfflineSysrootEnv({ target, cpp: true })
   }
 }
 
+export interface BuildSdl3Options {
+  readonly runInstaller?: SysrootInstaller
+}
+
 export async function buildSdl3(
   targets: readonly WasiTarget[] = ALL_SDL3_TARGETS,
+  options: BuildSdl3Options = {},
 ): Promise<BuiltSdl3Artifacts> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
     verifyOfflineSdl3Preflight(archiveDir, targets)
   }
   const primaryTarget = targets[0] ?? wasiTarget
-  const { env } = ensureWasiConfig(primaryTarget, true)
+  const { env } = ensureWasiConfig(primaryTarget, true, options.runInstaller)
   if (!process.env.WASI_SDK_PATH && env.WASI_SDK_PATH) {
     process.env.WASI_SDK_PATH = env.WASI_SDK_PATH
   }
   const webgpuHeaders = stageWebGpuSdkHeaders()
-  const wink = buildWink(primaryTarget)
-  const waylandDeps = await buildWaylandDeps(targets)
+  const wink = buildWink(primaryTarget, options)
+  const waylandDeps = await buildWaylandDeps(targets, options)
   let cachedPatchedDir: string | null = null
   const getPatchedSdlDir = (): string => {
     cachedPatchedDir ??= stagePatchedSdlTree()

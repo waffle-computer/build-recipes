@@ -3,9 +3,11 @@ import { execFileSync } from "node:child_process"
 import { describe, test } from "bun:test"
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -18,13 +20,23 @@ import type {
   DisplaySurface,
   RuntimeLocalListener,
 } from "@waffle-os/runtime"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { readWasiLibcPin, wasiTarget } from "@waffle-os/runtime/tooling"
 import { stagedIncludeDir, stageWebGpuSdkHeaders } from "../../webgpu-sdk/scripts/build-sdk.ts"
-import { resolveOfflineSysrootEnv } from "../../webgpu-sdk/scripts/offline-sysroot.ts"
-import { sha256Bytes, sha256File } from "../../wink/scripts/common.ts"
+import {
+  resolveOfflineSysrootEnv,
+  type SysrootInstaller,
+} from "../../webgpu-sdk/scripts/offline-sysroot.ts"
+import {
+  applyEnvOverrides,
+  buildRoot as winkBuildRoot,
+  restoreEnv,
+  sha256Bytes,
+  sha256File,
+  sourcesLock as winkSourcesLock,
+} from "../../wink/scripts/common.ts"
 import { buildSdl3, ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
 import { buildWaylandDeps } from "../scripts/build-wayland-deps.ts"
-import { runtimePackageRoot, sourcesLock } from "../scripts/common.ts"
+import { buildRoot, repoRoot, runtimePackageRoot, sourcesLock } from "../scripts/common.ts"
 import { startMultiWindowWaylandCompositor } from "./wayland-compositor.ts"
 
 const TEST_CLIENT_ID = 1
@@ -51,6 +63,7 @@ const WL_SYNC_CALLBACK_ID = 11
 const WL_OP = {
   DISPLAY_SYNC: 0,
   DISPLAY_GET_REGISTRY: 1,
+  DISPLAY_EVENT_DELETE_ID: 1,
   CALLBACK_EVENT_DONE: 0,
   REGISTRY_BIND: 0,
   COMPOSITOR_CREATE_SURFACE: 0,
@@ -173,6 +186,7 @@ interface MockListenerHarness {
   readonly failSyncDoneSendWith: (errno: number) => void
   readonly waitCloseSent: () => Promise<void>
   readonly waitSyncDoneSent: () => Promise<void>
+  readonly waitSyncDeleteIdSent: () => Promise<void>
   readonly closePeer: () => void
 }
 
@@ -205,6 +219,11 @@ function createMockListenerHarness(): MockListenerHarness {
   const syncDoneSentPromise = new Promise<void>((resolve) => {
     resolveSyncDoneSent = resolve
   })
+  let syncDeleteIdSentSeen = false
+  let resolveSyncDeleteIdSent: (() => void) | null = null
+  const syncDeleteIdSentPromise = new Promise<void>((resolve) => {
+    resolveSyncDeleteIdSent = resolve
+  })
 
   const flushRecv = (): void => {
     if (pendingRecvId === null || recvQueue.length === 0) return
@@ -214,18 +233,38 @@ function createMockListenerHarness(): MockListenerHarness {
     channel.port2.postMessage({ op: MOCK_SOCK_OP.REPLY, id, errno: 0, data })
   }
 
+  const isSyncDeleteIdPacket = (bytes: Uint8Array | undefined): boolean => {
+    if (!isWlPacket(bytes, WL_DISPLAY_ID, WL_OP.DISPLAY_EVENT_DELETE_ID)) return false
+    if (!bytes || bytes.byteLength < WL_HEADER_BYTES + 4) return false
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    return view.getUint32(WL_HEADER_BYTES, true) === WL_SYNC_CALLBACK_ID
+  }
+
   const resolveSendErrno = (bytes: Uint8Array | undefined): number => {
+    if (isWlPacket(bytes, WL_XDG_TOPLEVEL_ID, WL_OP.XDG_TOPLEVEL_EVENT_CLOSE)) {
+      return closeSendErrno
+    }
+    if (isWlPacket(bytes, WL_SYNC_CALLBACK_ID, WL_OP.CALLBACK_EVENT_DONE)) {
+      return syncDoneErrno
+    }
+    return 0
+  }
+
+  const notifySendObserved = (bytes: Uint8Array | undefined): void => {
     if (isWlPacket(bytes, WL_XDG_TOPLEVEL_ID, WL_OP.XDG_TOPLEVEL_EVENT_CLOSE)) {
       closeSentSeen = true
       resolveCloseSent?.()
-      return closeSendErrno
+      return
     }
     if (isWlPacket(bytes, WL_SYNC_CALLBACK_ID, WL_OP.CALLBACK_EVENT_DONE)) {
       syncDoneSentSeen = true
       resolveSyncDoneSent?.()
-      return syncDoneErrno
+      return
     }
-    return 0
+    if (isSyncDeleteIdPacket(bytes)) {
+      syncDeleteIdSentSeen = true
+      resolveSyncDeleteIdSent?.()
+    }
   }
 
   channel.port2.onmessage = ({
@@ -235,6 +274,7 @@ function createMockListenerHarness(): MockListenerHarness {
     if (data.op === MOCK_SOCK_OP.SEND) {
       const errno = resolveSendErrno(data.data)
       channel.port2.postMessage({ op: MOCK_SOCK_OP.REPLY, id: data.id, errno })
+      notifySendObserved(data.data)
       return
     }
     if (data.op === MOCK_SOCK_OP.RECEIVE) {
@@ -271,6 +311,9 @@ function createMockListenerHarness(): MockListenerHarness {
     },
     waitSyncDoneSent(): Promise<void> {
       return syncDoneSentSeen ? Promise.resolve() : syncDoneSentPromise
+    },
+    waitSyncDeleteIdSent(): Promise<void> {
+      return syncDeleteIdSentSeen ? Promise.resolve() : syncDeleteIdSentPromise
     },
     closePeer(): void {
       closed = true
@@ -488,16 +531,10 @@ async function withAsyncNetworkTrapped<T>(
     chmodSync(scriptPath, 0o755)
   }
 
-  const saved = new Map<string, string | undefined>()
-  const merged = { ...envOverrides, PATH: `${binDir}:${process.env.PATH ?? ""}` }
-  for (const [key, value] of Object.entries(merged)) {
-    saved.set(key, process.env[key])
-    if (value === undefined) {
-      delete process.env[key]
-    } else {
-      process.env[key] = value
-    }
-  }
+  const saved = applyEnvOverrides({
+    ...envOverrides,
+    PATH: `${binDir}:${process.env.PATH ?? ""}`,
+  })
 
   const prevFetch = globalThis.fetch
   globalThis.fetch = ((input: unknown) => {
@@ -509,13 +546,65 @@ async function withAsyncNetworkTrapped<T>(
     return await run(logFile)
   } finally {
     globalThis.fetch = prevFetch
-    for (const [key, value] of saved) {
-      if (value === undefined) {
-        delete process.env[key]
-      } else {
-        process.env[key] = value
-      }
-    }
+    restoreEnv(saved)
+  }
+}
+
+const SDL_TEST_ARCHIVE_CACHE = join(buildRoot, "test-offline-archives")
+const WINK_TEST_ARCHIVE_CACHE = join(winkBuildRoot, "test-offline-archives")
+const WAYLAND_CACHE_DIR = join(repoRoot, ".waffle-cache/wayland-sdk")
+const SDK_ARCHIVE_CACHE_DIR = join(repoRoot, ".waffle-cache/sdk")
+
+function findVerifiedArchive(
+  dirs: readonly (string | undefined)[],
+  names: readonly string[],
+  sha256: string,
+): string | null {
+  for (const dir of dirs) {
+    if (!dir) continue
+    const hit = names
+      .map((name) => join(dir, name))
+      .find((p) => existsSync(p) && sha256File(p) === sha256)
+    if (hit) return hit
+  }
+  return null
+}
+
+function stageRealTestArchive(
+  targetDir: string,
+  filename: string,
+  sha256: string,
+  url: string,
+  extraLookupDirs: readonly string[],
+): string {
+  const dest = join(targetDir, filename)
+  if (existsSync(dest) && sha256File(dest) === sha256) return dest
+  mkdirSync(targetDir, { recursive: true })
+  const lookupDirs = [
+    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
+    ...extraLookupDirs,
+    SDL_TEST_ARCHIVE_CACHE,
+    WINK_TEST_ARCHIVE_CACHE,
+  ]
+  const existing = findVerifiedArchive(lookupDirs, [filename, `${sha256}.tar.gz`], sha256)
+  if (existing) {
+    copyFileSync(existing, dest)
+    return dest
+  }
+  mkdirSync(SDL_TEST_ARCHIVE_CACHE, { recursive: true })
+  const cached = join(SDL_TEST_ARCHIVE_CACHE, filename)
+  const tmpPath = `${cached}.${process.pid}.tmp`
+  execFileSync("curl", ["-fsSL", "--retry", "3", "-o", tmpPath, url], { stdio: "inherit" })
+  assert.equal(sha256File(tmpPath), sha256, `Downloaded ${filename} SHA-256 mismatch`)
+  copyFileSync(tmpPath, cached)
+  rmSync(tmpPath, { force: true })
+  copyFileSync(cached, dest)
+  return dest
+}
+
+function copyDirectoryFiles(srcDir: string, destDir: string): void {
+  for (const file of readdirSync(srcDir)) {
+    copyFileSync(join(srcDir, file), join(destDir, file))
   }
 }
 
@@ -525,23 +614,120 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
   try {
     const emptyArchiveDir = join(root, "empty-archives")
     const corruptArchiveDir = join(root, "corrupt-archives")
+    const validWaylandNoSysrootDir = join(root, "valid-wayland-no-sysroot")
+    const validWaylandCorruptSysrootDir = join(root, "valid-wayland-corrupt-sysroot")
+    const sdlWithSysrootMissingTransitiveDir = join(root, "sdl-valid-sysroot-missing-transitive")
+    const allSourcesNoSysrootDir = join(root, "all-sources-no-sysroot")
+    const allSourcesCorruptSysrootDir = join(root, "all-sources-corrupt-sysroot")
     const coldSysrootRoot = join(root, "cold-sysroot")
     const coldSdlCache = join(root, "cold-sdl-cache")
     const coldWinkCache = join(root, "cold-wink-cache")
-    mkdirSync(emptyArchiveDir, { recursive: true })
-    mkdirSync(corruptArchiveDir, { recursive: true })
-    mkdirSync(coldSysrootRoot, { recursive: true })
-    mkdirSync(coldSdlCache, { recursive: true })
-    mkdirSync(coldWinkCache, { recursive: true })
+    for (const dir of [
+      emptyArchiveDir,
+      corruptArchiveDir,
+      validWaylandNoSysrootDir,
+      validWaylandCorruptSysrootDir,
+      sdlWithSysrootMissingTransitiveDir,
+      allSourcesNoSysrootDir,
+      allSourcesCorruptSysrootDir,
+      coldSysrootRoot,
+      coldSdlCache,
+      coldWinkCache,
+    ]) {
+      mkdirSync(dir, { recursive: true })
+    }
 
     const waylandSources = JSON.parse(
       readFileSync(join(runtimePackageRoot, "tooling/program/wayland-sdk/sources.json"), "utf8"),
-    ) as { readonly wayland: { readonly sha256: string } }
+    ) as {
+      readonly wayland: { readonly url: string; readonly sha256: string }
+      readonly "wayland-protocols": { readonly url: string; readonly sha256: string }
+      readonly libxkbcommon: { readonly url: string; readonly sha256: string }
+    }
+    const libcPin = readWasiLibcPin(runtimePackageRoot)
+    const cSysrootAsset = libcPin.sysroots[wasiTarget]
+    const cxxSysrootAsset = libcPin.cxxSysroots[wasiTarget]
+    const releaseBase = `https://github.com/${libcPin.repository}/releases/download/${libcPin.tag}`
+
     writeFileSync(join(corruptArchiveDir, `${waylandSources.wayland.sha256}.tar.gz`), "bad-wayland")
     writeFileSync(
       join(corruptArchiveDir, `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`),
       "bad-sdl3",
     )
+
+    for (const entry of [
+      waylandSources.wayland,
+      waylandSources["wayland-protocols"],
+      waylandSources.libxkbcommon,
+    ]) {
+      const ext = entry.url.endsWith(".tar.xz") ? ".tar.xz" : ".tar.gz"
+      stageRealTestArchive(
+        validWaylandNoSysrootDir,
+        `${entry.sha256}${ext}`,
+        entry.sha256,
+        entry.url,
+        [WAYLAND_CACHE_DIR],
+      )
+    }
+    copyDirectoryFiles(validWaylandNoSysrootDir, validWaylandCorruptSysrootDir)
+    copyDirectoryFiles(validWaylandNoSysrootDir, allSourcesNoSysrootDir)
+    writeFileSync(join(validWaylandCorruptSysrootDir, cSysrootAsset.asset), "corrupt-c-sysroot")
+
+    /* Valid SDL3 + valid C/C++ sysroots WITHOUT Mesa/Tint/Wayland (missing transitive dep). */
+    stageRealTestArchive(
+      sdlWithSysrootMissingTransitiveDir,
+      `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`,
+      sourcesLock.upstreams.sdl3.archiveSha256,
+      sourcesLock.upstreams.sdl3.archive,
+      [],
+    )
+    stageRealTestArchive(
+      sdlWithSysrootMissingTransitiveDir,
+      cSysrootAsset.asset,
+      cSysrootAsset.sha256,
+      `${releaseBase}/${cSysrootAsset.asset}`,
+      [SDK_ARCHIVE_CACHE_DIR],
+    )
+    stageRealTestArchive(
+      sdlWithSysrootMissingTransitiveDir,
+      cxxSysrootAsset.asset,
+      cxxSysrootAsset.sha256,
+      `${releaseBase}/${cxxSysrootAsset.asset}`,
+      [SDK_ARCHIVE_CACHE_DIR],
+    )
+
+    /* All valid SDL3 + Wink + Tint + Wayland sources (no sysroot + corrupt sysroot). */
+    copyFileSync(
+      join(
+        sdlWithSysrootMissingTransitiveDir,
+        `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`,
+      ),
+      join(allSourcesNoSysrootDir, `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`),
+    )
+    const winkUp = winkSourcesLock.upstreams
+    for (const spec of [
+      winkUp.mesaWink,
+      winkUp.dawn,
+      winkUp.abseilCpp,
+      winkUp.spirvTools,
+      winkUp.spirvHeaders,
+    ]) {
+      stageRealTestArchive(
+        allSourcesNoSysrootDir,
+        `${spec.archiveSha256}.tar.gz`,
+        spec.archiveSha256,
+        spec.archive,
+        [],
+      )
+    }
+    copyDirectoryFiles(allSourcesNoSysrootDir, allSourcesCorruptSysrootDir)
+    writeFileSync(join(allSourcesCorruptSysrootDir, cSysrootAsset.asset), "corrupt-c-sysroot")
+
+    let installerCalls = 0
+    const spyInstaller: SysrootInstaller = () => {
+      installerCalls += 1
+      throw new Error("Installer must not start during failed offline preflight")
+    }
 
     const coldBaseEnv = {
       WAFFLE_SYSROOT_ROOT: coldSysrootRoot,
@@ -552,41 +738,111 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
       WAFFLE_DEV_SYSROOT: undefined,
     }
 
-    /* 1. Missing archives fail buildWaylandDeps, buildSdl3, and sysroot resolution before any network call. */
+    /* 1. Missing source archives fail before any installer or network call. */
     await withAsyncNetworkTrapped(
       join(root, "trap-missing"),
       { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyArchiveDir },
       async (logFile) => {
         await assert.rejects(
-          () => buildWaylandDeps([wasiTarget]),
+          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
           /Strict offline mode.*missing pinned wayland archive/,
         )
         await assert.rejects(
-          () => buildSdl3([wasiTarget]),
+          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
           /Strict offline mode.*missing pinned sdl3 archive/,
         )
         assert.throws(
           () => resolveOfflineSysrootEnv({ target: wasiTarget, cpp: false }),
           /Strict offline mode.*missing pinned wasi-libc/,
         )
+        assert.equal(installerCalls, 0, "Installer started on missing source archives")
         assert.equal(existsSync(logFile), false, "Network attempted on cold missing offline build")
       },
     )
 
-    /* 2. Corrupt archives fail checksum verification before any sysroot or source network call. */
+    /* 2. Corrupt source archives fail before any installer or network call. */
     await withAsyncNetworkTrapped(
       join(root, "trap-corrupt"),
       { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: corruptArchiveDir },
       async (logFile) => {
         await assert.rejects(
-          () => buildWaylandDeps([wasiTarget]),
+          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
           /wayland offline archive checksum mismatch/,
         )
         await assert.rejects(
-          () => buildSdl3([wasiTarget]),
+          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
           /Strict offline mode.*sdl3 archive checksum mismatch/,
         )
+        assert.equal(installerCalls, 0, "Installer started on corrupt source archives")
         assert.equal(existsSync(logFile), false, "Network attempted on cold corrupt offline build")
+      },
+    )
+
+    /* 3. Valid Wayland sources with missing/corrupt sysroot fail BEFORE installer starts. */
+    await withAsyncNetworkTrapped(
+      join(root, "trap-wayland-missing-sysroot"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: validWaylandNoSysrootDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
+          /Strict offline mode.*missing pinned wasi-libc/,
+        )
+        assert.equal(installerCalls, 0, "Installer started on missing Wayland sysroot")
+        assert.equal(existsSync(logFile), false, "Network attempted on missing Wayland sysroot")
+      },
+    )
+
+    await withAsyncNetworkTrapped(
+      join(root, "trap-wayland-corrupt-sysroot"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: validWaylandCorruptSysrootDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
+          /Strict offline mode.*wasi-libc.*checksum mismatch/,
+        )
+        assert.equal(installerCalls, 0, "Installer started on corrupt Wayland sysroot")
+        assert.equal(existsSync(logFile), false, "Network attempted on corrupt Wayland sysroot")
+      },
+    )
+
+    /* 4. Valid SDL3 + valid C/C++ sysroots with missing transitive Mesa archive fail BEFORE installer starts. */
+    await withAsyncNetworkTrapped(
+      join(root, "trap-sdl-missing-transitive"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: sdlWithSysrootMissingTransitiveDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
+          /Strict offline mode.*missing pinned mesa-wink archive/,
+        )
+        assert.equal(installerCalls, 0, "Installer started despite missing transitive Mesa archive")
+        assert.equal(existsSync(logFile), false, "Network attempted on missing transitive archive")
+      },
+    )
+
+    /* 5. All valid SDL3 + Wink + Tint + Wayland sources with missing/corrupt sysroot fail BEFORE installer starts. */
+    await withAsyncNetworkTrapped(
+      join(root, "trap-sdl-missing-sysroot"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: allSourcesNoSysrootDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
+          /Strict offline mode.*missing pinned wasi-libc/,
+        )
+        assert.equal(installerCalls, 0, "Installer started despite missing SDL3 sysroot")
+        assert.equal(existsSync(logFile), false, "Network attempted on missing SDL3 sysroot")
+      },
+    )
+
+    await withAsyncNetworkTrapped(
+      join(root, "trap-sdl-corrupt-sysroot"),
+      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: allSourcesCorruptSysrootDir },
+      async (logFile) => {
+        await assert.rejects(
+          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
+          /Strict offline mode.*wasi-libc.*checksum mismatch/,
+        )
+        assert.equal(installerCalls, 0, "Installer started despite corrupt SDL3 sysroot")
+        assert.equal(existsSync(logFile), false, "Network attempted on corrupt SDL3 sysroot")
       },
     )
   } finally {
@@ -661,10 +917,13 @@ async function testCompositorPostCloseDisconnectErrnoIsSuppressed(): Promise<voi
     compositor.sendClose(1)
     await harness.waitCloseSent()
 
-    /* Peer-disconnect EPIPE on trailing teardown reply must NOT fail clean close. */
+    /* Peer-disconnect EPIPE on trailing teardown reply must NOT fail clean close.
+     * Wait for the following serialized wl_display.delete_id send so we know the compositor
+     * has already received and processed the EPIPE reply for wl_callback.done before asserting. */
     harness.failSyncDoneSendWith(TEST_SYNC_EPIPE_ERRNO)
     harness.pushClientBytes(encodeWlMsg(WL_DISPLAY_ID, WL_OP.DISPLAY_SYNC, [WL_SYNC_CALLBACK_ID]))
     await harness.waitSyncDoneSent()
+    await harness.waitSyncDeleteIdSent()
     await compositor.raceFatal(Promise.resolve("exited"))
     await compositor.close()
   } finally {
