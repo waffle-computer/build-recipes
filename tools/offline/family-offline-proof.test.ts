@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
@@ -27,7 +28,12 @@ import {
   verifyAndLoadInstalledSdk,
   type VerifiedInstalledSdk,
 } from "../wafflify-cli.ts"
-import { resolveRawWasmPathForProgram, verifyFamilyOfflineProof } from "./family-offline-proof.ts"
+import {
+  OFFLINE_REBUILD_ENV_VALUES,
+  resolveRawWasmPathForProgram,
+  verifyFamilyOfflineProof,
+  type OfflineRawRebuildContext,
+} from "./family-offline-proof.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
@@ -425,6 +431,220 @@ async function runExactParityAndDriftChecks(): Promise<void> {
   }
 }
 
+function assertOfflineRebuildContext(context: OfflineRawRebuildContext): void {
+  expect(context.family).toBe(FAMILY.AWK)
+  expect(context.hydratedRoot).not.toBe(REPO_ROOT)
+  expect(existsSync(join(context.packageRoot, "sources.lock.json"))).toBe(true)
+  expect(existsSync(join(context.packageRoot, "dist"))).toBe(false)
+  expect(context.sysroots.has("wasm32-wasip1")).toBe(true)
+  expect(context.upstreamArchiveDir).toBeUndefined()
+  expect(context.programs).toEqual([
+    { programId: "awk", routeId: "awk-onetrueawk-c", target: "wasm32-wasip1" },
+  ])
+  expect(context.env.WAFFLE_OFFLINE).toBe(OFFLINE_REBUILD_ENV_VALUES.WAFFLE_OFFLINE)
+  expect(context.env.CARGO_NET_OFFLINE).toBe(OFFLINE_REBUILD_ENV_VALUES.CARGO_NET_OFFLINE)
+  expect(context.env.npm_config_offline).toBe(OFFLINE_REBUILD_ENV_VALUES.NPM_CONFIG_OFFLINE)
+  expect(context.env.GITHUB_TOKEN).toBeUndefined()
+  expect(context.env.GH_TOKEN).toBeUndefined()
+  expect(process.env.WAFFLE_OFFLINE).toBe(OFFLINE_REBUILD_ENV_VALUES.WAFFLE_OFFLINE)
+  assert.throws(
+    () => globalThis.fetch("https://example.invalid/should-not-fetch"),
+    /Offline raw rebuild refused network fetch/,
+  )
+}
+
+async function runOfflineRawRebuildChecks(): Promise<void> {
+  const lock = readCommittedSdkLock(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
+    cacheDir: defaultSdkCacheDir(REPO_ROOT),
+  })
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  }).trim()
+  const wasiLibcArchiveDir = resolveAvailableWasiLibcArchiveDir()
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-rebuild-"))
+  try {
+    const rawBytes = minimalGuest()
+    const expectedRawSha = sha256Hex(rawBytes)
+    const rawWasm = join(scratch, "checkout-awk.wasm")
+    writeFileSync(rawWasm, rawBytes)
+
+    const distDir = join(scratch, "dist")
+    const evidenceDir = join(scratch, "evidence")
+    const warmCacheDir = join(scratch, "warm-staged-cache")
+    mkdirSync(distDir, { recursive: true })
+    mkdirSync(evidenceDir, { recursive: true })
+    mkdirSync(warmCacheDir, { recursive: true })
+
+    stageFixtureWithNode(rawWasm, join(distDir, "awk.wasm"))
+    copyFileSync(join(distDir, "awk.wasm"), join(warmCacheDir, "awk.wasm"))
+    copyFileSync(join(distDir, "awk-program.json"), join(warmCacheDir, "awk-program.json"))
+
+    const noticesText = wasiLibcNotices()
+    const sizesJson = `${JSON.stringify({ schemaVersion: 1, strippedBytes: 42 })}\n`
+    const lockBytes = readFileSync(resolve(REPO_ROOT, "packages/awk/sources.lock.json"))
+    writeFileSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), noticesText)
+    writeFileSync(join(distDir, "awk.sizes.json"), sizesJson)
+    writeFileSync(join(distDir, "awk.source.json"), lockBytes)
+    copyFileSync(join(distDir, "awk.sizes.json"), join(evidenceDir, "awk.sizes.json"))
+    copyFileSync(join(distDir, "awk.source.json"), join(evidenceDir, "awk.source.json"))
+
+    const admitted = admitProgramArtifacts(scratch, {
+      family: FAMILY.AWK,
+      requireCompanions: true,
+      requireWasiLibcNotice: true,
+      files: [
+        "dist/awk.wasm",
+        "dist/awk-program.json",
+        "dist/awk.sizes.json",
+        "dist/awk.source.json",
+        "dist/THIRD_PARTY_NOTICES.txt",
+      ],
+    })
+    const { publicArtifacts, spdx } = buildPublicAndSpdxForAdmitted(
+      FAMILY.AWK,
+      scratch,
+      admitted.files,
+    )
+    const baseOptions = {
+      repoRoot: REPO_ROOT,
+      family: FAMILY.AWK,
+      packageRoot: scratch,
+      sourceCommit: commit,
+      lock,
+      sdk,
+      spdx,
+      publicArtifacts,
+      admitted,
+      evidenceDir,
+      wasiLibcArchiveDir,
+      verificationOverride: {},
+    }
+
+    // 1. Delete the checkout's raw Wasm path completely; rebuildRaw must rebuild from the hydrated
+    //    source tree, verify raw digest, and feed rebuilt bytes into staging parity without reading checkout raw Wasm.
+    rmSync(rawWasm)
+    expect(existsSync(rawWasm)).toBe(false)
+    const rebuiltOk = await verifyFamilyOfflineProof({
+      ...baseOptions,
+      rawRoutes: [
+        {
+          routeId: "awk-onetrueawk-c",
+          wasmPath: rawWasm,
+          expectedSha256: expectedRawSha,
+          expectedBytes: rawBytes.byteLength,
+        },
+      ],
+      rebuildRaw: (context) => {
+        assertOfflineRebuildContext(context)
+        const archivedLock = readFileSync(join(context.packageRoot, "sources.lock.json"))
+        expect(sha256Hex(archivedLock)).toBe(sha256Hex(lockBytes))
+        const rebuiltPath = join(context.outputDir, "awk.wasm")
+        writeFileSync(rebuiltPath, rawBytes)
+        return [{ routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }]
+      },
+    })
+    expect(existsSync(rawWasm)).toBe(false)
+    expect(rebuiltOk.replayedPrograms).toEqual(["awk"])
+    expect(rebuiltOk.rebuiltRawPrograms).toEqual([
+      {
+        programId: "awk",
+        routeId: "awk-onetrueawk-c",
+        target: "wasm32-wasip1",
+        bytes: rawBytes.byteLength,
+        sha256: expectedRawSha,
+      },
+    ])
+    expect(rebuiltOk.verifiedOutputCount).toBe(admitted.files.length)
+
+    // Restore checkout raw Wasm + warm staged cache + an unarchived checkout source file.
+    writeFileSync(rawWasm, rawBytes)
+    const unarchivedSourceName = "required-unarchived-input.c"
+    writeFileSync(join(scratch, unarchivedSourceName), "int main(void) { return 0; }\n")
+    expect(existsSync(join(warmCacheDir, "awk.wasm"))).toBe(true)
+    expect(existsSync(rawWasm)).toBe(true)
+
+    const checkoutRoutes = [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }]
+
+    // 2. Returning the checkout raw path or symlinking to it must fail containment checks.
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        ...baseOptions,
+        rawRoutes: checkoutRoutes,
+        rebuildRaw: () => [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }],
+      }),
+      /must reside inside the hydrated archive or offline output directory/,
+    )
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        ...baseOptions,
+        rawRoutes: checkoutRoutes,
+        rebuildRaw: (context) => {
+          const linkPath = join(context.outputDir, "awk.wasm")
+          symlinkSync(rawWasm, linkPath)
+          return [{ routeId: "awk-onetrueawk-c", wasmPath: linkPath }]
+        },
+      }),
+      /must not be a symlink/,
+    )
+
+    // 3. When a required archived source input is missing from the hydrated tree, offline proof MUST fail
+    //    even though the warm staged cache, checkout dist/, and checkout raw Wasm are all present.
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        ...baseOptions,
+        rawRoutes: checkoutRoutes,
+        rebuildRaw: (context) => {
+          const archivedInput = join(context.packageRoot, unarchivedSourceName)
+          assert.ok(
+            existsSync(archivedInput),
+            `Missing required archived source input: ${unarchivedSourceName}`,
+          )
+          const rebuiltPath = join(context.outputDir, "awk.wasm")
+          writeFileSync(rebuiltPath, rawBytes)
+          return [{ routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }]
+        },
+      }),
+      /Missing required archived source input: required-unarchived-input\.c/,
+    )
+
+    // 4. Diverged rebuilt raw bytes (same length 1-byte mutation and length change) must fail clearly.
+    const sameLengthMutated = Uint8Array.from(rawBytes)
+    sameLengthMutated[sameLengthMutated.byteLength - 1] =
+      (sameLengthMutated[sameLengthMutated.byteLength - 1]! ^ 0x01) & 0xff
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        ...baseOptions,
+        rawRoutes: checkoutRoutes,
+        rebuildRaw: (context) => {
+          const rebuiltPath = join(context.outputDir, "awk.wasm")
+          writeFileSync(rebuiltPath, sameLengthMutated)
+          return [{ routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }]
+        },
+      }),
+      /Rebuilt raw Wasm sha256 mismatch for awk\/awk/,
+    )
+
+    const longerMutated = new Uint8Array(rawBytes.byteLength + 1)
+    longerMutated.set(rawBytes, 0)
+    await assert.rejects(
+      verifyFamilyOfflineProof({
+        ...baseOptions,
+        rawRoutes: checkoutRoutes,
+        rebuildRaw: (context) => {
+          const rebuiltPath = join(context.outputDir, "awk.wasm")
+          writeFileSync(rebuiltPath, longerMutated)
+          return [{ routeId: "awk-onetrueawk-c", wasmPath: rebuiltPath }]
+        },
+      }),
+      /Rebuilt raw Wasm byte length mismatch for awk\/awk/,
+    )
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 describe("verifyFamilyOfflineProof", () => {
   test("only resolves Git through the threaded raw link", () => {
     const routes = rawRoutesForFamily(FAMILY.GIT_WASI)
@@ -453,6 +673,12 @@ describe("verifyFamilyOfflineProof", () => {
   test(
     "verifies exact byte parity on Node replay and rejects gzip drift, omitted outputs, and evidence drift",
     runExactParityAndDriftChecks,
+    90_000,
+  )
+
+  test(
+    "rebuilds raw Wasm strictly from hydrated archived sources and rejects missing inputs, checkout leaks, and raw digest drift",
+    runOfflineRawRebuildChecks,
     90_000,
   )
 })

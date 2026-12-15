@@ -99,18 +99,22 @@ export function partitionBrowserFamilies(
   return { shared, isolated }
 }
 
+function registerGroupFamilies(group: AcceptanceCaseGroup, assigned: Set<CanonicalFamily>): void {
+  for (const family of group.families) {
+    if (assigned.has(family)) {
+      throw new Error(`Family ${family} was assigned to multiple acceptance runtime groups`)
+    }
+    assigned.add(family)
+  }
+}
+
 function validateGroupMembership(
   cases: readonly FamilyAcceptanceCase[],
   groups: readonly AcceptanceCaseGroup[],
 ): void {
   const assigned = new Set<CanonicalFamily>()
   for (const group of groups) {
-    for (const family of group.families) {
-      if (assigned.has(family)) {
-        throw new Error(`Family ${family} was assigned to multiple acceptance runtime groups`)
-      }
-      assigned.add(family)
-    }
+    registerGroupFamilies(group, assigned)
   }
   for (const acceptanceCase of cases) {
     if (!assigned.has(acceptanceCase.family)) {

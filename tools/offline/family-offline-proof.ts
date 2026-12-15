@@ -11,12 +11,7 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { readFamilyInventory, type OnboardedFamily } from "../family-spec.ts"
-import {
-  guestVerification,
-  LINKED_ARTIFACTS,
-  findLinkedRoute,
-  resolveCanonicalCommandForRoute,
-} from "../linked-artifacts.ts"
+import { guestVerification, findLinkedRoute } from "../linked-artifacts.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { noticeFile, wasiLibcNoticePaths } from "../program-notices.ts"
@@ -39,12 +34,32 @@ import {
 } from "../runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../sdk-lock.ts"
 import {
+  OFFLINE_REBUILD_ENV_VALUES,
+  resolveRawRouteForProgram,
+  runOfflineRawRebuild,
+  stripTokens,
+  type OfflineRawRebuildCallback,
+  type OfflineRawRebuildContext,
+  type OfflineRebuildProgramTarget,
+  type RawRouteInput,
+  type RebuiltRawArtifactSummary,
+} from "./offline-raw-rebuild.ts"
+import {
   isUpstreamArchiveFamily,
   pinnedUpstreamArchivesForFamily,
   upstreamArchiveEntryPath,
   type PinnedUpstreamArchive,
 } from "./upstream-archives.ts"
 import { defaultSdkCacheDir, type VerifiedInstalledSdk } from "../wafflify-cli.ts"
+
+export {
+  OFFLINE_REBUILD_ENV_VALUES,
+  type OfflineRawRebuildCallback,
+  type OfflineRawRebuildContext,
+  type OfflineRebuildProgramTarget,
+  type RawRouteInput,
+  type RebuiltRawArtifactSummary,
+}
 
 const PYTHON_REQUIRED_IMPORTS = [
   "runtime_proc.process_id",
@@ -64,12 +79,6 @@ const BUN_BUILT_FAMILIES = new Set<OnboardedFamily>([FAMILY.COREUTILS, FAMILY.FI
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
 const REPLAY_SCRIPT_PATH = resolve(import.meta.dirname, "replay-stage-program.ts")
 
-export interface RawRouteInput {
-  readonly routeId: string
-  readonly wasmPath: string
-  readonly commandName?: string
-}
-
 export interface FamilyOfflineProofOptions {
   readonly repoRoot: string
   readonly family: OnboardedFamily
@@ -81,6 +90,7 @@ export interface FamilyOfflineProofOptions {
   readonly publicArtifacts: readonly PublicArtifactSummary[]
   readonly admitted: AdmittedFamilyResult
   readonly rawRoutes: readonly RawRouteInput[]
+  readonly rebuildRaw?: OfflineRawRebuildCallback
   readonly evidenceDir?: string
   readonly sdkCacheDir?: string
   readonly wasiLibcArchiveDir?: string
@@ -96,6 +106,7 @@ export interface FamilyOfflineProofResult {
   readonly archiveData: Buffer
   readonly receipt: CorrespondingSourceReceipt
   readonly replayedPrograms: readonly string[]
+  readonly rebuiltRawPrograms: readonly RebuiltRawArtifactSummary[]
   readonly verifiedOutputCount: number
 }
 
@@ -115,13 +126,6 @@ function resolveExecutableForRunner(kind: ReplayRunnerKind): string {
   const located = execFileSync("which", ["node"], { encoding: "utf8" }).trim()
   assert.ok(located.length > 0, "Provisioned node executable is required for offline replay")
   return located
-}
-
-function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const cleaned: NodeJS.ProcessEnv = { ...env }
-  delete cleaned.GITHUB_TOKEN
-  delete cleaned.GH_TOKEN
-  return cleaned
 }
 
 async function readVerifiedLibcArchive(
@@ -230,22 +234,7 @@ export function resolveRawWasmPathForProgram(
   target: WasiTarget,
   rawRoutes: readonly RawRouteInput[],
 ): string {
-  const expectedRoute = findLinkedRoute(family, programId, target)
-  assert.ok(expectedRoute, `Missing linked route contract for ${family}/${programId} (${target})`)
-  const matches = rawRoutes.filter((candidate) => {
-    const route = LINKED_ARTIFACTS.find((entry) => entry.id === candidate.routeId)
-    if (!route || route.id !== expectedRoute.id || route.target !== target) return false
-    return (
-      resolveCanonicalCommandForRoute(route, candidate.wasmPath, candidate.commandName) ===
-      programId
-    )
-  })
-  assert.equal(
-    matches.length,
-    1,
-    `Expected exactly 1 raw Wasm route for program "${programId}" (${target}), found ${matches.length}`,
-  )
-  return matches[0]!.wasmPath
+  return resolveRawRouteForProgram(family, programId, target, rawRoutes).wasmPath
 }
 
 function verificationForProgram(
@@ -296,15 +285,12 @@ function collectExpectedReplayedFiles(options: FamilyOfflineProofOptions): {
   return { expectedReplayedFiles, replayedPrograms }
 }
 
-function runArchivedStageProgramReplay(
+function resolveCheckoutRawWasmPaths(
   options: FamilyOfflineProofOptions,
-  runtimeDir: string,
-  replayDir: string,
-  specDir: string,
-): void {
-  const inventory = readFamilyInventory(options.repoRoot, options.family)
-  const targetByProgram = new Map(inventory.programs.map((entry) => [entry.id, entry.target]))
-  const programs = options.admitted.programs.map((program) => {
+  targetByProgram: ReadonlyMap<string, WasiTarget>,
+): ReadonlyMap<string, string> {
+  const paths = new Map<string, string>()
+  for (const program of options.admitted.programs) {
     const target = targetByProgram.get(program.id) ?? wasiTarget
     const rawWasmPath = resolveRawWasmPathForProgram(
       options.family,
@@ -312,6 +298,26 @@ function runArchivedStageProgramReplay(
       target,
       options.rawRoutes,
     )
+    paths.set(program.id, rawWasmPath)
+  }
+  return paths
+}
+
+function runArchivedStageProgramReplay(params: {
+  readonly options: FamilyOfflineProofOptions
+  readonly targetByProgram: ReadonlyMap<string, WasiTarget>
+  readonly rawWasmPathByProgram: ReadonlyMap<string, string>
+  readonly runtimeDir: string
+  readonly replayDir: string
+  readonly specDir: string
+  readonly cwd: string
+  readonly env: NodeJS.ProcessEnv
+}): void {
+  const { options, targetByProgram, rawWasmPathByProgram, runtimeDir, replayDir, specDir } = params
+  const programs = options.admitted.programs.map((program) => {
+    const target = targetByProgram.get(program.id) ?? wasiTarget
+    const rawWasmPath = rawWasmPathByProgram.get(program.id)
+    assert.ok(rawWasmPath, `Missing raw Wasm path for ${options.family}/${program.id}`)
     const producerReceiptPath =
       options.family === FAMILY.PYTHON
         ? resolve(options.packageRoot, dirname(program.wasmPath), PYTHON_CONTRACT.producerFilename)
@@ -330,8 +336,8 @@ function runArchivedStageProgramReplay(
   const runnerKind = options.replayRunner ?? defaultReplayRunnerForFamily(options.family)
   const executable = resolveExecutableForRunner(runnerKind)
   execFileSync(executable, [REPLAY_SCRIPT_PATH, specPath], {
-    cwd: options.repoRoot,
-    env: stripTokens(process.env),
+    cwd: params.cwd,
+    env: params.env,
     stdio: "inherit",
     maxBuffer: 32 * 1024 * 1024,
   })
@@ -605,8 +611,54 @@ export async function verifyFamilyOfflineProof(
   try {
     verifyHydratedUpstreamArchives(hydrated.root, upstreamArchives)
 
+    const inventory = readFamilyInventory(options.repoRoot, options.family)
+    const targetByProgram = new Map<string, WasiTarget>(
+      inventory.programs.map((entry) => [entry.id, entry.target]),
+    )
     const { expectedReplayedFiles, replayedPrograms } = collectExpectedReplayedFiles(options)
-    runArchivedStageProgramReplay(options, hydrated.runtimeDir, replayDir, replayScratch)
+
+    let rawWasmPathByProgram: ReadonlyMap<string, string>
+    let rebuiltRawPrograms: readonly RebuiltRawArtifactSummary[] = []
+    let replayCwd = options.repoRoot
+    let replayEnv = stripTokens(process.env)
+
+    if (options.rebuildRaw) {
+      const rebuilt = await runOfflineRawRebuild({
+        family: options.family,
+        hydratedRoot: hydrated.root,
+        runtimeDir: hydrated.runtimeDir,
+        wafflifyArchivePath: hydrated.wafflifyArchivePath,
+        sysroots: hydrated.sysroots,
+        ...(upstreamArchives.length > 0
+          ? { upstreamArchiveDir: join(hydrated.root, "upstream") }
+          : {}),
+        upstreamArchives,
+        outputDir: join(replayScratch, "raw"),
+        scratchDir: join(replayScratch, "tmp"),
+        admittedPrograms: options.admitted.programs,
+        targetByProgram,
+        defaultTarget: wasiTarget,
+        expectedRawRoutes: options.rawRoutes,
+        rebuildRaw: options.rebuildRaw,
+      })
+      rawWasmPathByProgram = rebuilt.rawWasmPathByProgram
+      rebuiltRawPrograms = rebuilt.rebuiltRawPrograms
+      replayCwd = hydrated.root
+      replayEnv = rebuilt.offlineEnv
+    } else {
+      rawWasmPathByProgram = resolveCheckoutRawWasmPaths(options, targetByProgram)
+    }
+
+    runArchivedStageProgramReplay({
+      options,
+      targetByProgram,
+      rawWasmPathByProgram,
+      runtimeDir: hydrated.runtimeDir,
+      replayDir,
+      specDir: replayScratch,
+      cwd: replayCwd,
+      env: replayEnv,
+    })
     const verifiedOutputCount = verifyCompleteInventoryAgainstAdmitted(
       options,
       expectedReplayedFiles,
@@ -622,6 +674,7 @@ export async function verifyFamilyOfflineProof(
       archiveData: built.archiveBytes,
       receipt: built.receipt,
       replayedPrograms,
+      rebuiltRawPrograms,
       verifiedOutputCount,
     }
   } finally {
