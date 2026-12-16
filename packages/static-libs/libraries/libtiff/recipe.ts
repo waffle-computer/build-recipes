@@ -2,11 +2,8 @@ import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
 
 /**
  * Upstream "simple_tests" (test/CMakeLists.txt), minus:
- * - test_ifd_loop_detection and test_RGBAImage, which open their images through a compiled-in
- *   absolute host source path;
- * - rational_precision2double and custom_dir_EXIF_231, which trap with an out-of-bounds access on
- *   wasm32 while setting custom RATIONAL tags through the variadic TIFFSetField interface. That
- *   is an open finding, not an accepted result.
+ * test_ifd_loop_detection and test_RGBAImage, which open their images through a compiled-in
+ * absolute host source path.
  */
 export const SIMPLE_TESTS = [
   "test_signed_tags",
@@ -17,8 +14,10 @@ export const SIMPLE_TESTS = [
   "rewrite",
   "raw_decode",
   "custom_dir",
+  "rational_precision2double",
   "test_write_read_tags",
   "test_transferfunction_write_read",
+  "custom_dir_EXIF_231",
   "defer_strile_loading",
   "defer_strile_writing",
   "test_directory",

@@ -155,13 +155,21 @@ export function emulationLibrary(emulation: WasiEmulation): string {
   return `-lwasi-emulated-${emulation}`
 }
 
+/**
+ * C stack every upstream test program links with. wasm-ld reserves 64 KiB unless told otherwise,
+ * while upstream tests assume a native multi-MiB stack (libtiff's write_test_tiff keeps a 406 KiB
+ * frame). It reaches executables only: archives carry no stack size, consumers pick their own.
+ */
+export const TEST_EXECUTABLE_STACK_BYTES = 1_048_576
+
 function cmakeList(values: readonly string[]): string {
   return values.map((value) => `"${value}"`).join(" ")
 }
 
 /**
  * Per-build toolchain overlay: the shared Waffle toolchain (Wasm only), dependency prefixes as
- * extra find roots, and path maps so archives carry no build-machine paths.
+ * extra find roots, the test-program stack size, and path maps so archives carry no build-machine
+ * paths.
  */
 function writeToolchainOverlay(options: {
   readonly path: string
@@ -203,6 +211,9 @@ function writeToolchainOverlay(options: {
   if (options.dependencyPrefixes.length > 0) {
     lines.push(`list(APPEND CMAKE_FIND_ROOT_PATH ${cmakeList(options.dependencyPrefixes)})`)
   }
+  lines.push(
+    `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,-z,stack-size=${TEST_EXECUTABLE_STACK_BYTES}")`,
+  )
   for (const emulation of options.wasiEmulations) {
     lines.push(`add_compile_definitions(${emulationDefine(emulation)})`)
     for (const language of ["C", "CXX"]) {
