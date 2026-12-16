@@ -2,9 +2,10 @@
 
 Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi and tar both link the zlib here.
 
-| Group       | Libraries                                                               |
-| ----------- | ----------------------------------------------------------------------- |
-| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10 |
+| Group       | Libraries                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10                        |
+| image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10 |
 
 ## Layout
 
@@ -33,4 +34,8 @@ Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-l
 
 - zstd's dictionary builder calls `clock()`, which Waffle's wasi-libc provides only through `-lwasi-emulated-process-clocks`. Consumers of zstd link it automatically.
 - The upstream unit-test phases of zstd's `fuzzer` and `zstreamtest` need more than 1 GiB, above the runtime's 256 MiB per-program limit, so the tests run their randomized fuzz phase instead.
-- CMake's WASI platform claims shared-library support, so the driver tells it otherwise. Upstreams that add `SHARED` targets unconditionally (brotli 1.0.10) build them as static archives.
+- CMake's WASI platform claims shared-library support and leaves `CMAKE_EXECUTABLE_SUFFIX` empty. The driver corrects both right after `project()`, so shared-by-default options fall back to static and install rules find the `.wasm` programs.
+- Waffle's wasi-libc has no `tmpfile()` yet. libpng's `pngstest` and libtiff's tools (which libtiff installs all-or-nothing) wait on it.
+- Waffle's wasi-libc declares the C11 thread functions in `<threads.h>`, but `libc.a` defines none of `call_once`, `mtx_unlock`, `cnd_*`, `thrd_create`, `thrd_exit` or `tss_*`. OpenEXR builds with `OPENEXR_ENABLE_THREADING=OFF` until it does.
+- wasm-ld gives a program a 64 KiB C stack unless it links with `-z stack-size`, while upstream tests assume a native multi-MiB stack (libtiff's `rational_precision2double` keeps a 406 KiB frame). Every upstream test program links with `TEST_EXECUTABLE_STACK_BYTES` (1 MiB). The archives carry no stack size; each consuming program sets its own.
+- Clang registers the destructor of a lifetime-extended namespace-scope temporary with `__cxa_atexit` directly, and on WebAssembly that signature traps at exit. One OpenEXR test file is patched to hold its string by value.

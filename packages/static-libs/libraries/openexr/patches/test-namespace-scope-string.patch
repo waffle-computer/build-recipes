@@ -1,0 +1,14 @@
+--- a/src/test/OpenEXRTest/testBadTypeAttributes.cpp
++++ b/src/test/OpenEXRTest/testBadTypeAttributes.cpp
+@@ -290,7 +290,10 @@
+     assert (caught);
+ }
+ 
+-const std::string& NOTYPEATTR = "";
++// Held by value: Clang registers a lifetime-extended namespace-scope temporary's destructor with
++// __cxa_atexit directly, and on WebAssembly that destructor's signature (it returns this) traps
++// at exit.
++const std::string NOTYPEATTR = "";
+ 
+ template <class IN, class OUT>
+ void

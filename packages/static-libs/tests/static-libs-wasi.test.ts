@@ -6,6 +6,7 @@ import { describe, test } from "bun:test"
 import type { Runtime } from "@waffle-os/runtime"
 import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
 import {
+  isStaticLibrary,
   isStaticLibraryGroup,
   NATIVE_TARGET,
   readStaticLibraryLock,
@@ -16,15 +17,23 @@ import {
 } from "../../../tools/static-libraries.ts"
 import type { GuestRun, LibraryTest, LibraryTestContext } from "../scripts/recipe.ts"
 import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
-import { ensureStaticLibraries, type InstalledStaticLibrary } from "../scripts/static-libs.ts"
+import { ensureStaticLibraries } from "../scripts/static-libs.ts"
 
 const GUEST_ROOT = "/static-libs"
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
-const TEST_TIMEOUT_MS = 600_000
+/** A hang cap, not a speed target: OpenEXR's upstream suite alone runs about 15 minutes. */
+const TEST_TIMEOUT_MS = 2_400_000
 const EXECUTABLE_MODE = 0o755
 const decoder = new TextDecoder()
 
+/** STATIC_LIBS_GROUP narrows to one CI group; STATIC_LIBS_ONLY to named libraries. */
 function selectedLibraries(): readonly StaticLibrary[] {
+  const only = process.env.STATIC_LIBS_ONLY
+  if (only !== undefined) {
+    const names = only.split(",")
+    for (const name of names) assert.ok(isStaticLibrary(name), `Unknown static library: ${name}`)
+    return names as StaticLibrary[]
+  }
   const group = process.env.STATIC_LIBS_GROUP
   if (group === undefined) return Object.values(STATIC_LIBRARY)
   assert.ok(isStaticLibraryGroup(group), `Unknown STATIC_LIBS_GROUP: ${group}`)
@@ -36,14 +45,20 @@ async function loadTest(library: StaticLibrary): Promise<LibraryTest> {
   return ((await import(url.href)) as { readonly default: LibraryTest }).default
 }
 
-async function installTestFiles(runtime: Runtime, installed: InstalledStaticLibrary, dir: string) {
-  for (const name of readdirSync(installed.testsDir)) {
-    const bytes = readFileSync(join(installed.testsDir, name))
-    const program = name.endsWith(".wasm")
-    const guestName = program ? name.slice(0, -".wasm".length) : name
+/** Copy a host test tree into the guest; top-level `.wasm` files become executable programs. */
+async function installTestTree(runtime: Runtime, hostDir: string, guestDir: string, top: boolean) {
+  for (const entry of readdirSync(hostDir, { withFileTypes: true })) {
+    const hostPath = join(hostDir, entry.name)
+    if (entry.isDirectory()) {
+      await runtime.filesystem.mkdirp(`${guestDir}/${entry.name}`)
+      await installTestTree(runtime, hostPath, `${guestDir}/${entry.name}`, false)
+      continue
+    }
+    const program = top && entry.name.endsWith(".wasm")
+    const guestName = program ? entry.name.slice(0, -".wasm".length) : entry.name
     await runtime.filesystem.writeFile(
-      `${dir}/${guestName}`,
-      bytes,
+      `${guestDir}/${guestName}`,
+      readFileSync(hostPath),
       program ? { mode: EXECUTABLE_MODE } : {},
     )
   }
@@ -75,12 +90,17 @@ async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarg
   const directory = `${GUEST_ROOT}/${library}`
   try {
     await runtime.filesystem.mkdirp(directory)
-    await installTestFiles(runtime, installed, directory)
+    await installTestTree(runtime, installed.testsDir, directory, true)
     const run: LibraryTestContext["run"] = (program, args, options) =>
       runGuest(runtime, directory, program, args, options?.stdin)
+    const listTestFiles = (relativeDirectory: string) =>
+      readdirSync(join(installed.testsDir, relativeDirectory), { withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => entry.name)
+        .toSorted()
     await (
       await loadTest(library)
-    )({ runtime, directory, run })
+    )({ runtime, directory, run, listTestFiles })
   } finally {
     await runtime.dispose()
   }

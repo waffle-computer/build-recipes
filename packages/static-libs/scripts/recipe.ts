@@ -48,7 +48,7 @@ export interface StaticLibraryRecipe {
   readonly testWasiEmulations?: readonly WasiEmulation[]
   /** Upstream test executables built for Wasm targets and kept beside the install. */
   readonly testPrograms?: Readonly<Record<string, UpstreamTestProgram>>
-  /** Upstream test inputs copied from the extracted source tree, keyed by name. */
+  /** Upstream test files or directories copied from the extracted source tree, keyed by name. */
   readonly testData?: Readonly<Record<string, string>>
 }
 
@@ -63,6 +63,8 @@ export interface LibraryTestContext {
   readonly runtime: Runtime
   /** Guest directory holding the test programs and data files. */
   readonly directory: string
+  /** Sorted file names in a staged test-data directory, relative to `directory`. */
+  readonly listTestFiles: (relativeDirectory: string) => readonly string[]
   readonly run: (
     program: string,
     args: readonly string[],

@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -49,6 +50,7 @@ const COMMAND_TIMEOUT_SECONDS = 1800
 const SOURCE_PREFIX = "/usr/src"
 const STORE_PREFIX = "/usr/lib/waffle-static"
 const CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+const WASM_EXECUTABLE_SUFFIX = ".wasm"
 /**
  * Installed programs, manuals and documents are not link inputs: upstream CLIs are kept as test
  * programs instead, and license texts ship from the lock.
@@ -168,13 +170,21 @@ export function emulationLibrary(emulation: WasiEmulation): string {
   return `-lwasi-emulated-${emulation}`
 }
 
+/**
+ * C stack every upstream test program links with. wasm-ld reserves 64 KiB unless told otherwise,
+ * while upstream tests assume a native multi-MiB stack (libtiff's write_test_tiff keeps a 406 KiB
+ * frame). It reaches executables only: archives carry no stack size, consumers pick their own.
+ */
+export const TEST_EXECUTABLE_STACK_BYTES = 1_048_576
+
 function cmakeList(values: readonly string[]): string {
   return values.map((value) => `"${value}"`).join(" ")
 }
 
 /**
  * Per-build toolchain overlay: the shared Waffle toolchain (Wasm only), dependency prefixes as
- * extra find roots, and path maps so archives carry no build-machine paths.
+ * extra find roots, the test-program stack size, and path maps so archives carry no build-machine
+ * paths.
  */
 function writeToolchainOverlay(options: {
   readonly path: string
@@ -199,14 +209,26 @@ function writeToolchainOverlay(options: {
   }
   const waffleToolchain = resolve(runtimeBuildInputs().root, "cmake/waffle-toolchain.cmake")
   lines.unshift(`include("${waffleToolchain}")`)
-  // CMake's WASI platform claims shared-library support. The store holds static archives only, so
-  // after project() every SHARED target an upstream adds unconditionally is built static.
-  const staticOnly = join(dirname(options.path), "static-only.cmake")
-  writeFileSync(staticOnly, "set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE)\n")
+  // Platform facts CMake's (empty) WASI platform module gets wrong, applied right after project()
+  // because the platform setup overwrites them when they come from the toolchain file:
+  // - it claims shared-library support, but the store holds static archives only, so upstream
+  //   options that default to shared builds fall back to static and an unconditional SHARED
+  //   target fails at configure time;
+  // - it leaves CMAKE_EXECUTABLE_SUFFIX empty (the Waffle toolchain sets only the per-language
+  //   suffixes), so install rules built from it would miss the .wasm files.
+  const staticOnly = join(dirname(options.path), "wasi-platform.cmake")
+  const platform = [
+    "set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE)",
+    `set(CMAKE_EXECUTABLE_SUFFIX "${WASM_EXECUTABLE_SUFFIX}")`,
+  ]
+  writeFileSync(staticOnly, `${platform.join("\n")}\n`)
   lines.push(`set(CMAKE_PROJECT_INCLUDE "${staticOnly}")`)
   if (options.dependencyPrefixes.length > 0) {
     lines.push(`list(APPEND CMAKE_FIND_ROOT_PATH ${cmakeList(options.dependencyPrefixes)})`)
   }
+  lines.push(
+    `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,-z,stack-size=${TEST_EXECUTABLE_STACK_BYTES}")`,
+  )
   for (const emulation of options.wasiEmulations) {
     lines.push(`add_compile_definitions(${emulationDefine(emulation)})`)
     for (const language of ["C", "CXX"]) {
@@ -314,7 +336,9 @@ function configureArgs(
     `-DCMAKE_C_FLAGS_RELEASE=${RELEASE_FLAGS}`,
     `-DCMAKE_CXX_FLAGS_RELEASE=${RELEASE_FLAGS}`,
     `-DCMAKE_INSTALL_PREFIX=${join(request.entry, STORE_LAYOUT.PREFIX)}`,
-    "-DCMAKE_INSTALL_LIBDIR=lib",
+    // STRING, not PATH: a relative PATH cache value is made absolute against the build directory
+    // by upstreams that redeclare it (libjpeg-turbo ships its own GNUInstallDirs).
+    "-DCMAKE_INSTALL_LIBDIR:STRING=lib",
     `-DCMAKE_PREFIX_PATH=${prefixes.join(";")}`,
     // The user and system package registries live outside every key input.
     "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
@@ -338,7 +362,7 @@ function stageTests(
     copyFileSync(join(dirs.build, program.output), join(testsDir, `${name}.wasm`))
   }
   for (const [name, path] of Object.entries(recipe.testData ?? {})) {
-    copyFileSync(join(dirs.source, path), join(testsDir, name))
+    cpSync(join(dirs.source, path), join(testsDir, name), { recursive: true })
   }
 }
 

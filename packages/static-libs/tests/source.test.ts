@@ -91,11 +91,15 @@ describe("static-libs lock", () => {
     }
   })
 
-  test("groups partition the libraries and close over their dependencies", () => {
+  test("groups partition the libraries and depend only on the same or earlier groups", () => {
     const grouped = Object.values(STATIC_LIBRARY_GROUPS).flat()
     assert.deepEqual(grouped.toSorted(), libraries.toSorted())
+    const seen = new Set<string>()
     for (const members of Object.values(STATIC_LIBRARY_GROUPS)) {
-      assert.deepEqual(staticLibraryClosure(lock, members).toSorted(), members.toSorted())
+      for (const member of members) seen.add(member)
+      for (const library of staticLibraryClosure(lock, members)) {
+        assert.ok(seen.has(library), `${library} belongs to a later group than its dependents`)
+      }
     }
   })
 
