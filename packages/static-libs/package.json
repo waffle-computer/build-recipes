@@ -12,7 +12,7 @@
   "type": "module",
   "scripts": {
     "build": "bun scripts/cli.ts build",
-    "test:source": "bun test tests/source.test.ts",
+    "test:source": "bun test tests/source.test.ts tests/build-inputs.test.ts",
     "test:wasi": "bun test tests/static-libs-wasi.test.ts",
     "typecheck": "tsc -p ."
   },
