@@ -215,6 +215,9 @@ jobs:
           key: wink-threads-${{ runner.os }}-${{ env.WASI_SDK_SHA256 }}-${{ hashFiles('packages/wink/**', 'packages/webgpu-sdk/include/**', 'packages/webgpu-sdk/scripts/**', 'waffle-sdk.lock.json', 'bun.lock') }}
 
       - name: Build Wink, libepoxy and the epoxy test program (wasm32-wasip1-threads)
+        env:
+          # The pinned C++ wasi-libc sysroot is a GitHub release asset.
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun packages/epoxy-wink/scripts/build-test.ts
 
       - name: Run libepoxy provenance, offline-source and hygiene tests
