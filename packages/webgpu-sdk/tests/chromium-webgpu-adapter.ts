@@ -180,7 +180,7 @@ export async function waitForWebGpuAdapter(
   let attempts = 0
   for (;;) {
     attempts += 1
-    const adapter = await readPageAdapter(page)
+    const adapter = await readPageAdapterBefore(page, deadline)
     if (adapter) return adapter
     if (performance.now() + pollMs > deadline) {
       throw new WebGpuAdapterNotReadyError(
@@ -188,6 +188,26 @@ export async function waitForWebGpuAdapter(
       )
     }
     await sleep(pollMs)
+  }
+}
+
+/* One attempt, bounded by the overall deadline: a requestAdapter() that never settles
+ * counts as no adapter instead of holding the wait past timeoutMs. */
+async function readPageAdapterBefore(
+  page: Page,
+  deadline: number,
+): Promise<PageWebGpuAdapter | null> {
+  const abandon = new AbortController()
+  const request = readPageAdapter(page)
+  /* An abandoned evaluate rejects when the page closes; that is expected, not a failure. */
+  request.catch(() => undefined)
+  const expired = sleep(Math.max(0, deadline - performance.now()), null, {
+    signal: abandon.signal,
+  }).catch(() => null)
+  try {
+    return await Promise.race([request, expired])
+  } finally {
+    abandon.abort()
   }
 }
 

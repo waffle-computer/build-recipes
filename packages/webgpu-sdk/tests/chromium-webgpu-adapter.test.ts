@@ -22,6 +22,8 @@ interface StubConfig {
   /* How many requestAdapter() calls resolve null first; NEVER keeps resolving null. */
   readonly nulls: number
   readonly adapter: PageWebGpuAdapter
+  /* requestAdapter() never settles, like a GPU process that hangs while starting. */
+  readonly hangs?: boolean
 }
 
 interface StubWindow {
@@ -42,12 +44,13 @@ afterAll(async () => {
  * its GPU process is still starting: requestAdapter() resolves null. */
 async function openStubPage(config: StubConfig): Promise<Page> {
   const page = await browser.newPage()
-  await page.addInitScript(({ nulls, adapter }: StubConfig) => {
+  await page.addInitScript(({ nulls, adapter, hangs }: StubConfig) => {
     const state = globalThis as typeof globalThis & StubWindow
     state.__requestAdapterCalls = 0
     const gpu = {
       requestAdapter: async () => {
         state.__requestAdapterCalls = (state.__requestAdapterCalls ?? 0) + 1
+        if (hangs) return new Promise<never>(() => undefined)
         const ready = nulls >= 0 && state.__requestAdapterCalls > nulls
         if (!ready) return null
         const { isFallbackAdapter, ...info } = adapter
@@ -69,6 +72,17 @@ function requestAdapterCalls(page: Page): Promise<number> {
 describe("waitForWebGpuAdapter", () => {
   test("throws WebGpuAdapterNotReadyError when requestAdapter keeps resolving null", async () => {
     const page = await openStubPage({ nulls: NEVER, adapter: STUB_ADAPTER })
+    try {
+      await expect(waitForWebGpuAdapter(page, TEST_READY_OPTIONS)).rejects.toBeInstanceOf(
+        WebGpuAdapterNotReadyError,
+      )
+    } finally {
+      await page.close()
+    }
+  })
+
+  test("throws WebGpuAdapterNotReadyError when requestAdapter never settles", async () => {
+    const page = await openStubPage({ nulls: NEVER, adapter: STUB_ADAPTER, hangs: true })
     try {
       await expect(waitForWebGpuAdapter(page, TEST_READY_OPTIONS)).rejects.toBeInstanceOf(
         WebGpuAdapterNotReadyError,
