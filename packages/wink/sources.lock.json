@@ -14,7 +14,8 @@
         "patches/mesa-wink/0003-wink-waffle-surface-swap-and-resize.patch",
         "patches/mesa-wink/0004-gex-wgpu-tint-deterministic-id.patch",
         "patches/mesa-wink/0005-wink-waffle-threaded-executor.patch",
-        "patches/mesa-wink/0006-wink-detach-on-device-lost.patch"
+        "patches/mesa-wink/0006-wink-detach-on-device-lost.patch",
+        "patches/mesa-wink/0007-wink-waffle-preferred-surface-format.patch"
       ]
     },
     "dawn": {
