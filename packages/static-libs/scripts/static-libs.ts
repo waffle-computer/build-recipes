@@ -43,6 +43,7 @@ const RELEASE_FLAGS = "-O2 -DNDEBUG"
 const COMMAND_TIMEOUT_SECONDS = 1800
 const SOURCE_PREFIX = "/usr/src"
 const STORE_PREFIX = "/usr/lib/waffle-static"
+const CMAKE_POLICY_VERSION_MINIMUM = "3.5"
 /**
  * Installed programs, manuals and documents are not link inputs: upstream CLIs are kept as test
  * programs instead, and license texts ship from the lock.
@@ -261,6 +262,9 @@ function configureArgs(
     "-DCMAKE_INSTALL_LIBDIR=lib",
     `-DCMAKE_PREFIX_PATH=${dependencyPrefixes.join(";")}`,
     "-DBUILD_SHARED_LIBS=OFF",
+    // CMake 4 refuses projects declaring cmake_minimum_required below 3.5 (brotli 1.0.10,
+    // libjpeg-turbo 2.1.3); older CMake releases ignore this variable.
+    `-DCMAKE_POLICY_VERSION_MINIMUM=${CMAKE_POLICY_VERSION_MINIMUM}`,
   ].concat(toolchain.cmakeArgs, recipe.cmakeOptions(recipeContext(request)))
 }
 
