@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { describe, test } from "bun:test"
+import { beforeAll, describe, test } from "bun:test"
 import {
   chmodSync,
   copyFileSync,
@@ -14,7 +14,13 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { readWasiLibcPin, wasiTarget, type WasiLibcPin } from "@waffle-os/runtime/tooling"
+import {
+  readWasiLibcPin,
+  releaseDownload,
+  wasiTarget,
+  type WasiLibcPin,
+} from "@waffle-os/runtime/tooling"
+import { writeCacheFileAtomic } from "../../../tools/runtime-bootstrap.ts"
 import {
   applyEnvOverrides,
   buildRoot,
@@ -441,53 +447,69 @@ interface RealArchiveSpec {
 }
 
 const TEST_REAL_ARCHIVE_CACHE = join(buildRoot, "test-offline-archives")
+/** Network hang cap per pinned upstream tarball; Dawn alone is tens of MB. */
+const REAL_ARCHIVE_DOWNLOAD_TIMEOUT_MS = 180_000
+/** Hang cap for prefetching every real pinned archive into a cold cache. */
+const REAL_ARCHIVE_PREFETCH_TIMEOUT_MS = 600_000
+/** Hang cap for tests that hash, copy and extract the real archives from the warm cache. */
+const REAL_ARCHIVE_TEST_TIMEOUT_MS = 120_000
+
+const { dawn, abseilCpp, spirvTools, spirvHeaders, mesaWink } = sourcesLock.upstreams
+const REAL_TINT_ARCHIVES: readonly RealArchiveSpec[] = [
+  { label: "dawn", url: dawn.archive, sha256: dawn.archiveSha256 },
+  { label: "abseil-cpp", url: abseilCpp.archive, sha256: abseilCpp.archiveSha256 },
+  { label: "spirv-tools", url: spirvTools.archive, sha256: spirvTools.archiveSha256 },
+  { label: "spirv-headers", url: spirvHeaders.archive, sha256: spirvHeaders.archiveSha256 },
+]
+const REAL_MESA_ARCHIVE: RealArchiveSpec = {
+  label: "mesa-wink",
+  url: mesaWink.archive,
+  sha256: mesaWink.archiveSha256,
+}
+
+function realArchiveFilename(spec: RealArchiveSpec): string {
+  return `${spec.sha256}.tar.gz`
+}
+
+/** Verified local copy of a pinned archive: WAFFLE_UPSTREAM_ARCHIVE_DIR first, then the test cache. */
+function findVerifiedRealArchive(spec: RealArchiveSpec): string | undefined {
+  const filename = realArchiveFilename(spec)
+  const envDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  const candidates = (envDir ? [join(envDir, filename)] : []).concat([
+    join(TEST_REAL_ARCHIVE_CACHE, filename),
+  ])
+  return candidates.find((path) => existsSync(path) && sha256File(path) === spec.sha256)
+}
+
+async function prefetchRealArchive(spec: RealArchiveSpec): Promise<void> {
+  if (findVerifiedRealArchive(spec)) return
+  const response = await releaseDownload(spec.url, {
+    timeoutMs: REAL_ARCHIVE_DOWNLOAD_TIMEOUT_MS,
+    expectedSha256: spec.sha256,
+  })
+  assert.ok(response.ok, `${spec.label} archive download failed: HTTP ${response.status}`)
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  assert.equal(sha256Bytes(bytes), spec.sha256, `Downloaded ${spec.label} SHA-256 mismatch`)
+  /* Temp file + rename; the temp file is removed if the write fails. */
+  writeCacheFileAtomic(TEST_REAL_ARCHIVE_CACHE, realArchiveFilename(spec), bytes)
+}
+
+/** Fills the test archive cache once, outside any single test's timeout. */
+async function prefetchRealArchives(): Promise<void> {
+  await Promise.all(REAL_TINT_ARCHIVES.concat([REAL_MESA_ARCHIVE]).map(prefetchRealArchive))
+}
 
 function stageRealArchive(targetDir: string, spec: RealArchiveSpec): string {
-  const filename = `${spec.sha256}.tar.gz`
-  const dest = join(targetDir, filename)
-  if (existsSync(dest) && sha256File(dest) === spec.sha256) return dest
+  const source = findVerifiedRealArchive(spec)
+  assert.ok(source, `${spec.label} archive was not prefetched into ${TEST_REAL_ARCHIVE_CACHE}`)
   mkdirSync(targetDir, { recursive: true })
-  const envDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  if (envDir) {
-    const candidate = join(envDir, filename)
-    if (existsSync(candidate) && sha256File(candidate) === spec.sha256) {
-      copyFileSync(candidate, dest)
-      return dest
-    }
-  }
-  const cached = join(TEST_REAL_ARCHIVE_CACHE, filename)
-  if (existsSync(cached) && sha256File(cached) === spec.sha256) {
-    copyFileSync(cached, dest)
-    return dest
-  }
-  mkdirSync(TEST_REAL_ARCHIVE_CACHE, { recursive: true })
-  const tmpPath = `${cached}.${process.pid}.tmp`
-  execFileSync("curl", ["-fsSL", "--retry", "3", "-o", tmpPath, spec.url], { stdio: "inherit" })
-  assert.equal(sha256File(tmpPath), spec.sha256, `Downloaded ${spec.label} SHA-256 mismatch`)
-  copyFileSync(tmpPath, cached)
-  rmSync(tmpPath, { force: true })
-  copyFileSync(cached, dest)
+  const dest = join(targetDir, realArchiveFilename(spec))
+  copyFileSync(source, dest)
   return dest
 }
 
 function stageRealTintArchives(targetDir: string): void {
-  const { dawn, abseilCpp, spirvTools, spirvHeaders } = sourcesLock.upstreams
-  stageRealArchive(targetDir, { label: "dawn", url: dawn.archive, sha256: dawn.archiveSha256 })
-  stageRealArchive(targetDir, {
-    label: "abseil-cpp",
-    url: abseilCpp.archive,
-    sha256: abseilCpp.archiveSha256,
-  })
-  stageRealArchive(targetDir, {
-    label: "spirv-tools",
-    url: spirvTools.archive,
-    sha256: spirvTools.archiveSha256,
-  })
-  stageRealArchive(targetDir, {
-    label: "spirv-headers",
-    url: spirvHeaders.archive,
-    sha256: spirvHeaders.archiveSha256,
-  })
+  for (const spec of REAL_TINT_ARCHIVES) stageRealArchive(targetDir, spec)
 }
 
 function withNetworkTrapped<T>(
@@ -656,11 +678,7 @@ function testBuildTintAndSysrootColdOfflineTrapsNetwork(): void {
     mkdirSync(coldSourceCache, { recursive: true })
 
     stageRealTintArchives(validSourcesDir)
-    stageRealArchive(validSourcesDir, {
-      label: "mesa-wink",
-      url: sourcesLock.upstreams.mesaWink.archive,
-      sha256: sourcesLock.upstreams.mesaWink.archiveSha256,
-    })
+    stageRealArchive(validSourcesDir, REAL_MESA_ARCHIVE)
     for (const file of readdirSync(validSourcesDir)) {
       copyFileSync(join(validSourcesDir, file), join(corruptSysrootSourcesDir, file))
     }
@@ -849,13 +867,16 @@ describe("Wink full-pin atomic source cache (P1 #3)", () => {
 })
 
 describe("Wink strict offline archive and sysroot enforcement", () => {
+  beforeAll(prefetchRealArchives, REAL_ARCHIVE_PREFETCH_TIMEOUT_MS)
   test(
     "enforces WAFFLE_UPSTREAM_ARCHIVE_DIR using real checked-in Dawn, Abseil, SPIR-V, and Mesa pins",
     testWinkOfflineArchiveEnforcement,
+    REAL_ARCHIVE_TEST_TIMEOUT_MS,
   )
   test(
     "cold buildTint and sysroot resolution fail before network and verify local archives offline",
     testBuildTintAndSysrootColdOfflineTrapsNetwork,
+    REAL_ARCHIVE_TEST_TIMEOUT_MS,
   )
 })
 

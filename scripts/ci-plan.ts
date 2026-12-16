@@ -86,7 +86,8 @@ const SHARED_ROOT_FILES = new Set([
   "waffle-sdk.lock.json",
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
-const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
+/* Inputs of the GPU stack job besides Wink: the WebGPU SDK and libepoxy over Wink. */
+const GPU_STACK_PREFIXES = ["packages/webgpu-sdk/", "packages/epoxy-wink/"] as const
 const WINK_PREFIX = "packages/wink/"
 const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
 const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
@@ -317,7 +318,7 @@ function classifyStaticLibsPath(filePath: string, changes: ScopedChanges): void 
 function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResult {
   if (isDocsOnlyPath(filePath)) return SCOPED_PATH.docs
   if (isSharedInputPath(filePath)) return SCOPED_PATH.shared
-  if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
+  if (GPU_STACK_PREFIXES.some((prefix) => filePath.startsWith(prefix))) {
     changes.webGpuSdk = true
     return SCOPED_PATH.matched
   }
@@ -407,7 +408,8 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     families,
     guests: families.some((family) => PAIR_FAMILIES.has(family)),
     tools: true,
-    webGpuSdk: changes.webGpuSdk,
+    // The GPU stack job builds Wink and tests libepoxy over it, so a Wink change runs it.
+    webGpuSdk: changes.webGpuSdk || changes.wink,
     // wink_waffle.c compiles against the WebGPU SDK headers.
     wink: changes.wink || changes.webGpuSdk,
     staticLibGroups: staticLibs.groups,

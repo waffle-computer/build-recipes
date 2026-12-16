@@ -1,0 +1,139 @@
+--- a/src/dispatch_common.c
++++ b/src/dispatch_common.c
+@@ -162,6 +162,8 @@
+ #include <stdlib.h>
+ #ifdef _WIN32
+ #include <windows.h>
++#elif defined(__wasi__)
++#include <pthread.h>
+ #else
+ #include <dlfcn.h>
+ #include <err.h>
+@@ -173,7 +175,9 @@
+ 
+ #include "dispatch_common.h"
+ 
+-#if defined(__APPLE__)
++#if PLATFORM_HAS_WINK
++#include <wink.h>
++#elif defined(__APPLE__)
+ #define GLX_LIB "/opt/X11/lib/libGL.1.dylib"
+ #define OPENGL_LIB "/System/Library/Frameworks/OpenGL.framework/Versions/Current/OpenGL"
+ #define GLES1_LIB "libGLESv1_CM.so"
+@@ -272,7 +276,9 @@
+ #endif
+ };
+ 
++#if !PLATFORM_HAS_WINK
+ static bool library_initialized;
++#endif
+ 
+ static bool epoxy_current_context_is_glx(void);
+ 
+@@ -281,6 +287,7 @@
+ epoxy_egl_get_current_gl_context_api(void);
+ #endif
+ 
++#if !PLATFORM_HAS_WINK
+ CONSTRUCT (library_init)
+ 
+ static void
+@@ -345,6 +352,7 @@
+ 
+     return result;
+ }
++#endif /* !PLATFORM_HAS_WINK */
+ 
+ /**
+  * @brief Checks whether we're using OpenGL or OpenGL ES
+@@ -660,6 +668,55 @@
+     return epoxy_conservative_glx_dlsym(name, true);
+ }
+ 
++#if PLATFORM_HAS_WINK
++/*
++ * Wink exports no gl* symbols: every GL and GL ES entry point, core or
++ * extension, comes from wink_get_proc_address(), and the pointers are valid
++ * in every Wink context. So each resolver is that one lookup.
++ */
++void *
++epoxy_gl_dlsym(const char *name)
++{
++    return wink_get_proc_address(name);
++}
++
++void *
++epoxy_gles1_dlsym(const char *name)
++{
++    return wink_get_proc_address(name);
++}
++
++void *
++epoxy_gles2_dlsym(const char *name)
++{
++    return wink_get_proc_address(name);
++}
++
++void *
++epoxy_gles3_dlsym(const char *name)
++{
++    return wink_get_proc_address(name);
++}
++
++void *
++epoxy_get_core_proc_address(const char *name, int core_version)
++{
++    (void)core_version;
++    return wink_get_proc_address(name);
++}
++
++void *
++epoxy_get_bootstrap_proc_address(const char *name)
++{
++    return wink_get_proc_address(name);
++}
++
++void *
++epoxy_get_proc_address(const char *name)
++{
++    return wink_get_proc_address(name);
++}
++#else /* !PLATFORM_HAS_WINK */
+ static void
+ epoxy_load_gl(void)
+ {
+@@ -874,6 +931,7 @@
+ 
+     return NULL;
+ }
++#endif /* !PLATFORM_HAS_WINK */
+ 
+ WRAPPER_VISIBILITY (void)
+ WRAPPER(epoxy_glBegin)(GLenum primtype)
+--- a/src/dispatch_common.h
++++ b/src/dispatch_common.h
+@@ -35,12 +35,24 @@
+ #define PLATFORM_HAS_EGL ENABLE_EGL
+ #define PLATFORM_HAS_GLX 0
+ #define PLATFORM_HAS_WGL 0
++#elif defined(__wasi__)
++/* Waffle WASI: GL comes only from Wink's wink_get_proc_address(). There is
++ * no EGL, no GLX and no dynamic loader.
++ */
++#define PLATFORM_HAS_EGL 0
++#define PLATFORM_HAS_GLX 0
++#define PLATFORM_HAS_WGL 0
++#define PLATFORM_HAS_WINK 1
+ #else
+ #define PLATFORM_HAS_EGL ENABLE_EGL
+ #define PLATFORM_HAS_GLX ENABLE_GLX
+ #define PLATFORM_HAS_WGL 0
+ #endif
+ 
++#ifndef PLATFORM_HAS_WINK
++#define PLATFORM_HAS_WINK 0
++#endif
++
+ #include "epoxy/gl.h"
+ #if PLATFORM_HAS_GLX
+ #include "epoxy/glx.h"
