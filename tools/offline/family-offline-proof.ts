@@ -24,8 +24,12 @@ import {
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
-import { verifyPythonProducerReceipt } from "../python-descriptor.ts"
-import { FAMILY, PYTHON_CONTRACT } from "../release-schema.ts"
+import {
+  PYTHON_PRODUCER_FILENAME,
+  PYTHON_STDLIB_FILENAME,
+  verifyPythonProducerReceipt,
+} from "../payloads/python-descriptor.ts"
+import { FAMILY } from "../release-schema.ts"
 import {
   readCacheFileSafe,
   readPinnedUpstreamArchive,
@@ -322,7 +326,7 @@ function runArchivedStageProgramReplay(params: {
     assert.ok(rawWasmPath, `Missing raw Wasm path for ${options.family}/${program.id}`)
     const producerReceiptPath =
       options.family === FAMILY.PYTHON
-        ? resolve(options.packageRoot, dirname(program.wasmPath), PYTHON_CONTRACT.producerFilename)
+        ? resolve(options.packageRoot, dirname(program.wasmPath), PYTHON_PRODUCER_FILENAME)
         : undefined
     return {
       rawWasmPath,
@@ -385,8 +389,8 @@ function verifyPythonPassThroughBinding(
   assert.ok(pythonProgram, "Python offline proof missing admitted python program")
   const prefix =
     dirname(pythonProgram.wasmPath) === "." ? "" : `${dirname(pythonProgram.wasmPath)}/`
-  const producerRel = `${prefix}${PYTHON_CONTRACT.producerFilename}`
-  const stdlibRel = `${prefix}${PYTHON_CONTRACT.stdlibFilename}`
+  const producerRel = `${prefix}${PYTHON_PRODUCER_FILENAME}`
+  const stdlibRel = `${prefix}${PYTHON_STDLIB_FILENAME}`
   const producerBytes = passThroughBytes.get(producerRel)
   const stdlibBytes = passThroughBytes.get(stdlibRel)
   assert.ok(producerBytes, `Python pass-through missing ${producerRel}`)
@@ -490,7 +494,7 @@ function verifyCompleteInventoryAgainstAdmitted(
     const isEvidence = EVIDENCE_JSON_PATTERN.test(base)
     const isPythonAsset =
       options.family === FAMILY.PYTHON &&
-      (base === PYTHON_CONTRACT.producerFilename || base === PYTHON_CONTRACT.stdlibFilename)
+      (base === PYTHON_PRODUCER_FILENAME || base === PYTHON_STDLIB_FILENAME)
     assert.ok(
       isNotice || isEvidence || isPythonAsset,
       `Unexpected non-replayed admitted artifact "${relPath}" in ${options.family} offline proof`,

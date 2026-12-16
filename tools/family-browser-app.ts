@@ -15,7 +15,8 @@ import {
 } from "./browser/family-browser-scopes.ts"
 import { DnsWorld, pageDnsTransport } from "./network-fixtures/dns-world.ts"
 import { pageTransport, UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
-import { FAMILY, type PythonStdlibDescriptor } from "./release-schema.ts"
+import type { PythonStdlibDescriptor } from "./payloads/python-descriptor.ts"
+import { FAMILY } from "./release-schema.ts"
 
 export type {
   BrowserBorrowedStdlibMember,

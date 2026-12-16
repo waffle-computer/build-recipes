@@ -36,10 +36,11 @@ export function sourceDirectory(library: StaticLibrary, pin: StaticLibraryPin): 
 export async function readStaticLibraryArchive(
   library: StaticLibrary,
   pin: StaticLibraryPin,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<Uint8Array> {
   const label = `${STATIC_LIBS_ARCHIVE_SOURCE}/${library}`
   const expected = { sha256: pin.archiveSha256, bytes: pin.archiveBytes, label }
-  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  const archiveDir = env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) return readPinnedUpstreamArchive(archiveDir, expected)
   const response = await releaseDownload(pin.archive, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
   assert.ok(response.ok, `${label} archive download failed: HTTP ${response.status}`)
@@ -80,6 +81,7 @@ function applyPatches(library: StaticLibrary, pin: StaticLibraryPin, tree: strin
 export async function prepareSource(
   library: StaticLibrary,
   pin: StaticLibraryPin,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const directory = sourceDirectory(library, pin)
   const identity = sourceIdentity(pin)
@@ -93,7 +95,7 @@ export async function prepareSource(
     return directory
   }
   assert.ok(!existsSync(directory), `Unverified source directory present: ${directory}`)
-  const bytes = await readStaticLibraryArchive(library, pin)
+  const bytes = await readStaticLibraryArchive(library, pin, env)
   mkdirSync(sourcesRoot, { recursive: true })
   const stage = mkdtempSync(resolve(sourcesRoot, `.stage-${library}-`))
   try {

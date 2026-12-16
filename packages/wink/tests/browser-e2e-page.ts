@@ -26,6 +26,12 @@ export interface FatalRevokeCaseOutput {
   readonly bindAttemptsAfterRevoke: number
 }
 
+export interface GuestOutput {
+  readonly exitCode: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
 export interface WinkE2eOutput {
   readonly lifecycleExt: {
     readonly exitCode: number
@@ -51,11 +57,8 @@ export interface WinkE2eOutput {
   }
   readonly fatalGrantRevoked: FatalRevokeCaseOutput
   readonly fatalSurfaceLost: FatalRevokeCaseOutput
-  readonly smoke: {
-    readonly exitCode: number
-    readonly stdout: string
-    readonly stderr: string
-  }
+  readonly smoke: GuestOutput
+  readonly blenderCaps: GuestOutput
   readonly gears: {
     readonly exitCode: number
     readonly stdout: string
@@ -861,7 +864,7 @@ async function runOffscreenGuest(
   binPath: string,
   args: readonly string[],
   decoder: TextDecoder,
-): Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }> {
+): Promise<GuestOutput> {
   const session = display.createGraphicsSession(() => {})
   const run = await runtime.run(binPath, args, { graphics: session })
   return {
@@ -977,16 +980,19 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const [lifecycleBytes, smokeBytes, gearsBytes, sceneBytes, threadedBytes] = await Promise.all([
-      fetchWasm("/wasm/wink-lifecycle-test.wasm"),
-      fetchWasm("/wasm/wink_smoke.wasm"),
-      fetchWasm("/wasm/wink-gears.wasm"),
-      fetchWasm("/wasm/wink-gl33-scene.wasm"),
-      fetchWasm("/wasm/wink-threaded-test.wasm"),
-    ])
+    const [lifecycleBytes, smokeBytes, capsBytes, gearsBytes, sceneBytes, threadedBytes] =
+      await Promise.all([
+        fetchWasm("/wasm/wink-lifecycle-test.wasm"),
+        fetchWasm("/wasm/wink_smoke.wasm"),
+        fetchWasm("/wasm/wink-blender-caps.wasm"),
+        fetchWasm("/wasm/wink-gears.wasm"),
+        fetchWasm("/wasm/wink-gl33-scene.wasm"),
+        fetchWasm("/wasm/wink-threaded-test.wasm"),
+      ])
     await Promise.all([
       runtime.filesystem.writeFile("/bin/wink-lifecycle-test", lifecycleBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-smoke", smokeBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wink-blender-caps", capsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gears", gearsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gl33-scene", sceneBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-threaded-test", threadedBytes, { mode: 0o755 }),
@@ -1024,6 +1030,13 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
 
     /* 1. Upstream wink_smoke suite (both passes: native compression + CPU-decoded). */
     const smoke = await runOffscreenGuest(runtime, display, "/bin/wink-smoke", [], decoder)
+    const blenderCaps = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-blender-caps",
+      [],
+      decoder,
+    )
 
     /* 2. Animated 3D gears on GLES 3.0: deterministic ping/resize, continuous frame callback, and resize burst coalescing. */
     const gears = await runGearsWindow(runtime, display, net, decoder)
@@ -1042,6 +1055,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       fatalGrantRevoked,
       fatalSurfaceLost,
       smoke,
+      blenderCaps,
       gears,
       gearsContinuous,
       gearsResizeBurst,

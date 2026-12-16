@@ -20,10 +20,14 @@ import {
   wasiSysrootCommand,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
+import {
+  staticLibraryBuildEnv,
+  staticLibraryCacheKeys,
+} from "../../../tools/staged-cache/static-library-key.ts"
 import {
   NATIVE_TARGET,
   readStaticLibraryLock,
+  staticLibraryClosure,
   type StaticLibrary,
   type StaticLibraryLock,
   type StaticLibraryTarget,
@@ -118,11 +122,19 @@ interface Toolchain {
   readonly wasm?: { readonly sysroot: string; readonly sdk: string }
 }
 
-function wasmToolchain(target: WasiTarget, env: NodeJS.ProcessEnv): Toolchain {
-  const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true, env }
-  const [command, args] = wasiSysrootCommand(recipe)
+/**
+ * Provision the pinned sysroots with the caller's environment (release downloads may need a
+ * token), then resolve the toolchain from the scrubbed build environment the key measured.
+ */
+function wasmToolchain(
+  target: WasiTarget,
+  env: NodeJS.ProcessEnv,
+  buildEnv: NodeJS.ProcessEnv,
+): Toolchain {
+  const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
+  const [command, args] = wasiSysrootCommand({ ...recipe, env })
   execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
-  const config = wasiBuildConfiguration(recipe)
+  const config = wasiBuildConfiguration({ ...recipe, env: buildEnv })
   return {
     cmakeArgs: [
       `-DWAFFLE_SDK_PATH=${config.sdk}`,
@@ -209,9 +221,43 @@ interface BuildRequest {
   readonly entry: string
   readonly storeRoot: string
   readonly lock: StaticLibraryLock
-  readonly installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>
+  /** The library's installed transitive dependencies: all its build may see, all its key covers. */
+  readonly dependencies: readonly InstalledStaticLibrary[]
   readonly recipe: StaticLibraryRecipe
+  /** The caller's environment, for source archives, sysroot provisioning and scratch space. */
   readonly env: NodeJS.ProcessEnv
+  /** The scrubbed environment every CMake step runs in; see staticLibraryBuildEnv. */
+  readonly buildEnv: NodeJS.ProcessEnv
+}
+
+/**
+ * The installed transitive dependencies of `library`, dependencies first. This exact set feeds
+ * CMAKE_PREFIX_PATH, CMAKE_FIND_ROOT_PATH and PKG_CONFIG_LIBDIR, and matches the dependency keys
+ * folded into the library's own key; libraries built alongside it stay invisible.
+ */
+export function installedDependencyClosure(
+  library: StaticLibrary,
+  lock: StaticLibraryLock,
+  installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>,
+): readonly InstalledStaticLibrary[] {
+  return staticLibraryClosure(lock, lock[library].dependencies).map((dependency) => {
+    const found = installed.get(dependency)
+    assert.ok(found, `${library} needs ${dependency} installed first`)
+    return found
+  })
+}
+
+/** Search paths a build gets for its dependency closure. */
+export function dependencySearchPaths(dependencies: readonly InstalledStaticLibrary[]): {
+  readonly prefixes: readonly string[]
+  readonly pkgConfigLibdir: string
+} {
+  return {
+    prefixes: dependencies.map((dependency) => dependency.prefix),
+    pkgConfigLibdir: dependencies
+      .map((dependency) => join(dependency.libDir, "pkgconfig"))
+      .join(":"),
+  }
 }
 
 /**
@@ -219,20 +265,16 @@ interface BuildRequest {
  * whose installed descriptions already carry their full closure.
  */
 function linkEmulations(
-  library: StaticLibrary,
   recipe: StaticLibraryRecipe,
-  lock: StaticLibraryLock,
-  installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>,
+  dependencies: readonly InstalledStaticLibrary[],
 ): readonly WasiEmulation[] {
-  const inherited = lock[library].dependencies.flatMap(
-    (dependency) => installed.get(dependency)?.wasiEmulations ?? [],
-  )
+  const inherited = dependencies.flatMap((dependency) => dependency.wasiEmulations)
   return Array.from(new Set(inherited.concat(recipe.wasiEmulations ?? [])))
 }
 
 /** The build also links what only the upstream test programs need; consumers never inherit it. */
 function buildEmulations(request: BuildRequest): readonly WasiEmulation[] {
-  const link = linkEmulations(request.library, request.recipe, request.lock, request.installed)
+  const link = linkEmulations(request.recipe, request.dependencies)
   return Array.from(new Set(link.concat(request.recipe.testWasiEmulations ?? [])))
 }
 
@@ -242,7 +284,7 @@ function recipeContext(request: BuildRequest): RecipeContext {
     threaded: request.target === WASI_THREADS_TARGET,
     native: request.target === NATIVE_TARGET,
     prefix: (library) => {
-      const installed = request.installed.get(library)
+      const installed = request.dependencies.find((dependency) => dependency.library === library)
       assert.ok(installed, `${request.library} recipe references ${library} outside its closure`)
       return installed.prefix
     },
@@ -255,9 +297,7 @@ function configureArgs(
   dirs: { readonly source: string; readonly build: string; readonly overlay: string },
   toolchain: Toolchain,
 ): string[] {
-  const dependencyPrefixes = request.lock[request.library].dependencies.map((dependency) =>
-    recipeContext(request).prefix(dependency),
-  )
+  const { prefixes } = dependencySearchPaths(request.dependencies)
   return [
     "-S",
     recipe.cmakeSourceDir ? join(dirs.source, recipe.cmakeSourceDir) : dirs.source,
@@ -273,7 +313,10 @@ function configureArgs(
     // STRING, not PATH: a relative PATH cache value is made absolute against the build directory
     // by upstreams that redeclare it (libjpeg-turbo ships its own GNUInstallDirs).
     "-DCMAKE_INSTALL_LIBDIR:STRING=lib",
-    `-DCMAKE_PREFIX_PATH=${dependencyPrefixes.join(";")}`,
+    `-DCMAKE_PREFIX_PATH=${prefixes.join(";")}`,
+    // The user and system package registries live outside every key input.
+    "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
+    "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF",
     "-DBUILD_SHARED_LIBS=OFF",
     // CMake 4 refuses projects declaring cmake_minimum_required below 3.5 (brotli 1.0.10,
     // libjpeg-turbo 2.1.3); older CMake releases ignore this variable.
@@ -299,11 +342,11 @@ function stageTests(
 
 async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
-  const source = await prepareSource(request.library, request.lock[request.library])
+  const source = await prepareSource(request.library, request.lock[request.library], request.env)
   const toolchain =
     request.target === NATIVE_TARGET
       ? { cmakeArgs: [] }
-      : wasmToolchain(request.target, request.env)
+      : wasmToolchain(request.target, request.env, request.buildEnv)
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
   try {
@@ -319,12 +362,14 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
       sourceDir: source,
       buildDir: dirs.build,
       storeRoot: request.storeRoot,
-      dependencyPrefixes: request.lock[request.library].dependencies.map((dependency) =>
-        recipeContext(request).prefix(dependency),
-      ),
+      dependencyPrefixes: dependencySearchPaths(request.dependencies).prefixes,
       wasiEmulations: buildEmulations(request),
     })
-    const env = { ...request.env, PKG_CONFIG_LIBDIR: pkgConfigPath(request), PKG_CONFIG_PATH: "" }
+    const env = {
+      ...request.buildEnv,
+      PKG_CONFIG_LIBDIR: dependencySearchPaths(request.dependencies).pkgConfigLibdir,
+      PKG_CONFIG_PATH: "",
+    }
     run("cmake", configureArgs(request, recipe, dirs, toolchain), scratch, env)
     const native = request.target === NATIVE_TARGET
     const testTargets = native ? [] : Object.values(recipe.testPrograms ?? {}).map((t) => t.target)
@@ -359,12 +404,6 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
   }
 }
 
-function pkgConfigPath(request: BuildRequest): string {
-  return Array.from(request.installed.values(), (library) =>
-    join(library.libDir, "pkgconfig"),
-  ).join(":")
-}
-
 /**
  * Build or reuse every library in the closure of `libraries` for one target, dependencies
  * first. Store entries are addressed by exact-input key and re-hashed on every reuse.
@@ -375,6 +414,7 @@ export async function ensureStaticLibraries(
   options: EnsureOptions = {},
 ): Promise<ReadonlyMap<StaticLibrary, InstalledStaticLibrary>> {
   const env = options.env ?? process.env
+  const buildEnv = staticLibraryBuildEnv(env)
   const storeRoot = options.storeRoot ?? defaultStoreRoot(env)
   const lock = readStaticLibraryLock(repoRoot)
   const keys = staticLibraryCacheKeys(libraries, target, { root: repoRoot, storeRoot, env, lock })
@@ -382,11 +422,23 @@ export async function ensureStaticLibraries(
   for (const [library, key] of keys) {
     const entry = storeEntryPath(storeRoot, target, library, key)
     const recipe = await loadRecipe(library)
+    const dependencies = installedDependencyClosure(library, lock, installed)
     if (!existsSync(entry)) {
-      await buildLibrary({ library, target, key, entry, storeRoot, lock, installed, recipe, env })
+      await buildLibrary({
+        library,
+        target,
+        key,
+        entry,
+        storeRoot,
+        lock,
+        dependencies,
+        recipe,
+        env,
+        buildEnv,
+      })
     }
     verifyStoreEntry(entry, key)
-    const emulations = linkEmulations(library, recipe, lock, installed)
+    const emulations = linkEmulations(recipe, dependencies)
     installed.set(library, describe(library, target, key, entry, emulations))
   }
   return installed

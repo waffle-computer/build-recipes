@@ -360,12 +360,13 @@ jobs:
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/static-libs
         run: bun packages/static-libs/scripts/cli.ts build --group "$GROUP"
 
-      - name: Typecheck and run static library source and key tests
-        if: matrix.group == 'compression'
+      - name: Typecheck and run static library source, key and build-input tests
+        env:
+          WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/static-libs
         run: |
           set -euo pipefail
           (cd packages/static-libs && bun run typecheck)
-          bun test packages/static-libs/tests/source.test.ts
+          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/build-inputs.test.ts
 
       - name: Run upstream static library tests on the Waffle runtime
         env:

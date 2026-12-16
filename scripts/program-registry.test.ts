@@ -14,7 +14,9 @@ import {
   FAMILY,
   LICENSE_POLICY,
   MEDIA_TYPES,
+  payloadFilename,
   PYTHON_CONTRACT,
+  PYTHON_STDLIB_PAYLOAD,
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
@@ -27,6 +29,7 @@ import {
   type ProgramReleaseCatalog,
   type ReleaseArtifact,
   type ReleaseFamily,
+  type ReleasePayload,
   type ReleaseProgram,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
@@ -140,35 +143,27 @@ function buildSyntheticFamilyFiles(
   const notices = Buffer.from(`Notices for ${family}\n`)
   writeArtifact(`${family}-NOTICES.txt`, "dist/THIRD_PARTY_NOTICES.txt", notices)
 
-  let pythonBinding: ReleaseFamily["python"]
+  const payloads: ReleasePayload[] = []
   if (family === FAMILY.PYTHON) {
     const stdlibTar = createDeterministicTarGz([
       { path: "Lib/os.py", bytes: Buffer.from("pass\n"), mode: 0o644 },
     ])
     const producer = Buffer.from('{"schema":"waffle-python-build/1"}\n')
-    writeArtifact(
-      PYTHON_CONTRACT.producerFilename,
-      `dist/${PYTHON_CONTRACT.producerFilename}`,
-      producer,
-    )
-    writeArtifact(
-      PYTHON_CONTRACT.stdlibFilename,
-      `dist/${PYTHON_CONTRACT.stdlibFilename}`,
-      stdlibTar,
-    )
-    pythonBinding = {
-      producer: PYTHON_CONTRACT.producerFilename,
-      stdlib: PYTHON_CONTRACT.stdlibFilename,
+    writeArtifact("python-build.json", "dist/python-build.json", producer)
+    const stdlibFilename = payloadFilename(FAMILY.PYTHON, PYTHON_STDLIB_PAYLOAD)
+    writeArtifact(stdlibFilename, `dist/${stdlibFilename}`, stdlibTar)
+    payloads.push({
+      name: PYTHON_STDLIB_PAYLOAD,
+      filename: stdlibFilename,
+      mountPath: "/",
       descriptor: {
-        revision: "5e58eaad7c58df58dfa8ea549c87996e01dd1077",
-        argv0: PYTHON_CONTRACT.argv0,
         compressedBytes: stdlibTar.byteLength,
         compressedSha256: sha256Hex(stdlibTar),
         tarBytes: 1024,
         payloadCount: 1,
         payloadBytes: 5,
       },
-    }
+    })
   }
 
   const sortedArtifacts = artifacts.toSorted((left, right) =>
@@ -226,7 +221,8 @@ function buildSyntheticFamilyFiles(
       sourceCommit: SOURCE_COMMIT,
       sourceTree: FAMILY_TREE,
     },
-    ...(pythonBinding ? { python: pythonBinding } : {}),
+    payloads,
+    requires: [],
   }
 }
 
@@ -929,7 +925,7 @@ async function runHostingReconcileCheck(): Promise<void> {
 }
 
 describe("program registry contract, publisher, hosting, and anonymous delivery fixture", () => {
-  test("maps all waffle-program-release/4 object roles to canonical media types", () => {
+  test("maps all waffle-program-release/5 object roles to canonical media types", () => {
     expect(mediaTypeFor("awk.wasm")).toBe(mediaType.wasm)
     expect(mediaTypeFor("awk.wasm.gz")).toBe(mediaType.gzip)
     expect(mediaTypeFor("awk.wasm.br")).toBe(mediaType.brotli)
