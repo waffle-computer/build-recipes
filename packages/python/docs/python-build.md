@@ -65,9 +65,15 @@ is a build input for programs that embed Python, such as Blender. It is not a re
   repackaged.
 - `libpython-build.json` beside the prefix records the key, source, patches, toolchain, link order
   (`libraries`), CPython's own threaded link flags (`ldflags`) and the SHA-256 of every installed
-  file. The key hashes the source pin, the provenance, the patches, `scripts/libpython.ts`, the SDK
-  version and the sysroot recipe. `ensureLibpython()` reuses a matching entry after re-hashing it;
-  `readLibpython()` only reads one.
+  file. `ldflags` carries CPython's initial memory; an embedder that needs more passes its own
+  `-Wl,--initial-memory=` after them.
+- The key is a hash of `measureLibpythonKeyInputs()`: the build plan `compile` itself runs (the
+  resolved compiler and link flags, maximum memory, configure arguments and build directories), the
+  source pin and patches, the sysroot identity plus the tree digest of a `WAFFLE_DEV_SYSROOT`, the
+  WASI SDK, Node and host tool fingerprints, the build environment, and the tracked driver, pin and
+  `tools/` files. `ensureLibpython()` reuses a matching entry after re-hashing it;
+  `readLibpython()` only reads one. `tests/libpython-key.test.ts` changes each input and checks
+  that the key changes.
 
 `bun run test:embedding` links `tests/embedding/smoke.c` against the prefix and runs it on the real
 runtime through `createRuntime`, with the staged `python-stdlib.tgz` hydrated at `/`. The program

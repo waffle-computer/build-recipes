@@ -192,7 +192,10 @@ runs:
       if: inputs.use-staged-cache == 'true' && inputs.family == 'python'
       id: libpython-key
       shell: bash
-      run: echo "key=$(bun packages/python/scripts/libpython.ts --key)" >> "$GITHUB_OUTPUT"
+      run: |
+        set -euo pipefail
+        key="$(bun packages/python/scripts/libpython.ts --key)"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
 
     - name: Restore exact threaded libpython store
       if: inputs.use-staged-cache == 'true' && inputs.family == 'python'

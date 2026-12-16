@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import {
   cpSync,
   existsSync,
@@ -23,6 +22,18 @@ import {
   wasiSysrootCommand,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import {
+  effectiveBuildEnv,
+  hashDirectoryTree,
+  hashTrackedInputs,
+  measureHostTool,
+  measureNodeToolchain,
+  measureWasiSdk,
+  type HostToolFingerprint,
+  type NodeToolchainFingerprint,
+  type TrackedFileDigest,
+  type WasiSdkFingerprint,
+} from "../../../tools/staged-cache-primitives.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
 import {
   SOURCE_RECEIPT_FILE,
@@ -94,24 +105,167 @@ export function threadedHostPatches(root = packageRoot): readonly SourcePatch[] 
   })
 }
 
-function libpythonRecipe(): WasiBuildRecipe {
-  return { root: repositoryRoot, waffle: runtimeBuildInputs().root, target: LIBPYTHON_TARGET }
+function libpythonRecipe(env: NodeJS.ProcessEnv): WasiBuildRecipe {
+  return { root: repositoryRoot, waffle: runtimeBuildInputs().root, env, target: LIBPYTHON_TARGET }
 }
 
-export function libpythonToolchain() {
-  return wasiBuildConfiguration(libpythonRecipe(), { profile: true, sockets: true })
+export function libpythonToolchain(env: NodeJS.ProcessEnv = process.env) {
+  return wasiBuildConfiguration(libpythonRecipe(env), { profile: true, sockets: true })
 }
 
-/** Hashes the pinned source, its patches, this driver, the SDK version and the sysroot recipe. */
-export function libpythonKey(config = libpythonToolchain()): string {
-  const hash = createHash("sha256")
-  hash.update(`${LIBPYTHON_SCHEMA}\n${LIBPYTHON_TARGET}\n${pythonSource.archiveSha256}\n`)
-  hash.update(readFileSync(resolve(packageRoot, PROVENANCE)))
-  for (const patch of threadedHostPatches()) hash.update(`${patch.path}\0${patch.sha256}\n`)
-  hash.update(readFileSync(import.meta.filename))
-  hash.update(readFileSync(resolve(config.sdk, "VERSION")))
-  hash.update(config.identity)
-  return hash.digest("hex")
+/** The resolved configuration fields the threaded host build reads. */
+export type LibpythonToolchain = Pick<
+  ReturnType<typeof libpythonToolchain>,
+  "sdk" | "sysroot" | "identity" | "cFlags" | "cLinkFlags"
+>
+
+export interface LibpythonPlanInputs {
+  readonly config: LibpythonToolchain
+  /** Absolute path of the Node binary the host runner starts. */
+  readonly node: string
+  readonly wasiCommand: string
+  readonly maxMemoryBytes: number
+  /** Host build directory and its generated `build/lib.*` directory, relative to the source. */
+  readonly buildPrefix: string
+  readonly buildDirectory: string
+}
+
+/** Everything `compile` passes to CPython's build; the key hashes this same object. */
+export interface LibpythonPlan {
+  readonly target: typeof LIBPYTHON_TARGET
+  readonly jobs: number
+  readonly buildPrefix: string
+  readonly buildDirectory: string
+  /** Variables set for the native build Python and the host `make`; CFLAGS and friends are unset. */
+  readonly nativeEnv: Readonly<Record<string, string>>
+  /** Compiler variables for the host `configure`. */
+  readonly hostEnv: Readonly<Record<string, string>>
+  readonly configure: readonly string[]
+}
+
+export function defaultLibpythonPlanInputs(
+  config: LibpythonToolchain = libpythonToolchain(),
+): LibpythonPlanInputs {
+  return {
+    config,
+    node: execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim(),
+    wasiCommand: wasiCommandPath(),
+    maxMemoryBytes: PROGRAM_MAX_MEMORY_BYTES,
+    buildPrefix: BUILD_PREFIX,
+    buildDirectory: BUILD_DIRECTORY,
+  }
+}
+
+/** The tooling command runner's contract for imported-memory guests: one non-root grant. */
+function hostRunnerTemplate(node: string, wasiCommand: string): string {
+  return `${node} --disable-warning=ExperimentalWarning ${wasiCommand} --dir /checkout={CHECKOUT} --`
+}
+
+export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
+  const { config } = inputs
+  const target = `--target=${LIBPYTHON_TARGET} --sysroot=${config.sysroot}`
+  return {
+    target: LIBPYTHON_TARGET,
+    jobs: BUILD_JOBS,
+    buildPrefix: inputs.buildPrefix,
+    buildDirectory: inputs.buildDirectory,
+    nativeEnv: { WASI_SDK_PATH: config.sdk, SOURCE_DATE_EPOCH },
+    hostEnv: {
+      CFLAGS: [target].concat(LIBRARY_C_FLAGS, config.cFlags).join(" "),
+      CPPFLAGS: target,
+      LDFLAGS: [target, `-Wl,--max-memory=${inputs.maxMemoryBytes}`]
+        .concat(config.cLinkFlags)
+        .join(" "),
+    },
+    configure: [
+      "configure-host",
+      "--host-runner",
+      hostRunnerTemplate(inputs.node, inputs.wasiCommand),
+      "--",
+      "--config-cache",
+      "--enable-wasm-pthreads",
+      "--enable-ipv6",
+      // Same as the interpreter: WASI's struct rusage lacks the BSD fields posixmodule.c reads.
+      "ac_cv_func_wait3=no",
+      "ac_cv_func_wait4=no",
+    ],
+  }
+}
+
+/** Host programs the build runs besides the WASI SDK: the build Python's C compiler and drivers. */
+const HOST_TOOLS = ["cc", "make", "patch", "python3"] as const
+const VERSION_ARGUMENT = "--version"
+
+/** Repository inputs the build reads: this driver, its imports, the pins, and the patches. */
+export const LIBPYTHON_INPUT_PATHS: readonly string[] = [
+  "bun.lock",
+  "package.json",
+  "waffle-sdk.lock.json",
+  "tools",
+  "packages/python/package.json",
+  "packages/python/patches",
+  "packages/python/scripts",
+  "packages/python/src",
+  "packages/python/third-party",
+]
+
+/** Everything the key covers. `libpythonKey` is a pure hash of this document. */
+export interface LibpythonKeyInputs {
+  readonly schema: typeof LIBPYTHON_SCHEMA
+  readonly cpython: typeof pythonSource
+  readonly patches: readonly SourcePatch[]
+  readonly plan: LibpythonPlan
+  readonly sysroot: {
+    readonly identity: string
+    /** Tree digest of a `WAFFLE_DEV_SYSROOT` target, which its identity does not describe. */
+    readonly development: string | null
+  }
+  readonly toolchains: {
+    readonly wasiSdk: WasiSdkFingerprint
+    readonly node: NodeToolchainFingerprint
+    readonly host: readonly HostToolFingerprint[]
+  }
+  readonly env: Readonly<Record<string, string>>
+  readonly files: readonly TrackedFileDigest[]
+}
+
+/** A pinned sysroot is named by its recipe identity; a development sysroot also by its tree. */
+export function libpythonSysrootInputs(
+  config: Pick<LibpythonToolchain, "identity" | "sysroot">,
+  env: NodeJS.ProcessEnv,
+): LibpythonKeyInputs["sysroot"] {
+  return {
+    identity: config.identity,
+    development: env.WAFFLE_DEV_SYSROOT ? hashDirectoryTree(config.sysroot) : null,
+  }
+}
+
+/** Measures the inputs from the same resolved configuration and plan `compile` uses. */
+export function measureLibpythonKeyInputs(
+  env: NodeJS.ProcessEnv = process.env,
+  planInputs: LibpythonPlanInputs = defaultLibpythonPlanInputs(libpythonToolchain(env)),
+): LibpythonKeyInputs {
+  const { config } = planInputs
+  return {
+    schema: LIBPYTHON_SCHEMA,
+    cpython: pythonSource,
+    patches: threadedHostPatches(),
+    plan: libpythonPlan(planInputs),
+    sysroot: libpythonSysrootInputs(config, env),
+    toolchains: {
+      wasiSdk: measureWasiSdk(repositoryRoot, env, [LIBPYTHON_TARGET]),
+      node: measureNodeToolchain(repositoryRoot, env),
+      host: HOST_TOOLS.map((tool) =>
+        measureHostTool(tool, [VERSION_ARGUMENT], repositoryRoot, env),
+      ),
+    },
+    env: effectiveBuildEnv(env),
+    files: hashTrackedInputs(repositoryRoot, LIBPYTHON_INPUT_PATHS, LIBPYTHON_TARGET),
+  }
+}
+
+export function libpythonKey(inputs: LibpythonKeyInputs = measureLibpythonKeyInputs()): string {
+  return sha256(JSON.stringify(inputs))
 }
 
 const LOGICAL_PATHS = {
@@ -119,26 +273,6 @@ const LOGICAL_PATHS = {
   wasiCommand: "<wasi-command>",
   sysroot: "<sysroot>",
 } as const
-
-/** The tooling command runner's contract for imported-memory guests: one non-root grant. */
-function hostRunnerTemplate(node: string): string {
-  return `${node} --disable-warning=ExperimentalWarning ${wasiCommandPath()} --dir /checkout={CHECKOUT} --`
-}
-
-function configureArguments(hostRunner: string): readonly string[] {
-  return [
-    "configure-host",
-    "--host-runner",
-    hostRunner,
-    "--",
-    "--config-cache",
-    "--enable-wasm-pthreads",
-    "--enable-ipv6",
-    // Same as the interpreter: WASI's struct rusage lacks the BSD fields posixmodule.c reads.
-    "ac_cv_func_wait3=no",
-    "ac_cv_func_wait4=no",
-  ]
-}
 
 function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
   execFileSync(command, Array.from(args), { cwd, env, stdio: "inherit" })
@@ -157,7 +291,7 @@ function makeWords(hostDir: string, printer: string, name: string): string[] {
  * libpython3.15.a, then the HACL* and expat archives its built-in modules need (CPython's
  * `libainstall` installs none of them), then the system libraries, as CPython links itself.
  */
-function installPrefix(hostDir: string, prefix: string, printer: string) {
+function installPrefix(hostDir: string, prefix: string, printer: string, buildDirectory: string) {
   run("make", ["inclinstall", `prefix=${prefix}`], hostDir, process.env)
   const words = LINK_VARIABLES.flatMap((name) => makeWords(hostDir, printer, name))
   const archives = makeWords(hostDir, printer, "LIBRARY").concat(
@@ -170,7 +304,7 @@ function installPrefix(hostDir: string, prefix: string, printer: string) {
     cpSync(resolve(hostDir, archive), resolve(prefix, installed), { errorOnExist: true })
     return installed
   })
-  const generated = resolve(hostDir, BUILD_DIRECTORY)
+  const generated = resolve(hostDir, buildDirectory)
   for (const name of regularFiles(generated).filter((file) => !file.includes("__pycache__/"))) {
     cpSync(resolve(generated, name), resolve(sysconfig, name), { errorOnExist: true })
   }
@@ -179,12 +313,22 @@ function installPrefix(hostDir: string, prefix: string, printer: string) {
   return { libraries: libraries.concat(Array.from(system)), ldflags }
 }
 
-async function compile(work: string, output: string, key: string): Promise<LibpythonReceipt> {
-  const recipe = libpythonRecipe()
+function prepareSysroot(env: NodeJS.ProcessEnv) {
+  const recipe = libpythonRecipe(env)
   const [sysrootCommand, sysrootArgs] = wasiSysrootCommand(recipe)
-  run(sysrootCommand, sysrootArgs, recipe.root, process.env)
-  const config = libpythonToolchain()
+  run(sysrootCommand, sysrootArgs, recipe.root, env)
+}
+
+async function compile(
+  work: string,
+  output: string,
+  key: string,
+  inputs: LibpythonPlanInputs,
+  env: NodeJS.ProcessEnv,
+): Promise<LibpythonReceipt> {
+  const { config } = inputs
   assert.ok(hasSysrootOutputs(config.sysroot, LIBPYTHON_TARGET), "Incomplete threads sysroot")
+  const plan = libpythonPlan(inputs)
   const source = resolve(work, "source")
   cpSync(await ensurePreparedPythonSource(packageRoot), source, {
     recursive: true,
@@ -194,41 +338,24 @@ async function compile(work: string, output: string, key: string): Promise<Libpy
   const patches = threadedHostPatches()
   for (const patch of patches) {
     const file = resolve(packageRoot, patch.path)
-    run("patch", ["-p1", "-s", "--no-backup-if-mismatch", "-i", file], source, process.env)
+    run("patch", ["-p1", "-s", "--no-backup-if-mismatch", "-i", file], source, env)
   }
   const tmp = resolve(work, "tmp")
   mkdirSync(tmp)
-  const nativeEnv: NodeJS.ProcessEnv = {
-    ...process.env,
-    WASI_SDK_PATH: config.sdk,
-    SOURCE_DATE_EPOCH,
-    TMPDIR: tmp,
-  }
-  delete nativeEnv.CFLAGS
-  delete nativeEnv.CPPFLAGS
-  delete nativeEnv.LDFLAGS
-  const target = `--target=${LIBPYTHON_TARGET} --sysroot=${config.sysroot}`
-  const hostEnv: NodeJS.ProcessEnv = {
-    ...nativeEnv,
-    CFLAGS: [target].concat(LIBRARY_C_FLAGS, config.cFlags).join(" "),
-    CPPFLAGS: target,
-    LDFLAGS: [target, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`]
-      .concat(config.cLinkFlags)
-      .join(" "),
-  }
-  const node = execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim()
-  const configure = configureArguments(hostRunnerTemplate(node))
-  const driver = ["-X", `cpu_count=${BUILD_JOBS}`, "Platforms/WASI"]
+  const nativeEnv: NodeJS.ProcessEnv = { ...env, ...plan.nativeEnv, TMPDIR: tmp }
+  for (const name of Object.keys(plan.hostEnv)) delete nativeEnv[name]
+  const hostEnv: NodeJS.ProcessEnv = { ...nativeEnv, ...plan.hostEnv }
+  const driver = ["-X", `cpu_count=${plan.jobs}`, "Platforms/WASI"]
   run("python3", driver.concat("configure-build-python", "--", "--config-cache"), source, nativeEnv)
   run("python3", driver.concat("make-build-python"), source, nativeEnv)
-  run("python3", driver.concat(configure), source, hostEnv)
+  run("python3", driver.concat(plan.configure), source, hostEnv)
   // `make-host` also runs `python.sh --version`, which needs a host runner for threaded guests.
-  const hostDir = resolve(source, BUILD_PREFIX)
-  run("make", [`--jobs=${BUILD_JOBS}`, "all"], hostDir, nativeEnv)
+  const hostDir = resolve(source, plan.buildPrefix)
+  run("make", [`--jobs=${plan.jobs}`, "all"], hostDir, nativeEnv)
   const printer = resolve(work, PRINT_MAKEFILE)
   writeFileSync(printer, "print-%:\n\t@echo $($*)\n")
   const prefix = resolve(output, "prefix")
-  const installed = installPrefix(hostDir, prefix, printer)
+  const installed = installPrefix(hostDir, prefix, printer, plan.buildDirectory)
   return {
     schema: LIBPYTHON_SCHEMA,
     key,
@@ -237,11 +364,11 @@ async function compile(work: string, output: string, key: string): Promise<Libpy
     patches,
     sdk: readFileSync(resolve(config.sdk, "VERSION"), "utf8").trim(),
     sysrootIdentity: config.identity,
-    configure: configure.map((arg) =>
+    configure: plan.configure.map((arg) =>
       arg
         .replaceAll(config.sysroot, LOGICAL_PATHS.sysroot)
-        .replaceAll(wasiCommandPath(), LOGICAL_PATHS.wasiCommand)
-        .replaceAll(node, LOGICAL_PATHS.node),
+        .replaceAll(inputs.wasiCommand, LOGICAL_PATHS.wasiCommand)
+        .replaceAll(inputs.node, LOGICAL_PATHS.node),
     ),
     ...installed,
     files: Object.fromEntries(
@@ -279,8 +406,9 @@ export function readLibpython(key = libpythonKey()): Libpython {
 }
 
 /** Builds the threaded libpython for the current inputs unless the store already holds it. */
-export async function ensureLibpython(): Promise<Libpython> {
-  const key = libpythonKey()
+export async function ensureLibpython(env: NodeJS.ProcessEnv = process.env): Promise<Libpython> {
+  const planInputs = defaultLibpythonPlanInputs(libpythonToolchain(env))
+  const key = libpythonKey(measureLibpythonKeyInputs(env, planInputs))
   const entry = entryFor(key)
   if (existsSync(entry)) return readLibpython(key)
   mkdirSync(libpythonStore, { recursive: true })
@@ -288,7 +416,8 @@ export async function ensureLibpython(): Promise<Libpython> {
   try {
     const output = resolve(staging, "entry")
     mkdirSync(output)
-    const receipt = await compile(resolve(staging, "work"), output, key)
+    prepareSysroot(env)
+    const receipt = await compile(resolve(staging, "work"), output, key, planInputs, env)
     writeFileSync(resolve(output, LIBPYTHON_RECEIPT), `${JSON.stringify(receipt, null, 2)}\n`)
     renameSync(output, entry)
   } finally {
