@@ -18,6 +18,12 @@ export const STATIC_LIBRARY = {
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
   MINIZIP_NG: "minizip-ng",
+  LIBPNG: "libpng",
+  LIBJPEG_TURBO: "libjpeg-turbo",
+  LIBTIFF: "libtiff",
+  IMATH: "imath",
+  OPENJPH: "openjph",
+  OPENEXR: "openexr",
 } as const
 
 export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
@@ -25,6 +31,7 @@ export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
 /** CI partitions: each group builds and tests in its own job. */
 export const STATIC_LIBRARY_GROUP = {
   COMPRESSION: "compression",
+  IMAGE: "image",
 } as const
 
 export type StaticLibraryGroup = (typeof STATIC_LIBRARY_GROUP)[keyof typeof STATIC_LIBRARY_GROUP]
@@ -37,6 +44,14 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
       STATIC_LIBRARY.MINIZIP_NG,
+    ],
+    [STATIC_LIBRARY_GROUP.IMAGE]: [
+      STATIC_LIBRARY.LIBPNG,
+      STATIC_LIBRARY.LIBJPEG_TURBO,
+      STATIC_LIBRARY.LIBTIFF,
+      STATIC_LIBRARY.IMATH,
+      STATIC_LIBRARY.OPENJPH,
+      STATIC_LIBRARY.OPENEXR,
     ],
   }
 

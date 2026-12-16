@@ -94,7 +94,11 @@ describe("ci-plan matrix selection", () => {
       changedFiles: ["packages/static-libs/libraries/zlib/recipe.ts"],
     })
     expect(zlib.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
-    expect(zlib.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.COMPRESSION])
+    // libpng and libtiff link zlib, so the image group rebuilds too.
+    expect(zlib.static_libs.group).toEqual([
+      STATIC_LIBRARY_GROUP.COMPRESSION,
+      STATIC_LIBRARY_GROUP.IMAGE,
+    ])
     expect(zlib.has_static_libs).toBe(true)
     expect(zlib.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.TAR])
     expect(zlib.browser.engine).toEqual([...BROWSER_ENGINES])
@@ -107,9 +111,20 @@ describe("ci-plan matrix selection", () => {
       changedFiles: ["packages/static-libs/libraries/zstd/test.ts"],
     })
     expect(zstd.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
-    expect(zstd.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.COMPRESSION])
+    expect(zstd.static_libs.group).toEqual([
+      STATIC_LIBRARY_GROUP.COMPRESSION,
+      STATIC_LIBRARY_GROUP.IMAGE,
+    ])
     expect(zstd.families.family).toEqual([])
     expect(zstd.has_browser).toBe(false)
+
+    const openexr = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/static-libs/libraries/openexr/recipe.ts"],
+    })
+    expect(openexr.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.IMAGE])
+    expect(openexr.families.family).toEqual([])
   })
 
   test("rebuilds every static library group and consumer when the shared driver changes", () => {
@@ -328,7 +343,7 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
-    expect(formatted).toContain('static_libs={"group":["compression"]}\n')
+    expect(formatted).toContain('static_libs={"group":["compression","image"]}\n')
     expect(formatted).toContain("has_static_libs=true\n")
   })
 

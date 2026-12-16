@@ -21,7 +21,8 @@
         "AGENTS.md",
         "LICENSE",
         "packages/coreutils/fixtures/*.json",
-        "packages/ripgrep/tests/fixtures/*.json"
+        "packages/ripgrep/tests/fixtures/*.json",
+        "packages/static-libs/libraries/*/licenses/**"
       ],
       "tools": ["oxfmt"]
     }

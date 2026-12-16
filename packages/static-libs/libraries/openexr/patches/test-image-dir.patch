@@ -1,0 +1,36 @@
+--- a/src/test/CMakeLists.txt
++++ b/src/test/CMakeLists.txt
+@@ -4,6 +4,11 @@
+ # We require this to get object library link library support and
+ # combined python 2 + 3 support
+ 
++# Directory the library tests read their sample images from. Cross builds that run the tests
++# on another machine point it at where the images are staged there.
++set(OPENEXR_TEST_IMAGEDIR "${CMAKE_CURRENT_SOURCE_DIR}/OpenEXRTest/" CACHE STRING
++  "Directory the library tests read sample images from")
++
+ if (OPENEXR_TEST_LIBRARIES)
+   add_subdirectory(IexTest)
+   add_subdirectory(OpenEXRCoreTest)
+--- a/src/test/OpenEXRCoreTest/CMakeLists.txt
++++ b/src/test/OpenEXRCoreTest/CMakeLists.txt
+@@ -20,7 +20,7 @@
+   write.cpp
+   write.h
+   )
+-target_compile_definitions(OpenEXRCoreTest PRIVATE ILM_IMF_TEST_IMAGEDIR="${CMAKE_CURRENT_SOURCE_DIR}/../OpenEXRTest/")
++target_compile_definitions(OpenEXRCoreTest PRIVATE ILM_IMF_TEST_IMAGEDIR="${OPENEXR_TEST_IMAGEDIR}")
+ # TODO: remove exr once we are happy everything is identical
+ #target_link_libraries(OpenEXRCoreTest OpenEXR::OpenEXRCore)
+ target_link_libraries(OpenEXRCoreTest OpenEXR::OpenEXRCore OpenEXR::OpenEXR)
+--- a/src/test/OpenEXRTest/CMakeLists.txt
++++ b/src/test/OpenEXRTest/CMakeLists.txt
+@@ -129,7 +129,7 @@
+   testYca.h
+   tmpDir.h
+ )
+-target_compile_definitions(OpenEXRTest PRIVATE ILM_IMF_TEST_IMAGEDIR="${CMAKE_CURRENT_SOURCE_DIR}/")
++target_compile_definitions(OpenEXRTest PRIVATE ILM_IMF_TEST_IMAGEDIR="${OPENEXR_TEST_IMAGEDIR}")
+ target_link_libraries(OpenEXRTest OpenEXR::OpenEXR)
+ set_target_properties(OpenEXRTest PROPERTIES
+   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"

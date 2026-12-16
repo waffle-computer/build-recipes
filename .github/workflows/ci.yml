@@ -251,7 +251,7 @@ jobs:
     needs: [plan, tools]
     if: needs.plan.outputs.has_static_libs == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       max-parallel: 1

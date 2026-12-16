@@ -1,0 +1,22 @@
+--- a/scripts/cmake/genout.cmake.in
++++ b/scripts/cmake/genout.cmake.in
+@@ -21,6 +21,7 @@
+ set(CMAKE_C_COMPILER "@CMAKE_C_COMPILER@")
+ set(CMAKE_C_FLAGS @CMAKE_C_FLAGS@)
+ set(CMAKE_SYSROOT @CMAKE_SYSROOT@)
++set(CMAKE_C_COMPILER_TARGET "@CMAKE_C_COMPILER_TARGET@")
+ set(INCDIR "@CMAKE_CURRENT_BINARY_DIR@")
+ set(PNG_PREFIX "@PNG_PREFIX@")
+ set(PNGLIB_MAJOR "@PNGLIB_MAJOR@")
+@@ -44,6 +45,11 @@
+   set(PLATFORM_C_FLAGS ${PLATFORM_C_FLAGS} "--sysroot=${CMAKE_SYSROOT}")
+ endif()
+ 
++# Cross compilers configured through CMAKE_C_COMPILER_TARGET need the same target here.
++if(CMAKE_C_COMPILER_TARGET)
++  set(PLATFORM_C_FLAGS ${PLATFORM_C_FLAGS} "--target=${CMAKE_C_COMPILER_TARGET}")
++endif()
++
+ get_filename_component(INPUTEXT "${INPUT}" EXT)
+ get_filename_component(OUTPUTEXT "${OUTPUT}" EXT)
+ get_filename_component(INPUTBASE "${INPUT}" NAME_WE)
