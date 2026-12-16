@@ -20,7 +20,7 @@ import {
   fileByteSize,
   packageRoot,
 } from "./common.ts"
-import { buildWink, type BuiltWinkArtifact } from "./build-wink.ts"
+import { buildWink, computeWinkBuildId, type BuiltWinkArtifact } from "./build-wink.ts"
 
 const WINK_DEMO_STACK_BYTES = 16 * 1024 * 1024
 const WINK_THREADED_MAIN_STACK_BYTES = 4 * 1024 * 1024
@@ -51,6 +51,7 @@ export interface BuiltWinkDemos {
   readonly gearsWasm: string
   readonly sceneWasm: string
   readonly blenderCapsWasm: string
+  readonly wgslCacheTestWasm: string
   readonly threadedTest: PreparedThreadedDemo
   readonly sizes: {
     readonly libWinkBytes: number
@@ -275,6 +276,18 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const wgslCacheTestWasm = linkWinkDemo(
+    {
+      target: wasiTarget,
+      name: "wink-wgsl-cache-test",
+      sources: [join(packageRoot, "tests/wink_wgsl_cache_test.c")],
+      includeWayland: false,
+      extraCFlags: ["-Wall", "-Wextra", "-Werror", `-DWINK_BUILD_ID="${computeWinkBuildId()}"`],
+    },
+    wink,
+    sdk,
+  )
+
   const threadedRawWasm = linkWinkDemo(
     {
       target: WASI_THREADS_TARGET,
@@ -296,6 +309,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     gearsWasm,
     sceneWasm,
     blenderCapsWasm,
+    wgslCacheTestWasm,
     threadedTest,
     sizes: {
       libWinkBytes: wink.winkBytes,

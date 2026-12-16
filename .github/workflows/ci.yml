@@ -37,6 +37,7 @@ jobs:
       has_tools: ${{ steps.plan.outputs.has_tools }}
       has_webgpu_sdk: ${{ steps.plan.outputs.has_webgpu_sdk }}
       has_static_libs: ${{ steps.plan.outputs.has_static_libs }}
+      has_wink: ${{ steps.plan.outputs.has_wink }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
       missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
@@ -101,6 +102,10 @@ jobs:
 
       - name: Run tool, ABI, and SDK tests
         run: bun run test:tools
+
+      - name: Compile Wink's Waffle backend and run its host ASan/UBSan unit tests
+        if: needs.plan.outputs.has_wink == 'true'
+        run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit"
 
   webgpu-sdk:
     name: C WebGPU SDK (libwaffle-webgpu)

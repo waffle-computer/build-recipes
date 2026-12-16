@@ -50,6 +50,24 @@ describe("ci-plan matrix selection", () => {
       Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[],
     )
     expect(plan.has_static_libs).toBe(true)
+    expect(plan.has_wink).toBe(true)
+  })
+
+  test("scopes packages/wink PRs to the tools job's Wink host tests without rebuilding families", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/wink/src/wink_wgsl_cache.c", "packages/wink/README.md"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedWink)
+    expect(plan.families.family).toEqual([])
+    expect(plan.rust_guests.guest).toEqual([])
+    expect(plan.browser.engine).toEqual([])
+    expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.has_tools).toBe(true)
+    expect(plan.has_webgpu_sdk).toBe(false)
+    expect(plan.has_static_libs).toBe(false)
+    expect(plan.has_wink).toBe(true)
   })
 
   test("scopes packages/webgpu-sdk PRs to tools and webgpu-sdk without rebuilding CLI families", () => {
@@ -59,6 +77,7 @@ describe("ci-plan matrix selection", () => {
       changedFiles: ["packages/webgpu-sdk/src/connection.c"],
     })
     expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedWebGpuSdk)
+    expect(plan.has_wink).toBe(true)
     expect(plan.families.family).toEqual([])
     expect(plan.rust_guests.guest).toEqual([])
     expect(plan.browser.engine).toEqual([])
