@@ -8,6 +8,7 @@ import {
   encodeMockFeatureListPayload,
   encodeMockHasFeaturePayload,
   encodeMockLimitsPayload,
+  encodeMockSurfaceCapabilitiesPayload,
   gpuEnum,
   OBJECT_KIND_BY_NUM,
   readRecordHeader,
@@ -503,7 +504,7 @@ export class MockGpuService {
 
     if (this.#handleAsyncOrLifecycleCall(spec, result, token, receiver, cursor)) return
     if (this.#handleSurfaceCall(spec, result, token, receiver, cursor)) return
-    if (this.#handleQueryCall(spec, token)) return
+    if (this.#handleQueryCall(spec, token, cursor)) return
     this.#handleResourceCall(spec, result, token, receiver, cursor)
   }
 
@@ -709,12 +710,18 @@ export class MockGpuService {
     return false
   }
 
-  #handleQueryCall(spec: StreamCallSpec, token: number): boolean {
+  #handleQueryCall(spec: StreamCallSpec, token: number, cursor: WireCursor): boolean {
     if (spec.lowering.kind !== "query") return false
     const cOutput = streamMetadata.cOutput[spec.name]
     assert.ok(cOutput, `Missing cOutput for query ${spec.name}`)
     let bytes: Uint8Array
-    if (spec.lowering.adapter === "limits") {
+    if (spec.lowering.adapter === "surface-capabilities") {
+      const adapter = cursor.handle()
+      assert.ok(adapter, "Surface capabilities need an adapter")
+      const slot = this.#handles.get(adapter.id)
+      assert.ok(slot?.live && slot.kind === "adapter", "Capability adapter is not a live adapter")
+      bytes = encodeMockSurfaceCapabilitiesPayload()
+    } else if (spec.lowering.adapter === "limits") {
       bytes = encodeMockLimitsPayload()
     } else if (spec.lowering.adapter === "info") {
       bytes = encodeMockAdapterInfoPayload()

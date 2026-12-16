@@ -173,7 +173,7 @@ static void query_feature_list(
     *out_values = NULL;
     uint8_t *bytes = NULL;
     uint32_t len = 0u;
-    if (waffle_wgpu_run_sync_query(conn, opcode, receiver, 0u, &bytes, &len) != 0) return;
+    if (waffle_wgpu_run_sync_query(conn, opcode, receiver, 0u, NULL, &bytes, &len) != 0) return;
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
     uint32_t count = 0u;
     if (waffle_gpu_decode_supported_features_header(&r, &count) && count > 0u) {
@@ -228,6 +228,7 @@ WGPUBool wgpuInstanceHasWGSLLanguageFeature(
             WAFFLE_GPU_OP_INSTANCE_HAS_WGSL_LANGUAGE_FEATURE,
             instance->header.handle,
             (uint32_t)feature,
+            NULL,
             &bytes,
             &len) != 0) {
         return WGPU_FALSE;
@@ -351,7 +352,7 @@ WGPUBool wgpuAdapterHasFeature(WGPUAdapter adapter, WGPUFeatureName feature) {
     uint32_t len = 0u;
     if (waffle_wgpu_run_sync_query(
             adapter->header.conn, WAFFLE_GPU_OP_ADAPTER_HAS_FEATURE,
-            adapter->header.handle, (uint32_t)feature, &bytes, &len) != 0) {
+            adapter->header.handle, (uint32_t)feature, NULL, &bytes, &len) != 0) {
         return WGPU_FALSE;
     }
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
@@ -367,7 +368,7 @@ WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits *limits) {
     uint32_t len = 0u;
     if (waffle_wgpu_run_sync_query(
             adapter->header.conn, WAFFLE_GPU_OP_ADAPTER_GET_LIMITS,
-            adapter->header.handle, 0u, &bytes, &len) != 0) {
+            adapter->header.handle, 0u, NULL, &bytes, &len) != 0) {
         return WGPUStatus_Error;
     }
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
@@ -387,7 +388,7 @@ WGPUStatus wgpuAdapterGetInfo(WGPUAdapter adapter, WGPUAdapterInfo *info) {
     uint32_t len = 0u;
     if (waffle_wgpu_run_sync_query(
             adapter->header.conn, WAFFLE_GPU_OP_ADAPTER_GET_INFO,
-            adapter->header.handle, 0u, &bytes, &len) != 0) {
+            adapter->header.handle, 0u, NULL, &bytes, &len) != 0) {
         return WGPUStatus_Error;
     }
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
@@ -635,7 +636,7 @@ WGPUBool wgpuDeviceHasFeature(WGPUDevice device, WGPUFeatureName feature) {
     uint32_t len = 0u;
     if (waffle_wgpu_run_sync_query(
             device->header.conn, WAFFLE_GPU_OP_DEVICE_HAS_FEATURE,
-            device->header.handle, (uint32_t)feature, &bytes, &len) != 0) {
+            device->header.handle, (uint32_t)feature, NULL, &bytes, &len) != 0) {
         return WGPU_FALSE;
     }
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
@@ -651,7 +652,7 @@ WGPUStatus wgpuDeviceGetLimits(WGPUDevice device, WGPULimits *limits) {
     uint32_t len = 0u;
     if (waffle_wgpu_run_sync_query(
             device->header.conn, WAFFLE_GPU_OP_DEVICE_GET_LIMITS,
-            device->header.handle, 0u, &bytes, &len) != 0) {
+            device->header.handle, 0u, NULL, &bytes, &len) != 0) {
         return WGPUStatus_Error;
     }
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
@@ -671,7 +672,7 @@ WGPUStatus wgpuDeviceGetAdapterInfo(WGPUDevice device, WGPUAdapterInfo *adapterI
     uint32_t len = 0u;
     if (waffle_wgpu_run_sync_query(
             device->header.conn, WAFFLE_GPU_OP_DEVICE_GET_ADAPTER_INFO,
-            device->header.handle, 0u, &bytes, &len) != 0) {
+            device->header.handle, 0u, NULL, &bytes, &len) != 0) {
         return WGPUStatus_Error;
     }
     WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };

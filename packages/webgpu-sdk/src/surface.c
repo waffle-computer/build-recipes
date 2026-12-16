@@ -521,22 +521,72 @@ WGPUStatus wgpuSurfacePresent(WGPUSurface surface) {
     return st;
 }
 
-/* Deferred in W1 per W0-BASELINE-AND-W1-DESIGN.md §3.1. */
+/* Copies one decoded enum list out of the reply buffer; an empty list stays NULL. */
+static void *copy_enum_list(WaffleGpuU32Array list, size_t element_size) {
+    if (list.count == 0u) return NULL;
+    uint8_t *values = (uint8_t *)malloc((size_t)list.count * element_size);
+    if (values == NULL) return NULL;
+    for (uint32_t i = 0u; i < list.count; ++i) {
+        uint32_t value = waffle_gpu_u32_array_at(list, i);
+        memcpy(values + (size_t)i * element_size, &value, sizeof(value));
+    }
+    return values;
+}
+
+static WGPUStatus fill_capabilities(
+    const WaffleGpuDecodedSurfaceCapabilities *decoded,
+    WGPUSurfaceCapabilities *capabilities
+) {
+    WGPUSurfaceCapabilities filled = WGPU_SURFACE_CAPABILITIES_INIT;
+    filled.usages = decoded->usages;
+    filled.formats = (const WGPUTextureFormat *)copy_enum_list(decoded->formats, sizeof(WGPUTextureFormat));
+    filled.presentModes = (const WGPUPresentMode *)copy_enum_list(decoded->presentModes, sizeof(WGPUPresentMode));
+    filled.alphaModes = (const WGPUCompositeAlphaMode *)copy_enum_list(
+        decoded->alphaModes, sizeof(WGPUCompositeAlphaMode)
+    );
+    filled.formatCount = filled.formats != NULL ? decoded->formats.count : 0u;
+    filled.presentModeCount = filled.presentModes != NULL ? decoded->presentModes.count : 0u;
+    filled.alphaModeCount = filled.alphaModes != NULL ? decoded->alphaModes.count : 0u;
+    if (filled.formatCount != decoded->formats.count
+        || filled.presentModeCount != decoded->presentModes.count
+        || filled.alphaModeCount != decoded->alphaModes.count) {
+        wgpuSurfaceCapabilitiesFreeMembers(filled);
+        return WGPUStatus_Error;
+    }
+    *capabilities = filled;
+    return WGPUStatus_Success;
+}
+
 WGPUStatus wgpuSurfaceGetCapabilities(
     WGPUSurface surface,
     WGPUAdapter adapter,
     WGPUSurfaceCapabilities *capabilities
 ) {
-    (void)surface;
-    (void)adapter;
-    if (capabilities != NULL) {
-        *capabilities = (WGPUSurfaceCapabilities)WGPU_SURFACE_CAPABILITIES_INIT;
+    if (surface == NULL || adapter == NULL || capabilities == NULL
+        || capabilities->nextInChain != NULL || adapter->header.conn != surface->header.conn) {
+        return WGPUStatus_Error;
     }
-    return WGPUStatus_Error;
+    uint8_t *bytes = NULL;
+    uint32_t len = 0u;
+    if (waffle_wgpu_run_sync_query(
+            surface->header.conn, WAFFLE_GPU_OP_SURFACE_GET_CAPABILITIES,
+            surface->header.handle, 0u, &adapter->header, &bytes, &len) != 0) {
+        return WGPUStatus_Error;
+    }
+    WaffleGpuReader r = { bytes, (size_t)len, 0u, 0 };
+    WaffleGpuQuerySurfaceGetCapabilities out;
+    WGPUStatus status = WGPUStatus_Error;
+    if (waffle_gpu_decode_query_surface_get_capabilities(&r, &out) && out.returned == WGPUStatus_Success) {
+        status = fill_capabilities(&out.capabilities, capabilities);
+    }
+    free(bytes);
+    return status;
 }
 
 void wgpuSurfaceCapabilitiesFreeMembers(WGPUSurfaceCapabilities surfaceCapabilities) {
-    (void)surfaceCapabilities;
+    free((void *)surfaceCapabilities.formats);
+    free((void *)surfaceCapabilities.presentModes);
+    free((void *)surfaceCapabilities.alphaModes);
 }
 
 void wgpuSurfaceSetLabel(WGPUSurface surface, WGPUStringView label) {

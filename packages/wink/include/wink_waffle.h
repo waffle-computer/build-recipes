@@ -27,6 +27,14 @@ typedef enum WinkWaffleSwapResult {
     WINK_WAFFLE_SWAP_NEEDS_REBIND = 4
 } WinkWaffleSwapResult;
 
+/* Presentation format negotiated from wgpuSurfaceGetCapabilities: the
+ * browser's preferred canvas format, which Wink renders into directly. */
+typedef enum WinkWaffleSurfaceFormat {
+    WINK_WAFFLE_SURFACE_FORMAT_NONE = 0,
+    WINK_WAFFLE_SURFACE_FORMAT_BGRA8 = 1,
+    WINK_WAFFLE_SURFACE_FORMAT_RGBA8 = 2
+} WinkWaffleSurfaceFormat;
+
 typedef enum WinkWaffleSurfaceHealth {
     WINK_WAFFLE_SURFACE_HEALTHY = 0,
     WINK_WAFFLE_SURFACE_NEEDS_REBIND = 1,
@@ -51,9 +59,13 @@ void *wink_waffle_create_surface(const WinkWaffleSurfaceDesc *desc);
 void *wink_waffle_create_wayland_surface(void *wl_display, void *wl_surface);
 void *wink_waffle_create_direct_surface(uint32_t surface_id);
 WinkWaffleSurfaceHealth wink_waffle_surface_health(void *surface);
+/* NONE when the surface reports no capabilities or prefers a format Wink
+ * cannot render into. */
+WinkWaffleSurfaceFormat wink_waffle_surface_format(void *surface);
 bool wink_waffle_configure_surface(
     void *device,
     void *surface,
+    WinkWaffleSurfaceFormat format,
     uint32_t width,
     uint32_t height,
     bool opaque,
@@ -63,6 +75,7 @@ bool wink_waffle_configure_surface(
 WinkWaffleSwapResult wink_waffle_swap_surface(
     void *device,
     void *surface,
+    WinkWaffleSurfaceFormat format,
     void *from_texture,
     uint32_t width,
     uint32_t height,
