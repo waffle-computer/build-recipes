@@ -1,0 +1,56 @@
+CPython 3.15.2 --enable-wasm-pthreads (WASI): link for wasm32-wasip1-threads.
+
+The WASI branch selects the retired wasm32-wasi-threads triple, which wasi-sdk 25+
+sysroots no longer ship, and appends -Wl,--max-memory=10485760 after the 40 MiB
+--initial-memory, so the threaded interpreter cannot link. Use the wasm32-wasip1-threads
+triple and leave the memory maximum to LDFLAGS. configure is patched in step with
+configure.ac so no autoreconf is needed.
+
+--- a/configure.ac
++++ b/configure.ac
+@@ -2456,17 +2456,16 @@
+       # Note: update CFLAGS because ac_compile/ac_link needs this too.
+       # without this, configure fails to find pthread_create, sem_init,
+       # etc because they are only available in the sysroot for
+-      # wasm32-wasi-threads.
++      # wasm32-wasip1-threads.
+       # Note: wasi-threads requires --import-memory.
+       # Note: wasi requires --export-memory.
+       # Note: --export-memory is implicit unless --import-memory is given
+       # Note: this requires LLVM >= 16.
+-      AS_VAR_APPEND([CFLAGS], [" -target wasm32-wasi-threads -pthread"])
+-      AS_VAR_APPEND([CFLAGS_NODIST], [" -target wasm32-wasi-threads -pthread"])
+-      AS_VAR_APPEND([LDFLAGS_NODIST], [" -target wasm32-wasi-threads -pthread"])
++      AS_VAR_APPEND([CFLAGS], [" -target wasm32-wasip1-threads -pthread"])
++      AS_VAR_APPEND([CFLAGS_NODIST], [" -target wasm32-wasip1-threads -pthread"])
++      AS_VAR_APPEND([LDFLAGS_NODIST], [" -target wasm32-wasip1-threads -pthread"])
+       AS_VAR_APPEND([LDFLAGS_NODIST], [" -Wl,--import-memory"])
+       AS_VAR_APPEND([LDFLAGS_NODIST], [" -Wl,--export-memory"])
+-      AS_VAR_APPEND([LDFLAGS_NODIST], [" -Wl,--max-memory=10485760"])
+     ])
+ 
+     dnl gh-117645: Set the memory size to 40 MiB, the stack size to 16 MiB,
+--- a/configure
++++ b/configure
+@@ -9858,17 +9858,16 @@
+       # Note: update CFLAGS because ac_compile/ac_link needs this too.
+       # without this, configure fails to find pthread_create, sem_init,
+       # etc because they are only available in the sysroot for
+-      # wasm32-wasi-threads.
++      # wasm32-wasip1-threads.
+       # Note: wasi-threads requires --import-memory.
+       # Note: wasi requires --export-memory.
+       # Note: --export-memory is implicit unless --import-memory is given
+       # Note: this requires LLVM >= 16.
+-      as_fn_append CFLAGS " -target wasm32-wasi-threads -pthread"
+-      as_fn_append CFLAGS_NODIST " -target wasm32-wasi-threads -pthread"
+-      as_fn_append LDFLAGS_NODIST " -target wasm32-wasi-threads -pthread"
++      as_fn_append CFLAGS " -target wasm32-wasip1-threads -pthread"
++      as_fn_append CFLAGS_NODIST " -target wasm32-wasip1-threads -pthread"
++      as_fn_append LDFLAGS_NODIST " -target wasm32-wasip1-threads -pthread"
+       as_fn_append LDFLAGS_NODIST " -Wl,--import-memory"
+       as_fn_append LDFLAGS_NODIST " -Wl,--export-memory"
+-      as_fn_append LDFLAGS_NODIST " -Wl,--max-memory=10485760"
+ 
+ fi
+ 
