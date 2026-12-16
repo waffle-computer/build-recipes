@@ -9,6 +9,7 @@
 
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu.h"
+#include "wgpu_demo_surface.h"
 
 __attribute__((import_module("test_sync"), import_name("parked_completions_total")))
 extern uint32_t test_sync_parked_completions_total(void);
@@ -493,7 +494,8 @@ static void test_reentrant_wayland_poll_hook(void) {
 
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = dev;
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.format = wgpu_demo_preferred_format(surf, adapter);
+    TCHECK(cfg.format == WGPUTextureFormat_BGRA8Unorm, "mock preferred surface format");
     cfg.usage = WGPUTextureUsage_RenderAttachment;
     cfg.width = 64u;
     cfg.height = 64u;

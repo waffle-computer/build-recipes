@@ -90,6 +90,11 @@ static int encode_query_call(WaffleGpuEncodeContext *ctx, uint32_t token, const 
                 ctx, token, op->query_receiver, (WGPUWGSLLanguageFeatureName)op->query_feature
             );
             return 0;
+        case WAFFLE_GPU_OP_SURFACE_GET_CAPABILITIES:
+            waffle_gpu_encode_call_surface_get_capabilities(
+                ctx, token, op->query_receiver, (WGPUAdapter)op->query_object
+            );
+            return 0;
         default:
             return -1;
     }
@@ -444,6 +449,7 @@ int waffle_wgpu_run_sync_query(
     uint32_t opcode,
     WaffleGpuHandle receiver,
     uint32_t feature,
+    WaffleWgpuObjectHeader *object,
     uint8_t **out_bytes,
     uint32_t *out_len
 ) {
@@ -462,6 +468,7 @@ int waffle_wgpu_run_sync_query(
     op.query_opcode = opcode;
     op.query_receiver = receiver;
     op.query_feature = feature;
+    op.query_object = object;
 
     waffle_wgpu_payload_enqueue(conn, &op);
     while (!op.query_done && !conn->closed) {

@@ -28,7 +28,7 @@ static inline void mock_unlock(void) {}
 #include "wink_waffle.h"
 
 struct WGPUInstanceImpl { int refs; };
-struct WGPUAdapterImpl { int tag; };
+struct WGPUAdapterImpl { int refs; };
 struct WGPUDeviceImpl { int tag; };
 struct WGPUQueueImpl { int tag; };
 struct WGPUBufferImpl { int tag; };
@@ -77,6 +77,12 @@ typedef struct MockState {
     int create_surface_calls;
     uint32_t last_direct_surface_id;
     int configure_calls;
+    WGPUTextureFormat last_configure_format;
+    WGPUStatus caps_status;
+    WGPUTextureFormat caps_formats[3];
+    size_t caps_format_count;
+    int caps_calls;
+    int caps_frees;
     int unconfigure_calls;
     int copy_calls;
     int submit_calls;
@@ -96,10 +102,23 @@ typedef struct MockState {
 
 static MockState g_mock;
 
+/* The swap tests present in the format surface negotiation picked. */
+static const WinkWaffleSurfaceFormat k_format = WINK_WAFFLE_SURFACE_FORMAT_RGBA8;
+
 static void reset_mock(void) {
     memset(&g_mock, 0, sizeof(g_mock));
     g_mock.next_future_id = 1u;
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+    g_mock.caps_status = WGPUStatus_Success;
+    g_mock.caps_formats[0] = WGPUTextureFormat_BGRA8Unorm;
+    g_mock.caps_formats[1] = WGPUTextureFormat_RGBA8Unorm;
+    g_mock.caps_format_count = 2u;
+}
+
+static WGPUAdapter mock_new_adapter(void) {
+    WGPUAdapter adapter = (WGPUAdapter)calloc(1u, sizeof(struct WGPUAdapterImpl));
+    adapter->refs = 1;
+    return adapter;
 }
 
 void wink_set_device_lost(void) {
@@ -163,7 +182,7 @@ void wgpuInstanceRelease(WGPUInstance instance) {
         mock_lock();
         g_mock.live_adapters += 1;
         mock_unlock();
-        WGPUAdapter late_adapter = (WGPUAdapter)calloc(1u, sizeof(struct WGPUAdapterImpl));
+        WGPUAdapter late_adapter = mock_new_adapter();
         WGPUStringView msg = { "late adapter", 12u };
         adapter_cb(WGPURequestAdapterStatus_Success, late_adapter, msg, ud1, ud2);
     } else if (kind == PENDING_DEVICE && device_cb != NULL) {
@@ -277,7 +296,7 @@ WGPUWaitStatus wgpuInstanceWaitAny(
         WGPURequestAdapterCallback cb = g_mock.pending_adapter_cb;
         g_mock.pending_adapter_cb = NULL;
         g_mock.live_adapters += 1;
-        WGPUAdapter adapter = (WGPUAdapter)calloc(1u, sizeof(struct WGPUAdapterImpl));
+        WGPUAdapter adapter = mock_new_adapter();
         WGPUStringView msg = { NULL, 0u };
         cb(WGPURequestAdapterStatus_Success, adapter, msg, ud1, ud2);
         return WGPUWaitStatus_Success;
@@ -319,10 +338,37 @@ WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits *limits) {
     return WGPUStatus_Success;
 }
 
+void wgpuAdapterAddRef(WGPUAdapter adapter) {
+    adapter->refs += 1;
+}
+
 void wgpuAdapterRelease(WGPUAdapter adapter) {
     if (adapter == NULL) return;
+    adapter->refs -= 1;
+    if (adapter->refs > 0) return;
     g_mock.live_adapters -= 1;
     free(adapter);
+}
+
+WGPUStatus wgpuSurfaceGetCapabilities(
+    WGPUSurface surface,
+    WGPUAdapter adapter,
+    WGPUSurfaceCapabilities *capabilities
+) {
+    assert(surface != NULL && adapter != NULL && adapter->refs > 0);
+    g_mock.caps_calls += 1;
+    if (g_mock.caps_status != WGPUStatus_Success) return g_mock.caps_status;
+    size_t bytes = g_mock.caps_format_count * sizeof(WGPUTextureFormat);
+    WGPUTextureFormat *formats = bytes > 0u ? malloc(bytes) : NULL;
+    if (bytes > 0u) memcpy(formats, g_mock.caps_formats, bytes);
+    capabilities->formatCount = g_mock.caps_format_count;
+    capabilities->formats = formats;
+    return WGPUStatus_Success;
+}
+
+void wgpuSurfaceCapabilitiesFreeMembers(WGPUSurfaceCapabilities surfaceCapabilities) {
+    g_mock.caps_frees += 1;
+    free((void *)surfaceCapabilities.formats);
 }
 
 void wgpuDeviceRelease(WGPUDevice device) {
@@ -345,8 +391,8 @@ WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescript
 
 void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *config) {
     (void)surface;
-    (void)config;
     g_mock.configure_calls += 1;
+    g_mock.last_configure_format = config->format;
 }
 
 void wgpuSurfaceUnconfigure(WGPUSurface surface) {
@@ -555,7 +601,7 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
     bool confirmed = false;
     g_mock.fail_get_queue = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(g_mock.present_calls == 0);
@@ -567,7 +613,7 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
     g_mock.fail_get_queue = false;
     g_mock.fail_create_encoder = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(g_mock.present_calls == 0);
@@ -579,7 +625,7 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
     g_mock.fail_create_encoder = false;
     g_mock.fail_encoder_finish = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(g_mock.present_calls == 0);
@@ -594,7 +640,7 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
     int prev_configures = g_mock.configure_calls;
     g_mock.fail_encoder_finish = false;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_OK
     );
     assert(g_mock.configure_calls == prev_configures + 1);
@@ -609,7 +655,7 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
     /* 5. Timeout retains configured=true and skips present/unconfigure. */
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_TIMEOUT
     );
     assert(configured);
@@ -638,16 +684,16 @@ static void test_direct_surface_and_configure_bounds(void) {
     struct WGPUDeviceImpl dev = { 1 };
     bool configured = false;
     bool confirmed = false;
-    assert(!wink_waffle_configure_surface(&dev, surf, 0u, 256u, true, &configured, &confirmed));
-    assert(!wink_waffle_configure_surface(&dev, surf, 256u, 0u, true, &configured, &confirmed));
+    assert(!wink_waffle_configure_surface(&dev, surf, k_format, 0u, 256u, true, &configured, &confirmed));
+    assert(!wink_waffle_configure_surface(&dev, surf, k_format, 256u, 0u, true, &configured, &confirmed));
     assert(
         !wink_waffle_configure_surface(
-            &dev, surf, WINK_WAFFLE_MAX_SURFACE_DIM + 1u, 256u, true, &configured, &confirmed
+            &dev, surf, k_format, WINK_WAFFLE_MAX_SURFACE_DIM + 1u, 256u, true, &configured, &confirmed
         )
     );
     assert(
         !wink_waffle_configure_surface(
-            &dev, surf, 256u, WINK_WAFFLE_MAX_SURFACE_DIM + 1u, true, &configured, &confirmed
+            &dev, surf, k_format, 256u, WINK_WAFFLE_MAX_SURFACE_DIM + 1u, true, &configured, &confirmed
         )
     );
     assert(g_mock.configure_calls == 0);
@@ -655,12 +701,12 @@ static void test_direct_surface_and_configure_bounds(void) {
 
     /* Failure on unhealthy surface clears configured so same-size retry works once recovered. */
     g_mock.surface_present_failed = true;
-    assert(!wink_waffle_configure_surface(&dev, surf, 320u, 240u, true, &configured, &confirmed));
+    assert(!wink_waffle_configure_surface(&dev, surf, k_format, 320u, 240u, true, &configured, &confirmed));
     assert(!configured && !confirmed);
     g_mock.surface_present_failed = false;
 
     /* Same-size 320x240 retry succeeds after recovery (configured=true, confirmed=false). */
-    assert(wink_waffle_configure_surface(&dev, surf, 320u, 240u, true, &configured, &confirmed));
+    assert(wink_waffle_configure_surface(&dev, surf, k_format, 320u, 240u, true, &configured, &confirmed));
     assert(g_mock.configure_calls == 1);
     assert(configured && !confirmed);
 
@@ -668,7 +714,7 @@ static void test_direct_surface_and_configure_bounds(void) {
     configured = false;
     assert(
         wink_waffle_configure_surface(
-            &dev, surf, WINK_WAFFLE_MAX_SURFACE_DIM, WINK_WAFFLE_MAX_SURFACE_DIM, true, &configured, &confirmed
+            &dev, surf, k_format, WINK_WAFFLE_MAX_SURFACE_DIM, WINK_WAFFLE_MAX_SURFACE_DIM, true, &configured, &confirmed
         )
     );
     assert(g_mock.configure_calls == 2);
@@ -676,6 +722,60 @@ static void test_direct_surface_and_configure_bounds(void) {
 
     free(surf);
     g_mock.live_surfaces -= 1;
+    wink_waffle_shutdown_instance();
+}
+
+static void test_surface_format_negotiation(void) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    WinkWaffleSurfaceDesc desc = { WINK_WAFFLE_SURFACE_DIRECT, NULL, NULL, 3u };
+    void *surf = wink_waffle_create_surface(&desc);
+    assert(surf != NULL);
+
+    /* No adapter yet: nothing to ask, so no format and no capabilities call. */
+    assert(wink_waffle_surface_format(surf) == WINK_WAFFLE_SURFACE_FORMAT_NONE);
+    assert(g_mock.caps_calls == 0);
+
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+    assert(wink_waffle_surface_format(NULL) == WINK_WAFFLE_SURFACE_FORMAT_NONE);
+
+    /* formats[0] is the browser's preferred canvas format. */
+    assert(wink_waffle_surface_format(surf) == WINK_WAFFLE_SURFACE_FORMAT_BGRA8);
+    g_mock.caps_formats[0] = WGPUTextureFormat_RGBA8Unorm;
+    g_mock.caps_formats[1] = WGPUTextureFormat_BGRA8Unorm;
+    assert(wink_waffle_surface_format(surf) == WINK_WAFFLE_SURFACE_FORMAT_RGBA8);
+
+    /* A preferred format Wink cannot render into is refused, not swapped for a later one. */
+    g_mock.caps_formats[0] = WGPUTextureFormat_RGBA16Float;
+    assert(wink_waffle_surface_format(surf) == WINK_WAFFLE_SURFACE_FORMAT_NONE);
+    g_mock.caps_format_count = 0u;
+    assert(wink_waffle_surface_format(surf) == WINK_WAFFLE_SURFACE_FORMAT_NONE);
+    assert(g_mock.caps_frees == g_mock.caps_calls);
+    g_mock.caps_status = WGPUStatus_Error;
+    assert(wink_waffle_surface_format(surf) == WINK_WAFFLE_SURFACE_FORMAT_NONE);
+    assert(g_mock.caps_calls == 5 && g_mock.caps_frees == 4);
+
+    /* Configure presents in the negotiated format and refuses NONE before reaching WebGPU. */
+    bool configured = false;
+    bool confirmed = false;
+    assert(!wink_waffle_configure_surface(
+        dev, surf, WINK_WAFFLE_SURFACE_FORMAT_NONE, 64u, 64u, true, &configured, &confirmed));
+    assert(g_mock.configure_calls == 0 && !configured);
+    assert(wink_waffle_configure_surface(
+        dev, surf, WINK_WAFFLE_SURFACE_FORMAT_BGRA8, 64u, 64u, true, &configured, &confirmed));
+    assert(g_mock.last_configure_format == WGPUTextureFormat_BGRA8Unorm);
+    configured = false;
+    assert(wink_waffle_configure_surface(
+        dev, surf, WINK_WAFFLE_SURFACE_FORMAT_RGBA8, 64u, 64u, true, &configured, &confirmed));
+    assert(g_mock.last_configure_format == WGPUTextureFormat_RGBA8Unorm);
+
+    free(surf);
+    g_mock.live_surfaces -= 1;
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    assert(g_mock.live_adapters == 0);
     wink_waffle_shutdown_instance();
 }
 
@@ -728,7 +828,7 @@ static void test_device_loss_latch_survives_shutdown_and_reinit(void) {
     bool configured3 = false;
     bool confirmed3 = false;
     WinkWaffleSwapResult sw3 = wink_waffle_swap_surface(
-        dev3, surf3, &from3, 128u, 128u, true, &configured3, &confirmed3
+        dev3, surf3, k_format, &from3, 128u, 128u, true, &configured3, &confirmed3
     );
     assert(sw3 == WINK_WAFFLE_SWAP_OK);
     assert(configured3 && confirmed3);
@@ -911,14 +1011,14 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     bool confirmed = true;
     g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NEEDS_REBIND
     );
     assert(!configured && !confirmed);
 
     g_mock.surface_present_failed = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NEEDS_REBIND
     );
     assert(!configured && !confirmed);
@@ -927,7 +1027,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     /* Device loss always takes precedence over REVOKE_RESIZED. */
     g_mock.wink_lost_flag = 1;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_DEVICE_LOST
     );
     g_mock.wink_lost_flag = 0;
@@ -935,12 +1035,12 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     /* Non-resize revokes stay strictly NO_CANVAS before configure. */
     g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     g_mock.surface_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
 
@@ -951,7 +1051,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
     g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NEEDS_REBIND
     );
     assert(!configured && !confirmed);
@@ -962,7 +1062,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
     g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(!configured && !confirmed);
@@ -973,7 +1073,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
     g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(!configured && !confirmed);
@@ -983,7 +1083,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     confirmed = true;
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Lost;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(!configured && !confirmed);
@@ -994,7 +1094,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     confirmed = false;
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NEEDS_REBIND
     );
     assert(g_mock.configure_calls == 1);
@@ -1005,7 +1105,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     confirmed = true;
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NEEDS_REBIND
     );
     assert(!configured && !confirmed);
@@ -1016,7 +1116,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
     g_mock.acquire_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(!configured && !confirmed);
@@ -1027,7 +1127,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Outdated;
     g_mock.acquire_sets_device_lost = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_DEVICE_LOST
     );
     assert(!configured && !confirmed);
@@ -1040,7 +1140,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.present_sets_present_failed = true;
     g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NEEDS_REBIND
     );
     assert(!configured && !confirmed);
@@ -1051,7 +1151,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.present_sets_present_failed = true;
     g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_GRANT_REVOKED;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
 
@@ -1060,7 +1160,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.present_sets_present_failed = true;
     g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
 
@@ -1068,7 +1168,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.fail_surface_present = true;
     g_mock.present_sets_present_failed = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
 
@@ -1078,7 +1178,7 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     g_mock.present_sets_revoke_reason = WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED;
     g_mock.present_sets_device_lost = true;
     assert(
-        wink_waffle_swap_surface(&dev, &surf, &from, 256u, 256u, true, &configured, &confirmed)
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_DEVICE_LOST
     );
 
@@ -1094,6 +1194,7 @@ int main(void) {
     test_swap_checked_copy_submit_and_timeout();
     test_surface_health_and_swap_rebind_classification();
     test_direct_surface_and_configure_bounds();
+    test_surface_format_negotiation();
     test_device_loss_latch_survives_shutdown_and_reinit();
 #if defined(_REENTRANT)
     test_concurrent_wait_block_refcount();

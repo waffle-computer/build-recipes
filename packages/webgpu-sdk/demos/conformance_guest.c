@@ -5,6 +5,7 @@
 
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu.h"
+#include "wgpu_demo_surface.h"
 
 #define CHECK(cond, msg) do { \
     if (!(cond)) { \
@@ -811,16 +812,40 @@ static WGPUSurface create_direct_surface(WGPUInstance inst, uint32_t surface_id)
     return s;
 }
 
-static void configure_surface(WGPUSurface s, WGPUDevice dev, uint32_t w, uint32_t h) {
+static void configure_surface(
+    WGPUSurface s, WGPUDevice dev, WGPUTextureFormat format, uint32_t w, uint32_t h
+) {
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = dev;
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.format = format;
     cfg.usage = WGPUTextureUsage_RenderAttachment;
     cfg.width = w;
     cfg.height = h;
     cfg.alphaMode = WGPUCompositeAlphaMode_Opaque;
     cfg.presentMode = WGPUPresentMode_Fifo;
     wgpuSurfaceConfigure(s, &cfg);
+}
+
+/* The mock service answers like macOS Chrome: bgra8unorm is the preferred canvas format. */
+static void test_surface_capabilities(WGPUSurface surface, WGPUAdapter adapter) {
+    WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
+    CHECK(wgpuSurfaceGetCapabilities(surface, adapter, &caps) == WGPUStatus_Success, "getCapabilities");
+    CHECK(caps.usages == (WGPUTextureUsage_CopySrc | WGPUTextureUsage_CopyDst
+        | WGPUTextureUsage_TextureBinding | WGPUTextureUsage_RenderAttachment), "capability usages");
+    CHECK(caps.formatCount == 3u && caps.formats[0] == WGPUTextureFormat_BGRA8Unorm
+        && caps.formats[1] == WGPUTextureFormat_RGBA8Unorm
+        && caps.formats[2] == WGPUTextureFormat_RGBA16Float, "capability formats preferred first");
+    CHECK(caps.presentModeCount == 1u && caps.presentModes[0] == WGPUPresentMode_Fifo, "capability present modes");
+    CHECK(caps.alphaModeCount == 2u && caps.alphaModes[0] == WGPUCompositeAlphaMode_Opaque
+        && caps.alphaModes[1] == WGPUCompositeAlphaMode_Premultiplied, "capability alpha modes");
+    wgpuSurfaceCapabilitiesFreeMembers(caps);
+
+    WGPUSurfaceCapabilities rejected = WGPU_SURFACE_CAPABILITIES_INIT;
+    CHECK(wgpuSurfaceGetCapabilities(surface, NULL, &rejected) == WGPUStatus_Error, "getCapabilities needs adapter");
+    WGPUChainedStruct unknown = { NULL, (WGPUSType)0x7fff0000u };
+    rejected.nextInChain = &unknown;
+    CHECK(wgpuSurfaceGetCapabilities(surface, adapter, &rejected) == WGPUStatus_Error, "getCapabilities rejects chain");
+    CHECK(rejected.formatCount == 0u && rejected.formats == NULL, "rejected capabilities untouched");
 }
 
 static void test_surface_backpressure(void) {
@@ -830,16 +855,14 @@ static void test_surface_backpressure(void) {
     WGPUQueue q = NULL;
     setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
 
-    /* SurfaceCapabilities deferred check */
     WGPUSurface surf_a = create_direct_surface(inst, 101u);
     WGPUSurface surf_b = create_direct_surface(inst, 102u);
-    WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
-    CHECK(wgpuSurfaceGetCapabilities(surf_a, adapter, &caps) == WGPUStatus_Error, "getCapabilities deferred");
-    CHECK(caps.formatCount == 0u, "getCapabilities zero counts");
-    wgpuSurfaceCapabilitiesFreeMembers(caps);
+    test_surface_capabilities(surf_a, adapter);
+    const WGPUTextureFormat format = wgpu_demo_preferred_format(surf_a, adapter);
+    CHECK(format == WGPUTextureFormat_BGRA8Unorm, "negotiated preferred format");
 
-    configure_surface(surf_a, dev, 128u, 128u);
-    configure_surface(surf_b, dev, 128u, 128u);
+    configure_surface(surf_a, dev, format, 128u, 128u);
+    configure_surface(surf_b, dev, format, 128u, 128u);
 
     /* Frame 1 on A: succeeds; mock holds A's credit after present! */
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
@@ -866,10 +889,10 @@ static void test_surface_backpressure(void) {
     }
 
     /* Window A resizes / unconfigures without an intervening frame tick */
-    configure_surface(surf_a, dev, 256u, 192u);
+    configure_surface(surf_a, dev, format, 256u, 192u);
     CHECK(waffle_wgpu_surface_is_awaiting_credit(surf_a) == WGPU_FALSE, "reconfigure clears awaiting_credit");
     wgpuSurfaceUnconfigure(surf_a);
-    configure_surface(surf_a, dev, 256u, 192u);
+    configure_surface(surf_a, dev, format, 256u, 192u);
 
     /* Now test A credit resume: acquire -> present (held) -> Timeout -> mock grants credit -> A resumes! */
     wgpuSurfaceGetCurrentTexture(surf_a, &st);
@@ -1668,7 +1691,9 @@ static const WaffleWgpuWaylandBridge k_mock_wl_bridge = {
     .destroy = mock_wl_destroy,
 };
 
-static WGPUSurface create_mock_wayland_surface(WGPUInstance inst, WGPUDevice dev, int mode) {
+static WGPUSurface create_mock_wayland_surface(
+    WGPUInstance inst, WGPUAdapter adapter, WGPUDevice dev, int mode
+) {
     memset(&g_mock_wl, 0, sizeof(g_mock_wl));
     g_mock_wl.mode = mode;
     waffle_wgpu_register_wayland_bridge(&k_mock_wl_bridge);
@@ -1679,7 +1704,7 @@ static WGPUSurface create_mock_wayland_surface(WGPUInstance inst, WGPUDevice dev
     desc.nextInChain = &src.chain;
     WGPUSurface surf = wgpuInstanceCreateSurface(inst, &desc);
     CHECK(surf != NULL, "create mock wayland surface");
-    configure_surface(surf, dev, 64u, 64u);
+    configure_surface(surf, dev, wgpu_demo_preferred_format(surf, adapter), 64u, 64u);
     return surf;
 }
 
@@ -1691,7 +1716,7 @@ static void test_wayland_commit_eagain(void) {
     setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
 
     /* Case 1: EAGAIN flush pending after commit -> NO abandon, present succeeds, ProcessEvents retries flush */
-    WGPUSurface s1 = create_mock_wayland_surface(inst, dev, 1);
+    WGPUSurface s1 = create_mock_wayland_surface(inst, adapter, dev, 1);
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(s1, &st);
     CHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal, "wl acquire 1");
@@ -1711,7 +1736,7 @@ static void test_wayland_commit_eagain(void) {
     wgpuSurfaceRelease(s1);
 
     /* Case 2: Hard error AFTER commit -> NO abandon_ticket, present fails */
-    WGPUSurface s2 = create_mock_wayland_surface(inst, dev, 2);
+    WGPUSurface s2 = create_mock_wayland_surface(inst, adapter, dev, 2);
     wgpuSurfaceGetCurrentTexture(s2, &st);
     wgpuTextureRelease(st.texture);
     CHECK(wgpuSurfacePresent(s2) == WGPUStatus_Error, "error after commit fails present");
@@ -1720,7 +1745,7 @@ static void test_wayland_commit_eagain(void) {
     wgpuSurfaceRelease(s2);
 
     /* Case 3: Abort BEFORE commit -> abandon_ticket called ONCE */
-    WGPUSurface s3 = create_mock_wayland_surface(inst, dev, 3);
+    WGPUSurface s3 = create_mock_wayland_surface(inst, adapter, dev, 3);
     wgpuSurfaceGetCurrentTexture(s3, &st);
     wgpuTextureRelease(st.texture);
     CHECK(wgpuSurfacePresent(s3) == WGPUStatus_Error, "abort before commit fails present");

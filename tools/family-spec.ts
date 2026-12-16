@@ -378,6 +378,8 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "python:test:build",
     "python:test:node",
     "python:test:network",
+    "python:build:libpython",
+    "python:test:embedding",
     "python:typecheck",
   ],
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
