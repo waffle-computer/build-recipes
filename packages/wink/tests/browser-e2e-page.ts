@@ -59,6 +59,7 @@ export interface WinkE2eOutput {
   readonly fatalSurfaceLost: FatalRevokeCaseOutput
   readonly smoke: GuestOutput
   readonly blenderCaps: GuestOutput
+  readonly wgslCacheTest: GuestOutput
   readonly gears: {
     readonly exitCode: number
     readonly stdout: string
@@ -127,6 +128,24 @@ export interface WinkE2eOutput {
   }
 }
 
+/** One wink-gears launch against a persistent workspace's WGSL cache. */
+export interface WgslCacheRunOutput extends GuestOutput {
+  readonly firstFrameMs: number
+  readonly firstFrameLitPixels: number
+  readonly cacheFiles: readonly WgslCacheFileState[]
+}
+
+export interface WgslCacheFileState {
+  readonly name: string
+  readonly size: number
+  readonly ino: number
+  readonly mtime: number
+  readonly sha256: string
+}
+
+const WGSL_CACHE_HOME = "/home/wink"
+const WGSL_CACHE_DIR = `${WGSL_CACHE_HOME}/.cache/wink`
+const WGSL_CACHE_SOCKET = "wayland-wgsl-cache"
 const INITIAL_CANVAS_DIM = 256
 const GEARS_SHRINK_W = 192
 const GEARS_SHRINK_H = 160
@@ -963,9 +982,11 @@ function runThreadedWindow(
   )
 }
 
-async function runWinkE2e(): Promise<WinkE2eOutput> {
-  const threadedReceipt = await fetchReceipt("/wasm/wink-threaded-test.receipt.json")
-  const runtime = createRuntime({
+function createE2eRuntime(
+  filesystem: NonNullable<Parameters<typeof createRuntime>[0]>["filesystem"],
+  preparedReceipts: readonly PreparedReceipt[],
+): Runtime {
+  return createRuntime({
     workers: {
       fs: new URL("/workers/fs.js", location.origin),
       processOwner: new URL("/workers/process-owner.js", location.origin),
@@ -973,26 +994,42 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       notification: new URL("/workers/notification.js", location.origin),
       display: new URL("/workers/display.js", location.origin),
     },
-    filesystem: { storage: "memory" },
-    preparedReceipts: [threadedReceipt],
+    filesystem,
+    preparedReceipts,
   })
+}
+
+async function runWinkE2e(): Promise<WinkE2eOutput> {
+  const threadedReceipt = await fetchReceipt("/wasm/wink-threaded-test.receipt.json")
+  const runtime = createE2eRuntime({ storage: "memory" }, [threadedReceipt])
 
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
-    const [lifecycleBytes, smokeBytes, capsBytes, gearsBytes, sceneBytes, threadedBytes] =
-      await Promise.all([
-        fetchWasm("/wasm/wink-lifecycle-test.wasm"),
-        fetchWasm("/wasm/wink_smoke.wasm"),
-        fetchWasm("/wasm/wink-blender-caps.wasm"),
-        fetchWasm("/wasm/wink-gears.wasm"),
-        fetchWasm("/wasm/wink-gl33-scene.wasm"),
-        fetchWasm("/wasm/wink-threaded-test.wasm"),
-      ])
+    const [
+      lifecycleBytes,
+      smokeBytes,
+      capsBytes,
+      wgslCacheTestBytes,
+      gearsBytes,
+      sceneBytes,
+      threadedBytes,
+    ] = await Promise.all([
+      fetchWasm("/wasm/wink-lifecycle-test.wasm"),
+      fetchWasm("/wasm/wink_smoke.wasm"),
+      fetchWasm("/wasm/wink-blender-caps.wasm"),
+      fetchWasm("/wasm/wink-wgsl-cache-test.wasm"),
+      fetchWasm("/wasm/wink-gears.wasm"),
+      fetchWasm("/wasm/wink-gl33-scene.wasm"),
+      fetchWasm("/wasm/wink-threaded-test.wasm"),
+    ])
     await Promise.all([
       runtime.filesystem.writeFile("/bin/wink-lifecycle-test", lifecycleBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-smoke", smokeBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-blender-caps", capsBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wink-wgsl-cache-test", wgslCacheTestBytes, {
+        mode: 0o755,
+      }),
       runtime.filesystem.writeFile("/bin/wink-gears", gearsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gl33-scene", sceneBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-threaded-test", threadedBytes, { mode: 0o755 }),
@@ -1037,6 +1074,13 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       [],
       decoder,
     )
+    const wgslCacheTest = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-wgsl-cache-test",
+      [],
+      decoder,
+    )
 
     /* 2. Animated 3D gears on GLES 3.0: deterministic ping/resize, continuous frame callback, and resize burst coalescing. */
     const gears = await runGearsWindow(runtime, display, net, decoder)
@@ -1056,6 +1100,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       fatalSurfaceLost,
       smoke,
       blenderCaps,
+      wgslCacheTest,
       gears,
       gearsContinuous,
       gearsResizeBurst,
@@ -1067,4 +1112,86 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
   }
 }
 
-Object.assign(globalThis, { __runWinkE2e: runWinkE2e })
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+async function listWgslCacheFiles(runtime: Runtime): Promise<WgslCacheFileState[]> {
+  const entries = await runtime.filesystem.listFiles(WGSL_CACHE_DIR)
+  const names = entries.map((entry) => entry.slice(entry.lastIndexOf("/") + 1)).toSorted()
+  const files = names.map(async (name) => {
+    const path = `${WGSL_CACHE_DIR}/${name}`
+    const stat = await runtime.filesystem.stat(path)
+    const bytes = await runtime.filesystem.readFile(path)
+    if (!stat || !bytes) throw new Error(`WGSL cache file vanished: ${path}`)
+    return {
+      name,
+      size: stat.size,
+      ino: stat.ino,
+      mtime: stat.mtime,
+      sha256: await sha256Hex(bytes),
+    }
+  })
+  return Promise.all(files)
+}
+
+function launchGearsToFirstFrame(
+  runtime: Runtime,
+  display: RuntimeDisplay,
+  net: RuntimeNetwork,
+  decoder: TextDecoder,
+): Promise<Omit<WgslCacheRunOutput, "cacheFiles">> {
+  return withWaylandWindow(runtime, display, net, WGSL_CACHE_SOCKET, async (ctx) => {
+    const startedAt = performance.now()
+    const proc = runtime.spawn("/bin/wink-gears", ["/bin/wink-gears"], {
+      graphics: ctx.session,
+      env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: WGSL_CACHE_SOCKET, HOME: WGSL_CACHE_HOME },
+    })
+    const frame1Size = await waitFrameOrExit(
+      "wink-gears (WGSL cache) frame 1",
+      ctx.compositor.waitForFrame(1),
+      proc.result,
+      decoder,
+    )
+    const firstFrameMs = performance.now() - startedAt
+    const pixels = await waitPresentedCanvas(ctx.canvas, frame1Size.width, frame1Size.height)
+    ctx.compositor.sendClose()
+    const result = await proc.result
+    return {
+      exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
+      stdout: decoder.decode(result.stdout.bytes),
+      stderr: decoder.decode(result.stderr.bytes),
+      firstFrameMs,
+      firstFrameLitPixels: countLitPixels(pixels),
+    }
+  })
+}
+
+/* One page load: gears against the OPFS workspace `workspace`, whose cache the previous load left. */
+async function runWinkWgslCacheRun(workspace: string): Promise<WgslCacheRunOutput> {
+  const runtime = createE2eRuntime({ storage: "opfs", name: workspace }, [])
+  try {
+    await runtime.filesystem.mkdirp("/bin")
+    await runtime.filesystem.mkdirp("/run")
+    await runtime.filesystem.mkdirp(WGSL_CACHE_HOME)
+    await runtime.filesystem.writeFile(
+      "/bin/wink-gears",
+      await fetchWasm("/wasm/wink-gears.wasm"),
+      {
+        mode: 0o755,
+      },
+    )
+    const display = await runtime.display()
+    const net = await runtime.network()
+    const run = await launchGearsToFirstFrame(runtime, display, net, new TextDecoder())
+    return { ...run, cacheFiles: await listWgslCacheFiles(runtime) }
+  } finally {
+    await runtime.dispose()
+  }
+}
+
+Object.assign(globalThis, {
+  __runWinkE2e: runWinkE2e,
+  __runWinkWgslCacheRun: runWinkWgslCacheRun,
+})
