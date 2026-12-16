@@ -67,6 +67,7 @@ describe("matchBunAllocatorCrash", () => {
     ["allocator-malloc-ci.txt", "mi_malloc"],
     ["allocator-malloc-bytecode.txt", "mi_malloc"],
     ["allocator-zalloc-property-table.txt", "mi_zalloc"],
+    ["allocator-thread-exit-ci.txt", "mi_theap_collect_ex"],
   ])("matches the captured crash %s", (name, fn) => {
     const output = fixture(name)
     const crash = matchBunAllocatorCrash(outcome(output))
