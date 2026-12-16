@@ -977,6 +977,18 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("python"),
         },
         {
+          name: "python:build:libpython",
+          command: "bun",
+          args: ["run", "build:libpython"],
+          cwd: pkgDir("python"),
+        },
+        {
+          name: "python:test:embedding",
+          command: "bun",
+          args: ["run", "test:embedding"],
+          cwd: pkgDir("python"),
+        },
+        {
           name: "python:typecheck",
           command: "bun",
           args: ["run", "typecheck"],
