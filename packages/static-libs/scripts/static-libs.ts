@@ -20,7 +20,6 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
-import { resolveCommandPath } from "../../../tools/staged-cache/primitives.ts"
 import {
   NATIVE_TARGET,
   readStaticLibraryLock,
@@ -254,7 +253,6 @@ function configureArgs(
     dirs.build,
     "-G",
     "Ninja",
-    `-DCMAKE_MAKE_PROGRAM=${resolveCommandPath("ninja", repoRoot, repoRoot, request.env)}`,
     `-DCMAKE_TOOLCHAIN_FILE=${dirs.overlay}`,
     "-DCMAKE_BUILD_TYPE=Release",
     `-DCMAKE_C_FLAGS_RELEASE=${RELEASE_FLAGS}`,
