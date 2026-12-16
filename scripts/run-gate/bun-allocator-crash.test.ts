@@ -62,6 +62,101 @@ describe("bun.report trace decoding", () => {
   })
 })
 
+const CI_TRACE =
+  "lt138afee6izBggogC6krx0Bsl1s6B621z5B++yz5B_g62q1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1B2t4q1Bm6tq1BA2AA"
+const TRACE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_="
+const FUZZ_CASES = 20_000
+const FUZZ_MAX_LENGTH = 96
+const HANG_CAP_MS = 60_000
+
+function traceOf(url: string): string {
+  return url.replace(`https://bun.report/${BUN_ALLOCATOR_CRASH_BUN_VERSION}/`, "")
+}
+
+/** mulberry32: a small seeded generator, so every fuzz run checks the same inputs. */
+function seededRandom(seed: number): () => number {
+  let state = seed
+  return () => {
+    state = (state + 0x6d2b79f5) | 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32
+  }
+}
+
+function randomTrace(random: () => number, prefix: string): string {
+  const length = Math.floor(random() * FUZZ_MAX_LENGTH)
+  const chars = Array.from({ length }, () =>
+    TRACE_ALPHABET.charAt(Math.floor(random() * TRACE_ALPHABET.length)),
+  )
+  return prefix + chars.join("")
+}
+
+function withTrace(trace: string): string {
+  return fixture("allocator-malloc-ci.txt").replace(CI_TRACE, trace)
+}
+
+describe("malformed bun.report traces fail closed", () => {
+  test("a negative named-object length is rejected, not looped on", () => {
+    expect(decodeBunReportTrace("lt138afee6AAECH")).toBeUndefined()
+  })
+
+  test(
+    "malformed traces return in a separate process instead of hanging",
+    () => {
+      const decoder = join(import.meta.dirname, "bun-allocator-crash.ts")
+      const script = `const { decodeBunReportTrace } = await import(${JSON.stringify(decoder)})
+for (const trace of ["lt138afee6AAECH", "lt138afee6AAEDH", "lt138afee6izBggogC6krx0Bsl1s6BA2"]) {
+  if (decodeBunReportTrace(trace) !== undefined) process.exit(2)
+}
+console.log("rejected")`
+      const child = Bun.spawnSync([process.execPath, "-e", script], { timeout: HANG_CAP_MS })
+      expect(child.stdout.toString().trim()).toBe("rejected")
+      expect(child.exitCode).toBe(0)
+    },
+    HANG_CAP_MS * 2,
+  )
+
+  test.each(["0", "2", "3", "9", "x"])("trace encoding %s is rejected", (encoding) => {
+    expect(decodeBunReportTrace(`lt${encoding}${CI_TRACE.slice(3)}`)).toBeUndefined()
+  })
+
+  test.each(["b", "B", "u", "w"])("platform %s is rejected", (platform) => {
+    expect(decodeBunReportTrace(`${platform}${CI_TRACE.slice(1)}`)).toBeUndefined()
+  })
+
+  test("a trace cut off after the segfault reason is rejected", () => {
+    expect(decodeBunReportTrace("lt138afee6izBggogC6krx0Bsl1s6BA2")).toBeUndefined()
+  })
+
+  test.each(reports)("every proper prefix of $url is rejected", (report) => {
+    const trace = traceOf(report.url)
+    const accepted = Array.from({ length: trace.length }, (_, end) => trace.slice(0, end)).filter(
+      (prefix) => decodeBunReportTrace(prefix) !== undefined,
+    )
+    expect(accepted).toEqual([])
+  })
+
+  test.each(["A", "AA", "x", "_"])("trailing %s after the fault address is rejected", (extra) => {
+    expect(decodeBunReportTrace(CI_TRACE + extra)).toBeUndefined()
+  })
+
+  test("a non-segfault reason is rejected", () => {
+    expect(decodeBunReportTrace(CI_TRACE.replace(/A2AA$/, "Aa"))).toBeUndefined()
+  })
+
+  test.each(["", "lt138afee6", "lt138afee6izBggogC"])(
+    "random traces with prefix '%s' never match",
+    (prefix) => {
+      const random = seededRandom(prefix.length + 0x5eed)
+      const matches = Array.from({ length: FUZZ_CASES }, () => randomTrace(random, prefix)).filter(
+        (trace) => matchBunAllocatorCrash(outcome(withTrace(trace))) !== undefined,
+      )
+      expect(matches).toEqual([])
+    },
+  )
+})
+
 describe("matchBunAllocatorCrash", () => {
   test.each([
     ["allocator-malloc-ci.txt", "mi_malloc"],
@@ -74,6 +169,24 @@ describe("matchBunAllocatorCrash", () => {
     expect(crash?.function).toBe(fn)
     expect(crash?.testFile).toBe(THREADED_FOREGROUND)
     expect(output).toContain(crash?.reportUrl ?? "missing")
+  })
+
+  test("only the last crash banner counts", () => {
+    const nonAllocator = fixture("non-allocator-ffi.txt").replace(
+      "tests/ffi-wasi.test.ts",
+      THREADED_FOREGROUND,
+    )
+    const output = `${fixture("allocator-malloc-ci.txt")}\n${nonAllocator}`
+    expect(matchBunAllocatorCrash(outcome(output))).toBeUndefined()
+  })
+
+  test("a bun.report URL logged before a non-allocator crash is ignored", () => {
+    const nonAllocator = fixture("non-allocator-ffi.txt").replace(
+      "tests/ffi-wasi.test.ts",
+      THREADED_FOREGROUND,
+    )
+    const output = `log: https://bun.report/1.4.4/${CI_TRACE}\n${nonAllocator}`
+    expect(matchBunAllocatorCrash(outcome(output))).toBeUndefined()
   })
 
   test("rejects a Bun 1.4.4 segfault outside the allocator", () => {

@@ -21,7 +21,8 @@ test("fake gate", () => {
   appendFileSync(counter, "x")
   if (runs > Number(process.env.FAKE_FAILURES)) return
   process.stderr.write(readFileSync(process.env.FAKE_OUTPUT!, "utf8"))
-  process.exit(Number(process.env.FAKE_STATUS))
+  const retryStatus = process.env.FAKE_RETRY_STATUS
+  process.exit(Number(runs > 1 && retryStatus ? retryStatus : process.env.FAKE_STATUS))
 })
 `
 
@@ -41,6 +42,7 @@ function fakeGate(options: {
   readonly output: string
   readonly status: number
   readonly failures: number
+  readonly retryStatus?: number
   readonly script?: string
 }): FakeGate {
   const dir = mkdtempSync(join(tmpdir(), "run-gate-"))
@@ -63,6 +65,7 @@ function fakeGate(options: {
         FAKE_COUNTER: counter,
         FAKE_OUTPUT: join(dir, "output.txt"),
         FAKE_STATUS: String(options.status),
+        FAKE_RETRY_STATUS: options.retryStatus === undefined ? "" : String(options.retryStatus),
         FAKE_FAILURES: String(options.failures),
       },
     },
@@ -114,11 +117,28 @@ describe("runGate", () => {
       failures: 2,
     })
     const logs: string[] = []
-    await expect(runGate(gate.step, [], runner(gate, logs))).rejects.toThrow(
+    const gates: FamilyBundleGateResult[] = []
+    await expect(runGate(gate.step, gates, runner(gate, logs))).rejects.toThrow(
       "exited with status 139",
     )
     expect(gate.runs()).toBe(2)
     expect(logs).toHaveLength(1)
+    expect(gates).toEqual([])
+  })
+
+  test("a retry that fails differently reports the retry's status", async () => {
+    const gate = fakeGate({
+      output: fixture("allocator-malloc-ci.txt"),
+      status: 139,
+      retryStatus: 1,
+      failures: 2,
+    })
+    const gates: FamilyBundleGateResult[] = []
+    await expect(runGate(gate.step, gates, runner(gate, []))).rejects.toThrow(
+      "exited with status 1",
+    )
+    expect(gate.runs()).toBe(2)
+    expect(gates).toEqual([])
   })
 
   test.each([
@@ -170,6 +190,20 @@ describe("singleBunTestFile", () => {
     expect(
       singleBunTestFile({ name: "t", command: "bun", args: ["test", TEST_FILE], cwd: "." }),
     ).toBe(TEST_FILE)
+  })
+
+  test.each([["tests/"], ["--bail"], ["tests/helper.ts"]])("rejects bun test %s", (operand) => {
+    expect(
+      singleBunTestFile({ name: "t", command: "bun", args: ["test", operand], cwd: "." }),
+    ).toBeUndefined()
+  })
+
+  test("rejects bun run where there is no package.json", () => {
+    const dir = mkdtempSync(join(tmpdir(), "run-gate-"))
+    scratchDirs.push(dir)
+    expect(
+      singleBunTestFile({ name: "t", command: "bun", args: ["run", SCRIPT], cwd: dir }),
+    ).toBeUndefined()
   })
 
   test("rejects other commands", () => {

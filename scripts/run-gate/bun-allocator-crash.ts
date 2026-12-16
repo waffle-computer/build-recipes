@@ -73,15 +73,25 @@ const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
 const VLQ_CONTINUATION = 0b10_0000
 const VLQ_DIGIT_MASK = 0b1_1111
 const VLQ_DIGIT_BITS = 5
+// A 32-bit signed VLQ needs at most 7 digits; anything longer is not a Bun trace.
+const VLQ_MAX_DIGITS = 7
 const COMMIT_LENGTH = 7
 const TRACE_HEADER_LENGTH = 3
 const FEATURE_PARTS = 2
-const TRACE_VERSION_WITH_BUILD_FLAGS = "3"
+const FAULT_ADDRESS_PARTS = 2
+// Bun 1.4.4 release builds write trace encoding "1" (oven-sh/bun.report lib/parser.ts). "2" is a
+// canary build and "3" adds build flags and registers; neither is the pinned release.
+const RELEASE_TRACE_ENCODING = "1"
+// `t` is `bun test`, `a` is a script run directly (`bun file.ts`); both appear in real reports.
+const BUN_REPORT_COMMANDS: ReadonlySet<string> = new Set(["t", "a"])
 
-function decodeVlq(text: string, start: number): readonly [number, number] | undefined {
+type Cursor = readonly [value: number, next: number]
+
+function decodeVlq(text: string, start: number): Cursor | undefined {
   let value = 0
   let shift = 0
-  for (let index = start; index < text.length; index += 1) {
+  const end = Math.min(text.length, start + VLQ_MAX_DIGITS)
+  for (let index = start; index < end; index += 1) {
     const digit = BASE64.indexOf(text.charAt(index))
     if (digit < 0) return undefined
     value += (digit & VLQ_DIGIT_MASK) * 2 ** shift
@@ -108,41 +118,57 @@ export interface DecodedTrace {
   readonly reason: string
 }
 
-function decodeFrame(
-  trace: string,
-  start: number,
-): readonly [number | undefined, number] | undefined {
+const UNRESOLVED_FRAME = -1
+
+/** One stack frame. Bun frames have a positive address; other objects and markers resolve to -1. */
+function decodeFrame(trace: string, start: number): Cursor | undefined {
   const marker = trace.charAt(start)
   if (marker === BunReportFrame.UNKNOWN || marker === BunReportFrame.JAVASCRIPT) {
-    return [undefined, start + 1]
+    return [UNRESOLVED_FRAME, start + 1]
   }
   const frame = decodeVlq(trace, start)
-  if (!frame || frame[0] !== BunReportFrame.NAMED_OBJECT) return frame
+  if (!frame || frame[0] < 0) return undefined
+  if (frame[0] !== BunReportFrame.NAMED_OBJECT) return frame
   const length = decodeVlq(trace, frame[1])
-  if (!length) return undefined
+  if (!length || length[0] <= 0 || length[1] + length[0] > trace.length) return undefined
   const address = decodeVlq(trace, length[1] + length[0])
-  return address ? [undefined, address[1]] : undefined
+  if (!address || address[0] <= BunReportFrame.NAMED_OBJECT) return undefined
+  return [UNRESOLVED_FRAME, address[1]]
+}
+
+function decodeFrames(trace: string, start: number): Cursor | undefined {
+  let topFrame: number | undefined
+  let index = start
+  while (index < trace.length) {
+    const frame = decodeFrame(trace, index)
+    if (!frame || frame[1] <= index) return undefined
+    if (frame[0] === BunReportFrame.END) return [topFrame ?? UNRESOLVED_FRAME, frame[1]]
+    topFrame ??= frame[0]
+    index = frame[1]
+  }
+  return undefined
 }
 
 /**
- * Decodes a bun.report trace (the URL path after the version) for a Linux x64 glibc build of the
- * pinned commit, following the encoding in oven-sh/bun.report `lib/parser.ts`.
+ * Decodes a segfault bun.report trace (the URL path after the version) from a Bun 1.4.4 Linux x64
+ * glibc release build, following oven-sh/bun.report `lib/parser.ts` for trace encoding 1. Anything
+ * that is not exactly that structure (header, two feature VLQs, frames ending in the terminator,
+ * the segfault reason, two fault-address VLQs, then the end of the trace) is not a match.
  */
 export function decodeBunReportTrace(trace: string): DecodedTrace | undefined {
   if (trace.charAt(0) !== BunReportPlatform.LINUX_X64_GLIBC) return undefined
+  if (!BUN_REPORT_COMMANDS.has(trace.charAt(1))) return undefined
+  if (trace.charAt(2) !== RELEASE_TRACE_ENCODING) return undefined
   const afterCommit = TRACE_HEADER_LENGTH + COMMIT_LENGTH
   if (trace.slice(TRACE_HEADER_LENGTH, afterCommit) !== BUN_COMMIT_PREFIX) return undefined
-  const extraParts = trace.charAt(2) === TRACE_VERSION_WITH_BUILD_FLAGS ? 1 : 0
-  let index = skipVlqs(trace, afterCommit, extraParts + FEATURE_PARTS)
-  const frames: (number | undefined)[] = []
-  while (index !== undefined && index < trace.length) {
-    const frame = decodeFrame(trace, index)
-    if (!frame) return undefined
-    index = frame[1]
-    if (frame[0] === BunReportFrame.END) return { topFrame: frames[0], reason: trace.charAt(index) }
-    frames.push(frame[0])
-  }
-  return undefined
+  const framesStart = skipVlqs(trace, afterCommit, FEATURE_PARTS)
+  const frames = framesStart === undefined ? undefined : decodeFrames(trace, framesStart)
+  if (!frames) return undefined
+  const reason = trace.charAt(frames[1])
+  if (reason !== BunReportReason.SEGFAULT) return undefined
+  const end = skipVlqs(trace, frames[1] + 1, FAULT_ADDRESS_PARTS)
+  if (end !== trace.length) return undefined
+  return { topFrame: frames[0] === UNRESOLVED_FRAME ? undefined : frames[0], reason }
 }
 
 export function allocatorFunctionAt(address: number): AllocatorFunction | undefined {
@@ -158,29 +184,38 @@ function crashedTestFile(output: string): string | undefined {
   return tokens[2]
 }
 
+const ESCAPED_VERSION = BUN_ALLOCATOR_CRASH_BUN_VERSION.replaceAll(".", "\\.")
+// Bun opens its crash banner with a rule of 60 `=` characters.
+const BANNER_RULE = `\n${"=".repeat(60)}\n`
 const BANNER_VERSION = new RegExp(
-  `^Bun v${BUN_ALLOCATOR_CRASH_BUN_VERSION.replaceAll(".", "\\.")} \\(${BUN_COMMIT_PREFIX}[0-9a-f]*\\) Linux x64$`,
+  `^Bun v${ESCAPED_VERSION} \\(${BUN_COMMIT_PREFIX}[0-9a-f]*\\) Linux x64$`,
   "m",
 )
 const BANNER_PANIC = /^panic(?:\([^)]*\))?: Segmentation fault at address 0x[0-9A-F]+$/m
-const REPORT_URL = new RegExp(
-  `https://bun\\.report/${BUN_ALLOCATOR_CRASH_BUN_VERSION.replaceAll(".", "\\.")}/([A-Za-z0-9_+/=-]+)`,
+const REPORT_LINE = new RegExp(
+  `^ (https://bun\\.report/${ESCAPED_VERSION}/([A-Za-z0-9_+/=-]+))$`,
+  "m",
 )
 
+/** The last crash banner in the output, so an earlier banner or URL in a test log cannot stand in for it. */
+function lastCrashBanner(output: string): string | undefined {
+  const at = `\n${output}`.lastIndexOf(BANNER_RULE)
+  return at < 0 ? undefined : `\n${output}`.slice(at)
+}
+
 /**
- * Matches the Bun 1.4.4 mimalloc crash: exit status 139, Bun's 1.4.4 crash banner for a
- * `bun test <testFile>` process, and a bun.report trace whose top frame is in mimalloc.
+ * Matches the Bun 1.4.4 mimalloc crash: exit status 139, and a last Bun 1.4.4 crash banner for a
+ * `bun test <testFile>` process whose own bun.report line decodes to a top frame in mimalloc.
  */
 export function matchBunAllocatorCrash(outcome: GateOutcome): BunAllocatorCrash | undefined {
   if (outcome.runningBunVersion !== BUN_ALLOCATOR_CRASH_BUN_VERSION) return undefined
   if (outcome.status !== SEGFAULT_EXIT_STATUS) return undefined
-  if (!BANNER_VERSION.test(outcome.output) || !BANNER_PANIC.test(outcome.output)) return undefined
-  if (crashedTestFile(outcome.output) !== outcome.testFile) return undefined
-  const report = REPORT_URL.exec(outcome.output)
-  const trace = report?.[1]
-  const decoded = trace === undefined ? undefined : decodeBunReportTrace(trace)
-  if (!report || decoded?.reason !== BunReportReason.SEGFAULT) return undefined
-  const fn = decoded.topFrame === undefined ? undefined : allocatorFunctionAt(decoded.topFrame)
-  if (!fn) return undefined
-  return { testFile: outcome.testFile, reportUrl: report[0], function: fn.name, site: fn.site }
+  const banner = lastCrashBanner(outcome.output)
+  if (!banner || !BANNER_VERSION.test(banner) || !BANNER_PANIC.test(banner)) return undefined
+  if (crashedTestFile(banner) !== outcome.testFile) return undefined
+  const report = REPORT_LINE.exec(banner)
+  const decoded = report?.[2] === undefined ? undefined : decodeBunReportTrace(report[2])
+  const fn = decoded?.topFrame === undefined ? undefined : allocatorFunctionAt(decoded.topFrame)
+  if (!report?.[1] || !fn) return undefined
+  return { testFile: outcome.testFile, reportUrl: report[1], function: fn.name, site: fn.site }
 }

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { appendFileSync, readFileSync } from "node:fs"
+import { appendFileSync, existsSync, readFileSync } from "node:fs"
 import { constants } from "node:os"
 import { join, relative } from "node:path"
 import { matchBunAllocatorCrash, type BunAllocatorCrash } from "./bun-allocator-crash.ts"
@@ -10,7 +10,8 @@ const OUTPUT_TAIL_CHARS = 64 * 1024
 const SIGNAL_EXIT_BASE = 128
 const BUN_COMMAND = "bun"
 const BunSubcommand = { TEST: "test", RUN: "run" } as const
-const SINGLE_TEST_FILE_SCRIPT = /^bun test (\S+\.test\.ts)$/
+const SINGLE_TEST_FILE = /^[^\s-]\S*\.test\.ts$/
+const SINGLE_TEST_FILE_SCRIPT = /^bun test (\S+)$/
 
 export interface GateRun {
   readonly status: number
@@ -66,7 +67,9 @@ function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<GateRun> {
 }
 
 function packageScript(cwd: string, script: string): string | undefined {
-  const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")) as {
+  const manifestPath = join(cwd, "package.json")
+  if (!existsSync(manifestPath)) return undefined
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
     readonly scripts?: Readonly<Record<string, string>>
   }
   return manifest.scripts?.[script]
@@ -80,10 +83,14 @@ export function singleBunTestFile(step: GateCommand): string | undefined {
   if (step.command !== BUN_COMMAND || step.args.length !== 2) return undefined
   const [subcommand, operand] = step.args
   if (!operand) return undefined
-  if (subcommand === BunSubcommand.TEST) return operand
-  if (subcommand !== BunSubcommand.RUN) return undefined
-  const script = packageScript(step.cwd, operand)
-  return script === undefined ? undefined : SINGLE_TEST_FILE_SCRIPT.exec(script)?.[1]
+  const file = subcommand === BunSubcommand.RUN ? scriptTestFile(step.cwd, operand) : undefined
+  const candidate = subcommand === BunSubcommand.TEST ? operand : file
+  return candidate !== undefined && SINGLE_TEST_FILE.test(candidate) ? candidate : undefined
+}
+
+function scriptTestFile(cwd: string, script: string): string | undefined {
+  const command = packageScript(cwd, script)
+  return command === undefined ? undefined : SINGLE_TEST_FILE_SCRIPT.exec(command)?.[1]
 }
 
 function escapeWorkflowProperty(value: string): string {
