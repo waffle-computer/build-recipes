@@ -21,10 +21,15 @@ export const ADAPTER_MODE = {
 type AdapterMode = (typeof ADAPTER_MODE)[keyof typeof ADAPTER_MODE]
 
 /* Linux: a real Vulkan adapter appears only outside --headless=new; the headless ozone platform keeps
- * it windowless. macOS: headless Chromium already renders WebGPU on Metal. */
+ * it windowless. macOS: full Chromium in new headless mode (not the headless shell, which stays on
+ * SwiftShader) offers the Metal adapter once the GPU blocklist is ignored. */
 const HARDWARE_LAUNCH: LaunchOptions =
   process.platform === "darwin"
-    ? { headless: true, args: ["--enable-unsafe-webgpu"] }
+    ? {
+        channel: "chromium",
+        headless: true,
+        args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
+      }
     : {
         headless: false,
         args: [
