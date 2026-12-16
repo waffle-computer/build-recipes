@@ -1,0 +1,22 @@
+(pass) unmodified Git 2.56.0 threaded verification (foreground auto-maintenance) > threaded (foreground auto-maintenance) > clone --no-local and 1 consecutive incremental fetches, fast-forward and fsck [6906.97ms]
+============================================================
+Bun v1.4.4 (38afee6c8) Linux x64
+Linux Kernel v7.0.0 | glibc v2.43
+CPU: sse42 popcnt avx avx2 avx512
+Args: "bun" "test" "tests/git-threaded-foreground-wasi.test.ts"
+Features: fetch(16) jsc spawn(50) transpiler_cache(22483) tsconfig(3) workers_spawned(241) workers_terminated(237) 
+Builtins: "bun:main" "bun:test" "node:assert/strict" "node:child_process" "node:crypto" "node:fs" "node:fs/promises" "node:module" "node:os" "node:path" "node:stream/promises" "node:timers/promises" "node:url" "node:util" "node:zlib" 
+
+Elapsed: 26990ms | User: 48903ms | Sys: 6694ms
+RSS: 0.34 GB | Peak: 0.49 GB | Commit: 24.44 GB | Faults: 0 | Machine: 16.76 GB
+
+panic: Segmentation fault at address 0x0
+oh no: Bun has crashed. This indicates a bug in Bun, not your code.
+
+To send a redacted crash report to Bun's team,
+please file a GitHub issue using the link below:
+
+ https://bun.report/1.4.4/lt138afee6izBggogC6krx0Bsl1s6B621z5B++yz5B_g62q1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1B2t4q1Bm6tq1BA2AA
+
+/usr/bin/bash: line 1:  7130 Segmentation fault         (core dumped) bun test tests/git-threaded-foreground-wasi.test.ts
+error: script "test:wasi" exited with code 139

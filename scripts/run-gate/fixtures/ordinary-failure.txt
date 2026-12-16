@@ -1,0 +1,18 @@
+bun test v1.4.4 (38afee6c8)
+
+ordinary.test.ts:
+1 | import { expect, test } from "bun:test"
+2 | test("wasi suite assertion", () => { expect(1 + 1).toBe(3) })
+                                                       ^
+error: expect(received).toBe(expected)
+
+Expected: 3
+Received: 2
+
+      at <anonymous> (/home/runner/work/tests/ordinary.test.ts:2:52)
+(fail) wasi suite assertion [2.91ms]
+
+ 0 pass
+ 1 fail
+ 1 expect() calls
+Ran 1 test across 1 file. [4.00ms]
