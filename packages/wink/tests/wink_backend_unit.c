@@ -90,6 +90,12 @@ typedef struct MockState {
     int map_callbacks_dispatched;
     WGPUMapAsyncStatus last_map_status;
 
+    WGPUStatus device_limits_status;
+    uint32_t device_max_texture_2d;
+    int wgsl_cache_open_calls;
+    int wgsl_cache_close_calls;
+    uint64_t wgsl_cache_caps_hash;
+
     int live_instances;
     int live_adapters;
     int live_devices;
@@ -110,6 +116,7 @@ static void reset_mock(void) {
     g_mock.next_future_id = 1u;
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
     g_mock.caps_status = WGPUStatus_Success;
+    g_mock.device_limits_status = WGPUStatus_Success;
     g_mock.caps_formats[0] = WGPUTextureFormat_BGRA8Unorm;
     g_mock.caps_formats[1] = WGPUTextureFormat_RGBA8Unorm;
     g_mock.caps_format_count = 2u;
@@ -336,6 +343,22 @@ WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits *limits) {
     (void)adapter;
     *limits = (WGPULimits)WGPU_LIMITS_INIT;
     return WGPUStatus_Success;
+}
+
+WGPUStatus wgpuDeviceGetLimits(WGPUDevice device, WGPULimits *limits) {
+    (void)device;
+    *limits = (WGPULimits)WGPU_LIMITS_INIT;
+    limits->maxTextureDimension2D = g_mock.device_max_texture_2d;
+    return g_mock.device_limits_status;
+}
+
+void wink_waffle_wgsl_cache_open(uint64_t caps_hash) {
+    g_mock.wgsl_cache_open_calls += 1;
+    g_mock.wgsl_cache_caps_hash = caps_hash;
+}
+
+void wink_waffle_wgsl_cache_close(void) {
+    g_mock.wgsl_cache_close_calls += 1;
 }
 
 void wgpuAdapterAddRef(WGPUAdapter adapter) {
@@ -1188,7 +1211,34 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     );
 }
 
+/* The WGSL cache opens once per acquired device, keyed by the device's limits. */
+static uint64_t acquire_and_read_caps_hash(uint32_t max_texture_2d, WGPUStatus limits_status) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    g_mock.device_max_texture_2d = max_texture_2d;
+    g_mock.device_limits_status = limits_status;
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+    assert(g_mock.wgsl_cache_open_calls == (limits_status == WGPUStatus_Success ? 1 : 0));
+    assert(g_mock.wgsl_cache_close_calls == 1);
+    return g_mock.wgsl_cache_caps_hash;
+}
+
+static void test_wgsl_cache_keyed_by_device_caps(void) {
+    uint64_t first = acquire_and_read_caps_hash(8192u, WGPUStatus_Success);
+    uint64_t again = acquire_and_read_caps_hash(8192u, WGPUStatus_Success);
+    uint64_t other = acquire_and_read_caps_hash(16384u, WGPUStatus_Success);
+    assert(first == again);
+    assert(first != other);
+    (void)acquire_and_read_caps_hash(8192u, WGPUStatus_Error);
+}
+
 int main(void) {
+    test_wgsl_cache_keyed_by_device_caps();
     test_map_wait_heap_storage();
     test_acquire_failed_wait_live_future_cancel();
     test_swap_checked_copy_submit_and_timeout();
