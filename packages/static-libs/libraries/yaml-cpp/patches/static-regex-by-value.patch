@@ -1,0 +1,19 @@
+--- a/src/emitterutils.cpp
++++ b/src/emitterutils.cpp
+@@ -173,11 +173,14 @@
+   }
+ 
+   // then check until something is disallowed
+-  static const RegEx& disallowed_flow =
++  // Held by value: Clang registers the destructor of a lifetime-extended static temporary with
++  // __cxa_atexit directly, and on WebAssembly that destructor's signature (it returns this)
++  // traps at exit.
++  static const RegEx disallowed_flow =
+       Exp::EndScalarInFlow() | (Exp::BlankOrBreak() + Exp::Comment()) |
+       Exp::NotPrintable() | Exp::Utf8_ByteOrderMark() | Exp::Break() |
+       Exp::Tab() | Exp::Ampersand();
+-  static const RegEx& disallowed_block =
++  static const RegEx disallowed_block =
+       Exp::EndScalar() | (Exp::BlankOrBreak() + Exp::Comment()) |
+       Exp::NotPrintable() | Exp::Utf8_ByteOrderMark() | Exp::Break() |
+       Exp::Tab() | Exp::Ampersand();

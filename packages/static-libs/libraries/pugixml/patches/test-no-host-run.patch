@@ -1,0 +1,8 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -108,5 +108,4 @@
+ 	else()
+ 		target_link_libraries(check pugixml)
+ 	endif()
+-	add_custom_command(TARGET check POST_BUILD COMMAND check WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+ endif()

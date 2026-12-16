@@ -1,0 +1,11 @@
+--- a/tests/test_document.cpp
++++ b/tests/test_document.cpp
+@@ -26,7 +26,7 @@
+ #	include <io.h> // for unlink in C++0x mode
+ #endif
+ 
+-#if defined(__CELLOS_LV2__) || defined(ANDROID) || defined(_GLIBCXX_HAVE_UNISTD_H) || defined(__APPLE__)
++#if defined(__CELLOS_LV2__) || defined(ANDROID) || defined(_GLIBCXX_HAVE_UNISTD_H) || defined(__APPLE__) || defined(__wasi__)
+ #	include <unistd.h> // for unlink
+ #endif
+ 
