@@ -97,6 +97,12 @@ describe("CI workflow security and gate invariants", () => {
     expect(wasiLibc).toContain("steps.cache-key.outputs.target_key")
     expect(wasiLibc).toContain("--download-only")
     expect(wasiLibc).toContain("--extract")
+    // C++ companions share the digest-checked path; only the download step sees a token.
+    expect(wasiLibc).toContain('target_key="$target_key-cxx"')
+    expect(wasiLibc).toContain('provision_flags="--cxx"')
+    const wasiExtractStart = wasiLibc.indexOf("- name: Verify wasi-libc archive digest")
+    expect(wasiExtractStart).toBeGreaterThan(0)
+    expect(wasiLibc.slice(wasiExtractStart)).not.toContain("GITHUB_TOKEN")
 
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
     expect(buildFamily).toContain("path: .waffle-cache/wasi-sdk/archives")
@@ -126,6 +132,8 @@ describe("CI workflow security and gate invariants", () => {
     expect(rustGuestsStart).toBeGreaterThan(toolsTestStart)
     expect(ci.slice(toolsJobStart, toolsTestStart)).toContain("dtolnay/rust-toolchain@")
     expect(ci.slice(toolsTestStart, rustGuestsStart)).not.toContain("GITHUB_TOKEN")
+    // The GPU stack job builds C++ (Wink, Tint) from the cached, digest-checked C++ sysroot.
+    expect(ci.slice(toolsTestStart, rustGuestsStart)).toContain('cxx: "true"')
     expect(ci).toContain('check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"')
     expect(ci).toContain('check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"')
     expect(ci).toContain('check_job "static-libs" "$HAS_STATIC_LIBS" "$STATIC_LIBS_RESULT"')
