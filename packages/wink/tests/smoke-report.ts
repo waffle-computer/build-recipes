@@ -187,16 +187,30 @@ export function assertSmokePassesAndFeatureChange(stdout: string, stderr: string
     "Pass 2 (cpu-decoded compression) normalized skip identities diverged",
   )
 
+  const nativeFeatures = assertTwoFeatureLinesWithCpuDecodedOff(stderr)
+  assert.equal(nativeFeatures.astc, 1, "Pass 1 (native) must report astc=1 on SwiftShader")
+  assert.equal(nativeFeatures.etc2, 1, "Pass 1 (native) must report etc2=1 on SwiftShader")
+}
+
+/* A hardware adapter at GL 4.6 runs every smoke case: no failures, no skips. Native
+ * ASTC/ETC2 depend on the GPU, so only the CPU-decoded pass's switches are fixed. */
+export function assertHardwareSmokeClean(stdout: string, stderr: string): void {
+  const { nativePass, cpuDecodedPass } = parseSmokePasses(stdout)
+  for (const pass of [nativePass, cpuDecodedPass]) {
+    assert.deepEqual(pass.normalizedFailures, [], `${pass.label} pass failed on hardware`)
+    assert.deepEqual(pass.normalizedSkips, [], `${pass.label} pass skipped cases on hardware`)
+  }
+  assertTwoFeatureLinesWithCpuDecodedOff(stderr)
+}
+
+function assertTwoFeatureLinesWithCpuDecodedOff(stderr: string): ParsedOptionalFeatures {
   const featureLines = parseOptionalFeatureLines(stderr)
   assert.equal(
     featureLines.length,
     2,
     `Expected 2 gex-wgpu optional feature lines (one per pass), got ${featureLines.length}`,
   )
-  const nativeFeatures = featureLines[0]!
   const cpuFeatures = featureLines[1]!
-  assert.equal(nativeFeatures.astc, 1, "Pass 1 (native) must report astc=1 on SwiftShader")
-  assert.equal(nativeFeatures.etc2, 1, "Pass 1 (native) must report etc2=1 on SwiftShader")
   assert.equal(
     cpuFeatures.astc,
     0,
@@ -207,4 +221,5 @@ export function assertSmokePassesAndFeatureChange(stdout: string, stderr: string
     0,
     "Pass 2 (cpu-decoded) must disable ETC2 (etc2=0) via GEX_WGPU_NO_ETC2=1",
   )
+  return featureLines[0]!
 }

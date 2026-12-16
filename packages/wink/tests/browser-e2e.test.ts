@@ -4,23 +4,28 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium } from "playwright"
+import {
+  WEBGPU_ADAPTER_MODE,
+  openWebGpuChromium,
+  webGpuAdapterLabel,
+  webGpuAdapterMode,
+  webGpuE2eServerPort,
+} from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import {
   buildWinkDemos,
   buildWinkLifecycleTestWasm,
   type BuiltWinkDemos,
 } from "../scripts/build-demos.ts"
 import type { FatalRevokeCaseOutput, WinkE2eOutput } from "./browser-e2e-page.ts"
-import { assertSmokePassesAndFeatureChange } from "./smoke-report.ts"
+import {
+  assertBlenderCaps,
+  parseBlenderCapsReceipt,
+  type BlenderCapsReceipt,
+} from "./blender-caps-receipt.ts"
+import { assertHardwareSmokeClean, assertSmokePassesAndFeatureChange } from "./smoke-report.ts"
 
-const SOFTWARE_WEBGPU_ARGS = [
-  "--enable-unsafe-webgpu",
-  "--enable-features=Vulkan",
-  "--use-vulkan=swiftshader",
-  "--use-webgpu-adapter=swiftshader",
-  "--use-angle=swiftshader",
-  "--disable-vulkan-surface",
-] as const
+const ADAPTER_MODE = webGpuAdapterMode()
+const ADAPTER_LABEL = webGpuAdapterLabel(ADAPTER_MODE)
 
 const ISOLATION_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -125,6 +130,10 @@ beforeAll(async () => {
     ["/workers/display.js", { body: displayJs, type: "text/javascript; charset=utf-8" }],
     ["/wasm/wink-lifecycle-test.wasm", { body: Bun.file(lifecycleWasm), type: "application/wasm" }],
     ["/wasm/wink_smoke.wasm", { body: Bun.file(demos.smokeWasm), type: "application/wasm" }],
+    [
+      "/wasm/wink-blender-caps.wasm",
+      { body: Bun.file(demos.blenderCapsWasm), type: "application/wasm" },
+    ],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
     [
@@ -139,7 +148,7 @@ beforeAll(async () => {
 
   server = Bun.serve({
     hostname: "127.0.0.1",
-    port: 0,
+    port: webGpuE2eServerPort(),
     fetch(request) {
       const path = new URL(request.url).pathname
       const entry = routes.get(path)
@@ -271,6 +280,34 @@ function assertWinkSmokeMatchesDonor(smoke: WinkE2eOutput["smoke"]): void {
     "Missing GL 3.2 Compatibility version string",
   )
   assertSmokePassesAndFeatureChange(smoke.stdout, smoke.stderr)
+}
+
+function assertWinkSmokeCleanOnHardware(
+  smoke: WinkE2eOutput["smoke"],
+  offered: BlenderCapsReceipt["offered"],
+): void {
+  const combined = `${smoke.stdout}\n${smoke.stderr}`
+  assert.ok(
+    combined.includes(`versions: core ${offered.core}, compat ${offered.compat}, es ${offered.es}`),
+    `Smoke versions must match the offered core ${offered.core}:\n${combined}`,
+  )
+  assert.ok(
+    combined.includes("WAFFLE_SMOKE_SUMMARY failed=0 webgpu_errors=0 device_lost=0"),
+    `Expected a clean wink_smoke run on hardware:\n${combined}`,
+  )
+  assert.equal(smoke.exitCode, 0)
+  assertHardwareSmokeClean(smoke.stdout, smoke.stderr)
+}
+
+function assertWinkSmoke(
+  smoke: WinkE2eOutput["smoke"],
+  offered: BlenderCapsReceipt["offered"],
+): void {
+  if (ADAPTER_MODE === WEBGPU_ADAPTER_MODE.HARDWARE) {
+    assertWinkSmokeCleanOnHardware(smoke, offered)
+    return
+  }
+  assertWinkSmokeMatchesDonor(smoke)
 }
 
 function parseGearsFrameAngle(
@@ -555,10 +592,7 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
 }
 
 async function runSingleChromiumPass(run: number): Promise<void> {
-  const browser = await chromium.launch({
-    headless: true,
-    args: Array.from(SOFTWARE_WEBGPU_ARGS),
-  })
+  const browser = await openWebGpuChromium(ADAPTER_MODE)
   try {
     const context = await browser.newContext()
     const page = await context.newPage()
@@ -580,10 +614,24 @@ async function runSingleChromiumPass(run: number): Promise<void> {
       writeFileSync(reportPath, JSON.stringify({ sizes: demos.sizes, result }, null, 2))
     }
 
+    const capsReceipt = parseBlenderCapsReceipt(result.blenderCaps)
+    const capsPath = process.env.WINK_BLENDER_CAPS_RECEIPT
+    if (capsPath && run === 1) {
+      const host = {
+        adapterMode: ADAPTER_MODE,
+        browser: `chromium ${browser.version()}`,
+        userAgent: await page.evaluate(() => navigator.userAgent),
+        harness: `${process.platform}-${process.arch}`,
+        exitCode: result.blenderCaps.exitCode,
+      }
+      writeFileSync(capsPath, `${JSON.stringify({ host, receipt: capsReceipt }, null, 2)}\n`)
+    }
+    assertBlenderCaps(ADAPTER_MODE, result.blenderCaps, capsReceipt)
+
     assertLifecyclePassed(result.lifecycleExt, result.lifecycle)
     assertFatalRevokeCasePassed("Fatal revoke (GrantRevoked)", result.fatalGrantRevoked)
     assertFatalRevokeCasePassed("Fatal revoke (SurfaceLost)", result.fatalSurfaceLost)
-    assertWinkSmokeMatchesDonor(result.smoke)
+    assertWinkSmoke(result.smoke, capsReceipt.offered)
     assertGearsPassed(result.gears)
     assertGearsContinuousPassed(result.gearsContinuous)
     assertGearsResizeBurstPassed(result.gearsResizeBurst)
@@ -594,10 +642,10 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     await browser.close()
   }
 }
-describe("Wink OpenGL/GLES over WebGPU + Wayland Chromium SwiftShader E2E", () => {
+describe(`Wink OpenGL/GLES over WebGPU + Wayland Chromium ${ADAPTER_LABEL} E2E`, () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
-      `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
+      `real Chromium ${ADAPTER_LABEL} pass ${run}/${STABILITY_RUNS}`,
       () => runSingleChromiumPass(run),
       TEST_TIMEOUT_MS,
     )

@@ -4,7 +4,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium } from "playwright"
+import {
+  openWebGpuChromium,
+  webGpuAdapterLabel,
+  webGpuAdapterMode,
+  webGpuE2eServerPort,
+} from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import {
   buildSdl3ContractTestWasm,
   buildSdl3Demo,
@@ -12,14 +17,12 @@ import {
 } from "../scripts/build-demo.ts"
 import type { Sdl3E2eOutput } from "./browser-e2e-page.ts"
 
-const SOFTWARE_WEBGPU_ARGS = [
-  "--enable-unsafe-webgpu",
-  "--enable-features=Vulkan",
-  "--use-vulkan=swiftshader",
-  "--use-webgpu-adapter=swiftshader",
-  "--use-angle=swiftshader",
-  "--disable-vulkan-surface",
-] as const
+const ADAPTER_MODE = webGpuAdapterMode()
+const ADAPTER_LABEL = webGpuAdapterLabel(ADAPTER_MODE)
+
+/* The studio asks for 3.2 Core; a core context of any later version satisfies it. */
+const STUDIO_REQUESTED_GL_VERSION = 32
+const GL_VERSION_SCALE = 10
 
 const ISOLATION_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -111,7 +114,7 @@ beforeAll(async () => {
 
   server = Bun.serve({
     hostname: "127.0.0.1",
-    port: 0,
+    port: webGpuE2eServerPort(),
     fetch(request) {
       const path = new URL(request.url).pathname
       const entry = routes.get(path)
@@ -142,9 +145,12 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
     0,
     `sdl3-gl-studio failed (exit ${out.exitCode}):\nstdout:\n${out.stdout}\nstderr:\n${out.stderr}`,
   )
+  const glMatch = out.stdout.match(/SDL3_READY driver=wayland gl=(\d+)\.(\d+) \(Core Profile\)/)
+  assert.ok(glMatch, `Missing SDL3_READY Core Profile line in stdout:\n${out.stdout}`)
+  const glVersion = Number(glMatch[1]) * GL_VERSION_SCALE + Number(glMatch[2])
   assert.ok(
-    out.stdout.includes("3.2 (Core Profile)"),
-    `Expected OpenGL 3.2 Core Profile in stdout:\n${out.stdout}`,
+    glVersion >= STUDIO_REQUESTED_GL_VERSION,
+    `The studio requests GL 3.2 Core and got ${glMatch[1]}.${glMatch[2]}:\n${out.stdout}`,
   )
   assert.ok(!out.stderr.includes("WebGPU error"), `Unexpected WebGPU error:\n${out.stderr}`)
   assert.ok(!out.stderr.includes("device lost"), `Unexpected WebGPU device lost:\n${out.stderr}`)
@@ -303,10 +309,7 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
 }
 
 async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
-  const browser = await chromium.launch({
-    headless: true,
-    args: Array.from(SOFTWARE_WEBGPU_ARGS),
-  })
+  const browser = await openWebGpuChromium(ADAPTER_MODE)
   try {
     const context = await browser.newContext()
     const page = await context.newPage()
@@ -340,10 +343,10 @@ async function runAndMaybeRecordPass(run: number): Promise<void> {
   }
 }
 
-describe("SDL3 Wayland + Wink multi-window interactive OpenGL Chromium SwiftShader E2E", () => {
+describe(`SDL3 Wayland + Wink multi-window interactive OpenGL Chromium ${ADAPTER_LABEL} E2E`, () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
-      `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
+      `real Chromium ${ADAPTER_LABEL} pass ${run}/${STABILITY_RUNS}`,
       () => runAndMaybeRecordPass(run),
       TEST_TIMEOUT_MS,
     )

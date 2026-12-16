@@ -4,7 +4,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium } from "playwright"
+import {
+  openWebGpuChromium,
+  webGpuAdapterLabel,
+  webGpuAdapterMode,
+  webGpuE2eServerPort,
+} from "./chromium-webgpu-adapter.ts"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import {
@@ -14,14 +19,8 @@ import {
   type BuiltWebGpuSdk,
 } from "../scripts/build-sdk.ts"
 
-const SOFTWARE_WEBGPU_ARGS = [
-  "--enable-unsafe-webgpu",
-  "--enable-features=Vulkan",
-  "--use-vulkan=swiftshader",
-  "--use-webgpu-adapter=swiftshader",
-  "--use-angle=swiftshader",
-  "--disable-vulkan-surface",
-] as const
+const ADAPTER_MODE = webGpuAdapterMode()
+const ADAPTER_LABEL = webGpuAdapterLabel(ADAPTER_MODE)
 
 const ISOLATION_HEADERS = {
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -237,7 +236,7 @@ beforeAll(async () => {
 
   server = Bun.serve({
     hostname: "127.0.0.1",
-    port: 0,
+    port: webGpuE2eServerPort(),
     fetch(request) {
       const path = new URL(request.url).pathname
       const entry = routes.get(path)
@@ -259,15 +258,12 @@ afterAll(async () => {
   }
 })
 
-describe("Chromium SwiftShader real WebGPU E2E (headless + single & two-window Wayland)", () => {
+describe(`Chromium ${ADAPTER_LABEL} real WebGPU E2E (headless + single & two-window Wayland)`, () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
-      `real Chromium SwiftShader pass ${run}/${STABILITY_RUNS}`,
+      `real Chromium ${ADAPTER_LABEL} pass ${run}/${STABILITY_RUNS}`,
       async () => {
-        const browser = await chromium.launch({
-          headless: true,
-          args: [...SOFTWARE_WEBGPU_ARGS],
-        })
+        const browser = await openWebGpuChromium(ADAPTER_MODE)
         try {
           const context = await browser.newContext()
           const page = await context.newPage()
