@@ -56,6 +56,23 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_webgpu_sdk).toBe(true)
   })
 
+  test("scopes Wink and epoxy-wink PRs to the GPU stack job", () => {
+    for (const changed of [
+      "packages/wink/src/wink_waffle.c",
+      "packages/epoxy-wink/sources.lock.json",
+    ]) {
+      const plan = planCiMatrix({
+        ...FULL_OPTIONS,
+        eventName: CI_EVENTS.pullRequest,
+        changedFiles: [changed],
+      })
+      expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedWebGpuSdk)
+      expect(plan.has_families).toBe(false)
+      expect(plan.has_tools).toBe(true)
+      expect(plan.has_webgpu_sdk).toBe(true)
+    }
+  })
+
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,

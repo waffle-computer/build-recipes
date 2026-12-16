@@ -19,6 +19,7 @@ env:
   WASI_SDK_SHA256: "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72"
   PYTHON_DRIVER_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz"
   PYTHON_DRIVER_SHA256: "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"
+  UV_VERSION: "0.12.7"
 
 jobs:
   plan:
@@ -101,11 +102,11 @@ jobs:
         run: bun run test:tools
 
   webgpu-sdk:
-    name: C WebGPU SDK (libwaffle-webgpu)
+    name: GPU stack (WebGPU SDK, Wink, libepoxy)
     needs: [plan, tools]
     if: needs.plan.outputs.has_webgpu_sdk == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 75
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -121,14 +122,18 @@ jobs:
       - name: Use main Ubuntu archive
         uses: ./.github/actions/ubuntu-main-archive
 
-      - name: Install host expat development headers for wayland-scanner
+      - name: Install host build tools (wayland-scanner expat, ninja, uv for Wink's meson)
         run: |
           set -euo pipefail
-          if ! pkg-config --exists expat; then
+          missing=()
+          pkg-config --exists expat || missing+=(libexpat1-dev pkg-config)
+          command -v ninja >/dev/null || missing+=(ninja-build)
+          if ((${#missing[@]})); then
             ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
             sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
-            sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" libexpat1-dev pkg-config
+            sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" "${missing[@]}"
           fi
+          command -v uv >/dev/null || pipx install "uv==${UV_VERSION}"
 
       - name: Restore digest-checked wasi-sdk 35.0 archive cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -200,6 +205,23 @@ jobs:
 
       - name: Run Chromium SwiftShader WebGPU E2E suite
         run: bun test packages/webgpu-sdk/tests/browser-e2e.test.ts
+
+      - name: Restore exact-input Wink and Tint threads build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            packages/wink/.build/wink/wasm32-wasip1-threads
+            packages/wink/.build/tint/wasm32-wasip1-threads
+          key: wink-threads-${{ runner.os }}-${{ env.WASI_SDK_SHA256 }}-${{ hashFiles('packages/wink/**', 'packages/webgpu-sdk/include/**', 'packages/webgpu-sdk/scripts/**', 'waffle-sdk.lock.json', 'bun.lock') }}
+
+      - name: Build Wink, libepoxy and the epoxy test program (wasm32-wasip1-threads)
+        run: bun packages/epoxy-wink/scripts/build-test.ts
+
+      - name: Run libepoxy provenance, offline-source and hygiene tests
+        run: bun test packages/epoxy-wink/tests/epoxy-wink-unit.test.ts
+
+      - name: Run libepoxy over Wink Chromium SwiftShader E2E suite
+        run: bun test --timeout 240000 packages/epoxy-wink/tests/browser-e2e.test.ts
 
   rust-guests:
     name: Rust guest (${{ matrix.guest }})

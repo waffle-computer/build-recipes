@@ -67,7 +67,12 @@ const SHARED_ROOT_FILES = new Set([
   "waffle-sdk.lock.json",
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
-const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
+/* Inputs of the GPU stack job: the WebGPU SDK, Wink, and libepoxy over Wink. */
+const GPU_STACK_PREFIXES = [
+  "packages/webgpu-sdk/",
+  "packages/wink/",
+  "packages/epoxy-wink/",
+] as const
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
@@ -235,7 +240,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
         SELECTION_REASONS.sharedInput,
       )
     }
-    if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
+    if (GPU_STACK_PREFIXES.some((prefix) => filePath.startsWith(prefix))) {
       matchedWebGpuSdk = true
       continue
     }
