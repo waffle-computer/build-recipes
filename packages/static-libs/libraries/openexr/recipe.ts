@@ -1,13 +1,13 @@
-import { WASI_EMULATION, type StaticLibraryRecipe } from "../../scripts/recipe.ts"
+import {
+  LARGE_TEST_MEMORY,
+  WASI_EMULATION,
+  type StaticLibraryRecipe,
+} from "../../scripts/recipe.ts"
 
 /** Guest directory, relative to the test working directory, holding the upstream sample images. */
 export const TEST_IMAGE_DIRECTORY = "images"
 
-/**
- * OpenEXRTest cases upstream registers with CTest, one process each, minus testIDManifest and
- * testOptimizedInterleavePatterns, which (like OpenEXRUtilTest's testDeepImage) need more memory
- * than the runtime's 256 MiB per-program cap: natively they peak at 245-438 MiB.
- */
+/** OpenEXRTest cases upstream registers with CTest, one process each. */
 export const OPENEXR_TESTS = [
   "testAttributes",
   "testBackwardCompatibility",
@@ -46,6 +46,7 @@ export const OPENEXR_TESTS = [
   "testMultiTiledPartThreading",
   "testMultiView",
   "testNativeFormat",
+  "testOptimizedInterleavePatterns",
   "testPartHelper",
   "testPreviewImage",
   "testRgba",
@@ -64,6 +65,7 @@ export const OPENEXR_TESTS = [
   "testWav",
   "testXdr",
   "testYca",
+  "testIDManifest",
 ]
 
 /** OpenEXRCoreTest cases upstream registers with CTest. */
@@ -133,8 +135,8 @@ export const OPENEXR_CORE_TESTS = [
   "testDeepZIPSCompression",
 ]
 
-/** OpenEXRUtilTest cases upstream registers with CTest, minus testDeepImage (see above). */
-export const OPENEXR_UTIL_TESTS = ["testFlatImage", "testIO"]
+/** OpenEXRUtilTest cases upstream registers with CTest. */
+export const OPENEXR_UTIL_TESTS = ["testFlatImage", "testDeepImage", "testIO"]
 
 export default {
   cmakeOptions: () => [
@@ -173,6 +175,11 @@ export default {
     "include/OpenEXR/OpenEXRConfig.h",
     "lib/cmake/OpenEXR/OpenEXRConfig.cmake",
   ],
+  /**
+   * testIDManifest, testOptimizedInterleavePatterns and OpenEXRUtilTest's testDeepImage peak at
+   * 245-438 MiB natively, past the driver's default test memory.
+   */
+  testMemory: LARGE_TEST_MEMORY,
   testPrograms: {
     IexTest: { target: "IexTest", output: "bin/IexTest.wasm" },
     OpenEXRCoreTest: { target: "OpenEXRCoreTest", output: "bin/OpenEXRCoreTest.wasm" },

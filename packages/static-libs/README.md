@@ -35,7 +35,8 @@ Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-l
 ## Runtime notes
 
 - zstd's dictionary builder calls `clock()`, which Waffle's wasi-libc provides only through `-lwasi-emulated-process-clocks`. Consumers of zstd link it automatically.
-- The upstream unit-test phases of zstd's `fuzzer` and `zstreamtest` need more than 1 GiB, above the runtime's 256 MiB per-program limit, so the tests run their randomized fuzz phase instead.
+- zstd's `fuzzer` skips its unit-test phase and runs only the randomized fuzz phase. Unit test 117 (COVER dictBuilder) fails with "Allocation error" because `pthread_create` returns EAGAIN: the kernel keeps a joined thread's slot until the thread retires, so threads from earlier tests use up the process's slots.
+- Test programs and consumer projects link with 256 MiB of maximum memory. A recipe that needs more sets `testMemory`; zstd and OpenEXR use `LARGE_TEST_MEMORY` (320 MiB initial, 2 GiB maximum), because raising only the maximum still leaves their tests failing to allocate.
 - CMake's WASI platform claims shared-library support and leaves `CMAKE_EXECUTABLE_SUFFIX` empty. The driver corrects both right after `project()`, so shared-by-default options fall back to static and install rules find the `.wasm` programs.
 - Waffle's wasi-libc has no `tmpfile()` yet. libpng's `pngstest` and libtiff's tools (which libtiff installs all-or-nothing) wait on it.
 - Waffle's wasi-libc declares the C11 thread functions in `<threads.h>`, but `libc.a` defines none of `call_once`, `mtx_unlock`, `cnd_*`, `thrd_create`, `thrd_exit` or `tss_*`. OpenEXR builds with `OPENEXR_ENABLE_THREADING=OFF` until it does.

@@ -1,4 +1,8 @@
-import { WASI_EMULATION, type StaticLibraryRecipe } from "../../scripts/recipe.ts"
+import {
+  LARGE_TEST_MEMORY,
+  WASI_EMULATION,
+  type StaticLibraryRecipe,
+} from "../../scripts/recipe.ts"
 
 export default {
   cmakeSourceDir: "build/cmake",
@@ -17,6 +21,8 @@ export default {
     "include/zdict.h",
     "lib/cmake/zstd/zstdConfig.cmake",
   ],
+  /** The `fuzzer` and `zstreamtest` unit-test phases fail to allocate in the default test memory. */
+  testMemory: LARGE_TEST_MEMORY,
   testPrograms: {
     fuzzer: { target: "fuzzer", output: "tests/fuzzer.wasm" },
     zstreamtest: { target: "zstreamtest", output: "tests/zstreamtest.wasm" },

@@ -98,7 +98,7 @@ async function installConsumer(
 ) {
   const scratch = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), `${library}-consumer-`))
   try {
-    const program = buildConsumer(library, closure, scratch)
+    const program = await buildConsumer(library, closure, scratch)
     await runtime.filesystem.writeFile(`${directory}/${CONSUMER_PROGRAM}`, readFileSync(program), {
       mode: EXECUTABLE_MODE,
     })
