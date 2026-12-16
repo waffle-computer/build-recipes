@@ -197,8 +197,8 @@ jobs:
           rm -rf .waffle-cache/wayland-sdk
           WAFFLE_UPSTREAM_ARCHIVE_DIR="$offline_dir" bun packages/webgpu-sdk/scripts/build-wayland-sdk.ts
 
-      - name: Run C WebGPU SDK conformance suite
-        run: bun test packages/webgpu-sdk/tests/webgpu-conformance.test.ts
+      - name: Run C WebGPU SDK and Wayland SDK conformance suites
+        run: bun test packages/webgpu-sdk/tests/webgpu-conformance.test.ts packages/webgpu-sdk/tests/wayland-sdk.test.ts
 
       - name: Run Chromium SwiftShader WebGPU E2E suite
         run: bun test packages/webgpu-sdk/tests/browser-e2e.test.ts

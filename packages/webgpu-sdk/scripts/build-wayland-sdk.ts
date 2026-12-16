@@ -5,12 +5,15 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, dirname, join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   releaseDownload,
@@ -20,7 +23,11 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import lockManifest from "../sources.lock.json" with { type: "json" }
-import { ensureWasiSysrootConfig, resolveOfflineSysrootEnv } from "./offline-sysroot.ts"
+import {
+  ensureWasiSysrootConfig,
+  resolveOfflineSysrootEnv,
+  type SysrootInstaller,
+} from "./offline-sysroot.ts"
 
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const repoRoot = resolve(packageRoot, "../..")
@@ -30,15 +37,28 @@ export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")
 export const waylandCacheDir = join(repoRoot, ".waffle-cache/wayland-sdk")
 
+const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
+const STAMP_FILE = ".waffle-stamp"
+const OBJDUMP_MAX_BUFFER_BYTES = 256 * 1024 * 1024
+const ATOMIC_INSTRUCTION_PATTERN = /\b(?:memory\.atomic|i32\.atomic|i64\.atomic|atomic\.fence)\b/
+const EXPECTED_XKB_SOURCE_COUNT = 39
+
 interface UpstreamPin {
   readonly url: string
   readonly sha256: string
 }
 
-interface WaylandSourcesJson {
-  readonly wayland: UpstreamPin
-  readonly "wayland-protocols": UpstreamPin
-}
+const UPSTREAM = {
+  wayland: "wayland",
+  waylandProtocols: "wayland-protocols",
+  libxkbcommon: "libxkbcommon",
+} as const
+
+type UpstreamName = (typeof UPSTREAM)[keyof typeof UPSTREAM]
+
+type WaylandSourcesJson = Readonly<Record<UpstreamName, UpstreamPin>>
+
+const UPSTREAM_NAMES: readonly UpstreamName[] = Object.values(UPSTREAM)
 
 const WAYLAND_CLIENT_SRCS = [
   "wayland-util.c",
@@ -47,22 +67,72 @@ const WAYLAND_CLIENT_SRCS = [
   "wayland-client.c",
 ] as const
 
+const WAYLAND_CURSOR_SRCS = ["wayland-cursor.c", "os-compatibility.c", "xcursor.c"] as const
+
 const WAYLAND_PUBLIC_HEADERS = [
   "src/wayland-client.h",
   "src/wayland-client-core.h",
   "src/wayland-util.h",
+  "cursor/wayland-cursor.h",
 ] as const
 
 export const ALL_WASI_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET]
 
-function sha256Hex(bytes: Uint8Array): string {
+export interface WaylandSdkTargetLibs {
+  readonly target: WasiTarget
+  readonly libDir: string
+  readonly pkgConfigDir: string
+  /** Exact-input key of every archive in `libDir`; consumers fold it into their own keys. */
+  readonly inputKey: string
+  readonly waylandClientLib: string
+  readonly waylandCursorLib: string
+  readonly xkbcommonLib: string
+  readonly ffiLib: string
+}
+
+export interface PreparedWaylandSdk {
+  readonly includeDir: string
+  readonly waylandScanner: string
+  readonly waylandVersion: string
+  readonly xkbcommonVersion: string
+  readonly waffleWebgpuProtocolC: string
+  readonly xdgShellProtocolC: string
+  readonly targets: Readonly<Partial<Record<WasiTarget, WaylandSdkTargetLibs>>>
+}
+
+export interface BuildWaylandSdkOptions {
+  readonly runInstaller?: SysrootInstaller
+}
+
+function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
+}
+
+function sha256File(path: string): string {
+  return sha256Hex(readFileSync(path))
+}
+
+function listFilesRecursive(dir: string): readonly string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .toSorted()
+}
+
+function hashTree(dir: string): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    Array.from(listFilesRecursive(dir), (path) => [relative(dir, path), sha256File(path)]),
+  )
 }
 
 function readWaylandSourcesJson(): WaylandSourcesJson {
   const path = join(waylandSdkInputsDir, "sources.json")
   assert.ok(existsSync(path), `Missing packaged Wayland SDK sources.json at ${path}`)
-  return JSON.parse(readFileSync(path, "utf8")) as WaylandSourcesJson
+  const sources = JSON.parse(readFileSync(path, "utf8")) as Partial<WaylandSourcesJson>
+  for (const name of UPSTREAM_NAMES) {
+    assert.ok(sources[name], `Packaged Wayland SDK sources.json is missing the ${name} pin`)
+  }
+  return sources as WaylandSourcesJson
 }
 
 function resolveVerifiedProtocolXml(): string {
@@ -75,35 +145,74 @@ function resolveVerifiedProtocolXml(): string {
   return xmlPath
 }
 
-async function ensureVerifiedTarball(label: string, pin: UpstreamPin): Promise<string> {
-  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  if (archiveDir !== undefined) {
-    const candidates = [
-      join(archiveDir, `${pin.sha256}.tar.gz`),
-      join(archiveDir, `${pin.sha256}.archive`),
-      join(archiveDir, `${pin.sha256}-${label}.tar.gz`),
-    ]
-    const offlinePath = candidates.find((candidate) => existsSync(candidate))
-    assert.ok(
-      offlinePath,
-      `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned ${label} archive (${pin.sha256})`,
-    )
-    const bytes = readFileSync(offlinePath)
-    assert.equal(sha256Hex(bytes), pin.sha256, `${label} offline archive checksum mismatch`)
-    return offlinePath
-  }
+function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamPin): string {
+  assert.ok(
+    archiveDir.trim().length > 0,
+    `Strict offline mode: WAFFLE_UPSTREAM_ARCHIVE_DIR must be a non-empty directory path for ${label}`,
+  )
+  const candidates = [
+    join(archiveDir, `${pin.sha256}.tar.gz`),
+    join(archiveDir, `${pin.sha256}.archive`),
+    join(archiveDir, `${pin.sha256}-${label}.tar.gz`),
+  ]
+  const offlinePath = candidates.find((candidate) => existsSync(candidate))
+  assert.ok(
+    offlinePath,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pinned ${label} archive (${pin.sha256})`,
+  )
+  assert.equal(sha256File(offlinePath), pin.sha256, `${label} offline archive checksum mismatch`)
+  return offlinePath
+}
+
+async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise<string> {
   mkdirSync(waylandCacheDir, { recursive: true })
-  const fileName = `${pin.sha256}-${label}.tar.gz`
-  const cachedPath = join(waylandCacheDir, fileName)
-  if (existsSync(cachedPath) && sha256Hex(readFileSync(cachedPath)) === pin.sha256) {
+  const cachedPath = join(waylandCacheDir, `${pin.sha256}-${label}.tar.gz`)
+  if (existsSync(cachedPath) && sha256File(cachedPath) === pin.sha256) {
     return cachedPath
   }
   const response = await releaseDownload(pin.url, { expectedSha256: pin.sha256 })
   assert.ok(response.ok, `Failed to download ${pin.url}: HTTP ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
   assert.equal(sha256Hex(bytes), pin.sha256, `${label} downloaded archive checksum mismatch`)
-  writeFileSync(cachedPath, bytes)
+
+  const tempDir = mkdtempSync(join(waylandCacheDir, `.${label}-`))
+  try {
+    const tempFile = join(tempDir, basename(cachedPath))
+    writeFileSync(tempFile, bytes)
+    renameSync(tempFile, cachedPath)
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true })
+  }
   return cachedPath
+}
+
+/** Fails before any download, installer, or compile when a pinned input is missing or corrupt. */
+export function verifyOfflineWaylandSdkPreflight(
+  archiveDir: string,
+  targets: readonly WasiTarget[],
+): void {
+  const sources = readWaylandSourcesJson()
+  for (const name of UPSTREAM_NAMES) {
+    resolveOfflineTarball(archiveDir, name, sources[name])
+  }
+  for (const target of targets) {
+    resolveOfflineSysrootEnv({ target, cpp: false })
+  }
+}
+
+async function resolveUpstreamTarballs(
+  sources: WaylandSourcesJson,
+): Promise<Readonly<Record<UpstreamName, string>>> {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  const resolveOne = (name: UpstreamName): Promise<string> =>
+    archiveDir === undefined
+      ? downloadVerifiedTarball(name, sources[name])
+      : Promise.resolve(resolveOfflineTarball(archiveDir, name, sources[name]))
+  const paths = await Promise.all(UPSTREAM_NAMES.map(resolveOne))
+  return Object.fromEntries(UPSTREAM_NAMES.map((name, index) => [name, paths[index]])) as Record<
+    UpstreamName,
+    string
+  >
 }
 
 function extractTarball(archivePath: string, destDir: string): void {
@@ -112,11 +221,38 @@ function extractTarball(archivePath: string, destDir: string): void {
   execFileSync("tar", ["-xzf", archivePath, "--strip-components=1", "-C", destDir])
 }
 
-function readWaylandVersion(waylandDir: string): string {
-  const meson = readFileSync(join(waylandDir, "meson.build"), "utf8")
+function readMesonVersion(dirPath: string): string {
+  const meson = readFileSync(join(dirPath, "meson.build"), "utf8")
   const match = meson.match(/^\s*version:\s*'(\d+\.\d+\.\d+(?:-[\w.]+)?)'/m)
-  assert.ok(match && match[1], "Failed to parse Wayland version from meson.build")
+  assert.ok(match && match[1], `Failed to parse project version from ${dirPath}/meson.build`)
   return match[1]
+}
+
+function collectXkbSources(xkbDir: string): readonly string[] {
+  const meson = readFileSync(join(xkbDir, "meson.build"), "utf8")
+  const block = meson.match(/libxkbcommon_sources = \[([\s\S]*?)\n\]/)
+  assert.ok(block && block[1], "Failed to parse libxkbcommon_sources from meson.build")
+  const expanded = block[1].replace("parser_files,", "'src/xkbcomp/parser.c',")
+  const sources = Array.from(expanded.matchAll(/^\s*'(src\/[\w/-]+\.c)',/gm), (match) =>
+    join(xkbDir, match[1] ?? ""),
+  )
+  assert.equal(
+    new Set(sources).size,
+    EXPECTED_XKB_SOURCE_COUNT,
+    `Expected ${EXPECTED_XKB_SOURCE_COUNT} libxkbcommon sources`,
+  )
+  return sources
+}
+
+function stageXkbHeaders(xkbDir: string): void {
+  const destDir = join(waylandIncludeDir, "xkbcommon")
+  rmSync(destDir, { recursive: true, force: true })
+  mkdirSync(destDir, { recursive: true })
+  const srcDir = join(xkbDir, "include/xkbcommon")
+  for (const name of readdirSync(srcDir)) {
+    if (!name.endsWith(".h")) continue
+    copyFileSync(join(srcDir, name), join(destDir, name))
+  }
 }
 
 function buildWaylandScanner(waylandDir: string, version: string): string {
@@ -158,22 +294,119 @@ function buildWaylandScanner(waylandDir: string, version: string): string {
   return scannerBin
 }
 
-export interface PreparedWaylandSdk {
-  readonly includeDir: string
-  readonly buildDir: string
-  readonly waffleWebgpuProtocolC: string
-  readonly xdgShellProtocolC: string
-  readonly libDirForTarget: (target: WasiTarget) => string
+export function verifyZeroAtomicInstructions(llvmObjdump: string, archivePath: string): void {
+  const disasm = execFileSync(llvmObjdump, ["-d", archivePath], {
+    encoding: "utf8",
+    maxBuffer: OBJDUMP_MAX_BUFFER_BYTES,
+  })
+  const match = disasm.match(ATOMIC_INSTRUCTION_PATTERN)
+  assert.equal(
+    match,
+    null,
+    `Single-threaded wasm32-wasip1 archive ${archivePath} must contain ZERO atomic instructions, found: ${match?.[0]}`,
+  )
 }
 
-function ensureWasiSysroot(target: WasiTarget) {
-  return ensureWasiSysrootConfig({ target, cpp: false })
+function isStampCurrent(dir: string, key: string): boolean {
+  const stampPath = join(dir, STAMP_FILE)
+  return existsSync(stampPath) && readFileSync(stampPath, "utf8").trim() === key
 }
 
-function buildWaylandArchivesForTarget(target: WasiTarget, waylandDir: string): string {
-  const { cfg, env } = ensureWasiSysroot(target)
+interface ArchiveSpec {
+  readonly name: string
+  readonly sources: readonly string[]
+  readonly flags: readonly string[]
+}
+
+interface TargetArchiveContext {
+  readonly target: WasiTarget
+  readonly sources: WaylandSourcesJson
+  readonly waylandDir: string
+  readonly xkbDir: string
+  readonly runInstaller: SysrootInstaller | undefined
+}
+
+function targetArchiveSpecs(ctx: TargetArchiveContext): readonly ArchiveSpec[] {
+  const { waylandDir, xkbDir } = ctx
+  const waylandFlags = [
+    `-I${join(waylandSdkInputsDir, "ffi")}`,
+    `-I${join(waylandSdkInputsDir, "build-include")}`,
+  ]
+  return [
+    { name: "ffi", sources: [join(waylandSdkInputsDir, "ffi/ffi.c")], flags: waylandFlags },
+    {
+      name: "wayland-client",
+      sources: WAYLAND_CLIENT_SRCS.map((file) => join(waylandDir, "src", file)).concat(
+        join(waylandBuildDir, "wayland-protocol.c"),
+      ),
+      flags: waylandFlags,
+    },
+    {
+      name: "wayland-cursor",
+      sources: WAYLAND_CURSOR_SRCS.map((file) => join(waylandDir, "cursor", file)),
+      flags: waylandFlags.concat(`-I${join(waylandDir, "src")}`),
+    },
+    {
+      name: "xkbcommon",
+      sources: collectXkbSources(xkbDir),
+      flags: [
+        "-std=c11",
+        `-I${join(waylandSdkInputsDir, "xkbcommon")}`,
+        `-I${xkbDir}`,
+        `-I${join(xkbDir, "src")}`,
+      ],
+    },
+  ]
+}
+
+function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersions): void {
+  mkdirSync(libs.pkgConfigDir, { recursive: true })
+  const prelude = [`includedir=${waylandIncludeDir}`, `libdir=${libs.libDir}`]
+  const files: Readonly<Record<string, readonly string[]>> = {
+    "wayland-client.pc": [
+      "Name: Wayland Client",
+      "Description: Waffle static Wayland client library",
+      `Version: ${versions.wayland}`,
+      "Cflags: -I${includedir}",
+      `Libs: ${libs.waylandClientLib} ${libs.ffiLib}`,
+    ],
+    "wayland-cursor.pc": [
+      "Name: Wayland Cursor",
+      "Description: Waffle static Wayland cursor library",
+      `Version: ${versions.wayland}`,
+      "Requires: wayland-client",
+      "Cflags: -I${includedir}",
+      `Libs: ${libs.waylandCursorLib}`,
+    ],
+    "xkbcommon.pc": [
+      "Name: xkbcommon",
+      "Description: Waffle static libxkbcommon library",
+      `Version: ${versions.xkbcommon}`,
+      "Cflags: -I${includedir}",
+      `Libs: ${libs.xkbcommonLib}`,
+    ],
+  }
+  for (const [name, body] of Object.entries(files)) {
+    writeFileSync(join(libs.pkgConfigDir, name), prelude.concat(body, "").join("\n"))
+  }
+}
+
+interface WaylandVersions {
+  readonly wayland: string
+  readonly xkbcommon: string
+}
+
+function buildArchivesForTarget(
+  ctx: TargetArchiveContext,
+  versions: WaylandVersions,
+): WaylandSdkTargetLibs {
+  const { target } = ctx
+  const { cfg, env } = ensureWasiSysrootConfig({
+    target,
+    cpp: false,
+    runInstaller: ctx.runInstaller,
+  })
   const outDir = join(waylandBuildDir, target)
-  mkdirSync(outDir, { recursive: true })
   const targetFlags = [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`]
   const baseFlags = cfg.cFlags.concat(
     targetFlags,
@@ -182,65 +415,104 @@ function buildWaylandArchivesForTarget(target: WasiTarget, waylandDir: string): 
     "-ffunction-sections",
     "-fdata-sections",
     `-I${waylandIncludeDir}`,
-    `-I${join(waylandSdkInputsDir, "ffi")}`,
-    `-I${join(waylandSdkInputsDir, "build-include")}`,
   )
-  const compileObj = (sourcePath: string): string => {
-    const objPath = join(outDir, `${basename(dirname(sourcePath))}-${basename(sourcePath, ".c")}.o`)
-    execFileSync(cfg.linker, baseFlags.concat("-c", sourcePath, "-o", objPath), {
-      env,
-      stdio: "inherit",
-    })
-    return objPath
+  const specs = targetArchiveSpecs(ctx)
+  const inputKey = sha256Hex(
+    JSON.stringify({
+      target,
+      sdk: cfg.sdk,
+      sysroot: cfg.sysroot,
+      wasiLibcPinHash: sha256File(wasiLibcPinFile),
+      upstreams: Object.fromEntries(UPSTREAM_NAMES.map((name) => [name, ctx.sources[name].sha256])),
+      runtimeInputs: hashTree(waylandSdkInputsDir),
+      buildScript: sha256File(import.meta.filename),
+      baseFlags,
+      archives: specs.map((spec) => ({
+        name: spec.name,
+        flags: spec.flags,
+        sources: spec.sources.map((src) => relative(waylandBuildDir, src)),
+      })),
+    }),
+  )
+  const archivePath = (name: string): string => join(outDir, `lib${name}.a`)
+  const libs: WaylandSdkTargetLibs = {
+    target,
+    libDir: outDir,
+    pkgConfigDir: join(outDir, "pkgconfig"),
+    inputKey,
+    waylandClientLib: archivePath("wayland-client"),
+    waylandCursorLib: archivePath("wayland-cursor"),
+    xkbcommonLib: archivePath("xkbcommon"),
+    ffiLib: archivePath("ffi"),
   }
-  const makeArchive = (libName: string, sources: readonly string[]): string => {
-    const archivePath = join(outDir, `lib${libName}.a`)
-    const objects = sources.map((sourcePath) => compileObj(sourcePath))
-    rmSync(archivePath, { force: true })
-    execFileSync(join(cfg.sdk, "bin/llvm-ar"), ["rcs", archivePath].concat(objects), {
-      env,
-      stdio: "inherit",
-    })
-    return archivePath
+  const isCurrent =
+    isStampCurrent(outDir, inputKey) && specs.every((spec) => existsSync(archivePath(spec.name)))
+  if (isCurrent) {
+    writePkgConfigFiles(libs, versions)
+    return libs
   }
 
-  makeArchive("ffi", [join(waylandSdkInputsDir, "ffi/ffi.c")])
-  const clientSources = WAYLAND_CLIENT_SRCS.map((file) => join(waylandDir, "src", file)).concat(
-    join(waylandBuildDir, "wayland-protocol.c"),
-  )
-  makeArchive("wayland-client", clientSources)
-  return outDir
+  rmSync(outDir, { recursive: true, force: true })
+  const objDir = join(outDir, "obj")
+  mkdirSync(objDir, { recursive: true })
+  const llvmAr = join(cfg.sdk, "bin/llvm-ar")
+  const llvmObjdump = join(cfg.sdk, "bin/llvm-objdump")
+  for (const spec of specs) {
+    const objects = spec.sources.map((sourcePath) => {
+      const objName = `${spec.name}-${basename(dirname(sourcePath))}-${basename(sourcePath, ".c")}.o`
+      const objPath = join(objDir, objName)
+      execFileSync(cfg.linker, baseFlags.concat(spec.flags, "-c", sourcePath, "-o", objPath), {
+        env,
+        stdio: "inherit",
+      })
+      return objPath
+    })
+    const libPath = archivePath(spec.name)
+    execFileSync(llvmAr, ["rcs", libPath].concat(objects), { env, stdio: "inherit" })
+    if (target === wasiTarget) verifyZeroAtomicInstructions(llvmObjdump, libPath)
+  }
+  rmSync(objDir, { recursive: true, force: true })
+  writePkgConfigFiles(libs, versions)
+  writeFileSync(join(outDir, STAMP_FILE), `${inputKey}\n`)
+  return libs
 }
 
+/**
+ * Builds the shared Waffle Wayland client SDK: `wayland-scanner`, client protocol headers and
+ * code, and per-target static `libwayland-client.a`, `libwayland-cursor.a`, `libxkbcommon.a`,
+ * and `libffi.a` with pkg-config files. Every Wayland consumer links this one copy.
+ */
 export async function buildWaylandSdk(
   targets: readonly WasiTarget[] = ALL_WASI_TARGETS,
+  options: BuildWaylandSdkOptions = {},
 ): Promise<PreparedWaylandSdk> {
+  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  if (archiveDir !== undefined) {
+    verifyOfflineWaylandSdkPreflight(archiveDir, targets)
+  }
   mkdirSync(waylandIncludeDir, { recursive: true })
   const sources = readWaylandSourcesJson()
   const protocolXml = resolveVerifiedProtocolXml()
-
-  const [waylandTar, protocolsTar] = await Promise.all([
-    ensureVerifiedTarball("wayland", sources.wayland),
-    ensureVerifiedTarball("wayland-protocols", sources["wayland-protocols"]),
-  ])
-  if (process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR !== undefined) {
-    for (const target of targets) {
-      resolveOfflineSysrootEnv({ target, cpp: false })
-    }
-  }
+  const tarballs = await resolveUpstreamTarballs(sources)
 
   const waylandDir = join(waylandBuildDir, "wayland")
   const protocolsDir = join(waylandBuildDir, "wayland-protocols")
-  extractTarball(waylandTar, waylandDir)
-  extractTarball(protocolsTar, protocolsDir)
+  const xkbDir = join(waylandBuildDir, "libxkbcommon")
+  extractTarball(tarballs[UPSTREAM.wayland], waylandDir)
+  extractTarball(tarballs[UPSTREAM.waylandProtocols], protocolsDir)
+  extractTarball(tarballs[UPSTREAM.libxkbcommon], xkbDir)
 
   copyFileSync(join(waylandSdkInputsDir, "build-include/config.h"), join(waylandDir, "config.h"))
   for (const relPath of WAYLAND_PUBLIC_HEADERS) {
     copyFileSync(join(waylandDir, relPath), join(waylandIncludeDir, basename(relPath)))
   }
+  stageXkbHeaders(xkbDir)
 
-  const version = readWaylandVersion(waylandDir)
-  const scannerBin = buildWaylandScanner(waylandDir, version)
+  const versions: WaylandVersions = {
+    wayland: readMesonVersion(waylandDir),
+    xkbcommon: readMesonVersion(xkbDir),
+  }
+  const scannerBin = buildWaylandScanner(waylandDir, versions.wayland)
 
   const coreXml = join(waylandDir, "protocol/wayland.xml")
   const xdgXml = join(protocolsDir, "stable/xdg-shell/xdg-shell.xml")
@@ -266,16 +538,24 @@ export async function buildWaylandSdk(
   ])
   execFileSync(scannerBin, ["private-code", protocolXml, waffleWebgpuProtocolC])
 
-  for (const target of targets) {
-    buildWaylandArchivesForTarget(target, waylandDir)
-  }
+  const builtTargets = Object.fromEntries(
+    targets.map((target) => [
+      target,
+      buildArchivesForTarget(
+        { target, sources, waylandDir, xkbDir, runInstaller: options.runInstaller },
+        versions,
+      ),
+    ]),
+  ) as Partial<Record<WasiTarget, WaylandSdkTargetLibs>>
 
   return {
     includeDir: waylandIncludeDir,
-    buildDir: waylandBuildDir,
+    waylandScanner: scannerBin,
+    waylandVersion: versions.wayland,
+    xkbcommonVersion: versions.xkbcommon,
     waffleWebgpuProtocolC,
     xdgShellProtocolC,
-    libDirForTarget: (target) => join(waylandBuildDir, target),
+    targets: builtTargets,
   }
 }
 
