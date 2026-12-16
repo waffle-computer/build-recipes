@@ -10,6 +10,6 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## Design
 
-- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), payloads (`python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/4` catalog straight to `packages.waffleos.dev`.
+- Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/5` catalog straight to `packages.waffleos.dev`. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
 - No npm JavaScript program wrapper packages are published from this repository.
 - Kernel primitives belong in [`waffle-computer/kernel`](https://github.com/waffle-computer/kernel) and [`waffle-computer/wasi-libc`](https://github.com/waffle-computer/wasi-libc), never downstream shims here.

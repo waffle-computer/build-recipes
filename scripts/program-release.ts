@@ -1,10 +1,11 @@
 /**
- * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/4`.
+ * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/5`.
  *
  * Strictly unprivileged and data-only: never executes compilers, family scripts, guest Wasm,
  * or offline rebuilds, and never reads publishing credentials. Verifies every family bundle,
- * all three browser qualification receipts (Chromium, Firefox, WebKit), the pair qualification
- * receipt (when coreutils or findutils is selected), every corresponding-source archive as data
+ * all three browser qualification receipts (Chromium, Firefox, WebKit) against each family's
+ * qualification policy, the pair qualification receipt (when coreutils or findutils is selected),
+ * committed hardware receipts for each required profile, every corresponding-source archive as data
  * against the tagged Git tree, global SPDX/license closure, and cross-family uniqueness before
  * emitting deterministic `SHA256SUMS`, `SOURCE-SHA256SUMS`, and byte-identical
  * `program-release.json` + `catalog.json`.
@@ -66,6 +67,7 @@ import {
   COPYLEFT_OPT_IN_FAMILIES,
   expectedAssetBase,
   FAMILY,
+  FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
   MEDIA_TYPES,
   RELEASE_OPERATIONS,
@@ -91,6 +93,12 @@ import {
 } from "./browser-qualification-receipt.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
+  HARDWARE_RECEIPT_ROOT,
+  verifyHardwareQualification,
+  type HardwareReceiptFile,
+} from "./hardware-qualification-receipt.ts"
+import { QUALIFICATION_POLICY_BY_FAMILY, type HardwareProfile } from "./qualification-policy.ts"
+import {
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
   type DownloadedFamilyArtifactRecord,
   type ReleaseAssembleDownloadReceipt,
@@ -104,6 +112,7 @@ import {
 } from "./program-release-preflight.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
+const GIT_IS_ANCESTOR_FALSE = 1
 
 export type ReleaseOperation = (typeof RELEASE_OPERATIONS)[keyof typeof RELEASE_OPERATIONS]
 
@@ -127,6 +136,7 @@ export interface AssembleReleaseOptions {
   readonly sourceCommitOverride?: string
   readonly mainRef?: string
   readonly resolveUpstreamArchives?: typeof pinnedUpstreamArchivesForFamily
+  readonly requiredHardwareProfiles?: (family: CanonicalFamily) => readonly HardwareProfile[]
 }
 
 export interface AssembledReleaseResult {
@@ -324,6 +334,62 @@ function verifyBrowserReceiptForEngine(
     families: verifiedFamilies,
     completedCases: raw.completedCases as readonly string[],
   }
+}
+
+function isAncestorCommit(repoRoot: string, commit: string, descendant: string): boolean {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", commit, descendant], {
+      cwd: repoRoot,
+      stdio: "ignore",
+    })
+    return true
+  } catch (error) {
+    const status = (error as { readonly status?: unknown }).status
+    if (status === GIT_IS_ANCESTOR_FALSE) return false
+    throw new Error(`Cannot resolve hardware receipt sourceCommit ${commit}`, { cause: error })
+  }
+}
+
+function committedHardwareReceipts(
+  repoRoot: string,
+  family: CanonicalFamily,
+  trackedBlobs: ReadonlyMap<string, string>,
+): readonly HardwareReceiptFile[] {
+  const prefix = `${HARDWARE_RECEIPT_ROOT}/${family}/`
+  return Array.from(trackedBlobs)
+    .filter(([path]) => path.startsWith(prefix))
+    .map(([path, oid]) => ({ path, text: runGit(repoRoot, ["cat-file", "blob", oid]) }))
+}
+
+export interface CommittedHardwareReceiptCheck {
+  readonly repoRoot: string
+  readonly releaseCommit: string
+  /** Blob ids by path for every file tracked at `releaseCommit`. */
+  readonly trackedBlobs: ReadonlyMap<string, string>
+  readonly family: CanonicalFamily
+  readonly releasedWasmSha256: ReadonlyMap<string, string>
+  readonly requiredProfiles: readonly HardwareProfile[]
+}
+
+/** Verify the hardware receipts committed at the release commit for one family. */
+export function verifyCommittedHardwareReceipts(check: CommittedHardwareReceiptCheck): void {
+  verifyHardwareQualification({
+    family: check.family,
+    requiredProfiles: check.requiredProfiles,
+    releasedWasmSha256: check.releasedWasmSha256,
+    receipts: committedHardwareReceipts(check.repoRoot, check.family, check.trackedBlobs),
+    isReleaseAncestor: (commit) => isAncestorCommit(check.repoRoot, commit, check.releaseCommit),
+  })
+}
+
+function releasedWasmSha256(bundle: VerifiedFamilyBundle): ReadonlyMap<string, string> {
+  const publicByName = new Map(bundle.manifest.publicFiles.map((file) => [file.filename, file]))
+  return new Map(
+    bundle.manifest.programs.map((program) => [
+      program.id,
+      publicByName.get(program.wasm)?.sha256 ?? "",
+    ]),
+  )
 }
 
 function resolvePairReceiptPath(explicitPath: string | undefined, bundlesDir: string): string {
@@ -658,7 +724,8 @@ function buildReleaseFamilyEntry(
       sourceCommit: sourceReceipt.sourceCommit,
       sourceTree: familySourceTree,
     },
-    ...(bundle.manifest.python ? { python: bundle.manifest.python } : {}),
+    payloads: bundle.manifest.payloads,
+    requires: FAMILY_PAYLOAD_REQUIRES[bundle.manifest.family],
   }
 }
 
@@ -857,7 +924,7 @@ function resolveReleaseGitIdentity(
 
 /**
  * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
- * archives into a deterministic, publish-ready `waffle-program-release/4` directory.
+ * archives into a deterministic, publish-ready `waffle-program-release/5` directory.
  */
 export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
   const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)
@@ -962,9 +1029,24 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     )
   }
 
-  // 4. Verify corresponding-source archives strictly AS DATA against tagged Git tree and lock.
-  const resolveUpstreamArchives = options.resolveUpstreamArchives ?? pinnedUpstreamArchivesForFamily
+  // 4. Bind committed hardware receipts to the released wasm for every required profile.
   const trackedBlobs = listTrackedBlobsAtCommit(repoRoot, sourceCommit)
+  const hardwareProfilesFor =
+    options.requiredHardwareProfiles ??
+    ((family: CanonicalFamily) => QUALIFICATION_POLICY_BY_FAMILY[family].hardwareProfiles)
+  for (const bundle of bundles) {
+    verifyCommittedHardwareReceipts({
+      repoRoot,
+      releaseCommit: sourceCommit,
+      trackedBlobs,
+      family: bundle.manifest.family,
+      releasedWasmSha256: releasedWasmSha256(bundle),
+      requiredProfiles: hardwareProfilesFor(bundle.manifest.family),
+    })
+  }
+
+  // 5. Verify corresponding-source archives strictly AS DATA against tagged Git tree and lock.
+  const resolveUpstreamArchives = options.resolveUpstreamArchives ?? pinnedUpstreamArchivesForFamily
   const releaseFamilies: ReleaseFamily[] = []
   const sourceArchivePaths: { readonly filename: string; readonly fullPath: string }[] = []
   for (const bundle of bundles) {
@@ -995,7 +1077,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     )
   }
 
-  // 5. Build and validate deterministic waffle-program-release/4 catalog (no run IDs / browser evidence).
+  // 6. Build and validate the deterministic catalog (no run IDs / browser evidence).
   const rawCatalog: ProgramReleaseCatalog = {
     schema: RELEASE_SCHEMA_VERSION,
     operation: options.operation,
@@ -1032,7 +1114,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   }
   const validatedCatalog = validateReleaseCatalog(rawCatalog, { requireFullSet: isPublish })
 
-  // 6. Project flat immutable assets directory cleanly and verify exact projected hashes.
+  // 7. Project flat immutable assets directory cleanly and verify exact projected hashes.
   const outDir = resolve(options.outDir)
   const assetsDir = join(outDir, "assets")
   rmSync(assetsDir, { recursive: true, force: true })

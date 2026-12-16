@@ -49,11 +49,19 @@ import {
 } from "../tools/wafflify-cli.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
-  CONSUMER_PROBE_BY_FAMILY,
   verifyConsumerQualificationEntries,
   type FamilyConsumerQualificationReceipt,
+  type QualificationPolicyTable,
 } from "./browser-qualification-receipt.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
+import {
+  HARDWARE_PROFILE,
+  PROBE_OUTCOME,
+  QUALIFICATION_POLICY_BY_FAMILY,
+  REFUSAL_REASON,
+  RUN_EXPECTATION,
+  type ProbeExpectation,
+} from "./qualification-policy.ts"
 import type { GitHubArtifact } from "./download-family-bundles.ts"
 import {
   assembledArtifactName,
@@ -475,6 +483,9 @@ function makeFamilyConsumerReceipt(
   family: CanonicalFamily,
   overrides: {
     readonly programId?: string
+    readonly probe?: string
+    readonly expectation?: ProbeExpectation
+    readonly status?: number
     readonly failureRejected?: boolean
     readonly httpErrorRejectedAsIntegrity?: boolean
     readonly disposed?: boolean
@@ -483,12 +494,16 @@ function makeFamilyConsumerReceipt(
     readonly gzipFetchedUrls?: readonly string[]
   } = {},
 ): FamilyConsumerQualificationReceipt {
-  const programId = overrides.programId ?? CONSUMER_PROBE_BY_FAMILY[family].programId
+  const probe = QUALIFICATION_POLICY_BY_FAMILY[family].probes[0]!
+  const programId = overrides.programId ?? probe.programId
   return {
     family,
+    probe: overrides.probe ?? probe.name,
     programId,
     raw: {
       transport: "raw",
+      expectation: overrides.expectation ?? RUN_EXPECTATION,
+      status: overrides.status ?? 0,
       fetchedUrls: overrides.rawFetchedUrls ??
         overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm`],
       failureRejected: overrides.failureRejected ?? true,
@@ -499,6 +514,8 @@ function makeFamilyConsumerReceipt(
     },
     gzip: {
       transport: "gzip",
+      expectation: overrides.expectation ?? RUN_EXPECTATION,
+      status: overrides.status ?? 0,
       fetchedUrls: overrides.gzipFetchedUrls ??
         overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm.gz`],
       failureRejected: true,
@@ -828,6 +845,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         }),
         spdxSha256: sha256Hex(currentSpdx),
         gates: requiredGatesForFamily(FAMILY.AWK).map((name) => ({ name, passed: true })),
+        payloads: [],
       }
       const text = `${JSON.stringify(manifest, null, 2)}\n`
       writeFileSync(join(evidenceDir, "manifest.json"), text)
@@ -929,6 +947,34 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedSums.sourceSums,
     )
 
+    const awkEntry = JSON.parse(catalog1).families[0]
+    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/5")
+    expect([awkEntry.payloads, awkEntry.requires]).toEqual([[], []])
+
+    // A required hardware profile without a committed receipt blocks assembly.
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          repoRoot: REPO_ROOT,
+          tag: "programs-v0.0.99",
+          familiesRaw: FAMILY.AWK,
+          operation: RELEASE_OPERATIONS.dryRun,
+          bundlesDir,
+          browsersDir: browsersDir2,
+          downloadReceiptPath: downloadReceipt2,
+          outDir: join(scratch, "out-hardware"),
+          expectedRunId: "200",
+          expectedRunAttempt: "3",
+          expectedSourceCommit: sourceCommit,
+          expectedSdkLockSha256: sdkLockSha256,
+          expectedReleaseTag: "programs-v0.0.99",
+          skipTagCheckoutCheck: true,
+          sourceCommitOverride: sourceCommit,
+          requiredHardwareProfiles: () => [HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+        }),
+      /awk: missing hardware receipt for required profile "pc-nvidia-vulkan"/,
+    )
+
     // Subset refusal on publish operation.
     assert.throws(
       () =>
@@ -1023,7 +1069,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /missing required families: awk/,
+      /missing required probes: awk\/smoke/,
     )
 
     // Wrong completedCases in browser receipt must fail closed.
@@ -1597,7 +1643,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
       )
       assert.throws(
         () => verifyConsumerQualificationEntries(missingShell, "chromium", CANONICAL_FAMILIES),
-        new RegExp(`missing required families: ${omittedShell}`),
+        new RegExp(`missing required probes: ${omittedShell}/smoke`),
       )
     }
 
@@ -1608,7 +1654,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     ]
     assert.throws(
       () => verifyConsumerQualificationEntries(omittedSed, "webkit", subset),
-      /missing required families: sed/,
+      /missing required probes: sed\/smoke/,
     )
 
     // Legacy single-object `{ raw, gzip }` format without per-family entries is rejected.
@@ -1618,7 +1664,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     }
     assert.throws(
       () => verifyConsumerQualificationEntries(legacySingle, "chromium", [FAMILY.AWK]),
-      /must be an array of per-family probe entries/,
+      /must be an array of per-probe entries/,
     )
 
     // Duplicate family entry, unexpected unselected family, wrong programId, and failed probes fail closed.
@@ -1629,7 +1675,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
           "chromium",
           [FAMILY.AWK],
         ),
-      /duplicate family "awk"/,
+      /duplicate probe "awk\/smoke"/,
     )
     assert.throws(
       () =>
@@ -1638,7 +1684,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
           "chromium",
           [FAMILY.AWK],
         ),
-      /unexpected families: sed/,
+      /unexpected probes: sed\/smoke/,
     )
     assert.throws(
       () =>
@@ -1751,6 +1797,115 @@ describe("program-release preflight, artifact selection, and deterministic assem
           [FAMILY.GIT_WASI],
         ),
       /invalid fetched URL/,
+    )
+  })
+  test("verifies per-engine run and refuse expectations from the family qualification policy", () => {
+    const glFloor: ProbeExpectation = {
+      outcome: PROBE_OUTCOME.REFUSE,
+      reason: REFUSAL_REASON.GL_FLOOR,
+      stderrContains: "GL 4.3 required",
+    }
+    const awkSmoke = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.AWK].probes[0]!
+    const policy: QualificationPolicyTable = {
+      ...QUALIFICATION_POLICY_BY_FAMILY,
+      [FAMILY.AWK]: {
+        probes: [
+          awkSmoke,
+          {
+            ...awkSmoke,
+            name: "gui",
+            expect: { chromium: glFloor, firefox: glFloor, webkit: RUN_EXPECTATION },
+          },
+        ],
+        hardwareProfiles: [],
+      },
+    }
+    const refusal = { probe: "gui", expectation: glFloor, status: 1 } as const
+    const both = [
+      makeFamilyConsumerReceipt(FAMILY.AWK),
+      makeFamilyConsumerReceipt(FAMILY.AWK, refusal),
+    ]
+    const verified = verifyConsumerQualificationEntries(both, "chromium", [FAMILY.AWK], policy)
+    expect(verified.map((entry) => [entry.probe, entry.raw.expectation.outcome])).toEqual([
+      ["smoke", PROBE_OUTCOME.RUN],
+      ["gui", PROBE_OUTCOME.REFUSE],
+    ])
+
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK)],
+          "chromium",
+          [FAMILY.AWK],
+          policy,
+        ),
+      /missing required probes: awk\/gui/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK), makeFamilyConsumerReceipt(FAMILY.AWK, refusal)],
+          "webkit",
+          [FAMILY.AWK],
+          policy,
+        ),
+      /recorded expectation disagrees with the webkit qualification policy/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.AWK),
+            makeFamilyConsumerReceipt(FAMILY.AWK, { ...refusal, status: 0 }),
+          ],
+          "chromium",
+          [FAMILY.AWK],
+          policy,
+        ),
+      /refuse probe \(gl-floor\) exited 0/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.AWK),
+            makeFamilyConsumerReceipt(FAMILY.AWK, {
+              ...refusal,
+              expectation: { ...glFloor, reason: REFUSAL_REASON.MEMORY_ADMISSION },
+            }),
+          ],
+          "firefox",
+          [FAMILY.AWK],
+          policy,
+        ),
+      /recorded expectation disagrees with the firefox qualification policy/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { status: 2 })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /run probe exited with 2/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { expectation: glFloor, status: 1 })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /recorded expectation disagrees with the chromium qualification policy/,
+    )
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { probe: "gui" })],
+          "chromium",
+          [FAMILY.AWK],
+        ),
+      /has no "gui" probe/,
     )
   })
   test(

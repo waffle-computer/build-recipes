@@ -34,6 +34,11 @@ import {
   type ReleaseFamily,
   type ReleaseProgram,
 } from "../tools/release-schema.ts"
+import {
+  PROBE_OUTCOME,
+  type ConsumerCommandSpec,
+  type ProbeExpectation,
+} from "./qualification-policy.ts"
 
 export {
   CONSUMER_TRANSPORT,
@@ -50,22 +55,12 @@ export {
   type ConsumerTransport,
 }
 
-export interface ConsumerCommandSpec {
-  readonly family: string
-  readonly programId: string
-  readonly path: string
-  readonly argv: readonly string[]
-  readonly expectedStatus: number
-  readonly expectedStdout?: string
-  readonly expectedStdoutContains?: string
-  readonly expectedStderr?: string
-}
-
 export interface ConsumerQualificationRun {
   readonly catalogUrl: string
   readonly catalogSha256: string
   readonly transport?: ConsumerTransport
   readonly command: ConsumerCommandSpec
+  readonly expectation: ProbeExpectation
   readonly failureUrl: string
   readonly httpErrorUrl: string
 }
@@ -96,6 +91,8 @@ export interface ConsumerPageOutcome {
     readonly status: number
     readonly stdout: string
     readonly stderr: string
+    readonly stopRequested: string | null
+    readonly startFailure: string
   }
   readonly failureRejected: boolean
   readonly failureMessage: string
@@ -251,15 +248,28 @@ async function qualify() {
     if (upfrontFetches.length !== 0) {
       throw new Error("Lazy install unexpectedly fetched payloads: " + upfrontFetches.join(", "));
     }
-    const run = await runtime.run(commandPath, argv, {
-      env: { PATH: "/usr/bin:/bin" },
-      deadlineMs: 60_000,
-    });
-    const command = {
-      status: run.exit && run.exit.kind === "exited" ? run.exit.code : -1,
-      stdout: decoder.decode(run.stdout.bytes),
-      stderr: decoder.decode(run.stderr.bytes),
-    };
+    let command;
+    try {
+      const run = await runtime.run(commandPath, argv, {
+        env: { PATH: "/usr/bin:/bin" },
+        deadlineMs: 60_000,
+      });
+      command = {
+        status: run.exit && run.exit.kind === "exited" ? run.exit.code : -1,
+        stdout: decoder.decode(run.stdout.bytes),
+        stderr: decoder.decode(run.stderr.bytes),
+        stopRequested: run.stopRequested || null,
+        startFailure: run.exit && run.exit.kind === "start-failed" ? JSON.stringify(run.exit.error) : "",
+      };
+    } catch (error) {
+      command = {
+        status: -1,
+        stdout: "",
+        stderr: "",
+        stopRequested: null,
+        startFailure: error instanceof Error ? error.message : String(error),
+      };
+    }
 
     const corruptProbe = await runCorruptPayloadProbe(
       runtime,
@@ -388,6 +398,53 @@ export function selectConsumerProgram(
   return { family, program }
 }
 
+function assertRunOutcome(
+  command: ConsumerPageOutcome["command"],
+  spec: ConsumerCommandSpec,
+): void {
+  assert.equal(
+    command.status,
+    spec.expectedStatus,
+    `Unexpected command status: stderr=${command.stderr} startFailure=${command.startFailure}`,
+  )
+  if (spec.expectedStdout !== undefined) {
+    assert.equal(command.stdout, spec.expectedStdout)
+  }
+  if (spec.expectedStdoutContains !== undefined) {
+    assert.ok(
+      command.stdout.includes(spec.expectedStdoutContains),
+      `Expected stdout to include ${JSON.stringify(spec.expectedStdoutContains)}, got ${JSON.stringify(command.stdout)}`,
+    )
+  }
+  assert.equal(command.stderr, spec.expectedStderr ?? "")
+}
+
+/**
+ * A refusal is an honest, prompt failure: the command finished on its own before the hang cap,
+ * exited non-zero, and its stderr or start failure names the refusal.
+ */
+export function assertCommandOutcome(
+  command: ConsumerPageOutcome["command"],
+  spec: ConsumerCommandSpec,
+  expectation: ProbeExpectation,
+): void {
+  if (expectation.outcome === PROBE_OUTCOME.RUN) {
+    assertRunOutcome(command, spec)
+    return
+  }
+  assert.equal(
+    command.stopRequested,
+    null,
+    `Refusal (${expectation.reason}) hit the hang cap instead of exiting`,
+  )
+  assert.notEqual(command.status, 0, `Expected refusal (${expectation.reason}), command exited 0`)
+  const evidence = `${command.stderr}\n${command.startFailure}`
+  assert.ok(
+    evidence.includes(expectation.stderrContains),
+    `Refusal (${expectation.reason}) did not report ${JSON.stringify(expectation.stderrContains)}: ${JSON.stringify(evidence)}`,
+  )
+}
+
 function assertConsumerPageOutcome(
   outcome: ConsumerPageOutcome,
   options: ConsumerQualificationOptions,
@@ -399,21 +456,7 @@ function assertConsumerPageOutcome(
   assert.equal(outcome.catalogSha256, options.catalogSha256, "Consumer catalog digest")
   assert.deepEqual(outcome.upfrontFetches, [], "Lazy install fetched payloads upfront")
   assert.ok(outcome.fetchedUrls.length > 0, "Expected lazy fetch on command execution")
-  assert.equal(
-    outcome.command.status,
-    options.command.expectedStatus,
-    `Unexpected command status: stderr=${outcome.command.stderr}`,
-  )
-  if (options.command.expectedStdout !== undefined) {
-    assert.equal(outcome.command.stdout, options.command.expectedStdout)
-  }
-  if (options.command.expectedStdoutContains !== undefined) {
-    assert.ok(
-      outcome.command.stdout.includes(options.command.expectedStdoutContains),
-      `Expected stdout to include ${JSON.stringify(options.command.expectedStdoutContains)}, got ${JSON.stringify(outcome.command.stdout)}`,
-    )
-  }
-  assert.equal(outcome.command.stderr, options.command.expectedStderr ?? "")
+  assertCommandOutcome(outcome.command, options.command, options.expectation)
   assert.equal(
     outcome.failureRejected,
     true,
@@ -505,7 +548,7 @@ async function runConsumerProbeBatch(
 }
 
 /**
- * Qualify one or more `waffle-program-release/4` catalog consumer probes against a single Vite
+ * Qualify one or more `waffle-program-release/5` catalog consumer probes against a single Vite
  * build and Playwright browser launch, isolating each probe in its own fresh BrowserContext.
  */
 export async function qualifyConsumers(
@@ -531,7 +574,7 @@ export async function qualifyConsumers(
 }
 
 /**
- * Qualify a `waffle-program-release/4` catalog from an isolated browser page built with Vite
+ * Qualify a `waffle-program-release/5` catalog from an isolated browser page built with Vite
  * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
  * with zero upfront fetches, raw or gzip companion payload verification, real command execution,
  * encoded SHA-256 integrity rejection on same-length corrupt payloads, distinct HTTP error

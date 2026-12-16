@@ -273,6 +273,7 @@ async function createValidBundle(
       name,
       passed: true,
     })),
+    payloads: [],
   }
   writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
   return { bundleDir, manifest }

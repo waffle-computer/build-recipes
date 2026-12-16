@@ -25,8 +25,7 @@ import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../tools/sdk-lock.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
-  CONSUMER_PROBE_BY_FAMILY,
-  requiredConsumerProbeFamilies,
+  requiredConsumerProbes,
   verifyConsumerQualificationEntries,
   type ConsumerTransportReceipt,
   type FamilyConsumerQualificationReceipt,
@@ -40,10 +39,10 @@ import {
 import {
   CONSUMER_TRANSPORT,
   qualifyConsumers,
-  type ConsumerCommandSpec,
   type ConsumerQualificationResult,
   type ConsumerQualificationRun,
 } from "./program-registry-consumer.ts"
+import type { ConsumerProbe, ProbeExpectation } from "./qualification-policy.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SHA256_DIGEST_PATTERN = /^sha256:[0-9a-f]{64}$/
@@ -183,14 +182,38 @@ interface ConsumerServedAsset {
 
 interface PreparedConsumerProbe {
   readonly family: CanonicalFamily
-  readonly command: ConsumerCommandSpec
+  readonly probe: ConsumerProbe
   readonly corruptRawPath: string
   readonly corruptGzipPath: string
-  readonly catalogFamily: {
-    readonly name: CanonicalFamily
-    readonly programs: readonly Record<string, unknown>[]
-    readonly artifacts: readonly Record<string, unknown>[]
+  readonly catalogProgram: Record<string, unknown>
+  readonly catalogArtifacts: readonly Record<string, unknown>[]
+}
+
+interface QualificationCatalogFamily {
+  readonly name: CanonicalFamily
+  readonly programs: Record<string, unknown>[]
+  readonly artifacts: Record<string, unknown>[]
+}
+
+function groupCatalogFamilies(
+  targets: readonly PreparedConsumerProbe[],
+): QualificationCatalogFamily[] {
+  const byFamily = new Map<CanonicalFamily, QualificationCatalogFamily>()
+  const seenPrograms = new Set<string>()
+  for (const target of targets) {
+    const family = byFamily.get(target.family) ?? {
+      name: target.family,
+      programs: [],
+      artifacts: [],
+    }
+    byFamily.set(target.family, family)
+    const programKey = `${target.family}/${target.probe.programId}`
+    if (seenPrograms.has(programKey)) continue
+    seenPrograms.add(programKey)
+    family.programs.push(target.catalogProgram)
+    family.artifacts.push(...target.catalogArtifacts)
   }
+  return Array.from(byFamily.values())
 }
 
 function toArrayBufferView(bytes: Buffer): Uint8Array<ArrayBuffer> {
@@ -201,12 +224,12 @@ function toArrayBufferView(bytes: Buffer): Uint8Array<ArrayBuffer> {
 
 function prepareConsumerProbeTarget(
   bundle: VerifiedFamilyBundle,
-  command: ConsumerCommandSpec,
+  probe: ConsumerProbe,
   assetRoutes: Map<string, ConsumerServedAsset>,
 ): PreparedConsumerProbe {
   const family = bundle.manifest.family
-  const program = bundle.manifest.programs.find((entry) => entry.id === command.programId)
-  assert.ok(program, `Bundle ${family} missing program ${command.programId}`)
+  const program = bundle.manifest.programs.find((entry) => entry.id === probe.programId)
+  assert.ok(program, `Bundle ${family} missing program ${probe.programId}`)
   const wasmBytes = toArrayBufferView(readFileSync(join(bundle.publicDir, program.wasm)))
   const gzipBytes = toArrayBufferView(readFileSync(join(bundle.publicDir, program.gzip)))
   const corruptRawBytes = flipLastByte(wasmBytes)
@@ -225,43 +248,43 @@ function prepareConsumerProbeTarget(
 
   return {
     family,
-    command,
+    probe,
     corruptRawPath,
     corruptGzipPath,
-    catalogFamily: {
-      name: family,
-      programs: [
-        {
-          id: program.id,
-          path: program.path,
-          aliases: program.aliases,
-          ...(program.argv0 ? { argv0: program.argv0 } : {}),
-          wasm: program.wasm,
-          gzip: program.gzip,
-          prepared: program.prepared,
-        },
-      ],
-      artifacts: [
-        {
-          filename: program.wasm,
-          sha256: wasmSha,
-          bytes: wasmBytes.byteLength,
-          mediaType: "application/wasm",
-        },
-        {
-          filename: program.gzip,
-          sha256: gzipSha,
-          bytes: gzipBytes.byteLength,
-          mediaType: "application/gzip",
-        },
-      ],
+    catalogProgram: {
+      id: program.id,
+      path: program.path,
+      aliases: program.aliases,
+      ...(program.argv0 ? { argv0: program.argv0 } : {}),
+      wasm: program.wasm,
+      gzip: program.gzip,
+      prepared: program.prepared,
     },
+    catalogArtifacts: [
+      {
+        filename: program.wasm,
+        sha256: wasmSha,
+        bytes: wasmBytes.byteLength,
+        mediaType: "application/wasm",
+      },
+      {
+        filename: program.gzip,
+        sha256: gzipSha,
+        bytes: gzipBytes.byteLength,
+        mediaType: "application/gzip",
+      },
+    ],
   }
 }
 
-function toTransportReceipt(result: ConsumerQualificationResult): ConsumerTransportReceipt {
+function toTransportReceipt(
+  result: ConsumerQualificationResult,
+  expectation: ProbeExpectation,
+): ConsumerTransportReceipt {
   return {
     transport: result.transport,
+    expectation,
+    status: result.command.status,
     fetchedUrls: result.fetchedUrls,
     failureRejected: result.failureRejected,
     failureMessage: result.failureMessage,
@@ -277,15 +300,14 @@ async function runViteConsumerQualification(
   lock: WaffleSdkLock,
 ): Promise<readonly FamilyConsumerQualificationReceipt[]> {
   const byFamily = new Map(bundles.map((bundle) => [bundle.manifest.family, bundle]))
-  const probeFamilies = requiredConsumerProbeFamilies(
-    bundles.map((bundle) => bundle.manifest.family),
-  )
-  assert.ok(probeFamilies.length > 0, "At least one family must define a consumer probe")
+  const families = bundles.map((bundle) => bundle.manifest.family)
+  const probes = requiredConsumerProbes(families)
+  assert.ok(probes.length > 0, "At least one family must define a consumer probe")
   const assetRoutes = new Map<string, ConsumerServedAsset>()
-  const targets = probeFamilies.map((family) => {
+  const targets = probes.map(({ family, probe }) => {
     const bundle = byFamily.get(family)
     assert.ok(bundle, `Missing verified bundle for consumer probe family ${family}`)
-    return prepareConsumerProbeTarget(bundle, CONSUMER_PROBE_BY_FAMILY[family], assetRoutes)
+    return prepareConsumerProbeTarget(bundle, probe, assetRoutes)
   })
   const firstBundle = bundles[0]
   assert.ok(firstBundle, "At least one verified bundle is required for consumer qualification")
@@ -329,7 +351,7 @@ async function runViteConsumerQualification(
         commit: lock.runtime.kernelCommit,
         hostInterface: lock.runtime.waffleHostInterface,
       },
-      families: targets.map((target) => target.catalogFamily),
+      families: groupCatalogFamilies(targets),
     }
     catalogBytes = Buffer.from(JSON.stringify(catalog))
     const catalogSha256 = createHash("sha256").update(catalogBytes).digest("hex")
@@ -337,12 +359,14 @@ async function runViteConsumerQualification(
 
     const runs: ConsumerQualificationRun[] = []
     for (const target of targets) {
+      const expectation = target.probe.expect[engine]
       runs.push(
         {
           catalogUrl,
           catalogSha256,
           transport: CONSUMER_TRANSPORT.RAW,
-          command: target.command,
+          command: target.probe,
+          expectation,
           failureUrl: `${origin}${target.corruptRawPath}`,
           httpErrorUrl: `${origin}/assets/http-error-404-${target.family}.wasm`,
         },
@@ -350,7 +374,8 @@ async function runViteConsumerQualification(
           catalogUrl,
           catalogSha256,
           transport: CONSUMER_TRANSPORT.GZIP,
-          command: target.command,
+          command: target.probe,
+          expectation,
           failureUrl: `${origin}${target.corruptGzipPath}`,
           httpErrorUrl: `${origin}/assets/http-error-404-${target.family}.wasm.gz`,
         },
@@ -358,13 +383,17 @@ async function runViteConsumerQualification(
     }
 
     const results = await qualifyConsumers({ engine, runs })
-    const receipts: FamilyConsumerQualificationReceipt[] = targets.map((target, index) => ({
-      family: target.family,
-      programId: target.command.programId,
-      raw: toTransportReceipt(results[index * 2]!),
-      gzip: toTransportReceipt(results[index * 2 + 1]!),
-    }))
-    return verifyConsumerQualificationEntries(receipts, engine, probeFamilies)
+    const receipts: FamilyConsumerQualificationReceipt[] = targets.map((target, index) => {
+      const expectation = target.probe.expect[engine]
+      return {
+        family: target.family,
+        probe: target.probe.name,
+        programId: target.probe.programId,
+        raw: toTransportReceipt(results[index * 2]!, expectation),
+        gzip: toTransportReceipt(results[index * 2 + 1]!, expectation),
+      }
+    })
+    return verifyConsumerQualificationEntries(receipts, engine, families)
   } finally {
     await server.stop(true)
   }

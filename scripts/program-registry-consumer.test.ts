@@ -7,6 +7,7 @@ import { gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { RELEASE_SCHEMA_VERSION } from "../tools/release-schema.ts"
 import {
+  assertCommandOutcome,
   buildConsumerViteSite,
   CONSUMER_TRANSPORT,
   ENCODED_SHA256_MISMATCH_PREFIX,
@@ -19,6 +20,7 @@ import {
   verifyAndParseCatalogBytes,
   verifyProgramPayloadBytes,
 } from "./program-registry-consumer.ts"
+import { PROBE_OUTCOME, REFUSAL_REASON, RUN_EXPECTATION } from "./qualification-policy.ts"
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -203,6 +205,7 @@ describe("program-registry-consumer Vite build and verification", () => {
           expectedStatus: 0,
           expectedStdout: "",
         },
+        expectation: RUN_EXPECTATION,
       }),
       /requires a non-empty failureUrl/,
     )
@@ -221,9 +224,68 @@ describe("program-registry-consumer Vite build and verification", () => {
           expectedStatus: 0,
           expectedStdout: "",
         },
+        expectation: RUN_EXPECTATION,
       }),
       /requires a non-empty httpErrorUrl/,
     )
+  })
+
+  test("assertCommandOutcome accepts honest refusals and rejects hangs, successes, and silent failures", () => {
+    const spec = {
+      family: "python",
+      programId: "python",
+      path: "/usr/bin/python",
+      argv: ["--version"],
+      expectedStatus: 0,
+      expectedStdout: "Python 3.15.2\n",
+    }
+    const refuse = {
+      outcome: PROBE_OUTCOME.REFUSE,
+      reason: REFUSAL_REASON.GL_FLOOR,
+      stderrContains: "GL 4.3 required",
+    } as const
+    const exited = { stdout: "", stopRequested: null, startFailure: "" }
+    expect(() =>
+      assertCommandOutcome(
+        { ...exited, status: 1, stderr: "wink: GL 4.3 required, adapter offers 3.2\n" },
+        spec,
+        refuse,
+      ),
+    ).not.toThrow()
+    expect(() =>
+      assertCommandOutcome(
+        { ...exited, status: -1, stderr: "", startFailure: '{"message":"GL 4.3 required"}' },
+        spec,
+        refuse,
+      ),
+    ).not.toThrow()
+    expect(() =>
+      assertCommandOutcome({ ...exited, status: 0, stderr: "GL 4.3 required" }, spec, refuse),
+    ).toThrow(/exited 0/)
+    expect(() =>
+      assertCommandOutcome({ ...exited, status: 1, stderr: "segfault" }, spec, refuse),
+    ).toThrow(/did not report "GL 4.3 required"/)
+    expect(() =>
+      assertCommandOutcome(
+        { ...exited, status: -1, stderr: "GL 4.3 required", stopRequested: "deadline" },
+        spec,
+        refuse,
+      ),
+    ).toThrow(/hang cap/)
+    expect(() =>
+      assertCommandOutcome(
+        { ...exited, status: 0, stdout: "Python 3.15.2\n", stderr: "" },
+        spec,
+        RUN_EXPECTATION,
+      ),
+    ).not.toThrow()
+    expect(() =>
+      assertCommandOutcome(
+        { ...exited, status: 1, stderr: "GL 4.3 required" },
+        spec,
+        RUN_EXPECTATION,
+      ),
+    ).toThrow(/Unexpected command status/)
   })
 
   test("evaluateCorruptProbeResult requires encoded SHA-256 mismatch and rejects generic or HTTP errors", () => {

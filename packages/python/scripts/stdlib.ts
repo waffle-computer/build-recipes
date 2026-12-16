@@ -7,7 +7,7 @@ import {
   PYTHON_PRODUCER_SCHEMA,
   verifyPythonProducerReceipt,
   type PythonStdlibDescriptor,
-} from "../../../tools/python-descriptor.ts"
+} from "../../../tools/payloads/python-descriptor.ts"
 import {
   BUILD_DIRECTORY,
   BUILD_PREFIX,
