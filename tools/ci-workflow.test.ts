@@ -135,7 +135,9 @@ describe("CI workflow security and gate invariants", () => {
     expect(winkBuildStart).toBeGreaterThan(0)
     expect(epoxyTestsStart).toBeGreaterThan(winkBuildStart)
     expect(gpuJob.slice(0, winkBuildStart)).not.toContain("GITHUB_TOKEN")
-    expect(gpuJob.slice(winkBuildStart, epoxyTestsStart)).toContain("GITHUB_TOKEN: ${{ github.token }}")
+    expect(gpuJob.slice(winkBuildStart, epoxyTestsStart)).toContain(
+      "GITHUB_TOKEN: ${{ github.token }}",
+    )
     expect(gpuJob.slice(epoxyTestsStart)).not.toContain("GITHUB_TOKEN")
     expect(ci).toContain('check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"')
     expect(ci).toContain('check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"')
