@@ -33,7 +33,12 @@ import {
   type StaticLibraryLock,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import type { RecipeContext, StaticLibraryRecipe, WasiEmulation } from "./recipe.ts"
+import type {
+  RecipeContext,
+  StaticLibraryRecipe,
+  TestProgramMemory,
+  WasiEmulation,
+} from "./recipe.ts"
 import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
 import {
   publishDirectory,
@@ -43,8 +48,8 @@ import {
   writeStoreReceipt,
 } from "./store.ts"
 
-/** Test programs link against Waffle's per-process admission cap, not the 32 MiB tool default. */
-const TEST_MAX_MEMORY_BYTES = 268_435_456
+/** Test programs link with 256 MiB of headroom, not the 32 MiB threaded tool default. */
+const DEFAULT_TEST_MEMORY: TestProgramMemory = { maxBytes: 268_435_456 }
 const RELEASE_FLAGS = "-O2 -DNDEBUG"
 const COMMAND_TIMEOUT_SECONDS = 1800
 const SOURCE_PREFIX = "/usr/src"
@@ -131,6 +136,7 @@ function wasmToolchain(
   target: WasiTarget,
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
+  memory: TestProgramMemory,
 ): Toolchain {
   const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
   const [command, args] = wasiSysrootCommand({ ...recipe, env })
@@ -142,7 +148,7 @@ function wasmToolchain(
       `-DWAFFLE_SDK_PATH=${config.sdk}`,
       `-DWAFFLE_SYSROOT=${config.sysroot}`,
       `-DWAFFLE_TARGET=${target}`,
-      `-DWAFFLE_MAX_MEMORY=${TEST_MAX_MEMORY_BYTES}`,
+      `-DWAFFLE_MAX_MEMORY=${memory.maxBytes}`,
     ],
     wasm: { sysroot: config.sysroot, sdk: config.sdk },
   }
@@ -177,14 +183,30 @@ export function emulationLibrary(emulation: WasiEmulation): string {
  */
 export const TEST_EXECUTABLE_STACK_BYTES = 1_048_576
 
+/** Wasm pages are 64 KiB; wasm-ld rejects memory sizes that are not whole pages. */
+const WASM_PAGE_BYTES = 65_536
+
+function testMemory(recipe: StaticLibraryRecipe): TestProgramMemory {
+  const memory = recipe.testMemory ?? DEFAULT_TEST_MEMORY
+  const sizes = [memory.maxBytes].concat(memory.initialBytes ?? [])
+  for (const bytes of sizes) {
+    assert.ok(bytes > 0 && bytes % WASM_PAGE_BYTES === 0, `Test memory ${bytes} is not whole pages`)
+  }
+  assert.ok(
+    (memory.initialBytes ?? 0) <= memory.maxBytes,
+    "Initial test memory exceeds its maximum",
+  )
+  return memory
+}
+
 function cmakeList(values: readonly string[]): string {
   return values.map((value) => `"${value}"`).join(" ")
 }
 
 /**
  * Per-build toolchain overlay: the shared Waffle toolchain (Wasm only), dependency prefixes as
- * extra find roots, the test-program stack size, and path maps so archives carry no build-machine
- * paths.
+ * extra find roots, the test-program stack and initial memory, and path maps so archives carry no
+ * build-machine paths.
  */
 function writeToolchainOverlay(options: {
   readonly path: string
@@ -195,6 +217,7 @@ function writeToolchainOverlay(options: {
   readonly storeRoot: string
   readonly dependencyPrefixes: readonly string[]
   readonly wasiEmulations: readonly WasiEmulation[]
+  readonly memory: TestProgramMemory
 }): void {
   const lines = [
     `add_compile_options(${cmakeList([
@@ -229,6 +252,11 @@ function writeToolchainOverlay(options: {
   lines.push(
     `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,-z,stack-size=${TEST_EXECUTABLE_STACK_BYTES}")`,
   )
+  if (options.memory.initialBytes !== undefined) {
+    lines.push(
+      `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,--initial-memory=${options.memory.initialBytes}")`,
+    )
+  }
   for (const emulation of options.wasiEmulations) {
     lines.push(`add_compile_definitions(${emulationDefine(emulation)})`)
     for (const language of ["C", "CXX"]) {
@@ -368,11 +396,12 @@ function stageTests(
 
 async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
+  const memory = testMemory(recipe)
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
   const toolchain =
     request.target === NATIVE_TARGET
       ? nativeToolchain(request.host)
-      : wasmToolchain(request.target, request.env, request.host)
+      : wasmToolchain(request.target, request.env, request.host, memory)
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
   try {
@@ -390,6 +419,7 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
       storeRoot: request.storeRoot,
       dependencyPrefixes: dependencySearchPaths(request.dependencies).prefixes,
       wasiEmulations: buildEmulations(request),
+      memory,
     })
     const env = {
       ...request.host.env,

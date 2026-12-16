@@ -30,6 +30,25 @@ export interface UpstreamTestProgram {
   readonly output: string
 }
 
+/** Wasm linear memory for a recipe's upstream test programs, in bytes (multiples of 64 KiB). */
+export interface TestProgramMemory {
+  /** Memory the program starts with; the linker's minimum when absent. */
+  readonly initialBytes?: number
+  /** Memory the program may grow to. */
+  readonly maxBytes: number
+}
+
+const MIB = 1024 * 1024
+
+/**
+ * For upstream tests that need more than the driver's default 256 MiB. Raising only the maximum
+ * is not enough: the tests still fail to allocate unless they also start with 320 MiB.
+ */
+export const LARGE_TEST_MEMORY = {
+  initialBytes: 320 * MIB,
+  maxBytes: 2048 * MIB,
+} as const satisfies TestProgramMemory
+
 /**
  * How one pinned upstream is configured, built and installed. Recipes are plain data plus
  * option builders; the shared driver owns sources, toolchain, caching and installation.
@@ -46,6 +65,8 @@ export interface StaticLibraryRecipe {
   readonly wasiEmulations?: readonly WasiEmulation[]
   /** Emulations only the upstream test programs need; consumers do not inherit them. */
   readonly testWasiEmulations?: readonly WasiEmulation[]
+  /** Linear memory the upstream test programs link with; DEFAULT_TEST_MEMORY when absent. */
+  readonly testMemory?: TestProgramMemory
   /** Upstream test executables built for Wasm targets and kept beside the install. */
   readonly testPrograms?: Readonly<Record<string, UpstreamTestProgram>>
   /** Upstream test files or directories copied from the extracted source tree, keyed by name. */
