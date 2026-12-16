@@ -119,6 +119,41 @@ function runBackendCUnitSuite(threaded: boolean): void {
   })
 }
 
+const WGSL_CACHE_UNIT_BUILD_ID = "wink-unit-test"
+
+function runWgslCacheCUnitSuite(): void {
+  withTempDir("wink-wgsl-cache-unit-", (dir) => {
+    const binPath = join(dir, "wink_wgsl_cache_unit")
+    execFileSync(
+      "clang",
+      [
+        "-std=c11",
+        "-O1",
+        "-g",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        `-DWINK_BUILD_ID="${WGSL_CACHE_UNIT_BUILD_ID}"`,
+        `-I${join(packageRoot, "include")}`,
+        join(packageRoot, "src/wink_wgsl_cache.c"),
+        join(packageRoot, "tests/wink_wgsl_cache_unit.c"),
+        "-o",
+        binPath,
+      ],
+      { stdio: "inherit" },
+    )
+    const scratch = join(dir, "scratch")
+    mkdirSync(scratch)
+    const stdout = execFileSync(binPath, [], {
+      encoding: "utf8",
+      env: { ...process.env, TMPDIR: scratch },
+    })
+    assert.ok(stdout.includes("WINK_WGSL_CACHE_UNIT_OK"), `Unexpected unit output: ${stdout}`)
+  })
+}
+
 function testTintNestedPinCacheInvalidation(): void {
   withTempDir("wink-tint-cache-", (cacheDir) => {
     const baseUpstreams: TintUpstreamPins = {
@@ -791,6 +826,11 @@ describe("Wink backend C unit suite (P1 #1, #2, #4 + bounds & direct surface)", 
   test("compiles and passes wink_waffle.c with ASan/UBSan", () => runBackendCUnitSuite(false))
   test("compiles and passes threaded wink_waffle.c with ASan/UBSan", () =>
     runBackendCUnitSuite(true))
+})
+
+describe("Wink persistent WGSL cache file", () => {
+  test("loads, writes only after new misses, and replaces atomically (ASan/UBSan)", () =>
+    runWgslCacheCUnitSuite())
 })
 
 describe("Wink full-pin atomic source cache (P1 #3)", () => {

@@ -561,6 +561,74 @@ static void build_clamped_limits(WGPUAdapter adapter, WGPULimits *out_limits) {
         clamp_limit_down_u32(have.minStorageBufferOffsetAlignment, WINK_WAFFLE_LIMIT_MIN_SSBO_ALIGN);
 }
 
+/* Every WGPULimits field, so the WGSL cache file is keyed by all of them. */
+#define WINK_WAFFLE_LIMIT_FIELDS(X) \
+    X(maxTextureDimension1D) \
+    X(maxTextureDimension2D) \
+    X(maxTextureDimension3D) \
+    X(maxTextureArrayLayers) \
+    X(maxBindGroups) \
+    X(maxBindGroupsPlusVertexBuffers) \
+    X(maxBindingsPerBindGroup) \
+    X(maxDynamicUniformBuffersPerPipelineLayout) \
+    X(maxDynamicStorageBuffersPerPipelineLayout) \
+    X(maxSampledTexturesPerShaderStage) \
+    X(maxSamplersPerShaderStage) \
+    X(maxStorageBuffersPerShaderStage) \
+    X(maxStorageTexturesPerShaderStage) \
+    X(maxUniformBuffersPerShaderStage) \
+    X(maxUniformBufferBindingSize) \
+    X(maxStorageBufferBindingSize) \
+    X(minUniformBufferOffsetAlignment) \
+    X(minStorageBufferOffsetAlignment) \
+    X(maxVertexBuffers) \
+    X(maxBufferSize) \
+    X(maxVertexAttributes) \
+    X(maxVertexBufferArrayStride) \
+    X(maxInterStageShaderVariables) \
+    X(maxColorAttachments) \
+    X(maxColorAttachmentBytesPerSample) \
+    X(maxComputeWorkgroupStorageSize) \
+    X(maxComputeInvocationsPerWorkgroup) \
+    X(maxComputeWorkgroupSizeX) \
+    X(maxComputeWorkgroupSizeY) \
+    X(maxComputeWorkgroupSizeZ) \
+    X(maxComputeWorkgroupsPerDimension) \
+    X(maxImmediateSize)
+
+static const uint64_t k_fnv1a_offset = 0xcbf29ce484222325ull;
+static const uint64_t k_fnv1a_prime = 0x100000001b3ull;
+enum { WINK_WAFFLE_BITS_PER_BYTE = 8u, WINK_WAFFLE_BYTE_MASK = 0xffu };
+
+static uint64_t fnv1a_u64(uint64_t hash, uint64_t value) {
+    for (unsigned i = 0u; i < sizeof(value); ++i) {
+        hash ^= (value >> (i * WINK_WAFFLE_BITS_PER_BYTE)) & WINK_WAFFLE_BYTE_MASK;
+        hash *= k_fnv1a_prime;
+    }
+    return hash;
+}
+
+/* The device's limits and features: what Wink's translated shaders target. */
+static bool device_caps_hash(
+    WGPUDevice device,
+    const WGPUFeatureName *features,
+    size_t feature_count,
+    uint64_t *out_hash
+) {
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (wgpuDeviceGetLimits(device, &limits) != WGPUStatus_Success) return false;
+    uint64_t hash = k_fnv1a_offset;
+#define WINK_WAFFLE_HASH_LIMIT(field) hash = fnv1a_u64(hash, (uint64_t)limits.field);
+    WINK_WAFFLE_LIMIT_FIELDS(WINK_WAFFLE_HASH_LIMIT)
+#undef WINK_WAFFLE_HASH_LIMIT
+    hash = fnv1a_u64(hash, (uint64_t)feature_count);
+    for (size_t i = 0u; i < feature_count; ++i) {
+        hash = fnv1a_u64(hash, (uint64_t)features[i]);
+    }
+    *out_hash = hash;
+    return true;
+}
+
 static WGPUAdapter request_adapter_blocking(WGPUInstance inst) {
     AdapterWait *wait = (AdapterWait *)calloc(1u, sizeof(*wait));
     if (wait == NULL) return NULL;
@@ -685,6 +753,10 @@ void *wink_waffle_acquire_device(void) {
         return NULL;
     }
     replace_stored_adapter(adapter);
+    uint64_t caps_hash = 0u;
+    if (device_caps_hash(device, required_features, feature_count, &caps_hash)) {
+        wink_waffle_wgsl_cache_open(caps_hash);
+    }
     return device;
 }
 
