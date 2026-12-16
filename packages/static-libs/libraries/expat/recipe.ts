@@ -1,4 +1,5 @@
 import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
+import { LARGE_TEST_MEMORY } from "../../scripts/test-memory.ts"
 
 /** The C and C++ builds of the upstream unit-test runner, as upstream registers them with CTest. */
 export const EXPAT_TESTS = ["runtests", "runtests_cxx"]
@@ -25,6 +26,8 @@ export default {
     "lib/cmake/expat-2.7.5/expat-config.cmake",
     "lib/pkgconfig/expat.pc",
   ],
+  /** test_buffer_can_grow_to_max asks XML_GetBuffer for a 1 GiB buffer. */
+  testMemory: LARGE_TEST_MEMORY,
   testPrograms: Object.fromEntries(
     EXPAT_TESTS.map((name) => [name, { target: name, output: `tests/${name}.wasm` }]),
   ),
