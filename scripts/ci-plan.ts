@@ -70,7 +70,8 @@ const SHARED_ROOT_FILES = new Set([
   "waffle-sdk.lock.json",
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
-const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
+/* Inputs of the GPU stack job besides Wink: the WebGPU SDK and libepoxy over Wink. */
+const GPU_STACK_PREFIXES = ["packages/webgpu-sdk/", "packages/epoxy-wink/"] as const
 const WINK_PREFIX = "packages/wink/"
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
@@ -260,7 +261,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
         onboardedGuestCrates,
       )
     }
-    if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
+    if (GPU_STACK_PREFIXES.some((prefix) => filePath.startsWith(prefix))) {
       matchedWebGpuSdk = true
       continue
     }
@@ -301,7 +302,8 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       families: selectedFamilies,
       guests: needsGuests,
       tools: true,
-      webGpuSdk: matchedWebGpuSdk,
+      /* The GPU stack job builds Wink and tests libepoxy over it, so a Wink change runs it. */
+      webGpuSdk: matchedWebGpuSdk || matchedWink,
       /* wink_waffle.c compiles against the WebGPU SDK headers. */
       wink: matchedWink || matchedWebGpuSdk,
       reason: scopedReason(selectedFamilies, matchedWebGpuSdk, matchedWink),
