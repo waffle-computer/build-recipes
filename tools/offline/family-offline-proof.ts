@@ -23,7 +23,7 @@ import {
   type CorrespondingSourceReceipt,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
-import { requiredSourceInputsForFamily } from "../program-staged-cache-key.ts"
+import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
 import { verifyPythonProducerReceipt } from "../python-descriptor.ts"
 import { FAMILY, PYTHON_CONTRACT } from "../release-schema.ts"
 import {

@@ -31,6 +31,7 @@ import {
   deriveUpstreamsFromSourceLock,
   FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
+  licenseFileSourcePath,
   QUALIFICATION_MODE,
   readFamilyInventory,
   requiredGatesForFamily,
@@ -47,7 +48,7 @@ import { buildCorrespondingSourceArchive } from "../tools/program-source-archive
 import {
   computeFamilyInputDigest,
   requiredSourceInputsForFamily,
-} from "../tools/program-staged-cache-key.ts"
+} from "../tools/staged-cache/program-key.ts"
 import { PYTHON_CANONICAL_ARGV0, PYTHON_PRODUCER_SCHEMA } from "../tools/python-descriptor.ts"
 import {
   BROWSER_ENGINES,
@@ -672,9 +673,11 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
       const licenseMeta = FAMILY_LICENSE_METADATA[family]
-      const pkgRoot = join(testRepo, "packages", family)
       for (const lic of licenseMeta.packageLicenseFiles.concat(licenseMeta.extraLicenseFiles)) {
-        copyFileSync(resolve(pkgRoot, lic.sourceRelative), join(publicDir, lic.publicFilename))
+        copyFileSync(
+          licenseFileSourcePath(testRepo, family, lic),
+          join(publicDir, lic.publicFilename),
+        )
         publicList.push([lic.sourceRelative, lic.publicFilename])
       }
 

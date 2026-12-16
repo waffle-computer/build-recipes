@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { appendFileSync, realpathSync } from "node:fs"
+import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   BROWSER_ENGINES,
@@ -9,6 +10,19 @@ import {
   type CanonicalFamily,
   type GuestCrate,
 } from "../tools/release-schema.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  STATIC_LIBRARY_GROUPS,
+  STATIC_LIBS_PACKAGE_DIR,
+  isStaticLibrary,
+  readStaticLibraryLock,
+  staticLibraryClosure,
+  type StaticLibrary,
+  type StaticLibraryGroup,
+  type StaticLibraryLock,
+} from "../tools/static-libraries.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
 
 export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = CANONICAL_FAMILIES
 export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = GUEST_CRATES
@@ -35,6 +49,7 @@ export const SELECTION_REASONS = {
   docsOnly: "docs-only",
   scopedFamilies: "scoped-families",
   scopedWebGpuSdk: "scoped-webgpu-sdk",
+  scopedStaticLibs: "scoped-static-libs",
 } as const
 
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
@@ -45,10 +60,11 @@ export const CI_CONCURRENCY_BUDGET = {
   ciGuestMaxParallel: 2,
   ciToolsJobs: 1,
   ciWebGpuSdkJobs: 1,
+  ciStaticLibsMaxParallel: 1,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
   ciPeakSlots: 9,
-  ciTotalJobsFull: 25,
+  ciTotalJobsFull: 26,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 22,
 } as const
@@ -68,6 +84,9 @@ const SHARED_ROOT_FILES = new Set([
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
+const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
+const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
+const ALL_STATIC_LIBRARY_GROUPS = Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[]
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
@@ -79,6 +98,7 @@ export type CiPlanInput = {
   readonly changedFiles: readonly string[] | null
   readonly onboardedFamilies?: readonly CanonicalFamily[]
   readonly onboardedGuestCrates?: readonly GuestCrate[]
+  readonly staticLibraryLock?: StaticLibraryLock
 }
 
 export type CiPlanResult = {
@@ -86,10 +106,12 @@ export type CiPlanResult = {
   readonly rust_guests: { readonly guest: readonly GuestCrate[] }
   readonly tools: { readonly suite: readonly ["tools"] | readonly [] }
   readonly browser: { readonly engine: readonly BrowserEngine[] }
+  readonly static_libs: { readonly group: readonly StaticLibraryGroup[] }
   readonly has_families: boolean
   readonly has_rust_guests: boolean
   readonly has_tools: boolean
   readonly has_webgpu_sdk: boolean
+  readonly has_static_libs: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
   readonly missing_pair_peer: MissingPairPeer
@@ -127,6 +149,48 @@ function familyFromPath(filePath: string): CanonicalFamily | null {
   return CANONICAL_FAMILY_SET.has(dir) ? (dir as CanonicalFamily) : null
 }
 
+/** Every library whose dependency closure contains one of the changed libraries. */
+function affectedStaticLibraries(
+  lock: StaticLibraryLock,
+  changed: ReadonlySet<StaticLibrary>,
+): ReadonlySet<StaticLibrary> {
+  const libraries = Object.keys(lock) as StaticLibrary[]
+  return new Set(
+    libraries.filter((library) =>
+      staticLibraryClosure(lock, [library]).some((dependency) => changed.has(dependency)),
+    ),
+  )
+}
+
+/** A changed library under packages/static-libs/libraries/, or null for a shared package path. */
+function staticLibraryFromPath(filePath: string): StaticLibrary | null {
+  if (!filePath.startsWith(STATIC_LIBS_LIBRARY_PREFIX)) return null
+  const name = filePath.slice(STATIC_LIBS_LIBRARY_PREFIX.length).split("/")[0] ?? ""
+  return isStaticLibrary(name) ? name : null
+}
+
+type StaticLibsSelection = {
+  readonly groups: readonly StaticLibraryGroup[]
+  readonly families: ReadonlySet<CanonicalFamily>
+}
+
+/** Groups that build an affected library and families that link one; null libraries means all. */
+function selectStaticLibs(
+  lock: StaticLibraryLock,
+  changed: ReadonlySet<StaticLibrary> | null,
+): StaticLibsSelection {
+  const affected = changed === null ? null : affectedStaticLibraries(lock, changed)
+  const touches = (libraries: readonly StaticLibrary[]) =>
+    affected === null || libraries.some((library) => affected.has(library))
+  const consumers = (Object.keys(FAMILY_STATIC_LIBRARIES) as CanonicalFamily[]).filter((family) =>
+    touches(staticLibraryClosure(lock, FAMILY_STATIC_LIBRARIES[family] ?? [])),
+  )
+  return {
+    groups: ALL_STATIC_LIBRARY_GROUPS.filter((group) => touches(STATIC_LIBRARY_GROUPS[group])),
+    families: new Set(consumers),
+  }
+}
+
 function filterCanonicalFamilies(
   requested: ReadonlySet<CanonicalFamily>,
   onboarded: readonly CanonicalFamily[],
@@ -159,27 +223,49 @@ function computePairSelection(
   return { hasPair: false, missingPeer: PAIR_PEERS.none }
 }
 
+type PlanSelection = {
+  readonly families: readonly CanonicalFamily[]
+  readonly guests: boolean
+  readonly tools: boolean
+  readonly webGpuSdk: boolean
+  readonly staticLibGroups: readonly StaticLibraryGroup[]
+}
+
+type Onboarded = {
+  readonly families: readonly CanonicalFamily[]
+  readonly guestCrates: readonly GuestCrate[]
+}
+
+function fullSelection(onboarded: Onboarded): PlanSelection {
+  return {
+    families: filterCanonicalFamilies(new Set(CANONICAL_FAMILIES), onboarded.families),
+    guests: true,
+    tools: true,
+    webGpuSdk: true,
+    staticLibGroups: ALL_STATIC_LIBRARY_GROUPS,
+  }
+}
+
 function buildPlan(
-  selectedFamilies: readonly CanonicalFamily[],
-  includeGuests: boolean,
-  includeTools: boolean,
-  includeWebGpuSdk: boolean,
-  onboardedFamilies: readonly CanonicalFamily[],
-  onboardedGuestCrates: readonly GuestCrate[],
+  selection: PlanSelection,
+  onboarded: Onboarded,
   reason: SelectionReason,
 ): CiPlanResult {
-  const guests = filterGuestCrates(includeGuests, onboardedGuestCrates)
+  const selectedFamilies = selection.families
+  const guests = filterGuestCrates(selection.guests, onboarded.guestCrates)
   const browsers = selectedFamilies.length > 0 ? [...BROWSER_ENGINES] : []
-  const pair = computePairSelection(selectedFamilies, onboardedFamilies)
+  const pair = computePairSelection(selectedFamilies, onboarded.families)
   return {
     families: { family: selectedFamilies },
     rust_guests: { guest: guests },
-    tools: { suite: includeTools ? ["tools"] : [] },
+    tools: { suite: selection.tools ? ["tools"] : [] },
     browser: { engine: browsers },
+    static_libs: { group: selection.staticLibGroups },
     has_families: selectedFamilies.length > 0,
     has_rust_guests: guests.length > 0,
-    has_tools: includeTools,
-    has_webgpu_sdk: includeWebGpuSdk,
+    has_tools: selection.tools,
+    has_webgpu_sdk: selection.webGpuSdk,
+    has_static_libs: selection.staticLibGroups.length > 0,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
     missing_pair_peer: pair.missingPeer,
@@ -187,100 +273,122 @@ function buildPlan(
   }
 }
 
+type ScopedChanges = {
+  readonly families: Set<CanonicalFamily>
+  /** Changed libraries; null when a shared packages/static-libs input changed. */
+  staticLibraries: Set<StaticLibrary> | null
+  staticLibsTouched: boolean
+  webGpuSdk: boolean
+}
+
+const SCOPED_PATH = {
+  matched: "matched",
+  docs: "docs",
+  shared: "shared",
+  unknown: "unknown",
+} as const
+
+type ScopedPathResult = (typeof SCOPED_PATH)[keyof typeof SCOPED_PATH]
+
+function classifyStaticLibsPath(filePath: string, changes: ScopedChanges): void {
+  changes.staticLibsTouched = true
+  const library = staticLibraryFromPath(filePath)
+  if (library === null) {
+    changes.staticLibraries = null
+    return
+  }
+  changes.staticLibraries?.add(library)
+}
+
+function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResult {
+  if (isDocsOnlyPath(filePath)) return SCOPED_PATH.docs
+  if (isSharedInputPath(filePath)) return SCOPED_PATH.shared
+  if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
+    changes.webGpuSdk = true
+    return SCOPED_PATH.matched
+  }
+  if (filePath.startsWith(STATIC_LIBS_PREFIX)) {
+    classifyStaticLibsPath(filePath, changes)
+    return SCOPED_PATH.matched
+  }
+  const family = familyFromPath(filePath)
+  if (family === null) return SCOPED_PATH.unknown
+  changes.families.add(family)
+  return SCOPED_PATH.matched
+}
+
+function scopedReason(
+  families: readonly CanonicalFamily[],
+  changes: ScopedChanges,
+): SelectionReason {
+  if (changes.families.size === 0 && changes.staticLibsTouched) {
+    return SELECTION_REASONS.scopedStaticLibs
+  }
+  if (families.length === 0 && changes.webGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
+  return SELECTION_REASONS.scopedFamilies
+}
+
 export function planCiMatrix(input: CiPlanInput): CiPlanResult {
-  const onboardedFamilies = input.onboardedFamilies ?? ONBOARDED_FAMILIES
-  const onboardedGuestCrates = input.onboardedGuestCrates ?? ONBOARDED_GUEST_CRATES
-  const allFamilies = new Set<CanonicalFamily>(CANONICAL_FAMILIES)
+  const onboarded: Onboarded = {
+    families: input.onboardedFamilies ?? ONBOARDED_FAMILIES,
+    guestCrates: input.onboardedGuestCrates ?? ONBOARDED_GUEST_CRATES,
+  }
 
   if (input.eventName !== CI_EVENTS.pullRequest) {
-    return buildPlan(
-      filterCanonicalFamilies(allFamilies, onboardedFamilies),
-      true,
-      true,
-      true,
-      onboardedFamilies,
-      onboardedGuestCrates,
-      SELECTION_REASONS.fullEvent,
-    )
+    return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.fullEvent)
   }
-
   if (input.changedFiles === null || input.changedFiles.length === 0) {
-    return buildPlan(
-      filterCanonicalFamilies(allFamilies, onboardedFamilies),
-      true,
-      true,
-      true,
-      onboardedFamilies,
-      onboardedGuestCrates,
-      SELECTION_REASONS.incompleteDiff,
-    )
+    return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.incompleteDiff)
   }
 
-  const matchedFamilies = new Set<CanonicalFamily>()
-  let matchedWebGpuSdk = false
+  const changes: ScopedChanges = {
+    families: new Set(),
+    staticLibraries: new Set(),
+    staticLibsTouched: false,
+    webGpuSdk: false,
+  }
   let allDocsOnly = true
-
   for (const rawPath of input.changedFiles) {
-    const filePath = normalizePath(rawPath)
-    if (isDocsOnlyPath(filePath)) continue
+    const result = classifyPath(normalizePath(rawPath), changes)
+    if (result === SCOPED_PATH.docs) continue
     allDocsOnly = false
-    if (isSharedInputPath(filePath)) {
-      return buildPlan(
-        filterCanonicalFamilies(allFamilies, onboardedFamilies),
-        true,
-        true,
-        true,
-        onboardedFamilies,
-        onboardedGuestCrates,
-        SELECTION_REASONS.sharedInput,
-      )
+    if (result === SCOPED_PATH.shared) {
+      return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.sharedInput)
     }
-    if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
-      matchedWebGpuSdk = true
-      continue
+    if (result === SCOPED_PATH.unknown) {
+      return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.unknownPath)
     }
-    const family = familyFromPath(filePath)
-    if (family === null) {
-      return buildPlan(
-        filterCanonicalFamilies(allFamilies, onboardedFamilies),
-        true,
-        true,
-        true,
-        onboardedFamilies,
-        onboardedGuestCrates,
-        SELECTION_REASONS.unknownPath,
-      )
-    }
-    matchedFamilies.add(family)
   }
 
   if (allDocsOnly) {
-    return buildPlan(
-      [],
-      false,
-      true,
-      false,
-      onboardedFamilies,
-      onboardedGuestCrates,
-      SELECTION_REASONS.docsOnly,
-    )
+    const docsOnly = {
+      families: [],
+      guests: false,
+      tools: true,
+      webGpuSdk: false,
+      staticLibGroups: [],
+    }
+    return buildPlan(docsOnly, onboarded, SELECTION_REASONS.docsOnly)
   }
 
-  const selectedFamilies = filterCanonicalFamilies(matchedFamilies, onboardedFamilies)
-  const needsGuests = selectedFamilies.some((family) => PAIR_FAMILIES.has(family))
-  const reason =
-    selectedFamilies.length === 0 && matchedWebGpuSdk
-      ? SELECTION_REASONS.scopedWebGpuSdk
-      : SELECTION_REASONS.scopedFamilies
-  return buildPlan(
-    selectedFamilies,
-    needsGuests,
-    true,
-    matchedWebGpuSdk,
-    onboardedFamilies,
-    onboardedGuestCrates,
-    reason,
+  const staticLibs = changes.staticLibsTouched
+    ? selectStaticLibs(
+        input.staticLibraryLock ?? readStaticLibraryLock(REPO_ROOT),
+        changes.staticLibraries,
+      )
+    : { groups: [], families: new Set<CanonicalFamily>() }
+  const families = filterCanonicalFamilies(
+    changes.families.union(staticLibs.families),
+    onboarded.families,
   )
+  const selection: PlanSelection = {
+    families,
+    guests: families.some((family) => PAIR_FAMILIES.has(family)),
+    tools: true,
+    webGpuSdk: changes.webGpuSdk,
+    staticLibGroups: staticLibs.groups,
+  }
+  return buildPlan(selection, onboarded, scopedReason(families, changes))
 }
 
 function readDualPathEntry(
@@ -349,10 +457,12 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `rust_guests=${JSON.stringify(plan.rust_guests)}`,
     `tools=${JSON.stringify(plan.tools)}`,
     `browser=${JSON.stringify(plan.browser)}`,
+    `static_libs=${JSON.stringify(plan.static_libs)}`,
     `has_families=${String(plan.has_families)}`,
     `has_rust_guests=${String(plan.has_rust_guests)}`,
     `has_tools=${String(plan.has_tools)}`,
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
+    `has_static_libs=${String(plan.has_static_libs)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,
     `missing_pair_peer=${plan.missing_pair_peer}`,

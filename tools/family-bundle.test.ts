@@ -34,7 +34,7 @@ import {
   type OnboardedFamily,
 } from "./family-spec.ts"
 import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
-import { computeFamilyInputDigest } from "./program-staged-cache-key.ts"
+import { computeFamilyInputDigest } from "./staged-cache/program-key.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { wasiLibcNotices } from "./program-notices.ts"

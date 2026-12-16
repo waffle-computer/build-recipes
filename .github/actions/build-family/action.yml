@@ -177,7 +177,7 @@ runs:
         if [[ "$FAMILY" == "coreutils" ]]; then
           key="$(bun packages/coreutils/scripts/staged-cache-key.ts)"
         else
-          key="$(bun tools/program-staged-cache-key.ts "$FAMILY")"
+          key="$(bun tools/staged-cache/program-key.ts "$FAMILY")"
         fi
         echo "key=$key" >> "$GITHUB_OUTPUT"
 

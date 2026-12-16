@@ -1,0 +1,198 @@
+import assert from "node:assert/strict"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { basename, join, resolve } from "node:path"
+import { describe, test } from "bun:test"
+import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import { requiredSourceInputsForFamily } from "../../../tools/staged-cache/program-key.ts"
+import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+  STATIC_LIBRARY_GROUPS,
+  STATIC_LIBS_DRIVER_FILES,
+  STATIC_LIBS_DRIVER_TREES,
+  STATIC_LIBS_LOCK_PATH,
+  staticLibraryClosure,
+  staticLibraryDirectory,
+  trackedLicensePath,
+  type StaticLibrary,
+} from "../../../tools/static-libraries.ts"
+import { loadRecipe } from "../scripts/static-libs.ts"
+import { repoRoot } from "../scripts/sources.ts"
+import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
+
+const lock = readStaticLibraryLock(repoRoot)
+const libraries = Object.values(STATIC_LIBRARY)
+const KEY_TEST_TIMEOUT_MS = 120_000
+
+describe("static-libs lock", () => {
+  test("every library has a recipe, a runtime test and verified license copies", async () => {
+    for (const library of libraries) {
+      const directory = resolve(repoRoot, staticLibraryDirectory(library))
+      assert.ok(existsSync(join(directory, "recipe.ts")), `${library} recipe`)
+      assert.ok(existsSync(join(directory, "test.ts")), `${library} runtime test`)
+      const recipe = await loadRecipe(library)
+      assert.ok(recipe.libraryTargets.length > 0, `${library} library targets`)
+      assert.ok(
+        recipe.outputs.some((output) => output.startsWith("lib/")),
+        `${library} archive`,
+      )
+      assert.ok(
+        recipe.outputs.some((output) => output.startsWith("include/")),
+        `${library} header`,
+      )
+      const pin = lock[library]
+      assert.ok(pin.licenses.length > 0, `${library} licenses`)
+      const tracked = pin.licenses.map((license) => basename(trackedLicensePath(library, license)))
+      assert.deepEqual(readdirSync(join(directory, "licenses")).toSorted(), tracked.toSorted())
+      for (const license of pin.licenses) {
+        const bytes = readFileSync(resolve(repoRoot, trackedLicensePath(library, license)))
+        assert.equal(sha256Hex(bytes), license.sha256, `${library} ${license.path}`)
+      }
+      for (const patch of pin.patches) {
+        const bytes = readFileSync(join(directory, patch.path))
+        assert.equal(sha256Hex(bytes), patch.sha256, `${library} ${patch.path}`)
+      }
+    }
+  })
+
+  test("declared SPDX identifiers are permissive and record any selected branch", () => {
+    for (const library of libraries) {
+      const pin = lock[library]
+      const evaluated = evaluateSpdxExpression(
+        pin.selectedFrom ?? pin.spdx,
+        LICENSE_POLICY.PERMISSIVE,
+        library,
+      )
+      assert.equal(evaluated.effectiveSpdx, pin.spdx, library)
+    }
+  })
+
+  test("dependencies are pinned for every target of their dependents", () => {
+    for (const library of libraries) {
+      for (const dependency of lock[library].dependencies) {
+        for (const target of lock[library].targets) {
+          assert.ok(lock[dependency].targets.includes(target), `${dependency} for ${library}`)
+        }
+      }
+    }
+  })
+
+  test("groups partition the libraries and close over their dependencies", () => {
+    const grouped = Object.values(STATIC_LIBRARY_GROUPS).flat()
+    assert.deepEqual(grouped.toSorted(), libraries.toSorted())
+    for (const members of Object.values(STATIC_LIBRARY_GROUPS)) {
+      assert.deepEqual(staticLibraryClosure(lock, members).toSorted(), members.toSorted())
+    }
+  })
+
+  test("family library lists are complete dependency closures", () => {
+    for (const [family, roots] of Object.entries(FAMILY_STATIC_LIBRARIES)) {
+      assert.deepEqual(staticLibraryClosure(lock, roots ?? []), roots, family)
+    }
+  })
+
+  test("linking families carry the lock, driver and library recipes as source inputs", () => {
+    const inputs = requiredSourceInputsForFamily(FAMILY.GIT_WASI)
+    assert.ok(inputs.requiredFiles.includes(STATIC_LIBS_LOCK_PATH))
+    for (const file of STATIC_LIBS_DRIVER_FILES)
+      assert.ok(inputs.requiredFiles.includes(file), file)
+    for (const tree of STATIC_LIBS_DRIVER_TREES)
+      assert.ok(inputs.requiredTrees.includes(tree), tree)
+    assert.ok(inputs.requiredTrees.includes(staticLibraryDirectory(STATIC_LIBRARY.ZLIB)))
+    assert.ok(!inputs.requiredTrees.includes(staticLibraryDirectory(STATIC_LIBRARY.ZSTD)))
+  })
+})
+
+/** A disk-only copy of the key inputs, with no Git metadata, like a hydrated source archive. */
+function keyFixture(): string {
+  const root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "static-libs-keys-"))
+  for (const path of [
+    "waffle-sdk.lock.json",
+    STATIC_LIBS_LOCK_PATH,
+    "packages/static-libs/libraries",
+  ].concat(STATIC_LIBS_DRIVER_FILES, STATIC_LIBS_DRIVER_TREES)) {
+    cpSync(resolve(repoRoot, path), join(root, path), { recursive: true })
+  }
+  return root
+}
+
+describe("static-library cache keys", () => {
+  test(
+    "a recipe change rekeys the library and its dependents only",
+    () => {
+      const root = keyFixture()
+      try {
+        const options = { root, storeRoot: join(root, "store") }
+        const roots: readonly StaticLibrary[] = [STATIC_LIBRARY.MINIZIP_NG, STATIC_LIBRARY.ZSTD]
+        const before = staticLibraryCacheKeys(roots, WASI_THREADS_TARGET, options)
+        assert.deepEqual(Array.from(before.keys()), [
+          STATIC_LIBRARY.ZLIB,
+          STATIC_LIBRARY.MINIZIP_NG,
+          STATIC_LIBRARY.ZSTD,
+        ])
+        assert.deepEqual(staticLibraryCacheKeys(roots, WASI_THREADS_TARGET, options), before)
+        const recipe = join(root, staticLibraryDirectory(STATIC_LIBRARY.ZLIB), "recipe.ts")
+        writeFileSync(recipe, `${readFileSync(recipe, "utf8")}// changed\n`)
+        const after = staticLibraryCacheKeys(roots, WASI_THREADS_TARGET, options)
+        assert.notEqual(after.get(STATIC_LIBRARY.ZLIB), before.get(STATIC_LIBRARY.ZLIB))
+        assert.notEqual(after.get(STATIC_LIBRARY.MINIZIP_NG), before.get(STATIC_LIBRARY.MINIZIP_NG))
+        assert.equal(after.get(STATIC_LIBRARY.ZSTD), before.get(STATIC_LIBRARY.ZSTD))
+        const moved = staticLibraryCacheKeys(roots, WASI_THREADS_TARGET, {
+          root,
+          storeRoot: join(root, "elsewhere"),
+        })
+        assert.notEqual(moved.get(STATIC_LIBRARY.ZSTD), after.get(STATIC_LIBRARY.ZSTD))
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    },
+    KEY_TEST_TIMEOUT_MS,
+  )
+
+  test("a library cannot be keyed for a target it is not pinned for", () => {
+    assert.throws(
+      () =>
+        staticLibraryCacheKeys([STATIC_LIBRARY.ZSTD], "native", {
+          root: repoRoot,
+          storeRoot: "/x",
+        }),
+      /zstd is not pinned for native/,
+    )
+  })
+})
+
+describe("static-library store", () => {
+  test("verification rejects a wrong key and any content drift", () => {
+    const entry = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "static-libs-store-"))
+    try {
+      mkdirSync(join(entry, "prefix/lib"), { recursive: true })
+      writeFileSync(join(entry, "prefix/lib/libz.a"), "archive")
+      const identity = { library: STATIC_LIBRARY.ZLIB, target: WASI_THREADS_TARGET, key: "k" }
+      writeStoreReceipt(entry, identity)
+      assert.equal(verifyStoreEntry(entry, "k").files.length, 1)
+      assert.throws(() => verifyStoreEntry(entry, "other"), /different inputs/)
+      writeFileSync(join(entry, "prefix/lib/libz.a"), "tampered")
+      assert.throws(() => verifyStoreEntry(entry, "k"), /differs from its receipt/)
+      writeFileSync(join(entry, "prefix/lib/libz.a"), "archive")
+      writeFileSync(join(entry, "prefix/lib/extra.a"), "extra")
+      assert.throws(() => verifyStoreEntry(entry, "k"), /differs from its receipt/)
+      assert.ok(existsSync(join(entry, STORE_RECEIPT)))
+    } finally {
+      rmSync(entry, { recursive: true, force: true })
+    }
+  })
+})

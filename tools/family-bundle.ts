@@ -13,7 +13,7 @@ import {
   type PackageInventoryProgram,
   type QualificationMode,
 } from "./family-spec.ts"
-import { computeFamilyInputDigest } from "./program-staged-cache-key.ts"
+import { computeFamilyInputDigest } from "./staged-cache/program-key.ts"
 import {
   assertLowerHex40,
   assertLowerHex64,

@@ -17,17 +17,17 @@ import {
   verifyWasiGuest,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { findLinkedRoute, guestVerification, verifyProgramImports } from "./linked-artifacts.ts"
-import { admitProgramArtifacts } from "./program-admission.ts"
-import { readProgramLocaleProof } from "./program-locales/prepare.ts"
+import { findLinkedRoute, guestVerification, verifyProgramImports } from "../linked-artifacts.ts"
+import { admitProgramArtifacts } from "../program-admission.ts"
+import { readProgramLocaleProof } from "../program-locales/prepare.ts"
 import {
   BASH_PROGRAM_ID,
   DASH_PROGRAM_ID,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
-} from "./release-schema.ts"
-import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
+} from "../release-schema.ts"
+import { assertNoSymlinkPath } from "../runtime-bootstrap.ts"
 import {
   assertExactRegularFiles,
   assertRealDirectory,
@@ -38,7 +38,7 @@ import {
   sha256,
   stagedProgramFamilies,
   type StagedProgramFamily,
-} from "./staged-cache-snapshot.ts"
+} from "./snapshot.ts"
 
 export const STAGED_CACHE_COMMANDS = {
   VERIFY: "verify",
@@ -87,7 +87,7 @@ export interface ProgramSnapshotOptions {
   readonly removeDir?: (target: string) => void
 }
 
-const workspaceRoot = resolve(import.meta.dirname, "..")
+const workspaceRoot = resolve(import.meta.dirname, "../..")
 
 export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySnapshotSpec>> = {
   awk: {
@@ -831,7 +831,7 @@ if (isEntrypoint) {
   const [command, family, snapshotDir] = process.argv.slice(2)
   assert.ok(
     command && family && snapshotDir && isStagedProgramFamily(family),
-    `Usage: bun tools/program-staged-cache.ts <${Object.values(STAGED_CACHE_COMMANDS).join("|")}> <${stagedProgramFamilies.join("|")}> <snapshot-dir>`,
+    `Usage: bun tools/staged-cache/program-cache.ts <${Object.values(STAGED_CACHE_COMMANDS).join("|")}> <${stagedProgramFamilies.join("|")}> <snapshot-dir>`,
   )
   if (command === STAGED_CACHE_COMMANDS.VERIFY) {
     const admitted = verifyProgramSnapshot(family, snapshotDir)

@@ -41,12 +41,13 @@ import {
   deriveUpstreamsFromSourceLock,
   FAMILY_EXTRA_EVIDENCE_FILES,
   FAMILY_LICENSE_METADATA,
+  licenseFileSourcePath,
   ONBOARDED_FAMILIES_LIST,
   QUALIFICATION_MODE,
   readFamilyInventory,
   type OnboardedFamily,
 } from "../tools/family-spec.ts"
-import { computeFamilyInputDigest } from "../tools/program-staged-cache-key.ts"
+import { computeFamilyInputDigest } from "../tools/staged-cache/program-key.ts"
 import { verifyLinkedInventoryArtifacts } from "../tools/linked-artifacts.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import {
@@ -55,8 +56,11 @@ import {
   type AdmittedLogicalArtifact,
   type CargoGraphInput,
 } from "../tools/program-license-closure.ts"
-import { populateProgramSnapshot, restoreProgramSnapshot } from "../tools/program-staged-cache.ts"
-import type { StagedProgramFamily } from "../tools/staged-cache-snapshot.ts"
+import {
+  populateProgramSnapshot,
+  restoreProgramSnapshot,
+} from "../tools/staged-cache/program-cache.ts"
+import type { StagedProgramFamily } from "../tools/staged-cache/snapshot.ts"
 import {
   expectedMediaTypeForFilename,
   FAMILY,
@@ -294,7 +298,11 @@ function copyPublicAndBuildSpdx(
   }
 
   for (const lic of licenseMeta.packageLicenseFiles.concat(licenseMeta.extraLicenseFiles)) {
-    recordPublic(resolve(packageRoot, lic.sourceRelative), lic.sourceRelative, lic.publicFilename)
+    recordPublic(
+      licenseFileSourcePath(REPO_ROOT, family, lic),
+      lic.sourceRelative,
+      lic.publicFilename,
+    )
   }
 
   const spdx = collectFamilySpdxClosure({

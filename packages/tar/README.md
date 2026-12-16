@@ -1,6 +1,6 @@
 # Waffle tar
 
-Builds upstream `libarchive` 3.8.11 (`bsdtar`) and `zlib` 1.4 as a raw `wasm32-wasip1` program bundle for Waffle runtimes.
+Builds upstream `libarchive` 3.8.11 (`bsdtar`), linked with the shared static `zlib` 1.4 from [`packages/static-libs`](../static-libs/README.md), as a raw `wasm32-wasip1` program bundle for Waffle runtimes.
 
 ```sh
 bun scripts/build-family.ts tar

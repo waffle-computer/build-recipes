@@ -3,6 +3,12 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../python-descriptor.ts"
 import { FAMILY } from "../release-schema.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  STATIC_LIBS_ARCHIVE_SOURCE,
+  readStaticLibraryLock,
+  type StaticLibrary,
+} from "../static-libraries.ts"
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.BASH,
@@ -42,7 +48,34 @@ function assertPositiveArchiveBytes(value: unknown, label: string): number {
   return value
 }
 
+/** Pinned archives of the given static libraries, labelled `static-libs/<library>`. */
+export function pinnedStaticLibraryArchives(
+  repoRoot: string,
+  libraries: readonly StaticLibrary[],
+): readonly PinnedUpstreamArchive[] {
+  const lock = readStaticLibraryLock(repoRoot)
+  return libraries.map((library) => {
+    const pin = lock[library]
+    const label = `${STATIC_LIBS_ARCHIVE_SOURCE}/${library}`
+    return {
+      label,
+      url: pin.archive,
+      sha256: pin.archiveSha256,
+      bytes: assertPositiveArchiveBytes(pin.archiveBytes, label),
+    }
+  })
+}
+
 export function pinnedUpstreamArchivesForFamily(
+  family: UpstreamArchiveFamily,
+  repoRoot: string,
+): readonly PinnedUpstreamArchive[] {
+  return familyOwnArchives(family, repoRoot).concat(
+    pinnedStaticLibraryArchives(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? []),
+  )
+}
+
+function familyOwnArchives(
   family: UpstreamArchiveFamily,
   repoRoot: string,
 ): readonly PinnedUpstreamArchive[] {

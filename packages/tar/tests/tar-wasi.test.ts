@@ -17,7 +17,9 @@ import {
   runtimeWorkerUrl,
 } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
-import { sha256, zlibArchivePath } from "../scripts/build-tar.ts"
+import { sha256, workspaceRoot } from "../scripts/build-tar.ts"
+import { readStaticLibraryArchive } from "../../static-libs/scripts/sources.ts"
+import { readStaticLibraryLock, STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 const tarPackageRoot = resolve(import.meta.dirname, "..")
@@ -408,9 +410,10 @@ async function proveCreateListExtractRoundTrip(session: FamilyAcceptanceSession)
 }
 
 async function proveGenuineSourceArchives(session: FamilyAcceptanceSession) {
-  // 1. Pinned upstream zlib-1.4.tar.gz source archive
-  const zlibBytes = readFileSync(zlibArchivePath)
-  assert.equal(sha256(zlibBytes), lock.upstream.zlib.archiveSha256)
+  // 1. Pinned upstream zlib-1.4.tar.gz source archive (the shared static-libs pin)
+  const zlibPin = readStaticLibraryLock(workspaceRoot).zlib
+  const zlibBytes = await readStaticLibraryArchive(STATIC_LIBRARY.ZLIB, zlibPin)
+  assert.equal(sha256(zlibBytes), zlibPin.archiveSha256)
   await session.filesystem.writeFile("/owned-tar/zlib-1.4.tar.gz", zlibBytes)
   const zlibOut = "/owned-tar/zlib-extracted"
   await session.filesystem.mkdirp(zlibOut)
@@ -421,7 +424,7 @@ async function proveGenuineSourceArchives(session: FamilyAcceptanceSession) {
   expectExited(extractZlib, 0, "extract zlib-1.4.tar.gz")
   const license = await session.filesystem.readFile(`${zlibOut}/LICENSE`)
   assert.ok(license, "zlib LICENSE must be extracted")
-  assert.equal(sha256(license), lock.upstream.zlib.licenseSha256)
+  assert.equal(sha256(license), zlibPin.licenses[0]?.sha256)
   const files = await session.filesystem.listFiles(zlibOut)
   assert.ok(files.length > 50, `Expected full zlib source tree, found ${files.length} files`)
   await withFsHelper(session.runtime, async (fs) => {

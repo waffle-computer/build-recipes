@@ -4,9 +4,12 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 const packageRoot = resolve(import.meta.dirname, "..")
+const repoRoot = resolve(packageRoot, "../..")
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
@@ -20,10 +23,6 @@ export function generateNotices(): string {
   const libarchiveLicense = readVerifiedLicense(
     lock.upstream.libarchive.licensePath,
     lock.upstream.libarchive.licenseSha256,
-  )
-  const zlibLicense = readVerifiedLicense(
-    lock.upstream.zlib.licensePath,
-    lock.upstream.zlib.licenseSha256,
   )
   const libarchiveSections = lock.upstream.libarchive.sourceNotices.map((notice) => {
     const text = readVerifiedLicense(notice.licensePath, notice.sha256)
@@ -42,12 +41,7 @@ export function generateNotices(): string {
       `SPDX: ${lock.upstream.libarchive.spdx}\n` +
       `Selected license branches:\n${branches}\n\n` +
       `${libarchiveLicense}\n`,
-    `## ${lock.upstream.zlib.name} ${lock.upstream.zlib.version}\n\n` +
-      `Source: ${lock.upstream.zlib.archive}\n` +
-      `Archive SHA-256: ${lock.upstream.zlib.archiveSha256}\n` +
-      `SPDX: ${lock.upstream.zlib.spdx}\n\n` +
-      `${zlibLicense}\n`,
-  ].concat(libarchiveSections, [wasiLibcNotices()])
+  ].concat(staticLibraryNotices(repoRoot, FAMILY.TAR), libarchiveSections, [wasiLibcNotices()])
 
   const notices = sections.join("\n")
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })

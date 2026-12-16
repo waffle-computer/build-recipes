@@ -13,18 +13,6 @@
       "spdx": "GPL-2.0-only",
       "licensePath": "licenses/LICENSE.git",
       "licenseSha256": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e"
-    },
-    "zlib": {
-      "name": "zlib",
-      "version": "1.4",
-      "repository": "https://github.com/madler/zlib",
-      "tag": "v1.4",
-      "archive": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
-      "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
-      "archiveBytes": 1507140,
-      "spdx": "Zlib",
-      "licensePath": "licenses/LICENSE.zlib",
-      "licenseSha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
     }
   },
   "patches": [],
@@ -33,5 +21,5 @@
     "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
   },
   "spdxClosure": "GPL-2.0-only AND Zlib AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause",
-  "adaptation": "Unmodified Git 2.56.0 and static zlib 1.4 use the Waffle wasm32-wasip1-threads sysroot, waffle-process.o, waffle-continuation-fork.o and exnref SjLj."
+  "adaptation": "Unmodified Git 2.56.0 links the shared static zlib from packages/static-libs and uses the Waffle wasm32-wasip1-threads sysroot, waffle-process.o, waffle-continuation-fork.o and exnref SjLj."
 }

@@ -25,7 +25,7 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
-import { requiredSourceInputsForFamily } from "./program-staged-cache-key.ts"
+import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
 import { requiredTargetsForFamily, type CanonicalFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,

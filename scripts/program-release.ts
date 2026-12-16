@@ -57,7 +57,7 @@ import {
   verifyArchiveAgainstReceipt,
   type CorrespondingSourceReceipt,
 } from "../tools/program-source-archive.ts"
-import { requiredSourceInputsForFamily } from "../tools/program-staged-cache-key.ts"
+import { requiredSourceInputsForFamily } from "../tools/staged-cache/program-key.ts"
 import {
   BASE_FAMILIES,
   BROWSER_ENGINES,

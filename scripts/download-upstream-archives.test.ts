@@ -7,13 +7,23 @@ import { test } from "bun:test"
 import { downloadVerified as readGitArchive } from "../packages/git-wasi/scripts/build-git-wasi.ts"
 import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/build-jq.ts"
 import { readOrDownloadPythonArchive } from "../packages/python/scripts/python-source.ts"
+import { readStaticLibraryArchive } from "../packages/static-libs/scripts/sources.ts"
 import { fetchVerifiedArchive as readTarArchive } from "../packages/tar/scripts/build-tar.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../tools/runtime-bootstrap.ts"
 import {
+  STATIC_LIBRARY,
+  STATIC_LIBS_ARCHIVE_SOURCE,
+  readStaticLibraryLock,
+} from "../tools/static-libraries.ts"
+import {
   cachedUpstreamArchiveFilename,
+  parseCliArgs,
   pinnedUpstreamArchivesForFamily,
+  pinnedUpstreamArchivesForSource,
 } from "./download-upstream-archives.ts"
+
+const REPO_ROOT = resolve(import.meta.dirname, "..")
 
 const sha256Hex = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex")
 
@@ -185,6 +195,33 @@ test("git-wasi, jq, python, and tar archive readers fail locally on empty env, m
       symlinkSync(outsideTarget, pyPath)
       symlinkSync(outsideTarget, tarPath)
       await assertAllReadersReject(/symlink/i, gitArchive, tarArchive)
+    })
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test("static-libs source pins every library archive and linking families carry their closure", async () => {
+  const lock = readStaticLibraryLock(REPO_ROOT)
+  const archives = pinnedUpstreamArchivesForSource(STATIC_LIBS_ARCHIVE_SOURCE)
+  assert.deepEqual(
+    archives.map((archive) => archive.sha256),
+    Object.values(STATIC_LIBRARY).map((library) => lock[library].archiveSha256),
+  )
+  for (const family of [FAMILY.GIT_WASI, FAMILY.TAR] as const) {
+    const labels = pinnedUpstreamArchivesForFamily(family).map((archive) => archive.label)
+    assert.ok(labels.includes(`${STATIC_LIBS_ARCHIVE_SOURCE}/${STATIC_LIBRARY.ZLIB}`), family)
+  }
+  assert.equal(parseCliArgs([STATIC_LIBS_ARCHIVE_SOURCE, "--out-dir", "x"]).source, "static-libs")
+  assert.throws(() => parseCliArgs(["zlib", "--out-dir", "x"]), /static-libs/)
+
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-static-lib-archives-"))
+  try {
+    await withArchiveDirAndBlockedFetch(scratch, async () => {
+      await assert.rejects(
+        readStaticLibraryArchive(STATIC_LIBRARY.ZSTD, lock[STATIC_LIBRARY.ZSTD]),
+        /Missing pre-downloaded/,
+      )
     })
   } finally {
     rmSync(scratch, { recursive: true, force: true })

@@ -1,0 +1,34 @@
+# Waffle static-libs
+
+Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi and tar both link the zlib here.
+
+| Group       | Libraries                                                               |
+| ----------- | ----------------------------------------------------------------------- |
+| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10 |
+
+## Layout
+
+- `sources.lock.json` pins every upstream: archive URL, size and SHA-256, SPDX identifier, license files, targets, dependencies and patches.
+- `libraries/<name>/recipe.ts` is plain data: CMake options, library targets, required outputs and the upstream test programs to keep.
+- `libraries/<name>/test.ts` runs those upstream tests (or the upstream CLI round trips) on the real Waffle runtime.
+- `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive.
+- `scripts/` is the shared driver: sources, toolchain overlay, exact-input store and CLI.
+
+## Building
+
+```sh
+bun packages/static-libs/scripts/cli.ts build --group compression
+STATIC_LIBS_GROUP=compression bun test packages/static-libs/tests/static-libs-wasi.test.ts
+```
+
+Builds use the CMake toolchain from `@waffle-os/runtime`, the pinned wasi-sdk (`WASI_SDK_PATH`) and the Waffle C++ sysroot. `WAFFLE_UPSTREAM_ARCHIVE_DIR` makes source preparation offline.
+
+Each `(target, library)` build lands in `.build/store/<target>/<library>-<key>` (or `WAFFLE_STATIC_LIBS_STORE`). The key hashes the pin, the recipe directory, the driver, the measured toolchain, the store location and the keys of the library's dependencies, so a change rebuilds exactly the affected libraries. Every entry carries a receipt listing each file's size and SHA-256, and every reuse re-hashes the entry against it.
+
+Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-libs.ts` and get include and lib directories plus the wasi-libc emulation archives they must link. A family declares what it links in `FAMILY_STATIC_LIBRARIES` (`tools/static-libraries.ts`). That list drives its corresponding-source archive, its staged cache key, its offline upstream archives, its SPDX closure and its notices.
+
+## Runtime notes
+
+- zstd's dictionary builder calls `clock()`, which Waffle's wasi-libc provides only through `-lwasi-emulated-process-clocks`. Consumers of zstd link it automatically.
+- The upstream unit-test phases of zstd's `fuzzer` and `zstreamtest` need more than 1 GiB, above the runtime's 256 MiB per-program limit, so the tests run their randomized fuzz phase instead.
+- CMake's WASI platform claims shared-library support, so the driver tells it otherwise. Upstreams that add `SHARED` targets unconditionally (brotli 1.0.10) build them as static archives.

@@ -1,0 +1,378 @@
+import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { availableParallelism, tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import {
+  runtimeBuildInputs,
+  WASI_THREADS_TARGET,
+  wasiBuildConfiguration,
+  wasiSysrootCommand,
+  type WasiTarget,
+} from "@waffle-os/runtime/tooling"
+import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
+import { resolveCommandPath } from "../../../tools/staged-cache/primitives.ts"
+import {
+  NATIVE_TARGET,
+  readStaticLibraryLock,
+  type StaticLibrary,
+  type StaticLibraryLock,
+  type StaticLibraryTarget,
+} from "../../../tools/static-libraries.ts"
+import type { RecipeContext, StaticLibraryRecipe, WasiEmulation } from "./recipe.ts"
+import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
+import {
+  publishDirectory,
+  STORE_LAYOUT,
+  storeEntryPath,
+  verifyStoreEntry,
+  writeStoreReceipt,
+} from "./store.ts"
+
+/** Test programs link against Waffle's per-process admission cap, not the 32 MiB tool default. */
+const TEST_MAX_MEMORY_BYTES = 268_435_456
+const RELEASE_FLAGS = "-O2 -DNDEBUG"
+const COMMAND_TIMEOUT_SECONDS = 1800
+const SOURCE_PREFIX = "/usr/src"
+const STORE_PREFIX = "/usr/lib/waffle-static"
+/**
+ * Installed programs, manuals and documents are not link inputs: upstream CLIs are kept as test
+ * programs instead, and license texts ship from the lock.
+ */
+const NON_LINK_INSTALL_DIRS: readonly string[] = ["bin", "share/doc", "share/man"]
+
+export interface InstalledStaticLibrary {
+  readonly library: StaticLibrary
+  readonly target: StaticLibraryTarget
+  readonly key: string
+  readonly entry: string
+  readonly prefix: string
+  readonly includeDir: string
+  readonly libDir: string
+  readonly testsDir: string
+  /** wasi-libc emulation archives a program linking this library must also link. */
+  readonly wasiEmulations: readonly WasiEmulation[]
+}
+
+export interface EnsureOptions {
+  readonly storeRoot?: string
+  readonly env?: NodeJS.ProcessEnv
+}
+
+export function defaultStoreRoot(env: NodeJS.ProcessEnv = process.env): string {
+  return resolve(env.WAFFLE_STATIC_LIBS_STORE ?? resolve(staticLibsPackageRoot, ".build/store"))
+}
+
+function scratchBase(env: NodeJS.ProcessEnv): string {
+  return env.RUNNER_TEMP ?? env.TMPDIR ?? tmpdir()
+}
+
+export async function loadRecipe(library: StaticLibrary): Promise<StaticLibraryRecipe> {
+  const url = pathToFileURL(resolve(staticLibsPackageRoot, "libraries", library, "recipe.ts"))
+  const module = (await import(url.href)) as { readonly default: StaticLibraryRecipe }
+  return module.default
+}
+
+function describe(
+  library: StaticLibrary,
+  target: StaticLibraryTarget,
+  key: string,
+  entry: string,
+  wasiEmulations: readonly WasiEmulation[],
+): InstalledStaticLibrary {
+  const prefix = join(entry, STORE_LAYOUT.PREFIX)
+  return {
+    library,
+    target,
+    key,
+    entry,
+    prefix,
+    includeDir: join(prefix, "include"),
+    libDir: join(prefix, "lib"),
+    testsDir: join(entry, STORE_LAYOUT.TESTS),
+    wasiEmulations,
+  }
+}
+
+function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): void {
+  execFileSync(
+    "timeout",
+    ["--kill-after=5s", `${COMMAND_TIMEOUT_SECONDS}s`, command].concat(args),
+    { cwd, env, stdio: ["ignore", "inherit", "inherit"] },
+  )
+}
+
+interface Toolchain {
+  readonly cmakeArgs: readonly string[]
+  readonly wasm?: { readonly sysroot: string; readonly sdk: string }
+}
+
+function wasmToolchain(target: WasiTarget, env: NodeJS.ProcessEnv): Toolchain {
+  const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true, env }
+  const [command, args] = wasiSysrootCommand(recipe)
+  execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
+  const config = wasiBuildConfiguration(recipe)
+  return {
+    cmakeArgs: [
+      `-DWAFFLE_SDK_PATH=${config.sdk}`,
+      `-DWAFFLE_SYSROOT=${config.sysroot}`,
+      `-DWAFFLE_TARGET=${target}`,
+      `-DWAFFLE_MAX_MEMORY=${TEST_MAX_MEMORY_BYTES}`,
+    ],
+    wasm: { sysroot: config.sysroot, sdk: config.sdk },
+  }
+}
+
+function emulationDefine(emulation: WasiEmulation): string {
+  return `_WASI_EMULATED_${emulation.toUpperCase().replaceAll("-", "_")}`
+}
+
+/** Link flag a consumer adds for each emulation a linked static library declares. */
+export function emulationLibrary(emulation: WasiEmulation): string {
+  return `-lwasi-emulated-${emulation}`
+}
+
+function cmakeList(values: readonly string[]): string {
+  return values.map((value) => `"${value}"`).join(" ")
+}
+
+/**
+ * Per-build toolchain overlay: the shared Waffle toolchain (Wasm only), dependency prefixes as
+ * extra find roots, and path maps so archives carry no build-machine paths.
+ */
+function writeToolchainOverlay(options: {
+  readonly path: string
+  readonly target: StaticLibraryTarget
+  readonly library: StaticLibrary
+  readonly sourceDir: string
+  readonly buildDir: string
+  readonly storeRoot: string
+  readonly dependencyPrefixes: readonly string[]
+  readonly wasiEmulations: readonly WasiEmulation[]
+}): void {
+  const lines = [
+    `add_compile_options(${cmakeList([
+      `-ffile-prefix-map=${options.sourceDir}=${SOURCE_PREFIX}/${options.library}`,
+      `-ffile-prefix-map=${options.buildDir}=${SOURCE_PREFIX}/${options.library}-build`,
+      `-ffile-prefix-map=${options.storeRoot}=${STORE_PREFIX}`,
+    ])})`,
+  ]
+  if (options.target === NATIVE_TARGET) {
+    writeFileSync(options.path, `${lines.join("\n")}\n`)
+    return
+  }
+  const waffleToolchain = resolve(runtimeBuildInputs().root, "cmake/waffle-toolchain.cmake")
+  lines.unshift(`include("${waffleToolchain}")`)
+  // CMake's WASI platform claims shared-library support. The store holds static archives only, so
+  // after project() every SHARED target an upstream adds unconditionally is built static.
+  const staticOnly = join(dirname(options.path), "static-only.cmake")
+  writeFileSync(staticOnly, "set_property(GLOBAL PROPERTY TARGET_SUPPORTS_SHARED_LIBS FALSE)\n")
+  lines.push(`set(CMAKE_PROJECT_INCLUDE "${staticOnly}")`)
+  if (options.dependencyPrefixes.length > 0) {
+    lines.push(`list(APPEND CMAKE_FIND_ROOT_PATH ${cmakeList(options.dependencyPrefixes)})`)
+  }
+  for (const emulation of options.wasiEmulations) {
+    lines.push(`add_compile_definitions(${emulationDefine(emulation)})`)
+    for (const language of ["C", "CXX"]) {
+      lines.push(
+        `string(APPEND CMAKE_${language}_STANDARD_LIBRARIES " ${emulationLibrary(emulation)}")`,
+      )
+    }
+  }
+  writeFileSync(options.path, `${lines.join("\n")}\n`)
+}
+
+interface BuildRequest {
+  readonly library: StaticLibrary
+  readonly target: StaticLibraryTarget
+  readonly key: string
+  readonly entry: string
+  readonly storeRoot: string
+  readonly lock: StaticLibraryLock
+  readonly installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>
+  readonly recipe: StaticLibraryRecipe
+  readonly env: NodeJS.ProcessEnv
+}
+
+/**
+ * Emulations a program linking `library` needs: the recipe's own plus those of its dependencies,
+ * whose installed descriptions already carry their full closure.
+ */
+function linkEmulations(
+  library: StaticLibrary,
+  recipe: StaticLibraryRecipe,
+  lock: StaticLibraryLock,
+  installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>,
+): readonly WasiEmulation[] {
+  const inherited = lock[library].dependencies.flatMap(
+    (dependency) => installed.get(dependency)?.wasiEmulations ?? [],
+  )
+  return Array.from(new Set(inherited.concat(recipe.wasiEmulations ?? [])))
+}
+
+/** The build also links what only the upstream test programs need; consumers never inherit it. */
+function buildEmulations(request: BuildRequest): readonly WasiEmulation[] {
+  const link = linkEmulations(request.library, request.recipe, request.lock, request.installed)
+  return Array.from(new Set(link.concat(request.recipe.testWasiEmulations ?? [])))
+}
+
+function recipeContext(request: BuildRequest): RecipeContext {
+  return {
+    target: request.target,
+    threaded: request.target === WASI_THREADS_TARGET,
+    native: request.target === NATIVE_TARGET,
+    prefix: (library) => {
+      const installed = request.installed.get(library)
+      assert.ok(installed, `${request.library} recipe references ${library} outside its closure`)
+      return installed.prefix
+    },
+  }
+}
+
+function configureArgs(
+  request: BuildRequest,
+  recipe: StaticLibraryRecipe,
+  dirs: { readonly source: string; readonly build: string; readonly overlay: string },
+  toolchain: Toolchain,
+): string[] {
+  const dependencyPrefixes = request.lock[request.library].dependencies.map((dependency) =>
+    recipeContext(request).prefix(dependency),
+  )
+  return [
+    "-S",
+    recipe.cmakeSourceDir ? join(dirs.source, recipe.cmakeSourceDir) : dirs.source,
+    "-B",
+    dirs.build,
+    "-G",
+    "Ninja",
+    `-DCMAKE_MAKE_PROGRAM=${resolveCommandPath("ninja", repoRoot, repoRoot, request.env)}`,
+    `-DCMAKE_TOOLCHAIN_FILE=${dirs.overlay}`,
+    "-DCMAKE_BUILD_TYPE=Release",
+    `-DCMAKE_C_FLAGS_RELEASE=${RELEASE_FLAGS}`,
+    `-DCMAKE_CXX_FLAGS_RELEASE=${RELEASE_FLAGS}`,
+    `-DCMAKE_INSTALL_PREFIX=${join(request.entry, STORE_LAYOUT.PREFIX)}`,
+    "-DCMAKE_INSTALL_LIBDIR=lib",
+    `-DCMAKE_PREFIX_PATH=${dependencyPrefixes.join(";")}`,
+    "-DBUILD_SHARED_LIBS=OFF",
+  ].concat(toolchain.cmakeArgs, recipe.cmakeOptions(recipeContext(request)))
+}
+
+function stageTests(
+  request: BuildRequest,
+  recipe: StaticLibraryRecipe,
+  dirs: { readonly source: string; readonly build: string },
+  testsDir: string,
+): void {
+  assert.ok(request.target !== NATIVE_TARGET, "native builds carry no runtime tests")
+  mkdirSync(testsDir, { recursive: true })
+  for (const [name, program] of Object.entries(recipe.testPrograms ?? {})) {
+    copyFileSync(join(dirs.build, program.output), join(testsDir, `${name}.wasm`))
+  }
+  for (const [name, path] of Object.entries(recipe.testData ?? {})) {
+    copyFileSync(join(dirs.source, path), join(testsDir, name))
+  }
+}
+
+async function buildLibrary(request: BuildRequest): Promise<void> {
+  const recipe = request.recipe
+  const source = await prepareSource(request.library, request.lock[request.library])
+  const toolchain =
+    request.target === NATIVE_TARGET
+      ? { cmakeArgs: [] }
+      : wasmToolchain(request.target, request.env)
+  const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
+  const stage = `${request.entry}.staging-${process.pid}`
+  try {
+    const dirs = {
+      source,
+      build: join(scratch, "build"),
+      overlay: join(scratch, "toolchain.cmake"),
+    }
+    writeToolchainOverlay({
+      path: dirs.overlay,
+      target: request.target,
+      library: request.library,
+      sourceDir: source,
+      buildDir: dirs.build,
+      storeRoot: request.storeRoot,
+      dependencyPrefixes: request.lock[request.library].dependencies.map((dependency) =>
+        recipeContext(request).prefix(dependency),
+      ),
+      wasiEmulations: buildEmulations(request),
+    })
+    const env = { ...request.env, PKG_CONFIG_LIBDIR: pkgConfigPath(request), PKG_CONFIG_PATH: "" }
+    run("cmake", configureArgs(request, recipe, dirs, toolchain), scratch, env)
+    const native = request.target === NATIVE_TARGET
+    const testTargets = native ? [] : Object.values(recipe.testPrograms ?? {}).map((t) => t.target)
+    const targets = Array.from(new Set(recipe.libraryTargets.concat(testTargets)))
+    const parallel = String(availableParallelism())
+    run(
+      "cmake",
+      ["--build", dirs.build, "--parallel", parallel, "--target"].concat(targets),
+      scratch,
+      env,
+    )
+    const destdir = join(stage, "destdir")
+    run("cmake", ["--install", dirs.build], scratch, { ...env, DESTDIR: destdir })
+    renameSync(join(destdir, request.entry, STORE_LAYOUT.PREFIX), join(stage, STORE_LAYOUT.PREFIX))
+    rmSync(destdir, { recursive: true, force: true })
+    for (const dir of NON_LINK_INSTALL_DIRS) {
+      rmSync(join(stage, STORE_LAYOUT.PREFIX, dir), { recursive: true, force: true })
+    }
+    for (const output of recipe.outputs) {
+      assert.ok(
+        existsSync(join(stage, STORE_LAYOUT.PREFIX, output)),
+        `${request.library} lacks ${output}`,
+      )
+    }
+    if (!native) stageTests(request, recipe, dirs, join(stage, STORE_LAYOUT.TESTS))
+    writeStoreReceipt(stage, { library: request.library, target: request.target, key: request.key })
+    mkdirSync(dirname(request.entry), { recursive: true })
+    publishDirectory(stage, request.entry, () => verifyStoreEntry(request.entry, request.key))
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+    rmSync(stage, { recursive: true, force: true })
+  }
+}
+
+function pkgConfigPath(request: BuildRequest): string {
+  return Array.from(request.installed.values(), (library) =>
+    join(library.libDir, "pkgconfig"),
+  ).join(":")
+}
+
+/**
+ * Build or reuse every library in the closure of `libraries` for one target, dependencies
+ * first. Store entries are addressed by exact-input key and re-hashed on every reuse.
+ */
+export async function ensureStaticLibraries(
+  libraries: readonly StaticLibrary[],
+  target: StaticLibraryTarget,
+  options: EnsureOptions = {},
+): Promise<ReadonlyMap<StaticLibrary, InstalledStaticLibrary>> {
+  const env = options.env ?? process.env
+  const storeRoot = options.storeRoot ?? defaultStoreRoot(env)
+  const lock = readStaticLibraryLock(repoRoot)
+  const keys = staticLibraryCacheKeys(libraries, target, { root: repoRoot, storeRoot, env, lock })
+  const installed = new Map<StaticLibrary, InstalledStaticLibrary>()
+  for (const [library, key] of keys) {
+    const entry = storeEntryPath(storeRoot, target, library, key)
+    const recipe = await loadRecipe(library)
+    if (!existsSync(entry)) {
+      await buildLibrary({ library, target, key, entry, storeRoot, lock, installed, recipe, env })
+    }
+    verifyStoreEntry(entry, key)
+    const emulations = linkEmulations(library, recipe, lock, installed)
+    installed.set(library, describe(library, target, key, entry, emulations))
+  }
+  return installed
+}

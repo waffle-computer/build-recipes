@@ -1,8 +1,8 @@
 # Build and verify tar
 
-The producer downloads pinned `libarchive` 3.8.11 and `zlib` 1.4 archives through `@waffle-os/runtime/tooling`'s `releaseDownload`, verifies their byte lengths, SHA-256 digests, license files and `patches/wasi.patch`, and compiles both the matching native `bsdtar` oracle and the `wasm32-wasip1` guest with CMake and Ninja.
+The producer downloads the pinned `libarchive` 3.8.11 archive through `@waffle-os/runtime/tooling`'s `releaseDownload`, verifies its byte length, SHA-256 digest, license files and `patches/wasi.patch`, and compiles both the matching native `bsdtar` oracle and the `wasm32-wasip1` guest with CMake and Ninja. Both link the native and `wasm32-wasip1` builds of the shared `zlib` 1.4 from `packages/static-libs`, which owns that pin, its license and its exact-input build cache.
 
-The WASI guest links against Waffle's shared `wasi-sdk` 34.0 and patched `wasi-libc` sysroot with `waffle-process.o` (shared Preview 1 cwd routing), and `-Wl,--max-memory=268435456`. File modes, ownership and the umask come from that shared libc, so tar carries no mode adapter of its own. All `libarchive` external dependencies other than pinned `zlib` are disabled, and `statvfs`/`statfs` `ENOSYS` stubs and interactive `termios` passphrase prompts in `wasi-libc` are disabled via CMake cache flags.
+The WASI guest links against Waffle's shared `wasi-sdk` 34.0 and patched `wasi-libc` sysroot with `waffle-process.o` (shared Preview 1 cwd routing), and `-Wl,--max-memory=268435456`. File modes, ownership and the umask come from that shared libc, so tar carries no mode adapter of its own. All `libarchive` external dependencies other than the shared `zlib` are disabled, and `statvfs`/`statfs` `ENOSYS` stubs and interactive `termios` passphrase prompts in `wasi-libc` are disabled via CMake cache flags.
 
 Run the full family build, verification, admission, SPDX closure, and bundle emission pipeline:
 

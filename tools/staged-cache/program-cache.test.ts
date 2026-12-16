@@ -17,34 +17,34 @@ import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   coreutilsStagedCacheKey,
   coreutilsStagedTrackedInputPaths,
-} from "../packages/coreutils/scripts/staged-cache-key.ts"
+} from "../../packages/coreutils/scripts/staged-cache-key.ts"
 import {
   populateProgramSnapshot,
   restoreProgramSnapshot,
   verifyProgramSnapshot,
-} from "./program-staged-cache.ts"
+} from "./program-cache.ts"
 import {
   familyKeySpecs,
   programStagedCacheKey,
   stagedProgramFamilies,
   type FamilyStagedKeyToolchains,
-} from "./program-staged-cache-key.ts"
-import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
-import { namedWasiFixture } from "./program-symbols-fixture.ts"
-import { copyTreeFile } from "./staged-cache-snapshot.ts"
+} from "./program-key.ts"
+import { stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
+import { namedWasiFixture } from "../program-symbols-fixture.ts"
+import { copyTreeFile } from "./snapshot.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
   sha256Hex,
   writeCacheFileAtomic,
-} from "./runtime-bootstrap.ts"
+} from "../runtime-bootstrap.ts"
 import {
   createPinnedWafflifyPreparation,
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
-} from "./wafflify-cli.ts"
+} from "../wafflify-cli.ts"
 
-const REPO_ROOT = resolve(import.meta.dirname, "..")
+const REPO_ROOT = resolve(import.meta.dirname, "../..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
 
 const MOCK_WORKFLOW = `

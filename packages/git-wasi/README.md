@@ -1,6 +1,6 @@
 # Waffle git-wasi
 
-This recipe builds unmodified Git 2.56.0 and static zlib 1.4 for `wasm32-wasip1-threads`. Waffle installs one executable at `/usr/bin/git` with the alias `/bin/git` and mode `0755`. Wafflify prepares both the main entry and the pthread entry for continuation fork.
+This recipe builds unmodified Git 2.56.0 for `wasm32-wasip1-threads` and links the shared static zlib 1.4 from [`packages/static-libs`](../static-libs/README.md). Waffle installs one executable at `/usr/bin/git` with the alias `/bin/git` and mode `0755`. Wafflify prepares both the main entry and the pthread entry for continuation fork.
 
 ```sh
 bun scripts/build-family.ts git-wasi

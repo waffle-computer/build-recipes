@@ -27,19 +27,14 @@
       "repository": "https://github.com/libarchive/libarchive",
       "archiveSha256": "a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2",
       "licenseSha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
-    },
-    "zlib": {
-      "version": "1.4",
-      "repository": "https://github.com/madler/zlib",
-      "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
-      "licenseSha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
     }
   },
   "patch": {
     "path": "patches/wasi.patch",
     "sha256": "1b18b6e71f10e44b2af91677e7d6e1bfc9f7950c1fac7976922e83e13ffdc942"
   },
-  "nativeOracle": "The native executable is compiled from the same pinned libarchive 3.8.11 and zlib 1.4 sources and patch with WASI guards inactive.",
+  "nativeOracle": "The native executable is compiled from the same pinned libarchive 3.8.11 sources and patch with WASI guards inactive and links the native zlib build from packages/static-libs.",
   "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
-  "optimizationPolicy": "waffle-program-size-v2"
+  "optimizationPolicy": "waffle-program-size-v2",
+  "staticLibraries": ["zlib"]
 }

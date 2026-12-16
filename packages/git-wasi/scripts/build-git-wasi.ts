@@ -30,8 +30,15 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
+import {
+  NATIVE_TARGET,
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+  type StaticLibraryTarget,
+} from "../../../tools/static-libraries.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
+import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
 import { emitGitWasiNotices, emitSourceLockCopy } from "./notices.ts"
 
 export const gitWasiPackageRoot = resolve(import.meta.dirname, "..")
@@ -39,7 +46,6 @@ export const monorepoRoot = resolve(gitWasiPackageRoot, "../..")
 const sourceKey = createHash("sha256").update(JSON.stringify(lock)).digest("hex")
 export const gitSourcesRoot = resolve(gitWasiPackageRoot, ".sources", sourceKey)
 export const gitUpstreamDir = resolve(gitSourcesRoot, "git")
-export const zlibUpstreamDir = resolve(gitSourcesRoot, "zlib")
 export const gitTargetDir = ".build/git-wasi"
 export const gitReleaseDir = resolve(monorepoRoot, gitTargetDir, WASI_THREADS_TARGET, "release")
 export const nativeGitBinary = resolve(gitWasiPackageRoot, ".build/native/git")
@@ -65,11 +71,17 @@ export type CommandRunner = (
   options?: { readonly env?: NodeJS.ProcessEnv; readonly timeoutSeconds?: number },
 ) => Buffer
 
+/** Headers and archive directory of the zlib Git links. */
+export interface LinkedZlib {
+  readonly includeDir: string
+  readonly libDir: string
+}
+
 export interface GitWasiBuildOptions {
   readonly recipe?: WasiBuildRecipe
   readonly releaseDir?: string
   readonly gitSourceDir?: string
-  readonly zlibSourceDir?: string
+  readonly zlib?: () => Promise<LinkedZlib>
   readonly prepare?: () => Promise<void>
   readonly execute?: CommandRunner
   readonly verify?: (wasmPath: string, sdk: string) => void
@@ -105,8 +117,18 @@ export function gitSourceIdentity(): string {
   return createHash("sha256")
     .update(lock.upstream.git.commit)
     .update(lock.upstream.git.archiveSha256)
-    .update(lock.upstream.zlib.archiveSha256)
     .digest("hex")
+}
+
+/** The shared zlib from packages/static-libs, built or reused by exact-input key. */
+async function sharedZlib(target: StaticLibraryTarget): Promise<LinkedZlib> {
+  const zlib = (await ensureStaticLibraries([STATIC_LIBRARY.ZLIB], target)).get(STATIC_LIBRARY.ZLIB)
+  assert.ok(zlib, "packages/static-libs did not install zlib")
+  return zlib
+}
+
+function zlibPin() {
+  return readStaticLibraryLock(monorepoRoot)[STATIC_LIBRARY.ZLIB]
 }
 
 export async function downloadVerified(
@@ -131,7 +153,7 @@ export async function downloadVerified(
   return bytes
 }
 
-function checkExtractedLicenses(gitDir = gitUpstreamDir, zlibDir = zlibUpstreamDir): void {
+function checkExtractedLicenses(gitDir = gitUpstreamDir): void {
   assert.equal(
     sha256Hex(readFileSync(resolve(gitDir, "COPYING"))),
     lock.upstream.git.licenseSha256,
@@ -142,26 +164,14 @@ function checkExtractedLicenses(gitDir = gitUpstreamDir, zlibDir = zlibUpstreamD
     lock.upstream.git.licenseSha256,
     "Tracked LICENSE.git checksum mismatch",
   )
-  assert.equal(
-    sha256Hex(readFileSync(resolve(zlibDir, "LICENSE"))),
-    lock.upstream.zlib.licenseSha256,
-    "zlib LICENSE checksum mismatch",
-  )
-  assert.equal(
-    sha256Hex(readFileSync(resolve(gitWasiPackageRoot, lock.upstream.zlib.licensePath))),
-    lock.upstream.zlib.licenseSha256,
-    "Tracked LICENSE.zlib checksum mismatch",
-  )
 }
 
 function verifyPublishedSources(sourcesRoot: string, identity: string): void {
   const receiptPath = resolve(sourcesRoot, ".waffle-source")
   const gitDir = resolve(sourcesRoot, "git")
-  const zlibDir = resolve(sourcesRoot, "zlib")
   assert.equal(readFileSync(receiptPath, "utf8"), identity, "git-wasi source receipt mismatch")
   assert.ok(existsSync(gitDir), "Missing prepared Git source directory")
-  assert.ok(existsSync(zlibDir), "Missing prepared zlib source directory")
-  checkExtractedLicenses(gitDir, zlibDir)
+  checkExtractedLicenses(gitDir)
 }
 
 export async function prepareGitSources(): Promise<void> {
@@ -173,20 +183,12 @@ export async function prepareGitSources(): Promise<void> {
   }
   assert.ok(!existsSync(gitSourcesRoot), `Unverified source directory present: ${gitSourcesRoot}`)
 
-  const [gitBytes, zlibBytes] = await Promise.all([
-    downloadVerified(
-      lock.upstream.git.archive,
-      lock.upstream.git.archiveBytes,
-      lock.upstream.git.archiveSha256,
-      "Git",
-    ),
-    downloadVerified(
-      lock.upstream.zlib.archive,
-      lock.upstream.zlib.archiveBytes,
-      lock.upstream.zlib.archiveSha256,
-      "zlib",
-    ),
-  ])
+  const gitBytes = await downloadVerified(
+    lock.upstream.git.archive,
+    lock.upstream.git.archiveBytes,
+    lock.upstream.git.archiveSha256,
+    "Git",
+  )
 
   const sourcesParent = dirname(gitSourcesRoot)
   mkdirSync(sourcesParent, { recursive: true })
@@ -194,20 +196,14 @@ export async function prepareGitSources(): Promise<void> {
   let published = false
   try {
     const gitTarball = resolve(stage, "git.tar.xz")
-    const zlibTarball = resolve(stage, "zlib.tar.gz")
     const gitStage = resolve(stage, "git")
-    const zlibStage = resolve(stage, "zlib")
     writeFileSync(gitTarball, gitBytes)
-    writeFileSync(zlibTarball, zlibBytes)
     mkdirSync(gitStage)
-    mkdirSync(zlibStage)
     executeBounded("tar", ["-xJf", gitTarball, "--strip-components=1", "-C", gitStage], stage)
-    executeBounded("tar", ["-xzf", zlibTarball, "--strip-components=1", "-C", zlibStage], stage)
     rmSync(gitTarball, { force: true })
-    rmSync(zlibTarball, { force: true })
-    checkExtractedLicenses(gitStage, zlibStage)
+    checkExtractedLicenses(gitStage)
     writeFileSync(resolve(stage, ".waffle-source"), identity)
-    // Publish the validated git/, zlib/, and receipt atomically as one directory rename.
+    // Publish the validated git/ and receipt atomically as one directory rename.
     renameSync(stage, gitSourcesRoot)
     published = true
   } finally {
@@ -254,36 +250,6 @@ const WASI_UNAME_OVERRIDES: readonly string[] = [
   "uname_P=wasm32",
   "uname_V=1",
 ]
-
-function compileStaticZlib(
-  sourceDir: string,
-  buildDir: string,
-  cmakeFlags: readonly string[],
-  cwd: string,
-  execute: CommandRunner,
-): { readonly includeDir: string; readonly libDir: string } {
-  const args = [
-    "-S",
-    sourceDir,
-    "-B",
-    buildDir,
-    "-G",
-    "Ninja",
-    "-DZLIB_BUILD_TESTING=OFF",
-    "-DZLIB_BUILD_SHARED=OFF",
-    "-DZLIB_BUILD_STATIC=ON",
-    "-DZLIB_INSTALL=OFF",
-  ].concat(cmakeFlags)
-  execute("cmake", args, cwd)
-  execute("cmake", ["--build", buildDir, "--target", "zlibstatic", "--parallel", "4"], cwd)
-  const archive = resolve(buildDir, "libz.a")
-  assert.ok(existsSync(archive), `Static zlib archive missing: ${archive}`)
-  const includeDir = resolve(buildDir, "include")
-  mkdirSync(includeDir, { recursive: true })
-  copyFileSync(resolve(sourceDir, "zlib.h"), resolve(includeDir, "zlib.h"))
-  copyFileSync(resolve(buildDir, "zconf.h"), resolve(includeDir, "zconf.h"))
-  return { includeDir, libDir: buildDir }
-}
 
 export function formatWasiConfigMak(options: {
   readonly linker: string
@@ -344,13 +310,7 @@ export async function buildNativeOracle(): Promise<string> {
   mkdirSync(base, { recursive: true })
   const work = mkdtempSync(resolve(base, "waffle-git-native-"))
   try {
-    const zlib = compileStaticZlib(
-      zlibUpstreamDir,
-      resolve(work, "zlib"),
-      ["-DCMAKE_BUILD_TYPE=Release"],
-      work,
-      executeBounded,
-    )
+    const zlib = await sharedZlib(NATIVE_TARGET)
     const gitWork = resolve(work, "git")
     cpSync(gitUpstreamDir, gitWork, { recursive: true })
     const configMak = [
@@ -381,7 +341,7 @@ export async function buildNativeOracle(): Promise<string> {
         {
           gitVersion: lock.upstream.git.version,
           gitCommit: lock.upstream.git.commit,
-          zlibVersion: lock.upstream.zlib.version,
+          zlibVersion: zlibPin().version,
           executableSha256: sha256Hex(readFileSync(nativeGitBinary)),
           compiler: executeBounded("cc", ["--version"], work).toString("utf8").split("\n")[0],
         },
@@ -410,43 +370,18 @@ export async function buildWasiGit(options: GitWasiBuildOptions = {}): Promise<{
   const execute = options.execute ?? executeBounded
   const verify = options.verify ?? defaultVerifyWasiGit
   const gitSource = options.gitSourceDir ?? gitUpstreamDir
-  const zlibSource = options.zlibSourceDir ?? zlibUpstreamDir
   const config = wasiBuildConfiguration(recipe, {
     profile: true,
     forkProfile: gitRoute.forkProfile,
   })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execute(sysrootCmd, sysrootArgs, recipe.root)
+  const zlib = await (options.zlib ?? (() => sharedZlib(WASI_THREADS_TARGET)))()
 
   const base = scratchBase()
   mkdirSync(base, { recursive: true })
   const work = mkdtempSync(resolve(base, "waffle-git-wasi-"))
   try {
-    // MinSizeRel optimizes target objects. An -O flag here also runs wasm-opt on CMake probes.
-    const zlibCFlags = [
-      `--target=${WASI_THREADS_TARGET}`,
-      `--sysroot=${config.sysroot}`,
-      `-ffile-prefix-map=${zlibSource}=zlib`,
-    ]
-      .concat(config.cFlags)
-      .join(" ")
-    const zlib = compileStaticZlib(
-      zlibSource,
-      resolve(work, "zlib"),
-      [
-        "-DCMAKE_BUILD_TYPE=MinSizeRel",
-        "-DCMAKE_SYSTEM_NAME=Generic",
-        "-DCMAKE_SYSTEM_PROCESSOR=wasm32",
-        "-DCMAKE_C_COMPILER_WORKS=1",
-        `-DCMAKE_C_COMPILER=${config.linker}`,
-        `-DCMAKE_AR=${resolve(config.sdk, "bin/llvm-ar")}`,
-        `-DCMAKE_RANLIB=${resolve(config.sdk, "bin/llvm-ranlib")}`,
-        `-DCMAKE_C_FLAGS=${zlibCFlags}`,
-      ],
-      work,
-      execute,
-    )
-
     const gitWork = resolve(work, "git")
     cpSync(gitSource, gitWork, { recursive: true })
     writeFileSync(
@@ -517,8 +452,8 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
     gitVersion: lock.upstream.git.version,
     gitCommit: lock.upstream.git.commit,
     gitArchiveSha256: lock.upstream.git.archiveSha256,
-    zlibVersion: lock.upstream.zlib.version,
-    zlibArchiveSha256: lock.upstream.zlib.archiveSha256,
+    zlibVersion: zlibPin().version,
+    zlibArchiveSha256: zlibPin().archiveSha256,
     patches: lock.patches,
     libcRecipeIdentity: built.identity,
     libcSha256: sha256Hex(
