@@ -1,4 +1,5 @@
-import { chromium, type Browser, type LaunchOptions } from "playwright"
+import assert from "node:assert/strict"
+import { chromium, type Browser, type LaunchOptions, type Page } from "playwright"
 
 /**
  * Which WebGPU adapter a Chromium E2E run gets. SwiftShader is the hosted-CI
@@ -21,6 +22,17 @@ export const WEBGPU_BROWSER_WS_ENV = "WEBGPU_E2E_BROWSER_WS"
 export const WEBGPU_SERVER_PORT_ENV = "WEBGPU_E2E_SERVER_PORT"
 
 const EPHEMERAL_PORT = 0
+
+const SWIFTSHADER_ARCHITECTURE = "swiftshader"
+const ADAPTER_LOG_PREFIX = "WEBGPU_E2E_ADAPTER"
+
+/* The adapter a page on the test origin gets for the same request the runtime makes. */
+export interface PageWebGpuAdapter {
+  readonly vendor: string
+  readonly architecture: string
+  readonly description: string
+  readonly isFallbackAdapter: boolean | null
+}
 
 const ADAPTER_LABEL: Readonly<Record<WebGpuAdapterMode, string>> = {
   [WEBGPU_ADAPTER_MODE.SWIFTSHADER]: "SwiftShader",
@@ -104,4 +116,64 @@ export function webGpuE2eServerPort(): number {
     throw new Error(`${WEBGPU_SERVER_PORT_ENV}=${value} is not a TCP port`)
   }
   return port
+}
+
+/* The slice of the WebGPU DOM API this check reads; the repo carries no @webgpu/types. */
+interface PageGpu {
+  requestAdapter(options: { powerPreference: string }): Promise<{
+    readonly info: {
+      readonly vendor: string
+      readonly architecture: string
+      readonly description: string
+      readonly isFallbackAdapter?: boolean
+    }
+  } | null>
+}
+
+function readPageAdapter(page: Page): Promise<PageWebGpuAdapter | null> {
+  return page.evaluate(async () => {
+    const gpu = (navigator as Navigator & { readonly gpu?: PageGpu }).gpu
+    const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" })
+    if (!adapter) return null
+    const info = adapter.info
+    return {
+      vendor: info.vendor,
+      architecture: info.architecture,
+      description: info.description,
+      isFallbackAdapter:
+        typeof info.isFallbackAdapter === "boolean" ? info.isFallbackAdapter : null,
+    }
+  })
+}
+
+function isSwiftShader(adapter: PageWebGpuAdapter): boolean {
+  return (
+    adapter.architecture === SWIFTSHADER_ARCHITECTURE ||
+    adapter.description.toLowerCase().includes(SWIFTSHADER_ARCHITECTURE)
+  )
+}
+
+/**
+ * Asserts that the page got the adapter the mode promises, and logs it as one
+ * WEBGPU_E2E_ADAPTER JSON line. Hardware mode fails on a fallback adapter, on
+ * SwiftShader, or when the browser cannot say whether the adapter is a fallback.
+ */
+export async function verifyWebGpuAdapter(
+  mode: WebGpuAdapterMode,
+  page: Page,
+): Promise<PageWebGpuAdapter> {
+  const adapter = await readPageAdapter(page)
+  assert.ok(adapter, `${ADAPTER_LABEL[mode]} mode: the page got no WebGPU adapter`)
+  console.log(`${ADAPTER_LOG_PREFIX} ${JSON.stringify({ mode, ...adapter })}`)
+  if (mode === WEBGPU_ADAPTER_MODE.SWIFTSHADER) {
+    assert.ok(isSwiftShader(adapter), `SwiftShader mode got ${JSON.stringify(adapter)}`)
+    return adapter
+  }
+  assert.equal(
+    adapter.isFallbackAdapter,
+    false,
+    `Hardware mode needs a non-fallback adapter, got ${JSON.stringify(adapter)}`,
+  )
+  assert.ok(!isSwiftShader(adapter), `Hardware mode got SwiftShader: ${JSON.stringify(adapter)}`)
+  return adapter
 }

@@ -6,8 +6,10 @@ import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
   openWebGpuChromium,
+  type PageWebGpuAdapter,
   webGpuAdapterLabel,
   webGpuAdapterMode,
+  verifyWebGpuAdapter,
   webGpuE2eServerPort,
 } from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import {
@@ -308,7 +310,10 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
   )
 }
 
-async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
+async function runSingleBrowserPass(): Promise<{
+  readonly adapter: PageWebGpuAdapter
+  readonly output: Sdl3E2eOutput
+}> {
   const browser = await openWebGpuChromium(ADAPTER_MODE)
   try {
     const context = await browser.newContext()
@@ -320,6 +325,7 @@ async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
     })
 
     await page.goto(baseUrl, { waitUntil: "load" })
+    const adapter = await verifyWebGpuAdapter(ADAPTER_MODE, page)
     const output = await page.evaluate(async () => {
       const fn = (globalThis as { __runSdl3StudioE2e?: () => Promise<Sdl3E2eOutput> })
         .__runSdl3StudioE2e
@@ -329,17 +335,17 @@ async function runSingleBrowserPass(): Promise<Sdl3E2eOutput> {
 
     assertStudioOutput(output)
     assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
-    return output
+    return { adapter, output }
   } finally {
     await browser.close()
   }
 }
 
 async function runAndMaybeRecordPass(run: number): Promise<void> {
-  const output = await runSingleBrowserPass()
+  const { adapter, output } = await runSingleBrowserPass()
   const reportPath = process.env.SDL3_E2E_CAPTURE_JSON
   if (reportPath && run === 1) {
-    writeFileSync(reportPath, JSON.stringify({ sizes: demo.sizes, output }, null, 2))
+    writeFileSync(reportPath, JSON.stringify({ sizes: demo.sizes, adapter, output }, null, 2))
   }
 }
 

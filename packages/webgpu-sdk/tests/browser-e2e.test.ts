@@ -8,6 +8,7 @@ import {
   openWebGpuChromium,
   webGpuAdapterLabel,
   webGpuAdapterMode,
+  verifyWebGpuAdapter,
   webGpuE2eServerPort,
 } from "./chromium-webgpu-adapter.ts"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
@@ -274,6 +275,7 @@ describe(`Chromium ${ADAPTER_LABEL} real WebGPU E2E (headless + single & two-win
           })
 
           await page.goto(baseUrl, { waitUntil: "load" })
+          await verifyWebGpuAdapter(ADAPTER_MODE, page)
           const result = await page.evaluate(async () => {
             const fn = (globalThis as { __runWebGpuSdkE2e?: () => Promise<E2ePageOutput> })
               .__runWebGpuSdkE2e

@@ -9,6 +9,7 @@ import {
   openWebGpuChromium,
   webGpuAdapterLabel,
   webGpuAdapterMode,
+  verifyWebGpuAdapter,
   webGpuE2eServerPort,
 } from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import {
@@ -603,6 +604,7 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     })
 
     await page.goto(baseUrl, { waitUntil: "load" })
+    const pageAdapter = await verifyWebGpuAdapter(ADAPTER_MODE, page)
     const result = await page.evaluate(async () => {
       const fn = (globalThis as { __runWinkE2e?: () => Promise<WinkE2eOutput> }).__runWinkE2e
       if (!fn) throw new Error("Missing __runWinkE2e entrypoint")
@@ -622,10 +624,16 @@ async function runSingleChromiumPass(run: number): Promise<void> {
         browser: `chromium ${browser.version()}`,
         userAgent: await page.evaluate(() => navigator.userAgent),
         harness: `${process.platform}-${process.arch}`,
+        pageAdapter,
         exitCode: result.blenderCaps.exitCode,
       }
       writeFileSync(capsPath, `${JSON.stringify({ host, receipt: capsReceipt }, null, 2)}\n`)
     }
+    assert.deepEqual(
+      { vendor: capsReceipt.adapter.vendor, architecture: capsReceipt.adapter.architecture },
+      { vendor: pageAdapter.vendor, architecture: pageAdapter.architecture },
+      "Wink's device must come from the adapter the page verified",
+    )
     assertBlenderCaps(ADAPTER_MODE, result.blenderCaps, capsReceipt)
 
     assertLifecyclePassed(result.lifecycleExt, result.lifecycle)
