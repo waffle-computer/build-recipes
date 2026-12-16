@@ -194,7 +194,7 @@ const sharedBaseInputs: readonly string[] = [
   "tools/linked-imports.ts",
   "tools/program-admission.ts",
   "tools/program-notices.ts",
-  "tools/python-descriptor.ts",
+  "tools/payloads",
   "tools/runtime-bootstrap.ts",
   "tools/script-templates.ts",
   "tools/sdk-lock.ts",

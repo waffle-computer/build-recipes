@@ -12,7 +12,7 @@ import {
   stagePythonPayload,
   toReleaseStdlibDescriptor,
 } from "../scripts/stdlib.ts"
-import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/python-descriptor.ts"
+import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
 import { liveNodeWorkers } from "./node-worker-host.ts"
 import { runWithNodeRuntimeSession } from "./runtime.ts"
 

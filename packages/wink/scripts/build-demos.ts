@@ -50,6 +50,7 @@ export interface BuiltWinkDemos {
   readonly smokeWasm: string
   readonly gearsWasm: string
   readonly sceneWasm: string
+  readonly blenderCapsWasm: string
   readonly threadedTest: PreparedThreadedDemo
   readonly sizes: {
     readonly libWinkBytes: number
@@ -59,6 +60,7 @@ export interface BuiltWinkDemos {
     readonly smokeWasmBytes: number
     readonly gearsWasmBytes: number
     readonly sceneWasmBytes: number
+    readonly blenderCapsWasmBytes: number
     readonly threadedRawWasmBytes: number
     readonly threadedPreparedWasmBytes: number
   }
@@ -261,6 +263,18 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const blenderCapsWasm = linkWinkDemo(
+    {
+      target: wasiTarget,
+      name: "wink-blender-caps",
+      sources: [join(packageRoot, "tests/wink_blender_caps.c")],
+      includeWayland: false,
+      extraCFlags: ["-Wall", "-Wextra", "-Werror"],
+    },
+    wink,
+    sdk,
+  )
+
   const threadedRawWasm = linkWinkDemo(
     {
       target: WASI_THREADS_TARGET,
@@ -281,6 +295,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     smokeWasm,
     gearsWasm,
     sceneWasm,
+    blenderCapsWasm,
     threadedTest,
     sizes: {
       libWinkBytes: wink.winkBytes,
@@ -290,6 +305,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
       smokeWasmBytes: fileByteSize(smokeWasm),
       gearsWasmBytes: fileByteSize(gearsWasm),
       sceneWasmBytes: fileByteSize(sceneWasm),
+      blenderCapsWasmBytes: fileByteSize(blenderCapsWasm),
       threadedRawWasmBytes: fileByteSize(threadedRawWasm),
       threadedPreparedWasmBytes: fileByteSize(threadedTest.preparedWasmPath),
     },

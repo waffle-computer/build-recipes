@@ -12,7 +12,8 @@ import {
   type PostDisposeAcceptanceTask,
   type PythonBrowserNetworkContext,
 } from "../family-acceptance.ts"
-import { FAMILY, type CanonicalFamily, type PythonStdlibDescriptor } from "../release-schema.ts"
+import type { PythonStdlibDescriptor } from "../payloads/python-descriptor.ts"
+import { FAMILY, type CanonicalFamily } from "../release-schema.ts"
 
 export interface BrowserProgramDescriptor {
   readonly id: string

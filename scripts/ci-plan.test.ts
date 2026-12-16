@@ -247,6 +247,25 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_webgpu_sdk).toBe(false)
   })
 
+  test("treats committed hardware receipts as non-build inputs", () => {
+    const receiptOnly = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["qualification/hardware/python/pc-nvidia-vulkan.json"],
+    })
+    expect(receiptOnly.selection_reason).toBe(SELECTION_REASONS.docsOnly)
+    expect(receiptOnly.has_families).toBe(false)
+    expect(receiptOnly.has_tools).toBe(true)
+
+    const withFamily = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["qualification/hardware/jq/m1-metal.json", "packages/jq/README.md"],
+    })
+    expect(withFamily.selection_reason).toBe(SELECTION_REASONS.scopedFamilies)
+    expect(withFamily.families.family).toEqual(["jq"])
+  })
+
   test("runs full matrix on push to main and workflow_dispatch", () => {
     for (const eventName of [CI_EVENTS.push, CI_EVENTS.workflowDispatch]) {
       const plan = planCiMatrix({

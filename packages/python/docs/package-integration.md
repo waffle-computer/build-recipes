@@ -1,8 +1,10 @@
 # Install Python on the caller's runtime
 
-Python is distributed as raw release objects in a `waffle-program-release/4` catalog rather than
-an npm runtime wrapper package. Consumers fetch `python.wasm` and `python-stdlib.tgz` from the
-catalog, verify their digests against the catalog metadata, and register `/usr/bin/python`
+Python is distributed as raw release objects in a `waffle-program-release/5` catalog rather than
+an npm runtime wrapper package. The catalog declares the standard library as the `python` family's
+`stdlib` payload (`python-stdlib.tgz`, mounted at `/`) with its compressed size and SHA-256, tar
+size, member count, and total payload size. Consumers fetch `python.wasm` and `python-stdlib.tgz`
+from the catalog, verify them against that metadata, and register `/usr/bin/python`
 (with aliases `/usr/bin/python3` and `/bin/python3` and argv0
 `/cross-build/wasm32-wasip1/python.wasm`) on the page's existing `Runtime` via
 `defineProgramPackage` and `installPrograms` from `@waffle-os/runtime/programs`.
