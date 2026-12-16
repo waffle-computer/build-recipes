@@ -18,7 +18,7 @@ libepoxy is MIT. Its generated dispatch derives from the Khronos `gl.xml` regist
 - `tests/epoxy-wink-unit.test.ts` checks the pins, the SPDX record, the archive hygiene check (including that it rejects loader, EGL, GLX and direct `gl*` references), and that an offline rebuild from only the pinned archive and patch is byte-identical. With an empty archive directory, the offline build fails.
 - `tests/epoxy_wink_test.c` runs on Wink in Chromium. It reports `epoxy_gl_version()`, checks `epoxy_has_gl_extension()` against every name the context lists through `glGetStringi`, plus three names that must be absent, draws a triangle into an FBO and checks the pixels with `glReadPixels`, then repeats the version and extension checks in an OpenGL ES context. `tests/browser-e2e.test.ts` runs it three times.
 
-SwiftShader gives Wink OpenGL 3.2 Core, and the test requires exactly that. On a hardware adapter it requires 4.3 or newer and Blender's `GL_ARB_clip_control` and `GL_ARB_shader_draw_parameters`.
+The adapter is chosen and checked by the shared `WEBGPU_E2E_ADAPTER` harness in `packages/webgpu-sdk/tests/chromium-webgpu-adapter.ts`, the same one the Wink, SDL3 and WebGPU SDK suites use. SwiftShader gives Wink OpenGL 3.2 Core, and the test requires exactly that. On a hardware adapter it requires 4.3 or newer and Blender's `GL_ARB_clip_control` and `GL_ARB_shader_draw_parameters`.
 
 ## Commands
 
@@ -27,7 +27,7 @@ bun run --cwd packages/epoxy-wink build
 bun run --cwd packages/epoxy-wink test
 bun run --cwd packages/epoxy-wink test:e2e
 # Hardware adapter (Linux Vulkan or macOS Metal), with JSON receipts:
-EPOXY_WINK_ADAPTER=hardware EPOXY_WINK_RECEIPT_DIR=/path/to/receipts bun run --cwd packages/epoxy-wink test:e2e
+WEBGPU_E2E_ADAPTER=hardware EPOXY_WINK_RECEIPT_DIR=/path/to/receipts bun run --cwd packages/epoxy-wink test:e2e
 # Run on another host from a test program built here (packages/epoxy-wink/.build/tests):
-EPOXY_WINK_PREBUILT_DIR=/path/to/tests EPOXY_WINK_ADAPTER=hardware bun run --cwd packages/epoxy-wink test:e2e
+EPOXY_WINK_PREBUILT_DIR=/path/to/tests WEBGPU_E2E_ADAPTER=hardware bun run --cwd packages/epoxy-wink test:e2e
 ```

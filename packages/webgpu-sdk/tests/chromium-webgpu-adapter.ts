@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { chromium, type Browser, type LaunchOptions, type Page } from "playwright"
+import { chromium, errors, type Browser, type LaunchOptions, type Page } from "playwright"
 
 /**
  * Which WebGPU adapter a Chromium E2E run gets. SwiftShader is the hosted-CI
@@ -22,6 +22,12 @@ export const WEBGPU_BROWSER_WS_ENV = "WEBGPU_E2E_BROWSER_WS"
 export const WEBGPU_SERVER_PORT_ENV = "WEBGPU_E2E_SERVER_PORT"
 
 const EPHEMERAL_PORT = 0
+
+/* Chromium answers the first requestAdapter() with null while its GPU process is still
+ * bringing up a hardware Vulkan adapter (measured on Chromium 159 with an NVIDIA driver,
+ * where the null lasts up to ~3 s). Pages wait for an adapter before anything asks for one. */
+const ADAPTER_READY_TIMEOUT_MS = 20_000
+const ADAPTER_READY_POLL_MS = 250
 
 const SWIFTSHADER_ARCHITECTURE = "swiftshader"
 const ADAPTER_LOG_PREFIX = "WEBGPU_E2E_ADAPTER"
@@ -130,6 +136,34 @@ interface PageGpu {
   } | null>
 }
 
+/* The named failure of waitForWebGpuAdapter: the browser never offered an adapter. */
+export class WebGpuAdapterNotReadyError extends Error {
+  override readonly name = "WebGpuAdapterNotReadyError"
+}
+
+/**
+ * Waits until the page's navigator.gpu offers an adapter for the request the runtime
+ * makes, so a guest is never the first to ask while Chromium's GPU process starts.
+ */
+export async function waitForWebGpuAdapter(page: Page): Promise<void> {
+  try {
+    await page.waitForFunction(
+      async () => {
+        const gpu = (navigator as Navigator & { readonly gpu?: PageGpu }).gpu
+        return Boolean(await gpu?.requestAdapter({ powerPreference: "high-performance" }))
+      },
+      undefined,
+      { polling: ADAPTER_READY_POLL_MS, timeout: ADAPTER_READY_TIMEOUT_MS },
+    )
+  } catch (error) {
+    if (!(error instanceof errors.TimeoutError)) throw error
+    throw new WebGpuAdapterNotReadyError(
+      `navigator.gpu offered no WebGPU adapter within ${ADAPTER_READY_TIMEOUT_MS} ms`,
+      { cause: error },
+    )
+  }
+}
+
 function readPageAdapter(page: Page): Promise<PageWebGpuAdapter | null> {
   return page.evaluate(async () => {
     const gpu = (navigator as Navigator & { readonly gpu?: PageGpu }).gpu
@@ -154,14 +188,15 @@ function isSwiftShader(adapter: PageWebGpuAdapter): boolean {
 }
 
 /**
- * Asserts that the page got the adapter the mode promises, and logs it as one
- * WEBGPU_E2E_ADAPTER JSON line. Hardware mode fails on a fallback adapter, on
+ * Waits for the page's adapter, asserts that it is the one the mode promises, and logs
+ * it as one WEBGPU_E2E_ADAPTER JSON line. Hardware mode fails on a fallback adapter, on
  * SwiftShader, or when the browser cannot say whether the adapter is a fallback.
  */
 export async function verifyWebGpuAdapter(
   mode: WebGpuAdapterMode,
   page: Page,
 ): Promise<PageWebGpuAdapter> {
+  await waitForWebGpuAdapter(page)
   const adapter = await readPageAdapter(page)
   assert.ok(adapter, `${ADAPTER_LABEL[mode]} mode: the page got no WebGPU adapter`)
   console.log(`${ADAPTER_LOG_PREFIX} ${JSON.stringify({ mode, ...adapter })}`)

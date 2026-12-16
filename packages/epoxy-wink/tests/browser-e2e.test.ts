@@ -4,7 +4,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium, type LaunchOptions } from "playwright"
+import {
+  WEBGPU_ADAPTER_MODE,
+  openWebGpuChromium,
+  verifyWebGpuAdapter,
+  webGpuAdapterLabel,
+  webGpuAdapterMode,
+  webGpuE2eServerPort,
+  type PageWebGpuAdapter,
+} from "../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
 import { sha256Bytes } from "../../wink/scripts/common.ts"
 import {
   buildEpoxyTest,
@@ -13,55 +21,9 @@ import {
 } from "../scripts/build-test.ts"
 import type { EpoxyE2eOutput } from "./browser-e2e-page.ts"
 
-/* EPOXY_WINK_ADAPTER selects the WebGPU adapter: SwiftShader (hosted CI) or a real GPU. */
-export const ADAPTER_MODE = {
-  SWIFTSHADER: "swiftshader",
-  HARDWARE: "hardware",
-} as const
-type AdapterMode = (typeof ADAPTER_MODE)[keyof typeof ADAPTER_MODE]
-
-/* Linux: a real Vulkan adapter appears only outside --headless=new; the headless ozone platform keeps
- * it windowless. macOS: full Chromium in new headless mode (not the headless shell, which stays on
- * SwiftShader) offers the Metal adapter once the GPU blocklist is ignored. */
-const HARDWARE_LAUNCH: LaunchOptions =
-  process.platform === "darwin"
-    ? {
-        channel: "chromium",
-        headless: true,
-        args: ["--enable-unsafe-webgpu", "--ignore-gpu-blocklist"],
-      }
-    : {
-        headless: false,
-        args: [
-          "--ozone-platform=headless",
-          "--use-vulkan=native",
-          "--use-angle=vulkan",
-          "--disable-vulkan-surface",
-          "--enable-features=Vulkan",
-          "--enable-unsafe-webgpu",
-          "--ignore-gpu-blocklist",
-        ],
-      }
-
-const LAUNCH_BY_MODE: Readonly<Record<AdapterMode, LaunchOptions>> = {
-  [ADAPTER_MODE.SWIFTSHADER]: {
-    headless: true,
-    args: [
-      "--enable-unsafe-webgpu",
-      "--enable-features=Vulkan",
-      "--use-vulkan=swiftshader",
-      "--use-webgpu-adapter=swiftshader",
-      "--use-angle=swiftshader",
-      "--disable-vulkan-surface",
-    ],
-  },
-  [ADAPTER_MODE.HARDWARE]: HARDWARE_LAUNCH,
-}
-
 /* SwiftShader caps Wink at GL 3.2 Core (256 compute invocations); Blender needs 4.3 on hardware. */
 const SWIFTSHADER_CORE_VERSION = 32
 const HARDWARE_MIN_CORE_VERSION = 43
-const HARDWARE_MIN_COMPUTE_INVOCATIONS = 1024
 const MIN_ES_VERSION = 30
 const DRAW_RGBA = [230, 120, 10, 255] as const
 const CLEAR_RGBA = [16, 32, 64, 255] as const
@@ -80,17 +42,7 @@ const ISOLATION_HEADERS = {
 
 setDefaultTimeout(TEST_TIMEOUT_MS)
 
-function resolveAdapterMode(): AdapterMode {
-  const raw = process.env.EPOXY_WINK_ADAPTER ?? ADAPTER_MODE.SWIFTSHADER
-  const modes: readonly string[] = Object.values(ADAPTER_MODE)
-  assert.ok(
-    modes.includes(raw),
-    `EPOXY_WINK_ADAPTER must be one of ${modes.join(", ")}, got ${raw}`,
-  )
-  return raw as AdapterMode
-}
-
-const adapterMode = resolveAdapterMode()
+const adapterMode = webGpuAdapterMode()
 let built: BuiltEpoxyTest
 let scratchDir: string | undefined
 let server: ReturnType<typeof Bun.serve> | undefined
@@ -139,8 +91,6 @@ beforeAll(async () => {
   const staticRoutes: readonly Route[] = [
     ["/", { body: SHELL_HTML, type: "text/html; charset=utf-8" }],
     ["/app.js", { body: appJs, type: "text/javascript; charset=utf-8" }],
-    /* Headful hardware mode requests a favicon; an empty icon keeps the console clean. */
-    ["/favicon.ico", { body: "", type: "image/x-icon" }],
     [
       "/wasm/epoxy-wink-test.wasm",
       { body: Bun.file(built.preparedWasmPath), type: "application/wasm" },
@@ -153,7 +103,7 @@ beforeAll(async () => {
   const routes = new Map<string, RouteBody>(staticRoutes.concat(workers))
   server = Bun.serve({
     hostname: "127.0.0.1",
-    port: 0,
+    port: webGpuE2eServerPort(),
     fetch(request) {
       const entry = routes.get(new URL(request.url).pathname)
       if (!entry) return new Response("Not Found", { status: 404 })
@@ -259,18 +209,12 @@ function assertPixelNear(
   assert.ok(!off, `${label}: got ${actual.join(",")}, expected ${expected.join(",")}`)
 }
 
-function assertModeExpectations(output: EpoxyE2eOutput, report: EpoxyReport): void {
-  if (adapterMode === ADAPTER_MODE.SWIFTSHADER) {
+/* The adapter itself is checked by verifyWebGpuAdapter; these are the GL versions Wink derives. */
+function assertModeExpectations(report: EpoxyReport): void {
+  if (adapterMode === WEBGPU_ADAPTER_MODE.SWIFTSHADER) {
     assert.equal(report.coreVersion, SWIFTSHADER_CORE_VERSION, "SwiftShader: Wink core version")
     return
   }
-  const adapter = output.adapter
-  assert.ok(adapter, "Hardware mode: no WebGPU adapter")
-  assert.ok(
-    !adapter.isFallbackAdapter &&
-      adapter.maxComputeInvocationsPerWorkgroup >= HARDWARE_MIN_COMPUTE_INVOCATIONS,
-    `Hardware mode got a software or limited adapter: ${JSON.stringify(adapter)}`,
-  )
   assert.ok(
     report.coreVersion >= HARDWARE_MIN_CORE_VERSION,
     `Hardware: core ${report.coreVersion} < 43`,
@@ -280,12 +224,15 @@ function assertModeExpectations(output: EpoxyE2eOutput, report: EpoxyReport): vo
   }
 }
 
-function writeReceipt(
-  run: number,
-  output: EpoxyE2eOutput,
-  report: EpoxyReport | null,
-  userAgent: string,
-): void {
+interface PassEvidence {
+  readonly run: number
+  readonly pageAdapter: PageWebGpuAdapter
+  readonly output: EpoxyE2eOutput
+  readonly report: EpoxyReport | null
+  readonly userAgent: string
+}
+
+function writeReceipt({ run, pageAdapter, output, report, userAgent }: PassEvidence): void {
   const receiptDir = process.env.EPOXY_WINK_RECEIPT_DIR
   if (!receiptDir) return
   const receipt = {
@@ -294,7 +241,7 @@ function writeReceipt(
     host: `${process.platform}-${process.arch}`,
     run,
     userAgent,
-    adapter: output.adapter,
+    pageAdapter,
     libEpoxySha256: built.libEpoxySha256,
     testWasmSha256: sha256Bytes(readFileSync(built.preparedWasmPath)),
     exitCode: output.exitCode,
@@ -308,7 +255,7 @@ function writeReceipt(
 }
 
 async function runPass(run: number): Promise<void> {
-  const browser = await chromium.launch(LAUNCH_BY_MODE[adapterMode])
+  const browser = await openWebGpuChromium(adapterMode)
   try {
     const page = await (await browser.newContext()).newPage()
     const consoleErrors: string[] = []
@@ -317,6 +264,7 @@ async function runPass(run: number): Promise<void> {
       if (msg.type() === "error") consoleErrors.push(msg.text())
     })
     await page.goto(baseUrl, { waitUntil: "load" })
+    const pageAdapter = await verifyWebGpuAdapter(adapterMode, page)
     const output = await page.evaluate(async () => {
       const fn = (globalThis as { __runEpoxyE2e?: () => Promise<EpoxyE2eOutput> }).__runEpoxyE2e
       if (!fn) throw new Error("Missing __runEpoxyE2e entrypoint")
@@ -337,17 +285,17 @@ async function runPass(run: number): Promise<void> {
       assert.ok(report.esVersion >= MIN_ES_VERSION, `ES version ${report.esVersion}`)
       assertPixelNear(report.drawCenter, DRAW_RGBA, "Triangle center pixel")
       assertPixelNear(report.drawCorner, CLEAR_RGBA, "Clear corner pixel")
-      assertModeExpectations(output, report)
+      assertModeExpectations(report)
       assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
     } finally {
-      writeReceipt(run, output, report, userAgent)
+      writeReceipt({ run, pageAdapter, output, report, userAgent })
     }
   } finally {
     await browser.close()
   }
 }
 
-describe(`libepoxy over Wink on Chromium (${adapterMode})`, () => {
+describe(`libepoxy over Wink on Chromium (${webGpuAdapterLabel(adapterMode)})`, () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
       `epoxy version, extensions and draw, pass ${run}/${STABILITY_RUNS}`,

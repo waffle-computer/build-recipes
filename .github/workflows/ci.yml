@@ -166,10 +166,11 @@ jobs:
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
 
-      - name: Provision digest-checked wasi-libc sysroots
+      - name: Provision digest-checked wasi-libc and C++ sysroots
         uses: ./.github/actions/wasi-libc-cache
         with:
           target: wasm32-wasip1,wasm32-wasip1-threads
+          cxx: "true"
 
       - name: Install Playwright Chromium
         uses: ./.github/actions/playwright-browsers
@@ -223,9 +224,6 @@ jobs:
           key: ${{ steps.wink-key.outputs.key }}
 
       - name: Build Wink, libepoxy and the epoxy test program (wasm32-wasip1-threads)
-        env:
-          # The pinned C++ wasi-libc sysroot is a GitHub release asset.
-          GITHUB_TOKEN: ${{ github.token }}
         run: bun packages/epoxy-wink/scripts/build-test.ts
 
       - name: Run libepoxy provenance, offline-source and hygiene tests

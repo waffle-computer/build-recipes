@@ -26,7 +26,7 @@ bun run --cwd packages/wink typecheck
 
 ## Adapters
 
-The browser E2E suites in this package, in `packages/sdl3-wink` and in `packages/webgpu-sdk`, run on SwiftShader by default, which is what hosted CI has. There Wink offers GL 3.2 and the Blender probe must report a refusal. `WEBGPU_E2E_ADAPTER=hardware` runs the same suites on the machine's GPU; the probe must then report GL ≥ 4.3 with every Blender check passing. `WINK_BLENDER_CAPS_RECEIPT=<path>` writes the receipt from the first pass.
+The browser E2E suites in this package, in `packages/sdl3-wink`, `packages/epoxy-wink` and `packages/webgpu-sdk`, run on SwiftShader by default, which is what hosted CI has. There Wink offers GL 3.2 and the Blender probe must report a refusal. `WEBGPU_E2E_ADAPTER=hardware` runs the same suites on the machine's GPU; the probe must then report GL ≥ 4.3 with every Blender check passing. Before any guest runs, each suite waits (bounded) until the page gets an adapter, because Chromium answers the first request with none while a hardware GPU process starts. `WINK_BLENDER_CAPS_RECEIPT=<path>` writes the receipt from the first pass.
 
 ```sh
 WEBGPU_E2E_ADAPTER=hardware WINK_BLENDER_CAPS_RECEIPT=caps.json bun run --cwd packages/wink test:e2e

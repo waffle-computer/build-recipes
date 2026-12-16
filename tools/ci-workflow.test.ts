@@ -97,6 +97,12 @@ describe("CI workflow security and gate invariants", () => {
     expect(wasiLibc).toContain("steps.cache-key.outputs.target_key")
     expect(wasiLibc).toContain("--download-only")
     expect(wasiLibc).toContain("--extract")
+    // C++ companions share the digest-checked path; only the download step sees a token.
+    expect(wasiLibc).toContain('target_key="$target_key-cxx"')
+    expect(wasiLibc).toContain('provision_flags="--cxx"')
+    const wasiExtractStart = wasiLibc.indexOf("- name: Verify wasi-libc archive digest")
+    expect(wasiExtractStart).toBeGreaterThan(0)
+    expect(wasiLibc.slice(wasiExtractStart)).not.toContain("GITHUB_TOKEN")
 
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
     expect(buildFamily).toContain("path: .waffle-cache/wasi-sdk/archives")
@@ -120,25 +126,14 @@ describe("CI workflow security and gate invariants", () => {
     expect(ci).toContain("--download-all --archive-dir .waffle-cache/sdk/archives")
     const toolsJobStart = ci.indexOf("  tools:")
     const toolsTestStart = ci.indexOf("- name: Run tool, ABI, and SDK tests")
-    const gpuJobStart = ci.indexOf("  webgpu-sdk:")
     const rustGuestsStart = ci.indexOf("  rust-guests:")
     expect(toolsJobStart).toBeGreaterThan(0)
     expect(toolsTestStart).toBeGreaterThan(toolsJobStart)
-    expect(gpuJobStart).toBeGreaterThan(toolsTestStart)
-    expect(rustGuestsStart).toBeGreaterThan(gpuJobStart)
+    expect(rustGuestsStart).toBeGreaterThan(toolsTestStart)
     expect(ci.slice(toolsJobStart, toolsTestStart)).toContain("dtolnay/rust-toolchain@")
-    expect(ci.slice(toolsTestStart, gpuJobStart)).not.toContain("GITHUB_TOKEN")
-    // The GPU stack job hands a token only to the step that downloads the C++ sysroot.
-    const gpuJob = ci.slice(gpuJobStart, rustGuestsStart)
-    const winkBuildStart = gpuJob.indexOf("- name: Build Wink, libepoxy and the epoxy test program")
-    const epoxyTestsStart = gpuJob.indexOf("- name: Run libepoxy provenance")
-    expect(winkBuildStart).toBeGreaterThan(0)
-    expect(epoxyTestsStart).toBeGreaterThan(winkBuildStart)
-    expect(gpuJob.slice(0, winkBuildStart)).not.toContain("GITHUB_TOKEN")
-    expect(gpuJob.slice(winkBuildStart, epoxyTestsStart)).toContain(
-      "GITHUB_TOKEN: ${{ github.token }}",
-    )
-    expect(gpuJob.slice(epoxyTestsStart)).not.toContain("GITHUB_TOKEN")
+    expect(ci.slice(toolsTestStart, rustGuestsStart)).not.toContain("GITHUB_TOKEN")
+    // The GPU stack job builds C++ (Wink, Tint) from the cached, digest-checked C++ sysroot.
+    expect(ci.slice(toolsTestStart, rustGuestsStart)).toContain('cxx: "true"')
     expect(ci).toContain('check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"')
     expect(ci).toContain('check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"')
     expect(ci).toContain('check_job "pair-qualify" "$HAS_PAIR_QUALIFY" "$PAIR_QUALIFY_RESULT"')
