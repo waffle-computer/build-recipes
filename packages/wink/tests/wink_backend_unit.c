@@ -93,6 +93,7 @@ typedef struct MockState {
     WGPUStatus device_limits_status;
     uint32_t device_max_texture_2d;
     int wgsl_cache_open_calls;
+    int wgsl_cache_close_calls;
     uint64_t wgsl_cache_caps_hash;
 
     int live_instances;
@@ -354,6 +355,10 @@ WGPUStatus wgpuDeviceGetLimits(WGPUDevice device, WGPULimits *limits) {
 void wink_waffle_wgsl_cache_open(uint64_t caps_hash) {
     g_mock.wgsl_cache_open_calls += 1;
     g_mock.wgsl_cache_caps_hash = caps_hash;
+}
+
+void wink_waffle_wgsl_cache_close(void) {
+    g_mock.wgsl_cache_close_calls += 1;
 }
 
 void wgpuAdapterAddRef(WGPUAdapter adapter) {
@@ -1219,6 +1224,7 @@ static uint64_t acquire_and_read_caps_hash(uint32_t max_texture_2d, WGPUStatus l
     wink_waffle_release_device();
     wink_waffle_shutdown_instance();
     assert(g_mock.wgsl_cache_open_calls == (limits_status == WGPUStatus_Success ? 1 : 0));
+    assert(g_mock.wgsl_cache_close_calls == 1);
     return g_mock.wgsl_cache_caps_hash;
 }
 

@@ -94,10 +94,12 @@ bool wink_waffle_map_buffer_read(
 void wink_waffle_yield_frames(int frames);
 
 /* Persistent WGSL cache ($XDG_CACHE_HOME/wink/wgsl-<build id>-<caps hash>.bin).
- * Open loads it when Wink acquires its device; persist runs when the last GL
- * context is destroyed and rewrites the file only if this process translated
- * something since the file was last read or written. */
+ * Open loads it when Wink acquires its device and close forgets it when Wink
+ * releases the device; persist runs when the last GL context is destroyed and
+ * rewrites the file only if this process translated something since the file
+ * was last read or written. */
 void wink_waffle_wgsl_cache_open(uint64_t caps_hash);
+void wink_waffle_wgsl_cache_close(void);
 void wink_waffle_wgsl_cache_persist(void);
 
 /* gex's in-memory WGSL cache (gex_wgpu_tint.cpp), linked into libwink.a. */

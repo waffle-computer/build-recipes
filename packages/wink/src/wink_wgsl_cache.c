@@ -31,8 +31,14 @@ enum {
     WGSL_CACHE_TMP_NONCE_BYTES = 8,
     /* gex_wgsl_cache_dump's only_fresh: a dump of only this run's entries
      * would replace the whole cache with them. */
-    WGSL_CACHE_DUMP_EVERY_ENTRY = 0
+    WGSL_CACHE_DUMP_EVERY_ENTRY = 0,
+    /* A blob is the WGSL plus a 20-byte head per entry: allow twice the budget. */
+    WGSL_CACHE_FILE_BUDGET_FACTOR = 2
 };
+
+/* gex_wgpu_tint.cpp's default budget and the variable that overrides it. */
+static const uint64_t k_gex_default_budget_bytes = 32ull << 20;
+static const char k_gex_budget_env[] = "GEX_WGSL_CACHE_BYTES";
 
 static const mode_t k_cache_dir_mode = 0700;
 static const mode_t k_cache_file_mode = 0600;
@@ -67,11 +73,17 @@ static bool resolve_cache_dir(char *out, size_t cap) {
     return n > 0 && (size_t)n < cap;
 }
 
-static bool make_dir(const char *path) {
-    if (mkdir(path, k_cache_dir_mode) == 0) return true;
-    if (errno != EEXIST) return false;
+static bool is_dir(const char *path) {
     struct stat st;
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+/* Existing directories are never passed to mkdir: a read-only ancestor
+ * reports EROFS or EACCES before EEXIST. */
+static bool make_dir(const char *path) {
+    if (is_dir(path)) return true;
+    if (mkdir(path, k_cache_dir_mode) == 0) return true;
+    return errno == EEXIST && is_dir(path);
 }
 
 /* mkdir -p: XDG asks for missing cache directories to be created. */
@@ -90,10 +102,20 @@ static bool make_dirs(const char *dir) {
     return make_dir(partial);
 }
 
+/* Larger files are ignored: wasm linear memory never shrinks once grown. */
+static uint64_t max_file_bytes(void) {
+    const char *env = getenv(k_gex_budget_env);
+    uint64_t budget = (env != NULL && env[0] != '\0')
+        ? (uint64_t)strtoull(env, NULL, 0)
+        : k_gex_default_budget_bytes;
+    uint64_t max = budget * WGSL_CACHE_FILE_BUDGET_FACTOR;
+    return max < UINT32_MAX ? max : UINT32_MAX;
+}
+
 static bool read_whole_file(int fd, uint8_t **out_bytes, uint32_t *out_len) {
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) return false;
-    if (st.st_size <= 0 || (uint64_t)st.st_size > UINT32_MAX) return false;
+    if (st.st_size <= 0 || (uint64_t)st.st_size > max_file_bytes()) return false;
     uint32_t len = (uint32_t)st.st_size;
     uint8_t *bytes = (uint8_t *)malloc(len);
     if (bytes == NULL) return false;
@@ -114,7 +136,7 @@ static bool read_whole_file(int fd, uint8_t **out_bytes, uint32_t *out_len) {
 }
 
 static void load_cache_file(const char *path) {
-    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return;
     uint8_t *blob = NULL;
     uint32_t len = 0u;
@@ -149,6 +171,10 @@ void wink_waffle_wgsl_cache_open(uint64_t caps_hash) {
     g_cache.synced_misses = current_misses();
 }
 
+void wink_waffle_wgsl_cache_close(void) {
+    g_cache.enabled = false;
+}
+
 static bool write_all(int fd, const uint8_t *bytes, uint32_t len) {
     uint32_t put = 0u;
     while (put < len) {
@@ -179,7 +205,9 @@ static bool replace_file(const char *path, const uint8_t *bytes, uint32_t len) {
     bool written = write_all(fd, bytes, len);
     bool closed = close(fd) == 0;
     if (written && closed && rename(tmp, path) == 0) return true;
+    int err = errno;
     unlink(tmp);
+    errno = err;
     return false;
 }
 

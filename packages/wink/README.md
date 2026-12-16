@@ -22,7 +22,7 @@ Tint's SPIR-V to WGSL translation is most of a shader compile. gex keeps its ans
 - The build id is a hash of every Tint and Mesa-Wink pin and patch, computed by `scripts/build-wink.ts`. gex embeds the same id in each blob and refuses blobs from any other build.
 - The caps hash covers the device's WebGPU limits and the features Wink enabled.
 - The file is loaded when Wink acquires its device. When the last GL context is destroyed, it is rewritten only if this process translated something since it was read: a full dump of gex's cache, written to a temp file and renamed over the old one.
-- A missing, refused or unreadable file is ignored and replaced on the next write. Two programs writing at once each install a complete file; the last one wins.
+- A missing, refused or unreadable file, a symlink, or a file over twice gex's WGSL budget is ignored and replaced on the next write. Two programs writing at once each install a complete file; the last one wins.
 
 ## Commands
 

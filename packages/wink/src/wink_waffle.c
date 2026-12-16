@@ -772,6 +772,7 @@ void wink_waffle_release_device(void) {
         wgpuInstanceRelease(inst);
     }
     replace_stored_adapter(NULL);
+    wink_waffle_wgsl_cache_close();
     /* Keep the process-wide WGPUInstance alive across wink_shutdown()/wink_init()
      * cycles so primary graphics sessions reuse their single runtime_gpu connection;
      * wink_waffle_atexit() releases g_waffle_instance cleanly on process exit. */

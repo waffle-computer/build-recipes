@@ -300,6 +300,7 @@ function computeWinkBuildKey(
       waffleWebGpuH: sha256File(join(packageRoot, "../webgpu-sdk/include/waffle_webgpu.h")),
       runtimeWebGpuH: sha256File(join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h")),
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
+      winkBuildId: computeWinkBuildId(),
       sdkPath,
       sysrootPath,
       tintHash: sha256File(tint.libWinkTintPath),

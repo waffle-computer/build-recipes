@@ -251,11 +251,44 @@ static void test_refused_or_unreadable_files_are_ignored_then_replaced(void) {
     CHECK(count_entries(dir) == 1, "failed replace leaves no temp file");
 }
 
+static void test_symlinks_oversized_files_and_close(void) {
+    reset_gex();
+    fresh_scratch();
+    char dir[UNIT_PATH_MAX];
+    char path[UNIT_PATH_MAX];
+    char target[UNIT_PATH_MAX];
+    join(dir, g_scratch, "wink");
+    join(path, dir, k_file_name);
+    join(target, g_scratch, "elsewhere.bin");
+    set_env(g_scratch, NULL);
+    CHECK(mkdir(dir, 0700) == 0, "mkdir cache dir");
+
+    write_file(target, k_first_dump);
+    CHECK(symlink(target, path) == 0, "symlink at the cache path");
+    wink_waffle_wgsl_cache_open(k_caps_hash);
+    CHECK(g_gex.load_calls == 0, "symlink not followed");
+    CHECK(unlink(path) == 0, "remove symlink");
+
+    write_file(path, k_first_dump);
+    setenv("GEX_WGSL_CACHE_BYTES", "4", 1);
+    wink_waffle_wgsl_cache_open(k_caps_hash);
+    unsetenv("GEX_WGSL_CACHE_BYTES");
+    CHECK(g_gex.load_calls == 0, "file over twice gex's budget ignored");
+    wink_waffle_wgsl_cache_open(k_caps_hash);
+    CHECK(g_gex.load_calls == 1, "file within the default budget loaded");
+
+    wink_waffle_wgsl_cache_close();
+    add_misses(1u);
+    wink_waffle_wgsl_cache_persist();
+    CHECK(g_gex.dump_calls == 0, "closed: nothing written");
+}
+
 int main(void) {
     test_no_home_disables_cache();
     test_cold_run_writes_full_dump_under_home();
     test_warm_run_rewrites_only_after_new_misses();
     test_refused_or_unreadable_files_are_ignored_then_replaced();
+    test_symlinks_oversized_files_and_close();
     printf("WINK_WGSL_CACHE_UNIT_OK\n");
     return 0;
 }
