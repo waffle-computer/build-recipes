@@ -152,6 +152,7 @@ const ICC_OUTPUT = { path: "testout_rgb_islow.icc", md5: "b06a39d730129122e85c13
 
 async function md5Of(context: LibraryTestContext, path: string): Promise<string> {
   const bytes = await context.runtime.filesystem.readFile(`${context.directory}/${path}`)
+  assert.ok(bytes, `${path} was not written`)
   return createHash("md5").update(bytes).digest("hex")
 }
 
