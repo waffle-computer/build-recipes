@@ -12,7 +12,7 @@
   "scripts": {
     "build": "bun scripts/build-sdk.ts",
     "build:wayland-sdk": "bun scripts/build-wayland-sdk.ts",
-    "test": "bun test tests/webgpu-conformance.test.ts",
+    "test": "bun test tests/webgpu-conformance.test.ts tests/wayland-sdk.test.ts",
     "test:e2e": "bun test tests/browser-e2e.test.ts",
     "typecheck": "tsc -p ."
   },

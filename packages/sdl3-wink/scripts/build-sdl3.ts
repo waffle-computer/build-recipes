@@ -9,6 +9,12 @@ import {
   stageWebGpuSdkHeaders,
   type StagedWebGpuSdkHeaders,
 } from "../../webgpu-sdk/scripts/build-sdk.ts"
+import {
+  buildWaylandSdk,
+  verifyOfflineWaylandSdkPreflight,
+  type PreparedWaylandSdk,
+  type WaylandSdkTargetLibs,
+} from "../../webgpu-sdk/scripts/build-wayland-sdk.ts"
 import { buildWink, verifyOfflineWinkPreflight } from "../../wink/scripts/build-wink.ts"
 import {
   ensureAtomicPinnedSourceCache,
@@ -18,12 +24,6 @@ import {
   verifySingleThreadedArchiveHygiene,
   type SourcePinEntry,
 } from "../../wink/scripts/common.ts"
-import {
-  buildWaylandDeps,
-  verifyOfflineWaylandDepsPreflight,
-  type BuiltWaylandDeps,
-  type TargetWaylandDeps,
-} from "./build-wayland-deps.ts"
 import {
   ALL_SDL3_TARGETS,
   applyPatchFile,
@@ -75,7 +75,7 @@ export interface BuiltSdl3Target {
 }
 
 export interface BuiltSdl3Artifacts {
-  readonly waylandDeps: BuiltWaylandDeps
+  readonly wayland: PreparedWaylandSdk
   readonly targets: Readonly<Partial<Record<WasiTarget, BuiltSdl3Target>>>
 }
 
@@ -156,8 +156,7 @@ function computeSdlBuildKey(
   sysrootPath: string,
   winkIncludeDir: string,
   webgpuHeaders: StagedWebGpuSdkHeaders,
-  targetWayland: TargetWaylandDeps,
-  waylandSourcePins: readonly SourcePinEntry[],
+  targetWayland: WaylandSdkTargetLibs,
 ): string {
   const patchHashes = sourcesLock.upstreams.sdl3.patches.map((relPath) =>
     sha256File(join(packageRoot, relPath)),
@@ -169,7 +168,6 @@ function computeSdlBuildKey(
   return sha256String(
     JSON.stringify({
       sdl3: getSdlSourcePins(sourcesLock.upstreams.sdl3),
-      waylandSourcePins,
       target,
       patches: patchHashes,
       staged: stagedHashes,
@@ -180,10 +178,7 @@ function computeSdlBuildKey(
       winkHeader: sha256File(join(winkIncludeDir, "wink.h")),
       winkWaffleHeader: sha256File(join(winkIncludeDir, "wink_waffle.h")),
       webgpuHeaders: webgpuHeaderHashes,
-      waylandClientHash: sha256File(targetWayland.waylandClientLib),
-      waylandCursorHash: sha256File(targetWayland.waylandCursorLib),
-      xkbcommonHash: sha256File(targetWayland.xkbcommonLib),
-      ffiHash: sha256File(targetWayland.ffiLib),
+      waylandInputKey: targetWayland.inputKey,
     }),
   )
 }
@@ -216,13 +211,13 @@ export function verifySdlArchiveHygiene(
 function buildSdl3Target(
   target: WasiTarget,
   getPatchedSdlDir: () => string,
-  waylandDeps: BuiltWaylandDeps,
+  wayland: PreparedWaylandSdk,
   winkIncludeDir: string,
   webgpuHeaders: StagedWebGpuSdkHeaders,
 ): BuiltSdl3Target {
   const { cfg, env } = ensureWasiConfig(target, true)
-  const targetWayland = waylandDeps.targets[target]
-  assert.ok(targetWayland, `Missing Wayland deps for target ${target}`)
+  const targetWayland = wayland.targets[target]
+  assert.ok(targetWayland, `Missing Wayland SDK archives for target ${target}`)
 
   const prefixDir = join(sdlOutDir, target)
   const libSdl3Path = join(prefixDir, "lib/libSDL3.a")
@@ -234,7 +229,6 @@ function buildSdl3Target(
     winkIncludeDir,
     webgpuHeaders,
     targetWayland,
-    waylandDeps.sourcePins,
   )
 
   if (
@@ -271,7 +265,7 @@ function buildSdl3Target(
     `-I${winkIncludeDir}`,
     `-I${webgpuHeaders.publicIncludeDir}`,
     `-I${webgpuHeaders.stagedIncludeDir}`,
-    `-I${waylandDeps.includeDir}`,
+    `-I${wayland.includeDir}`,
   ].join(" ")
 
   const toolEnv: NodeJS.ProcessEnv = {
@@ -302,7 +296,7 @@ function buildSdl3Target(
     "-DCMAKE_BUILD_TYPE=Release",
     `-DCMAKE_INSTALL_PREFIX=${prefixDir}`,
     `-DCMAKE_C_FLAGS=${cFlags}`,
-    `-DWAYLAND_SCANNER=${waylandDeps.waylandScanner}`,
+    `-DWAYLAND_SCANNER=${wayland.waylandScanner}`,
     "-DSDL_SHARED=OFF",
     "-DSDL_STATIC=ON",
     "-DSDL_TEST_LIBRARY=OFF",
@@ -374,7 +368,7 @@ function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTa
   const primaryTarget = targets[0] ?? wasiTarget
   resolveOfflineArchive(archiveDir, "sdl3", sourcesLock.upstreams.sdl3.archiveSha256)
   verifyOfflineWinkPreflight(archiveDir, primaryTarget)
-  verifyOfflineWaylandDepsPreflight(archiveDir, targets)
+  verifyOfflineWaylandSdkPreflight(archiveDir, targets)
   for (const target of targets) {
     resolveOfflineSysrootEnv({ target, cpp: true })
   }
@@ -399,7 +393,7 @@ export async function buildSdl3(
   }
   const webgpuHeaders = stageWebGpuSdkHeaders()
   const wink = buildWink(primaryTarget, options)
-  const waylandDeps = await buildWaylandDeps(targets, options)
+  const wayland = await buildWaylandSdk(targets, options)
   let cachedPatchedDir: string | null = null
   const getPatchedSdlDir = (): string => {
     cachedPatchedDir ??= stagePatchedSdlTree()
@@ -411,12 +405,12 @@ export async function buildSdl3(
     built[target] = buildSdl3Target(
       target,
       getPatchedSdlDir,
-      waylandDeps,
+      wayland,
       wink.includeDir,
       webgpuHeaders,
     )
   }
-  return { waylandDeps, targets: built }
+  return { wayland, targets: built }
 }
 
 const isEntrypoint =
