@@ -36,6 +36,7 @@ export const SELECTION_REASONS = {
   docsOnly: "docs-only",
   scopedFamilies: "scoped-families",
   scopedWebGpuSdk: "scoped-webgpu-sdk",
+  scopedWink: "scoped-wink",
 } as const
 
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
@@ -70,6 +71,7 @@ const SHARED_ROOT_FILES = new Set([
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
+const WINK_PREFIX = "packages/wink/"
 const GUEST_CRATE_PREFIXES = GUEST_CRATES.map((crate) => `packages/${crate}/`)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 const PAIR_FAMILIES = new Set<string>([PAIR_PEERS.coreutils, PAIR_PEERS.findutils])
@@ -92,6 +94,8 @@ export type CiPlanResult = {
   readonly has_rust_guests: boolean
   readonly has_tools: boolean
   readonly has_webgpu_sdk: boolean
+  /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
+  readonly has_wink: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
   readonly missing_pair_peer: MissingPairPeer
@@ -165,65 +169,84 @@ function computePairSelection(
   return { hasPair: false, missingPeer: PAIR_PEERS.none }
 }
 
+type PlanSelection = {
+  readonly families: readonly CanonicalFamily[]
+  readonly guests: boolean
+  readonly tools: boolean
+  readonly webGpuSdk: boolean
+  readonly wink: boolean
+  readonly reason: SelectionReason
+}
+
 function buildPlan(
-  selectedFamilies: readonly CanonicalFamily[],
-  includeGuests: boolean,
-  includeTools: boolean,
-  includeWebGpuSdk: boolean,
+  selection: PlanSelection,
   onboardedFamilies: readonly CanonicalFamily[],
   onboardedGuestCrates: readonly GuestCrate[],
-  reason: SelectionReason,
 ): CiPlanResult {
-  const guests = filterGuestCrates(includeGuests, onboardedGuestCrates)
+  const selectedFamilies = selection.families
+  const guests = filterGuestCrates(selection.guests, onboardedGuestCrates)
   const browsers = selectedFamilies.length > 0 ? [...BROWSER_ENGINES] : []
   const pair = computePairSelection(selectedFamilies, onboardedFamilies)
   return {
     families: { family: selectedFamilies },
     rust_guests: { guest: guests },
-    tools: { suite: includeTools ? ["tools"] : [] },
+    tools: { suite: selection.tools ? ["tools"] : [] },
     browser: { engine: browsers },
     has_families: selectedFamilies.length > 0,
     has_rust_guests: guests.length > 0,
-    has_tools: includeTools,
-    has_webgpu_sdk: includeWebGpuSdk,
+    has_tools: selection.tools,
+    has_webgpu_sdk: selection.webGpuSdk,
+    has_wink: selection.wink,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
     missing_pair_peer: pair.missingPeer,
-    selection_reason: reason,
+    selection_reason: selection.reason,
   }
+}
+
+function scopedReason(
+  selectedFamilies: readonly CanonicalFamily[],
+  matchedWebGpuSdk: boolean,
+  matchedWink: boolean,
+): SelectionReason {
+  if (selectedFamilies.length > 0) return SELECTION_REASONS.scopedFamilies
+  if (matchedWebGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
+  if (matchedWink) return SELECTION_REASONS.scopedWink
+  return SELECTION_REASONS.scopedFamilies
 }
 
 export function planCiMatrix(input: CiPlanInput): CiPlanResult {
   const onboardedFamilies = input.onboardedFamilies ?? ONBOARDED_FAMILIES
   const onboardedGuestCrates = input.onboardedGuestCrates ?? ONBOARDED_GUEST_CRATES
   const allFamilies = new Set<CanonicalFamily>(CANONICAL_FAMILIES)
+  const fullSelection = (reason: SelectionReason): PlanSelection => ({
+    families: filterCanonicalFamilies(allFamilies, onboardedFamilies),
+    guests: true,
+    tools: true,
+    webGpuSdk: true,
+    wink: true,
+    reason,
+  })
 
   if (input.eventName !== CI_EVENTS.pullRequest) {
     return buildPlan(
-      filterCanonicalFamilies(allFamilies, onboardedFamilies),
-      true,
-      true,
-      true,
+      fullSelection(SELECTION_REASONS.fullEvent),
       onboardedFamilies,
       onboardedGuestCrates,
-      SELECTION_REASONS.fullEvent,
     )
   }
 
   if (input.changedFiles === null || input.changedFiles.length === 0) {
     return buildPlan(
-      filterCanonicalFamilies(allFamilies, onboardedFamilies),
-      true,
-      true,
-      true,
+      fullSelection(SELECTION_REASONS.incompleteDiff),
       onboardedFamilies,
       onboardedGuestCrates,
-      SELECTION_REASONS.incompleteDiff,
     )
   }
 
   const matchedFamilies = new Set<CanonicalFamily>()
   let matchedWebGpuSdk = false
+  let matchedWink = false
   let allDocsOnly = true
 
   for (const rawPath of input.changedFiles) {
@@ -232,29 +255,25 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     allDocsOnly = false
     if (isSharedInputPath(filePath)) {
       return buildPlan(
-        filterCanonicalFamilies(allFamilies, onboardedFamilies),
-        true,
-        true,
-        true,
+        fullSelection(SELECTION_REASONS.sharedInput),
         onboardedFamilies,
         onboardedGuestCrates,
-        SELECTION_REASONS.sharedInput,
       )
     }
     if (filePath.startsWith(WEBGPU_SDK_PREFIX)) {
       matchedWebGpuSdk = true
       continue
     }
+    if (filePath.startsWith(WINK_PREFIX)) {
+      matchedWink = true
+      continue
+    }
     const family = familyFromPath(filePath)
     if (family === null) {
       return buildPlan(
-        filterCanonicalFamilies(allFamilies, onboardedFamilies),
-        true,
-        true,
-        true,
+        fullSelection(SELECTION_REASONS.unknownPath),
         onboardedFamilies,
         onboardedGuestCrates,
-        SELECTION_REASONS.unknownPath,
       )
     }
     matchedFamilies.add(family)
@@ -262,30 +281,33 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
 
   if (allDocsOnly) {
     return buildPlan(
-      [],
-      false,
-      true,
-      false,
+      {
+        families: [],
+        guests: false,
+        tools: true,
+        webGpuSdk: false,
+        wink: false,
+        reason: SELECTION_REASONS.docsOnly,
+      },
       onboardedFamilies,
       onboardedGuestCrates,
-      SELECTION_REASONS.docsOnly,
     )
   }
 
   const selectedFamilies = filterCanonicalFamilies(matchedFamilies, onboardedFamilies)
   const needsGuests = selectedFamilies.some((family) => PAIR_FAMILIES.has(family))
-  const reason =
-    selectedFamilies.length === 0 && matchedWebGpuSdk
-      ? SELECTION_REASONS.scopedWebGpuSdk
-      : SELECTION_REASONS.scopedFamilies
   return buildPlan(
-    selectedFamilies,
-    needsGuests,
-    true,
-    matchedWebGpuSdk,
+    {
+      families: selectedFamilies,
+      guests: needsGuests,
+      tools: true,
+      webGpuSdk: matchedWebGpuSdk,
+      /* wink_waffle.c compiles against the WebGPU SDK headers. */
+      wink: matchedWink || matchedWebGpuSdk,
+      reason: scopedReason(selectedFamilies, matchedWebGpuSdk, matchedWink),
+    },
     onboardedFamilies,
     onboardedGuestCrates,
-    reason,
   )
 }
 
@@ -359,6 +381,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_rust_guests=${String(plan.has_rust_guests)}`,
     `has_tools=${String(plan.has_tools)}`,
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
+    `has_wink=${String(plan.has_wink)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,
     `missing_pair_peer=${plan.missing_pair_peer}`,
