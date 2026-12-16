@@ -97,7 +97,7 @@ import {
   verifyHardwareQualification,
   type HardwareReceiptFile,
 } from "./hardware-qualification-receipt.ts"
-import { QUALIFICATION_POLICY_BY_FAMILY, type HardwareProfile } from "./qualification-policy.ts"
+import { QUALIFICATION_POLICY_BY_FAMILY, type HardwareRequirement } from "./qualification-policy.ts"
 import {
   RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
   type DownloadedFamilyArtifactRecord,
@@ -136,7 +136,7 @@ export interface AssembleReleaseOptions {
   readonly sourceCommitOverride?: string
   readonly mainRef?: string
   readonly resolveUpstreamArchives?: typeof pinnedUpstreamArchivesForFamily
-  readonly requiredHardwareProfiles?: (family: CanonicalFamily) => readonly HardwareProfile[]
+  readonly hardwareRequirement?: (family: CanonicalFamily) => HardwareRequirement
 }
 
 export interface AssembledReleaseResult {
@@ -368,14 +368,14 @@ export interface CommittedHardwareReceiptCheck {
   readonly trackedBlobs: ReadonlyMap<string, string>
   readonly family: CanonicalFamily
   readonly releasedWasmSha256: ReadonlyMap<string, string>
-  readonly requiredProfiles: readonly HardwareProfile[]
+  readonly requirement: HardwareRequirement
 }
 
 /** Verify the hardware receipts committed at the release commit for one family. */
 export function verifyCommittedHardwareReceipts(check: CommittedHardwareReceiptCheck): void {
   verifyHardwareQualification({
     family: check.family,
-    requiredProfiles: check.requiredProfiles,
+    requirement: check.requirement,
     releasedWasmSha256: check.releasedWasmSha256,
     receipts: committedHardwareReceipts(check.repoRoot, check.family, check.trackedBlobs),
     isReleaseAncestor: (commit) => isAncestorCommit(check.repoRoot, commit, check.releaseCommit),
@@ -1031,9 +1031,9 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
 
   // 4. Bind committed hardware receipts to the released wasm for every required profile.
   const trackedBlobs = listTrackedBlobsAtCommit(repoRoot, sourceCommit)
-  const hardwareProfilesFor =
-    options.requiredHardwareProfiles ??
-    ((family: CanonicalFamily) => QUALIFICATION_POLICY_BY_FAMILY[family].hardwareProfiles)
+  const hardwareRequirementFor =
+    options.hardwareRequirement ??
+    ((family: CanonicalFamily) => QUALIFICATION_POLICY_BY_FAMILY[family].hardware)
   for (const bundle of bundles) {
     verifyCommittedHardwareReceipts({
       repoRoot,
@@ -1041,7 +1041,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       trackedBlobs,
       family: bundle.manifest.family,
       releasedWasmSha256: releasedWasmSha256(bundle),
-      requiredProfiles: hardwareProfilesFor(bundle.manifest.family),
+      requirement: hardwareRequirementFor(bundle.manifest.family),
     })
   }
 

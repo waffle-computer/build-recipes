@@ -28,15 +28,55 @@ export type HardwareProfile = (typeof HARDWARE_PROFILE)[keyof typeof HARDWARE_PR
 
 /**
  * A hosted-engine expectation for one probe. `run` asserts the command's status and output;
- * `refuse` asserts a non-zero exit, inside the hang cap, whose stderr names the refusal.
+ * `refuse` asserts an ordinary exit, inside the hang cap, with the named non-zero status and a
+ * stderr that names the refusal. Signals, start failures and runtime exceptions never qualify.
  */
 export type ProbeExpectation =
   | { readonly outcome: typeof PROBE_OUTCOME.RUN }
   | {
       readonly outcome: typeof PROBE_OUTCOME.REFUSE
       readonly reason: RefusalReason
+      readonly status: number
       readonly stderrContains: string
     }
+
+/** The runtime's exit kind for a guest that returned from `main` or called `exit`. */
+export const ORDINARY_EXIT_KIND = "exited"
+/** Recorded when `runtime.run()` itself threw, so no guest exit exists. */
+export const RUN_THREW_EXIT_KIND = "run-threw"
+/** Recorded when the runtime reported no exit at all. */
+export const NO_EXIT_KIND = "none"
+
+const REFUSAL_REASON_SET: ReadonlySet<string> = new Set(Object.values(REFUSAL_REASON))
+
+/** Reject refusal expectations that a crash, a clean exit or any stderr could satisfy. */
+export function assertProbeExpectation(expectation: ProbeExpectation, label: string): void {
+  if (expectation.outcome === PROBE_OUTCOME.RUN) return
+  if (!REFUSAL_REASON_SET.has(expectation.reason)) {
+    throw new Error(`${label}: unknown refusal reason "${expectation.reason}"`)
+  }
+  if (!Number.isSafeInteger(expectation.status) || expectation.status <= 0) {
+    throw new Error(`${label}: refusal status must be a positive exit code`)
+  }
+  if (expectation.stderrContains.trim().length === 0) {
+    throw new Error(`${label}: refusal must name a non-empty stderr marker`)
+  }
+}
+
+export function refuseExpectation(
+  reason: RefusalReason,
+  status: number,
+  stderrContains: string,
+): ProbeExpectation {
+  const expectation: ProbeExpectation = {
+    outcome: PROBE_OUTCOME.REFUSE,
+    reason,
+    status,
+    stderrContains,
+  }
+  assertProbeExpectation(expectation, `refusal (${reason})`)
+  return expectation
+}
 
 export interface ConsumerCommandSpec {
   readonly family: string
@@ -54,9 +94,25 @@ export interface ConsumerProbe extends ConsumerCommandSpec {
   readonly expect: Readonly<Record<BrowserEngine, ProbeExpectation>>
 }
 
+/**
+ * Lab hardware a release requires: one receipt per profile, each carrying every named GL check
+ * (passing) and every named suite (with passing tests and no failures).
+ */
+export interface HardwareRequirement {
+  readonly profiles: readonly HardwareProfile[]
+  readonly glChecks: readonly string[]
+  readonly suites: readonly string[]
+}
+
 export interface FamilyQualificationPolicy {
   readonly probes: readonly ConsumerProbe[]
-  readonly hardwareProfiles: readonly HardwareProfile[]
+  readonly hardware: HardwareRequirement
+}
+
+export const NO_HARDWARE_REQUIREMENT: HardwareRequirement = {
+  profiles: [],
+  glChecks: [],
+  suites: [],
 }
 
 export const RUN_EXPECTATION: ProbeExpectation = { outcome: PROBE_OUTCOME.RUN }
@@ -71,7 +127,7 @@ function hostedRunPolicy(command: ConsumerCommandSpec): FamilyQualificationPolic
         expect: { chromium: RUN_EXPECTATION, firefox: RUN_EXPECTATION, webkit: RUN_EXPECTATION },
       },
     ],
-    hardwareProfiles: [],
+    hardware: NO_HARDWARE_REQUIREMENT,
   }
 }
 

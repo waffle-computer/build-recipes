@@ -7,7 +7,11 @@ import {
   parseStrictJson,
 } from "../tools/json-strict.ts"
 import { CANONICAL_FAMILIES, type CanonicalFamily } from "../tools/release-schema.ts"
-import { HARDWARE_PROFILE, type HardwareProfile } from "./qualification-policy.ts"
+import {
+  HARDWARE_PROFILE,
+  type HardwareProfile,
+  type HardwareRequirement,
+} from "./qualification-policy.ts"
 
 export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/1" as const
 /** Repo-root directory of committed receipts; outside every family's build inputs. */
@@ -77,7 +81,7 @@ export interface HardwareReceiptFile {
 
 export interface VerifyHardwareQualificationOptions {
   readonly family: CanonicalFamily
-  readonly requiredProfiles: readonly HardwareProfile[]
+  readonly requirement: HardwareRequirement
   /** Released raw `.wasm` sha256 by program id. */
   readonly releasedWasmSha256: ReadonlyMap<string, string>
   readonly receipts: readonly HardwareReceiptFile[]
@@ -176,16 +180,52 @@ export function parseHardwareReceipt(text: string, label: string): HardwareQuali
   }
 }
 
-function assertPassingVerdict(receipt: HardwareQualificationReceipt, label: string): void {
+function missingNames(required: readonly string[], present: Iterable<string>): string[] {
+  const presentSet = new Set(present)
+  return required.filter((name) => !presentSet.has(name))
+}
+
+/** A `pass` verdict counts only with non-empty evidence that covers the requirement. */
+function assertPassingVerdict(
+  receipt: HardwareQualificationReceipt,
+  label: string,
+  requirement: HardwareRequirement,
+): void {
   assert.equal(receipt.verdict, HARDWARE_VERDICT.PASS, `${label} verdict is "${receipt.verdict}"`)
-  const failedChecks = Object.entries(receipt.gl.checks)
-    .filter(([, passed]) => !passed)
-    .map(([name]) => name)
+  const checks = Object.entries(receipt.gl.checks)
+  assert.ok(checks.length > 0, `${label} passes with no GL checks`)
+  const missingChecks = missingNames(
+    requirement.glChecks,
+    checks.map(([name]) => name),
+  )
+  assert.deepEqual(missingChecks, [], `${label} is missing required GL checks: ${missingChecks}`)
+  const failedChecks = checks.filter(([, passed]) => !passed).map(([name]) => name)
   assert.deepEqual(failedChecks, [], `${label} passes with failing GL checks: ${failedChecks}`)
   assert.equal(receipt.errors.webgpu, 0, `${label} passes with WebGPU errors`)
   assert.equal(receipt.errors.bindFailed, 0, `${label} passes with bind=failed contexts`)
+  const missingSuites = missingNames(
+    requirement.suites,
+    receipt.suites.map((suite) => suite.name),
+  )
+  assert.deepEqual(missingSuites, [], `${label} is missing required suites: ${missingSuites}`)
+  const emptySuites = receipt.suites
+    .filter((suite) => suite.passed === 0)
+    .map((suite) => suite.name)
+  assert.deepEqual(emptySuites, [], `${label} passes with suites that ran no tests: ${emptySuites}`)
   const failedSuites = receipt.suites.filter((suite) => suite.failed > 0).map((suite) => suite.name)
   assert.deepEqual(failedSuites, [], `${label} passes with failing suites: ${failedSuites}`)
+}
+
+function assertRequirementNamesEvidence(family: CanonicalFamily, requirement: HardwareRequirement) {
+  if (requirement.profiles.length === 0) return
+  assert.ok(
+    requirement.glChecks.length > 0,
+    `${family}: hardware requirement names profiles but no required GL checks`,
+  )
+  assert.ok(
+    requirement.suites.length > 0,
+    `${family}: hardware requirement names profiles but no required suites`,
+  )
 }
 
 function verifyBoundReceipt(
@@ -197,13 +237,13 @@ function verifyBoundReceipt(
     options.isReleaseAncestor(receipt.sourceCommit),
     `${label} sourceCommit ${receipt.sourceCommit} is not an ancestor of the release commit`,
   )
-  assertPassingVerdict(receipt, label)
+  assertPassingVerdict(receipt, label, options.requirement)
 }
 
 /**
  * Bind committed hardware receipts to the artifact being released: each required profile
  * needs a receipt for the released wasm sha256, built from an ancestor of the release commit,
- * with a passing verdict. Receipts for other artifacts are history and are only parsed.
+ * with a passing verdict backed by every required GL check and suite. Receipts for other artifacts are history and are only parsed.
  */
 export function verifyHardwareQualification(
   options: VerifyHardwareQualificationOptions,
@@ -213,8 +253,9 @@ export function verifyHardwareQualification(
     assert.equal(receipt.family, options.family, `${file.path} belongs to family ${receipt.family}`)
     return { label: file.path, receipt }
   })
+  assertRequirementNamesEvidence(options.family, options.requirement)
   const bound: HardwareQualificationReceipt[] = []
-  for (const profile of options.requiredProfiles) {
+  for (const profile of options.requirement.profiles) {
     const forProfile = parsed.filter(({ receipt }) => receipt.profile === profile)
     assert.ok(
       forProfile.length > 0,

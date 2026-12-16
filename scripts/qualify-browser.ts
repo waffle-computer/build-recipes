@@ -284,6 +284,7 @@ function toTransportReceipt(
   return {
     transport: result.transport,
     expectation,
+    exitKind: result.command.exitKind,
     status: result.command.status,
     fetchedUrls: result.fetchedUrls,
     failureRejected: result.failureRejected,

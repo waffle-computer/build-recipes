@@ -35,7 +35,11 @@ import {
   type ReleaseProgram,
 } from "../tools/release-schema.ts"
 import {
+  assertProbeExpectation,
+  NO_EXIT_KIND,
+  ORDINARY_EXIT_KIND,
   PROBE_OUTCOME,
+  RUN_THREW_EXIT_KIND,
   type ConsumerCommandSpec,
   type ProbeExpectation,
 } from "./qualification-policy.ts"
@@ -88,6 +92,9 @@ export interface ConsumerPageOutcome {
   readonly upfrontFetches: readonly string[]
   readonly fetchedUrls: readonly string[]
   readonly command: {
+    /** The runtime's exit kind, or a sentinel when `runtime.run()` threw or reported no exit. */
+    readonly exitKind: string
+    /** Exit code of an ordinary exit; -1 otherwise. */
     readonly status: number
     readonly stdout: string
     readonly stderr: string
@@ -137,6 +144,9 @@ import {
 } from ${clientImport};
 
 const CATALOG_MAX_BYTES = ${CATALOG_MAX_BYTES};
+const ORDINARY_EXIT_KIND = ${JSON.stringify(ORDINARY_EXIT_KIND)};
+const RUN_THREW_EXIT_KIND = ${JSON.stringify(RUN_THREW_EXIT_KIND)};
+const NO_EXIT_KIND = ${JSON.stringify(NO_EXIT_KIND)};
 const CORRUPT_PROBE_PATH = "/usr/bin/waffle-corrupt-check";
 const HTTP_ERROR_PROBE_PATH = "/usr/bin/waffle-http-error-check";
 const decoder = new TextDecoder();
@@ -254,8 +264,10 @@ async function qualify() {
         env: { PATH: "/usr/bin:/bin" },
         deadlineMs: 60_000,
       });
+      const exitKind = run.exit ? run.exit.kind : NO_EXIT_KIND;
       command = {
-        status: run.exit && run.exit.kind === "exited" ? run.exit.code : -1,
+        exitKind,
+        status: exitKind === ORDINARY_EXIT_KIND ? run.exit.code : -1,
         stdout: decoder.decode(run.stdout.bytes),
         stderr: decoder.decode(run.stderr.bytes),
         stopRequested: run.stopRequested || null,
@@ -263,6 +275,7 @@ async function qualify() {
       };
     } catch (error) {
       command = {
+        exitKind: RUN_THREW_EXIT_KIND,
         status: -1,
         stdout: "",
         stderr: "",
@@ -420,28 +433,37 @@ function assertRunOutcome(
 }
 
 /**
- * A refusal is an honest, prompt failure: the command finished on its own before the hang cap,
- * exited non-zero, and its stderr or start failure names the refusal.
+ * A refusal is an honest, prompt failure: the guest exited on its own (no signal, start failure,
+ * runtime exception or hang-cap stop) with the policy's status, and its stderr names the refusal.
  */
 export function assertCommandOutcome(
   command: ConsumerPageOutcome["command"],
   spec: ConsumerCommandSpec,
   expectation: ProbeExpectation,
 ): void {
+  assertProbeExpectation(expectation, `${spec.family}/${spec.programId}`)
+  assert.equal(
+    command.stopRequested,
+    null,
+    `Command hit the hang cap (${command.stopRequested}) instead of exiting`,
+  )
+  assert.equal(
+    command.exitKind,
+    ORDINARY_EXIT_KIND,
+    `Command did not exit normally (${command.exitKind}): stderr=${command.stderr} startFailure=${command.startFailure}`,
+  )
   if (expectation.outcome === PROBE_OUTCOME.RUN) {
     assertRunOutcome(command, spec)
     return
   }
   assert.equal(
-    command.stopRequested,
-    null,
-    `Refusal (${expectation.reason}) hit the hang cap instead of exiting`,
+    command.status,
+    expectation.status,
+    `Refusal (${expectation.reason}) exited ${command.status}, expected ${expectation.status}`,
   )
-  assert.notEqual(command.status, 0, `Expected refusal (${expectation.reason}), command exited 0`)
-  const evidence = `${command.stderr}\n${command.startFailure}`
   assert.ok(
-    evidence.includes(expectation.stderrContains),
-    `Refusal (${expectation.reason}) did not report ${JSON.stringify(expectation.stderrContains)}: ${JSON.stringify(evidence)}`,
+    command.stderr.includes(expectation.stderrContains),
+    `Refusal (${expectation.reason}) did not report ${JSON.stringify(expectation.stderrContains)} on stderr: ${JSON.stringify(command.stderr)}`,
   )
 }
 

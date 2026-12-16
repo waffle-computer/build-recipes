@@ -13,7 +13,12 @@ import {
   type VerifyHardwareQualificationOptions,
 } from "./hardware-qualification-receipt.ts"
 import { verifyCommittedHardwareReceipts } from "./program-release.ts"
-import { HARDWARE_PROFILE, type HardwareProfile } from "./qualification-policy.ts"
+import {
+  HARDWARE_PROFILE,
+  NO_HARDWARE_REQUIREMENT,
+  type HardwareProfile,
+  type HardwareRequirement,
+} from "./qualification-policy.ts"
 
 const RELEASED_SHA = "a".repeat(64)
 const OTHER_SHA = "b".repeat(64)
@@ -52,13 +57,24 @@ function receiptFile(
   }
 }
 
+const REQUIRED_GL_CHECK = "framebufferComplete"
+const REQUIRED_SUITE = "conformance"
+
+function requirement(
+  profiles: readonly HardwareProfile[],
+  overrides: Partial<HardwareRequirement> = {},
+): HardwareRequirement {
+  return { profiles, glChecks: [REQUIRED_GL_CHECK], suites: [REQUIRED_SUITE], ...overrides }
+}
+
 function verify(
   receipts: readonly HardwareReceiptFile[],
   requiredProfiles: readonly HardwareProfile[] = [HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+  overrides: Partial<HardwareRequirement> = {},
 ): ReturnType<typeof verifyHardwareQualification> {
   const options: VerifyHardwareQualificationOptions = {
     family: FAMILY.AWK,
-    requiredProfiles,
+    requirement: requirement(requiredProfiles, overrides),
     releasedWasmSha256: new Map([[PROGRAM_ID, RELEASED_SHA]]),
     receipts,
     isReleaseAncestor: (commit) => commit === ANCESTOR_COMMIT,
@@ -79,7 +95,7 @@ describe("hardware qualification receipts", () => {
   })
 
   test("requires nothing from families without hardware profiles", () => {
-    expect(verify([], [])).toEqual([])
+    expect(verify([], [], NO_HARDWARE_REQUIREMENT)).toEqual([])
   })
 
   test("rejects a missing required profile", () => {
@@ -133,6 +149,39 @@ describe("hardware qualification receipts", () => {
         message,
       )
     }
+  })
+
+  test("rejects a pass verdict with empty or incomplete evidence", () => {
+    const gl = (checks: Readonly<Record<string, boolean>>) => ({
+      gl: { version: "3.3", profile: "core", checks },
+    })
+    const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
+      [gl({}), /passes with no GL checks/],
+      [gl({ depthTexture: true }), /missing required GL checks: framebufferComplete/],
+      [
+        { suites: [{ name: REQUIRED_SUITE, passed: 0, failed: 0 }] },
+        /passes with suites that ran no tests: conformance/,
+      ],
+      [
+        { suites: [{ name: "smoke", passed: 4, failed: 0 }] },
+        /missing required suites: conformance/,
+      ],
+    ]
+    for (const [overrides, message] of cases) {
+      expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, overrides)])).toThrow(
+        message,
+      )
+    }
+  })
+
+  test("rejects a hardware requirement that names no evidence to check", () => {
+    const receipts = [receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)]
+    expect(() => verify(receipts, [HARDWARE_PROFILE.PC_NVIDIA_VULKAN], { glChecks: [] })).toThrow(
+      /names profiles but no required GL checks/,
+    )
+    expect(() => verify(receipts, [HARDWARE_PROFILE.PC_NVIDIA_VULKAN], { suites: [] })).toThrow(
+      /names profiles but no required suites/,
+    )
   })
 
   test("only parses stale receipts for earlier artifacts of the same profile", () => {
@@ -211,7 +260,7 @@ describe("committed hardware receipts at release assembly", () => {
           trackedBlobs: trackedBlobsAt(repo, commit),
           family: FAMILY.AWK,
           releasedWasmSha256: new Map([[PROGRAM_ID, RELEASED_SHA]]),
-          requiredProfiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+          requirement: requirement([HARDWARE_PROFILE.PC_NVIDIA_VULKAN]),
         })
 
       // The receipt commit itself descends from the build commit; equality is not required.

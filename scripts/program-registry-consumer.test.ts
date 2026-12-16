@@ -20,7 +20,14 @@ import {
   verifyAndParseCatalogBytes,
   verifyProgramPayloadBytes,
 } from "./program-registry-consumer.ts"
-import { PROBE_OUTCOME, REFUSAL_REASON, RUN_EXPECTATION } from "./qualification-policy.ts"
+import {
+  ORDINARY_EXIT_KIND,
+  PROBE_OUTCOME,
+  REFUSAL_REASON,
+  refuseExpectation,
+  RUN_EXPECTATION,
+  RUN_THREW_EXIT_KIND,
+} from "./qualification-policy.ts"
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -230,62 +237,117 @@ describe("program-registry-consumer Vite build and verification", () => {
     )
   })
 
+  const outcomeSpec = {
+    family: "python",
+    programId: "python",
+    path: "/usr/bin/python",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdout: "Python 3.15.2\n",
+  }
+  const glFloorRefusal = {
+    outcome: PROBE_OUTCOME.REFUSE,
+    reason: REFUSAL_REASON.GL_FLOOR,
+    status: 3,
+    stderrContains: "GL 4.3 required",
+  } as const
+  const ordinaryExit = {
+    exitKind: ORDINARY_EXIT_KIND,
+    stdout: "",
+    stopRequested: null,
+    startFailure: "",
+  }
+
   test("assertCommandOutcome accepts honest refusals and rejects hangs, successes, and silent failures", () => {
-    const spec = {
-      family: "python",
-      programId: "python",
-      path: "/usr/bin/python",
-      argv: ["--version"],
-      expectedStatus: 0,
-      expectedStdout: "Python 3.15.2\n",
-    }
-    const refuse = {
-      outcome: PROBE_OUTCOME.REFUSE,
-      reason: REFUSAL_REASON.GL_FLOOR,
-      stderrContains: "GL 4.3 required",
-    } as const
-    const exited = { stdout: "", stopRequested: null, startFailure: "" }
     expect(() =>
       assertCommandOutcome(
-        { ...exited, status: 1, stderr: "wink: GL 4.3 required, adapter offers 3.2\n" },
-        spec,
-        refuse,
+        { ...ordinaryExit, status: 3, stderr: "wink: GL 4.3 required, adapter offers 3.2\n" },
+        outcomeSpec,
+        glFloorRefusal,
       ),
     ).not.toThrow()
     expect(() =>
       assertCommandOutcome(
-        { ...exited, status: -1, stderr: "", startFailure: '{"message":"GL 4.3 required"}' },
-        spec,
-        refuse,
+        { ...ordinaryExit, status: 0, stderr: "GL 4.3 required" },
+        outcomeSpec,
+        glFloorRefusal,
       ),
-    ).not.toThrow()
+    ).toThrow(/exited 0, expected 3/)
     expect(() =>
-      assertCommandOutcome({ ...exited, status: 0, stderr: "GL 4.3 required" }, spec, refuse),
-    ).toThrow(/exited 0/)
-    expect(() =>
-      assertCommandOutcome({ ...exited, status: 1, stderr: "segfault" }, spec, refuse),
+      assertCommandOutcome(
+        { ...ordinaryExit, status: 3, stderr: "segfault" },
+        outcomeSpec,
+        glFloorRefusal,
+      ),
     ).toThrow(/did not report "GL 4.3 required"/)
     expect(() =>
       assertCommandOutcome(
-        { ...exited, status: -1, stderr: "GL 4.3 required", stopRequested: "deadline" },
-        spec,
-        refuse,
+        { ...ordinaryExit, status: -1, stderr: "GL 4.3 required", stopRequested: "deadline" },
+        outcomeSpec,
+        glFloorRefusal,
       ),
     ).toThrow(/hang cap/)
     expect(() =>
       assertCommandOutcome(
-        { ...exited, status: 0, stdout: "Python 3.15.2\n", stderr: "" },
-        spec,
+        { ...ordinaryExit, status: 0, stdout: "Python 3.15.2\n", stderr: "" },
+        outcomeSpec,
         RUN_EXPECTATION,
       ),
     ).not.toThrow()
     expect(() =>
       assertCommandOutcome(
-        { ...exited, status: 1, stderr: "GL 4.3 required" },
-        spec,
+        { ...ordinaryExit, status: 1, stderr: "GL 4.3 required" },
+        outcomeSpec,
         RUN_EXPECTATION,
       ),
     ).toThrow(/Unexpected command status/)
+  })
+
+  test("assertCommandOutcome never counts crashes, runtime errors, other statuses or empty markers as refusals", () => {
+    const crashes = [
+      { ...ordinaryExit, exitKind: "signaled", status: -1, stderr: "GL 4.3 required\n" },
+      {
+        ...ordinaryExit,
+        exitKind: "start-failed",
+        status: -1,
+        stderr: "",
+        startFailure: '{"message":"GL 4.3 required"}',
+      },
+      {
+        ...ordinaryExit,
+        exitKind: RUN_THREW_EXIT_KIND,
+        status: -1,
+        stderr: "",
+        startFailure: "GL 4.3 required",
+      },
+    ]
+    for (const command of crashes) {
+      expect(() => assertCommandOutcome(command, outcomeSpec, glFloorRefusal)).toThrow(
+        new RegExp(`did not exit normally \\(${command.exitKind}\\)`),
+      )
+    }
+    expect(() =>
+      assertCommandOutcome(
+        { ...ordinaryExit, status: 1, stderr: "GL 4.3 required\n" },
+        outcomeSpec,
+        glFloorRefusal,
+      ),
+    ).toThrow(/exited 1, expected 3/)
+    expect(() =>
+      assertCommandOutcome({ ...ordinaryExit, status: 3, stderr: "anything\n" }, outcomeSpec, {
+        ...glFloorRefusal,
+        stderrContains: "",
+      }),
+    ).toThrow(/non-empty stderr marker/)
+    expect(() =>
+      assertCommandOutcome({ ...ordinaryExit, status: 0, stderr: "" }, outcomeSpec, {
+        ...glFloorRefusal,
+        status: 0,
+      }),
+    ).toThrow(/positive exit code/)
+    expect(() => refuseExpectation(REFUSAL_REASON.MEMORY_ADMISSION, 2, "  ")).toThrow(
+      /non-empty stderr marker/,
+    )
   })
 
   test("evaluateCorruptProbeResult requires encoded SHA-256 mismatch and rejects generic or HTTP errors", () => {

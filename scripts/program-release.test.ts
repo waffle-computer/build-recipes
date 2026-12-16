@@ -56,10 +56,14 @@ import {
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   HARDWARE_PROFILE,
+  NO_HARDWARE_REQUIREMENT,
+  ORDINARY_EXIT_KIND,
   PROBE_OUTCOME,
   QUALIFICATION_POLICY_BY_FAMILY,
   REFUSAL_REASON,
+  refuseExpectation,
   RUN_EXPECTATION,
+  RUN_THREW_EXIT_KIND,
   type ProbeExpectation,
 } from "./qualification-policy.ts"
 import type { GitHubArtifact } from "./download-family-bundles.ts"
@@ -485,6 +489,7 @@ function makeFamilyConsumerReceipt(
     readonly programId?: string
     readonly probe?: string
     readonly expectation?: ProbeExpectation
+    readonly exitKind?: string
     readonly status?: number
     readonly failureRejected?: boolean
     readonly httpErrorRejectedAsIntegrity?: boolean
@@ -503,6 +508,7 @@ function makeFamilyConsumerReceipt(
     raw: {
       transport: "raw",
       expectation: overrides.expectation ?? RUN_EXPECTATION,
+      exitKind: overrides.exitKind ?? ORDINARY_EXIT_KIND,
       status: overrides.status ?? 0,
       fetchedUrls: overrides.rawFetchedUrls ??
         overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm`],
@@ -515,6 +521,7 @@ function makeFamilyConsumerReceipt(
     gzip: {
       transport: "gzip",
       expectation: overrides.expectation ?? RUN_EXPECTATION,
+      exitKind: overrides.exitKind ?? ORDINARY_EXIT_KIND,
       status: overrides.status ?? 0,
       fetchedUrls: overrides.gzipFetchedUrls ??
         overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm.gz`],
@@ -970,7 +977,11 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           expectedReleaseTag: "programs-v0.0.99",
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
-          requiredHardwareProfiles: () => [HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+          hardwareRequirement: () => ({
+            profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+            glChecks: ["framebufferComplete"],
+            suites: ["conformance"],
+          }),
         }),
       /awk: missing hardware receipt for required profile "pc-nvidia-vulkan"/,
     )
@@ -1800,11 +1811,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     )
   })
   test("verifies per-engine run and refuse expectations from the family qualification policy", () => {
-    const glFloor: ProbeExpectation = {
-      outcome: PROBE_OUTCOME.REFUSE,
-      reason: REFUSAL_REASON.GL_FLOOR,
-      stderrContains: "GL 4.3 required",
-    }
+    const glFloor = refuseExpectation(REFUSAL_REASON.GL_FLOOR, 3, "GL 4.3 required")
     const awkSmoke = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.AWK].probes[0]!
     const policy: QualificationPolicyTable = {
       ...QUALIFICATION_POLICY_BY_FAMILY,
@@ -1817,10 +1824,10 @@ describe("program-release preflight, artifact selection, and deterministic assem
             expect: { chromium: glFloor, firefox: glFloor, webkit: RUN_EXPECTATION },
           },
         ],
-        hardwareProfiles: [],
+        hardware: NO_HARDWARE_REQUIREMENT,
       },
     }
-    const refusal = { probe: "gui", expectation: glFloor, status: 1 } as const
+    const refusal = { probe: "gui", expectation: glFloor, status: 3 } as const
     const both = [
       makeFamilyConsumerReceipt(FAMILY.AWK),
       makeFamilyConsumerReceipt(FAMILY.AWK, refusal),
@@ -1862,7 +1869,53 @@ describe("program-release preflight, artifact selection, and deterministic assem
           [FAMILY.AWK],
           policy,
         ),
-      /refuse probe \(gl-floor\) exited 0/,
+      /refuse probe \(gl-floor\) exited 0, expected 3/,
+    )
+    // A crash or runtime error recorded under a refuse expectation is never a refusal.
+    for (const crash of [
+      { ...refusal, exitKind: "signaled", status: -1 },
+      { ...refusal, exitKind: RUN_THREW_EXIT_KIND, status: -1 },
+      { ...refusal, status: 1 },
+    ]) {
+      assert.throws(
+        () =>
+          verifyConsumerQualificationEntries(
+            [makeFamilyConsumerReceipt(FAMILY.AWK), makeFamilyConsumerReceipt(FAMILY.AWK, crash)],
+            "chromium",
+            [FAMILY.AWK],
+            policy,
+          ),
+        /did not exit normally|exited 1, expected 3/,
+      )
+    }
+    // A policy whose refusal any stderr would satisfy is rejected before receipts are read.
+    const vague = { ...glFloor, stderrContains: "" }
+    const vaguePolicy: QualificationPolicyTable = {
+      ...policy,
+      [FAMILY.AWK]: {
+        probes: [
+          awkSmoke,
+          {
+            ...awkSmoke,
+            name: "gui",
+            expect: { chromium: vague, firefox: vague, webkit: RUN_EXPECTATION },
+          },
+        ],
+        hardware: NO_HARDWARE_REQUIREMENT,
+      },
+    }
+    assert.throws(
+      () =>
+        verifyConsumerQualificationEntries(
+          [
+            makeFamilyConsumerReceipt(FAMILY.AWK),
+            makeFamilyConsumerReceipt(FAMILY.AWK, { ...refusal, expectation: vague }),
+          ],
+          "chromium",
+          [FAMILY.AWK],
+          vaguePolicy,
+        ),
+      /non-empty stderr marker/,
     )
     assert.throws(
       () =>
@@ -1871,7 +1924,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
             makeFamilyConsumerReceipt(FAMILY.AWK),
             makeFamilyConsumerReceipt(FAMILY.AWK, {
               ...refusal,
-              expectation: { ...glFloor, reason: REFUSAL_REASON.MEMORY_ADMISSION },
+              expectation: refuseExpectation(REFUSAL_REASON.MEMORY_ADMISSION, 3, "GL 4.3 required"),
             }),
           ],
           "firefox",
@@ -1892,7 +1945,7 @@ describe("program-release preflight, artifact selection, and deterministic assem
     assert.throws(
       () =>
         verifyConsumerQualificationEntries(
-          [makeFamilyConsumerReceipt(FAMILY.AWK, { expectation: glFloor, status: 1 })],
+          [makeFamilyConsumerReceipt(FAMILY.AWK, { expectation: glFloor, status: 3 })],
           "chromium",
           [FAMILY.AWK],
         ),

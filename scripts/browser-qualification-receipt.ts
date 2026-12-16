@@ -7,6 +7,8 @@ import {
 } from "../tools/release-schema.ts"
 import { CONSUMER_TRANSPORT, type ConsumerTransport } from "./program-registry-consumer-client.ts"
 import {
+  assertProbeExpectation,
+  ORDINARY_EXIT_KIND,
   PROBE_OUTCOME,
   QUALIFICATION_POLICY_BY_FAMILY,
   type ConsumerProbe,
@@ -26,6 +28,7 @@ const FAMILY_CONSUMER_KEYS = ["family", "probe", "programId", "raw", "gzip"] as 
 const TRANSPORT_RECEIPT_KEYS = [
   "transport",
   "expectation",
+  "exitKind",
   "status",
   "fetchedUrls",
   "failureRejected",
@@ -38,6 +41,7 @@ const TRANSPORT_RECEIPT_KEYS = [
 export interface ConsumerTransportReceipt {
   readonly transport: ConsumerTransport
   readonly expectation: ProbeExpectation
+  readonly exitKind: string
   readonly status: number
   readonly fetchedUrls: readonly string[]
   readonly failureRejected: boolean
@@ -119,7 +123,11 @@ function verifyProbeStatus(
     assert.equal(status, probe.expectedStatus, `${label}: run probe exited with ${status}`)
     return status as number
   }
-  assert.notEqual(status, 0, `${label}: refuse probe (${expectation.reason}) exited 0`)
+  assert.equal(
+    status,
+    expectation.status,
+    `${label}: refuse probe (${expectation.reason}) exited ${status}, expected ${expectation.status}`,
+  )
   return status as number
 }
 
@@ -133,10 +141,16 @@ function verifyConsumerTransportEntry(
   const entry = assertPlainObject(raw, label, TRANSPORT_RECEIPT_KEYS)
   assert.equal(entry.transport, expectedTransport, `${label}: consumer transport mismatch`)
   const expectation = probe.expect[engine]
+  assertProbeExpectation(expectation, `${label}: ${engine} qualification policy`)
   assert.deepEqual(
     entry.expectation,
     expectation,
     `${label}: recorded expectation disagrees with the ${engine} qualification policy`,
+  )
+  assert.equal(
+    entry.exitKind,
+    ORDINARY_EXIT_KIND,
+    `${label}: probe did not exit normally (${String(entry.exitKind)})`,
   )
   const status = verifyProbeStatus(entry.status, probe, expectation, label)
   assert.ok(
@@ -159,6 +173,7 @@ function verifyConsumerTransportEntry(
   return {
     transport: expectedTransport,
     expectation,
+    exitKind: ORDINARY_EXIT_KIND,
     status,
     fetchedUrls,
     failureRejected: true,
