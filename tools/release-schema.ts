@@ -12,7 +12,7 @@ import {
   expectedRuntimeTarballUrl,
 } from "./sdk-lock.ts"
 
-export const RELEASE_SCHEMA_VERSION = "waffle-program-release/4" as const
+export const RELEASE_SCHEMA_VERSION = "waffle-program-release/5" as const
 export const SOURCE_RECEIPT_SCHEMA = "waffle-corresponding-source/1" as const
 export const CATALOG_MAX_BYTES = 16 * 1024 * 1024
 export const REGISTRY_ORIGIN = "https://packages.waffleos.dev"
@@ -21,6 +21,7 @@ export const REGISTRY_RELEASE_PREFIX = `${REGISTRY_ORIGIN}/v1/program-releases/`
 export const FAMILY = {
   AWK: "awk",
   BASH: "bash",
+  BLENDER: "blender",
   COREUTILS: "coreutils",
   DASH: "dash",
   DIFFUTILS: "diffutils",
@@ -129,6 +130,7 @@ export const BASE_FAMILIES = [
 ] as const
 export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
@@ -173,9 +175,64 @@ export const PYTHON_CONTRACT = {
   installPath: "/usr/bin/python",
   aliases: ["/usr/bin/python3", "/bin/python3"],
   argv0: "/cross-build/wasm32-wasip1/python.wasm",
-  producerFilename: "python-build.json",
-  stdlibFilename: "python-stdlib.tgz",
 } as const
+
+export const PAYLOAD_ARCHIVE_EXTENSION = ".tgz"
+export const PYTHON_STDLIB_PAYLOAD = "stdlib"
+
+export type ReleasePayloadSpec = {
+  readonly name: string
+  readonly mountPath: string
+}
+
+export type ReleasePayloadRequirement = {
+  readonly family: CanonicalFamily
+  readonly payload: string
+}
+
+/** Payload archives each family publishes; any family may declare them. */
+export const FAMILY_PAYLOADS: Readonly<Record<CanonicalFamily, readonly ReleasePayloadSpec[]>> = {
+  awk: [],
+  [FAMILY.BASH]: [],
+  coreutils: [],
+  [FAMILY.DASH]: [],
+  diffutils: [],
+  findutils: [],
+  [FAMILY.GIT_WASI]: [],
+  grep: [],
+  [FAMILY.HOSTCTL]: [],
+  [FAMILY.INIT]: [],
+  jq: [],
+  [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
+  ripgrep: [],
+  sed: [],
+  tar: [],
+}
+
+/** Payloads a family needs from other families before its programs can run. */
+export const FAMILY_PAYLOAD_REQUIRES: Readonly<
+  Record<CanonicalFamily, readonly ReleasePayloadRequirement[]>
+> = {
+  awk: [],
+  [FAMILY.BASH]: [],
+  coreutils: [],
+  [FAMILY.DASH]: [],
+  diffutils: [],
+  findutils: [],
+  [FAMILY.GIT_WASI]: [],
+  grep: [],
+  [FAMILY.HOSTCTL]: [],
+  [FAMILY.INIT]: [],
+  jq: [],
+  [FAMILY.PYTHON]: [],
+  ripgrep: [],
+  sed: [],
+  tar: [],
+}
+
+export function payloadFilename(family: string, payload: string): string {
+  return `${family}-${payload}${PAYLOAD_ARCHIVE_EXTENSION}`
+}
 
 export const MEDIA_TYPES = {
   wasm: "application/wasm",
@@ -218,7 +275,9 @@ const INSTALL_PATH_PATTERN = /^\/(?:usr\/)?s?bin\/[A-Za-z0-9._+-]+$/
 const SOURCE_ARCHIVE_PATTERN = /^([a-z0-9-]+)-source-([0-9a-f]{64})\.tar\.gz$/
 const FAMILY_NOTICES_PATTERN = /^([a-z0-9-]+)-NOTICES\.txt$/
 const FAMILY_LICENSE_TEXT_PATTERN = /^([a-z0-9-]+)-license-[A-Za-z0-9._+-]+\.txt$/
-const FAMILY_EVIDENCE_JSON_PATTERN = /^([a-z0-9-]+)-(?:spdx|evidence)\.json$/
+const FAMILY_EVIDENCE_JSON_PATTERN = /^([a-z0-9-]+)-(?:spdx|evidence|build)\.json$/
+const PAYLOAD_ARCHIVE_PATTERN = /^[a-z0-9-]+\.tgz$/
+const PAYLOAD_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/
 const PROGRAM_DERIVATION_PATTERN = /^([a-z0-9][a-z0-9._+-]*)-program\.json$/
 const PROGRAM_SYMBOLS_PATTERN = /^([a-z0-9][a-z0-9._+-]*)-symbols\.json$/
 
@@ -264,9 +323,7 @@ export type SourceReceipt = {
   readonly sourceTree: string
 }
 
-export type PythonStdlibDescriptor = {
-  readonly revision: string
-  readonly argv0: string
+export type ReleasePayloadDescriptor = {
   readonly compressedBytes: number
   readonly compressedSha256: string
   readonly tarBytes: number
@@ -274,10 +331,9 @@ export type PythonStdlibDescriptor = {
   readonly payloadBytes: number
 }
 
-export type PythonReleaseBinding = {
-  readonly producer: string
-  readonly stdlib: string
-  readonly descriptor: PythonStdlibDescriptor
+export type ReleasePayload = ReleasePayloadSpec & {
+  readonly filename: string
+  readonly descriptor: ReleasePayloadDescriptor
 }
 
 export type FamilyLicenseClassification = {
@@ -295,7 +351,8 @@ export type ReleaseFamily = {
   readonly artifacts: readonly ReleaseArtifact[]
   readonly spdx: Readonly<Record<string, unknown>>
   readonly correspondingSource: SourceReceipt
-  readonly python?: PythonReleaseBinding
+  readonly payloads: readonly ReleasePayload[]
+  readonly requires: readonly ReleasePayloadRequirement[]
 }
 
 export type ReleaseRuntime = {
@@ -356,10 +413,9 @@ const SOURCE_RECEIPT_KEYS = [
   "sourceCommit",
   "sourceTree",
 ] as const
-const PYTHON_KEYS = ["producer", "stdlib", "descriptor"] as const
-const PYTHON_DESCRIPTOR_KEYS = [
-  "revision",
-  "argv0",
+const PAYLOAD_KEYS = ["name", "filename", "mountPath", "descriptor"] as const
+const PAYLOAD_REQUIREMENT_KEYS = ["family", "payload"] as const
+const PAYLOAD_DESCRIPTOR_KEYS = [
   "compressedBytes",
   "compressedSha256",
   "tarBytes",
@@ -375,7 +431,8 @@ const FAMILY_KEYS = [
   "artifacts",
   "spdx",
   "correspondingSource",
-  "python",
+  "payloads",
+  "requires",
 ] as const
 const RUNTIME_KEYS = [
   "name",
@@ -454,13 +511,12 @@ export function assertInstallPath(value: unknown, label: string): string {
 
 export function expectedMediaTypeForFilename(filename: string): ReleaseMediaType | null {
   if (filename.endsWith(".wasm")) return MEDIA_TYPES.wasm
-  if (filename.endsWith(".wasm.gz") || filename === PYTHON_CONTRACT.stdlibFilename) {
+  if (filename.endsWith(".wasm.gz") || PAYLOAD_ARCHIVE_PATTERN.test(filename)) {
     return MEDIA_TYPES.gzip
   }
   if (SOURCE_ARCHIVE_PATTERN.test(filename)) return MEDIA_TYPES.gzip
   if (filename.endsWith(".wasm.br")) return MEDIA_TYPES.brotli
   if (
-    filename === PYTHON_CONTRACT.producerFilename ||
     filename === "program-release.json" ||
     filename === "catalog.json" ||
     PROGRAM_DERIVATION_PATTERN.test(filename) ||
@@ -736,15 +792,19 @@ function parseSourceReceipt(
   }
 }
 
-function parsePythonDescriptor(value: unknown, label: string): PythonStdlibDescriptor {
-  const record = assertPlainObject(value, label, PYTHON_DESCRIPTOR_KEYS)
-  const argv0 = assertNonEmptyString(record.argv0, `${label}.argv0`)
-  if (argv0 !== PYTHON_CONTRACT.argv0) {
-    throw new Error(`${label}.argv0 must equal "${PYTHON_CONTRACT.argv0}"`)
+export function assertMountPath(value: unknown, label: string): string {
+  const mountPath = assertNonEmptyString(value, label)
+  if (mountPath === "/") return mountPath
+  if (!mountPath.startsWith("/") || mountPath.endsWith("/")) {
+    throw new Error(`${label} must be an absolute directory path without a trailing slash`)
   }
+  assertSafeRelativePath(mountPath.slice(1), label)
+  return mountPath
+}
+
+function parsePayloadDescriptor(value: unknown, label: string): ReleasePayloadDescriptor {
+  const record = assertPlainObject(value, label, PAYLOAD_DESCRIPTOR_KEYS)
   return {
-    revision: assertNonEmptyString(record.revision, `${label}.revision`),
-    argv0,
     compressedBytes: assertPositiveSafeInt(record.compressedBytes, `${label}.compressedBytes`),
     compressedSha256: assertLowerHex64(record.compressedSha256, `${label}.compressedSha256`),
     tarBytes: assertPositiveSafeInt(record.tarBytes, `${label}.tarBytes`),
@@ -753,51 +813,88 @@ function parsePythonDescriptor(value: unknown, label: string): PythonStdlibDescr
   }
 }
 
-function parsePythonBinding(
+function parseReleasePayload(
   value: unknown,
+  familyName: CanonicalFamily,
   label: string,
   artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
   boundFilenames: Set<string>,
-): PythonReleaseBinding {
-  const record = assertPlainObject(value, label, PYTHON_KEYS)
-  const producer = assertSafeBasename(record.producer, `${label}.producer`)
-  const stdlib = assertSafeBasename(record.stdlib, `${label}.stdlib`)
-  if (producer !== PYTHON_CONTRACT.producerFilename) {
-    throw new Error(`${label}.producer must equal "${PYTHON_CONTRACT.producerFilename}"`)
+): ReleasePayload {
+  const record = assertPlainObject(value, label, PAYLOAD_KEYS)
+  const name = assertNonEmptyString(record.name, `${label}.name`)
+  if (!PAYLOAD_NAME_PATTERN.test(name)) {
+    throw new Error(`${label}.name is not a valid payload name: "${name}"`)
   }
-  if (stdlib !== PYTHON_CONTRACT.stdlibFilename) {
-    throw new Error(`${label}.stdlib must equal "${PYTHON_CONTRACT.stdlibFilename}"`)
+  const filename = assertSafeBasename(record.filename, `${label}.filename`)
+  const expectedFilename = payloadFilename(familyName, name)
+  if (filename !== expectedFilename) {
+    throw new Error(`${label}.filename must equal "${expectedFilename}"`)
   }
-  assertArtifactRef(
-    artifactsByFilename,
-    boundFilenames,
-    producer,
-    MEDIA_TYPES.json,
-    `${label}.producer`,
-  )
-  assertArtifactRef(
-    artifactsByFilename,
-    boundFilenames,
-    stdlib,
-    MEDIA_TYPES.gzip,
-    `${label}.stdlib`,
-  )
-  const descriptor = parsePythonDescriptor(record.descriptor, `${label}.descriptor`)
-  const stdlibArtifact = artifactsByFilename.get(stdlib)
-  if (!stdlibArtifact) throw new Error(`${label}.stdlib missing from artifact table`)
-  if (descriptor.compressedBytes !== stdlibArtifact.bytes) {
+  assertArtifactRef(artifactsByFilename, boundFilenames, filename, MEDIA_TYPES.gzip, label)
+  const descriptor = parsePayloadDescriptor(record.descriptor, `${label}.descriptor`)
+  const artifact = artifactsByFilename.get(filename)!
+  if (descriptor.compressedBytes !== artifact.bytes) {
     throw new Error(
-      `${label}.descriptor.compressedBytes (${descriptor.compressedBytes}) must match ${stdlib} artifact bytes (${stdlibArtifact.bytes})`,
+      `${label}.descriptor.compressedBytes (${descriptor.compressedBytes}) must match ${filename} artifact bytes (${artifact.bytes})`,
     )
   }
-  if (descriptor.compressedSha256 !== stdlibArtifact.sha256) {
-    throw new Error(`${label}.descriptor.compressedSha256 must match ${stdlib} artifact sha256`)
+  if (descriptor.compressedSha256 !== artifact.sha256) {
+    throw new Error(`${label}.descriptor.compressedSha256 must match ${filename} artifact sha256`)
   }
   return {
-    producer,
-    stdlib,
+    name,
+    filename,
+    mountPath: assertMountPath(record.mountPath, `${label}.mountPath`),
     descriptor,
   }
+}
+
+function parseReleasePayloads(
+  value: unknown,
+  familyName: CanonicalFamily,
+  label: string,
+  artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
+  boundFilenames: Set<string>,
+): readonly ReleasePayload[] {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  const seen = new Set<string>()
+  return value.map((entry, index) => {
+    const payload = parseReleasePayload(
+      entry,
+      familyName,
+      `${label}[${index}]`,
+      artifactsByFilename,
+      boundFilenames,
+    )
+    if (seen.has(payload.name)) throw new Error(`${label} has duplicate payload "${payload.name}"`)
+    seen.add(payload.name)
+    return payload
+  })
+}
+
+function parsePayloadRequirements(
+  value: unknown,
+  familyName: CanonicalFamily,
+  label: string,
+): readonly ReleasePayloadRequirement[] {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  const seen = new Set<string>()
+  return value.map((entry, index) => {
+    const itemLabel = `${label}[${index}]`
+    const record = assertPlainObject(entry, itemLabel, PAYLOAD_REQUIREMENT_KEYS)
+    const family = assertNonEmptyString(record.family, `${itemLabel}.family`)
+    if (!CANONICAL_FAMILY_SET.has(family)) {
+      throw new Error(`${itemLabel}.family is not a canonical family: "${family}"`)
+    }
+    if (family === familyName) {
+      throw new Error(`${itemLabel} must name another family; own payloads are implicit`)
+    }
+    const payload = assertNonEmptyString(record.payload, `${itemLabel}.payload`)
+    const key = `${family}/${payload}`
+    if (seen.has(key)) throw new Error(`${label} has duplicate requirement "${key}"`)
+    seen.add(key)
+    return { family: family as CanonicalFamily, payload }
+  })
 }
 
 function isAllowedFamilyMetadataArtifact(
@@ -914,17 +1011,14 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
   if (artifactsByFilename.has(correspondingSource.filename)) {
     throw new Error(`${label}.correspondingSource must not appear in ${label}.artifacts`)
   }
-  let python: PythonReleaseBinding | undefined
-  if (familyName === "python") {
-    python = parsePythonBinding(
-      record.python,
-      `${label}.python`,
-      artifactsByFilename,
-      boundFilenames,
-    )
-  } else if (record.python !== undefined) {
-    throw new Error(`${label}.python is only allowed on the "python" family`)
-  }
+  const payloads = parseReleasePayloads(
+    record.payloads,
+    familyName,
+    `${label}.payloads`,
+    artifactsByFilename,
+    boundFilenames,
+  )
+  const requires = parsePayloadRequirements(record.requires, familyName, `${label}.requires`)
   assertAllArtifactsBound(familyName, artifacts, boundFilenames, label)
   return {
     name: familyName,
@@ -938,7 +1032,8 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
     artifacts,
     spdx: record.spdx as Readonly<Record<string, unknown>>,
     correspondingSource,
-    ...(python === undefined ? {} : { python }),
+    payloads,
+    requires,
   }
 }
 
@@ -1064,6 +1159,23 @@ function assertGlobalUniqueness(
   }
 }
 
+function assertPayloadRequirementsResolve(families: readonly ReleaseFamily[]): void {
+  const declared = new Set<string>()
+  for (const family of families) {
+    for (const payload of family.payloads) declared.add(`${family.name}/${payload.name}`)
+  }
+  for (const family of families) {
+    for (const requirement of family.requires) {
+      const key = `${requirement.family}/${requirement.payload}`
+      if (!declared.has(key)) {
+        throw new Error(
+          `Family "${family.name}" requires payload "${key}", which this catalog does not declare`,
+        )
+      }
+    }
+  }
+}
+
 function assertFullCanonicalSet(families: readonly ReleaseFamily[]): void {
   if (families.length !== CANONICAL_FAMILIES.length) {
     throw new Error(
@@ -1157,6 +1269,7 @@ export function validateReleaseCatalog(
     validateReleaseFamily(family, `families[${index}]`),
   )
   assertGlobalUniqueness(families, runtime.waffleHostInterface, sourceCommit)
+  assertPayloadRequirementsResolve(families)
   if (options.requireFullSet === true || operation === RELEASE_OPERATIONS.publish) {
     assertFullCanonicalSet(families)
   }

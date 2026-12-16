@@ -5,5 +5,5 @@
   "sourceCommit": "0144d3feadbf20aa39ba03641e1bde531409ef06",
   "sourcePaths": ["packages/python"],
   "targetPaths": ["packages/python"],
-  "releaseContract": "waffle-program-release/4 raw release objects (python.wasm, python-program.json, python-build.json, python-stdlib.tgz, THIRD_PARTY_NOTICES.txt)"
+  "releaseContract": "waffle-program-release/5 raw release objects (python.wasm, python-program.json, python-build.json, python-stdlib.tgz, THIRD_PARTY_NOTICES.txt)"
 }

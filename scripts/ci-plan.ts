@@ -9,6 +9,7 @@ import {
   type CanonicalFamily,
   type GuestCrate,
 } from "../tools/release-schema.ts"
+import { HARDWARE_RECEIPT_ROOT } from "./hardware-qualification-receipt.ts"
 
 export const ONBOARDED_FAMILIES: readonly CanonicalFamily[] = CANONICAL_FAMILIES
 export const ONBOARDED_GUEST_CRATES: readonly GuestCrate[] = GUEST_CRATES
@@ -54,6 +55,7 @@ export const CI_CONCURRENCY_BUDGET = {
 } as const
 
 const DOCS_ONLY_FILES = new Set(["README.md", "AGENTS.md", "LICENSE"])
+const NON_BUILD_PREFIXES = ["docs/", `${HARDWARE_RECEIPT_ROOT}/`] as const
 const SHARED_ROOT_FILES = new Set([
   ".gitignore",
   "Cargo.lock",
@@ -104,8 +106,12 @@ function normalizePath(rawPath: string): string {
   return normalized
 }
 
+/** Docs and committed hardware receipts change no build input; only tools checks rerun. */
 function isDocsOnlyPath(filePath: string): boolean {
-  return DOCS_ONLY_FILES.has(filePath) || filePath.startsWith("docs/")
+  return (
+    DOCS_ONLY_FILES.has(filePath) ||
+    NON_BUILD_PREFIXES.some((prefix) => filePath.startsWith(prefix))
+  )
 }
 
 function isSharedInputPath(filePath: string): boolean {

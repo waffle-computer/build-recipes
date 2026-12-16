@@ -1,5 +1,5 @@
 /**
- * Anonymous post-publish delivery verification fixture for `waffle-program-release/4`.
+ * Anonymous post-publish delivery verification fixture for `waffle-program-release/5`.
  *
  * Reads the public custom domain (or a fixture origin in tests) with an `Origin` header,
  * verifying the catalog digest BEFORE parsing, every payload artifact and companion decoding

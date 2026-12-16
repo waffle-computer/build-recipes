@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { PYTHON_UPSTREAM_ARCHIVE } from "../python-descriptor.ts"
+import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY } from "../release-schema.ts"
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [

@@ -15,12 +15,14 @@ import { join, resolve } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./program-notices.ts"
-import { PYTHON_CANONICAL_ARGV0, PYTHON_PRODUCER_SCHEMA } from "./python-descriptor.ts"
 import {
-  PYTHON_CONTRACT,
-  validateReleaseCatalog,
+  PYTHON_CANONICAL_ARGV0,
+  PYTHON_PRODUCER_FILENAME,
+  PYTHON_PRODUCER_SCHEMA,
+  PYTHON_STDLIB_FILENAME,
   type PythonStdlibDescriptor,
-} from "./release-schema.ts"
+} from "./payloads/python-descriptor.ts"
+import { RELEASE_SCHEMA_VERSION, validateReleaseCatalog } from "./release-schema.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -190,8 +192,8 @@ function assertPythonAdmissionCases(
     { path: "lib/python3.13/sys.py", bytes: Buffer.from("x = 2"), mode: 0o644 },
   ])
   const validProducer = buildPythonProducerBytes(rawPyBytes, stdlibTarGz)
-  const producerFile = join(pyAssets, PYTHON_CONTRACT.producerFilename)
-  writeFileSync(join(pyAssets, PYTHON_CONTRACT.stdlibFilename), stdlibTarGz)
+  const producerFile = join(pyAssets, PYTHON_PRODUCER_FILENAME)
+  writeFileSync(join(pyAssets, PYTHON_STDLIB_FILENAME), stdlibTarGz)
   writeFileSync(producerFile, validProducer)
   writeFileSync(join(pyAssets, "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices())
   sdk.tooling.stageProgram(
@@ -215,15 +217,30 @@ function assertPythonAdmissionCases(
     requireCompanions: true,
     requireWasiLibcNotice: true,
   })
-  expect(admitted.pythonDescriptor?.payloadCount).toBe(2)
-  expect(admitted.pythonDescriptor?.payloadBytes).toBe(14)
+  expect(
+    admitted.payloads.map(({ name, filename, mountPath, path }) => [
+      name,
+      filename,
+      mountPath,
+      path,
+    ]),
+  ).toEqual([["stdlib", "python-stdlib.tgz", "/", "assets/python-stdlib.tgz"]])
+  const admittedStdlib = admitted.payloads[0]!
+  const { descriptor } = admittedStdlib
+  const stdlibPayload = {
+    name: admittedStdlib.name,
+    filename: admittedStdlib.filename,
+    mountPath: admittedStdlib.mountPath,
+    descriptor,
+  }
+  expect(descriptor.payloadCount).toBe(2)
+  expect(descriptor.payloadBytes).toBe(14)
+  expect(descriptor.compressedSha256).toBe(createHash("sha256").update(stdlibTarGz).digest("hex"))
 
-  // Round-trip pythonDescriptor through release-schema.ts (verifies identical field names).
-  const descriptor = admitted.pythonDescriptor!
-  expect(descriptor.revision).toBe("a".repeat(40))
+  // Round-trip the admitted payload through release-schema.ts (verifies identical field names).
   expect(() =>
     validateReleaseCatalog({
-      schema: "waffle-program-release/4",
+      schema: RELEASE_SCHEMA_VERSION,
       operation: "dry-run",
       tag: "programs-v0.0.32",
       version: "0.0.32",
@@ -340,11 +357,8 @@ function assertPythonAdmissionCases(
             sourceCommit: "b".repeat(40),
             sourceTree: "f".repeat(40),
           },
-          python: {
-            producer: "python-build.json",
-            stdlib: "python-stdlib.tgz",
-            descriptor,
-          },
+          payloads: [stdlibPayload],
+          requires: [],
         },
       ],
     }),
@@ -352,25 +366,36 @@ function assertPythonAdmissionCases(
 
   // Plain text with matching compressed digest must be rejected as invalid gzip/tar.
   const plainText = Buffer.from("definitely not a tar.gz archive")
-  writeFileSync(join(pyAssets, PYTHON_CONTRACT.stdlibFilename), plainText)
+  writeFileSync(join(pyAssets, PYTHON_STDLIB_FILENAME), plainText)
   writeFileSync(
-    join(pyAssets, PYTHON_CONTRACT.producerFilename),
+    join(pyAssets, PYTHON_PRODUCER_FILENAME),
     buildPythonProducerBytes(rawPyBytes, plainText, { tarBytes: plainText.byteLength }),
   )
   expect(() => admitProgramArtifacts(pyDir, { family: "python", files: pyFiles })).toThrow()
 
   // Wrong payloadCount with valid tar.gz must be rejected.
-  writeFileSync(join(pyAssets, PYTHON_CONTRACT.stdlibFilename), stdlibTarGz)
+  writeFileSync(join(pyAssets, PYTHON_STDLIB_FILENAME), stdlibTarGz)
   writeFileSync(
-    join(pyAssets, PYTHON_CONTRACT.producerFilename),
+    join(pyAssets, PYTHON_PRODUCER_FILENAME),
     buildPythonProducerBytes(rawPyBytes, stdlibTarGz, { payloadCount: 99 }),
   )
   expect(() => admitProgramArtifacts(pyDir, { family: "python", files: pyFiles })).toThrow(
     /payloadCount disagrees/,
   )
 
+  // A payload archive the family does not declare must be rejected.
+  writeFileSync(join(pyAssets, PYTHON_PRODUCER_FILENAME), validProducer)
+  writeFileSync(join(pyAssets, "python-extras.tgz"), stdlibTarGz)
+  expect(() =>
+    admitProgramArtifacts(pyDir, {
+      family: "python",
+      files: pyFiles.concat("assets/python-extras.tgz"),
+    }),
+  ).toThrow(/Payload archive is not declared for family "python"/)
+  rmSync(join(pyAssets, "python-extras.tgz"))
+
   // Retired python-stdlib.json on disk must be rejected.
-  writeFileSync(join(pyAssets, PYTHON_CONTRACT.producerFilename), validProducer)
+  writeFileSync(join(pyAssets, PYTHON_PRODUCER_FILENAME), validProducer)
   writeFileSync(join(pyAssets, "python-stdlib.json"), "{}\n")
   expect(() => admitProgramArtifacts(pyDir, { family: "python", files: pyFiles })).toThrow(
     /Retired Python payload/,

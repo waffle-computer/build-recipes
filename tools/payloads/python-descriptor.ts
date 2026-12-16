@@ -1,19 +1,29 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
 import { lstatSync, readFileSync } from "node:fs"
 import { resolve, sep } from "node:path"
-import { gunzipSync } from "node:zlib"
-import { readDeterministicTarGzEntries } from "@waffle-os/runtime/tooling"
-import { PYTHON_CONTRACT, type PythonStdlibDescriptor } from "./release-schema.ts"
+import { describePayloadArchive } from "./archive.ts"
+import {
+  FAMILY,
+  PYTHON_CONTRACT,
+  PYTHON_STDLIB_PAYLOAD,
+  payloadFilename,
+  type ReleasePayloadDescriptor,
+} from "../release-schema.ts"
 
-export type { PythonStdlibDescriptor }
+/** The Python producer receipt's stdlib descriptor: the payload descriptor plus CPython identity. */
+export type PythonStdlibDescriptor = ReleasePayloadDescriptor & {
+  readonly revision: string
+  readonly argv0: string
+}
 
 export const PYTHON_PRODUCER_SCHEMA = "waffle-python-build/1"
+export const PYTHON_PRODUCER_FILENAME = "python-build.json"
+export const PYTHON_STDLIB_FILENAME = payloadFilename(FAMILY.PYTHON, PYTHON_STDLIB_PAYLOAD)
 export const PYTHON_REQUIRED_ASSETS = [
   "python.wasm",
   "python-program.json",
-  PYTHON_CONTRACT.producerFilename,
-  PYTHON_CONTRACT.stdlibFilename,
+  PYTHON_PRODUCER_FILENAME,
+  PYTHON_STDLIB_FILENAME,
 ] as const
 export const PYTHON_RETIRED_PAYLOAD_PATTERN = /(?:^|\/)python-(?:files(?:\/|$)|stdlib\.json$)/
 export const PYTHON_CANONICAL_ARGV0 = PYTHON_CONTRACT.argv0
@@ -83,44 +93,27 @@ export function parsePythonStdlibDescriptor(raw: unknown): PythonStdlibDescripto
   }
 }
 
+const STDLIB_DESCRIPTOR_FIELDS = [
+  "compressedBytes",
+  "compressedSha256",
+  "tarBytes",
+  "payloadCount",
+  "payloadBytes",
+] as const
+
 function verifyPythonStdlibTarball(
   stdlibBytes: Buffer,
   descriptor: PythonStdlibDescriptor,
 ): ReadonlyMap<string, Uint8Array> {
-  assert.equal(
-    stdlibBytes.byteLength,
-    descriptor.compressedBytes,
-    "python-stdlib.tgz byte length disagrees with python-build.json descriptor",
-  )
-  const actualSha = createHash("sha256").update(stdlibBytes).digest("hex")
-  assert.equal(
-    actualSha,
-    descriptor.compressedSha256,
-    "python-stdlib.tgz sha256 disagrees with python-build.json descriptor",
-  )
-  const decompressed = gunzipSync(stdlibBytes, { maxOutputLength: descriptor.tarBytes })
-  assert.equal(
-    decompressed.byteLength,
-    descriptor.tarBytes,
-    "python-stdlib.tgz decompressed tar size disagrees with descriptor.tarBytes",
-  )
-  const parsed = readDeterministicTarGzEntries(stdlibBytes, PYTHON_CONTRACT.stdlibFilename, false)
-  assert.equal(parsed.symlinks.size, 0, "python-stdlib.tgz must not contain symlinks")
-  assert.equal(
-    parsed.files.size,
-    descriptor.payloadCount,
-    "python-stdlib.tgz payloadCount disagrees with descriptor.payloadCount",
-  )
-  let totalPayloadBytes = 0
-  for (const content of parsed.files.values()) {
-    totalPayloadBytes += content.byteLength
+  const described = describePayloadArchive(stdlibBytes, PYTHON_STDLIB_FILENAME)
+  for (const field of STDLIB_DESCRIPTOR_FIELDS) {
+    assert.equal(
+      described.descriptor[field],
+      descriptor[field],
+      `${PYTHON_STDLIB_FILENAME} ${field} disagrees with ${PYTHON_PRODUCER_FILENAME} descriptor`,
+    )
   }
-  assert.equal(
-    totalPayloadBytes,
-    descriptor.payloadBytes,
-    "python-stdlib.tgz payloadBytes disagrees with descriptor.payloadBytes",
-  )
-  return parsed.files
+  return described.files
 }
 
 export function verifyPythonProducerReceipt(
@@ -146,7 +139,7 @@ export function verifyPythonProducerReceipt(
     parsed.revision,
     "Python stdlib descriptor revision disagrees with python-build.json",
   )
-  const stdlibBytes = assertConfinedRegularFile(directory, PYTHON_CONTRACT.stdlibFilename)
+  const stdlibBytes = assertConfinedRegularFile(directory, PYTHON_STDLIB_FILENAME)
   const stdlibFiles = verifyPythonStdlibTarball(stdlibBytes, descriptor)
   return {
     receipt: {
