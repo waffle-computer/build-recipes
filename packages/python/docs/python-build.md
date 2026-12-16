@@ -42,3 +42,42 @@ with lazy stdlib hydration, disposal cleanup, and in-page DNS and UDP egress fix
 To requalify an existing producer artifact against the currently locked `@waffle-os/runtime`, run
 `node scripts/build-python.ts --qualify /absolute/artifact --output /absolute/evidence.json`. This
 writes separate execution evidence while preserving the original `python-build.json` and assets.
+
+## Threaded libpython for embedding
+
+`bun run build:libpython` (`scripts/libpython.ts`) builds the same pinned CPython 3.15.2 a second
+time for `wasm32-wasip1-threads`, with CPython's own `--enable-wasm-pthreads` and the normal GIL. It
+is a build input for programs that embed Python, such as Blender. It is not a release object.
+
+- It runs in its own workspace: CPython's native build Python, then `Platforms/WASI configure-host`
+  with `--enable-wasm-pthreads`, then `make all` in `cross-build/wasm32-wasip1`. `make-host` is not
+  used because its last step runs `python.sh --version` through a host runner, and the pinned
+  runtime's command runner cannot run imported-memory guests yet.
+- It applies `patches/cpython-wasip1-threads-configure.patch`, listed under `threadedHostPatches` in
+  `third-party/cpython/provenance.json`. Upstream's WASI threads branch selects the retired
+  `wasm32-wasi-threads` triple and a 10 MiB memory maximum below the 40 MiB initial memory, so it
+  cannot link. The interpreter build applies no patches.
+- Objects are `-O2 -g0` without LTO, like the other static libraries embedders link.
+- The output is an installed prefix in `.build/libpython/wasm32-wasip1-threads/<key>/prefix`:
+  `include/python3.15/` (with `pyconfig.h`), `lib/libpython3.15.a`, the HACL* and expat archives
+  its built-in modules need, and this build's generated sysconfig modules in `lib/python3.15/`.
+  The pure-Python standard library is the family's `python-stdlib.tgz` payload; it is not
+  repackaged.
+- `libpython-build.json` beside the prefix records the key, source, patches, toolchain, link order
+  (`libraries`), CPython's own threaded link flags (`ldflags`) and the SHA-256 of every installed
+  file. `ldflags` carries CPython's initial memory; an embedder that needs more passes its own
+  `-Wl,--initial-memory=` after them.
+- The key is a hash of `measureLibpythonKeyInputs()`: the build plan `compile` itself runs (the
+  resolved compiler and link flags, maximum memory, configure arguments and build directories), the
+  source pin and patches, the sysroot identity plus the tree digest of a `WAFFLE_DEV_SYSROOT`, the
+  WASI SDK, Node and host tool fingerprints, the build environment, and the tracked driver, pin and
+  `tools/` files. `ensureLibpython()` reuses a matching entry after re-hashing it;
+  `readLibpython()` only reads one. `tests/libpython-key.test.ts` changes each input and checks
+  that the key changes.
+
+`bun run test:embedding` links `tests/embedding/smoke.c` against the prefix and runs it on the real
+runtime through `createRuntime`, with the staged `python-stdlib.tgz` hydrated at `/`. The program
+starts the interpreter, imports standard-library modules (including the HACL* and expat ones),
+joins two Python `threading` threads that meet at a barrier, compiles the driver expression
+`x if y else ''` (which uses `LOAD_COMMON_CONSTANT` on 3.15), and takes the GIL from two C pthreads
+through `PyGILState_Ensure`. The test checks that four threads ran and exited.

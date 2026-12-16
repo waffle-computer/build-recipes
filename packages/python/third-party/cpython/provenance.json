@@ -11,6 +11,15 @@
   "sbom_url": "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz.spdx.json",
   "tag": "v3.15.2",
   "appliedPatches": [],
+  "threadedHostPatches": [
+    {
+      "path": "patches/cpython-wasip1-threads-configure.patch",
+      "sha256": "c09151a1be23ed8afa43fe9b4ea744e461a07317f85b95a0674646490325a623",
+      "files": ["configure", "configure.ac"],
+      "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts). The interpreter build applies no patches.",
+      "reason": "The --enable-wasm-pthreads WASI branch selects the retired wasm32-wasi-threads triple and caps memory at 10 MiB below the 40 MiB initial memory, so it cannot link."
+    }
+  ],
   "sourceCorrespondence": {
     "Doc/license.rst": "0d4c04850f7320219853c3c9d20cf9d2c6916524030e147f220f2b96b5ae8aeb",
     "LICENSE": "b0e25a78cffb43f4d92de8b61ccfa1f1f98ecbc22330b54b5251e7b6ba010231",
