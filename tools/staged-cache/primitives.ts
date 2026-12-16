@@ -10,7 +10,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs"
-import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import {
   programOptimizationEnvironment,
   programOptimizationFlags,
@@ -423,21 +423,51 @@ export function measureWasmOpt(root: string, env: NodeJS.ProcessEnv): WasmOptFin
   }
 }
 
-export function measureHostTool(
+/** mise installs each shim as a link to its own executable, which picks the tool at run time. */
+const MISE_EXECUTABLE = "mise"
+
+/**
+ * Absolute path of the binary `command` runs under `env`. A mise shim resolves to mise itself,
+ * whose choice of tool follows MISE_* variables and config files, so it is followed through
+ * `mise which` to the installed binary it currently selects.
+ */
+export function resolveHostTool(command: string, root: string, env: NodeJS.ProcessEnv): string {
+  const located = resolveCommandPath(command, root, root, env)
+  if (command === MISE_EXECUTABLE || basename(located) !== MISE_EXECUTABLE) return located
+  const selected = execFileSync(located, ["which", command], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+  }).trim()
+  assert.ok(selected.length > 0, `mise selected no ${command} binary`)
+  return realpathSync(resolve(root, selected))
+}
+
+/** Version line and content digest of the host tool binary at `path`. */
+export function fingerprintHostTool(
   command: string,
+  path: string,
   versionArgs: readonly string[],
   root: string,
   env: NodeJS.ProcessEnv,
 ): HostToolFingerprint {
-  const resolved = resolveCommandPath(command, root, root, env)
-  const version = execFileSync(resolved, versionArgs, {
+  const version = execFileSync(path, versionArgs, {
     cwd: root,
     env,
     encoding: "utf8",
   })
     .trim()
     .split("\n")[0]!
-  return { command, version, binarySha256: fileSha256(resolved) }
+  return { command, version, binarySha256: fileSha256(path) }
+}
+
+export function measureHostTool(
+  command: string,
+  versionArgs: readonly string[],
+  root: string,
+  env: NodeJS.ProcessEnv,
+): HostToolFingerprint {
+  return fingerprintHostTool(command, resolveHostTool(command, root, env), versionArgs, root, env)
 }
 
 export function hashTrackedInputs(

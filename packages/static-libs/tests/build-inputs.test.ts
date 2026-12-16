@@ -1,13 +1,20 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { describe, test } from "bun:test"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  fileSha256,
+  measureHostTool,
+  resolveHostTool,
+} from "../../../tools/staged-cache/primitives.ts"
+import {
   STATIC_LIBRARY_FIXED_ENV,
-  staticLibraryBuildEnv,
+  STATIC_LIBRARY_HOST_TOOL,
+  STATIC_LIBRARY_SYSTEM_PATH,
   staticLibraryCacheKeys,
+  staticLibraryHost,
 } from "../../../tools/staged-cache/static-library-key.ts"
 import {
   readStaticLibraryLock,
@@ -23,10 +30,12 @@ import {
   type InstalledStaticLibrary,
 } from "../scripts/static-libs.ts"
 import { sha256Hex } from "../scripts/store.ts"
+import { writeFakeMise, writeFakeTool } from "./mise-fixture.ts"
 
 const lock = readStaticLibraryLock(repoRoot)
 const KEY_TEST_TIMEOUT_MS = 120_000
 const BUILD_TEST_TIMEOUT_MS = 900_000
+const SYSTEM_PATH = "/usr/bin:/bin"
 
 /** Ambient settings that would change a CMake build if they reached it. */
 const AMBIENT_BUILD_ENV = {
@@ -42,8 +51,51 @@ const AMBIENT_BUILD_ENV = {
   SOURCE_DATE_EPOCH: "1234567890",
 } as const
 
+/** What a static-library build may still see from its caller, besides PATH and the pinned SDK. */
+const ALLOWED_BUILD_ENV: readonly string[] = ["HOME", "TMPDIR", "PATH", "WASI_SDK_PATH"].concat(
+  Object.keys(STATIC_LIBRARY_FIXED_ENV),
+)
+
 function withoutAmbient(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([name]) => !(name in AMBIENT_BUILD_ENV)))
+}
+
+/**
+ * The caller's environment with mise shims for CMake and Ninja first on PATH, selecting the same
+ * binaries the caller resolves, and a mise config whose `[env]` sets compiler flags.
+ */
+function miseEnv(scratch: string, clean: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const tools = join(scratch, "tools")
+  mkdirSync(tools, { recursive: true })
+  const names = [STATIC_LIBRARY_HOST_TOOL.CMAKE, STATIC_LIBRARY_HOST_TOOL.NINJA]
+  for (const name of names) symlinkSync(resolveHostTool(name, repoRoot, clean), join(tools, name))
+  const config = join(scratch, "mise-config")
+  writeFileSync(config, "CFLAGS=-g\nCXXFLAGS=-g\nLDFLAGS=-Wl,--no-gc-sections\n")
+  return {
+    ...clean,
+    PATH: `${writeFakeMise(join(scratch, "mise"), names)}:${clean.PATH}`,
+    MISE_FAKE_TOOLS: tools,
+    MISE_GLOBAL_CONFIG_FILE: config,
+    MISE_ENV: "ci",
+  }
+}
+
+function withScratch<T>(prefix: string, use: (scratch: string) => T): T {
+  const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix))
+  try {
+    return use(scratch)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+async function withScratchAsync<T>(prefix: string, use: (scratch: string) => Promise<T>) {
+  const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix))
+  try {
+    return await use(scratch)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 }
 
 function installedFixture(library: StaticLibrary): InstalledStaticLibrary {
@@ -61,55 +113,90 @@ function installedFixture(library: StaticLibrary): InstalledStaticLibrary {
   }
 }
 
-describe("static-library build environment", () => {
-  test("ambient compiler, CMake and pkg-config settings never reach a build", () => {
-    const env = staticLibraryBuildEnv({
-      ...AMBIENT_BUILD_ENV,
-      PATH: "/usr/bin",
-      HOME: "/home/builder",
-      WASI_SDK_PATH: "/opt/wasi-sdk",
-      MISE_NINJA_VERSION: "1.13.2",
-      GITHUB_TOKEN: "secret",
-    })
-    assert.deepEqual(env, {
-      PATH: "/usr/bin",
-      HOME: "/home/builder",
-      WASI_SDK_PATH: "/opt/wasi-sdk",
-      MISE_NINJA_VERSION: "1.13.2",
-      ...STATIC_LIBRARY_FIXED_ENV,
+/** Selects a fake CMake printing `version` through a mise shim, and checks what is measured. */
+function measureShimmedCmake(scratch: string, shims: string, version: string) {
+  const directory = join(scratch, version)
+  const binary = writeFakeTool(directory, STATIC_LIBRARY_HOST_TOOL.CMAKE, version)
+  const env = { PATH: `${shims}:${SYSTEM_PATH}`, MISE_FAKE_TOOLS: directory }
+  const measured = measureHostTool(STATIC_LIBRARY_HOST_TOOL.CMAKE, [], repoRoot, env)
+  assert.equal(resolveHostTool(STATIC_LIBRARY_HOST_TOOL.CMAKE, repoRoot, env), binary)
+  assert.deepEqual(measured, {
+    command: STATIC_LIBRARY_HOST_TOOL.CMAKE,
+    version,
+    binarySha256: fileSha256(binary),
+  })
+  return measured
+}
+
+describe("host tool resolution", () => {
+  test("a mise shim is fingerprinted as the binary it selects", () => {
+    withScratch("waffle-host-tool-", (scratch) => {
+      const shims = writeFakeMise(scratch, [STATIC_LIBRARY_HOST_TOOL.CMAKE])
+      assert.notDeepEqual(
+        measureShimmedCmake(scratch, shims, "fixture-1"),
+        measureShimmedCmake(scratch, shims, "fixture-2"),
+      )
     })
   })
+})
+
+describe("static-library build environment", () => {
+  test(
+    "ambient compiler, CMake, pkg-config and mise settings never reach a build",
+    () => {
+      withScratch("waffle-static-host-", (scratch) => {
+        const clean = withoutAmbient(process.env)
+        const env = Object.assign(miseEnv(scratch, clean), AMBIENT_BUILD_ENV, {
+          GITHUB_TOKEN: "secret",
+        })
+        const host = staticLibraryHost(wasiTarget, repoRoot, env)
+        assert.deepEqual(host.tools, staticLibraryHost(wasiTarget, repoRoot, clean).tools)
+        for (const name of Object.keys(host.env)) assert.ok(ALLOWED_BUILD_ENV.includes(name), name)
+        assert.deepEqual(
+          host.env.PATH?.split(":"),
+          Array.from(
+            new Set(
+              [dirname(host.tools.cmake), dirname(host.tools.ninja)].concat(
+                STATIC_LIBRARY_SYSTEM_PATH,
+              ),
+            ),
+          ),
+        )
+        assert.equal(host.env.SOURCE_DATE_EPOCH, STATIC_LIBRARY_FIXED_ENV.SOURCE_DATE_EPOCH)
+      })
+    },
+    KEY_TEST_TIMEOUT_MS,
+  )
 
   test("an unmeasured development sysroot is refused", () => {
     assert.throws(
-      () => staticLibraryBuildEnv({ PATH: "/usr/bin", WAFFLE_DEV_SYSROOT: "/dev/sysroot" }),
+      () => staticLibraryHost(wasiTarget, repoRoot, { ...process.env, WAFFLE_DEV_SYSROOT: "/x" }),
       /Unset WAFFLE_DEV_SYSROOT/,
     )
   })
 
   test(
-    "ambient settings leave every key unchanged",
+    "ambient settings and mise configuration leave every key unchanged",
     () => {
-      const options = { root: repoRoot, storeRoot: "/store" }
-      const libraries = [STATIC_LIBRARY.MINIZIP_NG]
-      const clean = withoutAmbient(process.env)
-      assert.deepEqual(
-        staticLibraryCacheKeys(libraries, WASI_THREADS_TARGET, {
-          ...options,
-          env: { ...clean, ...AMBIENT_BUILD_ENV },
-        }),
-        staticLibraryCacheKeys(libraries, WASI_THREADS_TARGET, { ...options, env: clean }),
-      )
+      withScratch("waffle-static-key-", (scratch) => {
+        const options = { root: repoRoot, storeRoot: "/store" }
+        const libraries = [STATIC_LIBRARY.MINIZIP_NG]
+        const clean = withoutAmbient(process.env)
+        const keys = (env: NodeJS.ProcessEnv) =>
+          staticLibraryCacheKeys(libraries, WASI_THREADS_TARGET, { ...options, env })
+        const reference = keys(clean)
+        assert.deepEqual(keys({ ...clean, ...AMBIENT_BUILD_ENV }), reference)
+        assert.deepEqual(keys(miseEnv(scratch, clean)), reference)
+      })
     },
     KEY_TEST_TIMEOUT_MS,
   )
 
   test(
-    "ambient CFLAGS cannot change a built archive",
+    "ambient flags and mise [env] cannot change a built archive",
     async () => {
-      const scratch = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "waffle-static-env-"))
-      const clean = withoutAmbient(process.env)
-      try {
+      await withScratchAsync("waffle-static-env-", async (scratch) => {
+        const clean = withoutAmbient(process.env)
         const build = async (store: string, env: NodeJS.ProcessEnv) => {
           const installed = await ensureStaticLibraries([STATIC_LIBRARY.ZLIB], wasiTarget, {
             storeRoot: join(scratch, store),
@@ -121,9 +208,8 @@ describe("static-library build environment", () => {
         }
         const reference = await build("clean", clean)
         assert.equal(await build("ambient", { ...clean, ...AMBIENT_BUILD_ENV }), reference)
-      } finally {
-        rmSync(scratch, { recursive: true, force: true })
-      }
+        assert.equal(await build("mise", miseEnv(join(scratch, "fixture"), clean)), reference)
+      })
     },
     BUILD_TEST_TIMEOUT_MS,
   )

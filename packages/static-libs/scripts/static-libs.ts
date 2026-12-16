@@ -21,8 +21,9 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import {
-  staticLibraryBuildEnv,
   staticLibraryCacheKeys,
+  staticLibraryHost,
+  type StaticLibraryHost,
 } from "../../../tools/staged-cache/static-library-key.ts"
 import {
   NATIVE_TARGET,
@@ -129,20 +130,34 @@ interface Toolchain {
 function wasmToolchain(
   target: WasiTarget,
   env: NodeJS.ProcessEnv,
-  buildEnv: NodeJS.ProcessEnv,
+  host: StaticLibraryHost,
 ): Toolchain {
   const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
   const [command, args] = wasiSysrootCommand({ ...recipe, env })
   execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
-  const config = wasiBuildConfiguration({ ...recipe, env: buildEnv })
+  const config = wasiBuildConfiguration({ ...recipe, env: host.env })
   return {
     cmakeArgs: [
+      `-DCMAKE_MAKE_PROGRAM=${host.tools.ninja}`,
       `-DWAFFLE_SDK_PATH=${config.sdk}`,
       `-DWAFFLE_SYSROOT=${config.sysroot}`,
       `-DWAFFLE_TARGET=${target}`,
       `-DWAFFLE_MAX_MEMORY=${TEST_MAX_MEMORY_BYTES}`,
     ],
     wasm: { sysroot: config.sysroot, sdk: config.sdk },
+  }
+}
+
+/** Native builds name the measured host compilers instead of letting CMake search PATH. */
+function nativeToolchain(host: StaticLibraryHost): Toolchain {
+  const { cc, "c++": cxx } = host.tools
+  assert.ok(cc && cxx, "native static-library builds need resolved C and C++ compilers")
+  return {
+    cmakeArgs: [
+      `-DCMAKE_MAKE_PROGRAM=${host.tools.ninja}`,
+      `-DCMAKE_C_COMPILER=${cc}`,
+      `-DCMAKE_CXX_COMPILER=${cxx}`,
+    ],
   }
 }
 
@@ -237,8 +252,8 @@ interface BuildRequest {
   readonly recipe: StaticLibraryRecipe
   /** The caller's environment, for source archives, sysroot provisioning and scratch space. */
   readonly env: NodeJS.ProcessEnv
-  /** The scrubbed environment every CMake step runs in; see staticLibraryBuildEnv. */
-  readonly buildEnv: NodeJS.ProcessEnv
+  /** The resolved host tools and the scrubbed environment every CMake step runs in. */
+  readonly host: StaticLibraryHost
 }
 
 /**
@@ -356,8 +371,8 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
   const toolchain =
     request.target === NATIVE_TARGET
-      ? { cmakeArgs: [] }
-      : wasmToolchain(request.target, request.env, request.buildEnv)
+      ? nativeToolchain(request.host)
+      : wasmToolchain(request.target, request.env, request.host)
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
   try {
@@ -377,23 +392,24 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
       wasiEmulations: buildEmulations(request),
     })
     const env = {
-      ...request.buildEnv,
+      ...request.host.env,
       PKG_CONFIG_LIBDIR: dependencySearchPaths(request.dependencies).pkgConfigLibdir,
       PKG_CONFIG_PATH: "",
     }
-    run("cmake", configureArgs(request, recipe, dirs, toolchain), scratch, env)
+    const cmake = request.host.tools.cmake
+    run(cmake, configureArgs(request, recipe, dirs, toolchain), scratch, env)
     const native = request.target === NATIVE_TARGET
     const testTargets = native ? [] : Object.values(recipe.testPrograms ?? {}).map((t) => t.target)
     const targets = Array.from(new Set(recipe.libraryTargets.concat(testTargets)))
     const parallel = String(availableParallelism())
     run(
-      "cmake",
+      cmake,
       ["--build", dirs.build, "--parallel", parallel, "--target"].concat(targets),
       scratch,
       env,
     )
     const destdir = join(stage, "destdir")
-    run("cmake", ["--install", dirs.build], scratch, { ...env, DESTDIR: destdir })
+    run(cmake, ["--install", dirs.build], scratch, { ...env, DESTDIR: destdir })
     renameSync(join(destdir, request.entry, STORE_LAYOUT.PREFIX), join(stage, STORE_LAYOUT.PREFIX))
     rmSync(destdir, { recursive: true, force: true })
     for (const dir of NON_LINK_INSTALL_DIRS) {
@@ -425,7 +441,7 @@ export async function ensureStaticLibraries(
   options: EnsureOptions = {},
 ): Promise<ReadonlyMap<StaticLibrary, InstalledStaticLibrary>> {
   const env = options.env ?? process.env
-  const buildEnv = staticLibraryBuildEnv(env)
+  const host = staticLibraryHost(target, repoRoot, env)
   const storeRoot = options.storeRoot ?? defaultStoreRoot(env)
   const lock = readStaticLibraryLock(repoRoot)
   const keys = staticLibraryCacheKeys(libraries, target, { root: repoRoot, storeRoot, env, lock })
@@ -445,7 +461,7 @@ export async function ensureStaticLibraries(
         dependencies,
         recipe,
         env,
-        buildEnv,
+        host,
       })
     }
     verifyStoreEntry(entry, key)

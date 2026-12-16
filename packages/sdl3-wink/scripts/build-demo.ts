@@ -95,7 +95,8 @@ function collectDemoLibs(
   sdl3: BuiltSdl3Artifacts,
 ): readonly string[] {
   const targetWebGpu = sdk.targets[wasiTarget]
-  const targetWayland = sdl3.waylandDeps.targets[wasiTarget]
+  const targetWayland = sdl3.wayland.targets[wasiTarget]
+  assert.ok(targetWayland, `Missing Wayland SDK archives for ${wasiTarget}`)
   return [
     sdlTarget.libSdl3Path,
     wink.libWinkPath,
