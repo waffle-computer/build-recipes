@@ -113,24 +113,29 @@ function installedFixture(library: StaticLibrary): InstalledStaticLibrary {
   }
 }
 
+/** Selects a fake CMake printing `version` through a mise shim, and checks what is measured. */
+function measureShimmedCmake(scratch: string, shims: string, version: string) {
+  const directory = join(scratch, version)
+  const binary = writeFakeTool(directory, STATIC_LIBRARY_HOST_TOOL.CMAKE, version)
+  const env = { PATH: `${shims}:${SYSTEM_PATH}`, MISE_FAKE_TOOLS: directory }
+  const measured = measureHostTool(STATIC_LIBRARY_HOST_TOOL.CMAKE, [], repoRoot, env)
+  assert.equal(resolveHostTool(STATIC_LIBRARY_HOST_TOOL.CMAKE, repoRoot, env), binary)
+  assert.deepEqual(measured, {
+    command: STATIC_LIBRARY_HOST_TOOL.CMAKE,
+    version,
+    binarySha256: fileSha256(binary),
+  })
+  return measured
+}
+
 describe("host tool resolution", () => {
   test("a mise shim is fingerprinted as the binary it selects", () => {
     withScratch("waffle-host-tool-", (scratch) => {
       const shims = writeFakeMise(scratch, [STATIC_LIBRARY_HOST_TOOL.CMAKE])
-      const selected = ["fixture-1", "fixture-2"].map((version) => {
-        const directory = join(scratch, version)
-        const binary = writeFakeTool(directory, STATIC_LIBRARY_HOST_TOOL.CMAKE, version)
-        const env = { PATH: `${shims}:${SYSTEM_PATH}`, MISE_FAKE_TOOLS: directory }
-        const measured = measureHostTool(STATIC_LIBRARY_HOST_TOOL.CMAKE, [], repoRoot, env)
-        assert.equal(resolveHostTool(STATIC_LIBRARY_HOST_TOOL.CMAKE, repoRoot, env), binary)
-        assert.deepEqual(measured, {
-          command: STATIC_LIBRARY_HOST_TOOL.CMAKE,
-          version,
-          binarySha256: fileSha256(binary),
-        })
-        return measured
-      })
-      assert.notDeepEqual(selected[0], selected[1])
+      assert.notDeepEqual(
+        measureShimmedCmake(scratch, shims, "fixture-1"),
+        measureShimmedCmake(scratch, shims, "fixture-2"),
+      )
     })
   })
 })
