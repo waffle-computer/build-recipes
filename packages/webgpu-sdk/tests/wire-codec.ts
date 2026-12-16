@@ -79,7 +79,7 @@ export const OBJECT_KIND_BY_NUM = new Map<number, string>(
 function parseStreamEnums(): ReadonlyMap<string, number> {
   const header = readFileSync(STREAM_HEADER_PATH, "utf8")
   const out = new Map<string, number>()
-  const pattern = /^#define\s+(WAFFLE_GPU_ENUM_[A-Z0-9_]+)\s+UINT64_C\((\d+)\)/gm
+  const pattern = /^#define\s+(WAFFLE_GPU_(?:ENUM|BITFLAG)_[A-Z0-9_]+)\s+UINT64_C\((\d+)\)/gm
   for (const match of header.matchAll(pattern)) {
     const name = match[1]
     const raw = match[2]
@@ -366,6 +366,32 @@ export function encodeMockAdapterInfoPayload(): Uint8Array {
   b.u32(0) /* deviceID */
   b.u32(4) /* subgroupMinSize */
   b.u32(32) /* subgroupMaxSize */
+  return b.toBytes()
+}
+
+export function gpuBitflag(flagName: string, entryName: string): number {
+  const key = `WAFFLE_GPU_BITFLAG_${flagName.toUpperCase()}_${entryName.toUpperCase()}`
+  const value = STREAM_ENUMS.get(key)
+  assert.ok(value !== undefined, `Missing stream bitflag ${key}`)
+  return value
+}
+
+/** The bridge's capability reply, with a macOS-style bgra8unorm preferred canvas format first. */
+export function encodeMockSurfaceCapabilitiesPayload(): Uint8Array {
+  const b = new PayloadBuilder()
+  b.u32(gpuEnum("enum.status", "success"))
+  b.u32(0) /* nextInChain = 0 */
+  const usages = ["copy_src", "copy_dst", "texture_binding", "render_attachment"]
+  b.u64(BigInt(usages.reduce((bits, usage) => bits | gpuBitflag("texture_usage", usage), 0)))
+  const lists = [
+    ["texture_format", ["BGRA8_unorm", "RGBA8_unorm", "RGBA16_float"]],
+    ["present_mode", ["fifo"]],
+    ["composite_alpha_mode", ["opaque", "premultiplied"]],
+  ] as const
+  for (const [enumName, entries] of lists) {
+    b.u32(entries.length)
+    for (const entry of entries) b.u32(gpuEnum(`enum.${enumName}`, entry))
+  }
   return b.toBytes()
 }
 

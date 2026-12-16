@@ -9,6 +9,7 @@
 #include "xdg-shell-client-protocol.h"
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu_wayland.h"
+#include "wgpu_demo_surface.h"
 
 #define WL2_CHECK(cond, msg) do { \
     if (!(cond)) { \
@@ -155,7 +156,7 @@ static void init_window(TwoWinApp *app, WindowState *win, const char *title) {
     wl_surface_commit(win->wl_surface);
 }
 
-static WGPUSurface bind_window_surface(WGPUInstance inst, WGPUDevice dev, struct wl_display *dpy, WindowState *win) {
+static WGPUSurface create_window_surface(WGPUInstance inst, struct wl_display *dpy, const WindowState *win) {
     WGPUSurfaceSourceWaylandSurface wl_src = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
     wl_src.display = dpy;
     wl_src.surface = win->wl_surface;
@@ -163,10 +164,18 @@ static WGPUSurface bind_window_surface(WGPUInstance inst, WGPUDevice dev, struct
     sdesc.nextInChain = &wl_src.chain;
     WGPUSurface surface = wgpuInstanceCreateSurface(inst, &sdesc);
     WL2_CHECK(surface != NULL, "wgpuInstanceCreateSurface failed");
+    return surface;
+}
 
+static WGPUSurface configure_window_surface(
+    WGPUSurface surface,
+    WGPUDevice dev,
+    const WindowState *win,
+    WGPUTextureFormat format
+) {
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = dev;
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.format = format;
     cfg.usage = WGPUTextureUsage_RenderAttachment;
     cfg.width = win->width;
     cfg.height = win->height;
@@ -286,8 +295,12 @@ int main(void) {
     WGPUShaderModuleDescriptor smd = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
     smd.nextInChain = &wgsl.chain;
     WGPUShaderModule sm = wgpuDeviceCreateShaderModule(dout.device, &smd);
+    WGPUSurface first = create_window_surface(inst, app.display, &app.win[0]);
+    const WGPUTextureFormat format = wgpu_demo_preferred_format(first, aout.adapter);
+    WL2_CHECK(format != WGPUTextureFormat_Undefined, "surface capabilities");
+    printf("WAYLAND_SURFACE_FORMAT %u\n", (unsigned)format);
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
-    ct.format = WGPUTextureFormat_RGBA8Unorm;
+    ct.format = format;
     ct.writeMask = WGPUColorWriteMask_All;
     WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
     frag.module = sm;
@@ -318,8 +331,10 @@ int main(void) {
     bgd.entries = &bge;
     WGPUBindGroup bg = wgpuDeviceCreateBindGroup(dout.device, &bgd);
 
-    app.win[0].gpu_surface = bind_window_surface(inst, dout.device, app.display, &app.win[0]);
-    app.win[1].gpu_surface = bind_window_surface(inst, dout.device, app.display, &app.win[1]);
+    app.win[0].gpu_surface = configure_window_surface(first, dout.device, &app.win[0], format);
+    app.win[1].gpu_surface = configure_window_surface(
+        create_window_surface(inst, app.display, &app.win[1]), dout.device, &app.win[1], format
+    );
 
     const float green[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
     const float cyan[4] = { 0.0f, 1.0f, 1.0f, 1.0f };
@@ -359,7 +374,9 @@ int main(void) {
     );
     wgpuSurfaceUnconfigure(app.win[0].gpu_surface);
     wgpuSurfaceRelease(app.win[0].gpu_surface);
-    app.win[0].gpu_surface = bind_window_surface(inst, dout.device, app.display, &app.win[0]);
+    app.win[0].gpu_surface = configure_window_surface(
+        create_window_surface(inst, app.display, &app.win[0]), dout.device, &app.win[0], format
+    );
     printf("A_RESIZE_BEFORE_TICK_OK %ux%u\n", app.win[0].width, app.win[0].height);
     fflush(stdout);
 

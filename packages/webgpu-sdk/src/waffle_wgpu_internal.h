@@ -270,6 +270,7 @@ struct WaffleWgpuPayloadOp {
     uint32_t query_opcode;
     WaffleGpuHandle query_receiver;
     uint32_t query_feature;
+    WaffleWgpuObjectHeader *query_object;
     uint8_t query_done;
     int32_t query_status;
     uint8_t *query_bytes;
@@ -636,6 +637,7 @@ int waffle_wgpu_run_sync_query(
     uint32_t opcode,
     WaffleGpuHandle receiver,
     uint32_t feature,
+    WaffleWgpuObjectHeader *object,
     uint8_t **out_bytes,
     uint32_t *out_len
 );
