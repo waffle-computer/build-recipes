@@ -63,6 +63,12 @@ import {
   SMOKE_PASS_LABEL,
 } from "./smoke-report.ts"
 
+/**
+ * Hang cap for tests that run clang, spawn child processes, or hash and extract real
+ * archives. Bun's 5 s default is too tight on a loaded host for any of these.
+ */
+const SUBPROCESS_TEST_TIMEOUT_MS = 120_000
+
 function withTempDir<T>(prefix: string, run: (dir: string) => T): T {
   const base = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
   const dir = mkdtempSync(join(base, prefix))
@@ -451,8 +457,6 @@ const TEST_REAL_ARCHIVE_CACHE = join(buildRoot, "test-offline-archives")
 const REAL_ARCHIVE_DOWNLOAD_TIMEOUT_MS = 180_000
 /** Hang cap for prefetching every real pinned archive into a cold cache. */
 const REAL_ARCHIVE_PREFETCH_TIMEOUT_MS = 600_000
-/** Hang cap for tests that hash, copy and extract the real archives from the warm cache. */
-const REAL_ARCHIVE_TEST_TIMEOUT_MS = 120_000
 
 const { dawn, abseilCpp, spirvTools, spirvHeaders, mesaWink } = sourcesLock.upstreams
 const REAL_TINT_ARCHIVES: readonly RealArchiveSpec[] = [
@@ -841,14 +845,24 @@ function testBuildTintAndSysrootColdOfflineTrapsNetwork(): void {
 }
 
 describe("Wink backend C unit suite (P1 #1, #2, #4 + bounds & direct surface)", () => {
-  test("compiles and passes wink_waffle.c with ASan/UBSan", () => runBackendCUnitSuite(false))
-  test("compiles and passes threaded wink_waffle.c with ASan/UBSan", () =>
-    runBackendCUnitSuite(true))
+  test(
+    "compiles and passes wink_waffle.c with ASan/UBSan",
+    () => runBackendCUnitSuite(false),
+    SUBPROCESS_TEST_TIMEOUT_MS,
+  )
+  test(
+    "compiles and passes threaded wink_waffle.c with ASan/UBSan",
+    () => runBackendCUnitSuite(true),
+    SUBPROCESS_TEST_TIMEOUT_MS,
+  )
 })
 
 describe("Wink persistent WGSL cache file", () => {
-  test("loads, writes only after new misses, and replaces atomically (ASan/UBSan)", () =>
-    runWgslCacheCUnitSuite())
+  test(
+    "loads, writes only after new misses, and replaces atomically (ASan/UBSan)",
+    runWgslCacheCUnitSuite,
+    SUBPROCESS_TEST_TIMEOUT_MS,
+  )
 })
 
 describe("Wink full-pin atomic source cache (P1 #3)", () => {
@@ -863,6 +877,7 @@ describe("Wink full-pin atomic source cache (P1 #3)", () => {
   test(
     "concurrent stale-cache repair preserves the valid winner without eviction",
     testConcurrentStaleCacheRepairPreservesWinner,
+    SUBPROCESS_TEST_TIMEOUT_MS,
   )
 })
 
@@ -871,12 +886,12 @@ describe("Wink strict offline archive and sysroot enforcement", () => {
   test(
     "enforces WAFFLE_UPSTREAM_ARCHIVE_DIR using real checked-in Dawn, Abseil, SPIR-V, and Mesa pins",
     testWinkOfflineArchiveEnforcement,
-    REAL_ARCHIVE_TEST_TIMEOUT_MS,
+    SUBPROCESS_TEST_TIMEOUT_MS,
   )
   test(
     "cold buildTint and sysroot resolution fail before network and verify local archives offline",
     testBuildTintAndSysrootColdOfflineTrapsNetwork,
-    REAL_ARCHIVE_TEST_TIMEOUT_MS,
+    SUBPROCESS_TEST_TIMEOUT_MS,
   )
 })
 
