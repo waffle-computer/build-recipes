@@ -14,11 +14,17 @@ C11 `webgpu.h` guest client (`libwaffle-webgpu.a`) and optional private-queue Wa
 - **`libwaffle-webgpu-wayland.a`** (`src/wayland/wayland_surface.c`):
   - Private `wl_event_queue` bridge generated from pinned `waffle-webgpu-v1.xml` (`sources.lock.json`) and packaged `@waffle-os/runtime` Wayland SDK inputs.
   - Headless/direct-grant binaries linking only `libwaffle-webgpu.a` never pull in `libwayland-client.a`.
+- **Wayland SDK** (`scripts/build-wayland-sdk.ts`): the one copy of the Wayland client stack every Waffle Wayland program links (SDL3 today, Blender's GHOST next).
+  - Pins come from the packaged `@waffle-os/runtime` `tooling/program/wayland-sdk/sources.json`: `wayland`, `wayland-protocols`, and `libxkbcommon`.
+  - Builds a native `wayland-scanner`, the core, `xdg-shell`, and `waffle_webgpu_v1` client protocols, and per-target `libwayland-client.a`, `libwayland-cursor.a`, `libxkbcommon.a`, and `libffi.a`.
+  - Writes `wayland-client.pc`, `wayland-cursor.pc`, and `xkbcommon.pc` under `.build/wayland-sdk/<target>/pkgconfig` for CMake and Meson consumers.
+  - Each target's archives are reused while an exact-input key (upstream pins, packaged runtime inputs, sysroot, flags, and this script) is unchanged. `WAFFLE_UPSTREAM_ARCHIVE_DIR` switches to strict offline mode, which fails before any download or compile when a pinned archive is missing or corrupt.
 
 ## Commands
 
 ```sh
 bun run --cwd packages/webgpu-sdk build
+bun run --cwd packages/webgpu-sdk build:wayland-sdk
 bun run --cwd packages/webgpu-sdk test
 bun run --cwd packages/webgpu-sdk test:e2e
 bun run --cwd packages/webgpu-sdk typecheck
