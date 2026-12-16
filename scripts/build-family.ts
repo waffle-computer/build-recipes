@@ -75,31 +75,14 @@ import {
   rawRoutesForFamily,
   REPO_ROOT,
   type FamilyProducerSpec,
-  type GateCommand,
 } from "./build-family-specs.ts"
+import { runGate, stripTokens } from "./run-gate/run-gate.ts"
 
 export { ONBOARDED_FAMILIES_LIST, rawRoutesForFamily, type OnboardedFamily }
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
 }
-function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const cleaned: NodeJS.ProcessEnv = { ...env }
-  delete cleaned.GITHUB_TOKEN
-  delete cleaned.GH_TOKEN
-  return cleaned
-}
-
-function runGate(step: GateCommand, gates: FamilyBundleGateResult[]): void {
-  execFileSync(step.command, Array.from(step.args), {
-    cwd: step.cwd,
-    env: stripTokens({ ...process.env, ...step.env }),
-    stdio: "inherit",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  gates.push({ name: step.name, passed: true })
-}
-
 function gitRevParse(spec: string): string {
   return execFileSync("git", ["rev-parse", spec], { cwd: REPO_ROOT, encoding: "utf8" }).trim()
 }
@@ -429,7 +412,7 @@ async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateRes
   try {
     for (const step of spec.verifySteps) {
       const env = fixtures ? { ...step.env, GIT_WASI_FIXTURES: fixtures.root } : step.env
-      runGate({ ...step, env }, gates)
+      await runGate({ ...step, env }, gates)
     }
     if (!fixtures) return evidence
     for (const helper of browserHelpers(spec.family)) {
@@ -448,7 +431,7 @@ async function main(): Promise<void> {
 
   if (args.prepareOnly) {
     const prepareGates: FamilyBundleGateResult[] = []
-    for (const step of spec.prepareSteps) runGate(step, prepareGates)
+    for (const step of spec.prepareSteps) await runGate(step, prepareGates)
     console.log(
       JSON.stringify({
         family: args.family,
@@ -490,10 +473,10 @@ async function main(): Promise<void> {
     ensureCargoOfflineMetadataReady(args.family)
     restoreFamilyFromStagedCache(args.family, args.stagedCacheDir)
     gates.push({ name: `${args.family}:staged-cache:restore`, passed: true })
-    for (const step of spec.postRestoreBuildSteps) runGate(step, gates)
+    for (const step of spec.postRestoreBuildSteps) await runGate(step, gates)
   } else if (!args.skipBuild) {
     ensureCargoOfflineMetadataReady(args.family)
-    for (const step of spec.buildSteps) runGate(step, gates)
+    for (const step of spec.buildSteps) await runGate(step, gates)
   }
   const helperEvidence = await verifyFamily(spec, gates)
 

@@ -664,11 +664,37 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("git-wasi"),
         },
         {
-          name: "git-wasi:test:wasi",
+          name: "git-wasi:test:wasi:local",
           command: "bun",
-          // Run each WASI test file in its own sequential Bun process so Worker churn
-          // stays bounded below Bun 1.4.4's mimalloc teardown corruption threshold.
-          args: ["run", "test:wasi"],
+          args: ["run", "test:wasi:local"],
+          cwd: pkgDir("git-wasi"),
+          env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "git-wasi:test:wasi:foreground",
+          command: "bun",
+          args: ["run", "test:wasi:foreground"],
+          cwd: pkgDir("git-wasi"),
+          env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "git-wasi:test:wasi:threaded",
+          command: "bun",
+          args: ["run", "test:wasi:threaded"],
+          cwd: pkgDir("git-wasi"),
+          env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "git-wasi:test:wasi:threaded-foreground",
+          command: "bun",
+          args: ["run", "test:wasi:threaded-foreground"],
+          cwd: pkgDir("git-wasi"),
+          env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
+        },
+        {
+          name: "git-wasi:test:wasi:fetch-stress",
+          command: "bun",
+          args: ["run", "test:wasi:fetch-stress"],
           cwd: pkgDir("git-wasi"),
           env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
         },

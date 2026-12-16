@@ -1,0 +1,188 @@
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { BUN_ALLOCATOR_CRASH_BUN_VERSION } from "./bun-allocator-crash.ts"
+import type { FamilyBundleGateResult } from "../../tools/family-bundle.ts"
+import type { GateCommand } from "../build-family-specs.ts"
+import { runGate, singleBunTestFile, type GateRunnerOptions } from "./run-gate.ts"
+
+const FIXTURES = join(import.meta.dirname, "fixtures")
+const TEST_FILE = "tests/git-threaded-foreground-wasi.test.ts"
+const SCRIPT = "test:wasi:threaded-foreground"
+
+// A `bun test` file that replays a captured Bun crash banner and exits with the given status
+// for its first FAKE_FAILURES runs, then passes. Every run is counted in FAKE_COUNTER.
+const FAKE_TEST = `import { appendFileSync, existsSync, readFileSync } from "node:fs"
+import { test } from "bun:test"
+test("fake gate", () => {
+  const counter = process.env.FAKE_COUNTER!
+  const runs = (existsSync(counter) ? readFileSync(counter, "utf8").length : 0) + 1
+  appendFileSync(counter, "x")
+  if (runs > Number(process.env.FAKE_FAILURES)) return
+  process.stderr.write(readFileSync(process.env.FAKE_OUTPUT!, "utf8"))
+  process.exit(Number(process.env.FAKE_STATUS))
+})
+`
+
+const scratchDirs: string[] = []
+
+afterEach(() => {
+  for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+interface FakeGate {
+  readonly step: GateCommand
+  readonly runs: () => number
+  readonly summary: string
+}
+
+function fakeGate(options: {
+  readonly output: string
+  readonly status: number
+  readonly failures: number
+  readonly script?: string
+}): FakeGate {
+  const dir = mkdtempSync(join(tmpdir(), "run-gate-"))
+  scratchDirs.push(dir)
+  mkdirSync(join(dir, "tests"))
+  writeFileSync(join(dir, TEST_FILE), FAKE_TEST)
+  writeFileSync(join(dir, "output.txt"), options.output)
+  writeFileSync(
+    join(dir, "package.json"),
+    JSON.stringify({ scripts: { [SCRIPT]: options.script ?? `bun test ${TEST_FILE}` } }),
+  )
+  const counter = join(dir, "runs")
+  return {
+    step: {
+      name: "git-wasi:test:wasi:threaded-foreground",
+      command: "bun",
+      args: ["run", SCRIPT],
+      cwd: dir,
+      env: {
+        FAKE_COUNTER: counter,
+        FAKE_OUTPUT: join(dir, "output.txt"),
+        FAKE_STATUS: String(options.status),
+        FAKE_FAILURES: String(options.failures),
+      },
+    },
+    runs: () => (existsSync(counter) ? readFileSync(counter, "utf8").length : 0),
+    summary: join(dir, "summary.md"),
+  }
+}
+
+function runner(
+  gate: FakeGate,
+  logs: string[],
+  bunVersion = BUN_ALLOCATOR_CRASH_BUN_VERSION,
+): GateRunnerOptions {
+  return {
+    runningBunVersion: bunVersion,
+    summaryPath: gate.summary,
+    log: (line) => logs.push(line),
+    mirrorOutput: false,
+  }
+}
+
+function fixture(name: string): string {
+  return readFileSync(join(FIXTURES, name), "utf8")
+}
+
+describe("runGate", () => {
+  test("retries a single test file once after a Bun 1.4.4 allocator crash", async () => {
+    const gate = fakeGate({ output: fixture("allocator-malloc-ci.txt"), status: 139, failures: 1 })
+    const gates: FamilyBundleGateResult[] = []
+    const logs: string[] = []
+    await runGate(gate.step, gates, runner(gate, logs))
+    expect(gate.runs()).toBe(2)
+    expect(gates).toEqual([{ name: gate.step.name, passed: true }])
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toStartWith("::warning file=")
+    expect(logs[0]).toContain(TEST_FILE)
+    expect(logs[0]).toContain("Bun 1.4.4 allocator crash exception")
+    expect(logs[0]).toContain("https://bun.report/1.4.4/lt138afee6izBggogC6krx0B")
+    const summary = readFileSync(gate.summary, "utf8")
+    expect(summary).toContain(TEST_FILE)
+    expect(summary).toContain("https://bun.report/1.4.4/lt138afee6izBggogC6krx0B")
+    expect(summary).toContain("Bun 1.4.4 allocator exception")
+  })
+
+  test("retries at most once", async () => {
+    const gate = fakeGate({
+      output: fixture("allocator-zalloc-property-table.txt"),
+      status: 139,
+      failures: 2,
+    })
+    const logs: string[] = []
+    await expect(runGate(gate.step, [], runner(gate, logs))).rejects.toThrow(
+      "exited with status 139",
+    )
+    expect(gate.runs()).toBe(2)
+    expect(logs).toHaveLength(1)
+  })
+
+  test.each([
+    [
+      "a Bun 1.4.4 segfault outside the allocator",
+      fixture("non-allocator-ffi.txt").replace("tests/ffi-wasi.test.ts", TEST_FILE),
+      139,
+    ],
+    ["a plain exit 139 with no banner", "Segmentation fault (core dumped)\n", 139],
+    [
+      "a Bun 1.4.5 allocator crash",
+      fixture("allocator-malloc-ci.txt").replaceAll("1.4.4", "1.4.5"),
+      139,
+    ],
+    ["an ordinary test failure", fixture("ordinary-failure.txt"), 1],
+  ])("does not retry %s", async (_label, output, status) => {
+    const gate = fakeGate({ output, status, failures: 1 })
+    const logs: string[] = []
+    await expect(runGate(gate.step, [], runner(gate, logs))).rejects.toThrow(
+      `exited with status ${status}`,
+    )
+    expect(gate.runs()).toBe(1)
+    expect(logs).toEqual([])
+    expect(existsSync(gate.summary)).toBe(false)
+  })
+
+  test("does not retry when the running Bun is not 1.4.4", async () => {
+    const gate = fakeGate({ output: fixture("allocator-malloc-ci.txt"), status: 139, failures: 1 })
+    const logs: string[] = []
+    await expect(runGate(gate.step, [], runner(gate, logs, "1.5.0"))).rejects.toThrow("status 139")
+    expect(gate.runs()).toBe(1)
+  })
+
+  test("does not retry a gate that runs more than one test file", async () => {
+    const gate = fakeGate({
+      output: fixture("allocator-malloc-ci.txt"),
+      status: 139,
+      failures: 1,
+      script: `bun test ${TEST_FILE} && bun test tests/git-local-wasi.test.ts`,
+    })
+    const logs: string[] = []
+    await expect(runGate(gate.step, [], runner(gate, logs))).rejects.toThrow("status 139")
+    expect(gate.runs()).toBe(1)
+  })
+})
+
+describe("singleBunTestFile", () => {
+  test("accepts a direct single-file bun test", () => {
+    expect(
+      singleBunTestFile({ name: "t", command: "bun", args: ["test", TEST_FILE], cwd: "." }),
+    ).toBe(TEST_FILE)
+  })
+
+  test("rejects other commands", () => {
+    expect(
+      singleBunTestFile({ name: "t", command: "node", args: ["--test", TEST_FILE], cwd: "." }),
+    ).toBeUndefined()
+    expect(
+      singleBunTestFile({
+        name: "t",
+        command: "bun",
+        args: ["test", TEST_FILE, "x.test.ts"],
+        cwd: ".",
+      }),
+    ).toBeUndefined()
+  })
+})
