@@ -204,6 +204,9 @@ jobs:
       - name: Run C WebGPU SDK conformance suite
         run: bun test packages/webgpu-sdk/tests/webgpu-conformance.test.ts
 
+      - name: Run Chromium adapter readiness tests
+        run: bun test packages/webgpu-sdk/tests/chromium-webgpu-adapter.test.ts
+
       - name: Run Chromium SwiftShader WebGPU E2E suite
         run: bun test packages/webgpu-sdk/tests/browser-e2e.test.ts
 

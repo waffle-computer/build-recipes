@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { chromium, errors, type Browser, type LaunchOptions, type Page } from "playwright"
+import { setTimeout as sleep } from "node:timers/promises"
+import { chromium, type Browser, type LaunchOptions, type Page } from "playwright"
 
 /**
  * Which WebGPU adapter a Chromium E2E run gets. SwiftShader is the hosted-CI
@@ -26,7 +27,7 @@ const EPHEMERAL_PORT = 0
 /* Chromium answers the first requestAdapter() with null while its GPU process is still
  * bringing up a hardware Vulkan adapter (measured on Chromium 159 with an NVIDIA driver,
  * where the null lasts up to ~3 s). Pages wait for an adapter before anything asks for one. */
-const ADAPTER_READY_TIMEOUT_MS = 20_000
+export const ADAPTER_READY_TIMEOUT_MS = 20_000
 const ADAPTER_READY_POLL_MS = 250
 
 const SWIFTSHADER_ARCHITECTURE = "swiftshader"
@@ -141,29 +142,6 @@ export class WebGpuAdapterNotReadyError extends Error {
   override readonly name = "WebGpuAdapterNotReadyError"
 }
 
-/**
- * Waits until the page's navigator.gpu offers an adapter for the request the runtime
- * makes, so a guest is never the first to ask while Chromium's GPU process starts.
- */
-export async function waitForWebGpuAdapter(page: Page): Promise<void> {
-  try {
-    await page.waitForFunction(
-      async () => {
-        const gpu = (navigator as Navigator & { readonly gpu?: PageGpu }).gpu
-        return Boolean(await gpu?.requestAdapter({ powerPreference: "high-performance" }))
-      },
-      undefined,
-      { polling: ADAPTER_READY_POLL_MS, timeout: ADAPTER_READY_TIMEOUT_MS },
-    )
-  } catch (error) {
-    if (!(error instanceof errors.TimeoutError)) throw error
-    throw new WebGpuAdapterNotReadyError(
-      `navigator.gpu offered no WebGPU adapter within ${ADAPTER_READY_TIMEOUT_MS} ms`,
-      { cause: error },
-    )
-  }
-}
-
 function readPageAdapter(page: Page): Promise<PageWebGpuAdapter | null> {
   return page.evaluate(async () => {
     const gpu = (navigator as Navigator & { readonly gpu?: PageGpu }).gpu
@@ -178,6 +156,39 @@ function readPageAdapter(page: Page): Promise<PageWebGpuAdapter | null> {
         typeof info.isFallbackAdapter === "boolean" ? info.isFallbackAdapter : null,
     }
   })
+}
+
+export interface AdapterReadyOptions {
+  /* How long the page may go without an adapter; tests pass a short one. */
+  readonly timeoutMs?: number
+  readonly pollMs?: number
+}
+
+/**
+ * Asks the page for an adapter (the same request the runtime makes) until it gets one,
+ * so a guest is never the first to ask while Chromium's GPU process starts. The loop
+ * runs here, one page.evaluate per attempt, and throws WebGpuAdapterNotReadyError once
+ * the deadline passes without an adapter.
+ */
+export async function waitForWebGpuAdapter(
+  page: Page,
+  options: AdapterReadyOptions = {},
+): Promise<PageWebGpuAdapter> {
+  const timeoutMs = options.timeoutMs ?? ADAPTER_READY_TIMEOUT_MS
+  const pollMs = options.pollMs ?? ADAPTER_READY_POLL_MS
+  const deadline = performance.now() + timeoutMs
+  let attempts = 0
+  for (;;) {
+    attempts += 1
+    const adapter = await readPageAdapter(page)
+    if (adapter) return adapter
+    if (performance.now() + pollMs > deadline) {
+      throw new WebGpuAdapterNotReadyError(
+        `navigator.gpu offered no WebGPU adapter in ${attempts} requests over ${timeoutMs} ms`,
+      )
+    }
+    await sleep(pollMs)
+  }
 }
 
 function isSwiftShader(adapter: PageWebGpuAdapter): boolean {
@@ -196,9 +207,7 @@ export async function verifyWebGpuAdapter(
   mode: WebGpuAdapterMode,
   page: Page,
 ): Promise<PageWebGpuAdapter> {
-  await waitForWebGpuAdapter(page)
-  const adapter = await readPageAdapter(page)
-  assert.ok(adapter, `${ADAPTER_LABEL[mode]} mode: the page got no WebGPU adapter`)
+  const adapter = await waitForWebGpuAdapter(page)
   console.log(`${ADAPTER_LOG_PREFIX} ${JSON.stringify({ mode, ...adapter })}`)
   if (mode === WEBGPU_ADAPTER_MODE.SWIFTSHADER) {
     assert.ok(isSwiftShader(adapter), `SwiftShader mode got ${JSON.stringify(adapter)}`)
