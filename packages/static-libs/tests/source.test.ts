@@ -12,13 +12,18 @@ import {
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { describe, test } from "bun:test"
-import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import {
+  PROGRAM_MAX_MEMORY_BYTES,
+  WASI_THREADS_TARGET,
+  wasiTarget,
+} from "@waffle-os/runtime/tooling"
 import { requiredSourceInputsForFamily } from "../../../tools/staged-cache/program-key.ts"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
+  NATIVE_TARGET,
   readStaticLibraryLock,
   STATIC_LIBRARY,
   STATIC_LIBRARY_GROUPS,
@@ -34,6 +39,12 @@ import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
 import { repoRoot } from "../scripts/sources.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
+import {
+  admittedTestMemory,
+  DEFAULT_TEST_MEMORY,
+  LARGE_TEST_MEMORY,
+  type TestProgramMemory,
+} from "../scripts/test-memory.ts"
 
 const lock = readStaticLibraryLock(repoRoot)
 const libraries = Object.values(STATIC_LIBRARY)
@@ -208,6 +219,59 @@ describe("static-library store", () => {
       assert.ok(existsSync(join(entry, STORE_RECEIPT)))
     } finally {
       rmSync(entry, { recursive: true, force: true })
+    }
+  })
+})
+
+const MIB = 1024 * 1024
+const PAGE = 64 * 1024
+
+/** Memory the runtime would silently shrink or refuse, with the rule each one breaks. */
+const INADMISSIBLE_THREADED_MEMORY: readonly [string, TestProgramMemory][] = [
+  ["a maximum above 256 MiB with no initial memory", { maxBytes: 1024 * MIB }],
+  [
+    "a maximum above 256 MiB with initial memory at the 32 MiB threaded default",
+    { initialBytes: 32 * MIB, maxBytes: 1024 * MIB },
+  ],
+  [
+    "a maximum above the 3.75 GiB shared-memory ceiling",
+    { initialBytes: 64 * MIB, maxBytes: 4096 * MIB },
+  ],
+  ["initial memory above its maximum", { initialBytes: 128 * MIB, maxBytes: 64 * MIB }],
+  ["a size that is not whole pages", { maxBytes: 64 * MIB + 1 }],
+]
+
+describe("static-libs test memory", () => {
+  test("recipes without testMemory link with the runtime's program maximum", () => {
+    assert.deepEqual(DEFAULT_TEST_MEMORY, { maxBytes: PROGRAM_MAX_MEMORY_BYTES })
+    assert.equal(admittedTestMemory(undefined, WASI_THREADS_TARGET), DEFAULT_TEST_MEMORY)
+    assert.equal(admittedTestMemory(undefined, wasiTarget), DEFAULT_TEST_MEMORY)
+  })
+
+  test("threaded memory the runtime would not honor is refused at build time", () => {
+    for (const [label, memory] of INADMISSIBLE_THREADED_MEMORY) {
+      assert.throws(() => admittedTestMemory(memory, WASI_THREADS_TARGET), label)
+    }
+  })
+
+  test("a threaded maximum above 256 MiB holds once initial memory clears the 32 MiB default", () => {
+    const memory = { initialBytes: 32 * MIB + PAGE, maxBytes: 3840 * MIB }
+    assert.equal(admittedTestMemory(memory, WASI_THREADS_TARGET), memory)
+    assert.equal(LARGE_TEST_MEMORY.initialBytes, 32 * MIB + PAGE)
+    assert.equal(admittedTestMemory(LARGE_TEST_MEMORY, WASI_THREADS_TARGET), LARGE_TEST_MEMORY)
+  })
+
+  test("non-threaded test programs keep the unshared 256 MiB program maximum", () => {
+    assert.throws(() => admittedTestMemory(LARGE_TEST_MEMORY, wasiTarget))
+  })
+
+  test("every recipe's test memory is admitted on each Wasm target it builds", async () => {
+    for (const library of libraries) {
+      const recipe = await loadRecipe(library)
+      for (const target of lock[library].targets) {
+        if (target === NATIVE_TARGET) continue
+        assert.doesNotThrow(() => admittedTestMemory(recipe.testMemory, target), library)
+      }
     }
   })
 })

@@ -38,7 +38,6 @@ import {
   CONSUMER_PROGRAM,
   type RecipeContext,
   type StaticLibraryRecipe,
-  type TestProgramMemory,
   type WasiEmulation,
 } from "./recipe.ts"
 import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
@@ -49,9 +48,8 @@ import {
   verifyStoreEntry,
   writeStoreReceipt,
 } from "./store.ts"
+import { admittedTestMemory, type TestProgramMemory } from "./test-memory.ts"
 
-/** Test programs link with 256 MiB of headroom, not the 32 MiB threaded tool default. */
-const DEFAULT_TEST_MEMORY: TestProgramMemory = { maxBytes: 268_435_456 }
 const RELEASE_FLAGS = "-O2 -DNDEBUG"
 const COMMAND_TIMEOUT_SECONDS = 1800
 const SOURCE_PREFIX = "/usr/src"
@@ -127,7 +125,12 @@ function run(command: string, args: readonly string[], cwd: string, env: NodeJS.
 
 interface Toolchain {
   readonly cmakeArgs: readonly string[]
-  readonly wasm?: { readonly sysroot: string; readonly sdk: string }
+  readonly wasm?: {
+    readonly sysroot: string
+    readonly sdk: string
+    /** What the build's test programs link with. */
+    readonly testMemory: TestProgramMemory
+  }
 }
 
 /**
@@ -138,8 +141,9 @@ function wasmToolchain(
   target: WasiTarget,
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
-  memory: TestProgramMemory,
+  requestedTestMemory: TestProgramMemory | undefined,
 ): Toolchain {
+  const testMemory = admittedTestMemory(requestedTestMemory, target)
   const recipe = { root: repoRoot, waffle: runtimeBuildInputs().root, target, cpp: true }
   const [command, args] = wasiSysrootCommand({ ...recipe, env })
   execFileSync(command, args, { cwd: repoRoot, env, stdio: "inherit" })
@@ -150,9 +154,9 @@ function wasmToolchain(
       `-DWAFFLE_SDK_PATH=${config.sdk}`,
       `-DWAFFLE_SYSROOT=${config.sysroot}`,
       `-DWAFFLE_TARGET=${target}`,
-      `-DWAFFLE_MAX_MEMORY=${memory.maxBytes}`,
+      `-DWAFFLE_MAX_MEMORY=${testMemory.maxBytes}`,
     ],
-    wasm: { sysroot: config.sysroot, sdk: config.sdk },
+    wasm: { sysroot: config.sysroot, sdk: config.sdk, testMemory },
   }
 }
 
@@ -185,22 +189,6 @@ export function emulationLibrary(emulation: WasiEmulation): string {
  */
 export const TEST_EXECUTABLE_STACK_BYTES = 1_048_576
 
-/** Wasm pages are 64 KiB; wasm-ld rejects memory sizes that are not whole pages. */
-const WASM_PAGE_BYTES = 65_536
-
-function testMemory(recipe: StaticLibraryRecipe): TestProgramMemory {
-  const memory = recipe.testMemory ?? DEFAULT_TEST_MEMORY
-  const sizes = [memory.maxBytes].concat(memory.initialBytes ?? [])
-  for (const bytes of sizes) {
-    assert.ok(bytes > 0 && bytes % WASM_PAGE_BYTES === 0, `Test memory ${bytes} is not whole pages`)
-  }
-  assert.ok(
-    (memory.initialBytes ?? 0) <= memory.maxBytes,
-    "Initial test memory exceeds its maximum",
-  )
-  return memory
-}
-
 function cmakeList(values: readonly string[]): string {
   return values.map((value) => `"${value}"`).join(" ")
 }
@@ -219,7 +207,7 @@ function writeToolchainOverlay(options: {
   readonly storeRoot: string
   readonly dependencyPrefixes: readonly string[]
   readonly wasiEmulations: readonly WasiEmulation[]
-  readonly memory: TestProgramMemory
+  readonly testMemory: TestProgramMemory | undefined
 }): void {
   const lines = [
     `add_compile_options(${cmakeList([
@@ -254,9 +242,9 @@ function writeToolchainOverlay(options: {
   lines.push(
     `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,-z,stack-size=${TEST_EXECUTABLE_STACK_BYTES}")`,
   )
-  if (options.memory.initialBytes !== undefined) {
+  if (options.testMemory?.initialBytes !== undefined) {
     lines.push(
-      `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,--initial-memory=${options.memory.initialBytes}")`,
+      `string(APPEND CMAKE_EXE_LINKER_FLAGS_INIT " -Wl,--initial-memory=${options.testMemory.initialBytes}")`,
     )
   }
   for (const emulation of options.wasiEmulations) {
@@ -418,12 +406,11 @@ function stageTests(
 
 async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
-  const memory = testMemory(recipe)
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
   const toolchain =
     request.target === NATIVE_TARGET
       ? nativeToolchain(request.host)
-      : wasmToolchain(request.target, request.env, request.host, memory)
+      : wasmToolchain(request.target, request.env, request.host, recipe.testMemory)
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
   try {
@@ -441,7 +428,7 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
       storeRoot: request.storeRoot,
       dependencyPrefixes: dependencySearchPaths(request.dependencies).prefixes,
       wasiEmulations: buildEmulations(request),
-      memory,
+      testMemory: toolchain.wasm?.testMemory,
     })
     const env = pkgConfigEnv(request.host.env, request.dependencies)
     const cmake = request.host.tools.cmake
@@ -557,8 +544,8 @@ export async function buildConsumer(
   assert.ok(own, `${library} is not installed`)
   assert.ok(own.target !== NATIVE_TARGET, "consumer programs run on the Waffle runtime")
   const host = staticLibraryHost(own.target, repoRoot, env)
-  const memory = testMemory(await loadRecipe(library))
-  const toolchain = wasmToolchain(own.target, env, host, memory)
+  const recipe = await loadRecipe(library)
+  const toolchain = wasmToolchain(own.target, env, host, recipe.testMemory)
   const scratch = mkdtempSync(join(scratchBase(env), `waffle-consumer-${library}-`))
   try {
     const dirs = {
@@ -582,7 +569,7 @@ export async function buildConsumer(
       storeRoot: options.storeRoot ?? defaultStoreRoot(env),
       dependencyPrefixes: prefixes,
       wasiEmulations: own.wasiEmulations,
-      memory,
+      testMemory: toolchain.wasm?.testMemory,
     })
     const consumerEnv = pkgConfigEnv(host.env, visible)
     run(host.tools.cmake, baseConfigureArgs(dirs, prefixes, toolchain), scratch, consumerEnv)
