@@ -46,6 +46,7 @@ const PERMISSIVE_ORDER = [
   "libpng-2.0",
   "IJG",
   "libtiff",
+  "FTL",
   "Unicode-3.0",
   "ICU",
   "PSF-2.0",

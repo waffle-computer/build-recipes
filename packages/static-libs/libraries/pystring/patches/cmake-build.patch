@@ -1,0 +1,19 @@
+--- /dev/null
++++ b/CMakeLists.txt
+@@ -0,0 +1,16 @@
++# SPDX-License-Identifier: BSD-3-Clause
++# Copyright Contributors to the OpenColorIO Project.
++#
++# pystring 1.1.3 ships only a libtool Makefile. This is the static-library build that
++# OpenColorIO and Blender add (Blender's patches/cmakelists_pystring.txt), plus the upstream
++# unit test program from the Makefile's `test` rule.
++
++cmake_minimum_required(VERSION 3.10)
++project(pystring CXX)
++
++add_library(pystring STATIC pystring.cpp)
++set_target_properties(pystring PROPERTIES PUBLIC_HEADER pystring.h)
++install(TARGETS pystring ARCHIVE DESTINATION lib PUBLIC_HEADER DESTINATION include)
++
++add_executable(pystring_test EXCLUDE_FROM_ALL test.cpp)
++target_link_libraries(pystring_test PRIVATE pystring)

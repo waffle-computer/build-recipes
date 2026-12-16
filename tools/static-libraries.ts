@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { basename, resolve } from "node:path"
+import { resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
   assertLowerHex64,
@@ -24,6 +24,13 @@ export const STATIC_LIBRARY = {
   IMATH: "imath",
   OPENJPH: "openjph",
   OPENEXR: "openexr",
+  FREETYPE: "freetype",
+  FMT: "fmt",
+  ROBIN_MAP: "robin-map",
+  PUGIXML: "pugixml",
+  EXPAT: "expat",
+  YAML_CPP: "yaml-cpp",
+  PYSTRING: "pystring",
 } as const
 
 export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
@@ -32,6 +39,7 @@ export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
 export const STATIC_LIBRARY_GROUP = {
   COMPRESSION: "compression",
   IMAGE: "image",
+  TEXT: "text",
 } as const
 
 export type StaticLibraryGroup = (typeof STATIC_LIBRARY_GROUP)[keyof typeof STATIC_LIBRARY_GROUP]
@@ -52,6 +60,15 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.IMATH,
       STATIC_LIBRARY.OPENJPH,
       STATIC_LIBRARY.OPENEXR,
+    ],
+    [STATIC_LIBRARY_GROUP.TEXT]: [
+      STATIC_LIBRARY.FREETYPE,
+      STATIC_LIBRARY.FMT,
+      STATIC_LIBRARY.ROBIN_MAP,
+      STATIC_LIBRARY.PUGIXML,
+      STATIC_LIBRARY.EXPAT,
+      STATIC_LIBRARY.YAML_CPP,
+      STATIC_LIBRARY.PYSTRING,
     ],
   }
 
@@ -233,9 +250,18 @@ export function staticLibraryDirectory(library: StaticLibrary): string {
   return `${STATIC_LIBS_PACKAGE_DIR}/libraries/${library}`
 }
 
+/**
+ * File name of a tracked license copy: the upstream path with its directories joined by `-`, so
+ * texts that share a base name in different upstream directories (FreeType's per-driver READMEs)
+ * stay distinct.
+ */
+function licenseFileName(license: StaticLibraryFile): string {
+  return license.path.replaceAll("/", "-")
+}
+
 /** Tracked copy of an upstream license text, checked against the extracted archive. */
 export function trackedLicensePath(library: StaticLibrary, license: StaticLibraryFile): string {
-  return `${staticLibraryDirectory(library)}/licenses/${basename(license.path)}`
+  return `${staticLibraryDirectory(library)}/licenses/${licenseFileName(license)}`
 }
 
 /** Static-library recipe inputs a family links: the lock, the driver and each library tree. */
@@ -267,7 +293,7 @@ export function staticLibraryPublicLicenseFilename(
   library: StaticLibrary,
   license: StaticLibraryFile,
 ): string {
-  return `${family}-license-${library}-${basename(license.path)}.txt`
+  return `${family}-license-${library}-${licenseFileName(license)}.txt`
 }
 
 function verifiedLicenseText(repoRoot: string, library: StaticLibrary, license: StaticLibraryFile) {
