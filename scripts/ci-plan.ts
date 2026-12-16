@@ -50,6 +50,7 @@ export const SELECTION_REASONS = {
   docsOnly: "docs-only",
   scopedFamilies: "scoped-families",
   scopedWebGpuSdk: "scoped-webgpu-sdk",
+  scopedWink: "scoped-wink",
   scopedStaticLibs: "scoped-static-libs",
 } as const
 
@@ -86,6 +87,7 @@ const SHARED_ROOT_FILES = new Set([
 ])
 const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 const WEBGPU_SDK_PREFIX = "packages/webgpu-sdk/"
+const WINK_PREFIX = "packages/wink/"
 const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
 const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
 const ALL_STATIC_LIBRARY_GROUPS = Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[]
@@ -113,6 +115,8 @@ export type CiPlanResult = {
   readonly has_rust_guests: boolean
   readonly has_tools: boolean
   readonly has_webgpu_sdk: boolean
+  /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
+  readonly has_wink: boolean
   readonly has_static_libs: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
@@ -234,6 +238,7 @@ type PlanSelection = {
   readonly guests: boolean
   readonly tools: boolean
   readonly webGpuSdk: boolean
+  readonly wink: boolean
   readonly staticLibGroups: readonly StaticLibraryGroup[]
 }
 
@@ -248,6 +253,7 @@ function fullSelection(onboarded: Onboarded): PlanSelection {
     guests: true,
     tools: true,
     webGpuSdk: true,
+    wink: true,
     staticLibGroups: ALL_STATIC_LIBRARY_GROUPS,
   }
 }
@@ -271,6 +277,7 @@ function buildPlan(
     has_rust_guests: guests.length > 0,
     has_tools: selection.tools,
     has_webgpu_sdk: selection.webGpuSdk,
+    has_wink: selection.wink,
     has_static_libs: selection.staticLibGroups.length > 0,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
@@ -285,6 +292,7 @@ type ScopedChanges = {
   staticLibraries: Set<StaticLibrary> | null
   staticLibsTouched: boolean
   webGpuSdk: boolean
+  wink: boolean
 }
 
 const SCOPED_PATH = {
@@ -313,6 +321,10 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
     changes.webGpuSdk = true
     return SCOPED_PATH.matched
   }
+  if (filePath.startsWith(WINK_PREFIX)) {
+    changes.wink = true
+    return SCOPED_PATH.matched
+  }
   if (filePath.startsWith(STATIC_LIBS_PREFIX)) {
     classifyStaticLibsPath(filePath, changes)
     return SCOPED_PATH.matched
@@ -330,7 +342,9 @@ function scopedReason(
   if (changes.families.size === 0 && changes.staticLibsTouched) {
     return SELECTION_REASONS.scopedStaticLibs
   }
-  if (families.length === 0 && changes.webGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
+  if (families.length > 0) return SELECTION_REASONS.scopedFamilies
+  if (changes.webGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
+  if (changes.wink) return SELECTION_REASONS.scopedWink
   return SELECTION_REASONS.scopedFamilies
 }
 
@@ -352,6 +366,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     staticLibraries: new Set(),
     staticLibsTouched: false,
     webGpuSdk: false,
+    wink: false,
   }
   let allDocsOnly = true
   for (const rawPath of input.changedFiles) {
@@ -372,6 +387,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       guests: false,
       tools: true,
       webGpuSdk: false,
+      wink: false,
       staticLibGroups: [],
     }
     return buildPlan(docsOnly, onboarded, SELECTION_REASONS.docsOnly)
@@ -392,6 +408,8 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     guests: families.some((family) => PAIR_FAMILIES.has(family)),
     tools: true,
     webGpuSdk: changes.webGpuSdk,
+    // wink_waffle.c compiles against the WebGPU SDK headers.
+    wink: changes.wink || changes.webGpuSdk,
     staticLibGroups: staticLibs.groups,
   }
   return buildPlan(selection, onboarded, scopedReason(families, changes))
@@ -468,6 +486,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_rust_guests=${String(plan.has_rust_guests)}`,
     `has_tools=${String(plan.has_tools)}`,
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
+    `has_wink=${String(plan.has_wink)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,

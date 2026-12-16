@@ -710,6 +710,16 @@ int main(void) {
     wink_shutdown();
     wink_wl_window_close(&win);
 
+    uint32_t wgsl[WINK_WAFFLE_WGSL_STAT_COUNT];
+    gex_wgsl_cache_stats(wgsl);
+    printf(
+        "GEARS_WGSL_CACHE hits=%u misses=%u loaded=%u held=%u\n",
+        wgsl[WINK_WAFFLE_WGSL_STAT_HITS],
+        wgsl[WINK_WAFFLE_WGSL_STAT_MISSES],
+        wgsl[WINK_WAFFLE_WGSL_STAT_LOADED],
+        wgsl[WINK_WAFFLE_WGSL_STAT_HELD]
+    );
+
     size_t mem_peak_pages = __builtin_wasm_memory_size(0);
     printf(
         "GEARS_OK frames=%u webgpu_errors=%u device_lost=%d mem_init_pages=%zu mem_peak_pages=%zu\n",

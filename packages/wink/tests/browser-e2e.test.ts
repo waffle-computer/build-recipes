@@ -17,13 +17,22 @@ import {
   buildWinkLifecycleTestWasm,
   type BuiltWinkDemos,
 } from "../scripts/build-demos.ts"
-import type { FatalRevokeCaseOutput, WinkE2eOutput } from "./browser-e2e-page.ts"
+import type {
+  FatalRevokeCaseOutput,
+  WgslCacheRunOutput,
+  WinkE2eOutput,
+} from "./browser-e2e-page.ts"
 import {
   assertBlenderCaps,
   parseBlenderCapsReceipt,
   type BlenderCapsReceipt,
 } from "./blender-caps-receipt.ts"
 import { assertHardwareSmokeClean, assertSmokePassesAndFeatureChange } from "./smoke-report.ts"
+import {
+  assertWgslCachePersistence,
+  assertWgslCacheTestPassed,
+  wgslCacheBenchmark,
+} from "./wgsl-cache-report.ts"
 
 const ADAPTER_MODE = webGpuAdapterMode()
 const ADAPTER_LABEL = webGpuAdapterLabel(ADAPTER_MODE)
@@ -36,6 +45,7 @@ const ISOLATION_HEADERS = {
 } as const
 
 const STABILITY_RUNS = 3
+const WGSL_CACHE_RUNS = 3
 const TEST_TIMEOUT_MS = 240_000
 const DONOR_SMOKE_FAILURES = 128
 const GEARS_INIT_DIM = 256
@@ -134,6 +144,10 @@ beforeAll(async () => {
     [
       "/wasm/wink-blender-caps.wasm",
       { body: Bun.file(demos.blenderCapsWasm), type: "application/wasm" },
+    ],
+    [
+      "/wasm/wink-wgsl-cache-test.wasm",
+      { body: Bun.file(demos.wgslCacheTestWasm), type: "application/wasm" },
     ],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
@@ -640,6 +654,7 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     assertFatalRevokeCasePassed("Fatal revoke (GrantRevoked)", result.fatalGrantRevoked)
     assertFatalRevokeCasePassed("Fatal revoke (SurfaceLost)", result.fatalSurfaceLost)
     assertWinkSmoke(result.smoke, capsReceipt.offered)
+    assertWgslCacheTestPassed(result.wgslCacheTest)
     assertGearsPassed(result.gears)
     assertGearsContinuousPassed(result.gearsContinuous)
     assertGearsResizeBurstPassed(result.gearsResizeBurst)
@@ -650,6 +665,46 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     await browser.close()
   }
 }
+/* Each run is a fresh page load over the same OPFS workspace, so the cache crosses reloads. */
+async function runWgslCachePersistence(): Promise<void> {
+  const browser = await openWebGpuChromium(ADAPTER_MODE)
+  try {
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const consoleErrors: string[] = []
+    page.on("pageerror", (err) => consoleErrors.push(String(err)))
+    const workspace = `wink-wgsl-cache-${crypto.randomUUID()}`
+    const runs: WgslCacheRunOutput[] = []
+    for (let run = 1; run <= WGSL_CACHE_RUNS; run += 1) {
+      await page.goto(baseUrl, { waitUntil: "load" })
+      const output = await page.evaluate(async (name) => {
+        const fn = (
+          globalThis as { __runWinkWgslCacheRun?: (n: string) => Promise<WgslCacheRunOutput> }
+        ).__runWinkWgslCacheRun
+        if (!fn) throw new Error("Missing __runWinkWgslCacheRun entrypoint")
+        return await fn(name)
+      }, workspace)
+      runs.push(output)
+    }
+    const benchmark = { adapter: ADAPTER_LABEL, runs: wgslCacheBenchmark(runs) }
+    console.log(`WINK_WGSL_CACHE_BENCH ${JSON.stringify(benchmark)}`)
+    const benchPath = process.env.WINK_WGSL_CACHE_BENCH_JSON
+    if (benchPath) writeFileSync(benchPath, `${JSON.stringify(benchmark, null, 2)}\n`)
+    assertWgslCachePersistence(runs)
+    assert.deepEqual(consoleErrors, [], `Browser page errors: ${consoleErrors.join("; ")}`)
+  } finally {
+    await browser.close()
+  }
+}
+
+describe(`Wink persistent WGSL cache across page reloads, Chromium ${ADAPTER_LABEL}`, () => {
+  test(
+    "gears: cold run writes, warm runs hit without rewriting",
+    () => runWgslCachePersistence(),
+    TEST_TIMEOUT_MS,
+  )
+})
+
 describe(`Wink OpenGL/GLES over WebGPU + Wayland Chromium ${ADAPTER_LABEL} E2E`, () => {
   for (let run = 1; run <= STABILITY_RUNS; run += 1) {
     test(
