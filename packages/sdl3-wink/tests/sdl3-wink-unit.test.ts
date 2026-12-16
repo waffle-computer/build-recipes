@@ -22,6 +22,7 @@ import type {
 } from "@waffle-os/runtime"
 import { readWasiLibcPin, wasiTarget } from "@waffle-os/runtime/tooling"
 import { stagedIncludeDir, stageWebGpuSdkHeaders } from "../../webgpu-sdk/scripts/build-sdk.ts"
+import { buildWaylandSdk } from "../../webgpu-sdk/scripts/build-wayland-sdk.ts"
 import {
   resolveOfflineSysrootEnv,
   type SysrootInstaller,
@@ -36,7 +37,6 @@ import {
 } from "../../wink/scripts/common.ts"
 import { buildSdl3, ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
 import { buildSdl3ContractTestWasm, buildSdl3Demo } from "../scripts/build-demo.ts"
-import { buildWaylandDeps } from "../scripts/build-wayland-deps.ts"
 import { assertNoDebugOrNameCustomSections } from "../../wink/scripts/wasm-sections.ts"
 import { buildRoot, repoRoot, runtimePackageRoot, sourcesLock } from "../scripts/common.ts"
 import { startMultiWindowWaylandCompositor } from "./wayland-compositor.ts"
@@ -746,7 +746,7 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
       { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyArchiveDir },
       async (logFile) => {
         await assert.rejects(
-          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
+          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
           /Strict offline mode.*missing pinned wayland archive/,
         )
         await assert.rejects(
@@ -768,7 +768,7 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
       { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: corruptArchiveDir },
       async (logFile) => {
         await assert.rejects(
-          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
+          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
           /wayland offline archive checksum mismatch/,
         )
         await assert.rejects(
@@ -786,7 +786,7 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
       { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: validWaylandNoSysrootDir },
       async (logFile) => {
         await assert.rejects(
-          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
+          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
           /Strict offline mode.*missing pinned wasi-libc/,
         )
         assert.equal(installerCalls, 0, "Installer started on missing Wayland sysroot")
@@ -799,7 +799,7 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
       { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: validWaylandCorruptSysrootDir },
       async (logFile) => {
         await assert.rejects(
-          () => buildWaylandDeps([wasiTarget], { runInstaller: spyInstaller }),
+          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
           /Strict offline mode.*wasi-libc.*checksum mismatch/,
         )
         assert.equal(installerCalls, 0, "Installer started on corrupt Wayland sysroot")
@@ -952,7 +952,7 @@ describe("SDL3 Wink unit tests (offline builds, headers, and compositor teardown
     testSdlOfflineCompleteMissingAndCorruptArchives,
   )
   test(
-    "cold buildWaylandDeps and buildSdl3 fail offline before any network attempt",
+    "cold buildWaylandSdk and buildSdl3 fail offline before any network attempt",
     testColdBuildEntrypointsOfflineNetworkTrapped,
   )
   test(

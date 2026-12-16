@@ -14,6 +14,7 @@ import {
   buildWaylandSdk,
   packageRoot,
   runtimePackageRoot,
+  verifyZeroAtomicInstructions,
   type PreparedWaylandSdk,
 } from "./build-wayland-sdk.ts"
 import { ensureWasiSysrootConfig } from "./offline-sysroot.ts"
@@ -49,8 +50,6 @@ const STRICT_C11_FLAGS = [
   "-ffunction-sections",
   "-fdata-sections",
 ] as const
-
-const ATOMIC_INSTRUCTION_PATTERN = /\b(?:memory\.atomic|i32\.atomic|i64\.atomic|atomic\.fence)\b/
 
 export interface BuiltTargetArchives {
   readonly target: WasiTarget
@@ -98,19 +97,6 @@ export function stageWebGpuSdkHeaders(): StagedWebGpuSdkHeaders {
 
 function ensureTargetConfig(target: WasiTarget) {
   return ensureWasiSysrootConfig({ target, cpp: false })
-}
-
-function verifyZeroAtomicInstructions(llvmObjdump: string, archivePath: string): void {
-  const disasm = execFileSync(llvmObjdump, ["-d", archivePath], {
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  const match = disasm.match(ATOMIC_INSTRUCTION_PATTERN)
-  assert.equal(
-    match,
-    null,
-    `Single-threaded wasm32-wasip1 archive ${archivePath} must contain ZERO atomic instructions, found: ${match?.[0]}`,
-  )
 }
 
 function compileAndArchiveTarget(
@@ -162,14 +148,15 @@ function compileAndArchiveTarget(
     verifyZeroAtomicInstructions(llvmObjdump, waylandLib)
   }
 
-  const waylandLibDir = wayland.libDirForTarget(target)
+  const waylandLibs = wayland.targets[target]
+  assert.ok(waylandLibs, `Missing Wayland SDK archives for ${target}`)
   return {
     target,
     outDir,
     webgpuLib,
     waylandLib,
-    waylandClientLib: join(waylandLibDir, "libwayland-client.a"),
-    ffiLib: join(waylandLibDir, "libffi.a"),
+    waylandClientLib: waylandLibs.waylandClientLib,
+    ffiLib: waylandLibs.ffiLib,
   }
 }
 

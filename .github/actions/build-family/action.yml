@@ -102,7 +102,7 @@ runs:
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
       with:
-        target: ${{ (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
+        target: ${{ (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
@@ -187,6 +187,22 @@ runs:
       with:
         path: ${{ runner.temp }}/waffle-staged-cache/${{ inputs.family }}
         key: ${{ steps.staged-key.outputs.key }}
+
+    - name: Compute exact threaded libpython key
+      if: inputs.use-staged-cache == 'true' && inputs.family == 'python'
+      id: libpython-key
+      shell: bash
+      run: |
+        set -euo pipefail
+        key="$(bun packages/python/scripts/libpython.ts --key)"
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+
+    - name: Restore exact threaded libpython store
+      if: inputs.use-staged-cache == 'true' && inputs.family == 'python'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: packages/python/.build/libpython
+        key: libpython-${{ steps.libpython-key.outputs.key }}
 
     - name: Build, verify, and emit admitted family bundle
       shell: bash
