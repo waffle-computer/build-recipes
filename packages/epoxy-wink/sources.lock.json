@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "upstreams": {
+    "libepoxy": {
+      "repository": "https://github.com/anholt/libepoxy.git",
+      "tag": "1.5.10",
+      "revision": "c84bc9459357a40e46e2fec0408d04fbdde2c973",
+      "archive": "https://github.com/anholt/libepoxy/archive/c84bc9459357a40e46e2fec0408d04fbdde2c973.tar.gz",
+      "archiveSha256": "f12bdba216b7188717376212e524ee03264a643563d71cc1b71bfa93a6f5c024",
+      "archiveBytes": 332246,
+      "license": "MIT AND Apache-2.0",
+      "licenseTexts": [
+        {
+          "path": "COPYING",
+          "sha256": "8d5144666f9c4df9bbd69b8900086d5979259152a1060421cdcc0fb9061a1c12"
+        },
+        {
+          "path": "registry/gl.xml",
+          "sha256": "b540624cd79895736b7a165d0d5f24caa76b631d1b99a3ef4f0ba039970342da"
+        }
+      ],
+      "packageLicenseTexts": ["licenses/Apache-2.0.txt"],
+      "patches": ["patches/libepoxy/0001-wasi-wink-resolvers.patch"]
+    }
+  }
+}

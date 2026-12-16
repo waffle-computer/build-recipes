@@ -1,10 +1,14 @@
 name: Patched wasi-libc cache
-description: Restore or download digest-checked wasi-libc sysroot archive(s) and extract them afresh outside the cache.
+description: Restore or download digest-checked wasi-libc (and optionally C++) sysroot archive(s) and extract them afresh outside the cache.
 inputs:
   target:
     description: Comma-separated WASI sysroot target triple(s).
     required: false
     default: wasm32-wasip1
+  cxx:
+    description: Also provision the pinned C++ sysroot companion for each target.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -13,6 +17,7 @@ runs:
       shell: bash
       env:
         WASI_TARGETS: ${{ inputs.target }}
+        WASI_CXX: ${{ inputs.cxx }}
       run: |
         set -euo pipefail
         target_key="$(printf '%s\n' "$WASI_TARGETS" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep -v '^$' | sort -u | paste -sd '+' -)"
@@ -20,7 +25,13 @@ runs:
           echo "Empty wasi-libc target list" >&2
           exit 1
         fi
+        provision_flags=""
+        if [[ "$WASI_CXX" == "true" ]]; then
+          target_key="$target_key-cxx"
+          provision_flags="--cxx"
+        fi
         echo "target_key=$target_key" >> "$GITHUB_OUTPUT"
+        echo "provision_flags=$provision_flags" >> "$GITHUB_OUTPUT"
 
     - name: Restore digest-checked wasi-libc archive cache
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -35,7 +46,7 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        bun scripts/provision-wasi-libc.ts --download-only --target "$WASI_TARGETS"
+        bun scripts/provision-wasi-libc.ts --download-only --target "$WASI_TARGETS" ${{ steps.cache-key.outputs.provision_flags }}
 
     - name: Verify wasi-libc archive digest and extract afresh
       shell: bash
@@ -43,4 +54,4 @@ runs:
         WASI_TARGETS: ${{ inputs.target }}
       run: |
         set -euo pipefail
-        bun scripts/provision-wasi-libc.ts --extract --target "$WASI_TARGETS" --github-env "$GITHUB_ENV"
+        bun scripts/provision-wasi-libc.ts --extract --target "$WASI_TARGETS" --github-env "$GITHUB_ENV" ${{ steps.cache-key.outputs.provision_flags }}

@@ -39,7 +39,7 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_wink).toBe(true)
   })
 
-  test("scopes packages/wink PRs to the tools job's Wink host tests without rebuilding families", () => {
+  test("scopes packages/wink PRs to the Wink host tests and the GPU stack job without rebuilding families", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
       eventName: CI_EVENTS.pullRequest,
@@ -51,7 +51,7 @@ describe("ci-plan matrix selection", () => {
     expect(plan.browser.engine).toEqual([])
     expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
-    expect(plan.has_webgpu_sdk).toBe(false)
+    expect(plan.has_webgpu_sdk).toBe(true)
     expect(plan.has_wink).toBe(true)
   })
 
@@ -70,6 +70,18 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_rust_guests).toBe(false)
     expect(plan.has_browser).toBe(false)
     expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.has_tools).toBe(true)
+    expect(plan.has_webgpu_sdk).toBe(true)
+  })
+
+  test("scopes epoxy-wink PRs to the GPU stack job", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/epoxy-wink/sources.lock.json"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedWebGpuSdk)
+    expect(plan.has_families).toBe(false)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(true)
   })
