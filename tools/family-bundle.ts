@@ -30,19 +30,18 @@ import {
 import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
+  assertMountPath,
   CANONICAL_PROGRAMS,
   expectedMediaTypeForFilename,
-  PYTHON_CONTRACT,
   requiredTargetsForFamily,
   WASI_TARGETS,
   type CanonicalFamily,
-  type PythonReleaseBinding,
+  type ReleasePayload,
   type WasiTargetName,
 } from "./release-schema.ts"
-import { parsePythonStdlibDescriptor } from "./python-descriptor.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
-export const FAMILY_BUNDLE_SCHEMA = "waffle-family-bundle/1" as const
+export const FAMILY_BUNDLE_SCHEMA = "waffle-family-bundle/2" as const
 
 const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "..")
 const VALID_WASI_TARGETS = new Set<string>(Object.values(WASI_TARGETS))
@@ -65,7 +64,7 @@ const MANIFEST_KEYS = [
   "evidenceFiles",
   "spdxSha256",
   "gates",
-  "python",
+  "payloads",
 ] as const
 const EVIDENCE_FILE_KEYS = ["path", "bytes", "sha256"] as const
 const ALLOWED_TOP_LEVEL_DIRS = new Set(["public", "evidence", "sources"])
@@ -84,6 +83,14 @@ const PROGRAM_KEYS = [
 ] as const
 const PUBLIC_FILE_KEYS = ["logicalPath", "filename", "bytes", "sha256", "mediaType"] as const
 const GATE_KEYS = ["name", "passed"] as const
+const PAYLOAD_KEYS = ["name", "filename", "mountPath", "descriptor"] as const
+const PAYLOAD_DESCRIPTOR_KEYS = [
+  "compressedBytes",
+  "compressedSha256",
+  "tarBytes",
+  "payloadCount",
+  "payloadBytes",
+] as const
 
 export interface FamilyBundleProgramRecord {
   readonly id: string
@@ -136,7 +143,7 @@ export interface FamilyBundleManifest {
   readonly evidenceFiles?: readonly FamilyBundleEvidenceFile[]
   readonly spdxSha256: string
   readonly gates: readonly FamilyBundleGateResult[]
-  readonly python?: PythonReleaseBinding
+  readonly payloads: readonly ReleasePayload[]
 }
 
 export interface VerifyFamilyBundleOptions {
@@ -249,6 +256,40 @@ function parseGateResult(value: unknown, index: number): FamilyBundleGateResult 
   return { name, passed: obj.passed as boolean }
 }
 
+function parsePayloadRecord(value: unknown, index: number): ReleasePayload {
+  const label = `manifest.payloads[${index}]`
+  const obj = assertPlainObject(value, label, PAYLOAD_KEYS)
+  const descriptor = assertPlainObject(
+    obj.descriptor,
+    `${label}.descriptor`,
+    PAYLOAD_DESCRIPTOR_KEYS,
+  )
+  return {
+    name: assertNonEmptyString(obj.name, `${label}.name`),
+    filename: assertNonEmptyString(obj.filename, `${label}.filename`),
+    mountPath: assertMountPath(obj.mountPath, `${label}.mountPath`),
+    descriptor: {
+      compressedBytes: assertPositiveSafeInt(
+        descriptor.compressedBytes,
+        `${label}.descriptor.compressedBytes`,
+      ),
+      compressedSha256: assertLowerHex64(
+        descriptor.compressedSha256,
+        `${label}.descriptor.compressedSha256`,
+      ),
+      tarBytes: assertPositiveSafeInt(descriptor.tarBytes, `${label}.descriptor.tarBytes`),
+      payloadCount: assertPositiveSafeInt(
+        descriptor.payloadCount,
+        `${label}.descriptor.payloadCount`,
+      ),
+      payloadBytes: assertPositiveSafeInt(
+        descriptor.payloadBytes,
+        `${label}.descriptor.payloadBytes`,
+      ),
+    },
+  }
+}
+
 function parseEvidenceFileRecord(value: unknown, index: number): FamilyBundleEvidenceFile {
   const obj = assertPlainObject(value, `manifest.evidenceFiles[${index}]`, EVIDENCE_FILE_KEYS)
   const relPath = assertNonEmptyString(obj.path, `manifest.evidenceFiles[${index}].path`)
@@ -317,26 +358,7 @@ function parseBundleManifest(
           assert.ok(Array.isArray(parsed.evidenceFiles), "manifest.evidenceFiles must be an array")
           return parsed.evidenceFiles.map(parseEvidenceFileRecord)
         })()
-  let pythonBinding: PythonReleaseBinding | undefined
-  if (expectedFamily === "python") {
-    const rawPython = assertPlainObject(parsed.python, "manifest.python", [
-      "producer",
-      "stdlib",
-      "descriptor",
-    ])
-    const producer = assertNonEmptyString(rawPython.producer, "manifest.python.producer")
-    const stdlib = assertNonEmptyString(rawPython.stdlib, "manifest.python.stdlib")
-    assert.equal(producer, PYTHON_CONTRACT.producerFilename, "manifest.python.producer mismatch")
-    assert.equal(stdlib, PYTHON_CONTRACT.stdlibFilename, "manifest.python.stdlib mismatch")
-    const descriptor = parsePythonStdlibDescriptor(rawPython.descriptor)
-    pythonBinding = { producer, stdlib, descriptor }
-  } else {
-    assert.equal(
-      parsed.python,
-      undefined,
-      `Non-python bundle ${expectedFamily} must not declare manifest.python`,
-    )
-  }
+  assert.ok(Array.isArray(parsed.payloads), "manifest.payloads must be an array")
   return {
     schema: FAMILY_BUNDLE_SCHEMA,
     qualificationMode: qualificationMode as QualificationMode,
@@ -355,7 +377,7 @@ function parseBundleManifest(
     ...(evidenceFiles !== undefined ? { evidenceFiles } : {}),
     spdxSha256,
     gates: parsed.gates.map(parseGateResult),
-    ...(pythonBinding ? { python: pythonBinding } : {}),
+    payloads: parsed.payloads.map(parsePayloadRecord),
   }
 }
 
@@ -642,23 +664,11 @@ function verifyProgramEntries(
     requireCompanions: true,
     requireWasiLibcNotice: true,
   })
-  if (manifest.family === "python") {
-    assert.ok(manifest.python, "Python family bundle manifest must declare python binding")
-    assert.ok(admitted.pythonDescriptor, "Admitted python bundle missing stdlib descriptor")
-    assert.deepEqual(
-      manifest.python.descriptor,
-      admitted.pythonDescriptor,
-      "Bundle manifest.python.descriptor disagrees with admitted python-build.json",
-    )
-    assert.ok(
-      publicByName.has(manifest.python.producer),
-      `Missing public Python producer file ${manifest.python.producer}`,
-    )
-    assert.ok(
-      publicByName.has(manifest.python.stdlib),
-      `Missing public Python stdlib archive ${manifest.python.stdlib}`,
-    )
-  }
+  assert.deepEqual(
+    manifest.payloads,
+    admitted.payloads.map(({ path: _path, ...payload }) => payload),
+    `Bundle ${manifest.family} manifest.payloads disagree with the admitted payload archives`,
+  )
   const actualIds = manifest.programs.map((program) => program.id).toSorted()
   const expectedIds = Array.from(CANONICAL_PROGRAMS[manifest.family]).toSorted()
   assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)

@@ -48,17 +48,24 @@ import {
   computeFamilyInputDigest,
   requiredSourceInputsForFamily,
 } from "../tools/program-staged-cache-key.ts"
-import { PYTHON_CANONICAL_ARGV0, PYTHON_PRODUCER_SCHEMA } from "../tools/python-descriptor.ts"
+import {
+  PYTHON_CANONICAL_ARGV0,
+  PYTHON_PRODUCER_FILENAME,
+  PYTHON_PRODUCER_SCHEMA,
+  PYTHON_STDLIB_FILENAME,
+} from "../tools/payloads/python-descriptor.ts"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
   expectedAssetBase,
   expectedMediaTypeForFilename,
   FAMILY,
-  PYTHON_CONTRACT,
+  PYTHON_STDLIB_PAYLOAD,
   RELEASE_OPERATIONS,
+  RELEASE_SCHEMA_VERSION,
+  parseReleaseCatalogJson,
   type CanonicalFamily,
-  type PythonReleaseBinding,
+  type ReleasePayload,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
@@ -66,10 +73,8 @@ import {
   verifyAndLoadInstalledSdk,
   withPinnedWafflifyPreparation,
 } from "../tools/wafflify-cli.ts"
-import {
-  BROWSER_RECEIPT_SCHEMA,
-  CONSUMER_PROBE_BY_FAMILY,
-} from "./browser-qualification-receipt.ts"
+import { BROWSER_RECEIPT_SCHEMA, requiredConsumerProbes } from "./browser-qualification-receipt.ts"
+import { ORDINARY_EXIT_KIND } from "./qualification-policy.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   browserArtifactName,
@@ -91,7 +96,10 @@ function sha256Hex(bytes: string | Uint8Array): string {
 }
 
 function runGit(cwd: string, args: readonly string[]): string {
-  return execFileSync("git", Array.from(args), { cwd, encoding: "utf8" }).trim()
+  return execFileSync("git", Array.from(args), {
+    cwd,
+    encoding: "utf8",
+  }).trim()
 }
 
 function minimalGuest(): Uint8Array {
@@ -154,12 +162,20 @@ function createSyntheticPythonAssets(
   prepare: ProgramPreparation<WafflifyProcessOperation>,
 ): {
   readonly extraPublic: readonly [string, string][]
-  readonly binding: PythonReleaseBinding
+  readonly payload: ReleasePayload
 } {
   const stdlibEntries = [
-    { path: "lib/python3.13/os.py", bytes: Buffer.from("print(1)\n"), mode: 0o644 },
+    {
+      path: "lib/python3.13/os.py",
+      bytes: Buffer.from("print(1)\n"),
+      mode: 0o644,
+    },
     { path: "lib/python3.13/sys.py", bytes: Buffer.from("x = 2"), mode: 0o644 },
-    { path: SYNTHETIC_FLAMEGRAPH_PATH, bytes: SYNTHETIC_FLAMEGRAPH_BYTES, mode: 0o644 },
+    {
+      path: SYNTHETIC_FLAMEGRAPH_PATH,
+      bytes: SYNTHETIC_FLAMEGRAPH_BYTES,
+      mode: 0o644,
+    },
   ]
   const stdlibTarGz = createDeterministicTarGz(stdlibEntries)
   const tarSize = gunzipSync(stdlibTarGz).byteLength
@@ -183,8 +199,8 @@ function createSyntheticPythonAssets(
       stdlib: descriptor,
     }),
   )
-  const producerFile = join(publicDir, PYTHON_CONTRACT.producerFilename)
-  writeFileSync(join(publicDir, PYTHON_CONTRACT.stdlibFilename), stdlibTarGz)
+  const producerFile = join(publicDir, PYTHON_PRODUCER_FILENAME)
+  writeFileSync(join(publicDir, PYTHON_STDLIB_FILENAME), stdlibTarGz)
   writeFileSync(producerFile, producerBytes)
   stageProgram(
     rawWasmPath,
@@ -195,13 +211,20 @@ function createSyntheticPythonAssets(
   )
   return {
     extraPublic: [
-      [`assets/${PYTHON_CONTRACT.producerFilename}`, PYTHON_CONTRACT.producerFilename],
-      [`assets/${PYTHON_CONTRACT.stdlibFilename}`, PYTHON_CONTRACT.stdlibFilename],
+      [`assets/${PYTHON_PRODUCER_FILENAME}`, PYTHON_PRODUCER_FILENAME],
+      [`assets/${PYTHON_STDLIB_FILENAME}`, PYTHON_STDLIB_FILENAME],
     ],
-    binding: {
-      producer: PYTHON_CONTRACT.producerFilename,
-      stdlib: PYTHON_CONTRACT.stdlibFilename,
-      descriptor,
+    payload: {
+      name: PYTHON_STDLIB_PAYLOAD,
+      filename: PYTHON_STDLIB_FILENAME,
+      mountPath: "/",
+      descriptor: {
+        compressedBytes: descriptor.compressedBytes,
+        compressedSha256: descriptor.compressedSha256,
+        tarBytes: descriptor.tarBytes,
+        payloadCount: descriptor.payloadCount,
+        payloadBytes: descriptor.payloadBytes,
+      },
     },
   }
 }
@@ -322,7 +345,11 @@ function writeExtraEvidenceForFamily(
   for (const { evidence } of browserHelpers(family)) {
     const payload = minimalGuest()
     writeFileSync(join(evidenceDir, "..", evidence), payload)
-    results.push({ path: evidence, bytes: payload.byteLength, sha256: sha256Hex(payload) })
+    results.push({
+      path: evidence,
+      bytes: payload.byteLength,
+      sha256: sha256Hex(payload),
+    })
   }
   for (const rel of FAMILY_EXTRA_EVIDENCE_FILES[family]) {
     const filename = rel.split("/").pop()!
@@ -359,7 +386,11 @@ function writePairEvidenceForFamily(
   writeFileSync(join(pairDir, localesName), localesBytes)
   writeFileSync(join(pairDir, "receipt.json"), receiptBytes)
   const files: FamilyBundleEvidenceFile[] = [
-    { path: `evidence/pair-evidence/${wasmName}`, bytes: rawWasmBytes.byteLength, sha256: rawSha },
+    {
+      path: `evidence/pair-evidence/${wasmName}`,
+      bytes: rawWasmBytes.byteLength,
+      sha256: rawSha,
+    },
     {
       path: `evidence/pair-evidence/${localesName}`,
       bytes: localesBytes.byteLength,
@@ -425,7 +456,10 @@ function createInMemoryR2AndEdge(runtimeBytes: Uint8Array<ArrayBuffer>) {
       "cache-control": entry.cacheControl,
       etag: entry.etag,
     }
-    return new Response(request.method === "HEAD" ? null : entry.bytes, { status: 200, headers })
+    return new Response(request.method === "HEAD" ? null : entry.bytes, {
+      status: 200,
+      headers,
+    })
   }) as typeof fetch
 
   const edgeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -449,7 +483,11 @@ function createInMemoryR2AndEdge(runtimeBytes: Uint8Array<ArrayBuffer>) {
     if (request.headers.get("if-none-match") === entry.etag) {
       return new Response(null, {
         status: 304,
-        headers: { ...publicHeaders, "cache-control": entry.cacheControl, etag: entry.etag },
+        headers: {
+          ...publicHeaders,
+          "cache-control": entry.cacheControl,
+          etag: entry.etag,
+        },
       })
     }
     const count = (hits.get(key) ?? 0) + 1
@@ -465,7 +503,10 @@ function createInMemoryR2AndEdge(runtimeBytes: Uint8Array<ArrayBuffer>) {
     if (acceptEncoding !== "identity" && entry.contentType === mediaType.wasm) {
       headers["content-encoding"] = "br"
     }
-    return new Response(request.method === "HEAD" ? null : entry.bytes, { status: 200, headers })
+    return new Response(request.method === "HEAD" ? null : entry.bytes, {
+      status: 200,
+      headers,
+    })
   }) as typeof fetch
 
   const runtimeFetch = (async () =>
@@ -484,7 +525,9 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
-  await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: defaultSdkCacheDir(REPO_ROOT) })
+  await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
+    cacheDir: defaultSdkCacheDir(REPO_ROOT),
+  })
 
   const sdkArchivesDir = join(defaultSdkCacheDir(REPO_ROOT), "archives")
   const runtimeTarballBytes = readFileSync(
@@ -813,8 +856,11 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
         publicFiles,
         evidenceFiles,
         spdxSha256: sha256Hex(spdxJson),
-        gates: requiredGatesForFamily(family).map((name) => ({ name, passed: true })),
-        ...(family === FAMILY.PYTHON ? { python: pythonAssets!.binding } : {}),
+        gates: requiredGatesForFamily(family).map((name) => ({
+          name,
+          passed: true,
+        })),
+        payloads: family === FAMILY.PYTHON ? [pythonAssets!.payload] : [],
       }
       const manifestText = `${JSON.stringify(manifest, null, 2)}\n`
       writeFileSync(join(evidenceDir, "manifest.json"), manifestText)
@@ -862,34 +908,42 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     const allExpectedCases = acceptanceCasesForFamilies(CANONICAL_FAMILIES).map(
       (entry) => entry.name,
     )
-    const allConsumerEntries = CANONICAL_FAMILIES.map((family) => {
-      const programId = CONSUMER_PROBE_BY_FAMILY[family].programId
-      return {
-        family,
-        programId,
-        raw: {
-          transport: "raw",
-          fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm`],
-          failureRejected: true,
-          failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
-          httpErrorRejectedAsIntegrity: false,
-          httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
-          disposed: true,
-        },
-        gzip: {
-          transport: "gzip",
-          fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm.gz`],
-          failureRejected: true,
-          failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
-          httpErrorRejectedAsIntegrity: false,
-          httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
-          disposed: true,
-        },
-      }
-    })
+    const consumerEntriesFor = (engine: (typeof BROWSER_ENGINES)[number]) =>
+      requiredConsumerProbes(CANONICAL_FAMILIES).map(({ family, probe }) => {
+        const programId = probe.programId
+        return {
+          family,
+          probe: probe.name,
+          programId,
+          raw: {
+            transport: "raw",
+            expectation: probe.expect[engine],
+            exitKind: ORDINARY_EXIT_KIND,
+            status: 0,
+            fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm`],
+            failureRejected: true,
+            failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
+            httpErrorRejectedAsIntegrity: false,
+            httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+            disposed: true,
+          },
+          gzip: {
+            transport: "gzip",
+            expectation: probe.expect[engine],
+            exitKind: ORDINARY_EXIT_KIND,
+            status: 0,
+            fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm.gz`],
+            failureRejected: true,
+            failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
+            httpErrorRejectedAsIntegrity: false,
+            httpErrorMessage: "HTTP_ERROR: Payload fetch failed: HTTP 404",
+            disposed: true,
+          },
+        }
+      })
     const writeFullBrowserReceipt = (
       engine: (typeof BROWSER_ENGINES)[number],
-      consumerQualification = allConsumerEntries,
+      consumerQualification = consumerEntriesFor(engine),
     ) => {
       writeFileSync(
         join(browsersDir, `browser-${engine}.json`),
@@ -953,10 +1007,10 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       )}\n`,
     )
 
-    // Negative check: omitting any required family from consumerQualification fails 11-family assembly.
+    // Negative check: omitting any required probe from consumerQualification fails 11-family assembly.
     writeFullBrowserReceipt(
       "webkit",
-      allConsumerEntries.filter((entry) => entry.family !== FAMILY.TAR),
+      consumerEntriesFor("webkit").filter((entry) => entry.family !== FAMILY.TAR),
     )
     assert.throws(
       () =>
@@ -977,7 +1031,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
           expectedReleaseTag: outputs.tag!,
           resolveUpstreamArchives: (family) => fakeUpstreamArchives.get(family) ?? [],
         }),
-      /missing required families: tar/,
+      /missing required probes: tar\/smoke/,
     )
     writeFullBrowserReceipt("webkit")
 
@@ -1002,6 +1056,15 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
     })
     expect(assembled.families).toEqual(CANONICAL_FAMILIES)
     expect(assembled.sourceArchiveCount).toBe(15)
+    const assembledCatalog = parseReleaseCatalogJson(
+      readFileSync(join(assembled.assetsDir, releaseFiles.catalog), "utf8"),
+      { requireFullSet: true },
+    )
+    expect(assembledCatalog.schema).toBe(RELEASE_SCHEMA_VERSION)
+    for (const entry of assembledCatalog.families) {
+      expect(entry.requires).toEqual([])
+      expect(entry.payloads).toEqual(entry.name === FAMILY.PYTHON ? [pythonAssets!.payload] : [])
+    }
 
     // Stage 5: Publish assembled assets directory directly to mock R2, then verify anonymous edge readback!
     const runtimeCopy = new Uint8Array(new ArrayBuffer(runtimeTarballBytes.byteLength))

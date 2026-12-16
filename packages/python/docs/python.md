@@ -4,7 +4,7 @@ The `python` family builds the official CPython 3.15.2 `wasm32-wasip1` interpret
 objects (`python.wasm`, `python-program.json`, `python-build.json`, `python-stdlib.tgz`, and
 `THIRD_PARTY_NOTICES.txt`) for the Waffle runtime the page already owns.
 
-Consumers register Python from the `waffle-program-release/4` catalog through
+Consumers register Python from the `waffle-program-release/5` catalog through
 `defineProgramPackage` and `installPrograms` from `@waffle-os/runtime/programs`. The interpreter
 links Waffle's shared Preview 1 cwd routing object (`waffle-process.o`) so the kernel's requested
 cwd establishes libc cwd before `main` while ordinary `env.PWD` passes through unchanged.

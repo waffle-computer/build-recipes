@@ -893,6 +893,7 @@ async function testBuiltWinkDemosStripDebugAndNameSections(): Promise<void> {
     demos.gearsWasm,
     demos.sceneWasm,
     demos.smokeWasm,
+    demos.blenderCapsWasm,
     demos.threadedTest.rawWasmPath,
     demos.threadedTest.preparedWasmPath,
     lifecycleWasm,

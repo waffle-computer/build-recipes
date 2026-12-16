@@ -187,7 +187,7 @@ const sharedBaseInputs: readonly string[] = [
   "tools/program-notices.ts",
   "tools/program-staged-cache-key.ts",
   "tools/program-staged-cache.ts",
-  "tools/python-descriptor.ts",
+  "tools/payloads",
   "tools/runtime-bootstrap.ts",
   "tools/script-templates.ts",
   "tools/sdk-lock.ts",

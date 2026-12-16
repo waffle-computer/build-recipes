@@ -19,6 +19,13 @@ import type {
   BrowserQualificationManifest,
 } from "./family-browser-app.ts"
 import { browserHelpers } from "./family-spec.ts"
+import {
+  PYTHON_PRODUCER_FILENAME,
+  PYTHON_STDLIB_FILENAME,
+  verifyPythonProducerReceipt,
+  type PythonStdlibDescriptor,
+} from "./payloads/python-descriptor.ts"
+import { FAMILY } from "./release-schema.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
@@ -96,7 +103,7 @@ const BORROWED_PYTHON_STDLIB_MEMBER = "Lib/this.py"
 
 function extractBorrowedPythonStdlibMember(
   stdlibPath: string,
-  descriptor: NonNullable<VerifiedFamilyBundle["manifest"]["python"]>["descriptor"],
+  descriptor: PythonStdlibDescriptor,
 ): BrowserBorrowedStdlibMember {
   const tarBytes = gunzipSync(readFileSync(stdlibPath), { maxOutputLength: descriptor.tarBytes })
   const parser = new StdlibTar({
@@ -114,6 +121,31 @@ function extractBorrowedPythonStdlibMember(
   return {
     path: `/${BORROWED_PYTHON_STDLIB_MEMBER}`,
     contentBase64: Buffer.from(memberBytes).toString("base64"),
+  }
+}
+
+function servePythonStdlib(
+  bundle: VerifiedFamilyBundle,
+  routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>,
+): {
+  readonly url: string
+  readonly descriptor: PythonStdlibDescriptor
+  readonly borrowedMember: BrowserBorrowedStdlibMember
+} {
+  const { descriptor } = verifyPythonProducerReceipt(
+    bundle.publicDir,
+    readFileSync(join(bundle.publicDir, PYTHON_PRODUCER_FILENAME)),
+  )
+  const stdlibPath = join(bundle.publicDir, PYTHON_STDLIB_FILENAME)
+  const stdlibUrl = `/dist/${bundle.manifest.family}/${PYTHON_STDLIB_FILENAME}`
+  routes.set(stdlibUrl, {
+    body: Bun.file(stdlibPath, { type: "application/gzip" }),
+    contentType: "application/gzip",
+  })
+  return {
+    url: stdlibUrl,
+    descriptor,
+    borrowedMember: extractBorrowedPythonStdlibMember(stdlibPath, descriptor),
   }
 }
 
@@ -155,30 +187,8 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
         return { id, path, aliases, url, bytes: record.bytes, sha256: record.sha256 }
       },
     )
-    let pythonStdlib:
-      | {
-          readonly url: string
-          readonly descriptor: NonNullable<typeof bundle.manifest.python>["descriptor"]
-          readonly borrowedMember: BrowserBorrowedStdlibMember
-        }
-      | undefined
-    if (bundle.manifest.python) {
-      const stdlibName = bundle.manifest.python.stdlib
-      const stdlibPath = join(bundle.publicDir, stdlibName)
-      const stdlibUrl = `/dist/${bundle.manifest.family}/${stdlibName}`
-      routes.set(stdlibUrl, {
-        body: Bun.file(stdlibPath, { type: "application/gzip" }),
-        contentType: "application/gzip",
-      })
-      pythonStdlib = {
-        url: stdlibUrl,
-        descriptor: bundle.manifest.python.descriptor,
-        borrowedMember: extractBorrowedPythonStdlibMember(
-          stdlibPath,
-          bundle.manifest.python.descriptor,
-        ),
-      }
-    }
+    const pythonStdlib =
+      bundle.manifest.family === FAMILY.PYTHON ? servePythonStdlib(bundle, routes) : undefined
     return {
       family: bundle.manifest.family,
       programs,

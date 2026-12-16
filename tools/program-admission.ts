@@ -8,22 +8,26 @@ import {
   stripWasmNames,
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
+import { describePayloadArchive } from "./payloads/archive.ts"
 import { noticeFile, wasiLibcNoticePaths, wasmFile } from "./program-notices.ts"
 import {
+  PYTHON_PRODUCER_FILENAME,
   PYTHON_REQUIRED_ASSETS,
   PYTHON_RETIRED_PAYLOAD_PATTERN,
   verifyPythonProducerReceipt,
-  type PythonStdlibDescriptor,
-} from "./python-descriptor.ts"
+} from "./payloads/python-descriptor.ts"
 import {
   GIT_PROGRAM_ID,
   assertPreparedProfile,
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAMS,
   FAMILY,
-  PYTHON_CONTRACT,
+  FAMILY_PAYLOADS,
+  PAYLOAD_ARCHIVE_EXTENSION,
+  payloadFilename,
   REQUIRED_SYMBOL_PROGRAM_IDS,
   type CanonicalFamily,
+  type ReleasePayload,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import {
@@ -48,14 +52,13 @@ const WASI_THREAD_SPAWN_IMPORT = {
 const SYMBOL_FILE_PATTERN = /-symbols\.[^/]*$/
 const DERIVATION_FILE_PATTERN = /-program\.json$/
 const WASM_COMPANION_PATTERN = /\.wasm\.(?:gz|br)$/
-const PYTHON_ONLY_ASSET_PATTERN = /(?:^|\/)(?:python-build\.json|python-stdlib\.tgz)$/
 const PREPARED_TS_PATTERN = /-(?:prepared|symbols)\.ts$/
 const ALLOWED_ARTIFACT_BASENAME_PATTERNS = [
   /^[a-z0-9][a-z0-9._+-]*\.wasm(?:\.(?:gz|br))?$/,
   /^[a-z0-9][a-z0-9._+-]*-program\.json$/,
   /^[a-z0-9][a-z0-9._+-]*-symbols\.json(?:\.(?:gz|br))?$/,
   /^python-build\.json$/,
-  /^python-stdlib\.tgz$/,
+  /^[a-z0-9-]+\.tgz$/,
   /^(?:THIRD_PARTY_NOTICES|[a-z0-9-]+-NOTICES|[a-z0-9.]+\.NOTICES)\.txt$/,
   /^[a-z0-9-]+-license-[A-Za-z0-9._+-]+\.txt$/,
   /^LICENSE(?:\.[A-Za-z0-9._+-]+)?$/,
@@ -95,6 +98,10 @@ export interface AdmitProgramArtifactsOptions {
   readonly visitedRoots?: Set<string>
 }
 
+export interface AdmittedPayload extends ReleasePayload {
+  readonly path: string
+}
+
 export interface AdmittedFileDigest {
   readonly bytes: number
   readonly sha256: string
@@ -105,7 +112,7 @@ export interface AdmittedFamilyResult {
   readonly fileDigests: ReadonlyMap<string, AdmittedFileDigest>
   readonly programs: readonly AdmittedProgramEntry[]
   readonly boundSymbols: ReadonlySet<string>
-  readonly pythonDescriptor?: PythonStdlibDescriptor
+  readonly payloads: readonly AdmittedPayload[]
   readonly wasiLibcNotices: readonly string[]
   readonly scriptTemplates: readonly VerifiedScriptTemplate[]
   readonly embeddedLicenseMarkers: readonly EmbeddedLicenseMarker[]
@@ -342,7 +349,7 @@ function assertAllProgramSidecarsBound(
       `Orphan program companion is not bound to an admitted program: ${entry}`,
     )
     assert.ok(
-      family === "python" || !PYTHON_ONLY_ASSET_PATTERN.test(entry),
+      family === FAMILY.PYTHON || basename(entry) !== PYTHON_PRODUCER_FILENAME,
       `Python-only asset declared under non-python family "${family}": ${entry}`,
     )
   }
@@ -356,15 +363,7 @@ function parseCanonicalFamily(name: string): CanonicalFamily {
   return name as CanonicalFamily
 }
 
-function admitPythonAssets(
-  root: string,
-  files: readonly string[],
-): {
-  readonly producerBytes: Buffer
-  readonly descriptor: PythonStdlibDescriptor
-  readonly stdlibArchivePath: string
-  readonly stdlibFiles: ReadonlyMap<string, Uint8Array>
-} {
+function admitPythonProducer(root: string, files: readonly string[]): Buffer {
   const pythonWasmEntry = files.find((entry) => basename(entry) === "python.wasm")
   assert.ok(pythonWasmEntry, "Python family must declare python.wasm")
   const assetDir = dirname(pythonWasmEntry)
@@ -378,14 +377,40 @@ function admitPythonAssets(
     const expectedPath = `${prefix}${required}`
     assert.ok(files.includes(expectedPath), `Missing declared Python asset: ${expectedPath}`)
   }
-  const producerBytes = readRequiredRegularFile(root, `${prefix}python-build.json`)
-  const { descriptor, stdlibFiles } = verifyPythonProducerReceipt(diskDir, producerBytes)
-  return {
-    producerBytes,
-    descriptor,
-    stdlibArchivePath: `${prefix}${PYTHON_CONTRACT.stdlibFilename}`,
-    stdlibFiles,
+  const producerBytes = readRequiredRegularFile(root, `${prefix}${PYTHON_PRODUCER_FILENAME}`)
+  verifyPythonProducerReceipt(diskDir, producerBytes)
+  return producerBytes
+}
+
+function admitFamilyPayloads(
+  root: string,
+  family: CanonicalFamily,
+  files: readonly string[],
+): {
+  readonly payloads: readonly AdmittedPayload[]
+  readonly members: Map<string, ReadonlyMap<string, Uint8Array>>
+} {
+  const archives = files.filter((entry) => entry.endsWith(PAYLOAD_ARCHIVE_EXTENSION))
+  const declared = new Set(
+    FAMILY_PAYLOADS[family].map((spec) => payloadFilename(family, spec.name)),
+  )
+  for (const archive of archives) {
+    assert.ok(
+      declared.has(basename(archive)),
+      `Payload archive is not declared for family "${family}": ${archive}`,
+    )
   }
+  const members = new Map<string, ReadonlyMap<string, Uint8Array>>()
+  const payloads = FAMILY_PAYLOADS[family].map((spec) => {
+    const filename = payloadFilename(family, spec.name)
+    const matches = archives.filter((entry) => basename(entry) === filename)
+    assert.equal(matches.length, 1, `Family "${family}" must declare exactly one ${filename}`)
+    const path = matches[0]!
+    const described = describePayloadArchive(readRequiredRegularFile(root, path), path)
+    members.set(path, described.files)
+    return { ...spec, filename, path, descriptor: described.descriptor }
+  })
+  return { payloads, members }
 }
 
 function admitSingleWasmProgram(
@@ -533,17 +558,17 @@ export function admitProgramArtifacts(
     assertAllowedArtifactRole(relPath)
   }
 
-  const pythonInfo =
-    family === FAMILY.PYTHON ? admitPythonAssets(resolvedRoot, declaredFiles) : undefined
-  const archiveMembersByArchive = pythonInfo
-    ? new Map([[pythonInfo.stdlibArchivePath, pythonInfo.stdlibFiles]])
-    : undefined
+  const pythonProducer =
+    family === FAMILY.PYTHON ? admitPythonProducer(resolvedRoot, declaredFiles) : undefined
+  const admittedPayloads = admitFamilyPayloads(resolvedRoot, family, declaredFiles)
   const { verifiedTemplates, embeddedLicenseMarkers } = verifyAdmittedScriptTemplates({
     packageRoot: resolvedRoot,
     ...(options.recipeRoot ? { recipeRoot: resolve(options.recipeRoot) } : {}),
     declaredFiles,
     family,
-    ...(archiveMembersByArchive ? { archiveMembersByArchive } : {}),
+    ...(admittedPayloads.members.size > 0
+      ? { archiveMembersByArchive: admittedPayloads.members }
+      : {}),
   })
 
   const programs: AdmittedProgramEntry[] = []
@@ -555,7 +580,7 @@ export function admitProgramArtifacts(
     const rawBytes = readRequiredRegularFile(resolvedRoot, relPath)
     fileDigests.set(relPath, { bytes: rawBytes.byteLength, sha256: sha256Hex(rawBytes) })
     if (!relPath.endsWith(".wasm")) continue
-    const producer = basename(relPath) === "python.wasm" ? pythonInfo?.producerBytes : undefined
+    const producer = basename(relPath) === "python.wasm" ? pythonProducer : undefined
     const entry = admitSingleWasmProgram(
       resolvedRoot,
       declaredFiles,
@@ -619,7 +644,7 @@ export function admitProgramArtifacts(
     fileDigests,
     programs,
     boundSymbols,
-    ...(pythonInfo ? { pythonDescriptor: pythonInfo.descriptor } : {}),
+    payloads: admittedPayloads.payloads,
     wasiLibcNotices,
     scriptTemplates: verifiedTemplates,
     embeddedLicenseMarkers,

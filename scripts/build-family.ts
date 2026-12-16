@@ -60,7 +60,6 @@ import type { StagedProgramFamily } from "../tools/staged-cache-snapshot.ts"
 import {
   expectedMediaTypeForFilename,
   FAMILY,
-  PYTHON_CONTRACT,
   type CanonicalFamily,
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
@@ -641,15 +640,7 @@ async function main(): Promise<void> {
       evidenceFiles,
       spdxSha256,
       gates,
-      ...(args.family === FAMILY.PYTHON && admitted.pythonDescriptor
-        ? {
-            python: {
-              producer: PYTHON_CONTRACT.producerFilename,
-              stdlib: PYTHON_CONTRACT.stdlibFilename,
-              descriptor: admitted.pythonDescriptor,
-            },
-          }
-        : {}),
+      payloads: admitted.payloads.map(({ path: _path, ...payload }) => payload),
     }
     writeFileSync(join(evidenceDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`)
 

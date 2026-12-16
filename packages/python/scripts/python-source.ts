@@ -14,7 +14,7 @@ import {
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { wasiLibcNotices } from "../../../tools/program-notices.ts"
-import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/python-descriptor.ts"
+import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/payloads/python-descriptor.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { CPYTHON, PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
 
