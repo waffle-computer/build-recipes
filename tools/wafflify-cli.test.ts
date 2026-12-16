@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { execFileSync, spawn } from "node:child_process"
+import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from "node:child_process"
 import {
   cpSync,
   existsSync,
@@ -34,6 +34,10 @@ import { killProcessGroup } from "./process-group.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
+// The command runner's stock Preview 1 host needs Node: under Bun, node:wasi loses the guest's
+// exit status, so the runner refuses memory-defining guests with this error and status.
+const STOCK_HOST_UNAVAILABLE_ERROR = "StockHostUnavailableError"
+const STOCK_HOST_UNAVAILABLE_STATUS = 126
 const FAKE_ELF = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46]), Buffer.alloc(128, 0)])
 
 function encodeU32(value: number): number[] {
@@ -162,12 +166,12 @@ function runClockGuestWithRunner(
   runnerPath: string,
   wasmBytes: Uint8Array,
   engine: "node" | "bun",
-): void {
+): SpawnSyncReturns<string> {
   const scratch = mkdtempSync(join(tmpdir(), `waffle-clock-${engine}-`))
   try {
     const guestPath = join(scratch, "clock.wasm")
     writeFileSync(guestPath, wasmBytes)
-    execFileSync(
+    return spawnSync(
       engine,
       [runnerPath, "--clock-realtime-ns", "1700000000000000000", "--require-clock-read", guestPath],
       { encoding: "utf8", cwd: scratch },
@@ -743,7 +747,7 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
     }
   }, 60_000)
 
-  test("stages a guest outside the checkout with native/Wasm parity and executes staged output under Node and Bun", async () => {
+  test("stages a guest outside the checkout with native/Wasm parity and executes staged output under Node while Bun refuses the stock host", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
     const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
@@ -792,8 +796,12 @@ describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolv
 
       const runner = sdk.tooling.wasiCommandPath()
       expect(existsSync(runner)).toBe(true)
-      runClockGuestWithRunner(runner, stagedBytes, "node")
-      runClockGuestWithRunner(runner, stagedBytes, "bun")
+      const nodeRun = runClockGuestWithRunner(runner, stagedBytes, "node")
+      expect(nodeRun.stderr).not.toContain(STOCK_HOST_UNAVAILABLE_ERROR)
+      expect(nodeRun.status).toBe(0)
+      const bunRun = runClockGuestWithRunner(runner, stagedBytes, "bun")
+      expect(bunRun.stderr).toContain(STOCK_HOST_UNAVAILABLE_ERROR)
+      expect(bunRun.status).toBe(STOCK_HOST_UNAVAILABLE_STATUS)
     } finally {
       resolved.dispose()
       rmSync(isolatedDir, { recursive: true, force: true })
