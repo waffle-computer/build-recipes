@@ -1,0 +1,98 @@
+[
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDggggC6krx0Bqxxs/Bq6px+B0x9lmCqp9lmC_______m86h1Bk7yw5B68ww5Bmvo/8Bojw93Bo+883Bm3yg3Bqi183BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDqgggCuim30B6rom3B03km3Bg5ly3B0oky3B4jjn6B_g62q1Bm86h1Buohl6B+g3k6Bkugm6B_m6tq1Bm86h1Buohl6B+g3k6Bkugm6B_m6tq1BA2AA",
+    "function": "mi_zalloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDqgggCuim30B6rom3B03km3Byqpo3Bmn6n6Bi/0n6Bok708B+6t08B_g62q1Bm86h1Buohl6B+g3k6B8wpk6B2nt2tCs842tC__m6tq1Bg62q1BA2AA",
+    "function": "mi_zalloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDugggC67l30B6rom3B03km3Byqpo3B88io3Bm4nn6Bmw6k1B_g62q1B_g62q1B_g62q1B_g62q1B_g62q1B_g62q1B_A2AA",
+    "function": "mi_zalloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDugggC6krx0Bqv2l6B0hsl6B40ql6B+gw15Bul1w5Bqn8+6B__m6tq1B_m6tq1B_m6tq1B_m6tq1B_m6tq1B_m6tq1BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDugggC6krx0Bsl1s6B621z5B++yz5B_g62q1B__ivvq1Bmsuq1Bm86h1Buohl6Bm5x84CqithmD6vl2tC0zl1tC_m6tq1B_m6tq1BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDugggCuim30B6rom3B03km3B2iil+B0xgl+Bm6+k+Boynl1Bkgwq1Bm86h1Buohl6Bm5x84CqithmD6vl2tC0zl1tC_m6tq1B_m6tq1B_g62q1BA2AA",
+    "function": "mi_zalloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6iDugggCuprz8Bw4q76BikgmB2yjoCA2AA",
+    "function": "_mi_thread_idle_work"
+  },
+  {
+    "url": "https://bun.report/1.4.4/la138afee6izBggggCk9yz8Bgv/3yCi5plByn/lB2yjoCA2AA",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogC67l30B6rom3B03km3B8g4v7B_m6tq1Bg62q1Bm6tq1B____________A2AA",
+    "function": "mi_zalloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogC6krx0Bqr5m5Byv4m5B+tvm5Bqptm5B2iss5B2zsm5Byk1t5Bq0yt+B2zsm5Byk1t5B2zsm5Bwgo45B4yjm5B4/315Bul1w5Bmq2z5B++yz5B_g62q1BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogC6krx0Bsl1s6B621z5B++yz5B_m6tq1Bm6tq1Bm6tq1Bm6tq1B2t4q1Bm6tq1B_______g62q1Bm6tq1BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogC6krx0Bsl1s6B621z5B++yz5B_m6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bg62q1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm86h1B+8ks9B+8r93BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogCk9yz8Bgv/3yCi5plByn/lB2yjoCA2AA",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogCk9yz8Bgv/3yC+/pmB+0knB2ovqCA2AA",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6i3BogogCk9yz8Bgv/3yC+/pmB+0knB2ovqCA2AF",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6iyBogogC6krx0B+/588B4uw88By0s88Bsjgs5B2zsm5Byk1t5B2zsm5Bwgo45B4yjm5B4/315Bul1w5Bmq2z5B++yz5B_m6tq1Bm6tq1Bm6tq1Bg62q1Bm86h1BA2AF",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6iyBogogCuim30B6rom3B03km3Byqpo3B88io3Bm4nn6Bik5k1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm86h1B+8ks9B+8r93Bo+883Bm3yg3Bqi183By/1jgCytz83B+yu83BA2AA",
+    "function": "mi_zalloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6izBggogC6krx0Bsl1s6B621z5B++yz5B_g62q1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1Bm6tq1B2t4q1Bm6tq1BA2AA",
+    "function": "mi_malloc"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6izBggogCk9yz8Bgv/3yCi1mqBgo+qB2t6vCA2AA",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6izBgkggCk9yz8Bgv/3yCi5plByn/lB2yjoCA2AA",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6izBogogCk97z8B0p0wmCy4x94Bywtz8Bg7k76Bipj76Bw3i76BikgmB2yjoCA2AF",
+    "function": "mi_page_purge_holes_now"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6izBqgggCk9yz8Bgv/3yC+/pmB+0knB2ovqCA2AA",
+    "function": "mi_theap_collect_ex"
+  },
+  {
+    "url": "https://bun.report/1.4.4/lt138afee6izlgEupooCuim30B6rom3B03km3B44/l3Bml/l3B221g6Bk4jh3Ck2868Bmojh3Cmu493Dy47g3C446g3Cwnpz3B+t6g3C0kv+vC4pkk6B+qn/3Bwo/83Bo+883Bm3yg3BA2AA",
+    "function": "mi_zalloc"
+  }
+]

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { describe, test } from "bun:test"
@@ -15,9 +16,14 @@ import {
   type StaticLibrary,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import type { GuestRun, LibraryTest, LibraryTestContext } from "../scripts/recipe.ts"
+import {
+  CONSUMER_PROGRAM,
+  type GuestRun,
+  type LibraryTest,
+  type LibraryTestContext,
+} from "../scripts/recipe.ts"
 import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
-import { ensureStaticLibraries } from "../scripts/static-libs.ts"
+import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
 
 const GUEST_ROOT = "/static-libs"
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
@@ -83,14 +89,36 @@ async function runGuest(
   return { code: result.exit.code, stdout: result.stdout.bytes, stderr }
 }
 
+/** Build the recipe's consumer project against the store and install it as a guest program. */
+async function installConsumer(
+  runtime: Runtime,
+  library: StaticLibrary,
+  closure: Awaited<ReturnType<typeof ensureStaticLibraries>>,
+  directory: string,
+) {
+  const scratch = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), `${library}-consumer-`))
+  try {
+    const program = await buildConsumer(library, closure, scratch)
+    await runtime.filesystem.writeFile(`${directory}/${CONSUMER_PROGRAM}`, readFileSync(program), {
+      mode: EXECUTABLE_MODE,
+    })
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
 async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarget) {
-  const installed = (await ensureStaticLibraries([library], target)).get(library)
+  const closure = await ensureStaticLibraries([library], target)
+  const installed = closure.get(library)
   assert.ok(installed, `${library} was not installed`)
   const runtime = programThreadRuntime()
   const directory = `${GUEST_ROOT}/${library}`
   try {
     await runtime.filesystem.mkdirp(directory)
     await installTestTree(runtime, installed.testsDir, directory, true)
+    if ((await loadRecipe(library)).consumer) {
+      await installConsumer(runtime, library, closure, directory)
+    }
     const run: LibraryTestContext["run"] = (program, args, options) =>
       runGuest(runtime, directory, program, args, options?.stdin)
     const listTestFiles = (relativeDirectory: string) =>

@@ -30,6 +30,7 @@ import {
   trackedLicensePath,
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
+import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
 import { repoRoot } from "../scripts/sources.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
@@ -45,10 +46,20 @@ describe("static-libs lock", () => {
       assert.ok(existsSync(join(directory, "recipe.ts")), `${library} recipe`)
       assert.ok(existsSync(join(directory, "test.ts")), `${library} runtime test`)
       const recipe = await loadRecipe(library)
-      assert.ok(recipe.libraryTargets.length > 0, `${library} library targets`)
+      const headerOnly = recipe.libraryTargets.length === 0
+      assert.equal(
+        recipe.outputs.some((output) => output.startsWith("lib/") && output.endsWith(".a")),
+        !headerOnly,
+        `${library} installs an archive exactly when it has library targets`,
+      )
       assert.ok(
-        recipe.outputs.some((output) => output.startsWith("lib/")),
-        `${library} archive`,
+        Object.keys(recipe.testPrograms ?? {}).length > 0 || recipe.consumer === true,
+        `${library} runs upstream test programs or a consumer project on the runtime`,
+      )
+      assert.equal(
+        existsSync(join(directory, CONSUMER_DIRECTORY, "CMakeLists.txt")),
+        recipe.consumer === true,
+        `${library} consumer project matches its recipe`,
       )
       assert.ok(
         recipe.outputs.some((output) => output.startsWith("include/")),

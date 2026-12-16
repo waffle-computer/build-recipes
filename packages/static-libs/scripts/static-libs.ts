@@ -33,11 +33,13 @@ import {
   type StaticLibraryLock,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import type {
-  RecipeContext,
-  StaticLibraryRecipe,
-  TestProgramMemory,
-  WasiEmulation,
+import {
+  CONSUMER_DIRECTORY,
+  CONSUMER_PROGRAM,
+  type RecipeContext,
+  type StaticLibraryRecipe,
+  type TestProgramMemory,
+  type WasiEmulation,
 } from "./recipe.ts"
 import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
 import {
@@ -345,16 +347,21 @@ function recipeContext(request: BuildRequest): RecipeContext {
   }
 }
 
-function configureArgs(
-  request: BuildRequest,
-  recipe: StaticLibraryRecipe,
-  dirs: { readonly source: string; readonly build: string; readonly overlay: string },
+interface CmakeDirs {
+  readonly source: string
+  readonly build: string
+  readonly overlay: string
+}
+
+/** Configure arguments shared by library builds and consumer projects. */
+function baseConfigureArgs(
+  dirs: CmakeDirs,
+  prefixes: readonly string[],
   toolchain: Toolchain,
 ): string[] {
-  const { prefixes } = dependencySearchPaths(request.dependencies)
   return [
     "-S",
-    recipe.cmakeSourceDir ? join(dirs.source, recipe.cmakeSourceDir) : dirs.source,
+    dirs.source,
     "-B",
     dirs.build,
     "-G",
@@ -363,19 +370,34 @@ function configureArgs(
     "-DCMAKE_BUILD_TYPE=Release",
     `-DCMAKE_C_FLAGS_RELEASE=${RELEASE_FLAGS}`,
     `-DCMAKE_CXX_FLAGS_RELEASE=${RELEASE_FLAGS}`,
-    `-DCMAKE_INSTALL_PREFIX=${join(request.entry, STORE_LAYOUT.PREFIX)}`,
-    // STRING, not PATH: a relative PATH cache value is made absolute against the build directory
-    // by upstreams that redeclare it (libjpeg-turbo ships its own GNUInstallDirs).
-    "-DCMAKE_INSTALL_LIBDIR:STRING=lib",
     `-DCMAKE_PREFIX_PATH=${prefixes.join(";")}`,
     // The user and system package registries live outside every key input.
     "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
     "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF",
-    "-DBUILD_SHARED_LIBS=OFF",
     // CMake 4 refuses projects declaring cmake_minimum_required below 3.5 (brotli 1.0.10,
     // libjpeg-turbo 2.1.3); older CMake releases ignore this variable.
     `-DCMAKE_POLICY_VERSION_MINIMUM=${CMAKE_POLICY_VERSION_MINIMUM}`,
-  ].concat(toolchain.cmakeArgs, recipe.cmakeOptions(recipeContext(request)))
+  ].concat(toolchain.cmakeArgs)
+}
+
+function configureArgs(
+  request: BuildRequest,
+  recipe: StaticLibraryRecipe,
+  dirs: CmakeDirs,
+  toolchain: Toolchain,
+): string[] {
+  const { prefixes } = dependencySearchPaths(request.dependencies)
+  const source = recipe.cmakeSourceDir ? join(dirs.source, recipe.cmakeSourceDir) : dirs.source
+  return baseConfigureArgs({ ...dirs, source }, prefixes, toolchain).concat(
+    [
+      `-DCMAKE_INSTALL_PREFIX=${join(request.entry, STORE_LAYOUT.PREFIX)}`,
+      // STRING, not PATH: a relative PATH cache value is made absolute against the build
+      // directory by upstreams that redeclare it (libjpeg-turbo ships its own GNUInstallDirs).
+      "-DCMAKE_INSTALL_LIBDIR:STRING=lib",
+      "-DBUILD_SHARED_LIBS=OFF",
+    ],
+    recipe.cmakeOptions(recipeContext(request)),
+  )
 }
 
 function stageTests(
@@ -421,23 +443,14 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
       wasiEmulations: buildEmulations(request),
       memory,
     })
-    const env = {
-      ...request.host.env,
-      PKG_CONFIG_LIBDIR: dependencySearchPaths(request.dependencies).pkgConfigLibdir,
-      PKG_CONFIG_PATH: "",
-    }
+    const env = pkgConfigEnv(request.host.env, request.dependencies)
     const cmake = request.host.tools.cmake
     run(cmake, configureArgs(request, recipe, dirs, toolchain), scratch, env)
     const native = request.target === NATIVE_TARGET
     const testTargets = native ? [] : Object.values(recipe.testPrograms ?? {}).map((t) => t.target)
     const targets = Array.from(new Set(recipe.libraryTargets.concat(testTargets)))
-    const parallel = String(availableParallelism())
-    run(
-      cmake,
-      ["--build", dirs.build, "--parallel", parallel, "--target"].concat(targets),
-      scratch,
-      env,
-    )
+    // A header-only library with no test programs has nothing to compile; install copies it.
+    if (targets.length > 0) buildTargets(request.host, dirs.build, targets, scratch, env)
     const destdir = join(stage, "destdir")
     run(cmake, ["--install", dirs.build], scratch, { ...env, DESTDIR: destdir })
     renameSync(join(destdir, request.entry, STORE_LAYOUT.PREFIX), join(stage, STORE_LAYOUT.PREFIX))
@@ -459,6 +472,31 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
     rmSync(scratch, { recursive: true, force: true })
     rmSync(stage, { recursive: true, force: true })
   }
+}
+
+function buildTargets(
+  host: StaticLibraryHost,
+  buildDir: string,
+  targets: readonly string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): void {
+  const parallel = String(availableParallelism())
+  run(
+    host.tools.cmake,
+    ["--build", buildDir, "--parallel", parallel, "--target"].concat(targets),
+    cwd,
+    env,
+  )
+}
+
+/** pkg-config sees only the given installed libraries, never the build machine's. */
+function pkgConfigEnv(
+  hostEnv: NodeJS.ProcessEnv,
+  libraries: readonly InstalledStaticLibrary[],
+): NodeJS.ProcessEnv {
+  const { pkgConfigLibdir } = dependencySearchPaths(libraries)
+  return { ...hostEnv, PKG_CONFIG_LIBDIR: pkgConfigLibdir, PKG_CONFIG_PATH: "" }
 }
 
 /**
@@ -499,4 +537,61 @@ export async function ensureStaticLibraries(
     installed.set(library, describe(library, target, key, entry, emulations))
   }
   return installed
+}
+
+/**
+ * Build `libraries/<library>/consumer` in the scrubbed build environment against the store
+ * entries of the library and its declared dependency closure (taken from `installed`, as
+ * `ensureStaticLibraries` returns it), the way a downstream CMake project links the package:
+ * through its exported CMake config or pkg-config file and the emulations it declares. Returns
+ * the linked program, written to `outputDir`.
+ */
+export async function buildConsumer(
+  library: StaticLibrary,
+  installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>,
+  outputDir: string,
+  options: EnsureOptions = {},
+): Promise<string> {
+  const env = options.env ?? process.env
+  const own = installed.get(library)
+  assert.ok(own, `${library} is not installed`)
+  assert.ok(own.target !== NATIVE_TARGET, "consumer programs run on the Waffle runtime")
+  const host = staticLibraryHost(own.target, repoRoot, env)
+  const memory = testMemory(await loadRecipe(library))
+  const toolchain = wasmToolchain(own.target, env, host, memory)
+  const scratch = mkdtempSync(join(scratchBase(env), `waffle-consumer-${library}-`))
+  try {
+    const dirs = {
+      source: resolve(staticLibsPackageRoot, "libraries", library, CONSUMER_DIRECTORY),
+      build: join(scratch, "build"),
+      overlay: join(scratch, "toolchain.cmake"),
+    }
+    // The library and its declared closure, as a downstream project would see them.
+    const visible = installedDependencyClosure(
+      library,
+      readStaticLibraryLock(repoRoot),
+      installed,
+    ).concat(own)
+    const { prefixes } = dependencySearchPaths(visible)
+    writeToolchainOverlay({
+      path: dirs.overlay,
+      target: own.target,
+      library,
+      sourceDir: dirs.source,
+      buildDir: dirs.build,
+      storeRoot: options.storeRoot ?? defaultStoreRoot(env),
+      dependencyPrefixes: prefixes,
+      wasiEmulations: own.wasiEmulations,
+      memory,
+    })
+    const consumerEnv = pkgConfigEnv(host.env, visible)
+    run(host.tools.cmake, baseConfigureArgs(dirs, prefixes, toolchain), scratch, consumerEnv)
+    buildTargets(host, dirs.build, [CONSUMER_PROGRAM], scratch, consumerEnv)
+    mkdirSync(outputDir, { recursive: true })
+    const program = join(outputDir, `${CONSUMER_PROGRAM}${WASM_EXECUTABLE_SUFFIX}`)
+    copyFileSync(join(dirs.build, `${CONSUMER_PROGRAM}${WASM_EXECUTABLE_SUFFIX}`), program)
+    return program
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 }

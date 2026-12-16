@@ -1,0 +1,19 @@
+============================================================
+Bun v1.4.4 (38afee6c8) Linux x64
+Linux Kernel v7.2.15 | glibc v2.44
+CPU: sse42 popcnt avx avx2
+Args: "bun" "test" "tests/git-threaded-foreground-wasi.test.ts"
+Features: Bun.stdout(2) fetch(17) jsc spawn(76) tsconfig(3) workers_spawned(253) workers_terminated(249) 
+Builtins: "bun:main" "bun:test" "node:assert/strict" "node:child_process" "node:crypto" "node:fs" "node:fs/promises" "node:module" "node:os" "node:path" "node:stream/promises" "node:timers/promises" "node:url" "node:util" "node:zlib" 
+
+Elapsed: 19104ms | User: 42946ms | Sys: 3727ms
+RSS: 0.51 GB | Peak: 0.73 GB | Commit: 28.0 GB | Faults: 0 | Machine: 8.59 GB
+
+panic: Segmentation fault at address 0xFFFFFFFE
+oh no: Bun has crashed. This indicates a bug in Bun, not your code.
+
+To send a redacted crash report to Bun's team,
+please file a GitHub issue using the link below:
+
+ https://bun.report/1.4.4/lt138afee6iyBogogC6krx0B+/588B4uw88By0s88Bsjgs5B2zsm5Byk1t5B2zsm5Bwgo45B4yjm5B4/315Bul1w5Bmq2z5B++yz5B_m6tq1Bm6tq1Bm6tq1Bg62q1Bm86h1BA2AF
+

@@ -11,6 +11,11 @@ export const WASI_EMULATION = {
   GETPID: "getpid",
 } as const
 
+/** Library subdirectory holding a recipe's consumer project (see `consumer`). */
+export const CONSUMER_DIRECTORY = "consumer"
+/** CMake target and guest program name of a recipe's consumer project. */
+export const CONSUMER_PROGRAM = "consumer"
+
 export type WasiEmulation = (typeof WASI_EMULATION)[keyof typeof WASI_EMULATION]
 
 export interface RecipeContext {
@@ -57,7 +62,7 @@ export interface StaticLibraryRecipe {
   /** Directory holding the top-level CMakeLists.txt, relative to the extracted source. */
   readonly cmakeSourceDir?: string
   readonly cmakeOptions: (context: RecipeContext) => readonly string[]
-  /** CMake targets that produce the installed library. */
+  /** CMake targets that produce the installed library; empty for a header-only library. */
   readonly libraryTargets: readonly string[]
   /** Installed files every build must produce, relative to the install prefix. */
   readonly outputs: readonly string[]
@@ -65,12 +70,19 @@ export interface StaticLibraryRecipe {
   readonly wasiEmulations?: readonly WasiEmulation[]
   /** Emulations only the upstream test programs need; consumers do not inherit them. */
   readonly testWasiEmulations?: readonly WasiEmulation[]
-  /** Linear memory the upstream test programs link with; DEFAULT_TEST_MEMORY when absent. */
+  /** Linear memory the upstream test programs and consumer link with; DEFAULT_TEST_MEMORY when absent. */
   readonly testMemory?: TestProgramMemory
   /** Upstream test executables built for Wasm targets and kept beside the install. */
   readonly testPrograms?: Readonly<Record<string, UpstreamTestProgram>>
   /** Upstream test files or directories copied from the extracted source tree, keyed by name. */
   readonly testData?: Readonly<Record<string, string>>
+  /**
+   * True when `libraries/<name>/consumer/` holds a CMake project whose `consumer` target links the
+   * installed package through its exported CMake config or pkg-config file. The test harness
+   * builds it against the published store entry and installs it beside the test programs, for
+   * libraries whose upstream tests cannot run (header-only, or tests that need unpinned data).
+   */
+  readonly consumer?: boolean
 }
 
 export interface GuestRun {

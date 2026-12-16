@@ -125,10 +125,11 @@ describe("ci-plan matrix selection", () => {
       changedFiles: ["packages/static-libs/libraries/zlib/recipe.ts"],
     })
     expect(zlib.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
-    // libpng and libtiff link zlib, so the image group rebuilds too.
+    // libpng and libtiff link zlib, and so does FreeType, so the image and text groups rebuild.
     expect(zlib.static_libs.group).toEqual([
       STATIC_LIBRARY_GROUP.COMPRESSION,
       STATIC_LIBRARY_GROUP.IMAGE,
+      STATIC_LIBRARY_GROUP.TEXT,
     ])
     expect(zlib.has_static_libs).toBe(true)
     expect(zlib.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.TAR])
@@ -156,6 +157,25 @@ describe("ci-plan matrix selection", () => {
     })
     expect(openexr.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.IMAGE])
     expect(openexr.families.family).toEqual([])
+
+    // FreeType links Brotli, so a Brotli change rebuilds the text group but not the image group.
+    const brotli = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/static-libs/libraries/brotli/recipe.ts"],
+    })
+    expect(brotli.static_libs.group).toEqual([
+      STATIC_LIBRARY_GROUP.COMPRESSION,
+      STATIC_LIBRARY_GROUP.TEXT,
+    ])
+
+    const yamlCpp = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/static-libs/libraries/yaml-cpp/patches/static-regex-by-value.patch"],
+    })
+    expect(yamlCpp.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.TEXT])
+    expect(yamlCpp.families.family).toEqual([])
   })
 
   test("rebuilds every static library group and consumer when the shared driver changes", () => {
@@ -393,7 +413,7 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
-    expect(formatted).toContain('static_libs={"group":["compression","image"]}\n')
+    expect(formatted).toContain('static_libs={"group":["compression","image","text"]}\n')
     expect(formatted).toContain("has_static_libs=true\n")
   })
 

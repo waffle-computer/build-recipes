@@ -1,0 +1,19 @@
+============================================================
+Bun v1.4.4 (38afee6c8) Linux x64
+Linux Kernel v7.2.15 | glibc v2.44
+CPU: sse42 popcnt avx avx2
+Args: "bun" "test" "tests/ffi-wasi.test.ts"
+Features: jsc 
+Builtins: "bun:ffi" "bun:test" 
+
+Elapsed: 3ms | User: 2ms | Sys: 0ms
+RSS: 26.25 MB | Peak: 26.25 MB | Commit: 41.16 MB | Faults: 0 | Machine: 26.92 GB
+
+panic(main thread): Segmentation fault at address 0x10
+oh no: Bun has crashed. This indicates a bug in Bun, not your code.
+
+To send a redacted crash report to Bun's team,
+please file a GitHub issue using the link below:
+
+ https://bun.report/1.4.4/lt138afee6AggggCm98+wD_g62q1Bm86h1Buohl6Bqxir/B4ujp3Ciigp3Csk+o3C+uqo3Cwuou2Cku9t2Cyv7t2Cq0ts2C6k/z0By6vz0Bg0mz0Bg47Jwr8J6ijw0BA2AgB
+

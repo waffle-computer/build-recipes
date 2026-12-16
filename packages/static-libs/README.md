@@ -2,16 +2,18 @@
 
 Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi and tar both link the zlib here.
 
-| Group       | Libraries                                                                                      |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10                        |
-| image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10 |
+| Group       | Libraries                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10                                 |
+| image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10          |
+| text        | FreeType 2.13.3, fmt 12.1.0, robin-map 1.3.0, pugixml 1.10, Expat 2.7.5, yaml-cpp 0.8.0, pystring 1.1.3 |
 
 ## Layout
 
 - `sources.lock.json` pins every upstream: archive URL, size and SHA-256, SPDX identifier, license files, targets, dependencies and patches.
 - `libraries/<name>/recipe.ts` is plain data: CMake options, library targets, required outputs and the upstream test programs to keep.
 - `libraries/<name>/test.ts` runs those upstream tests (or the upstream CLI round trips) on the real Waffle runtime.
+- `libraries/<name>/consumer/` (when the recipe sets `consumer`) is a small CMake project that links the installed package through its exported CMake config, the way a downstream build would. The test harness builds it against the published store entry and runs it on the runtime. It stands in for upstream tests that cannot run here: robin-map is header-only and its tests need Boost.Test, and FreeType's tests build only with Meson and download their fonts.
 - `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive.
 - `scripts/` is the shared driver: sources, toolchain overlay, exact-input store and CLI.
 
@@ -34,9 +36,14 @@ Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-l
 
 - zstd's dictionary builder calls `clock()`, which Waffle's wasi-libc provides only through `-lwasi-emulated-process-clocks`. Consumers of zstd link it automatically.
 - zstd's `fuzzer` skips its unit-test phase and runs only the randomized fuzz phase. Unit test 117 (COVER dictBuilder) fails with "Allocation error" because `pthread_create` returns EAGAIN: the kernel keeps a joined thread's slot until the thread retires, so threads from earlier tests use up the process's slots.
-- Test programs link with 256 MiB of maximum memory. A recipe that needs more sets `testMemory`; zstd and OpenEXR use `LARGE_TEST_MEMORY` (320 MiB initial, 2 GiB maximum), because raising only the maximum still leaves their tests failing to allocate.
+- Test programs and consumer projects link with 256 MiB of maximum memory. A recipe that needs more sets `testMemory`; zstd and OpenEXR use `LARGE_TEST_MEMORY` (320 MiB initial, 2 GiB maximum), because raising only the maximum still leaves their tests failing to allocate.
 - CMake's WASI platform claims shared-library support and leaves `CMAKE_EXECUTABLE_SUFFIX` empty. The driver corrects both right after `project()`, so shared-by-default options fall back to static and install rules find the `.wasm` programs.
 - Waffle's wasi-libc has no `tmpfile()` yet. libpng's `pngstest` and libtiff's tools (which libtiff installs all-or-nothing) wait on it.
 - Waffle's wasi-libc declares the C11 thread functions in `<threads.h>`, but `libc.a` defines none of `call_once`, `mtx_unlock`, `cnd_*`, `thrd_create`, `thrd_exit` or `tss_*`. OpenEXR builds with `OPENEXR_ENABLE_THREADING=OFF` until it does.
 - wasm-ld gives a program a 64 KiB C stack unless it links with `-z stack-size`, while upstream tests assume a native multi-MiB stack (libtiff's `rational_precision2double` keeps a 406 KiB frame). Every upstream test program links with `TEST_EXECUTABLE_STACK_BYTES` (1 MiB). The archives carry no stack size; each consuming program sets its own.
-- Clang registers the destructor of a lifetime-extended namespace-scope temporary with `__cxa_atexit` directly, and on WebAssembly that signature traps at exit. One OpenEXR test file is patched to hold its string by value.
+- Clang registers the destructor of a lifetime-extended namespace-scope or static temporary with `__cxa_atexit` directly, and on WebAssembly that signature traps at exit. One OpenEXR test file is patched to hold its string by value. yaml-cpp's emitter holds two such temporaries in the library itself, so every program that emitted YAML trapped at exit; it is patched the same way.
+- wasi-libc references `main` weakly, so a `main` that lives in a static archive is never linked. fmt's tests keep theirs in a `test-main` library, which is patched to be an object library.
+- Waffle's wasi-libc accepts any locale name but carries no locale data, so fmt's tests that expect Spanish or Belarusian weekday and month names are left out. `format_long_double` is left out too: it compares against `snprintf("%Le")`, which wasi-libc implements only in `-lc-printscan-long-double`.
+- Expat draws its hash salt from `/dev/urandom` (`EXPAT_DEV_URANDOM`); wasi-libc declares neither `getrandom` nor `arc4random_buf`. Expat's `test_buffer_can_grow_to_max` needs a 1 GiB buffer and is the one expected failure in its run.
+- pystring 1.1.3 ships only a libtool Makefile; a patch adds the CMake build OpenColorIO and Blender use, plus the upstream unit test. pugixml's tests are patched to include `<unistd.h>` on WASI and to stop running themselves on the build machine after linking.
+- FreeType uses the store's zlib and Brotli (its bundled zlib is not compiled), with bzip2, PNG and HarfBuzz off, as Blender configures it. Its test renders one generated font as TrueType, gzip and WOFF2 and requires identical bitmaps.
