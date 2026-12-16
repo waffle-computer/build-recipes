@@ -7,6 +7,7 @@
 #include "xdg-shell-client-protocol.h"
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu_wayland.h"
+#include "wgpu_demo_surface.h"
 
 #define WL_CHECK(cond, msg) do { \
     if (!(cond)) { \
@@ -137,11 +138,7 @@ static const struct xdg_surface_listener k_xdg_surface_listener = {
     .configure = xdg_surface_configure,
 };
 
-static WGPUSurface bind_and_configure_surface(
-    WGPUInstance inst,
-    WGPUDevice dev,
-    AppState *app
-) {
+static WGPUSurface bind_surface(WGPUInstance inst, AppState *app) {
     WGPUSurfaceSourceWaylandSurface wl_src = WGPU_SURFACE_SOURCE_WAYLAND_SURFACE_INIT;
     wl_src.display = app->display;
     wl_src.surface = app->wl_surface;
@@ -149,10 +146,18 @@ static WGPUSurface bind_and_configure_surface(
     sdesc.nextInChain = &wl_src.chain;
     WGPUSurface surface = wgpuInstanceCreateSurface(inst, &sdesc);
     WL_CHECK(surface != NULL, "wgpuInstanceCreateSurface(Wayland) failed");
+    return surface;
+}
 
+static WGPUSurface configure_surface(
+    WGPUSurface surface,
+    WGPUDevice dev,
+    const AppState *app,
+    WGPUTextureFormat format
+) {
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = dev;
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.format = format;
     cfg.usage = WGPUTextureUsage_RenderAttachment;
     cfg.width = app->width;
     cfg.height = app->height;
@@ -268,8 +273,13 @@ int main(void) {
     smd.nextInChain = &wgsl.chain;
     WGPUShaderModule sm = wgpuDeviceCreateShaderModule(dout.device, &smd);
 
+    WGPUSurface surface = bind_surface(inst, &app);
+    const WGPUTextureFormat format = wgpu_demo_preferred_format(surface, aout.adapter);
+    WL_CHECK(format != WGPUTextureFormat_Undefined, "surface capabilities");
+    printf("WAYLAND_SURFACE_FORMAT %u\n", (unsigned)format);
+
     WGPUColorTargetState ct = WGPU_COLOR_TARGET_STATE_INIT;
-    ct.format = WGPUTextureFormat_RGBA8Unorm;
+    ct.format = format;
     ct.writeMask = WGPUColorWriteMask_All;
     WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
     frag.module = sm;
@@ -302,7 +312,7 @@ int main(void) {
     WGPUBindGroup bg = wgpuDeviceCreateBindGroup(dout.device, &bgd);
 
     /* Frame 1 at initial dimensions (after 0x0 initial configure): bright green triangle. */
-    WGPUSurface surface = bind_and_configure_surface(inst, dout.device, &app);
+    configure_surface(surface, dout.device, &app, format);
     const float green[4] = { 0.0f, 1.0f, 0.0f, 1.0f };
     render_and_present_frame(dout.device, queue, pipe, bg, color_buf, surface, green);
     printf("WAYLAND_FRAME 1 %ux%u\n", app.width, app.height);
@@ -321,7 +331,7 @@ int main(void) {
 
     wgpuSurfaceUnconfigure(surface);
     wgpuSurfaceRelease(surface);
-    surface = bind_and_configure_surface(inst, dout.device, &app);
+    surface = configure_surface(bind_surface(inst, &app), dout.device, &app, format);
 
     /* Frame 2 at resized dimensions: bright orange triangle. */
     const float orange[4] = { 1.0f, 0.5f, 0.0f, 1.0f };

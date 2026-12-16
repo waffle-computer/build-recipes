@@ -13,6 +13,7 @@
 #include "waffle-webgpu-v1-client-protocol.h"
 #include "waffle_webgpu.h"
 #include "waffle_webgpu_wayland.h"
+#include "wgpu_demo_surface.h"
 
 #define SCHECK(cond, msg) do { \
     if (!(cond)) { \
@@ -343,7 +344,8 @@ int main(void) {
 
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = dout.device;
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.format = wgpu_demo_preferred_format(surf, ao.adapter);
+    SCHECK(cfg.format == WGPUTextureFormat_BGRA8Unorm, "mock preferred surface format");
     cfg.usage = WGPUTextureUsage_RenderAttachment;
     cfg.width = 64u;
     cfg.height = 64u;

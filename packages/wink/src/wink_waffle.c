@@ -761,6 +761,42 @@ static bool surface_is_healthy(WGPUSurface surface) {
     return wink_waffle_surface_health(surface) == WINK_WAFFLE_SURFACE_HEALTHY;
 }
 
+static WGPUAdapter retain_stored_adapter(void) {
+    wink_waffle_lock();
+    WGPUAdapter adapter = g_waffle_adapter;
+    if (adapter != NULL) wgpuAdapterAddRef(adapter);
+    wink_waffle_unlock();
+    return adapter;
+}
+
+static WinkWaffleSurfaceFormat surface_format_from_wgpu(WGPUTextureFormat format) {
+    if (format == WGPUTextureFormat_BGRA8Unorm) return WINK_WAFFLE_SURFACE_FORMAT_BGRA8;
+    if (format == WGPUTextureFormat_RGBA8Unorm) return WINK_WAFFLE_SURFACE_FORMAT_RGBA8;
+    return WINK_WAFFLE_SURFACE_FORMAT_NONE;
+}
+
+static WGPUTextureFormat surface_format_to_wgpu(WinkWaffleSurfaceFormat format) {
+    if (format == WINK_WAFFLE_SURFACE_FORMAT_BGRA8) return WGPUTextureFormat_BGRA8Unorm;
+    if (format == WINK_WAFFLE_SURFACE_FORMAT_RGBA8) return WGPUTextureFormat_RGBA8Unorm;
+    return WGPUTextureFormat_Undefined;
+}
+
+WinkWaffleSurfaceFormat wink_waffle_surface_format(void *surface) {
+    if (surface == NULL) return WINK_WAFFLE_SURFACE_FORMAT_NONE;
+    WGPUAdapter adapter = retain_stored_adapter();
+    if (adapter == NULL) return WINK_WAFFLE_SURFACE_FORMAT_NONE;
+    WGPUSurfaceCapabilities caps = WGPU_SURFACE_CAPABILITIES_INIT;
+    WGPUStatus status = wgpuSurfaceGetCapabilities((WGPUSurface)surface, adapter, &caps);
+    wgpuAdapterRelease(adapter);
+    if (status != WGPUStatus_Success) return WINK_WAFFLE_SURFACE_FORMAT_NONE;
+    /* formats[0] is the browser's preferred canvas format. */
+    WinkWaffleSurfaceFormat format = caps.formatCount > 0u
+        ? surface_format_from_wgpu(caps.formats[0])
+        : WINK_WAFFLE_SURFACE_FORMAT_NONE;
+    wgpuSurfaceCapabilitiesFreeMembers(caps);
+    return format;
+}
+
 static bool surface_dims_valid(uint32_t width, uint32_t height) {
     if (width == 0u || height == 0u) return false;
     return width <= WINK_WAFFLE_MAX_SURFACE_DIM && height <= WINK_WAFFLE_MAX_SURFACE_DIM;
@@ -769,6 +805,7 @@ static bool surface_dims_valid(uint32_t width, uint32_t height) {
 bool wink_waffle_configure_surface(
     void *device,
     void *surface,
+    WinkWaffleSurfaceFormat format,
     uint32_t width,
     uint32_t height,
     bool opaque,
@@ -777,7 +814,9 @@ bool wink_waffle_configure_surface(
 ) {
     if (io_configured == NULL || io_confirmed == NULL) return false;
     WGPUSurface surf = (WGPUSurface)surface;
-    if (device == NULL || !surface_dims_valid(width, height) || !surface_is_healthy(surf)) {
+    WGPUTextureFormat wgpu_format = surface_format_to_wgpu(format);
+    if (device == NULL || wgpu_format == WGPUTextureFormat_Undefined
+        || !surface_dims_valid(width, height) || !surface_is_healthy(surf)) {
         *io_configured = false;
         *io_confirmed = false;
         return false;
@@ -787,7 +826,7 @@ bool wink_waffle_configure_surface(
     WGPUSurfaceConfiguration cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.device = (WGPUDevice)device;
-    cfg.format = WGPUTextureFormat_RGBA8Unorm;
+    cfg.format = wgpu_format;
     cfg.usage = WGPUTextureUsage_RenderAttachment | WGPUTextureUsage_CopyDst;
     cfg.width = width;
     cfg.height = height;
@@ -893,6 +932,7 @@ static WinkWaffleSwapResult classify_acquire_failure(
 WinkWaffleSwapResult wink_waffle_swap_surface(
     void *device,
     void *surface,
+    WinkWaffleSurfaceFormat format,
     void *from_texture,
     uint32_t width,
     uint32_t height,
@@ -916,7 +956,7 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
         return fail_swap_state(io_configured, io_confirmed);
     }
     if (!wink_waffle_configure_surface(
-            device, surface, width, height, opaque, io_configured, io_confirmed)) {
+            device, surface, format, width, height, opaque, io_configured, io_confirmed)) {
         if (surface_has_resize_revoke(surf)) {
             return rebind_swap_state(io_configured, io_confirmed);
         }
