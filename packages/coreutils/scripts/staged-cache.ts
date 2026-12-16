@@ -27,7 +27,7 @@ import {
   uniqueSiblingPath,
   type DirectoryPromotion,
   type PromotionFsOps,
-} from "../../../tools/program-staged-cache.ts"
+} from "../../../tools/staged-cache/program-cache.ts"
 import { packageRoot, programReleaseDirectory } from "./build-config.ts"
 import { verifyChecksumLocaleSelection } from "./checksum-artifact.ts"
 import { checksumSource } from "./prepare-checksum-source.ts"

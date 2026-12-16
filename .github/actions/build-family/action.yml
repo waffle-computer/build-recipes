@@ -103,6 +103,8 @@ runs:
       uses: ./.github/actions/wasi-libc-cache
       with:
         target: ${{ (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
+        # Families linking packages/static-libs build those libraries with CMake, which needs libc++.
+        cxx: ${{ (inputs.family == 'git-wasi' || inputs.family == 'tar') && 'true' || 'false' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
@@ -177,7 +179,7 @@ runs:
         if [[ "$FAMILY" == "coreutils" ]]; then
           key="$(bun packages/coreutils/scripts/staged-cache-key.ts)"
         else
-          key="$(bun tools/program-staged-cache-key.ts "$FAMILY")"
+          key="$(bun tools/staged-cache/program-key.ts "$FAMILY")"
         fi
         echo "key=$key" >> "$GITHUB_OUTPUT"
 

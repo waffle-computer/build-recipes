@@ -25,8 +25,15 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
+import {
+  NATIVE_TARGET,
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+  type StaticLibraryTarget,
+} from "../../../tools/static-libraries.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
+import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
 import { generateNotices, writeSourceMarker } from "./notices.ts"
 
 export const packageRoot = resolve(import.meta.dirname, "..")
@@ -34,8 +41,6 @@ export const workspaceRoot = resolve(packageRoot, "../..")
 const lockedSourceKey = createHash("sha256").update(JSON.stringify(lock)).digest("hex")
 export const sourcesDirectory = resolve(packageRoot, ".sources", lockedSourceKey)
 export const libarchiveSourceRoot = resolve(sourcesDirectory, "libarchive")
-export const zlibSourceRoot = resolve(sourcesDirectory, "zlib")
-export const zlibArchivePath = resolve(sourcesDirectory, "zlib-1.4.tar.gz")
 export const targetDirectory = ".build/tar"
 export const releaseDirectory = resolve(workspaceRoot, targetDirectory, wasiTarget, "release")
 export const nativeBinaryPath = resolve(packageRoot, ".build/native/tar")
@@ -73,9 +78,25 @@ export function sourceIdentity(): string {
   assert.equal(sha256(readFileSync(patchPath)), lock.patch.sha256, "tar patch hash")
   const hasher = createHash("sha256")
   hasher.update(lock.upstream.libarchive.archiveSha256)
-  hasher.update(lock.upstream.zlib.archiveSha256)
   hasher.update(lock.patch.sha256)
   return hasher.digest("hex")
+}
+
+/** Headers and static archive of the zlib libarchive links. */
+export interface LinkedZlib {
+  readonly includeDir: string
+  readonly library: string
+}
+
+/** The shared zlib from packages/static-libs, built or reused by exact-input key. */
+async function sharedZlib(target: StaticLibraryTarget): Promise<LinkedZlib> {
+  const zlib = (await ensureStaticLibraries([STATIC_LIBRARY.ZLIB], target)).get(STATIC_LIBRARY.ZLIB)
+  assert.ok(zlib, "packages/static-libs did not install zlib")
+  return { includeDir: zlib.includeDir, library: resolve(zlib.libDir, "libz.a") }
+}
+
+function zlibPin() {
+  return readStaticLibraryLock(workspaceRoot)[STATIC_LIBRARY.ZLIB]
 }
 
 export async function fetchVerifiedArchive(
@@ -119,16 +140,6 @@ function verifyExtractedLicenses(): void {
     assert.equal(staged.toString("utf8"), source.slice(0, codeStart).trimEnd() + "\n")
     assert.equal(sha256(staged), notice.sha256, notice.licensePath)
   }
-  assert.equal(
-    sha256(readFileSync(resolve(zlibSourceRoot, "LICENSE"))),
-    lock.upstream.zlib.licenseSha256,
-    "zlib LICENSE checksum",
-  )
-  assert.equal(
-    sha256(readFileSync(resolve(packageRoot, lock.upstream.zlib.licensePath))),
-    lock.upstream.zlib.licenseSha256,
-    "tracked LICENSE.zlib checksum",
-  )
 }
 
 export async function prepareSource(): Promise<void> {
@@ -137,52 +148,30 @@ export async function prepareSource(): Promise<void> {
   if (existsSync(receipt)) {
     assert.equal(readFileSync(receipt, "utf8"), identity, "tar source receipt mismatch")
     assert.ok(existsSync(libarchiveSourceRoot), "missing prepared libarchive source")
-    assert.ok(existsSync(zlibSourceRoot), "missing prepared zlib source")
-    assert.equal(
-      sha256(readFileSync(zlibArchivePath)),
-      lock.upstream.zlib.archiveSha256,
-      "retained zlib source archive checksum",
-    )
     verifyExtractedLicenses()
     return
   }
   assert.ok(!existsSync(libarchiveSourceRoot), `Unverified directory: ${libarchiveSourceRoot}`)
-  assert.ok(!existsSync(zlibSourceRoot), `Unverified directory: ${zlibSourceRoot}`)
 
-  const [libarchiveBytes, zlibBytes] = await Promise.all([
-    fetchVerifiedArchive(
-      lock.upstream.libarchive.archive,
-      lock.upstream.libarchive.archiveBytes,
-      lock.upstream.libarchive.archiveSha256,
-      "libarchive",
-    ),
-    fetchVerifiedArchive(
-      lock.upstream.zlib.archive,
-      lock.upstream.zlib.archiveBytes,
-      lock.upstream.zlib.archiveSha256,
-      "zlib",
-    ),
-  ])
+  const libarchiveBytes = await fetchVerifiedArchive(
+    lock.upstream.libarchive.archive,
+    lock.upstream.libarchive.archiveBytes,
+    lock.upstream.libarchive.archiveSha256,
+    "libarchive",
+  )
 
   mkdirSync(sourcesDirectory, { recursive: true })
   const scratch = mkdtempSync(resolve(sourcesDirectory, ".prepare-"))
   try {
     const libarchiveArchive = resolve(scratch, "libarchive.tar.xz")
-    const zlibArchive = resolve(scratch, "zlib.tar.gz")
     const libarchiveStage = resolve(scratch, "libarchive")
-    const zlibStage = resolve(scratch, "zlib")
     writeFileSync(libarchiveArchive, libarchiveBytes)
-    writeFileSync(zlibArchive, zlibBytes)
     mkdirSync(libarchiveStage)
-    mkdirSync(zlibStage)
     run("tar", ["-xJf", libarchiveArchive, "--strip-components=1", "-C", libarchiveStage], scratch)
-    run("tar", ["-xzf", zlibArchive, "--strip-components=1", "-C", zlibStage], scratch)
     run("patch", ["--batch", "--forward", "-p1", "-d", libarchiveStage], scratch, {
       input: readFileSync(patchPath),
     })
     renameSync(libarchiveStage, libarchiveSourceRoot)
-    renameSync(zlibStage, zlibSourceRoot)
-    copyFileSync(zlibArchive, zlibArchivePath)
     verifyExtractedLicenses()
     writeFileSync(receipt, identity)
   } finally {
@@ -239,7 +228,6 @@ function wasiCMakeConfiguration(options: {
   readonly cFlags: readonly string[]
   readonly cLinkFlags: readonly string[]
   readonly libarchiveSource: string
-  readonly zlibSource: string
 }): { readonly cFlags: string; readonly linkerFlags: string; readonly cmakeArgs: string[] } {
   assert.ok(
     options.cLinkFlags.some((flag) => flag.endsWith("waffle-process.o")),
@@ -250,7 +238,6 @@ function wasiCMakeConfiguration(options: {
     `--target=${wasiTarget}`,
     `--sysroot=${options.sysroot}`,
     `-ffile-prefix-map=${options.libarchiveSource}=libarchive`,
-    `-ffile-prefix-map=${options.zlibSource}=zlib`,
   ]
     .concat(options.cFlags)
     .join(" ")
@@ -288,32 +275,6 @@ function wasiCMakeConfiguration(options: {
   return { cFlags, linkerFlags, cmakeArgs }
 }
 
-type WasiCompileConfiguration = Pick<
-  ReturnType<typeof wasiBuildConfiguration>,
-  "sysroot" | "sdk" | "linker" | "cFlags"
->
-
-/** CMake arguments for the WASI zlib that libarchive links. */
-function wasiZlibCMakeArgs(config: WasiCompileConfiguration, zlibSource: string): string[] {
-  const baseCFlags = [
-    `--target=${wasiTarget}`,
-    `--sysroot=${config.sysroot}`,
-    `-ffile-prefix-map=${zlibSource}=zlib`,
-  ]
-    .concat(config.cFlags)
-    .join(" ")
-  return [
-    "-DCMAKE_BUILD_TYPE=MinSizeRel",
-    "-DCMAKE_SYSTEM_NAME=Generic",
-    "-DCMAKE_SYSTEM_PROCESSOR=wasm32",
-    "-DCMAKE_C_COMPILER_WORKS=1",
-    `-DCMAKE_C_COMPILER=${config.linker}`,
-    `-DCMAKE_AR=${resolve(config.sdk, "bin/llvm-ar")}`,
-    `-DCMAKE_RANLIB=${resolve(config.sdk, "bin/llvm-ranlib")}`,
-    `-DCMAKE_C_FLAGS=${baseCFlags}`,
-  ]
-}
-
 export type TarExecute = (
   command: string,
   args: readonly string[],
@@ -324,49 +285,11 @@ export type TarExecute = (
 export interface TarWasiBuildOptions {
   readonly recipe?: WasiBuildRecipe
   readonly releaseDir?: string
-  readonly zlibSourceRoot?: string
+  readonly zlib?: () => Promise<LinkedZlib>
   readonly libarchiveSourceRoot?: string
   readonly prepare?: () => Promise<void>
   readonly execute?: TarExecute
   readonly verify?: typeof verifyLinkedInventoryArtifacts
-}
-
-function buildZlib(
-  buildDir: string,
-  extraArgs: readonly string[],
-  cwd: string,
-  options: { env?: NodeJS.ProcessEnv; execute?: TarExecute; zlibSource?: string } = {},
-): { readonly includeDir: string; readonly library: string } {
-  const execute = options.execute ?? run
-  const zlibSource = options.zlibSource ?? zlibSourceRoot
-  execute(
-    "cmake",
-    [
-      "-S",
-      zlibSource,
-      "-B",
-      buildDir,
-      "-G",
-      "Ninja",
-      "-DZLIB_BUILD_TESTING=OFF",
-      "-DZLIB_BUILD_SHARED=OFF",
-      "-DZLIB_BUILD_STATIC=ON",
-      "-DZLIB_INSTALL=OFF",
-    ].concat(extraArgs),
-    cwd,
-    { env: options.env },
-  )
-  execute("cmake", ["--build", buildDir, "--target", "zlibstatic", "--parallel", "4"], cwd, {
-    env: options.env,
-  })
-  const library = resolve(buildDir, "libz.a")
-  assert.ok(existsSync(library), `zlib static library missing: ${library}`)
-  // Copy zconf.h alongside zlib.h into a single clean include dir for libarchive.
-  const includeDir = resolve(buildDir, "include")
-  mkdirSync(includeDir, { recursive: true })
-  copyFileSync(resolve(zlibSource, "zlib.h"), resolve(includeDir, "zlib.h"))
-  copyFileSync(resolve(buildDir, "zconf.h"), resolve(includeDir, "zconf.h"))
-  return { includeDir, library }
 }
 
 export async function buildNative(): Promise<string> {
@@ -375,7 +298,7 @@ export async function buildNative(): Promise<string> {
   mkdirSync(scratch, { recursive: true })
   const work = mkdtempSync(resolve(scratch, "waffle-tar-native-"))
   try {
-    const zlib = buildZlib(resolve(work, "zlib"), ["-DCMAKE_BUILD_TYPE=Release"], work)
+    const zlib = await sharedZlib(NATIVE_TARGET)
     const buildDir = resolve(work, "libarchive")
     run(
       "cmake",
@@ -401,7 +324,7 @@ export async function buildNative(): Promise<string> {
       JSON.stringify(
         {
           libarchiveVersion: lock.upstream.libarchive.version,
-          zlibVersion: lock.upstream.zlib.version,
+          zlibVersion: zlibPin().version,
           patchSha256: lock.patch.sha256,
           executableSha256: sha256(readFileSync(nativeBinaryPath)),
           compiler: run("cc", ["--version"], work).toString("utf8").split("\n")[0],
@@ -428,21 +351,16 @@ export async function buildWasi(options: TarWasiBuildOptions = {}): Promise<{
   const recipe = options.recipe ?? familyRecipe
   const execute = options.execute ?? run
   const verify = options.verify ?? verifyLinkedInventoryArtifacts
-  const zlibSource = options.zlibSourceRoot ?? zlibSourceRoot
   const libarchiveSource = options.libarchiveSourceRoot ?? libarchiveSourceRoot
   const config = wasiBuildConfiguration(recipe, { profile: true })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execute(sysrootCmd, sysrootArgs, recipe.root)
+  const zlib = await (options.zlib ?? (() => sharedZlib(wasiTarget)))()
 
   const scratch = scratchRoot()
   mkdirSync(scratch, { recursive: true })
   const work = mkdtempSync(resolve(scratch, "waffle-tar-wasi-"))
   try {
-    const zlib = buildZlib(resolve(work, "zlib"), wasiZlibCMakeArgs(config, zlibSource), work, {
-      execute,
-      zlibSource,
-    })
-
     const wasmCfg = wasiCMakeConfiguration({
       linker: config.linker,
       sdk: config.sdk,
@@ -452,7 +370,6 @@ export async function buildWasi(options: TarWasiBuildOptions = {}): Promise<{
       cFlags: config.cFlags,
       cLinkFlags: config.cLinkFlags,
       libarchiveSource,
-      zlibSource,
     })
     const buildDir = resolve(work, "libarchive")
     execute("cmake", ["-S", libarchiveSource, "-B", buildDir].concat(wasmCfg.cmakeArgs), work)
@@ -497,8 +414,8 @@ export async function stageTar(built: Awaited<ReturnType<typeof buildWasi>>) {
     schemaVersion: 2,
     libarchiveVersion: lock.upstream.libarchive.version,
     libarchiveArchiveSha256: lock.upstream.libarchive.archiveSha256,
-    zlibVersion: lock.upstream.zlib.version,
-    zlibArchiveSha256: lock.upstream.zlib.archiveSha256,
+    zlibVersion: zlibPin().version,
+    zlibArchiveSha256: zlibPin().archiveSha256,
     patchSha256: lock.patch.sha256,
     libcRecipeIdentity: built.identity,
     libcSha256: sha256(readFileSync(resolve(built.sysroot, "lib", wasiTarget, "libc.a"))),

@@ -4,9 +4,12 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 const packageDir = resolve(import.meta.dirname, "..")
+const repoRoot = resolve(packageDir, "../..")
 
 function digestHex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -43,9 +46,7 @@ export function emitGitWasiNotices(): string {
   const blocks = [
     `# Third-party notices\n\nSPDX closure: ${lock.spdxClosure}\n`,
     formatUpstreamBlock(lock.upstream.git, [`Commit: ${lock.upstream.git.commit}`]),
-    formatUpstreamBlock(lock.upstream.zlib),
-    wasiLibcNotices(),
-  ]
+  ].concat(staticLibraryNotices(repoRoot, FAMILY.GIT_WASI), [wasiLibcNotices()])
   const output = blocks.join("\n")
   mkdirSync(resolve(packageDir, "dist"), { recursive: true })
   writeFileSync(resolve(packageDir, "dist/THIRD_PARTY_NOTICES.txt"), output)

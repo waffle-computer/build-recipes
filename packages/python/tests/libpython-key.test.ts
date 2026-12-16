@@ -104,7 +104,7 @@ test("the key covers the driver, its imports, the pins and the patches", () => {
     "packages/python/scripts/python-source.ts",
     "packages/python/src/stdlib-tar.ts",
     "packages/python/third-party/cpython/provenance.json",
-    "tools/staged-cache-primitives.ts",
+    "tools/staged-cache/primitives.ts",
   ].concat(baseline.patches.map((patch) => `packages/python/${patch.path}`))
   for (const path of required) assert.ok(files.has(path), path)
   assert.ok(baseline.plan.hostEnv.CFLAGS?.includes(config.sysroot), "CFLAGS name the sysroot")

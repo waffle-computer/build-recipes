@@ -10,8 +10,15 @@ import {
   gitSourceIdentity,
   gitStartupRouteId,
   gitWasiPackageRoot,
+  monorepoRoot,
   sha256Hex,
 } from "../scripts/build-git-wasi.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+} from "../../../tools/static-libraries.ts"
 import {
   validatePreparedProgram,
   wasiBuildConfiguration,
@@ -28,23 +35,20 @@ import lock from "../sources.lock.json" with { type: "json" }
 
 const readPkg = (rel: string) => readFileSync(resolve(gitWasiPackageRoot, rel), "utf8")
 
-test("git-wasi pins unmodified Git 2.56.0 and zlib 1.4 with verified licenses", () => {
+test("git-wasi pins unmodified Git 2.56.0 and links the shared static zlib", () => {
   assert.equal(lock.schemaVersion, 2)
+  assert.deepEqual(Object.keys(lock.upstream), ["git"])
   assert.equal(lock.upstream.git.version, "2.56.0")
   assert.equal(lock.upstream.git.commit, "a018953688f1b10bddf91bff8747068f5f4746a4")
   assert.match(lock.upstream.git.archiveSha256, /^[0-9a-f]{64}$/)
-  assert.equal(lock.upstream.zlib.version, "1.4")
-  assert.match(lock.upstream.zlib.archiveSha256, /^[0-9a-f]{64}$/)
   assert.deepEqual(lock.patches, [])
   assert.match(gitSourceIdentity(), /^[0-9a-f]{64}$/)
   assert.equal(
     sha256Hex(readFileSync(resolve(gitWasiPackageRoot, lock.upstream.git.licensePath))),
     lock.upstream.git.licenseSha256,
   )
-  assert.equal(
-    sha256Hex(readFileSync(resolve(gitWasiPackageRoot, lock.upstream.zlib.licensePath))),
-    lock.upstream.zlib.licenseSha256,
-  )
+  assert.deepEqual(FAMILY_STATIC_LIBRARIES[FAMILY.GIT_WASI], [STATIC_LIBRARY.ZLIB])
+  assert.equal(readStaticLibraryLock(monorepoRoot).zlib.spdx, "Zlib")
   assert.match(lock.spdxClosure, /GPL-2\.0-only/)
   assert.match(lock.spdxClosure, /Zlib/)
   const manifest = JSON.parse(readPkg("package-artifacts.json")) as {
@@ -73,11 +77,12 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   )
   context.after(fixture.cleanup)
   const gitSrc = resolve(fixture.root, "git-src")
-  const zlibSrc = resolve(fixture.root, "zlib-src")
+  const zlib = {
+    includeDir: resolve(fixture.root, "zlib/include"),
+    libDir: resolve(fixture.root, "zlib/lib"),
+  }
   const releaseDir = resolve(fixture.root, "out")
   mkdirSync(gitSrc, { recursive: true })
-  mkdirSync(zlibSrc, { recursive: true })
-  writeFileSync(resolve(zlibSrc, "zlib.h"), "/* fixture zlib.h */\n")
   writeFileSync(resolve(gitSrc, "Makefile"), "# fixture\n")
 
   const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = []
@@ -88,16 +93,10 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
     recipe: fixture.recipe,
     releaseDir,
     gitSourceDir: gitSrc,
-    zlibSourceDir: zlibSrc,
+    zlib: async () => zlib,
     prepare: async () => {},
     execute(command, args, cwd) {
       calls.push({ command, args, cwd })
-      if (command === "cmake" && args[0] === "--build") {
-        const dir = args[1]!
-        mkdirSync(dir, { recursive: true })
-        writeFileSync(resolve(dir, "libz.a"), "fixture-libz")
-        writeFileSync(resolve(dir, "zconf.h"), "/* fixture zconf.h */\n")
-      }
       if (command === "make") {
         const dirIdx = args.indexOf("-C")
         const gitWork = args[dirIdx + 1]!
@@ -112,30 +111,23 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   })
 
   assert.equal(built.guest, resolve(releaseDir, "git.wasm"))
-  assert.equal(calls.length, 4)
+  assert.equal(calls.length, 2)
   assert.equal(calls[0]?.command, "flock")
-  const zlib = calls[1]
-  assert.ok(zlib && zlib.command === "cmake")
-  assert.ok(zlib.args.includes("-DCMAKE_BUILD_TYPE=MinSizeRel"))
-  const cflags = zlib.args.find((arg) => arg.startsWith("-DCMAKE_C_FLAGS="))
-  assert.ok(cflags)
-  assert.doesNotMatch(cflags, /[=\s]-O/)
-  assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")))
-  assert.equal(calls[3]?.command, "make")
+  assert.equal(calls[1]?.command, "make")
+  assert.ok(capturedConfigMak.includes(`-I${zlib.includeDir}`), capturedConfigMak)
+  assert.ok(capturedConfigMak.includes(`-L${zlib.libDir}`), capturedConfigMak)
   assert.match(capturedConfigMak, /\s-Oz\b/)
   assert.ok(capturedConfigMak.includes("-D_WAFFLE_CONTINUATION_FORK"), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(expectedSjljCompileFlags.join(" ")), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(expectedCLinkFlags.join(" ")), capturedConfigMak)
   assert.ok(capturedConfigMak.includes(fixture.config.processObject), capturedConfigMak)
-  for (const flags of [cflags, capturedConfigMak]) {
-    assert.ok(flags.includes(`--target=${WASI_THREADS_TARGET}`))
-    assert.ok(flags.includes(`--sysroot=${fixture.config.sysroot}`))
-    assert.match(flags, /-pthread/)
-    assert.doesNotMatch(
-      flags,
-      /NO_PTHREADS|pthread_exit|-include|allow-undefined|waffle-(fork|locks|sockets)\.o/,
-    )
-  }
+  assert.ok(capturedConfigMak.includes(`--target=${WASI_THREADS_TARGET}`))
+  assert.ok(capturedConfigMak.includes(`--sysroot=${fixture.config.sysroot}`))
+  assert.match(capturedConfigMak, /-pthread/)
+  assert.doesNotMatch(
+    capturedConfigMak,
+    /NO_PTHREADS|pthread_exit|-include|allow-undefined|waffle-(fork|locks|sockets)\.o/,
+  )
   assert.match(capturedConfigMak, /stack-size=1048576/)
   assert.match(
     capturedConfigMak,

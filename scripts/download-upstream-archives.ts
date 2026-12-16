@@ -8,16 +8,29 @@ import { readCacheFileSafe, writeCacheFileAtomic } from "../tools/runtime-bootst
 import {
   cachedUpstreamArchiveFilename,
   isUpstreamArchiveFamily,
+  pinnedStaticLibraryArchives,
   pinnedUpstreamArchivesForFamily as resolvePinnedUpstreamArchives,
   UPSTREAM_ARCHIVE_FAMILIES,
   type PinnedUpstreamArchive,
   type UpstreamArchiveFamily,
 } from "../tools/offline/upstream-archives.ts"
+import { STATIC_LIBRARY, STATIC_LIBS_ARCHIVE_SOURCE } from "../tools/static-libraries.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const DOWNLOAD_TIMEOUT_MS = 120_000
 
 export { cachedUpstreamArchiveFilename, type PinnedUpstreamArchive }
+
+/** A family's own archives plus its static libraries, or every packages/static-libs pin. */
+export type UpstreamArchiveSource = UpstreamArchiveFamily | typeof STATIC_LIBS_ARCHIVE_SOURCE
+
+const UPSTREAM_ARCHIVE_SOURCES: readonly UpstreamArchiveSource[] = (
+  UPSTREAM_ARCHIVE_FAMILIES as readonly UpstreamArchiveSource[]
+).concat(STATIC_LIBS_ARCHIVE_SOURCE)
+
+function isUpstreamArchiveSource(value: string): value is UpstreamArchiveSource {
+  return value === STATIC_LIBS_ARCHIVE_SOURCE || isUpstreamArchiveFamily(value)
+}
 
 function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -30,8 +43,18 @@ export function pinnedUpstreamArchivesForFamily(
   return resolvePinnedUpstreamArchives(family, repoRoot)
 }
 
+export function pinnedUpstreamArchivesForSource(
+  source: UpstreamArchiveSource,
+  repoRoot = REPO_ROOT,
+): readonly PinnedUpstreamArchive[] {
+  if (source === STATIC_LIBS_ARCHIVE_SOURCE) {
+    return pinnedStaticLibraryArchives(repoRoot, Object.values(STATIC_LIBRARY))
+  }
+  return pinnedUpstreamArchivesForFamily(source, repoRoot)
+}
+
 export async function downloadPinnedUpstreamArchives(
-  family: UpstreamArchiveFamily,
+  source: UpstreamArchiveSource,
   outDir: string,
   repoRoot = REPO_ROOT,
 ): Promise<
@@ -44,7 +67,7 @@ export async function downloadPinnedUpstreamArchives(
 > {
   const resolvedOut = resolve(outDir)
   mkdirSync(resolvedOut, { recursive: true })
-  const archives = pinnedUpstreamArchivesForFamily(family, repoRoot)
+  const archives = pinnedUpstreamArchivesForSource(source, repoRoot)
   const results: {
     readonly label: string
     readonly path: string
@@ -76,13 +99,13 @@ export async function downloadPinnedUpstreamArchives(
 }
 
 export function parseCliArgs(argv: readonly string[]): {
-  readonly family: UpstreamArchiveFamily
+  readonly source: UpstreamArchiveSource
   readonly outDir: string
 } {
-  const familyArg = argv[0]
+  const sourceArg = argv[0]
   assert.ok(
-    familyArg && isUpstreamArchiveFamily(familyArg),
-    `Usage: bun scripts/download-upstream-archives.ts <${UPSTREAM_ARCHIVE_FAMILIES.join("|")}> --out-dir <dir>`,
+    sourceArg && isUpstreamArchiveSource(sourceArg),
+    `Usage: bun scripts/download-upstream-archives.ts <${UPSTREAM_ARCHIVE_SOURCES.join("|")}> --out-dir <dir>`,
   )
   let outDir: string | undefined
   for (let i = 1; i < argv.length; i += 1) {
@@ -95,7 +118,7 @@ export function parseCliArgs(argv: readonly string[]): {
     }
   }
   assert.ok(outDir, "Missing --out-dir")
-  return { family: familyArg, outDir: resolve(outDir) }
+  return { source: sourceArg, outDir: resolve(outDir) }
 }
 
 const isEntrypoint =
@@ -104,6 +127,6 @@ const isEntrypoint =
 
 if (isEntrypoint) {
   const args = parseCliArgs(process.argv.slice(2))
-  const results = await downloadPinnedUpstreamArchives(args.family, args.outDir)
-  console.log(JSON.stringify({ family: args.family, archives: results }))
+  const results = await downloadPinnedUpstreamArchives(args.source, args.outDir)
+  console.log(JSON.stringify({ source: args.source, archives: results }))
 }

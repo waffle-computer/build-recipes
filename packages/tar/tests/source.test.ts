@@ -10,6 +10,7 @@ import {
   sha256,
   sourceIdentity,
   startupInventoryRouteId,
+  workspaceRoot,
 } from "../scripts/build-tar.ts"
 import { validatePreparedProgram, waffleLibcProfileImports } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
@@ -18,28 +19,31 @@ import {
   expectedSjljCompileFlags,
   expectedCLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+} from "../../../tools/static-libraries.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 const read = (name: string) => readFileSync(resolve(packageRoot, name), "utf8")
+const zlibPin = readStaticLibraryLock(workspaceRoot).zlib
 
 test("tar upstream pins, patch, and license closure have immutable identities", () => {
   assert.equal(lock.schemaVersion, 2)
   assert.equal(lock.upstream.libarchive.version, "3.8.11")
   assert.match(lock.upstream.libarchive.archiveSha256, /^[0-9a-f]{64}$/)
-  assert.equal(lock.upstream.zlib.version, "1.4")
-  assert.match(lock.upstream.zlib.archiveSha256, /^[0-9a-f]{64}$/)
+  assert.deepEqual(Object.keys(lock.upstream), ["libarchive"])
+  assert.deepEqual(FAMILY_STATIC_LIBRARIES[FAMILY.TAR], [STATIC_LIBRARY.ZLIB])
+  assert.equal(zlibPin.spdx, "Zlib")
   assert.match(lock.patch.sha256, /^[0-9a-f]{64}$/)
   assert.match(sourceIdentity(), /^[0-9a-f]{64}$/)
   assert.equal(
     sha256(readFileSync(resolve(packageRoot, lock.upstream.libarchive.licensePath))),
     lock.upstream.libarchive.licenseSha256,
   )
-  assert.equal(
-    sha256(readFileSync(resolve(packageRoot, lock.upstream.zlib.licensePath))),
-    lock.upstream.zlib.licenseSha256,
-  )
   assert.match(read(lock.upstream.libarchive.licensePath), /Tim Kientzle/)
-  assert.match(read(lock.upstream.zlib.licensePath), /Jean-loup Gailly/)
   assert.match(lock.spdxClosure, /BSD-2-Clause/)
   assert.match(lock.spdxClosure, /CC0-1\.0/)
   assert.match(lock.spdxClosure, /Zlib/)
@@ -50,11 +54,6 @@ function simulateCmakeBuildStep(command: string, args: readonly string[]): Buffe
   if (command !== "cmake" || args[0] !== "--build") return Buffer.alloc(0)
   const buildDir = args[1]
   assert.ok(buildDir)
-  if (args.includes("zlibstatic")) {
-    mkdirSync(buildDir, { recursive: true })
-    writeFileSync(resolve(buildDir, "libz.a"), "fixture-libz")
-    writeFileSync(resolve(buildDir, "zconf.h"), "/* fixture zconf.h */\n")
-  }
   if (args.includes("bsdtar")) {
     mkdirSync(resolve(buildDir, "bin"), { recursive: true })
     writeFileSync(resolve(buildDir, "bin/bsdtar"), "fixture-bsdtar")
@@ -62,15 +61,16 @@ function simulateCmakeBuildStep(command: string, args: readonly string[]): Buffe
   return Buffer.alloc(0)
 }
 
-test("WASI build passes shared exnref setjmp flags and command-cwd to zlib and libarchive without mode wrappers", async (context) => {
+test("WASI build passes shared exnref setjmp flags and command-cwd to libarchive without mode wrappers", async (context) => {
   const fixture = createReceiptedWasiRecipe()
   context.after(fixture.cleanup)
-  const zlibSource = resolve(fixture.root, "zlib-src")
+  const zlib = {
+    includeDir: resolve(fixture.root, "zlib/include"),
+    library: resolve(fixture.root, "zlib/lib/libz.a"),
+  }
   const libarchiveSource = resolve(fixture.root, "libarchive-src")
   const releaseDir = resolve(fixture.root, "out")
-  mkdirSync(zlibSource, { recursive: true })
   mkdirSync(libarchiveSource, { recursive: true })
-  writeFileSync(resolve(zlibSource, "zlib.h"), "/* fixture zlib.h */\n")
   const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = []
   const verified: Array<{
     artifacts: ReadonlyArray<{ readonly routeId: string; readonly wasmPath: string }>
@@ -79,7 +79,7 @@ test("WASI build passes shared exnref setjmp flags and command-cwd to zlib and l
   const built = await buildWasi({
     recipe: fixture.recipe,
     releaseDir,
-    zlibSourceRoot: zlibSource,
+    zlib: async () => zlib,
     libarchiveSourceRoot: libarchiveSource,
     prepare: async () => {},
     execute(command, args, cwd) {
@@ -91,19 +91,10 @@ test("WASI build passes shared exnref setjmp flags and command-cwd to zlib and l
     },
   })
   assert.equal(built.guest, resolve(releaseDir, "tar.wasm"))
-  assert.equal(calls.length, 5)
+  assert.equal(calls.length, 3)
   assert.equal(calls[0]?.command, "flock")
 
-  const zlibConfigure = calls[1]
-  assert.ok(zlibConfigure && zlibConfigure.command === "cmake")
-  const zlibCFlags = zlibConfigure.args.find((arg) => arg.startsWith("-DCMAKE_C_FLAGS="))
-  assert.ok(zlibCFlags)
-  assert.ok(zlibConfigure.args.includes("-DCMAKE_BUILD_TYPE=MinSizeRel"))
-  assert.doesNotMatch(zlibCFlags, /[=\s]-O/)
-  assert.ok(zlibCFlags.endsWith(` ${expectedSjljCompileFlags.join(" ")}`), zlibCFlags)
-  assert.ok(zlibConfigure.args.includes(`-DCMAKE_C_COMPILER=${fixture.config.linker}`))
-
-  const libarchiveConfigure = calls[3]
+  const libarchiveConfigure = calls[1]
   assert.ok(libarchiveConfigure && libarchiveConfigure.command === "cmake")
   const archiveCFlags = libarchiveConfigure.args.find((arg) => arg.startsWith("-DCMAKE_C_FLAGS="))
   const archiveLdFlags = libarchiveConfigure.args.find((arg) =>
@@ -120,6 +111,8 @@ test("WASI build passes shared exnref setjmp flags and command-cwd to zlib and l
   assert.doesNotMatch(archiveLdFlags, /--wrap/)
   for (const required of [
     "-DENABLE_ZLIB=ON",
+    `-DZLIB_INCLUDE_DIR=${zlib.includeDir}`,
+    `-DZLIB_LIBRARY=${zlib.library}`,
     "-DENABLE_BZip2=OFF",
     "-DENABLE_LZMA=OFF",
     "-DENABLE_ZSTD=OFF",
@@ -165,10 +158,7 @@ test(
       "libarchiveArchiveSha256" in receipt &&
         receipt.libarchiveArchiveSha256 === lock.upstream.libarchive.archiveSha256,
     )
-    assert.ok(
-      "zlibArchiveSha256" in receipt &&
-        receipt.zlibArchiveSha256 === lock.upstream.zlib.archiveSha256,
-    )
+    assert.ok("zlibArchiveSha256" in receipt && receipt.zlibArchiveSha256 === zlibPin.archiveSha256)
     assert.ok(
       "processObjectSha256" in receipt &&
         typeof receipt.processObjectSha256 === "string" &&

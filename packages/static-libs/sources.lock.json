@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "zlib": {
+      "name": "zlib",
+      "version": "1.4",
+      "repository": "https://github.com/madler/zlib",
+      "tag": "v1.4",
+      "archive": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
+      "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
+      "archiveBytes": 1507140,
+      "spdx": "Zlib",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
+        }
+      ],
+      "targets": ["wasm32-wasip1", "wasm32-wasip1-threads", "native"],
+      "dependencies": [],
+      "patches": []
+    },
+    "zstd": {
+      "name": "Zstandard",
+      "version": "1.5.7",
+      "repository": "https://github.com/facebook/zstd",
+      "tag": "v1.5.7",
+      "archive": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "archiveSha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "archiveBytes": 2434947,
+      "spdx": "BSD-3-Clause",
+      "selectedFrom": "BSD-3-Clause OR GPL-2.0-only",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": [],
+      "patches": []
+    },
+    "brotli": {
+      "name": "Brotli",
+      "version": "1.0.10",
+      "repository": "https://github.com/google/brotli",
+      "tag": "v1.0.10",
+      "archive": "https://github.com/google/brotli/archive/refs/tags/v1.0.10.tar.gz",
+      "archiveSha256": "b517ebdb5266b963d28d6e639b973479874ec72086deb6ee4a2d639e1b13606b",
+      "archiveBytes": 487087,
+      "spdx": "MIT",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "3d180008e36922a4e8daec11c34c7af264fed5962d07924aea928c38e8663c94"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": [],
+      "patches": []
+    },
+    "libdeflate": {
+      "name": "libdeflate",
+      "version": "1.18",
+      "repository": "https://github.com/ebiggers/libdeflate",
+      "tag": "v1.18",
+      "archive": "https://github.com/ebiggers/libdeflate/archive/refs/tags/v1.18.tar.gz",
+      "archiveSha256": "225d982bcaf553221c76726358d2ea139bb34913180b20823c782cede060affd",
+      "archiveBytes": 184924,
+      "spdx": "MIT",
+      "licenses": [
+        {
+          "path": "COPYING",
+          "sha256": "5d246dd2537307b80fed9ba5fdddf5d0fe7a8f023393a071182b9daed56b40fe"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": ["zlib"],
+      "patches": []
+    },
+    "minizip-ng": {
+      "name": "minizip-ng",
+      "version": "4.0.10",
+      "repository": "https://github.com/zlib-ng/minizip-ng",
+      "tag": "4.0.10",
+      "archive": "https://github.com/zlib-ng/minizip-ng/archive/refs/tags/4.0.10.tar.gz",
+      "archiveSha256": "c362e35ee973fa7be58cc5e38a4a6c23cc8f7e652555daf4f115a9eb2d3a6be7",
+      "archiveBytes": 773269,
+      "spdx": "Zlib",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "675181c03fc1302a1c8554c00f7be9bb420c5dbc9dcc2013433cec144413de03"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": ["zlib"],
+      "patches": []
+    }
+  }
+}

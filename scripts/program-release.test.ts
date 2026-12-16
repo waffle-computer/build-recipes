@@ -30,7 +30,7 @@ import { buildCorrespondingSourceArchive } from "../tools/program-source-archive
 import {
   computeFamilyInputDigest,
   requiredSourceInputsForFamily,
-} from "../tools/program-staged-cache-key.ts"
+} from "../tools/staged-cache/program-key.ts"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,

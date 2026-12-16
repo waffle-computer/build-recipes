@@ -1,9 +1,15 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  staticLibraryPublicLicenseFilename,
+  trackedLicensePath,
+} from "./static-libraries.ts"
 
 export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.AWK,
@@ -52,9 +58,63 @@ export interface PackageInventoryManifest {
   readonly programs: readonly PackageInventoryProgram[]
 }
 
+export const LICENSE_SOURCE_ROOT = {
+  PACKAGE: "package",
+  REPOSITORY: "repository",
+} as const
+
+export type LicenseSourceRoot = (typeof LICENSE_SOURCE_ROOT)[keyof typeof LICENSE_SOURCE_ROOT]
+
 export interface LicenseFileCopy {
+  /** Path under the family package, or under the repository for `sourceRoot: REPOSITORY`. */
   readonly sourceRelative: string
   readonly publicFilename: string
+  readonly sourceRoot?: LicenseSourceRoot
+}
+
+export function licenseFileSourcePath(
+  repoRoot: string,
+  family: OnboardedFamily,
+  copy: LicenseFileCopy,
+): string {
+  const base =
+    copy.sourceRoot === LICENSE_SOURCE_ROOT.REPOSITORY
+      ? repoRoot
+      : join(repoRoot, "packages", family)
+  return resolve(base, copy.sourceRelative)
+}
+
+const SPEC_REPO_ROOT = resolve(import.meta.dirname, "..")
+
+/** License texts of the packages/static-libs libraries a family links, from their tracked copies. */
+function staticLibraryLicenseCopies(family: OnboardedFamily): readonly LicenseFileCopy[] {
+  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+  if (libraries.length === 0) return []
+  const lock = readStaticLibraryLock(SPEC_REPO_ROOT)
+  return libraries.flatMap((library) =>
+    lock[library].licenses.map((license) => ({
+      sourceRelative: trackedLicensePath(library, license),
+      publicFilename: staticLibraryPublicLicenseFilename(family, library, license),
+      sourceRoot: LICENSE_SOURCE_ROOT.REPOSITORY,
+    })),
+  )
+}
+
+function staticLibraryUpstreams(
+  repoRoot: string,
+  family: OnboardedFamily,
+): readonly UpstreamLicenseDeclaration[] {
+  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+  if (libraries.length === 0) return []
+  const lock = readStaticLibraryLock(repoRoot)
+  return libraries.map((library) => ({
+    name: lock[library].name,
+    version: lock[library].version,
+    declaredSpdx: lock[library].spdx,
+    licenseTextPaths: lock[library].licenses.map((license) =>
+      staticLibraryPublicLicenseFilename(family, library, license),
+    ),
+  }))
 }
 
 export interface FamilyLicenseMetadata {
@@ -141,12 +201,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
         publicFilename: "git-wasi-license-LICENSE.git.txt",
       },
     ],
-    extraLicenseFiles: [
-      {
-        sourceRelative: "licenses/LICENSE.zlib",
-        publicFilename: "git-wasi-license-LICENSE.zlib.txt",
-      },
-    ],
+    extraLicenseFiles: staticLibraryLicenseCopies(FAMILY.GIT_WASI),
   },
   grep: {
     declaredSpdx: "MIT AND BSD-2-Clause",
@@ -231,11 +286,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
         sourceRelative: "licenses/LICENSE.libarchive",
         publicFilename: "tar-license-LICENSE.libarchive.txt",
       },
-      {
-        sourceRelative: "licenses/LICENSE.zlib",
-        publicFilename: "tar-license-LICENSE.zlib.txt",
-      },
-    ],
+    ].concat(staticLibraryLicenseCopies(FAMILY.TAR)),
   },
 }
 
@@ -581,7 +632,15 @@ function deriveRustRecipeUpstreams(
   ]
 }
 
+/** Upstreams a family ships: its own source lock plus the static libraries it links. */
 export function deriveUpstreamsFromSourceLock(
+  repoRoot: string,
+  family: OnboardedFamily,
+): readonly UpstreamLicenseDeclaration[] {
+  return familyOwnUpstreams(repoRoot, family).concat(staticLibraryUpstreams(repoRoot, family))
+}
+
+function familyOwnUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
 ): readonly UpstreamLicenseDeclaration[] {
@@ -676,20 +735,13 @@ export function deriveUpstreamsFromSourceLock(
   if (family === "git-wasi") {
     const lock = raw as MultiUpstreamLock
     const git = lock.upstream.git
-    const zlib = lock.upstream.zlib
-    assert.ok(git && zlib, "git-wasi sources.lock.json must declare git and zlib upstreams")
+    assert.ok(git, "git-wasi sources.lock.json must declare the git upstream")
     return [
       {
         name: git.name,
         version: git.version,
         declaredSpdx: git.spdx,
         licenseTextPaths: ["git-wasi-license-LICENSE.git.txt"],
-      },
-      {
-        name: zlib.name,
-        version: zlib.version,
-        declaredSpdx: zlib.spdx,
-        licenseTextPaths: ["git-wasi-license-LICENSE.zlib.txt"],
       },
     ]
   }
@@ -733,20 +785,13 @@ export function deriveUpstreamsFromSourceLock(
   }
   const lock = raw as MultiUpstreamLock
   const libarchive = lock.upstream.libarchive
-  const zlib = lock.upstream.zlib
-  assert.ok(libarchive && zlib, "tar sources.lock.json must declare libarchive and zlib upstreams")
+  assert.ok(libarchive, "tar sources.lock.json must declare the libarchive upstream")
   return [
     {
       name: libarchive.name,
       version: libarchive.version,
       declaredSpdx: libarchive.spdx,
       licenseTextPaths: ["tar-license-LICENSE.libarchive.txt"],
-    },
-    {
-      name: zlib.name,
-      version: zlib.version,
-      declaredSpdx: zlib.spdx,
-      licenseTextPaths: ["tar-license-LICENSE.zlib.txt"],
     },
   ]
 }

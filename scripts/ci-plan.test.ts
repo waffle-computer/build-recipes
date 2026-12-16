@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { BROWSER_ENGINES, CANONICAL_FAMILIES, GUEST_CRATES } from "../tools/release-schema.ts"
+import {
+  BROWSER_ENGINES,
+  CANONICAL_FAMILIES,
+  FAMILY,
+  GUEST_CRATES,
+} from "../tools/release-schema.ts"
+import {
+  STATIC_LIBRARY_GROUP,
+  STATIC_LIBRARY_GROUPS,
+  type StaticLibraryGroup,
+} from "../tools/static-libraries.ts"
 import {
   CI_CONCURRENCY_BUDGET,
   CI_EVENTS,
@@ -36,6 +46,10 @@ describe("ci-plan matrix selection", () => {
     expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(true)
+    expect(plan.static_libs.group).toEqual(
+      Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[],
+    )
+    expect(plan.has_static_libs).toBe(true)
     expect(plan.has_wink).toBe(true)
   })
 
@@ -52,6 +66,7 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(true)
+    expect(plan.has_static_libs).toBe(false)
     expect(plan.has_wink).toBe(true)
   })
 
@@ -101,6 +116,66 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_browser).toBe(true)
     expect(plan.has_pair_qualify).toBe(false)
     expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
+  })
+
+  test("scopes a static library change to its group and the families that link it", () => {
+    const zlib = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/static-libs/libraries/zlib/recipe.ts"],
+    })
+    expect(zlib.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
+    expect(zlib.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.COMPRESSION])
+    expect(zlib.has_static_libs).toBe(true)
+    expect(zlib.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.TAR])
+    expect(zlib.browser.engine).toEqual([...BROWSER_ENGINES])
+    expect(zlib.has_webgpu_sdk).toBe(false)
+    expect(zlib.has_rust_guests).toBe(false)
+
+    const zstd = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/static-libs/libraries/zstd/test.ts"],
+    })
+    expect(zstd.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
+    expect(zstd.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.COMPRESSION])
+    expect(zstd.families.family).toEqual([])
+    expect(zstd.has_browser).toBe(false)
+  })
+
+  test("rebuilds every static library group and consumer when the shared driver changes", () => {
+    for (const changed of [
+      "packages/static-libs/scripts/static-libs.ts",
+      "packages/static-libs/sources.lock.json",
+    ]) {
+      const plan = planCiMatrix({
+        ...FULL_OPTIONS,
+        eventName: CI_EVENTS.pullRequest,
+        changedFiles: [changed],
+      })
+      expect(plan.static_libs.group).toEqual(
+        Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[],
+      )
+      expect(plan.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.TAR])
+    }
+  })
+
+  test("leaves static libraries out of unrelated family and docs-only changes", () => {
+    const family = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/tar/scripts/build-tar.ts"],
+    })
+    expect(family.selection_reason).toBe(SELECTION_REASONS.scopedFamilies)
+    expect(family.static_libs.group).toEqual([])
+    expect(family.has_static_libs).toBe(false)
+
+    const docs = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["docs/building.md"],
+    })
+    expect(docs.has_static_libs).toBe(false)
   })
 
   test("qualifies Git-only changes on all engines", () => {
@@ -303,6 +378,8 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
+    expect(formatted).toContain('static_libs={"group":["compression"]}\n')
+    expect(formatted).toContain("has_static_libs=true\n")
   })
 
   test("enforces peak concurrency within the 20-slot GitHub hosted account limit", () => {
@@ -315,6 +392,7 @@ describe("ci-plan matrix selection", () => {
       CI_CONCURRENCY_BUDGET.ciPairJobs +
       CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
       CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
+      CI_CONCURRENCY_BUDGET.ciStaticLibsMaxParallel +
       CI_CONCURRENCY_BUDGET.ciToolsJobs
     expect(ciWave1Peak).toBe(CI_CONCURRENCY_BUDGET.ciPeakSlots)
     expect(ciWave2Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
@@ -327,6 +405,7 @@ describe("ci-plan matrix selection", () => {
         GUEST_CRATES.length +
         1 +
         CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
+        Object.keys(STATIC_LIBRARY_GROUPS).length +
         BROWSER_ENGINES.length +
         1 +
         1,

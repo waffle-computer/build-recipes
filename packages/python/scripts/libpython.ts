@@ -33,7 +33,7 @@ import {
   type NodeToolchainFingerprint,
   type TrackedFileDigest,
   type WasiSdkFingerprint,
-} from "../../../tools/staged-cache-primitives.ts"
+} from "../../../tools/staged-cache/primitives.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
 import {
   SOURCE_RECEIPT_FILE,

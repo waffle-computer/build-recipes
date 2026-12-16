@@ -10,12 +10,17 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { programLocaleImplementation } from "./program-locales/prepare.ts"
-import { FAMILY, type CanonicalFamily } from "./release-schema.ts"
-import { readCommittedSdkLock } from "./runtime-bootstrap.ts"
+import { programLocaleImplementation } from "../program-locales/prepare.ts"
+import { FAMILY, type CanonicalFamily } from "../release-schema.ts"
+import { readCommittedSdkLock } from "../runtime-bootstrap.ts"
+import {
+  FAMILY_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  STATIC_LIBS_LOCK_PATH,
+  staticLibrarySourceInputs,
+} from "../static-libraries.ts"
 import {
   effectiveBuildEnv,
-  extractBuildFamilyProducerRecipe,
   hashTrackedInputs,
   measureCargoToolchain,
   measureHostTool,
@@ -30,18 +35,19 @@ import {
   type TrackedFileDigest,
   type WasiSdkFingerprint,
   type WasmOptFingerprint,
-} from "./staged-cache-primitives.ts"
+} from "./primitives.ts"
+import { extractBuildFamilyProducerRecipe } from "./workflow.ts"
 import {
   isStagedProgramFamily,
   sha256,
   stagedProgramFamilies,
   type StagedProgramFamily,
-} from "./staged-cache-snapshot.ts"
+} from "./snapshot.ts"
 export {
   isStagedProgramFamily,
   stagedProgramFamilies,
   type StagedProgramFamily,
-} from "./staged-cache-snapshot.ts"
+} from "./snapshot.ts"
 
 export interface FamilyKeySpec {
   readonly family: StagedProgramFamily
@@ -82,7 +88,7 @@ export interface ProgramStagedKeyOptions {
   readonly requiredAnchors?: readonly string[]
 }
 
-const workspaceRoot = resolve(import.meta.dirname, "..")
+const workspaceRoot = resolve(import.meta.dirname, "../..")
 
 export const SHARED_ROOT_SOURCE_FILES: readonly string[] = [
   "waffle-sdk.lock.json",
@@ -119,13 +125,16 @@ export function requiredSourceInputsForFamily(family: CanonicalFamily): {
   readonly requiredTrackedPrefixes: readonly string[]
 } {
   const isRust = RUST_SOURCE_FAMILIES.has(family)
+  const staticLibraries = staticLibrarySourceInputs(family)
   return {
-    requiredFiles: isRust
+    requiredFiles: (isRust
       ? SHARED_ROOT_SOURCE_FILES.concat(SHARED_RUST_ROOT_FILES)
-      : SHARED_ROOT_SOURCE_FILES,
-    requiredTrees: isRust
+      : SHARED_ROOT_SOURCE_FILES
+    ).concat(staticLibraries.files),
+    requiredTrees: (isRust
       ? [`packages/${family}`].concat(SHARED_RUST_CRATE_DIRS)
-      : [`packages/${family}`],
+      : [`packages/${family}`]
+    ).concat(staticLibraries.trees),
     requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
   }
 }
@@ -185,14 +194,11 @@ const sharedBaseInputs: readonly string[] = [
   "tools/linked-imports.ts",
   "tools/program-admission.ts",
   "tools/program-notices.ts",
-  "tools/program-staged-cache-key.ts",
-  "tools/program-staged-cache.ts",
   "tools/payloads",
   "tools/runtime-bootstrap.ts",
   "tools/script-templates.ts",
   "tools/sdk-lock.ts",
-  "tools/staged-cache-primitives.ts",
-  "tools/staged-cache-snapshot.ts",
+  "tools/staged-cache",
   "tools/wafflify-cli.ts",
   "tools/licenses/wasi-libc",
 ]
@@ -488,11 +494,30 @@ export function programStagedCacheKey(
         options.localeImplementation ?? programLocaleImplementation,
       ),
     effectiveEnv: effectiveBuildEnv(env),
-    files: options.fileHashes ?? hashTrackedInputs(root, spec.trackedInputPaths, family),
+    staticLibraries: familyStaticLibraryPins(root, family),
+    files:
+      options.fileHashes ??
+      hashTrackedInputs(
+        root,
+        spec.trackedInputPaths.concat(staticLibraryTrackedPaths(family)),
+        family,
+      ),
   }
 
   const digest = sha256(JSON.stringify(payload))
   return `${runnerOs}-${runnerArch}-${imageOs}-${imageVersion}-${family}-staged-v1-${digest}`
+}
+
+function staticLibraryTrackedPaths(family: CanonicalFamily): readonly string[] {
+  const inputs = staticLibrarySourceInputs(family)
+  return inputs.files.concat(inputs.trees).filter((path) => path !== STATIC_LIBS_LOCK_PATH)
+}
+
+function familyStaticLibraryPins(root: string, family: CanonicalFamily) {
+  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+  if (libraries.length === 0) return []
+  const lock = readStaticLibraryLock(root)
+  return libraries.map((library) => ({ library, pin: lock[library] }))
 }
 
 const isEntrypoint =
@@ -503,7 +528,7 @@ if (isEntrypoint) {
   const family = process.argv[2]
   assert.ok(
     process.argv.length === 3 && family && isStagedProgramFamily(family),
-    `Usage: bun tools/program-staged-cache-key.ts <${stagedProgramFamilies.join("|")}>`,
+    `Usage: bun tools/staged-cache/program-key.ts <${stagedProgramFamilies.join("|")}>`,
   )
   console.log(programStagedCacheKey(family, { root: workspaceRoot }))
 }

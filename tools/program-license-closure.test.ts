@@ -16,6 +16,7 @@ import {
   ONBOARDED_FAMILIES_LIST,
   admittedLicenseFilenamesForFamily,
   deriveUpstreamsFromSourceLock,
+  licenseFileSourcePath,
 } from "./family-spec.ts"
 import { FAMILY } from "./release-schema.ts"
 import {
@@ -497,7 +498,7 @@ function assertFamilyLicenseMetadataValid(
   const metadata = FAMILY_LICENSE_METADATA[family]
   expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
   for (const file of metadata.packageLicenseFiles.concat(metadata.extraLicenseFiles)) {
-    expect(existsSync(join(repoRoot, "packages", family, file.sourceRelative))).toBe(true)
+    expect(existsSync(licenseFileSourcePath(repoRoot, family, file))).toBe(true)
   }
   const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
   if (FIRST_PARTY_FAMILIES.has(family)) {

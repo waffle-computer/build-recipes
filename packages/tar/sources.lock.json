@@ -28,18 +28,6 @@
           "sha256": "16c181887d692d7369d3388bfb632f8663f626a3b0c98a3a9a0bbaf5282a8303"
         }
       ]
-    },
-    "zlib": {
-      "name": "zlib",
-      "version": "1.4",
-      "repository": "https://github.com/madler/zlib",
-      "tag": "v1.4",
-      "archive": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
-      "archiveSha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
-      "archiveBytes": 1507140,
-      "spdx": "Zlib",
-      "licensePath": "licenses/LICENSE.zlib",
-      "licenseSha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2"
     }
   },
   "patch": {
@@ -51,5 +39,5 @@
     "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
   },
   "spdxClosure": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND Zlib AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT",
-  "adaptation": "Pinned upstream libarchive 3.8.11 (bsdtar) statically linked with pinned zlib 1.4 on Waffle's shared patched wasi-libc sysroot with no per-program cwd override. File modes, ownership and the umask come from that shared libc. WASI adaptations implement directory fd duplication via openat(fd, \".\"), surface deferred mode fixup errors honestly, propagate ENOTSUP on unsupported SUID/SGID/file-sticky bits under -p, and reject unsupported ownership, ACL/xattr/fflag/chroot metadata flags, special device/FIFO/socket nodes, and external compression filters explicitly."
+  "adaptation": "Pinned upstream libarchive 3.8.11 (bsdtar) statically linked with the shared static zlib from packages/static-libs on Waffle's shared patched wasi-libc sysroot with no per-program cwd override. File modes, ownership and the umask come from that shared libc. WASI adaptations implement directory fd duplication via openat(fd, \".\"), surface deferred mode fixup errors honestly, propagate ENOTSUP on unsupported SUID/SGID/file-sticky bits under -p, and reject unsupported ownership, ACL/xattr/fflag/chroot metadata flags, special device/FIFO/socket nodes, and external compression filters explicitly."
 }

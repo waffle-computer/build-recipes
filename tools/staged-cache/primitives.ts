@@ -10,8 +10,7 @@ import {
   realpathSync,
   statSync,
 } from "node:fs"
-import { dirname, isAbsolute, join, resolve, sep } from "node:path"
-import { YAML } from "bun"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import {
   programOptimizationEnvironment,
   programOptimizationFlags,
@@ -23,7 +22,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { sha256 } from "./staged-cache-snapshot.ts"
+import { sha256 } from "./snapshot.ts"
 export {
   assertExactRegularFiles,
   assertRealDirectory,
@@ -31,7 +30,7 @@ export {
   copyTreeFile,
   isDisjointPath,
   sha256,
-} from "./staged-cache-snapshot.ts"
+} from "./snapshot.ts"
 
 export interface ExecutableFingerprint {
   readonly command: string
@@ -103,48 +102,6 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 export function asRecord(value: unknown, label: string): Record<string, unknown> {
   assert.ok(isRecord(value), `Expected mapping for ${label}`)
   return value
-}
-
-export interface ExtractBuildFamilyRecipeOptions {
-  readonly workflowText: string
-  readonly buildFamilyActionText?: string
-  readonly jobName?: string
-  readonly requiredAnchors: readonly string[]
-  readonly label: string
-}
-
-/**
- * Extracts workflow-level and `build-family` job + composite action configuration (including job
- * defaults, strategy, and action input defaults) affecting staged outputs in `build-recipes`.
- */
-export function extractBuildFamilyProducerRecipe(options: ExtractBuildFamilyRecipeOptions) {
-  const workflow = asRecord(YAML.parse(options.workflowText), "workflow")
-  const jobs = asRecord(workflow.jobs, "workflow.jobs")
-  const jobName = options.jobName ?? "build-family"
-  const buildJob = jobs[jobName] ? asRecord(jobs[jobName], `workflow.jobs.${jobName}`) : undefined
-  const action = options.buildFamilyActionText
-    ? asRecord(YAML.parse(options.buildFamilyActionText), "build-family action")
-    : undefined
-
-  const extracted = {
-    workflowEnv: workflow.env ?? null,
-    workflowDefaults: workflow.defaults ?? null,
-    buildJobRunsOn: buildJob?.["runs-on"] ?? null,
-    buildJobDefaults: buildJob?.defaults ?? null,
-    buildJobStrategy: buildJob?.strategy ?? null,
-    buildJobEnv: buildJob?.env ?? null,
-    buildJobSteps: buildJob?.steps ?? null,
-    buildFamilyActionInputs: action?.inputs ?? null,
-    buildFamilyActionRuns: action?.runs ?? null,
-  }
-  const serialized = JSON.stringify(extracted)
-  for (const anchor of options.requiredAnchors) {
-    assert.ok(
-      serialized.includes(anchor),
-      `${options.label} staged cache key recipe missed required producer anchor: ${anchor}`,
-    )
-  }
-  return extracted
 }
 
 export function resolveCommandPath(
@@ -466,21 +423,51 @@ export function measureWasmOpt(root: string, env: NodeJS.ProcessEnv): WasmOptFin
   }
 }
 
-export function measureHostTool(
+/** mise installs each shim as a link to its own executable, which picks the tool at run time. */
+const MISE_EXECUTABLE = "mise"
+
+/**
+ * Absolute path of the binary `command` runs under `env`. A mise shim resolves to mise itself,
+ * whose choice of tool follows MISE_* variables and config files, so it is followed through
+ * `mise which` to the installed binary it currently selects.
+ */
+export function resolveHostTool(command: string, root: string, env: NodeJS.ProcessEnv): string {
+  const located = resolveCommandPath(command, root, root, env)
+  if (command === MISE_EXECUTABLE || basename(located) !== MISE_EXECUTABLE) return located
+  const selected = execFileSync(located, ["which", command], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+  }).trim()
+  assert.ok(selected.length > 0, `mise selected no ${command} binary`)
+  return realpathSync(resolve(root, selected))
+}
+
+/** Version line and content digest of the host tool binary at `path`. */
+export function fingerprintHostTool(
   command: string,
+  path: string,
   versionArgs: readonly string[],
   root: string,
   env: NodeJS.ProcessEnv,
 ): HostToolFingerprint {
-  const resolved = resolveCommandPath(command, root, root, env)
-  const version = execFileSync(resolved, versionArgs, {
+  const version = execFileSync(path, versionArgs, {
     cwd: root,
     env,
     encoding: "utf8",
   })
     .trim()
     .split("\n")[0]!
-  return { command, version, binarySha256: fileSha256(resolved) }
+  return { command, version, binarySha256: fileSha256(path) }
+}
+
+export function measureHostTool(
+  command: string,
+  versionArgs: readonly string[],
+  root: string,
+  env: NodeJS.ProcessEnv,
+): HostToolFingerprint {
+  return fingerprintHostTool(command, resolveHostTool(command, root, env), versionArgs, root, env)
 }
 
 export function hashTrackedInputs(

@@ -7,7 +7,6 @@ import { programLocaleImplementation } from "../../../tools/program-locales/prep
 import { readCommittedSdkLock } from "../../../tools/runtime-bootstrap.ts"
 import {
   effectiveBuildEnv,
-  extractBuildFamilyProducerRecipe,
   hashDirectoryTree,
   hashTrackedInputs,
   measureCargoToolchain,
@@ -23,7 +22,8 @@ import {
   type TrackedFileDigest,
   type WasiSdkFingerprint,
   type WasmOptFingerprint,
-} from "../../../tools/staged-cache-primitives.ts"
+} from "../../../tools/staged-cache/primitives.ts"
+import { extractBuildFamilyProducerRecipe } from "../../../tools/staged-cache/workflow.ts"
 import { clearOracleIdentity } from "./build-clear.ts"
 import { familyRecipe, workspaceRoot } from "./build-config.ts"
 
@@ -80,12 +80,9 @@ export const coreutilsStagedTrackedInputPaths: readonly string[] = [
   "tools/linked-imports.ts",
   "tools/program-admission.ts",
   "tools/program-notices.ts",
-  "tools/program-staged-cache-key.ts",
-  "tools/program-staged-cache.ts",
   "tools/runtime-bootstrap.ts",
   "tools/sdk-lock.ts",
-  "tools/staged-cache-primitives.ts",
-  "tools/staged-cache-snapshot.ts",
+  "tools/staged-cache",
   "tools/wafflify-cli.ts",
   "tools/program-locales",
   "tools/licenses/wasi-libc",
