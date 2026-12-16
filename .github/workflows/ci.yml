@@ -310,6 +310,12 @@ jobs:
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
 
+      - name: Provision digest-checked wasi-libc and libc++ sysroots
+        uses: ./.github/actions/wasi-libc-cache
+        with:
+          target: wasm32-wasip1,wasm32-wasip1-threads
+          cpp: "true"
+
       - name: Restore digest-checked static library archive cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

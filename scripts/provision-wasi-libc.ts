@@ -32,6 +32,8 @@ interface ProvisionArgs {
   readonly targets: readonly WasiTarget[]
   readonly archiveDir: string
   readonly githubEnv?: string
+  /** Also provision the libc++ companion sysroots that C++ (and CMake) builds need. */
+  readonly cpp: boolean
 }
 
 function parseTargets(raw: string): WasiTarget[] {
@@ -56,11 +58,13 @@ function parseProvisionArgs(argv: readonly string[]): ProvisionArgs {
   let targets: WasiTarget[] = ["wasm32-wasip1"]
   let archiveDir = DEFAULT_ARCHIVE_DIR
   let githubEnv: string | undefined
+  let cpp = false
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
     if (arg === "--download-only") mode = MODE.DOWNLOAD_ONLY
     else if (arg === "--download-all") mode = MODE.DOWNLOAD_ALL
     else if (arg === "--extract") mode = MODE.EXTRACT
+    else if (arg === "--cpp") cpp = true
     else if (arg === "--target" || arg === "--targets") {
       const value = argv[++i]
       assert.ok(value, `Missing value for ${arg}`)
@@ -77,7 +81,7 @@ function parseProvisionArgs(argv: readonly string[]): ProvisionArgs {
     }
   }
   assert.ok(mode, "Specify one of --download-only, --download-all, or --extract")
-  return { mode, targets, archiveDir, githubEnv }
+  return { mode, targets, archiveDir, githubEnv, cpp }
 }
 
 async function ensureCachedArchive(
@@ -99,6 +103,47 @@ async function ensureCachedArchive(
   assert.equal(sha256Hex(bytes), expectedSha256, `SHA-256 mismatch for ${assetName}`)
   writeCacheFileAtomic(archiveDir, fileName, bytes)
   return { cached: false, archive: cachedPath }
+}
+
+interface CachedSysrootAsset {
+  readonly asset: string
+  readonly sha256: string
+}
+
+function verifiedCachedArchive(
+  archiveDir: string,
+  sysroot: CachedSysrootAsset,
+  target: WasiTarget,
+): string {
+  const cachedPath = join(archiveDir, `${sysroot.sha256}-${sysroot.asset}`)
+  const cached = readCacheFileSafe(cachedPath)
+  assert.ok(cached, `Missing verified wasi-libc archive: ${cachedPath}`)
+  assert.equal(
+    sha256Hex(cached),
+    sysroot.sha256,
+    `Cached wasi-libc archive digest mismatch: ${target} ${sysroot.asset}`,
+  )
+  return cachedPath
+}
+
+/** Extract one sysroot variant from verified local archives, never from the network. */
+function extractSysroot(
+  sdk: VerifiedInstalledSdk,
+  target: WasiTarget,
+  archives: Readonly<Record<string, string>>,
+  cpp: boolean,
+): void {
+  const envWithoutToken: NodeJS.ProcessEnv = { ...process.env, ...archives }
+  delete envWithoutToken.GITHUB_TOKEN
+  delete envWithoutToken.GH_TOKEN
+  const [command, commandArgs] = sdk.tooling.wasiSysrootCommand({
+    root: REPO_ROOT,
+    waffle: sdk.inputs.root,
+    target,
+    cpp,
+    env: envWithoutToken,
+  })
+  execFileSync(command, commandArgs, { cwd: REPO_ROOT, env: envWithoutToken, stdio: "inherit" })
 }
 
 async function main(): Promise<void> {
@@ -152,6 +197,16 @@ async function main(): Promise<void> {
         sysroot.sha256,
       )
       downloaded.push({ target, ...result })
+      if (!args.cpp) continue
+      const cxx = pin.cxxSysroots[target]
+      const cxxResult = await ensureCachedArchive(
+        sdk,
+        args.archiveDir,
+        cxx.url,
+        cxx.asset,
+        cxx.sha256,
+      )
+      downloaded.push({ target, cpp: true, ...cxxResult })
     }
     console.log(JSON.stringify({ source, targets: downloaded }))
     return
@@ -164,36 +219,15 @@ async function main(): Promise<void> {
   const extracted = []
   let singleArchivePath: string | undefined
   for (const target of args.targets) {
-    const sysroot = pin.sysroots[target]
-    const fileName = `${sysroot.sha256}-${sysroot.asset}`
-    const cachedPath = join(args.archiveDir, fileName)
-    const cached = readCacheFileSafe(cachedPath)
-    assert.ok(cached, `Missing verified wasi-libc archive: ${cachedPath}`)
-    assert.equal(
-      sha256Hex(cached),
-      sysroot.sha256,
-      `Cached wasi-libc archive digest mismatch: ${target}`,
-    )
-
-    const envWithoutToken: NodeJS.ProcessEnv = {
-      ...process.env,
-      WAFFLE_WASI_LIBC_ARCHIVE: cachedPath,
-    }
-    delete envWithoutToken.GITHUB_TOKEN
-    delete envWithoutToken.GH_TOKEN
-    const [command, commandArgs] = sdk.tooling.wasiSysrootCommand({
-      root: REPO_ROOT,
-      waffle: sdk.inputs.root,
-      target,
-      env: envWithoutToken,
-    })
-    execFileSync(command, commandArgs, {
-      cwd: REPO_ROOT,
-      env: envWithoutToken,
-      stdio: "inherit",
-    })
-    singleArchivePath = cachedPath
-    extracted.push({ target, extracted: true, archive: cachedPath, sha256: sysroot.sha256 })
+    const archive = verifiedCachedArchive(args.archiveDir, pin.sysroots[target], target)
+    extractSysroot(sdk, target, { WAFFLE_WASI_LIBC_ARCHIVE: archive }, false)
+    singleArchivePath = archive
+    extracted.push({ target, extracted: true, archive, sha256: pin.sysroots[target].sha256 })
+    if (!args.cpp) continue
+    const cxxArchive = verifiedCachedArchive(args.archiveDir, pin.cxxSysroots[target], target)
+    const archives = { WAFFLE_WASI_LIBC_ARCHIVE: archive, WAFFLE_WASI_CXX_ARCHIVE: cxxArchive }
+    extractSysroot(sdk, target, archives, true)
+    extracted.push({ target, cpp: true, extracted: true, archive: cxxArchive })
   }
 
   if (args.githubEnv && args.targets.length === 1 && singleArchivePath) {
