@@ -26,6 +26,8 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
+import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import clearProvenance from "../provenance/clear.source.json" with { type: "json" }
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
@@ -131,15 +133,6 @@ export function clearOracleCacheKey(): string {
 }
 
 async function ensureArchive(): Promise<string> {
-  const override = process.env.NCURSES_ARCHIVE
-  if (override) {
-    assert.equal(
-      fileSha256(override),
-      clearSourceLock.upstream.archiveSha256,
-      "NCURSES_ARCHIVE checksum mismatch",
-    )
-    return resolve(override)
-  }
   if (existsSync(cachedArchivePath)) {
     assert.equal(
       fileSha256(cachedArchivePath),
@@ -149,15 +142,8 @@ async function ensureArchive(): Promise<string> {
     return cachedArchivePath
   }
   mkdirSync(cacheRoot, { recursive: true })
-  const response = await fetch(clearSourceLock.upstream.archive, {
-    signal: AbortSignal.timeout(120_000),
-  })
-  assert.ok(response.ok, `ncurses source download failed: HTTP ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  assert.equal(
-    sha256(bytes),
-    clearSourceLock.upstream.archiveSha256,
-    "Downloaded ncurses archive checksum mismatch",
+  const bytes = await readOrDownloadPinnedArchive(
+    pinnedArchive("ncurses", clearSourceLock.upstream),
   )
   const staged = `${cachedArchivePath}.${process.pid}`
   writeFileSync(staged, bytes)
