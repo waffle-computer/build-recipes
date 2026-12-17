@@ -6,6 +6,15 @@ import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  libraryNoticesPath,
+  licenseFileSection,
+  noticeToolDigest,
+  pinnedLicenseSections,
+} from "../../../tools/notices/installed-notices.ts"
+import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
+import {
   stageWebGpuSdkHeaders,
   type StagedWebGpuSdkHeaders,
 } from "../../webgpu-sdk/scripts/build-sdk.ts"
@@ -47,6 +56,7 @@ import {
 } from "./common.ts"
 
 const SDL_SOURCE_CACHE_PREFIX = "sdl3"
+export const SDL3_NOTICES_LIBRARY = "sdl3-wink"
 const LOCAL_SDL_REF = "/work/projects/references/SDL"
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
@@ -171,6 +181,9 @@ function computeSdlBuildKey(
       target,
       patches: patchHashes,
       staged: stagedHashes,
+      license: sourcesLock.upstreams.sdl3.license,
+      licenseTexts: sourcesLock.upstreams.sdl3.licenseTexts,
+      noticeTool: noticeToolDigest(),
       sdkPath,
       sysrootPath,
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
@@ -208,6 +221,29 @@ export function verifySdlArchiveHygiene(
   )
 }
 
+/** SDL's license texts and the notice comments of every file in libSDL3.a. */
+function installSdlNotices(
+  ninjaPath: string,
+  cmakeBuildDir: string,
+  sdlDir: string,
+  prefixDir: string,
+): void {
+  const { license, licenseTexts } = sourcesLock.upstreams.sdl3
+  installLibraryNotices(
+    prefixDir,
+    SDL3_NOTICES_LIBRARY,
+    [licenseFileSection("@waffle-os/sdl3-wink", join(packageRoot, "LICENSE"))].concat(
+      pinnedLicenseSections("sdl3", sdlDir, licenseTexts),
+      builtLibraryNotices({
+        name: "sdl3",
+        license,
+        roots: [sdlDir, cmakeBuildDir],
+        files: ninjaBuildSources(ninjaPath, cmakeBuildDir, ["libSDL3.a"]),
+      }),
+    ),
+  )
+}
+
 function buildSdl3Target(
   target: WasiTarget,
   getPatchedSdlDir: () => string,
@@ -234,7 +270,8 @@ function buildSdl3Target(
   if (
     isStampCurrent(prefixDir, buildKey) &&
     existsSync(libSdl3Path) &&
-    existsSync(join(includeDir, "SDL3/SDL.h"))
+    existsSync(join(includeDir, "SDL3/SDL.h")) &&
+    existsSync(libraryNoticesPath(prefixDir, SDL3_NOTICES_LIBRARY))
   ) {
     return {
       target,
@@ -353,6 +390,7 @@ function buildSdl3Target(
 
   assert.ok(existsSync(libSdl3Path), `Expected installed libSDL3.a at ${libSdl3Path}`)
   verifySdlArchiveHygiene(cfg.sdk, libSdl3Path, target)
+  installSdlNotices(ninjaPath, cmakeBuildDir, patchedSdlDir, prefixDir)
   writeStamp(prefixDir, buildKey)
 
   return {

@@ -17,15 +17,18 @@ const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
     ".cpp",
     ".cxx",
     ".def",
+    ".glsl",
     ".h",
     ".hpp",
     ".hxx",
     ".inc",
     ".inl",
     ".l",
+    ".ll",
     ".rs",
     ".S",
     ".y",
+    ".yy",
   ]
     .map((extension): [string, RegExp] => [extension, C_COMMENT])
     .concat(

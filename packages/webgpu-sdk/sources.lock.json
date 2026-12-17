@@ -16,5 +16,34 @@
     "streamHeader": "browser/gpu/generated/waffle_gpu_stream.h",
     "wireHeader": "browser/gpu/generated/waffle_gpu_wire.h",
     "waylandSdkSources": "tooling/program/wayland-sdk/sources.json"
+  },
+  "waylandUpstreams": {
+    "wayland": {
+      "license": "MIT",
+      "licenseTexts": [
+        {
+          "path": "COPYING",
+          "sha256": "6eefcb023622a463168a5c20add95fd24a38c7482622a9254a23b99b7c153061"
+        }
+      ]
+    },
+    "wayland-protocols": {
+      "license": "MIT",
+      "licenseTexts": [
+        {
+          "path": "COPYING",
+          "sha256": "f1a2b233e8a9a71c40f4aa885be08a0842ac85bb8588703c1dd7e6e6502e3124"
+        }
+      ]
+    },
+    "libxkbcommon": {
+      "license": "MIT AND HPND AND HPND-sell-variant AND MIT-open-group AND ISC",
+      "licenseTexts": [
+        {
+          "path": "LICENSE",
+          "sha256": "4cf64b6d0a0688c5469e86c30220ccc3c19412d83606fae96b37f6004891edff"
+        }
+      ]
+    }
   }
 }

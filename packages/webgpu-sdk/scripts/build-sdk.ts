@@ -10,6 +10,10 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import {
+  installLibraryNotices,
+  licenseFileSection,
+} from "../../../tools/notices/installed-notices.ts"
+import {
   ALL_WASI_TARGETS,
   buildWaylandSdk,
   packageRoot,
@@ -26,6 +30,8 @@ export const gpuUpstreamDir = join(runtimePackageRoot, "browser/gpu/upstream")
 export const sdkPublicIncludeDir = join(packageRoot, "include")
 export const sdkSrcDir = join(packageRoot, "src")
 export const sdkDemosDir = join(packageRoot, "demos")
+
+export const WEBGPU_NOTICES_LIBRARY = "webgpu-sdk"
 
 const CORE_C_SOURCES = [
   "connection.c",
@@ -147,6 +153,12 @@ function compileAndArchiveTarget(
     verifyZeroAtomicInstructions(llvmObjdump, webgpuLib)
     verifyZeroAtomicInstructions(llvmObjdump, waylandLib)
   }
+
+  installLibraryNotices(outDir, WEBGPU_NOTICES_LIBRARY, [
+    licenseFileSection("@waffle-os/webgpu-sdk", join(packageRoot, "LICENSE")),
+    licenseFileSection("@waffle-os/runtime", join(runtimePackageRoot, "LICENSE")),
+    licenseFileSection("webgpu.h", join(gpuUpstreamDir, "LICENSE")),
+  ])
 
   const waylandLibs = wayland.targets[target]
   assert.ok(waylandLibs, `Missing Wayland SDK archives for ${target}`)

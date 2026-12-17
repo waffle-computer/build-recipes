@@ -2,9 +2,17 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs"
 import { availableParallelism } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  libraryNoticesPath,
+  noticeToolDigest,
+  pinnedLicenseSections,
+} from "../../../tools/notices/installed-notices.ts"
+import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import {
   ALL_WINK_TARGETS,
   applyPatchFile,
@@ -37,6 +45,16 @@ import {
 } from "./common.ts"
 
 const TINT_SOURCE_CACHE_PREFIX = "dawn"
+export const TINT_NOTICES_LIBRARY = "wink-tint"
+
+/** Where each upstream sits in the assembled Dawn tree. */
+const TINT_SOURCE_DIRS = {
+  dawn: "",
+  abseilCpp: "third_party/abseil-cpp",
+  spirvTools: "third_party/spirv-tools/src",
+  spirvHeaders: "third_party/spirv-headers/src",
+} as const
+
 const TINT_HEADER_EXTENSIONS = [".h", ".inc"] as const
 const TINT_WARN_SUPPRESSIONS = "-Wno-c2y-extensions -Wno-deprecated-pragma"
 
@@ -176,12 +194,52 @@ function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: s
       target,
       sourcePins: getTintSourcePins(sourcesLock.upstreams),
       patches: patchHashes,
+      licenses: tintUpstreams().map(({ license, licenseTexts }) => ({ license, licenseTexts })),
+      noticeTool: noticeToolDigest(),
       sdkPath,
       sysrootPath,
       toolchainHash: sha256File(toolchainFile),
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
       flags: TINT_WARN_SUPPRESSIONS,
     }),
+  )
+}
+
+function tintUpstreams() {
+  const { dawn, abseilCpp, spirvTools, spirvHeaders } = sourcesLock.upstreams
+  return [
+    { name: "dawn", dir: TINT_SOURCE_DIRS.dawn, ...dawn },
+    { name: "abseil-cpp", dir: TINT_SOURCE_DIRS.abseilCpp, ...abseilCpp },
+    { name: "spirv-tools", dir: TINT_SOURCE_DIRS.spirvTools, ...spirvTools },
+    { name: "spirv-headers", dir: TINT_SOURCE_DIRS.spirvHeaders, ...spirvHeaders },
+  ]
+}
+
+/** Each upstream's license and the notice comments of every file in the merged archives. */
+function installTintNotices(
+  ninjaPath: string,
+  cmakeBuildDir: string,
+  dawnDir: string,
+  archives: readonly string[],
+  outDir: string,
+): void {
+  const upstreams = tintUpstreams()
+  const outputs = archives.map((archive) => relative(cmakeBuildDir, archive))
+  installLibraryNotices(
+    outDir,
+    TINT_NOTICES_LIBRARY,
+    upstreams
+      .flatMap(({ name, dir, licenseTexts }) =>
+        pinnedLicenseSections(name, join(dawnDir, dir), licenseTexts),
+      )
+      .concat(
+        builtLibraryNotices({
+          name: "dawn",
+          license: upstreams.map(({ license }) => license).join(" AND "),
+          roots: [dawnDir, cmakeBuildDir],
+          files: ninjaBuildSources(ninjaPath, cmakeBuildDir, outputs),
+        }),
+      ),
   )
 }
 
@@ -230,7 +288,8 @@ export function buildTint(
     isStampCurrent(outDir, buildKey) &&
     existsSync(libTintPath) &&
     existsSync(libWinkTintPath) &&
-    existsSync(join(includeDir, "src/tint"))
+    existsSync(join(includeDir, "src/tint")) &&
+    existsSync(libraryNoticesPath(outDir, TINT_NOTICES_LIBRARY))
   ) {
     return {
       target,
@@ -352,6 +411,8 @@ export function buildTint(
       TINT_HEADER_EXTENSIONS,
     )
     assert.ok(tintHeaders > 0 && abslHeaders > 0, "Failed to stage Tint/Abseil headers")
+
+    installTintNotices(ninjaPath, cmakeBuildDir, patchedDawnDir, archives, stageDir)
 
     rmSync(outDir, { recursive: true, force: true })
     mkdirSync(dirname(outDir), { recursive: true })
