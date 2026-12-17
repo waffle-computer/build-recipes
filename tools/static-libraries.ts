@@ -34,6 +34,7 @@ export const STATIC_LIBRARY = {
   ONETBB: "onetbb",
   EIGEN: "eigen",
   OPENSUBDIV: "opensubdiv",
+  OPENCOLORIO: "opencolorio",
 } as const
 
 export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
@@ -44,6 +45,7 @@ export const STATIC_LIBRARY_GROUP = {
   IMAGE: "image",
   TEXT: "text",
   COMPUTE: "compute",
+  COLOR: "color",
 } as const
 
 export type StaticLibraryGroup = (typeof STATIC_LIBRARY_GROUP)[keyof typeof STATIC_LIBRARY_GROUP]
@@ -79,6 +81,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.EIGEN,
       STATIC_LIBRARY.OPENSUBDIV,
     ],
+    [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO],
   }
 
 export function isStaticLibraryGroup(value: string): value is StaticLibraryGroup {
@@ -123,6 +126,17 @@ export interface StaticLibraryFile {
   readonly sha256: string
 }
 
+/** First and last line, counted from 1 and both included. */
+export type LineRange = readonly [first: number, last: number]
+
+export interface StaticLibraryLicense extends StaticLibraryFile {
+  /**
+   * Set when the notice is a comment inside a source file. The digest and the tracked copy then
+   * cover only these lines.
+   */
+  readonly lines?: LineRange
+}
+
 export interface StaticLibraryPin {
   readonly name: string
   readonly version: string
@@ -133,7 +147,7 @@ export interface StaticLibraryPin {
   readonly archiveBytes: number
   readonly spdx: string
   readonly selectedFrom?: string
-  readonly licenses: readonly StaticLibraryFile[]
+  readonly licenses: readonly StaticLibraryLicense[]
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -179,14 +193,38 @@ function parseTarget(value: unknown, label: string): StaticLibraryTarget {
   return text as StaticLibraryTarget
 }
 
+function parseFile(record: Record<string, unknown>, label: string): StaticLibraryFile {
+  return {
+    path: assertNonEmptyString(record.path, `${label}.path`),
+    sha256: assertLowerHex64(record.sha256, `${label}.sha256`),
+  }
+}
+
 function parseFiles(value: unknown, label: string): StaticLibraryFile[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
   return value.map((entry, index) => {
-    const record = assertPlainObject(entry, `${label}[${index}]`, ["path", "sha256"])
-    return {
-      path: assertNonEmptyString(record.path, `${label}[${index}].path`),
-      sha256: assertLowerHex64(record.sha256, `${label}[${index}].sha256`),
-    }
+    const at = `${label}[${index}]`
+    return parseFile(assertPlainObject(entry, at, ["path", "sha256"]), at)
+  })
+}
+
+function parseLineRange(value: unknown, label: string): LineRange {
+  assert.ok(Array.isArray(value) && value.length === 2, `${label} must be [first, last]`)
+  const first = assertPositiveSafeInt(value[0], `${label}[0]`)
+  const last = assertPositiveSafeInt(value[1], `${label}[1]`)
+  assert.ok(first <= last, `${label} ends before it starts`)
+  return [first, last]
+}
+
+function parseLicenses(value: unknown, label: string): StaticLibraryLicense[] {
+  assert.ok(Array.isArray(value), `${label} must be an array`)
+  assert.ok(value.length > 0, `${label} is empty`)
+  return value.map((entry, index) => {
+    const at = `${label}[${index}]`
+    const record = assertPlainObject(entry, at, ["path", "sha256", "lines"])
+    const file = parseFile(record, at)
+    if (record.lines === undefined) return file
+    return { ...file, lines: parseLineRange(record.lines, `${at}.lines`) }
   })
 }
 
@@ -203,8 +241,6 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
   const label = `${STATIC_LIBS_LOCK_PATH} upstream.${library}`
   const record = assertPlainObject(value, label, PIN_KEYS)
   assert.ok(Array.isArray(record.targets) && record.targets.length > 0, `${label}.targets is empty`)
-  const licenses = parseFiles(record.licenses, `${label}.licenses`)
-  assert.ok(licenses.length > 0, `${label}.licenses is empty`)
   return {
     name: assertNonEmptyString(record.name, `${label}.name`),
     version: assertNonEmptyString(record.version, `${label}.version`),
@@ -217,7 +253,7 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
     ...(record.selectedFrom === undefined
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
-    licenses,
+    licenses: parseLicenses(record.licenses, `${label}.licenses`),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
@@ -270,12 +306,22 @@ export function staticLibraryDirectory(library: StaticLibrary): string {
  * texts that share a base name in different upstream directories (FreeType's per-driver READMEs)
  * stay distinct.
  */
-function licenseFileName(license: StaticLibraryFile): string {
+function licenseFileName(license: StaticLibraryLicense): string {
   return license.path.replaceAll("/", "-")
 }
 
+/** The bytes of an upstream file that make up the license: its pinned lines, or all of it. */
+export function licenseBytes(file: Buffer, license: StaticLibraryLicense): Buffer {
+  if (license.lines === undefined) return file
+  const [first, last] = license.lines
+  // latin1 maps every byte to one character, so files that are not UTF-8 survive the split.
+  const lines = file.toString("latin1").split("\n")
+  assert.ok(last < lines.length, `${license.path} has no line ${last}`)
+  return Buffer.from(`${lines.slice(first - 1, last).join("\n")}\n`, "latin1")
+}
+
 /** Tracked copy of an upstream license text, checked against the extracted archive. */
-export function trackedLicensePath(library: StaticLibrary, license: StaticLibraryFile): string {
+export function trackedLicensePath(library: StaticLibrary, license: StaticLibraryLicense): string {
   return `${staticLibraryDirectory(library)}/licenses/${licenseFileName(license)}`
 }
 
@@ -306,12 +352,16 @@ export function familyUsesStaticLibraries(family: CanonicalFamily): boolean {
 export function staticLibraryPublicLicenseFilename(
   family: CanonicalFamily,
   library: StaticLibrary,
-  license: StaticLibraryFile,
+  license: StaticLibraryLicense,
 ): string {
   return `${family}-license-${library}-${licenseFileName(license)}.txt`
 }
 
-function verifiedLicenseText(repoRoot: string, library: StaticLibrary, license: StaticLibraryFile) {
+function verifiedLicenseText(
+  repoRoot: string,
+  library: StaticLibrary,
+  license: StaticLibraryLicense,
+) {
   const path = trackedLicensePath(library, license)
   const bytes = readFileSync(resolve(repoRoot, path))
   const digest = createHash("sha256").update(bytes).digest("hex")

@@ -513,6 +513,48 @@
           "sha256": "d5a69eb11cd5643dc7de3fe87985c7025e9b78c3e8f39b3553b5cf51817af205"
         }
       ]
+    },
+    "opencolorio": {
+      "name": "OpenColorIO",
+      "version": "2.5.0",
+      "repository": "https://github.com/AcademySoftwareFoundation/OpenColorIO",
+      "tag": "v2.5.0",
+      "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
+      "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
+      "archiveBytes": 14122936,
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "82a40c52065ee968aa62015735e84378ac11425db7a233e6a2dcd2c83fc24276"
+        },
+        {
+          "path": "THIRD-PARTY.md",
+          "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        },
+        {
+          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
+          "lines": [1, 27],
+          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
+        },
+        {
+          "path": "ext/sampleicc/src/include/icProfileHeader.h",
+          "lines": [77, 158],
+          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": ["zlib", "minizip-ng", "expat", "yaml-cpp", "pystring", "imath"],
+      "patches": [
+        {
+          "path": "patches/test-paths.patch",
+          "sha256": "f0f57a0a2e3710ee3bc9826cc35aa8023dd85de0e92081649b8177d61edcd0f0"
+        },
+        {
+          "path": "patches/musl-strtof-einval.patch",
+          "sha256": "47642c44632322fe562a150fdd14c31d0961877898a2cd4f367a7875c10e0421"
+        }
+      ]
     }
   }
 }

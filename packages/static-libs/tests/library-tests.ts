@@ -13,6 +13,7 @@ import {
 } from "../../../tools/static-libraries.ts"
 import {
   CONSUMER_PROGRAM,
+  guestTestDirectory,
   type GuestRun,
   type LibraryTest,
   type LibraryTestContext,
@@ -20,8 +21,9 @@ import {
 import { repoRoot } from "../scripts/sources.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
 
-const GUEST_ROOT = "/static-libs"
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
+/** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
+const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
 /** A hang cap, not a speed target: OpenEXR's upstream suite alone runs about 15 minutes. */
 const TEST_TIMEOUT_MS = 2_400_000
 const EXECUTABLE_MODE = 0o755
@@ -55,6 +57,7 @@ async function runGuest(
 ): Promise<GuestRun> {
   const result = await runtime.run(`${directory}/${program}`, args, {
     cwd: directory,
+    env: GUEST_ENVIRONMENT,
     stdin: stdin ?? "closed",
     stdout: { limitBytes: OUTPUT_LIMIT_BYTES },
     stderr: { limitBytes: OUTPUT_LIMIT_BYTES },
@@ -93,7 +96,7 @@ async function runLibraryTests(
   const installed = closure.get(library)
   assert.ok(installed, `${library} was not installed`)
   const runtime = programThreadRuntime()
-  const directory = `${GUEST_ROOT}/${library}`
+  const directory = guestTestDirectory(library)
   try {
     await runtime.filesystem.mkdirp(directory)
     await installTestTree(runtime, installed.testsDir, directory, true)

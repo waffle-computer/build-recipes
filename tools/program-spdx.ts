@@ -30,6 +30,7 @@ export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CAT
 
 const PERMISSIVE_ORDER = [
   "MIT",
+  "X11",
   "X11-distribute-modifications-variant",
   "MIT-open-group",
   "Apache-2.0",
@@ -54,6 +55,9 @@ const PERMISSIVE_ORDER = [
   // OpenSubdiv's Tomorrow Open Source Technology License: Apache-2.0 with its trademark section
   // replaced. It has no SPDX identifier.
   "LicenseRef-TOST-1.0",
+  // The ICC Software License 0.2 (a BSD-style license) of the SampleICC code OpenColorIO
+  // compiles in. It has no SPDX identifier.
+  "LicenseRef-ICC-Software-License-0.2",
 ] as const
 
 const COPYLEFT_ORDER = [

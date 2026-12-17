@@ -28,6 +28,7 @@ import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-libra
 import {
   COPYLEFT_STATIC_LIBRARIES,
   FAMILY_STATIC_LIBRARIES,
+  licenseBytes,
   NATIVE_TARGET,
   readStaticLibraryLock,
   STATIC_LIBRARY,
@@ -96,6 +97,16 @@ describe("static-libs lock", () => {
         assert.equal(sha256Hex(bytes), patch.sha256, `${library} ${patch.path}`)
       }
     }
+  })
+
+  test("a license with pinned lines is exactly those bytes of the upstream file", () => {
+    const path = "notice.h"
+    const sha256 = sha256Hex("")
+    const file = Buffer.from("// \xa9\n/*\nNotice \xa9\n*/\nint x;\n", "latin1")
+    const notice = licenseBytes(file, { path, sha256, lines: [2, 4] })
+    assert.deepEqual(notice, Buffer.from("/*\nNotice \xa9\n*/\n", "latin1"))
+    assert.deepEqual(licenseBytes(file, { path, sha256 }), file)
+    assert.throws(() => licenseBytes(file, { path, sha256, lines: [2, 6] }), /has no line 6/)
   })
 
   test("declared SPDX identifiers are permissive unless opted in, and record any selected branch", () => {
