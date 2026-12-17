@@ -21,8 +21,10 @@ Pinned upstream C and C++ libraries, built as static archives and headers for `w
 
 ```sh
 bun packages/static-libs/scripts/cli.ts build --group compression
-STATIC_LIBS_GROUP=compression bun test packages/static-libs/tests/static-libs-wasi.test.ts
+bun scripts/test-static-libs.ts compression
 ```
+
+The second command runs each library's upstream tests in its own `bun test` process, as CI does, and repeats one that dies in the Bun 1.4.4 allocator crash once (`scripts/run-gate/`). To run some libraries directly, name them: `STATIC_LIBS_ONLY=zlib,zstd bun test packages/static-libs/tests/static-libs-wasi.test.ts`.
 
 Builds use the CMake toolchain from `@waffle-os/runtime`, the pinned wasi-sdk (`WASI_SDK_PATH`) and the Waffle C++ sysroot. `WAFFLE_UPSTREAM_ARCHIVE_DIR` makes source preparation offline.
 

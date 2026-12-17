@@ -8,11 +8,9 @@ import type { Runtime } from "@waffle-os/runtime"
 import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
 import {
   isStaticLibrary,
-  isStaticLibraryGroup,
   NATIVE_TARGET,
   readStaticLibraryLock,
   STATIC_LIBRARY,
-  STATIC_LIBRARY_GROUPS,
   type StaticLibrary,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
@@ -32,18 +30,13 @@ const TEST_TIMEOUT_MS = 2_400_000
 const EXECUTABLE_MODE = 0o755
 const decoder = new TextDecoder()
 
-/** STATIC_LIBS_GROUP narrows to one CI group; STATIC_LIBS_ONLY to named libraries. */
+/** STATIC_LIBS_ONLY narrows to named libraries; CI's gates set it (scripts/test-static-libs.ts). */
 function selectedLibraries(): readonly StaticLibrary[] {
   const only = process.env.STATIC_LIBS_ONLY
-  if (only !== undefined) {
-    const names = only.split(",")
-    for (const name of names) assert.ok(isStaticLibrary(name), `Unknown static library: ${name}`)
-    return names as StaticLibrary[]
-  }
-  const group = process.env.STATIC_LIBS_GROUP
-  if (group === undefined) return Object.values(STATIC_LIBRARY)
-  assert.ok(isStaticLibraryGroup(group), `Unknown STATIC_LIBS_GROUP: ${group}`)
-  return STATIC_LIBRARY_GROUPS[group]
+  if (only === undefined) return Object.values(STATIC_LIBRARY)
+  const names = only.split(",")
+  for (const name of names) assert.ok(isStaticLibrary(name), `Unknown static library: ${name}`)
+  return names as StaticLibrary[]
 }
 
 async function loadTest(library: StaticLibrary): Promise<LibraryTest> {
