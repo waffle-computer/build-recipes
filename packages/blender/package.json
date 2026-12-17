@@ -1,0 +1,21 @@
+{
+  "name": "@waffle-os/blender",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Blender 5.2 for Waffle, with OpenGL on WebGPU.",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/blender"
+  },
+  "type": "module",
+  "scripts": {
+    "configure": "bun scripts/cli.ts configure",
+    "build": "bun scripts/cli.ts build",
+    "test:source": "bun test tests/source.test.ts",
+    "test:configure": "bun test tests/configure.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}

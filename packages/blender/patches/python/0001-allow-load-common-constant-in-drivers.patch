@@ -1,0 +1,21 @@
+python: allow LOAD_COMMON_CONSTANT in drivers
+
+diff --git a/source/blender/python/intern/bpy_driver_bytecode.cc b/source/blender/python/intern/bpy_driver_bytecode.cc
+index 8306437..895deb1 100644
+--- a/source/blender/python/intern/bpy_driver_bytecode.cc
++++ b/source/blender/python/intern/bpy_driver_bytecode.cc
+@@ -135,6 +135,14 @@ static bool is_opcode_secure(const int opcode)
+     OK_OP(LOAD_NAME)  /* Ok, because `PyCodeObject.names` is checked. */
+ #  if PY_VERSION_HEX >= 0x030e0000
+     OK_OP(LOAD_SMALL_INT)
++#  endif
++#  if PY_VERSION_HEX >= 0x030f0000
++    /* Ok, loads from a fixed table of interpreter constants. Since 3.15 the compiler emits it
++     * for literals such as `''` and `-1` (`None`, `True` & `False` are in the table too).
++     * The table also holds `AssertionError`, `NotImplementedError` and the builtins
++     * `tuple`, `all`, `any`, `list` & `set`: the compiler only loads those to guard inlined
++     * generator expressions, which need opcodes rejected here (`MAKE_FUNCTION`, `FOR_ITER`). */
++    OK_OP(LOAD_COMMON_CONSTANT)
+ #  endif
+     OK_OP(CALL)    /* Ok, because we check its "name" before calling. */
+     OK_OP(CALL_KW) /* Ok, because it's used for calling functions with keyword arguments. */

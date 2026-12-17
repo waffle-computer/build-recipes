@@ -39,6 +39,7 @@ jobs:
       has_webgpu_sdk: ${{ steps.plan.outputs.has_webgpu_sdk }}
       has_static_libs: ${{ steps.plan.outputs.has_static_libs }}
       has_wink: ${{ steps.plan.outputs.has_wink }}
+      has_blender: ${{ steps.plan.outputs.has_blender }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
       missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
@@ -107,6 +108,24 @@ jobs:
       - name: Compile Wink's Waffle backend and run its host ASan/UBSan unit tests
         if: needs.plan.outputs.has_wink == 'true'
         run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit"
+
+      - name: Restore digest-checked Blender source archive cache
+        if: needs.plan.outputs.has_blender == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/upstream-archives/blender
+          key: upstream-archives-blender-${{ hashFiles('packages/blender/sources.lock.json', 'packages/epoxy-wink/sources.lock.json', 'packages/static-libs/sources.lock.json', 'tools/payloads/python-descriptor.ts') }}
+          restore-keys: upstream-archives-blender-
+
+      - name: Check the Blender source pin, patches and license closure
+        if: needs.plan.outputs.has_blender == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bun scripts/download-upstream-archives.ts blender --out-dir .waffle-cache/upstream-archives/blender
+          (cd packages/blender && bun run typecheck)
+          WAFFLE_UPSTREAM_ARCHIVE_DIR="$PWD/.waffle-cache/upstream-archives/blender" bun test packages/blender/tests
 
   webgpu-sdk:
     name: GPU stack (WebGPU SDK, Wink, libepoxy)

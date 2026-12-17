@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 2,
+  "upstream": {
+    "blender": {
+      "name": "Blender",
+      "version": "5.2.6",
+      "repository": "https://projects.blender.org/blender/blender",
+      "tag": "v5.2.6",
+      "archive": "https://download.blender.org/source/blender-5.2.6.tar.xz",
+      "archiveSha256": "6f828baa187631f2ac16652cc9c03bde9628ea02c7cf4991ecbeef8f7cf3daea",
+      "archiveBytes": 93709660,
+      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-Markus-Kuhn AND MIT AND MPL-2.0 AND Zlib",
+      "licenses": [
+        {
+          "path": "COPYING",
+          "sha256": "19e6f4b541772f9d7b98a52bdbca3ebd5ef9e404956a9a6de68bfc3c1a178387"
+        },
+        {
+          "path": "release/license/license.md",
+          "sha256": "c3f2d167cedec17d7436923d4387588c61d51ab1c0ad7f654f7877684dac4932"
+        }
+      ]
+    }
+  },
+  "patches": [
+    {
+      "path": "patches/build/0001-run-generators-through-cmake-crosscompiling-emulator.patch",
+      "sha256": "2f8880e5f0c5e3e6eea712a3db24e79d1c04516f4b8e4e12fc2281cabd04d2c0"
+    },
+    {
+      "path": "patches/build/0002-openimageio-without-oiiotool.patch",
+      "sha256": "5a567a91fbc8506d844abb0e88b0056432d8a534ce99d463b0730e5e9716e108"
+    },
+    {
+      "path": "patches/wasi/0001-platform-configuration.patch",
+      "sha256": "74c4bf5e1251a68241084240a199b78883fe2549249af8f38abc2a5c920c21a7"
+    },
+    {
+      "path": "patches/ghost/0001-opengl-on-wink-for-wayland.patch",
+      "sha256": "5075b017594e146a8faca066ccb6b0a39e15c45018752f569174b187bf530934"
+    },
+    {
+      "path": "patches/blendfile/0001-pointers-in-32-bit-builds.patch",
+      "sha256": "9bcca6be9d56989be6ea00a88d0803551865a89c1f3cbe5c37a75fc4c3d05ccd"
+    },
+    {
+      "path": "patches/python/0001-allow-load-common-constant-in-drivers.patch",
+      "sha256": "e69a294a4e0b2e8e8169492541441890c230e1a432623165acd4a83baef2c07e"
+    }
+  ],
+  "wasiLibc": {
+    "tag": "waffle-v0.4.27",
+    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
+  },
+  "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-Markus-Kuhn AND IJG AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-TOST-1.0 AND MIT AND MPL-2.0 AND PSF-2.0 AND Unlicense AND Zlib AND libpng-2.0 AND libtiff",
+  "adaptation": "Pinned upstream Blender 5.2.6, configured for wasm32-wasip1-threads against the shared static libraries, the threaded libpython and OpenGL on Wink. Patches run the build's generators as Wasm programs, describe WASI to the platform files, add a Wink OpenGL context for Wayland, keep .blend pointer identity in 32-bit builds and accept a Python 3.15 opcode in drivers."
+}

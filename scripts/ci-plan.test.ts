@@ -101,6 +101,27 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_webgpu_sdk).toBe(true)
   })
 
+  test("checks Blender in the tools job when it or anything it links changes", () => {
+    const planFor = (path: string) =>
+      planCiMatrix({ ...FULL_OPTIONS, eventName: CI_EVENTS.pullRequest, changedFiles: [path] })
+    const blender = planFor("packages/blender/patches/wasi/0001-platform-configuration.patch")
+    expect(blender.selection_reason).toBe(SELECTION_REASONS.scopedBlender)
+    expect(blender.has_blender).toBe(true)
+    expect(blender.has_tools).toBe(true)
+    expect(blender.has_webgpu_sdk).toBe(false)
+    expect(blender.has_static_libs).toBe(false)
+    expect(blender.families.family).toEqual([])
+
+    const linked = [
+      "packages/static-libs/libraries/onetbb/recipe.ts",
+      "packages/epoxy-wink/sources.lock.json",
+      "packages/python/scripts/libpython.ts",
+      "packages/wink/sources.lock.json",
+    ]
+    for (const path of linked) expect(planFor(path).has_blender).toBe(true)
+    expect(planFor("packages/jq/scripts/build-jq.ts").has_blender).toBe(false)
+  })
+
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
@@ -424,7 +445,9 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
-    expect(formatted).toContain('static_libs={"group":["compression","image","text","compute","color"]}\n')
+    expect(formatted).toContain(
+      'static_libs={"group":["compression","image","text","compute","color"]}\n',
+    )
     expect(formatted).toContain("has_static_libs=true\n")
   })
 

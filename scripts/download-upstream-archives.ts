@@ -7,13 +7,14 @@ import { releaseDownload } from "@waffle-os/runtime/tooling"
 import { readCacheFileSafe, writeCacheFileAtomic } from "../tools/runtime-bootstrap.ts"
 import {
   cachedUpstreamArchiveFilename,
-  isUpstreamArchiveFamily,
+  pinnedBlenderArchives,
   pinnedStaticLibraryArchives,
   pinnedUpstreamArchivesForFamily as resolvePinnedUpstreamArchives,
   UPSTREAM_ARCHIVE_FAMILIES,
   type PinnedUpstreamArchive,
   type UpstreamArchiveFamily,
 } from "../tools/offline/upstream-archives.ts"
+import { FAMILY } from "../tools/release-schema.ts"
 import { STATIC_LIBRARY, STATIC_LIBS_ARCHIVE_SOURCE } from "../tools/static-libraries.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
@@ -21,15 +22,21 @@ const DOWNLOAD_TIMEOUT_MS = 120_000
 
 export { cachedUpstreamArchiveFilename, type PinnedUpstreamArchive }
 
-/** A family's own archives plus its static libraries, or every packages/static-libs pin. */
-export type UpstreamArchiveSource = UpstreamArchiveFamily | typeof STATIC_LIBS_ARCHIVE_SOURCE
+/**
+ * A family's own archives plus its static libraries, everything Blender links, or every
+ * packages/static-libs pin.
+ */
+export type UpstreamArchiveSource =
+  | UpstreamArchiveFamily
+  | typeof FAMILY.BLENDER
+  | typeof STATIC_LIBS_ARCHIVE_SOURCE
 
 const UPSTREAM_ARCHIVE_SOURCES: readonly UpstreamArchiveSource[] = (
   UPSTREAM_ARCHIVE_FAMILIES as readonly UpstreamArchiveSource[]
-).concat(STATIC_LIBS_ARCHIVE_SOURCE)
+).concat(FAMILY.BLENDER, STATIC_LIBS_ARCHIVE_SOURCE)
 
 function isUpstreamArchiveSource(value: string): value is UpstreamArchiveSource {
-  return value === STATIC_LIBS_ARCHIVE_SOURCE || isUpstreamArchiveFamily(value)
+  return (UPSTREAM_ARCHIVE_SOURCES as readonly string[]).includes(value)
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -50,6 +57,7 @@ export function pinnedUpstreamArchivesForSource(
   if (source === STATIC_LIBS_ARCHIVE_SOURCE) {
     return pinnedStaticLibraryArchives(repoRoot, Object.values(STATIC_LIBRARY))
   }
+  if (source === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
   return pinnedUpstreamArchivesForFamily(source, repoRoot)
 }
 

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { BLENDER_STATIC_LIBRARIES } from "../blender-inputs.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY } from "../release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBS_ARCHIVE_SOURCE,
   readStaticLibraryLock,
+  staticLibraryClosure,
   type StaticLibrary,
 } from "../static-libraries.ts"
 
@@ -75,6 +77,26 @@ export function pinnedUpstreamArchivesForFamily(
   )
 }
 
+interface ArchivePin {
+  readonly archive: string
+  readonly archiveSha256: string
+  readonly archiveBytes: number
+}
+
+function pinnedArchives(
+  owner: string,
+  pins: Readonly<Record<string, ArchivePin>>,
+): readonly PinnedUpstreamArchive[] {
+  return Object.entries(pins)
+    .toSorted(([left], [right]) => left.localeCompare(right))
+    .map(([key, pin]) => ({
+      label: `${owner}/${key}`,
+      url: pin.archive,
+      sha256: pin.archiveSha256,
+      bytes: assertPositiveArchiveBytes(pin.archiveBytes, `${owner}/${key}`),
+    }))
+}
+
 function familyOwnArchives(
   family: UpstreamArchiveFamily,
   repoRoot: string,
@@ -109,20 +131,24 @@ function familyOwnArchives(
       },
     ]
   }
-  const upstream = raw.upstream as Record<
-    string,
-    {
-      readonly archive: string
-      readonly archiveSha256: string
-      readonly archiveBytes: number
-    }
-  >
-  return Object.entries(upstream)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, entry]) => ({
-      label: `${family}/${key}`,
-      url: entry.archive,
-      sha256: entry.archiveSha256,
-      bytes: assertPositiveArchiveBytes(entry.archiveBytes, `${family}/${key}`),
-    }))
+  return pinnedArchives(family, raw.upstream as Readonly<Record<string, ArchivePin>>)
+}
+
+/**
+ * Blender's own archive and those of the packages it links: CPython, libepoxy and the static
+ * libraries. Blender is not a release family yet, so it is not in `UPSTREAM_ARCHIVE_FAMILIES`.
+ */
+export function pinnedBlenderArchives(repoRoot: string): readonly PinnedUpstreamArchive[] {
+  const blender = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/blender/sources.lock.json"), "utf8"),
+  ) as { readonly upstream: Readonly<Record<string, ArchivePin>> }
+  const epoxy = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/epoxy-wink/sources.lock.json"), "utf8"),
+  ) as { readonly upstreams: Readonly<Record<string, ArchivePin>> }
+  const libraries = staticLibraryClosure(readStaticLibraryLock(repoRoot), BLENDER_STATIC_LIBRARIES)
+  return pinnedArchives(FAMILY.BLENDER, blender.upstream).concat(
+    familyOwnArchives(FAMILY.PYTHON, repoRoot),
+    pinnedArchives("epoxy-wink", epoxy.upstreams),
+    pinnedStaticLibraryArchives(repoRoot, libraries),
+  )
 }

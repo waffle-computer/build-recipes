@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
+  FAMILY,
   GUEST_CRATES,
   type BrowserEngine,
   type CanonicalFamily,
@@ -52,6 +53,7 @@ export const SELECTION_REASONS = {
   scopedWebGpuSdk: "scoped-webgpu-sdk",
   scopedWink: "scoped-wink",
   scopedStaticLibs: "scoped-static-libs",
+  scopedBlender: "scoped-blender",
 } as const
 
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
@@ -66,7 +68,7 @@ export const CI_CONCURRENCY_BUDGET = {
   ciBrowserJobs: 3,
   ciPairJobs: 1,
   ciPeakSlots: 9,
-  ciTotalJobsFull: 29,
+  ciTotalJobsFull: 30,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 22,
 } as const
@@ -89,6 +91,7 @@ const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 /* Inputs of the GPU stack job besides Wink: the WebGPU SDK and libepoxy over Wink. */
 const GPU_STACK_PREFIXES = ["packages/webgpu-sdk/", "packages/epoxy-wink/"] as const
 const WINK_PREFIX = "packages/wink/"
+const BLENDER_PREFIX = "packages/blender/"
 const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
 const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
 const ALL_STATIC_LIBRARY_GROUPS = Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[]
@@ -118,6 +121,8 @@ export type CiPlanResult = {
   readonly has_webgpu_sdk: boolean
   /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
   readonly has_wink: boolean
+  /** Check the Blender source pin, patches, license closure and input archives. */
+  readonly has_blender: boolean
   readonly has_static_libs: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
@@ -240,6 +245,7 @@ type PlanSelection = {
   readonly tools: boolean
   readonly webGpuSdk: boolean
   readonly wink: boolean
+  readonly blender: boolean
   readonly staticLibGroups: readonly StaticLibraryGroup[]
 }
 
@@ -255,6 +261,7 @@ function fullSelection(onboarded: Onboarded): PlanSelection {
     tools: true,
     webGpuSdk: true,
     wink: true,
+    blender: true,
     staticLibGroups: ALL_STATIC_LIBRARY_GROUPS,
   }
 }
@@ -279,6 +286,7 @@ function buildPlan(
     has_tools: selection.tools,
     has_webgpu_sdk: selection.webGpuSdk,
     has_wink: selection.wink,
+    has_blender: selection.blender,
     has_static_libs: selection.staticLibGroups.length > 0,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
@@ -294,6 +302,7 @@ type ScopedChanges = {
   staticLibsTouched: boolean
   webGpuSdk: boolean
   wink: boolean
+  blender: boolean
 }
 
 const SCOPED_PATH = {
@@ -326,6 +335,10 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
     changes.wink = true
     return SCOPED_PATH.matched
   }
+  if (filePath.startsWith(BLENDER_PREFIX)) {
+    changes.blender = true
+    return SCOPED_PATH.matched
+  }
   if (filePath.startsWith(STATIC_LIBS_PREFIX)) {
     classifyStaticLibsPath(filePath, changes)
     return SCOPED_PATH.matched
@@ -346,6 +359,7 @@ function scopedReason(
   if (families.length > 0) return SELECTION_REASONS.scopedFamilies
   if (changes.webGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
   if (changes.wink) return SELECTION_REASONS.scopedWink
+  if (changes.blender) return SELECTION_REASONS.scopedBlender
   return SELECTION_REASONS.scopedFamilies
 }
 
@@ -368,6 +382,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     staticLibsTouched: false,
     webGpuSdk: false,
     wink: false,
+    blender: false,
   }
   let allDocsOnly = true
   for (const rawPath of input.changedFiles) {
@@ -389,6 +404,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       tools: true,
       webGpuSdk: false,
       wink: false,
+      blender: false,
       staticLibGroups: [],
     }
     return buildPlan(docsOnly, onboarded, SELECTION_REASONS.docsOnly)
@@ -412,6 +428,13 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     webGpuSdk: changes.webGpuSdk || changes.wink,
     // wink_waffle.c compiles against the WebGPU SDK headers.
     wink: changes.wink || changes.webGpuSdk,
+    // Blender's license closure and input archives come from every package it links.
+    blender:
+      changes.blender ||
+      changes.webGpuSdk ||
+      changes.wink ||
+      changes.staticLibsTouched ||
+      changes.families.has(FAMILY.PYTHON),
     staticLibGroups: staticLibs.groups,
   }
   return buildPlan(selection, onboarded, scopedReason(families, changes))
@@ -489,6 +512,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_tools=${String(plan.has_tools)}`,
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
     `has_wink=${String(plan.has_wink)}`,
+    `has_blender=${String(plan.has_blender)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,

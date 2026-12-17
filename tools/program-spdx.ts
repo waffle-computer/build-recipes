@@ -57,6 +57,8 @@ const PERMISSIVE_ORDER = [
   // The ICC Software License 0.2 (a BSD-style license) of the SampleICC code OpenColorIO
   // compiles in. It has no SPDX identifier.
   "LicenseRef-ICC-Software-License-0.2",
+  // Markus Kuhn's wcwidth, bundled with Blender.
+  "HPND-Markus-Kuhn",
 ] as const
 
 const COPYLEFT_ORDER = [

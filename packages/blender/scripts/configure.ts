@@ -1,0 +1,113 @@
+import { mkdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { WASI_THREADS_TARGET, wasiCommandPath } from "@waffle-os/runtime/tooling"
+import { resolveHostTool } from "../../../tools/staged-cache/primitives.ts"
+import {
+  staticLibraryHost,
+  type StaticLibraryHost,
+} from "../../../tools/staged-cache/static-library-key.ts"
+import {
+  baseConfigureArgs,
+  pkgConfigEnv,
+  runTool,
+  wasmToolchain,
+  writeToolchainOverlay,
+  type CmakeDirs,
+} from "../../static-libs/scripts/cmake-toolchain.ts"
+import { defaultStoreRoot, STORE_PREFIX } from "../../static-libs/scripts/static-libs.ts"
+import { ensureBlenderDependencies, type InstalledDependencies } from "./dependencies.ts"
+import { assertGeneratorsEmulated } from "./generator-commands.ts"
+import {
+  BLENDER_INITIAL_MEMORY_BYTES,
+  BLENDER_INSTALL_PREFIX,
+  BLENDER_MAX_MEMORY_BYTES,
+  BLENDER_STACK_BYTES,
+  blenderFeatures,
+} from "./options.ts"
+import { prepareBlenderSource, repoRoot, workRoot } from "./source.ts"
+
+const SOURCE_PREFIX = "/usr/src/blender"
+
+export interface ConfiguredBlender {
+  readonly dirs: CmakeDirs
+  readonly host: StaticLibraryHost
+  /** The scrubbed environment every configure and build step runs in. */
+  readonly env: NodeJS.ProcessEnv
+}
+
+/**
+ * CMake runs each Wasm program a build step needs (Blender's code generators, and configure
+ * checks) through this command: the runtime's own runner, with the work directory granted at its
+ * host path so build rules keep their absolute paths.
+ */
+export function generatorEmulator(node: string): readonly string[] {
+  return [
+    node,
+    "--disable-warning=ExperimentalWarning",
+    wasiCommandPath(),
+    "--dir",
+    `${workRoot}=${workRoot}`,
+    "--",
+  ]
+}
+
+function blenderConfigureArgs(
+  emulator: readonly string[],
+  python: string,
+  dependencies: InstalledDependencies,
+): readonly string[] {
+  return [
+    `-DCMAKE_INSTALL_PREFIX=${BLENDER_INSTALL_PREFIX}`,
+    `-DCMAKE_CROSSCOMPILING_EMULATOR=${emulator.join(";")}`,
+    "-DWAFFLE_SOCKETS=ON",
+    // Build scripts run on the host Python; the guest's is the one Blender embeds.
+    `-DPYTHON_EXECUTABLE=${python}`,
+  ].concat(dependencies.cmakeOptions, blenderFeatures())
+}
+
+/** Prepare the source and every dependency, then configure one Ninja build tree. */
+export async function configureBlender(
+  env: NodeJS.ProcessEnv = process.env,
+  installed?: InstalledDependencies,
+): Promise<ConfiguredBlender> {
+  const dependencies = installed ?? (await ensureBlenderDependencies(env))
+  const source = await prepareBlenderSource(env)
+  const dirs: CmakeDirs = {
+    source,
+    build: join(workRoot, "build"),
+    overlay: join(workRoot, "toolchain.cmake"),
+  }
+  mkdirSync(dirs.build, { recursive: true })
+  const host = staticLibraryHost(WASI_THREADS_TARGET, repoRoot, env)
+  const toolchain = wasmToolchain(WASI_THREADS_TARGET, env, host, BLENDER_MAX_MEMORY_BYTES)
+  writeToolchainOverlay({
+    path: dirs.overlay,
+    target: WASI_THREADS_TARGET,
+    pathMaps: [
+      [dirs.source, SOURCE_PREFIX],
+      [dirs.build, `${SOURCE_PREFIX}-build`],
+      [defaultStoreRoot(env), STORE_PREFIX],
+    ],
+    dependencyPrefixes: dependencies.prefixes,
+    wasiEmulations: dependencies.wasiEmulations,
+    link: {
+      stackBytes: BLENDER_STACK_BYTES,
+      initialMemoryBytes: BLENDER_INITIAL_MEMORY_BYTES,
+    },
+  })
+  const buildEnv = pkgConfigEnv(host.env, dependencies.pkgConfigDirs.join(":"))
+  const emulator = generatorEmulator(resolveHostTool("node", repoRoot, env))
+  const python = resolveHostTool("python3", repoRoot, env)
+  runTool(
+    host.tools.cmake,
+    baseConfigureArgs(dirs, dependencies.prefixes, toolchain).concat(
+      blenderConfigureArgs(emulator, python, dependencies),
+    ),
+    workRoot,
+    buildEnv,
+  )
+  const ninja = readFileSync(join(dirs.build, "build.ninja"), "utf8")
+  const generators = assertGeneratorsEmulated(ninja, emulator)
+  console.log(`Generators run as Wasm programs: ${generators.join(", ")}`)
+  return { dirs, host, env: buildEnv }
+}
