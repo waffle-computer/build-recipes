@@ -13,8 +13,7 @@
   "scripts": {
     "build": "node scripts/build-tar.ts",
     "build:native": "node scripts/build-tar.ts --native",
-    "notices": "node scripts/notices.ts",
-    "prepare:package": "bun run build && bun run notices",
+    "prepare:package": "bun run build",
     "test:source": "node --test tests/source.test.ts",
     "test:native": "node scripts/test-native.ts",
     "test:wasi": "bun test tests/tar-wasi.test.ts",

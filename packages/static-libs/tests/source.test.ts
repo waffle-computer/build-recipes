@@ -20,10 +20,10 @@ import {
 import { requiredSourceInputsForFamily } from "../../../tools/staged-cache/program-key.ts"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
+import { noticeBytes } from "../../../tools/source-notices.ts"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
-  licenseBytes,
   NATIVE_TARGET,
   readStaticLibraryLock,
   STATIC_LIBRARY,
@@ -97,17 +97,14 @@ describe("static-libs lock", () => {
     const path = "notice.h"
     const sha256 = sha256Hex("")
     const file = Buffer.from("// \xa9\n/*\nNotice \xa9\n*/\nint x;\n", "latin1")
-    const notice = licenseBytes(file, { path, sha256, lines: [2, 4] })
+    const notice = noticeBytes(file, { path, sha256, lines: [2, 4] })
     assert.deepEqual(notice, Buffer.from("/*\nNotice \xa9\n*/\n", "latin1"))
-    assert.deepEqual(licenseBytes(file, { path, sha256 }), file)
-    assert.throws(() => licenseBytes(file, { path, sha256, lines: [2, 6] }), /has no line 6/)
+    assert.deepEqual(noticeBytes(file, { path, sha256 }), file)
+    assert.throws(() => noticeBytes(file, { path, sha256, lines: [2, 6] }), /has no line 6/)
     const unterminated = file.subarray(0, -1)
-    const lastLine = licenseBytes(unterminated, { path, sha256, lines: [5, 5] })
+    const lastLine = noticeBytes(unterminated, { path, sha256, lines: [5, 5] })
     assert.deepEqual(lastLine, Buffer.from("int x;"))
-    assert.throws(
-      () => licenseBytes(unterminated, { path, sha256, lines: [5, 6] }),
-      /has no line 6/,
-    )
+    assert.throws(() => noticeBytes(unterminated, { path, sha256, lines: [5, 6] }), /has no line 6/)
   })
 
   test("the lock rejects a line range that is not two ordered line numbers", () => {

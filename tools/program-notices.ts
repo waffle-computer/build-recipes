@@ -1,10 +1,27 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+  type Dirent,
+} from "node:fs"
+import { basename, dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  formatNoticeSections,
+  parseLineRange,
+  parseSourceNotices,
+  sourceNoticeSections,
+  verifiedNoticeBytes,
+  type NoticeSection,
+  type SourceNotice,
+} from "./source-notices.ts"
+import crateSourceNotices from "./licenses/crate-sources.json" with { type: "json" }
 
 const PINNED_CRATE_LICENSES = [
   "fluent-langneg-0.13.1",
@@ -14,7 +31,9 @@ const PINNED_CRATE_LICENSES = [
   "blake2b_simd-1.0.5",
 ] as const
 
-const LICENSE_FILE_PATTERN = /^(licen[cs]e|copying|notice|unlicense)([._-]|$)/i
+/** Legal texts by name. A source file such as `license.rs` is code, not a notice. */
+const LICENSE_FILE_PATTERN = /^(licen[cs]e|copying|copyright|notice|unlicense)([._-](?!rs$)|$)/i
+const CARGO_MANIFEST = "Cargo.toml"
 
 /** Files carrying license or notice text in a family's logical artifact tree. */
 export const noticeFile = /(?:^|\/)(?:[^/]*NOTICES?[^/]*|licenses\/[^/]+\.txt)$/i
@@ -59,12 +78,25 @@ function pinnedLicense(pkg: Record<string, unknown>, directory: string): string 
   return fileURLToPath(path)
 }
 
+/** Whether a directory inside a crate can hold that crate's own files. */
+function belongsToCrate(directory: string, entry: Dirent): boolean {
+  if (!entry.isDirectory() || entry.name.startsWith(".")) return false
+  return !existsSync(resolve(directory, entry.name, CARGO_MANIFEST))
+}
+
+function licenseFilesUnder(directory: string, nested: boolean): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+    const path = resolve(directory, entry.name)
+    if (nested && belongsToCrate(directory, entry)) return licenseFilesUnder(path, nested)
+    return LICENSE_FILE_PATTERN.test(entry.name) && !entry.isDirectory() ? [path] : []
+  })
+}
+
 export function cargoLicenseFiles(pkg: Record<string, unknown>): string[] {
   const directory = dirname(text(pkg.manifest_path))
-  const names = readdirSync(directory)
-    .filter((entry) => LICENSE_FILE_PATTERN.test(entry))
-    .toSorted()
-  const files = names.map((entry) => resolve(directory, entry))
+  // A downloaded crate can bundle third-party code with a license of its own in a subdirectory.
+  // A local package's directory also holds build output, so only its root counts.
+  const files = licenseFilesUnder(directory, pkg.source !== null).toSorted()
   if (typeof pkg.license_file === "string") files.push(resolve(directory, pkg.license_file))
   if (files.length > 0) return Array.from(new Set(files))
   const pinned = pinnedLicense(pkg, directory)
@@ -121,28 +153,34 @@ export function selectedCargoPackages(
   return selected
 }
 
-export function cargoNoticeSectionHeading(
-  pkgName: string,
-  pkgVersion: string,
-  fileName: string,
-): string {
-  return `${pkgName} ${pkgVersion} / ${fileName}`
+/** Notices that a crate carries only in its source files, not in a license file. */
+function crateSourceNoticePins(name: string): SourceNotice[] {
+  const pins: Record<string, unknown> = crateSourceNotices
+  return Object.hasOwn(pins, name) ? parseSourceNotices(pins[name], name) : []
 }
 
-function formatPackageNoticeSection(pkg: Record<string, unknown>): string {
-  const files = cargoLicenseFiles(pkg)
-  return files
-    .map(
-      (path) =>
-        `## ${cargoNoticeSectionHeading(text(pkg.name), text(pkg.version), path.split("/").at(-1) ?? path)}\n\n${readFileSync(path, "utf8")}\n`,
-    )
-    .join("\n")
+function licenseFileLabel(directory: string, path: string): string {
+  const inside = relative(directory, path)
+  return inside.startsWith("..") ? basename(path) : inside
+}
+
+/** Every notice a program linking this crate must carry. */
+export function cargoNoticeSections(pkg: Record<string, unknown>): NoticeSection[] {
+  const name = text(pkg.name)
+  const label = `${name} ${text(pkg.version)}`
+  const directory = dirname(text(pkg.manifest_path))
+  return cargoLicenseFiles(pkg)
+    .map((path) => ({
+      heading: `${label} / ${licenseFileLabel(directory, path)}`,
+      body: readFileSync(path, "utf8"),
+    }))
+    .concat(sourceNoticeSections(label, directory, crateSourceNoticePins(name)))
 }
 
 function formatNotices(packages: ReadonlyMap<string, Record<string, unknown>>): string {
   return Array.from(packages.keys())
     .toSorted()
-    .map((id) => formatPackageNoticeSection(packages.get(id)!))
+    .map((id) => formatNoticeSections(cargoNoticeSections(packages.get(id)!)))
     .join("\n")
 }
 
@@ -174,47 +212,115 @@ export function readCargoMetadata(
   )
 }
 
-const wasiLibcLicenses = new URL("./licenses/wasi-libc/", import.meta.url)
+/**
+ * Libraries compiled into programs outside their Cargo or recipe dependency graphs. Their notices
+ * are tracked under tools/licenses/<name>, listed with their digests in <name>.json.
+ */
+const LINKED_LIBRARY = {
+  WASI_LIBC: "wasi-libc",
+  RUST_STD: "rust-std",
+} as const
+type LinkedLibrary = (typeof LINKED_LIBRARY)[keyof typeof LINKED_LIBRARY]
 
-export function wasiLibcLicenseTexts(): { readonly sourcePath: string; readonly text: string }[] {
-  const metadata = record(
-    JSON.parse(readFileSync(new URL("wasi-libc.json", wasiLibcLicenses), "utf8")),
-  )
-  return Object.entries(record(metadata.files)).map(([entryName, value]) => {
+export interface LinkedLibraryNotice extends SourceNotice {
+  readonly text: string
+}
+
+function readLinkedLibraryPin(library: LinkedLibrary): Record<string, unknown> {
+  const path = new URL(`./licenses/${library}/${library}.json`, import.meta.url)
+  return record(JSON.parse(readFileSync(path, "utf8")))
+}
+
+function linkedLibraryNotices(library: LinkedLibrary): LinkedLibraryNotice[] {
+  return Object.entries(record(readLinkedLibraryPin(library).files)).map(([entryName, value]) => {
     const entry = record(value)
-    const bytes = readFileSync(new URL(entryName, wasiLibcLicenses))
+    const bytes = readFileSync(new URL(`./licenses/${library}/${entryName}`, import.meta.url))
+    const sha256 = text(entry.sha256)
     assert.equal(
       createHash("sha256").update(bytes).digest("hex"),
-      text(entry.sha256),
-      `wasi-libc license bytes: ${entryName}`,
+      sha256,
+      `${library} license bytes: ${entryName}`,
     )
-    return { sourcePath: text(entry.sourcePath), text: bytes.toString("utf8") }
+    const notice = { path: text(entry.sourcePath), sha256, text: bytes.toString("utf8") }
+    if (entry.lines === undefined) return notice
+    return { ...notice, lines: parseLineRange(entry.lines, `${library} ${entryName} lines`) }
   })
 }
 
-export function wasiLibcNoticePaths(
+function formatLinkedLibraryNotices(library: LinkedLibrary): string {
+  return formatNoticeSections(
+    linkedLibraryNotices(library).map(({ path, text: body }) => ({
+      heading: `${library} / ${path}`,
+      body,
+    })),
+  )
+}
+
+function linkedLibraryNoticePaths(
+  library: LinkedLibrary,
   notices: readonly { readonly path: string; readonly text: string }[],
   context: string,
 ): string[] {
   const ordered = notices.toSorted((a, b) => a.path.localeCompare(b.path))
   const paths = new Set<string>()
   const missing: string[] = []
-  for (const { sourcePath, text: requiredText } of wasiLibcLicenseTexts()) {
+  for (const { path, text: requiredText } of linkedLibraryNotices(library)) {
     const notice = ordered.find((candidate) => candidate.text.includes(requiredText))
     if (!notice) {
-      missing.push(sourcePath)
+      missing.push(path)
       continue
     }
     paths.add(notice.path)
   }
-  assert.equal(missing.length, 0, `${context} lacks the wasi-libc notice for: ${missing.join(" ")}`)
+  assert.equal(
+    missing.length,
+    0,
+    `${context} lacks the ${library} notice for: ${missing.join(" ")}`,
+  )
   return Array.from(paths).toSorted((a, b) => a.localeCompare(b))
 }
 
+export function wasiLibcLicenseTexts(): readonly LinkedLibraryNotice[] {
+  return linkedLibraryNotices(LINKED_LIBRARY.WASI_LIBC)
+}
+
+export function wasiLibcNoticePaths(
+  notices: readonly { readonly path: string; readonly text: string }[],
+  context: string,
+): string[] {
+  return linkedLibraryNoticePaths(LINKED_LIBRARY.WASI_LIBC, notices, context)
+}
+
 export function wasiLibcNotices(): string {
-  return wasiLibcLicenseTexts()
-    .map(({ sourcePath, text: content }) => `## wasi-libc / ${sourcePath}\n\n${content}\n`)
-    .join("\n")
+  return formatLinkedLibraryNotices(LINKED_LIBRARY.WASI_LIBC)
+}
+
+/** Check every tracked wasi-libc notice against the source the linked sysroot was built from. */
+export function verifyWasiLibcNotices(readSource: (path: string) => Buffer): void {
+  for (const notice of wasiLibcLicenseTexts()) {
+    verifiedNoticeBytes(readSource(notice.path), notice, LINKED_LIBRARY.WASI_LIBC)
+  }
+}
+
+/** The Rust release whose standard-library notices are tracked. */
+export function rustStdVersion(): string {
+  return text(readLinkedLibraryPin(LINKED_LIBRARY.RUST_STD).version)
+}
+
+export function rustStdLicenseTexts(): readonly LinkedLibraryNotice[] {
+  return linkedLibraryNotices(LINKED_LIBRARY.RUST_STD)
+}
+
+export function rustStdNoticePaths(
+  notices: readonly { readonly path: string; readonly text: string }[],
+  context: string,
+): string[] {
+  return linkedLibraryNoticePaths(LINKED_LIBRARY.RUST_STD, notices, context)
+}
+
+/** Notices of the precompiled Rust standard library, which no Cargo dependency graph lists. */
+export function rustStdNotices(): string {
+  return formatLinkedLibraryNotices(LINKED_LIBRARY.RUST_STD)
 }
 
 function mergeTargetCargoPackages(
@@ -278,6 +384,7 @@ export function generateRustNotices(options: {
     output,
     [
       (options.prefix ?? "# Third-party notices\n\n") + formatNotices(selected),
+      rustStdNotices(),
       wasiLibcNotices(),
     ].join("\n"),
   )

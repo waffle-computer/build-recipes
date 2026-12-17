@@ -2,9 +2,13 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { pathToFileURL } from "node:url"
 import { wasiLibcNotices } from "../../../tools/program-notices.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
+import {
+  formatNoticeSections,
+  parseSourceNotices,
+  sourceNoticeSections,
+} from "../../../tools/source-notices.ts"
 import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
@@ -19,15 +23,18 @@ function readVerifiedLicense(relativePath: string, expectedSha256: string): stri
   return bytes.toString("utf8")
 }
 
-export function generateNotices(): string {
+export function generateNotices(libarchiveSourceRoot: string): string {
   const libarchiveLicense = readVerifiedLicense(
     lock.upstream.libarchive.licensePath,
     lock.upstream.libarchive.licenseSha256,
   )
-  const libarchiveSections = lock.upstream.libarchive.sourceNotices.map((notice) => {
-    const text = readVerifiedLicense(notice.licensePath, notice.sha256)
-    return `## libarchive / ${notice.sourcePath}\n\n${text}\n`
-  })
+  const fileNotices = parseSourceNotices(
+    lock.upstream.libarchive.sourceNotices,
+    "libarchive sourceNotices",
+  )
+  const libarchiveSections = formatNoticeSections(
+    sourceNoticeSections("libarchive", libarchiveSourceRoot, fileNotices),
+  )
 
   const branches = Object.entries(lock.upstream.libarchive.selectedLicenseBranches)
     .map(([file, choice]) => `- ${file}: ${choice}`)
@@ -41,7 +48,7 @@ export function generateNotices(): string {
       `SPDX: ${lock.upstream.libarchive.spdx}\n` +
       `Selected license branches:\n${branches}\n\n` +
       `${libarchiveLicense}\n`,
-  ].concat(staticLibraryNotices(repoRoot, FAMILY.TAR), libarchiveSections, [wasiLibcNotices()])
+  ].concat(staticLibraryNotices(repoRoot, FAMILY.TAR), [libarchiveSections, wasiLibcNotices()])
 
   const notices = sections.join("\n")
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })
@@ -55,9 +62,4 @@ export function writeSourceMarker(): void {
     resolve(packageRoot, "sources.lock.json"),
     resolve(packageRoot, "dist/tar.source.json"),
   )
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  generateNotices()
-  writeSourceMarker()
 }

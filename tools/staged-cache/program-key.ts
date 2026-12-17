@@ -198,9 +198,10 @@ const sharedBaseInputs: readonly string[] = [
   "tools/runtime-bootstrap.ts",
   "tools/script-templates.ts",
   "tools/sdk-lock.ts",
+  "tools/source-notices.ts",
   "tools/staged-cache",
   "tools/wafflify-cli.ts",
-  "tools/licenses/wasi-libc",
+  "tools/licenses",
 ]
 
 const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(

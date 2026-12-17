@@ -26,6 +26,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
+import { verifyWasiLibcNotices } from "./program-notices.ts"
 import { requiredTargetsForFamily, type CanonicalFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,
@@ -636,6 +637,19 @@ function defaultVerifyLibcPin(
       expected.sha256,
       `Sysroot archive for ${target} disagrees with archived SDK pin ${expected.asset}`,
     )
+  }
+  verifyNoticesInLibcSource(libcSourceBytes)
+}
+
+function verifyNoticesInLibcSource(libcSourceBytes: Uint8Array): void {
+  const root = mkdtempSync(join(tmpdir(), "waffle-libc-notices-"))
+  try {
+    execFileSync("tar", ["-xzf", "-", "--strip-components=1", "-C", root], {
+      input: libcSourceBytes,
+    })
+    verifyWasiLibcNotices((path) => readFileSync(join(root, path)))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 }
 

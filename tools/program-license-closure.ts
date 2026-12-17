@@ -4,11 +4,12 @@ import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { basename, resolve, sep } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
-  cargoLicenseFiles,
-  cargoNoticeSectionHeading,
+  cargoNoticeSections,
   noticeFile,
   readCargoMetadata,
   selectedCargoPackages,
+  rustStdNoticePaths,
+  rustStdVersion,
   wasiLibcNoticePaths,
   wasmFile,
 } from "./program-notices.ts"
@@ -32,8 +33,18 @@ import {
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import type { EmbeddedLicenseMarker } from "./script-templates.ts"
+import type { NoticeSection } from "./source-notices.ts"
 
-const WASI_LIBC_SPDX = "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT"
+/**
+ * Its own code is offered under three licenses. musl, cloudlibc, dlmalloc and musl-fts, and the
+ * FreeBSD, TRE and Sun code inside musl, each keep their own.
+ */
+const WASI_LIBC_SPDX =
+  "(Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT) AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND CC0-1.0"
+/** The Rust project's code, its Unicode tables, and the libm and compiler-rt ports it compiles in. */
+const RUST_STD_SPDX =
+  "(MIT OR Apache-2.0) AND MIT AND BSD-2-Clause AND SunPro AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception"
+const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
 
@@ -44,6 +55,7 @@ export const SPDX_COMPONENT_ROLE = {
   UPSTREAM: "upstream",
   CARGO_DEPENDENCY: "cargo-dependency",
   WASI_LIBC: "wasi-libc",
+  RUST_STD: "rust-std",
 } as const
 
 export type SpdxComponentRole = (typeof SPDX_COMPONENT_ROLE)[keyof typeof SPDX_COMPONENT_ROLE]
@@ -251,41 +263,82 @@ function assertFamilyProgramArtifactsPresent(
   )
 }
 
-function collectWasiLibcComponent(
+interface LinkedLibraryDeclaration {
+  readonly name: string
+  readonly version: string
+  readonly role: SpdxComponentRole
+  readonly source: string
+  readonly declaredSpdx: string
+  readonly noticePaths: (
+    notices: readonly { readonly path: string; readonly text: string }[],
+    context: string,
+  ) => readonly string[]
+}
+
+function wasiLibcDeclaration(): LinkedLibraryDeclaration {
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
+  return {
+    name: "wasi-libc",
+    version: `${pin.tag}+${pin.commit.slice(0, 12)}`,
+    role: SPDX_COMPONENT_ROLE.WASI_LIBC,
+    source: pin.sourceUrl,
+    declaredSpdx: WASI_LIBC_SPDX,
+    noticePaths: wasiLibcNoticePaths,
+  }
+}
+
+function rustStdDeclaration(): LinkedLibraryDeclaration {
+  return {
+    name: "Rust standard library",
+    version: rustStdVersion(),
+    role: SPDX_COMPONENT_ROLE.RUST_STD,
+    source: RUST_STD_SOURCE,
+    declaredSpdx: RUST_STD_SPDX,
+    noticePaths: rustStdNoticePaths,
+  }
+}
+
+/** The libraries a family links that neither its upstream locks nor its Cargo graphs name. */
+function linkedLibraryDeclarations(
+  options: CollectSpdxClosureOptions,
+): readonly LinkedLibraryDeclaration[] {
+  if (!options.artifacts.some((artifact) => wasmFile.test(artifact.path))) return []
+  if ((options.cargoGraphs ?? []).length === 0) return [wasiLibcDeclaration()]
+  return [rustStdDeclaration(), wasiLibcDeclaration()]
+}
+
+function collectLinkedLibraryComponent(
+  library: LinkedLibraryDeclaration,
   family: CanonicalFamily,
   admittedNotices: readonly VerifiedNoticeArtifact[],
-  shipsWasm: boolean,
   policy: LicensePolicy,
   licenseRegistry: Map<string, LicenseTextRecord>,
-): SpdxComponentRecord | undefined {
-  if (!shipsWasm) return undefined
-  const matchedPaths = wasiLibcNoticePaths(
+): SpdxComponentRecord {
+  const matchedPaths = library.noticePaths(
     admittedNotices.map(({ path, text }) => ({ path, text })),
     `Family ${family}`,
   )
-  const evaluation = evaluateSpdxExpression(WASI_LIBC_SPDX, policy, `${family} wasi-libc`)
-  const textRefs: { readonly path: string; readonly sha256: string }[] = []
-  for (const matchedPath of matchedPaths) {
+  const evaluation = evaluateSpdxExpression(
+    library.declaredSpdx,
+    policy,
+    `${family} ${library.name}`,
+  )
+  const licenseTexts = matchedPaths.map((matchedPath) => {
     const found = admittedNotices.find((entry) => entry.path === matchedPath)
     assert.ok(found, `Missing admitted notice artifact ${matchedPath}`)
-    licenseRegistry.set(found.path, {
-      path: found.path,
-      bytes: found.bytes,
-      sha256: found.sha256,
-    })
-    textRefs.push({ path: found.path, sha256: found.sha256 })
-  }
-  const libcPin = readWasiLibcPin(runtimeBuildInputs().root)
+    licenseRegistry.set(found.path, { path: found.path, bytes: found.bytes, sha256: found.sha256 })
+    return { path: found.path, sha256: found.sha256 }
+  })
   return {
-    name: "wasi-libc",
-    version: `${libcPin.tag}+${libcPin.commit.slice(0, 12)}`,
-    role: SPDX_COMPONENT_ROLE.WASI_LIBC,
-    source: libcPin.sourceUrl,
-    declaredSpdx: WASI_LIBC_SPDX,
+    name: library.name,
+    version: library.version,
+    role: library.role,
+    source: library.source,
+    declaredSpdx: library.declaredSpdx,
     selectedBranches: evaluation.selectedBranches,
     effectiveSpdx: evaluation.effectiveSpdx,
     category: evaluation.category,
-    licenseTexts: textRefs,
+    licenseTexts,
   }
 }
 
@@ -302,7 +355,7 @@ function noticeMatchesAllCargoFiles(
 function matchCargoAdmittedNotices(
   pkgName: string,
   pkgVersion: string,
-  diskLicenseFiles: readonly string[],
+  noticeSections: readonly NoticeSection[],
   admittedNotices: readonly VerifiedNoticeArtifact[],
   family: CanonicalFamily,
   licenseRegistry: Map<string, LicenseTextRecord>,
@@ -312,12 +365,12 @@ function matchCargoAdmittedNotices(
     `${family}: Cargo dependency ${pkgName}@${pkgVersion} requires an admitted notice artifact`,
   )
   assert.ok(
-    diskLicenseFiles.length > 0,
+    noticeSections.length > 0,
     `${family}: Cargo dependency ${pkgName}@${pkgVersion} has no license files`,
   )
-  const requiredSections = diskLicenseFiles.toSorted().map((diskFile) => ({
-    heading: cargoNoticeSectionHeading(pkgName, pkgVersion, basename(diskFile)),
-    expectedBody: readFileSync(diskFile, "utf8").replace(/\r\n/g, "\n").trim(),
+  const requiredSections = noticeSections.map(({ heading, body }) => ({
+    heading,
+    expectedBody: body.replace(/\r\n/g, "\n").trim(),
   }))
   const matched = admittedNotices.filter((notice) =>
     noticeMatchesAllCargoFiles(notice, requiredSections),
@@ -360,7 +413,7 @@ function buildCargoSpdxComponent(
   const refs = matchCargoAdmittedNotices(
     pkgName,
     pkgVersion,
-    cargoLicenseFiles(pkg),
+    cargoNoticeSections(pkg),
     admittedNotices,
     family,
     licenseRegistry,
@@ -555,7 +608,6 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
 
   assertFamilyProgramArtifactsPresent(options.family, options.artifacts)
   const admittedNotices = loadAdmittedNotices(options)
-  const shipsWasm = options.artifacts.some((artifact) => wasmFile.test(artifact.path))
 
   const cargoComponents = collectCargoComponents(
     options.cargoGraphs ?? [],
@@ -566,14 +618,17 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
   )
   components.push(...cargoComponents)
 
-  const wasiLibc = collectWasiLibcComponent(
-    options.family,
-    admittedNotices,
-    shipsWasm,
-    policy,
-    licenseRegistry,
-  )
-  if (wasiLibc) components.push(wasiLibc)
+  for (const library of linkedLibraryDeclarations(options)) {
+    components.push(
+      collectLinkedLibraryComponent(
+        library,
+        options.family,
+        admittedNotices,
+        policy,
+        licenseRegistry,
+      ),
+    )
+  }
 
   assertUniqueSpdxComponents(components, `Family ${options.family}`)
   assertGpl2OnlyCompatible(components, `Family ${options.family}`)

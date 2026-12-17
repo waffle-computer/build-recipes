@@ -15,8 +15,11 @@ import {
 import { dirname, resolve } from "node:path"
 import { wasiLibcNotices } from "../../../tools/program-notices.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/payloads/python-descriptor.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
+import { parseSourceNotices, verifiedNoticeBytes } from "../../../tools/source-notices.ts"
 import { CPYTHON, PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
+import sourceNotices from "../third-party/cpython/source-notices.json" with { type: "json" }
 
 export const pythonSource = Object.freeze({
   version: "3.15.2",
@@ -211,6 +214,8 @@ def include(name,data):
     sections.append("## "+name+"\n\n"+data.decode("utf-8",errors="replace")+"\n")
 for name in ["LICENSE","Doc/license.rst","Modules/expat/COPYING"]:
     include(name,(source/name).read_bytes())
+for notice in json.load(sys.stdin):
+    include(notice["path"],notice["text"].encode())
 def wheel_notices(path,relative):
     with zipfile.ZipFile(path) as wheel:
         for name in sorted(wheel.namelist()):
@@ -232,8 +237,23 @@ output.mkdir(parents=True,exist_ok=True)
 (output/"python-licenses.json").write_text(json.dumps({"source":"5e58eaad7c58df58dfa8ea549c87996e01dd1077","scope":"Full initial Lib, embedded notices and every bundled wheel, including test wheels. Embedded notices also remain in the unmodified payload.","files":records},indent=2)+"\n")
 `
 
+/** Notices of third-party C code in the interpreter that Doc/license.rst does not repeat. */
+function compiledSourceNotices(source: string): { readonly path: string; readonly text: string }[] {
+  return parseSourceNotices(sourceNotices, "python source notices").map((notice) => {
+    const bytes = verifiedNoticeBytes(
+      readFileSync(resolve(source, notice.path)),
+      notice,
+      FAMILY.PYTHON,
+    )
+    return { path: notice.path, text: bytes.toString("utf8") }
+  })
+}
+
 export function pythonNotices(source: string, output: string): void {
-  execFileSync("python3", ["-c", NOTICES_SCRIPT, source, output], { stdio: "inherit" })
+  execFileSync("python3", ["-c", NOTICES_SCRIPT, source, output], {
+    input: JSON.stringify(compiledSourceNotices(source)),
+    stdio: ["pipe", "inherit", "inherit"],
+  })
 }
 
 /**

@@ -20,7 +20,6 @@ import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { sha256, workspaceRoot } from "../scripts/build-tar.ts"
 import { readStaticLibraryArchive } from "../../static-libs/scripts/sources.ts"
 import { readStaticLibraryLock, STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
-import lock from "../sources.lock.json" with { type: "json" }
 
 const tarPackageRoot = resolve(import.meta.dirname, "..")
 const tar = loadStagedProgramPackage({
@@ -638,10 +637,13 @@ async function withPackedTar<T>(run: (pkg: typeof tar) => Promise<T>): Promise<T
     requireWasiLibcNotice: true,
   })
   const notices = readFileSync(resolve(tarPackageRoot, "dist/THIRD_PARTY_NOTICES.txt"), "utf8")
-  for (const notice of lock.upstream.libarchive.sourceNotices) {
-    const license = readFileSync(resolve(tarPackageRoot, notice.licensePath), "utf8")
-    assert.match(license, /The Regents of the University of California/)
-    assert.ok(notices.includes(license), notice.sourcePath)
+  for (const holder of [
+    "Michihiro NAKAJIMA",
+    "The NetBSD Foundation",
+    "The Regents of the University of California",
+    "Yann Collet",
+  ]) {
+    assert.ok(notices.includes(holder), holder)
   }
   return run(tar)
 }

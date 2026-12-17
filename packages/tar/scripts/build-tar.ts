@@ -132,14 +132,6 @@ function verifyExtractedLicenses(): void {
     lock.upstream.libarchive.licenseSha256,
     "tracked LICENSE.libarchive checksum",
   )
-  for (const notice of lock.upstream.libarchive.sourceNotices) {
-    const source = readFileSync(resolve(libarchiveSourceRoot, notice.sourcePath), "utf8")
-    const codeStart = source.indexOf("#include")
-    assert.ok(codeStart > 0, `Missing libarchive notice prelude: ${notice.sourcePath}`)
-    const staged = readFileSync(resolve(packageRoot, notice.licensePath))
-    assert.equal(staged.toString("utf8"), source.slice(0, codeStart).trimEnd() + "\n")
-    assert.equal(sha256(staged), notice.sha256, notice.licensePath)
-  }
 }
 
 export async function prepareSource(): Promise<void> {
@@ -429,7 +421,7 @@ export async function stageTar(built: Awaited<ReturnType<typeof buildWasi>>) {
     compiler: run(built.linker, ["--version"], packageRoot).toString("utf8").split("\n")[0],
   }
   writeFileSync(resolve(directory, "tar.sizes.json"), JSON.stringify(receipt, null, 2) + "\n")
-  generateNotices()
+  generateNotices(libarchiveSourceRoot)
   writeSourceMarker()
   return receipt
 }

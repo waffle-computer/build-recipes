@@ -472,7 +472,7 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
       .split("\n")[0],
   }
   writeFileSync(resolve(distDir, "git.sizes.json"), JSON.stringify(receipt, null, 2) + "\n")
-  emitGitWasiNotices()
+  emitGitWasiNotices(gitUpstreamDir)
   emitSourceLockCopy()
   return receipt
 }
