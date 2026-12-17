@@ -9,6 +9,7 @@ import {
   COMMON_POSIX_SHELL_CASES,
   createShellTestRuntime,
   EXIT_KIND,
+  FIXTURE_BUILD_TIMEOUT_MS,
   makeShellFixturePackage,
   runNativeShellCase,
   runWaffleShellCase,
@@ -31,8 +32,6 @@ const dashPackage = loadStagedProgramPackage({
 })
 
 const TEST_TIMEOUT_MS = 60_000
-/** Compiles the guest and native fixtures; a hang cap past Bun's default 5 s hook limit. */
-const FIXTURE_BUILD_TIMEOUT_MS = 120_000
 const PTY_TEST_TIMEOUT_MS = 60_000
 
 let fixtures: BuiltShellFixtures
