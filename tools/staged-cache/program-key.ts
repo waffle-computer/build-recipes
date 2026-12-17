@@ -362,6 +362,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     needsPythonDriver: true,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/python-driver",
       ".github/actions/ubuntu-main-archive",
       "packages/python",
     ]),
