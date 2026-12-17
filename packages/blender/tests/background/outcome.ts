@@ -2,17 +2,21 @@ import assert from "node:assert/strict"
 import type { RunResult } from "./protocol.ts"
 
 /** Python's unittest: `FAIL: test_x (module.Case.test_x) (subtest='a')`. */
-const UNITTEST_FAILURE = /^(?:FAIL|ERROR): (\S+) \([^)]*\)(?: (.+))?$/gm
+const UNITTEST_FAILURE = /^(?:FAIL|ERROR): (\w+) \([\w.]+\)(?: (.+))?$/gm
 /** Blender's mesh comparison tests: `FAILED Name test with the following:`. */
 const MESH_TEST_FAILURE = /^FAILED (\S+) test with/gm
+const TRACEBACK = "Traceback (most recent call last):"
 const OUTPUT_TAIL_LINES = 60
 
 /** A test that fails for a known reason. Anything else it does, passing included, is an error. */
 export interface ExpectedFailure {
   readonly reason: string
-  /** The exact cases that fail, for a script that reports each case. */
-  readonly cases?: readonly string[]
-  /** Text the script stops with, for one that cannot run its cases. */
+  /**
+   * The exact cases that fail, for a script that reports each case. A pattern stands for many
+   * cases that fail alike; `error` then pins how many.
+   */
+  readonly cases?: readonly string[] | RegExp
+  /** Text in what the script ends with: its last traceback and anything after it. */
   readonly error?: string
 }
 
@@ -25,24 +29,42 @@ export function failedCases(output: string): readonly string[] {
   return Array.from(new Set(unittest.concat(mesh))).toSorted()
 }
 
+function ending(output: string): string {
+  return output.slice(Math.max(0, output.lastIndexOf(TRACEBACK)))
+}
+
+function checkCases(failed: readonly string[], expected: ExpectedFailure, tail: string): void {
+  const { cases = [] } = expected
+  if (cases instanceof RegExp) {
+    assert.deepEqual(
+      failed.filter((name) => !cases.test(name)),
+      [],
+      `Failed cases${tail}`,
+    )
+    assert.ok(expected.error, "A case pattern needs an error that pins the number of cases")
+    return
+  }
+  assert.deepEqual(failed, cases.toSorted(), `Failed cases${tail}`)
+}
+
 function outputTail(output: string): string {
   return output.trimEnd().split("\n").slice(-OUTPUT_TAIL_LINES).join("\n")
 }
 
 /** Compare one run with what is known about its test. */
 export function checkOutcome(
-  { code, ending }: Pick<RunResult, "code" | "ending">,
+  run: Pick<RunResult, "code" | "ending">,
   output: string,
   expected?: ExpectedFailure,
 ): void {
   const tail = `\n${outputTail(output)}`
-  assert.notEqual(code, null, `Blender did not exit by itself: ${ending}${tail}`)
+  assert.notEqual(run.code, null, `Blender did not exit by itself: ${run.ending}${tail}`)
   if (expected === undefined) {
     assert.deepEqual(failedCases(output), [], `Failed cases${tail}`)
-    assert.equal(code, 0, `Exit code ${code}${tail}`)
+    assert.equal(run.code, 0, `Exit code ${run.code}${tail}`)
     return
   }
-  assert.notEqual(code, 0, `Passes now, so drop its expected failure: ${expected.reason}`)
-  assert.deepEqual(failedCases(output), (expected.cases ?? []).toSorted(), `Failed cases${tail}`)
-  if (expected.error) assert.ok(output.includes(expected.error), `Another error${tail}`)
+  assert.notEqual(run.code, 0, `Passes now, so drop its expected failure: ${expected.reason}`)
+  checkCases(failedCases(output), expected, tail)
+  if (expected.error) assert.ok(ending(output).includes(expected.error), `Another error${tail}`)
 }

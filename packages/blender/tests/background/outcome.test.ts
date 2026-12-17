@@ -19,6 +19,11 @@ describe("outcome of a background test", () => {
     ])
   })
 
+  test("takes nothing else for a failed case", () => {
+    const report = "ERROR: F-Curve (datapath: 'location') doesn't belong to the channel bag\n"
+    assert.deepEqual(failedCases(report), [])
+  })
+
   test("names failed mesh comparisons", () => {
     assert.deepEqual(failedCases("FAILED CubeMaskFirst test with the following:\n"), [
       "CubeMaskFirst",
@@ -40,6 +45,25 @@ describe("outcome of a background test", () => {
     assert.throws(() => checkOutcome({ code: 0, ending: "exited" }, "", expected), /Passes now/)
     assert.throws(() => checkOutcome(EXITED, "Segmentation fault", expected), /Another error/)
     checkOutcome(EXITED, "ModuleNotFoundError: No module named 'numpy'", expected)
+  })
+
+  test("compares the error with the last traceback only", () => {
+    const traceback = "Traceback (most recent call last):\n"
+    const output = `${traceback}ModuleNotFoundError: a\n${traceback}ModuleNotFoundError: b\n`
+    checkOutcome(EXITED, output, { reason: "known", error: "Error: b" })
+    assert.throws(
+      () => checkOutcome(EXITED, output, { reason: "known", error: "Error: a" }),
+      /Another error/,
+    )
+  })
+
+  test("accepts a pattern of cases together with their number", () => {
+    const expected = { reason: "known", cases: /^test_/, error: "FAILED (failures=2, errors=1)" }
+    checkOutcome(EXITED, UNITTEST_OUTPUT, expected)
+    const others = { reason: "known", cases: /^test_a/, error: expected.error }
+    assert.throws(() => checkOutcome(EXITED, UNITTEST_OUTPUT, others), /Failed cases/)
+    const unpinned = { reason: "known", cases: /^test_/ }
+    assert.throws(() => checkOutcome(EXITED, UNITTEST_OUTPUT, unpinned), /pins the number/)
   })
 
   test("rejects a run that never exited", () => {

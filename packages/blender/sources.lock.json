@@ -179,6 +179,10 @@
     {
       "path": "patches/wasi/0011-face-fill-sorts-equal-normals-the-same-way.patch",
       "sha256": "a8e4285d6dcbd2f03c8f3ac5cbdf9f232c95bace4b466faa86c30327a2aacfc8"
+    },
+    {
+      "path": "patches/build/0005-without-the-fbx-gltf-and-translation-add-ons.patch",
+      "sha256": "a593dab3aba1f8556d46cb01ed6aec839f6a9446b168653829a7672fceda0af7"
     }
   ],
   "wasiLibc": {

@@ -24,6 +24,16 @@ to a directory to keep the objects between builds.
   `packages/webgpu-sdk`.
 - **Features**: `scripts/options.ts` lists every Blender option that differs from its default.
 
+NumPy isn't bundled. The FBX and glTF add-ons need it, so they are left out too, and so is the
+add-on for translators, which needs `ctypes`. The Python packages that Blender's own scripts import
+are pinned in `sources.lock.json`.
+
+## Memory and threads
+
+The program starts with 1 GiB of memory. The heaviest background session measured ran 20 threads at
+once and used 280 MiB, and 250 undo steps over 320 meshes took 401 MiB. A Waffle process can have 32
+threads besides its main one.
+
 ## Tests
 
 The tests run the installed program on the Waffle runtime under Node, without a GPU.
