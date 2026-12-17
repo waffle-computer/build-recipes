@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { UPSTREAM_ARCHIVE_FAMILIES } from "./offline/upstream-archives.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const EXTERNAL_USES_PATTERN = /^\s*(?:-\s*)?uses:\s*([^\s#]+)/gm
@@ -110,6 +111,18 @@ describe("CI workflow security and gate invariants", () => {
     expect(buildFamily).toContain("$RUNNER_TEMP/python-driver")
     expect(buildFamily).toContain("sha256sum --check --status")
     expect(buildFamily).toContain("scripts/download-upstream-archives.ts")
+    const archiveKeyStart = buildFamily.indexOf(
+      "- name: Compute upstream release archive cache key",
+    )
+    expect(archiveKeyStart).toBeGreaterThan(0)
+    const archiveKeyStep = buildFamily.slice(
+      archiveKeyStart,
+      buildFamily.indexOf("- name: Restore digest-checked upstream release archive cache"),
+    )
+    for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
+      expect(archiveKeyStep).toContain(`inputs.family == '${family}'`)
+    }
+    expect(buildFamily).toContain("key: ${{ steps.upstream-archives.outputs.key }}")
     expect(buildFamily).toContain("--prepare-only")
     expect(buildFamily).toContain("--staged-cache-dir")
     expect(buildFamily).toContain("steps.staged-key.outputs.key")
@@ -140,7 +153,9 @@ describe("CI workflow security and gate invariants", () => {
     const staticLibsStart = ci.indexOf("  static-libs:")
     const staticLibs = ci.slice(staticLibsStart, ci.indexOf("  build-family:"))
     expect(staticLibsStart).toBeGreaterThan(0)
-    expect(staticLibs).toContain("download-upstream-archives.ts static-libs")
+    expect(staticLibs).toContain("download-upstream-archives.ts static-libs --cache-key")
+    expect(staticLibs).toContain("key: ${{ steps.upstream-archives.outputs.key }}")
+    expect(staticLibs).toContain("download-upstream-archives.ts static-libs --out-dir")
     expect(staticLibs).toContain("to fail closed")
     expect(staticLibs).toContain(
       "key: static-libs-${{ matrix.group }}-${{ steps.store-key.outputs.key }}",

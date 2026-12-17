@@ -12,25 +12,17 @@ import {
   realpathSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
+import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
+import pin from "./gnu-date-source.json" with { type: "json" }
 
 const here = dirname(fileURLToPath(import.meta.url))
-const pin = {
-  version: "9.12",
-  archive: "https://ftp.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz",
-  archiveSha256: "a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210",
-  announcement: "https://lists.gnu.org/archive/html/coreutils-announce/2026-09/msg00000.html",
-  upstreamRevision: "c0f8514d989184921d9b12a4d103a7b23abc5af8",
-  tag: "v9.12",
-  announcementDate: "2026-09-14",
-  observedPcBinarySha256: "7531de6570c4d067b6c73472407c89bc3e4e96c37bae20f55feab13d99d6771e",
-}
-const sourceInput: unknown = JSON.parse(readFileSync(resolve(here, "gnu-date-source.json"), "utf8"))
-assert.deepEqual(sourceInput, pin, "GNU source lock changed")
+/** GNU coreutils 9.12, the source of every native coreutils oracle. */
+export const gnuCoreutilsArchive = pinnedArchive("GNU coreutils", pin)
 const recipe = "gnu-date-native-oracle-v1"
 const flags = [
   "--disable-nls",
@@ -146,10 +138,7 @@ async function provision() {
   mkdirSync(stage)
   try {
     const archive = resolve(scratch, "coreutils.tar.xz")
-    if (process.env.GNU_DATE_ARCHIVE) copyFileSync(process.env.GNU_DATE_ARCHIVE, archive)
-    else run("curl", ["--fail", "--location", "--max-time", "60", pin.archive, "-o", archive])
-    assert.ok(statSync(archive).size <= 16 * 1024 * 1024, "GNU source archive exceeds size limit")
-    assert.equal(fileHash(archive), pin.archiveSha256, "GNU date source archive checksum changed")
+    writeFileSync(archive, await readOrDownloadPinnedArchive(gnuCoreutilsArchive))
     run("tar", ["-xJf", archive, "-C", scratch])
     const source = resolve(scratch, "coreutils-9.12")
     const build = resolve(scratch, "build")
