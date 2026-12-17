@@ -9,14 +9,19 @@ const SAMPLES = [
 ]
 
 export default (async ({ run, runtime, directory }) => {
+  const sample = async (file: string) => {
+    const bytes = await runtime.filesystem.readFile(`${directory}/${file}`)
+    assert.ok(bytes, `${file} is missing`)
+    return bytes
+  }
   const filter = async (option: string, input: Uint8Array) => {
     const result = await run("bzip2", [option], { stdin: input })
     assert.equal(result.code, 0, `bzip2 ${option}: ${result.stderr}`)
     return result.stdout
   }
   for (const { name, compress, decompress } of SAMPLES) {
-    const plain = await runtime.filesystem.readFile(`${directory}/${name}.ref`)
-    const packed = await runtime.filesystem.readFile(`${directory}/${name}.bz2`)
+    const plain = await sample(`${name}.ref`)
+    const packed = await sample(`${name}.bz2`)
     assert.deepEqual(
       await filter(compress, plain),
       packed,
