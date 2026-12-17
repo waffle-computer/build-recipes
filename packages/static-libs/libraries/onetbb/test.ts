@@ -6,18 +6,23 @@ import { ONETBB_TESTS, type OneTbbTest } from "./recipe.ts"
 type CaseExclusions = Readonly<Partial<Record<OneTbbTest, readonly string[]>>>
 
 /**
- * Cases that keep more threads alive at once than the runtime gives a process (32). Thread creation
- * fails with EAGAIN, and the case throws, aborts or (for resumable tasks) traps.
+ * Cases that hold more threads than the runtime gives a process (32). A thread holds its slot until
+ * it is joined, so threads that have finished but are not yet joined count too. The counts are the
+ * peak of created-but-unjoined threads under wasmtime with the same test program. Thread creation
+ * fails with EAGAIN, and the case throws, aborts or (for resumable tasks) traps; some pass when
+ * early threads finish quickly enough.
  */
 const THREAD_LIMIT_CASES = {
-  // NativeParallelFor(10000, grain 100): 100 threads at once.
-  conformance_mutex: ["Shared mutexes (reader/writer) test"],
+  // TestReaderWriterLock: NativeParallelFor(10000, grain 100), 103 and 100 threads.
+  conformance_mutex: ["ISO interface test", "Shared mutexes (reader/writer) test"],
   // 256 threads each.
   test_collaborative_call_once: [
     "only calls once - stress test",
     "handles exceptions - stress test",
   ],
-  // NativeParallelFor(300): 300 threads at once.
+  // TimeFindPrimes(128): 128 threads.
+  test_concurrent_vector: ["testing find primes"],
+  // NativeParallelFor(300): 300 threads.
   test_overwrite_node: ["Limited parallelism"],
   test_write_once_node: ["Parallel read-write tests"],
   // Resumable tasks use the thread-based fallback on WASI: every suspended task parks a thread.
@@ -28,7 +33,7 @@ const THREAD_LIMIT_CASES = {
   test_task_arena: [
     // global_control(max_allowed_parallelism, 256) and an arena that waits for 255 workers.
     "Default workers limit",
-    // Up to 5 bunches of 4-7 detached threads at once on 4 CPUs (about 35), plus arena workers.
+    // Bunches of 4-7 detached threads plus arena workers: 38.
     "Multiple waits",
   ],
 } as const satisfies CaseExclusions
@@ -78,16 +83,11 @@ const EXCLUSIONS: readonly CaseExclusions[] = [
 ]
 
 /**
- * Programs whose test cases each run in their own process. The runtime keeps a joined thread's slot
- * until the thread retires. In these programs the threads of earlier cases still hold their slots
- * when later cases start theirs, so a later case fails with EAGAIN (conformance_mutex aborts) or
- * hangs (test_eh_algorithms) in one process but passes alone.
+ * Programs whose test cases each run in their own process. Run as one process, test_eh_algorithms
+ * hangs (twice in two runs, 400 s cap), while each of its cases passes alone.
  * Every other program runs once, which keeps the number of runtime processes (and Bun Workers) low.
  */
-const PER_CASE_PROGRAMS: ReadonlySet<OneTbbTest> = new Set([
-  "conformance_mutex",
-  "test_eh_algorithms",
-])
+const PER_CASE_PROGRAMS: ReadonlySet<OneTbbTest> = new Set(["test_eh_algorithms"])
 
 /** doctest splits filters on commas; a literal comma in a test-case name is escaped. */
 function doctestFilter(name: string): string {
