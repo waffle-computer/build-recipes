@@ -1,0 +1,23 @@
+--- a/tests/cpu/CMakeLists.txt
++++ b/tests/cpu/CMakeLists.txt
+@@ -2,7 +2,8 @@
+ # Copyright Contributors to the OpenColorIO Project.
+ 
+ # Define used for tests in tests/cpu/Context_tests.cpp
+-add_definitions("-DOCIO_SOURCE_DIR=${PROJECT_SOURCE_DIR}")
++set(OCIO_TEST_SOURCE_DIR "${PROJECT_SOURCE_DIR}" CACHE PATH "Source tree the Context tests read, as seen by the test programs")
++add_definitions("-DOCIO_SOURCE_DIR=${OCIO_TEST_SOURCE_DIR}")
+ 
+ 
+ macro(add_ocio_test_variant NAME BINARY)
+--- a/tests/data/CMakeLists.txt
++++ b/tests/data/CMakeLists.txt
+@@ -9,4 +9,7 @@
+ file(MAKE_DIRECTORY ${UNITTEST_DEST_DIR})
+ file(COPY ${CMAKE_CURRENT_SOURCE_DIR}/files/ DESTINATION ${UNITTEST_DEST_DIR})
+ add_library(unittest_data INTERFACE IMPORTED GLOBAL)
+-set_property(TARGET unittest_data PROPERTY INTERFACE_COMPILE_DEFINITIONS "OCIO_UNIT_TEST_FILES_DIR=${UNITTEST_DEST_DIR}")
++# Cross-compiled tests run where the build tree is not mounted; let the build name the directory
++# the data files are installed in there.
++set(OCIO_UNIT_TEST_FILES_DIR "${UNITTEST_DEST_DIR}" CACHE PATH "Directory the unit tests read their data files from")
++set_property(TARGET unittest_data PROPERTY INTERFACE_COMPILE_DEFINITIONS "OCIO_UNIT_TEST_FILES_DIR=${OCIO_UNIT_TEST_FILES_DIR}")

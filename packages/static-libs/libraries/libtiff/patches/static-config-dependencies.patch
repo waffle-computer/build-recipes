@@ -1,0 +1,98 @@
+--- a/cmake/TiffConfig.cmake.in
++++ b/cmake/TiffConfig.cmake.in
+@@ -1,5 +1,14 @@
+ if(NOT "@BUILD_SHARED_LIBS@")
+-    # TODO: import dependencies
++    # A static libtiff links its codec libraries through the imported targets that libtiff's own
++    # find modules define, so look them up the same way before loading TiffTargets.cmake.
++    include(CMakeFindDependencyMacro)
++    set(_tiff_saved_module_path "${CMAKE_MODULE_PATH}")
++    list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
++    foreach(_tiff_dependency IN ITEMS @tiff_config_dependencies@)
++        find_dependency(${_tiff_dependency})
++    endforeach()
++    set(CMAKE_MODULE_PATH "${_tiff_saved_module_path}")
++    unset(_tiff_saved_module_path)
+ endif()
+ 
+ function(set_variable_from_rel_or_absolute_path var root rel_or_abs_path)
+--- a/libtiff/CMakeLists.txt
++++ b/libtiff/CMakeLists.txt
+@@ -133,14 +133,17 @@
+ 
+ 
+ set(tiff_libs_private_list "") # cmake list
++set(tiff_config_dependencies "") # find modules TiffConfig.cmake loads for a static libtiff
+ set(tiff_requires_private "") # cmake string
+ 
+ if(ZIP_SUPPORT)
+   target_link_libraries(tiff PRIVATE ZLIB::ZLIB)
++  list(APPEND tiff_config_dependencies ZLIB)
+   string(APPEND tiff_requires_private " zlib")
+ endif()
+ if(ZIP_SUPPORT AND LIBDEFLATE_SUPPORT)
+   target_link_libraries(tiff PRIVATE Deflate::Deflate)
++  list(APPEND tiff_config_dependencies Deflate)
+   if(Deflate_VERSION_STRING VERSION_GREATER_EQUAL "1.9")
+     string(APPEND tiff_requires_private " libdeflate")
+   else()
+@@ -149,6 +152,7 @@
+ endif()
+ if(JPEG_SUPPORT)
+   target_link_libraries(tiff PRIVATE JPEG::JPEG)
++  list(APPEND tiff_config_dependencies JPEG)
+   string(APPEND tiff_requires_private " libjpeg")
+   if(JPEG_DUAL_MODE_8_12 AND NOT HAVE_JPEGTURBO_DUAL_MODE_8_12)
+     target_include_directories(tiff PRIVATE ${JPEG12_INCLUDE_DIR})
+@@ -157,10 +161,12 @@
+ endif()
+ if(JBIG_SUPPORT)
+   target_link_libraries(tiff PRIVATE JBIG::JBIG)
++  list(APPEND tiff_config_dependencies JBIG)
+   list(APPEND tiff_libs_private_list "${JBIG_LIBRARY}")
+ endif()
+ if(LERC_SUPPORT)
+   target_link_libraries(tiff PRIVATE LERC::LERC)
++  list(APPEND tiff_config_dependencies LERC)
+   if(LERC_VERSION_STRING VERSION_GREATER_EQUAL "4.0")
+     string(APPEND tiff_requires_private " Lerc")
+   else()
+@@ -169,18 +175,22 @@
+ endif()
+ if(LZMA_SUPPORT)
+   target_link_libraries(tiff PRIVATE liblzma::liblzma)
++  list(APPEND tiff_config_dependencies liblzma)
+   string(APPEND tiff_requires_private " liblzma")
+ endif()
+ if(ZSTD_SUPPORT)
+   target_link_libraries(tiff PRIVATE ZSTD::ZSTD)
++  list(APPEND tiff_config_dependencies ZSTD)
+   string(APPEND tiff_requires_private " libzstd")
+ endif()
+ if(WEBP_SUPPORT)
+   target_link_libraries(tiff PRIVATE WebP::webp)
++  list(APPEND tiff_config_dependencies WebP)
+   string(APPEND tiff_requires_private " libwebp")
+ endif()
+ if(CMath_LIBRARY)
+   target_link_libraries(tiff PRIVATE CMath::CMath)
++  list(APPEND tiff_config_dependencies CMath)
+   list(APPEND tiff_libs_private_list "${CMath_LIBRARY}")
+ endif()
+ 
+@@ -232,6 +242,15 @@
+   configure_file(${PROJECT_SOURCE_DIR}/cmake/TiffConfig.cmake.in
+                  ${CMAKE_CURRENT_BINARY_DIR}/TiffConfig.cmake @ONLY)
+   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/TiffConfig.cmake DESTINATION ${TIFF_CONFIGDIR})
++  if(NOT BUILD_SHARED_LIBS)
++    # Dependencies CMake finds with its own modules (ZLIB) need no copy.
++    foreach(dependency IN LISTS tiff_config_dependencies)
++      set(module "${PROJECT_SOURCE_DIR}/cmake/Find${dependency}.cmake")
++      if(EXISTS "${module}")
++        install(FILES "${module}" DESTINATION ${TIFF_CONFIGDIR}/modules)
++      endif()
++    endforeach()
++  endif()
+ endif()
+ 
+ if(CXX_SUPPORT)

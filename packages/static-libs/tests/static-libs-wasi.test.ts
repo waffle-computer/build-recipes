@@ -18,6 +18,7 @@ import {
 } from "../../../tools/static-libraries.ts"
 import {
   CONSUMER_PROGRAM,
+  guestTestDirectory,
   type GuestRun,
   type LibraryTest,
   type LibraryTestContext,
@@ -25,7 +26,6 @@ import {
 import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
 
-const GUEST_ROOT = "/static-libs"
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** A hang cap, not a speed target: OpenEXR's upstream suite alone runs about 15 minutes. */
 const TEST_TIMEOUT_MS = 2_400_000
@@ -112,7 +112,7 @@ async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarg
   const installed = closure.get(library)
   assert.ok(installed, `${library} was not installed`)
   const runtime = programThreadRuntime()
-  const directory = `${GUEST_ROOT}/${library}`
+  const directory = guestTestDirectory(library)
   try {
     await runtime.filesystem.mkdirp(directory)
     await installTestTree(runtime, installed.testsDir, directory, true)

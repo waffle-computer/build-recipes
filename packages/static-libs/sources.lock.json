@@ -165,7 +165,12 @@
       ],
       "targets": ["wasm32-wasip1-threads"],
       "dependencies": ["zlib", "zstd", "libdeflate", "libjpeg-turbo"],
-      "patches": []
+      "patches": [
+        {
+          "path": "patches/static-config-dependencies.patch",
+          "sha256": "f0e4b46827a43b618a88569fa7003e9cabea07f62e8fa784f36580637613a33d"
+        }
+      ]
     },
     "imath": {
       "name": "imath",
@@ -404,6 +409,77 @@
         {
           "path": "patches/cmake-build.patch",
           "sha256": "0cb1fed9fd0e612876babef1a9e60f7b7f84da7e1021e70b25b0b53e27355195"
+        }
+      ]
+    },
+    "opencolorio": {
+      "name": "OpenColorIO",
+      "version": "2.5.0",
+      "repository": "https://github.com/AcademySoftwareFoundation/OpenColorIO",
+      "tag": "v2.5.0",
+      "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
+      "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
+      "archiveBytes": 14122936,
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "82a40c52065ee968aa62015735e84378ac11425db7a233e6a2dcd2c83fc24276"
+        },
+        {
+          "path": "THIRD-PARTY.md",
+          "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": ["zlib", "minizip-ng", "expat", "yaml-cpp", "pystring", "imath"],
+      "patches": [
+        {
+          "path": "patches/test-paths.patch",
+          "sha256": "f0f57a0a2e3710ee3bc9826cc35aa8023dd85de0e92081649b8177d61edcd0f0"
+        },
+        {
+          "path": "patches/musl-strtof-einval.patch",
+          "sha256": "47642c44632322fe562a150fdd14c31d0961877898a2cd4f367a7875c10e0421"
+        }
+      ]
+    },
+    "openimageio": {
+      "name": "OpenImageIO",
+      "version": "3.1.13.1",
+      "repository": "https://github.com/AcademySoftwareFoundation/OpenImageIO",
+      "tag": "v3.1.13.1",
+      "archive": "https://github.com/AcademySoftwareFoundation/OpenImageIO/archive/refs/tags/v3.1.13.1.tar.gz",
+      "archiveSha256": "0fc59b8e2708ded02d3793b8f3331f037ed49bfcde38158f05ac0e876ebb85b7",
+      "archiveBytes": 55338242,
+      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT AND Unlicense AND Zlib",
+      "licenses": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "path": "THIRD-PARTY.md",
+          "sha256": "1e86c485c25256a807b11c6f56014acac43bdc297944c2d6b4af16fd65188c2b"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": [
+        "zlib",
+        "libpng",
+        "libjpeg-turbo",
+        "libtiff",
+        "imath",
+        "openexr",
+        "fmt",
+        "robin-map",
+        "pugixml",
+        "opencolorio"
+      ],
+      "patches": [
+        {
+          "path": "patches/dds-volume-tiles.patch",
+          "sha256": "c1271a79124558831f0144858f682998a67a62905a57e8ded6dbf473f2c8179b"
         }
       ]
     }
