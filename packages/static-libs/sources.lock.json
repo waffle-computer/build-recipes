@@ -434,6 +434,10 @@
           "sha256": "8e3d163bb524b719ec72e5f7f3cb5fa1f86c635513f29eb093a4978417f4bb00"
         },
         {
+          "path": "patches/wasi-stack-bounds.patch",
+          "sha256": "f4a31a4c8e088d759f9c60f8e787db0d80d9eaab8e932853af51bca87f41aa8d"
+        },
+        {
           "path": "patches/concurrent-queue-include-algorithm.patch",
           "sha256": "916b250a4a1dfabc9e47c747fc12e0cd215a63036830ea36e225b6b007f1769b"
         },

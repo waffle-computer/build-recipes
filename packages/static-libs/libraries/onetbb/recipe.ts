@@ -164,6 +164,7 @@ export default {
   // The tests measure worker idleness with getrusage (test/common/cpu_usertime.h).
   testWasiEmulations: [WASI_EMULATION.PROCESS_CLOCKS],
   testMemory: FULL_TEST_MEMORY,
+  consumer: true,
   outputs: [
     "lib/libtbb.a",
     "include/oneapi/tbb.h",

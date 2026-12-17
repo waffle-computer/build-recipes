@@ -1,5 +1,9 @@
 import assert from "node:assert/strict"
-import type { LibraryTest, LibraryTestContext } from "../../scripts/recipe.ts"
+import {
+  CONSUMER_PROGRAM,
+  type LibraryTest,
+  type LibraryTestContext,
+} from "../../scripts/recipe.ts"
 import { ONETBB_SHARDS, type OneTbbTest } from "./recipe.ts"
 
 /** Upstream test cases a program skips, by doctest test-case name. */
@@ -35,32 +39,6 @@ const THREAD_LIMIT_CASES = {
     "Default workers limit",
     // Bunches of 4-7 detached threads plus arena workers: 38.
     "Multiple waits",
-  ],
-} as const satisfies CaseExclusions
-
-/**
- * Cases that hang on wasm32-wasip1-threads under wasmtime too, with the same binary built against
- * stock wasi-sdk, some of them intermittently. They pass natively.
- */
-const WASM_HANG_CASES = {
-  test_collaborative_call_once: ["multiple help"],
-  test_eh_algorithms: [
-    "parallel_for and parallel_reduce cancellation test #2",
-    "parallel_for_each cancellation test #2",
-    "parallel_pipeline cancellation test #2",
-  ],
-  test_eh_flow_graph: ["Testing several threads"],
-  test_flow_graph_priorities: ["Thread eager reaction"],
-} as const satisfies CaseExclusions
-
-/**
- * Cases that hang on the Waffle runtime only. They use three threads and pass under wasmtime with
- * the same binary in under a second; on the Waffle runtime they hang (600 s).
- */
-const RUNTIME_FAILURE_CASES = {
-  test_eh_algorithms: [
-    "parallel_pipeline exception handling test #2",
-    "parallel_pipeline exception handling test #3",
   ],
 } as const satisfies CaseExclusions
 
@@ -109,26 +87,15 @@ const SKIPPED_PROGRAMS: ReadonlySet<OneTbbTest> = new Set(["test_concurrent_queu
 
 const EXCLUSIONS: readonly CaseExclusions[] = [
   THREAD_LIMIT_CASES,
-  WASM_HANG_CASES,
-  RUNTIME_FAILURE_CASES,
   SLOW_THREAD_CREATION_CASES,
   WORKER_CHURN_CASES,
 ]
-
-/**
- * Programs whose test cases each run in their own process. Run as one process, test_eh_algorithms
- * hangs (twice in two runs, 400 s cap), while each of its cases passes alone.
- * Every other program runs once, which keeps the number of runtime processes (and Bun Workers) low.
- */
-const PER_CASE_PROGRAMS: ReadonlySet<OneTbbTest> = new Set(["test_eh_algorithms"])
 
 /** doctest splits filters on commas; a literal comma in a test-case name is escaped. */
 function doctestFilter(name: string): string {
   return name.replaceAll(",", "\\,")
 }
 
-/** `--list-test-cases` prints the names between two rules of `=`. */
-const LIST_RULE = /^=+$/
 /** doctest's closing summary, e.g. `test cases: 1 | 1 passed | 0 failed | 14 skipped`. */
 const SUMMARY = /test cases:\s*\d+\s*\|\s*(\d+) passed\s*\|\s*(\d+) failed/
 /** Enough of the doctest report to name the failing case. */
@@ -155,26 +122,6 @@ async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]
   assert.ok(summary && Number(summary[1]) > 0 && Number(summary[2]) === 0, failure)
 }
 
-async function listTestCases(run: Run, program: OneTbbTest): Promise<ReadonlySet<string>> {
-  const listed = await run(program, ["--list-test-cases"])
-  assert.equal(listed.code, 0, `${program} --list-test-cases: ${listed.stderr}`)
-  const lines = decoder.decode(listed.stdout).split("\n")
-  const first = lines.findIndex((line) => LIST_RULE.test(line))
-  const last = lines.findLastIndex((line) => LIST_RULE.test(line))
-  assert.ok(first >= 0 && last > first, `${program} listed no test cases`)
-  return new Set(lines.slice(first + 1, last))
-}
-
-async function runEachCase(run: Run, program: OneTbbTest) {
-  const cases = await listTestCases(run, program)
-  const excluded = new Set(excludedCases(program))
-  for (const name of excluded) assert.ok(cases.has(name), `${program} has no case "${name}"`)
-  for (const name of cases) {
-    if (excluded.has(name)) continue
-    await runProgram(run, program, [`--test-case=${doctestFilter(name)}`])
-  }
-}
-
 function excludeArgs(program: OneTbbTest): readonly string[] {
   const excluded = excludedCases(program)
   if (excluded.length === 0) return []
@@ -188,8 +135,24 @@ export function oneTbbShardTest(shard: number): LibraryTest {
   return async ({ run }) => {
     for (const program of programs) {
       if (SKIPPED_PROGRAMS.has(program)) continue
-      if (PER_CASE_PROGRAMS.has(program)) await runEachCase(run, program)
-      else await runProgram(run, program, excludeArgs(program))
+      await runProgram(run, program, excludeArgs(program))
     }
   }
 }
+
+/** The consumer hangs when oneTBB's main thread cannot steal; a pass takes well under a second. */
+const CONSUMER_HANG_CAP_MS = 120_000
+
+function hangCap(): Promise<never> {
+  return new Promise((_, reject) => {
+    const error = new Error(`${CONSUMER_PROGRAM} hung for ${CONSUMER_HANG_CAP_MS} ms`)
+    setTimeout(() => reject(error), CONSUMER_HANG_CAP_MS).unref()
+  })
+}
+
+/** The consumer project's program, whose main thread must steal a worker's task. */
+export default (async ({ run }) => {
+  const result = await Promise.race([run(CONSUMER_PROGRAM, []), hangCap()])
+  assert.equal(result.code, 0, result.stderr)
+  assert.equal(decoder.decode(result.stdout), "stolen\n")
+}) satisfies LibraryTest

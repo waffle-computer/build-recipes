@@ -25,13 +25,15 @@ function testFileGate(name: string, file: string, env: GateCommand["env"]): Gate
 }
 
 function libraryGates(library: StaticLibrary): readonly GateCommand[] {
-  const shards = SHARDED_LIBRARY_TEST_FILES[library]
-  if (!shards) return [testFileGate(library, WASI_TEST_FILE, { STATIC_LIBS_ONLY: library })]
-  return shards.map((file) => testFileGate(`${library}:${basename(file, ".test.ts")}`, file, {}))
+  const shards = SHARDED_LIBRARY_TEST_FILES[library] ?? []
+  const whole = testFileGate(library, WASI_TEST_FILE, { STATIC_LIBS_ONLY: library })
+  return [whole].concat(
+    shards.map((file) => testFileGate(`${library}:${basename(file, ".test.ts")}`, file, {})),
+  )
 }
 
 /**
- * One gate per library, or per shard of a sharded library, so a Bun crash retry repeats only that
+ * One gate per library and per shard of a sharded library, so a Bun crash retry repeats only that
  * gate's tests and not the group's.
  */
 export function staticLibraryGates(group: StaticLibraryGroup): readonly GateCommand[] {

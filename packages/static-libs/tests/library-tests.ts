@@ -87,6 +87,7 @@ async function runLibraryTests(
   library: StaticLibrary,
   target: StaticLibraryTarget,
   libraryTest: LibraryTest,
+  withConsumer: boolean,
 ) {
   const closure = await ensureStaticLibraries([library], target)
   const installed = closure.get(library)
@@ -96,7 +97,7 @@ async function runLibraryTests(
   try {
     await runtime.filesystem.mkdirp(directory)
     await installTestTree(runtime, installed.testsDir, directory, true)
-    if ((await loadRecipe(library)).consumer) {
+    if (withConsumer && (await loadRecipe(library)).consumer) {
       await installConsumer(runtime, library, closure, directory)
     }
     const run: LibraryTestContext["run"] = (program, args, options) =>
@@ -114,16 +115,25 @@ async function runLibraryTests(
 
 const lock = readStaticLibraryLock(repoRoot)
 
-/** Registers one test per Wasm target that runs `libraryTest` against the library's store entry. */
-export function describeLibrary(library: StaticLibrary, libraryTest: LibraryTest) {
+function describeTargets(library: StaticLibrary, libraryTest: LibraryTest, withConsumer: boolean) {
   describe(library, () => {
     for (const target of lock[library].targets) {
       if (target === NATIVE_TARGET) continue
       test(
         `upstream tests on the Waffle runtime (${target})`,
-        () => runLibraryTests(library, target, libraryTest),
+        () => runLibraryTests(library, target, libraryTest, withConsumer),
         TEST_TIMEOUT_MS,
       )
     }
   })
+}
+
+/** Registers one test per Wasm target that runs a library's `test.ts` against its store entry. */
+export function describeLibrary(library: StaticLibrary, libraryTest: LibraryTest) {
+  describeTargets(library, libraryTest, true)
+}
+
+/** Like `describeLibrary`, for one shard of the library's upstream programs; builds no consumer. */
+export function describeShard(library: StaticLibrary, shardTest: LibraryTest) {
+  describeTargets(library, shardTest, false)
 }
