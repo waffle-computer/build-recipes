@@ -18,7 +18,8 @@ import {
 } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { identity as gnuNativeIdentity } from "./build-native-date-oracle.ts"
+import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
+import { gnuCoreutilsArchive, identity as gnuNativeIdentity } from "./build-native-date-oracle.ts"
 import { checksumNames, type ChecksumName } from "./programs.ts"
 
 // Builds only the nine GNU 9.12 checksum programs from the source, flags and toolchain identity
@@ -175,14 +176,7 @@ async function build(expected: ReturnType<typeof checksumOracleIdentity>, scratc
   const env = buildEnvironment(expected.base.cflags)
   const archive = resolve(scratch, "coreutils.tar.xz")
   const source = expected.base.source
-  if (process.env.GNU_CHECKSUM_ORACLE_ARCHIVE) {
-    copyFileSync(process.env.GNU_CHECKSUM_ORACLE_ARCHIVE, archive)
-  } else {
-    const download = ["--fail", "--location", "--max-time", "120", source.archive, "-o", archive]
-    await step("curl", download, scratch, env)
-  }
-  assert.ok(statSync(archive).size <= 16 * 1024 * 1024, "GNU source archive exceeds size limit")
-  assert.equal(fileHash(archive), source.archiveSha256, "GNU coreutils archive checksum changed")
+  writeFileSync(archive, await readOrDownloadPinnedArchive(gnuCoreutilsArchive))
   await step("tar", ["-xJf", archive, "-C", scratch], scratch, env)
   const output = resolve(scratch, "build")
   mkdirSync(output)
