@@ -90,6 +90,10 @@
     {
       "path": "patches/wasi/0008-cache-keys-in-32-bit-builds.patch",
       "sha256": "22fe342840c69b7e8cc7af9536757021b14d97ddaee2a2678fb737d29debd95b"
+    },
+    {
+      "path": "patches/python/0002-callbacks-take-the-arguments-cpython-passes.patch",
+      "sha256": "b844531c05975ad912e5d1e0d8854623e609437eca5e5d5ac06fbcf78b5bf97a"
     }
   ],
   "wasiLibc": {
