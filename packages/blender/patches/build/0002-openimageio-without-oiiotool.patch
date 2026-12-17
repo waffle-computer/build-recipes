@@ -1,5 +1,7 @@
 build: OpenImageIO without oiiotool
 
+Only the render tests use oiiotool. Asking for a missing target's location stops configuring.
+
 diff --git a/build_files/cmake/platform/dependency_targets.cmake b/build_files/cmake/platform/dependency_targets.cmake
 index f711326..f205383 100644
 --- a/build_files/cmake/platform/dependency_targets.cmake

@@ -1,5 +1,9 @@
 build: run generators through CMAKE_CROSSCOMPILING_EMULATOR
 
+datatoc, shader_tool, makesdna and makesrna are built for the target. When cross compiling,
+CMake knows how to start such programs only in add_custom_command(COMMAND <target>); these
+rules name the program by path or behind 'cmake -E env', so they need the emulator spelled out.
+
 diff --git a/build_files/cmake/macros.cmake b/build_files/cmake/macros.cmake
 index fb0085a..93e7b4c 100644
 --- a/build_files/cmake/macros.cmake

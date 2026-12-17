@@ -1,5 +1,8 @@
 wasi: task worker stack size
 
+oneTBB gives workers 2 MiB of stack in 32-bit builds and 4 MiB in 64-bit builds. Blender's tasks
+nest the same way in both.
+
 diff --git a/source/blender/blenlib/intern/task_scheduler.cc b/source/blender/blenlib/intern/task_scheduler.cc
 index c8f17a0..937b091 100644
 --- a/source/blender/blenlib/intern/task_scheduler.cc

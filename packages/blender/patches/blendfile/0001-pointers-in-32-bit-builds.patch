@@ -1,5 +1,9 @@
 blendfile: pointers in 32-bit builds
 
+A .blend file written by a 64-bit Blender identifies blocks by 64-bit addresses. Folding them
+to 32 bits makes two blocks share one ID and silently links the wrong data. The reader interns
+each address to a unique 32-bit ID, and the writer stores stable 64-bit IDs of its own.
+
 diff --git a/source/blender/blendthumb/src/blendthumb_extract.cc b/source/blender/blendthumb/src/blendthumb_extract.cc
 index 517f5a1..c9db2ae 100644
 --- a/source/blender/blendthumb/src/blendthumb_extract.cc

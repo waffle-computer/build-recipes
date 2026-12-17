@@ -1,5 +1,8 @@
 wasi: platform configuration
 
+CMake does not set UNIX for WASI. The compiler driver links libc and libm, there is no libutil,
+code is not position independent, and wasm-ld has no version scripts.
+
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index 141fdaf..194d01c 100644
 --- a/CMakeLists.txt

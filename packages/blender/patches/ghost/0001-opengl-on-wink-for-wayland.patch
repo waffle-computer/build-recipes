@@ -1,5 +1,8 @@
 ghost: OpenGL on Wink for WAYLAND
 
+WebGPU windows on Wayland have no EGL. Wink provides the OpenGL entry points and presents to a
+wl_surface, so GHOST_ContextWink replaces GHOST_ContextEGL for Wayland; X11 keeps EGL.
+
 diff --git a/build_files/cmake/Modules/FindWink.cmake b/build_files/cmake/Modules/FindWink.cmake
 new file mode 100644
 index 0000000..bf79907

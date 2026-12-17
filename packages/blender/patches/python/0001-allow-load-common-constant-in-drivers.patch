@@ -1,5 +1,8 @@
 python: allow LOAD_COMMON_CONSTANT in drivers
 
+Python 3.15 compiles small constants to LOAD_COMMON_CONSTANT. It loads one of a fixed set of
+builtins, so drivers that Blender accepts as safe expressions may use it.
+
 diff --git a/source/blender/python/intern/bpy_driver_bytecode.cc b/source/blender/python/intern/bpy_driver_bytecode.cc
 index 8306437..895deb1 100644
 --- a/source/blender/python/intern/bpy_driver_bytecode.cc

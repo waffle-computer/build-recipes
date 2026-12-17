@@ -111,7 +111,9 @@ export const BLENDER_INSTALL_PREFIX = "/usr"
 
 export function blenderFeatures(): readonly string[] {
   const on = ON.map((name) => `-D${name}=ON`)
+  // Strict: a library Blender cannot find is an error, not a feature silently switched off.
   return on.concat(
+    "-DWITH_STRICT_BUILD_OPTIONS=ON",
     Object.values(OFF_BY_REASON).flatMap((names) => names.map((name) => `-D${name}=OFF`)),
   )
 }
