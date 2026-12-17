@@ -7,7 +7,7 @@ import {
   type SpdxEvaluation,
 } from "../../../tools/program-spdx.ts"
 import { readStaticLibraryLock, staticLibraryClosure } from "../../../tools/static-libraries.ts"
-import { packageRoot, repoRoot } from "./source.ts"
+import { packageRoot, readBlenderLock, repoRoot } from "./lock.ts"
 
 export interface LicensedComponent {
   readonly name: string
@@ -36,7 +36,7 @@ function readJson<T>(path: string): T {
   return JSON.parse(readFileSync(path, "utf8")) as T
 }
 
-/** Everything linked into Blender, with the license each component's own lock declares. */
+/** Everything linked into or shipped with Blender, with the license its own lock declares. */
 export function blenderComponents(): readonly LicensedComponent[] {
   const own = readJson<BlenderLicenseFields>(resolve(packageRoot, "sources.lock.json"))
   const libraries = readStaticLibraryLock(repoRoot)
@@ -49,6 +49,7 @@ export function blenderComponents(): readonly LicensedComponent[] {
     CPYTHON,
     WAYLAND,
   ].concat(
+    readBlenderLock().pythonPackages.map(({ name, spdx }) => ({ name, spdx })),
     gpu.map(([name, pin]) => ({ name, spdx: pin.license })),
     staticLibraryClosure(libraries, BLENDER_STATIC_LIBRARIES).map((name) => ({
       name,

@@ -141,18 +141,19 @@ function familyOwnArchives(
 }
 
 /**
- * Blender's own archive and those of the packages it links: CPython, libepoxy and the static
- * libraries. Blender is not a release family yet, so it is not in `UPSTREAM_ARCHIVE_FAMILIES`.
+ * Blender's own archive, the Python packages it ships and what it links: CPython, libepoxy and the
+ * static libraries. Blender is not a release family yet, so it is not in `UPSTREAM_ARCHIVE_FAMILIES`.
  */
 export function pinnedBlenderArchives(repoRoot: string): readonly PinnedUpstreamArchive[] {
   const blender = JSON.parse(
     readFileSync(resolve(repoRoot, "packages/blender/sources.lock.json"), "utf8"),
-  ) as { readonly upstream: Readonly<Record<string, ArchivePin>> }
+  ) as Readonly<Record<"upstream" | "pythonPackages", Readonly<Record<string, ArchivePin>>>>
   const epoxy = JSON.parse(
     readFileSync(resolve(repoRoot, "packages/epoxy-wink/sources.lock.json"), "utf8"),
   ) as { readonly upstreams: Readonly<Record<string, ArchivePin>> }
   const libraries = staticLibraryClosure(readStaticLibraryLock(repoRoot), BLENDER_STATIC_LIBRARIES)
   return pinnedArchives(FAMILY.BLENDER, blender.upstream).concat(
+    pinnedArchives("blender-python", blender.pythonPackages),
     familyOwnArchives(FAMILY.PYTHON, repoRoot),
     pinnedArchives("epoxy-wink", epoxy.upstreams),
     pinnedStaticLibraryArchives(repoRoot, libraries),

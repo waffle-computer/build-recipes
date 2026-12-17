@@ -24,7 +24,8 @@ import {
   BLENDER_STACK_BYTES,
   blenderFeatures,
 } from "./options.ts"
-import { prepareBlenderSource, repoRoot, workRoot } from "./source.ts"
+import { repoRoot, workRoot } from "./lock.ts"
+import { prepareBlenderSource } from "./source.ts"
 
 const SOURCE_PREFIX = "/usr/src/blender"
 

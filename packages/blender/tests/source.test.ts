@@ -8,13 +8,8 @@ import { LICENSE_CATEGORY } from "../../../tools/program-spdx.ts"
 import { COPYLEFT_OPT_IN_FAMILIES, FAMILY } from "../../../tools/release-schema.ts"
 import { readStaticLibraryLock, staticLibraryClosure } from "../../../tools/static-libraries.ts"
 import { blenderLicenseClosure } from "../scripts/licenses.ts"
-import {
-  packageRoot,
-  PATCH_CATEGORIES,
-  prepareBlenderSource,
-  readBlenderLock,
-  repoRoot,
-} from "../scripts/source.ts"
+import { packageRoot, readBlenderLock, repoRoot } from "../scripts/lock.ts"
+import { PATCH_CATEGORIES, prepareBlenderSource } from "../scripts/source.ts"
 
 setDefaultTimeout(600_000)
 
@@ -53,13 +48,16 @@ describe("Blender source pin", () => {
     assert.ok((COPYLEFT_OPT_IN_FAMILIES as readonly string[]).includes(FAMILY.BLENDER))
   })
 
-  test("pins the archives of Blender, CPython, libepoxy and each linked static library", () => {
+  test("pins the archives of Blender, CPython, its packages, libepoxy and each static library", () => {
     const labels = pinnedBlenderArchives(repoRoot).map((archive) => archive.label)
     const libraries = staticLibraryClosure(
       readStaticLibraryLock(repoRoot),
       BLENDER_STATIC_LIBRARIES,
     )
     for (const library of libraries) assert.ok(labels.includes(`static-libs/${library}`), library)
+    for (const { name } of readBlenderLock().pythonPackages) {
+      assert.ok(labels.includes(`blender-python/${name}`), name)
+    }
     for (const label of ["blender/blender", "epoxy-wink/libepoxy"]) {
       assert.ok(labels.includes(label), label)
     }
