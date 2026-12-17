@@ -256,13 +256,13 @@ Modifications Copyright Contributors to the OpenColorIO Project.
  *   - xxHash source repository: https://github.com/Cyan4973/xxHash
  */
 
-## opencolorio / include/OpenColorIO/OpenColorAppHelpers.h and 2 more
-
-// Copyright Contributors to the OpenColorIO Project.
-
-## opencolorio / include/OpenColorIO/OpenColorIO.h and 359 more
+## opencolorio / include/OpenColorIO/OpenColorABI.h.in and 363 more
 
 // SPDX-License-Identifier: BSD-3-Clause
+// Copyright Contributors to the OpenColorIO Project.
+
+## opencolorio / include/OpenColorIO/OpenColorAppHelpers.h and 2 more
+
 // Copyright Contributors to the OpenColorIO Project.
 
 ## opencolorio / src/OpenColorIO/fileformats/FileFormatCDL.cpp

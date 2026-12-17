@@ -2,7 +2,7 @@ import { describe, expect, test, type afterAll, type beforeAll } from "bun:test"
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
-import { testFixtures, type BuiltFixtures } from "./fixtures.ts"
+import { GIT_FIXTURE_BUILD_TIMEOUT_MS, testFixtures, type BuiltFixtures } from "./fixtures.ts"
 import {
   MaintenanceMode,
   type MaintenanceModeValue,
@@ -70,7 +70,7 @@ export function testGitScenarios(
   describe.skipIf(!artifactsReady)("unmodified Git 2.56.0 local S3 verification", () => {
     before(() => {
       fixtures = testFixtures()
-    })
+    }, GIT_FIXTURE_BUILD_TIMEOUT_MS)
 
     after(() => {
       fixtures?.cleanup()
@@ -103,7 +103,7 @@ export function testGitThreadedScenarios(
     () => {
       before(() => {
         fixtures = testFixtures()
-      })
+      }, GIT_FIXTURE_BUILD_TIMEOUT_MS)
 
       after(() => {
         fixtures?.cleanup()

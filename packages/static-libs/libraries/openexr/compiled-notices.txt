@@ -1,9 +1,7 @@
-## openexr / src/lib/Iex/Iex.h and 260 more
+## openexr / cmake/IexConfig.h.in and 265 more
 
-//
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) Contributors to the OpenEXR Project.
-//
 
 ## openexr / src/lib/OpenEXR/ImfCompositeDeepScanLine.cpp and 9 more
 

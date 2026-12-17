@@ -136,10 +136,6 @@ export async function readOrDownloadPythonArchive(): Promise<Uint8Array> {
   return bytes
 }
 
-function verifyNotices(root: string): void {
-  verifyCompiledNotices(familyUpstream(FAMILY.PYTHON), { pin: pythonSource.archiveSha256, root })
-}
-
 export function preparedPythonSourceDir(packageRoot: string): string {
   return resolve(packageRoot, ".sources/cpython")
 }
@@ -166,7 +162,6 @@ export async function ensurePreparedPythonSource(packageRoot: string): Promise<s
       `Prepared CPython source tree modified on disk (${actualTreeSha256} !== ${receipt.treeSha256})`,
     )
     verifyPythonSource(packageRoot, target)
-    verifyNotices(target)
     return target
   }
   assert.ok(!existsSync(target), `Unverified CPython source directory: ${target}`)
@@ -181,7 +176,6 @@ export async function ensurePreparedPythonSource(packageRoot: string): Promise<s
     mkdirSync(unpacked)
     execFileSync("tar", ["-xJf", archivePath, "--strip-components=1", "-C", unpacked])
     verifyPythonSource(packageRoot, unpacked)
-    verifyNotices(unpacked)
     const treeSha256 = computeSourceTreeDigest(unpacked)
     const receipt: SourceTreeReceipt = {
       schema: SOURCE_TREE_SCHEMA,
@@ -198,11 +192,18 @@ export async function ensurePreparedPythonSource(packageRoot: string): Promise<s
   }
 }
 
+/** The prepared source, once its recorded notices match it. Every build starts here. */
+export async function verifiedPythonSource(packageRoot: string): Promise<string> {
+  const root = await ensurePreparedPythonSource(packageRoot)
+  verifyCompiledNotices(familyUpstream(FAMILY.PYTHON), { pin: pythonSource.archiveSha256, root })
+  return root
+}
+
 export async function preparePythonSource(
   root: string,
   work: string,
 ): Promise<{ readonly source: string; readonly initialLib: string }> {
-  const prepared = await ensurePreparedPythonSource(root)
+  const prepared = await verifiedPythonSource(root)
   const source = resolve(work, "source")
   assert.ok(!existsSync(source), `Use a fresh Python work directory: ${source}`)
   mkdirSync(work, { recursive: true })

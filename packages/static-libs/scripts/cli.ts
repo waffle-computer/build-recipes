@@ -15,6 +15,7 @@ import {
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
 import { writeCompiledSources } from "../../../tools/notices/compiled-sources.ts"
+import { assertLibrarySourcesRecorded, type GeneratedNotice } from "./library-sources.ts"
 import { prepareSource, repoRoot } from "./sources.ts"
 import { defaultStoreRoot, ensureStaticLibraries, type RecordSources } from "./static-libs.ts"
 import { sha256Hex, storeEntryPath } from "./store.ts"
@@ -87,17 +88,26 @@ async function build(selection: readonly StaticLibrary[]): Promise<unknown[]> {
   return built
 }
 
+/** What every WASI build of one library read. */
+interface RecordedLibrary {
+  readonly root: string
+  readonly files: Set<string>
+  readonly generated: GeneratedNotice[]
+}
+
 /**
  * Build the selected libraries from scratch for every WASI target and rewrite the files each
- * keeps about what it compiles: the list of upstream files, and their notices.
+ * keeps about what it compiles: the list of upstream files, and their notices. The result must
+ * pass the check an ordinary build runs.
  */
 async function record(selection: readonly StaticLibrary[]): Promise<void> {
   const lock = readStaticLibraryLock(repoRoot)
-  const read = new Map<StaticLibrary, { readonly root: string; readonly files: Set<string> }>()
+  const read = new Map<StaticLibrary, RecordedLibrary>()
   const storeRoot = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "waffle-static-record-"))
-  const recordSources: RecordSources = (library, root, { files }) => {
-    const known = read.get(library) ?? { root, files: new Set() }
+  const recordSources: RecordSources = (library, root, { files, generated }) => {
+    const known = read.get(library) ?? { root, files: new Set(), generated: [] }
     for (const path of files) known.files.add(path)
+    known.generated.push(...generated)
     read.set(library, known)
   }
   try {
@@ -113,10 +123,10 @@ async function record(selection: readonly StaticLibrary[]): Promise<void> {
   for (const library of selection) {
     const sources = read.get(library)
     assert.ok(sources, `${library} has no WASI build`)
-    writeCompiledSources(staticLibraryUpstream(repoRoot, library), sources.root, {
-      pin: lock[library].archiveSha256,
-      files: Array.from(sources.files).toSorted(),
-    })
+    const upstream = staticLibraryUpstream(repoRoot, library)
+    const files = Array.from(sources.files).toSorted()
+    writeCompiledSources(upstream, sources.root, { pin: lock[library].archiveSha256, files })
+    assertLibrarySourcesRecorded(upstream, { files, generated: sources.generated })
   }
 }
 
