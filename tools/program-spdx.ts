@@ -38,6 +38,7 @@ const PERMISSIVE_ORDER = [
   "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
+  "NCSA",
   "Unlicense",
   "CC0-1.0",
   "MIT-0",
