@@ -1,6 +1,4 @@
-## imath / src/Imath/ImathBox.h and 39 more
+## imath / config/ImathConfig.h.in and 40 more
 
-//
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright Contributors to the OpenEXR Project.
-//

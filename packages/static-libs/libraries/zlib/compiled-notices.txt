@@ -145,6 +145,13 @@
  * For conditions of distribution and use, see copyright notice in zlib.h
  */
 
+## zlib / zconf.h and 1 more
+
+/* zconf.h -- configuration of the zlib compression library
+ * Copyright (C) 1995-2026 Jean-loup Gailly, Mark Adler
+ * For conditions of distribution and use, see copyright notice in zlib.h
+ */
+
 ## zlib / zlib.h
 
 /* zlib.h -- interface of the 'zlib' general purpose compression library

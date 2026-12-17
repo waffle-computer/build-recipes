@@ -82,6 +82,7 @@
     "jsimddct.h",
     "jstdhuff.c",
     "jutils.c",
+    "jversion.h.in",
     "rdbmp.c",
     "rdjpgcom.c",
     "rdppm.c",
