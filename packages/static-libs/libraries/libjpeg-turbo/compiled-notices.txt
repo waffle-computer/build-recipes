@@ -232,8 +232,6 @@
  * Recommendation ITU-T T.81 (1992) | ISO/IEC 10918-1:1994.
  */
 
-## libjpeg-turbo / jchuff.c
-
 /* This is a well-known technique for obtaining the absolute value without a
    * branch.  It is derived from an assembly language technique presented in
    * "How to Optimize for the Pentium Processors", Copyright (c) 1996, 1997 by
@@ -403,8 +401,6 @@
  * currently does not allow multiple-scan files to be written with output
  * suspension.
  */
-
-## libjpeg-turbo / jcphuff.c
 
 /* This is a well-known technique for obtaining the absolute value without
      * a branch.  It is derived from an assembly language technique presented
@@ -1822,8 +1818,6 @@
  * user interface has already read some data (e.g., to determine that
  * the file is indeed PPM format).
  */
-
-## libjpeg-turbo / rdppm.c
 
 /* Portions of this code are based on the PBMPLUS library, which is:
 **

@@ -35,8 +35,6 @@
  *   See also "Contributing Authors", below.
  */
 
-## libpng / png.h
-
 /*
  * COPYRIGHT NOTICE, DISCLAIMER, and LICENSE
  * =========================================
@@ -185,8 +183,6 @@
  * jurisdiction where common-law trademark is recognized.
  */
 
-## libpng / png.h
-
 /*
  * A "png_get_copyright" function is available, for convenient use in "about"
  * boxes and the like:
@@ -196,8 +192,6 @@
  * Also, the PNG logo (in PNG format, of course) is supplied in the
  * files "pngbar.png" and "pngbar.jpg (88x31) and "pngnow.png" (98x31).
  */
-
-## libpng / png.h
 
 /* With all write APIs if image is in one of the linear formats with 16-bit
  * data then setting convert_to_8_bit will cause the output to be an 8-bit PNG
