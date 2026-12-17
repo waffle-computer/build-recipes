@@ -28,5 +28,12 @@
     "zlib.h",
     "zutil.c",
     "zutil.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

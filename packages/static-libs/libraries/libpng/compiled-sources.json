@@ -28,5 +28,12 @@
     "scripts/symbols.c",
     "scripts/symbols.def",
     "scripts/vers.c"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

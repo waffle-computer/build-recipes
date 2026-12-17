@@ -189,6 +189,8 @@ test(
     assert.match(notices, /GNU Bash 5\.3/)
     assert.match(notices, /lib\/readline\/COPYING/)
     assert.match(notices, /lib\/termcap\/termcap\.c/)
+    assert.match(notices, /Rocky Bernstein/)
+    assert.match(notices, /GNU LESSER GENERAL PUBLIC LICENSE\n\s+Version 2\.1/)
     assert.match(notices, /wasi-libc/)
 
     const releaseWasm = resolve(bashReleaseDir, "bash.wasm")

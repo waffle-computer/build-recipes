@@ -372,5 +372,12 @@
     "src/OpenColorIO/transforms/builtins/SonyCameras.h",
     "src/utils/NumberUtils.h",
     "src/utils/StringUtils.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

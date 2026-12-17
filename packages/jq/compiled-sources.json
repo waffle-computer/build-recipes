@@ -1,5 +1,6 @@
 {
   "pin": "71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af",
+  "roots": ["<repository>/packages/jq/.sources/jq-*"],
   "files": [
     "src/builtin.c",
     "src/builtin.h",
@@ -42,7 +43,6 @@
     "src/parser.h",
     "src/util.c",
     "src/util.h",
-    "src/version.h",
     "vendor/decNumber/decContext.c",
     "vendor/decNumber/decContext.h",
     "vendor/decNumber/decNumber.c",
@@ -107,5 +107,18 @@
     "vendor/oniguruma/src/utf32_le.c",
     "vendor/oniguruma/src/utf8.c"
   ],
-  "generated": ["builtin.inc", "config.h", "config_opts.inc", "conftst#.h", "dummy.c"]
+  "generated": [
+    "<working directory>/config.h",
+    "<working directory>/src/builtin.inc",
+    "<working directory>/src/config_opts.inc",
+    "<working directory>/src/version.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "LICENSE.jq",
+      "vendor/oniguruma/COPYING": "licenses/oniguruma-COPYING.txt"
+    },
+    "excluded": {}
+  }
 }

@@ -19,5 +19,13 @@
     "expat/lib/xmltok_impl.c",
     "expat/lib/xmltok_impl.h",
     "expat/lib/xmltok_ns.c"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/COPYING",
+      "expat/COPYING": "licenses/COPYING"
+    },
+    "excluded": {}
+  }
 }

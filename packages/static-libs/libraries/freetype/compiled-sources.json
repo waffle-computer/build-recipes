@@ -408,5 +408,12 @@
     "src/winfonts/fnterrs.h",
     "src/winfonts/winfnt.c",
     "src/winfonts/winfnt.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.TXT": "licenses/LICENSE.TXT"
+    },
+    "excluded": {}
+  }
 }

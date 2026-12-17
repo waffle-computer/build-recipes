@@ -1372,6 +1372,18 @@ Copyright 2004 Sun Microsystems, Inc. All Rights Reserved.
 //!
 //! [mutex in Fuchsia's libsync]: https://cs.opensource.google/fuchsia/fuchsia/+/main:zircon/system/ulib/sync/mutex.c
 
+## rust-std / vendor/adler2-2.0.1/src/lib.rs
+
+//! Adler-32 checksum implementation.
+//!
+//! This implementation features:
+//!
+//! - Permissively licensed (0BSD) clean-room implementation.
+//! - Zero dependencies.
+//! - Zero `unsafe`.
+//! - Decent performance (3-4 GB/s).
+//! - `#![no_std]` support (with `default-features = false`).
+
 ## rust-std / vendor/getopts-0.2.24/src/lib.rs
 
 // Copyright 2012-2014 The Rust Project Developers. See the COPYRIGHT

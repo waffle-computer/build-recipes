@@ -56,5 +56,12 @@
     "libtiff/tiffiop.h",
     "libtiff/tiffvers.h",
     "libtiff/uvcode.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.md": "licenses/LICENSE.md"
+    },
+    "excluded": {}
+  }
 }

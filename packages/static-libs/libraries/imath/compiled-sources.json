@@ -42,5 +42,12 @@
     "src/Imath/halfFunction.h",
     "src/Imath/halfLimits.h",
     "src/Imath/toFloat.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.md": "licenses/LICENSE.md"
+    },
+    "excluded": {}
+  }
 }

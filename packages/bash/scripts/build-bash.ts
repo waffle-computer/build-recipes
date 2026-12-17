@@ -171,14 +171,27 @@ export function bashSourceIdentity(): string {
     .digest("hex")
 }
 
-function extractTermcapNotices(bashDir: string): string {
-  const parts = lock.upstream.bash.bundledNotices.termcap.sourcePaths.map((sourcePath) => {
+interface SourceHeaderNotice {
+  readonly sourcePaths: readonly string[]
+  readonly licensePath: string
+  readonly sha256: string
+}
+
+/** Check a tracked notice against the text its sources have before `endMarker`. */
+function checkSourceHeaders(bashDir: string, notice: SourceHeaderNotice, endMarker: string): void {
+  const headers = notice.sourcePaths.map((sourcePath) => {
     const content = readFileSync(resolve(bashDir, sourcePath), "utf8")
-    const endMarker = content.indexOf("/* Emacs")
-    assert.ok(endMarker > 0, `Missing termcap license header in ${sourcePath}`)
-    return `${content.slice(0, endMarker).trimEnd()}\n`
+    const end = content.indexOf(endMarker)
+    assert.ok(end > 0, `Missing license header in ${sourcePath}`)
+    return `${content.slice(0, end).trimEnd()}\n`
   })
-  return parts.join("\n")
+  const tracked = readFileSync(resolve(bashPackageRoot, notice.licensePath))
+  assert.equal(
+    tracked.toString("utf8"),
+    headers.join("\n"),
+    `Tracked ${notice.licensePath} differs from the headers of its sources`,
+  )
+  assert.equal(sha256Hex(tracked), notice.sha256, `Tracked ${notice.licensePath} checksum`)
 }
 
 function checkExtractedLicenses(bashDir = bashUpstreamDir): void {
@@ -204,14 +217,9 @@ function checkExtractedLicenses(bashDir = bashUpstreamDir): void {
     readline.sha256,
     "Tracked LICENSE.readline checksum mismatch",
   )
-  const termcap = bash.bundledNotices.termcap
-  const trackedTermcap = readFileSync(resolve(bashPackageRoot, termcap.licensePath))
-  assert.equal(
-    trackedTermcap.toString("utf8"),
-    extractTermcapNotices(bashDir),
-    "Tracked NOTICE.termcap.txt differs from extracted termcap headers",
-  )
-  assert.equal(sha256Hex(trackedTermcap), termcap.sha256, "Tracked NOTICE.termcap.txt checksum")
+  checkSourceHeaders(bashDir, bash.bundledNotices.termcap, "/* Emacs")
+  // The C files generated from these templates leave out their headers.
+  checkSourceHeaders(bashDir, bash.bundledNotices.builtins, "$PRODUCES")
   verifyCompiledNotices(familyUpstream(FAMILY.BASH), {
     pin: bash.archiveSha256,
     root: bashDir,
