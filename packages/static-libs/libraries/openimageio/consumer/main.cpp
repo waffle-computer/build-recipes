@@ -19,8 +19,16 @@ float pattern(int x, int y, int channel) {
     return float((x * 3 + y * 5 + channel * 61) % 256) / 255.0f;
 }
 
+/** Keeps channel 3 as plain data: PNG would otherwise divide the color channels by it. */
+void keep_raw_alpha(ImageSpec& spec) {
+    spec.attribute("oiio:UnassociatedAlpha", 1);
+}
+
 ImageBuf source_image(int channels) {
-    ImageBuf image(ImageSpec(WIDTH, HEIGHT, channels, TypeDesc::FLOAT));
+    ImageSpec spec(WIDTH, HEIGHT, channels, TypeDesc::FLOAT);
+    keep_raw_alpha(spec);
+    spec.attribute("jpeg:subsampling", "4:4:4");
+    ImageBuf image(spec);
     for (ImageBuf::Iterator<float> pixel(image); !pixel.done(); ++pixel) {
         for (int channel = 0; channel < channels; ++channel) {
             pixel[channel] = pattern(pixel.x(), pixel.y(), channel);
@@ -36,12 +44,14 @@ bool round_trip(const std::string& file, int channels, TypeDesc stored) {
         std::fprintf(stderr, "%s: write failed: %s\n", file.c_str(), written.geterror().c_str());
         return false;
     }
-    ImageBuf read(file);
+    ImageSpec config;
+    keep_raw_alpha(config);
+    ImageBuf read(file, 0, 0, {}, &config);
     if (!read.read(0, 0, true, TypeDesc::FLOAT)) {
         std::fprintf(stderr, "%s: read failed: %s\n", file.c_str(), read.geterror().c_str());
         return false;
     }
-    const ImageSpec& spec = read.spec();
+    const ImageSpec& spec = read.nativespec();
     auto result = ImageBufAlgo::compare(read, written, 1.0f, 1.0f);
     std::printf("%s %s %d %d %d %.9f %.9f\n", file.c_str(), spec.format.c_str(), spec.nchannels,
                 spec.width, spec.height, result.maxerror, result.meanerror);
