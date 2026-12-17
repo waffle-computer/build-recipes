@@ -1,0 +1,132 @@
+wasi: soft body forces on the task scheduler
+
+Every force evaluation started and joined up to 16 threads, several times per frame. Upstream's soft
+body test takes a second natively and had not finished on Waffle after four minutes. A thread that
+could not start also left its points without forces, unreported.
+
+The same ranges now run on the task scheduler, whose threads already exist. The test takes 7 to 13
+seconds, at least 6 of them startup, and matches its reference mesh exactly.
+
+diff --git a/source/blender/blenkernel/intern/softbody.cc b/source/blender/blenkernel/intern/softbody.cc
+index 97794a4..ba0c0cd 100644
+--- a/source/blender/blenkernel/intern/softbody.cc
++++ b/source/blender/blenkernel/intern/softbody.cc
+@@ -46,7 +46,7 @@
+ #include "BLI_math_geom.h"
+ #include "BLI_math_matrix.h"
+ #include "BLI_math_vector.h"
+-#include "BLI_threads.h"
++#include "BLI_task.hh"
+ #include "BLI_time.h"
+ #include "BLI_utildefines.h"
+ 
+@@ -1468,12 +1468,10 @@ static void _scan_for_ext_spring_forces(Scene *scene,
+   }
+ }
+ 
+-static void *exec_scan_for_ext_spring_forces(void *data)
++static void exec_scan_for_ext_spring_forces(const SB_thread_context &context)
+ {
+-  SB_thread_context *pctx = static_cast<SB_thread_context *>(data);
+   _scan_for_ext_spring_forces(
+-      pctx->scene, pctx->ob, pctx->timenow, pctx->ifirst, pctx->ilast, pctx->effectors);
+-  return nullptr;
++      context.scene, context.ob, context.timenow, context.ifirst, context.ilast, context.effectors);
+ }
+ 
+ static void sb_sfesf_threads_run(Depsgraph *depsgraph,
+@@ -1484,7 +1482,6 @@ static void sb_sfesf_threads_run(Depsgraph *depsgraph,
+                                  int *ptr_to_break_func(void))
+ {
+   UNUSED_VARS(ptr_to_break_func);
+-  ListBaseT<ThreadSlot> threads;
+   SB_thread_context *sb_threads;
+   int i, totthread, left, dec;
+ 
+@@ -1525,18 +1522,11 @@ static void sb_sfesf_threads_run(Depsgraph *depsgraph,
+     sb_threads[i].nr = i;
+     sb_threads[i].tot = totthread;
+   }
+-  if (totthread > 1) {
+-    BLI_threadpool_init(&threads, exec_scan_for_ext_spring_forces, totthread);
+-
+-    for (i = 0; i < totthread; i++) {
+-      BLI_threadpool_insert(&threads, &sb_threads[i]);
++  threading::parallel_for(IndexRange(totthread), 1, [&](const IndexRange range) {
++    for (const int64_t thread : range) {
++      exec_scan_for_ext_spring_forces(sb_threads[thread]);
+     }
+-
+-    BLI_threadpool_end(&threads);
+-  }
+-  else {
+-    exec_scan_for_ext_spring_forces(&sb_threads[0]);
+-  }
++  });
+   /* clean up */
+   MEM_delete(sb_threads);
+ 
+@@ -2127,21 +2117,19 @@ static int _softbody_calc_forces_slice_in_a_thread(Scene *scene,
+   return 0; /* Done fine. */
+ }
+ 
+-static void *exec_softbody_calc_forces(void *data)
++static void exec_softbody_calc_forces(const SB_thread_context &context)
+ {
+-  SB_thread_context *pctx = static_cast<SB_thread_context *>(data);
+-  _softbody_calc_forces_slice_in_a_thread(pctx->scene,
+-                                          pctx->ob,
+-                                          pctx->forcetime,
+-                                          pctx->timenow,
+-                                          pctx->ifirst,
+-                                          pctx->ilast,
++  _softbody_calc_forces_slice_in_a_thread(context.scene,
++                                          context.ob,
++                                          context.forcetime,
++                                          context.timenow,
++                                          context.ifirst,
++                                          context.ilast,
+                                           nullptr,
+-                                          pctx->effectors,
+-                                          pctx->do_deflector,
+-                                          pctx->fieldfactor,
+-                                          pctx->windfactor);
+-  return nullptr;
++                                          context.effectors,
++                                          context.do_deflector,
++                                          context.fieldfactor,
++                                          context.windfactor);
+ }
+ 
+ static void sb_cf_threads_run(Scene *scene,
+@@ -2156,7 +2144,6 @@ static void sb_cf_threads_run(Scene *scene,
+                               float windfactor)
+ {
+   UNUSED_VARS(ptr_to_break_func);
+-  ListBaseT<ThreadSlot> threads;
+   SB_thread_context *sb_threads;
+   int i, totthread, left, dec;
+ 
+@@ -2197,18 +2184,11 @@ static void sb_cf_threads_run(Scene *scene,
+     sb_threads[i].tot = totthread;
+   }
+ 
+-  if (totthread > 1) {
+-    BLI_threadpool_init(&threads, exec_softbody_calc_forces, totthread);
+-
+-    for (i = 0; i < totthread; i++) {
+-      BLI_threadpool_insert(&threads, &sb_threads[i]);
++  threading::parallel_for(IndexRange(totthread), 1, [&](const IndexRange range) {
++    for (const int64_t thread : range) {
++      exec_softbody_calc_forces(sb_threads[thread]);
+     }
+-
+-    BLI_threadpool_end(&threads);
+-  }
+-  else {
+-    exec_softbody_calc_forces(&sb_threads[0]);
+-  }
++  });
+   /* clean up */
+   MEM_delete(sb_threads);
+ }

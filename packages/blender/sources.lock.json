@@ -102,6 +102,10 @@
     {
       "path": "patches/wasi/0009-thread-pools-beside-the-task-scheduler.patch",
       "sha256": "0128c08c9171346b6a3bf0d80626f3aaf8858e595946dc878378a5f37dc3f336"
+    },
+    {
+      "path": "patches/wasi/0010-soft-body-forces-on-the-task-scheduler.patch",
+      "sha256": "cc84e06e0574469c17b0c53b69325e2823cd310d62b3e2215b5a912adf3816e8"
     }
   ],
   "wasiLibc": {
