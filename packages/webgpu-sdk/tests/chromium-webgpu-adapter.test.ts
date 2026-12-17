@@ -8,6 +8,8 @@ import {
 
 /* A short test-scoped deadline; the production default is ADAPTER_READY_TIMEOUT_MS. */
 const TEST_READY_OPTIONS = { timeoutMs: 1_000, pollMs: 50 } as const
+/* Hang cap for the hook that starts Chromium, past Playwright's own 30 s launch timeout. */
+const BROWSER_LAUNCH_HOOK_TIMEOUT_MS = 60_000
 const NULLS_BEFORE_ADAPTER = 3
 const NEVER = -1
 const STUB_PAGE = "data:text/html,<!doctype html><title>adapter stub</title>"
@@ -34,7 +36,7 @@ let browser: Browser
 
 beforeAll(async () => {
   browser = await chromium.launch({ headless: true })
-})
+}, BROWSER_LAUNCH_HOOK_TIMEOUT_MS)
 
 afterAll(async () => {
   await browser?.close()
