@@ -46,6 +46,10 @@
     {
       "path": "patches/python/0001-allow-load-common-constant-in-drivers.patch",
       "sha256": "e69a294a4e0b2e8e8169492541441890c230e1a432623165acd4a83baef2c07e"
+    },
+    {
+      "path": "patches/wasi/0002-task-worker-stack-size.patch",
+      "sha256": "a1eaa564082f66df9a70a89d5d263e0c350f59cc7d0b5e058c5f0c841929b0c0"
     }
   ],
   "wasiLibc": {
