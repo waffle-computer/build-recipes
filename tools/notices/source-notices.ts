@@ -1,7 +1,4 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import {
   assertLowerHex64,
   assertNonEmptyString,
@@ -59,29 +56,6 @@ export function noticeBytes(file: Buffer, notice: SourceNotice): Buffer {
   const lines = file.toString("latin1").match(/[^\n]*\n|[^\n]+$/g) ?? []
   assert.ok(last <= lines.length, `${notice.path} has no line ${last}`)
   return Buffer.from(lines.slice(first - 1, last).join(""), "latin1")
-}
-
-/** The notice's bytes, checked against its pinned digest. */
-export function verifiedNoticeBytes(file: Buffer, notice: SourceNotice, label: string): Buffer {
-  const bytes = noticeBytes(file, notice)
-  assert.equal(
-    createHash("sha256").update(bytes).digest("hex"),
-    notice.sha256,
-    `${label} notice differs from its pin: ${notice.path}`,
-  )
-  return bytes
-}
-
-/** Notice blocks read from an extracted source tree, each checked against its pin. */
-export function sourceNoticeSections(
-  label: string,
-  root: string,
-  notices: readonly SourceNotice[],
-): NoticeSection[] {
-  return notices.map((notice) => {
-    const bytes = verifiedNoticeBytes(readFileSync(resolve(root, notice.path)), notice, label)
-    return { heading: `${label} / ${notice.path}`, body: bytes.toString("utf8") }
-  })
 }
 
 export function formatNoticeSections(sections: readonly NoticeSection[]): string {
