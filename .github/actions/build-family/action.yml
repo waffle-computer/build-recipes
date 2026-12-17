@@ -104,7 +104,7 @@ runs:
       with:
         target: ${{ (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
         # Families linking packages/static-libs build those libraries with CMake, which needs libc++.
-        cxx: ${{ (inputs.family == 'git-wasi' || inputs.family == 'tar') && 'true' || 'false' }}
+        cxx: ${{ (inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer

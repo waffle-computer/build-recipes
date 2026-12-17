@@ -31,13 +31,14 @@ import {
   type WasiGuestVerification,
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
+import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import {
+  combinedPythonNotices,
   ensurePreparedPythonSource,
   preparePythonSource,
   pythonNotices,
@@ -56,6 +57,7 @@ import {
   validatePythonPayload,
 } from "./stdlib.ts"
 import { auditWaffleSource, type InstalledRuntimeIdentity } from "./waffle-source.ts"
+import { ensureZlib, zlibConfigureEnv, zlibPrefix } from "./zlib.ts"
 
 const root = resolve(import.meta.dirname, "..")
 export const repositoryRoot = resolve(root, "../..")
@@ -76,6 +78,7 @@ const LOGICAL_PLACEHOLDERS = {
   sysroot: "<sysroot>",
   processObject: "<waffle-process.o>",
   socketsObject: "<waffle-sockets.o>",
+  zlib: "<zlib>",
 } as const
 
 /**
@@ -144,12 +147,18 @@ export interface PythonToolchain {
   readonly sysroot: string
   readonly processObject: string
   readonly socketsObject: string
+  /** Install prefix of the packages/static-libs zlib. */
+  readonly zlibPrefix: string
   readonly cFlags: readonly string[]
   readonly cLinkFlags: readonly string[]
 }
 
+function pythonToolchain(recipe: WasiBuildRecipe, zlib: string): PythonToolchain {
+  return { ...wasiBuildConfiguration(recipe, pythonLinkOptions), zlibPrefix: zlib }
+}
+
 export function pythonBuildRecipe(
-  { sdk, sysroot, cFlags, cLinkFlags }: PythonToolchain,
+  { sdk, sysroot, zlibPrefix, cFlags, cLinkFlags }: PythonToolchain,
   env: NodeJS.ProcessEnv = process.env,
   nodeExecutable = resolveNodeRunner(env).executable,
 ) {
@@ -169,6 +178,7 @@ export function pythonBuildRecipe(
     LDFLAGS: [flags]
       .concat(programCOptimizationFlags, ["-Wl,--max-memory=268435456"], cLinkFlags)
       .join(" "),
+    ...zlibConfigureEnv(zlibPrefix),
   }
   return [
     { args: ["configure-build-python", "--", "--config-cache"], env: nativeEnv },
@@ -205,6 +215,7 @@ function stabilizeToolPaths(
     .replaceAll(config.processObject, LOGICAL_PLACEHOLDERS.processObject)
     .replaceAll(config.socketsObject, LOGICAL_PLACEHOLDERS.socketsObject)
     .replaceAll(config.sysroot, LOGICAL_PLACEHOLDERS.sysroot)
+    .replaceAll(config.zlibPrefix, LOGICAL_PLACEHOLDERS.zlib)
     .replaceAll(commandHarness, LOGICAL_PLACEHOLDERS.wasiCommand)
     .replaceAll(nodeExecutable, LOGICAL_PLACEHOLDERS.node)
 }
@@ -223,12 +234,14 @@ export function logicalPythonRecipeSteps(
     CFLAGS: stabilizeToolPaths(step.env.CFLAGS, config, nodeExecutable),
     CPPFLAGS: stabilizeToolPaths(step.env.CPPFLAGS, config, nodeExecutable),
     LDFLAGS: stabilizeToolPaths(step.env.LDFLAGS, config, nodeExecutable),
+    ZLIB_CFLAGS: stabilizeToolPaths(step.env.ZLIB_CFLAGS, config, nodeExecutable),
+    ZLIB_LIBS: stabilizeToolPaths(step.env.ZLIB_LIBS, config, nodeExecutable),
   }))
 }
 
 /**
  * Compute a path-independent toolchain identity from the pinned SDK VERSION, wasi-libc pin/build
- * recipe, linked object bytes, libc archive bytes, and logical build steps. Keeps the path-keyed
+ * recipe, linked object bytes, libc archive bytes, zlib pin, and logical build steps. Keeps the path-keyed
  * local sysroot cache key private so moving identical SDK bytes does not alter `python-build.json`.
  */
 export function portableToolchainIdentity(
@@ -248,6 +261,8 @@ export function portableToolchainIdentity(
   hash.update("\n")
   const libcArchive = resolve(config.sysroot, "lib/wasm32-wasip1/libc.a")
   hash.update(existsSync(libcArchive) ? sha256(readFileSync(libcArchive)) : "no-libc-archive")
+  hash.update("\n")
+  hash.update(readStaticLibraryLock(repositoryRoot)[STATIC_LIBRARY.ZLIB].archiveSha256)
   hash.update("\n")
   hash.update(JSON.stringify(recipeSteps))
   return hash.digest("hex")
@@ -294,10 +309,7 @@ export async function stagePythonArtifact(source: string, output: string, sdk?: 
     )
   })
   const cpythonNotices = readFileSync(resolve(source, "python.NOTICES.txt"), "utf8")
-  writeFileSync(
-    resolve(output, "THIRD_PARTY_NOTICES.txt"),
-    `${cpythonNotices.trimEnd()}\n\n${wasiLibcNotices()}`,
-  )
+  writeFileSync(resolve(output, "THIRD_PARTY_NOTICES.txt"), combinedPythonNotices(cpythonNotices))
   return descriptor
 }
 
@@ -327,6 +339,14 @@ const pythonGuestFiles = {
 function pythonUsageCases(): readonly PythonUsageCase[] {
   return [
     { args: ["--version"], status: 0, stdout: "Python 3.15.2\n" },
+    {
+      args: [
+        "-c",
+        `import gzip,zlib; print(zlib.ZLIB_RUNTIME_VERSION); print(gzip.decompress(gzip.compress(b"waffle" * 99)) == b"waffle" * 99)`,
+      ],
+      status: 0,
+      stdout: `${readStaticLibraryLock(repositoryRoot)[STATIC_LIBRARY.ZLIB].version}\nTrue\n`,
+    },
     {
       args: ["-c", "import os,time; time.sleep(0.001); print(os.getpid())"],
       status: 0,
@@ -616,6 +636,8 @@ export interface PythonCompileOptions {
   readonly prepare?: (
     work: string,
   ) => Promise<{ readonly source: string; readonly initialLib: string }>
+  /** Builds zlib and returns its install prefix. */
+  readonly zlib?: () => Promise<string>
   readonly execute?: PythonExecute
   readonly verifier?: typeof verifyWasiGuest
   readonly verifyInventory?: typeof verifyLinkedInventoryArtifacts
@@ -649,7 +671,8 @@ export async function compilePythonWasi(work: string, options: PythonCompileOpti
     : await preparePythonSource(root, work)
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root, env, stdio: "inherit" })
-  const config = wasiBuildConfiguration({ ...recipe, env }, pythonLinkOptions)
+  const zlib = await (options.zlib ?? (() => ensureZlib(wasiTarget, env)))()
+  const config = pythonToolchain({ ...recipe, env }, zlib)
   assert.ok(hasSysrootOutputs(config.sysroot), `Incomplete Waffle sysroot: ${config.sysroot}`)
   const steps = pythonBuildRecipe(config, env)
   for (const step of steps) {
@@ -750,7 +773,7 @@ export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptIn
 async function qualifyPythonArtifact(output: string, nativeOracle: unknown = null) {
   const runtimeIdentity = auditWaffleSource(repositoryRoot)
   const nodeRunner = resolveNodeRunner()
-  const config = wasiBuildConfiguration(familyRecipe, pythonLinkOptions)
+  const config = pythonToolchain(familyRecipe, zlibPrefix(wasiTarget))
   const wasmPath = resolve(output, "python.wasm")
   verifyWasiGuest(wasmPath, pythonGuestVerification(config.sdk))
   verifyLinkedInventoryArtifacts([{ routeId: pythonStartupRouteId, wasmPath }], {

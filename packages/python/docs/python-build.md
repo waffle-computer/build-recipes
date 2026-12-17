@@ -3,7 +3,7 @@
 Run `node scripts/build-python.ts` (or `bun scripts/build-family.ts python` with
 `WAFFLE_UPSTREAM_ARCHIVE_DIR` populated via
 `bun scripts/download-upstream-archives.ts python --out-dir <dir>`) with Node 26+, Python
-3.13+, a native C compiler, make, and wasi-sdk 34.0 on `PATH`. Set `WASI_SDK_PATH` to the SDK
+3.13+, a native C compiler, make, CMake, Ninja, and wasi-sdk 35.0 on `PATH`. Set `WASI_SDK_PATH` to the SDK
 directory and `WASM_OPT` to the pinned Binaryen `wasm-opt` executable. The build limits CPython's
 official helper to two make jobs via `-X cpu_count=2`, uses CPython's `Platforms/WASI` stages
 (passing the WASI command runner from `@waffle-os/runtime/tooling` via `--host-runner` under the
@@ -13,8 +13,8 @@ The source is unmodified upstream CPython 3.15.2, commit
 `5e58eaad7c58df58dfa8ea549c87996e01dd1077`. The official source archive SHA-256 is
 `8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de`. The final link selects the
 patched sysroot through supported compiler flags, links Waffle's `waffle-process.o` profile before
-CPython's emulated getpid archive, links Waffle's `waffle-sockets.o`, and sets an exact 256 MiB
-memory maximum. `configure` receives `--enable-ipv6`. The verifier checks the retained imports,
+CPython's emulated getpid archive, links Waffle's `waffle-sockets.o` and the zlib that
+`packages/static-libs` builds, and sets an exact 256 MiB memory maximum. `configure` receives `--enable-ipv6`. The verifier checks the retained imports,
 including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_net.socket`, and
 `runtime_net.sendto`.
 
@@ -57,10 +57,12 @@ is a build input for programs that embed Python, such as Blender. It is not a re
   `third-party/cpython/provenance.json`. Upstream's WASI threads branch selects the retired
   `wasm32-wasi-threads` triple and a 10 MiB memory maximum below the 40 MiB initial memory, so it
   cannot link. The interpreter build applies no patches.
+- Like the interpreter, it links the zlib that `packages/static-libs` builds.
 - Objects are `-O2 -g0` without LTO, like the other static libraries embedders link.
 - The output is an installed prefix in `.build/libpython/wasm32-wasip1-threads/<key>/prefix`:
-  `include/python3.15/` (with `pyconfig.h`), `lib/libpython3.15.a`, the HACL* and expat archives
-  its built-in modules need, and this build's generated sysconfig modules in `lib/python3.15/`.
+  `include/python3.15/` (with `pyconfig.h`), `lib/libpython3.15.a`, the HACL*, expat and zlib
+  archives its built-in modules need, and this build's generated sysconfig modules in
+  `lib/python3.15/`.
   The pure-Python standard library is the family's `python-stdlib.tgz` payload; it is not
   repackaged.
 - `libpython-build.json` beside the prefix records the key, source, patches, toolchain, link order
@@ -70,10 +72,10 @@ is a build input for programs that embed Python, such as Blender. It is not a re
 - The key is a hash of `measureLibpythonKeyInputs()`: the build plan `compile` itself runs (the
   resolved compiler and link flags, maximum memory, configure arguments and build directories), the
   source pin and patches, the sysroot identity plus the tree digest of a `WAFFLE_DEV_SYSROOT`, the
-  WASI SDK, Node and host tool fingerprints, the build environment, and the tracked driver, pin and
-  `tools/` files. `ensureLibpython()` reuses a matching entry after re-hashing it;
-  `readLibpython()` only reads one. `tests/libpython-key.test.ts` changes each input and checks
-  that the key changes.
+  zlib store path (which names zlib's own key), the WASI SDK, Node and host tool fingerprints, the
+  build environment, and the tracked driver, pin and `tools/` files. `ensureLibpython()` reuses a
+  matching entry after re-hashing it; `readLibpython()` only reads one.
+  `tests/libpython-key.test.ts` changes each input and checks that the key changes.
 
 `bun run test:embedding` links `tests/embedding/smoke.c` against the prefix and runs it on the real
 runtime through `createRuntime`, with the staged `python-stdlib.tgz` hydrated at `/`. The program

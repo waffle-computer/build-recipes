@@ -11,6 +11,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
+import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { departedThreads, threadBaseline } from "../../../tools/threads/diagnostics.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { LIBPYTHON_TARGET, libpythonToolchain, readLibpython } from "../scripts/libpython.ts"
@@ -18,6 +19,7 @@ import { archiveName, fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
 import { PYTHON_ARGV0, createPythonPayload } from "../src/python-payload.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
+const repositoryRoot = resolve(packageRoot, "../..")
 const distDir = resolve(packageRoot, "dist")
 const smokeSource = resolve(packageRoot, "tests/embedding/smoke.c")
 const smokePath = "/usr/bin/python-embedding-smoke"
@@ -94,6 +96,8 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     assert.deepEqual(result.driver, ["x", ""])
     assert.equal(result.decimal, "0.125")
     assert.equal(result.sha256, "5fab5f43d0b2f975")
+    assert.equal(result.gzip, true)
+    assert.equal(result.zlib, readStaticLibraryLock(repositoryRoot)[STATIC_LIBRARY.ZLIB].version)
     assert.equal(result.counter, "a")
     assert.equal(result.re, "a<1>b<22>")
     assert.deepEqual(result.platform, ["wasi", "wasm32-wasi"])
