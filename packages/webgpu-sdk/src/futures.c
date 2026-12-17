@@ -170,7 +170,9 @@ void waffle_wgpu_wire_unregister(WaffleWgpuConnection *conn, uint32_t token) {
 
 static int grow_futures_table(WaffleWgpuConnection *conn) {
     size_t old_cap = conn->futures_cap;
-    size_t new_cap = (old_cap == 0u) ? WAFFLE_WGPU_INITIAL_FUTURES_CAP : (old_cap * 2u);
+    /* Only a retired instance has no table. Its child requests recycle
+       their slot before unlocking to deliver cancellation. */
+    size_t new_cap = (old_cap == 0u) ? 1u : (old_cap * 2u);
     WaffleWgpuGuestFuture *grown = (WaffleWgpuGuestFuture *)realloc(
         conn->futures, new_cap * sizeof(WaffleWgpuGuestFuture)
     );
@@ -828,7 +830,6 @@ void waffle_wgpu_futures_retire_on_instance_drop(WaffleWgpuConnection *conn) {
     conn->futures_free_head = WAFFLE_WGPU_FREE_NONE;
     conn->futures_active_count = 0u;
     conn->spontaneous_ready_count = 0u;
-    waffle_wgpu_async_pipe_pump(conn);
     waffle_wgpu_conn_wake_waiters(conn);
 
     waffle_mutex_unlock(&conn->mutex);
@@ -1349,6 +1350,9 @@ void *waffle_wgpu_dispatcher_main(void *arg) {
     waffle_cond_broadcast(&conn->wait_cond);
 
     while (!conn->closed && dispatcher_step_once_locked(conn)) {
+        /* A pump can drop the mutex for a nested read. Final release revokes
+           dispatch here, while a host close still needs to deliver results. */
+        if (!conn->dispatcher_started) break;
         if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) continue;
         conn->dispatcher_in_callback = 1u;
         waffle_wgpu_dispatch_spontaneous_and_unlock(conn);
@@ -1406,7 +1410,7 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
 
     conn->comp_buf = buf;
     conn->comp_cap = cap;
-    if (rc < 0) {
+    if (conn->closed || rc < 0) {
         conn->reader_active = 0u;
         waffle_wgpu_conn_mark_closed(conn, 0u);
         return -1;
@@ -1414,7 +1418,7 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
     if (written == 0u) {
         conn->reader_active = 0u;
         waffle_cond_broadcast(&conn->wait_cond);
-        return conn->closed ? -1 : 0;
+        return 0;
     }
 
     apply_completion_batch_locked(conn, written);

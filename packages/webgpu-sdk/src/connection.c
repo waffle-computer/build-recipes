@@ -61,6 +61,9 @@ static void flush_and_close(WaffleWgpuConnection *conn) {
 
 #ifdef WAFFLE_WGPU_THREADED
 static void stop_dispatcher_locked(WaffleWgpuConnection *conn) {
+    /* All devices have lost their last external reference. Drop queued
+       errors before flushing so their device releases reach the runtime. */
+    waffle_wgpu_uncaptured_free_all(conn);
     flush_and_close(conn);
     conn->dispatcher_started = 0u;
     pthread_t thread = conn->dispatcher_thread;
@@ -182,6 +185,9 @@ void waffle_wgpu_dispatch_spontaneous_and_unlock(WaffleWgpuConnection *conn) {
         waffle_wgpu_dispatch_pending_unlocked(conn, uncaptured, batch, count);
         if (!more) return;
         waffle_mutex_lock(&conn->mutex);
+#ifdef WAFFLE_WGPU_THREADED
+        if (!conn->dispatcher_started) break;
+#endif
     }
     waffle_mutex_unlock(&conn->mutex);
 }

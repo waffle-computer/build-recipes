@@ -553,6 +553,19 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         })
       }
 
+      test("final release joins a nested barrier reader without starting an error callback", async () => {
+        const mock = new MockGpuService()
+        const res = await runThreadedWasiWithMockGpu(
+          threadedGuestWasmPath,
+          ["threaded_conformance_guest", "barrier"],
+          mock,
+        )
+        assert.equal(res.exitCode, 0, res.stderr)
+        assert.ok(res.stdout.includes("PASS barrier"))
+        assert.equal(mock.stats.closeCount, 1)
+        assert.equal(countReleasedKind(mock, ["device"]), 1)
+      })
+
       test("24. instance drop retires AllowSpontaneous & rejects post-drop async requests with zero stranded refs", () => {
         const mock = runScenario("instance-drop-retired")
         assert.equal(mock.stats.openCount, 4)
