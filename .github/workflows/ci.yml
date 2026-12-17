@@ -416,9 +416,9 @@ jobs:
 
       - name: Run upstream static library tests on the Waffle runtime
         env:
-          STATIC_LIBS_GROUP: ${{ matrix.group }}
+          GROUP: ${{ matrix.group }}
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/static-libs
-        run: bun test packages/static-libs/tests/static-libs-wasi.test.ts
+        run: bun scripts/test-static-libs.ts "$GROUP"
 
       - name: Prune store entries outside this group's exact keys
         env:
