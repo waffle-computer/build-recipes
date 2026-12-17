@@ -369,7 +369,7 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
       "Description: Waffle static Wayland client library",
       `Version: ${versions.wayland}`,
       "Cflags: -I${includedir}",
-      `Libs: ${libs.waylandClientLib} ${libs.ffiLib}`,
+      "Libs: -L${libdir} -lwayland-client -lffi",
     ],
     "wayland-cursor.pc": [
       "Name: Wayland Cursor",
@@ -377,14 +377,14 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
       `Version: ${versions.wayland}`,
       "Requires: wayland-client",
       "Cflags: -I${includedir}",
-      `Libs: ${libs.waylandCursorLib}`,
+      "Libs: -L${libdir} -lwayland-cursor",
     ],
     "xkbcommon.pc": [
       "Name: xkbcommon",
       "Description: Waffle static libxkbcommon library",
       `Version: ${versions.xkbcommon}`,
       "Cflags: -I${includedir}",
-      `Libs: ${libs.xkbcommonLib}`,
+      "Libs: -L${libdir} -lxkbcommon",
     ],
     // What a project generates its protocol code with: the host scanner and the protocol files.
     "wayland-scanner.pc": [
