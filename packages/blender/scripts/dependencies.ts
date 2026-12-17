@@ -16,8 +16,10 @@ export const BLENDER_TARGET = WASI_THREADS_TARGET
 const BLENDER_WASI_EMULATIONS: readonly WasiEmulation[] = [
   WASI_EMULATION.MMAN,
   WASI_EMULATION.PROCESS_CLOCKS,
-  WASI_EMULATION.GETPID,
 ]
+
+/** Placeholder `getpid` CPython's own link uses. The toolchain links Waffle's real one. */
+const GETPID_PLACEHOLDER = "-lwasi-emulated-getpid"
 
 /** A set of installed libraries, as one CMake configure sees them. */
 export interface InstalledDependencies {
@@ -45,6 +47,7 @@ export async function installStaticLibraries(
 
 async function installPython(env: NodeJS.ProcessEnv): Promise<InstalledDependencies> {
   const python = await ensureLibpython(env)
+  const libraries = python.libraries.filter((library) => library !== GETPID_PLACEHOLDER)
   return {
     prefixes: [python.prefix],
     pkgConfigDirs: [],
@@ -54,7 +57,7 @@ async function installPython(env: NodeJS.ProcessEnv): Promise<InstalledDependenc
       `-DPYTHON_ROOT_DIR=${python.prefix}`,
       `-DPYTHON_INCLUDE_DIR=${python.includeDir}`,
       `-DPYTHON_INCLUDE_CONFIG_DIR=${python.includeDir}`,
-      `-DPYTHON_LIBRARY=${python.libraries.join(";")}`,
+      `-DPYTHON_LIBRARY=${libraries.join(";")}`,
       `-DPYTHON_LIBPATH=${join(python.prefix, "lib")}`,
       // Extension modules are built in: no module loads symbols back out of the program.
       "-DPYTHON_LINKFLAGS=",
@@ -72,7 +75,12 @@ async function installWindowSystem(): Promise<InstalledDependencies> {
   const wayland = sdk.wayland.targets[BLENDER_TARGET]
   assert.ok(wayland, `The Wayland SDK was not built for ${BLENDER_TARGET}`)
   return {
-    prefixes: [epoxy.prefixDir, wink.outDir].concat(sdk.includeDirs, sdk.wayland.includeDir),
+    // FindPkgConfig resolves each `-l` through find_library, which only looks inside prefixes.
+    prefixes: [epoxy.prefixDir, wink.outDir].concat(
+      sdk.includeDirs,
+      sdk.wayland.includeDir,
+      wayland.libDir,
+    ),
     pkgConfigDirs: [wayland.pkgConfigDir],
     wasiEmulations: [],
     cmakeOptions: [

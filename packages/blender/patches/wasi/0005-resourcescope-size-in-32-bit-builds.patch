@@ -1,0 +1,17 @@
+wasi: ResourceScope size in 32-bit builds
+
+ResourceScope holds two references. The check spelled their size for 64-bit pointers.
+
+diff --git a/source/blender/blenlib/BLI_resource_scope.hh b/source/blender/blenlib/BLI_resource_scope.hh
+index 4bb472d..9be3bb2 100644
+--- a/source/blender/blenlib/BLI_resource_scope.hh
++++ b/source/blender/blenlib/BLI_resource_scope.hh
+@@ -141,7 +141,7 @@ class ResourceScope : NonMovable {
+  * from #NonCopyable. That happens because then there would be two #NonCopyable types at the same
+  * address which is not allowed. The proper solution is probably to change how NonCopyable and
+  * NonMovable are used overall. */
+-static_assert(sizeof(ResourceScope) == 16);
++static_assert(sizeof(ResourceScope) == 2 * sizeof(void *));
+ 
+ /* -------------------------------------------------------------------- */
+ /** \name #ResourceScope Inline Methods

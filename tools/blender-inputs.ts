@@ -16,12 +16,3 @@ export const BLENDER_STATIC_LIBRARIES: readonly StaticLibrary[] = [
   STATIC_LIBRARY.OPENCOLORIO,
   STATIC_LIBRARY.OPENIMAGEIO,
 ]
-
-/** Packages besides packages/static-libs whose files are inputs of the Blender build. */
-export const BLENDER_INPUT_PACKAGES = [
-  "packages/blender",
-  "packages/epoxy-wink",
-  "packages/python",
-  "packages/webgpu-sdk",
-  "packages/wink",
-] as const

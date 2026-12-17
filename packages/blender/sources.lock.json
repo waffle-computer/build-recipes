@@ -33,15 +33,15 @@
     },
     {
       "path": "patches/wasi/0001-platform-configuration.patch",
-      "sha256": "9ae32f4118d1e5944bf2ed6bc574aed75f65e1e9d4801ac6b859db29c29f0e37"
+      "sha256": "3185259a837cef1c00892c121768f800be533337a5838670dfe685a6056e2540"
     },
     {
       "path": "patches/ghost/0001-opengl-on-wink-for-wayland.patch",
-      "sha256": "cdf59d8c34972768f5090163d0ec934120120deb5c669de66bced803c08dc8af"
+      "sha256": "1db22aed76224ea812ea134b818518a6124c9615e49fab0f4f0d722b3a33122d"
     },
     {
       "path": "patches/blendfile/0001-pointers-in-32-bit-builds.patch",
-      "sha256": "05cf248d75ff4fc8b63e588de79e0e46053afcf3e5744768f97e683577712130"
+      "sha256": "37a6f501a8ee037e29bd34ed89c867ae111d3f0b3a36ff10e2b2461d5ab763d5"
     },
     {
       "path": "patches/python/0001-allow-load-common-constant-in-drivers.patch",
@@ -50,6 +50,46 @@
     {
       "path": "patches/wasi/0002-task-worker-stack-size.patch",
       "sha256": "50951c938e6c8443e1d6f00790d6cff4a832e6c6144be87dc5f560c1aa500888"
+    },
+    {
+      "path": "patches/wasi/0003-aligned-allocation.patch",
+      "sha256": "fe59e6bd159e75d8814f81196b8ffb2dee2d54bbfa63cb632d49493e77a47121"
+    },
+    {
+      "path": "patches/gpu/0001-shader-tool-invalid-scopes-in-32-bit-builds.patch",
+      "sha256": "31484f4dafc5e580df1210f5642b3a051f3e5ea010c115c3ef03931d9905ab47"
+    },
+    {
+      "path": "patches/blendfile/0002-scene-alignment-in-32-bit-builds.patch",
+      "sha256": "f2514030d633fe950ad894832cdae3228db780dd6199c14d263da50f20ec87ef"
+    },
+    {
+      "path": "patches/wasi/0004-posix-calls.patch",
+      "sha256": "48763f8885cb54094bcd8b6fcee72c418782d0ba94b356965bc13d6330b96574"
+    },
+    {
+      "path": "patches/wasi/0005-resourcescope-size-in-32-bit-builds.patch",
+      "sha256": "ea8066ad5b0613360180af84edd4a1219274f0c73f32c47b623cec7427c21e33"
+    },
+    {
+      "path": "patches/wasi/0006-driver-math-errors-without-fp-flags.patch",
+      "sha256": "a8a356cc85061eecc919e1830e152303c5d709d55f6bfa6ce4bd5fefb418a866"
+    },
+    {
+      "path": "patches/wasi/0007-move-to-trash-through-posix-spawn.patch",
+      "sha256": "bd97253a522ccee52538ddb04aa8ab1d1819c13196cdfc7ef72d853e1656521b"
+    },
+    {
+      "path": "patches/build/0003-opensubdiv-without-its-opengl-buffers.patch",
+      "sha256": "e9ee5959c5e4e9142fc6a02fdc5ab53c38d9a9db3c1015d6c3f8466288c383d2"
+    },
+    {
+      "path": "patches/build/0004-missing-standard-headers.patch",
+      "sha256": "027bd720ab3e660a60778bd0710fe6d4a1f61932cb5c8583a22cea62fa883ded"
+    },
+    {
+      "path": "patches/wasi/0008-cache-keys-in-32-bit-builds.patch",
+      "sha256": "22fe342840c69b7e8cc7af9536757021b14d97ddaee2a2678fb737d29debd95b"
     }
   ],
   "wasiLibc": {

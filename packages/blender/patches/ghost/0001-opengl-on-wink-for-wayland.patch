@@ -70,10 +70,10 @@ index 0000000..bf79907
 +unset(_name)
 +unset(_variable)
 diff --git a/build_files/cmake/platform/platform_unix.cmake b/build_files/cmake/platform/platform_unix.cmake
-index ec1e2b9..b66702a 100644
+index 43dada2..b4a6141 100644
 --- a/build_files/cmake/platform/platform_unix.cmake
 +++ b/build_files/cmake/platform/platform_unix.cmake
-@@ -741,7 +741,6 @@ if(WITH_GHOST_WAYLAND)
+@@ -742,7 +742,6 @@ if(WITH_GHOST_WAYLAND)
  
    if(_use_system_wayland)
      pkg_check_modules(wayland-client wayland-client>=1.12)
@@ -81,7 +81,7 @@ index ec1e2b9..b66702a 100644
      pkg_check_modules(wayland-scanner wayland-scanner)
      pkg_check_modules(wayland-cursor wayland-cursor)
      pkg_check_modules(wayland-protocols wayland-protocols>=1.31)
-@@ -773,23 +772,24 @@ if(WITH_GHOST_WAYLAND)
+@@ -774,23 +773,24 @@ if(WITH_GHOST_WAYLAND)
      endif()
  
      set(wayland-client_INCLUDE_DIRS "${LIBDIR}/wayland/include")

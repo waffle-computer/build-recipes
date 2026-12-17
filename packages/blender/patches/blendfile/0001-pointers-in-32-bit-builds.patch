@@ -281,7 +281,7 @@ index 49840b1..bd98974 100644
  
  }  // namespace blender
 diff --git a/source/blender/blenloader_core/CMakeLists.txt b/source/blender/blenloader_core/CMakeLists.txt
-index 4858e30..f34fd4f 100644
+index 4858e30..26116a9 100644
 --- a/source/blender/blenloader_core/CMakeLists.txt
 +++ b/source/blender/blenloader_core/CMakeLists.txt
 @@ -4,6 +4,7 @@
@@ -292,6 +292,14 @@ index 4858e30..f34fd4f 100644
  )
  
  set(INC_SYS
+@@ -21,6 +22,7 @@ set(SRC
+ 
+ set(LIB
+   PRIVATE bf::blenlib
++  PRIVATE bf::intern::guardedalloc
+ )
+ 
+ blender_add_lib(bf_blenloader_core "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
 diff --git a/source/blender/blenloader_core/intern/blo_core_bhead.cc b/source/blender/blenloader_core/intern/blo_core_bhead.cc
 index 412463e..c34f861 100644
 --- a/source/blender/blenloader_core/intern/blo_core_bhead.cc
