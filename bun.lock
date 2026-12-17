@@ -5,7 +5,7 @@
     "": {
       "name": "waffle-build-recipes",
       "dependencies": {
-        "@waffle-os/runtime": "0.0.199",
+        "@waffle-os/runtime": "0.0.200",
         "aws4fetch": "1.0.20",
       },
       "devDependencies": {
@@ -292,7 +292,7 @@
 
     "@typescript/typescript-win32-x64": ["@typescript/typescript-win32-x64@7.0.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0BQ3HkAHHlKLSp1qRvf3SUhGpGsDuhB/jgFw75guyqbxJqEaS0Cw/VFO8i2nHglJUzQCRtMMR/IBAKE3ETMC4g=="],
 
-    "@waffle-os/runtime": ["@waffle-os/runtime@0.0.199", "", { "peerDependencies": { "playwright": "^1.65.2" }, "optionalPeers": ["playwright"] }, "sha512-x/Y04CXhD6nr2ZBNAhtESP5YcnaiFSXvD5cyWlEvnnFRH5C2XFxtTUtrFjOWqrERYu9stKY4O32sN8H/wYfPMA=="],
+    "@waffle-os/runtime": ["@waffle-os/runtime@0.0.200", "", { "peerDependencies": { "playwright": "^1.65.2" }, "optionalPeers": ["playwright"] }, "sha512-bP92AEH4Xbjph6Ld3hSyM22bNsVXbxR0fR7gMuSTQo8aq3j+Il678gtLcHf4azsBFJ0N7ri8bmbHDARQaa6Qjw=="],
 
     "aws4fetch": ["aws4fetch@1.0.20", "", {}, "sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g=="],
 
