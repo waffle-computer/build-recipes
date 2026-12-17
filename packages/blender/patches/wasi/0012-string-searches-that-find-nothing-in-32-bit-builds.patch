@@ -1,0 +1,78 @@
+wasi: string searches that find nothing in 32-bit builds
+
+StringRef searches return a signed 64-bit -1, and nine places compare it with std::string::npos. That only matches where size_t has 64 bits. Here every imported OBJ curve lost its name, and output paths treated a ### frame number as invalid.
+
+diff --git a/source/blender/blenkernel/intern/path_templates.cc b/source/blender/blenkernel/intern/path_templates.cc
+index 20c5eec..bf70710 100644
+--- a/source/blender/blenkernel/intern/path_templates.cc
++++ b/source/blender/blenkernel/intern/path_templates.cc
+@@ -524,7 +524,7 @@ static int format_float_to_string(const FormatSpecifier &format,
+ 
+       /* If the string consists only of digits and a possible negative sign, then
+        * we append a ".0" to match Python. */
+-      if (StringRef(r_output_string).find_first_not_of("-0123456789") == std::string::npos) {
++      if (StringRef(r_output_string).find_first_not_of("-0123456789") == StringRef::not_found) {
+         r_output_string[output_length] = '.';
+         r_output_string[output_length + 1] = '0';
+         r_output_string[output_length + 2] = '\0';
+@@ -598,7 +598,7 @@ static FormatSpecifier parse_format_specifier(StringRef format_specifier)
+   }
+ 
+   /* If it's all digit specifiers, then format as an integer. */
+-  if (format_specifier.find_first_not_of("#") == std::string::npos) {
++  if (format_specifier.find_first_not_of("#") == StringRef::not_found) {
+     format.integer_digit_count = format_specifier.size();
+ 
+     format.type = FormatSpecifierType::INTEGER;
+@@ -608,9 +608,11 @@ static FormatSpecifier parse_format_specifier(StringRef format_specifier)
+   /* If it's digit specifiers and a dot, format as a float. */
+   const int64_t dot_index = format_specifier.find_first_of('.');
+   const int64_t dot_index_last = format_specifier.find_last_of('.');
+-  const bool found_dot = dot_index != std::string::npos;
++  const bool found_dot = dot_index != StringRef::not_found;
+   const bool only_one_dot = dot_index == dot_index_last;
+-  if (format_specifier.find_first_not_of(".#") == std::string::npos && found_dot && only_one_dot) {
++  if (format_specifier.find_first_not_of(".#") == StringRef::not_found && found_dot &&
++      only_one_dot)
++  {
+     StringRef left = format_specifier.substr(0, dot_index);
+     StringRef right = format_specifier.substr(dot_index + 1);
+ 
+@@ -808,7 +810,7 @@ static std::optional<Error> token_to_syntax_error(const Token &token)
+ 
+ bool BKE_path_contains_template_syntax(StringRef path)
+ {
+-  return path.find_first_of("{}") != std::string_view::npos;
++  return path.find_first_of("{}") != StringRef::not_found;
+ }
+ 
+ /**
+diff --git a/source/blender/gpu/intern/gpu_shader.cc b/source/blender/gpu/intern/gpu_shader.cc
+index 3189b89..ab0813e 100644
+--- a/source/blender/gpu/intern/gpu_shader.cc
++++ b/source/blender/gpu/intern/gpu_shader.cc
+@@ -52,7 +52,7 @@ void Shader::dump_source_to_disk(StringRef shader_name,
+   }
+   else if (pattern.startswith("*") && pattern.endswith("*")) {
+     std::string sub_str = pattern.substr(1, pattern.size() - 2);
+-    if (shader_name.find(sub_str) == std::string::npos) {
++    if (shader_name.find(sub_str) == StringRef::not_found) {
+       return;
+     }
+   }
+diff --git a/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc b/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc
+index 269f517..b888693 100644
+--- a/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc
++++ b/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc
+@@ -397,8 +397,9 @@ static void geom_add_curve_parameters(Geometry *geom, const char *p, const char
+ 
+ static void geom_update_group(const StringRef rest_line, string &r_group_name)
+ {
+-  if (rest_line.find("off") != string::npos || rest_line.find("null") != string::npos ||
+-      rest_line.find("default") != string::npos)
++  if (rest_line.find("off") != StringRef::not_found ||
++      rest_line.find("null") != StringRef::not_found ||
++      rest_line.find("default") != StringRef::not_found)
+   {
+     /* Set group for future elements like faces or curves to empty. */
+     r_group_name = "";

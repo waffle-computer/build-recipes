@@ -40,6 +40,13 @@ describe("outcome of a background test", () => {
     )
   })
 
+  test("finds failed cases even when the script exits with 0", () => {
+    const cases = ["test_b", "test_a (file_type='AVIF', planes=24)"]
+    const exited = { code: 0, ending: "exited" }
+    checkOutcome(exited, UNITTEST_OUTPUT, { reason: "known", cases })
+    assert.throws(() => checkOutcome(exited, UNITTEST_OUTPUT), /Failed cases/)
+  })
+
   test("rejects an expected failure that passes now, or fails differently", () => {
     const expected = { reason: "known", error: "No module named 'numpy'" }
     assert.throws(() => checkOutcome({ code: 0, ending: "exited" }, "", expected), /Passes now/)

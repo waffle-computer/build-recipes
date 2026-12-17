@@ -6,12 +6,35 @@ const NO_SEMAPHORES =
 const BOOLEAN_ORDER =
   "The float boolean solver walks tables keyed by pointers, so the order of its result depends on " +
   "memory addresses. It does on the desktop too"
+const NO_NUMPY = "The test itself needs NumPy, which isn't bundled"
+const NUMPY_IMPORT = "No module named 'numpy'"
 const NO_OPENVDB = "OpenVDB is off, so there are no volume grids"
 const NO_CYCLES = "Cycles is off"
 
 /** Upstream tests that fail here, by their CTest name. */
 export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
+  assets_remote_library_listing_downloader_test: {
+    reason: NO_SEMAPHORES,
+    error: "'_multiprocessing' was not found",
+  },
   bl_node_link_drag: { reason: NO_CYCLES, cases: ["test_cycles_shader_nodes"] },
+  bl_sculpt_automasking: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  bl_sculpt_brush_curve_presets: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  bl_sculpt_brushes: {
+    reason: NO_NUMPY,
+    cases: /^test_\w+_creates_valid_data/,
+    error: "FAILED (errors=99, skipped=7)",
+  },
+  bl_sculpt_face_set: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  bl_sculpt_mask: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  bl_sculpt_mesh_filter: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  bl_vertex_paint_brushes: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  bl_voxel_remesh: { reason: NO_OPENVDB, cases: ["test_operator_remeshes_basic_cube"] },
+  bl_voxel_remesh_compare: {
+    reason: NO_OPENVDB,
+    error: "Voxel remesher failed to create mesh",
+  },
+  bl_weight_paint_brushes: { reason: NO_NUMPY, error: NUMPY_IMPORT },
   blendfile_header: {
     reason: "Expects the header of a file saved by a 64-bit build",
     cases: ["test_current"],
@@ -57,13 +80,29 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
       "test_write_and_detect_all_types (type_id='AVIF')",
     ],
   },
+  io_fbx_import: {
+    reason: "FBX import is off",
+    cases: /^test_import_fbx /,
+    error: "FAILED (errors=97)",
+  },
+  io_gltf_export: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  io_gltf_import: {
+    reason: "The glTF add-on isn't bundled",
+    cases: /^test_import_gltf /,
+    error: "FAILED (errors=8)",
+  },
+  io_gltf_roundtrip: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  io_ply_import: {
+    reason: "Colors keep the sign of a negative zero, which upstream's SSE code drops",
+    cases: ["test_import_ply [float_formats_a]", "test_import_ply [float_formats_b]"],
+  },
   modifiers: {
     reason: BOOLEAN_ORDER,
     cases: ["BooleandDiffBMeshCollection", "BooleandDiffBMeshObject", "CubeMaskFirst"],
   },
   script_bundled_modules: {
     reason: "Imports everything in Blender's own Python bundle, such as OpenUSD and Cython",
-    error: "No module named",
+    error: "was not found",
   },
   script_disk_file_hash_service_test: {
     reason: "Python has no _sqlite3 yet",
@@ -91,5 +130,9 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
     reason: "wasi-libc's acosf(0) is one step below pi/2",
     cases: ["test_orthogonal"],
   },
-  script_pyapi_prop_array: { reason: "NumPy isn't bundled", error: "No module named 'numpy'" },
+  script_pyapi_prop_array: { reason: NO_NUMPY, error: NUMPY_IMPORT },
+  sequencer_input_colorspace: {
+    reason: "Reads movie files, and FFmpeg is off",
+    cases: ["test_hlg", "test_p3", "test_pq"],
+  },
 }

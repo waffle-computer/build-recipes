@@ -64,7 +64,10 @@ export function checkOutcome(
     assert.equal(run.code, 0, `Exit code ${run.code}${tail}`)
     return
   }
-  assert.notEqual(run.code, 0, `Passes now, so drop its expected failure: ${expected.reason}`)
-  checkCases(failedCases(output), expected, tail)
+  const failed = failedCases(output)
+  // One upstream script exits with 0 whatever its cases do, so the status alone proves nothing.
+  const passes = run.code === 0 && failed.length === 0
+  assert.ok(!passes, `Passes now, so drop its expected failure: ${expected.reason}`)
+  checkCases(failed, expected, tail)
   if (expected.error) assert.ok(ending(output).includes(expected.error), `Another error${tail}`)
 }

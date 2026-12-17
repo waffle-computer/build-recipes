@@ -183,6 +183,10 @@
     {
       "path": "patches/build/0005-without-the-fbx-gltf-and-translation-add-ons.patch",
       "sha256": "a593dab3aba1f8556d46cb01ed6aec839f6a9446b168653829a7672fceda0af7"
+    },
+    {
+      "path": "patches/wasi/0012-string-searches-that-find-nothing-in-32-bit-builds.patch",
+      "sha256": "d7be1c06217d8e3bd85b4004cbe5a44a149657d602acd79cb3e252f269cabc2d"
     }
   ],
   "wasiLibc": {
