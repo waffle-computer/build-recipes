@@ -20,6 +20,16 @@ C11 `webgpu.h` guest client (`libwaffle-webgpu.a`) and optional private-queue Wa
   - Writes `wayland-client.pc`, `wayland-cursor.pc`, and `xkbcommon.pc` under `.build/wayland-sdk/<target>/pkgconfig` for CMake and Meson consumers.
   - Each target's archives are reused while an exact-input key (upstream pins, packaged runtime inputs, sysroot, flags, and this script) is unchanged. `WAFFLE_UPSTREAM_ARCHIVE_DIR` switches to strict offline mode, which fails before any download or compile when a pinned archive is missing or corrupt.
 
+## Callback and connection lifetime
+
+`WaitAnyOnly` delivers completed work in `wgpuInstanceWaitAny`. `AllowProcessEvents` also permits delivery in `wgpuInstanceProcessEvents`. Only `AllowSpontaneous` permits delivery on the dispatcher thread during normal operation.
+
+When you drop the last instance reference, `wgpuInstanceRelease` cancels all callbacks the SDK has yet to claim for delivery. The releasing thread calls them with `CallbackCancelled` before returning, even when they span multiple batches. A child handle can outlive the instance. Synchronous operations on it still work, and new asynchronous requests receive cancellation on the calling thread.
+
+The last handle release flushes pending commands and closes the runtime connection before returning. You can open another connection immediately. In a threaded guest, the releasing thread also joins the dispatcher unless the dispatcher is delivering callbacks.
+
+A spontaneous callback already in progress might need a lock held by the releasing thread. In that case the dispatcher finishes its batch and exits on its own. This also lets a callback release the last handle without joining itself. Keep userdata for spontaneous callbacks alive until they finish, even if the last release has returned.
+
 ## Commands
 
 ```sh
