@@ -225,7 +225,7 @@ function extractTarball(archivePath: string, destDir: string): void {
 
 function readMesonVersion(dirPath: string): string {
   const meson = readFileSync(join(dirPath, "meson.build"), "utf8")
-  const match = meson.match(/^\s*version:\s*'(\d+\.\d+\.\d+(?:-[\w.]+)?)'/m)
+  const match = meson.match(/^\s*version:\s*'(\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?)'/m)
   assert.ok(match && match[1], `Failed to parse project version from ${dirPath}/meson.build`)
   return match[1]
 }
