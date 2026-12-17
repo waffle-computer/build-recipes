@@ -58,6 +58,14 @@ const PERMISSIVE_ORDER = [
   // The ICC Software License 0.2 (a BSD-style license) of the SampleICC code OpenColorIO
   // compiles in. It has no SPDX identifier.
   "LicenseRef-ICC-Software-License-0.2",
+  // Notices in single Eigen source files. Boehm-GC is the text Xerox put on the SuperLU code in
+  // SparseLU. The others have no SPDX identifier: COLAMD asks that its notice and availability
+  // statement stay on every copy, Intel's 4x4 inverse that its notice does, and the half-float
+  // conversions by Fabian Giesen only disclaim warranty.
+  "Boehm-GC",
+  "LicenseRef-COLAMD",
+  "LicenseRef-Intel-Matrix-Library",
+  "LicenseRef-Giesen-Half",
 ] as const
 
 const COPYLEFT_ORDER = [

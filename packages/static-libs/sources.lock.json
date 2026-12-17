@@ -463,7 +463,7 @@
       "archive": "https://gitlab.com/libeigen/eigen/-/archive/8a1083e9bf41b91fdea6546681f806154efdc25a/eigen-8a1083e9bf41b91fdea6546681f806154efdc25a.tar.gz",
       "archiveSha256": "cc28a84fdec496c6777596350ea805519bf10f717d21044ae6ba3dd562183a26",
       "archiveBytes": 3024705,
-      "spdx": "Apache-2.0 AND BSD-3-Clause AND MPL-2.0",
+      "spdx": "Apache-2.0 AND BSD-3-Clause AND Boehm-GC AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-Intel-Matrix-Library AND MPL-2.0",
       "licenses": [
         {
           "path": "COPYING.README",
@@ -480,6 +480,41 @@
         {
           "path": "COPYING.BSD",
           "sha256": "51928dce36213c5333ba3172e847d735d4c6e9b7ff2722a326c49067155b82eb"
+        },
+        {
+          "path": "Eigen/src/SparseCore/SparseColEtree.h",
+          "lines": [10, 29],
+          "sha256": "d2da3524aa550fd668a58dd68c585735d052adbf719d2082a0694c293411148b"
+        },
+        {
+          "path": "Eigen/src/SparseLU/SparseLU_column_bmod.h",
+          "lines": [11, 30],
+          "sha256": "5d7de18d503e3a17983c7383bedeb77a624bdbcfbc26411cba63c1f4f5b70c63"
+        },
+        {
+          "path": "Eigen/src/SparseLU/SparseLU_column_dfs.h",
+          "lines": [10, 29],
+          "sha256": "f0ad8b4f58ad8373930c3dc6d86d28344a2fade22375d7d89a6a787ab81fce11"
+        },
+        {
+          "path": "Eigen/src/OrderingMethods/Eigen_Colamd.h",
+          "lines": [10, 44],
+          "sha256": "620f7bc8b8bfecfc236a4ae7e7e671640ba84f6c5906eb471b3af6343f855553"
+        },
+        {
+          "path": "Eigen/src/Geometry/AlignedBox.h",
+          "lines": [10, 44],
+          "sha256": "47eb378b0b6a16e7d241aa6e49c55eb9ed19bb9791f4d041f6a89dff377b96d8"
+        },
+        {
+          "path": "Eigen/src/LU/arch/InverseSize4.h",
+          "lines": [19, 32],
+          "sha256": "2577ab4642225a4fcac674fe655be48caa005cff1ecf8a21af9abe38e5e46cf7"
+        },
+        {
+          "path": "Eigen/src/Core/arch/Default/Half.h",
+          "lines": [8, 25],
+          "sha256": "073dc99e4587d98fddaddfd63401e348afa3f1b883a377c65f9bf9e69f959d3f"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
