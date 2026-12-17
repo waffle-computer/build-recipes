@@ -256,7 +256,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
         sourceRelative: "third-party/cpython/LICENSE",
         publicFilename: "python-license-cpython-LICENSE.txt",
       },
-    ],
+    ].concat(staticLibraryLicenseCopies(FAMILY.PYTHON)),
   },
   ripgrep: {
     declaredSpdx: "MIT",

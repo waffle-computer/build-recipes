@@ -1,6 +1,6 @@
 # Waffle static-libs
 
-Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi and tar both link the zlib here.
+Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python and tar all link the zlib here.
 
 | Group       | Libraries                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------- |

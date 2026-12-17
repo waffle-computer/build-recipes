@@ -357,7 +357,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     needsCargo: false,
     needsNativeCc: true,
     needsBison: false,
-    needsCmakeNinja: false,
+    needsCmakeNinja: true,
     needsLocales: false,
     needsPythonDriver: true,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
