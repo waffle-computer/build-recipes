@@ -355,11 +355,18 @@ jobs:
           target: wasm32-wasip1,wasm32-wasip1-threads
           cxx: "true"
 
+      - name: Compute static library archive cache key
+        id: upstream-archives
+        run: |
+          set -euo pipefail
+          key="$(bun scripts/download-upstream-archives.ts static-libs --cache-key)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
       - name: Restore digest-checked static library archive cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .waffle-cache/upstream-archives/static-libs
-          key: upstream-archives-static-libs-${{ hashFiles('packages/static-libs/sources.lock.json') }}
+          key: ${{ steps.upstream-archives.outputs.key }}
 
       - name: Download pinned static library archives
         env:
