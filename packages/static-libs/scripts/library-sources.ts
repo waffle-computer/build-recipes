@@ -51,8 +51,7 @@ function upstreamCopy(candidates: readonly string[], header: string): string | u
 function builtFiles({ ninja, buildDir, targets }: FinishedBuild): string[] {
   // A header-only library compiles nothing of its own.
   if (targets.length === 0) return []
-  const { compiled, inputs } = ninjaBuildSources(ninja, buildDir, targets)
-  return inputs.filter(hasCommentSyntax).concat(compiled)
+  return ninjaBuildSources(ninja, buildDir, targets)
 }
 
 export function librarySources(build: FinishedBuild): LibrarySources {
