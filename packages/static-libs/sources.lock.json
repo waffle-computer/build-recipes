@@ -420,7 +420,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
       "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
       "archiveBytes": 14122936,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
       "licenses": [
         {
           "path": "LICENSE",
@@ -429,6 +429,16 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        },
+        {
+          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
+          "lines": [1, 27],
+          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
+        },
+        {
+          "path": "ext/sampleicc/src/include/icProfileHeader.h",
+          "lines": [77, 158],
+          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
