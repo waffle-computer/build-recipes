@@ -512,9 +512,9 @@
         {
           "path": "patches/tessellation-include-cstdlib.patch",
           "sha256": "d5a69eb11cd5643dc7de3fe87985c7025e9b78c3e8f39b3553b5cf51817af205"
-          }
-        ]
-      },
+        }
+      ]
+    },
     "opencolorio": {
       "name": "OpenColorIO",
       "version": "2.5.0",
