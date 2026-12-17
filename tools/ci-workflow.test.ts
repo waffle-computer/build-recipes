@@ -146,6 +146,8 @@ describe("CI workflow security and gate invariants", () => {
       "key: static-libs-${{ matrix.group }}-${{ steps.store-key.outputs.key }}",
     )
     expect(staticLibs).toContain("cli.ts prune --group")
+    // Through run-gate, so a Bun 1.4.4 allocator crash repeats one library's tests once.
+    expect(staticLibs).toContain('run: bun scripts/test-static-libs.ts "$GROUP"')
     const staticBuild = staticLibs.indexOf("- name: Build static libraries from pinned archives")
     expect(staticBuild).toBeGreaterThan(0)
     expect(staticLibs.slice(staticBuild)).not.toContain("GITHUB_TOKEN")
