@@ -52,6 +52,25 @@ typedef struct { int called; WGPUQueueWorkDoneStatus status; } WorkOut;
 typedef struct { int called; WGPUMapAsyncStatus status; } MapOut;
 typedef struct { int called; WGPUCreatePipelineAsyncStatus status; WGPUComputePipeline pipeline; } ComputePipeOut;
 
+typedef struct DropProbe {
+    pthread_t releaser;
+    _Atomic int wrong_thread;
+    unsigned delivered;
+} DropProbe;
+
+static int check_drop_thread(DropProbe *probe) {
+    if (probe == NULL) return 1;
+    if (!pthread_equal(pthread_self(), probe->releaser)) {
+        atomic_store(&probe->wrong_thread, 1);
+        return 0;
+    }
+    /* Give the reader a full poll cycle to compete for the remaining batches. */
+    if (probe->delivered++ == 0u) {
+        (void)test_sync_wait_parked_completions(test_sync_parked_completions_total() + 1u);
+    }
+    return 1;
+}
+
 static void on_adapter(WGPURequestAdapterStatus st, WGPUAdapter a, WGPUStringView msg, void *u1, void *u2) {
     (void)msg; (void)u2;
     AdapterOut *o = (AdapterOut *)u1;
@@ -61,7 +80,8 @@ static void on_adapter(WGPURequestAdapterStatus st, WGPUAdapter a, WGPUStringVie
 }
 
 static void on_device(WGPURequestDeviceStatus st, WGPUDevice d, WGPUStringView msg, void *u1, void *u2) {
-    (void)msg; (void)u2;
+    (void)msg;
+    if (!check_drop_thread(u2)) return;
     DeviceOut *o = (DeviceOut *)u1;
     o->called += 1;
     o->status = st;
@@ -83,7 +103,8 @@ static void on_lost(
 }
 
 static void on_work(WGPUQueueWorkDoneStatus st, WGPUStringView msg, void *u1, void *u2) {
-    (void)msg; (void)u2;
+    (void)msg;
+    if (!check_drop_thread(u2)) return;
     WorkOut *o = (WorkOut *)u1;
     o->called += 1;
     o->status = st;
@@ -552,7 +573,9 @@ static void *map_pub_thread(void *arg) {
     return NULL;
 }
 
-static void saturate_wire_slots(WGPUInstance inst, WGPUDevice dev, WGPUQueue q, WorkOut *outs, WGPUFuture *futs) {
+static void saturate_wire_slots(
+    WGPUInstance inst, WGPUDevice dev, WGPUQueue q, WorkOut *outs, WGPUFuture *futs, DropProbe *probe
+) {
     wgpuDeviceSetLabel(dev, (WGPUStringView){ "HOLD_BATCH_START", WGPU_STRLEN });
     wgpuInstanceProcessEvents(inst);
     for (uint32_t i = 0u; i < 64u; ++i) {
@@ -562,6 +585,7 @@ static void saturate_wire_slots(WGPUInstance inst, WGPUDevice dev, WGPUQueue q, 
         wcb.mode = WGPUCallbackMode_WaitAnyOnly;
         wcb.callback = on_work;
         wcb.userdata1 = &outs[i];
+        wcb.userdata2 = probe;
         futs[i] = wgpuQueueOnSubmittedWorkDone(q, wcb);
     }
 }
@@ -607,7 +631,7 @@ static void test_saturated_fifo_backpressure(void) {
     /* Subtest A: async_pipe saturated 64 wire slots + 2 concurrent publishers */
     WorkOut wouts[64];
     WGPUFuture wfuts[64];
-    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+    saturate_wire_slots(inst, dev, q, wouts, wfuts, NULL);
 
     ComputePipeOut cp1 = { 0, WGPUCreatePipelineAsyncStatus_Success, (WGPUComputePipeline)(uintptr_t)0x1 };
     ComputePipeOut cp2 = { 0, WGPUCreatePipelineAsyncStatus_InternalError, NULL };
@@ -656,7 +680,7 @@ static void test_saturated_fifo_backpressure(void) {
     wgpuQueueWriteBuffer(q, buf1, 0u, fill1, sizeof(fill1));
     wgpuQueueWriteBuffer(q, buf2, 0u, fill2, sizeof(fill2));
 
-    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+    saturate_wire_slots(inst, dev, q, wouts, wfuts, NULL);
 
     MapOut m1 = { 0, WGPUMapAsyncStatus_Error };
     MapOut m2 = { 0, WGPUMapAsyncStatus_Error };
@@ -722,15 +746,18 @@ static void test_saturated_request_device_vs_instance_drop(void) {
     WGPUDevice dev = request_device(inst, adapter, NULL);
     WGPUQueue q = wgpuDeviceGetQueue(dev);
 
-    WorkOut wouts[64];
+    static DropProbe probe;
+    probe.releaser = pthread_self();
+    static WorkOut wouts[64];
     WGPUFuture wfuts[64];
-    saturate_wire_slots(inst, dev, q, wouts, wfuts);
+    saturate_wire_slots(inst, dev, q, wouts, wfuts, &probe);
 
-    DeviceOut d_parked = { 0, WGPURequestDeviceStatus_Success, NULL };
+    static DeviceOut d_parked = { 0, WGPURequestDeviceStatus_Success, NULL };
     WGPURequestDeviceCallbackInfo dcb = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
     dcb.mode = WGPUCallbackMode_WaitAnyOnly;
     dcb.callback = on_device;
     dcb.userdata1 = &d_parked;
+    dcb.userdata2 = &probe;
 
     uint32_t wait_park = atomic_load_explicit(&g_wire_slot_waits, memory_order_acquire) + 1u;
     DevReqParkArgs args = { adapter, dcb, { 0u } };
@@ -738,16 +765,19 @@ static void test_saturated_request_device_vs_instance_drop(void) {
     TCHECK(pthread_create(&t, NULL, request_device_park_thread, &args) == 0, "pthread_create parked req_dev");
     wait_for_wire_slot_wait(wait_park);
 
-    /* Release instance on main thread while Thread A is parked in wire_alloc_token;
-       then release dev/queue and flush held batch so Thread A exits its read slice cleanly. */
     wgpuQueueRelease(q);
     wgpuDeviceRelease(dev);
     wgpuInstanceRelease(inst);
-    TCHECK(pthread_join(t, NULL) == 0, "pthread_join parked req_dev");
-
+    TCHECK(!atomic_load(&probe.wrong_thread), "cancellation escaped the releasing thread");
+    TCHECK(probe.delivered == 65u, "all cancellations must finish before instance release returns");
+    for (size_t i = 0; i < 64u; ++i) {
+        TCHECK(wouts[i].called == 1 && wouts[i].status == WGPUQueueWorkDoneStatus_CallbackCancelled,
+               "each WaitAnyOnly work callback must cancel exactly once");
+    }
     TCHECK(d_parked.called == 1 && d_parked.status == WGPURequestDeviceStatus_CallbackCancelled
            && d_parked.device == NULL,
            "parked RequestDevice must cancel exactly once with NULL device on instance drop");
+    TCHECK(pthread_join(t, NULL) == 0, "pthread_join parked req_dev");
     wgpuAdapterRelease(adapter);
 }
 
@@ -915,11 +945,105 @@ static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
     wgpuAdapterRelease(adapter);
     wgpuInstanceRelease(inst);
 
-    /* Keep guest alive until the mock proves runtime_gpu.close() actually ran. */
-    (void)test_sync_wait_gpu_close_count(expected_closes);
+    TCHECK(test_sync_gpu_close_count() == expected_closes, "map release must close before returning");
 }
 
-int main(void) {
+typedef struct BlockedCallback {
+    pthread_mutex_t mutex;
+    _Atomic int entered;
+    _Atomic int done;
+} BlockedCallback;
+
+static void on_blocked_work(WGPUQueueWorkDoneStatus st, WGPUStringView msg, void *u1, void *u2) {
+    (void)msg; (void)u2;
+    BlockedCallback *ctx = u1;
+    atomic_store(&ctx->entered, 1);
+    pthread_mutex_lock(&ctx->mutex);
+    pthread_mutex_unlock(&ctx->mutex);
+    atomic_store(&ctx->done, st == WGPUQueueWorkDoneStatus_Success ? 1 : -1);
+}
+
+/* Pause the idle reader after it unlocks. A join lets it continue, so the
+   test observes both sides of the handoff without timing the poll slice. */
+enum ReaderGate { GATE_OFF, GATE_ARMED, GATE_PAUSED, GATE_JOINING, GATE_JOINED };
+static _Atomic enum ReaderGate reader_gate;
+static pthread_t release_thread;
+
+extern int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
+extern int __real_pthread_join(pthread_t thread, void **result);
+
+int __wrap_pthread_mutex_unlock(pthread_mutex_t *mutex) {
+    int rc = __real_pthread_mutex_unlock(mutex);
+    if (atomic_load(&reader_gate) != GATE_ARMED || pthread_equal(pthread_self(), release_thread)) return rc;
+    atomic_store(&reader_gate, GATE_PAUSED);
+    struct timespec nap = { 0, 1000000 };
+    while (atomic_load(&reader_gate) == GATE_PAUSED) nanosleep(&nap, NULL);
+    return rc;
+}
+
+int __wrap_pthread_join(pthread_t thread, void **result) {
+    if (atomic_load(&reader_gate) != GATE_PAUSED) return __real_pthread_join(thread, result);
+    atomic_store(&reader_gate, GATE_JOINING);
+    int rc = __real_pthread_join(thread, result);
+    if (rc == 0) atomic_store(&reader_gate, GATE_JOINED);
+    return rc;
+}
+
+static void test_immediate_reopen(void) {
+    enum { REOPEN_COUNT = 12 };
+    uint32_t closes = test_sync_gpu_close_count();
+    release_thread = pthread_self();
+    struct timespec nap = { 0, 1000000 };
+    for (unsigned i = 0u; i < REOPEN_COUNT; ++i) {
+        WGPUInstance instance = create_timed_instance();
+        WGPUAdapter adapter = request_adapter(instance);
+        wgpuInstanceRelease(instance);
+        (void)test_sync_wait_parked_completions(test_sync_parked_completions_total() + 1u);
+        atomic_store(&reader_gate, GATE_ARMED);
+        while (atomic_load(&reader_gate) != GATE_PAUSED) nanosleep(&nap, NULL);
+        wgpuAdapterRelease(adapter);
+        TCHECK(test_sync_gpu_close_count() == ++closes, "last child release must close before returning");
+        TCHECK(atomic_load(&reader_gate) == GATE_JOINED, "last release must join the idle dispatcher");
+    }
+}
+
+static void test_release_during_callback(void) {
+    WGPUInstance inst = create_timed_instance();
+    WGPUAdapter adapter = request_adapter(inst);
+    WGPUDevice dev = request_device(inst, adapter, NULL);
+    WGPUQueue q = wgpuDeviceGetQueue(dev);
+    BlockedCallback ctx = { PTHREAD_MUTEX_INITIALIZER, 0, 0 };
+    pthread_mutex_lock(&ctx.mutex);
+    WGPUQueueWorkDoneCallbackInfo cb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowSpontaneous;
+    cb.callback = on_blocked_work;
+    cb.userdata1 = &ctx;
+    (void)wgpuQueueOnSubmittedWorkDone(q, cb);
+
+    struct timespec nap = { 0, 1000000 };
+    while (!atomic_load(&ctx.entered)) nanosleep(&nap, NULL);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+    WGPUInstance next = create_timed_instance();
+    WGPUAdapter replacement = request_adapter(next);
+    pthread_mutex_unlock(&ctx.mutex);
+    while (!atomic_load(&ctx.done)) nanosleep(&nap, NULL);
+    TCHECK(atomic_load(&ctx.done) == 1, "in-flight callback must finish successfully");
+    pthread_mutex_destroy(&ctx.mutex);
+    wgpuAdapterRelease(replacement);
+    wgpuInstanceRelease(next);
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2) {
+        if (strcmp(argv[1], "reopen") == 0) test_immediate_reopen();
+        else if (strcmp(argv[1], "blocked") == 0) test_release_during_callback();
+        else return 1;
+        printf("PASS %s\n", argv[1]);
+        return 0;
+    }
     waffle_wgpu_set_wire_slot_wait_hook(on_wire_slot_wait);
     test_waitany_unblocked_by_other_thread();
     printf("THREADED_WAITANY_UNBLOCK_OK\n");

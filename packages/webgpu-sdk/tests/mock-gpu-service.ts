@@ -260,6 +260,7 @@ export class MockGpuService {
 
   #open(flags: number, outPtr: number): number {
     assert.equal(flags, 0, "runtime_gpu.open flags must be 0")
+    if (this.stats.openCount !== this.stats.closeCount) return WASI_ERRNO.EMFILE
     this.#resetConnectionState()
     this.#connId += 1
     this.stats.openCount += 1
