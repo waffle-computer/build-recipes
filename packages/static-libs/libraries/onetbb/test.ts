@@ -6,217 +6,87 @@ import { ONETBB_TESTS, type OneTbbTest } from "./recipe.ts"
 type CaseExclusions = Readonly<Partial<Record<OneTbbTest, readonly string[]>>>
 
 /**
- * Cases that start more threads than the pinned runtime gives a process (four besides the main
- * thread). Thread creation fails with EAGAIN, and the case throws or aborts, even in a process of
- * its own (some only intermittently). The cases checked with a 256-thread limit all pass.
+ * Cases that keep more threads alive at once than the runtime gives a process (32). Thread creation
+ * fails with EAGAIN, and the case throws, aborts or (for resumable tasks) traps.
  */
 const THREAD_LIMIT_CASES = {
-  conformance_combinable: ["Parallel scenario"],
-  conformance_concurrent_hash_map: ["testing concurrency"],
-  conformance_concurrent_map: [
-    "concurrent_map multithreading support",
-    "concurrent_multimap multithreading support",
-    "merge operations",
-  ],
-  conformance_concurrent_queue: [
-    "testing abort operation",
-    "testing concurrent operations support",
-  ],
-  conformance_concurrent_set: [
-    "concurrent_multiset multithreading support",
-    "concurrent_set multithreading support",
-    "merge operations",
-  ],
-  conformance_concurrent_unordered_map: [
-    "concurrent_unordered_map multithreading support",
-    "concurrent_unordered_multimap multithreading support",
-    "merge operations",
-  ],
-  conformance_concurrent_unordered_set: [
-    "concurrent_unordered_multiset multithreading support",
-    "concurrent_unordered_set multithreading support",
-    "merge operations",
-  ],
-  conformance_enumerable_thread_specific: ["Basic ETS functionality"],
-  conformance_global_control: ["concurrenct setting concurrency"],
-  conformance_mutex: [
-    "Basic Locable requirement test",
-    "ISO interface test",
-    "Shared mutexes (reader/writer) test",
-  ],
-  conformance_resumable_tasks: ["Parallel test"],
-  test_async_node: ["Basic tests", "Lightweight tests"],
-  test_broadcast_node: ["Parallel broadcasts"],
-  test_buffer_node: ["Resets", "Serial and parallel test"],
+  // NativeParallelFor(10000, grain 100): 100 threads at once.
+  conformance_mutex: ["Shared mutexes (reader/writer) test"],
+  // 256 threads each.
   test_collaborative_call_once: [
-    "only calls once - move only argument",
-    "only calls once 1",
-    "only calls once 2",
+    "only calls once - stress test",
+    "handles exceptions - stress test",
   ],
-  test_concurrent_map: [
-    "broken internal structure for multimap",
-    "multithreading support in concurrent_map with elements ctor and dtor check",
-    "multithreading support in concurrent_map with elements state check",
-    "multithreading support in concurrent_map with greater compare",
-    "multithreading support in concurrent_multimap no unique keys",
-    "multithreading support in concurrent_multimap with elements ctor and dtor check",
-    "multithreading support in concurrent_multimap with elements state check",
-    "multithreading support in concurrent_multimap with greater compare",
-    "multithreading support in concurrent_multimap with greater compare and no unique keys",
-  ],
-  test_concurrent_queue: ["testing work with different fypes"],
-  test_concurrent_queue_whitebox: ["Test CBQ Wrapparound", "Test CQ Wrapparound"],
-  test_concurrent_set: [
-    "broken internal structure for multiset",
-    "multithreading support in concurrent_multiset with elements ctor and dtor check",
-    "multithreading support in concurrent_multiset with elements state check",
-    "multithreading support in concurrent_multiset with greater compare",
-    "multithreading support in concurrent_multiset with greater compare and no unique keys",
-    "multithreading support in concurrent_multiset with no unique keys",
-    "multithreading support in concurrent_set with elements ctor and dtor check",
-    "multithreading support in concurrent_set with elements state check",
-    "multithreading support in concurrent_set with greater compare",
-  ],
-  test_concurrent_unordered_map: [
-    "multithreading support in concurrent_unordered_map with degenerate hash",
-    "multithreading support in concurrent_unordered_map with elements ctor and dtor check",
-    "multithreading support in concurrent_unordered_map with elements state check",
-    "multithreading support in concurrent_unordered_multimap no unique keys",
-    "multithreading support in concurrent_unordered_multimap with degenerate hash",
-    "multithreading support in concurrent_unordered_multimap with degenerate hash and no unique keys",
-    "multithreading support in concurrent_unordered_multimap with elements ctor and dtor check",
-    "multithreading support in concurrent_unordered_multimap with elements state check",
-  ],
-  test_concurrent_unordered_set: [
-    "merge and concurrent merge in concurrent_unordered_set and set with degenerate hash",
-    "multithreading support in concurrent_unordered_multiset with degenerate hash",
-    "multithreading support in concurrent_unordered_multiset with degenerate hash and no unique keys",
-    "multithreading support in concurrent_unordered_multiset with elements ctor and dtor check",
-    "multithreading support in concurrent_unordered_multiset with elements state check",
-    "multithreading support in concurrent_unordered_multiset with no unique keys",
-    "multithreading support in concurrent_unordered_set with degenerate hash",
-    "multithreading support in concurrent_unordered_set with elements ctor and dtor check",
-    "multithreading support in concurrent_unordered_set with elements state check",
-  ],
-  test_concurrent_vector: ["testing find primes"],
-  test_enumerable_thread_specific: ["Key creation and deletion"],
-  test_flow_graph_whitebox: [
-    "Test buffering nodes",
-    "Test continue node",
-    "with queueing policy",
-    "with rejecting policy",
-  ],
-  test_function_node: ["Lightweight testing"],
-  test_global_control: ["prolong lifetime advanced", "prolong lifetime multiple wait"],
-  test_limiter_node: ["Serial and parallel tests"],
-  test_multifunction_node: ["Lightweight testing"],
-  test_mutex: [
-    "test mutex with native threads",
-    "test queuing_mutex with native threads",
-    "test queuing_rw_mutex with native threads",
-    "test rw_mutex with native threads",
-    "test spin_mutex with native threads",
-    "test spin_rw_mutex with native threads",
-  ],
-  test_partitioner: ["Threads respect task affinity"],
-  test_priority_queue_node: ["Reset tests", "Serial, parallel and reservation tests"],
-  test_queue_node: ["Parallel, serial test", "Resets test"],
-  test_resumable_tasks: [
-    "Arena observer",
-    "External threads",
-    "Nested test for suspend and resume",
-    "Stress test with external threads",
-  ],
-  test_scheduler_mix: ["Stress test with mixing functionality"],
-  test_sequencer_node: ["Serial and parallel test"],
-  test_task: [
-    "All workers sleep",
-    "Isolation + resumable tasks",
-    "Test parallelism usage with parallel_for",
-    "Test parallelism usage with spawn tasks in different threads",
-  ],
+  // NativeParallelFor(300): 300 threads at once.
+  test_overwrite_node: ["Limited parallelism"],
+  test_write_once_node: ["Parallel read-write tests"],
+  // Resumable tasks use the thread-based fallback on WASI: every suspended task parks a thread.
+  // Under wasmtime "Nested arena" peaks at 800-900 live threads and "Nested test for suspend and
+  // resume" passes 96 before it hangs there too. With a 32-thread cap oneTBB's suspend path traps
+  // when it cannot create the thread, under wasmtime as well.
+  test_resumable_tasks: ["Nested arena", "Nested test for suspend and resume"],
   test_task_arena: [
-    "Basic test of task_arena and task_group interoperability interface",
+    // global_control(max_allowed_parallelism, 256) and an arena that waits for 255 workers.
     "Default workers limit",
-    "Delegated spawn wait",
-    "Isolated execute",
+    // Up to 5 bunches of 4-7 detached threads at once on 4 CPUs (about 35), plus arena workers.
     "Multiple waits",
-    "Stress test enqueue with task_group from multiple threads",
-    "Stress test with mixing functionality",
-    "Test for concurrent functionality",
-    "Test threads sleep",
-    "Workers oversubscription",
   ],
-  test_task_group: [
-    "Arena exception handling race condition test",
-    "Async task group",
-    "Concurrent exception handling in task_group wait",
-    "Mixed arena and task_group race test",
-    "Task dispatcher exception handling race condition test",
-    "Thread safety test for the task group",
-    "Test safe task submit from external thread",
-  ],
-  test_tick_count: ["Test for subtracting calls to tick_count from different threads"],
 } as const satisfies CaseExclusions
 
 /**
- * Cases that hang or fail on the Waffle runtime even with a 256-thread limit, some of them only
- * intermittently. "parallel_for and parallel_reduce cancellation test #2" passes under wasmtime
- * with the same binary.
+ * Cases that hang on wasm32-wasip1-threads under wasmtime too, with the same binary built against
+ * stock wasi-sdk, some of them intermittently. They pass natively.
  */
-const RUNTIME_FAILURE_CASES = {
+const WASM_HANG_CASES = {
+  test_collaborative_call_once: ["multiple help"],
   test_eh_algorithms: [
     "parallel_for and parallel_reduce cancellation test #2",
     "parallel_for_each cancellation test #2",
     "parallel_pipeline cancellation test #2",
-    "parallel_pipeline exception handling test #2",
-    "parallel_pipeline exception handling test #3",
   ],
-  test_continue_node: ["Concurrency testing"],
   test_eh_flow_graph: ["Testing several threads"],
   test_flow_graph_priorities: ["Thread eager reaction"],
-  test_function_node: ["Concurrency test"],
-  test_multifunction_node: ["Concurrency test"],
-  test_overwrite_node: ["Limited parallelism"],
-  test_resumable_tasks: ["Nested arena"],
-  test_write_once_node: ["Parallel read-write tests"],
 } as const satisfies CaseExclusions
 
 /**
- * "multiple help" hangs in oneTBB itself on wasm32-wasip1-threads: it also hangs under wasmtime
- * with stock wasi-sdk. The stress cases start 256 threads, past any per-process limit we pin.
+ * Cases that hang on the Waffle runtime only. They use three threads and pass under wasmtime with
+ * the same binary in under a second; on the Waffle runtime they hang (600 s).
  */
-const UPSTREAM_CASES = {
-  test_collaborative_call_once: [
-    "multiple help",
-    "only calls once - stress test",
-    "handles exceptions - stress test",
+const RUNTIME_FAILURE_CASES = {
+  test_eh_algorithms: [
+    "parallel_pipeline exception handling test #2",
+    "parallel_pipeline exception handling test #3",
   ],
+} as const satisfies CaseExclusions
+
+/**
+ * Cases that pass but create and join about 10,000 threads (at most 10 at once). That takes
+ * about 280 s each on the Waffle runtime against about 1 s under wasmtime, which would add over
+ * 13 minutes to the compute group.
+ */
+const SLOW_THREAD_CREATION_CASES = {
+  test_continue_node: ["Concurrency testing"],
+  test_function_node: ["Concurrency test"],
+  test_multifunction_node: ["Concurrency test"],
 } as const satisfies CaseExclusions
 
 const EXCLUSIONS: readonly CaseExclusions[] = [
   THREAD_LIMIT_CASES,
+  WASM_HANG_CASES,
   RUNTIME_FAILURE_CASES,
-  UPSTREAM_CASES,
+  SLOW_THREAD_CREATION_CASES,
 ]
 
 /**
  * Programs whose test cases each run in their own process. The runtime keeps a joined thread's slot
- * until the thread retires, and in these programs the threads of earlier cases still hold the slots
- * when later cases start theirs, so those cases fail with EAGAIN (or, in test_eh_algorithms, hang)
- * in one process but pass alone.
+ * until the thread retires. In these programs the threads of earlier cases still hold their slots
+ * when later cases start theirs, so a later case fails with EAGAIN (conformance_mutex aborts) or
+ * hangs (test_eh_algorithms) in one process but passes alone.
  * Every other program runs once, which keeps the number of runtime processes (and Bun Workers) low.
  */
 const PER_CASE_PROGRAMS: ReadonlySet<OneTbbTest> = new Set([
-  "conformance_enumerable_thread_specific",
-  "conformance_global_control",
-  "test_async_node",
+  "conformance_mutex",
   "test_eh_algorithms",
-  "test_mutex",
-  "test_semaphore",
-  "test_task",
-  "test_task_arena",
-  "test_task_group",
 ])
 
 /** doctest splits filters on commas; a literal comma in a test-case name is escaped. */
