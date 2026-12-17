@@ -124,8 +124,6 @@ Copyright (c) 2026 Tobias Stoeckmann
  * is subject to the following copyright notice.
  */
 
-## libarchive / libarchive/archive_entry.c
-
 /*-
  * Copyright (c) 1993
  *	The Regents of the University of California.  All rights reserved.
@@ -229,8 +227,6 @@ Copyright (c) 2026 Tobias Stoeckmann
  *
  * Tim Kientzle, February 2009.
  */
-
-## libarchive / libarchive/archive_parse_date.c
 
 /*
 **  Originally written by Steven M. Bellovin <smb@research.att.com> while
@@ -392,8 +388,6 @@ Copyright (c) 2008 Joerg Sonnenberger
  * of the Regents.)
  */
 
-## libarchive / libarchive/archive_read_support_filter_compress.c
-
 /*-
  * Copyright (c) 1985, 1986, 1992, 1993
  *	The Regents of the University of California.  All rights reserved.
@@ -438,8 +432,6 @@ Copyright (c) 2008 Joerg Sonnenberger
 	 * SPDX-License-Identifier: 0BSD
 	 */
 
-## libarchive / libarchive/archive_read_support_format_7zip.c
-
 /*
 	 * Branch/Call/Jump (BCJ) filter decoders
 	 *
@@ -461,8 +453,6 @@ Copyright (c) 2008 Joerg Sonnenberger
 	 * CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 	 */
 
-## libarchive / libarchive/archive_read_support_format_7zip.c
-
 /*
 	 * Filter for PowerPC (big endian) binaries
 	 *
@@ -483,8 +473,6 @@ Copyright (c) 2008 Joerg Sonnenberger
 	 * NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 	 * CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 	 */
-
-## libarchive / libarchive/archive_read_support_format_7zip.c
 
 /*
 	 * Delta filter decoder
@@ -635,8 +623,6 @@ Copyright (c) 2008 Joerg Sonnenberger
 	 * This file shall be described in the Root Directory
 	 * and containing a copyright statement.
 	 */
-
-## libarchive / libarchive/archive_write_set_format_iso9660.c
 
 /* Copyright File Identifier */
 

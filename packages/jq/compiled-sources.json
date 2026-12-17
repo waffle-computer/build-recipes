@@ -63,10 +63,12 @@
     "vendor/oniguruma/src/iso8859_14.c",
     "vendor/oniguruma/src/iso8859_15.c",
     "vendor/oniguruma/src/iso8859_16.c",
+    "vendor/oniguruma/src/iso8859_2.c",
     "vendor/oniguruma/src/iso8859_3.c",
     "vendor/oniguruma/src/iso8859_4.c",
     "vendor/oniguruma/src/iso8859_5.c",
     "vendor/oniguruma/src/iso8859_6.c",
+    "vendor/oniguruma/src/iso8859_7.c",
     "vendor/oniguruma/src/iso8859_8.c",
     "vendor/oniguruma/src/iso8859_9.c",
     "vendor/oniguruma/src/koi8_r.c",
@@ -102,7 +104,8 @@
     "vendor/oniguruma/src/utf16_be.c",
     "vendor/oniguruma/src/utf16_le.c",
     "vendor/oniguruma/src/utf32_be.c",
-    "vendor/oniguruma/src/utf32_le.c"
+    "vendor/oniguruma/src/utf32_le.c",
+    "vendor/oniguruma/src/utf8.c"
   ],
-  "generated": ["-", "builtin.inc", "config.h", "config_opts.inc", "conftst#.h", "dummy.c"]
+  "generated": ["builtin.inc", "config.h", "config_opts.inc", "conftst#.h", "dummy.c"]
 }

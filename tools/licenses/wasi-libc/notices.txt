@@ -1608,16 +1608,12 @@ Copyright (c) 2011 David Schultz
 // default: SipHash-2-4
 //-----------------------------------------------------------------------------
 
-## wasi-libc / libc-top-half/musl/src/internal/hashmap.c
-
 //-----------------------------------------------------------------------------
 // MurmurHash3 was written by Austin Appleby, and is placed in the public
 // domain. The author hereby disclaims copyright to this source code.
 //
 // Murmur3_86_128
 //-----------------------------------------------------------------------------
-
-## wasi-libc / libc-top-half/musl/src/internal/hashmap.c
 
 //-----------------------------------------------------------------------------
 // xxHash Library

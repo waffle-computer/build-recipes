@@ -17,6 +17,7 @@
     "lib/bitrotate.h",
     "lib/btoc32.c",
     "lib/btowc.c",
+    "lib/c-ctype.c",
     "lib/c-ctype.h",
     "lib/c-file-type.c",
     "lib/c-stack.c",

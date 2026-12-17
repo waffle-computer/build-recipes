@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { basename, join, normalize, relative, resolve, sep } from "node:path"
 import { distinctNoticeSections } from "./compiled-notices.ts"
 import { assertNonEmptyString, assertPlainObject, parseStrictJson } from "../json-strict.ts"
@@ -56,11 +64,16 @@ const TRACKED_FILE = { SOURCES: "compiled-sources.json", NOTICES: "compiled-noti
 /** When set, preparing a source copies it here for the recorder instead of checking it. */
 export const RECORD_DIRECTORY_ENV = "WAFFLE_RECORD_COMPILED_SOURCES"
 const SNAPSHOT = { SOURCE: "source", PIN: "pin" } as const
-const TRACE_FILE = { COMPILES: "compiles.log", HEADERS: "headers.log" } as const
+const TRACE_PATH = { COMPILES: "compiles", HEADERS: "headers.log" } as const
 const RECORD_COMMAND = "bun scripts/record-compiled-sources.ts"
 
 export function isCompiledFamily(family: string): family is CompiledFamily {
   return Object.hasOwn(FAMILY_UPSTREAM_NAMES, family)
+}
+
+/** The gate that a family's traced build read only listed files. */
+export function compiledSourcesGate(family: CompiledFamily): string {
+  return `${family}:compiled-sources`
 }
 
 /** The C upstream a program family compiles. */
@@ -130,13 +143,28 @@ export function verifyCompiledNotices(upstream: CompiledUpstream, source: Prepar
   )
 }
 
-/** Environment that makes every Clang started under it log what it compiles into `directory`. */
+/**
+ * Environment that makes every Clang started under it log what it compiles into `directory`.
+ *
+ * Each compile writes a compilation database fragment to a file of its own, because parallel
+ * compilers appending to one log split each other's long lines. Header lines are short single
+ * writes, which do not. Links ignore the added flag, and the markers around it keep them quiet.
+ */
 export function compileTraceEnvironment(directory: string): Record<string, string> {
+  const compiles = join(directory, TRACE_PATH.COMPILES)
+  assert.ok(!/\s/.test(compiles), `The trace directory has a space: ${compiles}`)
+  mkdirSync(compiles)
+  const flags = [
+    "--start-no-unused-arguments",
+    "-gen-cdb-fragment-path",
+    compiles,
+    "--end-no-unused-arguments",
+  ]
   return {
-    CC_PRINT_OPTIONS: "1",
-    CC_PRINT_OPTIONS_FILE: join(directory, TRACE_FILE.COMPILES),
+    // `#` keeps Clang from reporting the edit, and `+` appends an argument.
+    CCC_OVERRIDE_OPTIONS: ["#"].concat(flags.map((flag) => `+${flag}`)).join(" "),
     CC_PRINT_HEADERS: "1",
-    CC_PRINT_HEADERS_FILE: join(directory, TRACE_FILE.HEADERS),
+    CC_PRINT_HEADERS_FILE: join(directory, TRACE_PATH.HEADERS),
   }
 }
 
@@ -144,17 +172,32 @@ function readLines(path: string): string[] {
   return existsSync(path) ? readFileSync(path, "utf8").split("\n") : []
 }
 
-// Clang logs each frontend run as quoted arguments, with the compiled file last.
-const FRONTEND_INPUT = /^ "[^"]+" "-cc1(?:as)?" .*"([^"]+)"$/
+const STANDARD_INPUT = "-"
+// A fragment is nearly JSON: the compiler arguments after these two fields use YAML escapes.
+const FRAGMENT = /^\{ "directory": "([^"\\]+)", "file": "([^"\\]+)",/
+
+/** The file a compilation database fragment is about. */
+function fragmentFile(path: string): string {
+  const [, directory, file] = FRAGMENT.exec(readFileSync(path, "utf8")) ?? []
+  assert.ok(directory && file, `${path} is not a compilation database fragment`)
+  return file === STANDARD_INPUT ? file : resolve(directory, file)
+}
+
+function compiledFiles(directory: string): string[] {
+  const fragments = join(directory, TRACE_PATH.COMPILES)
+  if (!existsSync(fragments)) return []
+  return readdirSync(fragments)
+    .map((name) => fragmentFile(join(fragments, name)))
+    .filter((file) => file !== STANDARD_INPUT)
+}
+
 const CONFIGURE_PROBE = /(^|\/)(conftest|confdefs|CMakeFiles)\b/
 
 /** Every file the traced compilers read, as they named it: absolute, or relative to some directory. */
 export function tracedSources(directory: string, externalRoots: readonly string[]): string[] {
-  const compiled = readLines(join(directory, TRACE_FILE.COMPILES)).flatMap(
-    (line) => FRONTEND_INPUT.exec(line)?.[1] ?? [],
-  )
+  const compiled = compiledFiles(directory)
   assert.ok(compiled.length > 0, "The build did not run the traced compiler")
-  const opened = compiled.concat(readLines(join(directory, TRACE_FILE.HEADERS)))
+  const opened = compiled.concat(readLines(join(directory, TRACE_PATH.HEADERS)))
   const paths = new Set(opened.filter((path) => path.length > 0).map((path) => normalize(path)))
   return Array.from(paths).filter(
     (path) =>

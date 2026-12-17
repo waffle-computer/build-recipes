@@ -185,11 +185,5 @@
     "tar/util.c",
     "tar/write.c"
   ],
-  "generated": [
-    "CMakeCCompilerABI.c",
-    "CMakeCCompilerId.c",
-    "CMakeCompilerABI.h",
-    "CheckFuncs_stub.c",
-    "config.h"
-  ]
+  "generated": ["CMakeCCompilerABI.c", "CMakeCompilerABI.h", "CheckFuncs_stub.c", "config.h"]
 }

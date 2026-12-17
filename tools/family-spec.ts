@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
@@ -501,7 +502,9 @@ export function requiredGatesForFamily(
 ): readonly string[] {
   let build: readonly string[] = []
   if (mode === QUALIFICATION_MODE.FULL) {
-    build = FAMILY_BUILD_GATES[family]
+    build = FAMILY_BUILD_GATES[family].concat(
+      isCompiledFamily(family) ? [compiledSourcesGate(family)] : [],
+    )
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
     build = FAMILY_RESTORE_GATES[family]
   }

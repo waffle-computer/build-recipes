@@ -53,10 +53,11 @@ is a build input for programs that embed Python, such as Blender. It is not a re
   with `--enable-wasm-pthreads`, then `make all` in `cross-build/wasm32-wasip1`. `make-host` is not
   used because its last step runs `python.sh --version` through a host runner, and the pinned
   runtime's command runner cannot run imported-memory guests yet.
-- It applies `patches/cpython-wasip1-threads-configure.patch`, listed under `threadedHostPatches` in
+- It applies the patches listed under `threadedHostPatches` in
   `third-party/cpython/provenance.json`. Upstream's WASI threads branch selects the retired
   `wasm32-wasi-threads` triple and a 10 MiB memory maximum below the 40 MiB initial memory, so it
-  cannot link. The interpreter build applies no patches.
+  cannot link. `patches/cpython-expat-namespace.patch` completes CPython's renaming of its bundled
+  expat, so a program can link its own expat too. The interpreter build applies no patches.
 - Objects are `-O2 -g0` without LTO, like the other static libraries embedders link.
 - The output is an installed prefix in `.build/libpython/wasm32-wasip1-threads/<key>/prefix`:
   `include/python3.15/` (with `pyconfig.h`), `lib/libpython3.15.a`, the HACL* and expat archives

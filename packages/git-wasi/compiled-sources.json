@@ -632,7 +632,6 @@
     "submodule.h",
     "symlinks.c",
     "symlinks.h",
-    "t/t4256/1/mailinfo.c",
     "tag.c",
     "tag.h",
     "tar.h",

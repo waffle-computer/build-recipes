@@ -38,6 +38,7 @@ import {
 } from "../tools/family-bundle.ts"
 import {
   assertCompiledSourcesListed,
+  compiledSourcesGate,
   familyUpstream,
   isCompiledFamily,
 } from "../tools/notices/compiled-sources.ts"
@@ -458,7 +459,7 @@ async function buildFromSource(
   } finally {
     rmSync(traceDirectory, { recursive: true, force: true })
   }
-  gates.push({ name: `${spec.family}:compiled-sources`, passed: true })
+  gates.push({ name: compiledSourcesGate(spec.family), passed: true })
 }
 
 async function main(): Promise<void> {

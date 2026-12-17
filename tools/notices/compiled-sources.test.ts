@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import {
   assertCompiledSourcesListed,
+  compileTraceEnvironment,
   compiledSourceNotices,
   readCompiledSources,
   RECORD_DIRECTORY_ENV,
@@ -90,17 +91,13 @@ describe("compiled source notices", () => {
 describe("compile trace", () => {
   test("lists compiled files and headers outside the toolchain and configure probes", () => {
     const trace = mkdtempSync(join(scratch, "trace-"))
-    writeFileSync(
-      join(trace, "compiles.log"),
-      [
-        "[Logging clang options]",
-        ' "/sdk/bin/clang" "-cc1" "-x" "c" "../lib/one.c"',
-        ' "/sdk/bin/clang" "-cc1" "-x" "c" "conftest.c"',
-        ' "/sdk/bin/wasm-ld" "one.o"',
-      ].join("\n"),
-    )
+    compileTraceEnvironment(trace)
+    for (const file of ["../lib/one.c", "conftest.c", "-"]) {
+      const fragment = `{ "directory": "/scratch/build", "file": "${file}", "arguments": ["-DX=\\x27"]},`
+      writeFileSync(join(trace, "compiles", `${basename(file)}.json`), `${fragment}\n`)
+    }
     writeFileSync(join(trace, "headers.log"), "./one.h\n/sdk/include/stdio.h\n")
-    expect(tracedSources(trace, ["/sdk"])).toEqual(["../lib/one.c", "one.h"])
+    expect(tracedSources(trace, ["/sdk"])).toEqual(["/scratch/lib/one.c", "one.h"])
   })
 
   test("rejects a build that never ran the traced compiler", () => {
