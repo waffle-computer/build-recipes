@@ -1,16 +1,20 @@
 import assert from "node:assert/strict"
 import { availableParallelism } from "node:os"
 import { runTool } from "../../static-libs/scripts/cmake-toolchain.ts"
-import { configureBlender } from "./configure.ts"
+import { configureBlender, type ConfiguredBlender } from "./configure.ts"
+import { installBlender } from "./install.ts"
+import { prepareBlenderSource } from "./source.ts"
+import { linkTestData } from "./test-data.ts"
 
-const COMMAND = { CONFIGURE: "configure", BUILD: "build" } as const
-const USAGE = "Usage: bun packages/blender/scripts/cli.ts <configure|build> [cmake target...]"
+const COMMAND = {
+  TEST_DATA: "test-data",
+  CONFIGURE: "configure",
+  BUILD: "build",
+  INSTALL: "install",
+} as const
+const USAGE = `Usage: bun packages/blender/scripts/cli.ts <${Object.values(COMMAND).join("|")}> [cmake target...]`
 
-async function main(argv: readonly string[]): Promise<void> {
-  const [command, ...targets] = argv
-  assert.ok(command === COMMAND.CONFIGURE || command === COMMAND.BUILD, USAGE)
-  const { dirs, host, env } = await configureBlender()
-  if (command === COMMAND.CONFIGURE) return
+function build({ dirs, host, env }: ConfiguredBlender, targets: readonly string[]): void {
   const selected = targets.length > 0 ? ["--target"].concat(targets) : []
   const jobs = String(availableParallelism())
   runTool(
@@ -19,6 +23,17 @@ async function main(argv: readonly string[]): Promise<void> {
     dirs.build,
     env,
   )
+}
+
+async function main(argv: readonly string[]): Promise<void> {
+  const [command, ...targets] = argv
+  assert.ok((Object.values(COMMAND) as readonly (string | undefined)[]).includes(command), USAGE)
+  assert.ok(targets.length === 0 || command === COMMAND.BUILD, USAGE)
+  if (command === COMMAND.TEST_DATA) return linkTestData(await prepareBlenderSource())
+  const configured = await configureBlender()
+  if (command === COMMAND.CONFIGURE) return
+  build(configured, targets)
+  if (command === COMMAND.INSTALL) await installBlender(configured)
 }
 
 await main(process.argv.slice(2))

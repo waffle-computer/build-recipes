@@ -85,6 +85,12 @@
     "commit": "7ff2de0bb2c1752308c125a2c78ef6bd20d8156f",
     "path": "tests/files"
   },
+  "desktopBuild": {
+    "version": "5.2.6",
+    "archive": "https://download.blender.org/release/Blender5.2/blender-5.2.6-linux-x64.tar.xz",
+    "archiveSha256": "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e",
+    "archiveBytes": 384196244
+  },
   "patches": [
     {
       "path": "patches/build/0001-run-generators-through-cmake-crosscompiling-emulator.patch",

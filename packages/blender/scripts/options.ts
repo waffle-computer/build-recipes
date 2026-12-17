@@ -111,6 +111,8 @@ const OFF_BY_REASON = {
 } as const
 
 export const BLENDER_INSTALL_PREFIX = "/usr"
+/** Where the program is installed, and how upstream's test commands name it. */
+export const BLENDER_PROGRAM = `${BLENDER_INSTALL_PREFIX}/bin/blender`
 
 export function blenderFeatures(): readonly string[] {
   const on = ON.map((name) => `-D${name}=ON`)

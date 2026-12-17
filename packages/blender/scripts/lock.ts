@@ -49,6 +49,8 @@ export interface BlenderLock {
   readonly licenses: readonly PinnedFile[]
   readonly pythonPackages: readonly PythonPackage[]
   readonly testData: TestDataPin
+  /** The official Linux build of the same version, which tests exchange files with. */
+  readonly desktopBuild: PinnedArchive
 }
 
 function parseFiles(value: unknown, label: string): readonly PinnedFile[] {
@@ -97,12 +99,25 @@ function parseTestData(value: unknown): TestDataPin {
   }
 }
 
+function parseDesktopBuild(value: unknown, version: string): PinnedArchive {
+  const label = `${LABEL} desktopBuild`
+  const pin = assertPlainObject(value, label, [
+    "version",
+    "archive",
+    "archiveSha256",
+    "archiveBytes",
+  ])
+  assert.equal(pin.version, version, `${label} version`)
+  return parseArchive(pin, "blender-desktop", label)
+}
+
 export function readBlenderLock(): BlenderLock {
   const raw = assertPlainObject(parseStrictJson(readFileSync(LOCK_PATH, "utf8")), LABEL, [
     "schemaVersion",
     "upstream",
     "pythonPackages",
     "testData",
+    "desktopBuild",
     "patches",
     "wasiLibc",
     "spdxClosure",
@@ -116,8 +131,9 @@ export function readBlenderLock(): BlenderLock {
     ARCHIVE_FIELDS.concat("name", "repository", "tag", "licenses"),
   )
   const patches = parseFiles(raw.patches, `${LABEL} patches`)
+  const version = assertNonEmptyString(pin.version, `${LABEL} version`)
   return {
-    version: assertNonEmptyString(pin.version, `${LABEL} version`),
+    version,
     source: {
       archive: parseArchive(pin, "blender", LABEL),
       patches: patches.map((patch) => ({
@@ -128,5 +144,6 @@ export function readBlenderLock(): BlenderLock {
     licenses: parseFiles(pin.licenses, `${LABEL} licenses`),
     pythonPackages: parsePythonPackages(raw.pythonPackages),
     testData: parseTestData(raw.testData),
+    desktopBuild: parseDesktopBuild(raw.desktopBuild, version),
   }
 }
