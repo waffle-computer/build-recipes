@@ -99,6 +99,18 @@ describe("Waffle Wayland SDK client libraries", () => {
     })
   }
 
+  test("pkg-config finds the host scanner and the protocol files", () => {
+    const { pkgConfigDir } = targetLibs(WASI_THREADS_TARGET)
+    const variable = (module: string, name: string) =>
+      execFileSync("pkg-config", [`--variable=${name}`, module], {
+        encoding: "utf8",
+        env: { ...process.env, PKG_CONFIG_LIBDIR: pkgConfigDir, PKG_CONFIG_PATH: pkgConfigDir },
+      }).trim()
+    assert.equal(variable("wayland-scanner", "wayland_scanner"), sdk.waylandScanner)
+    const protocols = variable("wayland-protocols", "pkgdatadir")
+    assert.ok(existsSync(join(protocols, "stable/xdg-shell/xdg-shell.xml")), protocols)
+  })
+
   test("a stamped rebuild reuses every archive under the same exact-input key", async () => {
     const snapshot = (libs: WaylandSdkTargetLibs) => ({
       inputKey: libs.inputKey,

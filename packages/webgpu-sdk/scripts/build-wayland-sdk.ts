@@ -35,6 +35,8 @@ export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
 export const waylandSdkInputsDir = join(runtimePackageRoot, "tooling/program/wayland-sdk")
 export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")
+const waylandProtocolsDir = join(waylandBuildDir, "wayland-protocols")
+const waylandScannerPath = join(waylandBuildDir, "wayland-scanner")
 export const waylandCacheDir = join(repoRoot, ".waffle-cache/wayland-sdk")
 
 const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
@@ -268,7 +270,6 @@ function buildWaylandScanner(waylandDir: string, version: string): string {
     .replace("@WAYLAND_VERSION@", version)
   writeFileSync(join(waylandIncludeDir, "wayland-version.h"), versionHeader)
 
-  const scannerBin = join(waylandBuildDir, "wayland-scanner")
   const expatFlags = execFileSync("pkg-config", ["--cflags", "--libs", "expat"], {
     encoding: "utf8",
   })
@@ -287,11 +288,11 @@ function buildWaylandScanner(waylandDir: string, version: string): string {
       join(srcDir, "scanner.c"),
       join(srcDir, "wayland-util.c"),
       "-o",
-      scannerBin,
+      waylandScannerPath,
     ].concat(expatFlags),
     { stdio: "inherit" },
   )
-  return scannerBin
+  return waylandScannerPath
 }
 
 export function verifyZeroAtomicInstructions(llvmObjdump: string, archivePath: string): void {
@@ -385,6 +386,19 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
       "Cflags: -I${includedir}",
       `Libs: ${libs.xkbcommonLib}`,
     ],
+    // What a project generates its protocol code with: the host scanner and the protocol files.
+    "wayland-scanner.pc": [
+      `wayland_scanner=${waylandScannerPath}`,
+      "Name: Wayland Scanner",
+      "Description: Wayland protocol code generator for the build host",
+      `Version: ${versions.wayland}`,
+    ],
+    "wayland-protocols.pc": [
+      `pkgdatadir=${waylandProtocolsDir}`,
+      "Name: Wayland Protocols",
+      "Description: Wayland protocol files",
+      `Version: ${versions.protocols}`,
+    ],
   }
   for (const [name, body] of Object.entries(files)) {
     writeFileSync(join(libs.pkgConfigDir, name), prelude.concat(body, "").join("\n"))
@@ -393,6 +407,7 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
 
 interface WaylandVersions {
   readonly wayland: string
+  readonly protocols: string
   readonly xkbcommon: string
 }
 
@@ -496,10 +511,9 @@ export async function buildWaylandSdk(
   const tarballs = await resolveUpstreamTarballs(sources)
 
   const waylandDir = join(waylandBuildDir, "wayland")
-  const protocolsDir = join(waylandBuildDir, "wayland-protocols")
   const xkbDir = join(waylandBuildDir, "libxkbcommon")
   extractTarball(tarballs[UPSTREAM.wayland], waylandDir)
-  extractTarball(tarballs[UPSTREAM.waylandProtocols], protocolsDir)
+  extractTarball(tarballs[UPSTREAM.waylandProtocols], waylandProtocolsDir)
   extractTarball(tarballs[UPSTREAM.libxkbcommon], xkbDir)
 
   copyFileSync(join(waylandSdkInputsDir, "build-include/config.h"), join(waylandDir, "config.h"))
@@ -510,12 +524,13 @@ export async function buildWaylandSdk(
 
   const versions: WaylandVersions = {
     wayland: readMesonVersion(waylandDir),
+    protocols: readMesonVersion(waylandProtocolsDir),
     xkbcommon: readMesonVersion(xkbDir),
   }
   const scannerBin = buildWaylandScanner(waylandDir, versions.wayland)
 
   const coreXml = join(waylandDir, "protocol/wayland.xml")
-  const xdgXml = join(protocolsDir, "stable/xdg-shell/xdg-shell.xml")
+  const xdgXml = join(waylandProtocolsDir, "stable/xdg-shell/xdg-shell.xml")
   const waffleWebgpuProtocolC = join(waylandBuildDir, "waffle-webgpu-v1-client-protocol.c")
   const xdgShellProtocolC = join(waylandBuildDir, "xdg-shell-client-protocol.c")
 
