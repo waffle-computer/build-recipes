@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { mkdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiCommandPath } from "@waffle-os/runtime/tooling"
@@ -52,6 +53,19 @@ export function generatorEmulator(node: string): readonly string[] {
   ]
 }
 
+/**
+ * BLENDER_CCACHE names a ccache program that keeps compiled objects between builds, in CCACHE_DIR.
+ * The settings are arguments because the scrubbed build environment passes no variables on.
+ */
+function compilerCache(env: NodeJS.ProcessEnv): readonly string[] {
+  const { BLENDER_CCACHE: ccache, CCACHE_DIR: directory } = env
+  if (ccache === undefined) return []
+  assert.ok(directory, "Set CCACHE_DIR for BLENDER_CCACHE")
+  // A freshly unpacked compiler has new file times, so compare its content.
+  const launcher = [ccache, `cache_dir=${directory}`, "compiler_check=content"].join(";")
+  return ["C", "CXX"].map((language) => `-DCMAKE_${language}_COMPILER_LAUNCHER=${launcher}`)
+}
+
 function blenderConfigureArgs(
   emulator: readonly string[],
   python: string,
@@ -103,6 +117,7 @@ export async function configureBlender(
     host.tools.cmake,
     baseConfigureArgs(dirs, dependencies.prefixes, toolchain).concat(
       blenderConfigureArgs(emulator, python, dependencies),
+      compilerCache(env),
     ),
     workRoot,
     buildEnv,
