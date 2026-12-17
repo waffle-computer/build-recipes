@@ -1,0 +1,30 @@
+CPython 3.15.2 bundled expat: rename every exported symbol.
+
+pyexpatns.h prefixes expat's symbols so a program can link CPython beside its own expat. It misses
+six names, and linking both archives fails with duplicate symbols.
+
+--- a/Modules/expat/pyexpatns.h
++++ b/Modules/expat/pyexpatns.h
+@@ -38,9 +38,14 @@
+ #ifndef PYEXPATNS_H
+ #define PYEXPATNS_H
+ 
++#define _INTERNAL_trim_to_complete_utf8_characters PyExpat_INTERNAL_trim_to_complete_utf8_characters
++#define g_reparseDeferralEnabledDefault PyExpat_g_reparseDeferralEnabledDefault
+ #define testingAccountingGetCountBytesDirect PyExpat_testingAccountingGetCountBytesDirect
+ #define testingAccountingGetCountBytesIndirect PyExpat_testingAccountingGetCountBytesIndirect
+ #define unsignedCharToPrintable PyExpat_unsignedCharToPrintable
++#define xcscmp PyExpat_xcscmp
++#define xcslen PyExpat_xcslen
++#define xcsncmp PyExpat_xcsncmp
+ #define XML_DefaultCurrent              PyExpat_XML_DefaultCurrent
+ #define XML_ErrorString                 PyExpat_XML_ErrorString
+ #define XML_ExpatVersion                PyExpat_XML_ExpatVersion
+@@ -113,6 +118,7 @@
+ #define XML_SetExternalEntityRefHandler PyExpat_XML_SetExternalEntityRefHandler
+ #define XML_SetExternalEntityRefHandlerArg  PyExpat_XML_SetExternalEntityRefHandlerArg
+ #define XML_SetHashSalt                 PyExpat_XML_SetHashSalt
++#define XML_SetHashSalt16Bytes          PyExpat_XML_SetHashSalt16Bytes
+ #define XML_SetNamespaceDeclHandler     PyExpat_XML_SetNamespaceDeclHandler
+ #define XML_SetNotationDeclHandler      PyExpat_XML_SetNotationDeclHandler
+ #define XML_SetNotStandaloneHandler     PyExpat_XML_SetNotStandaloneHandler
