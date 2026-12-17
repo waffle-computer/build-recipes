@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { describe, test } from "bun:test"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
@@ -49,6 +49,7 @@ import {
 
 const lock = readStaticLibraryLock(repoRoot)
 const libraries = Object.values(STATIC_LIBRARY)
+const STATIC_LIBS_FIXTURES = "packages/static-libs/fixtures"
 const KEY_TEST_TIMEOUT_MS = 120_000
 
 describe("static-libs lock", () => {
@@ -100,6 +101,43 @@ describe("static-libs lock", () => {
     assert.deepEqual(notice, Buffer.from("/*\nNotice \xa9\n*/\n", "latin1"))
     assert.deepEqual(licenseBytes(file, { path, sha256 }), file)
     assert.throws(() => licenseBytes(file, { path, sha256, lines: [2, 6] }), /has no line 6/)
+    const unterminated = file.subarray(0, -1)
+    const lastLine = licenseBytes(unterminated, { path, sha256, lines: [5, 5] })
+    assert.deepEqual(lastLine, Buffer.from("int x;"))
+    assert.throws(
+      () => licenseBytes(unterminated, { path, sha256, lines: [5, 6] }),
+      /has no line 6/,
+    )
+  })
+
+  test("the lock rejects a line range that is not two ordered line numbers", () => {
+    const rejected: readonly (readonly [unknown, RegExp])[] = [
+      [[0, 4], /lines\[0\]/],
+      [[4, 2], /ends before it starts/],
+      [[2.5, 4], /lines\[0\]/],
+      [[2, "4"], /lines\[1\]/],
+      [[2], /must be \[first, last\]/],
+      [[2, 3, 4], /must be \[first, last\]/],
+      ["2-4", /must be \[first, last\]/],
+      [null, /must be \[first, last\]/],
+    ]
+    const root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "static-libs-lock-"))
+    try {
+      const path = join(root, STATIC_LIBS_LOCK_PATH)
+      mkdirSync(dirname(path), { recursive: true })
+      const withLines = (lines: unknown) => {
+        const raw = JSON.parse(readFileSync(resolve(repoRoot, STATIC_LIBS_LOCK_PATH), "utf8"))
+        raw.upstream[STATIC_LIBRARY.ZLIB].licenses[0].lines = lines
+        writeFileSync(path, JSON.stringify(raw))
+        return readStaticLibraryLock(root)
+      }
+      assert.deepEqual(withLines([2, 2])[STATIC_LIBRARY.ZLIB].licenses[0].lines, [2, 2])
+      for (const [lines, message] of rejected) {
+        assert.throws(() => withLines(lines), message, JSON.stringify(lines))
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   test("declared SPDX identifiers are permissive and record any selected branch", () => {
@@ -151,6 +189,8 @@ describe("static-libs lock", () => {
       assert.ok(inputs.requiredTrees.includes(tree), tree)
     assert.ok(inputs.requiredTrees.includes(staticLibraryDirectory(STATIC_LIBRARY.ZLIB)))
     assert.ok(!inputs.requiredTrees.includes(staticLibraryDirectory(STATIC_LIBRARY.ZSTD)))
+    for (const tree of inputs.requiredTrees)
+      assert.ok(!`${STATIC_LIBS_FIXTURES}/`.startsWith(`${tree}/`), `${tree} contains fixtures`)
   })
 })
 

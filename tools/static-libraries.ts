@@ -300,9 +300,10 @@ export function licenseBytes(file: Buffer, license: StaticLibraryLicense): Buffe
   if (license.lines === undefined) return file
   const [first, last] = license.lines
   // latin1 maps every byte to one character, so files that are not UTF-8 survive the split.
-  const lines = file.toString("latin1").split("\n")
-  assert.ok(last < lines.length, `${license.path} has no line ${last}`)
-  return Buffer.from(`${lines.slice(first - 1, last).join("\n")}\n`, "latin1")
+  // Each entry keeps its newline; a file's last line may have none.
+  const lines = file.toString("latin1").match(/[^\n]*\n|[^\n]+$/g) ?? []
+  assert.ok(last <= lines.length, `${license.path} has no line ${last}`)
+  return Buffer.from(lines.slice(first - 1, last).join(""), "latin1")
 }
 
 /** Tracked copy of an upstream license text, checked against the extracted archive. */

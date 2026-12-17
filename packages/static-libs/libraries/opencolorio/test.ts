@@ -6,12 +6,12 @@ import { CONSUMER_PROGRAM, type LibraryTest } from "../../scripts/recipe.ts"
 
 /**
  * Blender 5.2.6's OCIO config, copied unmodified from its source release. Only the config is
- * kept: the checked transforms read no LUT files. It is test input only and ships in no
- * artifact. The `.license` file beside it records its license; the config's header points at an
+ * kept: the checked transforms read no LUT files. It is test input only and is not part of the
+ * library's recipe tree, so no corresponding-source archive carries it. The `.license` file beside it records its license; the config's header points at an
  * `ocio-license.txt` that the release does not include.
  */
 export const BLENDER_CONFIG = {
-  file: resolve(import.meta.dirname, "fixtures/blender-5.2.6-config.ocio"),
+  file: resolve(import.meta.dirname, "../../fixtures/opencolorio/blender-5.2.6-config.ocio"),
   sha256: "f10891fc7d34e78e71b535e3f92b3c612177320f990641283247cb84bb8d62ad",
   archive: "https://download.blender.org/source/blender-5.2.6.tar.xz",
   archiveSha256: "6f828baa187631f2ac16652cc9c03bde9628ea02c7cf4991ecbeef8f7cf3daea",
