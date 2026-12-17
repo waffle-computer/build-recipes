@@ -32,9 +32,21 @@
          # TODO: Fix for MIPS
          tbb_add_test(SUBDIR tbb NAME test_tbb_fork DEPENDENCIES TBB::tbb)
      endif()
-@@ -630,7 +633,7 @@
+@@ -629,8 +632,19 @@
+     # TODO: add conformance tests for graph_node, continue_msg, tagged_msg, copy_body, input_port, output_port, make_edge, remove_edge
      tbb_add_test(SUBDIR conformance NAME conformance_graph DEPENDENCIES TBB::tbb)
  
++    # Second builds with upstream's reduced thread counts, for cases that otherwise start more threads
++    # than a WASI runtime gives one process.
++    if (WASI)
++        tbb_add_test(SUBDIR conformance NAME conformance_mutex SUFFIX low_workload DEPENDENCIES TBB::tbb)
++        target_compile_definitions(conformance_mutex_low_workload PRIVATE TBB_TEST_LOW_WORKLOAD)
++        tbb_add_test(SUBDIR tbb NAME test_collaborative_call_once SUFFIX low_workload DEPENDENCIES TBB::tbb)
++        target_compile_definitions(test_collaborative_call_once_low_workload PRIVATE TBB_TEST_LOW_WORKLOAD)
++        tbb_add_test(SUBDIR tbb NAME test_concurrent_vector SUFFIX low_workload DEPENDENCIES TBB::tbb)
++        target_compile_definitions(test_concurrent_vector_low_workload PRIVATE TBB_TEST_LOW_WORKLOAD)
++    endif()
++
      # HWLOC related conformance
 -    if (NOT TBB_EMSCRIPTEN)
 +    if (NOT TBB_EMSCRIPTEN AND NOT WASI)

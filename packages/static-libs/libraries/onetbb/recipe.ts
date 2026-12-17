@@ -145,6 +145,28 @@ export type OneTbbTest = (typeof ONETBB_SHARDS)[number][number]
 export const ONETBB_TESTS: readonly OneTbbTest[] = ONETBB_SHARDS.flat()
 
 /**
+ * Programs also built with upstream's reduced thread counts (TBB_TEST_LOW_WORKLOAD), for cases
+ * that otherwise start more threads than the runtime gives a process. `wasi-tests.patch` adds
+ * their CMake targets.
+ */
+export const ONETBB_LOW_WORKLOAD_TESTS = [
+  "conformance_mutex",
+  "test_collaborative_call_once",
+  "test_concurrent_vector",
+] as const satisfies readonly OneTbbTest[]
+
+export type OneTbbLowWorkloadTest = (typeof ONETBB_LOW_WORKLOAD_TESTS)[number]
+
+/** CMake target and program name of a test's low-workload build. */
+export function lowWorkloadProgram(test: OneTbbLowWorkloadTest): string {
+  return `${test}_low_workload`
+}
+
+const TEST_PROGRAM_NAMES = (ONETBB_TESTS as readonly string[]).concat(
+  ONETBB_LOW_WORKLOAD_TESTS.map(lowWorkloadProgram),
+)
+
+/**
  * oneTBB without tbbmalloc, the malloc proxy or hwloc (tbbbind): the library allocates through the
  * C library, and with no run-time loader on WASI there is nothing for it to load.
  */
@@ -174,7 +196,7 @@ export default {
     "lib/pkgconfig/tbb32.pc",
   ],
   testPrograms: Object.fromEntries(
-    ONETBB_TESTS.map((name) => [
+    TEST_PROGRAM_NAMES.map((name) => [
       name,
       { target: name, output: `${OUTPUT_DIR_BASE}_release/${name}.wasm` },
     ]),
