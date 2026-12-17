@@ -7,7 +7,7 @@ import { CONSUMER_PROGRAM, type LibraryTest } from "../../scripts/recipe.ts"
 /**
  * Blender 5.2.6's OCIO config, copied unmodified from its source release. Only the config is
  * kept: the checked transforms read no LUT files. It is test input only and ships in no
- * artifact. Blender's source release is GPL-2.0-or-later; the config's header points at an
+ * artifact. The `.license` file beside it records its license; the config's header points at an
  * `ocio-license.txt` that the release does not include.
  */
 export const BLENDER_CONFIG = {
@@ -20,6 +20,7 @@ export const BLENDER_CONFIG = {
 } as const
 
 const CONFIG_NAME = "config.ocio"
+const RGB_CHANNELS = 3
 const GREY_RAMP = [0, 0.001, 0.18, 0.5, 1]
 /** The config's active_displays, in order. */
 const DISPLAYS = ["sRGB", "Display P3", "Rec.1886", "Rec.2020", "Rec.2100-PQ", "Rec.2100-HLG"]
@@ -118,7 +119,9 @@ async function checkBlenderConfig(context: Parameters<LibraryTest>[0]): Promise<
   const aces = numbers(report, "aces2")
   for (const [index, value] of aces.entries()) {
     assert.ok(value >= 0 && value <= 1, `ACES 2.0 view output ${value} is a display value`)
-    if (index >= 3) assert.ok(value > aces[index - 3], "ACES 2.0 view keeps the grey ramp ordered")
+    if (index < RGB_CHANNELS) continue
+    const darker = aces[index - RGB_CHANNELS]
+    assert.ok(value > darker, "ACES 2.0 view keeps the grey ramp ordered")
   }
 }
 
