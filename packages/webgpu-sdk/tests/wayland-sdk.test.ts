@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { beforeAll, describe, setDefaultTimeout, test } from "bun:test"
 import { existsSync, statSync } from "node:fs"
-import { join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   ALL_WASI_TARGETS,
@@ -77,7 +77,7 @@ describe("Waffle Wayland SDK client libraries", () => {
       }
     })
 
-    test(`${target}: pkg-config resolves every module to this SDK's archives`, () => {
+    test(`${target}: pkg-config names every archive by directory and library`, () => {
       const libs = targetLibs(target)
       const output = execFileSync("pkg-config", ["--cflags", "--libs"].concat(PKG_CONFIG_MODULES), {
         encoding: "utf8",
@@ -87,17 +87,34 @@ describe("Waffle Wayland SDK client libraries", () => {
           PKG_CONFIG_PATH: libs.pkgConfigDir,
         },
       })
-      assert.ok(output.includes(`-I${sdk.includeDir}`), `pkg-config cflags: ${output}`)
+      const flags = output.trim().split(/\s+/)
+      assert.ok(flags.includes(`-I${sdk.includeDir}`), `pkg-config cflags: ${output}`)
+      assert.ok(flags.includes(`-L${libs.libDir}`), `pkg-config libs: ${output}`)
       for (const archive of [
         libs.waylandClientLib,
         libs.waylandCursorLib,
         libs.xkbcommonLib,
         libs.ffiLib,
       ]) {
-        assert.ok(output.includes(archive), `pkg-config libs omit ${archive}: ${output}`)
+        // CMake's pkg_check_modules() only finds libraries given as -L and -l.
+        assert.equal(dirname(archive), libs.libDir)
+        const flag = `-l${basename(archive, ".a").replace(/^lib/, "")}`
+        assert.ok(flags.includes(flag), `pkg-config libs omit ${flag}: ${output}`)
       }
     })
   }
+
+  test("pkg-config finds the host scanner and the protocol files", () => {
+    const { pkgConfigDir } = targetLibs(WASI_THREADS_TARGET)
+    const variable = (module: string, name: string) =>
+      execFileSync("pkg-config", [`--variable=${name}`, module], {
+        encoding: "utf8",
+        env: { ...process.env, PKG_CONFIG_LIBDIR: pkgConfigDir, PKG_CONFIG_PATH: pkgConfigDir },
+      }).trim()
+    assert.equal(variable("wayland-scanner", "wayland_scanner"), sdk.waylandScanner)
+    const protocols = variable("wayland-protocols", "pkgdatadir")
+    assert.ok(existsSync(join(protocols, "stable/xdg-shell/xdg-shell.xml")), protocols)
+  })
 
   test("a stamped rebuild reuses every archive under the same exact-input key", async () => {
     const snapshot = (libs: WaylandSdkTargetLibs) => ({

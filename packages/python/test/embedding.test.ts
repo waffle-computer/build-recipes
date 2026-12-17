@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { test } from "bun:test"
+import { setDefaultTimeout, test } from "bun:test"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
@@ -25,7 +25,12 @@ const smokePath = "/usr/bin/python-embedding-smoke"
 const smokeArgv0 = `${dirname(PYTHON_ARGV0)}/python-embedding-smoke`
 const PYTHON_THREADS = 2
 const C_THREADS = 2
+/** CPython's prefix for its bundled expat, so a program can also link its own. */
+const EXPAT_PREFIX = "PyExpat_"
 const decoder = new TextDecoder()
+
+// Finding libpython measures the toolchain, which takes seconds on a busy machine.
+setDefaultTimeout(180_000)
 
 function linkSmoke(): Uint8Array {
   const libpython = readLibpython()
@@ -54,6 +59,23 @@ function stdlibPayload() {
     archive: new Uint8Array(readFileSync(resolve(distDir, archiveName))),
   }
 }
+
+test("every symbol of the bundled expat has CPython's prefix", () => {
+  const { sdk } = libpythonToolchain()
+  const archive = readLibpython().libraries.find((library) => library.endsWith("/libexpat.a"))
+  assert.ok(archive, "libpython installs its expat archive")
+  const symbols = execFileSync(
+    resolve(sdk, "bin/llvm-nm"),
+    ["--defined-only", "--extern-only", "--format=just-symbols", archive],
+    { encoding: "utf8" },
+  )
+  const names = symbols.split("\n").filter((name) => name !== "" && !name.endsWith(":"))
+  assert.ok(names.length > 0, "the archive exports symbols")
+  assert.deepEqual(
+    names.filter((name) => !name.startsWith(EXPAT_PREFIX)),
+    [],
+  )
+})
 
 test("threaded libpython embeds CPython with real threads on the Waffle runtime", async () => {
   const raw = linkSmoke()
@@ -104,4 +126,4 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     await payload.dispose()
     await runtime.dispose()
   }
-}, 180_000)
+})
