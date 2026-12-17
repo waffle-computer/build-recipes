@@ -90,6 +90,9 @@ function fixturePaths(root: string, cleanup: () => void): BuiltFixtures {
   return { root, nativeBinDir, wasmUrls, nativePaths, cleanup }
 }
 
+/** Hang cap for a hook that compiles the fixtures; Bun's default is 5 s. */
+export const GIT_FIXTURE_BUILD_TIMEOUT_MS = 120_000
+
 export function testFixtures(): BuiltFixtures {
   const root = process.env.GIT_WASI_FIXTURES
   return root ? fixturePaths(root, () => {}) : buildTestFixtures()
