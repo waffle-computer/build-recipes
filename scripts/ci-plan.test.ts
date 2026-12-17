@@ -145,9 +145,11 @@ describe("ci-plan matrix selection", () => {
       changedFiles: ["packages/static-libs/libraries/zstd/test.ts"],
     })
     expect(zstd.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
+    // libtiff links zstd, and OpenImageIO links libtiff.
     expect(zstd.static_libs.group).toEqual([
       STATIC_LIBRARY_GROUP.COMPRESSION,
       STATIC_LIBRARY_GROUP.IMAGE,
+      STATIC_LIBRARY_GROUP.COLOR,
     ])
     expect(zstd.families.family).toEqual([])
     expect(zstd.has_browser).toBe(false)
@@ -157,7 +159,10 @@ describe("ci-plan matrix selection", () => {
       eventName: CI_EVENTS.pullRequest,
       changedFiles: ["packages/static-libs/libraries/openexr/recipe.ts"],
     })
-    expect(openexr.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.IMAGE])
+    expect(openexr.static_libs.group).toEqual([
+      STATIC_LIBRARY_GROUP.IMAGE,
+      STATIC_LIBRARY_GROUP.COLOR,
+    ])
     expect(openexr.families.family).toEqual([])
 
     // FreeType links Brotli, so a Brotli change rebuilds the text group but not the image group.
