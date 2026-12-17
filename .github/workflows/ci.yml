@@ -16,9 +16,6 @@ concurrency:
 env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.14.0"
-  WASI_SDK_SHA256: "92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72"
-  PYTHON_DRIVER_URL: "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz"
-  PYTHON_DRIVER_SHA256: "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"
   UV_VERSION: "0.12.7"
 
 jobs:
@@ -163,33 +160,8 @@ jobs:
           fi
           command -v uv >/dev/null || pipx install "uv==${UV_VERSION}"
 
-      - name: Restore digest-checked wasi-sdk 35.0 archive cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .waffle-cache/wasi-sdk/archives
-          key: ${{ runner.os }}-wasi-sdk-35-archive-${{ env.WASI_SDK_SHA256 }}
-
-      - name: Verify and unpack pinned wasi-sdk 35.0 into private temp dir
-        env:
-          WASI_SDK_SHA256: ${{ env.WASI_SDK_SHA256 }}
-        run: |
-          set -euo pipefail
-          archive_dir="$PWD/.waffle-cache/wasi-sdk/archives"
-          archive="$archive_dir/wasi-sdk-35.0-x86_64-linux.tar.gz"
-          mkdir -p "$archive_dir"
-          if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status; then
-            rm -f "$archive"
-            curl --fail --location --retry 3 --silent --show-error \
-              https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz \
-              -o "$archive.tmp"
-            printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive.tmp" | sha256sum --check --status
-            mv -f "$archive.tmp" "$archive"
-          fi
-          printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status
-          rm -rf "$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux"
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
-          echo "WASI_LIBC_SCRATCH_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Provision pinned wasi-sdk
+        uses: ./.github/actions/wasi-sdk
 
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
@@ -243,8 +215,8 @@ jobs:
         id: wink-key
         run: |
           set -euo pipefail
-          inputs="$(git ls-files -s packages/wink packages/webgpu-sdk/include packages/webgpu-sdk/scripts waffle-sdk.lock.json bun.lock | sha256sum | cut -d' ' -f1)"
-          echo "key=wink-threads-${RUNNER_OS}-${WASI_SDK_SHA256}-${inputs}" >> "$GITHUB_OUTPUT"
+          inputs="$(git ls-files -s packages/wink packages/webgpu-sdk/include packages/webgpu-sdk/scripts waffle-sdk.lock.json bun.lock .github/actions/wasi-sdk | sha256sum | cut -d' ' -f1)"
+          echo "key=wink-threads-${RUNNER_OS}-${inputs}" >> "$GITHUB_OUTPUT"
 
       - name: Restore exact-input Wink and Tint threads build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -339,33 +311,8 @@ jobs:
           sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
           sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" ninja-build
 
-      - name: Restore digest-checked wasi-sdk 35.0 archive cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .waffle-cache/wasi-sdk/archives
-          key: ${{ runner.os }}-wasi-sdk-35-archive-${{ env.WASI_SDK_SHA256 }}
-
-      - name: Verify and unpack pinned wasi-sdk 35.0 into private temp dir
-        env:
-          WASI_SDK_SHA256: ${{ env.WASI_SDK_SHA256 }}
-        run: |
-          set -euo pipefail
-          archive_dir="$PWD/.waffle-cache/wasi-sdk/archives"
-          archive="$archive_dir/wasi-sdk-35.0-x86_64-linux.tar.gz"
-          mkdir -p "$archive_dir"
-          if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status; then
-            rm -f "$archive"
-            curl --fail --location --retry 3 --silent --show-error \
-              https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz \
-              -o "$archive.tmp"
-            printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive.tmp" | sha256sum --check --status
-            mv -f "$archive.tmp" "$archive"
-          fi
-          printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status
-          rm -rf "$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux"
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
-          echo "WASI_LIBC_SCRATCH_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Provision pinned wasi-sdk
+        uses: ./.github/actions/wasi-sdk
 
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
@@ -468,9 +415,6 @@ jobs:
           family: ${{ matrix.family }}
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
-          wasi-sdk-sha256: ${{ env.WASI_SDK_SHA256 }}
-          python-driver-url: ${{ env.PYTHON_DRIVER_URL }}
-          python-driver-sha256: ${{ env.PYTHON_DRIVER_SHA256 }}
           source-sha: ${{ github.sha }}
 
   browser:
@@ -574,35 +518,9 @@ jobs:
             --only coreutils,findutils \
             --dest "$RUNNER_TEMP/pair-bundles"
 
-      - name: Restore digest-checked wasi-sdk 35.0 archive cache (single-half peer)
+      - name: Provision pinned wasi-sdk (single-half peer)
         if: needs.plan.outputs.missing_pair_peer != 'none'
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .waffle-cache/wasi-sdk/archives
-          key: ${{ runner.os }}-wasi-sdk-35-archive-${{ env.WASI_SDK_SHA256 }}
-
-      - name: Verify and unpack pinned wasi-sdk 35.0 (single-half peer)
-        if: needs.plan.outputs.missing_pair_peer != 'none'
-        env:
-          WASI_SDK_SHA256: ${{ env.WASI_SDK_SHA256 }}
-        run: |
-          set -euo pipefail
-          archive_dir="$PWD/.waffle-cache/wasi-sdk/archives"
-          archive="$archive_dir/wasi-sdk-35.0-x86_64-linux.tar.gz"
-          mkdir -p "$archive_dir"
-          if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status; then
-            rm -f "$archive"
-            curl --fail --location --retry 3 --silent --show-error \
-              https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/wasi-sdk-35.0-x86_64-linux.tar.gz \
-              -o "$archive.tmp"
-            printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive.tmp" | sha256sum --check --status
-            mv -f "$archive.tmp" "$archive"
-          fi
-          printf '%s  %s\n' "$WASI_SDK_SHA256" "$archive" | sha256sum --check --status
-          rm -rf "$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux"
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk-35.0-x86_64-linux" >> "$GITHUB_ENV"
-          echo "WASI_LIBC_SCRATCH_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
+        uses: ./.github/actions/wasi-sdk
 
       - name: Setup Rust toolchain and cache (single-half peer)
         if: needs.plan.outputs.missing_pair_peer != 'none'
