@@ -951,22 +951,21 @@ static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
 typedef struct BlockedCallback {
     pthread_mutex_t mutex;
     _Atomic int entered;
-    _Atomic int done;
+    SponSignalOut result;
 } BlockedCallback;
 
 static void on_blocked_work(WGPUQueueWorkDoneStatus st, WGPUStringView msg, void *u1, void *u2) {
-    (void)msg; (void)u2;
     BlockedCallback *ctx = u1;
     atomic_store(&ctx->entered, 1);
     pthread_mutex_lock(&ctx->mutex);
     pthread_mutex_unlock(&ctx->mutex);
-    atomic_store(&ctx->done, st == WGPUQueueWorkDoneStatus_Success ? 1 : -1);
+    on_spon_signal(st, msg, &ctx->result, u2);
 }
 
 /* Pause the idle reader after it unlocks. A join lets it continue, so the
    test observes both sides of the handoff without timing the poll slice. */
 enum ReaderGate { GATE_OFF, GATE_ARMED, GATE_PAUSED, GATE_JOINING, GATE_JOINED };
-static _Atomic enum ReaderGate reader_gate;
+static _Atomic enum ReaderGate reader_gate = GATE_OFF;
 static pthread_t release_thread;
 
 extern int __real_pthread_mutex_unlock(pthread_mutex_t *mutex);
@@ -1012,7 +1011,7 @@ static void test_release_during_callback(void) {
     WGPUAdapter adapter = request_adapter(inst);
     WGPUDevice dev = request_device(inst, adapter, NULL);
     WGPUQueue q = wgpuDeviceGetQueue(dev);
-    BlockedCallback ctx = { PTHREAD_MUTEX_INITIALIZER, 0, 0 };
+    BlockedCallback ctx = { PTHREAD_MUTEX_INITIALIZER, 0, { 0, WGPUQueueWorkDoneStatus_Error } };
     pthread_mutex_lock(&ctx.mutex);
     WGPUQueueWorkDoneCallbackInfo cb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
     cb.mode = WGPUCallbackMode_AllowSpontaneous;
@@ -1029,8 +1028,8 @@ static void test_release_during_callback(void) {
     WGPUInstance next = create_timed_instance();
     WGPUAdapter replacement = request_adapter(next);
     pthread_mutex_unlock(&ctx.mutex);
-    while (!atomic_load(&ctx.done)) nanosleep(&nap, NULL);
-    TCHECK(atomic_load(&ctx.done) == 1, "in-flight callback must finish successfully");
+    while (!atomic_load(&ctx.result.done)) nanosleep(&nap, NULL);
+    TCHECK(ctx.result.status == WGPUQueueWorkDoneStatus_Success, "in-flight callback must finish successfully");
     pthread_mutex_destroy(&ctx.mutex);
     wgpuAdapterRelease(replacement);
     wgpuInstanceRelease(next);
