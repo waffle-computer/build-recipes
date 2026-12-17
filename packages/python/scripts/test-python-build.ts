@@ -285,6 +285,8 @@ test("official build stages link shared waffle-process.o and waffle-sockets.o, u
       "--enable-ipv6",
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
+      "ac_cv_func_forkpty=no",
+      "ac_cv_lib_util_forkpty=no",
     ])
     assert.ok(stageArgs[2]?.includes(commandHarness))
     const optimized = `--target=wasm32-wasip1 --sysroot=${wasiFixture.config.sysroot} -Oz -flto`
