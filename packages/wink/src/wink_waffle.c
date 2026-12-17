@@ -59,27 +59,8 @@ enum {
     WINK_WAFFLE_TIMED_WAIT_MAX = 16u,
     WINK_WAFFLE_MAX_LOGGED_ERRORS = 32u,
     WINK_WAFFLE_WAIT_INITIAL_REFS = 2u,
-    WINK_WAFFLE_LIMIT_UNIFORM_BUFFERS_STAGE = 16u,
-    WINK_WAFFLE_LIMIT_INTER_STAGE_VARS = 32u,
-    WINK_WAFFLE_LIMIT_VERTEX_ATTRIBS = 32u,
-    WINK_WAFFLE_LIMIT_STORAGE_BUFFERS_STAGE = 24u,
-    WINK_WAFFLE_LIMIT_STORAGE_TEXTURES_STAGE = 8u,
-    WINK_WAFFLE_LIMIT_DYNAMIC_UBOS = 32u,
-    WINK_WAFFLE_LIMIT_DYNAMIC_SSBOS = 16u,
-    WINK_WAFFLE_LIMIT_SAMPLED_TEXTURES_STAGE = 56u,
-    WINK_WAFFLE_LIMIT_SAMPLERS_STAGE = 32u,
-    WINK_WAFFLE_LIMIT_COLOR_BYTES_SAMPLE = 128u,
-    WINK_WAFFLE_LIMIT_COMPUTE_INVOCATIONS = 1024u,
-    WINK_WAFFLE_LIMIT_COMPUTE_WG_X = 1024u,
-    WINK_WAFFLE_LIMIT_COMPUTE_WG_Y = 1024u,
-    WINK_WAFFLE_LIMIT_COMPUTE_WG_Z = 64u,
-    WINK_WAFFLE_LIMIT_COMPUTE_WG_STORAGE = 65536u,
-    WINK_WAFFLE_LIMIT_TEX_1D = 16384u,
-    WINK_WAFFLE_LIMIT_TEX_2D = 16384u,
-    WINK_WAFFLE_LIMIT_TEX_3D = 2048u,
-    WINK_WAFFLE_LIMIT_TEX_LAYERS = 2048u,
-    WINK_WAFFLE_LIMIT_MIN_UBO_ALIGN = 32u,
-    WINK_WAFFLE_LIMIT_MIN_SSBO_ALIGN = 32u
+    WINK_WAFFLE_COPY_ALIGNMENT = 4u,
+    WINK_WAFFLE_MAX_UNIFORM_BLOCK = 64u * 1024u
 };
 
 /* Desired feature list matching upstream library_wink.js:114-124. */
@@ -502,63 +483,27 @@ static size_t intersect_adapter_features(
     return count;
 }
 
-static uint32_t clamp_limit_up_u32(uint32_t have, uint32_t want) {
-    if (have == WGPU_LIMIT_U32_UNDEFINED) return WGPU_LIMIT_U32_UNDEFINED;
-    return (have < want) ? have : want;
+static uint64_t buffer_limit(uint64_t available, uint64_t ceiling) {
+    if (available == WGPU_LIMIT_U64_UNDEFINED) return available;
+    uint64_t bytes = available < ceiling ? available : ceiling;
+    return bytes - bytes % WINK_WAFFLE_COPY_ALIGNMENT;
 }
 
-static uint32_t clamp_limit_down_u32(uint32_t have, uint32_t want) {
-    if (have == WGPU_LIMIT_U32_UNDEFINED) return WGPU_LIMIT_U32_UNDEFINED;
-    return (have > want) ? have : want;
-}
+static WGPULimits required_limits_for_adapter(WGPUAdapter adapter) {
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (wgpuAdapterGetLimits(adapter, &limits) != WGPUStatus_Success) {
+        return (WGPULimits)WGPU_LIMITS_INIT;
+    }
 
-static void build_clamped_limits(WGPUAdapter adapter, WGPULimits *out_limits) {
-    *out_limits = (WGPULimits)WGPU_LIMITS_INIT;
-    WGPULimits have = WGPU_LIMITS_INIT;
-    if (wgpuAdapterGetLimits(adapter, &have) != WGPUStatus_Success) return;
-
-    out_limits->maxUniformBuffersPerShaderStage =
-        clamp_limit_up_u32(have.maxUniformBuffersPerShaderStage, WINK_WAFFLE_LIMIT_UNIFORM_BUFFERS_STAGE);
-    out_limits->maxInterStageShaderVariables =
-        clamp_limit_up_u32(have.maxInterStageShaderVariables, WINK_WAFFLE_LIMIT_INTER_STAGE_VARS);
-    out_limits->maxVertexAttributes =
-        clamp_limit_up_u32(have.maxVertexAttributes, WINK_WAFFLE_LIMIT_VERTEX_ATTRIBS);
-    out_limits->maxStorageBuffersPerShaderStage =
-        clamp_limit_up_u32(have.maxStorageBuffersPerShaderStage, WINK_WAFFLE_LIMIT_STORAGE_BUFFERS_STAGE);
-    out_limits->maxStorageTexturesPerShaderStage =
-        clamp_limit_up_u32(have.maxStorageTexturesPerShaderStage, WINK_WAFFLE_LIMIT_STORAGE_TEXTURES_STAGE);
-    out_limits->maxDynamicUniformBuffersPerPipelineLayout =
-        clamp_limit_up_u32(have.maxDynamicUniformBuffersPerPipelineLayout, WINK_WAFFLE_LIMIT_DYNAMIC_UBOS);
-    out_limits->maxDynamicStorageBuffersPerPipelineLayout =
-        clamp_limit_up_u32(have.maxDynamicStorageBuffersPerPipelineLayout, WINK_WAFFLE_LIMIT_DYNAMIC_SSBOS);
-    out_limits->maxSampledTexturesPerShaderStage =
-        clamp_limit_up_u32(have.maxSampledTexturesPerShaderStage, WINK_WAFFLE_LIMIT_SAMPLED_TEXTURES_STAGE);
-    out_limits->maxSamplersPerShaderStage =
-        clamp_limit_up_u32(have.maxSamplersPerShaderStage, WINK_WAFFLE_LIMIT_SAMPLERS_STAGE);
-    out_limits->maxColorAttachmentBytesPerSample =
-        clamp_limit_up_u32(have.maxColorAttachmentBytesPerSample, WINK_WAFFLE_LIMIT_COLOR_BYTES_SAMPLE);
-    out_limits->maxComputeInvocationsPerWorkgroup =
-        clamp_limit_up_u32(have.maxComputeInvocationsPerWorkgroup, WINK_WAFFLE_LIMIT_COMPUTE_INVOCATIONS);
-    out_limits->maxComputeWorkgroupSizeX =
-        clamp_limit_up_u32(have.maxComputeWorkgroupSizeX, WINK_WAFFLE_LIMIT_COMPUTE_WG_X);
-    out_limits->maxComputeWorkgroupSizeY =
-        clamp_limit_up_u32(have.maxComputeWorkgroupSizeY, WINK_WAFFLE_LIMIT_COMPUTE_WG_Y);
-    out_limits->maxComputeWorkgroupSizeZ =
-        clamp_limit_up_u32(have.maxComputeWorkgroupSizeZ, WINK_WAFFLE_LIMIT_COMPUTE_WG_Z);
-    out_limits->maxComputeWorkgroupStorageSize =
-        clamp_limit_up_u32(have.maxComputeWorkgroupStorageSize, WINK_WAFFLE_LIMIT_COMPUTE_WG_STORAGE);
-    out_limits->maxTextureDimension1D =
-        clamp_limit_up_u32(have.maxTextureDimension1D, WINK_WAFFLE_LIMIT_TEX_1D);
-    out_limits->maxTextureDimension2D =
-        clamp_limit_up_u32(have.maxTextureDimension2D, WINK_WAFFLE_LIMIT_TEX_2D);
-    out_limits->maxTextureDimension3D =
-        clamp_limit_up_u32(have.maxTextureDimension3D, WINK_WAFFLE_LIMIT_TEX_3D);
-    out_limits->maxTextureArrayLayers =
-        clamp_limit_up_u32(have.maxTextureArrayLayers, WINK_WAFFLE_LIMIT_TEX_LAYERS);
-    out_limits->minUniformBufferOffsetAlignment =
-        clamp_limit_down_u32(have.minUniformBufferOffsetAlignment, WINK_WAFFLE_LIMIT_MIN_UBO_ALIGN);
-    out_limits->minStorageBufferOffsetAlignment =
-        clamp_limit_down_u32(have.minStorageBufferOffsetAlignment, WINK_WAFFLE_LIMIT_MIN_SSBO_ALIGN);
+    /* GPU-only copies use unsigned byte counts. GLsizeiptr is signed on
+     * wasm32. Queue writes and read maps cross the wire in slices. */
+    limits.maxBufferSize = buffer_limit(limits.maxBufferSize, UINT32_MAX);
+    uint64_t binding = limits.maxBufferSize < INT32_MAX ? limits.maxBufferSize : INT32_MAX;
+    limits.maxStorageBufferBindingSize = buffer_limit(limits.maxStorageBufferBindingSize, binding);
+    /* gex_wgpu_init_caps exposes 64 KiB uniform blocks. */
+    limits.maxUniformBufferBindingSize =
+        buffer_limit(limits.maxUniformBufferBindingSize, WINK_WAFFLE_MAX_UNIFORM_BLOCK);
+    return limits;
 }
 
 /* Every WGPULimits field, so the WGSL cache file is keyed by all of them. */
@@ -735,8 +680,7 @@ void *wink_waffle_acquire_device(void) {
     size_t feature_count = intersect_adapter_features(
         adapter, required_features, WINK_WAFFLE_DESIRED_FEATURE_COUNT
     );
-    WGPULimits required_limits;
-    build_clamped_limits(adapter, &required_limits);
+    WGPULimits required_limits = required_limits_for_adapter(adapter);
 
     WGPUDeviceDescriptor dev_desc = WGPU_DEVICE_DESCRIPTOR_INIT;
     dev_desc.requiredFeatureCount = feature_count;

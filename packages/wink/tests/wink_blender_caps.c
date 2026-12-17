@@ -21,6 +21,7 @@
  * GL Wink built from it; nothing is raised or rounded.
  */
 #include <ctype.h>
+#include <inttypes.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -44,6 +45,8 @@ enum {
     GL_EXTENSIONS = 0x1F03u,
     GL_NUM_EXTENSIONS = 0x821Du,
     GL_SHADING_LANGUAGE_VERSION = 0x8B8Cu,
+    GL_MAX_SHADER_STORAGE_BLOCK_SIZE = 0x90DEu,
+    GL_MAX_UNIFORM_BLOCK_SIZE = 0x8A30u,
     GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS = 0x90D6u,
     GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS = 0x90DAu,
     GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS = 0x90DBu
@@ -86,16 +89,16 @@ typedef struct GhostAttempt {
     int status;
 } GhostAttempt;
 
-typedef struct SsboQuery {
+typedef struct LimitQuery {
     GLint value;
     GLenum error;
-} SsboQuery;
+} LimitQuery;
 
 typedef struct BlenderChecks {
     int gl_version;
-    SsboQuery ssbo_vertex;
-    SsboQuery ssbo_fragment;
-    SsboQuery ssbo_compute;
+    LimitQuery ssbo_vertex;
+    LimitQuery ssbo_fragment;
+    LimitQuery ssbo_compute;
     GLint ssbo_min;
     bool draw_parameters;
     bool clip_control;
@@ -222,8 +225,8 @@ static bool epoxy_has_gl_extension(const ProbeGl *gl, const char *ext) {
     return false;
 }
 
-static SsboQuery query_ssbo(const ProbeGl *gl, GLenum pname) {
-    SsboQuery q = { 0, GL_NO_ERROR };
+static LimitQuery query_limit(const ProbeGl *gl, GLenum pname) {
+    LimitQuery q = { 0, GL_NO_ERROR };
     drain_gl_errors(gl);
     gl->GetIntegerv(pname, &q.value);
     q.error = gl->GetError();
@@ -237,9 +240,9 @@ static GLint min3(GLint a, GLint b, GLint c) {
 
 static void run_blender_checks(const ProbeGl *gl, BlenderChecks *out) {
     out->gl_version = epoxy_gl_version(gl);
-    out->ssbo_vertex = query_ssbo(gl, GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS);
-    out->ssbo_fragment = query_ssbo(gl, GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS);
-    out->ssbo_compute = query_ssbo(gl, GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS);
+    out->ssbo_vertex = query_limit(gl, GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS);
+    out->ssbo_fragment = query_limit(gl, GL_MAX_FRAGMENT_SHADER_STORAGE_BLOCKS);
+    out->ssbo_compute = query_limit(gl, GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS);
     out->ssbo_min = min3(out->ssbo_vertex.value, out->ssbo_fragment.value, out->ssbo_compute.value);
     out->draw_parameters = epoxy_has_gl_extension(gl, "GL_ARB_shader_draw_parameters");
     out->clip_control = epoxy_has_gl_extension(gl, "GL_ARB_clip_control");
@@ -288,19 +291,28 @@ static void print_adapter(WGPUDevice device) {
     if (ok) wgpuAdapterInfoFreeMembers(info);
 }
 
-static void print_limits(WGPUDevice device, const WGPULimits *l) {
+static void print_limits(WGPUDevice device, const WGPULimits *l, const ProbeGl *gl) {
+    LimitQuery storage = query_limit(gl, GL_MAX_SHADER_STORAGE_BLOCK_SIZE);
+    LimitQuery uniform = query_limit(gl, GL_MAX_UNIFORM_BLOCK_SIZE);
     printf(
         ",\"limits\":{\"maxComputeInvocationsPerWorkgroup\":%u,\"maxTextureDimension2D\":%u,"
         "\"maxTextureArrayLayers\":%u,\"maxUniformBuffersPerShaderStage\":%u,"
         "\"maxStorageBuffersPerShaderStage\":%u,\"maxStorageTexturesPerShaderStage\":%u,"
-        "\"maxSampledTexturesPerShaderStage\":%u}",
+        "\"maxSampledTexturesPerShaderStage\":%u,\"maxBufferSize\":%" PRIu64 ","
+        "\"maxStorageBufferBindingSize\":%" PRIu64 ",\"maxUniformBufferBindingSize\":%" PRIu64 ","
+        "\"GL_MAX_SHADER_STORAGE_BLOCK_SIZE\":%d,\"GL_MAX_UNIFORM_BLOCK_SIZE\":%d}",
         l->maxComputeInvocationsPerWorkgroup,
         l->maxTextureDimension2D,
         l->maxTextureArrayLayers,
         l->maxUniformBuffersPerShaderStage,
         l->maxStorageBuffersPerShaderStage,
         l->maxStorageTexturesPerShaderStage,
-        l->maxSampledTexturesPerShaderStage
+        l->maxSampledTexturesPerShaderStage,
+        l->maxBufferSize,
+        l->maxStorageBufferBindingSize,
+        l->maxUniformBufferBindingSize,
+        storage.error == GL_NO_ERROR ? storage.value : 0,
+        uniform.error == GL_NO_ERROR ? uniform.value : 0
     );
     printf(
         ",\"features\":{\"dual-source-blending\":%s,\"texture-formats-tier1\":%s,"
@@ -351,7 +363,7 @@ static void print_ghost(const GhostAttempt *attempts, int count, bool created) {
     printf("]}");
 }
 
-static void print_ssbo(const char *stage, SsboQuery q) {
+static void print_ssbo(const char *stage, LimitQuery q) {
     printf("\"%s\":{\"value\":%d,\"glError\":%u}", stage, q.value, q.error);
 }
 
@@ -427,7 +439,7 @@ int main(void) {
 
     printf("WINK_BLENDER_CAPS {\"schema\":\"wink-blender-caps/1\",\"blender\":\"5.2.6\",");
     print_adapter(device);
-    print_limits(device, &limits);
+    print_limits(device, &limits, &gl);
     printf(",\"offered\":{\"core\":%d,\"compat\":%d,\"es\":%d}", core, compat, es);
     print_floor_caps(device, &limits);
     print_ghost(attempts, attempt_count, ghost_created);

@@ -90,6 +90,9 @@ typedef struct MockState {
     int map_callbacks_dispatched;
     WGPUMapAsyncStatus last_map_status;
 
+    WGPULimits adapter_limits;
+    WGPULimits requested;
+    WGPUStatus adapter_limits_status;
     WGPUStatus device_limits_status;
     uint32_t device_max_texture_2d;
     int wgsl_cache_open_calls;
@@ -116,6 +119,8 @@ static void reset_mock(void) {
     g_mock.next_future_id = 1u;
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
     g_mock.caps_status = WGPUStatus_Success;
+    g_mock.adapter_limits = (WGPULimits)WGPU_LIMITS_INIT;
+    g_mock.adapter_limits_status = WGPUStatus_Success;
     g_mock.device_limits_status = WGPUStatus_Success;
     g_mock.caps_formats[0] = WGPUTextureFormat_BGRA8Unorm;
     g_mock.caps_formats[1] = WGPUTextureFormat_RGBA8Unorm;
@@ -230,6 +235,8 @@ WGPUFuture wgpuAdapterRequestDevice(
 ) {
     (void)adapter;
     if (descriptor != NULL) {
+        assert(descriptor->requiredLimits);
+        g_mock.requested = *descriptor->requiredLimits;
         g_mock.registered_device_lost_cb = descriptor->deviceLostCallbackInfo.callback;
         g_mock.registered_device_lost_ud1 = descriptor->deviceLostCallbackInfo.userdata1;
         g_mock.registered_device_lost_ud2 = descriptor->deviceLostCallbackInfo.userdata2;
@@ -341,8 +348,8 @@ void wgpuSupportedFeaturesFreeMembers(WGPUSupportedFeatures supportedFeatures) {
 
 WGPUStatus wgpuAdapterGetLimits(WGPUAdapter adapter, WGPULimits *limits) {
     (void)adapter;
-    *limits = (WGPULimits)WGPU_LIMITS_INIT;
-    return WGPUStatus_Success;
+    *limits = g_mock.adapter_limits;
+    return g_mock.adapter_limits_status;
 }
 
 WGPUStatus wgpuDeviceGetLimits(WGPUDevice device, WGPULimits *limits) {
@@ -1211,6 +1218,56 @@ static void test_surface_health_and_swap_rebind_classification(void) {
     );
 }
 
+static WGPULimits requested_limits(WGPULimits adapter, WGPUStatus status) {
+    reset_mock();
+    g_mock.adapter_limits = adapter;
+    g_mock.adapter_limits_status = status;
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+    return g_mock.requested;
+}
+
+static void test_adapter_limits(void) {
+    WGPULimits have = WGPU_LIMITS_INIT;
+    have.maxBufferSize = 4294967292ull;
+    have.maxStorageBufferBindingSize = 1073741824u;
+    have.maxUniformBufferBindingSize = 65536u;
+    have.maxVertexBuffers = 12u;
+    have.maxTextureDimension3D = 4096u;
+    have.minStorageBufferOffsetAlignment = 16u;
+    WGPULimits want = requested_limits(have, WGPUStatus_Success);
+    assert(want.maxBufferSize == have.maxBufferSize);
+    assert(want.maxStorageBufferBindingSize == have.maxStorageBufferBindingSize);
+    assert(want.maxUniformBufferBindingSize == have.maxUniformBufferBindingSize);
+    assert(want.maxVertexBuffers == have.maxVertexBuffers);
+    assert(want.maxTextureDimension3D == have.maxTextureDimension3D);
+    assert(want.minStorageBufferOffsetAlignment == have.minStorageBufferOffsetAlignment);
+    assert(want.maxTextureDimension2D == WGPU_LIMIT_U32_UNDEFINED);
+
+    have.maxBufferSize = 268435456u;
+    have.maxStorageBufferBindingSize = 134217728u;
+    have.maxUniformBufferBindingSize = 131072u;
+    want = requested_limits(have, WGPUStatus_Success);
+    assert(want.maxBufferSize == have.maxBufferSize);
+    assert(want.maxStorageBufferBindingSize == have.maxStorageBufferBindingSize);
+    assert(want.maxUniformBufferBindingSize == 65536u);
+
+    have.maxBufferSize = 1ull << 34;
+    have.maxStorageBufferBindingSize = 1ull << 33;
+    want = requested_limits(have, WGPUStatus_Success);
+    assert(want.maxBufferSize == 4294967292ull);
+    assert(want.maxStorageBufferBindingSize == 2147483644u);
+
+    want = requested_limits(have, WGPUStatus_Error);
+    assert(want.maxBufferSize == WGPU_LIMIT_U64_UNDEFINED);
+    assert(want.maxStorageBufferBindingSize == WGPU_LIMIT_U64_UNDEFINED);
+    assert(want.maxVertexBuffers == WGPU_LIMIT_U32_UNDEFINED);
+}
+
 /* The WGSL cache opens once per acquired device, keyed by the device's limits. */
 static uint64_t acquire_and_read_caps_hash(uint32_t max_texture_2d, WGPUStatus limits_status) {
     reset_mock();
@@ -1238,6 +1295,7 @@ static void test_wgsl_cache_keyed_by_device_caps(void) {
 }
 
 int main(void) {
+    test_adapter_limits();
     test_wgsl_cache_keyed_by_device_caps();
     test_map_wait_heap_storage();
     test_acquire_failed_wait_live_future_cancel();

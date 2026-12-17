@@ -121,6 +121,12 @@ function assertHonestVersion(receipt: BlenderCapsReceipt): void {
     `GL_VERSION ${receipt.checksContext.version} must match the offered core ${receipt.offered.core}`,
   )
   assert.equal(checkVersion.value, receipt.offered.core)
+  const limits = receipt.limits
+  assert.ok(limits.maxBufferSize && limits.maxStorageBufferBindingSize)
+  assert.ok(limits.maxUniformBufferBindingSize)
+  assert.ok(limits.maxStorageBufferBindingSize <= limits.maxBufferSize)
+  assert.equal(limits.GL_MAX_SHADER_STORAGE_BLOCK_SIZE, limits.maxStorageBufferBindingSize)
+  assert.equal(limits.GL_MAX_UNIFORM_BLOCK_SIZE, limits.maxUniformBufferBindingSize)
   assert.equal(receipt.webgpuErrors, 0)
   assert.equal(receipt.deviceLost, false)
 }
