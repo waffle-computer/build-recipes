@@ -28,8 +28,13 @@ export interface FinishedBuild {
 export interface LibrarySources {
   /** Paths inside the upstream source. */
   readonly files: readonly string[]
-  /** Absolute paths of files the build wrote. */
-  readonly generated: readonly string[]
+  /** Every notice in a file the build wrote. */
+  readonly generated: readonly GeneratedNotice[]
+}
+
+export interface GeneratedNotice {
+  readonly path: string
+  readonly text: string
 }
 
 const RECORD_LIBRARY_COMMAND = "bun packages/static-libs/scripts/cli.ts record"
@@ -54,28 +59,31 @@ function builtFiles({ ninja, buildDir, targets }: FinishedBuild): string[] {
   return ninjaBuildSources(ninja, buildDir, targets)
 }
 
+/** Upstream files a generated one took its notice from, such as `name.h` or `name.h.in`. */
+function noticeOrigins(candidates: readonly string[], { path, text }: GeneratedNotice): string[] {
+  return candidates
+    .filter((candidate) => basename(candidate).startsWith(basename(path)))
+    .filter((candidate) => hasCommentSyntax(candidate))
+    .filter((candidate) => noticeComments(candidate, readSourceText(candidate)).includes(text))
+}
+
 export function librarySources(build: FinishedBuild): LibrarySources {
   const upstream = filesUnder(build.sourceDir)
   const installed = filesUnder(build.includeDir).map(
     (header) => upstreamCopy(upstream, header) ?? header,
   )
-  const read = new Set(builtFiles(build).concat(installed))
-  const inside = (directory: string) =>
-    Array.from(read).filter((path) => path.startsWith(`${directory}/`))
+  const read = Array.from(new Set(builtFiles(build).concat(installed)))
+  const inside = (directory: string) => read.filter((path) => path.startsWith(`${directory}/`))
+  const generated = inside(build.buildDir)
+    .concat(inside(build.includeDir))
+    .filter(hasCommentSyntax)
+    .flatMap((path) => noticeComments(path, readSourceText(path)).map((text) => ({ path, text })))
+  // CMake scripts can read a source without Ninja knowing, as zlib's does with `zconf.h`.
+  const origins = generated.flatMap((notice) => noticeOrigins(upstream, notice))
+  const files = new Set(inside(build.sourceDir).concat(origins))
   return {
-    files: inside(build.sourceDir)
-      .map((path) => relative(build.sourceDir, path))
-      .toSorted(),
-    generated: inside(build.buildDir).concat(inside(build.includeDir)),
-  }
-}
-
-function assertGeneratedNoticesRecorded(recorded: string, path: string): void {
-  for (const notice of noticeComments(path, readSourceText(path))) {
-    assert.ok(
-      recordsNotice(recorded, notice),
-      `${path} is generated with a notice its sources lack:\n${notice}`,
-    )
+    files: Array.from(files, (path) => relative(build.sourceDir, path)).toSorted(),
+    generated,
   }
 }
 
@@ -94,7 +102,10 @@ export function assertLibrarySourcesRecorded(
     `${upstream.name} compiles files its list lacks; run ${RECORD_LIBRARY_COMMAND} ${upstream.name}`,
   )
   const recorded = compiledSourceNotices(upstream)
-  for (const path of generated.filter(hasCommentSyntax)) {
-    assertGeneratedNoticesRecorded(recorded, path)
+  for (const { path, text } of generated) {
+    assert.ok(
+      recordsNotice(recorded, text),
+      `${path} is generated with a notice its sources lack:\n${text}`,
+    )
   }
 }

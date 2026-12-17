@@ -15,6 +15,17 @@ function write(path: string, text: string): string {
   return file
 }
 
+/** What a header-only library installs, since a fake tree has no Ninja build. */
+function installedSources() {
+  return librarySources({
+    ninja: "ninja",
+    buildDir: join(root, "build"),
+    sourceDir: join(root, "source"),
+    targets: [],
+    includeDir: join(root, "include"),
+  })
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "library-sources-"))
 })
@@ -26,27 +37,28 @@ describe("static library sources", () => {
     write("source/src/changed.h", NOTICE)
     write("build/unused.h", NOTICE)
     write("include/lib/copied.h", NOTICE)
-    const changed = write("include/lib/changed.h", "int configured;\n")
-    const sources = librarySources({
-      ninja: "ninja",
-      buildDir: join(root, "build"),
-      sourceDir: join(root, "source"),
-      targets: [],
-      includeDir: join(root, "include"),
-    })
-    expect(sources).toEqual({ files: ["src/copied.h"], generated: [changed] })
+    write("include/lib/changed.h", "int configured;\n")
+    expect(installedSources()).toEqual({ files: ["src/copied.h"], generated: [] })
+  })
+
+  test("a generated header's notice leads back to the file it was made from", () => {
+    write("source/config.h.in", `${NOTICE}#define SIZE @SIZE@\n`)
+    write("source/config.h.vms", "/* Copyright 2002 Second */\n")
+    const path = write("include/config.h", `${NOTICE}#define SIZE 4\n`)
+    const generated = [{ path, text: NOTICE.trim() }]
+    expect(installedSources()).toEqual({ files: ["config.h.in"], generated })
   })
 
   test("a build fails on an unlisted file or a generated file with an unrecorded notice", () => {
     write("source/one.c", NOTICE)
     const upstream = { name: "example", directory: root }
     writeCompiledSources(upstream, join(root, "source"), { pin: "pin", files: ["one.c"] })
-    const known = write("build/known.h", "// Copyright 2001 First\n")
+    const known = { path: "known.h", text: "// Copyright 2001 First" }
     assertLibrarySourcesRecorded(upstream, { files: ["one.c"], generated: [known] })
     expect(() =>
       assertLibrarySourcesRecorded(upstream, { files: ["one.c", "two.c"], generated: [] }),
     ).toThrow(/compiles files its list lacks/)
-    const unknown = write("build/unknown.h", "// Copyright 2002 Second\n")
+    const unknown = { path: "unknown.h", text: "// Copyright 2002 Second" }
     expect(() =>
       assertLibrarySourcesRecorded(upstream, { files: [], generated: [unknown] }),
     ).toThrow(/a notice its sources lack/)
