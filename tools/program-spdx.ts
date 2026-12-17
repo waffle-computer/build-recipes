@@ -30,6 +30,7 @@ export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CAT
 
 const PERMISSIVE_ORDER = [
   "MIT",
+  "X11",
   "X11-distribute-modifications-variant",
   "MIT-open-group",
   "Apache-2.0",
@@ -37,6 +38,7 @@ const PERMISSIVE_ORDER = [
   "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
+  "NCSA",
   "Unlicense",
   "CC0-1.0",
   "MIT-0",

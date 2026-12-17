@@ -96,6 +96,6 @@
     "tag": "waffle-v0.4.27",
     "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
   },
-  "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-Markus-Kuhn AND IJG AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-TOST-1.0 AND MIT AND MPL-2.0 AND PSF-2.0 AND Unlicense AND Zlib AND libpng-2.0 AND libtiff",
+  "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-Markus-Kuhn AND IJG AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-TOST-1.0 AND MIT AND MPL-2.0 AND NCSA AND PSF-2.0 AND Unlicense AND X11 AND Zlib AND libpng-2.0 AND libtiff",
   "adaptation": "Pinned upstream Blender 5.2.6, configured for wasm32-wasip1-threads against the shared static libraries, the threaded libpython and OpenGL on Wink. Patches run the build's generators as Wasm programs, describe WASI to the platform files, add a Wink OpenGL context for Wayland, keep .blend pointer identity in 32-bit builds and accept a Python 3.15 opcode in drivers."
 }

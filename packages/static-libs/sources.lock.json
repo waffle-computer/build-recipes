@@ -523,7 +523,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
       "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
       "archiveBytes": 14122936,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
       "licenses": [
         {
           "path": "LICENSE",
@@ -532,6 +532,16 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        },
+        {
+          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
+          "lines": [1, 27],
+          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
+        },
+        {
+          "path": "ext/sampleicc/src/include/icProfileHeader.h",
+          "lines": [77, 158],
+          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -555,7 +565,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenImageIO/archive/refs/tags/v3.1.13.1.tar.gz",
       "archiveSha256": "0fc59b8e2708ded02d3793b8f3331f037ed49bfcde38158f05ac0e876ebb85b7",
       "archiveBytes": 55338242,
-      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT AND Unlicense AND Zlib",
+      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND MIT AND NCSA AND Unlicense AND Zlib",
       "licenses": [
         {
           "path": "LICENSE.md",
@@ -564,6 +574,36 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "1e86c485c25256a807b11c6f56014acac43bdc297944c2d6b4af16fd65188c2b"
+        },
+        {
+          "path": "src/cineon.imageio/libcineon/Codec.cpp",
+          "lines": [4, 33],
+          "sha256": "6568043614eab61688a03419f1923dec17fd8c387f87e54288b753172cd0e65a"
+        },
+        {
+          "path": "src/include/OpenImageIO/fmath.h",
+          "lines": [5, 18],
+          "sha256": "90b7d518bcde76157734eaa967176bf4ed13ddeed6ead132f85ac3457982da86"
+        },
+        {
+          "path": "src/include/OpenImageIO/function_view.h",
+          "lines": [5, 37],
+          "sha256": "1ee9dc4619dbfbe9e4c5cc07b17de8fb97121a925d75629471a5b448d6092746"
+        },
+        {
+          "path": "src/libOpenImageIO/bluenoise.cpp",
+          "lines": [6, 19],
+          "sha256": "0b5af4df01985d9f22042b86bc395efc7100f28262d2eb78f30a07dcd1928495"
+        },
+        {
+          "path": "src/libOpenImageIO/imagebufalgo_pixelmath.cpp",
+          "lines": [1332, 1337],
+          "sha256": "8ea99dce88d41629b945d3479850e5f669db2c149ae34c95136200fd6bb9d139"
+        },
+        {
+          "path": "src/libutil/stb_sprintf.h",
+          "lines": [1866, 1906],
+          "sha256": "7587efcca32db8f95bf5860dea6dfa4be410ee723e1964db3689c8ddf2a2e4a9"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
