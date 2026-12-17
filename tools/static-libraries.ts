@@ -91,6 +91,7 @@ export const STATIC_LIBS_LOCK_PATH = `${STATIC_LIBS_PACKAGE_DIR}/sources.lock.js
 export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
   "tools/notices/source-notices.ts",
+  "tools/pinned-source.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
 ]
