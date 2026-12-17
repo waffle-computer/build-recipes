@@ -14,9 +14,6 @@ export default {
     "-DEXPAT_BUILD_DOCS=OFF",
     "-DEXPAT_BUILD_FUZZERS=OFF",
     "-DEXPAT_BUILD_PKGCONFIG=ON",
-    // Hash salts come from /dev/urandom. Expat only defaults this on when CMake sets UNIX, which
-    // its WASI platform does not; wasi-libc declares neither getrandom nor arc4random_buf.
-    "-DEXPAT_DEV_URANDOM=ON",
   ],
   libraryTargets: ["expat"],
   outputs: [
