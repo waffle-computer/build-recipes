@@ -1,0 +1,34 @@
+name: Pinned wasi-sdk
+description: Restore or download the hash-checked wasi-sdk 35.0 archive, unpack it outside the cache and export WASI_SDK_PATH.
+runs:
+  using: composite
+  steps:
+    - name: Restore digest-checked wasi-sdk 35.0 archive cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .waffle-cache/wasi-sdk/archives
+        key: ${{ runner.os }}-wasi-sdk-35-archive-92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72
+
+    - name: Verify and unpack pinned wasi-sdk 35.0 into private temp dir
+      shell: bash
+      env:
+        SHA256: 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72
+      run: |
+        set -euo pipefail
+        sdk=wasi-sdk-35.0-x86_64-linux
+        archive_dir="$PWD/.waffle-cache/wasi-sdk/archives"
+        archive="$archive_dir/$sdk.tar.gz"
+        mkdir -p "$archive_dir"
+        if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check --status; then
+          rm -f "$archive"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-35/$sdk.tar.gz" \
+            -o "$archive.tmp"
+          printf '%s  %s\n' "$SHA256" "$archive.tmp" | sha256sum --check --status
+          mv -f "$archive.tmp" "$archive"
+        fi
+        printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check --status
+        rm -rf "${RUNNER_TEMP:?}/$sdk"
+        tar -xzf "$archive" -C "$RUNNER_TEMP"
+        echo "WASI_SDK_PATH=$RUNNER_TEMP/$sdk" >> "$GITHUB_ENV"
+        echo "WASI_LIBC_SCRATCH_ROOT=$RUNNER_TEMP" >> "$GITHUB_ENV"
