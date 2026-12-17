@@ -7,6 +7,7 @@ Pinned upstream C and C++ libraries, built as static archives and headers for `w
 | compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10                                 |
 | image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10          |
 | text        | FreeType 2.13.3, fmt 12.1.0, robin-map 1.3.0, pugixml 1.10, Expat 2.7.5, yaml-cpp 0.8.0, pystring 1.1.3 |
+| color       | OpenColorIO 2.5.0                                                                                       |
 
 ## Layout
 
@@ -14,6 +15,7 @@ Pinned upstream C and C++ libraries, built as static archives and headers for `w
 - `libraries/<name>/recipe.ts` is plain data: CMake options, library targets, required outputs and the upstream test programs to keep.
 - `libraries/<name>/test.ts` runs those upstream tests (or the upstream CLI round trips) on the real Waffle runtime.
 - `libraries/<name>/consumer/` (when the recipe sets `consumer`) is a small CMake project that links the installed package through its exported CMake config, the way a downstream build would. The test harness builds it against the published store entry and runs it on the runtime. It stands in for upstream tests that cannot run here: robin-map is header-only and its tests need Boost.Test, and FreeType's tests build only with Meson and download their fonts.
+- `libraries/<name>/fixtures/` holds small test inputs that come from elsewhere. `test.ts` records where each one came from (archive URL, SHA-256, path inside it) and checks its digest.
 - `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive.
 - `scripts/` is the shared driver: sources, toolchain overlay, exact-input store and CLI.
 
@@ -46,4 +48,6 @@ Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-l
 - Waffle's wasi-libc accepts any locale name but carries no locale data, so fmt's tests that expect Spanish or Belarusian weekday and month names are left out. `format_long_double` is left out too: it compares against `snprintf("%Le")`, which wasi-libc implements only in `-lc-printscan-long-double`.
 - Expat draws its hash salt from `/dev/urandom` (`EXPAT_DEV_URANDOM`); wasi-libc declares neither `getrandom` nor `arc4random_buf`.
 - pystring 1.1.3 ships only a libtool Makefile; a patch adds the CMake build OpenColorIO and Blender use, plus the upstream unit test. pugixml's tests are patched to include `<unistd.h>` on WASI and to stop running themselves on the build machine after linking.
+- Upstream test data (`testData` in a recipe) is copied into the guest under `/static-libs/<library>`, which a recipe reads as `context.testDirectory` when a test binary bakes a data path in at configure time. OpenColorIO's tests do, and a patch makes those two paths cache variables.
+- musl's `strtof` sets `errno` to `EINVAL` when it converts nothing, and OpenColorIO 2.5's float parser treats any nonzero `errno` as a range error, so `"nan"`-style and empty inputs failed. It is patched to ignore `EINVAL` there, as upstream already does for its double parser.
 - FreeType uses the store's zlib and Brotli (its bundled zlib is not compiled), with bzip2, PNG and HarfBuzz off, as Blender configures it. Its test renders one generated font as TrueType, gzip and WOFF2 and requires identical bitmaps.

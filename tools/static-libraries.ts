@@ -31,6 +31,7 @@ export const STATIC_LIBRARY = {
   EXPAT: "expat",
   YAML_CPP: "yaml-cpp",
   PYSTRING: "pystring",
+  OPENCOLORIO: "opencolorio",
 } as const
 
 export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
@@ -40,6 +41,7 @@ export const STATIC_LIBRARY_GROUP = {
   COMPRESSION: "compression",
   IMAGE: "image",
   TEXT: "text",
+  COLOR: "color",
 } as const
 
 export type StaticLibraryGroup = (typeof STATIC_LIBRARY_GROUP)[keyof typeof STATIC_LIBRARY_GROUP]
@@ -70,6 +72,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
     ],
+    [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO],
   }
 
 export function isStaticLibraryGroup(value: string): value is StaticLibraryGroup {

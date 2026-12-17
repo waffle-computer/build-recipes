@@ -125,11 +125,13 @@ describe("ci-plan matrix selection", () => {
       changedFiles: ["packages/static-libs/libraries/zlib/recipe.ts"],
     })
     expect(zlib.selection_reason).toBe(SELECTION_REASONS.scopedStaticLibs)
-    // libpng and libtiff link zlib, and so does FreeType, so the image and text groups rebuild.
+    // libpng and libtiff link zlib, and so do FreeType and OpenColorIO, so the image, text and
+    // color groups rebuild.
     expect(zlib.static_libs.group).toEqual([
       STATIC_LIBRARY_GROUP.COMPRESSION,
       STATIC_LIBRARY_GROUP.IMAGE,
       STATIC_LIBRARY_GROUP.TEXT,
+      STATIC_LIBRARY_GROUP.COLOR,
     ])
     expect(zlib.has_static_libs).toBe(true)
     expect(zlib.families.family).toEqual([FAMILY.GIT_WASI, FAMILY.TAR])
@@ -174,7 +176,11 @@ describe("ci-plan matrix selection", () => {
       eventName: CI_EVENTS.pullRequest,
       changedFiles: ["packages/static-libs/libraries/yaml-cpp/patches/static-regex-by-value.patch"],
     })
-    expect(yamlCpp.static_libs.group).toEqual([STATIC_LIBRARY_GROUP.TEXT])
+    // OpenColorIO links yaml-cpp.
+    expect(yamlCpp.static_libs.group).toEqual([
+      STATIC_LIBRARY_GROUP.TEXT,
+      STATIC_LIBRARY_GROUP.COLOR,
+    ])
     expect(yamlCpp.families.family).toEqual([])
   })
 
@@ -413,7 +419,7 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
-    expect(formatted).toContain('static_libs={"group":["compression","image","text"]}\n')
+    expect(formatted).toContain('static_libs={"group":["compression","image","text","color"]}\n')
     expect(formatted).toContain("has_static_libs=true\n")
   })
 
