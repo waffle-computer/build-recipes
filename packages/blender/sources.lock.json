@@ -106,6 +106,10 @@
     {
       "path": "patches/wasi/0010-soft-body-forces-on-the-task-scheduler.patch",
       "sha256": "cc84e06e0574469c17b0c53b69325e2823cd310d62b3e2215b5a912adf3816e8"
+    },
+    {
+      "path": "patches/wasi/0011-face-fill-sorts-equal-normals-the-same-way.patch",
+      "sha256": "a8e4285d6dcbd2f03c8f3ac5cbdf9f232c95bace4b466faa86c30327a2aacfc8"
     }
   ],
   "wasiLibc": {
