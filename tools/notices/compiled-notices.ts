@@ -20,6 +20,7 @@ const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
     ".glsl",
     ".h",
     ".hpp",
+    ".hpp11",
     ".hxx",
     ".inc",
     ".inl",
