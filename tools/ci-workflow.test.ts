@@ -154,6 +154,7 @@ describe("CI workflow security and gate invariants", () => {
     // The GPU stack job builds C++ (Wink, Tint) from the cached, digest-checked C++ sysroot.
     expect(ci.slice(toolsTestStart, rustGuestsStart)).toContain('cxx: "true"')
     expect(ci).toContain('check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"')
+    expect(ci).toContain('check_job "blender" "$HAS_BLENDER" "$BLENDER_RESULT"')
     expect(ci).toContain('check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"')
     expect(ci).toContain('check_job "static-libs" "$HAS_STATIC_LIBS" "$STATIC_LIBS_RESULT"')
     const staticLibsStart = ci.indexOf("  static-libs:")

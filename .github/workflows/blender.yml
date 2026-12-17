@@ -1,0 +1,169 @@
+name: Blender
+
+# ci.yml calls this with the core tests. The full list takes hours, so it runs weekly and on demand.
+on:
+  workflow_call:
+    inputs:
+      tests:
+        description: package.json script that runs upstream's tests (test:core or test:upstream)
+        required: true
+        type: string
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 0"
+
+permissions:
+  contents: read
+
+env:
+  BUN_VERSION: "1.4.4"
+  NODE_VERSION: "26.14.0"
+  UV_VERSION: "0.12.7"
+  TEST_SCRIPT: ${{ inputs.tests || 'test:upstream' }}
+
+jobs:
+  blender:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Use main Ubuntu archive
+        uses: ./.github/actions/ubuntu-main-archive
+
+      - name: Install host build tools and the desktop build's libraries
+        run: |
+          set -euo pipefail
+          ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
+          sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" \
+            ccache libexpat1-dev ninja-build pkg-config \
+            libegl1 libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
+          command -v uv >/dev/null || pipx install "uv==${UV_VERSION}"
+
+      - name: Provision pinned wasi-sdk
+        uses: ./.github/actions/wasi-sdk
+
+      - name: Verify SDK lock and provision Wafflify CLI
+        uses: ./.github/actions/program-sdk
+
+      - name: Provision digest-checked wasi-libc and C++ sysroots
+        uses: ./.github/actions/wasi-libc-cache
+        with:
+          target: wasm32-wasip1,wasm32-wasip1-threads
+          cxx: "true"
+
+      # The threaded libpython key covers the Python that drives its build.
+      - name: Provision pinned Python build driver
+        uses: ./.github/actions/python-driver
+
+      # The same keys the jobs that build and test these libraries save under.
+      - name: Compute exact dependency keys
+        id: keys
+        run: |
+          set -euo pipefail
+          for group in compression image text compute color; do
+            key="$(bun packages/static-libs/scripts/cli.ts cache-key --group "$group")"
+            echo "$group=$key" >> "$GITHUB_OUTPUT"
+          done
+          libpython="$(bun packages/python/scripts/libpython.ts --key)"
+          echo "libpython=$libpython" >> "$GITHUB_OUTPUT"
+          echo "wink=$(bash scripts/wink-cache-key.sh)" >> "$GITHUB_OUTPUT"
+          echo "test_data=$(jq -r .testData.commit packages/blender/sources.lock.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore static library store (compression)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/static-libs/.build/store
+          key: static-libs-compression-${{ steps.keys.outputs.compression }}
+
+      - name: Restore static library store (image)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/static-libs/.build/store
+          key: static-libs-image-${{ steps.keys.outputs.image }}
+
+      - name: Restore static library store (text)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/static-libs/.build/store
+          key: static-libs-text-${{ steps.keys.outputs.text }}
+
+      - name: Restore static library store (compute)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/static-libs/.build/store
+          key: static-libs-compute-${{ steps.keys.outputs.compute }}
+
+      - name: Restore static library store (color)
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/static-libs/.build/store
+          key: static-libs-color-${{ steps.keys.outputs.color }}
+
+      - name: Restore exact threaded libpython store
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/python/.build/libpython
+          key: libpython-${{ steps.keys.outputs.libpython }}
+
+      - name: Restore exact-input Wink and Tint threads build
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            packages/wink/.build/wink/wasm32-wasip1-threads
+            packages/wink/.build/tint/wasm32-wasip1-threads
+          key: ${{ steps.keys.outputs.wink }}
+
+      - name: Restore upstream's test data
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: packages/blender/.build/test-data-*
+          key: blender-test-data-${{ steps.keys.outputs.test_data }}
+
+      - name: Restore compiled objects
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/blender-ccache
+          key: blender-ccache-${{ hashFiles('packages/blender/sources.lock.json', 'packages/blender/patches/**', 'packages/blender/scripts/**', 'packages/static-libs/sources.lock.json', 'waffle-sdk.lock.json') }}
+          restore-keys: blender-ccache-
+
+      - name: Fetch source and test data
+        run: bun packages/blender/scripts/cli.ts test-data
+
+      - name: Build and install
+        env:
+          BLENDER_CCACHE: /usr/bin/ccache
+          CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
+        run: bun packages/blender/scripts/cli.ts install
+
+      - name: Report compiler cache use
+        if: always()
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
+        run: ccache --show-stats
+
+      - name: Exchange files with the desktop build
+        run: bun run --cwd packages/blender test:corpus
+
+      - name: Run upstream's background tests
+        run: bun run --cwd packages/blender "$TEST_SCRIPT"
+
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: blender-test-logs-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: packages/blender/.build/test-logs
+          if-no-files-found: ignore
+          retention-days: 7

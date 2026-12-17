@@ -463,6 +463,13 @@ describe("ci-plan matrix selection", () => {
       CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
       CI_CONCURRENCY_BUDGET.ciStaticLibsMaxParallel +
       CI_CONCURRENCY_BUDGET.ciToolsJobs
+    // Blender waits for the static library, GPU stack and family jobs and takes one of their slots.
+    const ciWave3Peak =
+      CI_CONCURRENCY_BUDGET.ciBrowserJobs +
+      CI_CONCURRENCY_BUDGET.ciPairJobs +
+      CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
+      CI_CONCURRENCY_BUDGET.ciBlenderJobs
+    expect(ciWave3Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
     expect(ciWave1Peak).toBe(CI_CONCURRENCY_BUDGET.ciPeakSlots)
     expect(ciWave2Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
     expect(
@@ -474,6 +481,7 @@ describe("ci-plan matrix selection", () => {
         GUEST_CRATES.length +
         1 +
         CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
+        CI_CONCURRENCY_BUDGET.ciBlenderJobs +
         Object.keys(STATIC_LIBRARY_GROUPS).length +
         BROWSER_ENGINES.length +
         1 +

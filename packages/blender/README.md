@@ -8,7 +8,12 @@ The recipe needs a runtime with wasi-libc 0.4.29 to link. The pinned runtime has
 ```sh
 bun scripts/cli.ts configure        # source, dependencies, CMake
 bun scripts/cli.ts build [target]   # then compile
+bun scripts/cli.ts test-data        # fetch upstream's test files (about 800 MB)
+bun scripts/cli.ts install          # build, then install to .build/install
 ```
+
+A clean build compiles about 7,000 files. Set `BLENDER_CCACHE` to a `ccache` program and `CCACHE_DIR`
+to a directory to keep the objects between builds.
 
 ## Inputs
 
@@ -18,6 +23,25 @@ bun scripts/cli.ts build [target]   # then compile
   from `packages/epoxy-wink` and `packages/wink`; the Wayland client libraries from
   `packages/webgpu-sdk`.
 - **Features**: `scripts/options.ts` lists every Blender option that differs from its default.
+
+## Tests
+
+The tests run the installed program on the Waffle runtime under Node, without a GPU.
+
+| Script          | What it runs                                                                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test:unit`     | Source, license and build-rule checks that need no build                                                                                            |
+| `test:core`     | Upstream's background tests, without the geometry nodes and most file-versioning ones                                                               |
+| `test:upstream` | All of upstream's background tests                                                                                                                  |
+| `test:corpus`   | Files saved by the official 5.2.6 desktop build open here with the same content, and the reverse; long undo histories; files whose pointers collide |
+
+Run `test-data` before `install`, because upstream registers a test only when it finds its files.
+`tests/background/expected-failures.ts` lists each upstream test that fails here, its failing cases
+and why. A listed test that passes, or fails in another case, is an error.
+
+`BLENDER_TESTS` narrows the background tests to names that match a pattern, `BLENDER_TEST_SHARD=2/4`
+takes a quarter of them, and `BLENDER_TEST_SESSIONS` sets how many run at once. Logs are in
+`.build/test-logs`.
 
 ## Patches
 

@@ -67,8 +67,9 @@ export const CI_CONCURRENCY_BUDGET = {
   ciStaticLibsMaxParallel: 1,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
+  ciBlenderJobs: 1,
   ciPeakSlots: 9,
-  ciTotalJobsFull: 30,
+  ciTotalJobsFull: 31,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 22,
 } as const
@@ -121,7 +122,7 @@ export type CiPlanResult = {
   readonly has_webgpu_sdk: boolean
   /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
   readonly has_wink: boolean
-  /** Check the Blender source pin, patches, license closure and input archives. */
+  /** Check the Blender source pin and license closure, build Blender and run its core tests. */
   readonly has_blender: boolean
   readonly has_static_libs: boolean
   readonly has_browser: boolean

@@ -13,8 +13,10 @@
   "scripts": {
     "configure": "bun scripts/cli.ts configure",
     "build": "bun scripts/cli.ts build",
-    "test:source": "bun test tests/source.test.ts",
-    "test:configure": "bun test tests/configure.test.ts",
+    "test:unit": "bun test ./tests/source.test.ts ./tests/generator-commands.test.ts ./tests/registered-tests.test.ts ./tests/background/outcome.test.ts ./tests/corpus/collide-pointers.test.ts",
+    "test:core": "BLENDER_TESTS='^(?!geo_node|blendfile_versioning_(?!(0|32|64|96)_))' bun test ./tests/background/upstream.test.ts",
+    "test:upstream": "bun test ./tests/background/upstream.test.ts",
+    "test:corpus": "bun test ./tests/corpus/corpus.test.ts",
     "typecheck": "tsc -p ."
   },
   "waffleHostInterface": 8
