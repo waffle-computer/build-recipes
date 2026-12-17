@@ -260,6 +260,7 @@ export class MockGpuService {
 
   #open(flags: number, outPtr: number): number {
     assert.equal(flags, 0, "runtime_gpu.open flags must be 0")
+    if (this.stats.openCount !== this.stats.closeCount) return WASI_ERRNO.EMFILE
     this.#resetConnectionState()
     this.#connId += 1
     this.stats.openCount += 1
@@ -625,6 +626,9 @@ export class MockGpuService {
         this.#recordScopeValidationError(handleKey(receiver), "mock validation error")
       } else if (label === "HOLD_BATCH_START") {
         this.#holdingBatch = true
+      } else if (label === "HOLD_BATCH_END") {
+        assert.equal(this.#heldBatchReplies.length, 1, "expected a held sync barrier")
+        this.#holdingBatch = false
       } else if (label === "HOLD_BATCH_FLUSH") {
         this.#flushHeldBatch()
       } else if (label === "INJECT_ENOBUFS_ONCE") {
