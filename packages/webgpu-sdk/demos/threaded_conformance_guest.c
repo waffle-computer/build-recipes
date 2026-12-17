@@ -46,7 +46,7 @@ static void wait_for_wire_slot_wait(uint32_t target) {
 } while (0)
 
 typedef struct { int called; WGPURequestAdapterStatus status; WGPUAdapter adapter; } AdapterOut;
-typedef struct { int called; WGPURequestDeviceStatus status; WGPUDevice device; } DeviceOut;
+typedef struct { _Atomic int called; WGPURequestDeviceStatus status; WGPUDevice device; } DeviceOut;
 typedef struct { int called; WGPUDeviceLostReason reason; WGPUDevice reported_device; } LossOut;
 typedef struct { int called; WGPUQueueWorkDoneStatus status; } WorkOut;
 typedef struct { int called; WGPUMapAsyncStatus status; } MapOut;
@@ -63,9 +63,9 @@ static void on_adapter(WGPURequestAdapterStatus st, WGPUAdapter a, WGPUStringVie
 static void on_device(WGPURequestDeviceStatus st, WGPUDevice d, WGPUStringView msg, void *u1, void *u2) {
     (void)msg; (void)u2;
     DeviceOut *o = (DeviceOut *)u1;
-    o->called += 1;
     o->status = st;
     o->device = d;
+    atomic_fetch_add_explicit(&o->called, 1, memory_order_release);
 }
 
 static void on_lost(
@@ -745,6 +745,11 @@ static void test_saturated_request_device_vs_instance_drop(void) {
     wgpuInstanceRelease(inst);
     TCHECK(pthread_join(t, NULL) == 0, "pthread_join parked req_dev");
 
+    /* The dispatcher thread may have taken the cancel callback and still be about to run it. */
+    struct timespec nap = { 0, 1000000 };
+    while (atomic_load_explicit(&d_parked.called, memory_order_acquire) == 0) {
+        nanosleep(&nap, NULL);
+    }
     TCHECK(d_parked.called == 1 && d_parked.status == WGPURequestDeviceStatus_CallbackCancelled
            && d_parked.device == NULL,
            "parked RequestDevice must cancel exactly once with NULL device on instance drop");
@@ -853,7 +858,6 @@ static void on_spon_reentrant_and_self_release(
 }
 
 static void test_dispatcher_reentrant_and_self_release(void) {
-    uint32_t expected_closes = test_sync_gpu_close_count() + 1u;
     WGPUInstance inst = create_timed_instance();
     WGPUAdapter adapter = request_adapter(inst);
     WGPUDevice dev = request_device(inst, adapter, NULL);
@@ -870,7 +874,6 @@ static void test_dispatcher_reentrant_and_self_release(void) {
     while (atomic_load_explicit(&ctx.done, memory_order_acquire) == 0) {
         nanosleep(&nap, NULL);
     }
-    (void)test_sync_wait_gpu_close_count(expected_closes);
     TCHECK(ctx.limits_ok == 1, "reentrant wgpuDeviceGetLimits on dispatcher thread succeeded");
 }
 
@@ -888,7 +891,6 @@ static void on_inflight_drop_map(
 
 static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
     enum { INFLIGHT_MAP_BYTES = 1024u * 1024u };
-    uint32_t expected_closes = test_sync_gpu_close_count() + 1u;
     WGPUInstance inst = create_timed_instance();
     WGPUAdapter adapter = request_adapter(inst);
     WGPUDevice dev = request_device(inst, adapter, NULL);
@@ -914,44 +916,31 @@ static void test_dispatcher_inflight_map_final_drop_closes_connection(void) {
     wgpuDeviceRelease(dev);
     wgpuAdapterRelease(adapter);
     wgpuInstanceRelease(inst);
+}
 
-    /* Keep guest alive until the mock proves runtime_gpu.close() actually ran. */
+/*
+ * Each test opens one connection. The dispatcher thread may close it after the last release has
+ * returned, and the mock service tracks a single connection, so the next test must not open its
+ * own before that close has run.
+ */
+static void run_test(void (*test)(void), const char *passed) {
+    uint32_t expected_closes = test_sync_gpu_close_count() + 1u;
+    test();
     (void)test_sync_wait_gpu_close_count(expected_closes);
+    printf("%s\n", passed);
+    fflush(stdout);
 }
 
 int main(void) {
     waffle_wgpu_set_wire_slot_wait_hook(on_wire_slot_wait);
-    test_waitany_unblocked_by_other_thread();
-    printf("THREADED_WAITANY_UNBLOCK_OK\n");
-    fflush(stdout);
-
-    test_concurrent_encoder_recording();
-    printf("THREADED_ENCODER_SYNC_OK\n");
-    fflush(stdout);
-
-    test_reentrant_wayland_poll_hook();
-    printf("THREADED_REENTRANT_POLL_OK\n");
-    fflush(stdout);
-
-    test_saturated_fifo_backpressure();
-    printf("THREADED_FIFO_BACKPRESSURE_OK\n");
-    fflush(stdout);
-
-    test_saturated_request_device_vs_instance_drop();
-    printf("THREADED_SATURATED_REQ_DEV_DROP_OK\n");
-    fflush(stdout);
-
-    test_pre_arrival_before_wait_any();
-    printf("THREADED_PRE_ARRIVAL_OK\n");
-    fflush(stdout);
-
-    test_dispatcher_reentrant_and_self_release();
-    printf("THREADED_DISPATCHER_SELF_RELEASE_OK\n");
-    fflush(stdout);
-
-    test_dispatcher_inflight_map_final_drop_closes_connection();
-    printf("THREADED_INFLIGHT_MAP_FINAL_DROP_OK\n");
-    fflush(stdout);
+    run_test(test_waitany_unblocked_by_other_thread, "THREADED_WAITANY_UNBLOCK_OK");
+    run_test(test_concurrent_encoder_recording, "THREADED_ENCODER_SYNC_OK");
+    run_test(test_reentrant_wayland_poll_hook, "THREADED_REENTRANT_POLL_OK");
+    run_test(test_saturated_fifo_backpressure, "THREADED_FIFO_BACKPRESSURE_OK");
+    run_test(test_saturated_request_device_vs_instance_drop, "THREADED_SATURATED_REQ_DEV_DROP_OK");
+    run_test(test_pre_arrival_before_wait_any, "THREADED_PRE_ARRIVAL_OK");
+    run_test(test_dispatcher_reentrant_and_self_release, "THREADED_DISPATCHER_SELF_RELEASE_OK");
+    run_test(test_dispatcher_inflight_map_final_drop_closes_connection, "THREADED_INFLIGHT_MAP_FINAL_DROP_OK");
 
     waffle_wgpu_set_wire_slot_wait_hook(NULL);
     printf("PASS threaded-conformance\n");
