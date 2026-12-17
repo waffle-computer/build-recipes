@@ -1,0 +1,11 @@
+--- a/src/utils/NumberUtils.h
++++ b/src/utils/NumberUtils.h
+@@ -185,7 +185,7 @@
+     tempval = ::strtof_l(first, &endptr, loc.local);
+ #endif
+ 
+-    if (errno != 0)
++    if (errno != 0 && errno != EINVAL)
+     {
+         return {first + (endptr - first), std::errc::result_out_of_range};
+     }

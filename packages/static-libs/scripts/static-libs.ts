@@ -36,6 +36,7 @@ import {
 import {
   CONSUMER_DIRECTORY,
   CONSUMER_PROGRAM,
+  guestTestDirectory,
   type RecipeContext,
   type StaticLibraryRecipe,
   type WasiEmulation,
@@ -327,6 +328,7 @@ function recipeContext(request: BuildRequest): RecipeContext {
     target: request.target,
     threaded: request.target === WASI_THREADS_TARGET,
     native: request.target === NATIVE_TARGET,
+    testDirectory: guestTestDirectory(request.library),
     prefix: (library) => {
       const installed = request.dependencies.find((dependency) => dependency.library === library)
       assert.ok(installed, `${request.library} recipe references ${library} outside its closure`)

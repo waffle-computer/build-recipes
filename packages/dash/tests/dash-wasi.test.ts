@@ -31,6 +31,8 @@ const dashPackage = loadStagedProgramPackage({
 })
 
 const TEST_TIMEOUT_MS = 60_000
+/** Compiles the guest and native fixtures; a hang cap past Bun's default 5 s hook limit. */
+const FIXTURE_BUILD_TIMEOUT_MS = 120_000
 const PTY_TEST_TIMEOUT_MS = 60_000
 
 let fixtures: BuiltShellFixtures
@@ -41,7 +43,7 @@ beforeAll(async () => {
   runtime = createShellTestRuntime()
   await runtime.programs.onDemand(dashPackage, makeShellFixturePackage(fixtures))
   await runtime.filesystem.mkdirp("/tmp")
-})
+}, FIXTURE_BUILD_TIMEOUT_MS)
 
 afterAll(async () => {
   await runtime?.dispose()
