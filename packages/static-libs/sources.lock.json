@@ -583,6 +583,10 @@
         {
           "path": "patches/dds-volume-tiles.patch",
           "sha256": "c1271a79124558831f0144858f682998a67a62905a57e8ded6dbf473f2c8179b"
+        },
+        {
+          "path": "patches/wasi-platform.patch",
+          "sha256": "d1feda39cfb5edf863766ed13f58b6ff0445a7793cfec926480a34ea5246b72b"
         }
       ]
     }
