@@ -1,4 +1,5 @@
-import { resolve } from "node:path"
+import { basename, resolve } from "node:path"
+import { SHARDED_LIBRARY_TEST_FILES } from "../packages/static-libs/tests/sharded-libraries.ts"
 import type { FamilyBundleGateResult } from "../tools/family-bundle.ts"
 import {
   isStaticLibraryGroup,
@@ -11,20 +12,30 @@ import { REPO_ROOT, type GateCommand } from "./build-family-specs.ts"
 import { runGate } from "./run-gate/run-gate.ts"
 
 const WASI_TEST_FILE = "tests/static-libs-wasi.test.ts"
+const PACKAGE_DIR = resolve(REPO_ROOT, STATIC_LIBS_PACKAGE_DIR)
 
-function libraryGate(library: StaticLibrary): GateCommand {
+function testFileGate(name: string, file: string, env: GateCommand["env"]): GateCommand {
   return {
-    name: `static-libs:test:wasi:${library}`,
+    name: `static-libs:test:wasi:${name}`,
     command: "bun",
-    args: ["test", WASI_TEST_FILE],
-    cwd: resolve(REPO_ROOT, STATIC_LIBS_PACKAGE_DIR),
-    env: { STATIC_LIBS_ONLY: library },
+    args: ["test", file],
+    cwd: PACKAGE_DIR,
+    env,
   }
 }
 
-/** One gate per library, so a Bun crash retry repeats that library's tests and not the group's. */
+function libraryGates(library: StaticLibrary): readonly GateCommand[] {
+  const shards = SHARDED_LIBRARY_TEST_FILES[library]
+  if (!shards) return [testFileGate(library, WASI_TEST_FILE, { STATIC_LIBS_ONLY: library })]
+  return shards.map((file) => testFileGate(`${library}:${basename(file, ".test.ts")}`, file, {}))
+}
+
+/**
+ * One gate per library, or per shard of a sharded library, so a Bun crash retry repeats only that
+ * gate's tests and not the group's.
+ */
 export function staticLibraryGates(group: StaticLibraryGroup): readonly GateCommand[] {
-  return STATIC_LIBRARY_GROUPS[group].map(libraryGate)
+  return STATIC_LIBRARY_GROUPS[group].flatMap(libraryGates)
 }
 
 /** Runs every gate, so one library's failure does not hide another's. */

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import type { LibraryTest, LibraryTestContext } from "../../scripts/recipe.ts"
-import { ONETBB_TESTS, type OneTbbTest } from "./recipe.ts"
+import { ONETBB_SHARDS, type OneTbbTest } from "./recipe.ts"
 
 /** Upstream test cases a program skips, by doctest test-case name. */
 type CaseExclusions = Readonly<Partial<Record<OneTbbTest, readonly string[]>>>
@@ -75,11 +75,44 @@ const SLOW_THREAD_CREATION_CASES = {
   test_multifunction_node: ["Concurrency test"],
 } as const satisfies CaseExclusions
 
+/**
+ * Every guest thread is a new Bun Worker, and Bun 1.4.4 can corrupt its allocator's heap when a
+ * Worker exits: 3 crashes in about 123,000 Workers over 8 runs. A case that creates more threads
+ * than this in one go is skipped, to keep each shard's crash chance low.
+ */
+const MAX_CASE_THREADS = 1_000
+
+/**
+ * Bun 1.4.4 Worker-teardown crash; re-enable with Worker reuse or Bun 1.5. These cases pass. The
+ * numbers are the threads each one creates, all above MAX_CASE_THREADS.
+ */
+const WORKER_CHURN_CASE_THREADS = {
+  conformance_combinable: { "Parallel scenario": 1_003 },
+  test_concurrent_queue_whitebox: { "Test CQ Wrapparound": 4_000, "Test CBQ Wrapparound": 4_000 },
+  test_enumerable_thread_specific: { "Key creation and deletion": 2_000 },
+  test_global_control: { "test concurrent task_scheduler_handle destruction": 1_001 },
+  test_limiter_node: { "Serial and parallel tests": 1_008 },
+  test_resumable_tasks: { "Stress test with external threads": 3_914 },
+} as const satisfies Readonly<Partial<Record<OneTbbTest, Readonly<Record<string, number>>>>>
+
+const WORKER_CHURN_CASES: CaseExclusions = Object.fromEntries(
+  Object.entries(WORKER_CHURN_CASE_THREADS).map(([program, cases]) => [
+    program,
+    Object.entries(cases)
+      .filter(([, threads]) => threads > MAX_CASE_THREADS)
+      .map(([name]) => name),
+  ]),
+)
+
+/** Programs that are skipped whole because every case is in one of the lists. */
+const SKIPPED_PROGRAMS: ReadonlySet<OneTbbTest> = new Set(["test_concurrent_queue_whitebox"])
+
 const EXCLUSIONS: readonly CaseExclusions[] = [
   THREAD_LIMIT_CASES,
   WASM_HANG_CASES,
   RUNTIME_FAILURE_CASES,
   SLOW_THREAD_CREATION_CASES,
+  WORKER_CHURN_CASES,
 ]
 
 /**
@@ -109,7 +142,7 @@ function excludedCases(program: OneTbbTest): readonly string[] {
   return EXCLUSIONS.flatMap((exclusions) => exclusions[program] ?? [])
 }
 
-/** Runs a test program and returns its doctest report; the program must exit 0. */
+/** Runs a test program; it must exit 0 and its summary must show that it ran a case. */
 async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]) {
   // The harness rejects a run that ends on a signal; name the case it was running.
   const result = await run(program, args).catch((error: unknown) => {
@@ -118,12 +151,6 @@ async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]
   const report = decoder.decode(result.stdout)
   const failure = `${program} ${args.join(" ")}: ${report.slice(-REPORT_TAIL_CHARS)}${result.stderr}`
   assert.equal(result.code, 0, failure)
-  return { report, failure }
-}
-
-/** One case per process; the summary proves the name filter selected it. */
-async function runCase(run: Run, program: OneTbbTest, name: string) {
-  const { report, failure } = await runProgram(run, program, [`--test-case=${doctestFilter(name)}`])
   const summary = SUMMARY.exec(report)
   assert.ok(summary && Number(summary[1]) > 0 && Number(summary[2]) === 0, failure)
 }
@@ -143,7 +170,8 @@ async function runEachCase(run: Run, program: OneTbbTest) {
   const excluded = new Set(excludedCases(program))
   for (const name of excluded) assert.ok(cases.has(name), `${program} has no case "${name}"`)
   for (const name of cases) {
-    if (!excluded.has(name)) await runCase(run, program, name)
+    if (excluded.has(name)) continue
+    await runProgram(run, program, [`--test-case=${doctestFilter(name)}`])
   }
 }
 
@@ -153,9 +181,15 @@ function excludeArgs(program: OneTbbTest): readonly string[] {
   return [`--test-case-exclude=${excluded.map(doctestFilter).join(",")}`]
 }
 
-export default (async ({ run }) => {
-  for (const program of ONETBB_TESTS) {
-    if (PER_CASE_PROGRAMS.has(program)) await runEachCase(run, program)
-    else await runProgram(run, program, excludeArgs(program))
+/** Runs one shard of the upstream programs, numbered from 1. */
+export function oneTbbShardTest(shard: number): LibraryTest {
+  const programs = ONETBB_SHARDS[shard - 1]
+  assert.ok(programs, `oneTBB has no shard ${shard}`)
+  return async ({ run }) => {
+    for (const program of programs) {
+      if (SKIPPED_PROGRAMS.has(program)) continue
+      if (PER_CASE_PROGRAMS.has(program)) await runEachCase(run, program)
+      else await runProgram(run, program, excludeArgs(program))
+    }
   }
-}) satisfies LibraryTest
+}

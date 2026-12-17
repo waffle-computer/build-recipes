@@ -41,6 +41,16 @@ export const LARGE_TEST_MEMORY = {
 } as const satisfies TestProgramMemory
 
 /**
+ * For tests that allocate while their threads exit. Bun 1.4.4 and 1.4.5 segfault when a program
+ * grows a shared memory while a Worker that uses it is torn down; memory that starts at the
+ * default maximum never grows. Pages are committed only when touched.
+ */
+export const FULL_TEST_MEMORY = {
+  initialBytes: PROGRAM_MAX_MEMORY_BYTES,
+  maxBytes: PROGRAM_MAX_MEMORY_BYTES,
+} as const satisfies TestProgramMemory
+
+/**
  * The memory `target`'s test programs link with. Refuses memory the runtime would not run as
  * declared, so a recipe cannot silently get less than it asked for.
  */
