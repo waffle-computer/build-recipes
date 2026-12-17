@@ -34,6 +34,10 @@ const THREAD_LIMIT_CASES = {
   // resume" passes 96 before it hangs there too. With a 32-thread cap oneTBB's suspend path traps
   // when it cannot create the thread, under wasmtime as well.
   test_resumable_tasks: ["Nested arena", "Nested test for suspend and resume"],
+  // How many tasks suspend at once depends on timing: 17-36 threads (over 32 in 8 of 25 runs), and
+  // 7-75 (over 32 in 69 of 600). Past the cap the case hangs.
+  test_task: ["Isolation + resumable tasks"],
+  conformance_resumable_tasks: ["Parallel test"],
   test_task_arena: [
     // global_control(max_allowed_parallelism, 256) and an arena that waits for 255 workers.
     "Default workers limit",
@@ -120,10 +124,30 @@ function excludedCases(program: OneTbbTest): readonly string[] {
   return EXCLUSIONS.flatMap((exclusions) => exclusions[program] ?? [])
 }
 
+/**
+ * A hang cap that names the program, unlike the test's own timeout. The longest program takes
+ * under three minutes on a busy machine.
+ */
+const PROGRAM_HANG_CAP_MS = 900_000
+
+/** Runs a program and rejects if it has not ended within the hang cap. */
+async function runCapped(run: Run, program: string, args: readonly string[]) {
+  const cap = Promise.withResolvers<never>()
+  const timer = setTimeout(
+    () => cap.reject(new Error(`${program} hung for ${PROGRAM_HANG_CAP_MS} ms`)),
+    PROGRAM_HANG_CAP_MS,
+  )
+  try {
+    return await Promise.race([run(program, args), cap.promise])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** Runs a test program; it must exit 0 and, if it has cases, its summary must show one passed. */
 async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]) {
   // The harness rejects a run that ends on a signal; name the case it was running.
-  const result = await run(program, args).catch((error: unknown) => {
+  const result = await runCapped(run, program, args).catch((error: unknown) => {
     throw new Error(`${program} ${args.join(" ")}`, { cause: error })
   })
   const report = decoder.decode(result.stdout)
@@ -152,19 +176,9 @@ export function oneTbbShardTest(shard: number): LibraryTest {
   }
 }
 
-/** The consumer hangs when oneTBB's main thread cannot steal; a pass takes well under a second. */
-const CONSUMER_HANG_CAP_MS = 120_000
-
-function hangCap(): Promise<never> {
-  return new Promise((_, reject) => {
-    const error = new Error(`${CONSUMER_PROGRAM} hung for ${CONSUMER_HANG_CAP_MS} ms`)
-    setTimeout(() => reject(error), CONSUMER_HANG_CAP_MS).unref()
-  })
-}
-
 /** The consumer project's program, whose main thread must steal a worker's task. */
 export default (async ({ run }) => {
-  const result = await Promise.race([run(CONSUMER_PROGRAM, []), hangCap()])
+  const result = await runCapped(run, CONSUMER_PROGRAM, [])
   assert.equal(result.code, 0, result.stderr)
   assert.equal(decoder.decode(result.stdout), "stolen\n")
 }) satisfies LibraryTest
