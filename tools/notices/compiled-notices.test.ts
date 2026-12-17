@@ -1,5 +1,22 @@
 import { describe, expect, test } from "bun:test"
-import { noticeComments } from "./compiled-notices.ts"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { distinctNoticeSections, noticeComments } from "./compiled-notices.ts"
+
+test("a file's notices share one section", () => {
+  const root = mkdtempSync(join(tmpdir(), "notice-sections-"))
+  try {
+    const first = "/* Copyright 2001 First\n   First terms */"
+    const second = "/* Copyright 2002 Second\n   Second terms */"
+    writeFileSync(join(root, "one.c"), `${first}\nint x;\n${second}\n`)
+    expect(distinctNoticeSections("example", root, ["one.c"])).toEqual([
+      { heading: "example / one.c", body: `${first}\n\n${second}` },
+    ])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 describe("notice comments", () => {
   test("takes every license comment of a C file and no other", () => {

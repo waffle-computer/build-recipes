@@ -76,6 +76,17 @@ function groupSection(name: string, { body, copyrights, paths }: NoticeGroup): N
   return { heading, body: `${body}\n\nThe same notice also appears with:\n\n${others.join("\n")}` }
 }
 
+/** One section per heading: the license closure looks sections up by it. */
+function joinSameHeading(sections: readonly NoticeSection[]): NoticeSection[] {
+  const bodies = new Map<string, string[]>()
+  for (const { heading, body } of sections) {
+    const known = bodies.get(heading)
+    if (known) known.push(body)
+    else bodies.set(heading, [body])
+  }
+  return Array.from(bodies, ([heading, parts]) => ({ heading, body: parts.join("\n\n") }))
+}
+
 /**
  * Every distinct notice comment in `files`, which are paths inside `root`. Notices that differ
  * only in their copyright lines share one entry, which lists all of those lines.
@@ -95,7 +106,7 @@ export function distinctNoticeSections(
       groups.set(terms, group)
     }
   }
-  return Array.from(groups.values(), (group) => groupSection(name, group))
+  return joinSameHeading(Array.from(groups.values(), (group) => groupSection(name, group)))
 }
 
 const LICENSE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense)([._-](?!rs$)|$)/i
