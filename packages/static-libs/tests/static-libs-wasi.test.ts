@@ -124,7 +124,7 @@ async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarg
         .toSorted()
     await (
       await loadTest(library)
-    )({ runtime, directory, run, listTestFiles })
+    )({ runtime, target, directory, run, listTestFiles })
   } finally {
     await runtime.dispose()
   }

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { test } from "bun:test"
+import { STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 import {
   defaultLibpythonPlanInputs,
   libpythonKey,
@@ -52,7 +53,10 @@ const planVariants: Readonly<Record<string, LibpythonPlanInputs>> = {
   },
   "SDK path": { ...planInputs, config: { ...config, sdk: PROBE.path } },
   "host runner node": { ...planInputs, node: PROBE.path },
-  "zlib prefix": { ...planInputs, zlibPrefix: PROBE.path },
+  "SQLite prefix": {
+    ...planInputs,
+    libraries: { ...planInputs.libraries, [STATIC_LIBRARY.SQLITE]: PROBE.path },
+  },
   "host runner command": { ...planInputs, wasiCommand: PROBE.path },
 }
 

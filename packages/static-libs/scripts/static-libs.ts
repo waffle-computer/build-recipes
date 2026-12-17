@@ -249,8 +249,10 @@ function testToolchain(
   const stackBytes = TEST_EXECUTABLE_STACK_BYTES
   if (target === NATIVE_TARGET) return { toolchain: nativeToolchain(host), link: { stackBytes } }
   const memory = admittedTestMemory(recipe.testMemory, target)
+  const toolchain = wasmToolchain(target, env, host, memory.maxBytes)
+  const locks = recipe.fileLocks ? ["-DWAFFLE_LOCKS=ON"] : []
   return {
-    toolchain: wasmToolchain(target, env, host, memory.maxBytes),
+    toolchain: { ...toolchain, cmakeArgs: toolchain.cmakeArgs.concat(locks) },
     link: { stackBytes, initialMemoryBytes: memory.initialBytes },
   }
 }

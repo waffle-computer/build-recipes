@@ -18,6 +18,8 @@ export const STATIC_LIBRARY = {
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
   MINIZIP_NG: "minizip-ng",
+  BZIP2: "bzip2",
+  SQLITE: "sqlite",
   LIBPNG: "libpng",
   LIBJPEG_TURBO: "libjpeg-turbo",
   LIBTIFF: "libtiff",
@@ -54,7 +56,9 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
       STATIC_LIBRARY.MINIZIP_NG,
+      STATIC_LIBRARY.BZIP2,
     ],
+
     [STATIC_LIBRARY_GROUP.IMAGE]: [
       STATIC_LIBRARY.LIBPNG,
       STATIC_LIBRARY.LIBJPEG_TURBO,
@@ -71,6 +75,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.EXPAT,
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
+      STATIC_LIBRARY.SQLITE,
     ],
     [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO],
   }
@@ -103,7 +108,7 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
-  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
 

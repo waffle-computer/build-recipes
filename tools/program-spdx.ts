@@ -43,6 +43,9 @@ const PERMISSIVE_ORDER = [
   "MIT-0",
   "0BSD",
   "Zlib",
+  "bzip2-1.0.6",
+  // SQLite is in the public domain; its notice is this blessing.
+  "blessing",
   "BSL-1.0",
   "libpng-2.0",
   "IJG",

@@ -1,0 +1,28 @@
+import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
+
+/**
+ * The amalgamation, built by patches/cmake-build.patch. SQLite's WASI defaults assume a platform
+ * without file locks or threads: it guards a database with a `.lock` directory, which a killed
+ * process leaves behind, and drops its mutexes. Waffle has `fcntl` record locks, so the recipe
+ * selects the ordinary Unix VFS, and keeps the mutexes for threaded programs.
+ *
+ * The features match CPython's macOS installer, plus the SQL math functions that SQLite's own
+ * configure script enables by default.
+ */
+export default {
+  cmakeOptions: ({ threaded }) => [
+    `-DSQLITE_OPTIONS=${[
+      `SQLITE_THREADSAFE=${threaded ? 1 : 0}`,
+      'SQLITE_DEFAULT_UNIX_VFS="unix"',
+      "SQLITE_ENABLE_FTS3_PARENTHESIS",
+      "SQLITE_ENABLE_FTS4",
+      "SQLITE_ENABLE_FTS5",
+      "SQLITE_ENABLE_MATH_FUNCTIONS",
+      "SQLITE_ENABLE_RTREE",
+    ].join(";")}`,
+  ],
+  libraryTargets: ["sqlite3"],
+  outputs: ["lib/libsqlite3.a", "include/sqlite3.h", "include/sqlite3ext.h"],
+  fileLocks: true,
+  consumer: true,
+} satisfies StaticLibraryRecipe

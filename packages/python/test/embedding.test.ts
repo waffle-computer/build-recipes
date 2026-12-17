@@ -62,6 +62,9 @@ function stdlibPayload() {
   }
 }
 
+/** The DB-API level of a build whose threads may share connections. */
+const SQLITE_SERIALIZED = 3
+
 test("every symbol of the bundled expat has CPython's prefix", () => {
   const { sdk } = libpythonToolchain()
   const archive = readLibpython().libraries.find((library) => library.endsWith("/libexpat.a"))
@@ -119,7 +122,10 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     assert.equal(result.decimal, "0.125")
     assert.equal(result.sha256, "5fab5f43d0b2f975")
     assert.equal(result.gzip, true)
-    assert.equal(result.zlib, readStaticLibraryLock(repositoryRoot)[STATIC_LIBRARY.ZLIB].version)
+    const pins = readStaticLibraryLock(repositoryRoot)
+    assert.equal(result.zlib, pins[STATIC_LIBRARY.ZLIB].version)
+    assert.equal(result.bz2, true)
+    assert.deepEqual(result.sqlite, [pins[STATIC_LIBRARY.SQLITE].version, SQLITE_SERIALIZED])
     assert.equal(result.counter, "a")
     assert.equal(result.re, "a<1>b<22>")
     assert.deepEqual(result.platform, ["wasi", "wasm32-wasi"])

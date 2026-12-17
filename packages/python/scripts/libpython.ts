@@ -42,7 +42,12 @@ import {
   regularFiles,
   sha256,
 } from "./python-source.ts"
-import { ensureZlib, zlibConfigureEnv, zlibPrefix } from "./zlib.ts"
+import {
+  ensurePythonLibraries,
+  pythonLibraryConfigureEnv,
+  pythonLibraryPrefixes,
+  type PythonLibraryPrefixes,
+} from "./static-libraries.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
 const repositoryRoot = resolve(packageRoot, "../..")
@@ -111,7 +116,11 @@ function libpythonRecipe(env: NodeJS.ProcessEnv): WasiBuildRecipe {
 }
 
 export function libpythonToolchain(env: NodeJS.ProcessEnv = process.env) {
-  return wasiBuildConfiguration(libpythonRecipe(env), { profile: true, sockets: true })
+  return wasiBuildConfiguration(libpythonRecipe(env), {
+    profile: true,
+    sockets: true,
+    locks: true,
+  })
 }
 
 /** The resolved configuration fields the threaded host build reads. */
@@ -125,8 +134,8 @@ export interface LibpythonPlanInputs {
   /** Absolute path of the Node binary the host runner starts. */
   readonly node: string
   readonly wasiCommand: string
-  /** Install prefix of the packages/static-libs zlib; its store path names its exact-input key. */
-  readonly zlibPrefix: string
+  /** Install prefixes of the linked static libraries; a store path names its exact-input key. */
+  readonly libraries: PythonLibraryPrefixes
   readonly maxMemoryBytes: number
   /** Host build directory and its generated `build/lib.*` directory, relative to the source. */
   readonly buildPrefix: string
@@ -152,7 +161,7 @@ export function defaultLibpythonPlanInputs(
 ): LibpythonPlanInputs {
   return {
     config,
-    zlibPrefix: zlibPrefix(LIBPYTHON_TARGET, env),
+    libraries: pythonLibraryPrefixes(LIBPYTHON_TARGET, env),
     node: execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim(),
     wasiCommand: wasiCommandPath(),
     maxMemoryBytes: PROGRAM_MAX_MEMORY_BYTES,
@@ -181,7 +190,7 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       LDFLAGS: [target, `-Wl,--max-memory=${inputs.maxMemoryBytes}`]
         .concat(config.cLinkFlags)
         .join(" "),
-      ...zlibConfigureEnv(inputs.zlibPrefix),
+      ...pythonLibraryConfigureEnv(inputs.libraries),
     },
     configure: [
       "configure-host",
@@ -195,9 +204,10 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
       // forkpty() needs fork(), which this build does not have. configure only tries to link it, and
-      // falls back to libutil.
+      // falls back to libutil and libbsd.
       "ac_cv_func_forkpty=no",
       "ac_cv_lib_util_forkpty=no",
+      "ac_cv_lib_bsd_forkpty=no",
     ],
   }
 }
@@ -298,8 +308,8 @@ function makeWords(hostDir: string, printer: string, name: string): string[] {
 }
 
 /**
- * libpython3.15.a, then the HACL*, expat and zlib archives its built-in modules need (CPython's
- * `libainstall` installs none of them), then the system libraries, as CPython links itself.
+ * libpython3.15.a, then the HACL*, expat and static library archives its built-in modules
+ * need (CPython's `libainstall` installs none of them), then the system libraries, as CPython links itself.
  */
 function installPrefix(hostDir: string, prefix: string, printer: string, buildDirectory: string) {
   run("make", ["inclinstall", `prefix=${prefix}`], hostDir, process.env)
@@ -427,7 +437,7 @@ export async function ensureLibpython(env: NodeJS.ProcessEnv = process.env): Pro
     const output = resolve(staging, "entry")
     mkdirSync(output)
     prepareSysroot(env)
-    await ensureZlib(LIBPYTHON_TARGET, env)
+    await ensurePythonLibraries(LIBPYTHON_TARGET, env)
     const receipt = await compile(resolve(staging, "work"), output, key, planInputs, env)
     writeFileSync(resolve(output, LIBPYTHON_RECEIPT), `${JSON.stringify(receipt, null, 2)}\n`)
     renameSync(output, entry)
