@@ -18,6 +18,13 @@
       "files": ["configure", "configure.ac"],
       "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts). The interpreter build applies no patches.",
       "reason": "The --enable-wasm-pthreads WASI branch selects the retired wasm32-wasi-threads triple and caps memory at 10 MiB below the 40 MiB initial memory, so it cannot link."
+    },
+    {
+      "path": "patches/cpython-expat-namespace.patch",
+      "sha256": "575131d9edb2f8e05a73cb2f935586c00e6060d3589219bba81ce03b9b3d318b",
+      "files": ["Modules/expat/pyexpatns.h"],
+      "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts). The interpreter build applies no patches.",
+      "reason": "The bundled expat exports six symbols without CPython's PyExpat_ prefix, so a program cannot link libpython and its own expat."
     }
   ],
   "sourceCorrespondence": {

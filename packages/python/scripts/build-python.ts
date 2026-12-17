@@ -197,6 +197,10 @@ export function pythonBuildRecipe(
         // (omitting ru_nswap and other BSD fields that CPython's Modules/posixmodule.c reads).
         "ac_cv_func_wait3=no",
         "ac_cv_func_wait4=no",
+        // forkpty() needs fork(), which this build does not have. configure only tries to link it, and
+        // falls back to libutil.
+        "ac_cv_func_forkpty=no",
+        "ac_cv_lib_util_forkpty=no",
       ],
       env: hostEnv,
     },
