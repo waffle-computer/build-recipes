@@ -3,11 +3,11 @@ import { createHash } from "node:crypto"
 import { mkdirSync, realpathSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { releaseDownload } from "@waffle-os/runtime/tooling"
-import { readCacheFileSafe, writeCacheFileAtomic } from "../tools/runtime-bootstrap.ts"
+import { downloadPinnedArchive } from "../tools/offline/archive-download.ts"
 import {
   cachedUpstreamArchiveFilename,
   pinnedBlenderArchives,
+  pinnedOracleArchivesForFamily,
   pinnedStaticLibraryArchives,
   pinnedUpstreamArchivesForFamily as resolvePinnedUpstreamArchives,
   UPSTREAM_ARCHIVE_FAMILIES,
@@ -15,10 +15,10 @@ import {
   type UpstreamArchiveFamily,
 } from "../tools/offline/upstream-archives.ts"
 import { FAMILY } from "../tools/release-schema.ts"
+import { readCacheFileSafe, sha256Hex, writeCacheFileAtomic } from "../tools/runtime-bootstrap.ts"
 import { STATIC_LIBRARY, STATIC_LIBS_ARCHIVE_SOURCE } from "../tools/static-libraries.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
-const DOWNLOAD_TIMEOUT_MS = 120_000
 
 export { cachedUpstreamArchiveFilename, type PinnedUpstreamArchive }
 
@@ -39,10 +39,6 @@ function isUpstreamArchiveSource(value: string): value is UpstreamArchiveSource 
   return (UPSTREAM_ARCHIVE_SOURCES as readonly string[]).includes(value)
 }
 
-function sha256Hex(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex")
-}
-
 export function pinnedUpstreamArchivesForFamily(
   family: UpstreamArchiveFamily,
   repoRoot = REPO_ROOT,
@@ -58,7 +54,19 @@ export function pinnedUpstreamArchivesForSource(
     return pinnedStaticLibraryArchives(repoRoot, Object.values(STATIC_LIBRARY))
   }
   if (source === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
-  return pinnedUpstreamArchivesForFamily(source, repoRoot)
+  return pinnedUpstreamArchivesForFamily(source, repoRoot).concat(
+    pinnedOracleArchivesForFamily(source, repoRoot),
+  )
+}
+
+/** Names the CI cache after the archives it holds, so only a changed archive pin misses it. */
+export function upstreamArchiveCacheKey(
+  source: UpstreamArchiveSource,
+  repoRoot = REPO_ROOT,
+): string {
+  const digests = pinnedUpstreamArchivesForSource(source, repoRoot).map((pin) => pin.sha256)
+  const identity = createHash("sha256").update(digests.toSorted().join("\n")).digest("hex")
+  return `upstream-archives-${source}-${identity}`
 }
 
 export async function downloadPinnedUpstreamArchives(
@@ -95,46 +103,41 @@ export async function downloadPinnedUpstreamArchives(
       results.push({ label: archive.label, path: filePath, sha256: archive.sha256, cached: true })
       continue
     }
-    const response = await releaseDownload(archive.url, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
-    assert.ok(response.ok, `${archive.label} archive download failed: HTTP ${response.status}`)
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    assert.equal(bytes.byteLength, archive.bytes, `${archive.label} archive size mismatch`)
-    assert.equal(sha256Hex(bytes), archive.sha256, `${archive.label} archive SHA-256 mismatch`)
-    writeCacheFileAtomic(resolvedOut, fileName, bytes)
+    writeCacheFileAtomic(resolvedOut, fileName, await downloadPinnedArchive(archive))
     results.push({ label: archive.label, path: filePath, sha256: archive.sha256, cached: false })
   }
   return results
 }
 
-export function parseCliArgs(argv: readonly string[]): {
-  readonly source: UpstreamArchiveSource
-  readonly outDir: string
-} {
-  const sourceArg = argv[0]
-  assert.ok(
-    sourceArg && isUpstreamArchiveSource(sourceArg),
-    `Usage: bun scripts/download-upstream-archives.ts <${UPSTREAM_ARCHIVE_SOURCES.join("|")}> --out-dir <dir>`,
-  )
-  let outDir: string | undefined
-  for (let i = 1; i < argv.length; i += 1) {
-    const arg = argv[i]
-    if (arg === "--out-dir") {
-      outDir = argv[++i]
-      assert.ok(outDir, "Missing value for --out-dir")
-    } else {
-      throw new Error(`Unknown argument: ${arg}`)
-    }
+const CLI_OPTION = { OUT_DIR: "--out-dir", CACHE_KEY: "--cache-key" } as const
+
+export type DownloadCliArgs =
+  | { readonly source: UpstreamArchiveSource; readonly cacheKey: true }
+  | { readonly source: UpstreamArchiveSource; readonly cacheKey: false; readonly outDir: string }
+
+export function parseCliArgs(argv: readonly string[]): DownloadCliArgs {
+  const [source, option, outDir, ...rest] = argv
+  const usage = `Usage: bun scripts/download-upstream-archives.ts <${UPSTREAM_ARCHIVE_SOURCES.join("|")}> (${CLI_OPTION.OUT_DIR} <dir> | ${CLI_OPTION.CACHE_KEY})`
+  assert.ok(source && isUpstreamArchiveSource(source), usage)
+  if (option === CLI_OPTION.CACHE_KEY) {
+    assert.equal(outDir, undefined, usage)
+    return { source, cacheKey: true }
   }
-  assert.ok(outDir, "Missing --out-dir")
-  return { source: sourceArg, outDir: resolve(outDir) }
+  assert.ok(option === CLI_OPTION.OUT_DIR && outDir && rest.length === 0, usage)
+  return { source, cacheKey: false, outDir: resolve(outDir) }
+}
+
+async function main(args: DownloadCliArgs): Promise<void> {
+  if (args.cacheKey) {
+    console.log(upstreamArchiveCacheKey(args.source))
+    return
+  }
+  const archives = await downloadPinnedUpstreamArchives(args.source, args.outDir)
+  console.log(JSON.stringify({ source: args.source, archives }))
 }
 
 const isEntrypoint =
   Boolean(process.argv[1]) &&
   pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
 
-if (isEntrypoint) {
-  const args = parseCliArgs(process.argv.slice(2))
-  const results = await downloadPinnedUpstreamArchives(args.source, args.outDir)
-  console.log(JSON.stringify({ source: args.source, archives: results }))
-}
+if (isEntrypoint) await main(parseCliArgs(process.argv.slice(2)))

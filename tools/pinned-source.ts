@@ -15,6 +15,7 @@ import { readPinnedUpstreamArchive, sha256Hex } from "./runtime-bootstrap.ts"
 
 const RECEIPT = ".waffle-source"
 const DOWNLOAD_TIMEOUT_MS = 600_000
+const RENAME_RACE_CODES: ReadonlySet<string> = new Set(["ENOTEMPTY", "EEXIST"])
 
 export interface PinnedArchive {
   readonly label: string
@@ -71,6 +72,25 @@ function applyPatch(patch: PinnedPatch, tree: string): void {
   })
 }
 
+/** The tree at `directory` if its receipt names exactly this source, with its files re-verified. */
+function reuseTree(directory: string, identity: string, verify: (tree: string) => void): string {
+  const receipt = resolve(directory, RECEIPT)
+  assert.ok(existsSync(receipt), `Unverified source directory present: ${directory}`)
+  assert.equal(readFileSync(receipt, "utf8"), identity, `${directory} holds a different source`)
+  verify(directory)
+  return directory
+}
+
+/** Move `tree` into place, unless another run published the same source first. */
+function publishTree(tree: string, directory: string): void {
+  try {
+    renameSync(tree, directory)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === undefined || !RENAME_RACE_CODES.has(code)) throw error
+  }
+}
+
 /**
  * Extract the pinned archive into `directory`, patch it and hand it to `verify`. The tree appears
  * by one rename, so an interrupted run leaves nothing at `directory`; a tree already there is
@@ -83,13 +103,7 @@ export async function extractPinnedSource(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const identity = pinnedSourceIdentity(source)
-  const receipt = resolve(directory, RECEIPT)
-  if (existsSync(directory)) {
-    assert.ok(existsSync(receipt), `Unverified source directory present: ${directory}`)
-    assert.equal(readFileSync(receipt, "utf8"), identity, `${directory} holds a different source`)
-    verify(directory)
-    return directory
-  }
+  if (existsSync(directory)) return reuseTree(directory, identity, verify)
   const bytes = await readPinnedArchive(source.archive, env)
   const parent = dirname(directory)
   mkdirSync(parent, { recursive: true })
@@ -103,9 +117,9 @@ export async function extractPinnedSource(
     for (const patch of source.patches) applyPatch(patch, tree)
     verify(tree)
     writeFileSync(resolve(tree, RECEIPT), identity)
-    renameSync(tree, directory)
+    publishTree(tree, directory)
   } finally {
     rmSync(stage, { recursive: true, force: true })
   }
-  return directory
+  return reuseTree(directory, identity, verify)
 }

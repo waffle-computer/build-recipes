@@ -99,6 +99,7 @@ export const STATIC_LIBS_LOCK_PATH = `${STATIC_LIBS_PACKAGE_DIR}/sources.lock.js
 /** Shared driver inputs: every library build and every consumer key depends on these. */
 export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
+  "tools/pinned-source.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
 ]

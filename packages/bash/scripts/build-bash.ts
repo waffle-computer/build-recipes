@@ -16,7 +16,6 @@ import { tmpdir } from "node:os"
 import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
-  releaseDownload,
   runtimeBuildInputs,
   stageProgram,
   wasiBuildConfiguration,
@@ -29,8 +28,9 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
+import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
-import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { emitBashNotices, emitSourceLockCopy } from "./notices.ts"
@@ -48,7 +48,6 @@ const BASH_MAX_MEMORY_BYTES = 268_435_456
 const BASH_STACK_SIZE_BYTES = 8_388_608
 const BUILD_PARALLELISM = "8"
 const DEFAULT_TIMEOUT_SECONDS = 600
-const DOWNLOAD_TIMEOUT_MS = 180_000
 const MAX_EXEC_BUFFER_BYTES = 32 * 1024 * 1024
 const RECEIPT_SCHEMA_VERSION = 2
 
@@ -171,28 +170,6 @@ export function bashSourceIdentity(): string {
     .digest("hex")
 }
 
-export async function downloadVerified(
-  url: string,
-  expectedBytes: number,
-  expectedSha256: string,
-  label: string,
-): Promise<Uint8Array> {
-  const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-  if (archiveDir !== undefined) {
-    return readPinnedUpstreamArchive(archiveDir, {
-      sha256: expectedSha256,
-      bytes: expectedBytes,
-      label,
-    })
-  }
-  const response = await releaseDownload(url, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
-  assert.ok(response.ok, `${label} archive download failed: HTTP ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  assert.equal(bytes.length, expectedBytes, `${label} archive size mismatch`)
-  assert.equal(sha256Hex(bytes), expectedSha256, `${label} archive SHA-256 mismatch`)
-  return bytes
-}
-
 function extractTermcapNotices(bashDir: string): string {
   const parts = lock.upstream.bash.bundledNotices.termcap.sourcePaths.map((sourcePath) => {
     const content = readFileSync(resolve(bashDir, sourcePath), "utf8")
@@ -254,12 +231,7 @@ export async function prepareBashSources(): Promise<void> {
   assert.ok(!existsSync(bashSourcesRoot), `Unverified source directory present: ${bashSourcesRoot}`)
 
   const bash = lock.upstream.bash
-  const bashBytes = await downloadVerified(
-    bash.archive,
-    bash.archiveBytes,
-    bash.archiveSha256,
-    "bash",
-  )
+  const bashBytes = await readOrDownloadPinnedArchive(pinnedArchive("bash", bash))
 
   const sourcesParent = dirname(bashSourcesRoot)
   mkdirSync(sourcesParent, { recursive: true })

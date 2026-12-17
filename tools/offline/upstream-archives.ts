@@ -14,7 +14,9 @@ import {
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.COREUTILS,
   FAMILY.DASH,
+  FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
   FAMILY.JQ,
   FAMILY.PYTHON,
@@ -28,6 +30,13 @@ export interface PinnedUpstreamArchive {
   readonly url: string
   readonly sha256: string
   readonly bytes: number
+}
+
+/** The archive fields a source lock records. */
+interface ArchivePin {
+  readonly archive: string
+  readonly archiveSha256: string
+  readonly archiveBytes?: number
 }
 
 export function isUpstreamArchiveFamily(value: string): value is UpstreamArchiveFamily {
@@ -50,22 +59,38 @@ function assertPositiveArchiveBytes(value: unknown, label: string): number {
   return value
 }
 
+export function pinnedArchive(label: string, pin: ArchivePin): PinnedUpstreamArchive {
+  return {
+    label,
+    url: pin.archive,
+    sha256: pin.archiveSha256,
+    bytes: assertPositiveArchiveBytes(pin.archiveBytes, label),
+  }
+}
+
 /** Pinned archives of the given static libraries, labelled `static-libs/<library>`. */
 export function pinnedStaticLibraryArchives(
   repoRoot: string,
   libraries: readonly StaticLibrary[],
 ): readonly PinnedUpstreamArchive[] {
   const lock = readStaticLibraryLock(repoRoot)
-  return libraries.map((library) => {
-    const pin = lock[library]
-    const label = `${STATIC_LIBS_ARCHIVE_SOURCE}/${library}`
-    return {
-      label,
-      url: pin.archive,
-      sha256: pin.archiveSha256,
-      bytes: assertPositiveArchiveBytes(pin.archiveBytes, label),
-    }
-  })
+  return libraries.map((library) =>
+    pinnedArchive(`${STATIC_LIBS_ARCHIVE_SOURCE}/${library}`, lock[library]),
+  )
+}
+
+/** Archives a family only builds native test oracles from. They are not part of its source bundle. */
+export function pinnedOracleArchivesForFamily(
+  family: UpstreamArchiveFamily,
+  repoRoot: string,
+): readonly PinnedUpstreamArchive[] {
+  if (family !== FAMILY.COREUTILS) return []
+  const pin = readPackageJson(repoRoot, family, "scripts/gnu-date-source.json") as ArchivePin
+  return [pinnedArchive("coreutils/gnu-oracle", pin)]
+}
+
+function readPackageJson(repoRoot: string, family: UpstreamArchiveFamily, path: string): unknown {
+  return JSON.parse(readFileSync(resolve(repoRoot, "packages", family, path), "utf8"))
 }
 
 export function pinnedUpstreamArchivesForFamily(
@@ -77,24 +102,13 @@ export function pinnedUpstreamArchivesForFamily(
   )
 }
 
-interface ArchivePin {
-  readonly archive: string
-  readonly archiveSha256: string
-  readonly archiveBytes: number
-}
-
 function pinnedArchives(
   owner: string,
   pins: Readonly<Record<string, ArchivePin>>,
 ): readonly PinnedUpstreamArchive[] {
   return Object.entries(pins)
     .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, pin]) => ({
-      label: `${owner}/${key}`,
-      url: pin.archive,
-      sha256: pin.archiveSha256,
-      bytes: assertPositiveArchiveBytes(pin.archiveBytes, `${owner}/${key}`),
-    }))
+    .map(([key, pin]) => pinnedArchive(`${owner}/${key}`, pin))
 }
 
 function familyOwnArchives(
@@ -114,24 +128,16 @@ function familyOwnArchives(
       },
     ]
   }
-  const lockPath = resolve(repoRoot, "packages", family, "sources.lock.json")
-  const raw = JSON.parse(readFileSync(lockPath, "utf8")) as Record<string, unknown>
-  if (family === FAMILY.JQ) {
-    const upstream = raw.upstream as {
-      readonly archive: string
-      readonly archiveSha256: string
-      readonly archiveBytes: number
-    }
-    return [
-      {
-        label: FAMILY.JQ,
-        url: upstream.archive,
-        sha256: upstream.archiveSha256,
-        bytes: assertPositiveArchiveBytes(upstream.archiveBytes, FAMILY.JQ),
-      },
-    ]
+  if (family === FAMILY.COREUTILS) {
+    const lock = readPackageJson(repoRoot, family, "provenance/clear.source.json")
+    return [pinnedArchive("coreutils/ncurses", (lock as { upstream: ArchivePin }).upstream)]
   }
-  return pinnedArchives(family, raw.upstream as Readonly<Record<string, ArchivePin>>)
+  const lock = readPackageJson(repoRoot, family, "sources.lock.json")
+  if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
+    return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
+  }
+  const { upstream } = lock as { readonly upstream: Readonly<Record<string, ArchivePin>> }
+  return pinnedArchives(family, upstream)
 }
 
 /**
