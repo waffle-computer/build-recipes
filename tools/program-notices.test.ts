@@ -60,7 +60,7 @@ test("a downloaded crate's notices include those kept only in its sources", () =
     "Cargo.toml": "",
     LICENSE: "crate",
     "src/queue.rs": "/* Copyright 2010 Queue Author */\nfn queue() {}\n",
-    "vendor/table.c": "/* Copyright 2011 Table Author */\n",
+    "vendor/table.c": "/* Copyright 2011 Table Author. Licensed under the Table License. */\n",
     "tests/queue.rs": "// Copyright 2012 Test Author\n",
   }
   withCrate(files, (pkg) => {
