@@ -242,11 +242,15 @@ const INADMISSIBLE_THREADED_MEMORY: readonly [string, TestProgramMemory][] = [
   ["a maximum above 256 MiB with no initial memory", { maxBytes: 1024 * MIB }],
   [
     "a maximum above 256 MiB with initial memory at the 32 MiB threaded default",
-    { initialBytes: 32 * MIB, maxBytes: 1024 * MIB },
+    { initialBytes: 32 * MIB, maxBytes: 256 * MIB + PAGE },
   ],
   [
     "a maximum above the 3.75 GiB shared-memory ceiling",
-    { initialBytes: 64 * MIB, maxBytes: 4096 * MIB },
+    { initialBytes: 32 * MIB + PAGE, maxBytes: 3840 * MIB + PAGE },
+  ],
+  [
+    "initial memory above the shared-memory ceiling",
+    { initialBytes: 3840 * MIB + PAGE, maxBytes: 3840 * MIB + PAGE },
   ],
   ["initial memory above its maximum", { initialBytes: 128 * MIB, maxBytes: 64 * MIB }],
   ["a size that is not whole pages", { maxBytes: 64 * MIB + 1 }],
@@ -273,6 +277,7 @@ describe("static-libs test memory", () => {
   })
 
   test("non-threaded test programs keep the unshared 256 MiB program maximum", () => {
+    assert.throws(() => admittedTestMemory({ maxBytes: 256 * MIB + PAGE }, wasiTarget))
     assert.throws(() => admittedTestMemory(LARGE_TEST_MEMORY, wasiTarget))
   })
 

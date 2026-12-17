@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import {
+  admittedMaximumPages,
   PROGRAM_MAX_MEMORY_BYTES,
+  SHARED_MEMORY_MAX_PAGES,
+  THREAD_DEFAULT_MEMORY_PAGES,
   WASI_THREADS_TARGET,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
@@ -18,16 +21,6 @@ const MIB = 1024 * 1024
 /** Wasm pages are 64 KiB; wasm-ld rejects memory sizes that are not whole pages. */
 const WASM_PAGE_BYTES = 65_536
 
-// The runtime's shared-memory admission rule (`memory/shared-memory-limits.ts` in
-// @waffle-os/runtime, which exports only PROGRAM_MAX_MEMORY_BYTES of it). A threaded program's
-// declared maximum up to PROGRAM_MAX_MEMORY_BYTES is kept as declared. A larger maximum is kept,
-// up to SHARED_MEMORY_MAX_BYTES, only when initial memory exceeds THREAD_DEFAULT_MEMORY_BYTES;
-// otherwise the runtime replaces it with THREAD_DEFAULT_MEMORY_BYTES.
-/** Maximum a threaded program whose larger maximum is not admitted receives (32 MiB). */
-const THREAD_DEFAULT_MEMORY_BYTES = 512 * WASM_PAGE_BYTES
-/** Ceiling of every admitted shared memory (3.75 GiB). */
-const SHARED_MEMORY_MAX_BYTES = 61_440 * WASM_PAGE_BYTES
-
 /** What test programs link with when their recipe sets no `testMemory`. */
 export const DEFAULT_TEST_MEMORY: TestProgramMemory = { maxBytes: PROGRAM_MAX_MEMORY_BYTES }
 
@@ -36,7 +29,7 @@ export const DEFAULT_TEST_MEMORY: TestProgramMemory = { maxBytes: PROGRAM_MAX_ME
  * smallest initial memory (one page past the threaded default) that makes the runtime keep it.
  */
 export const LARGE_TEST_MEMORY = {
-  initialBytes: THREAD_DEFAULT_MEMORY_BYTES + WASM_PAGE_BYTES,
+  initialBytes: (THREAD_DEFAULT_MEMORY_PAGES + 1) * WASM_PAGE_BYTES,
   maxBytes: 2048 * MIB,
 } as const satisfies TestProgramMemory
 
@@ -55,19 +48,19 @@ export function admittedTestMemory(
     assert.ok(bytes > 0 && bytes % WASM_PAGE_BYTES === 0, `Test memory ${bytes} is not whole pages`)
   }
   assert.ok(initial <= chosen.maxBytes, "Initial test memory exceeds its maximum")
-  if (chosen.maxBytes <= PROGRAM_MAX_MEMORY_BYTES) return chosen
+  if (target !== WASI_THREADS_TARGET) {
+    assert.ok(
+      chosen.maxBytes <= PROGRAM_MAX_MEMORY_BYTES,
+      `${target} test programs define an unshared memory, capped at ${PROGRAM_MAX_MEMORY_BYTES} bytes`,
+    )
+    return chosen
+  }
+  const maximumPages = chosen.maxBytes / WASM_PAGE_BYTES
+  const admitted = admittedMaximumPages(initial / WASM_PAGE_BYTES, maximumPages, true)
   assert.equal(
-    target,
-    WASI_THREADS_TARGET,
-    `${target} test programs define an unshared memory, capped at ${PROGRAM_MAX_MEMORY_BYTES} bytes`,
-  )
-  assert.ok(
-    initial > THREAD_DEFAULT_MEMORY_BYTES,
-    `The runtime replaces a ${chosen.maxBytes}-byte maximum with its ${THREAD_DEFAULT_MEMORY_BYTES}-byte threaded default unless initial memory exceeds that default`,
-  )
-  assert.ok(
-    chosen.maxBytes <= SHARED_MEMORY_MAX_BYTES,
-    `Test memory maximum ${chosen.maxBytes} exceeds the ${SHARED_MEMORY_MAX_BYTES}-byte shared-memory ceiling`,
+    admitted,
+    maximumPages,
+    `Requested ${maximumPages} shared pages, runtime admits ${admitted ?? "none"} (threaded default ${THREAD_DEFAULT_MEMORY_PAGES}, ceiling ${SHARED_MEMORY_MAX_PAGES})`,
   )
   return chosen
 }
