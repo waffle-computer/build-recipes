@@ -1,8 +1,5 @@
-import {
-  LARGE_TEST_MEMORY,
-  WASI_EMULATION,
-  type StaticLibraryRecipe,
-} from "../../scripts/recipe.ts"
+import { WASI_EMULATION, type StaticLibraryRecipe } from "../../scripts/recipe.ts"
+import { LARGE_TEST_MEMORY } from "../../scripts/test-memory.ts"
 
 /**
  * `bfr_evaluate` invocations upstream registers with CTest (regression/bfr_evaluate): limit
