@@ -85,6 +85,17 @@ const WORKER_CHURN_CASES: CaseExclusions = Object.fromEntries(
 /** Programs that are skipped whole because every case is in one of the lists. */
 const SKIPPED_PROGRAMS: ReadonlySet<OneTbbTest> = new Set(["test_concurrent_queue_whitebox"])
 
+/**
+ * Programs with no doctest case to run here, checked by exit status alone. test_tbb_version is a
+ * compile-time check. The only cases of the other two need setrlimit (test_eh_thread) and CPU
+ * affinity (test_hw_concurrency), which WASI lacks.
+ */
+const CASELESS_PROGRAMS: ReadonlySet<OneTbbTest> = new Set([
+  "test_eh_thread",
+  "test_hw_concurrency",
+  "test_tbb_version",
+])
+
 const EXCLUSIONS: readonly CaseExclusions[] = [
   THREAD_LIMIT_CASES,
   SLOW_THREAD_CREATION_CASES,
@@ -109,7 +120,7 @@ function excludedCases(program: OneTbbTest): readonly string[] {
   return EXCLUSIONS.flatMap((exclusions) => exclusions[program] ?? [])
 }
 
-/** Runs a test program; it must exit 0 and its summary must show that it ran a case. */
+/** Runs a test program; it must exit 0 and, if it has cases, its summary must show one passed. */
 async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]) {
   // The harness rejects a run that ends on a signal; name the case it was running.
   const result = await run(program, args).catch((error: unknown) => {
@@ -118,6 +129,7 @@ async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]
   const report = decoder.decode(result.stdout)
   const failure = `${program} ${args.join(" ")}: ${report.slice(-REPORT_TAIL_CHARS)}${result.stderr}`
   assert.equal(result.code, 0, failure)
+  if (CASELESS_PROGRAMS.has(program)) return
   const summary = SUMMARY.exec(report)
   assert.ok(summary && Number(summary[1]) > 0 && Number(summary[2]) === 0, failure)
 }
