@@ -27,6 +27,8 @@ import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
 
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
+/** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
+const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
 /** A hang cap, not a speed target: OpenEXR's upstream suite alone runs about 15 minutes. */
 const TEST_TIMEOUT_MS = 2_400_000
 const EXECUTABLE_MODE = 0o755
@@ -79,6 +81,7 @@ async function runGuest(
 ): Promise<GuestRun> {
   const result = await runtime.run(`${directory}/${program}`, args, {
     cwd: directory,
+    env: GUEST_ENVIRONMENT,
     stdin: stdin ?? "closed",
     stdout: { limitBytes: OUTPUT_LIMIT_BYTES },
     stderr: { limitBytes: OUTPUT_LIMIT_BYTES },
