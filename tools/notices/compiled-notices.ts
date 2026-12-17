@@ -24,17 +24,26 @@ const NOTICE_TEXT =
 // uutils heads every file with this pointer to its LICENSE file. It is not a notice itself.
 const LICENSE_POINTER = /full copyright and license information/gi
 
-function readSourceText(path: string): string {
+export function readSourceText(path: string): string {
   const bytes = readFileSync(path)
   const text = bytes.toString("utf8")
   // A few old sources are latin1, which is not valid UTF-8.
   return text.includes("\uFFFD") ? bytes.toString("latin1") : text
 }
 
+function commentSyntax(path: string): RegExp | undefined {
+  // `name.h.in` and `name.h.cmake.in` are templates for `name.h`.
+  return COMMENT_SYNTAX.get(extname(path.replace(/(\.cmake)?\.in$/, "")))
+}
+
+/** Whether notices can be read from a file. Build scripts, objects and data files have none. */
+export function hasCommentSyntax(path: string): boolean {
+  return commentSyntax(path) !== undefined
+}
+
 /** Comments in a source file that carry a copyright line or license terms. */
 export function noticeComments(path: string, text: string): string[] {
-  // `name.def.in` is a template for `name.def`.
-  const syntax = COMMENT_SYNTAX.get(extname(path.replace(/\.in$/, "")))
+  const syntax = commentSyntax(path)
   assert.ok(syntax, `No comment syntax is known for ${path}`)
   return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter((comment) =>
     NOTICE_TEXT.test(comment.replace(LICENSE_POINTER, "")),
@@ -45,6 +54,12 @@ const COPYRIGHT_LINE = /(copyright|\(c\)|©).*\d{4}/i
 
 function withoutDecoration(text: string): string {
   return text.replace(/[\s/*#]+/g, " ").trim()
+}
+
+/** Whether every line of `notice` is in the recorded notices, whatever its comment style. */
+export function recordsNotice(recorded: string, notice: string): boolean {
+  const text = withoutDecoration(recorded)
+  return notice.split("\n").every((line) => text.includes(withoutDecoration(line)))
 }
 
 interface NoticeGroup {

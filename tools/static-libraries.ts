@@ -11,7 +11,7 @@ import {
   parseStrictJson,
 } from "./json-strict.ts"
 import { FAMILY, type CanonicalFamily } from "./release-schema.ts"
-import { parseSourceNotices, type SourceNotice } from "./notices/source-notices.ts"
+import { compiledSourceNotices, type CompiledUpstream } from "./notices/compiled-sources.ts"
 
 export const STATIC_LIBRARY = {
   ZLIB: "zlib",
@@ -90,6 +90,9 @@ export const STATIC_LIBS_LOCK_PATH = `${STATIC_LIBS_PACKAGE_DIR}/sources.lock.js
 /** Shared driver inputs: every library build and every consumer key depends on these. */
 export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
+  "tools/notices/compiled-notices.ts",
+  "tools/notices/compiled-sources.ts",
+  "tools/notices/ninja-sources.ts",
   "tools/notices/source-notices.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
@@ -123,7 +126,7 @@ export interface StaticLibraryPin {
   readonly archiveBytes: number
   readonly spdx: string
   readonly selectedFrom?: string
-  readonly licenses: readonly SourceNotice[]
+  readonly licenses: readonly StaticLibraryFile[]
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -209,7 +212,7 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
     ...(record.selectedFrom === undefined
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
-    licenses: parseSourceNotices(record.licenses, `${label}.licenses`),
+    licenses: parseFiles(record.licenses, `${label}.licenses`),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
@@ -262,13 +265,18 @@ export function staticLibraryDirectory(library: StaticLibrary): string {
  * texts that share a base name in different upstream directories (FreeType's per-driver READMEs)
  * stay distinct.
  */
-function licenseFileName(license: SourceNotice): string {
+function licenseFileName(license: StaticLibraryFile): string {
   return license.path.replaceAll("/", "-")
 }
 
 /** Tracked copy of an upstream license text, checked against the extracted archive. */
-export function trackedLicensePath(library: StaticLibrary, license: SourceNotice): string {
+export function trackedLicensePath(library: StaticLibrary, license: StaticLibraryFile): string {
   return `${staticLibraryDirectory(library)}/licenses/${licenseFileName(license)}`
+}
+
+/** Where a library tracks the upstream files it compiles and their notices. */
+export function staticLibraryUpstream(repoRoot: string, library: StaticLibrary): CompiledUpstream {
+  return { name: library, directory: resolve(repoRoot, staticLibraryDirectory(library)) }
 }
 
 /** Static-library recipe inputs a family links: the lock, the driver and each library tree. */
@@ -298,12 +306,12 @@ export function familyUsesStaticLibraries(family: CanonicalFamily): boolean {
 export function staticLibraryPublicLicenseFilename(
   family: CanonicalFamily,
   library: StaticLibrary,
-  license: SourceNotice,
+  license: StaticLibraryFile,
 ): string {
   return `${family}-license-${library}-${licenseFileName(license)}.txt`
 }
 
-function verifiedLicenseText(repoRoot: string, library: StaticLibrary, license: SourceNotice) {
+function verifiedLicenseText(repoRoot: string, library: StaticLibrary, license: StaticLibraryFile) {
   const path = trackedLicensePath(library, license)
   const bytes = readFileSync(resolve(repoRoot, path))
   const digest = createHash("sha256").update(bytes).digest("hex")
@@ -324,7 +332,9 @@ export function staticLibraryNotices(repoRoot: string, family: CanonicalFamily):
       `Archive SHA-256: ${pin.archiveSha256}`,
       `SPDX: ${spdx}`,
     ]
-    const texts = pin.licenses.map((license) => verifiedLicenseText(repoRoot, library, license))
+    const texts = pin.licenses
+      .map((license) => verifiedLicenseText(repoRoot, library, license))
+      .concat(compiledSourceNotices(staticLibraryUpstream(repoRoot, library)))
     return `## ${pin.name} ${pin.version}\n\n${meta.join("\n")}\n\n${texts.join("\n")}\n`
   })
 }

@@ -34,21 +34,6 @@
         {
           "path": "LICENSE",
           "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
-        },
-        {
-          "path": "lib/common/threading.c",
-          "lines": [1, 12],
-          "sha256": "bc7cabc82e9e352141083bba3fd2b193c53fa6efc47de4997061d868f0999934"
-        },
-        {
-          "path": "lib/dictBuilder/divsufsort.c",
-          "lines": [1, 25],
-          "sha256": "49ea9487741f926c49d0e6a4da9ffde7e315d413f5f823830acd743fdedb2afa"
-        },
-        {
-          "path": "lib/legacy/zstd_v05.c",
-          "lines": [617, 650],
-          "sha256": "e53ad47a2a0a936e3e12543ac317fdbabdfdc7e80ba77afe6dae0b05053048a4"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -157,11 +142,6 @@
         {
           "path": "README.ijg",
           "sha256": "4b7b9f8c03bb8d60270dfd12684e70ab21e4abfd27e73905cd1a7c4cae6f5cdb"
-        },
-        {
-          "path": "turbojpeg.c",
-          "lines": [1, 28],
-          "sha256": "3845cb3b3f0592da422d759c2d583d5146d39433ceea3ad089f19cc576e0bc9b"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -181,41 +161,6 @@
         {
           "path": "LICENSE.md",
           "sha256": "0e27c2382d7b8147972bbb746e04059a1152c8d0fda9d03ef1399d1a433c4ade"
-        },
-        {
-          "path": "libtiff/tif_fax3.c",
-          "lines": [27, 38],
-          "sha256": "898b7bd04edb405042530bfee75e69c94c9daf6b19078d2ad32d8a7418d5df96"
-        },
-        {
-          "path": "libtiff/tif_hash_set.c",
-          "lines": [1, 27],
-          "sha256": "11e29b0069781b55ef14fee7d68f1511a378ac2c61c363eb9c4397f9f39ec155"
-        },
-        {
-          "path": "libtiff/tif_luv.c",
-          "lines": [1, 23],
-          "sha256": "f081badf76453adf34a1bd9368df14d9b6635ed1408dbf418abfaf474942eaa0"
-        },
-        {
-          "path": "libtiff/tif_lzw.c",
-          "lines": [1, 24],
-          "sha256": "dd2b0643a2ffe25d0d3ed520dd5b3f481ba5169744a7f6b7c39a63fa307131f1"
-        },
-        {
-          "path": "libtiff/tif_ojpeg.c",
-          "lines": [1, 42],
-          "sha256": "578228f33a5612d07f2a428f4123c7c7efe2acfb13b31cf70c8e5b69d5796f78"
-        },
-        {
-          "path": "libtiff/tif_pixarlog.c",
-          "lines": [1, 23],
-          "sha256": "93f10d8cd81886d2b0d9ac253af2ffcfa9dbe8e99cbcb2caaaec4f25718ee859"
-        },
-        {
-          "path": "libtiff/tif_zstd.c",
-          "lines": [1, 23],
-          "sha256": "40d8109c69a2e402d441f61f527a89d180e1e23d6763e3bfe2a059cf2c649be0"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -277,26 +222,6 @@
         {
           "path": "PATENTS",
           "sha256": "7f5dee333a82cab38b3567b85ec52a74487a5b2a8f4097eb8b4071c892c47b12"
-        },
-        {
-          "path": "src/lib/OpenEXR/ImfCompositeDeepScanLine.cpp",
-          "lines": [1, 4],
-          "sha256": "5369f18ede451a3807f8472adff70375ee2ec48a613546dd66d8b058d0f3fdd4"
-        },
-        {
-          "path": "src/lib/OpenEXR/ImfDwaCompressor.cpp",
-          "lines": [1, 4],
-          "sha256": "89305106559bdd899b9bd5c260d23e0a7418782eb8e8bac63fa88abd0b4c433c"
-        },
-        {
-          "path": "src/lib/OpenEXR/ImfOptimizedPixelReading.h",
-          "lines": [1, 4],
-          "sha256": "21c1c358a5fceaba58cbb14c04271b307a458a17cfd8d12988c045d6317603b4"
-        },
-        {
-          "path": "src/lib/OpenEXR/ImfPxr24Compressor.cpp",
-          "lines": [1, 4],
-          "sha256": "2fd41f9581f41b7ff1b242866ce3d6d9c012dbccc603562ca6b9724559f5e4f6"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -338,16 +263,6 @@
         {
           "path": "src/pcf/README",
           "sha256": "18d9782898d9eac04476e2f744678137b2a889689ed3e923e052fc396a86f86b"
-        },
-        {
-          "path": "src/base/fthash.c",
-          "lines": [9, 31],
-          "sha256": "5285d96f6aa3188193d5fbefd8710ed6a46af185e0a43817c17acee5f4b1ab3d"
-        },
-        {
-          "path": "src/pcf/pcfutil.c",
-          "lines": [1, 25],
-          "sha256": "af57587b2694810c266311071d5f723d156e32cfebc86c1438c7a8ba24daa2c8"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -410,11 +325,6 @@
         {
           "path": "LICENSE.md",
           "sha256": "9ddc2f8e3003601aff5a4d37f3caf3b6b60a729ebbc466bafd965cdf0883b12c"
-        },
-        {
-          "path": "src/pugixml.hpp",
-          "lines": [1, 12],
-          "sha256": "76114f956b3f0621aadcf86fab203590e46409f5ca0386462eef6b0c8d7210e6"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -514,16 +424,6 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
-        },
-        {
-          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
-          "lines": [1, 27],
-          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
-        },
-        {
-          "path": "ext/sampleicc/src/include/icProfileHeader.h",
-          "lines": [77, 158],
-          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { existsSync, readdirSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
 import {
@@ -8,11 +9,14 @@ import {
   readStaticLibraryLock,
   STATIC_LIBRARY,
   STATIC_LIBRARY_GROUPS,
+  NATIVE_TARGET,
+  staticLibraryUpstream,
   type StaticLibrary,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
+import { writeCompiledSources } from "../../../tools/notices/compiled-sources.ts"
 import { prepareSource, repoRoot } from "./sources.ts"
-import { defaultStoreRoot, ensureStaticLibraries } from "./static-libs.ts"
+import { defaultStoreRoot, ensureStaticLibraries, type RecordSources } from "./static-libs.ts"
 import { sha256Hex, storeEntryPath } from "./store.ts"
 
 const COMMAND = {
@@ -20,12 +24,13 @@ const COMMAND = {
   PREPARE: "prepare",
   CACHE_KEY: "cache-key",
   PRUNE: "prune",
+  RECORD: "record",
 } as const
 
 type Command = (typeof COMMAND)[keyof typeof COMMAND]
 
 const USAGE =
-  "Usage: bun packages/static-libs/scripts/cli.ts <build|prepare|cache-key|prune> [--group <name>] [library...]"
+  "Usage: bun packages/static-libs/scripts/cli.ts <build|prepare|cache-key|prune|record> [--group <name>] [library...]"
 
 function parseSelection(argv: readonly string[]): readonly StaticLibrary[] {
   if (argv.length === 0) return Object.values(STATIC_LIBRARY)
@@ -82,6 +87,39 @@ async function build(selection: readonly StaticLibrary[]): Promise<unknown[]> {
   return built
 }
 
+/**
+ * Build the selected libraries from scratch for every WASI target and rewrite the files each
+ * keeps about what it compiles: the list of upstream files, and their notices.
+ */
+async function record(selection: readonly StaticLibrary[]): Promise<void> {
+  const lock = readStaticLibraryLock(repoRoot)
+  const read = new Map<StaticLibrary, { readonly root: string; readonly files: Set<string> }>()
+  const storeRoot = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "waffle-static-record-"))
+  const recordSources: RecordSources = (library, root, { files }) => {
+    const known = read.get(library) ?? { root, files: new Set() }
+    for (const path of files) known.files.add(path)
+    read.set(library, known)
+  }
+  try {
+    const targets = new Set(selection.flatMap((library) => lock[library].targets))
+    targets.delete(NATIVE_TARGET)
+    for (const target of targets) {
+      const libraries = selection.filter((library) => lock[library].targets.includes(target))
+      await ensureStaticLibraries(libraries, target, { storeRoot, recordSources })
+    }
+  } finally {
+    rmSync(storeRoot, { recursive: true, force: true })
+  }
+  for (const library of selection) {
+    const sources = read.get(library)
+    assert.ok(sources, `${library} has no WASI build`)
+    writeCompiledSources(staticLibraryUpstream(repoRoot, library), sources.root, {
+      pin: lock[library].archiveSha256,
+      files: Array.from(sources.files).toSorted(),
+    })
+  }
+}
+
 async function main(argv: readonly string[]): Promise<void> {
   const command = argv[0] as Command | undefined
   assert.ok(command && (Object.values(COMMAND) as readonly string[]).includes(command), USAGE)
@@ -98,6 +136,10 @@ async function main(argv: readonly string[]): Promise<void> {
   if (command === COMMAND.PREPARE) {
     const lock = readStaticLibraryLock(repoRoot)
     for (const library of selection) await prepareSource(library, lock[library])
+    return
+  }
+  if (command === COMMAND.RECORD) {
+    await record(selection)
     return
   }
   console.log(JSON.stringify(await build(selection), null, 2))

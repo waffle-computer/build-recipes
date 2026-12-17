@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { resolve } from "node:path"
 import { releaseDownload } from "@waffle-os/runtime/tooling"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
-import { noticeBytes } from "../../../tools/notices/source-notices.ts"
 import {
   STATIC_LIBS_ARCHIVE_SOURCE,
   trackedLicensePath,
@@ -55,7 +54,7 @@ function verifyLicenses(library: StaticLibrary, pin: StaticLibraryPin, tree: str
   for (const license of pin.licenses) {
     const tracked = resolve(repoRoot, trackedLicensePath(library, license))
     assert.equal(
-      sha256Hex(noticeBytes(readFileSync(resolve(tree, license.path)), license)),
+      sha256Hex(readFileSync(resolve(tree, license.path))),
       license.sha256,
       `${library} upstream ${license.path} differs from the lock`,
     )

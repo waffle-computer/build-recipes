@@ -20,6 +20,7 @@ import {
   wasiSysrootCommand,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import {
   staticLibraryCacheKeys,
   staticLibraryHost,
@@ -29,6 +30,7 @@ import {
   NATIVE_TARGET,
   readStaticLibraryLock,
   staticLibraryClosure,
+  staticLibraryUpstream,
   type StaticLibrary,
   type StaticLibraryLock,
   type StaticLibraryTarget,
@@ -41,6 +43,11 @@ import {
   type StaticLibraryRecipe,
   type WasiEmulation,
 } from "./recipe.ts"
+import {
+  assertLibrarySourcesRecorded,
+  librarySources,
+  type LibrarySources,
+} from "./library-sources.ts"
 import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
 import {
   publishDirectory,
@@ -76,9 +83,17 @@ export interface InstalledStaticLibrary {
   readonly wasiEmulations: readonly WasiEmulation[]
 }
 
+/** Receives what each WASI build read, in place of checking it against the tracked list. */
+export type RecordSources = (
+  library: StaticLibrary,
+  sourceDir: string,
+  sources: LibrarySources,
+) => void
+
 export interface EnsureOptions {
   readonly storeRoot?: string
   readonly env?: NodeJS.ProcessEnv
+  readonly recordSources?: RecordSources
 }
 
 export function defaultStoreRoot(env: NodeJS.ProcessEnv = process.env): string {
@@ -273,6 +288,7 @@ interface BuildRequest {
   readonly env: NodeJS.ProcessEnv
   /** The resolved host tools and the scrubbed environment every CMake step runs in. */
   readonly host: StaticLibraryHost
+  readonly recordSources: RecordSources | undefined
 }
 
 /**
@@ -409,6 +425,10 @@ function stageTests(
 async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
+  if (!request.recordSources) {
+    const pin = request.lock[request.library].archiveSha256
+    verifyCompiledNotices(staticLibraryUpstream(repoRoot, request.library), { pin, root: source })
+  }
   const toolchain =
     request.target === NATIVE_TARGET
       ? nativeToolchain(request.host)
@@ -453,6 +473,7 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
         `${request.library} lacks ${output}`,
       )
     }
+    checkSources(request, dirs, join(stage, STORE_LAYOUT.PREFIX, "include"))
     if (!native) stageTests(request, recipe, dirs, join(stage, STORE_LAYOUT.TESTS))
     writeStoreReceipt(stage, { library: request.library, target: request.target, key: request.key })
     mkdirSync(dirname(request.entry), { recursive: true })
@@ -461,6 +482,25 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
     rmSync(scratch, { recursive: true, force: true })
     rmSync(stage, { recursive: true, force: true })
   }
+}
+
+/** Hand what a finished build read to the recorder, or check it against the tracked list. */
+function checkSources(
+  request: BuildRequest,
+  dirs: { readonly source: string; readonly build: string },
+  includeDir: string,
+): void {
+  // Native builds link test oracles that never ship, and may pick other source files.
+  if (request.target === NATIVE_TARGET) return
+  const sources = librarySources({
+    ninja: request.host.tools.ninja,
+    buildDir: dirs.build,
+    sourceDir: dirs.source,
+    targets: request.recipe.libraryTargets,
+    includeDir,
+  })
+  if (request.recordSources) request.recordSources(request.library, dirs.source, sources)
+  else assertLibrarySourcesRecorded(staticLibraryUpstream(repoRoot, request.library), sources)
 }
 
 function buildTargets(
@@ -519,6 +559,7 @@ export async function ensureStaticLibraries(
         recipe,
         env,
         host,
+        recordSources: options.recordSources,
       })
     }
     verifyStoreEntry(entry, key)

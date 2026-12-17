@@ -19,8 +19,11 @@ export interface CompiledSources {
   readonly pin: string
   /** Paths inside the upstream source. */
   readonly files: readonly string[]
-  /** Names of files the build writes before compiling them, with `#` for each number. */
-  readonly generated: readonly string[]
+  /**
+   * Names of files the build writes before compiling them, with `#` for each number. Static
+   * libraries check the content of those files instead, so they list none.
+   */
+  readonly generated?: readonly string[]
 }
 
 export interface CompiledUpstream {
@@ -82,7 +85,9 @@ export function readCompiledSources({ directory }: CompiledUpstream): CompiledSo
   return {
     pin: assertNonEmptyString(record.pin, `${path} pin`),
     files,
-    generated: assertPaths(record.generated, `${path} generated`),
+    ...(record.generated === undefined
+      ? {}
+      : { generated: assertPaths(record.generated, `${path} generated`) }),
   }
 }
 
@@ -178,7 +183,7 @@ export function assertCompiledSourcesListed(
   upstream: CompiledUpstream,
   traced: readonly string[],
 ): void {
-  const { files, generated } = readCompiledSources(upstream)
+  const { files, generated = [] } = readCompiledSources(upstream)
   const written = new Set(generated)
   const unlisted = traced.filter(
     (path) => !written.has(generatedName(path)) && matchingPaths(files, path).length === 0,
@@ -194,6 +199,22 @@ function sourceMembers(sourceRoot: string): string[] {
   return readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => relative(sourceRoot, join(entry.parentPath, entry.name)))
+}
+
+/** Rewrite an upstream's list and the notices its files in `root` carry. */
+export function writeCompiledSources(
+  upstream: CompiledUpstream,
+  root: string,
+  sources: CompiledSources,
+): void {
+  writeFileSync(
+    join(upstream.directory, TRACKED_FILE.SOURCES),
+    `${JSON.stringify(sources, null, 2)}\n`,
+  )
+  writeFileSync(
+    join(upstream.directory, TRACKED_FILE.NOTICES),
+    noticesInSource(upstream.name, root, sources.files),
+  )
 }
 
 /** Rewrite an upstream's list and notices from a traced build and the source it prepared. */
@@ -212,13 +233,6 @@ export function recordCompiledSources(
     files,
     generated: Array.from(new Set(generated.map(generatedName))).toSorted(),
   }
-  writeFileSync(
-    join(upstream.directory, TRACKED_FILE.SOURCES),
-    `${JSON.stringify(sources, null, 2)}\n`,
-  )
-  writeFileSync(
-    join(upstream.directory, TRACKED_FILE.NOTICES),
-    noticesInSource(upstream.name, snapshot, files),
-  )
+  writeCompiledSources(upstream, snapshot, sources)
   return sources
 }
