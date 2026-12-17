@@ -1,0 +1,11 @@
+--- a/src/dpx.imageio/libdpx/DPXColorConverter.cpp
++++ b/src/dpx.imageio/libdpx/DPXColorConverter.cpp
+@@ -290,7 +290,7 @@
+ 		}
+ 	}
+ 
+-	static inline int64_t QueryRGBBufferSizeInternal(const Descriptor desc, const size_t pixels, const size_t bytes) {
++	static inline int64_t QueryRGBBufferSizeInternal(const Descriptor desc, const int64_t pixels, const int64_t bytes) {
+ 		switch (desc) {
+ 			//case kCompositeVideo:	// FIXME: can this be translated to RGB?
+ 			case kCbYCrY:	// 4:2:2 -> RGB, requires allocation

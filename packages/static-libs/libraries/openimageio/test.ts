@@ -8,6 +8,15 @@ const HEIGHT = 41
 /** Formats Blender reads and writes through OpenImageIO; each must be embedded in the library. */
 const REQUIRED_FORMATS = ["png", "tiff", "openexr", "jpeg"]
 
+/**
+ * Programs whose defaults only repeat a benchmark: thread_test starts 100,000 threads, and
+ * imageinout_test times 4096x2048 tiled files five times over after its format checks.
+ */
+const PROGRAM_ARGUMENTS: Readonly<Record<string, readonly string[]>> = {
+  imageinout_test: ["--trials", "1"],
+  thread_test: ["--iters", "400", "--threads", "4"],
+}
+
 interface RoundTrip {
   readonly stored: string
   readonly channels: number
@@ -18,13 +27,14 @@ interface RoundTrip {
 
 /**
  * The consumer writes k/255 values, which 8- and 16-bit files hold exactly. Half floats keep 11
- * significant bits. JPEG is lossy, so only its mean error is bounded.
+ * significant bits. JPEG is lossy even at 4:4:4
+ * and near-top quality, so its bounds are loose.
  */
 const ROUND_TRIPS: Readonly<Record<string, RoundTrip>> = {
   "image.png": { stored: "uint8", channels: 4, maxError: 1e-6, meanError: 1e-6 },
   "image.tif": { stored: "uint16", channels: 4, maxError: 1e-6, meanError: 1e-6 },
   "image.exr": { stored: "half", channels: 4, maxError: 2 ** -11, meanError: 2 ** -12 },
-  "image.jpg": { stored: "uint8", channels: 3, maxError: 1, meanError: 0.02 },
+  "image.jpg": { stored: "uint8", channels: 3, maxError: 0.05, meanError: 0.01 },
 }
 
 async function checkRoundTrips(run: Parameters<LibraryTest>[0]["run"]): Promise<void> {
@@ -49,7 +59,7 @@ async function checkRoundTrips(run: Parameters<LibraryTest>[0]["run"]): Promise<
 
 export default (async ({ run }) => {
   for (const program of OIIO_UTIL_TESTS.concat(OIIO_IMAGE_TESTS)) {
-    const result = await run(program, [])
+    const result = await run(program, PROGRAM_ARGUMENTS[program] ?? [])
     assert.equal(result.code, 0, `${program}: ${decoder.decode(result.stdout)}${result.stderr}`)
   }
   await checkRoundTrips(run)

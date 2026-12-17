@@ -1,0 +1,21 @@
+--- a/src/cmake/Config.cmake.in
++++ b/src/cmake/Config.cmake.in
+@@ -20,6 +20,18 @@
+     # This is required in static library builds, as e.g. PNG::PNG appears among
+     # INTERFACE_LINK_LIBRARIES. If the project does not know about PNG target, it will cause
+     # configuration error about unknown targets being linked in.
++    find_dependency(Threads)
++    find_dependency(ZLIB)
++    find_dependency(OpenEXR)
++    if (@USE_EXTERNAL_PUGIXML@)
++        find_dependency(pugixml)
++        # pugixml before 1.11 exports only the unqualified target.
++        if (NOT TARGET pugixml::pugixml)
++            add_library(pugixml::pugixml INTERFACE IMPORTED)
++            set_target_properties(pugixml::pugixml PROPERTIES
++                INTERFACE_LINK_LIBRARIES pugixml)
++        endif()
++    endif()
+     find_dependency(TIFF)
+     find_dependency(OpenColorIO)
+     if (@JPEG_FOUND@)

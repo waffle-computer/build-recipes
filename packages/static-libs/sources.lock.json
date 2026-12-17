@@ -587,6 +587,30 @@
         {
           "path": "patches/wasi-platform.patch",
           "sha256": "d1feda39cfb5edf863766ed13f58b6ff0445a7793cfec926480a34ea5246b72b"
+        },
+        {
+          "path": "patches/static-config-dependencies.patch",
+          "sha256": "ee52a65d597a8b72596a0cb21ba22ed76bddb82a4b2501993825c11beb3b91fe"
+        },
+        {
+          "path": "patches/hash-32bit.patch",
+          "sha256": "54fc55390b6a6b3c068bfe7ea5806c8aed99197e6e1e25fce2a368d8721ce8ed"
+        },
+        {
+          "path": "patches/test-locale-data.patch",
+          "sha256": "bedc1ea6b6258a464061bbf11db221d56017c53db1e1d9d9efcd01caef14ebc2"
+        },
+        {
+          "path": "patches/libcxx-string-layout.patch",
+          "sha256": "34edcf4067ab85cd39adf330330e94e8eed84bd92116394be864891fb68ec2a4"
+        },
+        {
+          "path": "patches/scalar-vfloat3-abs.patch",
+          "sha256": "dc52867b8092e233f1cbafa5625353837e042cde24d988cf69cfd03b782fed25"
+        },
+        {
+          "path": "patches/dpx-32bit-size.patch",
+          "sha256": "63ca59f01e06b1d09be632549d4ec5f9a11599c3ccb30d79ac5d2f3e9c169b7a"
         }
       ]
     }

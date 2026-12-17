@@ -1,4 +1,5 @@
 import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
+import { LARGE_TEST_MEMORY } from "../../scripts/test-memory.ts"
 
 /** libOpenImageIO_Util unit tests upstream registers with CTest. */
 export const OIIO_UTIL_TESTS = [
@@ -113,5 +114,7 @@ export default {
       { target: name, output: `bin/${name}.wasm` },
     ]),
   ),
+  // The image unit tests hold more than the runtime's 256 MiB default maximum.
+  testMemory: LARGE_TEST_MEMORY,
   consumer: true,
 } satisfies StaticLibraryRecipe
