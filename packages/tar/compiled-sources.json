@@ -1,5 +1,6 @@
 {
   "pin": "a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2",
+  "roots": ["<repository>/packages/tar/.sources/*/libarchive"],
   "files": [
     "build/cmake/CheckFileOffsetBits.c",
     "libarchive/archive.h",
@@ -185,5 +186,15 @@
     "tar/util.c",
     "tar/write.c"
   ],
-  "generated": ["CMakeCCompilerABI.c", "CMakeCompilerABI.h", "CheckFuncs_stub.c", "config.h"]
+  "generated": [
+    "<scratch>/waffle-tar-wasi-*/libarchive/cmake.tmp/CheckFuncs_stub.c",
+    "<scratch>/waffle-tar-wasi-*/libarchive/config.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/LICENSE.libarchive"
+    },
+    "excluded": {}
+  }
 }

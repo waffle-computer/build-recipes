@@ -93,6 +93,8 @@ export const coreutilsStagedTrackedInputPaths: readonly string[] = [
   "packages/coreutils/Cargo.toml",
   "packages/coreutils/package.json",
   "packages/coreutils/package-artifacts.json",
+  "packages/coreutils/compiled-notices.txt",
+  "packages/coreutils/compiled-sources.json",
   "packages/coreutils/programs.provisional.json",
   "packages/coreutils/sources.lock.json",
   "packages/coreutils/src",

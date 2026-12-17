@@ -1,5 +1,6 @@
 {
   "pin": "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a",
+  "roots": ["<scratch>/waffle-dash-wasi-*/dash"],
   "files": [
     "src/alias.c",
     "src/alias.h",
@@ -57,17 +58,23 @@
     "src/var.h"
   ],
   "generated": [
-    "builtins.c",
-    "builtins.h",
-    "config.h",
-    "conftst#.h",
-    "init.c",
-    "nodes.c",
-    "nodes.h",
-    "signames.c",
-    "syntax.c",
-    "syntax.h",
-    "token.h",
-    "token_vars.h"
-  ]
+    "<source>/src/builtins.c",
+    "<source>/src/init.c",
+    "<source>/src/nodes.c",
+    "<source>/src/signames.c",
+    "<source>/src/syntax.c",
+    "<working directory>/../config.h",
+    "<working directory>/builtins.h",
+    "<working directory>/nodes.h",
+    "<working directory>/syntax.h",
+    "<working directory>/token.h",
+    "<working directory>/token_vars.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/LICENSE.dash"
+    },
+    "excluded": {}
+  }
 }

@@ -3995,6 +3995,8 @@ Copyright (C) 1999, 2003, 2005, 2009-2025 Free Software Foundation, Inc.
      (C-in-a-circle), if this symbol is available in the user's
      locale.  Otherwise, do not translate "(C)"; leave it as-is.  */
 
+/* TRANSLATORS: The %s placeholder is the web address of the GPL license.  */
+
 ## diffutils / lib/wctype-h.c
 
 /* Inline functions for <wctype.h>.

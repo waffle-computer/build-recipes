@@ -222,7 +222,7 @@ records=[]; sections=["# CPython 3.15.2 and full initial standard library notice
 def include(name,data):
     records.append({"path":name,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()})
     sections.append("## "+name+"\n\n"+data.decode("utf-8",errors="replace")+"\n")
-for name in ["LICENSE","Doc/license.rst","Modules/expat/COPYING"]:
+for name in ["LICENSE","Doc/license.rst"]:
     include(name,(source/name).read_bytes())
 include("compiled-notices.txt",sys.stdin.buffer.read())
 def wheel_notices(path,relative):

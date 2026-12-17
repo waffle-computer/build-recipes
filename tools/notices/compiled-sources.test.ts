@@ -1,21 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { dirname, join } from "node:path"
 import {
   assertCompiledSourcesListed,
-  compileTraceEnvironment,
   compiledSourceNotices,
   readCompiledSources,
   RECORD_DIRECTORY_ENV,
   recordCompiledSources,
-  tracedSources,
   verifyCompiledNotices,
   type CompiledUpstream,
 } from "./compiled-sources.ts"
+import type { CompileTrace } from "./compile-trace.ts"
+import { parseLicenseFiles } from "./license-files.ts"
 
 const PIN = "pinned"
-const TRACED = ["/scratch/build/lib/one.c", "./lib/one.h", "/scratch/build/gen123.h"]
+const BUILD = "<scratch>/build-*/tree"
+const TRACED: CompileTrace = {
+  directories: [BUILD, `${BUILD}/lib`],
+  files: [`${BUILD}/gen123.h`, `${BUILD}/lib/one.c`, "<repository>/packages/example/guest.c"],
+  headers: ["lib/one.h", "table.h"],
+}
+const LICENSES_CHANGED = /license files covering the compiled files of example/
 
 let scratch = ""
 let sourceRoot = ""
@@ -26,11 +32,28 @@ function writeSource(path: string, text: string): void {
   writeFileSync(join(sourceRoot, path), text)
 }
 
+function alsoReading(read: Partial<CompileTrace>): CompileTrace {
+  return {
+    directories: TRACED.directories.concat(read.directories ?? []),
+    files: TRACED.files.concat(read.files ?? []),
+    headers: TRACED.headers.concat(read.headers ?? []),
+  }
+}
+
+const verify = () => verifyCompiledNotices(upstream, { pin: PIN, root: sourceRoot })
+
+/** Change how the tracked list treats its license files. */
+function listLicenses(licenses: Record<string, unknown>): void {
+  const path = join(upstream.directory, "compiled-sources.json")
+  const sources = readCompiledSources(upstream)
+  writeFileSync(path, JSON.stringify({ ...sources, licenses: parseLicenseFiles(licenses, path) }))
+}
+
 function record(): void {
   const recordDirectory = mkdtempSync(join(scratch, "record-"))
   process.env[RECORD_DIRECTORY_ENV] = recordDirectory
   try {
-    verifyCompiledNotices(upstream, { pin: PIN, root: sourceRoot })
+    verify()
   } finally {
     delete process.env[RECORD_DIRECTORY_ENV]
   }
@@ -45,6 +68,9 @@ beforeEach(() => {
   writeSource("lib/one.c", "/* Copyright 2001 First */\n/* Copyright 2002 Second */\n")
   writeSource("lib/one.h", "/*\n * Copyright 2001 First\n */\n")
   writeSource("lib/unused.c", "/* Copyright 2003 Unused */\n")
+  writeSource("COPYING", "Terms of the whole\n")
+  writeSource("lib/LICENSE.txt", "Terms of lib\n")
+  writeSource("docs/LICENSE", "Terms of the manual\n")
   record()
 })
 
@@ -54,24 +80,30 @@ describe("compiled source notices", () => {
   test("records every notice of the compiled files, once each", () => {
     expect(readCompiledSources(upstream)).toEqual({
       pin: PIN,
+      roots: [BUILD],
       files: ["lib/one.c", "lib/one.h"],
-      generated: ["gen#.h"],
+      generated: [
+        "<repository>/packages/example/guest.c",
+        "<source>/gen#.h",
+        "<working directory>/table.h",
+      ],
+      licenses: { included: ["COPYING", "lib/LICENSE.txt"], shipped: {}, excluded: {} },
     })
     expect(compiledSourceNotices(upstream)).toBe(
-      "## example / lib/one.c and 1 more\n\n/* Copyright 2001 First */\n\n" +
+      "## example / COPYING\n\nTerms of the whole\n\n\n" +
+        "## example / lib/LICENSE.txt\n\nTerms of lib\n\n\n" +
+        "## example / lib/one.c and 1 more\n\n/* Copyright 2001 First */\n\n" +
         "The same notice also appears with:\n\nCopyright 2002 Second\n",
     )
   })
 
   test("accepts the source it was recorded from", () => {
-    expect(() => verifyCompiledNotices(upstream, { pin: PIN, root: sourceRoot })).not.toThrow()
+    expect(verify).not.toThrow()
   })
 
   test("rejects a notice added to a file that already repeats its holder", () => {
     writeSource("lib/one.h", "/* Copyright 2001 First */\n/* Copyright 2001 First, 2004 */\n")
-    expect(() => verifyCompiledNotices(upstream, { pin: PIN, root: sourceRoot })).toThrow(
-      /notices in the compiled files of example changed/,
-    )
+    expect(verify).toThrow(/notices in the compiled files of example changed/)
   })
 
   test("rejects another source version", () => {
@@ -80,27 +112,64 @@ describe("compiled source notices", () => {
     )
   })
 
-  test("rejects a build that compiles an unlisted file", () => {
+  test("accepts the build it was recorded from", () => {
     expect(() => assertCompiledSourcesListed(upstream, TRACED)).not.toThrow()
-    expect(() =>
-      assertCompiledSourcesListed(upstream, TRACED.concat("/scratch/build/lib/unused.c")),
-    ).toThrow(/example compiles files its list lacks/)
+  })
+
+  test.each([
+    ["an unlisted source file", { files: [`${BUILD}/lib/unused.c`] }],
+    ["a listed name in another directory", { files: ["/scratch/vendor/lib/one.h"] }],
+    ["a generated name in another directory", { files: ["/scratch/vendor/gen123.h"] }],
+    ["a generated name elsewhere in the source", { files: [`${BUILD}/vendor/gen123.h`] }],
+    ["an unlisted header", { headers: ["lib/unused.h"] }],
+    ["a listed header below another directory", { headers: ["vendor/table.h"] }],
+  ])("rejects a build that reads %s", (_name, read) => {
+    expect(() => assertCompiledSourcesListed(upstream, alsoReading(read))).toThrow(
+      /example compiles files its list lacks/,
+    )
   })
 })
 
-describe("compile trace", () => {
-  test("lists compiled files and headers outside the toolchain and configure probes", () => {
-    const trace = mkdtempSync(join(scratch, "trace-"))
-    compileTraceEnvironment(trace)
-    for (const file of ["../lib/one.c", "conftest.c", "-"]) {
-      const fragment = `{ "directory": "/scratch/build", "file": "${file}", "arguments": ["-DX=\\x27"]},`
-      writeFileSync(join(trace, "compiles", `${basename(file)}.json`), `${fragment}\n`)
-    }
-    writeFileSync(join(trace, "headers.log"), "./one.h\n/sdk/include/stdio.h\n")
-    expect(tracedSources(trace, ["/sdk"])).toEqual(["/scratch/lib/one.c", "one.h"])
+describe("license files", () => {
+  test.each([
+    ["COPYING.LESSER", "a new one above the compiled files"],
+    ["lib/LGPL-2.1", "a new one beside them"],
+  ])("rejects an unlisted %s, %s", (path) => {
+    writeSource(path, "More terms\n")
+    expect(verify).toThrow(LICENSES_CHANGED)
   })
 
-  test("rejects a build that never ran the traced compiler", () => {
-    expect(() => tracedSources(scratch, [])).toThrow(/did not run the traced compiler/)
+  test("rejects a listed one that is gone, and a changed text", () => {
+    writeSource("lib/LICENSE.txt", "Other terms\n")
+    expect(verify).toThrow(/notices in the compiled files of example changed/)
+    rmSync(join(sourceRoot, "lib/LICENSE.txt"))
+    expect(verify).toThrow(LICENSES_CHANGED)
+  })
+
+  test("takes a shipped copy only while it is identical", () => {
+    const copy = join(upstream.directory, "LICENSE.example")
+    writeFileSync(copy, "Terms of the whole\n")
+    listLicenses({
+      included: ["lib/LICENSE.txt"],
+      shipped: { COPYING: "LICENSE.example" },
+      excluded: {},
+    })
+    record()
+    expect(verify).not.toThrow()
+    expect(compiledSourceNotices(upstream)).not.toContain("Terms of the whole")
+    writeFileSync(copy, "Terms of something else\n")
+    expect(verify).toThrow(/LICENSE.example is not the COPYING of example/)
+  })
+
+  test("keeps the reason a file is left out", () => {
+    const excluded = { "lib/LICENSE.txt": "Covers the tests only" }
+    listLicenses({ included: ["COPYING"], shipped: {}, excluded })
+    record()
+    expect(readCompiledSources(upstream).licenses).toEqual({
+      included: ["COPYING"],
+      shipped: {},
+      excluded,
+    })
+    expect(compiledSourceNotices(upstream)).not.toContain("Terms of lib")
   })
 })

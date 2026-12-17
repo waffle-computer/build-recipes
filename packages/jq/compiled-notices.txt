@@ -31,6 +31,10 @@
  *
  */
 
+/* The following is based on MurmurHash3.
+     MurmurHash3 was written by Austin Appleby, and is placed
+     in the public domain. */
+
 ## jq / src/jv_dtoa.c
 
 /****************************************************************
@@ -150,6 +154,8 @@ The same notice also appears with:
 
 Copyright (c) IBM Corporation, 2000, 2010. All rights reserved.
 
+/* ICU License -- ICU 1.8.1 and later.                                */
+
 ## jq / vendor/oniguruma/src/ascii.c and 51 more
 
 /*-
@@ -220,3 +226,7 @@ Copyright (c) 2019-2024 K.Kosako
 The same notice also appears with:
 
 Copyright (c) 2005-2023 KUBO Takehiro <kubo AT jiubao DOT org>
+
+## jq / vendor/oniguruma/src/st.c and 1 more
+
+/* This is a public domain general purpose hash table package written by Peter Moore @ UCB. */

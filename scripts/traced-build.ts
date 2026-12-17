@@ -1,6 +1,10 @@
 import assert from "node:assert/strict"
 import { resolve } from "node:path"
-import { compileTraceEnvironment, tracedSources } from "../tools/notices/compiled-sources.ts"
+import {
+  compileTraceEnvironment,
+  readCompileTrace,
+  type CompileTrace,
+} from "../tools/notices/compile-trace.ts"
 import type { FamilyBundleGateResult } from "../tools/family-bundle.ts"
 import { REPO_ROOT, type FamilyProducerSpec } from "./build-family-specs.ts"
 import { runGate } from "./run-gate/run-gate.ts"
@@ -17,15 +21,15 @@ function externalRoots(): string[] {
   ]
 }
 
-/** Run a family's build steps and return the upstream files their Clang runs read. */
+/** Run a family's build steps and return what their Clang runs read. */
 export async function runTracedBuild(
   spec: FamilyProducerSpec,
   gates: FamilyBundleGateResult[],
   traceDirectory: string,
-): Promise<string[]> {
+): Promise<CompileTrace> {
   const trace = compileTraceEnvironment(traceDirectory)
   for (const step of spec.buildSteps) {
     await runGate({ ...step, env: { ...step.env, ...trace } }, gates)
   }
-  return tracedSources(traceDirectory, externalRoots())
+  return readCompileTrace(traceDirectory, externalRoots())
 }
