@@ -86,5 +86,14 @@
     "lib/zdict.h",
     "lib/zstd.h",
     "lib/zstd_errors.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {
+      "COPYING": "GPL-2.0-only, the alternative to BSD-3-Clause that the lock does not select"
+    }
+  }
 }

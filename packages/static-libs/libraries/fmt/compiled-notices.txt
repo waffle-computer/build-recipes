@@ -93,6 +93,9 @@
   without including the above copyright and permission notices.
  */
 
+// A public domain branchless UTF-8 decoder by Christopher Wellons:
+// https://github.com/skeeto/branchless-utf8
+
 ## fmt / include/fmt/os.h and 1 more
 
 // Formatting library for C++ - optional OS-specific functionality

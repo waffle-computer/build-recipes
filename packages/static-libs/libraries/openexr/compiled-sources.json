@@ -363,5 +363,13 @@
     "src/lib/OpenEXRUtil/ImfSampleCountChannel.cpp",
     "src/lib/OpenEXRUtil/ImfSampleCountChannel.h",
     "src/lib/OpenEXRUtil/ImfUtilExport.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.md": "licenses/LICENSE.md",
+      "PATENTS": "licenses/PATENTS"
+    },
+    "excluded": {}
+  }
 }

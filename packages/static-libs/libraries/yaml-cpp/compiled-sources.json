@@ -88,5 +88,12 @@
     "src/tag.cpp",
     "src/tag.h",
     "src/token.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

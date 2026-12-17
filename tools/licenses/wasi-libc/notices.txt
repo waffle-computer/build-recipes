@@ -1582,6 +1582,38 @@ Copyright (c) 2011 David Schultz
  * by David Burren.  It has been heavily re-worked by Solar Designer.
  */
 
+## wasi-libc / libc-top-half/musl/src/crypt/crypt_md5.c
+
+/* public domain md5 implementation based on rfc1321 and libtomcrypt */
+
+## wasi-libc / libc-top-half/musl/src/crypt/crypt_sha256.c
+
+/*
+ * public domain sha256 crypt implementation
+ *
+ * original sha crypt design: http://people.redhat.com/drepper/SHA-crypt.txt
+ * in this implementation at least 32bit int is assumed,
+ * key length is limited, the $5$ prefix is mandatory, '\n' and ':' is rejected
+ * in the salt and rounds= setting must contain a valid iteration count,
+ * on error "*" is returned.
+ */
+
+/* public domain sha256 implementation based on fips180-3 */
+
+## wasi-libc / libc-top-half/musl/src/crypt/crypt_sha512.c
+
+/*
+ * public domain sha512 crypt implementation
+ *
+ * original sha crypt design: http://people.redhat.com/drepper/SHA-crypt.txt
+ * in this implementation at least 32bit int is assumed,
+ * key length is limited, the $6$ prefix is mandatory, '\n' and ':' is rejected
+ * in the salt and rounds= setting must contain a valid iteration count,
+ * on error "*" is returned.
+ */
+
+/* public domain sha512 implementation based on fips180-3 */
+
 ## wasi-libc / libc-top-half/musl/src/internal/hashmap.c and 1 more
 
 // Copyright 2020 Joshua J Baker. All rights reserved.
@@ -1885,6 +1917,12 @@ Copyright (c) 2018, Arm Limited.
  *
  * Copyright (c) 2017-2018, Arm Limited.
  * SPDX-License-Identifier: MIT
+ */
+
+## wasi-libc / libc-top-half/musl/src/misc/fmtmsg.c
+
+/* Public domain fmtmsg()
+ * Written by Isaac Dunham, 2014
  */
 
 ## wasi-libc / libc-top-half/musl/src/regex/regcomp.c

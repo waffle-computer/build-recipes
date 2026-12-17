@@ -36,6 +36,50 @@ describe("notice comments", () => {
     ])
   })
 
+  test("takes a credit that has no word for copyright", () => {
+    const source = [
+      "/* Rewritten for GIT by Nicolas Pitre, (C) 2005-2007 */",
+      "/* © Standalone Holder */",
+      "/* Murmur hash. This code is in the public domain. */",
+      "/* Cases: (a) none, (b) one, (c) two or more */",
+      "/* Execute permission is granted to the file owner class. */",
+      "int f(int c); /* is_basic (c) tests a character */",
+    ].join("\n")
+    expect(noticeComments("delta.c", source)).toEqual([
+      "/* Rewritten for GIT by Nicolas Pitre, (C) 2005-2007 */",
+      "/* © Standalone Holder */",
+      "/* Murmur hash. This code is in the public domain. */",
+    ])
+  })
+
+  test("takes a comment that follows code on its line", () => {
+    const source = [
+      'const char *url = "https://example.org/copyright";',
+      "char quote = '\"'; // Copyright 2004 Trailing",
+      "                   // Holder",
+      "int next; // not a notice",
+    ].join("\n")
+    expect(noticeComments("trailing.c", source)).toEqual([
+      "// Copyright 2004 Trailing\n                   // Holder",
+    ])
+    const lifetime = "fn f<'a>(x: &'a str) {} // Copyright 2005 Isn't quoted"
+    expect(noticeComments("lifetime.rs", lifetime)).toEqual(["// Copyright 2005 Isn't quoted"])
+    expect(noticeComments("trailing.py", "x = '#' # Copyright 2006 Python\n")).toEqual([
+      "# Copyright 2006 Python",
+    ])
+  })
+
+  test("takes a permission comment separate from the copyright", () => {
+    const permission = "/*\n * Permission to use, copy and modify this software is\n * granted. */"
+    const redistribution = "/* You may freely\n * redistribute this file. */"
+    const source = `/* Copyright 2001 First */\n${permission}\n${redistribution}\n`
+    expect(noticeComments("permission.c", source)).toEqual([
+      "/* Copyright 2001 First */",
+      permission,
+      redistribution,
+    ])
+  })
+
   test("leaves out a header that only points at the license file", () => {
     const pointer = "// For the full copyright and license information, please view the LICENSE\n"
     expect(noticeComments("cut.rs", pointer)).toEqual([])

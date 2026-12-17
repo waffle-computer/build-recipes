@@ -3,10 +3,12 @@ import { readdirSync, readFileSync } from "node:fs"
 import { extname, join, relative } from "node:path"
 import type { NoticeSection } from "./source-notices.ts"
 
-// Quoted strings come first so a comment marker inside one does not open a comment.
+// Quoted strings come first so a comment marker inside one does not open a comment. A character
+// constant is short, which keeps a Rust lifetime from pairing with a later apostrophe.
 const C_COMMENT =
-  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(\/\*[\s\S]*?\*\/|(?:^[ \t]*\/\/[^\n]*(?:\n|$))+)/gm
-const HASH_COMMENT = /((?:^[ \t]*#[^\n]*(?:\n|$))+)/gm
+  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){1,4}'|(\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n[ \t]*\/\/[^\n]*)*)/g
+const HASH_COMMENT =
+  /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(#[^\n]*(?:\n[ \t]*#[^\n]*)*)/g
 // Wayland protocols keep their license in a `<copyright>` element, Khronos registries in `<comment>`.
 const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g
 
@@ -38,10 +40,29 @@ const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
     ),
 )
 
-const NOTICE_TEXT =
-  /copyright|spdx-license-identifier|permission is hereby granted|redistribution and use|licensed under|creativecommons\.org/i
+// Matched against a comment without its decoration, so a phrase may span lines. `(c)` alone also
+// marks list items and function arguments, so it needs a year. File permissions are granted too, so
+// the wording around "permission" has to be a license's.
+const NOTICE_TEXT = new RegExp(
+  [
+    "copyright",
+    "© ?[a-z0-9]",
+    String.raw`\(c\) ?[^();]{0,60}\b(19|20)\d{2}\b`,
+    "licen[cs]",
+    "public domain",
+    "all rights reserved",
+    "permission to (use|copy|modify|distribute)",
+    "permission is (hereby |freely )?(granted|given),? (to (any|copy|deal|make|modify|redistribute|reproduce|use)|for|free|provided|under|without)",
+    "redistribution",
+    "(you|may|can|freely|to) redistribute",
+    "(no|without( any)?) warrant",
+    String.raw`creativecommons\.org`,
+  ].join("|"),
+  "i",
+)
 // uutils heads every file with this pointer to its LICENSE file. It is not a notice itself.
-const LICENSE_POINTER = /full copyright and license information/gi
+const LICENSE_POINTER =
+  /For the full copyright and license information, please view the LICENSE( file that was distributed with this source code\.?)?/gi
 
 export function readSourceText(path: string): string {
   const bytes = readFileSync(path)
@@ -65,7 +86,7 @@ export function noticeComments(path: string, text: string): string[] {
   const syntax = commentSyntax(path)
   assert.ok(syntax, `No comment syntax is known for ${path}`)
   return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter((comment) =>
-    NOTICE_TEXT.test(comment.replace(LICENSE_POINTER, "")),
+    NOTICE_TEXT.test(withoutDecoration(comment).replace(LICENSE_POINTER, "")),
   )
 }
 
@@ -143,7 +164,8 @@ export function distinctNoticeSections(
   return joinSameHeading(Array.from(groups.values(), (group) => groupSection(name, group)))
 }
 
-const LICENSE_FILE = /^(licen[cs]e|copying|copyright|notice|unlicense)([._-](?!rs$)|$)/i
+const LICENSE_FILE =
+  /^(licen[cs]es?|copying|copyrights?|notices?|unlicense|patents|[al]?gpl)([._-](?!(rs|[ch])$)|$)/i
 
 function filesUnder(root: string, excluded: RegExp, included: (name: string) => boolean): string[] {
   return readdirSync(root, { recursive: true, withFileTypes: true })

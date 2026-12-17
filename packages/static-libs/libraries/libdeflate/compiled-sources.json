@@ -29,5 +29,12 @@
     "lib/zlib_constants.h",
     "lib/zlib_decompress.c",
     "libdeflate.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/COPYING"
+    },
+    "excluded": {}
+  }
 }

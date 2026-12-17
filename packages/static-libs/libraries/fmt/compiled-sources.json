@@ -17,5 +17,12 @@
     "include/fmt/xchar.h",
     "src/format.cc",
     "src/os.cc"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

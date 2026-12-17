@@ -53,5 +53,12 @@
     "src/core/transform/ojph_transform.cpp",
     "src/core/transform/ojph_transform.h",
     "src/core/transform/ojph_transform_local.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

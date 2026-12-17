@@ -87,5 +87,12 @@
     "c/include/brotli/port.h",
     "c/include/brotli/types.h",
     "c/tools/brotli.c"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

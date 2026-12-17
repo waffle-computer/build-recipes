@@ -26,5 +26,12 @@
     "mz_zip.h",
     "mz_zip_rw.c",
     "mz_zip_rw.h"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
 }

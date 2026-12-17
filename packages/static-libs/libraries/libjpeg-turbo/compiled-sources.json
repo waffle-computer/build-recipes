@@ -96,5 +96,12 @@
     "wrbmp.c",
     "wrjpgcom.c",
     "wrppm.c"
-  ]
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.md": "licenses/LICENSE.md"
+    },
+    "excluded": {}
+  }
 }

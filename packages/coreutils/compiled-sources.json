@@ -1,5 +1,6 @@
 {
   "pin": "355b4cbbed880b0381a04c46617b7656e362585d52e9cf84a67e2009b749ff11",
+  "roots": ["<scratch>/waffle-clear-wasi-*/source"],
   "files": [
     "include/capdefaults.c",
     "include/hashed_db.h",
@@ -164,27 +165,33 @@
     "progs/tty_settings.h"
   ],
   "generated": [
-    "codes.c",
-    "comp_captab.c",
-    "comp_userdefs.c",
-    "curses.h",
-    "dummy.c",
-    "expanded.c",
-    "fallback.c",
-    "gen#.c",
-    "gen__#.c",
-    "hashsize.h",
-    "init_keytry.h",
-    "lib_gen.c",
-    "lib_keyname.c",
-    "names.c",
-    "ncurses_cfg.h",
-    "ncurses_def.h",
-    "ncurses_dll.h",
-    "parametrized.h",
-    "term.h",
-    "termcap.h",
-    "unctrl.c",
-    "unctrl.h"
-  ]
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/codes.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/comp_captab.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/comp_userdefs.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/expanded.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/fallback.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/gen#.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/gen__#.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/lib_gen.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/lib_keyname.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/names.c",
+    "<scratch>/waffle-clear-wasi-*/build/ncurses/unctrl.c",
+    "<working directory>/../include/curses.h",
+    "<working directory>/../include/hashsize.h",
+    "<working directory>/../include/ncurses_cfg.h",
+    "<working directory>/../include/ncurses_def.h",
+    "<working directory>/../include/ncurses_dll.h",
+    "<working directory>/../include/parametrized.h",
+    "<working directory>/../include/term.h",
+    "<working directory>/../include/termcap.h",
+    "<working directory>/../include/unctrl.h",
+    "<working directory>/../ncurses/init_keytry.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "clear/LICENSE.ncurses"
+    },
+    "excluded": {}
+  }
 }
