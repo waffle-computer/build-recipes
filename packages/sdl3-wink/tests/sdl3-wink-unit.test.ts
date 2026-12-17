@@ -934,6 +934,8 @@ async function testCompositorPostCloseDisconnectErrnoIsSuppressed(): Promise<voi
 }
 
 const DEMO_STRIP_TEST_TIMEOUT_MS = 240_000
+/** On a cold cache this test first downloads every SDL3, Wink, Tint and Wayland source archive. */
+const ARCHIVE_STAGING_TEST_TIMEOUT_MS = 600_000
 
 async function testBuiltSdl3DemosStripDebugAndNameSections(): Promise<void> {
   const demo = await buildSdl3Demo()
@@ -954,6 +956,7 @@ describe("SDL3 Wink unit tests (offline builds, headers, and compositor teardown
   test(
     "cold buildWaylandSdk and buildSdl3 fail offline before any network attempt",
     testColdBuildEntrypointsOfflineNetworkTrapped,
+    ARCHIVE_STAGING_TEST_TIMEOUT_MS,
   )
   test(
     "compositor final commit rejection fails raceFatal promptly instead of hanging",
