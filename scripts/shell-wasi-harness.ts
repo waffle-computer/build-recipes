@@ -16,6 +16,8 @@ import {
 import { RUNTIME_WORKER, runtimeWorkerUrl } from "../tools/family-runtime-helpers.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
+/** Hang cap for the hook that compiles the guest and native fixtures; Bun's default is 5 s. */
+export const FIXTURE_BUILD_TIMEOUT_MS = 120_000
 const STEP_TIMEOUT_MS = 30_000
 const PTY_STEP_TIMEOUT_MS = 25_000
 const PTY_COLS = 80
