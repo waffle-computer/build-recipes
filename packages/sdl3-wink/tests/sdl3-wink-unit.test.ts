@@ -7,7 +7,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -29,16 +28,14 @@ import {
 } from "../../webgpu-sdk/scripts/offline-sysroot.ts"
 import {
   applyEnvOverrides,
-  buildRoot as winkBuildRoot,
   restoreEnv,
   sha256Bytes,
   sha256File,
-  sourcesLock as winkSourcesLock,
 } from "../../wink/scripts/common.ts"
 import { buildSdl3, ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
 import { buildSdl3ContractTestWasm, buildSdl3Demo } from "../scripts/build-demo.ts"
 import { assertNoDebugOrNameCustomSections } from "../../wink/scripts/wasm-sections.ts"
-import { buildRoot, repoRoot, runtimePackageRoot, sourcesLock } from "../scripts/common.ts"
+import { runtimePackageRoot } from "../scripts/common.ts"
 import { startMultiWindowWaylandCompositor } from "./wayland-compositor.ts"
 
 const TEST_CLIENT_ID = 1
@@ -552,301 +549,93 @@ async function withAsyncNetworkTrapped<T>(
   }
 }
 
-const SDL_TEST_ARCHIVE_CACHE = join(buildRoot, "test-offline-archives")
-const WINK_TEST_ARCHIVE_CACHE = join(winkBuildRoot, "test-offline-archives")
-const WAYLAND_CACHE_DIR = join(repoRoot, ".waffle-cache/wayland-sdk")
-const SDK_ARCHIVE_CACHE_DIR = join(repoRoot, ".waffle-cache/sdk")
-
-function findVerifiedArchive(
-  dirs: readonly (string | undefined)[],
-  names: readonly string[],
-  sha256: string,
-): string | null {
-  for (const dir of dirs) {
-    if (!dir) continue
-    const hit = names
-      .map((name) => join(dir, name))
-      .find((p) => existsSync(p) && sha256File(p) === sha256)
-    if (hit) return hit
+function createPreflightFixtures(root: string, archives: string) {
+  const fixtures = join(root, "fixtures")
+  const archive = (name: string) => createPinnedTarball(fixtures, name, { README: name }).sha256
+  const waylandPin = (name: string) => ({
+    url: `https://invalid.example.test/${name}.tar.gz`,
+    sha256: archive(name),
+  })
+  const sourcePin = (name: string) => ({
+    repository: TEST_REPO,
+    revision: TEST_REV,
+    archiveSha256: archive(name),
+  })
+  const wayland = {
+    wayland: waylandPin("wayland"),
+    "wayland-protocols": waylandPin("wayland-protocols"),
+    libxkbcommon: waylandPin("libxkbcommon"),
   }
-  return null
+  const wink = {
+    mesaWink: sourcePin("mesa-wink"),
+    dawn: sourcePin("dawn"),
+    abseilCpp: sourcePin("abseil-cpp"),
+    spirvTools: sourcePin("spirv-tools"),
+    spirvHeaders: sourcePin("spirv-headers"),
+  }
+  const sdl3 = sourcePin("sdl3")
+  mkdirSync(archives)
+  const stage = (sha256: string) => {
+    const filename = `${sha256}.tar.gz`
+    copyFileSync(join(fixtures, filename), join(archives, filename))
+  }
+  return { wayland, sdl3, wink, stage }
 }
 
-function stageRealTestArchive(
-  targetDir: string,
-  filename: string,
-  sha256: string,
-  url: string,
-  extraLookupDirs: readonly string[],
-): string {
-  const dest = join(targetDir, filename)
-  if (existsSync(dest) && sha256File(dest) === sha256) return dest
-  mkdirSync(targetDir, { recursive: true })
-  const lookupDirs = [
-    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR,
-    ...extraLookupDirs,
-    SDL_TEST_ARCHIVE_CACHE,
-    WINK_TEST_ARCHIVE_CACHE,
-  ]
-  const existing = findVerifiedArchive(lookupDirs, [filename, `${sha256}.tar.gz`], sha256)
-  if (existing) {
-    copyFileSync(existing, dest)
-    return dest
+async function checkColdBuildRefusals(root: string, archives: string): Promise<void> {
+  const { wayland, sdl3, wink, stage } = createPreflightFixtures(root, archives)
+  let installerCalls = 0
+  const runInstaller: SysrootInstaller = () => {
+    installerCalls += 1
+    throw new Error("Installer started during failed offline preflight")
   }
-  mkdirSync(SDL_TEST_ARCHIVE_CACHE, { recursive: true })
-  const cached = join(SDL_TEST_ARCHIVE_CACHE, filename)
-  const tmpPath = `${cached}.${process.pid}.tmp`
-  execFileSync("curl", ["-fsSL", "--retry", "3", "-o", tmpPath, url], { stdio: "inherit" })
-  assert.equal(sha256File(tmpPath), sha256, `Downloaded ${filename} SHA-256 mismatch`)
-  copyFileSync(tmpPath, cached)
-  rmSync(tmpPath, { force: true })
-  copyFileSync(cached, dest)
-  return dest
-}
+  const buildWayland = () =>
+    buildWaylandSdk([wasiTarget], { runInstaller, preflightSources: wayland })
+  const buildSdl = () => buildSdl3([wasiTarget], { runInstaller, preflightPins: { sdl3, wink } })
+  const sysrootPath = join(archives, readWasiLibcPin(runtimePackageRoot).sysroots[wasiTarget].asset)
+  const missingSysroot = /Strict offline mode.*missing pinned wasi-libc/
+  const corruptSysroot = /Strict offline mode.*wasi-libc.*checksum mismatch/
 
-function copyDirectoryFiles(srcDir: string, destDir: string): void {
-  for (const file of readdirSync(srcDir)) {
-    copyFileSync(join(srcDir, file), join(destDir, file))
-  }
+  await assert.rejects(buildWayland, /Strict offline mode.*missing pinned wayland archive/)
+  await assert.rejects(buildSdl, /Strict offline mode.*missing pinned sdl3 archive/)
+  assert.throws(() => resolveOfflineSysrootEnv({ target: wasiTarget, cpp: false }), missingSysroot)
+
+  writeFileSync(join(archives, `${wayland.wayland.sha256}.tar.gz`), "bad-wayland")
+  writeFileSync(join(archives, `${sdl3.archiveSha256}.tar.gz`), "bad-sdl3")
+  await assert.rejects(buildWayland, /wayland offline archive checksum mismatch/)
+  await assert.rejects(buildSdl, /Strict offline mode.*sdl3 archive checksum mismatch/)
+
+  for (const pin of Object.values(wayland)) stage(pin.sha256)
+  await assert.rejects(buildWayland, missingSysroot)
+  stage(sdl3.archiveSha256)
+  await assert.rejects(buildSdl, /Strict offline mode.*missing pinned mesa-wink archive/)
+  for (const pin of Object.values(wink)) stage(pin.archiveSha256)
+  await assert.rejects(buildSdl, missingSysroot)
+
+  writeFileSync(sysrootPath, "corrupt-c-sysroot")
+  await assert.rejects(buildWayland, corruptSysroot)
+  await assert.rejects(buildSdl, corruptSysroot)
+  assert.equal(installerCalls, 0)
 }
 
 async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
   const base = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
   const root = mkdtempSync(join(base, "sdl3-cold-offline-"))
+  const archives = join(root, "archives")
+  const env = {
+    WAFFLE_UPSTREAM_ARCHIVE_DIR: archives,
+    WAFFLE_SYSROOT_ROOT: join(root, "cold-sysroot"),
+    WAFFLE_SDL3_SOURCE_CACHE: join(root, "cold-sdl-cache"),
+    WAFFLE_WINK_SOURCE_CACHE: join(root, "cold-wink-cache"),
+    WAFFLE_WASI_LIBC_ARCHIVE: undefined,
+    WAFFLE_WASI_CXX_ARCHIVE: undefined,
+    WAFFLE_DEV_SYSROOT: undefined,
+  }
   try {
-    const emptyArchiveDir = join(root, "empty-archives")
-    const corruptArchiveDir = join(root, "corrupt-archives")
-    const validWaylandNoSysrootDir = join(root, "valid-wayland-no-sysroot")
-    const validWaylandCorruptSysrootDir = join(root, "valid-wayland-corrupt-sysroot")
-    const sdlWithSysrootMissingTransitiveDir = join(root, "sdl-valid-sysroot-missing-transitive")
-    const allSourcesNoSysrootDir = join(root, "all-sources-no-sysroot")
-    const allSourcesCorruptSysrootDir = join(root, "all-sources-corrupt-sysroot")
-    const coldSysrootRoot = join(root, "cold-sysroot")
-    const coldSdlCache = join(root, "cold-sdl-cache")
-    const coldWinkCache = join(root, "cold-wink-cache")
-    for (const dir of [
-      emptyArchiveDir,
-      corruptArchiveDir,
-      validWaylandNoSysrootDir,
-      validWaylandCorruptSysrootDir,
-      sdlWithSysrootMissingTransitiveDir,
-      allSourcesNoSysrootDir,
-      allSourcesCorruptSysrootDir,
-      coldSysrootRoot,
-      coldSdlCache,
-      coldWinkCache,
-    ]) {
-      mkdirSync(dir, { recursive: true })
-    }
-
-    const waylandSources = JSON.parse(
-      readFileSync(join(runtimePackageRoot, "tooling/program/wayland-sdk/sources.json"), "utf8"),
-    ) as {
-      readonly wayland: { readonly url: string; readonly sha256: string }
-      readonly "wayland-protocols": { readonly url: string; readonly sha256: string }
-      readonly libxkbcommon: { readonly url: string; readonly sha256: string }
-    }
-    const libcPin = readWasiLibcPin(runtimePackageRoot)
-    const cSysrootAsset = libcPin.sysroots[wasiTarget]
-    const cxxSysrootAsset = libcPin.cxxSysroots[wasiTarget]
-    const releaseBase = `https://github.com/${libcPin.repository}/releases/download/${libcPin.tag}`
-
-    writeFileSync(join(corruptArchiveDir, `${waylandSources.wayland.sha256}.tar.gz`), "bad-wayland")
-    writeFileSync(
-      join(corruptArchiveDir, `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`),
-      "bad-sdl3",
-    )
-
-    for (const entry of [
-      waylandSources.wayland,
-      waylandSources["wayland-protocols"],
-      waylandSources.libxkbcommon,
-    ]) {
-      const ext = entry.url.endsWith(".tar.xz") ? ".tar.xz" : ".tar.gz"
-      stageRealTestArchive(
-        validWaylandNoSysrootDir,
-        `${entry.sha256}${ext}`,
-        entry.sha256,
-        entry.url,
-        [WAYLAND_CACHE_DIR],
-      )
-    }
-    copyDirectoryFiles(validWaylandNoSysrootDir, validWaylandCorruptSysrootDir)
-    copyDirectoryFiles(validWaylandNoSysrootDir, allSourcesNoSysrootDir)
-    writeFileSync(join(validWaylandCorruptSysrootDir, cSysrootAsset.asset), "corrupt-c-sysroot")
-
-    /* Valid SDL3 + valid C/C++ sysroots WITHOUT Mesa/Tint/Wayland (missing transitive dep). */
-    stageRealTestArchive(
-      sdlWithSysrootMissingTransitiveDir,
-      `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`,
-      sourcesLock.upstreams.sdl3.archiveSha256,
-      sourcesLock.upstreams.sdl3.archive,
-      [],
-    )
-    stageRealTestArchive(
-      sdlWithSysrootMissingTransitiveDir,
-      cSysrootAsset.asset,
-      cSysrootAsset.sha256,
-      `${releaseBase}/${cSysrootAsset.asset}`,
-      [SDK_ARCHIVE_CACHE_DIR],
-    )
-    stageRealTestArchive(
-      sdlWithSysrootMissingTransitiveDir,
-      cxxSysrootAsset.asset,
-      cxxSysrootAsset.sha256,
-      `${releaseBase}/${cxxSysrootAsset.asset}`,
-      [SDK_ARCHIVE_CACHE_DIR],
-    )
-
-    /* All valid SDL3 + Wink + Tint + Wayland sources (no sysroot + corrupt sysroot). */
-    copyFileSync(
-      join(
-        sdlWithSysrootMissingTransitiveDir,
-        `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`,
-      ),
-      join(allSourcesNoSysrootDir, `${sourcesLock.upstreams.sdl3.archiveSha256}.tar.gz`),
-    )
-    const winkUp = winkSourcesLock.upstreams
-    for (const spec of [
-      winkUp.mesaWink,
-      winkUp.dawn,
-      winkUp.abseilCpp,
-      winkUp.spirvTools,
-      winkUp.spirvHeaders,
-    ]) {
-      stageRealTestArchive(
-        allSourcesNoSysrootDir,
-        `${spec.archiveSha256}.tar.gz`,
-        spec.archiveSha256,
-        spec.archive,
-        [],
-      )
-    }
-    copyDirectoryFiles(allSourcesNoSysrootDir, allSourcesCorruptSysrootDir)
-    writeFileSync(join(allSourcesCorruptSysrootDir, cSysrootAsset.asset), "corrupt-c-sysroot")
-
-    let installerCalls = 0
-    const spyInstaller: SysrootInstaller = () => {
-      installerCalls += 1
-      throw new Error("Installer must not start during failed offline preflight")
-    }
-
-    const coldBaseEnv = {
-      WAFFLE_SYSROOT_ROOT: coldSysrootRoot,
-      WAFFLE_SDL3_SOURCE_CACHE: coldSdlCache,
-      WAFFLE_WINK_SOURCE_CACHE: coldWinkCache,
-      WAFFLE_WASI_LIBC_ARCHIVE: undefined,
-      WAFFLE_WASI_CXX_ARCHIVE: undefined,
-      WAFFLE_DEV_SYSROOT: undefined,
-    }
-
-    /* 1. Missing source archives fail before any installer or network call. */
-    await withAsyncNetworkTrapped(
-      join(root, "trap-missing"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyArchiveDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*missing pinned wayland archive/,
-        )
-        await assert.rejects(
-          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*missing pinned sdl3 archive/,
-        )
-        assert.throws(
-          () => resolveOfflineSysrootEnv({ target: wasiTarget, cpp: false }),
-          /Strict offline mode.*missing pinned wasi-libc/,
-        )
-        assert.equal(installerCalls, 0, "Installer started on missing source archives")
-        assert.equal(existsSync(logFile), false, "Network attempted on cold missing offline build")
-      },
-    )
-
-    /* 2. Corrupt source archives fail before any installer or network call. */
-    await withAsyncNetworkTrapped(
-      join(root, "trap-corrupt"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: corruptArchiveDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
-          /wayland offline archive checksum mismatch/,
-        )
-        await assert.rejects(
-          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*sdl3 archive checksum mismatch/,
-        )
-        assert.equal(installerCalls, 0, "Installer started on corrupt source archives")
-        assert.equal(existsSync(logFile), false, "Network attempted on cold corrupt offline build")
-      },
-    )
-
-    /* 3. Valid Wayland sources with missing/corrupt sysroot fail BEFORE installer starts. */
-    await withAsyncNetworkTrapped(
-      join(root, "trap-wayland-missing-sysroot"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: validWaylandNoSysrootDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*missing pinned wasi-libc/,
-        )
-        assert.equal(installerCalls, 0, "Installer started on missing Wayland sysroot")
-        assert.equal(existsSync(logFile), false, "Network attempted on missing Wayland sysroot")
-      },
-    )
-
-    await withAsyncNetworkTrapped(
-      join(root, "trap-wayland-corrupt-sysroot"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: validWaylandCorruptSysrootDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildWaylandSdk([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*wasi-libc.*checksum mismatch/,
-        )
-        assert.equal(installerCalls, 0, "Installer started on corrupt Wayland sysroot")
-        assert.equal(existsSync(logFile), false, "Network attempted on corrupt Wayland sysroot")
-      },
-    )
-
-    /* 4. Valid SDL3 + valid C/C++ sysroots with missing transitive Mesa archive fail BEFORE installer starts. */
-    await withAsyncNetworkTrapped(
-      join(root, "trap-sdl-missing-transitive"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: sdlWithSysrootMissingTransitiveDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*missing pinned mesa-wink archive/,
-        )
-        assert.equal(installerCalls, 0, "Installer started despite missing transitive Mesa archive")
-        assert.equal(existsSync(logFile), false, "Network attempted on missing transitive archive")
-      },
-    )
-
-    /* 5. All valid SDL3 + Wink + Tint + Wayland sources with missing/corrupt sysroot fail BEFORE installer starts. */
-    await withAsyncNetworkTrapped(
-      join(root, "trap-sdl-missing-sysroot"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: allSourcesNoSysrootDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*missing pinned wasi-libc/,
-        )
-        assert.equal(installerCalls, 0, "Installer started despite missing SDL3 sysroot")
-        assert.equal(existsSync(logFile), false, "Network attempted on missing SDL3 sysroot")
-      },
-    )
-
-    await withAsyncNetworkTrapped(
-      join(root, "trap-sdl-corrupt-sysroot"),
-      { ...coldBaseEnv, WAFFLE_UPSTREAM_ARCHIVE_DIR: allSourcesCorruptSysrootDir },
-      async (logFile) => {
-        await assert.rejects(
-          () => buildSdl3([wasiTarget], { runInstaller: spyInstaller }),
-          /Strict offline mode.*wasi-libc.*checksum mismatch/,
-        )
-        assert.equal(installerCalls, 0, "Installer started despite corrupt SDL3 sysroot")
-        assert.equal(existsSync(logFile), false, "Network attempted on corrupt SDL3 sysroot")
-      },
-    )
+    await withAsyncNetworkTrapped(root, env, async (logFile) => {
+      await checkColdBuildRefusals(root, archives)
+      assert.equal(existsSync(logFile), false, "Network attempted during offline preflight")
+    })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -934,8 +723,6 @@ async function testCompositorPostCloseDisconnectErrnoIsSuppressed(): Promise<voi
 }
 
 const DEMO_STRIP_TEST_TIMEOUT_MS = 240_000
-/** On a cold cache this test first downloads every SDL3, Wink, Tint and Wayland source archive. */
-const ARCHIVE_STAGING_TEST_TIMEOUT_MS = 600_000
 
 async function testBuiltSdl3DemosStripDebugAndNameSections(): Promise<void> {
   const demo = await buildSdl3Demo()
@@ -956,7 +743,6 @@ describe("SDL3 Wink unit tests (offline builds, headers, and compositor teardown
   test(
     "cold buildWaylandSdk and buildSdl3 fail offline before any network attempt",
     testColdBuildEntrypointsOfflineNetworkTrapped,
-    ARCHIVE_STAGING_TEST_TIMEOUT_MS,
   )
   test(
     "compositor final commit rejection fails raceFatal promptly instead of hanging",
