@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { collectFamilySpdxClosure } from "./program-license-closure.ts"
-import { wasiLibcNotices } from "./program-notices.ts"
+import { wasiLibcNotices } from "./notices/library-notices.ts"
 import { verifyAdmittedScriptTemplates } from "./script-templates.ts"
 
 function sha256Hex(content: string | Uint8Array): string {

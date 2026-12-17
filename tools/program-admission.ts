@@ -9,7 +9,8 @@ import {
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
 import { describePayloadArchive } from "./payloads/archive.ts"
-import { noticeFile, wasiLibcNoticePaths, wasmFile } from "./program-notices.ts"
+import { wasiLibcNoticePaths } from "./notices/library-notices.ts"
+import { noticeFile, wasmFile } from "./program-notices.ts"
 import {
   PYTHON_PRODUCER_FILENAME,
   PYTHON_REQUIRED_ASSETS,

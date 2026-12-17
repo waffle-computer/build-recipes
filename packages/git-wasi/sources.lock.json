@@ -12,26 +12,7 @@
       "archiveBytes": 8489656,
       "spdx": "GPL-2.0-only AND LGPL-2.1-or-later AND BSD-3-Clause AND MIT",
       "licensePath": "licenses/LICENSE.git",
-      "licenseSha256": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e",
-      "sourceNotices": [
-        {
-          "path": "LGPL-2.1",
-          "sha256": "1922f45d2c49e390032c9c0ba6d7cac904087f7cec51af30c2b2ad022ce0e76a"
-        },
-        {
-          "path": "khash.h",
-          "lines": [1, 24],
-          "sha256": "9369ef8972427b9858425485ce59cf04631dbe25360813e060d61eb95c5d9389"
-        },
-        {
-          "path": "reftable/LICENSE",
-          "sha256": "8aa118e56e554e9086beb82494e8044d0856d5eb0b162a9061f3553a58f04d67"
-        },
-        {
-          "path": "sha1dc/LICENSE.txt",
-          "sha256": "9daac99c665ddc38fde6d7c91b9173c112d5e6c6e7e5f7d8bb8747c630efc83d"
-        }
-      ]
+      "licenseSha256": "5b2198d1645f767585e8a88ac0499b04472164c0d2da22e75ecf97ef443ab32e"
     }
   },
   "patches": [],

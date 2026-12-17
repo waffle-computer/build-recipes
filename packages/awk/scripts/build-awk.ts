@@ -11,6 +11,8 @@ import {
   wasiSysrootCommand,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { familyRecipe, packageRoot, releaseDirectory, scratchRoot } from "./build-config.ts"
 import { generateNotices } from "./notices.ts"
@@ -58,6 +60,10 @@ async function prepareSource(work: string): Promise<string> {
     sha256(readFileSync(resolve(packageRoot, "LICENSE"))),
     sourceLock.upstream.licenseSha256,
   )
+  verifyCompiledNotices(familyUpstream(FAMILY.AWK), {
+    pin: sourceLock.upstream.archiveSha256,
+    root: source,
+  })
   run("bison", ["-d", "awkgram.y"], source)
   run("cc", ["-O2", "-o", "maketab", "maketab.c"], source)
   writeFileSync(

@@ -12,10 +12,10 @@ import {
   chmodSync,
 } from "node:fs"
 import { resolve } from "node:path"
-import { sourceLock, workspaceRoot } from "./build-config.ts"
+import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
+import { sourceLock, upstreamArchive, workspaceRoot } from "./build-config.ts"
 
 const recipeIdentity = "gnu-diffutils-native-oracle-v1"
-const maximumArchiveBytes = 16 * 1024 * 1024
 const nativeOracleRoot = resolve(
   process.env.NATIVE_ORACLE_ROOT ?? resolve(workspaceRoot, ".build/diffutils-native-oracle"),
 )
@@ -104,18 +104,6 @@ function run(command: string, args: readonly string[], cwd: string): void {
   })
 }
 
-async function downloadArchive(): Promise<Uint8Array> {
-  const response = await fetch(sourceLock.upstream.archive, {
-    signal: AbortSignal.timeout(30_000),
-  })
-  assert.ok(response.ok, `GNU diffutils source download failed: ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  assert.ok(bytes.byteLength <= maximumArchiveBytes, "GNU diffutils archive is unexpectedly large")
-  const actual = createHash("sha256").update(bytes).digest("hex")
-  assert.equal(actual, sourceLock.upstream.archiveSha256, "GNU diffutils archive checksum")
-  return bytes
-}
-
 function nativeVersion(executable: string, program: string): string {
   const output = execFileSync(executable, ["--version"], {
     encoding: "utf8",
@@ -177,7 +165,7 @@ async function buildNativeOracle(compiler: CompilerIdentity): Promise<void> {
   const build = mkdtempSync(resolve(nativeOracleScratchRoot, "diffutils-native-build-"))
 
   try {
-    writeFileSync(archive, await downloadArchive())
+    writeFileSync(archive, await readOrDownloadPinnedArchive(upstreamArchive))
     run("tar", ["-xJf", archive, "--strip-components=1", "-C", source], workspaceRoot)
     run(resolve(source, "configure"), ["--disable-nls", "--disable-rpath"], build)
     run("make", ["-C", resolve(build, "lib"), "-j2"], workspaceRoot)

@@ -20,7 +20,7 @@ import {
 import { requiredSourceInputsForFamily } from "../../../tools/staged-cache/program-key.ts"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
-import { noticeBytes } from "../../../tools/source-notices.ts"
+import { noticeBytes } from "../../../tools/notices/source-notices.ts"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
 import {
   FAMILY_STATIC_LIBRARIES,

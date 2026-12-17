@@ -86,6 +86,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
+          components: rust-src
 
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
@@ -355,11 +356,18 @@ jobs:
           target: wasm32-wasip1,wasm32-wasip1-threads
           cxx: "true"
 
+      - name: Compute static library archive cache key
+        id: upstream-archives
+        run: |
+          set -euo pipefail
+          key="$(bun scripts/download-upstream-archives.ts static-libs --cache-key)"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+
       - name: Restore digest-checked static library archive cache
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .waffle-cache/upstream-archives/static-libs
-          key: upstream-archives-static-libs-${{ hashFiles('packages/static-libs/sources.lock.json') }}
+          key: ${{ steps.upstream-archives.outputs.key }}
 
       - name: Download pinned static library archives
         env:
@@ -409,9 +417,9 @@ jobs:
 
       - name: Run upstream static library tests on the Waffle runtime
         env:
-          STATIC_LIBS_GROUP: ${{ matrix.group }}
+          GROUP: ${{ matrix.group }}
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/static-libs
-        run: bun test packages/static-libs/tests/static-libs-wasi.test.ts
+        run: bun scripts/test-static-libs.ts "$GROUP"
 
       - name: Prune store entries outside this group's exact keys
         env:

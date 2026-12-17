@@ -1,12 +1,9 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
-import {
-  cargoNoticeSections,
-  rustStdNotices,
-  wasiLibcNotices,
-} from "../../../tools/program-notices.ts"
-import { formatNoticeSections } from "../../../tools/source-notices.ts"
+import { rustStdNotices, wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { cargoNoticeSections } from "../../../tools/program-notices.ts"
+import { formatNoticeSections } from "../../../tools/notices/source-notices.ts"
 
 interface CargoPackageInfo extends Record<string, unknown> {
   readonly name: string

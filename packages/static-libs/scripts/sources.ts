@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { resolve } from "node:path"
 import { releaseDownload } from "@waffle-os/runtime/tooling"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
-import { noticeBytes } from "../../../tools/source-notices.ts"
+import { noticeBytes } from "../../../tools/notices/source-notices.ts"
 import {
   STATIC_LIBS_ARCHIVE_SOURCE,
   trackedLicensePath,

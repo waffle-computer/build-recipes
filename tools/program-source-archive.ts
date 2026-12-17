@@ -26,7 +26,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
-import { verifyWasiLibcNotices } from "./program-notices.ts"
+import { LINKED_LIBRARY, verifyLibraryNotices } from "./notices/library-notices.ts"
 import { requiredTargetsForFamily, type CanonicalFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,
@@ -647,7 +647,7 @@ function verifyNoticesInLibcSource(libcSourceBytes: Uint8Array): void {
     execFileSync("tar", ["-xzf", "-", "--strip-components=1", "-C", root], {
       input: libcSourceBytes,
     })
-    verifyWasiLibcNotices((path) => readFileSync(join(root, path)))
+    verifyLibraryNotices(LINKED_LIBRARY.WASI_LIBC, root)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

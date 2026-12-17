@@ -14,6 +14,8 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 
 export const packageRoot = resolve(import.meta.dirname, "..")
@@ -152,6 +154,10 @@ async function prepareSource(
   execute("patch", ["--batch", "--forward", "-p1"], {
     cwd: source,
     input: readFileSync(patchPath),
+  })
+  verifyCompiledNotices(familyUpstream(FAMILY.GREP), {
+    pin: lock.upstream.revision,
+    root: source,
   })
   return source
 }

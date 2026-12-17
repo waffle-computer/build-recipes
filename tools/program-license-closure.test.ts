@@ -25,7 +25,7 @@ import {
   SPDX_CLOSURE_SCHEMA,
   SPDX_COMPONENT_ROLE,
 } from "./program-license-closure.ts"
-import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./program-notices.ts"
+import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
 function sha256(content: string | Buffer): string {

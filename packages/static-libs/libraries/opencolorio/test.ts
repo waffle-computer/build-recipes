@@ -7,8 +7,9 @@ import { CONSUMER_PROGRAM, type LibraryTest } from "../../scripts/recipe.ts"
 /**
  * Blender 5.2.6's OCIO config, copied unmodified from its source release. Only the config is
  * kept: the checked transforms read no LUT files. It is test input only and is not part of the
- * library's recipe tree, so no corresponding-source archive carries it. The `.license` file beside it records its license; the config's header points at an
- * `ocio-license.txt` that the release does not include.
+ * library's recipe tree, so no corresponding-source archive carries it. The `.license` file
+ * beside it records its license; the config's header points at an `ocio-license.txt` that the
+ * release does not include.
  */
 export const BLENDER_CONFIG = {
   file: resolve(import.meta.dirname, "../../fixtures/opencolorio/blender-5.2.6-config.ocio"),

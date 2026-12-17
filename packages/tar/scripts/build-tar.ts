@@ -23,7 +23,9 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
   NATIVE_TARGET,
@@ -132,6 +134,10 @@ function verifyExtractedLicenses(): void {
     lock.upstream.libarchive.licenseSha256,
     "tracked LICENSE.libarchive checksum",
   )
+  verifyCompiledNotices(familyUpstream(FAMILY.TAR), {
+    pin: lock.upstream.libarchive.archiveSha256,
+    root: libarchiveSourceRoot,
+  })
 }
 
 export async function prepareSource(): Promise<void> {
@@ -421,7 +427,7 @@ export async function stageTar(built: Awaited<ReturnType<typeof buildWasi>>) {
     compiler: run(built.linker, ["--version"], packageRoot).toString("utf8").split("\n")[0],
   }
   writeFileSync(resolve(directory, "tar.sizes.json"), JSON.stringify(receipt, null, 2) + "\n")
-  generateNotices(libarchiveSourceRoot)
+  generateNotices()
   writeSourceMarker()
   return receipt
 }
