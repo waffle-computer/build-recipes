@@ -38,6 +38,7 @@ import {
   type Toolchain,
   type ToolchainOverlay,
 } from "./cmake-toolchain.ts"
+import { repoRoot, staticLibsPackageRoot } from "./paths.ts"
 import {
   CONSUMER_DIRECTORY,
   CONSUMER_PROGRAM,
@@ -46,7 +47,7 @@ import {
   type StaticLibraryRecipe,
   type WasiEmulation,
 } from "./recipe.ts"
-import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
+import { prepareSource } from "./sources.ts"
 import {
   publishDirectory,
   STORE_LAYOUT,
@@ -56,7 +57,7 @@ import {
 } from "./store.ts"
 import { admittedTestMemory } from "./test-memory.ts"
 
-export const SOURCE_PREFIX = "/usr/src"
+const SOURCE_PREFIX = "/usr/src"
 export const STORE_PREFIX = "/usr/lib/waffle-static"
 /**
  * Installed programs, manuals and documents are not link inputs: upstream CLIs are kept as test

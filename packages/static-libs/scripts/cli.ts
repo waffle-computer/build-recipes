@@ -11,7 +11,8 @@ import {
   type StaticLibrary,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import { prepareSource, repoRoot } from "./sources.ts"
+import { repoRoot } from "./paths.ts"
+import { prepareSource } from "./sources.ts"
 import { defaultStoreRoot, ensureStaticLibraries } from "./static-libs.ts"
 import { sha256Hex, storeEntryPath } from "./store.ts"
 

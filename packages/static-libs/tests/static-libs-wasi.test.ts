@@ -21,7 +21,7 @@ import {
   type LibraryTest,
   type LibraryTestContext,
 } from "../scripts/recipe.ts"
-import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
+import { repoRoot, staticLibsPackageRoot } from "../scripts/paths.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
 
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
