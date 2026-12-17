@@ -31,6 +31,9 @@ export const STATIC_LIBRARY = {
   EXPAT: "expat",
   YAML_CPP: "yaml-cpp",
   PYSTRING: "pystring",
+  ONETBB: "onetbb",
+  EIGEN: "eigen",
+  OPENSUBDIV: "opensubdiv",
 } as const
 
 export type StaticLibrary = (typeof STATIC_LIBRARY)[keyof typeof STATIC_LIBRARY]
@@ -40,6 +43,7 @@ export const STATIC_LIBRARY_GROUP = {
   COMPRESSION: "compression",
   IMAGE: "image",
   TEXT: "text",
+  COMPUTE: "compute",
 } as const
 
 export type StaticLibraryGroup = (typeof STATIC_LIBRARY_GROUP)[keyof typeof STATIC_LIBRARY_GROUP]
@@ -69,6 +73,11 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.EXPAT,
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
+    ],
+    [STATIC_LIBRARY_GROUP.COMPUTE]: [
+      STATIC_LIBRARY.ONETBB,
+      STATIC_LIBRARY.EIGEN,
+      STATIC_LIBRARY.OPENSUBDIV,
     ],
   }
 
@@ -101,6 +110,12 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
+
+/**
+ * Libraries whose license is copyleft (Eigen is MPL-2.0). Only copyleft opt-in families
+ * (`COPYLEFT_OPT_IN_FAMILIES`) may link them; every other library must be permissive.
+ */
+export const COPYLEFT_STATIC_LIBRARIES: ReadonlySet<StaticLibrary> = new Set([STATIC_LIBRARY.EIGEN])
 
 export interface StaticLibraryFile {
   /** Path inside the extracted upstream archive (licenses) or the package (patches). */

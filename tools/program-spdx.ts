@@ -51,6 +51,9 @@ const PERMISSIVE_ORDER = [
   "ICU",
   "PSF-2.0",
   "LicenseRef-Lucent-One-True-Awk",
+  // OpenSubdiv's Tomorrow Open Source Technology License: Apache-2.0 with its trademark section
+  // replaced. It has no SPDX identifier.
+  "LicenseRef-TOST-1.0",
 ] as const
 
 const COPYLEFT_ORDER = [

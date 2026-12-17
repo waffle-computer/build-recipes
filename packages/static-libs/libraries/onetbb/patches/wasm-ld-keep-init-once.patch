@@ -1,0 +1,17 @@
+--- a/src/tbb/main.cpp
++++ b/src/tbb/main.cpp
+@@ -69,8 +69,14 @@
+ #endif
+ 
+ #if !(_WIN32||_WIN64) || __TBB_SOURCE_DIRECTLY_INCLUDED
++#if __wasm__
++// wasm-ld runs the static constructors of an object file only when the file is otherwise live,
++// and nothing references this instance. A used symbol with external linkage is a GC root.
++__attribute__((used)) __TBB_InitOnce __TBB_InitOnceHiddenInstance;
++#else
+ static __TBB_InitOnce __TBB_InitOnceHiddenInstance;
+ #endif
++#endif
+ 
+ //------------------------------------------------------------------------
+ // __TBB_InitOnce

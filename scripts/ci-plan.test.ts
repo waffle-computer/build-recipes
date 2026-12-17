@@ -413,7 +413,7 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
-    expect(formatted).toContain('static_libs={"group":["compression","image","text"]}\n')
+    expect(formatted).toContain('static_libs={"group":["compression","image","text","compute"]}\n')
     expect(formatted).toContain("has_static_libs=true\n")
   })
 
