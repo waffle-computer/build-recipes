@@ -1,0 +1,73 @@
+blendfile: compressed saving when no thread can start
+
+The compressed writer hands each frame to a thread, and frames write themselves in order. When
+pthread_create failed, that frame was never written: the save waited for it forever, or reported
+success for a file that cannot be read ("Missing DNA block").
+
+BLI_threadpool_insert now reports the failure, and the writer compresses that frame itself.
+
+diff --git a/source/blender/blenlib/BLI_threads.h b/source/blender/blenlib/BLI_threads.h
+index bb0a719..f8a58e7 100644
+--- a/source/blender/blenlib/BLI_threads.h
++++ b/source/blender/blenlib/BLI_threads.h
+@@ -41,7 +41,11 @@ int BLI_available_threads(ListBaseT<ThreadSlot> *threadbase);
+  * Returns thread number, for sample patterns or threadsafe tables.
+  */
+ int BLI_threadpool_available_thread_index(ListBaseT<ThreadSlot> *threadbase);
+-void BLI_threadpool_insert(ListBaseT<ThreadSlot> *threadbase, void *callerdata);
++/**
++ * Run the pool's function with `callerdata` in an available slot.
++ * \return false when no thread could start: the function did not run and the slot is available.
++ */
++bool BLI_threadpool_insert(ListBaseT<ThreadSlot> *threadbase, void *callerdata);
+ void BLI_threadpool_remove(ListBaseT<ThreadSlot> *threadbase, void *callerdata);
+ void BLI_threadpool_remove_index(ListBaseT<ThreadSlot> *threadbase, int index);
+ void BLI_threadpool_clear(ListBaseT<ThreadSlot> *threadbase);
+diff --git a/source/blender/blenlib/intern/threads.cc b/source/blender/blenlib/intern/threads.cc
+index 56daa76..6589c31 100644
+--- a/source/blender/blenlib/intern/threads.cc
++++ b/source/blender/blenlib/intern/threads.cc
+@@ -182,17 +182,22 @@ int BLI_thread_is_main()
+   return pthread_equal(pthread_self(), mainid);
+ }
+ 
+-void BLI_threadpool_insert(ListBaseT<ThreadSlot> *threadbase, void *callerdata)
++bool BLI_threadpool_insert(ListBaseT<ThreadSlot> *threadbase, void *callerdata)
+ {
+   for (ThreadSlot &tslot : *threadbase) {
+     if (tslot.avail) {
+       tslot.avail = 0;
+       tslot.callerdata = callerdata;
+-      pthread_create(&tslot.pthread, nullptr, tslot_thread_start, &tslot);
+-      return;
++      if (pthread_create(&tslot.pthread, nullptr, tslot_thread_start, &tslot) != 0) {
++        tslot.callerdata = nullptr;
++        tslot.avail = 1;
++        return false;
++      }
++      return true;
+     }
+   }
+   printf("ERROR: could not insert thread slot\n");
++  return false;
+ }
+ 
+ void BLI_threadpool_remove(ListBaseT<ThreadSlot> *threadbase, void *callerdata)
+diff --git a/source/blender/blenloader/intern/writefile.cc b/source/blender/blenloader/intern/writefile.cc
+index 1556a4b..a736854 100644
+--- a/source/blender/blenloader/intern/writefile.cc
++++ b/source/blender/blenloader/intern/writefile.cc
+@@ -409,7 +409,12 @@ bool ZstdWriteWrap::write(const void *buf, const size_t buf_len)
+     BLI_remlink(&tasks, first_task);
+     MEM_delete(first_task);
+   }
+-  BLI_threadpool_insert(&threadpool, task);
++  if (!BLI_threadpool_insert(&threadpool, task)) {
++    /* Earlier frames all run on threads, so this frame's turn comes without this thread. */
++    write_task(task);
++    BLI_remlink(&tasks, task);
++    MEM_delete(task);
++  }
+ 
+   return true;
+ }

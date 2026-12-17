@@ -94,6 +94,14 @@
     {
       "path": "patches/python/0002-callbacks-take-the-arguments-cpython-passes.patch",
       "sha256": "b844531c05975ad912e5d1e0d8854623e609437eca5e5d5ac06fbcf78b5bf97a"
+    },
+    {
+      "path": "patches/blendfile/0003-compressed-saving-when-no-thread-can-start.patch",
+      "sha256": "dccbff22a92d5d9bd95af666794c7eea74455f3c2c18a73561b2bea089543ed3"
+    },
+    {
+      "path": "patches/wasi/0009-thread-pools-beside-the-task-scheduler.patch",
+      "sha256": "0128c08c9171346b6a3bf0d80626f3aaf8858e595946dc878378a5f37dc3f336"
     }
   ],
   "wasiLibc": {
