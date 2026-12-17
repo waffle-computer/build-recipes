@@ -27,6 +27,8 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import clearProvenance from "../provenance/clear.source.json" with { type: "json" }
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { familyRecipe, packageRoot, releaseDirectory, workspaceRoot } from "./build-config.ts"
 import { stageFamilyPrograms } from "./build-family.ts"
 
@@ -484,6 +486,10 @@ async function prepareClearSource(source: string, execute: ClearExecute): Promis
   execute("patch", ["--batch", "--forward", "-p1"], {
     cwd: source,
     input: readFileSync(patchPath),
+  })
+  verifyCompiledNotices(familyUpstream(FAMILY.COREUTILS), {
+    pin: clearSourceLock.upstream.archiveSha256,
+    root: source,
   })
 }
 

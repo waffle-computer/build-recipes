@@ -2,13 +2,10 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { pathToFileURL } from "node:url"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
-import {
-  formatNoticeSections,
-  parseSourceNotices,
-  sourceNoticeSections,
-} from "../../../tools/source-notices.ts"
 import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
@@ -46,17 +43,11 @@ function formatUpstreamBlock(
   return `## ${entry.name} ${entry.version}\n\n${metaLines.join("\n")}\n\n${text}\n`
 }
 
-/** Third-party code Git bundles under terms its COPYING does not repeat. */
-function bundledCodeNotices(gitSourceRoot: string): string {
-  const notices = parseSourceNotices(lock.upstream.git.sourceNotices, "git sourceNotices")
-  return formatNoticeSections(sourceNoticeSections("git", gitSourceRoot, notices))
-}
-
-export function emitGitWasiNotices(gitSourceRoot: string): string {
+export function emitGitWasiNotices(): string {
   const blocks = [
     `# Third-party notices\n\nSPDX closure: ${lock.spdxClosure}\n`,
     formatUpstreamBlock(lock.upstream.git, [`Commit: ${lock.upstream.git.commit}`]),
-    bundledCodeNotices(gitSourceRoot),
+    compiledSourceNotices(familyUpstream(FAMILY.GIT_WASI)),
   ].concat(staticLibraryNotices(repoRoot, FAMILY.GIT_WASI), [wasiLibcNotices()])
   const output = blocks.join("\n")
   mkdirSync(resolve(packageDir, "dist"), { recursive: true })
@@ -70,4 +61,9 @@ export function emitSourceLockCopy(): void {
     resolve(packageDir, "sources.lock.json"),
     resolve(packageDir, "dist/git.source.json"),
   )
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  emitGitWasiNotices()
+  emitSourceLockCopy()
 }

@@ -31,7 +31,7 @@ import {
   type WasiGuestVerification,
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"

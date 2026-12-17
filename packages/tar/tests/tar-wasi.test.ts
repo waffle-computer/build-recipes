@@ -18,6 +18,8 @@ import {
 } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { sha256, workspaceRoot } from "../scripts/build-tar.ts"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readStaticLibraryArchive } from "../../static-libs/scripts/sources.ts"
 import { readStaticLibraryLock, STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 
@@ -637,13 +639,10 @@ async function withPackedTar<T>(run: (pkg: typeof tar) => Promise<T>): Promise<T
     requireWasiLibcNotice: true,
   })
   const notices = readFileSync(resolve(tarPackageRoot, "dist/THIRD_PARTY_NOTICES.txt"), "utf8")
-  for (const holder of [
-    "Michihiro NAKAJIMA",
-    "The NetBSD Foundation",
-    "The Regents of the University of California",
-    "Yann Collet",
-  ]) {
-    assert.ok(notices.includes(holder), holder)
+  assert.ok(notices.includes(compiledSourceNotices(familyUpstream(FAMILY.TAR))))
+  // Each is in the notice of one file only, unlike the holders libarchive repeats.
+  for (const name of ["Diomidis Spinellis", "Rudolf Marek", "Miklos Vajna", "Yann Collet"]) {
+    assert.ok(notices.includes(name), name)
   }
   return run(tar)
 }

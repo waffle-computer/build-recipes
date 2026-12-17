@@ -14,7 +14,8 @@ import { readFamilyInventory, type OnboardedFamily } from "../family-spec.ts"
 import { guestVerification, findLinkedRoute } from "../linked-artifacts.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
-import { noticeFile, wasiLibcNoticePaths } from "../program-notices.ts"
+import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
+import { noticeFile } from "../program-notices.ts"
 import {
   buildCorrespondingSourceArchive,
   prepareExtractedOfflineBuild,

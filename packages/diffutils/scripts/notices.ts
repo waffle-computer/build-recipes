@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { packageRoot, sourceLock } from "./build-config.ts"
 
 export function generateDiffutilsNotices() {
@@ -15,6 +17,7 @@ export function generateDiffutilsNotices() {
     "Local WASI adaptations are recorded in patches/gnu-wasi.patch.",
     "",
     license,
+    compiledSourceNotices(familyUpstream(FAMILY.DIFFUTILS)),
     wasiLibcNotices(),
   ].join("\n")
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })

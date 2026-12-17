@@ -37,7 +37,7 @@ import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
 import { computeFamilyInputDigest } from "./staged-cache/program-key.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
-import { wasiLibcNotices } from "./program-notices.ts"
+import { wasiLibcNotices } from "./notices/library-notices.ts"
 import { expectedMediaTypeForFilename, WASI_TARGETS } from "./release-schema.ts"
 import {
   readCacheFileSafe,

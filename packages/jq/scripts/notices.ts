@@ -3,7 +3,9 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { packageRoot, sourceLock } from "./build-config.ts"
 
 function sha256(bytes: Uint8Array): string {
@@ -58,7 +60,10 @@ export function generateJqNotices(distDirectory = resolve(packageRoot, "dist")):
       onigLicense,
       "",
     ].join("\n"),
-  ].concat(onigSourceSections, [wasiLibcNotices()])
+  ].concat(onigSourceSections, [
+    compiledSourceNotices(familyUpstream(FAMILY.JQ)),
+    wasiLibcNotices(),
+  ])
 
   const notices = sections.join("\n")
   mkdirSync(distDirectory, { recursive: true })

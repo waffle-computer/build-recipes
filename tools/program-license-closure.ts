@@ -4,13 +4,15 @@ import { existsSync, lstatSync, readFileSync } from "node:fs"
 import { basename, resolve, sep } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  rustStdNoticePaths,
+  rustStdVersion,
+  wasiLibcNoticePaths,
+} from "./notices/library-notices.ts"
+import {
   cargoNoticeSections,
   noticeFile,
   readCargoMetadata,
   selectedCargoPackages,
-  rustStdNoticePaths,
-  rustStdVersion,
-  wasiLibcNoticePaths,
   wasmFile,
 } from "./program-notices.ts"
 import {
@@ -33,7 +35,7 @@ import {
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import type { EmbeddedLicenseMarker } from "./script-templates.ts"
-import type { NoticeSection } from "./source-notices.ts"
+import type { NoticeSection } from "./notices/source-notices.ts"
 
 /**
  * Its own code is offered under three licenses. musl, cloudlibc, dlmalloc and musl-fts, and the
@@ -45,6 +47,12 @@ const WASI_LIBC_SPDX =
 const RUST_STD_SPDX =
   "(MIT OR Apache-2.0) AND MIT AND BSD-2-Clause AND SunPro AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception"
 const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
+/** Licenses of third-party code a crate compiles in but leaves out of its `license` field. */
+const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
+  ["crc-fast", "Zlib"], // Mark Adler's crccomb.c, in src/combine.rs
+  ["futures-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/mpsc/queue.rs
+  ["onig_sys", "BSD-2-Clause"], // Oniguruma
+])
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
 
@@ -403,9 +411,11 @@ function buildCargoSpdxComponent(
     rawLicense && rawLicense.trim().length > 0,
     `${family}: Cargo crate ${pkgName} ${pkgVersion} is missing an SPDX license field`,
   )
-  const normalized = normalizeUpstreamLicenseLabel(rawLicense)
+  const own = normalizeUpstreamLicenseLabel(rawLicense)
+  const bundled = BUNDLED_CRATE_SPDX.get(pkgName)
+  const declaredSpdx = bundled === undefined ? own : `(${own}) AND ${bundled}`
   const evaluation = evaluateSpdxExpression(
-    normalized,
+    declaredSpdx,
     policy,
     `${family} crate ${pkgName}@${pkgVersion}`,
   )
@@ -423,7 +433,7 @@ function buildCargoSpdxComponent(
     version: pkgVersion,
     role: SPDX_COMPONENT_ROLE.CARGO_DEPENDENCY,
     source: typeof pkg.source === "string" ? pkg.source : null,
-    declaredSpdx: normalized,
+    declaredSpdx,
     selectedBranches: evaluation.selectedBranches,
     effectiveSpdx: evaluation.effectiveSpdx,
     category: evaluation.category,

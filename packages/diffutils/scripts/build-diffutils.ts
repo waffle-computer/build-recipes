@@ -22,6 +22,8 @@ import {
   type ProgramPreparation,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildDirectory,
@@ -72,9 +74,17 @@ async function downloadSource(): Promise<Uint8Array> {
   return bytes
 }
 
+function verifyNotices(root: string): void {
+  verifyCompiledNotices(familyUpstream(FAMILY.DIFFUTILS), {
+    pin: sourceLock.upstream.archiveSha256,
+    root,
+  })
+}
+
 export async function prepareDiffutilsSource() {
   if (existsSync(receipt)) {
     assert.equal(readFileSync(receipt, "utf8"), sourceIdentity)
+    verifyNotices(source)
     return
   }
   assert.ok(!existsSync(source), `Unverified GNU diffutils source directory: ${source}`)
@@ -89,6 +99,7 @@ export async function prepareDiffutilsSource() {
     execFileSync("patch", ["--batch", "--forward", "-p1", "-d", scratch], {
       input: readFileSync(patch),
     })
+    verifyNotices(scratch)
     mkdirSync(dirname(source), { recursive: true })
     renameSync(scratch, source)
     writeFileSync(receipt, sourceIdentity)

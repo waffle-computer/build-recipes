@@ -1,40 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { test } from "bun:test"
-import {
-  cargoNoticeSections,
-  rustStdLicenseTexts,
-  rustStdVersion,
-  verifyWasiLibcNotices,
-  wasiLibcLicenseTexts,
-} from "./program-notices.ts"
-
-const repoRoot = resolve(import.meta.dirname, "..")
-
-test("the tracked Rust library notices belong to the pinned toolchain", () => {
-  const toolchain = readFileSync(resolve(repoRoot, "rust-toolchain.toml"), "utf8")
-  assert.equal(/^channel = "(.+)"$/m.exec(toolchain)?.[1], rustStdVersion())
-})
-
-test("every tracked library notice is listed once", () => {
-  for (const [library, notices] of [
-    ["rust-std", rustStdLicenseTexts()],
-    ["wasi-libc", wasiLibcLicenseTexts()],
-  ] as const) {
-    const tracked = readdirSync(resolve(repoRoot, "tools/licenses", library))
-    assert.equal(tracked.length, notices.length + 1, `${library} texts plus its list`)
-    assert.equal(new Set(notices.map((notice) => notice.path)).size, notices.length, library)
-  }
-})
-
-test("a wasi-libc notice that no longer matches its source is rejected", () => {
-  assert.throws(
-    () => verifyWasiLibcNotices(() => Buffer.from("changed\n".repeat(1000))),
-    /wasi-libc notice differs from its pin/,
-  )
-})
+import { cargoNoticeSections } from "./program-notices.ts"
 
 const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 
@@ -86,16 +55,19 @@ test("a downloaded crate's notices include the licenses of code it bundles", () 
   })
 })
 
-test("a notice kept only in a crate's source must match its pin", () => {
+test("a downloaded crate's notices include those kept only in its sources", () => {
   const files = {
     "Cargo.toml": "",
     LICENSE: "crate",
-    "src/mpsc/queue.rs": "// changed\n".repeat(100),
+    "src/queue.rs": "/* Copyright 2010 Queue Author */\nfn queue() {}\n",
+    "vendor/table.c": "/* Copyright 2011 Table Author */\n",
+    "tests/queue.rs": "// Copyright 2012 Test Author\n",
   }
   withCrate(files, (pkg) => {
-    assert.throws(
-      () => cargoNoticeSections(pkg("futures-channel", REGISTRY)),
-      /futures-channel 1\.0\.0 notice differs from its pin: src\/mpsc\/queue\.rs/,
-    )
+    const headings = (source: string | null) =>
+      cargoNoticeSections(pkg("example", source)).map(({ heading }) => heading)
+    const local = ["example 1.0.0 / LICENSE", "example 1.0.0 / src/queue.rs"]
+    assert.deepEqual(headings(null), local)
+    assert.deepEqual(headings(REGISTRY), local.concat("example 1.0.0 / vendor/table.c"))
   })
 })

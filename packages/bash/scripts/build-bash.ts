@@ -29,6 +29,7 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -234,6 +235,10 @@ function checkExtractedLicenses(bashDir = bashUpstreamDir): void {
     "Tracked NOTICE.termcap.txt differs from extracted termcap headers",
   )
   assert.equal(sha256Hex(trackedTermcap), termcap.sha256, "Tracked NOTICE.termcap.txt checksum")
+  verifyCompiledNotices(familyUpstream(FAMILY.BASH), {
+    pin: bash.archiveSha256,
+    root: bashDir,
+  })
 }
 
 function verifyPublishedSources(sourcesRoot: string, identity: string): void {

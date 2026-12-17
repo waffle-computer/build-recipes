@@ -11,7 +11,7 @@ import {
   parseStrictJson,
 } from "./json-strict.ts"
 import { FAMILY, type CanonicalFamily } from "./release-schema.ts"
-import { parseSourceNotices, type SourceNotice } from "./source-notices.ts"
+import { parseSourceNotices, type SourceNotice } from "./notices/source-notices.ts"
 
 export const STATIC_LIBRARY = {
   ZLIB: "zlib",
@@ -90,7 +90,7 @@ export const STATIC_LIBS_LOCK_PATH = `${STATIC_LIBS_PACKAGE_DIR}/sources.lock.js
 /** Shared driver inputs: every library build and every consumer key depends on these. */
 export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
-  "tools/source-notices.ts",
+  "tools/notices/source-notices.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
 ]
