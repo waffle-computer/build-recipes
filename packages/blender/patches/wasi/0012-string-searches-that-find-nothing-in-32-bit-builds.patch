@@ -2,6 +2,21 @@ wasi: string searches that find nothing in 32-bit builds
 
 StringRef searches return a signed 64-bit -1, and nine places compare it with std::string::npos. That only matches where size_t has 64 bits. Here every imported OBJ curve lost its name, and output paths treated a ### frame number as invalid.
 
+Two places do the reverse: they keep a std::string result in 64 bits and expect -1. One parses the shaders' printf formats, so opening a window never finished.
+
+diff --git a/source/blender/asset_system/intern/asset_library_service.cc b/source/blender/asset_system/intern/asset_library_service.cc
+index c9507fc..cf453e8 100644
+--- a/source/blender/asset_system/intern/asset_library_service.cc
++++ b/source/blender/asset_system/intern/asset_library_service.cc
+@@ -552,7 +552,7 @@ std::optional<AssetLibraryService::ExplodedPath> AssetLibraryService::
+     case ASSET_LIBRARY_LOCAL: {
+       std::string path_in_file = this->normalize_asset_weak_reference_relative_asset_identifier(
+           asset_reference);
+-      const int64_t group_len = int64_t(path_in_file.find(SEP));
++      const int64_t group_len = StringRef(path_in_file).find(SEP);
+ 
+       ExplodedPath exploded;
+       exploded.full_path = std::make_unique<std::string>(path_in_file);
 diff --git a/source/blender/blenkernel/intern/path_templates.cc b/source/blender/blenkernel/intern/path_templates.cc
 index 20c5eec..bf70710 100644
 --- a/source/blender/blenkernel/intern/path_templates.cc
@@ -60,6 +75,19 @@ index 3189b89..ab0813e 100644
        return;
      }
    }
+diff --git a/source/blender/gpu/intern/gpu_shader_dependency.cc b/source/blender/gpu/intern/gpu_shader_dependency.cc
+index ba4716f..21afa2d 100644
+--- a/source/blender/gpu/intern/gpu_shader_dependency.cc
++++ b/source/blender/gpu/intern/gpu_shader_dependency.cc
+@@ -243,7 +243,7 @@ struct GPUSource {
+       shader::PrintfFormat::Block::ArgumentType type =
+           shader::PrintfFormat::Block::ArgumentType::NONE;
+       int64_t start = 0, end = 0, cursor = -1;
+-      while ((end = format.find_first_of('%', cursor + 1)) != -1) {
++      while ((end = StringRef(format).find_first_of('%', cursor + 1)) != -1) {
+         if (end - start > 0) {
+           /* Add the previous block without the newly found % character. */
+           fmt.format_blocks.append({type, format.substr(start, end - start)});
 diff --git a/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc b/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc
 index 269f517..b888693 100644
 --- a/source/blender/io/wavefront_obj/importer/obj_import_file_reader.cc

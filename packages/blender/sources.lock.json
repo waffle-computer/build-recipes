@@ -186,7 +186,7 @@
     },
     {
       "path": "patches/wasi/0012-string-searches-that-find-nothing-in-32-bit-builds.patch",
-      "sha256": "d7be1c06217d8e3bd85b4004cbe5a44a149657d602acd79cb3e252f269cabc2d"
+      "sha256": "2db51fc7d7ca91836e2186eba349f59b08994bd2012eae10bc429db5ad08c240"
     }
   ],
   "wasiLibc": {
