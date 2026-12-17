@@ -12,6 +12,11 @@ export const WASI_EMULATION = {
   GETPID: "getpid",
 } as const
 
+/** Guest directory a library's test programs, data and consumer are installed in and run from. */
+export function guestTestDirectory(library: StaticLibrary): string {
+  return `/static-libs/${library}`
+}
+
 /** Library subdirectory holding a recipe's consumer project (see `consumer`). */
 export const CONSUMER_DIRECTORY = "consumer"
 /** CMake target and guest program name of a recipe's consumer project. */
@@ -25,6 +30,11 @@ export interface RecipeContext {
   readonly threaded: boolean
   /** True for the host build that native oracles link. */
   readonly native: boolean
+  /**
+   * Guest directory the upstream test programs run from, for upstreams that compile their test
+   * data paths in.
+   */
+  readonly testDirectory: string
   /** Install prefix of a library in this build's dependency closure. */
   readonly prefix: (library: StaticLibrary) => string
 }
