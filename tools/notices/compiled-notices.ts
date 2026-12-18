@@ -1,0 +1,156 @@
+import assert from "node:assert/strict"
+import { readdirSync, readFileSync } from "node:fs"
+import { extname, join, relative } from "node:path"
+import type { NoticeSection } from "./source-notices.ts"
+
+// Quoted strings come first so a comment marker inside one does not open a comment. A character
+// constant is short, which keeps a Rust lifetime from pairing with a later apostrophe.
+const C_COMMENT =
+  /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){1,4}'|(\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n[ \t]*\/\/[^\n]*)*)/g
+const HASH_COMMENT =
+  /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(#[^\n]*(?:\n[ \t]*#[^\n]*)*)/g
+// Wayland protocols keep their license in a `<copyright>` element, Khronos registries in `<comment>`.
+const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g
+
+const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
+  [".c", ".cc", ".cpp", ".def", ".h", ".hpp", ".inc", ".inl", ".l", ".rs", ".S", ".y"]
+    .map((extension): [string, RegExp] => [extension, C_COMMENT])
+    .concat(
+      [".py", ".yaml"].map((extension): [string, RegExp] => [extension, HASH_COMMENT]),
+      [[".xml", XML_COMMENT]],
+    ),
+)
+
+// Matched against a comment without its decoration, so a phrase may span lines. `(c)` alone also
+// marks list items and function arguments, so it needs a year. File permissions are granted too, so
+// the wording around "permission" has to be a license's.
+const NOTICE_TEXT = new RegExp(
+  [
+    "copyright",
+    "© ?[a-z0-9]",
+    String.raw`\(c\) ?[^();]{0,60}\b(19|20)\d{2}\b`,
+    "licen[cs]",
+    "public domain",
+    "all rights reserved",
+    "permission to (use|copy|modify|distribute)",
+    "permission is (hereby |freely )?(granted|given),? (to (any|copy|deal|make|modify|redistribute|reproduce|use)|for|free|provided|under|without)",
+    "redistribution",
+    "(you|may|can|freely|to) redistribute",
+    "(no|without( any)?) warrant",
+    String.raw`creativecommons\.org`,
+  ].join("|"),
+  "i",
+)
+// uutils heads every file with this pointer to its LICENSE file. It is not a notice itself.
+const LICENSE_POINTER =
+  /For the full copyright and license information, please view the LICENSE( file that was distributed with this source code\.?)?/gi
+
+function readSourceText(path: string): string {
+  const bytes = readFileSync(path)
+  const text = bytes.toString("utf8")
+  // A few old sources are latin1, which is not valid UTF-8.
+  return text.includes("\uFFFD") ? bytes.toString("latin1") : text
+}
+
+/** Comments in a source file that carry a copyright line or license terms. */
+export function noticeComments(path: string, text: string): string[] {
+  // `name.def.in` is a template for `name.def`.
+  const syntax = COMMENT_SYNTAX.get(extname(path.replace(/\.in$/, "")))
+  assert.ok(syntax, `No comment syntax is known for ${path}`)
+  return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter((comment) =>
+    NOTICE_TEXT.test(withoutDecoration(comment).replace(LICENSE_POINTER, "")),
+  )
+}
+
+const COPYRIGHT_LINE = /(copyright|\(c\)|©).*\d{4}/i
+
+function withoutDecoration(text: string): string {
+  return text.replace(/[\s/*#]+/g, " ").trim()
+}
+
+interface NoticeGroup {
+  readonly body: string
+  /** Copyright lines of every notice in the group, without comment marks. */
+  readonly copyrights: Set<string>
+  readonly paths: Set<string>
+}
+
+function copyrightLines(notice: string): string[] {
+  return notice
+    .split("\n")
+    .filter((line) => COPYRIGHT_LINE.test(line))
+    .map(withoutDecoration)
+}
+
+/** What a notice says apart from its copyright lines, whatever its comment style. */
+function noticeTerms(notice: string): string {
+  const terms = notice.split("\n").filter((line) => !COPYRIGHT_LINE.test(line))
+  return withoutDecoration(terms.join("\n"))
+}
+
+function groupSection(name: string, { body, copyrights, paths }: NoticeGroup): NoticeSection {
+  const [first] = paths
+  const heading = `${name} / ${first}${paths.size > 1 ? ` and ${paths.size - 1} more` : ""}`
+  const shown = new Set(copyrightLines(body))
+  const others = Array.from(copyrights).filter((line) => !shown.has(line))
+  if (others.length === 0) return { heading, body }
+  return { heading, body: `${body}\n\nThe same notice also appears with:\n\n${others.join("\n")}` }
+}
+
+/** One section per heading: the license closure looks sections up by it. */
+function joinSameHeading(sections: readonly NoticeSection[]): NoticeSection[] {
+  const bodies = new Map<string, string[]>()
+  for (const { heading, body } of sections) {
+    const known = bodies.get(heading)
+    if (known) known.push(body)
+    else bodies.set(heading, [body])
+  }
+  return Array.from(bodies, ([heading, parts]) => ({ heading, body: parts.join("\n\n") }))
+}
+
+/**
+ * Every distinct notice comment in `files`, which are paths inside `root`. Notices that differ
+ * only in their copyright lines share one entry, which lists all of those lines.
+ */
+export function distinctNoticeSections(
+  name: string,
+  root: string,
+  files: readonly string[],
+): NoticeSection[] {
+  const groups = new Map<string, NoticeGroup>()
+  for (const path of files.toSorted()) {
+    for (const body of noticeComments(path, readSourceText(join(root, path)))) {
+      const terms = noticeTerms(body)
+      const group = groups.get(terms) ?? { body, copyrights: new Set(), paths: new Set() }
+      for (const line of copyrightLines(body)) group.copyrights.add(line)
+      group.paths.add(path)
+      groups.set(terms, group)
+    }
+  }
+  return joinSameHeading(Array.from(groups.values(), (group) => groupSection(name, group)))
+}
+
+const LICENSE_FILE =
+  /^(licen[cs]es?|copying|copyrights?|notices?|unlicense|patents|[al]?gpl)([._-](?!(rs|[ch])$)|$)/i
+
+function filesUnder(root: string, excluded: RegExp, included: (name: string) => boolean): string[] {
+  return readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && included(entry.name))
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)))
+    .filter((path) => !excluded.test(path))
+    .toSorted()
+}
+
+export function isLicenseFile(name: string): boolean {
+  return LICENSE_FILE.test(name)
+}
+
+/** License files under `root`, as sorted paths inside it. */
+export function licenseFilesUnder(root: string, excluded: RegExp): string[] {
+  return filesUnder(root, excluded, isLicenseFile)
+}
+
+/** Files under `root` whose comments can be read, as sorted paths inside it. */
+export function sourceFilesUnder(root: string, excluded: RegExp): string[] {
+  return filesUnder(root, excluded, (name) => COMMENT_SYNTAX.has(extname(name)))
+}

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "node:test"
 import { type WasiGuestVerification } from "@waffle-os/runtime/tooling"
-import { wasiLibcLicenseTexts } from "../../../tools/program-notices.ts"
+import { wasiLibcLicenseTexts } from "../../../tools/notices/library-notices.ts"
 import {
   createReceiptedWasiRecipe,
   expectedSjljCompileFlags,

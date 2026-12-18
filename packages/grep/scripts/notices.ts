@@ -3,7 +3,9 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
 
@@ -49,7 +51,11 @@ export function generateNotices(): void {
     lock.upstream.licensePath,
   )
   const header = `# Third-party notices\n\n## ${lock.upstream.name} (${lock.upstream.version})\n\nSource revision: ${lock.upstream.revision}\n\n${licenseBytes.toString()}\n`
-  const notices = [header, wasiLibcNotices()].join("\n")
+  const notices = [
+    header,
+    compiledSourceNotices(familyUpstream(FAMILY.GREP)),
+    wasiLibcNotices(),
+  ].join("\n")
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })
   writeFileSync(resolve(packageRoot, "dist/THIRD_PARTY_NOTICES.txt"), notices)
 }
