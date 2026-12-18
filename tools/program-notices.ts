@@ -20,12 +20,15 @@ import {
 import { rustStdNotices, wasiLibcNotices } from "./notices/library-notices.ts"
 import { formatNoticeSections, type NoticeSection } from "./notices/source-notices.ts"
 
+/** Crates that leave out a license text their code needs. `tools/licenses` holds it. */
 const PINNED_CRATE_LICENSES = [
   "fluent-langneg-0.13.1",
   "intl_pluralrules-7.0.2",
   "base64-simd-0.8.0",
   "vsimd-0.8.0",
   "blake2b_simd-1.0.5",
+  // A port of https://github.com/vitaut/zmij, whose copyright line the crate's license lacks.
+  "zmij-1.0.23",
 ] as const
 
 const CARGO_MANIFEST = "Cargo.toml"
@@ -93,9 +96,9 @@ export function cargoLicenseFiles(pkg: Record<string, unknown>): string[] {
   // A local package's directory also holds build output, so only its root counts.
   const files = licenseFilesUnder(directory, pkg.source !== null).toSorted()
   if (typeof pkg.license_file === "string") files.push(resolve(directory, pkg.license_file))
-  if (files.length > 0) return Array.from(new Set(files))
   const pinned = pinnedLicense(pkg, directory)
-  if (pinned) return [pinned]
+  if (pinned) files.push(pinned)
+  if (files.length > 0) return Array.from(new Set(files))
   assert.ok(
     pkg.source === null || (typeof pkg.source === "string" && pkg.source.startsWith("git+")),
     `Missing license text for ${text(pkg.name)} ${text(pkg.version)}`,

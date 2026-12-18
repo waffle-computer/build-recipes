@@ -10,7 +10,18 @@
     "license": "Lucent Technologies permissive license",
     "licensePath": "LICENSE",
     "licenseSha256": "200230e6fbeee50b17faec485fe3018dac0d224e02ef5eda6ed65e4c809d933b",
-    "fixesSha256": "7a698e0161e40c5806b78824007738ce9df9aa6cc883957804ed68173e0edd87"
+    "fixesSha256": "7a698e0161e40c5806b78824007738ce9df9aa6cc883957804ed68173e0edd87",
+    "bundled": {
+      "plan9-rune": {
+        "name": "Plan 9 rune.c",
+        "version": "ed1a9c21e3297d7497a48053d33683375c75fbb4",
+        "repository": "https://github.com/plan9foundation/plan9",
+        "sourcePath": "sys/src/libc/port/rune.c",
+        "license": "MIT",
+        "licensePath": "licenses/plan9-LICENSE.txt",
+        "licenseSha256": "325b971f04f682de4eff420a66658f11b51882c2057f487b5bf429ed43a63771"
+      }
+    }
   },
   "localAdaptation": "The evaluator and CLI remain upstream. The WASI build links waffle-process.o so libc can resolve relative paths from the host cwd. The WASI-only patch omits native SIGFPE and close-on-exec setup that WASI cannot provide, and rejects system() and command pipes explicitly. Native builds use the same archive and patch with WASI guards inactive."
 }

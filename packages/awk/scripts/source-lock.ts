@@ -27,11 +27,31 @@ assert.equal(
   upstream.archive,
   `https://codeload.github.com/onetrueawk/awk/tar.gz/${upstream.revision}`,
 )
+
+function parseRune(value: object) {
+  assert.ok("bundled" in value && value.bundled && typeof value.bundled === "object")
+  assert.ok("plan9-rune" in value.bundled)
+  const rune = value.bundled["plan9-rune"]
+  assert.ok(rune && typeof rune === "object")
+  assert.ok("name" in rune && typeof rune.name === "string")
+  assert.ok("version" in rune && typeof rune.version === "string")
+  assert.ok("licensePath" in rune && typeof rune.licensePath === "string")
+  assert.ok("licenseSha256" in rune && typeof rune.licenseSha256 === "string")
+  return {
+    name: rune.name,
+    version: rune.version,
+    licensePath: rune.licensePath,
+    licenseSha256: rune.licenseSha256,
+  }
+}
+
 export const sourceLock = {
   upstream: {
     revision: upstream.revision,
     archive: upstream.archive,
     archiveSha256: upstream.archiveSha256,
     licenseSha256: upstream.licenseSha256,
+    /** Plan 9's rune.c, which run.c's `runetochar` is adapted from. */
+    rune: parseRune(upstream),
   },
 }

@@ -415,7 +415,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
       "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
       "archiveBytes": 14122936,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
+      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ACES-Components AND LicenseRef-ICC-Software-License-0.2 AND X11",
       "licenses": [
         {
           "path": "LICENSE",
@@ -424,6 +424,21 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        },
+        {
+          "path": "imath/LICENSE.md",
+          "sha256": "c20236d3b39fd20eba8e3d1fb3b892a5483df2e7d8d61bf43f165d3fac22f601",
+          "url": "https://raw.githubusercontent.com/AcademySoftwareFoundation/Imath/1e480d11cb98b032a2dece9b9a8730512effc7f6/LICENSE.md"
+        },
+        {
+          "path": "aces-core/LICENSE",
+          "sha256": "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1",
+          "url": "https://raw.githubusercontent.com/aces-aswf/aces-core/069b0bc3e1f6c62820f19fdae2fecec3f4fc0f80/LICENSE"
+        },
+        {
+          "path": "aces-dev/LICENSE.md",
+          "sha256": "cf614fceabe08ebc5618bb79ab056ced3e68967cc32f60245bd64fabd6731833",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/1256fee50ee35548c6eab8eca854ff3349008489/LICENSE.md"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],

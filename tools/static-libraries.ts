@@ -121,6 +121,11 @@ export interface StaticLibraryFile {
   readonly sha256: string
 }
 
+export interface StaticLibraryLicense extends StaticLibraryFile {
+  /** Where the text comes from when it covers code of another project that the archive ported. */
+  readonly url?: string
+}
+
 export interface StaticLibraryPin {
   readonly name: string
   readonly version: string
@@ -131,7 +136,7 @@ export interface StaticLibraryPin {
   readonly archiveBytes: number
   readonly spdx: string
   readonly selectedFrom?: string
-  readonly licenses: readonly StaticLibraryFile[]
+  readonly licenses: readonly StaticLibraryLicense[]
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -192,6 +197,17 @@ function parseFiles(value: unknown, label: string): StaticLibraryFile[] {
   })
 }
 
+function parseLicenses(value: unknown, label: string): StaticLibraryLicense[] {
+  assert.ok(Array.isArray(value), `${label} must be an array`)
+  return value.map((entry, index) => {
+    const at = `${label}[${index}]`
+    const record = assertPlainObject(entry, at, ["path", "sha256", "url"])
+    const file = parseFile(record, at)
+    if (record.url === undefined) return file
+    return { ...file, url: assertNonEmptyString(record.url, `${at}.url`) }
+  })
+}
+
 function parseDependencies(value: unknown, label: string): StaticLibrary[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
   return value.map((entry, index) => {
@@ -217,7 +233,7 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
     ...(record.selectedFrom === undefined
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
-    licenses: parseFiles(record.licenses, `${label}.licenses`),
+    licenses: parseLicenses(record.licenses, `${label}.licenses`),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
@@ -342,7 +358,12 @@ export function staticLibraryNotices(repoRoot: string, family: CanonicalFamily):
       `SPDX: ${spdx}`,
     ]
     const texts = pin.licenses
-      .map((license) => verifiedLicenseText(repoRoot, library, license))
+      .map((license) => {
+        const text = verifiedLicenseText(repoRoot, library, license)
+        return license.url === undefined
+          ? text
+          : `Includes code covered by ${license.url}\n\n${text}`
+      })
       .concat(compiledSourceNotices(staticLibraryUpstream(repoRoot, library)))
     return `## ${pin.name} ${pin.version}\n\n${meta.join("\n")}\n\n${texts.join("\n")}\n`
   })

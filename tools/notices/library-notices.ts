@@ -8,7 +8,8 @@ import { formatNoticeSections } from "./source-notices.ts"
 /**
  * Libraries compiled into programs outside their Cargo or recipe dependency graphs. Each tracks
  * one generated file, `tools/licenses/<name>/notices.txt`, with every license file and notice
- * comment in the library's sources.
+ * comment in the library's sources. The other `.txt` files there are licenses of code the library
+ * ported without its notice: wasi-libc's futex wait for threads comes from Emscripten.
  */
 export const LINKED_LIBRARY = {
   WASI_LIBC: "wasi-libc",
