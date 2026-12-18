@@ -115,6 +115,14 @@ describe("notice comments", () => {
     expect(noticeComments("bin/configure", "#!/bin/sh\n# Builds it.\n")).toEqual([])
   })
 
+  test.each([
+    ["a shell variable", 'NOTICE="Copyright 2009 Second"\n'],
+    ["a JSON value", '{ "license": "Copyright 2009 Second" }\n'],
+    ["a docstring", '"""Copyright 2009 Second"""\n'],
+  ])("refuses a file without an extension whose notice is in %s", (_, text) => {
+    expect(() => noticeComments("bin/tool", text)).toThrow(/No comment syntax is known/)
+  })
+
   test("refuses a file whose comments it cannot read", () => {
     expect(() => noticeComments("table.xyz", "Copyright")).toThrow(/No comment syntax is known/)
   })

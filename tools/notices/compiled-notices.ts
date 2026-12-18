@@ -115,6 +115,12 @@ export function isNotice(text: string): boolean {
   return NOTICE_TEXT.test(withoutDecoration(text).replace(LICENSE_POINTER, ""))
 }
 
+function withoutComments(style: CommentStyle, text: string): string {
+  return text.replace(style, (match: string, comment?: string) =>
+    comment === undefined ? match : "",
+  )
+}
+
 /** Comments of one style in `text` that carry a copyright line or license terms. */
 export function commentNotices(style: CommentStyle, text: string): string[] {
   return Array.from(text.matchAll(style), (match) => (match[1] ?? "").trim()).filter(isNotice)
@@ -128,7 +134,7 @@ export function commentNotices(style: CommentStyle, text: string): string[] {
 export function noticeComments(path: string, text: string): string[] {
   const extensionless = extname(path) === ""
   const style = extensionless ? COMMENT_STYLE.C : commentStyle(path)
-  const readable = style && !(extensionless && isNotice(text.replace(style, "")))
+  const readable = style && !(extensionless && isNotice(withoutComments(style, text)))
   assert.ok(readable, `No comment syntax is known for ${path}`)
   return commentNotices(style, text)
 }
