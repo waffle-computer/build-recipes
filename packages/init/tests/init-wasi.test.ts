@@ -228,8 +228,8 @@ static void run_job(const char *job) {
     finish_slowly();
   }
   if (strcmp(job, "stopped") == 0) {
-    signal(SIGTERM, SIG_DFL);
-    write_marker("/tmp/job.ready", "ok\\n");
+    // Its handler can't run until SIGCONT, so SIGTERM stays pending.
+    signal(SIGTERM, on_term);
     raise(SIGSTOP);
     for (;;) pause();
   }
@@ -259,7 +259,11 @@ static void run_idle_shell(void) {
       run_job(job);
     }
     struct stat st;
-    while (stat("/tmp/job.ready", &st) != 0) usleep(5000);
+    int status = 0;
+    while (stat("/tmp/job.ready", &st) != 0 && !WIFSTOPPED(status)) {
+      status = 0;
+      if (waitpid(pid, &status, WNOHANG | WUNTRACED) <= 0) usleep(5000);
+    }
   }
   printf("SHELL_READY\\n");
   fflush(stdout);
