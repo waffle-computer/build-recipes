@@ -25,7 +25,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
     /* One per WGPUSamplerBindingType: filtering, non-filtering, comparison. */
     WGPUSampler default_samplers[4];
     /* Bind group layouts, pipeline layouts and bind groups, kept by content.
-@@ -2513,11 +2511,6 @@ struct gex_wgpu_resource {
+@@ -2519,11 +2517,6 @@ struct gex_wgpu_resource {
      * resource so successive draws against the same image reuse it. */
     WGPUBuffer packed_image_buffer;
     uint64_t packed_image_bytes;
@@ -38,9 +38,9 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
      * bound at another format in its GL format class -- see
      * gex_wgpu_image_alias. */
 @@ -2830,10 +2823,13 @@ struct gex_wgpu_context {
-     * from a pool of them, which is why its title screen had no panorama and
-     * no text while the logo and the buttons were there: the elements whose
-     * buffer happened to land past the eighth slot drew from stale memory. */
+    struct pipe_resource
+       *divisor_expanded[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
+    uint32_t divisor_saved_offset[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
 -   /* Every packed image's header, one block indexed by slot. Per context
 -    * rather than per resource: a header binding of its own cost each image a
 -    * second storage buffer, and the device grants ten per stage. */
@@ -51,10 +51,10 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
 +   /* What that buffer holds. */
 +   uint32_t packed_header_words[MESA_SHADER_STAGES]
 +                               [GEX_WGPU_PACKED_IMAGE_HEADERS_BYTES / 4];
-    struct pipe_resource **persistent;
-    unsigned persistent_count;
-    unsigned persistent_capacity;
-@@ -7625,21 +7621,27 @@ static uint64_t gex_wgpu_staged_by_size[4], gex_wgpu_staged_by_bind[4],
+    /* ARB_shader_draw_parameters, captured at the outermost draw_vbo before
+     * any rewrite can fold the base vertex into an index list. */
+    uint32_t draw_base_vertex;
+@@ -7621,21 +7617,27 @@ static uint64_t gex_wgpu_staged_by_size[4], gex_wgpu_staged_by_bind[4],
  /* Packed shader images -- see GEX_WGPU_PACKED_IMAGE_FIRST_BINDING. Declared
   * here because the compute dispatch builds its bind group well above where
   * these are defined, beside the draw path they belong to. */
@@ -90,7 +90,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
  static void gex_wgpu_packed_image_seed(struct gex_wgpu_context *ctx,
                                         const struct pipe_image_view *iv,
                                         enum pipe_format format);
-@@ -21689,7 +21691,6 @@ gex_wgpu_resource_destroy(struct pipe_screen *screen,
+@@ -21685,7 +21687,6 @@ gex_wgpu_resource_destroy(struct pipe_screen *screen,
        wgpuTextureViewRelease(gex->feedback_copy_view);
     pipe_resource_reference(&gex->feedback_copy, NULL);
     gex_wgpu_doom_buffer(gscreen, gex->packed_image_buffer);
@@ -98,7 +98,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
     gex_wgpu_doom_texture(gscreen, gex->image_alias);
     gex_wgpu_doom_buffer(gscreen, gex->image_alias_staging);
     gex_wgpu_norm16_release(gscreen, &gex->image_alias_norm16);
-@@ -28685,20 +28686,22 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
+@@ -28680,20 +28681,22 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
        packed_write_of[packed_total] = true;
        ++packed_total;
     }
@@ -126,7 +126,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
        }
        if (!buffer || !header) {
           static bool said;
-@@ -28729,7 +28732,9 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
+@@ -28724,7 +28727,9 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
           bindings[count] = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
           bindings[count].binding = entries[count].binding;
           bindings[count].buffer = half ? buffer : header;
@@ -137,7 +137,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           bindings[count].size =
              half ? size : GEX_WGPU_PACKED_IMAGE_HEADERS_BYTES;
           ++count;
-@@ -36803,15 +36808,18 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+@@ -36798,15 +36803,18 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
     /* And the packed ones, two bindings each over the buffer the shader packs
      * into. gex_wgpu_flush_packed_images below copies them back into their
      * textures once the pass has ended. */
@@ -159,7 +159,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           packed_size = GEX_WGPU_PACKED_IMAGE_HEADERS_BYTES;
        } else {
           /* The variant's resolved format, not the shader's recorded one:
-@@ -36820,8 +36828,8 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+@@ -36815,8 +36823,8 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
            * image unit carried. The two have to agree on the packing or the
            * shader writes one layout and the copy-back reads another. */
           packed = gex_wgpu_packed_image_bind(
@@ -170,7 +170,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
              &data_offset);
        }
        if (!packed || !header) {
-@@ -36850,7 +36858,9 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+@@ -36845,7 +36853,9 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
              (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
           ubo_bindings[ubo_total].binding = ubo_entries[ubo_total].binding;
           ubo_bindings[ubo_total].buffer = half ? packed : header;
@@ -181,7 +181,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           ubo_bindings[ubo_total].size =
              half ? packed_size : GEX_WGPU_PACKED_IMAGE_HEADERS_BYTES;
           ++ubo_total;
-@@ -37311,20 +37321,22 @@ gex_wgpu_bind_stage_packed_images(struct gex_wgpu_context *ctx,
+@@ -37306,20 +37316,22 @@ gex_wgpu_bind_stage_packed_images(struct gex_wgpu_context *ctx,
                                    const char *stage_name,
                                    struct gex_wgpu_bindings *group)
  {
@@ -209,7 +209,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
        }
        if (!buffer || !header) {
           fprintf(stderr, "gex-wgpu: %s declined (no buffer for packed image "
-@@ -37346,7 +37358,8 @@ gex_wgpu_bind_stage_packed_images(struct gex_wgpu_context *ctx,
+@@ -37341,7 +37353,8 @@ gex_wgpu_bind_stage_packed_images(struct gex_wgpu_context *ctx,
              ? GEX_WGPU_PACKED_IMAGE_DATA_FIRST_BINDING + slot
              : images->packed_bindings[i];
           group->buffer[at] = half ? buffer : header;
@@ -219,7 +219,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           group->size[at] = half ? size : GEX_WGPU_PACKED_IMAGE_HEADERS_BYTES;
           /* The header is a *uniform* buffer and the data a storage one, and
            * the layout has to say which: an entry with no mask is uniform. Not
-@@ -42743,90 +42756,143 @@ gex_wgpu_report_timing_emit(const struct gex_wgpu_screen *sc)
+@@ -42738,90 +42751,143 @@ gex_wgpu_report_timing_emit(const struct gex_wgpu_screen *sc)
           }
        }
  
@@ -416,7 +416,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
        /* The shader is about to write it on the device, and a read map only
         * goes to the device for a buffer it knows was written there -- the
         * bind flags say SHADER_IMAGE, not SHADER_BUFFER, so nothing else was
-@@ -42846,15 +42912,10 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
+@@ -42841,15 +42907,10 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
     }
  
     const unsigned level = iv->u.tex.level;
@@ -436,7 +436,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
     /* Every layer of the level, not just the bound ones -- the buffer belongs
      * to the *resource*, and two image units on one texture are ordinary GL.
      * Sized to the bound range, both units got one slice's worth at offset
-@@ -42885,20 +42946,6 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
+@@ -42880,20 +42941,6 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
           return NULL;
        gex->packed_image_bytes = total;
     }
@@ -457,7 +457,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
  
     /* Seeding *before* the copy out below is registered, not after. Seeding
      * submits -- the texture's own writes have to reach the queue first -- and
-@@ -42915,7 +42962,7 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
+@@ -42910,7 +42957,7 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
            ctx->packed_copies[i].first_layer == iv->u.tex.first_layer) {
           if (size_out) *size_out = slice_bytes * layers;
           if (offset_out) *offset_out = buffer_offset;
@@ -466,7 +466,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
        }
     }
     if (ctx->packed_copy_count >= ARRAY_SIZE(ctx->packed_copies)) {
-@@ -42945,10 +42992,10 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
+@@ -42940,10 +42987,10 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
     ctx->packed_copies[at].buffer = gex->packed_image_buffer;
     ctx->packed_copies[at].level = level;
     ctx->packed_copies[at].first_layer = iv->u.tex.first_layer;
@@ -480,7 +480,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
     ctx->packed_copies[at].buffer_offset = buffer_offset;
     if (size_out) *size_out = slice_bytes * layers;
     if (offset_out) *offset_out = buffer_offset;
-@@ -42977,23 +43024,22 @@ gex_wgpu_image_is_bound(const struct pipe_image_view *iv)
+@@ -42972,23 +43019,22 @@ gex_wgpu_image_is_bound(const struct pipe_image_view *iv)
   *
   * GL says an image unit bound to an incomplete texture discards its stores
   * and the draw still happens, so the binding has to exist and lead nowhere.
@@ -513,7 +513,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
  }
  
  /* Copy the texture *into* a packed image's buffer, for an image the shader
-@@ -52366,24 +52412,27 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -52383,24 +52429,27 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
           entries[at].size = buftex_size;
        }
        /* Packed images, as in the layout above. */
@@ -546,7 +546,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           }
           if (!buffer || !header) {
              static bool said;
-@@ -52403,7 +52452,9 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -52420,7 +52469,9 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
                 ? GEX_WGPU_PACKED_IMAGE_DATA_FIRST_BINDING + slot
                 : ctx->vs->packed_image_bindings[i];
              entries[at].buffer = half ? buffer : header;
@@ -557,7 +557,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
              entries[at].size =
                 half ? size : GEX_WGPU_PACKED_IMAGE_HEADERS_BYTES;
           }
-@@ -52735,13 +52786,17 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -52752,13 +52803,17 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
           entries[at].offset = buftex_offset;
           entries[at].size = buftex_size;
        }
@@ -576,7 +576,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           uint64_t size = 0, data_offset = 0;
           if (!gex_wgpu_image_is_bound(iv)) {
              /* An image unit bound to an incomplete texture discards its
-@@ -52749,14 +52804,12 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -52766,14 +52821,12 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
               * texture path serves with a stand-in view. Scratch buffers
               * nothing is copied out of are the equivalent here, and the
               * zeroed header sends every store to the same word. */
@@ -594,7 +594,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
           }
           if (!buffer || !header) {
              static bool said;
-@@ -52778,7 +52831,9 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -52795,7 +52848,9 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
                 ? GEX_WGPU_PACKED_IMAGE_DATA_FIRST_BINDING + slot
                 : ctx->fs->packed_image_bindings[i];
              entries[at].buffer = half ? buffer : header;
@@ -709,7 +709,7 @@ Purpose: Give every draw the layout of its own shader images, instead of the lay
  /* The same images drawn for long enough that a view made again for every draw
   * runs the device out of objects. */
  #define IMAGE_DRAWS 4000
-@@ -2950,6 +3045,7 @@ exercise(const char *label, int api, wink_surface *surface)
+@@ -3099,6 +3194,7 @@ exercise(const char *label, int api, wink_surface *surface)
           fragment_image_access();
           repeated_image_draws();
           norm16_view_targets();

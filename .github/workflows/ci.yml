@@ -360,7 +360,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd packages/static-libs && bun run typecheck)
-          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/build-inputs.test.ts
+          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/library-sources.test.ts packages/static-libs/tests/build-inputs.test.ts
 
       - name: Run upstream static library tests on the Waffle runtime
         env:
