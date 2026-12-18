@@ -81,6 +81,9 @@ const BASH_BUILTIN_HEADER_END = /^\$PRODUCES /m
 /** Frames a notice in ncurses' tables, where a long manual follows it in the same comment. */
 const HASH_RULE = /^#{20,}$/m
 
+/** Scripts whose notices may be framed the same way. */
+const SHELL_OR_AWK = /\.(awk|sh)(\.in)?$/
+
 /** Bash's `.def` files open with plain text, then mix directives and C. */
 function bashBuiltinNotices(text: string, headerEnd: number): string[] {
   const header = noticeParagraphs(text.slice(0, headerEnd))
@@ -94,7 +97,7 @@ function bashBuiltinNotices(text: string, headerEnd: number): string[] {
 export function generatorInputNotices(path: string, text: string): string[] {
   const headerEnd = path.endsWith(".def") ? text.search(BASH_BUILTIN_HEADER_END) : -1
   if (headerEnd >= 0) return bashBuiltinNotices(text, headerEnd)
-  if (hasCommentSyntax(path)) return noticeComments(path, text)
+  if (hasCommentSyntax(path) && !SHELL_OR_AWK.test(path)) return noticeComments(path, text)
   if (text.startsWith("/*")) return commentNotices(COMMENT_STYLE.C, text)
   assert.ok(text.startsWith("#") || path.endsWith(".jq"), `No comment syntax is known for ${path}`)
   return text.split(HASH_RULE).flatMap((part) => commentNotices(COMMENT_STYLE.HASH, part))

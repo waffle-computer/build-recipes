@@ -10,7 +10,7 @@ import {
   installLibraryNotices,
   libraryNoticesPath,
   noticeToolDigest,
-  pinnedLicenseSections,
+  type LibraryUpstream,
 } from "../../../tools/notices/installed-notices.ts"
 import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import {
@@ -47,14 +47,15 @@ import {
 const TINT_SOURCE_CACHE_PREFIX = "dawn"
 export const TINT_NOTICES_LIBRARY = "wink-tint"
 
-/** Where each upstream sits in the assembled Dawn tree. */
+/** Where the other upstreams sit in the Dawn tree. */
 const TINT_SOURCE_DIRS = {
-  dawn: "",
   abseilCpp: "third_party/abseil-cpp",
   spirvTools: "third_party/spirv-tools/src",
   spirvHeaders: "third_party/spirv-headers/src",
 } as const
 
+/** Tint's API headers and all they include. They use neither Abseil nor the rest of Dawn. */
+const TINT_HEADER_TREES = ["src/tint", "src/utils"] as const
 const TINT_HEADER_EXTENSIONS = [".h", ".inc"] as const
 const TINT_WARN_SUPPRESSIONS = "-Wno-c2y-extensions -Wno-deprecated-pragma"
 
@@ -194,8 +195,13 @@ function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: s
       target,
       sourcePins: getTintSourcePins(sourcesLock.upstreams),
       patches: patchHashes,
-      licenses: tintUpstreams().map(({ license, licenseTexts }) => ({ license, licenseTexts })),
+      licenses: tintUpstreams().map(({ license, licenseTexts, excludedLicenses }) => ({
+        license,
+        licenseTexts,
+        excludedLicenses,
+      })),
       noticeTool: noticeToolDigest(),
+      headerTrees: TINT_HEADER_TREES,
       sdkPath,
       sysrootPath,
       toolchainHash: sha256File(toolchainFile),
@@ -205,41 +211,36 @@ function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: s
   )
 }
 
-function tintUpstreams() {
+function tintUpstreams(): readonly LibraryUpstream[] {
   const { dawn, abseilCpp, spirvTools, spirvHeaders } = sourcesLock.upstreams
   return [
-    { name: "dawn", dir: TINT_SOURCE_DIRS.dawn, ...dawn },
-    { name: "abseil-cpp", dir: TINT_SOURCE_DIRS.abseilCpp, ...abseilCpp },
-    { name: "spirv-tools", dir: TINT_SOURCE_DIRS.spirvTools, ...spirvTools },
-    { name: "spirv-headers", dir: TINT_SOURCE_DIRS.spirvHeaders, ...spirvHeaders },
+    { name: "dawn", ...dawn },
+    { name: "abseil-cpp", directory: TINT_SOURCE_DIRS.abseilCpp, ...abseilCpp },
+    { name: "spirv-tools", directory: TINT_SOURCE_DIRS.spirvTools, ...spirvTools },
+    { name: "spirv-headers", directory: TINT_SOURCE_DIRS.spirvHeaders, ...spirvHeaders },
   ]
 }
 
-/** Each upstream's license and the notice comments of every file in the merged archives. */
+/** Each upstream's license and the notice comments of the archives' sources and the headers. */
 function installTintNotices(
-  ninjaPath: string,
-  cmakeBuildDir: string,
-  dawnDir: string,
+  ninja: string,
+  buildDir: string,
+  sourceDir: string,
   archives: readonly string[],
   outDir: string,
 ): void {
-  const upstreams = tintUpstreams()
-  const outputs = archives.map((archive) => relative(cmakeBuildDir, archive))
+  const outputs = archives.map((archive) => relative(buildDir, archive))
   installLibraryNotices(
     outDir,
     TINT_NOTICES_LIBRARY,
-    upstreams
-      .flatMap(({ name, dir, licenseTexts }) =>
-        pinnedLicenseSections(name, join(dawnDir, dir), licenseTexts),
-      )
-      .concat(
-        builtLibraryNotices({
-          name: "dawn",
-          license: upstreams.map(({ license }) => license).join(" AND "),
-          roots: [dawnDir, cmakeBuildDir],
-          files: ninjaBuildSources(ninjaPath, cmakeBuildDir, outputs),
-        }),
-      ),
+    builtLibraryNotices({
+      name: "dawn",
+      upstreams: tintUpstreams(),
+      sourceDir,
+      buildDir,
+      includeDir: join(outDir, "include"),
+      compiled: ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
+    }),
   )
 }
 
@@ -402,19 +403,10 @@ export function buildTint(
     execFileSync("cp", ["--reflink=auto", stagedWinkTint, join(stageDir, "libtint.a")])
 
     const stagedInclude = join(stageDir, "include")
-    const tintHeaders = copyMatchingTree(
-      patchedDawnDir,
-      "src",
-      stagedInclude,
-      TINT_HEADER_EXTENSIONS,
-    )
-    const abslHeaders = copyMatchingTree(
-      join(patchedDawnDir, "third_party/abseil-cpp"),
-      "absl",
-      stagedInclude,
-      TINT_HEADER_EXTENSIONS,
-    )
-    assert.ok(tintHeaders > 0 && abslHeaders > 0, "Failed to stage Tint/Abseil headers")
+    for (const tree of TINT_HEADER_TREES) {
+      const headers = copyMatchingTree(patchedDawnDir, tree, stagedInclude, TINT_HEADER_EXTENSIONS)
+      assert.ok(headers > 0, `Failed to stage the headers in ${tree}`)
+    }
 
     installTintNotices(ninjaPath, cmakeBuildDir, patchedDawnDir, archives, stageDir)
 

@@ -11,7 +11,6 @@ import {
   libraryNoticesPath,
   licenseFileSection,
   noticeToolDigest,
-  pinnedLicenseSections,
 } from "../../../tools/notices/installed-notices.ts"
 import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import {
@@ -58,6 +57,7 @@ const WINK_BUILD_ID_HEX_CHARS = 16
 const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
 
 export const WINK_NOTICES_LIBRARY = "wink"
+const packageLicenseFile = join(packageRoot, "LICENSE")
 
 const WINK_MESA_WHOLE_ARCHIVE = "src/gallium/targets/wink-wasm/libwink_api.a"
 const WINK_MESA_ARCHIVES = [
@@ -307,6 +307,7 @@ function computeWinkBuildKey(
       patches: patchHashes,
       license: sourcesLock.upstreams.mesaWink.license,
       licenseTexts: sourcesLock.upstreams.mesaWink.licenseTexts,
+      packageLicense: sha256File(packageLicenseFile),
       noticeTool: noticeToolDigest(),
       winkWaffleSources: WINK_WAFFLE_SOURCES.map((relPath) =>
         sha256File(join(packageRoot, relPath)),
@@ -323,25 +324,25 @@ function computeWinkBuildKey(
   )
 }
 
-/** Mesa's license texts and the notice comments of every file in its archives. */
+/** Mesa's license texts and the notice comments of its archives' sources and the headers. */
 function installWinkNotices(
-  ninjaPath: string,
-  mesonBuildDir: string,
-  mesaDir: string,
+  ninja: string,
+  buildDir: string,
+  sourceDir: string,
   outDir: string,
 ): void {
-  const { license, licenseTexts } = sourcesLock.upstreams.mesaWink
-  const archives = [WINK_MESA_WHOLE_ARCHIVE].concat(WINK_MESA_ARCHIVES)
+  const outputs = [WINK_MESA_WHOLE_ARCHIVE].concat(WINK_MESA_ARCHIVES)
   installLibraryNotices(
     outDir,
     WINK_NOTICES_LIBRARY,
-    [licenseFileSection("@waffle-os/wink", join(packageRoot, "LICENSE"))].concat(
-      pinnedLicenseSections("mesa-wink", mesaDir, licenseTexts),
+    [licenseFileSection("@waffle-os/wink", packageLicenseFile)].concat(
       builtLibraryNotices({
         name: "mesa-wink",
-        license,
-        roots: [mesaDir, mesonBuildDir],
-        files: ninjaBuildSources(ninjaPath, mesonBuildDir, archives),
+        upstreams: [{ name: "mesa-wink", ...sourcesLock.upstreams.mesaWink }],
+        sourceDir,
+        buildDir,
+        includeDir: join(outDir, "include"),
+        compiled: ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
       }),
     ),
   )

@@ -19,7 +19,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { requiredSourceInputsForFamily } from "../../../tools/staged-cache/program-key.ts"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
-import { FAMILY } from "../../../tools/release-schema.ts"
+import { CANONICAL_FAMILIES, FAMILY } from "../../../tools/release-schema.ts"
 import {
   compiledSourceNotices,
   readCompiledSources,
@@ -109,7 +109,7 @@ describe("static-libs lock", () => {
   })
 
   test("a family's notices carry the license files and compiled notices of what it links", () => {
-    for (const family of Object.values(FAMILY)) {
+    for (const family of CANONICAL_FAMILIES) {
       const shipped = staticLibraryNotices(repoRoot, family).join("\n")
       for (const library of FAMILY_STATIC_LIBRARIES[family] ?? []) {
         const compiled = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))

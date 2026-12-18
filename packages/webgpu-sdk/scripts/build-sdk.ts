@@ -10,9 +10,11 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import {
+  builtLibraryNotices,
   installLibraryNotices,
   licenseFileSection,
 } from "../../../tools/notices/installed-notices.ts"
+import lockManifest from "../sources.lock.json" with { type: "json" }
 import {
   ALL_WASI_TARGETS,
   buildWaylandSdk,
@@ -105,6 +107,29 @@ function ensureTargetConfig(target: WasiTarget) {
   return ensureWasiSysrootConfig({ target, cpp: false })
 }
 
+/** The package's, runtime's and webgpu.h's licenses, and the notice in that header. */
+function installWebGpuNotices(outDir: string): void {
+  const ownLicenses = [
+    licenseFileSection("@waffle-os/webgpu-sdk", join(packageRoot, "LICENSE")),
+    licenseFileSection("@waffle-os/runtime", join(runtimePackageRoot, "LICENSE")),
+  ]
+  installLibraryNotices(
+    outDir,
+    WEBGPU_NOTICES_LIBRARY,
+    ownLicenses.concat(
+      builtLibraryNotices({
+        name: WEBGPU_NOTICES_LIBRARY,
+        upstreams: [{ name: "webgpu.h", ...lockManifest.webgpuHeaders }],
+        sourceDir: gpuUpstreamDir,
+        buildDir: gpuGeneratedDir,
+        includeDir: stagedIncludeDir,
+        // The rest of what it compiles is the package's and the runtime's own.
+        compiled: [],
+      }),
+    ),
+  )
+}
+
 function compileAndArchiveTarget(
   target: WasiTarget,
   wayland: PreparedWaylandSdk,
@@ -154,11 +179,7 @@ function compileAndArchiveTarget(
     verifyZeroAtomicInstructions(llvmObjdump, waylandLib)
   }
 
-  installLibraryNotices(outDir, WEBGPU_NOTICES_LIBRARY, [
-    licenseFileSection("@waffle-os/webgpu-sdk", join(packageRoot, "LICENSE")),
-    licenseFileSection("@waffle-os/runtime", join(runtimePackageRoot, "LICENSE")),
-    licenseFileSection("webgpu.h", join(gpuUpstreamDir, "LICENSE")),
-  ])
+  installWebGpuNotices(outDir)
 
   const waylandLibs = wayland.targets[target]
   assert.ok(waylandLibs, `Missing Wayland SDK archives for ${target}`)

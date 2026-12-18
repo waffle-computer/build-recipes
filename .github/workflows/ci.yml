@@ -195,7 +195,7 @@ jobs:
         id: wink-key
         run: |
           set -euo pipefail
-          inputs="$(git ls-files -s packages/wink packages/webgpu-sdk/include packages/webgpu-sdk/scripts tools/notices waffle-sdk.lock.json bun.lock .github/actions/wasi-sdk | sha256sum | cut -d' ' -f1)"
+          inputs="$(git ls-files -s packages/wink packages/webgpu-sdk/include packages/webgpu-sdk/scripts tools/notices tools/json-strict.ts tools/program-spdx.ts waffle-sdk.lock.json bun.lock .github/actions/wasi-sdk | sha256sum | cut -d' ' -f1)"
           echo "key=wink-threads-${RUNNER_OS}-${inputs}" >> "$GITHUB_OUTPUT"
 
       - name: Restore exact-input Wink and Tint threads build
