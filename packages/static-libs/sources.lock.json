@@ -465,12 +465,12 @@
     },
     "openimageio": {
       "name": "OpenImageIO",
-      "version": "3.1.13.1",
+      "version": "3.1.20.0",
       "repository": "https://github.com/AcademySoftwareFoundation/OpenImageIO",
-      "tag": "v3.1.13.1",
-      "archive": "https://github.com/AcademySoftwareFoundation/OpenImageIO/archive/refs/tags/v3.1.13.1.tar.gz",
-      "archiveSha256": "0fc59b8e2708ded02d3793b8f3331f037ed49bfcde38158f05ac0e876ebb85b7",
-      "archiveBytes": 55338242,
+      "tag": "v3.1.20.0",
+      "archive": "https://github.com/AcademySoftwareFoundation/OpenImageIO/archive/refs/tags/v3.1.20.0.tar.gz",
+      "archiveSha256": "11a8fd1e1b549ed6e24d6215969a5e1f741310903bcd5e44fa0dbfcc68662b0b",
+      "archiveBytes": 56193960,
       "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND MIT AND NCSA AND Unlicense AND Zlib",
       "licenses": [
         {
@@ -501,12 +501,16 @@
           "sha256": "c1271a79124558831f0144858f682998a67a62905a57e8ded6dbf473f2c8179b"
         },
         {
+          "path": "patches/dds-failed-reads.patch",
+          "sha256": "3860b5bdb8fee3fb1213f1613f3b032bb891d0bd21123fd78141112d0e8ef358"
+        },
+        {
           "path": "patches/wasi-platform.patch",
           "sha256": "d1feda39cfb5edf863766ed13f58b6ff0445a7793cfec926480a34ea5246b72b"
         },
         {
           "path": "patches/static-config-dependencies.patch",
-          "sha256": "ee52a65d597a8b72596a0cb21ba22ed76bddb82a4b2501993825c11beb3b91fe"
+          "sha256": "c02a2924a043b982ec61ed39260288a903082d0fece0d48e7a76fe13e28e9b23"
         },
         {
           "path": "patches/hash-32bit.patch",
@@ -527,6 +531,30 @@
         {
           "path": "patches/dpx-32bit-size.patch",
           "sha256": "63ca59f01e06b1d09be632549d4ec5f9a11599c3ccb30d79ac5d2f3e9c169b7a"
+        },
+        {
+          "path": "patches/physical-memory-32bit.patch",
+          "sha256": "d8487c70b21994dc647a81b52cadd61a8bf816ca866ea5b101d0e32c7167f4d0"
+        },
+        {
+          "path": "patches/psd-section-lengths.patch",
+          "sha256": "bb8e4058042e9d8687c52ee8c9f0685bbed39a22a028844e9afbb7295f55baa5"
+        },
+        {
+          "path": "patches/psd-empty-layers.patch",
+          "sha256": "47f01633023a2cc192277323f849aa7bc5c74df7ce01fc76448705333dc18212"
+        },
+        {
+          "path": "patches/psd-missing-channel.patch",
+          "sha256": "706f38ef26a1d40b85ff741979592b5099e7dbfcb6fab6466d7924bbdbd49e06"
+        },
+        {
+          "path": "patches/psd-row-lengths.patch",
+          "sha256": "56ef8fcfe370826bf9a42f97cd4cc6c28f81beb1cd7f3c0c9e4167490711bb49"
+        },
+        {
+          "path": "patches/test-optional-benchmark.patch",
+          "sha256": "dacacbc80be6852b55b3eaf3172af3fe8f9e19557e8859e3af1d8d6f7da12c3d"
         }
       ]
     }

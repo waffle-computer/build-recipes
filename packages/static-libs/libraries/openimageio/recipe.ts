@@ -37,10 +37,35 @@ export const OIIO_IMAGE_TESTS = [
   "compute_test",
 ]
 
-/**
- * Formats with a store dependency: the plugin must be built, or configuration fails. The plugins
- * that need no library (BMP, DDS, DPX, HDR, ICO, PNM, PSD, Targa and the rest) are always built.
- */
+/** The formats Blender reads or writes through OpenImageIO, JPEG and OpenEXR. */
+export const OIIO_FORMATS = [
+  "openexr",
+  "tiff",
+  "jpeg",
+  "bmp",
+  "dds",
+  "dpx",
+  "hdr",
+  "png",
+  "psd",
+  "targa",
+]
+
+/** Plugins that need no library, for formats nothing here reads. `null` stays: tests use it. */
+const DISABLED_FORMATS = [
+  "CINEON",
+  "FITS",
+  "ICO",
+  "IFF",
+  "PNM",
+  "RLA",
+  "SGI",
+  "SOFTIMAGE",
+  "TERM",
+  "ZFILE",
+]
+
+/** Dependencies of the library and its formats. Configuration fails without one of them. */
 const REQUIRED_DEPS = [
   "ZLIB",
   "PNG",
@@ -93,12 +118,17 @@ export default {
       "-DINSTALL_FONTS=OFF",
       "-DSTOP_ON_WARNING=OFF",
       "-DUSE_EXTERNAL_PUGIXML=ON",
+      // Otherwise it installs its own copy of fmt's headers.
+      "-DOIIO_INTERNALIZE_FMT=OFF",
       // An empty list builds no missing dependency locally; REQUIRED_DEPS fails closed instead.
       "-DOpenImageIO_BUILD_MISSING_DEPS=",
       `-DOpenImageIO_REQUIRED_DEPS=${REQUIRED_DEPS.join(";")}`,
       // OIIO's SIMD paths are SSE/AVX/NEON intrinsics; WebAssembly takes the scalar code.
       "-DUSE_SIMD=0",
-    ].concat(DISABLED_INTEGRATIONS.map((name) => `-DUSE_${name}=OFF`)),
+    ].concat(
+      DISABLED_INTEGRATIONS.map((name) => `-DUSE_${name}=OFF`),
+      DISABLED_FORMATS.map((name) => `-DENABLE_${name}=OFF`),
+    ),
   libraryTargets: ["OpenImageIO_Util", "OpenImageIO"],
   outputs: [
     "lib/libOpenImageIO_Util.a",
@@ -117,4 +147,6 @@ export default {
   // The image unit tests hold more than the runtime's 256 MiB default maximum.
   testMemory: LARGE_TEST_MEMORY,
   consumer: true,
+  // The shell that filesystem_test's popen starts.
+  consumerHelpers: ["sh"],
 } satisfies StaticLibraryRecipe

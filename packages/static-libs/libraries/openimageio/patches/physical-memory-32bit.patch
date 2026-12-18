@@ -1,0 +1,13 @@
+--- a/src/libutil/sysutil.cpp
++++ b/src/libutil/sysutil.cpp
+@@ -151,7 +151,9 @@
+         char buf[1024];
+         while (fgets(buf, sizeof(buf), file)) {
+             if (!strncmp(buf, "MemTotal:", 9)) {
+-                size = 1024 * (size_t)strtol(buf + 9, NULL, 10);
++                // 4 GiB or more does not fit in a 32-bit size_t.
++                size = size_t(std::min<uint64_t>(1024 * strtoull(buf + 9, NULL, 10),
++                                                 std::numeric_limits<size_t>::max()));
+                 break;
+             }
+         }

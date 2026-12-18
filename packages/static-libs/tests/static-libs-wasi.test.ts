@@ -15,7 +15,6 @@ import {
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
 import {
-  CONSUMER_PROGRAM,
   guestTestDirectory,
   type GuestRun,
   type LibraryTest,
@@ -70,12 +69,12 @@ async function runGuest(
   directory: string,
   program: string,
   args: readonly string[],
-  stdin?: Uint8Array,
+  options: Parameters<LibraryTestContext["run"]>[2] = {},
 ): Promise<GuestRun> {
   const result = await runtime.run(`${directory}/${program}`, args, {
-    cwd: directory,
+    cwd: options.cwd ?? directory,
     env: GUEST_ENVIRONMENT,
-    stdin: stdin ?? "closed",
+    stdin: options.stdin ?? "closed",
     stdout: { limitBytes: OUTPUT_LIMIT_BYTES },
     stderr: { limitBytes: OUTPUT_LIMIT_BYTES },
   })
@@ -85,7 +84,7 @@ async function runGuest(
   return { code: result.exit.code, stdout: result.stdout.bytes, stderr }
 }
 
-/** Build the recipe's consumer project against the store and install it as a guest program. */
+/** Build the recipe's consumer project against the store and install its guest programs. */
 async function installConsumer(
   runtime: Runtime,
   library: StaticLibrary,
@@ -94,10 +93,8 @@ async function installConsumer(
 ) {
   const scratch = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), `${library}-consumer-`))
   try {
-    const program = await buildConsumer(library, closure, scratch)
-    await runtime.filesystem.writeFile(`${directory}/${CONSUMER_PROGRAM}`, readFileSync(program), {
-      mode: EXECUTABLE_MODE,
-    })
+    await buildConsumer(library, closure, scratch)
+    await installTestTree(runtime, scratch, directory, true)
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
@@ -116,7 +113,7 @@ async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarg
       await installConsumer(runtime, library, closure, directory)
     }
     const run: LibraryTestContext["run"] = (program, args, options) =>
-      runGuest(runtime, directory, program, args, options?.stdin)
+      runGuest(runtime, directory, program, args, options)
     const listTestFiles = (relativeDirectory: string) =>
       readdirSync(join(installed.testsDir, relativeDirectory), { withFileTypes: true })
         .filter((entry) => entry.isFile())
