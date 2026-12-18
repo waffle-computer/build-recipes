@@ -8,7 +8,8 @@
  *      presenting Wayland frames.
  *   4. A context that stops drawing with a batch open does not hold the memory
  *      another thread's context lets go of, and keeps what it drew.
- *   5. Clean teardown while an in-flight GPU readback/submission is active,
+ *   5. A texture too large for the GPU is one GL_OUT_OF_MEMORY in every context.
+ *   6. Clean teardown while an in-flight GPU readback/submission is active,
  *      reporting exact peak Wasm memory pages.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -50,6 +51,9 @@ enum {
     W3_IDLE_SMALL_TEX_DIM = 64u,
     W3_IDLE_TURNS = 40,
     W3_IDLE_TEXEL_BYTES = 4u,
+    W3_HUGE_TEX_DIM = 8192u,
+    W3_HUGE_TEX_LAYERS = 256u,
+    W3_HUGE_TEX_POLL_RETRIES = 10000,
     W3_SLEEP_NS = 1000000,
     W3_PRE_ARRIVAL_POLL_RETRIES = 500
 };
@@ -65,6 +69,7 @@ typedef ptrdiff_t GLsizeiptr;
 
 enum {
     GL_NO_ERROR_VAL = 0u,
+    GL_OUT_OF_MEMORY_VAL = 0x0505u,
     GL_FALSE_VAL = 0u,
     GL_TRIANGLES_VAL = 0x0004u,
     GL_UNSIGNED_BYTE_VAL = 0x1401u,
@@ -684,7 +689,56 @@ static void run_idle_context_gate(const ThreadSharedState *st) {
 }
 
 /* ------------------------------------------------------------------------- */
-/* Gate 5: Clean shutdown with an in-flight multi-slice GPU readback         */
+/* Gate 5: The GPU runs out of memory                                        */
+/* ------------------------------------------------------------------------- */
+static void assert_out_of_memory_once(const ThreadedGl *gl, const char *label) {
+    const GLenum first = gl->GetError();
+    const GLenum second = gl->GetError();
+    printf("WINK_OUT_OF_MEMORY %s first=0x%x second=0x%x\n", label, first, second);
+    fflush(stdout);
+    W3_CHECK(first == GL_OUT_OF_MEMORY_VAL, label);
+    W3_CHECK(second == GL_NO_ERROR_VAL, label);
+}
+
+/* WebGPU names no context, so each one gets the error, and gets it once. */
+static void run_out_of_memory_gate(const ThreadSharedState *st) {
+    const ThreadedGl *gl = st->gl;
+    W3_CHECK(wink_make_current(st->ctx_a, st->wayland_surf, st->wayland_surf) == WINK_OK,
+             "out of memory gate make_current(ctx_a)");
+    W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "glGetError before the GPU runs out of memory");
+    const uint32_t errors_before = wink_waffle_webgpu_error_count();
+
+    /* 64 GiB, through the device: Mesa refuses a GL texture of this size itself. */
+    WGPUDevice dev = (WGPUDevice)wink_webgpu_device();
+    WGPUTextureDescriptor desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    desc.size = (WGPUExtent3D){ W3_HUGE_TEX_DIM, W3_HUGE_TEX_DIM, W3_HUGE_TEX_LAYERS };
+    desc.format = WGPUTextureFormat_RGBA8Unorm;
+    desc.usage = WGPUTextureUsage_RenderAttachment;
+    WGPUTexture huge = wgpuDeviceCreateTexture(dev, &desc);
+    for (int i = 0; i < W3_HUGE_TEX_POLL_RETRIES && wink_waffle_webgpu_error_count() == errors_before; ++i) {
+        /* Waits for the GPU without presenting: the window keeps its last frame. */
+        clear_window(gl);
+        assert_center_pixel(gl, 0u, 0u, 0u, "clear while the GPU runs out of memory");
+    }
+    W3_CHECK(wink_waffle_webgpu_error_count() == errors_before + 1u, "the huge texture is one WebGPU error");
+    if (huge != NULL) wgpuTextureRelease(huge);
+
+    assert_out_of_memory_once(gl, "current context");
+    W3_CHECK(wink_make_current(st->ctx_b, st->offscreen_surf, st->offscreen_surf) == WINK_OK,
+             "out of memory gate make_current(ctx_b)");
+    assert_out_of_memory_once(gl, "shared context");
+
+    /* Both go on drawing. */
+    draw_textured_quad(gl, st->shared_prog, st->shared_vbo, st->shared_tex, 1.0f, 1.0f, 1.0f);
+    assert_center_pixel(gl, W3_TEX_R, W3_TEX_G, W3_TEX_B, "draw after the GPU ran out of memory");
+    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "out of memory gate release ctx_b");
+    wink_waffle_reset_error_count();
+    printf("WINK_OUT_OF_MEMORY_OK\n");
+    fflush(stdout);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Gate 6: Clean shutdown with an in-flight multi-slice GPU readback         */
 /* ------------------------------------------------------------------------- */
 static void launch_inflight_readback_before_shutdown(WGPUBuffer *out_buf, PreArrivalMapOut *out_map) {
     WGPUDevice dev = (WGPUDevice)wink_webgpu_device();
@@ -801,6 +855,7 @@ int main(void) {
     wait_compositor_ping(&win);
 
     run_idle_context_gate(&shared);
+    run_out_of_memory_gate(&shared);
 
     /* Gate 3: Both sibling pthreads have exited cleanly; main thread acquires ctx_a,
        renders Frame 3 with blue tint [0, 0, 240, 255], verifies glReadPixels, and presents. */
@@ -817,7 +872,7 @@ int main(void) {
         W3_CHECK(wink_wl_window_wait_event(&win), "wait compositor close");
     }
 
-    /* Gate 5: Leave a 1 MiB multi-slice GPU readback + GL flush in flight across teardown! */
+    /* Gate 6: Leave a 1 MiB multi-slice GPU readback + GL flush in flight across teardown! */
     gl.DeleteProgram(shared.shared_prog);
     gl.DeleteBuffers(1, &shared.shared_vbo);
     gl.DeleteTextures(1, &shared.shared_tex);

@@ -1,0 +1,128 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Return GL_OUT_OF_MEMORY from glGetError when the GPU ran out of memory.
+
+--- a/src/mesa/main/context.c
++++ b/src/mesa/main/context.c
+@@ -700,6 +700,7 @@ init_attrib_groups(struct gl_context *ctx)
+    ctx->NewState = _NEW_ALL;
+    ST_SET_ALL_STATES(ctx->NewDriverState);
+    ctx->ErrorValue = GL_NO_ERROR;
++   ctx->OutOfMemorySeen = _mesa_out_of_memory_count();
+    ctx->ShareGroupReset = false;
+    ctx->IntelBlackholeRender = debug_get_bool_option("INTEL_BLACKHOLE_DEFAULT", false);
+ 
+--- a/src/mesa/main/errors.c
++++ b/src/mesa/main/errors.c
+@@ -37,6 +37,7 @@
+ #include "debug_output.h"
+ #include "util/detect_os.h"
+ #include "util/log.h"
++#include "util/u_atomic.h"
+ #include "api_exec_decl.h"
+ 
+ /**
+@@ -294,6 +295,37 @@ _mesa_error( struct gl_context *ctx, GLenum error, const char *fmtString, ... )
+       ctx->ErrorValue = error;
+ }
+ 
++/* Times the GPU ran out of memory. WebGPU reports it some time after the call
++ * that asked for too much and without naming a context, so every live context
++ * gets a GL_OUT_OF_MEMORY of its own from its next glGetError. */
++static unsigned out_of_memory_count;
++
++/* Any thread. */
++void
++_mesa_note_out_of_memory(void)
++{
++   p_atomic_inc(&out_of_memory_count);
++}
++
++unsigned
++_mesa_out_of_memory_count(void)
++{
++   return p_atomic_read(&out_of_memory_count);
++}
++
++/* Raises GL_OUT_OF_MEMORY if the GPU ran out since this context last raised
++ * it. An error already in the slot is read first: this one stays. */
++void
++_mesa_take_out_of_memory(struct gl_context *ctx)
++{
++   const unsigned count = _mesa_out_of_memory_count();
++   if (ctx->ErrorValue != GL_NO_ERROR ||
++       count == p_atomic_read(&ctx->OutOfMemorySeen))
++      return;
++   p_atomic_set(&ctx->OutOfMemorySeen, count);
++   _mesa_error(ctx, GL_OUT_OF_MEMORY, "the GPU, in an earlier call");
++}
++
+ void
+ _mesa_error_no_memory(const char *caller)
+ {
+--- a/src/mesa/main/errors.h
++++ b/src/mesa/main/errors.h
+@@ -60,6 +60,15 @@ _mesa_error( struct gl_context *ctx, GLenum error, const char *fmtString, ... )
+ extern void
+ _mesa_error_no_memory(const char *caller);
+ 
++extern void
++_mesa_note_out_of_memory(void);
++
++extern unsigned
++_mesa_out_of_memory_count(void);
++
++extern void
++_mesa_take_out_of_memory(struct gl_context *ctx);
++
+ extern void
+ _mesa_debug( const struct gl_context *ctx, const char *fmtString, ... ) PRINTFLIKE(2, 3);
+ 
+--- a/src/mesa/main/getstring.c
++++ b/src/mesa/main/getstring.c
+@@ -383,8 +383,9 @@ GLenum GLAPIENTRY
+ _mesa_GetError( void )
+ {
+    GET_CURRENT_CONTEXT(ctx);
+-   GLenum e = ctx->ErrorValue;
+    ASSERT_OUTSIDE_BEGIN_END_WITH_RETVAL(ctx, 0);
++   _mesa_take_out_of_memory(ctx);
++   GLenum e = ctx->ErrorValue;
+ 
+    /* From Issue (3) of the KHR_no_error spec:
+     *
+--- a/src/mesa/main/glthread.c
++++ b/src/mesa/main/glthread.c
+@@ -969,8 +969,9 @@ _mesa_glthread_remote_ClientWaitSync(struct gl_context *ctx, GLsync sync,
+  * as bufferobj.c's validate_buffer_storage would (a name CreateBuffers just
+  * made, the core flags in a valid combination, at most 64 MiB). The error
+  * slot is one value that only GetError clears (_mesa_GetError), so that answer
+- * is the driver thread's own. Anything else, and every GetError inside
+- * Begin/End, asks the driver thread. What this does not foresee is an
++ * is the driver thread's own. Anything else, every GetError inside Begin/End,
++ * and the first one after the GPU ran out of memory asks the driver thread.
++ * What this does not foresee is an
+  * allocation failing there (GL_OUT_OF_MEMORY): gex_wgpu_resource_create
+  * refuses no buffer of 1 GiB or less, but its calloc and WebGPU's buffer can
+  * fail. */
+@@ -1030,7 +1031,8 @@ _mesa_glthread_remote_GetError(struct gl_context *ctx, GLenum *ret)
+    struct glthread_state *glthread = &ctx->GLThread;
+    if (!glthread_local_geterror() || glthread->inside_begin_end)
+       return false;
+-   if (glthread->cmd_seq - glthread->error_seq == glthread->error_safe) {
++   if (glthread->cmd_seq - glthread->error_seq == glthread->error_safe &&
++       p_atomic_read(&ctx->OutOfMemorySeen) == _mesa_out_of_memory_count()) {
+       *ret = GL_NO_ERROR;
+       _mesa_glthread_remote_answers[0]++;
+       return true;
+--- a/src/mesa/main/mtypes.h
++++ b/src/mesa/main/mtypes.h
+@@ -3564,6 +3564,8 @@ struct gl_context
+    struct gl_renderbuffer *CurrentRenderbuffer;
+ 
+    GLenum16 ErrorValue;      /**< Last error code */
++   /** _mesa_out_of_memory_count() when last raised: _mesa_take_out_of_memory */
++   unsigned OutOfMemorySeen;
+ 
+    /**
+     * Recognize and silence repeated error debug messages in buggy apps.
