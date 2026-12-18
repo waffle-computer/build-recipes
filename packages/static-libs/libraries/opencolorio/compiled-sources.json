@@ -9,6 +9,7 @@
     "include/OpenColorIO/OpenColorIO.h",
     "include/OpenColorIO/OpenColorTransforms.h",
     "include/OpenColorIO/OpenColorTypes.h",
+    "share/ocio/setup_ocio.sh.in",
     "src/OpenColorIO/Baker.cpp",
     "src/OpenColorIO/BakingUtils.cpp",
     "src/OpenColorIO/BakingUtils.h",

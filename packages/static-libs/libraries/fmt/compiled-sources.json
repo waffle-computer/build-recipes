@@ -16,7 +16,8 @@
     "include/fmt/std.h",
     "include/fmt/xchar.h",
     "src/format.cc",
-    "src/os.cc"
+    "src/os.cc",
+    "test/detect-stdfs.cc"
   ],
   "licenses": {
     "included": [],

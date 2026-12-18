@@ -20,6 +20,8 @@
     "jcmarker.c",
     "jcmaster.c",
     "jcomapi.c",
+    "jconfig.h.in",
+    "jconfigint.h.in",
     "jcparam.c",
     "jcphuff.c",
     "jcprepct.c",

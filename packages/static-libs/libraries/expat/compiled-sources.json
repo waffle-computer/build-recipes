@@ -1,6 +1,7 @@
 {
   "pin": "7e23daf05f0ab028570d709ce48d724802baa6e4fbfa4db9b7cee3b72ee2062b",
   "files": [
+    "expat/expat_config.h.cmake",
     "expat/lib/ascii.h",
     "expat/lib/asciitab.h",
     "expat/lib/expat.h",
@@ -18,7 +19,8 @@
     "expat/lib/xmltok.h",
     "expat/lib/xmltok_impl.c",
     "expat/lib/xmltok_impl.h",
-    "expat/lib/xmltok_ns.c"
+    "expat/lib/xmltok_ns.c",
+    "expat/run.sh.in"
   ],
   "licenses": {
     "included": [],
