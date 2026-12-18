@@ -12,7 +12,10 @@ import { availableParallelism, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import {
+  readCompiledSources,
+  verifyCompiledNotices,
+} from "../../../tools/notices/compiled-sources.ts"
 import {
   staticLibraryCacheKeys,
   staticLibraryHost,
@@ -49,6 +52,7 @@ import {
   type StaticLibraryRecipe,
   type WasiEmulation,
 } from "./recipe.ts"
+import { verifyCredits } from "./credits.ts"
 import {
   assertLibrarySourcesRecorded,
   librarySources,
@@ -285,13 +289,18 @@ function libraryPathMaps(
   ]
 }
 
+/** Check the tracked notices and credits against the source a build is about to compile. */
+function verifySource({ library, lock }: BuildRequest, root: string): void {
+  const upstream = staticLibraryUpstream(repoRoot, library)
+  const { archiveSha256: pin, credits } = lock[library]
+  verifyCompiledNotices(upstream, { pin, root })
+  if (credits) verifyCredits(library, credits, { root, files: readCompiledSources(upstream).files })
+}
+
 async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
-  if (!request.recordSources) {
-    const pin = request.lock[request.library].archiveSha256
-    verifyCompiledNotices(staticLibraryUpstream(repoRoot, request.library), { pin, root: source })
-  }
+  if (!request.recordSources) verifySource(request, source)
   const { toolchain, link } = testToolchain(request.target, request.env, request.host, recipe)
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`

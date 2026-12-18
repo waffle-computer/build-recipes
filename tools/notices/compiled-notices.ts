@@ -77,11 +77,15 @@ export function hasCommentSyntax(path: string): boolean {
   return commentSyntax(path) !== undefined
 }
 
-/** Comments in a source file that carry a copyright line or license terms. */
-export function noticeComments(path: string, text: string): string[] {
+export function sourceComments(path: string, text: string): string[] {
   const syntax = commentSyntax(path)
   assert.ok(syntax, `No comment syntax is known for ${path}`)
-  return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter((comment) =>
+  return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim())
+}
+
+/** Comments in a source file that carry a copyright line or license terms. */
+export function noticeComments(path: string, text: string): string[] {
+  return sourceComments(path, text).filter((comment) =>
     NOTICE_TEXT.test(withoutDecoration(comment).replace(LICENSE_POINTER, "")),
   )
 }

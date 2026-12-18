@@ -6,6 +6,7 @@
  *   consumer add <db> <n>       adds n to it in n transactions
  *   consumer threads <db> <n>   the same from four threads sharing one connection
  *   consumer crash <db>         exits inside a transaction whose pages reached the file
+ *   consumer wal <db>           asks for write-ahead logging, then exits without closing
  *   consumer count <db>         checks integrity and prints the counter
  *   consumer features           exercises the optional SQL features
  */
@@ -95,6 +96,16 @@ static void crash(const char* path) {
   _exit(CRASH_STATUS);
 }
 
+/* Exclusive locking is the one way to write-ahead logging without shared memory. */
+static void request_wal(const char* path) {
+  sqlite3* db = open_database(path);
+  execute(db, "PRAGMA locking_mode = EXCLUSIVE");
+  print_text(db, "PRAGMA journal_mode = WAL");
+  execute(db, INCREMENT);
+  fflush(stdout);
+  _exit(CRASH_STATUS);
+}
+
 static void print_count(const char* path) {
   sqlite3* db = open_database(path);
   print_text(db, "PRAGMA integrity_check");
@@ -138,5 +149,6 @@ int main(int argc, char** argv) {
   if (!strcmp(command, "threads")) return add_from_threads(path, count), 0;
   if (!strcmp(command, "count")) return print_count(path), 0;
   if (!strcmp(command, "crash")) crash(path);
+  if (!strcmp(command, "wal")) request_wal(path);
   return USAGE_STATUS;
 }

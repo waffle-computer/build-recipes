@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { writeCompiledSources } from "../../../tools/notices/compiled-sources.ts"
+import { sourceCredits, verifyCredits } from "../scripts/credits.ts"
 import { assertLibrarySourcesRecorded, librarySources } from "../scripts/library-sources.ts"
 
 const NOTICE = "/* Copyright 2001 First */\n"
@@ -68,5 +69,38 @@ describe("static library sources", () => {
     expect(() =>
       assertLibrarySourcesRecorded(upstream, { files: [], generated: [unknown] }),
     ).toThrow(/a notice its sources lack/)
+  })
+})
+
+describe("static library credits", () => {
+  const CREDIT = "adapted from the work of First at https://example.com/first"
+
+  test("a credit spans comment lines and ends with its sentence", () => {
+    write(
+      "source/one.c",
+      `/*
+** The (current) algorithm is adapted from the work of First at
+** https://example.com/first
+*/
+/* These are lifted from another project (http://example.com). They are small. */
+const char *text = "ported from a string";
+/* The value is taken from register 2. */
+`,
+    )
+    expect(sourceCredits(join(root, "source"), ["one.c"])).toEqual([
+      CREDIT,
+      "lifted from another project (http://example.com)",
+    ])
+  })
+
+  test("a build fails when the source gains or loses a credit", () => {
+    write("source/one.c", `/* ${CREDIT}. */\n`)
+    write("source/two.c", "// Ported from Second.\n")
+    const source = (files: readonly string[]) => ({ root: join(root, "source"), files })
+    const listed = { [CREDIT]: "Covered by first/LICENSE." }
+    verifyCredits("example", listed, source(["one.c"]))
+    const complaint = /example credits other code than its lock lists/
+    expect(() => verifyCredits("example", listed, source(["one.c", "two.c"]))).toThrow(complaint)
+    expect(() => verifyCredits("example", listed, source([]))).toThrow(complaint)
   })
 })

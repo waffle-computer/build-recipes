@@ -6,6 +6,10 @@ import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
  * process leaves behind, and drops its mutexes. Waffle has `fcntl` record locks, so the recipe
  * selects the ordinary Unix VFS, and keeps the mutexes for threaded programs.
  *
+ * Write-ahead logging needs shared memory, which SQLite leaves out on WASI. One connection could
+ * still turn it on with exclusive locking, and if that process dies, no ordinary connection can
+ * open the database. The recipe leaves write-ahead logging out altogether.
+ *
  * The features match CPython's macOS installer, plus the SQL math functions that SQLite's own
  * configure script enables by default.
  */
@@ -19,6 +23,7 @@ export default {
       "SQLITE_ENABLE_FTS5",
       "SQLITE_ENABLE_MATH_FUNCTIONS",
       "SQLITE_ENABLE_RTREE",
+      "SQLITE_OMIT_WAL",
     ].join(";")}`,
   ],
   libraryTargets: ["sqlite3"],

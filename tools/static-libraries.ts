@@ -123,6 +123,11 @@ export interface StaticLibraryFile {
   readonly sha256: string
 }
 
+export interface StaticLibraryLicense extends StaticLibraryFile {
+  /** Where the text comes from when it covers code of another project that the archive ported. */
+  readonly url?: string
+}
+
 export interface StaticLibraryPin {
   readonly name: string
   readonly version: string
@@ -133,7 +138,12 @@ export interface StaticLibraryPin {
   readonly archiveBytes: number
   readonly spdx: string
   readonly selectedFrom?: string
-  readonly licenses: readonly StaticLibraryFile[]
+  readonly licenses: readonly StaticLibraryLicense[]
+  /**
+   * Every comment in the compiled files that says code was adapted from somewhere else, with what
+   * that means for the licenses. A library without this field is not checked.
+   */
+  readonly credits?: Readonly<Record<string, string>>
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -156,6 +166,7 @@ const PIN_KEYS = [
   "spdx",
   "selectedFrom",
   "licenses",
+  "credits",
   "targets",
   "dependencies",
   "patches",
@@ -194,6 +205,24 @@ function parseFiles(value: unknown, label: string): StaticLibraryFile[] {
   })
 }
 
+function parseLicenses(value: unknown, label: string): StaticLibraryLicense[] {
+  assert.ok(Array.isArray(value), `${label} must be an array`)
+  return value.map((entry, index) => {
+    const at = `${label}[${index}]`
+    const record = assertPlainObject(entry, at, ["path", "sha256", "url"])
+    const file = parseFile(record, at)
+    if (record.url === undefined) return file
+    return { ...file, url: assertNonEmptyString(record.url, `${at}.url`) }
+  })
+}
+
+function parseCredits(value: unknown, label: string): Record<string, string> {
+  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), label)
+  return Object.fromEntries(
+    Object.entries(value).map(([credit, reason]) => [credit, assertNonEmptyString(reason, label)]),
+  )
+}
+
 function parseDependencies(value: unknown, label: string): StaticLibrary[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
   return value.map((entry, index) => {
@@ -219,7 +248,10 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
     ...(record.selectedFrom === undefined
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
-    licenses: parseFiles(record.licenses, `${label}.licenses`),
+    licenses: parseLicenses(record.licenses, `${label}.licenses`),
+    ...(record.credits === undefined
+      ? {}
+      : { credits: parseCredits(record.credits, `${label}.credits`) }),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
