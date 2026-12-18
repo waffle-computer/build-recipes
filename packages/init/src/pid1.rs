@@ -1,6 +1,7 @@
 //! PID 1 supervisor: `/etc/init.toml`, signal self-pipe, `/run/init.sock`,
 //! optional `/run/waffle-host.sock` lifecycle channel, continuation-fork TTY supervision,
-//! orphan reaping, and ordered shutdown (`SIGTERM` -> `SIGKILL` -> `sync` -> `reboot`).
+//! orphan reaping, and ordered shutdown (`SIGTERM` -> `SIGHUP` to idle shells ->
+//! `SIGKILL` -> `sync` -> `reboot`).
 
 use std::ffi::{CString, c_char, c_void};
 use std::fs;
@@ -13,6 +14,7 @@ use crate::dispatch::{
     DEFAULT_HOST_SOCK_PATH, DEFAULT_INIT_SOCK_PATH, ENV_HOST_SOCK, ENV_INIT_SOCK, EXIT_ERR,
     EXIT_EXEC_FAILED, EXIT_OK, PowerMode,
 };
+use crate::processes::{running_processes, runs_interactive_shell};
 use crate::protocol::{
     HostLifecycleCommand, InitRequest, MAX_IPC_FRAME_BYTES, TtyFailure, encode_error_reply,
     encode_lifecycle_register, encode_ok_reply, encode_status_reply, encode_tty_exited,
@@ -22,8 +24,8 @@ use crate::protocol::{
 use crate::sys::{
     self, EAGAIN, ECHILD, EINTR, ENOENT, ENXIO, ESRCH, FD_STDERR, FD_STDIN, FD_STDOUT,
     MSG_NOSIGNAL, O_RDWR, PID_INIT, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, PollFd,
-    SA_RESTART, SIG_DFL, SIG_IGN, SIG_SETMASK, SIGCHLD, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGTERM,
-    SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SOCK_CLOEXEC, SOCK_NONBLOCK, SigSet, TIOCSCTTY, WNOHANG,
+    SA_RESTART, SIG_DFL, SIG_IGN, SIG_SETMASK, SIGCHLD, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGPIPE,
+    SIGTERM, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SOCK_CLOEXEC, SOCK_NONBLOCK, SigSet, TIOCSCTTY, WNOHANG,
 };
 
 const DEV_CONSOLE: &str = "/dev/console";
@@ -974,10 +976,13 @@ impl Supervisor {
     fn execute_shutdown(&mut self, mode: PowerMode, timeout_ms: u64) {
         sys::write_best_effort(FD_STDOUT, b"init: stopping processes...\n");
         let _ = unsafe { sys::kill(-1, SIGTERM) };
-        self.wait_for_processes_to_exit(Duration::from_millis(timeout_ms));
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        self.wait_until(deadline, || all_processes_exited() || self.hang_up_last_shells());
+        self.wait_until(deadline, all_processes_exited);
         if any_other_process_alive() {
             let _ = unsafe { sys::kill(-1, SIGKILL) };
-            self.wait_for_processes_to_exit(Duration::from_millis(SIGKILL_DRAIN_MS));
+            let deadline = Instant::now() + Duration::from_millis(SIGKILL_DRAIN_MS);
+            self.wait_until(deadline, all_processes_exited);
         }
         self.cleanup_before_reboot();
         unsafe {
@@ -987,10 +992,32 @@ impl Supervisor {
         }
     }
 
-    fn wait_for_processes_to_exit(&mut self, budget: Duration) {
-        let deadline = Instant::now() + budget;
+    /// An interactive shell ignores `SIGTERM`. Once the shells `init` started are all that is left,
+    /// hang up their terminals, so that they save their history and leave. True when it did.
+    fn hang_up_last_shells(&self) -> bool {
+        let Some(running) = running_processes(PID_INIT) else {
+            return false;
+        };
+        let only_shells = running
+            .iter()
+            .all(|&pid| self.ttys.iter().any(|tty| tty.pid == pid) && runs_interactive_shell(pid));
+        if running.is_empty() || !only_shells {
+            return false;
+        }
+        for pid in running {
+            unsafe {
+                sys::kill(pid, SIGHUP);
+                sys::kill(pid, SIGCONT);
+            }
+        }
+        true
+    }
+
+    /// Wait until `done` or the deadline. `done` runs at least once, and again whenever a child
+    /// exits or a poll slice ends.
+    fn wait_until(&self, deadline: Instant, done: impl Fn() -> bool) {
         loop {
-            if reap_all_nonblocking() && !any_other_process_alive() {
+            if done() {
                 return;
             }
             let now = Instant::now();
@@ -1155,6 +1182,10 @@ fn fail_child(status_wr: i32, stage: u32, errno: i32) -> ! {
         sys::close(status_wr);
         sys::_exit(EXIT_EXEC_FAILED);
     }
+}
+
+fn all_processes_exited() -> bool {
+    reap_all_nonblocking() && !any_other_process_alive()
 }
 
 fn any_other_process_alive() -> bool {

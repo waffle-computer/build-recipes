@@ -199,7 +199,85 @@ static void run_full_probe(void) {
   for (;;) pause();
 }
 
+static void write_marker(const char *path, const char *text) {
+  int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) return;
+  (void)write(fd, text, strlen(text));
+  close(fd);
+}
+
+static void wait_for_term(void) {
+  signal(SIGTERM, on_term);
+  write_marker("/tmp/job.ready", "ok\\n");
+  while (!saw_term) usleep(5000);
+}
+
+// Handles SIGTERM, then needs a moment, and reports whether its shell was hung up meanwhile.
+static void finish_slowly(void) {
+  struct stat st;
+  wait_for_term();
+  for (int i = 0; i < 80; i++) usleep(10000);
+  write_marker("/tmp/job.done", stat("/tmp/shell.hup", &st) == 0 ? "shell first\\n" : "job first\\n");
+  _exit(0);
+}
+
+static void run_job(const char *job) {
+  if (strcmp(job, "slow") == 0) finish_slowly();
+  if (strcmp(job, "ignores-hup") == 0) {
+    signal(SIGHUP, SIG_IGN);
+    finish_slowly();
+  }
+  if (strcmp(job, "stopped") == 0) {
+    signal(SIGTERM, SIG_DFL);
+    write_marker("/tmp/job.ready", "ok\\n");
+    raise(SIGSTOP);
+    for (;;) pause();
+  }
+  // Ignores everything it can.
+  signal(SIGHUP, SIG_IGN);
+  signal(SIGTERM, SIG_IGN);
+  write_marker("/tmp/job.ready", "ok\\n");
+  for (;;) usleep(20000);
+}
+
+static void on_hup(int sig) {
+  (void)sig;
+  write_marker("/tmp/shell.hup", "hup\\n");
+  _exit(0);
+}
+
+// What an interactive shell does with signals: ignores SIGTERM, leaves on SIGHUP.
+static void run_idle_shell(void) {
+  const char *job = getenv("SHELL_JOB");
+  signal(SIGTERM, SIG_IGN);
+  signal(SIGHUP, on_hup);
+  if (job) {
+    pid_t pid = fork();
+    if (pid == 0) {
+      signal(SIGHUP, SIG_DFL);
+      setpgid(0, 0);
+      run_job(job);
+    }
+    struct stat st;
+    while (stat("/tmp/job.ready", &st) != 0) usleep(5000);
+  }
+  printf("SHELL_READY\\n");
+  fflush(stdout);
+  for (;;) {
+    while (waitpid(-1, NULL, WNOHANG) > 0) {}
+    usleep(5000);
+  }
+}
+
 int main(int argc, char **argv) {
+  if (strcmp(argv[0], "/usr/bin/bash") == 0 && (argc < 2 || argv[1][0] == '-')) {
+    run_idle_shell();
+    return 0;
+  }
+  if (argc >= 2 && strcmp(argv[1], "slow") == 0) {
+    finish_slowly();
+    return 0;
+  }
   if (argc >= 2 && strcmp(argv[1], "full") == 0) {
     run_full_probe();
     return 0;
@@ -687,6 +765,138 @@ async function runTwoFrameEofCase(
     await runtime.dispose()
   }
 }
+
+/** Far longer than any of these programs needs, so a shutdown that waits it out is unmistakable. */
+const LONG_TIMEOUT_MS = 30_000
+const WELL_BEFORE_TIMEOUT_MS = 15_000
+const SHORT_TIMEOUT_MS = 1_000
+
+/** Boot `command` on the console, power off once it is ready, and report what it left behind. */
+async function shutDown(options: {
+  readonly command: readonly string[]
+  readonly job?: string
+  readonly ready: string
+  readonly timeoutMs: number
+  readonly secondTerminal?: boolean
+}) {
+  const probe = await compileProbeGuest()
+  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  try {
+    await installPrograms(runtime, [
+      loadInitPackage(),
+      defineProgramPackage({
+        name: "probe",
+        programs: [
+          {
+            path: "/usr/bin/probe",
+            aliases: ["/usr/bin/bash"],
+            prepared: probe.receipt,
+            source: async () => probe.bytes,
+          },
+        ],
+      }),
+    ])
+    await runtime.filesystem.mkdirp("/etc")
+    await runtime.filesystem.mkdirp("/tmp")
+    const env = options.job ? `[env]\nSHELL_JOB = "${options.job}"\n` : ""
+    await runtime.filesystem.writeFile(
+      "/etc/init.toml",
+      `version = 1\n[console]\ncommand = ${JSON.stringify(options.command)}\ncwd = "/"\nrespawn = false\n${env}`,
+    )
+    const host = await startMockLifecycleHost(runtime, 1)
+    try {
+      const booted = await runtime.boot("/sbin/init")
+      const consoleOut = startConsoleCollector(booted.console.output)
+      const extra = options.secondTerminal ? booted.openTerminal({ cols: 80, rows: 24 }) : undefined
+      if (extra) {
+        const { slavePath, generation } = await extra.ready
+        await host.sendCommand({ event: "open-tty", tty: slavePath, generation })
+        await startConsoleCollector(extra.output).waitFor(options.ready)
+      }
+      const exists = async (path: string) => (await runtime.filesystem.lookup(path)) !== undefined
+      if (options.ready.startsWith("/")) {
+        const deadline = Date.now() + 15_000
+        while (!(await exists(options.ready))) {
+          if (Date.now() > deadline) throw new Error(`${options.ready} never appeared`)
+          await Bun.sleep(20)
+        }
+      } else {
+        await consoleOut.waitFor(options.ready)
+      }
+      const started = performance.now()
+      await host.sendCommand({
+        event: "shutdown",
+        mode: "poweroff",
+        timeout_ms: options.timeoutMs,
+      })
+      const outcome = await booted.result
+      const elapsedMs = performance.now() - started
+      await consoleOut.done
+      await extra?.closeAndDrain()
+      expect(outcome).toEqual({
+        kind: BootOutcomeKind.POWER_ACTION,
+        action: PowerAction.PowerOff,
+      })
+      const read = (path: string) => runtime.filesystem.readText(path).catch(() => undefined)
+      return {
+        elapsedMs,
+        shellHungUp: await exists("/tmp/shell.hup"),
+        job: await read("/tmp/job.done"),
+      }
+    } finally {
+      await host.close()
+    }
+  } finally {
+    await runtime.dispose()
+  }
+}
+
+describe("init shutdown of interactive shells", () => {
+  const shell = { command: ["/usr/bin/bash", "--login"], ready: "SHELL_READY" }
+
+  test("hangs up idle shells at once, on every terminal", async () => {
+    const one = await shutDown({ ...shell, timeoutMs: LONG_TIMEOUT_MS })
+    expect(one.shellHungUp).toBe(true)
+    expect(one.elapsedMs).toBeLessThan(WELL_BEFORE_TIMEOUT_MS)
+    const two = await shutDown({ ...shell, timeoutMs: LONG_TIMEOUT_MS, secondTerminal: true })
+    expect(two.shellHungUp).toBe(true)
+    expect(two.elapsedMs).toBeLessThan(WELL_BEFORE_TIMEOUT_MS)
+  })
+
+  test.each(["slow", "ignores-hup"])(
+    "lets a shell's %s job finish its SIGTERM work before the hangup",
+    async (job) => {
+      const result = await shutDown({ ...shell, job, timeoutMs: LONG_TIMEOUT_MS })
+      expect(result.job).toBe("job first\n")
+      expect(result.shellHungUp).toBe(true)
+      expect(result.elapsedMs).toBeLessThan(WELL_BEFORE_TIMEOUT_MS)
+    },
+  )
+
+  test.each(["stubborn", "stopped"])(
+    "gives a shell's %s job the whole timeout, then kills it",
+    async (job) => {
+      const result = await shutDown({ ...shell, job, timeoutMs: SHORT_TIMEOUT_MS })
+      expect(result.shellHungUp).toBe(false)
+      expect(result.elapsedMs).toBeGreaterThanOrEqual(SHORT_TIMEOUT_MS)
+      expect(result.elapsedMs).toBeLessThan(WELL_BEFORE_TIMEOUT_MS)
+    },
+  )
+
+  test("never hangs up a console program that is not an interactive shell", async () => {
+    for (const command of [
+      ["/usr/bin/probe", "slow"],
+      ["/usr/bin/bash", "slow"],
+    ]) {
+      const result = await shutDown({
+        command,
+        ready: "/tmp/job.ready",
+        timeoutMs: LONG_TIMEOUT_MS,
+      })
+      expect(result.job).toBe("job first\n")
+    }
+  })
+})
 
 describe("init WASI PID 1 integration", () => {
   test("refuses non-PID-1 invocation, validates /etc/init.toml, and runs sync(2)", async () => {

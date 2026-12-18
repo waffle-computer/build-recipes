@@ -1,5 +1,6 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
+import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
 import type { Runtime } from "@waffle-os/runtime"
@@ -1182,6 +1183,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
   BASE_FAMILY_ACCEPTANCE_CASES.concat(
     gitThreadCases,
     initHostctlAcceptanceCases,
+    initShutdownAcceptanceCases,
     shellAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )
