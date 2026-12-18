@@ -7,7 +7,7 @@ enum { C_THREADS = 2 };
 
 static const char SCRIPT[] =
     "import collections, dis, json, re, sys, sysconfig, threading\n"
-    "import decimal, hashlib, xml.parsers.expat\n"
+    "import decimal, gzip, hashlib, xml.parsers.expat, zlib\n"
     "barrier = threading.Barrier(2)\n"
     "ident = {}\n"
     "def work(index):\n"
@@ -28,6 +28,8 @@ static const char SCRIPT[] =
     "    'driver': [eval(code, {}, {'x': 'x', 'y': y}) for y in (True, False)],\n"
     "    'decimal': str(decimal.Decimal(1) / decimal.Decimal(8)),\n"
     "    'sha256': hashlib.sha256(b'waffle').hexdigest()[:16],\n"
+    "    'gzip': gzip.decompress(gzip.compress(b'waffle' * 99)) == b'waffle' * 99,\n"
+    "    'zlib': zlib.ZLIB_RUNTIME_VERSION,\n"
     "    'counter': collections.Counter('abca').most_common(1)[0][0],\n"
     "    're': re.sub(r'(\\d+)', r'<\\1>', 'a1b22'),\n"
     "    'platform': [sys.platform, sysconfig.get_config_var('MULTIARCH')],\n"

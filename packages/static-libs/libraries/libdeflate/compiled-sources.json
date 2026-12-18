@@ -1,0 +1,40 @@
+{
+  "pin": "225d982bcaf553221c76726358d2ea139bb34913180b20823c782cede060affd",
+  "files": [
+    "common_defs.h",
+    "lib/adler32.c",
+    "lib/arm/cpu_features.c",
+    "lib/arm/cpu_features.h",
+    "lib/bt_matchfinder.h",
+    "lib/cpu_features_common.h",
+    "lib/crc32.c",
+    "lib/crc32_multipliers.h",
+    "lib/crc32_tables.h",
+    "lib/decompress_template.h",
+    "lib/deflate_compress.c",
+    "lib/deflate_compress.h",
+    "lib/deflate_constants.h",
+    "lib/deflate_decompress.c",
+    "lib/gzip_compress.c",
+    "lib/gzip_constants.h",
+    "lib/gzip_decompress.c",
+    "lib/hc_matchfinder.h",
+    "lib/ht_matchfinder.h",
+    "lib/lib_common.h",
+    "lib/matchfinder_common.h",
+    "lib/utils.c",
+    "lib/x86/cpu_features.c",
+    "lib/x86/cpu_features.h",
+    "lib/zlib_compress.c",
+    "lib/zlib_constants.h",
+    "lib/zlib_decompress.c",
+    "libdeflate.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/COPYING"
+    },
+    "excluded": {}
+  }
+}

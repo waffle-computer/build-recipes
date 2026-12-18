@@ -1,0 +1,16 @@
+{
+  "pin": "a8424ad3b0affd4c57ed26f0f3d8a29604f0e1f2ef2089f497f614b1c94c7236",
+  "files": [
+    "include/tsl/robin_growth_policy.h",
+    "include/tsl/robin_hash.h",
+    "include/tsl/robin_map.h",
+    "include/tsl/robin_set.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE": "licenses/LICENSE"
+    },
+    "excluded": {}
+  }
+}

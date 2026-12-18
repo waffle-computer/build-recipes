@@ -1,40 +1,90 @@
 Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
 License: MIT (Mesa / mesa-wink).
-Purpose: Stop tracking a persistent mapping when any sharing context unmaps or deletes its buffer, not only the one that made it.
+Purpose: Keep every persistent mapping on the screen, so a buffer one context maps and another unmaps, maps again or draws from stays coherent, and none is tracked after it is gone.
 
 --- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
 +++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
-@@ -2384,6 +2384,9 @@ struct gex_wgpu_resource {
+@@ -2234,10 +2234,17 @@ struct gex_wgpu_screen {
+    /* Every context is driven from one thread (gex_wgpu_screen_one_thread):
+     * a second context does not need the device lock. */
+    bool one_thread;
+-   /* GEX_WGPU_PERSIST_LAZY: the context whose last batch submit left
+-    * persistent mappings unscanned (gex_wgpu_flush_persistent_maps), which
+-    * the next submit of anything else scans first; NULL when none did. */
+-   struct gex_wgpu_context *persist_deferred;
++   /* Every persistently mapped buffer, grown as the application makes them.
++    * On the screen because contexts share buffers: one can map a buffer and
++    * another unmap it, draw from it or outlive the first. Guarded by
++    * device_lock. Each is kept alive by its mapping. */
++   struct pipe_resource **persistent;
++   unsigned persistent_count;
++   unsigned persistent_capacity;
++   /* GEX_WGPU_PERSIST_LAZY: a batch submit left some of them unscanned
++    * (gex_wgpu_flush_persistent_maps), and the next submit of anything else
++    * scans them first. */
++   bool persist_deferred;
+    /* The batch bits handed to this screen's contexts
+     * (gex_wgpu_context::batch_bit), and how many live contexts share
+     * GEX_WGPU_SHARED_BATCH_BIT. */
+@@ -2384,6 +2391,8 @@ struct gex_wgpu_resource {
        a coherent one is the only kind that has to be up to date without the
        application asking. */
     unsigned persistent_usage;
-+   /* The context whose `persistent` list holds this buffer, or NULL. Contexts
-+    * share buffers, so the one that unmaps or deletes it can be another. */
-+   struct gex_wgpu_context *persistent_ctx;
++   /* Whether it is in the screen's list of persistent mappings. */
++   bool persistent_tracked;
     uint64_t allocation_size;
     /* The WGPU buffer's real size and usage, which is allocation_size and the
      * usage it was created with until a shader forces a bigger one -- see
-@@ -7446,8 +7449,8 @@ gex_wgpu_device_unguard(struct gex_wgpu_device_guard *guard)
+@@ -2804,19 +2813,10 @@ struct gex_wgpu_context {
+    struct pipe_resource
+       *divisor_expanded[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
+    uint32_t divisor_saved_offset[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
+-   /* Every persistently mapped buffer, grown as the application makes them.
+-    * This was a fixed eight, and the ninth onwards were *silently* not kept
+-    * coherent -- their writes never reached the device. Minecraft's GUI draws
+-    * from a pool of them, which is why its title screen had no panorama and
+-    * no text while the logo and the buttons were there: the elements whose
+-    * buffer happened to land past the eighth slot drew from stale memory. */
+    /* Every packed image's header, one block indexed by slot. Per context
+     * rather than per resource: a header binding of its own cost each image a
+     * second storage buffer, and the device grants ten per stage. */
+    WGPUBuffer packed_image_headers;
+-   struct pipe_resource **persistent;
+-   unsigned persistent_count;
+-   unsigned persistent_capacity;
+    /* ARB_shader_draw_parameters, captured at the outermost draw_vbo before
+     * any rewrite can fold the base vertex into an index list. */
+    uint32_t draw_base_vertex;
+@@ -7445,9 +7445,8 @@ gex_wgpu_device_unguard(struct gex_wgpu_device_guard *guard)
+       }                                                                       \
     } while (0)
  
- static void gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
+-static void gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
 -                                          struct pipe_resource *resource,
 -                                          bool add);
-+                                          struct pipe_resource *resource);
++static void gex_wgpu_track_persistent_map(struct pipe_resource *resource);
 +static void gex_wgpu_untrack_persistent_map(struct pipe_resource *resource);
  /* Defined next to the sampler-view reinterpretation they share their
   * reasoning with; used by the clear paths, which come first. */
  static bool gex_wgpu_color_needs_scratch(enum pipe_format surface_format,
-@@ -25608,7 +25611,7 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25608,7 +25607,7 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
                (unsigned)gex->allocation_size);
     if (usage & PIPE_MAP_PERSISTENT) {
        gex->persistent_usage = usage;
 -      gex_wgpu_track_persistent_map(ctx, resource, true);
-+      gex_wgpu_track_persistent_map(ctx, resource);
++      gex_wgpu_track_persistent_map(resource);
     }
     *out_transfer = &transfer->base;
     return gex->shadow + box->x;
-@@ -25730,7 +25733,7 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25719,7 +25718,6 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+                                       GEX_WGPU_MAP_USAGE_BUCKETS];
+       gex_wgpu_submit_pending((struct gex_wgpu_context *)pipe);
+    }
+-   struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
+    struct gex_wgpu_transfer *gex_transfer =
+       (struct gex_wgpu_transfer *)transfer;
+    struct pipe_resource *resource = transfer->resource;
+@@ -25730,7 +25728,7 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
     /* ARB_buffer_storage: the mapping is gone, so the buffer no longer needs
      * uploading at every submit. */
     if (transfer->usage & PIPE_MAP_PERSISTENT)
@@ -43,7 +93,262 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
  
     /* A write map is only visible to the GPU once the range is uploaded.
      * With PIPE_MAP_FLUSH_EXPLICIT the frontend already named the dirty
-@@ -44165,30 +44168,37 @@ gex_wgpu_refresh_persistent_maps(struct gex_wgpu_context *ctx,
+@@ -28939,7 +28937,7 @@ gex_wgpu_memory_barrier(struct pipe_context *pipe, unsigned flags)
+    struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
+    if (gex_wgpu_persist_log())
+       fprintf(stderr, "PERSIST barrier flags=0x%x persistent_count=%u\n",
+-              flags, ctx->persistent_count);
++              flags, gex_screen(pipe->screen)->persistent_count);
+    gex_wgpu_submit_pending(ctx);
+    /* Everything this driver submits goes to one WebGPU queue in order, so
+     * ordering needs nothing further -- but a persistent mapping *is* mapped
+@@ -43903,9 +43901,9 @@ gex_wgpu_block_differs(const uint8_t *a, const uint8_t *b, uint32_t n)
+  *
+  * Minecraft 26.3's renderpearl keeps ~49 mappings write-mapped persistent and
+  * coherent, a ring of transient blocks it writes a few of a frame, and main
+- * submits ~4 times a frame, comparing ~1.9 MiB each time (2026-12-08). A
+- * mapping is listed by the context that made it and another context's batch
+- * can read it, so a batch submit first scans what another context left. */
++ * submits ~4 times a frame, comparing ~1.9 MiB each time (2026-12-08). Every
++ * context's mappings are on one list, so a batch scans what it touched
++ * whichever context mapped it, and nothing another context left. */
+ static bool
+ gex_wgpu_persist_lazy(void)
+ {
+@@ -43917,12 +43915,44 @@ gex_wgpu_persist_lazy(void)
+    return on != 0;
+ }
+ 
++/* Sends what the application wrote in [from, to) of a mapping. The record is
++ * copied first and is what is sent: another thread may be writing the mapping,
++ * and a write that lands after the copy has to differ at the next scan. */
+ static void
+-gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
++gex_wgpu_persist_send(struct gex_wgpu_screen *screen,
++                      struct gex_wgpu_resource *gex, uint32_t from,
++                      uint32_t to, uint32_t size)
+ {
+-   struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
++   if (gex_wgpu_persist_log())
++      fprintf(stderr, "PERSIST upload res=%p [%u,%u) of %u\n",
++              (void *)&gex->base, from, to, size);
++   memcpy(gex->persistent_sent + from, gex->shadow + from, to - from);
++   wgpuQueueWriteBuffer(screen->queue, gex->buffer, from,
++                        gex->persistent_sent + from, to - from);
++   gex_wgpu_persist_bytes += to - from;
++   /* So a later read map knows the buffer holds something. */
++   if (gex->bytes_written < size)
++      gex->bytes_written = size;
++}
++
++/* Whether the application's writes to a mapping are found by the scan below:
++ * one it flushes itself is sent by gex_wgpu_transfer_flush_region. */
++static bool
++gex_wgpu_persist_scanned(const struct gex_wgpu_resource *gex)
++{
++   const unsigned usage = gex->persistent_usage;
++   return (usage & PIPE_MAP_WRITE) &&
++          (!(usage & PIPE_MAP_FLUSH_EXPLICIT) || (usage & PIPE_MAP_COHERENT));
++}
++
++/* Scans the mappings `batch` touched, or every one when it is NULL. */
++static void
++gex_wgpu_flush_persistent_maps(struct gex_wgpu_screen *screen,
++                               const struct gex_wgpu_context *batch)
++{
++   GEX_DEVICE_GUARD(screen);
+    /* Counted per submit: a deferred scan is not one. */
+-   if (batch_only && ctx->persistent_count &&
++   if (batch && screen->persistent_count &&
+        ++gex_wgpu_persist_calls % 2000 == 0) {
+       fprintf(stderr, "gex-wgpu: persistent mappings sent %.2f MiB and "
+               "compared %.2f MiB a submit over the last 2000 submits (%u "
+@@ -43932,7 +43962,7 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+               "GEX_WGPU_PERSIST_LAZY)\n",
+               gex_wgpu_persist_bytes / 2000.0 / 1048576.0,
+               gex_wgpu_persist_compared / 2000.0 / 1048576.0,
+-              ctx->persistent_count, gex_wgpu_persist_skipped / 2000.0,
++              screen->persistent_count, gex_wgpu_persist_skipped / 2000.0,
+               gex_wgpu_persist_gpu_scanned / 2000.0,
+               gex_wgpu_persist_deferred_runs / 2000.0,
+               gex_wgpu_persist_deferred_by ? gex_wgpu_persist_deferred_by
+@@ -43943,17 +43973,12 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+       gex_wgpu_persist_deferred_runs = 0;
+       gex_wgpu_persist_gpu_scanned = 0;
+    }
+-   batch_only = batch_only && gex_wgpu_persist_lazy() &&
+-                !ctx->batch_touched_overflowed;
+-   /* What another context left may be read by this batch. */
+-   if (screen->persist_deferred && screen->persist_deferred != ctx) {
+-      gex_wgpu_persist_deferred_by = "another context's batch";
+-      gex_wgpu_persist_deferred_flush(screen);
+-   }
+-   if (!batch_only && screen->persist_deferred == ctx)
+-      screen->persist_deferred = NULL;
+-   for (unsigned i = 0; i < ctx->persistent_count; ++i) {
+-      struct gex_wgpu_resource *gex = gex_resource(ctx->persistent[i]);
++   const bool batch_only = batch && gex_wgpu_persist_lazy() &&
++                           !batch->batch_touched_overflowed;
++   if (!batch_only)
++      screen->persist_deferred = false;
++   for (unsigned i = 0; i < screen->persistent_count; ++i) {
++      struct gex_wgpu_resource *gex = gex_resource(screen->persistent[i]);
+       if (!gex->buffer || !gex->shadow)
+          continue;
+       /* Only a mapping the application can *write* has anything to publish.
+@@ -43971,14 +43996,11 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+        * `PERSIST upload [0,16)` and then `PERSIST refresh`, in that order, so
+        * the test read the zeroed shadow back and reported [0, 0] against a
+        * reference of [3, 1415927]. Nothing in the driver said a word. */
+-      if (!(gex->persistent_usage & PIPE_MAP_WRITE))
++      if (!gex_wgpu_persist_scanned(gex))
+          continue;
+       const uint32_t size = (uint32_t)(gex->allocation_size & ~3u);
+       if (!size)
+          continue;
+-      if ((gex->persistent_usage & PIPE_MAP_FLUSH_EXPLICIT) &&
+-          !(gex->persistent_usage & PIPE_MAP_COHERENT))
+-         continue;
+       /* The diff exists to keep the *shader's* writes to this buffer, and a
+          buffer no shader writes has none to keep. st/mesa's own uploader is
+          one of those and it is a megabyte, re-scanned at every one of the
+@@ -44003,9 +44025,9 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+        * written spans, not the span from the first change to the last. */
+       if (!gex->gpu_written) {
+          if (batch_only && gex->persistent_sent &&
+-             !(gex->in_batch & ctx->batch_bit)) {
++             !(gex->in_batch & batch->batch_bit)) {
+             ++gex_wgpu_persist_skipped;
+-            screen->persist_deferred = ctx;
++            screen->persist_deferred = true;
+             continue;
+          }
+          if (!gex->persistent_sent) {
+@@ -44019,12 +44041,7 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+                continue;
+             }
+             gex->persistent_sent_size = size;
+-            wgpuQueueWriteBuffer(screen->queue, gex->buffer, 0, gex->shadow,
+-                                 size);
+-            gex_wgpu_persist_bytes += size;
+-            memcpy(gex->persistent_sent, gex->shadow, size);
+-            if (gex->bytes_written < size)
+-               gex->bytes_written = size;
++            gex_wgpu_persist_send(screen, gex, 0, size, size);
+             continue;
+          }
+          const uint32_t block = 4096;
+@@ -44044,16 +44061,7 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+             if (dirty && run == UINT32_MAX)
+                run = at;
+             if (!dirty && run != UINT32_MAX) {
+-               const uint32_t end = MIN2(at, size);
+-               if (gex_wgpu_persist_log())
+-                  fprintf(stderr, "PERSIST upload res=%p [%u,%u) of %u\n",
+-                          (void *)&gex->base, run, end, size);
+-               wgpuQueueWriteBuffer(screen->queue, gex->buffer, run,
+-                                    gex->shadow + run, end - run);
+-               gex_wgpu_persist_bytes += end - run;
+-               memcpy(gex->persistent_sent + run, gex->shadow + run, end - run);
+-               if (gex->bytes_written < size)
+-                  gex->bytes_written = size;
++               gex_wgpu_persist_send(screen, gex, run, MIN2(at, size), size);
+                run = UINT32_MAX;
+             }
+             if (!n)
+@@ -44090,16 +44098,7 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+        * can only re-send bytes that already agree. */
+       first &= ~3u;
+       last = MIN2(ALIGN_POT(last, 4), size);
+-      if (gex_wgpu_persist_log())
+-         fprintf(stderr, "PERSIST upload res=%p [%u,%u) of %u\n",
+-                 (void *)&gex->base, first, last, size);
+-      wgpuQueueWriteBuffer(screen->queue, gex->buffer, first,
+-                           gex->shadow + first, last - first);
+-      gex_wgpu_persist_bytes += last - first;
+-      memcpy(gex->persistent_sent + first, gex->shadow + first, last - first);
+-      /* So a later read map knows the buffer holds something. */
+-      if (gex->bytes_written < size)
+-         gex->bytes_written = size;
++      gex_wgpu_persist_send(screen, gex, first, last, size);
+    }
+ }
+ 
+@@ -44108,12 +44107,37 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+ static void
+ gex_wgpu_persist_deferred_flush(struct gex_wgpu_screen *screen)
+ {
+-   struct gex_wgpu_context *ctx = screen->persist_deferred;
+-   screen->persist_deferred = NULL;
+-   if (!ctx || ctx->failed)
+-      return;
+    ++gex_wgpu_persist_deferred_runs;
+-   gex_wgpu_flush_persistent_maps(ctx, false);
++   gex_wgpu_flush_persistent_maps(screen, NULL);
++}
++
++/* Brings a mapping the application also writes up to date, keeping the words
++ * it has written since the last scan: any thread may be writing it, and the
++ * exchange leaves a word that no longer matches the record alone. The next
++ * scan finds those words and sends them. */
++static void
++gex_wgpu_refresh_written_map(struct gex_wgpu_context *ctx,
++                             struct gex_wgpu_resource *gex, uint32_t size)
++{
++   uint32_t *device = MALLOC(size);
++   if (!device) {
++      fprintf(stderr, "gex-wgpu: no memory to refresh a persistent mapping\n");
++      return;
++   }
++   if (!gex_wgpu_buffer_readback_locked(&ctx->base, gex, 0, size, device)) {
++      FREE(device);
++      return;
++   }
++   uint32_t *shadow = (uint32_t *)gex->shadow;
++   const uint32_t *sent = (const uint32_t *)gex->persistent_sent;
++   for (uint32_t i = 0; i < size / 4; ++i) {
++      uint32_t expected = sent[i];
++      if (expected != device[i])
++         __atomic_compare_exchange_n(&shadow[i], &expected, device[i], false,
++                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED);
++   }
++   memcpy(gex->persistent_sent, device, size);
++   FREE(device);
+ }
+ 
+ /* And the other direction, which did not exist.
+@@ -44133,8 +44157,10 @@ gex_wgpu_refresh_persistent_maps(struct gex_wgpu_context *ctx,
+ {
+    if (ctx->failed)
+       return;
+-   for (unsigned i = 0; i < ctx->persistent_count; ++i) {
+-      struct pipe_resource *resource = ctx->persistent[i];
++   struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
++   GEX_DEVICE_GUARD(screen);
++   for (unsigned i = 0; i < screen->persistent_count; ++i) {
++      struct pipe_resource *resource = screen->persistent[i];
+       struct gex_wgpu_resource *gex = gex_resource(resource);
+       if (!gex->buffer || !gex->shadow)
+          continue;
+@@ -44154,47 +44180,62 @@ gex_wgpu_refresh_persistent_maps(struct gex_wgpu_context *ctx,
+       if (gex_wgpu_persist_log())
+          fprintf(stderr, "PERSIST refresh res=%p size=%u\n",
+                  (void *)resource, size);
++      const bool recorded =
++         gex->persistent_sent && gex->persistent_sent_size == size;
++      if (recorded && gex_wgpu_persist_scanned(gex)) {
++         gex_wgpu_refresh_written_map(ctx, gex, size);
++         continue;
++      }
+       if (!gex_wgpu_buffer_readback_locked(&ctx->base, gex, 0, size,
+                                            gex->shadow))
+          continue;
+       /* The diff above must not now read the device's own bytes as the
+          application's writes and send them straight back. */
+-      if (gex->persistent_sent && gex->persistent_sent_size == size)
++      if (recorded)
+          memcpy(gex->persistent_sent, gex->shadow, size);
+    }
  }
  
  static void
@@ -51,11 +356,14 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
 -                              struct pipe_resource *resource, bool add)
 +gex_wgpu_untrack_persistent_map(struct pipe_resource *resource)
  {
+-   for (unsigned i = 0; i < ctx->persistent_count; ++i) {
+-      if (ctx->persistent[i] != resource)
 +   struct gex_wgpu_resource *gex = gex_resource(resource);
-+   struct gex_wgpu_context *ctx = gex->persistent_ctx;
-+   if (!ctx)
++   struct gex_wgpu_screen *screen = gex_screen(resource->screen);
++   GEX_DEVICE_GUARD(screen);
++   if (!gex->persistent_tracked)
 +      return;
-+   gex->persistent_ctx = NULL;
++   gex->persistent_tracked = false;
 +   /* The unmap sends the mapped range from the shadow without telling the
 +    * diff, so a later mapping's diff would compare against bytes the
 +    * device no longer holds, and miss a write that puts one back. With
@@ -66,8 +374,8 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
 +      FREE(gex->persistent_sent);
 +      gex->persistent_sent = NULL;
 +   }
-    for (unsigned i = 0; i < ctx->persistent_count; ++i) {
-       if (ctx->persistent[i] != resource)
++   for (unsigned i = 0; i < screen->persistent_count; ++i) {
++      if (screen->persistent[i] != resource)
           continue;
 -      if (add)
 -         return;                       /* already tracked */
@@ -82,45 +390,93 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
 -         FREE(gex->persistent_sent);
 -         gex->persistent_sent = NULL;
 -      }
-       ctx->persistent[i] = ctx->persistent[ctx->persistent_count - 1];
-       ctx->persistent[--ctx->persistent_count] = NULL;
+-      ctx->persistent[i] = ctx->persistent[ctx->persistent_count - 1];
+-      ctx->persistent[--ctx->persistent_count] = NULL;
++      screen->persistent[i] = screen->persistent[screen->persistent_count - 1];
++      screen->persistent[--screen->persistent_count] = NULL;
        return;
     }
 -   if (!add)
 +}
 +
 +static void
-+gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
-+                              struct pipe_resource *resource)
++gex_wgpu_track_persistent_map(struct pipe_resource *resource)
 +{
-+   if (gex_resource(resource)->persistent_ctx)
++   struct gex_wgpu_screen *screen = gex_screen(resource->screen);
++   GEX_DEVICE_GUARD(screen);
++   if (gex_resource(resource)->persistent_tracked)
        return;
-    if (ctx->persistent_count >= ctx->persistent_capacity) {
-       const unsigned want = ctx->persistent_capacity ?
-@@ -44212,6 +44222,7 @@ gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
-       ctx->persistent_capacity = want;
+-   if (ctx->persistent_count >= ctx->persistent_capacity) {
+-      const unsigned want = ctx->persistent_capacity ?
+-         ctx->persistent_capacity * 2 : 16;
++   if (screen->persistent_count >= screen->persistent_capacity) {
++      const unsigned want = screen->persistent_capacity ?
++         screen->persistent_capacity * 2 : 16;
+       struct pipe_resource **grown =
+-         realloc(ctx->persistent, want * sizeof(*grown));
++         realloc(screen->persistent, want * sizeof(*grown));
+       if (!grown) {
+          /* Out of memory is the only reason left to drop one, and dropping
+           * one means an application's writes stop arriving -- so say which
+@@ -44204,14 +44245,15 @@ gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
+             said = true;
+             fprintf(stderr, "gex-wgpu: out of memory tracking persistent "
+                     "buffer mappings at %u; the rest are not kept coherent\n",
+-                    ctx->persistent_count);
++                    screen->persistent_count);
+          }
+          return;
+       }
+-      ctx->persistent = grown;
+-      ctx->persistent_capacity = want;
++      screen->persistent = grown;
++      screen->persistent_capacity = want;
     }
-    ctx->persistent[ctx->persistent_count++] = resource;
-+   gex_resource(resource)->persistent_ctx = ctx;
+-   ctx->persistent[ctx->persistent_count++] = resource;
++   screen->persistent[screen->persistent_count++] = resource;
++   gex_resource(resource)->persistent_tracked = true;
  }
  
  static void
-@@ -53550,6 +53561,12 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+@@ -44234,7 +44276,7 @@ gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx, const char *why)
+     * ring is flushed above: whatever the application has written into a
+     * persistently mapped buffer has to reach the device before the work that
+     * reads it. */
+-   gex_wgpu_flush_persistent_maps(ctx, true);
++   gex_wgpu_flush_persistent_maps(gex_screen(ctx->base.screen), ctx);
+    /* Let the batch go **before** the early return, not after it.
+     *
+     * Every entry in batch_touched holds a `pipe_resource` reference and sets
+@@ -53548,9 +53590,6 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+       simple_mtx_unlock(&gex->cache_lock);
+    }
     struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
-    if (gex_screen(pipe->screen)->persist_deferred == ctx)
-       gex_wgpu_persist_deferred_flush(gex_screen(pipe->screen));
-+   {
-+      GEX_DEVICE_GUARD(gex_screen(pipe->screen));
-+      for (unsigned i = 0; i < ctx->persistent_count; ++i)
-+         gex_resource(ctx->persistent[i])->persistent_ctx = NULL;
-+      ctx->persistent_count = 0;
-+   }
-    free(ctx->persistent);
+-   if (gex_screen(pipe->screen)->persist_deferred == ctx)
+-      gex_wgpu_persist_deferred_flush(gex_screen(pipe->screen));
+-   free(ctx->persistent);
     FREE(ctx->pipe_memo);
     for (unsigned rt = 0; rt < 8; ++rt) {
+       if (ctx->fetch_views[rt])
+@@ -53560,8 +53599,6 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+    for (unsigned i = 0; i < ARRAY_SIZE(ctx->attachment_views); ++i)
+       if (ctx->attachment_views[i].view)
+          wgpuTextureViewRelease(ctx->attachment_views[i].view);
+-   ctx->persistent = NULL;
+-   ctx->persistent_count = ctx->persistent_capacity = 0;
+    for (unsigned i = 0; i < GEX_WGPU_MAX_SO_BUFFERS; ++i) {
+       pipe_so_target_reference(&ctx->so_targets[i], NULL);
+    pipe_resource_reference(&ctx->uploaded_indices, NULL);
+@@ -53866,6 +53903,7 @@ gex_wgpu_screen_destroy(struct pipe_screen *base)
+    simple_mtx_destroy(&gex_screen(base)->queue_lock);
+    mtx_destroy(&gex_screen(base)->device_lock);
+    struct gex_wgpu_screen *screen = gex_screen(base);
++   free(screen->persistent);
+    for (unsigned i = 0; i < GEX_WGPU_PIPELINE_CACHE_SLOTS; ++i)
+       free(screen->pipeline_cache[i].key);
+    hash_table_foreach(screen->pl_cache, entry)
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -1032,6 +1032,62 @@ layout_shapes(void)
+@@ -1032,6 +1032,214 @@ layout_shapes(void)
     p_glDeleteVertexArrays(1, &vao);
  }
  
@@ -128,6 +484,19 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
 + * next flush of the first must not touch it. */
 +#define SHARED_MAP_BYTES 4096
 +#define SHARED_MAP_BLOCKS 512
++
++static wink_context *
++shared_context(wink_context *original, const char *label)
++{
++   wink_context_attribs ca;
++   wink_context_attribs_default(&ca);
++   ca.api = WINK_API_OPENGL_CORE;
++   ca.share = original;
++   int status = 0;
++   wink_context *other = wink_context_create(&ca, &status);
++   CHECK(other, "%s: context: %s", label, wink_status_string(status));
++   return other;
++}
 +
 +static void
 +shared_persistent_map(wink_context *original, wink_surface *surface)
@@ -143,13 +512,7 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
 +   p_glBindBuffer(GL_COPY_READ_BUFFER, 0);
 +   p_glFinish();
 +
-+   wink_context_attribs ca;
-+   wink_context_attribs_default(&ca);
-+   ca.api = WINK_API_OPENGL_CORE;
-+   ca.share = original;
-+   int status = 0;
-+   wink_context *other = wink_context_create(&ca, &status);
-+   CHECK(other, "shared persistent map: context: %s", wink_status_string(status));
++   wink_context *other = shared_context(original, "shared persistent map");
 +   if (!other)
 +      return;
 +   wink_make_current(other, surface, surface);
@@ -180,10 +543,162 @@ Purpose: Stop tracking a persistent mapping when any sharing context unmaps or d
 +   wink_context_destroy(other);
 +}
 +
++/* One context's mapping, written while another context's calls can be the ones
++ * that mapped, unmapped or draw from the buffer. */
++#define SHARED_MAP_WRITES 4
++
++struct shared_map_case {
++   const char *label;
++   bool maps_first;      /* the original context maps the buffer */
++   bool other_maps;      /* the other unmaps that, if made, and maps it */
++   bool destroys_other;  /* the other is gone before the writes */
++   bool other_draws;     /* the other context draws, not the original */
++};
++
++static void
++shared_map_writes(wink_context *original, wink_surface *surface,
++                  const struct shared_map_case *c)
++{
++   const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
++   GLuint buffer, vao;
++   float *mapped = NULL;
++   p_glGenBuffers(1, &buffer);
++   p_glBindBuffer(GL_UNIFORM_BUFFER, buffer);
++   p_glBufferStorage(GL_UNIFORM_BUFFER, SHARED_MAP_BYTES, NULL, flags);
++   GLuint prog = link_program(
++      "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n",
++      "#version 150 core\n"
++      "layout(std140) uniform Block { vec4 value; };\n"
++      "out vec4 color; void main() { color=value; }\n", c->label);
++   if (c->maps_first)
++      mapped = p_glMapBufferRange(GL_UNIFORM_BUFFER, 0, SHARED_MAP_BYTES, flags);
++   p_glFinish();
++   wink_context *other = shared_context(original, c->label);
++   if (!other)
++      return;
++   wink_make_current(other, surface, surface);
++   p_glBindBuffer(GL_UNIFORM_BUFFER, buffer);
++   if (c->other_maps) {
++      if (c->maps_first)
++         p_glUnmapBuffer(GL_UNIFORM_BUFFER);
++      mapped = p_glMapBufferRange(GL_UNIFORM_BUFFER, 0, SHARED_MAP_BYTES, flags);
++   }
++   CHECK(mapped, "%s: map", c->label);
++   p_glFinish();
++   if (!c->other_draws)
++      wink_make_current(original, surface, surface);
++   if (c->destroys_other)
++      wink_context_destroy(other);
++   p_glViewport(0, 0, W, H);
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glBindBufferBase(GL_UNIFORM_BUFFER, 0, buffer);
++   p_glUseProgram(prog);
++   int wrong = 0;
++   for (int i = 0; mapped && i < SHARED_MAP_WRITES; ++i) {
++      uint8_t px[4];
++      /* The last write is already with the device: only a new scan finds this. */
++      p_glFinish();
++      mapped[0] = (40 + 50 * i) / 255.0f;
++      mapped[1] = 1;
++      p_glDrawArrays(GL_TRIANGLES, 0, 3);
++      read_center(px, W, H);
++      wrong += !near(px, 40 + 50 * i, 255, 0);
++   }
++   CHECK(wrong == 0, "%s: %d of %d writes were not drawn", c->label, wrong, SHARED_MAP_WRITES);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "%s: context failed", c->label);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteVertexArrays(1, &vao);
++   p_glBindBufferBase(GL_UNIFORM_BUFFER, 0, 0);
++   wink_make_current(original, surface, surface);
++   p_glBindBuffer(GL_UNIFORM_BUFFER, 0);
++   p_glDeleteProgram(prog);
++   p_glDeleteBuffers(1, &buffer);
++   if (!c->destroys_other)
++      wink_context_destroy(other);
++}
++
++/* The other direction: a shader's writes reach a mapping another context made
++ * again, at the flush of the context that dispatched. */
++static void
++shared_map_reads(wink_context *original, wink_surface *surface)
++{
++   const char *label = "shared map read";
++   const GLbitfield flags = GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
++   GLuint buffer;
++   p_glGenBuffers(1, &buffer);
++   p_glBindBuffer(GL_COPY_READ_BUFFER, buffer);
++   p_glBufferStorage(GL_COPY_READ_BUFFER, SHARED_MAP_BYTES, NULL, flags);
++   CHECK(p_glMapBufferRange(GL_COPY_READ_BUFFER, 0, SHARED_MAP_BYTES, flags), "%s: map", label);
++   p_glFinish();
++   wink_context *other = shared_context(original, label);
++   if (!other)
++      return;
++   wink_make_current(other, surface, surface);
++   p_glBindBuffer(GL_COPY_READ_BUFFER, buffer);
++   p_glUnmapBuffer(GL_COPY_READ_BUFFER);
++   const volatile uint32_t *mapped =
++      p_glMapBufferRange(GL_COPY_READ_BUFFER, 0, SHARED_MAP_BYTES, flags);
++   CHECK(mapped, "%s: second map", label);
++   p_glFinish();
++   wink_make_current(original, surface, surface);
++   GLuint shader = compile(GL_COMPUTE_SHADER,
++      "#version 430 core\n"
++      "layout(local_size_x=1) in;\n"
++      "layout(std430, binding=0) buffer Data { uint values[]; };\n"
++      "void main() { values[0] += 17u; }\n");
++   GLuint prog = p_glCreateProgram();
++   p_glAttachShader(prog, shader);
++   p_glLinkProgram(prog);
++   p_glUseProgram(prog);
++   p_glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffer);
++   for (unsigned i = 1; mapped && i <= 2; ++i) {
++      p_glDispatchCompute(1, 1, 1);
++      p_glMemoryBarrier(GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT);
++      p_glFinish();
++      CHECK(mapped[0] == 17 * i, "%s: dispatch %u left %u", label, i, mapped[0]);
++   }
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "%s: context failed", label);
++   p_glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++   p_glDeleteShader(shader);
++   p_glDeleteBuffers(1, &buffer);
++   wink_context_destroy(other);
++}
++
++static void
++shared_map_coherence(wink_context *original, wink_surface *surface)
++{
++   static const struct shared_map_case cases[] = {
++      { "shared map made again", true, true, false, false },
++      { "shared map made again by a destroyed context", true, true, true, false },
++      { "shared map made by another context", false, true, false, false },
++      { "shared map drawn by another context", true, false, false, true },
++   };
++   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
++      shared_map_writes(original, surface, &cases[i]);
++   GLint major = 0, minor = 0;
++   p_glGetIntegerv(GL_MAJOR_VERSION, &major);
++   p_glGetIntegerv(GL_MINOR_VERSION, &minor);
++   if (major * 10 + minor >= 43)
++      shared_map_reads(original, surface);
++}
++
  static void
  external_image(wink_context *original, wink_surface *surface)
  {
-@@ -2690,6 +2746,7 @@ exercise(const char *label, int api, wink_surface *surface)
+@@ -2684,12 +2892,14 @@ exercise(const char *label, int api, wink_surface *surface)
+    }
+ 
+    if (api == WINK_API_OPENGL_CORE) {
++      shared_map_coherence(ctx, surface);
+       vertex_input_types();
+       snorm_attachments();
+       norm16_filtering();
        vertex_depth();
        raw_shadow_depth();
        layout_shapes();
