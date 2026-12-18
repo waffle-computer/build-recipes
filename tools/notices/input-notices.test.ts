@@ -75,13 +75,18 @@ BEGIN {
     ["mkheader.c", `fprintf(out, "/* ${COPYRIGHT}\\n");\nfprintf(out, " * Terms. */\\n");\n`],
     ["mkheader.awk", `printf "/* ${COPYRIGHT}\\n"\nprintf " * Terms. */\\n"\n`],
     ["mkheader.py", `f.write("/* ${COPYRIGHT}\\n")\nf.write(f" * Terms. */\\n")\n`],
-  ])("include a header that %s prints in separate calls", (path, text) => {
+    ["mkheader.py", `LINES = [\n  "/* ${COPYRIGHT}",\n  " * Terms. */",\n]\n`],
+    ["mkheader.py", `f.writelines(["/* ${COPYRIGHT}\\n", " * Terms. */\\n"])\n`],
+    ["mkheader.py", `print("/* ${COPYRIGHT}", " * Terms. */", sep="\\n")\n`],
+  ])("include a header that %s prints line by line", (path, text) => {
     expect(inputNotices(path, text)).toEqual([`/* ${COPYRIGHT}\n * Terms. */`])
   })
 
   test("leave out the values a Python script fills a template with", () => {
     const text = `header = template % ("${COPYRIGHT}", "AUTHORS")\n`
     expect(inputNotices("gen_table.py", text)).toEqual([COPYRIGHT])
+    const named = `header = template % (year, "${COPYRIGHT}", "AUTHORS")\n`
+    expect(inputNotices("gen_table.py", named)).toEqual([COPYRIGHT])
   })
 
   test("include docstrings and templates of a Python script", () => {
@@ -98,12 +103,26 @@ BEGIN {
   })
 
   test.each([
+    ["version-etc.c", "enum { COPYRIGHT_YEAR = 2025 };\n"],
+    ["width.c", "if (wide(c) && n < 2048) return 2;\n"],
+  ])("do not include a name or a call in %s", (path, text) => {
+    expect(inputNotices(path, text)).toEqual([])
+  })
+
+  test("do not fail on a path pattern that looks like half a comment", () => {
+    const text = `for path in glob("licenses/* and others"):\n  read(path)\n`
+    expect(() => inputNotices("gen.py", text)).not.toThrow()
+  })
+
+  test.each([
     ["table.xyz", `; ${COPYRIGHT}\n`],
     ["nodes.c.pat", `/* ${COPYRIGHT} */\n${COPYRIGHT.replace("First", "Second")}\n`],
     ["mkheader.sh", `# ${COPYRIGHT}\ncat <<EOF\n/* Copyright 2002 Second */\nEOF\n`],
     ["grammar.json", `{ "about": "${COPYRIGHT}" }`],
     ["protocol.xml", `<protocol note="${COPYRIGHT}"/>`],
     ["scripts/symbols.def", `; ${COPYRIGHT}\nEXPORTS\n`],
+    ["scripts/symbols.def", "; SPDX-License-Identifier: GPL-3.0-only\nEXPORTS\n"],
+    ["scripts/symbols.def", "; Permission is hereby granted, free of charge, to\nEXPORTS\n"],
     ["Studio.cpp.in", `const char * config = R"(\n# ${COPYRIGHT}\n)";\n`],
     ["gen.py", `terms = {\n  First: all rights reserved\n}\n`],
     ["mkheader.c", `put("/* ${COPYRIGHT}\\n");\nif (all)\n  put(" * Terms.\\n */\\n");\n`],

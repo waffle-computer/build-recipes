@@ -7,7 +7,7 @@
       "revision": "83a665eef4d10496044cdcc35fa69aa0b375e56e",
       "archive": "https://github.com/MercuryWorkshop/mesa-wink/archive/83a665eef4d10496044cdcc35fa69aa0b375e56e.tar.gz",
       "archiveSha256": "d1f38b61c710d1def36a1a83ed9c6b189e38e7bb39695ff6216916c87fa28544",
-      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0 AND Apache-2.0 WITH LLVM-exception",
+      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0 AND Apache-2.0 WITH LLVM-exception AND NCSA",
       "licenseTexts": [
         {
           "path": "licenses/MIT",

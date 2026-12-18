@@ -195,10 +195,11 @@ function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: s
       target,
       sourcePins: getTintSourcePins(sourcesLock.upstreams),
       patches: patchHashes,
-      licenses: tintUpstreams().map(({ license, licenseTexts, excludedLicenses }) => ({
-        license,
-        licenseTexts,
-        excludedLicenses,
+      licenses: tintUpstreams().map((upstream) => ({
+        license: upstream.license,
+        licenseTexts: upstream.licenseTexts,
+        excludedLicenses: upstream.excludedLicenses,
+        portedLicenses: upstream.portedLicenses,
       })),
       noticeTool: noticeToolDigest(),
       headerTrees: TINT_HEADER_TREES,

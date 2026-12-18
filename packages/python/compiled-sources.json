@@ -891,7 +891,7 @@
     },
     "Lib/site.py": {
       "reason": "Its strings only name the copyright and license prompts",
-      "sha256": "e5cd46ebec5d0953870621348f14b483525092d5516a42747007482120d936e9"
+      "sha256": "9387482573d09747cbd42f938fb2e13fb61abb71b4c92cbe638eadb96124e90c"
     }
   },
   "generated": {

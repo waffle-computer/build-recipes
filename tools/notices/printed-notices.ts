@@ -15,11 +15,12 @@ const BETWEEN_PRINTED_LINES = [
   // Calls such as `puts("")`, `fputs("", file)`, `fprintf(file, "")` and `file.write("")`.
   /^(\s*,\s*\w+)?\s*\)[\s;]*([\w.]+\.)?(\w*print\w*|f?puts|write)\s*\(\s*(\w+\s*,\s*)?\w{0,2}$/,
 ] as const
-/** In Python a comma separates the arguments of a call, such as the values of a template. */
-const BETWEEN_PYTHON_LINES = [/^[\s+\\]*$/].concat(BETWEEN_PRINTED_LINES.slice(1))
+/** Opens the values of a Python template, as in `template % ("2001 First", "First")`. */
+const TEMPLATE_VALUES_START = /%\s*\([^()]*$/
 const STRING_LITERAL = /^("""|'''|"|')([\s\S]*)\1$/
 const ESCAPED_LAYOUT: Readonly<Record<string, string>> = { "\n": "", n: "\n", t: "\t" }
-const COMMENT_DELIMITER = /\/\*|\*\//
+/** Only at the edge of a line, because a path pattern such as `licenses/*` has one too. */
+const COMMENT_DELIMITER = /^\s*\/\*|\*\/\s*$/m
 
 function printedText(literal: string): string {
   const content = STRING_LITERAL.exec(literal)?.[2] ?? ""
@@ -29,15 +30,19 @@ function printedText(literal: string): string {
 }
 
 /** The strings in a program, with those it prints as consecutive lines joined. */
-function printedTexts(path: string, style: CommentStyle, text: string): string[] {
-  const separators = path.includes(".py") ? BETWEEN_PYTHON_LINES : BETWEEN_PRINTED_LINES
+function printedTexts(style: CommentStyle, text: string): string[] {
   const printed: string[][] = []
   let end = -1
+  let inTemplateValues = false
   for (const match of text.matchAll(style)) {
     if (match[1] !== undefined) continue
     const line = printedText(match[0])
-    const between = text.slice(end, match.index)
-    if (end >= 0 && separators.some((separator) => separator.test(between))) {
+    const between = text.slice(Math.max(0, end), match.index)
+    inTemplateValues =
+      TEMPLATE_VALUES_START.test(between) || (inTemplateValues && !between.includes(")"))
+    const isNextValue = inTemplateValues && between.includes(",")
+    const isNextLine = BETWEEN_PRINTED_LINES.some((separator) => separator.test(between))
+    if (end >= 0 && isNextLine && !isNextValue) {
       printed.at(-1)?.push(line)
     } else {
       printed.push([line])
@@ -57,8 +62,8 @@ function hasWords(text: string): boolean {
 }
 
 /** Notices a program prints, such as the header of the file it generates, or in a docstring. */
-export function printedNotices(path: string, style: CommentStyle, text: string): string[] {
-  return printedTexts(path, style, text)
+export function printedNotices(style: CommentStyle, text: string): string[] {
+  return printedTexts(style, text)
     .filter((printed) => hasWords(printed) && isNotice(printed))
     .flatMap((printed) => {
       const found = commentNotices(COMMENT_STYLE.C, printed)

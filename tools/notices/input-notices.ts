@@ -43,8 +43,19 @@ export function parseUnshippedNotices(value: unknown, label: string): UnshippedN
 /** Frames a notice in ncurses' tables, where a long manual follows it in the same comment. */
 const HASH_RULE = /^#{20,}$/m
 const BASH_BUILTIN_HEADER_END = /^\$PRODUCES /m
-/** A notice outside comments and strings, where `license` alone may name a variable. */
-const NOTICE_LINE = /(copyright|©|\(c\)) ?[^();]{0,60}\b(19|20)\d{2}\b|all rights reserved/i
+/**
+ * A notice outside comments and strings. There `license` alone may name a variable, `COPYRIGHT_YEAR`
+ * a constant, and `(c)` can be the argument of a call.
+ */
+const NOTICE_LINE = new RegExp(
+  [
+    String.raw`(\bcopyright\b|©|(?<!\w)\(c\)) ?[^();]{0,60}\b(19|20)\d{2}\b`,
+    "all rights reserved",
+    "SPDX-License-Identifier:",
+    "permission is hereby granted",
+  ].join("|"),
+  "i",
+)
 
 /** Whether a file has no prose outside comments and strings, where `license` may name a variable. */
 function isCode(path: string): boolean {
@@ -105,7 +116,7 @@ export function inputNotices(
   const body = text.slice(header.length)
   const style = commentStyle(path) ?? styleOfOpening(body)
   const read = noticeParagraphs(header).concat(comments(style, body))
-  const printed = style !== undefined && isCode(path) ? printedNotices(path, style, body) : []
+  const printed = style !== undefined && isCode(path) ? printedNotices(style, body) : []
   const unread = unreadNotices(path, style, body, read)
   if (Object.hasOwn(unshipped, path)) {
     assertLeftOut(path, printed.concat(unread), unshipped[path]?.sha256 ?? "")
