@@ -52,6 +52,7 @@ export interface BuiltWinkDemos {
   readonly sceneWasm: string
   readonly blenderCapsWasm: string
   readonly wgslCacheTestWasm: string
+  readonly wgslNamesTestWasm: string
   readonly threadedTest: PreparedThreadedDemo
   readonly sizes: {
     readonly libWinkBytes: number
@@ -288,6 +289,18 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const wgslNamesTestWasm = linkWinkDemo(
+    {
+      target: wasiTarget,
+      name: "wink-wgsl-names-test",
+      sources: [join(packageRoot, "tests/wink_wgsl_names_test.c")],
+      includeWayland: false,
+      extraCFlags: [`-I${mesaIncludeDir}`, "-Wall", "-Wextra", "-Werror"],
+    },
+    wink,
+    sdk,
+  )
+
   const threadedRawWasm = linkWinkDemo(
     {
       target: WASI_THREADS_TARGET,
@@ -310,6 +323,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sceneWasm,
     blenderCapsWasm,
     wgslCacheTestWasm,
+    wgslNamesTestWasm,
     threadedTest,
     sizes: {
       libWinkBytes: wink.winkBytes,
