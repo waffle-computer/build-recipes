@@ -52,6 +52,7 @@ const planVariants: Readonly<Record<string, LibpythonPlanInputs>> = {
   },
   "SDK path": { ...planInputs, config: { ...config, sdk: PROBE.path } },
   "host runner node": { ...planInputs, node: PROBE.path },
+  "zlib prefix": { ...planInputs, zlibPrefix: PROBE.path },
   "host runner command": { ...planInputs, wasiCommand: PROBE.path },
 }
 

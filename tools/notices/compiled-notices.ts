@@ -13,7 +13,22 @@ const HASH_COMMENT =
 const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g
 
 const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
-  [".c", ".cc", ".cpp", ".def", ".h", ".hpp", ".inc", ".inl", ".l", ".rs", ".S", ".y"]
+  [
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cxx",
+    ".def",
+    ".h",
+    ".hpp",
+    ".hxx",
+    ".inc",
+    ".inl",
+    ".l",
+    ".rs",
+    ".S",
+    ".y",
+  ]
     .map((extension): [string, RegExp] => [extension, C_COMMENT])
     .concat(
       [".py", ".yaml"].map((extension): [string, RegExp] => [extension, HASH_COMMENT]),
@@ -45,17 +60,26 @@ const NOTICE_TEXT = new RegExp(
 const LICENSE_POINTER =
   /For the full copyright and license information, please view the LICENSE( file that was distributed with this source code\.?)?/gi
 
-function readSourceText(path: string): string {
+export function readSourceText(path: string): string {
   const bytes = readFileSync(path)
   const text = bytes.toString("utf8")
   // A few old sources are latin1, which is not valid UTF-8.
   return text.includes("\uFFFD") ? bytes.toString("latin1") : text
 }
 
+function commentSyntax(path: string): RegExp | undefined {
+  // `name.h.in` and `name.h.cmake.in` are templates for `name.h`.
+  return COMMENT_SYNTAX.get(extname(path.replace(/(\.cmake)?\.in$/, "")))
+}
+
+/** Whether notices can be read from a file. Build scripts, objects and data files have none. */
+export function hasCommentSyntax(path: string): boolean {
+  return commentSyntax(path) !== undefined
+}
+
 /** Comments in a source file that carry a copyright line or license terms. */
 export function noticeComments(path: string, text: string): string[] {
-  // `name.def.in` is a template for `name.def`.
-  const syntax = COMMENT_SYNTAX.get(extname(path.replace(/\.in$/, "")))
+  const syntax = commentSyntax(path)
   assert.ok(syntax, `No comment syntax is known for ${path}`)
   return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter((comment) =>
     NOTICE_TEXT.test(withoutDecoration(comment).replace(LICENSE_POINTER, "")),
@@ -66,6 +90,12 @@ const COPYRIGHT_LINE = /(copyright|\(c\)|©).*\d{4}/i
 
 function withoutDecoration(text: string): string {
   return text.replace(/[\s/*#]+/g, " ").trim()
+}
+
+/** Whether every line of `notice` is in the recorded notices, whatever its comment style. */
+export function recordsNotice(recorded: string, notice: string): boolean {
+  const text = withoutDecoration(recorded)
+  return notice.split("\n").every((line) => text.includes(withoutDecoration(line)))
 }
 
 interface NoticeGroup {
