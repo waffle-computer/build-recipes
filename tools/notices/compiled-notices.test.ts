@@ -87,6 +87,15 @@ describe("notice comments", () => {
     expect(noticeComments("config.h.prebuilt", `${header}\n#define SIZE 4\n`)).toEqual([header])
     const notice = `"copyright" : [ "Copyright: 2014 Grammar Holder", "License: MIT" ]`
     expect(noticeComments("core.grammar.json", `{ ${notice}, "revision" : 7 }`)).toEqual([notice])
+    const bracketed = '"_comment": ["Copyright [2001] \\"Holder\\"", "All rights reserved."]'
+    expect(noticeComments("dawn.json", `{ ${bracketed}, "a": [] }`)).toEqual([bracketed])
+  })
+
+  test("reads the comments of libpng's option tables", () => {
+    const copied = "com options.h\ncom\ncom Copyright (c) 2001 Holder"
+    const hash = "# Copyright (c) 2002 Other"
+    const table = `${hash}\n\n${copied}\n\noption READ\ncom not a notice\n`
+    expect(noticeComments("options.dfa", table)).toEqual([hash, copied])
   })
 
   test("leaves out a header that only points at the license file", () => {
