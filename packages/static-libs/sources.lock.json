@@ -245,8 +245,8 @@
       "archive": "https://download.sourceforge.net/freetype/freetype-2.13.3.tar.gz",
       "archiveSha256": "5c3a8e78f7b24c20b25b54ee575d6daa40007a5f4eea2845861c3409b3021747",
       "archiveBytes": 4063324,
-      "spdx": "FTL AND MIT",
-      "selectedFrom": "(FTL OR GPL-2.0-or-later) AND MIT",
+      "spdx": "BSL-1.0 AND FTL AND MIT",
+      "selectedFrom": "BSL-1.0 AND (FTL OR GPL-2.0-or-later) AND MIT",
       "licenses": [
         {
           "path": "LICENSE.TXT",
@@ -348,7 +348,7 @@
       "archive": "https://github.com/libexpat/libexpat/archive/R_2_7_5.tar.gz",
       "archiveSha256": "7e23daf05f0ab028570d709ce48d724802baa6e4fbfa4db9b7cee3b72ee2062b",
       "archiveBytes": 8449555,
-      "spdx": "MIT",
+      "spdx": "CC0-1.0 AND MIT",
       "licenses": [
         {
           "path": "COPYING",

@@ -49,6 +49,10 @@ export interface CompiledUpstream {
   readonly name: string
   /** Where the two tracked files live. */
   readonly directory: string
+  /** The command that rewrites them. */
+  readonly recordCommand: string
+  /** When set, preparing the source copies it here for the recorder instead of checking it. */
+  readonly recordDirectory?: string
 }
 
 export interface PreparedSource {
@@ -72,14 +76,21 @@ const FAMILY_UPSTREAM_NAMES = {
 export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES
 
 const TRACKED_FILE = { SOURCES: "compiled-sources.json", NOTICES: "compiled-notices.txt" } as const
-/** When set, preparing a source copies it here for the recorder instead of checking it. */
+/**
+ * Carries a family's `recordDirectory` into its build steps. Only `familyUpstream` reads it: the
+ * libraries a family links are built in the same process, and are always checked.
+ */
 export const RECORD_DIRECTORY_ENV = "WAFFLE_RECORD_COMPILED_SOURCES"
 const SNAPSHOT = { SOURCE: "source", PIN: "pin" } as const
 const GENERATED_BASE = { SOURCE: "<source>", WORKING_DIRECTORY: "<working directory>" } as const
-const RECORD_COMMAND = "bun scripts/record-compiled-sources.ts"
 
 export function isCompiledFamily(family: string): family is CompiledFamily {
   return Object.hasOwn(FAMILY_UPSTREAM_NAMES, family)
+}
+
+/** The tracked list, for the recorders to format. The notices are plain text. */
+export function compiledSourcesPath({ directory }: CompiledUpstream): string {
+  return join(directory, TRACKED_FILE.SOURCES)
 }
 
 /** The gate that a family's traced build read only listed files. */
@@ -89,7 +100,12 @@ export function compiledSourcesGate(family: CompiledFamily): string {
 
 /** The C upstream a program family compiles. */
 export function familyUpstream(family: CompiledFamily): CompiledUpstream {
-  return { name: FAMILY_UPSTREAM_NAMES[family], directory: join(PACKAGES_ROOT, family) }
+  return {
+    name: FAMILY_UPSTREAM_NAMES[family],
+    directory: join(PACKAGES_ROOT, family),
+    recordCommand: `bun scripts/record-compiled-sources.ts ${family}`,
+    recordDirectory: process.env[RECORD_DIRECTORY_ENV],
+  }
 }
 
 function assertPaths(value: unknown, label: string): string[] {
@@ -97,8 +113,8 @@ function assertPaths(value: unknown, label: string): string[] {
   return value.map((path, index) => assertNonEmptyString(path, `${label}[${index}]`))
 }
 
-function readSourcesRecord({ directory }: CompiledUpstream) {
-  const path = join(directory, TRACKED_FILE.SOURCES)
+function readSourcesRecord(upstream: CompiledUpstream) {
+  const path = compiledSourcesPath(upstream)
   const record = assertPlainObject(parseStrictJson(readFileSync(path, "utf8")), path, [
     "pin",
     "roots",
@@ -131,8 +147,8 @@ export function readTracedSources(upstream: CompiledUpstream): TracedSources {
 }
 
 /** The tracked notices of an upstream's compiled files, ready to append to a notices file. */
-export function compiledSourceNotices({ directory }: CompiledUpstream): string {
-  if (process.env[RECORD_DIRECTORY_ENV] !== undefined) return ""
+export function compiledSourceNotices({ directory, recordDirectory }: CompiledUpstream): string {
+  if (recordDirectory !== undefined) return ""
   return readFileSync(join(directory, TRACKED_FILE.NOTICES), "utf8")
 }
 
@@ -157,16 +173,15 @@ function snapshotSource(recordDirectory: string, source: PreparedSource): void {
  * this when it prepares its source, so a source bump fails until its notices are recorded again.
  */
 export function verifyCompiledNotices(upstream: CompiledUpstream, source: PreparedSource): void {
-  const recordDirectory = process.env[RECORD_DIRECTORY_ENV]
-  if (recordDirectory !== undefined) {
-    snapshotSource(recordDirectory, source)
+  if (upstream.recordDirectory !== undefined) {
+    snapshotSource(upstream.recordDirectory, source)
     return
   }
   const sources = readCompiledSources(upstream)
   assert.equal(
     sources.pin,
     source.pin,
-    `The compiled file list of ${upstream.name} is from another source; run ${RECORD_COMMAND}`,
+    `The compiled file list of ${upstream.name} is from another source; run ${upstream.recordCommand}`,
   )
   verifyLicenseFiles(
     upstream.name,
@@ -176,7 +191,7 @@ export function verifyCompiledNotices(upstream: CompiledUpstream, source: Prepar
   )
   assert.ok(
     noticesInSource(upstream.name, source.root, sources) === compiledSourceNotices(upstream),
-    `The notices in the compiled files of ${upstream.name} changed; run ${RECORD_COMMAND}`,
+    `The notices in the compiled files of ${upstream.name} changed; run ${upstream.recordCommand}`,
   )
 }
 
@@ -231,7 +246,7 @@ export function assertCompiledSourcesListed(upstream: CompiledUpstream, trace: C
   assert.deepEqual(
     read.generated.filter((entry) => !written.has(entry)),
     [],
-    `${upstream.name} compiles files its list lacks; run ${RECORD_COMMAND}`,
+    `${upstream.name} compiles files its list lacks; run ${upstream.recordCommand}`,
   )
 }
 
@@ -262,8 +277,9 @@ function sourceRoots(members: ReadonlySet<string>, locations: readonly string[])
 }
 
 function readPreviousLicenses(upstream: CompiledUpstream): LicenseFiles {
-  const tracked = join(upstream.directory, TRACKED_FILE.SOURCES)
-  return existsSync(tracked) ? readCompiledSources(upstream).licenses : NO_LICENSE_FILES
+  return existsSync(compiledSourcesPath(upstream))
+    ? readCompiledSources(upstream).licenses
+    : NO_LICENSE_FILES
 }
 
 /** Rewrite an upstream's list and notices from a traced build and the source it prepared. */
@@ -287,10 +303,7 @@ export function recordCompiledSources(
 }
 
 function writeSources(upstream: CompiledUpstream, root: string, sources: CompiledSources): void {
-  writeFileSync(
-    join(upstream.directory, TRACKED_FILE.SOURCES),
-    `${JSON.stringify(sources, null, 2)}\n`,
-  )
+  writeFileSync(compiledSourcesPath(upstream), `${JSON.stringify(sources, null, 2)}\n`)
   writeFileSync(
     join(upstream.directory, TRACKED_FILE.NOTICES),
     noticesInSource(upstream.name, root, sources),

@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { describe, test } from "bun:test"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
@@ -34,8 +34,10 @@ import {
   STATIC_LIBS_DRIVER_FILES,
   STATIC_LIBS_DRIVER_TREES,
   STATIC_LIBS_LOCK_PATH,
+  STATIC_LIBS_PACKAGE_DIR,
   staticLibraryClosure,
   staticLibraryDirectory,
+  staticLibraryNotices,
   staticLibraryUpstream,
   trackedLicensePath,
   type StaticLibrary,
@@ -106,6 +108,21 @@ describe("static-libs lock", () => {
     }
   })
 
+  test("a family's notices carry the license files and compiled notices of what it links", () => {
+    for (const family of [FAMILY.TAR, FAMILY.GIT_WASI]) {
+      const shipped = staticLibraryNotices(repoRoot, family).join("\n")
+      for (const library of FAMILY_STATIC_LIBRARIES[family] ?? []) {
+        const compiled = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))
+        assert.ok(compiled.length > 0, `${library} compiled notices`)
+        assert.ok(shipped.includes(compiled), `${family} ships the notices of ${library}`)
+        for (const license of lock[library].licenses) {
+          const text = readFileSync(resolve(repoRoot, trackedLicensePath(library, license)), "utf8")
+          assert.ok(shipped.includes(text), `${family} ships ${library} ${license.path}`)
+        }
+      }
+    }
+  })
+
   test("declared SPDX identifiers are permissive and record any selected branch", () => {
     for (const library of libraries) {
       const pin = lock[library]
@@ -173,7 +190,31 @@ function keyFixture(): string {
   return root
 }
 
+const NOTICE_MODULES = "tools/notices"
+
+/** Modules in `tools/notices` that `entry` runs, followed through their imports. */
+function noticeModules(entry: string, found = new Set<string>()): ReadonlySet<string> {
+  const source = readFileSync(resolve(repoRoot, entry), "utf8")
+  for (const { path } of new Bun.Transpiler({ loader: "ts" }).scanImports(source)) {
+    const module = path.startsWith(".") ? join(dirname(entry), path) : path
+    if (dirname(module) !== NOTICE_MODULES || found.has(module)) continue
+    found.add(module)
+    noticeModules(module, found)
+  }
+  return found
+}
+
 describe("static-library cache keys", () => {
+  test("every module that checks notices is a driver input", () => {
+    const entries = readdirSync(resolve(repoRoot, STATIC_LIBS_PACKAGE_DIR, "scripts"))
+    const modules = entries.flatMap((name) =>
+      Array.from(noticeModules(`${STATIC_LIBS_PACKAGE_DIR}/scripts/${name}`)),
+    )
+    assert.ok(modules.includes(`${NOTICE_MODULES}/license-files.ts`))
+    const missing = modules.filter((module) => !STATIC_LIBS_DRIVER_FILES.includes(module))
+    assert.deepEqual(missing, [])
+  })
+
   test(
     "a recipe change rekeys the library and its dependents only",
     () => {

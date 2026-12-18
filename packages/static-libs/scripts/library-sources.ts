@@ -37,8 +37,6 @@ export interface GeneratedNotice {
   readonly text: string
 }
 
-const RECORD_LIBRARY_COMMAND = "bun packages/static-libs/scripts/cli.ts record"
-
 function filesUnder(directory: string): string[] {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -76,7 +74,6 @@ export function librarySources(build: FinishedBuild): LibrarySources {
   const inside = (directory: string) => read.filter((path) => path.startsWith(`${directory}/`))
   const generated = inside(build.buildDir)
     .concat(inside(build.includeDir))
-    .filter(hasCommentSyntax)
     .flatMap((path) => noticeComments(path, readSourceText(path)).map((text) => ({ path, text })))
   // CMake scripts can read a source without Ninja knowing, as zlib's does with `zconf.h`.
   const origins = generated.flatMap((notice) => noticeOrigins(upstream, notice))
@@ -99,7 +96,7 @@ export function assertLibrarySourcesRecorded(
   assert.deepEqual(
     files.filter((path) => !listed.has(path)),
     [],
-    `${upstream.name} compiles files its list lacks; run ${RECORD_LIBRARY_COMMAND} ${upstream.name}`,
+    `${upstream.name} compiles files its list lacks; run ${upstream.recordCommand}`,
   )
   const recorded = compiledSourceNotices(upstream)
   for (const { path, text } of generated) {
