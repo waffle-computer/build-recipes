@@ -16,6 +16,7 @@ describe("static library gates", () => {
         const file = singleBunTestFile(gate)
         expect(file).toBeDefined()
         expect(existsSync(join(gate.cwd, file ?? ""))).toBe(true)
+        expect(gate.hangCapMs).toBeGreaterThan(0)
       }
     })
   }

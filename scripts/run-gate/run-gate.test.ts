@@ -165,6 +165,22 @@ describe("runGate", () => {
     expect(existsSync(gate.summary)).toBe(false)
   })
 
+  test("kills a command that blocks its own event loop", async () => {
+    const gate = fakeGate({ output: "", status: 0, failures: 0 })
+    const step = {
+      ...gate.step,
+      args: ["-e", "const spin = () => Promise.resolve().then(spin); spin()"],
+      hangCapMs: 500,
+    }
+    await expect(runGate(step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+  })
+
+  test("does not wait for a process the killed command started", async () => {
+    const gate = fakeGate({ output: "", status: 0, failures: 0 })
+    const step = { ...gate.step, command: "sh", args: ["-c", "sleep 20 & wait"], hangCapMs: 100 }
+    await expect(runGate(step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+  })
+
   test("does not retry when the running Bun is not 1.4.4", async () => {
     const gate = fakeGate({ output: fixture("allocator-malloc-ci.txt"), status: 139, failures: 1 })
     const logs: string[] = []

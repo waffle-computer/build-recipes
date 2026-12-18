@@ -18,6 +18,10 @@ export interface GateRun {
   readonly output: string
 }
 
+interface FinishedGate extends GateRun {
+  readonly hung: boolean
+}
+
 export interface GateRunnerOptions {
   readonly runningBunVersion: string | undefined
   readonly summaryPath: string | undefined
@@ -45,9 +49,10 @@ function exitStatus(code: number | null, signal: NodeJS.Signals | null): number 
 }
 
 /** Runs a gate with inherited stdin, mirroring its output while keeping the tail for diagnosis. */
-function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<GateRun> {
+function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<FinishedGate> {
   return new Promise((resolve, reject) => {
     let tail = ""
+    let hung = false
     const keep = (chunk: Buffer, sink: NodeJS.WriteStream) => {
       if (mirrorOutput) sink.write(chunk)
       tail = (tail + chunk.toString("utf8")).slice(-OUTPUT_TAIL_CHARS)
@@ -59,10 +64,22 @@ function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<GateRun> {
     })
     child.stdout.on("data", (chunk: Buffer) => keep(chunk, process.stdout))
     child.stderr.on("data", (chunk: Buffer) => keep(chunk, process.stderr))
-    child.once("error", reject)
-    child.once("close", (code, signal) =>
-      resolve({ status: exitStatus(code, signal), output: tail }),
-    )
+    const stop = () => {
+      hung = true
+      child.kill(constants.signals.SIGKILL)
+      // A process the child started can hold these open, and "close" waits for them.
+      child.stdout.destroy()
+      child.stderr.destroy()
+    }
+    const cap = step.hangCapMs === undefined ? undefined : setTimeout(stop, step.hangCapMs)
+    child.once("error", (error) => {
+      clearTimeout(cap)
+      reject(error)
+    })
+    child.once("close", (code, signal) => {
+      clearTimeout(cap)
+      resolve({ status: exitStatus(code, signal), output: tail, hung })
+    })
   })
 }
 
@@ -118,10 +135,12 @@ function reportRetry(
   )
 }
 
-function failure(step: GateCommand, run: GateRun): Error {
-  return new Error(
-    `Gate ${step.name} failed: ${step.command} ${step.args.join(" ")} exited with status ${run.status}`,
-  )
+function failure(step: GateCommand, { hung, status }: FinishedGate): Error {
+  const command = `${step.command} ${step.args.join(" ")}`
+  const outcome = hung
+    ? `hung and was killed after ${step.hangCapMs} ms`
+    : `exited with status ${status}`
+  return new Error(`Gate ${step.name} failed: ${command} ${outcome}`)
 }
 
 /**
