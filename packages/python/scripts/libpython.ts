@@ -37,7 +37,7 @@ import {
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
 import {
   SOURCE_RECEIPT_FILE,
-  ensurePreparedPythonSource,
+  verifiedPythonSource,
   pythonSource,
   regularFiles,
   sha256,
@@ -350,7 +350,7 @@ async function compile(
   assert.ok(hasSysrootOutputs(config.sysroot, LIBPYTHON_TARGET), "Incomplete threads sysroot")
   const plan = libpythonPlan(inputs)
   const source = resolve(work, "source")
-  cpSync(await ensurePreparedPythonSource(packageRoot), source, {
+  cpSync(await verifiedPythonSource(packageRoot), source, {
     recursive: true,
     errorOnExist: true,
   })

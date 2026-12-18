@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { execFileSync } from "node:child_process"
 import {
   chmodSync,
   copyFileSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { readWasiLibcPin, runtimeBuildInputs } from "@waffle-os/runtime/tooling"
+import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
 import { workspaceRoot } from "./build-config.ts"
 import {
   coreutilsStagedCacheKey,
@@ -188,6 +190,35 @@ test("coreutils staged cache key forces a miss on producer, toolchain, env, and 
     expect(computeKey({ root: otherRoot })).not.toBe(baseline)
   } finally {
     rmSync(otherRoot, { recursive: true, force: true })
+  }
+})
+
+test("a change to either compiled notices file changes the key", () => {
+  const repo = mkdtempSync(resolve(tmpdir(), "waffle-coreutils-inputs-"))
+  const notices = "packages/coreutils/compiled-notices.txt"
+  const sources = "packages/coreutils/compiled-sources.json"
+  try {
+    mkdirSync(resolve(repo, "packages/coreutils"), { recursive: true })
+    copyFileSync(
+      resolve(workspaceRoot, "waffle-sdk.lock.json"),
+      resolve(repo, "waffle-sdk.lock.json"),
+    )
+    for (const path of [notices, sources]) writeFileSync(resolve(repo, path), "recorded\n")
+    execFileSync("git", ["init", "--quiet"], { cwd: repo })
+    execFileSync("git", ["add", "."], { cwd: repo })
+    const keyWith = () =>
+      computeKey({
+        root: repo,
+        fileHashes: hashTrackedInputs(repo, coreutilsStagedTrackedInputPaths, "Coreutils"),
+      })
+    const baseline = keyWith()
+    writeFileSync(resolve(repo, notices), "changed\n")
+    const withNotices = keyWith()
+    expect(withNotices).not.toBe(baseline)
+    writeFileSync(resolve(repo, sources), "changed\n")
+    expect(keyWith()).not.toBe(withNotices)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
   }
 })
 

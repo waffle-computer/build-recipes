@@ -14,7 +14,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 import { admitProgramArtifacts } from "./program-admission.ts"
-import { wasiLibcNotices } from "./program-notices.ts"
+import { wasiLibcNotices } from "./notices/library-notices.ts"
 import {
   PYTHON_CANONICAL_ARGV0,
   PYTHON_PRODUCER_FILENAME,

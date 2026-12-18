@@ -1,0 +1,11 @@
+{
+  "pin": "16a79708d089423ec0c3d32f25e7ca97ae58e97b",
+  "roots": ["<scratch>/waffle-grep-build-*/source"],
+  "files": ["file.c", "grep.c", "grep.h", "queue.c", "util.c"],
+  "generated": [],
+  "licenses": {
+    "included": [],
+    "shipped": {},
+    "excluded": {}
+  }
+}

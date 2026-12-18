@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { chromium, type Browser, type Page } from "playwright"
 import {
   WebGpuAdapterNotReadyError,
@@ -8,6 +8,10 @@ import {
 
 /* A short test-scoped deadline; the production default is ADAPTER_READY_TIMEOUT_MS. */
 const TEST_READY_OPTIONS = { timeoutMs: 1_000, pollMs: 50 } as const
+/* Playwright waits 180 s by default. Failing before the hang cap below keeps its error. */
+const BROWSER_LAUNCH_TIMEOUT_MS = 30_000
+/* Hang cap for the hooks and for each test. */
+const TEST_TIMEOUT_MS = 60_000
 const NULLS_BEFORE_ADAPTER = 3
 const NEVER = -1
 const STUB_PAGE = "data:text/html,<!doctype html><title>adapter stub</title>"
@@ -30,10 +34,12 @@ interface StubWindow {
   __requestAdapterCalls?: number
 }
 
+setDefaultTimeout(TEST_TIMEOUT_MS)
+
 let browser: Browser
 
 beforeAll(async () => {
-  browser = await chromium.launch({ headless: true })
+  browser = await chromium.launch({ headless: true, timeout: BROWSER_LAUNCH_TIMEOUT_MS })
 })
 
 afterAll(async () => {

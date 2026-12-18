@@ -122,7 +122,7 @@ export async function buildRipgrep(options: RipgrepBuildOptions = {}) {
 
 export async function writeRipgrepNotices() {
   await prepareRipgrepSource()
-  const notices = await ripgrepNotices(source, process.env)
+  const notices = ripgrepNotices(source, process.env)
   const distDir = resolve(packageRoot, "dist")
   mkdirSync(distDir, { recursive: true })
   await writeFile(resolve(distDir, "rg.NOTICES.txt"), notices)

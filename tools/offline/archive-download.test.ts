@@ -63,23 +63,74 @@ test("connect errors, server errors and silence each move on to the next mirror"
   expect(requested).toEqual([origin, first, second, third] as string[])
 })
 
-test("a missing archive or wrong bytes fail without asking another mirror", async () => {
-  const missing = stubFetch(() => new Response(null, { status: 404 }))
-  await expect(downloadPinnedArchive(pin(GNU_URL))).rejects.toThrow(/HTTP 404/)
-  expect(missing).toEqual([GNU_URL])
-
-  const truncated = stubFetch(() => new Response(PAYLOAD.subarray(1)))
-  await expect(downloadPinnedArchive(pin(GNU_URL))).rejects.toThrow(/size mismatch/)
-  expect(truncated).toEqual([GNU_URL])
+test("a connection that drops after the headers moves on to the next mirror", async () => {
+  const [origin, first] = archiveDownloadUrls(GNU_URL)
+  const requested = stubFetch((url) => {
+    if (url !== origin) return new Response(PAYLOAD)
+    const dropped = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(PAYLOAD.subarray(0, 4)),
+      pull: (controller) => controller.error(new Error("socket closed")),
+    })
+    return new Response(dropped)
+  })
+  expect(await downloadPinnedArchive(pin(GNU_URL))).toEqual(PAYLOAD)
+  expect(requested).toEqual([origin, first] as string[])
 })
 
-test("mirror bytes must match the pinned digest", async () => {
+test("a body that stalls after the headers moves on to the next mirror", async () => {
   const [origin, first] = archiveDownloadUrls(GNU_URL)
-  const tampered = PAYLOAD.map((byte) => byte ^ 0xff)
+  const requested = stubFetch((url, signal) => {
+    if (url !== origin) return new Response(PAYLOAD)
+    const stalled = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(PAYLOAD.subarray(0, 4))
+        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
+      },
+    })
+    return new Response(stalled)
+  })
+  const bytes = await downloadPinnedArchive(pin(GNU_URL), { downloadTimeoutMs: 10 })
+  expect(bytes).toEqual(PAYLOAD)
+  expect(requested).toEqual([origin, first] as string[])
+})
+
+for (const status of [403, 404, 429]) {
+  test(`a mirror that answers ${status} does not stop the fallback`, async () => {
+    const [origin, first, second] = archiveDownloadUrls(GNU_URL)
+    const requested = stubFetch((url) => {
+      if (url === origin) return new Response(null, { status: 503 })
+      return url === first ? new Response(null, { status }) : new Response(PAYLOAD)
+    })
+    expect(await downloadPinnedArchive(pin(GNU_URL))).toEqual(PAYLOAD)
+    expect(requested).toEqual([origin, first, second] as string[])
+  })
+}
+
+test("a rate-limited origin and a maintenance page both move on", async () => {
+  const [origin, first, second] = archiveDownloadUrls(GNU_URL)
+  const requested = stubFetch((url) => {
+    if (url === origin) return new Response(null, { status: 429 })
+    return new Response(url === first ? "<html>Back soon</html>" : PAYLOAD)
+  })
+  expect(await downloadPinnedArchive(pin(GNU_URL))).toEqual(PAYLOAD)
+  expect(requested).toEqual([origin, first, second] as string[])
+})
+
+test("an archive the origin does not have fails without asking a mirror", async () => {
+  const requested = stubFetch(() => new Response(null, { status: 404 }))
+  await expect(downloadPinnedArchive(pin(GNU_URL))).rejects.toThrow(/HTTP 404/)
+  expect(requested).toEqual([GNU_URL])
+})
+
+test("altered bytes stop the download, and the error names every host tried", async () => {
+  const [origin, first] = archiveDownloadUrls(GNU_URL)
+  const altered = PAYLOAD.map((byte) => byte ^ 0xff)
   const requested = stubFetch((url) =>
-    url === origin ? new Response(null, { status: 502 }) : new Response(tampered),
+    url === origin ? new Response(null, { status: 502 }) : new Response(altered),
   )
-  await expect(downloadPinnedArchive(pin(GNU_URL))).rejects.toThrow(/SHA-256 mismatch/)
+  const failure = await downloadPinnedArchive(pin(GNU_URL)).catch((error: Error) => error.message)
+  expect(failure).toContain(`${origin}: HTTP 502`)
+  expect(failure).toContain(`${first}: SHA-256 mismatch`)
   expect(requested).toEqual([origin, first] as string[])
 })
 

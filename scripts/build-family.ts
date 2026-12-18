@@ -14,6 +14,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
+import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
@@ -35,6 +36,12 @@ import {
   type FamilyBundleProgramRecord,
   type FamilyBundlePublicFile,
 } from "../tools/family-bundle.ts"
+import {
+  assertCompiledSourcesListed,
+  compiledSourcesGate,
+  familyUpstream,
+  isCompiledFamily,
+} from "../tools/notices/compiled-sources.ts"
 import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
   browserHelpers,
@@ -81,6 +88,7 @@ import {
   type FamilyProducerSpec,
 } from "./build-family-specs.ts"
 import { runGate, stripTokens } from "./run-gate/run-gate.ts"
+import { runTracedBuild } from "./traced-build.ts"
 
 export { ONBOARDED_FAMILIES_LIST, rawRoutesForFamily, type OnboardedFamily }
 
@@ -432,6 +440,28 @@ async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateRes
   }
 }
 
+/**
+ * Run a family's build. Builds of a C upstream are traced, so a file the compiler reads but the
+ * notice list lacks fails the build.
+ */
+async function buildFromSource(
+  spec: FamilyProducerSpec,
+  gates: FamilyBundleGateResult[],
+): Promise<void> {
+  if (!isCompiledFamily(spec.family)) {
+    for (const step of spec.buildSteps) await runGate(step, gates)
+    return
+  }
+  const traceDirectory = mkdtempSync(join(tmpdir(), `waffle-trace-${spec.family}-`))
+  try {
+    const traced = await runTracedBuild(spec, gates, traceDirectory)
+    assertCompiledSourcesListed(familyUpstream(spec.family), traced)
+  } finally {
+    rmSync(traceDirectory, { recursive: true, force: true })
+  }
+  gates.push({ name: compiledSourcesGate(spec.family), passed: true })
+}
+
 async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2))
   const spec = buildFamilySpecs()[args.family]
@@ -484,7 +514,7 @@ async function main(): Promise<void> {
     for (const step of spec.postRestoreBuildSteps) await runGate(step, gates)
   } else if (!args.skipBuild) {
     ensureCargoOfflineMetadataReady(args.family)
-    for (const step of spec.buildSteps) await runGate(step, gates)
+    await buildFromSource(spec, gates)
   }
   const helperEvidence = await verifyFamily(spec, gates)
 
