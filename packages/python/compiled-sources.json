@@ -911,8 +911,14 @@
     "Python/uniqueid.c"
   ],
   "unshippedNotices": {
-    "Lib/_sitebuiltins.py": "Its docstring only describes the prompt that prints the license",
-    "Lib/site.py": "Its strings only name the copyright and license prompts"
+    "Lib/_sitebuiltins.py": {
+      "reason": "Its docstring only describes the prompt that prints the license",
+      "sha256": "7f42bfa212018e33a154ed350544cc3856835ebd2f6fa4eb3b8c889dab2ce70c"
+    },
+    "Lib/site.py": {
+      "reason": "Its strings only name the copyright and license prompts",
+      "sha256": "9387482573d09747cbd42f938fb2e13fb61abb71b4c92cbe638eadb96124e90c"
+    }
   },
   "generated": {
     "from": {

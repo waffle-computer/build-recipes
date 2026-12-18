@@ -17,13 +17,12 @@ import {
   licenseFileSections,
   NO_LICENSE_FILES,
   parseLicenseFiles,
-  parseTextByPath,
   updateLicenseFiles,
   verifyLicenseFiles,
   type LicenseFiles,
 } from "./license-files.ts"
 import { FAMILY } from "../release-schema.ts"
-import { sourceFileNotices, type UnshippedNotices } from "./input-notices.ts"
+import { parseUnshippedNotices, sourceFileNotices, type UnshippedNotices } from "./input-notices.ts"
 import { formatNoticeSections } from "./source-notices.ts"
 
 /**
@@ -148,7 +147,7 @@ function readSourcesRecord(upstream: CompiledUpstream) {
     unshippedNotices:
       record.unshippedNotices === undefined
         ? undefined
-        : parseTextByPath(record.unshippedNotices, `${path} unshippedNotices`),
+        : parseUnshippedNotices(record.unshippedNotices, `${path} unshippedNotices`),
     ...(record.generated === undefined
       ? {}
       : { generated: parseGeneratedFiles(record.generated, `${path} generated`) }),

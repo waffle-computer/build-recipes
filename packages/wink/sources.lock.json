@@ -7,7 +7,7 @@
       "revision": "83a665eef4d10496044cdcc35fa69aa0b375e56e",
       "archive": "https://github.com/MercuryWorkshop/mesa-wink/archive/83a665eef4d10496044cdcc35fa69aa0b375e56e.tar.gz",
       "archiveSha256": "d1f38b61c710d1def36a1a83ed9c6b189e38e7bb39695ff6216916c87fa28544",
-      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0",
+      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0 AND Apache-2.0 WITH LLVM-exception AND NCSA",
       "licenseTexts": [
         {
           "path": "licenses/MIT",
@@ -26,10 +26,27 @@
           "sha256": "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7"
         }
       ],
+      "portedLicenses": [
+        {
+          "covers": "src/compiler/nir/nir_lower_idiv.c",
+          "path": "licenses/llvm-LICENSE.txt",
+          "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+          "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-11.0.0/llvm/LICENSE.TXT"
+        }
+      ],
       "unshippedNotices": {
-        "src/mesa/glapi/glapi/gen/gl_XML.py": "Prints a placeholder for files whose generator names no license.",
-        "src/mesa/glapi/glapi/gen/license.py": "Holds the license template of the generated files, which ship it filled in.",
-        "src/util/perf/u_trace.py": "Holds the license template of the generated files, which ship it filled in."
+        "src/mesa/glapi/glapi/gen/gl_XML.py": {
+          "reason": "Prints a placeholder for files whose generator names no license.",
+          "sha256": "a2892d9612af626870d4f33697388d8fcca4bb7197c586685998b7fa2454226e"
+        },
+        "src/mesa/glapi/glapi/gen/license.py": {
+          "reason": "Holds the license template of the generated files, which ship it filled in.",
+          "sha256": "bc1a3c3d5c47c9c846eea3b897f81d6b2246089eb5b2edea1f965c1a7cce292d"
+        },
+        "src/util/perf/u_trace.py": {
+          "reason": "Holds the license templates of the files it generates. Those this build generates ship theirs filled in.",
+          "sha256": "7fa3df04227b0d1c01bb9779aa8552840819db9b7daea0375e623d701467171b"
+        }
       },
       "patches": [
         "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",

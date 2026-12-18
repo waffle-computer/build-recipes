@@ -445,6 +445,7 @@ function installWaylandNotices(outDir: string, sources: readonly string[]): void
     [licenseFileSection("@waffle-os/runtime", runtimeLicenseFile)].concat(
       builtLibraryNotices({
         name: WAYLAND_NOTICES_LIBRARY,
+        packageRoot,
         upstreams: Object.entries(lockManifest.waylandUpstreams).map(([name, upstream]) => ({
           name,
           directory: name,

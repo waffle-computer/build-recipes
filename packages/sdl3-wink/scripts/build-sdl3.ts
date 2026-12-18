@@ -187,6 +187,7 @@ function computeSdlBuildKey(
       staged: stagedHashes,
       license: sourcesLock.upstreams.sdl3.license,
       licenseTexts: sourcesLock.upstreams.sdl3.licenseTexts,
+      portedLicenses: sourcesLock.upstreams.sdl3.portedLicenses,
       excludedLicenses: sourcesLock.upstreams.sdl3.excludedLicenses,
       packageLicenses: PACKAGE_LICENSE_FILES.map((path) => sha256File(join(packageRoot, path))),
       noticeTool: noticeToolDigest(),
@@ -242,6 +243,7 @@ function installSdlNotices(
     ).concat(
       builtLibraryNotices({
         name: "sdl3",
+        packageRoot,
         upstreams: [{ name: "sdl3", ...sourcesLock.upstreams.sdl3 }],
         sourceDir,
         buildDir,
