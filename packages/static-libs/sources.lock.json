@@ -28,8 +28,8 @@
       "archive": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
       "archiveSha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
       "archiveBytes": 2434947,
-      "spdx": "BSD-3-Clause",
-      "selectedFrom": "BSD-3-Clause OR GPL-2.0-only",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND MIT",
+      "selectedFrom": "(BSD-3-Clause OR GPL-2.0-only) AND BSD-2-Clause AND MIT",
       "licenses": [
         {
           "path": "LICENSE",
@@ -156,7 +156,7 @@
       "archive": "https://download.osgeo.org/libtiff/tiff-4.7.1.tar.gz",
       "archiveSha256": "f698d94f3103da8ca7438d84e0344e453fe0ba3b7486e04c5bf7a9a3fabe9b69",
       "archiveBytes": 4000609,
-      "spdx": "libtiff",
+      "spdx": "MIT AND libtiff",
       "licenses": [
         {
           "path": "LICENSE.md",
@@ -249,8 +249,8 @@
       "archive": "https://download.sourceforge.net/freetype/freetype-2.13.3.tar.gz",
       "archiveSha256": "5c3a8e78f7b24c20b25b54ee575d6daa40007a5f4eea2845861c3409b3021747",
       "archiveBytes": 4063324,
-      "spdx": "FTL AND MIT",
-      "selectedFrom": "(FTL OR GPL-2.0-or-later) AND MIT",
+      "spdx": "BSL-1.0 AND FTL AND MIT",
+      "selectedFrom": "BSL-1.0 AND (FTL OR GPL-2.0-or-later) AND MIT",
       "licenses": [
         {
           "path": "LICENSE.TXT",
@@ -352,7 +352,7 @@
       "archive": "https://github.com/libexpat/libexpat/archive/R_2_7_5.tar.gz",
       "archiveSha256": "7e23daf05f0ab028570d709ce48d724802baa6e4fbfa4db9b7cee3b72ee2062b",
       "archiveBytes": 8449555,
-      "spdx": "MIT",
+      "spdx": "CC0-1.0 AND MIT",
       "licenses": [
         {
           "path": "COPYING",
@@ -428,16 +428,6 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
-        },
-        {
-          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
-          "lines": [1, 27],
-          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
-        },
-        {
-          "path": "ext/sampleicc/src/include/icProfileHeader.h",
-          "lines": [77, 158],
-          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],

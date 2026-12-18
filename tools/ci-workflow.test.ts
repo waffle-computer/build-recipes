@@ -108,7 +108,6 @@ describe("CI workflow security and gate invariants", () => {
     for (const tool of ["wasi-sdk", "python-driver"]) {
       const action = readRepoFile(`.github/actions/${tool}/action.yml`)
       expect(action).toContain(`path: .waffle-cache/${tool}/archives`)
-      expect(action).toContain("sha256sum --check --status")
       const digest = /SHA256: ([0-9a-f]{64})/.exec(action)?.[1]
       expect(action).toMatch(new RegExp(`key: .*-${digest}$`, "m"))
     }

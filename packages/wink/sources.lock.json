@@ -17,7 +17,8 @@
         "patches/mesa-wink/0006-wink-detach-on-device-lost.patch",
         "patches/mesa-wink/0007-wink-waffle-preferred-surface-format.patch",
         "patches/mesa-wink/0008-wink-waffle-wgsl-cache-persist.patch",
-        "patches/mesa-wink/0009-depth-texture-bindings.patch"
+        "patches/mesa-wink/0009-depth-texture-bindings.patch",
+        "patches/mesa-wink/0010-grow-layout-caches.patch"
       ]
     },
     "dawn": {
