@@ -10,6 +10,7 @@ import {
   buildShellTestFixtures,
   COMMON_POSIX_SHELL_CASES,
   compileShellTestGuest,
+  countPromptWrites,
   createShellTestRuntime,
   EXIT_KIND,
   FIXTURE_BUILD_TIMEOUT_MS,
@@ -158,6 +159,19 @@ describe("dash 0.5.12 interactive PTY behavior", () => {
         await pty.send("\x04")
         const exitStatus = await pty.waitForExit()
         expect(exitStatus).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "draws the prompt after Enter in one terminal write",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/dash", ["-i"], {})
+      try {
+        expect(await countPromptWrites(pty)).toEqual([1, 1, 1, 1, 1])
       } finally {
         await pty.close()
       }
