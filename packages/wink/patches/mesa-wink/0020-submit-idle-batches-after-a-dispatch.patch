@@ -1,0 +1,128 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Submit an idle context batch after a dispatch too.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -2345,8 +2345,8 @@
+    uint64_t doom_serial;
+    struct list_head open_encoders;
+    unsigned local_encoders;
+-   /* Pending encoders closed so far: how long another has been open is
+-    * counted in these (gex_wgpu_submit_idle). */
++   /* Encoders closed so far, pending or a function's own: how long another
++    * has been open is counted in these (gex_wgpu_submit_idle). */
+    uint64_t encoders_closed;
+ };
+ 
+@@ -7352,8 +7352,7 @@
+ /* What the screens' lists hold, about. Guarded by doom_lock. */
+ uint64_t gex_wgpu_doomed_bytes;
+ 
+-/* About how much memory a texture has: without its smaller levels, and to the
+- * nearest size of a texel that matters to gex_wgpu_submit_idle. */
++/* How much memory a texture has, without its smaller levels. */
+ static uint64_t
+ gex_wgpu_texture_bytes(WGPUTexture texture)
+ {
+@@ -7372,7 +7371,62 @@
+    case WGPUTextureFormat_RGBA16Float:
+    case WGPUTextureFormat_RGBA16Uint:
+    case WGPUTextureFormat_RGBA16Sint:
++   case WGPUTextureFormat_RGBA16Unorm:
++   case WGPUTextureFormat_RGBA16Snorm:
++   case WGPUTextureFormat_Depth32FloatStencil8:
+       return texels * 8;
++   case WGPUTextureFormat_R16Float:
++   case WGPUTextureFormat_R16Uint:
++   case WGPUTextureFormat_R16Sint:
++   case WGPUTextureFormat_R16Unorm:
++   case WGPUTextureFormat_R16Snorm:
++   case WGPUTextureFormat_RG8Unorm:
++   case WGPUTextureFormat_RG8Snorm:
++   case WGPUTextureFormat_RG8Uint:
++   case WGPUTextureFormat_RG8Sint:
++   case WGPUTextureFormat_Depth16Unorm:
++      return texels * 2;
++   case WGPUTextureFormat_R8Unorm:
++   case WGPUTextureFormat_R8Snorm:
++   case WGPUTextureFormat_R8Uint:
++   case WGPUTextureFormat_R8Sint:
++   case WGPUTextureFormat_Stencil8:
++   /* Blocks of 4x4 texels in 16 bytes. */
++   case WGPUTextureFormat_BC2RGBAUnorm:
++   case WGPUTextureFormat_BC2RGBAUnormSrgb:
++   case WGPUTextureFormat_BC3RGBAUnorm:
++   case WGPUTextureFormat_BC3RGBAUnormSrgb:
++   case WGPUTextureFormat_BC5RGUnorm:
++   case WGPUTextureFormat_BC5RGSnorm:
++   case WGPUTextureFormat_BC6HRGBUfloat:
++   case WGPUTextureFormat_BC6HRGBFloat:
++   case WGPUTextureFormat_BC7RGBAUnorm:
++   case WGPUTextureFormat_BC7RGBAUnormSrgb:
++   case WGPUTextureFormat_ETC2RGBA8Unorm:
++   case WGPUTextureFormat_ETC2RGBA8UnormSrgb:
++   case WGPUTextureFormat_EACRG11Unorm:
++   case WGPUTextureFormat_EACRG11Snorm:
++      return texels;
++   /* And in 8. */
++   case WGPUTextureFormat_BC1RGBAUnorm:
++   case WGPUTextureFormat_BC1RGBAUnormSrgb:
++   case WGPUTextureFormat_BC4RUnorm:
++   case WGPUTextureFormat_BC4RSnorm:
++   case WGPUTextureFormat_ETC2RGB8Unorm:
++   case WGPUTextureFormat_ETC2RGB8UnormSrgb:
++   case WGPUTextureFormat_ETC2RGB8A1Unorm:
++   case WGPUTextureFormat_ETC2RGB8A1UnormSrgb:
++   case WGPUTextureFormat_EACR11Unorm:
++   case WGPUTextureFormat_EACR11Snorm:
++      return texels / 2;
++#define GEX_ASTC(w, h)                                                        \
++   case WGPUTextureFormat_ASTC##w##x##h##Unorm:                               \
++   case WGPUTextureFormat_ASTC##w##x##h##UnormSrgb:                           \
++      return texels * 16 / ((w) * (h));
++   GEX_ASTC(4, 4) GEX_ASTC(5, 4) GEX_ASTC(5, 5) GEX_ASTC(6, 5) GEX_ASTC(6, 6)
++   GEX_ASTC(8, 5) GEX_ASTC(8, 6) GEX_ASTC(8, 8) GEX_ASTC(10, 5) GEX_ASTC(10, 6)
++   GEX_ASTC(10, 8) GEX_ASTC(10, 10) GEX_ASTC(12, 10) GEX_ASTC(12, 12)
++#undef GEX_ASTC
+    default:
+       return texels * 4;
+    }
+@@ -7594,6 +7648,7 @@
+    wgpuCommandEncoderRelease(encoder);
+    simple_mtx_lock(&screen->doom_lock);
+    --screen->local_encoders;
++   ++screen->encoders_closed;
+    simple_mtx_unlock(&screen->doom_lock);
+ }
+ 
+@@ -7631,12 +7686,15 @@
+  * quiet. While it stays open, gex_wgpu_reap keeps everything any context lets
+  * go of: a window that waits for a render held 24 GB of that render's.
+  *
+- * Called where `screen`'s current work has closed its own encoder, so the
+- * context calling is never the idle one. No lock keeps another thread out of
+- * the idle context, so only one this thread recorded into is submitted. Where
+- * GL calls run on one driver thread (wink_kick), that is every context. A
+- * context that moves between threads is flushed as it is let go of, and opens
+- * its next encoder on the new one. */
++ * Called where the current context has closed its pending encoder, so that
++ * context is never the idle one: after a batch and after a dispatch. No lock
++ * keeps another thread out of the idle context, so only one this thread
++ * recorded into is submitted. Where GL calls run on one driver thread
++ * (wink_kick), that is every context.
++ * Elsewhere a context is flushed as a thread lets go of it, and opens its next
++ * encoder on the new one. With WINK_CONTEXT_RELEASE_NONE it is not: its open
++ * batch still counts as the old thread's, so moving one with a batch open is
++ * safe only where GL calls run on one driver thread. */
+ static void
+ gex_wgpu_submit_idle(struct gex_wgpu_screen *screen)
+ {
+@@ -29202,6 +29260,7 @@
+    }
+ 
+    if (encoder) gex_wgpu_local_encoder_release(screen, encoder);
++   gex_wgpu_submit_idle(screen);
+    if (group) wgpuBindGroupRelease(group);
+    if (pipeline) wgpuComputePipelineRelease(pipeline);
+    if (pipeline_layout) wgpuPipelineLayoutRelease(pipeline_layout);
