@@ -144,7 +144,7 @@ function failingChecks(receipt: BlenderCapsReceipt): BlenderCheckId[] {
   return receipt.checks.filter((check) => !check.pass).map((check) => check.id)
 }
 
-/* Every GL buffer maximum allocates, pads and binds; one unit more is refused. */
+/* Every GL buffer maximum allocates, pads and binds; one unit past 1 GiB is refused. */
 function assertBufferLimits(receipt: BlenderCapsReceipt): void {
   const bufferSize = receipt.limits.maxBufferSize
   const binding = receipt.limits.maxStorageBufferBindingSize
@@ -160,13 +160,11 @@ function assertBufferLimits(receipt: BlenderCapsReceipt): void {
     `binding ${binding}`,
   )
   const { checks, draw } = receipt.bufferLimits
-  const expectPastMax =
-    binding === GL_BUFFER_MAX || binding >= bufferSize ? GL_OUT_OF_MEMORY : GL_NO_ERROR
   assert.deepEqual(
     checks.map((check) => [check.limit, check.bytes, check.atMax, check.pastMax]),
     [
-      [BUFFER_LIMIT.STORAGE_BLOCK, binding, GL_NO_ERROR, expectPastMax],
-      [BUFFER_LIMIT.TEXTURE_BUFFER, binding, GL_NO_ERROR, expectPastMax],
+      [BUFFER_LIMIT.STORAGE_BLOCK, binding, GL_NO_ERROR, GL_OUT_OF_MEMORY],
+      [BUFFER_LIMIT.TEXTURE_BUFFER, binding, GL_NO_ERROR, GL_OUT_OF_MEMORY],
     ],
   )
   assert.equal(checks[1]?.value, binding / RGBA32F_TEXEL_BYTES)

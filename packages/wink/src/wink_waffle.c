@@ -66,6 +66,12 @@ enum {
      * memory shadow of its whole size, so the cap is a wasm32 constraint. */
     WINK_WAFFLE_GL_BUFFER_ALIGNMENT = 16u,
     WINK_WAFFLE_GL_BUFFER_MAX = 1u << 30,
+    /* Dawn's Vulkan backend allocates a few bytes past every vertex or index
+     * buffer, which each gex_wgpu buffer is, and the driver aligns the result.
+     * Where maxBufferSize is also the largest allocation, as on SwiftShader,
+     * buffers of it or 16 bytes less fail. 256 is the largest offset
+     * alignment a device may ask for. */
+    WINK_WAFFLE_BUFFER_HEADROOM = 256u,
     /* WebGPU refuses offset alignments below its defaults' floor of 32. */
     WINK_WAFFLE_MIN_OFFSET_ALIGNMENT = 32u,
     /* What a device gets for an undefined maxBufferSize request. */
@@ -553,8 +559,8 @@ static WGPULimits required_limits_for_adapter(WGPUAdapter adapter) {
     want.maxBufferSize = buffer_limit(have.maxBufferSize, UINT32_MAX, WINK_WAFFLE_COPY_ALIGNMENT);
     /* GL_MAX_SHADER_STORAGE_BLOCK_SIZE and GL_MAX_TEXTURE_BUFFER_SIZE come
      * from this binding size: a GL buffer that large must allocate, pad and
-     * bind within the buffer size the device actually gets. */
-    uint64_t buffer = granted_buffer_size(want.maxBufferSize);
+     * bind within the buffer size the device can really allocate. */
+    uint64_t buffer = granted_buffer_size(want.maxBufferSize) - WINK_WAFFLE_BUFFER_HEADROOM;
     uint64_t gl_buffer = buffer < WINK_WAFFLE_GL_BUFFER_MAX ? buffer : WINK_WAFFLE_GL_BUFFER_MAX;
     want.maxStorageBufferBindingSize =
         buffer_limit(have.maxStorageBufferBindingSize, gl_buffer, WINK_WAFFLE_GL_BUFFER_ALIGNMENT);

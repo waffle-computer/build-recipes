@@ -1234,7 +1234,8 @@ static WGPULimits requested_limits(WGPULimits adapter, WGPUStatus status) {
 enum {
     TEST_GIB = 1u << 30,
     TEST_DEFAULT_MAX_BUFFER = 256u * 1024u * 1024u,
-    TEST_OFFSET_ALIGNMENT_FLOOR = 32u
+    TEST_OFFSET_ALIGNMENT_FLOOR = 32u,
+    TEST_BUFFER_HEADROOM = 256u
 };
 
 static void test_adapter_limits(void) {
@@ -1291,7 +1292,14 @@ static void test_adapter_limits(void) {
     have.maxStorageBufferBindingSize = 2147483644u;
     want = requested_limits(have, WGPUStatus_Success);
     assert(want.maxBufferSize == WGPU_LIMIT_U64_UNDEFINED);
-    assert(want.maxStorageBufferBindingSize == TEST_DEFAULT_MAX_BUFFER);
+    assert(want.maxStorageBufferBindingSize == TEST_DEFAULT_MAX_BUFFER - TEST_BUFFER_HEADROOM);
+
+    /* A buffer of exactly maxBufferSize does not allocate on SwiftShader. */
+    have.maxBufferSize = TEST_GIB;
+    have.maxStorageBufferBindingSize = TEST_GIB;
+    want = requested_limits(have, WGPUStatus_Success);
+    assert(want.maxBufferSize == TEST_GIB);
+    assert(want.maxStorageBufferBindingSize == TEST_GIB - TEST_BUFFER_HEADROOM);
 
     want = requested_limits(have, WGPUStatus_Error);
     assert(want.maxBufferSize == WGPU_LIMIT_U64_UNDEFINED);

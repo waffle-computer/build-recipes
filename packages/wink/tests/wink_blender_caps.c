@@ -75,9 +75,11 @@ enum {
 };
 
 /* Buffer limit checks: a buffer of each GL maximum must allocate and draw, one
- * unit more must fail with GL_OUT_OF_MEMORY. RGBA32F is the widest texel. */
+ * unit past 1 GiB must fail with GL_OUT_OF_MEMORY. RGBA32F is the widest texel. */
 enum {
     RGBA32F_TEXEL_BYTES = 16,
+    /* gex_wgpu_resource_create refuses a larger GL buffer. */
+    GL_BUFFER_MAX = 1 << 30,
     FULL_SCREEN_TRIANGLE_VERTICES = 3,
     PIXEL_CHANNELS = 4,
     BUFFER_LIMIT_CHECKS = 2,
@@ -383,12 +385,12 @@ static GLenum allocate_buffer(const ProbeGl *gl, int64_t bytes) {
     return error;
 }
 
-/* A buffer of the limit allocates; one unit more is GL_OUT_OF_MEMORY. */
+/* A buffer of the limit allocates; one unit past 1 GiB is GL_OUT_OF_MEMORY. */
 static BufferLimitCheck check_buffer_limit(const ProbeGl *gl, const char *limit, GLenum pname, int64_t unit) {
     BufferLimitCheck check = { limit, query_limit(gl, pname).value, 0, GL_NO_ERROR, GL_NO_ERROR };
     check.bytes = (int64_t)check.value * unit;
     check.at_max = allocate_buffer(gl, check.bytes);
-    check.past_max = allocate_buffer(gl, check.bytes + unit);
+    check.past_max = allocate_buffer(gl, GL_BUFFER_MAX + unit);
     return check;
 }
 
