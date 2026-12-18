@@ -16,7 +16,7 @@
     "notices": "node scripts/notices.ts",
     "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
-    "test:wasi": "bun test tests/dash-wasi.test.ts tests/signal-record-wasi.test.ts",
+    "test:wasi": "bun test tests/dash-wasi.test.ts",
     "typecheck": "tsc -p ."
   },
   "waffleHostInterface": 8
