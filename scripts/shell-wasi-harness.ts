@@ -233,7 +233,8 @@ export function createShellTestRuntime(): Runtime {
   })
 }
 
-export function buildShellTestFixtures(): BuiltShellFixtures {
+/** Compiles one C test program against the pinned WASI sysroot. */
+export function compileShellTestGuest(source: string, output: string): void {
   const recipe: WasiBuildRecipe = {
     root: REPO_ROOT,
     target: wasiTarget,
@@ -242,7 +243,19 @@ export function buildShellTestFixtures(): BuiltShellFixtures {
   const config = wasiBuildConfiguration(recipe, { profile: true })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execFileSync(sysrootCmd, sysrootArgs, { cwd: REPO_ROOT, stdio: "inherit" })
+  const args = [
+    `--target=${config.target}`,
+    `--sysroot=${config.sysroot}`,
+    "-O2",
+    "-Wl,--max-memory=268435456",
+    source,
+    "-o",
+    output,
+  ].concat(config.cFlags, config.cLinkFlags)
+  execFileSync(config.linker, args, { stdio: "inherit" })
+}
 
+export function buildShellTestFixtures(): BuiltShellFixtures {
   const parent = process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
   mkdirSync(parent, { recursive: true })
   const root = mkdtempSync(resolve(parent, "waffle-shell-fixtures-"))
@@ -258,17 +271,7 @@ export function buildShellTestFixtures(): BuiltShellFixtures {
     mkdirSync(nativeBinDir, { recursive: true })
     writeFileSync(sourcePath, FIXTURE_C_SOURCE)
 
-    const wasmArgs = [
-      `--target=${config.target}`,
-      `--sysroot=${config.sysroot}`,
-      "-O2",
-      "-Wl,--max-memory=268435456",
-      sourcePath,
-      "-o",
-      fixtureWasmPath,
-    ].concat(config.cFlags, config.cLinkFlags)
-    execFileSync(config.linker, wasmArgs, { stdio: "inherit" })
-
+    compileShellTestGuest(sourcePath, fixtureWasmPath)
     execFileSync("cc", ["-O2", sourcePath, "-o", nativeFixturePath], { stdio: "inherit" })
     chmodSync(nativeFixturePath, 0o755)
     execFileSync("ln", ["-sf", nativeFixturePath, nativeCatPath])
