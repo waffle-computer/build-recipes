@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import {
   assertCompiledSourcesListed,
   compiledSourceNotices,
-  readCompiledSources,
+  familyUpstream,
+  readTracedSources,
   RECORD_DIRECTORY_ENV,
   recordCompiledSources,
   verifyCompiledNotices,
@@ -13,7 +14,10 @@ import {
 } from "./compiled-sources.ts"
 import type { CompileTrace } from "./compile-trace.ts"
 import { parseLicenseFiles } from "./license-files.ts"
+import { FAMILY } from "../release-schema.ts"
+import { STATIC_LIBRARY, staticLibraryUpstream } from "../static-libraries.ts"
 
+const REPOSITORY = resolve(import.meta.dirname, "../..")
 const PIN = "pinned"
 const BUILD = "<scratch>/build-*/tree"
 const TRACED: CompileTrace = {
@@ -45,25 +49,24 @@ const verify = () => verifyCompiledNotices(upstream, { pin: PIN, root: sourceRoo
 /** Change how the tracked list treats its license files. */
 function listLicenses(licenses: Record<string, unknown>): void {
   const path = join(upstream.directory, "compiled-sources.json")
-  const sources = readCompiledSources(upstream)
+  const sources = readTracedSources(upstream)
   writeFileSync(path, JSON.stringify({ ...sources, licenses: parseLicenseFiles(licenses, path) }))
 }
 
 function record(): void {
   const recordDirectory = mkdtempSync(join(scratch, "record-"))
-  process.env[RECORD_DIRECTORY_ENV] = recordDirectory
-  try {
-    verify()
-  } finally {
-    delete process.env[RECORD_DIRECTORY_ENV]
-  }
+  verifyCompiledNotices({ ...upstream, recordDirectory }, { pin: PIN, root: sourceRoot })
   recordCompiledSources(upstream, recordDirectory, TRACED)
 }
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), "compiled-sources-"))
   sourceRoot = join(scratch, "upstream")
-  upstream = { name: "example", directory: join(scratch, "package") }
+  upstream = {
+    name: "example",
+    directory: join(scratch, "package"),
+    recordCommand: "bun record example",
+  }
   mkdirSync(upstream.directory)
   writeSource("lib/one.c", "/* Copyright 2001 First */\n/* Copyright 2002 Second */\n")
   writeSource("lib/one.h", "/*\n * Copyright 2001 First\n */\n")
@@ -78,7 +81,7 @@ afterEach(() => rmSync(scratch, { recursive: true, force: true }))
 
 describe("compiled source notices", () => {
   test("records every notice of the compiled files, once each", () => {
-    expect(readCompiledSources(upstream)).toEqual({
+    expect(readTracedSources(upstream)).toEqual({
       pin: PIN,
       roots: [BUILD],
       files: ["lib/one.c", "lib/one.h"],
@@ -108,7 +111,7 @@ describe("compiled source notices", () => {
 
   test("rejects another source version", () => {
     expect(() => verifyCompiledNotices(upstream, { pin: "bumped", root: sourceRoot })).toThrow(
-      /compiled file list of example is from another source/,
+      /compiled file list of example is from another source; run bun record example$/m,
     )
   })
 
@@ -127,6 +130,31 @@ describe("compiled source notices", () => {
     expect(() => assertCompiledSourcesListed(upstream, alsoReading(read))).toThrow(
       /example compiles files its list lacks/,
     )
+  })
+})
+
+describe("recording a family", () => {
+  beforeEach(() => {
+    process.env[RECORD_DIRECTORY_ENV] = mkdtempSync(join(scratch, "record-"))
+  })
+  afterEach(() => {
+    delete process.env[RECORD_DIRECTORY_ENV]
+  })
+
+  test("still checks the libraries it links, and leaves its own snapshot alone", () => {
+    const family = familyUpstream(FAMILY.TAR)
+    verifyCompiledNotices(family, { pin: PIN, root: sourceRoot })
+    expect(compiledSourceNotices(family)).toBe("")
+
+    const library = staticLibraryUpstream(REPOSITORY, STATIC_LIBRARY.ZLIB)
+    expect(compiledSourceNotices(library)).toContain("Jean-loup Gailly")
+    const otherSource = { pin: "other", root: join(sourceRoot, "lib") }
+    expect(() => verifyCompiledNotices(library, otherSource)).toThrow(
+      /of zlib is from another source; run bun packages\/static-libs\/scripts\/cli.ts record zlib$/m,
+    )
+    const snapshot = process.env[RECORD_DIRECTORY_ENV] ?? ""
+    expect(readFileSync(join(snapshot, "pin"), "utf8")).toBe(PIN)
+    expect(existsSync(join(snapshot, "source/lib/one.c"))).toBe(true)
   })
 })
 
@@ -165,7 +193,7 @@ describe("license files", () => {
     const excluded = { "lib/LICENSE.txt": "Covers the tests only" }
     listLicenses({ included: ["COPYING"], shipped: {}, excluded })
     record()
-    expect(readCompiledSources(upstream).licenses).toEqual({
+    expect(readTracedSources(upstream).licenses).toEqual({
       included: ["COPYING"],
       shipped: {},
       excluded,
