@@ -3,12 +3,14 @@ import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
+  compiledSourcesPath,
   familyUpstream,
   isCompiledFamily,
   RECORD_DIRECTORY_ENV,
   recordCompiledSources,
 } from "../tools/notices/compiled-sources.ts"
 import { buildFamilySpecs } from "./build-family-specs.ts"
+import { formatFiles } from "./format-files.ts"
 import { runTracedBuild } from "./traced-build.ts"
 
 /**
@@ -27,10 +29,15 @@ async function main(family: string | undefined, stepName: string | undefined): P
   )
   assert.ok(buildSteps.length > 0, `${family} has no build step ${stepName}`)
   const directory = mkdtempSync(join(tmpdir(), `waffle-record-${family}-`))
-  process.env[RECORD_DIRECTORY_ENV] = directory
+  const recordingSteps = buildSteps.map((step) => ({
+    ...step,
+    env: { ...step.env, [RECORD_DIRECTORY_ENV]: directory },
+  }))
   try {
-    const traced = await runTracedBuild({ ...spec, buildSteps }, [], directory)
-    const { files, generated } = recordCompiledSources(familyUpstream(family), directory, traced)
+    const traced = await runTracedBuild({ ...spec, buildSteps: recordingSteps }, [], directory)
+    const upstream = familyUpstream(family)
+    const { files, generated } = recordCompiledSources(upstream, directory, traced)
+    formatFiles([compiledSourcesPath(upstream)])
     console.log(JSON.stringify({ family, files: files.length, generated }, null, 2))
   } finally {
     rmSync(directory, { recursive: true, force: true })

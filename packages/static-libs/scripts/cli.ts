@@ -14,7 +14,11 @@ import {
   type StaticLibrary,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import { writeCompiledSources } from "../../../tools/notices/compiled-sources.ts"
+import { formatFiles } from "../../../scripts/format-files.ts"
+import {
+  compiledSourcesPath,
+  writeCompiledSources,
+} from "../../../tools/notices/compiled-sources.ts"
 import { assertLibrarySourcesRecorded, type GeneratedNotice } from "./library-sources.ts"
 import { prepareSource, repoRoot } from "./sources.ts"
 import { defaultStoreRoot, ensureStaticLibraries, type RecordSources } from "./static-libs.ts"
@@ -128,6 +132,8 @@ async function record(selection: readonly StaticLibrary[]): Promise<void> {
     writeCompiledSources(upstream, sources.root, { pin: lock[library].archiveSha256, files })
     assertLibrarySourcesRecorded(upstream, { files, generated: sources.generated })
   }
+  const upstreams = selection.map((library) => staticLibraryUpstream(repoRoot, library))
+  formatFiles(upstreams.map(compiledSourcesPath))
 }
 
 async function main(argv: readonly string[]): Promise<void> {

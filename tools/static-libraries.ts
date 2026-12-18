@@ -92,6 +92,7 @@ export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
   "tools/notices/compiled-notices.ts",
   "tools/notices/compiled-sources.ts",
+  "tools/notices/license-files.ts",
   "tools/notices/ninja-sources.ts",
   "tools/notices/source-notices.ts",
   "tools/pinned-source.ts",
@@ -277,7 +278,11 @@ export function trackedLicensePath(library: StaticLibrary, license: StaticLibrar
 
 /** Where a library tracks the upstream files it compiles and their notices. */
 export function staticLibraryUpstream(repoRoot: string, library: StaticLibrary): CompiledUpstream {
-  return { name: library, directory: resolve(repoRoot, staticLibraryDirectory(library)) }
+  return {
+    name: library,
+    directory: resolve(repoRoot, staticLibraryDirectory(library)),
+    recordCommand: `bun ${STATIC_LIBS_PACKAGE_DIR}/scripts/cli.ts record ${library}`,
+  }
 }
 
 /** Static-library recipe inputs a family links: the lock, the driver and each library tree. */

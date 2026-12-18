@@ -49,15 +49,21 @@ describe("static library sources", () => {
     expect(installedSources()).toEqual({ files: ["config.h.in"], generated })
   })
 
+  test("a generated file whose comments cannot be read fails the build", () => {
+    write("source/one.c", NOTICE)
+    write("include/gen.ipp", NOTICE)
+    expect(installedSources).toThrow(/No comment syntax is known for .*gen\.ipp/)
+  })
+
   test("a build fails on an unlisted file or a generated file with an unrecorded notice", () => {
     write("source/one.c", NOTICE)
-    const upstream = { name: "example", directory: root }
+    const upstream = { name: "example", directory: root, recordCommand: "bun record example" }
     writeCompiledSources(upstream, join(root, "source"), { pin: "pin", files: ["one.c"] })
     const known = { path: "known.h", text: "// Copyright 2001 First" }
     assertLibrarySourcesRecorded(upstream, { files: ["one.c"], generated: [known] })
     expect(() =>
       assertLibrarySourcesRecorded(upstream, { files: ["one.c", "two.c"], generated: [] }),
-    ).toThrow(/compiles files its list lacks/)
+    ).toThrow(/compiles files its list lacks; run bun record example/)
     const unknown = { path: "unknown.h", text: "// Copyright 2002 Second" }
     expect(() =>
       assertLibrarySourcesRecorded(upstream, { files: [], generated: [unknown] }),
