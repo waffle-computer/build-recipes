@@ -1,0 +1,267 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Submit texture uploads on their own before a copy out of a texture.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -2211,6 +2211,9 @@ struct gex_wgpu_screen {
+     * render pass. Separate from cache_lock so a submit does not wait on a
+     * cache lookup, and so neither can be held while taking the other. */
+    simple_mtx_t queue_lock;
++   /* A texture was written with wgpuQueueWriteTexture since the last submit
++    * (gex_wgpu_queue_write_texture). Atomic. */
++   int textures_written;
+    /* Held across anything that builds or submits Dawn commands.
+     *
+     * One device and one queue serve every GL context, and GL contexts are
+@@ -7266,11 +7269,47 @@ gex_wgpu_queue_submit_batch(struct gex_wgpu_screen *screen, size_t count,
+ {
+    simple_mtx_lock(&screen->queue_lock);
+    gex_wgpu_coalesce_flush();
++   p_atomic_set(&screen->textures_written, 0);
+    wgpuQueueSubmit(screen->queue, count, buffers);
+    simple_mtx_unlock(&screen->queue_lock);
+    gex_wgpu_reap(screen);
+ }
+ 
++/* The flag follows the write: a submit on another thread in between then only
++ * costs an empty submit, where one that cleared a flag set first would lose
++ * it. */
++static void
++gex_wgpu_queue_write_texture(struct gex_wgpu_screen *screen,
++                             const WGPUTexelCopyTextureInfo *to,
++                             const void *data, size_t size,
++                             const WGPUTexelCopyBufferLayout *layout,
++                             const WGPUExtent3D *extent)
++{
++   wgpuQueueWriteTexture(screen->queue, to, data, size, layout, extent);
++   p_atomic_set(&screen->textures_written, 1);
++}
++
++/* Every copy out of a texture goes through here. Chromium puts queue writes
++ * and the commands submitted after them in one Vulkan command buffer. On
++ * NVIDIA, when that holds writes to several small textures and then a copy of
++ * one into a buffer, the copy can return what the memory held before. An empty
++ * submit gives the writes a command buffer of their own. Draws, dispatches
++ * and copies to a texture read the right texels without it. */
++static void
++gex_wgpu_copy_texture_to_buffer(struct gex_wgpu_screen *screen,
++                                WGPUCommandEncoder encoder,
++                                const WGPUTexelCopyTextureInfo *from,
++                                const WGPUTexelCopyBufferInfo *to,
++                                const WGPUExtent3D *extent)
++{
++   if (p_atomic_xchg(&screen->textures_written, 0)) {
++      simple_mtx_lock(&screen->queue_lock);
++      wgpuQueueSubmit(screen->queue, 0, NULL);
++      simple_mtx_unlock(&screen->queue_lock);
++   }
++   wgpuCommandEncoderCopyTextureToBuffer(encoder, from, to, extent);
++}
++
+ static void
+ gex_wgpu_queue_submit_from(struct gex_wgpu_screen *screen, size_t count,
+                            WGPUCommandBuffer const *buffers, const char *by)
+@@ -23085,8 +23124,8 @@ gex_wgpu_texture_subdata(struct pipe_context *pipe,
+    };
+    gex_resource(resource)->texture_written = true;
+    gex_resource(resource)->write_serial++;
+-   wgpuQueueWriteTexture(gex_screen(pipe->screen)->queue, &destination,
+-                         upload, upload_size, &layout, &extent);
++   gex_wgpu_queue_write_texture(gex_screen(pipe->screen), &destination,
++                                upload, upload_size, &layout, &extent);
+    FREE(converted);
+ }
+ 
+@@ -24550,8 +24589,9 @@ gex_wgpu_write_depth(struct gex_wgpu_context *ctx,
+       layout.bytesPerRow = w * 4;
+       layout.rowsPerImage = h;
+       WGPUExtent3D extent = {w, h, 1};
+-      wgpuQueueWriteTexture(screen->queue, &dst, depth,
+-                            (size_t)w * h * sizeof(float), &layout, &extent);
++      gex_wgpu_queue_write_texture(screen, &dst, depth,
++                                   (size_t)w * h * sizeof(float), &layout,
++                                   &extent);
+    }
+ 
+    WGPUTextureView staging_view = ok ? wgpuTextureCreateView(staging, NULL) : NULL;
+@@ -24648,8 +24688,8 @@ gex_wgpu_write_depth(struct gex_wgpu_context *ctx,
+          slayout.bytesPerRow = w;
+          slayout.rowsPerImage = h;
+          WGPUExtent3D sextent = {w, h, 1};
+-         wgpuQueueWriteTexture(screen->queue, &sdst, stencil, (size_t)w * h,
+-                               &slayout, &sextent);
++         gex_wgpu_queue_write_texture(screen, &sdst, stencil, (size_t)w * h,
++                                      &slayout, &sextent);
+       }
+ 
+       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+@@ -24899,7 +24939,7 @@ gex_wgpu_read_depth(struct gex_wgpu_context *ctx,
+       to.layout.bytesPerRow = depth_row;
+       to.layout.rowsPerImage = box->height;
+       WGPUExtent3D extent = {box->width, box->height, 1};
+-      wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &to, &extent);
++      gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &to, &extent);
+ 
+       if (has_stencil) {
+          WGPUTexelCopyTextureInfo sfrom = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+@@ -24912,8 +24952,8 @@ gex_wgpu_read_depth(struct gex_wgpu_context *ctx,
+          sto.layout.rowsPerImage = stencil_level_height;
+          const WGPUExtent3D stencil_extent = {stencil_level_width,
+                                               stencil_level_height, 1};
+-         wgpuCommandEncoderCopyTextureToBuffer(encoder, &sfrom, &sto,
+-                                               &stencil_extent);
++         gex_wgpu_copy_texture_to_buffer(screen, encoder, &sfrom, &sto,
++                                         &stencil_extent);
+       }
+ 
+       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+@@ -25342,7 +25382,8 @@ gex_wgpu_texture_map(struct pipe_context *pipe,
+       read_compressed ? read_col_blocks * read_block_h : copy_height,
+       copy_slices,
+    };
+-   wgpuCommandEncoderCopyTextureToBuffer(encoder, &source, &destination, &extent);
++   gex_wgpu_copy_texture_to_buffer(screen, encoder, &source, &destination,
++                                   &extent);
+    WGPUCommandBuffer command = wgpuCommandEncoderFinish(encoder, NULL);
+    gex_wgpu_local_encoder_release(screen, encoder);
+    if (!command) {
+@@ -29336,13 +29377,13 @@ gex_wgpu_sampler_view_refresh(struct pipe_context *pipe,
+       WGPUTexelCopyBufferInfo stored = staging;
+       stored.buffer = view->reinterpret_source;
+       stored.layout.bytesPerRow = view->reinterpret_source_row_bytes;
+-      wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &stored, &extent);
++      gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &stored, &extent);
+       gex_wgpu_norm16_convert(screen, pack, stored.buffer, encoder, true);
+       wgpuCommandEncoderCopyBufferToBuffer(
+          encoder, pack->narrow, 0, bytes.buffer, 0,
+          (uint64_t)pack->narrow_row_bytes * pack->rows);
+    } else {
+-      wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &bytes, &extent);
++      gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &bytes, &extent);
+    }
+    if (unpack->mode)
+       gex_wgpu_norm16_convert(screen, unpack, staging.buffer, encoder, false);
+@@ -29736,9 +29777,11 @@ gex_wgpu_rt_scratch_copy(struct gex_wgpu_context *ctx,
+       real_bytes.layout.bytesPerRow = norm16->narrow_row_bytes;
+    }
+    if (into_scratch)
+-      wgpuCommandEncoderCopyTextureToBuffer(encoder, &real, &real_bytes, &extent);
++      gex_wgpu_copy_texture_to_buffer(screen, encoder, &real, &real_bytes,
++                                      &extent);
+    else
+-      wgpuCommandEncoderCopyTextureToBuffer(encoder, &scratch, &staging, &extent);
++      gex_wgpu_copy_texture_to_buffer(screen, encoder, &scratch, &staging,
++                                      &extent);
+    if (norm16->mode)
+       gex_wgpu_norm16_convert(screen, norm16, gex->rt_scratch_staging, encoder,
+                               !into_scratch);
+@@ -42000,9 +42043,9 @@ gex_wgpu_default_texture_view(struct gex_wgpu_screen *screen,
+          layout.bytesPerRow = 4;
+          layout.rowsPerImage = 1;
+          WGPUExtent3D extent = {1, 1, 1};
+-         wgpuQueueWriteTexture(screen->queue, &to,
+-                               integer ? texel : opaque_black, 4, &layout,
+-                               &extent);
++         gex_wgpu_queue_write_texture(screen, &to,
++                                      integer ? texel : opaque_black, 4,
++                                      &layout, &extent);
+       }
+    }
+ 
+@@ -43133,7 +43176,7 @@ gex_wgpu_packed_image_seed(struct gex_wgpu_context *ctx,
+    into.layout.bytesPerRow = align(width * bytes, 256);
+    into.layout.rowsPerImage = height;
+    const WGPUExtent3D extent = {width, height, layers};
+-   wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &into, &extent);
++   gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &into, &extent);
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+    gex_wgpu_local_encoder_release(screen, encoder);
+    if (!commands)
+@@ -43936,13 +43979,13 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+             WGPUTexelCopyBufferInfo narrow = through;
+             narrow.buffer = gex->image_alias_norm16.narrow;
+             narrow.layout.bytesPerRow = gex->image_alias_norm16.narrow_row_bytes;
+-            wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &narrow,
+-                                                  &extent);
++            gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &narrow,
++                                            &extent);
+             gex_wgpu_norm16_convert(screen, &gex->image_alias_norm16,
+                                     gex->image_alias_staging, encoder, false);
+          } else
+-         wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &through,
+-                                               &extent);
++         gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &through,
++                                         &extent);
+          WGPUTexelCopyTextureInfo into = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+          into.texture = gex->image_alias;
+          into.mipLevel = 0;
+@@ -44010,7 +44053,8 @@ gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+       through.layout.offset = 0;
+       through.layout.bytesPerRow = gex->image_alias_row_bytes;
+       through.layout.rowsPerImage = gex->image_alias_height;
+-      wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &through, &extent);
++      gex_wgpu_copy_texture_to_buffer(gex_screen(ctx->base.screen), encoder,
++                                      &from, &through, &extent);
+       WGPUTexelCopyTextureInfo into = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+       into.texture = gex->texture;
+       into.mipLevel = ctx->alias_copies[i].level;
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -133,6 +133,7 @@ note(const char *fmt, ...)
+    X(void, TexStorage2DMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) \
+    X(void, TexStorage2D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))          \
+    X(void, TexStorage3D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei))   \
++   X(void, GetTexImage, (GLenum, GLint, GLenum, GLenum, void *))                 \
+    X(void, TextureView, (GLuint, GLenum, GLuint, GLenum, GLuint, GLuint, GLuint, GLuint)) \
+    X(void, Scissor, (GLint, GLint, GLsizei, GLsizei))                         \
+    X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
+@@ -1826,6 +1827,40 @@ norm16_readback(void)
+    p_glDeleteTextures(2, textures);
+ }
+ 
++/* Two textures are uploaded and the first one is read before anything else
++ * runs. The memory of textures deleted in an earlier round is reused, so a
++ * copy that misses the upload returns an earlier round's texels. */
++static void
++first_texture_readback(void)
++{
++   enum { ROUNDS = 16, WIDTH = 5, HEIGHT = 3 };
++   unsigned wrong = 0;
++   for (unsigned round = 1; round <= ROUNDS; ++round) {
++      GLuint textures[2];
++      p_glGenTextures(2, textures);
++      for (unsigned i = 0; i < 2; ++i) {
++         float texels[WIDTH * HEIGHT];
++         for (unsigned t = 0; t < WIDTH * HEIGHT; ++t)
++            texels[t] = i ? 0.0f : (float)(round * 100 + t);
++         p_glBindTexture(GL_TEXTURE_2D, textures[i]);
++         p_glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, WIDTH, HEIGHT, 0, GL_RED,
++                        GL_FLOAT, texels);
++      }
++      float read[WIDTH * HEIGHT] = {0};
++      p_glBindTexture(GL_TEXTURE_2D, textures[0]);
++      p_glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, read);
++      bool same = true;
++      for (unsigned t = 0; t < WIDTH * HEIGHT; ++t)
++         same &= read[t] == (float)(round * 100 + t);
++      wrong += !same;
++      p_glBindTexture(GL_TEXTURE_2D, 0);
++      p_glDeleteTextures(2, textures);
++   }
++   CHECK(wrong == 0, "first texture readback: %u of %u reads missed the upload",
++         wrong, (unsigned)ROUNDS);
++   CHECK(p_glGetError() == GL_NO_ERROR, "first texture readback: GL error");
++}
++
+ static void
+ mipmap_full_image(void)
+ {
+@@ -3270,6 +3305,7 @@ exercise(const char *label, int api, wink_surface *surface)
+       vertex_input_types();
+       snorm_attachments();
+       norm16_filtering();
++      first_texture_readback();
+       vertex_depth();
+       raw_shadow_depth();
+       layout_shapes();
