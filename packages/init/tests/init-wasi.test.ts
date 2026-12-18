@@ -775,16 +775,69 @@ const LONG_TIMEOUT_MS = 30_000
 const WELL_BEFORE_TIMEOUT_MS = 15_000
 const SHORT_TIMEOUT_MS = 1_000
 
-/** Boot `command` on the console, power off once it is ready, and report what it left behind. */
-async function shutDown(options: {
+interface ShutdownOptions {
   readonly command: readonly string[]
   readonly job?: string
+  /** Console text, or the path of a file, that says the programs are ready. */
   readonly ready: string
   readonly timeoutMs: number
   readonly secondTerminal?: boolean
-}) {
+}
+
+async function fileExists(runtime: Runtime, path: string): Promise<boolean> {
+  return (await runtime.filesystem.lookup(path)) !== undefined
+}
+
+async function waitForFile(runtime: Runtime, path: string): Promise<void> {
+  const deadline = Date.now() + 15_000
+  while (!(await fileExists(runtime, path))) {
+    if (Date.now() > deadline) throw new Error(`${path} never appeared`)
+    await Bun.sleep(20)
+  }
+}
+
+type Booted = Awaited<ReturnType<Runtime["boot"]>>
+type LifecycleHost = Awaited<ReturnType<typeof startMockLifecycleHost>>
+
+async function openSecondShell(booted: Booted, host: LifecycleHost, ready: string) {
+  const terminal = booted.openTerminal({ cols: 80, rows: 24 })
+  const { slavePath, generation } = await terminal.ready
+  await host.sendCommand({ event: "open-tty", tty: slavePath, generation })
+  await startConsoleCollector(terminal.output).waitFor(ready)
+  return terminal
+}
+
+/** Power off once the programs are ready, and report how long that took. */
+async function powerOffWhenReady(
+  runtime: Runtime,
+  host: LifecycleHost,
+  options: ShutdownOptions,
+): Promise<number> {
+  const booted = await runtime.boot("/sbin/init")
+  const consoleOut = startConsoleCollector(booted.console.output)
+  const extra = options.secondTerminal
+    ? await openSecondShell(booted, host, options.ready)
+    : undefined
+  if (options.ready.startsWith("/")) await waitForFile(runtime, options.ready)
+  else await consoleOut.waitFor(options.ready)
+  const started = performance.now()
+  await host.sendCommand({ event: "shutdown", mode: "poweroff", timeout_ms: options.timeoutMs })
+  const outcome = await booted.result
+  const elapsedMs = performance.now() - started
+  await consoleOut.done
+  await extra?.closeAndDrain()
+  expect(outcome).toEqual({
+    kind: BootOutcomeKind.POWER_ACTION,
+    action: PowerAction.PowerOff,
+  })
+  return elapsedMs
+}
+
+/** Boot `command` on the console, power off, and report what it left behind. */
+async function shutDown(options: ShutdownOptions) {
   const probe = await compileProbeGuest()
   const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  let host: LifecycleHost | undefined
   try {
     await installPrograms(runtime, [
       loadInitPackage(),
@@ -807,50 +860,14 @@ async function shutDown(options: {
       "/etc/init.toml",
       `version = 1\n[console]\ncommand = ${JSON.stringify(options.command)}\ncwd = "/"\nrespawn = false\n${env}`,
     )
-    const host = await startMockLifecycleHost(runtime, 1)
-    try {
-      const booted = await runtime.boot("/sbin/init")
-      const consoleOut = startConsoleCollector(booted.console.output)
-      const extra = options.secondTerminal ? booted.openTerminal({ cols: 80, rows: 24 }) : undefined
-      if (extra) {
-        const { slavePath, generation } = await extra.ready
-        await host.sendCommand({ event: "open-tty", tty: slavePath, generation })
-        await startConsoleCollector(extra.output).waitFor(options.ready)
-      }
-      const exists = async (path: string) => (await runtime.filesystem.lookup(path)) !== undefined
-      if (options.ready.startsWith("/")) {
-        const deadline = Date.now() + 15_000
-        while (!(await exists(options.ready))) {
-          if (Date.now() > deadline) throw new Error(`${options.ready} never appeared`)
-          await Bun.sleep(20)
-        }
-      } else {
-        await consoleOut.waitFor(options.ready)
-      }
-      const started = performance.now()
-      await host.sendCommand({
-        event: "shutdown",
-        mode: "poweroff",
-        timeout_ms: options.timeoutMs,
-      })
-      const outcome = await booted.result
-      const elapsedMs = performance.now() - started
-      await consoleOut.done
-      await extra?.closeAndDrain()
-      expect(outcome).toEqual({
-        kind: BootOutcomeKind.POWER_ACTION,
-        action: PowerAction.PowerOff,
-      })
-      const read = (path: string) => runtime.filesystem.readText(path).catch(() => undefined)
-      return {
-        elapsedMs,
-        shellHungUp: await exists("/tmp/shell.hup"),
-        job: await read("/tmp/job.done"),
-      }
-    } finally {
-      await host.close()
+    host = await startMockLifecycleHost(runtime, 1)
+    return {
+      elapsedMs: await powerOffWhenReady(runtime, host, options),
+      shellHungUp: await fileExists(runtime, "/tmp/shell.hup"),
+      job: await runtime.filesystem.readText("/tmp/job.done").catch(() => undefined),
     }
   } finally {
+    await host?.close()
     await runtime.dispose()
   }
 }
