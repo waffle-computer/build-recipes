@@ -302,6 +302,10 @@ describe(`Chromium ${ADAPTER_LABEL} real WebGPU E2E (headless + single & two-win
             result.headless.stdout.includes("ASYNC_PIPELINE_CHECK_OK"),
             "Missing ASYNC_PIPELINE_CHECK_OK",
           )
+          assert.ok(
+            result.headless.stdout.includes("MANY_LIVE_OBJECTS_OK count=8000"),
+            "Missing MANY_LIVE_OBJECTS_OK",
+          )
 
           assertThreadedWebGpuMainPassed(result.threadedMain, "wgpu_threaded_e2e main")
           assert.equal(
