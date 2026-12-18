@@ -141,6 +141,20 @@ test("WASI Git build wires fork profile, command-cwd, exnref SjLj flags, and zer
   assert.deepEqual(verified, [{ wasmPath: built.guest, sdk: fixture.sdk }])
 })
 
+/** Licenses of code Git bundles. They are files of their own, so no compiler reads them. */
+const BUNDLED_LICENSE_SHA256: Readonly<Record<string, string>> = {
+  "LGPL-2.1": "1922f45d2c49e390032c9c0ba6d7cac904087f7cec51af30c2b2ad022ce0e76a",
+  "reftable/LICENSE": "8aa118e56e554e9086beb82494e8044d0856d5eb0b162a9061f3553a58f04d67",
+  "sha1dc/LICENSE.txt": "9daac99c665ddc38fde6d7c91b9173c112d5e6c6e7e5f7d8bb8747c630efc83d",
+}
+
+function noticeSection(notices: string, heading: string): string {
+  const start = `## ${heading}\n\n`
+  const [, rest] = notices.split(start)
+  assert.ok(rest !== undefined, `No notice section for ${heading}`)
+  return rest.slice(0, rest.indexOf("\n\n## "))
+}
+
 test(
   "staged Git Wasm, Layer 3 fork verification, companions, notices, and receipts match",
   { skip: !process.env.GIT_WASI_CHECK_ARTIFACTS },
@@ -161,6 +175,9 @@ test(
     assert.deepEqual(gunzipSync(readFileSync(`${wasmPath}.gz`)), bytes)
     const notices = readPkg("dist/THIRD_PARTY_NOTICES.txt")
     assert.match(notices, /Git 2\.56\.0/)
+    for (const [path, sha256] of Object.entries(BUNDLED_LICENSE_SHA256)) {
+      assert.equal(sha256Hex(Buffer.from(noticeSection(notices, `git / ${path}`))), sha256, path)
+    }
     assert.match(notices, /zlib 1\.4/)
     assert.match(notices, /wasi-libc/)
     const releaseWasm = resolve(gitReleaseDir, "git.wasm")

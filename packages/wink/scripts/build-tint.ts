@@ -201,8 +201,12 @@ function mergeArchivesWithMri(
   execFileSync(llvmAr, ["t", outArchive], { stdio: "ignore" })
 }
 
-export function verifyOfflineTintPreflight(archiveDir: string, target: WasiTarget): void {
-  verifyTintOfflineArchives(archiveDir)
+export function verifyOfflineTintPreflight(
+  archiveDir: string,
+  target: WasiTarget,
+  upstreams?: TintUpstreamPins,
+): void {
+  verifyTintOfflineArchives(archiveDir, upstreams)
   resolveOfflineSysrootEnv({ target, cpp: true })
 }
 

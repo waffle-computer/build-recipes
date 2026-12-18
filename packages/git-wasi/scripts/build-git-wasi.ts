@@ -29,6 +29,8 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
   NATIVE_TARGET,
@@ -164,6 +166,10 @@ function checkExtractedLicenses(gitDir = gitUpstreamDir): void {
     lock.upstream.git.licenseSha256,
     "Tracked LICENSE.git checksum mismatch",
   )
+  verifyCompiledNotices(familyUpstream(FAMILY.GIT_WASI), {
+    pin: lock.upstream.git.archiveSha256,
+    root: gitDir,
+  })
 }
 
 function verifyPublishedSources(sourcesRoot: string, identity: string): void {
