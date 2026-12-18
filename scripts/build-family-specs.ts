@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { wasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
@@ -243,8 +242,6 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("coreutils"),
           env: {
             GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
-            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
-              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
           },
         },
         {
@@ -292,8 +289,6 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("coreutils"),
           env: {
             GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
-            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
-              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
           },
         },
         {
