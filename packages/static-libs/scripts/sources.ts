@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { noticeBytes } from "../../../tools/notices/source-notices.ts"
 import {
   extractPinnedSource,
   pinnedSourceIdentity,
@@ -53,7 +52,7 @@ function verifyLicenses(library: StaticLibrary, pin: StaticLibraryPin, tree: str
   for (const license of pin.licenses) {
     const tracked = resolve(repoRoot, trackedLicensePath(library, license))
     assert.equal(
-      sha256Hex(noticeBytes(readFileSync(resolve(tree, license.path)), license)),
+      sha256Hex(readFileSync(resolve(tree, license.path))),
       license.sha256,
       `${library} upstream ${license.path} differs from the lock`,
     )

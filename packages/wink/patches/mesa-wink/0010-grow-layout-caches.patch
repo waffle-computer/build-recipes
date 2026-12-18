@@ -1,0 +1,414 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Keep every bind group layout and pipeline layout reusable, however many an application draws with.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -27,6 +27,7 @@
+ #include "util/u_inlines.h"
+ #include "compiler/nir/nir_builtin_builder.h"
+ #include "util/simple_mtx.h"
++#include "util/hash_table.h"
+ #include "util/list.h"
+ #include "util/u_dynarray.h"
+ #include "util/u_memory.h"
+@@ -1945,8 +1946,6 @@ static_assert(GEX_WGPU_MAX_BUFFER_TEXTURES == GEX_WGPU_MAX_SAMPLERS,
+  * + rt). Without those eight a draw that used every unit and read the
+  * framebuffer would have found no cache slot wide enough. */
+ #define GEX_WGPU_CACHE_MAX_ENTRIES (2 * GEX_WGPU_MAX_SAMPLERS + 8)
+-#define GEX_WGPU_BGL_CACHE_SLOTS 64
+-#define GEX_WGPU_PL_CACHE_SLOTS 64
+ #define GEX_WGPU_BG_CACHE_SLOTS 1024
+ #define GEX_WGPU_BG_CACHE_WAYS 4
+ #define GEX_WGPU_PIPELINE_CACHE_SLOTS 1024
+@@ -2130,25 +2129,15 @@ struct gex_wgpu_screen {
+     * Direct-mapped and replace-on-collision, because a miss costs exactly
+     * what the old code paid every time. Objects here are owned by the
+     * screen; callers never release what a lookup returns. */
+-   /* The two layout caches are append-only, never evicting. There are only
+-    * as many distinct layouts as there are shader-and-binding shapes -- a
+-    * handful -- and eviction would be actively unsafe: the pipeline layout
+-    * cache keys on bind group layout *handles*, so freeing one leaves a
+-    * dangling key that a later allocation at the same address would match. */
+-   struct gex_wgpu_bgl_cache_slot {
+-      uint32_t hash;
+-      unsigned count;
+-      WGPUBindGroupLayoutEntry entries[GEX_WGPU_CACHE_MAX_ENTRIES];
+-      WGPUBindGroupLayout layout;
+-   } bgl_cache[GEX_WGPU_BGL_CACHE_SLOTS];
+-   unsigned bgl_cache_count;
+-   struct gex_wgpu_pl_cache_slot {
+-      uint32_t hash;
+-      unsigned count;
+-      WGPUBindGroupLayout layouts[4];
+-      WGPUPipelineLayout layout;
+-   } pl_cache[GEX_WGPU_PL_CACHE_SLOTS];
+-   unsigned pl_cache_count;
++   /* The two layout caches are append-only, never evicting, and grow: one
++    * layout for each shader-and-binding shape the application draws with.
++    * Eviction would be actively unsafe: the pipeline layout cache keys on
++    * bind group layout *handles*, so freeing one leaves a dangling key that a
++    * later allocation at the same address would match. A fixed size is no
++    * better: every pipeline and bind group key names its layout, so once the
++    * cache was full each draw would make all three again and keep them. */
++   struct hash_table *bgl_cache;
++   struct hash_table *pl_cache;
+    /* Bind groups evicted this draw. Released at the start of the next one:
+     * a draw builds up to four groups, two of them can land in the same slot,
+     * and releasing the first while the second is being made would free a
+@@ -14962,8 +14951,10 @@ gex_wgpu_create_shader_state(struct pipe_context *pipe,
+       }
+       shader->ubo_slots[shader->ubo_count] = slot;
+       shader->ubo_bindings[shader->ubo_count] = var->data.binding;
++      /* WGSL rounds a uniform block up to whole vec4s, and the layout's
++       * minimum has to cover what the module declares. */
+       shader->ubo_required[shader->ubo_count] =
+-         gex_wgpu_block_declared_size(var);
++         ALIGN_POT(gex_wgpu_block_declared_size(var), 16);
+       if (var->data.mode == nir_var_mem_ssbo)
+          shader->ubo_storage_mask |= UINT64_C(1) << shader->ubo_count;
+       ++shader->ubo_count;
+@@ -42054,28 +42045,88 @@ gex_wgpu_layout_storage_buffers(const WGPUBindGroupLayoutEntry *entries,
+    return n;
+ }
+ 
++/* A layout cache's key and value in one ralloc'd block: `key` is the bind
++ * group layout entries' words or the bind group layout handles, `bytes` long. */
++struct gex_wgpu_layout_key {
++   size_t bytes;
++   const void *key;
++};
++
++static bool
++gex_wgpu_layout_keys_equal(const void *a, const void *b)
++{
++   const struct gex_wgpu_layout_key *x = a, *y = b;
++   return x->bytes == y->bytes && memcmp(x->key, y->key, x->bytes) == 0;
++}
++
++static void *
++gex_wgpu_layout_cache_find(struct hash_table *cache, uint32_t hash,
++                           const void *key, size_t bytes)
++{
++   const struct gex_wgpu_layout_key probe = {bytes, key};
++   const struct hash_entry *entry =
++      _mesa_hash_table_search_pre_hashed(cache, hash, &probe);
++   return entry ? entry->data : NULL;
++}
++
++static bool
++gex_wgpu_layout_cache_add(struct hash_table *cache, uint32_t hash,
++                          const void *key, size_t bytes, void *layout)
++{
++   struct gex_wgpu_layout_key *stored =
++      ralloc_size(cache, sizeof(*stored) + bytes);
++   if (!stored)
++      return false;
++   stored->bytes = bytes;
++   stored->key = memcpy(stored + 1, key, bytes);
++   if (_mesa_hash_table_insert_pre_hashed(cache, hash, stored, layout))
++      return true;
++   ralloc_free(stored);
++   return false;
++}
++
++/* A layout entry as words, every field named and none of the padding, whose
++ * bytes the language leaves undefined: a key that differed only there would
++ * add a layout that is kept for good. The enums are WebGPU's own, which all
++ * fit a byte except the format. */
++#define GEX_WGPU_LAYOUT_ENTRY_WORDS 4
++
++static void
++gex_wgpu_layout_entry_key(uint64_t *key, const WGPUBindGroupLayoutEntry *e)
++{
++   key[0] = e->binding | (uint64_t)e->visibility << 32;
++   key[1] = e->buffer.type | (uint64_t)(e->buffer.hasDynamicOffset != 0) << 8 |
++            (uint64_t)e->sampler.type << 16 |
++            (uint64_t)e->texture.sampleType << 24 |
++            (uint64_t)e->texture.viewDimension << 32 |
++            (uint64_t)(e->texture.multisampled != 0) << 40 |
++            (uint64_t)e->storageTexture.access << 48 |
++            (uint64_t)e->storageTexture.viewDimension << 56;
++   key[2] = e->buffer.minBindingSize;
++   key[3] = e->storageTexture.format | (uint64_t)e->bindingArraySize << 32;
++}
++
++/* These two return a layout the cache owns, or NULL. */
+ static WGPUBindGroupLayout
+ gex_wgpu_cached_bind_group_layout(struct gex_wgpu_screen *screen,
+                                   const char *label,
+                                   const WGPUBindGroupLayoutEntry *entries,
+                                   unsigned count)
+ {
+-   simple_mtx_lock(&screen->cache_lock);
++   uint64_t key[GEX_WGPU_CACHE_MAX_ENTRIES * GEX_WGPU_LAYOUT_ENTRY_WORDS];
+    if (count > GEX_WGPU_CACHE_MAX_ENTRIES)
+-      { const WGPUBindGroupLayout gex_ret = NULL;
+-        simple_mtx_unlock(&screen->cache_lock);
+-        return gex_ret; }
+-   const size_t bytes = count * sizeof(*entries);
+-   const uint32_t hash =
+-      gex_wgpu_cache_hash(entries, bytes) ^ (count * 2654435761u);
+-   for (unsigned i = 0; i < screen->bgl_cache_count; ++i)
+-      if (screen->bgl_cache[i].hash == hash &&
+-          screen->bgl_cache[i].count == count &&
+-          memcmp(screen->bgl_cache[i].entries, entries, bytes) == 0)
+-         { const WGPUBindGroupLayout gex_ret = screen->bgl_cache[i].layout;
+-           simple_mtx_unlock(&screen->cache_lock);
+-           return gex_ret; }
+-
++      return NULL;
++   for (unsigned i = 0; i < count; ++i)
++      gex_wgpu_layout_entry_key(&key[i * GEX_WGPU_LAYOUT_ENTRY_WORDS], &entries[i]);
++   const size_t bytes = count * GEX_WGPU_LAYOUT_ENTRY_WORDS * sizeof(*key);
++   const uint32_t hash = gex_wgpu_cache_hash(key, bytes);
++   simple_mtx_lock(&screen->cache_lock);
++   WGPUBindGroupLayout layout =
++      gex_wgpu_layout_cache_find(screen->bgl_cache, hash, key, bytes);
++   if (layout) {
++      simple_mtx_unlock(&screen->cache_lock);
++      return layout;
++   }
+    WGPUBindGroupLayoutDescriptor desc = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    desc.entryCount = count;
+    desc.entries = entries;
+@@ -42086,34 +42137,14 @@ gex_wgpu_cached_bind_group_layout(struct gex_wgpu_screen *screen,
+     * still the difference between "(unlabeled)" and knowing the shape came
+     * from a draw's group 1 rather than from one of the internal passes. */
+    desc.label = (WGPUStringView){label, WGPU_STRLEN};
+-   WGPUBindGroupLayout layout =
+-      wgpuDeviceCreateBindGroupLayout(screen->device, &desc);
+-   if (!layout)
+-      { const WGPUBindGroupLayout gex_ret = NULL;
+-        simple_mtx_unlock(&screen->cache_lock);
+-        return gex_ret; }
+-   if (screen->bgl_cache_count < GEX_WGPU_BGL_CACHE_SLOTS) {
+-      struct gex_wgpu_bgl_cache_slot *slot =
+-         &screen->bgl_cache[screen->bgl_cache_count++];
+-      slot->hash = hash;
+-      slot->count = count;
+-      memcpy(slot->entries, entries, bytes);
+-      slot->layout = layout;
+-   } else {
+-      /* Full: the object is still correct, it is just never found again.
+-       * Leaked rather than freed, because a freed layout's address could be
+-       * reused and then match a pipeline layout key that named the old one. */
+-      static bool said;
+-      if (!said) {
+-         said = true;
+-         fprintf(stderr, "gex-wgpu: bind group layout cache full (%d); "
+-                         "layouts are no longer reused\n",
+-                 GEX_WGPU_BGL_CACHE_SLOTS);
+-      }
++   layout = wgpuDeviceCreateBindGroupLayout(screen->device, &desc);
++   if (layout &&
++       !gex_wgpu_layout_cache_add(screen->bgl_cache, hash, key, bytes, layout)) {
++      wgpuBindGroupLayoutRelease(layout);
++      layout = NULL;
+    }
+-   { const WGPUBindGroupLayout gex_ret = layout;
+-     simple_mtx_unlock(&screen->cache_lock);
+-     return gex_ret; }
++   simple_mtx_unlock(&screen->cache_lock);
++   return layout;
+ }
+ 
+ static WGPUPipelineLayout
+@@ -42121,43 +42152,28 @@ gex_wgpu_cached_pipeline_layout(struct gex_wgpu_screen *screen,
+                                 const char *label,
+                                 WGPUBindGroupLayout *layouts, unsigned count)
+ {
+-   simple_mtx_lock(&screen->cache_lock);
+-   if (count > 4)
+-      { const WGPUPipelineLayout gex_ret = NULL;
+-        simple_mtx_unlock(&screen->cache_lock);
+-        return gex_ret; }
+    const size_t bytes = count * sizeof(*layouts);
+-   const uint32_t hash = gex_wgpu_cache_hash(layouts, bytes) ^ (count * 40503u);
+-   for (unsigned i = 0; i < screen->pl_cache_count; ++i)
+-      if (screen->pl_cache[i].hash == hash &&
+-          screen->pl_cache[i].count == count &&
+-          memcmp(screen->pl_cache[i].layouts, layouts, bytes) == 0)
+-         { const WGPUPipelineLayout gex_ret = screen->pl_cache[i].layout;
+-           simple_mtx_unlock(&screen->cache_lock);
+-           return gex_ret; }
+-
++   const uint32_t hash = gex_wgpu_cache_hash(layouts, bytes);
++   simple_mtx_lock(&screen->cache_lock);
++   WGPUPipelineLayout layout =
++      gex_wgpu_layout_cache_find(screen->pl_cache, hash, layouts, bytes);
++   if (layout) {
++      simple_mtx_unlock(&screen->cache_lock);
++      return layout;
++   }
+    WGPUPipelineLayoutDescriptor desc = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    desc.bindGroupLayoutCount = count;
+    desc.bindGroupLayouts = layouts;
+    /* Shared between programs with the same layouts, as above. */
+    desc.label = (WGPUStringView){label, WGPU_STRLEN};
+-   WGPUPipelineLayout layout =
+-      wgpuDeviceCreatePipelineLayout(screen->device, &desc);
+-   if (!layout)
+-      { const WGPUPipelineLayout gex_ret = NULL;
+-        simple_mtx_unlock(&screen->cache_lock);
+-        return gex_ret; }
+-   if (screen->pl_cache_count < GEX_WGPU_PL_CACHE_SLOTS) {
+-      struct gex_wgpu_pl_cache_slot *slot =
+-         &screen->pl_cache[screen->pl_cache_count++];
+-      slot->hash = hash;
+-      slot->count = count;
+-      memcpy(slot->layouts, layouts, bytes);
+-      slot->layout = layout;
++   layout = wgpuDeviceCreatePipelineLayout(screen->device, &desc);
++   if (layout &&
++       !gex_wgpu_layout_cache_add(screen->pl_cache, hash, layouts, bytes, layout)) {
++      wgpuPipelineLayoutRelease(layout);
++      layout = NULL;
+    }
+-   { const WGPUPipelineLayout gex_ret = layout;
+-     simple_mtx_unlock(&screen->cache_lock);
+-     return gex_ret; }
++   simple_mtx_unlock(&screen->cache_lock);
++   return layout;
+ }
+ 
+ /* Draws recorded but not yet handed to the queue.
+@@ -51284,7 +51300,6 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+       }
+    }
+    for (unsigned i = 0; i < ctx->vs->ubo_count; ++i) {
+-      const unsigned slot = ctx->vs->ubo_slots[i];
+       const bool storage = ctx->vs->ubo_storage_mask & (UINT64_C(1) << i);
+       vertex_layout_entries[i] =
+          (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+@@ -51307,10 +51322,11 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+        * group per draw and there would be nothing left to cache. */
+       vertex_layout_entries[i].buffer.hasDynamicOffset =
+          !static_constant_offsets;
++      /* What the shader declares, not what the application bound: a range's
++       * size is a draw's, and in the layout it would make a pipeline for
++       * each size the same program is drawn with. */
+       vertex_layout_entries[i].buffer.minBindingSize =
+-         gex_wgpu_constant_binding_size(
+-            &ctx->constant_buffers[MESA_SHADER_VERTEX][slot],
+-            ctx->vs->ubo_required[i]);
++         ctx->vs->ubo_required[i];
+    }
+    /* The vertex stage's application storage blocks. Declared read-only:
+     * WGSL forbids a read_write storage variable in the vertex stage, so a
+@@ -51451,7 +51467,6 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+          WGPUBufferBindingType_ReadOnlyStorage;
+    }
+    for (unsigned i = 0; i < ctx->fs->ubo_count; ++i) {
+-      const unsigned slot = ctx->fs->ubo_slots[i];
+       const bool storage = ctx->fs->ubo_storage_mask & (UINT64_C(1) << i);
+       fragment_layout_entries[i] =
+          (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+@@ -51475,9 +51490,7 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+       fragment_layout_entries[i].buffer.hasDynamicOffset =
+          !static_constant_offsets;
+       fragment_layout_entries[i].buffer.minBindingSize =
+-         gex_wgpu_constant_binding_size(
+-            &ctx->constant_buffers[MESA_SHADER_FRAGMENT][slot],
+-            ctx->fs->ubo_required[i]);
++         ctx->fs->ubo_required[i];
+    }
+    /* The vertex stage's textures, in group 3. */
+    WGPUBindGroupLayoutEntry
+@@ -53855,6 +53868,12 @@ gex_wgpu_screen_destroy(struct pipe_screen *base)
+    struct gex_wgpu_screen *screen = gex_screen(base);
+    for (unsigned i = 0; i < GEX_WGPU_PIPELINE_CACHE_SLOTS; ++i)
+       free(screen->pipeline_cache[i].key);
++   hash_table_foreach(screen->pl_cache, entry)
++      wgpuPipelineLayoutRelease(entry->data);
++   _mesa_hash_table_destroy(screen->pl_cache, NULL);
++   hash_table_foreach(screen->bgl_cache, entry)
++      wgpuBindGroupLayoutRelease(entry->data);
++   _mesa_hash_table_destroy(screen->bgl_cache, NULL);
+    /* Every context is gone, and with it every open encoder. */
+    util_dynarray_foreach(&screen->doomed, struct gex_wgpu_doomed, d) {
+       gex_wgpu_free_buffer(d->buffer);
+@@ -55267,7 +55286,13 @@ gex_wgpu_screen_create(WGPUDevice device)
+            (int)screen->float32_filterable, (int)screen->float32_blendable,
+            (int)screen->dual_source_blending, (int)screen->timestamp_query);
+    screen->queue = wgpuDeviceGetQueue(device);
+-   if (!screen->queue) {
++   screen->bgl_cache = _mesa_hash_table_create(NULL, NULL, gex_wgpu_layout_keys_equal);
++   screen->pl_cache = _mesa_hash_table_create(NULL, NULL, gex_wgpu_layout_keys_equal);
++   if (!screen->queue || !screen->bgl_cache || !screen->pl_cache) {
++      _mesa_hash_table_destroy(screen->bgl_cache, NULL);
++      _mesa_hash_table_destroy(screen->pl_cache, NULL);
++      if (screen->queue)
++         wgpuQueueRelease(screen->queue);
+       FREE(screen);
+       glsl_type_singleton_decref();
+       return NULL;
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -980,6 +980,58 @@ raw_shadow_depth(void)
+    p_glDeleteTextures(1, &tex);
+ }
+ 
++/* More binding shapes than a fixed layout cache would hold, drawn in turn for
++ * long enough that a layout, pipeline or bind group made again for every draw
++ * runs the device out of objects. */
++#define LAYOUT_SHAPES 96
++#define LAYOUT_ROUNDS 40
++
++static GLuint
++layout_shape_program(const char *vs, int shape)
++{
++   char fs[160], last[16];
++   snprintf(fs, sizeof(fs), "#version 150 core\n"
++            "uniform vec4 u[%d]; out vec4 color; void main() { color=u[%d]; }\n",
++            shape + 1, shape);
++   snprintf(last, sizeof(last), "u[%d]", shape);
++   GLuint program = link_program(vs, fs, "layout shapes");
++   p_glUseProgram(program);
++   p_glUniform4f(p_glGetUniformLocation(program, last), shape / 255.0f, 1, 0, 1);
++   return program;
++}
++
++static void
++layout_shapes(void)
++{
++   const char *vs = "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n";
++   GLuint vao, programs[LAYOUT_SHAPES];
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   for (int i = 0; i < LAYOUT_SHAPES; ++i)
++      programs[i] = layout_shape_program(vs, i);
++   for (int draw = 0; draw < LAYOUT_SHAPES * LAYOUT_ROUNDS; ++draw) {
++      p_glUseProgram(programs[draw % LAYOUT_SHAPES]);
++      p_glDrawArrays(GL_TRIANGLES, 0, 3);
++   }
++   int wrong = 0;
++   for (int i = 0; i < LAYOUT_SHAPES; ++i) {
++      uint8_t px[4];
++      p_glUseProgram(programs[i]);
++      p_glDrawArrays(GL_TRIANGLES, 0, 3);
++      read_center(px, W, H);
++      wrong += !near(px, i, 255, 0);
++   }
++   CHECK(wrong == 0, "layout shapes: %d of %d draws read wrong", wrong, LAYOUT_SHAPES);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "layout shapes: context failed");
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   for (int i = 0; i < LAYOUT_SHAPES; ++i)
++      p_glDeleteProgram(programs[i]);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
+ static void
+ external_image(wink_context *original, wink_surface *surface)
+ {
+@@ -2637,6 +2689,7 @@ exercise(const char *label, int api, wink_surface *surface)
+       norm16_filtering();
+       vertex_depth();
+       raw_shadow_depth();
++      layout_shapes();
+       buffer_read_sources();
+    }
+ 

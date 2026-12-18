@@ -1,10 +1,7 @@
 import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
 
-/**
- * Upstream CTest programs, linked against png_static by patches/test-library.patch. pngstest is
- * left out: it calls tmpfile(), which the Waffle wasi-libc does not provide yet.
- */
-const TEST_PROGRAMS = ["pngtest", "pnggetset", "pngvalid", "pngunknown", "pngimage"]
+/** Upstream CTest programs, linked against png_static by patches/test-library.patch. */
+const TEST_PROGRAMS = ["pngtest", "pnggetset", "pngvalid", "pngstest", "pngunknown", "pngimage"]
 
 export default {
   cmakeOptions: () => [
