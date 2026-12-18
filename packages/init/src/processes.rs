@@ -5,7 +5,9 @@ use std::io::ErrorKind;
 
 const PROC_DIR: &str = "/proc";
 const STATE_ZOMBIE: u8 = b'Z';
-/// Shells that ignore `SIGTERM` at a prompt and leave on `SIGHUP`.
+/// Shells that ignore `SIGTERM` at a prompt and leave on `SIGHUP`. What matters is that they ignore
+/// it, not their names, but Waffle's `/proc` has no `SigIgn` and prints 0 for `sigignore` in `stat`.
+/// A shell missing here waits for the timeout.
 const SHELLS: [&[u8]; 3] = [b"bash", b"dash", b"sh"];
 
 /// Every process except `init` that has not exited. `None` when `/proc` can't be read.
