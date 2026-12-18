@@ -29,6 +29,7 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -219,6 +220,10 @@ function checkExtractedLicenses(dashDir = dashUpstreamDir): void {
     )
     assert.equal(sha256Hex(tracked), notice.sha256, `Checksum mismatch for ${notice.licensePath}`)
   }
+  verifyCompiledNotices(familyUpstream(FAMILY.DASH), {
+    pin: dash.archiveSha256,
+    root: dashDir,
+  })
 }
 
 function verifyPublishedSources(sourcesRoot: string, identity: string): void {

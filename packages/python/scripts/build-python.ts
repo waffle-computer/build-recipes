@@ -39,11 +39,11 @@ import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import {
   combinedPythonNotices,
-  ensurePreparedPythonSource,
   preparePythonSource,
   pythonNotices,
   pythonSource,
   sha256,
+  verifiedPythonSource,
   writeCombinedPythonNotices,
 } from "./python-source.ts"
 import {
@@ -869,12 +869,12 @@ async function cli() {
     else throw new Error(`Unknown option: ${option}`)
   }
   if (prepareOnly) {
-    const source = await ensurePreparedPythonSource(root)
+    const source = await verifiedPythonSource(root)
     console.log(JSON.stringify({ prepared: source }))
     return
   }
   if (noticesOnly) {
-    const source = await ensurePreparedPythonSource(root)
+    const source = await verifiedPythonSource(root)
     const distDir = output ?? resolve(root, "dist")
     writeCombinedPythonNotices(source, distDir)
     console.log(JSON.stringify({ notices: resolve(distDir, "THIRD_PARTY_NOTICES.txt") }))

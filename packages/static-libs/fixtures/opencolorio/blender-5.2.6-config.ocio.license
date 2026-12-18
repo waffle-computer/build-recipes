@@ -3,4 +3,5 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 Unmodified copy of release/datafiles/colormanagement/config.ocio from Blender 5.2.6
 (https://download.blender.org/source/blender-5.2.6.tar.xz). Blender's COPYING places its source
-release under the GNU GPL. Used only as test input; no artifact contains it.
+release under the GNU GPL. Used only as test input: no library is built from it and no
+corresponding-source archive includes it.
