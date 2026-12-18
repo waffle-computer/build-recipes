@@ -1,9 +1,27 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { beforeAll, describe, setDefaultTimeout, test } from "bun:test"
-import { existsSync, statSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { staticLibraryHost } from "../../../tools/staged-cache/static-library-key.ts"
+import {
+  baseConfigureArgs,
+  pkgConfigEnv,
+  runTool,
+  wasmToolchain,
+  writeToolchainOverlay,
+} from "../../static-libs/scripts/cmake-toolchain.ts"
+import { repoRoot } from "../../static-libs/scripts/paths.ts"
 import {
   ALL_WASI_TARGETS,
   buildWaylandSdk,
@@ -37,6 +55,15 @@ const PUBLIC_HEADERS = [
   "xkbcommon/xkbcommon-keysyms.h",
 ] as const
 
+const PROBE_MAX_MEMORY_BYTES = 268_435_456
+const PROBE_STACK_BYTES = 1_048_576
+const PROBE_PROJECT = `cmake_minimum_required(VERSION 3.31)
+project(wayland_probe C)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(WAYLAND REQUIRED ${PKG_CONFIG_MODULES.join(" ")})
+file(WRITE "\${CMAKE_BINARY_DIR}/libraries.txt" "\${WAYLAND_LINK_LIBRARIES}")
+`
+
 let sdk: PreparedWaylandSdk
 
 beforeAll(async () => {
@@ -47,6 +74,35 @@ function targetLibs(target: (typeof ALL_WASI_TARGETS)[number]): WaylandSdkTarget
   const libs = sdk.targets[target]
   assert.ok(libs, `Wayland SDK did not build archives for ${target}`)
   return libs
+}
+
+/** What `pkg_check_modules` resolves in a project that adds `findRoots` to the toolchain. */
+function cmakeLinkLibraries(libs: WaylandSdkTargetLibs, findRoots: readonly string[]): string[] {
+  const scratch = mkdtempSync(join(tmpdir(), "wayland-cmake-"))
+  try {
+    const dirs = {
+      source: join(scratch, "source"),
+      build: join(scratch, "build"),
+      overlay: join(scratch, "toolchain.cmake"),
+    }
+    mkdirSync(dirs.source)
+    writeFileSync(join(dirs.source, "CMakeLists.txt"), PROBE_PROJECT)
+    writeToolchainOverlay({
+      path: dirs.overlay,
+      target: libs.target,
+      pathMaps: [],
+      dependencyPrefixes: findRoots,
+      wasiEmulations: [],
+      link: { stackBytes: PROBE_STACK_BYTES },
+    })
+    const host = staticLibraryHost(libs.target, repoRoot, process.env)
+    const toolchain = wasmToolchain(libs.target, process.env, host, PROBE_MAX_MEMORY_BYTES)
+    const env = pkgConfigEnv(host.env, libs.pkgConfigDir)
+    runTool(host.tools.cmake, baseConfigureArgs(dirs, [], toolchain), scratch, env)
+    return readFileSync(join(dirs.build, "libraries.txt"), "utf8").split(";")
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 }
 
 function definedSymbols(archivePath: string, target: (typeof ALL_WASI_TARGETS)[number]): string {
@@ -103,6 +159,15 @@ describe("Waffle Wayland SDK client libraries", () => {
       }
     })
   }
+
+  test("CMake resolves every archive once libDir is a find root", () => {
+    const libs = targetLibs(WASI_THREADS_TARGET)
+    const archives = [libs.waylandClientLib, libs.waylandCursorLib, libs.xkbcommonLib, libs.ffiLib]
+    const resolved = cmakeLinkLibraries(libs, [libs.libDir])
+    assert.deepEqual(resolved.toSorted(), archives.toSorted())
+    const unrooted = cmakeLinkLibraries(libs, [])
+    assert.ok(!unrooted.some((library) => archives.includes(library)), unrooted.join(";"))
+  })
 
   test("pkg-config finds the host scanner and the protocol files", () => {
     const { pkgConfigDir } = targetLibs(WASI_THREADS_TARGET)

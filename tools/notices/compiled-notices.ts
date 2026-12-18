@@ -111,6 +111,17 @@ export function hasCommentSyntax(path: string): boolean {
   return commentStyle(path) !== undefined
 }
 
+function styledComments(style: CommentStyle, text: string): string[] {
+  return Array.from(text.matchAll(style), (match) => (match[1] ?? "").trim())
+}
+
+/** Every comment in a source file. */
+export function sourceComments(path: string, text: string): string[] {
+  const style = commentStyle(path)
+  assert.ok(style, `No comment syntax is known for ${path}`)
+  return styledComments(style, text)
+}
+
 /** Whether a text has a copyright line or license terms in it. */
 export function isNotice(text: string): boolean {
   return NOTICE_TEXT.test(withoutDecoration(text).replace(LICENSE_POINTER, ""))
@@ -118,14 +129,12 @@ export function isNotice(text: string): boolean {
 
 /** Comments of one style in `text` that carry a copyright line or license terms. */
 export function commentNotices(style: CommentStyle, text: string): string[] {
-  return Array.from(text.matchAll(style), (match) => (match[1] ?? "").trim()).filter(isNotice)
+  return styledComments(style, text).filter(isNotice)
 }
 
 /** Comments in a source file that carry a copyright line or license terms. */
 export function noticeComments(path: string, text: string): string[] {
-  const style = commentStyle(path)
-  assert.ok(style, `No comment syntax is known for ${path}`)
-  return commentNotices(style, text)
+  return sourceComments(path, text).filter(isNotice)
 }
 
 /** Paragraphs of plain text that carry a copyright line or license terms. */

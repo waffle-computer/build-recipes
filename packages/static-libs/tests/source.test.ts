@@ -44,7 +44,7 @@ import {
 } from "../../../tools/static-libraries.ts"
 import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
-import { repoRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {
   admittedTestMemory,

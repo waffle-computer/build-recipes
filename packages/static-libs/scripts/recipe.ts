@@ -62,6 +62,12 @@ export interface StaticLibraryRecipe {
   readonly wasiEmulations?: readonly WasiEmulation[]
   /** Emulations only the upstream test programs need; consumers do not inherit them. */
   readonly testWasiEmulations?: readonly WasiEmulation[]
+  /**
+   * True when the library takes `flock` or `fcntl` record locks. libc.a fails them with ENOTSUP, so
+   * every program that links the library also links Waffle's `waffle-locks.o` (`locks` in
+   * `wasiBuildConfiguration`, `WAFFLE_LOCKS` in its CMake toolchain).
+   */
+  readonly fileLocks?: boolean
   /** Linear memory the upstream test programs and consumer link with (see `admittedTestMemory`). */
   readonly testMemory?: TestProgramMemory
   /** Upstream test executables built for Wasm targets and kept beside the install. */
@@ -88,6 +94,7 @@ export interface GuestRun {
 /** What a library's runtime test sees: its programs and data installed in a live runtime. */
 export interface LibraryTestContext {
   readonly runtime: Runtime
+  readonly target: StaticLibraryTarget
   /** Guest directory holding the test programs and data files. */
   readonly directory: string
   /** Sorted file names in a staged test-data directory, relative to `directory`. */

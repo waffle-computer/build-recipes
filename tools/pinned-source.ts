@@ -14,6 +14,7 @@ import { releaseDownload } from "@waffle-os/runtime/tooling"
 import { readPinnedUpstreamArchive, sha256Hex } from "./runtime-bootstrap.ts"
 
 const RECEIPT = ".waffle-source"
+/** A hang cap that still lets a slow connection finish the largest pinned archives (~100 MB). */
 const DOWNLOAD_TIMEOUT_MS = 600_000
 const RENAME_RACE_CODES: ReadonlySet<string> = new Set(["ENOTEMPTY", "EEXIST"])
 

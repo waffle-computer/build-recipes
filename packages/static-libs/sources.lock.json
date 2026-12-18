@@ -97,6 +97,63 @@
       "dependencies": ["zlib"],
       "patches": []
     },
+    "bzip2": {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "repository": "https://sourceware.org/git/bzip2.git",
+      "tag": "bzip2-1.0.8",
+      "archive": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+      "archiveSha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+      "archiveBytes": 810029,
+      "spdx": "bzip2-1.0.6",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+        }
+      ],
+      "targets": ["wasm32-wasip1", "wasm32-wasip1-threads"],
+      "dependencies": [],
+      "patches": [
+        {
+          "path": "patches/cmake-build.patch",
+          "sha256": "052774a0e8ef47db7e112e758919508efdb46d4a077f96f61c8136b2c774d468"
+        }
+      ]
+    },
+    "sqlite": {
+      "name": "SQLite",
+      "version": "3.55.0",
+      "repository": "https://sqlite.org/src",
+      "tag": "version-3.55.0",
+      "archive": "https://sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+      "archiveSha256": "1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
+      "archiveBytes": 3418982,
+      "spdx": "BSD-3-Clause AND blessing",
+      "licenses": [
+        {
+          "path": "tea/license.terms",
+          "sha256": "66e056b6e8687f32af30d5187611b98b12a8f46f07aaf62f43585f276e8f0ac9"
+        },
+        {
+          "path": "fpfmt/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "url": "https://raw.githubusercontent.com/rsc/fpfmt/ec108cbb39e2cae8e1961d79ba34bd9cc8249f80/LICENSE"
+        }
+      ],
+      "credits": {
+        "adapted from the work of Ross Cox at https://github.com/rsc/fpfmt": "sqlite3Fp10Convert2 ports fpfmt's Parse, uscale and prescale. fpfmt/LICENSE covers it.",
+        "lifted from the fossil source code (http://fossil-scm.org)": "The delta functions of the RBU extension, which is compiled only with SQLITE_ENABLE_RBU."
+      },
+      "targets": ["wasm32-wasip1", "wasm32-wasip1-threads"],
+      "dependencies": [],
+      "patches": [
+        {
+          "path": "patches/cmake-build.patch",
+          "sha256": "d96d643c8d395e9ac309682a70d91af4aaa02f384b30f46dd223d9a2d30574e3"
+        }
+      ]
+    },
     "libpng": {
       "name": "libpng",
       "version": "1.6.58",

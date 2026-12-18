@@ -264,7 +264,7 @@ export function combinedPythonNotices(cpythonNotices: string): string {
 }
 
 /**
- * Write the canonical combined `THIRD_PARTY_NOTICES.txt` (CPython + stdlib + zlib + wasi-libc)
+ * Write the canonical combined `THIRD_PARTY_NOTICES.txt` (CPython + stdlib + static libraries + wasi-libc)
  * into `distDir` from the prepared CPython source tree, without mutating producer receipts.
  */
 export function writeCombinedPythonNotices(source: string, distDir: string): void {

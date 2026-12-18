@@ -339,7 +339,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["python-cpython-c/python"],
     {
       runtime_fs:
-        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_truncate sync umask uname_release",
+        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_get_seals fd_lock getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_truncate sync umask uname_release",
       runtime_net:
         "accept4 bind connect getpeername getsockname getsockopt listen recv recvfrom recvmsg send sendmsg sendto setsockopt shutdown socket socketpair",
       runtime_proc:

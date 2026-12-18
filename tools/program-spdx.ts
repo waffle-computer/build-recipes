@@ -30,6 +30,7 @@ export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CAT
 
 const PERMISSIVE_ORDER = [
   "MIT",
+  "NCSA",
   "X11",
   "X11-distribute-modifications-variant",
   "MIT-open-group",
@@ -38,13 +39,15 @@ const PERMISSIVE_ORDER = [
   "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
-  "NCSA",
   "SunPro",
   "Unlicense",
   "CC0-1.0",
   "MIT-0",
   "0BSD",
   "Zlib",
+  "bzip2-1.0.6",
+  // SQLite is in the public domain; its notice is this blessing.
+  "blessing",
   "BSL-1.0",
   "SGI-B-2.0",
   "HPND",

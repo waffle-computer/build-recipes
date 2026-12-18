@@ -102,6 +102,11 @@ export const ALL_WASI_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS
 export interface WaylandSdkTargetLibs {
   readonly target: WasiTarget
   readonly libDir: string
+  /**
+   * For `PKG_CONFIG_LIBDIR`. The Waffle CMake toolchain searches for libraries only below
+   * `CMAKE_FIND_ROOT_PATH`, so a CMake project that calls `pkg_check_modules` must add `libDir`
+   * there, or CMake cannot turn the `-l` flags into archives.
+   */
   readonly pkgConfigDir: string
   /** Exact-input key of every archive in `libDir`; consumers fold it into their own keys. */
   readonly inputKey: string
