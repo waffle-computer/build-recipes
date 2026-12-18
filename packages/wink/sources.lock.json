@@ -21,7 +21,8 @@
         "patches/mesa-wink/0010-grow-layout-caches.patch",
         "patches/mesa-wink/0011-untrack-shared-persistent-maps.patch",
         "patches/mesa-wink/0012-infer-image-access.patch",
-        "patches/mesa-wink/0013-keep-image-views.patch"
+        "patches/mesa-wink/0013-keep-image-views.patch",
+        "patches/mesa-wink/0014-convert-norm16-targets.patch"
       ]
     },
     "dawn": {
