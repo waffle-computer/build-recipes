@@ -129,6 +129,8 @@ describe("static-libs lock", () => {
         for (const license of lock[library].licenses) {
           const text = readFileSync(resolve(repoRoot, trackedLicensePath(library, license)), "utf8")
           assert.ok(shipped.includes(text), `${family} ships ${library} ${license.path}`)
+          const origin = license.url ?? lock[library].archive
+          assert.ok(shipped.includes(origin), `${family} names the source of ${license.path}`)
         }
       }
     }

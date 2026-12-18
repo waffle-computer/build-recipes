@@ -21,6 +21,7 @@ function installedSources() {
     buildDir: join(root, "build"),
     includeDir: join(root, "include"),
     compiled: [],
+    inputs: [],
   })
 }
 
@@ -36,7 +37,7 @@ describe("library sources", () => {
     write("build/unused.h", NOTICE)
     write("include/lib/copied.h", NOTICE)
     write("include/lib/changed.h", "int configured;\n")
-    expect(installedSources()).toEqual({ files: ["src/copied.h"], generated: [] })
+    expect(installedSources()).toEqual({ files: ["src/copied.h"], inputs: [], generated: [] })
   })
 
   test("identical headers with one name are told apart by their directories", () => {
@@ -53,7 +54,7 @@ describe("library sources", () => {
     write("include/Core", NOTICE)
     write("include/Version", NOTICE.replace("2001", "2002"))
     const generated = [{ path: "Version", text: "/* Copyright 2002 First */" }]
-    expect(installedSources()).toEqual({ files: ["Core"], generated })
+    expect(installedSources()).toEqual({ files: ["Core"], inputs: [], generated })
   })
 
   test("a generated header's notice leads back to the file it was made from", () => {
@@ -61,7 +62,7 @@ describe("library sources", () => {
     write("source/config.h.vms", "/* Copyright 2002 Second */\n")
     write("include/config.h", `${NOTICE}#define SIZE 4\n`)
     const generated = [{ path: "config.h", text: NOTICE.trim() }]
-    expect(installedSources()).toEqual({ files: ["config.h.in"], generated })
+    expect(installedSources()).toEqual({ files: [], inputs: ["config.h.in"], generated })
   })
 
   test("a generated file whose comments cannot be read fails the build", () => {

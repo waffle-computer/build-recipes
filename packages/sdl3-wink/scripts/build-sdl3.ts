@@ -234,7 +234,6 @@ function installSdlNotices(
   sourceDir: string,
   prefixDir: string,
 ): void {
-  const compiled = ninjaBuildSources({ ninja, buildDir, sourceDir, outputs: ["libSDL3.a"] })
   installLibraryNotices(
     prefixDir,
     SDL3_NOTICES_LIBRARY,
@@ -247,7 +246,7 @@ function installSdlNotices(
         sourceDir,
         buildDir,
         includeDir: join(prefixDir, "include"),
-        compiled,
+        ...ninjaBuildSources({ ninja, buildDir, sourceDir, outputs: ["libSDL3.a"] }),
       }),
     ),
   )

@@ -97,6 +97,7 @@ async function build(selection: readonly StaticLibrary[]): Promise<unknown[]> {
 interface RecordedLibrary {
   readonly root: string
   readonly files: Set<string>
+  readonly inputs: Set<string>
   readonly generated: FileNotice[]
 }
 
@@ -109,9 +110,11 @@ async function record(selection: readonly StaticLibrary[]): Promise<void> {
   const lock = readStaticLibraryLock(repoRoot)
   const read = new Map<StaticLibrary, RecordedLibrary>()
   const storeRoot = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "waffle-static-record-"))
-  const recordSources: RecordSources = (library, root, { files, generated }) => {
-    const known = read.get(library) ?? { root, files: new Set(), generated: [] }
+  const recordSources: RecordSources = (library, root, { files, inputs, generated }) => {
+    const unread = { root, files: new Set<string>(), inputs: new Set<string>(), generated: [] }
+    const known = read.get(library) ?? unread
     for (const path of files) known.files.add(path)
+    for (const path of inputs) known.inputs.add(path)
     known.generated.push(...generated)
     read.set(library, known)
   }
@@ -130,8 +133,10 @@ async function record(selection: readonly StaticLibrary[]): Promise<void> {
     assert.ok(sources, `${library} has no WASI build`)
     const upstream = staticLibraryUpstream(repoRoot, library)
     const files = Array.from(sources.files).toSorted()
-    writeCompiledSources(upstream, sources.root, { pin: lock[library].archiveSha256, files })
-    assertLibrarySourcesRecorded(upstream, { files, generated: sources.generated })
+    const inputs = Array.from(sources.inputs).toSorted()
+    const { root, generated } = sources
+    writeCompiledSources(upstream, root, { pin: lock[library].archiveSha256, files, inputs })
+    assertLibrarySourcesRecorded(upstream, { files, inputs, generated })
   }
   const upstreams = selection.map((library) => staticLibraryUpstream(repoRoot, library))
   formatFiles(upstreams.map(compiledSourcesPath))

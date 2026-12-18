@@ -224,6 +224,7 @@
     "src/tbb/version.cpp",
     "src/tbb/waiters.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

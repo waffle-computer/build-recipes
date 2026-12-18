@@ -614,6 +614,7 @@
     "unsupported/Eigen/src/Splines/SplineFitting.h",
     "unsupported/Eigen/src/Splines/SplineFwd.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

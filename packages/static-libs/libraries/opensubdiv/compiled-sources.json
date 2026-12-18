@@ -144,6 +144,7 @@
     "opensubdiv/vtr/triRefinement.h",
     "opensubdiv/vtr/types.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

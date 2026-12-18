@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { ninjaBuildSources } from "./ninja-sources.ts"
+import { ninjaBuildSources, type BuildSources } from "./ninja-sources.ts"
 
 interface FakeBuild {
   /** Inputs of each output, as `ninja -t inputs` lists them. */
@@ -55,32 +55,40 @@ function fakeNinja({ inputs, opened, configured }: FakeBuild): string {
   return ninja
 }
 
-function buildSources(build: FakeBuild): string[] {
+function buildSources(build: FakeBuild): BuildSources {
   return ninjaBuildSources({
     ninja: fakeNinja(build),
     buildDir: join(root, "build"),
     sourceDir: join(root, "source"),
     outputs: Object.keys(build.inputs),
-  }).toSorted()
+  })
 }
 
 describe("Ninja build sources", () => {
-  test("joins readable inputs with the headers of objects that belong to the outputs", () => {
-    const configured = ["config.h.in", "options.h.cmake", "CMakeLists.txt", "lib.pc.in"]
+  test("separates compiled files from what the build generates others from", () => {
+    const templates = ["config.h.in", "options.h.cmake"]
+    const inSource = (path: string) => join(root, "source", path)
+    const configured = templates
+      .concat("CMakeLists.txt", "lib.pc.in")
+      .map((path) => writeSource(path, "# Copyright 2001 Holder\n"))
+    const generator = writeSource("generate.py", "print()\n")
+    const compiled = writeSource("a.c", "int a;\n")
     const sources = buildSources({
-      inputs: { "liba.a": ["../source/a.c", "a.o"] },
-      opened: { "a.o": ["../source/a.h"], "host-tool.o": ["../source/host.h"] },
-      configured: configured.map((path) => writeSource(path, "# Copyright 2001 Holder\n")),
+      inputs: { "liba.a": [compiled, generator, "a.o"] },
+      opened: { "a.o": [compiled, "../source/a.h"], "host-tool.o": ["../source/host.h"] },
+      configured,
     })
-    const expected = ["a.c", "a.h", "config.h.in", "options.h.cmake"]
-    expect(sources).toEqual(expected.map((path) => join(root, "source", path)))
+    expect(sources.compiled.toSorted()).toEqual(["a.c", "a.h"].map(inSource))
+    expect(sources.inputs.toSorted()).toEqual(
+      ["config.h.in", "generate.py", "options.h.cmake"].map(inSource),
+    )
   })
 
   test("needs no rule that regenerates the build file", () => {
-    const inputs = { "liba.a": ["../source/a.c", "a.o"] }
-    const opened = { "a.o": ["../source/a.h"] }
-    const expected = ["a.c", "a.h"].map((path) => join(root, "source", path))
-    expect(buildSources({ inputs, opened })).toEqual(expected)
+    const opened = { "a.o": ["../source/a.c", "../source/a.h"] }
+    const compiled = ["a.c", "a.h"].map((path) => join(root, "source", path))
+    const sources = buildSources({ inputs: { "liba.a": ["a.o"] }, opened })
+    expect(sources).toEqual({ compiled, inputs: [] })
   })
 
   test("fails when one of several outputs has no recorded files", () => {
@@ -89,13 +97,16 @@ describe("Ninja build sources", () => {
     expect(() => buildSources({ inputs, opened })).toThrow("no compiled files for libb.a")
   })
 
-  test("fails on an input with a notice in a file type it cannot read", () => {
+  test("keeps an input of an unknown type only when it has a notice", () => {
     const names = writeSource("names.txt", "glAccum\n")
     const table = writeSource("table.tbl", "; Copyright 2001 Holder\n")
     const opened = { "a.o": ["../source/a.c"] }
-    expect(() => buildSources({ inputs: { "liba.a": ["a.o", names] }, opened })).not.toThrow()
-    expect(() => buildSources({ inputs: { "liba.a": ["a.o", table] }, opened })).toThrow(
-      "No comment syntax is known",
-    )
+    const { inputs } = buildSources({ inputs: { "liba.a": ["a.o", names, table] }, opened })
+    expect(inputs).toEqual([table])
+  })
+
+  test("fails when Ninja lists no inputs of the build file", () => {
+    const build = { inputs: { "liba.a": ["a.o"] }, opened: { "a.o": ["../source/a.c"] } }
+    expect(() => buildSources({ ...build, configured: [] })).toThrow("no inputs of build.ninja")
   })
 })

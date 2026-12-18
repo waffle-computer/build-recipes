@@ -22,6 +22,9 @@ test("awk source receipt is pinned to the authoritative archive", () => {
   )
   const license = readFileSync(resolve(root, "LICENSE"))
   assert.equal(createHash("sha256").update(license).digest("hex"), lock.upstream.licenseSha256)
+  const { rune } = lock.upstream
+  const runeLicense = readFileSync(resolve(root, rune.licensePath))
+  assert.equal(createHash("sha256").update(runeLicense).digest("hex"), rune.licenseSha256)
 })
 
 test("WASI adaptation is an explicit patch", () => {

@@ -107,12 +107,16 @@
     "vendor/oniguruma/src/utf32_le.c",
     "vendor/oniguruma/src/utf8.c"
   ],
-  "generated": [
-    "<working directory>/config.h",
-    "<working directory>/src/builtin.inc",
-    "<working directory>/src/config_opts.inc",
-    "<working directory>/src/version.h"
-  ],
+  "generated": {
+    "from": {
+      "<working directory>/config.h": ["vendor/oniguruma/src/config.h.in"],
+      "<working directory>/src/builtin.inc": ["src/builtin.jq"]
+    },
+    "written": {
+      "<working directory>/src/config_opts.inc": "The configure script writes it from its options",
+      "<working directory>/src/version.h": "The version number, written by Make"
+    }
+  },
   "licenses": {
     "included": [],
     "shipped": {

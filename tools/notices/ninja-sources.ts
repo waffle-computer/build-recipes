@@ -55,29 +55,36 @@ function buildFileInputs(query: NinjaQuery): string[] {
   const regenerates = query(["targets", "all"]).some((line) => line.startsWith(`${BUILD_FILE}: `))
   if (!regenerates) return []
   const lines = query(["query", BUILD_FILE])
-  return lines
+  const inputs = lines
     .slice(0, lines.indexOf(QUERIED_OUTPUTS))
     .flatMap((line) => QUERIED_INPUT.exec(line)?.[1] ?? [])
+  assert.ok(inputs.length > 0, `Ninja listed no inputs of ${BUILD_FILE}`)
+  return inputs
 }
 
-/** Fail on an upstream input that carries a notice in a file type whose comments are unknown. */
-function assertReadable(sourceDir: string, inputs: readonly string[]): void {
-  const unknown = inputs.filter(
-    (path) =>
-      path.startsWith(`${sourceDir}/`) &&
-      !hasCommentSyntax(path) &&
-      !BUILD_DESCRIPTION.test(path) &&
-      statSync(path, { throwIfNoEntry: false })?.isFile() &&
-      isNotice(readSourceText(path)),
-  )
-  assert.deepEqual(unknown, [], "No comment syntax is known for these build inputs with a notice")
+/** Whether an input's text can end up in the outputs, and may carry a notice. */
+function isGeneratorInput(sourceDir: string, path: string): boolean {
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false
+  if (hasCommentSyntax(path)) return true
+  if (!path.startsWith(`${sourceDir}/`) || BUILD_DESCRIPTION.test(path)) return false
+  return isNotice(readSourceText(path))
 }
 
-/**
- * Absolute paths of the files a finished Ninja build read to make `outputs` and that can carry a
- * notice: every file a compiler opened, then the generator inputs and configured templates.
- */
-export function ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }: NinjaBuild): string[] {
+/** Absolute paths of the files a finished build read. Both lists also hold files it wrote. */
+export interface BuildSources {
+  /** Files a compiler opened. */
+  readonly compiled: readonly string[]
+  /** Every other file: the inputs of generators, and the templates it configured. */
+  readonly inputs: readonly string[]
+}
+
+/** The files a finished Ninja build read to make `outputs`. */
+export function ninjaBuildSources({
+  ninja,
+  buildDir,
+  sourceDir,
+  outputs,
+}: NinjaBuild): BuildSources {
   const query: NinjaQuery = (tool) =>
     execFileSync(ninja, ["-C", buildDir, "-t"].concat(tool), {
       encoding: "utf8",
@@ -96,8 +103,12 @@ export function ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }: Ninja
     for (const path of opened) compiled.add(path)
   }
   const absolute = (path: string) => resolve(buildDir, path)
-  const inputs = Array.from(graph).concat(buildFileInputs(query)).map(absolute)
-  assertReadable(sourceDir, inputs)
-  const readable = inputs.filter(hasCommentSyntax)
-  return Array.from(new Set(readable.concat(Array.from(compiled, absolute))))
+  const opened = new Set(Array.from(compiled, absolute))
+  const inputs = new Set(Array.from(graph).concat(buildFileInputs(query)).map(absolute))
+  return {
+    compiled: Array.from(opened),
+    inputs: Array.from(inputs).filter(
+      (path) => !opened.has(path) && isGeneratorInput(sourceDir, path),
+    ),
+  }
 }
