@@ -184,6 +184,10 @@ Copyright (c) Corporation for National Research Initiatives.
 # Copyright 2007 Google, Inc. All Rights Reserved.
 # Licensed to PSF under a Contributor Agreement.
 
+## cpython / Lib/codecs.py
+
+(c) Copyright CNRI, All Rights Reserved. NO WARRANTY.
+
 ## cpython / Modules/_codecsmodule.c
 
 /* ------------------------------------------------------------------------

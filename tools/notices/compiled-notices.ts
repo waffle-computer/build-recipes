@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join, relative } from "node:path"
 import type { NoticeSection } from "./source-notices.ts"
 
-// Each matches a comment in its first group. Quoted strings come first so a comment marker inside one does not open a comment. A character
-// constant is short, which keeps a Rust lifetime from pairing with a later apostrophe.
+// Each matches a comment in its first group. Quoted strings come first so a comment marker inside
+// one does not open a comment. A character constant is short, which keeps a Rust lifetime from
+// pairing with a later apostrophe.
 const C_COMMENT =
   /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){1,4}'|(\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n[ \t]*\/\/[^\n]*)*)/g
 const HASH_COMMENT =
@@ -17,10 +18,10 @@ const JSON_NOTICE =
 // libpng's option tables have `#` comments, and `com` lines that are copied into the header.
 const OPTION_TABLE_COMMENT = /((?:^com\b[^\n]*(?:\n|$))+|#[^\n]*(?:\n[ \t]*#[^\n]*)*)/gm
 
-export const COMMENT_STYLE = { C: C_COMMENT, HASH: HASH_COMMENT, XML: XML_COMMENT } as const
-type CommentStyle = (typeof COMMENT_STYLE)[keyof typeof COMMENT_STYLE]
+export const COMMENT_STYLE = { C: C_COMMENT, HASH: HASH_COMMENT } as const
+export type CommentStyle = RegExp
 
-const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
+const COMMENT_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
   [
     ".c",
     ".cc",
@@ -41,17 +42,17 @@ const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
     ".y",
     ".yy",
   ]
-    .map((extension): [string, RegExp] => [extension, C_COMMENT])
+    .map((extension): [string, CommentStyle] => [extension, C_COMMENT])
     .concat(
-      [".py", ".yaml"].map((extension): [string, RegExp] => [extension, HASH_COMMENT]),
+      [".py", ".yaml"].map((extension): [string, CommentStyle] => [extension, HASH_COMMENT]),
       [[".xml", XML_COMMENT]],
     ),
 )
 
 /** Tables, grammars and scripts that builds generate code from, which no compiler opens. */
-const GENERATOR_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
-  [".awk", ".csv", ".rnc", ".sh"]
-    .map((extension): [string, RegExp] => [extension, HASH_COMMENT])
+const GENERATOR_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
+  [".awk", ".csv", ".jq", ".rnc", ".sh"]
+    .map((extension): [string, CommentStyle] => [extension, HASH_COMMENT])
     .concat([
       [".dfa", OPTION_TABLE_COMMENT],
       [".dtd", XML_COMMENT],
@@ -93,18 +94,20 @@ export function readSourceText(path: string): string {
 /** Forms of `name.h` a build starts from, such as `name.h.in`, `name.h.cmake` or a prebuilt copy. */
 const TEMPLATE_SUFFIX = /(\.cmake)?\.in$|\.(cmake(in)?|prebuilt)$/
 
-function sourceExtension(path: string): string {
+/** The extension of a file, or of the one a template makes. */
+export function sourceExtension(path: string): string {
   return extname(path.replace(TEMPLATE_SUFFIX, ""))
 }
 
-function commentSyntax(path: string): RegExp | undefined {
+/** How a kind of file writes comments, when it is a known one. */
+export function commentStyle(path: string): CommentStyle | undefined {
   const extension = sourceExtension(path)
   return COMMENT_SYNTAX.get(extension) ?? GENERATOR_SYNTAX.get(extension)
 }
 
 /** Whether notices can be read from a file. Build scripts, objects and data files have none. */
 export function hasCommentSyntax(path: string): boolean {
-  return commentSyntax(path) !== undefined
+  return commentStyle(path) !== undefined
 }
 
 /** Whether a text has a copyright line or license terms in it. */
@@ -119,18 +122,9 @@ export function commentNotices(style: CommentStyle, text: string): string[] {
 
 /** Comments in a source file that carry a copyright line or license terms. */
 export function noticeComments(path: string, text: string): string[] {
-  const style = commentSyntax(path)
+  const style = commentStyle(path)
   assert.ok(style, `No comment syntax is known for ${path}`)
   return commentNotices(style, text)
-}
-
-/**
- * Whether a generator input has a notice that `noticeComments` misses, such as one under a JSON key
- * it does not read. Compiled files are left out, since a program may print a notice of its own.
- */
-export function hidesNotice(path: string, text: string): boolean {
-  if (COMMENT_SYNTAX.has(sourceExtension(path)) || !isNotice(text)) return false
-  return !hasCommentSyntax(path) || noticeComments(path, text).length === 0
 }
 
 /** Paragraphs of plain text that carry a copyright line or license terms. */
@@ -233,15 +227,14 @@ export function distinctNoticeSections(
   name: string,
   root: string,
   files: readonly string[],
-  readNotices?: (path: string, text: string) => string[],
 ): NoticeSection[] {
-  return noticeSections(name, fileNotices(root, files, readNotices))
+  return noticeSections(name, fileNotices(root, files))
 }
 
 const LICENSE_FILE = new RegExp(
   [
-    // LICENSE, COPYING.LIB, GPLv2, LGPL-2.1, but not a source file such as license.c.
-    String.raw`^(licen[cs]es?|copying|copyrights?|notices?|unlicense|patents|[al]?gpl(v?\d[\d.]*)?)([._-](?!(py|rs|[ch])$)|$)`,
+    // LICENSE, COPYING3.LIB, GPLv2, LGPL-2.1, but not a source file such as license.c.
+    String.raw`^(licen[cs]es?|copying\d?|copyrights?|notices?|unlicense|patents|[al]?gpl(v?\d[\d.]*)?)([._-](?!(py|rs|[ch])$)|$)`,
     // MIT-LICENSE, BSD.txt, BSD-3-Clause, Apache-2.0, but not a manual page such as zlib.3.
     String.raw`^[a-z0-9.]+[._-](licen[cs]e|copying)(\.(txt|md))?$`,
     String.raw`^(apache-[12]\.[01]|bsd(-[0-4]-clause)?|isc|mit|mpl-[12]\.[01])(\.(txt|md))?$`,
@@ -249,11 +242,15 @@ const LICENSE_FILE = new RegExp(
   "i",
 )
 
+function isFileOrLinkToOne(path: string): boolean {
+  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+}
+
 function filesUnder(root: string, excluded: RegExp, included: (name: string) => boolean): string[] {
   return readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && included(entry.name))
+    .filter((entry) => included(entry.name))
     .map((entry) => relative(root, join(entry.parentPath, entry.name)))
-    .filter((path) => !excluded.test(path))
+    .filter((path) => !excluded.test(path) && isFileOrLinkToOne(join(root, path)))
     .toSorted()
 }
 

@@ -884,6 +884,10 @@
     "Python/tracemalloc.c",
     "Python/uniqueid.c"
   ],
+  "unshippedNotices": {
+    "Lib/_sitebuiltins.py": "Its docstring only describes the prompt that prints the license",
+    "Lib/site.py": "Its strings only name the copyright and license prompts"
+  },
   "generated": {
     "from": {
       "<source>/cross-build/wasm32-wasip1/Modules/config.c": [

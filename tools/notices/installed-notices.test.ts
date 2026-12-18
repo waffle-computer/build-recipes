@@ -31,7 +31,11 @@ function write(path: string, text: string): string {
   return file
 }
 
-function collect(compiled: readonly string[], upstream: Partial<LibraryUpstream> = {}) {
+function collect(
+  compiled: readonly string[],
+  upstream: Partial<LibraryUpstream> = {},
+  inputs: readonly string[] = [],
+) {
   return builtLibraryNotices({
     name: "lib",
     upstreams: [{ name: "lib", license: "MIT", licenseTexts: [], ...upstream }],
@@ -39,6 +43,7 @@ function collect(compiled: readonly string[], upstream: Partial<LibraryUpstream>
     buildDir: join(root, "build"),
     includeDir: join(root, "include"),
     compiled,
+    inputs,
   })
 }
 
@@ -80,6 +85,19 @@ describe("notices of a built library", () => {
     expect(() => collect([choice])).not.toThrow()
     expect(() => collect([other])).toThrow("lib / b.c is BSD-3-Clause")
     expect(() => collect([copyleft])).toThrow("no permitted SPDX branch")
+  })
+
+  test("ships or explains every notice in a generator input", () => {
+    const compiled = [write("source/a.c", MIT_NOTICE)]
+    const generator = [write("source/vendor/gen.py", 'print("Copyright 2004 Printed")\n')]
+    const vendor = { directory: "vendor" }
+    expect(collect(compiled, vendor, generator)).toHaveLength(2)
+    const unshippedNotices = { "gen.py": "Only a placeholder." }
+    expect(collect(compiled, { ...vendor, unshippedNotices }, generator)).toHaveLength(1)
+    const unread = [write("source/table.tbl", "; Copyright 2005 Table\n")]
+    expect(() => collect(compiled, {}, unread)).toThrow(
+      "table.tbl has a notice that cannot be read",
+    )
   })
 
   test("refuses a compiled file whose comments it cannot read", () => {

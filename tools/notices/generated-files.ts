@@ -1,12 +1,5 @@
 import assert from "node:assert/strict"
 import { basename } from "node:path"
-import {
-  COMMENT_STYLE,
-  commentNotices,
-  hasCommentSyntax,
-  noticeComments,
-  noticeParagraphs,
-} from "./compiled-notices.ts"
 import { assertNonEmptyString, assertPlainObject } from "../json-strict.ts"
 import { parseTextByPath } from "./license-files.ts"
 
@@ -50,11 +43,30 @@ export function generatorInputs({ from }: GeneratedFiles): string[] {
   return Array.from(new Set(Object.values(from).flat())).toSorted()
 }
 
-/** The template of `name.h` when the source has exactly one `name.h.in` or `name.in.h`. */
+function isEndOf(path: string, end: string): boolean {
+  return path === end || path.endsWith(`/${end}`)
+}
+
+/**
+ * Whether `template` makes the file at `path`: it is `name.h.in` or `name.in.h` in a directory of
+ * the same name, or Gnulib's `sys_name.in.h` for `sys/name.h`. One that only shares the base name
+ * may belong to another directory's header.
+ */
+function isTemplateOf(template: string, path: string): boolean {
+  const made = template.replace(/\.in$|\.in(?=\.[^./]+$)/, "")
+  if (made === template) return false
+  const file = basename(made)
+  return (
+    isEndOf(made, path) ||
+    (made !== file && isEndOf(path, made)) ||
+    (file.includes("_") && isEndOf(path, file.replace("_", "/")))
+  )
+}
+
+/** The template of a generated file when the source has exactly one. */
 function templateOf(members: readonly string[], name: string): string[] {
-  const file = basename(name)
-  const templates = new Set([`${file}.in`, file.replace(/(\.[^.]+)$/, ".in$1")])
-  const found = members.filter((path) => templates.has(basename(path)))
+  const path = name.replace(/^<[^>]+>\//, "").replace(/^(\.\.\/)+/, "")
+  const found = members.filter((member) => isTemplateOf(member, path))
   return found.length === 1 ? found : []
 }
 
@@ -75,30 +87,4 @@ export function updateGeneratedFiles(
     ),
     written: Object.fromEntries(written.map((name) => [name, previous.written[name] ?? ""])),
   }
-}
-
-const BASH_BUILTIN_HEADER_END = /^\$PRODUCES /m
-/** Frames a notice in ncurses' tables, where a long manual follows it in the same comment. */
-const HASH_RULE = /^#{20,}$/m
-
-/** Scripts whose notices may be framed the same way. */
-const SHELL_OR_AWK = /\.(awk|sh)(\.in)?$/
-
-/** Bash's `.def` files open with plain text, then mix directives and C. */
-function bashBuiltinNotices(text: string, headerEnd: number): string[] {
-  const header = noticeParagraphs(text.slice(0, headerEnd))
-  return header.concat(commentNotices(COMMENT_STYLE.C, text.slice(headerEnd)))
-}
-
-/**
- * Text in a generator input that carries a copyright line or license terms. Scripts, tables and
- * templates have many names, so one with an unknown extension is read by how it opens.
- */
-export function generatorInputNotices(path: string, text: string): string[] {
-  const headerEnd = path.endsWith(".def") ? text.search(BASH_BUILTIN_HEADER_END) : -1
-  if (headerEnd >= 0) return bashBuiltinNotices(text, headerEnd)
-  if (hasCommentSyntax(path) && !SHELL_OR_AWK.test(path)) return noticeComments(path, text)
-  if (text.startsWith("/*")) return commentNotices(COMMENT_STYLE.C, text)
-  assert.ok(text.startsWith("#") || path.endsWith(".jq"), `No comment syntax is known for ${path}`)
-  return text.split(HASH_RULE).flatMap((part) => commentNotices(COMMENT_STYLE.HASH, part))
 }

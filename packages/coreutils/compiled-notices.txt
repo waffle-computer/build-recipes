@@ -1,4 +1,4 @@
-## ncurses / include/Caps and 185 more
+## ncurses / include/Caps and 186 more
 
 # Copyright 2019-2024,2025 Thomas E. Dickey                                  #
 # Copyright 1998-2015,2016 Free Software Foundation, Inc.                    #
@@ -36,15 +36,15 @@ Copyright 2001-2013,2017 Free Software Foundation, Inc.
 Copyright 2020,2022 Thomas E. Dickey
 Copyright 2000,2003 Free Software Foundation, Inc.
 Copyright 1998-2014,2017 Free Software Foundation, Inc.
+Copyright 2018-2024,2025 Thomas E. Dickey
+Copyright 1998-2013,2017 Free Software Foundation, Inc.
 Copyright 2020-2021,2024 Thomas E. Dickey
 Copyright 1998-2000,2008 Free Software Foundation, Inc.
-Copyright 2018-2024,2025 Thomas E. Dickey
 Copyright 1998-2016,2017 Free Software Foundation, Inc.
 Copyright 2020 Thomas E. Dickey
 Copyright 2006-2014,2017 Free Software Foundation, Inc.
 Copyright 2021,2023 Thomas E. Dickey
 Copyright 2019-2021,2025 Thomas E. Dickey
-Copyright 1998-2013,2017 Free Software Foundation, Inc.
 Copyright 1998-2009,2017 Free Software Foundation, Inc.
 Copyright 2020,2021 Thomas E. Dickey
 Copyright 2012-2013,2016 Free Software Foundation, Inc.

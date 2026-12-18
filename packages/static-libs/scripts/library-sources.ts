@@ -8,18 +8,22 @@ import {
 import type { LibrarySources } from "../../../tools/notices/library-sources.ts"
 
 /**
- * Fail when a build compiled or installed an upstream file its list lacks, or wrote a file whose
+ * Fail when a build read or installed an upstream file its list lacks, or wrote a file whose
  * notice is not among the recorded ones.
  */
 export function assertLibrarySourcesRecorded(
   upstream: CompiledUpstream,
-  { files, generated }: LibrarySources,
+  { files, inputs, generated }: LibrarySources,
 ): void {
-  const listed = new Set(readCompiledSources(upstream).files)
+  const listed = readCompiledSources(upstream)
+  const missing = (read: readonly string[], known: readonly string[] = []) => {
+    const all = new Set(known)
+    return read.filter((path) => !all.has(path))
+  }
   assert.deepEqual(
-    files.filter((path) => !listed.has(path)),
+    missing(files, listed.files).concat(missing(inputs, listed.inputs)),
     [],
-    `${upstream.name} compiles files its list lacks; run ${upstream.recordCommand}`,
+    `${upstream.name} reads files its list lacks; run ${upstream.recordCommand}`,
   )
   const recorded = compiledSourceNotices(upstream)
   for (const { path, text } of generated) {

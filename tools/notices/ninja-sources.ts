@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { statSync } from "node:fs"
 import { resolve } from "node:path"
-import { hasCommentSyntax, hidesNotice, readSourceText } from "./compiled-notices.ts"
+import { hasCommentSyntax, isNotice, readSourceText } from "./compiled-notices.ts"
 
 const NINJA_OUTPUT_MAX_BYTES = 256 * 1024 * 1024
 /** CMake lists the templates it configured as inputs of the build file itself. */
@@ -57,23 +57,29 @@ function buildFileInputs(query: NinjaQuery): string[] {
   return inputs
 }
 
-/** Fail on an upstream input that carries a notice where the reader does not find it. */
-function assertReadable(sourceDir: string, inputs: readonly string[]): void {
-  const unread = inputs.filter(
-    (path) =>
-      path.startsWith(`${sourceDir}/`) &&
-      !BUILD_DESCRIPTION.test(path) &&
-      statSync(path, { throwIfNoEntry: false })?.isFile() &&
-      hidesNotice(path, readSourceText(path)),
-  )
-  assert.deepEqual(unread, [], "No notice can be read from these build inputs that carry one")
+/** Whether an input's text can end up in the outputs, and may carry a notice. */
+function isGeneratorInput(sourceDir: string, path: string): boolean {
+  if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false
+  if (hasCommentSyntax(path)) return true
+  if (!path.startsWith(`${sourceDir}/`) || BUILD_DESCRIPTION.test(path)) return false
+  return isNotice(readSourceText(path))
 }
 
-/**
- * Absolute paths of the files a finished Ninja build read to make `outputs` and that can carry a
- * notice: every file a compiler opened, then the generator inputs and configured templates.
- */
-export function ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }: NinjaBuild): string[] {
+/** Absolute paths of the files a finished build read. Both lists also hold files it wrote. */
+export interface BuildSources {
+  /** Files a compiler opened. */
+  readonly compiled: readonly string[]
+  /** Every other file: the inputs of generators, and the templates it configured. */
+  readonly inputs: readonly string[]
+}
+
+/** The files a finished Ninja build read to make `outputs`. */
+export function ninjaBuildSources({
+  ninja,
+  buildDir,
+  sourceDir,
+  outputs,
+}: NinjaBuild): BuildSources {
   const query: NinjaQuery = (tool) =>
     execFileSync(ninja, ["-C", buildDir, "-t"].concat(tool), {
       encoding: "utf8",
@@ -92,8 +98,12 @@ export function ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }: Ninja
     for (const path of opened) compiled.add(path)
   }
   const absolute = (path: string) => resolve(buildDir, path)
-  const inputs = Array.from(graph).concat(buildFileInputs(query)).map(absolute)
-  assertReadable(sourceDir, inputs)
-  const readable = inputs.filter(hasCommentSyntax)
-  return Array.from(new Set(readable.concat(Array.from(compiled, absolute))))
+  const opened = new Set(Array.from(compiled, absolute))
+  const inputs = new Set(Array.from(graph).concat(buildFileInputs(query)).map(absolute))
+  return {
+    compiled: Array.from(opened),
+    inputs: Array.from(inputs).filter(
+      (path) => !opened.has(path) && isGeneratorInput(sourceDir, path),
+    ),
+  }
 }

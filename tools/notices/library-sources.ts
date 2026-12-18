@@ -7,6 +7,7 @@ import {
   readSourceText,
   type FileNotice,
 } from "./compiled-notices.ts"
+import type { SourceFiles } from "./input-notices.ts"
 
 export interface LibraryBuild {
   /** The upstream source. */
@@ -15,14 +16,14 @@ export interface LibraryBuild {
   readonly buildDir: string
   /** Installed headers, which every consumer compiles. */
   readonly includeDir: string
-  /** Absolute paths of the files the library was built from. Any outside the build are ignored. */
+  /** Absolute paths of the files a compiler opened. Any outside the build are ignored. */
   readonly compiled: readonly string[]
+  /** Absolute paths of the files the build generates others from, under the same condition. */
+  readonly inputs: readonly string[]
 }
 
 /** The files whose text ends up in an installed library or in a program that includes it. */
-export interface LibrarySources {
-  /** Paths inside the upstream source. */
-  readonly files: readonly string[]
+export interface LibrarySources extends SourceFiles {
   /** Every notice in a file the build wrote, by its path inside the build or the headers. */
   readonly generated: readonly FileNotice[]
 }
@@ -58,16 +59,19 @@ function noticeOrigins(upstream: readonly string[], { path, text }: FileNotice):
 }
 
 export function librarySources(build: LibraryBuild): LibrarySources {
-  const { sourceDir, buildDir, includeDir, compiled } = build
+  const { sourceDir, buildDir, includeDir, compiled, inputs } = build
   const upstream = filesUnder(sourceDir)
-  const read = new Set(compiled.concat(installedFiles(upstream, includeDir)))
-  const inSource = pathsInside(sourceDir, Array.from(read))
-  const written = Array.from(read).filter((path) => !path.startsWith(`${sourceDir}/`))
+  const shipped = new Set(compiled.concat(installedFiles(upstream, includeDir)))
+  const written = new Set(Array.from(shipped).concat(inputs))
   const generated = [buildDir, includeDir].flatMap((root) =>
-    fileNotices(root, pathsInside(root, written)),
+    fileNotices(root, pathsInside(root, Array.from(written))),
   )
   // CMake scripts can read a source without Ninja knowing, as zlib's does with `zconf.h`.
   const origins = generated.flatMap((notice) => noticeOrigins(upstream, notice))
-  const files = new Set(inSource.concat(pathsInside(sourceDir, origins)))
-  return { files: Array.from(files).toSorted(), generated }
+  const read = new Set(inputs.concat(origins)).difference(shipped)
+  return {
+    files: pathsInside(sourceDir, Array.from(shipped)).toSorted(),
+    inputs: pathsInside(sourceDir, Array.from(read)).toSorted(),
+    generated,
+  }
 }
