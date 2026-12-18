@@ -1,0 +1,193 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Stop tracking a persistent mapping when any sharing context unmaps or deletes its buffer, not only the one that made it.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -2384,6 +2384,9 @@ struct gex_wgpu_resource {
+       a coherent one is the only kind that has to be up to date without the
+       application asking. */
+    unsigned persistent_usage;
++   /* The context whose `persistent` list holds this buffer, or NULL. Contexts
++    * share buffers, so the one that unmaps or deletes it can be another. */
++   struct gex_wgpu_context *persistent_ctx;
+    uint64_t allocation_size;
+    /* The WGPU buffer's real size and usage, which is allocation_size and the
+     * usage it was created with until a shader forces a bigger one -- see
+@@ -7446,8 +7449,8 @@ gex_wgpu_device_unguard(struct gex_wgpu_device_guard *guard)
+    } while (0)
+ 
+ static void gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
+-                                          struct pipe_resource *resource,
+-                                          bool add);
++                                          struct pipe_resource *resource);
++static void gex_wgpu_untrack_persistent_map(struct pipe_resource *resource);
+ /* Defined next to the sampler-view reinterpretation they share their
+  * reasoning with; used by the clear paths, which come first. */
+ static bool gex_wgpu_color_needs_scratch(enum pipe_format surface_format,
+@@ -25608,7 +25611,7 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+               (unsigned)gex->allocation_size);
+    if (usage & PIPE_MAP_PERSISTENT) {
+       gex->persistent_usage = usage;
+-      gex_wgpu_track_persistent_map(ctx, resource, true);
++      gex_wgpu_track_persistent_map(ctx, resource);
+    }
+    *out_transfer = &transfer->base;
+    return gex->shadow + box->x;
+@@ -25730,7 +25733,7 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+    /* ARB_buffer_storage: the mapping is gone, so the buffer no longer needs
+     * uploading at every submit. */
+    if (transfer->usage & PIPE_MAP_PERSISTENT)
+-      gex_wgpu_track_persistent_map(ctx, resource, false);
++      gex_wgpu_untrack_persistent_map(resource);
+ 
+    /* A write map is only visible to the GPU once the range is uploaded.
+     * With PIPE_MAP_FLUSH_EXPLICIT the frontend already named the dirty
+@@ -44165,30 +44168,37 @@ gex_wgpu_refresh_persistent_maps(struct gex_wgpu_context *ctx,
+ }
+ 
+ static void
+-gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
+-                              struct pipe_resource *resource, bool add)
++gex_wgpu_untrack_persistent_map(struct pipe_resource *resource)
+ {
++   struct gex_wgpu_resource *gex = gex_resource(resource);
++   struct gex_wgpu_context *ctx = gex->persistent_ctx;
++   if (!ctx)
++      return;
++   gex->persistent_ctx = NULL;
++   /* The unmap sends the mapped range from the shadow without telling the
++    * diff, so a later mapping's diff would compare against bytes the
++    * device no longer holds, and miss a write that puts one back. With
++    * none, its first scan sends the shadow whole: right for a buffer only
++    * the CPU writes. One the GPU writes keeps its record (the whole-shadow
++    * send would overwrite the shader's writes). */
++   if (!gex->gpu_written && gex->persistent_sent) {
++      FREE(gex->persistent_sent);
++      gex->persistent_sent = NULL;
++   }
+    for (unsigned i = 0; i < ctx->persistent_count; ++i) {
+       if (ctx->persistent[i] != resource)
+          continue;
+-      if (add)
+-         return;                       /* already tracked */
+-      /* The unmap sends the mapped range from the shadow without telling the
+-       * diff, so a later mapping's diff would compare against bytes the
+-       * device no longer holds, and miss a write that puts one back. With
+-       * none, its first scan sends the shadow whole: right for a buffer only
+-       * the CPU writes. One the GPU writes keeps its record (the whole-shadow
+-       * send would overwrite the shader's writes). */
+-      struct gex_wgpu_resource *gex = gex_resource(resource);
+-      if (!gex->gpu_written && gex->persistent_sent) {
+-         FREE(gex->persistent_sent);
+-         gex->persistent_sent = NULL;
+-      }
+       ctx->persistent[i] = ctx->persistent[ctx->persistent_count - 1];
+       ctx->persistent[--ctx->persistent_count] = NULL;
+       return;
+    }
+-   if (!add)
++}
++
++static void
++gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
++                              struct pipe_resource *resource)
++{
++   if (gex_resource(resource)->persistent_ctx)
+       return;
+    if (ctx->persistent_count >= ctx->persistent_capacity) {
+       const unsigned want = ctx->persistent_capacity ?
+@@ -44212,6 +44222,7 @@ gex_wgpu_track_persistent_map(struct gex_wgpu_context *ctx,
+       ctx->persistent_capacity = want;
+    }
+    ctx->persistent[ctx->persistent_count++] = resource;
++   gex_resource(resource)->persistent_ctx = ctx;
+ }
+ 
+ static void
+@@ -53550,6 +53561,12 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+    struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
+    if (gex_screen(pipe->screen)->persist_deferred == ctx)
+       gex_wgpu_persist_deferred_flush(gex_screen(pipe->screen));
++   {
++      GEX_DEVICE_GUARD(gex_screen(pipe->screen));
++      for (unsigned i = 0; i < ctx->persistent_count; ++i)
++         gex_resource(ctx->persistent[i])->persistent_ctx = NULL;
++      ctx->persistent_count = 0;
++   }
+    free(ctx->persistent);
+    FREE(ctx->pipe_memo);
+    for (unsigned rt = 0; rt < 8; ++rt) {
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -1032,6 +1032,62 @@ layout_shapes(void)
+    p_glDeleteVertexArrays(1, &vao);
+ }
+ 
++/* A buffer one context mapped persistently and a sharing context deleted. The
++ * next flush of the first must not touch it. */
++#define SHARED_MAP_BYTES 4096
++#define SHARED_MAP_BLOCKS 512
++
++static void
++shared_persistent_map(wink_context *original, wink_surface *surface)
++{
++   GLuint buffer;
++   p_glGenBuffers(1, &buffer);
++   p_glBindBuffer(GL_COPY_READ_BUFFER, buffer);
++   p_glBufferStorage(GL_COPY_READ_BUFFER, SHARED_MAP_BYTES, NULL,
++                     GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT);
++   CHECK(p_glMapBufferRange(GL_COPY_READ_BUFFER, 0, SHARED_MAP_BYTES,
++                            GL_MAP_READ_BIT | GL_MAP_PERSISTENT_BIT),
++         "shared persistent map");
++   p_glBindBuffer(GL_COPY_READ_BUFFER, 0);
++   p_glFinish();
++
++   wink_context_attribs ca;
++   wink_context_attribs_default(&ca);
++   ca.api = WINK_API_OPENGL_CORE;
++   ca.share = original;
++   int status = 0;
++   wink_context *other = wink_context_create(&ca, &status);
++   CHECK(other, "shared persistent map: context: %s", wink_status_string(status));
++   if (!other)
++      return;
++   wink_make_current(other, surface, surface);
++   p_glDeleteBuffers(1, &buffer);
++   p_glFinish();
++   /* Mesa holds the buffer for the context that made it, and lets go of it at
++    * that context's next delete. */
++   wink_make_current(original, surface, surface);
++   buffer = 0;
++   p_glDeleteBuffers(1, &buffer);
++   /* Whatever that freed is handed out again here, full of ones. */
++   void *blocks[SHARED_MAP_BLOCKS];
++   for (int i = 0; i < SHARED_MAP_BLOCKS; ++i) {
++      const size_t size = 16 * (size_t)(i + 1);
++      blocks[i] = malloc(size);
++      if (blocks[i])
++         memset(blocks[i], 0xff, size);
++   }
++   p_glClearColor(0, 1, 0, 1);
++   p_glClear(GL_COLOR_BUFFER_BIT);
++   uint8_t px[4];
++   read_center(px, W, H);
++   CHECK(near(px, 0, 255, 0), "shared persistent map: read %u,%u,%u", px[0], px[1], px[2]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "shared persistent map: context failed");
++   for (int i = 0; i < SHARED_MAP_BLOCKS; ++i)
++      free(blocks[i]);
++   wink_context_destroy(other);
++}
++
+ static void
+ external_image(wink_context *original, wink_surface *surface)
+ {
+@@ -2690,6 +2746,7 @@ exercise(const char *label, int api, wink_surface *surface)
+       vertex_depth();
+       raw_shadow_depth();
+       layout_shapes();
++      shared_persistent_map(ctx, surface);
+       buffer_read_sources();
+    }
+ 
