@@ -10,6 +10,12 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  licenseFileSection,
+} from "../../../tools/notices/installed-notices.ts"
+import lockManifest from "../sources.lock.json" with { type: "json" }
+import {
   ALL_WASI_TARGETS,
   buildWaylandSdk,
   packageRoot,
@@ -26,6 +32,8 @@ export const gpuUpstreamDir = join(runtimePackageRoot, "browser/gpu/upstream")
 export const sdkPublicIncludeDir = join(packageRoot, "include")
 export const sdkSrcDir = join(packageRoot, "src")
 export const sdkDemosDir = join(packageRoot, "demos")
+
+export const WEBGPU_NOTICES_LIBRARY = "webgpu-sdk"
 
 const CORE_C_SOURCES = [
   "connection.c",
@@ -99,6 +107,29 @@ function ensureTargetConfig(target: WasiTarget) {
   return ensureWasiSysrootConfig({ target, cpp: false })
 }
 
+/** The package's, runtime's and webgpu.h's licenses, and the notice in that header. */
+function installWebGpuNotices(outDir: string): void {
+  const ownLicenses = [
+    licenseFileSection("@waffle-os/webgpu-sdk", join(packageRoot, "LICENSE")),
+    licenseFileSection("@waffle-os/runtime", join(runtimePackageRoot, "LICENSE")),
+  ]
+  installLibraryNotices(
+    outDir,
+    WEBGPU_NOTICES_LIBRARY,
+    ownLicenses.concat(
+      builtLibraryNotices({
+        name: WEBGPU_NOTICES_LIBRARY,
+        upstreams: [{ name: "webgpu.h", ...lockManifest.webgpuHeaders }],
+        sourceDir: gpuUpstreamDir,
+        buildDir: gpuGeneratedDir,
+        includeDir: stagedIncludeDir,
+        // The rest of what it compiles is the package's and the runtime's own.
+        compiled: [],
+      }),
+    ),
+  )
+}
+
 function compileAndArchiveTarget(
   target: WasiTarget,
   wayland: PreparedWaylandSdk,
@@ -147,6 +178,8 @@ function compileAndArchiveTarget(
     verifyZeroAtomicInstructions(llvmObjdump, webgpuLib)
     verifyZeroAtomicInstructions(llvmObjdump, waylandLib)
   }
+
+  installWebGpuNotices(outDir)
 
   const waylandLibs = wayland.targets[target]
   assert.ok(waylandLibs, `Missing Wayland SDK archives for ${target}`)

@@ -6,7 +6,30 @@
       "revision": "4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9",
       "archive": "https://github.com/libsdl-org/SDL/archive/4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9.tar.gz",
       "archiveSha256": "1675e9017c9995b07653ef54f8ccbf1f25b02ca0194afda4813aa646c72569e3",
-      "license": "Zlib",
+      "license": "Zlib AND MIT AND BSD-3-Clause AND SunPro AND Apache-2.0 AND Unlicense",
+      "licenseTexts": [
+        {
+          "path": "LICENSE.txt",
+          "sha256": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd"
+        },
+        {
+          "path": "src/video/yuv2rgb/LICENSE",
+          "sha256": "f7d74004cc75778cae46c5f0139f244d67c07ef64cf51937e8272352197dcb18"
+        },
+        {
+          "path": "src/hidapi/LICENSE.txt",
+          "sha256": "7d3b087c34f35d4d538e3bcddd1ff8f66e92f9ef336881999482800ddf840913"
+        },
+        {
+          "path": "src/hidapi/LICENSE-bsd.txt",
+          "sha256": "30eb1bef29b46f8ba7ab8b416035dbd93cb034a45481dd97815b944284582cd2"
+        }
+      ],
+      "excludedLicenses": {
+        "src/hidapi/LICENSE-gpl3.txt": "HIDAPI lets its user choose a license. This package takes LICENSE-bsd.txt.",
+        "src/hidapi/LICENSE-orig.txt": "HIDAPI lets its user choose a license. This package takes LICENSE-bsd.txt."
+      },
+      "packageLicenseTexts": ["licenses/Apache-2.0.txt"],
       "patches": [
         "patches/sdl3/0001-wasi-platform-and-static-wayland.patch",
         "patches/sdl3/0002-wayland-wink-opengl-backend.patch"
