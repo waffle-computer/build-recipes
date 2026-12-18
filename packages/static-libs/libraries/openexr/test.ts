@@ -11,7 +11,8 @@ interface OpenExrCase {
   readonly args: readonly string[]
 }
 
-const CASES: readonly OpenExrCase[] = [{ program: "IexTest", args: [] }].concat(
+const IEX_TEST: OpenExrCase = { program: "IexTest", args: [] }
+const CASES: readonly OpenExrCase[] = [IEX_TEST].concat(
   programCases("OpenEXRCoreTest", OPENEXR_CORE_TESTS),
   programCases("OpenEXRTest", OPENEXR_TESTS),
   programCases("OpenEXRUtilTest", OPENEXR_UTIL_TESTS),
@@ -33,7 +34,7 @@ const SLOW_CASES: readonly (readonly string[])[] = [
   ],
 ]
 
-function programCases(program: string, names: readonly string[]) {
+function programCases(program: string, names: readonly string[]): readonly OpenExrCase[] {
   return names.map((name) => ({ program, args: [name] }))
 }
 
