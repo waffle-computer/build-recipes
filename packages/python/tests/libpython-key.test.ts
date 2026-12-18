@@ -1,13 +1,9 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { resolve } from "node:path"
 import { test } from "bun:test"
 import { STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 import {
   defaultLibpythonPlanInputs,
   libpythonKey,
-  libpythonSysrootInputs,
   libpythonToolchain,
   measureLibpythonKeyInputs,
   type LibpythonPlanInputs,
@@ -68,37 +64,6 @@ for (const [input, variant] of Object.entries(planVariants)) {
   test(`changing the ${input} changes the key`, () => {
     assert.notEqual(libpythonKey(measureLibpythonKeyInputs(process.env, variant)), baselineKey)
   })
-}
-
-test("a development sysroot is keyed by its tree, not just its identity", () => {
-  const root = mkdtempSync(resolve(tmpdir(), "libpython-key-"))
-  try {
-    developmentSysrootCase(root)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
-function developmentSysrootCase(root: string) {
-  const sysroot = resolve(root, "sysroot")
-  mkdirSync(sysroot)
-  const libc = resolve(sysroot, "libc.a")
-  writeFileSync(libc, "first")
-  const development = { ...process.env, WAFFLE_DEV_SYSROOT: root }
-  const pinned = { ...process.env, WAFFLE_DEV_SYSROOT: undefined }
-  const target = { identity: config.identity, sysroot }
-  const first = libpythonSysrootInputs(target, development)
-  writeFileSync(libc, "second")
-  const second = libpythonSysrootInputs(target, development)
-  assert.equal(libpythonSysrootInputs(target, pinned).development, null)
-  assert.notEqual(first.development, null)
-  assert.notEqual(first.development, second.development)
-  const keys = new Set(
-    [libpythonSysrootInputs(target, pinned), first, second].map((sysrootInputs) =>
-      libpythonKey({ ...baseline, sysroot: sysrootInputs }),
-    ),
-  )
-  assert.equal(keys.size, 3)
 }
 
 test("the key covers the driver, its imports, the pins and the patches", () => {

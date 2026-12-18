@@ -32,7 +32,12 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
-import { readStaticLibraryLock, STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
+import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
+import {
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+  staticLibraryDirectory,
+} from "../../../tools/static-libraries.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
@@ -266,9 +271,9 @@ export function logicalPythonRecipeSteps(
 
 /**
  * Compute a path-independent toolchain identity from the pinned SDK VERSION, wasi-libc pin/build
- * recipe, linked object bytes, libc archive bytes, static library pins, and logical build steps.
- * Keeps the path-keyed local sysroot cache key private so moving identical SDK bytes does not alter
- * `python-build.json`.
+ * recipe, linked object bytes, libc archive bytes, static library pins and recipes, and logical
+ * build steps. Keeps the path-keyed local sysroot cache key private so moving identical SDK bytes
+ * does not alter `python-build.json`.
  */
 export function portableToolchainIdentity(
   config: PythonToolchain,
@@ -292,6 +297,9 @@ export function portableToolchainIdentity(
   hash.update("\n")
   const pins = readStaticLibraryLock(repositoryRoot)
   hash.update(JSON.stringify(mapPythonLibraries((library) => pins[library])))
+  hash.update("\n")
+  const recipes = PYTHON_LIBRARIES.map(staticLibraryDirectory)
+  hash.update(JSON.stringify(hashTrackedInputs(repositoryRoot, recipes, "static library")))
   hash.update("\n")
   hash.update(JSON.stringify(recipeSteps))
   return hash.digest("hex")

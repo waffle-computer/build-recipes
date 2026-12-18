@@ -68,15 +68,15 @@ is a build input for programs that embed Python, such as Blender. It is not a re
   `lib/python3.15/`.
   The pure-Python standard library is the family's `python-stdlib.tgz` payload; it is not
   repackaged.
-- `libpython-build.json` beside the prefix records the key, source, patches, toolchain, link order
-  (`libraries`), CPython's own threaded link flags (`ldflags`) and the SHA-256 of every installed
-  file. `ldflags` carries CPython's initial memory; an embedder that needs more passes its own
-  `-Wl,--initial-memory=` after them.
+- `libpython-build.json` beside the prefix records the key, source, patches, static library
+  versions (`staticLibraries`), toolchain, link order (`libraries`), CPython's own threaded link
+  flags (`ldflags`) and the SHA-256 of every installed file. `ldflags` carries CPython's initial
+  memory; an embedder that needs more passes its own `-Wl,--initial-memory=` after them.
 - The key is a hash of `measureLibpythonKeyInputs()`: the build plan `compile` itself runs (the
   resolved compiler and link flags, maximum memory, configure arguments and build directories), the
-  source pin and patches, the sysroot identity plus the tree digest of a `WAFFLE_DEV_SYSROOT`, the
-  zlib store path (which names zlib's own key), the WASI SDK, Node and host tool fingerprints, the
-  build environment, and the tracked driver, pin and `tools/` files. `ensureLibpython()` reuses a
+  source pin and patches, the sysroot identity, the zlib, bzip2 and SQLite store paths (each
+  names that library's own key), the WASI SDK, Node and host tool fingerprints, the build
+  environment, and the tracked driver, pin and `tools/` files. `ensureLibpython()` reuses a
   matching entry after re-hashing it; `readLibpython()` only reads one.
   `tests/libpython-key.test.ts` changes each input and checks that the key changes.
 

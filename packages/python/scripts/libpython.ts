@@ -24,7 +24,6 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   effectiveBuildEnv,
-  hashDirectoryTree,
   hashTrackedInputs,
   measureHostTool,
   measureNodeToolchain,
@@ -34,6 +33,7 @@ import {
   type TrackedFileDigest,
   type WasiSdkFingerprint,
 } from "../../../tools/staged-cache/primitives.ts"
+import { readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
 import {
   SOURCE_RECEIPT_FILE,
@@ -44,8 +44,10 @@ import {
 } from "./python-source.ts"
 import {
   ensurePythonLibraries,
+  mapPythonLibraries,
   pythonLibraryConfigureEnv,
   pythonLibraryPrefixes,
+  type PythonLibrary,
   type PythonLibraryPrefixes,
 } from "./static-libraries.ts"
 
@@ -76,6 +78,8 @@ export interface LibpythonReceipt {
   readonly target: typeof LIBPYTHON_TARGET
   readonly cpython: typeof pythonSource
   readonly patches: readonly SourcePatch[]
+  /** Version of every packages/static-libs library whose archive the prefix holds. */
+  readonly staticLibraries: Readonly<Record<PythonLibrary, string>>
   readonly sdk: string
   readonly sysrootIdentity: string
   readonly configure: readonly string[]
@@ -235,11 +239,7 @@ export interface LibpythonKeyInputs {
   readonly cpython: typeof pythonSource
   readonly patches: readonly SourcePatch[]
   readonly plan: LibpythonPlan
-  readonly sysroot: {
-    readonly identity: string
-    /** Tree digest of a `WAFFLE_DEV_SYSROOT` target, which its identity does not describe. */
-    readonly development: string | null
-  }
+  readonly sysrootIdentity: string
   readonly toolchains: {
     readonly wasiSdk: WasiSdkFingerprint
     readonly node: NodeToolchainFingerprint
@@ -247,17 +247,6 @@ export interface LibpythonKeyInputs {
   }
   readonly env: Readonly<Record<string, string>>
   readonly files: readonly TrackedFileDigest[]
-}
-
-/** A pinned sysroot is named by its recipe identity; a development sysroot also by its tree. */
-export function libpythonSysrootInputs(
-  config: Pick<LibpythonToolchain, "identity" | "sysroot">,
-  env: NodeJS.ProcessEnv,
-): LibpythonKeyInputs["sysroot"] {
-  return {
-    identity: config.identity,
-    development: env.WAFFLE_DEV_SYSROOT ? hashDirectoryTree(config.sysroot) : null,
-  }
 }
 
 /** Measures the inputs from the same resolved configuration and plan `compile` uses. */
@@ -271,7 +260,7 @@ export function measureLibpythonKeyInputs(
     cpython: pythonSource,
     patches: threadedHostPatches(),
     plan: libpythonPlan(planInputs),
-    sysroot: libpythonSysrootInputs(config, env),
+    sysrootIdentity: config.identity,
     toolchains: {
       wasiSdk: measureWasiSdk(repositoryRoot, env, [LIBPYTHON_TARGET]),
       node: measureNodeToolchain(repositoryRoot, env),
@@ -349,6 +338,7 @@ async function compile(
   const { config } = inputs
   assert.ok(hasSysrootOutputs(config.sysroot, LIBPYTHON_TARGET), "Incomplete threads sysroot")
   const plan = libpythonPlan(inputs)
+  const pins = readStaticLibraryLock(repositoryRoot)
   const source = resolve(work, "source")
   cpSync(await verifiedPythonSource(packageRoot), source, {
     recursive: true,
@@ -382,6 +372,7 @@ async function compile(
     target: LIBPYTHON_TARGET,
     cpython: pythonSource,
     patches,
+    staticLibraries: mapPythonLibraries((library) => pins[library].version),
     sdk: readFileSync(resolve(config.sdk, "VERSION"), "utf8").trim(),
     sysrootIdentity: config.identity,
     configure: plan.configure.map((arg) =>
