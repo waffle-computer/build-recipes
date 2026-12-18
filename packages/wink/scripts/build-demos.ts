@@ -234,7 +234,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
         "-Wno-unused-function",
         "-Wno-unused-parameter",
       ],
-      extraCacheInputs: [join(mesaTestDir, "wink_smoke.c")],
+      extraCacheInputs: [join(mesaTestDir, "wink_smoke.c"), join(mesaTestDir, "wink_map_model.h")],
     },
     wink,
     sdk,
