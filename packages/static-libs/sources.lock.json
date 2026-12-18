@@ -234,6 +234,10 @@
         {
           "path": "patches/test-namespace-scope-string.patch",
           "sha256": "8e977930f001225ba11befbacebafff5174cd780c9a4e0fc62a1bb7b235e3c24"
+        },
+        {
+          "path": "patches/test-thread-count.patch",
+          "sha256": "fffe79de1b7ffd9bc58e33604b63c59045eeacbda7e09a76f047dfed8f69b63b"
         }
       ]
     },

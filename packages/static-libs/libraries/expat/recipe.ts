@@ -14,6 +14,9 @@ export default {
     "-DEXPAT_BUILD_DOCS=OFF",
     "-DEXPAT_BUILD_FUZZERS=OFF",
     "-DEXPAT_BUILD_PKGCONFIG=ON",
+    // Hash salts come from getrandom. Expat detects it but uses it by default only where CMake sets
+    // UNIX, which its WASI platform does not.
+    "-DEXPAT_WITH_GETRANDOM=ON",
   ],
   libraryTargets: ["expat"],
   outputs: [

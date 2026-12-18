@@ -1,0 +1,44 @@
+--- a/src/test/OpenEXRTest/testCompositeDeepScanLine.cpp
++++ b/src/test/OpenEXRTest/testCompositeDeepScanLine.cpp
+@@ -689,7 +689,9 @@
+         if (passes == 2 && pass == 0)
+         {
+             cout << " testing with multithreading...\n";
+-            setGlobalThreadCount (64);
++            // Waffle runs at most 32 secondary threads per process; past that, starting one
++            // fails with EAGAIN, as at Linux's RLIMIT_NPROC.
++            setGlobalThreadCount (32);
+         }
+     }
+     cout << " ok\n" << endl;
+--- a/src/test/OpenEXRTest/testMultiPartThreading.cpp
++++ b/src/test/OpenEXRTest/testMultiPartThreading.cpp
+@@ -620,7 +620,7 @@
+     //
+     // Writing tasks.
+     //
+-    ThreadPool*              threadPool = new ThreadPool (32);
++    ThreadPool*              threadPool = new ThreadPool (16);
+     {
+         TaskGroup                taskGroup;
+         vector<WritingTaskData*> list;
+@@ -803,7 +803,7 @@
+     MultiPartInputFile file (fn.c_str ());
+ 
+     TaskGroup   taskGroup;
+-    ThreadPool* threadPool = new ThreadPool (32);
++    ThreadPool* threadPool = new ThreadPool (16);
+ 
+     for (int i = 0; i < randomReadCount; i++)
+     {
+@@ -854,7 +854,9 @@
+         random_reseed (1);
+ 
+         int numThreads = ThreadPool::globalThreadPool ().numThreads ();
+-        ThreadPool::globalThreadPool ().setNumThreads (32);
++        // This pool and the one each read adds run together, and Waffle runs at most 32
++        // secondary threads per process.
++        ThreadPool::globalThreadPool ().setNumThreads (16);
+ 
+         testWriteRead (1, 1, 5, tempDir);
+         testWriteRead (2, 2, 10, tempDir);

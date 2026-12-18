@@ -1,8 +1,13 @@
 import assert from "node:assert/strict"
 import type { LibraryTest, LibraryTestContext } from "../../scripts/recipe.ts"
 
-/** pngvalid option sets registered as upstream CTest cases. */
-const UPSTREAM_PNGVALID_CASES: readonly (readonly string[])[] = [
+/**
+ * pngvalid option sets registered as upstream CTest cases, except `--size --progressive-read`.
+ * That case frees its saved images recursively at exit: store_freefile
+ * (contrib/libtests/pngvalid.c:866) nests about 15,000 frames and needs 3-4 MB of engine stack.
+ * A Worker's stack is fixed at about 4 MB, so the recursion overflows intermittently.
+ */
+const PNGVALID_CASES: readonly (readonly string[])[] = [
   ["--gamma-16-to-8"],
   ["--gamma-alpha-mode"],
   ["--gamma-background"],
@@ -13,24 +18,10 @@ const UPSTREAM_PNGVALID_CASES: readonly (readonly string[])[] = [
   ["--gamma-threshold"],
   ["--gamma-transform"],
   ["--standard", "--progressive-read", "--interlace"],
-  ["--size", "--progressive-read"],
   ["--standard", "--progressive-read"],
   ["--standard"],
   ["--transform"],
 ]
-
-/**
- * Upstream pngvalid cases left out. `--size` frees its saved-image list recursively at exit
- * (contrib/libtests/pngvalid.c:866, store_freefile), about 15,360 nested Wasm frames. A Worker's
- * engine stack is fixed at about 4 MB (native Linux has 8 MB), so whether that recursion fits
- * depends on when the engine tiers the function up, and the case cannot pass reliably.
- */
-const EXCLUDED_PNGVALID_CASES: readonly (readonly string[])[] = [["--size", "--progressive-read"]]
-
-const PNGVALID_CASES = UPSTREAM_PNGVALID_CASES.filter(
-  (options) =>
-    !EXCLUDED_PNGVALID_CASES.some((excluded) => excluded.join(" ") === options.join(" ")),
-)
 
 /** pngunknown chunk policies registered as upstream CTest cases, each run on pngtest.png. */
 const PNGUNKNOWN_CASES = [
