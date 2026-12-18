@@ -94,7 +94,8 @@ describe("notices of a built library", () => {
     const generator = [write("source/vendor/gen.py", 'print("Copyright 2004 Printed")\n')]
     const vendor = { directory: "vendor" }
     expect(collect(compiled, vendor, generator)).toHaveLength(2)
-    const unshippedNotices = { "gen.py": "Only a placeholder." }
+    const sha256 = createHash("sha256").update("Copyright 2004 Printed").digest("hex")
+    const unshippedNotices = { "gen.py": { reason: "Only a placeholder.", sha256 } }
     expect(collect(compiled, { ...vendor, unshippedNotices }, generator)).toHaveLength(1)
     const unread = [write("source/table.tbl", "; Copyright 2005 Table\n")]
     expect(() => collect(compiled, {}, unread)).toThrow(

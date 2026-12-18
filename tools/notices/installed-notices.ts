@@ -19,6 +19,7 @@ export const NOTICE_TOOL_FILES: readonly string[] = [
   "library-sources.ts",
   "license-files.ts",
   "ninja-sources.ts",
+  "printed-notices.ts",
   "source-notices.ts",
 ]
 

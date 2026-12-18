@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -6,6 +7,8 @@ import { inputNotices, sourceFileNotices } from "./input-notices.ts"
 
 const COPYRIGHT = "Copyright 2001 First"
 const UNREAD = /has a notice that cannot be read/
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 
 describe("notices of build inputs", () => {
   test.each([
@@ -66,6 +69,21 @@ BEGIN {
     expect(inputNotices("mkbuiltins.c", text)).toEqual([`/* ${COPYRIGHT}\n   Terms. */`])
   })
 
+  test.each([
+    ["mkheader.c", `printf("/* ${COPYRIGHT}\\n");\nprintf(" * Terms. */\\n");\n`],
+    ["mkheader.c", `fputs("/* ${COPYRIGHT}\\n", out);\nfputs(" * Terms. */\\n", out);\n`],
+    ["mkheader.c", `fprintf(out, "/* ${COPYRIGHT}\\n");\nfprintf(out, " * Terms. */\\n");\n`],
+    ["mkheader.awk", `printf "/* ${COPYRIGHT}\\n"\nprintf " * Terms. */\\n"\n`],
+    ["mkheader.py", `f.write("/* ${COPYRIGHT}\\n")\nf.write(f" * Terms. */\\n")\n`],
+  ])("include a header that %s prints in separate calls", (path, text) => {
+    expect(inputNotices(path, text)).toEqual([`/* ${COPYRIGHT}\n * Terms. */`])
+  })
+
+  test("leave out the values a Python script fills a template with", () => {
+    const text = `header = template % ("${COPYRIGHT}", "AUTHORS")\n`
+    expect(inputNotices("gen_table.py", text)).toEqual([COPYRIGHT])
+  })
+
   test("include docstrings and templates of a Python script", () => {
     const docstring = `""" Codec registry.\n\nWritten by Someone.\n\n(c) ${COPYRIGHT}\n\n"""\n`
     expect(inputNotices("Lib/codecs.py", docstring)).toEqual([`(c) ${COPYRIGHT}`])
@@ -85,16 +103,24 @@ BEGIN {
     ["mkheader.sh", `# ${COPYRIGHT}\ncat <<EOF\n/* Copyright 2002 Second */\nEOF\n`],
     ["grammar.json", `{ "about": "${COPYRIGHT}" }`],
     ["protocol.xml", `<protocol note="${COPYRIGHT}"/>`],
+    ["scripts/symbols.def", `; ${COPYRIGHT}\nEXPORTS\n`],
+    ["Studio.cpp.in", `const char * config = R"(\n# ${COPYRIGHT}\n)";\n`],
+    ["gen.py", `terms = {\n  First: all rights reserved\n}\n`],
+    ["mkheader.c", `put("/* ${COPYRIGHT}\\n");\nif (all)\n  put(" * Terms.\\n */\\n");\n`],
   ])("fail the build when %s has one that is not read", (path, text) => {
     expect(() => inputNotices(path, text)).toThrow(UNREAD)
   })
 
   test("can be left out for a reason, but not the ones in comments", () => {
-    const reason = { "site.py": "Only names the prompt.", "table.xyz": "Not a notice." }
+    const prompt = { reason: "Only names the prompt.", sha256: digest("Prints the copyright") }
+    const table = { reason: "Not a notice.", sha256: digest(`; ${COPYRIGHT}`) }
+    const reason = { "site.py": prompt, "table.xyz": table }
     const site = `# ${COPYRIGHT}\nbuiltins.copyright = printer("Prints the copyright")\n`
     expect(inputNotices("site.py", site, reason)).toEqual([`# ${COPYRIGHT}`])
     expect(inputNotices("table.xyz", `; ${COPYRIGHT}\n`, reason)).toEqual([])
     expect(() => inputNotices("site.py", `# ${COPYRIGHT}\n`, reason)).toThrow(/no notice to leave/)
+    const added = `${site}credits = "Copyright 2030 Second"\n`
+    expect(() => inputNotices("site.py", added, reason)).toThrow(/do not ship changed/)
   })
 })
 
@@ -113,7 +139,7 @@ describe("notices of the files a build read", () => {
   })
 
   test("need no reason for a file that is not an input", () => {
-    const stale = { "gone.py": "Was a template." }
+    const stale = { "gone.py": { reason: "Was a template.", sha256: digest("") } }
     expect(() => sourceFileNotices(root, { files: [], inputs: [] }, stale)).toThrow(
       /no build reads/,
     )

@@ -35,9 +35,18 @@
         }
       ],
       "unshippedNotices": {
-        "src/mesa/glapi/glapi/gen/gl_XML.py": "Prints a placeholder for files whose generator names no license.",
-        "src/mesa/glapi/glapi/gen/license.py": "Holds the license template of the generated files, which ship it filled in.",
-        "src/util/perf/u_trace.py": "Holds the license template of the generated files, which ship it filled in."
+        "src/mesa/glapi/glapi/gen/gl_XML.py": {
+          "reason": "Prints a placeholder for files whose generator names no license.",
+          "sha256": "a2892d9612af626870d4f33697388d8fcca4bb7197c586685998b7fa2454226e"
+        },
+        "src/mesa/glapi/glapi/gen/license.py": {
+          "reason": "Holds the license template of the generated files, which ship it filled in.",
+          "sha256": "bc1a3c3d5c47c9c846eea3b897f81d6b2246089eb5b2edea1f965c1a7cce292d"
+        },
+        "src/util/perf/u_trace.py": {
+          "reason": "Holds the license templates of the files it generates. Those this build generates ship theirs filled in.",
+          "sha256": "7fa3df04227b0d1c01bb9779aa8552840819db9b7daea0375e623d701467171b"
+        }
       },
       "patches": [
         "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",

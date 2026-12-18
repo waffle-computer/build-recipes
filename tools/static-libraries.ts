@@ -97,6 +97,7 @@ export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   "tools/notices/library-sources.ts",
   "tools/notices/license-files.ts",
   "tools/notices/ninja-sources.ts",
+  "tools/notices/printed-notices.ts",
   "tools/notices/source-notices.ts",
   "tools/pinned-source.ts",
   "tools/static-libraries.ts",
@@ -117,13 +118,19 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
 }
 
 export interface StaticLibraryFile {
-  /** Path inside the extracted upstream archive (licenses) or the package (patches). */
+  /**
+   * Path inside the extracted upstream archive (a license without a `url`), or the package (a
+   * patch, or a license with one).
+   */
   readonly path: string
   readonly sha256: string
 }
 
 export interface StaticLibraryLicense extends StaticLibraryFile {
-  /** Where the text comes from when it covers code of another project that the archive ported. */
+  /**
+   * Where the text comes from when it covers code of another project that the archive ported.
+   * With a line range such as `#L1-L33`, `sha256` covers only those lines.
+   */
   readonly url?: string
 }
 
