@@ -22,11 +22,6 @@
           "licensePath": "licenses/NOTICE.termcap.txt",
           "sha256": "22a4f9a5aa3e9cf637c7f53ceb7fbae5517d3badc3cabc17d852742cc2bb5815"
         },
-        "builtins": {
-          "sourcePaths": ["builtins/caller.def", "builtins/mapfile.def"],
-          "licensePath": "licenses/NOTICE.builtins.txt",
-          "sha256": "cabb2537a9df47d300dd12f94dfbcfb64b632c24ed427f492be2f61ca57a4c5c"
-        },
         "lgpl": {
           "sourcePaths": ["lib/sh/gettimeofday.c"],
           "licensePath": "licenses/LICENSE.LGPL-2.1.txt",

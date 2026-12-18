@@ -57,19 +57,23 @@
     "src/var.c",
     "src/var.h"
   ],
-  "generated": [
-    "<source>/src/builtins.c",
-    "<source>/src/init.c",
-    "<source>/src/nodes.c",
-    "<source>/src/signames.c",
-    "<source>/src/syntax.c",
-    "<working directory>/../config.h",
-    "<working directory>/builtins.h",
-    "<working directory>/nodes.h",
-    "<working directory>/syntax.h",
-    "<working directory>/token.h",
-    "<working directory>/token_vars.h"
-  ],
+  "generated": {
+    "from": {
+      "<source>/src/builtins.c": ["src/mkbuiltins", "src/builtins.def.in"],
+      "<source>/src/init.c": ["src/mkinit.c"],
+      "<source>/src/nodes.c": ["src/mknodes.c", "src/nodetypes", "src/nodes.c.pat"],
+      "<source>/src/syntax.c": ["src/mksyntax.c"],
+      "<working directory>/../config.h": ["config.h.in"],
+      "<working directory>/builtins.h": ["src/mkbuiltins", "src/builtins.def.in"],
+      "<working directory>/nodes.h": ["src/mknodes.c", "src/nodetypes"],
+      "<working directory>/syntax.h": ["src/mksyntax.c"],
+      "<working directory>/token.h": ["src/mktokens"],
+      "<working directory>/token_vars.h": ["src/mktokens"]
+    },
+    "written": {
+      "<source>/src/signames.c": "An array of signal names, printed by a build tool taken from Bash"
+    }
+  },
   "licenses": {
     "included": [],
     "shipped": {

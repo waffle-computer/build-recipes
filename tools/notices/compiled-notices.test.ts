@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { distinctNoticeSections, noticeComments } from "./compiled-notices.ts"
+import { distinctNoticeSections, isLicenseFile, noticeComments } from "./compiled-notices.ts"
 
 test("a file's notices share one section", () => {
   const root = mkdtempSync(join(tmpdir(), "notice-sections-"))
@@ -88,5 +88,28 @@ describe("notice comments", () => {
 
   test("refuses a file whose comments it cannot read", () => {
     expect(() => noticeComments("table.xyz", "Copyright")).toThrow(/No comment syntax is known/)
+  })
+})
+
+describe("license file names", () => {
+  test("match whole licenses, versions and license-first names", () => {
+    const plain = ["LICENSE", "COPYING.LIB", "LICENSE-MIT", "LGPL-2.1", "GPLv2", "LGPLv2.1"]
+    const named = ["MIT-LICENSE", "MIT-LICENSE.txt", "zlib.license", "BSD-3-Clause", "Apache-2.0"]
+    expect(plain.concat(named).filter((name) => !isLicenseFile(name))).toEqual([])
+  })
+
+  test("do not match sources and build files", () => {
+    const names = [
+      "license.c",
+      "copying.h",
+      "notice.rs",
+      "mit.c",
+      "bsd-compat.c",
+      "zlib.3",
+      "mit.3",
+      "zlib.pc",
+      "isc.y",
+    ]
+    expect(names.filter(isLicenseFile)).toEqual([])
   })
 })

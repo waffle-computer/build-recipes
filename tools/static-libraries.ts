@@ -92,6 +92,7 @@ export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
   "tools/notices/compiled-notices.ts",
   "tools/notices/compiled-sources.ts",
+  "tools/notices/generated-files.ts",
   "tools/notices/license-files.ts",
   "tools/notices/ninja-sources.ts",
   "tools/notices/source-notices.ts",

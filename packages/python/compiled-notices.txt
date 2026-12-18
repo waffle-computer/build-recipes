@@ -179,6 +179,11 @@ Copyright (c) Corporation for National Research Initiatives.
  * OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  * -------------------------------------------------------------------- */
 
+## cpython / Lib/_collections_abc.py and 1 more
+
+# Copyright 2007 Google, Inc. All Rights Reserved.
+# Licensed to PSF under a Contributor Agreement.
+
 ## cpython / Modules/_codecsmodule.c
 
 /* ------------------------------------------------------------------------

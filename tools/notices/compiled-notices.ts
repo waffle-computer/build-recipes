@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { extname, join, relative } from "node:path"
 import type { NoticeSection } from "./source-notices.ts"
 
-// Quoted strings come first so a comment marker inside one does not open a comment. A character
+// Each matches a comment in its first group. Quoted strings come first so a comment marker inside one does not open a comment. A character
 // constant is short, which keeps a Rust lifetime from pairing with a later apostrophe.
 const C_COMMENT =
   /"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n]){1,4}'|(\/\*[\s\S]*?\*\/|\/\/[^\n]*(?:\n[ \t]*\/\/[^\n]*)*)/g
@@ -11,6 +11,9 @@ const HASH_COMMENT =
   /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(#[^\n]*(?:\n[ \t]*#[^\n]*)*)/g
 // Wayland protocols keep their license in a `<copyright>` element, Khronos registries in `<comment>`.
 const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g
+
+export const COMMENT_STYLE = { C: C_COMMENT, HASH: HASH_COMMENT, XML: XML_COMMENT } as const
+type CommentStyle = (typeof COMMENT_STYLE)[keyof typeof COMMENT_STYLE]
 
 const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
   [
@@ -81,13 +84,28 @@ export function hasCommentSyntax(path: string): boolean {
   return commentSyntax(path) !== undefined
 }
 
+function isNotice(text: string): boolean {
+  return NOTICE_TEXT.test(withoutDecoration(text).replace(LICENSE_POINTER, ""))
+}
+
+/** Comments of one style in `text` that carry a copyright line or license terms. */
+export function commentNotices(style: CommentStyle, text: string): string[] {
+  return Array.from(text.matchAll(style), (match) => (match[1] ?? "").trim()).filter(isNotice)
+}
+
 /** Comments in a source file that carry a copyright line or license terms. */
 export function noticeComments(path: string, text: string): string[] {
-  const syntax = commentSyntax(path)
-  assert.ok(syntax, `No comment syntax is known for ${path}`)
-  return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter((comment) =>
-    NOTICE_TEXT.test(withoutDecoration(comment).replace(LICENSE_POINTER, "")),
-  )
+  const style = commentSyntax(path)
+  assert.ok(style, `No comment syntax is known for ${path}`)
+  return commentNotices(style, text)
+}
+
+/** Paragraphs of plain text that carry a copyright line or license terms. */
+export function noticeParagraphs(text: string): string[] {
+  return text
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter(isNotice)
 }
 
 const COPYRIGHT_LINE = /(copyright|\(c\)|©).*\d{4}/i
@@ -150,10 +168,11 @@ export function distinctNoticeSections(
   name: string,
   root: string,
   files: readonly string[],
+  readNotices: (path: string, text: string) => string[] = noticeComments,
 ): NoticeSection[] {
   const groups = new Map<string, NoticeGroup>()
   for (const path of files.toSorted()) {
-    for (const body of noticeComments(path, readSourceText(join(root, path)))) {
+    for (const body of readNotices(path, readSourceText(join(root, path)))) {
       const terms = noticeTerms(body)
       const group = groups.get(terms) ?? { body, copyrights: new Set(), paths: new Set() }
       for (const line of copyrightLines(body)) group.copyrights.add(line)
@@ -164,8 +183,16 @@ export function distinctNoticeSections(
   return joinSameHeading(Array.from(groups.values(), (group) => groupSection(name, group)))
 }
 
-const LICENSE_FILE =
-  /^(licen[cs]es?|copying|copyrights?|notices?|unlicense|patents|[al]?gpl)([._-](?!(rs|[ch])$)|$)/i
+const LICENSE_FILE = new RegExp(
+  [
+    // LICENSE, COPYING.LIB, GPLv2, LGPL-2.1, but not a source file such as license.c.
+    String.raw`^(licen[cs]es?|copying|copyrights?|notices?|unlicense|patents|[al]?gpl(v?\d[\d.]*)?)([._-](?!(rs|[ch])$)|$)`,
+    // MIT-LICENSE, BSD.txt, BSD-3-Clause, Apache-2.0, but not a manual page such as zlib.3.
+    String.raw`^[a-z0-9.]+[._-](licen[cs]e|copying)(\.(txt|md))?$`,
+    String.raw`^(apache-[12]\.[01]|bsd(-[0-4]-clause)?|isc|mit|mpl-[12]\.[01])(\.(txt|md))?$`,
+  ].join("|"),
+  "i",
+)
 
 function filesUnder(root: string, excluded: RegExp, included: (name: string) => boolean): string[] {
   return readdirSync(root, { recursive: true, withFileTypes: true })

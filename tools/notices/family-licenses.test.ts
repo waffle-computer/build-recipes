@@ -10,7 +10,20 @@ import {
 } from "./compiled-sources.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
-const LGPL_HEADER = /GNU (Lesser|Library) General Public License/i
+const LGPL_VERSION =
+  /GNU (?:Lesser|Library) General Public License(?: as published by the Free Software Foundation)?[;,]? (?:either )?version (\d(?:\.\d)?)/gi
+/** LGPL-2.0-or-later code ships under the 2.1 text: no file here is under 2.0 alone. */
+const DECLARED_FOR: Readonly<Record<string, string>> = {
+  "2": "LGPL-2.1-or-later",
+  "2.1": "LGPL-2.1-or-later",
+  "3": "LGPL-3.0-or-later",
+}
+
+/** LGPL versions the notices name, whatever comment style wraps the lines. */
+function lgplVersions(notices: string): string[] {
+  const text = notices.replace(/[\s/*#]+/g, " ")
+  return Array.from(new Set(Array.from(text.matchAll(LGPL_VERSION), ([, version = ""]) => version)))
+}
 const FAMILIES = Object.values(FAMILY).filter(isCompiledFamily)
 
 describe.each(FAMILIES)("licenses of the C files in %s", (family) => {
@@ -23,11 +36,19 @@ describe.each(FAMILIES)("licenses of the C files in %s", (family) => {
     expect(published).toEqual(expect.arrayContaining(Object.values(licenses.shipped)))
   })
 
-  test("the closure declares the LGPL when a compiled file is under it", () => {
-    if (!LGPL_HEADER.test(compiledSourceNotices(familyUpstream(family)))) return
-    const declared = deriveUpstreamsFromSourceLock(REPO_ROOT, family).map(
-      (entry) => entry.declaredSpdx,
+  test("the closure declares each LGPL version a compiled file is under", () => {
+    const declared = deriveUpstreamsFromSourceLock(REPO_ROOT, family).flatMap(({ declaredSpdx }) =>
+      declaredSpdx.split(/[\s()]+/),
     )
-    expect(declared.join(" ")).toContain("LGPL-")
+    const needed = lgplVersions(compiledSourceNotices(familyUpstream(family)))
+    for (const version of needed) expect(declared).toContain(DECLARED_FOR[version] ?? version)
   })
+})
+
+test("finds the LGPL versions in wrapped comments", () => {
+  const notices = `/* under the terms of the GNU Lesser General Public License as
+ * published by the Free Software Foundation; either version 2.1 of the License */
+# GNU Library General Public License, version 2
+`
+  expect(lgplVersions(notices)).toEqual(["2.1", "2"])
 })
