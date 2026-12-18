@@ -24,6 +24,7 @@
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu.h"
 #include "wink.h"
+#include "wink_threaded_map_test.h"
 #include "wink_waffle.h"
 #include "wink_wayland_common.h"
 
@@ -644,6 +645,10 @@ static void run_pending_write_gate(const ThreadSharedState *shared) {
     pthread_cond_destroy(&pending.sync.cv);
     pthread_mutex_destroy(&pending.sync.mu);
     printf("WINK_PENDING_WRITE_OK held=%u\n", (unsigned)W3_STORED_BY_THREAD);
+    fflush(stdout);
+    W3_CHECK(run_threaded_map_model(shared->ctx_a, shared->ctx_b, shared->offscreen_surf),
+             "random map sequences on two threads");
+    printf("WINK_THREADED_MAP_MODEL_OK\n");
     fflush(stdout);
 }
 

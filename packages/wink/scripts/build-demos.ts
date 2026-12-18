@@ -292,9 +292,24 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     {
       target: WASI_THREADS_TARGET,
       name: "wink-threaded-test",
-      sources: [join(packageRoot, "demos/wink_threaded_test.c"), sdk.wayland.xdgShellProtocolC],
+      sources: [
+        join(packageRoot, "demos/wink_threaded_test.c"),
+        join(packageRoot, "demos/wink_threaded_map_test.c"),
+        sdk.wayland.xdgShellProtocolC,
+      ],
       includeWayland: true,
-      extraCFlags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+      extraCFlags: [
+        `-I${mesaTestDir}`,
+        `-I${mesaIncludeDir}`,
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+      ],
+      extraCacheInputs: [
+        join(mesaTestDir, "wink_map_model.h"),
+        join(packageRoot, "demos/wink_threaded_map_test.h"),
+      ],
     },
     winkThreads,
     sdk,
