@@ -6,6 +6,8 @@ import { join, resolve } from "node:path"
 import { LINKED_LIBRARY, rustStdVersion, verifyLibraryNotices } from "./library-notices.ts"
 
 const repoRoot = resolve(import.meta.dirname, "../..")
+/** Reads thousands of newly installed files. The cap only stops a hang. */
+const RUST_SOURCES_TIMEOUT_MS = 60_000
 
 function rustLibrarySource(): string {
   const sysroot = execFileSync("rustc", ["--print", "sysroot"], { cwd: repoRoot, encoding: "utf8" })
@@ -21,6 +23,7 @@ test("the tracked Rust library notices belong to the pinned toolchain", () => {
 test.skipIf(!process.env.CI && !existsSync(rustLibrarySource()))(
   "the tracked Rust library notices match its sources",
   () => verifyLibraryNotices(LINKED_LIBRARY.RUST_STD, rustLibrarySource()),
+  RUST_SOURCES_TIMEOUT_MS,
 )
 
 test("a library source with a notice the tracked file lacks is rejected", () => {
