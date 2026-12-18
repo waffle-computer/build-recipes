@@ -7,7 +7,7 @@ import {
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
 import type { LibraryTest } from "../scripts/recipe.ts"
-import { staticLibsPackageRoot } from "../scripts/sources.ts"
+import { staticLibsPackageRoot } from "../scripts/paths.ts"
 import { describeLibrary } from "./library-tests.ts"
 
 /** STATIC_LIBS_ONLY narrows to named libraries; CI's gates set it (scripts/test-static-libs.ts). */

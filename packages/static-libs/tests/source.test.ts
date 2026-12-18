@@ -54,7 +54,7 @@ import {
 import { ONETBB_SHARDS, ONETBB_TESTS } from "../libraries/onetbb/recipe.ts"
 import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
-import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
+import { repoRoot, staticLibsPackageRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {
   admittedTestMemory,

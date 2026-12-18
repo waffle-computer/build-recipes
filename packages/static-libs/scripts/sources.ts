@@ -13,10 +13,9 @@ import {
   type StaticLibrary,
   type StaticLibraryPin,
 } from "../../../tools/static-libraries.ts"
+import { repoRoot, staticLibsPackageRoot } from "./paths.ts"
 import { sha256Hex } from "./store.ts"
 
-export const staticLibsPackageRoot = resolve(import.meta.dirname, "..")
-export const repoRoot = resolve(staticLibsPackageRoot, "../..")
 const sourcesRoot = resolve(staticLibsPackageRoot, ".sources")
 
 function pinnedSource(library: StaticLibrary, pin: StaticLibraryPin): PinnedSource {

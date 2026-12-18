@@ -22,6 +22,7 @@ describe("static library gates", () => {
       for (const [index, file] of files.entries()) {
         expect(file).toBeDefined()
         expect(existsSync(join(gates[index]?.cwd ?? "", file ?? ""))).toBe(true)
+        expect(gates[index]?.hangCapMs).toBeGreaterThan(0)
       }
     })
   }

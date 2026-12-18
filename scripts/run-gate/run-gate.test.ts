@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -27,6 +27,7 @@ test("fake gate", () => {
 `
 
 const scratchDirs: string[] = []
+setDefaultTimeout(120_000)
 
 afterEach(() => {
   for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
@@ -72,6 +73,74 @@ function fakeGate(options: {
     runs: () => (existsSync(counter) ? readFileSync(counter, "utf8").length : 0),
     summary: join(dir, "summary.md"),
   }
+}
+
+/** Only a hang reaches this; it is far above what any of these commands take. */
+const HANG_CAP_MS = 60_000
+
+/** A gate whose shell command writes the process ID of something it started to `pid`. */
+function shellGate(command: string, hangCapMs: number): FakeGate {
+  const gate = fakeGate({ output: "", status: 0, failures: 0 })
+  return { ...gate, step: { ...gate.step, command: "sh", args: ["-c", command], hangCapMs } }
+}
+
+/** A gate with a child in another process group, which it stops when it is asked to stop itself. */
+function detachedChildGate(hangCapMs: number): FakeGate {
+  const gate = fakeGate({ output: "", status: 0, failures: 0 })
+  const script = `const { spawn } = require("node:child_process")
+const child = spawn("sleep", ["300"], { detached: true, stdio: "ignore" })
+const stop = () => {
+  process.kill(-child.pid, "SIGKILL")
+  process.exit(1)
+}
+process.on("SIGINT", stop)
+process.on("SIGTERM", stop)
+require("node:fs").writeFileSync("pid", child.pid + "\\n")`
+  return { ...gate, step: { ...gate.step, args: ["-e", script], hangCapMs } }
+}
+
+/** Runs a gate in another process, stops that process, and returns the signal that ended it. */
+async function stopRunner(
+  gate: FakeGate,
+  signal: NodeJS.Signals,
+): Promise<Bun.Subprocess["signalCode"]> {
+  const module = JSON.stringify(join(import.meta.dirname, "run-gate.ts"))
+  const script = `const { runGate } = await import(${module})
+await runGate(${JSON.stringify(gate.step)}, [])`
+  // SIGQUIT dumps core by default, and a limit of one byte turns that off.
+  const parent = Bun.spawn(["prlimit", "--core=1", process.execPath, "-e", script], {
+    stdout: "ignore",
+  })
+  await until(() => recordedPid(gate) !== undefined)
+  parent.kill(signal)
+  await parent.exited
+  return parent.signalCode
+}
+
+function recordedPid({ step }: FakeGate): number | undefined {
+  const path = join(step.cwd, "pid")
+  const text = existsSync(path) ? readFileSync(path, "utf8") : ""
+  return text.endsWith("\n") ? Number(text) : undefined
+}
+
+async function until(condition: () => boolean): Promise<void> {
+  const deadline = Date.now() + HANG_CAP_MS
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error("The condition never held")
+    await Bun.sleep(10)
+  }
+}
+
+/** Whether a process runs. One that was killed can stay a zombie until it is reaped. */
+function runs(pid: number): boolean {
+  const path = `/proc/${pid}/stat`
+  return existsSync(path) && !/\) Z /.test(readFileSync(path, "utf8"))
+}
+
+async function expectGone(gate: FakeGate): Promise<void> {
+  const pid = recordedPid(gate)
+  if (pid === undefined) throw new Error("The command wrote no process ID")
+  await until(() => !runs(pid))
 }
 
 function runner(
@@ -164,6 +233,68 @@ describe("runGate", () => {
     expect(logs).toEqual([])
     expect(existsSync(gate.summary)).toBe(false)
   })
+
+  test("kills a command that blocks its own event loop", async () => {
+    const gate = fakeGate({ output: "", status: 0, failures: 0 })
+    const step = {
+      ...gate.step,
+      args: ["-e", "const spin = () => Promise.resolve().then(spin); spin()"],
+      hangCapMs: 500,
+    }
+    await expect(runGate(step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+  })
+
+  test("kills the processes a hung command started", async () => {
+    const gate = shellGate('sh -c "sleep 300 & echo \\$! > pid; wait"', 5_000)
+    await expect(runGate(gate.step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+    await expectGone(gate)
+  })
+
+  test("fails a command that exits with status 0 and leaves its output open", async () => {
+    const gate = shellGate("sleep 300 & echo $! > pid", 5_000)
+    const gates: FamilyBundleGateResult[] = []
+    await expect(runGate(gate.step, gates, runner(gate, []))).rejects.toThrow("hung and was killed")
+    expect(gates).toEqual([])
+    await expectGone(gate)
+  })
+
+  test("lets a hung command stop what it started in another process group", async () => {
+    const gate = detachedChildGate(5_000)
+    await expect(runGate(gate.step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+    await expectGone(gate)
+  })
+
+  test("fails a hung command that exits with status 0 when it is asked to stop", async () => {
+    const gate = shellGate("trap 'exit 0' TERM; echo $$ > pid; while :; do sleep 0.1; done", 5_000)
+    const gates: FamilyBundleGateResult[] = []
+    await expect(runGate(gate.step, gates, runner(gate, []))).rejects.toThrow("hung and was killed")
+    expect(gates).toEqual([])
+  })
+
+  test("kills a hung command that ignores the request to stop", async () => {
+    const gate = shellGate("trap '' TERM; echo $$ > pid; while :; do sleep 0.1; done", 5_000)
+    await expect(runGate(gate.step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+    await expectGone(gate)
+  })
+
+  // A shell's background command ignores SIGINT and SIGQUIT, so only the kill ends it.
+  test.each(["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const)(
+    "takes the gate's processes along when %s stops it",
+    async (signal) => {
+      const gate = shellGate("sleep 300 & echo $! > pid; wait", HANG_CAP_MS)
+      expect(await stopRunner(gate, signal)).toBe(signal)
+      await expectGone(gate)
+    },
+  )
+
+  test.each(["SIGINT", "SIGTERM"] as const)(
+    "lets the gate stop what it started in another process group when %s stops it",
+    async (signal) => {
+      const gate = detachedChildGate(HANG_CAP_MS)
+      expect(await stopRunner(gate, signal)).toBe(signal)
+      await expectGone(gate)
+    },
+  )
 
   test("does not retry when the running Bun is not 1.4.4", async () => {
     const gate = fakeGate({ output: fixture("allocator-malloc-ci.txt"), status: 139, failures: 1 })

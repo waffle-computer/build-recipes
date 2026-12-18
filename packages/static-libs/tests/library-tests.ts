@@ -18,14 +18,13 @@ import {
   type LibraryTest,
   type LibraryTestContext,
 } from "../scripts/recipe.ts"
-import { repoRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
+import { testHangCapMs } from "./hang-cap.ts"
 
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
 const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
-/** A hang cap, not a speed target: OpenEXR's upstream suite takes 26 minutes on a fast CI runner, 1.7 times that on a slow one. */
-const TEST_TIMEOUT_MS = 3_600_000
 const EXECUTABLE_MODE = 0o755
 const decoder = new TextDecoder()
 
@@ -110,7 +109,7 @@ async function runLibraryTests(
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name)
         .toSorted()
-    await libraryTest({ runtime, directory, run, listTestFiles })
+    await libraryTest({ runtime, target, directory, run, listTestFiles })
   } finally {
     await runtime.dispose()
   }
@@ -125,7 +124,7 @@ function describeTargets(library: StaticLibrary, libraryTest: LibraryTest, withC
       test(
         `upstream tests on the Waffle runtime (${target})`,
         () => runLibraryTests(library, target, libraryTest, withConsumer),
-        TEST_TIMEOUT_MS,
+        testHangCapMs(library),
       )
     }
   })
