@@ -6,7 +6,7 @@
       "revision": "4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9",
       "archive": "https://github.com/libsdl-org/SDL/archive/4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9.tar.gz",
       "archiveSha256": "1675e9017c9995b07653ef54f8ccbf1f25b02ca0194afda4813aa646c72569e3",
-      "license": "Zlib AND MIT AND BSD-3-Clause AND SunPro AND Apache-2.0 AND Unlicense",
+      "license": "Zlib AND MIT AND BSD-3-Clause AND SunPro AND Apache-2.0 AND Unlicense AND HPND-sell-variant",
       "licenseTexts": [
         {
           "path": "LICENSE.txt",

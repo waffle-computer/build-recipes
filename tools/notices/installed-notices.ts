@@ -3,7 +3,8 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join } from "node:path"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../program-spdx.ts"
-import { fileNotices, noticeSections, type FileNotice } from "./compiled-notices.ts"
+import { noticeSections, type FileNotice } from "./compiled-notices.ts"
+import { sourceFileNotices, type UnshippedNotices } from "./input-notices.ts"
 import { librarySources, type LibraryBuild } from "./library-sources.ts"
 import { licenseFilesCovering } from "./license-files.ts"
 import { formatNoticeSections, type NoticeSection } from "./source-notices.ts"
@@ -13,6 +14,7 @@ export const NOTICE_TOOL_FILES: readonly string[] = [
   "../json-strict.ts",
   "../program-spdx.ts",
   "compiled-notices.ts",
+  "input-notices.ts",
   "installed-notices.ts",
   "library-sources.ts",
   "license-files.ts",
@@ -57,6 +59,8 @@ export interface LibraryUpstream {
   readonly licenseTexts: readonly PinnedLicense[]
   /** License files beside or above compiled files that do not apply, with the reason. */
   readonly excludedLicenses?: Readonly<Record<string, string>>
+  /** Notices in the files its build generates others from that do not ship. */
+  readonly unshippedNotices?: UnshippedNotices
 }
 
 /** An upstream's license files, which must be the ones its lock pins. */
@@ -98,6 +102,14 @@ function assertLicenseFilesListed(
   )
 }
 
+function unshippedNotices(upstreams: readonly LibraryUpstream[]): UnshippedNotices {
+  return Object.fromEntries(
+    upstreams.flatMap(({ directory = "", unshippedNotices: reasons = {} }) =>
+      Object.entries(reasons).map(([path, reason]) => [join(directory, path), reason]),
+    ),
+  )
+}
+
 const SPDX_TAG = /SPDX-License-Identifier:[ \t]*([A-Za-z0-9.+() -]*[A-Za-z0-9.+)])/g
 
 function permittedLicenses(expression: string, context: string): readonly string[] {
@@ -129,10 +141,11 @@ export interface BuiltLibrary extends LibraryBuild {
  */
 export function builtLibraryNotices(library: BuiltLibrary): NoticeSection[] {
   const { name, upstreams, sourceDir } = library
-  const { files, generated } = librarySources(library)
-  assertLicenseFilesListed(name, upstreams, licenseFilesCovering(sourceDir, files))
+  const { files, inputs, generated } = librarySources(library)
+  assertLicenseFilesListed(name, upstreams, licenseFilesCovering(sourceDir, files.concat(inputs)))
   const declared = new Set(upstreams.flatMap((from) => permittedLicenses(from.license, from.name)))
-  const notices = fileNotices(sourceDir, files).concat(generated)
+  const read = { files, inputs }
+  const notices = sourceFileNotices(sourceDir, read, unshippedNotices(upstreams)).concat(generated)
   for (const notice of notices) assertDeclaredLicenses(name, declared, notice)
   assert.ok(notices.length > 0, `No notices found in the sources of ${name}`)
   return upstreams

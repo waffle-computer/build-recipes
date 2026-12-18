@@ -21,7 +21,9 @@
     "pngwio.c",
     "pngwrite.c",
     "pngwtran.c",
-    "pngwutil.c",
+    "pngwutil.c"
+  ],
+  "inputs": [
     "scripts/checksym.awk",
     "scripts/dfn.awk",
     "scripts/intprefix.c",

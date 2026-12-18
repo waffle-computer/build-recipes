@@ -26,6 +26,11 @@
           "sha256": "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7"
         }
       ],
+      "unshippedNotices": {
+        "src/mesa/glapi/glapi/gen/gl_XML.py": "Prints a placeholder for files whose generator names no license.",
+        "src/mesa/glapi/glapi/gen/license.py": "Holds the license template of the generated files, which ship it filled in.",
+        "src/util/perf/u_trace.py": "Holds the license template of the generated files, which ship it filled in."
+      },
       "patches": [
         "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",
         "patches/mesa-wink/0002-gex-wgpu-wasi-browser-and-waitany.patch",

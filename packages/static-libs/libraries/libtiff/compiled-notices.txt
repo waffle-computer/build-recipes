@@ -322,6 +322,12 @@ Copyright (c) 2017, Planet Labs
 
 /* &profile copyright information (UTF-8) */
 
+## libtiff / libtiff/tiffvers.h.cmake.in
+
+LIBTIFF, Version @LIBTIFF_VERSION@
+Copyright (c) 1988-1996 Sam Leffler
+Copyright (c) 1991-1996 Silicon Graphics, Inc.
+
 ## libtiff / tools/raw2tiff.c
 
 /*
