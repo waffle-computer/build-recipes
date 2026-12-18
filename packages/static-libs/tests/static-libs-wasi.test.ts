@@ -27,8 +27,8 @@ import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/sta
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
 const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
-/** A hang cap, not a speed target: OpenEXR's upstream suite alone runs about 15 minutes. */
-const TEST_TIMEOUT_MS = 2_400_000
+/** A hang cap, not a speed target: OpenEXR's upstream suite takes 26 minutes on a fast CI runner, 1.7 times that on a slow one. */
+const TEST_TIMEOUT_MS = 3_600_000
 const EXECUTABLE_MODE = 0o755
 const decoder = new TextDecoder()
 

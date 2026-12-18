@@ -3,6 +3,6 @@ fn main() {
         return;
     }
     for bin in ["cat", "dd", "head", "mkdir", "seq", "tail"] {
-        println!("cargo:rustc-link-arg-bin={bin}=-Wl,--wrap=__wasi_fd_write");
+        println!("cargo:rustc-link-arg-bin={bin}=-Wl,--wrap=write,--wrap=writev");
     }
 }
