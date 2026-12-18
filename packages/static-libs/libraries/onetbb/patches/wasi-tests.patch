@@ -106,3 +106,66 @@
  
  #include <limits.h>
  #include <sys/types.h>
+--- a/test/common/utils.h
++++ b/test/common/utils.h
+@@ -30,6 +30,7 @@
+ #include <vector>
+ #include <limits>
+ #include <algorithm>
++#include <atomic>
+ #include <cstring>
+ #include <chrono>
+ #include <unordered_set>
+@@ -70,8 +71,17 @@
+ template <typename Index, typename Body>
+ void NativeParallelFor( Index Number, const Body& body ) {
+     std::vector<std::thread> thread_pool;
++#if TBB_TEST_LOW_WORKLOAD
++    // A thread takes longer to start on WASI than it needs for a reduced share of the work, so
++    // without this each one would finish before the next begins. SpinBarrier sleeps while it waits,
++    // and waking up takes as long as the shortest of these loops.
++    std::atomic<Index> starting{Number};
++#endif
+     for (Index idx = 0; idx < Number; ++idx) {
+-        thread_pool.emplace_back([&body, idx] {
++        thread_pool.emplace_back([&, idx] {
++#if TBB_TEST_LOW_WORKLOAD
++            for (--starting; starting > 0;) utils::yield();
++#endif
+             body(idx);
+ #if HARNESS_TBBMALLOC_THREAD_SHUTDOWN && __TBB_SOURCE_DIRECTLY_INCLUDED && (_WIN32 || _WIN64)
+             // in those cases can't release per-thread cache automatically, so do it manually
+--- a/test/conformance/conformance_mutex.h
++++ b/test/conformance/conformance_mutex.h
+@@ -178,7 +178,7 @@
+     ArrayCounter<M, 8> counter;
+     const int N = 10000;
+ #if TBB_TEST_LOW_WORKLOAD
+-    const int GRAIN = 500;
++    const int GRAIN = 2500; // 4 threads: contended queuing_rw_mutex upgrades slow down sharply beyond that
+ #else
+     const int GRAIN = 100;
+ #endif /* TBB_TEST_LOW_WORKLOAD */
+@@ -208,7 +208,11 @@
+     static_assert(M::is_rw_mutex, "Incorrect mutex type");
+ 
+     const int N = 1000;
++#if TBB_TEST_LOW_WORKLOAD
++    const int GRAIN = 250;
++#else
+     const int GRAIN = 100;
++#endif /* TBB_TEST_LOW_WORKLOAD */
+     M mutex;
+     utils::NativeParallelFor(N, GRAIN, [&] (int) {
+         typename M::scoped_lock l(mutex, /*write=*/false);
+--- a/test/tbb/test_collaborative_call_once.cpp
++++ b/test/tbb/test_collaborative_call_once.cpp
+@@ -285,7 +285,7 @@
+ //! \brief \ref error_guessing \ref stress
+ TEST_CASE("handles exceptions - stress test") {
+ #if TBB_TEST_LOW_WORKLOAD
+-    constexpr std::size_t N = 32;
++    constexpr std::size_t N = 16; // leaves room for oneTBB's workers under the 32-thread limit
+ #elif __TBB_x86_32 || __arm__ || __ANDROID__
+     // Some C++ implementations allocate 8MB stacks for std::thread on 32 bit platforms
+     // that makes impossible to create more than ~500 threads.

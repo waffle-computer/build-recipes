@@ -100,6 +100,12 @@ describe("notice comments", () => {
     expect(noticeComments("Eigen/Core", source)).toEqual(["// Copyright 2008 First"])
   })
 
+  test("refuses a file without an extension whose notice is not in a C++ comment", () => {
+    const script = "#!/bin/sh\n# Copyright 2009 Second\n# https://example.org/license\n"
+    expect(() => noticeComments("bin/configure", script)).toThrow(/No comment syntax is known/)
+    expect(noticeComments("bin/configure", "#!/bin/sh\n# Builds it.\n")).toEqual([])
+  })
+
   test("refuses a file whose comments it cannot read", () => {
     expect(() => noticeComments("table.xyz", "Copyright")).toThrow(/No comment syntax is known/)
   })

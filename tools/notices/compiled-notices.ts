@@ -103,11 +103,14 @@ export function isNotice(text: string): boolean {
 
 /**
  * Comments in a source file that carry a copyright line or license terms. A compiled or installed
- * file without an extension is a C++ header, such as `Eigen/Core`.
+ * file without an extension is read as a C++ header, such as `Eigen/Core`, and refused when it has
+ * notice text outside C++ comments.
  */
 export function noticeComments(path: string, text: string): string[] {
-  const syntax = extname(path) === "" ? C_COMMENT : commentSyntax(path)
-  assert.ok(syntax, `No comment syntax is known for ${path}`)
+  const extensionless = extname(path) === ""
+  const syntax = extensionless ? C_COMMENT : commentSyntax(path)
+  const readable = syntax && !(extensionless && isNotice(text.replace(syntax, "")))
+  assert.ok(readable, `No comment syntax is known for ${path}`)
   return Array.from(text.matchAll(syntax), (match) => (match[1] ?? "").trim()).filter(isNotice)
 }
 

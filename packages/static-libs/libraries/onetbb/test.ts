@@ -20,12 +20,13 @@ const EVERY_CASE = "*"
 
 /**
  * Cases that start more threads than the runtime gives a process (32) and pass with the reduced
- * counts of the program's low-workload build, where they run instead.
+ * counts of the program's low-workload build, where they run instead. In that build the threads of
+ * a loop wait for each other before they start, so they do contend.
  */
 const LOW_WORKLOAD_CASES = {
-  // TestReaderWriterLock, the contended upgrade and downgrade test: 20 threads instead of 100.
+  // TestReaderWriterLock upgrades and downgrades under contention: 4 threads instead of 100.
   conformance_mutex: ["ISO interface test", "Shared mutexes (reader/writer) test"],
-  // 32 threads instead of 256.
+  // 16 threads instead of 256. With 32, they and oneTBB's own workers pass the limit.
   test_collaborative_call_once: ["handles exceptions - stress test"],
   // 32 threads instead of 128.
   test_concurrent_vector: ["testing find primes"],
