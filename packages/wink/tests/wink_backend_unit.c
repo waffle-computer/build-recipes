@@ -1238,6 +1238,42 @@ enum {
     TEST_BUFFER_HEADROOM = 256u
 };
 
+/* Written out here rather than shared with wink_waffle.c, so that dropping a
+ * field there fails this test. */
+#define TEST_FORWARDED_U32_LIMITS(X) \
+    X(maxTextureDimension1D) \
+    X(maxTextureDimension2D) \
+    X(maxTextureDimension3D) \
+    X(maxTextureArrayLayers) \
+    X(maxDynamicUniformBuffersPerPipelineLayout) \
+    X(maxDynamicStorageBuffersPerPipelineLayout) \
+    X(maxSampledTexturesPerShaderStage) \
+    X(maxSamplersPerShaderStage) \
+    X(maxStorageBuffersPerShaderStage) \
+    X(maxStorageTexturesPerShaderStage) \
+    X(maxUniformBuffersPerShaderStage) \
+    X(maxVertexAttributes) \
+    X(maxInterStageShaderVariables) \
+    X(maxColorAttachmentBytesPerSample) \
+    X(maxComputeWorkgroupStorageSize) \
+    X(maxComputeInvocationsPerWorkgroup) \
+    X(maxComputeWorkgroupSizeX) \
+    X(maxComputeWorkgroupSizeY) \
+    X(maxComputeWorkgroupSizeZ) \
+    X(maxComputeWorkgroupsPerDimension)
+
+static void test_forwarded_adapter_limits(void) {
+    WGPULimits have = WGPU_LIMITS_INIT;
+    uint32_t next = 1001u;
+#define TEST_SET_LIMIT(field) have.field = next++;
+    TEST_FORWARDED_U32_LIMITS(TEST_SET_LIMIT)
+#undef TEST_SET_LIMIT
+    WGPULimits want = requested_limits(have, WGPUStatus_Success);
+#define TEST_CHECK_LIMIT(field) assert(want.field == have.field);
+    TEST_FORWARDED_U32_LIMITS(TEST_CHECK_LIMIT)
+#undef TEST_CHECK_LIMIT
+}
+
 static void test_adapter_limits(void) {
     WGPULimits have = WGPU_LIMITS_INIT;
     have.maxBufferSize = 4294967292ull;
@@ -1335,6 +1371,7 @@ static void test_wgsl_cache_keyed_by_device_caps(void) {
 }
 
 int main(void) {
+    test_forwarded_adapter_limits();
     test_adapter_limits();
     test_wgsl_cache_keyed_by_device_caps();
     test_map_wait_heap_storage();

@@ -565,9 +565,9 @@ static WGPULimits required_limits_for_adapter(WGPUAdapter adapter) {
     want.maxStorageBufferBindingSize =
         buffer_limit(have.maxStorageBufferBindingSize, gl_buffer, WINK_WAFFLE_GL_BUFFER_ALIGNMENT);
     /* gex_wgpu_init_caps exposes 64 KiB uniform blocks. */
-    uint64_t ubo_cap = gl_buffer < WINK_WAFFLE_MAX_UNIFORM_BLOCK ? gl_buffer : WINK_WAFFLE_MAX_UNIFORM_BLOCK;
-    want.maxUniformBufferBindingSize =
-        buffer_limit(have.maxUniformBufferBindingSize, ubo_cap, WINK_WAFFLE_GL_BUFFER_ALIGNMENT);
+    want.maxUniformBufferBindingSize = buffer_limit(
+        have.maxUniformBufferBindingSize, WINK_WAFFLE_MAX_UNIFORM_BLOCK, WINK_WAFFLE_GL_BUFFER_ALIGNMENT
+    );
     want.minUniformBufferOffsetAlignment = offset_alignment(have.minUniformBufferOffsetAlignment);
     want.minStorageBufferOffsetAlignment = offset_alignment(have.minStorageBufferOffsetAlignment);
     return want;
