@@ -43,7 +43,7 @@ import {
 } from "../tools/offline/upstream-archives.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
-import { wasiLibcNotices } from "../tools/program-notices.ts"
+import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
   computeFamilyInputDigest,

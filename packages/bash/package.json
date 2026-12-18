@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Unmodified GNU Bash 5.3 shell with Waffle continuation fork.",
-  "license": "GPL-3.0-or-later",
+  "license": "GPL-3.0-or-later AND LGPL-2.1-or-later",
   "repository": {
     "type": "git",
     "url": "https://github.com/waffle-computer/build-recipes.git",

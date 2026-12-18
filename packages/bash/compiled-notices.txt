@@ -1,0 +1,694 @@
+## bash / alias.c and 173 more
+
+/* Copyright (C) 1987-2022 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+The same notice also appears with:
+
+Copyright (C) 1997-2023 Free Software Foundation, Inc.
+Copyright (C) 1997-2022 Free Software Foundation, Inc.
+Copyright (C) 2001-2025 Free Software Foundation, Inc.
+Copyright (C) 2001-2023 Free Software Foundation, Inc.
+Copyright (C) 2008,2009,2011-2023 Free Software Foundation, Inc.
+Copyright (C) 2008,2009-2023 Free Software Foundation, Inc.
+Copyright (C) 1993-2024 Free Software Foundation, Inc.
+Copyright (C) 1993-2023 Free Software Foundation, Inc.
+Copyright (C) 1996-2009 Free Software Foundation, Inc.
+Copyright (C) 1987-2021 Free Software Foundation, Inc.
+Copyright (C) 1987-2025 Free Software Foundation, Inc.
+Copyright (C) 1993-2009,2024 Free Software Foundation, Inc.
+Copyright (C) 1993-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 1992-2022 Free Software Foundation, Inc.
+Copyright (C) 1993-2022 Free Software Foundation, Inc.
+Copyright (C) 1987-2024 Free Software Foundation, Inc.
+Copyright (C) 1996-2017,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 1996-2025 Free Software Foundation, Inc.
+Copyright (C) 1993-2009,2022 Free Software Foundation, Inc.
+Copyright (C) 1989-2022 Free Software Foundation, Inc.
+Copyright (C) 1989-2021 Free Software Foundation, Inc.
+Copyright (C) 2002-2024 Free Software Foundation, Inc.
+Copyright (C) 2001, 2005, 2008,2009 Free Software Foundation, Inc.
+Copyright (C) 1987-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 1987-2009,2022,2023 Free Software Foundation, Inc.
+Copyright (C) 1993-2017,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 1990-2025 Free Software Foundation, Inc.
+Copyright (C) 1993-2025 Free Software Foundation, Inc.
+Copyright (C) 1997-2015,2020-2023 Free Software Foundation, Inc.
+Copyright (C) 1987-1991,1995,1998,2001-2009,2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2001-2021 Free Software Foundation, Inc.
+Copyright (C) 1993 Free Software Foundation, Inc.
+Copyright (C) 1993,2003 Free Software Foundation, Inc.
+Copyright (C) 2002,2023 Free Software Foundation, Inc.
+Copyright (C) 1987,1991,2012,2019,2021 Free Software Foundation, Inc.
+Copyright (C) 1987,1991-2015 Free Software Foundation, Inc.
+Copyright (C) 2009 Free Software Foundation, Inc.
+Copyright (C) 1987-2019 Free Software Foundation, Inc.
+Copyright (C) 1999-2025 Free Software Foundation, Inc.
+Copyright (C) 1997 Free Software Foundation, Inc.
+Copyright (C) 2002-2022 Free Software Foundation, Inc.
+Copyright (C) 1993-2021,2023 Free Software Foundation, Inc.
+Copyright (C) 1991-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2021 Free Software Foundation, Inc.
+Copyright (C) 1992-2023 Free Software Foundation, Inc.
+Copyright (C) 1989-2025 Free Software Foundation, Inc.
+Copyright (C) 1997-2002,2023 Free Software Foundation, Inc.
+Copyright (C) 1991-2017,2023 Free Software Foundation, Inc.
+Copyright (C) 1991-2023 Free Software Foundation, Inc.
+Copyright (C) 2023-2024 Free Software Foundation, Inc.
+Copyright (C) 2008-2022 Free Software Foundation, Inc.
+Copyright (C) 1997,2022 Free Software Foundation, Inc.
+Copyright (C) 1999,2022 Free Software Foundation, Inc.
+Copyright (C) 2023 Free Software Foundation, Inc.
+Copyright (C) 2006-2020,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 2001-2002 Free Software Foundation, Inc.
+Copyright (C) 1998-2011,2023-2024 Free Software Foundation, Inc.
+Copyright (C) 2002 Free Software Foundation, Inc.
+Copyright (C) 2009-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2007-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 1997-2002,2023-2024 Free Software Foundation, Inc.
+Copyright (C) 2008,2009-2019,2022 Free Software Foundation, Inc.
+Copyright (C) 1998-2002 Free Software Foundation, Inc.
+Copyright (C) 2001,2022 Free Software Foundation, Inc.
+Copyright (C) 1987-2020,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 2009-2023 Free Software Foundation, Inc.
+Copyright (C) 1995-2022 Free Software Foundation, Inc.
+Copyright (C) 1995-2023 Free Software Foundation, Inc.
+Copyright (C) 2002-2005,2022 Free Software Foundation, Inc.
+Copyright (C) 1987-2020,2022-2023 Free Software Foundation, Inc.
+Copyright (C) 1995,2010,2022 Free Software Foundation, Inc.
+Copyright (C) 2000,2022 Free Software Foundation, Inc.
+Copyright (C) 2000-2020,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 2020,2022,2023 Free Software Foundation, Inc.
+Copyright (C) 2003-2022 Free Software Foundation, Inc.
+Copyright (C) 1999-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 1999, 2022 Free Software Foundation, Inc.
+Copyright (C) 2000-2024 Free Software Foundation, Inc.
+Copyright (C) 2000-2019, 2022-2023 Free Software Foundation, Inc.
+Copyright (C) 2000-2002,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 2004, 2022 Free Software Foundation, Inc.
+Copyright (C) 2000-2015,2022-2023 Free Software Foundation, Inc.
+Copyright (C) 2022 Free Software Foundation, Inc.
+Copyright (C) 2021,2022 Free Software Foundation, Inc.
+Copyright (C) 2008,2009,2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2008,2009-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2010-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2018, 2022 Free Software Foundation, Inc.
+Copyright (C) 2006,2022 Free Software Foundation, Inc.
+Copyright (C) 2012,2022 Free Software Foundation, Inc.
+Copyright (C) 2005-2020,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 2002-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 2008-2020,2022-2023 Free Software Foundation, Inc.
+Copyright (C) 2006-2020,2022 Free Software Foundation, Inc.
+Copyright (C) 1999-2024 Free Software Foundation, Inc.
+Copyright (C) 1999-2002, 2022 Free Software Foundation, Inc.
+Copyright (C) 1985, 1986, 1993,1994, 1995, 1998, 2001,2003,2005,2006,2008,2009 Free Software Foundation, Inc.
+Copyright (C) 1996-2009,2022 Free Software Foundation, Inc.
+Copyright (C) 1996-2009,2012,2016-2024 Free Software Foundation, Inc.
+Copyright (C) 1987-2023 Free Software Foundation, Inc.
+Copyright (C) 1989-2023 Free Software Foundation, Inc.
+Copyright (C) 1993-2009,2020-2022 Free Software Foundation, Inc.
+Copyright (C) 1995-2024 Free Software Foundation, Inc.
+Copyright (C) 1999-2023 Free Software Foundation, Inc.
+Copyright (C) 1999-2022 Free Software Foundation, Inc.
+Copyright (C) 1993-2021 Free Software Foundation, Inc.
+Copyright (C) 1997-2025 Free Software Foundation, Inc.
+Copyright (C) 1997, 2001, 2005, 2008, 2009-2022 Free Software Foundation, Inc.
+Copyright (C) 1994-2024 Free Software Foundation, Inc.
+Copyright (C) 1994-2022 Free Software Foundation, Inc.
+Copyright (C) 1993, 2001, 2005, 2008-2022 Free Software Foundation, Inc.
+Copyright (C) 1996-2009,2022-2024 Free Software Foundation, Inc.
+Copyright (C) 2006-2021 Free Software Foundation, Inc.
+Copyright (C) 2000, 2001, 2005, 2008, 2009-2020 Free Software Foundation, Inc.
+Copyright (C) 2001-2024 Free Software Foundation, Inc.
+
+## bash / braces.c
+
+/* Copyright (C) 1987-2020,2022-2025 Free Software Foundation, Inc.
+`
+   This file is part of GNU Bash, the Bourne Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / include/gettext.h
+
+/* Convenience header for conditional use of GNU <libintl.h>.
+   Copyright (C) 1995-2025 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne-Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / include/shmbchar.h
+
+/* Multibyte character data type.
+   Copyright (C) 2001, 2005-2007, 2009-2010, 2021,2024 Free Software Foundation, Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+## bash / include/shtty.h
+
+/* Copyright (C) 1999-2020,2022 Free Software Foundation, Inc. */
+
+## bash / include/stat-time.h
+
+/* stat-related time functions.
+
+   Copyright (C) 2005, 2007, 2009-2012 Free Software Foundation, Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+## bash / include/unlocked-io.h
+
+/* Prefer faster, non-thread-safe stdio functions if available.
+
+   Copyright (C) 2001-2004, 2009-2024 Free Software Foundation, Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
+
+## bash / lib/glob/glob.c
+
+/* glob.c -- file-name wildcard pattern matching for Bash.
+
+   Copyright (C) 1985-2023 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne-Again SHell.
+   
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / lib/glob/glob.h
+
+/* File-name wildcard pattern matching for GNU.
+   Copyright (C) 1985-2022 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne-Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / lib/glob/gmisc.c
+
+/* gmisc.c -- miscellaneous pattern matching utility functions for Bash.
+
+   Copyright (C) 2010-2022 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne-Again SHell.
+   
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / lib/glob/strmatch.h
+
+/* Copyright (C) 1991-2022 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne-Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / lib/readline/bind.c and 45 more
+
+/* Copyright (C) 1987-2024 Free Software Foundation, Inc.
+
+   This file is part of the GNU Readline Library (Readline), a library
+   for reading lines of text with interactive input and history editing.
+
+   Readline is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Readline is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Readline.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+The same notice also appears with:
+
+Copyright (C) 1994-2021 Free Software Foundation, Inc.
+Copyright (C) 2000-2021 Free Software Foundation, Inc.
+Copyright (C) 1987-2025 Free Software Foundation, Inc.
+Copyright (C) 1987-2017 Free Software Foundation, Inc.
+Copyright (C) 1994-2025 Free Software Foundation, Inc.
+Copyright (C) 1987-2021,2023,2025 Free Software Foundation, Inc.
+Copyright (C) 1988,1989-2009,2017 Free Software Foundation, Inc.
+Copyright (C) 1987, 1989, 1992-2021 Free Software Foundation, Inc.
+Copyright (C) 1994-2024 Free Software Foundation, Inc.
+Copyright (C) 1994-2009,2017 Free Software Foundation, Inc.
+Copyright (C) 2001-2024 Free Software Foundation, Inc.
+Copyright (C) 1996-2022 Free Software Foundation, Inc.
+Copyright (C) 1987, 1989, 1992-2015, 2017, 2021 Free Software Foundation, Inc.
+Copyright (C) 1992-2015 Free Software Foundation, Inc.
+Copyright (C) 1987-2021 Free Software Foundation, Inc.
+Copyright (C) 2001-2025 Free Software Foundation, Inc.
+Copyright (C) 1999-2025 Free Software Foundation, Inc.
+Copyright (C) 1999-2021 Free Software Foundation, Inc.
+Copyright (C) 1993-2009,2023 Free Software Foundation, Inc.
+Copyright (C) 1992-2025 Free Software Foundation, Inc.
+Copyright (C) 1995-2009 Free Software Foundation, Inc.
+Copyright (C) 2000-2023 Free Software Foundation, Inc.
+Copyright (C) 1997-2025 Free Software Foundation, Inc.
+Copyright (C) 1998,2003,2017 Free Software Foundation, Inc.
+Copyright (C) 1996-2015,2023 Free Software Foundation, Inc.
+Copyright (C) 1996-2025 Free Software Foundation, Inc.
+Copyright (C) 1987-2021,2023-2024 Free Software Foundation, Inc.
+Copyright (C) 1988-2020,2023-2024 Free Software Foundation, Inc.
+Copyright (C) 1987-2021,2023 Free Software Foundation, Inc.
+Copyright (C) 1991-2010,2017 Free Software Foundation, Inc.
+Copyright (C) 1991-2017 Free Software Foundation, Inc.
+Copyright (C) 1999-2009,2010-2023 Free Software Foundation, Inc.
+
+## bash / lib/readline/colors.c and 2 more
+
+/* `dir', `vdir' and `ls' directory listing programs for GNU.
+
+   Modified by Chet Ramey for Readline.
+
+   Copyright (C) 1985, 1988, 1990-1991, 1995-2021, 2023
+   Free Software Foundation, Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+The same notice also appears with:
+
+Copyright (C) 1985, 1988, 1990-1991, 1995-2010, 2012, 2015
+Copyright (C) 1985, 1988, 1990-1991, 1995-2010, 2012, 2017
+
+## bash / lib/readline/emacs_keymap.c and 1 more
+
+/* Copyright sign */
+
+## bash / lib/readline/histexpand.c and 5 more
+
+/* Copyright (C) 1989-2021,2023-2025 Free Software Foundation, Inc.
+
+   This file contains the GNU History Library (History), a set of
+   routines for managing the text of previously typed lines.
+
+   History is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   History is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with History.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+The same notice also appears with:
+
+Copyright (C) 1989-2019,2023-2025 Free Software Foundation, Inc.
+Copyright (C) 1989-2009,2021-2023 Free Software Foundation, Inc.
+Copyright (C) 1989-2025 Free Software Foundation, Inc.
+Copyright (C) 1989-2023 Free Software Foundation, Inc.
+Copyright (C) 1989, 1992-2009,2017,2021-2024 Free Software Foundation, Inc.
+
+## bash / lib/readline/parse-colors.h
+
+/* `dir', `vdir' and `ls' directory listing programs for GNU.
+
+   Modified by Chet Ramey for Readline.
+
+   Copyright (C) 1985, 1988, 1990-1991, 1995-2010, 2012 Free Software Foundation,
+   Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+## bash / lib/readline/tilde.h and 1 more
+
+/* Copyright (C) 1992-2009,2021 Free Software Foundation, Inc.
+
+   This file contains the Readline Library (Readline), a set of
+   routines for providing Emacs style line input to programs that ask
+   for it.
+
+   Readline is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Readline is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Readline.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / lib/sh/gettimeofday.c
+
+/* Provide gettimeofday for systems that don't have it or for which it's broken.
+
+   Copyright (C) 2001-2003, 2005-2007, 2009-2025 Free Software Foundation, Inc.
+
+   This file is free software: you can redistribute it and/or modify
+   it under the terms of the GNU Lesser General Public License as
+   published by the Free Software Foundation; either version 2.1 of the
+   License, or (at your option) any later version.
+
+   This file is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU Lesser General Public License for more details.
+
+   You should have received a copy of the GNU Lesser General Public License
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
+
+## bash / lib/sh/mktime.c
+
+/* Copyright (C) 1993-2020,2022 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne Again SHell.
+   Contributed by Paul Eggert (eggert@twinsun.com).
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / lib/sh/shmbchar.c
+
+/* Copyright (C) 2001, 2006, 2009, 2010, 2012, 2015-2018, 2022 Free Software Foundation, Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+## bash / lib/sh/snprintf.c
+
+/*
+   Unix snprintf implementation.
+   derived from inetutils/libinetutils/snprintf.c Version 1.1
+
+   Copyright (C) 2001-2024 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the Bourne Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+   
+   Original (pre-bash) Revision History:
+
+   1.1:
+      *  added changes from Miles Bader
+      *  corrected a bug with %f
+      *  added support for %#g
+      *  added more comments :-)
+   1.0:
+      *  supporting must ANSI syntaxic_sugars
+   0.0:
+      *  support %s %c %d
+
+ THANKS(for the patches and ideas):
+     Miles Bader
+     Cyrille Rustom
+     Jacek Slabocewiz
+     Mike Parker(mouse)
+
+*/
+
+## bash / lib/sh/strchrnul.c
+
+/* Searching in a string.
+   Copyright (C) 2012, 2022 Free Software Foundation, Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.  */
+
+## bash / lib/termcap/ltcap.h
+
+/* Copyright (C) 1999-2009 Free Software Foundation, Inc.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / xmalloc.c
+
+/* Copyright (C) 1991-2016,2023-2024 Free Software Foundation, Inc.
+
+   This file is part of GNU Bash, the GNU Bourne Again SHell.
+
+   Bash is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   Bash is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with Bash.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+## bash / y.tab.c
+
+/* Bison implementation for Yacc-like parsers in C
+
+   Copyright (C) 1984, 1989-1990, 2000-2015, 2018-2021 Free Software Foundation,
+   Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
+
+## bash / y.tab.c and 1 more
+
+/* As a special exception, you may create a larger work that contains
+   part or all of the Bison parser skeleton and distribute that work
+   under terms of your choice, so long as that work isn't itself a
+   parser generator using the skeleton or a modified version thereof
+   as a parser skeleton.  Alternatively, if you modify or redistribute
+   the parser skeleton itself, you may (at your option) remove this
+   special exception, which will cause the skeleton and the resulting
+   Bison output files to be licensed under the GNU General Public
+   License without this special exception.
+
+   This special exception was added by the Free Software Foundation in
+   version 2.2 of Bison.  */
+
+## bash / y.tab.h
+
+/* Bison interface for Yacc-like parsers in C
+
+   Copyright (C) 1984, 1989-1990, 2000-2015, 2018-2021 Free Software Foundation,
+   Inc.
+
+   This program is free software: you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation, either version 3 of the License, or
+   (at your option) any later version.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
