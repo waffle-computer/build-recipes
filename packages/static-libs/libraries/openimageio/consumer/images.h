@@ -19,7 +19,9 @@ struct Pixels {
     bool ok = false;
     /** Why the read failed, or a warning from one that succeeded. */
     std::string error;
-    OIIO::ImageSpec spec;
+    /** One for each image in the file. */
+    std::vector<OIIO::ImageSpec> specs;
+    /** The pixels of all the images, one image after the other. */
     std::vector<float> values;
 };
 
@@ -31,7 +33,10 @@ std::vector<uint8_t> read_file(const std::string& path);
 /** Reads an image of the named format. Only this format is tried, as Blender does. */
 Pixels decode(const std::string& format, const std::vector<uint8_t>& bytes);
 
-/** Prints "<file> <stored type> <channels> <width> <height> <max error> <mean error>". */
+/**
+ * Compares every image in the file with the part of the test image it shows, and prints
+ * "<file> <stored type> <channels> <width> <height> <images> <max error> <mean error>".
+ */
 bool compare_with_pattern(const std::string& format, const std::string& file);
 
 /** Writes the test image, then compares what reads back with it. */

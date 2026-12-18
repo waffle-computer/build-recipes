@@ -614,6 +614,10 @@
           "sha256": "56ef8fcfe370826bf9a42f97cd4cc6c28f81beb1cd7f3c0c9e4167490711bb49"
         },
         {
+          "path": "patches/psd-user-mask.patch",
+          "sha256": "c8f75dc2df44a1ca2b5103753cb7f7a414bb2cb16517bf574f7338f1992da80b"
+        },
+        {
           "path": "patches/test-optional-benchmark.patch",
           "sha256": "dacacbc80be6852b55b3eaf3172af3fe8f9e19557e8859e3af1d8d6f7da12c3d"
         }

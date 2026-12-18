@@ -33,6 +33,7 @@ void read_subimage(ImageInput& input, int subimage, Pixels& result) {
     result.values.resize(start + values);
     result.ok = input.read_image(subimage, 0, 0, spec.nchannels, TypeDesc::FLOAT,
                                  result.values.data() + start);
+    result.specs.push_back(spec);
     result.error = input.geterror();
 }
 
@@ -58,10 +59,10 @@ Pixels decode(const std::string& format, const std::vector<uint8_t>& bytes) {
         result.error = "not a file of this format";
         return result;
     }
-    ImageSpec config;
+    ImageSpec first, config;
     keep_raw_alpha(config);
     input->set_ioproxy(&memory);
-    if (!input->open("", result.spec, config)) {
+    if (!input->open("", first, config)) {
         result.error = input->geterror();
         return result;
     }
@@ -76,21 +77,23 @@ Pixels decode(const std::string& format, const std::vector<uint8_t>& bytes) {
 bool compare_with_pattern(const std::string& format, const std::string& file) {
     const Pixels read = decode(format, read_file(file));
     if (!read.ok) return failed(file, "read", read.error);
-    const ImageSpec& spec = read.spec;
     float max_error = 0.0f;
     double total_error = 0.0;
-    size_t index = 0;
-    for (int y = 0; y < spec.height; ++y) {
-        for (int x = 0; x < spec.width; ++x) {
-            for (int channel = 0; channel < spec.nchannels; ++channel) {
-                const float error = std::fabs(read.values[index++] - pattern(x, y, channel));
-                max_error = std::max(max_error, error);
-                total_error += error;
-            }
+    auto value = read.values.begin();
+    for (const ImageSpec& spec : read.specs) {
+        for (imagesize_t index = 0; index < spec.image_pixels() * spec.nchannels; ++index) {
+            const int pixel = int(index / spec.nchannels);
+            const float expected =
+                pattern(pixel % spec.width, pixel / spec.width, int(index % spec.nchannels));
+            const float error = std::fabs(*value++ - expected);
+            max_error = std::max(max_error, error);
+            total_error += error;
         }
     }
-    std::printf("%s %s %d %d %d %.9f %.9f\n", file.c_str(), spec.format.c_str(), spec.nchannels,
-                spec.width, spec.height, max_error, total_error / double(index));
+    const ImageSpec& spec = read.specs.front();
+    std::printf("%s %s %d %d %d %zu %.9f %.9f\n", file.c_str(), spec.format.c_str(),
+                spec.nchannels, spec.width, spec.height, read.specs.size(), max_error,
+                total_error / double(read.values.size()));
     return true;
 }
 

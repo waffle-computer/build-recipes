@@ -67,9 +67,15 @@ const PSD_COLOR_MODE_RGB = 3
 const PSD_BITS_PER_CHANNEL = 8
 const PSD_COMPRESSION = { RAW: 0, RUN_LENGTH: 1 } as const
 const PSD_ICC_PROFILE_RESOURCE = 1039
-/** Every row of the layer is one run of this many unequal bytes, with a byte for its length. */
 const PSD_LAYER_SIZE = 8
-const PSD_LAYER_ROW_BYTES = 1 + PSD_LAYER_SIZE
+/** A user mask has a size of its own. */
+const PSD_MASK_SIZE = 12
+const PSD_MASK_VALUE = 0xff
+/** Channels of a layer that are not colors have these numbers. */
+const PSD_CHANNEL = { LAYER_MASK: -2, USER_MASK: -3 } as const
+type PsdCompression = (typeof PSD_COMPRESSION)[keyof typeof PSD_COMPRESSION]
+/** The composite, the two layers with masks and the one without. Empty layers are not images. */
+export const PHOTOSHOP_IMAGES = 4
 
 /** Photoshop's format for large images keeps 64-bit layer lengths and 32-bit row lengths. */
 const PHOTOSHOP_VERSION = { PSD: 1, PSB: 2 } as const
@@ -103,15 +109,56 @@ function psdResources(): Buffer {
   return psdSection(ascii("8BIM"), bigEndian16(PSD_ICC_PROFILE_RESOURCE, 0), profile)
 }
 
-/** One channel of a square layer. An empty layer still has the compression of its channels. */
-function psdLayerChannel(size: number, channel: number, version: PhotoshopVersion): Buffer {
+interface PsdLayerOptions {
+  readonly size: number
+  readonly sample: Sample
+  readonly version: PhotoshopVersion
+  readonly compression: PsdCompression
+  readonly masked: boolean
+}
+
+interface PsdChannel {
+  readonly id: number
+  readonly data: Buffer
+}
+
+/**
+ * One square channel of a layer. In a compressed one, every row is a single run of unequal bytes
+ * after a byte for its length. An empty channel still has its compression.
+ */
+function psdChannel(
+  id: number,
+  size: number,
+  value: (x: number, y: number) => number,
+  { version, compression }: PsdLayerOptions,
+): PsdChannel {
   const rows = Array.from({ length: size }, (_, y) =>
-    Buffer.from([size - 1].concat(Array.from({ length: size }, (_, x) => x + y + channel))),
+    Buffer.from(Array.from({ length: size }, (_, x) => value(x, y))),
   )
-  const rowLengths = rows.map(() => PSD_LAYER_ROW_BYTES)
+  if (compression === PSD_COMPRESSION.RAW) {
+    return { id, data: Buffer.concat([bigEndian16(compression)].concat(rows)) }
+  }
+  const rowLengths = rows.map((row) => 1 + row.length)
   const lengths =
     version === PHOTOSHOP_VERSION.PSB ? bigEndian32(...rowLengths) : bigEndian16(...rowLengths)
-  return Buffer.concat([bigEndian16(PSD_COMPRESSION.RUN_LENGTH), lengths].concat(rows))
+  const runs = rows.flatMap((row) => [Buffer.from([size - 1]), row])
+  return { id, data: Buffer.concat([bigEndian16(compression), lengths].concat(runs)) }
+}
+
+/** The layer's own mask, and the user's, which Photoshop keeps when a vector mask changes it. */
+function psdMasks(options: PsdLayerOptions): readonly PsdChannel[] {
+  const value = () => PSD_MASK_VALUE
+  return [
+    psdChannel(PSD_CHANNEL.LAYER_MASK, options.size, value, options),
+    psdChannel(PSD_CHANNEL.USER_MASK, PSD_MASK_SIZE, value, options),
+  ]
+}
+
+/** Where both masks are. Each has a rectangle and two bytes for its flags and default color. */
+function psdMaskData(size: number): Buffer {
+  const flags = bigEndian16(0)
+  const userMask = bigEndian32(0, 0, PSD_MASK_SIZE, PSD_MASK_SIZE)
+  return psdSection(bigEndian32(0, 0, size, size), flags, flags, userMask)
 }
 
 interface PsdLayer {
@@ -119,23 +166,36 @@ interface PsdLayer {
   readonly channels: Buffer
 }
 
-/** A run-length encoded square layer in the top left corner. */
-function psdLayer(size: number, version: PhotoshopVersion): PsdLayer {
-  const channels = Array.from({ length: PSD_CHANNELS }, (_, channel) =>
-    psdLayerChannel(size, channel, version),
+/** A square layer in the top left corner, with the same pixels as that part of the composite. */
+function psdLayer(options: PsdLayerOptions): PsdLayer {
+  const { size, sample, version, masked } = options
+  const colors = Array.from({ length: PSD_CHANNELS }, (_, channel) =>
+    psdChannel(channel, size, (x, y) => sample(x, y, channel), options),
   )
-  const record = [bigEndian32(0, 0, size, size), bigEndian16(PSD_CHANNELS)].concat(
-    channels.flatMap((data, channel) => [bigEndian16(channel), psdLength(data.length, version)]),
+  const channels = masked ? colors.concat(psdMasks(options)) : colors
+  const record = [bigEndian32(0, 0, size, size), bigEndian16(channels.length)].concat(
+    channels.flatMap(({ id, data }) => [bigEndian16(id), psdLength(data.length, version)]),
     ascii("8BIMnorm"),
     Buffer.from([255, 0, 0, 0]), // opacity, clipping, flags, filler
-    psdSection(bigEndian32(0, 0), Buffer.alloc(4)), // no mask, no blending ranges, no name
+    // The two zeros are for no blending ranges and no name.
+    psdSection(masked ? psdMaskData(size) : psdSection(), bigEndian32(0), Buffer.alloc(4)),
   )
-  return { record: Buffer.concat(record), channels: Buffer.concat(channels) }
+  return {
+    record: Buffer.concat(record),
+    channels: Buffer.concat(channels.map(({ data }) => data)),
+  }
 }
 
-/** A small layer and an empty one. */
-function psdLayers(version: PhotoshopVersion): Buffer {
-  const layers = [psdLayer(PSD_LAYER_SIZE, version), psdLayer(0, version)]
+/** Two layers with masks, then a small one, whose place depends on their length, and an empty one. */
+function psdLayers(sample: Sample, version: PhotoshopVersion): Buffer {
+  const compression = PSD_COMPRESSION.RUN_LENGTH
+  const small = { size: PSD_LAYER_SIZE, sample, version, compression, masked: false }
+  const layers = [
+    psdLayer({ ...small, compression: PSD_COMPRESSION.RAW, masked: true }),
+    psdLayer({ ...small, masked: true }),
+    psdLayer(small),
+    psdLayer({ ...small, size: 0 }),
+  ]
   const info = Buffer.concat(
     [bigEndian16(layers.length)].concat(
       layers.map(({ record }) => record),
@@ -157,7 +217,7 @@ function photoshopImage(
     bigEndian16(PSD_BITS_PER_CHANNEL, PSD_COLOR_MODE_RGB),
     psdSection(), // color mode data
     psdResources(),
-    psdLayers(version),
+    psdLayers(sample, version),
     bigEndian16(PSD_COMPRESSION.RAW),
   ])
   const bytes = new Uint8Array(header.length + width * height * PSD_CHANNELS)
@@ -171,7 +231,7 @@ function photoshopImage(
   return bytes
 }
 
-/** An uncompressed 8-bit RGB Photoshop file with a small layer and an empty one. */
+/** An uncompressed 8-bit RGB Photoshop file with three small layers and an empty one. */
 export const psdImage = (image: TestImage): Uint8Array =>
   photoshopImage(image, PHOTOSHOP_VERSION.PSD)
 

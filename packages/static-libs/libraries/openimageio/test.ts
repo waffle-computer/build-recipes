@@ -6,7 +6,7 @@ import {
   type LibraryTestContext,
 } from "../../scripts/recipe.ts"
 import { OIIO_FORMATS, OIIO_IMAGE_TESTS, OIIO_UTIL_TESTS } from "./recipe.ts"
-import { ddsImage, psbImage, psdImage, type Sample } from "./test-images.ts"
+import { ddsImage, PHOTOSHOP_IMAGES, psbImage, psdImage, type Sample } from "./test-images.ts"
 
 const decoder = new TextDecoder()
 const WIDTH = 67
@@ -37,6 +37,8 @@ interface StoredImage {
   readonly file: string
   readonly stored: string
   readonly channels: number
+  /** Images in the file, when there are more than one. */
+  readonly images?: number
   /** Largest per-channel difference allowed between the written and the read pixels. */
   readonly maxError: number
   readonly meanError: number
@@ -62,6 +64,14 @@ function radianceErrors(channels: number): Pick<StoredImage, "maxError" | "meanE
   const total = steps.reduce((sum, step) => sum + step, 0)
   return { maxError: Math.max(...steps), meanError: total / steps.length }
 }
+
+const PHOTOSHOP = {
+  format: "psd",
+  stored: "uint8",
+  channels: 3,
+  images: PHOTOSHOP_IMAGES,
+  ...EXACT,
+} as const
 
 /**
  * The test image has k/255 values, which 8- and 16-bit files hold exactly. Half floats keep 11
@@ -91,8 +101,8 @@ const IMAGES: readonly StoredImage[] = [
   { format: "hdr", file: "image.hdr", stored: "float", channels: 3, ...radianceErrors(3) },
   { format: "targa", file: "image.tga", stored: "uint8", channels: 4, ...EXACT },
   { format: "dds", file: "image.dds", stored: "uint8", channels: 4, ...EXACT },
-  { format: "psd", file: "image.psd", stored: "uint8", channels: 3, ...EXACT },
-  { format: "psd", file: "image.psb", stored: "uint8", channels: 3, ...EXACT },
+  { ...PHOTOSHOP, file: "image.psd" },
+  { ...PHOTOSHOP, file: "image.psb" },
 ]
 
 /** OpenImageIO has no writer for these, so the test makes the files. */
@@ -114,11 +124,12 @@ function consumer({ run }: LibraryTestContext): Consumer {
 }
 
 function checkImage(line: string): string {
-  const [file, stored, channels, width, height, maxError, meanError] = line.split(" ")
+  const [file, stored, channels, width, height, images, maxError, meanError] = line.split(" ")
   const expected = IMAGES.find((image) => image.file === file)
   assert.ok(expected, `unexpected consumer output: ${line}`)
   assert.equal(stored, expected.stored, `${file} stored type`)
   assert.deepEqual([channels, width, height].map(Number), [expected.channels, WIDTH, HEIGHT])
+  assert.equal(Number(images), expected.images ?? 1, `${file} images`)
   assert.ok(Number(maxError) <= expected.maxError, `${file} max error ${maxError}`)
   assert.ok(Number(meanError) <= expected.meanError, `${file} mean error ${meanError}`)
   return file!
