@@ -22,7 +22,10 @@ import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/payloads/python-descriptor.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
+import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import { CPYTHON, PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
+
+const repositoryRoot = resolve(import.meta.dirname, "../../..")
 
 export const pythonSource = Object.freeze({
   version: "3.15.2",
@@ -253,8 +256,15 @@ export function pythonNotices(source: string, output: string): void {
   })
 }
 
+/** CPython and standard library notices, then those of the static libraries and wasi-libc. */
+export function combinedPythonNotices(cpythonNotices: string): string {
+  return [cpythonNotices.trimEnd()]
+    .concat(staticLibraryNotices(repositoryRoot, FAMILY.PYTHON), wasiLibcNotices())
+    .join("\n\n")
+}
+
 /**
- * Write the canonical combined `THIRD_PARTY_NOTICES.txt` (CPython + stdlib + wasi-libc)
+ * Write the canonical combined `THIRD_PARTY_NOTICES.txt` (CPython + stdlib + zlib + wasi-libc)
  * into `distDir` from the prepared CPython source tree, without mutating producer receipts.
  */
 export function writeCombinedPythonNotices(source: string, distDir: string): void {
@@ -263,10 +273,7 @@ export function writeCombinedPythonNotices(source: string, distDir: string): voi
     pythonNotices(source, scratch)
     const cpythonText = readFileSync(resolve(scratch, "python.NOTICES.txt"), "utf8")
     mkdirSync(distDir, { recursive: true })
-    writeFileSync(
-      resolve(distDir, "THIRD_PARTY_NOTICES.txt"),
-      `${cpythonText.trimEnd()}\n\n${wasiLibcNotices()}`,
-    )
+    writeFileSync(resolve(distDir, "THIRD_PARTY_NOTICES.txt"), combinedPythonNotices(cpythonText))
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
