@@ -44,7 +44,7 @@ import {
 } from "../../../tools/static-libraries.ts"
 import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
-import { repoRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {
   admittedTestMemory,
@@ -118,6 +118,8 @@ describe("static-libs lock", () => {
         for (const license of lock[library].licenses) {
           const text = readFileSync(resolve(repoRoot, trackedLicensePath(library, license)), "utf8")
           assert.ok(shipped.includes(text), `${family} ships ${library} ${license.path}`)
+          const origin = license.url ?? lock[library].archive
+          assert.ok(shipped.includes(origin), `${family} names the source of ${license.path}`)
         }
       }
     }

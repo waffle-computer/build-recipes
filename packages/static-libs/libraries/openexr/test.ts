@@ -46,10 +46,14 @@ function slowCase(name: string): OpenExrCase {
 
 async function runCase(run: LibraryTestContext["run"], { program, args }: OpenExrCase) {
   const label = [program].concat(args).join(" ")
+  // A hung guest can block this process's timers, so name the case before it runs.
+  console.log(`${label}: started`)
   const started = performance.now()
   const result = await run(program, args)
   assert.equal(result.code, 0, `${label}: ${result.stderr}`)
-  console.log(`${label}: ${((performance.now() - started) / MILLISECONDS_PER_SECOND).toFixed(1)} s`)
+  console.log(
+    `${label}: passed in ${((performance.now() - started) / MILLISECONDS_PER_SECOND).toFixed(1)} s`,
+  )
 }
 
 function runCases(cases: readonly OpenExrCase[]): LibraryTest {

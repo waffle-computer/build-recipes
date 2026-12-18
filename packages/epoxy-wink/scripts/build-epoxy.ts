@@ -62,13 +62,11 @@ const GENERATED_GL_SOURCE = "gl_generated_dispatch.c"
 const GENERATED_GL_HEADER = "gl_generated.h"
 const PUBLIC_HEADERS = ["common.h", "gl.h"] as const
 const LIBRARY_SOURCES = ["src/dispatch_common.c"] as const
+const GENERATOR = "src/gen_dispatch.py"
 const GL_REGISTRY = "registry/gl.xml"
-/* The registry is what the dispatch code is generated from, so its notice applies too. */
-const COMPILED_UPSTREAM_FILES = [
-  "src/dispatch_common.c",
-  "src/dispatch_common.h",
-  GL_REGISTRY,
-] as const
+const COMPILED_UPSTREAM_FILES = ["src/dispatch_common.c", "src/dispatch_common.h"] as const
+/* What the dispatch code is generated from, so their notices apply too. */
+const GENERATOR_INPUTS = [GENERATOR, GL_REGISTRY] as const
 const PACKAGE_NAME = "epoxy-wink"
 const PACKAGE_SPDX = "MIT"
 
@@ -172,7 +170,7 @@ function hostPython(): string {
 
 /* Upstream's own generator, run exactly as src/meson.build and include/epoxy/meson.build run it. */
 function generateDispatch(srcDir: string, genDir: string): void {
-  const generator = join(srcDir, "src/gen_dispatch.py")
+  const generator = join(srcDir, GENERATOR)
   const registry = join(srcDir, GL_REGISTRY)
   const headerDir = join(genDir, "include/epoxy")
   mkdirSync(headerDir, { recursive: true })
@@ -291,6 +289,7 @@ function installEpoxyNotices(srcDir: string, genDir: string, prefixDir: string):
           buildDir: genDir,
           includeDir: join(prefixDir, "include"),
           compiled,
+          inputs: GENERATOR_INPUTS.map((relPath) => join(srcDir, relPath)),
         }),
       ),
   )

@@ -7,11 +7,14 @@ import {
   type StaticLibrary,
   type StaticLibraryGroup,
 } from "../tools/static-libraries.ts"
+import { hangCaps } from "../packages/static-libs/tests/hang-cap.ts"
 import { REPO_ROOT, type GateCommand } from "./build-family-specs.ts"
 import { LIBRARY_TEST_PART, loadLibraryTests } from "../packages/static-libs/tests/library-tests.ts"
 import { runGate } from "./run-gate/run-gate.ts"
 
 const WASI_TEST_FILE = "tests/static-libs-wasi.test.ts"
+/** Lets a test that can still report its own timeout do so first. */
+const GATE_MARGIN_MS = 120_000
 
 function libraryGate(library: StaticLibrary): GateCommand {
   return {
@@ -20,6 +23,7 @@ function libraryGate(library: StaticLibrary): GateCommand {
     args: ["test", WASI_TEST_FILE],
     cwd: resolve(REPO_ROOT, STATIC_LIBS_PACKAGE_DIR),
     env: { STATIC_LIBS_ONLY: library },
+    hangCapMs: hangCaps(library).testMs + GATE_MARGIN_MS,
   }
 }
 

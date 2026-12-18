@@ -2,7 +2,7 @@ import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { StaticLibrary } from "../../../tools/static-libraries.ts"
 import type { LibraryTest } from "../scripts/recipe.ts"
-import { staticLibsPackageRoot } from "../scripts/sources.ts"
+import { staticLibsPackageRoot } from "../scripts/paths.ts"
 
 /** Selects one part, counted from 1, of each library whose tests are split. */
 export const LIBRARY_TEST_PART = "STATIC_LIBS_PART"

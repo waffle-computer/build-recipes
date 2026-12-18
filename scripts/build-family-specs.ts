@@ -13,6 +13,11 @@ export interface GateCommand {
   readonly args: readonly string[]
   readonly cwd: string
   readonly env?: Readonly<Record<string, string>>
+  /**
+   * Kill the command when it runs longer. A test's own timeout needs its event loop, which a hung
+   * runtime can block.
+   */
+  readonly hangCapMs?: number
 }
 
 export interface RawRouteCheck {

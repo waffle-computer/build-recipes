@@ -20,17 +20,14 @@ import {
   type LibraryTest,
   type LibraryTestContext,
 } from "../scripts/recipe.ts"
-import { repoRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
+import { hangCaps } from "./hang-cap.ts"
 import { LIBRARY_TEST_PART, loadLibraryTests } from "./library-tests.ts"
 
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
 const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
-/** Stops one guest program. The longest needs about 17 minutes on a slow CI runner. */
-const GUEST_DEADLINE_MS = 1_500_000
-/** A cap for hangs outside a guest program, not a speed target. */
-const TEST_TIMEOUT_MS = 2_400_000
 const EXECUTABLE_MODE = 0o755
 const decoder = new TextDecoder()
 
@@ -82,9 +79,14 @@ async function installTestTree(runtime: Runtime, hostDir: string, guestDir: stri
   }
 }
 
+interface GuestHost {
+  readonly runtime: Runtime
+  readonly directory: string
+  readonly deadlineMs: number
+}
+
 async function runGuest(
-  runtime: Runtime,
-  directory: string,
+  { runtime, directory, deadlineMs }: GuestHost,
   program: string,
   args: readonly string[],
   stdin?: Uint8Array,
@@ -96,13 +98,13 @@ async function runGuest(
     stdin: stdin ?? "closed",
     stdout: { limitBytes: OUTPUT_LIMIT_BYTES },
     stderr: { limitBytes: OUTPUT_LIMIT_BYTES },
-    deadlineMs: GUEST_DEADLINE_MS,
+    deadlineMs,
   })
   const stderr = decoder.decode(result.stderr.bytes)
   assert.equal(
     result.stopRequested,
     undefined,
-    `${command} was still running after ${GUEST_DEADLINE_MS} ms: ${stderr}`,
+    `${command} was still running after ${deadlineMs} ms: ${stderr}`,
   )
   assert.equal(result.exit?.kind, "exited", `${command} did not exit: ${stderr}`)
   assert.equal(result.stdout.truncated, false, `${command} stdout truncated`)
@@ -143,14 +145,15 @@ async function runLibraryTests(
     if ((await loadRecipe(library)).consumer) {
       await installConsumer(runtime, library, closure, directory)
     }
+    const host = { runtime, directory, deadlineMs: hangCaps(library).guestMs }
     const run: LibraryTestContext["run"] = (program, args, options) =>
-      runGuest(runtime, directory, program, args, options?.stdin)
+      runGuest(host, program, args, options?.stdin)
     const listTestFiles = (relativeDirectory: string) =>
       readdirSync(join(installed.testsDir, relativeDirectory), { withFileTypes: true })
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name)
         .toSorted()
-    await libraryTest({ runtime, directory, run, listTestFiles })
+    await libraryTest({ runtime, target, directory, run, listTestFiles })
   } finally {
     await runtime.dispose()
   }
@@ -167,7 +170,7 @@ for (const library of selectedLibraries()) {
         test(
           `${part.title} on the Waffle runtime (${target})`,
           () => runLibraryTests(library, target, part.test),
-          TEST_TIMEOUT_MS,
+          hangCaps(library).testMs,
         )
       }
     }

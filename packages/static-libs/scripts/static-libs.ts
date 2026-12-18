@@ -12,7 +12,10 @@ import { availableParallelism, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import {
+  readCompiledSources,
+  verifyCompiledNotices,
+} from "../../../tools/notices/compiled-sources.ts"
 import {
   staticLibraryCacheKeys,
   staticLibraryHost,
@@ -40,6 +43,7 @@ import {
   type Toolchain,
   type ToolchainOverlay,
 } from "./cmake-toolchain.ts"
+import { repoRoot, staticLibsPackageRoot } from "./paths.ts"
 import {
   CONSUMER_DIRECTORY,
   CONSUMER_PROGRAM,
@@ -48,10 +52,11 @@ import {
   type StaticLibraryRecipe,
   type WasiEmulation,
 } from "./recipe.ts"
+import { verifyCredits } from "./credits.ts"
 import { librarySources, type LibrarySources } from "../../../tools/notices/library-sources.ts"
 import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import { assertLibrarySourcesRecorded } from "./library-sources.ts"
-import { prepareSource, repoRoot, staticLibsPackageRoot } from "./sources.ts"
+import { prepareSource } from "./sources.ts"
 import {
   publishDirectory,
   STORE_LAYOUT,
@@ -61,7 +66,7 @@ import {
 } from "./store.ts"
 import { admittedTestMemory } from "./test-memory.ts"
 
-export const SOURCE_PREFIX = "/usr/src"
+const SOURCE_PREFIX = "/usr/src"
 export const STORE_PREFIX = "/usr/lib/waffle-static"
 /**
  * Installed programs, manuals and documents are not link inputs: upstream CLIs are kept as test
@@ -262,8 +267,10 @@ function testToolchain(
   const stackBytes = TEST_EXECUTABLE_STACK_BYTES
   if (target === NATIVE_TARGET) return { toolchain: nativeToolchain(host), link: { stackBytes } }
   const memory = admittedTestMemory(recipe.testMemory, target)
+  const toolchain = wasmToolchain(target, env, host, memory.maxBytes)
+  const locks = recipe.fileLocks ? ["-DWAFFLE_LOCKS=ON"] : []
   return {
-    toolchain: wasmToolchain(target, env, host, memory.maxBytes),
+    toolchain: { ...toolchain, cmakeArgs: toolchain.cmakeArgs.concat(locks) },
     link: { stackBytes, initialMemoryBytes: memory.initialBytes },
   }
 }
@@ -280,13 +287,18 @@ function libraryPathMaps(
   ]
 }
 
+/** Check the tracked notices and credits against the source a build is about to compile. */
+function verifySource({ library, lock }: BuildRequest, root: string): void {
+  const upstream = staticLibraryUpstream(repoRoot, library)
+  const { archiveSha256: pin, credits } = lock[library]
+  verifyCompiledNotices(upstream, { pin, root })
+  if (credits) verifyCredits(library, credits, { root, files: readCompiledSources(upstream).files })
+}
+
 async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
-  if (!request.recordSources) {
-    const pin = request.lock[request.library].archiveSha256
-    verifyCompiledNotices(staticLibraryUpstream(repoRoot, request.library), { pin, root: source })
-  }
+  if (!request.recordSources) verifySource(request, source)
   const { toolchain, link } = testToolchain(request.target, request.env, request.host, recipe)
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
@@ -350,11 +362,11 @@ function checkSources(
   const build = { sourceDir: dirs.source, buildDir: dirs.build }
   const outputs = request.recipe.libraryTargets
   // A header-only library compiles nothing of its own.
-  const compiled =
+  const read =
     outputs.length > 0
       ? ninjaBuildSources({ ...build, ninja: request.host.tools.ninja, outputs })
-      : []
-  const sources = librarySources({ ...build, includeDir, compiled })
+      : { compiled: [], inputs: [] }
+  const sources = librarySources({ ...build, ...read, includeDir })
   if (request.recordSources) request.recordSources(request.library, dirs.source, sources)
   else assertLibrarySourcesRecorded(staticLibraryUpstream(repoRoot, request.library), sources)
 }

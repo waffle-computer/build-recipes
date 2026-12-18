@@ -296,6 +296,7 @@
     "Modules/_abc.c",
     "Modules/_asynciomodule.c",
     "Modules/_bisectmodule.c",
+    "Modules/_bz2module.c",
     "Modules/_codecsmodule.c",
     "Modules/_collectionsmodule.c",
     "Modules/_csv.c",
@@ -370,6 +371,30 @@
     "Modules/_pickle.c",
     "Modules/_queuemodule.c",
     "Modules/_randommodule.c",
+    "Modules/_sqlite/blob.c",
+    "Modules/_sqlite/blob.h",
+    "Modules/_sqlite/clinic/_sqlite3.connect.c.h",
+    "Modules/_sqlite/clinic/blob.c.h",
+    "Modules/_sqlite/clinic/connection.c.h",
+    "Modules/_sqlite/clinic/cursor.c.h",
+    "Modules/_sqlite/clinic/module.c.h",
+    "Modules/_sqlite/clinic/row.c.h",
+    "Modules/_sqlite/connection.c",
+    "Modules/_sqlite/connection.h",
+    "Modules/_sqlite/cursor.c",
+    "Modules/_sqlite/cursor.h",
+    "Modules/_sqlite/microprotocols.c",
+    "Modules/_sqlite/microprotocols.h",
+    "Modules/_sqlite/module.c",
+    "Modules/_sqlite/module.h",
+    "Modules/_sqlite/prepare_protocol.c",
+    "Modules/_sqlite/prepare_protocol.h",
+    "Modules/_sqlite/row.c",
+    "Modules/_sqlite/row.h",
+    "Modules/_sqlite/statement.c",
+    "Modules/_sqlite/statement.h",
+    "Modules/_sqlite/util.c",
+    "Modules/_sqlite/util.h",
     "Modules/_sre/clinic/sre.c.h",
     "Modules/_sre/sre.c",
     "Modules/_sre/sre.h",
@@ -516,6 +541,7 @@
     "Modules/clinic/_abc.c.h",
     "Modules/clinic/_asynciomodule.c.h",
     "Modules/clinic/_bisectmodule.c.h",
+    "Modules/clinic/_bz2module.c.h",
     "Modules/clinic/_codecsmodule.c.h",
     "Modules/clinic/_collectionsmodule.c.h",
     "Modules/clinic/_csv.c.h",
@@ -884,35 +910,55 @@
     "Python/tracemalloc.c",
     "Python/uniqueid.c"
   ],
-  "generated": [
-    "<source>/cross-build/wasm32-wasip1/Modules/config.c",
-    "<working directory>/Python/frozen_modules/__hello__.h",
-    "<working directory>/Python/frozen_modules/__phello__.h",
-    "<working directory>/Python/frozen_modules/__phello__.ham.eggs.h",
-    "<working directory>/Python/frozen_modules/__phello__.ham.h",
-    "<working directory>/Python/frozen_modules/__phello__.spam.h",
-    "<working directory>/Python/frozen_modules/_collections_abc.h",
-    "<working directory>/Python/frozen_modules/_sitebuiltins.h",
-    "<working directory>/Python/frozen_modules/abc.h",
-    "<working directory>/Python/frozen_modules/codecs.h",
-    "<working directory>/Python/frozen_modules/frozen_only.h",
-    "<working directory>/Python/frozen_modules/genericpath.h",
-    "<working directory>/Python/frozen_modules/getpath.h",
-    "<working directory>/Python/frozen_modules/importlib._bootstrap.h",
-    "<working directory>/Python/frozen_modules/importlib._bootstrap_external.h",
-    "<working directory>/Python/frozen_modules/importlib.machinery.h",
-    "<working directory>/Python/frozen_modules/importlib.util.h",
-    "<working directory>/Python/frozen_modules/io.h",
-    "<working directory>/Python/frozen_modules/linecache.h",
-    "<working directory>/Python/frozen_modules/ntpath.h",
-    "<working directory>/Python/frozen_modules/os.h",
-    "<working directory>/Python/frozen_modules/posixpath.h",
-    "<working directory>/Python/frozen_modules/runpy.h",
-    "<working directory>/Python/frozen_modules/site.h",
-    "<working directory>/Python/frozen_modules/stat.h",
-    "<working directory>/Python/frozen_modules/zipimport.h",
-    "<working directory>/pyconfig.h"
-  ],
+  "unshippedNotices": {
+    "Lib/_sitebuiltins.py": "Its docstring only describes the prompt that prints the license",
+    "Lib/site.py": "Its strings only name the copyright and license prompts"
+  },
+  "generated": {
+    "from": {
+      "<source>/cross-build/wasm32-wasip1/Modules/config.c": [
+        "Modules/config.c.in",
+        "Modules/makesetup"
+      ],
+      "<working directory>/Python/frozen_modules/__hello__.h": ["Lib/__hello__.py"],
+      "<working directory>/Python/frozen_modules/__phello__.h": ["Lib/__phello__/__init__.py"],
+      "<working directory>/Python/frozen_modules/__phello__.ham.eggs.h": [
+        "Lib/__phello__/ham/eggs.py"
+      ],
+      "<working directory>/Python/frozen_modules/__phello__.ham.h": [
+        "Lib/__phello__/ham/__init__.py"
+      ],
+      "<working directory>/Python/frozen_modules/__phello__.spam.h": ["Lib/__phello__/spam.py"],
+      "<working directory>/Python/frozen_modules/_collections_abc.h": ["Lib/_collections_abc.py"],
+      "<working directory>/Python/frozen_modules/_sitebuiltins.h": ["Lib/_sitebuiltins.py"],
+      "<working directory>/Python/frozen_modules/abc.h": ["Lib/abc.py"],
+      "<working directory>/Python/frozen_modules/codecs.h": ["Lib/codecs.py"],
+      "<working directory>/Python/frozen_modules/frozen_only.h": ["Tools/freeze/flag.py"],
+      "<working directory>/Python/frozen_modules/genericpath.h": ["Lib/genericpath.py"],
+      "<working directory>/Python/frozen_modules/getpath.h": ["Modules/getpath.py"],
+      "<working directory>/Python/frozen_modules/importlib._bootstrap.h": [
+        "Lib/importlib/_bootstrap.py"
+      ],
+      "<working directory>/Python/frozen_modules/importlib._bootstrap_external.h": [
+        "Lib/importlib/_bootstrap_external.py"
+      ],
+      "<working directory>/Python/frozen_modules/importlib.machinery.h": [
+        "Lib/importlib/machinery.py"
+      ],
+      "<working directory>/Python/frozen_modules/importlib.util.h": ["Lib/importlib/util.py"],
+      "<working directory>/Python/frozen_modules/io.h": ["Lib/io.py"],
+      "<working directory>/Python/frozen_modules/linecache.h": ["Lib/linecache.py"],
+      "<working directory>/Python/frozen_modules/ntpath.h": ["Lib/ntpath.py"],
+      "<working directory>/Python/frozen_modules/os.h": ["Lib/os.py"],
+      "<working directory>/Python/frozen_modules/posixpath.h": ["Lib/posixpath.py"],
+      "<working directory>/Python/frozen_modules/runpy.h": ["Lib/runpy.py"],
+      "<working directory>/Python/frozen_modules/site.h": ["Lib/site.py"],
+      "<working directory>/Python/frozen_modules/stat.h": ["Lib/stat.py"],
+      "<working directory>/Python/frozen_modules/zipimport.h": ["Lib/zipimport.py"],
+      "<working directory>/pyconfig.h": ["pyconfig.h.in"]
+    },
+    "written": {}
+  },
   "licenses": {
     "included": ["Modules/expat/COPYING"],
     "shipped": {

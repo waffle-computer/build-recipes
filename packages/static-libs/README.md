@@ -1,23 +1,23 @@
 # Waffle static-libs
 
-Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python and tar all link the zlib here.
+Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python and tar all link the zlib here, and python the bzip2 and SQLite.
 
-| Group       | Libraries                                                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------- |
-| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10                                 |
-| image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10          |
-| text        | FreeType 2.13.3, fmt 12.1.0, robin-map 1.3.0, pugixml 1.10, Expat 2.7.5, yaml-cpp 0.8.0, pystring 1.1.3 |
-| color       | OpenColorIO 2.5.0                                                                                       |
+| Group       | Libraries                                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10, bzip2 1.0.8                                   |
+| image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10                         |
+| text        | FreeType 2.13.3, fmt 12.1.0, robin-map 1.3.0, pugixml 1.10, Expat 2.7.5, yaml-cpp 0.8.0, pystring 1.1.3, SQLite 3.55.0 |
+| color       | OpenColorIO 2.5.0                                                                                                      |
 
 ## Layout
 
 - `sources.lock.json` pins every upstream: archive URL, size and SHA-256, SPDX identifier, license files, targets, dependencies and patches.
 - `libraries/<name>/recipe.ts` is plain data: CMake options, library targets, required outputs and the upstream test programs to keep.
 - `libraries/<name>/test.ts` runs those upstream tests (or the upstream CLI round trips) on the real Waffle runtime.
-- `libraries/<name>/consumer/` (when the recipe sets `consumer`) is a small CMake project that links the installed package through its exported CMake config, the way a downstream build would. The test harness builds it against the published store entry and runs it on the runtime. It stands in for upstream tests that cannot run here: robin-map is header-only and its tests need Boost.Test, and FreeType's tests build only with Meson and download their fonts.
+- `libraries/<name>/consumer/` (when the recipe sets `consumer`) is a small CMake project that links the installed package through its exported CMake config, the way a downstream build would. The test harness builds it against the published store entry and runs it on the runtime. It stands in for upstream tests that cannot run here: robin-map is header-only and its tests need Boost.Test, FreeType's tests build only with Meson and download their fonts, and SQLite's need Tcl and its full source tree.
 - `fixtures/<name>/` holds small test inputs that come from elsewhere. They sit outside `libraries/`, because a family that links a library ships that library's whole recipe directory as corresponding source and nothing is built from a fixture. `test.ts` records where each one came from (archive URL, SHA-256, path inside it) and checks its digest. A fixture whose license is not this package's MIT has a [REUSE](https://reuse.software) `.license` file beside it.
-- `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive.
-- `libraries/<name>/compiled-sources.json` lists the upstream files the library compiles or installs as headers, and `compiled-notices.txt` has every distinct copyright or license comment in them. Both are generated. A build fails when the source's notices differ from the recorded ones, or when it reads a file the list lacks; `bun packages/static-libs/scripts/cli.ts record <name>` rewrites both.
+- `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive. A license with a `url` in the lock comes from that address instead: it covers code the library ported from another project without shipping its license. When a pin has `credits`, they list the comments in the compiled files that say code came from elsewhere, with what that means for the licenses, and a build fails when the source gains or loses one. The check only knows the phrases in `scripts/credits.ts`, such as "adapted from" and "port of", so a credit in other words goes unnoticed: read the changed comments when you update the pin. Only SQLite's pin has them so far.
+- `libraries/<name>/compiled-sources.json` lists the upstream files the library compiles or installs as headers under `files`, and the ones its build generates others from under `inputs`. `compiled-notices.txt` has every distinct copyright or license notice in them. Both are generated, except `unshippedNotices`: the reason why a notice in an input does not ship. A build fails when the source's notices differ from the recorded ones, or when it reads a file the list lacks; `bun packages/static-libs/scripts/cli.ts record <name>` rewrites both.
 - `scripts/` is the shared driver: sources, toolchain overlay, exact-input store and CLI.
 
 ## Building
@@ -27,9 +27,9 @@ bun packages/static-libs/scripts/cli.ts build --group compression
 bun scripts/test-static-libs.ts compression
 ```
 
-The second command runs each library's upstream tests in its own `bun test` process, as CI does, and repeats one that dies in the Bun 1.4.4 allocator crash once (`scripts/run-gate/`). To run some libraries directly, name them: `STATIC_LIBS_ONLY=zlib,zstd bun test packages/static-libs/tests/static-libs-wasi.test.ts`.
+The second command runs each library's upstream tests in its own `bun test` process, as CI does, and repeats one that dies in the Bun 1.4.4 allocator crash once (`scripts/run-gate/`). It kills a library that runs past its hang cap (`tests/hang-cap.ts`), since a hung guest can block the timers of its own test process. To run some libraries directly, name them: `STATIC_LIBS_ONLY=zlib,zstd bun test packages/static-libs/tests/static-libs-wasi.test.ts`.
 
-A guest program that runs longer than 25 minutes is stopped, and the failure names it with its arguments. OpenEXR prints the time of each case. Its `test.ts` exports four parts, and CI runs each in a process of its own, so a retry repeats one part. `STATIC_LIBS_PART=2` beside `STATIC_LIBS_ONLY=openexr` runs the second part alone.
+A guest program that runs past its own, shorter cap is stopped, and the failure names it with its arguments. OpenEXR prints each case when it starts and when it passes. Its `test.ts` exports four parts, and CI runs each in a process of its own, so a retry repeats one part. `STATIC_LIBS_PART=2` beside `STATIC_LIBS_ONLY=openexr` runs the second part alone.
 
 Builds use the CMake toolchain from `@waffle-os/runtime`, the pinned wasi-sdk (`WASI_SDK_PATH`) and the Waffle C++ sysroot. `WAFFLE_UPSTREAM_ARCHIVE_DIR` makes source preparation offline.
 
@@ -50,6 +50,8 @@ Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-l
 - Clang registers the destructor of a lifetime-extended namespace-scope or static temporary with `__cxa_atexit` directly, and on WebAssembly that signature traps at exit. One OpenEXR test file is patched to hold its string by value. yaml-cpp's emitter holds two such temporaries in the library itself, so every program that emitted YAML trapped at exit; it is patched the same way.
 - wasi-libc references `main` weakly, so a `main` that lives in a static archive is never linked. fmt's tests keep theirs in a `test-main` library, which is patched to be an object library.
 - Waffle's wasi-libc accepts any locale name but carries no locale data, so fmt's tests that expect Spanish or Belarusian weekday and month names are left out. `format_long_double` is left out too: it compares against `snprintf("%Le")`, which wasi-libc implements only in `-lc-printscan-long-double`.
+- SQLite treats WASI as a platform without file locks or threads: it guards a database with a `.lock` directory, which a killed process leaves behind, and drops its mutexes. The recipe selects the ordinary Unix locks, and the mutexes for threaded programs. A program that links it needs Waffle's `waffle-locks.o` too (`locks: true`, or `WAFFLE_LOCKS=ON` in CMake), or every database file fails with a disk I/O error. Write-ahead logging is compiled out (`SQLITE_OMIT_WAL`), so `PRAGMA journal_mode=WAL` keeps the rollback journal, and a database that another SQLite left in that mode is refused with `SQLITE_NOTADB`. It needs shared memory, which SQLite has no support for on WASI. Without the option, a connection could still turn it on after `PRAGMA locking_mode=EXCLUSIVE`, and once that process died, ordinary connections failed with `SQLITE_CANTOPEN`.
+- bzip2 1.0.8 ships only a Makefile and the SQLite amalgamation only an autosetup build; patches add small CMake builds for both.
 - pystring 1.1.3 ships only a libtool Makefile; a patch adds the CMake build OpenColorIO and Blender use, plus the upstream unit test. pugixml's tests are patched to include `<unistd.h>` on WASI and to stop running themselves on the build machine after linking.
 - Upstream test data (`testData` in a recipe) is copied into the guest under `/static-libs/<library>`, which a recipe reads as `context.testDirectory` when a test binary bakes a data path in at configure time. OpenColorIO's tests do, and a patch makes those two paths cache variables.
 - musl's `strtof` sets `errno` to `EINVAL` when it converts nothing, and OpenColorIO 2.5's float parser treats any nonzero `errno` as a range error, so text that is not a number, such as `"ab"` or `"e3"`, came back as a range error instead of an invalid argument. It is patched to ignore `EINVAL` there, as upstream already does for its double parser.
