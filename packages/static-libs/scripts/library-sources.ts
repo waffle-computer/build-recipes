@@ -41,14 +41,29 @@ function filesUnder(directory: string): string[] {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
+    .toSorted()
 }
 
-/** The upstream file an installed header is an exact copy of. */
+/** How many names two paths share, counted from the end. */
+function sharedPathEnd(left: string, right: string): number {
+  const names = right.split("/").toReversed()
+  const different = left
+    .split("/")
+    .toReversed()
+    .findIndex((name, index) => name !== names[index])
+  return different < 0 ? names.length : different
+}
+
+/**
+ * The upstream file an installed header is an exact copy of. Identical files can share a name, as
+ * Eigen's `InternalHeaderCheck.h` files do, so the one whose directories match best is taken.
+ */
 function upstreamCopy(candidates: readonly string[], header: string): string | undefined {
   const bytes = readFileSync(header)
-  return candidates.find(
-    (path) => basename(path) === basename(header) && readFileSync(path).equals(bytes),
-  )
+  const copies = candidates
+    .filter((path) => basename(path) === basename(header) && readFileSync(path).equals(bytes))
+    .toSorted((left, right) => sharedPathEnd(right, header) - sharedPathEnd(left, header))
+  return copies[0]
 }
 
 function builtFiles({ ninja, buildDir, targets }: FinishedBuild): string[] {

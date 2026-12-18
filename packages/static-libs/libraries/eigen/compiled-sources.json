@@ -405,6 +405,7 @@
     "Eigen/src/UmfPackSupport/InternalHeaderCheck.h",
     "Eigen/src/UmfPackSupport/UmfPackSupport.h",
     "Eigen/src/misc/Image.h",
+    "Eigen/src/misc/InternalHeaderCheck.h",
     "Eigen/src/misc/Kernel.h",
     "Eigen/src/misc/blas.h",
     "Eigen/src/misc/lapacke.h",

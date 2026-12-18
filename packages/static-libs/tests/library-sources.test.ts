@@ -66,6 +66,15 @@ describe("static library sources", () => {
     expect(installedSources()).toEqual({ files: ["src/copied.h"], generated: [] })
   })
 
+  test("identical headers with one name are told apart by their directories", () => {
+    const paths = ["lib/a/check.h", "lib/b/check.h", "lib/c/check.h"]
+    for (const path of paths) {
+      write(`source/${path}`, NOTICE)
+      write(`include/${path}`, NOTICE)
+    }
+    expect(installedSources().files).toEqual(paths)
+  })
+
   test("an installed C++ header needs no extension", () => {
     write("source/Core", NOTICE)
     write("include/Core", NOTICE)
