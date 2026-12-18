@@ -376,7 +376,12 @@ export function staticLibraryNotices(repoRoot: string, family: CanonicalFamily):
       `SPDX: ${spdx}`,
     ]
     const texts = pin.licenses
-      .map((license) => verifiedLicenseText(repoRoot, library, license))
+      .map((license) => {
+        const text = verifiedLicenseText(repoRoot, library, license)
+        return license.url === undefined
+          ? text
+          : `Includes code covered by ${license.url}\n\n${text}`
+      })
       .concat(compiledSourceNotices(staticLibraryUpstream(repoRoot, library)))
     return `## ${pin.name} ${pin.version}\n\n${meta.join("\n")}\n\n${texts.join("\n")}\n`
   })
