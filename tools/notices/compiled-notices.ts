@@ -11,8 +11,11 @@ const HASH_COMMENT =
   /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(#[^\n]*(?:\n[ \t]*#[^\n]*)*)/g
 // Wayland protocols keep their license in a `<copyright>` element, Khronos registries in `<comment>`.
 const XML_COMMENT = /(<!--[\s\S]*?-->|<(copyright|comment)>[\s\S]*?<\/\2>)/g
-// JSON has no comments. Khronos grammars keep their notice in a "copyright" list of lines.
-const JSON_NOTICE = /("(?:copyright|license)"\s*:\s*(?:\[[^\]]*\]|"(?:\\.|[^"\\])*"))/g
+// JSON has no comments, so a notice is the value of a key: one string or a list of lines.
+const JSON_NOTICE =
+  /("(?:copyright|license|_comment)"\s*:\s*(?:\[(?:"(?:\\.|[^"\\])*"|[^"\]])*\]|"(?:\\.|[^"\\])*"))/g
+// libpng's option tables have `#` comments, and `com` lines that are copied into the header.
+const OPTION_TABLE_COMMENT = /((?:^com\b[^\n]*(?:\n|$))+|#[^\n]*(?:\n[ \t]*#[^\n]*)*)/gm
 
 export const COMMENT_STYLE = { C: C_COMMENT, HASH: HASH_COMMENT, XML: XML_COMMENT } as const
 type CommentStyle = (typeof COMMENT_STYLE)[keyof typeof COMMENT_STYLE]
@@ -47,9 +50,10 @@ const COMMENT_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
 
 /** Tables, grammars and scripts that builds generate code from, which no compiler opens. */
 const GENERATOR_SYNTAX: ReadonlyMap<string, RegExp> = new Map(
-  [".awk", ".csv", ".dfa", ".rnc", ".sh"]
+  [".awk", ".csv", ".rnc", ".sh"]
     .map((extension): [string, RegExp] => [extension, HASH_COMMENT])
     .concat([
+      [".dfa", OPTION_TABLE_COMMENT],
       [".dtd", XML_COMMENT],
       [".json", JSON_NOTICE],
     ]),
@@ -89,8 +93,12 @@ export function readSourceText(path: string): string {
 /** Forms of `name.h` a build starts from, such as `name.h.in`, `name.h.cmake` or a prebuilt copy. */
 const TEMPLATE_SUFFIX = /(\.cmake)?\.in$|\.(cmake(in)?|prebuilt)$/
 
+function sourceExtension(path: string): string {
+  return extname(path.replace(TEMPLATE_SUFFIX, ""))
+}
+
 function commentSyntax(path: string): RegExp | undefined {
-  const extension = extname(path.replace(TEMPLATE_SUFFIX, ""))
+  const extension = sourceExtension(path)
   return COMMENT_SYNTAX.get(extension) ?? GENERATOR_SYNTAX.get(extension)
 }
 
@@ -114,6 +122,15 @@ export function noticeComments(path: string, text: string): string[] {
   const style = commentSyntax(path)
   assert.ok(style, `No comment syntax is known for ${path}`)
   return commentNotices(style, text)
+}
+
+/**
+ * Whether a generator input has a notice that `noticeComments` misses, such as one under a JSON key
+ * it does not read. Compiled files are left out, since a program may print a notice of its own.
+ */
+export function hidesNotice(path: string, text: string): boolean {
+  if (COMMENT_SYNTAX.has(sourceExtension(path)) || !isNotice(text)) return false
+  return !hasCommentSyntax(path) || noticeComments(path, text).length === 0
 }
 
 /** Paragraphs of plain text that carry a copyright line or license terms. */

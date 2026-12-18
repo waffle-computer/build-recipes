@@ -29,7 +29,7 @@ function writeSource(path: string, text: string): string {
 }
 
 /** A `ninja` that answers each tool from a file, called as `ninja -C <dir> -t <tool> [name]`. */
-function fakeNinja({ inputs, opened, configured = [] }: FakeBuild): string {
+function fakeNinja({ inputs, opened, configured = ["CMakeLists.txt"] }: FakeBuild): string {
   const answer = (name: string, lines: readonly string[]) =>
     writeFileSync(join(root, name), lines.map((line) => `${line}\n`).join(""))
   for (const [output, paths] of Object.entries(inputs)) answer(`inputs-${output}`, paths)
@@ -82,7 +82,22 @@ describe("Ninja build sources", () => {
     const opened = { "a.o": ["../source/a.c"] }
     expect(() => buildSources({ inputs: { "liba.a": ["a.o", names] }, opened })).not.toThrow()
     expect(() => buildSources({ inputs: { "liba.a": ["a.o", table] }, opened })).toThrow(
-      "No comment syntax is known",
+      "No notice can be read",
     )
+  })
+
+  test("fails on a grammar whose notice is under an unknown key", () => {
+    const opened = { "a.o": ["../source/a.c"] }
+    const read = writeSource("read.json", '{ "_comment": ["Copyright 2001 Holder"] }')
+    const missed = writeSource("missed.json", '{ "about": "Copyright 2001 Holder" }')
+    expect(buildSources({ inputs: { "liba.a": ["a.o", read] }, opened })).toContain(read)
+    expect(() => buildSources({ inputs: { "liba.a": ["a.o", missed] }, opened })).toThrow(
+      "No notice can be read",
+    )
+  })
+
+  test("fails when Ninja lists no inputs of the build file", () => {
+    const build = { inputs: { "liba.a": ["a.o"] }, opened: { "a.o": ["../source/a.c"] } }
+    expect(() => buildSources({ ...build, configured: [] })).toThrow("no inputs of build.ninja")
   })
 })

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { statSync } from "node:fs"
 import { resolve } from "node:path"
-import { hasCommentSyntax, isNotice, readSourceText } from "./compiled-notices.ts"
+import { hasCommentSyntax, hidesNotice, readSourceText } from "./compiled-notices.ts"
 
 const NINJA_OUTPUT_MAX_BYTES = 256 * 1024 * 1024
 /** CMake lists the templates it configured as inputs of the build file itself. */
@@ -50,22 +50,23 @@ function recordedHeaders(query: NinjaQuery): ReadonlyMap<string, readonly string
 /** `-t inputs` leaves these out, since CMake also declares each one as a phony target. */
 function buildFileInputs(query: NinjaQuery): string[] {
   const lines = query(["query", BUILD_FILE])
-  return lines
+  const inputs = lines
     .slice(0, lines.indexOf(QUERIED_OUTPUTS))
     .flatMap((line) => QUERIED_INPUT.exec(line)?.[1] ?? [])
+  assert.ok(inputs.length > 0, `Ninja listed no inputs of ${BUILD_FILE}`)
+  return inputs
 }
 
-/** Fail on an upstream input that carries a notice in a file type whose comments are unknown. */
+/** Fail on an upstream input that carries a notice where the reader does not find it. */
 function assertReadable(sourceDir: string, inputs: readonly string[]): void {
-  const unknown = inputs.filter(
+  const unread = inputs.filter(
     (path) =>
       path.startsWith(`${sourceDir}/`) &&
-      !hasCommentSyntax(path) &&
       !BUILD_DESCRIPTION.test(path) &&
       statSync(path, { throwIfNoEntry: false })?.isFile() &&
-      isNotice(readSourceText(path)),
+      hidesNotice(path, readSourceText(path)),
   )
-  assert.deepEqual(unknown, [], "No comment syntax is known for these build inputs with a notice")
+  assert.deepEqual(unread, [], "No notice can be read from these build inputs that carry one")
 }
 
 /**
