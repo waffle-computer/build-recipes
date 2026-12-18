@@ -1,10 +1,18 @@
 import { STATIC_LIBRARY, type StaticLibrary } from "../../../tools/static-libraries.ts"
 
-/** Hang caps, not speed targets: every library but OpenEXR finishes within a minute in CI. */
-const HANG_CAP_MS = 300_000
-/** OpenEXR's upstream suite takes 26 minutes on a fast CI runner, 1.7 times that on a slow one. */
-const OPENEXR_HANG_CAP_MS = 3_600_000
+/** How long a library's tests may run before they count as hung. These are not speed targets. */
+export interface HangCaps {
+  /** One guest program. It is shorter than `testMs`, so that the failure can name the program. */
+  readonly guestMs: number
+  /** One test: all of a library's programs, or one part of them. */
+  readonly testMs: number
+}
 
-export function testHangCapMs(library: StaticLibrary): number {
-  return library === STATIC_LIBRARY.OPENEXR ? OPENEXR_HANG_CAP_MS : HANG_CAP_MS
+/** Every library but OpenEXR finishes within about 3 minutes in CI. */
+const HANG_CAPS: HangCaps = { guestMs: 480_000, testMs: 600_000 }
+/** OpenEXR's longest program, a test part of its own, took 16 minutes on a slow CI runner. */
+const OPENEXR_HANG_CAPS: HangCaps = { guestMs: 1_500_000, testMs: 2_400_000 }
+
+export function hangCaps(library: StaticLibrary): HangCaps {
+  return library === STATIC_LIBRARY.OPENEXR ? OPENEXR_HANG_CAPS : HANG_CAPS
 }

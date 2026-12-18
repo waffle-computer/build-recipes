@@ -8,6 +8,12 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 - Shared guest-side Rust crates (`packages/program-support`, `packages/process-consumer`).
 - Program staging, artifact admission, SPDX license closure, corresponding-source archiving, and R2 registry publishing (`tools/`, `scripts/`).
 
+## Runtime version
+
+Programs in releases from `programs-v0.0.41` on need `@waffle-os/runtime` 0.0.201 or later. Use 0.0.203 or later: when a program from an earlier release handles a signal, 0.0.201 and 0.0.202 overwrite 4 bytes of its stack.
+
+Checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
+
 ## Design
 
 - Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/5` catalog straight to `packages.waffleos.dev`. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
