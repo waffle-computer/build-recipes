@@ -18,6 +18,7 @@ import {
   coreutilsStagedCacheKey,
   coreutilsStagedTrackedInputPaths,
 } from "../../packages/coreutils/scripts/staged-cache-key.ts"
+import { hashTrackedInputs } from "./primitives.ts"
 import {
   populateProgramSnapshot,
   restoreProgramSnapshot,
@@ -303,6 +304,26 @@ describe("staged program cache keys and snapshots", () => {
         fileHashes: producerBaseHashes,
       }),
     )
+  })
+
+  test("a new Python driver archive changes the Python key, even when python3 reports the same version", () => {
+    const driver = ".github/actions/python-driver/action.yml"
+    const tracked = hashTrackedInputs(REPO_ROOT, familyKeySpecs.python.trackedInputPaths, "python")
+    expect(tracked.map((file) => file.path)).toContain(driver)
+
+    const key = (fileHashes: typeof tracked) =>
+      programStagedCacheKey("python", {
+        root: REPO_ROOT,
+        env: MOCK_ENV,
+        workflowText: MOCK_WORKFLOW,
+        buildFamilyActionText: MOCK_BUILD_FAMILY_ACTION,
+        toolchains: MOCK_TOOLCHAINS,
+        fileHashes,
+      })
+    const repinned = tracked.map((file) =>
+      file.path === driver ? { ...file, sha256: "0".repeat(64) } : file,
+    )
+    expect(key(repinned)).not.toBe(key(tracked))
   })
 
   test("populates, verifies, and atomically restores snapshots while preserving prior good outputs on copy failure or symlinked parent", async () => {

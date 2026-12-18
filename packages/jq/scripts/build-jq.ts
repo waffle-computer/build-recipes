@@ -23,7 +23,9 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import {
@@ -93,6 +95,10 @@ function verifyExtractedLicenses(root: string): void {
     assert.equal(staged.toString("utf8"), `${header}\n`, notice.sourcePath)
     assert.equal(sha256(staged), notice.sha256, notice.fileName)
   }
+  verifyCompiledNotices(familyUpstream(FAMILY.JQ), {
+    pin: sourceLock.upstream.archiveSha256,
+    root,
+  })
 }
 
 export async function readOrDownloadArchive(archivePath?: string): Promise<Uint8Array> {

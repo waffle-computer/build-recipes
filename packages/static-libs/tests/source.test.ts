@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import { describe, test } from "bun:test"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
@@ -23,12 +23,19 @@ import {
   LICENSE_CATEGORY,
   LICENSE_POLICY,
 } from "../../../tools/program-spdx.ts"
-import { COPYLEFT_OPT_IN_FAMILIES, FAMILY } from "../../../tools/release-schema.ts"
+import {
+  CANONICAL_FAMILIES,
+  COPYLEFT_OPT_IN_FAMILIES,
+  FAMILY,
+} from "../../../tools/release-schema.ts"
+import {
+  compiledSourceNotices,
+  readCompiledSources,
+} from "../../../tools/notices/compiled-sources.ts"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
 import {
   COPYLEFT_STATIC_LIBRARIES,
   FAMILY_STATIC_LIBRARIES,
-  licenseBytes,
   NATIVE_TARGET,
   readStaticLibraryLock,
   STATIC_LIBRARY,
@@ -36,8 +43,11 @@ import {
   STATIC_LIBS_DRIVER_FILES,
   STATIC_LIBS_DRIVER_TREES,
   STATIC_LIBS_LOCK_PATH,
+  STATIC_LIBS_PACKAGE_DIR,
   staticLibraryClosure,
   staticLibraryDirectory,
+  staticLibraryNotices,
+  staticLibraryUpstream,
   trackedLicensePath,
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
@@ -56,6 +66,7 @@ import { SHARDED_LIBRARY_TEST_FILES } from "./sharded-libraries.ts"
 
 const lock = readStaticLibraryLock(repoRoot)
 const libraries = Object.values(STATIC_LIBRARY)
+const STATIC_LIBS_FIXTURES = "packages/static-libs/fixtures"
 const KEY_TEST_TIMEOUT_MS = 120_000
 
 describe("static-libs lock", () => {
@@ -99,14 +110,28 @@ describe("static-libs lock", () => {
     }
   })
 
-  test("a license with pinned lines is exactly those bytes of the upstream file", () => {
-    const path = "notice.h"
-    const sha256 = sha256Hex("")
-    const file = Buffer.from("// \xa9\n/*\nNotice \xa9\n*/\nint x;\n", "latin1")
-    const notice = licenseBytes(file, { path, sha256, lines: [2, 4] })
-    assert.deepEqual(notice, Buffer.from("/*\nNotice \xa9\n*/\n", "latin1"))
-    assert.deepEqual(licenseBytes(file, { path, sha256 }), file)
-    assert.throws(() => licenseBytes(file, { path, sha256, lines: [2, 6] }), /has no line 6/)
+  test("every library lists the upstream files it ships and their notices", () => {
+    const lock = readStaticLibraryLock(repoRoot)
+    for (const library of Object.values(STATIC_LIBRARY)) {
+      const upstream = staticLibraryUpstream(repoRoot, library)
+      assert.equal(readCompiledSources(upstream).pin, lock[library].archiveSha256, library)
+      assert.equal(typeof compiledSourceNotices(upstream), "string")
+    }
+  })
+
+  test("a family's notices carry the license files and compiled notices of what it links", () => {
+    for (const family of CANONICAL_FAMILIES) {
+      const shipped = staticLibraryNotices(repoRoot, family).join("\n")
+      for (const library of FAMILY_STATIC_LIBRARIES[family] ?? []) {
+        const compiled = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))
+        assert.ok(compiled.length > 0, `${library} compiled notices`)
+        assert.ok(shipped.includes(compiled), `${family} ships the notices of ${library}`)
+        for (const license of lock[library].licenses) {
+          const text = readFileSync(resolve(repoRoot, trackedLicensePath(library, license)), "utf8")
+          assert.ok(shipped.includes(text), `${family} ships ${library} ${license.path}`)
+        }
+      }
+    }
   })
 
   test("declared SPDX identifiers are permissive unless opted in, and record any selected branch", () => {
@@ -171,6 +196,8 @@ describe("static-libs lock", () => {
       assert.ok(inputs.requiredTrees.includes(tree), tree)
     assert.ok(inputs.requiredTrees.includes(staticLibraryDirectory(STATIC_LIBRARY.ZLIB)))
     assert.ok(!inputs.requiredTrees.includes(staticLibraryDirectory(STATIC_LIBRARY.ZSTD)))
+    for (const tree of inputs.requiredTrees)
+      assert.ok(!`${STATIC_LIBS_FIXTURES}/`.startsWith(`${tree}/`), `${tree} contains fixtures`)
   })
 })
 
@@ -187,7 +214,31 @@ function keyFixture(): string {
   return root
 }
 
+const NOTICE_MODULES = "tools/notices"
+
+/** Modules in `tools/notices` that `entry` runs, followed through their imports. */
+function noticeModules(entry: string, found = new Set<string>()): ReadonlySet<string> {
+  const source = readFileSync(resolve(repoRoot, entry), "utf8")
+  for (const { path } of new Bun.Transpiler({ loader: "ts" }).scanImports(source)) {
+    const module = path.startsWith(".") ? join(dirname(entry), path) : path
+    if (dirname(module) !== NOTICE_MODULES || found.has(module)) continue
+    found.add(module)
+    noticeModules(module, found)
+  }
+  return found
+}
+
 describe("static-library cache keys", () => {
+  test("every module that checks notices is a driver input", () => {
+    const entries = readdirSync(resolve(repoRoot, STATIC_LIBS_PACKAGE_DIR, "scripts"))
+    const modules = entries.flatMap((name) =>
+      Array.from(noticeModules(`${STATIC_LIBS_PACKAGE_DIR}/scripts/${name}`)),
+    )
+    assert.ok(modules.includes(`${NOTICE_MODULES}/license-files.ts`))
+    const missing = modules.filter((module) => !STATIC_LIBS_DRIVER_FILES.includes(module))
+    assert.deepEqual(missing, [])
+  })
+
   test(
     "a recipe change rekeys the library and its dependents only",
     () => {

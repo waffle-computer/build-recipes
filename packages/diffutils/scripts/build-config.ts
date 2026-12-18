@@ -10,6 +10,7 @@ export interface SourceLock {
     readonly archive: string
     readonly archiveSha256: string
     readonly archiveBytes: number
+    readonly license: string
   }
 }
 

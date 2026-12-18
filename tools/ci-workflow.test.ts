@@ -105,11 +105,16 @@ describe("CI workflow security and gate invariants", () => {
     expect(wasiExtractStart).toBeGreaterThan(0)
     expect(wasiLibc.slice(wasiExtractStart)).not.toContain("GITHUB_TOKEN")
 
+    for (const tool of ["wasi-sdk", "python-driver"]) {
+      const action = readRepoFile(`.github/actions/${tool}/action.yml`)
+      expect(action).toContain(`path: .waffle-cache/${tool}/archives`)
+      const digest = /SHA256: ([0-9a-f]{64})/.exec(action)?.[1]
+      expect(action).toMatch(new RegExp(`key: .*-${digest}$`, "m"))
+    }
+
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
-    expect(buildFamily).toContain("path: .waffle-cache/wasi-sdk/archives")
-    expect(buildFamily).toContain("path: .waffle-cache/python-driver/archives")
-    expect(buildFamily).toContain("$RUNNER_TEMP/python-driver")
-    expect(buildFamily).toContain("sha256sum --check --status")
+    expect(buildFamily).toContain("uses: ./.github/actions/wasi-sdk")
+    expect(buildFamily).toContain("uses: ./.github/actions/python-driver")
     expect(buildFamily).toContain("scripts/download-upstream-archives.ts")
     const archiveKeyStart = buildFamily.indexOf(
       "- name: Compute upstream release archive cache key",

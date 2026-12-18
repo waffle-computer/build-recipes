@@ -23,7 +23,9 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
   NATIVE_TARGET,
@@ -132,14 +134,10 @@ function verifyExtractedLicenses(): void {
     lock.upstream.libarchive.licenseSha256,
     "tracked LICENSE.libarchive checksum",
   )
-  for (const notice of lock.upstream.libarchive.sourceNotices) {
-    const source = readFileSync(resolve(libarchiveSourceRoot, notice.sourcePath), "utf8")
-    const codeStart = source.indexOf("#include")
-    assert.ok(codeStart > 0, `Missing libarchive notice prelude: ${notice.sourcePath}`)
-    const staged = readFileSync(resolve(packageRoot, notice.licensePath))
-    assert.equal(staged.toString("utf8"), source.slice(0, codeStart).trimEnd() + "\n")
-    assert.equal(sha256(staged), notice.sha256, notice.licensePath)
-  }
+  verifyCompiledNotices(familyUpstream(FAMILY.TAR), {
+    pin: lock.upstream.libarchive.archiveSha256,
+    root: libarchiveSourceRoot,
+  })
 }
 
 export async function prepareSource(): Promise<void> {

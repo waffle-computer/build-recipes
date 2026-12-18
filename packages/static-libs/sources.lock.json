@@ -28,8 +28,8 @@
       "archive": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
       "archiveSha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
       "archiveBytes": 2434947,
-      "spdx": "BSD-3-Clause",
-      "selectedFrom": "BSD-3-Clause OR GPL-2.0-only",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND MIT",
+      "selectedFrom": "(BSD-3-Clause OR GPL-2.0-only) AND BSD-2-Clause AND MIT",
       "licenses": [
         {
           "path": "LICENSE",
@@ -156,7 +156,7 @@
       "archive": "https://download.osgeo.org/libtiff/tiff-4.7.1.tar.gz",
       "archiveSha256": "f698d94f3103da8ca7438d84e0344e453fe0ba3b7486e04c5bf7a9a3fabe9b69",
       "archiveBytes": 4000609,
-      "spdx": "libtiff",
+      "spdx": "MIT AND libtiff",
       "licenses": [
         {
           "path": "LICENSE.md",
@@ -245,8 +245,8 @@
       "archive": "https://download.sourceforge.net/freetype/freetype-2.13.3.tar.gz",
       "archiveSha256": "5c3a8e78f7b24c20b25b54ee575d6daa40007a5f4eea2845861c3409b3021747",
       "archiveBytes": 4063324,
-      "spdx": "FTL AND MIT",
-      "selectedFrom": "(FTL OR GPL-2.0-or-later) AND MIT",
+      "spdx": "BSL-1.0 AND FTL AND MIT",
+      "selectedFrom": "BSL-1.0 AND (FTL OR GPL-2.0-or-later) AND MIT",
       "licenses": [
         {
           "path": "LICENSE.TXT",
@@ -348,7 +348,7 @@
       "archive": "https://github.com/libexpat/libexpat/archive/R_2_7_5.tar.gz",
       "archiveSha256": "7e23daf05f0ab028570d709ce48d724802baa6e4fbfa4db9b7cee3b72ee2062b",
       "archiveBytes": 8449555,
-      "spdx": "MIT",
+      "spdx": "CC0-1.0 AND MIT",
       "licenses": [
         {
           "path": "COPYING",
@@ -463,7 +463,7 @@
       "archive": "https://gitlab.com/libeigen/eigen/-/archive/8a1083e9bf41b91fdea6546681f806154efdc25a/eigen-8a1083e9bf41b91fdea6546681f806154efdc25a.tar.gz",
       "archiveSha256": "cc28a84fdec496c6777596350ea805519bf10f717d21044ae6ba3dd562183a26",
       "archiveBytes": 3024705,
-      "spdx": "Apache-2.0 AND BSD-3-Clause AND Boehm-GC AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-Intel-Matrix-Library AND MPL-2.0",
+      "spdx": "Apache-2.0 AND BSD-3-Clause AND Boehm-GC AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-Intel-Matrix-Library AND MPL-2.0 AND Minpack",
       "licenses": [
         {
           "path": "COPYING.README",
@@ -482,39 +482,8 @@
           "sha256": "51928dce36213c5333ba3172e847d735d4c6e9b7ff2722a326c49067155b82eb"
         },
         {
-          "path": "Eigen/src/SparseCore/SparseColEtree.h",
-          "lines": [10, 29],
-          "sha256": "d2da3524aa550fd668a58dd68c585735d052adbf719d2082a0694c293411148b"
-        },
-        {
-          "path": "Eigen/src/SparseLU/SparseLU_column_bmod.h",
-          "lines": [11, 30],
-          "sha256": "5d7de18d503e3a17983c7383bedeb77a624bdbcfbc26411cba63c1f4f5b70c63"
-        },
-        {
-          "path": "Eigen/src/SparseLU/SparseLU_column_dfs.h",
-          "lines": [10, 29],
-          "sha256": "f0ad8b4f58ad8373930c3dc6d86d28344a2fade22375d7d89a6a787ab81fce11"
-        },
-        {
-          "path": "Eigen/src/OrderingMethods/Eigen_Colamd.h",
-          "lines": [10, 44],
-          "sha256": "620f7bc8b8bfecfc236a4ae7e7e671640ba84f6c5906eb471b3af6343f855553"
-        },
-        {
-          "path": "Eigen/src/Geometry/AlignedBox.h",
-          "lines": [10, 44],
-          "sha256": "47eb378b0b6a16e7d241aa6e49c55eb9ed19bb9791f4d041f6a89dff377b96d8"
-        },
-        {
-          "path": "Eigen/src/LU/arch/InverseSize4.h",
-          "lines": [19, 32],
-          "sha256": "2577ab4642225a4fcac674fe655be48caa005cff1ecf8a21af9abe38e5e46cf7"
-        },
-        {
-          "path": "Eigen/src/Core/arch/Default/Half.h",
-          "lines": [8, 25],
-          "sha256": "073dc99e4587d98fddaddfd63401e348afa3f1b883a377c65f9bf9e69f959d3f"
+          "path": "COPYING.MINPACK",
+          "sha256": "c87b7f8ee88f6195e91743820c00354833583aef091b72e2d4a49c8e28e798a0"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -566,16 +535,6 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
-        },
-        {
-          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
-          "lines": [1, 27],
-          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
-        },
-        {
-          "path": "ext/sampleicc/src/include/icProfileHeader.h",
-          "lines": [77, 158],
-          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
