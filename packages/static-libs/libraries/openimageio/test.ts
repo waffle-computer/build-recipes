@@ -13,11 +13,15 @@ const WIDTH = 67
 const HEIGHT = 41
 const LARGE_SIZE = 8192
 const MEBIBYTE = 2 ** 20
+/** These readers decode the whole image into memory of their own before they copy it. */
+const WHOLE_IMAGE_READERS: ReadonlySet<string> = new Set(["openexr", "targa", "dds"])
+/** These read a part of at most 64 MiB at a time: TIFF its compressed strips, HDR its floats. */
+const PARTIAL_READERS: ReadonlySet<string> = new Set(["tiff", "hdr"])
+const READ_PART_BYTES = 64 * MEBIBYTE
 /**
- * Memory that reading a large image may take besides two copies of its pixels: the program's, and
- * one that the OpenEXR, Targa and DDS readers decode into. A native build of this version, reading
- * the same files, needs at most 10 MB more than the two copies (OpenEXR, on 1 to 16 threads). The
- * rest is for a heap that never shrinks, whose size varies with how the threads run.
+ * What else reading a large image may take. A native build of this version, reading the same files
+ * on 1 to 16 threads, needs at most 10 MB more than the pixels and the buffers above (OpenEXR needs
+ * the most). The rest is for a heap that never shrinks, whose size varies with how the threads run.
  */
 const READ_OVERHEAD_BYTES = (10 + 32) * MEBIBYTE
 const EXECUTABLE_MODE = 0o755
@@ -162,7 +166,12 @@ async function checkDamagedFiles(consume: Consumer): Promise<void> {
   }
 }
 
-/** Reading a large image takes no more than twice the memory of its pixels and a fixed amount. */
+function readBufferBytes(format: string, pixelBytes: number): number {
+  if (WHOLE_IMAGE_READERS.has(format)) return pixelBytes
+  return PARTIAL_READERS.has(format) ? READ_PART_BYTES : 0
+}
+
+/** Reading a large image takes the memory of its pixels, its reader's buffers and a fixed amount. */
 async function checkLargeImages(context: LibraryTestContext, consume: Consumer): Promise<void> {
   const { filesystem } = context.runtime
   for (const { format, file: small } of IMAGES) {
@@ -179,7 +188,8 @@ async function checkLargeImages(context: LibraryTestContext, consume: Consumer):
     await filesystem.remove(path)
     const [pixels = 0, before = 0, peak = 0] = line.split(" ").slice(2).map(Number)
     assert.ok(pixels >= LARGE_SIZE * LARGE_SIZE * 3, line)
-    assert.ok(peak - before - 2 * pixels <= READ_OVERHEAD_BYTES, line)
+    const expected = pixels + readBufferBytes(format, pixels)
+    assert.ok(peak - before - expected <= READ_OVERHEAD_BYTES, line)
   }
 }
 

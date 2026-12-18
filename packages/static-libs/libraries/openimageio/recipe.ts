@@ -147,7 +147,8 @@ export default {
       { target: name, output: `bin/${name}.wasm` },
     ]),
   ),
-  // The image unit tests hold more than the runtime's 256 MiB default maximum.
+  // imagebufalgo_test grows to 1525 MiB (with OIIO_CI on, the same in every run) and imagebuf_test
+  // to 312 MiB. The default maximum is 256 MiB.
   testMemory: LARGE_TEST_MEMORY,
   consumer: true,
   // The shell that filesystem_test's popen starts.
