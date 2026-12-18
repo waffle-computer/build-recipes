@@ -63,7 +63,8 @@
       "patches": [
         "patches/tint/0001-dawn-tint-wasi.patch",
         "patches/tint/0002-tint-spirv-reader-texel-formats.patch",
-        "patches/tint/0003-tint-spirv-reader-skip-validation.patch"
+        "patches/tint/0003-tint-spirv-reader-skip-validation.patch",
+        "patches/tint/0004-tint-spirv-reader-reserved-names.patch"
       ]
     },
     "abseilCpp": {
