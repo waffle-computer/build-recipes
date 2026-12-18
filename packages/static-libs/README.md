@@ -29,6 +29,8 @@ bun scripts/test-static-libs.ts compression
 
 The second command runs each library's upstream tests in its own `bun test` process, as CI does, and repeats one that dies in the Bun 1.4.4 allocator crash once (`scripts/run-gate/`). To run some libraries directly, name them: `STATIC_LIBS_ONLY=zlib,zstd bun test packages/static-libs/tests/static-libs-wasi.test.ts`.
 
+A guest program that runs longer than 25 minutes is stopped, and the failure names it with its arguments. OpenEXR prints the time of each case. Its `test.ts` exports four parts, and CI runs each in a process of its own, so a retry repeats one part. `STATIC_LIBS_PART=2` beside `STATIC_LIBS_ONLY=openexr` runs the second part alone.
+
 Builds use the CMake toolchain from `@waffle-os/runtime`, the pinned wasi-sdk (`WASI_SDK_PATH`) and the Waffle C++ sysroot. `WAFFLE_UPSTREAM_ARCHIVE_DIR` makes source preparation offline.
 
 Each `(target, library)` build lands in `.build/store/<target>/<library>-<key>` (or `WAFFLE_STATIC_LIBS_STORE`). The key hashes the pin, the recipe directory, the driver, the measured toolchain, the store location and the keys of the library's dependencies, so a change rebuilds exactly the affected libraries. Every entry carries a receipt listing each file's size and SHA-256, and every reuse re-hashes the entry against it.

@@ -1,8 +1,7 @@
 import assert from "node:assert/strict"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
+import { join } from "node:path"
 import { describe, test } from "bun:test"
 import type { Runtime } from "@waffle-os/runtime"
 import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
@@ -21,14 +20,17 @@ import {
   type LibraryTest,
   type LibraryTestContext,
 } from "../scripts/recipe.ts"
-import { repoRoot, staticLibsPackageRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/sources.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
+import { LIBRARY_TEST_PART, loadLibraryTests } from "./library-tests.ts"
 
 const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
 /** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
 const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
-/** A hang cap, not a speed target: OpenEXR's upstream suite takes 26 minutes on a fast CI runner, 1.7 times that on a slow one. */
-const TEST_TIMEOUT_MS = 3_600_000
+/** Stops one guest program. The longest needs about 17 minutes on a slow CI runner. */
+const GUEST_DEADLINE_MS = 1_500_000
+/** A cap for hangs outside a guest program, not a speed target. */
+const TEST_TIMEOUT_MS = 2_400_000
 const EXECUTABLE_MODE = 0o755
 const decoder = new TextDecoder()
 
@@ -41,9 +43,24 @@ function selectedLibraries(): readonly StaticLibrary[] {
   return names as StaticLibrary[]
 }
 
-async function loadTest(library: StaticLibrary): Promise<LibraryTest> {
-  const url = pathToFileURL(resolve(staticLibsPackageRoot, "libraries", library, "test.ts"))
-  return ((await import(url.href)) as { readonly default: LibraryTest }).default
+interface TestPart {
+  readonly title: string
+  readonly test: LibraryTest
+}
+
+/** Each part of a library's tests, or the one that STATIC_LIBS_PART names. */
+async function selectedParts(library: StaticLibrary): Promise<readonly TestPart[]> {
+  const tests = await loadLibraryTests(library)
+  if (tests.length === 1) return tests.map((only) => ({ title: "upstream tests", test: only }))
+  const parts = tests.map((part, index) => ({
+    title: `upstream tests, part ${index + 1} of ${tests.length},`,
+    test: part,
+  }))
+  const only = process.env[LIBRARY_TEST_PART]
+  if (only === undefined) return parts
+  const selected = parts[Number(only) - 1]
+  assert.ok(selected, `${library} has no test part ${only}`)
+  return [selected]
 }
 
 /** Copy a host test tree into the guest; top-level `.wasm` files become executable programs. */
@@ -72,16 +89,23 @@ async function runGuest(
   args: readonly string[],
   stdin?: Uint8Array,
 ): Promise<GuestRun> {
+  const command = [program].concat(args).join(" ")
   const result = await runtime.run(`${directory}/${program}`, args, {
     cwd: directory,
     env: GUEST_ENVIRONMENT,
     stdin: stdin ?? "closed",
     stdout: { limitBytes: OUTPUT_LIMIT_BYTES },
     stderr: { limitBytes: OUTPUT_LIMIT_BYTES },
+    deadlineMs: GUEST_DEADLINE_MS,
   })
   const stderr = decoder.decode(result.stderr.bytes)
-  assert.equal(result.exit?.kind, "exited", `${program} did not exit: ${stderr}`)
-  assert.equal(result.stdout.truncated, false, `${program} stdout truncated`)
+  assert.equal(
+    result.stopRequested,
+    undefined,
+    `${command} was still running after ${GUEST_DEADLINE_MS} ms: ${stderr}`,
+  )
+  assert.equal(result.exit?.kind, "exited", `${command} did not exit: ${stderr}`)
+  assert.equal(result.stdout.truncated, false, `${command} stdout truncated`)
   return { code: result.exit.code, stdout: result.stdout.bytes, stderr }
 }
 
@@ -103,7 +127,11 @@ async function installConsumer(
   }
 }
 
-async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarget) {
+async function runLibraryTests(
+  library: StaticLibrary,
+  target: StaticLibraryTarget,
+  libraryTest: LibraryTest,
+) {
   const closure = await ensureStaticLibraries([library], target)
   const installed = closure.get(library)
   assert.ok(installed, `${library} was not installed`)
@@ -122,9 +150,7 @@ async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarg
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name)
         .toSorted()
-    await (
-      await loadTest(library)
-    )({ runtime, directory, run, listTestFiles })
+    await libraryTest({ runtime, directory, run, listTestFiles })
   } finally {
     await runtime.dispose()
   }
@@ -133,14 +159,17 @@ async function runLibraryTests(library: StaticLibrary, target: StaticLibraryTarg
 const lock = readStaticLibraryLock(repoRoot)
 
 for (const library of selectedLibraries()) {
+  const parts = await selectedParts(library)
   describe(library, () => {
     for (const target of lock[library].targets) {
       if (target === NATIVE_TARGET) continue
-      test(
-        `upstream tests on the Waffle runtime (${target})`,
-        () => runLibraryTests(library, target),
-        TEST_TIMEOUT_MS,
-      )
+      for (const part of parts) {
+        test(
+          `${part.title} on the Waffle runtime (${target})`,
+          () => runLibraryTests(library, target, part.test),
+          TEST_TIMEOUT_MS,
+        )
+      }
     }
   })
 }

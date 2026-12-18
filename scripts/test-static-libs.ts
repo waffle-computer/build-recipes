@@ -8,6 +8,7 @@ import {
   type StaticLibraryGroup,
 } from "../tools/static-libraries.ts"
 import { REPO_ROOT, type GateCommand } from "./build-family-specs.ts"
+import { LIBRARY_TEST_PART, loadLibraryTests } from "../packages/static-libs/tests/library-tests.ts"
 import { runGate } from "./run-gate/run-gate.ts"
 
 const WASI_TEST_FILE = "tests/static-libs-wasi.test.ts"
@@ -22,9 +23,22 @@ function libraryGate(library: StaticLibrary): GateCommand {
   }
 }
 
-/** One gate per library, so a Bun crash retry repeats that library's tests and not the group's. */
-export function staticLibraryGates(group: StaticLibraryGroup): readonly GateCommand[] {
-  return STATIC_LIBRARY_GROUPS[group].map(libraryGate)
+async function libraryGates(library: StaticLibrary): Promise<readonly GateCommand[]> {
+  const gate = libraryGate(library)
+  const tests = await loadLibraryTests(library)
+  if (tests.length === 1) return [gate]
+  return tests.map((_, index) => ({
+    ...gate,
+    name: `${gate.name}:${index + 1}`,
+    env: { ...gate.env, [LIBRARY_TEST_PART]: String(index + 1) },
+  }))
+}
+
+/** One gate per library or part of one, so a Bun crash retry repeats no more than that. */
+export async function staticLibraryGates(
+  group: StaticLibraryGroup,
+): Promise<readonly GateCommand[]> {
+  return (await Promise.all(STATIC_LIBRARY_GROUPS[group].map(libraryGates))).flat()
 }
 
 /** Runs every gate, so one library's failure does not hide another's. */
@@ -42,5 +56,5 @@ if (import.meta.main) {
   if (group === undefined || !isStaticLibraryGroup(group)) {
     throw new Error("usage: bun scripts/test-static-libs.ts <group>")
   }
-  await runGates(staticLibraryGates(group))
+  await runGates(await staticLibraryGates(group))
 }
