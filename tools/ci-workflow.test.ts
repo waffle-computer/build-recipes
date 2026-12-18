@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { UPSTREAM_ARCHIVE_FAMILIES } from "./offline/upstream-archives.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const EXTERNAL_USES_PATTERN = /^\s*(?:-\s*)?uses:\s*([^\s#]+)/gm
@@ -104,12 +105,29 @@ describe("CI workflow security and gate invariants", () => {
     expect(wasiExtractStart).toBeGreaterThan(0)
     expect(wasiLibc.slice(wasiExtractStart)).not.toContain("GITHUB_TOKEN")
 
+    for (const tool of ["wasi-sdk", "python-driver"]) {
+      const action = readRepoFile(`.github/actions/${tool}/action.yml`)
+      expect(action).toContain(`path: .waffle-cache/${tool}/archives`)
+      const digest = /SHA256: ([0-9a-f]{64})/.exec(action)?.[1]
+      expect(action).toMatch(new RegExp(`key: .*-${digest}$`, "m"))
+    }
+
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
-    expect(buildFamily).toContain("path: .waffle-cache/wasi-sdk/archives")
-    expect(buildFamily).toContain("path: .waffle-cache/python-driver/archives")
-    expect(buildFamily).toContain("$RUNNER_TEMP/python-driver")
-    expect(buildFamily).toContain("sha256sum --check --status")
+    expect(buildFamily).toContain("uses: ./.github/actions/wasi-sdk")
+    expect(buildFamily).toContain("uses: ./.github/actions/python-driver")
     expect(buildFamily).toContain("scripts/download-upstream-archives.ts")
+    const archiveKeyStart = buildFamily.indexOf(
+      "- name: Compute upstream release archive cache key",
+    )
+    expect(archiveKeyStart).toBeGreaterThan(0)
+    const archiveKeyStep = buildFamily.slice(
+      archiveKeyStart,
+      buildFamily.indexOf("- name: Restore digest-checked upstream release archive cache"),
+    )
+    for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
+      expect(archiveKeyStep).toContain(`inputs.family == '${family}'`)
+    }
+    expect(buildFamily).toContain("key: ${{ steps.upstream-archives.outputs.key }}")
     expect(buildFamily).toContain("--prepare-only")
     expect(buildFamily).toContain("--staged-cache-dir")
     expect(buildFamily).toContain("steps.staged-key.outputs.key")
@@ -140,12 +158,16 @@ describe("CI workflow security and gate invariants", () => {
     const staticLibsStart = ci.indexOf("  static-libs:")
     const staticLibs = ci.slice(staticLibsStart, ci.indexOf("  build-family:"))
     expect(staticLibsStart).toBeGreaterThan(0)
-    expect(staticLibs).toContain("download-upstream-archives.ts static-libs")
+    expect(staticLibs).toContain("download-upstream-archives.ts static-libs --cache-key")
+    expect(staticLibs).toContain("key: ${{ steps.upstream-archives.outputs.key }}")
+    expect(staticLibs).toContain("download-upstream-archives.ts static-libs --out-dir")
     expect(staticLibs).toContain("to fail closed")
     expect(staticLibs).toContain(
       "key: static-libs-${{ matrix.group }}-${{ steps.store-key.outputs.key }}",
     )
     expect(staticLibs).toContain("cli.ts prune --group")
+    // Through run-gate, so a Bun 1.4.4 allocator crash repeats one library's tests once.
+    expect(staticLibs).toContain('run: bun scripts/test-static-libs.ts "$GROUP"')
     const staticBuild = staticLibs.indexOf("- name: Build static libraries from pinned archives")
     expect(staticBuild).toBeGreaterThan(0)
     expect(staticLibs.slice(staticBuild)).not.toContain("GITHUB_TOKEN")

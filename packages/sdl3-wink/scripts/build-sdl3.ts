@@ -6,6 +6,14 @@ import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  libraryNoticesPath,
+  licenseFileSection,
+  noticeToolDigest,
+} from "../../../tools/notices/installed-notices.ts"
+import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
+import {
   stageWebGpuSdkHeaders,
   type StagedWebGpuSdkHeaders,
 } from "../../webgpu-sdk/scripts/build-sdk.ts"
@@ -15,7 +23,11 @@ import {
   type PreparedWaylandSdk,
   type WaylandSdkTargetLibs,
 } from "../../webgpu-sdk/scripts/build-wayland-sdk.ts"
-import { buildWink, verifyOfflineWinkPreflight } from "../../wink/scripts/build-wink.ts"
+import {
+  buildWink,
+  verifyOfflineWinkPreflight,
+  type WinkPreflightPins,
+} from "../../wink/scripts/build-wink.ts"
 import {
   ensureAtomicPinnedSourceCache,
   extractTarballIntoDir,
@@ -47,6 +59,8 @@ import {
 } from "./common.ts"
 
 const SDL_SOURCE_CACHE_PREFIX = "sdl3"
+export const SDL3_NOTICES_LIBRARY = "sdl3-wink"
+const PACKAGE_LICENSE_FILES = ["LICENSE"].concat(sourcesLock.upstreams.sdl3.packageLicenseTexts)
 const LOCAL_SDL_REF = "/work/projects/references/SDL"
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
@@ -171,6 +185,12 @@ function computeSdlBuildKey(
       target,
       patches: patchHashes,
       staged: stagedHashes,
+      license: sourcesLock.upstreams.sdl3.license,
+      licenseTexts: sourcesLock.upstreams.sdl3.licenseTexts,
+      portedLicenses: sourcesLock.upstreams.sdl3.portedLicenses,
+      excludedLicenses: sourcesLock.upstreams.sdl3.excludedLicenses,
+      packageLicenses: PACKAGE_LICENSE_FILES.map((path) => sha256File(join(packageRoot, path))),
+      noticeTool: noticeToolDigest(),
       sdkPath,
       sysrootPath,
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
@@ -208,6 +228,32 @@ export function verifySdlArchiveHygiene(
   )
 }
 
+/** SDL's license texts and the notice comments of libSDL3.a's sources and installed headers. */
+function installSdlNotices(
+  ninja: string,
+  buildDir: string,
+  sourceDir: string,
+  prefixDir: string,
+): void {
+  installLibraryNotices(
+    prefixDir,
+    SDL3_NOTICES_LIBRARY,
+    PACKAGE_LICENSE_FILES.map((path) =>
+      licenseFileSection("@waffle-os/sdl3-wink", join(packageRoot, path)),
+    ).concat(
+      builtLibraryNotices({
+        name: "sdl3",
+        packageRoot,
+        upstreams: [{ name: "sdl3", ...sourcesLock.upstreams.sdl3 }],
+        sourceDir,
+        buildDir,
+        includeDir: join(prefixDir, "include"),
+        ...ninjaBuildSources({ ninja, buildDir, sourceDir, outputs: ["libSDL3.a"] }),
+      }),
+    ),
+  )
+}
+
 function buildSdl3Target(
   target: WasiTarget,
   getPatchedSdlDir: () => string,
@@ -234,7 +280,8 @@ function buildSdl3Target(
   if (
     isStampCurrent(prefixDir, buildKey) &&
     existsSync(libSdl3Path) &&
-    existsSync(join(includeDir, "SDL3/SDL.h"))
+    existsSync(join(includeDir, "SDL3/SDL.h")) &&
+    existsSync(libraryNoticesPath(prefixDir, SDL3_NOTICES_LIBRARY))
   ) {
     return {
       target,
@@ -353,6 +400,7 @@ function buildSdl3Target(
 
   assert.ok(existsSync(libSdl3Path), `Expected installed libSDL3.a at ${libSdl3Path}`)
   verifySdlArchiveHygiene(cfg.sdk, libSdl3Path, target)
+  installSdlNotices(ninjaPath, cmakeBuildDir, patchedSdlDir, prefixDir)
   writeStamp(prefixDir, buildKey)
 
   return {
@@ -364,10 +412,20 @@ function buildSdl3Target(
   }
 }
 
-function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTarget[]): void {
+interface SdlPreflightPins {
+  readonly sdl3: SdlUpstreamPin
+  readonly wink: WinkPreflightPins
+}
+
+function verifyOfflineSdl3Preflight(
+  archiveDir: string,
+  targets: readonly WasiTarget[],
+  pins?: SdlPreflightPins,
+): void {
   const primaryTarget = targets[0] ?? wasiTarget
-  resolveOfflineArchive(archiveDir, "sdl3", sourcesLock.upstreams.sdl3.archiveSha256)
-  verifyOfflineWinkPreflight(archiveDir, primaryTarget)
+  const sdl = pins?.sdl3 ?? sourcesLock.upstreams.sdl3
+  resolveOfflineArchive(archiveDir, "sdl3", sdl.archiveSha256)
+  verifyOfflineWinkPreflight(archiveDir, primaryTarget, pins?.wink)
   verifyOfflineWaylandSdkPreflight(archiveDir, targets)
   for (const target of targets) {
     resolveOfflineSysrootEnv({ target, cpp: true })
@@ -375,6 +433,7 @@ function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTa
 }
 
 export interface BuildSdl3Options {
+  readonly preflightPins?: SdlPreflightPins
   readonly runInstaller?: SysrootInstaller
 }
 
@@ -384,7 +443,7 @@ export async function buildSdl3(
 ): Promise<BuiltSdl3Artifacts> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyOfflineSdl3Preflight(archiveDir, targets)
+    verifyOfflineSdl3Preflight(archiveDir, targets, options.preflightPins)
   }
   const primaryTarget = targets[0] ?? wasiTarget
   const { env } = ensureWasiConfig(primaryTarget, true, options.runInstaller)

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
@@ -127,10 +128,15 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
   awk: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" }],
-    extraLicenseFiles: [],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "licenses/plan9port-rune-LICENSE.txt",
+        publicFilename: "awk-license-plan9port-rune-LICENSE.txt",
+      },
+    ],
   },
   bash: {
-    declaredSpdx: "GPL-3.0-or-later",
+    declaredSpdx: "GPL-3.0-or-later AND LGPL-2.1-or-later",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "bash-license-LICENSE.txt" },
       {
@@ -142,6 +148,10 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       {
         sourceRelative: "licenses/LICENSE.readline",
         publicFilename: "bash-license-LICENSE.readline.txt",
+      },
+      {
+        sourceRelative: "licenses/LICENSE.LGPL-2.1.txt",
+        publicFilename: "bash-license-LICENSE.LGPL-2.1.txt",
       },
     ],
   },
@@ -173,12 +183,19 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
     extraLicenseFiles: [],
   },
   diffutils: {
-    declaredSpdx: "MIT AND GPL-3.0-or-later",
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "diffutils-license-LICENSE.txt" },
       { sourceRelative: "LICENSE.gnu", publicFilename: "diffutils-license-LICENSE.gnu.txt" },
     ],
-    extraLicenseFiles: [],
+    // Gnulib files keep the license their own header names.
+    extraLicenseFiles: ["LICENSE.GPL-2.0.txt", "LICENSE.LGPL-2.1.txt", "LICENSE.LGPL-3.0.txt"].map(
+      (name) => ({
+        sourceRelative: `licenses/${name}`,
+        publicFilename: `diffutils-license-${name}`,
+      }),
+    ),
   },
   findutils: {
     declaredSpdx: "MIT",
@@ -256,7 +273,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
         sourceRelative: "third-party/cpython/LICENSE",
         publicFilename: "python-license-cpython-LICENSE.txt",
       },
-    ],
+    ].concat(staticLibraryLicenseCopies(FAMILY.PYTHON)),
   },
   ripgrep: {
     declaredSpdx: "MIT",
@@ -501,7 +518,9 @@ export function requiredGatesForFamily(
 ): readonly string[] {
   let build: readonly string[] = []
   if (mode === QUALIFICATION_MODE.FULL) {
-    build = FAMILY_BUILD_GATES[family]
+    build = FAMILY_BUILD_GATES[family].concat(
+      isCompiledFamily(family) ? [compiledSourcesGate(family)] : [],
+    )
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
     build = FAMILY_RESTORE_GATES[family]
   }
@@ -686,12 +705,20 @@ function familyOwnUpstreams(
   const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock
+    const rune = lock.upstream.bundled?.["plan9port-rune"]
+    assert.ok(rune, "awk sources.lock.json must declare bundled plan9port-rune")
     return [
       {
         name: lock.upstream.name,
         version: lock.upstream.version,
         declaredSpdx: lock.upstream.license,
         licenseTextPaths: ["awk-license-LICENSE.txt"],
+      },
+      {
+        name: rune.name,
+        version: rune.version,
+        declaredSpdx: rune.license,
+        licenseTextPaths: ["awk-license-plan9port-rune-LICENSE.txt"],
       },
     ]
   }
@@ -707,6 +734,7 @@ function familyOwnUpstreams(
         licenseTextPaths: [
           "bash-license-LICENSE.bash.txt",
           "bash-license-LICENSE.readline.txt",
+          "bash-license-LICENSE.LGPL-2.1.txt",
           "bash-NOTICES.txt",
         ],
       },
@@ -736,7 +764,12 @@ function familyOwnUpstreams(
         name: lock.upstream.name,
         version: lock.upstream.version,
         declaredSpdx: lock.upstream.license,
-        licenseTextPaths: ["diffutils-license-LICENSE.gnu.txt"],
+        licenseTextPaths: [
+          "diffutils-license-LICENSE.gnu.txt",
+          "diffutils-license-LICENSE.GPL-2.0.txt",
+          "diffutils-license-LICENSE.LGPL-2.1.txt",
+          "diffutils-license-LICENSE.LGPL-3.0.txt",
+        ],
       },
     ]
   }

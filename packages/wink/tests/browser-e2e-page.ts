@@ -60,6 +60,7 @@ export interface WinkE2eOutput {
   readonly smoke: GuestOutput
   readonly blenderCaps: GuestOutput
   readonly wgslCacheTest: GuestOutput
+  readonly wgslNamesTest: GuestOutput
   readonly gears: {
     readonly exitCode: number
     readonly stdout: string
@@ -1011,6 +1012,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       smokeBytes,
       capsBytes,
       wgslCacheTestBytes,
+      wgslNamesTestBytes,
       gearsBytes,
       sceneBytes,
       threadedBytes,
@@ -1019,6 +1021,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       fetchWasm("/wasm/wink_smoke.wasm"),
       fetchWasm("/wasm/wink-blender-caps.wasm"),
       fetchWasm("/wasm/wink-wgsl-cache-test.wasm"),
+      fetchWasm("/wasm/wink-wgsl-names-test.wasm"),
       fetchWasm("/wasm/wink-gears.wasm"),
       fetchWasm("/wasm/wink-gl33-scene.wasm"),
       fetchWasm("/wasm/wink-threaded-test.wasm"),
@@ -1028,6 +1031,9 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       runtime.filesystem.writeFile("/bin/wink-smoke", smokeBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-blender-caps", capsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-wgsl-cache-test", wgslCacheTestBytes, {
+        mode: 0o755,
+      }),
+      runtime.filesystem.writeFile("/bin/wink-wgsl-names-test", wgslNamesTestBytes, {
         mode: 0o755,
       }),
       runtime.filesystem.writeFile("/bin/wink-gears", gearsBytes, { mode: 0o755 }),
@@ -1081,6 +1087,13 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       [],
       decoder,
     )
+    const wgslNamesTest = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-wgsl-names-test",
+      [],
+      decoder,
+    )
 
     /* 2. Animated 3D gears on GLES 3.0: deterministic ping/resize, continuous frame callback, and resize burst coalescing. */
     const gears = await runGearsWindow(runtime, display, net, decoder)
@@ -1101,6 +1114,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       smoke,
       blenderCaps,
       wgslCacheTest,
+      wgslNamesTest,
       gears,
       gearsContinuous,
       gearsResizeBurst,

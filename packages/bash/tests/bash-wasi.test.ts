@@ -11,6 +11,7 @@ import {
   COMMON_POSIX_SHELL_CASES,
   createShellTestRuntime,
   EXIT_KIND,
+  FIXTURE_BUILD_TIMEOUT_MS,
   makeShellFixturePackage,
   runNativeShellCase,
   runWaffleShellCase,
@@ -44,7 +45,7 @@ beforeAll(async () => {
   runtime = createShellTestRuntime()
   await runtime.programs.onDemand(bashPackage, makeShellFixturePackage(fixtures))
   await runtime.filesystem.mkdirp("/tmp")
-})
+}, FIXTURE_BUILD_TIMEOUT_MS)
 
 afterAll(async () => {
   await runtime?.dispose()
@@ -185,7 +186,7 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
 
         // Foreground reader suspended with Ctrl-Z, inspected with jobs, resumed with fg, then interrupted with Ctrl-C.
-        await pty.send("bash -c 'printf \"RDY%s\\n\" OK; read line'\n")
+        await pty.send("bash -c 'printf \"RDY%s\\n\" OK; read line; echo got=$line; read line'\n")
         cursor = await pty.waitFor("RDYOK", cursor)
         await pty.send("\x1a")
         cursor = await pty.waitFor("Stopped", cursor)
@@ -196,7 +197,11 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
 
         await pty.send("fg\n")
+        // `fg` prints the command before it hands over the terminal, so an answer from the job is
+        // what shows that Ctrl-C will reach it.
         cursor = await pty.waitFor("bash -c", cursor)
+        await pty.send("resumed\n")
+        cursor = await pty.waitFor("got=resumed", cursor)
         await pty.send("\x03")
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
 

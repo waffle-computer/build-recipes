@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "bun:test"
@@ -9,6 +9,7 @@ import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/b
 import { readOrDownloadPythonArchive } from "../packages/python/scripts/python-source.ts"
 import { readStaticLibraryArchive } from "../packages/static-libs/scripts/sources.ts"
 import { fetchVerifiedArchive as readTarArchive } from "../packages/tar/scripts/build-tar.ts"
+import { UPSTREAM_ARCHIVE_FAMILIES } from "../tools/offline/upstream-archives.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../tools/runtime-bootstrap.ts"
 import {
@@ -21,6 +22,7 @@ import {
   parseCliArgs,
   pinnedUpstreamArchivesForFamily,
   pinnedUpstreamArchivesForSource,
+  upstreamArchiveCacheKey,
 } from "./download-upstream-archives.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
@@ -49,9 +51,9 @@ async function withArchiveDirAndBlockedFetch<T>(
   }
 }
 
-test("all four archive-backed families pin exact byte lengths and sha256 digests", () => {
-  for (const family of [FAMILY.GIT_WASI, FAMILY.JQ, FAMILY.PYTHON, FAMILY.TAR] as const) {
-    const archives = pinnedUpstreamArchivesForFamily(family)
+test("every archive-backed family pins exact byte lengths and sha256 digests", () => {
+  for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
+    const archives = pinnedUpstreamArchivesForSource(family)
     assert.ok(archives.length > 0, `${family} must declare pinned archives`)
     for (const archive of archives) {
       assert.match(archive.sha256, /^[0-9a-f]{64}$/, `${archive.label} sha256`)
@@ -65,6 +67,37 @@ test("all four archive-backed families pin exact byte lengths and sha256 digests
   assert.equal(jqArchive.bytes, 1_959_950)
   const pyArchive = pinnedUpstreamArchivesForFamily(FAMILY.PYTHON)[0]!
   assert.equal(pyArchive.bytes, 27_960_396)
+})
+
+test("coreutils fetches its GNU test oracle but keeps it out of the source bundle", () => {
+  const labels = (archives: readonly { readonly label: string }[]) => archives.map((a) => a.label)
+  assert.deepEqual(labels(pinnedUpstreamArchivesForFamily(FAMILY.COREUTILS)), ["coreutils/ncurses"])
+  assert.deepEqual(labels(pinnedUpstreamArchivesForSource(FAMILY.COREUTILS)), [
+    "coreutils/ncurses",
+    "coreutils/gnu-oracle",
+  ])
+})
+
+test("an archive cache key changes with that source's archives and nothing else", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "waffle-archive-cache-key-"))
+  const staticLibsLock = "packages/static-libs/sources.lock.json"
+  try {
+    for (const path of ["packages/bash/sources.lock.json", staticLibsLock]) {
+      cpSync(join(REPO_ROOT, path), join(root, path), { recursive: true })
+    }
+    const bashKey = upstreamArchiveCacheKey(FAMILY.BASH)
+    const staticLibsKey = upstreamArchiveCacheKey(STATIC_LIBS_ARCHIVE_SOURCE)
+    assert.equal(upstreamArchiveCacheKey(FAMILY.BASH, root), bashKey)
+    assert.equal(upstreamArchiveCacheKey(STATIC_LIBS_ARCHIVE_SOURCE, root), staticLibsKey)
+
+    const zlib = readStaticLibraryLock(REPO_ROOT)[STATIC_LIBRARY.ZLIB].archiveSha256
+    const lock = readFileSync(join(root, staticLibsLock), "utf8")
+    writeFileSync(join(root, staticLibsLock), lock.replaceAll(zlib, sha256Hex("another zlib")))
+    assert.equal(upstreamArchiveCacheKey(FAMILY.BASH, root), bashKey)
+    assert.notEqual(upstreamArchiveCacheKey(STATIC_LIBS_ARCHIVE_SOURCE, root), staticLibsKey)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test("readPinnedUpstreamArchive verifies bytes, rejects missing, corrupt, and symlinked entries", () => {
@@ -213,6 +246,8 @@ test("static-libs source pins every library archive and linking families carry t
     assert.ok(labels.includes(`${STATIC_LIBS_ARCHIVE_SOURCE}/${STATIC_LIBRARY.ZLIB}`), family)
   }
   assert.equal(parseCliArgs([STATIC_LIBS_ARCHIVE_SOURCE, "--out-dir", "x"]).source, "static-libs")
+  assert.equal(parseCliArgs([FAMILY.BASH, "--cache-key"]).cacheKey, true)
+  assert.throws(() => parseCliArgs([FAMILY.BASH]), /Usage/)
   assert.throws(() => parseCliArgs(["zlib", "--out-dir", "x"]), /static-libs/)
 
   const scratch = mkdtempSync(resolve(tmpdir(), "waffle-static-lib-archives-"))

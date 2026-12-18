@@ -9,6 +9,7 @@ import {
   COMMON_POSIX_SHELL_CASES,
   createShellTestRuntime,
   EXIT_KIND,
+  FIXTURE_BUILD_TIMEOUT_MS,
   makeShellFixturePackage,
   runNativeShellCase,
   runWaffleShellCase,
@@ -41,7 +42,7 @@ beforeAll(async () => {
   runtime = createShellTestRuntime()
   await runtime.programs.onDemand(dashPackage, makeShellFixturePackage(fixtures))
   await runtime.filesystem.mkdirp("/tmp")
-})
+}, FIXTURE_BUILD_TIMEOUT_MS)
 
 afterAll(async () => {
   await runtime?.dispose()

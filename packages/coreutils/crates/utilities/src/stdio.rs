@@ -8,15 +8,19 @@ pub fn finish(_util: &str) {
 
 #[cfg(target_os = "wasi")]
 mod wasi {
-    use std::io::Write;
-    use std::sync::atomic::{AtomicU16, Ordering};
+    use std::ffi::c_int;
+    use std::io::{Error, Write};
+    use std::sync::atomic::{AtomicI32, AtomicU16, Ordering};
 
-    const EBADF: u16 = 8;
+    const EBADF: i32 = 8;
+    const STDOUT: c_int = 1;
+    /// No process holds this descriptor, so a write to it fails with EBADF.
+    const CLOSED_DESCRIPTOR: c_int = -1;
     const FILETYPE_DIRECTORY: u8 = 3;
 
     static STDIN_INIT_ERRNO: AtomicU16 = AtomicU16::new(0);
     static STDOUT_INIT_ERRNO: AtomicU16 = AtomicU16::new(0);
-    static CLOSED_STDOUT_WRITE: AtomicU16 = AtomicU16::new(0);
+    static CLOSED_STDOUT_WRITE: AtomicI32 = AtomicI32::new(0);
 
     #[repr(C)]
     struct IoVec {
@@ -71,10 +75,7 @@ mod wasi {
         }
         let errno = CLOSED_STDOUT_WRITE.load(Ordering::Relaxed);
         if errno != 0 {
-            eprintln!(
-                "{util}: write error: {}",
-                std::io::Error::from_raw_os_error(i32::from(errno))
-            );
+            eprintln!("{util}: write error: {}", Error::from_raw_os_error(errno));
             std::process::exit(1);
         }
     }
@@ -84,55 +85,56 @@ mod wasi {
         STDIN_INIT_ERRNO.load(Ordering::Relaxed)
     }
 
-    fn has_nonempty_payload(iovs: *const IoVec, count: usize) -> bool {
+    fn payload_length(iovs: *const IoVec, count: c_int) -> usize {
+        let count = usize::try_from(count).unwrap_or(0);
         if count == 0 || iovs.is_null() {
-            return false;
+            return 0;
         }
         unsafe { std::slice::from_raw_parts(iovs, count) }
             .iter()
-            .any(|iov| iov.length > 0)
+            .fold(0, |total, iov| total.saturating_add(iov.length))
     }
 
-    fn write_initially_closed_stdout(
-        init_errno: u16,
-        iovs: *const IoVec,
-        count: usize,
-        written: *mut usize,
-    ) -> u16 {
-        if !has_nonempty_payload(iovs, count) {
-            if !written.is_null() {
-                unsafe { *written = 0 };
-            }
+    /// Runs one write and records a failed write to a closed stdout, which Rust's stdout reports
+    /// as success. A program that started with stdout closed may since have opened a file as
+    /// descriptor 1, so its stdout writes go to a descriptor nothing holds.
+    fn observe_write(fd: c_int, length: usize, write: impl FnOnce(c_int) -> isize) -> isize {
+        if fd != STDOUT {
+            return write(fd);
+        }
+        let initially_closed = STDOUT_INIT_ERRNO.load(Ordering::Relaxed) != 0;
+        if initially_closed && length == 0 {
             return 0;
         }
-        CLOSED_STDOUT_WRITE.store(init_errno, Ordering::Relaxed);
-        init_errno
-    }
-
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn __wrap___wasi_fd_write(
-        fd: u32,
-        iovs: *const IoVec,
-        count: usize,
-        written: *mut usize,
-    ) -> u16 {
-        unsafe extern "C" {
-            fn __real___wasi_fd_write(
-                fd: u32,
-                iovs: *const IoVec,
-                count: usize,
-                written: *mut usize,
-            ) -> u16;
-        }
-        let init_errno = STDOUT_INIT_ERRNO.load(Ordering::Relaxed);
-        if fd == 1 && init_errno != 0 {
-            return write_initially_closed_stdout(init_errno, iovs, count, written);
-        }
-        let result = unsafe { __real___wasi_fd_write(fd, iovs, count, written) };
-        if fd == 1 && result == EBADF && has_nonempty_payload(iovs, count) {
+        let target = if initially_closed {
+            CLOSED_DESCRIPTOR
+        } else {
+            fd
+        };
+        let result = write(target);
+        if result < 0 && length > 0 && Error::last_os_error().raw_os_error() == Some(EBADF) {
             CLOSED_STDOUT_WRITE.store(EBADF, Ordering::Relaxed);
         }
         result
+    }
+
+    unsafe extern "C" {
+        fn __real_write(fd: c_int, buffer: *const u8, length: usize) -> isize;
+        fn __real_writev(fd: c_int, iovs: *const IoVec, count: c_int) -> isize;
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_write(fd: c_int, buffer: *const u8, length: usize) -> isize {
+        observe_write(fd, length, |target| unsafe {
+            __real_write(target, buffer, length)
+        })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_writev(fd: c_int, iovs: *const IoVec, count: c_int) -> isize {
+        observe_write(fd, payload_length(iovs, count), |target| unsafe {
+            __real_writev(target, iovs, count)
+        })
     }
 }
 

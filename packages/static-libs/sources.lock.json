@@ -28,8 +28,8 @@
       "archive": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
       "archiveSha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
       "archiveBytes": 2434947,
-      "spdx": "BSD-3-Clause",
-      "selectedFrom": "BSD-3-Clause OR GPL-2.0-only",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND MIT",
+      "selectedFrom": "(BSD-3-Clause OR GPL-2.0-only) AND BSD-2-Clause AND MIT",
       "licenses": [
         {
           "path": "LICENSE",
@@ -156,7 +156,7 @@
       "archive": "https://download.osgeo.org/libtiff/tiff-4.7.1.tar.gz",
       "archiveSha256": "f698d94f3103da8ca7438d84e0344e453fe0ba3b7486e04c5bf7a9a3fabe9b69",
       "archiveBytes": 4000609,
-      "spdx": "libtiff",
+      "spdx": "MIT AND libtiff",
       "licenses": [
         {
           "path": "LICENSE.md",
@@ -239,6 +239,10 @@
         {
           "path": "patches/test-namespace-scope-string.patch",
           "sha256": "8e977930f001225ba11befbacebafff5174cd780c9a4e0fc62a1bb7b235e3c24"
+        },
+        {
+          "path": "patches/test-thread-count.patch",
+          "sha256": "d6647cda436a8439501dde8d73f5b44e755fd5869f0cf0e4f851a399da388681"
         }
       ]
     },
@@ -250,8 +254,8 @@
       "archive": "https://download.sourceforge.net/freetype/freetype-2.13.3.tar.gz",
       "archiveSha256": "5c3a8e78f7b24c20b25b54ee575d6daa40007a5f4eea2845861c3409b3021747",
       "archiveBytes": 4063324,
-      "spdx": "FTL AND MIT",
-      "selectedFrom": "(FTL OR GPL-2.0-or-later) AND MIT",
+      "spdx": "BSL-1.0 AND FTL AND MIT",
+      "selectedFrom": "BSL-1.0 AND (FTL OR GPL-2.0-or-later) AND MIT",
       "licenses": [
         {
           "path": "LICENSE.TXT",
@@ -353,7 +357,7 @@
       "archive": "https://github.com/libexpat/libexpat/archive/R_2_7_5.tar.gz",
       "archiveSha256": "7e23daf05f0ab028570d709ce48d724802baa6e4fbfa4db9b7cee3b72ee2062b",
       "archiveBytes": 8449555,
-      "spdx": "MIT",
+      "spdx": "CC0-1.0 AND MIT",
       "licenses": [
         {
           "path": "COPYING",
@@ -420,7 +424,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
       "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
       "archiveBytes": 14122936,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ACES-Components AND LicenseRef-ICC-Software-License-0.2 AND X11",
       "licenses": [
         {
           "path": "LICENSE",
@@ -431,14 +435,19 @@
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
         },
         {
-          "path": "src/OpenColorIO/fileformats/FileFormatCDL.cpp",
-          "lines": [1, 27],
-          "sha256": "ae7e09d2524f0bde84b632ad6d7b4fb99981255caec0be9fa16a6b4f3cf46578"
+          "path": "openexr/ImathMatrix.h.txt",
+          "sha256": "ba95e0ea79a610bc3af9b1389abbb3d9c41a57c77414b0ae55a188e1e55d5c73",
+          "url": "https://github.com/AcademySoftwareFoundation/openexr/blob/0ac2ea34c8f3134148a5df4052e40f155b76f6fb/IlmBase/Imath/ImathMatrix.h#L1-L33"
         },
         {
-          "path": "ext/sampleicc/src/include/icProfileHeader.h",
-          "lines": [77, 158],
-          "sha256": "8bbfaf4b3a10db0998d3300500f9b8f45662a2048fb33e42ace79f3d4a96cee5"
+          "path": "aces-dev-1.0/LICENSE.md",
+          "sha256": "bf3c670191576ffb747ec98dfdc1872e0d4a79d27e93e1be7bc217e76f1c4256",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/fa1861cf39a5f2ecfd6bb3027e9bb2782c1cce9a/LICENSE.md"
+        },
+        {
+          "path": "aces-dev/LICENSE.md",
+          "sha256": "cf614fceabe08ebc5618bb79ab056ced3e68967cc32f60245bd64fabd6731833",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/1256fee50ee35548c6eab8eca854ff3349008489/LICENSE.md"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],
@@ -471,36 +480,6 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "1e86c485c25256a807b11c6f56014acac43bdc297944c2d6b4af16fd65188c2b"
-        },
-        {
-          "path": "src/cineon.imageio/libcineon/Codec.cpp",
-          "lines": [4, 33],
-          "sha256": "6568043614eab61688a03419f1923dec17fd8c387f87e54288b753172cd0e65a"
-        },
-        {
-          "path": "src/include/OpenImageIO/fmath.h",
-          "lines": [5, 18],
-          "sha256": "90b7d518bcde76157734eaa967176bf4ed13ddeed6ead132f85ac3457982da86"
-        },
-        {
-          "path": "src/include/OpenImageIO/function_view.h",
-          "lines": [5, 37],
-          "sha256": "1ee9dc4619dbfbe9e4c5cc07b17de8fb97121a925d75629471a5b448d6092746"
-        },
-        {
-          "path": "src/libOpenImageIO/bluenoise.cpp",
-          "lines": [6, 19],
-          "sha256": "0b5af4df01985d9f22042b86bc395efc7100f28262d2eb78f30a07dcd1928495"
-        },
-        {
-          "path": "src/libOpenImageIO/imagebufalgo_pixelmath.cpp",
-          "lines": [1332, 1337],
-          "sha256": "8ea99dce88d41629b945d3479850e5f669db2c149ae34c95136200fd6bb9d139"
-        },
-        {
-          "path": "src/libutil/stb_sprintf.h",
-          "lines": [1866, 1906],
-          "sha256": "7587efcca32db8f95bf5860dea6dfa4be410ee723e1964db3689c8ddf2a2e4a9"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],

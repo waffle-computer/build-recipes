@@ -3,7 +3,9 @@ import { createHash } from "node:crypto"
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 const packageDir = resolve(import.meta.dirname, "..")
@@ -29,6 +31,10 @@ export function emitBashNotices(): string {
     bash.bundledNotices.termcap.licensePath,
     bash.bundledNotices.termcap.sha256,
   )
+  const lgplLicense = loadCheckedText(
+    bash.bundledNotices.lgpl.licensePath,
+    bash.bundledNotices.lgpl.sha256,
+  )
   const metaLines = [
     `Source: ${bash.archive}`,
     `Archive SHA-256: ${bash.archiveSha256}`,
@@ -39,6 +45,8 @@ export function emitBashNotices(): string {
     `## ${bash.name} ${bash.version}\n\n${metaLines.join("\n")}\n\n${mainLicense}\n`,
     `## GNU Bash / ${bash.bundledNotices.readline.sourcePath} (bundled Readline)\n\n${readlineLicense}\n`,
     `## GNU Bash / ${bash.bundledNotices.termcap.sourcePaths.join(", ")} (bundled termcap)\n\n${termcapNotice}\n`,
+    `## GNU Bash / ${bash.bundledNotices.lgpl.sourcePaths.join(", ")} (GNU LGPL 2.1)\n\n${lgplLicense}\n`,
+    compiledSourceNotices(familyUpstream(FAMILY.BASH)),
     wasiLibcNotices(),
   ]
   const output = blocks.join("\n")

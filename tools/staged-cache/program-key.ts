@@ -189,6 +189,7 @@ const sharedBaseInputs: readonly string[] = [
   ".github/actions/wasi-libc-cache",
   "scripts/build-family-specs.ts",
   "scripts/build-family.ts",
+  "scripts/traced-build.ts",
   "tools/offline",
   "tools/linked-artifacts.ts",
   "tools/linked-imports.ts",
@@ -198,9 +199,10 @@ const sharedBaseInputs: readonly string[] = [
   "tools/runtime-bootstrap.ts",
   "tools/script-templates.ts",
   "tools/sdk-lock.ts",
+  "tools/notices",
   "tools/staged-cache",
   "tools/wafflify-cli.ts",
-  "tools/licenses/wasi-libc",
+  "tools/licenses",
 ]
 
 const sharedRustInputs: readonly string[] = SHARED_RUST_ROOT_FILES.concat(
@@ -357,11 +359,12 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     needsCargo: false,
     needsNativeCc: true,
     needsBison: false,
-    needsCmakeNinja: false,
+    needsCmakeNinja: true,
     needsLocales: false,
     needsPythonDriver: true,
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/python-driver",
       ".github/actions/ubuntu-main-archive",
       "packages/python",
     ]),

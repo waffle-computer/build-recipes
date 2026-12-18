@@ -13,10 +13,19 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { wasiLibcNotices } from "../../../tools/program-notices.ts"
+import {
+  compiledSourceNotices,
+  familyUpstream,
+  verifyCompiledNotices,
+} from "../../../tools/notices/compiled-sources.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/payloads/python-descriptor.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
+import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
 import { CPYTHON, PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
+
+const repositoryRoot = resolve(import.meta.dirname, "../../..")
 
 export const pythonSource = Object.freeze({
   version: "3.15.2",
@@ -186,11 +195,18 @@ export async function ensurePreparedPythonSource(packageRoot: string): Promise<s
   }
 }
 
+/** The prepared source, once its recorded notices match it. Every build starts here. */
+export async function verifiedPythonSource(packageRoot: string): Promise<string> {
+  const root = await ensurePreparedPythonSource(packageRoot)
+  verifyCompiledNotices(familyUpstream(FAMILY.PYTHON), { pin: pythonSource.archiveSha256, root })
+  return root
+}
+
 export async function preparePythonSource(
   root: string,
   work: string,
 ): Promise<{ readonly source: string; readonly initialLib: string }> {
-  const prepared = await ensurePreparedPythonSource(root)
+  const prepared = await verifiedPythonSource(root)
   const source = resolve(work, "source")
   assert.ok(!existsSync(source), `Use a fresh Python work directory: ${source}`)
   mkdirSync(work, { recursive: true })
@@ -209,8 +225,9 @@ records=[]; sections=["# CPython 3.15.2 and full initial standard library notice
 def include(name,data):
     records.append({"path":name,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()})
     sections.append("## "+name+"\n\n"+data.decode("utf-8",errors="replace")+"\n")
-for name in ["LICENSE","Doc/license.rst","Modules/expat/COPYING"]:
+for name in ["LICENSE","Doc/license.rst"]:
     include(name,(source/name).read_bytes())
+include("compiled-notices.txt",sys.stdin.buffer.read())
 def wheel_notices(path,relative):
     with zipfile.ZipFile(path) as wheel:
         for name in sorted(wheel.namelist()):
@@ -233,11 +250,21 @@ output.mkdir(parents=True,exist_ok=True)
 `
 
 export function pythonNotices(source: string, output: string): void {
-  execFileSync("python3", ["-c", NOTICES_SCRIPT, source, output], { stdio: "inherit" })
+  execFileSync("python3", ["-c", NOTICES_SCRIPT, source, output], {
+    input: compiledSourceNotices(familyUpstream(FAMILY.PYTHON)),
+    stdio: ["pipe", "inherit", "inherit"],
+  })
+}
+
+/** CPython and standard library notices, then those of the static libraries and wasi-libc. */
+export function combinedPythonNotices(cpythonNotices: string): string {
+  return [cpythonNotices.trimEnd()]
+    .concat(staticLibraryNotices(repositoryRoot, FAMILY.PYTHON), wasiLibcNotices())
+    .join("\n\n")
 }
 
 /**
- * Write the canonical combined `THIRD_PARTY_NOTICES.txt` (CPython + stdlib + wasi-libc)
+ * Write the canonical combined `THIRD_PARTY_NOTICES.txt` (CPython + stdlib + zlib + wasi-libc)
  * into `distDir` from the prepared CPython source tree, without mutating producer receipts.
  */
 export function writeCombinedPythonNotices(source: string, distDir: string): void {
@@ -246,10 +273,7 @@ export function writeCombinedPythonNotices(source: string, distDir: string): voi
     pythonNotices(source, scratch)
     const cpythonText = readFileSync(resolve(scratch, "python.NOTICES.txt"), "utf8")
     mkdirSync(distDir, { recursive: true })
-    writeFileSync(
-      resolve(distDir, "THIRD_PARTY_NOTICES.txt"),
-      `${cpythonText.trimEnd()}\n\n${wasiLibcNotices()}`,
-    )
+    writeFileSync(resolve(distDir, "THIRD_PARTY_NOTICES.txt"), combinedPythonNotices(cpythonText))
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

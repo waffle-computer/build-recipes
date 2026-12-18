@@ -1,0 +1,12 @@
+{
+  "pin": "10f1f0a32b559ca8435d95855928d990cfbb9796e339efb638080c897728174c",
+  "files": ["src/pugiconfig.hpp", "src/pugixml.cpp", "src/pugixml.hpp"],
+  "inputs": [],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.md": "licenses/LICENSE.md"
+    },
+    "excluded": {}
+  }
+}

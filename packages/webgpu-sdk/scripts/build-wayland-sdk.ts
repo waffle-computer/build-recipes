@@ -22,6 +22,13 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  libraryNoticesPath,
+  licenseFileSection,
+  noticeToolDigest,
+} from "../../../tools/notices/installed-notices.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 import {
   ensureWasiSysrootConfig,
@@ -35,8 +42,22 @@ export const runtimePackageRoot = realpathSync(runtimeBuildInputs().root)
 export const waylandSdkInputsDir = join(runtimePackageRoot, "tooling/program/wayland-sdk")
 export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")
+const waylandProtocolsDir = join(waylandBuildDir, "wayland-protocols")
+const waylandScannerPath = join(waylandBuildDir, "wayland-scanner")
 export const waylandCacheDir = join(repoRoot, ".waffle-cache/wayland-sdk")
 
+export const WAYLAND_NOTICES_LIBRARY = "wayland-sdk"
+/** Source directories whose headers the archives compile, inside `waylandBuildDir`. */
+const NOTICE_HEADER_DIRS = [
+  "wayland/src",
+  "wayland/cursor",
+  "libxkbcommon/src",
+  "libxkbcommon/include",
+] as const
+const CORE_PROTOCOL_XML = "wayland/protocol/wayland.xml"
+const XDG_SHELL_XML = "wayland-protocols/stable/xdg-shell/xdg-shell.xml"
+
+const runtimeLicenseFile = join(runtimePackageRoot, "LICENSE")
 const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
 const STAMP_FILE = ".waffle-stamp"
 const OBJDUMP_MAX_BUFFER_BYTES = 256 * 1024 * 1024
@@ -101,6 +122,7 @@ export interface PreparedWaylandSdk {
 }
 
 export interface BuildWaylandSdkOptions {
+  readonly preflightSources?: WaylandSourcesJson
   readonly runInstaller?: SysrootInstaller
 }
 
@@ -190,8 +212,8 @@ async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise
 export function verifyOfflineWaylandSdkPreflight(
   archiveDir: string,
   targets: readonly WasiTarget[],
+  sources = readWaylandSourcesJson(),
 ): void {
-  const sources = readWaylandSourcesJson()
   for (const name of UPSTREAM_NAMES) {
     resolveOfflineTarball(archiveDir, name, sources[name])
   }
@@ -223,7 +245,7 @@ function extractTarball(archivePath: string, destDir: string): void {
 
 function readMesonVersion(dirPath: string): string {
   const meson = readFileSync(join(dirPath, "meson.build"), "utf8")
-  const match = meson.match(/^\s*version:\s*'(\d+\.\d+\.\d+(?:-[\w.]+)?)'/m)
+  const match = meson.match(/^\s*version:\s*'(\d+\.\d+(?:\.\d+)?(?:-[\w.]+)?)'/m)
   assert.ok(match && match[1], `Failed to parse project version from ${dirPath}/meson.build`)
   return match[1]
 }
@@ -268,7 +290,6 @@ function buildWaylandScanner(waylandDir: string, version: string): string {
     .replace("@WAYLAND_VERSION@", version)
   writeFileSync(join(waylandIncludeDir, "wayland-version.h"), versionHeader)
 
-  const scannerBin = join(waylandBuildDir, "wayland-scanner")
   const expatFlags = execFileSync("pkg-config", ["--cflags", "--libs", "expat"], {
     encoding: "utf8",
   })
@@ -287,11 +308,11 @@ function buildWaylandScanner(waylandDir: string, version: string): string {
       join(srcDir, "scanner.c"),
       join(srcDir, "wayland-util.c"),
       "-o",
-      scannerBin,
+      waylandScannerPath,
     ].concat(expatFlags),
     { stdio: "inherit" },
   )
-  return scannerBin
+  return waylandScannerPath
 }
 
 export function verifyZeroAtomicInstructions(llvmObjdump: string, archivePath: string): void {
@@ -368,7 +389,7 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
       "Description: Waffle static Wayland client library",
       `Version: ${versions.wayland}`,
       "Cflags: -I${includedir}",
-      `Libs: ${libs.waylandClientLib} ${libs.ffiLib}`,
+      "Libs: -L${libdir} -lwayland-client -lffi",
     ],
     "wayland-cursor.pc": [
       "Name: Wayland Cursor",
@@ -376,14 +397,27 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
       `Version: ${versions.wayland}`,
       "Requires: wayland-client",
       "Cflags: -I${includedir}",
-      `Libs: ${libs.waylandCursorLib}`,
+      "Libs: -L${libdir} -lwayland-cursor",
     ],
     "xkbcommon.pc": [
       "Name: xkbcommon",
       "Description: Waffle static libxkbcommon library",
       `Version: ${versions.xkbcommon}`,
       "Cflags: -I${includedir}",
-      `Libs: ${libs.xkbcommonLib}`,
+      "Libs: -L${libdir} -lxkbcommon",
+    ],
+    // What a project generates its protocol code with: the host scanner and the protocol files.
+    "wayland-scanner.pc": [
+      `wayland_scanner=${waylandScannerPath}`,
+      "Name: Wayland Scanner",
+      "Description: Wayland protocol code generator for the build host",
+      `Version: ${versions.wayland}`,
+    ],
+    "wayland-protocols.pc": [
+      `pkgdatadir=${waylandProtocolsDir}`,
+      "Name: Wayland Protocols",
+      "Description: Wayland protocol files",
+      `Version: ${versions.protocols}`,
     ],
   }
   for (const [name, body] of Object.entries(files)) {
@@ -391,8 +425,40 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
   }
 }
 
+/**
+ * License texts of libwayland, libxkbcommon and the runtime's libffi, and the notices in their
+ * sources and in the headers every target shares.
+ */
+function installWaylandNotices(outDir: string, sources: readonly string[]): void {
+  const headers = NOTICE_HEADER_DIRS.flatMap((dir) =>
+    listFilesRecursive(join(waylandBuildDir, dir)).filter((path) => path.endsWith(".h")),
+  )
+  const protocols = [CORE_PROTOCOL_XML, XDG_SHELL_XML].map((path) => join(waylandBuildDir, path))
+  installLibraryNotices(
+    outDir,
+    WAYLAND_NOTICES_LIBRARY,
+    [licenseFileSection("@waffle-os/runtime", runtimeLicenseFile)].concat(
+      builtLibraryNotices({
+        name: WAYLAND_NOTICES_LIBRARY,
+        packageRoot,
+        upstreams: Object.entries(lockManifest.waylandUpstreams).map(([name, upstream]) => ({
+          name,
+          directory: name,
+          ...upstream,
+        })),
+        sourceDir: waylandBuildDir,
+        buildDir: waylandBuildDir,
+        includeDir: waylandIncludeDir,
+        compiled: sources.concat(headers),
+        inputs: protocols,
+      }),
+    ),
+  )
+}
+
 interface WaylandVersions {
   readonly wayland: string
+  readonly protocols: string
   readonly xkbcommon: string
 }
 
@@ -426,6 +492,9 @@ function buildArchivesForTarget(
       upstreams: Object.fromEntries(UPSTREAM_NAMES.map((name) => [name, ctx.sources[name].sha256])),
       runtimeInputs: hashTree(waylandSdkInputsDir),
       buildScript: sha256File(import.meta.filename),
+      licenses: lockManifest.waylandUpstreams,
+      runtimeLicense: sha256File(runtimeLicenseFile),
+      noticeTool: noticeToolDigest(),
       baseFlags,
       archives: specs.map((spec) => ({
         name: spec.name,
@@ -446,7 +515,9 @@ function buildArchivesForTarget(
     ffiLib: archivePath("ffi"),
   }
   const isCurrent =
-    isStampCurrent(outDir, inputKey) && specs.every((spec) => existsSync(archivePath(spec.name)))
+    isStampCurrent(outDir, inputKey) &&
+    specs.every((spec) => existsSync(archivePath(spec.name))) &&
+    existsSync(libraryNoticesPath(outDir, WAYLAND_NOTICES_LIBRARY))
   if (isCurrent) {
     writePkgConfigFiles(libs, versions)
     return libs
@@ -473,6 +544,10 @@ function buildArchivesForTarget(
   }
   rmSync(objDir, { recursive: true, force: true })
   writePkgConfigFiles(libs, versions)
+  installWaylandNotices(
+    outDir,
+    specs.flatMap((spec) => spec.sources),
+  )
   writeFileSync(join(outDir, STAMP_FILE), `${inputKey}\n`)
   return libs
 }
@@ -488,7 +563,7 @@ export async function buildWaylandSdk(
 ): Promise<PreparedWaylandSdk> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyOfflineWaylandSdkPreflight(archiveDir, targets)
+    verifyOfflineWaylandSdkPreflight(archiveDir, targets, options.preflightSources)
   }
   mkdirSync(waylandIncludeDir, { recursive: true })
   const sources = readWaylandSourcesJson()
@@ -496,10 +571,9 @@ export async function buildWaylandSdk(
   const tarballs = await resolveUpstreamTarballs(sources)
 
   const waylandDir = join(waylandBuildDir, "wayland")
-  const protocolsDir = join(waylandBuildDir, "wayland-protocols")
   const xkbDir = join(waylandBuildDir, "libxkbcommon")
   extractTarball(tarballs[UPSTREAM.wayland], waylandDir)
-  extractTarball(tarballs[UPSTREAM.waylandProtocols], protocolsDir)
+  extractTarball(tarballs[UPSTREAM.waylandProtocols], waylandProtocolsDir)
   extractTarball(tarballs[UPSTREAM.libxkbcommon], xkbDir)
 
   copyFileSync(join(waylandSdkInputsDir, "build-include/config.h"), join(waylandDir, "config.h"))
@@ -510,12 +584,13 @@ export async function buildWaylandSdk(
 
   const versions: WaylandVersions = {
     wayland: readMesonVersion(waylandDir),
+    protocols: readMesonVersion(waylandProtocolsDir),
     xkbcommon: readMesonVersion(xkbDir),
   }
   const scannerBin = buildWaylandScanner(waylandDir, versions.wayland)
 
-  const coreXml = join(waylandDir, "protocol/wayland.xml")
-  const xdgXml = join(protocolsDir, "stable/xdg-shell/xdg-shell.xml")
+  const coreXml = join(waylandBuildDir, CORE_PROTOCOL_XML)
+  const xdgXml = join(waylandBuildDir, XDG_SHELL_XML)
   const waffleWebgpuProtocolC = join(waylandBuildDir, "waffle-webgpu-v1-client-protocol.c")
   const xdgShellProtocolC = join(waylandBuildDir, "xdg-shell-client-protocol.c")
 

@@ -22,6 +22,9 @@ import {
   type ProgramPreparation,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildDirectory,
@@ -30,6 +33,7 @@ import {
   releaseDirectory,
   source,
   sourceLock,
+  upstreamArchive,
   workspaceRoot,
 } from "./build-config.ts"
 import { generateDiffutilsNotices } from "./notices.ts"
@@ -56,29 +60,21 @@ export interface DiffutilsBuildOptions {
   readonly prepare?: () => Promise<void>
 }
 
-async function fetchUpstreamBytes(): Promise<Uint8Array> {
-  const response = await fetch(sourceLock.upstream.archive)
-  assert.ok(response.ok, `GNU diffutils source download failed: ${response.status}`)
-  return new Uint8Array(await response.arrayBuffer())
-}
-
-async function downloadSource(): Promise<Uint8Array> {
-  const localArchive = process.env.WAFFLE_UPSTREAM_ARCHIVE
-  const bytes = localArchive
-    ? new Uint8Array(readFileSync(localArchive))
-    : await fetchUpstreamBytes()
-  const actual = createHash("sha256").update(bytes).digest("hex")
-  assert.equal(actual, sourceLock.upstream.archiveSha256, "GNU diffutils archive checksum")
-  return bytes
+function verifyNotices(root: string): void {
+  verifyCompiledNotices(familyUpstream(FAMILY.DIFFUTILS), {
+    pin: sourceLock.upstream.archiveSha256,
+    root,
+  })
 }
 
 export async function prepareDiffutilsSource() {
   if (existsSync(receipt)) {
     assert.equal(readFileSync(receipt, "utf8"), sourceIdentity)
+    verifyNotices(source)
     return
   }
   assert.ok(!existsSync(source), `Unverified GNU diffutils source directory: ${source}`)
-  const bytes = await downloadSource()
+  const bytes = await readOrDownloadPinnedArchive(upstreamArchive)
   const build = resolve(packageRoot, ".build")
   mkdirSync(build, { recursive: true })
   const archive = resolve(build, "diffutils.tar.xz")
@@ -89,6 +85,7 @@ export async function prepareDiffutilsSource() {
     execFileSync("patch", ["--batch", "--forward", "-p1", "-d", scratch], {
       input: readFileSync(patch),
     })
+    verifyNotices(scratch)
     mkdirSync(dirname(source), { recursive: true })
     renameSync(scratch, source)
     writeFileSync(receipt, sourceIdentity)

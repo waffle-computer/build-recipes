@@ -29,6 +29,7 @@ import {
   guestVerification,
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
+import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -174,24 +175,6 @@ export async function downloadVerified(
   return bytes
 }
 
-function extractDashSourceNotice(sourceDir: string, sourcePath: string): string {
-  const content = readFileSync(resolve(sourceDir, sourcePath), "utf8")
-  if (sourcePath === "src/miscbltin.c") {
-    const umaskStart = content.indexOf("/*\n * umask builtin")
-    const umaskEnd = content.indexOf("*/", umaskStart) + 2
-    const ulimitStart = content.indexOf("/*\n * ulimit builtin")
-    const ulimitEnd = content.indexOf("*/", ulimitStart) + 2
-    assert.ok(
-      umaskStart > 0 && ulimitStart > umaskEnd,
-      `Missing public-domain notices in ${sourcePath}`,
-    )
-    return `${content.slice(umaskStart, umaskEnd)}\n\n${content.slice(ulimitStart, ulimitEnd)}\n`
-  }
-  const codeStart = content.indexOf("#include")
-  assert.ok(codeStart > 0, `Missing notice prelude in ${sourcePath}`)
-  return `${content.slice(0, codeStart).trimEnd()}\n`
-}
-
 function checkExtractedLicenses(dashDir = dashUpstreamDir): void {
   const dash = lock.upstream.dash
   assert.equal(
@@ -209,16 +192,10 @@ function checkExtractedLicenses(dashDir = dashUpstreamDir): void {
     dash.gpl2LicenseSha256,
     "Tracked LICENSE.GPL-2.0-or-later.txt checksum mismatch",
   )
-  for (const notice of dash.sourceNotices) {
-    const extracted = extractDashSourceNotice(dashDir, notice.sourcePath)
-    const tracked = readFileSync(resolve(dashPackageRoot, notice.licensePath))
-    assert.equal(
-      tracked.toString("utf8"),
-      extracted,
-      `Tracked notice ${notice.licensePath} differs from extracted ${notice.sourcePath}`,
-    )
-    assert.equal(sha256Hex(tracked), notice.sha256, `Checksum mismatch for ${notice.licensePath}`)
-  }
+  verifyCompiledNotices(familyUpstream(FAMILY.DASH), {
+    pin: dash.archiveSha256,
+    root: dashDir,
+  })
 }
 
 function verifyPublishedSources(sourcesRoot: string, identity: string): void {
