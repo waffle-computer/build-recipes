@@ -1,0 +1,179 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Submit the batch of a context that went quiet when released memory waits for it.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -2345,6 +2345,9 @@ struct gex_wgpu_screen {
+    uint64_t doom_serial;
+    struct list_head open_encoders;
+    unsigned local_encoders;
++   /* Pending encoders closed so far: how long another has been open is
++    * counted in these (gex_wgpu_submit_idle). */
++   uint64_t encoders_closed;
+ };
+ 
+ /* What carries 16-bit normalized texels between the bytes GL keeps them in and
+@@ -3099,6 +3102,10 @@ struct gex_wgpu_context {
+     * open, which it opened at `encoder_serial` (gex_wgpu_doom). */
+    struct list_head open_link;
+    uint64_t encoder_serial;
++   /* gex_wgpu_screen::encoders_closed as it opened, and the thread that
++    * opened it: gex_wgpu_submit_idle. */
++   uint64_t encoder_opened_at;
++   thrd_t encoder_thread;
+    /* Occlusion queries. WebGPU counts into a query set slot across a render
+     * pass, so exactly one query can be in flight and it is resolved when its
+     * result is asked for. */
+@@ -7333,13 +7340,44 @@ gex_wgpu_queue_submit_from(struct gex_wgpu_screen *screen, size_t count,
+  * gone at once (gex_wgpu_free_buffer, gex_wgpu_free_texture). One a pending
+  * batch may have used -- a resource's, or what a resource replaced -- waits
+  * in the screen's list until every context's encoder that was open when it
+- * was let go has been submitted (gex_wgpu_doom). */
++ * was let go has been submitted (gex_wgpu_doom). A context that stops drawing
++ * with its encoder open would hold them all: see gex_wgpu_submit_idle. */
+ struct gex_wgpu_doomed {
+    uint64_t serial;
++   uint64_t bytes;
+    WGPUBuffer buffer;
+    WGPUTexture texture;
+ };
+ 
++/* What the screens' lists hold, about. Guarded by doom_lock. */
++uint64_t gex_wgpu_doomed_bytes;
++
++/* About how much memory a texture has: without its smaller levels, and to the
++ * nearest size of a texel that matters to gex_wgpu_submit_idle. */
++static uint64_t
++gex_wgpu_texture_bytes(WGPUTexture texture)
++{
++   const uint64_t texels = (uint64_t)wgpuTextureGetWidth(texture) *
++                           wgpuTextureGetHeight(texture) *
++                           wgpuTextureGetDepthOrArrayLayers(texture) *
++                           wgpuTextureGetSampleCount(texture);
++   switch (wgpuTextureGetFormat(texture)) {
++   case WGPUTextureFormat_RGBA32Float:
++   case WGPUTextureFormat_RGBA32Uint:
++   case WGPUTextureFormat_RGBA32Sint:
++      return texels * 16;
++   case WGPUTextureFormat_RG32Float:
++   case WGPUTextureFormat_RG32Uint:
++   case WGPUTextureFormat_RG32Sint:
++   case WGPUTextureFormat_RGBA16Float:
++   case WGPUTextureFormat_RGBA16Uint:
++   case WGPUTextureFormat_RGBA16Sint:
++      return texels * 8;
++   default:
++      return texels * 4;
++   }
++}
++
+ static void
+ gex_wgpu_free_buffer(WGPUBuffer buffer)
+ {
+@@ -7489,6 +7527,7 @@ gex_wgpu_reap(struct gex_wgpu_screen *screen)
+    unsigned kept = 0;
+    for (unsigned i = 0; i < count; ++i) {
+       if (d[i].serial <= oldest) {
++         gex_wgpu_doomed_bytes -= d[i].bytes;
+          gex_wgpu_free_buffer(d[i].buffer);
+          gex_wgpu_free_texture(d[i].texture);
+       } else {
+@@ -7508,9 +7547,12 @@ gex_wgpu_doom(struct gex_wgpu_screen *screen, WGPUBuffer buffer, WGPUTexture tex
+    for (unsigned i = 0; buffer && i < GEX_WGPU_COALESCE_SLOTS; ++i)
+       if (gex_wgpu_coalesce.slot[i].buffer == buffer)
+          gex_wgpu_coalesce_send(&gex_wgpu_coalesce.slot[i]);
++   const uint64_t bytes = (buffer ? wgpuBufferGetSize(buffer) : 0) +
++                          (texture ? gex_wgpu_texture_bytes(texture) : 0);
+    simple_mtx_lock(&screen->doom_lock);
+-   const struct gex_wgpu_doomed d = { ++screen->doom_serial, buffer, texture };
++   const struct gex_wgpu_doomed d = { ++screen->doom_serial, bytes, buffer, texture };
+    util_dynarray_append(&screen->doomed, d);
++   gex_wgpu_doomed_bytes += bytes;
+    const bool open = !list_is_empty(&screen->open_encoders);
+    simple_mtx_unlock(&screen->doom_lock);
+    if (!open)
+@@ -7567,12 +7609,55 @@ gex_wgpu_pending_encoder(struct gex_wgpu_context *ctx)
+    if (ctx->pending_encoder) {
+       simple_mtx_lock(&screen->doom_lock);
+       ctx->encoder_serial = screen->doom_serial;
++      ctx->encoder_opened_at = screen->encoders_closed;
++      ctx->encoder_thread = thrd_current();
+       list_addtail(&ctx->open_link, &screen->open_encoders);
+       simple_mtx_unlock(&screen->doom_lock);
+    }
+    return ctx->pending_encoder;
+ }
+ 
++static void gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx,
++                                          const char *why);
++
++/* What has to wait, and how many encoders other contexts have to close
++ * meanwhile, before an open one counts as idle. Two contexts that both draw a
++ * frame stay below one or the other, and one that does not gains a submit for
++ * each GEX_WGPU_IDLE_BYTES let go of at most. */
++#define GEX_WGPU_IDLE_BYTES (64ull << 20)
++#define GEX_WGPU_IDLE_ENCODERS 16
++
++/* Submit the batch of another context that recorded some draws and went
++ * quiet. While it stays open, gex_wgpu_reap keeps everything any context lets
++ * go of: a window that waits for a render held 24 GB of that render's.
++ *
++ * Called where `screen`'s current work has closed its own encoder, so the
++ * context calling is never the idle one. No lock keeps another thread out of
++ * the idle context, so only one this thread recorded into is submitted. Where
++ * GL calls run on one driver thread (wink_kick), that is every context. A
++ * context that moves between threads is flushed as it is let go of, and opens
++ * its next encoder on the new one. */
++static void
++gex_wgpu_submit_idle(struct gex_wgpu_screen *screen)
++{
++   struct gex_wgpu_context *idle = NULL;
++   const thrd_t self = thrd_current();
++   simple_mtx_lock(&screen->doom_lock);
++   if (!screen->local_encoders && gex_wgpu_doomed_bytes >= GEX_WGPU_IDLE_BYTES) {
++      list_for_each_entry(struct gex_wgpu_context, ctx, &screen->open_encoders, open_link) {
++         if (screen->encoders_closed - ctx->encoder_opened_at < GEX_WGPU_IDLE_ENCODERS)
++            break;
++         if (!thrd_equal(ctx->encoder_thread, self))
++            continue;
++         idle = ctx;
++         break;
++      }
++   }
++   simple_mtx_unlock(&screen->doom_lock);
++   if (idle)
++      gex_wgpu_submit_pending_named(idle, "idle");
++}
++
+ /* After the pending encoder's work was submitted, or thrown away. */
+ static void
+ gex_wgpu_pending_encoder_closed(struct gex_wgpu_context *ctx)
+@@ -7580,8 +7665,10 @@ gex_wgpu_pending_encoder_closed(struct gex_wgpu_context *ctx)
+    struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
+    simple_mtx_lock(&screen->doom_lock);
+    list_del(&ctx->open_link);
++   ++screen->encoders_closed;
+    simple_mtx_unlock(&screen->doom_lock);
+    gex_wgpu_reap(screen);
++   gex_wgpu_submit_idle(screen);
+ }
+ 
+ /* Scoped device lock; see gex_wgpu_screen::device_lock. Nothing has to
+@@ -7634,8 +7721,6 @@ static void gex_wgpu_rt_scratch_copy(struct gex_wgpu_context *ctx,
+                                      struct pipe_resource *resource,
+                                      unsigned layer, bool into_scratch);
+ 
+-static void gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx,
+-                                          const char *why);
+ static void gex_wgpu_end_pass(struct gex_wgpu_context *ctx);
+ /* For the timing report: what closed each render pass (a write staged into
+  * the batch, a clear, a submit, another framebuffer, a counting or serial
+@@ -54275,6 +54360,7 @@ gex_wgpu_screen_destroy(struct pipe_screen *base)
+    _mesa_hash_table_destroy(screen->bgl_cache, NULL);
+    /* Every context is gone, and with it every open encoder. */
+    util_dynarray_foreach(&screen->doomed, struct gex_wgpu_doomed, d) {
++      gex_wgpu_doomed_bytes -= d->bytes;
+       gex_wgpu_free_buffer(d->buffer);
+       gex_wgpu_free_texture(d->texture);
+    }

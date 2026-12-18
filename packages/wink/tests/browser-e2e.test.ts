@@ -577,6 +577,7 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
     threaded.stdout.includes("WINK_MAIN_AFTER_SIBLING_EXIT_OK r=0 g=0 b=240"),
     "Missing WINK_MAIN_AFTER_SIBLING_EXIT_OK",
   )
+  assert.ok(threaded.stdout.includes("WINK_IDLE_CONTEXT_OK"), "Missing WINK_IDLE_CONTEXT_OK")
   const okMatch = threaded.stdout.match(
     /WINK_THREADED_OK webgpu_errors=0 device_lost=0 peak_pages=(\d+)/,
   )
