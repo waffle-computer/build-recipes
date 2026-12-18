@@ -122,6 +122,7 @@ export interface PreparedWaylandSdk {
 }
 
 export interface BuildWaylandSdkOptions {
+  readonly preflightSources?: WaylandSourcesJson
   readonly runInstaller?: SysrootInstaller
 }
 
@@ -211,8 +212,8 @@ async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise
 export function verifyOfflineWaylandSdkPreflight(
   archiveDir: string,
   targets: readonly WasiTarget[],
+  sources = readWaylandSourcesJson(),
 ): void {
-  const sources = readWaylandSourcesJson()
   for (const name of UPSTREAM_NAMES) {
     resolveOfflineTarball(archiveDir, name, sources[name])
   }
@@ -554,7 +555,7 @@ export async function buildWaylandSdk(
 ): Promise<PreparedWaylandSdk> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyOfflineWaylandSdkPreflight(archiveDir, targets)
+    verifyOfflineWaylandSdkPreflight(archiveDir, targets, options.preflightSources)
   }
   mkdirSync(waylandIncludeDir, { recursive: true })
   const sources = readWaylandSourcesJson()

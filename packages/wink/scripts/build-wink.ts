@@ -46,6 +46,7 @@ import {
   getTintSourcePins,
   verifyOfflineTintPreflight,
   type BuiltTintArtifact,
+  type TintUpstreamPins,
 } from "./build-tint.ts"
 
 const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
@@ -346,9 +347,17 @@ function installWinkNotices(
   )
 }
 
-export function verifyOfflineWinkPreflight(archiveDir: string, target: WasiTarget): void {
-  resolveOfflineArchive(archiveDir, "mesa-wink", sourcesLock.upstreams.mesaWink.archiveSha256)
-  verifyOfflineTintPreflight(archiveDir, target)
+export interface WinkPreflightPins extends TintUpstreamPins {
+  readonly mesaWink: MesaUpstreamPin
+}
+
+export function verifyOfflineWinkPreflight(
+  archiveDir: string,
+  target: WasiTarget,
+  upstreams: WinkPreflightPins = sourcesLock.upstreams,
+): void {
+  resolveOfflineArchive(archiveDir, "mesa-wink", upstreams.mesaWink.archiveSha256)
+  verifyOfflineTintPreflight(archiveDir, target, upstreams)
 }
 
 export interface BuildWinkOptions {

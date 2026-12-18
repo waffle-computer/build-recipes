@@ -41,16 +41,6 @@ static inline void waffle_cond_broadcast(waffle_cond_t *c) { pthread_cond_broadc
 static inline uint32_t waffle_atomic_inc(waffle_atomic_u32 *v) {
     return atomic_fetch_add_explicit(v, 1u, memory_order_relaxed) + 1u;
 }
-static inline int waffle_atomic_try_inc_nonzero(waffle_atomic_u32 *v) {
-    uint32_t cur = atomic_load_explicit(v, memory_order_acquire);
-    while (cur > 0u) {
-        if (atomic_compare_exchange_weak_explicit(
-                v, &cur, cur + 1u, memory_order_acq_rel, memory_order_acquire)) {
-            return 1;
-        }
-    }
-    return 0;
-}
 static inline uint32_t waffle_atomic_dec(waffle_atomic_u32 *v) {
     return atomic_fetch_sub_explicit(v, 1u, memory_order_acq_rel) - 1u;
 }
@@ -456,10 +446,11 @@ struct WaffleWgpuConnection {
     uint8_t reader_active;
     uint8_t in_batch_dispatch;
 #ifdef WAFFLE_WGPU_THREADED
+    size_t external_objects;
     pthread_t dispatcher_thread;
     uint8_t dispatcher_started;
     uint8_t dispatcher_ready;
-    uint8_t dispatcher_stop;
+    uint8_t dispatcher_in_callback;
     uint8_t dispatcher_exited;
 #endif
     uint32_t closed_reason;
@@ -527,9 +518,7 @@ void waffle_wgpu_conn_lock(WaffleWgpuConnection *conn);
 void waffle_wgpu_conn_unlock(WaffleWgpuConnection *conn);
 void waffle_wgpu_conn_unlock_and_dispatch(WaffleWgpuConnection *conn);
 #ifdef WAFFLE_WGPU_THREADED
-int waffle_wgpu_conn_try_retain(WaffleWgpuConnection *conn);
-int waffle_wgpu_conn_release_check(WaffleWgpuConnection *conn);
-int waffle_wgpu_conn_dispatch_spontaneous_and_release(WaffleWgpuConnection *conn);
+void waffle_wgpu_dispatch_spontaneous_and_unlock(WaffleWgpuConnection *conn);
 void *waffle_wgpu_dispatcher_main(void *arg);
 #endif
 int waffle_wgpu_conn_ensure_open(WaffleWgpuConnection *conn);

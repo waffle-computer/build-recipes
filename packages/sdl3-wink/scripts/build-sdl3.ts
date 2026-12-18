@@ -24,7 +24,11 @@ import {
   type PreparedWaylandSdk,
   type WaylandSdkTargetLibs,
 } from "../../webgpu-sdk/scripts/build-wayland-sdk.ts"
-import { buildWink, verifyOfflineWinkPreflight } from "../../wink/scripts/build-wink.ts"
+import {
+  buildWink,
+  verifyOfflineWinkPreflight,
+  type WinkPreflightPins,
+} from "../../wink/scripts/build-wink.ts"
 import {
   ensureAtomicPinnedSourceCache,
   extractTarballIntoDir,
@@ -402,10 +406,20 @@ function buildSdl3Target(
   }
 }
 
-function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTarget[]): void {
+interface SdlPreflightPins {
+  readonly sdl3: SdlUpstreamPin
+  readonly wink: WinkPreflightPins
+}
+
+function verifyOfflineSdl3Preflight(
+  archiveDir: string,
+  targets: readonly WasiTarget[],
+  pins?: SdlPreflightPins,
+): void {
   const primaryTarget = targets[0] ?? wasiTarget
-  resolveOfflineArchive(archiveDir, "sdl3", sourcesLock.upstreams.sdl3.archiveSha256)
-  verifyOfflineWinkPreflight(archiveDir, primaryTarget)
+  const sdl = pins?.sdl3 ?? sourcesLock.upstreams.sdl3
+  resolveOfflineArchive(archiveDir, "sdl3", sdl.archiveSha256)
+  verifyOfflineWinkPreflight(archiveDir, primaryTarget, pins?.wink)
   verifyOfflineWaylandSdkPreflight(archiveDir, targets)
   for (const target of targets) {
     resolveOfflineSysrootEnv({ target, cpp: true })
@@ -413,6 +427,7 @@ function verifyOfflineSdl3Preflight(archiveDir: string, targets: readonly WasiTa
 }
 
 export interface BuildSdl3Options {
+  readonly preflightPins?: SdlPreflightPins
   readonly runInstaller?: SysrootInstaller
 }
 
@@ -422,7 +437,7 @@ export async function buildSdl3(
 ): Promise<BuiltSdl3Artifacts> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyOfflineSdl3Preflight(archiveDir, targets)
+    verifyOfflineSdl3Preflight(archiveDir, targets, options.preflightPins)
   }
   const primaryTarget = targets[0] ?? wasiTarget
   const { env } = ensureWasiConfig(primaryTarget, true, options.runInstaller)

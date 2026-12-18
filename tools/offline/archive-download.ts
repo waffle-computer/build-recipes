@@ -22,7 +22,11 @@ type DownloadAttempt =
 
 export interface ArchiveDownloadOptions {
   readonly responseTimeoutMs?: number
+  /** Limit for one host's whole answer, body included. */
+  readonly downloadTimeoutMs?: number
 }
+
+type DownloadTimeouts = Required<ArchiveDownloadOptions>
 
 /** The pinned URL, followed by the same path on each GNU mirror when the pin is on ftp.gnu.org. */
 export function archiveDownloadUrls(url: string): readonly string[] {
@@ -31,7 +35,10 @@ export function archiveDownloadUrls(url: string): readonly string[] {
   return [url].concat(GNU_ARCHIVE_MIRRORS.map((mirror) => `${mirror}${path}`))
 }
 
-async function requestArchive(url: string, responseTimeoutMs: number): Promise<Response> {
+async function requestArchive(
+  url: string,
+  { responseTimeoutMs, downloadTimeoutMs }: DownloadTimeouts,
+): Promise<Response> {
   const unanswered = new AbortController()
   const timer = setTimeout(
     () => unanswered.abort(new Error(`no response within ${responseTimeoutMs} ms`)),
@@ -39,7 +46,7 @@ async function requestArchive(url: string, responseTimeoutMs: number): Promise<R
   )
   try {
     return await releaseDownload(url, {
-      signal: AbortSignal.any([unanswered.signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]),
+      signal: AbortSignal.any([unanswered.signal, AbortSignal.timeout(downloadTimeoutMs)]),
     })
   } finally {
     clearTimeout(timer)
@@ -54,9 +61,9 @@ async function requestArchive(url: string, responseTimeoutMs: number): Promise<R
 async function attemptDownload(
   archive: PinnedUpstreamArchive,
   url: string,
-  responseTimeoutMs: number,
+  timeouts: DownloadTimeouts,
 ): Promise<DownloadAttempt> {
-  const response = await requestArchive(url, responseTimeoutMs)
+  const response = await requestArchive(url, timeouts)
   if (!response.ok) {
     const final = url === archive.url && response.status === HTTP_NOT_FOUND
     return { failure: `HTTP ${response.status}`, final }
@@ -83,11 +90,14 @@ export async function downloadPinnedArchive(
   options: ArchiveDownloadOptions = {},
 ): Promise<Uint8Array> {
   const urls = archiveDownloadUrls(archive.url)
-  const defaultTimeout = urls.length > 1 ? MIRRORED_RESPONSE_TIMEOUT_MS : DOWNLOAD_TIMEOUT_MS
-  const responseTimeoutMs = options.responseTimeoutMs ?? defaultTimeout
+  const timeouts: DownloadTimeouts = {
+    responseTimeoutMs: urls.length > 1 ? MIRRORED_RESPONSE_TIMEOUT_MS : DOWNLOAD_TIMEOUT_MS,
+    downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS,
+    ...options,
+  }
   const failures: string[] = []
   for (const url of urls) {
-    const attempt = await attemptDownload(archive, url, responseTimeoutMs).catch(connectionFailure)
+    const attempt = await attemptDownload(archive, url, timeouts).catch(connectionFailure)
     if ("bytes" in attempt) return attempt.bytes
     failures.push(`${url}: ${attempt.failure}`)
     console.error(`${archive.label} archive download failed: ${url}: ${attempt.failure}`)

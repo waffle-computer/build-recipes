@@ -1,0 +1,33 @@
+name: Pinned Python build driver
+description: Restore or download the hash-checked Python 3.14 that drives CPython's WASI build, unpack it outside the cache and put it on PATH.
+runs:
+  using: composite
+  steps:
+    - name: Restore digest-checked Python build driver archive cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .waffle-cache/python-driver/archives
+        key: ${{ runner.os }}-python-driver-3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07
+
+    - name: Verify and unpack pinned Python build driver into private temp dir
+      shell: bash
+      env:
+        URL: https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz
+        SHA256: 3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07
+      run: |
+        set -euo pipefail
+        archive_dir="$PWD/.waffle-cache/python-driver/archives"
+        archive="$archive_dir/python-driver.tar.gz"
+        mkdir -p "$archive_dir"
+        if [[ ! -f "$archive" ]] || ! printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check --status; then
+          rm -f "$archive"
+          curl --fail --location --retry 3 --silent --show-error "$URL" -o "$archive.tmp"
+          printf '%s  %s\n' "$SHA256" "$archive.tmp" | sha256sum --check --status
+          mv -f "$archive.tmp" "$archive"
+        fi
+        printf '%s  %s\n' "$SHA256" "$archive" | sha256sum --check --status
+        python_dir="$RUNNER_TEMP/python-driver"
+        rm -rf "$python_dir"
+        mkdir -p "$python_dir"
+        tar -xzf "$archive" --strip-components=1 -C "$python_dir"
+        echo "$python_dir/bin" >> "$GITHUB_PATH"
