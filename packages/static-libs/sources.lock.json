@@ -97,6 +97,63 @@
       "dependencies": ["zlib"],
       "patches": []
     },
+    "bzip2": {
+      "name": "bzip2",
+      "version": "1.0.8",
+      "repository": "https://sourceware.org/git/bzip2.git",
+      "tag": "bzip2-1.0.8",
+      "archive": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+      "archiveSha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+      "archiveBytes": 810029,
+      "spdx": "bzip2-1.0.6",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "c6dbbf828498be844a89eaa3b84adbab3199e342eb5cb2ed2f0d4ba7ec0f38a3"
+        }
+      ],
+      "targets": ["wasm32-wasip1", "wasm32-wasip1-threads"],
+      "dependencies": [],
+      "patches": [
+        {
+          "path": "patches/cmake-build.patch",
+          "sha256": "052774a0e8ef47db7e112e758919508efdb46d4a077f96f61c8136b2c774d468"
+        }
+      ]
+    },
+    "sqlite": {
+      "name": "SQLite",
+      "version": "3.55.0",
+      "repository": "https://sqlite.org/src",
+      "tag": "version-3.55.0",
+      "archive": "https://sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+      "archiveSha256": "1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
+      "archiveBytes": 3418982,
+      "spdx": "BSD-3-Clause AND blessing",
+      "licenses": [
+        {
+          "path": "tea/license.terms",
+          "sha256": "66e056b6e8687f32af30d5187611b98b12a8f46f07aaf62f43585f276e8f0ac9"
+        },
+        {
+          "path": "fpfmt/LICENSE",
+          "sha256": "2d36597f7117c38b006835ae7f537487207d8ec407aa9d9980794b2030cbc067",
+          "url": "https://raw.githubusercontent.com/rsc/fpfmt/ec108cbb39e2cae8e1961d79ba34bd9cc8249f80/LICENSE"
+        }
+      ],
+      "credits": {
+        "adapted from the work of Ross Cox at https://github.com/rsc/fpfmt": "sqlite3Fp10Convert2 ports fpfmt's Parse, uscale and prescale. fpfmt/LICENSE covers it.",
+        "lifted from the fossil source code (http://fossil-scm.org)": "The delta functions of the RBU extension, which is compiled only with SQLITE_ENABLE_RBU."
+      },
+      "targets": ["wasm32-wasip1", "wasm32-wasip1-threads"],
+      "dependencies": [],
+      "patches": [
+        {
+          "path": "patches/cmake-build.patch",
+          "sha256": "d96d643c8d395e9ac309682a70d91af4aaa02f384b30f46dd223d9a2d30574e3"
+        }
+      ]
+    },
     "libpng": {
       "name": "libpng",
       "version": "1.6.58",
@@ -234,6 +291,10 @@
         {
           "path": "patches/test-namespace-scope-string.patch",
           "sha256": "8e977930f001225ba11befbacebafff5174cd780c9a4e0fc62a1bb7b235e3c24"
+        },
+        {
+          "path": "patches/test-thread-count.patch",
+          "sha256": "d6647cda436a8439501dde8d73f5b44e755fd5869f0cf0e4f851a399da388681"
         }
       ]
     },
@@ -415,7 +476,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
       "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
       "archiveBytes": 14122936,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ACES-Components AND LicenseRef-ICC-Software-License-0.2 AND X11",
       "licenses": [
         {
           "path": "LICENSE",
@@ -424,6 +485,21 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        },
+        {
+          "path": "openexr/ImathMatrix.h.txt",
+          "sha256": "ba95e0ea79a610bc3af9b1389abbb3d9c41a57c77414b0ae55a188e1e55d5c73",
+          "url": "https://github.com/AcademySoftwareFoundation/openexr/blob/0ac2ea34c8f3134148a5df4052e40f155b76f6fb/IlmBase/Imath/ImathMatrix.h#L1-L33"
+        },
+        {
+          "path": "aces-dev-1.0/LICENSE.md",
+          "sha256": "bf3c670191576ffb747ec98dfdc1872e0d4a79d27e93e1be7bc217e76f1c4256",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/fa1861cf39a5f2ecfd6bb3027e9bb2782c1cce9a/LICENSE.md"
+        },
+        {
+          "path": "aces-dev/LICENSE.md",
+          "sha256": "cf614fceabe08ebc5618bb79ab056ced3e68967cc32f60245bd64fabd6731833",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/1256fee50ee35548c6eab8eca854ff3349008489/LICENSE.md"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],

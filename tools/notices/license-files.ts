@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { isLicenseFile } from "./compiled-notices.ts"
 import { assertNonEmptyString, assertPlainObject } from "../json-strict.ts"
@@ -20,7 +20,7 @@ export interface LicenseFiles {
 
 export const NO_LICENSE_FILES: LicenseFiles = { included: [], shipped: {}, excluded: {} }
 
-function parseTextByPath(value: unknown, label: string): Record<string, string> {
+export function parseTextByPath(value: unknown, label: string): Record<string, string> {
   assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), label)
   return Object.fromEntries(
     Object.entries(value).map(([path, text]) => [path, assertNonEmptyString(text, label)]),
@@ -43,9 +43,10 @@ function listedPaths({ included, shipped, excluded }: LicenseFiles): string[] {
 }
 
 function licenseFilesIn(root: string, directory: string): string[] {
-  return readdirSync(join(root, directory), { withFileTypes: true })
-    .filter((entry) => entry.isFile() && isLicenseFile(entry.name))
-    .map((entry) => join(directory, entry.name))
+  return readdirSync(join(root, directory))
+    .filter(isLicenseFile)
+    .map((name) => join(directory, name))
+    .filter((path) => statSync(join(root, path)).isFile())
 }
 
 /** License files next to any of `files` or in a directory above them, as paths inside `root`. */

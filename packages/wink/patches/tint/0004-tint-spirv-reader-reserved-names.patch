@@ -1,0 +1,78 @@
+Upstream base: https://dawn.googlesource.com/dawn @ cdda346c7ce9483630118c275e20ee128b736afb
+License: BSD-3-Clause (Dawn).
+Purpose: Rename what SPIR-V calls by a WGSL reserved word, keyword, or predeclared type or enumerant, from the lists the WGSL parser checks.
+
+--- a/src/tint/lang/spirv/reader/ast_parser/namer.cc
++++ b/src/tint/lang/spirv/reader/ast_parser/namer.cc
+@@ -31,6 +31,7 @@
+ #include <unordered_set>
+ 
+ #include "src/tint/lang/core/enums.h"
++#include "src/tint/lang/wgsl/reserved_words.h"
+ #include "src/tint/utils/ice/ice.h"
+ #include "src/tint/utils/text/string_stream.h"
+ 
+@@ -38,8 +39,7 @@ namespace tint::spirv::reader::ast_parser {
+ 
+ namespace {
+ 
+-// The reserved words in WGSL.
+-// TODO(crbug.com/368114894) update this list to match the WGSL spec.
++// Words the reader avoids besides the ones of src/tint/lang/wgsl/reserved_words.h.
+ const char* kWGSLReservedWords[] = {
+     // Please keep this list sorted
+     "array",
+@@ -187,6 +187,11 @@ const char* kWGSLReservedWords[] = {
+     "workgroup",
+ };
+ 
++// Whether WGSL refuses the word as any identifier, a struct member's too.
++bool IsForbidden(const std::string& name) {
++    return wgsl::IsReserved(name) || wgsl::IsKeyword(name);
++}
++
+ }  // namespace
+ 
+ Namer::Namer(const FailStream& fail_stream) : fail_stream_(fail_stream) {
+@@ -200,6 +205,11 @@ Namer::Namer(const FailStream& fail_stream) : fail_stream_(fail_stream) {
+ 
+ Namer::~Namer() = default;
+ 
++bool Namer::IsRegistered(const std::string& name) const {
++    return name_to_id_.find(name) != name_to_id_.end() || IsForbidden(name) ||
++           wgsl::IsEnumName(name) || wgsl::IsTypeName(name);
++}
++
+ std::string Namer::Sanitize(const std::string& suggested_name) {
+     if (suggested_name.empty()) {
+         return "empty";
+@@ -314,10 +324,10 @@ void Namer::ResolveMemberNamesForStruct(uint32_t struct_id, uint32_t num_members
+ 
+     std::unordered_set<std::string> used_names;
+ 
+-    // Returns a name, based on the suggestion, which does not equal
+-    // any name in the used_names set.
++    // Returns a name, based on the suggestion, which WGSL allows and does not
++    // equal any name in the used_names set.
+     auto disambiguate_name = [&used_names](const std::string& suggestion) -> std::string {
+-        if (used_names.find(suggestion) == used_names.end()) {
++        if (!IsForbidden(suggestion) && used_names.find(suggestion) == used_names.end()) {
+             // There is no collision.
+             return suggestion;
+         }
+--- a/src/tint/lang/spirv/reader/ast_parser/namer.h
++++ b/src/tint/lang/spirv/reader/ast_parser/namer.h
+@@ -67,10 +67,9 @@ class Namer {
+     bool HasName(uint32_t id) { return id_to_name_.find(id) != id_to_name_.end(); }
+ 
+     /// @param name a string
+-    /// @returns true if the string has been registered as a name.
+-    bool IsRegistered(const std::string& name) const {
+-        return name_to_id_.find(name) != name_to_id_.end();
+-    }
++    /// @returns true if the string has been registered as a name, or means
++    /// something in WGSL already.
++    bool IsRegistered(const std::string& name) const;
+ 
+     /// @param id the SPIR-V ID
+     /// @returns the name for the ID. It must have been registered.

@@ -218,8 +218,6 @@ function checkExtractedLicenses(bashDir = bashUpstreamDir): void {
     "Tracked LICENSE.readline checksum mismatch",
   )
   checkSourceHeaders(bashDir, bash.bundledNotices.termcap, "/* Emacs")
-  // The C files generated from these templates leave out their headers.
-  checkSourceHeaders(bashDir, bash.bundledNotices.builtins, "$PRODUCES")
   verifyCompiledNotices(familyUpstream(FAMILY.BASH), {
     pin: bash.archiveSha256,
     root: bashDir,
