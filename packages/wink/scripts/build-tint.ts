@@ -239,7 +239,7 @@ function installTintNotices(
       sourceDir,
       buildDir,
       includeDir: join(outDir, "include"),
-      compiled: ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
+      ...ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
     }),
   )
 }

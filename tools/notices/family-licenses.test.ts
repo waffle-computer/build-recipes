@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
 import { resolve } from "node:path"
 import { deriveUpstreamsFromSourceLock, FAMILY_LICENSE_METADATA } from "../family-spec.ts"
 import { FAMILY } from "../release-schema.ts"
@@ -10,8 +11,9 @@ import {
 } from "./compiled-sources.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
+const LGPL_NAME = /GNU (?:Lesser|Library) General Public License/i
 const LGPL_VERSION =
-  /GNU (?:Lesser|Library) General Public License(?: as published by the Free Software Foundation)?[;,]? (?:either )?version (\d(?:\.\d)?)/gi
+  /GNU (?:Lesser|Library) General Public License(?: as published by the Free Software Foundation)?[;,]? (?:either )?version (\d(?:\.\d)?)|version (\d(?:\.\d)?) of the GNU (?:Lesser|Library) General Public License/gi
 /** LGPL-2.0-or-later code ships under the 2.1 text: no file here is under 2.0 alone. */
 const DECLARED_FOR: Readonly<Record<string, string>> = {
   "2": "LGPL-2.1-or-later",
@@ -19,11 +21,21 @@ const DECLARED_FOR: Readonly<Record<string, string>> = {
   "3": "LGPL-3.0-or-later",
 }
 
-/** LGPL versions the notices name, whatever comment style wraps the lines. */
-function lgplVersions(notices: string): string[] {
-  const text = notices.replace(/[\s/*#]+/g, " ")
-  return Array.from(new Set(Array.from(text.matchAll(LGPL_VERSION), ([, version = ""]) => version)))
+/** LGPL versions one notice names, whatever comment style wraps its lines. */
+function namedVersions(notice: string): string[] {
+  const text = notice.replace(/[\s/*#]+/g, " ")
+  const versions = Array.from(
+    text.matchAll(LGPL_VERSION),
+    ([, after, before]) => after ?? before ?? "",
+  )
+  assert.ok(versions.length > 0 || !LGPL_NAME.test(text), `No LGPL version is read from: ${notice}`)
+  return versions
 }
+
+function lgplVersions(notices: string): string[] {
+  return Array.from(new Set(notices.split(/^## /m).flatMap(namedVersions)))
+}
+
 const FAMILIES = Object.values(FAMILY).filter(isCompiledFamily)
 
 describe.each(FAMILIES)("licenses of the C files in %s", (family) => {
@@ -51,4 +63,12 @@ test("finds the LGPL versions in wrapped comments", () => {
 # GNU Library General Public License, version 2
 `
   expect(lgplVersions(notices)).toEqual(["2.1", "2"])
+  const reversed = "under version 2.1 of the GNU Lesser General Public License"
+  expect(lgplVersions(reversed)).toEqual(["2.1"])
+})
+
+test("fails on a notice that names the LGPL in words it does not know", () => {
+  const notices =
+    "## one\n\nGNU Lesser General Public License, version 3\n\n## two\n\nthe GNU Lesser General Public License (v2.1)\n"
+  expect(() => lgplVersions(notices)).toThrow(/No LGPL version is read from: two/)
 })

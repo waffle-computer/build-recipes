@@ -125,6 +125,7 @@ function installWebGpuNotices(outDir: string): void {
         includeDir: stagedIncludeDir,
         // The rest of what it compiles is the package's and the runtime's own.
         compiled: [],
+        inputs: [],
       }),
     ),
   )

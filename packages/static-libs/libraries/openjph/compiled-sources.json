@@ -54,6 +54,7 @@
     "src/core/transform/ojph_transform.h",
     "src/core/transform/ojph_transform_local.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

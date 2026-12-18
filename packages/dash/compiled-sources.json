@@ -62,6 +62,7 @@
       "<source>/src/builtins.c": ["src/mkbuiltins", "src/builtins.def.in"],
       "<source>/src/init.c": ["src/mkinit.c"],
       "<source>/src/nodes.c": ["src/mknodes.c", "src/nodetypes", "src/nodes.c.pat"],
+      "<source>/src/signames.c": ["src/mksignames.c"],
       "<source>/src/syntax.c": ["src/mksyntax.c"],
       "<working directory>/../config.h": ["config.h.in"],
       "<working directory>/builtins.h": ["src/mkbuiltins", "src/builtins.def.in"],
@@ -70,9 +71,7 @@
       "<working directory>/token.h": ["src/mktokens"],
       "<working directory>/token_vars.h": ["src/mktokens"]
     },
-    "written": {
-      "<source>/src/signames.c": "An array of signal names, printed by a build tool taken from Bash"
-    }
+    "written": {}
   },
   "licenses": {
     "included": [],
