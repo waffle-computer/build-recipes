@@ -1,0 +1,53 @@
+{
+  "pin": "b4275d83fb95521510e389b8d13af10298ed5bed1c8e13efd961d91b1105e462",
+  "files": [
+    "config/ImathConfig.h.in",
+    "src/Imath/ImathBox.h",
+    "src/Imath/ImathBoxAlgo.h",
+    "src/Imath/ImathColor.h",
+    "src/Imath/ImathColorAlgo.cpp",
+    "src/Imath/ImathColorAlgo.h",
+    "src/Imath/ImathEuler.h",
+    "src/Imath/ImathExport.h",
+    "src/Imath/ImathForward.h",
+    "src/Imath/ImathFrame.h",
+    "src/Imath/ImathFrustum.h",
+    "src/Imath/ImathFrustumTest.h",
+    "src/Imath/ImathFun.cpp",
+    "src/Imath/ImathFun.h",
+    "src/Imath/ImathGL.h",
+    "src/Imath/ImathGLU.h",
+    "src/Imath/ImathInt64.h",
+    "src/Imath/ImathInterval.h",
+    "src/Imath/ImathLine.h",
+    "src/Imath/ImathLineAlgo.h",
+    "src/Imath/ImathMath.h",
+    "src/Imath/ImathMatrix.h",
+    "src/Imath/ImathMatrixAlgo.cpp",
+    "src/Imath/ImathMatrixAlgo.h",
+    "src/Imath/ImathNamespace.h",
+    "src/Imath/ImathPlane.h",
+    "src/Imath/ImathPlatform.h",
+    "src/Imath/ImathQuat.h",
+    "src/Imath/ImathRandom.cpp",
+    "src/Imath/ImathRandom.h",
+    "src/Imath/ImathRoots.h",
+    "src/Imath/ImathShear.h",
+    "src/Imath/ImathSphere.h",
+    "src/Imath/ImathTypeTraits.h",
+    "src/Imath/ImathVec.h",
+    "src/Imath/ImathVecAlgo.h",
+    "src/Imath/half.cpp",
+    "src/Imath/half.h",
+    "src/Imath/halfFunction.h",
+    "src/Imath/halfLimits.h",
+    "src/Imath/toFloat.h"
+  ],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "LICENSE.md": "licenses/LICENSE.md"
+    },
+    "excluded": {}
+  }
+}
