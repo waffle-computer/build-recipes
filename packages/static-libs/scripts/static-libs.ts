@@ -350,11 +350,11 @@ function checkSources(
   const build = { sourceDir: dirs.source, buildDir: dirs.build }
   const outputs = request.recipe.libraryTargets
   // A header-only library compiles nothing of its own.
-  const compiled =
+  const read =
     outputs.length > 0
       ? ninjaBuildSources({ ...build, ninja: request.host.tools.ninja, outputs })
-      : []
-  const sources = librarySources({ ...build, includeDir, compiled })
+      : { compiled: [], inputs: [] }
+  const sources = librarySources({ ...build, ...read, includeDir })
   if (request.recordSources) request.recordSources(request.library, dirs.source, sources)
   else assertLibrarySourcesRecorded(staticLibraryUpstream(repoRoot, request.library), sources)
 }

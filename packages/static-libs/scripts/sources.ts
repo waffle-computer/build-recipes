@@ -49,13 +49,15 @@ export function readStaticLibraryArchive(
 }
 
 function verifyLicenses(library: StaticLibrary, pin: StaticLibraryPin, tree: string): void {
-  for (const license of pin.licenses) {
-    const tracked = resolve(repoRoot, trackedLicensePath(library, license))
+  for (const license of pin.licenses.filter(({ url }) => url === undefined)) {
     assert.equal(
       sha256Hex(readFileSync(resolve(tree, license.path))),
       license.sha256,
       `${library} upstream ${license.path} differs from the lock`,
     )
+  }
+  for (const license of pin.licenses) {
+    const tracked = resolve(repoRoot, trackedLicensePath(library, license))
     assert.equal(
       sha256Hex(readFileSync(tracked)),
       license.sha256,

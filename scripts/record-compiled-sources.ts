@@ -15,8 +15,9 @@ import { runTracedBuild } from "./traced-build.ts"
 
 /**
  * Rebuild a family and record which upstream files it compiles, with the notices they carry.
- * Review the diff: a name under `generated` must be a file the build writes. Naming a build step
- * runs that one alone, which is enough when it prepares and compiles the upstream by itself.
+ * Review the diff: a name under `generated` must be a file the build writes, and an empty list there
+ * needs the upstream files it is made from. Naming a build step runs that one alone, which is
+ * enough when it prepares and compiles the upstream by itself.
  */
 async function main(family: string | undefined, stepName: string | undefined): Promise<void> {
   assert.ok(

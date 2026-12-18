@@ -419,7 +419,7 @@
       "archive": "https://github.com/AcademySoftwareFoundation/OpenColorIO/archive/refs/tags/v2.5.0.tar.gz",
       "archiveSha256": "124e2bfa8a9071959d6ddbb64ffbf78d3f6fe3c923ae23e96a6bbadde1af55b6",
       "archiveBytes": 14122936,
-      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ICC-Software-License-0.2 AND X11",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND LicenseRef-ACES-Components AND LicenseRef-ICC-Software-License-0.2 AND X11",
       "licenses": [
         {
           "path": "LICENSE",
@@ -428,6 +428,21 @@
         {
           "path": "THIRD-PARTY.md",
           "sha256": "2e0df1b675fcd133b78360b4d40539518ea1c2081be68e91a456fb9db51c5009"
+        },
+        {
+          "path": "openexr/ImathMatrix.h.txt",
+          "sha256": "ba95e0ea79a610bc3af9b1389abbb3d9c41a57c77414b0ae55a188e1e55d5c73",
+          "url": "https://github.com/AcademySoftwareFoundation/openexr/blob/0ac2ea34c8f3134148a5df4052e40f155b76f6fb/IlmBase/Imath/ImathMatrix.h#L1-L33"
+        },
+        {
+          "path": "aces-dev-1.0/LICENSE.md",
+          "sha256": "bf3c670191576ffb747ec98dfdc1872e0d4a79d27e93e1be7bc217e76f1c4256",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/fa1861cf39a5f2ecfd6bb3027e9bb2782c1cce9a/LICENSE.md"
+        },
+        {
+          "path": "aces-dev/LICENSE.md",
+          "sha256": "cf614fceabe08ebc5618bb79ab056ced3e68967cc32f60245bd64fabd6731833",
+          "url": "https://raw.githubusercontent.com/ampas/aces-dev/1256fee50ee35548c6eab8eca854ff3349008489/LICENSE.md"
         }
       ],
       "targets": ["wasm32-wasip1-threads"],

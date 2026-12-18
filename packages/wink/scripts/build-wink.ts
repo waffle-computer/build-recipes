@@ -307,6 +307,7 @@ function computeWinkBuildKey(
       patches: patchHashes,
       license: sourcesLock.upstreams.mesaWink.license,
       licenseTexts: sourcesLock.upstreams.mesaWink.licenseTexts,
+      unshippedNotices: sourcesLock.upstreams.mesaWink.unshippedNotices,
       packageLicense: sha256File(packageLicenseFile),
       noticeTool: noticeToolDigest(),
       winkWaffleSources: WINK_WAFFLE_SOURCES.map((relPath) =>
@@ -342,7 +343,7 @@ function installWinkNotices(
         sourceDir,
         buildDir,
         includeDir: join(outDir, "include"),
-        compiled: ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
+        ...ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
       }),
     ),
   )

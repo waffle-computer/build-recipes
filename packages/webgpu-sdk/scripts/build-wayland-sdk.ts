@@ -448,7 +448,8 @@ function installWaylandNotices(outDir: string, sources: readonly string[]): void
         sourceDir: waylandBuildDir,
         buildDir: waylandBuildDir,
         includeDir: waylandIncludeDir,
-        compiled: sources.concat(headers, protocols),
+        compiled: sources.concat(headers),
+        inputs: protocols,
       }),
     ),
   )
