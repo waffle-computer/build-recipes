@@ -84,6 +84,39 @@ function shellGate(command: string, hangCapMs: number): FakeGate {
   return { ...gate, step: { ...gate.step, command: "sh", args: ["-c", command], hangCapMs } }
 }
 
+/** A gate with a child in another process group, which it stops when it is asked to stop itself. */
+function detachedChildGate(hangCapMs: number): FakeGate {
+  const gate = fakeGate({ output: "", status: 0, failures: 0 })
+  const script = `const { spawn } = require("node:child_process")
+const child = spawn("sleep", ["300"], { detached: true, stdio: "ignore" })
+const stop = () => {
+  process.kill(-child.pid, "SIGKILL")
+  process.exit(1)
+}
+process.on("SIGINT", stop)
+process.on("SIGTERM", stop)
+require("node:fs").writeFileSync("pid", child.pid + "\\n")`
+  return { ...gate, step: { ...gate.step, args: ["-e", script], hangCapMs } }
+}
+
+/** Runs a gate in another process, stops that process, and returns the signal that ended it. */
+async function stopRunner(
+  gate: FakeGate,
+  signal: NodeJS.Signals,
+): Promise<Bun.Subprocess["signalCode"]> {
+  const module = JSON.stringify(join(import.meta.dirname, "run-gate.ts"))
+  const script = `const { runGate } = await import(${module})
+await runGate(${JSON.stringify(gate.step)}, [])`
+  // SIGQUIT dumps core by default, and a limit of one byte turns that off.
+  const parent = Bun.spawn(["prlimit", "--core=1", process.execPath, "-e", script], {
+    stdout: "ignore",
+  })
+  await until(() => recordedPid(gate) !== undefined)
+  parent.kill(signal)
+  await parent.exited
+  return parent.signalCode
+}
+
 function recordedPid({ step }: FakeGate): number | undefined {
   const path = join(step.cwd, "pid")
   const text = existsSync(path) ? readFileSync(path, "utf8") : ""
@@ -225,18 +258,43 @@ describe("runGate", () => {
     await expectGone(gate)
   })
 
-  test("takes the gate's processes along when it is stopped", async () => {
-    const gate = shellGate("sleep 300 & echo $! > pid; wait", HANG_CAP_MS)
-    const module = JSON.stringify(join(import.meta.dirname, "run-gate.ts"))
-    const script = `const { runGate } = await import(${module})
-await runGate(${JSON.stringify(gate.step)}, [])`
-    const parent = Bun.spawn([process.execPath, "-e", script], { stdout: "ignore" })
-    await until(() => recordedPid(gate) !== undefined)
-    parent.kill("SIGTERM")
-    await parent.exited
-    expect(parent.signalCode).toBe("SIGTERM")
+  test("lets a hung command stop what it started in another process group", async () => {
+    const gate = detachedChildGate(5_000)
+    await expect(runGate(gate.step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
     await expectGone(gate)
   })
+
+  test("fails a hung command that exits with status 0 when it is asked to stop", async () => {
+    const gate = shellGate("trap 'exit 0' TERM; echo $$ > pid; while :; do sleep 0.1; done", 5_000)
+    const gates: FamilyBundleGateResult[] = []
+    await expect(runGate(gate.step, gates, runner(gate, []))).rejects.toThrow("hung and was killed")
+    expect(gates).toEqual([])
+  })
+
+  test("kills a hung command that ignores the request to stop", async () => {
+    const gate = shellGate("trap '' TERM; echo $$ > pid; while :; do sleep 0.1; done", 5_000)
+    await expect(runGate(gate.step, [], runner(gate, []))).rejects.toThrow("hung and was killed")
+    await expectGone(gate)
+  })
+
+  // A shell's background command ignores SIGINT and SIGQUIT, so only the kill ends it.
+  test.each(["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const)(
+    "takes the gate's processes along when %s stops it",
+    async (signal) => {
+      const gate = shellGate("sleep 300 & echo $! > pid; wait", HANG_CAP_MS)
+      expect(await stopRunner(gate, signal)).toBe(signal)
+      await expectGone(gate)
+    },
+  )
+
+  test.each(["SIGINT", "SIGTERM"] as const)(
+    "lets the gate stop what it started in another process group when %s stops it",
+    async (signal) => {
+      const gate = detachedChildGate(HANG_CAP_MS)
+      expect(await stopRunner(gate, signal)).toBe(signal)
+      await expectGone(gate)
+    },
+  )
 
   test("does not retry when the running Bun is not 1.4.4", async () => {
     const gate = fakeGate({ output: fixture("allocator-malloc-ci.txt"), status: 139, failures: 1 })

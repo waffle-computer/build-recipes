@@ -141,8 +141,9 @@ export interface StaticLibraryPin {
   readonly selectedFrom?: string
   readonly licenses: readonly StaticLibraryLicense[]
   /**
-   * Every comment in the compiled files that says code was adapted from somewhere else, with what
-   * that means for the licenses. A library without this field is not checked.
+   * The comments in the compiled files that say code came from somewhere else, with what that means
+   * for the licenses. Only the phrases that `credits.ts` knows are found. A library without this
+   * field is not checked.
    */
   readonly credits?: Readonly<Record<string, string>>
   readonly targets: readonly StaticLibraryTarget[]
