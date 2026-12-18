@@ -118,9 +118,9 @@ Purpose: Keep shader image views between draws, so the bind group cache can find
 +      for (unsigned way = 0; way < GEX_WGPU_IMAGE_VIEW_WAYS; ++way)
 +         if (ctx->image_views[i][way].view)
 +            wgpuTextureViewRelease(ctx->image_views[i][way].view);
-    ctx->persistent = NULL;
-    ctx->persistent_count = ctx->persistent_capacity = 0;
     for (unsigned i = 0; i < GEX_WGPU_MAX_SO_BUFFERS; ++i) {
+       pipe_so_target_reference(&ctx->so_targets[i], NULL);
+    pipe_resource_reference(&ctx->uploaded_indices, NULL);
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
 @@ -1097,6 +1097,54 @@ fragment_image_access(void)
