@@ -109,7 +109,7 @@ describe("static-libs lock", () => {
   })
 
   test("a family's notices carry the license files and compiled notices of what it links", () => {
-    for (const family of [FAMILY.TAR, FAMILY.GIT_WASI]) {
+    for (const family of Object.values(FAMILY)) {
       const shipped = staticLibraryNotices(repoRoot, family).join("\n")
       for (const library of FAMILY_STATIC_LIBRARIES[family] ?? []) {
         const compiled = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))

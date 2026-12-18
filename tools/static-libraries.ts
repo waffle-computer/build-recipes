@@ -109,6 +109,7 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
 

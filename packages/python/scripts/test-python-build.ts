@@ -165,7 +165,7 @@ test("CPython uses the installed SDK helper with explicit repo and family roots"
   assert.equal(familyTargetRoot, resolve(import.meta.dirname, "../.build/python"))
   const source = readFileSync(new URL("./build-python.ts", import.meta.url), "utf8")
   assert.match(source, /wasiSysrootCommand\(recipe\)/)
-  assert.match(source, /wasiBuildConfiguration\(\{ \.\.\.recipe, env \}, pythonLinkOptions\)/)
+  assert.match(source, /wasiBuildConfiguration\(recipe, pythonLinkOptions\)/)
   assert.match(source, /const pythonLinkOptions = \{ profile: true, sockets: true \} as const/)
   assert.match(source, /verifyLinkedInventoryArtifacts/)
   assert.doesNotMatch(source, /esbuild|packages\/waffle/)
@@ -177,6 +177,7 @@ test("logical recipe normalization produces identical receipts across different 
     sysroot: "/tmp/root-a/sysroot",
     processObject: "/tmp/root-a/sysroot/lib/waffle-process.o",
     socketsObject: "/tmp/root-a/sysroot/lib/waffle-sockets.o",
+    zlibPrefix: "/tmp/root-a/zlib/prefix",
     cFlags: ["-mllvm"],
     cLinkFlags: [],
   }
@@ -185,6 +186,7 @@ test("logical recipe normalization produces identical receipts across different 
     sysroot: "/var/tmp/root-b/sysroot",
     processObject: "/var/tmp/root-b/sysroot/lib/waffle-process.o",
     socketsObject: "/var/tmp/root-b/sysroot/lib/waffle-sockets.o",
+    zlibPrefix: "/var/tmp/root-b/zlib/prefix",
     cFlags: ["-mllvm"],
     cLinkFlags: [],
   }
@@ -195,6 +197,7 @@ test("logical recipe normalization produces identical receipts across different 
         CFLAGS: `--sysroot=${cfg.sysroot} -Oz`,
         CPPFLAGS: `--sysroot=${cfg.sysroot}`,
         LDFLAGS: `--sysroot=${cfg.sysroot} ${cfg.processObject} ${cfg.socketsObject}`,
+        ZLIB_LIBS: `${cfg.zlibPrefix}/lib/libz.a`,
       },
     },
   ]
@@ -205,6 +208,7 @@ test("logical recipe normalization produces identical receipts across different 
   assert.ok(!JSON.stringify(normalizedA).includes(commandHarness))
   assert.ok(JSON.stringify(normalizedA).includes("<wasi-command>"))
   assert.ok(JSON.stringify(normalizedA).includes("<sysroot>"))
+  assert.equal(normalizedA[0]?.ZLIB_LIBS, "<zlib>/lib/libz.a")
 })
 
 test("official build stages link shared waffle-process.o and waffle-sockets.o, use the Node WASI command runner, and cap memory", async (context) => {
@@ -236,6 +240,7 @@ test("official build stages link shared waffle-process.o and waffle-sockets.o, u
   const result = await compilePythonWasi(work, {
     recipe: wasiFixture.recipe,
     prepare: async () => ({ source: "/src", initialLib: "/src/Lib" }),
+    zlib: async () => "/zlib",
     execute(command, args, options) {
       calls.push({ command, args, cwd: options.cwd, env: options.env })
     },
@@ -274,6 +279,7 @@ test("official build stages link shared waffle-process.o and waffle-sockets.o, u
       assert.equal(step.env.CFLAGS, undefined)
       assert.equal(step.env.CPPFLAGS, undefined)
       assert.equal(step.env.LDFLAGS, undefined)
+      assert.equal(step.env.ZLIB_LIBS, undefined)
       continue
     }
     assert.deepEqual(stageArgs, [
@@ -289,6 +295,8 @@ test("official build stages link shared waffle-process.o and waffle-sockets.o, u
       "ac_cv_lib_util_forkpty=no",
     ])
     assert.ok(stageArgs[2]?.includes(commandHarness))
+    assert.equal(step.env.ZLIB_CFLAGS, "-I/zlib/include")
+    assert.equal(step.env.ZLIB_LIBS, "/zlib/lib/libz.a")
     const optimized = `--target=wasm32-wasip1 --sysroot=${wasiFixture.config.sysroot} -Oz -flto`
     assert.equal(step.env.CFLAGS, `${optimized} ${expectedSjljCompileFlags.join(" ")}`)
     assert.equal(
@@ -527,6 +535,7 @@ test("full serialized producer receipts are byte-identical across different SDK 
       sysroot: resolve(directory, `${prefix}/sysroot`),
       processObject: resolve(directory, `${prefix}/sysroot/lib/waffle-process.o`),
       socketsObject: resolve(directory, `${prefix}/sysroot/lib/waffle-sockets.o`),
+      zlibPrefix: resolve(directory, `${prefix}/zlib`),
       cFlags: ["-mllvm"],
       cLinkFlags: [],
     }
