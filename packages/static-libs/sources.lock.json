@@ -237,7 +237,7 @@
         },
         {
           "path": "patches/test-thread-count.patch",
-          "sha256": "fffe79de1b7ffd9bc58e33604b63c59045eeacbda7e09a76f047dfed8f69b63b"
+          "sha256": "d6647cda436a8439501dde8d73f5b44e755fd5869f0cf0e4f851a399da388681"
         }
       ]
     },

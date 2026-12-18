@@ -42,3 +42,29 @@
  
          testWriteRead (1, 1, 5, tempDir);
          testWriteRead (2, 2, 10, tempDir);
+--- a/src/test/OpenEXRTest/testRgbaThreading.cpp
++++ b/src/test/OpenEXRTest/testRgbaThreading.cpp
+@@ -172,7 +172,9 @@
+             return;
+         }
+ 
+-        for (int i = 0; i < 10000; i++)
++        // Each resize starts about ten threads on average, and every thread starts a Worker, so
++        // upstream's 10,000 resizes would take over an hour.
++        for (int i = 0; i < 200; i++)
+         {
+             int numThreads = int (rand1.nextf () * 32 + 0.5f);
+             setGlobalThreadCount (numThreads);
+--- a/src/test/OpenEXRTest/testMultiTiledPartThreading.cpp
++++ b/src/test/OpenEXRTest/testMultiTiledPartThreading.cpp
+@@ -516,7 +516,9 @@
+         for (int pt1 = 0; pt1 < 3; pt1++)
+             for (int pt2 = 0; pt2 < 3; pt2++)
+                 for (int lm = 0; lm < 3; lm++)
+-                    for (int size = 1; size < min (width, height); size += 50)
++                    // Every level of every file starts two new pools, and every thread starts
++                    // a Worker, so two tile sizes run here instead of upstream's four.
++                    for (int size = 1; size < min (width, height); size += 100)
+                     {
+                         pixelTypes[0] = pt1;
+                         pixelTypes[1] = pt2;
