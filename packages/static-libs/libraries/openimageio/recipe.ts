@@ -125,6 +125,9 @@ export default {
       `-DOpenImageIO_REQUIRED_DEPS=${REQUIRED_DEPS.join(";")}`,
       // OIIO's SIMD paths are SSE/AVX/NEON intrinsics; WebAssembly takes the scalar code.
       "-DUSE_SIMD=0",
+      // Upstream's switch for shared CI machines. It allows timer_test's sleeps to run late and
+      // shortens the benchmarks in the other unit tests. The libraries do not use it.
+      "-DOIIO_CI=ON",
     ].concat(
       DISABLED_INTEGRATIONS.map((name) => `-DUSE_${name}=OFF`),
       DISABLED_FORMATS.map((name) => `-DENABLE_${name}=OFF`),

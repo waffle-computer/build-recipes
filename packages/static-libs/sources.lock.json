@@ -554,6 +554,10 @@
       ],
       "patches": [
         {
+          "path": "patches/benchmark-32bit-iterations.patch",
+          "sha256": "d7332be6e79b0282a04d84f8df12a641cdecb7133ea59d4e24e59fdd73db4a9b"
+        },
+        {
           "path": "patches/dds-volume-tiles.patch",
           "sha256": "c1271a79124558831f0144858f682998a67a62905a57e8ded6dbf473f2c8179b"
         },

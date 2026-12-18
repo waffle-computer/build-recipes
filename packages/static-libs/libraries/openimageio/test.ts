@@ -205,11 +205,16 @@ async function prepareFilesystemTest({ runtime, directory }: LibraryTestContext)
   }
 }
 
-export default (async (context) => {
+async function upstreamPart(context: LibraryTestContext): Promise<void> {
   await prepareFilesystemTest(context)
   await runUpstreamTests(context)
+}
+
+async function imagesPart(context: LibraryTestContext): Promise<void> {
   const consume = consumer(context)
   await checkImages(context, consume)
   await checkDamagedFiles(consume)
   await checkLargeImages(context, consume)
-}) satisfies LibraryTest
+}
+
+export default [upstreamPart, imagesPart] satisfies readonly LibraryTest[]
