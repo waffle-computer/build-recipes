@@ -6,7 +6,7 @@
       "revision": "4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9",
       "archive": "https://github.com/libsdl-org/SDL/archive/4e674cb5601907a402fe4bdee0d1cd23fcb0a5e9.tar.gz",
       "archiveSha256": "1675e9017c9995b07653ef54f8ccbf1f25b02ca0194afda4813aa646c72569e3",
-      "license": "Zlib AND MIT AND BSD-3-Clause AND SunPro AND Apache-2.0 AND Unlicense AND HPND-sell-variant",
+      "license": "Zlib AND MIT AND BSD-3-Clause AND SunPro AND Apache-2.0 AND Unlicense AND HPND-sell-variant AND BSD-2-Clause AND IJG",
       "licenseTexts": [
         {
           "path": "LICENSE.txt",
@@ -23,6 +23,21 @@
         {
           "path": "src/hidapi/LICENSE-bsd.txt",
           "sha256": "30eb1bef29b46f8ba7ab8b416035dbd93cb034a45481dd97815b944284582cd2"
+        }
+      ],
+      "portedLicenses": [
+        {
+          "covers": "src/video/SDL_blit_slow.c",
+          "path": "licenses/float2half-LICENSE.txt",
+          "sha256": "591affb75646ff69de09f3d1929c403e39d246cebba9f3591e78a2c634d56e9a",
+          "url": "https://forums.developer.nvidia.com/t/39786/10"
+        },
+        {
+          "covers": "src/video/stb_image.h",
+          "path": "licenses/ijg-README.txt",
+          "sha256": "4cf9c190f184019b61c36bcc49d4a24ffeb2a838c6f1690d6c4db14cfb2d0478",
+          "url": "https://www.ijg.org/files/jpegsrc.v6b.tar.gz",
+          "statement": "This software is based in part on the work of the Independent JPEG Group."
         }
       ],
       "excludedLicenses": {

@@ -19,6 +19,7 @@ export const NOTICE_TOOL_FILES: readonly string[] = [
   "library-sources.ts",
   "license-files.ts",
   "ninja-sources.ts",
+  "printed-notices.ts",
   "source-notices.ts",
 ]
 
@@ -48,6 +49,15 @@ export interface PinnedLicense {
   readonly sha256: string
 }
 
+/** The license of code an upstream ported from another project without its notice. */
+export interface PortedLicense extends PinnedLicense {
+  /** The file with the ported code, inside the upstream's tree. `path` is inside the package. */
+  readonly covers: string
+  readonly url: string
+  /** A sentence the license asks to see beside the program. */
+  readonly statement?: string
+}
+
 /** One upstream of a library, as its package's lock describes it. */
 export interface LibraryUpstream {
   readonly name: string
@@ -57,6 +67,7 @@ export interface LibraryUpstream {
   readonly license: string
   /** License files to install whole. Paths are inside the upstream's tree. */
   readonly licenseTexts: readonly PinnedLicense[]
+  readonly portedLicenses?: readonly PortedLicense[]
   /** License files beside or above compiled files that do not apply, with the reason. */
   readonly excludedLicenses?: Readonly<Record<string, string>>
   /** Notices in the files its build generates others from that do not ship. */
@@ -68,11 +79,31 @@ function pinnedLicenseSections(
   sourceDir: string,
   { name, directory = "", licenseTexts }: LibraryUpstream,
 ): NoticeSection[] {
-  return licenseTexts.map(({ path, sha256 }) => {
-    const bytes = readFileSync(join(sourceDir, directory, path))
-    const actual = createHash("sha256").update(bytes).digest("hex")
-    assert.equal(actual, sha256, `License text of ${name} changed: ${path}`)
-    return { heading: `${name} / ${path}`, body: bytes.toString("utf8") }
+  return licenseTexts.map((license) => ({
+    heading: `${name} / ${license.path}`,
+    body: pinnedLicenseText(name, join(sourceDir, directory), license),
+  }))
+}
+
+function pinnedLicenseText(name: string, root: string, { path, sha256 }: PinnedLicense): string {
+  const bytes = readFileSync(join(root, path))
+  const actual = createHash("sha256").update(bytes).digest("hex")
+  assert.equal(actual, sha256, `License text of ${name} changed: ${path}`)
+  return bytes.toString("utf8")
+}
+
+/** The licenses of ported code, each of which must cover a file the library was built from. */
+function portedLicenseSections(
+  packageRoot: string,
+  files: readonly string[],
+  { name, directory = "", portedLicenses = [] }: LibraryUpstream,
+): NoticeSection[] {
+  return portedLicenses.map((license) => {
+    const { covers, statement, url } = license
+    assert.ok(files.includes(join(directory, covers)), `${name} is not built from ${covers}`)
+    const text = pinnedLicenseText(name, packageRoot, license)
+    const opening = [`Covers code from another project. Source: ${url}`].concat(statement ?? [])
+    return { heading: `${name} / ${covers}`, body: opening.concat(text).join("\n\n") }
   })
 }
 
@@ -133,6 +164,8 @@ function assertDeclaredLicenses(
 export interface BuiltLibrary extends LibraryBuild {
   readonly name: string
   readonly upstreams: readonly LibraryUpstream[]
+  /** The recipe package, which keeps the texts in `portedLicenses`. */
+  readonly packageRoot: string
 }
 
 /**
@@ -140,7 +173,7 @@ export interface BuiltLibrary extends LibraryBuild {
  * built from and the headers it installs.
  */
 export function builtLibraryNotices(library: BuiltLibrary): NoticeSection[] {
-  const { name, upstreams, sourceDir } = library
+  const { name, upstreams, sourceDir, packageRoot } = library
   const { files, inputs, generated } = librarySources(library)
   assertLicenseFilesListed(name, upstreams, licenseFilesCovering(sourceDir, files.concat(inputs)))
   const declared = new Set(upstreams.flatMap((from) => permittedLicenses(from.license, from.name)))
@@ -149,7 +182,11 @@ export function builtLibraryNotices(library: BuiltLibrary): NoticeSection[] {
   for (const notice of notices) assertDeclaredLicenses(name, declared, notice)
   assert.ok(notices.length > 0, `No notices found in the sources of ${name}`)
   return upstreams
-    .flatMap((upstream) => pinnedLicenseSections(sourceDir, upstream))
+    .flatMap((upstream) =>
+      pinnedLicenseSections(sourceDir, upstream).concat(
+        portedLicenseSections(packageRoot, files, upstream),
+      ),
+    )
     .concat(noticeSections(name, notices))
 }
 

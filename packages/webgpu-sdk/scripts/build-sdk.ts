@@ -119,6 +119,7 @@ function installWebGpuNotices(outDir: string): void {
     ownLicenses.concat(
       builtLibraryNotices({
         name: WEBGPU_NOTICES_LIBRARY,
+        packageRoot,
         upstreams: [{ name: "webgpu.h", ...lockManifest.webgpuHeaders }],
         sourceDir: gpuUpstreamDir,
         buildDir: gpuGeneratedDir,

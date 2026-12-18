@@ -24,7 +24,7 @@ interface SeparateLicense {
 }
 
 /** Licenses that cover a library's code but are not among its sources. */
-const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly SeparateLicense[]>> = {
+export const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly SeparateLicense[]>> = {
   [LINKED_LIBRARY.WASI_LIBC]: [
     {
       // `wasi-threads/futex.c`, which programs with threads link, has code from Emscripten.
@@ -48,7 +48,7 @@ const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly SeparateLicense
   ],
 }
 
-const NOTICES_FILE = "notices.txt"
+export const NOTICES_FILE = "notices.txt"
 const RUST_VERSION_FILE = "VERSION"
 
 /**

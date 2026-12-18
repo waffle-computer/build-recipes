@@ -284,6 +284,7 @@ function installEpoxyNotices(srcDir: string, genDir: string, prefixDir: string):
       .concat(
         builtLibraryNotices({
           name: "libepoxy",
+          packageRoot,
           upstreams: [{ name: "libepoxy", ...EPOXY_UPSTREAM }],
           sourceDir: srcDir,
           buildDir: genDir,
