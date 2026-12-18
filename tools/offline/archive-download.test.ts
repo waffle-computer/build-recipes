@@ -77,6 +77,23 @@ test("a connection that drops after the headers moves on to the next mirror", as
   expect(requested).toEqual([origin, first] as string[])
 })
 
+test("a body that stalls after the headers moves on to the next mirror", async () => {
+  const [origin, first] = archiveDownloadUrls(GNU_URL)
+  const requested = stubFetch((url, signal) => {
+    if (url !== origin) return new Response(PAYLOAD)
+    const stalled = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(PAYLOAD.subarray(0, 4))
+        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true })
+      },
+    })
+    return new Response(stalled)
+  })
+  const bytes = await downloadPinnedArchive(pin(GNU_URL), { downloadTimeoutMs: 10 })
+  expect(bytes).toEqual(PAYLOAD)
+  expect(requested).toEqual([origin, first] as string[])
+})
+
 for (const status of [403, 404, 429]) {
   test(`a mirror that answers ${status} does not stop the fallback`, async () => {
     const [origin, first, second] = archiveDownloadUrls(GNU_URL)

@@ -170,7 +170,9 @@ void waffle_wgpu_wire_unregister(WaffleWgpuConnection *conn, uint32_t token) {
 
 static int grow_futures_table(WaffleWgpuConnection *conn) {
     size_t old_cap = conn->futures_cap;
-    size_t new_cap = (old_cap == 0u) ? WAFFLE_WGPU_INITIAL_FUTURES_CAP : (old_cap * 2u);
+    /* Only a retired instance has no table. Its child requests recycle
+       their slot before unlocking to deliver cancellation. */
+    size_t new_cap = (old_cap == 0u) ? 1u : (old_cap * 2u);
     WaffleWgpuGuestFuture *grown = (WaffleWgpuGuestFuture *)realloc(
         conn->futures, new_cap * sizeof(WaffleWgpuGuestFuture)
     );
@@ -789,36 +791,53 @@ static void discard_ready_future_result_locked(WaffleWgpuGuestFuture *f) {
     waffle_wgpu_future_free_result(&f->result);
 }
 
-void waffle_wgpu_future_cancel_instance_retired(WaffleWgpuConnection *conn, WaffleWgpuGuestFuture *f) {
-    if (conn == NULL || f == NULL || f->state == WAFFLE_FUTURE_STATE_FREE) return;
-    int was_spontaneous_ready = (f->state == WAFFLE_FUTURE_STATE_READY
-        && f->mode == WGPUCallbackMode_AllowSpontaneous);
+static void prepare_instance_cancellation_locked(WaffleWgpuGuestFuture *f) {
     discard_ready_future_result_locked(f);
     memset(&f->result, 0, sizeof(f->result));
     f->result.status_u32 = instance_dropped_status_for_kind(f->kind);
     f->result.extra_u32 = (uint32_t)WGPUErrorType_NoError;
     f->result.message = waffle_wgpu_dup_cstr("Instance dropped", &f->result.message_len);
     f->state = WAFFLE_FUTURE_STATE_READY;
-    f->mode = WGPUCallbackMode_AllowSpontaneous;
-    if (!was_spontaneous_ready) {
-        conn->spontaneous_ready_count += 1u;
-    }
-    waffle_wgpu_conn_wake_waiters(conn);
+}
+
+void waffle_wgpu_future_cancel_instance_retired(WaffleWgpuConnection *conn, WaffleWgpuGuestFuture *f) {
+    WaffleWgpuGuestFuture cancelled;
+    recycle_future_slot(conn, f, &cancelled);
+    prepare_instance_cancellation_locked(&cancelled);
+    waffle_mutex_unlock(&conn->mutex);
+    waffle_wgpu_future_deliver_copy(conn, &cancelled);
+    waffle_mutex_lock(&conn->mutex);
 }
 
 void waffle_wgpu_futures_retire_on_instance_drop(WaffleWgpuConnection *conn) {
-    if (conn == NULL || conn->futures == NULL) return;
-    for (size_t i = 0u; i < conn->futures_cap; ++i) {
-        WaffleWgpuGuestFuture *f = &conn->futures[i];
+    if (conn->futures_active_count == 0u) return;
+    WaffleWgpuGuestFuture *retired = conn->futures;
+    size_t cap = conn->futures_cap;
+    for (size_t i = 0u; i < cap; ++i) {
+        WaffleWgpuGuestFuture *f = &retired[i];
         if (f->state == WAFFLE_FUTURE_STATE_FREE) continue;
         uint64_t fid = f->id;
         retire_wire_slot_for_future(conn, fid);
         waffle_wgpu_payload_retire_for_future(conn, fid);
         waffle_wgpu_async_pipe_retire_for_future(conn, fid);
-        waffle_wgpu_future_cancel_instance_retired(conn, f);
+        prepare_instance_cancellation_locked(f);
     }
-    waffle_wgpu_async_pipe_pump(conn);
+
+    /* Transfer the entire table before unlocking. Even a reentrant request
+       on a surviving child must not share these slots with the releaser. */
+    conn->futures = NULL;
+    conn->futures_cap = 0u;
+    conn->futures_free_head = WAFFLE_WGPU_FREE_NONE;
+    conn->futures_active_count = 0u;
+    conn->spontaneous_ready_count = 0u;
     waffle_wgpu_conn_wake_waiters(conn);
+
+    waffle_mutex_unlock(&conn->mutex);
+    for (size_t i = 0u; i < cap; ++i) {
+        waffle_wgpu_future_deliver_copy(conn, &retired[i]);
+    }
+    free(retired);
+    waffle_mutex_lock(&conn->mutex);
 }
 
 void waffle_wgpu_futures_settle_all_closed(WaffleWgpuConnection *conn) {
@@ -1291,7 +1310,6 @@ static int ensure_comp_buf_locked(WaffleWgpuConnection *conn) {
 
 static int dispatcher_step_once_locked(WaffleWgpuConnection *conn) {
     if (ensure_comp_buf_locked(conn) != 0) {
-        if (!waffle_wgpu_conn_try_retain(conn)) return 0;
         waffle_wgpu_conn_mark_closed(conn, 0u);
         return 1;
     }
@@ -1310,7 +1328,7 @@ static int dispatcher_step_once_locked(WaffleWgpuConnection *conn) {
 
     conn->comp_buf = buf;
     conn->comp_cap = cap;
-    if (conn->dispatcher_stop || !waffle_wgpu_conn_try_retain(conn)) {
+    if (conn->closed) {
         conn->reader_active = 0u;
         return 0;
     }
@@ -1331,21 +1349,20 @@ void *waffle_wgpu_dispatcher_main(void *arg) {
     conn->dispatcher_ready = 1u;
     waffle_cond_broadcast(&conn->wait_cond);
 
-    while (!conn->dispatcher_stop && !conn->closed && conn->opened) {
-        if (waffle_atomic_load(&conn->conn_refs) == 0u) break;
-        if (!dispatcher_step_once_locked(conn)) break;
-        /* Always release the ref retained by dispatcher_step_once_locked outside conn->mutex so
-           dropping the last object/buffer ref during apply_completion_batch_locked destroys conn
-           via the unlocked detach path instead of self-deadlocking on conn->mutex. */
-        if (waffle_wgpu_conn_dispatch_spontaneous_and_release(conn)) {
-            return NULL;
-        }
+    while (!conn->closed && dispatcher_step_once_locked(conn)) {
+        /* A pump can drop the mutex for a nested read. Final release revokes
+           dispatch here, while a host close still needs to deliver results. */
+        if (!conn->dispatcher_started) break;
+        if (conn->spontaneous_ready_count == 0u && conn->uncaptured_head == NULL) continue;
+        conn->dispatcher_in_callback = 1u;
+        waffle_wgpu_dispatch_spontaneous_and_unlock(conn);
         waffle_mutex_lock(&conn->mutex);
+        conn->dispatcher_in_callback = 0u;
     }
 
     conn->dispatcher_exited = 1u;
     waffle_cond_broadcast(&conn->wait_cond);
-    waffle_mutex_unlock(&conn->mutex);
+    waffle_wgpu_conn_unlock(conn);
     return NULL;
 }
 #endif
@@ -1356,11 +1373,8 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
     if (conn->pub_len > 0u && waffle_wgpu_conn_flush(conn) != 0) return -1;
 
 #ifdef WAFFLE_WGPU_THREADED
-    if (conn->dispatcher_started) {
-        if (!pthread_equal(pthread_self(), conn->dispatcher_thread)) {
-            return wait_for_dispatcher_locked(conn, timeout_ns);
-        }
-        if (conn->dispatcher_stop) return -1;
+    if (conn->dispatcher_started && !pthread_equal(pthread_self(), conn->dispatcher_thread)) {
+        return wait_for_dispatcher_locked(conn, timeout_ns);
     }
 #endif
 
@@ -1396,7 +1410,7 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
 
     conn->comp_buf = buf;
     conn->comp_cap = cap;
-    if (rc < 0) {
+    if (conn->closed || rc < 0) {
         conn->reader_active = 0u;
         waffle_wgpu_conn_mark_closed(conn, 0u);
         return -1;
@@ -1404,7 +1418,7 @@ int waffle_wgpu_drain_completions(WaffleWgpuConnection *conn, int64_t timeout_ns
     if (written == 0u) {
         conn->reader_active = 0u;
         waffle_cond_broadcast(&conn->wait_cond);
-        return conn->closed ? -1 : 0;
+        return 0;
     }
 
     apply_completion_batch_locked(conn, written);

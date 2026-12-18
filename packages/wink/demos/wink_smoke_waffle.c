@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /*
  * Waffle harness around upstream MercuryWorkshop/mesa-wink wink/test/wink_smoke.c.
- * Runs the unmodified upstream suite verbatim and records exact Wasm linear memory
+ * Runs the patched smoke suite and records Wasm linear memory
  * pages, WebGPU uncaptured error counts, and device-lost status for qualification.
  */
 #include <stddef.h>
