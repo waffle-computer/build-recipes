@@ -142,11 +142,6 @@ export default {
     "-DOPENEXR_FORCE_INTERNAL_IMATH=OFF",
     "-DOPENEXR_FORCE_INTERNAL_OPENJPH=OFF",
     "-DOPENEXR_FORCE_INTERNAL_DEFLATE=OFF",
-    // With threading on, OpenEXRCore takes call_once from <threads.h>. The Waffle wasi-libc
-    // declares the C11 thread functions there but its libc.a defines none of call_once,
-    // mtx_unlock, cnd_*, thrd_create, thrd_exit or tss_*, so threaded builds fail to link. Until
-    // wasi-libc ships them, OpenEXR decodes on the calling thread.
-    "-DOPENEXR_ENABLE_THREADING=OFF",
     "-DOPENEXR_BUILD_TOOLS=OFF",
     "-DOPENEXR_INSTALL_TOOLS=OFF",
     "-DOPENEXR_BUILD_EXAMPLES=OFF",
