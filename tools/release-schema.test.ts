@@ -245,7 +245,7 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/5 schema", () => {
-  test("validates the exact 15-family 48-program catalog including distinct rg and rg-threads", () => {
+  test("validates the exact 15-family 49-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)

@@ -136,6 +136,7 @@ generateRustNotices({
     "waffle-wc",
     "waffle-echo",
     "waffle-date",
+    "waffle-sleep",
   ],
   targets: [wasiTarget],
   prefix: output,

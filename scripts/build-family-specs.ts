@@ -329,6 +329,12 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("coreutils"),
         },
         {
+          name: "coreutils:test:sleep:wasi",
+          command: "bun",
+          args: ["run", "test:sleep:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
           name: "coreutils:test:nl:wasi",
           command: "bun",
           args: ["run", "test:nl:wasi"],
