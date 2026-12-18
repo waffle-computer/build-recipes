@@ -16,8 +16,8 @@ const QUERIED_OUTPUTS = "  outputs:"
  */
 const BUILD_DESCRIPTION = new RegExp(
   [
-    String.raw`(^|/)(CHANGES|CMakeLists\.txt|configure\.ac|meson\.(build|options)|meson_options\.txt)$`,
-    String.raw`(\.cmake|\.pc|-config)(\.(cmake)?in|\.cmake\.in)?$`,
+    String.raw`(^|/)(CHANGES|configure\.ac|meson\.(build|options)|meson_options\.txt)$`,
+    String.raw`(CMakeLists\.txt|\.cmake|\.pc|-config)(\.(cmake)?in|\.cmake\.in)?$`,
   ].join("|"),
 )
 
