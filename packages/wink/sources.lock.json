@@ -23,7 +23,8 @@
         "patches/mesa-wink/0012-infer-image-access.patch",
         "patches/mesa-wink/0013-keep-image-views.patch",
         "patches/mesa-wink/0014-convert-norm16-targets.patch",
-        "patches/mesa-wink/0015-per-draw-image-headers.patch"
+        "patches/mesa-wink/0015-per-draw-image-headers.patch",
+        "patches/mesa-wink/0016-sample-norm16-views.patch"
       ]
     },
     "dawn": {
