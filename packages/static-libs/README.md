@@ -16,7 +16,8 @@ Pinned upstream C and C++ libraries, built as static archives and headers for `w
 - `libraries/<name>/test.ts` runs those upstream tests (or the upstream CLI round trips) on the real Waffle runtime.
 - `libraries/<name>/consumer/` (when the recipe sets `consumer`) is a small CMake project that links the installed package through its exported CMake config, the way a downstream build would. The test harness builds it against the published store entry and runs it on the runtime. It stands in for upstream tests that cannot run here: robin-map is header-only and its tests need Boost.Test, and FreeType's tests build only with Meson and download their fonts.
 - `fixtures/<name>/` holds small test inputs that come from elsewhere. They sit outside `libraries/`, because a family that links a library ships that library's whole recipe directory as corresponding source and nothing is built from a fixture. `test.ts` records where each one came from (archive URL, SHA-256, path inside it) and checks its digest. A fixture whose license is not this package's MIT has a [REUSE](https://reuse.software) `.license` file beside it.
-- `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive. A notice that upstream keeps only in a source file's header comment is pinned with that comment's `lines`.
+- `libraries/<name>/licenses/` holds the tracked license texts, checked against the lock and the extracted archive.
+- `libraries/<name>/compiled-sources.json` lists the upstream files the library compiles or installs as headers, and `compiled-notices.txt` has every distinct copyright or license comment in them. Both are generated. A build fails when the source's notices differ from the recorded ones, or when it reads a file the list lacks; `bun packages/static-libs/scripts/cli.ts record <name>` rewrites both.
 - `scripts/` is the shared driver: sources, toolchain overlay, exact-input store and CLI.
 
 ## Building
