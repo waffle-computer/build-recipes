@@ -93,6 +93,30 @@ const char *text = "ported from a string";
     ])
   })
 
+  test.each([
+    "a port of the Go version",
+    "ported to C from the Go version",
+    "based on code from Example",
+    "based on the code by First",
+    "derived from https://example.com/first",
+    "a translation of the code at https://example.com/first",
+    "copied from First (see https://example.com/first)",
+  ])("finds the credit in: %s", (credit) => {
+    write("source/one.c", `/* This is ${credit}. It is small. */\n`)
+    expect(sourceCredits(join(root, "source"), ["one.c"])).toEqual([credit.replace(/^a /, "")])
+  })
+
+  test.each([
+    "The mask is derived from the first flag.",
+    "N bytes are copied from the buffer.",
+    "Case 2 is a translation of case 1.",
+    "The limit is based on the page size.",
+    "The value is taken from an index. See https://example.com/forum.",
+  ])("finds no credit in: %s", (comment) => {
+    write("source/one.c", `/* ${comment} */\n`)
+    expect(sourceCredits(join(root, "source"), ["one.c"])).toEqual([])
+  })
+
   test("a build fails when the source gains or loses a credit", () => {
     write("source/one.c", `/* ${CREDIT}. */\n`)
     write("source/two.c", "// Ported from Second.\n")

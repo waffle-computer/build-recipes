@@ -6,12 +6,29 @@ import {
   sourceComments,
 } from "../../../tools/notices/compiled-notices.ts"
 
+/** Phrases that only a credit uses. */
+const CREDIT_PHRASES = [
+  "(?:adapted|borrowed|lifted|ported|translated) from",
+  "ported to [^.;]*? from",
+  "ports? of",
+  "based on (?:the )?(?:work|(?:source )?code) (?:of|by|from|in)",
+]
+
+/** Phrases that ordinary comments use too, so one counts only when its sentence also has a URL. */
+const PHRASES_WITH_URL = ["(?:copied|derived|taken) from", "translation of", "based on"]
+
+const SENTENCE_END = String.raw`(?=[.;](?:\s|$)|$)`
+const URL_IN_SENTENCE = String.raw`(?=(?:(?![.;]\s).)*https?://)`
+
 /**
  * A comment that says where code came from, such as "adapted from the work of ...", up to the end
  * of its sentence. Nothing in it is a copyright or license notice, so the recorded notices miss it.
+ * A credit in other words than these is not found.
  */
-const CREDIT =
-  /\b(?:(?:adapted|borrowed|lifted|ported|translated) from|based on the work of)\b.*?(?=[.;](?:\s|$)|$)/gi
+const CREDIT = new RegExp(
+  String.raw`\b(?:${CREDIT_PHRASES.join("|")}|(?:${PHRASES_WITH_URL.join("|")})\b${URL_IN_SENTENCE})\b.*?${SENTENCE_END}`,
+  "gi",
+)
 
 function commentProse(comment: string): string {
   return comment.replace(/\s*\*\/$/, "").replace(/\s*\n[\s/*]*/g, " ")

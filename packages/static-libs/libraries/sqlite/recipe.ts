@@ -8,7 +8,11 @@ import type { StaticLibraryRecipe } from "../../scripts/recipe.ts"
  *
  * Write-ahead logging needs shared memory, which SQLite leaves out on WASI. One connection could
  * still turn it on with exclusive locking, and if that process dies, no ordinary connection can
- * open the database. The recipe leaves write-ahead logging out altogether.
+ * open the database. The recipe leaves write-ahead logging out altogether. SQLite does not promise
+ * that its `SQLITE_OMIT_*` options work with the amalgamation, because some change the files that
+ * are generated for it. `SQLITE_OMIT_WAL` does not: in 3.55.0 the grammar, the keyword table and the
+ * opcode script never mention it, and the pragma table checks it when it is compiled. Check that
+ * again when the pin changes.
  *
  * The features match CPython's macOS installer, plus the SQL math functions that SQLite's own
  * configure script enables by default.
