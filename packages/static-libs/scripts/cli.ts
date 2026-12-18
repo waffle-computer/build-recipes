@@ -21,7 +21,8 @@ import {
 } from "../../../tools/notices/compiled-sources.ts"
 import type { FileNotice } from "../../../tools/notices/compiled-notices.ts"
 import { assertLibrarySourcesRecorded } from "./library-sources.ts"
-import { prepareSource, repoRoot } from "./sources.ts"
+import { repoRoot } from "./paths.ts"
+import { prepareSource } from "./sources.ts"
 import { defaultStoreRoot, ensureStaticLibraries, type RecordSources } from "./static-libs.ts"
 import { sha256Hex, storeEntryPath } from "./store.ts"
 

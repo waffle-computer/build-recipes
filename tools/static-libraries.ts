@@ -19,6 +19,8 @@ export const STATIC_LIBRARY = {
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
   MINIZIP_NG: "minizip-ng",
+  BZIP2: "bzip2",
+  SQLITE: "sqlite",
   LIBPNG: "libpng",
   LIBJPEG_TURBO: "libjpeg-turbo",
   LIBTIFF: "libtiff",
@@ -55,6 +57,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
       STATIC_LIBRARY.MINIZIP_NG,
+      STATIC_LIBRARY.BZIP2,
     ],
     [STATIC_LIBRARY_GROUP.IMAGE]: [
       STATIC_LIBRARY.LIBPNG,
@@ -72,6 +75,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.EXPAT,
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
+      STATIC_LIBRARY.SQLITE,
     ],
     [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO],
   }
@@ -112,7 +116,7 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
-  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
 
@@ -138,6 +142,12 @@ export interface StaticLibraryPin {
   readonly spdx: string
   readonly selectedFrom?: string
   readonly licenses: readonly StaticLibraryLicense[]
+  /**
+   * The comments in the compiled files that say code came from somewhere else, with what that means
+   * for the licenses. Only the phrases that `credits.ts` knows are found. A library without this
+   * field is not checked.
+   */
+  readonly credits?: Readonly<Record<string, string>>
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -160,6 +170,7 @@ const PIN_KEYS = [
   "spdx",
   "selectedFrom",
   "licenses",
+  "credits",
   "targets",
   "dependencies",
   "patches",
@@ -209,6 +220,13 @@ function parseLicenses(value: unknown, label: string): StaticLibraryLicense[] {
   })
 }
 
+function parseCredits(value: unknown, label: string): Record<string, string> {
+  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), label)
+  return Object.fromEntries(
+    Object.entries(value).map(([credit, reason]) => [credit, assertNonEmptyString(reason, label)]),
+  )
+}
+
 function parseDependencies(value: unknown, label: string): StaticLibrary[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
   return value.map((entry, index) => {
@@ -235,6 +253,9 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
     licenses: parseLicenses(record.licenses, `${label}.licenses`),
+    ...(record.credits === undefined
+      ? {}
+      : { credits: parseCredits(record.credits, `${label}.credits`) }),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
