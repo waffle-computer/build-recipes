@@ -307,6 +307,7 @@ function computeWinkBuildKey(
       patches: patchHashes,
       license: sourcesLock.upstreams.mesaWink.license,
       licenseTexts: sourcesLock.upstreams.mesaWink.licenseTexts,
+      portedLicenses: sourcesLock.upstreams.mesaWink.portedLicenses,
       unshippedNotices: sourcesLock.upstreams.mesaWink.unshippedNotices,
       packageLicense: sha256File(packageLicenseFile),
       noticeTool: noticeToolDigest(),
@@ -339,6 +340,7 @@ function installWinkNotices(
     [licenseFileSection("@waffle-os/wink", packageLicenseFile)].concat(
       builtLibraryNotices({
         name: "mesa-wink",
+        packageRoot,
         upstreams: [{ name: "mesa-wink", ...sourcesLock.upstreams.mesaWink }],
         sourceDir,
         buildDir,

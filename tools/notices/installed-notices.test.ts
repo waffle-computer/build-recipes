@@ -9,6 +9,7 @@ import {
   libraryNoticesPath,
   NOTICE_TOOL_FILES,
   type LibraryUpstream,
+  type PortedLicense,
 } from "./installed-notices.ts"
 
 const MIT_NOTICE = "/* Copyright 2001 Holder\n * SPDX-License-Identifier: MIT */\n"
@@ -38,6 +39,7 @@ function collect(
 ) {
   return builtLibraryNotices({
     name: "lib",
+    packageRoot: join(root, "package"),
     upstreams: [{ name: "lib", license: "MIT", licenseTexts: [], ...upstream }],
     sourceDir: join(root, "source"),
     buildDir: join(root, "build"),
@@ -114,6 +116,21 @@ describe("license files of a built library", () => {
     expect(collect(compiled, pinned)[0]).toEqual({ heading: "lib / COPYING", body: COPYING })
     const changed = { directory: "vendor", licenseTexts: [{ ...copyingPin, sha256: "0" }] }
     expect(() => collect(compiled, changed)).toThrow("License text of lib changed")
+  })
+
+  test("include those of ported code, which must be in the library", () => {
+    const compiled = [write("source/vendor/a.c", MIT_NOTICE)]
+    write("package/licenses/COPYING", COPYING)
+    const url = "https://example.com/COPYING"
+    const ported = { ...copyingPin, path: "licenses/COPYING", covers: "a.c", url }
+    const using = (license: PortedLicense) =>
+      collect(compiled, { directory: "vendor", portedLicenses: [license] })
+    expect(using({ ...ported, statement: "Based on Other." })[0]).toEqual({
+      heading: "lib / a.c",
+      body: `Covers code from another project. Source: ${url}\n\nBased on Other.\n\n${COPYING}`,
+    })
+    expect(() => using({ ...ported, sha256: "0" })).toThrow("License text of lib changed")
+    expect(() => using({ ...ported, covers: "b.c" })).toThrow("lib is not built from b.c")
   })
 
   test("must all be installed or excluded", () => {

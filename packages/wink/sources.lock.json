@@ -7,7 +7,7 @@
       "revision": "83a665eef4d10496044cdcc35fa69aa0b375e56e",
       "archive": "https://github.com/MercuryWorkshop/mesa-wink/archive/83a665eef4d10496044cdcc35fa69aa0b375e56e.tar.gz",
       "archiveSha256": "d1f38b61c710d1def36a1a83ed9c6b189e38e7bb39695ff6216916c87fa28544",
-      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0",
+      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0 AND Apache-2.0 WITH LLVM-exception",
       "licenseTexts": [
         {
           "path": "licenses/MIT",
@@ -24,6 +24,14 @@
         {
           "path": "licenses/SGI-B-2.0",
           "sha256": "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7"
+        }
+      ],
+      "portedLicenses": [
+        {
+          "covers": "src/compiler/nir/nir_lower_idiv.c",
+          "path": "licenses/llvm-LICENSE.txt",
+          "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee",
+          "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-11.0.0/llvm/LICENSE.TXT"
         }
       ],
       "unshippedNotices": {

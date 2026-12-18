@@ -235,6 +235,7 @@ function installTintNotices(
     TINT_NOTICES_LIBRARY,
     builtLibraryNotices({
       name: "dawn",
+      packageRoot,
       upstreams: tintUpstreams(),
       sourceDir,
       buildDir,
