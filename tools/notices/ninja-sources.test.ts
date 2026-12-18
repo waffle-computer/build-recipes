@@ -9,7 +9,7 @@ interface FakeBuild {
   readonly inputs: Readonly<Record<string, readonly string[]>>
   /** Files a compiler opened for each object. */
   readonly opened: Readonly<Record<string, readonly string[]>>
-  /** Inputs of `build.ninja`. */
+  /** Inputs of `build.ninja`, when it has a rule to regenerate it. */
   readonly configured?: readonly string[]
 }
 
@@ -29,7 +29,7 @@ function writeSource(path: string, text: string): string {
 }
 
 /** A `ninja` that answers each tool from a file, called as `ninja -C <dir> -t <tool> [name]`. */
-function fakeNinja({ inputs, opened, configured = ["CMakeLists.txt"] }: FakeBuild): string {
+function fakeNinja({ inputs, opened, configured }: FakeBuild): string {
   const answer = (name: string, lines: readonly string[]) =>
     writeFileSync(join(root, name), lines.map((line) => `${line}\n`).join(""))
   for (const [output, paths] of Object.entries(inputs)) answer(`inputs-${output}`, paths)
@@ -40,9 +40,15 @@ function fakeNinja({ inputs, opened, configured = ["CMakeLists.txt"] }: FakeBuil
     ),
   )
   answer("deps-", deps)
-  const implicit = configured.map((path) => `    | ${path}`)
-  const query = ["build.ninja:", "  input: RERUN_CMAKE"].concat(implicit, "  outputs:", "    all")
-  answer("query-build.ninja", query)
+  answer(
+    "targets-all",
+    configured ? ["liba.a: LINK", "build.ninja: RERUN_CMAKE"] : ["liba.a: LINK"],
+  )
+  if (configured) {
+    const implicit = configured.map((path) => `    | ${path}`)
+    const query = ["build.ninja:", "  input: RERUN_CMAKE"].concat(implicit, "  outputs:", "    all")
+    answer("query-build.ninja", query)
+  }
   const ninja = join(root, "ninja")
   writeFileSync(ninja, `#!/bin/sh\ncat "${root}/$4-$5"\n`)
   chmodSync(ninja, 0o755)
@@ -76,6 +82,13 @@ describe("Ninja build sources", () => {
     expect(sources.inputs.toSorted()).toEqual(
       ["config.h.in", "generate.py", "options.h.cmake"].map(inSource),
     )
+  })
+
+  test("needs no rule that regenerates the build file", () => {
+    const opened = { "a.o": ["../source/a.c", "../source/a.h"] }
+    const compiled = ["a.c", "a.h"].map((path) => join(root, "source", path))
+    const sources = buildSources({ inputs: { "liba.a": ["a.o"] }, opened })
+    expect(sources).toEqual({ compiled, inputs: [] })
   })
 
   test("fails when one of several outputs has no recorded files", () => {

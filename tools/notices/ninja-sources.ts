@@ -47,8 +47,13 @@ function recordedHeaders(query: NinjaQuery): ReadonlyMap<string, readonly string
   return headers
 }
 
-/** `-t inputs` leaves these out, since CMake also declares each one as a phony target. */
+/**
+ * `-t inputs` leaves these out, since CMake also declares each one as a phony target. A project
+ * that sets CMAKE_SUPPRESS_REGENERATION, as OpenSubdiv does, has no rule for the build file.
+ */
 function buildFileInputs(query: NinjaQuery): string[] {
+  const regenerates = query(["targets", "all"]).some((line) => line.startsWith(`${BUILD_FILE}: `))
+  if (!regenerates) return []
   const lines = query(["query", BUILD_FILE])
   const inputs = lines
     .slice(0, lines.indexOf(QUERIED_OUTPUTS))

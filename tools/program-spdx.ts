@@ -60,6 +60,9 @@ const PERMISSIVE_ORDER = [
   "ICU",
   "PSF-2.0",
   "LicenseRef-Lucent-One-True-Awk",
+  // OpenSubdiv's Tomorrow Open Source Technology License: Apache-2.0 with its trademark section
+  // replaced. It has no SPDX identifier.
+  "LicenseRef-TOST-1.0",
   // Lucent's notice on the UTF-8 code of Plan 9 from User Space, which awk ports. Its terms are
   // those of SPDX's dtoa license, whose text names one author.
   "LicenseRef-Lucent-Plan-9-UTF",
@@ -69,6 +72,15 @@ const PERMISSIVE_ORDER = [
   // The ICC Software License 0.2 (a BSD-style license) of the SampleICC code OpenColorIO
   // compiles in. It has no SPDX identifier.
   "LicenseRef-ICC-Software-License-0.2",
+  // Notices in Eigen source files. Boehm-GC is the text Xerox put on the SuperLU code in
+  // SparseLU. The others have no SPDX identifier: COLAMD asks that its notice and availability
+  // statement stay on every copy, Intel's 4x4 inverse that its notice does, and the half-float
+  // conversions by Fabian Giesen only disclaim warranty.
+  "Boehm-GC",
+  "LicenseRef-COLAMD",
+  "LicenseRef-Intel-Matrix-Library",
+  "LicenseRef-Giesen-Half",
+  "Minpack",
 ] as const
 
 const COPYLEFT_ORDER = [

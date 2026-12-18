@@ -34,6 +34,9 @@ export const STATIC_LIBRARY = {
   EXPAT: "expat",
   YAML_CPP: "yaml-cpp",
   PYSTRING: "pystring",
+  ONETBB: "onetbb",
+  EIGEN: "eigen",
+  OPENSUBDIV: "opensubdiv",
   OPENCOLORIO: "opencolorio",
   OPENIMAGEIO: "openimageio",
 } as const
@@ -45,6 +48,7 @@ export const STATIC_LIBRARY_GROUP = {
   COMPRESSION: "compression",
   IMAGE: "image",
   TEXT: "text",
+  COMPUTE: "compute",
   COLOR: "color",
 } as const
 
@@ -77,6 +81,11 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
       STATIC_LIBRARY.SQLITE,
+    ],
+    [STATIC_LIBRARY_GROUP.COMPUTE]: [
+      STATIC_LIBRARY.ONETBB,
+      STATIC_LIBRARY.EIGEN,
+      STATIC_LIBRARY.OPENSUBDIV,
     ],
     [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO, STATIC_LIBRARY.OPENIMAGEIO],
   }
@@ -121,6 +130,12 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
+
+/**
+ * Libraries whose license is copyleft (Eigen is MPL-2.0). Only copyleft opt-in families
+ * (`COPYLEFT_OPT_IN_FAMILIES`) may link them; every other library must be permissive.
+ */
+export const COPYLEFT_STATIC_LIBRARIES: ReadonlySet<StaticLibrary> = new Set([STATIC_LIBRARY.EIGEN])
 
 export interface StaticLibraryFile {
   /**
