@@ -1231,41 +1231,73 @@ static WGPULimits requested_limits(WGPULimits adapter, WGPUStatus status) {
     return g_mock.requested;
 }
 
+enum {
+    TEST_GIB = 1u << 30,
+    TEST_DEFAULT_MAX_BUFFER = 256u * 1024u * 1024u,
+    TEST_OFFSET_ALIGNMENT_FLOOR = 32u
+};
+
 static void test_adapter_limits(void) {
     WGPULimits have = WGPU_LIMITS_INIT;
     have.maxBufferSize = 4294967292ull;
-    have.maxStorageBufferBindingSize = 1073741824u;
+    have.maxStorageBufferBindingSize = 2147483644u;
     have.maxUniformBufferBindingSize = 65536u;
     have.maxVertexBuffers = 12u;
+    have.maxImmediateSize = 64u;
     have.maxTextureDimension3D = 4096u;
+    have.minUniformBufferOffsetAlignment = 256u;
     have.minStorageBufferOffsetAlignment = 16u;
     WGPULimits want = requested_limits(have, WGPUStatus_Success);
     assert(want.maxBufferSize == have.maxBufferSize);
-    assert(want.maxStorageBufferBindingSize == have.maxStorageBufferBindingSize);
+    /* gex_wgpu_resource_create's 1 GiB buffer cap, which is 16-byte aligned. */
+    assert(want.maxStorageBufferBindingSize == TEST_GIB);
     assert(want.maxUniformBufferBindingSize == have.maxUniformBufferBindingSize);
-    assert(want.maxVertexBuffers == have.maxVertexBuffers);
+    /* Unused limits (including Dawn's maxImmediateSize) are not forwarded. */
+    assert(want.maxVertexBuffers == WGPU_LIMIT_U32_UNDEFINED);
+    assert(want.maxImmediateSize == WGPU_LIMIT_U32_UNDEFINED);
     assert(want.maxTextureDimension3D == have.maxTextureDimension3D);
-    assert(want.minStorageBufferOffsetAlignment == have.minStorageBufferOffsetAlignment);
+    assert(want.minUniformBufferOffsetAlignment == have.minUniformBufferOffsetAlignment);
+    assert(want.minStorageBufferOffsetAlignment == TEST_OFFSET_ALIGNMENT_FLOOR);
     assert(want.maxTextureDimension2D == WGPU_LIMIT_U32_UNDEFINED);
 
     have.maxBufferSize = 268435456u;
     have.maxStorageBufferBindingSize = 134217728u;
     have.maxUniformBufferBindingSize = 131072u;
+    have.maxTextureDimension3D = 0u;
+    have.minUniformBufferOffsetAlignment = 0u;
+    have.minStorageBufferOffsetAlignment = WGPU_LIMIT_U32_UNDEFINED;
     want = requested_limits(have, WGPUStatus_Success);
     assert(want.maxBufferSize == have.maxBufferSize);
     assert(want.maxStorageBufferBindingSize == have.maxStorageBufferBindingSize);
     assert(want.maxUniformBufferBindingSize == 65536u);
+    assert(want.maxTextureDimension3D == WGPU_LIMIT_U32_UNDEFINED);
+    assert(want.minUniformBufferOffsetAlignment == WGPU_LIMIT_U32_UNDEFINED);
+    assert(want.minStorageBufferOffsetAlignment == WGPU_LIMIT_U32_UNDEFINED);
+
+    /* A padded allocation of the GL maximum must still fit the binding. */
+    have.maxStorageBufferBindingSize = 134217727u;
+    want = requested_limits(have, WGPUStatus_Success);
+    assert(want.maxStorageBufferBindingSize == 134217712u);
+    assert(want.maxStorageBufferBindingSize % 16u == 0u);
 
     have.maxBufferSize = 1ull << 34;
     have.maxStorageBufferBindingSize = 1ull << 33;
     want = requested_limits(have, WGPUStatus_Success);
     assert(want.maxBufferSize == 4294967292ull);
-    assert(want.maxStorageBufferBindingSize == 2147483644u);
+    assert(want.maxStorageBufferBindingSize == TEST_GIB);
+
+    /* An undefined buffer size leaves the device WebGPU's default. */
+    have.maxBufferSize = WGPU_LIMIT_U64_UNDEFINED;
+    have.maxStorageBufferBindingSize = 2147483644u;
+    want = requested_limits(have, WGPUStatus_Success);
+    assert(want.maxBufferSize == WGPU_LIMIT_U64_UNDEFINED);
+    assert(want.maxStorageBufferBindingSize == TEST_DEFAULT_MAX_BUFFER);
 
     want = requested_limits(have, WGPUStatus_Error);
     assert(want.maxBufferSize == WGPU_LIMIT_U64_UNDEFINED);
     assert(want.maxStorageBufferBindingSize == WGPU_LIMIT_U64_UNDEFINED);
-    assert(want.maxVertexBuffers == WGPU_LIMIT_U32_UNDEFINED);
+    assert(want.maxTextureDimension3D == WGPU_LIMIT_U32_UNDEFINED);
+    assert(want.minStorageBufferOffsetAlignment == WGPU_LIMIT_U32_UNDEFINED);
 }
 
 /* The WGSL cache opens once per acquired device, keyed by the device's limits. */

@@ -30,6 +30,22 @@ export const CHECKS_CONTEXT_SOURCE = {
 } as const
 
 const BLENDER_GL_FLOOR = 43
+const SSBO_GL_VERSION = 43
+const GL_NO_ERROR = 0
+const GL_OUT_OF_MEMORY = 0x0505
+const GL_BUFFER_ALIGNMENT = 16
+/* gex_wgpu_resource_create refuses a larger GL buffer. */
+const GL_BUFFER_MAX = 2 ** 30
+/* WebGPU defaults before requesting raised adapter limits. */
+const WEBGPU_DEFAULT_MAX_BUFFER_SIZE = 256 * 1024 * 1024
+const WEBGPU_DEFAULT_MAX_STORAGE_BINDING = 128 * 1024 * 1024
+const RGBA32F_TEXEL_BYTES = 16
+const BUFFER_LIMIT = {
+  STORAGE_BLOCK: "GL_MAX_SHADER_STORAGE_BLOCK_SIZE",
+  TEXTURE_BUFFER: "GL_MAX_TEXTURE_BUFFER_SIZE",
+} as const
+/* The limit draw reads zeroes: red and blue come from the buffer, green is constant. */
+const LIMIT_DRAW_PIXEL = [0, 255, 0, 255]
 const SWIFTSHADER_CORE_VERSION = 32
 const GL_VERSION_SCALE = 10
 const GHOST_ATTEMPT_COUNT = 4
@@ -59,6 +75,14 @@ export interface BlenderCapsCheck {
   readonly vertex?: SsboStage
   readonly fragment?: SsboStage
   readonly compute?: SsboStage
+}
+
+interface BufferLimitCheck {
+  readonly limit: (typeof BUFFER_LIMIT)[keyof typeof BUFFER_LIMIT]
+  readonly value: number
+  readonly bytes: number
+  readonly atMax: number
+  readonly pastMax: number
 }
 
 export interface BlenderCapsReceipt {
@@ -94,6 +118,15 @@ export interface BlenderCapsReceipt {
     readonly glsl: string
   }
   readonly checks: readonly BlenderCapsCheck[]
+  readonly bufferLimits: {
+    readonly checks: readonly BufferLimitCheck[]
+    readonly draw: {
+      readonly ssbo: boolean
+      readonly linked: boolean
+      readonly glError: number
+      readonly pixel: readonly number[]
+    }
+  }
   readonly blenderStarts: boolean
   readonly webgpuErrors: number
   readonly deviceLost: boolean
@@ -109,6 +142,40 @@ export function parseBlenderCapsReceipt(out: GuestOutput): BlenderCapsReceipt {
 
 function failingChecks(receipt: BlenderCapsReceipt): BlenderCheckId[] {
   return receipt.checks.filter((check) => !check.pass).map((check) => check.id)
+}
+
+/* Every GL buffer maximum allocates, pads and binds; one unit more is refused. */
+function assertBufferLimits(receipt: BlenderCapsReceipt): void {
+  const bufferSize = receipt.limits.maxBufferSize
+  const binding = receipt.limits.maxStorageBufferBindingSize
+  assert.ok(
+    bufferSize !== undefined && bufferSize > WEBGPU_DEFAULT_MAX_BUFFER_SIZE,
+    `maxBufferSize ${bufferSize} must exceed WebGPU's 256 MiB default`,
+  )
+  assert.ok(
+    binding !== undefined &&
+      binding > WEBGPU_DEFAULT_MAX_STORAGE_BINDING &&
+      binding <= GL_BUFFER_MAX &&
+      binding % GL_BUFFER_ALIGNMENT === 0,
+    `binding ${binding}`,
+  )
+  const { checks, draw } = receipt.bufferLimits
+  const expectPastMax =
+    binding === GL_BUFFER_MAX || binding >= bufferSize ? GL_OUT_OF_MEMORY : GL_NO_ERROR
+  assert.deepEqual(
+    checks.map((check) => [check.limit, check.bytes, check.atMax, check.pastMax]),
+    [
+      [BUFFER_LIMIT.STORAGE_BLOCK, binding, GL_NO_ERROR, expectPastMax],
+      [BUFFER_LIMIT.TEXTURE_BUFFER, binding, GL_NO_ERROR, expectPastMax],
+    ],
+  )
+  assert.equal(checks[1]?.value, binding / RGBA32F_TEXEL_BYTES)
+  assert.deepEqual(draw, {
+    ssbo: receipt.offered.core >= SSBO_GL_VERSION,
+    linked: true,
+    glError: GL_NO_ERROR,
+    pixel: LIMIT_DRAW_PIXEL,
+  })
 }
 
 function assertHonestVersion(receipt: BlenderCapsReceipt): void {
@@ -127,6 +194,7 @@ function assertHonestVersion(receipt: BlenderCapsReceipt): void {
   assert.ok(limits.maxStorageBufferBindingSize <= limits.maxBufferSize)
   assert.equal(limits.GL_MAX_SHADER_STORAGE_BLOCK_SIZE, limits.maxStorageBufferBindingSize)
   assert.equal(limits.GL_MAX_UNIFORM_BLOCK_SIZE, limits.maxUniformBufferBindingSize)
+  assertBufferLimits(receipt)
   assert.equal(receipt.webgpuErrors, 0)
   assert.equal(receipt.deviceLost, false)
 }

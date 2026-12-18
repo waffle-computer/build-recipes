@@ -60,7 +60,16 @@ enum {
     WINK_WAFFLE_MAX_LOGGED_ERRORS = 32u,
     WINK_WAFFLE_WAIT_INITIAL_REFS = 2u,
     WINK_WAFFLE_COPY_ALIGNMENT = 4u,
-    WINK_WAFFLE_MAX_UNIFORM_BLOCK = 64u * 1024u
+    WINK_WAFFLE_MAX_UNIFORM_BLOCK = 64u * 1024u,
+    /* gex_wgpu_resource_create pads every buffer to 16 bytes and refuses a
+     * PIPE_BUFFER over 1 GiB. A buffer the CPU writes or maps gets a guest
+     * memory shadow of its whole size, so the cap is a wasm32 constraint. */
+    WINK_WAFFLE_GL_BUFFER_ALIGNMENT = 16u,
+    WINK_WAFFLE_GL_BUFFER_MAX = 1u << 30,
+    /* WebGPU refuses offset alignments below its defaults' floor of 32. */
+    WINK_WAFFLE_MIN_OFFSET_ALIGNMENT = 32u,
+    /* What a device gets for an undefined maxBufferSize request. */
+    WINK_WAFFLE_DEFAULT_MAX_BUFFER_SIZE = 256u * 1024u * 1024u
 };
 
 /* Desired feature list matching upstream library_wink.js:114-124. */
@@ -483,27 +492,79 @@ static size_t intersect_adapter_features(
     return count;
 }
 
-static uint64_t buffer_limit(uint64_t available, uint64_t ceiling) {
-    if (available == WGPU_LIMIT_U64_UNDEFINED) return available;
+/* Standard WebGPU upper-bound limits that gex_wgpu reads or relies on.
+ * Unused fields (including Dawn's maxImmediateSize) stay undefined so
+ * requestDevice only asks for limits Wink actually consumes. */
+#define WINK_WAFFLE_USED_U32_LIMITS(X) \
+    X(maxTextureDimension1D) \
+    X(maxTextureDimension2D) \
+    X(maxTextureDimension3D) \
+    X(maxTextureArrayLayers) \
+    X(maxDynamicUniformBuffersPerPipelineLayout) \
+    X(maxDynamicStorageBuffersPerPipelineLayout) \
+    X(maxSampledTexturesPerShaderStage) \
+    X(maxSamplersPerShaderStage) \
+    X(maxStorageBuffersPerShaderStage) \
+    X(maxStorageTexturesPerShaderStage) \
+    X(maxUniformBuffersPerShaderStage) \
+    X(maxVertexAttributes) \
+    X(maxInterStageShaderVariables) \
+    X(maxColorAttachmentBytesPerSample) \
+    X(maxComputeWorkgroupStorageSize) \
+    X(maxComputeInvocationsPerWorkgroup) \
+    X(maxComputeWorkgroupSizeX) \
+    X(maxComputeWorkgroupSizeY) \
+    X(maxComputeWorkgroupSizeZ) \
+    X(maxComputeWorkgroupsPerDimension)
+
+static uint32_t upper_u32_limit(uint32_t available) {
+    if (available == WGPU_LIMIT_U32_UNDEFINED || available == 0u) return WGPU_LIMIT_U32_UNDEFINED;
+    return available;
+}
+
+static uint64_t buffer_limit(uint64_t available, uint64_t ceiling, uint64_t alignment) {
+    if (available == WGPU_LIMIT_U64_UNDEFINED || available == 0u) return WGPU_LIMIT_U64_UNDEFINED;
     uint64_t bytes = available < ceiling ? available : ceiling;
-    return bytes - bytes % WINK_WAFFLE_COPY_ALIGNMENT;
+    uint64_t aligned = bytes - bytes % alignment;
+    return aligned == 0u ? WGPU_LIMIT_U64_UNDEFINED : aligned;
+}
+
+static uint64_t granted_buffer_size(uint64_t requested) {
+    return requested == WGPU_LIMIT_U64_UNDEFINED ? WINK_WAFFLE_DEFAULT_MAX_BUFFER_SIZE : requested;
+}
+
+/* Lower is better for an alignment, down to WebGPU's floor. */
+static uint32_t offset_alignment(uint32_t available) {
+    if (available == WGPU_LIMIT_U32_UNDEFINED || available == 0u) return WGPU_LIMIT_U32_UNDEFINED;
+    return available > WINK_WAFFLE_MIN_OFFSET_ALIGNMENT ? available : WINK_WAFFLE_MIN_OFFSET_ALIGNMENT;
 }
 
 static WGPULimits required_limits_for_adapter(WGPUAdapter adapter) {
-    WGPULimits limits = WGPU_LIMITS_INIT;
-    if (wgpuAdapterGetLimits(adapter, &limits) != WGPUStatus_Success) {
-        return (WGPULimits)WGPU_LIMITS_INIT;
-    }
+    WGPULimits have = WGPU_LIMITS_INIT;
+    WGPULimits want = WGPU_LIMITS_INIT;
+    if (wgpuAdapterGetLimits(adapter, &have) != WGPUStatus_Success) return want;
 
-    /* GPU-only copies use unsigned byte counts. GLsizeiptr is signed on
-     * wasm32. Queue writes and read maps cross the wire in slices. */
-    limits.maxBufferSize = buffer_limit(limits.maxBufferSize, UINT32_MAX);
-    uint64_t binding = limits.maxBufferSize < INT32_MAX ? limits.maxBufferSize : INT32_MAX;
-    limits.maxStorageBufferBindingSize = buffer_limit(limits.maxStorageBufferBindingSize, binding);
+#define WINK_WAFFLE_COPY_U32_LIMIT(field) want.field = upper_u32_limit(have.field);
+    WINK_WAFFLE_USED_U32_LIMITS(WINK_WAFFLE_COPY_U32_LIMIT)
+#undef WINK_WAFFLE_COPY_U32_LIMIT
+
+    /* GPU-only copies use unsigned byte counts. Queue writes and read maps
+     * cross the wire in slices. */
+    want.maxBufferSize = buffer_limit(have.maxBufferSize, UINT32_MAX, WINK_WAFFLE_COPY_ALIGNMENT);
+    /* GL_MAX_SHADER_STORAGE_BLOCK_SIZE and GL_MAX_TEXTURE_BUFFER_SIZE come
+     * from this binding size: a GL buffer that large must allocate, pad and
+     * bind within the buffer size the device actually gets. */
+    uint64_t buffer = granted_buffer_size(want.maxBufferSize);
+    uint64_t gl_buffer = buffer < WINK_WAFFLE_GL_BUFFER_MAX ? buffer : WINK_WAFFLE_GL_BUFFER_MAX;
+    want.maxStorageBufferBindingSize =
+        buffer_limit(have.maxStorageBufferBindingSize, gl_buffer, WINK_WAFFLE_GL_BUFFER_ALIGNMENT);
     /* gex_wgpu_init_caps exposes 64 KiB uniform blocks. */
-    limits.maxUniformBufferBindingSize =
-        buffer_limit(limits.maxUniformBufferBindingSize, WINK_WAFFLE_MAX_UNIFORM_BLOCK);
-    return limits;
+    uint64_t ubo_cap = gl_buffer < WINK_WAFFLE_MAX_UNIFORM_BLOCK ? gl_buffer : WINK_WAFFLE_MAX_UNIFORM_BLOCK;
+    want.maxUniformBufferBindingSize =
+        buffer_limit(have.maxUniformBufferBindingSize, ubo_cap, WINK_WAFFLE_GL_BUFFER_ALIGNMENT);
+    want.minUniformBufferOffsetAlignment = offset_alignment(have.minUniformBufferOffsetAlignment);
+    want.minStorageBufferOffsetAlignment = offset_alignment(have.minStorageBufferOffsetAlignment);
+    return want;
 }
 
 /* Every WGPULimits field, so the WGSL cache file is keyed by all of them. */
