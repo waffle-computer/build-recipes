@@ -30,8 +30,8 @@ assert.equal(
 
 function parseRune(value: object) {
   assert.ok("bundled" in value && value.bundled && typeof value.bundled === "object")
-  assert.ok("plan9-rune" in value.bundled)
-  const rune = value.bundled["plan9-rune"]
+  assert.ok("plan9port-rune" in value.bundled)
+  const rune = value.bundled["plan9port-rune"]
   assert.ok(rune && typeof rune === "object")
   assert.ok("name" in rune && typeof rune.name === "string")
   assert.ok("version" in rune && typeof rune.version === "string")
@@ -51,7 +51,7 @@ export const sourceLock = {
     archive: upstream.archive,
     archiveSha256: upstream.archiveSha256,
     licenseSha256: upstream.licenseSha256,
-    /** Plan 9's rune.c, which run.c's `runetochar` is adapted from. */
+    /** The rune.c of Plan 9 from User Space, which run.c's `runetochar` is adapted from. */
     rune: parseRune(upstream),
   },
 }

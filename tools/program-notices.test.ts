@@ -86,5 +86,9 @@ test("a pinned license joins the license files a crate already has", () => {
       ["zmij 1.0.23 / LICENSE-MIT", "zmij 1.0.23 / zmij-1.0.23-upstream-MIT.txt"],
     )
     assert.match(sections[1]?.body ?? "", /Copyright \(c\) 2025 Victor Zverovich/)
+    assert.throws(
+      () => cargoNoticeSections({ ...pkg("zmij", REGISTRY), version: "1.0.24" }),
+      /pins the license of zmij 1\.0\.23; pin the one of this version/,
+    )
   })
 })

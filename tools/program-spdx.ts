@@ -56,8 +56,11 @@ const PERMISSIVE_ORDER = [
   "ICU",
   "PSF-2.0",
   "LicenseRef-Lucent-One-True-Awk",
-  // The Academy's permissive license of the ACES 1 transforms, which OpenColorIO ports. It has no
-  // SPDX identifier.
+  // Lucent's notice on the UTF-8 code of Plan 9 from User Space, which awk ports. Its terms are
+  // those of SPDX's dtoa license, whose text names one author.
+  "LicenseRef-Lucent-Plan-9-UTF",
+  // The Academy's permissive license of ACES 1 and, until September 2025, ACES 2, which OpenColorIO
+  // ports. It has no SPDX identifier.
   "LicenseRef-ACES-Components",
   // The ICC Software License 0.2 (a BSD-style license) of the SampleICC code OpenColorIO
   // compiles in. It has no SPDX identifier.

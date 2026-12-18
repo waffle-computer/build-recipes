@@ -20,16 +20,16 @@ import {
 import { rustStdNotices, wasiLibcNotices } from "./notices/library-notices.ts"
 import { formatNoticeSections, type NoticeSection } from "./notices/source-notices.ts"
 
-/** Crates that leave out a license text their code needs. `tools/licenses` holds it. */
-const PINNED_CRATE_LICENSES = [
-  "fluent-langneg-0.13.1",
-  "intl_pluralrules-7.0.2",
-  "base64-simd-0.8.0",
-  "vsimd-0.8.0",
-  "blake2b_simd-1.0.5",
+/** Crates that leave out a license text their code needs, with the version `tools/licenses` covers. */
+const PINNED_CRATE_LICENSES: ReadonlyMap<string, string> = new Map([
+  ["fluent-langneg", "0.13.1"],
+  ["intl_pluralrules", "7.0.2"],
+  ["base64-simd", "0.8.0"],
+  ["vsimd", "0.8.0"],
+  ["blake2b_simd", "1.0.5"],
   // A port of https://github.com/vitaut/zmij, whose copyright line the crate's license lacks.
-  "zmij-1.0.23",
-] as const
+  ["zmij", "1.0.23"],
+])
 
 const CARGO_MANIFEST = "Cargo.toml"
 
@@ -59,8 +59,16 @@ function text(value: unknown): string {
 }
 
 function pinnedLicense(pkg: Record<string, unknown>, directory: string): string | undefined {
-  const identity = `${text(pkg.name)}-${text(pkg.version)}`
-  if (!(PINNED_CRATE_LICENSES as readonly string[]).includes(identity)) return undefined
+  const name = text(pkg.name)
+  const pinnedVersion = PINNED_CRATE_LICENSES.get(name)
+  if (pinnedVersion === undefined) return undefined
+  // Without this, an update would drop the text unnoticed from a crate that has other licenses.
+  assert.equal(
+    text(pkg.version),
+    pinnedVersion,
+    `tools/licenses pins the license of ${name} ${pinnedVersion}; pin the one of this version`,
+  )
+  const identity = `${name}-${pinnedVersion}`
   const receipt = record(
     JSON.parse(readFileSync(new URL(`./licenses/${identity}.json`, import.meta.url), "utf8")),
   )

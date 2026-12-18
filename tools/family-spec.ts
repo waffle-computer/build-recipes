@@ -130,8 +130,8 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" }],
     extraLicenseFiles: [
       {
-        sourceRelative: "licenses/plan9-LICENSE.txt",
-        publicFilename: "awk-license-plan9-LICENSE.txt",
+        sourceRelative: "licenses/plan9port-rune-LICENSE.txt",
+        publicFilename: "awk-license-plan9port-rune-LICENSE.txt",
       },
     ],
   },
@@ -705,8 +705,8 @@ function familyOwnUpstreams(
   const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock
-    const rune = lock.upstream.bundled?.["plan9-rune"]
-    assert.ok(rune, "awk sources.lock.json must declare bundled plan9-rune")
+    const rune = lock.upstream.bundled?.["plan9port-rune"]
+    assert.ok(rune, "awk sources.lock.json must declare bundled plan9port-rune")
     return [
       {
         name: lock.upstream.name,
@@ -718,7 +718,7 @@ function familyOwnUpstreams(
         name: rune.name,
         version: rune.version,
         declaredSpdx: rune.license,
-        licenseTextPaths: ["awk-license-plan9-LICENSE.txt"],
+        licenseTextPaths: ["awk-license-plan9port-rune-LICENSE.txt"],
       },
     ]
   }
