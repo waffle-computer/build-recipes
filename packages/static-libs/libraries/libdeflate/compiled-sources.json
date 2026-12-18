@@ -28,7 +28,8 @@
     "lib/zlib_compress.c",
     "lib/zlib_constants.h",
     "lib/zlib_decompress.c",
-    "libdeflate.h"
+    "libdeflate.h",
+    "programs/config.h.in"
   ],
   "licenses": {
     "included": [],

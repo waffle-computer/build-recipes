@@ -53,11 +53,9 @@ import {
   type WasiEmulation,
 } from "./recipe.ts"
 import { verifyCredits } from "./credits.ts"
-import {
-  assertLibrarySourcesRecorded,
-  librarySources,
-  type LibrarySources,
-} from "./library-sources.ts"
+import { librarySources, type LibrarySources } from "../../../tools/notices/library-sources.ts"
+import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
+import { assertLibrarySourcesRecorded } from "./library-sources.ts"
 import { prepareSource } from "./sources.ts"
 import {
   publishDirectory,
@@ -361,13 +359,14 @@ function checkSources(
 ): void {
   // Native builds link test oracles that never ship, and may pick other source files.
   if (request.target === NATIVE_TARGET) return
-  const sources = librarySources({
-    ninja: request.host.tools.ninja,
-    buildDir: dirs.build,
-    sourceDir: dirs.source,
-    targets: request.recipe.libraryTargets,
-    includeDir,
-  })
+  const build = { sourceDir: dirs.source, buildDir: dirs.build }
+  const outputs = request.recipe.libraryTargets
+  // A header-only library compiles nothing of its own.
+  const compiled =
+    outputs.length > 0
+      ? ninjaBuildSources({ ...build, ninja: request.host.tools.ninja, outputs })
+      : []
+  const sources = librarySources({ ...build, includeDir, compiled })
   if (request.recordSources) request.recordSources(request.library, dirs.source, sources)
   else assertLibrarySourcesRecorded(staticLibraryUpstream(repoRoot, request.library), sources)
 }
