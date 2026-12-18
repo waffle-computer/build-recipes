@@ -524,7 +524,7 @@
       "archive": "https://gitlab.com/libeigen/eigen/-/archive/8a1083e9bf41b91fdea6546681f806154efdc25a/eigen-8a1083e9bf41b91fdea6546681f806154efdc25a.tar.gz",
       "archiveSha256": "cc28a84fdec496c6777596350ea805519bf10f717d21044ae6ba3dd562183a26",
       "archiveBytes": 3024705,
-      "spdx": "Apache-2.0 AND BSD-3-Clause AND Boehm-GC AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-Intel-Matrix-Library AND MPL-2.0 AND Minpack",
+      "spdx": "Apache-2.0 AND BSD-3-Clause AND Boehm-GC AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-Intel-Matrix-Library AND MPL-2.0 AND Minpack AND Zlib",
       "licenses": [
         {
           "path": "COPYING.README",
@@ -545,8 +545,29 @@
         {
           "path": "COPYING.MINPACK",
           "sha256": "c87b7f8ee88f6195e91743820c00354833583aef091b72e2d4a49c8e28e798a0"
+        },
+        {
+          "path": "sse_mathfun/sse_mathfun.h.txt",
+          "sha256": "d7f45538f797a364c514b58a50f7cbfa5870bd7fbcfe5ba4c03d98f7cf6eaf1b",
+          "url": "https://web.archive.org/web/20250911040357id_/http://gruntthepeon.free.fr/ssemath/sse_mathfun.h#L11-L30"
         }
       ],
+      "credits": {
+        "Adapted from the Replicate evaluator": "Eigen's own Replicate evaluator, under the license of the rest of Eigen.",
+        "Adapted from: Gilbert, J": "A paper: calc_colcount implements its algorithm.",
+        "Adapted from: Joseph W": "A paper: calc_etree implements its algorithm.",
+        "Taken from http://developer.apple.com/hardwaredrivers/ve/alignment.html Warning: not thread safe!": "The unaligned store of the AltiVec packets, which only a PowerPC target compiles.",
+        "adapted from <a href=\"http://math.nist.gov/javanumerics/jama/\">JAMA</a> (public domain)": "JAMA's copyright notice releases it to the public domain.",
+        "adapted from FCL src/shape/geometric_shapes_utility.cpp#computeBV<AABB, Box>(...) https://github.com/flexible-collision-library/fcl/blob/fcl-0.4/src/shape/geometric_shapes_utility.cpp#L292 Here's a nice explanation why it works: https://zeuxcg.org/2010/10/17/aabb-from-obb-with-component-wise-abs/": "The file opens with FCL's BSD license, which compiled-notices.txt ships. BSD-3-Clause in the expression covers it.",
+        "adapted from the CSparse library: Copyright (c) 2006, Timothy A": "The same comment says its author licensed it for Eigen under the MPL-2.0. COPYING.MPL2 covers it.",
+        "adapted from the LDL library: LDL Copyright (c) 2005 by Timothy A": "The same comment says its author licensed it for Eigen under the MPL-2.0. COPYING.MPL2 covers it.",
+        "adapted from the SuperLU's Matlab support code, Copyright (c) 1994 by Xerox Corporation": "The comment is Xerox's notice, which compiled-notices.txt ships. Boehm-GC in the expression covers it.",
+        "based on http://planning.cs.uiuc.edu/node198.html": "A textbook: UnitRandom computes its formula for a random rotation.",
+        "based on https://en.cppreference.com/w/cpp/compiler_support and not tested": "A compiler version number, not code.",
+        "derived from Julien Pommier's sse math library: http://gruntthepeon.free.fr/ssemath/": "The generic log and exp functions, and the ones for MIPS MSA and IBM Z, port sse_mathfun.h. sse_mathfun/sse_mathfun.h.txt covers them.",
+        "derived from the ILUT implementation in the SPARSKIT package, Copyright (C) 2005, the Regents of the University of Minnesota released under the terms of the GNU LGPL: http://www-users.cs.umn.edu/~saad/software/SPARSKIT/README However, Yousef Saad gave us permission to relicense his ILUT code to MPL2": "The same comment says its author relicensed it for Eigen under the MPL-2.0. COPYING.MPL2 covers it.",
+        "taken from http://www.netlib.org/eispack/comqr.f": "One expression, the exceptional shift of the QR iteration. EISPACK's file has no notice."
+      },
       "targets": ["wasm32-wasip1-threads"],
       "dependencies": [],
       "patches": []
