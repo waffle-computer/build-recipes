@@ -50,6 +50,10 @@
           "sha256": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899"
         }
       ],
+      "excludedLicenses": {
+        "third_party/spirv-headers/LICENSE": "Covers only Dawn's build files for SPIRV-Headers.",
+        "third_party/spirv-tools/LICENSE": "Covers only Dawn's build files for SPIRV-Tools."
+      },
       "patches": [
         "patches/tint/0001-dawn-tint-wasi.patch",
         "patches/tint/0002-tint-spirv-reader-texel-formats.patch",

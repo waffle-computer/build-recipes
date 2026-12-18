@@ -1,18 +1,24 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { basename, dirname, join, relative } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../program-spdx.ts"
-import { distinctNoticeSections, noticeComments, readSourceText } from "./compiled-notices.ts"
+import { fileNotices, noticeSections, type FileNotice } from "./compiled-notices.ts"
+import { librarySources, type LibraryBuild } from "./library-sources.ts"
+import { licenseFilesCovering } from "./license-files.ts"
 import { formatNoticeSections, type NoticeSection } from "./source-notices.ts"
 
-/** Code that decides what an installed notices file says. */
-const NOTICE_TOOL_FILES = [
+/** Code that decides what an installed notices file says, relative to this directory. */
+export const NOTICE_TOOL_FILES: readonly string[] = [
+  "../json-strict.ts",
+  "../program-spdx.ts",
   "compiled-notices.ts",
   "installed-notices.ts",
+  "library-sources.ts",
+  "license-files.ts",
   "ninja-sources.ts",
   "source-notices.ts",
-] as const
+]
 
 /** Where a library installs its notices: `<prefix>/share/licenses/<library>/NOTICES.txt`. */
 export function libraryNoticesPath(prefixDir: string, library: string): string {
@@ -40,18 +46,56 @@ export interface PinnedLicense {
   readonly sha256: string
 }
 
+/** One upstream of a library, as its package's lock describes it. */
+export interface LibraryUpstream {
+  readonly name: string
+  /** Where its tree is inside the library's source directory, when it is not all of it. */
+  readonly directory?: string
+  /** SPDX expression of everything the library takes from this upstream. */
+  readonly license: string
+  /** License files to install whole. Paths are inside the upstream's tree. */
+  readonly licenseTexts: readonly PinnedLicense[]
+  /** License files beside or above compiled files that do not apply, with the reason. */
+  readonly excludedLicenses?: Readonly<Record<string, string>>
+}
+
 /** An upstream's license files, which must be the ones its lock pins. */
-export function pinnedLicenseSections(
-  name: string,
-  root: string,
-  licenses: readonly PinnedLicense[],
+function pinnedLicenseSections(
+  sourceDir: string,
+  { name, directory = "", licenseTexts }: LibraryUpstream,
 ): NoticeSection[] {
-  return licenses.map(({ path, sha256 }) => {
-    const bytes = readFileSync(join(root, path))
+  return licenseTexts.map(({ path, sha256 }) => {
+    const bytes = readFileSync(join(sourceDir, directory, path))
     const actual = createHash("sha256").update(bytes).digest("hex")
     assert.equal(actual, sha256, `License text of ${name} changed: ${path}`)
     return { heading: `${name} / ${path}`, body: bytes.toString("utf8") }
   })
+}
+
+/** Fail unless the locks install or exclude every license file that covers `files`. */
+function assertLicenseFilesListed(
+  library: string,
+  upstreams: readonly LibraryUpstream[],
+  covering: readonly string[],
+): void {
+  const inSource = (paths: (upstream: LibraryUpstream) => readonly string[]) =>
+    new Set(
+      upstreams.flatMap((upstream) =>
+        paths(upstream).map((path) => join(upstream.directory ?? "", path)),
+      ),
+    )
+  const installed = inSource(({ licenseTexts }) => licenseTexts.map(({ path }) => path))
+  const excluded = inSource(({ excludedLicenses }) => Object.keys(excludedLicenses ?? {}))
+  assert.deepEqual(
+    covering.filter((path) => !installed.has(path) && !excluded.has(path)),
+    [],
+    `The lock of ${library} neither installs nor excludes these license files`,
+  )
+  assert.deepEqual(
+    Array.from(excluded).filter((path) => !covering.includes(path)),
+    [],
+    `The lock of ${library} excludes license files that cover nothing in it`,
+  )
 }
 
 const SPDX_TAG = /SPDX-License-Identifier:[ \t]*([A-Za-z0-9.+() -]*[A-Za-z0-9.+)])/g
@@ -61,11 +105,12 @@ function permittedLicenses(expression: string, context: string): readonly string
 }
 
 function assertDeclaredLicenses(
+  library: string,
   declared: ReadonlySet<string>,
-  context: string,
-  notice: string,
+  { path, text }: FileNotice,
 ): void {
-  const ids = Array.from(notice.matchAll(SPDX_TAG)).flatMap(([, expression = ""]) =>
+  const context = `${library} / ${path}`
+  const ids = Array.from(text.matchAll(SPDX_TAG)).flatMap(([, expression = ""]) =>
     permittedLicenses(expression, context),
   )
   for (const id of ids) {
@@ -73,37 +118,26 @@ function assertDeclaredLicenses(
   }
 }
 
-export interface BuiltLibrary {
+export interface BuiltLibrary extends LibraryBuild {
   readonly name: string
-  /** SPDX expression the package's lock declares for this upstream. */
-  readonly license: string
-  /** Source tree first, then any directory of generated files. Files outside them are ignored. */
-  readonly roots: readonly string[]
-  /** Absolute paths of the files the library was built from. */
-  readonly files: readonly string[]
+  readonly upstreams: readonly LibraryUpstream[]
 }
 
-/** Every distinct notice in the files a library was built from. */
-export function builtLibraryNotices({
-  name,
-  license,
-  roots,
-  files,
-}: BuiltLibrary): NoticeSection[] {
-  const declared = new Set(permittedLicenses(license, name))
-  const sections = roots.flatMap((root) => {
-    const paths = files
-      .filter((file) => file.startsWith(`${root}/`))
-      .map((file) => relative(root, file))
-    for (const path of paths) {
-      for (const notice of noticeComments(path, readSourceText(join(root, path)))) {
-        assertDeclaredLicenses(declared, `${name} / ${path}`, notice)
-      }
-    }
-    return distinctNoticeSections(name, root, paths)
-  })
-  assert.ok(sections.length > 0, `No notices found in the sources of ${name}`)
-  return sections
+/**
+ * The license files of a library's upstreams, then every distinct notice in the files it was
+ * built from and the headers it installs.
+ */
+export function builtLibraryNotices(library: BuiltLibrary): NoticeSection[] {
+  const { name, upstreams, sourceDir } = library
+  const { files, generated } = librarySources(library)
+  assertLicenseFilesListed(name, upstreams, licenseFilesCovering(sourceDir, files))
+  const declared = new Set(upstreams.flatMap((from) => permittedLicenses(from.license, from.name)))
+  const notices = fileNotices(sourceDir, files).concat(generated)
+  for (const notice of notices) assertDeclaredLicenses(name, declared, notice)
+  assert.ok(notices.length > 0, `No notices found in the sources of ${name}`)
+  return upstreams
+    .flatMap((upstream) => pinnedLicenseSections(sourceDir, upstream))
+    .concat(noticeSections(name, notices))
 }
 
 /** Digest of the notice code, for the build keys of libraries that install a notices file. */

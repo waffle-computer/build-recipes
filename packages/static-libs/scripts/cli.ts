@@ -19,7 +19,8 @@ import {
   compiledSourcesPath,
   writeCompiledSources,
 } from "../../../tools/notices/compiled-sources.ts"
-import { assertLibrarySourcesRecorded, type GeneratedNotice } from "./library-sources.ts"
+import type { FileNotice } from "../../../tools/notices/compiled-notices.ts"
+import { assertLibrarySourcesRecorded } from "./library-sources.ts"
 import { prepareSource, repoRoot } from "./sources.ts"
 import { defaultStoreRoot, ensureStaticLibraries, type RecordSources } from "./static-libs.ts"
 import { sha256Hex, storeEntryPath } from "./store.ts"
@@ -96,7 +97,7 @@ async function build(selection: readonly StaticLibrary[]): Promise<unknown[]> {
 interface RecordedLibrary {
   readonly root: string
   readonly files: Set<string>
-  readonly generated: GeneratedNotice[]
+  readonly generated: FileNotice[]
 }
 
 /**

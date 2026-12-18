@@ -18,7 +18,6 @@ import {
   installLibraryNotices,
   licenseFileSection,
   noticeToolDigest,
-  pinnedLicenseSections,
 } from "../../../tools/notices/installed-notices.ts"
 import { SPDX_COMPONENT_ROLE } from "../../../tools/program-license-closure.ts"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
@@ -272,12 +271,11 @@ interface LicenseTextEntry {
   readonly sha256: string
 }
 
-/* The package's and upstream's license texts, then the notice comments of every compiled file. */
+/* The package's and upstream's license texts, then the notice comments of every compiled file
+ * and installed header. */
 function installEpoxyNotices(srcDir: string, genDir: string, prefixDir: string): void {
-  const compiled = PUBLIC_HEADERS.map((header) => join(srcDir, "include/epoxy", header)).concat(
-    COMPILED_UPSTREAM_FILES.map((relPath) => join(srcDir, relPath)),
+  const compiled = COMPILED_UPSTREAM_FILES.map((relPath) => join(srcDir, relPath)).concat(
     join(genDir, GENERATED_GL_SOURCE),
-    join(genDir, "include/epoxy", GENERATED_GL_HEADER),
   )
   const packageTexts = [PACKAGE_LICENSE_FILE].concat(EPOXY_UPSTREAM.packageLicenseTexts)
   installLibraryNotices(
@@ -286,12 +284,13 @@ function installEpoxyNotices(srcDir: string, genDir: string, prefixDir: string):
     packageTexts
       .map((relPath) => licenseFileSection(PACKAGE_NAME, join(packageRoot, relPath)))
       .concat(
-        pinnedLicenseSections("libepoxy", srcDir, EPOXY_UPSTREAM.licenseTexts),
         builtLibraryNotices({
           name: "libepoxy",
-          license: EPOXY_UPSTREAM.license,
-          roots: [srcDir, genDir],
-          files: compiled,
+          upstreams: [{ name: "libepoxy", ...EPOXY_UPSTREAM }],
+          sourceDir: srcDir,
+          buildDir: genDir,
+          includeDir: join(prefixDir, "include"),
+          compiled,
         }),
       ),
   )
@@ -379,9 +378,9 @@ function computeEpoxyBuildKey(
     JSON.stringify({
       upstream: EPOXY_UPSTREAM,
       patches: EPOXY_UPSTREAM.patches.map((relPath) => sha256File(join(packageRoot, relPath))),
-      packageLicenses: EPOXY_UPSTREAM.packageLicenseTexts.map((relPath) =>
-        sha256File(join(packageRoot, relPath)),
-      ),
+      packageLicenses: [PACKAGE_LICENSE_FILE]
+        .concat(EPOXY_UPSTREAM.packageLicenseTexts)
+        .map((relPath) => sha256File(join(packageRoot, relPath))),
       script: sha256File(import.meta.filename),
       noticeTool: noticeToolDigest(),
       target,

@@ -28,7 +28,6 @@ import {
   libraryNoticesPath,
   licenseFileSection,
   noticeToolDigest,
-  pinnedLicenseSections,
 } from "../../../tools/notices/installed-notices.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 import {
@@ -58,6 +57,7 @@ const NOTICE_HEADER_DIRS = [
 const CORE_PROTOCOL_XML = "wayland/protocol/wayland.xml"
 const XDG_SHELL_XML = "wayland-protocols/stable/xdg-shell/xdg-shell.xml"
 
+const runtimeLicenseFile = join(runtimePackageRoot, "LICENSE")
 const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
 const STAMP_FILE = ".waffle-stamp"
 const OBJDUMP_MAX_BUFFER_BYTES = 256 * 1024 * 1024
@@ -425,9 +425,11 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
   }
 }
 
-/** License texts and source notices of libwayland, libxkbcommon and the runtime's libffi. */
+/**
+ * License texts of libwayland, libxkbcommon and the runtime's libffi, and the notices in their
+ * sources and in the headers every target shares.
+ */
 function installWaylandNotices(outDir: string, sources: readonly string[]): void {
-  const upstreams = Object.entries(lockManifest.waylandUpstreams)
   const headers = NOTICE_HEADER_DIRS.flatMap((dir) =>
     listFilesRecursive(join(waylandBuildDir, dir)).filter((path) => path.endsWith(".h")),
   )
@@ -435,15 +437,18 @@ function installWaylandNotices(outDir: string, sources: readonly string[]): void
   installLibraryNotices(
     outDir,
     WAYLAND_NOTICES_LIBRARY,
-    [licenseFileSection("@waffle-os/runtime", join(runtimePackageRoot, "LICENSE"))].concat(
-      upstreams.flatMap(([name, { licenseTexts }]) =>
-        pinnedLicenseSections(name, join(waylandBuildDir, name), licenseTexts),
-      ),
+    [licenseFileSection("@waffle-os/runtime", runtimeLicenseFile)].concat(
       builtLibraryNotices({
         name: WAYLAND_NOTICES_LIBRARY,
-        license: upstreams.map(([, { license }]) => license).join(" AND "),
-        roots: [waylandBuildDir],
-        files: sources.concat(headers, protocols),
+        upstreams: Object.entries(lockManifest.waylandUpstreams).map(([name, upstream]) => ({
+          name,
+          directory: name,
+          ...upstream,
+        })),
+        sourceDir: waylandBuildDir,
+        buildDir: waylandBuildDir,
+        includeDir: waylandIncludeDir,
+        compiled: sources.concat(headers, protocols),
       }),
     ),
   )
@@ -486,6 +491,7 @@ function buildArchivesForTarget(
       runtimeInputs: hashTree(waylandSdkInputsDir),
       buildScript: sha256File(import.meta.filename),
       licenses: lockManifest.waylandUpstreams,
+      runtimeLicense: sha256File(runtimeLicenseFile),
       noticeTool: noticeToolDigest(),
       baseFlags,
       archives: specs.map((spec) => ({

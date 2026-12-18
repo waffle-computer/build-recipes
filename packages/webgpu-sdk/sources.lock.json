@@ -17,6 +17,15 @@
     "wireHeader": "browser/gpu/generated/waffle_gpu_wire.h",
     "waylandSdkSources": "tooling/program/wayland-sdk/sources.json"
   },
+  "webgpuHeaders": {
+    "license": "BSD-3-Clause",
+    "licenseTexts": [
+      {
+        "path": "LICENSE",
+        "sha256": "17420d366df90c474bd70ad474694956cdb7fc64be70387a49a45458c4152d22"
+      }
+    ]
+  },
   "waylandUpstreams": {
     "wayland": {
       "license": "MIT",

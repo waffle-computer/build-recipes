@@ -11,7 +11,6 @@ import {
   libraryNoticesPath,
   licenseFileSection,
   noticeToolDigest,
-  pinnedLicenseSections,
 } from "../../../tools/notices/installed-notices.ts"
 import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import {
@@ -61,6 +60,7 @@ import {
 
 const SDL_SOURCE_CACHE_PREFIX = "sdl3"
 export const SDL3_NOTICES_LIBRARY = "sdl3-wink"
+const PACKAGE_LICENSE_FILES = ["LICENSE"].concat(sourcesLock.upstreams.sdl3.packageLicenseTexts)
 const LOCAL_SDL_REF = "/work/projects/references/SDL"
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
@@ -187,6 +187,8 @@ function computeSdlBuildKey(
       staged: stagedHashes,
       license: sourcesLock.upstreams.sdl3.license,
       licenseTexts: sourcesLock.upstreams.sdl3.licenseTexts,
+      excludedLicenses: sourcesLock.upstreams.sdl3.excludedLicenses,
+      packageLicenses: PACKAGE_LICENSE_FILES.map((path) => sha256File(join(packageRoot, path))),
       noticeTool: noticeToolDigest(),
       sdkPath,
       sysrootPath,
@@ -225,24 +227,27 @@ export function verifySdlArchiveHygiene(
   )
 }
 
-/** SDL's license texts and the notice comments of every file in libSDL3.a. */
+/** SDL's license texts and the notice comments of libSDL3.a's sources and installed headers. */
 function installSdlNotices(
-  ninjaPath: string,
-  cmakeBuildDir: string,
-  sdlDir: string,
+  ninja: string,
+  buildDir: string,
+  sourceDir: string,
   prefixDir: string,
 ): void {
-  const { license, licenseTexts } = sourcesLock.upstreams.sdl3
+  const compiled = ninjaBuildSources({ ninja, buildDir, sourceDir, outputs: ["libSDL3.a"] })
   installLibraryNotices(
     prefixDir,
     SDL3_NOTICES_LIBRARY,
-    [licenseFileSection("@waffle-os/sdl3-wink", join(packageRoot, "LICENSE"))].concat(
-      pinnedLicenseSections("sdl3", sdlDir, licenseTexts),
+    PACKAGE_LICENSE_FILES.map((path) =>
+      licenseFileSection("@waffle-os/sdl3-wink", join(packageRoot, path)),
+    ).concat(
       builtLibraryNotices({
         name: "sdl3",
-        license,
-        roots: [sdlDir, cmakeBuildDir],
-        files: ninjaBuildSources(ninjaPath, cmakeBuildDir, ["libSDL3.a"]),
+        upstreams: [{ name: "sdl3", ...sourcesLock.upstreams.sdl3 }],
+        sourceDir,
+        buildDir,
+        includeDir: join(prefixDir, "include"),
+        compiled,
       }),
     ),
   )
