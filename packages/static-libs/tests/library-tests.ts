@@ -1,141 +1,19 @@
-import assert from "node:assert/strict"
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { describe, test } from "bun:test"
-import type { Runtime } from "@waffle-os/runtime"
-import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
-import {
-  NATIVE_TARGET,
-  readStaticLibraryLock,
-  type StaticLibrary,
-  type StaticLibraryTarget,
-} from "../../../tools/static-libraries.ts"
-import {
-  CONSUMER_PROGRAM,
-  guestTestDirectory,
-  type GuestRun,
-  type LibraryTest,
-  type LibraryTestContext,
-} from "../scripts/recipe.ts"
-import { repoRoot } from "../scripts/paths.ts"
-import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
-import { testHangCapMs } from "./hang-cap.ts"
+import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import type { StaticLibrary } from "../../../tools/static-libraries.ts"
+import type { LibraryTest } from "../scripts/recipe.ts"
+import { staticLibsPackageRoot } from "../scripts/paths.ts"
 
-const OUTPUT_LIMIT_BYTES = 64 * 1024 * 1024
-/** Upstream tests expect the PATH every login shell sets: OpenColorIO's read it back. */
-const GUEST_ENVIRONMENT = { PATH: "/usr/local/bin:/usr/bin:/bin" } as const
-const EXECUTABLE_MODE = 0o755
-const decoder = new TextDecoder()
+/** Selects one part, counted from 1, of each library whose tests are split. */
+export const LIBRARY_TEST_PART = "STATIC_LIBS_PART"
 
-/** Copy a host test tree into the guest; top-level `.wasm` files become executable programs. */
-async function installTestTree(runtime: Runtime, hostDir: string, guestDir: string, top: boolean) {
-  for (const entry of readdirSync(hostDir, { withFileTypes: true })) {
-    const hostPath = join(hostDir, entry.name)
-    if (entry.isDirectory()) {
-      await runtime.filesystem.mkdirp(`${guestDir}/${entry.name}`)
-      await installTestTree(runtime, hostPath, `${guestDir}/${entry.name}`, false)
-      continue
-    }
-    const program = top && entry.name.endsWith(".wasm")
-    const guestName = program ? entry.name.slice(0, -".wasm".length) : entry.name
-    await runtime.filesystem.writeFile(
-      `${guestDir}/${guestName}`,
-      readFileSync(hostPath),
-      program ? { mode: EXECUTABLE_MODE } : {},
-    )
-  }
+/** A library's `test.ts`: one test, or several parts that CI can run and retry separately. */
+interface LibraryTestModule {
+  readonly default: LibraryTest | readonly LibraryTest[]
 }
 
-async function runGuest(
-  runtime: Runtime,
-  directory: string,
-  program: string,
-  args: readonly string[],
-  stdin?: Uint8Array,
-): Promise<GuestRun> {
-  const result = await runtime.run(`${directory}/${program}`, args, {
-    cwd: directory,
-    env: GUEST_ENVIRONMENT,
-    stdin: stdin ?? "closed",
-    stdout: { limitBytes: OUTPUT_LIMIT_BYTES },
-    stderr: { limitBytes: OUTPUT_LIMIT_BYTES },
-  })
-  const stderr = decoder.decode(result.stderr.bytes)
-  assert.equal(result.exit?.kind, "exited", `${program} did not exit: ${stderr}`)
-  assert.equal(result.stdout.truncated, false, `${program} stdout truncated`)
-  return { code: result.exit.code, stdout: result.stdout.bytes, stderr }
-}
-
-/** Build the recipe's consumer project against the store and install it as a guest program. */
-async function installConsumer(
-  runtime: Runtime,
-  library: StaticLibrary,
-  closure: Awaited<ReturnType<typeof ensureStaticLibraries>>,
-  directory: string,
-) {
-  const scratch = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), `${library}-consumer-`))
-  try {
-    const program = await buildConsumer(library, closure, scratch)
-    await runtime.filesystem.writeFile(`${directory}/${CONSUMER_PROGRAM}`, readFileSync(program), {
-      mode: EXECUTABLE_MODE,
-    })
-  } finally {
-    rmSync(scratch, { recursive: true, force: true })
-  }
-}
-
-async function runLibraryTests(
-  library: StaticLibrary,
-  target: StaticLibraryTarget,
-  libraryTest: LibraryTest,
-  withConsumer: boolean,
-) {
-  const closure = await ensureStaticLibraries([library], target)
-  const installed = closure.get(library)
-  assert.ok(installed, `${library} was not installed`)
-  const runtime = programThreadRuntime()
-  const directory = guestTestDirectory(library)
-  try {
-    await runtime.filesystem.mkdirp(directory)
-    await installTestTree(runtime, installed.testsDir, directory, true)
-    if (withConsumer && (await loadRecipe(library)).consumer) {
-      await installConsumer(runtime, library, closure, directory)
-    }
-    const run: LibraryTestContext["run"] = (program, args, options) =>
-      runGuest(runtime, directory, program, args, options?.stdin)
-    const listTestFiles = (relativeDirectory: string) =>
-      readdirSync(join(installed.testsDir, relativeDirectory), { withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => entry.name)
-        .toSorted()
-    await libraryTest({ runtime, target, directory, run, listTestFiles })
-  } finally {
-    await runtime.dispose()
-  }
-}
-
-const lock = readStaticLibraryLock(repoRoot)
-
-function describeTargets(library: StaticLibrary, libraryTest: LibraryTest, withConsumer: boolean) {
-  describe(library, () => {
-    for (const target of lock[library].targets) {
-      if (target === NATIVE_TARGET) continue
-      test(
-        `upstream tests on the Waffle runtime (${target})`,
-        () => runLibraryTests(library, target, libraryTest, withConsumer),
-        testHangCapMs(library),
-      )
-    }
-  })
-}
-
-/** Registers one test per Wasm target that runs a library's `test.ts` against its store entry. */
-export function describeLibrary(library: StaticLibrary, libraryTest: LibraryTest) {
-  describeTargets(library, libraryTest, true)
-}
-
-/** Like `describeLibrary`, for one shard of the library's upstream programs; builds no consumer. */
-export function describeShard(library: StaticLibrary, shardTest: LibraryTest) {
-  describeTargets(library, shardTest, false)
+export async function loadLibraryTests(library: StaticLibrary): Promise<readonly LibraryTest[]> {
+  const url = pathToFileURL(resolve(staticLibsPackageRoot, "libraries", library, "test.ts"))
+  const { default: tests } = (await import(url.href)) as LibraryTestModule
+  return typeof tests === "function" ? [tests] : tests
 }

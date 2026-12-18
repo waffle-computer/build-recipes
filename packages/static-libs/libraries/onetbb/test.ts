@@ -7,7 +7,7 @@ import {
 import {
   lowWorkloadProgram,
   ONETBB_LOW_WORKLOAD_TESTS,
-  ONETBB_SHARDS,
+  ONETBB_TEST_PARTS,
   type OneTbbLowWorkloadTest,
   type OneTbbTest,
 } from "./recipe.ts"
@@ -130,32 +130,9 @@ function excludedCases(program: OneTbbTest): readonly string[] {
   return EXCLUSIONS.flatMap((exclusions) => exclusions[program] ?? [])
 }
 
-/**
- * A hang cap that names the program, unlike the test's own timeout. The longest program takes
- * under three minutes on a busy machine.
- */
-const PROGRAM_HANG_CAP_MS = 900_000
-
-/** Runs a program and rejects if it has not ended within the hang cap. */
-async function runCapped(run: Run, program: string, args: readonly string[]) {
-  const cap = Promise.withResolvers<never>()
-  const timer = setTimeout(
-    () => cap.reject(new Error(`${program} hung for ${PROGRAM_HANG_CAP_MS} ms`)),
-    PROGRAM_HANG_CAP_MS,
-  )
-  try {
-    return await Promise.race([run(program, args), cap.promise])
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /** Runs a test program, which must exit 0, and returns its doctest report. */
 async function runProgram(run: Run, program: string, args: readonly string[]): Promise<string> {
-  // The harness rejects a run that ends on a signal; name the case it was running.
-  const result = await runCapped(run, program, args).catch((error: unknown) => {
-    throw new Error(`${program} ${args.join(" ")}`, { cause: error })
-  })
+  const result = await run(program, args)
   const report = `${program} ${args.join(" ")}: ${decoder.decode(result.stdout)}${result.stderr}`
   assert.equal(result.code, 0, report.slice(-REPORT_TAIL_CHARS))
   return report
@@ -191,10 +168,7 @@ async function runLowWorkloadBuild(run: Run, program: OneTbbLowWorkloadTest) {
   assert.equal(passedCases(report), cases.length, `${program} skipped a low-workload case`)
 }
 
-/** Runs one shard of the upstream programs, numbered from 1. */
-export function oneTbbShardTest(shard: number): LibraryTest {
-  const programs = ONETBB_SHARDS[shard - 1]
-  assert.ok(programs, `oneTBB has no shard ${shard}`)
+function runPrograms(programs: readonly OneTbbTest[]): LibraryTest {
   return async ({ run }) => {
     for (const program of programs) {
       await runNormalBuild(run, program)
@@ -204,8 +178,12 @@ export function oneTbbShardTest(shard: number): LibraryTest {
 }
 
 /** The consumer project's program, whose main thread must steal a worker's task. */
-export default (async ({ run }) => {
-  const result = await runCapped(run, CONSUMER_PROGRAM, [])
+const runConsumer: LibraryTest = async ({ run }) => {
+  const result = await run(CONSUMER_PROGRAM, [])
   assert.equal(result.code, 0, result.stderr)
   assert.equal(decoder.decode(result.stdout), "stolen\n")
-}) satisfies LibraryTest
+}
+
+export default [runConsumer].concat(
+  ONETBB_TEST_PARTS.map(runPrograms),
+) satisfies readonly LibraryTest[]

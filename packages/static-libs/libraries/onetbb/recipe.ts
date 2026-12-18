@@ -6,10 +6,10 @@ const OUTPUT_DIR_BASE = "tbb"
 
 /**
  * The 120 doctest programs upstream registers with CTest for a static, hwloc-free build, split
- * into shards that each run as one test process (tests/onetbb/). The split balances the Workers
- * the programs create and the time they take.
+ * into parts that CI runs in a process each. The split bounds the Workers one process creates and
+ * balances the time the parts take.
  */
-export const ONETBB_SHARDS = [
+export const ONETBB_TEST_PARTS = [
   ["conformance_concurrent_queue"],
   ["test_task_group"],
   [
@@ -140,9 +140,9 @@ export const ONETBB_SHARDS = [
   ],
 ] as const
 
-export type OneTbbTest = (typeof ONETBB_SHARDS)[number][number]
+export type OneTbbTest = (typeof ONETBB_TEST_PARTS)[number][number]
 
-export const ONETBB_TESTS: readonly OneTbbTest[] = ONETBB_SHARDS.flat()
+export const ONETBB_TESTS: readonly OneTbbTest[] = ONETBB_TEST_PARTS.flat()
 
 /**
  * Programs also built with upstream's reduced thread counts (TBB_TEST_LOW_WORKLOAD), for cases

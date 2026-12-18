@@ -51,10 +51,10 @@ import {
   trackedLicensePath,
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
-import { ONETBB_SHARDS, ONETBB_TESTS } from "../libraries/onetbb/recipe.ts"
+import { ONETBB_TESTS } from "../libraries/onetbb/recipe.ts"
 import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
-import { repoRoot, staticLibsPackageRoot } from "../scripts/paths.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {
   admittedTestMemory,
@@ -62,7 +62,6 @@ import {
   LARGE_TEST_MEMORY,
   type TestProgramMemory,
 } from "../scripts/test-memory.ts"
-import { SHARDED_LIBRARY_TEST_FILES } from "./sharded-libraries.ts"
 
 const lock = readStaticLibraryLock(repoRoot)
 const libraries = Object.values(STATIC_LIBRARY)
@@ -329,16 +328,10 @@ const INADMISSIBLE_THREADED_MEMORY: readonly [string, TestProgramMemory][] = [
   ["a size that is not whole pages", { maxBytes: 64 * MIB + 1 }],
 ]
 
-describe("oneTBB shards", () => {
-  test("every upstream program is in exactly one shard, and every shard has a test file", () => {
+describe("oneTBB test parts", () => {
+  test("every upstream program is in exactly one part", () => {
     assert.equal(new Set(ONETBB_TESTS).size, ONETBB_TESTS.length)
     assert.equal(ONETBB_TESTS.length, 120)
-    const files = SHARDED_LIBRARY_TEST_FILES[STATIC_LIBRARY.ONETBB] ?? []
-    assert.equal(files.length, ONETBB_SHARDS.length)
-    for (const [index, file] of files.entries()) {
-      const source = readFileSync(join(staticLibsPackageRoot, file), "utf8")
-      assert.ok(source.includes(`oneTbbShardTest(${index + 1})`), file)
-    }
   })
 })
 
