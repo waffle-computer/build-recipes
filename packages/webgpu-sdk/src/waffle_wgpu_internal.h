@@ -70,7 +70,7 @@ static inline void waffle_atomic_store(waffle_atomic_u32 *v, uint32_t val) { *v 
 
 /* Protocol & client bounds (named constants — no magic literals). */
 enum {
-    WAFFLE_WGPU_MAX_HANDLES = 4096u,
+    WAFFLE_WGPU_MAX_HANDLES = 16384u,
     WAFFLE_WGPU_MAX_WIRE_INFLIGHT = 64u,
     WAFFLE_WGPU_TIMED_WAIT_ANY_MAX_COUNT = 64u,
     WAFFLE_WGPU_PUB_INITIAL_BYTES = 65536u,
@@ -457,7 +457,7 @@ struct WaffleWgpuConnection {
     uint32_t last_call_exception_opcode;
     uint64_t state_epoch;
 
-    /* Handle table (slots 1..4096). */
+    /* Handle table (slots 1..WAFFLE_WGPU_MAX_HANDLES). */
     WaffleWgpuHandleSlot handles[WAFFLE_WGPU_MAX_HANDLES + 1u];
     uint32_t next_handle_hint;
 
