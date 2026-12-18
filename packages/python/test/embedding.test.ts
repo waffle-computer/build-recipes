@@ -126,6 +126,8 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     assert.equal(result.zlib, pins[STATIC_LIBRARY.ZLIB].version)
     assert.equal(result.bz2, true)
     assert.deepEqual(result.sqlite, [pins[STATIC_LIBRARY.SQLITE].version, SQLITE_SERIALIZED])
+    // A program that leaves out waffle-locks.o cannot open the file.
+    assert.equal(result.database, 7)
     assert.equal(result.counter, "a")
     assert.equal(result.re, "a<1>b<22>")
     assert.deepEqual(result.platform, ["wasi", "wasm32-wasi"])
