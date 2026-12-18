@@ -2,7 +2,8 @@
 /*
  * wink-wgsl-names-test: a GLSL program may call things by words WGSL keeps for
  * itself. Draws with every one of them as the name of a texture, a varying, a
- * block, a block member and, from OpenGL 4.3 on, an image.
+ * block, a block member and, from OpenGL 4.3 on, an image. A dispatch then has
+ * one as the name of a shared variable.
  */
 #define GL_GLEXT_PROTOTYPES 0
 #include <GL/gl.h>
@@ -42,7 +43,7 @@ static const char *const k_words[] = {
     /* Predeclared types, functions and enumerants a program's own variables would hide. */
     "f32", "i32", "vec4f", "vec4h", "mat4x4f", "ptr", "array", "atomic", "texture_2d", "texture_storage_2d",
     "function", "private", "storage", "uniform_constant", "workgroup", "read", "write", "read_write",
-    "rgba8unorm", "r32float", "textureSample", "textureLoad", "select",
+    "rgba8unorm", "r32float", "textureSample", "textureLoad", "select", "bitcast", "workgroupUniformLoad",
 };
 
 enum {
@@ -82,7 +83,10 @@ typedef enum Role { ROLE_TEXTURE, ROLE_VARYING, ROLE_BLOCK, ROLE_MEMBER, ROLE_IM
     X(PFNGLGENFRAMEBUFFERSPROC, GenFramebuffers)        \
     X(PFNGLBINDFRAMEBUFFERPROC, BindFramebuffer)        \
     X(PFNGLFRAMEBUFFERTEXTURE2DPROC, FramebufferTexture2D) \
-    X(PFNGLBINDIMAGETEXTUREPROC, BindImageTexture)
+    X(PFNGLBINDIMAGETEXTUREPROC, BindImageTexture)      \
+    X(PFNGLDISPATCHCOMPUTEPROC, DispatchCompute)        \
+    X(PFNGLMEMORYBARRIERPROC, MemoryBarrier)            \
+    X(PFNGLGETBUFFERSUBDATAPROC, GetBufferSubData)
 
 typedef void (*GenTexturesProc)(GLsizei, GLuint *);
 typedef void (*BindTextureProc)(GLenum, GLuint);
@@ -139,7 +143,7 @@ static GLuint compile(GLenum stage, const char *source) {
 }
 
 static const char *version_line(bool storage) {
-    return storage ? "#version 430 core\n" : "#version 150 core\n";
+    return storage ? "#version 430 core\n" : "#version 150 core\n#extension GL_ARB_shader_bit_encoding : require\n";
 }
 
 /* Whether GLSL takes the word as the name of anything. */
@@ -158,6 +162,21 @@ static bool glsl_allows(const char *word, bool storage) {
     if (shader == 0u) return false;
     gl_DeleteShader(shader);
     return true;
+}
+
+/* Links and deletes the shaders; 0 where a stage was refused. */
+static GLuint link_shaders(GLuint first, GLuint second) {
+    GLuint program = gl_CreateProgram();
+    gl_AttachShader(program, first);
+    if (second != 0u) gl_AttachShader(program, second);
+    gl_LinkProgram(program);
+    gl_DeleteShader(first);
+    if (second != 0u) gl_DeleteShader(second);
+    GLint linked = 0;
+    gl_GetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked) return program;
+    gl_DeleteProgram(program);
+    return 0u;
 }
 
 /* Every role adds its own channel, so a wrong pixel says which one failed. */
@@ -185,9 +204,12 @@ static GLuint link_names(const char *const names[ROLE_COUNT], bool storage) {
     snprintf(
         fs,
         sizeof(fs),
-        "%suniform sampler2D %s; in vec4 %s; out vec4 wink_color;\n"
+        "%suniform sampler2D %s; in vec4 %s; out vec4 drawn;\n"
         "%s %s { vec4 %s; };\n%s"
-        "void main() { wink_color = texelFetch(%s, ivec2(0), 0) + %s + %s%s; }\n",
+        "void main() {\n"
+        "  drawn = texelFetch(%s, ivec2(0), 0) + %s + %s%s;\n"
+        "  drawn.a = uintBitsToFloat(floatBitsToUint(drawn.a) | uint(gl_FragCoord.x < 0.0));\n" /* a bitcast */
+        "}\n",
         version_line(storage),
         names[ROLE_TEXTURE],
         names[ROLE_VARYING],
@@ -203,16 +225,33 @@ static GLuint link_names(const char *const names[ROLE_COUNT], bool storage) {
     GLuint vertex = compile(GL_VERTEX_SHADER, vs);
     GLuint fragment = compile(GL_FRAGMENT_SHADER, fs);
     require(vertex != 0u && fragment != 0u, fs);
-    GLuint program = gl_CreateProgram();
-    gl_AttachShader(program, vertex);
-    gl_AttachShader(program, fragment);
-    gl_LinkProgram(program);
-    gl_DeleteShader(vertex);
-    gl_DeleteShader(fragment);
-    GLint linked = 0;
-    gl_GetProgramiv(program, GL_LINK_STATUS, &linked);
-    require(linked != 0, fs);
-    return program;
+    return link_shaders(vertex, fragment);
+}
+
+/* Two barriers, the second behind a shared value: only workgroupUniformLoad
+ * shows WGSL that every invocation reaches it. */
+static GLuint link_shared_name(const char *name) {
+    char source[SOURCE_BYTES];
+    snprintf(
+        source,
+        sizeof(source),
+        "#version 430 core\n"
+        "layout(local_size_x=2) in;\n"
+        "layout(std430, binding=1) buffer Result { uint result[2]; };\n"
+        "shared uint %s;\n"
+        "void main() {\n"
+        "  if (gl_LocalInvocationIndex == 0u) %s = result[0] + 1u;\n"
+        "  barrier();\n"
+        "  if (%s != 0u) { barrier(); result[gl_LocalInvocationIndex] = %s + gl_LocalInvocationIndex; }\n"
+        "}\n",
+        name,
+        name,
+        name,
+        name
+    );
+    GLuint shader = compile(GL_COMPUTE_SHADER, source);
+    require(shader != 0u, source);
+    return link_shaders(shader, 0u);
 }
 
 static GLuint make_texture(GLint internal, GLenum format, GLenum type, GLsizei size, const void *texels) {
@@ -252,6 +291,7 @@ static void make_resources(bool storage) {
 }
 
 static bool draws(const char *const names[ROLE_COUNT], bool storage) {
+    const uint32_t errors_before = wink_waffle_webgpu_error_count();
     GLuint program = link_names(names, storage);
     gl_Clear(GL_COLOR_BUFFER_BIT);
     gl_UseProgram(program);
@@ -261,24 +301,64 @@ static bool draws(const char *const names[ROLE_COUNT], bool storage) {
     gl_UseProgram(0u);
     gl_DeleteProgram(program);
     const int want[4] = { LEVEL, LEVEL, storage ? LEVEL : 0, OPAQUE };
-    bool right = true;
+    /* WebGPU refuses a batch whole, its clear too, so the pixel alone can be an earlier draw's. */
+    const uint32_t errors = wink_waffle_webgpu_error_count() - errors_before;
+    bool right = program != 0u && errors == 0u;
     for (int c = 0; c < 4; ++c) right = right && abs((int)got[c] - want[c]) <= TOLERANCE;
     if (!right) {
         fprintf(
             stderr,
-            "WINK_WGSL_NAMES_TEST_FAIL texture %s, varying %s, block %s, member %s, image %s: drew %u,%u,%u,%u\n",
+            "WINK_WGSL_NAMES_TEST_FAIL texture %s, varying %s, block %s, member %s, image %s: %s, drew %u,%u,%u,%u "
+            "with %u WebGPU errors\n",
             names[ROLE_TEXTURE],
             names[ROLE_VARYING],
             names[ROLE_BLOCK],
             names[ROLE_MEMBER],
             names[ROLE_IMAGE],
+            program != 0u ? "linked" : "did not link",
             got[0],
             got[1],
             got[2],
-            got[3]
+            got[3],
+            (unsigned)errors
         );
     }
     return right;
+}
+
+static bool dispatches(const char *name, GLuint result) {
+    const GLuint zeros[2] = { 0u, 0u };
+    const uint32_t errors_before = wink_waffle_webgpu_error_count();
+    GLuint program = link_shared_name(name);
+    gl_BindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, result);
+    gl_BufferData(GL_SHADER_STORAGE_BUFFER, sizeof(zeros), zeros, GL_DYNAMIC_COPY);
+    gl_UseProgram(program);
+    gl_DispatchCompute(1, 1, 1);
+    gl_MemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
+    GLuint got[2] = { 0u, 0u };
+    gl_GetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(got), got);
+    gl_UseProgram(0u);
+    gl_DeleteProgram(program);
+    const uint32_t errors = wink_waffle_webgpu_error_count() - errors_before;
+    if (program != 0u && errors == 0u && got[0] == 1u && got[1] == 2u) return true;
+    fprintf(
+        stderr,
+        "WINK_WGSL_NAMES_TEST_FAIL shared %s: %s, stored %u,%u with %u WebGPU errors\n",
+        name,
+        program != 0u ? "linked" : "did not link",
+        (unsigned)got[0],
+        (unsigned)got[1],
+        (unsigned)errors
+    );
+    return false;
+}
+
+static int count_failed_dispatches(const char *const *words, int count) {
+    GLuint result = 0u;
+    int failed = 0;
+    gl_GenBuffers(1, &result);
+    for (int i = 0; i < count; ++i) failed += !dispatches(words[i], result);
+    return failed;
 }
 
 int main(void) {
@@ -312,6 +392,7 @@ int main(void) {
         for (int role = 0; role < ROLE_COUNT; ++role) names[role] = usable[(i + role) % count];
         failed += !draws(names, storage);
     }
+    if (storage) failed += count_failed_dispatches(usable, count);
     const uint32_t errors = wink_waffle_webgpu_error_count();
     const GLenum gl_error = gl_GetError();
     printf(
