@@ -7,7 +7,25 @@
       "revision": "83a665eef4d10496044cdcc35fa69aa0b375e56e",
       "archive": "https://github.com/MercuryWorkshop/mesa-wink/archive/83a665eef4d10496044cdcc35fa69aa0b375e56e.tar.gz",
       "archiveSha256": "d1f38b61c710d1def36a1a83ed9c6b189e38e7bb39695ff6216916c87fa28544",
-      "license": "MIT",
+      "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0",
+      "licenseTexts": [
+        {
+          "path": "licenses/MIT",
+          "sha256": "323c587d0ccf10e376f8bf9a7f31fb4ca6078105194b42e0b1e0ee2bc9bde71f"
+        },
+        {
+          "path": "licenses/Apache-2.0",
+          "sha256": "7e4d3fba250d15e9e0afa380d4b611828fa2560cc8fdebe95bcf2f01a487de12"
+        },
+        {
+          "path": "licenses/BSL-1.0",
+          "sha256": "9b9fea7520a816107fcac2598b7c0155222f16bc430e989706b22f4367f1df7d"
+        },
+        {
+          "path": "licenses/SGI-B-2.0",
+          "sha256": "686bf035a1fd22076416fd3b90370ac67771e884bf57f55693d51f8ce7c710a7"
+        }
+      ],
       "patches": [
         "patches/mesa-wink/0001-wasi-build-and-os-portability.patch",
         "patches/mesa-wink/0002-gex-wgpu-wasi-browser-and-waitany.patch",
@@ -17,7 +35,8 @@
         "patches/mesa-wink/0006-wink-detach-on-device-lost.patch",
         "patches/mesa-wink/0007-wink-waffle-preferred-surface-format.patch",
         "patches/mesa-wink/0008-wink-waffle-wgsl-cache-persist.patch",
-        "patches/mesa-wink/0009-depth-texture-bindings.patch"
+        "patches/mesa-wink/0009-depth-texture-bindings.patch",
+        "patches/mesa-wink/0010-grow-layout-caches.patch"
       ]
     },
     "dawn": {
@@ -26,6 +45,16 @@
       "archive": "https://github.com/google/dawn/archive/cdda346c7ce9483630118c275e20ee128b736afb.tar.gz",
       "archiveSha256": "bd2711edbbe20afd77e98d6d4a8ea13c8d6b96c3ec1161d270dd36aa155da6c5",
       "license": "BSD-3-Clause",
+      "licenseTexts": [
+        {
+          "path": "LICENSE",
+          "sha256": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899"
+        }
+      ],
+      "excludedLicenses": {
+        "third_party/spirv-headers/LICENSE": "Covers only Dawn's build files for SPIRV-Headers.",
+        "third_party/spirv-tools/LICENSE": "Covers only Dawn's build files for SPIRV-Tools."
+      },
       "patches": [
         "patches/tint/0001-dawn-tint-wasi.patch",
         "patches/tint/0002-tint-spirv-reader-texel-formats.patch",
@@ -37,21 +66,39 @@
       "revision": "cf2b48cf458c18c9c5ff726ff27de273a4740d8b",
       "archive": "https://github.com/abseil/abseil-cpp/archive/cf2b48cf458c18c9c5ff726ff27de273a4740d8b.tar.gz",
       "archiveSha256": "d674de58e5b3027e7b410e93a71a7ad8d1e325776637cadd91f47ef72f36af29",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "licenseTexts": [
+        {
+          "path": "LICENSE",
+          "sha256": "c79a7fea0e3cac04cd43f20e7b648e5a0ff8fa5344e644b0ee09ca1162b62747"
+        }
+      ]
     },
     "spirvTools": {
       "repository": "https://github.com/KhronosGroup/SPIRV-Tools",
       "revision": "33e02568181e3312f49a3cf33df470bf96ef293a",
       "archive": "https://github.com/KhronosGroup/SPIRV-Tools/archive/33e02568181e3312f49a3cf33df470bf96ef293a.tar.gz",
       "archiveSha256": "44d1005880c583fc00a0fb41c839214c68214b000ea8dcb54d352732fee600ff",
-      "license": "Apache-2.0"
+      "license": "Apache-2.0",
+      "licenseTexts": [
+        {
+          "path": "LICENSE",
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ]
     },
     "spirvHeaders": {
       "repository": "https://github.com/KhronosGroup/SPIRV-Headers",
       "revision": "2a611a970fdbc41ac2e3e328802aed9985352dca",
       "archive": "https://github.com/KhronosGroup/SPIRV-Headers/archive/2a611a970fdbc41ac2e3e328802aed9985352dca.tar.gz",
       "archiveSha256": "c2225a49c3d7efa5c4f4ce4a6b42081e6ea3daca376f3353d9d7c2722d77a28a",
-      "license": "MIT"
+      "license": "MIT",
+      "licenseTexts": [
+        {
+          "path": "LICENSE",
+          "sha256": "ea43b1de38a6f90c488800d66dec1ed671e68cda530266bc96951fb5b6307613"
+        }
+      ]
     }
   }
 }

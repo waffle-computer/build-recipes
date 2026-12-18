@@ -80,6 +80,15 @@ describe("notice comments", () => {
     ])
   })
 
+  test("reads tables and grammars that code is generated from", () => {
+    const table = "# Copyright 2009 Table Holder\nMESA_FORMAT_NONE , other , 1\n"
+    expect(noticeComments("formats.csv", table)).toEqual(["# Copyright 2009 Table Holder"])
+    const header = "/* Copyright 2018 Prebuilt Holder */"
+    expect(noticeComments("config.h.prebuilt", `${header}\n#define SIZE 4\n`)).toEqual([header])
+    const notice = `"copyright" : [ "Copyright: 2014 Grammar Holder", "License: MIT" ]`
+    expect(noticeComments("core.grammar.json", `{ ${notice}, "revision" : 7 }`)).toEqual([notice])
+  })
+
   test("leaves out a header that only points at the license file", () => {
     const pointer = "// For the full copyright and license information, please view the LICENSE\n"
     expect(noticeComments("cut.rs", pointer)).toEqual([])
