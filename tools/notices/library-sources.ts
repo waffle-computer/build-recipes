@@ -32,6 +32,7 @@ function filesUnder(directory: string): string[] {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
+    .toSorted()
 }
 
 function pathsInside(directory: string, paths: readonly string[]): string[] {
@@ -40,13 +41,29 @@ function pathsInside(directory: string, paths: readonly string[]): string[] {
     .map((path) => relative(directory, path))
 }
 
-/** The upstream file each installed header is an exact copy of, or the header itself. */
+/** How many names two paths share, counted from the end. */
+function sharedPathEnd(left: string, right: string): number {
+  const names = right.split("/").toReversed()
+  const different = left
+    .split("/")
+    .toReversed()
+    .findIndex((name, index) => name !== names[index])
+  return different < 0 ? names.length : different
+}
+
+/**
+ * The upstream file each installed header is an exact copy of, or the header itself. Identical
+ * files can share a name, as Eigen's `InternalHeaderCheck.h` files do, so the one whose
+ * directories match best is taken.
+ */
 function installedFiles(upstream: readonly string[], includeDir: string): string[] {
   const byName = Map.groupBy(upstream, (path) => basename(path))
   return filesUnder(includeDir).map((header) => {
     const bytes = readFileSync(header)
-    const candidates = byName.get(basename(header)) ?? []
-    return candidates.find((path) => readFileSync(path).equals(bytes)) ?? header
+    const copies = (byName.get(basename(header)) ?? [])
+      .filter((path) => readFileSync(path).equals(bytes))
+      .toSorted((left, right) => sharedPathEnd(right, header) - sharedPathEnd(left, header))
+    return copies[0] ?? header
   })
 }
 

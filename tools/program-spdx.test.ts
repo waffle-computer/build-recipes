@@ -8,6 +8,7 @@ import {
   normalizeUpstreamLicenseLabel,
   type LicensePolicy,
 } from "./program-spdx.ts"
+import { COPYLEFT_STATIC_LIBRARIES, STATIC_LIBS_LOCK_PATH } from "./static-libraries.ts"
 
 const repositoryRoot = resolve(import.meta.dirname, "..")
 
@@ -26,10 +27,16 @@ const LOCKS_WITHOUT_LICENSES: ReadonlySet<string> = new Set([
 
 type LicenseEntry = { readonly field: string; readonly expression: string }
 
-const copyleftLockPrefixes = COPYLEFT_OPT_IN_FAMILIES.map((family) => `packages/${family}/`)
+/** Where copyleft is opted in to, as prefixes of `<lock path> <field>`. */
+const copyleftPrefixes = COPYLEFT_OPT_IN_FAMILIES.map((family) => `packages/${family}/`).concat(
+  Array.from(
+    COPYLEFT_STATIC_LIBRARIES,
+    (library) => `${STATIC_LIBS_LOCK_PATH} upstream.${library}.`,
+  ),
+)
 
-function policyForLock(lockPath: string): LicensePolicy {
-  return copyleftLockPrefixes.some((prefix) => lockPath.startsWith(prefix))
+function policyFor(entry: string): LicensePolicy {
+  return copyleftPrefixes.some((prefix) => entry.startsWith(prefix))
     ? LICENSE_POLICY.COPYLEFT_OPT_IN
     : LICENSE_POLICY.PERMISSIVE
 }
@@ -55,11 +62,8 @@ describe("the licenses in sources.lock.json", () => {
     const entries = licenseEntries(lock, "")
     expect(entries.length === 0).toBe(LOCKS_WITHOUT_LICENSES.has(lockPath))
     for (const { field, expression } of entries) {
-      evaluateSpdxExpression(
-        normalizeUpstreamLicenseLabel(expression),
-        policyForLock(lockPath),
-        `${lockPath} ${field}`,
-      )
+      const entry = `${lockPath} ${field}`
+      evaluateSpdxExpression(normalizeUpstreamLicenseLabel(expression), policyFor(entry), entry)
     }
   })
 })

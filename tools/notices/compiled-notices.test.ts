@@ -104,6 +104,25 @@ describe("notice comments", () => {
     expect(noticeComments("cut.rs", `${pointer}// Copyright 2016 Someone\n`)).toHaveLength(1)
   })
 
+  test("reads a C++ header without an extension", () => {
+    const source = "// Copyright 2008 First\n#include <cmath>\n"
+    expect(noticeComments("Eigen/Core", source)).toEqual(["// Copyright 2008 First"])
+  })
+
+  test("refuses a file without an extension whose notice is not in a C++ comment", () => {
+    const script = "#!/bin/sh\n# Copyright 2009 Second\n# https://example.org/license\n"
+    expect(() => noticeComments("bin/configure", script)).toThrow(/No comment syntax is known/)
+    expect(noticeComments("bin/configure", "#!/bin/sh\n# Builds it.\n")).toEqual([])
+  })
+
+  test.each([
+    ["a shell variable", 'NOTICE="Copyright 2009 Second"\n'],
+    ["a JSON value", '{ "license": "Copyright 2009 Second" }\n'],
+    ["a docstring", '"""Copyright 2009 Second"""\n'],
+  ])("refuses a file without an extension whose notice is in %s", (_, text) => {
+    expect(() => noticeComments("bin/tool", text)).toThrow(/No comment syntax is known/)
+  })
+
   test("refuses a file whose comments it cannot read", () => {
     expect(() => noticeComments("table.xyz", "Copyright")).toThrow(/No comment syntax is known/)
   })

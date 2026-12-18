@@ -126,14 +126,27 @@ export function isNotice(text: string): boolean {
   return NOTICE_TEXT.test(withoutDecoration(text).replace(LICENSE_POINTER, ""))
 }
 
+function withoutComments(style: CommentStyle, text: string): string {
+  return text.replace(style, (match: string, comment?: string) =>
+    comment === undefined ? match : "",
+  )
+}
+
 /** Comments of one style in `text` that carry a copyright line or license terms. */
 export function commentNotices(style: CommentStyle, text: string): string[] {
   return styledComments(style, text).filter(isNotice)
 }
 
-/** Comments in a source file that carry a copyright line or license terms. */
+/**
+ * Comments in a source file that carry a copyright line or license terms. A compiled or installed
+ * file without an extension is read as a C++ header, such as `Eigen/Core`, and refused when it has
+ * notice text outside C++ comments.
+ */
 export function noticeComments(path: string, text: string): string[] {
-  return sourceComments(path, text).filter(isNotice)
+  if (extname(path) !== "") return sourceComments(path, text).filter(isNotice)
+  const unread = isNotice(withoutComments(COMMENT_STYLE.C, text))
+  assert.ok(!unread, `No comment syntax is known for ${path}`)
+  return commentNotices(COMMENT_STYLE.C, text)
 }
 
 /** Paragraphs of plain text that carry a copyright line or license terms. */

@@ -40,6 +40,23 @@ describe("library sources", () => {
     expect(installedSources()).toEqual({ files: ["src/copied.h"], inputs: [], generated: [] })
   })
 
+  test("identical headers with one name are told apart by their directories", () => {
+    const paths = ["lib/a/check.h", "lib/b/check.h", "lib/c/check.h"]
+    for (const path of paths) {
+      write(`source/${path}`, NOTICE)
+      write(`include/${path}`, NOTICE)
+    }
+    expect(installedSources().files).toEqual(paths)
+  })
+
+  test("an installed C++ header needs no extension", () => {
+    write("source/Core", NOTICE)
+    write("include/Core", NOTICE)
+    write("include/Version", NOTICE.replace("2001", "2002"))
+    const generated = [{ path: "Version", text: "/* Copyright 2002 First */" }]
+    expect(installedSources()).toEqual({ files: ["Core"], inputs: [], generated })
+  })
+
   test("a generated header's notice leads back to the file it was made from", () => {
     write("source/config.h.in", `${NOTICE}#define SIZE @SIZE@\n`)
     write("source/config.h.vms", "/* Copyright 2002 Second */\n")

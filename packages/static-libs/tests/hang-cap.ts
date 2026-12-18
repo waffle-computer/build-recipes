@@ -8,11 +8,16 @@ export interface HangCaps {
   readonly testMs: number
 }
 
-/** Every library but OpenEXR finishes within about 3 minutes in CI. */
+/** Every library without caps of its own finishes within about 3 minutes in CI. */
 const HANG_CAPS: HangCaps = { guestMs: 480_000, testMs: 600_000 }
-/** OpenEXR's longest program, a test part of its own, took 16 minutes on a slow CI runner. */
-const OPENEXR_HANG_CAPS: HangCaps = { guestMs: 1_500_000, testMs: 2_400_000 }
+
+const SLOW_LIBRARY_HANG_CAPS: Readonly<Partial<Record<StaticLibrary, HangCaps>>> = {
+  /** Its longest program, a test part of its own, took 16 minutes on a slow CI runner. */
+  [STATIC_LIBRARY.OPENEXR]: { guestMs: 1_500_000, testMs: 2_400_000 },
+  /** A part, of one long program or many short ones, takes 4 minutes on 4 CPUs of a busy machine. */
+  [STATIC_LIBRARY.ONETBB]: { guestMs: 900_000, testMs: 1_200_000 },
+}
 
 export function hangCaps(library: StaticLibrary): HangCaps {
-  return library === STATIC_LIBRARY.OPENEXR ? OPENEXR_HANG_CAPS : HANG_CAPS
+  return SLOW_LIBRARY_HANG_CAPS[library] ?? HANG_CAPS
 }
