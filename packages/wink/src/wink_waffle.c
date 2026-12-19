@@ -131,6 +131,9 @@ static WGPUAdapter g_waffle_adapter = NULL;
 static wink_atomic_u32 g_waffle_error_count = 0u;
 static uint32_t g_waffle_live_map_waits = 0u;
 static wink_atomic_bool g_waffle_shutting_down = false;
+/* The SDK cancels pending callbacks synchronously on the thread dropping
+ * the instance. Ordinary device shutdown keeps that instance alive. */
+static _Thread_local bool g_waffle_releasing_instance = false;
 static wink_atomic_bool g_waffle_unexpected_device_lost = false;
 static bool g_waffle_atexit_registered = false;
 
@@ -150,7 +153,9 @@ void wink_waffle_shutdown_instance(void) {
         wgpuAdapterRelease(adapter);
     }
     if (inst != NULL) {
+        g_waffle_releasing_instance = true;
         wgpuInstanceRelease(inst);
+        g_waffle_releasing_instance = false;
     }
 }
 
@@ -317,6 +322,9 @@ static void on_buffer_map_done(
 }
 
 void wink_waffle_handle_device_lost(uint32_t reason, const char *message, size_t message_len) {
+    if (reason == WGPUDeviceLostReason_CallbackCancelled && g_waffle_releasing_instance) {
+        return;
+    }
     if (wink_atomic_load_bool(&g_waffle_shutting_down)
         && reason == (uint32_t)WGPUDeviceLostReason_Destroyed) {
         return;

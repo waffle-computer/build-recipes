@@ -76,6 +76,7 @@ typedef struct MockState {
     WGPUDeviceLostCallback registered_device_lost_cb;
     void *registered_device_lost_ud1;
     void *registered_device_lost_ud2;
+    WGPUDeviceLostReason loss_on_instance_drop;
 
     int wink_lost_flag;
     int create_surface_calls;
@@ -172,6 +173,18 @@ void wgpuInstanceProcessEvents(WGPUInstance instance) {
     (void)instance;
 }
 
+static void deliver_device_loss(WGPUDevice device, WGPUDeviceLostReason reason) {
+    WGPUDeviceLostCallback callback = g_mock.registered_device_lost_cb;
+    assert(callback != NULL);
+    g_mock.registered_device_lost_cb = NULL;
+    /* Keep the SDK message identical across controls. Only reason and lifecycle matter. */
+    WGPUStringView msg = { "Instance dropped", sizeof("Instance dropped") - 1u };
+    callback(
+        &device, reason, msg,
+        g_mock.registered_device_lost_ud1, g_mock.registered_device_lost_ud2
+    );
+}
+
 void wgpuInstanceRelease(WGPUInstance instance) {
     if (instance == NULL) return;
     mock_lock();
@@ -192,7 +205,9 @@ void wgpuInstanceRelease(WGPUInstance instance) {
     g_mock.pending_device_cb = NULL;
     mock_unlock();
 
-    /* Simulate packages/webgpu-sdk/src/futures.c retiring live WaitAnyOnly futures on drop. */
+    /* The SDK delivers outstanding callbacks synchronously on the last release. */
+    if (g_mock.loss_on_instance_drop) deliver_device_loss(NULL, g_mock.loss_on_instance_drop);
+
     if (kind == PENDING_MAP && map_cb != NULL) {
         WGPUStringView msg = { "Instance dropped", 16u };
         mock_lock();
@@ -863,6 +878,35 @@ static void test_surface_format_negotiation(void) {
     wink_waffle_shutdown_instance();
 }
 
+static void test_instance_drop(WGPUDeviceLostReason reason, bool expect_loss) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    WGPUDevice device = wink_waffle_acquire_device();
+    assert(device != NULL);
+    g_mock.loss_on_instance_drop = reason;
+    wink_waffle_shutdown_instance();
+    assert(g_mock.registered_device_lost_cb == NULL);
+    assert(wink_device_lost() == expect_loss);
+    assert(wink_waffle_unexpected_device_lost() == expect_loss);
+    wgpuDeviceRelease(device);
+    wink_waffle_release_device();
+}
+
+static void test_loss_before_instance_drop(WGPUDeviceLostReason reason, bool during_shutdown) {
+    reset_mock();
+    wink_waffle_reset_device_lost();
+    WGPUDevice device = wink_waffle_acquire_device();
+    assert(device != NULL);
+    if (during_shutdown) wink_waffle_begin_shutdown();
+    deliver_device_loss(device, reason);
+    assert(wink_device_lost() == 1);
+    assert(wink_waffle_unexpected_device_lost() == 1);
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(device);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+}
+
 static void test_device_loss_latch_survives_shutdown_and_reinit(void) {
     reset_mock();
     wink_waffle_reset_device_lost();
@@ -924,11 +968,14 @@ static void test_device_loss_latch_survives_shutdown_and_reinit(void) {
     wink_waffle_begin_shutdown();
     wgpuDeviceRelease(dev3);
     wink_waffle_release_device();
+    g_mock.loss_on_instance_drop = WGPUDeviceLostReason_CallbackCancelled;
+    wink_waffle_shutdown_instance();
+    assert(g_mock.registered_device_lost_cb == NULL);
+    assert(wink_device_lost() == 0);
     assert(wink_waffle_unexpected_device_lost() == 1);
 
     wink_waffle_reset_device_lost();
     assert(wink_waffle_unexpected_device_lost() == 0);
-    wink_waffle_shutdown_instance();
 }
 
 #if defined(_REENTRANT)
@@ -1453,6 +1500,12 @@ int main(void) {
     test_surface_health_and_swap_rebind_classification();
     test_direct_surface_and_configure_bounds();
     test_surface_format_negotiation();
+    test_instance_drop(WGPUDeviceLostReason_CallbackCancelled, false);
+    test_instance_drop(WGPUDeviceLostReason_Unknown, true);
+    test_instance_drop(WGPUDeviceLostReason_FailedCreation, true);
+    test_loss_before_instance_drop(WGPUDeviceLostReason_CallbackCancelled, false);
+    test_loss_before_instance_drop(WGPUDeviceLostReason_CallbackCancelled, true);
+    test_loss_before_instance_drop(WGPUDeviceLostReason_Destroyed, false);
     test_device_loss_latch_survives_shutdown_and_reinit();
     test_out_of_memory_reaches_mesa();
 #if defined(_REENTRANT)
