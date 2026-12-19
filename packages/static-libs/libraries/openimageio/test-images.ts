@@ -1,4 +1,4 @@
-/** DDS textures, which OpenImageIO reads but cannot write. Photoshop files are in photoshop.ts. */
+/** DDS textures, which OpenImageIO reads but cannot write, and what all the test's files show. */
 
 /** A color sample from 0 to 255. */
 export type Sample = (x: number, y: number, channel: number) => number
@@ -33,9 +33,9 @@ const DDS_PIXEL_FORMAT_RGBA = 0x41
 const DDS_CAPABILITY_TEXTURE = 0x1000
 const DDS_BGRA_MASKS = [0x00ff_0000, 0x0000_ff00, 0x0000_00ff, 0xff00_0000] as const
 
-/** An uncompressed 32-bit DDS texture. */
-export function ddsImage({ width, height, sample }: TestImage): Uint8Array {
-  const bytes = new Uint8Array(DDS_HEADER_BYTES + width * height * DDS_CHANNELS)
+/** The header of an uncompressed 32-bit DDS texture. */
+export function ddsHeader(width: number, height: number): Uint8Array {
+  const bytes = new Uint8Array(DDS_HEADER_BYTES)
   bytes.set(Buffer.from("DDS ", "latin1"))
   const view = new DataView(bytes.buffer)
   const word = (index: number, value: number) => view.setUint32(index * 4, value, true)
@@ -51,6 +51,13 @@ export function ddsImage({ width, height, sample }: TestImage): Uint8Array {
     word(DDS_HEADER_WORDS.MASKS + channel, mask)
   }
   word(DDS_HEADER_WORDS.CAPABILITIES, DDS_CAPABILITY_TEXTURE)
+  return bytes
+}
+
+/** An uncompressed 32-bit DDS texture. */
+export function ddsImage({ width, height, sample }: TestImage): Uint8Array {
+  const bytes = new Uint8Array(DDS_HEADER_BYTES + width * height * DDS_CHANNELS)
+  bytes.set(ddsHeader(width, height))
   for (let pixel = 0; pixel < width * height; pixel++) {
     const start = DDS_HEADER_BYTES + pixel * DDS_CHANNELS
     const x = pixel % width

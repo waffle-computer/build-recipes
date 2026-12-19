@@ -3,16 +3,29 @@ import assert from "node:assert/strict"
 import type { LibraryTestContext } from "../../scripts/recipe.ts"
 import type { Consumer } from "./run-consumer.ts"
 import { psbWithLargeLayers, psbWithTooLargeLayer } from "./photoshop.ts"
-import { multichannelPsb, radianceFile, runLengthBitmap } from "./headers.ts"
-import { GENERATED, IMAGES, readerArguments } from "./stored-images.ts"
-import type { Sample } from "./test-images.ts"
+import {
+  emptyBitmap,
+  emptyDds,
+  emptyInterlacedPng,
+  multichannelPsb,
+  radianceFile,
+} from "./headers.ts"
+import { GENERATED, HEIGHT, IMAGES, readerArguments, testPattern, WIDTH } from "./stored-images.ts"
+import { ddsImage, type Sample } from "./test-images.ts"
 
 const LARGE_SIZE = 8192
 const MEBIBYTE = 2 ** 20
 /** These readers decode the whole image into memory of their own before they copy it. */
 const WHOLE_IMAGE_READERS: ReadonlySet<string> = new Set(["openexr", "targa", "dds"])
-/** The layers in the 16-bit file are what it tests. Its size says nothing new. */
-const SMALL_ONLY: ReadonlySet<string> = new Set(["image-16.psd"])
+/**
+ * These have small copies only. The 16-bit file is there for its layers. The other two are read whole
+ * into memory, and checkImpossibleSizes covers one that does not fit.
+ */
+const SMALL_ONLY: ReadonlySet<string> = new Set([
+  "image-16.psd",
+  "image-interlaced.png",
+  "image-rle.bmp",
+])
 /** These read a part of at most 64 MiB at a time: TIFF its compressed strips, HDR its floats. */
 const PARTIAL_READERS: ReadonlySet<string> = new Set(["tiff", "hdr"])
 const READ_PART_BYTES = 64 * MEBIBYTE
@@ -87,12 +100,42 @@ const BLENDER_IMAGE_LIMIT = `--limits:imagesize_MB=${80 * 1024}`
 const IMPOSSIBLE_FILES = [
   {
     format: "bmp",
-    bytes: runLengthBitmap(2 ** 16, 2 ** 16),
+    bytes: emptyBitmap(2 ** 16, 2 ** 16),
+    error: /Cannot allocate enough memory for 65536x65536 image/,
+  },
+  {
+    format: "dds",
+    bytes: emptyDds(2 ** 15, 2 ** 15),
+    error: /Cannot allocate enough memory for 4294967296 bytes/,
+  },
+  {
+    format: "png",
+    bytes: emptyInterlacedPng(2 ** 16, 2 ** 16),
     error: /Cannot allocate enough memory for 65536x65536 image/,
   },
   // All the channels are read before four are kept. They need 4 GiB and 5,832,704 bytes.
   { format: "psd", bytes: multichannelPsb(300_000, 64, 56), error: /could not allocate a buffer/ },
 ]
+
+const TILE_SIZE = 8192
+/** Less than a tile, so that one fits in memory. */
+const TILE_ROW_HEIGHT = 6144
+
+/** With the cache's `autotile` option, reading one tile allocates every tile beside it too. */
+async function checkTileRows(
+  { runtime, directory }: Pick<LibraryTestContext, "runtime" | "directory">,
+  consume: Consumer,
+): Promise<void> {
+  const { filesystem } = runtime
+  const small = ddsImage({ width: WIDTH, height: HEIGHT, sample: testPattern })
+  await filesystem.writeFile(`${directory}/rows.dds`, small)
+  assert.deepEqual(await consume("read-tile", "dds", "rows.dds", "64"), ["read"])
+  // A tile needs 604 MB, and the row of eight needs 4 GiB and 536,870,912 bytes.
+  await filesystem.writeFile(`${directory}/rows.hdr`, radianceFile(65_535, TILE_ROW_HEIGHT))
+  const tile = [BLENDER_IMAGE_LIMIT, "read-tile", "hdr", "rows.hdr", String(TILE_SIZE)]
+  const [line = ""] = await consume(...tile)
+  assert.match(line, /^error Unable to allocate 4831838208 bytes for a row of tiles/)
+}
 
 /** Sizes that a 32-bit size_t would cut to a small number, or to zero, are errors. */
 export async function checkImpossibleSizes(
@@ -103,6 +146,7 @@ export async function checkImpossibleSizes(
   // As RGB floats its pixels need 4 GiB and 14,232,704 bytes.
   await filesystem.writeFile(`${directory}/impossible.hdr`, radianceFile(19_000, 18_900))
   await consume(BLENDER_IMAGE_LIMIT, "impossible-sizes", "hdr", "impossible.hdr")
+  await checkTileRows({ runtime, directory }, consume)
   for (const { format, bytes, error } of IMPOSSIBLE_FILES) {
     await filesystem.writeFile(`${directory}/impossible`, bytes)
     const lines = await consume(BLENDER_IMAGE_LIMIT, "read-colors", format, "impossible")
