@@ -30,8 +30,6 @@
     "bundled": {
       "wasi-libc-fts": {
         "name": "wasi-libc musl-fts",
-        "version": "1b72a152edb329d7b8400d03d5db85ede3dd13ac",
-        "repository": "https://github.com/WebAssembly/wasi-libc",
         "sourcePath": "fts/musl-fts",
         "license": "BSD-3-Clause",
         "licensePath": "licenses/wasi-libc-fts-musl-fts-COPYING.txt",

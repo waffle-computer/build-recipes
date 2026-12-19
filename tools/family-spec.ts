@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
-import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
+import {
+  pinnedWasiLibcVersion,
+  type UpstreamLicenseDeclaration,
+} from "./program-license-closure.ts"
 import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
@@ -561,6 +564,16 @@ interface SingleUpstreamLock {
   }
 }
 
+/** grep links fts from the pinned wasi-libc, so its lock names no version for it. */
+interface GrepUpstreamLock {
+  readonly upstream: {
+    readonly name: string
+    readonly version: string
+    readonly license: string
+    readonly bundled?: Readonly<Record<string, { readonly name: string; readonly license: string }>>
+  }
+}
+
 interface MultiUpstreamLock {
   readonly upstream: Readonly<
     Record<
@@ -788,7 +801,7 @@ function familyOwnUpstreams(
     ]
   }
   if (family === "grep") {
-    const lock = raw as SingleUpstreamLock
+    const lock = raw as GrepUpstreamLock
     const fts = lock.upstream.bundled?.["wasi-libc-fts"]
     assert.ok(fts, "grep sources.lock.json must declare bundled wasi-libc-fts")
     return [
@@ -800,7 +813,7 @@ function familyOwnUpstreams(
       },
       {
         name: fts.name,
-        version: fts.version,
+        version: pinnedWasiLibcVersion(),
         declaredSpdx: fts.license,
         licenseTextPaths: ["grep-license-wasi-libc-fts-musl-fts-COPYING.txt"],
       },

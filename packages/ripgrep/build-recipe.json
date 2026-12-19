@@ -18,7 +18,6 @@
     }
   },
   "wasiSdk": "35.0",
-  "wasiLibc": "1b72a152edb3",
   "maxMemoryBytes": 268435456,
   "toolRecipe": "scripts/build-rg.ts",
   "historicalToolRecipe": "provenance/bash/scripts/build-rg.ts",
