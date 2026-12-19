@@ -605,6 +605,49 @@
         }
       ]
     },
+    "manifold": {
+      "name": "Manifold",
+      "version": "3.5.2",
+      "repository": "https://github.com/elalish/manifold",
+      "tag": "v3.5.2",
+      "archive": "https://github.com/elalish/manifold/archive/refs/tags/v3.5.2.tar.gz",
+      "archiveSha256": "35cb5e0d78882f461ec39b17d8f09c2aceca761356f3ce948e3f3908289b8f2e",
+      "archiveBytes": 30975714,
+      "spdx": "Apache-2.0 AND BSD-3-Clause AND MIT AND SunPro AND Unlicense AND Zlib",
+      "licenses": [
+        {
+          "path": "LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "path": "PhysX/LICENSE.md",
+          "sha256": "eb3e67b17b48c56ef26d8bf6634c0837503fefc28a916f98d4f02272eda50011",
+          "url": "https://raw.githubusercontent.com/NVIDIA-Omniverse/PhysX/f87feb8a733d81fe168e427656bdcc11be104187/LICENSE.md"
+        },
+        {
+          "path": "ParallelAlgorithms/MIT-LICENSE",
+          "sha256": "22eba98f8f1aebb22a74f71cfc8cf53c0e17c4e6105da4f1048eb4e76f46206a",
+          "url": "https://raw.githubusercontent.com/DragonSpit/ParallelAlgorithms/f2f89da82d0bbf4cf044aec6a3e153e05d3c7f8f/MIT-LICENSE"
+        },
+        {
+          "path": "linalg/UNLICENSE",
+          "sha256": "ca2abdf695884c77ea4b4a5b64ca7b732d9d9dbade4eebc1c2e76c53e9e3bc83",
+          "url": "https://raw.githubusercontent.com/sgorsten/linalg/4460f1f5b85ccc81ffcf49aa450d454db58ca90e/UNLICENSE"
+        }
+      ],
+      "credits": {
+        "Adapted from FreeBSD msun implementations via musl libc sources: - https://git.musl-libc.org/cgit/musl/plain/src/math/__sin.c - https://git.musl-libc.org/cgit/musl/plain/src/math/__cos.c - https://git.musl-libc.org/cgit/musl/plain/src/math/__tan.c - https://git.musl-libc.org/cgit/musl/plain/src/math/__rem_pio2.c - https://git.musl-libc.org/cgit/musl/plain/src/math/e_acos.c - https://git.musl-libc.org/cgit/musl/plain/src/math/atan.c - https://git.musl-libc.org/cgit/musl/plain/src/math/atan2.c - https://git.musl-libc.org/cgit/musl/plain/src/math/tan.c Copyright (C) 1993 by Sun Microsystems, Inc": "include/manifold/math.h carries the SunPro permission notice.",
+        "Derived from the public domain work of Antti Kuukka at https://github.com/akuukka/quickhull": "QuickHull dedicates the code to the public domain in its README. The compiled notices preserve the credit."
+      },
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": ["onetbb"],
+      "patches": [
+        {
+          "path": "patches/cross-section-header.patch",
+          "sha256": "6cb1b70b06a0cc38a4a49b11e1641db028e781e1eea25abecfa5fefe35f24992"
+        }
+      ]
+    },
     "opencolorio": {
       "name": "OpenColorIO",
       "version": "2.5.0",
@@ -735,7 +778,7 @@
         },
         {
           "path": "patches/imagecache-allocation.patch",
-          "sha256": "5aac58a6e82d963b7381d5dcb694e5525cb7e764cd1affbaf1c4e3fe73332163"
+          "sha256": "a311ddf7fdc5cc74fccc6096e52770ebb6e057a29e06b4c64661303d6e7c1c17"
         },
         {
           "path": "patches/imageinput-allocation.patch",

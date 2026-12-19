@@ -20,3 +20,6 @@ bool read_colors(const std::string& format, const std::string& file);
  * "read" or "error <message>".
  */
 bool read_tile(const std::string& file, int tile_size);
+
+/** Reads a truncated HDR row from two threads and a valid row under memory pressure. */
+bool check_tile_cache(const std::string& file);

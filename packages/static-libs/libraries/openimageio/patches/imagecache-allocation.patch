@@ -1,13 +1,11 @@
-The same for an ImageCache: the size of a tile, or of a row of tiles, was cut
-when it needs more than 32 bits, and one that cannot be allocated ended the
-program. Both are errors now, and TextureSystem no longer reads the texels of a
-tile that has none.
+A failed tile keeps the reason for the error so each reader gets a message.
+Only successful reads retain pixel storage. A tile read from a scanline
+does not depend on the cache having room for its neighbours.
 
 diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
-index 5f1c9af..5810eba 100644
 --- a/src/libtexture/imagecache.cpp
 +++ b/src/libtexture/imagecache.cpp
-@@ -1202,6 +1202,10 @@ ImageCacheFile::read_unmipped(ImageCachePerThreadInfo* thread_info,
+@@ -1202,6 +1202,10 @@
      int nchans = chend - chbegin;
      ImageSpec lospec(tw, th, nchans, TypeDesc::FLOAT);
      ImageBuf lores(lospec);
@@ -15,10 +13,50 @@ index 5f1c9af..5810eba 100644
 +        imagecache().error("{}", lores.geterror());
 +        return false;
 +    }
- 
+
      // Figure out the range of texels we need for this tile
      x -= dims.x;
-@@ -1312,8 +1316,17 @@ ImageCacheFile::read_untiled(ImageCachePerThreadInfo* thread_info,
+@@ -1238,7 +1242,7 @@
+     span<float> resultpel  = OIIO_ALLOCA_SPAN(float, nchans);
+     bool ok                = true;
+     // FIXME(volume) -- loop over z, too
+-    for (int j = y0; j <= y1; ++j) {
++    for (int j = y0; ok && j <= y1; ++j) {
+         float yf = (j + 0.5f) / dims.full_height;
+         int ylow;
+         float yfrac = floorfrac(yf * prev.full_height - 0.5, &ylow);
+@@ -1246,10 +1250,12 @@
+             float xf = (i + 0.5f) / dims.full_width;
+             int xlow;
+             float xfrac = floorfrac(xf * prev.full_width - 0.5, &xlow);
+-            ok &= imagecache().get_pixels(this, thread_info, subimage,
+-                                          miplevel - 1, xlow, xlow + 2, ylow,
+-                                          ylow + 2, 0, 1, chbegin, chend,
+-                                          TypeFloat, bilerppels.data());
++            ok = imagecache().get_pixels(this, thread_info, subimage,
++                                        miplevel - 1, xlow, xlow + 2, ylow,
++                                        ylow + 2, 0, 1, chbegin, chend,
++                                        TypeFloat, bilerppels.data());
++            if (!ok)
++                break;
+             bilerp(bilerppels.data() + 0, bilerppels.data() + nchans,
+                    bilerppels.data() + 2 * nchans,
+                    bilerppels.data() + 3 * nchans, xfrac, yfrac, nchans,
+@@ -1259,9 +1265,10 @@
+     }
+
+     // Now convert and copy those values out to the caller's buffer
+-    lores.get_pixels(ROI(0, tw, 0, th, 0, 1, 0, nchans), format,
+-                     make_span((std::byte*)data,
+-                               size_t(tw * th * nchans) * format.size()));
++    if (ok)
++        ok = lores.get_pixels(ROI(0, tw, 0, th, 0, 1, 0, nchans), format,
++                              make_span((std::byte*)data,
++                                        size_t(tw * th * nchans) * format.size()));
+
+     // Restore the microcache to the way it was before.
+     thread_info->tile     = oldtile;
+@@ -1312,8 +1319,17 @@
          // buffer to be an even multiple of the tile width, so round up.
          stride_t scanlinesize = tw * ((dims.width + tw - 1) / tw);
          scanlinesize *= pixelsize;
@@ -38,7 +76,80 @@ index 5f1c9af..5810eba 100644
          int yy = y - dims.y;               // counting from top scanline
          // [y0,y1] is the range of scanlines to read for a tile-row
          int y0 = yy - (yy % th);
-@@ -1822,19 +1835,16 @@ ImageCacheTile::ImageCacheTile(const TileID& id, const void* pels,
+@@ -1334,32 +1350,29 @@
+         m_bytesread += b;
+         ++m_tilesread;
+
+-        // For all tiles in the tile-row, enter them into the cache if not
+-        // already there.  Special case for the tile we're actually being
+-        // asked for -- save it in 'data' rather than adding a tile.
+-        int xx = x - dims.x;      // counting from left row
+-        int x0 = xx - (xx % tw);  // start of the tile we are retrieving
++        if (!ok)
++            return false;
++
++        // Copy the requested tile first. Caching its neighbours is optional.
++        const int xx = x - dims.x;
++        const int x0 = xx - (xx % tw);
++        if (!convert_image(nchans, tw, th, 1, &buf[x0 * pixelsize], format,
++                           pixelsize, scanlinesize, scanlinesize * th, data,
++                           format, xstride, ystride, zstride))
++            return false;
+         for (int i = 0; i < dims.width; i += tw) {
+-            if (i == xx) {
+-                // This is the tile we've been asked for
+-                convert_image(nchans, tw, th, 1, &buf[x0 * pixelsize], format,
+-                              pixelsize, scanlinesize, scanlinesize * th, data,
+-                              format, xstride, ystride, zstride);
+-            } else {
+-                // Not the tile we asked for, but it's in the same
+-                // tile-row, so let's put it in the cache anyway so
+-                // it'll be there when asked for.
+-                TileID id(*this, subimage, miplevel, i + dims.x, y0, z, chbegin,
+-                          chend, colortransformid);
+-                if (!imagecache().tile_in_cache(id, thread_info)) {
+-                    ImageCacheTileRef tile;
+-                    tile = new ImageCacheTile(id, &buf[i * pixelsize], format,
+-                                              pixelsize, scanlinesize,
+-                                              scanlinesize * th);
+-                    ok &= tile->valid();
+-                    ok &= imagecache().add_tile_to_cache(tile, thread_info);
+-                }
+-            }
++            if (i == x0)
++                continue;
++            TileID id(*this, subimage, miplevel, i + dims.x, y0, z, chbegin,
++                      chend, colortransformid);
++            if (imagecache().tile_in_cache(id, thread_info))
++                continue;
++            ImageCacheTileRef tile(new ImageCacheTile(
++                id, &buf[i * pixelsize], format, pixelsize, scanlinesize,
++                scanlinesize * th));
++            if (!tile->valid())
++                break;
++            (void)imagecache().add_tile_to_cache(tile, thread_info);
+         }
+     } else {
+         // No auto-tile -- the tile is the whole image
+@@ -1485,7 +1498,8 @@
+ int
+ ImageCacheFile::errors_should_issue() const
+ {
+-    return (++m_errors_issued <= imagecache().max_errors_per_file());
++    const int limit = imagecache().max_errors_per_file();
++    return m_errors_issued.load() < limit && ++m_errors_issued <= limit;
+ }
+
+
+@@ -1803,7 +1817,6 @@
+
+ ImageCacheTile::ImageCacheTile(const TileID& id)
+     : m_id(id)
+-    , m_valid(true)
+ {
+     id.file().imagecache().incr_tiles(0);  // mem counted separately in read
+ }
+@@ -1822,24 +1835,19 @@
      m_pixelsize   = id.nchannels() * m_channelsize;
      m_tile_width  = dims.tile_width;
      if (copy) {
@@ -56,21 +167,25 @@ index 5f1c9af..5810eba 100644
 -                            zstride, &m_pixels[0], file.datatype(id.subimage()),
 -                            m_pixelsize, m_pixelsize * dims.tile_width,
 -                            m_pixelsize * dims.tile_width * dims.tile_height);
-+        m_valid = allocate_pixels()
-+                  && convert_image(id.nchannels(), dims.tile_width,
-+                                   dims.tile_height, dims.tile_depth, pels,
-+                                   format, xstride, ystride, zstride,
-+                                   &m_pixels[0], file.datatype(id.subimage()),
-+                                   m_pixelsize, m_pixelsize * dims.tile_width,
-+                                   m_pixelsize * dims.tile_width
-+                                       * dims.tile_height);
++        if (allocate_pixels()
++            && !convert_image(id.nchannels(), dims.tile_width, dims.tile_height,
++                              dims.tile_depth, pels, format, xstride, ystride,
++                              zstride, m_pixels.get(), file.datatype(id.subimage()),
++                              m_pixelsize, m_pixelsize * dims.tile_width,
++                              m_pixelsize * dims.tile_width * dims.tile_height))
++            m_failure = Failure::Conversion;
      } else {
          m_nofree      = true;  // Don't free the pointer!
          m_pixels_size = 0;
-@@ -1857,11 +1867,11 @@ ImageCacheTile::~ImageCacheTile()
- 
- 
- 
+         m_pixels.reset((char*)pels);
+-        m_valid = true;
+     }
+     id.file().imagecache().incr_tiles(m_pixels_size);
+     m_pixels_ready = true;  // Caller sent us the pixels, no read necessary
+@@ -1857,11 +1865,11 @@
+
+
+
 -size_t
 +imagesize_t
  ImageCacheTile::memsize_needed() const
@@ -81,20 +196,17 @@ index 5f1c9af..5810eba 100644
      // N.B. Round up so we can use a SIMD fetch for the last pixel and
      // channel without running off the end.
      s += OIIO_SIMD_MAX_SIZE_BYTES;
-@@ -1870,15 +1880,38 @@ ImageCacheTile::memsize_needed() const
- 
- 
- 
-+bool
+@@ -1871,20 +1879,63 @@
+
+
+ bool
 +ImageCacheTile::allocate_pixels()
 +{
 +    const imagesize_t size = memsize_needed();
 +    if (size <= std::numeric_limits<size_t>::max())
 +        m_pixels.reset(new (std::nothrow) char[size_t(size)]);
 +    if (!m_pixels) {
-+        m_id.file().imagecache().error(
-+            "Unable to allocate {} bytes for a tile of \"{}\"", size,
-+            m_id.file().filename());
++        m_failure = Failure::Allocation;
 +        return false;
 +    }
 +    m_pixels_size = size_t(size);
@@ -103,7 +215,32 @@ index 5f1c9af..5810eba 100644
 +
 +
 +
- bool
++void
++ImageCacheTile::report_error() const
++{
++    ImageCacheFile& file(m_id.file());
++    if (!file.errors_should_issue())
++        return;
++    if (m_failure == Failure::Allocation) {
++        file.imagecache().error(
++            "Unable to allocate {} bytes for a tile of \"{}\"", memsize_needed(),
++            file.filename());
++        return;
++    }
++    if (m_failure == Failure::Conversion) {
++        file.imagecache().error("Could not convert a tile of \"{}\"",
++                                file.filename());
++        return;
++    }
++    file.imagecache().error(
++        "Error reading from \"{}\" (subimg={}, mip={}, tile@{},{},{})",
++        file.filename(), m_id.subimage(), m_id.miplevel(), m_id.x(), m_id.y(),
++        m_id.z());
++}
++
++
++
++bool
  ImageCacheTile::read(ImageCachePerThreadInfo* thread_info)
  {
      ImageCacheFile& file(m_id.file());
@@ -114,73 +251,189 @@ index 5f1c9af..5810eba 100644
 -    m_pixels.reset(new char[m_pixels_size = size]);
 +    OIIO_ASSERT(memsize() == 0);
 +    if (!allocate_pixels()) {
-+        m_valid        = false;
-+        m_used         = false;
 +        m_pixels_ready = true;
-+        return false;
++        return valid_or_error();
 +    }
 +    const size_t size = memsize();
      // Clear the end pad values so there aren't NaNs sucked up by simd loads
      memset(m_pixels.get() + size - OIIO_SIMD_MAX_SIZE_BYTES, 0,
             OIIO_SIMD_MAX_SIZE_BYTES);
-@@ -2844,7 +2877,7 @@ ImageCacheImpl::find_tile_main_cache(const TileID& id, ImageCacheTileRef& tile,
+-    m_valid = file.read_tile(thread_info, m_id, &m_pixels[0]);
+-    file.imagecache().incr_mem(size);
+-    if (m_valid) {
++    if (file.read_tile(thread_info, m_id, m_pixels.get())) {
++        file.imagecache().incr_mem(size);
+         SubimageInfo& si(file.subimageinfo(m_id.subimage()));
+         LevelInfo& lev(si.levelinfo(m_id.miplevel()));
+         const ImageDims& dims(si.leveldims(m_id.miplevel()));
+@@ -1900,27 +1951,17 @@
+         if (oldval & bitmask)  // Was it previously read?
+             file.register_redundant_tile(si.get_tile_bytes(m_id.miplevel()));
+     } else {
+-        // (! m_valid)
+-        m_used = false;  // Don't let it hold mem if invalid
++        m_pixels.reset();
++        m_pixels_size = 0;
++        m_failure     = Failure::Read;
+         if (file.mod_time() != Filesystem::last_write_time(file.filename()))
+             file.imagecache().error(
+                 "File \"{}\" was modified after being opened by OIIO",
+                 file.filename());
+-        file.imagecache().error(
+-            "Error reading from \"{}\" (subimg={}, mip={}, tile@{},{},{})",
+-            file.filename(), m_id.subimage(), m_id.miplevel(), m_id.x(),
+-            m_id.y(), m_id.z());
+-#if 0
+-        std::cerr << "(1) error reading tile " << m_id.x() << ' ' << m_id.y()
+-                  << ' ' << m_id.z()
+-                  << " subimg=" << m_id.subimage()
+-                  << " mip=" << m_id.miplevel()
+-                  << " from " << file.filename() << "\n";
+-#endif
+     }
+     m_pixels_ready = true;
+     // FIXME -- for shadow, fill in mindepth, maxdepth
+-    return m_valid;
++    return valid_or_error();
+ }
+
+
+@@ -2844,7 +2885,7 @@
              tile->use();
              OIIO_DASSERT(id == tile->id());
              OIIO_DASSERT(tile);
 -            return true;
-+            return tile->valid();
++            return tile->valid_or_error();
          }
      }
- 
+
+@@ -2864,7 +2905,7 @@
+
+     bool ok = add_tile_to_cache(tile, thread_info);
+     OIIO_DASSERT(id == tile->id());
+-    return ok && tile->valid();
++    return ok && tile->valid_or_error();
+ }
+
+
+@@ -3908,11 +3949,8 @@
+     TileID tileid(*file, subimage, miplevel, x, y, z, chbegin, chend);
+     ImageCacheTileRef tile = new ImageCacheTile(tileid, buffer, format, xstride,
+                                                 ystride, zstride, copy);
+-    if (!tile || !tile->valid()) {
+-        if (file->errors_should_issue())
+-            error("Could not construct the tile; unknown reasons.");
++    if (!tile->valid_or_error())
+         return false;
+-    }
+     return add_tile_to_cache(tile, thread_info);
+ }
+
+@@ -3944,11 +3982,8 @@
+     ImageCacheTileRef tile
+         = new ImageCacheTile(tileid, buffer.data(), format, buffer.xstride(),
+                              buffer.ystride(), buffer.zstride(), copy);
+-    if (!tile || !tile->valid()) {
+-        if (file->errors_should_issue())
+-            error("Could not construct the tile; unknown reasons.");
++    if (!tile->valid_or_error())
+         return false;
+-    }
+     return add_tile_to_cache(tile, thread_info);
+ }
+
 diff --git a/src/libtexture/imagecache_pvt.h b/src/libtexture/imagecache_pvt.h
-index 7e1337b..5ce93f3 100644
 --- a/src/libtexture/imagecache_pvt.h
 +++ b/src/libtexture/imagecache_pvt.h
-@@ -800,7 +800,7 @@ public:
- 
+@@ -525,7 +525,7 @@
+     double m_mutex_wait_time;            ///< Wait time for m_input_mutex
+     bool m_mipused;                      ///< MIP level >0 accessed
+     volatile bool m_validspec;           ///< If false, reread spec upon open
+-    mutable int m_errors_issued;         ///< Errors issued for this file
++    mutable atomic_int m_errors_issued;         ///< Errors issued for this file
+     std::vector<size_t> m_mipreadcount;  ///< Tile reads per mip level
+     ImageCacheImpl& m_imagecache;        ///< Back pointer for ImageCache
+     mutable std::recursive_timed_mutex
+@@ -800,7 +800,7 @@
+
      /// Return the space that will be needed for this tile's pixels.
      ///
 -    size_t memsize_needed() const;
 +    imagesize_t memsize_needed() const;
- 
+
      /// Mark the tile as recently used.
      ///
-@@ -849,6 +849,10 @@ public:
+@@ -822,7 +822,16 @@
+     ///
+     int used(void) const { return m_used; }
+
+-    bool valid(void) const { return m_valid; }
++    bool valid() const { return m_failure == Failure::None; }
++
++    // A cache hit can be on a different thread from the original read.
++    bool valid_or_error() const
++    {
++        if (valid())
++            return true;
++        report_error();
++        return false;
++    }
+
+     /// Are the pixels ready for use?  If false, they're still being
+     /// read from disk.
+@@ -849,15 +858,19 @@
      }
- 
+
  private:
-+    /// Allocate memory for this tile's pixels. If that is more than there is,
-+    /// or than a size_t can hold, issue an error and return false.
++    enum class Failure : uint8_t { None, Allocation, Read, Conversion };
 +    bool allocate_pixels();
++    void report_error() const;
 +
      TileID m_id;                       ///< ID of this tile
      std::unique_ptr<char[]> m_pixels;  ///< The pixel data
      size_t m_pixels_size { 0 };        ///< How much m_pixels has allocated
-@@ -1167,7 +1171,7 @@ public:
+     int m_channelsize { 0 };           ///< How big is each channel (bytes)
+     int m_pixelsize { 0 };             ///< How big is each pixel (bytes)
+     int m_tile_width { 0 };            ///< Tile width
+-    bool m_valid { false };            ///< Valid pixels
++    Failure m_failure { Failure::None };
+     bool m_nofree { false };  ///< We do NOT own the pixels, do not free!
+-    volatile bool m_pixels_ready { false };  // Pixels have been read from disk
++    std::atomic<bool> m_pixels_ready { false };  // Publishes pixels or failure
+     atomic_int m_used { 1 };                 ///< Used recently
+ };
+
+@@ -1167,7 +1180,7 @@
              if (tile->id() == id) {
                  if (mark_same_tile_used)
                      tile->use();
 -                return true;  // already have the tile we want
-+                return tile->valid();  // already have the tile we want
++                return tile->valid_or_error();  // already have the tile we want
              }
              // Tile didn't match, maybe lasttile will?  Swap tile
              // and last tile.  Then the new one will either match,
-@@ -1175,7 +1179,7 @@ public:
+@@ -1175,7 +1188,7 @@
              tile.swap(thread_info->lasttile);
              if (tile && tile->id() == id) {
                  tile->use();
 -                return true;
-+                return tile->valid();
++                return tile->valid_or_error();
              }
          }
          return find_tile_main_cache(id, tile, thread_info);
 diff --git a/src/libtexture/texturesys.cpp b/src/libtexture/texturesys.cpp
-index 5123aa5..d9a938e 100644
 --- a/src/libtexture/texturesys.cpp
 +++ b/src/libtexture/texturesys.cpp
-@@ -1302,7 +1302,7 @@ TextureSystemImpl::get_texels(TextureHandle* texture_handle_,
-                 ok &= find_tile(tileid, thread_info, npixelsread == 0);
+@@ -1299,10 +1299,13 @@
+                     continue;
+                 }
+                 tileid.x(x - ((x - dims.x) % dims.tile_width));
+-                ok &= find_tile(tileid, thread_info, npixelsread == 0);
                  TileRef& tile(thread_info->tile);
++                // After a failure, keep clearing missing texels without
++                // reporting the same failed tile again for each pixel.
++                if (ok || !tile || !(tile->id() == tileid))
++                    ok &= find_tile(tileid, thread_info, npixelsread == 0);
                  const char* data;
 -                if (tile
 +                if (tile && tile->valid()
