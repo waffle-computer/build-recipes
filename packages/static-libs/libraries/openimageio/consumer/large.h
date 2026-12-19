@@ -11,3 +11,10 @@ bool write_large(const std::string& format, const std::string& file, int size);
  * "large <format> <pixel bytes> <memory before> <peak memory> <threads>".
  */
 bool read_large(const std::string& format, const std::string& file);
+
+/**
+ * Reads one row of every image in the file but the first. Prints "row <image> <first value>" or
+ * "error <image> <message>" for each, then "memory <memory before> <peak memory>". When the file
+ * does not open, it prints only "error 0 <message>".
+ */
+bool read_rows(const std::string& format, const std::string& file, int row);

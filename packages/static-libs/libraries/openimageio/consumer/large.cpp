@@ -76,3 +76,25 @@ bool read_large(const std::string& format, const std::string& file) {
                 peak_memory_bytes(), get_int_attribute("threads"));
     return true;
 }
+
+bool read_rows(const std::string& format, const std::string& file, int row) {
+    const size_t before = peak_memory_bytes();
+    auto input = ImageInput::open(file);
+    if (!input) {
+        std::printf("error 0 %s\n", geterror().c_str());
+        return true;
+    }
+    if (format != input->format_name()) return failed(file, "opened as another format");
+    for (int image = 1; input->seek_subimage(image, 0); ++image) {
+        const ImageSpec spec = input->spec_dimensions(image);
+        std::vector<uint8_t> pixels(spec.scanline_bytes(TypeDesc::UINT8));
+        if (input->read_scanlines(image, 0, row, row + 1, 0, 0, spec.nchannels, TypeDesc::UINT8,
+                                  pixels.data())) {
+            std::printf("row %d %d\n", image, pixels.front());
+        } else {
+            std::printf("error %d %s\n", image, input->geterror().c_str());
+        }
+    }
+    std::printf("memory %zu %zu\n", before, peak_memory_bytes());
+    return true;
+}

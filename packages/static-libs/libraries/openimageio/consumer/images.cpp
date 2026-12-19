@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <new>
 
 using namespace OIIO;
 
@@ -30,7 +31,13 @@ void read_subimage(ImageInput& input, int subimage, Pixels& result) {
         return;
     }
     const size_t start = result.values.size();
-    result.values.resize(start + values);
+    try {
+        result.values.resize(start + values);
+    } catch (const std::bad_alloc&) {
+        result.ok = false;
+        result.error = "no memory for the pixels";
+        return;
+    }
     result.ok = input.read_image(subimage, 0, 0, spec.nchannels, TypeDesc::FLOAT,
                                  result.values.data() + start);
     result.specs.push_back(spec);

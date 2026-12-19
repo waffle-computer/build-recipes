@@ -723,11 +723,23 @@
         },
         {
           "path": "patches/dpx-32bit-size.patch",
-          "sha256": "63ca59f01e06b1d09be632549d4ec5f9a11599c3ccb30d79ac5d2f3e9c169b7a"
+          "sha256": "d9305d21eab7ccd2f8914d7798868bb3caea6307343ddb819e45894126398df2"
         },
         {
           "path": "patches/physical-memory-32bit.patch",
           "sha256": "d8487c70b21994dc647a81b52cadd61a8bf816ca866ea5b101d0e32c7167f4d0"
+        },
+        {
+          "path": "patches/imagebuf-allocation.patch",
+          "sha256": "da4bddd3ec046a84242f6d3a254c8a8f257fa35333762b6bfd830992c939895d"
+        },
+        {
+          "path": "patches/imagecache-allocation.patch",
+          "sha256": "fad6f212212d71efb9fb5e6eac466f899e9c8ba40cc136da66c1c6b617fb12c5"
+        },
+        {
+          "path": "patches/reader-allocation.patch",
+          "sha256": "9e14c5ec12377fe14380fb8e07b6bb458fefa42e67f287f4e9f133d55ffcdea9"
         },
         {
           "path": "patches/psd-section-lengths.patch",
@@ -748,6 +760,10 @@
         {
           "path": "patches/psd-user-mask.patch",
           "sha256": "c8f75dc2df44a1ca2b5103753cb7f7a414bb2cb16517bf574f7338f1992da80b"
+        },
+        {
+          "path": "patches/psd-zip-layers.patch",
+          "sha256": "3d913f495393cb3530d3c0a6964cfa69b10eea7b7c9854c0443b9d9be9e544ae"
         },
         {
           "path": "patches/test-optional-benchmark.patch",
