@@ -1,6 +1,6 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE 1
 #include <errno.h>
-#include <errno.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -25,7 +25,10 @@
 
 enum {
     WL_STRESS_FRAMES = 200u,
-    WL_STRESS_MAX_BUFFERS = 256u
+    WL_STRESS_MAX_BUFFERS = 256u,
+    WL_OVERLAPPING_FRAMES = 2u,
+    WL_MAILBOX_FRAMES = 3u,
+    WL_DISPLAY_FD = 15
 };
 
 typedef struct FakeWlBuffer {
@@ -47,6 +50,7 @@ static FakeWlBuffer *g_release_queue[WL_STRESS_MAX_BUFFERS];
 static size_t g_release_head = 0u;
 static size_t g_release_tail = 0u;
 static _Atomic uint32_t g_total_redeemed = 0u;
+static unsigned g_abandoned = 0u;
 static _Atomic uint32_t g_total_destroyed = 0u;
 static _Atomic uint32_t g_double_destroys = 0u;
 
@@ -133,6 +137,10 @@ struct wl_proxy *wl_proxy_marshal_flags(
     if (proxy == (struct wl_proxy *)&g_dummy_manager && interface == &waffle_webgpu_surface_v1_interface) {
         return (struct wl_proxy *)&g_dummy_gpu_surf;
     }
+    if (proxy == (struct wl_proxy *)&g_dummy_gpu_surf && opcode == WAFFLE_WEBGPU_SURFACE_V1_ABANDON_TICKET) {
+        ++g_abandoned;
+        return NULL;
+    }
     if (proxy == (struct wl_proxy *)&g_dummy_gpu_surf && opcode == WAFFLE_WEBGPU_SURFACE_V1_REDEEM_TICKET) {
         uint32_t idx = atomic_fetch_add_explicit(&g_total_redeemed, 1u, memory_order_acq_rel);
         SCHECK(idx < WL_STRESS_MAX_BUFFERS, "fake buffer pool overflow");
@@ -192,10 +200,41 @@ int wl_display_dispatch_queue_pending(struct wl_display *d, struct wl_event_queu
 }
 
 /* Flush stub state for testing stale success vs concurrent EAGAIN retry ordering */
-static _Atomic int g_flush_mode = 0; /* 0 = ok, 1 = EAGAIN, 2 = first call parks & returns ok while second returns EAGAIN */
+enum FlushMode {
+    FLUSH_OK, FLUSH_BLOCKED, FLUSH_OVERLAP, FLUSH_WRITABLE, FLUSH_REVOKED
+};
+static _Atomic int g_flush_mode = FLUSH_OK;
 static _Atomic int g_stale_flush_entered = 0;
 static _Atomic int g_stale_flush_release = 0;
 static _Atomic uint32_t g_flush_calls_after_race = 0u;
+static WGPUSurface g_mailbox;
+static unsigned g_waits;
+static unsigned g_flushed;
+
+int wl_display_get_fd(struct wl_display *display) {
+    SCHECK(display == (struct wl_display *)&g_dummy_display, "poll the Wayland display");
+    return WL_DISPLAY_FD;
+}
+
+int ppoll(struct pollfd *fds, nfds_t n, const struct timespec *timeout, const sigset_t *mask) {
+    SCHECK(n == 1 && fds->fd == WL_DISPLAY_FD && fds->events == POLLOUT, "wait only for writable");
+    SCHECK(timeout && (timeout->tv_sec || timeout->tv_nsec) && !mask, "bounded blocking wait");
+    /* This locks the same non-recursive connection mutex as Present. */
+    SCHECK(!waffle_wgpu_surface_is_present_failed(g_mailbox), "GPU connection usable while blocked");
+    ++g_waits;
+    int mode = atomic_load(&g_flush_mode);
+    if (mode == FLUSH_BLOCKED) return 0;
+    if (mode == FLUSH_REVOKED) {
+        g_surf_listener->revoked(g_surf_data, (struct waffle_webgpu_surface_v1 *)&g_dummy_gpu_surf,
+                                 WAFFLE_WEBGPU_SURFACE_V1_REVOKE_REASON_RESIZED);
+    }
+    if (mode == FLUSH_WRITABLE && g_waits == 1u) {
+        errno = EINTR;
+        return -1;
+    }
+    fds->revents = POLLOUT;
+    return 1;
+}
 
 int wl_display_dispatch_queue_timeout(
     struct wl_display *d,
@@ -214,11 +253,17 @@ int wl_display_get_error(struct wl_display *d) {
 int wl_display_flush(struct wl_display *d) {
     (void)d;
     int mode = atomic_load_explicit(&g_flush_mode, memory_order_acquire);
-    if (mode == 0) {
+    if (mode == FLUSH_OK) {
         atomic_fetch_add_explicit(&g_flush_calls_after_race, 1u, memory_order_relaxed);
         return 0;
     }
-    if (mode == 1) {
+    /* The first writable indication races another writer. */
+    if (mode == FLUSH_WRITABLE && g_waits >= 3u) {
+        ++g_flushed;
+        return 0;
+    }
+    if (mode == FLUSH_REVOKED && g_waits) return 0;
+    if (mode != FLUSH_OVERLAP) {
         errno = EAGAIN;
         return -1;
     }
@@ -276,7 +321,7 @@ static void *poll_once_worker(void *arg) {
 
 static void test_overlapping_stale_flush_vs_eagain(WGPUInstance inst, WGPUSurface surf) {
     /* 1. Trigger initial EAGAIN so flush_pending becomes 1. */
-    atomic_store_explicit(&g_flush_mode, 1, memory_order_release);
+    atomic_store_explicit(&g_flush_mode, FLUSH_BLOCKED, memory_order_release);
     WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(surf, &st);
     SCHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.texture != NULL,
@@ -288,7 +333,7 @@ static void test_overlapping_stale_flush_vs_eagain(WGPUInstance inst, WGPUSurfac
           before returning 0 (stale success). */
     atomic_store_explicit(&g_stale_flush_entered, 0, memory_order_release);
     atomic_store_explicit(&g_stale_flush_release, 0, memory_order_release);
-    atomic_store_explicit(&g_flush_mode, 2, memory_order_release);
+    atomic_store_explicit(&g_flush_mode, FLUSH_OVERLAP, memory_order_release);
     pthread_t stale_poller;
     SCHECK(pthread_create(&stale_poller, NULL, poll_once_worker, inst) == 0, "pthread_create stale_poller");
     while (atomic_load_explicit(&g_stale_flush_entered, memory_order_acquire) == 0) {
@@ -310,10 +355,43 @@ static void test_overlapping_stale_flush_vs_eagain(WGPUInstance inst, WGPUSurfac
 
     /* 5. Switch stub to ok and call ProcessEvents WITHOUT another Present: retry MUST flush! */
     atomic_store_explicit(&g_flush_calls_after_race, 0u, memory_order_release);
-    atomic_store_explicit(&g_flush_mode, 0, memory_order_release);
+    atomic_store_explicit(&g_flush_mode, FLUSH_OK, memory_order_release);
     wgpuInstanceProcessEvents(inst);
     SCHECK(atomic_load_explicit(&g_flush_calls_after_race, memory_order_acquire) >= 1u,
            "newer EAGAIN retry MUST NOT be erased by stale successful flush");
+}
+
+static WGPUStatus mailbox_present(enum FlushMode mode) {
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(g_mailbox, &st);
+    SCHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.texture,
+           "acquire mailbox texture");
+    wgpuTextureRelease(st.texture);
+    g_waits = 0u;
+    atomic_store(&g_flush_mode, mode);
+    WGPUStatus result = wgpuSurfacePresent(g_mailbox);
+    atomic_store(&g_flush_mode, FLUSH_OK);
+    SCHECK(g_abandoned == 0u, "a queued commit owns its ticket even on failure");
+    return result;
+}
+
+static void test_mailbox_flush(WGPUSurface surface, WGPUSurfaceConfiguration cfg) {
+    cfg.presentMode = WGPUPresentMode_Mailbox;
+    wgpuSurfaceConfigure(surface, &cfg);
+    g_mailbox = surface;
+    WGPUStatus writable = mailbox_present(FLUSH_WRITABLE);
+    unsigned sent_at_return = g_flushed;
+    WGPUStatus blocked = mailbox_present(FLUSH_BLOCKED);
+    printf("mailbox: flushed before return=%u, blocked returned success=%d\n",
+           sent_at_return, blocked == WGPUStatus_Success);
+    SCHECK(writable == WGPUStatus_Success && sent_at_return == 1u,
+           "mailbox flush finishes without a later event pump");
+    SCHECK(blocked == WGPUStatus_Error && g_waits == 1u, "blocked mailbox fails on poll timeout");
+    SCHECK(waffle_wgpu_surface_wayland_revoke_reason(surface) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE,
+           "a flush timeout leaves the surface live");
+    SCHECK(mailbox_present(FLUSH_REVOKED) == WGPUStatus_Error, "resize while waiting fails present");
+    SCHECK(waffle_wgpu_surface_wayland_revoke_reason(surface) == WAFFLE_WGPU_WAYLAND_REVOKE_RESIZED,
+           "preserve the resize reason");
 }
 
 int main(void) {
@@ -388,6 +466,7 @@ int main(void) {
 
     test_overlapping_stale_flush_vs_eagain(inst, surf);
     wgpuInstanceProcessEvents(inst);
+    test_mailbox_flush(surf, cfg);
 
     wgpuSurfaceRelease(surf);
     wgpuDeviceRelease(dout.device);
@@ -398,9 +477,9 @@ int main(void) {
     uint32_t destroyed = atomic_load_explicit(&g_total_destroyed, memory_order_acquire);
     uint32_t doubles = atomic_load_explicit(&g_double_destroys, memory_order_acquire);
     uint32_t polls = atomic_load_explicit(&poll_iters, memory_order_acquire);
-    const uint32_t expected_frames = WL_STRESS_FRAMES + 2u;
-    SCHECK(redeemed == expected_frames, "exact 202 frames redeemed");
-    SCHECK(destroyed == expected_frames, "exact 202 wl_buffers destroyed with zero leaks");
+    const uint32_t expected_frames = WL_STRESS_FRAMES + WL_OVERLAPPING_FRAMES + WL_MAILBOX_FRAMES;
+    SCHECK(redeemed == expected_frames, "every ticket redeemed once");
+    SCHECK(destroyed == expected_frames, "every wl_buffer destroyed with zero leaks");
     SCHECK(doubles == 0u, "zero double-destroys under concurrent poll + present");
     SCHECK(polls > 0u, "concurrent poller ran ProcessEvents");
 

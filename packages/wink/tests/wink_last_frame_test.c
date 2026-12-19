@@ -99,6 +99,9 @@ int main(int argc, char **argv) {
     printf("LAST_SWAP_RETURNED %s\n", wink_status_string(status));
     fflush(stdout);
 
+    /* wl_display_dispatch flushes outgoing requests. Stay idle until the browser has checked
+       the window, or it could mistake a later flush for a successful swap. */
+    LAST_FRAME_CHECK(getchar() == '\n', "wait for display check");
     while (!win.closed) {
         LAST_FRAME_CHECK(wink_wl_window_wait_event(&win), "wl_display_dispatch");
     }

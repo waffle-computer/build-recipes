@@ -1,5 +1,8 @@
 #include "waffle_wgpu_internal.h"
 
+/* Only the lookup is weak. The optional Wayland library supplies the definition. */
+__attribute__((weak)) extern const WaffleWgpuWaylandBridge *waffle_wgpu_wayland_bridge_default(void);
+
 static const WaffleWgpuWaylandBridge *g_registered_wayland_bridge = NULL;
 
 void waffle_wgpu_register_wayland_bridge(const WaffleWgpuWaylandBridge *bridge) {
@@ -79,13 +82,13 @@ void waffle_wgpu_surfaces_mark_all_lost(WaffleWgpuConnection *conn) {
 
 enum {
     WAFFLE_WL_POLL_STACK_CAP = 16u,
-    /* A compositor may hold the shown buffer, one that waits and one on its way. */
-    WAFFLE_WL_MAX_HELD_BUFFERS = 4u
+    /* Slow down at four buffers. After the wait we still try to acquire. */
+    WAFFLE_WL_HELD_BUFFER_THRESHOLD = 4u
 };
 
 /* How long a wait for one source of events leaves the other unread. */
 #define WAFFLE_SURFACE_WAIT_SLICE_NS UINT64_C(50000000)
-#define WAFFLE_SURFACE_ACQUIRE_WAIT_NS UINT64_C(1000000000)
+#define WAFFLE_SURFACE_WAIT_NS UINT64_C(1000000000)
 
 typedef struct WaffleWaylandPollTarget {
     struct WGPUSurfaceImpl *surf;
@@ -376,7 +379,7 @@ static void wait_for_released_buffer_locked(
 ) {
     if (surface->present_mode != WGPUPresentMode_Mailbox) return;
     if (surface->wl_surface == NULL || surface->wl_bridge->held_buffers == NULL) return;
-    while (surface->wl_bridge->held_buffers(surface->wl_surface) >= WAFFLE_WL_MAX_HELD_BUFFERS) {
+    while (surface->wl_bridge->held_buffers(surface->wl_surface) >= WAFFLE_WL_HELD_BUFFER_THRESHOLD) {
         uint64_t slice = next_wait_slice_ns(deadline_ns);
         if (slice == 0u || surface_is_lost_or_revoked(conn, surface)) return;
         dispatch_surface_wayland_from_locked(conn, surface, slice);
@@ -512,7 +515,7 @@ static void surface_get_current_texture_locked(
         return;
     }
     waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
-    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + WAFFLE_SURFACE_ACQUIRE_WAIT_NS;
+    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + WAFFLE_SURFACE_WAIT_NS;
     wait_for_released_buffer_locked(conn, surface, deadline);
     if (conn->opened && !conn->closed) {
         while (waffle_wgpu_drain_completions(conn, 0) > 0) {
@@ -547,6 +550,26 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
     surface_get_current_texture_locked(conn, surface, surfaceTexture);
     waffle_wgpu_obj_release_internal_locked(&surface->header);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
+}
+
+/* Present retains the surface across this wait. The ticket already belongs to Wayland,
+   even if the display stays blocked or the surface is revoked while the mutex is free. */
+static WGPUStatus flush_queued_commit_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface
+) {
+    if (surface->present_mode != WGPUPresentMode_Mailbox) return WGPUStatus_Success;
+    if (surface->wl_bridge->flush_commit == NULL) return WGPUStatus_Error;
+    waffle_mutex_unlock(&conn->mutex);
+    WaffleWgpuWaylandCommitResult result =
+        surface->wl_bridge->flush_commit(surface->wl_surface, WAFFLE_SURFACE_WAIT_NS);
+    waffle_mutex_lock(&conn->mutex);
+    if (result == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) return WGPUStatus_Error;
+    if (result == WAFFLE_WGPU_WAYLAND_COMMIT_OK && !surface_is_lost_or_revoked(conn, surface)) {
+        return WGPUStatus_Success;
+    }
+    surface->present_failed = 1u;
+    return WGPUStatus_Error;
 }
 
 static WGPUStatus surface_present_locked(
@@ -605,9 +628,9 @@ static WGPUStatus surface_present_locked(
         int commit_rc = surface->wl_bridge->redeem_and_commit(
             surface->wl_surface, reply.ticket_u32, surface->width, surface->height
         );
-        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_OK
-            || commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) {
-            return WGPUStatus_Success;
+        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_OK) return WGPUStatus_Success;
+        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) {
+            return flush_queued_commit_locked(conn, surface);
         }
         if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT) {
             /* Ticket already committed into Wayland stream: MUST NOT abandon_ticket. */

@@ -1811,7 +1811,7 @@ enum {
     MAILBOX_SURFACE_SHOWN_AT_ONCE = 104u,
     MAILBOX_SURFACE_REFUSES_ONCE_PER_FRAME = 105u,
     MAILBOX_SURFACE_REFUSES_DESPITE_CREDITS = 106u,
-    MAILBOX_HELD_BUFFER_LIMIT = 4u
+    MAILBOX_HELD_BUFFER_THRESHOLD = 4u
 };
 
 #define SHORT_WAIT_NS UINT64_C(30000000)
@@ -1883,21 +1883,21 @@ static void test_mailbox_held_buffers(WGPUInstance inst, WGPUAdapter adapter, WG
     const WGPUTextureFormat format = wgpu_demo_preferred_format(surf, adapter);
 
     /* FIFO never waits for a buffer. */
-    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT;
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_THRESHOLD;
     present_frame(surf, "fifo with every buffer held");
     CHECK(g_mock_wl.dispatch_calls == 0, "fifo does not read the socket");
 
     configure_surface_mode(surf, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
-    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT - 1u;
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_THRESHOLD - 1u;
     present_frame(surf, "mailbox with a free buffer");
     CHECK(g_mock_wl.dispatch_calls == 0, "a free buffer needs no wait");
-    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT + 1u;
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_THRESHOLD + 1u;
     g_mock_wl.release_each_dispatch = 1u;
     present_frame(surf, "mailbox after two releases");
     CHECK(g_mock_wl.dispatch_calls == 2, "waits until a buffer is free");
 
     /* A compositor that releases nothing delays the frame and does not lose it. */
-    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT;
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_THRESHOLD;
     g_mock_wl.release_each_dispatch = 0u;
     present_frame(surf, "mailbox beside a stuck compositor");
 

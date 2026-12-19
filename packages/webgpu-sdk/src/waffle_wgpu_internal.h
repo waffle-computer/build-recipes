@@ -671,7 +671,4 @@ static inline size_t waffle_wgpu_string_len(WGPUStringView v) {
     return v.length;
 }
 
-/* Weak Wayland bridge lookup (resolved if libwaffle-webgpu-wayland.a is linked). */
-__attribute__((weak)) extern const WaffleWgpuWaylandBridge *waffle_wgpu_wayland_bridge_default(void);
-
 #endif /* WAFFLE_WGPU_INTERNAL_H */

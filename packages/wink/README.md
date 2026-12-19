@@ -21,8 +21,10 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
 A swap that returns `WINK_OK` has handed its frame to the window. The frame is shown, or a newer one replaces it before its turn comes. No frame is dropped on its own, so the last one a program draws always stays in the window.
 
 - With a swap interval of 1 or more, a swap first waits until the frames before it were shown. The wait ends after one second, because a hidden page shows nothing. A program in a hidden window therefore runs at about one frame a second and can still handle its Wayland events between swaps. Mesa on native Wayland waits there without a limit.
-- With interval 0 or an unpaced surface, a swap does not wait for the window. A program that swaps without pause is slowed down only while the compositor holds four of its buffers, or while 64 earlier frames still wait for the compositor or the GPU. If the surface takes no frame for a second, the swap fails with `WINK_ERROR_NO_CANVAS`. The frames before it stay in line, and the next swap tries again.
-- When the window is gone, the swap says so with `WINK_ERROR_NO_CANVAS`.
+- With interval 0 or an unpaced surface, a swap does not wait for the window to show the previous frame.
+- When the compositor holds four buffers, Wink waits up to one second for a release, then tries to get the next frame even if all four are still busy. If the runtime refuses the frame because 64 earlier frames are unfinished, Wink retries within that same second. If it still cannot get a frame, the swap returns `WINK_ERROR_NO_CANVAS` and leaves earlier frames queued.
+- If the Wayland socket is full after a commit, the swap waits up to one second to flush it. A timeout returns `WINK_ERROR_NO_CANVAS`. Wayland still owns the queued commit, so it can reach the window later.
+- When the window is gone, the swap returns `WINK_ERROR_NO_CANVAS`.
 
 Windows need `@waffle-os/runtime` 0.0.206 or later, the first version where a new frame can replace one that waits. On an earlier one, every swap fails with `WINK_ERROR_NO_CANVAS`. `waffleHostInterface` is 8 on both sides of that change, so checking it does not help.
 

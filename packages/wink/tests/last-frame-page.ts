@@ -9,6 +9,7 @@ const FLOOD_FRAMES = 600
 const WAIT_STEP_MS = 10
 const HANG_CAP_MS = 60_000
 const CHANNEL_LIT = 128
+const RESUME_GUEST = new TextEncoder().encode("\n")
 
 const COLOUR = { NONE: "none", RED: "red", BLUE: "blue" } as const
 type Colour = (typeof COLOUR)[keyof typeof COLOUR]
@@ -124,11 +125,13 @@ async function runLastFrameCase(
 ): Promise<LastFrameOutput> {
   const decoder = new TextDecoder()
   let stdout = ""
-  let ended = false
+  let exitStderr: string | undefined
   const colours = new ShownColours(window.canvas)
+  const resume = new TransformStream<Uint8Array, Uint8Array>()
   const proc = runtime.spawn(LAST_FRAME_PROGRAM, [String(spec.interval), String(spec.frames)], {
     graphics: window.session,
     env: { XDG_RUNTIME_DIR: "/run", WAYLAND_DISPLAY: socketName },
+    stdin: resume.readable,
     stdout: {
       onChunk: (chunk) => {
         stdout += decoder.decode(chunk)
@@ -136,19 +139,15 @@ async function runLastFrameCase(
       },
     },
   })
-  void proc.result.finally(() => {
-    ended = true
+  void proc.result.then(({ stderr }) => {
+    exitStderr = decoder.decode(stderr.bytes)
   })
   const until = async (reached: () => boolean, label: string): Promise<void> => {
     const deadline = performance.now() + HANG_CAP_MS
     const state = () => `before ${label}; showed [${colours.seen.join()}]\nstdout: ${stdout}`
     while (!reached()) {
-      if (ended) {
-        const { stderr } = await proc.result
-        throw new Error(
-          `${socketName}: program ended ${state()}\nstderr: ${decoder.decode(stderr.bytes)}`,
-        )
-      }
+      if (exitStderr !== undefined)
+        throw new Error(`${socketName}: program ended ${state()}\nstderr: ${exitStderr}`)
       if (performance.now() > deadline)
         throw new Error(`${socketName}: nothing happened ${state()}`)
       await waitMs(WAIT_STEP_MS)
@@ -165,6 +164,10 @@ async function runLastFrameCase(
       await until(() => colours.seen.at(-1) === COLOUR.BLUE, "the last frame was shown")
       window.compositor.sendClose()
     }
+    /* Let the guest dispatch Wayland events only after the display check. Dispatch can flush. */
+    const writer = resume.writable.getWriter()
+    await writer.write(RESUME_GUEST)
+    await writer.close()
     const result = await proc.result
     return {
       exitCode: result.exit?.kind === "exited" ? result.exit.code : -1,
@@ -173,6 +176,9 @@ async function runLastFrameCase(
       shown: colours.seen,
       peakBuffers: window.compositor.getPeakBuffers(),
     }
+  } catch (error) {
+    await proc.kill()
+    throw error
   } finally {
     colours.stop()
   }

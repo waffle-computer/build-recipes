@@ -47,6 +47,9 @@ typedef struct WaffleWgpuWaylandSurface WaffleWgpuWaylandSurface;
 typedef struct WaffleWgpuWaylandBridge {
     WaffleWgpuWaylandSurface *(*bind)(void *wl_display, void *wl_surface, uint32_t *out_binding_id, uint32_t *out_resize_gen);
     int (*redeem_and_commit)(WaffleWgpuWaylandSurface *ws, uint32_t ticket, uint32_t width, uint32_t height);
+    /** After a mailbox commit returned FLUSH_PENDING, wait for writable and flush without
+        dispatching application events. Return FLUSH_PENDING on timeout. The ticket is spent. */
+    WaffleWgpuWaylandCommitResult (*flush_commit)(WaffleWgpuWaylandSurface *ws, uint64_t timeout_ns);
     int (*abandon_ticket)(WaffleWgpuWaylandSurface *ws, uint32_t ticket);
     void (*poll_private_queue)(WaffleWgpuWaylandSurface *ws);
     /** Reads the Wayland socket and handles this surface's events, for at most timeout_ns.
