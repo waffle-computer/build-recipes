@@ -1,10 +1,10 @@
 ImageInput read into temporary buffers whose sizes were cut to 32 bits, such as
-the rows of a strip or a very large tile. When one could not be allocated, the
-exception left read_image(), which ended a program that does not catch it. Both
-are errors now.
+64 rows of a wide image with many channels when only some of them are asked for.
+When one could not be allocated, the exception left read_image(), which ended a
+program that does not catch it. Both are errors now.
 
 diff --git a/src/libOpenImageIO/imageinput.cpp b/src/libOpenImageIO/imageinput.cpp
-index 1d5cd01..4e80042 100644
+index 1d5cd01..62ca536 100644
 --- a/src/libOpenImageIO/imageinput.cpp
 +++ b/src/libOpenImageIO/imageinput.cpp
 @@ -7,6 +7,7 @@
@@ -140,19 +140,3 @@ index 1d5cd01..4e80042 100644
      for (int z = zbegin, zd = 0; z < zend; z += zd) {
          zd = std::min(zend - z, std::max(1, spec.tile_depth));
          for (int y = ybegin, yh = 0; y < yend; y += yh) {
-@@ -1896,6 +1918,15 @@ ImageInput::check_open(const ImageSpec& spec, ROI range, uint64_t /*flags*/)
-             spec.format, OIIO::pvt::limit_imagesize_MB);
-         return false;
-     }
-+    // Readers allocate at least one scanline or tile, with a size_t. That is
-+    // a limit of its own on 32-bit platforms.
-+    if (std::max(spec.scanline_bytes(true),
-+                 spec.tile_width ? spec.tile_bytes(true) : imagesize_t(0))
-+        > std::numeric_limits<size_t>::max()) {
-+        errorfmt("{} scanlines or tiles are too large for this platform",
-+                 format_name());
-+        return false;
-+    }
-     return true;  // all is ok
- }
- 

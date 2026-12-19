@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import type { LibraryTestContext } from "../../scripts/recipe.ts"
 import type { Consumer } from "./run-consumer.ts"
 import { psbWithLargeLayers, psbWithTooLargeLayer } from "./photoshop.ts"
-import { oneStripTiff, oneTileTiff, radianceFile, runLengthBitmap } from "./headers.ts"
+import { multichannelPsb, radianceFile, runLengthBitmap } from "./headers.ts"
 import { GENERATED, IMAGES, readerArguments } from "./stored-images.ts"
 import type { Sample } from "./test-images.ts"
 
@@ -90,9 +90,8 @@ const IMPOSSIBLE_FILES = [
     bytes: runLengthBitmap(2 ** 16, 2 ** 16),
     error: /Cannot allocate enough memory for 65536x65536 image/,
   },
-  // All its channels are read before four are kept. They need 4 GiB and 4 MiB.
-  { format: "tiff", bytes: oneStripTiff(8192, 8200, 64), error: /could not allocate a buffer/ },
-  { format: "tiff", bytes: oneTileTiff(16, 2 ** 15, 4), error: /too large for this platform/ },
+  // All the channels are read before four are kept. They need 4 GiB and 5,832,704 bytes.
+  { format: "psd", bytes: multichannelPsb(300_000, 64, 56), error: /could not allocate a buffer/ },
 ]
 
 /** Sizes that a 32-bit size_t would cut to a small number, or to zero, are errors. */
