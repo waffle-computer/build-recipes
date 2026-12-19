@@ -1,0 +1,58 @@
+Limit both the file's uncompressed pixels and the four-channel destination.
+A grayscale image or half floats can fit the former but overflow the latter.
+
+--- a/source/blender/imbuf/intern/oiio/CMakeLists.txt
++++ b/source/blender/imbuf/intern/oiio/CMakeLists.txt
+@@ -31,4 +31,8 @@
+   PRIVATE bf::dependencies::optional::pugixml
+ )
+ 
++if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  add_definitions(-DBLENDER_IMAGE_LIMIT_MB=${BLENDER_IMAGE_LIMIT_MB})
++endif()
++
+ blender_add_lib(bf_imbuf_openimageio "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
+--- a/source/blender/imbuf/intern/oiio/openimageio_api.cpp
++++ b/source/blender/imbuf/intern/oiio/openimageio_api.cpp
+@@ -32,10 +32,14 @@
+   /* As of OpenEXR 3.2.1 there are still issues related to the use of OpenEXR Core. */
+   OIIO::attribute("openexr:core", 0);
+ 
++#ifdef __wasi__
++  OIIO::attribute("limits:imagesize_MB", BLENDER_IMAGE_LIMIT_MB);
++#else
+   /* Allow OpenImageIO to open files up to the size specified. An 80gb limit
+    * will allow a 4-gigapixel, 5-channel, image to be opened (e.g. like what
+    * would be encountered with the Cycles "tile" buffer file). */
+   OIIO::attribute("limits:imagesize_MB", 80 * 1024);
++#endif
+ }
+ 
+ int OIIO_getVersionHex()
+--- a/source/blender/imbuf/intern/oiio/openimageio_support.cc
++++ b/source/blender/imbuf/intern/oiio/openimageio_support.cc
+@@ -101,6 +101,14 @@
+ static ImBuf *load_pixels(
+     ImageInput *in, int width, int height, int channels, ImBufFlags flags, bool use_all_planes)
+ {
++#ifdef __wasi__
++  constexpr uint64_t limit = uint64_t(BLENDER_IMAGE_LIMIT_MB) * 1024 * 1024;
++  constexpr uint64_t bytes_per_pixel = 4 * sizeof(T);
++  if (uint64_t(width) * uint64_t(height) > limit / bytes_per_pixel) {
++    CLOG_ERROR(&LOG_READ, "RGBA image exceeds %d MiB", BLENDER_IMAGE_LIMIT_MB);
++    return nullptr;
++  }
++#endif
+   /* Allocate the ImBuf for the image. */
+   constexpr bool is_float = sizeof(T) > 1;
+   const ImBufFlags format_flag = (is_float ? ImBufFlags::FloatData : ImBufFlags::ByteData) |
+@@ -279,6 +287,9 @@
+   in->set_ioproxy(&mem_reader);
+   bool ok = in->open("", r_newspec, config);
+   if (!ok) {
++#ifdef __wasi__
++    CLOG_ERROR(&LOG_READ, "OpenImageIO open failed: %s", in->geterror().c_str());
++#endif
+     return nullptr;
+   }
+ 

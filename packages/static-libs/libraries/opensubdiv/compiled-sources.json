@@ -104,6 +104,8 @@
     "opensubdiv/osd/cpuPatchTable.h",
     "opensubdiv/osd/cpuVertexBuffer.cpp",
     "opensubdiv/osd/cpuVertexBuffer.h",
+    "opensubdiv/osd/glslPatchShaderSource.cpp",
+    "opensubdiv/osd/glslPatchShaderSource.h",
     "opensubdiv/osd/mesh.h",
     "opensubdiv/osd/nonCopyable.h",
     "opensubdiv/osd/opengl.h",
@@ -144,7 +146,17 @@
     "opensubdiv/vtr/triRefinement.h",
     "opensubdiv/vtr/types.h"
   ],
-  "inputs": [],
+  "inputs": [
+    "opensubdiv/osd/glslPatchBSpline.glsl",
+    "opensubdiv/osd/glslPatchBoxSplineTriangle.glsl",
+    "opensubdiv/osd/glslPatchCommon.glsl",
+    "opensubdiv/osd/glslPatchCommonTess.glsl",
+    "opensubdiv/osd/glslPatchGregory.glsl",
+    "opensubdiv/osd/glslPatchGregoryBasis.glsl",
+    "opensubdiv/osd/glslPatchGregoryTriangle.glsl",
+    "opensubdiv/osd/glslPatchLegacy.glsl",
+    "tools/stringify/stringify.py"
+  ],
   "licenses": {
     "included": [],
     "shipped": {

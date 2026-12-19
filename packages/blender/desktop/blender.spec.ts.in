@@ -1,0 +1,122 @@
+import { expect, type Page } from "@playwright/test"
+import { command, submit } from "./console"
+import { canvasDigest, expectNoWaylandLeaks, openDesktop } from "./desktop"
+import { HARDWARE_GPU_TAG } from "./gpu-mode"
+import { current, test } from "./workspace"
+
+const OUTPUT = "/tmp/blender.log"
+const CANVAS = ".wayland-window .wayland-canvas"
+const EXIT = /^exit \d+$/m
+const FIRST_DRAW = "first draw done"
+const CHANGED = "unsaved cube edit"
+const GRID_STEP = 7
+const MIN_COLORS = 32
+const STARTUP_TIMEOUT = 180_000
+const DISCARD = "1" // The first button of Blender's numbered file_close_popup on Unix.
+
+const SCRIPT = `
+import bpy
+bpy.context.preferences.view.show_splash = False
+bpy.context.preferences.view.use_save_prompt = True
+def observe_edit():
+    if not bpy.data.is_dirty or bpy.data.objects["Cube"].location.x != 1:
+        return 0.1
+    print("${CHANGED}", flush=True)
+def first_draw():
+    windows = bpy.context.window_manager.windows
+    if not windows:
+        return 0.1
+    with bpy.context.temp_override(window=windows[0]):
+        bpy.ops.wm.redraw_timer(type="DRAW_WIN_SWAP", iterations=1)
+    print("${FIRST_DRAW}", flush=True)
+    bpy.app.timers.register(observe_edit)
+bpy.app.timers.register(first_draw)
+`
+
+function distinctColors(page: Page) {
+  return page.locator(CANVAS).evaluate((node, step) => {
+    const canvas = node as HTMLCanvasElement
+    const probe = document.createElement("canvas")
+    probe.width = canvas.width
+    probe.height = canvas.height
+    const ctx = probe.getContext("2d")!
+    ctx.drawImage(canvas, 0, 0)
+    const pixels = new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer)
+    const colors = new Set<number>()
+    for (let y = 0; y < canvas.height; y += step) {
+      for (let x = 0; x < canvas.width; x += step) colors.add(pixels[y * canvas.width + x]!)
+    }
+    return colors.size
+  }, GRID_STEP)
+}
+
+async function launch(page: Page) {
+  const owner = await current(page)
+  await owner.evaluate(async (session, script) => {
+    const fs = session.runtime.filesystem
+    const download = async (name: string) => {
+      const response = await fetch("/blender/" + name)
+      if (!response.ok) throw new Error(name + ": " + response.status)
+      return new Uint8Array(await response.arrayBuffer())
+    }
+    await fs.writeFile("/tmp/root.tar", await download("root.tar"))
+    await fs.writeFile("/tmp/blender", await download("blender.wasm"), { mode: 0o755 })
+    await fs.writeFile("/tmp/draw.py", new TextEncoder().encode(script))
+  }, SCRIPT)
+  await command(page, "mkdir /tmp/b && tar -xf /tmp/root.tar -C /tmp/b && rm /tmp/root.tar")
+  const env =
+    "BLENDER_SYSTEM_RESOURCES=/tmp/b/usr/share/blender/5.2 BLENDER_SYSTEM_PYTHON=/tmp/b/usr"
+  await submit(
+    page,
+    `${env} /tmp/blender --factory-startup --python /tmp/draw.py >${OUTPUT} 2>&1; echo "exit $?" >>${OUTPUT}`,
+  )
+  return () =>
+    owner.evaluate(async (s, path) => (await s.runtime.filesystem.readText(path)) ?? "", OUTPUT)
+}
+
+async function waitForGuest(read: () => Promise<string>, message: string) {
+  await expect
+    .poll(
+      async () => {
+        const output = await read()
+        if (EXIT.test(output)) throw new Error(output)
+        return output
+      },
+      { timeout: STARTUP_TIMEOUT },
+    )
+    .toContain(message)
+}
+
+for (const dirty of [false, true]) {
+  const scenario = dirty ? "discards an unsaved edit" : "quits without edits"
+  test(`Blender draws and ${scenario} on Ctrl+Q`, { tag: HARDWARE_GPU_TAG }, async ({ page }) => {
+    test.setTimeout(360_000)
+    const errors: string[] = []
+    page.on("pageerror", (error) => errors.push(error.message))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const desktop = await openDesktop(page)
+    const read = await launch(page)
+    await expect(page.locator(".wayland-window")).toHaveCount(1, { timeout: STARTUP_TIMEOUT })
+    await waitForGuest(read, FIRST_DRAW)
+    await expect.poll(() => distinctColors(page)).toBeGreaterThanOrEqual(MIN_COLORS)
+    await page.mouse.move(700, 600, { steps: 5 })
+    if (dirty) {
+      for (const key of ["g", "x", "1", "Enter"]) await page.keyboard.press(key)
+      await waitForGuest(read, CHANGED)
+    }
+    const before = await canvasDigest(page, CANVAS)
+    await page.keyboard.press("Control+q")
+    if (dirty) {
+      await expect.poll(async () => (await canvasDigest(page, CANVAS)).hash).not.toBe(before.hash)
+      expect(await read()).not.toMatch(EXIT)
+      await page.keyboard.press(DISCARD)
+    }
+    await expect.poll(read, { timeout: 60_000 }).toMatch(EXIT)
+    const output = await read()
+    expect(output).toMatch(/^exit 0$/m)
+    expect(output).toContain("Blender quit")
+    expect(output).not.toMatch(/WebGPU error|bind=failed/)
+    await expectNoWaylandLeaks(page, desktop)
+    expect(errors).toEqual([])
+  })
+}

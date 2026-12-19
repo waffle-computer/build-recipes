@@ -1,0 +1,31 @@
+blendfile: Scene alignment in 32-bit builds
+
+CustomData_MeshMasks holds 64-bit integers, so it needs 8-byte alignment. Behind an odd number of
+32-bit pointers it starts 4 bytes off: the compiler pads it and the struct no longer matches the
+layout makesdna describes. Moving one pointer in front of it aligns it in both pointer sizes.
+DNA matches members by name, so files are unaffected.
+
+diff --git a/source/blender/makesdna/DNA_scene_types.h b/source/blender/makesdna/DNA_scene_types.h
+index 62ae847..aeec595 100644
+--- a/source/blender/makesdna/DNA_scene_types.h
++++ b/source/blender/makesdna/DNA_scene_types.h
+@@ -2881,6 +2881,9 @@ struct Scene {
+   /** Physics simulation settings. */
+   struct PhysicsSettings physics_settings;
+ 
++  /** RigidBody simulation world+settings. */
++  struct RigidBodyWorld *rigidbody_world = nullptr;
++
+   /**
+    * XXX: runtime flag for drawing, actually belongs in the window,
+    * only used by #BKE_object_handle_update()
+@@ -2894,9 +2897,6 @@ struct Scene {
+   ColorManagedDisplaySettings display_settings;
+   ColorManagedColorspaceSettings sequencer_colorspace_settings;
+ 
+-  /** RigidBody simulation world+settings. */
+-  struct RigidBodyWorld *rigidbody_world = nullptr;
+-
+   struct PreviewImage *preview = nullptr;
+ 
+   /** ViewLayer, defined in DNA_layer_types.h */

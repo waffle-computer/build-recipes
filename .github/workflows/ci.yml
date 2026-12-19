@@ -36,6 +36,7 @@ jobs:
       has_webgpu_sdk: ${{ steps.plan.outputs.has_webgpu_sdk }}
       has_static_libs: ${{ steps.plan.outputs.has_static_libs }}
       has_wink: ${{ steps.plan.outputs.has_wink }}
+      has_blender: ${{ steps.plan.outputs.has_blender }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
       missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
@@ -57,8 +58,8 @@ jobs:
         id: plan
         env:
           CI_EVENT_NAME: ${{ github.event_name }}
-          CI_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/ci-plan.ts --github-output "$GITHUB_OUTPUT"
 
   tools:
@@ -96,6 +97,25 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun scripts/provision-wasi-libc.ts --download-all --archive-dir .waffle-cache/sdk/archives
 
+      - name: Compute the Blender archive key
+        if: needs.plan.outputs.has_blender == 'true'
+        id: blender-archives
+        run: echo "key=$(bun scripts/download-upstream-archives.ts blender --cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore digest-checked Blender source archive cache
+        if: needs.plan.outputs.has_blender == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/upstream-archives/blender
+          key: ${{ steps.blender-archives.outputs.key }}
+          restore-keys: upstream-archives-blender-
+
+      - name: Download pinned Blender source archives
+        if: needs.plan.outputs.has_blender == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun scripts/download-upstream-archives.ts blender --out-dir .waffle-cache/upstream-archives/blender
+
       - name: Run quality checks
         run: bun run quality
 
@@ -105,6 +125,12 @@ jobs:
       - name: Compile Wink's Waffle backend and run its host ASan/UBSan unit tests
         if: needs.plan.outputs.has_wink == 'true'
         run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit"
+
+      - name: Check the Blender source pin, patches and license closure
+        if: needs.plan.outputs.has_blender == 'true'
+        env:
+          WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/blender
+        run: bun run --cwd packages/blender typecheck && bun run --cwd packages/blender test:unit
 
   webgpu-sdk:
     name: GPU stack (WebGPU SDK, Wink, libepoxy)
@@ -190,13 +216,9 @@ jobs:
       - name: Run Chromium SwiftShader WebGPU E2E suite
         run: bun test packages/webgpu-sdk/tests/browser-e2e.test.ts
 
-      # Keyed on the tracked inputs only, computed before anything lands in packages/wink/.build.
       - name: Compute exact-input Wink build key
         id: wink-key
-        run: |
-          set -euo pipefail
-          inputs="$(git ls-files -s packages/wink packages/webgpu-sdk/include packages/webgpu-sdk/scripts tools/notices tools/json-strict.ts tools/program-spdx.ts waffle-sdk.lock.json bun.lock .github/actions/wasi-sdk | sha256sum | cut -d' ' -f1)"
-          echo "key=wink-threads-${RUNNER_OS}-${inputs}" >> "$GITHUB_OUTPUT"
+        run: echo "key=$(bash scripts/wink-cache-key.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Restore exact-input Wink and Tint threads build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -397,6 +419,15 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           source-sha: ${{ github.sha }}
 
+  # Links what the jobs it needs build and test, and reuses their caches.
+  blender:
+    name: Blender
+    needs: [plan, tools, webgpu-sdk, static-libs, build-family]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_blender == 'true' }}
+    uses: ./.github/workflows/blender.yml
+    with:
+      tests: test:core
+
   browser:
     name: Browser (${{ matrix.engine }})
     needs: [plan, build-family]
@@ -541,7 +572,18 @@ jobs:
 
   gate:
     name: Complete CI gate
-    needs: [plan, tools, webgpu-sdk, static-libs, rust-guests, build-family, browser, pair-qualify]
+    needs:
+      [
+        plan,
+        tools,
+        webgpu-sdk,
+        static-libs,
+        rust-guests,
+        build-family,
+        blender,
+        browser,
+        pair-qualify,
+      ]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -559,6 +601,8 @@ jobs:
           RUST_GUESTS_RESULT: ${{ needs.rust-guests.result }}
           HAS_FAMILIES: ${{ needs.plan.outputs.has_families }}
           BUILD_FAMILY_RESULT: ${{ needs.build-family.result }}
+          HAS_BLENDER: ${{ needs.plan.outputs.has_blender }}
+          BLENDER_RESULT: ${{ needs.blender.result }}
           HAS_BROWSER: ${{ needs.plan.outputs.has_browser }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           HAS_PAIR_QUALIFY: ${{ needs.plan.outputs.has_pair_qualify }}
@@ -589,5 +633,6 @@ jobs:
           check_job "static-libs" "$HAS_STATIC_LIBS" "$STATIC_LIBS_RESULT"
           check_job "rust-guests" "$HAS_RUST_GUESTS" "$RUST_GUESTS_RESULT"
           check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"
+          check_job "blender" "$HAS_BLENDER" "$BLENDER_RESULT"
           check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"
           check_job "pair-qualify" "$HAS_PAIR_QUALIFY" "$PAIR_QUALIFY_RESULT"

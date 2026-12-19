@@ -1,0 +1,19 @@
+build: OpenSubdiv without its OpenGL buffers
+
+The GPU evaluator has its own buffers on Blender's GPU module. The two headers it still includes
+only exist in an OpenSubdiv built against desktop OpenGL.
+
+diff --git a/intern/opensubdiv/internal/evaluator/eval_output_gpu.h b/intern/opensubdiv/internal/evaluator/eval_output_gpu.h
+index 0637630..0c04e85 100644
+--- a/intern/opensubdiv/internal/evaluator/eval_output_gpu.h
++++ b/intern/opensubdiv/internal/evaluator/eval_output_gpu.h
+@@ -11,9 +11,6 @@
+ #include "internal/evaluator/gpu_compute_evaluator.h"
+ #include "internal/evaluator/gpu_patch_table.hh"
+ 
+-#include <opensubdiv/osd/glPatchTable.h>
+-#include <opensubdiv/osd/glVertexBuffer.h>
+-
+ #include "gpu_vertex_buffer_wrapper.hh"
+ 
+ namespace blender::opensubdiv {

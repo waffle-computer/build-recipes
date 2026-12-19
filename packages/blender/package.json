@@ -1,0 +1,25 @@
+{
+  "name": "@waffle-os/blender",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Blender 5.2 for Waffle, with OpenGL on WebGPU.",
+  "license": "GPL-3.0-or-later",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/blender"
+  },
+  "type": "module",
+  "scripts": {
+    "configure": "bun scripts/cli.ts configure",
+    "build": "bun scripts/cli.ts build",
+    "test:unit": "bun test ./tests/source.test.ts ./tests/wheel-notices.test.ts ./tests/generator-commands.test.ts ./tests/registered-tests.test.ts ./tests/background/outcome.test.ts ./tests/corpus/collide-pointers.test.ts",
+    "test:desktop": "bun scripts/desktop.ts",
+    "test:limits": "NODE_OPTIONS=--import=./tests/background/many-cpus.ts bun test ./tests/background/limits.test.ts",
+    "test:core": "BLENDER_TESTS='^(?!geo_node|blendfile_versioning_(?!(0|32|64|96)_))' bun test ./tests/background/upstream.test.ts",
+    "test:upstream": "bun test ./tests/background/upstream.test.ts",
+    "test:corpus": "bun test ./tests/corpus/corpus.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}

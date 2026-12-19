@@ -1,0 +1,855 @@
+ghost: OpenGL on Wink for WAYLAND
+
+WebGPU windows on Wayland have no EGL. Wink provides the OpenGL entry points and presents to a
+wl_surface, so GHOST_ContextWink replaces GHOST_ContextEGL for Wayland; X11 keeps EGL.
+
+diff --git a/build_files/cmake/Modules/FindWink.cmake b/build_files/cmake/Modules/FindWink.cmake
+new file mode 100644
+index 0000000..bf79907
+--- /dev/null
++++ b/build_files/cmake/Modules/FindWink.cmake
+@@ -0,0 +1,60 @@
++# SPDX-FileCopyrightText: 2026 Blender Authors
++#
++# SPDX-License-Identifier: BSD-3-Clause
++
++# - Find Wink: OpenGL on WebGPU, and the WebGPU client libraries it needs.
++# This module defines
++#  WINK_INCLUDE_DIRS, where to find wink.h, webgpu/webgpu.h and waffle_webgpu_wayland.h.
++#  WINK_LIBRARIES, the libraries to link, in order.
++#  WINK_FOUND, if false, do not try to use Wink.
++
++set(_wink_LIBRARY_NAMES
++  wink
++  wink_tint
++  waffle-webgpu-wayland
++  waffle-webgpu
++)
++
++find_path(WINK_INCLUDE_DIR NAMES wink.h)
++find_path(WINK_WEBGPU_INCLUDE_DIR NAMES webgpu/webgpu.h)
++find_path(WINK_WAYLAND_INCLUDE_DIR NAMES waffle_webgpu_wayland.h)
++
++set(_wink_LIBRARIES "")
++foreach(_name ${_wink_LIBRARY_NAMES})
++  string(TOUPPER "${_name}_LIBRARY" _variable)
++  string(REPLACE "-" "_" _variable "${_variable}")
++  find_library(${_variable} NAMES ${_name})
++  list(APPEND _wink_LIBRARIES ${_variable})
++endforeach()
++
++include(FindPackageHandleStandardArgs)
++find_package_handle_standard_args(Wink DEFAULT_MSG
++  ${_wink_LIBRARIES}
++  WINK_INCLUDE_DIR
++  WINK_WEBGPU_INCLUDE_DIR
++  WINK_WAYLAND_INCLUDE_DIR
++)
++
++if(WINK_FOUND)
++  set(WINK_INCLUDE_DIRS
++    ${WINK_INCLUDE_DIR}
++    ${WINK_WEBGPU_INCLUDE_DIR}
++    ${WINK_WAYLAND_INCLUDE_DIR}
++  )
++  set(WINK_LIBRARIES "")
++  foreach(_variable ${_wink_LIBRARIES})
++    list(APPEND WINK_LIBRARIES ${${_variable}})
++  endforeach()
++endif()
++
++mark_as_advanced(
++  ${_wink_LIBRARIES}
++  WINK_INCLUDE_DIR
++  WINK_WEBGPU_INCLUDE_DIR
++  WINK_WAYLAND_INCLUDE_DIR
++)
++
++unset(_wink_LIBRARY_NAMES)
++unset(_wink_LIBRARIES)
++unset(_name)
++unset(_variable)
+diff --git a/build_files/cmake/platform/platform_unix.cmake b/build_files/cmake/platform/platform_unix.cmake
+index 43dada2..b4a6141 100644
+--- a/build_files/cmake/platform/platform_unix.cmake
++++ b/build_files/cmake/platform/platform_unix.cmake
+@@ -742,7 +742,6 @@ if(WITH_GHOST_WAYLAND)
+ 
+   if(_use_system_wayland)
+     pkg_check_modules(wayland-client wayland-client>=1.12)
+-    pkg_check_modules(wayland-egl wayland-egl)
+     pkg_check_modules(wayland-scanner wayland-scanner)
+     pkg_check_modules(wayland-cursor wayland-cursor)
+     pkg_check_modules(wayland-protocols wayland-protocols>=1.31)
+@@ -774,23 +773,24 @@ if(WITH_GHOST_WAYLAND)
+     endif()
+ 
+     set(wayland-client_INCLUDE_DIRS "${LIBDIR}/wayland/include")
+-    set(wayland-egl_INCLUDE_DIRS "${LIBDIR}/wayland/include")
+     set(wayland-cursor_INCLUDE_DIRS "${LIBDIR}/wayland/include")
+ 
+     set(wayland-client_FOUND ON)
+-    set(wayland-egl_FOUND ON)
+     set(wayland-scanner_FOUND ON)
+     set(wayland-cursor_FOUND ON)
+   endif()
+   mark_as_advanced(WAYLAND_PROTOCOLS_DIR)
+ 
+   set_and_warn_library_found("wayland-client" wayland-client_FOUND WITH_GHOST_WAYLAND)
+-  set_and_warn_library_found("wayland-egl" wayland-egl_FOUND WITH_GHOST_WAYLAND)
+   set_and_warn_library_found("wayland-scanner" wayland-scanner_FOUND WITH_GHOST_WAYLAND)
+   set_and_warn_library_found("wayland-cursor" wayland-cursor_FOUND WITH_GHOST_WAYLAND)
+   set_and_warn_library_found("wayland-protocols" wayland-protocols_FOUND WITH_GHOST_WAYLAND)
+   set_and_warn_library_found("xkbcommon" xkbcommon_FOUND WITH_GHOST_WAYLAND)
+ 
++  if(WITH_GHOST_WAYLAND AND WITH_OPENGL_BACKEND)
++    find_package(Wink REQUIRED)
++  endif()
++
+   if(WITH_GHOST_WAYLAND)
+     if(DEFINED LIBDIR)
+       set(WAYLAND_SCANNER "${LIBDIR}/wayland/bin/wayland-scanner")
+diff --git a/intern/ghost/CMakeLists.txt b/intern/ghost/CMakeLists.txt
+index 8c3e57e..83fade9 100644
+--- a/intern/ghost/CMakeLists.txt
++++ b/intern/ghost/CMakeLists.txt
+@@ -247,7 +247,6 @@ elseif(WITH_GHOST_X11 OR WITH_GHOST_WAYLAND)
+   if(WITH_GHOST_WAYLAND)
+     list(APPEND INC_SYS
+       ${wayland-client_INCLUDE_DIRS}
+-      ${wayland-egl_INCLUDE_DIRS}
+       ${xkbcommon_INCLUDE_DIRS}
+       ${wayland-cursor_INCLUDE_DIRS}
+     )
+@@ -266,11 +265,24 @@ elseif(WITH_GHOST_X11 OR WITH_GHOST_WAYLAND)
+     else()
+       list(APPEND LIB
+         ${wayland-client_LINK_LIBRARIES}
+-        ${wayland-egl_LINK_LIBRARIES}
+         ${wayland-cursor_LINK_LIBRARIES}
+       )
+     endif()
+ 
++    if(WITH_OPENGL_BACKEND)
++      list(APPEND SRC
++        intern/GHOST_ContextWink.cc
++
++        intern/GHOST_ContextWink.hh
++      )
++      list(APPEND INC_SYS
++        ${WINK_INCLUDE_DIRS}
++      )
++      list(APPEND LIB
++        ${WINK_LIBRARIES}
++      )
++    endif()
++
+     if(WITH_GHOST_CSD)
+       list(APPEND SRC
+         intern/GHOST_WindowWaylandCSD.cc
+@@ -470,7 +482,7 @@ elseif(WIN32)
+   endif()
+ endif()
+ 
+-if(UNIX AND NOT APPLE)
++if(WITH_GHOST_X11)
+   if(WITH_OPENGL_BACKEND)
+     list(APPEND SRC
+       intern/GHOST_ContextEGL.cc
+diff --git a/intern/ghost/intern/GHOST_ContextWink.cc b/intern/ghost/intern/GHOST_ContextWink.cc
+new file mode 100644
+index 0000000..be378ee
+--- /dev/null
++++ b/intern/ghost/intern/GHOST_ContextWink.cc
+@@ -0,0 +1,331 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup GHOST
++ */
++
++#include "GHOST_ContextWink.hh"
++
++#include <algorithm>
++#include <cstdio>
++
++#include <epoxy/gl.h>
++
++#include <waffle_webgpu_wayland.h>
++#include <wayland-client.h>
++#include <webgpu/webgpu.h>
++#include <wink.h>
++#include <wink_waffle.h>
++
++namespace {
++
++/** The OpenGL version Blender needs. */
++constexpr int gl_version_major = 4;
++constexpr int gl_version_minor = 3;
++/** `GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS` is at least this in OpenGL 4.3. */
++constexpr uint32_t gl_4_3_compute_invocations = 1024;
++
++/** #wink_query_versions returns `major * version_scale + minor`. */
++constexpr int version_scale = 10;
++
++/** The only swap interval: WAYLAND frame callbacks pace drawing, see #GHOST_WindowWayland. */
++constexpr int swap_interval_unpaced = 0;
++
++/**
++ * Objects are shared through a context that is never made current, so any context can be freed
++ * while the others still use the objects it created. It is freed with the last context.
++ */
++struct ShareRoot {
++  std::mutex mutex;
++  wink_context *context = nullptr;
++  int users = 0;
++};
++
++ShareRoot &share_root()
++{
++  static ShareRoot root;
++  return root;
++}
++
++int wink_ensure_init()
++{
++  static const int status = [] {
++    waffle_wgpu_wayland_init();
++    wink_init_attribs attribs;
++    wink_init_attribs_default(&attribs);
++    return wink_init(&attribs);
++  }();
++  return status;
++}
++
++wink_context *context_create(wink_context *share, const uint32_t flags, int *r_status)
++{
++  wink_context_attribs attribs;
++  wink_context_attribs_default(&attribs);
++  attribs.api = WINK_API_OPENGL_CORE;
++  attribs.major = gl_version_major;
++  attribs.minor = gl_version_minor;
++  attribs.flags = flags;
++  attribs.share = share;
++  return wink_context_create(&attribs, r_status);
++}
++
++/**
++ * Wink offers the highest version the WebGPU adapter's limits allow. The compute work-group limit
++ * is the one which keeps adapters below OpenGL 4.3, so show it along with the version.
++ */
++void report_unsupported_version()
++{
++  int core = 0, compat = 0, es = 0;
++  wink_query_versions(&core, &compat, &es);
++
++  WGPULimits limits = WGPU_LIMITS_INIT;
++  WGPUDevice device = static_cast<WGPUDevice>(wink_webgpu_device());
++  if (device) {
++    wgpuDeviceGetLimits(device, &limits);
++  }
++  fprintf(stderr,
++          "GHOST_ContextWink: Blender needs OpenGL %d.%d, this WebGPU adapter supports %d.%d "
++          "(maxComputeInvocationsPerWorkgroup is %u, OpenGL 4.3 needs %u).\n",
++          gl_version_major,
++          gl_version_minor,
++          core / version_scale,
++          core % version_scale,
++          limits.maxComputeInvocationsPerWorkgroup,
++          gl_4_3_compute_invocations);
++}
++
++/** Add a user of the shared objects, null on failure. */
++wink_context *share_root_acquire()
++{
++  ShareRoot &root = share_root();
++  std::lock_guard lock{root.mutex};
++
++  int status = wink_ensure_init();
++  if (status == WINK_OK && !root.context) {
++    root.context = context_create(nullptr, 0, &status);
++  }
++  if (status == WINK_ERROR_BAD_VERSION) {
++    report_unsupported_version();
++  }
++  if (!root.context) {
++    fprintf(stderr, "GHOST_ContextWink: no OpenGL: %s\n", wink_status_string(status));
++    return nullptr;
++  }
++  root.users++;
++  return root.context;
++}
++
++void share_root_release()
++{
++  ShareRoot &root = share_root();
++  std::lock_guard lock{root.mutex};
++  if (--root.users > 0) {
++    return;
++  }
++  wink_context_destroy(root.context);
++  root.context = nullptr;
++}
++
++/**
++ * Wait until the compositor has seen all requests so far, such as the acknowledgment of the
++ * configure event that changed the size. A private queue keeps other events where they are,
++ * they belong to the thread which handles events.
++ */
++bool display_sync(wl_display *display)
++{
++  wl_event_queue *queue = wl_display_create_queue(display);
++  if (!queue) {
++    return false;
++  }
++  const int result = wl_display_roundtrip_queue(display, queue);
++  wl_event_queue_destroy(queue);
++  return result >= 0;
++}
++
++wink_surface *surface_create(wl_display *display, wl_surface *surface, const int32_t size[2])
++{
++  WinkWaffleSurfaceDesc desc{};
++  desc.kind = WINK_WAFFLE_SURFACE_WAYLAND;
++  desc.wl_display = display;
++  desc.wl_surface = surface;
++
++  wink_surface_attribs attribs;
++  wink_surface_attribs_default(&attribs);
++  attribs.native_layer = &desc;
++  attribs.width = size[0];
++  attribs.height = size[1];
++  /* Blender draws into its own frame-buffers and only copies the result to the window. */
++  attribs.alpha_bits = 8;
++  attribs.depth_bits = 0;
++  attribs.stencil_bits = 0;
++  attribs.opaque = 1;
++
++  int status = WINK_OK;
++  wink_surface *result = wink_surface_create(&attribs, &status);
++  if (!result) {
++    fprintf(stderr, "GHOST_ContextWink: no window surface: %s\n", wink_status_string(status));
++    return nullptr;
++  }
++  wink_swap_interval(result, WINK_SWAP_UNPACED);
++  return result;
++}
++
++}  // namespace
++
++GHOST_ContextWink::GHOST_ContextWink(const GHOST_ContextParams &context_params,
++                                     wl_display *display,
++                                     wl_surface *surface,
++                                     const int32_t size[2])
++    : GHOST_Context(context_params), wl_display_(display), wl_surface_(surface)
++{
++  requestSize(size);
++  std::copy_n(size_requested_, 2, size_);
++}
++
++GHOST_ContextWink::~GHOST_ContextWink()
++{
++  releaseNativeHandles();
++}
++
++GHOST_TSuccess GHOST_ContextWink::initializeDrawingContext()
++{
++  wink_context *root = share_root_acquire();
++  if (!root) {
++    return GHOST_kFailure;
++  }
++  has_share_root_ = true;
++
++  int status = WINK_OK;
++  context_ = context_create(root, context_params_.is_debug ? WINK_CONTEXT_DEBUG : 0, &status);
++  if (!context_) {
++    fprintf(stderr, "GHOST_ContextWink: no context: %s\n", wink_status_string(status));
++    return GHOST_kFailure;
++  }
++
++  if (wl_surface_) {
++    surface_ = surface_create(wl_display_, wl_surface_, size_);
++    if (!surface_) {
++      return GHOST_kFailure;
++    }
++  }
++
++  if (activateDrawingContext() == GHOST_kFailure) {
++    return GHOST_kFailure;
++  }
++  if (surface_) {
++    initClearGL();
++    return swapBufferRelease();
++  }
++  return GHOST_kSuccess;
++}
++
++GHOST_TSuccess GHOST_ContextWink::releaseNativeHandles()
++{
++  if (context_ && wink_get_current_context() == context_) {
++    releaseDrawingContext();
++  }
++  if (surface_) {
++    /* Frames which were presented must reach the compositor before their surface goes. */
++    display_sync(wl_display_);
++    wink_surface_destroy(surface_);
++    surface_ = nullptr;
++  }
++  if (context_) {
++    wink_context_destroy(context_);
++    context_ = nullptr;
++  }
++  if (has_share_root_) {
++    share_root_release();
++    has_share_root_ = false;
++  }
++  return GHOST_kSuccess;
++}
++
++GHOST_TSuccess GHOST_ContextWink::activateDrawingContext()
++{
++  if (!context_ || !applyRequestedSize()) {
++    return GHOST_kFailure;
++  }
++  if (wink_make_current(context_, surface_, surface_) != WINK_OK) {
++    return GHOST_kFailure;
++  }
++  active_context_ = this;
++  return GHOST_kSuccess;
++}
++
++GHOST_TSuccess GHOST_ContextWink::releaseDrawingContext()
++{
++  if (!context_) {
++    return GHOST_kFailure;
++  }
++  if (wink_make_current(nullptr, nullptr, nullptr) != WINK_OK) {
++    return GHOST_kFailure;
++  }
++  active_context_ = nullptr;
++  return GHOST_kSuccess;
++}
++
++GHOST_TSuccess GHOST_ContextWink::swapBufferAcquire()
++{
++  return applyRequestedSize() ? GHOST_kSuccess : GHOST_kFailure;
++}
++
++GHOST_TSuccess GHOST_ContextWink::swapBufferRelease()
++{
++  if (!surface_) {
++    return GHOST_kFailure;
++  }
++  const int status = wink_swap_buffers(surface_);
++  if (status != WINK_OK) {
++    fprintf(stderr, "GHOST_ContextWink: swap failed: %s\n", wink_status_string(status));
++    return GHOST_kFailure;
++  }
++  wl_display_flush(wl_display_);
++  return GHOST_kSuccess;
++}
++
++GHOST_TSuccess GHOST_ContextWink::setSwapInterval(const int interval)
++{
++  return interval == swap_interval_unpaced ? GHOST_kSuccess : GHOST_kFailure;
++}
++
++GHOST_TSuccess GHOST_ContextWink::getSwapInterval(int &interval_out)
++{
++  interval_out = swap_interval_unpaced;
++  return GHOST_kSuccess;
++}
++
++void GHOST_ContextWink::requestSize(const int32_t size[2])
++{
++  std::lock_guard lock{size_mutex_};
++  size_requested_[0] = std::max(size[0], 1);
++  size_requested_[1] = std::max(size[1], 1);
++}
++
++bool GHOST_ContextWink::applyRequestedSize()
++{
++  if (!surface_) {
++    return true;
++  }
++  int32_t size[2];
++  {
++    std::lock_guard lock{size_mutex_};
++    std::copy_n(size_requested_, 2, size);
++  }
++  if (std::equal(size, size + 2, size_)) {
++    return true;
++  }
++  if (!display_sync(wl_display_)) {
++    return false;
++  }
++  const int status = wink_surface_resize(surface_, size[0], size[1]);
++  if (status != WINK_OK) {
++    fprintf(stderr, "GHOST_ContextWink: resize failed: %s\n", wink_status_string(status));
++    return false;
++  }
++  std::copy_n(size, 2, size_);
++  return true;
++}
+diff --git a/intern/ghost/intern/GHOST_ContextWink.hh b/intern/ghost/intern/GHOST_ContextWink.hh
+new file mode 100644
+index 0000000..791eb1a
+--- /dev/null
++++ b/intern/ghost/intern/GHOST_ContextWink.hh
+@@ -0,0 +1,81 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup GHOST
++ *
++ * OpenGL on Wink (Mesa's OpenGL on WebGPU, linked statically),
++ * presenting to WAYLAND surfaces without EGL.
++ *
++ * Wink has no display connection and no EGL: a context is created on its own, and a surface
++ * presents to a #wl_surface. All contexts share their objects, as Blender expects.
++ */
++
++#pragma once
++
++#ifndef WITH_OPENGL_BACKEND
++#  error "ContextWink requires WITH_OPENGL_BACKEND"
++#endif
++
++#include "GHOST_Context.hh"
++
++#include <cstdint>
++#include <mutex>
++
++struct wink_context;
++struct wink_surface;
++struct wl_display;
++struct wl_surface;
++
++class GHOST_ContextWink : public GHOST_Context {
++ public:
++  /**
++   * \param display: The WAYLAND display `surface` belongs to.
++   * \param surface: The surface to present to, null for an off-screen context
++   * (which has no default frame-buffer).
++   * \param size: The initial size of the surface in pixels, ignored for off-screen contexts.
++   */
++  GHOST_ContextWink(const GHOST_ContextParams &context_params,
++                    wl_display *display,
++                    wl_surface *surface,
++                    const int32_t size[2]);
++  ~GHOST_ContextWink() override;
++
++  /** \copydoc #GHOST_IContext::swapBuffersAcquire */
++  GHOST_TSuccess swapBufferAcquire() override;
++  /** \copydoc #GHOST_IContext::swapBuffers */
++  GHOST_TSuccess swapBufferRelease() override;
++  /** \copydoc #GHOST_IContext::activateDrawingContext */
++  GHOST_TSuccess activateDrawingContext() override;
++  /** \copydoc #GHOST_IContext::releaseDrawingContext */
++  GHOST_TSuccess releaseDrawingContext() override;
++  GHOST_TSuccess initializeDrawingContext() override;
++  GHOST_TSuccess releaseNativeHandles() override;
++  GHOST_TSuccess setSwapInterval(int interval) override;
++  GHOST_TSuccess getSwapInterval(int &interval_out) override;
++
++  /**
++   * Request a new size for the default frame-buffer.
++   *
++   * This may be called from the WAYLAND event handling thread, so the size only takes effect when
++   * the thread that draws activates the context or starts a frame with #swapBufferAcquire.
++   */
++  void requestSize(const int32_t size[2]);
++
++ private:
++  /** Apply the size from #requestSize, called by the thread that draws. */
++  bool applyRequestedSize();
++
++  wl_display *wl_display_;
++  wl_surface *wl_surface_;
++
++  wink_context *context_ = nullptr;
++  wink_surface *surface_ = nullptr;
++  /** This context holds a reference to the shared objects. */
++  bool has_share_root_ = false;
++
++  std::mutex size_mutex_;
++  int32_t size_requested_[2] = {1, 1};
++  int32_t size_[2] = {1, 1};
++};
+diff --git a/intern/ghost/intern/GHOST_SystemWayland.cc b/intern/ghost/intern/GHOST_SystemWayland.cc
+index 6237d44..f17134c 100644
+--- a/intern/ghost/intern/GHOST_SystemWayland.cc
++++ b/intern/ghost/intern/GHOST_SystemWayland.cc
+@@ -22,7 +22,7 @@
+ #include "GHOST_utildefines.hh"
+ 
+ #ifdef WITH_OPENGL_BACKEND
+-#  include "GHOST_ContextEGL.hh"
++#  include "GHOST_ContextWink.hh"
+ #endif
+ 
+ #ifdef WITH_VULKAN_BACKEND
+@@ -41,13 +41,6 @@
+ #  include <wayland_dynload_API.h> /* For `ghost_wl_dynload_libraries`. */
+ #endif
+ 
+-#ifdef WITH_OPENGL_BACKEND
+-#  ifdef WITH_GHOST_WAYLAND_DYNLOAD
+-#    include <wayland_dynload_egl.h>
+-#  endif
+-#  include <wayland-egl.h>
+-#endif /* WITH_OPENGL_BACKEND */
+-
+ #include <algorithm>
+ #include <atomic>
+ #include <optional>
+@@ -1705,14 +1698,6 @@ static void gwl_display_destroy(GWL_Display *display)
+     display->xdg_decor = nullptr;
+   }
+ 
+-#ifdef WITH_OPENGL_BACKEND
+-  if (display->wl.display) {
+-    if (eglGetDisplay) {
+-      ::eglTerminate(eglGetDisplay(EGLNativeDisplayType(display->wl.display)));
+-    }
+-  }
+-#endif
+-
+ #ifdef USE_EVENT_BACKGROUND_THREAD
+   if (!display->background) {
+     if (display->events_pthread) {
+@@ -9509,40 +9494,15 @@ GHOST_IContext *GHOST_SystemWayland::createOffscreenContext(GHOST_GPUSettings gp
+ 
+ #ifdef WITH_OPENGL_BACKEND
+     case GHOST_kDrawingContextTypeOpenGL: {
+-      /* Create new off-screen window. */
+-      wl_surface *wl_surface = wl_compositor_create_surface(wl_compositor_get());
+-      wl_egl_window *egl_window = wl_surface ? wl_egl_window_create(wl_surface, 1, 1) : nullptr;
+-
+-      for (int minor = 6; minor >= 3; --minor) {
+-        /* Caller must lock `system->server_mutex`. */
+-        GHOST_Context *context = new GHOST_ContextEGL(
+-            this,
+-            context_params_offscreen,
+-            EGLNativeWindowType(egl_window),
+-            EGLNativeDisplayType(display_->wl.display),
+-            EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+-            4,
+-            minor,
+-            GHOST_OPENGL_EGL_CONTEXT_FLAGS |
+-                (context_params_offscreen.is_debug ? EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR : 0),
+-            GHOST_OPENGL_EGL_RESET_NOTIFICATION_STRATEGY,
+-            EGL_OPENGL_API);
+-
+-        if (context->initializeDrawingContext()) {
+-          wl_surface_set_user_data(wl_surface, egl_window);
+-          context->setUserData(wl_surface);
+-          return context;
+-        }
+-        delete context;
+-      }
+-
+-      GHOST_PRINT("Cannot create off-screen EGL context" << std::endl);
+-      if (wl_surface) {
+-        wl_surface_destroy(wl_surface);
+-      }
+-      if (egl_window) {
+-        wl_egl_window_destroy(egl_window);
++      /* Off-screen contexts need no surface. */
++      const int32_t size[2] = {1, 1};
++      GHOST_Context *context = new GHOST_ContextWink(
++          context_params_offscreen, display_->wl.display, nullptr, size);
++      if (context->initializeDrawingContext()) {
++        return context;
+       }
++      delete context;
++      GHOST_PRINT("Cannot create off-screen Wink context" << std::endl);
+       return nullptr;
+     }
+ #endif /* WITH_OPENGL_BACKEND */
+@@ -9560,37 +9520,17 @@ GHOST_TSuccess GHOST_SystemWayland::disposeContext(GHOST_IContext *context)
+   std::lock_guard lock_server_guard{*server_mutex};
+ #endif
+ 
+-  GHOST_TDrawingContextType type = GHOST_kDrawingContextTypeNone;
+-#ifdef WITH_OPENGL_BACKEND
+-  if (dynamic_cast<GHOST_ContextEGL *>(context)) {
+-    type = GHOST_kDrawingContextTypeOpenGL;
+-  }
+-#endif /* WITH_OPENGL_BACKEND */
+-#ifdef WITH_VULKAN_BACKEND
+-  if (dynamic_cast<GHOST_ContextVK *>(context)) {
+-    type = GHOST_kDrawingContextTypeVulkan;
+-  }
+-#endif /* WITH_VULKAN_BACKEND */
+-
+   wl_surface *wl_surface = static_cast<struct wl_surface *>(
+       (static_cast<GHOST_Context *>(context))->getUserData());
+ 
+   /* Delete the context before the window so the context is able to release
+-   * native resources (such as the #EGLSurface) before WAYLAND frees them. */
++   * native resources before WAYLAND frees them. */
+   delete context;
+ 
+-#ifdef WITH_OPENGL_BACKEND
+-  if (type == GHOST_kDrawingContextTypeOpenGL) {
+-    wl_egl_window *egl_window = static_cast<wl_egl_window *>(wl_surface_get_user_data(wl_surface));
+-    if (egl_window != nullptr) {
+-      wl_egl_window_destroy(egl_window);
+-    }
++  /* Off-screen OpenGL contexts have no surface. */
++  if (wl_surface) {
++    wl_surface_destroy(wl_surface);
+   }
+-#endif /* WITH_OPENGL_BACKEND */
+-
+-  wl_surface_destroy(wl_surface);
+-
+-  (void)type; /* Maybe unused. */
+ 
+   return GHOST_kSuccess;
+ }
+@@ -10870,22 +10810,13 @@ bool ghost_wl_dynload_libraries_init()
+ #  endif /* !WITH_GHOST_X11 */
+ 
+   if (wayland_dynload_client_init(verbose) && /* `libwayland-client`. */
+-      wayland_dynload_cursor_init(verbose) && /* `libwayland-cursor`. */
+-#  ifdef WITH_OPENGL_BACKEND
+-      wayland_dynload_egl_init(verbose) /* `libwayland-egl`. */
+-#  else
+-      true
+-#  endif
+-  )
++      wayland_dynload_cursor_init(verbose))   /* `libwayland-cursor`. */
+   {
+     return true;
+   }
+ 
+   wayland_dynload_client_exit();
+   wayland_dynload_cursor_exit();
+-#  ifdef WITH_OPENGL_BACKEND
+-  wayland_dynload_egl_exit();
+-#  endif
+ 
+   return false;
+ }
+@@ -10894,9 +10825,6 @@ void ghost_wl_dynload_libraries_exit()
+ {
+   wayland_dynload_client_exit();
+   wayland_dynload_cursor_exit();
+-#  ifdef WITH_OPENGL_BACKEND
+-  wayland_dynload_egl_exit();
+-#  endif
+ }
+ 
+ #endif /* WITH_GHOST_WAYLAND_DYNLOAD */
+diff --git a/intern/ghost/intern/GHOST_WindowWayland.cc b/intern/ghost/intern/GHOST_WindowWayland.cc
+index 2bcb31e..fa629b9 100644
+--- a/intern/ghost/intern/GHOST_WindowWayland.cc
++++ b/intern/ghost/intern/GHOST_WindowWayland.cc
+@@ -17,7 +17,7 @@
+ 
+ #include "GHOST_ContextNone.hh"
+ #ifdef WITH_OPENGL_BACKEND
+-#  include "GHOST_ContextEGL.hh"
++#  include "GHOST_ContextWink.hh"
+ #endif
+ #ifdef WITH_VULKAN_BACKEND
+ #  include "GHOST_ContextVK.hh"
+@@ -25,13 +25,6 @@
+ 
+ #include <wayland-client-protocol.h>
+ 
+-#ifdef WITH_OPENGL_BACKEND
+-#  ifdef WITH_GHOST_WAYLAND_DYNLOAD
+-#    include <wayland_dynload_egl.h>
+-#  endif
+-#  include <wayland-egl.h>
+-#endif
+-
+ #include <algorithm> /* For `std::ranges::find`. */
+ 
+ /* Generated by `wayland-scanner`. */
+@@ -352,7 +345,8 @@ struct GWL_Window {
+ 
+   struct {
+ #ifdef WITH_OPENGL_BACKEND
+-    wl_egl_window *egl_window = nullptr;
++    /** The context of the window while it exists, owned by #GHOST_Window. */
++    GHOST_ContextWink *context = nullptr;
+ #endif
+ #ifdef WITH_VULKAN_BACKEND
+     GHOST_ContextVK_WindowInfo *vulkan_window_info = nullptr;
+@@ -423,8 +417,8 @@ static void gwl_window_resize_for_backend(GWL_Window *win, const int32_t size[2]
+ #ifdef WITH_OPENGL_BACKEND
+   if (win->ghost_context_type == GHOST_kDrawingContextTypeOpenGL) {
+     /* Null on window initialization. */
+-    if (win->backend.egl_window) {
+-      wl_egl_window_resize(win->backend.egl_window, UNPACK2(size), 0, 0);
++    if (win->backend.context) {
++      win->backend.context->requestSize(size);
+     }
+   }
+ #endif
+@@ -1765,12 +1759,6 @@ GHOST_WindowWayland::GHOST_WindowWayland(GHOST_SystemWayland *system,
+  * - Ensure the window is sized properly (with XDG window decorations), see: #113059.
+  * - Avoids flickering on startup.
+  */
+-#ifdef WITH_OPENGL_BACKEND
+-  if (type == GHOST_kDrawingContextTypeOpenGL) {
+-    window_->backend.egl_window = wl_egl_window_create(
+-        window_->wl.surface, int(window_->frame.size[0]), int(window_->frame.size[1]));
+-  }
+-#endif
+ #ifdef WITH_VULKAN_BACKEND
+   if (type == GHOST_kDrawingContextTypeVulkan) {
+     window_->backend.vulkan_window_info = new GHOST_ContextVK_WindowInfo;
+@@ -1909,9 +1897,7 @@ GHOST_WindowWayland::~GHOST_WindowWayland()
+   releaseNativeHandles();
+ 
+ #ifdef WITH_OPENGL_BACKEND
+-  if (window_->ghost_context_type == GHOST_kDrawingContextTypeOpenGL) {
+-    wl_egl_window_destroy(window_->backend.egl_window);
+-  }
++  window_->backend.context = nullptr;
+ #endif
+ #ifdef WITH_VULKAN_BACKEND
+   if (window_->ghost_context_type == GHOST_kDrawingContextTypeVulkan) {
+@@ -2296,25 +2282,15 @@ GHOST_Context *GHOST_WindowWayland::newDrawingContext(GHOST_TDrawingContextType
+ 
+ #ifdef WITH_OPENGL_BACKEND
+     case GHOST_kDrawingContextTypeOpenGL: {
+-      for (int minor = 6; minor >= 3; --minor) {
+-        GHOST_Context *context = new GHOST_ContextEGL(
+-            system_,
+-            want_context_params_,
+-            EGLNativeWindowType(window_->backend.egl_window),
+-            EGLNativeDisplayType(system_->wl_display_get()),
+-            EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT,
+-            4,
+-            minor,
+-            GHOST_OPENGL_EGL_CONTEXT_FLAGS |
+-                (want_context_params_.is_debug ? EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR : 0),
+-            GHOST_OPENGL_EGL_RESET_NOTIFICATION_STRATEGY,
+-            EGL_OPENGL_API);
+-
+-        if (context->initializeDrawingContext()) {
+-          return context;
+-        }
+-        delete context;
++      GHOST_ContextWink *context = new GHOST_ContextWink(want_context_params_,
++                                                         system_->wl_display_get(),
++                                                         window_->wl.surface,
++                                                         window_->frame.size);
++      if (context->initializeDrawingContext()) {
++        window_->backend.context = context;
++        return context;
+       }
++      delete context;
+       return nullptr;
+     }
+ #endif

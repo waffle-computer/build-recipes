@@ -1,0 +1,19 @@
+gpu: shader_tool invalid scopes in 32-bit builds
+
+The Scope constructor marks an invalid scope by assigning its parameter instead of index_, which
+stays -1. Comparing that with a 64-bit size_t happens to give 'invalid'; with a 32-bit size_t
+the comparison is signed, so shader_tool reads out of bounds, rejects valid shaders or hangs.
+
+diff --git a/source/blender/gpu/shader_tool/scope.hh b/source/blender/gpu/shader_tool/scope.hh
+index 42154b1..25b98e8 100644
+--- a/source/blender/gpu/shader_tool/scope.hh
++++ b/source/blender/gpu/shader_tool/scope.hh
+@@ -38,7 +38,7 @@ struct Scope {
+   Scope(const ParserBase &parser, int64_t index) : parser_(&parser), index_(index)
+   {
+     if (index < 0 || index >= parser.scope_types.size()) {
+-      index = parser.scope_types.size();
++      index_ = parser.scope_types.size();
+       return;
+     }
+ #ifndef NDEBUG

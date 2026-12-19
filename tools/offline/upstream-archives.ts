@@ -1,12 +1,15 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY } from "../release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBS_ARCHIVE_SOURCE,
+  BLENDER_STATIC_LIBRARIES,
   readStaticLibraryLock,
+  staticLibraryClosure,
   type StaticLibrary,
 } from "../static-libraries.ts"
 
@@ -100,6 +103,15 @@ export function pinnedUpstreamArchivesForFamily(
   )
 }
 
+function pinnedArchives(
+  owner: string,
+  pins: Readonly<Record<string, ArchivePin>>,
+): readonly PinnedUpstreamArchive[] {
+  return Object.entries(pins)
+    .toSorted(([left], [right]) => left.localeCompare(right))
+    .map(([key, pin]) => pinnedArchive(`${owner}/${key}`, pin))
+}
+
 function familyOwnArchives(
   family: UpstreamArchiveFamily,
   repoRoot: string,
@@ -126,7 +138,61 @@ function familyOwnArchives(
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }
   const { upstream } = lock as { readonly upstream: Readonly<Record<string, ArchivePin>> }
-  return Object.entries(upstream)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, pin]) => pinnedArchive(`${family}/${key}`, pin))
+  return pinnedArchives(family, upstream)
+}
+
+/** Graphics locks pin the URLs and digests. The downloader also checks the measured lengths. */
+function graphicsArchives(repoRoot: string, sizes: Readonly<Record<string, number>>) {
+  const wink = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/wink/sources.lock.json"), "utf8"),
+  ) as {
+    readonly upstreams: Readonly<Record<string, ArchivePin>>
+  }
+  const sdk = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/webgpu-sdk/sources.lock.json"), "utf8"),
+  ) as {
+    readonly runtimeInputs: { readonly waylandSdkSources: string }
+    readonly waylandUpstreams: Readonly<Record<string, unknown>>
+  }
+  const path = resolve(runtimeBuildInputs().root, sdk.runtimeInputs.waylandSdkSources)
+  const wayland = JSON.parse(readFileSync(path, "utf8")) as Record<
+    string,
+    { url: string; sha256: string }
+  >
+  const pins = Object.entries(wink.upstreams).map(([name, pin]) =>
+    pinnedArchive("wink/" + name, { ...pin, archiveBytes: sizes[name]! }),
+  )
+  return pins.concat(
+    Object.keys(sdk.waylandUpstreams).map((name) => {
+      const pin = wayland[name]
+      assert.ok(pin, `No runtime archive for ${name}`)
+      return pinnedArchive("webgpu-sdk/" + name, {
+        archive: pin.url,
+        archiveSha256: pin.sha256,
+        archiveBytes: sizes[name]!,
+      })
+    }),
+  )
+}
+
+/** Blender and all linked sources, before the family joins the release catalog. */
+export function pinnedBlenderArchives(repoRoot: string): readonly PinnedUpstreamArchive[] {
+  const blender = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/blender/sources.lock.json"), "utf8"),
+  ) as {
+    readonly upstream: Readonly<Record<string, ArchivePin>>
+    readonly pythonPackages: Readonly<Record<string, ArchivePin>>
+    readonly graphicsArchiveBytes: Readonly<Record<string, number>>
+  }
+  const epoxy = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/epoxy-wink/sources.lock.json"), "utf8"),
+  ) as { readonly upstreams: Readonly<Record<string, ArchivePin>> }
+  const libraries = staticLibraryClosure(readStaticLibraryLock(repoRoot), BLENDER_STATIC_LIBRARIES)
+  return pinnedArchives(FAMILY.BLENDER, blender.upstream).concat(
+    pinnedArchives("blender-python", blender.pythonPackages),
+    familyOwnArchives(FAMILY.PYTHON, repoRoot),
+    pinnedArchives("epoxy-wink", epoxy.upstreams),
+    graphicsArchives(repoRoot, blender.graphicsArchiveBytes),
+    pinnedStaticLibraryArchives(repoRoot, libraries),
+  )
 }

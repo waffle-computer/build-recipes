@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <opensubdiv/far/stencilTable.h>
@@ -8,6 +9,7 @@
 #include <opensubdiv/far/topologyDescriptor.h>
 #include <opensubdiv/osd/cpuEvaluator.h>
 #include <opensubdiv/osd/cpuVertexBuffer.h>
+#include <opensubdiv/osd/glslPatchShaderSource.h>
 #include <opensubdiv/osd/tbbEvaluator.h>
 
 using namespace OpenSubdiv;
@@ -74,6 +76,11 @@ int main() {
   for (float value : cpu) inside = inside && value >= -0.5f && value <= 0.5f;
   if (!same || !inside) {
     std::fprintf(stderr, "same=%d inside=%d\n", same, inside);
+    return 1;
+  }
+  const std::string glsl = Osd::GLSLPatchShaderSource::GetPatchBasisShaderSource();
+  if (glsl.find("OsdEvaluatePatchBasis(") == std::string::npos) {
+    std::fprintf(stderr, "no patch basis in %zu bytes of GLSL\n", glsl.size());
     return 1;
   }
   std::printf("faces=%d vertices=%zu\n", faces, cpu.size() / kComponents);

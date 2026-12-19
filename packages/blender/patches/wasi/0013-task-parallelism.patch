@@ -1,0 +1,74 @@
+Bound automatic and explicit thread counts at Blender's scheduler. The image
+test reached 25 secondary threads with just two pools. Seven oneTBB workers
+leave 25 of the 32 slots for image IO, saving, GHOST, Wink and jobs.
+
+--- a/source/blender/blenlib/intern/threads.cc
++++ b/source/blender/blenlib/intern/threads.cc
+@@ -101,6 +101,16 @@
+ static uint thread_levels = 0; /* threads can be invoked inside threads */
+ static int threads_override_num = 0;
+ 
++static int bounded_thread_count(int count)
++{
++#ifdef __wasi__
++  constexpr int MAX_PARALLELISM = 8;
++  return std::min(count, MAX_PARALLELISM);
++#else
++  return count;
++#endif
++}
++
+ /* just a max for security reasons */
+ #define RE_MAX_THREAD BLENDER_MAX_THREADS
+ 
+@@ -288,6 +298,7 @@
+   }
+ 
+   CLAMP(t, 1, RE_MAX_THREAD);
++  t = bounded_thread_count(t);
+ 
+   return t;
+ }
+@@ -306,7 +317,7 @@
+ 
+ void BLI_system_num_threads_override_set(int num)
+ {
+-  threads_override_num = num;
++  threads_override_num = bounded_thread_count(num);
+ }
+ 
+ int BLI_system_num_threads_override_get()
+--- a/source/blender/blenlib/intern/task_scheduler.cc
++++ b/source/blender/blenlib/intern/task_scheduler.cc
+@@ -44,7 +44,12 @@
+   task_scheduler_stack_control = MEM_new<tbb::global_control>(
+       __func__, tbb::global_control::thread_stack_size, TASK_WORKER_STACK_SIZE);
+ 
++#  ifdef __wasi__
++  /* Apply the same process limit to oneTBB even without a command-line override. */
++  const int threads_override_num = BLI_system_thread_count();
++#  else
+   const int threads_override_num = BLI_system_num_threads_override_get();
++#  endif
+ 
+   if (threads_override_num > 0) {
+     /* Override number of threads. This settings is used within the lifetime
+--- a/source/blender/imbuf/intern/oiio/openimageio_api.cpp
++++ b/source/blender/imbuf/intern/oiio/openimageio_api.cpp
+@@ -19,13 +19,12 @@
+ void OIIO_init()
+ {
+   /* Make OIIO thread pool follow Blender number of threads override. */
++#ifdef __wasi__
++  OIIO::attribute("threads", BLI_system_side_pool_thread_count());
++#else
+   const int threads_override = BLI_system_num_threads_override_get();
+   if (threads_override) {
+     OIIO::attribute("threads", threads_override);
+-  }
+-#ifdef __wasi__
+-  else {
+-    OIIO::attribute("threads", BLI_system_side_pool_thread_count());
+   }
+ #endif
+ 

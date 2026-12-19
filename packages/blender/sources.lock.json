@@ -1,0 +1,278 @@
+{
+  "schemaVersion": 2,
+  "upstream": {
+    "blender": {
+      "name": "Blender",
+      "version": "5.2.6",
+      "repository": "https://projects.blender.org/blender/blender",
+      "tag": "v5.2.6",
+      "archive": "https://download.blender.org/source/blender-5.2.6.tar.xz",
+      "archiveSha256": "6f828baa187631f2ac16652cc9c03bde9628ea02c7cf4991ecbeef8f7cf3daea",
+      "archiveBytes": 93709660,
+      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-Markus-Kuhn AND MIT AND MPL-2.0 AND Zlib",
+      "fonts": [
+        {
+          "name": "Inter",
+          "spdx": "OFL-1.1"
+        },
+        {
+          "name": "Noto Fonts",
+          "spdx": "OFL-1.1"
+        },
+        {
+          "name": "DejaVu Sans Mono",
+          "spdx": "LicenseRef-Arev-Fonts AND Bitstream-Vera"
+        }
+      ],
+      "licenses": [
+        {
+          "path": "COPYING",
+          "sha256": "19e6f4b541772f9d7b98a52bdbca3ebd5ef9e404956a9a6de68bfc3c1a178387"
+        },
+        {
+          "path": "release/license/license.md",
+          "sha256": "c3f2d167cedec17d7436923d4387588c61d51ab1c0ad7f654f7877684dac4932"
+        }
+      ]
+    }
+  },
+  "pythonPackages": {
+    "attrs": {
+      "version": "25.3.0",
+      "archive": "https://files.pythonhosted.org/packages/77/06/bb80f5f86020c4551da315d78b3ab75e8228f89f0162f2c3a819e407941a/attrs-25.3.0-py3-none-any.whl",
+      "archiveSha256": "427318ce031701fea540783410126f03899a97ffc6f61596ad581ac2e40e3bc3",
+      "archiveBytes": 63815,
+      "spdx": "MIT",
+      "licenses": [
+        {
+          "path": "attrs-25.3.0.dist-info/licenses/LICENSE",
+          "sha256": "882115c95dfc2af1eeb6714f8ec6d5cbcabf667caff8729f42420da63f714e9f"
+        }
+      ]
+    },
+    "cattrs": {
+      "version": "25.1.1",
+      "archive": "https://files.pythonhosted.org/packages/18/b0/215274ef0d835bbc1056392a367646648b6084e39d489099959aefcca2af/cattrs-25.1.1-py3-none-any.whl",
+      "archiveSha256": "1b40b2d3402af7be79a7e7e097a9b4cd16d4c06e6d526644b0b26a063a1cc064",
+      "archiveBytes": 69386,
+      "spdx": "MIT",
+      "licenses": [
+        {
+          "path": "cattrs-25.1.1.dist-info/licenses/LICENSE",
+          "sha256": "f5fb9d1ede37a88ca47f420c499dca0f4a05bc993e12c77d23520aad291c01bf"
+        }
+      ]
+    },
+    "certifi": {
+      "version": "2026.10.19",
+      "archive": "https://files.pythonhosted.org/packages/c4/51/29046e48f693c54e5b7412216d447a1d8362c9653148d98c02cdf65fa733/certifi-2026.10.19-py3-none-any.whl",
+      "archiveSha256": "42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b",
+      "archiveBytes": 136464,
+      "spdx": "MPL-2.0",
+      "licenses": [
+        {
+          "path": "certifi-2026.10.19.dist-info/licenses/LICENSE",
+          "sha256": "e93716da6b9c0d5a4a1df60fe695b370f0695603d21f6f83f053e42cfc10caf7"
+        }
+      ]
+    },
+    "charset-normalizer": {
+      "version": "3.4.1",
+      "archive": "https://files.pythonhosted.org/packages/0e/f6/65ecc6878a89bb1c23a086ea335ad4bf21a588990c3f535a227b9eea9108/charset_normalizer-3.4.1-py3-none-any.whl",
+      "archiveSha256": "d98b1668f06378c6dbefec3b92299716b931cd4e6061f3c875a71ced1780ab85",
+      "archiveBytes": 49767,
+      "spdx": "MIT",
+      "licenses": [
+        {
+          "path": "charset_normalizer-3.4.1.dist-info/LICENSE",
+          "sha256": "6d0d41bfe170ac6c7dc248c9a63e254d0fb45a60d50a8257d0af92c6e249b887"
+        }
+      ]
+    },
+    "idna": {
+      "version": "3.10",
+      "archive": "https://files.pythonhosted.org/packages/76/c6/c88e154df9c4e1a2a66ccf0005a88dfb2650c1dffb6f5ce603dfbd452ce3/idna-3.10-py3-none-any.whl",
+      "archiveSha256": "946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3",
+      "archiveBytes": 70442,
+      "spdx": "BSD-3-Clause",
+      "licenses": [
+        {
+          "path": "idna-3.10.dist-info/LICENSE.md",
+          "sha256": "a59f0b0ef3635874109a4461ca44ff7a70d50696e814767bfaf721d4c9b0db0f"
+        }
+      ]
+    },
+    "requests": {
+      "version": "2.32.3",
+      "archive": "https://files.pythonhosted.org/packages/f9/9b/335f9764261e915ed497fcdeb11df5dfd6f7bf257d4a6a2a686d80da4d54/requests-2.32.3-py3-none-any.whl",
+      "archiveSha256": "70761cfe03c773ceb22aa2f671b4757976145175cdfca038c02654d061d6dcc6",
+      "archiveBytes": 64928,
+      "spdx": "Apache-2.0",
+      "licenses": [
+        {
+          "path": "requests-2.32.3.dist-info/LICENSE",
+          "sha256": "09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b"
+        }
+      ]
+    },
+    "typing-extensions": {
+      "version": "4.14.1",
+      "archive": "https://files.pythonhosted.org/packages/b5/00/d631e67a838026495268c2f6884f3711a15a9a2a96cd244fdaea53b823fb/typing_extensions-4.14.1-py3-none-any.whl",
+      "archiveSha256": "d1e1e3b58374dc93031d6eda2420a48ea44a36c2b4766a4fdeb3710755731d76",
+      "archiveBytes": 43906,
+      "spdx": "PSF-2.0",
+      "licenses": [
+        {
+          "path": "typing_extensions-4.14.1.dist-info/licenses/LICENSE",
+          "sha256": "3b2f81fe21d181c499c59a256c8e1968455d6689d269aa85373bfb6af41da3bf"
+        }
+      ]
+    },
+    "urllib3": {
+      "version": "2.4.0",
+      "archive": "https://files.pythonhosted.org/packages/6b/11/cc635220681e93a0183390e26485430ca2c7b5f9d33b15c74c2861cb8091/urllib3-2.4.0-py3-none-any.whl",
+      "archiveSha256": "4e16665048960a0900c702d4a66415956a584919c03361cac9f1df5c5dd7e813",
+      "archiveBytes": 128680,
+      "spdx": "MIT",
+      "licenses": [
+        {
+          "path": "urllib3-2.4.0.dist-info/licenses/LICENSE.txt",
+          "sha256": "130e3a64d5fdd5d096a752694634a7d9df284469de86e5732100268041e3d686"
+        }
+      ]
+    }
+  },
+  "graphicsArchiveBytes": {
+    "mesaWink": 135351014,
+    "dawn": 26491538,
+    "abseilCpp": 2228364,
+    "spirvTools": 3340706,
+    "spirvHeaders": 538726,
+    "wayland": 768819,
+    "wayland-protocols": 248112,
+    "libxkbcommon": 1583841
+  },
+  "testData": {
+    "repository": "https://projects.blender.org/blender/blender.git",
+    "commit": "7ff2de0bb2c1752308c125a2c78ef6bd20d8156f",
+    "path": "tests/files"
+  },
+  "desktopBuild": {
+    "version": "5.2.6",
+    "archive": "https://download.blender.org/release/Blender5.2/blender-5.2.6-linux-x64.tar.xz",
+    "archiveSha256": "cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e",
+    "archiveBytes": 384196244
+  },
+  "patches": [
+    {
+      "path": "patches/build/0001-run-generators-through-cmake-crosscompiling-emulator.patch",
+      "sha256": "0a31978ca2b1a96dce5502ba89ab62db079b6031b41ca45554cc60e975f3b9fb"
+    },
+    {
+      "path": "patches/build/0002-openimageio-without-oiiotool.patch",
+      "sha256": "ac94592869a0b703484c7cb0f70732ef0eae868ec0fabd48051080fde2e87a2b"
+    },
+    {
+      "path": "patches/wasi/0001-platform-configuration.patch",
+      "sha256": "3185259a837cef1c00892c121768f800be533337a5838670dfe685a6056e2540"
+    },
+    {
+      "path": "patches/ghost/0001-opengl-on-wink-for-wayland.patch",
+      "sha256": "4851dd0d92f76429d8beece680e0906e61c9552b50fe9d0fedbb81e4796be2ce"
+    },
+    {
+      "path": "patches/blendfile/0001-pointers-in-32-bit-builds.patch",
+      "sha256": "5fcf24c5ef671c255f23acaa7c6d561e2baeb92c88b9b22ed62b44b803ff1507"
+    },
+    {
+      "path": "patches/python/0001-allow-load-common-constant-in-drivers.patch",
+      "sha256": "cce2f902429b6aca4c22f1f5691399d169458d51a20c882baeda28bea217843e"
+    },
+    {
+      "path": "patches/wasi/0002-task-worker-stack-size.patch",
+      "sha256": "50951c938e6c8443e1d6f00790d6cff4a832e6c6144be87dc5f560c1aa500888"
+    },
+    {
+      "path": "patches/wasi/0003-aligned-allocation.patch",
+      "sha256": "fe59e6bd159e75d8814f81196b8ffb2dee2d54bbfa63cb632d49493e77a47121"
+    },
+    {
+      "path": "patches/gpu/0001-shader-tool-invalid-scopes-in-32-bit-builds.patch",
+      "sha256": "31484f4dafc5e580df1210f5642b3a051f3e5ea010c115c3ef03931d9905ab47"
+    },
+    {
+      "path": "patches/blendfile/0002-scene-alignment-in-32-bit-builds.patch",
+      "sha256": "f2514030d633fe950ad894832cdae3228db780dd6199c14d263da50f20ec87ef"
+    },
+    {
+      "path": "patches/wasi/0004-posix-calls.patch",
+      "sha256": "48763f8885cb54094bcd8b6fcee72c418782d0ba94b356965bc13d6330b96574"
+    },
+    {
+      "path": "patches/wasi/0005-resourcescope-size-in-32-bit-builds.patch",
+      "sha256": "ea8066ad5b0613360180af84edd4a1219274f0c73f32c47b623cec7427c21e33"
+    },
+    {
+      "path": "patches/wasi/0006-driver-math-errors-without-fp-flags.patch",
+      "sha256": "a8a356cc85061eecc919e1830e152303c5d709d55f6bfa6ce4bd5fefb418a866"
+    },
+    {
+      "path": "patches/wasi/0007-move-to-trash-through-posix-spawn.patch",
+      "sha256": "bd97253a522ccee52538ddb04aa8ab1d1819c13196cdfc7ef72d853e1656521b"
+    },
+    {
+      "path": "patches/build/0003-opensubdiv-without-its-opengl-buffers.patch",
+      "sha256": "e9ee5959c5e4e9142fc6a02fdc5ab53c38d9a9db3c1015d6c3f8466288c383d2"
+    },
+    {
+      "path": "patches/build/0004-missing-standard-headers.patch",
+      "sha256": "027bd720ab3e660a60778bd0710fe6d4a1f61932cb5c8583a22cea62fa883ded"
+    },
+    {
+      "path": "patches/wasi/0008-cache-keys-in-32-bit-builds.patch",
+      "sha256": "22fe342840c69b7e8cc7af9536757021b14d97ddaee2a2678fb737d29debd95b"
+    },
+    {
+      "path": "patches/python/0002-callbacks-take-the-arguments-cpython-passes.patch",
+      "sha256": "b844531c05975ad912e5d1e0d8854623e609437eca5e5d5ac06fbcf78b5bf97a"
+    },
+    {
+      "path": "patches/blendfile/0003-compressed-saving-when-no-thread-can-start.patch",
+      "sha256": "046a147ed25de914b200b3da837f4c1401eef1192b162a032ef041b9b463f757"
+    },
+    {
+      "path": "patches/wasi/0009-thread-pools-beside-the-task-scheduler.patch",
+      "sha256": "0128c08c9171346b6a3bf0d80626f3aaf8858e595946dc878378a5f37dc3f336"
+    },
+    {
+      "path": "patches/wasi/0010-soft-body-forces-on-the-task-scheduler.patch",
+      "sha256": "cc84e06e0574469c17b0c53b69325e2823cd310d62b3e2215b5a912adf3816e8"
+    },
+    {
+      "path": "patches/wasi/0011-face-fill-sorts-equal-normals-the-same-way.patch",
+      "sha256": "a8e4285d6dcbd2f03c8f3ac5cbdf9f232c95bace4b466faa86c30327a2aacfc8"
+    },
+    {
+      "path": "patches/build/0005-without-the-fbx-gltf-and-translation-add-ons.patch",
+      "sha256": "a593dab3aba1f8556d46cb01ed6aec839f6a9446b168653829a7672fceda0af7"
+    },
+    {
+      "path": "patches/wasi/0012-string-searches-that-find-nothing-in-32-bit-builds.patch",
+      "sha256": "2db51fc7d7ca91836e2186eba349f59b08994bd2012eae10bc429db5ad08c240"
+    },
+    {
+      "path": "patches/wasi/0013-task-parallelism.patch",
+      "sha256": "78490f48239d91313a46f4b713be2767a5b7930dbcc797301dc9aea935da9143"
+    },
+    {
+      "path": "patches/wasi/0014-image-memory-limit.patch",
+      "sha256": "9cf49c827cec315efce6e4ae8d9b2d5f53fed7454a7732a18d89d55ac03e9316"
+    }
+  ],
+  "wasiLibc": {
+    "tag": "waffle-v0.4.31",
+    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND CC0-1.0"
+  },
+  "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND Bitstream-Vera AND Boehm-GC AND CC0-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND AND HPND-Markus-Kuhn AND HPND-sell-variant AND IJG AND ISC AND LicenseRef-ACES-Components AND LicenseRef-Arev-Fonts AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-Intel-Matrix-Library AND LicenseRef-TOST-1.0 AND MIT AND MIT-open-group AND MPL-2.0 AND Minpack AND NCSA AND OFL-1.1 AND PSF-2.0 AND SGI-B-2.0 AND SunPro AND Unlicense AND X11 AND Zlib AND blessing AND bzip2-1.0.6 AND libpng-2.0 AND libtiff",
+  "adaptation": "Pinned upstream Blender 5.2.6, configured for wasm32-wasip1-threads against the shared static libraries, the threaded libpython and OpenGL on Wink. Patches run the build's generators as Wasm programs, describe WASI to the platform files, add a Wink OpenGL context for Wayland, keep .blend pointer identity in 32-bit builds and accept a Python 3.15 opcode in drivers. Limit task and image pools to the process thread allowance and bound decoded images by the available linear address space."
+}

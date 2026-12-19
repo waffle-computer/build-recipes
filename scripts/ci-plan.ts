@@ -52,6 +52,7 @@ export const SELECTION_REASONS = {
   scopedWebGpuSdk: "scoped-webgpu-sdk",
   scopedWink: "scoped-wink",
   scopedStaticLibs: "scoped-static-libs",
+  scopedBlender: "scoped-blender",
 } as const
 
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
@@ -65,8 +66,9 @@ export const CI_CONCURRENCY_BUDGET = {
   ciStaticLibsMaxParallel: 3,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
+  ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 30,
+  ciTotalJobsFull: 31,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 22,
 } as const
@@ -89,6 +91,7 @@ const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 /* Inputs of the GPU stack job besides Wink: the WebGPU SDK and libepoxy over Wink. */
 const GPU_STACK_PREFIXES = ["packages/webgpu-sdk/", "packages/epoxy-wink/"] as const
 const WINK_PREFIX = "packages/wink/"
+const BLENDER_PREFIX = "packages/blender/"
 const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
 const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
 const ALL_STATIC_LIBRARY_GROUPS = Object.keys(STATIC_LIBRARY_GROUPS) as StaticLibraryGroup[]
@@ -118,6 +121,8 @@ export type CiPlanResult = {
   readonly has_webgpu_sdk: boolean
   /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
   readonly has_wink: boolean
+  /** Check the Blender source pin and license closure, build Blender and run its core tests. */
+  readonly has_blender: boolean
   readonly has_static_libs: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
@@ -261,6 +266,7 @@ function fullSelection(onboarded: Onboarded): PlanSelection {
 
 function buildPlan(
   selection: PlanSelection,
+  blender: boolean,
   onboarded: Onboarded,
   reason: SelectionReason,
 ): CiPlanResult {
@@ -279,6 +285,7 @@ function buildPlan(
     has_tools: selection.tools,
     has_webgpu_sdk: selection.webGpuSdk,
     has_wink: selection.wink,
+    has_blender: blender,
     has_static_libs: selection.staticLibGroups.length > 0,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
@@ -294,6 +301,7 @@ type ScopedChanges = {
   staticLibsTouched: boolean
   webGpuSdk: boolean
   wink: boolean
+  blender: boolean
 }
 
 const SCOPED_PATH = {
@@ -326,6 +334,10 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
     changes.wink = true
     return SCOPED_PATH.matched
   }
+  if (filePath.startsWith(BLENDER_PREFIX)) {
+    changes.blender = true
+    return SCOPED_PATH.matched
+  }
   if (filePath.startsWith(STATIC_LIBS_PREFIX)) {
     classifyStaticLibsPath(filePath, changes)
     return SCOPED_PATH.matched
@@ -346,7 +358,71 @@ function scopedReason(
   if (families.length > 0) return SELECTION_REASONS.scopedFamilies
   if (changes.webGpuSdk) return SELECTION_REASONS.scopedWebGpuSdk
   if (changes.wink) return SELECTION_REASONS.scopedWink
+  if (changes.blender) return SELECTION_REASONS.scopedBlender
   return SELECTION_REASONS.scopedFamilies
+}
+
+/** A full matrix also runs for Rust and release changes that do not feed Blender. */
+const BLENDER_INPUTS = [
+  BLENDER_PREFIX,
+  WINK_PREFIX,
+  STATIC_LIBS_PREFIX,
+  "packages/python/",
+  ".github/workflows/blender.yml",
+  ".github/workflows/ci.yml",
+  ".github/actions/setup-tools/",
+  ".github/actions/ubuntu-main-archive/",
+  ".github/actions/wasi-sdk/",
+  ".github/actions/wasi-libc-cache/",
+  ".github/actions/program-sdk/",
+  ".github/actions/program-optimizer/",
+  ".github/actions/python-driver/",
+  "scripts/ci-plan.ts",
+  "scripts/wink-cache-key.sh",
+  "scripts/download-upstream-archives.ts",
+  "scripts/provision-wasi-libc.ts",
+  "scripts/resolve-wafflify-cli.ts",
+  "scripts/format-files.ts",
+  "scripts/hardware-qualification-receipt.ts",
+  "scripts/qualification-policy.ts",
+  "tools/json-strict.ts",
+  "tools/licenses/wasi-libc/",
+  "tools/notices/",
+  "tools/offline/",
+  "tools/payloads/archive.ts",
+  "tools/payloads/python-descriptor.ts",
+  "tools/pinned-source.ts",
+  "tools/process-group.ts",
+  "tools/program-license-closure.ts",
+  "tools/program-notices.ts",
+  "tools/program-spdx.ts",
+  "tools/release-schema.ts",
+  "tools/runtime-bootstrap.ts",
+  "tools/script-templates.ts",
+  "tools/sdk-lock.ts",
+  "tools/staged-cache/primitives.ts",
+  "tools/staged-cache/snapshot.ts",
+  "tools/staged-cache/static-library-key.ts",
+  "tools/static-libraries.ts",
+  "tools/wafflify-cli.ts",
+  "bun.lock",
+  "bunfig.toml",
+  "package.json",
+  "waffle-sdk.lock.json",
+  "tsconfig.json",
+].concat(GPU_STACK_PREFIXES)
+
+function affectsBlender(raw: string): boolean {
+  const path = normalizePath(raw)
+  if (!BLENDER_INPUTS.some((prefix) => path.startsWith(prefix))) return false
+  if (
+    path.startsWith(BLENDER_PREFIX + "desktop/") ||
+    path === BLENDER_PREFIX + "scripts/desktop.ts"
+  ) {
+    return false
+  }
+  if (path.startsWith(BLENDER_PREFIX)) return !path.endsWith("/README.md")
+  return !/(?:\/tests?\/|\/docs\/|\/README\.md$|\/test\.ts$|\.test\.ts$)/.test(path)
 }
 
 export function planCiMatrix(input: CiPlanInput): CiPlanResult {
@@ -355,11 +431,15 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     guestCrates: input.onboardedGuestCrates ?? ONBOARDED_GUEST_CRATES,
   }
 
+  const blender =
+    input.eventName === CI_EVENTS.workflowDispatch ||
+    !input.changedFiles?.length ||
+    input.changedFiles.some(affectsBlender)
   if (input.eventName !== CI_EVENTS.pullRequest) {
-    return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.fullEvent)
+    return buildPlan(fullSelection(onboarded), blender, onboarded, SELECTION_REASONS.fullEvent)
   }
   if (input.changedFiles === null || input.changedFiles.length === 0) {
-    return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.incompleteDiff)
+    return buildPlan(fullSelection(onboarded), blender, onboarded, SELECTION_REASONS.incompleteDiff)
   }
 
   const changes: ScopedChanges = {
@@ -368,6 +448,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     staticLibsTouched: false,
     webGpuSdk: false,
     wink: false,
+    blender: false,
   }
   let allDocsOnly = true
   for (const rawPath of input.changedFiles) {
@@ -375,10 +456,10 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     if (result === SCOPED_PATH.docs) continue
     allDocsOnly = false
     if (result === SCOPED_PATH.shared) {
-      return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.sharedInput)
+      return buildPlan(fullSelection(onboarded), blender, onboarded, SELECTION_REASONS.sharedInput)
     }
     if (result === SCOPED_PATH.unknown) {
-      return buildPlan(fullSelection(onboarded), onboarded, SELECTION_REASONS.unknownPath)
+      return buildPlan(fullSelection(onboarded), blender, onboarded, SELECTION_REASONS.unknownPath)
     }
   }
 
@@ -391,7 +472,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
       wink: false,
       staticLibGroups: [],
     }
-    return buildPlan(docsOnly, onboarded, SELECTION_REASONS.docsOnly)
+    return buildPlan(docsOnly, blender, onboarded, SELECTION_REASONS.docsOnly)
   }
 
   const staticLibs = changes.staticLibsTouched
@@ -414,7 +495,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     wink: changes.wink || changes.webGpuSdk,
     staticLibGroups: staticLibs.groups,
   }
-  return buildPlan(selection, onboarded, scopedReason(families, changes))
+  return buildPlan(selection, blender, onboarded, scopedReason(families, changes))
 }
 
 function readDualPathEntry(
@@ -461,7 +542,7 @@ export function parseGitNameStatusZ(raw: Buffer): string[] {
   return files
 }
 
-function readPullRequestChangedFiles(
+function readChangedFiles(
   baseSha: string | undefined,
   headSha: string | undefined,
 ): string[] | null {
@@ -489,6 +570,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_tools=${String(plan.has_tools)}`,
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
     `has_wink=${String(plan.has_wink)}`,
+    `has_blender=${String(plan.has_blender)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,
@@ -503,8 +585,8 @@ function runCli(argv: readonly string[]): void {
   const githubOutputPath = outputFlagIndex === -1 ? undefined : argv[outputFlagIndex + 1]
   const eventName = process.env.CI_EVENT_NAME ?? CI_EVENTS.workflowDispatch
   const changedFiles =
-    eventName === CI_EVENTS.pullRequest
-      ? readPullRequestChangedFiles(process.env.CI_BASE_SHA, process.env.CI_HEAD_SHA)
+    eventName === CI_EVENTS.pullRequest || eventName === CI_EVENTS.push
+      ? readChangedFiles(process.env.CI_BASE_SHA, process.env.CI_HEAD_SHA)
       : null
   const plan = planCiMatrix({ eventName, changedFiles })
   if (githubOutputPath) {

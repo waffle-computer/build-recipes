@@ -51,6 +51,7 @@ const PERMISSIVE_ORDER = [
   "BSL-1.0",
   "SGI-B-2.0",
   "HPND",
+  "HPND-Markus-Kuhn",
   "HPND-sell-variant",
   "libpng-2.0",
   "IJG",
@@ -93,6 +94,11 @@ const COPYLEFT_ORDER = [
   "GPL-2.0-only",
   "GPL-3.0-or-later",
   "GPL-3.0-only",
+  // These font terms restrict standalone sales. Keep them behind explicit opt-in.
+  // Arev-Fonts is Blender's name for the Arev glyph terms, which have no SPDX ID.
+  "OFL-1.1",
+  "LicenseRef-Arev-Fonts",
+  "Bitstream-Vera",
 ] as const
 
 export const PERMISSIVE_SPDX_ALLOWLIST: ReadonlySet<string> = new Set(PERMISSIVE_ORDER)

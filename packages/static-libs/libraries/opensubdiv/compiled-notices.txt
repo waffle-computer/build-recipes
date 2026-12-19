@@ -1,4 +1,4 @@
-## opensubdiv / opensubdiv/bfr/faceSurface.cpp and 141 more
+## opensubdiv / opensubdiv/bfr/faceSurface.cpp and 152 more
 
 //
 //   Copyright 2021 Pixar
@@ -16,8 +16,9 @@ Copyright 2013 Pixar
 Copyright 2014 DreamWorks Animation LLC.
 Copyright 2015 DreamWorks Animation LLC.
 Copyright 2015 Pixar
-Copyright 2016-2018 Pixar
 Copyright 2018 Pixar
+Copyright 2013-2018 Pixar
+Copyright 2016-2018 Pixar
 
 ## opensubdiv / opensubdiv/bfr/hash.cpp
 

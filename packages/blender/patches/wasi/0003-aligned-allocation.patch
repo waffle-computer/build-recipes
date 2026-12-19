@@ -1,0 +1,18 @@
+wasi: aligned allocation
+
+wasi-libc has no memalign(). posix_memalign() is there, and other platforms already use it here.
+
+diff --git a/intern/guardedalloc/intern/mallocn.cc b/intern/guardedalloc/intern/mallocn.cc
+index 1de61c9..1ec711d 100644
+--- a/intern/guardedalloc/intern/mallocn.cc
++++ b/intern/guardedalloc/intern/mallocn.cc
+@@ -80,7 +80,8 @@ void *aligned_malloc(size_t size, size_t alignment)
+ 
+ #ifdef _WIN32
+   return _aligned_malloc(size, alignment);
+-#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
++#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || \
++    defined(__OpenBSD__) || defined(__wasi__)
+   void *result;
+ 
+   if (posix_memalign(&result, alignment, size)) {

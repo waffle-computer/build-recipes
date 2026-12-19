@@ -103,6 +103,50 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_webgpu_sdk).toBe(true)
   })
 
+  test("checks Blender in the tools job when it or anything it links changes", () => {
+    const planFor = (path: string) =>
+      planCiMatrix({ ...FULL_OPTIONS, eventName: CI_EVENTS.pullRequest, changedFiles: [path] })
+    const blender = planFor("packages/blender/patches/wasi/0001-platform-configuration.patch")
+    expect(blender.selection_reason).toBe(SELECTION_REASONS.scopedBlender)
+    expect(blender.has_blender).toBe(true)
+    expect(blender.has_tools).toBe(true)
+    expect(blender.has_webgpu_sdk).toBe(false)
+    expect(blender.has_static_libs).toBe(false)
+    expect(blender.families.family).toEqual([])
+
+    const linked = [
+      "packages/static-libs/libraries/onetbb/recipe.ts",
+      "packages/epoxy-wink/sources.lock.json",
+      "packages/python/scripts/libpython.ts",
+      "packages/wink/sources.lock.json",
+    ]
+    for (const path of linked) expect(planFor(path).has_blender).toBe(true)
+    expect(planFor("packages/jq/scripts/build-jq.ts").has_blender).toBe(false)
+  })
+
+  test("skips Blender on unrelated changes even when other jobs run in full", () => {
+    const unrelated = [
+      "packages/python/README.md",
+      "packages/blender/desktop/blender.spec.ts",
+      "tools/family-browser-runner.ts",
+      "packages/wink/tests/wink-unit.test.ts",
+      "packages/static-libs/libraries/zlib/test.ts",
+      "packages/program-support/src/lib.rs",
+      "packages/jq/scripts/build-jq.ts",
+      "Cargo.lock",
+      "scripts/qualify-browser.ts",
+      ".github/workflows/program-release.yml",
+    ]
+    for (const eventName of [CI_EVENTS.push, CI_EVENTS.pullRequest]) {
+      for (const path of unrelated) {
+        expect(planCiMatrix({ eventName, changedFiles: [path] }).has_blender).toBe(false)
+      }
+      const changedFiles = unrelated.concat("packages/python/scripts/libpython.ts")
+      expect(planCiMatrix({ eventName, changedFiles }).has_blender).toBe(true)
+      expect(planCiMatrix({ eventName, changedFiles: null }).has_blender).toBe(true)
+    }
+  })
+
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
@@ -451,6 +495,10 @@ describe("ci-plan matrix selection", () => {
       "build-family": [["plan"], budget.ciFamilyMaxParallel],
       "webgpu-sdk": [["plan", "tools"], budget.ciWebGpuSdkJobs],
       "static-libs": [["plan", "tools"], budget.ciStaticLibsMaxParallel],
+      blender: [
+        ["build-family", "plan", "static-libs", "tools", "webgpu-sdk"],
+        budget.ciBlenderJobs,
+      ],
       browser: [["build-family", "plan"], budget.ciBrowserJobs],
       "pair-qualify": [["build-family", "plan"], budget.ciPairJobs],
       gate: [
@@ -473,7 +521,11 @@ describe("ci-plan matrix selection", () => {
       budget.ciToolsJobs,
       budget.ciWebGpuSdkJobs + budget.ciStaticLibsMaxParallel,
     )
-    expect(familyPeak + toolsPeak + budget.ciGuestMaxParallel).toBe(budget.ciPeakSlots)
+    // Blender starts after both build branches and can overlap the browser, pair and guest jobs.
+    const afterBuilds = budget.ciBrowserJobs + budget.ciPairJobs + budget.ciBlenderJobs
+    expect(Math.max(familyPeak + toolsPeak, afterBuilds) + budget.ciGuestMaxParallel).toBe(
+      budget.ciPeakSlots,
+    )
     expect(budget.ciPeakSlots + budget.releasePeakSlots).toBeLessThanOrEqual(
       budget.accountHostedSlotLimit,
     )
@@ -483,6 +535,7 @@ describe("ci-plan matrix selection", () => {
         GUEST_CRATES.length +
         budget.ciToolsJobs +
         budget.ciWebGpuSdkJobs +
+        budget.ciBlenderJobs +
         Object.keys(STATIC_LIBRARY_GROUPS).length +
         BROWSER_ENGINES.length +
         budget.ciPairJobs +

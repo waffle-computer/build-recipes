@@ -115,6 +115,7 @@ export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   "tools/notices/ninja-sources.ts",
   "tools/notices/printed-notices.ts",
   "tools/notices/source-notices.ts",
+  "tools/offline/archive-download.ts",
   "tools/pinned-source.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
@@ -132,6 +133,26 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
+
+/** Static libraries Blender and its embedded interpreter link; each brings its own dependencies. */
+const BLENDER_DIRECT_LIBRARIES: readonly StaticLibrary[] = [
+  STATIC_LIBRARY.LIBJPEG_TURBO,
+  STATIC_LIBRARY.LIBPNG,
+  STATIC_LIBRARY.ZSTD,
+  STATIC_LIBRARY.FMT,
+  STATIC_LIBRARY.FREETYPE,
+  STATIC_LIBRARY.OPENEXR,
+  STATIC_LIBRARY.PUGIXML,
+  STATIC_LIBRARY.ONETBB,
+  STATIC_LIBRARY.MANIFOLD,
+  STATIC_LIBRARY.EIGEN,
+  STATIC_LIBRARY.OPENSUBDIV,
+  STATIC_LIBRARY.OPENCOLORIO,
+  STATIC_LIBRARY.OPENIMAGEIO,
+]
+export const BLENDER_STATIC_LIBRARIES = BLENDER_DIRECT_LIBRARIES.concat(
+  FAMILY_STATIC_LIBRARIES[FAMILY.PYTHON] ?? [],
+)
 
 /**
  * Libraries whose license is copyleft (Eigen is MPL-2.0). Only copyleft opt-in families
@@ -393,7 +414,13 @@ function verifiedLicenseText(repoRoot: string, library: StaticLibrary, license: 
 
 /** Third-party notice blocks for a family's static libraries, from the verified license copies. */
 export function staticLibraryNotices(repoRoot: string, family: CanonicalFamily): readonly string[] {
-  const libraries = FAMILY_STATIC_LIBRARIES[family] ?? []
+  return noticesForLibraries(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? [])
+}
+
+export function noticesForLibraries(
+  repoRoot: string,
+  libraries: readonly StaticLibrary[],
+): readonly string[] {
   if (libraries.length === 0) return []
   const lock = readStaticLibraryLock(repoRoot)
   return libraries.map((library) => {

@@ -1,0 +1,79 @@
+wasi: platform configuration
+
+CMake does not set UNIX for WASI. The compiler driver links libc and libm, there is no libutil,
+code is not position independent, and wasm-ld has no version scripts.
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 141fdaf..194d01c 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -82,6 +82,12 @@ project(Blender)
+ 
+ blender_project_hack_post()
+ 
++# WASI with wasi-libc has the POSIX interfaces Blender's Unix paths use, but CMake
++# doesn't count it as Unix.
++if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  set(UNIX TRUE)
++endif()
++
+ enable_testing()
+ 
+ # There are some circumstances where the git checkout doesn't grab
+diff --git a/build_files/cmake/platform/platform_unix.cmake b/build_files/cmake/platform/platform_unix.cmake
+index 4719eb4..43dada2 100644
+--- a/build_files/cmake/platform/platform_unix.cmake
++++ b/build_files/cmake/platform/platform_unix.cmake
+@@ -198,7 +198,8 @@ if(NOT WITH_SYSTEM_FREETYPE)
+     mark_as_advanced(freetype_DIR)
+   endif()
+ 
+-  if(DEFINED LIBDIR)
++  # WASI programs link a static FreeType, which does not bring its own libraries.
++  if(DEFINED LIBDIR OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
+     find_package_wrapper(Brotli REQUIRED)
+ 
+     # NOTE: This is done on WIN32 & APPLE but fails on some Linux systems.
+@@ -600,6 +601,8 @@ add_bundled_libraries(hiprt/lib)
+ # OpenSuse needs lutil, ArchLinux not, for now keep, can avoid by using --as-needed
+ if(HAIKU)
+   list(APPEND PLATFORM_LINKLIBS -lnetwork)
++elseif(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  # The compiler driver links libc, which contains the math library. There is no libutil.
+ else()
+   list(APPEND PLATFORM_LINKLIBS -lutil -lc -lm)
+ endif()
+@@ -968,6 +971,11 @@ if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+   # CLang is the same as GCC for now.
+ elseif(CMAKE_C_COMPILER_ID MATCHES "Clang")
+   set(PLATFORM_CFLAGS "-pipe -fPIC -funsigned-char -fno-strict-aliasing -ffp-contract=off")
++  if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++    # A WebAssembly module has no load address: position independent code would only
++    # add an indirection to every global.
++    string(REPLACE "-fPIC " "" PLATFORM_CFLAGS "${PLATFORM_CFLAGS}")
++  endif()
+ 
+   if(WITH_LINKER_MOLD AND _IS_LINKER_DEFAULT)
+     find_program(MOLD_BIN "mold")
+@@ -1038,13 +1046,18 @@ unset(_IS_LINKER_DEFAULT)
+ 
+ # Avoid conflicts with Mesa llvmpipe, Luxrender, and other plug-ins that may
+ # use the same libraries as Blender with a different version or build options.
+-set(PLATFORM_SYMBOLS_MAP ${CMAKE_SOURCE_DIR}/source/creator/symbols_unix.map)
+-set(PLATFORM_LINKFLAGS_SYMBOL_HIDING "-Wl,--version-script='${PLATFORM_SYMBOLS_MAP}'")
++#
++# A WebAssembly module loads no plug-ins and exports nothing by default,
++# and its linker has no version scripts.
++if(NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  set(PLATFORM_SYMBOLS_MAP ${CMAKE_SOURCE_DIR}/source/creator/symbols_unix.map)
++  set(PLATFORM_LINKFLAGS_SYMBOL_HIDING "-Wl,--version-script='${PLATFORM_SYMBOLS_MAP}'")
++endif()
+ 
+ # Don't use position independent executable for portable install since file
+ # browsers can't properly detect blender as an executable then. Still enabled
+ # for non-portable installs as typically used by Linux distributions.
+-if(WITH_INSTALL_PORTABLE)
++if(WITH_INSTALL_PORTABLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "WASI")
+   string(APPEND CMAKE_EXE_LINKER_FLAGS " -no-pie")
+ endif()
+ 
