@@ -69,6 +69,15 @@ test("every archive-backed family pins exact byte lengths and sha256 digests", (
   assert.equal(pyArchive.bytes, 27_960_396)
 })
 
+test("btop bundles its unmodified pinned source archive without a separate dependency download", () => {
+  const lock = JSON.parse(readFileSync(join(REPO_ROOT, "packages/btop/sources.lock.json"), "utf8"))
+  const { archive, commit, patches } = lock.upstream
+  assert.deepEqual(patches, [])
+  assert.equal(archive.url, `https://codeload.github.com/aristocratos/btop/tar.gz/${commit}`)
+  assert.deepEqual(pinnedUpstreamArchivesForSource(FAMILY.BTOP), [archive])
+  assert.deepEqual(pinnedUpstreamArchivesForFamily(FAMILY.BTOP), [archive])
+})
+
 test("coreutils fetches its GNU test oracle but keeps it out of the source bundle", () => {
   const labels = (archives: readonly { readonly label: string }[]) => archives.map((a) => a.label)
   assert.deepEqual(labels(pinnedUpstreamArchivesForFamily(FAMILY.COREUTILS)), ["coreutils/ncurses"])

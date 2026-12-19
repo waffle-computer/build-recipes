@@ -439,7 +439,7 @@ describe("family SPDX license closure", () => {
     }
   })
 
-  test("derives valid upstream license declarations and existing license files for all 15 onboarded families", () => {
+  test("derives valid upstream license declarations and existing license files for all onboarded families", () => {
     const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
       assertFamilyLicenseMetadataValid(repoRoot, family)

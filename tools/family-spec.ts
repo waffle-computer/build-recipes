@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import {
@@ -18,6 +19,7 @@ import {
 export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
@@ -158,6 +160,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
+  [FAMILY.BTOP]: BTOP_LICENSE_METADATA,
   coreutils: {
     declaredSpdx: "MIT AND X11-distribute-modifications-variant",
     packageLicenseFiles: [
@@ -313,6 +316,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
 export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
   bash: ["bash:prepare", "bash:native", "bash:build", "bash:notices"],
+  [FAMILY.BTOP]: ["btop:prepare", "btop:build", "btop:notices"],
   coreutils: [
     "coreutils:native-checksum-oracle",
     "coreutils:build:clear",
@@ -352,6 +356,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "awk:typecheck",
   ],
   bash: ["bash:test:source", "bash:typecheck", "bash:test:wasi"],
+  [FAMILY.BTOP]: ["btop:test:source", "btop:test:wasi", "btop:typecheck"],
   coreutils: [
     "coreutils:test:build-routes",
     "coreutils:test:native",
@@ -419,6 +424,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:staged-cache:restore", "awk:notices"],
   bash: ["bash:staged-cache:restore", "bash:prepare", "bash:notices"],
+  [FAMILY.BTOP]: ["btop:staged-cache:restore", "btop:prepare", "btop:notices"],
   coreutils: [
     "coreutils:staged-cache:restore",
     "coreutils:native-checksum-oracle",
@@ -441,6 +447,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["dist/awk.sizes.json"],
   bash: ["dist/bash.sizes.json", "dist/bash.source.json"],
+  [FAMILY.BTOP]: ["dist/btop.sizes.json"],
   coreutils: [],
   dash: ["dist/dash.sizes.json", "dist/dash.source.json"],
   diffutils: ["dist/diffutils.sizes.json"],
@@ -717,6 +724,7 @@ function familyOwnUpstreams(
     return deriveRustRecipeUpstreams(repoRoot, family)
   }
   const raw = readPackageJsonFile(repoRoot, family, "sources.lock.json")
+  if (family === FAMILY.BTOP) return btopUpstreams(raw)
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock
     const rune = lock.upstream.bundled?.["plan9port-rune"]
