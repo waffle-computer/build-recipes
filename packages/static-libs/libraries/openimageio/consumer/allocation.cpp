@@ -147,7 +147,10 @@ void check_failed_row(ustring file, Checks& checks) {
                   "both failed tiles stay in the shared cache");
 
     ImageBuf image(file.string(), 0, 0, cache);
-    checks.expect(!image.read(0, 0, false, TypeDesc::UINT8), "cache-backed ImageBuf read fails");
+    // read() can succeed without fetching pixels on a cache-backed ImageBuf.
+    Pixel pixel{};
+    checks.expect(!image.get_pixels(ROI(0, 1, 0, 1), TypeDesc::FLOAT, pixel.data()),
+                  "ImageBuf fails to fetch a pixel from the cached failed tile");
     checks.expect(image.geterror().find(file.string()) != std::string::npos,
                   "ImageBuf forwards the cached error");
 }
@@ -166,10 +169,17 @@ void check_failed_mip(ustring file, Checks& checks) {
     cache->attribute("autotile", 64);
     cache->attribute("automip", 1);
     Pixel pixel{};
+    // The first row of source tiles is complete. The next one is truncated.
+    checks.expect(read_pixel(*cache, file, 0, pixel), "cache the complete source row");
+    long long before = 0;
+    checks.expect(cache->getattribute("stat:cache_memory_used", TypeInt64, &before) && before > 0,
+                  "complete source row holds pixels");
     const bool ok = cache->get_pixels(file, 0, 1, 0, 1, 0, 1, 0, 1, TypeDesc::FLOAT, pixel.data());
     checks.expect(!ok, "failed source tile stops mip generation");
     checks.expect(tile_errors(cache->geterror()) == 2, "one source error and one mip error");
-    check_no_pixels(*cache, "failed mip", checks);
+    long long after = 0;
+    checks.expect(cache->getattribute("stat:cache_memory_used", TypeInt64, &after) && after == before,
+                  "only the complete source row retains pixels after mip generation fails");
 }
 
 void check_failed_texels(ustring file, Checks& checks) {
