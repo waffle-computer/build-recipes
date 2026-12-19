@@ -590,6 +590,13 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
     threaded.stdout.includes("WINK_MAIN_AFTER_SIBLING_EXIT_OK r=0 g=0 b=240"),
     "Missing WINK_MAIN_AFTER_SIBLING_EXIT_OK",
   )
+  assert.match(
+    threaded.stdout,
+    ADAPTER_MODE === WEBGPU_ADAPTER_MODE.HARDWARE
+      ? /WINK_PENDING_WRITE_OK held=2/
+      : /WINK_PENDING_WRITE_(OK held=2|SKIPPED)/,
+  )
+  assert.match(threaded.stdout, /WINK_THREADED_MAP_MODEL_OK|WINK_PENDING_WRITE_SKIPPED/)
   const okMatch = threaded.stdout.match(
     /WINK_THREADED_OK webgpu_errors=0 device_lost=0 peak_pages=(\d+)/,
   )
