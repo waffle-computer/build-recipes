@@ -2,6 +2,7 @@ import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { createPythonPayload } from "../packages/python/src/python-payload.ts"
 import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
 import { acceptanceCasesForFamilies, type FamilyAcceptanceSession } from "./family-acceptance.ts"
+import { errorText } from "./browser/error-text.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import {
   executeBrowserQualificationManifest,
@@ -253,7 +254,7 @@ async function main(): Promise<void> {
     disposed = false
     document.body.textContent = JSON.stringify({
       ok: false,
-      error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+      error: errorText(error),
     })
   } finally {
     document.body.dataset.disposed = String(disposed)
