@@ -2,7 +2,7 @@ import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { createPythonPayload } from "../packages/python/src/python-payload.ts"
 import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
 import { acceptanceCasesForFamilies, type FamilyAcceptanceSession } from "./family-acceptance.ts"
-import { errorText } from "./error-text.ts"
+import { errorText } from "./browser/error-text.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import {
   executeBrowserQualificationManifest,
