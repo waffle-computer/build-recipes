@@ -11,6 +11,9 @@ bun scripts/cli.ts test-data        # fetch upstream's test files (about 800 MB)
 bun scripts/cli.ts install          # build, then install to .build/install
 ```
 
+Run `test-data` before `install`. After configuration, the installer checks that CMake registered all
+607 background tests before it starts compiling Blender.
+
 A clean build compiles about 7,000 files. Set `BLENDER_CCACHE` to a `ccache` program and `CCACHE_DIR`
 to a directory to keep the objects between builds.
 

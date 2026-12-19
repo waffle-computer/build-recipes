@@ -3,6 +3,7 @@ import { availableParallelism } from "node:os"
 import { runTool } from "../../static-libs/scripts/cmake-toolchain.ts"
 import { configureBlender, type ConfiguredBlender } from "./configure.ts"
 import { installBlender } from "./install.ts"
+import { registeredTests } from "./registered-tests.ts"
 import { prepareBlenderSource } from "./source.ts"
 import { linkTestData } from "./test-data.ts"
 
@@ -35,8 +36,10 @@ async function main(argv: readonly string[]): Promise<void> {
   if (command === COMMAND.TEST_DATA) return linkTestData(await prepareBlenderSource())
   const configured = await configureBlender()
   if (command === COMMAND.CONFIGURE) return
+  if (command === COMMAND.BUILD) return build(configured, targets)
+  const tests = registeredTests(configured.dirs.build, configured.host.tools.cmake)
   build(configured, targets)
-  if (command === COMMAND.INSTALL) await installBlender(configured)
+  await installBlender(configured, tests)
 }
 
 await main(process.argv.slice(2))

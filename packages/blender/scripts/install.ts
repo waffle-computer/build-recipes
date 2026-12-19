@@ -21,7 +21,7 @@ import { blenderLibraryNotices, wheelNotices } from "./licenses.ts"
 import { trackedLicensePath } from "./source.ts"
 import { readBlenderLock, repoRoot, workRoot } from "./lock.ts"
 import { BLENDER_INSTALL_PREFIX, BLENDER_PROGRAM } from "./options.ts"
-import { registeredTests } from "./registered-tests.ts"
+import type { RegisteredTest } from "./registered-tests.ts"
 
 /** Versioned as upstream names it: the release series, without the patch level. */
 const BLENDER_RESOURCES = `share/blender/${readBlenderLock().version.split(".").slice(0, 2).join(".")}`
@@ -99,6 +99,7 @@ export async function writeNotices(stage: string, prefixes: readonly string[]): 
 /** Install the built program with its data, prepare it for the runtime, and list its tests. */
 export async function installBlender(
   { dirs, host, env: buildEnv, noticePrefixes }: ConfiguredBlender,
+  tests: readonly RegisteredTest[],
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const stage = mkdtempSync(resolve(workRoot, ".install-"))
@@ -118,7 +119,6 @@ export async function installBlender(
       join(stage, BLENDER_INSTALL.receipt),
       JSON.stringify(prepared.operation.receipt, null, 2),
     )
-    const tests = registeredTests(dirs.build)
     writeFileSync(join(stage, BLENDER_INSTALL.tests), JSON.stringify(tests, null, 2))
     rmSync(BLENDER_INSTALL.root, { recursive: true, force: true })
     renameSync(stage, BLENDER_INSTALL.root)

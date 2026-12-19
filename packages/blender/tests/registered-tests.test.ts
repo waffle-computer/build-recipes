@@ -1,28 +1,55 @@
 import assert from "node:assert/strict"
 import { describe, test } from "bun:test"
-import { parseRegisteredTests } from "../scripts/registered-tests.ts"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { readCTestCommands, registeredTests } from "../scripts/registered-tests.ts"
 import { parseLfsPointer } from "../scripts/test-data.ts"
 
 const OBJECT = "ab".repeat(32)
 
+function readFixture(cmake: string, read: typeof registeredTests = readCTestCommands) {
+  const build = mkdtempSync(join(tmpdir(), "blender-registration-"))
+  try {
+    mkdirSync(join(build, "python"))
+    writeFileSync(join(build, "CTestTestfile.cmake"), 'subdirs("python")')
+    writeFileSync(join(build, "python/CTestTestfile.cmake"), cmake)
+    return read(build, "cmake")
+  } finally {
+    rmSync(build, { recursive: true, force: true })
+  }
+}
+
 describe("CTest registrations", () => {
-  test("reads each test's name and Blender arguments", () => {
-    const cmake = [
-      "# CMake generated Testfile",
-      'add_test([=[geo_node_a/b]=] "/usr/bin/blender" "--python-expr" "a=\\"x\\";b=\'y\'" "/d/f.blend")',
-      'set_tests_properties([=[geo_node_a/b]=] PROPERTIES  ENVIRONMENT "A=1")',
-      'subdirs("python")',
-    ].join("\n")
-    assert.deepEqual(parseRegisteredTests(cmake), [
-      { name: "geo_node_a/b", args: ["--python-expr", "a=\"x\";b='y'", "/d/f.blend"] },
-    ])
+  test("keeps the same guest arguments from CMake 3.31 and 4.5", () => {
+    const cases = [
+      String.raw`add_test([=[geo_node_a/b]=] "/usr/bin/blender" "--background" "--python-expr" "a=\"x\";b='y'" "/d/f.blend")`,
+      `add_test("geo_node_a/b" "/usr/bin/blender" "--background" "--python-expr" [[a="x";b='y']] "/d/f.blend")`,
+    ]
+    for (const command of cases) {
+      const cmake = command + '\nset_tests_properties("geo_node_a/b" PROPERTIES ENVIRONMENT "A=1")'
+      assert.deepEqual(readFixture(cmake), [
+        {
+          name: "geo_node_a/b",
+          args: ["--background", "--python-expr", `a="x";b='y'`, "/d/f.blend"],
+        },
+      ])
+    }
   })
 
   test("rejects a test that starts another program", () => {
     assert.throws(
-      () => parseRegisteredTests('add_test([=[a]=] "/usr/bin/python3" "b.py")'),
+      () => readFixture('add_test([=[a]=] "/usr/bin/python3" "b.py")'),
       /another program/,
     )
+  })
+
+  test("rejects empty, partial and duplicate registrations before install", () => {
+    const one = 'add_test("a" "/usr/bin/blender" "--background")\n'
+    for (const contents of ["", one]) {
+      assert.throws(() => readFixture(contents, registeredTests), /Expected 607 Blender tests/)
+    }
+    assert.throws(() => readFixture(one.repeat(607), registeredTests), /Duplicate CTest name/)
   })
 })
 

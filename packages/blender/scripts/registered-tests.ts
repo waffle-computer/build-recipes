@@ -1,13 +1,14 @@
 import assert from "node:assert/strict"
-import { readdirSync, readFileSync } from "node:fs"
-import { basename, join } from "node:path"
+import { execFileSync } from "node:child_process"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { BLENDER_PROGRAM } from "./options.ts"
 
-const CTEST_FILE = "CTestTestfile.cmake"
-/** CMake writes one `add_test([=[name]=] "command" "argument"...)` per line. */
-const ADD_TEST = /^add_test\(\[=\[(.+?)\]=\] (.*)\)$/gm
-const QUOTED_ARGUMENT = /"((?:[^"\\]|\\.)*)"/g
-const ESCAPED_CHARACTER = /\\(.)/g
+const TRACE_SCRIPT = join(import.meta.dirname, "registered-tests.cmake")
+const ADD_TEST = "add_test"
+/** Blender 5.2.6 with the pinned tests/files tree and this recipe's features, before filtering. */
+const REGISTERED_TEST_COUNT = 607
 
 /** One test of Blender's own CTest list: the arguments it starts Blender with. */
 export interface RegisteredTest {
@@ -15,21 +16,42 @@ export interface RegisteredTest {
   readonly args: readonly string[]
 }
 
-export function parseRegisteredTests(cmake: string): readonly RegisteredTest[] {
-  return Array.from(cmake.matchAll(ADD_TEST), ([, name, command]) => {
-    const words = Array.from(command!.matchAll(QUOTED_ARGUMENT), ([, word]) =>
-      word!.replace(ESCAPED_CHARACTER, "$1"),
-    )
-    assert.equal(words[0], BLENDER_PROGRAM, `${name} starts another program`)
-    return { name: name!, args: words.slice(1) }
-  })
+function registrations(trace: string): RegisteredTest[] {
+  const tests: RegisteredTest[] = []
+  for (const line of trace.trimEnd().split("\n")) {
+    const entry = JSON.parse(line) as { cmd?: string; args?: string[] }
+    if (entry.cmd !== ADD_TEST) continue
+    const [name, executable, ...args] = entry.args ?? []
+    assert.ok(name, "Missing CTest name")
+    assert.equal(executable, BLENDER_PROGRAM, `${name} starts another program`)
+    tests.push({ name, args })
+  }
+  return tests
 }
 
-/** Every test the configured build tree registers. CTest itself hides commands it cannot find. */
-export function registeredTests(build: string): readonly RegisteredTest[] {
-  const files = readdirSync(build, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && basename(entry.name) === CTEST_FILE)
-    .map((entry) => join(entry.parentPath, entry.name))
-    .toSorted()
-  return files.flatMap((file) => parseRegisteredTests(readFileSync(file, "utf8")))
+export function readCTestCommands(build: string, cmake: string): readonly RegisteredTest[] {
+  const scratch = mkdtempSync(join(tmpdir(), "blender-ctest-"))
+  try {
+    const trace = join(scratch, "commands.jsonl")
+    execFileSync(
+      cmake,
+      ["--trace-expand", "--trace-format=json-v1", `--trace-redirect=${trace}`, "-P", TRACE_SCRIPT],
+      { cwd: build },
+    )
+    return registrations(readFileSync(trace, "utf8"))
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+export function registeredTests(build: string, cmake: string): readonly RegisteredTest[] {
+  const tests = readCTestCommands(build, cmake)
+  assert.equal(
+    tests.length,
+    REGISTERED_TEST_COUNT,
+    `Expected ${REGISTERED_TEST_COUNT} Blender tests, found ${tests.length}. Run bun packages/blender/scripts/cli.ts test-data before install.`,
+  )
+  assert.equal(new Set(tests.map(({ name }) => name)).size, tests.length, "Duplicate CTest name")
+  console.log(`Registered ${tests.length} Blender background tests`)
+  return tests
 }
