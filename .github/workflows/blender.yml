@@ -153,6 +153,9 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
         run: ccache --show-stats
 
+      - name: Check thread and image limits
+        run: bun run --cwd packages/blender test:limits
+
       - name: Exchange files with the desktop build
         run: bun run --cwd packages/blender test:corpus
 

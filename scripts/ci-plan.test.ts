@@ -122,6 +122,29 @@ describe("ci-plan matrix selection", () => {
     expect(planFor("packages/jq/scripts/build-jq.ts").has_blender).toBe(false)
   })
 
+  test("skips Blender on unrelated changes even when other jobs run in full", () => {
+    const unrelated = [
+      "packages/python/README.md",
+      "packages/blender/desktop/blender.spec.ts",
+      "tools/family-browser-runner.ts",
+      "packages/wink/tests/wink-unit.test.ts",
+      "packages/static-libs/libraries/zlib/test.ts",
+      "packages/program-support/src/lib.rs",
+      "packages/jq/scripts/build-jq.ts",
+      "Cargo.lock",
+      "scripts/qualify-browser.ts",
+      ".github/workflows/program-release.yml",
+    ]
+    for (const eventName of [CI_EVENTS.push, CI_EVENTS.pullRequest]) {
+      for (const path of unrelated) {
+        expect(planCiMatrix({ eventName, changedFiles: [path] }).has_blender).toBe(false)
+      }
+      const changedFiles = unrelated.concat("packages/python/scripts/libpython.ts")
+      expect(planCiMatrix({ eventName, changedFiles }).has_blender).toBe(true)
+      expect(planCiMatrix({ eventName, changedFiles: null }).has_blender).toBe(true)
+    }
+  })
+
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
