@@ -1,11 +1,15 @@
+#define _GNU_SOURCE 1
 #include <errno.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <wayland-client.h>
 #include "waffle-webgpu-v1-client-protocol.h"
 #include "waffle_webgpu_wayland.h"
+#include "waffle_wgpu_internal.h"
 
 /* Per-bridge mutex: zero atomic instructions emitted on wasm32-wasip1. */
 #if defined(__wasm_atomics__) || defined(_REENTRANT)
@@ -25,7 +29,9 @@ static inline void waffle_wl_mutex_unlock(waffle_wl_mutex_t *m) { (void)m; }
 
 enum {
     WAFFLE_WL_MIN_DAMAGE_BUFFER_VERSION = 4u,
-    WAFFLE_WL_INIT_LIVE_BUFFERS = 8u
+    WAFFLE_WL_INIT_LIVE_BUFFERS = 8u,
+    WAFFLE_WL_NS_PER_SECOND = 1000000000u,
+    WAFFLE_WL_WRITER_BACKOFF_NS = 1000000u
 };
 
 struct WaffleWgpuWaylandSurface {
@@ -342,6 +348,40 @@ static int wayland_bridge_redeem_and_commit(
     return WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT;
 }
 
+static WaffleWgpuWaylandCommitResult wayland_bridge_flush_commit(
+    WaffleWgpuWaylandSurface *ws,
+    uint64_t timeout_ns
+) {
+    struct pollfd fd = { .fd = wl_display_get_fd(ws->display), .events = POLLOUT };
+    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + timeout_ns;
+    for (;;) {
+        uint64_t now = waffle_wgpu_monotonic_now_ns();
+        if (now >= deadline) return WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING;
+        struct timespec left = {
+            .tv_sec = (time_t)((deadline - now) / WAFFLE_WL_NS_PER_SECOND),
+            .tv_nsec = (long)((deadline - now) % WAFFLE_WL_NS_PER_SECOND),
+        };
+        int ready = ppoll(&fd, 1, &left, NULL);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready == 0) return WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING;
+        if (ready < 0 || (fd.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+        int flushed = try_flush_nonblocking(ws);
+        if (flushed == 0) return WAFFLE_WGPU_WAYLAND_COMMIT_OK;
+        if (flushed < 0) return WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT;
+        /* Another writer can take the space before flush. Don't spin on stale readiness. */
+        now = waffle_wgpu_monotonic_now_ns();
+        if (now >= deadline) return WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING;
+        uint64_t delay = deadline - now;
+        if (delay > WAFFLE_WL_WRITER_BACKOFF_NS) delay = WAFFLE_WL_WRITER_BACKOFF_NS;
+        struct timespec pause = { .tv_nsec = (long)delay };
+        (void)nanosleep(&pause, NULL);
+    }
+    waffle_wl_mutex_lock(&ws->mu);
+    ws->fatal_error = 1u;
+    waffle_wl_mutex_unlock(&ws->mu);
+    return WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT;
+}
+
 static int wayland_bridge_abandon_ticket(WaffleWgpuWaylandSurface *ws, uint32_t ticket) {
     if (ws == NULL || ws->surface_proxy == NULL) return -1;
     waffle_wl_mutex_lock(&ws->mu);
@@ -363,6 +403,31 @@ static void wayland_bridge_poll_private_queue(WaffleWgpuWaylandSurface *ws) {
     (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
 }
 
+static void wayland_bridge_dispatch_private_queue(
+    WaffleWgpuWaylandSurface *ws,
+    uint64_t timeout_ns
+) {
+    if (ws == NULL || ws->display == NULL || ws->queue == NULL) return;
+    struct timespec timeout = {
+        .tv_sec = (time_t)(timeout_ns / WAFFLE_WL_NS_PER_SECOND),
+        .tv_nsec = (long)(timeout_ns % WAFFLE_WL_NS_PER_SECOND),
+    };
+    /* Flushes first. An interrupted or timed out wait leaves the display usable. */
+    if (wl_display_dispatch_queue_timeout(ws->display, ws->queue, &timeout) >= 0) return;
+    if (wl_display_get_error(ws->display) == 0) return;
+    waffle_wl_mutex_lock(&ws->mu);
+    ws->fatal_error = 1u;
+    waffle_wl_mutex_unlock(&ws->mu);
+}
+
+static size_t wayland_bridge_held_buffers(WaffleWgpuWaylandSurface *ws) {
+    if (ws == NULL) return 0u;
+    waffle_wl_mutex_lock(&ws->mu);
+    size_t held = ws->live_count;
+    waffle_wl_mutex_unlock(&ws->mu);
+    return held;
+}
+
 static WaffleWgpuWaylandRevokeReason wayland_bridge_revoke_reason(WaffleWgpuWaylandSurface *ws) {
     if (ws == NULL) return WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
     waffle_wl_mutex_lock(&ws->mu);
@@ -376,8 +441,11 @@ static WaffleWgpuWaylandRevokeReason wayland_bridge_revoke_reason(WaffleWgpuWayl
 static const WaffleWgpuWaylandBridge k_wayland_bridge = {
     .bind = wayland_bridge_bind,
     .redeem_and_commit = wayland_bridge_redeem_and_commit,
+    .flush_commit = wayland_bridge_flush_commit,
     .abandon_ticket = wayland_bridge_abandon_ticket,
     .poll_private_queue = wayland_bridge_poll_private_queue,
+    .dispatch_private_queue = wayland_bridge_dispatch_private_queue,
+    .held_buffers = wayland_bridge_held_buffers,
     .revoke_reason = wayland_bridge_revoke_reason,
     .destroy = wayland_bridge_destroy,
 };

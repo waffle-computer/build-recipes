@@ -22,6 +22,7 @@ import type {
   WgslCacheRunOutput,
   WinkE2eOutput,
 } from "./browser-e2e-page.ts"
+import type { LastFrameOutput, LastFrameOutputs } from "./last-frame-page.ts"
 import {
   assertBlenderCaps,
   parseBlenderCapsReceipt,
@@ -155,6 +156,10 @@ beforeAll(async () => {
     ],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
+    [
+      "/wasm/wink-last-frame-test.wasm",
+      { body: Bun.file(demos.lastFrameTestWasm), type: "application/wasm" },
+    ],
     [
       "/wasm/wink-threaded-test.wasm",
       { body: Bun.file(demos.threadedTest.preparedWasmPath), type: "application/wasm" },
@@ -628,6 +633,38 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
   )
 }
 
+const SWAP_OK = "ok"
+const SWAP_SURFACE_LOST = "no canvas, or it already has another context"
+/** As many as a window system usually lends out for one window. */
+const MAX_WINDOW_BUFFERS = 4
+const LAST_FRAME_COLOUR = "blue"
+const EVERY_FRAME_COLOUR = ["red", LAST_FRAME_COLOUR]
+
+function assertLastFrameReturned(name: string, output: LastFrameOutput, status: string): void {
+  const log = `${name}:\nstdout: ${output.stdout}\nstderr: ${output.stderr}`
+  assert.equal(output.exitCode, 0, log)
+  assert.ok(output.stdout.includes(`LAST_SWAP_RETURNED ${status}\n`), log)
+  assert.ok(output.stdout.includes("LAST_FRAME_CLOSED "), log)
+  assert.ok(
+    output.peakBuffers <= MAX_WINDOW_BUFFERS,
+    `${name}: the window held ${output.peakBuffers} buffers at once`,
+  )
+}
+
+/** A swap that says it worked has to reach the window, or make way for a newer frame. */
+function assertLastFramesPassed(lastFrame: LastFrameOutputs): void {
+  const { lostInWait, closedInWait, ...shown } = lastFrame
+  for (const [name, output] of Object.entries(shown)) {
+    assertLastFrameReturned(name, output, SWAP_OK)
+    assert.match(output.stdout, /webgpu_errors=0\n/, name)
+    assert.equal(output.shown.at(-1), LAST_FRAME_COLOUR, `${name} has to end on its last frame`)
+  }
+  assert.deepEqual(lastFrame.interval1.shown, EVERY_FRAME_COLOUR, "interval 1 shows every frame")
+
+  assertLastFrameReturned("closedInWait", closedInWait, SWAP_OK)
+  assertLastFrameReturned("lostInWait", lostInWait, SWAP_SURFACE_LOST)
+}
+
 async function runSingleChromiumPass(run: number): Promise<void> {
   const browser = await openWebGpuChromium(ADAPTER_MODE)
   try {
@@ -683,6 +720,7 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     assertGearsResizeBurstPassed(result.gearsResizeBurst)
     assertScenePassed(result.scene)
     assertThreadedWinkPassed(result.threaded)
+    assertLastFramesPassed(result.lastFrame)
     assert.deepEqual(consoleErrors, [], `Browser console errors: ${consoleErrors.join("; ")}`)
   } finally {
     await browser.close()

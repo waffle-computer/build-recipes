@@ -68,7 +68,8 @@
         "patches/mesa-wink/0017-submit-texture-uploads-first.patch",
         "patches/mesa-wink/0018-submit-idle-batches.patch",
         "patches/mesa-wink/0019-report-gpu-out-of-memory.patch",
-        "patches/mesa-wink/0020-submit-idle-batches-after-a-dispatch.patch"
+        "patches/mesa-wink/0020-submit-idle-batches-after-a-dispatch.patch",
+        "patches/mesa-wink/0021-keep-swapped-frames.patch"
       ]
     },
     "dawn": {
