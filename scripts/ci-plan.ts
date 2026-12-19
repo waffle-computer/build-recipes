@@ -58,16 +58,16 @@ export const SELECTION_REASONS = {
 export type SelectionReason = (typeof SELECTION_REASONS)[keyof typeof SELECTION_REASONS]
 
 export const CI_CONCURRENCY_BUDGET = {
-  accountHostedSlotLimit: 20,
+  accountHostedSlotLimit: 60,
   ciFamilyMaxParallel: 6,
   ciGuestMaxParallel: 2,
   ciToolsJobs: 1,
   ciWebGpuSdkJobs: 1,
-  ciStaticLibsMaxParallel: 1,
+  ciStaticLibsMaxParallel: 3,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
   ciBlenderJobs: 1,
-  ciPeakSlots: 9,
+  ciPeakSlots: 12,
   ciTotalJobsFull: 31,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 22,

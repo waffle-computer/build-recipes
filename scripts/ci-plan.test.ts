@@ -1,4 +1,6 @@
+import { YAML } from "bun"
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
@@ -474,44 +476,73 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain("has_static_libs=true\n")
   })
 
-  test("enforces peak concurrency within the 20-slot GitHub hosted account limit", () => {
-    const ciWave1Peak =
-      CI_CONCURRENCY_BUDGET.ciFamilyMaxParallel +
-      CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
-      CI_CONCURRENCY_BUDGET.ciToolsJobs
-    const ciWave2Peak =
-      CI_CONCURRENCY_BUDGET.ciBrowserJobs +
-      CI_CONCURRENCY_BUDGET.ciPairJobs +
-      CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
-      CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
-      CI_CONCURRENCY_BUDGET.ciStaticLibsMaxParallel +
-      CI_CONCURRENCY_BUDGET.ciToolsJobs
-    // Blender waits for the static library, GPU stack and family jobs and takes one of their slots.
-    const ciWave3Peak =
-      CI_CONCURRENCY_BUDGET.ciBrowserJobs +
-      CI_CONCURRENCY_BUDGET.ciPairJobs +
-      CI_CONCURRENCY_BUDGET.ciGuestMaxParallel +
-      CI_CONCURRENCY_BUDGET.ciBlenderJobs
-    expect(ciWave3Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
-    expect(ciWave1Peak).toBe(CI_CONCURRENCY_BUDGET.ciPeakSlots)
-    expect(ciWave2Peak).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.ciPeakSlots)
-    expect(
-      CI_CONCURRENCY_BUDGET.ciPeakSlots + CI_CONCURRENCY_BUDGET.releasePeakSlots,
-    ).toBeLessThanOrEqual(CI_CONCURRENCY_BUDGET.accountHostedSlotLimit)
+  test("matches the CI job dependencies and parallelism used for the slot budget", () => {
+    interface Job {
+      needs?: string[]
+      strategy?: { "max-parallel"?: number }
+    }
+    const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8")
+    const { jobs } = YAML.parse(workflow) as { jobs: Record<string, Job> }
+    const budget = CI_CONCURRENCY_BUDGET
+    const layout = Object.entries(jobs).map(([name, job]) => [
+      name,
+      [job.needs?.toSorted() ?? [], job.strategy ? job.strategy["max-parallel"] : 1],
+    ])
+    expect(Object.fromEntries(layout)).toEqual({
+      plan: [[], 1],
+      tools: [["plan"], budget.ciToolsJobs],
+      "rust-guests": [["plan"], budget.ciGuestMaxParallel],
+      "build-family": [["plan"], budget.ciFamilyMaxParallel],
+      "webgpu-sdk": [["plan", "tools"], budget.ciWebGpuSdkJobs],
+      "static-libs": [["plan", "tools"], budget.ciStaticLibsMaxParallel],
+      blender: [
+        ["build-family", "plan", "static-libs", "tools", "webgpu-sdk"],
+        budget.ciBlenderJobs,
+      ],
+      browser: [["build-family", "plan"], budget.ciBrowserJobs],
+      "pair-qualify": [["build-family", "plan"], budget.ciPairJobs],
+      gate: [
+        Object.keys(jobs)
+          .filter((job) => job !== "gate")
+          .toSorted(),
+        1,
+      ],
+    })
+  })
+
+  test("keeps full CI and a release within the GitHub Team hosted runner limit", () => {
+    const budget = CI_CONCURRENCY_BUDGET
+    // The family and tools branches advance independently while Rust guests can still run.
+    const familyPeak = Math.max(
+      budget.ciFamilyMaxParallel,
+      budget.ciBrowserJobs + budget.ciPairJobs,
+    )
+    const toolsPeak = Math.max(
+      budget.ciToolsJobs,
+      budget.ciWebGpuSdkJobs + budget.ciStaticLibsMaxParallel,
+    )
+    // Blender starts after both build branches and can overlap the browser, pair and guest jobs.
+    const afterBuilds = budget.ciBrowserJobs + budget.ciPairJobs + budget.ciBlenderJobs
+    expect(Math.max(familyPeak + toolsPeak, afterBuilds) + budget.ciGuestMaxParallel).toBe(
+      budget.ciPeakSlots,
+    )
+    expect(budget.ciPeakSlots + budget.releasePeakSlots).toBeLessThanOrEqual(
+      budget.accountHostedSlotLimit,
+    )
     expect(
       1 +
         CANONICAL_FAMILIES.length +
         GUEST_CRATES.length +
-        1 +
-        CI_CONCURRENCY_BUDGET.ciWebGpuSdkJobs +
-        CI_CONCURRENCY_BUDGET.ciBlenderJobs +
+        budget.ciToolsJobs +
+        budget.ciWebGpuSdkJobs +
+        budget.ciBlenderJobs +
         Object.keys(STATIC_LIBRARY_GROUPS).length +
         BROWSER_ENGINES.length +
-        1 +
+        budget.ciPairJobs +
         1,
-    ).toBe(CI_CONCURRENCY_BUDGET.ciTotalJobsFull)
+    ).toBe(budget.ciTotalJobsFull)
     expect(1 + CANONICAL_FAMILIES.length + BROWSER_ENGINES.length + 1 + 1 + 1).toBe(
-      CI_CONCURRENCY_BUDGET.releaseTotalJobsFull,
+      budget.releaseTotalJobsFull,
     )
   })
 })
