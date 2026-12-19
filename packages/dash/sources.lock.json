@@ -16,9 +16,6 @@
     }
   },
   "patches": [],
-  "wasiLibc": {
-    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
-  },
   "spdxClosure": "BSD-3-Clause AND GPL-2.0-or-later AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause",
   "adaptation": "Unmodified dash 0.5.12 compiled against the Waffle wasm32-wasip1 sysroot with waffle-process.o, waffle-continuation-fork.o, and exnref SjLj."
 }

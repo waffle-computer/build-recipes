@@ -22,10 +22,6 @@
     "path": "patches/wasi.patch",
     "sha256": "1b18b6e71f10e44b2af91677e7d6e1bfc9f7950c1fac7976922e83e13ffdc942"
   },
-  "wasiLibc": {
-    "revision": "1b72a152edb329d7b8400d03d5db85ede3dd13ac",
-    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
-  },
   "spdxClosure": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0 AND Zlib AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT",
   "adaptation": "Pinned upstream libarchive 3.8.11 (bsdtar) statically linked with the shared static zlib from packages/static-libs on Waffle's shared patched wasi-libc sysroot with no per-program cwd override. File modes, ownership and the umask come from that shared libc. WASI adaptations implement directory fd duplication via openat(fd, \".\"), surface deferred mode fixup errors honestly, propagate ENOTSUP on unsupported SUID/SGID/file-sticky bits under -p, and reject unsupported ownership, ACL/xattr/fflag/chroot metadata flags, special device/FIFO/socket nodes, and external compression filters explicitly."
 }
