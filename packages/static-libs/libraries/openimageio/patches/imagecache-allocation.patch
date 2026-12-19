@@ -1,11 +1,44 @@
-The same for the tiles of an ImageCache: a size that needs more than 32 bits was
-cut, and one that cannot be allocated ended the program. Both are errors now.
+The same for an ImageCache: the size of a tile, or of a row of tiles, was cut
+when it needs more than 32 bits, and one that cannot be allocated ended the
+program. Both are errors now, and TextureSystem no longer reads the texels of a
+tile that has none.
 
 diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
-index 5f1c9af..0c4e73b 100644
+index 5f1c9af..5810eba 100644
 --- a/src/libtexture/imagecache.cpp
 +++ b/src/libtexture/imagecache.cpp
-@@ -1822,19 +1822,16 @@ ImageCacheTile::ImageCacheTile(const TileID& id, const void* pels,
+@@ -1202,6 +1202,10 @@ ImageCacheFile::read_unmipped(ImageCachePerThreadInfo* thread_info,
+     int nchans = chend - chbegin;
+     ImageSpec lospec(tw, th, nchans, TypeDesc::FLOAT);
+     ImageBuf lores(lospec);
++    if (!lores.localpixels()) {
++        imagecache().error("{}", lores.geterror());
++        return false;
++    }
+ 
+     // Figure out the range of texels we need for this tile
+     x -= dims.x;
+@@ -1312,8 +1316,17 @@ ImageCacheFile::read_untiled(ImageCachePerThreadInfo* thread_info,
+         // buffer to be an even multiple of the tile width, so round up.
+         stride_t scanlinesize = tw * ((dims.width + tw - 1) / tw);
+         scanlinesize *= pixelsize;
+-        std::unique_ptr<char[]> buf(
+-            new char[scanlinesize * th]);  // a whole tile-row size
++        const imagesize_t bufsize = imagesize_t(scanlinesize)
++                                    * th;  // a whole tile-row size
++        std::unique_ptr<char[]> buf;
++        if (bufsize <= std::numeric_limits<size_t>::max())
++            buf.reset(new (std::nothrow) char[size_t(bufsize)]);
++        if (!buf) {
++            imagecache().error(
++                "Unable to allocate {} bytes for a row of tiles of \"{}\"",
++                bufsize, filename());
++            return false;
++        }
+         int yy = y - dims.y;               // counting from top scanline
+         // [y0,y1] is the range of scanlines to read for a tile-row
+         int y0 = yy - (yy % th);
+@@ -1822,19 +1835,16 @@ ImageCacheTile::ImageCacheTile(const TileID& id, const void* pels,
      m_pixelsize   = id.nchannels() * m_channelsize;
      m_tile_width  = dims.tile_width;
      if (copy) {
@@ -34,7 +67,7 @@ index 5f1c9af..0c4e73b 100644
      } else {
          m_nofree      = true;  // Don't free the pointer!
          m_pixels_size = 0;
-@@ -1857,11 +1854,11 @@ ImageCacheTile::~ImageCacheTile()
+@@ -1857,11 +1867,11 @@ ImageCacheTile::~ImageCacheTile()
  
  
  
@@ -48,7 +81,7 @@ index 5f1c9af..0c4e73b 100644
      // N.B. Round up so we can use a SIMD fetch for the last pixel and
      // channel without running off the end.
      s += OIIO_SIMD_MAX_SIZE_BYTES;
-@@ -1870,15 +1867,38 @@ ImageCacheTile::memsize_needed() const
+@@ -1870,15 +1880,38 @@ ImageCacheTile::memsize_needed() const
  
  
  
@@ -90,7 +123,7 @@ index 5f1c9af..0c4e73b 100644
      // Clear the end pad values so there aren't NaNs sucked up by simd loads
      memset(m_pixels.get() + size - OIIO_SIMD_MAX_SIZE_BYTES, 0,
             OIIO_SIMD_MAX_SIZE_BYTES);
-@@ -2844,7 +2864,7 @@ ImageCacheImpl::find_tile_main_cache(const TileID& id, ImageCacheTileRef& tile,
+@@ -2844,7 +2877,7 @@ ImageCacheImpl::find_tile_main_cache(const TileID& id, ImageCacheTileRef& tile,
              tile->use();
              OIIO_DASSERT(id == tile->id());
              OIIO_DASSERT(tile);
@@ -141,3 +174,16 @@ index 7e1337b..5ce93f3 100644
              }
          }
          return find_tile_main_cache(id, tile, thread_info);
+diff --git a/src/libtexture/texturesys.cpp b/src/libtexture/texturesys.cpp
+index 5123aa5..d9a938e 100644
+--- a/src/libtexture/texturesys.cpp
++++ b/src/libtexture/texturesys.cpp
+@@ -1302,7 +1302,7 @@ TextureSystemImpl::get_texels(TextureHandle* texture_handle_,
+                 ok &= find_tile(tileid, thread_info, npixelsread == 0);
+                 TileRef& tile(thread_info->tile);
+                 const char* data;
+-                if (tile
++                if (tile && tile->valid()
+                     && (data = (const char*)tile->data(x, y, z, chbegin))) {
+                     convert_pixel_values(texfile->datatype(subimage), data,
+                                          format, result, actualchannels);

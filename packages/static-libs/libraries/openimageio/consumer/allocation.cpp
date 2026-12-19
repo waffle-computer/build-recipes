@@ -5,6 +5,7 @@
 #include <OpenImageIO/imagebuf.h>
 #include <OpenImageIO/imagebufalgo.h>
 #include <OpenImageIO/imagecache.h>
+#include <OpenImageIO/texture.h>
 
 #include <algorithm>
 #include <array>
@@ -81,6 +82,30 @@ void check_image_cache(const std::string& file, Checks& checks) {
     checks.expect(error.find("allocate") != std::string::npos, "ImageCache error: " + error);
 }
 
+/** The cache makes the smaller level from the file's only one, and needs twice its size for that. */
+void check_generated_level(const std::string& file, Checks& checks) {
+    const std::shared_ptr<ImageCache> cache = ImageCache::create(false);
+    cache->attribute("automip", 1);
+    std::array<float, CHANNELS> pixel{};
+    const bool ok = cache->get_pixels(ustring(file), 0, 1, 0, 1, 0, 1, 0, 1, TypeDesc::FLOAT, pixel.data());
+    checks.expect(!ok, "ImageCache::get_pixels fails for a generated level");
+    const std::string error = cache->geterror();
+    checks.expect(error.find("allocate") != std::string::npos, "generated level error: " + error);
+}
+
+void check_texels(const std::string& file, Checks& checks) {
+    constexpr int POSITION = 18000;
+    const std::shared_ptr<TextureSystem> textures = TextureSystem::create(false);
+    TextureOpt options;
+    std::array<float, CHANNELS> texel = {1, 1, 1, 1};
+    const bool ok = textures->get_texels(ustring(file), options, 0, POSITION, POSITION + 1, POSITION,
+                                         POSITION + 1, 0, 1, 0, CHANNELS, TypeDesc::FLOAT, texel.data());
+    checks.expect(!ok, "TextureSystem::get_texels fails");
+    checks.expect(texel == std::array<float, CHANNELS>{}, "TextureSystem::get_texels clears the texel");
+    const std::string error = textures->geterror();
+    checks.expect(error.find("allocate") != std::string::npos, "TextureSystem error: " + error);
+}
+
 std::string read_error(ImageInput& input, const std::string& file) {
     ImageSpec spec;
     if (!input.open(file, spec)) return input.geterror();
@@ -90,6 +115,11 @@ std::string read_error(ImageInput& input, const std::string& file) {
     return input.geterror();
 }
 
+bool print_result(const std::string& error) {
+    std::printf("%s%s\n", error.empty() ? "read" : "error ", error.c_str());
+    return true;
+}
+
 }  // namespace
 
 bool refuse_impossible_sizes(const std::string& file) {
@@ -97,6 +127,8 @@ bool refuse_impossible_sizes(const std::string& file) {
     for (const Size& size : IMPOSSIBLE_SIZES) check_image_buffer(size, checks);
     check_image_file(file, checks);
     check_image_cache(file, checks);
+    check_generated_level(file, checks);
+    check_texels(file, checks);
     std::printf("impossible-sizes %d\n", checks.count);
     return checks.passed;
 }
@@ -104,7 +136,13 @@ bool refuse_impossible_sizes(const std::string& file) {
 bool read_colors(const std::string& format, const std::string& file) {
     const std::unique_ptr<ImageInput> input = ImageInput::create(format);
     if (!input) return false;
-    const std::string error = read_error(*input, file);
-    std::printf("%s%s\n", error.empty() ? "read" : "error ", error.c_str());
-    return true;
+    return print_result(read_error(*input, file));
+}
+
+bool read_tile(const std::string& file, int tile_size) {
+    const std::shared_ptr<ImageCache> cache = ImageCache::create(false);
+    cache->attribute("autotile", tile_size);
+    std::array<float, CHANNELS> pixel{};
+    const bool ok = cache->get_pixels(ustring(file), 0, 0, 0, 1, 0, 1, 0, 1, TypeDesc::FLOAT, pixel.data());
+    return print_result(ok ? "" : cache->geterror());
 }

@@ -29,7 +29,7 @@ bool round_trips() {
 
 /**
  * Runs `<command> [format file [number]]`, or returns false when it is not a command. The number is
- * an image size or a row.
+ * an image size, a row or a tile size.
  */
 bool run(const std::string& command, const std::string& format, const std::string& file,
          int number, bool& ok) {
@@ -42,6 +42,7 @@ bool run(const std::string& command, const std::string& format, const std::strin
     else if (command == "read-large") ok = read_large(format, file);
     else if (command == "read-rows") ok = read_rows(format, file, number);
     else if (command == "read-colors") ok = read_colors(format, file);
+    else if (command == "read-tile") ok = read_tile(file, number);
     else if (command == "impossible-sizes") ok = refuse_impossible_sizes(file);
     else return false;
     return true;

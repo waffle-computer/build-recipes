@@ -1,4 +1,5 @@
 /** The test image in every format, and how exactly each one keeps it. */
+import { runLengthBitmap } from "./bitmap.ts"
 import {
   PHOTOSHOP_16_BIT_IMAGES,
   PHOTOSHOP_IMAGES,
@@ -6,6 +7,7 @@ import {
   psd16Image,
   psdImage,
 } from "./photoshop.ts"
+import { interlacedPng } from "./png.ts"
 import { ddsImage, type Sample } from "./test-images.ts"
 
 export const WIDTH = 67
@@ -58,6 +60,7 @@ const PHOTOSHOP = {
  */
 export const IMAGES: readonly StoredImage[] = [
   { format: "png", file: "image.png", stored: "uint8", channels: 4, ...EXACT },
+  { format: "png", file: "image-interlaced.png", stored: "uint8", channels: 4, ...EXACT },
   { format: "tiff", file: "image.tif", stored: "uint16", channels: 4, ...EXACT },
   {
     format: "openexr",
@@ -76,6 +79,7 @@ export const IMAGES: readonly StoredImage[] = [
     meanError: 0.01,
   },
   { format: "bmp", file: "image.bmp", stored: "uint8", channels: 3, ...EXACT },
+  { format: "bmp", file: "image-rle.bmp", stored: "uint8", channels: 3, ...EXACT },
   { format: "dpx", file: "image.dpx", stored: "uint16", channels: 4, ...EXACT },
   { format: "hdr", file: "image.hdr", stored: "float", channels: 3, ...radianceErrors(3) },
   { format: "targa", file: "image.tga", stored: "uint8", channels: 4, ...EXACT },
@@ -85,8 +89,10 @@ export const IMAGES: readonly StoredImage[] = [
   { ...PHOTOSHOP, file: "image-16.psd", stored: "uint16", images: PHOTOSHOP_16_BIT_IMAGES },
 ]
 
-/** OpenImageIO has no writer for these, so the test makes the files. */
+/** OpenImageIO does not write these, so the test makes the files. */
 export const GENERATED: Readonly<Record<string, typeof ddsImage>> = {
+  "image-interlaced.png": interlacedPng,
+  "image-rle.bmp": runLengthBitmap,
   "image.dds": ddsImage,
   "image.psd": psdImage,
   "image.psb": psbImage,
