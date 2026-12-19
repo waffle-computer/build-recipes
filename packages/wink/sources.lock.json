@@ -73,7 +73,10 @@
         "patches/mesa-wink/0022-mark-batches-per-context.patch",
         "patches/mesa-wink/0023-order-unsynchronized-writes.patch",
         "patches/mesa-wink/0024-submit-map-writers.patch",
-        "patches/mesa-wink/0025-refresh-texture-views.patch"
+        "patches/mesa-wink/0025-refresh-texture-views.patch",
+        "patches/mesa-wink/0026-flush-stage-image-aliases.patch",
+        "patches/mesa-wink/0027-share-compute-image-bindings.patch",
+        "patches/mesa-wink/0029-release-declined-compute-views.patch"
       ]
     },
     "dawn": {
