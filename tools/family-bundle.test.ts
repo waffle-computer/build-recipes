@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
@@ -37,7 +37,7 @@ import { stageThreadedForkFixture } from "./threads/threaded-fork-fixture.ts"
 import { computeFamilyInputDigest } from "./staged-cache/program-key.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
-import { wasiLibcNotices } from "./program-notices.ts"
+import { wasiLibcNotices } from "./notices/library-notices.ts"
 import { expectedMediaTypeForFilename, WASI_TARGETS } from "./release-schema.ts"
 import {
   readCacheFileSafe,
@@ -50,6 +50,9 @@ import {
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
 } from "./wafflify-cli.ts"
+
+/** The tests run the Wasm optimizer, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SAMPLE_COMMIT = "a".repeat(40)
@@ -350,7 +353,7 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
-  }, 60000)
+  })
   test("verifies valid bundles and rejects payload, metadata, SPDX, gate, and cross-program reference drift", async () => {
     const root = mkdtempSync(join(tmpdir(), "waffle-family-bundle-test-"))
     try {

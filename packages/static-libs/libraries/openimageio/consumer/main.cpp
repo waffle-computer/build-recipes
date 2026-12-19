@@ -1,70 +1,75 @@
-// Writes a known image in each requested format through OpenImageIO, reads it back, and prints
-// what was stored and how far the read pixels are from the written ones.
-#include <OpenImageIO/imagebuf.h>
-#include <OpenImageIO/imagebufalgo.h>
-#include <OpenImageIO/imageio.h>
+// Reads and writes images through the installed OpenImageIO, as a program that links it would.
+#include "allocation.h"
+#include "damaged.h"
+#include "images.h"
+#include "large.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
+#include <vector>
 
 using namespace OIIO;
 
 namespace {
 
-constexpr int WIDTH = 67;
-constexpr int HEIGHT = 41;
+constexpr int EXIT_USAGE = 2;
 
-/** Values k/255, so 8- and 16-bit storage holds them exactly. */
-float pattern(int x, int y, int channel) {
-    return float((x * 3 + y * 5 + channel * 61) % 256) / 255.0f;
+bool round_trips() {
+    std::printf("formats %s\n", std::string(get_string_attribute("format_list")).c_str());
+    bool ok = round_trip("png", "image.png", 4, TypeDesc::UINT8);
+    ok = round_trip("tiff", "image.tif", 4, TypeDesc::UINT16) && ok;
+    ok = round_trip("openexr", "image.exr", 4, TypeDesc::HALF) && ok;
+    ok = round_trip("jpeg", "image.jpg", 3, TypeDesc::UINT8) && ok;
+    ok = round_trip("bmp", "image.bmp", 3, TypeDesc::UINT8) && ok;
+    ok = round_trip("dpx", "image.dpx", 4, TypeDesc::UINT16) && ok;
+    ok = round_trip("hdr", "image.hdr", 3, TypeDesc::FLOAT) && ok;
+    return round_trip("targa", "image.tga", 4, TypeDesc::UINT8) && ok;
 }
 
-/** Keeps channel 3 as plain data: PNG would otherwise divide the color channels by it. */
-void keep_raw_alpha(ImageSpec& spec) {
-    spec.attribute("oiio:UnassociatedAlpha", 1);
+/**
+ * Runs `<command> [format file [number]]`, or returns false when it is not a command. The number is
+ * an image size or a row.
+ */
+bool run(const std::string& command, const std::string& format, const std::string& file,
+         int number, bool& ok) {
+    ok = true;
+    if (command == "round-trips") ok = round_trips();
+    else if (command == "compare") ok = compare_with_pattern(format, file);
+    else if (command == "cut") ok = read_cut_files(format, file);
+    else if (command == "corrupt") ok = read_corrupt_files(format, file);
+    else if (command == "write-large") ok = write_large(format, file, number);
+    else if (command == "read-large") ok = read_large(format, file);
+    else if (command == "read-rows") ok = read_rows(format, file, number);
+    else if (command == "read-colors") ok = read_colors(format, file);
+    else if (command == "impossible-sizes") ok = refuse_impossible_sizes(file);
+    else return false;
+    return true;
 }
 
-ImageBuf source_image(int channels) {
-    ImageSpec spec(WIDTH, HEIGHT, channels, TypeDesc::FLOAT);
-    keep_raw_alpha(spec);
-    spec.attribute("jpeg:subsampling", "4:4:4");
-    ImageBuf image(spec);
-    for (ImageBuf::Iterator<float> pixel(image); !pixel.done(); ++pixel) {
-        for (int channel = 0; channel < channels; ++channel) {
-            pixel[channel] = pattern(pixel.x(), pixel.y(), channel);
-        }
-    }
-    return image;
-}
-
-/** Prints "<file> <stored type> <channels> <width> <height> <max error> <mean error>". */
-bool round_trip(const std::string& file, int channels, TypeDesc stored) {
-    ImageBuf written = source_image(channels);
-    if (!written.write(file, stored)) {
-        std::fprintf(stderr, "%s: write failed: %s\n", file.c_str(), written.geterror().c_str());
-        return false;
-    }
-    ImageSpec config;
-    keep_raw_alpha(config);
-    ImageBuf read(file, 0, 0, {}, &config);
-    if (!read.read(0, 0, true, TypeDesc::FLOAT)) {
-        std::fprintf(stderr, "%s: read failed: %s\n", file.c_str(), read.geterror().c_str());
-        return false;
-    }
-    const ImageSpec& spec = read.nativespec();
-    auto result = ImageBufAlgo::compare(read, written, 1.0f, 1.0f);
-    std::printf("%s %s %d %d %d %.9f %.9f\n", file.c_str(), spec.format.c_str(), spec.nchannels,
-                spec.width, spec.height, result.maxerror, result.meanerror);
-    return !result.error;
+/** Sets one of OpenImageIO's options from `--<name>=<number>`. */
+bool set_option(const std::string& argument) {
+    const size_t value = argument.find('=');
+    if (argument.rfind("--", 0) != 0 || value == std::string::npos) return false;
+    return attribute(argument.substr(2, value - 2), std::atoi(argument.c_str() + value + 1));
 }
 
 }  // namespace
 
-int main() {
-    std::printf("formats %s\n", get_string_attribute("format_list").c_str());
-    bool ok = round_trip("image.png", 4, TypeDesc::UINT8);
-    ok = round_trip("image.tif", 4, TypeDesc::UINT16) && ok;
-    ok = round_trip("image.exr", 4, TypeDesc::HALF) && ok;
-    ok = round_trip("image.jpg", 3, TypeDesc::UINT8) && ok;
-    return ok ? 0 : 1;
+int main(int argc, char** argv) {
+    std::vector<std::string> arguments;
+    for (int index = 1; index < argc; ++index) {
+        if (!set_option(argv[index])) arguments.push_back(argv[index]);
+    }
+    arguments.resize(4);
+    const std::string& command = arguments[0];
+    const std::string& format = arguments[1];
+    const std::string& file = arguments[2];
+    const int number = std::atoi(arguments[3].c_str());
+    bool ok = false;
+    if (!run(command, format, file, number, ok)) {
+        std::fprintf(stderr, "unknown command: %s\n", command.c_str());
+        return EXIT_USAGE;
+    }
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
 }

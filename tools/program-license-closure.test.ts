@@ -23,8 +23,9 @@ import {
   collectFamilySpdxClosure,
   familyLicensePolicy,
   SPDX_CLOSURE_SCHEMA,
+  SPDX_COMPONENT_ROLE,
 } from "./program-license-closure.ts"
-import { wasiLibcNotices } from "./program-notices.ts"
+import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
 function sha256(content: string | Buffer): string {
@@ -216,17 +217,20 @@ describe("family SPDX license closure", () => {
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
         `## thread-only-dep 1.2.3 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
       const rgMissingThreadNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
+        rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
       const rgWrongVersionPrefixNotice = [
         "# Third-party notices",
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
         `## thread-only-dep 1.2.30 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
       const rgMisplacedTextNotice = [
@@ -234,6 +238,7 @@ describe("family SPDX license closure", () => {
         `## demo-root 0.1.0 / LICENSE\n\n${demoLicenseText}`,
         "## thread-only-dep 1.2.3 / LICENSE-APACHE\n",
         `## unrelated-crate 9.9.9 / LICENSE-APACHE\n\n${threadLicenseText}`,
+        rustStdNotices(),
         wasiLibcNotices(),
       ].join("\n\n")
       writeFileSync(join(scratch, "rg.wasm"), rgWasm)
@@ -326,6 +331,33 @@ describe("family SPDX license closure", () => {
         artifacts: rgArtifacts,
         cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
       })
+      const rustStd = multiTargetClosure.components.find(
+        (component) => component.role === SPDX_COMPONENT_ROLE.RUST_STD,
+      )
+      expect(rustStd?.version).toBe(rustStdVersion())
+      expect(rustStd?.licenseTexts.map((entry) => entry.path)).toEqual(["ripgrep-NOTICES.txt"])
+
+      // Rejects a Rust family whose notices cover its crates and wasi-libc but not the Rust library.
+      const withoutRustStd = rgCompleteNotice.replace(rustStdNotices(), "")
+      writeFileSync(join(scratch, "ripgrep-no-std-NOTICES.txt"), withoutRustStd)
+      expect(() =>
+        collectFamilySpdxClosure({
+          family: "ripgrep",
+          packageName: "ripgrep",
+          packageVersion: "0.0.1",
+          declaredSpdx: "MIT",
+          packageLicensePaths: ["LICENSE"],
+          admittedRoot: scratch,
+          artifacts: rgArtifacts.slice(0, 3).concat([
+            {
+              path: "ripgrep-no-std-NOTICES.txt",
+              bytes: Buffer.byteLength(withoutRustStd),
+              sha256: sha256(withoutRustStd),
+            },
+          ]),
+          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
+        }),
+      ).toThrow(/lacks the rust-std notice for/)
       const threadDep = multiTargetClosure.components.find((c) => c.name === "thread-only-dep")
       expect(threadDep).toBeDefined()
       expect(threadDep?.licenseTexts).toEqual([
@@ -513,3 +545,11 @@ function assertFamilyLicenseMetadataValid(
     expect(upstream.licenseTextPaths.length).toBeGreaterThan(0)
   }
 }
+
+test("grep declares fts from the wasi-libc release that the pinned runtime ships", () => {
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
+  const fts = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP).find(
+    ({ name }) => name === "wasi-libc musl-fts",
+  )
+  expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`)
+})

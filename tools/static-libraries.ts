@@ -11,6 +11,7 @@ import {
   parseStrictJson,
 } from "./json-strict.ts"
 import { FAMILY, type CanonicalFamily } from "./release-schema.ts"
+import { compiledSourceNotices, type CompiledUpstream } from "./notices/compiled-sources.ts"
 
 export const STATIC_LIBRARY = {
   ZLIB: "zlib",
@@ -18,6 +19,8 @@ export const STATIC_LIBRARY = {
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
   MINIZIP_NG: "minizip-ng",
+  BZIP2: "bzip2",
+  SQLITE: "sqlite",
   LIBPNG: "libpng",
   LIBJPEG_TURBO: "libjpeg-turbo",
   LIBTIFF: "libtiff",
@@ -59,6 +62,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
       STATIC_LIBRARY.MINIZIP_NG,
+      STATIC_LIBRARY.BZIP2,
     ],
     [STATIC_LIBRARY_GROUP.IMAGE]: [
       STATIC_LIBRARY.LIBPNG,
@@ -76,6 +80,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.EXPAT,
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
+      STATIC_LIBRARY.SQLITE,
     ],
     [STATIC_LIBRARY_GROUP.COMPUTE]: [
       STATIC_LIBRARY.ONETBB,
@@ -99,6 +104,15 @@ export const STATIC_LIBS_LOCK_PATH = `${STATIC_LIBS_PACKAGE_DIR}/sources.lock.js
 /** Shared driver inputs: every library build and every consumer key depends on these. */
 export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
+  "tools/notices/compiled-notices.ts",
+  "tools/notices/compiled-sources.ts",
+  "tools/notices/generated-files.ts",
+  "tools/notices/input-notices.ts",
+  "tools/notices/library-sources.ts",
+  "tools/notices/license-files.ts",
+  "tools/notices/ninja-sources.ts",
+  "tools/notices/printed-notices.ts",
+  "tools/notices/source-notices.ts",
   "tools/pinned-source.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
@@ -113,7 +127,7 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
-  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
 
@@ -124,20 +138,20 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
 export const COPYLEFT_STATIC_LIBRARIES: ReadonlySet<StaticLibrary> = new Set([STATIC_LIBRARY.EIGEN])
 
 export interface StaticLibraryFile {
-  /** Path inside the extracted upstream archive (licenses) or the package (patches). */
+  /**
+   * Path inside the extracted upstream archive (a license without a `url`), or the package (a
+   * patch, or a license with one).
+   */
   readonly path: string
   readonly sha256: string
 }
 
-/** First and last line, counted from 1 and both included. */
-export type LineRange = readonly [first: number, last: number]
-
 export interface StaticLibraryLicense extends StaticLibraryFile {
   /**
-   * Set when the notice is a comment inside a source file. The digest and the tracked copy then
-   * cover only these lines.
+   * Where the text comes from when it covers code of another project that the archive ported.
+   * With a line range such as `#L1-L33`, `sha256` covers only those lines.
    */
-  readonly lines?: LineRange
+  readonly url?: string
 }
 
 export interface StaticLibraryPin {
@@ -151,6 +165,12 @@ export interface StaticLibraryPin {
   readonly spdx: string
   readonly selectedFrom?: string
   readonly licenses: readonly StaticLibraryLicense[]
+  /**
+   * The comments in the compiled files that say code came from somewhere else, with what that means
+   * for the licenses. Only the phrases that `credits.ts` knows are found. A library without this
+   * field is not checked.
+   */
+  readonly credits?: Readonly<Record<string, string>>
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -173,6 +193,7 @@ const PIN_KEYS = [
   "spdx",
   "selectedFrom",
   "licenses",
+  "credits",
   "targets",
   "dependencies",
   "patches",
@@ -211,24 +232,22 @@ function parseFiles(value: unknown, label: string): StaticLibraryFile[] {
   })
 }
 
-function parseLineRange(value: unknown, label: string): LineRange {
-  assert.ok(Array.isArray(value) && value.length === 2, `${label} must be [first, last]`)
-  const first = assertPositiveSafeInt(value[0], `${label}[0]`)
-  const last = assertPositiveSafeInt(value[1], `${label}[1]`)
-  assert.ok(first <= last, `${label} ends before it starts`)
-  return [first, last]
-}
-
 function parseLicenses(value: unknown, label: string): StaticLibraryLicense[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
-  assert.ok(value.length > 0, `${label} is empty`)
   return value.map((entry, index) => {
     const at = `${label}[${index}]`
-    const record = assertPlainObject(entry, at, ["path", "sha256", "lines"])
+    const record = assertPlainObject(entry, at, ["path", "sha256", "url"])
     const file = parseFile(record, at)
-    if (record.lines === undefined) return file
-    return { ...file, lines: parseLineRange(record.lines, `${at}.lines`) }
+    if (record.url === undefined) return file
+    return { ...file, url: assertNonEmptyString(record.url, `${at}.url`) }
   })
+}
+
+function parseCredits(value: unknown, label: string): Record<string, string> {
+  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), label)
+  return Object.fromEntries(
+    Object.entries(value).map(([credit, reason]) => [credit, assertNonEmptyString(reason, label)]),
+  )
 }
 
 function parseDependencies(value: unknown, label: string): StaticLibrary[] {
@@ -257,6 +276,9 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
     licenses: parseLicenses(record.licenses, `${label}.licenses`),
+    ...(record.credits === undefined
+      ? {}
+      : { credits: parseCredits(record.credits, `${label}.credits`) }),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
@@ -309,23 +331,22 @@ export function staticLibraryDirectory(library: StaticLibrary): string {
  * texts that share a base name in different upstream directories (FreeType's per-driver READMEs)
  * stay distinct.
  */
-function licenseFileName(license: StaticLibraryLicense): string {
+function licenseFileName(license: StaticLibraryFile): string {
   return license.path.replaceAll("/", "-")
 }
 
-/** The bytes of an upstream file that make up the license: its pinned lines, or all of it. */
-export function licenseBytes(file: Buffer, license: StaticLibraryLicense): Buffer {
-  if (license.lines === undefined) return file
-  const [first, last] = license.lines
-  // latin1 maps every byte to one character, so files that are not UTF-8 survive the split.
-  const lines = file.toString("latin1").split("\n")
-  assert.ok(last < lines.length, `${license.path} has no line ${last}`)
-  return Buffer.from(`${lines.slice(first - 1, last).join("\n")}\n`, "latin1")
+/** Tracked copy of an upstream license text, checked against the extracted archive. */
+export function trackedLicensePath(library: StaticLibrary, license: StaticLibraryFile): string {
+  return `${staticLibraryDirectory(library)}/licenses/${licenseFileName(license)}`
 }
 
-/** Tracked copy of an upstream license text, checked against the extracted archive. */
-export function trackedLicensePath(library: StaticLibrary, license: StaticLibraryLicense): string {
-  return `${staticLibraryDirectory(library)}/licenses/${licenseFileName(license)}`
+/** Where a library tracks the upstream files it compiles and their notices. */
+export function staticLibraryUpstream(repoRoot: string, library: StaticLibrary): CompiledUpstream {
+  return {
+    name: library,
+    directory: resolve(repoRoot, staticLibraryDirectory(library)),
+    recordCommand: `bun ${STATIC_LIBS_PACKAGE_DIR}/scripts/cli.ts record ${library}`,
+  }
 }
 
 /** Static-library recipe inputs a family links: the lock, the driver and each library tree. */
@@ -355,16 +376,12 @@ export function familyUsesStaticLibraries(family: CanonicalFamily): boolean {
 export function staticLibraryPublicLicenseFilename(
   family: CanonicalFamily,
   library: StaticLibrary,
-  license: StaticLibraryLicense,
+  license: StaticLibraryFile,
 ): string {
   return `${family}-license-${library}-${licenseFileName(license)}.txt`
 }
 
-function verifiedLicenseText(
-  repoRoot: string,
-  library: StaticLibrary,
-  license: StaticLibraryLicense,
-) {
+function verifiedLicenseText(repoRoot: string, library: StaticLibrary, license: StaticLibraryFile) {
   const path = trackedLicensePath(library, license)
   const bytes = readFileSync(resolve(repoRoot, path))
   const digest = createHash("sha256").update(bytes).digest("hex")
@@ -385,7 +402,14 @@ export function staticLibraryNotices(repoRoot: string, family: CanonicalFamily):
       `Archive SHA-256: ${pin.archiveSha256}`,
       `SPDX: ${spdx}`,
     ]
-    const texts = pin.licenses.map((license) => verifiedLicenseText(repoRoot, library, license))
+    const texts = pin.licenses
+      .map((license) => {
+        const text = verifiedLicenseText(repoRoot, library, license)
+        return license.url === undefined
+          ? text
+          : `Includes code covered by ${license.url}\n\n${text}`
+      })
+      .concat(compiledSourceNotices(staticLibraryUpstream(repoRoot, library)))
     return `## ${pin.name} ${pin.version}\n\n${meta.join("\n")}\n\n${texts.join("\n")}\n`
   })
 }

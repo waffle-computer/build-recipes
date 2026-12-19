@@ -22,6 +22,13 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  libraryNoticesPath,
+  licenseFileSection,
+  noticeToolDigest,
+} from "../../../tools/notices/installed-notices.ts"
 import lockManifest from "../sources.lock.json" with { type: "json" }
 import {
   ensureWasiSysrootConfig,
@@ -39,6 +46,18 @@ const waylandProtocolsDir = join(waylandBuildDir, "wayland-protocols")
 const waylandScannerPath = join(waylandBuildDir, "wayland-scanner")
 export const waylandCacheDir = join(repoRoot, ".waffle-cache/wayland-sdk")
 
+export const WAYLAND_NOTICES_LIBRARY = "wayland-sdk"
+/** Source directories whose headers the archives compile, inside `waylandBuildDir`. */
+const NOTICE_HEADER_DIRS = [
+  "wayland/src",
+  "wayland/cursor",
+  "libxkbcommon/src",
+  "libxkbcommon/include",
+] as const
+const CORE_PROTOCOL_XML = "wayland/protocol/wayland.xml"
+const XDG_SHELL_XML = "wayland-protocols/stable/xdg-shell/xdg-shell.xml"
+
+const runtimeLicenseFile = join(runtimePackageRoot, "LICENSE")
 const wasiLibcPinFile = join(runtimePackageRoot, "scripts/wasi-libc.json")
 const STAMP_FILE = ".waffle-stamp"
 const OBJDUMP_MAX_BUFFER_BYTES = 256 * 1024 * 1024
@@ -83,6 +102,11 @@ export const ALL_WASI_TARGETS: readonly WasiTarget[] = [wasiTarget, WASI_THREADS
 export interface WaylandSdkTargetLibs {
   readonly target: WasiTarget
   readonly libDir: string
+  /**
+   * For `PKG_CONFIG_LIBDIR`. The Waffle CMake toolchain searches for libraries only below
+   * `CMAKE_FIND_ROOT_PATH`, so a CMake project that calls `pkg_check_modules` must add `libDir`
+   * there, or CMake cannot turn the `-l` flags into archives.
+   */
   readonly pkgConfigDir: string
   /** Exact-input key of every archive in `libDir`; consumers fold it into their own keys. */
   readonly inputKey: string
@@ -103,6 +127,7 @@ export interface PreparedWaylandSdk {
 }
 
 export interface BuildWaylandSdkOptions {
+  readonly preflightSources?: WaylandSourcesJson
   readonly runInstaller?: SysrootInstaller
 }
 
@@ -192,8 +217,8 @@ async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise
 export function verifyOfflineWaylandSdkPreflight(
   archiveDir: string,
   targets: readonly WasiTarget[],
+  sources = readWaylandSourcesJson(),
 ): void {
-  const sources = readWaylandSourcesJson()
   for (const name of UPSTREAM_NAMES) {
     resolveOfflineTarball(archiveDir, name, sources[name])
   }
@@ -405,6 +430,37 @@ function writePkgConfigFiles(libs: WaylandSdkTargetLibs, versions: WaylandVersio
   }
 }
 
+/**
+ * License texts of libwayland, libxkbcommon and the runtime's libffi, and the notices in their
+ * sources and in the headers every target shares.
+ */
+function installWaylandNotices(outDir: string, sources: readonly string[]): void {
+  const headers = NOTICE_HEADER_DIRS.flatMap((dir) =>
+    listFilesRecursive(join(waylandBuildDir, dir)).filter((path) => path.endsWith(".h")),
+  )
+  const protocols = [CORE_PROTOCOL_XML, XDG_SHELL_XML].map((path) => join(waylandBuildDir, path))
+  installLibraryNotices(
+    outDir,
+    WAYLAND_NOTICES_LIBRARY,
+    [licenseFileSection("@waffle-os/runtime", runtimeLicenseFile)].concat(
+      builtLibraryNotices({
+        name: WAYLAND_NOTICES_LIBRARY,
+        packageRoot,
+        upstreams: Object.entries(lockManifest.waylandUpstreams).map(([name, upstream]) => ({
+          name,
+          directory: name,
+          ...upstream,
+        })),
+        sourceDir: waylandBuildDir,
+        buildDir: waylandBuildDir,
+        includeDir: waylandIncludeDir,
+        compiled: sources.concat(headers),
+        inputs: protocols,
+      }),
+    ),
+  )
+}
+
 interface WaylandVersions {
   readonly wayland: string
   readonly protocols: string
@@ -441,6 +497,9 @@ function buildArchivesForTarget(
       upstreams: Object.fromEntries(UPSTREAM_NAMES.map((name) => [name, ctx.sources[name].sha256])),
       runtimeInputs: hashTree(waylandSdkInputsDir),
       buildScript: sha256File(import.meta.filename),
+      licenses: lockManifest.waylandUpstreams,
+      runtimeLicense: sha256File(runtimeLicenseFile),
+      noticeTool: noticeToolDigest(),
       baseFlags,
       archives: specs.map((spec) => ({
         name: spec.name,
@@ -461,7 +520,9 @@ function buildArchivesForTarget(
     ffiLib: archivePath("ffi"),
   }
   const isCurrent =
-    isStampCurrent(outDir, inputKey) && specs.every((spec) => existsSync(archivePath(spec.name)))
+    isStampCurrent(outDir, inputKey) &&
+    specs.every((spec) => existsSync(archivePath(spec.name))) &&
+    existsSync(libraryNoticesPath(outDir, WAYLAND_NOTICES_LIBRARY))
   if (isCurrent) {
     writePkgConfigFiles(libs, versions)
     return libs
@@ -488,6 +549,10 @@ function buildArchivesForTarget(
   }
   rmSync(objDir, { recursive: true, force: true })
   writePkgConfigFiles(libs, versions)
+  installWaylandNotices(
+    outDir,
+    specs.flatMap((spec) => spec.sources),
+  )
   writeFileSync(join(outDir, STAMP_FILE), `${inputKey}\n`)
   return libs
 }
@@ -503,7 +568,7 @@ export async function buildWaylandSdk(
 ): Promise<PreparedWaylandSdk> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    verifyOfflineWaylandSdkPreflight(archiveDir, targets)
+    verifyOfflineWaylandSdkPreflight(archiveDir, targets, options.preflightSources)
   }
   mkdirSync(waylandIncludeDir, { recursive: true })
   const sources = readWaylandSourcesJson()
@@ -529,8 +594,8 @@ export async function buildWaylandSdk(
   }
   const scannerBin = buildWaylandScanner(waylandDir, versions.wayland)
 
-  const coreXml = join(waylandDir, "protocol/wayland.xml")
-  const xdgXml = join(waylandProtocolsDir, "stable/xdg-shell/xdg-shell.xml")
+  const coreXml = join(waylandBuildDir, CORE_PROTOCOL_XML)
+  const xdgXml = join(waylandBuildDir, XDG_SHELL_XML)
   const waffleWebgpuProtocolC = join(waylandBuildDir, "waffle-webgpu-v1-client-protocol.c")
   const xdgShellProtocolC = join(waylandBuildDir, "xdg-shell-client-protocol.c")
 

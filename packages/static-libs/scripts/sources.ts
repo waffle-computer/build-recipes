@@ -8,16 +8,14 @@ import {
   type PinnedSource,
 } from "../../../tools/pinned-source.ts"
 import {
-  licenseBytes,
   STATIC_LIBS_ARCHIVE_SOURCE,
   trackedLicensePath,
   type StaticLibrary,
   type StaticLibraryPin,
 } from "../../../tools/static-libraries.ts"
+import { repoRoot, staticLibsPackageRoot } from "./paths.ts"
 import { sha256Hex } from "./store.ts"
 
-export const staticLibsPackageRoot = resolve(import.meta.dirname, "..")
-export const repoRoot = resolve(staticLibsPackageRoot, "../..")
 const sourcesRoot = resolve(staticLibsPackageRoot, ".sources")
 
 function pinnedSource(library: StaticLibrary, pin: StaticLibraryPin): PinnedSource {
@@ -50,13 +48,15 @@ export function readStaticLibraryArchive(
 }
 
 function verifyLicenses(library: StaticLibrary, pin: StaticLibraryPin, tree: string): void {
-  for (const license of pin.licenses) {
-    const tracked = resolve(repoRoot, trackedLicensePath(library, license))
+  for (const license of pin.licenses.filter(({ url }) => url === undefined)) {
     assert.equal(
-      sha256Hex(licenseBytes(readFileSync(resolve(tree, license.path)), license)),
+      sha256Hex(readFileSync(resolve(tree, license.path))),
       license.sha256,
       `${library} upstream ${license.path} differs from the lock`,
     )
+  }
+  for (const license of pin.licenses) {
+    const tracked = resolve(repoRoot, trackedLicensePath(library, license))
     assert.equal(
       sha256Hex(readFileSync(tracked)),
       license.sha256,

@@ -43,7 +43,7 @@ import {
 } from "../tools/offline/upstream-archives.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
-import { wasiLibcNotices } from "../tools/program-notices.ts"
+import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
   computeFamilyInputDigest,
@@ -58,6 +58,7 @@ import {
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
+  CANONICAL_PROGRAM_COUNT,
   expectedAssetBase,
   expectedMediaTypeForFilename,
   FAMILY,
@@ -90,6 +91,8 @@ import { runReleasePreflight } from "./program-release-preflight.ts"
 import { publishRelease, uploadOutcome } from "./publish-program-registry.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
+/** Each program is published with a gzip and a Brotli copy. */
+const COMPANIONS_PER_PROGRAM = 2
 const RELEASE_TAG = "programs-v0.0.99"
 
 function sha256Hex(bytes: string | Uint8Array): string {
@@ -1089,7 +1092,7 @@ async function runFullElevenFamilyPipelineEndToEnd(): Promise<void> {
       fetchImpl: edgeFetch,
     })
     expect(readback.verifiedSources).toBe(15)
-    expect(readback.verifiedCompanions).toBe(96)
+    expect(readback.verifiedCompanions).toBe(CANONICAL_PROGRAM_COUNT * COMPANIONS_PER_PROGRAM)
     expect(readback.catalogSha256).toBe(assembled.catalogSha256)
   } finally {
     rmSync(scratch, { recursive: true, force: true })

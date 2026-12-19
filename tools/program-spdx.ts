@@ -30,6 +30,7 @@ export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CAT
 
 const PERMISSIVE_ORDER = [
   "MIT",
+  "NCSA",
   "X11",
   "X11-distribute-modifications-variant",
   "MIT-open-group",
@@ -38,13 +39,20 @@ const PERMISSIVE_ORDER = [
   "BSD-2-Clause",
   "BSD-3-Clause",
   "ISC",
-  "NCSA",
+  "SunPro",
   "Unlicense",
   "CC0-1.0",
   "MIT-0",
   "0BSD",
   "Zlib",
+  "bzip2-1.0.6",
+  // SQLite is in the public domain; its notice is this blessing.
+  "blessing",
   "BSL-1.0",
+  "SGI-B-2.0",
+  "HPND",
+  "HPND-Markus-Kuhn",
+  "HPND-sell-variant",
   "libpng-2.0",
   "IJG",
   "libtiff",
@@ -56,11 +64,24 @@ const PERMISSIVE_ORDER = [
   // OpenSubdiv's Tomorrow Open Source Technology License: Apache-2.0 with its trademark section
   // replaced. It has no SPDX identifier.
   "LicenseRef-TOST-1.0",
+  // Lucent's notice on the UTF-8 code of Plan 9 from User Space, which awk ports. Its terms are
+  // those of SPDX's dtoa license, whose text names one author.
+  "LicenseRef-Lucent-Plan-9-UTF",
+  // The Academy's permissive license of ACES 1 and, until September 2025, ACES 2, which OpenColorIO
+  // ports. It has no SPDX identifier.
+  "LicenseRef-ACES-Components",
   // The ICC Software License 0.2 (a BSD-style license) of the SampleICC code OpenColorIO
   // compiles in. It has no SPDX identifier.
   "LicenseRef-ICC-Software-License-0.2",
-  // Markus Kuhn's wcwidth, bundled with Blender.
-  "HPND-Markus-Kuhn",
+  // Notices in Eigen source files. Boehm-GC is the text Xerox put on the SuperLU code in
+  // SparseLU. The others have no SPDX identifier: COLAMD asks that its notice and availability
+  // statement stay on every copy, Intel's 4x4 inverse that its notice does, and the half-float
+  // conversions by Fabian Giesen only disclaim warranty.
+  "Boehm-GC",
+  "LicenseRef-COLAMD",
+  "LicenseRef-Intel-Matrix-Library",
+  "LicenseRef-Giesen-Half",
+  "Minpack",
 ] as const
 
 const COPYLEFT_ORDER = [

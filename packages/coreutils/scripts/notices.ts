@@ -4,7 +4,9 @@ import { execFileSync } from "node:child_process"
 import { dirname, resolve } from "node:path"
 import { readFile, readdir } from "node:fs/promises"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
 import { generateRustNotices } from "../../../tools/program-notices.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { prepareChecksumSource } from "./prepare-checksum-source.ts"
 import { prepareUtilitiesSource } from "./prepare-utilities-source.ts"
 import fileOperations from "../provenance/file-operations.source.json" with { type: "json" }
@@ -120,6 +122,7 @@ output += `## ${clearSource.upstream.name} ${clearSource.upstream.version} / ${c
   .toString("utf8")
   .replaceAll("\r\n", "\n")
   .replace(/[ \t]+$/gm, "")}\n\n`
+output += `${compiledSourceNotices(familyUpstream(FAMILY.COREUTILS))}\n\n`
 await include(`uutils coreutils ${fileOperations.revision}`, upstreamRoot)
 // The isolated workspaces resolve their patched dependencies from owned sealed sources.
 prepareChecksumSource()
@@ -133,6 +136,7 @@ generateRustNotices({
     "waffle-wc",
     "waffle-echo",
     "waffle-date",
+    "waffle-sleep",
   ],
   targets: [wasiTarget],
   prefix: output,

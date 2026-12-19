@@ -1,0 +1,164 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Infer each image's access from the shader's loads and stores, so bind group layouts match the texture kind Tint picks.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -6645,6 +6645,59 @@ gex_wgpu_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
+    };
+ }
+ 
++static void
++gex_wgpu_gather_image_use(nir_instr *instr, const nir_variable *image,
++                          bool *read, bool *written)
++{
++   if (instr->type != nir_instr_type_intrinsic)
++      return;
++   nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++   switch (intr->intrinsic) {
++   case nir_intrinsic_image_deref_load:
++   case nir_intrinsic_image_deref_sparse_load:
++   case nir_intrinsic_image_deref_store:
++   case nir_intrinsic_image_deref_atomic:
++   case nir_intrinsic_image_deref_atomic_swap:
++      break;
++   default:
++      return;
++   }
++   if (nir_intrinsic_get_var(intr, 0) != image)
++      return;
++   *read |= intr->intrinsic != nir_intrinsic_image_deref_store;
++   *written |= intr->intrinsic != nir_intrinsic_image_deref_load &&
++               intr->intrinsic != nir_intrinsic_image_deref_sparse_load;
++}
++
++/* Makes each image's access flags say what the shader does with it.
++ *
++ * Tint picks a storage or a sampled texture from the loads and stores it
++ * finds and ignores how the image was declared, while the bind group layouts
++ * are built from these flags. The flags that arrive here can claim more: the
++ * linker infers them before dead stores are gone, and nir_opt_access keeps an
++ * image writeable when the shader writes any other image it might alias. An
++ * image that is only queried keeps its declared access. */
++static void
++gex_wgpu_infer_image_access(nir_shader *nir)
++{
++   nir_foreach_variable_with_modes(var, nir, nir_var_image) {
++      bool read = false, written = false;
++      nir_foreach_function_impl(impl, nir) {
++         nir_foreach_block(block, impl) {
++            nir_foreach_instr(instr, block)
++               gex_wgpu_gather_image_use(instr, var, &read, &written);
++         }
++      }
++      if (!read && !written)
++         continue;
++      var->data.access &= ~(ACCESS_NON_READABLE | ACCESS_NON_WRITEABLE);
++      if (!read)
++         var->data.access |= ACCESS_NON_READABLE;
++      if (!written)
++         var->data.access |= ACCESS_NON_WRITEABLE;
++   }
++}
++
+ static bool
+ gex_wgpu_lower_gallium_ubos(nir_shader *nir,
+                             enum mesa_shader_stage stage,
+@@ -6868,6 +6921,7 @@ gex_wgpu_lower_gallium_ubos(nir_shader *nir,
+       return false;
+    }
+    gex_wgpu_lower_image_shape(nir);
++   gex_wgpu_infer_image_access(nir);
+    nir_foreach_variable_with_modes(var, nir, nir_var_image) {
+       const unsigned slot = gex_wgpu_image_slot(var);
+       if (slot >= GEX_WGPU_MAX_SHADER_IMAGES) {
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -97,6 +97,7 @@ note(const char *fmt, ...)
+    X(void, BindBufferBase, (GLenum, GLuint, GLuint))                            \
+    X(void, DispatchCompute, (GLuint, GLuint, GLuint))                          \
+    X(void, MemoryBarrier, (GLbitfield))                                        \
++   X(void, BindImageTexture, (GLuint, GLuint, GLint, GLboolean, GLint, GLenum, GLenum)) \
+    X(void, EnableVertexAttribArray, (GLuint))                                   \
+    X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
+    X(void, VertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void *)) \
+@@ -1032,6 +1033,70 @@ layout_shapes(void)
+    p_glDeleteVertexArrays(1, &vao);
+ }
+ 
++static bool
++offers_shader_images(void)
++{
++   GLint major = 0, minor = 0;
++   p_glGetIntegerv(GL_MAJOR_VERSION, &major);
++   p_glGetIntegerv(GL_MINOR_VERSION, &minor);
++   return major * 10 + minor >= 43;
++}
++
++/* Two images declared plainly, so as far as the linker knows both are read
++ * and written and either may alias the other. One is only loaded and the other
++ * only stored, which is what the pipeline's shader module is built from. */
++static void
++fragment_image_access(void)
++{
++   const char *vs = "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n";
++   const char *fs = "#version 430 core\n"
++      "layout(r32f, binding=0) uniform image2D source;\n"
++      "layout(r32f, binding=1) uniform image2D sink;\n"
++      "out vec4 color;\n"
++      "void main() { vec4 value=imageLoad(source, ivec2(0));\n"
++      "imageStore(sink, ivec2(0), value*2.0); color=vec4(value.r,0,0,1); }\n";
++   const char *show = "#version 150 core\n"
++      "uniform sampler2D tex; out vec4 color;\n"
++      "void main() { color=vec4(0,texelFetch(tex,ivec2(0),0).r,0,1); }\n";
++   const float values[2] = {0.25f, 0};
++   GLuint vao, images[2];
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glGenTextures(2, images);
++   for (int i = 0; i < 2; ++i) {
++      p_glBindTexture(GL_TEXTURE_2D, images[i]);
++      p_glTexStorage2D(GL_TEXTURE_2D, 1, GL_R32F, 1, 1);
++      p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RED, GL_FLOAT, &values[i]);
++      p_glBindImageTexture(i, images[i], 0, GL_FALSE, 0, GL_READ_WRITE, GL_R32F);
++   }
++   GLuint prog = link_program(vs, fs, "fragment image access");
++   p_glUseProgram(prog);
++   p_glDrawArrays(GL_TRIANGLES, 0, 3);
++   uint8_t px[4];
++   read_center(px, W, H);
++   CHECK(near(px, 64, 0, 0), "fragment image access: load drew %u,%u,%u,%u",
++         px[0], px[1], px[2], px[3]);
++   p_glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
++   GLuint shown = link_program(vs, show, "fragment image access: stored value");
++   p_glUseProgram(shown);
++   p_glDrawArrays(GL_TRIANGLES, 0, 3);
++   read_center(px, W, H);
++   CHECK(near(px, 0, 128, 0), "fragment image access: store left %u,%u,%u,%u",
++         px[0], px[1], px[2], px[3]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "fragment image access: context failed");
++   for (int i = 0; i < 2; ++i)
++      p_glBindImageTexture(i, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteProgram(prog);
++   p_glDeleteProgram(shown);
++   p_glDeleteVertexArrays(1, &vao);
++   p_glDeleteTextures(2, images);
++}
++
+ /* A buffer one context mapped persistently and a sharing context deleted. The
+  * next flush of the first must not touch it. */
+ #define SHARED_MAP_BYTES 4096
+@@ -2746,6 +2811,8 @@ exercise(const char *label, int api, wink_surface *surface)
+       vertex_depth();
+       raw_shadow_depth();
+       layout_shapes();
++      if (offers_shader_images())
++         fragment_image_access();
+       shared_persistent_map(ctx, surface);
+       buffer_read_sources();
+    }

@@ -1848,6 +1848,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "uu_sleep"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "uucore 0.13.0",
+]
+
+[[package]]
 name = "uu_sort"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2098,6 +2108,14 @@ name = "waffle-program-support"
 version = "0.0.0"
 dependencies = [
  "futures",
+]
+
+[[package]]
+name = "waffle-sleep"
+version = "0.0.0"
+dependencies = [
+ "uu_sleep",
+ "uucore 0.13.0",
 ]
 
 [[package]]

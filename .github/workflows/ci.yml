@@ -84,6 +84,7 @@ jobs:
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
+          components: rust-src
 
       - name: Verify SDK lock and provision Wafflify CLI
         uses: ./.github/actions/program-sdk
@@ -376,7 +377,7 @@ jobs:
         run: |
           set -euo pipefail
           (cd packages/static-libs && bun run typecheck)
-          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/build-inputs.test.ts
+          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/library-sources.test.ts packages/static-libs/tests/build-inputs.test.ts
 
       - name: Run upstream static library tests on the Waffle runtime
         env:

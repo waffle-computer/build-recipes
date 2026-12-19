@@ -397,7 +397,6 @@ export async function runThreadedWasiWithMockGpu(
     if (op === THREAD_RPC_OP.GPU_CLOSE) {
       const rc = gpu.close(a0)
       Atomics.add(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT, 1)
-      Atomics.notify(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT)
       replyWorkerRpc(rpcI32, rc)
       wakePendingCompletions()
       return

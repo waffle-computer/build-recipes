@@ -1,68 +1,66 @@
 import assert from "node:assert/strict"
-import type { LibraryTest, LibraryTestContext } from "../../scripts/recipe.ts"
-import { ONETBB_TESTS, type OneTbbTest } from "./recipe.ts"
+import {
+  CONSUMER_PROGRAM,
+  type LibraryTest,
+  type LibraryTestContext,
+} from "../../scripts/recipe.ts"
+import {
+  lowWorkloadProgram,
+  ONETBB_LOW_WORKLOAD_TESTS,
+  ONETBB_TEST_PARTS,
+  type OneTbbLowWorkloadTest,
+  type OneTbbTest,
+} from "./recipe.ts"
 
-/** Upstream test cases a program skips, by doctest test-case name. */
-type CaseExclusions = Readonly<Partial<Record<OneTbbTest, readonly string[]>>>
+/** Upstream test cases of a program, by doctest test-case name. */
+type ProgramCases = Readonly<Partial<Record<OneTbbTest, readonly string[]>>>
+
+/** doctest filter for a program that is skipped whole. */
+const EVERY_CASE = "*"
 
 /**
- * Cases that hold more threads than the runtime gives a process (32). A thread holds its slot until
- * it is joined, so threads that have finished but are not yet joined count too. The counts are the
- * peak of created-but-unjoined threads under wasmtime with the same test program. Thread creation
- * fails with EAGAIN, and the case throws, aborts or (for resumable tasks) traps; some pass when
- * early threads finish quickly enough.
+ * Cases that start more threads than the runtime gives a process (32) and pass with the reduced
+ * counts of the program's low-workload build, where they run instead. In that build the threads of
+ * a loop wait for each other before they start, so they do contend.
+ */
+const LOW_WORKLOAD_CASES = {
+  // TestReaderWriterLock upgrades and downgrades under contention: 4 threads instead of 100.
+  conformance_mutex: ["ISO interface test", "Shared mutexes (reader/writer) test"],
+  // 16 threads instead of 256. With 32, they and oneTBB's own workers pass the limit.
+  test_collaborative_call_once: ["handles exceptions - stress test"],
+  // 32 threads instead of 128.
+  test_concurrent_vector: ["testing find primes"],
+} as const satisfies Readonly<Record<OneTbbLowWorkloadTest, readonly string[]>>
+
+/**
+ * Cases that need more than the runtime's 32 threads per process and have no low-workload build
+ * that passes everywhere. A thread counts until it exits, joined or not. Past the limit thread
+ * creation fails with EAGAIN, and the case throws, aborts, hangs or fails a check.
+ *
+ * oneTBB starts a worker per CPU, so a host with many CPUs brings the remaining cases of
+ * test_resumable_tasks and test_task_arena past the limit too. The README gives the CPU count.
  */
 const THREAD_LIMIT_CASES = {
-  // TestReaderWriterLock: NativeParallelFor(10000, grain 100), 103 and 100 threads.
-  conformance_mutex: ["ISO interface test", "Shared mutexes (reader/writer) test"],
-  // 256 threads each.
-  test_collaborative_call_once: [
-    "only calls once - stress test",
-    "handles exceptions - stress test",
-  ],
-  // TimeFindPrimes(128): 128 threads.
-  test_concurrent_vector: ["testing find primes"],
-  // NativeParallelFor(300): 300 threads.
+  // 256 threads. With 32 in the low-workload build it still passed only 1 of 7 runs.
+  test_collaborative_call_once: ["only calls once - stress test"],
+  // 300 threads each. With 30, "Limited parallelism" takes 90 s on 4 CPUs and over 150 s on 28;
+  // "Parallel read-write tests" takes 70 s on 4 CPUs and aborts on 28.
   test_overwrite_node: ["Limited parallelism"],
   test_write_once_node: ["Parallel read-write tests"],
   // Resumable tasks use the thread-based fallback on WASI: every suspended task parks a thread.
-  // Under wasmtime "Nested arena" peaks at 800-900 live threads and "Nested test for suspend and
-  // resume" passes 96 before it hangs there too. With a 32-thread cap oneTBB's suspend path traps
-  // when it cannot create the thread, under wasmtime as well.
   test_resumable_tasks: ["Nested arena", "Nested test for suspend and resume"],
+  // How many tasks are suspended at once depends on the CPU count. The first passed 99 of 100 runs
+  // on 4 CPUs and none of 10 on 28; the second passed all 400 on 4, 8 and 28 CPUs and none of 150
+  // on one.
+  test_task: ["Isolation + resumable tasks"],
+  conformance_resumable_tasks: ["Parallel test"],
   test_task_arena: [
-    // global_control(max_allowed_parallelism, 256) and an arena that waits for 255 workers.
+    // An arena that waits for 255 workers; the low-workload build's 23 pass on 4 CPUs, not on 28.
     "Default workers limit",
-    // Bunches of 4-7 detached threads plus arena workers: 38.
+    // Bunches of detached threads beside the arena's workers, in both builds.
     "Multiple waits",
   ],
-} as const satisfies CaseExclusions
-
-/**
- * Cases that hang on wasm32-wasip1-threads under wasmtime too, with the same binary built against
- * stock wasi-sdk, some of them intermittently. They pass natively.
- */
-const WASM_HANG_CASES = {
-  test_collaborative_call_once: ["multiple help"],
-  test_eh_algorithms: [
-    "parallel_for and parallel_reduce cancellation test #2",
-    "parallel_for_each cancellation test #2",
-    "parallel_pipeline cancellation test #2",
-  ],
-  test_eh_flow_graph: ["Testing several threads"],
-  test_flow_graph_priorities: ["Thread eager reaction"],
-} as const satisfies CaseExclusions
-
-/**
- * Cases that hang on the Waffle runtime only. They use three threads and pass under wasmtime with
- * the same binary in under a second; on the Waffle runtime they hang (600 s).
- */
-const RUNTIME_FAILURE_CASES = {
-  test_eh_algorithms: [
-    "parallel_pipeline exception handling test #2",
-    "parallel_pipeline exception handling test #3",
-  ],
-} as const satisfies CaseExclusions
+} as const satisfies ProgramCases
 
 /**
  * Cases that pass but create and join about 10,000 threads (at most 10 at once). That takes
@@ -73,29 +71,52 @@ const SLOW_THREAD_CREATION_CASES = {
   test_continue_node: ["Concurrency testing"],
   test_function_node: ["Concurrency test"],
   test_multifunction_node: ["Concurrency test"],
-} as const satisfies CaseExclusions
-
-const EXCLUSIONS: readonly CaseExclusions[] = [
-  THREAD_LIMIT_CASES,
-  WASM_HANG_CASES,
-  RUNTIME_FAILURE_CASES,
-  SLOW_THREAD_CREATION_CASES,
-]
+} as const satisfies ProgramCases
 
 /**
- * Programs whose test cases each run in their own process. Run as one process, test_eh_algorithms
- * hangs (twice in two runs, 400 s cap), while each of its cases passes alone.
- * Every other program runs once, which keeps the number of runtime processes (and Bun Workers) low.
+ * Cases that pass but create more than 1,000 threads each. Every guest thread is a new Bun Worker,
+ * and Bun 1.4.4 can corrupt its allocator's heap when a Worker exits: about 2 crashes per 100,000
+ * Workers. Re-enable with Worker reuse or Bun 1.5.
  */
-const PER_CASE_PROGRAMS: ReadonlySet<OneTbbTest> = new Set(["test_eh_algorithms"])
+const WORKER_CHURN_CASES = {
+  // 1,003 threads.
+  conformance_combinable: ["Parallel scenario"],
+  // Its two cases, "Test CQ Wrapparound" and "Test CBQ Wrapparound": 4,000 threads each.
+  test_concurrent_queue_whitebox: [EVERY_CASE],
+  // 2,000 threads.
+  test_enumerable_thread_specific: ["Key creation and deletion"],
+  // 1,001 threads.
+  test_global_control: ["test concurrent task_scheduler_handle destruction"],
+  // 1,008 threads.
+  test_limiter_node: ["Serial and parallel tests"],
+  // 3,914 threads.
+  test_resumable_tasks: ["Stress test with external threads"],
+} as const satisfies ProgramCases
+
+/**
+ * Programs with no doctest case to run here, checked by exit status alone. test_tbb_version is a
+ * compile-time check. The only cases of the other two need setrlimit (test_eh_thread) and CPU
+ * affinity (test_hw_concurrency), which WASI lacks.
+ */
+const CASELESS_PROGRAMS: ReadonlySet<OneTbbTest> = new Set([
+  "test_eh_thread",
+  "test_hw_concurrency",
+  "test_tbb_version",
+])
+
+/** Cases a program's normal build leaves out. */
+const EXCLUSIONS: readonly ProgramCases[] = [
+  LOW_WORKLOAD_CASES,
+  THREAD_LIMIT_CASES,
+  SLOW_THREAD_CREATION_CASES,
+  WORKER_CHURN_CASES,
+]
 
 /** doctest splits filters on commas; a literal comma in a test-case name is escaped. */
-function doctestFilter(name: string): string {
-  return name.replaceAll(",", "\\,")
+function doctestFilter(names: readonly string[]): string {
+  return names.map((name) => name.replaceAll(",", "\\,")).join(",")
 }
 
-/** `--list-test-cases` prints the names between two rules of `=`. */
-const LIST_RULE = /^=+$/
 /** doctest's closing summary, e.g. `test cases: 1 | 1 passed | 0 failed | 14 skipped`. */
 const SUMMARY = /test cases:\s*\d+\s*\|\s*(\d+) passed\s*\|\s*(\d+) failed/
 /** Enough of the doctest report to name the failing case. */
@@ -109,53 +130,60 @@ function excludedCases(program: OneTbbTest): readonly string[] {
   return EXCLUSIONS.flatMap((exclusions) => exclusions[program] ?? [])
 }
 
-/** Runs a test program and returns its doctest report; the program must exit 0. */
-async function runProgram(run: Run, program: OneTbbTest, args: readonly string[]) {
-  // The harness rejects a run that ends on a signal; name the case it was running.
-  const result = await run(program, args).catch((error: unknown) => {
-    throw new Error(`${program} ${args.join(" ")}`, { cause: error })
-  })
-  const report = decoder.decode(result.stdout)
-  const failure = `${program} ${args.join(" ")}: ${report.slice(-REPORT_TAIL_CHARS)}${result.stderr}`
-  assert.equal(result.code, 0, failure)
-  return { report, failure }
+/** Runs a test program, which must exit 0, and returns its doctest report. */
+async function runProgram(run: Run, program: string, args: readonly string[]): Promise<string> {
+  const result = await run(program, args)
+  const report = `${program} ${args.join(" ")}: ${decoder.decode(result.stdout)}${result.stderr}`
+  assert.equal(result.code, 0, report.slice(-REPORT_TAIL_CHARS))
+  return report
 }
 
-/** One case per process; the summary proves the name filter selected it. */
-async function runCase(run: Run, program: OneTbbTest, name: string) {
-  const { report, failure } = await runProgram(run, program, [`--test-case=${doctestFilter(name)}`])
+/** The number of cases that passed, from a report that must show no failed case. */
+function passedCases(report: string): number {
   const summary = SUMMARY.exec(report)
-  assert.ok(summary && Number(summary[1]) > 0 && Number(summary[2]) === 0, failure)
+  assert.ok(summary && Number(summary[2]) === 0, report.slice(-REPORT_TAIL_CHARS))
+  return Number(summary[1])
 }
 
-async function listTestCases(run: Run, program: OneTbbTest): Promise<ReadonlySet<string>> {
-  const listed = await run(program, ["--list-test-cases"])
-  assert.equal(listed.code, 0, `${program} --list-test-cases: ${listed.stderr}`)
-  const lines = decoder.decode(listed.stdout).split("\n")
-  const first = lines.findIndex((line) => LIST_RULE.test(line))
-  const last = lines.findLastIndex((line) => LIST_RULE.test(line))
-  assert.ok(first >= 0 && last > first, `${program} listed no test cases`)
-  return new Set(lines.slice(first + 1, last))
-}
-
-async function runEachCase(run: Run, program: OneTbbTest) {
-  const cases = await listTestCases(run, program)
-  const excluded = new Set(excludedCases(program))
-  for (const name of excluded) assert.ok(cases.has(name), `${program} has no case "${name}"`)
-  for (const name of cases) {
-    if (!excluded.has(name)) await runCase(run, program, name)
-  }
-}
-
-function excludeArgs(program: OneTbbTest): readonly string[] {
+/** Runs a program's normal build without its excluded cases. */
+async function runNormalBuild(run: Run, program: OneTbbTest) {
   const excluded = excludedCases(program)
-  if (excluded.length === 0) return []
-  return [`--test-case-exclude=${excluded.map(doctestFilter).join(",")}`]
+  if (excluded.includes(EVERY_CASE)) return
+  const args = excluded.length === 0 ? [] : [`--test-case-exclude=${doctestFilter(excluded)}`]
+  const report = await runProgram(run, program, args)
+  if (CASELESS_PROGRAMS.has(program)) return
+  assert.ok(passedCases(report) > 0, `${program} ran no case`)
 }
 
-export default (async ({ run }) => {
-  for (const program of ONETBB_TESTS) {
-    if (PER_CASE_PROGRAMS.has(program)) await runEachCase(run, program)
-    else await runProgram(run, program, excludeArgs(program))
+function isLowWorkloadTest(program: OneTbbTest): program is OneTbbLowWorkloadTest {
+  return (ONETBB_LOW_WORKLOAD_TESTS as readonly OneTbbTest[]).includes(program)
+}
+
+/** Runs the cases a program's low-workload build exists for; every one must pass. */
+async function runLowWorkloadBuild(run: Run, program: OneTbbLowWorkloadTest) {
+  const cases = LOW_WORKLOAD_CASES[program]
+  const report = await runProgram(run, lowWorkloadProgram(program), [
+    `--test-case=${doctestFilter(cases)}`,
+  ])
+  assert.equal(passedCases(report), cases.length, `${program} skipped a low-workload case`)
+}
+
+function runPrograms(programs: readonly OneTbbTest[]): LibraryTest {
+  return async ({ run }) => {
+    for (const program of programs) {
+      await runNormalBuild(run, program)
+      if (isLowWorkloadTest(program)) await runLowWorkloadBuild(run, program)
+    }
   }
-}) satisfies LibraryTest
+}
+
+/** The consumer project's program, whose main thread must steal a worker's task. */
+const runConsumer: LibraryTest = async ({ run }) => {
+  const result = await run(CONSUMER_PROGRAM, [])
+  assert.equal(result.code, 0, result.stderr)
+  assert.equal(decoder.decode(result.stdout), "stolen\n")
+}
+
+export default [runConsumer].concat(
+  ONETBB_TEST_PARTS.map(runPrograms),
+) satisfies readonly LibraryTest[]

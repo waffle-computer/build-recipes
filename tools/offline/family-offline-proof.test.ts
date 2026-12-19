@@ -18,7 +18,7 @@ import { rawRoutesForFamily } from "../../scripts/build-family.ts"
 import { readFamilyInventory } from "../family-spec.ts"
 import { admitProgramArtifacts, type AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
-import { wasiLibcNotices } from "../program-notices.ts"
+import { wasiLibcNotices } from "../notices/library-notices.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
 import { CANONICAL_FAMILIES, expectedMediaTypeForFilename, FAMILY } from "../release-schema.ts"
@@ -872,12 +872,12 @@ describe("verifyFamilyOfflineProof", () => {
     ).toThrow(/Missing linked route/)
   })
 
-  test("resolves all 48 canonical program raw routes across all 15 families", () => {
+  test("resolves all 49 canonical program raw routes across all 15 families", () => {
     let totalPrograms = 0
     for (const family of CANONICAL_FAMILIES) {
       totalPrograms += countVerifiedFamilyRoutes(family)
     }
-    expect(totalPrograms).toBe(48)
+    expect(totalPrograms).toBe(49)
   })
 
   test(

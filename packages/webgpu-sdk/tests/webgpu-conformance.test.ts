@@ -47,6 +47,7 @@ beforeAll(async () => {
     target: WASI_THREADS_TARGET,
     name: "threaded_conformance_guest",
     sources: [join(sdkDemosDir, "threaded_conformance_guest.c")],
+    extraLibs: ["-Wl,--wrap=pthread_mutex_unlock", "-Wl,--wrap=pthread_join"],
   })
   threadedWaylandStressWasmPath = linkWebGpuGuest(sdk, {
     target: WASI_THREADS_TARGET,
@@ -352,7 +353,7 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         )
       })
 
-      test("10. P1 #3 & Gap (b): >4096 unfinished encoder+pass drops reclaim slots + active_pass nesting validation", () => {
+      test("10. P1 #3 & Gap (b): >16384 unfinished encoder+pass drops reclaim slots + active_pass nesting validation", () => {
         const mock = runScenario("encoder-cycle-nesting")
         const encReleaseCount = countReleasedKind(mock, ["command_encoder"])
         const passReleaseCount = countReleasedKind(mock, [
@@ -360,8 +361,8 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           "compute_pass_encoder",
         ])
         assert.ok(
-          encReleaseCount >= 4202,
-          `expected >=4202 published command_encoder releases, got ${encReleaseCount}`,
+          encReleaseCount >= 16502,
+          `expected >=16502 published command_encoder releases, got ${encReleaseCount}`,
         )
         assert.equal(
           passReleaseCount,
@@ -496,6 +497,7 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         assert.ok(res.stdout.includes("THREADED_ENCODER_SYNC_OK"))
         assert.ok(res.stdout.includes("THREADED_REENTRANT_POLL_OK"))
         assert.ok(res.stdout.includes("THREADED_FIFO_BACKPRESSURE_OK"))
+        assert.ok(res.stdout.includes("THREADED_SATURATED_REQ_DEV_DROP_OK"))
         assert.ok(res.stdout.includes("THREADED_PRE_ARRIVAL_OK"))
         assert.ok(res.stdout.includes("THREADED_DISPATCHER_SELF_RELEASE_OK"))
         assert.ok(res.stdout.includes("THREADED_INFLIGHT_MAP_FINAL_DROP_OK"))
@@ -533,6 +535,35 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           map1Idx >= 0 && map2Idx > map1Idx,
           `Expected FIFO_MAP_1 published strictly before FIFO_MAP_2, got indices ${map1Idx}, ${map2Idx}`,
         )
+      })
+
+      for (const scenario of ["reopen", "blocked"]) {
+        test(`threaded last release frees a single connection slot: ${scenario}`, async () => {
+          const mock = new MockGpuService()
+          const res = await runThreadedWasiWithMockGpu(
+            threadedGuestWasmPath,
+            ["threaded_conformance_guest", scenario],
+            mock,
+          )
+          assert.equal(res.exitCode, 0, res.stderr)
+          assert.ok(res.stdout.includes(`PASS ${scenario}`))
+          assert.ok(mock.stats.openCount > 1)
+          assert.equal(mock.stats.closeCount, mock.stats.openCount)
+          assert.equal(countReleasedKind(mock, ["adapter"]), mock.stats.openCount)
+        })
+      }
+
+      test("final release joins a nested barrier reader without starting an error callback", async () => {
+        const mock = new MockGpuService()
+        const res = await runThreadedWasiWithMockGpu(
+          threadedGuestWasmPath,
+          ["threaded_conformance_guest", "barrier"],
+          mock,
+        )
+        assert.equal(res.exitCode, 0, res.stderr)
+        assert.ok(res.stdout.includes("PASS barrier"))
+        assert.equal(mock.stats.closeCount, 1)
+        assert.equal(countReleasedKind(mock, ["device"]), 1)
       })
 
       test("24. instance drop retires AllowSpontaneous & rejects post-drop async requests with zero stranded refs", () => {

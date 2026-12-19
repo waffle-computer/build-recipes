@@ -1,0 +1,18 @@
+`--trials 0` skips the benchmark that follows the format tests. It times reading and writing
+4096x2048 images with every tile size.
+
+--- a/src/libOpenImageIO/imageinout_test.cpp
++++ b/src/libOpenImageIO/imageinout_test.cpp
+@@ -1110,8 +1110,10 @@ main(int argc, char* argv[])
+     test_span_nonzero_origin();
+     test_read_other_miplevel();
+     test_read_near_int_limit();
+-    benchmark_tile_sizes("exr", TypeHalf, 4);
+-    benchmark_tile_sizes("tif", TypeUInt16, 16);
++    if (ntrials > 0) {
++        benchmark_tile_sizes("exr", TypeHalf, 4);
++        benchmark_tile_sizes("tif", TypeUInt16, 16);
++    }
+ 
+     return unit_test_failures;
+ }

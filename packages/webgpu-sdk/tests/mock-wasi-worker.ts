@@ -193,6 +193,9 @@ function runWorker(init: WorkerInitMessage): void {
         }
         return 0
       },
+      // libc announces a secondary's exit before it wakes a joiner. This mock caps no threads, so
+      // there is no place to free.
+      thread_exit: (): number => 0,
     },
     runtime_gpu: {
       open: (flags: number, outPtr: number): number =>
@@ -221,13 +224,6 @@ function runWorker(init: WorkerInitMessage): void {
         }
       },
       gpu_close_count: (): number => Atomics.load(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT),
-      wait_gpu_close_count: (targetCount: number): number => {
-        for (;;) {
-          const cur = Atomics.load(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT)
-          if (cur >= targetCount) return cur
-          Atomics.wait(parkedI32, PARKED_SYNC_SLOT.CLOSE_COUNT, cur, PARKED_WAIT_SLICE_MS)
-        }
-      },
     },
   })
 

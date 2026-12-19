@@ -24,7 +24,6 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   effectiveBuildEnv,
-  hashDirectoryTree,
   hashTrackedInputs,
   measureHostTool,
   measureNodeToolchain,
@@ -34,15 +33,23 @@ import {
   type TrackedFileDigest,
   type WasiSdkFingerprint,
 } from "../../../tools/staged-cache/primitives.ts"
+import { readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
 import {
   SOURCE_RECEIPT_FILE,
-  ensurePreparedPythonSource,
+  verifiedPythonSource,
   pythonSource,
   regularFiles,
   sha256,
 } from "./python-source.ts"
-import { ensureZlib, zlibConfigureEnv, zlibPrefix } from "./zlib.ts"
+import {
+  ensurePythonLibraries,
+  mapPythonLibraries,
+  pythonLibraryConfigureEnv,
+  pythonLibraryPrefixes,
+  type PythonLibrary,
+  type PythonLibraryPrefixes,
+} from "./static-libraries.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
 const repositoryRoot = resolve(packageRoot, "../..")
@@ -71,6 +78,8 @@ export interface LibpythonReceipt {
   readonly target: typeof LIBPYTHON_TARGET
   readonly cpython: typeof pythonSource
   readonly patches: readonly SourcePatch[]
+  /** Version of every packages/static-libs library whose archive the prefix holds. */
+  readonly staticLibraries: Readonly<Record<PythonLibrary, string>>
   readonly sdk: string
   readonly sysrootIdentity: string
   readonly configure: readonly string[]
@@ -111,7 +120,11 @@ function libpythonRecipe(env: NodeJS.ProcessEnv): WasiBuildRecipe {
 }
 
 export function libpythonToolchain(env: NodeJS.ProcessEnv = process.env) {
-  return wasiBuildConfiguration(libpythonRecipe(env), { profile: true, sockets: true })
+  return wasiBuildConfiguration(libpythonRecipe(env), {
+    profile: true,
+    sockets: true,
+    locks: true,
+  })
 }
 
 /** The resolved configuration fields the threaded host build reads. */
@@ -125,8 +138,8 @@ export interface LibpythonPlanInputs {
   /** Absolute path of the Node binary the host runner starts. */
   readonly node: string
   readonly wasiCommand: string
-  /** Install prefix of the packages/static-libs zlib; its store path names its exact-input key. */
-  readonly zlibPrefix: string
+  /** Install prefixes of the linked static libraries; a store path names its exact-input key. */
+  readonly libraries: PythonLibraryPrefixes
   readonly maxMemoryBytes: number
   /** Host build directory and its generated `build/lib.*` directory, relative to the source. */
   readonly buildPrefix: string
@@ -152,7 +165,7 @@ export function defaultLibpythonPlanInputs(
 ): LibpythonPlanInputs {
   return {
     config,
-    zlibPrefix: zlibPrefix(LIBPYTHON_TARGET, env),
+    libraries: pythonLibraryPrefixes(LIBPYTHON_TARGET, env),
     node: execFileSync("node", ["-p", "process.execPath"], { encoding: "utf8" }).trim(),
     wasiCommand: wasiCommandPath(),
     maxMemoryBytes: PROGRAM_MAX_MEMORY_BYTES,
@@ -181,7 +194,7 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       LDFLAGS: [target, `-Wl,--max-memory=${inputs.maxMemoryBytes}`]
         .concat(config.cLinkFlags)
         .join(" "),
-      ...zlibConfigureEnv(inputs.zlibPrefix),
+      ...pythonLibraryConfigureEnv(inputs.libraries),
     },
     configure: [
       "configure-host",
@@ -195,9 +208,10 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
       // forkpty() needs fork(), which this build does not have. configure only tries to link it, and
-      // falls back to libutil.
+      // falls back to libutil and libbsd.
       "ac_cv_func_forkpty=no",
       "ac_cv_lib_util_forkpty=no",
+      "ac_cv_lib_bsd_forkpty=no",
     ],
   }
 }
@@ -225,11 +239,7 @@ export interface LibpythonKeyInputs {
   readonly cpython: typeof pythonSource
   readonly patches: readonly SourcePatch[]
   readonly plan: LibpythonPlan
-  readonly sysroot: {
-    readonly identity: string
-    /** Tree digest of a `WAFFLE_DEV_SYSROOT` target, which its identity does not describe. */
-    readonly development: string | null
-  }
+  readonly sysrootIdentity: string
   readonly toolchains: {
     readonly wasiSdk: WasiSdkFingerprint
     readonly node: NodeToolchainFingerprint
@@ -237,17 +247,6 @@ export interface LibpythonKeyInputs {
   }
   readonly env: Readonly<Record<string, string>>
   readonly files: readonly TrackedFileDigest[]
-}
-
-/** A pinned sysroot is named by its recipe identity; a development sysroot also by its tree. */
-export function libpythonSysrootInputs(
-  config: Pick<LibpythonToolchain, "identity" | "sysroot">,
-  env: NodeJS.ProcessEnv,
-): LibpythonKeyInputs["sysroot"] {
-  return {
-    identity: config.identity,
-    development: env.WAFFLE_DEV_SYSROOT ? hashDirectoryTree(config.sysroot) : null,
-  }
 }
 
 /** Measures the inputs from the same resolved configuration and plan `compile` uses. */
@@ -261,7 +260,7 @@ export function measureLibpythonKeyInputs(
     cpython: pythonSource,
     patches: threadedHostPatches(),
     plan: libpythonPlan(planInputs),
-    sysroot: libpythonSysrootInputs(config, env),
+    sysrootIdentity: config.identity,
     toolchains: {
       wasiSdk: measureWasiSdk(repositoryRoot, env, [LIBPYTHON_TARGET]),
       node: measureNodeToolchain(repositoryRoot, env),
@@ -298,8 +297,8 @@ function makeWords(hostDir: string, printer: string, name: string): string[] {
 }
 
 /**
- * libpython3.15.a, then the HACL*, expat and zlib archives its built-in modules need (CPython's
- * `libainstall` installs none of them), then the system libraries, as CPython links itself.
+ * libpython3.15.a, then the HACL*, expat and static library archives its built-in modules
+ * need (CPython's `libainstall` installs none of them), then the system libraries, as CPython links itself.
  */
 function installPrefix(hostDir: string, prefix: string, printer: string, buildDirectory: string) {
   run("make", ["inclinstall", `prefix=${prefix}`], hostDir, process.env)
@@ -339,8 +338,9 @@ async function compile(
   const { config } = inputs
   assert.ok(hasSysrootOutputs(config.sysroot, LIBPYTHON_TARGET), "Incomplete threads sysroot")
   const plan = libpythonPlan(inputs)
+  const pins = readStaticLibraryLock(repositoryRoot)
   const source = resolve(work, "source")
-  cpSync(await ensurePreparedPythonSource(packageRoot), source, {
+  cpSync(await verifiedPythonSource(packageRoot), source, {
     recursive: true,
     errorOnExist: true,
   })
@@ -372,6 +372,7 @@ async function compile(
     target: LIBPYTHON_TARGET,
     cpython: pythonSource,
     patches,
+    staticLibraries: mapPythonLibraries((library) => pins[library].version),
     sdk: readFileSync(resolve(config.sdk, "VERSION"), "utf8").trim(),
     sysrootIdentity: config.identity,
     configure: plan.configure.map((arg) =>
@@ -427,7 +428,7 @@ export async function ensureLibpython(env: NodeJS.ProcessEnv = process.env): Pro
     const output = resolve(staging, "entry")
     mkdirSync(output)
     prepareSysroot(env)
-    await ensureZlib(LIBPYTHON_TARGET, env)
+    await ensurePythonLibraries(LIBPYTHON_TARGET, env)
     const receipt = await compile(resolve(staging, "work"), output, key, planInputs, env)
     writeFileSync(resolve(output, LIBPYTHON_RECEIPT), `${JSON.stringify(receipt, null, 2)}\n`)
     renameSync(output, entry)

@@ -1,0 +1,32 @@
+{
+  "pin": "7e23daf05f0ab028570d709ce48d724802baa6e4fbfa4db9b7cee3b72ee2062b",
+  "files": [
+    "expat/lib/ascii.h",
+    "expat/lib/asciitab.h",
+    "expat/lib/expat.h",
+    "expat/lib/expat_external.h",
+    "expat/lib/iasciitab.h",
+    "expat/lib/internal.h",
+    "expat/lib/latin1tab.h",
+    "expat/lib/nametab.h",
+    "expat/lib/siphash.h",
+    "expat/lib/utf8tab.h",
+    "expat/lib/xmlparse.c",
+    "expat/lib/xmlrole.c",
+    "expat/lib/xmlrole.h",
+    "expat/lib/xmltok.c",
+    "expat/lib/xmltok.h",
+    "expat/lib/xmltok_impl.c",
+    "expat/lib/xmltok_impl.h",
+    "expat/lib/xmltok_ns.c"
+  ],
+  "inputs": ["expat/expat_config.h.cmake", "expat/run.sh.in"],
+  "licenses": {
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/COPYING",
+      "expat/COPYING": "licenses/COPYING"
+    },
+    "excluded": {}
+  }
+}
