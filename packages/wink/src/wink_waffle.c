@@ -919,7 +919,9 @@ bool wink_waffle_configure_surface(
     cfg.width = width;
     cfg.height = height;
     cfg.alphaMode = opaque ? WGPUCompositeAlphaMode_Opaque : WGPUCompositeAlphaMode_Premultiplied;
-    cfg.presentMode = WGPUPresentMode_Fifo;
+    /* A frame that still waits gives way to the next one, so a swap need not skip its frame.
+       Pacing is wink_waffle_wait_shown's. */
+    cfg.presentMode = WGPUPresentMode_Mailbox;
     wgpuSurfaceConfigure(surf, &cfg);
 
     if (!surface_is_healthy(surf)) {
@@ -1014,7 +1016,18 @@ static WinkWaffleSwapResult classify_acquire_failure(
         && revoke == WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
         return rebind_swap_state(io_configured, io_confirmed);
     }
+    /* This frame is lost and reported, but configuring again would cancel the ones that wait. */
+    if (status == WGPUSurfaceGetCurrentTextureStatus_Timeout) return WINK_WAFFLE_SWAP_NO_CANVAS;
     return fail_swap_state(io_configured, io_confirmed);
+}
+
+/* As Mesa's WebAssembly wait for an animation frame. Mesa on Wayland waits without a limit, which
+   holds a program in its swap for as long as its window is hidden. */
+#define WINK_WAFFLE_SHOWN_WAIT_NS UINT64_C(1000000000)
+
+void wink_waffle_wait_shown(void *surface) {
+    if (surface == NULL || wink_device_lost() != 0) return;
+    (void)waffle_wgpu_surface_wait_shown((WGPUSurface)surface, WINK_WAFFLE_SHOWN_WAIT_NS);
 }
 
 WinkWaffleSwapResult wink_waffle_swap_surface(
@@ -1054,15 +1067,6 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
     WGPUSurfaceTexture current = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(surf, &current);
 
-    if (current.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
-        if (current.texture != NULL) wgpuTextureRelease(current.texture);
-        if (wink_device_lost() != 0) {
-            return fail_swap_state(io_configured, io_confirmed);
-        }
-        /* Retain *io_configured = true on Timeout: reconfiguring cancels the pending frame. */
-        return WINK_WAFFLE_SWAP_TIMEOUT;
-    }
-
     bool acquired_ok = current.texture != NULL
         && (current.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal
             || current.status == WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal);
@@ -1082,13 +1086,15 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
 
     WGPUStatus present = wgpuSurfacePresent(surf);
     wgpuTextureRelease(current.texture);
-    if (present != WGPUStatus_Success) {
-        if (surface_has_resize_revoke(surf)) {
-            return rebind_swap_state(io_configured, io_confirmed);
-        }
-        return fail_swap_state(io_configured, io_confirmed);
+    if (present == WGPUStatus_Success) return WINK_WAFFLE_SWAP_OK;
+
+    WinkWaffleSurfaceHealth health = wink_waffle_surface_health(surf);
+    /* A flush timeout leaves the committed frame in Wayland's queue. */
+    if (health == WINK_WAFFLE_SURFACE_HEALTHY) return WINK_WAFFLE_SWAP_NO_CANVAS;
+    if (health == WINK_WAFFLE_SURFACE_NEEDS_REBIND) {
+        return rebind_swap_state(io_configured, io_confirmed);
     }
-    return WINK_WAFFLE_SWAP_OK;
+    return fail_swap_state(io_configured, io_confirmed);
 }
 
 void wink_waffle_yield_frames(int frames) {

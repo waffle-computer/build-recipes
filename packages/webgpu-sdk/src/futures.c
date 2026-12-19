@@ -12,7 +12,7 @@ enum {
 };
 #endif
 
-static uint64_t monotonic_now_ns(void) {
+uint64_t waffle_wgpu_monotonic_now_ns(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0u;
     return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
@@ -1192,6 +1192,10 @@ static void handle_token_record(
             slot.sync_reply->header_status = hdr->status;
             slot.sync_reply->status_u32 = (uint32_t)rep.status;
             slot.sync_reply->ticket_u32 = rep.ticket;
+            /* Counted here and not after the wait: a credit in the same batch may follow. */
+            if (hdr->status == 0 && rep.status == WGPUStatus_Success) {
+                waffle_wgpu_surface_on_presented((struct WGPUSurfaceImpl *)slot.target_obj);
+            }
         }
         return;
     }
@@ -1598,7 +1602,7 @@ WGPUWaitStatus wgpuInstanceWaitAny(
         return WGPUWaitStatus_TimedOut;
     }
 
-    uint64_t start_ns = (timeoutNS == UINT64_MAX) ? 0u : monotonic_now_ns();
+    uint64_t start_ns = (timeoutNS == UINT64_MAX) ? 0u : waffle_wgpu_monotonic_now_ns();
     for (;;) {
         flush_spontaneous_between_waits(conn);
         if (has_any_wait_ready(conn, futureCount, futures)) {
@@ -1607,7 +1611,7 @@ WGPUWaitStatus wgpuInstanceWaitAny(
         }
         int64_t wait_ns = -1;
         if (timeoutNS != UINT64_MAX) {
-            uint64_t elapsed = monotonic_now_ns() - start_ns;
+            uint64_t elapsed = waffle_wgpu_monotonic_now_ns() - start_ns;
             if (elapsed >= timeoutNS) {
                 for (size_t i = 0u; i < futureCount; ++i) futures[i].completed = WGPU_FALSE;
                 waffle_wgpu_conn_unlock_and_dispatch(conn);
