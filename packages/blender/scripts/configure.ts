@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { mkdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { WASI_THREADS_TARGET, wasiCommandPath } from "@waffle-os/runtime/tooling"
 import { resolveHostTool } from "../../../tools/staged-cache/primitives.ts"
 import {
@@ -84,6 +84,18 @@ function blenderConfigureArgs(
   ].concat(dependencies.cmakeOptions, blenderFeatures())
 }
 
+/** Configure the build directory that Ninja will use for Blender. */
+export function configureBlenderTree(
+  cmake: string,
+  build: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+): void {
+  // A cached <Package>_DIR wins over CMAKE_PREFIX_PATH while the old store entry exists.
+  // Reset CMake discovery and its source root, keeping Ninja outputs and the compiler cache.
+  runTool(cmake, ["--fresh"].concat(args), dirname(build), env)
+}
+
 /** Prepare the source and every dependency, then configure one Ninja build tree. */
 export async function configureBlender(
   env: NodeJS.ProcessEnv = process.env,
@@ -117,13 +129,13 @@ export async function configureBlender(
   const buildEnv = pkgConfigEnv(host.env, dependencies.pkgConfigDirs.join(":"))
   const emulator = generatorEmulator(resolveHostTool("node", repoRoot, env))
   const python = resolveHostTool("python3", repoRoot, env)
-  runTool(
+  configureBlenderTree(
     host.tools.cmake,
+    dirs.build,
     baseConfigureArgs(dirs, dependencies.prefixes, toolchain).concat(
       blenderConfigureArgs(emulator, python, dependencies),
       compilerCache(env),
     ),
-    workRoot,
     buildEnv,
   )
   const ninja = readFileSync(join(dirs.build, "build.ninja"), "utf8")
