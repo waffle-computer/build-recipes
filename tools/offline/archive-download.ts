@@ -2,6 +2,11 @@ import { releaseDownload } from "@waffle-os/runtime/tooling"
 import { readPinnedUpstreamArchive, sha256Hex } from "../runtime-bootstrap.ts"
 import type { PinnedUpstreamArchive } from "./upstream-archives.ts"
 
+const BLENDER_ARCHIVE_ORIGIN = "https://download.blender.org/"
+const BLENDER_ARCHIVE_MIRRORS = [
+  "https://ftp.halifax.rwth-aachen.de/blender/",
+  "https://mirrors.ocf.berkeley.edu/blender/",
+]
 const GNU_ARCHIVE_ORIGIN = "https://ftp.gnu.org/gnu/"
 
 /** Tried in order once the origin fails to serve the archive. The pin decides what is accepted. */
@@ -28,11 +33,18 @@ export interface ArchiveDownloadOptions {
 
 type DownloadTimeouts = Required<ArchiveDownloadOptions>
 
-/** The pinned URL, followed by the same path on each GNU mirror when the pin is on ftp.gnu.org. */
+const ARCHIVE_MIRRORS = new Map<string, readonly string[]>([
+  [GNU_ARCHIVE_ORIGIN, GNU_ARCHIVE_MIRRORS],
+  [BLENDER_ARCHIVE_ORIGIN, BLENDER_ARCHIVE_MIRRORS],
+])
+
 export function archiveDownloadUrls(url: string): readonly string[] {
-  if (!url.startsWith(GNU_ARCHIVE_ORIGIN)) return [url]
-  const path = url.slice(GNU_ARCHIVE_ORIGIN.length)
-  return [url].concat(GNU_ARCHIVE_MIRRORS.map((mirror) => `${mirror}${path}`))
+  for (const [origin, mirrors] of ARCHIVE_MIRRORS) {
+    if (!url.startsWith(origin)) continue
+    const path = url.slice(origin.length)
+    return [url].concat(mirrors.map((base) => base + path))
+  }
+  return [url]
 }
 
 async function requestArchive(

@@ -375,6 +375,7 @@ const BLENDER_INPUTS = [
   ".github/actions/wasi-sdk/",
   ".github/actions/wasi-libc-cache/",
   ".github/actions/program-sdk/",
+  ".github/actions/program-optimizer/",
   ".github/actions/python-driver/",
   "scripts/ci-plan.ts",
   "scripts/wink-cache-key.sh",

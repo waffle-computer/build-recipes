@@ -113,6 +113,7 @@ export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   "tools/notices/ninja-sources.ts",
   "tools/notices/printed-notices.ts",
   "tools/notices/source-notices.ts",
+  "tools/offline/archive-download.ts",
   "tools/pinned-source.ts",
   "tools/static-libraries.ts",
   "tools/staged-cache/static-library-key.ts",
