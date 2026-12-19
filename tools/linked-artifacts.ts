@@ -167,6 +167,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   {
+    id: "coreutils-sleep-crate-rust",
+    packageName: "coreutils",
+    commands: ["sleep"],
+    target: wasiTarget,
+  },
+  {
     id: "coreutils-clear-ncurses-c",
     packageName: "coreutils",
     commands: ["clear"],

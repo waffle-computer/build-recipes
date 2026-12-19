@@ -267,6 +267,15 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["coreutils-sleep-crate-rust/sleep"],
+    {
+      runtime_fs: "cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "clock_nanosleep signal",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
     ["coreutils-clear-ncurses-c/clear"],
     {
       runtime_fs:
