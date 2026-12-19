@@ -7,6 +7,7 @@ import { BLENDER_INSTALL } from "../../scripts/install.ts"
 import { workRoot } from "../../scripts/lock.ts"
 import type { RegisteredTest } from "../../scripts/registered-tests.ts"
 import { EXPECTED_FAILURES } from "./expected-failures.ts"
+import { backgroundArgs } from "./invocation.ts"
 import { checkOutcome } from "./outcome.ts"
 import { SessionPool } from "./session-pool.ts"
 
@@ -44,7 +45,9 @@ const pool = new SessionPool(size, RUN_DEADLINE_MS, LOGS)
 afterAll(() => pool.dispose())
 
 describe("Blender's own background tests", () => {
-  const runs = selected.map(({ name, args }) => {
+  const runs = selected.map((registration) => {
+    const { name } = registration
+    const args = backgroundArgs(registration)
     const log = join(LOGS, `${name.replaceAll("/", "-")}.log`)
     return { name, log, result: pool.run({ args, cwd: "/tmp", log }) }
   })

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { readCTestCommands, registeredTests } from "../scripts/registered-tests.ts"
 import { parseLfsPointer } from "../scripts/test-data.ts"
+import { backgroundArgs } from "./background/invocation.ts"
 
 const OBJECT = "ab".repeat(32)
 
@@ -21,6 +22,18 @@ function readFixture(cmake: string, read: typeof registeredTests = readCTestComm
 }
 
 describe("CTest registrations", () => {
+  test("sets eight threads before the OBJ and PLY import scripts only", () => {
+    const prefix = ["--background", "--python-expr", "setup()"]
+    const script = ["--python", "import.py", "--", "--testdir", "/files"]
+    const args = prefix.concat(script)
+    for (const name of ["io_obj_import", "io_ply_import"]) {
+      assert.deepEqual(backgroundArgs({ name, args }), prefix.concat("--threads", "8", script))
+    }
+    for (const name of ["io_obj_export", "io_ply_export", "io_fbx_import"]) {
+      assert.deepEqual(backgroundArgs({ name, args }), args)
+    }
+  })
+
   test("keeps the same guest arguments from CMake 3.31 and 4.5", () => {
     const cases = [
       String.raw`add_test([=[geo_node_a/b]=] "/usr/bin/blender" "--background" "--python-expr" "a=\"x\";b='y'" "/d/f.blend")`,
