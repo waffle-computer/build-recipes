@@ -36,6 +36,14 @@ export const WASI_ERRNO = {
   EPIPE: -64,
 } as const
 
+/** Its frames are shown as soon as they are presented. */
+const SURFACE_SHOWN_AT_ONCE = 104
+/** Refuses each frame after the first this often, with a credit beside every refusal. */
+const SURFACE_REFUSALS_PER_FRAME = new Map([
+  [105, 1],
+  [106, 3],
+])
+
 const MOCK_LIMITS = {
   MAX_LOGICAL_BYTES: 16 * 1024 * 1024,
   MAX_WIRE_INFLIGHT: 64,
@@ -88,6 +96,7 @@ interface MockSurface {
   readonly surfaceId: number
   hasCredit: boolean
   presentCount: number
+  refusals: number
 }
 
 interface MockPayloadSlot {
@@ -659,6 +668,7 @@ export class MockGpuService {
         surfaceId,
         hasCredit: true,
         presentCount: 0,
+        refusals: 0,
       })
       return true
     }
@@ -688,6 +698,11 @@ export class MockGpuService {
           texture: result!,
           status: gpuEnum("enum.surface_get_current_texture_status", "timeout"),
         })
+        if (surf.refusals > 0) {
+          surf.refusals -= 1
+          surf.hasCredit = surf.refusals === 0
+          this.#pushReply("frame-credit", 0, 0, { surface: surf.handle })
+        }
         return true
       }
       this.#pushReply("surface-texture", token, 0, {
@@ -701,7 +716,8 @@ export class MockGpuService {
       assert.ok(surf, "Unknown surface in present")
       surf.presentCount += 1
       this.stats.surfacePresentsBySurfaceId.set(surf.surfaceId, surf.presentCount)
-      if (surf.surfaceId === 101) {
+      surf.refusals = SURFACE_REFUSALS_PER_FRAME.get(surf.surfaceId) ?? 0
+      if (surf.surfaceId === 101 || surf.refusals > 0) {
         surf.hasCredit = false
       }
       const ticket = surf.surfaceId >= 200 ? surf.presentCount : 0
@@ -709,6 +725,8 @@ export class MockGpuService {
         status: gpuEnum("enum.status", "success"),
         ticket,
       })
+      if (surf.surfaceId === SURFACE_SHOWN_AT_ONCE)
+        this.#pushReply("frame-credit", 0, 0, { surface: surf.handle })
       return true
     }
     return false

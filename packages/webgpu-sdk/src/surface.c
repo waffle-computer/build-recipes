@@ -1,5 +1,8 @@
 #include "waffle_wgpu_internal.h"
 
+/* Only the lookup is weak. The optional Wayland library supplies the definition. */
+__attribute__((weak)) extern const WaffleWgpuWaylandBridge *waffle_wgpu_wayland_bridge_default(void);
+
 static const WaffleWgpuWaylandBridge *g_registered_wayland_bridge = NULL;
 
 void waffle_wgpu_register_wayland_bridge(const WaffleWgpuWaylandBridge *bridge) {
@@ -47,8 +50,13 @@ static struct WGPUSurfaceImpl *find_surface(WaffleWgpuConnection *conn, WaffleGp
 void waffle_wgpu_surface_on_frame_credit(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle) {
     struct WGPUSurfaceImpl *surf = find_surface(conn, surface_handle);
     if (surf == NULL) return;
+    if (surf->unshown_frames > 0u) surf->unshown_frames -= 1u;
     surf->awaiting_credit = 0u;
     surf->frame_credit_pending = 1u;
+}
+
+void waffle_wgpu_surface_on_presented(struct WGPUSurfaceImpl *surf) {
+    surf->unshown_frames += 1u;
 }
 
 void waffle_wgpu_surface_on_lost(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle) {
@@ -73,8 +81,14 @@ void waffle_wgpu_surfaces_mark_all_lost(WaffleWgpuConnection *conn) {
 }
 
 enum {
-    WAFFLE_WL_POLL_STACK_CAP = 16u
+    WAFFLE_WL_POLL_STACK_CAP = 16u,
+    /* Slow down at four buffers. After the wait we still try to acquire. */
+    WAFFLE_WL_HELD_BUFFER_THRESHOLD = 4u
 };
+
+/* How long a wait for one source of events leaves the other unread. */
+#define WAFFLE_SURFACE_WAIT_SLICE_NS UINT64_C(50000000)
+#define WAFFLE_SURFACE_WAIT_NS UINT64_C(1000000000)
 
 typedef struct WaffleWaylandPollTarget {
     struct WGPUSurfaceImpl *surf;
@@ -267,6 +281,8 @@ void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *c
     surface->height = config->height;
     surface->format = config->format;
     surface->usage = config->usage;
+    surface->present_mode = config->presentMode;
+    surface->unshown_frames = 0u;
     surface->configured = 1u;
     surface->awaiting_credit = 0u;
     surface->frame_credit_pending = 0u;
@@ -279,6 +295,7 @@ void wgpuSurfaceUnconfigure(WGPUSurface surface) {
     WaffleWgpuConnection *conn = surface->header.conn;
     waffle_wgpu_conn_lock(conn);
     surface->configured = 0u;
+    surface->unshown_frames = 0u;
     surface->awaiting_credit = 0u;
     surface->frame_credit_pending = 0u;
     release_current_texture_ref(surface);
@@ -303,6 +320,72 @@ static int surface_is_lost_or_revoked(WaffleWgpuConnection *conn, struct WGPUSur
     return 0;
 }
 
+static void dispatch_surface_wayland_from_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surf,
+    uint64_t timeout_ns
+) {
+    if (surf->wl_surface == NULL || surf->wl_bridge->dispatch_private_queue == NULL) return;
+    waffle_wgpu_obj_retain_internal(&surf->header);
+    waffle_mutex_unlock(&conn->mutex);
+    surf->wl_bridge->dispatch_private_queue(surf->wl_surface, timeout_ns);
+    waffle_mutex_lock(&conn->mutex);
+    waffle_wgpu_obj_release_internal_locked(&surf->header);
+}
+
+/* The length of the next step of a wait, or 0 once the deadline passed. */
+static uint64_t next_wait_slice_ns(uint64_t deadline_ns) {
+    uint64_t now = waffle_wgpu_monotonic_now_ns();
+    if (now >= deadline_ns) return 0u;
+    uint64_t left = deadline_ns - now;
+    return left < WAFFLE_SURFACE_WAIT_SLICE_NS ? left : WAFFLE_SURFACE_WAIT_SLICE_NS;
+}
+
+static WaffleWgpuSurfaceWait surface_wait_shown_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    uint64_t timeout_ns
+) {
+    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + timeout_ns;
+    while (!surface_is_lost_or_revoked(conn, surface)) {
+        if (surface->unshown_frames == 0u) return WAFFLE_WGPU_SURFACE_WAIT_SHOWN;
+        uint64_t slice = next_wait_slice_ns(deadline);
+        if (slice == 0u) return WAFFLE_WGPU_SURFACE_WAIT_TIMED_OUT;
+        /* Sends a commit that is still queued, and learns of a window that went away. */
+        dispatch_surface_wayland_from_locked(conn, surface, 0u);
+        if (waffle_wgpu_drain_completions(conn, (int64_t)slice) < 0) break;
+    }
+    return WAFFLE_WGPU_SURFACE_WAIT_LOST;
+}
+
+WaffleWgpuSurfaceWait waffle_wgpu_surface_wait_shown(WGPUSurface surface, uint64_t timeout_ns) {
+    if (surface == NULL) return WAFFLE_WGPU_SURFACE_WAIT_LOST;
+    WaffleWgpuConnection *conn = surface->header.conn;
+    waffle_wgpu_conn_lock(conn);
+    waffle_wgpu_obj_retain_internal(&surface->header);
+    WaffleWgpuSurfaceWait result = surface_wait_shown_locked(conn, surface, timeout_ns);
+    waffle_wgpu_obj_release_internal_locked(&surface->header);
+    waffle_wgpu_conn_unlock_and_dispatch(conn);
+    return result;
+}
+
+/* A mailbox surface refuses a frame only after many others, so this is what slows down a program
+   that never waits: without it, its unreleased buffers would grow until the compositor ends the
+   client. A compositor that is stuck only delays the frame, it does not lose it. */
+static void wait_for_released_buffer_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    uint64_t deadline_ns
+) {
+    if (surface->present_mode != WGPUPresentMode_Mailbox) return;
+    if (surface->wl_surface == NULL || surface->wl_bridge->held_buffers == NULL) return;
+    while (surface->wl_bridge->held_buffers(surface->wl_surface) >= WAFFLE_WL_HELD_BUFFER_THRESHOLD) {
+        uint64_t slice = next_wait_slice_ns(deadline_ns);
+        if (slice == 0u || surface_is_lost_or_revoked(conn, surface)) return;
+        dispatch_surface_wayland_from_locked(conn, surface, slice);
+    }
+}
+
 static WGPUTexture create_acquired_texture(struct WGPUSurfaceImpl *surf, WaffleGpuHandle tex_handle) {
     struct WGPUTextureImpl *tex = (struct WGPUTextureImpl *)calloc(1u, sizeof(*tex));
     if (tex == NULL) {
@@ -322,35 +405,36 @@ static WGPUTexture create_acquired_texture(struct WGPUSurfaceImpl *surf, WaffleG
     return tex;
 }
 
-static void surface_get_current_texture_locked(
+/* Takes the credit a refused surface waits for, or says why there is none. A FIFO surface does not
+   wait: its program skips the frame and tries again. A mailbox surface only refuses while many
+   earlier frames are unfinished, and the frame its program hands over next must not be lost. */
+static WGPUSurfaceGetCurrentTextureStatus take_frame_credit_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    uint64_t deadline_ns
+) {
+    while (surface->awaiting_credit && !surface->frame_credit_pending) {
+        if (surface->present_mode != WGPUPresentMode_Mailbox) {
+            return WGPUSurfaceGetCurrentTextureStatus_Timeout;
+        }
+        uint64_t slice = next_wait_slice_ns(deadline_ns);
+        if (slice == 0u) return WGPUSurfaceGetCurrentTextureStatus_Timeout;
+        /* The credit may depend on a commit that is still queued. */
+        dispatch_surface_wayland_from_locked(conn, surface, 0u);
+        if (waffle_wgpu_drain_completions(conn, (int64_t)slice) < 0
+            || surface_is_lost_or_revoked(conn, surface)) {
+            return WGPUSurfaceGetCurrentTextureStatus_Lost;
+        }
+    }
+    surface->awaiting_credit = 0u;
+    return WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+}
+
+static void request_current_texture_locked(
     WaffleWgpuConnection *conn,
     struct WGPUSurfaceImpl *surface,
     WGPUSurfaceTexture *surfaceTexture
 ) {
-    if (!surface->configured) {
-        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
-        return;
-    }
-    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
-    if (conn->opened && !conn->closed) {
-        while (waffle_wgpu_drain_completions(conn, 0) > 0) {
-            /* Drain pending unsolicited frame-credit / surface-lost / present-failed events. */
-        }
-    }
-    if (surface_is_lost_or_revoked(conn, surface)) {
-        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
-        return;
-    }
-    /* Non-blocking per-window backpressure: skip acquire until frame-credit arrives. */
-    if (surface->awaiting_credit) {
-        if (!surface->frame_credit_pending) {
-            surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
-            return;
-        }
-        surface->awaiting_credit = 0u;
-        surface->frame_credit_pending = 0u;
-    }
-
     WaffleGpuHandle tex_h = waffle_wgpu_handle_alloc(conn);
     if (tex_h.id == 0u) {
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
@@ -421,6 +505,38 @@ static void surface_get_current_texture_locked(
     surfaceTexture->status = st;
 }
 
+static void surface_get_current_texture_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    WGPUSurfaceTexture *surfaceTexture
+) {
+    if (!surface->configured) {
+        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
+        return;
+    }
+    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
+    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + WAFFLE_SURFACE_WAIT_NS;
+    wait_for_released_buffer_locked(conn, surface, deadline);
+    if (conn->opened && !conn->closed) {
+        while (waffle_wgpu_drain_completions(conn, 0) > 0) {
+            /* Drain pending unsolicited frame-credit / surface-lost / present-failed events. */
+        }
+    }
+    if (surface_is_lost_or_revoked(conn, surface)) {
+        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+        return;
+    }
+    do {
+        WGPUSurfaceGetCurrentTextureStatus credit = take_frame_credit_locked(conn, surface, deadline);
+        if (credit != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal) {
+            surfaceTexture->status = credit;
+            return;
+        }
+        request_current_texture_locked(conn, surface, surfaceTexture);
+    } while (surfaceTexture->status == WGPUSurfaceGetCurrentTextureStatus_Timeout
+        && surface->present_mode == WGPUPresentMode_Mailbox);
+}
+
 void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {
     if (surfaceTexture == NULL) return;
     *surfaceTexture = (WGPUSurfaceTexture)WGPU_SURFACE_TEXTURE_INIT;
@@ -434,6 +550,26 @@ void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfa
     surface_get_current_texture_locked(conn, surface, surfaceTexture);
     waffle_wgpu_obj_release_internal_locked(&surface->header);
     waffle_wgpu_conn_unlock_and_dispatch(conn);
+}
+
+/* Present retains the surface across this wait. The ticket already belongs to Wayland,
+   even if the display stays blocked or the surface is revoked while the mutex is free. */
+static WGPUStatus flush_queued_commit_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface
+) {
+    if (surface->present_mode != WGPUPresentMode_Mailbox) return WGPUStatus_Success;
+    if (surface->wl_bridge->flush_commit == NULL) return WGPUStatus_Error;
+    waffle_mutex_unlock(&conn->mutex);
+    WaffleWgpuWaylandCommitResult result =
+        surface->wl_bridge->flush_commit(surface->wl_surface, WAFFLE_SURFACE_WAIT_NS);
+    waffle_mutex_lock(&conn->mutex);
+    if (result == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) return WGPUStatus_Error;
+    if (result == WAFFLE_WGPU_WAYLAND_COMMIT_OK && !surface_is_lost_or_revoked(conn, surface)) {
+        return WGPUStatus_Success;
+    }
+    surface->present_failed = 1u;
+    return WGPUStatus_Error;
 }
 
 static WGPUStatus surface_present_locked(
@@ -467,7 +603,7 @@ static WGPUStatus surface_present_locked(
 
     WaffleWgpuSyncReply reply;
     memset(&reply, 0, sizeof(reply));
-    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_SURFACE_PRESENT, 0u, NULL, NULL, &reply) == NULL) {
+    if (waffle_wgpu_wire_register(conn, token, WAFFLE_WIRE_OP_SURFACE_PRESENT, 0u, &surface->header, NULL, &reply) == NULL) {
         surface->present_failed = 1u;
         return WGPUStatus_Error;
     }
@@ -492,9 +628,9 @@ static WGPUStatus surface_present_locked(
         int commit_rc = surface->wl_bridge->redeem_and_commit(
             surface->wl_surface, reply.ticket_u32, surface->width, surface->height
         );
-        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_OK
-            || commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) {
-            return WGPUStatus_Success;
+        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_OK) return WGPUStatus_Success;
+        if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING) {
+            return flush_queued_commit_locked(conn, surface);
         }
         if (commit_rc == WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT) {
             /* Ticket already committed into Wayland stream: MUST NOT abandon_ticket. */

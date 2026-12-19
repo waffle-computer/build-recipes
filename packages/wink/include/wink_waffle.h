@@ -20,11 +20,11 @@ typedef enum WinkWaffleSurfaceKind {
 } WinkWaffleSurfaceKind;
 
 typedef enum WinkWaffleSwapResult {
+    /* The window will show the frame, or a newer one in its place. */
     WINK_WAFFLE_SWAP_OK = 0,
-    WINK_WAFFLE_SWAP_TIMEOUT = 1,
-    WINK_WAFFLE_SWAP_NO_CANVAS = 2,
-    WINK_WAFFLE_SWAP_DEVICE_LOST = 3,
-    WINK_WAFFLE_SWAP_NEEDS_REBIND = 4
+    WINK_WAFFLE_SWAP_NO_CANVAS = 1,
+    WINK_WAFFLE_SWAP_DEVICE_LOST = 2,
+    WINK_WAFFLE_SWAP_NEEDS_REBIND = 3
 } WinkWaffleSwapResult;
 
 /* Presentation format negotiated from wgpuSurfaceGetCapabilities: the
@@ -72,6 +72,9 @@ bool wink_waffle_configure_surface(
     bool *io_configured,
     bool *io_confirmed
 );
+/* Waits until the frames swapped so far were shown, for at most a second: a hidden window shows
+ * none. Returns at once when the surface is gone, which the next swap reports. */
+void wink_waffle_wait_shown(void *surface);
 WinkWaffleSwapResult wink_waffle_swap_surface(
     void *device,
     void *surface,
