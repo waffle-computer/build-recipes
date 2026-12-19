@@ -31,12 +31,9 @@ import {
   type FamilyStagedKeyToolchains,
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
-import {
-  BTOP_CONFIG_MEMBER,
-  BTOP_CONFIG_PATH,
-  BTOP_HOME_DEFAULTS_FILENAME,
-} from "../payloads/btop.ts"
+import { BTOP_CONFIG_PATH, BTOP_HOME_DEFAULTS_FILENAME } from "../payloads/btop.ts"
 import { FAMILY } from "../release-schema.ts"
+import { btopPayloadFixture } from "../payloads/btop-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
 import {
@@ -665,10 +662,7 @@ test("btop restores its threaded raw link and stock payload together, leaving no
     for (const file of ["package-artifacts.json", BTOP_CONFIG_PATH]) {
       copyTreeFile(join(REPO_ROOT, "packages/btop", file), join(pkg, file))
     }
-    const stock = readFileSync(join(pkg, BTOP_CONFIG_PATH))
-    const archive = sdk.tooling.createDeterministicTarGz([
-      { path: BTOP_CONFIG_MEMBER, bytes: stock, mode: 0o644 },
-    ])
+    const { bytes: archive } = btopPayloadFixture(root)
     const payload = join(dist, BTOP_HOME_DEFAULTS_FILENAME)
     writeFileSync(payload, archive)
     writeFileSync(join(dist, "btop.sizes.json"), "{}")

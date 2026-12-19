@@ -13,7 +13,8 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
-import { createDeterministicTarGz, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
+import { stageThreadedFixture } from "./threads/threaded-fork-fixture.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
 import {
@@ -465,35 +466,10 @@ function assertBtopAdmissionCases(
   sdk.tooling.stageProgram(join(scratch, "awk-raw.wasm"), destination, {}, undefined, options)
   expect(admit).toThrow(/supervised-thread/)
 
-  const wat = join(scratch, "thread.wat")
   const wasm = join(scratch, "thread.wasm")
-  for (const maximum of [1024, 512]) {
-    writeFileSync(
-      wat,
-      `(module
-      (import "env" "memory" (memory 2 ${maximum} shared))
-      (import "wasi" "thread-spawn" (func $spawn (param i32) (result i32)))
-      (export "memory" (memory 0))
-      (func (export "_start") (drop (call $spawn (i32.const 0))))
-      (func (export "wasi_thread_start") (param i32 i32)))`,
-    )
-    execFileSync(optimizerExecutable, [
-      wat,
-      "--enable-threads",
-      "--enable-bulk-memory",
-      "--emit-target-features",
-      "-o",
-      wasm,
-    ])
-    sdk.tooling.stageProgram(
-      wasm,
-      destination,
-      { target: WASI_THREADS_TARGET, threadMaximumPages: maximum },
-      undefined,
-      options,
-    )
-    if (maximum !== 512) expect(admit).toThrow(/memory maximum/)
-  }
+  stageThreadedFixture(wasm, destination, prepare, optimizerExecutable, 1024)
+  expect(admit).toThrow(/memory maximum/)
+  stageThreadedFixture(wasm, destination, prepare, optimizerExecutable)
   const admitted = admit()
   expect(admitted.payloads).toEqual([
     {

@@ -296,7 +296,12 @@ function populateFamilyPrograms(params: {
   const { family } = params
   if (family === FAMILY.PYTHON || family === FAMILY.BTOP) {
     const directory = family === FAMILY.PYTHON ? "assets" : "dist"
-    const files = [`${family}.wasm`, `${family}.wasm.gz`, `${family}.wasm.br`, `${family}-program.json`]
+    const files = [
+      `${family}.wasm`,
+      `${family}.wasm.gz`,
+      `${family}.wasm.br`,
+      `${family}-program.json`,
+    ]
     for (const filename of files) publicList.push([`${directory}/${filename}`, filename])
     if (family === FAMILY.PYTHON) publicList.push(...params.pythonAssets.extraPublic)
     else publicList.push([`dist/${params.btopPayload.filename}`, params.btopPayload.filename])
