@@ -366,8 +366,8 @@ WaffleWgpuSurfaceWait waffle_wgpu_surface_wait_shown(WGPUSurface surface, uint64
     return result;
 }
 
-/* A mailbox surface always has a texture to give, so this is what slows down a program that
-   never waits: without it, its unreleased buffers would grow until the compositor ends the
+/* A mailbox surface refuses a frame only after many others, so this is what slows down a program
+   that never waits: without it, its unreleased buffers would grow until the compositor ends the
    client. A compositor that is stuck only delays the frame, it does not lose it. */
 static void wait_for_released_buffer_locked(
     WaffleWgpuConnection *conn,
