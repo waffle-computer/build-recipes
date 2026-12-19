@@ -3,6 +3,8 @@ import type { ExpectedFailure } from "./outcome.ts"
 const NO_SEMAPHORES =
   "Python has no _multiprocessing: it needs named semaphores, which wasi-libc doesn't have yet. " +
   "The extensions add-on imports it, so that add-on can't register"
+const MISSING_MULTIPROCESSING =
+  "Unsupported platform for standard library module '_multiprocessing'"
 const BOOLEAN_ORDER =
   "The float boolean solver walks tables keyed by pointers, so the order of its result depends on " +
   "memory addresses. It does on the desktop too"
@@ -15,7 +17,7 @@ const NO_CYCLES = "Cycles is off"
 export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
   assets_remote_library_listing_downloader_test: {
     reason: NO_SEMAPHORES,
-    error: "'_multiprocessing' was not found",
+    error: MISSING_MULTIPROCESSING,
   },
   bl_node_link_drag: { reason: NO_CYCLES, cases: ["test_cycles_shader_nodes"] },
   bl_sculpt_automasking: { reason: NO_NUMPY, error: NUMPY_IMPORT },
@@ -104,7 +106,7 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
     reason: "Imports everything in Blender's own Python bundle, such as OpenUSD and Cython",
     error: "was not found",
   },
-  script_http_downloader: { reason: NO_SEMAPHORES, error: "'_multiprocessing' was not found" },
+  script_http_downloader: { reason: NO_SEMAPHORES, error: MISSING_MULTIPROCESSING },
   script_load_addons: { reason: NO_SEMAPHORES, error: "assert mod_name in addons" },
   script_load_modules: { reason: NO_SEMAPHORES, error: "asset_downloader.py' not loaded in test" },
   script_pyapi_blf_buffer: {
@@ -121,10 +123,6 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
     reason: "CPython's subprocess module refuses to start processes on WASI",
     cases: ["test_doc_gen_and_stubs [sphinx_stub_gen]"],
     error: "wasi does not support processes",
-  },
-  script_pyapi_mathutils: {
-    reason: "wasi-libc's acosf(0) is one step below pi/2",
-    cases: ["test_orthogonal"],
   },
   script_pyapi_prop_array: { reason: NO_NUMPY, error: NUMPY_IMPORT },
   sequencer_input_colorspace: {

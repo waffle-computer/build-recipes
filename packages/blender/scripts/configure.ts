@@ -78,6 +78,7 @@ function blenderConfigureArgs(
     `-DBLENDER_IMAGE_LIMIT_MB=${BLENDER_IMAGE_LIMIT_MB}`,
     `-DCMAKE_CROSSCOMPILING_EMULATOR=${emulator.join(";")}`,
     "-DWAFFLE_SOCKETS=ON",
+    "-DWAFFLE_LOCKS=ON",
     // Build scripts run on the host Python; the guest's is the one Blender embeds.
     `-DPYTHON_EXECUTABLE=${python}`,
   ].concat(dependencies.cmakeOptions, blenderFeatures())
