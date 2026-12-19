@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
+import { notices as btopNotices } from "../packages/btop/scripts/notices.ts"
 import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
 import type { PreparedReceipt } from "@waffle-os/runtime/programs"
 import {
@@ -45,6 +46,7 @@ import {
 } from "../tools/offline/upstream-archives.ts"
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
+import { verifyBtopNotices } from "../tools/notices/btop.ts"
 import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
@@ -732,7 +734,10 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       })
 
       const noticeName = `${family}-NOTICES.txt`
-      writeFileSync(join(publicDir, noticeName), wasiLibcNotices())
+      writeFileSync(
+        join(publicDir, noticeName),
+        family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices(),
+      )
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
       const licenseMeta = FAMILY_LICENSE_METADATA[family]
@@ -1030,7 +1035,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       )}\n`,
     )
 
-    // Negative check: omitting any required probe from consumerQualification fails 11-family assembly.
+    // Negative check: omitting any required probe from consumerQualification fails full assembly.
     writeFullBrowserReceipt(
       "webkit",
       consumerEntriesFor("webkit").filter((entry) => entry.family !== FAMILY.TAR),
@@ -1084,6 +1089,10 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       { requireFullSet: true },
     )
     expect(assembledCatalog.schema).toBe(RELEASE_SCHEMA_VERSION)
+    verifyBtopNotices(
+      join(testRepo, "packages", FAMILY.BTOP),
+      readFileSync(join(assembled.assetsDir, "btop-NOTICES.txt"), "utf8"),
+    )
     for (const entry of assembledCatalog.families) {
       expect(entry.requires).toEqual([])
       expect(entry.payloads).toEqual(payloads.get(entry.name) ?? [])

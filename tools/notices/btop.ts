@@ -56,7 +56,15 @@ interface BtopSource {
 }
 
 export function btopUpstreams(raw: unknown): readonly UpstreamLicenseDeclaration[] {
-  const { upstream } = raw as { readonly upstream: BtopSource }
+  const { upstream, cxxNotices } = raw as {
+    readonly upstream: BtopSource
+    readonly cxxNotices: Record<string, string>
+  }
+  assert.deepEqual(
+    new Set(Object.keys(cxxNotices)),
+    new Set(LLVM_LIBRARIES),
+    "Unexpected C++ notice inventory",
+  )
   const { fmt, widecharwidth, unicode } = upstream.bundled
   const { llvmRevision } = readWasiLibcPin(runtimeBuildInputs().root)
   const sources: UpstreamLicenseDeclaration[] = [

@@ -17,7 +17,7 @@ import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
 import { FAMILY } from "../release-schema.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
 import { notices } from "../../packages/btop/scripts/notices.ts"
-import { verifyBtopCxxLicenses, verifyBtopNotices } from "./btop.ts"
+import { btopUpstreams, verifyBtopCxxLicenses, verifyBtopNotices } from "./btop.ts"
 
 const repoRoot = resolve(import.meta.dirname, "../..")
 const family = FAMILY.BTOP
@@ -70,6 +70,15 @@ test("btop SPDX closure binds all shipped license texts, bundled sources and pin
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
+})
+
+test("btop rejects missing or unaccounted C++ notice entries in its lock", () => {
+  const lock = JSON.parse(readFileSync(join(root, "sources.lock.json"), "utf8"))
+  lock.cxxNotices.other = "digest"
+  expect(() => btopUpstreams(lock)).toThrow(/C\+\+ notice inventory/)
+  delete lock.cxxNotices.other
+  delete lock.cxxNotices.libunwind
+  expect(() => btopUpstreams(lock)).toThrow(/C\+\+ notice inventory/)
 })
 
 test("btop tracked licenses must match the hydrated C++ sysroot", () => {
