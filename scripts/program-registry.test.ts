@@ -9,6 +9,7 @@ import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
   CANONICAL_FAMILIES,
+  CANONICAL_PROGRAM_COUNT,
   CANONICAL_PROGRAMS,
   expectedAssetBase,
   FAMILY,
@@ -57,6 +58,8 @@ import {
 } from "./publish-program-registry.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
+/** Each program is published with a gzip and a Brotli copy. */
+const COMPANIONS_PER_PROGRAM = 2
 const SOURCE_COMMIT = "1".repeat(40)
 const FAMILY_TREE = "2".repeat(40)
 
@@ -641,7 +644,7 @@ async function runAnonymousFixtureReadbackChecks(): Promise<void> {
       fetchImpl: okEdgeFetch,
     })
     expect(report.verifiedSources).toBe(15)
-    expect(report.verifiedCompanions).toBe(96)
+    expect(report.verifiedCompanions).toBe(CANONICAL_PROGRAM_COUNT * COMPANIONS_PER_PROGRAM)
 
     // 2. Double-compressed precompressed artifact (.wasm.gz) must fail closed!
     const badGzipEdge = createMockPublicEdgeFetch(mockR2.store, {

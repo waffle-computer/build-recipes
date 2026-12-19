@@ -27,6 +27,7 @@
     "mz_zip_rw.c",
     "mz_zip_rw.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

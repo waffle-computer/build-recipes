@@ -1,11 +1,6 @@
 {
   "pin": "b61ae2d0fa4872c5f5fc45618f107945df37c0eba4853263091b949c513d3319",
   "files": [
-    "cmake/IexConfig.h.in",
-    "cmake/IexConfigInternal.h.in",
-    "cmake/IlmThreadConfig.h.in",
-    "cmake/OpenEXRConfig.h.in",
-    "cmake/OpenEXRConfigInternal.h.in",
     "src/lib/Iex/Iex.h",
     "src/lib/Iex/IexBaseExc.cpp",
     "src/lib/Iex/IexBaseExc.h",
@@ -363,6 +358,13 @@
     "src/lib/OpenEXRUtil/ImfSampleCountChannel.cpp",
     "src/lib/OpenEXRUtil/ImfSampleCountChannel.h",
     "src/lib/OpenEXRUtil/ImfUtilExport.h"
+  ],
+  "inputs": [
+    "cmake/IexConfig.h.in",
+    "cmake/IexConfigInternal.h.in",
+    "cmake/IlmThreadConfig.h.in",
+    "cmake/OpenEXRConfig.h.in",
+    "cmake/OpenEXRConfigInternal.h.in"
   ],
   "licenses": {
     "included": [],

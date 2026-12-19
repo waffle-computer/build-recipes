@@ -47,6 +47,8 @@
     "dist/sha384sum-program.json",
     "dist/sha512sum.wasm",
     "dist/sha512sum-program.json",
+    "dist/sleep.wasm",
+    "dist/sleep-program.json",
     "dist/sort.wasm",
     "dist/sort-program.json",
     "dist/sum.wasm",
@@ -226,6 +228,13 @@
       "path": "/usr/bin/sha512sum",
       "aliases": ["/bin/sha512sum"],
       "wasm": "sha512sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "sleep",
+      "path": "/usr/bin/sleep",
+      "aliases": ["/bin/sleep"],
+      "wasm": "sleep.wasm",
       "target": "wasm32-wasip1"
     },
     {

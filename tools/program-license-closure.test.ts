@@ -545,3 +545,11 @@ function assertFamilyLicenseMetadataValid(
     expect(upstream.licenseTextPaths.length).toBeGreaterThan(0)
   }
 }
+
+test("grep declares fts from the wasi-libc release that the pinned runtime ships", () => {
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
+  const fts = deriveUpstreamsFromSourceLock(resolve(import.meta.dirname, ".."), FAMILY.GREP).find(
+    ({ name }) => name === "wasi-libc musl-fts",
+  )
+  expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`)
+})

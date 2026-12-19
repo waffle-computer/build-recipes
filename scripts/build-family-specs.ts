@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { wasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
@@ -14,6 +13,11 @@ export interface GateCommand {
   readonly args: readonly string[]
   readonly cwd: string
   readonly env?: Readonly<Record<string, string>>
+  /**
+   * Kill the command when it runs longer. A test's own timeout needs its event loop, which a hung
+   * runtime can block.
+   */
+  readonly hangCapMs?: number
 }
 
 export interface RawRouteCheck {
@@ -243,8 +247,6 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("coreutils"),
           env: {
             GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
-            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
-              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
           },
         },
         {
@@ -292,8 +294,6 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("coreutils"),
           env: {
             GNU_CHECKSUM_ORACLE_ROOT: resolve(REPO_ROOT, ".build/gnu-checksum-native-oracle"),
-            GNU_CHECKSUM_ORACLE_SCRATCH_ROOT:
-              process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT ?? process.env.RUNNER_TEMP ?? tmpdir(),
           },
         },
         {
@@ -326,6 +326,12 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           name: "coreutils:test:date:wasi",
           command: "bun",
           args: ["run", "test:date:wasi"],
+          cwd: pkgDir("coreutils"),
+        },
+        {
+          name: "coreutils:test:sleep:wasi",
+          command: "bun",
+          args: ["run", "test:sleep:wasi"],
           cwd: pkgDir("coreutils"),
         },
         {
