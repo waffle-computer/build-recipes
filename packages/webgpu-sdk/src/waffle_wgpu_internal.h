@@ -423,6 +423,9 @@ struct WGPUSurfaceImpl {
     uint32_t height;
     WGPUTextureFormat format;
     WGPUTextureUsage usage;
+    WGPUPresentMode present_mode;
+    /* Presented frames the host has neither shown nor dropped for a newer one. */
+    uint32_t unshown_frames;
     uint8_t configured;
     uint8_t awaiting_credit;
     uint8_t frame_credit_pending;
@@ -526,6 +529,7 @@ int waffle_wgpu_conn_flush(WaffleWgpuConnection *conn);
 void waffle_wgpu_conn_mark_closed(WaffleWgpuConnection *conn, uint32_t reason);
 void waffle_wgpu_conn_wake_waiters(WaffleWgpuConnection *conn);
 void waffle_wgpu_cond_init(waffle_cond_t *c);
+uint64_t waffle_wgpu_monotonic_now_ns(void);
 int waffle_wgpu_cond_timedwait_ns(waffle_cond_t *c, waffle_mutex_t *m, int64_t timeout_ns);
 
 WaffleGpuHandle waffle_wgpu_handle_alloc(WaffleWgpuConnection *conn);
@@ -654,6 +658,7 @@ void waffle_wgpu_buffers_invalidate_device(WaffleWgpuConnection *conn, WaffleGpu
 /* ------------------------------------------------------------------------- */
 /* surface.c                                                                 */
 /* ------------------------------------------------------------------------- */
+void waffle_wgpu_surface_on_presented(struct WGPUSurfaceImpl *surf);
 void waffle_wgpu_surface_on_frame_credit(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle);
 void waffle_wgpu_surface_on_lost(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle);
 void waffle_wgpu_surface_on_present_failed(WaffleWgpuConnection *conn, WaffleGpuHandle surface_handle);
@@ -665,8 +670,5 @@ static inline size_t waffle_wgpu_string_len(WGPUStringView v) {
     if (v.length == WGPU_STRLEN) return strlen(v.data);
     return v.length;
 }
-
-/* Weak Wayland bridge lookup (resolved if libwaffle-webgpu-wayland.a is linked). */
-__attribute__((weak)) extern const WaffleWgpuWaylandBridge *waffle_wgpu_wayland_bridge_default(void);
 
 #endif /* WAFFLE_WGPU_INTERNAL_H */

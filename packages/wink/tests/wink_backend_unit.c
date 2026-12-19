@@ -63,6 +63,8 @@ typedef struct MockState {
     bool surface_present_failed;
     WaffleWgpuWaylandRevokeReason surface_revoke_reason;
     WGPUSurfaceGetCurrentTextureStatus next_acquire_status;
+    uint64_t last_wait_shown_ns;
+    int wait_shown_calls;
     WaffleWgpuWaylandRevokeReason acquire_sets_revoke_reason;
     bool acquire_sets_device_lost;
     bool present_sets_present_failed;
@@ -80,6 +82,7 @@ typedef struct MockState {
     uint32_t last_direct_surface_id;
     int configure_calls;
     WGPUTextureFormat last_configure_format;
+    WGPUPresentMode last_present_mode;
     WGPUStatus caps_status;
     WGPUTextureFormat caps_formats[3];
     size_t caps_format_count;
@@ -431,6 +434,7 @@ void wgpuSurfaceConfigure(WGPUSurface surface, WGPUSurfaceConfiguration const *c
     (void)surface;
     g_mock.configure_calls += 1;
     g_mock.last_configure_format = config->format;
+    g_mock.last_present_mode = config->presentMode;
 }
 
 void wgpuSurfaceUnconfigure(WGPUSurface surface) {
@@ -553,6 +557,13 @@ void wgpuCommandBufferRelease(WGPUCommandBuffer commandBuffer) {
 WGPUBool waffle_wgpu_surface_is_present_failed(WGPUSurface surface) {
     (void)surface;
     return g_mock.surface_present_failed ? WGPU_TRUE : WGPU_FALSE;
+}
+
+WaffleWgpuSurfaceWait waffle_wgpu_surface_wait_shown(WGPUSurface surface, uint64_t timeout_ns) {
+    (void)surface;
+    g_mock.wait_shown_calls += 1;
+    g_mock.last_wait_shown_ns = timeout_ns;
+    return WAFFLE_WGPU_SURFACE_WAIT_TIMED_OUT;
 }
 
 WaffleWgpuWaylandRevokeReason waffle_wgpu_surface_wayland_revoke_reason(WGPUSurface surface) {
@@ -690,15 +701,50 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
         && g_mock.live_encoders == 0 && g_mock.live_cmds == 0
     );
 
-    /* 5. Timeout retains configured=true and skips present/unconfigure. */
+    /* 5. A frame that still waits gives way to the next one, so no swap is refused. */
+    assert(g_mock.last_present_mode == WGPUPresentMode_Mailbox);
+    /* A swap without a texture shows nothing, and says so. The frames that wait are kept. */
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
     assert(
         wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
-        == WINK_WAFFLE_SWAP_TIMEOUT
+        == WINK_WAFFLE_SWAP_NO_CANVAS
     );
     assert(configured);
     assert(g_mock.present_calls == 1);
     assert(g_mock.unconfigure_calls == 3);
+    prev_configures = g_mock.configure_calls;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_OK
+    );
+    assert(g_mock.configure_calls == prev_configures);
+
+    /* A blocked flush spends the ticket. Reconfiguring would cancel queued commits. */
+    g_mock.fail_surface_present = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(configured && confirmed);
+    g_mock.fail_surface_present = false;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_OK
+    );
+    assert(g_mock.configure_calls == prev_configures);
+    assert(g_mock.unconfigure_calls == 3);
+    assert(g_mock.live_textures == 0 && g_mock.live_queues == 0);
+
+    /* 6. The wait for the last frame has an end, and a lost device has none to wait for. */
+    wink_waffle_wait_shown(&surf);
+    assert(g_mock.wait_shown_calls == 1);
+    assert(g_mock.last_wait_shown_ns == UINT64_C(1000000000));
+    wink_waffle_wait_shown(NULL);
+    g_mock.wink_lost_flag = 1;
+    wink_waffle_wait_shown(&surf);
+    assert(g_mock.wait_shown_calls == 1);
+    g_mock.wink_lost_flag = 0;
 }
 
 static void test_direct_surface_and_configure_bounds(void) {
