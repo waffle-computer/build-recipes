@@ -1,0 +1,224 @@
+Opening a file decompressed all its ZIP layers and kept them, so a small file
+could use up the memory. A layer is now decompressed when its first row is read,
+and only one image's are kept. The sizes no longer wrap at 4 GiB, and a layer
+that does not fit in memory is an error.
+
+diff --git a/src/psd.imageio/psdinput.cpp b/src/psd.imageio/psdinput.cpp
+index 5a946e6..576d7e0 100644
+--- a/src/psd.imageio/psdinput.cpp
++++ b/src/psd.imageio/psdinput.cpp
+@@ -133,9 +133,9 @@ private:
+         uint32_t width;
+         uint32_t height;
+ 
+-        // This data is only relevant for the compression
+-        // codecs zip and zipprediction as we need to preallocate
+-        // the memory this vector is already decompressed and byteswapped
++        // Only for the compression codecs zip and zipprediction: all rows of
++        // the channel, decompressed and byteswapped. It is filled when the
++        // first row is read, and freed when another subimage is read.
+         std::vector<char> decompressed_data;
+ 
+         std::vector<uint32_t> rle_lengths;
+@@ -199,6 +199,8 @@ private:
+     int m_subimage;
+     //Subimage count (composite plus nonempty layers)
+     int m_subimage_count;
++    //Subimage whose zip channels are decompressed in memory
++    int m_decompressed_subimage;
+     std::vector<ImageSpec> m_specs;
+     static const ResourceLoader resource_loaders[];
+     //This holds the attributes for the merged image (subimage 0)
+@@ -452,6 +454,7 @@ private:
+     // All the compression modes known to photoshop
+     bool decompress_packbits(const char* src, char* dst, uint32_t packed_length,
+                              uint32_t unpacked_length);
++    bool decompress_channel(ChannelInfo& channel_info);
+     bool decompress_zip(span<char> src, span<char> dest);
+     bool decompress_zip_prediction(span<char> src, span<char> dest,
+                                    const uint64_t width, const uint64_t height);
+@@ -802,6 +805,13 @@ PSDInput::read_native_scanline(int subimage, int miplevel, int y, int /*z*/,
+         return false;
+     }
+ 
++    // Keep the zip channels of only one subimage in memory.
++    if (subimage != m_decompressed_subimage) {
++        for (ChannelInfo* channel_info : m_channels[m_decompressed_subimage])
++            std::vector<char>().swap(channel_info->decompressed_data);
++        m_decompressed_subimage = subimage;
++    }
++
+     // Buffers for channel data, one per channel
+     std::vector<std::vector<unsigned char>> channel_buffers;
+     channel_buffers.resize(m_channels[subimage].size());
+@@ -947,8 +957,9 @@ void
+ PSDInput::init()
+ {
+     m_filename.clear();
+-    m_subimage       = -1;
+-    m_subimage_count = 0;
++    m_subimage              = -1;
++    m_subimage_count        = 0;
++    m_decompressed_subimage = 0;
+     m_specs.clear();
+     m_WantRaw = false;
+     m_layers.clear();
+@@ -1800,7 +1811,6 @@ PSDInput::load_layer_channel(Layer& layer, ChannelInfo& channel_info)
+     channel_info.row_pos.resize(height);
+     channel_info.row_length = (width * m_header.depth + 7) / 8;
+ 
+-    bool ok = true;
+     switch (channel_info.compression) {
+     case Compression_Raw:
+         if (height) {
+@@ -1809,7 +1819,7 @@ PSDInput::load_layer_channel(Layer& layer, ChannelInfo& channel_info)
+                 channel_info.row_pos[i] = channel_info.row_pos[i - 1]
+                                           + channel_info.row_length;
+         }
+-        channel_info.data_length = channel_info.row_length * height;
++        channel_info.data_length = uint64_t(channel_info.row_length) * height;
+ 
+         if (!ioseek(channel_info.data_length, SEEK_CUR))
+             return false;
+@@ -1843,50 +1853,23 @@ PSDInput::load_layer_channel(Layer& layer, ChannelInfo& channel_info)
+         if (!ioseek(channel_info.data_length, SEEK_CUR))
+             return false;
+         break;
+-    case Compression_ZIP: {
++    case Compression_ZIP:
++    case Compression_ZIP_Predict:
++        // Unlike with raw and rle compression we cannot access each scanline
++        // randomly. All of them are decompressed when the first one is read,
++        // because the layers together may need more memory than there is.
++
+         // We subtract the compression marker from the data length
+         channel_info.data_length -= 2;
+-
+-        // Unlike with raw and rle compression we cannot access each scanline
+-        // randomly so we parse the data up-front and store it
+-        std::vector<char> compressed_data(channel_info.data_length);
+-        channel_info.decompressed_data = std::vector<char>(
+-            size_t(width) * size_t(height) * (m_header.depth / 8));
+-
+-        if (!ioseek(channel_info.data_pos))
++        if (!ioseek(channel_info.data_length, SEEK_CUR))
+             return false;
+-        if (!ioread(compressed_data.data(), channel_info.data_length))
+-            return false;
+-
+-        ok = decompress_zip(compressed_data, channel_info.decompressed_data);
+-    } break;
+-    case Compression_ZIP_Predict: {
+-        // We subtract the compression marker from the data length
+-        channel_info.data_length -= 2;
+-
+-        // Unlike with raw and rle compression we cannot access each scanline
+-        // randomly so we parse the data up-front and store it
+-        std::vector<char> compressed_data(channel_info.data_length);
+-        channel_info.decompressed_data = std::vector<char>(
+-            size_t(width) * size_t(height) * (m_header.depth / 8));
+-
+-        if (!ioseek(channel_info.data_pos))
+-            return false;
+-        if (!ioread(compressed_data.data(), channel_info.data_length))
+-            return false;
+-
+-        ok = decompress_zip_prediction(compressed_data,
+-                                       channel_info.decompressed_data, width,
+-                                       height);
+-    } break;
++        break;
+     default:
+         errorfmt("[Layer Channel] unsupported compression {}",
+                  channel_info.compression);
+         return false;
+     }
+-    if (!ok)
+-        errorfmt("Error during layer decompression. Possible corrupt file?");
+-    return ok;
++    return true;
+ }
+ 
+ 
+@@ -2309,23 +2292,14 @@ PSDInput::read_channel_row(ChannelInfo& channel_info, uint32_t row, char* data)
+                                     channel_info.row_length))
+             return false;
+     } break;
+-    case Compression_ZIP: {
+-        OIIO_ASSERT(channel_info.decompressed_data.size()
+-                    == static_cast<uint64_t>(channel_info.width)
+-                           * channel_info.height * (m_header.depth / 8));
+-        // We simply copy over the row into destination
+-        uint64_t row_index = static_cast<uint64_t>(row) * channel_info.width
+-                             * (m_header.depth / 8);
+-        std::memcpy(data, channel_info.decompressed_data.data() + row_index,
+-                    channel_info.row_length);
+-    } break;
++    case Compression_ZIP:
+     case Compression_ZIP_Predict: {
+-        OIIO_ASSERT(channel_info.decompressed_data.size()
+-                    == static_cast<uint64_t>(channel_info.width)
+-                           * channel_info.height * (m_header.depth / 8));
++        if (channel_info.decompressed_data.empty()
++            && !decompress_channel(channel_info))
++            return false;
+         // We simply copy over the row into destination
+-        uint64_t row_index = static_cast<uint64_t>(row) * channel_info.width
+-                             * (m_header.depth / 8);
++        uint64_t row_index = static_cast<uint64_t>(row)
++                             * channel_info.row_length;
+         std::memcpy(data, channel_info.decompressed_data.data() + row_index,
+                     channel_info.row_length);
+     } break;
+@@ -2555,6 +2529,41 @@ PSDInput::decompress_packbits(const char* src, char* dst,
+ 
+ 
+ 
++bool
++PSDInput::decompress_channel(ChannelInfo& channel_info)
++{
++    const uint64_t size = static_cast<uint64_t>(channel_info.row_length)
++                          * channel_info.height;
++    bool ok             = false;
++    std::vector<char> decompressed;
++    try {
++        if (std::max(size, channel_info.data_length)
++            > std::numeric_limits<size_t>::max())
++            throw std::bad_alloc();
++        decompressed.resize(size);
++        std::vector<char> compressed(channel_info.data_length);
++        ok = ioseek(channel_info.data_pos)
++             && ioread(compressed.data(), channel_info.data_length)
++             && (channel_info.compression == Compression_ZIP
++                     ? decompress_zip(compressed, decompressed)
++                     : decompress_zip_prediction(compressed, decompressed,
++                                                 channel_info.width,
++                                                 channel_info.height));
++    } catch (const std::exception& e) {
++        errorfmt("Unable to allocate {} bytes for a layer channel ({})", size,
++                 e.what());
++        return false;
++    }
++    if (!ok) {
++        errorfmt("Error during layer decompression. Possible corrupt file?");
++        return false;
++    }
++    channel_info.decompressed_data = std::move(decompressed);
++    return true;
++}
++
++
++
+ bool
+ PSDInput::decompress_zip(span<char> src, span<char> dest)
+ {
+@@ -2600,7 +2609,8 @@ bool
+ PSDInput::decompress_zip_prediction(span<char> src, span<char> dest,
+                                     const uint64_t width, const uint64_t height)
+ {
+-    OIIO_ASSERT(width * height * (m_header.depth / 8) == dest.size());
++    if (width * height * (m_header.depth / 8) != dest.size())
++        return false;  // 1-bit data has no prediction
+     bool ok = true;
+     // Decompress into dest first and then apply the prediction decoding
+     // on dest
