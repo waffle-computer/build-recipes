@@ -1,0 +1,272 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Share one storage binding for matching writable compute images and test both stores across dispatches.
+
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -1616,6 +1616,103 @@ view_compute_program(const char *source)
+    return program;
+ }
+
++static void
++dispatch_image_views(GLint offset, GLuint src, GLuint first, GLuint second, int x)
++{
++   p_glBindImageTexture(0, src, 0, GL_TRUE, 0, GL_READ_WRITE, GL_RGBA8);
++   p_glBindImageTexture(1, first, 0, GL_TRUE, 0, GL_READ_WRITE, GL_RGBA8);
++   p_glBindImageTexture(2, second, 0, GL_TRUE, 0, GL_READ_WRITE, GL_RGBA8);
++   p_glUniform1i(offset, x);
++   p_glDispatchCompute(1, 1, 1);
++   p_glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
++}
++
++static void
++compute_image_aliases(void)
++{
++   const char *cs = "#version 430 core\n"
++      "layout(local_size_x=1) in; uniform int offset;\n"
++      "layout(rgba8,binding=0) readonly uniform image2D src;\n"
++      "layout(rgba8,binding=1) writeonly uniform image2D first;\n"
++      "layout(rgba8,binding=2) writeonly uniform image2D second;\n"
++      "void main() { vec4 v=imageLoad(src,ivec2(0));\n"
++      "imageStore(first,ivec2(0),v.gbar);\n"
++      "if (offset>0) imageStore(second,ivec2(offset,0),v.bgra); }\n";
++   const GLuint program = view_compute_program(cs);
++   p_glUseProgram(program);
++   const GLint offset = p_glGetUniformLocation(program, "offset");
++   const uint8_t seed[4] = {10, 20, 30, 40};
++   GLuint texture, views[3];
++   p_glGenTextures(1, &texture);
++   p_glBindTexture(GL_TEXTURE_2D, texture);
++   p_glTexStorage2D(GL_TEXTURE_2D, 8, GL_RGBA8, 146, 146);
++   p_glTexSubImage2D(GL_TEXTURE_2D, 6, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, seed);
++   p_glGenTextures(3, views);
++   for (unsigned i = 0; i < 3; ++i)
++      p_glTextureView(views[i], GL_TEXTURE_2D, texture, GL_RGBA8, 5 + i, 1, 0, 1);
++
++   /* An odd mip tail binds the last level twice. Then split the outputs
++    * and alias them again with both stores active, without a CPU readback. */
++   dispatch_image_views(offset, views[1], views[2], views[2], 0);
++   dispatch_image_views(offset, views[2], views[1], views[0], 3);
++   dispatch_image_views(offset, views[1], views[0], views[0], 1);
++
++   uint8_t px[16][4] = {0};
++   p_glGetTexImage(GL_TEXTURE_2D, 7, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(!memcmp(px[0], (uint8_t[]){20,30,40,10}, 4),
++         "compute tail read %u,%u,%u,%u", px[0][0], px[0][1], px[0][2], px[0][3]);
++   p_glGetTexImage(GL_TEXTURE_2D, 5, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(!memcmp(px[0], (uint8_t[]){40,10,20,30}, 4) &&
++         !memcmp(px[1], (uint8_t[]){10,40,30,20}, 4) &&
++         !memcmp(px[3], (uint8_t[]){40,30,20,10}, 4),
++         "compute alias red channels read %u,%u,%u", px[0][0], px[1][0], px[3][0]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "compute image alias context failed");
++   for (unsigned i = 0; i < 3; ++i)
++      p_glBindImageTexture(i, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
++   p_glUseProgram(0);
++   p_glDeleteProgram(program);
++   p_glDeleteTextures(3, views);
++   p_glDeleteTextures(1, &texture);
++}
++
++static void
++compute_layer_aliases(void)
++{
++   const char *cs = "#version 430 core\n"
++      "layout(local_size_x=1) in;\n"
++      "layout(binding=0) writeonly uniform image2D a;\n"
++      "layout(binding=2) writeonly uniform image2D b;\n"
++      "layout(binding=3) writeonly uniform image2D c;\n"
++      "void main() { imageStore(a,ivec2(0),vec4(1,0,0,1));\n"
++      "imageStore(b,ivec2(1,0),vec4(0,1,0,1));\n"
++      "imageStore(c,ivec2(2,0),vec4(0,0,1,1)); }\n";
++   const GLuint program = view_compute_program(cs);
++   p_glUseProgram(program);
++   GLuint texture;
++   p_glGenTextures(1, &texture);
++   p_glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
++   p_glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, 3, 1, 2);
++   p_glBindImageTexture(0, texture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
++   p_glBindImageTexture(3, texture, 0, GL_FALSE, 1, GL_WRITE_ONLY, GL_RGBA8);
++   for (int layer = 0; layer < 2; ++layer) {
++      p_glBindImageTexture(2, texture, 0, GL_FALSE, layer, GL_WRITE_ONLY, GL_RGBA8);
++      p_glDispatchCompute(1, 1, 1);
++      p_glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
++   }
++   uint8_t px[2][3][4] = {0};
++   p_glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(near(px[0][0], 255, 0, 0) && near(px[0][1], 0, 255, 0) &&
++         near(px[1][1], 0, 255, 0) && near(px[1][2], 0, 0, 255),
++         "compute layer alias read %u,%u,%u,%u",
++         px[0][0][0], px[0][1][1], px[1][1][1], px[1][2][2]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "compute layer alias context failed");
++   for (unsigned i = 0; i < 4; ++i)
++      p_glBindImageTexture(i, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
++   p_glUseProgram(0);
++   p_glDeleteProgram(program);
++   p_glDeleteTextures(1, &texture);
++}
++
+ extern uint64_t gex_wgpu_view_conversions;
+
+ static void
+@@ -4471,6 +4568,8 @@ exercise(const char *label, int api, win
+          swizzled_compute();
+          packed_image_headers();
+          packed_image_switches();
++         compute_image_aliases();
++         compute_layer_aliases();
+       }
+       shared_persistent_map(ctx, surface);
+       buffer_read_sources();
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -27966,6 +27966,7 @@ struct gex_wgpu_compute_state {
+ struct gex_wgpu_compute_variant {
+    uint8_t buftex_words[GEX_WGPU_MAX_BUFFER_TEXTURES];
+    enum pipe_format image_formats[GEX_WGPU_MAX_SHADER_IMAGES];
++   uint8_t image_slots[GEX_WGPU_MAX_SHADER_IMAGES];
+    struct pipe_sampler_state sampler_keys[GEX_WGPU_MAX_SAMPLERS];
+    uint8_t swizzles[GEX_WGPU_MAX_SAMPLERS][4];
+    uint8_t targets[GEX_WGPU_MAX_SAMPLERS];
+@@ -28364,9 +28365,12 @@ gex_wgpu_create_compute_state(struct pip
+       return compute;
+    }
+
+-   /* Compiling the base module consumes nir. A later dispatch may bind a
+-    * view whose swizzle has to be lowered into the shader. */
+-   if (compute->texture_count) {
++   /* Compiling the base module consumes nir. A later dispatch may
++    * need a swizzle or bind two writable images to the same view. */
++   unsigned writable = 0;
++   for (unsigned i = 0; i < compute->images.count; ++i)
++      writable += compute->images.access[i] != WGPUStorageTextureAccess_ReadOnly;
++   if (compute->texture_count || writable > 1) {
+       compute->nir = nir_shader_clone(NULL, nir);
+       if (!compute->nir) {
+          ralloc_free(nir);
+@@ -28568,12 +28572,74 @@ gex_wgpu_stage_wants_texture_variant(
+    struct gex_wgpu_sampler *const *samplers,
+    struct pipe_sampler_view *const *views);
+
+-/* The module this dispatch's sampler state calls for. */
++/* An image unit may name the same writable view as another unit. WebGPU
++ * validates the bindings even if a branch skips one of the stores. Keep
++ * the first slot for each identical view, independent of view-cache hits. */
++static void
++gex_wgpu_compute_image_slots(const struct gex_wgpu_context *ctx,
++                             const struct gex_wgpu_compute_state *compute,
++                             uint8_t *slots)
++{
++   const struct gex_wgpu_stage_images *images = &compute->images;
++   const struct pipe_image_view *views = ctx->shader_images[MESA_SHADER_COMPUTE];
++   memcpy(slots, images->slots, sizeof(images->slots));
++   for (unsigned i = 1; i < images->count; ++i) {
++      const struct pipe_image_view *a = &views[images->slots[i]];
++      if (images->access[i] == WGPUStorageTextureAccess_ReadOnly ||
++          (compute->dyn_packed & BITFIELD_BIT(i)) ||
++          !a->resource || !gex_resource(a->resource)->texture)
++         continue;
++      for (unsigned j = 0; j < i; ++j) {
++         const struct pipe_image_view *b = &views[images->slots[j]];
++         if (b->resource != a->resource || b->format != a->format ||
++             b->u.tex.level != a->u.tex.level ||
++             b->u.tex.first_layer != a->u.tex.first_layer ||
++             b->u.tex.last_layer != a->u.tex.last_layer ||
++             images->formats[j] != images->formats[i] ||
++             images->dimensions[j] != images->dimensions[i] ||
++             images->access[j] != images->access[i] ||
++             (compute->dyn_packed & BITFIELD_BIT(j)))
++            continue;
++         slots[i] = slots[j];
++         break;
++      }
++   }
++}
++
++static bool
++gex_wgpu_redirect_image(nir_builder *b, nir_deref_instr *deref, void *data)
++{
++   if (deref->deref_type != nir_deref_type_var || deref->var->data.mode != nir_var_image)
++      return false;
++   nir_variable **vars = data;
++   nir_variable *target = vars[deref->var->data.driver_location];
++   if (target == deref->var)
++      return false;
++   deref->var = target;
++   return true;
++}
++
++static void
++gex_wgpu_share_compute_images(nir_shader *nir, const struct gex_wgpu_stage_images *images,
++                              const uint8_t *slots)
++{
++   nir_variable *vars[GEX_WGPU_MAX_SHADER_IMAGES] = {0};
++   nir_foreach_variable_with_modes(var, nir, nir_var_image)
++      vars[var->data.driver_location] = var;
++   for (unsigned i = 0; i < images->count; ++i)
++      vars[images->slots[i]] = vars[slots[i]];
++   nir_shader_deref_pass(nir, gex_wgpu_redirect_image, nir_metadata_control_flow, vars);
++   nir_remove_dead_variables(nir, nir_var_image, NULL);
++}
++
+ static WGPUShaderModule
+ gex_wgpu_compute_module(struct gex_wgpu_context *ctx,
+-                        struct gex_wgpu_compute_state *compute)
++                        struct gex_wgpu_compute_state *compute,
++                        const uint8_t *image_slots)
+ {
+-   if (!compute->buftex_count && !compute->images.unformatted &&
++   const bool shared = memcmp(image_slots, compute->images.slots,
++                              sizeof(compute->images.slots)) != 0;
++   if (!shared && !compute->buftex_count && !compute->images.unformatted &&
+        !gex_wgpu_stage_wants_texture_variant(
+           compute->texture_count, compute->texture_slots,
+           compute->integer_sampled_slots, ctx->compute_samplers,
+@@ -28590,6 +28656,7 @@ gex_wgpu_compute_module(struct gex_wgpu_
+         cached = cached->next) {
+       bool match = memcmp(cached->buftex_words, want_buftex,
+                           sizeof(want_buftex)) == 0 &&
++                   memcmp(cached->image_slots, image_slots, sizeof(cached->image_slots)) == 0 &&
+                    memcmp(cached->image_formats, compute->images.formats,
+                           sizeof(cached->image_formats)) == 0;
+       for (unsigned i = 0; match && i < compute->texture_count; ++i) {
+@@ -28634,6 +28701,8 @@ gex_wgpu_compute_module(struct gex_wgpu_
+                var->data.image.format = compute->images.formats[i];
+       }
+    }
++   if (shared)
++      gex_wgpu_share_compute_images(clone, &compute->images, image_slots);
+    /* And the ones resolved to a format with no storage texture become
+     * packed images in this variant; see dyn_packed. */
+    if (compute->dyn_packed) {
+@@ -28727,6 +28796,7 @@ gex_wgpu_compute_module(struct gex_wgpu_
+       cached->last_level[slot] = view ? (uint8_t)view->u.tex.last_level : 0u;
+    }
+    memcpy(cached->buftex_words, want_buftex, sizeof(cached->buftex_words));
++   memcpy(cached->image_slots, image_slots, sizeof(cached->image_slots));
+    memcpy(cached->image_formats, compute->images.formats,
+           sizeof(cached->image_formats));
+    cached->module = module;
+@@ -29029,10 +29099,11 @@ gex_wgpu_launch_grid(struct pipe_context
+       ++count;
+    }
+
+-   /* One view per image, built here rather than cached on the resource:
+-    * glBindImageTexture names a level and a layer, and the same texture may
+-    * be bound at different ones by successive dispatches. */
++   uint8_t image_slots[GEX_WGPU_MAX_SHADER_IMAGES];
++   gex_wgpu_compute_image_slots(ctx, compute, image_slots);
+    for (unsigned i = 0; i < compute->images.count; ++i) {
++      if (image_slots[i] != compute->images.slots[i])
++         continue;
+       WGPUTextureView image_view = NULL;
+       bool owned = false;
+       /* Bound as a packed image below instead; see dyn_packed. */
+@@ -29471,7 +29542,7 @@ gex_wgpu_launch_grid(struct pipe_context
+       WGPU_COMPUTE_PIPELINE_DESCRIPTOR_INIT;
+    pipeline_desc.label = (WGPUStringView){"launch_grid", WGPU_STRLEN};
+    pipeline_desc.layout = pipeline_layout;
+-   WGPUShaderModule compute_module = gex_wgpu_compute_module(ctx, compute);
++   WGPUShaderModule compute_module = gex_wgpu_compute_module(ctx, compute, image_slots);
+    if (!compute_module) {
+       /* Declined, not latched: a sampler configuration this shader's
+        * lowering cannot serve is this dispatch's problem. */
