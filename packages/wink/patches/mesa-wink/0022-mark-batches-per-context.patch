@@ -180,7 +180,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
  {
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -2392,6 +2392,90 @@ map_after_unflushed(GLuint prog)
+@@ -2392,6 +2392,89 @@ map_after_unflushed(GLuint prog)
     p_glDeleteBuffers(1, &buffer);
  }
  
@@ -190,8 +190,13 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
 +
 +/* A red point at the centre, its color from the first texel of `buffer`. */
 +static void
-+draw_colored_point(GLuint prog, GLuint vao, GLuint buffer)
++draw_colored_point(GLuint prog, GLuint vao, GLuint buffer, bool center)
 +{
++   if (center) {
++      p_glClearColor(0, 0, 0, 1);
++      p_glClear(GL_COLOR_BUFFER_BIT);
++   }
++   p_glViewport(0, 0, center ? W : 8, center ? H : 8);
 +   p_glBindVertexArray(vao);
 +   p_glUseProgram(prog);
 +   p_glBindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -239,13 +244,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
 +      for (unsigned turn = 0; turn < 2; ++turn) {
 +         const unsigned who = turn ^ first;
 +         wink_make_current(contexts[who], surface, surface);
-+         /* Only this one draws at the centre. */
-+         if (who == 0) {
-+            p_glClearColor(0, 0, 0, 1);
-+            p_glClear(GL_COLOR_BUFFER_BIT);
-+         }
-+         p_glViewport(0, 0, who == 0 ? W : 8, who == 0 ? H : 8);
-+         draw_colored_point(prog, vao[who], buffer);
++         draw_colored_point(prog, vao[who], buffer, who == 0);
 +      }
 +      wink_make_current(contexts[1], surface, surface);
 +      p_glFinish();
@@ -271,7 +270,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
  static void
  map_shared_with_shader(wink_context *original, wink_surface *surface)
  {
-@@ -2439,11 +2523,8 @@ map_model(wink_context *first, wink_context *other, wink_surface *surface, bool
+@@ -2439,11 +2522,8 @@ map_model(wink_context *first, wink_context *other, wink_surface *surface, bool
     wink_make_current(first, surface, surface);
     run.contexts[0] = model_context(first);
     model_held_writes(&run);
@@ -285,7 +284,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
     wink_make_current(other, surface, surface);
     model_context_end(&run.contexts[1]);
     wink_make_current(first, surface, surface);
-@@ -4169,6 +4250,7 @@ exercise(const char *label, int api, wink_surface *surface)
+@@ -4169,6 +4249,7 @@ exercise(const char *label, int api, wink_surface *surface)
  
     if (api == WINK_API_OPENGL_CORE) {
        shared_map_coherence(ctx, surface);

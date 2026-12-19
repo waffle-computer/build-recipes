@@ -1,6 +1,6 @@
 Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
 License: MIT (Mesa / mesa-wink).
-Purpose: Submit recorded writes before an unsynchronized map sends the bytes around its own.
+Purpose: Preserve draw order when an unsynchronized map writes a different word, beyond the OpenGL guarantee.
 
 --- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
 +++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
@@ -21,12 +21,13 @@ Purpose: Submit recorded writes before an unsynchronized map sends the bytes aro
        else if (resource->bind &
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -2257,6 +2257,62 @@ map_copies_before_update(GLuint prog, GLbitfield flags, bool clears)
+@@ -2257,6 +2257,63 @@ map_copies_before_update(GLuint prog, GLbitfield flags, bool clears)
     p_glDeleteBuffers(1, &copy);
  }
  
-+/* An unsynchronized mapping that writes one word leaves the order of the calls
-+ * before it alone: a draw, and then an update of what it read. */
++/* OpenGL 4.6 section 6.3 leaves overlapping operations undefined for an
++ * unsynchronized map. Wink goes further: writing a different word through
++ * the map preserves the order of an earlier draw and update. */
 +static void
 +map_over_update(void)
 +{
@@ -84,7 +85,7 @@ Purpose: Submit recorded writes before an unsynchronized map sends the bytes aro
  /* A write of part of a buffer leaves what a shader wrote around it alone,
   * however the part is written. */
  static void
-@@ -2502,6 +2558,7 @@ map_shared_with_shader(wink_context *original, wink_surface *surface)
+@@ -2501,6 +2558,7 @@ map_shared_with_shader(wink_context *original, wink_surface *surface)
     map_resets_flushed(prog, false);
     map_resets_flushed(prog, true);
     map_after_unflushed(prog);
