@@ -41,6 +41,7 @@ bool run(const std::string& command, const std::string& format, const std::strin
     else if (command == "write-large") ok = write_large(format, file, number);
     else if (command == "read-large") ok = read_large(format, file);
     else if (command == "read-rows") ok = read_rows(format, file, number);
+    else if (command == "read-colors") ok = read_colors(format, file);
     else if (command == "impossible-sizes") ok = refuse_impossible_sizes(file);
     else return false;
     return true;

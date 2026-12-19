@@ -80,10 +80,7 @@ bool read_large(const std::string& format, const std::string& file) {
 bool read_rows(const std::string& format, const std::string& file, int row) {
     const size_t before = peak_memory_bytes();
     auto input = ImageInput::open(file);
-    if (!input) {
-        std::printf("error 0 %s\n", geterror().c_str());
-        return true;
-    }
+    if (!input) return failed(file, geterror());
     if (format != input->format_name()) return failed(file, "opened as another format");
     for (int image = 1; input->seek_subimage(image, 0); ++image) {
         const ImageSpec spec = input->spec_dimensions(image);

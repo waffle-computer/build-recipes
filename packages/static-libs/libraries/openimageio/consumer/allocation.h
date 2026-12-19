@@ -8,3 +8,9 @@
  * reads `file`, whose pixels need that much. Prints "impossible-sizes <checks>".
  */
 bool refuse_impossible_sizes(const std::string& file);
+
+/**
+ * Reads up to four channels of the file's first image the way Blender does, and prints "read" or
+ * "error <message>".
+ */
+bool read_colors(const std::string& format, const std::string& file);

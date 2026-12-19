@@ -1,0 +1,158 @@
+ImageInput read into temporary buffers whose sizes were cut to 32 bits, such as
+the rows of a strip or a very large tile. When one could not be allocated, the
+exception left read_image(), which ended a program that does not catch it. Both
+are errors now.
+
+diff --git a/src/libOpenImageIO/imageinput.cpp b/src/libOpenImageIO/imageinput.cpp
+index 1d5cd01..4e80042 100644
+--- a/src/libOpenImageIO/imageinput.cpp
++++ b/src/libOpenImageIO/imageinput.cpp
+@@ -7,6 +7,7 @@
+ #include <cstdlib>
+ #include <limits>
+ #include <memory>
++#include <new>
+ #include <vector>
+ 
+ #include <tsl/robin_map.h>
+@@ -57,6 +58,17 @@ scanline_read_chunk(const ImageSpec& spec, int rps)
+ }
+ 
+ 
++// Throw if a buffer of this many bytes can't be allocated because a size_t
++// has too few bits for it. Converting it would silently drop the high ones.
++static size_t
++buffer_size(imagesize_t bytes)
++{
++    if (bytes > std::numeric_limits<size_t>::max())
++        throw std::bad_alloc();
++    return size_t(bytes);
++}
++
++
+ class ImageInput::Impl {
+ public:
+     Impl()
+@@ -393,7 +405,7 @@ bool
+ ImageInput::read_scanlines(int subimage, int miplevel, int ybegin, int yend,
+                            int z, int chbegin, int chend, TypeDesc format,
+                            void* data, stride_t xstride, stride_t ystride)
+-{
++try {
+     OIIO::pvt::LoggedTimer logtime("II::read_scanlines");
+     ImageSpec spec;
+     int rps = 0;
+@@ -464,7 +476,7 @@ ImageInput::read_scanlines(int subimage, int miplevel, int ybegin, int yend,
+ 
+     int chunk = scanline_read_chunk(spec, rps);
+     std::unique_ptr<std::byte[]> buf(
+-        new std::byte[chunk * native_scanline_bytes]);
++        new std::byte[buffer_size(chunk * native_scanline_bytes)]);
+     auto bufspan = make_span(buf.get(), chunk * native_scanline_bytes);
+ 
+     bool ok                     = true;
+@@ -520,6 +532,10 @@ ImageInput::read_scanlines(int subimage, int miplevel, int ybegin, int yend,
+         data = (char*)data + ystride * nscanlines;
+     }
+     return ok;
++} catch (const std::exception& e) {
++    errorfmt("read_scanlines: could not allocate a buffer or read ({})",
++             e.what());
++    return false;
+ }
+ 
+ 
+@@ -571,7 +587,8 @@ ImageInput::read_native_scanlines(int subimage, int miplevel, int ybegin,
+     // Read all channels of the scanlines into a temp buffer.
+     size_t native_pixel_bytes = spec.pixel_bytes(true);
+     size_t native_ystride     = size_t(spec.width) * native_pixel_bytes;
+-    std::unique_ptr<char[]> buf(new char[native_ystride * (yend - ybegin)]);
++    std::unique_ptr<char[]> buf(
++        new char[buffer_size(imagesize_t(native_ystride) * (yend - ybegin))]);
+     yend    = std::min(yend, spec.y + spec.height);
+     bool ok = read_native_scanlines(subimage, miplevel, ybegin, yend, z,
+                                     buf.get());
+@@ -685,7 +702,7 @@ ImageInput::read_tile(int x, int y, int z, TypeDesc format, void* data,
+     // Complex case -- either changing data type or stride
+     size_t tile_values = (size_t)m_spec.tile_pixels() * m_spec.nchannels;
+ 
+-    std::unique_ptr<char[]> buf(new char[m_spec.tile_bytes(true)]);
++    std::unique_ptr<char[]> buf(new char[buffer_size(m_spec.tile_bytes(true))]);
+     bool ok = read_native_tile(current_subimage(), current_miplevel(), x, y, z,
+                                &buf[0]);
+     if (!ok)
+@@ -761,7 +778,7 @@ ImageInput::read_tiles(int subimage, int miplevel, int xbegin, int xend,
+                        int ybegin, int yend, int zbegin, int zend, int chbegin,
+                        int chend, TypeDesc format, void* data, stride_t xstride,
+                        stride_t ystride, stride_t zstride)
+-{
++try {
+     ImageSpec spec = spec_dimensions(subimage, miplevel);  // thread-safe
+     if (spec.undefined())
+         return false;
+@@ -848,8 +865,10 @@ ImageInput::read_tiles(int subimage, int miplevel, int xbegin, int xend,
+             if (full_z && full_y && allchans && !perchanfile
+                 && x_full_tiles >= 1) {
+                 int x_full_tile_end = xbegin + x_full_tiles * spec.tile_width;
+-                if (buf.size() < size_t(full_native_tilebytes * x_full_tiles))
+-                    buf.resize(full_native_tilebytes * x_full_tiles);
++                const size_t row_bytes = buffer_size(
++                    imagesize_t(full_native_tilebytes) * x_full_tiles);
++                if (buf.size() < row_bytes)
++                    buf.resize(row_bytes);
+                 ok &= read_native_tiles(subimage, miplevel, xbegin,
+                                         x_full_tile_end, y, y + yh, z, z + zd,
+                                         chbegin, chend, &buf[0]);
+@@ -888,7 +907,7 @@ ImageInput::read_tiles(int subimage, int miplevel, int xbegin, int xend,
+                     if (!ok)
+                         return false;
+                 } else {
+-                    if (buf.size() < size_t(full_tilebytes))
++                    if (buf.size() < buffer_size(full_tilebytes))
+                         buf.resize(full_tilebytes);
+                     {
+                         lock_guard lock(*this);
+@@ -918,6 +937,9 @@ ImageInput::read_tiles(int subimage, int miplevel, int xbegin, int xend,
+     }
+ 
+     return ok;
++} catch (const std::exception& e) {
++    errorfmt("read_tiles: could not allocate a buffer or read ({})", e.what());
++    return false;
+ }
+ 
+ 
+@@ -961,7 +983,7 @@ ImageInput::read_native_tiles(int subimage, int miplevel, int xbegin, int xend,
+     stride_t tilezstride = tileystride * spec.tile_height;
+     stride_t ystride     = (xend - xbegin) * pixel_bytes;
+     stride_t zstride     = (yend - ybegin) * ystride;
+-    std::unique_ptr<char[]> pels(new char[spec.tile_bytes(true)]);
++    std::unique_ptr<char[]> pels(new char[buffer_size(spec.tile_bytes(true))]);
+     // Step by the clamped extent so coordinates can't overflow near INT_MAX.
+     for (int z = zbegin, zd = 0; z < zend; z += zd) {
+         zd = std::min(zend - z, std::max(1, spec.tile_depth));
+@@ -1029,7 +1051,7 @@ ImageInput::read_native_tiles(int subimage, int miplevel, int xbegin, int xend,
+     stride_t subset_ystride = (xend - xbegin) * subset_bytes;
+     stride_t subset_zstride = (yend - ybegin) * subset_ystride;
+ 
+-    std::unique_ptr<char[]> pels(new char[spec.tile_bytes(true)]);
++    std::unique_ptr<char[]> pels(new char[buffer_size(spec.tile_bytes(true))]);
+     for (int z = zbegin, zd = 0; z < zend; z += zd) {
+         zd = std::min(zend - z, std::max(1, spec.tile_depth));
+         for (int y = ybegin, yh = 0; y < yend; y += yh) {
+@@ -1896,6 +1918,15 @@ ImageInput::check_open(const ImageSpec& spec, ROI range, uint64_t /*flags*/)
+             spec.format, OIIO::pvt::limit_imagesize_MB);
+         return false;
+     }
++    // Readers allocate at least one scanline or tile, with a size_t. That is
++    // a limit of its own on 32-bit platforms.
++    if (std::max(spec.scanline_bytes(true),
++                 spec.tile_width ? spec.tile_bytes(true) : imagesize_t(0))
++        > std::numeric_limits<size_t>::max()) {
++        errorfmt("{} scanlines or tiles are too large for this platform",
++                 format_name());
++        return false;
++    }
+     return true;  // all is ok
+ }
+ 

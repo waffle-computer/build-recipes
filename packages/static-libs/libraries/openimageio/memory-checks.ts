@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import type { LibraryTestContext } from "../../scripts/recipe.ts"
 import type { Consumer } from "./run-consumer.ts"
 import { psbWithLargeLayers, psbWithTooLargeLayer } from "./photoshop.ts"
+import { oneStripTiff, oneTileTiff, radianceFile, runLengthBitmap } from "./headers.ts"
 import { GENERATED, IMAGES, readerArguments } from "./stored-images.ts"
 import type { Sample } from "./test-images.ts"
 
@@ -79,32 +80,20 @@ export async function checkLargeLayers(
   assert.ok(peak - before - LARGE_LAYER_BYTES <= READ_OVERHEAD_BYTES, memory)
 }
 
-/** A reader refuses an image more than 10,000 times as large as its file. */
-const IMPOSSIBLE_FILE_BYTES = 2 * MEBIBYTE
 /** Blender's limit on the size of an image, instead of the memory there is. */
 const BLENDER_IMAGE_LIMIT = `--limits:imagesize_MB=${80 * 1024}`
 
-/** The start of a file whose pixels, as RGB floats, need 4 GiB and 14,232,704 bytes. */
-function impossibleRadianceFile(): Uint8Array {
-  const bytes = new Uint8Array(IMPOSSIBLE_FILE_BYTES)
-  bytes.set(Buffer.from("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 18900 +X 19000\n", "latin1"))
-  return bytes
-}
-
-const BMP_PALETTE_RUN_LENGTH = 1
-
-/** The start of a compressed file whose pixels, one byte each, need exactly 4 GiB. */
-function impossibleBitmapFile(): Uint8Array {
-  const bytes = new Uint8Array(IMPOSSIBLE_FILE_BYTES)
-  bytes.set(Buffer.from("BM", "latin1"))
-  const view = new DataView(bytes.buffer)
-  view.setUint32(14, 40, true) // the size of the header that starts here
-  view.setInt32(18, 2 ** 16, true)
-  view.setInt32(22, 2 ** 16, true)
-  view.setUint16(28, 8, true) // bits per pixel
-  view.setUint32(30, BMP_PALETTE_RUN_LENGTH, true)
-  return bytes
-}
+/** Files that Blender's limit lets through, and the error each must give. */
+const IMPOSSIBLE_FILES = [
+  {
+    format: "bmp",
+    bytes: runLengthBitmap(2 ** 16, 2 ** 16),
+    error: /Cannot allocate enough memory for 65536x65536 image/,
+  },
+  // All its channels are read before four are kept. They need 4 GiB and 4 MiB.
+  { format: "tiff", bytes: oneStripTiff(8192, 8200, 64), error: /could not allocate a buffer/ },
+  { format: "tiff", bytes: oneTileTiff(16, 2 ** 15, 4), error: /too large for this platform/ },
+]
 
 /** Sizes that a 32-bit size_t would cut to a small number, or to zero, are errors. */
 export async function checkImpossibleSizes(
@@ -112,17 +101,14 @@ export async function checkImpossibleSizes(
   consume: Consumer,
 ): Promise<void> {
   const { filesystem } = runtime
-  await filesystem.writeFile(`${directory}/impossible.hdr`, impossibleRadianceFile())
+  // As RGB floats its pixels need 4 GiB and 14,232,704 bytes.
+  await filesystem.writeFile(`${directory}/impossible.hdr`, radianceFile(19_000, 18_900))
   await consume(BLENDER_IMAGE_LIMIT, "impossible-sizes", "hdr", "impossible.hdr")
-  await filesystem.writeFile(`${directory}/impossible.bmp`, impossibleBitmapFile())
-  const [bitmap = ""] = await consume(
-    BLENDER_IMAGE_LIMIT,
-    "read-rows",
-    "bmp",
-    "impossible.bmp",
-    "0",
-  )
-  assert.match(bitmap, /Cannot allocate enough memory for 65536x65536 image/)
+  for (const { format, bytes, error } of IMPOSSIBLE_FILES) {
+    await filesystem.writeFile(`${directory}/impossible`, bytes)
+    const lines = await consume(BLENDER_IMAGE_LIMIT, "read-colors", format, "impossible")
+    assert.match(lines.join("\n"), error)
+  }
   await filesystem.writeFile(`${directory}/impossible.psb`, psbWithTooLargeLayer())
   const [line = ""] = await consume("read-rows", "psd", "impossible.psb", "5000")
   assert.match(line, /^error 1 Unable to allocate 4296015872 bytes/)

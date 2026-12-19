@@ -188,7 +188,8 @@ function psdLayers(layers: readonly PsdLayer[], version: PhotoshopVersion): Buff
 /** In a 16-bit file the layers' own section, and the one for a global mask, are empty. */
 function psdLayers16(layers: readonly PsdLayer[]): Buffer {
   const block = psdSection(psdLayersInfo(layers))
-  return psdSection(psdSection(), psdSection(), ascii(PSD_LAYERS_16_BIT_BLOCK), block)
+  const padding = Buffer.alloc(-block.length & 3) // to a multiple of 4, which the length leaves out
+  return psdSection(psdSection(), psdSection(), ascii(PSD_LAYERS_16_BIT_BLOCK), block, padding)
 }
 
 /** Everything before the pixels of the composite, which follow uncompressed, color by color. */

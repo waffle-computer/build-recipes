@@ -6,9 +6,11 @@
 #include <OpenImageIO/imagebufalgo.h>
 #include <OpenImageIO/imagecache.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <memory>
+#include <vector>
 
 using namespace OIIO;
 
@@ -79,6 +81,15 @@ void check_image_cache(const std::string& file, Checks& checks) {
     checks.expect(error.find("allocate") != std::string::npos, "ImageCache error: " + error);
 }
 
+std::string read_error(ImageInput& input, const std::string& file) {
+    ImageSpec spec;
+    if (!input.open(file, spec)) return input.geterror();
+    const int channels = std::min(spec.nchannels, CHANNELS);
+    std::vector<uint8_t> pixels(size_t(spec.width) * spec.height * channels);
+    if (input.read_image(0, 0, 0, channels, TypeDesc::UINT8, pixels.data())) return "";
+    return input.geterror();
+}
+
 }  // namespace
 
 bool refuse_impossible_sizes(const std::string& file) {
@@ -88,4 +99,12 @@ bool refuse_impossible_sizes(const std::string& file) {
     check_image_cache(file, checks);
     std::printf("impossible-sizes %d\n", checks.count);
     return checks.passed;
+}
+
+bool read_colors(const std::string& format, const std::string& file) {
+    const std::unique_ptr<ImageInput> input = ImageInput::create(format);
+    if (!input) return false;
+    const std::string error = read_error(*input, file);
+    std::printf("%s%s\n", error.empty() ? "read" : "error ", error.c_str());
+    return true;
 }

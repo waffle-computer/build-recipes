@@ -738,6 +738,10 @@
           "sha256": "fad6f212212d71efb9fb5e6eac466f899e9c8ba40cc136da66c1c6b617fb12c5"
         },
         {
+          "path": "patches/imageinput-allocation.patch",
+          "sha256": "c48623340ca4b2ea01d529edada9ad5525c065136637f19d5b9109194559e7f8"
+        },
+        {
           "path": "patches/reader-allocation.patch",
           "sha256": "9e14c5ec12377fe14380fb8e07b6bb458fefa42e67f287f4e9f133d55ffcdea9"
         },
