@@ -240,8 +240,10 @@ static void run_job(const char *job) {
   for (;;) usleep(20000);
 }
 
+static volatile sig_atomic_t hangups_to_miss = 0;
 static void on_hup(int sig) {
   (void)sig;
+  if (hangups_to_miss-- > 0) return;
   write_marker("/tmp/shell.hup", "hup\\n");
   _exit(0);
 }
@@ -249,6 +251,10 @@ static void on_hup(int sig) {
 // What an interactive shell does with signals: ignores SIGTERM, leaves on SIGHUP.
 static void run_idle_shell(void) {
   const char *job = getenv("SHELL_JOB");
+  if (job && strcmp(job, "misses-hangup") == 0) {
+    hangups_to_miss = 1;
+    job = NULL;
+  }
   signal(SIGTERM, SIG_IGN);
   signal(SIGHUP, on_hup);
   if (job) {
@@ -267,10 +273,8 @@ static void run_idle_shell(void) {
   }
   printf("SHELL_READY\\n");
   fflush(stdout);
-  for (;;) {
-    while (waitpid(-1, NULL, WNOHANG) > 0) {}
-    usleep(5000);
-  }
+  while (waitpid(-1, NULL, 0) > 0) {}
+  for (;;) pause();
 }
 
 int main(int argc, char **argv) {
@@ -882,6 +886,17 @@ describe("init shutdown of interactive shells", () => {
     const two = await shutDown({ ...shell, timeoutMs: LONG_TIMEOUT_MS, secondTerminal: true })
     expect(two.shellHungUp).toBe(true)
     expect(two.elapsedMs).toBeLessThan(WELL_BEFORE_TIMEOUT_MS)
+  })
+
+  // Bash does this when the signal arrives while it draws its prompt.
+  test("hangs up again when a shell misses the first SIGHUP", async () => {
+    const result = await shutDown({
+      ...shell,
+      job: "misses-hangup",
+      timeoutMs: LONG_TIMEOUT_MS,
+    })
+    expect(result.shellHungUp).toBe(true)
+    expect(result.elapsedMs).toBeLessThan(WELL_BEFORE_TIMEOUT_MS)
   })
 
   test.each(["slow", "ignores-hup"])(

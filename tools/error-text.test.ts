@@ -3,7 +3,8 @@ import { errorText } from "./error-text.ts"
 
 function errorWithStack(stack: string | undefined): Error {
   const error = new RangeError("too late")
-  Object.defineProperty(error, "stack", { value: stack })
+  if (stack === undefined) delete error.stack
+  else error.stack = stack
   return error
 }
 

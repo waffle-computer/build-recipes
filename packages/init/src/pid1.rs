@@ -14,7 +14,7 @@ use crate::dispatch::{
     DEFAULT_HOST_SOCK_PATH, DEFAULT_INIT_SOCK_PATH, ENV_HOST_SOCK, ENV_INIT_SOCK, EXIT_ERR,
     EXIT_EXEC_FAILED, EXIT_OK, PowerMode,
 };
-use crate::processes::{running_processes, runs_interactive_shell};
+use crate::processes::{HangupTimer, RunningProcess, running_processes, runs_interactive_shell};
 use crate::protocol::{
     HostLifecycleCommand, InitRequest, MAX_IPC_FRAME_BYTES, TtyFailure, encode_error_reply,
     encode_lifecycle_register, encode_ok_reply, encode_status_reply, encode_tty_exited,
@@ -977,8 +977,17 @@ impl Supervisor {
         sys::write_best_effort(FD_STDOUT, b"init: stopping processes...\n");
         let _ = unsafe { sys::kill(-1, SIGTERM) };
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        self.wait_until(deadline, || all_processes_exited() || self.hang_up_last_shells());
-        self.wait_until(deadline, all_processes_exited);
+        let mut hangup = HangupTimer::new(Instant::now());
+        self.wait_until(deadline, || {
+            if all_processes_exited() {
+                return true;
+            }
+            let shells = self.last_shells();
+            if hangup.is_due(&shells, Instant::now()) {
+                hang_up(&shells);
+            }
+            false
+        });
         if any_other_process_alive() {
             let _ = unsafe { sys::kill(-1, SIGKILL) };
             let deadline = Instant::now() + Duration::from_millis(SIGKILL_DRAIN_MS);
@@ -992,30 +1001,20 @@ impl Supervisor {
         }
     }
 
-    /// An interactive shell ignores `SIGTERM`. Once the shells `init` started are all that is left,
-    /// hang up their terminals, so that they save their history and leave. True when it did.
-    fn hang_up_last_shells(&self) -> bool {
-        let Some(running) = running_processes(PID_INIT) else {
-            return false;
-        };
-        let only_shells = running
-            .iter()
-            .all(|&pid| self.ttys.iter().any(|tty| tty.pid == pid) && runs_interactive_shell(pid));
-        if running.is_empty() || !only_shells {
-            return false;
-        }
-        for pid in running {
-            unsafe {
-                sys::kill(pid, SIGHUP);
-                sys::kill(pid, SIGCONT);
-            }
-        }
-        true
+    /// The interactive shells `init` started, if they are all that is left. They ignore `SIGTERM`,
+    /// and leave when their terminals are hung up.
+    fn last_shells(&self) -> Vec<RunningProcess> {
+        let running = running_processes(PID_INIT).unwrap_or_default();
+        let only_shells = running.iter().all(|process| {
+            self.ttys.iter().any(|tty| tty.pid == process.pid)
+                && runs_interactive_shell(process.pid)
+        });
+        if only_shells { running } else { Vec::new() }
     }
 
     /// Wait until `done` or the deadline. `done` runs at least once, and again whenever a child
     /// exits or a poll slice ends.
-    fn wait_until(&self, deadline: Instant, done: impl Fn() -> bool) {
+    fn wait_until(&self, deadline: Instant, mut done: impl FnMut() -> bool) {
         loop {
             if done() {
                 return;
@@ -1181,6 +1180,15 @@ fn fail_child(status_wr: i32, stage: u32, errno: i32) -> ! {
     unsafe {
         sys::close(status_wr);
         sys::_exit(EXIT_EXEC_FAILED);
+    }
+}
+
+fn hang_up(shells: &[RunningProcess]) {
+    for shell in shells {
+        unsafe {
+            sys::kill(shell.pid, SIGHUP);
+            sys::kill(shell.pid, SIGCONT);
+        }
     }
 }
 
