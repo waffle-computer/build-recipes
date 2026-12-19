@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
+import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
@@ -86,6 +87,7 @@ interface SyntheticReleaseFixture {
 }
 
 function syntheticPreparedReceipt(id: string): Readonly<Record<string, unknown>> {
+  if (id === FAMILY.BTOP) return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
   if (id === "dash" || id === "bash" || id === "init") {
     return { profile: "ordinary", fork: "continuation" }
@@ -147,6 +149,11 @@ function buildSyntheticFamilyFiles(
   writeArtifact(`${family}-NOTICES.txt`, "dist/THIRD_PARTY_NOTICES.txt", notices)
 
   const payloads: ReleasePayload[] = []
+  if (family === FAMILY.BTOP) {
+    const { bytes, payload } = btopPayloadFixture(REPO_ROOT)
+    writeArtifact(payload.filename, `dist/${payload.filename}`, Buffer.from(bytes))
+    payloads.push(payload)
+  }
   if (family === FAMILY.PYTHON) {
     const stdlibTar = createDeterministicTarGz([
       { path: "Lib/os.py", bytes: Buffer.from("pass\n"), mode: 0o644 },
@@ -614,7 +621,7 @@ async function runPlanRejectionChecks(): Promise<void> {
   const badSumsFixture = createSyntheticReleaseDir()
   try {
     assert.throws(() => planRelease(dryRunFixture.dir), /Only publish releases can be uploaded/)
-    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 15/)
+    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 16/)
     assert.throws(
       () => planRelease(badSumsFixture.dir, { expectedCatalogSha256: "0".repeat(64) }),
       /catalog\.json sha256/,
@@ -643,7 +650,7 @@ async function runAnonymousFixtureReadbackChecks(): Promise<void> {
       catalogSha256: fixture.catalogSha256,
       fetchImpl: okEdgeFetch,
     })
-    expect(report.verifiedSources).toBe(15)
+    expect(report.verifiedSources).toBe(CANONICAL_FAMILIES.length)
     expect(report.verifiedCompanions).toBe(CANONICAL_PROGRAM_COUNT * COMPANIONS_PER_PROGRAM)
 
     // 2. Double-compressed precompressed artifact (.wasm.gz) must fail closed!
