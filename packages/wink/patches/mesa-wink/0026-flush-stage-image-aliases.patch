@@ -1,0 +1,373 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Copy writable image aliases back on the dispatch that stored them.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -2665,6 +2665,17 @@ struct gex_wgpu_repeat_cmd {
+    uint32_t start_instance;
+ };
+
++/* A dispatch borrows its bound resources until its pass ends. Only a
++ * render pass can outlive the bindings and needs references of its own. */
++struct gex_wgpu_image_aliases {
++   struct {
++      struct pipe_resource *resource;
++      unsigned level;
++      unsigned first_layer;
++   } copies[GEX_WGPU_MAX_SHADER_IMAGES];
++   unsigned count;
++};
++
+ struct gex_wgpu_context {
+    struct pipe_context base;   /* first: a pipe_context is cast to this */
+    bool failed;
+@@ -3067,12 +3078,7 @@ struct gex_wgpu_context {
+    bool dispatch_declined;
+    /* Format-class image aliases whose bytes this pass has to copy back into
+     * their textures -- see gex_wgpu_image_alias. */
+-   struct {
+-      struct pipe_resource *resource;
+-      unsigned level;
+-      unsigned first_layer;
+-   } alias_copies[GEX_WGPU_MAX_SHADER_IMAGES];
+-   unsigned alias_copy_count;
++   struct gex_wgpu_image_aliases render_aliases;
+    unsigned pending_draws;
+    /* And the render pass they are being recorded into, held open across
+     * consecutive draws that want the same attachments. One pass per draw is
+@@ -7959,7 +7965,7 @@ static void gex_wgpu_flush_packed_images(struct gex_wgpu_context *ctx,
+                                          WGPUCommandEncoder encoder);
+ static WGPUTexture gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+                                         const struct pipe_image_view *iv,
+-                                        bool read);
++                                        struct gex_wgpu_image_aliases *writes);
+ static bool gex_wgpu_image_also_sampled(const struct gex_wgpu_context *ctx,
+                                         const struct pipe_resource *resource,
+                                         bool compute);
+@@ -7972,7 +7978,8 @@ static WGPUBuffer gex_wgpu_alias_snapshot_ensure(
+ static void gex_wgpu_alias_snapshot_copy(struct pipe_resource *resource,
+                                          WGPUCommandEncoder encoder);
+ static void gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+-                                         WGPUCommandEncoder encoder);
++                                         WGPUCommandEncoder encoder,
++                                         const struct gex_wgpu_image_aliases *writes);
+ #define gex_wgpu_submit_pending(ctx) \
+    gex_wgpu_submit_pending_named((ctx), __func__)
+
+@@ -28398,6 +28405,7 @@ gex_wgpu_stage_image_view(struct gex_wgpu_context *ctx,
+                           mesa_shader_stage stage,
+                           const struct gex_wgpu_stage_images *images,
+                           unsigned i, const char *stage_name,
++                          struct gex_wgpu_image_aliases *writes,
+                           WGPUTextureView *out_view, bool *owned)
+ {
+    struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
+@@ -28441,7 +28449,7 @@ gex_wgpu_stage_image_view(struct gex_wgpu_context *ctx,
+        (images->access[i] != WGPUStorageTextureAccess_ReadOnly &&
+         gex_wgpu_image_also_sampled(ctx, iv->resource, true))) {
+       image_texture = gex_wgpu_image_alias(
+-         ctx, iv, images->access[i] != WGPUStorageTextureAccess_WriteOnly);
++         ctx, iv, images->access[i] == WGPUStorageTextureAccess_ReadOnly ? NULL : writes);
+       if (!image_texture) {
+          fprintf(stderr, "gex-wgpu: %s declined (no alias for image %u at %s "
+                  "over %s)\n", stage_name, slot,
+@@ -28909,6 +28917,7 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
+       bindings[GEX_WGPU_MAX_CONSTANT_BUFFERS + GEX_WGPU_MAX_SHADER_BUFFERS +
+                3 * GEX_WGPU_MAX_SHADER_IMAGES + 2 * GEX_WGPU_MAX_SAMPLERS];
+    WGPUTextureView image_views[GEX_WGPU_MAX_SHADER_IMAGES] = {0};
++   struct gex_wgpu_image_aliases aliases = {0};
+    unsigned image_view_count = 0;
+    unsigned count = 0;
+    for (unsigned i = 0; i < compute->binding_count; ++i) {
+@@ -28992,7 +29001,7 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
+       if (compute->dyn_packed & ((uint16_t)1u << i))
+          continue;
+       if (!gex_wgpu_stage_image_view(ctx, MESA_SHADER_COMPUTE,
+-                                     &compute->images, i, "dispatch",
++                                     &compute->images, i, "dispatch", &aliases,
+                                      &image_view, &owned))
+          goto release_views;
+       if (owned)
+@@ -29472,7 +29481,7 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
+          /* The pass is closed and the encoder still open, which is where a
+           * packed image's texels go back into its texture. */
+          gex_wgpu_flush_packed_images(ctx, encoder);
+-         gex_wgpu_flush_image_aliases(ctx, encoder);
++         gex_wgpu_flush_image_aliases(ctx, encoder, &aliases);
+       }
+       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+       if (commands) {
+@@ -37228,13 +37237,14 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+     * be written at all -- Tint refuses a write-access storage texture in a
+     * vertex shader, so the rasterising copy has none. */
+    WGPUTextureView capture_image_views[GEX_WGPU_MAX_SHADER_IMAGES];
++   struct gex_wgpu_image_aliases aliases = {0};
+    unsigned capture_image_view_count = 0;
+    for (unsigned i = 0; i < ctx->vs->capture_images.count; ++i) {
+       WGPUTextureView view = NULL;
+       bool owned = false;
+       if (!gex_wgpu_stage_image_view(ctx, MESA_SHADER_VERTEX,
+                                      &ctx->vs->capture_images, i,
+-                                     "vertex capture", &view, &owned)) {
++                                     "vertex capture", &aliases, &view, &owned)) {
+          for (unsigned r = 0; r < capture_image_view_count; ++r)
+             wgpuTextureViewRelease(capture_image_views[r]);
+          gex_fail(ctx);
+@@ -37462,6 +37472,8 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+       /* The copies this dispatch's packed images owe their textures, after
+        * the pass so a texture copy is legal to record. */
+       gex_wgpu_flush_packed_images(ctx, encoder);
++      if (ok)
++         gex_wgpu_flush_image_aliases(ctx, encoder, &aliases);
+       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+       if (commands) {
+          GEX_PERSIST_GUARD(screen);
+@@ -37512,6 +37524,7 @@ gex_wgpu_draw_vbo(struct pipe_context *pipe,
+    (GEX_WGPU_MAX_CONSTANT_BUFFERS + GEX_WGPU_MAX_SHADER_IMAGES + \
+     2 * GEX_WGPU_MAX_STAGE_SAMPLERS)
+ struct gex_wgpu_bindings {
++   struct gex_wgpu_image_aliases aliases;
+    unsigned count;
+    uint64_t storage_mask;
+    /* Bindings whose shader declaration is `var<storage, read>`. The layout
+@@ -37752,7 +37765,7 @@ gex_wgpu_bind_stage_images(struct gex_wgpu_context *ctx,
+       WGPUTextureView view = NULL;
+       bool owned = false;
+       if (!gex_wgpu_stage_image_view(ctx, stage, images, i, stage_name,
+-                                     &view, &owned))
++                                     &group->aliases, &view, &owned))
+          return false;
+       if (owned)
+          views[(*view_count)++] = view;
+@@ -38240,6 +38253,8 @@ gex_wgpu_dispatch(struct gex_wgpu_context *ctx, const char *what,
+        * one place all of them can settle it -- and it must be after the pass
+        * ends, because a texture copy cannot be recorded inside one. */
+       gex_wgpu_flush_packed_images(ctx, encoder);
++      if (ok && g0)
++         gex_wgpu_flush_image_aliases(ctx, encoder, &g0->aliases);
+       WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+       if (commands) {
+          GEX_PERSIST_GUARD(screen);
+@@ -43796,7 +43811,7 @@ gex_wgpu_readonly_image_view(struct gex_wgpu_context *ctx,
+       format to view; see the fragment group. */
+    if (gex_wgpu_texture_format(gex_wgpu_stored_format(iv->format)) !=
+        gex_wgpu_texture_format(gex_wgpu_stored_format(iv->resource->format))) {
+-      texture = gex_wgpu_image_alias(ctx, iv, true);
++      texture = gex_wgpu_image_alias(ctx, iv, NULL);
+       if (!texture)
+          return false;
+    }
+@@ -44269,7 +44284,8 @@ gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
+  * formats, which is the very thing that differs. */
+ static WGPUTexture
+ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+-                     const struct pipe_image_view *iv, bool read)
++                     const struct pipe_image_view *iv,
++                     struct gex_wgpu_image_aliases *writes)
+ {
+    struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
+    struct pipe_resource *resource = iv->resource;
+@@ -44396,7 +44412,6 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+     * Before the copy back is registered, for the reason
+     * gex_wgpu_packed_image_bind spells out: this submits, and a submit closes
+     * the open pass and drains the copies it owes. */
+-   (void)read;
+    if (gex->texture) {
+       gex_wgpu_submit_pending(ctx);
+       WGPUCommandEncoder encoder =
+@@ -44440,42 +44455,36 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+       }
+    }
+
+-   for (unsigned i = 0; i < ctx->alias_copy_count; ++i) {
+-      if (ctx->alias_copies[i].resource == resource &&
+-          ctx->alias_copies[i].level == level &&
+-          ctx->alias_copies[i].first_layer == iv->u.tex.first_layer)
++   if (!writes)
++      return gex->image_alias;
++   for (unsigned i = 0; i < writes->count; ++i) {
++      if (writes->copies[i].resource == resource &&
++          writes->copies[i].level == level &&
++          writes->copies[i].first_layer == iv->u.tex.first_layer)
+          return gex->image_alias;
+    }
+-   if (ctx->alias_copy_count < ARRAY_SIZE(ctx->alias_copies)) {
+-      const unsigned at = ctx->alias_copy_count++;
+-      /* A reference, for the reason gex_wgpu_packed_image_scratch takes one:
+-       * this copy outlives the draw that asked for it, and a draw that
+-       * declines never reaches the batch that would otherwise keep the
+-       * resource alive. */
+-      ctx->alias_copies[at].resource = NULL;
+-      pipe_resource_reference(&ctx->alias_copies[at].resource, resource);
+-      ctx->alias_copies[at].level = level;
+-      ctx->alias_copies[at].first_layer = iv->u.tex.first_layer;
+-   }
++   if (writes->count >= ARRAY_SIZE(writes->copies))
++      return NULL;
++   const unsigned at = writes->count++;
++   if (writes == &ctx->render_aliases)
++      pipe_resource_reference(&writes->copies[at].resource, resource);
++   else
++      writes->copies[at].resource = resource;
++   writes->copies[at].level = level;
++   writes->copies[at].first_layer = iv->u.tex.first_layer;
+    return gex->image_alias;
+ }
+
+-/* The aliases a closing pass or a finished dispatch owes their textures. */
++/* Copy back only the writable aliases of the pass that just ended. */
+ static void
+ gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+-                             WGPUCommandEncoder encoder)
++                             WGPUCommandEncoder encoder,
++                             const struct gex_wgpu_image_aliases *writes)
+ {
+-   if (!ctx->alias_copy_count)
++   if (!encoder)
+       return;
+-   if (!encoder) {
+-      for (unsigned i = 0; i < ctx->alias_copy_count; ++i)
+-         pipe_resource_reference(&ctx->alias_copies[i].resource, NULL);
+-      ctx->alias_copy_count = 0;
+-      return;
+-   }
+-   for (unsigned i = 0; i < ctx->alias_copy_count; ++i) {
+-      struct gex_wgpu_resource *gex =
+-         gex_resource(ctx->alias_copies[i].resource);
++   for (unsigned i = 0; i < writes->count; ++i) {
++      struct gex_wgpu_resource *gex = gex_resource(writes->copies[i].resource);
+       if (!gex->image_alias || !gex->texture || !gex->image_alias_staging)
+          continue;
+       const WGPUExtent3D extent = {gex->image_alias_width,
+@@ -44495,9 +44504,9 @@ gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+                                       &from, &through, &extent);
+       WGPUTexelCopyTextureInfo into = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+       into.texture = gex->texture;
+-      into.mipLevel = ctx->alias_copies[i].level;
++      into.mipLevel = writes->copies[i].level;
+       into.origin =
+-         (WGPUOrigin3D){0, 0, ctx->alias_copies[i].first_layer};
++         (WGPUOrigin3D){0, 0, writes->copies[i].first_layer};
+       into.aspect = WGPUTextureAspect_All;
+       if (gex->image_alias_norm16.mode) {
+          gex_wgpu_norm16_convert(gex_screen(ctx->base.screen),
+@@ -44509,9 +44518,6 @@ gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+       wgpuCommandEncoderCopyBufferToTexture(encoder, &through, &into, &extent);
+       ++gex->write_serial;
+    }
+-   for (unsigned i = 0; i < ctx->alias_copy_count; ++i)
+-      pipe_resource_reference(&ctx->alias_copies[i].resource, NULL);
+-   ctx->alias_copy_count = 0;
+ }
+
+ /* The copies a closing pass or a finished dispatch owes its packed images'
+@@ -44576,7 +44582,11 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
+    /* After the pass is closed and while the encoder is still open, which is
+     * the only window a texture copy can be recorded in. */
+    gex_wgpu_flush_packed_images(ctx, ctx->pending_encoder);
+-   gex_wgpu_flush_image_aliases(ctx, ctx->pending_encoder);
++   struct gex_wgpu_image_aliases *writes = &ctx->render_aliases;
++   gex_wgpu_flush_image_aliases(ctx, ctx->pending_encoder, writes);
++   for (unsigned i = 0; i < writes->count; ++i)
++      pipe_resource_reference(&writes->copies[i].resource, NULL);
++   writes->count = 0;
+ }
+
+ /* ARB_buffer_storage: hand the device whatever has been written into a
+@@ -53404,8 +53414,8 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+              (ctx->fs->image_access[i] != WGPUStorageTextureAccess_ReadOnly &&
+               gex_wgpu_image_also_sampled(ctx, iv->resource, false))) {
+             image_texture = gex_wgpu_image_alias(
+-               ctx, iv,
+-               ctx->fs->image_access[i] != WGPUStorageTextureAccess_WriteOnly);
++               ctx, iv, ctx->fs->image_access[i] == WGPUStorageTextureAccess_ReadOnly
++                  ? NULL : &ctx->render_aliases);
+             if (!image_texture) {
+                static bool said;
+                if (!said) {
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -1064,6 +1064,73 @@ offers_shader_images(void)
+    return major * 10 + minor >= 43;
+ }
+
++/* With discard there is no render pass to copy a shader image back. Store
++ * just the middle texel. RGBA8 bytes (0, 0, 128, 63) encode 1.0f in R32F. */
++static void
++stage_image_alias(GLenum stage, const char *label)
++{
++   const char *position = "#version 430 core\n"
++      "void main() { gl_Position=vec4(0,0,0,1); }\n";
++   const char *fragment = "#version 430 core\n"
++      "out vec4 color; void main() { color=vec4(1); }\n";
++   const char *store = "#version 430 core\n"
++      "layout(rgba8, binding=0) writeonly uniform image2D dst;\n"
++      "void main() { gl_Position=vec4(0,0,0,1);"
++      " imageStore(dst,ivec2(1,0),vec4(0,0,128,63)/255.0); }\n";
++   const char *geometry = "#version 430 core\n"
++      "layout(points) in; layout(points, max_vertices=1) out;\n"
++      "layout(rgba8, binding=0) writeonly uniform image2D dst;\n"
++      "void main() { imageStore(dst,ivec2(1,0),vec4(0,0,128,63)/255.0);"
++      " gl_Position=gl_in[0].gl_Position; EmitVertex(); EndPrimitive(); }\n";
++   GLuint writer = link_program(stage == GL_VERTEX_SHADER ? store : position, fragment, label);
++   if (stage == GL_GEOMETRY_SHADER) {
++      GLuint gs = compile(stage, geometry);
++      p_glAttachShader(writer, gs);
++      p_glLinkProgram(writer);
++      p_glDeleteShader(gs);
++      GLint linked = 0;
++      p_glGetProgramiv(writer, GL_LINK_STATUS, &linked);
++      CHECK(linked, "%s: link failed", label);
++   }
++
++   GLuint vao, tex;
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glGenTextures(1, &tex);
++   p_glBindTexture(GL_TEXTURE_2D, tex);
++   p_glTexStorage2D(GL_TEXTURE_2D, 1, GL_R32F, 3, 1);
++   const float initial[] = {0.25f, 0.5f, 0.75f};
++   p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 3, 1, GL_RED, GL_FLOAT, initial);
++   p_glBindImageTexture(0, tex, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
++   p_glUseProgram(writer);
++   p_glEnable(GL_RASTERIZER_DISCARD);
++   p_glDrawArrays(GL_POINTS, 0, 1);
++   p_glDisable(GL_RASTERIZER_DISCARD);
++   p_glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
++   float pixels[3] = {0};
++   p_glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, pixels);
++   CHECK(pixels[0] == initial[0] && pixels[1] == 1.0f && pixels[2] == initial[2],
++         "%s: store left %g %g %g", label, pixels[0], pixels[1], pixels[2]);
++
++   /* A later pass must not replay the alias over a newer upload. */
++   p_glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
++   const float newer = 2.0f;
++   p_glTexSubImage2D(GL_TEXTURE_2D, 0, 1, 0, 1, 1, GL_RED, GL_FLOAT, &newer);
++   GLuint draw = link_program(position, fragment, label);
++   p_glUseProgram(draw);
++   p_glDrawArrays(GL_POINTS, 0, 1);
++   p_glFinish();
++   p_glGetTexImage(GL_TEXTURE_2D, 0, GL_RED, GL_FLOAT, pixels);
++   CHECK(pixels[1] == newer, "%s: later draw left %g", label, pixels[1]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "%s: context failed", label);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteVertexArrays(1, &vao);
++   p_glDeleteTextures(1, &tex);
++   p_glDeleteProgram(writer);
++   p_glDeleteProgram(draw);
++}
++
+ /* Two images declared plainly, so as far as the linker knows both are read
+  * and written and either may alias the other. One is only loaded and the other
+  * only stored, which is what the pipeline's shader module is built from. */
+@@ -4177,6 +4244,8 @@ exercise(const char *label, int api, wink_surface *surface)
+       raw_shadow_depth();
+       layout_shapes();
+       if (offers_shader_images()) {
++         stage_image_alias(GL_VERTEX_SHADER, "vertex alias");
++         stage_image_alias(GL_GEOMETRY_SHADER, "geometry alias");
+          fragment_image_access();
+          repeated_image_draws();
+          norm16_view_targets();
