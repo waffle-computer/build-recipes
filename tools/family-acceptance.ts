@@ -10,6 +10,7 @@ import {
   WorkerPipeHost,
   type DescriptorBinding,
   type ProcessExit,
+  type ProcessSignal,
   type RuntimeSupervisor,
   publishHostSpawn,
   Signal,
@@ -78,11 +79,14 @@ export interface Execution {
 export interface RunningProgram {
   readonly exit: Promise<ProcessExit>
   readonly interrupt: () => Promise<void>
+  readonly kill: (signal: ProcessSignal) => Promise<void>
 }
 
 export interface FamilyAcceptanceCase {
   readonly name: string
   readonly family: CanonicalFamily
+  /** Other families whose programs the case runs. It is skipped when one is not selected. */
+  readonly needs?: readonly CanonicalFamily[]
   readonly run: (session: FamilyAcceptanceSession) => Promise<void>
 }
 
@@ -301,6 +305,7 @@ class Session implements FamilyAcceptanceSession {
     await this.service.admitted(child)
     return {
       interrupt: () => this.service.kill(child, Signal.SIGINT),
+      kill: (signal) => this.service.kill(child, signal),
       exit: this.supervisor
         .waitForExit(this.pid, child)
         .then(async (exit) => {
@@ -1185,5 +1190,7 @@ export function acceptanceCasesForFamilies(
   families: readonly CanonicalFamily[],
 ): FamilyAcceptanceCase[] {
   const selected = new Set(families)
-  return CANONICAL_FAMILY_ACCEPTANCE_CASES.filter((entry) => selected.has(entry.family))
+  return CANONICAL_FAMILY_ACCEPTANCE_CASES.filter((entry) =>
+    [entry.family].concat(entry.needs ?? []).every((family) => selected.has(family)),
+  )
 }

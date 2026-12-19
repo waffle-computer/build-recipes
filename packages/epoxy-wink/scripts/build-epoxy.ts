@@ -13,6 +13,12 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, type WasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  licenseFileSection,
+  noticeToolDigest,
+} from "../../../tools/notices/installed-notices.ts"
 import { SPDX_COMPONENT_ROLE } from "../../../tools/program-license-closure.ts"
 import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
 import { buildWink, verifyOfflineWinkPreflight } from "../../wink/scripts/build-wink.ts"
@@ -44,13 +50,7 @@ export const EPOXY_CLOSURE_FILE = "epoxy-wink.spdx.json"
 export const EPOXY_CLOSURE_SCHEMA = "waffle-library-spdx/1"
 /* Paths inside an installed prefix. */
 export const EPOXY_LIBRARY_PATH = "lib/libepoxy.a"
-export const EPOXY_INSTALLED_LICENSES = {
-  PACKAGE: "LICENSE",
-  APACHE: "Apache-2.0.txt",
-  LIBEPOXY: "libepoxy-COPYING",
-} as const
 const PACKAGE_LICENSE_FILE = "LICENSE"
-const UPSTREAM_COPYING_FILE = "COPYING"
 
 /* The only symbols libepoxy.a may leave for the linker besides wasi-libc's. */
 const WINK_RESOLVER_SYMBOL = "wink_get_proc_address"
@@ -62,6 +62,11 @@ const GENERATED_GL_SOURCE = "gl_generated_dispatch.c"
 const GENERATED_GL_HEADER = "gl_generated.h"
 const PUBLIC_HEADERS = ["common.h", "gl.h"] as const
 const LIBRARY_SOURCES = ["src/dispatch_common.c"] as const
+const GENERATOR = "src/gen_dispatch.py"
+const GL_REGISTRY = "registry/gl.xml"
+const COMPILED_UPSTREAM_FILES = ["src/dispatch_common.c", "src/dispatch_common.h"] as const
+/* What the dispatch code is generated from, so their notices apply too. */
+const GENERATOR_INPUTS = [GENERATOR, GL_REGISTRY] as const
 const PACKAGE_NAME = "epoxy-wink"
 const PACKAGE_SPDX = "MIT"
 
@@ -165,8 +170,8 @@ function hostPython(): string {
 
 /* Upstream's own generator, run exactly as src/meson.build and include/epoxy/meson.build run it. */
 function generateDispatch(srcDir: string, genDir: string): void {
-  const generator = join(srcDir, "src/gen_dispatch.py")
-  const registry = join(srcDir, "registry/gl.xml")
+  const generator = join(srcDir, GENERATOR)
+  const registry = join(srcDir, GL_REGISTRY)
   const headerDir = join(genDir, "include/epoxy")
   mkdirSync(headerDir, { recursive: true })
   execFileSync(
@@ -264,9 +269,41 @@ interface LicenseTextEntry {
   readonly sha256: string
 }
 
+/* The package's and upstream's license texts, then the notice comments of every compiled file
+ * and installed header. */
+function installEpoxyNotices(srcDir: string, genDir: string, prefixDir: string): void {
+  const compiled = COMPILED_UPSTREAM_FILES.map((relPath) => join(srcDir, relPath)).concat(
+    join(genDir, GENERATED_GL_SOURCE),
+  )
+  const packageTexts = [PACKAGE_LICENSE_FILE].concat(EPOXY_UPSTREAM.packageLicenseTexts)
+  installLibraryNotices(
+    prefixDir,
+    PACKAGE_NAME,
+    packageTexts
+      .map((relPath) => licenseFileSection(PACKAGE_NAME, join(packageRoot, relPath)))
+      .concat(
+        builtLibraryNotices({
+          name: "libepoxy",
+          packageRoot,
+          upstreams: [{ name: "libepoxy", ...EPOXY_UPSTREAM }],
+          sourceDir: srcDir,
+          buildDir: genDir,
+          includeDir: join(prefixDir, "include"),
+          compiled,
+          inputs: GENERATOR_INPUTS.map((relPath) => join(srcDir, relPath)),
+        }),
+      ),
+  )
+}
+
 /* SPDX record for libepoxy.a: the package's own patch (MIT) plus upstream libepoxy (MIT) and its
  * generated dispatch, which derives from the Apache-2.0 Khronos registry. */
-export function writeEpoxyClosure(srcDir: string, prefixDir: string, libPath: string): string {
+export function writeEpoxyClosure(
+  srcDir: string,
+  genDir: string,
+  prefixDir: string,
+  libPath: string,
+): string {
   const upstreamSpdx = evaluateSpdxExpression(
     EPOXY_UPSTREAM.license,
     LICENSE_POLICY.PERMISSIVE,
@@ -275,26 +312,17 @@ export function writeEpoxyClosure(srcDir: string, prefixDir: string, libPath: st
   const packageSpdx = evaluateSpdxExpression(PACKAGE_SPDX, LICENSE_POLICY.PERMISSIVE, PACKAGE_NAME)
   const licenseDir = join(prefixDir, "share/licenses", PACKAGE_NAME)
   rmSync(licenseDir, { recursive: true, force: true })
-  mkdirSync(licenseDir, { recursive: true })
-  const upstreamTexts: LicenseTextEntry[] = EPOXY_UPSTREAM.licenseTexts.map((entry) => {
-    const actual = sha256File(join(srcDir, entry.path))
-    assert.equal(actual, entry.sha256, `libepoxy license text drift: ${entry.path}`)
-    return { path: `libepoxy/${entry.path}`, sha256: actual }
-  })
-  copyFileSync(
-    join(srcDir, UPSTREAM_COPYING_FILE),
-    join(licenseDir, EPOXY_INSTALLED_LICENSES.LIBEPOXY),
-  )
+  installEpoxyNotices(srcDir, genDir, prefixDir)
+  const upstreamTexts: LicenseTextEntry[] = EPOXY_UPSTREAM.licenseTexts.map(({ path, sha256 }) => ({
+    path: `libepoxy/${path}`,
+    sha256,
+  }))
   const packageTexts = [PACKAGE_LICENSE_FILE]
     .concat(EPOXY_UPSTREAM.packageLicenseTexts)
-    .map((relPath) => {
-      const fileName = relPath.split("/").pop()!
-      copyFileSync(join(packageRoot, relPath), join(licenseDir, fileName))
-      return {
-        path: `packages/${PACKAGE_NAME}/${relPath}`,
-        sha256: sha256File(join(packageRoot, relPath)),
-      }
-    })
+    .map((relPath) => ({
+      path: `packages/${PACKAGE_NAME}/${relPath}`,
+      sha256: sha256File(join(packageRoot, relPath)),
+    }))
   const libBytes = readFileSync(libPath)
   const closure = {
     schema: EPOXY_CLOSURE_SCHEMA,
@@ -350,10 +378,11 @@ function computeEpoxyBuildKey(
     JSON.stringify({
       upstream: EPOXY_UPSTREAM,
       patches: EPOXY_UPSTREAM.patches.map((relPath) => sha256File(join(packageRoot, relPath))),
-      packageLicenses: EPOXY_UPSTREAM.packageLicenseTexts.map((relPath) =>
-        sha256File(join(packageRoot, relPath)),
-      ),
+      packageLicenses: [PACKAGE_LICENSE_FILE]
+        .concat(EPOXY_UPSTREAM.packageLicenseTexts)
+        .map((relPath) => sha256File(join(packageRoot, relPath))),
       script: sha256File(import.meta.filename),
+      noticeTool: noticeToolDigest(),
       target,
       sdkPath,
       sysrootPath,
@@ -456,7 +485,7 @@ export function buildEpoxyLibrary(
   verifyEpoxyArchiveHygiene(cfg.sdk, libEpoxyPath, `libepoxy.a (${target})`)
   installEpoxyHeaders(srcDir, genDir, includeDir)
   writePkgConfig(pkgConfigDir)
-  writeEpoxyClosure(srcDir, prefixDir, libEpoxyPath)
+  writeEpoxyClosure(srcDir, genDir, prefixDir, libEpoxyPath)
   writeStamp(prefixDir, buildKey)
   return built()
 }

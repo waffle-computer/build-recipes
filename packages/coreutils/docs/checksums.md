@@ -10,7 +10,7 @@ From `packages/coreutils`, with wasi-sdk 34 and pinned Binaryen 133 available:
 
 ```sh
 export GNU_CHECKSUM_ORACLE_ROOT="$(pwd)/../../.build/gnu-checksum-native-oracle"
-GNU_CHECKSUM_ORACLE_SCRATCH_ROOT=/path/to/owned-scratch node scripts/build-native-checksum-oracle.ts
+node scripts/build-native-checksum-oracle.ts
 node scripts/build-checksums.ts
 node scripts/checksum-oracle.ts --verify
 node --test scripts/checksum-source.test.ts scripts/checksum-parser.test.ts

@@ -9,6 +9,8 @@ import {
   BASH_TERMCAP,
   buildShellTestFixtures,
   COMMON_POSIX_SHELL_CASES,
+  countLineRedrawWrites,
+  countPromptWrites,
   createShellTestRuntime,
   EXIT_KIND,
   FIXTURE_BUILD_TIMEOUT_MS,
@@ -165,6 +167,23 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         await pty.send("\x04")
         const exitStatus = await pty.waitForExit()
         expect(exitStatus).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
+
+  // A terminal that draws between the writes of one redraw shows the cursor jumping along the line.
+  test(
+    "draws the prompt after Enter, and the whole line on Ctrl-L, in one terminal write",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/bash", ["--norc", "--noprofile", "-i"], {
+        TERMCAP: BASH_TERMCAP,
+      })
+      try {
+        expect(await countPromptWrites(pty)).toEqual([1, 1, 1, 1, 1])
+        expect(await countLineRedrawWrites(pty)).toEqual([1, 1, 1, 1, 1])
       } finally {
         await pty.close()
       }

@@ -29,18 +29,13 @@ export function emitDashNotices(): string {
     `Archive SHA-256: ${dash.archiveSha256}`,
     `SPDX: ${dash.spdx}`,
   ]
-  const sourceNoticeSections = dash.sourceNotices.map((notice) => {
-    const text = loadCheckedText(notice.licensePath, notice.sha256)
-    return `## dash / ${notice.sourcePath}\n\n${text}\n`
-  })
   const blocks = [
     `# Third-party notices\n\nSPDX closure: ${lock.spdxClosure}\n`,
     `## ${dash.name} ${dash.version}\n\n${metaLines.join("\n")}\n\n${mainLicense}\n`,
     `## GNU General Public License Version 2 (GPL-2.0-or-later)\n\n${gpl2License}\n`,
-  ].concat(sourceNoticeSections, [
     compiledSourceNotices(familyUpstream(FAMILY.DASH)),
     wasiLibcNotices(),
-  ])
+  ]
   const output = blocks.join("\n")
   mkdirSync(resolve(packageDir, "dist"), { recursive: true })
   writeFileSync(resolve(packageDir, "dist/THIRD_PARTY_NOTICES.txt"), output)

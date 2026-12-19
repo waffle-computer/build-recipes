@@ -37,7 +37,8 @@ test("utilities source stays a pinned isolated upstream leaf without bespoke cwd
   }
 
   const stdio = text(resolve(crateRoot, "src/stdio.rs"))
-  assert.match(stdio, /__wrap___wasi_fd_write/)
+  assert.match(stdio, /__wrap_write\b/)
+  assert.match(stdio, /__wrap_writev\b/)
   assert.match(stdio, /waffle_stdin_init_errno/)
   assert.doesNotMatch(stdio, /runtime_proc|set_current_dir|env::var/)
 
