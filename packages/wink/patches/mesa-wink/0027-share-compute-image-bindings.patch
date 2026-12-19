@@ -1,0 +1,119 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Share one storage binding for matching writable compute images and test both stores across dispatches.
+
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -1616,6 +1616,103 @@ view_compute_program(const char *source)
+    return program;
+ }
+
++static void
++dispatch_image_views(GLint offset, GLuint src, GLuint first, GLuint second, int x)
++{
++   p_glBindImageTexture(0, src, 0, GL_TRUE, 0, GL_READ_WRITE, GL_RGBA8);
++   p_glBindImageTexture(1, first, 0, GL_TRUE, 0, GL_READ_WRITE, GL_RGBA8);
++   p_glBindImageTexture(2, second, 0, GL_TRUE, 0, GL_READ_WRITE, GL_RGBA8);
++   p_glUniform1i(offset, x);
++   p_glDispatchCompute(1, 1, 1);
++   p_glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
++}
++
++static void
++compute_image_aliases(void)
++{
++   const char *cs = "#version 430 core\n"
++      "layout(local_size_x=1) in; uniform int offset;\n"
++      "layout(rgba8,binding=0) readonly uniform image2D src;\n"
++      "layout(rgba8,binding=1) writeonly uniform image2D first;\n"
++      "layout(rgba8,binding=2) writeonly uniform image2D second;\n"
++      "void main() { vec4 v=imageLoad(src,ivec2(0));\n"
++      "imageStore(first,ivec2(0),v.gbar);\n"
++      "if (offset>0) imageStore(second,ivec2(offset,0),v.bgra); }\n";
++   const GLuint program = view_compute_program(cs);
++   p_glUseProgram(program);
++   const GLint offset = p_glGetUniformLocation(program, "offset");
++   const uint8_t seed[4] = {10, 20, 30, 40};
++   GLuint texture, views[3];
++   p_glGenTextures(1, &texture);
++   p_glBindTexture(GL_TEXTURE_2D, texture);
++   p_glTexStorage2D(GL_TEXTURE_2D, 8, GL_RGBA8, 146, 146);
++   p_glTexSubImage2D(GL_TEXTURE_2D, 6, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, seed);
++   p_glGenTextures(3, views);
++   for (unsigned i = 0; i < 3; ++i)
++      p_glTextureView(views[i], GL_TEXTURE_2D, texture, GL_RGBA8, 5 + i, 1, 0, 1);
++
++   /* An odd mip tail binds the last level twice. Then split the outputs
++    * and alias them again with both stores active, without a CPU readback. */
++   dispatch_image_views(offset, views[1], views[2], views[2], 0);
++   dispatch_image_views(offset, views[2], views[1], views[0], 3);
++   dispatch_image_views(offset, views[1], views[0], views[0], 1);
++
++   uint8_t px[16][4] = {0};
++   p_glGetTexImage(GL_TEXTURE_2D, 7, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(!memcmp(px[0], (uint8_t[]){20,30,40,10}, 4),
++         "compute tail read %u,%u,%u,%u", px[0][0], px[0][1], px[0][2], px[0][3]);
++   p_glGetTexImage(GL_TEXTURE_2D, 5, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(!memcmp(px[0], (uint8_t[]){40,10,20,30}, 4) &&
++         !memcmp(px[1], (uint8_t[]){10,40,30,20}, 4) &&
++         !memcmp(px[3], (uint8_t[]){40,30,20,10}, 4),
++         "compute alias red channels read %u,%u,%u", px[0][0], px[1][0], px[3][0]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "compute image alias context failed");
++   for (unsigned i = 0; i < 3; ++i)
++      p_glBindImageTexture(i, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
++   p_glUseProgram(0);
++   p_glDeleteProgram(program);
++   p_glDeleteTextures(3, views);
++   p_glDeleteTextures(1, &texture);
++}
++
++static void
++compute_layer_aliases(void)
++{
++   const char *cs = "#version 430 core\n"
++      "layout(local_size_x=1) in;\n"
++      "layout(binding=0) writeonly uniform image2D a;\n"
++      "layout(binding=2) writeonly uniform image2D b;\n"
++      "layout(binding=3) writeonly uniform image2D c;\n"
++      "void main() { imageStore(a,ivec2(0),vec4(1,0,0,1));\n"
++      "imageStore(b,ivec2(1,0),vec4(0,1,0,1));\n"
++      "imageStore(c,ivec2(2,0),vec4(0,0,1,1)); }\n";
++   const GLuint program = view_compute_program(cs);
++   p_glUseProgram(program);
++   GLuint texture;
++   p_glGenTextures(1, &texture);
++   p_glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
++   p_glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_RGBA8, 3, 1, 2);
++   p_glBindImageTexture(0, texture, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA8);
++   p_glBindImageTexture(3, texture, 0, GL_FALSE, 1, GL_WRITE_ONLY, GL_RGBA8);
++   for (int layer = 0; layer < 2; ++layer) {
++      p_glBindImageTexture(2, texture, 0, GL_FALSE, layer, GL_WRITE_ONLY, GL_RGBA8);
++      p_glDispatchCompute(1, 1, 1);
++      p_glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
++   }
++   uint8_t px[2][3][4] = {0};
++   p_glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(near(px[0][0], 255, 0, 0) && near(px[0][1], 0, 255, 0) &&
++         near(px[1][1], 0, 255, 0) && near(px[1][2], 0, 0, 255),
++         "compute layer alias read %u,%u,%u,%u",
++         px[0][0][0], px[0][1][1], px[1][1][1], px[1][2][2]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "compute layer alias context failed");
++   for (unsigned i = 0; i < 4; ++i)
++      p_glBindImageTexture(i, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
++   p_glUseProgram(0);
++   p_glDeleteProgram(program);
++   p_glDeleteTextures(1, &texture);
++}
++
+ extern uint64_t gex_wgpu_view_conversions;
+
+ static void
+@@ -4471,6 +4568,8 @@ exercise(const char *label, int api, win
+          swizzled_compute();
+          packed_image_headers();
+          packed_image_switches();
++         compute_image_aliases();
++         compute_layer_aliases();
+       }
+       shared_persistent_map(ctx, surface);
+       buffer_read_sources();

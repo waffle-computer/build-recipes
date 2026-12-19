@@ -69,7 +69,8 @@
         "patches/mesa-wink/0018-submit-idle-batches.patch",
         "patches/mesa-wink/0019-report-gpu-out-of-memory.patch",
         "patches/mesa-wink/0020-submit-idle-batches-after-a-dispatch.patch",
-        "patches/mesa-wink/0025-refresh-texture-views.patch"
+        "patches/mesa-wink/0025-refresh-texture-views.patch",
+        "patches/mesa-wink/0027-share-compute-image-bindings.patch"
       ]
     },
     "dawn": {
