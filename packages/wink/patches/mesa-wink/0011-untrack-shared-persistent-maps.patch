@@ -71,7 +71,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* The batch bits handed to this screen's contexts
      * (gex_wgpu_context::batch_bit), and how many live contexts share
      * GEX_WGPU_SHARED_BATCH_BIT. */
-@@ -2372,18 +2417,35 @@ struct gex_wgpu_resource {
+@@ -2372,18 +2417,39 @@ struct gex_wgpu_resource {
      * Made on the first such write; NULL for nearly every resource. */
     struct gex_wgpu_versions *versions;
     uint8_t *shadow;
@@ -103,15 +103,19 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +    * (gex_wgpu_track_persistent_map). */
 +   bool shadow_unsent;
 +   /* Times the shadow was read back, and the entries for this buffer in
-+    * contexts' batch_written whose bytes the shadow does not have. */
++    * contexts' batch_written: all of them, those with bytes the shadow does
++    * not have (gex_wgpu_batch_write_in_shadow), and those with bytes it has
++    * ahead of the device (gex_wgpu_batch_write_is_ahead). */
 +   uint32_t shadow_reads;
++   uint32_t pending_writes;
 +   uint32_t unsent_writes;
++   uint32_t ahead_writes;
 +   /* Where a context last put it in its batch_written. */
 +   uint32_t batch_written_at;
     uint64_t allocation_size;
     /* The WGPU buffer's real size and usage, which is allocation_size and the
      * usage it was created with until a shader forces a bigger one -- see
-@@ -2391,12 +2453,14 @@ struct gex_wgpu_resource {
+@@ -2391,12 +2457,14 @@ struct gex_wgpu_resource {
      * resource by allocation_size, which is what st/mesa asked for. */
     uint64_t gpu_size;
     WGPUBufferUsage buffer_usage;
@@ -131,7 +135,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* Whether anything has ever put pixels in this texture -- an upload, a copy
      * into it, or its use as a render target. A texture that is sampled without
      * ever having been written reads as zeros, which is a black quad on screen
-@@ -2804,19 +2868,10 @@ struct gex_wgpu_context {
+@@ -2804,19 +2872,10 @@ struct gex_wgpu_context {
     struct pipe_resource
        *divisor_expanded[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
     uint32_t divisor_saved_offset[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
@@ -151,7 +155,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* ARB_shader_draw_parameters, captured at the outermost draw_vbo before
      * any rewrite can fold the base vertex into an index list. */
     uint32_t draw_base_vertex;
-@@ -3058,6 +3113,19 @@ struct gex_wgpu_context {
+@@ -3058,6 +3117,21 @@ struct gex_wgpu_context {
     struct pipe_resource *batch_touched[4096];
     unsigned batch_touched_count;
     bool batch_touched_overflowed;
@@ -161,9 +165,11 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +    * hold. */
 +   struct gex_wgpu_batch_write {
 +      struct pipe_resource *resource;
-+      /* Whether the shadow was given the bytes when they were recorded, and
-+       * shadow_reads then: a readback before the submit takes them away. */
++      /* Whether the shadow was given all the bytes, or any, and shadow_reads
++       * then. Only gex_wgpu_batch_write_in_shadow and
++       * gex_wgpu_batch_write_is_ahead say whether it has them now. */
 +      bool in_shadow;
++      bool ahead;
 +      uint32_t shadow_reads;
 +   } *batch_written;
 +   unsigned batch_written_count;
@@ -171,7 +177,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* Moves each time the touched list is let go of. */
     uint64_t batch_serial;
     /* This context's bit in a resource's in_batch and staged_by and a buffer
-@@ -7062,6 +7130,8 @@ gex_wgpu_shadow_ensure(struct gex_wgpu_resource *gex)
+@@ -7062,6 +7136,8 @@ gex_wgpu_shadow_ensure(struct gex_wgpu_resource *gex)
      * which is the shape that goes wrong. */
     gex->shadow = align_calloc(gex->allocation_size, GEX_WGPU_MAP_ALIGNMENT);
     if (gex->shadow) {
@@ -180,7 +186,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        gex_wgpu_shadow_live += gex->allocation_size;
        gex_wgpu_shadow_unread += gex->allocation_size;
        ++gex_wgpu_buffers_live;
-@@ -7171,39 +7241,27 @@ static bool gex_wgpu_entry_timing_enabled(void);
+@@ -7171,39 +7247,27 @@ static bool gex_wgpu_entry_timing_enabled(void);
  
  static void gex_wgpu_reap(struct gex_wgpu_screen *screen);
  
@@ -226,7 +232,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  /* Memory let go of is destroyed, not only released. In a browser the last
   * release of a buffer or texture only lets JavaScript collect it, whenever
   * it next collects -- which GPU memory does not hasten -- and the memory is
-@@ -7445,9 +7503,60 @@ gex_wgpu_device_unguard(struct gex_wgpu_device_guard *guard)
+@@ -7445,9 +7509,62 @@ gex_wgpu_device_unguard(struct gex_wgpu_device_guard *guard)
        }                                                                       \
     } while (0)
  
@@ -263,6 +269,8 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +static void gex_wgpu_batch_writes(struct gex_wgpu_context *ctx,
 +                                  struct pipe_resource *resource,
 +                                  bool in_shadow);
++static bool gex_wgpu_shadow_is_ahead(const struct gex_wgpu_context *ctx,
++                                     const struct gex_wgpu_resource *gex);
 +static bool gex_wgpu_batch_writes_unseen(const struct gex_wgpu_context *ctx,
 +                                         const struct gex_wgpu_resource *gex);
 +static void gex_wgpu_set_gpu_written(struct gex_wgpu_resource *gex);
@@ -289,7 +297,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  /* Defined next to the sampler-view reinterpretation they share their
   * reasoning with; used by the clear paths, which come first. */
  static bool gex_wgpu_color_needs_scratch(enum pipe_format surface_format,
-@@ -7529,6 +7638,11 @@ static void gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+@@ -7529,6 +7646,11 @@ static void gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
     context -- so a buffer_map or a flush calling the guarded form below would
     deadlock the moment an application made one, which Qt, Blender and every
     shared-context toolkit do. */
@@ -301,7 +309,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  static bool
  gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
                                  struct gex_wgpu_resource *gex,
-@@ -7540,6 +7654,7 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
+@@ -7540,6 +7662,7 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
     struct gex_wgpu_screen *screen = gex_screen(pipe->screen);
     if (!size)
        return true;
@@ -309,7 +317,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     WGPUBufferDescriptor staging_desc = WGPU_BUFFER_DESCRIPTOR_INIT;
     staging_desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
     staging_desc.size = size;
-@@ -7551,7 +7666,9 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
+@@ -7551,7 +7674,9 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
                                             staging, 0, size);
        WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
        if (commands) {
@@ -320,7 +328,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
           wgpuCommandBufferRelease(commands);
        }
     }
-@@ -7569,15 +7686,6 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
+@@ -7569,15 +7694,6 @@ gex_wgpu_buffer_readback_locked(struct pipe_context *pipe,
     return ok;
  }
  
@@ -336,7 +344,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  /* GEX_WGPU_RENAME_VERIFY=1 (`?mesaenv=`, a debugging switch): every buffer a
   * draw reads that has been renamed is copied, as the draw bound it, into a
   * readback buffer inside the batch (ending the render pass to do so), and
-@@ -7775,37 +7883,74 @@ gex_wgpu_verify_check(struct gex_wgpu_context *ctx)
+@@ -7775,37 +7891,81 @@ gex_wgpu_verify_check(struct gex_wgpu_context *ctx)
        }
  }
  
@@ -356,8 +364,11 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 + * shadow, or sends bytes of it that the caller did not supply, comes here
 + * first. It costs a submit and a wait, and only for the first reader after
 + * work that may have written the buffer, which is why it fetches all of it:
-+ * the readers after that one find `shadow_behind` clear. A failed context may
-+ * wait for a queue that nothing will submit, so it gets the bytes there are.
++ * the readers after that one find `shadow_behind` clear. It also takes out
++ * what another context has recorded and not submitted: sent from here, those
++ * bytes would reach draws that context recorded before them. A failed context
++ * may wait for a queue that nothing will submit, so it gets the bytes there
++ * are.
 + *
 + * Not through here: a read-only or read-write map of a buffer the GPU writes,
 + * which has no need of a shadow (gex_wgpu_buffer_map). */
@@ -370,7 +381,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   GEX_PERSIST_GUARD(gex_screen(ctx->base.screen));
 +   if (gex->unsent_writes && gex_wgpu_batch_writes_unseen(ctx, gex))
 +      gex_wgpu_submit_pending(ctx);
-+   if (!gex->shadow_behind)
++   if (!gex->shadow_behind && !gex_wgpu_shadow_is_ahead(ctx, gex))
 +      return true;
 +   if (gex_wgpu_readbacks < 16)
 +      fprintf(stderr, "gex-wgpu: readback #%llu: a %u-byte buffer, bind 0x%x, "
@@ -380,7 +391,11 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +              (int)gex->gpu_written);
 +   if (!gex_wgpu_persist_read_back(ctx, gex))
 +      return false;
++   /* The device has not run what other contexts have recorded, so the shadow
++    * has lost that. This context's batch was submitted for the readback. */
 +   ++gex->shadow_reads;
++   gex->unsent_writes = gex->pending_writes;
++   gex->ahead_writes = 0;
 +   gex->shadow_behind = false;
 +   gex->shadow_unsent &= gex->persistent_tracked;
 +   return true;
@@ -437,7 +452,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  }
  
  /* GEX_WGPU_PERSIST_LOG=1 traces ARB_buffer_storage's two-way traffic: which
-@@ -21533,6 +21678,10 @@ gex_wgpu_resource_destroy(struct pipe_screen *screen,
+@@ -21533,6 +21693,10 @@ gex_wgpu_resource_destroy(struct pipe_screen *screen,
     gex_wgpu_doom_texture(gscreen, gex->rt_scratch);
     gex_wgpu_doom_buffer(gscreen, gex->rt_scratch_staging);
     gex_wgpu_versions_free(gscreen, gex);
@@ -448,7 +463,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     FREE(gex->verify_copy);
     gex_wgpu_doom_buffer(gscreen, gex->buffer);
     /* The aliasing snapshot is created lazily and was never released, which
-@@ -21918,6 +22067,7 @@ gex_wgpu_index_patch(struct gex_wgpu_context *ctx,
+@@ -21918,6 +22082,7 @@ gex_wgpu_index_patch(struct gex_wgpu_context *ctx,
        p->at = at;
     }
     gex->index_patched_by |= ctx->batch_bit;
@@ -456,7 +471,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* Read, as far as later writes go: one that overlaps it must not reach
      * the buffer ahead of the copy at the end of the batch. */
     gex_wgpu_note_range(gex, ctx->batch_bit, offset, (uint64_t)offset + size);
-@@ -22004,7 +22154,7 @@ gex_wgpu_index_patch_join(struct gex_wgpu_context *ctx,
+@@ -22004,7 +22169,7 @@ gex_wgpu_index_patch_join(struct gex_wgpu_context *ctx,
        return -1;
     uint8_t *dst = ctx->index_patch_cpu + ctx->index_patch_used;
     bool shadow = false;
@@ -465,7 +480,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        memcpy(dst, gex->shadow + lo4, len);
        shadow = true;
     } else {
-@@ -22050,6 +22200,9 @@ gex_wgpu_subdata_in_batch(struct gex_wgpu_context *ctx,
+@@ -22050,6 +22215,9 @@ gex_wgpu_subdata_in_batch(struct gex_wgpu_context *ctx,
     if (!ctx->pending_encoder || !size || !data || (usage & PIPE_MAP_READ) ||
         resource->target != PIPE_BUFFER || !gex->buffer ||
         ((offset | size) & 3u) != 0 ||
@@ -475,7 +490,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
         (uint64_t)offset + size > resource->width0 ||
         size > GEX_WGPU_SUBDATA_STAGE_BYTES - ctx->subdata_stage_offset)
        return false;
-@@ -22088,8 +22241,8 @@ gex_wgpu_subdata_in_batch(struct gex_wgpu_context *ctx,
+@@ -22088,8 +22256,8 @@ gex_wgpu_subdata_in_batch(struct gex_wgpu_context *ctx,
        gex_wgpu_note_range(gex, ctx->batch_bit, offset, (uint64_t)offset + size);
     /* The shadow, where there is one, mirrors the buffer as the draws after
      * this see it. */
@@ -486,7 +501,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     gex->bytes_written += size;
     gex_wgpu_log_upload("sub-batch", resource->width0, offset, data, size);
     return true;
-@@ -22251,7 +22404,7 @@ gex_wgpu_subdata_rename(struct gex_wgpu_context *ctx,
+@@ -22251,7 +22419,7 @@ gex_wgpu_subdata_rename(struct gex_wgpu_context *ctx,
        return gex_wgpu_refuse_rename(GEX_WGPU_NORENAME_OTHER);
     if (resource->bind & ~binds)
        return gex_wgpu_refuse_rename(GEX_WGPU_NORENAME_BIND);
@@ -495,7 +510,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        return gex_wgpu_refuse_rename(GEX_WGPU_NORENAME_GPU);
     /* Its patches are copied into the buffer the batch holds, not into a
      * new version. */
-@@ -22544,17 +22697,10 @@ gex_wgpu_buffer_subdata_inner(struct pipe_context *pipe,
+@@ -22544,17 +22712,10 @@ gex_wgpu_buffer_subdata_inner(struct pipe_context *pipe,
        gex_wgpu_subdata_note(gex, offset, size, sub_hash, sub_hashed);
        return;
     }
@@ -515,7 +530,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
           gex_fail(ctx);
           return;
        }
-@@ -22574,13 +22720,20 @@ gex_wgpu_buffer_subdata_inner(struct pipe_context *pipe,
+@@ -22574,13 +22735,20 @@ gex_wgpu_buffer_subdata_inner(struct pipe_context *pipe,
     gex->last_sub_valid = false;
     if (!size)
        return;
@@ -540,7 +555,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     wgpuQueueWriteBuffer(gex_screen(pipe->screen)->queue, gex->buffer,
                          aligned_start, gex->shadow + aligned_start,
                          aligned_end - aligned_start);
-@@ -25372,6 +25525,15 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25372,6 +25540,15 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
      * dirty caused a synchronous GPU readback for every u_vbuf translation.
      * Writable shader bindings, feedback and GPU copies set gpu_written. */
     const bool gpu_written = !ctx->failed && gex->gpu_written;
@@ -556,7 +571,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* Only a map that actually reads the GPU has to wait for the recorded
      * draws. A write map is served from the shadow and reaches the device at
      * unmap, so flushing here would break the batch for every streamed vertex
-@@ -25387,21 +25549,15 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25387,21 +25564,15 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
      * that never comes, and nothing brought the device's writes back to it.
      * A persistent *read* mapping is the whole GPU-to-CPU half of the
      * extension: an asynchronous read-back, a compute result, an atomic
@@ -582,7 +597,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        WGPUBufferDescriptor staging_desc = WGPU_BUFFER_DESCRIPTOR_INIT;
        staging_desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
        staging_desc.size = size;
-@@ -25413,7 +25569,9 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25413,7 +25584,9 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
                                                staging, 0, size);
           WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
           if (commands) {
@@ -593,7 +608,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
              wgpuCommandBufferRelease(commands);
           }
        }
-@@ -25428,22 +25586,13 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25428,22 +25601,13 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
        }
        if (mapped) {
           /* The words around the range, read out of the mapping rather than
@@ -618,7 +633,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        }
        if (staging) {
           wgpuBufferUnmap(staging);
-@@ -25457,7 +25606,7 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25457,7 +25621,7 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
           return NULL;
        }
        *out_transfer = &transfer->base;
@@ -627,7 +642,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     }
  
     /* A write-only map of a plain vertex buffer is staged for the duration of
-@@ -25561,13 +25710,14 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25561,13 +25725,14 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
        return transfer->data;
     }
     ++gex_wgpu_maps_shadowed;
@@ -649,7 +664,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     if (!gex->shadow) {
        if (usage & PIPE_MAP_READ) ++gex_wgpu_shadow_cause_read;
        else if (resource->bind &
-@@ -25577,7 +25727,13 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25577,7 +25742,13 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
     } else {
        ++gex_wgpu_shadow_cause_existing;
     }
@@ -664,7 +679,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        pipe_resource_reference(&transfer->base.resource, NULL);
        --gex_wgpu_transfers_live;
        FREE(transfer);
-@@ -25599,17 +25755,10 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+@@ -25599,17 +25770,10 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
     transfer->data = NULL;
     if (usage & PIPE_MAP_READ)
        gex_wgpu_mark_shadow_read(gex);
@@ -682,7 +697,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     *out_transfer = &transfer->base;
     return gex->shadow + box->x;
  }
-@@ -25642,18 +25791,18 @@ gex_wgpu_transfer_flush_region(struct pipe_context *pipe,
+@@ -25642,18 +25806,18 @@ gex_wgpu_transfer_flush_region(struct pipe_context *pipe,
     if (resource->target != PIPE_BUFFER || !gex->buffer || box->width <= 0)
        return;
  
@@ -713,7 +728,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        if (to > from) {
           /* Same invariant as the staged unmap upload above. */
           gex->bytes_written += (uint64_t)(to - from);
-@@ -25661,6 +25810,10 @@ gex_wgpu_transfer_flush_region(struct pipe_context *pipe,
+@@ -25661,6 +25825,10 @@ gex_wgpu_transfer_flush_region(struct pipe_context *pipe,
                               (const uint8_t *)gex_transfer->data +
                                  (from - map_start),
                               to - from);
@@ -724,7 +739,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
           wgpuQueueWriteBuffer(gex_screen(pipe->screen)->queue, gex->buffer,
                                from,
                                (const uint8_t *)gex_transfer->data +
-@@ -25683,6 +25836,9 @@ gex_wgpu_transfer_flush_region(struct pipe_context *pipe,
+@@ -25683,6 +25851,9 @@ gex_wgpu_transfer_flush_region(struct pipe_context *pipe,
     gex_wgpu_log_upload("flu-sh", resource->width0, aligned_start,
                         gex->shadow + aligned_start,
                         aligned_end - aligned_start);
@@ -734,7 +749,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     wgpuQueueWriteBuffer(gex_screen(pipe->screen)->queue, gex->buffer,
                          aligned_start, gex->shadow + aligned_start,
                          aligned_end - aligned_start);
-@@ -25719,7 +25875,6 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25719,7 +25890,6 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
                                        GEX_WGPU_MAP_USAGE_BUCKETS];
        gex_wgpu_submit_pending((struct gex_wgpu_context *)pipe);
     }
@@ -742,7 +757,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     struct gex_wgpu_transfer *gex_transfer =
        (struct gex_wgpu_transfer *)transfer;
     struct pipe_resource *resource = transfer->resource;
-@@ -25727,10 +25882,13 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25727,10 +25897,13 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
     ++gex_wgpu_buffer_unmaps;
     --gex_wgpu_map_usage_live[transfer->usage % GEX_WGPU_MAP_USAGE_BUCKETS];
     --gex_wgpu_map_bind_live[resource->bind % GEX_WGPU_MAP_USAGE_BUCKETS];
@@ -760,7 +775,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  
     /* A write map is only visible to the GPU once the range is uploaded.
      * With PIPE_MAP_FLUSH_EXPLICIT the frontend already named the dirty
-@@ -25779,11 +25937,10 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25779,11 +25952,10 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
         * about. This is the whole bug SuperTuxKart's missing scene came down
         * to.
         *
@@ -775,7 +790,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
         *
         * buffer_subdata's direct path keeps that invariant -- it bypasses the
         * shadow too, and counts the bytes it wrote. This path bypassed the
-@@ -25802,6 +25959,8 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25802,6 +25974,8 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
        gex_wgpu_log_upload("staged", resource->width0,
                            (uint32_t)transfer->box.x, gex_transfer->data,
                            (size_t)transfer->box.width);
@@ -784,7 +799,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        wgpuQueueWriteBuffer(gex_screen(pipe->screen)->queue, gex->buffer,
                             (uint32_t)transfer->box.x, gex_transfer->data,
                             (size_t)transfer->box.width);
-@@ -25822,23 +25981,21 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25822,23 +25996,21 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
         * has written is how an application reads back a counter, adjusts it
         * and carries on -- KHR-GL44's
         * shader_atomic_counters.advanced-usage-draw-update-draw does exactly
@@ -819,7 +834,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
         !(transfer->usage & PIPE_MAP_FLUSH_EXPLICIT) && gex->buffer &&
         gex->shadow && transfer->box.width > 0) {
        const uint32_t start = (uint32_t)transfer->box.x;
-@@ -25848,6 +26005,10 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
+@@ -25848,6 +26020,10 @@ gex_wgpu_buffer_unmap(struct pipe_context *pipe,
        gex_wgpu_log_upload("shadow", resource->width0, aligned_start,
                            gex->shadow + aligned_start,
                            aligned_end - aligned_start);
@@ -830,7 +845,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        wgpuQueueWriteBuffer(gex_screen(pipe->screen)->queue, gex->buffer,
                             aligned_start, gex->shadow + aligned_start,
                             aligned_end - aligned_start);
-@@ -28176,7 +28337,7 @@ gex_wgpu_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage shader,
+@@ -28176,7 +28352,7 @@ gex_wgpu_set_shader_buffers(struct pipe_context *pipe, mesa_shader_stage shader,
              block -- was left looking CPU-authored, and a read of it returned
              the shadow. The bitmask was being discarded. */
           if (writable_bitmask & (1u << i))
@@ -839,7 +854,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        }
     }
  }
-@@ -28243,6 +28404,19 @@ gex_wgpu_delete_compute_state(struct pipe_context *pipe, void *state)
+@@ -28243,6 +28419,19 @@ gex_wgpu_delete_compute_state(struct pipe_context *pipe, void *state)
     FREE(compute);
  }
  
@@ -859,7 +874,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  static void
  gex_wgpu_launch_grid(struct pipe_context *pipe,
                       const struct pipe_grid_info *info)
-@@ -28898,7 +29072,9 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
+@@ -28898,7 +29087,9 @@ gex_wgpu_launch_grid(struct pipe_context *pipe,
        }
        WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
        if (commands) {
@@ -870,7 +885,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
           wgpuCommandBufferRelease(commands);
        }
     } else {
-@@ -28931,24 +29107,23 @@ gex_wgpu_flush_resource(struct pipe_context *pipe,
+@@ -28931,24 +29122,23 @@ gex_wgpu_flush_resource(struct pipe_context *pipe,
  }
  
  static void gex_wgpu_refresh_persistent_maps(struct gex_wgpu_context *ctx,
@@ -900,7 +915,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  }
  
  static void
-@@ -30038,6 +30213,19 @@ gex_wgpu_feedback_snapshot(struct gex_wgpu_context *ctx,
+@@ -30038,6 +30228,19 @@ gex_wgpu_feedback_snapshot(struct gex_wgpu_context *ctx,
     return source->feedback_copy_view;
  }
  
@@ -920,7 +935,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  
  
  
-@@ -30055,9 +30243,8 @@ gex_wgpu_feedback_snapshot(struct gex_wgpu_context *ctx,
+@@ -30055,9 +30258,8 @@ gex_wgpu_feedback_snapshot(struct gex_wgpu_context *ctx,
   *
   * WebGPU has the command; it only asks that both offsets and the size be
   * multiples of four. When they are not -- glCopyBufferSubData has no
@@ -932,7 +947,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  /* Defined below, beside the other per-context scratch allocators. */
  static bool gex_wgpu_ensure_buffer(struct gex_wgpu_context *ctx,
                                     struct pipe_resource **slot, unsigned size,
-@@ -30090,20 +30277,6 @@ gex_wgpu_copy_buffer_region(struct pipe_context *pipe,
+@@ -30090,20 +30292,6 @@ gex_wgpu_copy_buffer_region(struct pipe_context *pipe,
     }
  
     if (((src_offset | dst_offset | size) & 3u) == 0) {
@@ -953,7 +968,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        WGPUCommandEncoder encoder =
           gex_wgpu_local_encoder(screen);
        if (!encoder)
-@@ -30147,35 +30320,33 @@ gex_wgpu_copy_buffer_region(struct pipe_context *pipe,
+@@ -30147,35 +30335,33 @@ gex_wgpu_copy_buffer_region(struct pipe_context *pipe,
        gex_wgpu_local_encoder_release(screen, encoder);
        if (!commands)
           return false;
@@ -1005,7 +1020,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     if (!bytes)
        return false;
     gex_wgpu_buffer_subdata(pipe, dst, PIPE_MAP_WRITE, (unsigned)dst_offset,
-@@ -30196,9 +30367,9 @@ gex_wgpu_copy_buffer_region(struct pipe_context *pipe,
+@@ -30196,9 +30382,9 @@ gex_wgpu_copy_buffer_region(struct pipe_context *pipe,
   * (gex_wgpu_buffer_subdata, gex_wgpu_batch_conflicts), and a persistently
   * mapped source's CPU writes reach the GPU in the submit's own upload, ahead of
   * the batch. Taken only for an aligned copy between two different buffers whose
@@ -1018,7 +1033,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  uint64_t gex_wgpu_copies_in_batch;
  
  static bool
-@@ -30234,13 +30405,14 @@ gex_wgpu_copy_buffer_in_batch(struct gex_wgpu_context *ctx,
+@@ -30234,13 +30420,14 @@ gex_wgpu_copy_buffer_in_batch(struct gex_wgpu_context *ctx,
     gex_wgpu_batch_touch(ctx, dst);
     /* The CPU shadow, as copy_buffer_region keeps it: a copy of CPU-known bytes
      * keeps the destination's shadow current, anything else stops trusting it. */
@@ -1037,7 +1052,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     }
     ++gex_wgpu_copies_in_batch;
     if (ctx->batch_touched_overflowed)
-@@ -30255,6 +30427,7 @@ gex_wgpu_resource_copy_region(struct pipe_context *pipe,
+@@ -30255,6 +30442,7 @@ gex_wgpu_resource_copy_region(struct pipe_context *pipe,
                                struct pipe_resource *src, unsigned src_level,
                                const struct pipe_box *box)
  {
@@ -1045,7 +1060,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     if (dst && src && dst->target == PIPE_BUFFER && src->target == PIPE_BUFFER &&
         gex_wgpu_copy_buffer_in_batch((struct gex_wgpu_context *)pipe, dst, dstx,
                                       src, box))
-@@ -36099,12 +36272,13 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+@@ -36099,12 +36287,13 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
     }
     const uint8_t *indices = NULL;
     if (info->index_size) {
@@ -1062,7 +1077,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
                 ? gex_resource(info->index.resource)->shadow : NULL);
        if (!indices ||
            (info->index_size != 1 && info->index_size != 2 &&
-@@ -36295,7 +36469,7 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+@@ -36295,7 +36484,7 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
        const uint64_t so_bind_at = so_base & ~(uint64_t)255;
        params[GEX_WGPU_PARAM_SO_OFFSET + i] = (uint32_t)(so_base - so_bind_at);
        /* The dispatch below writes it, so a later map has to read it back. */
@@ -1071,7 +1086,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        /* GL stops capturing when a bound buffer would overflow, and it stops
         * on a whole primitive: a buffer with room for three vertices records
         * one triangle, not one and two thirds. The count the queries report is
-@@ -36810,7 +36984,11 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
+@@ -36810,7 +36999,11 @@ gex_wgpu_capture_dispatch(struct gex_wgpu_context *ctx,
        gex_wgpu_flush_packed_images(ctx, encoder);
        WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
        if (commands) {
@@ -1084,7 +1099,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
           wgpuCommandBufferRelease(commands);
        } else {
           ok = false;
-@@ -36900,7 +37078,7 @@ gex_wgpu_bind_storage_access(struct gex_wgpu_bindings *group, uint32_t binding,
+@@ -36900,7 +37093,7 @@ gex_wgpu_bind_storage_access(struct gex_wgpu_bindings *group, uint32_t binding,
      * set_shader_buffers. Layer/viewport routing and feedback read them on
      * the CPU afterwards and must not mistake their old shadow for output. */
     if (!read_only)
@@ -1093,7 +1108,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     group->offset[i] = 0;
     group->size[i] = gex_resource(resource)->allocation_size;
     group->storage_mask |= UINT64_C(1) << i;
-@@ -37467,6 +37645,17 @@ gex_wgpu_group_storage_buffers(const struct gex_wgpu_bindings *group)
+@@ -37467,6 +37660,17 @@ gex_wgpu_group_storage_buffers(const struct gex_wgpu_bindings *group)
     return n;
  }
  
@@ -1111,7 +1126,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  static bool
  gex_wgpu_dispatch(struct gex_wgpu_context *ctx, const char *what,
                    WGPUShaderModule module,
-@@ -37570,7 +37759,10 @@ gex_wgpu_dispatch(struct gex_wgpu_context *ctx, const char *what,
+@@ -37570,7 +37774,10 @@ gex_wgpu_dispatch(struct gex_wgpu_context *ctx, const char *what,
        gex_wgpu_flush_packed_images(ctx, encoder);
        WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
        if (commands) {
@@ -1123,7 +1138,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
           wgpuCommandBufferRelease(commands);
        } else {
           ok = false;
-@@ -39447,7 +39639,7 @@ static unsigned
+@@ -39447,7 +39654,7 @@ static unsigned
  gex_wgpu_gs_generated(struct gex_wgpu_context *ctx, unsigned prims,
                        unsigned stream)
  {
@@ -1132,7 +1147,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     struct pipe_transfer *transfer = NULL;
     /* One past this stream's own span -- see the scan's OFFSET_BASE. */
     const size_t at_byte = ((size_t)stream * (prims + 1) + prims) * 4;
-@@ -39502,7 +39694,7 @@ gex_wgpu_gs_capture_stream(struct gex_wgpu_context *ctx,
+@@ -39502,7 +39709,7 @@ gex_wgpu_gs_capture_stream(struct gex_wgpu_context *ctx,
        struct gex_wgpu_so_target *so = (struct gex_wgpu_so_target *)target;
        params[GEX_WGPU_GSXFB_PARAM_SO_OFFSET + i] =
           target->buffer_offset + so->written;
@@ -1141,7 +1156,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        const unsigned stride = xfb->buffers[i].stride;
        const unsigned left = target->buffer_size > so->written
                                 ? (unsigned)(target->buffer_size - so->written)
-@@ -40437,7 +40629,7 @@ gex_wgpu_tes_capture(struct gex_wgpu_context *ctx, struct gex_wgpu_tes *tes,
+@@ -40437,7 +40644,7 @@ gex_wgpu_tes_capture(struct gex_wgpu_context *ctx, struct gex_wgpu_tes *tes,
        struct gex_wgpu_so_target *so = (struct gex_wgpu_so_target *)target;
        params[GEX_WGPU_TESXFB_PARAM_SO_OFFSET + i] =
           target->buffer_offset + so->written;
@@ -1150,7 +1165,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        const unsigned stride = xfb->buffers[i].stride;
        const unsigned left = target->buffer_size > so->written
                                 ? (unsigned)(target->buffer_size - so->written)
-@@ -42668,7 +42860,7 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
+@@ -42668,7 +42875,7 @@ gex_wgpu_packed_image_bind(struct gex_wgpu_context *ctx, unsigned slot,
         * going to say so. Without this the store landed correctly and
         * glGetBufferSubData returned the stale CPU shadow: zeroes, with no
         * error anywhere. */
@@ -1159,7 +1174,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        /* And the batch has to know it touched this resource, or a read map
         * finds no conflict, skips the flush, and copies the buffer to its
         * staging *before* the draw that writes it is submitted. The value read
-@@ -43807,7 +43999,8 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
+@@ -43807,7 +44014,8 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
   *
   * A coherent mapping is written without telling the driver anything, so there
   * is no dirty range to be told -- but there is one to be *found*, by keeping a
@@ -1169,7 +1184,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
   * only for cost: uploading the whole shadow every submit overwrites whatever
   * the shader wrote into the same buffer, and a buffer that is both
   * persistently mapped and written by a shader is precisely what an atomic
-@@ -43820,51 +44013,11 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
+@@ -43820,51 +44028,11 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
   * Every other write mapping takes the diff below instead of a whole-shadow
   * upload. */
  
@@ -1222,7 +1237,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  
  /* Whether n bytes at a and b differ; n a multiple of 32. Thirty-two bytes a
   * step, where musl's memcmp compares four: this pass reads every write-mapped
-@@ -43889,23 +44042,22 @@ gex_wgpu_block_differs(const uint8_t *a, const uint8_t *b, uint32_t n)
+@@ -43889,23 +44057,22 @@ gex_wgpu_block_differs(const uint8_t *a, const uint8_t *b, uint32_t n)
  }
  
  /* GEX_WGPU_PERSIST_LAZY (default on; "0" scans every write mapping at every
@@ -1254,7 +1269,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  static bool
  gex_wgpu_persist_lazy(void)
  {
-@@ -43917,23 +44069,178 @@ gex_wgpu_persist_lazy(void)
+@@ -43917,23 +44084,178 @@ gex_wgpu_persist_lazy(void)
     return on != 0;
  }
  
@@ -1442,7 +1457,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
                gex_wgpu_persist_deferred_runs / 2000.0,
                gex_wgpu_persist_deferred_by ? gex_wgpu_persist_deferred_by
                                             : "none");
-@@ -43941,21 +44248,12 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+@@ -43941,21 +44263,12 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
        gex_wgpu_persist_compared = 0;
        gex_wgpu_persist_skipped = 0;
        gex_wgpu_persist_deferred_runs = 0;
@@ -1469,7 +1484,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
        /* Only a mapping the application can *write* has anything to publish.
         *
         * A read-only persistent mapping is the GPU-to-CPU half of
-@@ -43971,149 +44269,172 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
+@@ -43971,149 +44284,212 @@ gex_wgpu_flush_persistent_maps(struct gex_wgpu_context *ctx, bool batch_only)
         * `PERSIST upload [0,16)` and then `PERSIST refresh`, in that order, so
         * the test read the zeroed shadow back and reported [0, 0] against a
         * reference of [3, 1415927]. Nothing in the driver said a word. */
@@ -1677,6 +1692,24 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +                   gpu_written_node)->shadow_behind = true;
 +}
 +
++/* Whether a buffer's shadow holds all that a pending batch writes to it. A
++ * readback for another context replaces the shadow with what the device has,
++ * which is without it. */
++static bool
++gex_wgpu_batch_write_in_shadow(const struct gex_wgpu_batch_write *write)
++{
++   return write->in_shadow &&
++          write->shadow_reads == gex_resource(write->resource)->shadow_reads;
++}
++
++/* Whether it holds any of it. */
++static bool
++gex_wgpu_batch_write_is_ahead(const struct gex_wgpu_batch_write *write)
++{
++   return write->ahead &&
++          write->shadow_reads == gex_resource(write->resource)->shadow_reads;
++}
++
 +/* The pending batch may write a buffer. Its shadow, made by then or not,
 + * falls behind the device when the batch is submitted, unless it was given the
 + * same bytes (`in_shadow`) and still has them. */
@@ -1708,11 +1741,16 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +      pipe_resource_reference(&ctx->batch_written[at].resource, resource);
 +      ctx->batch_written_count = at + 1;
 +      gex->batch_written_at = at;
++      ++gex->pending_writes;
 +   }
-+   if (in_shadow || !ctx->batch_written[at].in_shadow)
-+      return;
-+   ctx->batch_written[at].in_shadow = false;
-+   ++gex->unsent_writes;
++   struct gex_wgpu_batch_write *write = &ctx->batch_written[at];
++   const bool was_in_shadow = gex_wgpu_batch_write_in_shadow(write);
++   const bool was_ahead = gex_wgpu_batch_write_is_ahead(write);
++   gex->unsent_writes += was_in_shadow && !in_shadow;
++   gex->ahead_writes += in_shadow && !was_ahead;
++   write->in_shadow = was_in_shadow && in_shadow;
++   write->ahead = was_ahead || in_shadow;
++   write->shadow_reads = gex->shadow_reads;
 +}
 +
 +/* Whether the pending batch writes bytes the buffer's shadow does not have. */
@@ -1722,9 +1760,24 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +{
 +   for (unsigned i = 0; i < ctx->batch_written_count; ++i)
 +      if (ctx->batch_written[i].resource == &gex->base &&
-+          !ctx->batch_written[i].in_shadow)
++          !gex_wgpu_batch_write_in_shadow(&ctx->batch_written[i]))
 +         return true;
 +   return false;
++}
++
++/* Whether the shadow has bytes that another context's pending batch is still
++ * to write. */
++static bool
++gex_wgpu_shadow_is_ahead(const struct gex_wgpu_context *ctx,
++                         const struct gex_wgpu_resource *gex)
++{
++   uint32_t ahead = gex->ahead_writes;
++   if (!ahead || gex_screen(ctx->base.screen)->live_contexts < 2)
++      return false;
++   for (unsigned i = 0; i < ctx->batch_written_count; ++i)
++      ahead -= ctx->batch_written[i].resource == &gex->base &&
++               gex_wgpu_batch_write_is_ahead(&ctx->batch_written[i]);
++   return ahead != 0;
 +}
 +
 +static void
@@ -1733,10 +1786,12 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   for (unsigned i = 0; i < ctx->batch_written_count; ++i) {
 +      struct gex_wgpu_batch_write *write = &ctx->batch_written[i];
 +      struct gex_wgpu_resource *gex = gex_resource(write->resource);
-+      if (!write->in_shadow)
++      --gex->pending_writes;
++      gex->ahead_writes -= gex_wgpu_batch_write_is_ahead(write);
++      if (!gex_wgpu_batch_write_in_shadow(write)) {
 +         --gex->unsent_writes;
-+      if (!write->in_shadow || write->shadow_reads != gex->shadow_reads)
 +         gex->shadow_behind = gex->shadow != NULL;
++      }
 +      pipe_resource_reference(&write->resource, NULL);
 +   }
 +   ctx->batch_written_count = 0;
@@ -1777,7 +1832,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  }
  
  /* And the other direction, which did not exist.
-@@ -44125,98 +44446,123 @@ gex_wgpu_persist_deferred_flush(struct gex_wgpu_screen *screen)
+@@ -44125,98 +44501,123 @@ gex_wgpu_persist_deferred_flush(struct gex_wgpu_screen *screen)
   *
   * GL says exactly when those writes become visible to the client:
   * MemoryBarrier with CLIENT_MAPPED_BUFFER_BARRIER_BIT. It is explicit and
@@ -1971,7 +2026,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     GEX_WGPU_PASS_END(ctx, GEX_WGPU_PASS_END_SUBMIT);
     gex_wgpu_end_pass(ctx);
     gex_wgpu_index_patch_apply(ctx);
-@@ -44234,7 +44580,8 @@ gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx, const char *why)
+@@ -44234,7 +44635,8 @@ gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx, const char *why)
      * ring is flushed above: whatever the application has written into a
      * persistently mapped buffer has to reach the device before the work that
      * reads it. */
@@ -1981,7 +2036,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     /* Let the batch go **before** the early return, not after it.
      *
      * Every entry in batch_touched holds a `pipe_resource` reference and sets
-@@ -45026,7 +45373,15 @@ gex_wgpu_grow_buffer_for_block(struct gex_wgpu_context *ctx,
+@@ -45026,7 +45428,15 @@ gex_wgpu_grow_buffer_for_block(struct gex_wgpu_context *ctx,
     /* The versions are of the old size. */
     gex_wgpu_versions_free(screen, gex);
     gex_wgpu_doom_buffer(screen, gex->buffer);
@@ -1998,7 +2053,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     gex->gpu_size = want;
     /* Cached bind groups hold the buffer that is now gone. They would keep it
      * alive rather than fault, but they would also keep binding the old
-@@ -49540,8 +49895,10 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -49540,8 +49950,10 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
           goto bounds_done;
        } else if (index_resource) {
           last_vertex = 0;
@@ -2011,7 +2066,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
              bounds_known = false;
              goto bounds_done;
           }
-@@ -53434,6 +53791,20 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
+@@ -53434,6 +53846,20 @@ gex_wgpu_draw_vbo_inner(struct pipe_context *pipe,
        gex_wgpu_batch_touch(
           ctx,
           ctx->shader_buffers[MESA_SHADER_FRAGMENT][ctx->fs->ssbo_slots[i]].buffer);
@@ -2032,7 +2087,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     for (unsigned i = 0; i < ctx->vs->buftex_count; ++i) {
        const struct pipe_sampler_view *view =
           ctx->vertex_sampler_views[ctx->vs->buftex_slots[i]];
-@@ -53521,10 +53892,10 @@ gex_wgpu_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
+@@ -53521,10 +53947,10 @@ gex_wgpu_flush(struct pipe_context *pipe, struct pipe_fence_handle **fence,
     /* glFinish arrives here, and a coherent persistent mapping has to be
        current afterwards without the application asking for anything: that is
        what "coherent" means, and it is all KHR-GL44.buffer_storage's dispatch
@@ -2047,7 +2102,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     (void)flags;
     if (fence)
        *fence = NULL;
-@@ -53548,9 +53919,6 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+@@ -53548,9 +53974,6 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
        simple_mtx_unlock(&gex->cache_lock);
     }
     struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
@@ -2057,7 +2112,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     FREE(ctx->pipe_memo);
     for (unsigned rt = 0; rt < 8; ++rt) {
        if (ctx->fetch_views[rt])
-@@ -53560,8 +53928,6 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+@@ -53560,8 +53983,6 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
     for (unsigned i = 0; i < ARRAY_SIZE(ctx->attachment_views); ++i)
        if (ctx->attachment_views[i].view)
           wgpuTextureViewRelease(ctx->attachment_views[i].view);
@@ -2066,7 +2121,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     for (unsigned i = 0; i < GEX_WGPU_MAX_SO_BUFFERS; ++i) {
        pipe_so_target_reference(&ctx->so_targets[i], NULL);
     pipe_resource_reference(&ctx->uploaded_indices, NULL);
-@@ -53649,6 +54015,7 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+@@ -53649,6 +54070,7 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
     gex_wgpu_free_buffer(ctx->subdata_stage);
     gex_wgpu_index_patch_apply(ctx);
     FREE(ctx->index_patches);
@@ -2074,7 +2129,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     FREE(ctx->index_patch_cpu);
     gex_wgpu_free_buffer(ctx->index_patch_slab);
     gex_wgpu_free_buffer(ctx->occlusion_readback);
-@@ -53866,6 +54233,7 @@ gex_wgpu_screen_destroy(struct pipe_screen *base)
+@@ -53866,6 +54288,7 @@ gex_wgpu_screen_destroy(struct pipe_screen *base)
     simple_mtx_destroy(&gex_screen(base)->queue_lock);
     mtx_destroy(&gex_screen(base)->device_lock);
     struct gex_wgpu_screen *screen = gex_screen(base);
@@ -2082,7 +2137,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     for (unsigned i = 0; i < GEX_WGPU_PIPELINE_CACHE_SLOTS; ++i)
        free(screen->pipeline_cache[i].key);
     hash_table_foreach(screen->pl_cache, entry)
-@@ -55286,6 +55654,7 @@ gex_wgpu_screen_create(WGPUDevice device)
+@@ -55286,6 +55709,7 @@ gex_wgpu_screen_create(WGPUDevice device)
             (int)screen->float32_filterable, (int)screen->float32_blendable,
             (int)screen->dual_source_blending, (int)screen->timestamp_query);
     screen->queue = wgpuDeviceGetQueue(device);
@@ -2119,7 +2174,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
     X(void, ClearTexImage, (GLuint, GLint, GLenum, GLenum, const void *))
  
  #define DECLARE(ret, name, args) static ret (*p_gl##name) args;
-@@ -1032,6 +1044,868 @@ layout_shapes(void)
+@@ -1032,6 +1044,886 @@ layout_shapes(void)
     p_glDeleteVertexArrays(1, &vao);
  }
  
@@ -2129,16 +2184,23 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +#define SHARED_MAP_BLOCKS 512
 +
 +static wink_context *
-+shared_context(wink_context *original, const char *label)
++shared_context_flags(wink_context *original, unsigned flags, const char *label)
 +{
 +   wink_context_attribs ca;
 +   wink_context_attribs_default(&ca);
 +   ca.api = WINK_API_OPENGL_CORE;
++   ca.flags = flags;
 +   ca.share = original;
 +   int status = 0;
 +   wink_context *other = wink_context_create(&ca, &status);
 +   CHECK(other, "%s: context: %s", label, wink_status_string(status));
 +   return other;
++}
++
++static wink_context *
++shared_context(wink_context *original, const char *label)
++{
++   return shared_context_flags(original, 0, label);
 +}
 +
 +static void
@@ -2943,20 +3005,24 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +
 +#include "wink_map_model.h"
 +
-+/* `original` is current, and is again afterwards. */
 +static void
-+map_model(wink_context *original, wink_context *other, wink_surface *surface)
++map_model(wink_context *first, wink_context *other, wink_surface *surface, bool holds_batches)
 +{
 +   static struct model_run run;
-+   run = (struct model_run){.surface = surface};
-+   run.contexts[0] = model_context(original);
++   run = (struct model_run){.surface = surface, .holds_batches = holds_batches};
 +   wink_make_current(other, surface, surface);
 +   run.contexts[1] = model_context(other);
-+   wink_make_current(original, surface, surface);
-+   model_seeds(&run);
++   wink_make_current(first, surface, surface);
++   run.contexts[0] = model_context(first);
++   model_held_writes(&run);
++   /* With both batches open, a submit by one context also clears the marks of
++    * what the other's uses (GEX_WGPU_SHARED_BATCH_BIT), which the random
++    * sequences run into. */
++   if (!holds_batches)
++      model_seeds(&run);
 +   wink_make_current(other, surface, surface);
 +   model_context_end(&run.contexts[1]);
-+   wink_make_current(original, surface, surface);
++   wink_make_current(first, surface, surface);
 +   model_context_end(&run.contexts[0]);
 +}
 +
@@ -2978,17 +3044,24 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +      return;
 +   shared_map_reads(original, surface);
 +   map_shared_with_shader(original, surface);
-+   wink_context *other = shared_context(original, "map model");
-+   if (!other)
-+      return;
-+   map_model(original, other, surface);
-+   wink_context_destroy(other);
++   /* Once with a flush each time another context is made current, and once
++    * with what each has recorded left waiting. */
++   static const unsigned release[] = {0, WINK_CONTEXT_RELEASE_NONE};
++   for (unsigned i = 0; i < sizeof(release) / sizeof(release[0]); ++i) {
++      wink_context *first = shared_context_flags(original, release[i], "map model");
++      wink_context *other = shared_context_flags(original, release[i], "map model");
++      if (first && other)
++         map_model(first, other, surface, release[i] == WINK_CONTEXT_RELEASE_NONE);
++      wink_make_current(original, surface, surface);
++      wink_context_destroy(first);
++      wink_context_destroy(other);
++   }
 +}
 +
  static void
  external_image(wink_context *original, wink_surface *surface)
  {
-@@ -2684,12 +3558,14 @@ exercise(const char *label, int api, wink_surface *surface)
+@@ -2684,12 +3576,14 @@ exercise(const char *label, int api, wink_surface *surface)
     }
  
     if (api == WINK_API_OPENGL_CORE) {
@@ -3005,7 +3078,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
  
 --- /dev/null
 +++ b/wink/test/wink_map_model.h
-@@ -0,0 +1,1158 @@
+@@ -0,0 +1,1324 @@
 +/* Random sequences over one buffer that two sharing contexts map, write, copy
 + * and read, checked against a model of what OpenGL says each read returns.
 + * Included by wink_smoke.c, which gives both contexts one thread, and by
@@ -3070,8 +3143,27 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   [MODEL_FENCE_ELSEWHERE] = 4, [MODEL_FRAME] = 3,
 +};
 +
++/* In every other group of seeds, how often instead: little that submits a
++ * batch, and much that goes into one. */
++static const uint8_t model_held_weights[MODEL_KINDS] = {
++   [MODEL_MAP] = 60, [MODEL_UNMAP] = 40, [MODEL_CPU_WRITE] = 8, [MODEL_CPU_READ] = 3,
++   [MODEL_FLUSH_RANGE] = 8, [MODEL_ADD] = 5, [MODEL_STORE] = 2, [MODEL_DRAW_STORE] = 14,
++   [MODEL_LOAD] = 1, [MODEL_UNIFORM_LOAD] = 1, [MODEL_DRAW_VERTICES] = 40,
++   [MODEL_DRAW_INDICES] = 8, [MODEL_FEED_VERTICES] = 1, [MODEL_FEED_INDICES] = 3,
++   [MODEL_FEED_IN] = 2, [MODEL_READ_PIXELS] = 2, [MODEL_CLEAR_WORDS] = 3,
++   [MODEL_CLEAR_BYTES] = 5, [MODEL_SUBDATA] = 60, [MODEL_BUFFER_DATA] = 2,
++   [MODEL_INVALIDATE] = 1, [MODEL_COPY_IN] = 3, [MODEL_COPY_OUT] = 6,
++   [MODEL_COPY_WITHIN] = 2, [MODEL_GET] = 2, [MODEL_SERVER_BARRIER] = 2,
++   [MODEL_BARRIER] = 1, [MODEL_FLUSH] = 1, [MODEL_FINISH] = 4, [MODEL_FENCE] = 1,
++   [MODEL_FENCE_ELSEWHERE] = 1, [MODEL_FRAME] = 24,
++};
++
 +struct model_op {
 +   uint8_t kind, ctx;
++   /* Whether its context then waits for the driver to have run it, without
++    * submitting it to the GPU. With a thread each, the other context's next
++    * call may otherwise run first. */
++   bool waits;
 +   uint8_t picks, pick[MODEL_PICKS]; /* indices into model_places */
 +   uint16_t offset, length;
 +   uint16_t to; /* where a copy puts the bytes */
@@ -3114,6 +3206,9 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   /* 1 + the context that last mapped, unmapped or renewed the buffer, until
 +    * it has finished. */
 +   uint8_t changed_by;
++   /* A bit for each context with calls on the buffers that the driver may
++    * not have run yet. */
++   uint8_t queued;
 +   char failure[200];
 +};
 +
@@ -3132,6 +3227,8 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   /* Runs an operation on the other context's own thread, if it has one. The
 +    * first context then stays current on this one. */
 +   bool (*hand_over)(struct model_run *, const struct model_op *);
++   /* Whether a context keeps its batch open as the other is made current. */
++   bool holds_batches;
 +   GLsync fence;
 +   struct model m;
 +};
@@ -3443,6 +3540,9 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +       !model_client_may(m, op->offset, op->length))
 +      return false;
 +   model_client_sent(m, op->ctx, op->offset, op->length);
++   /* The bytes the application did not change are sent too. */
++   for (unsigned w = op->offset / 4; w <= (op->offset + op->length - 1) / 4; ++w)
++      m->buffer.user[w] = op->ctx + 1;
 +   p_glFlushMappedBufferRange(GL_COPY_READ_BUFFER, op->offset - m->map_offset, op->length);
 +   return true;
 +}
@@ -3723,9 +3823,8 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +    GL_UNIFORM_BARRIER_BIT | GL_PIXEL_BUFFER_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT | \
 +    GL_TRANSFORM_FEEDBACK_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT)
 +
-+/* One operation, with its context current. */
 +static bool
-+model_step_here(struct model_run *r, const struct model_op *op)
++model_run_op(struct model_run *r, const struct model_op *op)
 +{
 +   struct model *m = &r->m;
 +   /* Bound again every time, as a context must to see another's changes. */
@@ -3803,13 +3902,39 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   return false;
 +}
 +
++/* One operation, with its context current. */
++static bool
++model_step_here(struct model_run *r, const struct model_op *op)
++{
++   const bool ran = model_run_op(r, op);
++   if (!ran || !(op->waits || op->kind == MODEL_FINISH))
++      return ran;
++   const GLenum error = p_glGetError();
++   if (error && !r->m.failure[0])
++      snprintf(r->m.failure, sizeof(r->m.failure), "GL error 0x%x in context %c after: %s",
++               error, "AB"[op->ctx], model_names[op->kind]);
++   return ran;
++}
++
++/* Whether calls the other context still has to run would fail after this one:
++ * any that uses a buffer mapped the ordinary way, and a flush of a mapping that
++ * is gone. */
++static bool
++model_fails_queued(const struct model *m, const struct model_op *op)
++{
++   if (!(m->queued & ~(1u << op->ctx)))
++      return false;
++   if (op->kind == MODEL_MAP)
++      return !(op->flags & GL_MAP_PERSISTENT_BIT);
++   return op->kind == MODEL_UNMAP && model_flushes_itself(m);
++}
++
 +/* Whether this context sees the buffer mapped, or not, as the other left it.
-+ * On two threads it does once the other has finished. On one thread the
-+ * switch between the contexts is enough. */
++ * It does once the other has finished, or was flushed for this one. */
 +static bool
 +model_sees_buffer(const struct model_run *r, const struct model_op *op)
 +{
-+   return !r->hand_over || !r->m.changed_by || r->m.changed_by == op->ctx + 1 ||
++   return !(r->hand_over || r->holds_batches) || !r->m.changed_by || r->m.changed_by == op->ctx + 1 ||
 +          op->kind >= MODEL_SERVER_BARRIER || op->kind == MODEL_CPU_WRITE ||
 +          op->kind == MODEL_CPU_READ;
 +}
@@ -3818,7 +3943,7 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +static bool
 +model_step(struct model_run *r, const struct model_op *op)
 +{
-+   if (!model_sees_buffer(r, op))
++   if (!model_sees_buffer(r, op) || model_fails_queued(&r->m, op))
 +      return false;
 +   if (!r->hand_over && r->current != op->ctx) {
 +      wink_make_current(r->contexts[op->ctx].ctx, r->surface, r->surface);
@@ -3828,6 +3953,11 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   if (ran && (op->kind == MODEL_MAP || op->kind == MODEL_UNMAP || op->kind == MODEL_BUFFER_DATA ||
 +               op->kind == MODEL_INVALIDATE))
 +      r->m.changed_by = op->ctx + 1;
++   /* On one thread a call has run when it returns. */
++   if (ran && r->hand_over && op->kind < MODEL_SERVER_BARRIER)
++      r->m.queued |= 1u << op->ctx;
++   if (ran && (op->waits || op->kind == MODEL_FINISH || op->kind == MODEL_FENCE))
++      r->m.queued &= ~(1u << op->ctx);
 +   if (op->kind != MODEL_FENCE_ELSEWHERE)
 +      return ran;
 +   const struct model_op wait = {.kind = MODEL_FENCE_WAIT, .ctx = !op->ctx};
@@ -3862,16 +3992,23 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +}
 +
 +static struct model_op
-+model_random_op(uint32_t *state, unsigned last_ctx)
++model_random_op(uint32_t *state, const struct model_op *last, const uint8_t weights[MODEL_KINDS])
 +{
 +   struct model_op op = {0};
 +   unsigned total = 0;
 +   for (unsigned i = 0; i < MODEL_KINDS; ++i)
-+      total += model_weights[i];
++      total += weights[i];
 +   unsigned pick = model_below(state, total);
-+   while (pick >= model_weights[op.kind])
-+      pick -= model_weights[op.kind++];
-+   op.ctx = model_below(state, 4) ? last_ctx : !last_ctx;
++   while (pick >= weights[op.kind])
++      pick -= weights[op.kind++];
++   op.ctx = model_below(state, 4) ? last->ctx : !last->ctx;
++   /* With a thread each, the other context sees the buffer unmapped only once
++    * this one has finished. */
++   if (last->kind == MODEL_UNMAP && model_below(state, 2)) {
++      op.kind = MODEL_FINISH;
++      op.ctx = last->ctx;
++   }
++   op.waits = model_below(state, 2);
 +   op.value = model_values[model_below(state, MODEL_COUNT(model_values))];
 +   op.picks = 1 + model_below(state, MODEL_PICKS);
 +   const unsigned first = model_below(state, MODEL_COUNT(model_places));
@@ -3883,11 +4020,13 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +      from += model_below(state, 4);
 +      length -= model_below(state, 4);
 +   }
-+   const bool whole = op.kind == MODEL_MAP ? model_below(state, 3) : !model_below(state, 12);
++   /* A mapping of a few words leaves the rest to the other context. */
++   const bool maps_most = op.kind == MODEL_MAP && model_below(state, 5);
++   const bool whole = maps_most ? model_below(state, 3) : !model_below(state, 12);
 +   if (whole) {
 +      from = 0;
 +      length = MODEL_BYTES;
-+   } else if (op.kind == MODEL_MAP) {
++   } else if (maps_most) {
 +      from = model_least(from, 16);
 +      length = MODEL_BYTES - from - model_below(state, 32);
 +   }
@@ -3991,6 +4130,19 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +}
 +
 +static void
++model_describe(const struct model_op *op)
++{
++   char words[64] = "";
++   for (unsigned k = 0; k < op->picks; ++k)
++      snprintf(words + strlen(words), sizeof(words) - strlen(words), " %u",
++               model_places[op->pick[k]]);
++   const bool shader = op->kind >= MODEL_ADD && op->kind <= MODEL_UNIFORM_LOAD;
++   note("  %c: %s, bytes %u+%u, to %u, value %u, words%s, flags 0x%x%s", "AB"[op->ctx],
++        model_names[op->kind], op->offset, op->length, op->to, op->value,
++        shader ? words : " -", op->flags, op->waits ? ", waits" : "");
++}
++
++static void
 +model_report(struct model_run *r, uint32_t seed, struct model_op *ops, unsigned count)
 +{
 +   struct model_op tried[MODEL_OPS], ran[MODEL_OPS];
@@ -4018,16 +4170,102 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +   CHECK(false, "map model: seed %u (%s, %s): %s", seed,
 +         seed % 4 ? "glBufferStorage" : "glBufferData", seed / 4 % 2 ? "80 KiB" : "8 KiB",
 +         failure);
++   for (unsigned i = 0; i < count; ++i)
++      model_describe(&ops[i]);
++}
++
++/* A draws from the buffer and then writes it, in a batch it keeps open. What B
++ * does next makes the driver send bytes of its copy of the buffer, or replace
++ * that with what the GPU has. A's draw still has to come before its write, and
++ * A, and B once A has finished, have to see the write. */
++enum { MODEL_LAST_WORD = (MODEL_WORDS - 1) * 4, MODEL_HELD_OPS = 4, MODEL_AFTER_OPS = 5 };
++
++#define MODEL_HELD_DRAW {.kind = MODEL_DRAW_VERTICES, .length = 16, .waits = true}
++#define MODEL_HELD_WRITE                                                                  \
++   {.kind = MODEL_SUBDATA, .offset = 4, .length = 4, .value = 34, .waits = true}
++#define MODEL_HELD_SHADER                                                                 \
++   {.kind = MODEL_ADD, .picks = 1, .pick = {4}, .value = 1, .waits = true},               \
++   {.kind = MODEL_SERVER_BARRIER, .waits = true}
++
++static const struct {
++   const char *name;
++   struct model_op ops[MODEL_HELD_OPS];
++   unsigned count;
++} model_held[] = {
++   {"A writes it", {MODEL_HELD_DRAW, MODEL_HELD_WRITE}, 2},
++   /* The driver does not have what the shader wrote. */
++   {"A's shader and then A write it",
++    {MODEL_HELD_SHADER, MODEL_HELD_DRAW, MODEL_HELD_WRITE}, 4},
++   /* Nor what the draw stored in the other buffer, which A copies here. */
++   {"A writes it and then copies into it", {
++      MODEL_HELD_DRAW, MODEL_HELD_WRITE,
++      {.kind = MODEL_COPY_IN, .offset = 4096, .length = 4, .to = 4096, .waits = true}}, 3},
++};
++
++static const struct model_op model_meanwhile[][3] = {
++   {{.kind = MODEL_MAP, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4,
++     .flags = GL_MAP_WRITE_BIT},
++    {.kind = MODEL_UNMAP, .ctx = 1},
++    {.kind = MODEL_FINISH, .ctx = 1}},
++   {{.kind = MODEL_SUBDATA, .ctx = 1, .offset = MODEL_LAST_WORD + 1, .length = 2, .value = 17},
++    {.kind = MODEL_FLUSH, .ctx = 1},
++    {.kind = MODEL_FINISH, .ctx = 1}},
++   /* Wink maps all of the buffer for both of these. */
++   {{.kind = MODEL_READ_PIXELS, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4, .value = 17},
++    {.kind = MODEL_FLUSH, .ctx = 1},
++    {.kind = MODEL_FINISH, .ctx = 1}},
++   {{.kind = MODEL_MAP, .ctx = 1, .length = MODEL_BYTES,
++     .flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_UNSYNCHRONIZED_BIT},
++    {.kind = MODEL_UNMAP, .ctx = 1},
++    {.kind = MODEL_FINISH, .ctx = 1}},
++};
++
++static const struct {
++   const char *name;
++   struct model_op ops[MODEL_AFTER_OPS];
++   unsigned count;
++} model_then[] = {
++   {"A maps it", {
++      {.kind = MODEL_MAP, .length = MODEL_BYTES, .flags = GL_MAP_WRITE_BIT},
++      {.kind = MODEL_CPU_WRITE, .offset = 8, .length = 4, .value = 17},
++      {.kind = MODEL_UNMAP}}, 3},
++   {"A reads it as indices", {
++      {.kind = MODEL_FEED_INDICES, .offset = 4, .length = 4, .to = 64}}, 1},
++   {"A copies it", {
++      {.kind = MODEL_COPY_OUT, .offset = 4, .length = 4, .to = 64}}, 1},
++   {"A finishes and B maps it", {
++      {.kind = MODEL_FINISH},
++      {.kind = MODEL_MAP, .ctx = 1, .length = MODEL_BYTES, .flags = GL_MAP_WRITE_BIT},
++      {.kind = MODEL_CPU_WRITE, .ctx = 1, .offset = 8, .length = 4, .value = 17},
++      {.kind = MODEL_UNMAP, .ctx = 1},
++      {.kind = MODEL_GET, .ctx = 1, .length = 64}}, 5},
++};
++
++static void
++model_run_all(struct model_run *r, const struct model_op *ops, unsigned count)
++{
++   for (unsigned i = 0; i < count; ++i)
++      if (!model_step(r, &ops[i]) && !r->m.failure[0])
++         snprintf(r->m.failure, sizeof(r->m.failure), "the model refused: %s",
++                  model_names[ops[i].kind]);
++}
++
++static void
++model_held_writes(struct model_run *r)
++{
++   static const char *const ways[] = {"maps a word", "writes part of a word",
++                                      "reads pixels", "maps all of it"};
++   const unsigned count = MODEL_COUNT(model_held) * MODEL_COUNT(ways) * MODEL_COUNT(model_then);
 +   for (unsigned i = 0; i < count; ++i) {
-+      const struct model_op *op = &ops[i];
-+      char words[64] = "";
-+      for (unsigned k = 0; k < op->picks; ++k)
-+         snprintf(words + strlen(words), sizeof(words) - strlen(words), " %u",
-+                  model_places[op->pick[k]]);
-+      const bool shader = op->kind >= MODEL_ADD && op->kind <= MODEL_UNIFORM_LOAD;
-+      note("  %c: %s, bytes %u+%u, to %u, value %u, words%s, flags 0x%x", "AB"[op->ctx],
-+           model_names[op->kind], op->offset, op->length, op->to, op->value,
-+           shader ? words : " -", op->flags);
++      const unsigned held = i % MODEL_COUNT(model_held), rest = i / MODEL_COUNT(model_held);
++      const unsigned way = rest % MODEL_COUNT(ways), then = rest / MODEL_COUNT(ways);
++      model_start(r, 1);
++      model_run_all(r, model_held[held].ops, model_held[held].count);
++      model_run_all(r, model_meanwhile[way], MODEL_COUNT(model_meanwhile[way]));
++      model_run_all(r, model_then[then].ops, model_then[then].count);
++      model_end(r);
++      CHECK(!r->m.failure[0], "%s in an open batch, B %s, then %s: %s",
++            model_held[held].name, ways[way], model_then[then].name, r->m.failure);
 +   }
 +}
 +
@@ -4036,17 +4274,18 @@ Purpose: Keep every persistent mapping on the screen, so a buffer one context ma
 +{
 +   struct model_op ops[MODEL_OPS];
 +   uint32_t state = seed * 2654435761u | 1u;
-+   unsigned count = 0, ctx = 0;
++   struct model_op last = {0};
++   unsigned count = 0;
 +   for (unsigned i = 0; i < 8; ++i)
 +      model_random(&state);
 +   model_start(r, seed);
 +   for (unsigned tries = 0; count < MODEL_OPS && tries < MODEL_OPS * 8 && !r->m.failure[0];
 +        ++tries) {
-+      const struct model_op op = model_random_op(&state, ctx);
++      const struct model_op op =
++         model_random_op(&state, &last, seed / 8 % 2 ? model_held_weights : model_weights);
 +      if (!model_step(r, &op))
 +         continue;
-+      ops[count++] = op;
-+      ctx = op.ctx;
++      ops[count++] = last = op;
 +   }
 +   model_end(r);
 +   *ran += count;

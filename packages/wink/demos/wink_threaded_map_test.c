@@ -144,21 +144,6 @@ typedef struct OtherThread {
     bool quits;
 } OtherThread;
 
-/* The operation the other thread was given. The model asks its own thread alone
- * about errors. */
-static bool run_handed_over(OtherThread *other) {
-    const bool ran = model_step_here(&other->run, other->op);
-    if (other->op->kind != MODEL_FINISH) {
-        return ran;
-    }
-    struct model *m = &other->run.m;
-    const GLenum error = p_glGetError();
-    if (error != GL_NO_ERROR && !m->failure[0]) {
-        snprintf(m->failure, sizeof(m->failure), "GL error 0x%x in the other context", error);
-    }
-    return ran;
-}
-
 static void *other_thread_fn(void *arg) {
     OtherThread *other = (OtherThread *)arg;
     struct model_context *context = &other->run.contexts[1];
@@ -175,7 +160,7 @@ static void *other_thread_fn(void *arg) {
             pthread_cond_wait(&other->cv, &other->mu);
             continue;
         }
-        other->ran = run_handed_over(other);
+        other->ran = model_step_here(&other->run, other->op);
         other->op = NULL;
         pthread_cond_broadcast(&other->cv);
     }
@@ -222,6 +207,7 @@ bool run_threaded_map_model(wink_context *mine, wink_context *others, wink_surfa
     }
     pthread_mutex_unlock(&other.mu);
     other.run.contexts[0] = model_context(mine);
+    model_held_writes(&other.run);
     model_seeds(&other.run);
     pthread_mutex_lock(&other.mu);
     other.quits = true;
