@@ -4,6 +4,7 @@
 mod config;
 mod dispatch;
 mod json;
+mod processes;
 mod protocol;
 
 #[cfg(target_os = "wasi")]
