@@ -18,6 +18,7 @@ const gitUtilities = new Set([
   "mv",
   "nl",
   "date",
+  "sleep",
   "dd",
   "b2sum",
   "cksum",

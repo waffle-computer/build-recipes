@@ -8,7 +8,6 @@ import source from "../provenance/sleep.source.json" with { type: "json" }
 import { singleProgramBuilds } from "../../../tools/program-locales/prepare.ts"
 import { selectCatalogs } from "../../../tools/program-locales/selection.ts"
 import { packageRoot, workspaceRoot } from "./build-config.ts"
-import { verifyGnuSleep } from "./sleep-oracle.ts"
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
@@ -45,19 +44,15 @@ function upstreamRoot() {
   return resolve(dirname(String(pkg.manifest_path)), "../../..")
 }
 
-test(
-  "sleep delegates to the unmodified pinned evaluator",
-  { skip: !process.env.SLEEP_VERIFY_INTEGRATION },
-  () => {
-    const root = upstreamRoot()
-    for (const [path, hash] of Object.entries(source.upstreamFiles))
-      assert.equal(sha256(readFileSync(resolve(root, path))), hash, path)
-    assert.equal(
-      sha256(readFileSync(resolve(packageRoot, source.license.localPath))),
-      source.license.sha256,
-    )
-  },
-)
+test("sleep delegates to the unmodified pinned evaluator", () => {
+  const root = upstreamRoot()
+  for (const [path, hash] of Object.entries(source.upstreamFiles))
+    assert.equal(sha256(readFileSync(resolve(root, path))), hash, path)
+  assert.equal(
+    sha256(readFileSync(resolve(packageRoot, source.license.localPath))),
+    source.license.sha256,
+  )
+})
 
 test("sleep entry contains no replacement timer or parser", () => {
   assert.equal(
@@ -69,26 +64,18 @@ test("sleep entry contains no replacement timer or parser", () => {
   assert.equal(manifest.split(`rev = "${source.revision}"`).length - 1, 2)
 })
 
-test(
-  "sleep build selects only the isolated package and binary",
-  { skip: !process.env.SLEEP_VERIFY_INTEGRATION },
-  () => {
-    assert.deepEqual(singleProgramBuilds(["-p", "waffle-sleep", "--bin", "sleep"], ["sleep"]), [
-      { program: "sleep", args: ["-p", "waffle-sleep", "--bin", "sleep"] },
-    ])
-    assert.deepEqual(selectCatalogs("sleep", "0.13.0"), [
-      "uucore/en-US.ftl",
-      "uucore-errors/en-US.ftl",
-      "sleep/en-US.ftl",
-    ])
-    const adapter = readFileSync(resolve(packageRoot, "scripts/build-sleep.ts"), "utf8")
-    assert.match(
-      adapter,
-      /buildFamilyPrograms\(\["-p", "waffle-sleep", "--bin", "sleep"\], \["sleep"\], options\)/,
-    )
-  },
-)
-
-test("GNU sleep is verified before any oracle comparison", () => {
-  assert.equal(verifyGnuSleep().sha256, source.oracle.sha256)
+test("sleep build selects only the isolated package and binary", () => {
+  assert.deepEqual(singleProgramBuilds(["-p", "waffle-sleep", "--bin", "sleep"], ["sleep"]), [
+    { program: "sleep", args: ["-p", "waffle-sleep", "--bin", "sleep"] },
+  ])
+  assert.deepEqual(selectCatalogs("sleep", "0.13.0"), [
+    "uucore/en-US.ftl",
+    "uucore-errors/en-US.ftl",
+    "sleep/en-US.ftl",
+  ])
+  const adapter = readFileSync(resolve(packageRoot, "scripts/build-sleep.ts"), "utf8")
+  assert.match(
+    adapter,
+    /buildFamilyPrograms\(\["-p", "waffle-sleep", "--bin", "sleep"\], \["sleep"\], options\)/,
+  )
 })

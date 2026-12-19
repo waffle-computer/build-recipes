@@ -354,6 +354,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "coreutils:test:native",
     "coreutils:test:clear:wasi",
     "coreutils:test:date:wasi",
+    "coreutils:test:sleep:wasi",
     "coreutils:test:nl:wasi",
     "coreutils:test:ls:wasi",
     "coreutils:test:checksums:wasi",

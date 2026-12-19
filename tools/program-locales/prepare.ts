@@ -100,7 +100,7 @@ function localeManifest(root: string, program: string): string {
   if (program === LOCALE_PROGRAM.FIND || program === LOCALE_PROGRAM.XARGS) {
     return resolve(root, "packages/findutils/Cargo.toml")
   }
-  const isolated = new Set(["cut", "tr", "wc", "echo", "date"])
+  const isolated = new Set(["cut", "tr", "wc", "echo", "date", "sleep"])
   const path = isolated.has(program) ? `packages/coreutils/crates/${program}` : "packages/coreutils"
   return resolve(root, path, "Cargo.toml")
 }
@@ -310,6 +310,7 @@ const packagesByProgram: ReadonlyMap<string, string> = new Map([
   ["wc", "waffle-wc"],
   ["echo", "waffle-echo"],
   ["date", "waffle-date"],
+  ["sleep", "waffle-sleep"],
 ])
 
 export function singleProgramBuilds(args: readonly string[], programs: readonly string[]) {

@@ -517,7 +517,7 @@ function runGearsContinuousWindow(
         frameMidPixels,
       )
 
-      compositor.sendClose()
+      compositor.sendCloseWithNextFrame()
       const result = await proc.result
 
       return {
