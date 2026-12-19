@@ -31,6 +31,8 @@ export interface PinnedFile {
 /** A pure-Python wheel Blender's own scripts import. */
 export interface PythonPackage {
   readonly name: string
+  readonly version: string
+  readonly licenses: readonly PinnedFile[]
   readonly spdx: string
   readonly archive: PinnedArchive
 }
@@ -79,12 +81,30 @@ function parseArchive(
 
 function parsePythonPackages(value: unknown): readonly PythonPackage[] {
   assert.ok(value !== null && typeof value === "object", `${LABEL} pythonPackages`)
-  return Object.entries(value).map(([name, entry]) => {
-    const label = `${LABEL} pythonPackages.${name}`
-    const pin = assertPlainObject(entry, label, ARCHIVE_FIELDS)
-    const archive = parseArchive(pin, name, label)
-    return { name, spdx: assertNonEmptyString(pin.spdx, `${label} spdx`), archive }
-  })
+  return Object.keys(value)
+    .toSorted()
+    .map((name) => {
+      const entry = (value as Record<string, unknown>)[name]
+      const label = `${LABEL} pythonPackages.${name}`
+      const pin = assertPlainObject(entry, label, ARCHIVE_FIELDS.concat("licenses"))
+      const archive = parseArchive(pin, name, label)
+      const version = assertNonEmptyString(pin.version, `${label} version`)
+      const licenses = parseFiles(pin.licenses, `${label} licenses`)
+      const directory = `${name.replaceAll("-", "_")}-${version}.dist-info/`
+      for (const { path } of licenses) {
+        assert.ok(
+          path.startsWith(directory) && !path.split("/").includes(".."),
+          `${label} license path: ${path}`,
+        )
+      }
+      return {
+        name,
+        version,
+        licenses,
+        spdx: assertNonEmptyString(pin.spdx, `${label} spdx`),
+        archive,
+      }
+    })
 }
 
 function parseTestData(value: unknown): TestDataPin {

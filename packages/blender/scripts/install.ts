@@ -17,7 +17,7 @@ import { ensurePreparedPythonSource, pythonNotices } from "../../python/scripts/
 import { runTool } from "../../static-libs/scripts/cmake-toolchain.ts"
 import type { ConfiguredBlender } from "./configure.ts"
 import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
-import { blenderLibraryNotices } from "./licenses.ts"
+import { blenderLibraryNotices, wheelNotices } from "./licenses.ts"
 import { trackedLicensePath } from "./source.ts"
 import { readBlenderLock, repoRoot, workRoot } from "./lock.ts"
 import { BLENDER_INSTALL_PREFIX, BLENDER_PROGRAM } from "./options.ts"
@@ -26,6 +26,7 @@ import { registeredTests } from "./registered-tests.ts"
 /** Versioned as upstream names it: the release series, without the patch level. */
 const BLENDER_RESOURCES = `share/blender/${readBlenderLock().version.split(".").slice(0, 2).join(".")}`
 const PYTHON_LIBRARY = `lib/python${PYTHON_ABI}`
+const SITE_PACKAGES = "site-packages"
 /** CPython's own test suite, which the stock Python package ships and nothing here imports. */
 const UNUSED_STDLIB: ReadonlySet<string> = new Set(["test", "__pycache__"])
 
@@ -46,7 +47,10 @@ export const BLENDER_INSTALL = {
   },
 } as const
 
-async function installPythonPackages(sitePackages: string, env: NodeJS.ProcessEnv): Promise<void> {
+export async function installPythonPackages(
+  sitePackages: string,
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
   const scratch = mkdtempSync(resolve(workRoot, ".wheel-"))
   try {
     for (const { name, archive } of readBlenderLock().pythonPackages) {
@@ -68,10 +72,19 @@ export async function installPythonLibrary(library: string, env: NodeJS.ProcessE
   })
   const built = join((await ensureLibpython(env)).prefix, PYTHON_LIBRARY)
   for (const name of readdirSync(built)) cpSync(join(built, name), join(library, name))
-  await installPythonPackages(join(library, "site-packages"), env)
+  await installPythonPackages(join(library, SITE_PACKAGES), env)
 }
 
-async function writeNotices(stage: string, prefixes: readonly string[]): Promise<void> {
+export function installedSitePackages(stage: string): string {
+  return join(stage, BLENDER_INSTALL_PREFIX, PYTHON_LIBRARY, SITE_PACKAGES)
+}
+
+export function writeInstalledNotices(stage: string, blocks: readonly string[]): void {
+  const wheels = wheelNotices(installedSitePackages(stage))
+  writeFileSync(join(stage, BLENDER_INSTALL.notices), blocks.concat(wheels).join("\n\n"))
+}
+
+export async function writeNotices(stage: string, prefixes: readonly string[]): Promise<void> {
   const scratch = mkdtempSync(join(stage, ".notices-"))
   pythonNotices(await ensurePreparedPythonSource(resolve(repoRoot, "packages/python")), scratch)
   const blender = readBlenderLock().licenses.map((pin) =>
@@ -79,7 +92,7 @@ async function writeNotices(stage: string, prefixes: readonly string[]): Promise
   )
   const python = readFileSync(join(scratch, "python.NOTICES.txt"), "utf8")
   const blocks = blender.concat(python, blenderLibraryNotices(prefixes), wasiLibcNotices())
-  writeFileSync(join(stage, BLENDER_INSTALL.notices), blocks.join("\n\n"))
+  writeInstalledNotices(stage, blocks)
   rmSync(scratch, { recursive: true })
 }
 

@@ -6,6 +6,8 @@ import {
   LICENSE_POLICY,
   type SpdxEvaluation,
 } from "../../../tools/program-spdx.ts"
+import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
+import { formatNoticeSections } from "../../../tools/notices/source-notices.ts"
 import { libraryNoticesPath } from "../../../tools/notices/installed-notices.ts"
 import {
   noticesForLibraries,
@@ -101,4 +103,27 @@ export function installedNotices(prefixes: readonly string[]): string[] {
 export function blenderLibraryNotices(prefixes: readonly string[]): readonly string[] {
   const libraries = staticLibraryClosure(readStaticLibraryLock(repoRoot), BLENDER_STATIC_LIBRARIES)
   return installedNotices(prefixes).concat(noticesForLibraries(repoRoot, libraries))
+}
+
+/** A wheel may repeat a license also shipped by CPython. Keep its own provenance and exact bytes. */
+export function wheelNotices(sitePackages: string): string {
+  const sections = readBlenderLock().pythonPackages.flatMap(
+    ({ name, version, archive, licenses, spdx }) =>
+      licenses.map(({ path, sha256 }) => {
+        const bytes = readFileSync(join(sitePackages, path))
+        assert.equal(sha256Hex(bytes), sha256, `Wheel license digest mismatch: ${path}`)
+        return {
+          heading: `${name} ${version} / ${path}`,
+          body: [
+            `Wheel: ${archive.url}`,
+            `Wheel SHA-256: ${archive.sha256}`,
+            `SPDX: ${spdx}`,
+            `License SHA-256: ${sha256}`,
+            "",
+            new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+          ].join("\n"),
+        }
+      }),
+  )
+  return formatNoticeSections(sections)
 }
