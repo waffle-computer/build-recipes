@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
+import { createDeterministicTarGz, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
 import {
@@ -22,7 +23,7 @@ import {
   PYTHON_STDLIB_FILENAME,
   type PythonStdlibDescriptor,
 } from "./payloads/python-descriptor.ts"
-import { RELEASE_SCHEMA_VERSION, validateReleaseCatalog } from "./release-schema.ts"
+import { FAMILY, RELEASE_SCHEMA_VERSION, validateReleaseCatalog } from "./release-schema.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -402,6 +403,120 @@ function assertPythonAdmissionCases(
   )
 }
 
+const STOCK_CONFIG = Buffer.from(
+  'shown_boxes = "cpu proc"\nproc_mem_bytes = True\nshow_disks = False\nshow_cpu_freq = False\n',
+)
+const BTOP_MEMBER = { path: ".config/btop/btop.conf", bytes: STOCK_CONFIG, mode: 0o644 }
+const BTOP_ARCHIVE = "btop-home-defaults.tgz"
+
+test("rejects missing, duplicate, non-stock and undeclared btop payloads before admitting programs", () => {
+  const root = mkdtempSync(join(tmpdir(), "waffle-btop-home-"))
+  try {
+    const archive = join(root, BTOP_ARCHIVE)
+    const config = join(root, "config/btop.conf")
+    mkdirSync(join(root, "config"))
+    writeFileSync(config, STOCK_CONFIG)
+    const admit = (files = [BTOP_ARCHIVE]) =>
+      admitProgramArtifacts(root, { family: FAMILY.BTOP, files })
+    expect(() => admit([])).toThrow(/exactly one/)
+    expect(() => admit([BTOP_ARCHIVE, "other/" + BTOP_ARCHIVE])).toThrow(/exactly one/)
+    expect(() => admit([BTOP_ARCHIVE, "btop-extra.tgz"])).toThrow(/not declared/)
+    const tar = gunzipSync(createDeterministicTarGz([BTOP_MEMBER]))
+    const duplicate = gzipSync(Buffer.concat([tar.subarray(0, 1024), tar]))
+    const budgeted = Buffer.from(STOCK_CONFIG.toString().replace("cpu proc", "cpu mem proc"))
+    const altered = Buffer.from(STOCK_CONFIG.toString().replace("True", "true"))
+    for (const invalid of [
+      duplicate,
+      createDeterministicTarGz([{ ...BTOP_MEMBER, path: ".config/btop/btop-budgeted.conf" }]),
+      createDeterministicTarGz([BTOP_MEMBER, { ...BTOP_MEMBER, path: "extra" }]),
+      createDeterministicTarGz([{ ...BTOP_MEMBER, bytes: altered }]),
+      createDeterministicTarGz([{ ...BTOP_MEMBER, bytes: budgeted }]),
+      createDeterministicTarGz([{ ...BTOP_MEMBER, mode: 0o755 }]),
+    ]) {
+      writeFileSync(archive, invalid)
+      expect(() => admit()).toThrow(/stock|larger than|too large|output length/i)
+    }
+    writeFileSync(config, budgeted)
+    writeFileSync(archive, createDeterministicTarGz([{ ...BTOP_MEMBER, bytes: budgeted }]))
+    expect(() => admit()).toThrow(/Expected stock config/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+function assertBtopAdmissionCases(
+  sdk: Awaited<ReturnType<typeof verifyAndLoadInstalledSdk>>,
+  prepare: ReturnType<typeof createPinnedWafflifyPreparation>,
+  optimizerExecutable: string,
+  scratch: string,
+): void {
+  const recipeRoot = join(scratch, "btop")
+  const dist = join(recipeRoot, "dist")
+  mkdirSync(dist, { recursive: true })
+  mkdirSync(join(recipeRoot, "config"))
+  writeFileSync(join(recipeRoot, "config/btop.conf"), STOCK_CONFIG)
+  const files = ["btop.wasm", "btop-program.json", BTOP_ARCHIVE]
+  const archive = createDeterministicTarGz([BTOP_MEMBER])
+  writeFileSync(join(dist, BTOP_ARCHIVE), archive)
+  const admit = () =>
+    admitProgramArtifacts(dist, { family: FAMILY.BTOP, recipeRoot, files, requireCompanions: true })
+  const destination = join(dist, "btop.wasm")
+  const options = { optimizerExecutable, prepare, emitReferences: false }
+  sdk.tooling.stageProgram(join(scratch, "awk-raw.wasm"), destination, {}, undefined, options)
+  expect(admit).toThrow(/supervised-thread/)
+
+  const wat = join(scratch, "thread.wat")
+  const wasm = join(scratch, "thread.wasm")
+  for (const maximum of [1024, 512]) {
+    writeFileSync(
+      wat,
+      `(module
+      (import "env" "memory" (memory 2 ${maximum} shared))
+      (import "wasi" "thread-spawn" (func $spawn (param i32) (result i32)))
+      (export "memory" (memory 0))
+      (func (export "_start") (drop (call $spawn (i32.const 0))))
+      (func (export "wasi_thread_start") (param i32 i32)))`,
+    )
+    execFileSync(optimizerExecutable, [
+      wat,
+      "--enable-threads",
+      "--enable-bulk-memory",
+      "--emit-target-features",
+      "-o",
+      wasm,
+    ])
+    sdk.tooling.stageProgram(
+      wasm,
+      destination,
+      { target: WASI_THREADS_TARGET, threadMaximumPages: maximum },
+      undefined,
+      options,
+    )
+    if (maximum !== 512) expect(admit).toThrow(/memory maximum/)
+  }
+  const admitted = admit()
+  expect(admitted.payloads).toEqual([
+    {
+      name: "home-defaults",
+      mountPath: "/etc/skel",
+      path: BTOP_ARCHIVE,
+      filename: BTOP_ARCHIVE,
+      descriptor: {
+        compressedBytes: archive.length,
+        compressedSha256: sha256Hex(archive),
+        tarBytes: 2048,
+        payloadCount: 1,
+        payloadBytes: 88,
+      },
+    },
+  ])
+  const packaged = admitProgramArtifacts(recipeRoot, {
+    family: FAMILY.BTOP,
+    files: files.map((file) => "dist/" + file),
+  })
+  expect(packaged.payloads[0]?.descriptor).toEqual(admitted.payloads[0]!.descriptor)
+}
+
 describe("raw-object program admission", () => {
   test("admits valid staged artifacts and enforces canonical paths, required symbols, clean directories, and Python tar verification", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
@@ -728,6 +843,8 @@ describe("raw-object program admission", () => {
       expect(() => admitProgramArtifacts(depAwk, { family: "awk" })).toThrow(
         /Cyclic family admission dependency/,
       )
+
+      assertBtopAdmissionCases(sdk, nativePrep, optimizerExecutable, scratch)
 
       // Python tar verification + release-schema round trip.
       assertPythonAdmissionCases(sdk, nativePrep, optimizerExecutable, scratch)

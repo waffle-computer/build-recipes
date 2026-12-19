@@ -27,6 +27,7 @@ import {
   parseReleaseCatalogJson,
   validateBaseLicensePolicy,
   validateReleaseCatalog,
+  validateReleaseFamily,
 } from "./release-schema.ts"
 import {
   SDK_LOCK_CONSTANTS,
@@ -90,6 +91,7 @@ function makeProgramArtifacts(
 }
 
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
+  if (id === "btop") return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
   if (id === "dash" || id === "bash" || id === "init") {
     return { profile: "ordinary", fork: "continuation" }
@@ -116,12 +118,18 @@ function addPayloadFixture(
   name: string,
   mountPath: string,
   seed: number,
+  sizes = {
+    compressedBytes: 4_000_000,
+    tarBytes: 16_000_000,
+    payloadCount: 820,
+    payloadBytes: 15_500_000,
+  },
 ): PayloadFixture {
   const filename = payloadFilename(family, name)
   artifacts.push({
     filename,
     path: `payload/${filename}`,
-    bytes: 4_000_000,
+    bytes: sizes.compressedBytes,
     sha256: hex64(seed),
     mediaType: MEDIA_TYPES.gzip,
   })
@@ -129,13 +137,7 @@ function addPayloadFixture(
     name,
     filename,
     mountPath,
-    descriptor: {
-      compressedBytes: 4_000_000,
-      compressedSha256: hex64(seed),
-      tarBytes: 16_000_000,
-      payloadCount: 820,
-      payloadBytes: 15_500_000,
-    },
+    descriptor: { ...sizes, compressedSha256: hex64(seed) },
   }
 }
 
@@ -174,6 +176,16 @@ function makeFullCatalogFixture() {
     })
 
     const payloads: PayloadFixture[] = []
+    if (family === FAMILY.BTOP) {
+      payloads.push(
+        addPayloadFixture(artifacts, family, "home-defaults", "/etc/skel", 99003, {
+          compressedBytes: 162,
+          tarBytes: 2048,
+          payloadCount: 1,
+          payloadBytes: 88,
+        }),
+      )
+    }
     if (family === "python") {
       artifacts.push({
         filename: "python-build.json",
@@ -245,11 +257,11 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/5 schema", () => {
-  test("validates the exact 15-family 49-program catalog including distinct rg and rg-threads", () => {
+  test("validates the exact 16-family 50-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
-    expect(catalog.families.length).toBe(15)
+    expect(catalog.families.length).toBe(16)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
@@ -299,7 +311,7 @@ describe("waffle-program-release/5 schema", () => {
     const partialPublish = makeFullCatalogFixture()
     partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
-      /requires all 15 canonical families/,
+      /requires all 16 canonical families/,
     )
 
     const partialDryRun = makeFullCatalogFixture()
@@ -351,6 +363,35 @@ describe("waffle-program-release/5 schema", () => {
     const python2 = missingPythonArgv0.families.find((family) => family.name === "python")!
     delete python2.programs[0]!.argv0
     expect(() => validateReleaseCatalog(missingPythonArgv0)).toThrow(/argv0 must equal/)
+  })
+
+  test("requires btop's sole threaded command and stock home-defaults descriptor", () => {
+    const btop = makeFullCatalogFixture().families.find((family) => family.name === FAMILY.BTOP)!
+    const program = btop.programs[0]!
+    const payload = btop.payloads[0]!
+    expect(validateReleaseFamily(btop).programs).toEqual([program])
+    for (const change of [
+      { path: "/bin/btop" },
+      { aliases: ["/bin/btop"] },
+      { argv0: "other" },
+      { target: WASI_TARGETS.wasip1 },
+      { prepared: { profile: "ordinary", fork: null } },
+      { prepared: { profile: "supervised-thread", fork: "continuation" } },
+    ]) {
+      expect(() =>
+        validateReleaseFamily({ ...btop, programs: [{ ...program, ...change }] }),
+      ).toThrow(/btop/)
+    }
+    const validate = (payloads: PayloadFixture[]) => validateReleaseFamily({ ...btop, payloads })
+    expect(() => validate([])).toThrow(/stock home-defaults/)
+    expect(() => validate([payload, payload])).toThrow(/duplicate payload/)
+    expect(() => validate([{ ...payload, mountPath: "/" }])).toThrow(/stock home-defaults/)
+    for (const change of [{ payloadCount: 2 }, { tarBytes: 3072 }, { payloadBytes: 89 }]) {
+      const descriptor = { ...payload.descriptor, ...change }
+      expect(() => validate([{ ...payload, descriptor }])).toThrow(/stock home-defaults/)
+    }
+    const requires = [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }]
+    expect(() => validateReleaseFamily({ ...btop, requires })).toThrow(/stock home-defaults/)
   })
 
   test("binds generic payloads any family declares to gzip artifacts and descriptors", () => {

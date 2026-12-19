@@ -8,6 +8,8 @@ import {
   stripWasmNames,
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
+import { assertBtopThreadMemory } from "./linked-artifacts.ts"
+import { BTOP_CONFIG_PATH, verifyBtopHomeDefaults } from "./payloads/btop.ts"
 import { describePayloadArchive } from "./payloads/archive.ts"
 import { wasiLibcNoticePaths } from "./notices/library-notices.ts"
 import { noticeFile, wasmFile } from "./program-notices.ts"
@@ -18,6 +20,7 @@ import {
   verifyPythonProducerReceipt,
 } from "./payloads/python-descriptor.ts"
 import {
+  BTOP_PROGRAM_ID,
   GIT_PROGRAM_ID,
   assertPreparedProfile,
   CANONICAL_FAMILIES,
@@ -39,8 +42,9 @@ import {
 
 export type PreparedReceipt = ReturnType<typeof validatePreparedProgram>["receipt"]
 
+const WASI_THREAD_START = "wasi_thread_start"
 const GIT_CONTINUATION_REQUIRED_EXPORTS = [
-  "wasi_thread_start",
+  WASI_THREAD_START,
   "__wafflify_rewind",
   "__wafflify_rewind_thread",
 ] as const
@@ -385,6 +389,7 @@ function admitPythonProducer(root: string, files: readonly string[]): Buffer {
 
 function admitFamilyPayloads(
   root: string,
+  recipeRoot: string,
   family: CanonicalFamily,
   files: readonly string[],
 ): {
@@ -407,11 +412,37 @@ function admitFamilyPayloads(
     const matches = archives.filter((entry) => basename(entry) === filename)
     assert.equal(matches.length, 1, `Family "${family}" must declare exactly one ${filename}`)
     const path = matches[0]!
-    const described = describePayloadArchive(readRequiredRegularFile(root, path), path)
+    const bytes = readRequiredRegularFile(root, path)
+    const described =
+      family === FAMILY.BTOP
+        ? verifyBtopHomeDefaults(bytes, readRequiredRegularFile(recipeRoot, BTOP_CONFIG_PATH), path)
+        : describePayloadArchive(bytes, path)
     members.set(path, described.files)
     return { ...spec, filename, path, descriptor: described.descriptor }
   })
   return { payloads, members }
+}
+
+function assertThreadEntrypoints(programId: string, module: WebAssembly.Module): void {
+  const functions = new Set(
+    WebAssembly.Module.exports(module)
+      .filter((entry) => entry.kind === WASM_FUNCTION_KIND)
+      .map((entry) => entry.name),
+  )
+  const exports =
+    programId === GIT_PROGRAM_ID ? GIT_CONTINUATION_REQUIRED_EXPORTS : [WASI_THREAD_START]
+  for (const name of exports) {
+    assert.ok(functions.has(name), `${programId} missing threaded export ${name}`)
+  }
+  assert.ok(
+    WebAssembly.Module.imports(module).some(
+      (entry) =>
+        entry.module === WASI_THREAD_SPAWN_IMPORT.module &&
+        entry.name === WASI_THREAD_SPAWN_IMPORT.name &&
+        entry.kind === WASI_THREAD_SPAWN_IMPORT.kind,
+    ),
+    `${programId} missing ${WASI_THREAD_SPAWN_IMPORT.module}.${WASI_THREAD_SPAWN_IMPORT.name}`,
+  )
 }
 
 function admitSingleWasmProgram(
@@ -459,25 +490,10 @@ function admitSingleWasmProgram(
 
   const validated = validatePreparedProgram(derivationRaw, rawBytes, producerBytes, symbolBytes)
   assertPreparedProfile(programId, validated.receipt)
-  if (programId === GIT_PROGRAM_ID) {
-    const functions = new Set(
-      WebAssembly.Module.exports(module)
-        .filter((entry) => entry.kind === WASM_FUNCTION_KIND)
-        .map((entry) => entry.name),
-    )
-    for (const name of GIT_CONTINUATION_REQUIRED_EXPORTS) {
-      assert.ok(functions.has(name), `Git missing threaded continuation export ${name}`)
-    }
-    assert.ok(
-      WebAssembly.Module.imports(module).some(
-        (entry) =>
-          entry.module === WASI_THREAD_SPAWN_IMPORT.module &&
-          entry.name === WASI_THREAD_SPAWN_IMPORT.name &&
-          entry.kind === WASI_THREAD_SPAWN_IMPORT.kind,
-      ),
-      `Git missing ${WASI_THREAD_SPAWN_IMPORT.module}.${WASI_THREAD_SPAWN_IMPORT.name}`,
-    )
+  if (programId === GIT_PROGRAM_ID || programId === BTOP_PROGRAM_ID) {
+    assertThreadEntrypoints(programId, module)
   }
+  if (programId === BTOP_PROGRAM_ID) assertBtopThreadMemory(rawBytes)
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
   if (symbolsPath && symbolBytes) {
     const symbolCompanions = admitProgramCompanions(root, symbolsPath, symbolBytes, false)
@@ -561,7 +577,12 @@ export function admitProgramArtifacts(
 
   const pythonProducer =
     family === FAMILY.PYTHON ? admitPythonProducer(resolvedRoot, declaredFiles) : undefined
-  const admittedPayloads = admitFamilyPayloads(resolvedRoot, family, declaredFiles)
+  const admittedPayloads = admitFamilyPayloads(
+    resolvedRoot,
+    options.recipeRoot ?? resolvedRoot,
+    family,
+    declaredFiles,
+  )
   const { verifiedTemplates, embeddedLicenseMarkers } = verifyAdmittedScriptTemplates({
     packageRoot: resolvedRoot,
     ...(options.recipeRoot ? { recipeRoot: resolve(options.recipeRoot) } : {}),
