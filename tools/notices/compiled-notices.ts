@@ -30,6 +30,7 @@ const COMMENT_SYNTAX: ReadonlyMap<string, CommentStyle> = new Map(
     ".def",
     ".glsl",
     ".h",
+    ".hh",
     ".hpp",
     ".hpp11",
     ".hxx",
