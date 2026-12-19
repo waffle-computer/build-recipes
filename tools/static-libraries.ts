@@ -19,6 +19,8 @@ export const STATIC_LIBRARY = {
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
   MINIZIP_NG: "minizip-ng",
+  BZIP2: "bzip2",
+  SQLITE: "sqlite",
   LIBPNG: "libpng",
   LIBJPEG_TURBO: "libjpeg-turbo",
   LIBTIFF: "libtiff",
@@ -32,6 +34,9 @@ export const STATIC_LIBRARY = {
   EXPAT: "expat",
   YAML_CPP: "yaml-cpp",
   PYSTRING: "pystring",
+  ONETBB: "onetbb",
+  EIGEN: "eigen",
+  OPENSUBDIV: "opensubdiv",
   OPENCOLORIO: "opencolorio",
 } as const
 
@@ -42,6 +47,7 @@ export const STATIC_LIBRARY_GROUP = {
   COMPRESSION: "compression",
   IMAGE: "image",
   TEXT: "text",
+  COMPUTE: "compute",
   COLOR: "color",
 } as const
 
@@ -55,6 +61,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
       STATIC_LIBRARY.MINIZIP_NG,
+      STATIC_LIBRARY.BZIP2,
     ],
     [STATIC_LIBRARY_GROUP.IMAGE]: [
       STATIC_LIBRARY.LIBPNG,
@@ -72,6 +79,12 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.EXPAT,
       STATIC_LIBRARY.YAML_CPP,
       STATIC_LIBRARY.PYSTRING,
+      STATIC_LIBRARY.SQLITE,
+    ],
+    [STATIC_LIBRARY_GROUP.COMPUTE]: [
+      STATIC_LIBRARY.ONETBB,
+      STATIC_LIBRARY.EIGEN,
+      STATIC_LIBRARY.OPENSUBDIV,
     ],
     [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO],
   }
@@ -92,8 +105,12 @@ export const STATIC_LIBS_DRIVER_FILES: readonly string[] = [
   `${STATIC_LIBS_PACKAGE_DIR}/package.json`,
   "tools/notices/compiled-notices.ts",
   "tools/notices/compiled-sources.ts",
+  "tools/notices/generated-files.ts",
+  "tools/notices/input-notices.ts",
+  "tools/notices/library-sources.ts",
   "tools/notices/license-files.ts",
   "tools/notices/ninja-sources.ts",
+  "tools/notices/printed-notices.ts",
   "tools/notices/source-notices.ts",
   "tools/pinned-source.ts",
   "tools/static-libraries.ts",
@@ -109,14 +126,31 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
-  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
 
+/**
+ * Libraries whose license is copyleft (Eigen is MPL-2.0). Only copyleft opt-in families
+ * (`COPYLEFT_OPT_IN_FAMILIES`) may link them; every other library must be permissive.
+ */
+export const COPYLEFT_STATIC_LIBRARIES: ReadonlySet<StaticLibrary> = new Set([STATIC_LIBRARY.EIGEN])
+
 export interface StaticLibraryFile {
-  /** Path inside the extracted upstream archive (licenses) or the package (patches). */
+  /**
+   * Path inside the extracted upstream archive (a license without a `url`), or the package (a
+   * patch, or a license with one).
+   */
   readonly path: string
   readonly sha256: string
+}
+
+export interface StaticLibraryLicense extends StaticLibraryFile {
+  /**
+   * Where the text comes from when it covers code of another project that the archive ported.
+   * With a line range such as `#L1-L33`, `sha256` covers only those lines.
+   */
+  readonly url?: string
 }
 
 export interface StaticLibraryPin {
@@ -129,7 +163,13 @@ export interface StaticLibraryPin {
   readonly archiveBytes: number
   readonly spdx: string
   readonly selectedFrom?: string
-  readonly licenses: readonly StaticLibraryFile[]
+  readonly licenses: readonly StaticLibraryLicense[]
+  /**
+   * The comments in the compiled files that say code came from somewhere else, with what that means
+   * for the licenses. Only the phrases that `credits.ts` knows are found. A library without this
+   * field is not checked.
+   */
+  readonly credits?: Readonly<Record<string, string>>
   readonly targets: readonly StaticLibraryTarget[]
   /**
    * Libraries installed before this one is configured: link dependencies plus anything its
@@ -152,6 +192,7 @@ const PIN_KEYS = [
   "spdx",
   "selectedFrom",
   "licenses",
+  "credits",
   "targets",
   "dependencies",
   "patches",
@@ -190,6 +231,24 @@ function parseFiles(value: unknown, label: string): StaticLibraryFile[] {
   })
 }
 
+function parseLicenses(value: unknown, label: string): StaticLibraryLicense[] {
+  assert.ok(Array.isArray(value), `${label} must be an array`)
+  return value.map((entry, index) => {
+    const at = `${label}[${index}]`
+    const record = assertPlainObject(entry, at, ["path", "sha256", "url"])
+    const file = parseFile(record, at)
+    if (record.url === undefined) return file
+    return { ...file, url: assertNonEmptyString(record.url, `${at}.url`) }
+  })
+}
+
+function parseCredits(value: unknown, label: string): Record<string, string> {
+  assert.ok(value !== null && typeof value === "object" && !Array.isArray(value), label)
+  return Object.fromEntries(
+    Object.entries(value).map(([credit, reason]) => [credit, assertNonEmptyString(reason, label)]),
+  )
+}
+
 function parseDependencies(value: unknown, label: string): StaticLibrary[] {
   assert.ok(Array.isArray(value), `${label} must be an array`)
   return value.map((entry, index) => {
@@ -215,7 +274,10 @@ function parsePin(library: StaticLibrary, value: unknown): StaticLibraryPin {
     ...(record.selectedFrom === undefined
       ? {}
       : { selectedFrom: assertNonEmptyString(record.selectedFrom, `${label}.selectedFrom`) }),
-    licenses: parseFiles(record.licenses, `${label}.licenses`),
+    licenses: parseLicenses(record.licenses, `${label}.licenses`),
+    ...(record.credits === undefined
+      ? {}
+      : { credits: parseCredits(record.credits, `${label}.credits`) }),
     targets: record.targets.map((target, index) =>
       parseTarget(target, `${label}.targets[${index}]`),
     ),
@@ -340,7 +402,12 @@ export function staticLibraryNotices(repoRoot: string, family: CanonicalFamily):
       `SPDX: ${spdx}`,
     ]
     const texts = pin.licenses
-      .map((license) => verifiedLicenseText(repoRoot, library, license))
+      .map((license) => {
+        const text = verifiedLicenseText(repoRoot, library, license)
+        return license.url === undefined
+          ? text
+          : `Includes code covered by ${license.url}\n\n${text}`
+      })
       .concat(compiledSourceNotices(staticLibraryUpstream(repoRoot, library)))
     return `## ${pin.name} ${pin.version}\n\n${meta.join("\n")}\n\n${texts.join("\n")}\n`
   })

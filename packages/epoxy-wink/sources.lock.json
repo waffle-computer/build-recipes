@@ -13,10 +13,6 @@
         {
           "path": "COPYING",
           "sha256": "8d5144666f9c4df9bbd69b8900086d5979259152a1060421cdcc0fb9061a1c12"
-        },
-        {
-          "path": "registry/gl.xml",
-          "sha256": "b540624cd79895736b7a165d0d5f24caa76b631d1b99a3ef4f0ba039970342da"
         }
       ],
       "packageLicenseTexts": ["licenses/Apache-2.0.txt"],

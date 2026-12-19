@@ -10,8 +10,8 @@ import {
 } from "@waffle-os/runtime/tooling"
 import type { StaticLibraryHost } from "../../../tools/staged-cache/static-library-key.ts"
 import { NATIVE_TARGET, type StaticLibraryTarget } from "../../../tools/static-libraries.ts"
+import { repoRoot } from "./paths.ts"
 import type { WasiEmulation } from "./recipe.ts"
-import { repoRoot } from "./sources.ts"
 
 /**
  * The CMake cross build every upstream CMake project in this repository shares: the static
@@ -84,8 +84,8 @@ function emulationDefine(emulation: WasiEmulation): string {
   return `_WASI_EMULATED_${emulation.toUpperCase().replaceAll("-", "_")}`
 }
 
-/** Link flag a consumer adds for each emulation a linked static library declares. */
-export function emulationLibrary(emulation: WasiEmulation): string {
+/** Link flag for an emulation a linked static library declares. */
+function emulationLibrary(emulation: WasiEmulation): string {
   return `-lwasi-emulated-${emulation}`
 }
 

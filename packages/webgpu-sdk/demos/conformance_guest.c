@@ -1087,7 +1087,13 @@ static void exercise_unfinished_encoder_drop(
     wgpuCommandEncoderRelease(enc);
 }
 
-/* Scenario 10: Encoder/pass cycle abandonment >4096 rotations + active_pass nesting validation (P1 #3 + Gap b) */
+enum {
+    /* More than the connection's handle slots, so dropped ones must be reused. */
+    ENCODER_CYCLE_ROTATIONS = 16500u,
+    HELD_SAMPLERS = 8000u
+};
+
+/* Scenario 10: Encoder/pass cycle abandonment >16384 rotations + active_pass nesting validation (P1 #3 + Gap b) */
 static void test_encoder_cycle_and_nesting(void) {
     WGPUInstance inst = NULL;
     WGPUAdapter adapter = NULL;
@@ -1115,10 +1121,17 @@ static void test_encoder_cycle_and_nesting(void) {
     rpd.colorAttachmentCount = 1u;
     rpd.colorAttachments = &ca;
 
-    /* Exceed WAFFLE_WGPU_MAX_HANDLES (4096) with unfinished encoders + passes in multiple release orders! */
-    for (uint32_t i = 0u; i < 4200u; ++i) {
+    /* Exceed WAFFLE_WGPU_MAX_HANDLES with unfinished encoders + passes in multiple release orders! */
+    for (uint32_t i = 0u; i < ENCODER_CYCLE_ROTATIONS; ++i) {
         exercise_unfinished_encoder_drop(dev, &rpd, i);
     }
+
+    /* Blender holds about 7,000 objects at once, so that many have to fit. */
+    static WGPUSampler held[HELD_SAMPLERS];
+    uint32_t made = 0u;
+    while (made < HELD_SAMPLERS && (held[made] = wgpuDeviceCreateSampler(dev, NULL)) != NULL) ++made;
+    CHECK(made == HELD_SAMPLERS, "hold 8,000 live samplers");
+    while (made > 0u) wgpuSamplerRelease(held[--made]);
 
     /* Active pass nesting validation (Gap b): invalid nesting refused locally without emitting 0x1001 */
     WGPUCommandEncoder bad_enc1 = wgpuDeviceCreateCommandEncoder(dev, NULL);

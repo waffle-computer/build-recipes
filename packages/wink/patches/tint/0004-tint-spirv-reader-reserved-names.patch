@@ -1,0 +1,54 @@
+Upstream base: https://dawn.googlesource.com/dawn @ cdda346c7ce9483630118c275e20ee128b736afb
+License: BSD-3-Clause (Dawn).
+Purpose: Rename what SPIR-V calls by a WGSL reserved word, keyword, or predeclared type, enumerant or function, from the lists the WGSL parser checks.
+
+--- a/src/tint/lang/spirv/reader/ast_parser/namer.cc
++++ b/src/tint/lang/spirv/reader/ast_parser/namer.cc
+@@ -31,6 +31,8 @@
+ #include <unordered_set>
+ 
+ #include "src/tint/lang/core/enums.h"
++#include "src/tint/lang/wgsl/enums.h"
++#include "src/tint/lang/wgsl/reserved_words.h"
+ #include "src/tint/utils/ice/ice.h"
+ #include "src/tint/utils/text/string_stream.h"
+ 
+@@ -38,8 +40,7 @@ namespace tint::spirv::reader::ast_parse
+ 
+ namespace {
+ 
+-// The reserved words in WGSL.
+-// TODO(crbug.com/368114894) update this list to match the WGSL spec.
++// Words the reader avoids besides the ones of src/tint/lang/wgsl/reserved_words.h.
+ const char* kWGSLReservedWords[] = {
+     // Please keep this list sorted
+     "array",
+@@ -200,6 +201,12 @@ Namer::Namer(const FailStream& fail_stre
+ 
+ Namer::~Namer() = default;
+ 
++bool Namer::IsRegistered(const std::string& name) const {
++    return name_to_id_.find(name) != name_to_id_.end() || wgsl::IsReserved(name) ||
++           wgsl::IsKeyword(name) || wgsl::IsEnumName(name) || wgsl::IsTypeName(name) ||
++           wgsl::ParseBuiltinFn(name) != wgsl::BuiltinFn::kNone;
++}
++
+ std::string Namer::Sanitize(const std::string& suggested_name) {
+     if (suggested_name.empty()) {
+         return "empty";
+--- a/src/tint/lang/spirv/reader/ast_parser/namer.h
++++ b/src/tint/lang/spirv/reader/ast_parser/namer.h
+@@ -67,10 +67,9 @@ class Namer {
+     bool HasName(uint32_t id) { return id_to_name_.find(id) != id_to_name_.end(); }
+ 
+     /// @param name a string
+-    /// @returns true if the string has been registered as a name.
+-    bool IsRegistered(const std::string& name) const {
+-        return name_to_id_.find(name) != name_to_id_.end();
+-    }
++    /// @returns true if the string has been registered as a name, or means
++    /// something in WGSL already.
++    bool IsRegistered(const std::string& name) const;
+ 
+     /// @param id the SPIR-V ID
+     /// @returns the name for the ID. It must have been registered.

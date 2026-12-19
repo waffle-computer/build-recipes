@@ -18,6 +18,7 @@
     "src/format.cc",
     "src/os.cc"
   ],
+  "inputs": ["test/detect-stdfs.cc"],
   "licenses": {
     "included": [],
     "shipped": {

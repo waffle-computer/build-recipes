@@ -138,6 +138,7 @@ interface CompositorState {
   activeBinding: DisplayGpuBinding | null
   activeGpuClient: DisplayGpuClient | null
   closeSent: boolean
+  closeWithNextFrame: boolean
   closing: boolean
   fatalError: unknown
   pendingBufferId: number
@@ -172,6 +173,8 @@ export interface WinkWaylandCompositor {
   waitForBindAttempt(attempt: number): Promise<void>
   waitForPong(count: number): Promise<void>
   sendClose(): void
+  /* Closes the window while a frame it committed waits to be shown. */
+  sendCloseWithNextFrame(): void
   waitForFrame(frameNumber: number): Promise<FrameSize>
   close(): Promise<void>
 }
@@ -359,11 +362,9 @@ async function performSendClose(
   bytes: Uint8Array,
 ): Promise<void> {
   if (state.activeClient !== client || state.closing) return
+  state.closeSent = true
   const reply = await socketRpc(state, { op: "send", client, data: bytes })
-  if (reply.errno === 0) {
-    state.closeSent = true
-    return
-  }
+  if (reply.errno === 0) return
   if (!state.closing) {
     throw new Error(`Wayland close event send failed with errno ${reply.errno}`)
   }
@@ -499,6 +500,23 @@ function retireOrQueueFrameCallbacks(state: CompositorState, callbacks: readonly
   state.frameCallbackRafIds.add(rafId)
 }
 
+/* Whether the frame was shown. A client told to close destroys its surface, and with it a frame
+ * that still waits for the next tick. */
+async function showFrame(state: CompositorState, buf: RedeemedBuffer): Promise<boolean> {
+  const shown = buf.binding.commit(buf.ticket)
+  if (state.closeWithNextFrame) {
+    state.closeWithNextFrame = false
+    sendCloseEvent(state)
+  }
+  try {
+    await shown
+    return true
+  } catch (error) {
+    if (!state.closeSent || !isTeardownBindingError(error)) throw error
+    return false
+  }
+}
+
 async function handleSurfaceCommit(state: CompositorState): Promise<void> {
   if (!state.initialConfigured) {
     state.initialConfigured = true
@@ -517,7 +535,7 @@ async function handleSurfaceCommit(state: CompositorState): Promise<void> {
     return
   }
   if (state.activeGpuClient) flushLiveClientRevocations(state, state.activeGpuClient)
-  await buf.binding.commit(buf.ticket)
+  if (!(await showFrame(state, buf))) return
   sendBytes(state, encodeMessage(buf.bufferId, WL.BUFFER_EVENT_RELEASE, new Uint8Array(0)))
   retireOrQueueFrameCallbacks(state, callbacks)
   state.frameCount += 1
@@ -805,6 +823,7 @@ export function startWinkWaylandCompositor(
     activeBinding: null,
     activeGpuClient: null,
     closeSent: false,
+    closeWithNextFrame: false,
     closing: false,
     fatalError: null,
     pendingBufferId: 0,
@@ -877,6 +896,9 @@ export function startWinkWaylandCompositor(
     },
     sendClose(): void {
       sendCloseEvent(state)
+    },
+    sendCloseWithNextFrame(): void {
+      state.closeWithNextFrame = true
     },
     waitForFrame(frameNumber: number): Promise<FrameSize> {
       if (state.fatalError !== null) return Promise.reject(state.fatalError)
