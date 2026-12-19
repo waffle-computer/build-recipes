@@ -90,6 +90,7 @@ function compile(source: string, sysroot: string, sdk: string, pages: number, ou
     "Ninja",
     `-DCMAKE_TOOLCHAIN_FILE=${join(recipe.waffle, "cmake/waffle-toolchain.cmake")}`,
     "-DCMAKE_POLICY_DEFAULT_CMP0137=NEW",
+    "-DCMAKE_BUILD_TYPE=Release",
     `-DWAFFLE_SDK_PATH=${sdk}`,
     `-DWAFFLE_SYSROOT=${sysroot}`,
     `-DWAFFLE_TARGET=${target}`,
