@@ -1,0 +1,18 @@
+`Benchmarker` sizes a trial by multiplying its iterations by 8 until one takes long enough. The
+optimizer removes the loop of an empty benchmark, so no trial ever does, and 2^30 times 8 is 0 in a
+32-bit `size_t`. The search then repeats trials of zero iterations until the machine happens to
+pause for 7.5 ms, which took `timer_test` up to two minutes.
+
+--- a/src/include/OpenImageIO/benchmark.h
++++ b/src/include/OpenImageIO/benchmark.h
+@@ -280,7 +280,9 @@
+             // std::cout << "Trying " << i << " iters = " << t << "\n";
+             if (t > target_time * 1.5 && i > 2)
+                 return i / 2;
+-            if (t > target_time * 0.75 || i > (size_t(1) << 30))
++            // Stop while i * 8 still fits in a 32-bit size_t, or it becomes 0
++            // and the loop may never end.
++            if (t > target_time * 0.75 || i >= (size_t(1) << 29))
+                 return i;
+             if (t < target_time / 16)
+                 i *= 8;
