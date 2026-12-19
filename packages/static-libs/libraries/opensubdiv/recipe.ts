@@ -12,7 +12,9 @@ export const BFR_EVALUATE_RUNS: readonly (readonly string[])[] = [
 ]
 
 /**
- * The CPU library with the TBB backend (Osd::TbbEvaluator); no GPU, Ptex, examples or docs.
+ * The CPU library with the TBB backend (Osd::TbbEvaluator), and a GPU library that holds only the
+ * GLSL patch shader source (Osd::GLSLPatchShaderSource): text an application compiles with its own
+ * OpenGL context, so it needs no GL headers or loader. No Ptex, examples or docs.
  */
 export default {
   cmakeOptions: () => [
@@ -34,16 +36,19 @@ export default {
     "-DNO_DOC=ON",
     "-DNO_TESTS=OFF",
     "-DNO_GLTESTS=ON",
+    "-DOSD_PATCH_SHADER_SOURCE_GLSL=ON",
     "-DNO_REGRESSION=OFF",
   ],
-  libraryTargets: ["osd_static_cpu"],
+  libraryTargets: ["osd_static_cpu", "osd_static_gpu"],
   // far_perf times itself with getrusage.
   testWasiEmulations: [WASI_EMULATION.PROCESS_CLOCKS],
   /** far_regression keeps every shape's Hbr mesh and refiner: 1.15 GB natively by the last one. */
   testMemory: LARGE_TEST_MEMORY,
   outputs: [
     "lib/libosdCPU.a",
+    "lib/libosdGPU.a",
     "include/opensubdiv/far/topologyRefiner.h",
+    "include/opensubdiv/osd/glslPatchShaderSource.h",
     "include/opensubdiv/osd/tbbEvaluator.h",
     "include/opensubdiv/version.h",
     "lib/cmake/OpenSubdiv/OpenSubdivConfig.cmake",
