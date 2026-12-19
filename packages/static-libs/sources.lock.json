@@ -735,7 +735,7 @@
         },
         {
           "path": "patches/imagecache-allocation.patch",
-          "sha256": "fad6f212212d71efb9fb5e6eac466f899e9c8ba40cc136da66c1c6b617fb12c5"
+          "sha256": "5aac58a6e82d963b7381d5dcb694e5525cb7e764cd1affbaf1c4e3fe73332163"
         },
         {
           "path": "patches/imageinput-allocation.patch",

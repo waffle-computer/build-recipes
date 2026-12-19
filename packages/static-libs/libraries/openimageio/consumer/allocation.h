@@ -14,3 +14,9 @@ bool refuse_impossible_sizes(const std::string& file);
  * "error <message>".
  */
 bool read_colors(const std::string& format, const std::string& file);
+
+/**
+ * Reads one pixel through an ImageCache that divides the file into tiles of this size, and prints
+ * "read" or "error <message>".
+ */
+bool read_tile(const std::string& file, int tile_size);
