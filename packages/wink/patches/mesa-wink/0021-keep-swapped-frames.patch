@@ -1,0 +1,51 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Show every swapped frame or a newer one, and wait for the last one at a swap interval.
+
+--- a/src/gallium/targets/wink-wasm/wink.c
++++ b/src/gallium/targets/wink-wasm/wink.c
+@@ -1757,6 +1757,10 @@ swap_here(wink_surface *s)
+ #endif
+ 
+ #ifdef __wasi__
++   /* The frame before this one is shown first. Without an interval this one
++    * replaces it if it still waits. */
++   if (s->swap_interval > 0)
++      wink_waffle_wait_shown(s->canvas);
+    WinkWaffleSwapResult sw = wink_waffle_swap_surface(
+       wink.device, s->canvas, s->waffle_format, from, s->width, s->height, s->opaque,
+       &s->configured, &s->configure_confirmed);
+@@ -1768,7 +1772,7 @@ swap_here(wink_surface *s)
+          wink.device, s->canvas, s->waffle_format, from, s->width, s->height, s->opaque,
+          &s->configured, &s->configure_confirmed);
+    }
+-   if (sw == WINK_WAFFLE_SWAP_OK || sw == WINK_WAFFLE_SWAP_TIMEOUT)
++   if (sw == WINK_WAFFLE_SWAP_OK)
+       return WINK_OK;
+    if (sw == WINK_WAFFLE_SWAP_DEVICE_LOST || wink_device_lost())
+       return WINK_ERROR_DEVICE_LOST;
+--- a/src/gallium/targets/wink-wasm/wink.h
++++ b/src/gallium/targets/wink-wasm/wink.h
+@@ -186,7 +186,9 @@ WINK_EXPORT void *wink_get_proc_address(const char *name);
+  * this never suspends and pacing is the caller's (requestAnimationFrame).
+  * With WINK_INIT_GL_ON_MAIN_THREAD the swap is queued behind the frame and
+  * paced on the main thread instead, and this waits for the frame before it:
+- * at most two in flight. */
++ * at most two in flight.
++ * On Waffle, a swap that returns WINK_OK is on its way to the window without
++ * a turn of any event loop, and only a newer frame can take its place. */
+ WINK_EXPORT int wink_swap_buffers(wink_surface *surface);
+ 
+ /* How each swap of this surface waits: for `interval` animation frames, or
+@@ -194,7 +196,10 @@ WINK_EXPORT int wink_swap_buffers(wink_surface *surface);
+  * and what a loop that never returns to the browser needs. On the owning
+  * thread that suspends through JSPI, like a readback. WINK_SWAP_UNPACED
+  * never waits; it is the default, except with WINK_INIT_GL_ON_MAIN_THREAD,
+- * where the main thread paces with a default of 1 and UNPACED means 0. */
++ * where the main thread paces with a default of 1 and UNPACED means 0.
++ * On Waffle, with 1 or more a swap first waits until the window has shown the
++ * frame before it, for at most a second, as a hidden window shows none. With
++ * 0 or UNPACED it does not wait for the window, and the newest frame wins. */
+ #define WINK_SWAP_UNPACED (-1)
+ WINK_EXPORT int wink_swap_interval(wink_surface *surface, int interval);
+ 

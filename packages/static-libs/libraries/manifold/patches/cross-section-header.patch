@@ -1,0 +1,14 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -332,8 +332,10 @@
+   optional_assert.h
+   polygon.h
+   vec_view.h
+-  $<$<BOOL:${MANIFOLD_CROSS_SECTION}>:cross_section.h>
+ )
++if(MANIFOLD_CROSS_SECTION)
++  list(APPEND MANIFOLD_PUBLIC_HDRS cross_section.h)
++endif()
+ list(TRANSFORM MANIFOLD_PUBLIC_HDRS PREPEND include/manifold/)
+ list(
+   APPEND

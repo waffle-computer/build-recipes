@@ -130,6 +130,8 @@ async function checkTileRows(
   const small = ddsImage({ width: WIDTH, height: HEIGHT, sample: testPattern })
   await filesystem.writeFile(`${directory}/rows.dds`, small)
   assert.deepEqual(await consume("read-tile", "dds", "rows.dds", "64"), ["read"])
+  await filesystem.writeFile(`${directory}/short.hdr`, radianceFile(4096, 1024))
+  await consume("tile-cache", "hdr", "short.hdr")
   // A tile needs 604 MB, and the row of eight needs 4 GiB and 536,870,912 bytes.
   await filesystem.writeFile(`${directory}/rows.hdr`, radianceFile(65_535, TILE_ROW_HEIGHT))
   const tile = [RAISED_IMAGE_LIMIT, "read-tile", "hdr", "rows.hdr", String(TILE_SIZE)]
