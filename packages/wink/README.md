@@ -24,6 +24,8 @@ A swap that returns `WINK_OK` has handed its frame to the window. The frame is s
 - With interval 0 or an unpaced surface, a swap does not wait for the window. A program that swaps without pause is slowed down only while the compositor holds four of its buffers, or while 64 earlier frames still wait for the compositor or the GPU. If the surface takes no frame for a second, the swap fails with `WINK_ERROR_NO_CANVAS`. The frames before it stay in line, and the next swap tries again.
 - When the window is gone, the swap says so with `WINK_ERROR_NO_CANVAS`.
 
+Windows need `@waffle-os/runtime` 0.0.206 or later, the first version where a new frame can replace one that waits. On an earlier one, every swap fails with `WINK_ERROR_NO_CANVAS`. `waffleHostInterface` is 8 on both sides of that change, so checking it does not help.
+
 ## WGSL cache
 
 Tint's SPIR-V to WGSL translation is most of a shader compile. gex keeps its answers in memory, and every Wink program on Waffle keeps them across runs in `$XDG_CACHE_HOME/wink/wgsl-<build id>-<caps hash>.bin` (`$HOME/.cache` when `XDG_CACHE_HOME` is unset or relative; no cache without `HOME`).
