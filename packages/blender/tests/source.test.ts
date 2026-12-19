@@ -11,11 +11,18 @@ import { LICENSE_CATEGORY } from "../../../tools/program-spdx.ts"
 import { COPYLEFT_OPT_IN_FAMILIES, FAMILY } from "../../../tools/release-schema.ts"
 import {
   BLENDER_STATIC_LIBRARIES,
+  STATIC_LIBRARY,
   readStaticLibraryLock,
   staticLibraryClosure,
 } from "../../../tools/static-libraries.ts"
-import { blenderLicenseClosure, installedNotices } from "../scripts/licenses.ts"
+import {
+  blenderComponents,
+  blenderLicenseClosure,
+  blenderLibraryNotices,
+  installedNotices,
+} from "../scripts/licenses.ts"
 import { packageRoot, readBlenderLock, repoRoot } from "../scripts/lock.ts"
+import { blenderFeatures } from "../scripts/options.ts"
 import { PATCH_CATEGORIES, prepareBlenderSource } from "../scripts/source.ts"
 
 setDefaultTimeout(600_000)
@@ -43,6 +50,24 @@ describe("Blender source pin", () => {
     const tree = await prepareBlenderSource()
     assert.ok(existsSync(resolve(tree, "source/blender/makesdna/DNA_file_pointer_ids.hh")))
     assert.equal(await prepareBlenderSource(), tree)
+  })
+
+  test("requires the threaded Manifold solver and ships its source and notices", () => {
+    const flags = blenderFeatures()
+    for (const option of ["WITH_STRICT_BUILD_OPTIONS", "WITH_TBB", "WITH_MANIFOLD"]) {
+      assert.deepEqual(
+        flags.filter((flag) => flag.startsWith(`-D${option}=`)),
+        [`-D${option}=ON`],
+      )
+    }
+    const name = STATIC_LIBRARY.MANIFOLD
+    assert.ok(BLENDER_STATIC_LIBRARIES.includes(name))
+    const pin = readStaticLibraryLock(repoRoot)[name]
+    const components = blenderComponents().filter((component) => component.name === name)
+    assert.deepEqual(components, [{ name, spdx: pin.spdx }])
+    const notices = blenderLibraryNotices([]).filter((block) => block.includes(pin.archiveSha256))
+    assert.equal(notices.length, 1)
+    assert.ok(notices[0]!.includes(pin.spdx))
   })
 
   test("declares the license closure of everything it links", () => {
@@ -90,6 +115,7 @@ describe("Blender source pin", () => {
       "webgpu-sdk/wayland",
       "webgpu-sdk/wayland-protocols",
       "webgpu-sdk/libxkbcommon",
+      "static-libs/manifold",
       "static-libs/bzip2",
       "static-libs/sqlite",
     ]) {

@@ -17,7 +17,7 @@ to a directory to keep the objects between builds.
 ## Inputs
 
 - **Source**: the release tarball pinned in `sources.lock.json`, plus the patches it lists.
-- **Libraries**: oneTBB, OpenSubdiv, OpenEXR, OpenImageIO, OpenColorIO and the rest from
+- **Libraries**: oneTBB, Manifold, OpenSubdiv, OpenEXR, OpenImageIO, OpenColorIO and the rest from
   `packages/static-libs`; CPython 3.15 from `packages/python`; libepoxy and Wink (OpenGL on WebGPU)
   from `packages/epoxy-wink` and `packages/wink`; the Wayland client libraries from
   `packages/webgpu-sdk`.
