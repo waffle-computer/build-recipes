@@ -5,7 +5,7 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
 ## Layout
 
 - `sources.lock.json`: pinned revisions and patch manifests for `mesa-wink`, Dawn Tint, `SPIRV-Tools`, and `SPIRV-Headers`.
-- `patches/tint/`: Dawn Tint WASI build, `texture-formats-tier1` AST reader, and optional SPIR-V validation patches.
+- `patches/tint/`: Dawn Tint WASI build, `texture-formats-tier1` AST reader, optional SPIR-V validation, and a reader that renames what WGSL keeps for itself.
 - `patches/mesa-wink/`: WASI Meson/OS portability, `WINK_BROWSER` guards + `WaitAnyOnly` readbacks, Waffle surface/swap/resize hooks, a back buffer in the browser's preferred canvas format, the recipe's Wink build id as gex's WGSL cache key (`GEX_TINT_ID`), and a live-context count that persists the WGSL cache when the last context goes.
 - `include/wink_waffle.h` & `src/wink_waffle.c`: Waffle platform backend over `libwaffle-webgpu.a` (zero JS glue, zero Emscripten/JSPI imports, adapter feature intersection and limit clamping, Wayland + direct-grant surface binding).
 - `src/wink_wgsl_cache.c`: the persistent WGSL cache file (below).

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { distinctNoticeSections, licenseFilesUnder, sourceFilesUnder } from "./compiled-notices.ts"
 import { formatNoticeSections } from "./source-notices.ts"
@@ -8,7 +8,7 @@ import { formatNoticeSections } from "./source-notices.ts"
 /**
  * Libraries compiled into programs outside their Cargo or recipe dependency graphs. Each tracks
  * one generated file, `tools/licenses/<name>/notices.txt`, with every license file and notice
- * comment in the library's sources.
+ * comment in the library's sources. `SEPARATE_LICENSES` adds the rest.
  */
 export const LINKED_LIBRARY = {
   WASI_LIBC: "wasi-libc",
@@ -16,7 +16,39 @@ export const LINKED_LIBRARY = {
 } as const
 export type LinkedLibrary = (typeof LINKED_LIBRARY)[keyof typeof LINKED_LIBRARY]
 
-const NOTICES_FILE = "notices.txt"
+interface SeparateLicense {
+  /** File in the library's directory under `tools/licenses`. */
+  readonly file: string
+  readonly url: string
+  readonly sha256: string
+}
+
+/** Licenses that cover a library's code but are not among its sources. */
+export const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly SeparateLicense[]>> = {
+  [LINKED_LIBRARY.WASI_LIBC]: [
+    {
+      // `wasi-threads/futex.c`, which programs with threads link, has code from Emscripten.
+      file: "emscripten-LICENSE.txt",
+      url: "https://raw.githubusercontent.com/emscripten-core/emscripten/058a9fff9fa1e48cf3ce184630a3372c28e3fedf/LICENSE",
+      sha256: "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86",
+    },
+  ],
+  // `rust-src` has only the `library` directory. These are in the root of the Rust repository.
+  [LINKED_LIBRARY.RUST_STD]: [
+    {
+      file: "LICENSE-MIT.txt",
+      url: "https://raw.githubusercontent.com/rust-lang/rust/1.98.1/LICENSE-MIT",
+      sha256: "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1",
+    },
+    {
+      file: "LICENSES-Unicode-3.0.txt",
+      url: "https://raw.githubusercontent.com/rust-lang/rust/1.98.1/LICENSES/Unicode-3.0.txt",
+      sha256: "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443",
+    },
+  ],
+}
+
+export const NOTICES_FILE = "notices.txt"
 const RUST_VERSION_FILE = "VERSION"
 
 /**
@@ -51,9 +83,20 @@ function trackedNotice(library: LinkedLibrary, name: string): LinkedLibraryNotic
   return { path: name, sha256: sha256(text), text }
 }
 
+function separateLicense(library: LinkedLibrary, license: SeparateLicense): LinkedLibraryNotice {
+  const notice = trackedNotice(library, license.file)
+  assert.equal(
+    notice.sha256,
+    license.sha256,
+    `tools/licenses/${library}/${license.file} differs from ${license.url}`,
+  )
+  return notice
+}
+
 function linkedLibraryNotices(library: LinkedLibrary): LinkedLibraryNotice[] {
-  const names = readdirSync(trackedPath(library, ".")).filter((name) => name.endsWith(".txt"))
-  return names.toSorted().map((name) => trackedNotice(library, name))
+  return SEPARATE_LICENSES[library]
+    .map((license) => separateLicense(library, license))
+    .concat(trackedNotice(library, NOTICES_FILE))
 }
 
 function withoutAlternatives(licenses: readonly string[]): string[] {

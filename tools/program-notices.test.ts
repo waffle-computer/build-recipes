@@ -6,6 +6,7 @@ import { test } from "bun:test"
 import { cargoNoticeSections } from "./program-notices.ts"
 
 const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
+const ZMIJ_REVISION = "7b7cc48b58028e8af7be87e94c0c1c8936f1a57c"
 
 function withCrate(
   files: Readonly<Record<string, string>>,
@@ -69,5 +70,25 @@ test("a downloaded crate's notices include those kept only in its sources", () =
     const local = ["example 1.0.0 / LICENSE", "example 1.0.0 / src/queue.rs"]
     assert.deepEqual(headings(null), local)
     assert.deepEqual(headings(REGISTRY), local.concat("example 1.0.0 / vendor/table.c"))
+  })
+})
+
+test("a pinned license joins the license files a crate already has", () => {
+  const files = {
+    "Cargo.toml": "",
+    "LICENSE-MIT": "no copyright line",
+    ".cargo_vcs_info.json": JSON.stringify({ git: { sha1: ZMIJ_REVISION } }),
+  }
+  withCrate(files, (pkg) => {
+    const sections = cargoNoticeSections({ ...pkg("zmij", REGISTRY), version: "1.0.23" })
+    assert.deepEqual(
+      sections.map(({ heading }) => heading),
+      ["zmij 1.0.23 / LICENSE-MIT", "zmij 1.0.23 / zmij-1.0.23-upstream-MIT.txt"],
+    )
+    assert.match(sections[1]?.body ?? "", /Copyright \(c\) 2025 Victor Zverovich/)
+    assert.throws(
+      () => cargoNoticeSections({ ...pkg("zmij", REGISTRY), version: "1.0.24" }),
+      /pins the license of zmij 1\.0\.23; pin the one of this version/,
+    )
   })
 })

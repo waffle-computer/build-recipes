@@ -186,10 +186,15 @@
     "tar/util.c",
     "tar/write.c"
   ],
-  "generated": [
-    "<scratch>/waffle-tar-wasi-*/libarchive/cmake.tmp/CheckFuncs_stub.c",
-    "<scratch>/waffle-tar-wasi-*/libarchive/config.h"
-  ],
+  "generated": {
+    "from": {
+      "<scratch>/waffle-tar-wasi-*/libarchive/cmake.tmp/CheckFuncs_stub.c": [
+        "build/cmake/CheckFuncs_stub.c.in"
+      ],
+      "<scratch>/waffle-tar-wasi-*/libarchive/config.h": ["build/cmake/config.h.in"]
+    },
+    "written": {}
+  },
   "licenses": {
     "included": [],
     "shipped": {

@@ -87,6 +87,7 @@
     "lib/zstd.h",
     "lib/zstd_errors.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

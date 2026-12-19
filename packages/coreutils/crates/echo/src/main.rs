@@ -17,37 +17,54 @@ uucore::bin_inner!(uu_echo, {
 });
 
 #[cfg(target_os = "wasi")]
-#[repr(C)]
-struct IoVec {
-    pointer: *const u8,
-    length: usize,
-}
+mod stdout_writes {
+    use std::ffi::c_int;
+    use std::sync::atomic::Ordering;
 
-#[cfg(target_os = "wasi")]
-#[unsafe(no_mangle)]
-unsafe extern "C" fn __wrap___wasi_fd_write(
-    fd: u32,
-    iovs: *const IoVec,
-    count: usize,
-    written: *mut usize,
-) -> u16 {
-    unsafe extern "C" {
-        fn __real___wasi_fd_write(
-            fd: u32,
-            iovs: *const IoVec,
-            count: usize,
-            written: *mut usize,
-        ) -> u16;
+    const EBADF: i32 = 8;
+    const STDOUT: c_int = 1;
+
+    #[repr(C)]
+    struct IoVec {
+        pointer: *const u8,
+        length: usize,
     }
-    let result = unsafe { __real___wasi_fd_write(fd, iovs, count, written) };
-    if fd == 1
-        && result == 8
-        && count > 0
-        && unsafe { std::slice::from_raw_parts(iovs, count) }
+
+    fn payload_length(iovs: *const IoVec, count: c_int) -> usize {
+        let count = usize::try_from(count).unwrap_or(0);
+        if count == 0 || iovs.is_null() {
+            return 0;
+        }
+        unsafe { std::slice::from_raw_parts(iovs, count) }
             .iter()
-            .any(|iov| iov.length > 0)
-    {
-        CLOSED_WRITE.store(8, Ordering::Relaxed);
+            .fold(0, |total, iov| total.saturating_add(iov.length))
     }
-    result
+
+    /// Records a failed write to a closed stdout, which Rust's stdout reports as success.
+    fn record_closed(fd: c_int, length: usize, result: isize) -> isize {
+        if fd == STDOUT
+            && length > 0
+            && result < 0
+            && std::io::Error::last_os_error().raw_os_error() == Some(EBADF)
+        {
+            super::CLOSED_WRITE.store(EBADF, Ordering::Relaxed);
+        }
+        result
+    }
+
+    unsafe extern "C" {
+        fn __real_write(fd: c_int, buffer: *const u8, length: usize) -> isize;
+        fn __real_writev(fd: c_int, iovs: *const IoVec, count: c_int) -> isize;
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_write(fd: c_int, buffer: *const u8, length: usize) -> isize {
+        record_closed(fd, length, unsafe { __real_write(fd, buffer, length) })
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __wrap_writev(fd: c_int, iovs: *const IoVec, count: c_int) -> isize {
+        let length = payload_length(iovs, count);
+        record_closed(fd, length, unsafe { __real_writev(fd, iovs, count) })
+    }
 }

@@ -22,11 +22,6 @@
           "licensePath": "licenses/NOTICE.termcap.txt",
           "sha256": "22a4f9a5aa3e9cf637c7f53ceb7fbae5517d3badc3cabc17d852742cc2bb5815"
         },
-        "builtins": {
-          "sourcePaths": ["builtins/caller.def", "builtins/mapfile.def"],
-          "licensePath": "licenses/NOTICE.builtins.txt",
-          "sha256": "cabb2537a9df47d300dd12f94dfbcfb64b632c24ed427f492be2f61ca57a4c5c"
-        },
         "lgpl": {
           "sourcePaths": ["lib/sh/gettimeofday.c"],
           "licensePath": "licenses/LICENSE.LGPL-2.1.txt",
@@ -36,10 +31,6 @@
     }
   },
   "patches": [],
-  "wasiLibc": {
-    "tag": "waffle-v0.4.24",
-    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
-  },
   "spdxClosure": "GPL-3.0-or-later AND LGPL-2.1-or-later AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause",
   "adaptation": "Unmodified GNU Bash 5.3 compiled against the Waffle wasm32-wasip1 sysroot with waffle-process.o, waffle-continuation-fork.o, waffle-sockets.o, waffle-main-envp.o, exnref SjLj, and -fno-inline on shell.o."
 }

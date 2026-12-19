@@ -55,6 +55,12 @@
       "execution": "wasi",
       "crate": "crates/utilities"
     },
+    "sleep": {
+      "path": "/usr/bin/sleep",
+      "aliases": ["/bin/sleep"],
+      "execution": "wasi",
+      "crate": "crates/sleep"
+    },
     "sort": { "path": "/usr/bin/sort", "aliases": ["/bin/sort"], "execution": "wasi" },
     "tail": {
       "path": "/usr/bin/tail",

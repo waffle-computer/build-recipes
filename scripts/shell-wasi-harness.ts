@@ -73,6 +73,8 @@ for (const signalName of CANONICAL_SIGNAL_NAMES) {
 }
 
 export const SHELL_PROMPT = "probe> "
+/** A check that counts writes repeats this often, because a late reader can hide a split once. */
+const REDRAW_REPEATS = 5
 export const BASH_TERMCAP = "xterm|probe:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:"
 
 export interface ShellDifferentialCase {
@@ -233,7 +235,8 @@ export function createShellTestRuntime(): Runtime {
   })
 }
 
-export function buildShellTestFixtures(): BuiltShellFixtures {
+/** Compiles one C test program against the pinned WASI sysroot. */
+export function compileShellTestGuest(source: string, output: string): void {
   const recipe: WasiBuildRecipe = {
     root: REPO_ROOT,
     target: wasiTarget,
@@ -242,7 +245,19 @@ export function buildShellTestFixtures(): BuiltShellFixtures {
   const config = wasiBuildConfiguration(recipe, { profile: true })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execFileSync(sysrootCmd, sysrootArgs, { cwd: REPO_ROOT, stdio: "inherit" })
+  const args = [
+    `--target=${config.target}`,
+    `--sysroot=${config.sysroot}`,
+    "-O2",
+    "-Wl,--max-memory=268435456",
+    source,
+    "-o",
+    output,
+  ].concat(config.cFlags, config.cLinkFlags)
+  execFileSync(config.linker, args, { stdio: "inherit" })
+}
 
+export function buildShellTestFixtures(): BuiltShellFixtures {
   const parent = process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
   mkdirSync(parent, { recursive: true })
   const root = mkdtempSync(resolve(parent, "waffle-shell-fixtures-"))
@@ -258,17 +273,7 @@ export function buildShellTestFixtures(): BuiltShellFixtures {
     mkdirSync(nativeBinDir, { recursive: true })
     writeFileSync(sourcePath, FIXTURE_C_SOURCE)
 
-    const wasmArgs = [
-      `--target=${config.target}`,
-      `--sysroot=${config.sysroot}`,
-      "-O2",
-      "-Wl,--max-memory=268435456",
-      sourcePath,
-      "-o",
-      fixtureWasmPath,
-    ].concat(config.cFlags, config.cLinkFlags)
-    execFileSync(config.linker, wasmArgs, { stdio: "inherit" })
-
+    compileShellTestGuest(sourcePath, fixtureWasmPath)
     execFileSync("cc", ["-O2", sourcePath, "-o", nativeFixturePath], { stdio: "inherit" })
     chmodSync(nativeFixturePath, 0o755)
     execFileSync("ln", ["-sf", nativeFixturePath, nativeCatPath])
@@ -421,12 +426,19 @@ export interface InteractivePtySession {
     fromIndex?: number,
     timeoutMs?: number,
   ) => Promise<number>
+  /**
+   * How many terminal writes the output from `start` to `end` arrived in. A late reader can get
+   * several writes at once, so this can be too low, but one short write never arrives in pieces.
+   */
+  readonly writesBetween: (start: number, end: number) => number
   readonly waitForExit: (timeoutMs?: number) => Promise<ShellExitStatus>
   readonly close: () => Promise<void>
 }
 
 interface PtyTranscriptState {
   transcript: string
+  /** Where each chunk the terminal delivered ends in the transcript. */
+  readonly chunkEnds: number[]
   readDone: boolean
 }
 
@@ -442,8 +454,16 @@ async function readTerminalChunks(
     const next = await reader.read()
     if (next.done) break
     state.transcript += decoder.decode(next.value, { stream: true })
+    state.chunkEnds.push(state.transcript.length)
   }
   state.transcript += decoder.decode()
+}
+
+function countChunksBetween(chunkEnds: readonly number[], start: number, end: number): number {
+  return chunkEnds.filter((chunkEnd, index) => {
+    const chunkStart = index === 0 ? 0 : chunkEnds[index - 1]!
+    return chunkStart < end && chunkEnd > start
+  }).length
 }
 
 async function drainTerminalOutput(
@@ -537,7 +557,7 @@ export function startWafflePtyShell(
   const reader = terminal.output.getReader()
   const encoder = new TextEncoder()
   const decoder = new TextDecoder()
-  const state: PtyTranscriptState = { transcript: "", readDone: false }
+  const state: PtyTranscriptState = { transcript: "", chunkEnds: [], readDone: false }
   const pump = drainTerminalOutput(reader, decoder, state)
 
   const proc = runtime.spawn(shellPath, Array.from(args), {
@@ -560,6 +580,7 @@ export function startWafflePtyShell(
     output: () => state.transcript,
     waitFor: (needle, fromIndex = 0, timeoutMs = PTY_STEP_TIMEOUT_MS) =>
       waitForTranscriptMatch(state, needle, fromIndex, timeoutMs),
+    writesBetween: (start, end) => countChunksBetween(state.chunkEnds, start, end),
     waitForExit: (timeoutMs = PTY_STEP_TIMEOUT_MS) =>
       awaitPtyExit(proc, terminal, pump, state, timeoutMs),
     close: async () => {
@@ -569,4 +590,32 @@ export function startWafflePtyShell(
       await pump.catch(() => undefined)
     },
   }
+}
+
+/** Presses Enter a few times and counts the writes each new prompt took. */
+export async function countPromptWrites(pty: InteractivePtySession): Promise<number[]> {
+  const counts: number[] = []
+  let cursor = await pty.waitFor(SHELL_PROMPT, 0)
+  for (let repeat = 0; repeat < REDRAW_REPEATS; repeat += 1) {
+    await pty.send("\n")
+    cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+    counts.push(pty.writesBetween(cursor - SHELL_PROMPT.length, cursor))
+  }
+  return counts
+}
+
+/** Types a line, has the shell redraw it with Ctrl-L and counts the writes each redraw took. */
+export async function countLineRedrawWrites(pty: InteractivePtySession): Promise<number[]> {
+  const line = "echo hi"
+  const counts: number[] = []
+  const typedFrom = pty.output().length
+  await pty.send(line)
+  let cursor = await pty.waitFor(line, typedFrom)
+  for (let repeat = 0; repeat < REDRAW_REPEATS; repeat += 1) {
+    const redrawFrom = cursor
+    await pty.send("\x0c")
+    cursor = await pty.waitFor(`${SHELL_PROMPT}${line}`, cursor)
+    counts.push(pty.writesBetween(redrawFrom, cursor))
+  }
+  return counts
 }
