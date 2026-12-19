@@ -60,9 +60,9 @@ runs:
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
       with:
-        target: ${{ (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
-        # Families linking packages/static-libs build those libraries with CMake, which needs libc++.
-        cxx: ${{ (inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
+        target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads' || (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
+        # btop uses libc++ directly. The static library builds need it for CMake.
+        cxx: ${{ (inputs.family == 'btop' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
@@ -72,7 +72,7 @@ runs:
       uses: ./.github/actions/python-driver
 
     - name: Compute upstream release archive cache key
-      if: inputs.family == 'bash' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
       id: upstream-archives
       shell: bash
       env:

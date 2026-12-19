@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { join, resolve } from "node:path"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
@@ -59,37 +59,14 @@ function coreutilsRawRoutes(): RawRouteCheck[] {
   return routes
 }
 
-function offlineShellRawRebuild(
-  shell: typeof FAMILY.DASH | typeof FAMILY.BASH,
+function offlineRawRebuild(
+  family: OnboardedFamily,
   routeId: string,
+  target: WasiTarget = wasiTarget,
 ): OfflineRawRebuildCallback {
   return (context) => {
-    const sysroot = context.sysroots.get(wasiTarget)
-    assert.ok(sysroot, `Offline raw rebuild for ${shell} missing hydrated ${wasiTarget} sysroot`)
-    const outPath = join(context.outputDir, `${shell}.wasm`)
-    context.runOfflineCommand(
-      "node",
-      [
-        `packages/${shell}/scripts/build-${shell}.ts`,
-        "--raw-only",
-        "--out",
-        outPath,
-        "--sysroot",
-        sysroot,
-      ],
-      { cwd: context.hydratedRoot, stdio: "inherit" },
-    )
-    return [{ routeId, wasmPath: outPath }]
-  }
-}
-
-function offlineFirstPartyRustRawRebuild(
-  family: typeof FAMILY.HOSTCTL | typeof FAMILY.INIT,
-  routeId: string,
-): OfflineRawRebuildCallback {
-  return (context) => {
-    const sysroot = context.sysroots.get(wasiTarget)
-    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${wasiTarget} sysroot`)
+    const sysroot = context.sysroots.get(target)
+    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
     const outPath = join(context.outputDir, `${family}.wasm`)
     context.runOfflineCommand(
       "node",
@@ -104,6 +81,29 @@ function offlineFirstPartyRustRawRebuild(
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
     return [{ routeId, wasmPath: outPath }]
+  }
+}
+
+function btopProducerSpec(): FamilyProducerSpec {
+  const family = FAMILY.BTOP
+  const cwd = pkgDir(family)
+  const routeId = "btop-upstream-cxx"
+  const gate = (script: string, name = script): GateCommand => ({
+    name: `${family}:${name}`,
+    command: "bun",
+    args: ["run", script],
+    cwd,
+  })
+  const prepare = gate("prepare:source", "prepare")
+  const notices = gate("notices")
+  return {
+    family,
+    prepareSteps: [prepare],
+    buildSteps: [prepare, gate("build"), notices],
+    postRestoreBuildSteps: [prepare, notices],
+    verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
+    rawRoutes: [{ routeId, wasmPath: resolve(cwd, ".build/btop.wasm") }],
+    rebuildRaw: offlineRawRebuild(family, routeId, WASI_THREADS_TARGET),
   }
 }
 
@@ -227,8 +227,9 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/bash/wasm32-wasip1/release/bash.wasm"),
         },
       ],
-      rebuildRaw: offlineShellRawRebuild(FAMILY.BASH, "bash-gnu-c"),
+      rebuildRaw: offlineRawRebuild(FAMILY.BASH, "bash-gnu-c"),
     },
+    [FAMILY.BTOP]: btopProducerSpec(),
     coreutils: {
       family: "coreutils",
       prepareSteps: [
@@ -454,7 +455,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/dash/wasm32-wasip1/release/dash.wasm"),
         },
       ],
-      rebuildRaw: offlineShellRawRebuild(FAMILY.DASH, "dash-upstream-c"),
+      rebuildRaw: offlineRawRebuild(FAMILY.DASH, "dash-upstream-c"),
     },
     diffutils: {
       family: "diffutils",
@@ -817,7 +818,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/hostctl/wasm32-wasip1/release/hostctl.wasm"),
         },
       ],
-      rebuildRaw: offlineFirstPartyRustRawRebuild(FAMILY.HOSTCTL, "hostctl-rust"),
+      rebuildRaw: offlineRawRebuild(FAMILY.HOSTCTL, "hostctl-rust"),
     },
     [FAMILY.INIT]: {
       family: FAMILY.INIT,
@@ -870,7 +871,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           wasmPath: resolve(REPO_ROOT, ".build/init/wasm32-wasip1/release/init.wasm"),
         },
       ],
-      rebuildRaw: offlineFirstPartyRustRawRebuild(FAMILY.INIT, "init-rust"),
+      rebuildRaw: offlineRawRebuild(FAMILY.INIT, "init-rust"),
     },
     jq: {
       family: "jq",

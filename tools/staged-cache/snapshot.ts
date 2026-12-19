@@ -8,6 +8,7 @@ import { assertNoSymlinkPath } from "../runtime-bootstrap.ts"
 export const stagedProgramFamilies = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BTOP,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FINDUTILS,

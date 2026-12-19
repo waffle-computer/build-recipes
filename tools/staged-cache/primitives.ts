@@ -89,7 +89,7 @@ export interface TrackedFileDigest {
 }
 
 export const defaultBuildEnvPattern =
-  /^(CARGO(?:$|_)|RUSTFLAGS$|RUSTC(?:$|_)|RUSTUP_TOOLCHAIN$|CC$|CFLAGS$|CPPFLAGS$|LDFLAGS$|WASI_SDK_PATH$|WASM_OPT$|BINARYEN_|SOURCE_DATE_EPOCH$|WAFFLIFY_CLI$)/
+  /^(CARGO(?:$|_)|RUSTFLAGS$|RUSTC(?:$|_)|RUSTUP_TOOLCHAIN$|CC$|CXX$|CFLAGS$|CXXFLAGS$|CPPFLAGS$|LDFLAGS$|WASI_SDK_PATH$|WASM_OPT$|BINARYEN_|SOURCE_DATE_EPOCH$|WAFFLIFY_CLI$)/
 
 export function fileSha256(path: string): string {
   return sha256(readFileSync(path))
@@ -385,6 +385,7 @@ export function measureWasiSdk(
   root: string,
   env: NodeJS.ProcessEnv,
   targets: readonly WasiTarget[] = [wasiTarget],
+  cpp = false,
 ): WasiSdkFingerprint {
   const waffleRoot = runtimeBuildInputs().root
   const orderedTargets = Array.from(new Set(targets)).toSorted()
@@ -393,7 +394,7 @@ export function measureWasiSdk(
   let sdkDir = ""
   for (const target of orderedTargets) {
     const config = wasiBuildConfiguration(
-      { root, waffle: waffleRoot, env, target },
+      { root, waffle: waffleRoot, env, target, cpp },
       { profile: true },
     )
     identities[target] = config.identity
