@@ -40,11 +40,12 @@ export const coreutilsNames = [
   "mv",
   "echo",
   "date",
+  "sleep",
   "dd",
   ...checksumNames,
 ] as const
 
-const separatelyBuilt: readonly string[] = ["clear", "cut", "tr", "wc", "echo", "date"]
+const separatelyBuilt: readonly string[] = ["clear", "cut", "tr", "wc", "echo", "date", "sleep"]
 
 export const coreutilsPackageNames = coreutilsNames.filter(
   (name) => !separatelyBuilt.concat(checksumNames, utilityNames).includes(name),

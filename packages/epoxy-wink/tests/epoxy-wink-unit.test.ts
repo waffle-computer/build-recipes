@@ -4,13 +4,13 @@ import { execFileSync } from "node:child_process"
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { libraryNoticesPath } from "../../../tools/notices/installed-notices.ts"
 import { LICENSE_CATEGORY } from "../../../tools/program-spdx.ts"
 import { ensureCppWasiConfig, sha256File } from "../../wink/scripts/common.ts"
 import {
   buildEpoxy,
   buildEpoxyLibrary,
   EPOXY_CLOSURE_SCHEMA,
-  EPOXY_INSTALLED_LICENSES,
   EPOXY_LIBRARY_PATH,
   EPOXY_TARGETS,
   EPOXY_UPSTREAM,
@@ -110,12 +110,14 @@ describe("epoxy-wink provenance", () => {
     assert.deepEqual(upstream.selectedBranches, ["Apache-2.0", "MIT"])
     assert.equal(upstream.category, LICENSE_CATEGORY.PERMISSIVE)
     assert.equal(upstream.sourceSha256, EPOXY_UPSTREAM.archiveSha256)
-    const licenseDir = join(primary.prefixDir, "share/licenses/epoxy-wink")
-    for (const fileName of Object.values(EPOXY_INSTALLED_LICENSES)) {
-      assert.ok(
-        existsSync(join(licenseDir, fileName)),
-        `Missing installed license text ${fileName}`,
-      )
+    const notices = readFileSync(libraryNoticesPath(primary.prefixDir, "epoxy-wink"), "utf8")
+    for (const text of [
+      "Waffle Contributors",
+      "Emmanuele Bassi",
+      "The Khronos Group Inc.",
+      "TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION",
+    ]) {
+      assert.ok(notices.includes(text), `NOTICES.txt does not contain "${text}"`)
     }
   })
 })

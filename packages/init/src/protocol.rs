@@ -199,11 +199,38 @@ pub fn encode_tty_exited(tty: &str, generation: u64, pid: i32, status: i32) -> S
     out
 }
 
-pub fn encode_tty_failed(tty: &str, generation: u64, error: &str) -> String {
+/// Why a terminal could not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TtyFailure {
+    pub error: String,
+    /// The failed system call's errno. `None` when no system call failed.
+    pub errno: Option<i32>,
+}
+
+impl TtyFailure {
+    pub fn without_errno(error: impl Into<String>) -> Self {
+        Self {
+            error: error.into(),
+            errno: None,
+        }
+    }
+
+    pub fn from_syscall(call: &str, errno: i32) -> Self {
+        Self {
+            error: format!("{call} failed: errno={errno}"),
+            errno: Some(errno),
+        }
+    }
+}
+
+pub fn encode_tty_failed(tty: &str, generation: u64, failure: &TtyFailure) -> String {
     let mut out = format!("{{\"event\":\"{EVENT_TTY_FAILED}\",\"tty\":");
     write_json_string(&mut out, tty);
     out.push_str(&format!(",\"generation\":{generation},\"error\":"));
-    write_json_string(&mut out, error);
+    write_json_string(&mut out, &failure.error);
+    if let Some(errno) = failure.errno {
+        out.push_str(&format!(",\"errno\":{errno}"));
+    }
     out.push_str("}\n");
     out
 }
@@ -275,6 +302,26 @@ mod tests {
         assert_eq!(
             encode_tty_exited("/dev/pts/1", 9, 12, 0),
             "{\"event\":\"tty-exited\",\"tty\":\"/dev/pts/1\",\"generation\":9,\"pid\":12,\"status\":0}\n"
+        );
+    }
+
+    #[test]
+    fn encodes_the_errno_of_a_failed_system_call_next_to_its_text() {
+        assert_eq!(
+            encode_tty_failed("/dev/pts/1", 9, &TtyFailure::from_syscall("fork", 6)),
+            "{\"event\":\"tty-failed\",\"tty\":\"/dev/pts/1\",\"generation\":9,\"error\":\"fork failed: errno=6\",\"errno\":6}\n"
+        );
+    }
+
+    #[test]
+    fn leaves_the_errno_out_when_no_system_call_failed() {
+        assert_eq!(
+            encode_tty_failed(
+                "/dev/pts/1",
+                9,
+                &TtyFailure::without_errno("tty generation already closed")
+            ),
+            "{\"event\":\"tty-failed\",\"tty\":\"/dev/pts/1\",\"generation\":9,\"error\":\"tty generation already closed\"}\n"
         );
     }
 }

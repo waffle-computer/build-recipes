@@ -14,7 +14,7 @@ use crate::dispatch::{
     EXIT_EXEC_FAILED, EXIT_OK, PowerMode,
 };
 use crate::protocol::{
-    HostLifecycleCommand, InitRequest, MAX_IPC_FRAME_BYTES, encode_error_reply,
+    HostLifecycleCommand, InitRequest, MAX_IPC_FRAME_BYTES, TtyFailure, encode_error_reply,
     encode_lifecycle_register, encode_ok_reply, encode_status_reply, encode_tty_exited,
     encode_tty_failed, encode_tty_started, parse_host_command, parse_host_handshake,
     parse_init_request,
@@ -114,7 +114,8 @@ struct Supervisor {
 
 struct ChildExecFailure {
     stage: u32,
-    errno: i32,
+    /// `None` when the child's report was cut short.
+    errno: Option<i32>,
 }
 
 pub fn run_pid1(config_path: &str) -> i32 {
@@ -873,35 +874,32 @@ impl Supervisor {
 
     fn spawn_console(&mut self, tty: &str, generation: u64, primary: bool) {
         if self.is_tty_closed(tty, generation) || (primary && self.primary_closed) {
-            let msg = encode_tty_failed(tty, generation, "tty generation already closed");
-            self.queue_host_message(&msg);
+            let failure = TtyFailure::without_errno("tty generation already closed");
+            self.report_tty_failed(tty, generation, &failure);
             return;
         }
         let prepared = match PreparedChild::build(&self.config, tty, primary) {
             Ok(p) => p,
             Err(err) => {
-                let msg = encode_tty_failed(tty, generation, &err);
-                self.queue_host_message(&msg);
+                self.report_tty_failed(tty, generation, &TtyFailure::without_errno(err));
                 return;
             }
         };
         let (status_rd, status_wr) = match sys::make_cloexec_blocking_pipe() {
             Ok(pair) => pair,
-            Err(err) => {
-                let msg = encode_tty_failed(tty, generation, &format!("pipe2 failed: errno={err}"));
-                self.queue_host_message(&msg);
+            Err(errno) => {
+                self.report_tty_failed(tty, generation, &TtyFailure::from_syscall("pipe2", errno));
                 return;
             }
         };
         let pid = unsafe { sys::fork() };
         if pid < 0 {
-            let err = format!("fork failed: errno={}", sys::last_errno());
+            let failure = TtyFailure::from_syscall("fork", sys::last_errno());
             unsafe {
                 sys::close(status_rd);
                 sys::close(status_wr);
             }
-            let msg = encode_tty_failed(tty, generation, &err);
-            self.queue_host_message(&msg);
+            self.report_tty_failed(tty, generation, &failure);
             return;
         }
         if pid == 0 {
@@ -922,19 +920,18 @@ impl Supervisor {
             reap_specific_child(pid);
             if primary
                 && failure.stage == CHILD_STAGE_OPEN_TTY
-                && (failure.errno == ENXIO || failure.errno == ENOENT)
+                && matches!(failure.errno, Some(ENXIO | ENOENT))
             {
                 self.primary_closed = true;
                 self.record_closed_tty(tty, generation);
             }
-            let reason = format_child_failure(
+            let failure = describe_child_failure(
                 failure,
                 tty,
                 &prepared.cwd.to_string_lossy(),
                 &prepared.exec_path.to_string_lossy(),
             );
-            let msg = encode_tty_failed(tty, generation, &reason);
-            self.queue_host_message(&msg);
+            self.report_tty_failed(tty, generation, &failure);
             return;
         }
         self.ttys.push(ManagedTty {
@@ -947,6 +944,10 @@ impl Supervisor {
         });
         let msg = encode_tty_started(tty, generation, pid);
         self.queue_host_message(&msg);
+    }
+
+    fn report_tty_failed(&mut self, tty: &str, generation: u64, failure: &TtyFailure) {
+        self.queue_host_message(&encode_tty_failed(tty, generation, failure));
     }
 
     fn close_control_fds_in_child(&self) {
@@ -1105,7 +1106,7 @@ fn read_child_exec_status(fd: i32) -> Option<ChildExecFailure> {
         }
         return Some(ChildExecFailure {
             stage: CHILD_STAGE_EXEC,
-            errno: sys::last_errno(),
+            errno: Some(sys::last_errno()),
         });
     }
     if filled == 0 {
@@ -1114,24 +1115,35 @@ fn read_child_exec_status(fd: i32) -> Option<ChildExecFailure> {
     if filled < buf.len() {
         return Some(ChildExecFailure {
             stage: CHILD_STAGE_EXEC,
-            errno: 0,
+            errno: None,
         });
     }
     let stage = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]);
     let errno = i32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]);
-    Some(ChildExecFailure { stage, errno })
+    Some(ChildExecFailure {
+        stage,
+        errno: Some(errno),
+    })
 }
 
-fn format_child_failure(failure: ChildExecFailure, tty: &str, cwd: &str, exec_path: &str) -> String {
-    let errno = failure.errno;
-    match failure.stage {
-        CHILD_STAGE_SETSID => format!("setsid failed: errno={errno}"),
-        CHILD_STAGE_OPEN_TTY => format!("open({tty}) failed: errno={errno}"),
-        CHILD_STAGE_TIOCSCTTY => format!("ioctl({tty}, TIOCSCTTY) failed: errno={errno}"),
-        CHILD_STAGE_DUP2 => format!("dup2({tty}) failed: errno={errno}"),
-        CHILD_STAGE_CHDIR => format!("chdir({cwd}) failed: errno={errno}"),
-        _ => format!("exec({exec_path}) failed: errno={errno}"),
-    }
+fn describe_child_failure(
+    failure: ChildExecFailure,
+    tty: &str,
+    cwd: &str,
+    exec_path: &str,
+) -> TtyFailure {
+    let call = match failure.stage {
+        CHILD_STAGE_SETSID => String::from("setsid"),
+        CHILD_STAGE_OPEN_TTY => format!("open({tty})"),
+        CHILD_STAGE_TIOCSCTTY => format!("ioctl({tty}, TIOCSCTTY)"),
+        CHILD_STAGE_DUP2 => format!("dup2({tty})"),
+        CHILD_STAGE_CHDIR => format!("chdir({cwd})"),
+        _ => format!("exec({exec_path})"),
+    };
+    let Some(errno) = failure.errno else {
+        return TtyFailure::without_errno(format!("{call} failed: errno=0"));
+    };
+    TtyFailure::from_syscall(&call, errno)
 }
 
 fn fail_child(status_wr: i32, stage: u32, errno: i32) -> ! {

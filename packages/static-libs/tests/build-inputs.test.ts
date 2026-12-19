@@ -22,7 +22,7 @@ import {
   type StaticLibrary,
   type StaticLibraryLock,
 } from "../../../tools/static-libraries.ts"
-import { repoRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import {
   dependencySearchPaths,
   ensureStaticLibraries,

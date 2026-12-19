@@ -17,7 +17,8 @@ enum {
     DEMO_TEX_SIZE = 64u,
     DEMO_BYTES_PER_ROW = 256u,
     DEMO_COMPUTE_COUNT = 256u,
-    DEMO_BIG_READBACK_BYTES = 1100000u
+    DEMO_BIG_READBACK_BYTES = 1100000u,
+    DEMO_HELD_SAMPLERS = 8000u
 };
 
 static const char k_triangle_wgsl[] =
@@ -452,6 +453,19 @@ static void run_async_pipeline_validation(WGPUInstance inst, WGPUDevice dev) {
     wgpuShaderModuleRelease(cs_mod);
 }
 
+/* The browser refuses a handle past its own limit by closing the connection, so
+ * the readback that follows fails if it accepts fewer live objects than this. */
+static WGPUSampler s_held[DEMO_HELD_SAMPLERS];
+static void run_many_live_objects(WGPUInstance inst, WGPUDevice dev, WGPUQueue queue) {
+    for (uint32_t i = 0u; i < DEMO_HELD_SAMPLERS; ++i) {
+        s_held[i] = wgpuDeviceCreateSampler(dev, NULL);
+        DEMO_CHECK(s_held[i] != NULL, "createSampler with many live objects");
+    }
+    run_compute_readback(inst, dev, queue);
+    printf("MANY_LIVE_OBJECTS_OK count=%u\n", DEMO_HELD_SAMPLERS);
+    for (uint32_t i = 0u; i < DEMO_HELD_SAMPLERS; ++i) wgpuSamplerRelease(s_held[i]);
+}
+
 int main(void) {
     WGPUInstanceFeatureName feat = WGPUInstanceFeatureName_TimedWaitAny;
     WGPUInstanceLimits ilim = WGPU_INSTANCE_LIMITS_INIT;
@@ -492,6 +506,7 @@ int main(void) {
     run_compute_readback(inst, dout.device, queue);
     run_multislice_readback(inst, dout.device, queue);
     run_async_pipeline_validation(inst, dout.device);
+    run_many_live_objects(inst, dout.device, queue);
 
     wgpuQueueRelease(queue);
     wgpuDeviceRelease(dout.device);

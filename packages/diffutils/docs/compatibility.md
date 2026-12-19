@@ -8,8 +8,8 @@ The Waffle acceptance test runs the same corpus through the optional on-demand c
 
 ## Scope and known differences
 
-- Only `diff` and `cmp` are packaged. GNU `diff3` and `sdiff` need subprocess and wait APIs that this bounded package does not provide.
-- WASI has no subprocess support here. The `--paginate` path reports an error instead of starting `pr`.
+- Only `diff` and `cmp` are packaged. GNU `diff3` and `sdiff` start `diff` as a subprocess, which this package does not adapt or test.
+- `--paginate` fails with exit status 2. It starts `pr` through `/bin/sh`, but no `pr` program is packaged, and `patches/gnu-wasi.patch` does not read the child's exit status, so it reports a failure even when a `pr` is installed.
 - Signal actions and masks are stubs on WASI. Waffle interruption still applies at the runtime boundary.
 - Directory sorting uses byte order on WASI. Native locale-specific collation and locale error recovery are unavailable.
 - Timezone environment changes do not call `tzset` on WASI. Tests use `TZ=UTC`; native and Wasm timestamps then match.

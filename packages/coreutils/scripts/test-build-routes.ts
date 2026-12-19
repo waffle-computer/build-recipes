@@ -264,6 +264,9 @@ test("build:remaining builds non-leaf commands and reuses already-staged checksu
     buildDate: () => {
       events.push("date")
     },
+    buildSleep: () => {
+      events.push("sleep")
+    },
     buildWc: () => {
       events.push("wc")
     },
@@ -283,6 +286,7 @@ test("build:remaining builds non-leaf commands and reuses already-staged checksu
   })
   assert.deepEqual(events, [
     "date",
+    "sleep",
     "family:cut,tr",
     "wc",
     `family:${coreutilsPackageNames.join(",")}`,
@@ -298,6 +302,7 @@ test("build:remaining builds missing checksums and fails if prerequisite leaves 
   await buildRemainingCoreutils({
     isPrepared: (name) => prepared.has(name),
     buildDate: () => {},
+    buildSleep: () => {},
     buildWc: () => {},
     buildFamily: () => {},
     stageRemaining: (names) => {
@@ -319,6 +324,7 @@ test("build:remaining builds missing checksums and fails if prerequisite leaves 
       buildRemainingCoreutils({
         isPrepared: (name) => prepared.has(name),
         buildDate: () => {},
+        buildSleep: () => {},
         buildWc: () => {},
         buildFamily: () => {},
         stageRemaining: () => {},

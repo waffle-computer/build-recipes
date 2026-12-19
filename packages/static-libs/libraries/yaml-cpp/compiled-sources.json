@@ -89,6 +89,7 @@
     "src/tag.h",
     "src/token.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {
