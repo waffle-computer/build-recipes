@@ -610,8 +610,9 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         assert.equal(mock.stats.closeCount, 1)
         const acquires = mock.stats.surfaceAcquiresBySurfaceId
         assert.equal(acquires.get(105), 5, "one frame taken at once, two on the second try")
+        assert.equal(acquires.get(106), 9, "asked again after each credit until the frame is taken")
         assert.equal(acquires.get(101), 3, "a stuck surface is asked again only after a credit")
-        assert.equal(mock.stats.unusableSurfaceTextureReleases, 3)
+        assert.equal(mock.stats.unusableSurfaceTextureReleases, 9)
       })
 
       test("27. wasm32-wasip1-threads overlapping ProcessEvents poll + Present stress on real wayland_surface.c", async () => {

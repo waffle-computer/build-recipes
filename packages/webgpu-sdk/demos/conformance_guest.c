@@ -1810,6 +1810,7 @@ enum {
     MAILBOX_SURFACE_HELD = 103u,
     MAILBOX_SURFACE_SHOWN_AT_ONCE = 104u,
     MAILBOX_SURFACE_REFUSES_ONCE_PER_FRAME = 105u,
+    MAILBOX_SURFACE_REFUSES_DESPITE_CREDITS = 106u,
     MAILBOX_HELD_BUFFER_LIMIT = 4u
 };
 
@@ -1918,6 +1919,11 @@ static void test_mailbox_refused(WGPUInstance inst, WGPUAdapter adapter, WGPUDev
     configure_surface_mode(busy, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
     for (int frame = 0; frame < 3; ++frame) present_frame(busy, "a refused frame goes in with the next credit");
     wgpuSurfaceRelease(busy);
+
+    WGPUSurface busier = create_direct_surface(inst, MAILBOX_SURFACE_REFUSES_DESPITE_CREDITS);
+    configure_surface_mode(busier, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
+    for (int frame = 0; frame < 3; ++frame) present_frame(busier, "one credit too few does not lose the frame");
+    wgpuSurfaceRelease(busier);
 
     WGPUSurface stuck = create_direct_surface(inst, MAILBOX_SURFACE_REFUSES_UNTIL_CREDIT);
     configure_surface_mode(stuck, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
