@@ -158,10 +158,10 @@ index 8c3e57e..83fade9 100644
        intern/GHOST_ContextEGL.cc
 diff --git a/intern/ghost/intern/GHOST_ContextWink.cc b/intern/ghost/intern/GHOST_ContextWink.cc
 new file mode 100644
-index 0000000..b821428
+index 0000000..be378ee
 --- /dev/null
 +++ b/intern/ghost/intern/GHOST_ContextWink.cc
-@@ -0,0 +1,327 @@
+@@ -0,0 +1,331 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -389,7 +389,7 @@ index 0000000..b821428
 +GHOST_TSuccess GHOST_ContextWink::releaseNativeHandles()
 +{
 +  if (context_ && wink_get_current_context() == context_) {
-+    wink_make_current(nullptr, nullptr, nullptr);
++    releaseDrawingContext();
 +  }
 +  if (surface_) {
 +    /* Frames which were presented must reach the compositor before their surface goes. */
@@ -413,9 +413,11 @@ index 0000000..b821428
 +  if (!context_ || !applyRequestedSize()) {
 +    return GHOST_kFailure;
 +  }
++  if (wink_make_current(context_, surface_, surface_) != WINK_OK) {
++    return GHOST_kFailure;
++  }
 +  active_context_ = this;
-+  return wink_make_current(context_, surface_, surface_) == WINK_OK ? GHOST_kSuccess :
-+                                                                      GHOST_kFailure;
++  return GHOST_kSuccess;
 +}
 +
 +GHOST_TSuccess GHOST_ContextWink::releaseDrawingContext()
@@ -423,9 +425,11 @@ index 0000000..b821428
 +  if (!context_) {
 +    return GHOST_kFailure;
 +  }
++  if (wink_make_current(nullptr, nullptr, nullptr) != WINK_OK) {
++    return GHOST_kFailure;
++  }
 +  active_context_ = nullptr;
-+  return wink_make_current(nullptr, nullptr, nullptr) == WINK_OK ? GHOST_kSuccess :
-+                                                                   GHOST_kFailure;
++  return GHOST_kSuccess;
 +}
 +
 +GHOST_TSuccess GHOST_ContextWink::swapBufferAcquire()

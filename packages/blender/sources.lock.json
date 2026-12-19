@@ -164,11 +164,11 @@
     },
     {
       "path": "patches/ghost/0001-opengl-on-wink-for-wayland.patch",
-      "sha256": "1db22aed76224ea812ea134b818518a6124c9615e49fab0f4f0d722b3a33122d"
+      "sha256": "4851dd0d92f76429d8beece680e0906e61c9552b50fe9d0fedbb81e4796be2ce"
     },
     {
       "path": "patches/blendfile/0001-pointers-in-32-bit-builds.patch",
-      "sha256": "37a6f501a8ee037e29bd34ed89c867ae111d3f0b3a36ff10e2b2461d5ab763d5"
+      "sha256": "5fcf24c5ef671c255f23acaa7c6d561e2baeb92c88b9b22ed62b44b803ff1507"
     },
     {
       "path": "patches/python/0001-allow-load-common-constant-in-drivers.patch",
@@ -224,7 +224,7 @@
     },
     {
       "path": "patches/blendfile/0003-compressed-saving-when-no-thread-can-start.patch",
-      "sha256": "dccbff22a92d5d9bd95af666794c7eea74455f3c2c18a73561b2bea089543ed3"
+      "sha256": "046a147ed25de914b200b3da837f4c1401eef1192b162a032ef041b9b463f757"
     },
     {
       "path": "patches/wasi/0009-thread-pools-beside-the-task-scheduler.patch",

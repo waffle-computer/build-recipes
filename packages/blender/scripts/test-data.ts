@@ -127,20 +127,27 @@ async function withRetries<T>(run: () => Promise<T>): Promise<T> {
   return run()
 }
 
+async function drainDownloads(
+  queue: LfsDownload[],
+  objects: ReturnType<typeof pointerFiles>,
+): Promise<void> {
+  for (;;) {
+    const download = queue.pop()
+    if (!download) return
+    const bytes = await withRetries(() => downloadObject(download))
+    for (const file of objects.get(download.oid)?.files ?? []) writeFileSync(file, bytes)
+  }
+}
+
 async function replacePointers(pin: TestDataPin, root: string): Promise<void> {
   const objects = pointerFiles(root)
   const wanted = Array.from(objects.values(), ({ oid, size }) => ({ oid, size }))
   for (let start = 0; start < wanted.length; start += LFS_BATCH_OBJECTS) {
     const batch = wanted.slice(start, start + LFS_BATCH_OBJECTS)
     const queue = (await withRetries(() => requestDownloads(pin, batch))).slice()
-    const drain = async () => {
-      for (let object = queue.pop(); object; object = queue.pop()) {
-        const download = object
-        const bytes = await withRetries(() => downloadObject(download))
-        for (const file of objects.get(object.oid)?.files ?? []) writeFileSync(file, bytes)
-      }
-    }
-    await Promise.all(Array.from({ length: DOWNLOADS_IN_FLIGHT }, drain))
+    await Promise.all(
+      Array.from({ length: DOWNLOADS_IN_FLIGHT }, () => drainDownloads(queue, objects)),
+    )
   }
   const left = pointerFiles(root).size
   assert.equal(left, 0, `${left} test data objects were not downloaded`)

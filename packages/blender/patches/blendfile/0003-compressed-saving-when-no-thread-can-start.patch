@@ -24,10 +24,10 @@ index bb0a719..f8a58e7 100644
  void BLI_threadpool_remove_index(ListBaseT<ThreadSlot> *threadbase, int index);
  void BLI_threadpool_clear(ListBaseT<ThreadSlot> *threadbase);
 diff --git a/source/blender/blenlib/intern/threads.cc b/source/blender/blenlib/intern/threads.cc
-index 56daa76..6589c31 100644
+index 56daa76..024059c 100644
 --- a/source/blender/blenlib/intern/threads.cc
 +++ b/source/blender/blenlib/intern/threads.cc
-@@ -182,17 +182,22 @@ int BLI_thread_is_main()
+@@ -182,17 +182,23 @@ int BLI_thread_is_main()
    return pthread_equal(pthread_self(), mainid);
  }
  
@@ -35,18 +35,22 @@ index 56daa76..6589c31 100644
 +bool BLI_threadpool_insert(ListBaseT<ThreadSlot> *threadbase, void *callerdata)
  {
    for (ThreadSlot &tslot : *threadbase) {
-     if (tslot.avail) {
-       tslot.avail = 0;
-       tslot.callerdata = callerdata;
+-    if (tslot.avail) {
+-      tslot.avail = 0;
+-      tslot.callerdata = callerdata;
 -      pthread_create(&tslot.pthread, nullptr, tslot_thread_start, &tslot);
 -      return;
-+      if (pthread_create(&tslot.pthread, nullptr, tslot_thread_start, &tslot) != 0) {
-+        tslot.callerdata = nullptr;
-+        tslot.avail = 1;
-+        return false;
-+      }
-+      return true;
++    if (!tslot.avail) {
++      continue;
++    }
++    tslot.avail = 0;
++    tslot.callerdata = callerdata;
++    if (pthread_create(&tslot.pthread, nullptr, tslot_thread_start, &tslot) != 0) {
++      tslot.callerdata = nullptr;
++      tslot.avail = 1;
++      return false;
      }
++    return true;
    }
    printf("ERROR: could not insert thread slot\n");
 +  return false;

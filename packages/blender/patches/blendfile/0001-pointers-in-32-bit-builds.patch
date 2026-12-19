@@ -382,10 +382,10 @@ index 412463e..c34f861 100644
      }
 diff --git a/source/blender/makesdna/DNA_file_pointer_ids.hh b/source/blender/makesdna/DNA_file_pointer_ids.hh
 new file mode 100644
-index 0000000..5003548
+index 0000000..1295615
 --- /dev/null
 +++ b/source/blender/makesdna/DNA_file_pointer_ids.hh
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,57 @@
 +/* SPDX-FileCopyrightText: 2026 Blender Authors
 + *
 + * SPDX-License-Identifier: GPL-2.0-or-later */
@@ -419,9 +419,7 @@ index 0000000..5003548
 +    if constexpr (sizeof(void *) == 8) {
 +      return reinterpret_cast<const void *>(file_pointer);
 +    }
-+    else {
-+      return reinterpret_cast<const void *>(uintptr_t(this->id_for(file_pointer)));
-+    }
++    return reinterpret_cast<const void *>(uintptr_t(this->id_for(file_pointer)));
 +  }
 +
 +  uint32_t id_for(const uint64_t file_pointer)

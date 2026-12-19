@@ -12,6 +12,9 @@ const EMULATOR = ["/usr/bin/node", "/sdk/wasi-command.mjs", "--dir", "/work=/wor
 function ninjaFile(commands: readonly string[]): string {
   const link = [
     "build bin/datatoc.wasm: CXX_EXECUTABLE_LINKER__datatoc_Release a.obj",
+    "build bin/makesdna.wasm: CXX_EXECUTABLE_LINKER__makesdna_Release a.obj",
+    "build bin/makesrna.wasm: CXX_EXECUTABLE_LINKER__makesrna_Release a.obj",
+    "build bin/shader_tool.wasm: CXX_EXECUTABLE_LINKER__shader_tool_Release a.obj",
     "build bin/blender.wasm: CXX_EXECUTABLE_LINKER__blender_Release b.obj",
   ]
   const custom = commands.flatMap((command, index) => [
@@ -24,8 +27,32 @@ function ninjaFile(commands: readonly string[]): string {
 describe("generator command gate", () => {
   test("accepts generators the emulator starts, also behind other steps", () => {
     const emulated = `${EMULATOR.join(" ")} /work/build/bin/datatoc.wasm in.glsl out.c`
-    const file = ninjaFile([`cd /work/build && cmake -E env A=B ${emulated}`, "wayland-scanner x"])
-    assert.deepEqual(assertGeneratorsEmulated(file, EMULATOR), ["datatoc.wasm"])
+    const commands = ["makesdna", "makesrna", "shader_tool"].map(
+      (name) => `${EMULATOR.join(" ")} "/work/build/bin/${name}.wasm"`,
+    )
+    const file = ninjaFile(
+      commands.concat(`cd /work/build && cmake -E env A=B ${emulated}`, "wayland-scanner x"),
+    )
+    assert.deepEqual(assertGeneratorsEmulated(file, EMULATOR), [
+      "datatoc.wasm",
+      "makesdna.wasm",
+      "makesrna.wasm",
+      "shader_tool.wasm",
+    ])
+  })
+
+  test("rejects empty and incomplete generator lists", () => {
+    assert.throws(() => assertGeneratorsEmulated("", EMULATOR), /Missing emulated generator/)
+    const file = ninjaFile([`${EMULATOR.join(" ")} bin/datatoc.wasm`])
+    assert.throws(
+      () => assertGeneratorsEmulated(file, EMULATOR),
+      /Missing emulated generator: makesdna/,
+    )
+  })
+
+  test("rejects a quoted generator without its emulator", () => {
+    const file = ninjaFile(['cd /work/build && "/work/a b/bin/datatoc.wasm" in.glsl out.c'])
+    assert.throws(() => assertGeneratorsEmulated(file, EMULATOR), /CROSSCOMPILING_EMULATOR/)
   })
 
   test("rejects a generator started directly", () => {

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 
+const REQUIRED_GENERATORS = ["datatoc.wasm", "makesdna.wasm", "makesrna.wasm", "shader_tool.wasm"]
 const COMMAND_PREFIX = "  COMMAND = "
 const EDGE_PREFIX = "build "
 const LINK_RULE = /_EXECUTABLE_LINKER__/
@@ -26,15 +27,19 @@ function linkedPrograms(lines: readonly string[]): ReadonlySet<string> {
 function programsStarted(
   command: string,
   linked: ReadonlySet<string>,
-  emulator: string,
+  emulator: readonly string[],
 ): readonly GeneratorCommand[] {
   return command.split(" && ").flatMap((step) => {
-    const words = step.trim().split(/\s+/)
+    const words = Array.from(
+      step.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g),
+      ([word, double, single]) => double ?? single ?? word,
+    )
     const names = words.map((word) => WASM_PROGRAM.exec(word)?.[1] ?? "")
     const index = names.findIndex((name) => linked.has(name))
     const program = names[index]
     if (program === undefined) return []
-    const emulated = words.slice(0, index).join(" ").endsWith(emulator)
+    const start = index - emulator.length
+    const emulated = start >= 0 && emulator.every((word, i) => words[start + i] === word)
     return [{ program, command: step, emulated }]
   })
 }
@@ -46,10 +51,9 @@ export function generatorCommands(
 ): readonly GeneratorCommand[] {
   const lines = ninja.split("\n")
   const linked = linkedPrograms(lines)
-  const prefix = emulator.join(" ")
   return lines
     .filter((line) => line.startsWith(COMMAND_PREFIX))
-    .flatMap((line) => programsStarted(line.slice(COMMAND_PREFIX.length), linked, prefix))
+    .flatMap((line) => programsStarted(line.slice(COMMAND_PREFIX.length), linked, emulator))
 }
 
 /**
@@ -67,5 +71,9 @@ export function assertGeneratorsEmulated(
     [],
     "These build rules run a Wasm program without CMAKE_CROSSCOMPILING_EMULATOR",
   )
-  return Array.from(new Set(commands.map((command) => command.program))).toSorted()
+  const programs = new Set(commands.map((command) => command.program))
+  for (const name of REQUIRED_GENERATORS) {
+    assert.ok(programs.has(name), `Missing emulated generator: ${name}`)
+  }
+  return Array.from(programs).toSorted()
 }

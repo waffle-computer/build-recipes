@@ -25,6 +25,7 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
   bl_sculpt_brushes: {
     reason: NO_NUMPY,
     cases: /^test_\w+_creates_valid_data/,
+    caseError: `ModuleNotFoundError: ${NUMPY_IMPORT}`,
     error: "FAILED (errors=99, skipped=7)",
   },
   bl_sculpt_face_set: { reason: NO_NUMPY, error: NUMPY_IMPORT },
@@ -85,12 +86,15 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
   io_fbx_import: {
     reason: "FBX import is off",
     cases: /^test_import_fbx /,
+    caseError: 'AttributeError: Calling operator "bpy.ops.wm.fbx_import" error, could not be found',
     error: "FAILED (errors=97)",
   },
   io_gltf_export: { reason: NO_NUMPY, error: NUMPY_IMPORT },
   io_gltf_import: {
     reason: "The glTF add-on isn't bundled",
     cases: /^test_import_gltf /,
+    caseError:
+      'AttributeError: Calling operator "bpy.ops.import_scene.gltf" error, could not be found',
     error: "FAILED (errors=8)",
   },
   io_gltf_roundtrip: { reason: NO_NUMPY, error: NUMPY_IMPORT },

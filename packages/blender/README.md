@@ -33,7 +33,7 @@ are pinned in `sources.lock.json`.
 ## Memory and threads
 
 The program starts with 1 GiB of memory. The heaviest background session measured ran 20 threads at
-once and used 280 MiB, and 250 undo steps over 320 meshes took 401 MiB. A Waffle process can have 32
+once and used 280 MiB, and an earlier 250-step undo run on 320 meshes took 401 MiB. A Waffle process can have 32
 threads besides its main one. An image test before the limits reached 25 secondary threads in two
 pools. Blender now uses at most eight threads for tasks, including the calling thread. That leaves
 25 slots for image decoding, saving, window events, graphics, and other jobs. A smaller `-t` still

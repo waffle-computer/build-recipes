@@ -113,10 +113,9 @@ export function mergeDependencies(sets: readonly InstalledDependencies[]): Insta
   }
 }
 
-/** Build or reuse every library Blender links. `staticLibraries` defaults to the full list. */
+/** Build or reuse every library Blender links. */
 export async function ensureBlenderDependencies(
   env: NodeJS.ProcessEnv = process.env,
-  staticLibraries: readonly StaticLibrary[] = BLENDER_STATIC_LIBRARIES,
 ): Promise<InstalledDependencies> {
   return mergeDependencies([
     {
@@ -126,7 +125,7 @@ export async function ensureBlenderDependencies(
       wasiEmulations: BLENDER_WASI_EMULATIONS,
       cmakeOptions: [],
     },
-    await installStaticLibraries(staticLibraries, env),
+    await installStaticLibraries(BLENDER_STATIC_LIBRARIES, env),
     await installPython(env),
     await installWindowSystem(),
   ])

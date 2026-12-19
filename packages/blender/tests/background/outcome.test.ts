@@ -73,6 +73,25 @@ describe("outcome of a background test", () => {
     assert.throws(() => checkOutcome(EXITED, UNITTEST_OUTPUT, unpinned), /pins the number/)
   })
 
+  test("checks each traceback even when the names and summary still match", () => {
+    const cause = "ModuleNotFoundError: No module named 'numpy'"
+    const expected = {
+      reason: "known",
+      cases: /^test_/,
+      caseError: cause,
+      error: "FAILED (errors=2)",
+    }
+    const report = (name: string) =>
+      `ERROR: ${name} (Case.${name})\nTraceback (most recent call last):\n${cause}\n`
+    const output = report("test_a") + report("test_b") + expected.error
+    checkOutcome(EXITED, output, expected)
+    assert.throws(
+      () => checkOutcome(EXITED, output.replace(cause, "RuntimeError: unexpected"), expected),
+      /Another error in ERROR: test_a/,
+    )
+    assert.throws(() => checkOutcome(EXITED, expected.error, expected), /Missing unittest errors/)
+  })
+
   test("rejects a run that never exited", () => {
     const killed = { code: null, ending: "deadline" }
     assert.throws(() => checkOutcome(killed, "", { reason: "known" }), /did not exit.*deadline/)

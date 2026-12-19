@@ -18,6 +18,8 @@ export interface ExpectedFailure {
   readonly cases?: readonly string[] | RegExp
   /** Text in what the script ends with: its last traceback and anything after it. */
   readonly error?: string
+  /** The exception expected in each individual unittest report, before its overall summary. */
+  readonly caseError?: string
 }
 
 /** Names of the failed cases in a script's output, each with its subtest parameters. */
@@ -47,6 +49,18 @@ function checkCases(failed: readonly string[], expected: ExpectedFailure, tail: 
   assert.deepEqual(failed, cases.toSorted(), `Failed cases${tail}`)
 }
 
+function checkCaseErrors(output: string, cause: string): void {
+  const reports = Array.from(output.matchAll(UNITTEST_FAILURE))
+  assert.ok(reports.length, "Missing unittest errors")
+  for (const [index, report] of reports.entries()) {
+    const section = output.slice(report.index, reports[index + 1]?.index)
+    assert.ok(
+      ending(section).includes(`\n${cause}`),
+      `Another error in ${report[0]}: ${outputTail(section)}`,
+    )
+  }
+}
+
 function outputTail(output: string): string {
   return output.trimEnd().split("\n").slice(-OUTPUT_TAIL_LINES).join("\n")
 }
@@ -69,5 +83,6 @@ export function checkOutcome(
   const passes = run.code === 0 && failed.length === 0
   assert.ok(!passes, `Passes now, so drop its expected failure: ${expected.reason}`)
   checkCases(failed, expected, tail)
+  if (expected.caseError) checkCaseErrors(output, expected.caseError)
   if (expected.error) assert.ok(ending(output).includes(expected.error), `Another error${tail}`)
 }

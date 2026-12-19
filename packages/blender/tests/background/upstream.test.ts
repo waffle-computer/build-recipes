@@ -33,6 +33,8 @@ function selectTests(tests: readonly RegisteredTest[]): readonly RegisteredTest[
 const registered = JSON.parse(
   readFileSync(join(BLENDER_INSTALL.root, BLENDER_INSTALL.tests), "utf8"),
 ) as readonly RegisteredTest[]
+const selected = selectTests(registered)
+assert.ok(selected.length, "No Blender tests selected. Check BLENDER_TESTS and BLENDER_TEST_SHARD.")
 const size = Number(
   process.env.BLENDER_TEST_SESSIONS ??
     Math.max(1, Math.floor(availableParallelism() / CORES_PER_SESSION)),
@@ -42,7 +44,7 @@ const pool = new SessionPool(size, RUN_DEADLINE_MS, LOGS)
 afterAll(() => pool.dispose())
 
 describe("Blender's own background tests", () => {
-  const runs = selectTests(registered).map(({ name, args }) => {
+  const runs = selected.map(({ name, args }) => {
     const log = join(LOGS, `${name.replaceAll("/", "-")}.log`)
     return { name, log, result: pool.run({ args, cwd: "/tmp", log }) }
   })

@@ -99,9 +99,8 @@ export function configureBlenderTree(
 /** Prepare the source and every dependency, then configure one Ninja build tree. */
 export async function configureBlender(
   env: NodeJS.ProcessEnv = process.env,
-  installed?: InstalledDependencies,
 ): Promise<ConfiguredBlender> {
-  const dependencies = installed ?? (await ensureBlenderDependencies(env))
+  const dependencies = await ensureBlenderDependencies(env)
   const source = await prepareBlenderSource(env)
   const dirs: CmakeDirs = {
     source,
