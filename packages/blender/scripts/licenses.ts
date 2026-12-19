@@ -15,20 +15,10 @@ import {
   readStaticLibraryLock,
   staticLibraryClosure,
 } from "../../../tools/static-libraries.ts"
-import { packageRoot, readBlenderLock, repoRoot } from "./lock.ts"
-
-export interface LicensedComponent {
-  readonly name: string
-  readonly spdx: string
-}
+import { readBlenderLock, repoRoot, type LicensedComponent } from "./lock.ts"
 
 interface GpuStackLock {
   readonly upstreams: Readonly<Record<string, { readonly license: string }>>
-}
-
-interface BlenderLicenseFields {
-  readonly upstream: { readonly blender: { readonly spdx: string } }
-  readonly wasiLibc: { readonly spdx: string }
 }
 
 /** CPython with its bundled HACL* (MIT) and expat (MIT); packages/python records the texts. */
@@ -48,19 +38,20 @@ function readJson<T>(path: string): T {
 
 /** Everything linked into or shipped with Blender, with the license its own lock declares. */
 export function blenderComponents(): readonly LicensedComponent[] {
-  const own = readJson<BlenderLicenseFields>(resolve(packageRoot, "sources.lock.json"))
+  const own = readBlenderLock()
   const libraries = readStaticLibraryLock(repoRoot)
   const sdk = readJson<SdkLock>(resolve(repoRoot, "packages/webgpu-sdk/sources.lock.json"))
   const gpu = GPU_STACK_LOCKS.flatMap((path) =>
     Object.entries(readJson<GpuStackLock>(resolve(repoRoot, path)).upstreams),
   )
   return [
-    { name: "blender", spdx: own.upstream.blender.spdx },
+    { name: "blender", spdx: own.spdx },
     { name: "wasi-libc", spdx: own.wasiLibc.spdx },
     CPYTHON,
     { name: "webgpu-headers", spdx: sdk.webgpuHeaders.license },
   ].concat(
-    readBlenderLock().pythonPackages.map(({ name, spdx }) => ({ name, spdx })),
+    own.fonts,
+    own.pythonPackages.map(({ name, spdx }) => ({ name, spdx })),
     gpu
       .concat(Object.entries(sdk.waylandUpstreams))
       .map(([name, pin]) => ({ name, spdx: pin.license })),
@@ -71,7 +62,7 @@ export function blenderComponents(): readonly LicensedComponent[] {
   )
 }
 
-/** The combined license of the linked program, under the family's copyleft opt-in. */
+/** The combined license of the program and its resources under the family's copyleft opt-in. */
 export function blenderLicenseClosure(): SpdxEvaluation {
   const expression = blenderComponents()
     .map((component) => `(${component.spdx})`)

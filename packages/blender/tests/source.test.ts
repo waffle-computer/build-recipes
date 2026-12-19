@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, setDefaultTimeout, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { readWasiLibcPin, runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { installLibraryNotices } from "../../../tools/notices/installed-notices.ts"
@@ -70,12 +70,29 @@ describe("Blender source pin", () => {
     assert.ok(notices[0]!.includes(pin.spdx))
   })
 
-  test("declares the license closure of everything it links", () => {
-    const closure = blenderLicenseClosure()
-    const lock = JSON.parse(readFileSync(resolve(packageRoot, "sources.lock.json"), "utf8")) as {
-      readonly wasiLibc: { readonly tag: string }
-      readonly spdxClosure: string
+  test("accounts for each installed font family once, including both DejaVu licenses", async () => {
+    const tree = await prepareBlenderSource()
+    const files = readdirSync(resolve(tree, "release/datafiles/fonts"))
+    assert.equal(files.length, 24)
+    assert.ok(files.includes("DejaVuSansMono.woff2"))
+    assert.ok(files.includes("Inter.woff2"))
+    assert.equal(files.filter((file) => /^Noto.*\.woff2$/.test(file)).length, 22)
+    const components = blenderComponents()
+    for (const font of [
+      { name: "Inter", spdx: "OFL-1.1" },
+      { name: "Noto Fonts", spdx: "OFL-1.1" },
+      { name: "DejaVu Sans Mono", spdx: "LicenseRef-Arev-Fonts AND Bitstream-Vera" },
+    ]) {
+      assert.deepEqual(
+        components.filter(({ name }) => name === font.name),
+        [font],
+      )
     }
+  })
+
+  test("declares the license closure of everything it links or ships", () => {
+    const closure = blenderLicenseClosure()
+    const lock = readBlenderLock()
     for (const id of [
       "HPND",
       "HPND-sell-variant",
@@ -83,6 +100,9 @@ describe("Blender source pin", () => {
       "ISC",
       "blessing",
       "bzip2-1.0.6",
+      "OFL-1.1",
+      "LicenseRef-Arev-Fonts",
+      "Bitstream-Vera",
     ]) {
       assert.ok(closure.selectedBranches.includes(id), id)
     }

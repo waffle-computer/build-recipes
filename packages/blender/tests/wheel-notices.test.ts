@@ -11,6 +11,7 @@ import {
 } from "../scripts/install.ts"
 import { wheelNotices } from "../scripts/licenses.ts"
 import { readBlenderLock, workRoot, type PythonPackage } from "../scripts/lock.ts"
+import { trackedLicensePath } from "../scripts/source.ts"
 
 const WHEELS = [
   "attrs",
@@ -38,7 +39,21 @@ function checkSection(notices: string, wheel: PythonPackage, site: string) {
   }
 }
 
-test("installed notices bind every wheel to its original license path and exact text", async () => {
+function checkFontNotices(notices: string) {
+  const pin = readBlenderLock().licenses.find(({ path }) => path === "release/license/license.md")
+  assert.ok(pin)
+  const original = readFileSync(trackedLicensePath(pin), "utf8")
+  assert.equal(notices.split(original).length, 2, "Expected Blender's exact notice once")
+  for (const title of [
+    "Arev Fonts License",
+    "Bitstream Vera Font License",
+    "SIL Open Font License 1.1",
+  ]) {
+    assert.ok(original.includes(`<summary>${title}</summary>`), title)
+  }
+}
+
+test("installed notices preserve Blender's font terms and each wheel's exact license", async () => {
   mkdirSync(workRoot, { recursive: true })
   const stage = mkdtempSync(join(workRoot, "wheel-test-"))
   const site = installedSitePackages(stage)
@@ -51,6 +66,7 @@ test("installed notices bind every wheel to its original license path and exact 
     await installPythonPackages(site, process.env)
     await writeNotices(stage, [])
     const notices = readFileSync(join(stage, BLENDER_INSTALL.notices), "utf8")
+    checkFontNotices(notices)
     for (const wheel of pythonPackages) {
       checkSection(notices, wheel, site)
       const path = join(site, wheel.licenses[0]!.path)

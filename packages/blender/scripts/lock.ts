@@ -28,6 +28,11 @@ export interface PinnedFile {
   readonly sha256: string
 }
 
+export interface LicensedComponent {
+  readonly name: string
+  readonly spdx: string
+}
+
 /** A pure-Python wheel Blender's own scripts import. */
 export interface PythonPackage {
   readonly name: string
@@ -47,12 +52,30 @@ export interface TestDataPin {
 export interface BlenderLock {
   readonly version: string
   readonly source: PinnedSource
+  readonly spdx: string
+  /** Font families shipped in datafiles/fonts and credited in release/license/license.md. */
+  readonly fonts: readonly LicensedComponent[]
+  readonly wasiLibc: { readonly tag: string; readonly spdx: string }
+  readonly spdxClosure: string
   /** License texts in the archive; `licenses/` holds a tracked copy of each. */
   readonly licenses: readonly PinnedFile[]
   readonly pythonPackages: readonly PythonPackage[]
   readonly testData: TestDataPin
   /** The official Linux build of the same version, which tests exchange files with. */
   readonly desktopBuild: PinnedArchive
+}
+
+function parseFonts(value: unknown): readonly LicensedComponent[] {
+  assert.ok(Array.isArray(value) && value.length > 0, `${LABEL} fonts is empty`)
+  const names = new Set<string>()
+  return value.map((entry, index) => {
+    const label = `${LABEL} fonts[${index}]`
+    const font = assertPlainObject(entry, label, ["name", "spdx"])
+    const name = assertNonEmptyString(font.name, `${label} name`)
+    assert.ok(!names.has(name), `${label} duplicates ${name}`)
+    names.add(name)
+    return { name, spdx: assertNonEmptyString(font.spdx, `${label} spdx`) }
+  })
 }
 
 function parseFiles(value: unknown, label: string): readonly PinnedFile[] {
@@ -149,8 +172,9 @@ export function readBlenderLock(): BlenderLock {
   const pin = assertPlainObject(
     upstream.blender,
     `${LABEL} upstream.blender`,
-    ARCHIVE_FIELDS.concat("name", "repository", "tag", "licenses"),
+    ARCHIVE_FIELDS.concat("name", "repository", "tag", "licenses", "fonts"),
   )
+  const libc = assertPlainObject(raw.wasiLibc, `${LABEL} wasiLibc`, ["tag", "spdx"])
   const patches = parseFiles(raw.patches, `${LABEL} patches`)
   const version = assertNonEmptyString(pin.version, `${LABEL} version`)
   return {
@@ -162,6 +186,13 @@ export function readBlenderLock(): BlenderLock {
         sha256: patch.sha256,
       })),
     },
+    spdx: assertNonEmptyString(pin.spdx, `${LABEL} upstream.blender.spdx`),
+    fonts: parseFonts(pin.fonts),
+    wasiLibc: {
+      tag: assertNonEmptyString(libc.tag, `${LABEL} wasiLibc.tag`),
+      spdx: assertNonEmptyString(libc.spdx, `${LABEL} wasiLibc.spdx`),
+    },
+    spdxClosure: assertNonEmptyString(raw.spdxClosure, `${LABEL} spdxClosure`),
     licenses: parseFiles(pin.licenses, `${LABEL} licenses`),
     pythonPackages: parsePythonPackages(raw.pythonPackages),
     testData: parseTestData(raw.testData),
