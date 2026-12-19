@@ -180,7 +180,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
  {
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -2392,6 +2392,89 @@ map_after_unflushed(GLuint prog)
+@@ -2392,6 +2392,94 @@ map_after_unflushed(GLuint prog)
     p_glDeleteBuffers(1, &buffer);
  }
  
@@ -221,15 +221,19 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
 +      "open batches share a buffer");
 +   wink_context *contexts[2];
 +   GLuint vao[2];
-+   for (unsigned i = 0; i < 2; ++i) {
-+      contexts[i] = shared_context_flags(original, WINK_CONTEXT_RELEASE_NONE,
-+                                         "open batches share a buffer");
-+      if (!contexts[i])
-+         return;
-+      wink_make_current(contexts[i], surface, surface);
-+      p_glGenVertexArrays(1, &vao[i]);
-+   }
++   unsigned created = 0;
 +   uint8_t *bytes = calloc(1, LARGE_BUFFER_BYTES);
++   CHECK(bytes, "open batches share a buffer: allocation failed");
++   if (!bytes)
++      goto cleanup;
++   for (; created < 2; ++created) {
++      contexts[created] = shared_context_flags(original, WINK_CONTEXT_RELEASE_NONE,
++                                               "open batches share a buffer");
++      if (!contexts[created])
++         goto cleanup;
++      wink_make_current(contexts[created], surface, surface);
++      p_glGenVertexArrays(1, &vao[created]);
++   }
 +   memcpy(bytes, red, sizeof(red));
 +   for (unsigned i = 0; i < IDLE_ORDERS * 2; ++i) {
 +      const GLsizeiptr size = i < IDLE_ORDERS ? SMALL_BUFFER_BYTES : LARGE_BUFFER_BYTES;
@@ -255,13 +259,14 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
 +            (int)size, order[i % IDLE_ORDERS], px[0], px[1], px[2]);
 +      p_glDeleteBuffers(1, &buffer);
 +   }
-+   for (unsigned i = 0; i < 2; ++i) {
++cleanup:
++   for (unsigned i = 0; i < created; ++i) {
 +      wink_make_current(contexts[i], surface, surface);
 +      p_glDeleteVertexArrays(1, &vao[i]);
 +      CHECK(p_glGetError() == GL_NO_ERROR, "open batches share a buffer: GL error");
 +   }
 +   wink_make_current(original, surface, surface);
-+   for (unsigned i = 0; i < 2; ++i)
++   for (unsigned i = 0; i < created; ++i)
 +      wink_context_destroy(contexts[i]);
 +   p_glDeleteProgram(prog);
 +   free(bytes);
@@ -270,7 +275,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
  static void
  map_shared_with_shader(wink_context *original, wink_surface *surface)
  {
-@@ -2439,11 +2522,8 @@ map_model(wink_context *first, wink_context *other, wink_surface *surface, bool
+@@ -2439,11 +2527,8 @@ map_model(wink_context *first, wink_context *other, wink_surface *surface, bool
     wink_make_current(first, surface, surface);
     run.contexts[0] = model_context(first);
     model_held_writes(&run);
@@ -284,7 +289,7 @@ Purpose: Give each context its own mark for what its unsubmitted draws use.
     wink_make_current(other, surface, surface);
     model_context_end(&run.contexts[1]);
     wink_make_current(first, surface, surface);
-@@ -4169,6 +4249,7 @@ exercise(const char *label, int api, wink_surface *surface)
+@@ -4169,6 +4254,7 @@ exercise(const char *label, int api, wink_surface *surface)
  
     if (api == WINK_API_OPENGL_CORE) {
        shared_map_coherence(ctx, surface);
