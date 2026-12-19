@@ -9,7 +9,8 @@
  *   4. A shader's write still pending in one thread's context when another's
  *      flush reads the mapping back: the mapping holds it after its own flush.
  *   5. A context that stops drawing with a batch open does not hold the memory
- *      another thread's context lets go of, and keeps what it drew.
+ *      another thread's context lets go of, and keeps what it drew, also when
+ *      that context only dispatches.
  *   6. A texture too large for the GPU is one GL_OUT_OF_MEMORY in every context.
  *   7. Clean teardown while an in-flight GPU readback/submission is active,
  *      reporting exact peak Wasm memory pages.
@@ -54,6 +55,10 @@ enum {
     W3_IDLE_SMALL_TEX_DIM = 64u,
     W3_IDLE_TURNS = 40,
     W3_IDLE_TEXEL_BYTES = 4u,
+    /* 64 MiB let an idle batch be submitted, and 16 encoders closed since. */
+    W3_IDLE_HELD_MAX_BYTES = 72u << 20,
+    W3_COMPUTE_GL_MAJOR = 4,
+    W3_COMPUTE_GL_MINOR = 3,
     W3_HUGE_TEX_DIM = 8192u,
     W3_HUGE_TEX_LAYERS = 256u,
     W3_HUGE_TEX_POLL_RETRIES = 10000,
@@ -90,6 +95,7 @@ enum {
     GL_COLOR_BUFFER_BIT_VAL = 0x00004000u,
     GL_ARRAY_BUFFER_VAL = 0x8892u,
     GL_STATIC_DRAW_VAL = 0x88E4u,
+    GL_COMPUTE_SHADER_VAL = 0x91B9u,
     GL_FRAGMENT_SHADER_VAL = 0x8B30u,
     GL_VERTEX_SHADER_VAL = 0x8B31u,
     GL_COMPILE_STATUS_VAL = 0x8B81u,
@@ -146,6 +152,7 @@ typedef struct ThreadedGl {
     void (*BindBufferBase)(GLenum, GLuint, GLuint);
     void (*Uniform1ui)(GLint, GLuint);
     GLboolean (*IsQuery)(GLuint);
+    void (*DispatchCompute)(GLuint, GLuint, GLuint);
 } ThreadedGl;
 
 #define LOAD_GL(api, field, sym_name) do { \
@@ -199,6 +206,7 @@ static void load_gl(ThreadedGl *gl) {
     LOAD_GL(gl, BindBufferBase, "glBindBufferBase");
     LOAD_GL(gl, Uniform1ui, "glUniform1ui");
     LOAD_GL(gl, IsQuery, "glIsQuery");
+    LOAD_GL(gl, DispatchCompute, "glDispatchCompute");
 }
 
 static const char k_vert_src[] =
@@ -218,6 +226,14 @@ static const char k_frag_src[] =
     "out vec4 o_color;\n"
     "void main() {\n"
     "  o_color = vec4(texture(u_tex, v_uv).rgb * u_tint.rgb, 1.0);\n"
+    "}\n";
+
+static const char k_compute_src[] =
+    "#version 430 core\n"
+    "layout(local_size_x = 64) in;\n"
+    "layout(std430, binding = 0) buffer Out { uint words[]; };\n"
+    "void main() {\n"
+    "  words[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x;\n"
     "}\n";
 
 static const float k_quad_verts[12] = {
@@ -253,6 +269,19 @@ static GLuint create_program(const ThreadedGl *gl, const char *vert_src, const c
     W3_CHECK(ok != 0, "glLinkProgram");
     gl->DeleteShader(vs);
     gl->DeleteShader(fs);
+    return prog;
+}
+
+static GLuint create_compute_program(const ThreadedGl *gl) {
+    GLuint cs = compile_shader(gl, GL_COMPUTE_SHADER_VAL, k_compute_src);
+    GLuint prog = gl->CreateProgram();
+    W3_CHECK(prog != 0u, "glCreateProgram compute");
+    gl->AttachShader(prog, cs);
+    gl->LinkProgram(prog);
+    GLint ok = 0;
+    gl->GetProgramiv(prog, GL_LINK_STATUS_VAL, &ok);
+    W3_CHECK(ok != 0, "glLinkProgram compute");
+    gl->DeleteShader(cs);
     return prog;
 }
 
@@ -701,43 +730,68 @@ static void run_pending_write_gate(const ThreadSharedState *shared) {
 /* gex_wgpu_screen.c: what was let go of and an open batch may still use. */
 extern volatile uint64_t gex_wgpu_doomed_bytes;
 
-typedef struct ChurnJob {
+typedef struct ChurnJob ChurnJob;
+
+struct ChurnJob {
     const ThreadSharedState *st;
+    wink_context *ctx;
+    /* One turn: uses `bytes` of GPU memory, which it then lets go of. */
+    void (*turn)(const ChurnJob *job);
+    const char *label;
     GLsizei tex_dim;
+    uint64_t bytes;
     uint64_t held_bytes;
+    GLuint compute_prog;
     /* Passed once the thread's context is current, and once it may draw. */
     pthread_barrier_t gate;
-} ChurnJob;
+};
 
-/* Draws from a texture of its own each turn, deletes it and flushes. Its
- * context is current before the idle one draws: making one current flushes the
- * context that Mesa's GL thread ran last. */
-static void *churn_textures_fn(void *arg) {
+static void churn_draw(const ChurnJob *job) {
+    const ThreadSharedState *st = job->st;
+    const ThreadedGl *gl = st->gl;
+    GLuint tex = 0u;
+    gl->GenTextures(1, &tex);
+    gl->BindTexture(GL_TEXTURE_2D_VAL, tex);
+    gl->TexParameteri(GL_TEXTURE_2D_VAL, GL_TEXTURE_MIN_FILTER_VAL, GL_NEAREST_VAL);
+    gl->TexImage2D(
+        GL_TEXTURE_2D_VAL, 0, GL_RGBA8_VAL, job->tex_dim, job->tex_dim, 0,
+        GL_RGBA_VAL, GL_UNSIGNED_BYTE_VAL, NULL
+    );
+    draw_textured_quad(gl, st->shared_prog, st->shared_vbo, tex, 1.0f, 1.0f, 1.0f);
+    gl->DeleteTextures(1, &tex);
+    gl->Flush();
+}
+
+/* Does not flush: a dispatch is submitted as it is made. */
+static void churn_dispatch(const ChurnJob *job) {
+    const ThreadedGl *gl = job->st->gl;
+    GLuint buf = 0u;
+    gl->GenBuffers(1, &buf);
+    gl->BindBufferBase(GL_SHADER_STORAGE_BUFFER_VAL, 0u, buf);
+    gl->BufferData(GL_SHADER_STORAGE_BUFFER_VAL, (GLsizeiptr)job->bytes, NULL, GL_STATIC_DRAW_VAL);
+    gl->UseProgram(job->compute_prog);
+    gl->DispatchCompute(1u, 1u, 1u);
+    gl->DeleteBuffers(1, &buf);
+}
+
+/* The thread's context is current before the idle one draws: making one current
+ * flushes the context that Mesa's GL thread ran last. */
+static void *churn_fn(void *arg) {
     ChurnJob *job = (ChurnJob *)arg;
     const ThreadSharedState *st = job->st;
     const ThreadedGl *gl = st->gl;
-    W3_CHECK(wink_make_current(st->ctx_b, st->offscreen_surf, st->offscreen_surf) == WINK_OK,
-             "churn make_current(ctx_b)");
+    W3_CHECK(wink_make_current(job->ctx, st->offscreen_surf, st->offscreen_surf) == WINK_OK,
+             "churn make_current");
+    if (job->turn == churn_dispatch) job->compute_prog = create_compute_program(gl);
     pthread_barrier_wait(&job->gate);
     pthread_barrier_wait(&job->gate);
-    for (int turn = 0; turn < W3_IDLE_TURNS; ++turn) {
-        GLuint tex = 0u;
-        gl->GenTextures(1, &tex);
-        gl->BindTexture(GL_TEXTURE_2D_VAL, tex);
-        gl->TexParameteri(GL_TEXTURE_2D_VAL, GL_TEXTURE_MIN_FILTER_VAL, GL_NEAREST_VAL);
-        gl->TexImage2D(
-            GL_TEXTURE_2D_VAL, 0, GL_RGBA8_VAL, job->tex_dim, job->tex_dim, 0,
-            GL_RGBA_VAL, GL_UNSIGNED_BYTE_VAL, NULL
-        );
-        draw_textured_quad(gl, st->shared_prog, st->shared_vbo, tex, 1.0f, 1.0f, 1.0f);
-        gl->DeleteTextures(1, &tex);
-        gl->Flush();
-    }
-    /* Mesa's GL thread has run all of it. */
-    gl->Finish();
+    for (int turn = 0; turn < W3_IDLE_TURNS; ++turn) job->turn(job);
+    /* Mesa's GL thread has run all of it, and submits nothing for the answer. */
     W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "churn glGetError");
     job->held_bytes = gex_wgpu_doomed_bytes;
-    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "churn release ctx_b");
+    if (job->compute_prog != 0u) gl->DeleteProgram(job->compute_prog);
+    job->compute_prog = 0u;
+    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "churn release");
     return NULL;
 }
 
@@ -745,7 +799,7 @@ static void *churn_textures_fn(void *arg) {
 static pthread_t start_churn(ChurnJob *job) {
     pthread_t thread;
     W3_CHECK(pthread_barrier_init(&job->gate, NULL, 2) == 0, "pthread_barrier_init churn");
-    W3_CHECK(pthread_create(&thread, NULL, churn_textures_fn, job) == 0, "pthread_create churn");
+    W3_CHECK(pthread_create(&thread, NULL, churn_fn, job) == 0, "pthread_create churn");
     pthread_barrier_wait(&job->gate);
     return thread;
 }
@@ -775,12 +829,39 @@ static void assert_halves(const ThreadedGl *gl, const char *label) {
 /* With ctx_a on this thread and its draws recorded: what is held once another
  * context has let go of W3_IDLE_TURNS textures. `thread` has its context
  * current already. */
-static uint64_t churn_beside(ChurnJob *job, pthread_t thread, const char *label) {
+static uint64_t churn_beside(ChurnJob *job, pthread_t thread) {
     release_churn(job);
     join_churn(job, thread);
-    printf("WINK_IDLE_CONTEXT %s held=%llu\n", label, (unsigned long long)job->held_bytes);
+    printf("WINK_IDLE_CONTEXT %s held=%llu\n", job->label, (unsigned long long)job->held_bytes);
     fflush(stdout);
     return job->held_bytes;
+}
+
+/* With ctx_a current and its window cleared: draws one half, lets `job` run
+ * beside that open batch, then draws the other half. */
+static void assert_idle_batch_holds_little(const ThreadSharedState *st, ChurnJob *job) {
+    const ThreadedGl *gl = st->gl;
+    pthread_t thread = start_churn(job);
+    clear_window(gl);
+    draw_half(st, false, 1.0f, 0.0f, 0.0f);
+    /* Mesa's GL thread answers once it has run the draw, and submits nothing. */
+    W3_CHECK(gl->IsQuery(1u) == GL_FALSE_VAL, "glIsQuery of no query");
+    W3_CHECK(churn_beside(job, thread) <= W3_IDLE_HELD_MAX_BYTES,
+             "an idle batch held what another context let go of");
+    draw_half(st, true, 0.0f, 0.0f, 1.0f);
+    assert_halves(gl, "idle context after its batch was submitted");
+}
+
+/* NULL where the GPU has too few limits for compute shaders. */
+static wink_context *create_compute_context(const ThreadSharedState *st) {
+    wink_context_attribs attribs;
+    wink_context_attribs_default(&attribs);
+    attribs.api = WINK_API_OPENGL_CORE;
+    attribs.major = W3_COMPUTE_GL_MAJOR;
+    attribs.minor = W3_COMPUTE_GL_MINOR;
+    attribs.share = st->ctx_a;
+    int status = WINK_OK;
+    return wink_context_create(&attribs, &status);
 }
 
 static void run_idle_context_gate(const ThreadSharedState *st) {
@@ -788,25 +869,37 @@ static void run_idle_context_gate(const ThreadSharedState *st) {
     const uint64_t small_bytes =
         (uint64_t)W3_IDLE_SMALL_TEX_DIM * W3_IDLE_SMALL_TEX_DIM * W3_IDLE_TEXEL_BYTES;
     const uint64_t large_bytes = (uint64_t)W3_IDLE_TEX_DIM * W3_IDLE_TEX_DIM * W3_IDLE_TEXEL_BYTES;
-    ChurnJob small = { .st = st, .tex_dim = W3_IDLE_SMALL_TEX_DIM, .held_bytes = 0u };
-    ChurnJob large = { .st = st, .tex_dim = W3_IDLE_TEX_DIM, .held_bytes = 0u };
+    ChurnJob small = {
+        .st = st, .ctx = st->ctx_b, .turn = churn_draw, .label = "small",
+        .tex_dim = W3_IDLE_SMALL_TEX_DIM, .bytes = small_bytes
+    };
+    ChurnJob large = {
+        .st = st, .ctx = st->ctx_b, .turn = churn_draw, .label = "large",
+        .tex_dim = W3_IDLE_TEX_DIM, .bytes = large_bytes
+    };
+    ChurnJob dispatches = {
+        .st = st, .ctx = create_compute_context(st), .turn = churn_dispatch,
+        .label = "dispatches", .bytes = large_bytes
+    };
     pthread_t thread = start_churn(&small);
     W3_CHECK(wink_make_current(st->ctx_a, st->wayland_surf, st->wayland_surf) == WINK_OK,
              "idle gate make_current(ctx_a)");
     clear_window(gl);
     draw_half(st, false, 1.0f, 0.0f, 0.0f);
-    /* Mesa's GL thread answers once it has run the draw, and submits nothing. */
     W3_CHECK(gl->IsQuery(1u) == GL_FALSE_VAL, "glIsQuery of no query");
 
     /* This context's batch stays open. Too little waits for it to cost a submit:
        all but what the other context still has bound. */
-    W3_CHECK(churn_beside(&small, thread, "small") >= small_bytes * (W3_IDLE_TURNS / 2),
+    W3_CHECK(churn_beside(&small, thread) >= small_bytes * (W3_IDLE_TURNS / 2),
              "an idle batch was submitted for little");
-    thread = start_churn(&large);
-    W3_CHECK(churn_beside(&large, thread, "large") <= 2u * large_bytes,
-             "an idle batch held what another context let go of");
     draw_half(st, true, 0.0f, 0.0f, 1.0f);
-    assert_halves(gl, "idle context after its batch was submitted");
+    assert_halves(gl, "idle context whose batch stayed open");
+
+    assert_idle_batch_holds_little(st, &large);
+    if (dispatches.ctx != NULL) {
+        assert_idle_batch_holds_little(st, &dispatches);
+        wink_context_destroy(dispatches.ctx);
+    }
 
     /* And while both threads record at once. */
     thread = start_churn(&large);
