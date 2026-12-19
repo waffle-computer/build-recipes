@@ -37,6 +37,7 @@ export const STATIC_LIBRARY = {
   ONETBB: "onetbb",
   EIGEN: "eigen",
   OPENSUBDIV: "opensubdiv",
+  MANIFOLD: "manifold",
   OPENCOLORIO: "opencolorio",
   OPENIMAGEIO: "openimageio",
 } as const
@@ -86,6 +87,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.ONETBB,
       STATIC_LIBRARY.EIGEN,
       STATIC_LIBRARY.OPENSUBDIV,
+      STATIC_LIBRARY.MANIFOLD,
     ],
     [STATIC_LIBRARY_GROUP.COLOR]: [STATIC_LIBRARY.OPENCOLORIO, STATIC_LIBRARY.OPENIMAGEIO],
   }
