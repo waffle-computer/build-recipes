@@ -65,7 +65,8 @@
         "patches/mesa-wink/0014-convert-norm16-targets.patch",
         "patches/mesa-wink/0015-per-draw-image-headers.patch",
         "patches/mesa-wink/0016-sample-norm16-views.patch",
-        "patches/mesa-wink/0017-submit-texture-uploads-first.patch"
+        "patches/mesa-wink/0017-submit-texture-uploads-first.patch",
+        "patches/mesa-wink/0018-submit-idle-batches.patch"
       ]
     },
     "dawn": {
