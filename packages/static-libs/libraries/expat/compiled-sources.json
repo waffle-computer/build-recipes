@@ -20,6 +20,7 @@
     "expat/lib/xmltok_impl.h",
     "expat/lib/xmltok_ns.c"
   ],
+  "inputs": ["expat/expat_config.h.cmake", "expat/run.sh.in"],
   "licenses": {
     "included": [],
     "shipped": {

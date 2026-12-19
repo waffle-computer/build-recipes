@@ -33,3 +33,27 @@ TERM = "xterm-256color"
 
 - `/run/init.sock` (`0600`, `O_CLOEXEC`): accepts `{"cmd":"reboot"|"poweroff"|"halt"|"status","timeout_ms"?:N}` and replies `{"ok":true,...}` or `{"ok":false,"error":"..."}`.
 - Optional `/run/waffle-host.sock` (`O_CLOEXEC`, skipped cleanly when absent): sends `{"role":"init-lifecycle"}`, reads `{"ok":true,"console":{"tty":"/dev/console","generation":G0}}`, handles `open-tty` / `close-tty` / `shutdown`, and emits `tty-started` / `tty-exited` / `tty-failed`.
+
+### `tty-failed`
+
+```json
+{
+  "event": "tty-failed",
+  "tty": "/dev/pts/1",
+  "generation": 9,
+  "error": "fork failed: errno=6",
+  "errno": 6
+}
+```
+
+- `error` is a sentence for people. Don't parse it.
+- `errno` is the error number that the failed system call set. It is left out when no system call failed, for example when the terminal was closed before its program started.
+
+`errno` uses WASI numbers, which differ from Linux. Waffle's libc has the same values, so the number also matches `<errno.h>` in a guest program. Two of them mean that the machine is full:
+
+| Name     | WASI | Linux | Meaning                             |
+| -------- | ---- | ----- | ----------------------------------- |
+| `EAGAIN` | 6    | 11    | Too many programs are running.      |
+| `ENOMEM` | 48   | 12    | There is no memory for the program. |
+
+`init` is only asked to start a program on a terminal that exists. Running out of terminals (`ENOSPC`, 51) is an error of the call that opens one.

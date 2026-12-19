@@ -2,11 +2,14 @@
   "pin": "14b636bec87f5817012d883b9b318e808eee28881a7b4388f92ef6b5f940d7ef",
   "roots": ["<scratch>/waffle-awk-build-*/source"],
   "files": ["awk.h", "b.c", "lex.c", "lib.c", "main.c", "parse.c", "proto.h", "run.c", "tran.c"],
-  "generated": [
-    "<source>/awkgram.tab.c",
-    "<source>/proctab.c",
-    "<working directory>/awkgram.tab.h"
-  ],
+  "generated": {
+    "from": {
+      "<source>/awkgram.tab.c": ["awkgram.y"],
+      "<source>/proctab.c": ["maketab.c"],
+      "<working directory>/awkgram.tab.h": ["awkgram.y"]
+    },
+    "written": {}
+  },
   "licenses": {
     "included": [],
     "shipped": {

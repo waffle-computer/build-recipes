@@ -15,6 +15,10 @@ const LARGE_HEREDOC_LEN = 70_000
 const PROMPT_TEXT = "accept> "
 const BASH_TERMCAP = "xterm|accept:co#80:li#24:am:ce=\\E[K:up=\\E[A:le=^H:cl=\\E[H\\E[2J:"
 
+/** Far longer than SHELL_DEADLINE_MS, so a sleep that no signal ends fails the case. */
+const LONG_SLEEP_SECONDS = 600
+const SHORT_SLEEP_MS = 200
+
 const EXIT_KIND = {
   EXITED: "exited",
 } as const
@@ -58,6 +62,11 @@ async function runShellCommand(
 interface BrowserPtySession {
   readonly send: (text: string) => Promise<void>
   readonly waitFor: (needle: string, fromIndex?: number) => Promise<number>
+  /** Waits for a pattern with one group; returns the group and where the match ends. */
+  readonly waitForMatch: (
+    pattern: RegExp,
+    fromIndex: number,
+  ) => Promise<{ readonly group: string; readonly end: number }>
   readonly waitForExit: () => Promise<number>
   readonly close: () => Promise<void>
 }
@@ -93,22 +102,42 @@ async function drainBrowserTerminal(
   }
 }
 
-async function waitForBrowserOutput(
+async function pollBrowserOutput<T>(
   state: BrowserPtyState,
-  needle: string,
+  needle: string | RegExp,
   fromIndex: number,
-): Promise<number> {
+  find: () => T | undefined,
+): Promise<T> {
   const deadline = Date.now() + PTY_TIMEOUT_MS
   for (;;) {
-    const idx = state.transcript.indexOf(needle, fromIndex)
-    if (idx !== -1) return idx + needle.length
+    const found = find()
+    if (found !== undefined) return found
     if (Date.now() > deadline || state.readDone) {
       throw new Error(
-        `PTY wait timed out for ${JSON.stringify(needle)} in ${JSON.stringify(state.transcript.slice(fromIndex))}`,
+        `PTY wait timed out for ${JSON.stringify(String(needle))} in ${JSON.stringify(state.transcript.slice(fromIndex))}`,
       )
     }
     await new Promise((resolve) => setTimeout(resolve, PTY_POLL_MS))
   }
+}
+
+function waitForBrowserOutput(
+  state: BrowserPtyState,
+  needle: string,
+  fromIndex: number,
+): Promise<number> {
+  return pollBrowserOutput(state, needle, fromIndex, () => {
+    const idx = state.transcript.indexOf(needle, fromIndex)
+    return idx === -1 ? undefined : idx + needle.length
+  })
+}
+
+function waitForBrowserMatch(state: BrowserPtyState, pattern: RegExp, fromIndex: number) {
+  return pollBrowserOutput(state, pattern, fromIndex, () => {
+    const match = pattern.exec(state.transcript.slice(fromIndex))
+    if (match?.[1] === undefined) return undefined
+    return { group: match[1], end: fromIndex + match.index + match[0].length }
+  })
 }
 
 async function writeBrowserTerminal(terminal: BrowserTerminal, text: string): Promise<void> {
@@ -167,6 +196,7 @@ function startBrowserPtyShell(
   return {
     send: (text) => writeBrowserTerminal(terminal, text),
     waitFor: (needle, fromIndex = 0) => waitForBrowserOutput(state, needle, fromIndex),
+    waitForMatch: (pattern, fromIndex) => waitForBrowserMatch(state, pattern, fromIndex),
     waitForExit: () => awaitBrowserPtyExit(proc, terminal, pump),
     close: async () => {
       await proc.kill().catch(() => undefined)
@@ -305,11 +335,70 @@ async function runBashAcceptance(session: FamilyAcceptanceSession): Promise<void
   }
 }
 
+async function waitForProcessName(runtime: Runtime, pid: string, name: string): Promise<void> {
+  const deadline = Date.now() + PTY_TIMEOUT_MS
+  for (;;) {
+    const comm = await runtime.filesystem.readText(`/proc/${pid}/comm`).catch(() => undefined)
+    if (comm?.trim() === name) return
+    assert(Date.now() < deadline, `Process ${pid} is ${JSON.stringify(comm)}, not ${name}`)
+    await new Promise((resolve) => setTimeout(resolve, PTY_POLL_MS))
+  }
+}
+
+async function runBashSleepAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  const started = performance.now()
+  const scripted = await runShellCommand(
+    session.runtime,
+    "/usr/bin/bash",
+    `sleep 0.2; echo "slept:$?"; sleep ${LONG_SLEEP_SECONDS} & kill -TERM $!; wait $!; echo "term:$?"; sleep 1x; echo "invalid:$?"`,
+    "/",
+  )
+  const elapsed = performance.now() - started
+  assert(
+    scripted.code === 0 && scripted.stdout === "slept:0\nterm:143\ninvalid:1\n",
+    `Unexpected sleep statuses in bash: ${JSON.stringify(scripted)}`,
+  )
+  assert(
+    scripted.stderr.includes("sleep: invalid time interval '1x'"),
+    `Unexpected sleep message in bash: ${JSON.stringify(scripted.stderr)}`,
+  )
+  assert(elapsed >= SHORT_SLEEP_MS, `sleep 0.2 returned after ${elapsed} ms`)
+
+  const pty = startBrowserPtyShell(
+    session.runtime,
+    "/usr/bin/bash",
+    ["--norc", "--noprofile", "-i"],
+    { TERMCAP: BASH_TERMCAP },
+  )
+  try {
+    let cursor = await pty.waitFor(PROMPT_TEXT, 0)
+    await pty.send(`(echo "pid=$BASHPID."; exec sleep ${LONG_SLEEP_SECONDS})\n`)
+    const announced = await pty.waitForMatch(/pid=(\d+)\./, cursor)
+    await waitForProcessName(session.runtime, announced.group, "sleep")
+    await pty.send("\x03")
+    cursor = await pty.waitFor(PROMPT_TEXT, announced.end)
+    await pty.send("echo int=$?\n")
+    cursor = await pty.waitFor("int=130", cursor)
+    cursor = await pty.waitFor(PROMPT_TEXT, cursor)
+    await pty.send("exit 0\n")
+    const exitCode = await pty.waitForExit()
+    assert(exitCode === 0, `bash PTY exited with ${exitCode}`)
+  } finally {
+    await pty.close()
+  }
+}
+
 export const shellAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   {
     name: "bash arrays, pipefail, process substitution, pipelines, and interactive PTY job control",
     family: FAMILY.BASH,
     run: runBashAcceptance,
+  },
+  {
+    name: "bash waits for sleep and ends it with SIGTERM and Ctrl-C",
+    family: FAMILY.BASH,
+    needs: [FAMILY.COREUTILS],
+    run: runBashSleepAcceptance,
   },
   {
     name: "dash pipelines, subshells, >64 KiB heredoc, traps, exec, and interactive PTY",

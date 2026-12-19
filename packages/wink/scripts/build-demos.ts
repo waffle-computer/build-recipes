@@ -52,6 +52,7 @@ export interface BuiltWinkDemos {
   readonly sceneWasm: string
   readonly blenderCapsWasm: string
   readonly wgslCacheTestWasm: string
+  readonly wgslNamesTestWasm: string
   readonly threadedTest: PreparedThreadedDemo
   readonly sizes: {
     readonly libWinkBytes: number
@@ -234,7 +235,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
         "-Wno-unused-function",
         "-Wno-unused-parameter",
       ],
-      extraCacheInputs: [join(mesaTestDir, "wink_smoke.c")],
+      extraCacheInputs: [join(mesaTestDir, "wink_smoke.c"), join(mesaTestDir, "wink_map_model.h")],
     },
     wink,
     sdk,
@@ -288,13 +289,40 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const wgslNamesTestWasm = linkWinkDemo(
+    {
+      target: wasiTarget,
+      name: "wink-wgsl-names-test",
+      sources: [join(packageRoot, "tests/wink_wgsl_names_test.c")],
+      includeWayland: false,
+      extraCFlags: [`-I${mesaIncludeDir}`, "-Wall", "-Wextra", "-Werror"],
+    },
+    wink,
+    sdk,
+  )
+
   const threadedRawWasm = linkWinkDemo(
     {
       target: WASI_THREADS_TARGET,
       name: "wink-threaded-test",
-      sources: [join(packageRoot, "demos/wink_threaded_test.c"), sdk.wayland.xdgShellProtocolC],
+      sources: [
+        join(packageRoot, "demos/wink_threaded_test.c"),
+        join(packageRoot, "demos/wink_threaded_map_test.c"),
+        sdk.wayland.xdgShellProtocolC,
+      ],
       includeWayland: true,
-      extraCFlags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+      extraCFlags: [
+        `-I${mesaTestDir}`,
+        `-I${mesaIncludeDir}`,
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wno-unused-parameter",
+      ],
+      extraCacheInputs: [
+        join(mesaTestDir, "wink_map_model.h"),
+        join(packageRoot, "demos/wink_threaded_map_test.h"),
+      ],
     },
     winkThreads,
     sdk,
@@ -310,6 +338,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sceneWasm,
     blenderCapsWasm,
     wgslCacheTestWasm,
+    wgslNamesTestWasm,
     threadedTest,
     sizes: {
       libWinkBytes: wink.winkBytes,

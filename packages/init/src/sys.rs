@@ -1,4 +1,4 @@
-//! Exact WASI-libc (`waffle-v0.4.26`) FFI bindings for `wasm32-wasip1`.
+//! Exact WASI-libc FFI bindings for `wasm32-wasip1`.
 
 use std::ffi::{CString, c_char, c_int, c_long, c_void};
 use std::mem::size_of;

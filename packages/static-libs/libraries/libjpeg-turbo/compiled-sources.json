@@ -82,7 +82,6 @@
     "jsimddct.h",
     "jstdhuff.c",
     "jutils.c",
-    "jversion.h.in",
     "rdbmp.c",
     "rdjpgcom.c",
     "rdppm.c",
@@ -97,6 +96,7 @@
     "wrjpgcom.c",
     "wrppm.c"
   ],
+  "inputs": ["jconfig.h.in", "jconfigint.h.in", "jversion.h.in"],
   "licenses": {
     "included": [],
     "shipped": {

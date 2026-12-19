@@ -149,6 +149,10 @@ beforeAll(async () => {
       "/wasm/wink-wgsl-cache-test.wasm",
       { body: Bun.file(demos.wgslCacheTestWasm), type: "application/wasm" },
     ],
+    [
+      "/wasm/wink-wgsl-names-test.wasm",
+      { body: Bun.file(demos.wgslNamesTestWasm), type: "application/wasm" },
+    ],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
     [
@@ -339,6 +343,15 @@ function parseGearsFrameAngle(
     `Missing GEARS_FRAME ${frameNumber} ${width}x${height} line in stdout:\n${stdout}`,
   )
   return Number(match[1])
+}
+
+function assertWgslNamesTestPassed(out: WinkE2eOutput["wgslNamesTest"]): void {
+  assert.equal(
+    out.exitCode,
+    0,
+    `wink-wgsl-names-test failed (exit ${out.exitCode}):\n${out.stdout}\n${out.stderr}`,
+  )
+  assert.ok(out.stdout.includes("WINK_WGSL_NAMES_TEST_OK"), `Unexpected output:\n${out.stdout}`)
 }
 
 function assertGearsPassed(gears: WinkE2eOutput["gears"]): void {
@@ -577,6 +590,13 @@ function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
     threaded.stdout.includes("WINK_MAIN_AFTER_SIBLING_EXIT_OK r=0 g=0 b=240"),
     "Missing WINK_MAIN_AFTER_SIBLING_EXIT_OK",
   )
+  assert.match(
+    threaded.stdout,
+    ADAPTER_MODE === WEBGPU_ADAPTER_MODE.HARDWARE
+      ? /WINK_PENDING_WRITE_OK held=2/
+      : /WINK_PENDING_WRITE_(OK held=2|SKIPPED)/,
+  )
+  assert.match(threaded.stdout, /WINK_THREADED_MAP_MODEL_OK|WINK_PENDING_WRITE_SKIPPED/)
   const okMatch = threaded.stdout.match(
     /WINK_THREADED_OK webgpu_errors=0 device_lost=0 peak_pages=(\d+)/,
   )
@@ -655,6 +675,7 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     assertFatalRevokeCasePassed("Fatal revoke (SurfaceLost)", result.fatalSurfaceLost)
     assertWinkSmoke(result.smoke, capsReceipt.offered)
     assertWgslCacheTestPassed(result.wgslCacheTest)
+    assertWgslNamesTestPassed(result.wgslNamesTest)
     assertGearsPassed(result.gears)
     assertGearsContinuousPassed(result.gearsContinuous)
     assertGearsResizeBurstPassed(result.gearsResizeBurst)

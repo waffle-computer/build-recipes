@@ -90,6 +90,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "sha256sum",
     "sha384sum",
     "sha512sum",
+    "sleep",
     "sort",
     "sum",
     "tail",
@@ -113,7 +114,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 48
+export const CANONICAL_PROGRAM_COUNT = 49
 
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
