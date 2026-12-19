@@ -1,6 +1,8 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
+import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
+import { errorText } from "./browser/error-text.ts"
 import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
 import type { Runtime } from "@waffle-os/runtime"
 import type { NetworkEgress } from "@waffle-os/runtime/adapter/net"
@@ -622,7 +624,7 @@ function describeFailure(error: unknown, indent: string): string {
     return [indent + error.message.split("\n", 1)[0]].concat(members).join("\n")
   }
   if (!(error instanceof Error)) return indent + describeValue(error)
-  if (error.cause === undefined) return indent + (error.stack ?? `${error.name}: ${error.message}`)
+  if (error.cause === undefined) return indent + errorText(error)
   return `${indent}${error.message}:\n${describeFailure(error.cause, `${indent}  `)}`
 }
 
@@ -1182,6 +1184,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
   BASE_FAMILY_ACCEPTANCE_CASES.concat(
     gitThreadCases,
     initHostctlAcceptanceCases,
+    initShutdownAcceptanceCases,
     shellAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )

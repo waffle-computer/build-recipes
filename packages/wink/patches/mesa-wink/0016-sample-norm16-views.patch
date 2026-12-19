@@ -1,0 +1,676 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Convert 16-bit normalized texels when a texture is sampled through a view in another format of the same size.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -1968,10 +1968,11 @@ enum gex_wgpu_decode_format {
+    GEX_WGPU_DECODE_RG16F,
+    GEX_WGPU_DECODE_RGBA16F,
+    /* Not decompression: two 16-bit normalized channels unpacked from the
+-    * four bytes of a 32-bit texture's texel into the float32 pair this
+-    * driver stores the format as (gex_wgpu_norm16_wgsl's sampled half). */
+-   GEX_WGPU_DECODE_RG16_UNORM_OF_32,
+-   GEX_WGPU_DECODE_RG16_SNORM_OF_32,
++    * four bytes of an R32F texel into the float32 pair this driver stores
++    * the format as. The scratch copy below can convert these too; a pass per
++    * layer is faster, and needs no buffers. */
++   GEX_WGPU_DECODE_RG16_UNORM_OF_R32F,
++   GEX_WGPU_DECODE_RG16_SNORM_OF_R32F,
+    GEX_WGPU_DECODE_FORMATS,
+ };
+ 
+@@ -4429,10 +4430,19 @@ struct gex_wgpu_sampler_view {
+     * r32_float texture). */
+    WGPUTexture reinterpret;
+    WGPUBuffer reinterpret_staging;
+-   uint64_t reinterpret_bytes;
++   /* A 16-bit normalized format on either side is stored wider than the bytes
++    * GL defines the view over: the texture's, packed on the way out of
++    * reinterpret_source, and the view's, unpacked on the way to the staging
++    * buffer. */
++   WGPUBuffer reinterpret_source;
++   struct gex_wgpu_norm16 reinterpret_pack, reinterpret_unpack;
+    uint32_t reinterpret_row_bytes;
++   uint32_t reinterpret_source_row_bytes;
+    uint32_t reinterpret_width;
+    uint32_t reinterpret_height;
++   /* What the buffers hold at once: this many layers, of this many rows. */
++   uint32_t reinterpret_step_layers;
++   uint32_t reinterpret_step_rows;
+    /* How many layers the scratch carries. One for an ordinary 2D view; the
+     * view's whole range for an array, which is what st's canonical-format
+     * blit asks for when glCopyImageSubData crosses format classes. */
+@@ -23124,10 +23134,86 @@ static const WGPUTextureFormat gex_wgpu_decode_wgpu_format[GEX_WGPU_DECODE_FORMA
+    [GEX_WGPU_DECODE_R16F] = WGPUTextureFormat_R16Float,
+    [GEX_WGPU_DECODE_RG16F] = WGPUTextureFormat_RG16Float,
+    [GEX_WGPU_DECODE_RGBA16F] = WGPUTextureFormat_RGBA16Float,
+-   [GEX_WGPU_DECODE_RG16_UNORM_OF_32] = WGPUTextureFormat_RG32Float,
+-   [GEX_WGPU_DECODE_RG16_SNORM_OF_32] = WGPUTextureFormat_RG32Float,
++   [GEX_WGPU_DECODE_RG16_UNORM_OF_R32F] = WGPUTextureFormat_RG32Float,
++   [GEX_WGPU_DECODE_RG16_SNORM_OF_R32F] = WGPUTextureFormat_RG32Float,
+ };
+ 
++static enum gex_wgpu_norm16_mode gex_wgpu_norm16_mode(enum pipe_format format);
++static bool gex_wgpu_norm16_init(struct gex_wgpu_screen *screen,
++                                 struct gex_wgpu_norm16 *norm16,
++                                 enum pipe_format format, uint32_t width,
++                                 uint32_t rows, uint32_t wide_row_bytes);
++static void gex_wgpu_norm16_release(struct gex_wgpu_screen *screen,
++                                    struct gex_wgpu_norm16 *norm16);
++
++static void
++gex_wgpu_reinterpret_release(struct gex_wgpu_screen *screen,
++                             struct gex_wgpu_sampler_view *view)
++{
++   gex_wgpu_doom_texture(screen, view->reinterpret);
++   gex_wgpu_doom_buffer(screen, view->reinterpret_staging);
++   gex_wgpu_doom_buffer(screen, view->reinterpret_source);
++   gex_wgpu_norm16_release(screen, &view->reinterpret_pack);
++   gex_wgpu_norm16_release(screen, &view->reinterpret_unpack);
++}
++
++/* The bytes of a texel as a view's copy compares them: GL's for a format it
++ * converts, else as stored. */
++static unsigned
++gex_wgpu_converted_texel_bytes(enum pipe_format format)
++{
++   return util_format_get_blocksize(
++      gex_wgpu_norm16_mode(format) != GEX_WGPU_NORM16_NONE
++         ? format : gex_wgpu_stored_format(format));
++}
++
++/* What a reinterpreting view's buffers hold at once, at most: the copy goes
++ * in steps, so that they do not grow with the texture. */
++#define GEX_WGPU_REINTERPRET_STEP_BYTES (32u << 20)
++
++/* The buffers a reinterpreting view's texels go through. copyTextureToBuffer
++ * wants a 256-byte row pitch. */
++static bool
++gex_wgpu_reinterpret_buffers(struct gex_wgpu_screen *screen,
++                             struct gex_wgpu_sampler_view *view,
++                             enum pipe_format to, enum pipe_format from)
++{
++   const uint32_t width = view->reinterpret_width;
++   const bool packs = gex_wgpu_norm16_mode(from) != GEX_WGPU_NORM16_NONE;
++   const bool unpacks = gex_wgpu_norm16_mode(to) != GEX_WGPU_NORM16_NONE;
++   const uint32_t to_row = ALIGN_POT(
++      width * util_format_get_blocksize(gex_wgpu_stored_format(to)), 256u);
++   const uint32_t from_row = ALIGN_POT(
++      width * util_format_get_blocksize(gex_wgpu_stored_format(from)), 256u);
++   const uint32_t fits =
++      MAX2(GEX_WGPU_REINTERPRET_STEP_BYTES / MAX2(to_row, from_row), 1u);
++   /* Whole layers where one fits, else some rows of one. */
++   view->reinterpret_step_rows = MIN2(view->reinterpret_height, fits);
++   view->reinterpret_step_layers =
++      MIN2(MAX2(fits / view->reinterpret_height, 1u), view->reinterpret_layers);
++   const uint32_t rows =
++      view->reinterpret_step_rows * view->reinterpret_step_layers;
++   view->reinterpret_row_bytes = to_row;
++   WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
++   desc.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst |
++                (unpacks ? WGPUBufferUsage_Storage : 0);
++   desc.size = (uint64_t)to_row * rows;
++   view->reinterpret_staging = wgpuDeviceCreateBuffer(screen->device, &desc);
++   if (!view->reinterpret_staging ||
++       (unpacks && !gex_wgpu_norm16_init(screen, &view->reinterpret_unpack, to,
++                                         width, rows, to_row)))
++      return false;
++   if (!packs)
++      return true;
++   desc.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_Storage;
++   desc.size = (uint64_t)from_row * rows;
++   view->reinterpret_source_row_bytes = from_row;
++   view->reinterpret_source = wgpuDeviceCreateBuffer(screen->device, &desc);
++   return view->reinterpret_source &&
++          gex_wgpu_norm16_init(screen, &view->reinterpret_pack, from, width,
++                               rows, from_row);
++}
++
+ static struct pipe_sampler_view *
+ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+                              struct pipe_resource *texture,
+@@ -23347,23 +23433,12 @@ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+     * nothing in the GL error path. Blender's EEVEE asks for this. Against the
+     * *stored* format, because a promoted texture holds more bytes per texel
+     * than its Gallium format says. */
+-   /* Except a norm16 view over a 32-bit texel, which the decode pass below
+-    * unpacks into a scratch of the view's stored format. */
+-   const int norm16_decode =
+-      templ->format != texture->format &&
+-      util_format_get_blocksize(templ->format) == 4 &&
+-      util_format_get_blocksize(texture->format) == 4 &&
+-      util_format_get_blocksize(gex_wgpu_stored_format(templ->format)) == 8 &&
+-      util_format_get_blocksize(gex_wgpu_stored_format(texture->format)) == 4 &&
+-      texture->target != PIPE_TEXTURE_3D && templ->target != PIPE_TEXTURE_3D &&
+-      !util_format_is_pure_integer(texture->format) &&
+-      !util_format_is_depth_or_stencil(texture->format)
+-         ? (templ->format == PIPE_FORMAT_R16G16_UNORM ? 1
+-            : templ->format == PIPE_FORMAT_R16G16_SNORM ? 2 : 0)
+-         : 0;
+-   if (templ->format != texture->format && !norm16_decode &&
+-       util_format_get_blocksize(gex_wgpu_stored_format(templ->format)) !=
+-          util_format_get_blocksize(gex_wgpu_stored_format(texture->format))) {
++   /* Except a 16-bit normalized format's widening, which is converted: what
++    * is left to compare is the bytes GL counts, as long as the other side is
++    * stored in as many. */
++   if (templ->format != texture->format &&
++       gex_wgpu_converted_texel_bytes(templ->format) !=
++          gex_wgpu_converted_texel_bytes(texture->format)) {
+       GEX_SAMPLER_VIEW_REFUSED("view format has a different stored texel size");
+       return NULL;
+    }
+@@ -23456,7 +23531,13 @@ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+       (gex_resource(texture)->texture_usage & WGPUTextureUsage_StorageBinding) &&
+       gex_wgpu_storage_texture_format(templ->format) ==
+          WGPUTextureFormat_Undefined;
+-   const bool reinterpreting = !norm16_decode &&
++   const bool decodes_norm16 =
++      texture->format == PIPE_FORMAT_R32_FLOAT &&
++      texture->target != PIPE_TEXTURE_3D &&
++      (templ->format == PIPE_FORMAT_R16G16_UNORM ||
++       templ->format == PIPE_FORMAT_R16G16_SNORM) &&
++      gex_wgpu_norm16_mode(templ->format) != GEX_WGPU_NORM16_NONE;
++   const bool reinterpreting = !decodes_norm16 &&
+       (util_format_linear(templ->format) != util_format_linear(texture->format) ||
+        storage_forbids_view) &&
+       !gex_wgpu_is_stencil_only_format(templ->format) &&
+@@ -23482,21 +23563,9 @@ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+       const uint32_t layers =
+          volume ? MAX2(u_minify(texture->depth0, templ->u.tex.first_level), 1u)
+                 : templ->u.tex.last_layer - templ->u.tex.first_layer + 1;
+-      /* Bounded, because the scratch is a whole copy of the range and the
+-       * range is the application's to choose: a cross-class view of a
+-       * 2048x2048x256 array would ask for four gigabytes, quietly, on a card
+-       * that has less. Above the bound the view is refused by name as it was
+-       * before layers were served at all -- a declined blit is a wrong
+-       * picture, an exhausted device is the whole process. */
+-      const uint64_t scratch_bytes =
+-         (uint64_t)ALIGN_POT(width * util_format_get_blocksize(
+-                                gex_wgpu_stored_format(templ->format)), 256u) *
+-         height * layers;
+-      if (scratch_bytes > (64u << 20)) {
+-         GEX_SAMPLER_VIEW_REFUSED("reinterpreting scratch too large");
+-         FREE(view);
+-         return NULL;
+-      }
++      /* As large as the application's own texture, or twice that where the
++       * format is stored wider, and no bound on it: a view refused for its
++       * size samples as zero with no GL error to say so. */
+       WGPUTextureDescriptor scratch_desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+       scratch_desc.dimension = volume ? WGPUTextureDimension_3D
+                                       : WGPUTextureDimension_2D;
+@@ -23509,23 +23578,14 @@ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+       view->reinterpret =
+          wgpuDeviceCreateTexture(gex_screen(pipe->screen)->device,
+                                  &scratch_desc);
+-      /* copyTextureToBuffer wants a 256-byte row pitch. */
+-      view->reinterpret_row_bytes = ALIGN_POT(width * texel, 256u);
+-      view->reinterpret_bytes =
+-         (uint64_t)view->reinterpret_row_bytes * height * layers;
+-      WGPUBufferDescriptor staging_desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+-      staging_desc.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst;
+-      staging_desc.size = view->reinterpret_bytes;
+-      view->reinterpret_staging =
+-         wgpuDeviceCreateBuffer(gex_screen(pipe->screen)->device,
+-                                &staging_desc);
+       view->reinterpret_width = width;
+       view->reinterpret_height = height;
+       view->reinterpret_layers = layers;
+       view->reinterpret_serial = UINT64_MAX;
+-      if (!view->reinterpret || !view->reinterpret_staging) {
+-         gex_wgpu_free_texture(view->reinterpret);
+-         gex_wgpu_free_buffer(view->reinterpret_staging);
++      if (!view->reinterpret ||
++          !gex_wgpu_reinterpret_buffers(gex_screen(pipe->screen), view,
++                                        templ->format, texture->format)) {
++         gex_wgpu_reinterpret_release(gex_screen(pipe->screen), view);
+          GEX_SAMPLER_VIEW_REFUSED("reinterpreting scratch allocation");
+          FREE(view);
+          return NULL;
+@@ -23546,17 +23606,18 @@ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+     * texture, as it was. */
+    const uint32_t block_w = util_format_get_blockwidth(texture->format);
+    const uint32_t block_h = util_format_get_blockheight(texture->format);
+-   if (norm16_decode ||
++   if (decodes_norm16 ||
+        (!reinterpreting && gex_wgpu_is_compressed_format(texture->format) &&
+         texture->target != PIPE_TEXTURE_3D && templ->target != PIPE_TEXTURE_3D &&
+         (texture->width0 % block_w || texture->height0 % block_h))) {
+-      const enum gex_wgpu_decode_format which =
+-         norm16_decode == 1 ? GEX_WGPU_DECODE_RG16_UNORM_OF_32
+-         : norm16_decode == 2 ? GEX_WGPU_DECODE_RG16_SNORM_OF_32
+-         : gex_wgpu_decode_format_of(templ->format);
+-      /* The decode pass reads the texture as what it is. */
+-      if (norm16_decode)
+-         desc.format = gex_wgpu_texture_format(texture->format);
++      enum gex_wgpu_decode_format which = gex_wgpu_decode_format_of(templ->format);
++      if (decodes_norm16) {
++         which = templ->format == PIPE_FORMAT_R16G16_UNORM
++            ? GEX_WGPU_DECODE_RG16_UNORM_OF_R32F
++            : GEX_WGPU_DECODE_RG16_SNORM_OF_R32F;
++         /* The pass reads the texture as what it is. */
++         desc.format = WGPUTextureFormat_R32Float;
++      }
+       WGPUTextureDescriptor scratch_desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+       scratch_desc.label = (WGPUStringView){"gex decoded", WGPU_STRLEN};
+       scratch_desc.dimension = WGPUTextureDimension_2D;
+@@ -23611,8 +23672,7 @@ gex_wgpu_create_sampler_view(struct pipe_context *pipe,
+    }
+    view->view = wgpuTextureCreateView(view_source, &desc);
+    if (!view->view) {
+-      gex_wgpu_free_texture(view->reinterpret);
+-      gex_wgpu_free_buffer(view->reinterpret_staging);
++      gex_wgpu_reinterpret_release(gex_screen(pipe->screen), view);
+       gex_wgpu_free_texture(view->decoded);
+       FREE(view);
+       return NULL;
+@@ -23683,9 +23743,8 @@ gex_wgpu_sampler_view_destroy(struct pipe_context *pipe,
+       wgpuTextureViewRelease(view->array_view);
+    /* What draws recorded may still sample: see gex_wgpu_doom. */
+    struct gex_wgpu_screen *screen = gex_screen(pipe->screen);
+-   gex_wgpu_doom_texture(screen, view->reinterpret);
++   gex_wgpu_reinterpret_release(screen, view);
+    gex_wgpu_doom_texture(screen, view->decoded);
+-   gex_wgpu_doom_buffer(screen, view->reinterpret_staging);
+    FREE(view);
+ }
+ 
+@@ -29110,7 +29169,9 @@ gex_wgpu_texture_barrier(struct pipe_context *pipe, unsigned flags)
+  * texture-to-buffer-to-texture round trip moves bytes without caring what
+  * either side calls them, as long as the bytes per texel match -- a buffer is
+  * just bytes. So the source's texels are copied into a scratch texture
+- * declared with the view's format, and the shader samples that.
++ * declared with the view's format, and the shader samples that. Where either
++ * format is stored wider than GL counts it, the buffer's bytes are converted
++ * (gex_wgpu_norm16_convert).
+  *
+  * Refreshed when the source's write_serial moves, not on every draw: a view
+  * of a texture nothing has written since the last copy is already correct.
+@@ -29140,28 +29201,27 @@ gex_wgpu_decode_pipeline(struct gex_wgpu_screen *screen,
+       "}\n"
+       "@fragment fn fs(@builtin(position) pos: vec4<f32>)"
+       " -> @location(0) vec4<f32> {\n"
+-      "  return DECODE(textureLoad(src, vec2<i32>(pos.xy), 0));\n"
++      "  return textureLoad(src, vec2<i32>(pos.xy), 0);\n"
++      "}\n"
++      "@fragment fn fs_unorm16(@builtin(position) pos: vec4<f32>)"
++      " -> @location(0) vec4<f32> {\n"
++      "  let t = textureLoad(src, vec2<i32>(pos.xy), 0).x;\n"
++      "  return vec4<f32>(unpack2x16unorm(bitcast<u32>(t)), 0.0, 1.0);\n"
++      "}\n"
++      "@fragment fn fs_snorm16(@builtin(position) pos: vec4<f32>)"
++      " -> @location(0) vec4<f32> {\n"
++      "  let t = textureLoad(src, vec2<i32>(pos.xy), 0).x;\n"
++      "  return vec4<f32>(unpack2x16snorm(bitcast<u32>(t)), 0.0, 1.0);\n"
+       "}\n";
+-   const char *decode =
+-      which == GEX_WGPU_DECODE_RG16_UNORM_OF_32
+-         ? "fn DECODE(t: vec4<f32>) -> vec4<f32> {"
+-           " return vec4<f32>(unpack2x16unorm(bitcast<u32>(t.x)), 0.0, 1.0); }\n"
+-      : which == GEX_WGPU_DECODE_RG16_SNORM_OF_32
+-         ? "fn DECODE(t: vec4<f32>) -> vec4<f32> {"
+-           " return vec4<f32>(unpack2x16snorm(bitcast<u32>(t.x)), 0.0, 1.0); }\n"
+-         : "fn DECODE(t: vec4<f32>) -> vec4<f32> { return t; }\n";
+-   char *full = malloc(strlen(decode) + sizeof(wgsl));
+-   if (!full)
+-      return NULL;
+-   strcpy(full, decode);
+-   strcat(full, wgsl);
++   const char *entry = which == GEX_WGPU_DECODE_RG16_UNORM_OF_R32F ? "fs_unorm16"
++                       : which == GEX_WGPU_DECODE_RG16_SNORM_OF_R32F ? "fs_snorm16"
++                       : "fs";
+    WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+-   source.code = (WGPUStringView){full, WGPU_STRLEN};
++   source.code = (WGPUStringView){wgsl, WGPU_STRLEN};
+    WGPUShaderModuleDescriptor module_desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    module_desc.nextInChain = &source.chain;
+    WGPUShaderModule module =
+       wgpuDeviceCreateShaderModule(screen->device, &module_desc);
+-   free(full);
+    if (!module)
+       return NULL;
+    WGPUColorTargetState target = WGPU_COLOR_TARGET_STATE_INIT;
+@@ -29169,7 +29229,7 @@ gex_wgpu_decode_pipeline(struct gex_wgpu_screen *screen,
+    target.writeMask = WGPUColorWriteMask_All;
+    WGPUFragmentState fragment = WGPU_FRAGMENT_STATE_INIT;
+    fragment.module = module;
+-   fragment.entryPoint = (WGPUStringView){"fs", WGPU_STRLEN};
++   fragment.entryPoint = (WGPUStringView){entry, WGPU_STRLEN};
+    fragment.targetCount = 1;
+    fragment.targets = &target;
+    WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+@@ -29269,6 +29329,62 @@ gex_wgpu_sampler_view_decode(struct pipe_context *pipe,
+    view->decoded_serial = source->write_serial;
+ }
+ 
++static void gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
++                                    const struct gex_wgpu_norm16 *norm16,
++                                    WGPUBuffer wide, WGPUCommandEncoder encoder,
++                                    bool pack);
++
++/* One step of it: the texels of `extent` at `at` of the view's level, through
++ * the view's buffers. */
++static void
++gex_wgpu_reinterpret_step(struct gex_wgpu_screen *screen,
++                          const struct gex_wgpu_sampler_view *view,
++                          WGPUCommandEncoder encoder, WGPUOrigin3D at,
++                          WGPUExtent3D extent)
++{
++   const struct pipe_resource *texture = view->base.texture;
++   WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
++   from.texture = gex_resource((struct pipe_resource *)texture)->texture;
++   from.mipLevel = view->base.u.tex.first_level;
++   from.origin = at;
++   if (texture->target != PIPE_TEXTURE_3D)
++      from.origin.z += view->base.u.tex.first_layer;
++   from.aspect = WGPUTextureAspect_All;
++   WGPUTexelCopyBufferInfo staging = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
++   staging.buffer = view->reinterpret_staging;
++   staging.layout.offset = 0;
++   staging.layout.bytesPerRow = view->reinterpret_row_bytes;
++   staging.layout.rowsPerImage = view->reinterpret_step_rows;
++   const struct gex_wgpu_norm16 *pack = &view->reinterpret_pack;
++   const struct gex_wgpu_norm16 *unpack = &view->reinterpret_unpack;
++   /* Where the bytes GL defines the view over go, whatever stores them. */
++   WGPUTexelCopyBufferInfo bytes = staging;
++   if (unpack->mode) {
++      bytes.buffer = unpack->narrow;
++      bytes.layout.bytesPerRow = unpack->narrow_row_bytes;
++   }
++   if (pack->mode) {
++      WGPUTexelCopyBufferInfo stored = staging;
++      stored.buffer = view->reinterpret_source;
++      stored.layout.bytesPerRow = view->reinterpret_source_row_bytes;
++      wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &stored, &extent);
++      gex_wgpu_norm16_convert(screen, pack, stored.buffer, encoder, true);
++      wgpuCommandEncoderCopyBufferToBuffer(
++         encoder, pack->narrow, 0, bytes.buffer, 0,
++         (uint64_t)pack->narrow_row_bytes * pack->rows);
++   } else {
++      wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &bytes, &extent);
++   }
++   if (unpack->mode)
++      gex_wgpu_norm16_convert(screen, unpack, staging.buffer, encoder, false);
++   WGPUTexelCopyTextureInfo into = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
++   into.texture = view->reinterpret;
++   into.mipLevel = 0;
++   into.origin = at;
++   into.aspect = WGPUTextureAspect_All;
++   wgpuCommandEncoderCopyBufferToTexture(encoder, &staging, &into, &extent);
++}
++
+ static void
+ gex_wgpu_sampler_view_refresh(struct pipe_context *pipe,
+                               struct gex_wgpu_sampler_view *view)
+@@ -29290,28 +29406,15 @@ gex_wgpu_sampler_view_refresh(struct pipe_context *pipe,
+       gex_wgpu_local_encoder(screen);
+    if (!encoder)
+       return;
+-   WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+-   from.texture = source->texture;
+-   from.mipLevel = view->base.u.tex.first_level;
+-   from.origin = (WGPUOrigin3D){
+-      0, 0, view->base.texture->target == PIPE_TEXTURE_3D
+-               ? 0u : view->base.u.tex.first_layer};
+-   from.aspect = WGPUTextureAspect_All;
+-   WGPUTexelCopyBufferInfo staging = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+-   staging.buffer = view->reinterpret_staging;
+-   staging.layout.offset = 0;
+-   staging.layout.bytesPerRow = view->reinterpret_row_bytes;
+-   staging.layout.rowsPerImage = view->reinterpret_height;
+-   const WGPUExtent3D extent = {view->reinterpret_width,
+-                                view->reinterpret_height,
+-                                MAX2(view->reinterpret_layers, 1u)};
+-   wgpuCommandEncoderCopyTextureToBuffer(encoder, &from, &staging, &extent);
+-   WGPUTexelCopyTextureInfo into = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+-   into.texture = view->reinterpret;
+-   into.mipLevel = 0;
+-   into.origin = (WGPUOrigin3D){0, 0, 0};
+-   into.aspect = WGPUTextureAspect_All;
+-   wgpuCommandEncoderCopyBufferToTexture(encoder, &staging, &into, &extent);
++   const uint32_t step_rows = view->reinterpret_step_rows;
++   const uint32_t step_layers = view->reinterpret_step_layers;
++   for (uint32_t z = 0; z < view->reinterpret_layers; z += step_layers)
++      for (uint32_t y = 0; y < view->reinterpret_height; y += step_rows)
++         gex_wgpu_reinterpret_step(
++            screen, view, encoder, (WGPUOrigin3D){0, y, z},
++            (WGPUExtent3D){view->reinterpret_width,
++                           MIN2(step_rows, view->reinterpret_height - y),
++                           MIN2(step_layers, view->reinterpret_layers - z)});
+    WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
+    gex_wgpu_local_encoder_release(screen, encoder);
+    if (!commands)
+@@ -43597,13 +43700,13 @@ static const char gex_wgpu_norm16_wgsl[] =
+    "@group(0) @binding(0) var<storage, read_write> wide: array<u32>;\n"
+    "@group(0) @binding(1) var<storage, read_write> narrow: array<u32>;\n"
+    "@group(0) @binding(2) var<uniform> p: P;\n"
+-   "@compute @workgroup_size(64) fn pack(@builtin(global_invocation_id) g: vec3u) {\n"
++   "@compute @workgroup_size(8, 8) fn pack(@builtin(global_invocation_id) g: vec3u) {\n"
+    "  if (g.x >= p.width || g.y >= p.rows) { return; }\n"
+    "  let w = g.y * p.wide_row + g.x * 2u;\n"
+    "  let v = vec2f(bitcast<f32>(wide[w]), bitcast<f32>(wide[w + 1u]));\n"
+    "  narrow[g.y * p.narrow_row + g.x] = select(pack2x16unorm(v), pack2x16snorm(v), p.mode == 2u);\n"
+    "}\n"
+-   "@compute @workgroup_size(64) fn unpack(@builtin(global_invocation_id) g: vec3u) {\n"
++   "@compute @workgroup_size(8, 8) fn unpack(@builtin(global_invocation_id) g: vec3u) {\n"
+    "  if (g.x >= p.width || g.y >= p.rows) { return; }\n"
+    "  let b = narrow[g.y * p.narrow_row + g.x];\n"
+    "  let v = select(unpack2x16unorm(b), unpack2x16snorm(b), p.mode == 2u);\n"
+@@ -43717,8 +43820,15 @@ gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
+                         const struct gex_wgpu_norm16 *norm16, WGPUBuffer wide,
+                         WGPUCommandEncoder encoder, bool pack)
+ {
+-   if (!gex_wgpu_norm16_pipelines(screen))
++   if (!gex_wgpu_norm16_pipelines(screen)) {
++      static bool said;
++      if (!said) {
++         said = true;
++         fprintf(stderr, "gex-wgpu: no pipeline to convert 16-bit normalized "
++                 "texels; they keep their last values\n");
++      }
+       return;
++   }
+    WGPUBindGroupEntry bindings[3];
+    const WGPUBuffer buffers[3] = {wide, norm16->narrow, norm16->params};
+    for (unsigned i = 0; i < 3; ++i) {
+@@ -43737,7 +43847,7 @@ gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
+    wgpuComputePassEncoderSetPipeline(pass, pack ? screen->norm16_pack : screen->norm16_unpack);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, group, 0, NULL);
+    wgpuComputePassEncoderDispatchWorkgroups(
+-      pass, DIV_ROUND_UP(norm16->width, 64), norm16->rows, 1);
++      pass, DIV_ROUND_UP(norm16->width, 8), DIV_ROUND_UP(norm16->rows, 8), 1);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+    wgpuBindGroupRelease(group);
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -132,6 +132,7 @@ note(const char *fmt, ...)
+    X(void, ReadBuffer, (GLenum))                                                \
+    X(void, TexStorage2DMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) \
+    X(void, TexStorage2D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))          \
++   X(void, TexStorage3D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei))   \
+    X(void, TextureView, (GLuint, GLenum, GLuint, GLenum, GLuint, GLuint, GLuint, GLuint)) \
+    X(void, Scissor, (GLint, GLint, GLsizei, GLsizei))                         \
+    X(void, BlitFramebuffer, (GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLint, GLbitfield, GLenum)) \
+@@ -163,6 +164,7 @@ note(const char *fmt, ...)
+    X(void, BeginQuery, (GLenum, GLuint))                                     \
+    X(void, EndQuery, (GLenum))                                               \
+    X(void, GetQueryObjectuiv, (GLuint, GLenum, GLuint *))                    \
++   X(void, Uniform4i, (GLint, GLint, GLint, GLint, GLint))                       \
+    X(GLint, GetAttribLocation, (GLuint, const GLchar *))                         \
+    X(void, Uniform1i, (GLint, GLint))                                           \
+    X(void, Uniform4f, (GLint, GLfloat, GLfloat, GLfloat, GLfloat))               \
+@@ -1430,6 +1432,163 @@ norm16_view_targets(void)
+    p_glDeleteVertexArrays(1, &vao);
+ }
+ 
++/* A texture sampled through a view of the same bytes in another format, where
++ * either side is a 16-bit normalized one. The view is of one layer of one
++ * level, of an odd width, and the texels around the sampled one differ. */
++static void
++norm16_view_samples(void)
++{
++   const char *vs = "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n";
++   const char *fs = "#version 430 core\n"
++      "uniform sampler2D tex; out vec4 color;\n"
++      "void main() { color=vec4(texelFetch(tex,ivec2(2,1),0).rga,1); }\n";
++   static const struct {
++      const char *name;
++      GLenum stored, format, type, view;
++      uint16_t words[4];
++      int channels, red, green, alpha;
++   } cases[] = {
++      {"rg16 as rg16_snorm", GL_RG16, GL_RG, GL_UNSIGNED_SHORT, GL_RG16_SNORM,
++       {0x2000, 0x4000}, 2, 64, 128, 255},
++      {"rg16_snorm as rg16", GL_RG16_SNORM, GL_RG, GL_SHORT, GL_RG16,
++       {0x2000, 0x4000}, 2, 32, 64, 255},
++      {"rgba8 as rg16", GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_RG16,
++       {0x2000, 0x4000}, 2, 32, 64, 255},
++      {"rg16ui as rg16", GL_RG16UI, GL_RG_INTEGER, GL_UNSIGNED_SHORT, GL_RG16,
++       {0x2000, 0x4000}, 2, 32, 64, 255},
++      {"r32f as rg16", GL_R32F, GL_RED, GL_FLOAT, GL_RG16,
++       {0x2000, 0x4000}, 2, 32, 64, 255},
++      {"r32f as rg16_snorm", GL_R32F, GL_RED, GL_FLOAT, GL_RG16_SNORM,
++       {0x2000, 0x4000}, 2, 64, 128, 255},
++      {"rg16 as r32f", GL_RG16, GL_RG, GL_UNSIGNED_SHORT, GL_R32F,
++       {0x0000, 0x3f00}, 2, 128, 0, 255},
++      {"r16f as r16", GL_R16F, GL_RED, GL_HALF_FLOAT, GL_R16, {0x2000}, 1, 32, 0, 255},
++      {"rg32f as rgba16", GL_RG32F, GL_RG, GL_FLOAT, GL_RGBA16,
++       {0x2000, 0x4000, 0x6000, 0x7000}, 4, 32, 64, 112},
++      /* No alpha in either format: it reads 1, whatever is stored beside. */
++      {"rgb16 as rgb16f", GL_RGB16, GL_RGB, GL_UNSIGNED_SHORT, GL_RGB16F,
++       {0x3000, 0x3800, 0x3800}, 3, 32, 128, 255},
++      {"rgb16f as rgb16", GL_RGB16F, GL_RGB, GL_HALF_FLOAT, GL_RGB16,
++       {0x2000, 0x4000, 0x6000}, 3, 32, 64, 255},
++      {"rgb16ui as rgb16f", GL_RGB16UI, GL_RGB_INTEGER, GL_UNSIGNED_SHORT,
++       GL_RGB16F, {0x3000, 0x3800, 0x3800}, 3, 32, 128, 255},
++   };
++   enum { LAYERS = 3, LEVEL = 1, LAYER = 1, WIDTH = 5, HEIGHT = 3 };
++   GLuint vao;
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   GLuint prog = link_program(vs, fs, "norm16 view samples");
++   p_glUseProgram(prog);
++   p_glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
++   for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
++      const int channels = cases[c].channels;
++      uint16_t words[WIDTH * HEIGHT * 4] = {0};
++      memcpy(words + (WIDTH + 2) * channels, cases[c].words,
++             channels * sizeof(words[0]));
++      GLuint textures[2];
++      p_glGenTextures(2, textures);
++      p_glBindTexture(GL_TEXTURE_2D_ARRAY, textures[0]);
++      p_glTexStorage3D(GL_TEXTURE_2D_ARRAY, LEVEL + 1, cases[c].stored,
++                       WIDTH * 2, HEIGHT * 2, LAYERS);
++      p_glTexSubImage3D(GL_TEXTURE_2D_ARRAY, LEVEL, 0, 0, LAYER, WIDTH, HEIGHT, 1,
++                        cases[c].format, cases[c].type, words);
++      p_glTextureView(textures[1], GL_TEXTURE_2D, textures[0], cases[c].view,
++                      LEVEL, 1, LAYER, 1);
++      p_glBindTexture(GL_TEXTURE_2D, textures[1]);
++      p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++      p_glClearColor(0, 0, 1, 1);
++      p_glClear(GL_COLOR_BUFFER_BIT);
++      p_glDrawArrays(GL_TRIANGLES, 0, 3);
++      uint8_t px[4];
++      read_center(px, W, H);
++      CHECK(near(px, cases[c].red, cases[c].green, cases[c].alpha),
++            "norm16 view samples: %s read %u,%u and alpha %u, wanted %d,%d and %d",
++            cases[c].name, px[0], px[1], px[2], cases[c].red, cases[c].green,
++            cases[c].alpha);
++      p_glBindTexture(GL_TEXTURE_2D, 0);
++      p_glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
++      p_glDeleteTextures(2, textures);
++   }
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "norm16 view samples: context failed");
++   p_glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteProgram(prog);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
++/* The same, of arrays the size of a large window: a view is either converted
++ * whole or refused, and one refused reads 0 with no GL error. The texels are
++ * in the first rows of the first layer and the last rows of the last. */
++static void
++large_view_samples(void)
++{
++   const char *vs = "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n";
++   const char *fs = "#version 430 core\n"
++      "uniform sampler2DArray tex; uniform ivec4 at; out vec4 color;\n"
++      "void main() { color=vec4(texelFetch(tex,at.xyz,0).rg,0,1); }\n";
++   static const struct {
++      const char *name;
++      GLenum stored, format, type, view;
++      uint16_t words[2];
++      int red, green;
++   } cases[] = {
++      {"r32f as rg16", GL_R32F, GL_RED, GL_FLOAT, GL_RG16, {0x2000, 0x4000}, 32, 64},
++      {"rgba8 as rg16", GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_RG16,
++       {0x2000, 0x4000}, 32, 64},
++      {"rg16 as rg16f", GL_RG16, GL_RG, GL_UNSIGNED_SHORT, GL_RG16F,
++       {0x3000, 0x3800}, 32, 128},
++      {"rgba8 as rg16f", GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, GL_RG16F,
++       {0x3000, 0x3800}, 32, 128},
++   };
++   enum { WIDTH = 4096, HEIGHT = 2304, LAYERS = 2 };
++   static const int at[2][3] = {{3, 2, 0}, {WIDTH - 2, HEIGHT - 3, LAYERS - 1}};
++   GLuint vao;
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   GLuint prog = link_program(vs, fs, "large view samples");
++   p_glUseProgram(prog);
++   const GLint where = p_glGetUniformLocation(prog, "at");
++   for (unsigned c = 0; c < sizeof(cases) / sizeof(cases[0]); ++c) {
++      GLuint textures[2];
++      p_glGenTextures(2, textures);
++      p_glBindTexture(GL_TEXTURE_2D_ARRAY, textures[0]);
++      p_glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, cases[c].stored, WIDTH, HEIGHT, LAYERS);
++      for (unsigned t = 0; t < 2; ++t)
++         p_glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, at[t][0], at[t][1], at[t][2],
++                           1, 1, 1, cases[c].format, cases[c].type, cases[c].words);
++      p_glTextureView(textures[1], GL_TEXTURE_2D_ARRAY, textures[0], cases[c].view,
++                      0, 1, 0, LAYERS);
++      p_glBindTexture(GL_TEXTURE_2D_ARRAY, textures[1]);
++      p_glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++      for (unsigned t = 0; t < 2; ++t) {
++         p_glUniform4i(where, at[t][0], at[t][1], at[t][2], 0);
++         p_glClearColor(0, 0, 1, 1);
++         p_glClear(GL_COLOR_BUFFER_BIT);
++         p_glDrawArrays(GL_TRIANGLES, 0, 3);
++         uint8_t px[4];
++         read_center(px, W, H);
++         CHECK(near(px, cases[c].red, cases[c].green, 0),
++               "large view samples: %s read %u,%u,%u in layer %d, wanted %d,%d,0",
++               cases[c].name, px[0], px[1], px[2], at[t][2], cases[c].red,
++               cases[c].green);
++      }
++      p_glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
++      p_glDeleteTextures(2, textures);
++   }
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "large view samples: context failed");
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteProgram(prog);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
+ /* A buffer one context mapped persistently and a sharing context deleted. The
+  * next flush of the first must not touch it. */
+ #define SHARED_MAP_BYTES 4096
+@@ -3301,6 +3460,8 @@ exercise(const char *label, int api, wink_surface *surface)
+          fragment_image_access();
+          repeated_image_draws();
+          norm16_view_targets();
++         norm16_view_samples();
++         large_view_samples();
+          packed_image_headers();
+          packed_image_switches();
+       }

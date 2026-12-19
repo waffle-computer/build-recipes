@@ -1,0 +1,143 @@
+The same for the tiles of an ImageCache: a size that needs more than 32 bits was
+cut, and one that cannot be allocated ended the program. Both are errors now.
+
+diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
+index 5f1c9af..0c4e73b 100644
+--- a/src/libtexture/imagecache.cpp
++++ b/src/libtexture/imagecache.cpp
+@@ -1822,19 +1822,16 @@ ImageCacheTile::ImageCacheTile(const TileID& id, const void* pels,
+     m_pixelsize   = id.nchannels() * m_channelsize;
+     m_tile_width  = dims.tile_width;
+     if (copy) {
+-        size_t size = memsize_needed();
+-        OIIO_ASSERT_MSG(size > 0 && memsize() == 0,
+-                        "size was %llu, memsize = %llu",
+-                        (unsigned long long)size,
++        OIIO_ASSERT_MSG(memsize() == 0, "memsize = %llu",
+                         (unsigned long long)memsize());
+-        m_pixels_size = size;
+-        m_pixels.reset(new char[m_pixels_size]);
+-        m_valid
+-            = convert_image(id.nchannels(), dims.tile_width, dims.tile_height,
+-                            dims.tile_depth, pels, format, xstride, ystride,
+-                            zstride, &m_pixels[0], file.datatype(id.subimage()),
+-                            m_pixelsize, m_pixelsize * dims.tile_width,
+-                            m_pixelsize * dims.tile_width * dims.tile_height);
++        m_valid = allocate_pixels()
++                  && convert_image(id.nchannels(), dims.tile_width,
++                                   dims.tile_height, dims.tile_depth, pels,
++                                   format, xstride, ystride, zstride,
++                                   &m_pixels[0], file.datatype(id.subimage()),
++                                   m_pixelsize, m_pixelsize * dims.tile_width,
++                                   m_pixelsize * dims.tile_width
++                                       * dims.tile_height);
+     } else {
+         m_nofree      = true;  // Don't free the pointer!
+         m_pixels_size = 0;
+@@ -1857,11 +1854,11 @@ ImageCacheTile::~ImageCacheTile()
+ 
+ 
+ 
+-size_t
++imagesize_t
+ ImageCacheTile::memsize_needed() const
+ {
+     const SubimageInfo& si(file().subimageinfo(m_id.subimage()));
+-    size_t s = si.get_tile_pixels(m_id.miplevel()) * pixelsize();
++    imagesize_t s = si.get_tile_pixels(m_id.miplevel()) * pixelsize();
+     // N.B. Round up so we can use a SIMD fetch for the last pixel and
+     // channel without running off the end.
+     s += OIIO_SIMD_MAX_SIZE_BYTES;
+@@ -1870,15 +1867,38 @@ ImageCacheTile::memsize_needed() const
+ 
+ 
+ 
++bool
++ImageCacheTile::allocate_pixels()
++{
++    const imagesize_t size = memsize_needed();
++    if (size <= std::numeric_limits<size_t>::max())
++        m_pixels.reset(new (std::nothrow) char[size_t(size)]);
++    if (!m_pixels) {
++        m_id.file().imagecache().error(
++            "Unable to allocate {} bytes for a tile of \"{}\"", size,
++            m_id.file().filename());
++        return false;
++    }
++    m_pixels_size = size_t(size);
++    return true;
++}
++
++
++
+ bool
+ ImageCacheTile::read(ImageCachePerThreadInfo* thread_info)
+ {
+     ImageCacheFile& file(m_id.file());
+     m_channelsize = file.datatype(id().subimage()).size();
+     m_pixelsize   = m_id.nchannels() * m_channelsize;
+-    size_t size   = memsize_needed();
+-    OIIO_ASSERT(memsize() == 0 && size > OIIO_SIMD_MAX_SIZE_BYTES);
+-    m_pixels.reset(new char[m_pixels_size = size]);
++    OIIO_ASSERT(memsize() == 0);
++    if (!allocate_pixels()) {
++        m_valid        = false;
++        m_used         = false;
++        m_pixels_ready = true;
++        return false;
++    }
++    const size_t size = memsize();
+     // Clear the end pad values so there aren't NaNs sucked up by simd loads
+     memset(m_pixels.get() + size - OIIO_SIMD_MAX_SIZE_BYTES, 0,
+            OIIO_SIMD_MAX_SIZE_BYTES);
+@@ -2844,7 +2864,7 @@ ImageCacheImpl::find_tile_main_cache(const TileID& id, ImageCacheTileRef& tile,
+             tile->use();
+             OIIO_DASSERT(id == tile->id());
+             OIIO_DASSERT(tile);
+-            return true;
++            return tile->valid();
+         }
+     }
+ 
+diff --git a/src/libtexture/imagecache_pvt.h b/src/libtexture/imagecache_pvt.h
+index 7e1337b..5ce93f3 100644
+--- a/src/libtexture/imagecache_pvt.h
++++ b/src/libtexture/imagecache_pvt.h
+@@ -800,7 +800,7 @@ public:
+ 
+     /// Return the space that will be needed for this tile's pixels.
+     ///
+-    size_t memsize_needed() const;
++    imagesize_t memsize_needed() const;
+ 
+     /// Mark the tile as recently used.
+     ///
+@@ -849,6 +849,10 @@ public:
+     }
+ 
+ private:
++    /// Allocate memory for this tile's pixels. If that is more than there is,
++    /// or than a size_t can hold, issue an error and return false.
++    bool allocate_pixels();
++
+     TileID m_id;                       ///< ID of this tile
+     std::unique_ptr<char[]> m_pixels;  ///< The pixel data
+     size_t m_pixels_size { 0 };        ///< How much m_pixels has allocated
+@@ -1167,7 +1171,7 @@ public:
+             if (tile->id() == id) {
+                 if (mark_same_tile_used)
+                     tile->use();
+-                return true;  // already have the tile we want
++                return tile->valid();  // already have the tile we want
+             }
+             // Tile didn't match, maybe lasttile will?  Swap tile
+             // and last tile.  Then the new one will either match,
+@@ -1175,7 +1179,7 @@ public:
+             tile.swap(thread_info->lasttile);
+             if (tile && tile->id() == id) {
+                 tile->use();
+-                return true;
++                return tile->valid();
+             }
+         }
+         return find_tile_main_cache(id, tile, thread_info);

@@ -59,6 +59,14 @@
         "patches/mesa-wink/0008-wink-waffle-wgsl-cache-persist.patch",
         "patches/mesa-wink/0009-depth-texture-bindings.patch",
         "patches/mesa-wink/0010-grow-layout-caches.patch",
+        "patches/mesa-wink/0011-untrack-shared-persistent-maps.patch",
+        "patches/mesa-wink/0012-infer-image-access.patch",
+        "patches/mesa-wink/0013-keep-image-views.patch",
+        "patches/mesa-wink/0014-convert-norm16-targets.patch",
+        "patches/mesa-wink/0015-per-draw-image-headers.patch",
+        "patches/mesa-wink/0016-sample-norm16-views.patch",
+        "patches/mesa-wink/0017-submit-texture-uploads-first.patch",
+        "patches/mesa-wink/0018-submit-idle-batches.patch",
         "patches/mesa-wink/0021-keep-swapped-frames.patch"
       ]
     },

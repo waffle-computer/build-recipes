@@ -6,7 +6,11 @@
  *      (shared texture, VBO, shader program) verified via exact glReadPixels.
  *   3. Sibling pthreads exit cleanly while main thread continues rendering and
  *      presenting Wayland frames.
- *   4. Clean teardown while an in-flight GPU readback/submission is active,
+ *   4. A shader's write still pending in one thread's context when another's
+ *      flush reads the mapping back: the mapping holds it after its own flush.
+ *   5. A context that stops drawing with a batch open does not hold the memory
+ *      another thread's context lets go of, and keeps what it drew.
+ *   6. Clean teardown while an in-flight GPU readback/submission is active,
  *      reporting exact peak Wasm memory pages.
  */
 #define _POSIX_C_SOURCE 200809L
@@ -22,6 +26,7 @@
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu.h"
 #include "wink.h"
+#include "wink_threaded_map_test.h"
 #include "wink_waffle.h"
 #include "wink_wayland_common.h"
 
@@ -44,6 +49,10 @@ enum {
     W3_PIXEL_TOLERANCE = 6u,
     W3_PRE_ARRIVAL_BYTES = 256u,
     W3_TEARDOWN_READBACK_BYTES = 1048576u,
+    W3_IDLE_TEX_DIM = 1024u,
+    W3_IDLE_SMALL_TEX_DIM = 64u,
+    W3_IDLE_TURNS = 40,
+    W3_IDLE_TEXEL_BYTES = 4u,
     W3_SLEEP_NS = 1000000,
     W3_PRE_ARRIVAL_POLL_RETRIES = 500
 };
@@ -79,7 +88,13 @@ enum {
     GL_FRAGMENT_SHADER_VAL = 0x8B30u,
     GL_VERTEX_SHADER_VAL = 0x8B31u,
     GL_COMPILE_STATUS_VAL = 0x8B81u,
-    GL_LINK_STATUS_VAL = 0x8B82u
+    GL_LINK_STATUS_VAL = 0x8B82u,
+    GL_MAP_READ_BIT_VAL = 0x0001u,
+    GL_MAP_PERSISTENT_BIT_VAL = 0x0040u,
+    GL_MAP_COHERENT_BIT_VAL = 0x0080u,
+    GL_MAJOR_VERSION_VAL = 0x821Bu,
+    GL_MINOR_VERSION_VAL = 0x821Cu,
+    GL_SHADER_STORAGE_BUFFER_VAL = 0x90D2u
 };
 
 typedef struct ThreadedGl {
@@ -120,6 +135,12 @@ typedef struct ThreadedGl {
     void (*TexParameteri)(GLenum, GLenum, GLint);
     void (*TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
     void (*DeleteTextures)(GLsizei, const GLuint *);
+    void (*GetIntegerv)(GLenum, GLint *);
+    void (*BufferStorage)(GLenum, GLsizeiptr, const void *, GLbitfield);
+    void *(*MapBufferRange)(GLenum, ptrdiff_t, GLsizeiptr, GLbitfield);
+    void (*BindBufferBase)(GLenum, GLuint, GLuint);
+    void (*Uniform1ui)(GLint, GLuint);
+    GLboolean (*IsQuery)(GLuint);
 } ThreadedGl;
 
 #define LOAD_GL(api, field, sym_name) do { \
@@ -167,6 +188,12 @@ static void load_gl(ThreadedGl *gl) {
     LOAD_GL(gl, TexParameteri, "glTexParameteri");
     LOAD_GL(gl, TexImage2D, "glTexImage2D");
     LOAD_GL(gl, DeleteTextures, "glDeleteTextures");
+    LOAD_GL(gl, GetIntegerv, "glGetIntegerv");
+    LOAD_GL(gl, BufferStorage, "glBufferStorage");
+    LOAD_GL(gl, MapBufferRange, "glMapBufferRange");
+    LOAD_GL(gl, BindBufferBase, "glBindBufferBase");
+    LOAD_GL(gl, Uniform1ui, "glUniform1ui");
+    LOAD_GL(gl, IsQuery, "glIsQuery");
 }
 
 static const char k_vert_src[] =
@@ -208,9 +235,9 @@ static GLuint compile_shader(const ThreadedGl *gl, GLenum stage, const char *src
     return sh;
 }
 
-static GLuint create_textured_program(const ThreadedGl *gl) {
-    GLuint vs = compile_shader(gl, GL_VERTEX_SHADER_VAL, k_vert_src);
-    GLuint fs = compile_shader(gl, GL_FRAGMENT_SHADER_VAL, k_frag_src);
+static GLuint create_program(const ThreadedGl *gl, const char *vert_src, const char *frag_src) {
+    GLuint vs = compile_shader(gl, GL_VERTEX_SHADER_VAL, vert_src);
+    GLuint fs = compile_shader(gl, GL_FRAGMENT_SHADER_VAL, frag_src);
     GLuint prog = gl->CreateProgram();
     W3_CHECK(prog != 0u, "glCreateProgram");
     gl->AttachShader(prog, vs);
@@ -228,8 +255,9 @@ static int abs_diff_u8(uint8_t a, uint8_t b) {
     return (a > b) ? (int)(a - b) : (int)(b - a);
 }
 
-static void assert_center_pixel(
+static void assert_pixel(
     const ThreadedGl *gl,
+    GLint x,
     uint8_t exp_r,
     uint8_t exp_g,
     uint8_t exp_b,
@@ -237,7 +265,7 @@ static void assert_center_pixel(
 ) {
     uint8_t px[4] = { 0u, 0u, 0u, 0u };
     gl->ReadPixels(
-        (GLint)(W3_WIN_DIM / 2u),
+        x,
         (GLint)(W3_WIN_DIM / 2u),
         1,
         1,
@@ -258,8 +286,26 @@ static void assert_center_pixel(
     }
 }
 
-static void draw_textured_quad(
+static void assert_center_pixel(
     const ThreadedGl *gl,
+    uint8_t exp_r,
+    uint8_t exp_g,
+    uint8_t exp_b,
+    const char *label
+) {
+    assert_pixel(gl, (GLint)(W3_WIN_DIM / 2u), exp_r, exp_g, exp_b, label);
+}
+
+static void clear_window(const ThreadedGl *gl) {
+    gl->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    gl->Clear(GL_COLOR_BUFFER_BIT_VAL);
+}
+
+/* From column x on, `width` columns wide. */
+static void draw_textured_columns(
+    const ThreadedGl *gl,
+    GLint x,
+    GLsizei width,
     GLuint program,
     GLuint vbo,
     GLuint tex,
@@ -275,10 +321,7 @@ static void draw_textured_quad(
     gl->EnableVertexAttribArray(0u);
     gl->VertexAttribPointer(0u, 2, GL_FLOAT_VAL, GL_FALSE_VAL, 2 * (GLsizei)sizeof(float), NULL);
 
-    gl->Viewport(0, 0, (GLsizei)W3_WIN_DIM, (GLsizei)W3_WIN_DIM);
-    gl->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    gl->Clear(GL_COLOR_BUFFER_BIT_VAL);
-
+    gl->Viewport(x, 0, width, (GLsizei)W3_WIN_DIM);
     gl->UseProgram(program);
     gl->ActiveTexture(GL_TEXTURE0_VAL);
     gl->BindTexture(GL_TEXTURE_2D_VAL, tex);
@@ -288,7 +331,20 @@ static void draw_textured_quad(
 
     gl->BindVertexArray(0u);
     gl->DeleteVertexArrays(1, &vao);
-    W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "draw_textured_quad glGetError");
+    W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "draw_textured_columns glGetError");
+}
+
+static void draw_textured_quad(
+    const ThreadedGl *gl,
+    GLuint program,
+    GLuint vbo,
+    GLuint tex,
+    float tr,
+    float tg,
+    float tb
+) {
+    clear_window(gl);
+    draw_textured_columns(gl, 0, (GLsizei)W3_WIN_DIM, program, vbo, tex, tr, tg, tb);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -456,7 +512,7 @@ static void *thread_a_fn(void *arg) {
     W3_CHECK(st->shared_vbo != 0u, "glGenBuffers");
     gl->BindBuffer(GL_ARRAY_BUFFER_VAL, st->shared_vbo);
     gl->BufferData(GL_ARRAY_BUFFER_VAL, (GLsizeiptr)sizeof(k_quad_verts), k_quad_verts, GL_STATIC_DRAW_VAL);
-    st->shared_prog = create_textured_program(gl);
+    st->shared_prog = create_program(gl, k_vert_src, k_frag_src);
 
     /* Frame 1: Full-tint lavender [200, 160, 240, 255] on Wayland surface. */
     draw_textured_quad(gl, st->shared_prog, st->shared_vbo, st->shared_tex, 1.0f, 1.0f, 1.0f);
@@ -518,7 +574,252 @@ static void wait_compositor_ping(WinkWaylandWindow *win) {
     W3_CHECK(!win->closed, "window closed unexpectedly before ping");
 }
 /* ------------------------------------------------------------------------- */
-/* Gate 4: Clean shutdown with an in-flight multi-slice GPU readback         */
+/* Gate 4: A pending shader write, and another context's flush before it     */
+/* ------------------------------------------------------------------------- */
+static const char k_fill_vert_src[] =
+    "#version 430 core\n"
+    "void main() {\n"
+    "  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+    "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
+    "}\n";
+
+static const char k_store_frag_src[] =
+    "#version 430 core\n"
+    "layout(std430, binding=0) buffer Data { uint stored; };\n"
+    "layout(location=0) uniform uint u_value;\n"
+    "out vec4 o_color;\n"
+    "void main() { stored = u_value; o_color = vec4(1.0); }\n";
+
+enum {
+    W3_STORED_BYTES = 4096u,
+    W3_STORED_BY_MAIN = 1u,
+    W3_STORED_BY_THREAD = 2u
+};
+
+enum PendingStage {
+    PENDING_START = 0,
+    PENDING_RECORDED = 1,
+    PENDING_MAIN_FLUSHED = 2
+};
+
+typedef struct PendingWrite {
+    ThreadSharedState sync;
+    GLuint program;
+    GLuint buffer;
+    const volatile uint32_t *mapped;
+} PendingWrite;
+
+static void store_by_draw(const PendingWrite *pending, GLuint value) {
+    const ThreadedGl *gl = pending->sync.gl;
+    GLuint vao = 0u;
+    gl->GenVertexArrays(1, &vao);
+    gl->BindVertexArray(vao);
+    gl->BindBufferBase(GL_SHADER_STORAGE_BUFFER_VAL, 0u, pending->buffer);
+    gl->UseProgram(pending->program);
+    gl->Uniform1ui(0, value);
+    gl->DrawArrays(GL_TRIANGLES_VAL, 0, 3);
+    gl->BindVertexArray(0u);
+    gl->DeleteVertexArrays(1, &vao);
+}
+
+static void *pending_write_fn(void *arg) {
+    PendingWrite *pending = (PendingWrite *)arg;
+    const ThreadedGl *gl = pending->sync.gl;
+    wink_surface *surf = pending->sync.offscreen_surf;
+    W3_CHECK(wink_make_current(pending->sync.ctx_b, surf, surf) == WINK_OK,
+             "pending write make_current(ctx_b)");
+    store_by_draw(pending, W3_STORED_BY_THREAD);
+    /* An answer from the driver thread: the draw is recorded, not submitted. */
+    GLint linked = 0;
+    gl->GetProgramiv(pending->program, GL_LINK_STATUS_VAL, &linked);
+    advance_stage(&pending->sync, PENDING_RECORDED);
+    wait_stage(&pending->sync, PENDING_MAIN_FLUSHED);
+    gl->Finish();
+    W3_CHECK(pending->mapped[0] == W3_STORED_BY_THREAD, "pending write reaches the mapping");
+    W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "pending write glGetError");
+    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "pending write release ctx_b");
+    return NULL;
+}
+
+/* With ctx_a current on the calling thread. */
+static void run_pending_write_gate(const ThreadSharedState *shared) {
+    const ThreadedGl *gl = shared->gl;
+    GLint major = 0;
+    GLint minor = 0;
+    gl->GetIntegerv(GL_MAJOR_VERSION_VAL, &major);
+    gl->GetIntegerv(GL_MINOR_VERSION_VAL, &minor);
+    if (major * 10 + minor < 43) {
+        printf("WINK_PENDING_WRITE_SKIPPED gl=%d.%d\n", major, minor);
+        return;
+    }
+    const GLbitfield flags =
+        GL_MAP_READ_BIT_VAL | GL_MAP_PERSISTENT_BIT_VAL | GL_MAP_COHERENT_BIT_VAL;
+    PendingWrite pending = { .sync = *shared };
+    pending.sync.stage = PENDING_START;
+    pthread_mutex_init(&pending.sync.mu, NULL);
+    pthread_cond_init(&pending.sync.cv, NULL);
+    pending.program = create_program(gl, k_fill_vert_src, k_store_frag_src);
+    gl->GenBuffers(1, &pending.buffer);
+    gl->BindBuffer(GL_SHADER_STORAGE_BUFFER_VAL, pending.buffer);
+    gl->BufferStorage(GL_SHADER_STORAGE_BUFFER_VAL, W3_STORED_BYTES, NULL, flags);
+    pending.mapped = gl->MapBufferRange(GL_SHADER_STORAGE_BUFFER_VAL, 0, W3_STORED_BYTES, flags);
+    W3_CHECK(pending.mapped != NULL, "pending write map");
+    gl->Finish();
+
+    pthread_t thread;
+    W3_CHECK(pthread_create(&thread, NULL, pending_write_fn, &pending) == 0,
+             "pthread_create pending write");
+    wait_stage(&pending.sync, PENDING_RECORDED);
+    store_by_draw(&pending, W3_STORED_BY_MAIN);
+    gl->Finish();
+    W3_CHECK(pending.mapped[0] == W3_STORED_BY_MAIN, "the flushed write reaches the mapping");
+    advance_stage(&pending.sync, PENDING_MAIN_FLUSHED);
+    W3_CHECK(pthread_join(thread, NULL) == 0, "pthread_join pending write");
+    gl->UseProgram(0u);
+    gl->DeleteProgram(pending.program);
+    gl->DeleteBuffers(1, &pending.buffer);
+    W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "pending write gate glGetError");
+    pthread_cond_destroy(&pending.sync.cv);
+    pthread_mutex_destroy(&pending.sync.mu);
+    printf("WINK_PENDING_WRITE_OK held=%u\n", (unsigned)W3_STORED_BY_THREAD);
+    fflush(stdout);
+    W3_CHECK(run_threaded_map_model(shared->ctx_a, shared->ctx_b, shared->offscreen_surf),
+             "random map sequences on two threads");
+    printf("WINK_THREADED_MAP_MODEL_OK\n");
+    fflush(stdout);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Gate 5: A context that went quiet, beside one that lets go of memory      */
+/* ------------------------------------------------------------------------- */
+
+/* gex_wgpu_screen.c: what was let go of and an open batch may still use. */
+extern volatile uint64_t gex_wgpu_doomed_bytes;
+
+typedef struct ChurnJob {
+    const ThreadSharedState *st;
+    GLsizei tex_dim;
+    uint64_t held_bytes;
+    /* Passed once the thread's context is current, and once it may draw. */
+    pthread_barrier_t gate;
+} ChurnJob;
+
+/* Draws from a texture of its own each turn, deletes it and flushes. Its
+ * context is current before the idle one draws: making one current flushes the
+ * context that Mesa's GL thread ran last. */
+static void *churn_textures_fn(void *arg) {
+    ChurnJob *job = (ChurnJob *)arg;
+    const ThreadSharedState *st = job->st;
+    const ThreadedGl *gl = st->gl;
+    W3_CHECK(wink_make_current(st->ctx_b, st->offscreen_surf, st->offscreen_surf) == WINK_OK,
+             "churn make_current(ctx_b)");
+    pthread_barrier_wait(&job->gate);
+    pthread_barrier_wait(&job->gate);
+    for (int turn = 0; turn < W3_IDLE_TURNS; ++turn) {
+        GLuint tex = 0u;
+        gl->GenTextures(1, &tex);
+        gl->BindTexture(GL_TEXTURE_2D_VAL, tex);
+        gl->TexParameteri(GL_TEXTURE_2D_VAL, GL_TEXTURE_MIN_FILTER_VAL, GL_NEAREST_VAL);
+        gl->TexImage2D(
+            GL_TEXTURE_2D_VAL, 0, GL_RGBA8_VAL, job->tex_dim, job->tex_dim, 0,
+            GL_RGBA_VAL, GL_UNSIGNED_BYTE_VAL, NULL
+        );
+        draw_textured_quad(gl, st->shared_prog, st->shared_vbo, tex, 1.0f, 1.0f, 1.0f);
+        gl->DeleteTextures(1, &tex);
+        gl->Flush();
+    }
+    /* Mesa's GL thread has run all of it. */
+    gl->Finish();
+    W3_CHECK(gl->GetError() == GL_NO_ERROR_VAL, "churn glGetError");
+    job->held_bytes = gex_wgpu_doomed_bytes;
+    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "churn release ctx_b");
+    return NULL;
+}
+
+/* Returns with the thread's context current and nothing drawn. */
+static pthread_t start_churn(ChurnJob *job) {
+    pthread_t thread;
+    W3_CHECK(pthread_barrier_init(&job->gate, NULL, 2) == 0, "pthread_barrier_init churn");
+    W3_CHECK(pthread_create(&thread, NULL, churn_textures_fn, job) == 0, "pthread_create churn");
+    pthread_barrier_wait(&job->gate);
+    return thread;
+}
+
+static void release_churn(ChurnJob *job) {
+    pthread_barrier_wait(&job->gate);
+}
+
+static void join_churn(ChurnJob *job, pthread_t thread) {
+    W3_CHECK(pthread_join(thread, NULL) == 0, "pthread_join churn");
+    pthread_barrier_destroy(&job->gate);
+}
+
+static void draw_half(const ThreadSharedState *st, bool right, float r, float g, float b) {
+    const GLsizei half = (GLsizei)(W3_WIN_DIM / 2u);
+    draw_textured_columns(
+        st->gl, right ? half : 0, half, st->shared_prog, st->shared_vbo, st->shared_tex, r, g, b
+    );
+}
+
+static void assert_halves(const ThreadedGl *gl, const char *label) {
+    const GLint quarter = (GLint)(W3_WIN_DIM / 4u);
+    assert_pixel(gl, quarter, W3_TEX_R, 0u, 0u, label);
+    assert_pixel(gl, quarter * 3, 0u, 0u, W3_TEX_B, label);
+}
+
+/* With ctx_a on this thread and its draws recorded: what is held once another
+ * context has let go of W3_IDLE_TURNS textures. `thread` has its context
+ * current already. */
+static uint64_t churn_beside(ChurnJob *job, pthread_t thread, const char *label) {
+    release_churn(job);
+    join_churn(job, thread);
+    printf("WINK_IDLE_CONTEXT %s held=%llu\n", label, (unsigned long long)job->held_bytes);
+    fflush(stdout);
+    return job->held_bytes;
+}
+
+static void run_idle_context_gate(const ThreadSharedState *st) {
+    const ThreadedGl *gl = st->gl;
+    const uint64_t small_bytes =
+        (uint64_t)W3_IDLE_SMALL_TEX_DIM * W3_IDLE_SMALL_TEX_DIM * W3_IDLE_TEXEL_BYTES;
+    const uint64_t large_bytes = (uint64_t)W3_IDLE_TEX_DIM * W3_IDLE_TEX_DIM * W3_IDLE_TEXEL_BYTES;
+    ChurnJob small = { .st = st, .tex_dim = W3_IDLE_SMALL_TEX_DIM, .held_bytes = 0u };
+    ChurnJob large = { .st = st, .tex_dim = W3_IDLE_TEX_DIM, .held_bytes = 0u };
+    pthread_t thread = start_churn(&small);
+    W3_CHECK(wink_make_current(st->ctx_a, st->wayland_surf, st->wayland_surf) == WINK_OK,
+             "idle gate make_current(ctx_a)");
+    clear_window(gl);
+    draw_half(st, false, 1.0f, 0.0f, 0.0f);
+    /* Mesa's GL thread answers once it has run the draw, and submits nothing. */
+    W3_CHECK(gl->IsQuery(1u) == GL_FALSE_VAL, "glIsQuery of no query");
+
+    /* This context's batch stays open. Too little waits for it to cost a submit:
+       all but what the other context still has bound. */
+    W3_CHECK(churn_beside(&small, thread, "small") >= small_bytes * (W3_IDLE_TURNS / 2),
+             "an idle batch was submitted for little");
+    thread = start_churn(&large);
+    W3_CHECK(churn_beside(&large, thread, "large") <= 2u * large_bytes,
+             "an idle batch held what another context let go of");
+    draw_half(st, true, 0.0f, 0.0f, 1.0f);
+    assert_halves(gl, "idle context after its batch was submitted");
+
+    /* And while both threads record at once. */
+    thread = start_churn(&large);
+    release_churn(&large);
+    for (int turn = 0; turn < W3_IDLE_TURNS; ++turn) {
+        clear_window(gl);
+        draw_half(st, false, 1.0f, 0.0f, 0.0f);
+        draw_half(st, true, 0.0f, 0.0f, 1.0f);
+        assert_halves(gl, "two contexts recording at once");
+    }
+    join_churn(&large, thread);
+    W3_CHECK(wink_make_current(NULL, NULL, NULL) == WINK_OK, "idle gate release ctx_a");
+    printf("WINK_IDLE_CONTEXT_OK\n");
+    fflush(stdout);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Gate 6: Clean shutdown with an in-flight multi-slice GPU readback         */
 /* ------------------------------------------------------------------------- */
 static void launch_inflight_readback_before_shutdown(WGPUBuffer *out_buf, PreArrivalMapOut *out_map) {
     WGPUDevice dev = (WGPUDevice)wink_webgpu_device();
@@ -634,6 +935,8 @@ int main(void) {
     /* Wait for compositor to observe Thread B's Frame 2 before Main renders Frame 3. */
     wait_compositor_ping(&win);
 
+    run_idle_context_gate(&shared);
+
     /* Gate 3: Both sibling pthreads have exited cleanly; main thread acquires ctx_a,
        renders Frame 3 with blue tint [0, 0, 240, 255], verifies glReadPixels, and presents. */
     W3_CHECK(wink_make_current(ctx_a, wayland_surf, wayland_surf) == WINK_OK,
@@ -644,12 +947,14 @@ int main(void) {
     printf("WINK_MAIN_AFTER_SIBLING_EXIT_OK r=0 g=0 b=%u\n", (unsigned)W3_TEX_B);
     fflush(stdout);
 
+    run_pending_write_gate(&shared);
+
     /* Wait for compositor close event so browser E2E can verify all 3 presented frames. */
     while (!win.closed) {
         W3_CHECK(wink_wl_window_wait_event(&win), "wait compositor close");
     }
 
-    /* Gate 4: Leave a 1 MiB multi-slice GPU readback + GL flush in flight across teardown! */
+    /* Gate 6: Leave a 1 MiB multi-slice GPU readback + GL flush in flight across teardown! */
     gl.DeleteProgram(shared.shared_prog);
     gl.DeleteBuffers(1, &shared.shared_vbo);
     gl.DeleteTextures(1, &shared.shared_tex);

@@ -1,0 +1,188 @@
+An ImageBuf whose size needs more than 32 bits got the size's low bits where
+size_t has 32, and was then written past its end. Several functions also wrote
+to an ImageBuf after its allocation had failed, which crashes on any platform.
+
+diff --git a/src/libOpenImageIO/imagebuf.cpp b/src/libOpenImageIO/imagebuf.cpp
+index f038450..400bbdc 100644
+--- a/src/libOpenImageIO/imagebuf.cpp
++++ b/src/libOpenImageIO/imagebuf.cpp
+@@ -378,7 +378,7 @@ private:
+     // m_spec, copy if data is not nullptr. Return nullptr if an allocation of
+     // that size was not possible. This also sets the m_bufspan, and the
+     // strides.
+-    char* new_pixels(ImageBuf::IBStorage storage, size_t size,
++    char* new_pixels(ImageBuf::IBStorage storage, imagesize_t size,
+                      const void* data = nullptr);
+     // Private release of m_pixels.
+     void free_pixels();
+@@ -725,7 +725,7 @@ ImageBuf::operator=(ImageBuf&& src)
+ 
+ 
+ char*
+-ImageBufImpl::new_pixels(ImageBuf::IBStorage storage, size_t size,
++ImageBufImpl::new_pixels(ImageBuf::IBStorage storage, imagesize_t size,
+                          const void* data)
+ {
+     m_storage = storage;
+@@ -738,6 +738,9 @@ ImageBufImpl::new_pixels(ImageBuf::IBStorage storage, size_t size,
+         if (m_allocated_size)
+             free_pixels();
+         try {
++            // A 32-bit size_t would silently cut the size to its low bits.
++            if (size > std::numeric_limits<size_t>::max())
++                throw std::bad_alloc();
+             m_pixels.reset(size ? new char[size] : nullptr);
+             // Set m_bufspan to the allocated memory
+             set_bufspan(m_pixels.get());
+@@ -1060,7 +1063,7 @@ void
+ ImageBufImpl::realloc()
+ {
+     new_pixels(ImageBuf::LOCALBUFFER,
+-               m_spec.deep ? size_t(0) : m_spec.image_bytes());
++               m_spec.deep ? imagesize_t(0) : m_spec.image_bytes());
+     // N.B. new_pixels will set m_bufspan
+     m_blackpixel.resize(round_to_multiple(m_spec.pixel_bytes(),
+                                           OIIO_SIMD_MAX_SIZE_BYTES),
+@@ -1443,6 +1446,11 @@ ImageBufImpl::read(int subimage, int miplevel, int chbegin, int chend,
+         m_spec.format = m_nativespec.format;
+     realloc();
+     // N.B. realloc sets m_bufspan
++    if (!localpixels()) {
++        // The allocation failed and realloc() has set the error.
++        m_pixels_valid = false;
++        return false;
++    }
+ 
+     // If forcing a full read, make sure the spec reflects the nativespec's
+     // tile sizes, rather than that imposed by the ImageCache.
+@@ -2353,6 +2361,8 @@ ImageBuf::copy_pixels(const ImageBuf& src)
+ 
+     if (deep() || src.deep())
+         return false;  // This operation is not supported for deep images
++    if (storage() == LOCALBUFFER && !localpixels())
++        return false;  // The allocation failed
+ 
+     // compute overlap
+     ROI myroi = get_roi(spec());
+diff --git a/src/libOpenImageIO/imagebufalgo.cpp b/src/libOpenImageIO/imagebufalgo.cpp
+index 559b983..e45c264 100644
+--- a/src/libOpenImageIO/imagebufalgo.cpp
++++ b/src/libOpenImageIO/imagebufalgo.cpp
+@@ -434,6 +434,8 @@ ImageBufAlgo::IBAprep(ROI& roi, ImageBuf& dst, cspan<const ImageBuf*> srcs,
+         // to fully read it into allocated memory so that we're able
+         // to write to it subsequently.
+         dst.make_writable(true);
++        if (!has_local_storage(dst))
++            return false;
+         // Whatever we're about to do to the image, it is almost certain
+         // to make any thumbnail wrong, so just clear it.
+         dst.clear_thumbnail();
+@@ -571,6 +573,8 @@ ImageBufAlgo::IBAprep(ROI& roi, ImageBuf& dst, cspan<const ImageBuf*> srcs,
+         dst.reset(spec, options.get_int("fill_zero_alloc")
+                             ? InitializePixels::Yes
+                             : InitializePixels::No);
++        if (!has_local_storage(dst))
++            return false;
+ 
+         // If we just allocated more channels than the caller will write,
+         // clear the extra channels.
+diff --git a/src/libOpenImageIO/imagebufalgo_channels.cpp b/src/libOpenImageIO/imagebufalgo_channels.cpp
+index 9edadc7..21f1973 100644
+--- a/src/libOpenImageIO/imagebufalgo_channels.cpp
++++ b/src/libOpenImageIO/imagebufalgo_channels.cpp
+@@ -141,6 +141,8 @@ ImageBufAlgo::channels(ImageBuf& dst, const ImageBuf& src, int nchannels,
+ 
+     // Update the image (realloc with the new spec)
+     dst.reset(newspec);
++    if (!dst.deep() && !dst.localpixels())
++        return false;  // The allocation failed
+ 
+     if (dst.deep()) {
+         // Deep case:
+@@ -275,6 +277,8 @@ ImageBufAlgo::channel_append(ImageBuf& dst, const ImageBuf& A,
+             dstspec.z_channel = B.spec().z_channel + A.nchannels();
+         set_roi(dstspec, roi);
+         dst.reset(dstspec);
++        if (!dst.deep() && !dst.localpixels())
++            return false;  // The allocation failed
+     }
+ 
+     bool ok;
+diff --git a/src/libOpenImageIO/imagebufalgo_copy.cpp b/src/libOpenImageIO/imagebufalgo_copy.cpp
+index 51a1385..d940005 100644
+--- a/src/libOpenImageIO/imagebufalgo_copy.cpp
++++ b/src/libOpenImageIO/imagebufalgo_copy.cpp
+@@ -204,7 +204,8 @@ ImageBufAlgo::copy(ImageBuf& dst, const ImageBuf& src, TypeDesc convert,
+             newspec.set_format(convert);
+         dst.reset(newspec);
+     }
+-    IBAprep(roi, &dst, &src, IBAprep_SUPPORT_DEEP);
++    if (!IBAprep(roi, &dst, &src, IBAprep_SUPPORT_DEEP))
++        return false;
+     if (dst.deep()) {
+         // If it's deep, figure out the sample allocations first, because
+         // it's not thread-safe to do that simultaneously with copying the
+diff --git a/src/libOpenImageIO/imagebufalgo_demosaic.cpp b/src/libOpenImageIO/imagebufalgo_demosaic.cpp
+index 4f135c1..9d42289 100644
+--- a/src/libOpenImageIO/imagebufalgo_demosaic.cpp
++++ b/src/libOpenImageIO/imagebufalgo_demosaic.cpp
+@@ -1048,7 +1048,8 @@ demosaic(ImageBuf& dst, const ImageBuf& src, KWArgs options, ROI roi,
+     dst_spec.alpha_channel = -1;
+     dst_spec.z_channel     = -1;
+ 
+-    IBAprep(dst_roi, &dst, &src, nullptr, &dst_spec);
++    if (!IBAprep(dst_roi, &dst, &src, nullptr, &dst_spec))
++        return false;
+ 
+     if (pattern.empty())
+         pattern = "auto";
+diff --git a/src/libOpenImageIO/imagebufalgo_xform.cpp b/src/libOpenImageIO/imagebufalgo_xform.cpp
+index beb7d1a..928c06f 100644
+--- a/src/libOpenImageIO/imagebufalgo_xform.cpp
++++ b/src/libOpenImageIO/imagebufalgo_xform.cpp
+@@ -1021,6 +1021,8 @@ ImageBufAlgo::fit(ImageBuf& dst, const ImageBuf& src, KWArgs options, ROI roi,
+         newspec.set_roi(newroi);
+         newspec.set_roi_full(newroi);
+         dst.reset(newspec);
++        if (!dst.localpixels())
++            return false;  // The allocation failed
+         ImageBuf::WrapMode wrap = ImageBuf::WrapMode_from_string("black");
+         ok &= warp_impl(dst, src, M, filterptr.get(), /*recompute_roi*/ false,
+                         wrap, /*edgeclamp*/ true, /*roi*/ {}, nthreads);
+diff --git a/src/libOpenImageIO/maketexture.cpp b/src/libOpenImageIO/maketexture.cpp
+index 3246e74..6b817ce 100644
+--- a/src/libOpenImageIO/maketexture.cpp
++++ b/src/libOpenImageIO/maketexture.cpp
+@@ -873,6 +873,10 @@ write_mipmap(ImageBufAlgo::MakeTextureMode mode, std::shared_ptr<ImageBuf>& img,
+                 smallspec.full_x = 0;
+                 smallspec.full_y = 0;
+                 small->reset(smallspec);  // Realocate with new size
++                if (small->has_error()) {
++                    errorfmt("{}", small->geterror());
++                    return false;
++                }
+                 img->set_full(img->xbegin(), img->xend(), img->ybegin(),
+                               img->yend(), img->zbegin(), img->zend());
+ 
+@@ -1262,6 +1266,10 @@ make_texture_impl(ImageBufAlgo::MakeTextureMode mode, const ImageBuf* input,
+         newspec.tile_width = newspec.tile_height = 0;
+         newspec.format                           = TypeDesc::FLOAT;
+         std::shared_ptr<ImageBuf> latlong(new ImageBuf(newspec));
++        if (latlong->has_error()) {
++            errorfmt("{}", latlong->geterror());
++            return false;
++        }
+         // Now lightprobe holds the original lightprobe, src is a blank
+         // image that will be the unwrapped latlong version of it.
+         bool ok = true;
+@@ -1293,6 +1301,10 @@ make_texture_impl(ImageBufAlgo::MakeTextureMode mode, const ImageBuf* input,
+         newspec.channelnames.push_back("b4_dhdt2");
+         newspec.channelnames.push_back("b5_dh2dsdt");
+         std::shared_ptr<ImageBuf> bumpslopes(new ImageBuf(newspec));
++        if (bumpslopes->has_error()) {
++            errorfmt("{}", bumpslopes->geterror());
++            return false;
++        }
+         bool ok;
+         OIIO_DISPATCH_COMMON_TYPES(ok, "bump_to_bumpslopes", bump_to_bumpslopes,
+                                    src->spec().format, *bumpslopes, *src,
