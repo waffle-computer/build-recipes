@@ -1,0 +1,22 @@
+--- a/test/common/doctest.h
++++ b/test/common/doctest.h
+@@ -294,7 +294,7 @@
+ 
+ #ifndef DOCTEST_CONFIG_NO_EXCEPTIONS
+ #if !defined(__cpp_exceptions) && !defined(__EXCEPTIONS) && !defined(_CPPUNWIND)                   \
+-        || defined(__wasi__)
++        || (defined(__wasi__) && !defined(__wasm_exception_handling__))
+ #define DOCTEST_CONFIG_NO_EXCEPTIONS
+ #endif // no exceptions
+ #endif // DOCTEST_CONFIG_NO_EXCEPTIONS
+@@ -309,7 +309,9 @@
+ #define DOCTEST_CONFIG_NO_TRY_CATCH_IN_ASSERTS
+ #endif // DOCTEST_CONFIG_NO_EXCEPTIONS && !DOCTEST_CONFIG_NO_TRY_CATCH_IN_ASSERTS
+ 
+-#ifdef __wasi__
++// wasm32-wasip1-threads has threads: without them thread_local becomes a plain global, so INFO()
++// contexts of concurrent asserts share one std::vector and corrupt the heap.
++#if defined(__wasi__) && !defined(_REENTRANT)
+ #define DOCTEST_CONFIG_NO_MULTITHREADING
+ #endif
+ 

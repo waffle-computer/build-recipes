@@ -164,29 +164,96 @@
     "progs/tty_settings.c",
     "progs/tty_settings.h"
   ],
-  "generated": [
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/codes.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/comp_captab.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/comp_userdefs.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/expanded.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/fallback.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/gen#.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/gen__#.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/lib_gen.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/lib_keyname.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/names.c",
-    "<scratch>/waffle-clear-wasi-*/build/ncurses/unctrl.c",
-    "<working directory>/../include/curses.h",
-    "<working directory>/../include/hashsize.h",
-    "<working directory>/../include/ncurses_cfg.h",
-    "<working directory>/../include/ncurses_def.h",
-    "<working directory>/../include/ncurses_dll.h",
-    "<working directory>/../include/parametrized.h",
-    "<working directory>/../include/term.h",
-    "<working directory>/../include/termcap.h",
-    "<working directory>/../include/unctrl.h",
-    "<working directory>/../ncurses/init_keytry.h"
-  ],
+  "generated": {
+    "from": {
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/codes.c": [
+        "ncurses/tinfo/MKcodes.awk",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/comp_captab.c": [
+        "ncurses/tinfo/MKcaptab.sh",
+        "ncurses/tinfo/MKcaptab.awk",
+        "ncurses/tinfo/make_hash.c",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/comp_userdefs.c": [
+        "ncurses/tinfo/MKuserdefs.sh",
+        "ncurses/tinfo/make_hash.c",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/expanded.c": [
+        "ncurses/tty/MKexpanded.sh",
+        "ncurses/curses.priv.h"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/fallback.c": ["ncurses/tinfo/MKfallback.sh"],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/gen#.c": [
+        "ncurses/base/MKlib_gen.sh",
+        "include/curses.h.in"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/gen__#.c": [
+        "ncurses/base/MKlib_gen.sh",
+        "include/curses.h.in"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/lib_gen.c": [
+        "ncurses/base/MKlib_gen.sh",
+        "include/curses.h.in"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/lib_keyname.c": [
+        "ncurses/base/MKkeyname.awk",
+        "ncurses/tinfo/MKkeys_list.sh",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/names.c": [
+        "ncurses/tinfo/MKnames.awk",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<scratch>/waffle-clear-wasi-*/build/ncurses/unctrl.c": ["ncurses/base/MKunctrl.awk"],
+      "<working directory>/../include/curses.h": [
+        "include/curses.h.in",
+        "include/MKkey_defs.sh",
+        "include/curses.events",
+        "include/curses.wide",
+        "include/curses.tail",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<working directory>/../include/hashsize.h": [
+        "include/MKhashsize.sh",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<working directory>/../include/ncurses_cfg.h": ["include/ncurses_cfg.hin"],
+      "<working directory>/../include/ncurses_def.h": [
+        "include/MKncurses_def.sh",
+        "include/ncurses_defs"
+      ],
+      "<working directory>/../include/ncurses_dll.h": ["include/ncurses_dll.h.in"],
+      "<working directory>/../include/parametrized.h": [
+        "include/MKparametrized.sh",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<working directory>/../include/term.h": [
+        "include/MKterm.h.awk.in",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ],
+      "<working directory>/../include/termcap.h": ["include/termcap.h.in"],
+      "<working directory>/../include/unctrl.h": ["include/unctrl.h.in"],
+      "<working directory>/../ncurses/init_keytry.h": [
+        "ncurses/tinfo/MKkeys_list.sh",
+        "ncurses/tinfo/make_keys.c",
+        "include/Caps",
+        "include/Caps-ncurses"
+      ]
+    },
+    "written": {}
+  },
   "licenses": {
     "included": [],
     "shipped": {

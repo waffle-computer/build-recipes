@@ -3,6 +3,8 @@ export interface SleepCase {
   readonly args: string[]
   readonly kind: "duration" | "error" | "metadata"
   readonly status: number
+  /** What stderr says first. Upstream uses GNU's words here. */
+  readonly message?: string
 }
 
 export const sleepCases: readonly SleepCase[] = [
@@ -20,12 +22,30 @@ export const sleepCases: readonly SleepCase[] = [
   { name: "missing operand", args: [], kind: "error", status: 1 },
   { name: "empty operand", args: [""], kind: "error", status: 1 },
   { name: "negative duration", args: ["--", "-1"], kind: "error", status: 1 },
-  { name: "invalid text", args: ["invalid"], kind: "error", status: 1 },
-  { name: "invalid suffix", args: ["1ms"], kind: "error", status: 1 },
+  {
+    name: "invalid text",
+    args: ["invalid"],
+    kind: "error",
+    status: 1,
+    message: "sleep: invalid time interval 'invalid'\n",
+  },
+  {
+    name: "invalid suffix",
+    args: ["1ms"],
+    kind: "error",
+    status: 1,
+    message: "sleep: invalid time interval '1ms'\n",
+  },
   { name: "NaN", args: ["NaN"], kind: "error", status: 1 },
   { name: "invalid option", args: ["--unknown"], kind: "error", status: 1 },
   { name: "invalid operand prevents waiting", args: ["30", "invalid"], kind: "error", status: 1 },
-  { name: "multiple invalid operands", args: ["bad", "worse"], kind: "error", status: 1 },
+  {
+    name: "multiple invalid operands",
+    args: ["bad", "worse"],
+    kind: "error",
+    status: 1,
+    message: "sleep: invalid time interval 'bad'\nsleep: invalid time interval 'worse'\n",
+  },
   { name: "help", args: ["--help"], kind: "metadata", status: 0 },
   { name: "version", args: ["--version"], kind: "metadata", status: 0 },
 ]

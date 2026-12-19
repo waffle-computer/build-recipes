@@ -23,12 +23,11 @@
     "trees.c",
     "trees.h",
     "uncompr.c",
-    "zconf.h",
-    "zconf.h.in",
     "zlib.h",
     "zutil.c",
     "zutil.h"
   ],
+  "inputs": ["zconf.h", "zconf.h.in"],
   "licenses": {
     "included": [],
     "shipped": {

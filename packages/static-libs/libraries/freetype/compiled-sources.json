@@ -1,13 +1,11 @@
 {
   "pin": "5c3a8e78f7b24c20b25b54ee575d6daa40007a5f4eea2845861c3409b3021747",
   "files": [
-    "devel/ftoption.h",
     "include/dlg/dlg.h",
     "include/dlg/output.h",
     "include/freetype/config/ftconfig.h",
     "include/freetype/config/ftheader.h",
     "include/freetype/config/ftmodule.h",
-    "include/freetype/config/ftoption.h",
     "include/freetype/config/ftstdlib.h",
     "include/freetype/config/integer-types.h",
     "include/freetype/config/mac-support.h",
@@ -409,6 +407,7 @@
     "src/winfonts/winfnt.c",
     "src/winfonts/winfnt.h"
   ],
+  "inputs": ["devel/ftoption.h", "include/freetype/config/ftoption.h"],
   "licenses": {
     "included": [],
     "shipped": {

@@ -12,7 +12,7 @@ const script = fileURLToPath(import.meta.url)
 const environment = { ...process.env, ...source.oracle.environment }
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 
-export function verifyGnuSleep() {
+function verifyGnuSleep() {
   const path = resolve(process.env.GNU_SLEEP ?? source.oracle.path)
   assert.equal(sha256(readFileSync(path)), source.oracle.sha256, "GNU sleep bytes changed")
   const result = spawnSync(path, ["--version"], {

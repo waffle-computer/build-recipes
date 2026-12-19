@@ -88,6 +88,7 @@
     "c/include/brotli/types.h",
     "c/tools/brotli.c"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

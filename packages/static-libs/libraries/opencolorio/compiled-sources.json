@@ -4,7 +4,6 @@
     "ext/sampleicc/src/include/icProfileHeader.h",
     "ext/sampleicc/src/include/iccProfileReader.h",
     "ext/xxHash/src/include/xxhash.h",
-    "include/OpenColorIO/OpenColorABI.h.in",
     "include/OpenColorIO/OpenColorAppHelpers.h",
     "include/OpenColorIO/OpenColorIO.h",
     "include/OpenColorIO/OpenColorTransforms.h",
@@ -16,7 +15,6 @@
     "src/OpenColorIO/BitDepthUtils.h",
     "src/OpenColorIO/CPUInfo.cpp",
     "src/OpenColorIO/CPUInfo.h",
-    "src/OpenColorIO/CPUInfoConfig.h.in",
     "src/OpenColorIO/CPUProcessor.cpp",
     "src/OpenColorIO/CPUProcessor.h",
     "src/OpenColorIO/Caching.cpp",
@@ -106,10 +104,8 @@
     "src/OpenColorIO/apphelpers/mergeconfigs/SectionMerger.h",
     "src/OpenColorIO/builtinconfigs/BuiltinConfigRegistry.cpp",
     "src/OpenColorIO/builtinconfigs/BuiltinConfigRegistry.h",
-    "src/OpenColorIO/builtinconfigs/CG.cpp.in",
     "src/OpenColorIO/builtinconfigs/CGConfig.cpp",
     "src/OpenColorIO/builtinconfigs/CGConfig.h",
-    "src/OpenColorIO/builtinconfigs/Studio.cpp.in",
     "src/OpenColorIO/builtinconfigs/StudioConfig.cpp",
     "src/OpenColorIO/builtinconfigs/StudioConfig.h",
     "src/OpenColorIO/fileformats/FileFormat3DL.cpp",
@@ -372,6 +368,13 @@
     "src/OpenColorIO/transforms/builtins/SonyCameras.h",
     "src/utils/NumberUtils.h",
     "src/utils/StringUtils.h"
+  ],
+  "inputs": [
+    "include/OpenColorIO/OpenColorABI.h.in",
+    "share/ocio/setup_ocio.sh.in",
+    "src/OpenColorIO/CPUInfoConfig.h.in",
+    "src/OpenColorIO/builtinconfigs/CG.cpp.in",
+    "src/OpenColorIO/builtinconfigs/Studio.cpp.in"
   ],
   "licenses": {
     "included": [],
