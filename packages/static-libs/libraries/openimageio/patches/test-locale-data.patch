@@ -1,0 +1,21 @@
+--- a/src/libutil/strutil_test.cpp
++++ b/src/libutil/strutil_test.cpp
+@@ -3,6 +3,7 @@
+ // https://github.com/AcademySoftwareFoundation/OpenImageIO
+ // clang-format off
+ 
++#include <clocale>
+ #include <cstdio>
+ 
+ #include <OpenImageIO/Imath.h>
+@@ -1539,7 +1540,9 @@
+         OIIO_CHECK_EQUAL_APPROX(Strutil::stof(numcstr), 123.45f);
+         std::cout << "unsafe float convert (default locale) " << numcstr << " = "
+                   << atof(numcstr) << "\n"; // NOLINT(cert-err34-c)
+-        OIIO_CHECK_EQUAL_APPROX(atof(numcstr), 123.0f); // NOLINT(cert-err34-c)
++        // musl accepts every locale name but has no locale data.
++        if (*std::localeconv()->decimal_point == ',')
++            OIIO_CHECK_EQUAL_APPROX(atof(numcstr), 123.0f); // NOLINT(cert-err34-c)
+ 
+         // Verify that Strutil::sprintf does the right thing, even when in a
+         // comma-based locale.
