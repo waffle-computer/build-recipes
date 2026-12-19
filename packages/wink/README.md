@@ -13,7 +13,26 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
   - `wink_smoke_waffle.c`: Runs the Mesa-Wink smoke suite with pixel checks for a depth texture sampled by the vertex shader alone and by both graphics stages, for drawing with more binding layouts than a small cache holds, for persistently mapped buffers that sharing contexts map, unmap, write, draw from and delete, for a fragment shader that only loads one image and only stores another, for thousands of draws that bind the same images, for drawing to a float texture through a 16-bit normalized view, for sampling textures through views whose format swaps a 16-bit normalized format with another of the same size, for reading a texture straight after uploading it and another one, and for draws in one batch that store to images of different sizes.
   - `wink_gears.c`: animated 3D Mesa gears on GLES 3.0 (`#version 300 es`) inside a Wayland `xdg_toplevel` window with live shrink + regrow resize rebinding.
   - `wink_gl33_scene.c`: OpenGL 3.2 Core (`#version 150 core`) 3D lit scene + offscreen RGBA8 FBO + `GL_R32UI` integer object-ID picking via `glReadPixels` + Wayland presentation.
+- `tests/wink_last_frame_test.c`: swaps a given number of frames and then nothing, for the browser test that looks at what a visible, hidden, closed or lost window shows.
 - `tests/wink_blender_caps.c`: `wink-blender-caps`, which answers whether Blender 5.2.6's OpenGL backend starts on the current WebGPU device. It repeats GHOST's core 4.6 to 4.3 context requests and the four `GLBackend::platform_init` checks (GL ≥ 4.3, ≥ 12 SSBO bindings, `GL_ARB_shader_draw_parameters`, `GL_ARB_clip_control`). It then prints one `WINK_BLENDER_CAPS` JSON receipt with the adapter, its limits, the GL versions Wink offers, the WebGPU caps that hold GL below 4.3, and each check's result. Exit code 0 means Blender would start; 3 means it would refuse.
+
+## Shared buffers
+
+When two contexts share a buffer, submitting one context leaves the other context's recorded draws in order. Before a synchronized map, Wink submits other contexts' pending writes to that buffer. The mapping then starts with the updated bytes. It can preserve an untouched word and still let the program write its old value back.
+
+[OpenGL 4.6, section 6.3](https://registry.khronos.org/OpenGL/specs/gl/glspec46.core.pdf#page=96) leaves the results undefined when an unsynchronized mapping overlaps pending operations. Wink preserves one ordering rule within a single context. If a draw reads one word, an update changes it, and an unsynchronized map writes a different word, the draw still sees the original value.
+
+## Swapping frames
+
+A swap that returns `WINK_OK` has handed its frame to the window. The frame is shown, or a newer one replaces it before its turn comes. No frame is dropped on its own, so the last one a program draws always stays in the window.
+
+- With a swap interval of 1 or more, a swap first waits until the frames before it were shown. The wait ends after one second, because a hidden page shows nothing. A program in a hidden window therefore runs at about one frame a second and can still handle its Wayland events between swaps. Mesa on native Wayland waits there without a limit.
+- With interval 0 or an unpaced surface, a swap does not wait for the window to show the previous frame.
+- When the compositor holds four buffers, Wink waits up to one second for a release, then tries to get the next frame even if all four are still busy. If the runtime refuses the frame because 64 earlier frames are unfinished, Wink retries within that same second. If it still cannot get a frame, the swap returns `WINK_ERROR_NO_CANVAS` and leaves earlier frames queued.
+- If the Wayland socket is full after a commit, the swap waits up to one second to flush it. A timeout returns `WINK_ERROR_NO_CANVAS`. Wayland still owns the queued commit, so it can reach the window later.
+- When the window is gone, the swap returns `WINK_ERROR_NO_CANVAS`.
+
+Windows need `@waffle-os/runtime` 0.0.206 or later, the first version where a new frame can replace one that waits. On an earlier one, every swap fails with `WINK_ERROR_NO_CANVAS`. `waffleHostInterface` is 8 on both sides of that change, so checking it does not help.
 
 ## WGSL cache
 

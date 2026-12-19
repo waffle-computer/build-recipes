@@ -1,8 +1,11 @@
+#define _GNU_SOURCE 1
 #include <errno.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <wayland-client.h>
 #include "waffle-webgpu-v1-client-protocol.h"
@@ -17,7 +20,8 @@
 
 /* Minimal libwayland stub to deterministically drive src/wayland/wayland_surface.c
    through EAGAIN on wl_display_flush after wl_surface_commit and verify recovery. */
-static int g_flush_mode = 0; /* 0 = OK, 1 = EAGAIN once then OK, 2 = EPIPE */
+enum { FLUSH_OK, FLUSH_AGAIN_ONCE, FLUSH_BROKEN, DISPLAY_FD = 17 };
+static int g_flush_mode = FLUSH_OK;
 static int g_flush_calls = 0;
 static int g_commit_calls = 0;
 static int g_abandon_calls = 0;
@@ -27,7 +31,13 @@ static const struct wl_registry_listener *g_reg_listener = NULL;
 static void *g_reg_data = NULL;
 static const struct waffle_webgpu_surface_v1_listener *g_surf_listener = NULL;
 static void *g_surf_data = NULL;
+static const struct wl_buffer_listener *g_buffer_listener = NULL;
+static void *g_buffer_data = NULL;
 static int g_roundtrip_step = 0;
+static int g_display_error = 0;
+static int g_dispatch_result = 0;
+static int g_release_on_dispatch = 0;
+static struct timespec g_dispatch_timeout;
 
 static int g_dummy_display = 1;
 static int g_dummy_surface = 2;
@@ -64,6 +74,9 @@ int wl_proxy_add_listener(struct wl_proxy *proxy, void (**impl)(void), void *dat
     } else if (proxy == (struct wl_proxy *)&g_dummy_gpu_surf) {
         g_surf_listener = (const struct waffle_webgpu_surface_v1_listener *)impl;
         g_surf_data = data;
+    } else if (proxy == (struct wl_proxy *)&g_dummy_buffer) {
+        g_buffer_listener = (const struct wl_buffer_listener *)impl;
+        g_buffer_data = data;
     }
     return 0;
 }
@@ -120,15 +133,46 @@ int wl_display_dispatch_queue_pending(struct wl_display *d, struct wl_event_queu
     return 0;
 }
 
+int wl_display_dispatch_queue_timeout(
+    struct wl_display *d,
+    struct wl_event_queue *q,
+    const struct timespec *timeout
+) {
+    (void)d; (void)q;
+    g_dispatch_timeout = *timeout;
+    if (g_release_on_dispatch) {
+        g_release_on_dispatch = 0;
+        g_buffer_listener->release(g_buffer_data, (struct wl_buffer *)&g_dummy_buffer);
+    }
+    return g_dispatch_result;
+}
+
+int wl_display_get_error(struct wl_display *d) {
+    (void)d;
+    return g_display_error;
+}
+
+int wl_display_get_fd(struct wl_display *d) {
+    (void)d;
+    return DISPLAY_FD;
+}
+
+int ppoll(struct pollfd *fds, nfds_t n, const struct timespec *timeout, const sigset_t *mask) {
+    CHECK(n == 1 && fds->fd == DISPLAY_FD && fds->events == POLLOUT, "wait for display writable");
+    CHECK(timeout != NULL && mask == NULL, "bounded wait");
+    fds->revents = POLLHUP;
+    return 1;
+}
+
 int wl_display_flush(struct wl_display *d) {
     (void)d;
     g_flush_calls += 1;
-    if (g_flush_mode == 1) {
-        g_flush_mode = 0; /* Next retry succeeds! */
+    if (g_flush_mode == FLUSH_AGAIN_ONCE) {
+        g_flush_mode = FLUSH_OK;
         errno = EAGAIN;
         return -1;
     }
-    if (g_flush_mode == 2) {
+    if (g_flush_mode == FLUSH_BROKEN) {
         errno = EPIPE;
         return -1;
     }
@@ -154,7 +198,7 @@ int main(void) {
        - Must return FLUSH_PENDING (NOT abort/abandon!)
        - Must NOT mark surface revoked
        - Subsequent poll_private_queue must retry wl_display_flush non-blockingly and recover! */
-    g_flush_mode = 1;
+    g_flush_mode = FLUSH_AGAIN_ONCE;
     int rc = bridge->redeem_and_commit(ws, 1u, 128u, 128u);
     CHECK(rc == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING, "EAGAIN after commit returns FLUSH_PENDING");
     CHECK(g_commit_calls == 1 && g_redeem_calls == 1 && g_abandon_calls == 0, "committed once, zero abandon");
@@ -170,12 +214,45 @@ int main(void) {
     CHECK(rc == WAFFLE_WGPU_WAYLAND_COMMIT_OK, "subsequent frame returns OK");
     CHECK(g_commit_calls == 2 && g_abandon_calls == 0, "second commit with zero abandon");
 
-    /* 3. Hard EPIPE after wl_surface_commit returns ERROR_AFTER_COMMIT (so surface.c never calls abandon!) */
-    g_flush_mode = 2;
+    /* 3. A wait hands back released buffers, and only a display error ends the surface. */
+    CHECK(bridge->held_buffers(ws) == 2u, "both committed buffers are held");
+    g_release_on_dispatch = 1;
+    bridge->dispatch_private_queue(ws, UINT64_C(1500000000));
+    CHECK(g_dispatch_timeout.tv_sec == 1 && g_dispatch_timeout.tv_nsec == 500000000, "timeout passed on");
+    CHECK(bridge->held_buffers(ws) == 1u, "the released buffer is not held");
+    g_dispatch_result = -1;
+    bridge->dispatch_private_queue(ws, 0u);
+    CHECK(bridge->revoke_reason(ws) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE, "an interrupted wait is harmless");
+
+    /* 4. Hard EPIPE after wl_surface_commit returns ERROR_AFTER_COMMIT (so surface.c never calls abandon!) */
+    g_flush_mode = FLUSH_BROKEN;
     rc = bridge->redeem_and_commit(ws, 3u, 128u, 128u);
     CHECK(rc == WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT, "EPIPE after commit returns ERROR_AFTER_COMMIT");
     CHECK(g_abandon_calls == 0, "zero abandon after commit");
     CHECK(bridge->revoke_reason(ws) == WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST, "fatal flush marks surface lost");
+
+    g_display_error = EPIPE;
+    g_roundtrip_step = 0;
+    WaffleWgpuWaylandSurface *other = bridge->bind(&g_dummy_display, &g_dummy_surface, &binding_id, &resize_gen);
+    CHECK(other != NULL && bridge->revoke_reason(other) == WAFFLE_WGPU_WAYLAND_REVOKE_NONE, "second bind");
+    bridge->dispatch_private_queue(other, 0u);
+    CHECK(
+        bridge->revoke_reason(other) == WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST,
+        "a display error during a wait loses the surface"
+    );
+    bridge->destroy(other);
+
+    g_display_error = 0;
+    g_roundtrip_step = 0;
+    WaffleWgpuWaylandSurface *hung = bridge->bind(&g_dummy_display, &g_dummy_surface, &binding_id, &resize_gen);
+    CHECK(hung != NULL, "bind before hangup");
+    g_flush_mode = FLUSH_AGAIN_ONCE;
+    CHECK(bridge->redeem_and_commit(hung, 4u, 128u, 128u) == WAFFLE_WGPU_WAYLAND_COMMIT_FLUSH_PENDING,
+          "commit queued before hangup");
+    CHECK(bridge->flush_commit(hung, UINT64_C(1000000000)) == WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT,
+          "hangup fails a queued commit");
+    CHECK(bridge->revoke_reason(hung) == WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST, "hangup loses the surface");
+    bridge->destroy(hung);
 
     bridge->destroy(ws);
     printf("PASS wayland-eagain-unit\n");

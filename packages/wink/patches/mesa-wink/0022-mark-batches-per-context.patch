@@ -1,0 +1,299 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Give each context its own mark for what its unsubmitted draws use.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -3150,8 +3150,7 @@ struct gex_wgpu_context {
+    bool batch_touched_overflowed;
+    /* The buffers the pending batch may write, for the shadows its submit
+     * leaves behind the device (gex_wgpu_batch_writes). Their own references:
+-    * with a shared batch_bit, batch_touched may be another context's to
+-    * hold. */
++    * batch_touched may have had no room for one. */
+    struct gex_wgpu_batch_write {
+       struct pipe_resource *resource;
+       /* Whether the shadow was given all the bytes, or any, and shadow_reads
+@@ -3166,9 +3165,11 @@ struct gex_wgpu_context {
+    /* Moves each time the touched list is let go of. */
+    uint64_t batch_serial;
+    /* This context's bit in a resource's in_batch and staged_by and a buffer
+-    * version's readers. A screen driven from one thread gives each context
+-    * its own; otherwise every context shares GEX_WGPU_SHARED_BATCH_BIT, and
+-    * one context's submit clears them all, as a single flag did. */
++    * version's readers. Past 31 live contexts the rest share
++    * GEX_WGPU_SHARED_BATCH_BIT, which any of them clears for all: their
++    * batches are taken to use everything (gex_wgpu_batch_conflicts).
++    * Setting and clearing bits is not atomic: the frontend runs the driver
++    * on one thread at a time, as Wink does. */
+    uint32_t batch_bit;
+    /* gex_wgpu_batch_touch_range is touching: the range is noted by it. */
+    bool touch_ranged;
+@@ -20123,7 +20124,10 @@ gex_wgpu_batch_touch(struct gex_wgpu_context *ctx,
+    /* Read with no known extent: all of it. */
+    if (!ctx->touch_ranged && gex_wgpu_ranges_on())
+       gex->read_whole |= ctx->batch_bit;
+-   if (gex->in_batch & ctx->batch_bit)
++   /* Another context that shares the bit may have set it, and does not hold
++    * the resource for this one. */
++   if ((gex->in_batch & ctx->batch_bit) &&
++       ctx->batch_bit != GEX_WGPU_SHARED_BATCH_BIT)
+       return;
+    if (ctx->batch_touched_count >= ARRAY_SIZE(ctx->batch_touched)) {
+       /* Nowhere left to hold a reference, so the batch can no longer promise
+@@ -20175,6 +20179,7 @@ gex_wgpu_batch_conflicts(struct gex_wgpu_context *ctx,
+     * error. Overflow has to mean "assume everything conflicts". */
+    return ctx->pending_encoder &&
+           (!resource || ctx->batch_touched_overflowed ||
++           ctx->batch_bit == GEX_WGPU_SHARED_BATCH_BIT ||
+            (gex_resource(resource)->in_batch & ctx->batch_bit));
+ }
+ 
+@@ -22744,8 +22749,8 @@ gex_wgpu_subdata_rename(struct gex_wgpu_context *ctx,
+        resource->target != PIPE_BUFFER || !gex->buffer ||
+        (uint64_t)offset + size > resource->width0)
+       return gex_wgpu_refuse_rename(GEX_WGPU_NORENAME_OTHER);
+-   /* Versions are shared out by the contexts' pending batches, which only a
+-    * screen driven from one thread can tell apart; elsewhere one context. */
++   /* Nothing locks the versions, so only a screen that promises one thread
++    * shares them out between contexts; elsewhere one context. */
+    if (screen->one_thread ? screen->batch_bit_shared != 0
+                           : screen->live_contexts > 1)
+       return gex_wgpu_refuse_rename(GEX_WGPU_NORENAME_CONTEXTS);
+@@ -54547,12 +54552,10 @@ gex_wgpu_context_destroy(struct pipe_context *pipe)
+       simple_mtx_lock(&gex->cache_lock);
+       --gex->live_contexts;
+       struct gex_wgpu_context *dying = (struct gex_wgpu_context *)pipe;
+-      if (dying->batch_bit == GEX_WGPU_SHARED_BATCH_BIT) {
+-         if (gex->one_thread)
+-            --gex->batch_bit_shared;
+-      } else {
++      if (dying->batch_bit == GEX_WGPU_SHARED_BATCH_BIT)
++         --gex->batch_bit_shared;
++      else
+          gex->batch_bits_used &= ~dying->batch_bit;
+-      }
+       simple_mtx_unlock(&gex->cache_lock);
+    }
+    struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
+@@ -54703,13 +54706,12 @@ gex_wgpu_context_create(struct pipe_screen *screen, void *priv, unsigned flags)
+       simple_mtx_lock(&gex->cache_lock);
+       const uint32_t free_bits =
+          ~gex->batch_bits_used & ~GEX_WGPU_SHARED_BATCH_BIT;
+-      if (gex->one_thread && free_bits) {
++      if (free_bits) {
+          ctx->batch_bit = free_bits & -free_bits;
+          gex->batch_bits_used |= ctx->batch_bit;
+       } else {
+          ctx->batch_bit = GEX_WGPU_SHARED_BATCH_BIT;
+-         if (gex->one_thread)
+-            ++gex->batch_bit_shared;
++         ++gex->batch_bit_shared;
+       }
+       simple_mtx_unlock(&gex->cache_lock);
+    }
+--- a/wink/test/wink_map_model.h
++++ b/wink/test/wink_map_model.h
+@@ -1097,11 +1097,12 @@ model_report(struct model_run *r, uint32_t seed, struct model_op *ops, unsigned
+  * does next makes the driver send bytes of its copy of the buffer, or replace
+  * that with what the GPU has. A's draw still has to come before its write, and
+  * A, and B once A has finished, have to see the write. */
+-enum { MODEL_LAST_WORD = (MODEL_WORDS - 1) * 4, MODEL_HELD_OPS = 4, MODEL_AFTER_OPS = 5 };
++enum { MODEL_LAST_WORD = (MODEL_WORDS - 1) * 4, MODEL_HELD_OPS = 8, MODEL_AFTER_OPS = 5 };
+ 
+ #define MODEL_HELD_DRAW {.kind = MODEL_DRAW_VERTICES, .length = 16, .waits = true}
+-#define MODEL_HELD_WRITE                                                                  \
+-   {.kind = MODEL_SUBDATA, .offset = 4, .length = 4, .value = 34, .waits = true}
++#define MODEL_HELD_WRITE_AT(at)                                                           \
++   {.kind = MODEL_SUBDATA, .offset = at, .length = 4, .value = 34, .waits = true}
++#define MODEL_HELD_WRITE MODEL_HELD_WRITE_AT(4)
+ #define MODEL_HELD_SHADER                                                                 \
+    {.kind = MODEL_ADD, .picks = 1, .pick = {4}, .value = 1, .waits = true},               \
+    {.kind = MODEL_SERVER_BARRIER, .waits = true}
+@@ -1119,6 +1120,14 @@ static const struct {
+    {"A writes it and then copies into it", {
+       MODEL_HELD_DRAW, MODEL_HELD_WRITE,
+       {.kind = MODEL_COPY_IN, .offset = 4096, .length = 4, .to = 4096, .waits = true}}, 3},
++   /* B's map reads the buffer back between A's two writes. */
++   {"A writes it, B maps a word and A writes it again", {
++      MODEL_HELD_SHADER, MODEL_HELD_DRAW, MODEL_HELD_WRITE,
++      {.kind = MODEL_MAP, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4,
++       .flags = GL_MAP_WRITE_BIT},
++      {.kind = MODEL_UNMAP, .ctx = 1},
++      {.kind = MODEL_FINISH, .ctx = 1},
++      MODEL_HELD_WRITE_AT(8)}, 8},
+ };
+ 
+ static const struct model_op model_meanwhile[][3] = {
+@@ -1188,6 +1197,52 @@ model_held_writes(struct model_run *r)
+    }
+ }
+ 
++/* One context draws from a buffer. The other one uses it too and submits, and
++ * the first then writes what its own draw, still not submitted, reads. */
++enum { MODEL_BOTH_OPS = 5 };
++static const struct {
++   bool immutable, large;
++   struct model_op ops[MODEL_BOTH_OPS];
++   unsigned count;
++} model_both_use[] = {
++   {true, true, {
++      {.kind = MODEL_COPY_OUT, .ctx = 1, .length = 4},
++      {.kind = MODEL_FRAME, .ctx = 1, .waits = true},
++      {.kind = MODEL_DRAW_INDICES, .offset = 12, .length = 4, .to = 12, .waits = true},
++      {.kind = MODEL_CLEAR_BYTES, .ctx = 1, .offset = 8189, .length = 3, .value = 17,
++       .waits = true},
++      {.kind = MODEL_SUBDATA, .offset = 12, .length = 8, .value = 17}}, 5},
++   {false, false, {
++      {.kind = MODEL_DRAW_STORE, .ctx = 1, .value = 34, .picks = 3, .pick = {6, 7, 8}},
++      {.kind = MODEL_FRAME, .ctx = 1, .waits = true},
++      {.kind = MODEL_DRAW_VERTICES, .offset = 8188, .length = 4, .to = 4, .waits = true},
++      {.kind = MODEL_ADD, .ctx = 1, .value = 1, .picks = 1, .pick = {3}, .waits = true},
++      {.kind = MODEL_SUBDATA, .offset = 8188, .length = 4, .value = 1}}, 5},
++   {false, false, {
++      {.kind = MODEL_DRAW_VERTICES, .offset = 4096, .length = 16, .to = 4096, .waits = true},
++      {.kind = MODEL_DRAW_VERTICES, .ctx = 1, .offset = 4092, .length = 16, .to = 8176,
++       .waits = true},
++      {.kind = MODEL_FENCE, .waits = true},
++      {.kind = MODEL_SUBDATA, .ctx = 1, .offset = 4096, .length = 16, .value = 1,
++       .waits = true}}, 4},
++   {true, true, {
++      {.kind = MODEL_DRAW_INDICES, .offset = 8188, .length = 4, .to = 20, .waits = true},
++      {.kind = MODEL_DRAW_STORE, .ctx = 1, .value = 2, .picks = 3, .pick = {2, 3, 4},
++       .waits = true},
++      {.kind = MODEL_SUBDATA, .offset = 8188, .length = 4, .value = 34}}, 3},
++};
++
++static void
++model_both_write(struct model_run *r)
++{
++   for (unsigned i = 0; i < MODEL_COUNT(model_both_use); ++i) {
++      model_start(r, model_both_use[i].immutable | model_both_use[i].large << 2);
++      model_run_all(r, model_both_use[i].ops, model_both_use[i].count);
++      model_end(r);
++      CHECK(!r->m.failure[0], "both contexts use a buffer, sequence %u: %s", i, r->m.failure);
++   }
++}
++
+ static bool
+ model_seed(struct model_run *r, uint32_t seed, unsigned *ran)
+ {
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -2392,6 +2392,94 @@ map_after_unflushed(GLuint prog)
+    p_glDeleteBuffers(1, &buffer);
+ }
+ 
++enum { IDLE_DRAWS_FIRST, IDLE_DRAWS_LAST, IDLE_ORDERS };
++/* Wink keeps its own copy of small buffers and writes those another way. */
++enum { SMALL_BUFFER_BYTES = 4, LARGE_BUFFER_BYTES = 128 << 10 };
++
++/* A red point at the centre, its color from the first texel of `buffer`. */
++static void
++draw_colored_point(GLuint prog, GLuint vao, GLuint buffer, bool center)
++{
++   if (center) {
++      p_glClearColor(0, 0, 0, 1);
++      p_glClear(GL_COLOR_BUFFER_BIT);
++   }
++   p_glViewport(0, 0, center ? W : 8, center ? H : 8);
++   p_glBindVertexArray(vao);
++   p_glUseProgram(prog);
++   p_glBindBuffer(GL_ARRAY_BUFFER, buffer);
++   const GLuint color = p_glGetAttribLocation(prog, "color");
++   p_glVertexAttribPointer(color, 4, GL_UNSIGNED_BYTE, GL_TRUE, 4, NULL);
++   p_glEnableVertexAttribArray(color);
++   p_glDrawArrays(GL_POINTS, 0, 1);
++}
++
++/* Two contexts with work recorded that uses one buffer, neither flushed as the
++ * other is made current. One submits; the other's next write to the buffer
++ * still comes after its own draw. */
++static void
++open_batches_share_buffer(wink_context *original, wink_surface *surface)
++{
++   static const char *const order[IDLE_ORDERS] = {"the other drew first", "the other drew last"};
++   static const uint8_t red[4] = {255, 0, 0, 255}, green[4] = {0, 255, 0, 255};
++   const GLuint prog = link_program(
++      "#version 150 core\nin vec4 color; out vec4 shown;\n"
++      "void main() { shown = color; gl_Position = vec4(0.001, 0.001, 0, 1); }\n",
++      "#version 150 core\nin vec4 shown; out vec4 color; void main() { color = shown; }\n",
++      "open batches share a buffer");
++   wink_context *contexts[2];
++   GLuint vao[2];
++   unsigned created = 0;
++   uint8_t *bytes = calloc(1, LARGE_BUFFER_BYTES);
++   CHECK(bytes, "open batches share a buffer: allocation failed");
++   if (!bytes)
++      goto cleanup;
++   for (; created < 2; ++created) {
++      contexts[created] = shared_context_flags(original, WINK_CONTEXT_RELEASE_NONE,
++                                               "open batches share a buffer");
++      if (!contexts[created])
++         goto cleanup;
++      wink_make_current(contexts[created], surface, surface);
++      p_glGenVertexArrays(1, &vao[created]);
++   }
++   memcpy(bytes, red, sizeof(red));
++   for (unsigned i = 0; i < IDLE_ORDERS * 2; ++i) {
++      const GLsizeiptr size = i < IDLE_ORDERS ? SMALL_BUFFER_BYTES : LARGE_BUFFER_BYTES;
++      GLuint buffer;
++      uint8_t px[4];
++      const unsigned first = i % IDLE_ORDERS == IDLE_DRAWS_FIRST;
++      wink_make_current(contexts[0], surface, surface);
++      p_glGenBuffers(1, &buffer);
++      p_glBindBuffer(GL_ARRAY_BUFFER, buffer);
++      p_glBufferData(GL_ARRAY_BUFFER, size, bytes, GL_STATIC_DRAW);
++      p_glFinish();
++      for (unsigned turn = 0; turn < 2; ++turn) {
++         const unsigned who = turn ^ first;
++         wink_make_current(contexts[who], surface, surface);
++         draw_colored_point(prog, vao[who], buffer, who == 0);
++      }
++      wink_make_current(contexts[1], surface, surface);
++      p_glFinish();
++      wink_make_current(contexts[0], surface, surface);
++      p_glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(green), green);
++      read_center(px, W, H);
++      CHECK(near(px, 255, 0, 0), "open batches share a buffer of %d bytes, %s: drew %u,%u,%u, wanted 255,0,0",
++            (int)size, order[i % IDLE_ORDERS], px[0], px[1], px[2]);
++      p_glDeleteBuffers(1, &buffer);
++   }
++cleanup:
++   for (unsigned i = 0; i < created; ++i) {
++      wink_make_current(contexts[i], surface, surface);
++      p_glDeleteVertexArrays(1, &vao[i]);
++      CHECK(p_glGetError() == GL_NO_ERROR, "open batches share a buffer: GL error");
++   }
++   wink_make_current(original, surface, surface);
++   for (unsigned i = 0; i < created; ++i)
++      wink_context_destroy(contexts[i]);
++   p_glDeleteProgram(prog);
++   free(bytes);
++}
++
+ static void
+ map_shared_with_shader(wink_context *original, wink_surface *surface)
+ {
+@@ -2439,11 +2527,8 @@ map_model(wink_context *first, wink_context *other, wink_surface *surface, bool
+    wink_make_current(first, surface, surface);
+    run.contexts[0] = model_context(first);
+    model_held_writes(&run);
+-   /* With both batches open, a submit by one context also clears the marks of
+-    * what the other's uses (GEX_WGPU_SHARED_BATCH_BIT), which the random
+-    * sequences run into. */
+-   if (!holds_batches)
+-      model_seeds(&run);
++   model_both_write(&run);
++   model_seeds(&run);
+    wink_make_current(other, surface, surface);
+    model_context_end(&run.contexts[1]);
+    wink_make_current(first, surface, surface);
+@@ -4169,6 +4254,7 @@ exercise(const char *label, int api, wink_surface *surface)
+ 
+    if (api == WINK_API_OPENGL_CORE) {
+       shared_map_coherence(ctx, surface);
++      open_batches_share_buffer(ctx, surface);
+       vertex_input_types();
+       snorm_attachments();
+       norm16_filtering();

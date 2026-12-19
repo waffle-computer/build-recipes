@@ -385,7 +385,7 @@ export function encodeMockSurfaceCapabilitiesPayload(): Uint8Array {
   b.u64(BigInt(usages.reduce((bits, usage) => bits | gpuBitflag("texture_usage", usage), 0)))
   const lists = [
     ["texture_format", ["BGRA8_unorm", "RGBA8_unorm", "RGBA16_float"]],
-    ["present_mode", ["fifo"]],
+    ["present_mode", ["fifo", "mailbox"]],
     ["composite_alpha_mode", ["opaque", "premultiplied"]],
   ] as const
   for (const [enumName, entries] of lists) {
