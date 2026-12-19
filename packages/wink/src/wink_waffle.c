@@ -1086,13 +1086,15 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
 
     WGPUStatus present = wgpuSurfacePresent(surf);
     wgpuTextureRelease(current.texture);
-    if (present != WGPUStatus_Success) {
-        if (surface_has_resize_revoke(surf)) {
-            return rebind_swap_state(io_configured, io_confirmed);
-        }
-        return fail_swap_state(io_configured, io_confirmed);
+    if (present == WGPUStatus_Success) return WINK_WAFFLE_SWAP_OK;
+
+    WinkWaffleSurfaceHealth health = wink_waffle_surface_health(surf);
+    /* A flush timeout leaves the committed frame in Wayland's queue. */
+    if (health == WINK_WAFFLE_SURFACE_HEALTHY) return WINK_WAFFLE_SWAP_NO_CANVAS;
+    if (health == WINK_WAFFLE_SURFACE_NEEDS_REBIND) {
+        return rebind_swap_state(io_configured, io_confirmed);
     }
-    return WINK_WAFFLE_SWAP_OK;
+    return fail_swap_state(io_configured, io_confirmed);
 }
 
 void wink_waffle_yield_frames(int frames) {

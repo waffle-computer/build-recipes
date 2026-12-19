@@ -64,7 +64,8 @@ typedef struct WaffleWgpuWaylandBridge {
 /** Registers a Wayland surface bridge implementation with libwaffle-webgpu.a. */
 void waffle_wgpu_register_wayland_bridge(const WaffleWgpuWaylandBridge *bridge);
 
-/** Returns nonzero if presentation failed asynchronously or synchronously on this surface. */
+/** Returns nonzero for a persistent presentation failure. A mailbox flush timeout
+    returns an error from wgpuSurfacePresent but leaves this flag clear. */
 WGPUBool waffle_wgpu_surface_is_present_failed(WGPUSurface surface);
 
 /** Returns nonzero if this surface is currently awaiting a frame-credit reply after Timeout. */

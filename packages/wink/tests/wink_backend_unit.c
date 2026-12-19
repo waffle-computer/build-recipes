@@ -720,6 +720,22 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
     );
     assert(g_mock.configure_calls == prev_configures);
 
+    /* A blocked flush spends the ticket. Reconfiguring would cancel queued commits. */
+    g_mock.fail_surface_present = true;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_NO_CANVAS
+    );
+    assert(configured && confirmed);
+    g_mock.fail_surface_present = false;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_OK
+    );
+    assert(g_mock.configure_calls == prev_configures);
+    assert(g_mock.unconfigure_calls == 3);
+    assert(g_mock.live_textures == 0 && g_mock.live_queues == 0);
+
     /* 6. The wait for the last frame has an end, and a lost device has none to wait for. */
     wink_waffle_wait_shown(&surf);
     assert(g_mock.wait_shown_calls == 1);
