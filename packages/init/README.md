@@ -29,6 +29,14 @@ SHELL = "/bin/bash"
 TERM = "xterm-256color"
 ```
 
+## Shutdown
+
+1. Every process gets `SIGTERM`.
+2. An interactive shell ignores `SIGTERM`. When the shells `init` started are all that is left and wait at their prompts, they get `SIGHUP`, save their history and leave. One that is still there half a second later gets it again, because bash can miss a `SIGHUP` that arrives while it draws its prompt. Any other program still running keeps this step waiting, so a program that handles `SIGTERM` has the whole timeout to finish.
+3. Whatever is left after `shutdown_timeout_ms` gets `SIGKILL`. Then `init` calls `sync(2)` and `reboot(2)`.
+
+The second step covers `bash`, `dash` and `sh` started by `init` with options only. A script, a `-c` command, a program the shell replaced itself with, a stopped job and a shell started from another shell wait for the timeout if `SIGTERM` doesn't end them. An interactive shell's own `TERM` trap can be cut short by the hangup.
+
 ## Control protocols (NDJSON, max 16 KiB/frame)
 
 - `/run/init.sock` (`0600`, `O_CLOEXEC`): accepts `{"cmd":"reboot"|"poweroff"|"halt"|"status","timeout_ms"?:N}` and replies `{"ok":true,...}` or `{"ok":false,"error":"..."}`.

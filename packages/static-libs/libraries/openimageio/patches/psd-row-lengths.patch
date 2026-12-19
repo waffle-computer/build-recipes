@@ -1,0 +1,64 @@
+From OpenImageIO's main branch: https://github.com/AcademySoftwareFoundation/OpenImageIO/pull/5591
+Run-length encoded rows were allocated before their lengths were checked against the file's size.
+
+diff --git a/src/psd.imageio/psdinput.cpp b/src/psd.imageio/psdinput.cpp
+index 688e3e3..54d511c 100644
+--- a/src/psd.imageio/psdinput.cpp
++++ b/src/psd.imageio/psdinput.cpp
+@@ -284,6 +284,7 @@ private:
+     bool load_layer_channels(Layer& layer);
+     bool load_layer_channel(Layer& layer, ChannelInfo& channel_info);
+     bool read_rle_lengths(uint32_t height, std::vector<uint32_t>& rle_lengths);
++    bool check_rle_lengths(cspan<uint32_t> rle_lengths, uint64_t available);
+ 
+     //Global Mask Info
+     bool load_global_mask_info();
+@@ -1823,6 +1824,9 @@ PSDInput::load_layer_channel(Layer& layer, ChannelInfo& channel_info)
+         }
+         channel_info.data_length = channel_info.data_length
+                                    - (channel_info.data_pos - start_pos);
++        if (!check_rle_lengths(channel_info.rle_lengths,
++                               channel_info.data_length))
++            return false;
+         if (height) {
+             channel_info.row_pos[0] = channel_info.data_pos;
+             for (uint32_t i = 1; i < height; ++i)
+@@ -1897,6 +1901,23 @@ PSDInput::read_rle_lengths(uint32_t height, std::vector<uint32_t>& rle_lengths)
+ 
+ 
+ 
++// Sum of a channel's RLE row lengths must fit in the bytes available for it.
++bool
++PSDInput::check_rle_lengths(cspan<uint32_t> rle_lengths, uint64_t available)
++{
++    uint64_t total = 0;
++    for (uint32_t len : rle_lengths)
++        total += len;
++    if (total > available) {
++        errorfmt("RLE row lengths ({} bytes) exceed available data ({} bytes)",
++                 total, available);
++        return false;
++    }
++    return true;
++}
++
++
++
+ bool
+ PSDInput::load_global_mask_info()
+ {
+@@ -2093,6 +2114,14 @@ PSDInput::load_image_data()
+                 return false;
+         }
+     }
++    if (compression == Compression_RLE) {
++        int64_t file_size = ioproxy() ? ioproxy()->size() : 0;
++        int64_t remaining = std::max(file_size - iotell(), int64_t(0));
++        for (ChannelInfo& channel_info : m_image_data.channel_info) {
++            if (!check_rle_lengths(channel_info.rle_lengths, remaining))
++                return false;
++        }
++    }
+     bool ok = true;
+     for (ChannelInfo& channel_info : m_image_data.channel_info) {
+         channel_info.row_pos.resize(m_header.height);

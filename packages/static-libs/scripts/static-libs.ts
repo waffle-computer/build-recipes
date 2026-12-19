@@ -432,15 +432,15 @@ export async function ensureStaticLibraries(
  * Build `libraries/<library>/consumer` in the scrubbed build environment against the store
  * entries of the library and its declared dependency closure (taken from `installed`, as
  * `ensureStaticLibraries` returns it), the way a downstream CMake project links the package:
- * through its exported CMake config or pkg-config file and the emulations it declares. Returns
- * the linked program, written to `outputDir`.
+ * through its exported CMake config or pkg-config file and the emulations it declares. Writes the
+ * linked program and the recipe's helper programs to `outputDir`.
  */
 export async function buildConsumer(
   library: StaticLibrary,
   installed: ReadonlyMap<StaticLibrary, InstalledStaticLibrary>,
   outputDir: string,
   options: EnsureOptions = {},
-): Promise<string> {
+): Promise<void> {
   const env = options.env ?? process.env
   const own = installed.get(library)
   assert.ok(own, `${library} is not installed`)
@@ -472,11 +472,13 @@ export async function buildConsumer(
     })
     const consumerEnv = pkgConfigEnv(host.env, pkgConfigLibdir)
     runTool(host.tools.cmake, baseConfigureArgs(dirs, prefixes, toolchain), scratch, consumerEnv)
-    buildTargets(host, dirs.build, [CONSUMER_PROGRAM], scratch, consumerEnv)
+    const programs = [CONSUMER_PROGRAM].concat(recipe.consumerHelpers ?? [])
+    buildTargets(host, dirs.build, programs, scratch, consumerEnv)
     mkdirSync(outputDir, { recursive: true })
-    const program = join(outputDir, `${CONSUMER_PROGRAM}${WASM_EXECUTABLE_SUFFIX}`)
-    copyFileSync(join(dirs.build, `${CONSUMER_PROGRAM}${WASM_EXECUTABLE_SUFFIX}`), program)
-    return program
+    for (const program of programs) {
+      const file = `${program}${WASM_EXECUTABLE_SUFFIX}`
+      copyFileSync(join(dirs.build, file), join(outputDir, file))
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

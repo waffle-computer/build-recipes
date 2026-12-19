@@ -1,0 +1,11 @@
+--- a/src/include/OpenImageIO/simd.h
++++ b/src/include/OpenImageIO/simd.h
+@@ -8161,7 +8161,7 @@
+ #elif OIIO_SIMD_NEON
+     return vfloat3(vabsq_f32(a.simd()));
+ #else
+-    SIMD_RETURN (vfloat3, fabsf(a[i]));
++    return vfloat3(fabsf(a[0]), fabsf(a[1]), fabsf(a[2]));
+ #endif
+ }
+ 
