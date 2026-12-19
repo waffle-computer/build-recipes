@@ -16,7 +16,47 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
 
      // Figure out the range of texels we need for this tile
      x -= dims.x;
-@@ -1312,8 +1316,17 @@
+@@ -1238,7 +1242,7 @@
+     span<float> resultpel  = OIIO_ALLOCA_SPAN(float, nchans);
+     bool ok                = true;
+     // FIXME(volume) -- loop over z, too
+-    for (int j = y0; j <= y1; ++j) {
++    for (int j = y0; ok && j <= y1; ++j) {
+         float yf = (j + 0.5f) / dims.full_height;
+         int ylow;
+         float yfrac = floorfrac(yf * prev.full_height - 0.5, &ylow);
+@@ -1246,10 +1250,12 @@
+             float xf = (i + 0.5f) / dims.full_width;
+             int xlow;
+             float xfrac = floorfrac(xf * prev.full_width - 0.5, &xlow);
+-            ok &= imagecache().get_pixels(this, thread_info, subimage,
+-                                          miplevel - 1, xlow, xlow + 2, ylow,
+-                                          ylow + 2, 0, 1, chbegin, chend,
+-                                          TypeFloat, bilerppels.data());
++            ok = imagecache().get_pixels(this, thread_info, subimage,
++                                        miplevel - 1, xlow, xlow + 2, ylow,
++                                        ylow + 2, 0, 1, chbegin, chend,
++                                        TypeFloat, bilerppels.data());
++            if (!ok)
++                break;
+             bilerp(bilerppels.data() + 0, bilerppels.data() + nchans,
+                    bilerppels.data() + 2 * nchans,
+                    bilerppels.data() + 3 * nchans, xfrac, yfrac, nchans,
+@@ -1259,9 +1265,10 @@
+     }
+
+     // Now convert and copy those values out to the caller's buffer
+-    lores.get_pixels(ROI(0, tw, 0, th, 0, 1, 0, nchans), format,
+-                     make_span((std::byte*)data,
+-                               size_t(tw * th * nchans) * format.size()));
++    if (ok)
++        ok = lores.get_pixels(ROI(0, tw, 0, th, 0, 1, 0, nchans), format,
++                              make_span((std::byte*)data,
++                                        size_t(tw * th * nchans) * format.size()));
+
+     // Restore the microcache to the way it was before.
+     thread_info->tile     = oldtile;
+@@ -1312,8 +1319,17 @@
          // buffer to be an even multiple of the tile width, so round up.
          stride_t scanlinesize = tw * ((dims.width + tw - 1) / tw);
          scanlinesize *= pixelsize;
@@ -36,7 +76,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
          int yy = y - dims.y;               // counting from top scanline
          // [y0,y1] is the range of scanlines to read for a tile-row
          int y0 = yy - (yy % th);
-@@ -1334,32 +1347,29 @@
+@@ -1334,32 +1350,29 @@
          m_bytesread += b;
          ++m_tilesread;
 
@@ -91,7 +131,17 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
          }
      } else {
          // No auto-tile -- the tile is the whole image
-@@ -1803,7 +1813,6 @@
+@@ -1485,7 +1498,8 @@
+ int
+ ImageCacheFile::errors_should_issue() const
+ {
+-    return (++m_errors_issued <= imagecache().max_errors_per_file());
++    const int limit = imagecache().max_errors_per_file();
++    return m_errors_issued.load() < limit && ++m_errors_issued <= limit;
+ }
+
+
+@@ -1803,7 +1817,6 @@
 
  ImageCacheTile::ImageCacheTile(const TileID& id)
      : m_id(id)
@@ -99,7 +149,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
  {
      id.file().imagecache().incr_tiles(0);  // mem counted separately in read
  }
-@@ -1822,24 +1831,19 @@
+@@ -1822,24 +1835,19 @@
      m_pixelsize   = id.nchannels() * m_channelsize;
      m_tile_width  = dims.tile_width;
      if (copy) {
@@ -132,7 +182,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
      }
      id.file().imagecache().incr_tiles(m_pixels_size);
      m_pixels_ready = true;  // Caller sent us the pixels, no read necessary
-@@ -1857,11 +1861,11 @@
+@@ -1857,11 +1865,11 @@
 
 
 
@@ -146,7 +196,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
      // N.B. Round up so we can use a SIMD fetch for the last pixel and
      // channel without running off the end.
      s += OIIO_SIMD_MAX_SIZE_BYTES;
-@@ -1871,20 +1875,61 @@
+@@ -1871,20 +1879,63 @@
 
 
  bool
@@ -169,6 +219,8 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
 +ImageCacheTile::report_error() const
 +{
 +    ImageCacheFile& file(m_id.file());
++    if (!file.errors_should_issue())
++        return;
 +    if (m_failure == Failure::Allocation) {
 +        file.imagecache().error(
 +            "Unable to allocate {} bytes for a tile of \"{}\"", memsize_needed(),
@@ -214,7 +266,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
          SubimageInfo& si(file.subimageinfo(m_id.subimage()));
          LevelInfo& lev(si.levelinfo(m_id.miplevel()));
          const ImageDims& dims(si.leveldims(m_id.miplevel()));
-@@ -1900,27 +1945,17 @@
+@@ -1900,27 +1951,17 @@
          if (oldval & bitmask)  // Was it previously read?
              file.register_redundant_tile(si.get_tile_bytes(m_id.miplevel()));
      } else {
@@ -246,7 +298,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
  }
 
 
-@@ -2844,7 +2879,7 @@
+@@ -2844,7 +2885,7 @@
              tile->use();
              OIIO_DASSERT(id == tile->id());
              OIIO_DASSERT(tile);
@@ -255,7 +307,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
          }
      }
 
-@@ -2864,7 +2899,7 @@
+@@ -2864,7 +2905,7 @@
 
      bool ok = add_tile_to_cache(tile, thread_info);
      OIIO_DASSERT(id == tile->id());
@@ -264,7 +316,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
  }
 
 
-@@ -3908,11 +3943,8 @@
+@@ -3908,11 +3949,8 @@
      TileID tileid(*file, subimage, miplevel, x, y, z, chbegin, chend);
      ImageCacheTileRef tile = new ImageCacheTile(tileid, buffer, format, xstride,
                                                  ystride, zstride, copy);
@@ -277,7 +329,7 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
      return add_tile_to_cache(tile, thread_info);
  }
 
-@@ -3944,11 +3976,8 @@
+@@ -3944,11 +3982,8 @@
      ImageCacheTileRef tile
          = new ImageCacheTile(tileid, buffer.data(), format, buffer.xstride(),
                               buffer.ystride(), buffer.zstride(), copy);
@@ -293,6 +345,15 @@ diff --git a/src/libtexture/imagecache.cpp b/src/libtexture/imagecache.cpp
 diff --git a/src/libtexture/imagecache_pvt.h b/src/libtexture/imagecache_pvt.h
 --- a/src/libtexture/imagecache_pvt.h
 +++ b/src/libtexture/imagecache_pvt.h
+@@ -525,7 +525,7 @@
+     double m_mutex_wait_time;            ///< Wait time for m_input_mutex
+     bool m_mipused;                      ///< MIP level >0 accessed
+     volatile bool m_validspec;           ///< If false, reread spec upon open
+-    mutable int m_errors_issued;         ///< Errors issued for this file
++    mutable atomic_int m_errors_issued;         ///< Errors issued for this file
+     std::vector<size_t> m_mipreadcount;  ///< Tile reads per mip level
+     ImageCacheImpl& m_imagecache;        ///< Back pointer for ImageCache
+     mutable std::recursive_timed_mutex
 @@ -800,7 +800,7 @@
 
      /// Return the space that will be needed for this tile's pixels.
@@ -363,9 +424,16 @@ diff --git a/src/libtexture/imagecache_pvt.h b/src/libtexture/imagecache_pvt.h
 diff --git a/src/libtexture/texturesys.cpp b/src/libtexture/texturesys.cpp
 --- a/src/libtexture/texturesys.cpp
 +++ b/src/libtexture/texturesys.cpp
-@@ -1302,7 +1302,7 @@
-                 ok &= find_tile(tileid, thread_info, npixelsread == 0);
+@@ -1299,10 +1299,13 @@
+                     continue;
+                 }
+                 tileid.x(x - ((x - dims.x) % dims.tile_width));
+-                ok &= find_tile(tileid, thread_info, npixelsread == 0);
                  TileRef& tile(thread_info->tile);
++                // After a failure, keep clearing missing texels without
++                // reporting the same failed tile again for each pixel.
++                if (ok || !tile || !(tile->id() == tileid))
++                    ok &= find_tile(tileid, thread_info, npixelsread == 0);
                  const char* data;
 -                if (tile
 +                if (tile && tile->valid()

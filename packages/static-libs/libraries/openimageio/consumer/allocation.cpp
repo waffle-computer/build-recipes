@@ -152,6 +152,52 @@ void check_failed_row(ustring file, Checks& checks) {
                   "ImageBuf forwards the cached error");
 }
 
+// Count tile diagnostics separately from the decoder's own message.
+int tile_errors(const std::string& error) {
+    const std::string prefix = "Error reading from";
+    int count = 0;
+    for (size_t i = error.find(prefix); i != std::string::npos; i = error.find(prefix, i + prefix.size()))
+        ++count;
+    return count;
+}
+
+void check_failed_mip(ustring file, Checks& checks) {
+    const auto cache = ImageCache::create(false);
+    cache->attribute("autotile", 64);
+    cache->attribute("automip", 1);
+    Pixel pixel{};
+    const bool ok = cache->get_pixels(file, 0, 1, 0, 1, 0, 1, 0, 1, TypeDesc::FLOAT, pixel.data());
+    checks.expect(!ok, "failed source tile stops mip generation");
+    checks.expect(tile_errors(cache->geterror()) == 2, "one source error and one mip error");
+    check_no_pixels(*cache, "failed mip", checks);
+}
+
+void check_failed_texels(ustring file, Checks& checks) {
+    constexpr int WIDTH = 256;
+    auto textures = TextureSystem::create(false);
+    TextureOpt options;
+    std::array<float, WIDTH * CHANNELS> pixels;
+    pixels.fill(1);
+    const bool ok = textures->get_texels(file, options, 0, 0, WIDTH, 0, 1, 0, 1,
+                                         0, CHANNELS, TypeDesc::FLOAT, pixels.data());
+    checks.expect(!ok, "failed texture row");
+    checks.expect(pixels == decltype(pixels){}, "clear all failed texels");
+    checks.expect(tile_errors(textures->geterror()) == 1, "report a failed tile once per row");
+}
+
+void check_failed_iterator(ustring file, Checks& checks) {
+    constexpr int LIMIT = 4;
+    const auto cache = ImageCache::create(false);
+    cache->attribute("max_errors_per_file", LIMIT);
+    ImageBuf image(file.string(), 0, 0, cache);
+    ImageBuf::ConstIterator<float> pixel(image, 0, 256, 0, 1);
+    for (; !pixel.done(); ++pixel)
+        (void)pixel[0];
+    checks.expect(pixel.has_error(), "iterator reports failure");
+    const int messages = tile_errors(image.geterror());
+    checks.expect(messages > 0 && messages <= LIMIT, "iterator respects max_errors_per_file");
+}
+
 void check_neighbour(Checks& checks) {
     constexpr int TILE = 4096;
     constexpr size_t MIB = 1024 * 1024;
@@ -249,6 +295,9 @@ bool check_tile_cache(const std::string& file) {
     check_neighbour(checks);
     check_eviction(ustring(file), checks);
     check_failed_row(ustring(file), checks);
+    check_failed_mip(ustring(file), checks);
+    check_failed_texels(ustring(file), checks);
+    check_failed_iterator(ustring(file), checks);
     std::printf("tile-cache %d\n", checks.count);
     return checks.passed;
 }
