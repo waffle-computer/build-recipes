@@ -346,6 +346,9 @@ static void on_device_lost(
     wink_waffle_handle_device_lost((uint32_t)reason, message.data, message.length);
 }
 
+/* Mesa, main/errors.c: glGetError returns GL_OUT_OF_MEMORY from now on. */
+extern void _mesa_note_out_of_memory(void);
+
 static void on_uncaptured_error(
     WGPUDevice const *device,
     WGPUErrorType type,
@@ -356,6 +359,7 @@ static void on_uncaptured_error(
     (void)device;
     (void)userdata1;
     (void)userdata2;
+    if (type == WGPUErrorType_OutOfMemory) _mesa_note_out_of_memory();
     uint32_t seen = wink_atomic_inc_u32(&g_waffle_error_count);
     if (seen >= WINK_WAFFLE_MAX_LOGGED_ERRORS) return;
     fprintf(

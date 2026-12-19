@@ -71,6 +71,8 @@ typedef struct MockState {
     WaffleWgpuWaylandRevokeReason present_sets_revoke_reason;
     bool present_sets_device_lost;
 
+    WGPUUncapturedErrorCallback registered_error_cb;
+    int out_of_memory_notes;
     WGPUDeviceLostCallback registered_device_lost_cb;
     void *registered_device_lost_ud1;
     void *registered_device_lost_ud2;
@@ -138,6 +140,11 @@ static WGPUAdapter mock_new_adapter(void) {
 
 void wink_set_device_lost(void) {
     g_mock.wink_lost_flag = 1;
+}
+
+/* Mesa's half: the next glGetError reports GL_OUT_OF_MEMORY. */
+void _mesa_note_out_of_memory(void) {
+    g_mock.out_of_memory_notes += 1;
 }
 
 int wink_device_lost(void) {
@@ -240,6 +247,7 @@ WGPUFuture wgpuAdapterRequestDevice(
     if (descriptor != NULL) {
         assert(descriptor->requiredLimits);
         g_mock.requested = *descriptor->requiredLimits;
+        g_mock.registered_error_cb = descriptor->uncapturedErrorCallbackInfo.callback;
         g_mock.registered_device_lost_cb = descriptor->deviceLostCallbackInfo.callback;
         g_mock.registered_device_lost_ud1 = descriptor->deviceLostCallbackInfo.userdata1;
         g_mock.registered_device_lost_ud2 = descriptor->deviceLostCallbackInfo.userdata2;
@@ -1400,6 +1408,25 @@ static void test_wgsl_cache_keyed_by_device_caps(void) {
     (void)acquire_and_read_caps_hash(8192u, WGPUStatus_Error);
 }
 
+static void test_out_of_memory_reaches_mesa(void) {
+    reset_mock();
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL && g_mock.registered_error_cb != NULL);
+    WGPUStringView msg = { "error", 5u };
+    uint32_t seen = wink_waffle_webgpu_error_count();
+
+    g_mock.registered_error_cb(&dev, WGPUErrorType_Validation, msg, NULL, NULL);
+    assert(g_mock.out_of_memory_notes == 0);
+    g_mock.registered_error_cb(&dev, WGPUErrorType_OutOfMemory, msg, NULL, NULL);
+    assert(g_mock.out_of_memory_notes == 1);
+    assert(wink_waffle_webgpu_error_count() == seen + 2u);
+
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+}
+
 int main(void) {
     test_forwarded_adapter_limits();
     test_adapter_limits();
@@ -1411,6 +1438,7 @@ int main(void) {
     test_direct_surface_and_configure_bounds();
     test_surface_format_negotiation();
     test_device_loss_latch_survives_shutdown_and_reinit();
+    test_out_of_memory_reaches_mesa();
 #if defined(_REENTRANT)
     test_concurrent_wait_block_refcount();
 #endif
