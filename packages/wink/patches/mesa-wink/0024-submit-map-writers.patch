@@ -1,0 +1,179 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Submit pending writers in other contexts before a synchronized map takes its initial contents.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -25858,6 +25858,41 @@ gex_wgpu_texture_map(struct pipe_context *pipe,
+    return transfer->data;
+ }
+
++/* The shadow alone cannot distinguish a store of the old value from a word
++ * left alone. Before a synchronized map takes its initial contents, submit
++ * other contexts' batches that write this buffer, including a context
++ * released with WINK_CONTEXT_RELEASE_NONE. Wink records all of them on the
++ * same driver thread. */
++static bool
++gex_wgpu_writes_buffer(const struct gex_wgpu_context *ctx,
++                       const struct pipe_resource *resource)
++{
++   for (unsigned i = 0; i < ctx->batch_written_count; ++i)
++      if (ctx->batch_written[i].resource == resource)
++         return true;
++   return false;
++}
++
++static struct gex_wgpu_context *
++gex_wgpu_other_writer(struct gex_wgpu_context *ctx,
++                      const struct pipe_resource *resource)
++{
++   struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
++   const thrd_t self = thrd_current();
++   struct gex_wgpu_context *writer = NULL;
++   simple_mtx_lock(&screen->doom_lock);
++   list_for_each_entry(struct gex_wgpu_context, other, &screen->open_encoders, open_link) {
++      if (other == ctx || !thrd_equal(other->encoder_thread, self))
++         continue;
++      if (!gex_wgpu_writes_buffer(other, resource))
++         continue;
++      writer = other;
++      break;
++   }
++   simple_mtx_unlock(&screen->doom_lock);
++   return writer;
++}
++
+ /* CPU-authored buffers can read their shadow. Shader storage, feedback,
+  * copies and compute-emulated stages mark gpu_written, so their read maps
+  * fetch the device's current contents instead. Aligned write-only maps can
+@@ -25917,6 +25952,15 @@ gex_wgpu_buffer_map(struct pipe_context *pipe, struct pipe_resource *resource,
+    transfer->base.stride = 0;
+    transfer->base.layer_stride = 0;
+
++   /* A submit closes its encoder and may also submit an idle context. Find
++    * the next writer afresh, never holding doom_lock across a submit. */
++   if (!(usage & PIPE_MAP_UNSYNCHRONIZED) && !ctx->failed &&
++       gex->pending_writes && gex_screen(pipe->screen)->live_contexts > 1) {
++      struct gex_wgpu_context *writer;
++      while ((writer = gex_wgpu_other_writer(ctx, resource)))
++         gex_wgpu_submit_pending(writer);
++   }
++
+    /* A buffer the GPU can write is no longer mirrored by the shadow: compute
+     * shaders and transform feedback write the WebGPU buffer directly, so a
+     * read has to come back from it. Everything else is still CPU-authored,
+--- a/wink/test/wink_map_model.h
++++ b/wink/test/wink_map_model.h
+@@ -350,9 +350,9 @@ model_map(struct model_run *r, const struct model_op *op)
+    const unsigned from = drops_all ? 0 : op->offset;
+    const unsigned length = drops_all ? MODEL_BYTES : op->length;
+    for (unsigned w = from / 4; w <= (from + length - 1) / 4; ++w) {
+-      /* An ordinary mapping is the only user of its range from here on. */
+-      if ((synced || !persistent) &&
+-          ((b->user[w] && b->user[w] != op->ctx + 1) || b->stored[w]))
++      /* What the other context has written there and not finished is still
++       * to arrive, and the application leaves those words alone until then. */
++      if ((synced || !persistent) && b->stored[w])
+          return false;
+       if (drops && (b->user[w] || b->readers[w] || b->stored[w]))
+          return false;
+@@ -361,6 +361,10 @@ model_map(struct model_run *r, const struct model_op *op)
+       memset(b->defined + from, 0, length);
+    /* Mapping waits for what this context did to the range. */
+    for (unsigned w = op->offset / 4; synced && w <= (op->offset + op->length - 1) / 4; ++w) {
++      if (b->user[w] && b->user[w] != op->ctx + 1) {
++         m->seen[w] = MODEL_NEEDS_BARRIER;
++         continue;
++      }
+       b->user[w] = 0;
+       b->readers[w] &= ~(1u << op->ctx);
+       m->seen[w] = MODEL_SEEN;
+@@ -1098,6 +1102,13 @@ model_report(struct model_run *r, uint32_t seed, struct model_op *ops, unsigned
+  * that with what the GPU has. A's draw still has to come before its write, and
+  * A, and B once A has finished, have to see the write. */
+ enum { MODEL_LAST_WORD = (MODEL_WORDS - 1) * 4, MODEL_HELD_OPS = 8, MODEL_AFTER_OPS = 5 };
++/* A finishes while B has all of the buffer mapped, and B then writes a word. */
++#define MODEL_FINISH_IN_MAP(access, at, word)                                             \
++   {.kind = MODEL_MAP, .ctx = 1, .length = MODEL_BYTES, .flags = access},                 \
++   {.kind = MODEL_FINISH},                                                                \
++   {.kind = MODEL_CPU_WRITE, .ctx = 1, .offset = at, .length = 4, .value = word},         \
++   {.kind = MODEL_UNMAP, .ctx = 1},                                                       \
++   {.kind = MODEL_FINISH, .ctx = 1}
+
+ #define MODEL_HELD_DRAW {.kind = MODEL_DRAW_VERTICES, .length = 16, .waits = true}
+ #define MODEL_HELD_WRITE_AT(at)                                                           \
+@@ -1130,22 +1141,37 @@ static const struct {
+       MODEL_HELD_WRITE_AT(8)}, 8},
+ };
+
+-static const struct model_op model_meanwhile[][3] = {
+-   {{.kind = MODEL_MAP, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4,
+-     .flags = GL_MAP_WRITE_BIT},
+-    {.kind = MODEL_UNMAP, .ctx = 1},
+-    {.kind = MODEL_FINISH, .ctx = 1}},
+-   {{.kind = MODEL_SUBDATA, .ctx = 1, .offset = MODEL_LAST_WORD + 1, .length = 2, .value = 17},
+-    {.kind = MODEL_FLUSH, .ctx = 1},
+-    {.kind = MODEL_FINISH, .ctx = 1}},
++static const struct {
++   const char *name;
++   struct model_op ops[MODEL_AFTER_OPS];
++   unsigned count;
++} model_meanwhile[] = {
++   {"maps a word", {
++      {.kind = MODEL_MAP, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4,
++       .flags = GL_MAP_WRITE_BIT},
++      {.kind = MODEL_UNMAP, .ctx = 1},
++      {.kind = MODEL_FINISH, .ctx = 1}}, 3},
++   {"writes part of a word", {
++      {.kind = MODEL_SUBDATA, .ctx = 1, .offset = MODEL_LAST_WORD + 1, .length = 2, .value = 17},
++      {.kind = MODEL_FLUSH, .ctx = 1},
++      {.kind = MODEL_FINISH, .ctx = 1}}, 3},
+    /* Wink maps all of the buffer for both of these. */
+-   {{.kind = MODEL_READ_PIXELS, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4, .value = 17},
+-    {.kind = MODEL_FLUSH, .ctx = 1},
+-    {.kind = MODEL_FINISH, .ctx = 1}},
+-   {{.kind = MODEL_MAP, .ctx = 1, .length = MODEL_BYTES,
+-     .flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_UNSYNCHRONIZED_BIT},
+-    {.kind = MODEL_UNMAP, .ctx = 1},
+-    {.kind = MODEL_FINISH, .ctx = 1}},
++   {"reads pixels", {
++      {.kind = MODEL_READ_PIXELS, .ctx = 1, .offset = MODEL_LAST_WORD, .length = 4, .value = 17},
++      {.kind = MODEL_FLUSH, .ctx = 1},
++      {.kind = MODEL_FINISH, .ctx = 1}}, 3},
++   {"maps all of it", {
++      {.kind = MODEL_MAP, .ctx = 1, .length = MODEL_BYTES,
++       .flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_UNSYNCHRONIZED_BIT},
++      {.kind = MODEL_UNMAP, .ctx = 1},
++      {.kind = MODEL_FINISH, .ctx = 1}}, 3},
++   {"restores the original zero after A finishes",
++    {MODEL_FINISH_IN_MAP(GL_MAP_WRITE_BIT, 4, 0)}, 5},
++   {"restores the original zero through a read/write map after A finishes",
++    {MODEL_FINISH_IN_MAP(GL_MAP_WRITE_BIT | GL_MAP_READ_BIT, 4, 0)}, 5},
++   {"has all of it mapped as A finishes", {MODEL_FINISH_IN_MAP(GL_MAP_WRITE_BIT, 12, 18)}, 5},
++   {"has all of it mapped to read as well as A finishes",
++    {MODEL_FINISH_IN_MAP(GL_MAP_WRITE_BIT | GL_MAP_READ_BIT, 12, 18)}, 5},
+ };
+
+ static const struct {
+@@ -1182,17 +1208,15 @@ model_run_all(struct model_run *r, const struct model_op *ops, unsigned count)
+ model_held_writes(struct model_run *r)
+ {
+-   static const char *const ways[] = {"maps a word", "writes part of a word",
+-                                      "reads pixels", "maps all of it"};
+-   const unsigned count = MODEL_COUNT(model_held) * MODEL_COUNT(ways) * MODEL_COUNT(model_then);
++   const unsigned count = MODEL_COUNT(model_held) * MODEL_COUNT(model_meanwhile) * MODEL_COUNT(model_then);
+    for (unsigned i = 0; i < count; ++i) {
+       const unsigned held = i % MODEL_COUNT(model_held), rest = i / MODEL_COUNT(model_held);
+-      const unsigned way = rest % MODEL_COUNT(ways), then = rest / MODEL_COUNT(ways);
++      const unsigned way = rest % MODEL_COUNT(model_meanwhile), then = rest / MODEL_COUNT(model_meanwhile);
+       model_start(r, 1);
+       model_run_all(r, model_held[held].ops, model_held[held].count);
+-      model_run_all(r, model_meanwhile[way], MODEL_COUNT(model_meanwhile[way]));
++      model_run_all(r, model_meanwhile[way].ops, model_meanwhile[way].count);
+       model_run_all(r, model_then[then].ops, model_then[then].count);
+       model_end(r);
+       CHECK(!r->m.failure[0], "%s in an open batch, B %s, then %s: %s",
+-            model_held[held].name, ways[way], model_then[then].name, r->m.failure);
++            model_held[held].name, model_meanwhile[way].name, model_then[then].name, r->m.failure);
+    }
+ }

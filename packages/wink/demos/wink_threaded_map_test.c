@@ -208,6 +208,7 @@ bool run_threaded_map_model(wink_context *mine, wink_context *others, wink_surfa
     pthread_mutex_unlock(&other.mu);
     other.run.contexts[0] = model_context(mine);
     model_held_writes(&other.run);
+    model_both_write(&other.run);
     model_seeds(&other.run);
     pthread_mutex_lock(&other.mu);
     other.quits = true;
