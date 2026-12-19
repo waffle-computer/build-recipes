@@ -116,6 +116,7 @@ export function readBlenderLock(): BlenderLock {
     "schemaVersion",
     "upstream",
     "pythonPackages",
+    "graphicsArchiveBytes",
     "testData",
     "desktopBuild",
     "patches",

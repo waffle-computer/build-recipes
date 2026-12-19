@@ -1,13 +1,20 @@
 import assert from "node:assert/strict"
 import { describe, setDefaultTimeout, test } from "bun:test"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { readWasiLibcPin, runtimeBuildInputs } from "@waffle-os/runtime/tooling"
+import { installLibraryNotices } from "../../../tools/notices/installed-notices.ts"
 import { relative, resolve } from "node:path"
-import { BLENDER_STATIC_LIBRARIES } from "../../../tools/blender-inputs.ts"
 import { pinnedBlenderArchives } from "../../../tools/offline/upstream-archives.ts"
+import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { LICENSE_CATEGORY } from "../../../tools/program-spdx.ts"
 import { COPYLEFT_OPT_IN_FAMILIES, FAMILY } from "../../../tools/release-schema.ts"
-import { readStaticLibraryLock, staticLibraryClosure } from "../../../tools/static-libraries.ts"
-import { blenderLicenseClosure } from "../scripts/licenses.ts"
+import {
+  BLENDER_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  staticLibraryClosure,
+} from "../../../tools/static-libraries.ts"
+import { blenderLicenseClosure, installedNotices } from "../scripts/licenses.ts"
 import { packageRoot, readBlenderLock, repoRoot } from "../scripts/lock.ts"
 import { PATCH_CATEGORIES, prepareBlenderSource } from "../scripts/source.ts"
 
@@ -41,15 +48,32 @@ describe("Blender source pin", () => {
   test("declares the license closure of everything it links", () => {
     const closure = blenderLicenseClosure()
     const lock = JSON.parse(readFileSync(resolve(packageRoot, "sources.lock.json"), "utf8")) as {
+      readonly wasiLibc: { readonly tag: string }
       readonly spdxClosure: string
     }
+    for (const id of [
+      "HPND",
+      "HPND-sell-variant",
+      "MIT-open-group",
+      "ISC",
+      "blessing",
+      "bzip2-1.0.6",
+    ]) {
+      assert.ok(closure.selectedBranches.includes(id), id)
+    }
+    assert.equal(lock.wasiLibc.tag, readWasiLibcPin(runtimeBuildInputs().root).tag)
     assert.equal(lock.spdxClosure, closure.effectiveSpdx)
     assert.equal(closure.category, LICENSE_CATEGORY.COPYLEFT)
     assert.ok((COPYLEFT_OPT_IN_FAMILIES as readonly string[]).includes(FAMILY.BLENDER))
   })
 
   test("pins the archives of Blender, CPython, its packages, libepoxy and each static library", () => {
-    const labels = pinnedBlenderArchives(repoRoot).map((archive) => archive.label)
+    const archives = pinnedBlenderArchives(repoRoot)
+    const directory = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+    if (directory) {
+      for (const archive of archives) readPinnedUpstreamArchive(directory, archive)
+    }
+    const labels = archives.map((archive) => archive.label)
     const libraries = staticLibraryClosure(
       readStaticLibraryLock(repoRoot),
       BLENDER_STATIC_LIBRARIES,
@@ -58,9 +82,35 @@ describe("Blender source pin", () => {
     for (const { name } of readBlenderLock().pythonPackages) {
       assert.ok(labels.includes(`blender-python/${name}`), name)
     }
-    for (const label of ["blender/blender", "epoxy-wink/libepoxy"]) {
+    for (const label of [
+      "blender/blender",
+      "epoxy-wink/libepoxy",
+      "wink/mesaWink",
+      "wink/dawn",
+      "webgpu-sdk/wayland",
+      "webgpu-sdk/wayland-protocols",
+      "webgpu-sdk/libxkbcommon",
+      "static-libs/bzip2",
+      "static-libs/sqlite",
+    ]) {
       assert.ok(labels.includes(label), label)
     }
     assert.equal(new Set(labels).size, labels.length)
   })
+})
+
+test("collects every component once across linked prefixes and rejects missing notices", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "blender-notices-"))
+  const prefixes = ["gpu", "tint"].map((name) => resolve(root, name))
+  try {
+    for (const [index, name] of ["wink", "sdk", "tint"].entries()) {
+      installLibraryNotices(prefixes[Math.floor(index / 2)]!, name, [{ heading: name, body: name }])
+    }
+    const notices = installedNotices(prefixes.concat(prefixes))
+    assert.deepEqual(notices, ["## sdk\n\nsdk", "## tint\n\ntint", "## wink\n\nwink"])
+    rmSync(resolve(root, "gpu/share/licenses/sdk/NOTICES.txt"))
+    assert.throws(() => installedNotices(prefixes), /NOTICES.txt/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

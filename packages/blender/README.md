@@ -2,8 +2,7 @@
 
 Blender 5.2.6 for Waffle, built for `wasm32-wasip1-threads` with OpenGL on WebGPU.
 
-The recipe needs a runtime with wasi-libc 0.4.29 to link. The pinned runtime has an older one, so
-`build` stops at the files that call the functions it lacks.
+Run these commands in `packages/blender` after provisioning the pinned SDK and Wafflify CLI.
 
 ```sh
 bun scripts/cli.ts configure        # source, dependencies, CMake
@@ -32,14 +31,34 @@ are pinned in `sources.lock.json`.
 
 The program starts with 1 GiB of memory. The heaviest background session measured ran 20 threads at
 once and used 280 MiB, and 250 undo steps over 320 meshes took 401 MiB. A Waffle process can have 32
-threads besides its main one.
+threads besides its main one. An image test before the limits reached 25 secondary threads in two
+pools. Blender now uses at most eight threads for tasks, including the calling thread. That leaves
+25 slots for image decoding, saving, window events, graphics, and other jobs. A smaller `-t` still
+takes effect.
+
+The Wasm memory can grow to 3,840 MiB. Blender reserves the initial 1,024 MiB when computing its
+image limit. Both the file's uncompressed pixels and Blender's expanded RGBA buffer must fit in the
+remaining 2,816 MiB.
 
 ## Tests
 
-The tests run the installed program on the Waffle runtime under Node, without a GPU.
+The background tests run the installed program under Node without a GPU. The install also writes
+`.build/install/THIRD_PARTY_NOTICES.txt` from the linked components and Blender's license texts.
+
+The hardware test uses a disposable copy of a Waffle OS checkout. It registers the installed
+program's receipt before boot and uses the runtime version in `waffle-sdk.lock.json`. Run it locally
+on a machine with a hardware WebGPU adapter.
+
+```sh
+WAFFLE_OS=/path/to/os bun run test:desktop
+```
+
+The test checks the first frame, Ctrl+Q on a clean scene, and Ctrl+Q after moving the cube and
+choosing Don't Save. Each run must exit with code 0 and release its windows and GPU bindings.
 
 | Script          | What it runs                                                                                                                                        |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `test:limits`   | Thread selection on a 64-CPU host fixture and oversized image rejection                                                                             |
 | `test:unit`     | Source, license and build-rule checks that need no build                                                                                            |
 | `test:core`     | Upstream's background tests, without the geometry nodes and most file-versioning ones                                                               |
 | `test:upstream` | All of upstream's background tests                                                                                                                  |

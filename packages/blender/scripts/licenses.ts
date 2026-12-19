@@ -1,12 +1,18 @@
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
-import { BLENDER_STATIC_LIBRARIES } from "../../../tools/blender-inputs.ts"
+import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
+import { join, resolve } from "node:path"
 import {
   evaluateSpdxExpression,
   LICENSE_POLICY,
   type SpdxEvaluation,
 } from "../../../tools/program-spdx.ts"
-import { readStaticLibraryLock, staticLibraryClosure } from "../../../tools/static-libraries.ts"
+import { libraryNoticesPath } from "../../../tools/notices/installed-notices.ts"
+import {
+  noticesForLibraries,
+  BLENDER_STATIC_LIBRARIES,
+  readStaticLibraryLock,
+  staticLibraryClosure,
+} from "../../../tools/static-libraries.ts"
 import { packageRoot, readBlenderLock, repoRoot } from "./lock.ts"
 
 export interface LicensedComponent {
@@ -25,8 +31,10 @@ interface BlenderLicenseFields {
 
 /** CPython with its bundled HACL* (MIT) and expat (MIT); packages/python records the texts. */
 const CPYTHON: LicensedComponent = { name: "cpython", spdx: "PSF-2.0 AND MIT" }
-/** wayland-client, wayland-cursor, libffi and libxkbcommon, from the WebGPU SDK. */
-const WAYLAND: LicensedComponent = { name: "wayland", spdx: "MIT" }
+interface SdkLock {
+  readonly webgpuHeaders: { readonly license: string }
+  readonly waylandUpstreams: GpuStackLock["upstreams"]
+}
 const GPU_STACK_LOCKS = [
   "packages/wink/sources.lock.json",
   "packages/epoxy-wink/sources.lock.json",
@@ -40,6 +48,7 @@ function readJson<T>(path: string): T {
 export function blenderComponents(): readonly LicensedComponent[] {
   const own = readJson<BlenderLicenseFields>(resolve(packageRoot, "sources.lock.json"))
   const libraries = readStaticLibraryLock(repoRoot)
+  const sdk = readJson<SdkLock>(resolve(repoRoot, "packages/webgpu-sdk/sources.lock.json"))
   const gpu = GPU_STACK_LOCKS.flatMap((path) =>
     Object.entries(readJson<GpuStackLock>(resolve(repoRoot, path)).upstreams),
   )
@@ -47,10 +56,12 @@ export function blenderComponents(): readonly LicensedComponent[] {
     { name: "blender", spdx: own.upstream.blender.spdx },
     { name: "wasi-libc", spdx: own.wasiLibc.spdx },
     CPYTHON,
-    WAYLAND,
+    { name: "webgpu-headers", spdx: sdk.webgpuHeaders.license },
   ].concat(
     readBlenderLock().pythonPackages.map(({ name, spdx }) => ({ name, spdx })),
-    gpu.map(([name, pin]) => ({ name, spdx: pin.license })),
+    gpu
+      .concat(Object.entries(sdk.waylandUpstreams))
+      .map(([name, pin]) => ({ name, spdx: pin.license })),
     staticLibraryClosure(libraries, BLENDER_STATIC_LIBRARIES).map((name) => ({
       name,
       spdx: libraries[name].spdx,
@@ -64,4 +75,30 @@ export function blenderLicenseClosure(): SpdxEvaluation {
     .map((component) => `(${component.spdx})`)
     .join(" AND ")
   return evaluateSpdxExpression(expression, LICENSE_POLICY.COPYLEFT_OPT_IN, "blender")
+}
+
+/** The graphics libraries install their notices next to the archives. */
+export function installedNotices(prefixes: readonly string[]): string[] {
+  const notices = new Map<string, string>()
+  for (const prefix of new Set(prefixes)) {
+    const root = join(prefix, "share/licenses")
+    const entries = readdirSync(root, { withFileTypes: true }).filter((entry) =>
+      entry.isDirectory(),
+    )
+    assert.ok(entries.length, `No notices under ${root}`)
+    for (const { name } of entries) {
+      const path = libraryNoticesPath(prefix, name)
+      const text = readFileSync(path, "utf8").trimEnd()
+      assert.ok(text && !notices.has(name), `Empty or duplicate notice: ${path}`)
+      notices.set(name, text)
+    }
+  }
+  return Array.from(notices.keys())
+    .toSorted()
+    .map((name) => notices.get(name)!)
+}
+
+export function blenderLibraryNotices(prefixes: readonly string[]): readonly string[] {
+  const libraries = staticLibraryClosure(readStaticLibraryLock(repoRoot), BLENDER_STATIC_LIBRARIES)
+  return installedNotices(prefixes).concat(noticesForLibraries(repoRoot, libraries))
 }

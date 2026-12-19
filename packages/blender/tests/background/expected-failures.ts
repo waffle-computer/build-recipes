@@ -104,10 +104,6 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
     reason: "Imports everything in Blender's own Python bundle, such as OpenUSD and Cython",
     error: "was not found",
   },
-  script_disk_file_hash_service_test: {
-    reason: "Python has no _sqlite3 yet",
-    error: "'_sqlite3' was not found",
-  },
   script_http_downloader: { reason: NO_SEMAPHORES, error: "'_multiprocessing' was not found" },
   script_load_addons: { reason: NO_SEMAPHORES, error: "assert mod_name in addons" },
   script_load_modules: { reason: NO_SEMAPHORES, error: "asset_downloader.py' not loaded in test" },

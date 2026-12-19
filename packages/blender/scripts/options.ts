@@ -13,6 +13,9 @@ export const BLENDER_STACK_BYTES = 8 * MIB
  */
 export const BLENDER_INITIAL_MEMORY_BYTES = 1024 * MIB
 export const BLENDER_MAX_MEMORY_BYTES = 3840 * MIB
+/** Reserve the initial heap for Blender, its libraries and thread stacks. */
+export const BLENDER_IMAGE_LIMIT_MB =
+  (BLENDER_MAX_MEMORY_BYTES - BLENDER_INITIAL_MEMORY_BYTES) / MIB
 
 const ON = [
   "WITH_STATIC_LIBS",

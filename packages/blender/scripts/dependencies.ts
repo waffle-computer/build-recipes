@@ -1,8 +1,7 @@
 import assert from "node:assert/strict"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { BLENDER_STATIC_LIBRARIES } from "../../../tools/blender-inputs.ts"
-import type { StaticLibrary } from "../../../tools/static-libraries.ts"
+import { BLENDER_STATIC_LIBRARIES, type StaticLibrary } from "../../../tools/static-libraries.ts"
 import { buildEpoxy } from "../../epoxy-wink/scripts/build-epoxy.ts"
 import { ensureLibpython, PYTHON_ABI } from "../../python/scripts/libpython.ts"
 import { WASI_EMULATION, type WasiEmulation } from "../../static-libs/scripts/recipe.ts"
@@ -25,6 +24,7 @@ const GETPID_PLACEHOLDER = "-lwasi-emulated-getpid"
 export interface InstalledDependencies {
   /** Install prefixes CMake searches for packages, headers and libraries. */
   readonly prefixes: readonly string[]
+  readonly noticePrefixes: readonly string[]
   readonly pkgConfigDirs: readonly string[]
   readonly wasiEmulations: readonly WasiEmulation[]
   /** Cache entries for libraries Blender's find modules cannot locate by prefix. */
@@ -39,6 +39,7 @@ export async function installStaticLibraries(
   const entries = Array.from(installed.values())
   return {
     prefixes: entries.map((entry) => entry.prefix),
+    noticePrefixes: [],
     pkgConfigDirs: entries.map((entry) => join(entry.libDir, "pkgconfig")),
     wasiEmulations: entries.flatMap((entry) => entry.wasiEmulations),
     cmakeOptions: [],
@@ -50,6 +51,7 @@ async function installPython(env: NodeJS.ProcessEnv): Promise<InstalledDependenc
   const libraries = python.libraries.filter((library) => library !== GETPID_PLACEHOLDER)
   return {
     prefixes: [python.prefix],
+    noticePrefixes: [],
     pkgConfigDirs: [],
     wasiEmulations: [],
     cmakeOptions: [
@@ -81,6 +83,13 @@ async function installWindowSystem(): Promise<InstalledDependencies> {
       sdk.wayland.includeDir,
       wayland.libDir,
     ),
+    noticePrefixes: [
+      epoxy.prefixDir,
+      wink.outDir,
+      dirname(wink.libWinkTintPath),
+      webgpu.outDir,
+      wayland.libDir,
+    ],
     pkgConfigDirs: [wayland.pkgConfigDir],
     wasiEmulations: [],
     cmakeOptions: [
@@ -97,6 +106,7 @@ async function installWindowSystem(): Promise<InstalledDependencies> {
 export function mergeDependencies(sets: readonly InstalledDependencies[]): InstalledDependencies {
   return {
     prefixes: sets.flatMap((set) => set.prefixes),
+    noticePrefixes: sets.flatMap((set) => set.noticePrefixes),
     pkgConfigDirs: sets.flatMap((set) => set.pkgConfigDirs),
     wasiEmulations: Array.from(new Set(sets.flatMap((set) => set.wasiEmulations))),
     cmakeOptions: sets.flatMap((set) => set.cmakeOptions),
@@ -111,6 +121,7 @@ export async function ensureBlenderDependencies(
   return mergeDependencies([
     {
       prefixes: [],
+      noticePrefixes: [],
       pkgConfigDirs: [],
       wasiEmulations: BLENDER_WASI_EMULATIONS,
       cmakeOptions: [],

@@ -80,6 +80,16 @@
       "spdx": "MIT"
     }
   },
+  "graphicsArchiveBytes": {
+    "mesaWink": 135351014,
+    "dawn": 26491538,
+    "abseilCpp": 2228364,
+    "spirvTools": 3340706,
+    "spirvHeaders": 538726,
+    "wayland": 768819,
+    "wayland-protocols": 248112,
+    "libxkbcommon": 1583841
+  },
   "testData": {
     "repository": "https://projects.blender.org/blender/blender.git",
     "commit": "7ff2de0bb2c1752308c125a2c78ef6bd20d8156f",
@@ -187,12 +197,20 @@
     {
       "path": "patches/wasi/0012-string-searches-that-find-nothing-in-32-bit-builds.patch",
       "sha256": "2db51fc7d7ca91836e2186eba349f59b08994bd2012eae10bc429db5ad08c240"
+    },
+    {
+      "path": "patches/wasi/0013-task-parallelism.patch",
+      "sha256": "78490f48239d91313a46f4b713be2767a5b7930dbcc797301dc9aea935da9143"
+    },
+    {
+      "path": "patches/wasi/0014-image-memory-limit.patch",
+      "sha256": "9cf49c827cec315efce6e4ae8d9b2d5f53fed7454a7732a18d89d55ac03e9316"
     }
   ],
   "wasiLibc": {
-    "tag": "waffle-v0.4.27",
-    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause"
+    "tag": "waffle-v0.4.31",
+    "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND CC0-1.0"
   },
-  "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND-Markus-Kuhn AND IJG AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-TOST-1.0 AND MIT AND MPL-2.0 AND NCSA AND PSF-2.0 AND Unlicense AND X11 AND Zlib AND libpng-2.0 AND libtiff",
-  "adaptation": "Pinned upstream Blender 5.2.6, configured for wasm32-wasip1-threads against the shared static libraries, the threaded libpython and OpenGL on Wink. Patches run the build's generators as Wasm programs, describe WASI to the platform files, add a Wink OpenGL context for Wayland, keep .blend pointer identity in 32-bit builds and accept a Python 3.15 opcode in drivers."
+  "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND Boehm-GC AND CC0-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND AND HPND-Markus-Kuhn AND HPND-sell-variant AND IJG AND ISC AND LicenseRef-ACES-Components AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-Intel-Matrix-Library AND LicenseRef-TOST-1.0 AND MIT AND MIT-open-group AND MPL-2.0 AND Minpack AND NCSA AND PSF-2.0 AND SGI-B-2.0 AND SunPro AND Unlicense AND X11 AND Zlib AND blessing AND bzip2-1.0.6 AND libpng-2.0 AND libtiff",
+  "adaptation": "Pinned upstream Blender 5.2.6, configured for wasm32-wasip1-threads against the shared static libraries, the threaded libpython and OpenGL on Wink. Patches run the build's generators as Wasm programs, describe WASI to the platform files, add a Wink OpenGL context for Wayland, keep .blend pointer identity in 32-bit builds and accept a Python 3.15 opcode in drivers. Limit task and image pools to the process thread allowance and bound decoded images by the available linear address space."
 }

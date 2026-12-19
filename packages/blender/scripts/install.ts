@@ -13,9 +13,12 @@ import { basename, join, resolve } from "node:path"
 import { readPinnedArchive } from "../../../tools/pinned-source.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { ensureLibpython, PYTHON_ABI } from "../../python/scripts/libpython.ts"
-import { ensurePreparedPythonSource } from "../../python/scripts/python-source.ts"
+import { ensurePreparedPythonSource, pythonNotices } from "../../python/scripts/python-source.ts"
 import { runTool } from "../../static-libs/scripts/cmake-toolchain.ts"
 import type { ConfiguredBlender } from "./configure.ts"
+import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { blenderLibraryNotices } from "./licenses.ts"
+import { trackedLicensePath } from "./source.ts"
 import { readBlenderLock, repoRoot, workRoot } from "./lock.ts"
 import { BLENDER_INSTALL_PREFIX, BLENDER_PROGRAM } from "./options.ts"
 import { registeredTests } from "./registered-tests.ts"
@@ -35,6 +38,7 @@ export const BLENDER_INSTALL = {
   receipt: "blender.receipt.json",
   /** Upstream's test list, as `RegisteredTest[]`. */
   tests: "tests.json",
+  notices: "THIRD_PARTY_NOTICES.txt",
   /** Where Blender looks for its data and for Python's library, when not under its own prefix. */
   environment: {
     BLENDER_SYSTEM_RESOURCES: join(INSTALL_ROOT, BLENDER_INSTALL_PREFIX, BLENDER_RESOURCES),
@@ -67,9 +71,21 @@ export async function installPythonLibrary(library: string, env: NodeJS.ProcessE
   await installPythonPackages(join(library, "site-packages"), env)
 }
 
+async function writeNotices(stage: string, prefixes: readonly string[]): Promise<void> {
+  const scratch = mkdtempSync(join(stage, ".notices-"))
+  pythonNotices(await ensurePreparedPythonSource(resolve(repoRoot, "packages/python")), scratch)
+  const blender = readBlenderLock().licenses.map((pin) =>
+    readFileSync(trackedLicensePath(pin), "utf8"),
+  )
+  const python = readFileSync(join(scratch, "python.NOTICES.txt"), "utf8")
+  const blocks = blender.concat(python, blenderLibraryNotices(prefixes), wasiLibcNotices())
+  writeFileSync(join(stage, BLENDER_INSTALL.notices), blocks.join("\n\n"))
+  rmSync(scratch, { recursive: true })
+}
+
 /** Install the built program with its data, prepare it for the runtime, and list its tests. */
 export async function installBlender(
-  { dirs, host, env: buildEnv }: ConfiguredBlender,
+  { dirs, host, env: buildEnv, noticePrefixes }: ConfiguredBlender,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const stage = mkdtempSync(resolve(workRoot, ".install-"))
@@ -79,6 +95,7 @@ export async function installBlender(
     const library = join(stage, BLENDER_INSTALL_PREFIX, PYTHON_LIBRARY)
     mkdirSync(library, { recursive: true })
     await installPythonLibrary(library, env)
+    await writeNotices(stage, noticePrefixes)
     const linked = readFileSync(join(stage, `${BLENDER_PROGRAM}.wasm`))
     const prepared = await withPinnedWafflifyPreparation((prepare) =>
       prepare.prepare(new Uint8Array(linked)),

@@ -6,6 +6,8 @@ import { installBlender } from "./install.ts"
 import { prepareBlenderSource } from "./source.ts"
 import { linkTestData } from "./test-data.ts"
 
+/** A cold build compiles about 7,000 files on a four-core hosted runner. */
+const BUILD_TIMEOUT_SECONDS = 3 * 60 * 60
 const COMMAND = {
   TEST_DATA: "test-data",
   CONFIGURE: "configure",
@@ -22,6 +24,7 @@ function build({ dirs, host, env }: ConfiguredBlender, targets: readonly string[
     ["--build", dirs.build, "--parallel", jobs].concat(selected),
     dirs.build,
     env,
+    BUILD_TIMEOUT_SECONDS,
   )
 }
 

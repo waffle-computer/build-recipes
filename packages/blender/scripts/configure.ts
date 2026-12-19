@@ -19,6 +19,7 @@ import { defaultStoreRoot, STORE_PREFIX } from "../../static-libs/scripts/static
 import { ensureBlenderDependencies, type InstalledDependencies } from "./dependencies.ts"
 import { assertGeneratorsEmulated } from "./generator-commands.ts"
 import {
+  BLENDER_IMAGE_LIMIT_MB,
   BLENDER_INITIAL_MEMORY_BYTES,
   BLENDER_INSTALL_PREFIX,
   BLENDER_MAX_MEMORY_BYTES,
@@ -31,6 +32,7 @@ import { prepareBlenderSource } from "./source.ts"
 const SOURCE_PREFIX = "/usr/src/blender"
 
 export interface ConfiguredBlender {
+  readonly noticePrefixes: readonly string[]
   readonly dirs: CmakeDirs
   readonly host: StaticLibraryHost
   /** The scrubbed environment every configure and build step runs in. */
@@ -73,6 +75,7 @@ function blenderConfigureArgs(
 ): readonly string[] {
   return [
     `-DCMAKE_INSTALL_PREFIX=${BLENDER_INSTALL_PREFIX}`,
+    `-DBLENDER_IMAGE_LIMIT_MB=${BLENDER_IMAGE_LIMIT_MB}`,
     `-DCMAKE_CROSSCOMPILING_EMULATOR=${emulator.join(";")}`,
     "-DWAFFLE_SOCKETS=ON",
     // Build scripts run on the host Python; the guest's is the one Blender embeds.
@@ -125,5 +128,5 @@ export async function configureBlender(
   const ninja = readFileSync(join(dirs.build, "build.ninja"), "utf8")
   const generators = assertGeneratorsEmulated(ninja, emulator)
   console.log(`Generators run as Wasm programs: ${generators.join(", ")}`)
-  return { dirs, host, env: buildEnv }
+  return { dirs, host, env: buildEnv, noticePrefixes: dependencies.noticePrefixes }
 }
