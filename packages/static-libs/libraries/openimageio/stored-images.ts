@@ -82,6 +82,7 @@ export const IMAGES: readonly StoredImage[] = [
   { format: "bmp", file: "image-rle.bmp", stored: "uint8", channels: 3, ...EXACT },
   { format: "dpx", file: "image.dpx", stored: "uint16", channels: 4, ...EXACT },
   { format: "hdr", file: "image.hdr", stored: "float", channels: 3, ...radianceErrors(3) },
+  { format: "sgi", file: "image.sgi", stored: "uint8", channels: 4, ...EXACT },
   { format: "targa", file: "image.tga", stored: "uint8", channels: 4, ...EXACT },
   { format: "dds", file: "image.dds", stored: "uint8", channels: 4, ...EXACT },
   { ...PHOTOSHOP, file: "image.psd" },

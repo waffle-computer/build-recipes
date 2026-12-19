@@ -24,6 +24,7 @@ bool round_trips() {
     ok = round_trip("bmp", "image.bmp", 3, TypeDesc::UINT8) && ok;
     ok = round_trip("dpx", "image.dpx", 4, TypeDesc::UINT16) && ok;
     ok = round_trip("hdr", "image.hdr", 3, TypeDesc::FLOAT) && ok;
+    ok = round_trip("sgi", "image.sgi", 4, TypeDesc::UINT8) && ok;
     return round_trip("targa", "image.tga", 4, TypeDesc::UINT8) && ok;
 }
 

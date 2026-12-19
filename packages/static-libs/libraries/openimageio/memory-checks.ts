@@ -93,10 +93,10 @@ export async function checkLargeLayers(
   assert.ok(peak - before - LARGE_LAYER_BYTES <= READ_OVERHEAD_BYTES, memory)
 }
 
-/** Blender's limit on the size of an image, instead of the memory there is. */
-const BLENDER_IMAGE_LIMIT = `--limits:imagesize_MB=${80 * 1024}`
+/** Raise the limit so the tests reach the allocation checks in the individual readers. */
+const RAISED_IMAGE_LIMIT = `--limits:imagesize_MB=${80 * 1024}`
 
-/** Files that Blender's limit lets through, and the error each must give. */
+/** Files that the raised limit lets through, and the error each must give. */
 const IMPOSSIBLE_FILES = [
   {
     format: "bmp",
@@ -132,7 +132,7 @@ async function checkTileRows(
   assert.deepEqual(await consume("read-tile", "dds", "rows.dds", "64"), ["read"])
   // A tile needs 604 MB, and the row of eight needs 4 GiB and 536,870,912 bytes.
   await filesystem.writeFile(`${directory}/rows.hdr`, radianceFile(65_535, TILE_ROW_HEIGHT))
-  const tile = [BLENDER_IMAGE_LIMIT, "read-tile", "hdr", "rows.hdr", String(TILE_SIZE)]
+  const tile = [RAISED_IMAGE_LIMIT, "read-tile", "hdr", "rows.hdr", String(TILE_SIZE)]
   const [line = ""] = await consume(...tile)
   assert.match(line, /^error Unable to allocate 4831838208 bytes for a row of tiles/)
 }
@@ -145,11 +145,11 @@ export async function checkImpossibleSizes(
   const { filesystem } = runtime
   // As RGB floats its pixels need 4 GiB and 14,232,704 bytes.
   await filesystem.writeFile(`${directory}/impossible.hdr`, radianceFile(19_000, 18_900))
-  await consume(BLENDER_IMAGE_LIMIT, "impossible-sizes", "hdr", "impossible.hdr")
+  await consume(RAISED_IMAGE_LIMIT, "impossible-sizes", "hdr", "impossible.hdr")
   await checkTileRows({ runtime, directory }, consume)
   for (const { format, bytes, error } of IMPOSSIBLE_FILES) {
     await filesystem.writeFile(`${directory}/impossible`, bytes)
-    const lines = await consume(BLENDER_IMAGE_LIMIT, "read-colors", format, "impossible")
+    const lines = await consume(RAISED_IMAGE_LIMIT, "read-colors", format, "impossible")
     assert.match(lines.join("\n"), error)
   }
   await filesystem.writeFile(`${directory}/impossible.psb`, psbWithTooLargeLayer())
