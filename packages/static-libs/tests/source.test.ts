@@ -18,14 +18,23 @@ import {
   wasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { requiredSourceInputsForFamily } from "../../../tools/staged-cache/program-key.ts"
-import { evaluateSpdxExpression, LICENSE_POLICY } from "../../../tools/program-spdx.ts"
-import { CANONICAL_FAMILIES, FAMILY } from "../../../tools/release-schema.ts"
+import {
+  evaluateSpdxExpression,
+  LICENSE_CATEGORY,
+  LICENSE_POLICY,
+} from "../../../tools/program-spdx.ts"
+import {
+  CANONICAL_FAMILIES,
+  COPYLEFT_OPT_IN_FAMILIES,
+  FAMILY,
+} from "../../../tools/release-schema.ts"
 import {
   compiledSourceNotices,
   readCompiledSources,
 } from "../../../tools/notices/compiled-sources.ts"
 import { staticLibraryCacheKeys } from "../../../tools/staged-cache/static-library-key.ts"
 import {
+  COPYLEFT_STATIC_LIBRARIES,
   FAMILY_STATIC_LIBRARIES,
   NATIVE_TARGET,
   readStaticLibraryLock,
@@ -42,9 +51,10 @@ import {
   trackedLicensePath,
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
+import { ONETBB_TESTS } from "../libraries/onetbb/recipe.ts"
 import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
 import { loadRecipe } from "../scripts/static-libs.ts"
-import { repoRoot } from "../scripts/sources.ts"
+import { repoRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {
   admittedTestMemory,
@@ -118,20 +128,35 @@ describe("static-libs lock", () => {
         for (const license of lock[library].licenses) {
           const text = readFileSync(resolve(repoRoot, trackedLicensePath(library, license)), "utf8")
           assert.ok(shipped.includes(text), `${family} ships ${library} ${license.path}`)
+          const origin = license.url ?? lock[library].archive
+          assert.ok(shipped.includes(origin), `${family} names the source of ${license.path}`)
         }
       }
     }
   })
 
-  test("declared SPDX identifiers are permissive and record any selected branch", () => {
+  test("declared SPDX identifiers are permissive unless opted in, and record any selected branch", () => {
     for (const library of libraries) {
       const pin = lock[library]
+      const copyleft = COPYLEFT_STATIC_LIBRARIES.has(library)
       const evaluated = evaluateSpdxExpression(
         pin.selectedFrom ?? pin.spdx,
-        LICENSE_POLICY.PERMISSIVE,
+        copyleft ? LICENSE_POLICY.COPYLEFT_OPT_IN : LICENSE_POLICY.PERMISSIVE,
         library,
       )
       assert.equal(evaluated.effectiveSpdx, pin.spdx, library)
+      const category = copyleft ? LICENSE_CATEGORY.COPYLEFT : LICENSE_CATEGORY.PERMISSIVE
+      assert.equal(evaluated.category, category, `${library} opt-in matches its license`)
+    }
+  })
+
+  test("only copyleft opt-in families link copyleft static libraries", () => {
+    const optIn: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
+    for (const [family, linked] of Object.entries(FAMILY_STATIC_LIBRARIES)) {
+      const closure = staticLibraryClosure(lock, linked)
+      const copyleft = closure.filter((library) => COPYLEFT_STATIC_LIBRARIES.has(library))
+      if (copyleft.length > 0)
+        assert.ok(optIn.has(family), `${family} links ${copyleft.join(", ")}`)
     }
   })
 
@@ -289,15 +314,26 @@ const INADMISSIBLE_THREADED_MEMORY: readonly [string, TestProgramMemory][] = [
   ["a maximum above 256 MiB with no initial memory", { maxBytes: 1024 * MIB }],
   [
     "a maximum above 256 MiB with initial memory at the 32 MiB threaded default",
-    { initialBytes: 32 * MIB, maxBytes: 1024 * MIB },
+    { initialBytes: 32 * MIB, maxBytes: 256 * MIB + PAGE },
   ],
   [
     "a maximum above the 3.75 GiB shared-memory ceiling",
-    { initialBytes: 64 * MIB, maxBytes: 4096 * MIB },
+    { initialBytes: 32 * MIB + PAGE, maxBytes: 3840 * MIB + PAGE },
+  ],
+  [
+    "initial memory above the shared-memory ceiling",
+    { initialBytes: 3840 * MIB + PAGE, maxBytes: 3840 * MIB + PAGE },
   ],
   ["initial memory above its maximum", { initialBytes: 128 * MIB, maxBytes: 64 * MIB }],
   ["a size that is not whole pages", { maxBytes: 64 * MIB + 1 }],
 ]
+
+describe("oneTBB test parts", () => {
+  test("every upstream program is in exactly one part", () => {
+    assert.equal(new Set(ONETBB_TESTS).size, ONETBB_TESTS.length)
+    assert.equal(ONETBB_TESTS.length, 120)
+  })
+})
 
 describe("static-libs test memory", () => {
   test("recipes without testMemory link with the runtime's program maximum", () => {
@@ -320,6 +356,7 @@ describe("static-libs test memory", () => {
   })
 
   test("non-threaded test programs keep the unshared 256 MiB program maximum", () => {
+    assert.throws(() => admittedTestMemory({ maxBytes: 256 * MIB + PAGE }, wasiTarget))
     assert.throws(() => admittedTestMemory(LARGE_TEST_MEMORY, wasiTarget))
   })
 

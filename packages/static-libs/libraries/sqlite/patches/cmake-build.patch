@@ -1,0 +1,14 @@
+--- /dev/null
++++ b/CMakeLists.txt
+@@ -0,0 +1,11 @@
++# The SQLite amalgamation ships an autosetup build and no CMake project. SQLITE_OPTIONS holds the
++# compile-time options the recipe chooses.
++
++cmake_minimum_required(VERSION 3.10)
++project(sqlite C)
++
++set(SQLITE_OPTIONS "" CACHE STRING "Compile-time options, as NAME=VALUE definitions")
++add_library(sqlite3 STATIC sqlite3.c)
++target_compile_definitions(sqlite3 PRIVATE ${SQLITE_OPTIONS})
++set_target_properties(sqlite3 PROPERTIES PUBLIC_HEADER "sqlite3.h;sqlite3ext.h")
++install(TARGETS sqlite3 ARCHIVE DESTINATION lib PUBLIC_HEADER DESTINATION include)

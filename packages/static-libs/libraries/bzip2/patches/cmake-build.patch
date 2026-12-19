@@ -1,0 +1,17 @@
+--- /dev/null
++++ b/CMakeLists.txt
+@@ -0,0 +1,14 @@
++# bzip2 1.0.8 ships only a Makefile. This builds its libbz2.a and bzip2 targets.
++
++cmake_minimum_required(VERSION 3.10)
++project(bzip2 C)
++
++add_library(bz2 STATIC
++  blocksort.c huffman.c crctable.c randtable.c compress.c decompress.c bzlib.c)
++target_compile_definitions(bz2 PRIVATE _FILE_OFFSET_BITS=64)
++set_target_properties(bz2 PROPERTIES PUBLIC_HEADER bzlib.h)
++install(TARGETS bz2 ARCHIVE DESTINATION lib PUBLIC_HEADER DESTINATION include)
++
++add_executable(bzip2 EXCLUDE_FROM_ALL bzip2.c)
++target_compile_definitions(bzip2 PRIVATE _FILE_OFFSET_BITS=64)
++target_link_libraries(bzip2 PRIVATE bz2)

@@ -731,12 +731,15 @@
     "xdiff/xutils.c",
     "xdiff/xutils.h"
   ],
-  "generated": [
-    "<working directory>/command-list.h",
-    "<working directory>/config-list.h",
-    "<working directory>/hook-list.h",
-    "<working directory>/version-def.h"
-  ],
+  "generated": {
+    "from": {
+      "<working directory>/command-list.h": ["tools/generate-cmdlist.sh", "command-list.txt"],
+      "<working directory>/config-list.h": ["tools/generate-configlist.sh"],
+      "<working directory>/hook-list.h": ["tools/generate-hooklist.sh"],
+      "<working directory>/version-def.h": ["version-def.h.in"]
+    },
+    "written": {}
+  },
   "licenses": {
     "included": ["LGPL-2.1", "reftable/LICENSE", "sha1dc/LICENSE.txt"],
     "shipped": {

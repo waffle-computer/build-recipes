@@ -1,19 +1,29 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import {
   assertCompiledSourcesListed,
   compiledSourceNotices,
+  compiledSourcesPath,
   familyUpstream,
   readTracedSources,
   RECORD_DIRECTORY_ENV,
   recordCompiledSources,
   verifyCompiledNotices,
   type CompiledUpstream,
+  type TracedSources,
 } from "./compiled-sources.ts"
 import type { CompileTrace } from "./compile-trace.ts"
-import { parseLicenseFiles } from "./license-files.ts"
+import type { GeneratedFiles } from "./generated-files.ts"
 import { FAMILY } from "../release-schema.ts"
 import { STATIC_LIBRARY, staticLibraryUpstream } from "../static-libraries.ts"
 
@@ -24,6 +34,10 @@ const TRACED: CompileTrace = {
   directories: [BUILD, `${BUILD}/lib`],
   files: [`${BUILD}/gen123.h`, `${BUILD}/lib/one.c`, "<repository>/packages/example/guest.c"],
   headers: ["lib/one.h", "table.h"],
+}
+const GENERATED: GeneratedFiles = {
+  from: { "<source>/gen#.h": ["gen.awk"], "<working directory>/table.h": ["lib/table.h.in"] },
+  written: { "<repository>/packages/example/guest.c": "Part of this repository" },
 }
 const LICENSES_CHANGED = /license files covering the compiled files of example/
 
@@ -46,11 +60,14 @@ function alsoReading(read: Partial<CompileTrace>): CompileTrace {
 
 const verify = () => verifyCompiledNotices(upstream, { pin: PIN, root: sourceRoot })
 
-/** Change how the tracked list treats its license files. */
-function listLicenses(licenses: Record<string, unknown>): void {
-  const path = join(upstream.directory, "compiled-sources.json")
-  const sources = readTracedSources(upstream)
-  writeFileSync(path, JSON.stringify({ ...sources, licenses: parseLicenseFiles(licenses, path) }))
+/** Edit the tracked list, as a person does after recording. */
+function edit(changes: Partial<TracedSources>): void {
+  const path = compiledSourcesPath(upstream)
+  writeFileSync(path, JSON.stringify({ ...readList(), ...changes }))
+}
+
+function readList(): TracedSources {
+  return JSON.parse(readFileSync(compiledSourcesPath(upstream), "utf8"))
 }
 
 function record(): void {
@@ -74,6 +91,10 @@ beforeEach(() => {
   writeSource("COPYING", "Terms of the whole\n")
   writeSource("lib/LICENSE.txt", "Terms of lib\n")
   writeSource("docs/LICENSE", "Terms of the manual\n")
+  writeSource("gen.awk", "# Copyright 2004 Generator\n")
+  writeSource("lib/table.h.in", "/* Copyright 2001 First */\n")
+  record()
+  edit({ generated: GENERATED })
   record()
 })
 
@@ -85,18 +106,14 @@ describe("compiled source notices", () => {
       pin: PIN,
       roots: [BUILD],
       files: ["lib/one.c", "lib/one.h"],
-      generated: [
-        "<repository>/packages/example/guest.c",
-        "<source>/gen#.h",
-        "<working directory>/table.h",
-      ],
+      generated: GENERATED,
       licenses: { included: ["COPYING", "lib/LICENSE.txt"], shipped: {}, excluded: {} },
     })
     expect(compiledSourceNotices(upstream)).toBe(
       "## example / COPYING\n\nTerms of the whole\n\n\n" +
         "## example / lib/LICENSE.txt\n\nTerms of lib\n\n\n" +
-        "## example / lib/one.c and 1 more\n\n/* Copyright 2001 First */\n\n" +
-        "The same notice also appears with:\n\nCopyright 2002 Second\n",
+        "## example / gen.awk and 3 more\n\n# Copyright 2004 Generator\n\n" +
+        "The same notice also appears with:\n\nCopyright 2001 First\nCopyright 2002 Second\n",
     )
   })
 
@@ -130,6 +147,30 @@ describe("compiled source notices", () => {
     expect(() => assertCompiledSourcesListed(upstream, alsoReading(read))).toThrow(
       /example compiles files its list lacks/,
     )
+  })
+})
+
+describe("generated files", () => {
+  test("needs an origin for each one, and finds an obvious template", () => {
+    rmSync(compiledSourcesPath(upstream))
+    record()
+    expect(readList().generated).toEqual({
+      from: {
+        "<repository>/packages/example/guest.c": [],
+        "<source>/gen#.h": [],
+        "<working directory>/table.h": ["lib/table.h.in"],
+      },
+      written: {},
+    })
+    expect(verify).toThrow(/guest\.c needs the upstream files it is made from/)
+  })
+
+  test("rejects a notice added to a template, and a license file beside it", () => {
+    writeSource("gen.awk", "# Copyright 2004 Generator\n# Copyright 2005 Someone\n")
+    expect(verify).toThrow(/notices in the compiled files of example changed/)
+    edit({ generated: { ...GENERATED, from: { "<source>/gen#.h": ["docs/table.def"] } } })
+    writeSource("docs/table.def", "int table;\n")
+    expect(verify).toThrow(LICENSES_CHANGED)
   })
 })
 
@@ -167,6 +208,11 @@ describe("license files", () => {
     expect(verify).toThrow(LICENSES_CHANGED)
   })
 
+  test("rejects an unlisted symbolic link to one", () => {
+    symlinkSync("../docs/LICENSE", join(sourceRoot, "lib/COPYING"))
+    expect(verify).toThrow(LICENSES_CHANGED)
+  })
+
   test("rejects a listed one that is gone, and a changed text", () => {
     writeSource("lib/LICENSE.txt", "Other terms\n")
     expect(verify).toThrow(/notices in the compiled files of example changed/)
@@ -177,11 +223,8 @@ describe("license files", () => {
   test("takes a shipped copy only while it is identical", () => {
     const copy = join(upstream.directory, "LICENSE.example")
     writeFileSync(copy, "Terms of the whole\n")
-    listLicenses({
-      included: ["lib/LICENSE.txt"],
-      shipped: { COPYING: "LICENSE.example" },
-      excluded: {},
-    })
+    const shipped = { COPYING: "LICENSE.example" }
+    edit({ licenses: { included: ["lib/LICENSE.txt"], shipped, excluded: {} } })
     record()
     expect(verify).not.toThrow()
     expect(compiledSourceNotices(upstream)).not.toContain("Terms of the whole")
@@ -191,7 +234,7 @@ describe("license files", () => {
 
   test("keeps the reason a file is left out", () => {
     const excluded = { "lib/LICENSE.txt": "Covers the tests only" }
-    listLicenses({ included: ["COPYING"], shipped: {}, excluded })
+    edit({ licenses: { included: ["COPYING"], shipped: {}, excluded } })
     record()
     expect(readTracedSources(upstream).licenses).toEqual({
       included: ["COPYING"],

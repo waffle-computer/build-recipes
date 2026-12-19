@@ -261,6 +261,12 @@ Modifications Copyright Contributors to the OpenColorIO Project.
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright Contributors to the OpenColorIO Project.
 
+## opencolorio / share/ocio/setup_ocio.sh.in
+
+#!/bin/sh
+# SPDX-License-Identifier: BSD-3-Clause
+# Copyright Contributors to the OpenColorIO Project.
+
 ## opencolorio / src/OpenColorIO/fileformats/FileFormatCDL.cpp
 
 /*

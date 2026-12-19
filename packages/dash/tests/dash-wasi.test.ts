@@ -1,12 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { constants as osConstants } from "node:os"
 import { resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import type { Runtime } from "@waffle-os/runtime"
+import { defineProgramPackage } from "@waffle-os/runtime/programs"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import {
   buildShellTestFixtures,
   COMMON_POSIX_SHELL_CASES,
+  compileShellTestGuest,
+  countPromptWrites,
   createShellTestRuntime,
   EXIT_KIND,
   FIXTURE_BUILD_TIMEOUT_MS,
@@ -15,6 +19,7 @@ import {
   runWaffleShellCase,
   SHELL_PROMPT,
   startWafflePtyShell,
+  waffleExitStatus,
   type BuiltShellFixtures,
 } from "../../../scripts/shell-wasi-harness.ts"
 import { dashPackageRoot, nativeDashBinary } from "../scripts/build-dash.ts"
@@ -160,4 +165,40 @@ describe("dash 0.5.12 interactive PTY behavior", () => {
     },
     PTY_TEST_TIMEOUT_MS,
   )
+
+  test(
+    "draws the prompt after Enter in one terminal write",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/dash", ["-i"], {})
+      try {
+        expect(await countPromptWrites(pty)).toEqual([1, 1, 1, 1, 1])
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
 })
+
+// Programs built with an older wasi-libc keep running on newer runtimes, so a longer signal record
+// overwrites the stack of whatever a handler interrupted. In dash that could lose a pipeline's output.
+test(
+  "the runtime's signal record fits the 24 bytes that older programs reserve",
+  async () => {
+    const name = "signal-record-guest"
+    const wasm = resolve(fixtures.root, `${name}.wasm`)
+    compileShellTestGuest(resolve(import.meta.dirname, `${name}.c`), wasm)
+    const path = `/bin/${name}`
+    await runtime.programs.onDemand(
+      defineProgramPackage({ name, programs: [{ path, wasm: pathToFileURL(wasm) }] }),
+    )
+    const result = await runtime.run(path, [])
+    const text = new TextDecoder()
+    expect(text.decode(result.stderr.bytes)).toBe("")
+    expect(text.decode(result.stdout.bytes)).toBe(
+      "handler: signal 10, 0 words overwritten\nsigtimedwait: signal 12, 0 words overwritten\n",
+    )
+    expect(waffleExitStatus(result.exit)).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
+  },
+  TEST_TIMEOUT_MS,
+)

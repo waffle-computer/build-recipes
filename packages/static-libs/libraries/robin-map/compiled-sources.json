@@ -6,6 +6,7 @@
     "include/tsl/robin_map.h",
     "include/tsl/robin_set.h"
   ],
+  "inputs": [],
   "licenses": {
     "included": [],
     "shipped": {

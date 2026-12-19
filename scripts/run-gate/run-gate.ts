@@ -1,8 +1,9 @@
-import { spawn } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
 import { appendFileSync, existsSync, readFileSync } from "node:fs"
 import { constants } from "node:os"
 import { join, relative } from "node:path"
 import { matchBunAllocatorCrash, type BunAllocatorCrash } from "./bun-allocator-crash.ts"
+import { stopGroup } from "./process-group.ts"
 import type { FamilyBundleGateResult } from "../../tools/family-bundle.ts"
 import { REPO_ROOT, type GateCommand } from "../build-family-specs.ts"
 
@@ -16,6 +17,10 @@ const SINGLE_TEST_FILE_SCRIPT = /^bun test (\S+)$/
 export interface GateRun {
   readonly status: number
   readonly output: string
+}
+
+interface FinishedGate extends GateRun {
+  readonly hung: boolean
 }
 
 export interface GateRunnerOptions {
@@ -44,26 +49,77 @@ function exitStatus(code: number | null, signal: NodeJS.Signals | null): number 
   return SIGNAL_EXIT_BASE + (signal ? constants.signals[signal] : 0)
 }
 
-/** Runs a gate with inherited stdin, mirroring its output while keeping the tail for diagnosis. */
-function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<GateRun> {
+const FORWARDED_SIGNALS = ["SIGHUP", "SIGINT", "SIGQUIT", "SIGTERM"] as const
+
+/** Passes the signals that stop this process to `stop` instead, until the returned function runs. */
+function interceptSignals(stop: (signal: NodeJS.Signals) => void): () => void {
+  for (const signal of FORWARDED_SIGNALS) process.on(signal, stop)
+  return () => {
+    for (const signal of FORWARDED_SIGNALS) process.off(signal, stop)
+  }
+}
+
+/**
+ * Runs a gate with inherited stdin, mirroring its output while keeping the tail for diagnosis.
+ *
+ * The gate leads its own process group, so that all of it can be stopped. A signal to this process
+ * does not reach that group by itself: it is passed on, and takes its usual effect here once the
+ * gate has stopped. The returned promise then never settles, so no other gate starts.
+ */
+function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<FinishedGate> {
   return new Promise((resolve, reject) => {
     let tail = ""
+    let hung = false
+    let stopping: Promise<void> | undefined
+    let interruptedBy: NodeJS.Signals | undefined
     const keep = (chunk: Buffer, sink: NodeJS.WriteStream) => {
       if (mirrorOutput) sink.write(chunk)
       tail = (tail + chunk.toString("utf8")).slice(-OUTPUT_TAIL_CHARS)
     }
+    const stop = (signal: NodeJS.Signals) => {
+      stopping ??= stopGate(child, signal)
+      return stopping
+    }
+    const release = interceptSignals((signal) => {
+      if (interruptedBy) return
+      interruptedBy = signal
+      void stop(signal).then(() => {
+        release()
+        process.kill(process.pid, signal)
+      })
+    })
     const child = spawn(step.command, Array.from(step.args), {
       cwd: step.cwd,
       env: stripTokens({ ...process.env, ...step.env }),
       stdio: ["inherit", "pipe", "pipe"],
+      detached: true,
     })
     child.stdout.on("data", (chunk: Buffer) => keep(chunk, process.stdout))
     child.stderr.on("data", (chunk: Buffer) => keep(chunk, process.stderr))
-    child.once("error", reject)
-    child.once("close", (code, signal) =>
-      resolve({ status: exitStatus(code, signal), output: tail }),
-    )
+    const onCap = () => {
+      hung = true
+      void stop("SIGTERM")
+    }
+    const cap = step.hangCapMs === undefined ? undefined : setTimeout(onCap, step.hangCapMs)
+    const settle = async (report: () => void) => {
+      clearTimeout(cap)
+      await stopping
+      if (interruptedBy) return
+      release()
+      report()
+    }
+    child.once("error", (error) => void settle(() => reject(error)))
+    child.once("close", (code, signal) => {
+      void settle(() => resolve({ status: exitStatus(code, signal), output: tail, hung }))
+    })
   })
+}
+
+async function stopGate(gate: ChildProcess, signal: NodeJS.Signals): Promise<void> {
+  if (gate.pid !== undefined) await stopGroup(gate.pid, signal)
+  // A process that left the group can still hold these open, and "close" waits for them.
+  gate.stdout?.destroy()
+  gate.stderr?.destroy()
 }
 
 function packageScript(cwd: string, script: string): string | undefined {
@@ -118,10 +174,17 @@ function reportRetry(
   )
 }
 
-function failure(step: GateCommand, run: GateRun): Error {
-  return new Error(
-    `Gate ${step.name} failed: ${step.command} ${step.args.join(" ")} exited with status ${run.status}`,
-  )
+/** A command can exit with status 0 and leave a process that holds its output until the cap. */
+function passed({ hung, status }: FinishedGate): boolean {
+  return !hung && status === 0
+}
+
+function failure(step: GateCommand, { hung, status }: FinishedGate): Error {
+  const command = `${step.command} ${step.args.join(" ")}`
+  const outcome = hung
+    ? `hung and was killed after ${step.hangCapMs} ms`
+    : `exited with status ${status}`
+  return new Error(`Gate ${step.name} failed: ${command} ${outcome}`)
 }
 
 /**
@@ -135,18 +198,18 @@ export async function runGate(
   options: GateRunnerOptions = defaultOptions,
 ): Promise<void> {
   const first = await spawnGate(step, options.mirrorOutput)
-  if (first.status === 0) {
+  if (passed(first)) {
     gates.push({ name: step.name, passed: true })
     return
   }
   const testFile = singleBunTestFile(step)
   const crash =
-    testFile === undefined
+    testFile === undefined || first.hung
       ? undefined
       : matchBunAllocatorCrash({ ...first, testFile, runningBunVersion: options.runningBunVersion })
   if (!crash) throw failure(step, first)
   reportRetry(step, crash, options)
   const retry = await spawnGate(step, options.mirrorOutput)
-  if (retry.status !== 0) throw failure(step, retry)
+  if (!passed(retry)) throw failure(step, retry)
   gates.push({ name: step.name, passed: true })
 }

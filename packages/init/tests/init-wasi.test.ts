@@ -34,6 +34,12 @@ const EXIT_KIND = {
   EXITED: "exited",
 } as const
 
+/** The WASI numbers that Waffle's libc puts in errno. */
+const ERRNO = {
+  EAGAIN: 6,
+  ENOENT: 44,
+} as const
+
 const LOCAL_OP = {
   ACCEPTED: "accepted",
   REPLY: "reply",
@@ -181,7 +187,23 @@ static void run_stubborn_shutdown_probe(const char *power_bin) {
   _exit(126);
 }
 
+// Starts children until fork fails, so that PID 1 cannot fork either.
+static void run_full_probe(void) {
+  for (;;) {
+    pid_t child = fork();
+    if (child < 0) break;
+    if (child == 0) for (;;) pause();
+  }
+  printf("FULL errno=%d\\n", errno);
+  fflush(stdout);
+  for (;;) pause();
+}
+
 int main(int argc, char **argv) {
+  if (argc >= 2 && strcmp(argv[1], "full") == 0) {
+    run_full_probe();
+    return 0;
+  }
   if (argc >= 2 && strcmp(argv[1], "extra") == 0) {
     run_extra_tty_probe();
     return 0;
@@ -373,6 +395,7 @@ interface HostLifecycleEvent {
   readonly pid?: number
   readonly status?: number
   readonly error?: string
+  readonly errno?: number
 }
 
 async function startMockLifecycleHost(runtime: Runtime, consoleGeneration: number) {
@@ -743,7 +766,10 @@ describe("init WASI PID 1 integration", () => {
             ev.tty === closedReady.slavePath &&
             ev.generation === closedReady.generation,
         )
-        expect(closedFailed.error).toContain(`open(${closedReady.slavePath}) failed`)
+        expect(closedFailed.error).toBe(
+          `open(${closedReady.slavePath}) failed: errno=${ERRNO.ENOENT}`,
+        )
+        expect(closedFailed.errno).toBe(ERRNO.ENOENT)
         expect(
           host.events.some(
             (ev) =>
@@ -757,7 +783,21 @@ describe("init WASI PID 1 integration", () => {
         const missingTtyFailed = await host.waitForEvent(
           (ev) => ev.event === "tty-failed" && ev.tty === "/dev/pts/999" && ev.generation === 999,
         )
-        expect(missingTtyFailed.error).toContain("open(/dev/pts/999) failed")
+        expect(missingTtyFailed.error).toBe(`open(/dev/pts/999) failed: errno=${ERRNO.ENOENT}`)
+        expect(missingTtyFailed.errno).toBe(ERRNO.ENOENT)
+
+        // A terminal closed before its program started fails without a system call, so without an errno.
+        await host.sendCommand({ event: "close-tty", tty: "/dev/pts/998", generation: 998 })
+        await host.sendCommand({ event: "open-tty", tty: "/dev/pts/998", generation: 998 })
+        const alreadyClosed = await host.waitForEvent(
+          (ev) => ev.event === "tty-failed" && ev.tty === "/dev/pts/998" && ev.generation === 998,
+        )
+        expect(alreadyClosed).toEqual({
+          event: "tty-failed",
+          tty: "/dev/pts/998",
+          generation: 998,
+          error: "tty generation already closed",
+        })
 
         // Confirm only the single primary PROBE ran on /dev/console (no fallback bleed-through).
         const probeHits = consoleOut.text().match(/PROBE pid=/g) ?? []
@@ -792,7 +832,8 @@ describe("init WASI PID 1 integration", () => {
         const failed = await host.waitForEvent(
           (ev) => ev.event === "tty-failed" && ev.tty === "/dev/console" && ev.generation === 1,
         )
-        expect(failed.error).toContain("exec(/usr/bin/no-such-shell) failed")
+        expect(failed.error).toBe(`exec(/usr/bin/no-such-shell) failed: errno=${ERRNO.ENOENT}`)
+        expect(failed.errno).toBe(ERRNO.ENOENT)
         expect(host.events.some((ev) => ev.event === "tty-started")).toBe(false)
         expect(host.events.some((ev) => ev.event === "tty-exited")).toBe(false)
 
@@ -837,7 +878,8 @@ describe("init WASI PID 1 integration", () => {
         const failed = await host.waitForEvent(
           (ev) => ev.event === "tty-failed" && ev.tty === "/dev/console" && ev.generation === 1,
         )
-        expect(failed.error).toContain("chdir(/no-such-cwd) failed")
+        expect(failed.error).toBe(`chdir(/no-such-cwd) failed: errno=${ERRNO.ENOENT}`)
+        expect(failed.errno).toBe(ERRNO.ENOENT)
         expect(host.events.some((ev) => ev.event === "tty-started")).toBe(false)
 
         await host.sendCommand({ event: "shutdown", mode: "halt", timeout_ms: 500 })
@@ -853,6 +895,66 @@ describe("init WASI PID 1 integration", () => {
       await runtimeC.dispose()
     }
   })
+
+  test("reports the errno of a fork that fails because too many programs run", async () => {
+    const probe = await compileProbeGuest()
+    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    try {
+      await installPrograms(runtime, [
+        loadInitPackage(),
+        defineProgramPackage({
+          name: "probe",
+          programs: [
+            {
+              path: "/usr/bin/probe",
+              prepared: probe.receipt,
+              source: async () => probe.bytes,
+            },
+          ],
+        }),
+      ])
+      await runtime.filesystem.mkdirp("/etc")
+      await runtime.filesystem.writeFile(
+        "/etc/init.toml",
+        'version = 1\nshutdown_timeout_ms = 500\n[console]\ncommand = ["/usr/bin/probe", "full"]\ncwd = "/"\nrespawn = false\n',
+      )
+      const host = await startMockLifecycleHost(runtime, 1)
+      try {
+        const booted = await runtime.boot("/sbin/init")
+        const consoleOut = startConsoleCollector(booted.console.output)
+        await consoleOut.waitFor(`FULL errno=${ERRNO.EAGAIN}`, 60_000)
+
+        const term = booted.openTerminal({ cols: 80, rows: 24 })
+        const ready = await term.ready
+        await host.sendCommand({
+          event: "open-tty",
+          tty: ready.slavePath,
+          generation: ready.generation,
+        })
+        const failed = await host.waitForEvent(
+          (ev) => ev.event === "tty-failed" && ev.tty === ready.slavePath,
+        )
+        expect(failed).toEqual({
+          event: "tty-failed",
+          tty: ready.slavePath,
+          generation: ready.generation,
+          error: `fork failed: errno=${ERRNO.EAGAIN}`,
+          errno: ERRNO.EAGAIN,
+        })
+
+        await host.sendCommand({ event: "shutdown", mode: "poweroff", timeout_ms: 500 })
+        expect(await booted.result).toEqual({
+          kind: BootOutcomeKind.POWER_ACTION,
+          action: PowerAction.PowerOff,
+        })
+        await term.closeAndDrain()
+      } finally {
+        await host.close()
+      }
+    } finally {
+      await runtime.dispose()
+    }
+  }, 120_000)
 
   test("does not respawn an intentionally closed primary console in either close-tty/hangup order", async () => {
     const probe = await compileProbeGuest()

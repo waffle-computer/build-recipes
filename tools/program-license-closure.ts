@@ -283,11 +283,17 @@ interface LinkedLibraryDeclaration {
   ) => readonly string[]
 }
 
+/** The release and commit of the wasi-libc that the pinned runtime ships and every guest links. */
+export function pinnedWasiLibcVersion(): string {
+  const pin = readWasiLibcPin(runtimeBuildInputs().root)
+  return `${pin.tag}+${pin.commit.slice(0, 12)}`
+}
+
 function wasiLibcDeclaration(): LinkedLibraryDeclaration {
   const pin = readWasiLibcPin(runtimeBuildInputs().root)
   return {
     name: "wasi-libc",
-    version: `${pin.tag}+${pin.commit.slice(0, 12)}`,
+    version: pinnedWasiLibcVersion(),
     role: SPDX_COMPONENT_ROLE.WASI_LIBC,
     source: pin.sourceUrl,
     declaredSpdx: WASI_LIBC_SPDX,

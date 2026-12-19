@@ -353,7 +353,7 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         )
       })
 
-      test("10. P1 #3 & Gap (b): >4096 unfinished encoder+pass drops reclaim slots + active_pass nesting validation", () => {
+      test("10. P1 #3 & Gap (b): >16384 unfinished encoder+pass drops reclaim slots + active_pass nesting validation", () => {
         const mock = runScenario("encoder-cycle-nesting")
         const encReleaseCount = countReleasedKind(mock, ["command_encoder"])
         const passReleaseCount = countReleasedKind(mock, [
@@ -361,8 +361,8 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
           "compute_pass_encoder",
         ])
         assert.ok(
-          encReleaseCount >= 4202,
-          `expected >=4202 published command_encoder releases, got ${encReleaseCount}`,
+          encReleaseCount >= 16502,
+          `expected >=16502 published command_encoder releases, got ${encReleaseCount}`,
         )
         assert.equal(
           passReleaseCount,

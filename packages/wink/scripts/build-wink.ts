@@ -6,6 +6,14 @@ import { basename, dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
+  builtLibraryNotices,
+  installLibraryNotices,
+  libraryNoticesPath,
+  licenseFileSection,
+  noticeToolDigest,
+} from "../../../tools/notices/installed-notices.ts"
+import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
+import {
   ALL_WINK_TARGETS,
   applyPatchFile,
   buildRoot,
@@ -47,6 +55,9 @@ const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
 const WINK_BUILD_ID_HEX_CHARS = 16
 const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
+
+export const WINK_NOTICES_LIBRARY = "wink"
+const packageLicenseFile = join(packageRoot, "LICENSE")
 
 const WINK_MESA_WHOLE_ARCHIVE = "src/gallium/targets/wink-wasm/libwink_api.a"
 const WINK_MESA_ARCHIVES = [
@@ -294,6 +305,12 @@ function computeWinkBuildKey(
       target,
       mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
       patches: patchHashes,
+      license: sourcesLock.upstreams.mesaWink.license,
+      licenseTexts: sourcesLock.upstreams.mesaWink.licenseTexts,
+      portedLicenses: sourcesLock.upstreams.mesaWink.portedLicenses,
+      unshippedNotices: sourcesLock.upstreams.mesaWink.unshippedNotices,
+      packageLicense: sha256File(packageLicenseFile),
+      noticeTool: noticeToolDigest(),
       winkWaffleSources: WINK_WAFFLE_SOURCES.map((relPath) =>
         sha256File(join(packageRoot, relPath)),
       ),
@@ -306,6 +323,31 @@ function computeWinkBuildKey(
       sysrootPath,
       tintHash: sha256File(tint.libWinkTintPath),
     }),
+  )
+}
+
+/** Mesa's license texts and the notice comments of its archives' sources and the headers. */
+function installWinkNotices(
+  ninja: string,
+  buildDir: string,
+  sourceDir: string,
+  outDir: string,
+): void {
+  const outputs = [WINK_MESA_WHOLE_ARCHIVE].concat(WINK_MESA_ARCHIVES)
+  installLibraryNotices(
+    outDir,
+    WINK_NOTICES_LIBRARY,
+    [licenseFileSection("@waffle-os/wink", packageLicenseFile)].concat(
+      builtLibraryNotices({
+        name: "mesa-wink",
+        packageRoot,
+        upstreams: [{ name: "mesa-wink", ...sourcesLock.upstreams.mesaWink }],
+        sourceDir,
+        buildDir,
+        includeDir: join(outDir, "include"),
+        ...ninjaBuildSources({ ninja, buildDir, sourceDir, outputs }),
+      }),
+    ),
   )
 }
 
@@ -345,7 +387,8 @@ export function buildWink(
     isStampCurrent(outDir, buildKey) &&
     existsSync(libWinkPath) &&
     existsSync(join(includeDir, "wink.h")) &&
-    existsSync(join(includeDir, "wink_waffle.h"))
+    existsSync(join(includeDir, "wink_waffle.h")) &&
+    existsSync(libraryNoticesPath(outDir, WINK_NOTICES_LIBRARY))
   ) {
     return {
       target,
@@ -513,6 +556,7 @@ export function buildWink(
     join(includeDir, "wink.h"),
   )
   copyFileSync(join(packageRoot, "include/wink_waffle.h"), join(includeDir, "wink_waffle.h"))
+  installWinkNotices(ninjaPath, mesonBuildDir, patchedMesaDir, outDir)
   writeStamp(outDir, buildKey)
 
   return {

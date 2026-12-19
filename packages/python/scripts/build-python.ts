@@ -32,7 +32,12 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
-import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-libraries.ts"
+import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
+import {
+  readStaticLibraryLock,
+  STATIC_LIBRARY,
+  staticLibraryDirectory,
+} from "../../../tools/static-libraries.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
@@ -56,8 +61,15 @@ import {
   toReleaseStdlibDescriptor,
   validatePythonPayload,
 } from "./stdlib.ts"
+import {
+  ensurePythonLibraries,
+  mapPythonLibraries,
+  PYTHON_LIBRARIES,
+  pythonLibraryConfigureEnv,
+  pythonLibraryPrefixes,
+  type PythonLibraryPrefixes,
+} from "./static-libraries.ts"
 import { auditWaffleSource, type InstalledRuntimeIdentity } from "./waffle-source.ts"
-import { ensureZlib, zlibConfigureEnv, zlibPrefix } from "./zlib.ts"
 
 const root = resolve(import.meta.dirname, "..")
 export const repositoryRoot = resolve(root, "../..")
@@ -78,18 +90,23 @@ const LOGICAL_PLACEHOLDERS = {
   sysroot: "<sysroot>",
   processObject: "<waffle-process.o>",
   socketsObject: "<waffle-sockets.o>",
-  zlib: "<zlib>",
+  locksObject: "<waffle-locks.o>",
 } as const
 
 /**
- * The interpreter links libc profile and Waffle's sockets object, whose musl
- * resolver and `runtime_net` sockets replace libc.a's failing socket and netdb stubs.
+ * CPython links the libc profile and two Waffle objects that replace libc.a's failing stubs: the
+ * sockets object (musl's resolver and `runtime_net` sockets) and the locks object (`fcntl` record
+ * locks, which SQLite takes).
  */
-const pythonLinkOptions = { profile: true, sockets: true } as const
-/** Only `waffle-sockets.o` imports `runtime_net`; a link that fell back to the stubs has none. */
+const pythonLinkOptions = { profile: true, sockets: true, locks: true } as const
+/**
+ * Only `waffle-sockets.o` imports `runtime_net` and only `waffle-locks.o` imports the lock calls; a
+ * link that fell back to the stubs has none.
+ */
 const pythonRequiredImports = [
   "runtime_proc.process_id",
   "runtime_fs.cwd_route",
+  "runtime_fs.fd_lock",
   "runtime_net.socket",
   "runtime_net.sendto",
 ] as const
@@ -147,18 +164,21 @@ export interface PythonToolchain {
   readonly sysroot: string
   readonly processObject: string
   readonly socketsObject: string
-  /** Install prefix of the packages/static-libs zlib. */
-  readonly zlibPrefix: string
+  readonly locksObject: string
+  readonly libraries: PythonLibraryPrefixes
   readonly cFlags: readonly string[]
   readonly cLinkFlags: readonly string[]
 }
 
-function pythonToolchain(recipe: WasiBuildRecipe, zlib: string): PythonToolchain {
-  return { ...wasiBuildConfiguration(recipe, pythonLinkOptions), zlibPrefix: zlib }
+function pythonToolchain(
+  recipe: WasiBuildRecipe,
+  libraries: PythonLibraryPrefixes,
+): PythonToolchain {
+  return { ...wasiBuildConfiguration(recipe, pythonLinkOptions), libraries }
 }
 
 export function pythonBuildRecipe(
-  { sdk, sysroot, zlibPrefix, cFlags, cLinkFlags }: PythonToolchain,
+  { sdk, sysroot, libraries, cFlags, cLinkFlags }: PythonToolchain,
   env: NodeJS.ProcessEnv = process.env,
   nodeExecutable = resolveNodeRunner(env).executable,
 ) {
@@ -178,7 +198,7 @@ export function pythonBuildRecipe(
     LDFLAGS: [flags]
       .concat(programCOptimizationFlags, ["-Wl,--max-memory=268435456"], cLinkFlags)
       .join(" "),
-    ...zlibConfigureEnv(zlibPrefix),
+    ...pythonLibraryConfigureEnv(libraries),
   }
   return [
     { args: ["configure-build-python", "--", "--config-cache"], env: nativeEnv },
@@ -198,9 +218,10 @@ export function pythonBuildRecipe(
         "ac_cv_func_wait3=no",
         "ac_cv_func_wait4=no",
         // forkpty() needs fork(), which this build does not have. configure only tries to link it, and
-        // falls back to libutil.
+        // falls back to libutil and libbsd.
         "ac_cv_func_forkpty=no",
         "ac_cv_lib_util_forkpty=no",
+        "ac_cv_lib_bsd_forkpty=no",
       ],
       env: hostEnv,
     },
@@ -215,14 +236,20 @@ function stabilizeToolPaths(
   nodeExecutable: string,
 ): string | undefined {
   if (text === undefined) return undefined
-  return text
+  const logical = PYTHON_LIBRARIES.reduce(
+    (path, library) => path.replaceAll(config.libraries[library], `<${library}>`),
+    text,
+  )
+  return logical
     .replaceAll(config.processObject, LOGICAL_PLACEHOLDERS.processObject)
     .replaceAll(config.socketsObject, LOGICAL_PLACEHOLDERS.socketsObject)
+    .replaceAll(config.locksObject, LOGICAL_PLACEHOLDERS.locksObject)
     .replaceAll(config.sysroot, LOGICAL_PLACEHOLDERS.sysroot)
-    .replaceAll(config.zlibPrefix, LOGICAL_PLACEHOLDERS.zlib)
     .replaceAll(commandHarness, LOGICAL_PLACEHOLDERS.wasiCommand)
     .replaceAll(nodeExecutable, LOGICAL_PLACEHOLDERS.node)
 }
+
+const LOGICAL_FLAGS: readonly string[] = ["CFLAGS", "CPPFLAGS", "LDFLAGS"]
 
 /**
  * Normalize absolute host/scratch paths in recorded recipe steps to logical tokens so
@@ -233,20 +260,20 @@ export function logicalPythonRecipeSteps(
   config: PythonToolchain,
   nodeExecutable = resolveNodeRunner().executable,
 ) {
+  const names = LOGICAL_FLAGS.concat(Object.keys(pythonLibraryConfigureEnv(config.libraries)))
   return steps.map((step) => ({
     args: step.args.map((arg) => stabilizeToolPaths(arg, config, nodeExecutable) ?? arg),
-    CFLAGS: stabilizeToolPaths(step.env.CFLAGS, config, nodeExecutable),
-    CPPFLAGS: stabilizeToolPaths(step.env.CPPFLAGS, config, nodeExecutable),
-    LDFLAGS: stabilizeToolPaths(step.env.LDFLAGS, config, nodeExecutable),
-    ZLIB_CFLAGS: stabilizeToolPaths(step.env.ZLIB_CFLAGS, config, nodeExecutable),
-    ZLIB_LIBS: stabilizeToolPaths(step.env.ZLIB_LIBS, config, nodeExecutable),
+    flags: Object.fromEntries(
+      names.map((name) => [name, stabilizeToolPaths(step.env[name], config, nodeExecutable)]),
+    ),
   }))
 }
 
 /**
  * Compute a path-independent toolchain identity from the pinned SDK VERSION, wasi-libc pin/build
- * recipe, linked object bytes, libc archive bytes, zlib pin, and logical build steps. Keeps the path-keyed
- * local sysroot cache key private so moving identical SDK bytes does not alter `python-build.json`.
+ * recipe, linked object bytes, libc archive bytes, static library pins and recipes, and logical
+ * build steps. Keeps the path-keyed local sysroot cache key private so moving identical SDK bytes
+ * does not alter `python-build.json`.
  */
 export function portableToolchainIdentity(
   config: PythonToolchain,
@@ -263,10 +290,16 @@ export function portableToolchainIdentity(
   hash.update("\n")
   hash.update(sha256(readFileSync(config.socketsObject)))
   hash.update("\n")
+  hash.update(sha256(readFileSync(config.locksObject)))
+  hash.update("\n")
   const libcArchive = resolve(config.sysroot, "lib/wasm32-wasip1/libc.a")
   hash.update(existsSync(libcArchive) ? sha256(readFileSync(libcArchive)) : "no-libc-archive")
   hash.update("\n")
-  hash.update(readStaticLibraryLock(repositoryRoot)[STATIC_LIBRARY.ZLIB].archiveSha256)
+  const pins = readStaticLibraryLock(repositoryRoot)
+  hash.update(JSON.stringify(mapPythonLibraries((library) => pins[library])))
+  hash.update("\n")
+  const recipes = PYTHON_LIBRARIES.map(staticLibraryDirectory)
+  hash.update(JSON.stringify(hashTrackedInputs(repositoryRoot, recipes, "static library")))
   hash.update("\n")
   hash.update(JSON.stringify(recipeSteps))
   return hash.digest("hex")
@@ -340,7 +373,26 @@ const pythonGuestFiles = {
     'import os,pathlib\nprint(os.getcwd())\nprint(os.environ.get("PWD"))\nprint(pathlib.Path("input file.txt").read_text(),end="")\n',
 }
 
+/** A writer in a second process must wait while the first one holds the database file. */
+const DATABASE_FILE_CASE = `
+import os, sqlite3, sys
+path = "/home/guest/case.db"
+WRITE = "import sqlite3,sys\\ntry: sqlite3.connect(sys.argv[1], timeout=0).execute('BEGIN IMMEDIATE')\\nexcept sqlite3.OperationalError as error: print(error)"
+db = sqlite3.connect(path)
+db.execute("CREATE TABLE item(value)")
+db.execute("INSERT INTO item VALUES (1)")
+child = os.posix_spawn("/usr/bin/python", [sys.executable, "-c", WRITE, path], os.environ)
+os.waitpid(child, 0)
+db.commit()
+db.execute("PRAGMA locking_mode=EXCLUSIVE")
+print(db.execute("PRAGMA journal_mode=WAL").fetchone())
+db.close()
+print(sqlite3.connect(path).execute("SELECT value FROM item").fetchall())
+os.unlink(path)
+`
+
 function pythonUsageCases(): readonly PythonUsageCase[] {
+  const pins = readStaticLibraryLock(repositoryRoot)
   return [
     { args: ["--version"], status: 0, stdout: "Python 3.15.2\n" },
     {
@@ -349,7 +401,26 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
         `import gzip,zlib; print(zlib.ZLIB_RUNTIME_VERSION); print(gzip.decompress(gzip.compress(b"waffle" * 99)) == b"waffle" * 99)`,
       ],
       status: 0,
-      stdout: `${readStaticLibraryLock(repositoryRoot)[STATIC_LIBRARY.ZLIB].version}\nTrue\n`,
+      stdout: `${pins[STATIC_LIBRARY.ZLIB].version}\nTrue\n`,
+    },
+    {
+      args: [
+        "-c",
+        `import bz2,sqlite3; print(bz2.decompress(bz2.compress(b"waffle" * 99)) == b"waffle" * 99); print(sqlite3.sqlite_version); print(sqlite3.connect(":memory:").execute("SELECT sqrt(9)").fetchone())`,
+      ],
+      status: 0,
+      stdout: `True\n${pins[STATIC_LIBRARY.SQLITE].version}\n(3.0,)\n`,
+    },
+    {
+      // The second writer needs an installed Python, which only the Waffle runtime has.
+      args: [
+        "-c",
+        "import sqlite3; db = sqlite3.connect('/home/guest/data.db'); db.execute('CREATE TABLE item(value)'); print(db.execute('SELECT count(*) FROM item').fetchone())",
+      ],
+      status: 0,
+      stdout: "(0,)\n",
+      runtimeArgs: ["-c", DATABASE_FILE_CASE],
+      runtimeStdout: "database is locked\n('delete',)\n[(1,)]\n",
     },
     {
       args: ["-c", "import os,time; time.sleep(0.001); print(os.getpid())"],
@@ -640,8 +711,8 @@ export interface PythonCompileOptions {
   readonly prepare?: (
     work: string,
   ) => Promise<{ readonly source: string; readonly initialLib: string }>
-  /** Builds zlib and returns its install prefix. */
-  readonly zlib?: () => Promise<string>
+  /** Builds the static libraries and returns their install prefixes. */
+  readonly libraries?: () => Promise<PythonLibraryPrefixes>
   readonly execute?: PythonExecute
   readonly verifier?: typeof verifyWasiGuest
   readonly verifyInventory?: typeof verifyLinkedInventoryArtifacts
@@ -675,8 +746,8 @@ export async function compilePythonWasi(work: string, options: PythonCompileOpti
     : await preparePythonSource(root, work)
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root, env, stdio: "inherit" })
-  const zlib = await (options.zlib ?? (() => ensureZlib(wasiTarget, env)))()
-  const config = pythonToolchain({ ...recipe, env }, zlib)
+  const ensureLibraries = options.libraries ?? (() => ensurePythonLibraries(wasiTarget, env))
+  const config = pythonToolchain({ ...recipe, env }, await ensureLibraries())
   assert.ok(hasSysrootOutputs(config.sysroot), `Incomplete Waffle sysroot: ${config.sysroot}`)
   const steps = pythonBuildRecipe(config, env)
   for (const step of steps) {
@@ -777,7 +848,7 @@ export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptIn
 async function qualifyPythonArtifact(output: string, nativeOracle: unknown = null) {
   const runtimeIdentity = auditWaffleSource(repositoryRoot)
   const nodeRunner = resolveNodeRunner()
-  const config = pythonToolchain(familyRecipe, zlibPrefix(wasiTarget))
+  const config = pythonToolchain(familyRecipe, pythonLibraryPrefixes(wasiTarget))
   const wasmPath = resolve(output, "python.wasm")
   verifyWasiGuest(wasmPath, pythonGuestVerification(config.sdk))
   verifyLinkedInventoryArtifacts([{ routeId: pythonStartupRouteId, wasmPath }], {
