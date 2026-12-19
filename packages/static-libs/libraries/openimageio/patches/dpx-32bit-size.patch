@@ -1,0 +1,26 @@
+diff --git a/src/dpx.imageio/libdpx/DPXColorConverter.cpp b/src/dpx.imageio/libdpx/DPXColorConverter.cpp
+index 18ab4ea..2dc60d7 100644
+--- a/src/dpx.imageio/libdpx/DPXColorConverter.cpp
++++ b/src/dpx.imageio/libdpx/DPXColorConverter.cpp
+@@ -290,7 +290,7 @@ namespace dpx {
+ 		}
+ 	}
+ 
+-	static inline int64_t QueryRGBBufferSizeInternal(const Descriptor desc, const size_t pixels, const size_t bytes) {
++	static inline int64_t QueryRGBBufferSizeInternal(const Descriptor desc, const int64_t pixels, const int64_t bytes) {
+ 		switch (desc) {
+ 			//case kCompositeVideo:	// FIXME: can this be translated to RGB?
+ 			case kCbYCrY:	// 4:2:2 -> RGB, requires allocation
+diff --git a/src/dpx.imageio/libdpx/Reader.cpp b/src/dpx.imageio/libdpx/Reader.cpp
+index 4d81314..f3753d0 100644
+--- a/src/dpx.imageio/libdpx/Reader.cpp
++++ b/src/dpx.imageio/libdpx/Reader.cpp
+@@ -147,7 +147,7 @@ bool dpx::Reader::ReadBlock(const int element, unsigned char *data, Block &block
+ 
+         // size of the image
+         const size_t imageSize = size_t(this->header.Width()) * (block.y2 - block.y1 + 1) * numberOfComponents;
+-        const size_t imageByteSize = imageSize * bitDepth / 8;
++        const size_t imageByteSize = imageSize * (bitDepth / 8);
+ 
+         size_t rs = this->fd->ReadDirect(data, imageByteSize);
+         if (rs != imageByteSize)
