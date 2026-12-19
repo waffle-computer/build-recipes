@@ -222,7 +222,12 @@
       ],
       "targets": ["wasm32-wasip1-threads"],
       "dependencies": ["zlib", "zstd", "libdeflate", "libjpeg-turbo"],
-      "patches": []
+      "patches": [
+        {
+          "path": "patches/static-config-dependencies.patch",
+          "sha256": "f0e4b46827a43b618a88569fa7003e9cabea07f62e8fa784f36580637613a33d"
+        }
+      ]
     },
     "imath": {
       "name": "imath",
@@ -644,6 +649,129 @@
         {
           "path": "patches/musl-strtof-einval.patch",
           "sha256": "47642c44632322fe562a150fdd14c31d0961877898a2cd4f367a7875c10e0421"
+        }
+      ]
+    },
+    "openimageio": {
+      "name": "OpenImageIO",
+      "version": "3.1.20.0",
+      "repository": "https://github.com/AcademySoftwareFoundation/OpenImageIO",
+      "tag": "v3.1.20.0",
+      "archive": "https://github.com/AcademySoftwareFoundation/OpenImageIO/archive/refs/tags/v3.1.20.0.tar.gz",
+      "archiveSha256": "11a8fd1e1b549ed6e24d6215969a5e1f741310903bcd5e44fa0dbfcc68662b0b",
+      "archiveBytes": 56193960,
+      "spdx": "Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND MIT AND NCSA AND Unlicense AND Zlib",
+      "licenses": [
+        {
+          "path": "LICENSE.md",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "path": "THIRD-PARTY.md",
+          "sha256": "1e86c485c25256a807b11c6f56014acac43bdc297944c2d6b4af16fd65188c2b"
+        }
+      ],
+      "targets": ["wasm32-wasip1-threads"],
+      "dependencies": [
+        "zlib",
+        "libpng",
+        "libjpeg-turbo",
+        "libtiff",
+        "imath",
+        "openexr",
+        "fmt",
+        "robin-map",
+        "pugixml",
+        "opencolorio"
+      ],
+      "patches": [
+        {
+          "path": "patches/benchmark-32bit-iterations.patch",
+          "sha256": "d7332be6e79b0282a04d84f8df12a641cdecb7133ea59d4e24e59fdd73db4a9b"
+        },
+        {
+          "path": "patches/dds-volume-tiles.patch",
+          "sha256": "c1271a79124558831f0144858f682998a67a62905a57e8ded6dbf473f2c8179b"
+        },
+        {
+          "path": "patches/dds-failed-reads.patch",
+          "sha256": "3860b5bdb8fee3fb1213f1613f3b032bb891d0bd21123fd78141112d0e8ef358"
+        },
+        {
+          "path": "patches/wasi-platform.patch",
+          "sha256": "d1feda39cfb5edf863766ed13f58b6ff0445a7793cfec926480a34ea5246b72b"
+        },
+        {
+          "path": "patches/static-config-dependencies.patch",
+          "sha256": "c02a2924a043b982ec61ed39260288a903082d0fece0d48e7a76fe13e28e9b23"
+        },
+        {
+          "path": "patches/hash-32bit.patch",
+          "sha256": "54fc55390b6a6b3c068bfe7ea5806c8aed99197e6e1e25fce2a368d8721ce8ed"
+        },
+        {
+          "path": "patches/test-locale-data.patch",
+          "sha256": "bedc1ea6b6258a464061bbf11db221d56017c53db1e1d9d9efcd01caef14ebc2"
+        },
+        {
+          "path": "patches/libcxx-string-layout.patch",
+          "sha256": "34edcf4067ab85cd39adf330330e94e8eed84bd92116394be864891fb68ec2a4"
+        },
+        {
+          "path": "patches/scalar-vfloat3-abs.patch",
+          "sha256": "dc52867b8092e233f1cbafa5625353837e042cde24d988cf69cfd03b782fed25"
+        },
+        {
+          "path": "patches/dpx-32bit-size.patch",
+          "sha256": "d9305d21eab7ccd2f8914d7798868bb3caea6307343ddb819e45894126398df2"
+        },
+        {
+          "path": "patches/physical-memory-32bit.patch",
+          "sha256": "d8487c70b21994dc647a81b52cadd61a8bf816ca866ea5b101d0e32c7167f4d0"
+        },
+        {
+          "path": "patches/imagebuf-allocation.patch",
+          "sha256": "da4bddd3ec046a84242f6d3a254c8a8f257fa35333762b6bfd830992c939895d"
+        },
+        {
+          "path": "patches/imagecache-allocation.patch",
+          "sha256": "fad6f212212d71efb9fb5e6eac466f899e9c8ba40cc136da66c1c6b617fb12c5"
+        },
+        {
+          "path": "patches/imageinput-allocation.patch",
+          "sha256": "1921a0e37fcdf7efe4393f867f7ecd7697ea65385c19edd9de81a6c7e0584e75"
+        },
+        {
+          "path": "patches/reader-allocation.patch",
+          "sha256": "9e14c5ec12377fe14380fb8e07b6bb458fefa42e67f287f4e9f133d55ffcdea9"
+        },
+        {
+          "path": "patches/psd-section-lengths.patch",
+          "sha256": "bb8e4058042e9d8687c52ee8c9f0685bbed39a22a028844e9afbb7295f55baa5"
+        },
+        {
+          "path": "patches/psd-empty-layers.patch",
+          "sha256": "47f01633023a2cc192277323f849aa7bc5c74df7ce01fc76448705333dc18212"
+        },
+        {
+          "path": "patches/psd-missing-channel.patch",
+          "sha256": "706f38ef26a1d40b85ff741979592b5099e7dbfcb6fab6466d7924bbdbd49e06"
+        },
+        {
+          "path": "patches/psd-row-lengths.patch",
+          "sha256": "56ef8fcfe370826bf9a42f97cd4cc6c28f81beb1cd7f3c0c9e4167490711bb49"
+        },
+        {
+          "path": "patches/psd-user-mask.patch",
+          "sha256": "c8f75dc2df44a1ca2b5103753cb7f7a414bb2cb16517bf574f7338f1992da80b"
+        },
+        {
+          "path": "patches/psd-zip-layers.patch",
+          "sha256": "3d913f495393cb3530d3c0a6964cfa69b10eea7b7c9854c0443b9d9be9e544ae"
+        },
+        {
+          "path": "patches/test-optional-benchmark.patch",
+          "sha256": "dacacbc80be6852b55b3eaf3172af3fe8f9e19557e8859e3af1d8d6f7da12c3d"
         }
       ]
     }
