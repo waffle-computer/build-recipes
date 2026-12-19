@@ -26,6 +26,5 @@ for name in NAMES:
     change_file()
     edited = name + "-edited"
     path = os.path.join(DIRECTORY, edited + ".blend")
-    bpy.ops.wm.save_as_mainfile(filepath=path)
-    bpy.ops.wm.open_mainfile(filepath=path)
     write_fingerprint(DIRECTORY, edited)
+    bpy.ops.wm.save_as_mainfile(filepath=path)

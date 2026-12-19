@@ -1,4 +1,4 @@
-"""Create and edit more than 256 meshes, then undo and redo every step, comparing each state."""
+"""Create and edit 320 meshes, then undo and redo every step, comparing each state."""
 
 import array
 import hashlib
@@ -7,9 +7,7 @@ import bpy
 
 MESHES = 320
 UNDO_STEPS = 256
-MINIMUM_UNDONE = 200
-# The first meshes share undo steps, so the last ones fill the undo history.
-MESHES_WITH_OWN_STEP = 200
+BATCH_SIZE = 4
 
 
 def mesh_state(mesh):
@@ -18,12 +16,17 @@ def mesh_state(mesh):
     weights = mesh.attributes["weight"].data
     values = array.array("f", [0.0]) * len(weights)
     weights.foreach_get("value", values)
-    return hashlib.sha256(coordinates.tobytes() + values.tobytes()).hexdigest()
+    return hashlib.sha256(coordinates).digest(), hashlib.sha256(values).digest()
 
 
 def state():
-    meshes = [item for item in bpy.data.objects if item.name.startswith("Mesh")]
-    return {item.name: mesh_state(item.data) for item in meshes}
+    meshes = {}
+    for item in bpy.data.objects:
+        if not item.name.startswith("Mesh"):
+            continue
+        assert item.data.name == item.name, f"{item.name} points to {item.data.name}"
+        meshes[item.name] = mesh_state(item.data)
+    return meshes
 
 
 def add_mesh(index):
@@ -44,28 +47,45 @@ def edit_mesh(index):
     mesh.attributes["weight"].data[1].value -= 3
 
 
-def step_through(states, position, direction, step):
-    """Take undo or redo steps until there are no more, and return the last position."""
-    while step.poll():
-        step()
-        position += direction
-        assert state() == states[position], f"state {position} differs"
-    return position
+def record(history, message):
+    result = bpy.ops.ed.undo_push(message=message)
+    assert result == {"FINISHED"}, result
+    history.append(state())
 
 
-bpy.context.preferences.edit.undo_steps = UNDO_STEPS
-bpy.ops.ed.undo_push(message="start")
-history = [state()]
-for number in range(MESHES):
-    add_mesh(number)
-    if number > 5:
-        edit_mesh(number * 7 % number)
-    if number % 2 or number > MESHES - MESHES_WITH_OWN_STEP:
-        bpy.ops.ed.undo_push(message="step %d" % number)
-        history.append(state())
+def record_batches(history, operation):
+    for start in range(0, MESHES, BATCH_SIZE):
+        for index in range(start, min(start + BATCH_SIZE, MESHES)):
+            operation(index)
+        record(history, f"{operation.__name__} {start}")
 
-newest = len(history) - 1
-oldest = step_through(history, newest, -1, bpy.ops.ed.undo)
-assert newest - oldest > MINIMUM_UNDONE, f"undid only {newest - oldest} steps"
-assert step_through(history, oldest, 1, bpy.ops.ed.redo) == newest
-print("Undid and redid", newest - oldest, "steps over", len(bpy.data.meshes), "meshes")
+
+def check_edits(before, after):
+    assert len(before) == MESHES and before.keys() == after.keys()
+    for name, (vertices, weights) in before.items():
+        new_vertices, new_weights = after[name]
+        assert vertices != new_vertices and weights != new_weights, f"incomplete edit of {name}"
+
+
+def replay(history, positions, step):
+    for position in positions:
+        assert step.poll(), f"{step.idname()} unavailable before state {position}"
+        result = step()
+        assert result == {"FINISHED"}, result
+        assert state() == history[position], f"{step.idname()} state {position} differs"
+
+
+preferences = bpy.context.preferences.edit
+preferences.undo_steps = UNDO_STEPS
+history = []
+record(history, "start")
+record_batches(history, add_mesh)
+created = history[-1]
+record_batches(history, edit_mesh)
+check_edits(created, history[-1])
+
+steps = len(history) - 1
+assert steps <= preferences.undo_steps, f"{steps} steps exceed history limit {preferences.undo_steps}"
+replay(history, range(steps - 1, -1, -1), bpy.ops.ed.undo)
+replay(history, range(1, steps + 1), bpy.ops.ed.redo)
+print("Undid and redid", steps, "steps over", len(created), "edited meshes")

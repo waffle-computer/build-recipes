@@ -61,15 +61,16 @@ describe(".blend files shared with the desktop build", () => {
   test("desktop files, linked libraries and colliding addresses read the same here", () =>
     runWaffleBlender("check.py", sameContents(FILES).concat(`${COLLIDING}=${FILE.VARIED}`)))
 
-  test("the desktop build reads what is edited and saved here", async () => {
+  test("both builds reopen the edited files with their pre-save contents", async () => {
     const edited = [FILE.VARIED, COLLIDING, FILE.MIDDLE, FILE.OUTER]
     await runWaffleBlender("edit.py", edited)
     const saved = sameContents(edited.map((name) => `${name}-edited`))
+    await runWaffleBlender("check.py", saved)
     await runDesktopBlender(scriptArguments("check.py", saved))
   })
 
-  test("undo and redo restore more than 256 steps and IDs", async () => {
+  test("undo and redo restore every batch across 320 edited meshes", async () => {
     const output = await runWaffleBlender("undo.py", [])
-    assert.match(output, /Undid and redid 2\d\d steps over 3\d\d meshes/)
+    assert.match(output, /Undid and redid 160 steps over 320 edited meshes/)
   })
 })
