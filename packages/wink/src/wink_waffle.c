@@ -919,8 +919,8 @@ bool wink_waffle_configure_surface(
     cfg.width = width;
     cfg.height = height;
     cfg.alphaMode = opaque ? WGPUCompositeAlphaMode_Opaque : WGPUCompositeAlphaMode_Premultiplied;
-    /* Never refuses a frame: one that still waits gives way to the next. Pacing is
-       wink_waffle_wait_shown's. */
+    /* A frame that still waits gives way to the next one, so a swap need not skip its frame.
+       Pacing is wink_waffle_wait_shown's. */
     cfg.presentMode = WGPUPresentMode_Mailbox;
     wgpuSurfaceConfigure(surf, &cfg);
 
