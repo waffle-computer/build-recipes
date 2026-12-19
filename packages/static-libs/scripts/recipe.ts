@@ -81,6 +81,8 @@ export interface StaticLibraryRecipe {
    * libraries whose upstream tests cannot run (header-only, or tests that need unpinned data).
    */
   readonly consumer?: boolean
+  /** Other targets of the consumer project that a test needs as guest programs. */
+  readonly consumerHelpers?: readonly string[]
 }
 
 export interface GuestRun {
@@ -100,7 +102,11 @@ export interface LibraryTestContext {
   readonly run: (
     program: string,
     args: readonly string[],
-    options?: { readonly stdin?: Uint8Array },
+    options?: {
+      readonly stdin?: Uint8Array
+      /** Working directory, `directory` unless set. */
+      readonly cwd?: string
+    },
   ) => Promise<GuestRun>
 }
 

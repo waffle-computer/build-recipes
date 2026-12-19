@@ -1,0 +1,162 @@
+Four readers hold the whole image: BMP for run-length files, DDS, Targa, and PNG
+for interlaced files. They cut a size that needs more than 32 bits too, which an
+application reaches once it raises the limit on image sizes, as Blender does.
+It is an error now, as is a size that there is no memory for.
+
+diff --git a/src/bmp.imageio/bmpinput.cpp b/src/bmp.imageio/bmpinput.cpp
+index ec1b252..c6e2d37 100644
+--- a/src/bmp.imageio/bmpinput.cpp
++++ b/src/bmp.imageio/bmpinput.cpp
+@@ -3,6 +3,8 @@
+ // https://github.com/AcademySoftwareFoundation/OpenImageIO
+ 
+ #include <cstdio>
++#include <limits>
++#include <new>
+ 
+ #include <OpenImageIO/filesystem.h>
+ #include <OpenImageIO/fmath.h>
+@@ -316,7 +318,17 @@ BmpInput::read_rle_image()
+     int rletype = m_dib_header.compression == RLE4_COMPRESSION ? 4 : 8;
+     m_spec.attribute("compression", rletype == 4 ? "rle4" : "rle8");
+     m_uncompressed.clear();
+-    m_uncompressed.resize(m_spec.image_pixels());
++    const imagesize_t npixels = m_spec.image_pixels();
++    try {
++        // A 32-bit size_t would silently cut the size to its low bits.
++        if (npixels > std::numeric_limits<size_t>::max())
++            throw std::bad_alloc();
++        m_uncompressed.resize(npixels);
++    } catch (const std::exception&) {
++        errorfmt("Cannot allocate enough memory for {}x{} image", m_spec.width,
++                 m_spec.height);
++        return false;
++    }
+     // Note: the clear+resize zeroes out the buffer
+     bool ok   = true;
+     int64_t y = 0, x = 0;
+diff --git a/src/dds.imageio/ddsinput.cpp b/src/dds.imageio/ddsinput.cpp
+index 1d82ada..a11c415 100644
+--- a/src/dds.imageio/ddsinput.cpp
++++ b/src/dds.imageio/ddsinput.cpp
+@@ -5,7 +5,9 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
++#include <limits>
+ #include <memory>
++#include <new>
+ #include <stdint.h>
+ 
+ #include <OpenImageIO/dassert.h>
+@@ -82,6 +84,10 @@ private:
+         ioproxy_clear();
+     }
+ 
++    /// Helper function: resize m_buf, or issue an error and return false if
++    /// there isn't enough memory.
++    bool resize_buffer(imagesize_t size);
++
+     /// Helper function: read the image as scanlines (all but cubemaps).
+     ///
+     bool readimg_scanlines();
+@@ -1033,13 +1039,31 @@ DDSInput::internal_readimg(unsigned char* dst, size_t w, size_t h, size_t d)
+ 
+ 
+ 
++bool
++DDSInput::resize_buffer(imagesize_t size)
++{
++    try {
++        // A 32-bit size_t would silently cut the size to its low bits.
++        if (size > std::numeric_limits<size_t>::max())
++            throw std::bad_alloc();
++        m_buf.resize(size);
++    } catch (const std::exception&) {
++        errorfmt("Cannot allocate enough memory for {} bytes", size);
++        return false;
++    }
++    return true;
++}
++
++
++
+ bool
+ DDSInput::readimg_scanlines()
+ {
+     //std::cerr << "[dds] readimg: " << ftell() << "\n";
+     // resize destination buffer
+-    m_buf.resize(m_spec.scanline_bytes() * m_spec.height * m_spec.depth
+-                 /*/ (1 << m_miplevel)*/);
++    if (!resize_buffer(m_spec.scanline_bytes() * m_spec.height * m_spec.depth
++                       /*/ (1 << m_miplevel)*/))
++        return false;
+ 
+     return internal_readimg(&m_buf[0], size_t(m_spec.width),
+                             size_t(m_spec.height), size_t(m_spec.depth));
+@@ -1137,7 +1161,8 @@ DDSInput::read_native_tile(int subimage, int miplevel, int x, int y, int z,
+ #else                                       // 1x6 layout
+         internal_seek_subimage(y / m_spec.tile_height, m_miplevel, w, h, d);
+ #endif                                      // DDS_3X2_CUBE_MAP_LAYOUT
+-        m_buf.resize(m_spec.tile_bytes());  // resize destination buffer
++        if (!resize_buffer(m_spec.tile_bytes()))
++            return false;
+         if (!w && !h && !d)  // face not present in file, black-pad the image
+             memset(&m_buf[0], 0, m_spec.tile_bytes());
+         else if (!readimg_tiles())
+diff --git a/src/png.imageio/png_pvt.h b/src/png.imageio/png_pvt.h
+index 6073ed9..afd614c 100644
+--- a/src/png.imageio/png_pvt.h
++++ b/src/png.imageio/png_pvt.h
+@@ -4,6 +4,9 @@
+ 
+ #pragma once
+ 
++#include <limits>
++#include <new>
++
+ #include <libpng16/png.h>
+ #include <zlib.h>
+ 
+@@ -397,7 +400,16 @@ read_into_buffer(png_structp& sp, png_infop& ip, ImageSpec& spec,
+ #endif
+ 
+     OIIO_DASSERT(spec.scanline_bytes() == png_get_rowbytes(sp, ip));
+-    buffer.resize(spec.image_bytes());
++    try {
++        // A 32-bit size_t would silently cut the size to its low bits.
++        if (spec.image_bytes() > std::numeric_limits<size_t>::max())
++            throw std::bad_alloc();
++        buffer.resize(spec.image_bytes());
++    } catch (const std::exception&) {
++        return Strutil::fmt::format(
++            "Cannot allocate enough memory for {}x{} image", spec.width,
++            spec.height);
++    }
+     for (int i = 0; i < spec.height; ++i)
+         row_pointers[i] = buffer.data() + i * spec.scanline_bytes();
+ 
+diff --git a/src/targa.imageio/targainput.cpp b/src/targa.imageio/targainput.cpp
+index c6e6ccb..c1b0597 100644
+--- a/src/targa.imageio/targainput.cpp
++++ b/src/targa.imageio/targainput.cpp
+@@ -5,7 +5,9 @@
+ #include <cmath>
+ #include <cstdio>
+ #include <cstdlib>
++#include <limits>
+ #include <memory>
++#include <new>
+ 
+ #include <OpenImageIO/dassert.h>
+ #include <OpenImageIO/filesystem.h>
+@@ -770,6 +772,9 @@ TGAInput::readimg()
+         DBG("TGA {} allocating for {}x{} {}-chan image = {}\n", m_filename,
+             m_spec.width, m_spec.height, m_spec.nchannels,
+             m_spec.image_bytes());
++        // A 32-bit size_t would silently cut the size to its low bits.
++        if (m_spec.image_bytes() > std::numeric_limits<size_t>::max())
++            throw std::bad_alloc();
+         m_buf.reset(new uint8_t[m_spec.image_bytes()]);
+     } catch (const std::exception& e) {
+         errorfmt("Cannot allocate enough memory for {}x{} {}-chan image {}",

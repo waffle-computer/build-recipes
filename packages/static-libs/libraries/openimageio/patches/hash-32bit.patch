@@ -1,0 +1,97 @@
+--- a/src/include/OpenImageIO/ustring.h
++++ b/src/include/OpenImageIO/ustring.h
+@@ -798,7 +798,7 @@
+     OIIO_DEVICE_CONSTEXPR explicit ustringhash(const char* str)
+ #ifdef __CUDA_ARCH__
+         // GPU: just compute the hash. This can be constexpr!
+-        : m_hash(Strutil::strhash(str))
++        : m_hash(Strutil::strhash64(str))
+ #else
+         // CPU: make ustring, get its hash. Note that ustring ctr can't be
+         // constexpr because it has to modify the internal ustring table.
+@@ -810,7 +810,7 @@
+     OIIO_DEVICE_CONSTEXPR explicit ustringhash(const char* str, size_t len)
+ #ifdef __CUDA_ARCH__
+         // GPU: just compute the hash. This can be constexpr!
+-        : m_hash(Strutil::strhash(len, str))
++        : m_hash(Strutil::strhash64(len, str))
+ #else
+         // CPU: make ustring, get its hash. Note that ustring ctr can't be
+         // constexpr because it has to modify the internal ustring table.
+@@ -824,7 +824,7 @@
+     OIIO_DEVICE_CONSTEXPR explicit ustringhash(string_view str)
+ #ifdef __CUDA_ARCH__
+         // GPU: just compute the hash. This can be constexpr!
+-        : m_hash(Strutil::strhash(str))
++        : m_hash(Strutil::strhash64(str))
+ #else
+         // CPU: make ustring, get its hash. Note that ustring ctr can't be
+         // constexpr because it has to modify the internal ustring table.
+@@ -918,13 +918,13 @@
+     /// Test for equality with a char*.
+     constexpr bool operator==(const char* str) const noexcept
+     {
+-        return m_hash == Strutil::strhash(str);
++        return m_hash == Strutil::strhash64(str);
+     }
+ 
+     /// Test for inequality with a char*.
+     constexpr bool operator!=(const char* str) const noexcept
+     {
+-        return m_hash != Strutil::strhash(str);
++        return m_hash != Strutil::strhash64(str);
+     }
+ 
+ #ifndef __CUDA_ARCH__
+--- a/src/libutil/ustring_test.cpp
++++ b/src/libutil/ustring_test.cpp
+@@ -162,7 +162,7 @@
+     OIIO_CHECK_EQUAL(ustring::from_unique(foostr), foo);
+ 
+     // std::hash
+-    OIIO_CHECK_EQUAL(std::hash<ustring> {}(foo), foo.hash());
++    OIIO_CHECK_EQUAL(std::hash<ustring> {}(foo), size_t(foo.hash()));
+ 
+     // string literals
+     auto whichtype = "foo"_us;
+@@ -194,7 +194,7 @@
+         std::is_trivially_copy_constructible<OIIO::ustringhash>());
+     OIIO_CHECK_ASSERT(std::is_trivially_move_assignable<OIIO::ustringhash>());
+ 
+-    OIIO_CHECK_EQUAL(sizeof(ustringhash), sizeof(size_t));
++    OIIO_CHECK_EQUAL(sizeof(ustringhash), sizeof(ustringhash::hash_t));
+ 
+     // Make two ustringhash's from strings
+     ustringhash hfoo("foo"), hbar("bar");
+@@ -252,7 +252,7 @@
+     OIIO_CHECK_EQUAL(ustringhash().hash(), 0);
+ 
+     // std::hash
+-    OIIO_CHECK_EQUAL(std::hash<ustringhash> {}(hfoo), hfoo.hash());
++    OIIO_CHECK_EQUAL(std::hash<ustringhash> {}(hfoo), size_t(hfoo.hash()));
+ 
+     // formatting string
+     OIIO_CHECK_EQUAL(Strutil::fmt::format("{}", hfoo), "foo");
+--- a/src/libutil/hash_test.cpp
++++ b/src/libutil/hash_test.cpp
+@@ -277,16 +277,17 @@
+                                                }),
+         std::make_pair<string_view, hashfn_t*>("XX hash           ",
+                                                [](string_view s) -> uint64_t {
+-                                                   return xxhash::xxhash(s);
++                                                   return xxhash::XXH64(
++                                                       s.data(), s.size(), 1771);
+                                                }),
+         std::make_pair<string_view, hashfn_t*>("farmhash          ",
+                                                [](string_view s) -> uint64_t {
+-                                                   return farmhash::Hash(s);
++                                                   return farmhash::Hash64(s);
+                                                }),
+         std::make_pair<string_view, hashfn_t*>(
+             "farmhash::inlined ",
+             [](string_view s) -> uint64_t {
+-                return farmhash::inlined::Hash(s.data(), s.size());
++                return farmhash::inlined::Hash64(s.data(), s.size());
+             }),
+         std::make_pair<string_view, hashfn_t*>("fasthash64        ",
+                                                [](string_view s) -> uint64_t {

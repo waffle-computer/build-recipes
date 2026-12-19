@@ -1,6 +1,7 @@
 //! PID 1 supervisor: `/etc/init.toml`, signal self-pipe, `/run/init.sock`,
 //! optional `/run/waffle-host.sock` lifecycle channel, continuation-fork TTY supervision,
-//! orphan reaping, and ordered shutdown (`SIGTERM` -> `SIGKILL` -> `sync` -> `reboot`).
+//! orphan reaping, and ordered shutdown (`SIGTERM` -> `SIGHUP` to idle shells ->
+//! `SIGKILL` -> `sync` -> `reboot`).
 
 use std::ffi::{CString, c_char, c_void};
 use std::fs;
@@ -13,6 +14,7 @@ use crate::dispatch::{
     DEFAULT_HOST_SOCK_PATH, DEFAULT_INIT_SOCK_PATH, ENV_HOST_SOCK, ENV_INIT_SOCK, EXIT_ERR,
     EXIT_EXEC_FAILED, EXIT_OK, PowerMode,
 };
+use crate::processes::{HangupTimer, RunningProcess, running_processes, runs_interactive_shell};
 use crate::protocol::{
     HostLifecycleCommand, InitRequest, MAX_IPC_FRAME_BYTES, TtyFailure, encode_error_reply,
     encode_lifecycle_register, encode_ok_reply, encode_status_reply, encode_tty_exited,
@@ -22,8 +24,8 @@ use crate::protocol::{
 use crate::sys::{
     self, EAGAIN, ECHILD, EINTR, ENOENT, ENXIO, ESRCH, FD_STDERR, FD_STDIN, FD_STDOUT,
     MSG_NOSIGNAL, O_RDWR, PID_INIT, POLLERR, POLLHUP, POLLIN, POLLNVAL, POLLOUT, PollFd,
-    SA_RESTART, SIG_DFL, SIG_IGN, SIG_SETMASK, SIGCHLD, SIGHUP, SIGINT, SIGKILL, SIGPIPE, SIGTERM,
-    SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SOCK_CLOEXEC, SOCK_NONBLOCK, SigSet, TIOCSCTTY, WNOHANG,
+    SA_RESTART, SIG_DFL, SIG_IGN, SIG_SETMASK, SIGCHLD, SIGCONT, SIGHUP, SIGINT, SIGKILL, SIGPIPE,
+    SIGTERM, SIGTTIN, SIGTTOU, SIGUSR1, SIGUSR2, SOCK_CLOEXEC, SOCK_NONBLOCK, SigSet, TIOCSCTTY, WNOHANG,
 };
 
 const DEV_CONSOLE: &str = "/dev/console";
@@ -974,10 +976,22 @@ impl Supervisor {
     fn execute_shutdown(&mut self, mode: PowerMode, timeout_ms: u64) {
         sys::write_best_effort(FD_STDOUT, b"init: stopping processes...\n");
         let _ = unsafe { sys::kill(-1, SIGTERM) };
-        self.wait_for_processes_to_exit(Duration::from_millis(timeout_ms));
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let mut hangup = HangupTimer::new(Instant::now());
+        self.wait_until(deadline, || {
+            if all_processes_exited() {
+                return true;
+            }
+            let shells = self.last_shells();
+            if hangup.is_due(&shells, Instant::now()) {
+                hang_up(&shells);
+            }
+            false
+        });
         if any_other_process_alive() {
             let _ = unsafe { sys::kill(-1, SIGKILL) };
-            self.wait_for_processes_to_exit(Duration::from_millis(SIGKILL_DRAIN_MS));
+            let deadline = Instant::now() + Duration::from_millis(SIGKILL_DRAIN_MS);
+            self.wait_until(deadline, all_processes_exited);
         }
         self.cleanup_before_reboot();
         unsafe {
@@ -987,10 +1001,22 @@ impl Supervisor {
         }
     }
 
-    fn wait_for_processes_to_exit(&mut self, budget: Duration) {
-        let deadline = Instant::now() + budget;
+    /// The interactive shells `init` started, if they are all that is left. They ignore `SIGTERM`,
+    /// and leave when their terminals are hung up.
+    fn last_shells(&self) -> Vec<RunningProcess> {
+        let running = running_processes(PID_INIT).unwrap_or_default();
+        let only_shells = running.iter().all(|process| {
+            self.ttys.iter().any(|tty| tty.pid == process.pid)
+                && runs_interactive_shell(process.pid)
+        });
+        if only_shells { running } else { Vec::new() }
+    }
+
+    /// Wait until `done` or the deadline. `done` runs at least once, and again whenever a child
+    /// exits or a poll slice ends.
+    fn wait_until(&self, deadline: Instant, mut done: impl FnMut() -> bool) {
         loop {
-            if reap_all_nonblocking() && !any_other_process_alive() {
+            if done() {
                 return;
             }
             let now = Instant::now();
@@ -1155,6 +1181,19 @@ fn fail_child(status_wr: i32, stage: u32, errno: i32) -> ! {
         sys::close(status_wr);
         sys::_exit(EXIT_EXEC_FAILED);
     }
+}
+
+fn hang_up(shells: &[RunningProcess]) {
+    for shell in shells {
+        unsafe {
+            sys::kill(shell.pid, SIGHUP);
+            sys::kill(shell.pid, SIGCONT);
+        }
+    }
+}
+
+fn all_processes_exited() -> bool {
+    reap_all_nonblocking() && !any_other_process_alive()
 }
 
 fn any_other_process_alive() -> bool {

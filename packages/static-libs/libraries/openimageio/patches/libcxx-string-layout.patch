@@ -1,0 +1,12 @@
+--- a/src/libutil/ustring.cpp
++++ b/src/libutil/ustring.cpp
+@@ -330,7 +330,8 @@
+ 
+ // clang-format off
+ #ifdef _LIBCPP_VERSION
+-#ifdef _LIBCPP_ALTERNATE_STRING_LAYOUT
++#if defined(_LIBCPP_ALTERNATE_STRING_LAYOUT) \
++    || defined(_LIBCPP_ABI_ALTERNATE_STRING_LAYOUT)
+ struct libcpp_string__long {
+     std::string::pointer __data_;
+     std::string::size_type __size_;
