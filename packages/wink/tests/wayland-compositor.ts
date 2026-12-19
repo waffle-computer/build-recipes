@@ -131,6 +131,7 @@ interface CompositorState {
   recvBuf: Uint8Array
   readonly objects: Map<number, ObjKind>
   readonly buffers: Map<number, RedeemedBuffer>
+  peakBuffers: number
   wmBaseId: number
   xdgSurfaceId: number
   xdgToplevelId: number
@@ -170,6 +171,8 @@ export interface WinkWaylandCompositor {
   flushFrameCallbacks(): void
   revokeBinding(reason: WaylandRevokeReason): Promise<void>
   getBindAttempts(): number
+  /* The most buffers the client had at once. */
+  getPeakBuffers(): number
   waitForBindAttempt(attempt: number): Promise<void>
   waitForPong(count: number): Promise<void>
   sendClose(): void
@@ -630,6 +633,7 @@ async function handleGpuSurfaceReq(
     const height = dv.getUint32(24, true)
     state.objects.set(bufferId, OBJ_KIND.WL_BUFFER)
     state.buffers.set(bufferId, { bufferId, ticket, width, height, binding: state.activeBinding })
+    state.peakBuffers = Math.max(state.peakBuffers, state.buffers.size)
     return
   }
   if (opcode === WL.GPU_SURF_ABANDON_TICKET) {
@@ -816,6 +820,7 @@ export function startWinkWaylandCompositor(
     recvBuf: new Uint8Array(0),
     objects: new Map<number, ObjKind>([[WL.DISPLAY_ID, OBJ_KIND.DISPLAY]]),
     buffers: new Map<number, RedeemedBuffer>(),
+    peakBuffers: 0,
     wmBaseId: 0,
     xdgSurfaceId: 0,
     xdgToplevelId: 0,
@@ -879,6 +884,9 @@ export function startWinkWaylandCompositor(
     },
     getBindAttempts(): number {
       return state.bindAttempts
+    },
+    getPeakBuffers(): number {
+      return state.peakBuffers
     },
     waitForBindAttempt(attempt: number): Promise<void> {
       if (state.fatalError !== null) return Promise.reject(state.fatalError)
