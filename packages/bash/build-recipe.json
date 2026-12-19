@@ -10,7 +10,6 @@
     "releaseDirectory": ".build/bash/wasm32-wasip1/release"
   },
   "wasiSdk": "35.0",
-  "wasiLibc": "1b72a152edb3",
   "maxMemoryBytes": 268435456,
   "target": "wasm32-wasip1",
   "stackSizeBytes": 8388608,

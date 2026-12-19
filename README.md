@@ -10,7 +10,7 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## Runtime version
 
-Programs in releases from `programs-v0.0.41` on need `@waffle-os/runtime` 0.0.201 or later. Use 0.0.203 or later: when a program from an earlier release handles a signal, 0.0.201 and 0.0.202 overwrite 4 bytes of its stack.
+Programs in releases from `programs-v0.0.41` on need `@waffle-os/runtime` 0.0.203 or later. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
 
 Checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
 
