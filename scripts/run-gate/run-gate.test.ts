@@ -133,8 +133,14 @@ async function until(condition: () => boolean): Promise<void> {
 
 /** Whether a process runs. One that was killed can stay a zombie until it is reaped. */
 function runs(pid: number): boolean {
-  const path = `/proc/${pid}/stat`
-  return existsSync(path) && !/\) Z /.test(readFileSync(path, "utf8"))
+  try {
+    return !/\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"))
+  } catch (error) {
+    // Reaping before open gives ENOENT, and reaping between open and read gives ESRCH.
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ESRCH") return false
+    throw error
+  }
 }
 
 async function expectGone(gate: FakeGate): Promise<void> {
