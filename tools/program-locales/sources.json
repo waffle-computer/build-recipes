@@ -101,6 +101,11 @@
         "path": "locales/en-US.ftl",
         "sha256": "344ba912c04381beb335b49750d9185761cb0fc3dfc145f9b23749af7af42657"
       },
+      "sleep/en-US.ftl": {
+        "package": "uu_sleep",
+        "path": "locales/en-US.ftl",
+        "sha256": "3916c80c307332f7a70a275256b00c3aa3af458b4736d1b45f89ab98656ff6d9"
+      },
       "dd/en-US.ftl": {
         "package": "uu_dd",
         "path": "locales/en-US.ftl",

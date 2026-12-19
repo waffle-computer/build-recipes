@@ -1,0 +1,11 @@
+--- a/src/tbb/governor.cpp
++++ b/src/tbb/governor.cpp
+@@ -187,7 +187,7 @@
+ 
+     // Points to the lowest addressable byte of a stack.
+     void* stack_limit = nullptr;
+-#if __linux__ && !__bg__ && !defined(HAS_SANITIZE_ADDRESS)
++#if (__linux__ || __wasi__) && !__bg__ && !defined(HAS_SANITIZE_ADDRESS)
+     size_t np_stack_size = 0;
+     pthread_attr_t np_attr_stack;
+     if (0 == pthread_getattr_np(pthread_self(), &np_attr_stack)) {

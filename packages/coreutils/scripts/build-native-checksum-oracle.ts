@@ -228,10 +228,9 @@ async function provision() {
     return
   }
   assert.ok(!process.argv.includes("--verify-only"), "GNU checksum oracle cache is absent")
-  const scratchRoot = process.env.GNU_CHECKSUM_ORACLE_SCRATCH_ROOT
-  assert.ok(scratchRoot, "Set GNU_CHECKSUM_ORACLE_SCRATCH_ROOT to a verified data-drive directory")
-  mkdirSync(scratchRoot, { recursive: true })
-  const scratch = mkdtempSync(resolve(scratchRoot, "gnu-checksum-build-"))
+  // The finished cache is renamed into place, which only works within one filesystem.
+  mkdirSync(dirname(root), { recursive: true })
+  const scratch = mkdtempSync(resolve(dirname(root), "gnu-checksum-build-"))
   const interrupt = (signal: NodeJS.Signals) => {
     if (active?.pid) process.kill(-active.pid, "SIGKILL")
     rmSync(scratch, { recursive: true, force: true, maxRetries: 3 })
@@ -240,7 +239,6 @@ async function provision() {
   process.once("SIGINT", interrupt).once("SIGTERM", interrupt)
   try {
     const stage = await build(expected, scratch)
-    mkdirSync(dirname(root), { recursive: true })
     // Only an empty placeholder may be replaced; rmdir refuses a concurrently filled cache.
     if (existsSync(root)) rmdirSync(root)
     renameSync(stage, root)

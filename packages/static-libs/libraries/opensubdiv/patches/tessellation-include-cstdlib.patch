@@ -1,0 +1,10 @@
+--- a/opensubdiv/bfr/tessellation.cpp
++++ b/opensubdiv/bfr/tessellation.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "../bfr/tessellation.h"
+ 
++#include <cstdlib>
+ #include <cstring>
+ #include <cstdio>
+ #include <cassert>

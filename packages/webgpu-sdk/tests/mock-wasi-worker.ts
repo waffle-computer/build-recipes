@@ -193,6 +193,9 @@ function runWorker(init: WorkerInitMessage): void {
         }
         return 0
       },
+      // libc announces a secondary's exit before it wakes a joiner. This mock caps no threads, so
+      // there is no place to free.
+      thread_exit: (): number => 0,
     },
     runtime_gpu: {
       open: (flags: number, outPtr: number): number =>

@@ -31,7 +31,7 @@
   "scripts": {
     "build": "bun scripts/build-coreutils.ts",
     "build:remaining": "bun scripts/build-remaining.ts",
-    "test:build-routes": "node --test scripts/test-build-routes.ts scripts/staged-cache.test.ts scripts/clear-source.test.ts scripts/nl-source.test.ts scripts/ls-source.test.ts scripts/checksum-source.test.ts scripts/checksum-parser.test.ts scripts/checksum-artifact.test.ts scripts/checksum-native-oracle.test.ts scripts/utilities-source.test.ts scripts/dd-recording.test.ts && bun test scripts/echo-ci.test.ts scripts/staged-cache-key.test.ts",
+    "test:build-routes": "node --test scripts/test-build-routes.ts scripts/staged-cache.test.ts scripts/clear-source.test.ts scripts/nl-source.test.ts scripts/ls-source.test.ts scripts/sleep-source.test.ts scripts/checksum-source.test.ts scripts/checksum-parser.test.ts scripts/checksum-artifact.test.ts scripts/checksum-native-oracle.test.ts scripts/utilities-source.test.ts scripts/dd-recording.test.ts && bun test scripts/echo-ci.test.ts scripts/staged-cache-key.test.ts",
     "test:native": "cargo test --offline --locked -p waffle-program-support -p waffle-coreutils -p waffle-echo && bun scripts/prepare-utilities-source.ts && cargo test --offline --locked --manifest-path crates/utilities/Cargo.toml",
     "build:utilities": "bun scripts/build-utilities.ts",
     "test:utilities:wasi": "bun test tests/utilities-wasi.test.ts tests/dd-wasi.test.ts",
@@ -60,6 +60,11 @@
     "test:date:types": "bunx tsc -p tests/tsconfig.date.json --noEmit",
     "test:date:source": "node --test scripts/date-source.test.ts",
     "test:date:oracle": "bun scripts/date-oracle.ts --compare dist/date.wasm",
+    "build:sleep": "bun scripts/build-sleep.ts",
+    "test:sleep:wasi": "bun test tests/sleep-wasi.test.ts",
+    "test:sleep:types": "bunx tsc -p tests/tsconfig.sleep.json --noEmit",
+    "test:sleep:source": "node --test scripts/sleep-source.test.ts",
+    "test:sleep:oracle": "bun scripts/sleep-oracle.ts --compare dist/sleep.wasm",
     "typecheck": "bunx tsc -p tests/tsconfig.clear.json --noEmit && bunx tsc -p tests/tsconfig.date.json --noEmit && bunx tsc -p tests/tsconfig.echo.json --noEmit && bunx tsc -p tests/tsconfig.nl.json --noEmit && bunx tsc -p tests/tsconfig.sleep.json --noEmit && bunx tsc -p tests/tsconfig.tee.json --noEmit"
   },
   "waffleHostInterface": 8

@@ -1,4 +1,4 @@
-//! Exact WASI-libc (`waffle-v0.4.26`) FFI bindings for `hostctl`.
+//! Exact WASI-libc FFI bindings for `hostctl`.
 
 use std::ffi::{c_int, c_void};
 use std::mem::size_of;

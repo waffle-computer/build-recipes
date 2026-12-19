@@ -27,12 +27,32 @@ export const SIMPLE_TESTS = [
   "test_append_to_strip",
 ]
 
+/** Upstream installs all the command-line tools together. */
+const INSTALLED_TOOLS = [
+  "fax2ps",
+  "fax2tiff",
+  "pal2rgb",
+  "ppm2tiff",
+  "raw2tiff",
+  "tiff2bw",
+  "tiff2pdf",
+  "tiff2ps",
+  "tiff2rgba",
+  "tiffcmp",
+  "tiffcp",
+  "tiffcrop",
+  "tiffdither",
+  "tiffdump",
+  "tiffinfo",
+  "tiffmedian",
+  "tiffset",
+  "tiffsplit",
+]
+
 export default {
   cmakeOptions: () => [
     "-Dtiff-static=ON",
-    // libtiff builds and installs all of its tools or none, and fax2ps calls tmpfile(), which the
-    // Waffle wasi-libc does not provide yet. The tool-driven conversion tests wait on that.
-    "-Dtiff-tools=OFF",
+    "-Dtiff-tools=ON",
     "-Dtiff-tests=ON",
     "-Dtiff-contrib=OFF",
     "-Dtiff-docs=OFF",
@@ -48,7 +68,7 @@ export default {
     "-Dlzma=OFF",
     "-Dwebp=OFF",
   ],
-  libraryTargets: ["tiff", "tiffxx"],
+  libraryTargets: ["tiff", "tiffxx"].concat(INSTALLED_TOOLS),
   outputs: [
     "lib/libtiff.a",
     "lib/libtiffxx.a",
@@ -59,7 +79,12 @@ export default {
     "lib/cmake/tiff/TiffConfig.cmake",
   ],
   testPrograms: Object.fromEntries(
-    SIMPLE_TESTS.map((name) => [name, { target: name, output: `test/${name}.wasm` }]),
+    SIMPLE_TESTS.map((name) => [name, { target: name, output: `test/${name}.wasm` }]).concat(
+      ["tiffcp", "tiffinfo", "fax2ps"].map((name) => [
+        name,
+        { target: name, output: `tools/${name}.wasm` },
+      ]),
+    ),
   ),
   testData: { images: "test/images" },
 } satisfies StaticLibraryRecipe

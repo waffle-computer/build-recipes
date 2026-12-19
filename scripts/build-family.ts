@@ -235,6 +235,7 @@ export function cargoGraphsForFamily(family: OnboardedFamily): readonly CargoGra
           "waffle-wc",
           "waffle-echo",
           "waffle-date",
+          "waffle-sleep",
         ],
         targets: [wasiTarget],
       },

@@ -14,7 +14,7 @@ MIT license and exact source hashes are in `provenance/echo.source.json`.
 
 Rust's standard stdout suppresses EBADF, which would make a required write to a
 closed stdout silently succeed. The WASI entry uses the existing `uucore::bin_inner`
-post-hook and an echo-only linker observation of `__wasi_fd_write`. It records an
+post-hook and an echo-only linker observation of libc's `write` and `writev`. It records an
 actual failed nonempty stdout write, preserves the original syscall result and
 reports failure after upstream completes and flushes. It never reads arguments.
 Zero-output `echo -n`, `echo -n ''`, and `echo -e '\c'` still succeed with fd1 closed;
