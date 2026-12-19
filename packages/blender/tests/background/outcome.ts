@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import type { RunResult } from "./protocol.ts"
 
 /** Python's unittest: `FAIL: test_x (module.Case.test_x) (subtest='a')`. */
-const UNITTEST_FAILURE = /^(?:FAIL|ERROR): (\w+) \([\w.]+\)(?: (.+))?$/gm
+const UNITTEST_FAILURE = /^(?:FAIL|ERROR): (\w+) \(([\w.]+)\)(?: (.+))?$/gm
 /** Blender's mesh comparison tests: `FAILED Name test with the following:`. */
 const MESH_TEST_FAILURE = /^FAILED (\S+) test with/gm
 const TRACEBACK = "Traceback (most recent call last):"
@@ -19,12 +19,18 @@ export interface ExpectedFailure {
   /** Text in what the script ends with: its last traceback and anything after it. */
   readonly error?: string
   /** The exception expected in each individual unittest report, before its overall summary. */
-  readonly caseError?: string
+  readonly caseError?:
+    | string
+    | {
+        readonly count: number
+        readonly defaultError: string
+        readonly byName: Readonly<Record<string, string>>
+      }
 }
 
 /** Names of the failed cases in a script's output, each with its subtest parameters. */
 export function failedCases(output: string): readonly string[] {
-  const unittest = Array.from(output.matchAll(UNITTEST_FAILURE), ([, name, parameters]) =>
+  const unittest = Array.from(output.matchAll(UNITTEST_FAILURE), ([, name, , parameters]) =>
     parameters === undefined ? name! : `${name} ${parameters}`,
   )
   const mesh = Array.from(output.matchAll(MESH_TEST_FAILURE), ([, name]) => name!)
@@ -49,15 +55,24 @@ function checkCases(failed: readonly string[], expected: ExpectedFailure, tail: 
   assert.deepEqual(failed, cases.toSorted(), `Failed cases${tail}`)
 }
 
-function checkCaseErrors(output: string, cause: string): void {
+function checkCaseErrors(output: string, cause: NonNullable<ExpectedFailure["caseError"]>): void {
   const reports = Array.from(output.matchAll(UNITTEST_FAILURE))
   assert.ok(reports.length, "Missing unittest errors")
+  if (typeof cause !== "string") {
+    const names = new Set(reports.map((report) => report[2]!))
+    assert.equal(reports.length, cause.count, "Unexpected number of unittest reports")
+    assert.equal(names.size, cause.count, "Duplicate unittest report")
+    for (const name of Object.keys(cause.byName)) {
+      assert.ok(names.has(name), `Missing unittest report for ${name}`)
+    }
+  }
   for (const [index, report] of reports.entries()) {
-    const section = output.slice(report.index, reports[index + 1]?.index)
-    assert.ok(
-      ending(section).includes(`\n${cause}`),
-      `Another error in ${report[0]}: ${outputTail(section)}`,
-    )
+    const section = ending(output.slice(report.index, reports[index + 1]?.index))
+    const matches =
+      typeof cause === "string"
+        ? section.includes(`\n${cause}`)
+        : section.split("\n").includes(cause.byName[report[2]!] ?? cause.defaultError)
+    assert.ok(matches, `Another error in ${report[0]}: ${outputTail(section)}`)
   }
 }
 

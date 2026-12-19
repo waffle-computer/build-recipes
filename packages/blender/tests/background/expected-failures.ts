@@ -12,6 +12,7 @@ const NO_NUMPY = "The test itself needs NumPy, which isn't bundled"
 const NUMPY_IMPORT = "No module named 'numpy'"
 const NO_OPENVDB = "OpenVDB is off, so there are no volume grids"
 const NO_CYCLES = "Cycles is off"
+const FONT_BUFFER_FAILURES = 80
 
 /** Upstream tests that fail here, by their CTest name. */
 export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
@@ -114,9 +115,21 @@ export const EXPECTED_FAILURES: Readonly<Record<string, ExpectedFailure>> = {
   script_load_addons: { reason: NO_SEMAPHORES, error: "assert mod_name in addons" },
   script_load_modules: { reason: NO_SEMAPHORES, error: "asset_downloader.py' not loaded in test" },
   script_pyapi_blf_buffer: {
-    reason: "Compares images with the idiff program, which Python can't start on WASI",
+    reason:
+      "Two size-1 metrics also differ from the fixtures on desktop 5.2.6. The remaining comparisons need idiff",
     cases: /^test_buffer_/,
-    error: "FAILED (failures=80)",
+    caseError: {
+      count: FONT_BUFFER_FAILURES,
+      defaultError:
+        "AssertionError: '' is not true : idiff not found, set IDIFF_BIN or install OpenImageIO",
+      byName: {
+        "__main__.TestCombiningWordWrap.test_buffer_font_size_1":
+          "AssertionError: Tuples differ: (62, 39) != (61, 42)",
+        "__main__.TestStressEdgeParams.test_buffer_font_size_1":
+          "AssertionError: Tuples differ: (3, 2) != (3, 4)",
+      },
+    },
+    error: `FAILED (failures=${FONT_BUFFER_FAILURES})`,
   },
   script_pyapi_blf_vfont: { reason: NO_CYCLES, error: 'enum "CYCLES" not found' },
   script_pyapi_bmesh: {

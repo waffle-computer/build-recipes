@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { describe, test } from "bun:test"
+import { EXPECTED_FAILURES } from "./expected-failures.ts"
 import { checkOutcome, failedCases } from "./outcome.ts"
 
 const EXITED = { code: 1, ending: "exited" } as const
@@ -90,6 +91,34 @@ describe("outcome of a background test", () => {
       /Another error in ERROR: test_a/,
     )
     assert.throws(() => checkOutcome(EXITED, expected.error, expected), /Missing unittest errors/)
+  })
+
+  test("distinguishes both size-one font failures from missing idiff", () => {
+    const expected = EXPECTED_FAILURES.script_pyapi_blf_buffer
+    const report = (group: string, cause: string) =>
+      `FAIL: test_buffer_font_size_1 (__main__.${group}.test_buffer_font_size_1)\n` +
+      `Traceback (most recent call last):\nAssertionError: ${cause}\n`
+    const idiff = "'' is not true : idiff not found, set IDIFF_BIN or install OpenImageIO"
+    const wrap = "Tuples differ: (62, 39) != (61, 42)"
+    const stress = "Tuples differ: (3, 2) != (3, 4)"
+    const output =
+      Array.from({ length: 78 }, (_, i) => report(`Other${i}`, idiff)).join("") +
+      report("TestCombiningWordWrap", wrap) +
+      report("TestStressEdgeParams", stress) +
+      "FAILED (failures=80)"
+    const check = (text: string) => checkOutcome(EXITED, text, expected)
+    check(output)
+    assert.throws(() => check(output.replace(idiff, "unrelated assertion")), /Another error/)
+    assert.throws(() => check(output.replace(wrap, stress)), /Another error/)
+    assert.throws(
+      () => check(output.replace("TestStressEdgeParams", "Other78").replace(stress, idiff)),
+      /Missing unittest report/,
+    )
+    assert.throws(() => check(output.replace("Other1.", "Other0.")), /Duplicate unittest report/)
+    assert.throws(
+      () => check(output.replace(report("Other0", idiff), "")),
+      /number of unittest reports/,
+    )
   })
 
   test("rejects a run that never exited", () => {
