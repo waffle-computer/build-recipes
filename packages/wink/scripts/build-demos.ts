@@ -53,6 +53,7 @@ export interface BuiltWinkDemos {
   readonly blenderCapsWasm: string
   readonly wgslCacheTestWasm: string
   readonly wgslNamesTestWasm: string
+  readonly lastFrameTestWasm: string
   readonly threadedTest: PreparedThreadedDemo
   readonly sizes: {
     readonly libWinkBytes: number
@@ -301,6 +302,19 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const lastFrameTestWasm = linkWinkDemo(
+    {
+      target: wasiTarget,
+      name: "wink-last-frame-test",
+      sources: [join(packageRoot, "tests/wink_last_frame_test.c"), sdk.wayland.xdgShellProtocolC],
+      includeWayland: true,
+      extraCFlags: ["-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter"],
+      extraCacheInputs: [join(packageRoot, "demos/wink_wayland_common.h")],
+    },
+    wink,
+    sdk,
+  )
+
   const threadedRawWasm = linkWinkDemo(
     {
       target: WASI_THREADS_TARGET,
@@ -324,6 +338,7 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     blenderCapsWasm,
     wgslCacheTestWasm,
     wgslNamesTestWasm,
+    lastFrameTestWasm,
     threadedTest,
     sizes: {
       libWinkBytes: wink.winkBytes,

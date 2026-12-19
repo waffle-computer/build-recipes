@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <wayland-client.h>
 #include "waffle-webgpu-v1-client-protocol.h"
@@ -25,7 +26,8 @@ static inline void waffle_wl_mutex_unlock(waffle_wl_mutex_t *m) { (void)m; }
 
 enum {
     WAFFLE_WL_MIN_DAMAGE_BUFFER_VERSION = 4u,
-    WAFFLE_WL_INIT_LIVE_BUFFERS = 8u
+    WAFFLE_WL_INIT_LIVE_BUFFERS = 8u,
+    WAFFLE_WL_NS_PER_SECOND = 1000000000u
 };
 
 struct WaffleWgpuWaylandSurface {
@@ -363,6 +365,31 @@ static void wayland_bridge_poll_private_queue(WaffleWgpuWaylandSurface *ws) {
     (void)wl_display_dispatch_queue_pending(ws->display, ws->queue);
 }
 
+static void wayland_bridge_dispatch_private_queue(
+    WaffleWgpuWaylandSurface *ws,
+    uint64_t timeout_ns
+) {
+    if (ws == NULL || ws->display == NULL || ws->queue == NULL) return;
+    struct timespec timeout = {
+        .tv_sec = (time_t)(timeout_ns / WAFFLE_WL_NS_PER_SECOND),
+        .tv_nsec = (long)(timeout_ns % WAFFLE_WL_NS_PER_SECOND),
+    };
+    /* Flushes first. An interrupted or timed out wait leaves the display usable. */
+    if (wl_display_dispatch_queue_timeout(ws->display, ws->queue, &timeout) >= 0) return;
+    if (wl_display_get_error(ws->display) == 0) return;
+    waffle_wl_mutex_lock(&ws->mu);
+    ws->fatal_error = 1u;
+    waffle_wl_mutex_unlock(&ws->mu);
+}
+
+static size_t wayland_bridge_held_buffers(WaffleWgpuWaylandSurface *ws) {
+    if (ws == NULL) return 0u;
+    waffle_wl_mutex_lock(&ws->mu);
+    size_t held = ws->live_count;
+    waffle_wl_mutex_unlock(&ws->mu);
+    return held;
+}
+
 static WaffleWgpuWaylandRevokeReason wayland_bridge_revoke_reason(WaffleWgpuWaylandSurface *ws) {
     if (ws == NULL) return WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
     waffle_wl_mutex_lock(&ws->mu);
@@ -378,6 +405,8 @@ static const WaffleWgpuWaylandBridge k_wayland_bridge = {
     .redeem_and_commit = wayland_bridge_redeem_and_commit,
     .abandon_ticket = wayland_bridge_abandon_ticket,
     .poll_private_queue = wayland_bridge_poll_private_queue,
+    .dispatch_private_queue = wayland_bridge_dispatch_private_queue,
+    .held_buffers = wayland_bridge_held_buffers,
     .revoke_reason = wayland_bridge_revoke_reason,
     .destroy = wayland_bridge_destroy,
 };

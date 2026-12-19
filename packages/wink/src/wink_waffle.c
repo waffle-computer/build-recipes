@@ -915,7 +915,9 @@ bool wink_waffle_configure_surface(
     cfg.width = width;
     cfg.height = height;
     cfg.alphaMode = opaque ? WGPUCompositeAlphaMode_Opaque : WGPUCompositeAlphaMode_Premultiplied;
-    cfg.presentMode = WGPUPresentMode_Fifo;
+    /* Never refuses a frame: one that still waits gives way to the next. Pacing is
+       wink_waffle_wait_shown's. */
+    cfg.presentMode = WGPUPresentMode_Mailbox;
     wgpuSurfaceConfigure(surf, &cfg);
 
     if (!surface_is_healthy(surf)) {
@@ -1013,6 +1015,15 @@ static WinkWaffleSwapResult classify_acquire_failure(
     return fail_swap_state(io_configured, io_confirmed);
 }
 
+/* As Mesa's WebAssembly wait for an animation frame. Mesa on Wayland waits without a limit, which
+   holds a program in its swap for as long as its window is hidden. */
+#define WINK_WAFFLE_SHOWN_WAIT_NS UINT64_C(1000000000)
+
+void wink_waffle_wait_shown(void *surface) {
+    if (surface == NULL || wink_device_lost() != 0) return;
+    (void)waffle_wgpu_surface_wait_shown((WGPUSurface)surface, WINK_WAFFLE_SHOWN_WAIT_NS);
+}
+
 WinkWaffleSwapResult wink_waffle_swap_surface(
     void *device,
     void *surface,
@@ -1049,15 +1060,6 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
 
     WGPUSurfaceTexture current = WGPU_SURFACE_TEXTURE_INIT;
     wgpuSurfaceGetCurrentTexture(surf, &current);
-
-    if (current.status == WGPUSurfaceGetCurrentTextureStatus_Timeout) {
-        if (current.texture != NULL) wgpuTextureRelease(current.texture);
-        if (wink_device_lost() != 0) {
-            return fail_swap_state(io_configured, io_confirmed);
-        }
-        /* Retain *io_configured = true on Timeout: reconfiguring cancels the pending frame. */
-        return WINK_WAFFLE_SWAP_TIMEOUT;
-    }
 
     bool acquired_ok = current.texture != NULL
         && (current.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal

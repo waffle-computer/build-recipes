@@ -36,6 +36,9 @@ export const WASI_ERRNO = {
   EPIPE: -64,
 } as const
 
+/** Its frames are shown as soon as they are presented. */
+const SURFACE_SHOWN_AT_ONCE = 104
+
 const MOCK_LIMITS = {
   MAX_LOGICAL_BYTES: 16 * 1024 * 1024,
   MAX_WIRE_INFLIGHT: 64,
@@ -709,6 +712,8 @@ export class MockGpuService {
         status: gpuEnum("enum.status", "success"),
         ticket,
       })
+      if (surf.surfaceId === SURFACE_SHOWN_AT_ONCE)
+        this.#pushReply("frame-credit", 0, 0, { surface: surf.handle })
       return true
     }
     return false

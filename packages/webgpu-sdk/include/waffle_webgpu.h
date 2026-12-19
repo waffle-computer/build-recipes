@@ -35,6 +35,13 @@ typedef enum WaffleWgpuWaylandCommitResult {
     WAFFLE_WGPU_WAYLAND_COMMIT_ERROR_AFTER_COMMIT = -2
 } WaffleWgpuWaylandCommitResult;
 
+/** How waffle_wgpu_surface_wait_shown ended. */
+typedef enum WaffleWgpuSurfaceWait {
+    WAFFLE_WGPU_SURFACE_WAIT_SHOWN = 0u,
+    WAFFLE_WGPU_SURFACE_WAIT_TIMED_OUT = 1u,
+    WAFFLE_WGPU_SURFACE_WAIT_LOST = 2u
+} WaffleWgpuSurfaceWait;
+
 typedef struct WaffleWgpuWaylandSurface WaffleWgpuWaylandSurface;
 
 typedef struct WaffleWgpuWaylandBridge {
@@ -42,6 +49,11 @@ typedef struct WaffleWgpuWaylandBridge {
     int (*redeem_and_commit)(WaffleWgpuWaylandSurface *ws, uint32_t ticket, uint32_t width, uint32_t height);
     int (*abandon_ticket)(WaffleWgpuWaylandSurface *ws, uint32_t ticket);
     void (*poll_private_queue)(WaffleWgpuWaylandSurface *ws);
+    /** Reads the Wayland socket and handles this surface's events, for at most timeout_ns.
+        Events of the program's own queues stay queued for the program. */
+    void (*dispatch_private_queue)(WaffleWgpuWaylandSurface *ws, uint64_t timeout_ns);
+    /** Buffers the compositor has yet to release. */
+    size_t (*held_buffers)(WaffleWgpuWaylandSurface *ws);
     WaffleWgpuWaylandRevokeReason (*revoke_reason)(WaffleWgpuWaylandSurface *ws);
     void (*destroy)(WaffleWgpuWaylandSurface *ws);
 } WaffleWgpuWaylandBridge;
@@ -54,6 +66,13 @@ WGPUBool waffle_wgpu_surface_is_present_failed(WGPUSurface surface);
 
 /** Returns nonzero if this surface is currently awaiting a frame-credit reply after Timeout. */
 WGPUBool waffle_wgpu_surface_is_awaiting_credit(WGPUSurface surface);
+
+/**
+ * Waits until every frame presented on this surface was shown or gave way to a newer one, for at
+ * most timeout_ns. A hidden page shows no frames, so a caller has to choose a limit. Ends early
+ * when the surface is lost. Other threads can use the connection meanwhile.
+ */
+WaffleWgpuSurfaceWait waffle_wgpu_surface_wait_shown(WGPUSurface surface, uint64_t timeout_ns);
 
 /** Returns the Wayland revoke reason for a Wayland-backed surface (or NONE if live/direct). */
 WaffleWgpuWaylandRevokeReason waffle_wgpu_surface_wayland_revoke_reason(WGPUSurface surface);

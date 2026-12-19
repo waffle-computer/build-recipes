@@ -58,7 +58,8 @@
         "patches/mesa-wink/0007-wink-waffle-preferred-surface-format.patch",
         "patches/mesa-wink/0008-wink-waffle-wgsl-cache-persist.patch",
         "patches/mesa-wink/0009-depth-texture-bindings.patch",
-        "patches/mesa-wink/0010-grow-layout-caches.patch"
+        "patches/mesa-wink/0010-grow-layout-caches.patch",
+        "patches/mesa-wink/0021-keep-swapped-frames.patch"
       ]
     },
     "dawn": {

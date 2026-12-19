@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <wayland-client.h>
 #include <webgpu/webgpu.h>
@@ -195,6 +196,20 @@ static _Atomic int g_flush_mode = 0; /* 0 = ok, 1 = EAGAIN, 2 = first call parks
 static _Atomic int g_stale_flush_entered = 0;
 static _Atomic int g_stale_flush_release = 0;
 static _Atomic uint32_t g_flush_calls_after_race = 0u;
+
+int wl_display_dispatch_queue_timeout(
+    struct wl_display *d,
+    struct wl_event_queue *q,
+    const struct timespec *timeout
+) {
+    (void)timeout;
+    return wl_display_dispatch_queue_pending(d, q);
+}
+
+int wl_display_get_error(struct wl_display *d) {
+    (void)d;
+    return 0;
+}
 
 int wl_display_flush(struct wl_display *d) {
     (void)d;

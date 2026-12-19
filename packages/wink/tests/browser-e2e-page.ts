@@ -7,6 +7,7 @@ import {
   type RuntimeDisplay,
   type RuntimeNetwork,
 } from "@waffle-os/runtime"
+import { runLastFrameCases, type LastFrameOutputs } from "./last-frame-page.ts"
 import {
   startWinkWaylandCompositor,
   WAYLAND_REVOKE_REASON,
@@ -127,6 +128,7 @@ export interface WinkE2eOutput {
     readonly frame2CenterPixel: readonly number[]
     readonly frame3CenterPixel: readonly number[]
   }
+  readonly lastFrame: LastFrameOutputs
 }
 
 /** One wink-gears launch against a persistent workspace's WGSL cache. */
@@ -1016,6 +1018,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       gearsBytes,
       sceneBytes,
       threadedBytes,
+      lastFrameBytes,
     ] = await Promise.all([
       fetchWasm("/wasm/wink-lifecycle-test.wasm"),
       fetchWasm("/wasm/wink_smoke.wasm"),
@@ -1025,6 +1028,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       fetchWasm("/wasm/wink-gears.wasm"),
       fetchWasm("/wasm/wink-gl33-scene.wasm"),
       fetchWasm("/wasm/wink-threaded-test.wasm"),
+      fetchWasm("/wasm/wink-last-frame-test.wasm"),
     ])
     await Promise.all([
       runtime.filesystem.writeFile("/bin/wink-lifecycle-test", lifecycleBytes, { mode: 0o755 }),
@@ -1039,6 +1043,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       runtime.filesystem.writeFile("/bin/wink-gears", gearsBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-gl33-scene", sceneBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-threaded-test", threadedBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wink-last-frame-test", lastFrameBytes, { mode: 0o755 }),
     ])
 
     const display = await runtime.display()
@@ -1106,6 +1111,11 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
     /* 4. Multi-threaded Wink OpenGL 3.2 Core (W3-B qualification gates). */
     const threaded = await runThreadedWindow(runtime, display, net, decoder)
 
+    /* 5. The last frame a program swaps stays in its window. */
+    const lastFrame = await runLastFrameCases(runtime, (socketName, run) =>
+      withWaylandWindow(runtime, display, net, socketName, run),
+    )
+
     return {
       lifecycleExt,
       lifecycle,
@@ -1120,6 +1130,7 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       gearsResizeBurst,
       scene,
       threaded,
+      lastFrame,
     }
   } finally {
     await runtime.dispose()

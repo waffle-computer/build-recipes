@@ -13,7 +13,16 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
   - `wink_smoke_waffle.c`: Runs the Mesa-Wink smoke suite with pixel checks for a depth texture sampled by the vertex shader alone and by both graphics stages, and for drawing with more binding layouts than a small cache holds.
   - `wink_gears.c`: animated 3D Mesa gears on GLES 3.0 (`#version 300 es`) inside a Wayland `xdg_toplevel` window with live shrink + regrow resize rebinding.
   - `wink_gl33_scene.c`: OpenGL 3.2 Core (`#version 150 core`) 3D lit scene + offscreen RGBA8 FBO + `GL_R32UI` integer object-ID picking via `glReadPixels` + Wayland presentation.
+- `tests/wink_last_frame_test.c`: swaps a given number of frames and then nothing, for the browser test that looks at what a visible, hidden, closed or lost window shows.
 - `tests/wink_blender_caps.c`: `wink-blender-caps`, which answers whether Blender 5.2.6's OpenGL backend starts on the current WebGPU device. It repeats GHOST's core 4.6 to 4.3 context requests and the four `GLBackend::platform_init` checks (GL ≥ 4.3, ≥ 12 SSBO bindings, `GL_ARB_shader_draw_parameters`, `GL_ARB_clip_control`). It then prints one `WINK_BLENDER_CAPS` JSON receipt with the adapter, its limits, the GL versions Wink offers, the WebGPU caps that hold GL below 4.3, and each check's result. Exit code 0 means Blender would start; 3 means it would refuse.
+
+## Swapping frames
+
+A swap that returns `WINK_OK` has handed its frame to the window. The frame is shown, or a newer one replaces it before its turn comes. No frame is dropped on its own, so the last one a program draws always stays in the window.
+
+- With a swap interval of 1 or more, a swap first waits until the frames before it were shown. The wait ends after one second, because a hidden page shows nothing. A program in a hidden window therefore runs at about one frame a second and can still handle its Wayland events between swaps. Mesa on native Wayland waits there without a limit.
+- With interval 0 or an unpaced surface, a swap does not wait for the window. A program that swaps without pause is slowed down only while the compositor holds four of its buffers.
+- When the window is gone, the swap says so with `WINK_ERROR_NO_CANVAS`.
 
 ## WGSL cache
 

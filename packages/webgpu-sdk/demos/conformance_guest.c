@@ -1,7 +1,9 @@
+#define _POSIX_C_SOURCE 200809L
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include <webgpu/webgpu.h>
 #include "waffle_webgpu.h"
@@ -812,8 +814,9 @@ static WGPUSurface create_direct_surface(WGPUInstance inst, uint32_t surface_id)
     return s;
 }
 
-static void configure_surface(
-    WGPUSurface s, WGPUDevice dev, WGPUTextureFormat format, uint32_t w, uint32_t h
+static void configure_surface_mode(
+    WGPUSurface s, WGPUDevice dev, WGPUTextureFormat format, uint32_t w, uint32_t h,
+    WGPUPresentMode mode
 ) {
     WGPUSurfaceConfiguration cfg = WGPU_SURFACE_CONFIGURATION_INIT;
     cfg.device = dev;
@@ -822,8 +825,14 @@ static void configure_surface(
     cfg.width = w;
     cfg.height = h;
     cfg.alphaMode = WGPUCompositeAlphaMode_Opaque;
-    cfg.presentMode = WGPUPresentMode_Fifo;
+    cfg.presentMode = mode;
     wgpuSurfaceConfigure(s, &cfg);
+}
+
+static void configure_surface(
+    WGPUSurface s, WGPUDevice dev, WGPUTextureFormat format, uint32_t w, uint32_t h
+) {
+    configure_surface_mode(s, dev, format, w, h, WGPUPresentMode_Fifo);
 }
 
 /* The mock service answers like macOS Chrome: bgra8unorm is the preferred canvas format. */
@@ -835,7 +844,8 @@ static void test_surface_capabilities(WGPUSurface surface, WGPUAdapter adapter) 
     CHECK(caps.formatCount == 3u && caps.formats[0] == WGPUTextureFormat_BGRA8Unorm
         && caps.formats[1] == WGPUTextureFormat_RGBA8Unorm
         && caps.formats[2] == WGPUTextureFormat_RGBA16Float, "capability formats preferred first");
-    CHECK(caps.presentModeCount == 1u && caps.presentModes[0] == WGPUPresentMode_Fifo, "capability present modes");
+    CHECK(caps.presentModeCount == 2u && caps.presentModes[0] == WGPUPresentMode_Fifo
+        && caps.presentModes[1] == WGPUPresentMode_Mailbox, "capability present modes");
     CHECK(caps.alphaModeCount == 2u && caps.alphaModes[0] == WGPUCompositeAlphaMode_Opaque
         && caps.alphaModes[1] == WGPUCompositeAlphaMode_Premultiplied, "capability alpha modes");
     wgpuSurfaceCapabilitiesFreeMembers(caps);
@@ -1648,6 +1658,12 @@ typedef struct MockWlSurf {
     int flush_retries;
     int abandon_calls;
     int commit_calls;
+    size_t held_buffers;
+    /* What one dispatch takes off held_buffers, and how many ran. */
+    size_t release_each_dispatch;
+    int dispatch_calls;
+    WaffleWgpuWaylandRevokeReason revoke_on_dispatch;
+    WaffleWgpuWaylandRevokeReason revoke_reason;
 } MockWlSurf;
 
 static MockWlSurf g_mock_wl;
@@ -1687,8 +1703,22 @@ static void mock_wl_poll(WaffleWgpuWaylandSurface *ws) {
 }
 
 static WaffleWgpuWaylandRevokeReason mock_wl_revoke(WaffleWgpuWaylandSurface *ws) {
-    (void)ws;
-    return WAFFLE_WGPU_WAYLAND_REVOKE_NONE;
+    return ((MockWlSurf *)ws)->revoke_reason;
+}
+
+static void mock_wl_dispatch(WaffleWgpuWaylandSurface *ws, uint64_t timeout_ns) {
+    MockWlSurf *m = (MockWlSurf *)ws;
+    m->dispatch_calls += 1;
+    m->revoke_reason = m->revoke_on_dispatch;
+    if (m->held_buffers >= m->release_each_dispatch) m->held_buffers -= m->release_each_dispatch;
+    if (m->release_each_dispatch != 0u) return;
+    /* Nothing arrived. */
+    struct timespec nap = { 0, (long)timeout_ns };
+    (void)nanosleep(&nap, NULL);
+}
+
+static size_t mock_wl_held_buffers(WaffleWgpuWaylandSurface *ws) {
+    return ((MockWlSurf *)ws)->held_buffers;
 }
 
 static void mock_wl_destroy(WaffleWgpuWaylandSurface *ws) {
@@ -1700,6 +1730,8 @@ static const WaffleWgpuWaylandBridge k_mock_wl_bridge = {
     .redeem_and_commit = mock_wl_redeem_and_commit,
     .abandon_ticket = mock_wl_abandon,
     .poll_private_queue = mock_wl_poll,
+    .dispatch_private_queue = mock_wl_dispatch,
+    .held_buffers = mock_wl_held_buffers,
     .revoke_reason = mock_wl_revoke,
     .destroy = mock_wl_destroy,
 };
@@ -1766,6 +1798,125 @@ static void test_wayland_commit_eagain(void) {
     wgpuSurfaceRelease(s3);
 
     waffle_wgpu_register_wayland_bridge(NULL);
+    wgpuQueueRelease(q);
+    wgpuDeviceRelease(dev);
+    wgpuAdapterRelease(adapter);
+    wgpuInstanceRelease(inst);
+}
+
+/* Scenario 28: A mailbox surface takes every frame, and its waits end */
+enum {
+    MAILBOX_SURFACE_HELD = 103u,
+    MAILBOX_SURFACE_SHOWN_AT_ONCE = 104u,
+    MAILBOX_HELD_BUFFER_LIMIT = 4u
+};
+
+#define SHORT_WAIT_NS UINT64_C(30000000)
+/* Only a wait that never ends takes this long. */
+#define LONG_WAIT_NS UINT64_C(60000000000)
+
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    CHECK(clock_gettime(CLOCK_MONOTONIC, &ts) == 0, "clock_gettime");
+    return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
+}
+
+static void present_frame(WGPUSurface surf, const char *label) {
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(surf, &st);
+    CHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal && st.texture != NULL, label);
+    wgpuTextureRelease(st.texture);
+    CHECK(wgpuSurfacePresent(surf) == WGPUStatus_Success, label);
+}
+
+static void grant_frame_credit(WGPUSurface surf) {
+    wgpuSurfaceSetLabel(surf, (WGPUStringView){ "GRANT_FRAME_CREDIT", WGPU_STRLEN });
+}
+
+static void test_mailbox_wait_shown(WGPUInstance inst, WGPUAdapter adapter, WGPUDevice dev) {
+    CHECK(waffle_wgpu_surface_wait_shown(NULL, LONG_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_LOST, "no surface");
+    WGPUSurface surf = create_direct_surface(inst, MAILBOX_SURFACE_HELD);
+    const WGPUTextureFormat format = wgpu_demo_preferred_format(surf, adapter);
+    configure_surface_mode(surf, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
+    CHECK(waffle_wgpu_surface_wait_shown(surf, LONG_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_SHOWN,
+          "nothing presented, nothing to wait for");
+
+    /* A hidden page gives no credit: the wait ends by itself, and the next frame goes in anyway. */
+    present_frame(surf, "mailbox frame 1");
+    const uint64_t start = now_ns();
+    CHECK(waffle_wgpu_surface_wait_shown(surf, SHORT_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_TIMED_OUT,
+          "a frame that waits is not shown");
+    CHECK(now_ns() - start >= SHORT_WAIT_NS, "the wait used its time");
+    present_frame(surf, "mailbox frame 2 while frame 1 waits");
+
+    /* One credit is for the replaced frame, and the newest one still waits. */
+    grant_frame_credit(surf);
+    CHECK(waffle_wgpu_surface_wait_shown(surf, SHORT_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_TIMED_OUT,
+          "one of two frames shown");
+    grant_frame_credit(surf);
+    CHECK(waffle_wgpu_surface_wait_shown(surf, LONG_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_SHOWN,
+          "both frames answered");
+
+    /* Configuring cancels what waited. */
+    present_frame(surf, "mailbox frame 3");
+    configure_surface_mode(surf, dev, format, 128u, 64u, WGPUPresentMode_Mailbox);
+    CHECK(waffle_wgpu_surface_wait_shown(surf, LONG_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_SHOWN,
+          "configure forgets the frames of the old size");
+    wgpuSurfaceRelease(surf);
+
+    /* The credit arrives in the same batch as the reply to the present. */
+    WGPUSurface quick = create_direct_surface(inst, MAILBOX_SURFACE_SHOWN_AT_ONCE);
+    configure_surface_mode(quick, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
+    for (int frame = 0; frame < 3; ++frame) {
+        present_frame(quick, "frame shown at once");
+        CHECK(waffle_wgpu_surface_wait_shown(quick, LONG_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_SHOWN,
+              "a credit beside the present reply counts");
+    }
+    wgpuSurfaceRelease(quick);
+}
+
+static void test_mailbox_held_buffers(WGPUInstance inst, WGPUAdapter adapter, WGPUDevice dev) {
+    WGPUSurface surf = create_mock_wayland_surface(inst, adapter, dev, 0);
+    const WGPUTextureFormat format = wgpu_demo_preferred_format(surf, adapter);
+
+    /* FIFO never waits for a buffer. */
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT;
+    present_frame(surf, "fifo with every buffer held");
+    CHECK(g_mock_wl.dispatch_calls == 0, "fifo does not read the socket");
+
+    configure_surface_mode(surf, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT - 1u;
+    present_frame(surf, "mailbox with a free buffer");
+    CHECK(g_mock_wl.dispatch_calls == 0, "a free buffer needs no wait");
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT + 1u;
+    g_mock_wl.release_each_dispatch = 1u;
+    present_frame(surf, "mailbox after two releases");
+    CHECK(g_mock_wl.dispatch_calls == 2, "waits until a buffer is free");
+
+    /* A compositor that releases nothing delays the frame and does not lose it. */
+    g_mock_wl.held_buffers = MAILBOX_HELD_BUFFER_LIMIT;
+    g_mock_wl.release_each_dispatch = 0u;
+    present_frame(surf, "mailbox beside a stuck compositor");
+
+    /* The window goes away while a swap waits for its last frame. */
+    g_mock_wl.revoke_on_dispatch = WAFFLE_WGPU_WAYLAND_REVOKE_SURFACE_LOST;
+    CHECK(waffle_wgpu_surface_wait_shown(surf, LONG_WAIT_NS) == WAFFLE_WGPU_SURFACE_WAIT_LOST,
+          "a revoked window ends the wait");
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(surf, &st);
+    CHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_Lost, "and the next acquire says so");
+    wgpuSurfaceRelease(surf);
+    waffle_wgpu_register_wayland_bridge(NULL);
+}
+
+static void test_mailbox(void) {
+    WGPUInstance inst = NULL;
+    WGPUAdapter adapter = NULL;
+    WGPUDevice dev = NULL;
+    WGPUQueue q = NULL;
+    setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
+    test_mailbox_wait_shown(inst, adapter, dev);
+    test_mailbox_held_buffers(inst, adapter, dev);
     wgpuQueueRelease(q);
     wgpuDeviceRelease(dev);
     wgpuAdapterRelease(adapter);
@@ -2531,6 +2682,8 @@ int main(int argc, char **argv) {
         test_async_pipelines_and_device_lost();
     } else if (strcmp(name, "wayland-commit-eagain") == 0) {
         test_wayland_commit_eagain();
+    } else if (strcmp(name, "mailbox") == 0) {
+        test_mailbox();
     } else if (strcmp(name, "instance-drop-waitany") == 0) {
         test_instance_drop_waitany();
     } else if (strcmp(name, "device-lost-ordering") == 0) {
