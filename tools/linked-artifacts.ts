@@ -11,6 +11,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   BASH_PROGRAM_ID,
+  BTOP_PROGRAM_ID,
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
   FAMILY,
@@ -87,6 +88,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [BASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,
+  },
+  {
+    id: "btop-upstream-cxx",
+    packageName: FAMILY.BTOP,
+    commands: [BTOP_PROGRAM_ID],
+    target: WASI_THREADS_TARGET,
+    threadMaximumPages: 512,
   },
   {
     id: "init-rust",
