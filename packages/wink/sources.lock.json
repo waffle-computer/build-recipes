@@ -71,7 +71,8 @@
         "patches/mesa-wink/0020-submit-idle-batches-after-a-dispatch.patch",
         "patches/mesa-wink/0021-keep-swapped-frames.patch",
         "patches/mesa-wink/0022-mark-batches-per-context.patch",
-        "patches/mesa-wink/0023-order-unsynchronized-writes.patch"
+        "patches/mesa-wink/0023-order-unsynchronized-writes.patch",
+        "patches/mesa-wink/0024-send-mapped-changes.patch"
       ]
     },
     "dawn": {
