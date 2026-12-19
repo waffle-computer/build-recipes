@@ -51,3 +51,26 @@ export function stageThreadedForkFixture(
     { prepare, optimizerExecutable, emitReferences: false },
   )
 }
+
+export function stageThreadedFixture(
+  raw: string,
+  destination: string,
+  prepare: ProgramPreparation<WafflifyProcessOperation>,
+  optimizerExecutable = programOptimizerPath(resolve(import.meta.dirname, "../.."), process.env),
+) {
+  execFileSync(optimizerExecutable, [
+    resolve(import.meta.dirname, "threaded-fixture.wat"),
+    "--enable-threads",
+    "--enable-bulk-memory",
+    "--emit-target-features",
+    "-o",
+    raw,
+  ])
+  stageProgram(
+    raw,
+    destination,
+    { target: WASI_THREADS_TARGET, threadMaximumPages: 512 },
+    undefined,
+    { prepare, optimizerExecutable, emitReferences: false },
+  )
+}
