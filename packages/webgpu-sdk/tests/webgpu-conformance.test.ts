@@ -605,9 +605,13 @@ describe("libwaffle-webgpu.a W1-B conformance suite", () => {
         )
       })
 
-      test("28. mailbox takes every frame, waits end at a limit, a credit or a lost window, and unreleased buffers stay bounded", () => {
+      test("28. mailbox takes every frame, retries a refused one, waits end at a limit, a credit or a lost window, and unreleased buffers stay bounded", () => {
         const mock = runScenario("mailbox")
         assert.equal(mock.stats.closeCount, 1)
+        const acquires = mock.stats.surfaceAcquiresBySurfaceId
+        assert.equal(acquires.get(105), 5, "one frame taken at once, two on the second try")
+        assert.equal(acquires.get(101), 3, "a stuck surface is asked again only after a credit")
+        assert.equal(mock.stats.unusableSurfaceTextureReleases, 3)
       })
 
       test("27. wasm32-wasip1-threads overlapping ProcessEvents poll + Present stress on real wayland_surface.c", async () => {

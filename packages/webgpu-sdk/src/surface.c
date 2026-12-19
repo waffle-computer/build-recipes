@@ -85,7 +85,7 @@ enum {
 
 /* How long a wait for one source of events leaves the other unread. */
 #define WAFFLE_SURFACE_WAIT_SLICE_NS UINT64_C(50000000)
-#define WAFFLE_SURFACE_BUFFER_WAIT_NS UINT64_C(1000000000)
+#define WAFFLE_SURFACE_ACQUIRE_WAIT_NS UINT64_C(1000000000)
 
 typedef struct WaffleWaylandPollTarget {
     struct WGPUSurfaceImpl *surf;
@@ -371,13 +371,13 @@ WaffleWgpuSurfaceWait waffle_wgpu_surface_wait_shown(WGPUSurface surface, uint64
    client. A compositor that is stuck only delays the frame, it does not lose it. */
 static void wait_for_released_buffer_locked(
     WaffleWgpuConnection *conn,
-    struct WGPUSurfaceImpl *surface
+    struct WGPUSurfaceImpl *surface,
+    uint64_t deadline_ns
 ) {
     if (surface->present_mode != WGPUPresentMode_Mailbox) return;
     if (surface->wl_surface == NULL || surface->wl_bridge->held_buffers == NULL) return;
-    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + WAFFLE_SURFACE_BUFFER_WAIT_NS;
     while (surface->wl_bridge->held_buffers(surface->wl_surface) >= WAFFLE_WL_MAX_HELD_BUFFERS) {
-        uint64_t slice = next_wait_slice_ns(deadline);
+        uint64_t slice = next_wait_slice_ns(deadline_ns);
         if (slice == 0u || surface_is_lost_or_revoked(conn, surface)) return;
         dispatch_surface_wayland_from_locked(conn, surface, slice);
     }
@@ -402,36 +402,36 @@ static WGPUTexture create_acquired_texture(struct WGPUSurfaceImpl *surf, WaffleG
     return tex;
 }
 
-static void surface_get_current_texture_locked(
+/* Takes the credit a refused surface waits for, or says why there is none. A FIFO surface does not
+   wait: its program skips the frame and tries again. A mailbox surface only refuses while many
+   earlier frames are unfinished, and the frame its program hands over next must not be lost. */
+static WGPUSurfaceGetCurrentTextureStatus take_frame_credit_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    uint64_t deadline_ns
+) {
+    while (surface->awaiting_credit && !surface->frame_credit_pending) {
+        if (surface->present_mode != WGPUPresentMode_Mailbox) {
+            return WGPUSurfaceGetCurrentTextureStatus_Timeout;
+        }
+        uint64_t slice = next_wait_slice_ns(deadline_ns);
+        if (slice == 0u) return WGPUSurfaceGetCurrentTextureStatus_Timeout;
+        /* The credit may depend on a commit that is still queued. */
+        dispatch_surface_wayland_from_locked(conn, surface, 0u);
+        if (waffle_wgpu_drain_completions(conn, (int64_t)slice) < 0
+            || surface_is_lost_or_revoked(conn, surface)) {
+            return WGPUSurfaceGetCurrentTextureStatus_Lost;
+        }
+    }
+    surface->awaiting_credit = 0u;
+    return WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+}
+
+static void request_current_texture_locked(
     WaffleWgpuConnection *conn,
     struct WGPUSurfaceImpl *surface,
     WGPUSurfaceTexture *surfaceTexture
 ) {
-    if (!surface->configured) {
-        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
-        return;
-    }
-    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
-    wait_for_released_buffer_locked(conn, surface);
-    if (conn->opened && !conn->closed) {
-        while (waffle_wgpu_drain_completions(conn, 0) > 0) {
-            /* Drain pending unsolicited frame-credit / surface-lost / present-failed events. */
-        }
-    }
-    if (surface_is_lost_or_revoked(conn, surface)) {
-        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
-        return;
-    }
-    /* Non-blocking per-window backpressure: skip acquire until frame-credit arrives. */
-    if (surface->awaiting_credit) {
-        if (!surface->frame_credit_pending) {
-            surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
-            return;
-        }
-        surface->awaiting_credit = 0u;
-        surface->frame_credit_pending = 0u;
-    }
-
     WaffleGpuHandle tex_h = waffle_wgpu_handle_alloc(conn);
     if (tex_h.id == 0u) {
         surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
@@ -500,6 +500,38 @@ static void surface_get_current_texture_locked(
         surface->awaiting_credit = 1u;
     }
     surfaceTexture->status = st;
+}
+
+static void surface_get_current_texture_locked(
+    WaffleWgpuConnection *conn,
+    struct WGPUSurfaceImpl *surface,
+    WGPUSurfaceTexture *surfaceTexture
+) {
+    if (!surface->configured) {
+        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Error;
+        return;
+    }
+    waffle_wgpu_surfaces_poll_wayland_from_locked(conn);
+    uint64_t deadline = waffle_wgpu_monotonic_now_ns() + WAFFLE_SURFACE_ACQUIRE_WAIT_NS;
+    wait_for_released_buffer_locked(conn, surface, deadline);
+    if (conn->opened && !conn->closed) {
+        while (waffle_wgpu_drain_completions(conn, 0) > 0) {
+            /* Drain pending unsolicited frame-credit / surface-lost / present-failed events. */
+        }
+    }
+    if (surface_is_lost_or_revoked(conn, surface)) {
+        surfaceTexture->status = WGPUSurfaceGetCurrentTextureStatus_Lost;
+        return;
+    }
+    do {
+        WGPUSurfaceGetCurrentTextureStatus credit = take_frame_credit_locked(conn, surface, deadline);
+        if (credit != WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal) {
+            surfaceTexture->status = credit;
+            return;
+        }
+        request_current_texture_locked(conn, surface, surfaceTexture);
+    } while (surfaceTexture->status == WGPUSurfaceGetCurrentTextureStatus_Timeout
+        && surface->present_mode == WGPUPresentMode_Mailbox);
 }
 
 void wgpuSurfaceGetCurrentTexture(WGPUSurface surface, WGPUSurfaceTexture *surfaceTexture) {

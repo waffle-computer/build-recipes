@@ -1806,8 +1806,10 @@ static void test_wayland_commit_eagain(void) {
 
 /* Scenario 28: A mailbox surface takes every frame, and its waits end */
 enum {
+    MAILBOX_SURFACE_REFUSES_UNTIL_CREDIT = 101u,
     MAILBOX_SURFACE_HELD = 103u,
     MAILBOX_SURFACE_SHOWN_AT_ONCE = 104u,
+    MAILBOX_SURFACE_REFUSES_ONCE_PER_FRAME = 105u,
     MAILBOX_HELD_BUFFER_LIMIT = 4u
 };
 
@@ -1909,6 +1911,28 @@ static void test_mailbox_held_buffers(WGPUInstance inst, WGPUAdapter adapter, WG
     waffle_wgpu_register_wayland_bridge(NULL);
 }
 
+/* A surface with too many unfinished frames refuses the next one until a credit comes. */
+static void test_mailbox_refused(WGPUInstance inst, WGPUAdapter adapter, WGPUDevice dev) {
+    WGPUSurface busy = create_direct_surface(inst, MAILBOX_SURFACE_REFUSES_ONCE_PER_FRAME);
+    const WGPUTextureFormat format = wgpu_demo_preferred_format(busy, adapter);
+    configure_surface_mode(busy, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
+    for (int frame = 0; frame < 3; ++frame) present_frame(busy, "a refused frame goes in with the next credit");
+    wgpuSurfaceRelease(busy);
+
+    WGPUSurface stuck = create_direct_surface(inst, MAILBOX_SURFACE_REFUSES_UNTIL_CREDIT);
+    configure_surface_mode(stuck, dev, format, 64u, 64u, WGPUPresentMode_Mailbox);
+    present_frame(stuck, "frame before the surface is stuck");
+    const uint64_t start = now_ns();
+    WGPUSurfaceTexture st = WGPU_SURFACE_TEXTURE_INIT;
+    wgpuSurfaceGetCurrentTexture(stuck, &st);
+    CHECK(st.status == WGPUSurfaceGetCurrentTextureStatus_Timeout && st.texture == NULL,
+          "without a credit the wait ends and says so");
+    CHECK(now_ns() - start >= SHORT_WAIT_NS, "but not at once");
+    grant_frame_credit(stuck);
+    present_frame(stuck, "the same configuration takes frames again");
+    wgpuSurfaceRelease(stuck);
+}
+
 static void test_mailbox(void) {
     WGPUInstance inst = NULL;
     WGPUAdapter adapter = NULL;
@@ -1916,6 +1940,7 @@ static void test_mailbox(void) {
     WGPUQueue q = NULL;
     setup_basic(&inst, &adapter, &dev, &q, NULL, NULL);
     test_mailbox_wait_shown(inst, adapter, dev);
+    test_mailbox_refused(inst, adapter, dev);
     test_mailbox_held_buffers(inst, adapter, dev);
     wgpuQueueRelease(q);
     wgpuDeviceRelease(dev);

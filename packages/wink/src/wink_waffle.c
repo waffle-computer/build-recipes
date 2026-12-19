@@ -1012,6 +1012,8 @@ static WinkWaffleSwapResult classify_acquire_failure(
         && revoke == WAFFLE_WGPU_WAYLAND_REVOKE_NONE) {
         return rebind_swap_state(io_configured, io_confirmed);
     }
+    /* This frame is lost and reported, but configuring again would cancel the ones that wait. */
+    if (status == WGPUSurfaceGetCurrentTextureStatus_Timeout) return WINK_WAFFLE_SWAP_NO_CANVAS;
     return fail_swap_state(io_configured, io_confirmed);
 }
 

@@ -695,15 +695,22 @@ static void test_swap_checked_copy_submit_and_timeout(void) {
 
     /* 5. A frame that still waits gives way to the next one, so no swap is refused. */
     assert(g_mock.last_present_mode == WGPUPresentMode_Mailbox);
-    /* A swap without a texture shows nothing, and says so. */
+    /* A swap without a texture shows nothing, and says so. The frames that wait are kept. */
     g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_Timeout;
     assert(
         wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
         == WINK_WAFFLE_SWAP_NO_CANVAS
     );
-    assert(!configured);
+    assert(configured);
     assert(g_mock.present_calls == 1);
     assert(g_mock.unconfigure_calls == 3);
+    prev_configures = g_mock.configure_calls;
+    g_mock.next_acquire_status = WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal;
+    assert(
+        wink_waffle_swap_surface(&dev, &surf, k_format, &from, 256u, 256u, true, &configured, &confirmed)
+        == WINK_WAFFLE_SWAP_OK
+    );
+    assert(g_mock.configure_calls == prev_configures);
 
     /* 6. The wait for the last frame has an end, and a lost device has none to wait for. */
     wink_waffle_wait_shown(&surf);
