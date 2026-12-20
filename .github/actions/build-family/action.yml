@@ -109,6 +109,13 @@ runs:
         set -euo pipefail
         bun scripts/download-upstream-archives.ts "$FAMILY" --out-dir ".waffle-cache/upstream-archives/$FAMILY"
 
+    - name: Provision Wink Meson host environment
+      if: inputs.family == 'blender'
+      shell: bash
+      run: |
+        set -euo pipefail
+        bun packages/wink/scripts/build-wink.ts --provision-meson-venv
+
     - name: Prepare pinned upstream sources
       shell: bash
       env:

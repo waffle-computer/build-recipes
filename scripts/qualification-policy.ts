@@ -124,7 +124,6 @@ export interface ConsumerCommandSpec {
   readonly expectedStdout?: string
   readonly expectedStdoutContains?: string
   readonly expectedStderr?: string
-  readonly expectedStderrContains?: string
   /** Patterns matching strictly understood non-fatal diagnostics; all residual stderr must be empty. */
   readonly allowedStderrPatterns?: readonly RegExp[]
 }
@@ -359,3 +358,40 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStdoutContains: "bsdtar",
   }),
 }
+
+export interface KnownRefusalMarker {
+  readonly reason: RefusalReason
+  readonly marker: string
+}
+
+function appendProbeRefusalMarkers(
+  probe: ConsumerProbe,
+  seen: Set<string>,
+  markers: KnownRefusalMarker[],
+): void {
+  for (const expectation of Object.values(probe.expect)) {
+    if (expectation.outcome !== PROBE_OUTCOME.REFUSE) continue
+    const key = `${expectation.reason}\0${expectation.stderrContains}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    markers.push({ reason: expectation.reason, marker: expectation.stderrContains })
+  }
+}
+
+export function collectKnownRefusalMarkers(
+  policyByFamily: Readonly<
+    Record<string, FamilyQualificationPolicy>
+  > = QUALIFICATION_POLICY_BY_FAMILY,
+): readonly KnownRefusalMarker[] {
+  const seen = new Set<string>()
+  const markers: KnownRefusalMarker[] = []
+  for (const policy of Object.values(policyByFamily)) {
+    for (const probe of policy.probes) {
+      appendProbeRefusalMarkers(probe, seen, markers)
+    }
+  }
+  return markers
+}
+
+/** Distinct refusal markers declared across all family policies, used to detect contradictory refusals. */
+export const KNOWN_REFUSAL_MARKERS: readonly KnownRefusalMarker[] = collectKnownRefusalMarkers()

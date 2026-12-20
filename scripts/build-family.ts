@@ -519,6 +519,10 @@ async function main(): Promise<void> {
   const restoredFromStagedCache =
     args.stagedCacheDir !== undefined && hasNonEmptyDirectory(args.stagedCacheDir)
   if (restoredFromStagedCache && args.stagedCacheDir) {
+    assert.ok(
+      spec.postRestoreBuildSteps !== undefined,
+      `Family ${args.family} has no staged-cache restore steps`,
+    )
     ensureCargoOfflineMetadataReady(args.family)
     restoreFamilyFromStagedCache(args.family, args.stagedCacheDir)
     gates.push({ name: `${args.family}:staged-cache:restore`, passed: true })

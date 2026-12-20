@@ -620,7 +620,6 @@ function verifyProgramAgainstInventory(
   program: FamilyBundleProgramRecord,
   inventoryById: ReadonlyMap<string, PackageInventoryProgram>,
   allowedTargets: ReadonlySet<string>,
-  requireCheckedInInventory: boolean,
 ): void {
   assert.ok(
     allowedTargets.has(program.target),
@@ -629,13 +628,10 @@ function verifyProgramAgainstInventory(
   if (program.id === BTOP_PROGRAM_ID) assertBtopCommand(program)
   if (program.id === BLENDER_PROGRAM_ID) assertBlenderCommand(program)
   const checkedIn = inventoryById.get(program.id)
-  if (requireCheckedInInventory) {
-    assert.ok(
-      checkedIn,
-      `Checked-in package-artifacts.json is missing program entry for "${program.id}"`,
-    )
-  }
-  if (!checkedIn) return
+  assert.ok(
+    checkedIn,
+    `Checked-in package-artifacts.json is missing program entry for "${program.id}"`,
+  )
   assert.equal(
     program.target,
     checkedIn.target,
@@ -682,7 +678,6 @@ function verifyProgramEntries(
 
   verifyUniqueInstallPaths(manifest.programs)
 
-  const requireCheckedInInventory = true
   const inventoryPath = join(repoRoot, "packages", manifest.family, "package-artifacts.json")
   const inventoryById = new Map<string, PackageInventoryProgram>()
   assert.ok(
@@ -695,7 +690,7 @@ function verifyProgramEntries(
   const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
 
   for (const program of manifest.programs) {
-    verifyProgramAgainstInventory(program, inventoryById, allowedTargets, requireCheckedInInventory)
+    verifyProgramAgainstInventory(program, inventoryById, allowedTargets)
     const admittedEntry = admittedById.get(program.id)
     assert.ok(admittedEntry, `Missing admitted entry for ${program.id}`)
 

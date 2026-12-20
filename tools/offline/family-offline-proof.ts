@@ -80,7 +80,11 @@ const REPLAY_RUNNER = {
 
 type ReplayRunnerKind = (typeof REPLAY_RUNNER)[keyof typeof REPLAY_RUNNER]
 
-const BUN_BUILT_FAMILIES = new Set<KnownFamily>([FAMILY.COREUTILS, FAMILY.FINDUTILS])
+const BUN_BUILT_FAMILIES = new Set<KnownFamily>([
+  FAMILY.BLENDER,
+  FAMILY.COREUTILS,
+  FAMILY.FINDUTILS,
+])
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
 const REPLAY_SCRIPT_PATH = resolve(import.meta.dirname, "replay-stage-program.ts")
 
@@ -120,7 +124,7 @@ function defaultWasiLibcArchiveDir(repoRoot: string): string {
   return resolve(repoRoot, ".waffle-cache", "wasi-libc", "archives")
 }
 
-function defaultReplayRunnerForFamily(family: KnownFamily): ReplayRunnerKind {
+export function defaultReplayRunnerForFamily(family: KnownFamily): ReplayRunnerKind {
   return BUN_BUILT_FAMILIES.has(family) ? REPLAY_RUNNER.BUN : REPLAY_RUNNER.NODE
 }
 
@@ -187,7 +191,7 @@ function readCachedSdkDependencyBytes(
   return bytes
 }
 
-function buildUpstreamArchiveExtraEntries(
+export function buildUpstreamArchiveExtraEntries(
   repoRoot: string,
   family: KnownFamily,
   upstreamArchiveDir: string | undefined,

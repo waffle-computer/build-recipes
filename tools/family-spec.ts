@@ -445,10 +445,9 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
 
-export const FAMILY_RESTORE_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
+export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
   awk: ["awk:staged-cache:restore", "awk:notices"],
   bash: ["bash:staged-cache:restore", "bash:prepare", "bash:notices"],
-  [FAMILY.BLENDER]: ["blender:staged-cache:restore", "blender:test-data", "blender:configure"],
   [FAMILY.BTOP]: ["btop:staged-cache:restore", "btop:prepare", "btop:notices"],
   coreutils: [
     "coreutils:staged-cache:restore",
@@ -559,6 +558,10 @@ export function requiredGatesForFamily(
       isCompiledFamily(family) ? [compiledSourcesGate(family)] : [],
     )
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
+    assert.ok(
+      isOnboardedFamily(family),
+      `Family ${family} does not support ${QUALIFICATION_MODE.STAGED_CACHE_RESTORE}`,
+    )
     build = FAMILY_RESTORE_GATES[family]
   }
   const offlineProof =

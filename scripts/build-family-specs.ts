@@ -29,7 +29,7 @@ export interface FamilyProducerSpec<TFamily extends KnownFamily = KnownFamily> {
   readonly family: TFamily
   readonly prepareSteps: readonly GateCommand[]
   readonly buildSteps: readonly GateCommand[]
-  readonly postRestoreBuildSteps: readonly GateCommand[]
+  readonly postRestoreBuildSteps?: readonly GateCommand[]
   readonly verifySteps: readonly GateCommand[]
   readonly rawRoutes: readonly RawRouteCheck[]
   readonly rebuildRaw?: OfflineRawRebuildCallback
@@ -1250,7 +1250,6 @@ export function blenderProducerSpec(): FamilyProducerSpec<typeof FAMILY.BLENDER>
     family,
     prepareSteps: [testData, configure],
     buildSteps: [testData, install, stage],
-    postRestoreBuildSteps: [testData, configure],
     verifySteps: [
       gate("test:unit"),
       gate("test:limits"),

@@ -89,7 +89,14 @@ export interface BuiltWinkArtifact {
   readonly tint: BuiltTintArtifact
 }
 
-function ensureMesonVenv(): { readonly mesonBin: string; readonly venvBinDir: string } {
+export interface EnsureMesonVenvOptions {
+  readonly runProvision?: (venvDir: string, pythonBin: string) => void
+}
+
+export function ensureMesonVenv(options: EnsureMesonVenvOptions = {}): {
+  readonly mesonBin: string
+  readonly venvBinDir: string
+} {
   const venvDir = join(resolveSourceCacheDir(), "meson-venv")
   const mesonBin = join(venvDir, "bin/meson")
   const pythonBin = join(venvDir, "bin/python")
@@ -106,12 +113,16 @@ function ensureMesonVenv(): { readonly mesonBin: string; readonly venvBinDir: st
     `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): missing pre-populated meson venv at ${venvDir}`,
   )
   mkdirSync(dirname(venvDir), { recursive: true })
-  execFileSync("uv", ["venv", "--clear", venvDir], { stdio: "inherit" })
-  execFileSync(
-    "uv",
-    ["pip", "install", "--python", pythonBin].concat(Array.from(MESON_VENV_PACKAGES)),
-    { stdio: "inherit" },
-  )
+  if (options.runProvision) {
+    options.runProvision(venvDir, pythonBin)
+  } else {
+    execFileSync("uv", ["venv", "--clear", venvDir], { stdio: "inherit" })
+    execFileSync(
+      "uv",
+      ["pip", "install", "--python", pythonBin].concat(Array.from(MESON_VENV_PACKAGES)),
+      { stdio: "inherit" },
+    )
+  }
   assert.ok(existsSync(mesonBin), `Expected meson binary at ${mesonBin}`)
   return { mesonBin, venvBinDir: join(venvDir, "bin") }
 }
@@ -576,22 +587,27 @@ const isEntrypoint =
   pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
 
 if (isEntrypoint) {
-  const targets = process.argv.includes("--all") ? ALL_WINK_TARGETS : [wasiTarget]
-  const results = targets.map((target) => buildWink(target))
-  console.log(
-    JSON.stringify(
-      {
-        status: "ok",
-        results: results.map((result) => ({
-          target: result.target,
-          libWinkPath: result.libWinkPath,
-          winkBytes: result.winkBytes,
-          libWinkTintPath: result.libWinkTintPath,
-          tintBytes: result.tintBytes,
-        })),
-      },
-      null,
-      2,
-    ),
-  )
+  if (process.argv.includes("--provision-meson-venv")) {
+    const { mesonBin, venvBinDir } = ensureMesonVenv()
+    console.log(JSON.stringify({ status: "ok", mesonBin, venvBinDir }, null, 2))
+  } else {
+    const targets = process.argv.includes("--all") ? ALL_WINK_TARGETS : [wasiTarget]
+    const results = targets.map((target) => buildWink(target))
+    console.log(
+      JSON.stringify(
+        {
+          status: "ok",
+          results: results.map((result) => ({
+            target: result.target,
+            libWinkPath: result.libWinkPath,
+            winkBytes: result.winkBytes,
+            libWinkTintPath: result.libWinkTintPath,
+            tintBytes: result.tintBytes,
+          })),
+        },
+        null,
+        2,
+      ),
+    )
+  }
 }

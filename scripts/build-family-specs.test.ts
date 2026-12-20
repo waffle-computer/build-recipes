@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { ensureMesonVenv } from "../packages/wink/scripts/build-wink.ts"
+import { applyEnvOverrides, restoreEnv } from "../packages/wink/scripts/common.ts"
 import {
   FAMILY_BUILD_GATES,
   FAMILY_RESTORE_GATES,
   FAMILY_VERIFY_GATES,
   ONBOARDED_FAMILIES_LIST,
+  QUALIFICATION_MODE,
   readFamilyInventory,
   requiredGatesForFamily,
 } from "../tools/family-spec.ts"
@@ -16,7 +20,10 @@ import {
   findLinkedRoute,
 } from "../tools/linked-artifacts.ts"
 import { linkedImports } from "../tools/linked-imports.ts"
-import type { OfflineRawRebuildContext } from "../tools/offline/family-offline-proof.ts"
+import {
+  defaultReplayRunnerForFamily,
+  type OfflineRawRebuildContext,
+} from "../tools/offline/family-offline-proof.ts"
 import {
   BLENDER_CONTRACT,
   BLENDER_LINKED_ROUTE_ID,
@@ -43,20 +50,26 @@ test.each(ONBOARDED_FAMILIES_LIST)(
 
 test("btop prepares pinned sources for cold and restored bundles and regenerates notices", () => {
   const { family, prepareOnly } = parseCliArgs(["btop", "--prepare-only"])
+  expect(family).toBe(FAMILY.BTOP)
   expect(prepareOnly).toBe(true)
-  const spec = producerSpecForFamily(family)
+  const spec = producerSpecForFamily(FAMILY.BTOP)
   expect(spec.prepareSteps).toEqual([
-    { name: "btop:prepare", cwd: pkgDir(family), command: "bun", args: ["run", "prepare:source"] },
+    {
+      name: "btop:prepare",
+      cwd: pkgDir(FAMILY.BTOP),
+      command: "bun",
+      args: ["run", "prepare:source"],
+    },
   ])
   expect<readonly string[]>(spec.buildSteps.map((step) => step.name)).toEqual(
-    FAMILY_BUILD_GATES[family],
+    FAMILY_BUILD_GATES[FAMILY.BTOP],
   )
-  const restored = spec.postRestoreBuildSteps.map((step) => step.name)
+  const restored = (spec.postRestoreBuildSteps ?? []).map((step) => step.name)
   expect<readonly string[]>(["btop:staged-cache:restore"].concat(restored)).toEqual(
-    FAMILY_RESTORE_GATES[family],
+    FAMILY_RESTORE_GATES[FAMILY.BTOP],
   )
   expect(spec.rawRoutes).toEqual([
-    { routeId: "btop-upstream-cxx", wasmPath: join(pkgDir(family), ".build/btop.wasm") },
+    { routeId: "btop-upstream-cxx", wasmPath: join(pkgDir(FAMILY.BTOP), ".build/btop.wasm") },
   ])
 })
 
@@ -149,6 +162,12 @@ test("blender CLI producer path, linked memory cap, inventory, and workflow acti
   expect<readonly string[]>(spec.verifySteps.map((step) => step.name)).toEqual(
     FAMILY_VERIFY_GATES[FAMILY.BLENDER],
   )
+  expect(spec.postRestoreBuildSteps).toBeUndefined()
+  expect(() =>
+    requiredGatesForFamily(FAMILY.BLENDER, QUALIFICATION_MODE.STAGED_CACHE_RESTORE),
+  ).toThrow(/does not support staged-cache-restore/)
+  const stageStep = spec.buildSteps.find((step) => step.name === "blender:stage")
+  expect(stageStep?.command).toBe(defaultReplayRunnerForFamily(FAMILY.BLENDER))
   const requiredGates = requiredGatesForFamily(FAMILY.BLENDER)
   for (const gate of [
     "blender:test-data",
@@ -196,4 +215,40 @@ test("blender CLI producer path, linked memory cap, inventory, and workflow acti
   const action = readFileSync(join(REPO_ROOT, ".github/actions/build-family/action.yml"), "utf8")
   expect(action).toContain("inputs.family == 'blender'")
   expect(action).toContain("inputs.family == 'btop' || inputs.family == 'blender'")
+})
+
+test("wink meson host environment fails closed offline when absent and succeeds once pre-provisioned", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-wink-meson-env-"))
+  const cacheDir = join(scratch, "wink-sources")
+  const archiveDir = join(scratch, "archives")
+  mkdirSync(archiveDir, { recursive: true })
+  const saved = applyEnvOverrides({
+    WAFFLE_WINK_SOURCE_CACHE: cacheDir,
+    WAFFLE_UPSTREAM_ARCHIVE_DIR: archiveDir,
+  })
+  try {
+    expect(() => ensureMesonVenv()).toThrow(
+      /Strict offline mode .* missing pre-populated meson venv/,
+    )
+
+    delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+    const provisioned = ensureMesonVenv({
+      runProvision: (venvDir, pythonBin) => {
+        const binDir = join(venvDir, "bin")
+        mkdirSync(binDir, { recursive: true })
+        writeFileSync(join(binDir, "meson"), "#!/bin/sh\nexit 0\n")
+        writeFileSync(pythonBin, "#!/bin/sh\nexit 0\n")
+        chmodSync(join(binDir, "meson"), 0o755)
+        chmodSync(pythonBin, 0o755)
+      },
+    })
+    expect(provisioned.mesonBin).toBe(join(cacheDir, "meson-venv", "bin", "meson"))
+
+    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = archiveDir
+    const offlineCheck = ensureMesonVenv()
+    expect(offlineCheck).toEqual(provisioned)
+  } finally {
+    restoreEnv(saved)
+    rmSync(scratch, { recursive: true, force: true })
+  }
 })

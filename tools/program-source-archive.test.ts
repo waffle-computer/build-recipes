@@ -18,6 +18,11 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { BLENDER_THREAD_MAXIMUM_PAGES } from "./linked-artifacts.ts"
+import {
+  buildUpstreamArchiveExtraEntries,
+  defaultReplayRunnerForFamily,
+} from "./offline/family-offline-proof.ts"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 import {
@@ -48,6 +53,90 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
+const REPLAY_SCRIPT_PATH = resolve(REPO_ROOT, "tools/offline/replay-stage-program.ts")
+const NONTRIVIAL_DATA_SEGMENT_BYTES = 65536
+
+function encodeU32(value: number): number[] {
+  const bytes: number[] = []
+  let current = value >>> 0
+  do {
+    let byte = current & 0x7f
+    current >>>= 7
+    if (current !== 0) byte |= 0x80
+    bytes.push(byte)
+  } while (current !== 0)
+  return bytes
+}
+
+function encodeName(text: string): number[] {
+  const raw = Array.from(Buffer.from(text, "utf8"))
+  return encodeU32(raw.length).concat(raw)
+}
+
+function wasmSection(id: number, payload: readonly number[]): number[] {
+  return [id].concat(encodeU32(payload.length), payload)
+}
+
+function wasmBody(instructions: readonly number[]): number[] {
+  const body = [0x00].concat(instructions, [0x0b])
+  return encodeU32(body.length).concat(body)
+}
+
+function threadedBlenderFixtureWithData(dataSegment: Uint8Array): Uint8Array {
+  const typeSection = wasmSection(
+    1,
+    [0x03, 0x60, 0x01, 0x7f, 0x01, 0x7f, 0x60, 0x00, 0x00, 0x60, 0x02, 0x7f, 0x7f, 0x00],
+  )
+  const importSection = wasmSection(
+    2,
+    [0x02].concat(
+      encodeName("env"),
+      encodeName("memory"),
+      [0x02, 0x03],
+      encodeU32(16384),
+      encodeU32(BLENDER_THREAD_MAXIMUM_PAGES),
+      encodeName("wasi"),
+      encodeName("thread-spawn"),
+      [0x00, 0x00],
+    ),
+  )
+  const funcSection = wasmSection(3, [0x02, 0x01, 0x02])
+  const exportSection = wasmSection(
+    7,
+    [0x02].concat(
+      encodeName("_start"),
+      [0x00, 0x01],
+      encodeName("wasi_thread_start"),
+      [0x00, 0x02],
+    ),
+  )
+  const codeSection = wasmSection(10, [0x02].concat(wasmBody([]), wasmBody([])))
+  const dataPayload = [0x01, 0x00, 0x41, 0x00, 0x0b].concat(
+    encodeU32(dataSegment.byteLength),
+    Array.from(dataSegment),
+  )
+  const dataSection = wasmSection(11, dataPayload)
+  const targetFeatures = wasmSection(
+    0,
+    encodeName("target_features").concat(
+      [0x02, 0x2b],
+      encodeName("atomics"),
+      [0x2b],
+      encodeName("bulk-memory"),
+    ),
+  )
+  return new Uint8Array(
+    [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00].concat(
+      typeSection,
+      importSection,
+      funcSection,
+      exportSection,
+      codeSection,
+      dataSection,
+      targetFeatures,
+    ),
+  )
+}
 
 function minimalGuest(): Uint8Array {
   return new Uint8Array([
@@ -756,6 +845,16 @@ describe("corresponding source archives and offline replay", () => {
         }),
       ).toThrow(/omits tracked file: packages\/wink\//)
 
+      // Missing pinned upstream archive directory or missing pinned file on disk must fail writer closed.
+      expect(() => buildUpstreamArchiveExtraEntries(REPO_ROOT, FAMILY.BLENDER, undefined)).toThrow(
+        /requires WAFFLE_UPSTREAM_ARCHIVE_DIR/,
+      )
+      const emptyUpstreamDir = join(scratch, "empty-upstreams")
+      mkdirSync(emptyUpstreamDir, { recursive: true })
+      expect(() =>
+        buildUpstreamArchiveExtraEntries(REPO_ROOT, FAMILY.BLENDER, emptyUpstreamDir),
+      ).toThrow(/Missing pre-downloaded blender\/blender archive in WAFFLE_UPSTREAM_ARCHIVE_DIR/)
+
       // Removing any pinned upstream archive from expectedPaths must fail offline hydration.
       const missingUpstream = built.receipt.includedPaths.filter(
         (path) => path !== upstreamArchiveEntryPath(byFamily[0]!.sha256),
@@ -771,6 +870,94 @@ describe("corresponding source archives and offline replay", () => {
           expectedPaths: missingUpstream,
         }),
       ).toThrow(/Offline build archive path set disagrees with expected complete set/)
+    } finally {
+      resolved.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test("blender staging and offline replay match byte-for-byte on nontrivial gzip companions", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-blender-replay-parity-"))
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const runtimeDir = resolve(REPO_ROOT, "node_modules", "@waffle-os", "runtime")
+      const wafflifyWasmPath = join(runtimeDir, "interrupt", "wafflify.wasm")
+      const dataSegment = new Uint8Array(
+        readFileSync(wafflifyWasmPath).subarray(0, NONTRIVIAL_DATA_SEGMENT_BYTES),
+      )
+      expect(dataSegment.byteLength).toBe(NONTRIVIAL_DATA_SEGMENT_BYTES)
+
+      const rawWasmPath = join(scratch, "raw", "blender.wasm")
+      const stagedDir = join(scratch, "staged")
+      const replayDir = join(scratch, "replay")
+      mkdirSync(join(scratch, "raw"), { recursive: true })
+      mkdirSync(stagedDir, { recursive: true })
+      mkdirSync(replayDir, { recursive: true })
+      writeFileSync(rawWasmPath, threadedBlenderFixtureWithData(dataSegment))
+
+      const verification = {
+        profile: sdk.tooling.VerificationMode.Shared,
+        target: WASI_THREADS_TARGET,
+        threadMaximumPages: BLENDER_THREAD_MAXIMUM_PAGES,
+      }
+      const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+        expectedBinarySha256: resolved.binarySha256,
+      })
+      sdk.tooling.stageProgram(
+        rawWasmPath,
+        join(stagedDir, "blender.wasm"),
+        verification,
+        undefined,
+        {
+          optimizerExecutable,
+          prepare,
+          emitReferences: false,
+        },
+      )
+
+      const specPath = join(scratch, "replay-spec.json")
+      writeFileSync(
+        specPath,
+        JSON.stringify({
+          runtimeDir,
+          programs: [
+            {
+              rawWasmPath,
+              destWasmPath: join(replayDir, "blender.wasm"),
+              verification,
+              emitSymbols: false,
+            },
+          ],
+        }),
+      )
+      const runner = defaultReplayRunnerForFamily(FAMILY.BLENDER)
+      expect(runner).toBe("bun")
+      const executable = typeof Bun !== "undefined" ? process.execPath : "bun"
+      execFileSync(executable, [REPLAY_SCRIPT_PATH, specPath], {
+        cwd: REPO_ROOT,
+        env: {
+          ...process.env,
+          WASM_OPT: optimizerExecutable,
+          WAFFLIFY_BIN: resolved.executablePath,
+        },
+        stdio: "inherit",
+        maxBuffer: 32 * 1024 * 1024,
+      })
+
+      const expectedFiles = new Map<string, Uint8Array>()
+      for (const name of [
+        "blender.wasm",
+        "blender.wasm.gz",
+        "blender.wasm.br",
+        "blender-program.json",
+      ]) {
+        expectedFiles.set(name, readFileSync(join(stagedDir, name)))
+      }
+      expect(expectedFiles.get("blender.wasm.gz")!.byteLength).toBeGreaterThan(1024)
+      verifyReconstructedPathSet(expectedFiles, replayDir)
     } finally {
       resolved.dispose()
       rmSync(scratch, { recursive: true, force: true })

@@ -47,12 +47,14 @@ import {
 } from "../tools/release-schema.ts"
 import {
   assertProbeExpectation,
+  KNOWN_REFUSAL_MARKERS,
   NO_EXIT_KIND,
   ORDINARY_EXIT_KIND,
   PROBE_OUTCOME,
   RUN_THREW_EXIT_KIND,
   type ConsumerCommandSpec,
   type ProbeExpectation,
+  type RefusalReason,
 } from "./qualification-policy.ts"
 
 export {
@@ -535,23 +537,29 @@ function assertRunOutcome(
     assertAllowedStderrOnly(command.stderr, spec.allowedStderrPatterns)
     return
   }
-  if (spec.expectedStderrContains !== undefined) {
-    assert.ok(
-      spec.expectedStderrContains.trim().length > 0,
-      `expectedStderrContains for ${spec.family}/${spec.programId} must be non-empty`,
-    )
-    assert.ok(
-      command.stderr.includes(spec.expectedStderrContains),
-      `Expected stderr to include ${JSON.stringify(spec.expectedStderrContains)}, got ${JSON.stringify(command.stderr)}`,
-    )
-    return
-  }
   assert.equal(command.stderr, spec.expectedStderr ?? "")
+}
+
+function matchedRefusalReasons(
+  stderr: string,
+  expectation: Extract<ProbeExpectation, { readonly outcome: typeof PROBE_OUTCOME.REFUSE }>,
+): readonly RefusalReason[] {
+  const matched = new Set<RefusalReason>()
+  if (stderr.includes(expectation.stderrContains)) {
+    matched.add(expectation.reason)
+  }
+  for (const entry of KNOWN_REFUSAL_MARKERS) {
+    if (stderr.includes(entry.marker)) {
+      matched.add(entry.reason)
+    }
+  }
+  return Array.from(matched).toSorted()
 }
 
 /**
  * A refusal is an honest, prompt failure: the guest exited on its own (no signal, start failure,
- * runtime exception or hang-cap stop) with the policy's status, and its stderr names the refusal.
+ * runtime exception or hang-cap stop) with the policy's status, and its stderr names one distinct
+ * refusal reason matching the policy.
  */
 export function assertCommandOutcome(
   command: ConsumerPageOutcome["command"],
@@ -581,6 +589,12 @@ export function assertCommandOutcome(
   assert.ok(
     command.stderr.includes(expectation.stderrContains),
     `Refusal (${expectation.reason}) did not report ${JSON.stringify(expectation.stderrContains)} on stderr: ${JSON.stringify(command.stderr)}`,
+  )
+  const matchedReasons = matchedRefusalReasons(command.stderr, expectation)
+  assert.deepEqual(
+    matchedReasons,
+    [expectation.reason],
+    `Refusal (${expectation.reason}) matched contradictory refusal reasons [${matchedReasons.join(", ")}] on stderr: ${JSON.stringify(command.stderr)}`,
   )
 }
 

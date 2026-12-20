@@ -250,6 +250,21 @@ test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on e
     () => assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.chromium),
     /Refusal \(gl-floor\) did not report/,
   )
+
+  const combinedContradictory = {
+    exitKind: ORDINARY_EXIT_KIND,
+    status: 1,
+    stdout: "",
+    stderr: `${swiftShaderGlFloor.stderr}${webgpuUnavailable.stderr}`,
+    stopRequested: null,
+    startFailure: "",
+  }
+  for (const engine of BROWSER_ENGINES) {
+    assert.throws(
+      () => assertCommandOutcome(combinedContradictory, guiProbe, guiProbe.expect[engine]),
+      /matched contradictory refusal reasons \[gl-floor, webgpu-unavailable\]/,
+    )
+  }
 })
 
 test("blender background probe allows only documented excluded-feature stderr and rejects unexpected tracebacks", () => {
@@ -338,22 +353,5 @@ test("blender background probe allows only documented excluded-feature stderr an
         RUN_EXPECTATION,
       ),
     /Unexpected stderr diagnostics/,
-  )
-
-  assert.throws(
-    () =>
-      assertCommandOutcome(
-        {
-          exitKind: ORDINARY_EXIT_KIND,
-          status: 0,
-          stdout: okStdout,
-          stderr: "any traceback",
-          stopRequested: null,
-          startFailure: "",
-        },
-        { ...bgProbe, allowedStderrPatterns: undefined, expectedStderrContains: "" },
-        RUN_EXPECTATION,
-      ),
-    /expectedStderrContains .* must be non-empty/,
   )
 })
