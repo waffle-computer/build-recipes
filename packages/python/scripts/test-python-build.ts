@@ -49,11 +49,13 @@ import {
   SOURCE_TREE_SCHEMA,
   computeSourceTreeDigest,
   ensurePreparedPythonSource,
+  pythonNotices,
   pythonSource,
   regularFiles,
   sha256,
   verifyPythonSource,
 } from "./python-source.ts"
+import { PRUNED_STDLIB_SUBTREES } from "./stdlib.ts"
 import {
   mapPythonLibraries,
   pythonLibraryConfigureEnv,
@@ -151,7 +153,13 @@ function fixture(context: TestContext) {
   }
   put("initial-Lib/os.py", "# source os\n")
   put("initial-Lib/empty.py", "")
-  put("initial-Lib/ensurepip/_bundled/example.whl", "unpruned wheel bytes")
+  put("initial-Lib/unittest/__init__.py", "# retained unittest\n")
+  put("initial-Lib/ensurepip/_bundled/example.whl", "retained wheel bytes")
+  put("initial-Lib/zoneinfo/__init__.py", "# retained zoneinfo\n")
+  put("initial-Lib/test/test_example.py", "# pruned test\n")
+  put("initial-Lib/idlelib/idle.py", "# pruned idlelib\n")
+  put("initial-Lib/tkinter/__init__.py", "# pruned tkinter\n")
+  put("initial-Lib/turtledemo/__main__.py", "# pruned turtledemo\n")
   put("host/pybuilddir.txt", "build/lib.wasi-wasm32-3.15")
   put(
     "host/build/lib.wasi-wasm32-3.15/_sysconfigdata__wasi_wasm32.py",
@@ -322,6 +330,7 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
       "--",
       "--config-cache",
       "--enable-ipv6",
+      "--disable-test-modules",
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
       "ac_cv_func_forkpty=no",
@@ -366,16 +375,73 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
   ])
 })
 
-test("archive includes empty files and the original library, wheel, marker and generated tree", (context) => {
+test("archive prunes dead/test subtrees while keeping empty files, retained stdlib, wheels, marker and generated tree", (context) => {
   const { directory, output } = fixture(context)
   const { files, descriptor } = validatePythonPayload(output)
-  assert.equal(descriptor.payloadFiles, 8)
+  assert.equal(descriptor.payloadFiles, 10)
   assert.equal(files.get("Lib/empty.py")?.length, 0)
+  assert.ok(files.has("Lib/unittest/__init__.py"))
+  assert.ok(files.has("Lib/ensurepip/_bundled/example.whl"))
+  assert.ok(files.has("Lib/zoneinfo/__init__.py"))
+  for (const subtree of PRUNED_STDLIB_SUBTREES) {
+    assert.ok(
+      !Array.from(files.keys()).some((path) => path.startsWith(`Lib/${subtree}/`)),
+      `Expected Lib/${subtree}/ to be pruned`,
+    )
+  }
+  assert.ok(existsSync(resolve(directory, "initial-Lib/test/test_example.py")))
   for (const [path, bytes] of files) {
     const original = path
       .replace(/^Lib\//, "initial-Lib/")
       .replace(/^cross-build\/wasm32-wasip1\//, "host/")
     assert.equal(sha256(bytes), sha256(readFileSync(resolve(directory, original))))
+  }
+})
+
+test("pythonNotices scans only the canonical selected stdlib inventory", (context) => {
+  const { directory, put } = fixture(context)
+  const source = resolve(directory, "notice-src")
+  const noticesOut = resolve(directory, "notices-out")
+  put("notice-src/LICENSE", "CPython license\n")
+  put("notice-src/Doc/license.rst", "CPython doc license\n")
+  put("notice-src/Lib/kept_mod.py", "# SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/test/test_mod.py", "# SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/idlelib/CREDITS.txt", "SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/tkinter/NOTICE.txt", "SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/turtledemo/NOTICE.txt", "SPDX-License-Identifier: MIT\n")
+  const wheelBuild = spawnSync(
+    "python3",
+    [
+      "-c",
+      `import pathlib, sys, zipfile
+root = pathlib.Path(sys.argv[1])
+for rel, member in [
+    ("Lib/ensurepip/_bundled/pip-test-py3-none-any.whl", "pip-test.dist-info/LICENSE"),
+    ("Lib/test/wheeldata/setuptools-test-py3-none-any.whl", "setuptools-test.dist-info/LICENSE"),
+]:
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(target, "w") as zf:
+        zf.writestr(member, "Wheel license text\\n")`,
+      source,
+    ],
+    { encoding: "utf8" },
+  )
+  assert.equal(wheelBuild.status, 0, wheelBuild.stderr)
+  pythonNotices(source, noticesOut)
+  const manifest = JSON.parse(
+    readFileSync(resolve(noticesOut, "python-licenses.json"), "utf8"),
+  ) as { readonly files: ReadonlyArray<{ readonly path: string }> }
+  const paths = manifest.files.map((entry) => entry.path)
+  assert.ok(paths.includes("Lib/kept_mod.py"))
+  assert.ok(
+    paths.includes("Lib/ensurepip/_bundled/pip-test-py3-none-any.whl!pip-test.dist-info/LICENSE"),
+  )
+  for (const subtree of PRUNED_STDLIB_SUBTREES) {
+    assert.ok(
+      !paths.some((path) => path.startsWith(`Lib/${subtree}/`)),
+      `Pruned Lib/${subtree}/ leaked into notices`,
+    )
   }
 })
 

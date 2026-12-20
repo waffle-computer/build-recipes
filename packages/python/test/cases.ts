@@ -174,6 +174,52 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
     stdout: "payload\n",
     stderr: "",
   },
+  {
+    name: "unittest discovers and runs a guest test module",
+    kind: "module",
+    args: ["-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
+    cwd: "/home/guest/unittest_suite",
+    files: {
+      "test_math_ops.py":
+        "import unittest\n\nclass MathOpsTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(2 + 2, 4)\n",
+    },
+    status: 0,
+    stdout: "",
+    stderrIncludes: "Ran 1 test",
+  },
+  {
+    name: "zoneinfo imports cleanly and exposes standard TZPATH",
+    kind: "command",
+    args: [
+      "-c",
+      "import zoneinfo; print(zoneinfo.ZoneInfo.__name__, '/usr/share/zoneinfo' in zoneinfo.TZPATH)",
+    ],
+    status: 0,
+    stdout: "ZoneInfo True\n",
+    stderr: "",
+  },
+  {
+    name: "ensurepip version and venv --without-pip remain available",
+    kind: "command",
+    args: [
+      "-c",
+      "import ensurepip, pathlib, tempfile, venv\nwith tempfile.TemporaryDirectory() as root:\n    venv.create(root, symlinks=True, with_pip=False)\n    print(ensurepip.version(), (pathlib.Path(root) / 'pyvenv.cfg').is_file())",
+    ],
+    status: 0,
+    stdout: "26.2.2 True\n",
+    stderr: "",
+  },
+  {
+    name: "pruned stdlib trees and disabled C test modules are absent",
+    kind: "command",
+    args: [
+      "-c",
+      "import importlib.util, sys, sysconfig; pruned = ('test', 'idlelib', 'tkinter', 'turtledemo'); c_tests = ('_testbuffer', '_testcapi', '_testclinic', '_testclinic_limited', '_testinternalcapi', '_testlimitedcapi', '_xxtestfuzz', 'xxsubtype'); print(sysconfig.get_config_var('TEST_MODULES'), [m for m in pruned if importlib.util.find_spec(m) is not None], [m for m in c_tests if m in sys.builtin_module_names])",
+    ],
+    status: 0,
+    stdout: "no [] []\n",
+    stderr: "",
+  },
 ]
 
 export const publicUsageSources: Record<string, string> = {

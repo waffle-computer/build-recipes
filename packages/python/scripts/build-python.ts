@@ -202,6 +202,8 @@ export function pythonBuildRecipe(
         "--config-cache",
         // configure turns IPv6 off for every WASI host unless asked; Waffle has AF_INET6.
         "--enable-ipv6",
+        // Omit CPython's internal C test extension modules (_test*, _xxtestfuzz, xxsubtype).
+        "--disable-test-modules",
         // wasi-libc exposes wait3/wait4, but WASI's struct rusage ABI only defines ru_utime/ru_stime
         // (omitting ru_nswap and other BSD fields that CPython's Modules/posixmodule.c reads).
         "ac_cv_func_wait3=no",
@@ -360,6 +362,8 @@ const pythonGuestFiles = {
   "/home/guest/資料 cwd/input file.txt": "utf8 payload\n",
   "/home/guest/資料 cwd/資料 dir/relative-case.py":
     'import os,pathlib\nprint(os.getcwd())\nprint(os.environ.get("PWD"))\nprint(pathlib.Path("input file.txt").read_text(),end="")\n',
+  "/home/guest/unittest_suite/test_smoke.py":
+    "import unittest\n\nclass SmokeTest(unittest.TestCase):\n    def test_math(self):\n        self.assertEqual(6 * 7, 42)\n",
 }
 
 /** A writer in a second process must wait while the first one holds the database file. */
@@ -478,6 +482,23 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
       args: ["資料 dir/relative-case.py"],
       status: 0,
       stdout: "/home/guest/資料 cwd\n/stale-directory\nutf8 payload\n",
+    },
+    {
+      cwd: "/home/guest/unittest_suite",
+      args: [
+        "-c",
+        "import io, unittest; suite = unittest.TestLoader().discover('.', pattern='test_*.py'); result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite); print(result.testsRun, result.wasSuccessful())",
+      ],
+      status: 0,
+      stdout: "1 True\n",
+    },
+    {
+      args: [
+        "-c",
+        "import ensurepip, importlib.util, sys, sysconfig, zoneinfo; pruned = ('test', 'idlelib', 'tkinter', 'turtledemo'); c_tests = ('_testbuffer', '_testcapi', '_testclinic', '_testclinic_limited', '_testinternalcapi', '_testlimitedcapi', '_xxtestfuzz', 'xxsubtype'); print(zoneinfo.ZoneInfo.__name__, '/usr/share/zoneinfo' in zoneinfo.TZPATH, ensurepip.version(), sysconfig.get_config_var('TEST_MODULES'), [m for m in pruned if importlib.util.find_spec(m) is not None], [m for m in c_tests if m in sys.builtin_module_names])",
+      ],
+      status: 0,
+      stdout: "ZoneInfo True 26.2.2 no [] []\n",
     },
   ]
 }

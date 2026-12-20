@@ -6,6 +6,7 @@ import { test } from "node:test"
 import { producerFixture } from "../tests/stdlib-fixture.ts"
 import { qualifyExistingPythonArtifact } from "./build-python.ts"
 import { verifyPythonReceipt } from "./stage-assets.ts"
+import { PRUNED_STDLIB_SUBTREES, pythonFileCount, requiredRetainedStdlibFiles } from "./stdlib.ts"
 
 test("staging requires an accepted receipt and exact shared command-cwd provenance", async () => {
   const parent = resolve(import.meta.dirname, "../.build")
@@ -50,13 +51,54 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
         /asset set/,
       )
     }
-    assert.equal(receipt.payloadFiles, 2648)
-    const pruned = put({ ...receipt, payloadFiles: receipt.payloadFiles - 1 })
-    assert.throws(() => verifyPythonReceipt(root, pruned), /unpruned/)
+    assert.equal(receipt.payloadFiles, pythonFileCount)
+    const wrongCount = put({ ...receipt, payloadFiles: receipt.payloadFiles - 1 })
+    assert.throws(() => verifyPythonReceipt(root, wrongCount), /Selected CPython stdlib payload/)
+
+    // Same-count substitutions must be rejected even when payloadFiles equals pythonFileCount.
     const cache = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15/__pycache__/stale.pyc"
-    const substituted = producerFixture(root, Uint8Array.of(1), false, { [cache]: "stale" })
-    assert.equal(substituted.payloadFiles, receipt.payloadFiles)
-    assert.throws(() => verifyPythonReceipt(root, put(substituted)), /generated Python files/)
+    const substitutedGenerated = producerFixture(root, Uint8Array.of(1), false, {
+      [cache]: "stale",
+    })
+    assert.equal(substitutedGenerated.payloadFiles, receipt.payloadFiles)
+    assert.throws(
+      () => verifyPythonReceipt(root, put(substitutedGenerated)),
+      /generated Python files/,
+    )
+
+    const libCache = producerFixture(root, Uint8Array.of(1), false, {
+      "Lib/__pycache__/stale.pyc": "stale",
+    })
+    assert.equal(libCache.payloadFiles, receipt.payloadFiles)
+    assert.throws(() => verifyPythonReceipt(root, put(libCache)), /bytecode cache/)
+
+    for (const subtree of PRUNED_STDLIB_SUBTREES) {
+      const prunedPath = `Lib/${subtree}/decoy.py`
+      const substitutedPruned = producerFixture(root, Uint8Array.of(1), false, {
+        [prunedPath]: "# decoy\n",
+      })
+      assert.equal(substitutedPruned.payloadFiles, receipt.payloadFiles)
+      assert.throws(
+        () => verifyPythonReceipt(root, put(substitutedPruned)),
+        /Unexpected Python tar/,
+      )
+    }
+
+    for (const required of requiredRetainedStdlibFiles) {
+      if (required === "Lib/os.py") continue
+      const missingRetained = producerFixture(
+        root,
+        Uint8Array.of(1),
+        false,
+        { "Lib/decoy_replacement.py": "# decoy\n" },
+        [required],
+      )
+      assert.equal(missingRetained.payloadFiles, receipt.payloadFiles)
+      assert.throws(
+        () => verifyPythonReceipt(root, put(missingRetained)),
+        /Missing required retained Python stdlib file/,
+      )
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

@@ -34,7 +34,8 @@ reference lazy hydration contract against a verified `PythonStdlib` descriptor:
 
 The producer's output directory is an intermediate artifact. The staging helper verifies the
 externally accepted producer receipt SHA-256, pinned unmodified CPython identity, libc profile
-admission (`python-cpython-c` / `waffle-process.o`), all 2,648 payload entries, interpreter
+admission (`python-cpython-c` / `waffle-process.o`), all 636 selected payload entries (excluding
+`Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo`), interpreter
 admission and memory cap, and the receipt's asset hashes before copying anything. The original
 `python-build.json` remains byte-identical; consumer qualification records the installed
 `@waffle-os/runtime` identity separately. Staging optimizes a private snapshot with pinned

@@ -4,9 +4,28 @@ export const PYTHON_ARGV0 = "/cross-build/wasm32-wasip1/python.wasm"
 export const CPYTHON = "5e58eaad7c58df58dfa8ea549c87996e01dd1077"
 export const BUILD_DIRECTORY = "build/lib.wasi-wasm32-3.15"
 export const BUILD_PREFIX = "cross-build/wasm32-wasip1"
+/** Top-level `Lib/` subtrees omitted from `python-stdlib.tgz`. */
+export const PRUNED_STDLIB_SUBTREES = ["test", "idlelib", "tkinter", "turtledemo"] as const
+export const PRUNED_STDLIB_PREFIXES: readonly string[] = PRUNED_STDLIB_SUBTREES.map(
+  (subtree) => `Lib/${subtree}/`,
+)
+const LIB_PREFIX = "Lib/"
 const MARKER = `${BUILD_PREFIX}/pybuilddir.txt`
 const GENERATED = `${BUILD_PREFIX}/${BUILD_DIRECTORY}/`
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+
+/** True when a path relative to `Lib/` falls under an excluded stdlib subtree. */
+export function isPrunedLibPath(relativePath: string): boolean {
+  return PRUNED_STDLIB_SUBTREES.some(
+    (subtree) => relativePath === subtree || relativePath.startsWith(`${subtree}/`),
+  )
+}
+
+/** True when an archive-relative path falls under an excluded `Lib/` subtree. */
+export function isPrunedArchivePath(archivePath: string): boolean {
+  if (!archivePath.startsWith(LIB_PREFIX)) return false
+  return isPrunedLibPath(archivePath.slice(LIB_PREFIX.length))
+}
 
 export interface PythonInventory {
   readonly tarBytes: number
@@ -31,8 +50,13 @@ export function checkDescriptor(descriptor: PythonStdlib) {
 }
 
 function assertAllowedPythonPath(path: string): void {
-  const allowed = path.startsWith("Lib/") || path === MARKER || path.startsWith(GENERATED)
-  if (!allowed || /\.wasm$/i.test(path) || /-symbols\.[^/]*$/.test(path)) {
+  const allowed = path.startsWith(LIB_PREFIX) || path === MARKER || path.startsWith(GENERATED)
+  if (
+    !allowed ||
+    isPrunedArchivePath(path) ||
+    /\.wasm$/i.test(path) ||
+    /-symbols\.[^/]*$/.test(path)
+  ) {
     throw new Error(`Unexpected Python tar path: ${path}`)
   }
 }

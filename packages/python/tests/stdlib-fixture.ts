@@ -23,15 +23,33 @@ const standard = {
   [generated + "/_sysconfigdata__wasi_wasm32-wasi.py"]: "build_time_vars = {}\n",
 }
 
-export function sampleArchive(extra: Record<string, string | Uint8Array> = {}, full = false) {
-  const files = Object.entries({ ...standard, ...extra }).map(([path, body]) => ({
-    path,
-    bytes: Buffer.from(body),
-    mode: 0o644,
-  }))
+const fullRequired: Readonly<Record<string, string>> = {
+  "Lib/unittest/__init__.py": "# unittest\n",
+  "Lib/ensurepip/__init__.py": "# ensurepip\n",
+  "Lib/zoneinfo/__init__.py": "# zoneinfo\n",
+}
+
+export function sampleArchive(
+  extra: Record<string, string | Uint8Array> = {},
+  full = false,
+  omit: readonly string[] = [],
+) {
+  const omitted = new Set(omit)
+  const base = full ? { ...standard, ...fullRequired, ...extra } : { ...standard, ...extra }
+  const files = Object.entries(base)
+    .filter(([path]) => !omitted.has(path))
+    .map(([path, body]) => ({
+      path,
+      bytes: Buffer.from(body),
+      mode: 0o644,
+    }))
   if (full) {
-    for (let i = files.length; i < pythonFileCount; i++)
-      files.push({ path: `Lib/test/${i}.py`, bytes: Buffer.alloc(0), mode: 0o644 })
+    let index = 0
+    while (files.length < pythonFileCount) {
+      const path = `Lib/selected_${index++}.py`
+      if (omitted.has(path)) continue
+      files.push({ path, bytes: Buffer.alloc(0), mode: 0o644 })
+    }
   }
   const archive = createDeterministicTarGz(files)
   const descriptor: PythonStdlib = {
@@ -51,8 +69,9 @@ export function producerFixture(
   input: Uint8Array,
   staged = false,
   extra: Record<string, string> = {},
+  omit: readonly string[] = [],
 ) {
-  const { descriptor, archive } = sampleArchive(extra, true)
+  const { descriptor, archive } = sampleArchive(extra, true, omit)
   const assets = {
     "python.wasm": sha256(input),
     [archiveName]: descriptor.sha256,
