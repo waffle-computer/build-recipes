@@ -13,7 +13,12 @@ import {
   type PythonBrowserNetworkContext,
 } from "../family-acceptance.ts"
 import type { PythonStdlibDescriptor } from "../payloads/python-descriptor.ts"
-import { FAMILY, type CanonicalFamily } from "../release-schema.ts"
+import {
+  FAMILY,
+  type CanonicalFamily,
+  type ReleasePayloadDescriptor,
+  type ReleasePayloadRequirement,
+} from "../release-schema.ts"
 
 export interface BrowserProgramDescriptor {
   readonly id: string
@@ -39,11 +44,21 @@ export interface BrowserPythonStdlibDescriptor {
   readonly borrowedMember: BrowserBorrowedStdlibMember
 }
 
+export interface BrowserPayloadDescriptor {
+  readonly name: string
+  readonly filename: string
+  readonly mountPath: string
+  readonly url: string
+  readonly descriptor: ReleasePayloadDescriptor
+}
+
 export interface BrowserFamilyDescriptor {
   readonly family: CanonicalFamily
   readonly programs: readonly BrowserProgramDescriptor[]
   readonly helpers: readonly BrowserHelper[]
   readonly pythonStdlib?: BrowserPythonStdlibDescriptor
+  readonly payloads?: readonly BrowserPayloadDescriptor[]
+  readonly requires?: readonly ReleasePayloadRequirement[]
 }
 
 export interface BrowserQualificationManifest {
@@ -80,6 +95,10 @@ export interface ExecuteBrowserManifestOptions {
     runtime: Runtime,
     stdlib: BrowserPythonStdlibDescriptor,
   ) => Promise<PythonScopeHooks>
+  readonly hydratePayloads?: (
+    runtime: Runtime,
+    payloads: readonly BrowserPayloadDescriptor[],
+  ) => Promise<void>
 }
 
 export interface BrowserManifestExecutionResult {
@@ -95,8 +114,11 @@ export function partitionBrowserFamilies(
   const shared: BrowserFamilyDescriptor[] = []
   const isolated: BrowserFamilyDescriptor[] = []
   for (const descriptor of families) {
-    if (descriptor.helpers.length > 0) isolated.push(descriptor)
-    else shared.push(descriptor)
+    if (descriptor.helpers.length > 0 || (descriptor.requires?.length ?? 0) > 0) {
+      isolated.push(descriptor)
+    } else {
+      shared.push(descriptor)
+    }
   }
   return { shared, isolated }
 }
@@ -172,12 +194,47 @@ export async function runOrderedAcceptanceGroups(
   return ordered
 }
 
+export function resolveBrowserFamilyPayloads(
+  allFamilies: readonly BrowserFamilyDescriptor[],
+  descriptor: BrowserFamilyDescriptor,
+): readonly BrowserPayloadDescriptor[] {
+  const byFamily = new Map(allFamilies.map((entry) => [entry.family, entry]))
+  const resolved: BrowserPayloadDescriptor[] = []
+  const seen = new Set<string>()
+  const addPayload = (owner: CanonicalFamily, payload: BrowserPayloadDescriptor) => {
+    const key = `${owner}/${payload.name}`
+    if (seen.has(key)) return
+    seen.add(key)
+    resolved.push(payload)
+  }
+  for (const payload of descriptor.payloads ?? []) {
+    addPayload(descriptor.family, payload)
+  }
+  for (const requirement of descriptor.requires ?? []) {
+    const owner = byFamily.get(requirement.family)
+    if (!owner) {
+      throw new Error(
+        `Family "${descriptor.family}" requires payload "${requirement.family}/${requirement.payload}", but "${requirement.family}" is missing from browser manifest`,
+      )
+    }
+    const payload = (owner.payloads ?? []).find((entry) => entry.name === requirement.payload)
+    if (!payload) {
+      throw new Error(
+        `Family "${descriptor.family}" requires payload "${requirement.family}/${requirement.payload}", which "${requirement.family}" does not declare`,
+      )
+    }
+    addPayload(owner.family, payload)
+  }
+  return resolved
+}
+
 function buildProgramEntry(
   family: CanonicalFamily,
   program: BrowserProgramDescriptor,
   fetchedIds: string[],
   fetchWasm: (program: BrowserHelper) => Promise<Uint8Array>,
   pythonHooks: PythonScopeHooks | undefined,
+  ensurePayloads: (() => Promise<void>) | undefined,
 ) {
   let cached: Promise<Uint8Array> | undefined
   const loadDirect = () => {
@@ -186,8 +243,15 @@ function buildProgramEntry(
     cached = fetchWasm(program)
     return cached
   }
-  const source =
-    family === FAMILY.PYTHON && pythonHooks ? pythonHooks.wrapProgramLoader(loadDirect) : loadDirect
+  let source: () => Promise<Uint8Array> = loadDirect
+  if (family === FAMILY.PYTHON && pythonHooks) {
+    source = pythonHooks.wrapProgramLoader(loadDirect)
+  } else if (ensurePayloads) {
+    source = async () => {
+      const [bytes] = await Promise.all([loadDirect(), ensurePayloads()])
+      return bytes
+    }
+  }
   return {
     path: program.path,
     aliases: Array.from(program.aliases),
@@ -197,21 +261,71 @@ function buildProgramEntry(
   }
 }
 
+function createFamilyPayloadLoader(
+  allFamilies: readonly BrowserFamilyDescriptor[],
+  descriptor: BrowserFamilyDescriptor,
+  runtime: Runtime,
+  hydratePayloads: ExecuteBrowserManifestOptions["hydratePayloads"],
+  hydratedByUrl: Map<string, Promise<void>>,
+): (() => Promise<void>) | undefined {
+  if (!hydratePayloads || descriptor.family === FAMILY.PYTHON) return undefined
+  const resolved = resolveBrowserFamilyPayloads(allFamilies, descriptor)
+  if (resolved.length === 0) return undefined
+  let familyLoaded: Promise<void> | undefined
+  return () => {
+    if (familyLoaded) return familyLoaded
+    const pending = resolved.filter((payload) => !hydratedByUrl.has(payload.url))
+    const hydrateBatch = pending.length > 0 ? hydratePayloads(runtime, pending) : Promise.resolve()
+    for (const payload of pending) {
+      hydratedByUrl.set(payload.url, hydrateBatch)
+    }
+    const waitAll = Promise.all(
+      resolved.map((payload) => hydratedByUrl.get(payload.url) ?? Promise.resolve()),
+    ).then(() => undefined)
+    familyLoaded = waitAll.catch((error) => {
+      familyLoaded = undefined
+      for (const payload of pending) {
+        if (hydratedByUrl.get(payload.url) === hydrateBatch) hydratedByUrl.delete(payload.url)
+      }
+      throw error
+    })
+    return familyLoaded
+  }
+}
+
 function buildScopePackages(
+  allFamilies: readonly BrowserFamilyDescriptor[],
   families: readonly BrowserFamilyDescriptor[],
   includeHelpers: boolean,
   fetchedIds: string[],
   fetchWasm: (program: BrowserHelper) => Promise<Uint8Array>,
   pythonHooks: PythonScopeHooks | undefined,
+  runtime: Runtime,
+  hydratePayloads: ExecuteBrowserManifestOptions["hydratePayloads"],
 ): ProgramPackage[] {
-  const packages: ProgramPackage[] = families.map((descriptor) =>
-    defineProgramPackage({
+  const hydratedByUrl = new Map<string, Promise<void>>()
+  const packages: ProgramPackage[] = families.map((descriptor) => {
+    const ensurePayloads = createFamilyPayloadLoader(
+      allFamilies,
+      descriptor,
+      runtime,
+      hydratePayloads,
+      hydratedByUrl,
+    )
+    return defineProgramPackage({
       name: descriptor.family,
       programs: descriptor.programs.map((program) =>
-        buildProgramEntry(descriptor.family, program, fetchedIds, fetchWasm, pythonHooks),
+        buildProgramEntry(
+          descriptor.family,
+          program,
+          fetchedIds,
+          fetchWasm,
+          pythonHooks,
+          ensurePayloads,
+        ),
       ),
-    }),
-  )
+    })
+  })
   if (!includeHelpers) return packages
   for (const descriptor of families) {
     if (descriptor.helpers.length === 0) continue
@@ -265,11 +379,14 @@ async function runScopeInRuntime(params: {
       pythonHooks = await options.setupPython(runtime, pythonDescriptor.pythonStdlib)
     }
     const packages = buildScopePackages(
+      options.manifest.families,
       scopeFamilies,
       includeHelpers,
       fetchedIds,
       options.fetchWasm,
       pythonHooks,
+      runtime,
+      options.hydratePayloads,
     )
     const fetchedBefore = fetchedIds.length
     const observedBefore = options.observedAssetPaths.length

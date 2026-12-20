@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { gunzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
+import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   acceptanceCasesForFamilies,
   commandRequest,
@@ -11,13 +13,20 @@ import {
 import {
   executeBrowserQualificationManifest,
   partitionBrowserFamilies,
+  resolveBrowserFamilyPayloads,
   type BrowserFamilyDescriptor,
   type BrowserHelper,
+  type BrowserPayloadDescriptor,
   type BrowserQualificationManifest,
 } from "./family-browser-scopes.ts"
 import { RUNTIME_WORKER, runtimeWorkerUrl } from "../family-runtime-helpers.ts"
 import { assertBrowserHelperFetches, browserHelpers } from "../family-spec.ts"
-import { BTOP_PROGRAM_ID, FAMILY } from "../release-schema.ts"
+import { describePayloadArchive } from "../payloads/archive.ts"
+import {
+  hydrateMountedPayloads,
+  parseDeterministicPayloadTar,
+} from "../payloads/browser-payload.ts"
+import { BTOP_PROGRAM_ID, FAMILY, PYTHON_STDLIB_PAYLOAD } from "../release-schema.ts"
 import { FixtureName } from "../threads/git-fixtures.ts"
 
 const SHARED_SH_EXIT_CODE = 42
@@ -483,5 +492,111 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     expect(created).toHaveLength(2)
     expect(result.runtimeCount).toBe(2)
     expect(result.disposed).toBe(true)
+  }, 30_000)
+
+  test("lazily hydrates own non-root payloads and cross-family requires in an isolated runtime scope", async () => {
+    const encoder = new TextEncoder()
+    const { assets, grepFamily } = buildTestFixtures()
+    const ownArchive = createDeterministicTarGz([
+      { path: "datafiles/config.ocio", bytes: encoder.encode("ocio: 2\n"), mode: 0o644 },
+    ])
+    const stdlibArchive = createDeterministicTarGz([
+      { path: "Lib/os.py", bytes: encoder.encode("# os\n"), mode: 0o644 },
+    ])
+    const ownPayload: BrowserPayloadDescriptor = {
+      name: "resources",
+      filename: "grep-resources.tgz",
+      mountPath: "/usr/share/blender/5.2",
+      url: "/dist/grep/grep-resources.tgz",
+      descriptor: describePayloadArchive(ownArchive, "grep-resources.tgz").descriptor,
+    }
+    const stdlibPayload: BrowserPayloadDescriptor = {
+      name: PYTHON_STDLIB_PAYLOAD,
+      filename: "python-stdlib.tgz",
+      mountPath: "/",
+      url: "/dist/python/python-stdlib.tgz",
+      descriptor: describePayloadArchive(stdlibArchive, "python-stdlib.tgz").descriptor,
+    }
+    const payloadBytes = new Map<string, Uint8Array>([
+      [ownPayload.url, ownArchive],
+      [stdlibPayload.url, stdlibArchive],
+    ])
+    const pythonFamily: BrowserFamilyDescriptor = {
+      family: FAMILY.PYTHON,
+      programs: [],
+      helpers: [],
+      payloads: [stdlibPayload],
+    }
+    const requiringFamily: BrowserFamilyDescriptor = {
+      ...grepFamily,
+      payloads: [ownPayload],
+      requires: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
+    }
+
+    const plan = partitionBrowserFamilies([pythonFamily, requiringFamily])
+    expect(plan.isolated.map((entry) => entry.family)).toEqual([FAMILY.GREP])
+    expect(
+      resolveBrowserFamilyPayloads([pythonFamily, requiringFamily], requiringFamily).map(
+        (entry) => entry.filename,
+      ),
+    ).toEqual(["grep-resources.tgz", "python-stdlib.tgz"])
+
+    const hydratedUrls: string[] = []
+    const observedAssetPaths: string[] = []
+    let sawFilesBeforeRun = false
+    let ownContent = ""
+    let requiredContent = ""
+
+    const payloadCase: FamilyAcceptanceCase = {
+      name: "grep hydrates own non-root payload and cross-family python/stdlib lazily",
+      family: FAMILY.GREP,
+      run: async (session) => {
+        const beforeOwn = await session.filesystem.lookup(
+          "/usr/share/blender/5.2/datafiles/config.ocio",
+        )
+        const beforeStdlib = await session.filesystem.lookup("/Lib/os.py")
+        sawFilesBeforeRun = beforeOwn !== undefined || beforeStdlib !== undefined
+        await expectCommandExitCode(session, "/usr/bin/grep", GREP_EXIT_CODE)
+        ownContent =
+          (await session.filesystem.readText("/usr/share/blender/5.2/datafiles/config.ocio")) ?? ""
+        requiredContent = (await session.filesystem.readText("/Lib/os.py")) ?? ""
+      },
+    }
+
+    const result = await executeBrowserQualificationManifest({
+      manifest: { families: [pythonFamily, requiringFamily] },
+      cases: [payloadCase],
+      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      createRuntime: createMemoryRuntime,
+      observedAssetPaths,
+      fetchWasm: async (program) => {
+        observedAssetPaths.push(program.url)
+        const bytes = assets.get(program.url)
+        assert.ok(bytes, `Unexpected wasm fetch ${program.url}`)
+        return bytes
+      },
+      hydratePayloads: async (runtime, payloads) => {
+        const mounted = payloads.map((payload) => {
+          hydratedUrls.push(payload.url)
+          observedAssetPaths.push(payload.url)
+          const compressed = payloadBytes.get(payload.url)
+          assert.ok(compressed, `Unexpected payload fetch ${payload.url}`)
+          const tarBytes = new Uint8Array(gunzipSync(compressed))
+          const files = parseDeterministicPayloadTar(tarBytes, payload.descriptor, payload.filename)
+          return { label: payload.filename, mountPath: payload.mountPath, files }
+        })
+        await hydrateMountedPayloads(runtime.filesystem, mounted)
+      },
+    })
+
+    expect(sawFilesBeforeRun).toBe(false)
+    expect(ownContent).toBe("ocio: 2\n")
+    expect(requiredContent).toBe("# os\n")
+    expect(hydratedUrls).toEqual([ownPayload.url, stdlibPayload.url])
+    expect(result.disposed).toBe(true)
+
+    expect(() => resolveBrowserFamilyPayloads([requiringFamily], requiringFamily)).toThrow(
+      /missing from browser manifest/,
+    )
   }, 30_000)
 })

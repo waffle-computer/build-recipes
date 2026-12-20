@@ -2,8 +2,13 @@ import assert from "node:assert/strict"
 import { assertNonEmptyString, assertPlainObject } from "../tools/json-strict.ts"
 import {
   CANONICAL_FAMILIES,
+  FAMILY_PAYLOAD_REQUIRES,
+  FAMILY_PAYLOADS,
+  payloadFilename,
   type BrowserEngine,
   type CanonicalFamily,
+  type ReleasePayloadRequirement,
+  type ReleasePayloadSpec,
 } from "../tools/release-schema.ts"
 import { CONSUMER_TRANSPORT, type ConsumerTransport } from "./program-registry-consumer-client.ts"
 import {
@@ -68,6 +73,37 @@ const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 
 export type QualificationPolicyTable = Readonly<Record<CanonicalFamily, FamilyQualificationPolicy>>
 
+export interface ConsumerPayloadExpectations {
+  readonly payloadsByFamily?: Readonly<Record<CanonicalFamily, readonly ReleasePayloadSpec[]>>
+  readonly requiresByFamily?: Readonly<
+    Record<CanonicalFamily, readonly ReleasePayloadRequirement[]>
+  >
+}
+
+/** Exact payload archive filenames a family must fetch lazily (own payloads + cross-family requires). */
+export function expectedConsumerPayloadFilenames(
+  family: CanonicalFamily,
+  expectations: ConsumerPayloadExpectations = {},
+): readonly string[] {
+  const payloads = (expectations.payloadsByFamily ?? FAMILY_PAYLOADS)[family]
+  const requires = (expectations.requiresByFamily ?? FAMILY_PAYLOAD_REQUIRES)[family]
+  const filenames: string[] = []
+  const seen = new Set<string>()
+  for (const payload of payloads) {
+    const filename = payloadFilename(family, payload.name)
+    if (seen.has(filename)) continue
+    seen.add(filename)
+    filenames.push(filename)
+  }
+  for (const requirement of requires) {
+    const filename = payloadFilename(requirement.family, requirement.payload)
+    if (seen.has(filename)) continue
+    seen.add(filename)
+    filenames.push(filename)
+  }
+  return filenames
+}
+
 /** Every policy probe of the selected families, in family selection then policy order. */
 export function requiredConsumerProbes(
   families: readonly CanonicalFamily[],
@@ -92,8 +128,9 @@ function probeKey(family: string, probe: string): string {
 function parseAndVerifyFetchedUrl(
   rawUrl: unknown,
   label: string,
-  expectedFilename: string,
-): string {
+  expectedProgramFilename: string,
+  allowedFilenames: ReadonlySet<string>,
+): { readonly url: string; readonly matchedFilename: string } {
   const url = assertNonEmptyString(rawUrl, label)
   let parsed: URL
   try {
@@ -105,11 +142,14 @@ function parseAndVerifyFetchedUrl(
     ALLOWED_FETCH_PROTOCOLS.has(parsed.protocol),
     `${label}: fetched URL must use http(s), got "${url}"`,
   )
-  assert.ok(
-    parsed.pathname.endsWith(`/${expectedFilename}`),
-    `${label}: fetched URL path "${parsed.pathname}" does not match expected artifact "${expectedFilename}"`,
+  for (const filename of allowedFilenames) {
+    if (parsed.pathname.endsWith(`/${filename}`)) {
+      return { url, matchedFilename: filename }
+    }
+  }
+  throw new Error(
+    `${label}: fetched URL path "${parsed.pathname}" does not match expected artifact "${expectedProgramFilename}"`,
   )
-  return url
 }
 
 function verifyProbeStatus(
@@ -135,8 +175,10 @@ function verifyConsumerTransportEntry(
   raw: unknown,
   label: string,
   expectedTransport: ConsumerTransport,
+  family: CanonicalFamily,
   probe: ConsumerProbe,
   engine: BrowserEngine,
+  payloadExpectations: ConsumerPayloadExpectations,
 ): ConsumerTransportReceipt {
   const entry = assertPlainObject(raw, label, TRANSPORT_RECEIPT_KEYS)
   assert.equal(entry.transport, expectedTransport, `${label}: consumer transport mismatch`)
@@ -157,9 +199,26 @@ function verifyConsumerTransportEntry(
     Array.isArray(entry.fetchedUrls) && entry.fetchedUrls.length > 0,
     `${label}: fetchedUrls must be a non-empty array`,
   )
-  const expectedFilename = `${probe.programId}${TRANSPORT_ARTIFACT_EXTENSION[expectedTransport]}`
-  const fetchedUrls = entry.fetchedUrls.map((url, idx) =>
-    parseAndVerifyFetchedUrl(url, `${label}.fetchedUrls[${idx}]`, expectedFilename),
+  const expectedProgramFilename = `${probe.programId}${TRANSPORT_ARTIFACT_EXTENSION[expectedTransport]}`
+  const expectedPayloads = expectedConsumerPayloadFilenames(family, payloadExpectations)
+  const expectedFilenames = [expectedProgramFilename].concat(expectedPayloads)
+  const allowedFilenames = new Set(expectedFilenames)
+  const observedFilenames = new Set<string>()
+  const fetchedUrls = entry.fetchedUrls.map((url, idx) => {
+    const verified = parseAndVerifyFetchedUrl(
+      url,
+      `${label}.fetchedUrls[${idx}]`,
+      expectedProgramFilename,
+      allowedFilenames,
+    )
+    observedFilenames.add(verified.matchedFilename)
+    return verified.url
+  })
+  const missingArtifacts = expectedFilenames.filter((filename) => !observedFilenames.has(filename))
+  assert.equal(
+    missingArtifacts.length,
+    0,
+    `${label}: fetchedUrls missing expected artifacts: ${missingArtifacts.join(", ")}`,
   )
   assert.equal(entry.failureRejected, true, `${label}: corrupt probe failed`)
   const failureMessage = assertNonEmptyString(entry.failureMessage, `${label}.failureMessage`)
@@ -200,6 +259,7 @@ function verifyFamilyConsumerEntry(
   engine: BrowserEngine,
   index: number,
   policy: QualificationPolicyTable,
+  payloadExpectations: ConsumerPayloadExpectations,
 ): FamilyConsumerQualificationReceipt {
   const label = `browser(${engine}).consumerQualification[${index}]`
   const record = assertPlainObject(raw, label, FAMILY_CONSUMER_KEYS)
@@ -223,15 +283,19 @@ function verifyFamilyConsumerEntry(
       record[rawTransport],
       `${label}.${rawTransport}`,
       rawTransport,
+      family,
       probe,
       engine,
+      payloadExpectations,
     ),
     gzip: verifyConsumerTransportEntry(
       record[gzipTransport],
       `${label}.${gzipTransport}`,
       gzipTransport,
+      family,
       probe,
       engine,
+      payloadExpectations,
     ),
   }
 }
@@ -241,6 +305,7 @@ export function verifyConsumerQualificationEntries(
   engine: BrowserEngine,
   expectedFamilies: readonly CanonicalFamily[],
   policy: QualificationPolicyTable = QUALIFICATION_POLICY_BY_FAMILY,
+  payloadExpectations: ConsumerPayloadExpectations = {},
 ): readonly FamilyConsumerQualificationReceipt[] {
   assert.ok(
     Array.isArray(raw),
@@ -249,7 +314,7 @@ export function verifyConsumerQualificationEntries(
   const seen = new Set<string>()
   const entries: FamilyConsumerQualificationReceipt[] = []
   for (const [index, item] of raw.entries()) {
-    const entry = verifyFamilyConsumerEntry(item, engine, index, policy)
+    const entry = verifyFamilyConsumerEntry(item, engine, index, policy, payloadExpectations)
     const key = probeKey(entry.family, entry.probe)
     assert.ok(
       !seen.has(key),

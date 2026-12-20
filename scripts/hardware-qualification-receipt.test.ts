@@ -1,14 +1,16 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import {
+  formatHardwareReceipt,
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
   HARDWARE_VERDICT,
   verifyHardwareQualification,
+  writeHardwareReceipt,
   type HardwareReceiptFile,
   type VerifyHardwareQualificationOptions,
 } from "./hardware-qualification-receipt.ts"
@@ -267,6 +269,189 @@ describe("committed hardware receipts at release assembly", () => {
       expect(() => check(releaseCommit)).not.toThrow()
       expect(() => check(sideReceiptRelease)).toThrow(/is not an ancestor of the release commit/)
       expect(() => check(builtAt)).toThrow(/missing hardware receipt for required profile/)
+    } finally {
+      rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  test("accepts blender receipts, rejects duplicate suites/requirements, and supports emit/validate CLI", () => {
+    const blenderChecks = [
+      "glVersionAtLeast43",
+      "shaderStorageBlocksAtLeast12",
+      "arbShaderDrawParameters",
+      "arbClipControl",
+    ] as const
+    const blenderSuites = ["gui-first-light", "workbench-modeling", "eevee-render"] as const
+    const makeBlenderReceipt = (
+      profile: HardwareProfile,
+      sourceCommit: string,
+      overrides: Readonly<Record<string, unknown>> = {},
+    ) => ({
+      schema: HARDWARE_RECEIPT_SCHEMA,
+      family: FAMILY.BLENDER,
+      profile,
+      sourceCommit,
+      program: "blender",
+      wasmSha256: RELEASED_SHA,
+      browser: { name: "chromium", version: "159.0.8154.6" },
+      adapter: {
+        vendor: profile === HARDWARE_PROFILE.PC_NVIDIA_VULKAN ? "nvidia" : "apple",
+        architecture: profile === HARDWARE_PROFILE.PC_NVIDIA_VULKAN ? "ampere" : "metal-3",
+        description: profile,
+        limits: { maxComputeInvocationsPerWorkgroup: 1024, maxTextureDimension2D: 16384 },
+      },
+      gl: {
+        version: "4.6",
+        profile: "core",
+        checks: Object.fromEntries(blenderChecks.map((check) => [check, true])),
+      },
+      errors: { webgpu: 0, bindFailed: 0 },
+      suites: blenderSuites.map((suite) => ({ name: suite, passed: 10, failed: 0 })),
+      benchmarks: { coldFirstFrameMs: 4100, warmFirstFrameMs: 2900, orbitFps: 58 },
+      verdict: HARDWARE_VERDICT.PASS,
+      ...overrides,
+    })
+
+    // Duplicate suite names fail parsing; duplicate requirement entries fail closed.
+    expect(() =>
+      formatHardwareReceipt(
+        makeBlenderReceipt(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, ANCESTOR_COMMIT, {
+          suites: [
+            { name: "gui-first-light", passed: 5, failed: 0 },
+            { name: "gui-first-light", passed: 5, failed: 0 },
+          ],
+        }),
+      ),
+    ).toThrow(/duplicate suite "gui-first-light"/)
+
+    const formattedPc = formatHardwareReceipt(
+      makeBlenderReceipt(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, ANCESTOR_COMMIT),
+      { requirement: { glChecks: blenderChecks, suites: blenderSuites } },
+    )
+    expect(formattedPc.receipt.family).toBe(FAMILY.BLENDER)
+    expect(() =>
+      verifyHardwareQualification({
+        family: FAMILY.BLENDER,
+        requirement: {
+          profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+          glChecks: blenderChecks,
+          suites: blenderSuites,
+        },
+        releasedWasmSha256: new Map([["blender", RELEASED_SHA]]),
+        receipts: [{ path: "pc.json", text: formattedPc.text }],
+        isReleaseAncestor: () => true,
+      }),
+    ).toThrow(/duplicate entry "pc-nvidia-vulkan"/)
+
+    // Exercise the real emit + validate CLI end-to-end against a temporary Git repo.
+    const cliPath = resolve(import.meta.dirname, "hardware-qualification-receipt.ts")
+    const repo = mkdtempSync(join(tmpdir(), "hardware-receipt-cli-"))
+    try {
+      git(repo, ["init", "-q", "-b", "main"])
+      git(repo, ["config", "user.email", "test@waffleos.dev"])
+      git(repo, ["config", "user.name", "Hardware Receipt CLI Test"])
+      const buildCommit = commitFile(repo, "packages/blender/recipe.txt", "blender\n", "build")
+      const rawPcPath = join(repo, "raw-pc.json")
+      const emittedPcPath = join(
+        repo,
+        HARDWARE_RECEIPT_ROOT,
+        FAMILY.BLENDER,
+        `${HARDWARE_PROFILE.PC_NVIDIA_VULKAN}.json`,
+      )
+      const emittedM1Path = join(
+        repo,
+        HARDWARE_RECEIPT_ROOT,
+        FAMILY.BLENDER,
+        `${HARDWARE_PROFILE.M1_METAL}.json`,
+      )
+      writeFileSync(
+        rawPcPath,
+        JSON.stringify(makeBlenderReceipt(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, buildCommit)),
+      )
+      const checkFlags = blenderChecks.flatMap((check) => ["--gl-check", check])
+      const suiteFlags = blenderSuites.flatMap((suite) => ["--suite", suite])
+      execFileSync(
+        process.execPath,
+        [
+          cliPath,
+          "emit",
+          "--input",
+          rawPcPath,
+          "--output",
+          emittedPcPath,
+          ...checkFlags,
+          ...suiteFlags,
+        ],
+        { cwd: repo, encoding: "utf8" },
+      )
+      writeHardwareReceipt(
+        emittedM1Path,
+        makeBlenderReceipt(HARDWARE_PROFILE.M1_METAL, buildCommit),
+        { requirement: { glChecks: blenderChecks, suites: blenderSuites } },
+      )
+      const releaseCommit = commitFile(
+        repo,
+        "release.txt",
+        "release\n",
+        "release commit descending from buildCommit",
+      )
+      const validateOutput = execFileSync(
+        process.execPath,
+        [
+          cliPath,
+          "validate",
+          emittedPcPath,
+          emittedM1Path,
+          "--family",
+          FAMILY.BLENDER,
+          "--wasm-sha256",
+          `blender=${RELEASED_SHA}`,
+          "--profile",
+          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          "--profile",
+          HARDWARE_PROFILE.M1_METAL,
+          ...checkFlags,
+          ...suiteFlags,
+          "--release-commit",
+          releaseCommit,
+          "--repo-root",
+          repo,
+        ],
+        { cwd: repo, encoding: "utf8" },
+      )
+      expect(JSON.parse(validateOutput)).toEqual({
+        ok: true,
+        family: FAMILY.BLENDER,
+        releaseCommit,
+        boundProfiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
+      })
+      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
+
+      // Negative CLI check: wrong released wasm sha256 fails closed.
+      expect(() =>
+        execFileSync(
+          process.execPath,
+          [
+            cliPath,
+            "validate",
+            emittedPcPath,
+            emittedM1Path,
+            "--family",
+            FAMILY.BLENDER,
+            "--wasm-sha256",
+            `blender=${OTHER_SHA}`,
+            "--profile",
+            HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+            ...checkFlags,
+            ...suiteFlags,
+            "--release-commit",
+            releaseCommit,
+            "--repo-root",
+            repo,
+          ],
+          { cwd: repo, stdio: "pipe" },
+        ),
+      ).toThrow()
     } finally {
       rmSync(repo, { recursive: true, force: true })
     }

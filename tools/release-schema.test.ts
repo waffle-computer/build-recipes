@@ -497,6 +497,12 @@ describe("waffle-program-release/5 schema", () => {
     nonCanonical.families[0]!.requires.push({ family: "nope", payload: "x" })
     expect(() => validateReleaseCatalog(nonCanonical)).toThrow(/not a canonical family/)
 
+    const badPayloadName = makeFullCatalogFixture()
+    badPayloadName.families
+      .find((family) => family.name === "jq")!
+      .requires.push({ family: FAMILY.PYTHON, payload: "../stdlib" })
+    expect(() => validateReleaseCatalog(badPayloadName)).toThrow(/not a valid payload name/)
+
     const duplicate = makeFullCatalogFixture()
     const jq2 = duplicate.families.find((family) => family.name === "jq")!
     jq2.requires.push(

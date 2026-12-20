@@ -31,6 +31,7 @@ import {
 import { prepareBtopPayloadReplay, type SingleFilePayloadReplay } from "./btop-payload.ts"
 import { requiresCxxSysroot } from "./sysroot-archives.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
+import { describePayloadArchive } from "../payloads/archive.ts"
 import {
   PYTHON_PRODUCER_FILENAME,
   PYTHON_STDLIB_FILENAME,
@@ -485,6 +486,9 @@ function verifyCompleteInventoryAgainstAdmitted(
   }
 
   // 2. Every remaining file in admitted.files must be an explicitly allowed pass-through input.
+  const admittedPayloadByPath = new Map(
+    options.admitted.payloads.map((payload) => [payload.path, payload]),
+  )
   const passThroughBytes = new Map<string, Uint8Array>()
   const noticeInputs: { readonly path: string; readonly text: string }[] = []
   for (const relPath of options.admitted.files) {
@@ -493,13 +497,20 @@ function verifyCompleteInventoryAgainstAdmitted(
     const bytes = readFileSync(resolve(options.packageRoot, relPath))
     const isNotice = noticeFile.test(relPath)
     const isEvidence = EVIDENCE_JSON_PATTERN.test(base)
-    const isPythonAsset =
-      options.family === FAMILY.PYTHON &&
-      (base === PYTHON_PRODUCER_FILENAME || base === PYTHON_STDLIB_FILENAME)
+    const isPythonProducer = options.family === FAMILY.PYTHON && base === PYTHON_PRODUCER_FILENAME
+    const admittedPayload = admittedPayloadByPath.get(relPath)
     assert.ok(
-      isNotice || isEvidence || isPythonAsset,
+      isNotice || isEvidence || isPythonProducer || admittedPayload !== undefined,
       `Unexpected non-replayed admitted artifact "${relPath}" in ${options.family} offline proof`,
     )
+    if (admittedPayload !== undefined) {
+      const described = describePayloadArchive(bytes, relPath)
+      assert.deepEqual(
+        described.descriptor,
+        admittedPayload.descriptor,
+        `Payload archive "${relPath}" drifted since admission`,
+      )
+    }
     if (isEvidence) verifyEvidencePassThrough(options, relPath, bytes, hydratedRoot)
     if (isNotice) noticeInputs.push({ path: relPath, text: bytes.toString("utf8") })
     assertPublicArtifactBinding(options.family, relPath, bytes, publicByFilename)

@@ -18,8 +18,12 @@ import {
 } from "../tools/json-strict.ts"
 import {
   CANONICAL_FAMILIES,
+  FAMILY_PAYLOAD_REQUIRES,
+  MEDIA_TYPES,
   RELEASE_SCHEMA_VERSION,
   type CanonicalFamily,
+  type ReleasePayload,
+  type ReleasePayloadRequirement,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../tools/sdk-lock.ts"
@@ -193,20 +197,85 @@ interface QualificationCatalogFamily {
   readonly name: CanonicalFamily
   readonly programs: Record<string, unknown>[]
   readonly artifacts: Record<string, unknown>[]
+  readonly payloads: readonly ReleasePayload[]
+  readonly requires: readonly ReleasePayloadRequirement[]
+}
+
+function registerBundlePayloads(
+  bundle: VerifiedFamilyBundle,
+  familyEntry: QualificationCatalogFamily,
+  assetRoutes: Map<string, ConsumerServedAsset>,
+  registeredArtifacts: Set<string>,
+): void {
+  for (const payload of bundle.manifest.payloads) {
+    const assetPath = `/assets/${payload.filename}`
+    if (!assetRoutes.has(assetPath)) {
+      const payloadBytes = toArrayBufferView(readFileSync(join(bundle.publicDir, payload.filename)))
+      assetRoutes.set(assetPath, { bytes: payloadBytes, contentType: MEDIA_TYPES.gzip })
+    }
+    if (registeredArtifacts.has(payload.filename)) continue
+    registeredArtifacts.add(payload.filename)
+    familyEntry.artifacts.push({
+      filename: payload.filename,
+      sha256: payload.descriptor.compressedSha256,
+      bytes: payload.descriptor.compressedBytes,
+      mediaType: MEDIA_TYPES.gzip,
+    })
+  }
+}
+
+function ensureCatalogFamilyEntry(
+  familyName: CanonicalFamily,
+  byFamily: Map<CanonicalFamily, QualificationCatalogFamily>,
+  bundlesByFamily: ReadonlyMap<CanonicalFamily, VerifiedFamilyBundle>,
+  assetRoutes: Map<string, ConsumerServedAsset>,
+  registeredArtifacts: Set<string>,
+): QualificationCatalogFamily {
+  const existing = byFamily.get(familyName)
+  if (existing) return existing
+  const bundle = bundlesByFamily.get(familyName)
+  assert.ok(bundle, `Missing verified bundle for qualification catalog family ${familyName}`)
+  const entry: QualificationCatalogFamily = {
+    name: familyName,
+    programs: [],
+    artifacts: [],
+    payloads: bundle.manifest.payloads,
+    requires: FAMILY_PAYLOAD_REQUIRES[familyName],
+  }
+  byFamily.set(familyName, entry)
+  registerBundlePayloads(bundle, entry, assetRoutes, registeredArtifacts)
+  return entry
 }
 
 function groupCatalogFamilies(
   targets: readonly PreparedConsumerProbe[],
+  bundlesByFamily: ReadonlyMap<CanonicalFamily, VerifiedFamilyBundle>,
+  assetRoutes: Map<string, ConsumerServedAsset>,
 ): QualificationCatalogFamily[] {
   const byFamily = new Map<CanonicalFamily, QualificationCatalogFamily>()
   const seenPrograms = new Set<string>()
+  const registeredArtifacts = new Set<string>()
   for (const target of targets) {
-    const family = byFamily.get(target.family) ?? {
-      name: target.family,
-      programs: [],
-      artifacts: [],
+    const family = ensureCatalogFamilyEntry(
+      target.family,
+      byFamily,
+      bundlesByFamily,
+      assetRoutes,
+      registeredArtifacts,
+    )
+    for (const requirement of family.requires) {
+      const provider = ensureCatalogFamilyEntry(
+        requirement.family,
+        byFamily,
+        bundlesByFamily,
+        assetRoutes,
+        registeredArtifacts,
+      )
+      assert.ok(
+        provider.payloads.some((payload) => payload.name === requirement.payload),
+        `Family "${target.family}" requires payload "${requirement.family}/${requirement.payload}", which bundle "${requirement.family}" does not declare`,
+      )
     }
-    byFamily.set(target.family, family)
     const programKey = `${target.family}/${target.probe.programId}`
     if (seenPrograms.has(programKey)) continue
     seenPrograms.add(programKey)
@@ -352,7 +421,7 @@ async function runViteConsumerQualification(
         commit: lock.runtime.kernelCommit,
         hostInterface: lock.runtime.waffleHostInterface,
       },
-      families: groupCatalogFamilies(targets),
+      families: groupCatalogFamilies(targets, byFamily, assetRoutes),
     }
     catalogBytes = Buffer.from(JSON.stringify(catalog))
     const catalogSha256 = createHash("sha256").update(catalogBytes).digest("hex")

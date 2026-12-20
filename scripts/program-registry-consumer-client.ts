@@ -1,8 +1,16 @@
 import {
+  hydrateMountedPayloads,
+  parseDeterministicPayloadTar,
+  type MountedPayloadFiles,
+  type PayloadMountFilesystem,
+} from "../tools/payloads/browser-payload.ts"
+import {
   CATALOG_MAX_BYTES,
+  MEDIA_TYPES,
   RELEASE_SCHEMA_VERSION,
   type ProgramReleaseCatalog,
   type ReleaseArtifact,
+  type ReleasePayload,
 } from "../tools/release-schema.ts"
 
 export const CONSUMER_TRANSPORT = {
@@ -232,6 +240,150 @@ export async function fetchVerifiedProgramBytes(
     targetArtifact.filename,
   )
   return verifyProgramPayloadBytes(fetched, rawArtifact, gzipArtifact, transport)
+}
+
+export interface ResolvedCatalogPayload {
+  readonly ownerFamily: string
+  readonly payload: ReleasePayload
+  readonly artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">
+}
+
+function resolvePayloadArtifact(
+  ownerFamily: string,
+  payload: ReleasePayload,
+  artifacts: readonly Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">[],
+): ResolvedCatalogPayload {
+  const artifact = artifacts.find((entry) => entry.filename === payload.filename)
+  if (!artifact) {
+    throw new Error(
+      `${INTEGRITY_ERROR_PREFIX} Family "${ownerFamily}" payload "${payload.name}" references missing artifact "${payload.filename}"`,
+    )
+  }
+  if (artifact.mediaType !== MEDIA_TYPES.gzip) {
+    throw new Error(
+      `${INTEGRITY_ERROR_PREFIX} Payload artifact "${payload.filename}" must have mediaType "${MEDIA_TYPES.gzip}", got "${artifact.mediaType}"`,
+    )
+  }
+  if (
+    artifact.bytes !== payload.descriptor.compressedBytes ||
+    artifact.sha256 !== payload.descriptor.compressedSha256
+  ) {
+    throw new Error(
+      `${INTEGRITY_ERROR_PREFIX} Payload "${ownerFamily}/${payload.name}" descriptor disagrees with artifact "${payload.filename}"`,
+    )
+  }
+  return { ownerFamily, payload, artifact }
+}
+
+/**
+ * Resolve every payload archive a family needs from a `waffle-program-release/5` catalog:
+ * its own `payloads` followed by any cross-family `requires`, deduplicated by `<family>/<payload>`.
+ */
+export function resolveCatalogPayloads(
+  catalog: Pick<ProgramReleaseCatalog, "families">,
+  familyName: string,
+): readonly ResolvedCatalogPayload[] {
+  const byName = new Map(catalog.families.map((entry) => [entry.name as string, entry]))
+  const family = byName.get(familyName)
+  if (!family) {
+    throw new Error(`Selected family missing from catalog: ${familyName}`)
+  }
+  const resolved: ResolvedCatalogPayload[] = []
+  const seen = new Set<string>()
+  const addPayload = (ownerName: string, payload: ReleasePayload) => {
+    const key = `${ownerName}/${payload.name}`
+    if (seen.has(key)) return
+    seen.add(key)
+    const owner = byName.get(ownerName)
+    if (!owner) {
+      throw new Error(`Required payload owner family missing from catalog: ${ownerName}`)
+    }
+    resolved.push(resolvePayloadArtifact(ownerName, payload, owner.artifacts))
+  }
+  for (const payload of family.payloads ?? []) {
+    addPayload(family.name, payload)
+  }
+  for (const req of family.requires ?? []) {
+    const owner = byName.get(req.family)
+    if (!owner) {
+      throw new Error(
+        `Family "${familyName}" requires payload "${req.family}/${req.payload}", but family "${req.family}" is missing from catalog`,
+      )
+    }
+    const payload = (owner.payloads ?? []).find((entry) => entry.name === req.payload)
+    if (!payload) {
+      throw new Error(
+        `Family "${familyName}" requires payload "${req.family}/${req.payload}", which "${req.family}" does not declare`,
+      )
+    }
+    addPayload(owner.name, payload)
+  }
+  return resolved
+}
+
+/**
+ * Verify compressed payload bytes against descriptor/artifact SHA-256 BEFORE decompression,
+ * gunzip with the declared `tarBytes` bound, and strictly parse the deterministic tar stream.
+ */
+export async function verifyPayloadArchiveBytes(
+  fetchedBytes: Uint8Array,
+  payload: ReleasePayload,
+  artifact: Pick<ReleaseArtifact, "bytes" | "sha256">,
+): Promise<ReadonlyMap<string, Uint8Array>> {
+  if (fetchedBytes.byteLength !== artifact.bytes) {
+    throw new Error(
+      `${INTEGRITY_ERROR_PREFIX} Encoded byte length mismatch for ${payload.filename}: ${fetchedBytes.byteLength} !== ${artifact.bytes}`,
+    )
+  }
+  const actualSha = await sha256HexWeb(fetchedBytes)
+  if (actualSha !== artifact.sha256) {
+    throw new Error(`${ENCODED_SHA256_MISMATCH_PREFIX} ${actualSha} !== ${artifact.sha256}`)
+  }
+  const tarBytes = await gunzipBounded(fetchedBytes, payload.descriptor.tarBytes)
+  return parseDeterministicPayloadTar(tarBytes, payload.descriptor, payload.filename)
+}
+
+/**
+ * Fetch, verify, decompress, and parse a declared release payload `.tgz` archive.
+ */
+export async function fetchVerifiedPayloadFiles(
+  assetBase: string,
+  payload: ReleasePayload,
+  artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256">,
+  fetchedUrls: string[],
+  urlOverride?: string,
+): Promise<ReadonlyMap<string, Uint8Array>> {
+  const url = urlOverride ?? new URL(payload.filename, assetBase).href
+  if (!urlOverride) fetchedUrls.push(url)
+  const response = await fetch(url, { mode: "cors", credentials: "omit" })
+  if (response.status !== 200) {
+    throw new Error(`${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP ${response.status}`)
+  }
+  const fetched = await readResponseBytesBounded(response, artifact.bytes, payload.filename)
+  return verifyPayloadArchiveBytes(fetched, payload, artifact)
+}
+
+/**
+ * Hydrate a family's own `payloads` and cross-family `requires` from a verified catalog into the
+ * target Waffle runtime filesystem, mounting each archive under its declared `mountPath`.
+ */
+export async function hydrateCatalogPayloadsForFamily(
+  filesystem: PayloadMountFilesystem,
+  catalog: Pick<ProgramReleaseCatalog, "assetBase" | "families">,
+  familyName: string,
+  fetchedUrls: string[],
+): Promise<readonly string[]> {
+  const resolved = resolveCatalogPayloads(catalog, familyName)
+  if (resolved.length === 0) return []
+  const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : `${catalog.assetBase}/`
+  const mounted: MountedPayloadFiles[] = await Promise.all(
+    resolved.map(async ({ ownerFamily, payload, artifact }) => ({
+      label: `${ownerFamily}/${payload.name}`,
+      mountPath: payload.mountPath,
+      files: await fetchVerifiedPayloadFiles(assetBase, payload, artifact, fetchedUrls),
+    })),
+  )
+  return hydrateMountedPayloads(filesystem, mounted)
 }
 
 /**

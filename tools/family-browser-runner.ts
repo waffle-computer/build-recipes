@@ -16,6 +16,7 @@ import playwrightPkg from "playwright/package.json" with { type: "json" }
 import { StdlibTar } from "../packages/python/src/stdlib-tar.ts"
 import type {
   BrowserBorrowedStdlibMember,
+  BrowserPayloadDescriptor,
   BrowserQualificationManifest,
 } from "./family-browser-app.ts"
 import { browserHelpers } from "./family-spec.ts"
@@ -25,7 +26,7 @@ import {
   verifyPythonProducerReceipt,
   type PythonStdlibDescriptor,
 } from "./payloads/python-descriptor.ts"
-import { FAMILY } from "./release-schema.ts"
+import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
@@ -149,6 +150,29 @@ function servePythonStdlib(
   }
 }
 
+function serveFamilyPayloads(
+  bundle: VerifiedFamilyBundle,
+  routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>,
+): readonly BrowserPayloadDescriptor[] {
+  return bundle.manifest.payloads.map((payload) => {
+    const url = `/dist/${bundle.manifest.family}/${payload.filename}`
+    if (!routes.has(url)) {
+      const payloadPath = join(bundle.publicDir, payload.filename)
+      routes.set(url, {
+        body: Bun.file(payloadPath, { type: MEDIA_TYPES.gzip }),
+        contentType: MEDIA_TYPES.gzip,
+      })
+    }
+    return {
+      name: payload.name,
+      filename: payload.filename,
+      mountPath: payload.mountPath,
+      url,
+      descriptor: payload.descriptor,
+    }
+  })
+}
+
 function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]): {
   readonly routes: Map<string, { readonly body: Blob | string; readonly contentType: string }>
   readonly manifest: BrowserQualificationManifest
@@ -189,11 +213,15 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
     )
     const pythonStdlib =
       bundle.manifest.family === FAMILY.PYTHON ? servePythonStdlib(bundle, routes) : undefined
+    const payloads = serveFamilyPayloads(bundle, routes)
+    const requires = FAMILY_PAYLOAD_REQUIRES[bundle.manifest.family]
     return {
       family: bundle.manifest.family,
       programs,
       helpers,
       ...(pythonStdlib ? { pythonStdlib } : {}),
+      ...(payloads.length > 0 ? { payloads } : {}),
+      ...(requires.length > 0 ? { requires } : {}),
     }
   })
   return { routes, manifest: { families } }

@@ -312,18 +312,26 @@ function readImportSections(bytes: Uint8Array) {
 
 // The runtime validates the prepared module's single shared env.memory and command signatures.
 // Its supervised-thread profile accepts other page limits, so recheck the recipe's cap here.
-export function assertBtopThreadMemory(bytes: Uint8Array): void {
+export function assertThreadMemoryMaximum(
+  bytes: Uint8Array,
+  expectedMaxPages: number,
+  label: string,
+): void {
   const { imports } = readImportSections(bytes)
   for (const entry of imports) {
     if (entry.kind !== WASM_IMPORT_KIND.MEMORY) continue
     assert.equal(
       entry.maximum,
-      BTOP_THREAD_MAXIMUM_PAGES,
-      "btop threaded memory maximum differs from the linked route",
+      expectedMaxPages,
+      `${label} threaded memory maximum differs from the linked route`,
     )
     return
   }
-  assert.fail("btop missing threaded memory")
+  assert.fail(`${label} missing threaded memory`)
+}
+
+export function assertBtopThreadMemory(bytes: Uint8Array): void {
+  assertThreadMemoryMaximum(bytes, BTOP_THREAD_MAXIMUM_PAGES, BTOP_PROGRAM_ID)
 }
 
 function verifyCwdRouteImportSignature(filePath: string, bytes: Uint8Array): void {

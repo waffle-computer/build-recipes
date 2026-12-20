@@ -38,6 +38,8 @@ export const FAMILY = {
   TAR: "tar",
 } as const
 
+export type KnownFamily = (typeof FAMILY)[keyof typeof FAMILY]
+
 export const CANONICAL_FAMILIES = [
   FAMILY.AWK,
   FAMILY.BASH,
@@ -648,14 +650,15 @@ function assertArtifactRef(
 }
 
 export const SUPERVISED_THREAD = "supervised-thread"
+export const SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS: ReadonlySet<string> = new Set([BTOP_PROGRAM_ID])
 
 export function assertPreparedProfile(
   id: string,
   prepared: { readonly profile?: unknown; readonly fork?: unknown },
 ): void {
-  if (id === BTOP_PROGRAM_ID) {
+  if (SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS.has(id)) {
     if (prepared.profile !== SUPERVISED_THREAD || prepared.fork !== null) {
-      throw new Error("btop requires a supervised-thread receipt without fork")
+      throw new Error(`${id} requires a supervised-thread receipt without fork`)
     }
     return
   }
@@ -917,6 +920,9 @@ function parsePayloadRequirements(
       throw new Error(`${itemLabel} must name another family; own payloads are implicit`)
     }
     const payload = assertNonEmptyString(record.payload, `${itemLabel}.payload`)
+    if (!PAYLOAD_NAME_PATTERN.test(payload)) {
+      throw new Error(`${itemLabel}.payload is not a valid payload name: "${payload}"`)
+    }
     const key = `${family}/${payload}`
     if (seen.has(key)) throw new Error(`${label} has duplicate requirement "${key}"`)
     seen.add(key)
