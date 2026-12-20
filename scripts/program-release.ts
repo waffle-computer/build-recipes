@@ -94,6 +94,7 @@ import {
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   HARDWARE_RECEIPT_ROOT,
+  isGitAncestor,
   verifyHardwareQualification,
   type HardwareReceiptFile,
 } from "./hardware-qualification-receipt.ts"
@@ -112,7 +113,6 @@ import {
 } from "./program-release-preflight.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
-const GIT_IS_ANCESTOR_FALSE = 1
 
 export type ReleaseOperation = (typeof RELEASE_OPERATIONS)[keyof typeof RELEASE_OPERATIONS]
 
@@ -336,20 +336,6 @@ function verifyBrowserReceiptForEngine(
   }
 }
 
-function isAncestorCommit(repoRoot: string, commit: string, descendant: string): boolean {
-  try {
-    execFileSync("git", ["merge-base", "--is-ancestor", commit, descendant], {
-      cwd: repoRoot,
-      stdio: "ignore",
-    })
-    return true
-  } catch (error) {
-    const status = (error as { readonly status?: unknown }).status
-    if (status === GIT_IS_ANCESTOR_FALSE) return false
-    throw new Error(`Cannot resolve hardware receipt sourceCommit ${commit}`, { cause: error })
-  }
-}
-
 function committedHardwareReceipts(
   repoRoot: string,
   family: CanonicalFamily,
@@ -378,7 +364,7 @@ export function verifyCommittedHardwareReceipts(check: CommittedHardwareReceiptC
     requirement: check.requirement,
     releasedWasmSha256: check.releasedWasmSha256,
     receipts: committedHardwareReceipts(check.repoRoot, check.family, check.trackedBlobs),
-    isReleaseAncestor: (commit) => isAncestorCommit(check.repoRoot, commit, check.releaseCommit),
+    isReleaseAncestor: (commit) => isGitAncestor(check.repoRoot, commit, check.releaseCommit),
   })
 }
 

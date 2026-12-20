@@ -266,7 +266,6 @@ function createFamilyPayloadLoader(
   descriptor: BrowserFamilyDescriptor,
   runtime: Runtime,
   hydratePayloads: ExecuteBrowserManifestOptions["hydratePayloads"],
-  hydratedByUrl: Map<string, Promise<void>>,
 ): (() => Promise<void>) | undefined {
   if (!hydratePayloads || descriptor.family === FAMILY.PYTHON) return undefined
   const resolved = resolveBrowserFamilyPayloads(allFamilies, descriptor)
@@ -274,19 +273,8 @@ function createFamilyPayloadLoader(
   let familyLoaded: Promise<void> | undefined
   return () => {
     if (familyLoaded) return familyLoaded
-    const pending = resolved.filter((payload) => !hydratedByUrl.has(payload.url))
-    const hydrateBatch = pending.length > 0 ? hydratePayloads(runtime, pending) : Promise.resolve()
-    for (const payload of pending) {
-      hydratedByUrl.set(payload.url, hydrateBatch)
-    }
-    const waitAll = Promise.all(
-      resolved.map((payload) => hydratedByUrl.get(payload.url) ?? Promise.resolve()),
-    ).then(() => undefined)
-    familyLoaded = waitAll.catch((error) => {
+    familyLoaded = hydratePayloads(runtime, resolved).catch((error) => {
       familyLoaded = undefined
-      for (const payload of pending) {
-        if (hydratedByUrl.get(payload.url) === hydrateBatch) hydratedByUrl.delete(payload.url)
-      }
       throw error
     })
     return familyLoaded
@@ -303,14 +291,12 @@ function buildScopePackages(
   runtime: Runtime,
   hydratePayloads: ExecuteBrowserManifestOptions["hydratePayloads"],
 ): ProgramPackage[] {
-  const hydratedByUrl = new Map<string, Promise<void>>()
   const packages: ProgramPackage[] = families.map((descriptor) => {
     const ensurePayloads = createFamilyPayloadLoader(
       allFamilies,
       descriptor,
       runtime,
       hydratePayloads,
-      hydratedByUrl,
     )
     return defineProgramPackage({
       name: descriptor.family,
@@ -409,7 +395,7 @@ async function runScopeInRuntime(params: {
         )
         if (pythonHooks) await pythonHooks.beforeCases(session)
         const finished = await runCases(session, groupCases)
-        pythonHooks?.afterCases(options.observedAssetPaths)
+        pythonHooks?.afterCases(options.observedAssetPaths.slice(observedBefore))
         return finished
       },
     )

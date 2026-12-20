@@ -427,31 +427,92 @@ describe("committed hardware receipts at release assembly", () => {
       })
       expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
 
-      // Negative CLI check: wrong released wasm sha256 fails closed.
-      expect(() =>
-        execFileSync(
-          process.execPath,
-          [
-            cliPath,
-            "validate",
-            emittedPcPath,
-            emittedM1Path,
-            "--family",
-            FAMILY.BLENDER,
-            "--wasm-sha256",
-            `blender=${OTHER_SHA}`,
-            "--profile",
-            HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
-            ...checkFlags,
-            ...suiteFlags,
-            "--release-commit",
-            releaseCommit,
-            "--repo-root",
-            repo,
-          ],
-          { cwd: repo, stdio: "pipe" },
-        ),
-      ).toThrow()
+      // Negative CLI checks: wrong sha, omitted --profile, omitted/duplicate --wasm-sha256, and trailing --output fail closed.
+      const runCliExpectFailure = (cliArgs: readonly string[]) => {
+        try {
+          execFileSync(process.execPath, [cliPath, ...cliArgs], {
+            cwd: repo,
+            stdio: "pipe",
+            encoding: "utf8",
+          })
+        } catch (error) {
+          const stderr = (error as { readonly stderr?: string | Buffer }).stderr
+          if (typeof stderr === "string") return stderr
+          if (Buffer.isBuffer(stderr)) return stderr.toString("utf8")
+          return ""
+        }
+        throw new Error(`Expected CLI to fail for args: ${cliArgs.join(" ")}`)
+      }
+      expect(
+        runCliExpectFailure([
+          "validate",
+          emittedPcPath,
+          emittedM1Path,
+          "--family",
+          FAMILY.BLENDER,
+          "--wasm-sha256",
+          `blender=${OTHER_SHA}`,
+          "--profile",
+          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          ...checkFlags,
+          ...suiteFlags,
+          "--release-commit",
+          releaseCommit,
+          "--repo-root",
+          repo,
+        ]),
+      ).toMatch(/matches the released wasm sha256/)
+      expect(
+        runCliExpectFailure([
+          "validate",
+          emittedPcPath,
+          "--family",
+          FAMILY.BLENDER,
+          "--wasm-sha256",
+          `blender=${OTHER_SHA}`,
+          "--release-commit",
+          releaseCommit,
+          "--repo-root",
+          repo,
+        ]),
+      ).toMatch(/validate requires at least one --profile/)
+      expect(
+        runCliExpectFailure([
+          "validate",
+          emittedPcPath,
+          "--family",
+          FAMILY.BLENDER,
+          "--profile",
+          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          ...checkFlags,
+          ...suiteFlags,
+          "--release-commit",
+          releaseCommit,
+          "--repo-root",
+          repo,
+        ]),
+      ).toMatch(/validate requires at least one --wasm-sha256/)
+      expect(
+        runCliExpectFailure([
+          "validate",
+          emittedPcPath,
+          "--family",
+          FAMILY.BLENDER,
+          "--wasm-sha256",
+          `blender=${RELEASED_SHA}`,
+          "--wasm-sha256",
+          `blender=${OTHER_SHA}`,
+          "--profile",
+          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          ...checkFlags,
+          ...suiteFlags,
+          "--release-commit",
+          releaseCommit,
+          "--repo-root",
+          repo,
+        ]),
+      ).toMatch(/Duplicate --wasm-sha256 for program "blender"/)
+      expect(runCliExpectFailure(["emit", "--input", rawPcPath, "--output"])).toMatch(/--output/)
     } finally {
       rmSync(repo, { recursive: true, force: true })
     }

@@ -18,8 +18,10 @@ import {
 import { DnsWorld, pageDnsTransport } from "./network-fixtures/dns-world.ts"
 import { pageTransport, UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
 import {
+  fetchVerifiedPayloadFiles,
   hydrateMountedPayloads,
-  parseDeterministicPayloadTar,
+  readResponseBytesBounded,
+  sha256HexWeb,
   type MountedPayloadFiles,
 } from "./payloads/browser-payload.ts"
 import type { PythonStdlibDescriptor } from "./payloads/python-descriptor.ts"
@@ -36,6 +38,7 @@ export type {
 
 const OWNED_PYTHON_PROBE_PATH = "/Lib/os.py"
 const PYTHON_WASM_ROUTE = "/dist/python/python.wasm"
+const HTTP_OK = 200
 
 function decodeBase64(encoded: string): Uint8Array {
   const binary = atob(encoded)
@@ -81,25 +84,18 @@ function installAssetFetchObserver(): {
   }
 }
 
-async function sha256HexBrowser(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  const digest = await crypto.subtle.digest("SHA-256", copy)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
 async function fetchVerifiedWasm(program: BrowserHelper): Promise<Uint8Array> {
   const response = await fetch(program.url)
-  if (!response.ok) {
+  if (response.status !== HTTP_OK) {
     throw new Error(`Failed to fetch ${program.url}: HTTP ${response.status}`)
   }
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  const bytes = await readResponseBytesBounded(response, program.bytes, program.id)
   if (bytes.byteLength !== program.bytes) {
     throw new Error(
       `Verified byte length mismatch for ${program.id}: ${bytes.byteLength} !== ${program.bytes}`,
     )
   }
-  const actualSha = await sha256HexBrowser(bytes)
+  const actualSha = await sha256HexWeb(bytes)
   if (actualSha !== program.sha256) {
     throw new Error(
       `Verified SHA-256 mismatch for ${program.id}: ${actualSha} !== ${program.sha256}`,
@@ -214,80 +210,26 @@ async function setupBrowserPython(
   }
 }
 
-async function gunzipPayloadBounded(
-  compressed: Uint8Array,
-  expectedTarBytes: number,
-  label: string,
-): Promise<Uint8Array> {
-  const stream = new DecompressionStream("gzip")
-  const writer = stream.writable.getWriter()
-  const reader = stream.readable.getReader()
-  const copy = new Uint8Array(compressed.byteLength)
-  copy.set(compressed)
-  const writePromise = writer
-    .write(copy)
-    .then(() => writer.close())
-    .catch(() => {})
-  const chunks: Uint8Array[] = []
-  let total = 0
-  try {
-    for (;;) {
-      const part = await reader.read()
-      if (part.done) break
-      total += part.value.byteLength
-      if (total > expectedTarBytes) {
-        await reader.cancel().catch(() => {})
-        throw new Error(`${label}: decompressed tar exceeds declared ${expectedTarBytes} bytes`)
-      }
-      chunks.push(part.value)
-    }
-    await writePromise
-  } finally {
-    reader.releaseLock()
-    writer.releaseLock()
-  }
-  const output = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    output.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return output
-}
-
-async function fetchVerifiedPayloadArchive(
-  payload: BrowserPayloadDescriptor,
-): Promise<MountedPayloadFiles> {
-  const response = await fetch(payload.url)
-  if (!response.ok) {
-    throw new Error(`Failed to fetch payload ${payload.url}: HTTP ${response.status}`)
-  }
-  const compressed = new Uint8Array(await response.arrayBuffer())
-  if (compressed.byteLength !== payload.descriptor.compressedBytes) {
-    throw new Error(
-      `Payload byte length mismatch for ${payload.filename}: ${compressed.byteLength} !== ${payload.descriptor.compressedBytes}`,
-    )
-  }
-  const actualSha = await sha256HexBrowser(compressed)
-  if (actualSha !== payload.descriptor.compressedSha256) {
-    throw new Error(
-      `Payload SHA-256 mismatch for ${payload.filename}: ${actualSha} !== ${payload.descriptor.compressedSha256}`,
-    )
-  }
-  const tarBytes = await gunzipPayloadBounded(
-    compressed,
-    payload.descriptor.tarBytes,
-    payload.filename,
-  )
-  const files = parseDeterministicPayloadTar(tarBytes, payload.descriptor, payload.filename)
-  return { label: payload.filename, mountPath: payload.mountPath, files }
-}
-
 async function hydrateBrowserPayloads(
   runtime: Runtime,
   payloads: readonly BrowserPayloadDescriptor[],
 ): Promise<void> {
-  const mounted = await Promise.all(payloads.map(fetchVerifiedPayloadArchive))
+  const mounted: MountedPayloadFiles[] = await Promise.all(
+    payloads.map(async (payload) => {
+      const files = await fetchVerifiedPayloadFiles(
+        location.href,
+        payload,
+        {
+          filename: payload.filename,
+          bytes: payload.descriptor.compressedBytes,
+          sha256: payload.descriptor.compressedSha256,
+        },
+        [],
+        new URL(payload.url, location.href).href,
+      )
+      return { label: payload.filename, mountPath: payload.mountPath, files }
+    }),
+  )
   await hydrateMountedPayloads(runtime.filesystem, mounted)
 }
 

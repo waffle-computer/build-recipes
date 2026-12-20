@@ -1,6 +1,13 @@
 import {
+  ENCODED_SHA256_MISMATCH_PREFIX,
+  fetchVerifiedPayloadFiles,
+  gunzipBounded,
+  HTTP_ERROR_PREFIX,
   hydrateMountedPayloads,
-  parseDeterministicPayloadTar,
+  INTEGRITY_ERROR_PREFIX,
+  readResponseBytesBounded,
+  sha256HexWeb,
+  verifyPayloadArchiveBytes,
   type MountedPayloadFiles,
   type PayloadMountFilesystem,
 } from "../tools/payloads/browser-payload.ts"
@@ -13,6 +20,17 @@ import {
   type ReleasePayload,
 } from "../tools/release-schema.ts"
 
+export {
+  ENCODED_SHA256_MISMATCH_PREFIX,
+  fetchVerifiedPayloadFiles,
+  gunzipBounded,
+  HTTP_ERROR_PREFIX,
+  INTEGRITY_ERROR_PREFIX,
+  readResponseBytesBounded,
+  sha256HexWeb,
+  verifyPayloadArchiveBytes,
+}
+
 export const CONSUMER_TRANSPORT = {
   RAW: "raw",
   GZIP: "gzip",
@@ -20,11 +38,8 @@ export const CONSUMER_TRANSPORT = {
 
 export type ConsumerTransport = (typeof CONSUMER_TRANSPORT)[keyof typeof CONSUMER_TRANSPORT]
 
-export const INTEGRITY_ERROR_PREFIX = "INTEGRITY_MISMATCH:"
-export const ENCODED_SHA256_MISMATCH_PREFIX = "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch:"
-export const HTTP_ERROR_PREFIX = "HTTP_ERROR:"
-
 const EXIT_KIND_START_FAILED = "start-failed"
+const HTTP_OK = 200
 const textDecoder = new TextDecoder()
 
 export interface CorruptProbeVerdict {
@@ -40,110 +55,10 @@ export interface ProbeRuntimeLike {
   ) => Promise<{ readonly exit?: { readonly kind?: string } }>
 }
 
-export async function sha256HexWeb(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  const digest = await crypto.subtle.digest("SHA-256", copy)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
-function concatChunks(chunks: readonly Uint8Array[], total: number): Uint8Array {
-  const output = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    output.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return output
-}
-
-async function cancelReaderQuietly(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
-  try {
-    await reader.cancel()
-  } catch {
-    // Best-effort cancellation on overflow before throwing the integrity error.
-  }
-}
-
-async function drainBoundedReader(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  maxBytes: number,
-  overflowMessage: string,
-): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = []
-  let total = 0
-  for (;;) {
-    const part = await reader.read()
-    if (part.done) break
-    const chunk = part.value
-    if (total + chunk.byteLength > maxBytes) {
-      await cancelReaderQuietly(reader)
-      throw new Error(overflowMessage)
-    }
-    chunks.push(chunk)
-    total += chunk.byteLength
-  }
-  return concatChunks(chunks, total)
-}
-
-/**
- * Stream a Response body up to `maxBytes`, cancelling the underlying reader immediately on
- * overflow rather than buffering an unbounded payload to EOF.
- */
-export async function readResponseBytesBounded(
-  response: Response,
-  maxBytes: number,
-  label: string,
-): Promise<Uint8Array> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
-    throw new Error(`Invalid maxBytes for ${label}`)
-  }
-  if (!response.body) {
-    throw new Error(`${INTEGRITY_ERROR_PREFIX} ${label} missing readable body`)
-  }
-  const reader = response.body.getReader()
-  try {
-    return await drainBoundedReader(
-      reader,
-      maxBytes,
-      `${INTEGRITY_ERROR_PREFIX} ${label} exceeds byte limit ${maxBytes}`,
-    )
-  } finally {
-    reader.releaseLock()
-  }
-}
-
-/**
- * Decompress a gzip companion stream while bounding decoded output to `maxBytes`.
- */
-export async function gunzipBounded(encoded: Uint8Array, maxBytes: number): Promise<Uint8Array> {
-  if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
-    throw new Error("Invalid maxBytes for gzip decompression")
-  }
-  const stream = new DecompressionStream("gzip")
-  const writer = stream.writable.getWriter()
-  const reader = stream.readable.getReader()
-  const copy = new Uint8Array(encoded.byteLength)
-  copy.set(encoded)
-  const writePromise = writer
-    .write(copy)
-    .then(() => writer.close())
-    .catch(() => {})
-  try {
-    const output = await drainBoundedReader(
-      reader,
-      maxBytes,
-      `${INTEGRITY_ERROR_PREFIX} Decompressed wasm exceeds declared raw byte length`,
-    )
-    await writePromise
-    return output
-  } catch (error) {
-    if (error instanceof Error && error.message.startsWith(INTEGRITY_ERROR_PREFIX)) throw error
-    throw new Error(`${INTEGRITY_ERROR_PREFIX} Gzip decompression failed: ${String(error)}`)
-  } finally {
-    reader.releaseLock()
-    writer.releaseLock()
-  }
+export interface ResolvedCatalogPayload {
+  readonly ownerFamily: string
+  readonly payload: ReleasePayload
+  readonly artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">
 }
 
 /**
@@ -173,7 +88,7 @@ export async function verifyAndParseCatalogBytes(
 }
 
 /**
- * Verify fetched payload bytes against catalog artifact metadata before WebAssembly instantiation.
+ * Verify fetched program bytes against catalog artifact metadata before WebAssembly instantiation.
  * Checks encoded byte length and encoded SHA-256 BEFORE any gzip decompression, then checks
  * decoded byte length and decoded SHA-256 for gzip companions.
  */
@@ -197,7 +112,7 @@ export async function verifyProgramPayloadBytes(
     throw new Error(`${ENCODED_SHA256_MISMATCH_PREFIX} ${fetchedSha} !== ${targetArtifact.sha256}`)
   }
   if (transport === CONSUMER_TRANSPORT.RAW) return fetchedBytes
-  const decoded = await gunzipBounded(fetchedBytes, rawArtifact.bytes)
+  const decoded = await gunzipBounded(fetchedBytes, rawArtifact.bytes, "wasm")
   if (decoded.byteLength !== rawArtifact.bytes) {
     throw new Error(
       `${INTEGRITY_ERROR_PREFIX} Decoded byte length mismatch: ${decoded.byteLength} !== ${rawArtifact.bytes}`,
@@ -231,7 +146,7 @@ export async function fetchVerifiedProgramBytes(
   const url = urlOverride ?? new URL(targetArtifact.filename, assetBase).href
   if (!urlOverride) fetchedUrls.push(url)
   const response = await fetch(url, { mode: "cors", credentials: "omit" })
-  if (response.status !== 200) {
+  if (response.status !== HTTP_OK) {
     throw new Error(`${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP ${response.status}`)
   }
   const fetched = await readResponseBytesBounded(
@@ -240,12 +155,6 @@ export async function fetchVerifiedProgramBytes(
     targetArtifact.filename,
   )
   return verifyProgramPayloadBytes(fetched, rawArtifact, gzipArtifact, transport)
-}
-
-export interface ResolvedCatalogPayload {
-  readonly ownerFamily: string
-  readonly payload: ReleasePayload
-  readonly artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256" | "mediaType">
 }
 
 function resolvePayloadArtifact(
@@ -319,48 +228,6 @@ export function resolveCatalogPayloads(
     addPayload(owner.name, payload)
   }
   return resolved
-}
-
-/**
- * Verify compressed payload bytes against descriptor/artifact SHA-256 BEFORE decompression,
- * gunzip with the declared `tarBytes` bound, and strictly parse the deterministic tar stream.
- */
-export async function verifyPayloadArchiveBytes(
-  fetchedBytes: Uint8Array,
-  payload: ReleasePayload,
-  artifact: Pick<ReleaseArtifact, "bytes" | "sha256">,
-): Promise<ReadonlyMap<string, Uint8Array>> {
-  if (fetchedBytes.byteLength !== artifact.bytes) {
-    throw new Error(
-      `${INTEGRITY_ERROR_PREFIX} Encoded byte length mismatch for ${payload.filename}: ${fetchedBytes.byteLength} !== ${artifact.bytes}`,
-    )
-  }
-  const actualSha = await sha256HexWeb(fetchedBytes)
-  if (actualSha !== artifact.sha256) {
-    throw new Error(`${ENCODED_SHA256_MISMATCH_PREFIX} ${actualSha} !== ${artifact.sha256}`)
-  }
-  const tarBytes = await gunzipBounded(fetchedBytes, payload.descriptor.tarBytes)
-  return parseDeterministicPayloadTar(tarBytes, payload.descriptor, payload.filename)
-}
-
-/**
- * Fetch, verify, decompress, and parse a declared release payload `.tgz` archive.
- */
-export async function fetchVerifiedPayloadFiles(
-  assetBase: string,
-  payload: ReleasePayload,
-  artifact: Pick<ReleaseArtifact, "filename" | "bytes" | "sha256">,
-  fetchedUrls: string[],
-  urlOverride?: string,
-): Promise<ReadonlyMap<string, Uint8Array>> {
-  const url = urlOverride ?? new URL(payload.filename, assetBase).href
-  if (!urlOverride) fetchedUrls.push(url)
-  const response = await fetch(url, { mode: "cors", credentials: "omit" })
-  if (response.status !== 200) {
-    throw new Error(`${HTTP_ERROR_PREFIX} Payload fetch failed: HTTP ${response.status}`)
-  }
-  const fetched = await readResponseBytesBounded(response, artifact.bytes, payload.filename)
-  return verifyPayloadArchiveBytes(fetched, payload, artifact)
 }
 
 /**

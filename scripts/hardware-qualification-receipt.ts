@@ -337,7 +337,7 @@ export function writeHardwareReceipt(
   return receipt
 }
 
-function isGitAncestor(repoRoot: string, commit: string, descendant: string): boolean {
+export function isGitAncestor(repoRoot: string, commit: string, descendant: string): boolean {
   try {
     execFileSync("git", ["merge-base", "--is-ancestor", commit, descendant], {
       cwd: repoRoot,
@@ -366,8 +366,8 @@ function runEmitCli(argv: readonly string[]): void {
   const suites: string[] = []
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
-    if (arg === "--input") inputPath = argv[++index]
-    else if (arg === "--output") outputPath = argv[++index]
+    if (arg === "--input") inputPath = assertNonEmptyString(argv[++index], "--input")
+    else if (arg === "--output") outputPath = assertNonEmptyString(argv[++index], "--output")
     else if (arg === "--gl-check") glChecks.push(assertNonEmptyString(argv[++index], "--gl-check"))
     else if (arg === "--suite") suites.push(assertNonEmptyString(argv[++index], "--suite"))
     else throw new Error(`Unknown emit argument: ${arg}`)
@@ -413,6 +413,7 @@ function runValidateCli(argv: readonly string[]): void {
       suites.push(assertNonEmptyString(argv[++index], "--suite"))
     } else if (arg === "--wasm-sha256") {
       const [program, sha] = parseProgramShaFlag(assertNonEmptyString(argv[++index], arg))
+      assert.ok(!wasmShaByProgram.has(program), `Duplicate --wasm-sha256 for program "${program}"`)
       wasmShaByProgram.set(program, sha)
     } else if (arg && !arg.startsWith("-")) {
       receiptPaths.push(resolve(arg))
@@ -424,6 +425,11 @@ function runValidateCli(argv: readonly string[]): void {
   const family = assertNonEmptyString(familyRaw, "--family")
   assert.ok(KNOWN_FAMILY_SET.has(family), `Unknown --family: "${family}"`)
   assert.ok(receiptPaths.length > 0, "validate requires at least one receipt file path")
+  assert.ok(profiles.length > 0, "validate requires at least one --profile")
+  assert.ok(
+    wasmShaByProgram.size > 0,
+    "validate requires at least one --wasm-sha256 <program>=<sha256>",
+  )
   const resolvedReleaseCommit = releaseCommit
     ? assertLowerHex40(releaseCommit, "--release-commit")
     : assertLowerHex40(

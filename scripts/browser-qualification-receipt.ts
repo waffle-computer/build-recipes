@@ -147,8 +147,9 @@ function parseAndVerifyFetchedUrl(
       return { url, matchedFilename: filename }
     }
   }
+  const allowedList = Array.from(allowedFilenames).join(", ")
   throw new Error(
-    `${label}: fetched URL path "${parsed.pathname}" does not match expected artifact "${expectedProgramFilename}"`,
+    `${label}: fetched URL path "${parsed.pathname}" does not match expected artifact "${expectedProgramFilename}" (allowed: ${allowedList})`,
   )
 }
 

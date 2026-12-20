@@ -4,30 +4,41 @@ import { describe, expect, test } from "bun:test"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import { describePayloadArchive } from "./archive.ts"
 import {
+  DeterministicPayloadTar,
+  gunzipBounded,
   hydrateMountedPayloads,
+  inflateDeterministicPayloadTar,
   joinMountPath,
   parseDeterministicPayloadTar,
   type PayloadMountFilesystem,
+  type PayloadWriteOptions,
 } from "./browser-payload.ts"
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
-function makeMemoryFs(): {
+function makeMemoryFs(initial?: ReadonlyMap<string, Uint8Array>): {
   readonly fs: PayloadMountFilesystem
   readonly dirs: string[]
   readonly files: Map<string, Uint8Array>
+  readonly writeOptions: Map<string, PayloadWriteOptions | undefined>
 } {
   const dirs: string[] = []
-  const files = new Map<string, Uint8Array>()
+  const files = new Map<string, Uint8Array>(initial)
+  const writeOptions = new Map<string, PayloadWriteOptions | undefined>()
   return {
     dirs,
     files,
+    writeOptions,
     fs: {
       mkdirp: async (path: string) => {
         dirs.push(path)
       },
-      writeFile: async (path: string, data: Uint8Array) => {
+      writeFile: async (path: string, data: Uint8Array, options?: PayloadWriteOptions) => {
+        if (options?.exclusive && files.has(path)) {
+          throw new Error(`EEXIST: file already exists: ${path}`)
+        }
+        writeOptions.set(path, options)
         files.set(path, data)
       },
     },
@@ -57,6 +68,22 @@ describe("generic browser payload tar parser and mount hydrator", () => {
     expect(Array.from(parsed.keys())).toEqual(["datafiles/colormanagement/config.ocio", longMember])
     expect(decoder.decode(parsed.get("datafiles/colormanagement/config.ocio"))).toBe("ocio: 2\n")
     expect(decoder.decode(parsed.get(longMember))).toBe("# blender ui\n")
+
+    // Streaming over arbitrary chunk boundaries and streaming gzip inflate match identically.
+    const streamed = new DeterministicPayloadTar(described.descriptor, {
+      label: "blender-resources.tgz",
+    })
+    for (let offset = 0; offset < tarBytes.byteLength; offset += 37) {
+      streamed.push(tarBytes.subarray(offset, offset + 37))
+    }
+    expect(Array.from(streamed.finish().keys())).toEqual(Array.from(parsed.keys()))
+    return inflateDeterministicPayloadTar(
+      new Uint8Array(archive),
+      described.descriptor,
+      "blender-resources.tgz",
+    ).then((inflated) => {
+      expect(decoder.decode(inflated.get(longMember))).toBe("# blender ui\n")
+    })
   })
 
   test("rejects descriptor drift, symlinks, bad checksums, non-zero padding, and file/dir collisions", () => {
@@ -107,7 +134,7 @@ describe("generic browser payload tar parser and mount hydrator", () => {
       { path: "a/target", bytes: encoder.encode("x"), mode: 0o644 },
     ])
     expect(() => describePayloadArchive(symlinkArchive, "symlink.tgz")).toThrow(
-      /unsupported non-regular tar entry type '2'|must not contain symlinks/,
+      /expected regular tar file|unexpected tar link/,
     )
     const symlinkTar = new Uint8Array(gunzipSync(symlinkArchive))
     expect(() =>
@@ -122,9 +149,7 @@ describe("generic browser payload tar parser and mount hydrator", () => {
       { path: "datafiles", bytes: encoder.encode("file"), mode: 0o644 },
       { path: "datafiles/a.txt", bytes: encoder.encode("nested"), mode: 0o644 },
     ])
-    expect(() => describePayloadArchive(collidingArchive, "collide.tgz")).toThrow(
-      /collides with directory prefix/,
-    )
+    expect(() => describePayloadArchive(collidingArchive, "collide.tgz")).toThrow(/path collision/)
     const collidingTar = new Uint8Array(gunzipSync(collidingArchive))
     expect(() =>
       parseDeterministicPayloadTar(
@@ -141,10 +166,12 @@ describe("generic browser payload tar parser and mount hydrator", () => {
       "/usr/share/blender/5.2/datafiles/colormanagement/config.ocio",
     )
     for (const badMount of ["", "usr/share", "/usr/share/", "/usr/../etc", "/usr//share"]) {
-      expect(() => joinMountPath(badMount, "a.txt")).toThrow(/mountPath|unsafe/)
+      expect(() => joinMountPath(badMount, "a.txt")).toThrow(/mountPath|segment|absolute/)
     }
     for (const badMember of ["", "/abs", "a/../b", "a//b", "a\\b"]) {
-      expect(() => joinMountPath("/usr/share/blender/5.2", badMember)).toThrow(/unsafe/)
+      expect(() => joinMountPath("/usr/share/blender/5.2", badMember)).toThrow(
+        /memberPath|relative|segment/,
+      )
     }
   })
 
@@ -216,5 +243,32 @@ describe("generic browser payload tar parser and mount hydrator", () => {
       /path collision between file "\/usr\/share\/app"/,
     )
     expect(prefixColliding.files.size).toBe(0)
+
+    // Mounting onto an existing VFS file fails closed via { exclusive: true }.
+    expect(files.size).toBe(3)
+    const prePopulated = makeMemoryFs(
+      new Map([["/usr/bin/blender", encoder.encode("installed-binary")]]),
+    )
+    await assert.rejects(
+      hydrateMountedPayloads(prePopulated.fs, [
+        {
+          label: "evil/overwrite",
+          mountPath: "/usr/bin",
+          files: new Map([["blender", encoder.encode("tampered")]]),
+        },
+      ]),
+      /EEXIST: file already exists: \/usr\/bin\/blender/,
+    )
+    expect(decoder.decode(prePopulated.files.get("/usr/bin/blender"))).toBe("installed-binary")
+  })
+
+  test("gunzipBounded names the caller label on overflow", async () => {
+    const archive = createDeterministicTarGz([
+      { path: "a.txt", bytes: encoder.encode("hello world"), mode: 0o644 },
+    ])
+    await assert.rejects(
+      gunzipBounded(new Uint8Array(archive), 512, "blender-resources.tgz"),
+      /Decompressed blender-resources\.tgz exceeds declared byte length \(512\)/,
+    )
   })
 })
