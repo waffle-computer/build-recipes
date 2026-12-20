@@ -10,7 +10,12 @@ import {
 import type { OfflineRawRebuildContext } from "../tools/offline/family-offline-proof.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { parseCliArgs } from "./build-family.ts"
-import { buildFamilySpecs, pkgDir } from "./build-family-specs.ts"
+import {
+  blenderProducerSpec,
+  buildFamilySpecs,
+  pkgDir,
+  producerSpecForFamily,
+} from "./build-family-specs.ts"
 
 test.each(ONBOARDED_FAMILIES_LIST)(
   "%s verify steps are exactly its required verify gates",
@@ -80,4 +85,25 @@ test("btop rebuilds the raw file offline only with the hydrated threaded sysroot
     ],
   ])
   expect(routes).toEqual([{ routeId: "btop-upstream-cxx", wasmPath: "/output/btop.wasm" }])
+})
+
+test("blender producer spec configures, installs, and verifies packages/blender", () => {
+  const spec = blenderProducerSpec()
+  expect(producerSpecForFamily(FAMILY.BLENDER)).toEqual(spec)
+  expect(spec.family).toBe(FAMILY.BLENDER)
+  expect(spec.prepareSteps.map((step) => step.name)).toEqual(["blender:configure"])
+  expect(spec.buildSteps.map((step) => step.name)).toEqual(["blender:install"])
+  expect(spec.verifySteps.map((step) => step.name)).toEqual([
+    "blender:test:unit",
+    "blender:test:limits",
+    "blender:test:core",
+    "blender:test:corpus",
+    "blender:typecheck",
+  ])
+  expect(spec.rawRoutes).toEqual([
+    {
+      routeId: "blender-upstream-cxx",
+      wasmPath: join(pkgDir(FAMILY.BLENDER), ".build/install/usr/bin/blender.wasm"),
+    },
+  ])
 })

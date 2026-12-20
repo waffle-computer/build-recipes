@@ -439,11 +439,12 @@ describe("family SPDX license closure", () => {
     }
   })
 
-  test("derives valid upstream license declarations and existing license files for all onboarded families", () => {
+  test("derives valid upstream license declarations and existing license files for all onboarded families and blender", () => {
     const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
       assertFamilyLicenseMetadataValid(repoRoot, family)
     }
+    assertFamilyLicenseMetadataValid(repoRoot, FAMILY.BLENDER)
   })
 
   test("dash admitted license bundle and notices include full canonical GPL-2.0 text beyond the Debian pointer", () => {
@@ -525,7 +526,7 @@ describe("family SPDX license closure", () => {
 
 function assertFamilyLicenseMetadataValid(
   repoRoot: string,
-  family: (typeof ONBOARDED_FAMILIES_LIST)[number],
+  family: (typeof ONBOARDED_FAMILIES_LIST)[number] | typeof FAMILY.BLENDER,
 ): void {
   const metadata = FAMILY_LICENSE_METADATA[family]
   expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
@@ -533,7 +534,7 @@ function assertFamilyLicenseMetadataValid(
     expect(existsSync(licenseFileSourcePath(repoRoot, family, file))).toBe(true)
   }
   const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
-  if (FIRST_PARTY_FAMILIES.has(family)) {
+  if (family !== FAMILY.BLENDER && FIRST_PARTY_FAMILIES.has(family)) {
     expect(upstreams.length).toBe(0)
     return
   }

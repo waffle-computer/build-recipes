@@ -5,10 +5,14 @@ import { pathToFileURL } from "node:url"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
+  expandRequiredProviderFamilies,
+  FAMILY_PAYLOAD_REQUIRES,
   GUEST_CRATES,
   type BrowserEngine,
   type CanonicalFamily,
   type GuestCrate,
+  type KnownFamily,
+  type ReleasePayloadRequirement,
 } from "../tools/release-schema.ts"
 import { HARDWARE_RECEIPT_ROOT } from "./hardware-qualification-receipt.ts"
 import {
@@ -107,6 +111,9 @@ export type CiPlanInput = {
   readonly onboardedFamilies?: readonly CanonicalFamily[]
   readonly onboardedGuestCrates?: readonly GuestCrate[]
   readonly staticLibraryLock?: StaticLibraryLock
+  readonly requiresByFamily?: Readonly<
+    Partial<Record<KnownFamily, readonly ReleasePayloadRequirement[]>>
+  >
 }
 
 export type CiPlanResult = {
@@ -390,6 +397,7 @@ const BLENDER_INPUTS = [
   "tools/notices/",
   "tools/offline/",
   "tools/payloads/archive.ts",
+  "tools/payloads/blender.ts",
   "tools/payloads/python-descriptor.ts",
   "tools/pinned-source.ts",
   "tools/process-group.ts",
@@ -481,8 +489,16 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
         changes.staticLibraries,
       )
     : { groups: [], families: new Set<CanonicalFamily>() }
+  const requestedFamilies = expandRequiredProviderFamilies(
+    Array.from(changes.families.union(staticLibs.families)),
+    input.requiresByFamily ?? FAMILY_PAYLOAD_REQUIRES,
+  )
   const families = filterCanonicalFamilies(
-    changes.families.union(staticLibs.families),
+    new Set(
+      requestedFamilies.filter((family): family is CanonicalFamily =>
+        CANONICAL_FAMILY_SET.has(family),
+      ),
+    ),
     onboarded.families,
   )
   const selection: PlanSelection = {

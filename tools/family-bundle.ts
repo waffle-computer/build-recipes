@@ -30,14 +30,16 @@ import {
 import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
+  assertBlenderCommand,
   assertBtopCommand,
   assertMountPath,
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
-  CANONICAL_PROGRAMS,
   expectedMediaTypeForFilename,
+  RELEASE_PROGRAMS,
   requiredTargetsForFamily,
   WASI_TARGETS,
-  type CanonicalFamily,
+  type KnownFamily,
   type ReleasePayload,
   type WasiTargetName,
 } from "./release-schema.ts"
@@ -130,7 +132,7 @@ export interface FamilyBundleEvidenceFile {
 export interface FamilyBundleManifest {
   readonly schema: typeof FAMILY_BUNDLE_SCHEMA
   readonly qualificationMode: QualificationMode
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly sourceDirectory: string
   readonly sourceCommit: string
   readonly sourceTree: string
@@ -308,10 +310,7 @@ function parseEvidenceFileRecord(value: unknown, index: number): FamilyBundleEvi
   }
 }
 
-function parseBundleManifest(
-  rawText: string,
-  expectedFamily: CanonicalFamily,
-): FamilyBundleManifest {
+function parseBundleManifest(rawText: string, expectedFamily: KnownFamily): FamilyBundleManifest {
   const parsed = assertPlainObject(
     parseStrictJson(rawText),
     "family bundle manifest",
@@ -472,7 +471,7 @@ function verifySpdxUpstreamComponents(
     readonly version?: unknown
     readonly declaredSpdx?: unknown
   }[],
-  expectedFamily: CanonicalFamily,
+  expectedFamily: KnownFamily,
   repoRoot: string,
 ): void {
   if (!isOnboardedFamily(expectedFamily)) return
@@ -504,7 +503,7 @@ function verifySpdxUpstreamComponents(
 
 function verifySpdxClosureBindings(
   spdxBytes: Buffer,
-  expectedFamily: CanonicalFamily,
+  expectedFamily: KnownFamily,
   publicByName: ReadonlyMap<string, FamilyBundlePublicFile>,
   repoRoot: string,
 ): void {
@@ -624,6 +623,7 @@ function verifyProgramAgainstInventory(
     `Program ${program.id} target ${program.target} is not allowed for this family`,
   )
   if (program.id === BTOP_PROGRAM_ID) assertBtopCommand(program)
+  if (program.id === BLENDER_PROGRAM_ID) assertBlenderCommand(program)
   const checkedIn = inventoryById.get(program.id)
   if (requireCheckedInInventory) {
     assert.ok(
@@ -673,7 +673,7 @@ function verifyProgramEntries(
     `Bundle ${manifest.family} manifest.payloads disagree with the admitted payload archives`,
   )
   const actualIds = manifest.programs.map((program) => program.id).toSorted()
-  const expectedIds = Array.from(CANONICAL_PROGRAMS[manifest.family]).toSorted()
+  const expectedIds = Array.from(RELEASE_PROGRAMS[manifest.family]).toSorted()
   assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)
 
   verifyUniqueInstallPaths(manifest.programs)
@@ -860,7 +860,7 @@ function verifyBundleEvidenceInventory(
 
 export function verifyFamilyBundleDirectory(
   bundleDirectory: string,
-  expectedFamily: CanonicalFamily,
+  expectedFamily: KnownFamily,
   options: VerifyFamilyBundleOptions | string = {},
 ): VerifiedFamilyBundle {
   const normalizedOptions: VerifyFamilyBundleOptions =

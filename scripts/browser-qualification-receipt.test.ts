@@ -16,6 +16,8 @@ import {
 } from "./browser-qualification-receipt.ts"
 import { assertCommandOutcome } from "./program-registry-consumer.ts"
 import {
+  BLENDER_BACKGROUND_PROBE,
+  BLENDER_GUI_PROBE,
   NO_HARDWARE_REQUIREMENT,
   ORDINARY_EXIT_KIND,
   QUALIFICATION_POLICY_BY_FAMILY,
@@ -179,4 +181,20 @@ test("verifies multi-probe run+refuse receipts with own non-root payloads and cr
       ),
     /does not match expected artifact "awk\.wasm"/,
   )
+})
+
+test("blender qualification policy requires blender-resources.tgz, python-stdlib.tgz, and hardware profiles", () => {
+  assert.deepEqual(expectedConsumerPayloadFilenames(FAMILY.BLENDER), [
+    "blender-resources.tgz",
+    "python-stdlib.tgz",
+  ])
+  const probes = requiredConsumerProbes([FAMILY.BLENDER, FAMILY.PYTHON])
+  assert.deepEqual(
+    probes.map(({ family, probe }) => `${family}/${probe.name}`),
+    [`blender/${BLENDER_BACKGROUND_PROBE}`, `blender/${BLENDER_GUI_PROBE}`, "python/smoke"],
+  )
+  const policy = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER]
+  assert.deepEqual(policy.hardware.profiles, ["pc-nvidia-vulkan", "m1-metal"])
+  assert.equal(policy.hardware.glChecks.length, 4)
+  assert.equal(policy.hardware.suites.length, 3)
 })

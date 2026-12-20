@@ -1,12 +1,14 @@
 import {
   BASH_PROGRAM_ID,
+  BLENDER_CONTRACT,
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   DASH_PROGRAM_ID,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
   type BrowserEngine,
-  type CanonicalFamily,
+  type KnownFamily,
 } from "../tools/release-schema.ts"
 
 export const PROBE_OUTCOME = { RUN: "run", REFUSE: "refuse" } as const
@@ -79,6 +81,22 @@ export function refuseExpectation(
   return expectation
 }
 
+export const BLENDER_HARDWARE_GL_CHECKS = [
+  "glVersionAtLeast43",
+  "shaderStorageBlocksAtLeast12",
+  "arbShaderDrawParameters",
+  "arbClipControl",
+] as const
+
+export const BLENDER_HARDWARE_SUITES = [
+  "gui-first-light",
+  "workbench-modeling",
+  "eevee-render",
+] as const
+
+export const BLENDER_BACKGROUND_PROBE = "background"
+export const BLENDER_GUI_PROBE = "gui-refusal"
+
 export interface ConsumerCommandSpec {
   readonly family: string
   readonly programId: string
@@ -89,6 +107,7 @@ export interface ConsumerCommandSpec {
   readonly expectedStdout?: string
   readonly expectedStdoutContains?: string
   readonly expectedStderr?: string
+  readonly expectedStderrContains?: string
 }
 
 export interface ConsumerProbe extends ConsumerCommandSpec {
@@ -135,7 +154,7 @@ function hostedRunPolicy(command: ConsumerCommandSpec): FamilyQualificationPolic
 
 /** Per-family hosted-engine probe expectations and required lab hardware profiles. */
 export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
-  Record<CanonicalFamily, FamilyQualificationPolicy>
+  Record<KnownFamily, FamilyQualificationPolicy>
 > = {
   [FAMILY.AWK]: hostedRunPolicy({
     family: FAMILY.AWK,
@@ -153,6 +172,50 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
   }),
+  [FAMILY.BLENDER]: {
+    probes: [
+      {
+        name: BLENDER_BACKGROUND_PROBE,
+        family: FAMILY.BLENDER,
+        programId: BLENDER_PROGRAM_ID,
+        path: BLENDER_CONTRACT.installPath,
+        argv: [
+          "-b",
+          "--factory-startup",
+          "--python-expr",
+          'import bpy, requests, attrs; print("consumer-ok", bpy.app.version_string, bpy.utils.resource_path("SYSTEM"))',
+        ],
+        env: { HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
+        expectedStatus: 0,
+        expectedStdoutContains: `consumer-ok 5.2.6 LTS ${BLENDER_CONTRACT.resourcesMountPath}`,
+        expectedStderrContains: "",
+        expect: {
+          chromium: RUN_EXPECTATION,
+          firefox: RUN_EXPECTATION,
+          webkit: RUN_EXPECTATION,
+        },
+      },
+      {
+        name: BLENDER_GUI_PROBE,
+        family: FAMILY.BLENDER,
+        programId: BLENDER_PROGRAM_ID,
+        path: BLENDER_CONTRACT.installPath,
+        argv: ["--factory-startup"],
+        env: { HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
+        expectedStatus: 1,
+        expect: {
+          chromium: refuseExpectation(REFUSAL_REASON.GL_FLOOR, 1, "GHOST"),
+          firefox: refuseExpectation(REFUSAL_REASON.WEBGPU_UNAVAILABLE, 1, "GHOST"),
+          webkit: refuseExpectation(REFUSAL_REASON.WEBGPU_UNAVAILABLE, 1, "GHOST"),
+        },
+      },
+    ],
+    hardware: {
+      profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
+      glChecks: BLENDER_HARDWARE_GL_CHECKS,
+      suites: BLENDER_HARDWARE_SUITES,
+    },
+  },
   [FAMILY.BTOP]: hostedRunPolicy({
     family: FAMILY.BTOP,
     programId: BTOP_PROGRAM_ID,

@@ -16,10 +16,10 @@ import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   BROWSER_ENGINES,
-  CANONICAL_FAMILIES,
   FAMILY,
+  RELEASE_FAMILIES,
   type BrowserEngine,
-  type CanonicalFamily,
+  type KnownFamily,
 } from "../tools/release-schema.ts"
 import {
   downloadAndExtractSingleArtifact,
@@ -134,11 +134,11 @@ export function selectAssembleArtifacts(
     readonly sha: string
     readonly runId: string
     readonly runAttempt: string
-    readonly families: readonly CanonicalFamily[]
+    readonly families: readonly KnownFamily[]
   },
 ): {
   readonly families: readonly {
-    readonly family: CanonicalFamily
+    readonly family: KnownFamily
     readonly artifact: GitHubArtifact
   }[]
   readonly browsers: readonly {
@@ -216,7 +216,7 @@ export function selectAssembledArtifactForPublish(
   return chosen
 }
 
-function parseFamiliesCsv(raw: string): CanonicalFamily[] {
+function parseFamiliesCsv(raw: string): KnownFamily[] {
   const seen = new Set<string>()
   const families = raw
     .split(",")
@@ -224,12 +224,12 @@ function parseFamiliesCsv(raw: string): CanonicalFamily[] {
     .filter((entry) => entry.length > 0)
     .map((entry) => {
       assert.ok(
-        (CANONICAL_FAMILIES as readonly string[]).includes(entry),
+        (RELEASE_FAMILIES as readonly string[]).includes(entry),
         `Unknown canonical family: ${entry}`,
       )
       assert.ok(!seen.has(entry), `Duplicate family: ${entry}`)
       seen.add(entry)
-      return entry as CanonicalFamily
+      return entry as KnownFamily
     })
   assert.ok(families.length > 0, "At least one family must be selected")
   return families
@@ -242,7 +242,7 @@ interface ParsedCli {
   readonly runAttempt: string
   readonly sha: string
   readonly destDir: string
-  readonly families?: readonly CanonicalFamily[]
+  readonly families?: readonly KnownFamily[]
   readonly artifactId?: number
   readonly expectedCatalogSha256?: string
 }

@@ -43,6 +43,7 @@ import {
   PYTHON_CONTRACT,
   SUPERVISED_THREAD,
   type CanonicalFamily,
+  type KnownFamily,
 } from "./release-schema.ts"
 
 const encoder = new TextEncoder()
@@ -1217,10 +1218,12 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
   )
 
 export function acceptanceCasesForFamilies(
-  families: readonly CanonicalFamily[],
+  families: readonly KnownFamily[],
 ): FamilyAcceptanceCase[] {
-  const selected = new Set(families)
+  const selected = new Set<KnownFamily>(families)
   return CANONICAL_FAMILY_ACCEPTANCE_CASES.filter((entry) =>
-    [entry.family].concat(entry.needs ?? []).every((family) => selected.has(family)),
+    ([entry.family] as readonly KnownFamily[])
+      .concat(entry.needs ?? [])
+      .every((family) => selected.has(family)),
   )
 }

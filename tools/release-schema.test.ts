@@ -1,16 +1,24 @@
 import { describe, expect, test } from "bun:test"
 import {
   BASE_FAMILIES,
+  BLENDER_CONTRACT,
+  BLENDER_PROGRAM_ID,
+  BLENDER_RESOURCES_MOUNT_PATH,
+  BLENDER_RESOURCES_PAYLOAD,
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAMS,
   CANONICAL_PROGRAM_COUNT,
   COPYLEFT_OPT_IN_FAMILIES,
+  expandRequiredProviderFamilies,
   FAMILY,
+  FAMILY_PAYLOADS,
+  FAMILY_PAYLOAD_REQUIRES,
   LICENSE_POLICY,
   MEDIA_TYPES,
   PYTHON_CONTRACT,
   PYTHON_STDLIB_PAYLOAD,
   payloadFilename,
+  RELEASE_FAMILIES,
   RELEASE_OPERATIONS,
   RELEASE_SCHEMA_VERSION,
   REQUIRED_SYMBOL_PROGRAM_IDS,
@@ -607,6 +615,115 @@ describe("waffle-program-release/5 schema", () => {
 
     expect(() => validateBaseLicensePolicy([], ["coreutils", "findutils"])).toThrow(
       /fixed 5-family base set/,
+    )
+  })
+
+  test("declares blender v5 payloads, python/stdlib requirement, provider closure, and strict validation", () => {
+    expect(FAMILY_PAYLOADS[FAMILY.BLENDER]).toEqual([
+      { name: BLENDER_RESOURCES_PAYLOAD, mountPath: BLENDER_RESOURCES_MOUNT_PATH },
+    ])
+    expect(FAMILY_PAYLOAD_REQUIRES[FAMILY.BLENDER]).toEqual([
+      { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
+    ])
+    expect(expandRequiredProviderFamilies([FAMILY.BLENDER])).toEqual([
+      FAMILY.BLENDER,
+      FAMILY.PYTHON,
+    ])
+    expect(RELEASE_FAMILIES).toContain(FAMILY.BLENDER)
+    expect(CANONICAL_FAMILIES).not.toContain(FAMILY.BLENDER)
+
+    const makeBlenderFamily = () => {
+      const artifacts: Array<Record<string, unknown>> = [
+        {
+          filename: "blender-NOTICES.txt",
+          path: "dist/THIRD_PARTY_NOTICES.txt",
+          bytes: 4096,
+          sha256: hex64(902),
+          mediaType: MEDIA_TYPES.text,
+        },
+        ...makeProgramArtifacts(BLENDER_PROGRAM_ID, 900),
+      ]
+      const payloads: PayloadFixture[] = [
+        addPayloadFixture(
+          artifacts,
+          FAMILY.BLENDER,
+          BLENDER_RESOURCES_PAYLOAD,
+          BLENDER_RESOURCES_MOUNT_PATH,
+          901,
+        ),
+      ]
+      const sourceSha = hex64(903)
+      return {
+        name: FAMILY.BLENDER,
+        sourceDirectory: "packages/blender",
+        sourceTree: TREE_SHA,
+        waffleHostInterface: 8,
+        programs: [
+          {
+            id: BLENDER_PROGRAM_ID,
+            target: WASI_TARGETS.wasip1Threads,
+            path: BLENDER_CONTRACT.installPath as string,
+            aliases: [] as string[],
+            wasm: "blender.wasm",
+            gzip: "blender.wasm.gz",
+            brotli: "blender.wasm.br",
+            derivation: "blender-program.json",
+            prepared: { profile: "supervised-thread", fork: null },
+          },
+        ],
+        artifacts,
+        spdx: { schema: "waffle-spdx-closure/1", family: FAMILY.BLENDER, category: "copyleft" },
+        correspondingSource: {
+          schema: SOURCE_RECEIPT_SCHEMA,
+          filename: `blender-source-${sourceSha}.tar.gz`,
+          bytes: 65536,
+          sha256: sourceSha,
+          manifestSha256: hex64(904),
+          sourceCommit: COMMIT_RECIPES,
+          sourceTree: TREE_SHA,
+        },
+        payloads,
+        requires: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }] as Array<{
+          family: string
+          payload: string
+        }>,
+      }
+    }
+
+    const validBlender = validateReleaseFamily(makeBlenderFamily())
+    expect(validBlender.name).toBe(FAMILY.BLENDER)
+    expect(validBlender.requires).toEqual([
+      { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
+    ])
+
+    // Full 17-family catalog (16 canonical + blender) validates cleanly in RELEASE_FAMILIES order.
+    const full = makeFullCatalogFixture()
+    const withBlender = {
+      ...full,
+      families: [...full.families, makeBlenderFamily()].toSorted((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
+    }
+    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(17)
+
+    // Subset catalog with blender without python fails closed.
+    expect(() =>
+      validateReleaseCatalog({
+        ...full,
+        operation: RELEASE_OPERATIONS.dryRun,
+        families: [makeBlenderFamily()],
+      }),
+    ).toThrow(/requires payload "python\/stdlib"/)
+
+    // Wrong install path or missing python/stdlib requirement fails closed.
+    const wrongPath = makeBlenderFamily()
+    wrongPath.programs[0]!.path = "/bin/blender"
+    expect(() => validateReleaseFamily(wrongPath)).toThrow(/must install at \/usr\/bin\/blender/)
+
+    const missingRequires = makeBlenderFamily()
+    missingRequires.requires = []
+    expect(() => validateReleaseFamily(missingRequires)).toThrow(
+      /blender requires only the resources payload/,
     )
   })
 })

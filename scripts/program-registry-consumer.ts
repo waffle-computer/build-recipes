@@ -446,6 +446,13 @@ function assertRunOutcome(
       `Expected stdout to include ${JSON.stringify(spec.expectedStdoutContains)}, got ${JSON.stringify(command.stdout)}`,
     )
   }
+  if (spec.expectedStderrContains !== undefined) {
+    assert.ok(
+      command.stderr.includes(spec.expectedStderrContains),
+      `Expected stderr to include ${JSON.stringify(spec.expectedStderrContains)}, got ${JSON.stringify(command.stderr)}`,
+    )
+    return
+  }
   assert.equal(command.stderr, spec.expectedStderr ?? "")
 }
 

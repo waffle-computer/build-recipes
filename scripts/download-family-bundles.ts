@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { CANONICAL_FAMILIES, type CanonicalFamily } from "../tools/release-schema.ts"
+import { RELEASE_FAMILIES, type KnownFamily } from "../tools/release-schema.ts"
 
 export const DOWNLOAD_RECEIPT_SCHEMA = "waffle-family-download/1" as const
 export const DOWNLOAD_RECEIPT_FILENAME = "download-receipt.json"
@@ -39,13 +39,13 @@ export interface DownloadCliArgs {
   readonly runId: string
   readonly runAttempt: string
   readonly sha: string
-  readonly families: readonly CanonicalFamily[]
-  readonly downloadFamilies: readonly CanonicalFamily[]
+  readonly families: readonly KnownFamily[]
+  readonly downloadFamilies: readonly KnownFamily[]
   readonly destDir: string
 }
 
 export interface DownloadedFamilyArtifactRecord {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly artifactId: number
   readonly artifactName: string
   readonly zipDigest: string
@@ -66,7 +66,7 @@ function sha256Hex(bytes: Uint8Array): string {
 }
 
 export function familyArtifactName(
-  family: CanonicalFamily,
+  family: KnownFamily,
   sha: string,
   runId: string,
   runAttempt: string,
@@ -109,12 +109,12 @@ export function parseCliArgs(
     .filter((entry) => entry.length > 0)
     .map((entry) => {
       assert.ok(
-        (CANONICAL_FAMILIES as readonly string[]).includes(entry),
+        (RELEASE_FAMILIES as readonly string[]).includes(entry),
         `Unknown canonical family: ${entry}`,
       )
       assert.ok(!seen.has(entry), `Duplicate family in --families: ${entry}`)
       seen.add(entry)
-      return entry as CanonicalFamily
+      return entry as KnownFamily
     })
   assert.ok(families.length > 0, "At least one family is required")
   const downloadFamilies = parseOnlyFilter(onlyRaw, families)
@@ -123,20 +123,20 @@ export function parseCliArgs(
 
 function parseOnlyFilter(
   onlyRaw: string | undefined,
-  families: readonly CanonicalFamily[],
-): readonly CanonicalFamily[] {
+  families: readonly KnownFamily[],
+): readonly KnownFamily[] {
   if (!onlyRaw) return families
-  const planned = new Set<CanonicalFamily>(families)
-  const seen = new Set<CanonicalFamily>()
-  const selected: CanonicalFamily[] = []
+  const planned = new Set<KnownFamily>(families)
+  const seen = new Set<KnownFamily>()
+  const selected: KnownFamily[] = []
   for (const part of onlyRaw.split(",")) {
     const entry = part.trim()
     if (entry.length === 0) continue
     assert.ok(
-      (CANONICAL_FAMILIES as readonly string[]).includes(entry),
+      (RELEASE_FAMILIES as readonly string[]).includes(entry),
       `Unknown canonical family in --only: ${entry}`,
     )
-    const family = entry as CanonicalFamily
+    const family = entry as KnownFamily
     assert.ok(!seen.has(family), `Duplicate family in --only: ${family}`)
     seen.add(family)
     if (planned.has(family)) selected.push(family)
@@ -148,8 +148,8 @@ function parseOnlyFilter(
 export function selectAttemptFamilyArtifacts(
   allArtifacts: readonly GitHubArtifact[],
   selection: Pick<DownloadCliArgs, "families" | "sha" | "runId" | "runAttempt">,
-): readonly { readonly family: CanonicalFamily; readonly artifact: GitHubArtifact }[] {
-  const expectedByName = new Map<string, CanonicalFamily>()
+): readonly { readonly family: KnownFamily; readonly artifact: GitHubArtifact }[] {
+  const expectedByName = new Map<string, KnownFamily>()
   for (const family of selection.families) {
     expectedByName.set(
       familyArtifactName(family, selection.sha, selection.runId, selection.runAttempt),
@@ -169,7 +169,7 @@ export function selectAttemptFamilyArtifacts(
     )
   }
 
-  const selected: { readonly family: CanonicalFamily; readonly artifact: GitHubArtifact }[] = []
+  const selected: { readonly family: KnownFamily; readonly artifact: GitHubArtifact }[] = []
   for (const [canonicalName, family] of expectedByName) {
     const matches = familyArtifacts.filter((artifact) => artifact.name === canonicalName)
     assert.equal(
@@ -405,7 +405,7 @@ export async function downloadAndExtractSingleArtifact(
 }
 
 async function downloadAndExtractArtifact(
-  family: CanonicalFamily,
+  family: KnownFamily,
   artifact: GitHubArtifact,
   token: string,
   targetDir: string,
@@ -421,7 +421,7 @@ async function main(): Promise<void> {
 
   const allArtifacts = await listAllRunArtifacts(args.repo, args.runId, token)
   const selected = selectAttemptFamilyArtifacts(allArtifacts, args)
-  const wanted = new Set<CanonicalFamily>(args.downloadFamilies)
+  const wanted = new Set<KnownFamily>(args.downloadFamilies)
   const toDownload = selected.filter((entry) => wanted.has(entry.family))
   assert.ok(toDownload.length > 0, "No family artifacts selected for download")
 

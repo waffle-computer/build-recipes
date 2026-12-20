@@ -6,7 +6,9 @@ import {
   CANONICAL_FAMILIES,
   FAMILY,
   GUEST_CRATES,
+  PYTHON_STDLIB_PAYLOAD,
 } from "../tools/release-schema.ts"
+import { parseReleaseFamiliesSelection } from "./program-release-preflight.ts"
 import {
   STATIC_LIBRARY_GROUP,
   STATIC_LIBRARY_GROUPS,
@@ -558,6 +560,24 @@ describe("ci-plan matrix selection", () => {
     ).toBe(budget.ciTotalJobsFull)
     expect(1 + CANONICAL_FAMILIES.length + BROWSER_ENGINES.length + 1 + 1 + 1).toBe(
       budget.releaseTotalJobsFull,
+    )
+  })
+
+  test("expands required payload provider families in CI planning and release preflight", () => {
+    const plan = planCiMatrix({
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/awk/scripts/build.ts"],
+      requiresByFamily: {
+        [FAMILY.AWK]: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
+      },
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedFamilies)
+    expect(plan.families.family).toEqual([FAMILY.AWK, FAMILY.PYTHON])
+
+    expect(parseReleaseFamiliesSelection("blender", false)).toEqual([FAMILY.BLENDER, FAMILY.PYTHON])
+    expect(parseReleaseFamiliesSelection("all", true)).toEqual([...CANONICAL_FAMILIES])
+    expect(() => parseReleaseFamiliesSelection("blender", true)).toThrow(
+      /Live publication requires all/,
     )
   })
 })

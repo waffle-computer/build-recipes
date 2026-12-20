@@ -4,7 +4,7 @@ import { resolve } from "node:path"
 import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../json-strict.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
-import { FAMILY } from "../release-schema.ts"
+import { FAMILY, type KnownFamily } from "../release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBS_ARCHIVE_SOURCE,
@@ -103,6 +103,15 @@ export function pinnedUpstreamArchivesForFamily(
   return familyOwnArchives(family, repoRoot).concat(
     pinnedStaticLibraryArchives(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? []),
   )
+}
+
+export function pinnedUpstreamArchivesForReleaseFamily(
+  family: KnownFamily,
+  repoRoot: string,
+): readonly PinnedUpstreamArchive[] {
+  if (family === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
+  if (isUpstreamArchiveFamily(family)) return pinnedUpstreamArchivesForFamily(family, repoRoot)
+  return []
 }
 
 function pinnedArchives(

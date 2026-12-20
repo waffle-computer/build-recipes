@@ -40,8 +40,7 @@ import {
   parseStrictJson,
 } from "../tools/json-strict.ts"
 import {
-  isUpstreamArchiveFamily,
-  pinnedUpstreamArchivesForFamily,
+  pinnedUpstreamArchivesForReleaseFamily,
   upstreamArchiveEntryPath,
 } from "../tools/offline/upstream-archives.ts"
 import type { PackageSpdxClosure } from "../tools/program-license-closure.ts"
@@ -63,7 +62,6 @@ import {
   BASE_FAMILIES,
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
-  CANONICAL_PROGRAMS,
   COPYLEFT_OPT_IN_FAMILIES,
   expectedAssetBase,
   FAMILY,
@@ -71,14 +69,15 @@ import {
   LICENSE_POLICY,
   MEDIA_TYPES,
   RELEASE_OPERATIONS,
+  RELEASE_PROGRAMS,
   RELEASE_SCHEMA_VERSION,
   SOURCE_RECEIPT_SCHEMA,
   TAG_STATES,
   validateBaseLicensePolicy,
   validateReleaseCatalog,
   type BrowserEngine,
-  type CanonicalFamily,
   type FamilyLicenseClassification,
+  type KnownFamily,
   type ProgramReleaseCatalog,
   type ReleaseArtifact,
   type ReleaseFamily,
@@ -135,8 +134,8 @@ export interface AssembleReleaseOptions {
   readonly skipTagCheckoutCheck?: boolean
   readonly sourceCommitOverride?: string
   readonly mainRef?: string
-  readonly resolveUpstreamArchives?: typeof pinnedUpstreamArchivesForFamily
-  readonly hardwareRequirement?: (family: CanonicalFamily) => HardwareRequirement
+  readonly resolveUpstreamArchives?: typeof pinnedUpstreamArchivesForReleaseFamily
+  readonly hardwareRequirement?: (family: KnownFamily) => HardwareRequirement
 }
 
 export interface AssembledReleaseResult {
@@ -150,7 +149,7 @@ export interface AssembledReleaseResult {
   readonly assetsDir: string
   readonly catalogSha256: string
   readonly catalogBytes: number
-  readonly families: readonly CanonicalFamily[]
+  readonly families: readonly KnownFamily[]
   readonly payloadCount: number
   readonly sourceArchiveCount: number
 }
@@ -160,7 +159,7 @@ interface VerifiedBrowserReceipt {
   readonly version: string
   readonly sdkLockSha256: string
   readonly families: readonly {
-    readonly family: CanonicalFamily
+    readonly family: KnownFamily
     readonly manifestSha256: string
     readonly runId: string
     readonly runAttempt: string
@@ -188,11 +187,11 @@ function runGit(repoRoot: string, args: readonly string[]): string {
 
 function parseDownloadReceipt(
   receiptPath: string,
-  expectedFamilies: readonly CanonicalFamily[],
+  expectedFamilies: readonly KnownFamily[],
   sourceCommit: string,
   expectedRunId?: string,
   expectedRunAttempt?: string,
-): ReadonlyMap<CanonicalFamily, DownloadedFamilyArtifactRecord> {
+): ReadonlyMap<KnownFamily, DownloadedFamilyArtifactRecord> {
   assertNoSymlinkPath(receiptPath)
   const parsed = parseStrictJson(
     readFileSync(receiptPath, "utf8"),
@@ -204,8 +203,8 @@ function parseDownloadReceipt(
     assert.equal(parsed.runAttempt, expectedRunAttempt, "Download receipt runAttempt mismatch")
   }
   assert.ok(Array.isArray(parsed.families), "Download receipt missing families array")
-  const byFamily = new Map<CanonicalFamily, DownloadedFamilyArtifactRecord>()
-  const names: CanonicalFamily[] = []
+  const byFamily = new Map<KnownFamily, DownloadedFamilyArtifactRecord>()
+  const names: KnownFamily[] = []
   for (const item of parsed.families) {
     assert.ok(!byFamily.has(item.family), `Duplicate family in download receipt: ${item.family}`)
     byFamily.set(item.family, item)
@@ -243,7 +242,7 @@ function verifyBrowserReceiptForEngine(
   engine: BrowserEngine,
   bundles: readonly VerifiedFamilyBundle[],
   sdkLockSha256: string,
-  downloadRecords?: ReadonlyMap<CanonicalFamily, DownloadedFamilyArtifactRecord>,
+  downloadRecords?: ReadonlyMap<KnownFamily, DownloadedFamilyArtifactRecord>,
   expectedRunId?: string,
   expectedRunAttempt?: string,
 ): VerifiedBrowserReceipt {
@@ -338,7 +337,7 @@ function verifyBrowserReceiptForEngine(
 
 function committedHardwareReceipts(
   repoRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
   trackedBlobs: ReadonlyMap<string, string>,
 ): readonly HardwareReceiptFile[] {
   const prefix = `${HARDWARE_RECEIPT_ROOT}/${family}/`
@@ -352,7 +351,7 @@ export interface CommittedHardwareReceiptCheck {
   readonly releaseCommit: string
   /** Blob ids by path for every file tracked at `releaseCommit`. */
   readonly trackedBlobs: ReadonlyMap<string, string>
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly releasedWasmSha256: ReadonlyMap<string, string>
   readonly requirement: HardwareRequirement
 }
@@ -423,7 +422,7 @@ function verifyBundlePairGuestSha(
 
 export function verifyPairQualificationReceipt(
   receiptPath: string,
-  bundlesByFamily: ReadonlyMap<CanonicalFamily, VerifiedFamilyBundle>,
+  bundlesByFamily: ReadonlyMap<KnownFamily, VerifiedFamilyBundle>,
   sourceCommit: string,
   sdkLockSha256: string,
   expectedRunId?: string,
@@ -524,7 +523,7 @@ function listTrackedBlobsAtCommit(
 }
 
 function assertArchivedBlobMatchesCommit(
-  family: CanonicalFamily,
+  family: KnownFamily,
   relPath: string,
   expectedOid: string,
   archivedFiles: ReadonlyMap<string, Buffer>,
@@ -540,10 +539,10 @@ function assertArchivedBlobMatchesCommit(
 
 function assertCorrespondingSourceCoversTaggedInputs(
   repoRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
   trackedBlobs: ReadonlyMap<string, string>,
   archivedFiles: ReadonlyMap<string, Buffer>,
-  resolveUpstreamArchives: typeof pinnedUpstreamArchivesForFamily,
+  resolveUpstreamArchives: typeof pinnedUpstreamArchivesForReleaseFamily,
 ): void {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
     requiredSourceInputsForFamily(family)
@@ -573,7 +572,6 @@ function assertCorrespondingSourceCoversTaggedInputs(
       `Source archive for ${family} modified tracked file ${archivedPath}`,
     )
   }
-  if (!isUpstreamArchiveFamily(family)) return
   for (const archive of resolveUpstreamArchives(family, repoRoot)) {
     const entryPath = upstreamArchiveEntryPath(archive.sha256)
     const archived = archivedFiles.get(entryPath)
@@ -599,7 +597,7 @@ function verifyFamilySourceArchiveAsData(
   trackedBlobs: ReadonlyMap<string, string>,
   lock: WaffleSdkLock,
   spdxObj: PackageSpdxClosure,
-  resolveUpstreamArchives: typeof pinnedUpstreamArchivesForFamily,
+  resolveUpstreamArchives: typeof pinnedUpstreamArchivesForReleaseFamily,
 ): { readonly archivePath: string; readonly receipt: CorrespondingSourceReceipt } {
   const family = bundle.manifest.family
   const receiptPath = join(bundle.bundleDir, "evidence", "source-receipt.json")
@@ -659,7 +657,7 @@ function verifyFamilySourceArchiveAsData(
 
 function buildCanonicalReleasePrograms(bundle: VerifiedFamilyBundle): readonly ReleaseProgram[] {
   const byId = new Map(bundle.manifest.programs.map((program) => [program.id, program]))
-  return CANONICAL_PROGRAMS[bundle.manifest.family].map((programId) => {
+  return RELEASE_PROGRAMS[bundle.manifest.family].map((programId) => {
     const entry = byId.get(programId)
     assert.ok(entry, `Bundle ${bundle.manifest.family} missing canonical program ${programId}`)
     return {
@@ -718,7 +716,7 @@ function buildReleaseFamilyEntry(
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
 
 function verifyVerifiedLicenseTextMap(
-  family: CanonicalFamily,
+  family: KnownFamily,
   spdx: PackageSpdxClosure,
   publicDigestMap: ReadonlyMap<string, string>,
   admittedLicenseFilenames: ReadonlySet<string>,
@@ -751,7 +749,7 @@ function verifyVerifiedLicenseTextMap(
 }
 
 function verifyComponentLicenseRefs(
-  family: CanonicalFamily,
+  family: KnownFamily,
   componentName: string,
   refs: readonly { readonly path?: unknown; readonly sha256?: unknown }[],
   admittedLicenseFilenames: ReadonlySet<string>,
@@ -877,7 +875,7 @@ function rederiveFamilyLicenseClassification(
 
 function buildLicenseGate(
   bundles: readonly VerifiedFamilyBundle[],
-  spdxByFamily: ReadonlyMap<CanonicalFamily, PackageSpdxClosure>,
+  spdxByFamily: ReadonlyMap<KnownFamily, PackageSpdxClosure>,
 ): Readonly<Record<string, unknown>> {
   const classifications = bundles.map((bundle) =>
     rederiveFamilyLicenseClassification(bundle, spdxByFamily.get(bundle.manifest.family)!),
@@ -917,9 +915,11 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   const isPublish = options.operation === RELEASE_OPERATIONS.publish
   const selectedFamilies = parseReleaseFamiliesSelection(options.familiesRaw, isPublish)
   if (isPublish) {
+    const selectedSet = new Set<KnownFamily>(selectedFamilies)
+    const missing = CANONICAL_FAMILIES.filter((family) => !selectedSet.has(family))
     assert.equal(
-      selectedFamilies.length,
-      CANONICAL_FAMILIES.length,
+      missing.length,
+      0,
       `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families`,
     )
   }
@@ -960,8 +960,8 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   const expectedReleaseTag =
     options.expectedReleaseTag ?? (process.env.GITHUB_ACTIONS === "true" ? options.tag : undefined)
   const bundles: VerifiedFamilyBundle[] = []
-  const bundlesByFamily = new Map<CanonicalFamily, VerifiedFamilyBundle>()
-  const spdxByFamily = new Map<CanonicalFamily, PackageSpdxClosure>()
+  const bundlesByFamily = new Map<KnownFamily, VerifiedFamilyBundle>()
+  const spdxByFamily = new Map<KnownFamily, PackageSpdxClosure>()
   for (const family of selectedFamilies) {
     const bundle = verifyFamilyBundleDirectory(join(resolve(options.bundlesDir), family), family, {
       repoRoot,
@@ -1019,7 +1019,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   const trackedBlobs = listTrackedBlobsAtCommit(repoRoot, sourceCommit)
   const hardwareRequirementFor =
     options.hardwareRequirement ??
-    ((family: CanonicalFamily) => QUALIFICATION_POLICY_BY_FAMILY[family].hardware)
+    ((family: KnownFamily) => QUALIFICATION_POLICY_BY_FAMILY[family].hardware)
   for (const bundle of bundles) {
     verifyCommittedHardwareReceipts({
       repoRoot,
@@ -1032,7 +1032,8 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   }
 
   // 5. Verify corresponding-source archives strictly AS DATA against tagged Git tree and lock.
-  const resolveUpstreamArchives = options.resolveUpstreamArchives ?? pinnedUpstreamArchivesForFamily
+  const resolveUpstreamArchives =
+    options.resolveUpstreamArchives ?? pinnedUpstreamArchivesForReleaseFamily
   const releaseFamilies: ReleaseFamily[] = []
   const sourceArchivePaths: { readonly filename: string; readonly fullPath: string }[] = []
   for (const bundle of bundles) {

@@ -8,7 +8,7 @@ import {
   pinnedWasiLibcVersion,
   type UpstreamLicenseDeclaration,
 } from "./program-license-closure.ts"
-import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
+import { FAMILY, type KnownFamily, type WasiTargetName } from "./release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   readStaticLibraryLock,
@@ -80,7 +80,7 @@ export interface LicenseFileCopy {
 
 export function licenseFileSourcePath(
   repoRoot: string,
-  family: OnboardedFamily,
+  family: KnownFamily,
   copy: LicenseFileCopy,
 ): string {
   const base =
@@ -129,7 +129,21 @@ export interface FamilyLicenseMetadata {
   readonly extraLicenseFiles: readonly LicenseFileCopy[]
 }
 
-export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLicenseMetadata>> = {
+export const BLENDER_LICENSE_METADATA: FamilyLicenseMetadata = {
+  declaredSpdx: "GPL-3.0-or-later",
+  packageLicenseFiles: [
+    { sourceRelative: "LICENSE", publicFilename: "blender-license-LICENSE.txt" },
+    { sourceRelative: "licenses/COPYING.txt", publicFilename: "blender-license-COPYING.txt" },
+  ],
+  extraLicenseFiles: [
+    {
+      sourceRelative: "licenses/release-license-license.md.txt",
+      publicFilename: "blender-license-release-license-license.md.txt",
+    },
+  ],
+}
+
+export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicenseMetadata>> = {
   awk: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" }],
@@ -160,6 +174,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
+  [FAMILY.BLENDER]: BLENDER_LICENSE_METADATA,
   [FAMILY.BTOP]: BTOP_LICENSE_METADATA,
   coreutils: {
     declaredSpdx: "MIT AND X11-distribute-modifications-variant",
@@ -470,12 +485,12 @@ const GIT_BROWSER_HELPERS = [
   { id: FixtureName.HOOK, path: "/hooks/pre-commit", aliases: [] },
 ].map((helper) => ({ ...helper, evidence: `evidence/${helper.id}.wasm` }))
 
-export function browserHelpers(family: CanonicalFamily) {
+export function browserHelpers(family: KnownFamily) {
   return family === FAMILY.GIT_WASI ? GIT_BROWSER_HELPERS : []
 }
 
 export function assertBrowserHelperFetches(
-  families: readonly CanonicalFamily[],
+  families: readonly KnownFamily[],
   fetches: unknown,
 ): void {
   for (const { evidence } of families.flatMap(browserHelpers)) {
@@ -502,7 +517,7 @@ export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<
   ],
 }
 
-export function requiredColdEvidencePathsForFamily(family: CanonicalFamily): readonly string[] {
+export function requiredColdEvidencePathsForFamily(family: KnownFamily): readonly string[] {
   const extra = isOnboardedFamily(family)
     ? FAMILY_EXTRA_EVIDENCE_FILES[family].map((rel) => `evidence/${rel.split("/").pop()!}`)
     : []
@@ -510,7 +525,7 @@ export function requiredColdEvidencePathsForFamily(family: CanonicalFamily): rea
   return ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair).toSorted()
 }
 
-export function admittedLicenseFilenamesForFamily(family: CanonicalFamily): ReadonlySet<string> {
+export function admittedLicenseFilenamesForFamily(family: KnownFamily): ReadonlySet<string> {
   const meta = FAMILY_LICENSE_METADATA[family]
   const names = meta.packageLicenseFiles
     .concat(meta.extraLicenseFiles)
@@ -519,7 +534,7 @@ export function admittedLicenseFilenamesForFamily(family: CanonicalFamily): Read
   return new Set(names)
 }
 
-export function isOnboardedFamily(family: CanonicalFamily): family is OnboardedFamily {
+export function isOnboardedFamily(family: KnownFamily): family is OnboardedFamily {
   return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family)
 }
 
@@ -547,7 +562,7 @@ export function requiredGatesForFamily(
 
 export function readFamilyInventory(
   repoRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
 ): PackageInventoryManifest {
   const inventoryPath = join(repoRoot, "packages", family, "package-artifacts.json")
   return JSON.parse(readFileSync(inventoryPath, "utf8")) as PackageInventoryManifest
@@ -615,7 +630,7 @@ interface PythonProvenanceLock {
   readonly release: string
 }
 
-function readPackageJsonFile(repoRoot: string, family: OnboardedFamily, relPath: string): unknown {
+function readPackageJsonFile(repoRoot: string, family: KnownFamily, relPath: string): unknown {
   return JSON.parse(readFileSync(join(repoRoot, "packages", family, relPath), "utf8"))
 }
 
@@ -683,9 +698,47 @@ function deriveRustRecipeUpstreams(
 /** Upstreams a family ships: its own source lock plus the static libraries it links. */
 export function deriveUpstreamsFromSourceLock(
   repoRoot: string,
-  family: OnboardedFamily,
+  family: KnownFamily,
 ): readonly UpstreamLicenseDeclaration[] {
+  if (family === FAMILY.BLENDER) return deriveBlenderUpstreams(repoRoot)
   return familyOwnUpstreams(repoRoot, family).concat(staticLibraryUpstreams(repoRoot, family))
+}
+
+function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDeclaration[] {
+  const lock = readPackageJsonFile(repoRoot, FAMILY.BLENDER, "sources.lock.json") as {
+    readonly upstream: {
+      readonly blender: {
+        readonly name: string
+        readonly version: string
+        readonly spdx: string
+      }
+    }
+    readonly pythonPackages: Readonly<
+      Record<string, { readonly version: string; readonly spdx: string }>
+    >
+  }
+  const { blender } = lock.upstream
+  const wheels: UpstreamLicenseDeclaration[] = Object.keys(lock.pythonPackages)
+    .toSorted()
+    .map((name) => ({
+      name,
+      version: lock.pythonPackages[name]!.version,
+      declaredSpdx: lock.pythonPackages[name]!.spdx,
+      licenseTextPaths: ["blender-NOTICES.txt"],
+    }))
+  const primary: readonly UpstreamLicenseDeclaration[] = [
+    {
+      name: blender.name,
+      version: blender.version,
+      declaredSpdx: blender.spdx,
+      licenseTextPaths: [
+        "blender-license-COPYING.txt",
+        "blender-license-release-license-license.md.txt",
+        "blender-NOTICES.txt",
+      ],
+    },
+  ]
+  return primary.concat(wheels)
 }
 
 function familyOwnUpstreams(
