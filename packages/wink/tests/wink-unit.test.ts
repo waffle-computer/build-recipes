@@ -62,6 +62,7 @@ import {
   PASS_PLACEHOLDER,
   SMOKE_PASS_LABEL,
 } from "./smoke-report.ts"
+import { runTintStrongCasUnitSuite } from "./tint-strong-cas.ts"
 
 /**
  * Hang cap for tests that run clang, spawn child processes, or hash and extract real
@@ -1001,5 +1002,13 @@ describe("Wink built .wasm debug and custom:name stripping", () => {
     "all built Wink demos strip name and .debug_* custom sections",
     testBuiltWinkDemosStripDebugAndNameSections,
     DEMO_STRIP_TEST_TIMEOUT_MS,
+  )
+})
+
+describe("Tint SPIR-V reader strong atomic compare-exchange lowering", () => {
+  test(
+    "both AST and IR readers emit .exchanged retry loops and handle spurious weak failures",
+    runTintStrongCasUnitSuite,
+    SUBPROCESS_TEST_TIMEOUT_MS,
   )
 })

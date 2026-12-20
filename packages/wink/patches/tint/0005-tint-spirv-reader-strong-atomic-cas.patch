@@ -1,0 +1,94 @@
+Upstream base: https://dawn.googlesource.com/dawn @ cdda346c7ce9483630118c275e20ee128b736afb
+License: BSD-3-Clause (Dawn).
+Purpose: Preserve strong SPIR-V OpAtomicCompareExchange semantics in both AST and IR readers by retrying WGSL atomicCompareExchangeWeak on spurious weak failures (!exchanged && old_value == expected).
+
+--- a/src/tint/lang/spirv/reader/ast_lower/atomics.cc
++++ b/src/tint/lang/spirv/reader/ast_lower/atomics.cc
+@@ -101,18 +101,7 @@
+ 
+                     // Replace all callsites of this stub to a call to the real builtin
+                     if (stub->builtin == wgsl::BuiltinFn::kAtomicCompareExchangeWeak) {
+-                        // atomicCompareExchangeWeak returns a struct, so insert a call to it above
+-                        // the current statement, and replace the current call with the struct's
+-                        // `old_value` member.
+-                        auto* block = call->Stmt()->Block()->Declaration();
+-                        auto old_value = b.Symbols().New("old_value");
+-                        auto old_value_decl = b.Decl(b.Let(
+-                            old_value,
+-                            b.MemberAccessor(b.Call(wgsl::str(stub->builtin), std::move(out_args)),
+-                                             "old_value")));
+-                        ctx.InsertBefore(block->statements, call->Stmt()->Declaration(),
+-                                         old_value_decl);
+-                        ctx.Replace(call->Declaration(), b.Expr(old_value));
++                        EmitStrongCompareExchange(call, std::move(out_args), sem->ReturnType());
+                     } else {
+                         ctx.Replace(call->Declaration(),
+                                     b.Call(wgsl::str(stub->builtin), std::move(out_args)));
+@@ -173,6 +162,39 @@
+     }
+ 
+   private:
++    void EmitStrongCompareExchange(const sem::Call* call,
++                                   VectorRef<const ast::Expression*> out_args,
++                                   const core::type::Type* return_type) {
++        // SPIR-V OpAtomicCompareExchange has strong semantics, whereas WGSL's
++        // atomicCompareExchangeWeak may spuriously return exchanged == false with
++        // old_value == expected. Evaluate pointer, expected, and value once and
++        // retry until exchanged or a genuine mismatch is observed.
++        auto* block = call->Stmt()->Block()->Declaration();
++        auto* stmt = call->Stmt()->Declaration();
++        auto cas_ptr = b.Symbols().New("cas_ptr");
++        auto cas_expected = b.Symbols().New("cas_expected");
++        auto cas_value = b.Symbols().New("cas_value");
++        auto cas_res = b.Symbols().New("cas_res");
++        auto old_value = b.Symbols().New("old_value");
++
++        ctx.InsertBefore(block->statements, stmt, b.Decl(b.Let(cas_ptr, out_args[0])));
++        ctx.InsertBefore(block->statements, stmt, b.Decl(b.Let(cas_expected, out_args[1])));
++        ctx.InsertBefore(block->statements, stmt, b.Decl(b.Let(cas_value, out_args[2])));
++        ctx.InsertBefore(block->statements, stmt,
++                         b.Decl(b.Var(old_value, CreateASTTypeFor(ctx, return_type))));
++
++        auto* cas_call = b.Call(wgsl::str(wgsl::BuiltinFn::kAtomicCompareExchangeWeak),
++                                b.Expr(cas_ptr), b.Expr(cas_expected), b.Expr(cas_value));
++        auto* done_cond = b.LogicalOr(b.MemberAccessor(cas_res, "exchanged"),
++                                      b.NotEqual(b.Expr(old_value), b.Expr(cas_expected)));
++        auto* retry_loop = b.Loop(b.Block(
++            b.Decl(b.Let(cas_res, cas_call)),
++            b.Assign(old_value, b.MemberAccessor(cas_res, "old_value")),
++            b.If(done_cond, b.Block(b.Break()))));
++        ctx.InsertBefore(block->statements, stmt, retry_loop);
++        ctx.Replace(call->Declaration(), b.Expr(old_value));
++    }
++
+     ForkedStruct& Fork(const core::type::Struct* str) {
+         auto& forked = forked_structs[str];
+         if (!forked.name.IsValid()) {
+--- a/src/tint/lang/spirv/reader/lower/atomics.cc
++++ b/src/tint/lang/spirv/reader/lower/atomics.cc
+@@ -220,9 +220,22 @@
+ 
+             auto* strct =
+                 core::type::CreateAtomicCompareExchangeResult(ty, ir.symbols, val->Type());
+-
+-            auto* bi = b.Call(strct, core::BuiltinFn::kAtomicCompareExchangeWeak, var, comp, val);
+-            b.AccessWithResult(call->DetachResult(), bi, 0_u);
++            auto* old_var = b.Var(ty.ptr(core::AddressSpace::kFunction, val->Type()));
++            auto* loop = b.Loop();
++            b.Append(loop->Body(), [&] {
++                auto* res =
++                    b.Call(strct, core::BuiltinFn::kAtomicCompareExchangeWeak, var, comp, val);
++                auto* old_value = b.Access(val->Type(), res, 0_u);
++                auto* exchanged = b.Access(ty.bool_(), res, 1_u);
++                b.Store(old_var, old_value);
++                auto* if_exchanged = b.If(exchanged);
++                b.Append(if_exchanged->True(), [&] { b.ExitLoop(loop); });
++                auto* if_mismatch = b.If(b.NotEqual(ty.bool_(), old_value, comp));
++                b.Append(if_mismatch->True(), [&] { b.ExitLoop(loop); });
++                b.Continue(loop);
++            });
++            b.Append(loop->Continuing(), [&] { b.NextIteration(loop); });
++            b.LoadWithResult(call->DetachResult(), old_var);
+         });
+         call->Destroy();
+     }

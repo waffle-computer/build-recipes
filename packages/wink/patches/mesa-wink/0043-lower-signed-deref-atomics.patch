@@ -97,7 +97,7 @@
     NIR_PASS(_, nir, nir_shader_intrinsics_pass, gex_wgpu_scale_shared_offset,
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -2698,6 +2698,232 @@
+@@ -2698,6 +2698,250 @@
     p_glDeleteVertexArrays(1, &vao);
  }
  
@@ -174,8 +174,9 @@
 +         (uint32_t)got_bounds[0], (uint32_t)got_bounds[1],
 +         (uint32_t)want_near, (uint32_t)want_far);
 +
-+   /* 2. Direct SSBO signed min/max (edge values + return values), unsigned guard,
-+    * and uvec2 bitmask64_test SSBO load sanity check. */
++   /* 2. Direct SSBO signed min/max (edge values + return values including
++    * no-change calls, plus a nested branch/loop dynamic-index update),
++    * unsigned guard, and uvec2 bitmask64_test SSBO load sanity check. */
 +   const char *direct_cs =
 +      "#version 430 core\n"
 +      "layout(local_size_x = 1) in;\n"
@@ -184,12 +185,15 @@
 +      "  int smax_val;\n"
 +      "  int ret_min_a;\n"
 +      "  int ret_min_b;\n"
++      "  int ret_min_c;\n"
 +      "  int ret_max_a;\n"
 +      "  int ret_max_b;\n"
++      "  int ret_max_c;\n"
 +      "  uint umin_val;\n"
 +      "  uint umax_val;\n"
 +      "  uvec2 mask_in;\n"
 +      "  uint mask_bits;\n"
++      "  int dyn_vals[2];\n"
 +      "};\n"
 +      "bool bitmask64_test(uvec2 bitmask, uint bit_index) {\n"
 +      "  uint w = (bit_index >= 32u) ? bitmask.y : bitmask.x;\n"
@@ -198,10 +202,10 @@
 +      "void main() {\n"
 +      "  ret_min_a = atomicMin(smin_val, -10);\n"
 +      "  ret_min_b = atomicMin(smin_val, int(0x80000000u));\n"
-+      "  atomicMin(smin_val, 5);\n"
++      "  ret_min_c = atomicMin(smin_val, 5);\n"
 +      "  ret_max_a = atomicMax(smax_val, -20);\n"
 +      "  ret_max_b = atomicMax(smax_val, 2147483647);\n"
-+      "  atomicMax(smax_val, -1);\n"
++      "  ret_max_c = atomicMax(smax_val, -1);\n"
 +      "  atomicMin(umin_val, 0x7fffffffu);\n"
 +      "  atomicMax(umax_val, 0x80000000u);\n"
 +      "  uint bits = 0u;\n"
@@ -210,34 +214,47 @@
 +      "  if (bitmask64_test(mask_in, 32u)) bits |= 4u;\n"
 +      "  if (bitmask64_test(mask_in, 33u)) bits |= 8u;\n"
 +      "  mask_bits = bits;\n"
++      "  int dyn_idx = 0;\n"
++      "  for (int i = 0; i < 2; ++i) {\n"
++      "    if ((i & 1) == 0)\n"
++      "      atomicMin(dyn_vals[dyn_idx++], -77);\n"
++      "    else\n"
++      "      atomicMax(dyn_vals[dyn_idx++], 88);\n"
++      "  }\n"
 +      "}\n";
 +   GLuint direct_prog = view_compute_program(direct_cs);
-+   const uint32_t init_direct[11] = {
-+      5u, 0x80000000u, 0u, 0u, 0u, 0u,
++   const uint32_t init_direct[15] = {
++      5u, 0x80000000u, 0u, 0u, 0u, 0u, 0u, 0u,
 +      0x80000000u, 0x7fffffffu,
 +      2u, 1u, 0u,
++      12u, (uint32_t)-33,
 +   };
 +   p_glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(init_direct), init_direct, GL_DYNAMIC_READ);
 +   p_glUseProgram(direct_prog);
 +   p_glDispatchCompute(1, 1, 1);
 +   p_glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT);
-+   uint32_t got_direct[11] = {0};
++   uint32_t got_direct[15] = {0};
 +   p_glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(got_direct), got_direct);
 +   CHECK((int32_t)got_direct[0] == (int32_t)0x80000000u &&
 +         (int32_t)got_direct[1] == 0x7fffffff &&
 +         (int32_t)got_direct[2] == 5 &&
 +         (int32_t)got_direct[3] == -10 &&
 +         (int32_t)got_direct[4] == (int32_t)0x80000000u &&
-+         (int32_t)got_direct[5] == -20,
-+         "signed deref direct: min=%d max=%d rets=%d,%d,%d,%d",
++         (int32_t)got_direct[5] == (int32_t)0x80000000u &&
++         (int32_t)got_direct[6] == -20 &&
++         (int32_t)got_direct[7] == 0x7fffffff,
++         "signed deref direct: min=%d max=%d rets=%d,%d,%d,%d,%d,%d",
 +         (int32_t)got_direct[0], (int32_t)got_direct[1],
-+         (int32_t)got_direct[2], (int32_t)got_direct[3],
-+         (int32_t)got_direct[4], (int32_t)got_direct[5]);
-+   CHECK(got_direct[6] == 0x7fffffffu && got_direct[7] == 0x80000000u,
++         (int32_t)got_direct[2], (int32_t)got_direct[3], (int32_t)got_direct[4],
++         (int32_t)got_direct[5], (int32_t)got_direct[6], (int32_t)got_direct[7]);
++   CHECK(got_direct[8] == 0x7fffffffu && got_direct[9] == 0x80000000u,
 +         "unsigned deref guard: umin=0x%08x umax=0x%08x want 0x7fffffff,0x80000000",
-+         got_direct[6], got_direct[7]);
-+   CHECK(got_direct[10] == 6u,
-+         "uvec2 bitmask64_test: got 0x%x want 0x6", got_direct[10]);
++         got_direct[8], got_direct[9]);
++   CHECK(got_direct[12] == 6u,
++         "uvec2 bitmask64_test: got 0x%x want 0x6", got_direct[12]);
++   CHECK((int32_t)got_direct[13] == -77 && (int32_t)got_direct[14] == 88,
++         "signed deref dynamic loop: got %d,%d want -77,88",
++         (int32_t)got_direct[13], (int32_t)got_direct[14]);
 +
 +   /* 3. Packed iimage2D (GL_R32I) signed imageAtomicMin/Max in compute and fragment. */
 +   GLuint img_tex = 0;
@@ -308,8 +325,9 @@
 +   CHECK(got_img[0] == -100 && got_img[1] == 99,
 +         "signed iimage fragment: tex=%d,%d want -100,99", got_img[0], got_img[1]);
 +
-+   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
-+         "signed_deref_atomics: err=0x%x lost=%d", p_glGetError(), wink_device_lost());
++   const GLenum err = p_glGetError();
++   CHECK(err == GL_NO_ERROR && !wink_device_lost(),
++         "signed_deref_atomics: err=0x%x lost=%d", err, wink_device_lost());
 +
 +   p_glViewport(0, 0, W, H);
 +   p_glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32F);
@@ -330,7 +348,7 @@
  extern uint64_t gex_wgpu_view_conversions;
  extern uint64_t wink_test_written_serial(uint32_t texture);
  
-@@ -6104,6 +6330,7 @@
+@@ -6104,6 +6348,7 @@
           r11g11b10_image_alias();
           emulated_compute_2d_dispatch();
           gs_chunking_and_oom_guard();
