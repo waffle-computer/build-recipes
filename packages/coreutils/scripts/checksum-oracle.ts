@@ -71,11 +71,19 @@ export const streamingInput = {
   repetitions: 128,
 } as const
 
+export function deterministicBytes(length: number): Buffer {
+  const bytes = Buffer.allocUnsafe(length)
+  for (let index = 0; index < length; index += 1) {
+    bytes[index] = (index * 131 + 17) & 0xff
+  }
+  return bytes
+}
+
 function inputCase(
   utility: ChecksumName,
   label: string,
   args: readonly string[],
-  input = "",
+  input: Uint8Array | string = "",
   files: readonly ChecksumFile[] = [],
 ): CaseInput {
   return {
@@ -104,46 +112,113 @@ function caseDefinitions(): CaseInput[] {
   }
   const verifying = checksumNames.filter((name) => name !== "sum" && name !== "cksum")
   const verified = cases.concat(verifying.map(verificationCase))
-  return verified.concat([
-    inputCase("sha256sum", "checks a list from stdin", ["--check", "-"], `${sourceHash}  input\n`, [
-      sourceFile,
-    ]),
+  return verified.concat(
+    [
+      inputCase(
+        "sha256sum",
+        "checks a list from stdin",
+        ["--check", "-"],
+        `${sourceHash}  input\n`,
+        [sourceFile],
+      ),
+      inputCase(
+        "sha256sum",
+        "rejects a mismatching file",
+        ["--check", "-"],
+        `${"0".repeat(64)}  input\n`,
+        [sourceFile],
+      ),
+      inputCase(
+        "sha256sum",
+        "reports malformed verification lines",
+        ["--check", "-"],
+        "not a checksum\n",
+      ),
+      inputCase("sha256sum", "reports a missing data file", ["missing"]),
+      inputCase("sha256sum", "reports a missing checksum list", ["--check", "missing"]),
+      inputCase(
+        "sha256sum",
+        "reports a missing verification target",
+        ["--check", "-"],
+        `${sourceHash}  missing\n`,
+      ),
+      inputCase(
+        "sha256sum",
+        "suppresses successful verification output",
+        ["--check", "--status", "-"],
+        `${sourceHash}  input\n`,
+        [sourceFile],
+      ),
+      inputCase("sha256sum", "rejects invalid options", ["--not-an-option"]),
+      inputCase("sha256sum", "preserves binary file bytes", ["binary"], "", [
+        { path: "binary", contentBase64: Buffer.from([0, 255, 13, 10, 128, 0]).toString("base64") },
+      ]),
+      inputCase("sum", "supports System V sums", ["-s"], sourceInput.toString()),
+      inputCase("b2sum", "supports digest lengths", ["--length=128"], sourceInput.toString()),
+      inputCase(
+        "cksum",
+        "supports SHA256 selection",
+        ["--algorithm=sha256"],
+        sourceInput.toString(),
+      ),
+    ].concat(crcCaseDefinitions()),
+  )
+}
+
+function crcCaseDefinitions(): CaseInput[] {
+  const emptyBytes = deterministicBytes(0)
+  const boundary255 = deterministicBytes(255)
+  const boundary256 = deterministicBytes(256)
+  const multiFiles: readonly ChecksumFile[] = [
+    { path: "crc-empty", contentBase64: emptyBytes.toString("base64") },
+    { path: "crc-255", contentBase64: boundary255.toString("base64") },
+    { path: "crc-256", contentBase64: boundary256.toString("base64") },
+    sourceFile,
+  ]
+  const multiOperands = ["crc-empty", "crc-255", "crc-256", "input"]
+  return [
+    inputCase("cksum", "supports explicit crc selection", ["--algorithm=crc"], sourceInput),
+    inputCase("cksum", "supports explicit crc32b selection", ["--algorithm=crc32b"], sourceInput),
+    inputCase("cksum", "supports raw crc output", ["--algorithm=crc", "--raw"], sourceInput),
+    inputCase("cksum", "supports raw crc32b output", ["--algorithm=crc32b", "--raw"], sourceInput),
+    inputCase("cksum", "hashes empty input with crc", ["--algorithm=crc"], emptyBytes),
+    inputCase("cksum", "hashes empty input with crc32b", ["--algorithm=crc32b"], emptyBytes),
+    inputCase("cksum", "supports raw crc on empty input", ["--algorithm=crc", "--raw"], emptyBytes),
     inputCase(
-      "sha256sum",
-      "rejects a mismatching file",
-      ["--check", "-"],
-      `${"0".repeat(64)}  input\n`,
-      [sourceFile],
+      "cksum",
+      "supports raw crc32b on empty input",
+      ["--algorithm=crc32b", "--raw"],
+      emptyBytes,
+    ),
+    inputCase("cksum", "folds 255-byte length boundary with crc", ["--algorithm=crc"], boundary255),
+    inputCase("cksum", "folds 256-byte length boundary with crc", ["--algorithm=crc"], boundary256),
+    inputCase(
+      "cksum",
+      "hashes 255-byte length boundary with crc32b",
+      ["--algorithm=crc32b"],
+      boundary255,
     ),
     inputCase(
-      "sha256sum",
-      "reports malformed verification lines",
-      ["--check", "-"],
-      "not a checksum\n",
-    ),
-    inputCase("sha256sum", "reports a missing data file", ["missing"]),
-    inputCase("sha256sum", "reports a missing checksum list", ["--check", "missing"]),
-    inputCase(
-      "sha256sum",
-      "reports a missing verification target",
-      ["--check", "-"],
-      `${sourceHash}  missing\n`,
+      "cksum",
+      "hashes 256-byte length boundary with crc32b",
+      ["--algorithm=crc32b"],
+      boundary256,
     ),
     inputCase(
-      "sha256sum",
-      "suppresses successful verification output",
-      ["--check", "--status", "-"],
-      `${sourceHash}  input\n`,
-      [sourceFile],
+      "cksum",
+      "resets crc state across multiple files",
+      ["--algorithm=crc"].concat(multiOperands),
+      "",
+      multiFiles,
     ),
-    inputCase("sha256sum", "rejects invalid options", ["--not-an-option"]),
-    inputCase("sha256sum", "preserves binary file bytes", ["binary"], "", [
-      { path: "binary", contentBase64: Buffer.from([0, 255, 13, 10, 128, 0]).toString("base64") },
-    ]),
-    inputCase("sum", "supports System V sums", ["-s"], sourceInput.toString()),
-    inputCase("b2sum", "supports digest lengths", ["--length=128"], sourceInput.toString()),
-    inputCase("cksum", "supports SHA256 selection", ["--algorithm=sha256"], sourceInput.toString()),
-  ])
+    inputCase(
+      "cksum",
+      "resets crc32b state across multiple files",
+      ["--algorithm=crc32b"].concat(multiOperands),
+      "",
+      multiFiles,
+    ),
+  ]
 }
 
 /** One verified native GNU 9.12 provider for every native observation in a process. */

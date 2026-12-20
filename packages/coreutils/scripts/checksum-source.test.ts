@@ -25,6 +25,13 @@ test("checksum source stays a pinned isolated upstream leaf", () => {
     lock,
     new RegExp(`source = "git\\+https://github\\.com/uutils/coreutils\\?rev=${revision}`),
   )
+  assert.match(lock, /^name = "crc"$/m)
+  assert.doesNotMatch(lock, /^name = "crc-fast"$/m)
+  const patchPath = resolve(packageRoot, provenance.dependencyPatch.path)
+  assert.equal(
+    createHash("sha256").update(readFileSync(patchPath)).digest("hex"),
+    provenance.dependencyPatch.sha256,
+  )
   for (const name of checksumNames) {
     const entry = text(resolve(crateRoot, `src/bin/${name}.rs`))
     assert.equal(

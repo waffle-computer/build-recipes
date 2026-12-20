@@ -3,13 +3,13 @@ import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import type { FamilyAcceptanceSession, LaunchRequest } from "../../../../tools/family-acceptance.ts"
-import { checksumOracle } from "../../scripts/checksum-oracle.ts"
+import { checksumOracle, deterministicBytes } from "../../scripts/checksum-oracle.ts"
 import { checksumNames, type ChecksumName } from "../../scripts/programs.ts"
 
 const environment = { PATH: "/usr/bin:/bin", HOME: "/tmp/spec", LC_ALL: "C", TZ: "UTC" }
 const data = "Waffle checksum\n"
 const digest = "c19ca03d5d5604003f0b0b827060d88006cf6a597a7b1cb5787b166e5b9633f2"
-const files = new Map([
+const files = new Map<string, string | Buffer>([
   ["input", data],
   ["expected", `${digest}  input\n`],
   ["stdin-expected", `${digest}  -\n`],
@@ -18,6 +18,8 @@ const files = new Map([
   ["line\nbreak", data],
   ["literal\\n", data],
   ["double\\\\slash", data],
+  ["len-65535", deterministicBytes(65_535)],
+  ["len-65536", deterministicBytes(65_536)],
 ])
 
 interface Invocation {
@@ -126,6 +128,21 @@ function cwdCases(): Invocation[] {
   return cases.concat([{ utility: "sha256sum", args: ["--check", "expected"], pwd: "decoy" }])
 }
 
+function crcBoundaryCases(): Invocation[] {
+  return [
+    { utility: "cksum", args: ["--algorithm=crc", "len-65535"] },
+    { utility: "cksum", args: ["--algorithm=crc", "len-65536"] },
+    { utility: "cksum", args: ["--algorithm=crc", "len-65535", "len-65536", "input"] },
+    { utility: "cksum", args: ["--algorithm=crc", "--raw", "len-65535"] },
+    { utility: "cksum", args: ["--algorithm=crc", "--raw", "len-65536"] },
+    { utility: "cksum", args: ["--algorithm=crc32b", "len-65535"] },
+    { utility: "cksum", args: ["--algorithm=crc32b", "len-65536"] },
+    { utility: "cksum", args: ["--algorithm=crc32b", "len-65535", "len-65536", "input"] },
+    { utility: "cksum", args: ["--algorithm=crc32b", "--raw", "len-65535"] },
+    { utility: "cksum", args: ["--algorithm=crc32b", "--raw", "len-65536"] },
+  ]
+}
+
 function generationCases(utility: ChecksumName): Invocation[] {
   const algorithm = utility === "cksum" ? ["--algorithm=sha256"] : []
   const untagged = utility === "cksum" ? algorithm.concat(["--untagged"]) : algorithm
@@ -164,10 +181,11 @@ export async function checksumRegressions(session: FamilyAcceptanceSession) {
     for (const [name, content] of files) {
       writeFileSync(resolve(root, name), content)
       await session.filesystem.writeFile(`${guestRoot}/${name}`, content)
+      if (typeof content !== "string") continue
       writeFileSync(resolve(root, decoy, name), `decoy ${content}`)
       await session.filesystem.writeFile(`${guestRoot}/${decoy}/${name}`, `decoy ${content}`)
     }
-    const cases = descriptorCases().concat(cwdCases())
+    const cases = descriptorCases().concat(cwdCases(), crcBoundaryCases())
     for (const invocation of cases) await compare(session, root, invocation)
     const count = await roundtrips(session, root)
     console.log(
