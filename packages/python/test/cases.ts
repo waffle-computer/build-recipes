@@ -69,7 +69,25 @@ export type PublicUsageCase =
       readonly stderrIncludes?: string
     }
 
+export const loadAverageCase = {
+  name: "os.getloadavg reports three finite, nonnegative loads",
+  kind: "command",
+  args: [
+    "-c",
+    `import math, os
+try:
+    loads = os.getloadavg()
+except OSError as error:
+    print(error)
+else:
+    print(len(loads) == 3 and all(isinstance(n, float) and math.isfinite(n) and n >= 0 for n in loads))`,
+  ],
+  status: 0,
+  stdout: "True\n",
+} as const
+
 export const publicUsageCases: readonly PublicUsageCase[] = [
+  loadAverageCase,
   {
     name: "piped script source runs through EOF without a final newline",
     kind: "command",
