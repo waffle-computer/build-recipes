@@ -40,23 +40,25 @@
     struct pipe_sampler_state sampler_keys[GEX_WGPU_MAX_SAMPLERS];
     uint8_t swizzles[GEX_WGPU_MAX_SAMPLERS][4];
     uint8_t targets[GEX_WGPU_MAX_SAMPLERS];
-@@ -4339,6 +4344,7 @@
+@@ -4339,6 +4344,8 @@
      * when the shader samples an integer texture -- WGSL cannot sample one, so
      * the fetch that replaces it bakes in the wrap, filter and swizzle. For
      * every other shader these are unread and the first variant matches. */
++   bool texture_specialized;
 +   uint32_t sampler_present_mask;
     struct pipe_sampler_state sampler_keys[GEX_WGPU_MAX_SAMPLERS];
     uint8_t swizzles[GEX_WGPU_MAX_SAMPLERS][4];
     uint8_t targets[GEX_WGPU_MAX_SAMPLERS];
-@@ -4400,6 +4406,7 @@
+@@ -4400,6 +4407,8 @@
      * variant carries, for the same reason. WGSL cannot sample an integer
      * texture, so the fetch that replaces it bakes in the wrap, filter and
      * swizzle, and a module built against one state cannot serve another. */
++   bool texture_specialized;
 +   uint32_t sampler_present_mask;
     struct pipe_sampler_state sampler_keys[GEX_WGPU_MAX_SAMPLERS];
     uint8_t swizzles[GEX_WGPU_MAX_SAMPLERS][4];
     uint8_t targets[GEX_WGPU_MAX_SAMPLERS];
-@@ -8858,6 +8865,38 @@
+@@ -8858,6 +8867,38 @@
        (table)->failed = true;                                                 \
     } while (0)
  
@@ -95,7 +97,7 @@
  static uint8_t
  gex_wgpu_effective_view_swizzle(const struct pipe_sampler_view *view,
                                  unsigned channel)
-@@ -11563,6 +11602,92 @@
+@@ -11563,6 +11604,92 @@
  }
  
  static bool
@@ -188,7 +190,7 @@
  gex_wgpu_lower_texture_variant(nir_shader *nir,
                                 unsigned texture_count,
                                 const uint8_t *texture_slots,
-@@ -11595,29 +11720,17 @@
+@@ -11595,29 +11722,17 @@
     bool has_integer_cube = false;
     for (unsigned i = 0; i < texture_count; ++i) {
        const unsigned slot = texture_slots[i];
@@ -228,7 +230,7 @@
           continue;
        }
        const struct pipe_sampler_state *state = &samplers[slot]->state;
-@@ -11626,43 +11739,11 @@
+@@ -11626,43 +11741,11 @@
        has_integer_cube |= integer_sampled &&
           (view->target == PIPE_TEXTURE_CUBE ||
            view->target == PIPE_TEXTURE_CUBE_ARRAY);
@@ -276,7 +278,7 @@
        table.active[slot] = true;
        table.slots[slot] = (struct gex_wgpu_border_lowering) {
           .s = state->wrap_s == PIPE_TEX_WRAP_CLAMP_TO_BORDER,
-@@ -11750,14 +11831,8 @@
+@@ -11750,14 +11833,8 @@
      * which, through st/mesa's GL_OUT_OF_MEMORY, ends the whole CTS run. A
      * variant that changed nothing is a correct variant. */
     (void)progress;
@@ -293,7 +295,7 @@
     return !table.failed;
  }
  
-@@ -17949,12 +18024,11 @@
+@@ -17949,12 +18026,11 @@
           /* `match &&`, not `match =`: assigning threw away the sampler_mask
            * and colour-output checks made before the loop, and every slot
            * compared before this one. */
@@ -311,7 +313,7 @@
        }
        if (match)
           return cached->module;
-@@ -18190,11 +18264,9 @@
+@@ -18190,11 +18266,9 @@
        if (!(sampler_mask & (UINT64_C(1) << slot)))
           continue;
        const struct pipe_sampler_view *view = ctx->sampler_views[slot];
@@ -326,7 +328,7 @@
        for (unsigned channel = 0; channel < 4; ++channel)
           cached->swizzles[slot][channel] =
              gex_wgpu_effective_view_swizzle(view, channel);
-@@ -28133,6 +28205,7 @@
+@@ -28133,6 +28207,7 @@
     enum pipe_format image_formats[GEX_WGPU_MAX_SHADER_IMAGES];
     uint8_t image_slots[GEX_WGPU_MAX_SHADER_IMAGES];
     uint8_t packed_bind_slots[2 * GEX_WGPU_MAX_SHADER_IMAGES];
@@ -334,7 +336,7 @@
     struct pipe_sampler_state sampler_keys[GEX_WGPU_MAX_SAMPLERS];
     uint8_t swizzles[GEX_WGPU_MAX_SAMPLERS][4];
     uint8_t targets[GEX_WGPU_MAX_SAMPLERS];
-@@ -28962,12 +29035,12 @@
+@@ -28962,12 +29037,12 @@
              gex_wgpu_effective_view_swizzle(view, 2),
              gex_wgpu_effective_view_swizzle(view, 3),
           };
@@ -353,7 +355,7 @@
                   cached->targets[slot] == (view ? view->target : 0xffu) &&
                   cached->first_level[slot] ==
                      (view ? (uint8_t)view->u.tex.first_level : 0u) &&
-@@ -29082,8 +29155,9 @@
+@@ -29082,8 +29157,9 @@
     for (unsigned i = 0; i < compute->texture_count; ++i) {
        const unsigned slot = compute->texture_slots[i];
        const struct pipe_sampler_view *view = ctx->compute_sampler_views[slot];
@@ -365,7 +367,16 @@
        for (unsigned channel = 0; channel < 4; ++channel)
           cached->swizzles[slot][channel] =
              gex_wgpu_effective_view_swizzle(view, channel);
-@@ -32982,12 +33056,11 @@
+@@ -32968,6 +33044,8 @@
+          continue;
+       if (memcmp(v->packed_resolved, resolved, sizeof(resolved)))
+          continue;
++      if (v->texture_specialized != wants_variant)
++         continue;
+       if (!wants_variant)
+          return v;
+       /* An integer-sampling shader's module is specific to the state it was
+@@ -32982,12 +33060,11 @@
              gex_wgpu_effective_view_swizzle(view, 2),
              gex_wgpu_effective_view_swizzle(view, 3),
           };
@@ -383,7 +394,15 @@
                   v->targets[slot] == (view ? view->target : 0xffu);
        }
        if (match)
-@@ -33221,8 +33294,9 @@
+@@ -33207,6 +33284,7 @@
+       }
+       fprintf(stderr, "\n");
+    }
++   variant->texture_specialized = wants_variant;
+    if (wants_variant) {
+       if (!gex_wgpu_lower_texture_variant(nir, variant->textures.count,
+                                           variant->textures.slots,
+@@ -33221,8 +33299,9 @@
           const unsigned slot = variant->textures.slots[i];
           const struct pipe_sampler_view *view =
              ctx->vertex_sampler_views[slot];
@@ -395,7 +414,16 @@
           for (unsigned channel = 0; channel < 4; ++channel)
              variant->swizzles[slot][channel] =
                 gex_wgpu_effective_view_swizzle(view, channel);
-@@ -33464,12 +33538,11 @@
+@@ -33450,6 +33529,8 @@
+       if (vs->buftex_count &&
+           memcmp(v->buftex_words, want_buftex, sizeof(want_buftex)) != 0)
+          continue;
++      if (v->texture_specialized != wants_variant)
++         continue;
+       if (!wants_variant)
+          return v;
+       /* An integer-sampling shader's module is specific to the state it was
+@@ -33464,12 +33545,11 @@
              gex_wgpu_effective_view_swizzle(view, 2),
              gex_wgpu_effective_view_swizzle(view, 3),
           };
@@ -413,7 +441,15 @@
                   v->targets[slot] == (view ? view->target : 0xffu);
        }
        if (match)
-@@ -33738,8 +33811,9 @@
+@@ -33724,6 +33804,7 @@
+     * above. Without this the module reaches Tint and comes back "sampled
+     * image must have float component type", and the geometry or tessellation
+     * draw that wanted it declines. */
++   variant->texture_specialized = wants_variant;
+    if (wants_variant) {
+       if (!gex_wgpu_lower_texture_variant(nir, variant->textures.count,
+                                           variant->textures.slots,
+@@ -33738,8 +33819,9 @@
           const unsigned slot = variant->textures.slots[i];
           const struct pipe_sampler_view *view =
              ctx->vertex_sampler_views[slot];
@@ -425,7 +461,7 @@
           for (unsigned channel = 0; channel < 4; ++channel)
              variant->swizzles[slot][channel] =
                 gex_wgpu_effective_view_swizzle(view, channel);
-@@ -35249,6 +35323,7 @@
+@@ -35249,6 +35331,7 @@
  gex_wgpu_texture_keys_match(unsigned count, const uint8_t *slots,
                              struct gex_wgpu_sampler *const *samplers,
                              struct pipe_sampler_view *const *views,
@@ -433,7 +469,7 @@
                              const struct pipe_sampler_state *sampler_keys,
                              const uint8_t (*swizzles)[4],
                              const uint8_t *targets,
-@@ -35264,9 +35339,9 @@
+@@ -35264,9 +35347,9 @@
           gex_wgpu_effective_view_swizzle(view, 2),
           gex_wgpu_effective_view_swizzle(view, 3),
        };
@@ -446,7 +482,7 @@
           return false;
        if (memcmp(swizzles[slot], swizzle, sizeof(swizzle)) != 0 ||
            targets[slot] != (view ? (uint8_t)view->target : 0xffu) ||
-@@ -35282,6 +35357,7 @@
+@@ -35282,6 +35365,7 @@
  gex_wgpu_texture_keys_fill(unsigned count, const uint8_t *slots,
                             struct gex_wgpu_sampler *const *samplers,
                             struct pipe_sampler_view *const *views,
@@ -454,7 +490,7 @@
                             struct pipe_sampler_state *sampler_keys,
                             uint8_t (*swizzles)[4], uint8_t *targets,
                             uint8_t *first_level, uint8_t *last_level)
-@@ -35289,8 +35365,9 @@
+@@ -35289,8 +35373,9 @@
     for (unsigned i = 0; i < count; ++i) {
        const unsigned slot = slots[i];
        const struct pipe_sampler_view *view = views[slot];
@@ -466,7 +502,7 @@
        for (unsigned channel = 0; channel < 4; ++channel)
           swizzles[slot][channel] =
              gex_wgpu_effective_view_swizzle(view, channel);
-@@ -35331,8 +35408,9 @@
+@@ -35331,8 +35416,9 @@
           continue;
        if (gex_wgpu_texture_keys_match(
               gs->textures.count, gs->textures.slots, samplers, views,
@@ -478,7 +514,7 @@
           return cached->module;
     }
  
-@@ -35377,9 +35455,10 @@
+@@ -35377,9 +35463,10 @@
        return NULL;
     }
     gex_wgpu_texture_keys_fill(gs->textures.count, gs->textures.slots,
@@ -492,7 +528,7 @@
     memcpy(cached->buftex_words, want_buftex, sizeof(cached->buftex_words));
     cached->module = module;
     cached->next = gs->variants;
-@@ -36005,8 +36084,8 @@
+@@ -36005,8 +36092,8 @@
            (!key_textures ||
             gex_wgpu_texture_keys_match(
                tes->textures.count, tes->textures.slots, samplers, views,
@@ -503,7 +539,7 @@
           return v;
     }
     if (!tes->nir)
-@@ -36055,9 +36134,11 @@
+@@ -36055,9 +36142,11 @@
     memcpy(variant->buftex_words, want_buftex, sizeof(variant->buftex_words));
     if (key_textures)
        gex_wgpu_texture_keys_fill(tes->textures.count, tes->textures.slots,
@@ -518,7 +554,7 @@
     variant->module = module;
     variant->next = tes->variants;
     tes->variants = variant;
-@@ -36319,8 +36400,9 @@
+@@ -36319,8 +36408,9 @@
           continue;
        if (gex_wgpu_texture_keys_match(
               tcs->textures.count, tcs->textures.slots, samplers, views,
@@ -530,7 +566,7 @@
           return cached->module;
     }
  
-@@ -36359,9 +36441,10 @@
+@@ -36359,9 +36449,10 @@
        return NULL;
     }
     gex_wgpu_texture_keys_fill(tcs->textures.count, tcs->textures.slots,
@@ -544,7 +580,7 @@
     memcpy(cached->buftex_words, want_buftex, sizeof(cached->buftex_words));
     cached->module = module;
     cached->next = tcs->variants;
-@@ -42780,12 +42863,11 @@
+@@ -42780,12 +42871,11 @@
           /* `match &&`, as in the fragment path: assigning would discard the
            * interpolation, viewport and attribute-unpack checks made before
            * this loop, and every slot compared before this one. */
@@ -562,7 +598,7 @@
        }
        if (match) {
           WGPUShaderModule m = flipped ? v->module_y_flipped : v->module;
-@@ -42822,8 +42904,10 @@
+@@ -42822,8 +42912,10 @@
        for (unsigned slot = 0; slot < GEX_WGPU_MAX_SAMPLERS; ++slot) {
           if (!(sampler_mask & (UINT64_C(1) << slot)))
              continue;
@@ -592,7 +628,7 @@
  
  #define DECLARE(ret, name, args) static ret (*p_gl##name) args;
  GL_FUNCS(DECLARE)
-@@ -3278,6 +3284,295 @@
+@@ -3278,6 +3284,451 @@
     p_glDeleteVertexArrays(1, &vao);
  }
  
@@ -879,16 +915,172 @@
 +}
 +
 +static void
++check_capture_lod_bias_step(GLuint xfb_prog, GLuint xfb_buf, GLuint sampler,
++                            const char *label, const uint8_t want[3])
++{
++   static const float sentinel[4] = {-1.0f, -1.0f, -1.0f, -1.0f};
++   p_glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, xfb_buf);
++   p_glBufferSubData(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(sentinel), sentinel);
++   p_glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, xfb_buf);
++   p_glBindSampler(0, sampler);
++   p_glUseProgram(xfb_prog);
++   p_glEnable(GL_RASTERIZER_DISCARD);
++   p_glBeginTransformFeedback(GL_POINTS);
++   p_glDrawArrays(GL_POINTS, 0, 1);
++   p_glEndTransformFeedback();
++   p_glDisable(GL_RASTERIZER_DISCARD);
++   p_glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
++   float got[4] = {0};
++   p_glGetBufferSubData(GL_TRANSFORM_FEEDBACK_BUFFER, 0, sizeof(got), got);
++   uint8_t px[4] = {
++      clamp_float_u8(got[0]),
++      clamp_float_u8(got[1]),
++      clamp_float_u8(got[2]),
++      255,
++   };
++   CHECK(got[3] > 0.5f && near(px, want[0], want[1], want[2]),
++         "capture lod-bias %s: read %.2f,%.2f,%.2f,%.2f (%u,%u,%u) want %u,%u,%u",
++         label, got[0], got[1], got[2], got[3], px[0], px[1], px[2],
++         want[0], want[1], want[2]);
++}
++
++static void
++check_varying_lod_bias_step(GLuint gs_prog, GLuint sampler,
++                            const char *label, const uint8_t want[3])
++{
++   p_glViewport(0, 0, W, H);
++   p_glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++   p_glClear(GL_COLOR_BUFFER_BIT);
++   p_glBindSampler(0, sampler);
++   p_glUseProgram(gs_prog);
++   p_glDrawArrays(GL_TRIANGLES, 0, 3);
++   uint8_t px[4] = {0};
++   read_center(px, W, H);
++   CHECK(near(px, want[0], want[1], want[2]),
++         "varying lod-bias %s: read %u,%u,%u want %u,%u,%u",
++         label, px[0], px[1], px[2], want[0], want[1], want[2]);
++}
++
++/* Capture (XFB) and varying (GS) vertex-stage variants must not reuse a
++ * +2.0-biased specialized module after switching back to a 0.0-bias sampler
++ * with no other texture slot forcing specialization (+2 -> 0 -> +2). */
++static void
++capture_and_varying_lod_bias_cache(void)
++{
++   const char *xfb_vs = "#version 430 core\n"
++      "layout(binding = 0) uniform sampler2D tex;\n"
++      "out vec4 captured_color;\n"
++      "void main() {\n"
++      "  captured_color = textureLod(tex, vec2(0.5), 0.0);\n"
++      "  gl_Position = vec4(0.0, 0.0, 0.0, 1.0);\n"
++      "}\n";
++   const char *gs_vs = "#version 430 core\n"
++      "layout(binding = 0) uniform sampler2D tex;\n"
++      "out vec4 v_color;\n"
++      "void main() {\n"
++      "  v_color = textureLod(tex, vec2(0.5), 0.0);\n"
++      "  vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
++      "  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
++      "}\n";
++   const char *gs_src = "#version 430 core\n"
++      "layout(triangles) in;\n"
++      "layout(triangle_strip, max_vertices = 3) out;\n"
++      "in vec4 v_color[];\n"
++      "out vec4 g_color;\n"
++      "void main() {\n"
++      "  for (int i = 0; i < 3; ++i) {\n"
++      "    g_color = v_color[i];\n"
++      "    gl_Position = gl_in[i].gl_Position;\n"
++      "    EmitVertex();\n"
++      "  }\n"
++      "  EndPrimitive();\n"
++      "}\n";
++   const char *gs_fs = "#version 430 core\n"
++      "in vec4 g_color;\n"
++      "out vec4 color;\n"
++      "void main() { color = vec4(g_color.rgb, 1.0); }\n";
++
++   const GLuint xfb_prog = p_glCreateProgram();
++   const GLuint xfb_sh = compile(GL_VERTEX_SHADER, xfb_vs);
++   const char *varying_name = "captured_color";
++   p_glAttachShader(xfb_prog, xfb_sh);
++   p_glTransformFeedbackVaryings(xfb_prog, 1, &varying_name, GL_INTERLEAVED_ATTRIBS);
++   p_glLinkProgram(xfb_prog);
++   p_glDeleteShader(xfb_sh);
++   GLint xfb_ok = 0;
++   p_glGetProgramiv(xfb_prog, GL_LINK_STATUS, &xfb_ok);
++   CHECK(xfb_ok, "capture lod-bias cache: XFB program link failed");
++
++   const GLuint gs_prog = link_gs_program(gs_vs, gs_src, gs_fs, "varying lod-bias cache");
++
++   GLuint vao = 0, tex = 0, xfb_buf = 0, samplers[2] = {0};
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glGenTextures(1, &tex);
++   p_glGenBuffers(1, &xfb_buf);
++   p_glGenSamplers(2, samplers);
++
++   p_glActiveTexture(GL_TEXTURE0);
++   p_glBindTexture(GL_TEXTURE_2D, tex);
++   p_glTexStorage2D(GL_TEXTURE_2D, 4, GL_RGBA8, 8, 8);
++   fill_rgba8_mip(0, 8, 255, 0, 0, 255);
++   fill_rgba8_mip(1, 4, 0, 255, 0, 255);
++   fill_rgba8_mip(2, 2, 0, 0, 255, 255);
++   fill_rgba8_mip(3, 1, 255, 255, 0, 255);
++
++   p_glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, xfb_buf);
++   p_glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER, 16, NULL, GL_DYNAMIC_COPY);
++
++   /* samplers[0]: +2.0 bias -> mip 2; samplers[1]: 0.0 bias (default repeat) -> mip 0. */
++   for (unsigned i = 0; i < 2; ++i) {
++      p_glSamplerParameteri(samplers[i], GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
++      p_glSamplerParameteri(samplers[i], GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++      p_glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_S, GL_REPEAT);
++      p_glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_T, GL_REPEAT);
++      p_glSamplerParameteri(samplers[i], GL_TEXTURE_WRAP_R, GL_REPEAT);
++   }
++   p_glSamplerParameterf(samplers[0], GL_TEXTURE_LOD_BIAS, 2.0f);
++   p_glSamplerParameterf(samplers[1], GL_TEXTURE_LOD_BIAS, 0.0f);
++
++   static const uint8_t mip0_want[3] = {255, 0, 0};
++   static const uint8_t mip2_want[3] = {0, 0, 255};
++
++   check_capture_lod_bias_step(xfb_prog, xfb_buf, samplers[0], "step1-bias-2", mip2_want);
++   check_capture_lod_bias_step(xfb_prog, xfb_buf, samplers[1], "step2-bias-0", mip0_want);
++   check_capture_lod_bias_step(xfb_prog, xfb_buf, samplers[0], "step3-bias-2", mip2_want);
++
++   check_varying_lod_bias_step(gs_prog, samplers[0], "step1-bias-2", mip2_want);
++   check_varying_lod_bias_step(gs_prog, samplers[1], "step2-bias-0", mip0_want);
++   check_varying_lod_bias_step(gs_prog, samplers[0], "step3-bias-2", mip2_want);
++
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "capture/varying lod-bias cache: context failed");
++   p_glBindSampler(0, 0);
++   p_glBindTexture(GL_TEXTURE_2D, 0);
++   p_glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER, 0, 0);
++   p_glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER, 0);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteSamplers(2, samplers);
++   p_glDeleteBuffers(1, &xfb_buf);
++   p_glDeleteTextures(1, &tex);
++   p_glDeleteProgram(xfb_prog);
++   p_glDeleteProgram(gs_prog);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
++static void
 +compute_sampler_state_lowering(void)
 +{
 +   sss_zero_border_compute();
 +   null_view_sampler_lowering();
++   capture_and_varying_lod_bias_cache();
 +}
 +
  /* A buffer one context mapped persistently and a sharing context deleted. The
   * next flush of the first must not touch it. */
  #define SHARED_MAP_BYTES 4096
-@@ -6095,6 +6390,7 @@
+@@ -6095,6 +6546,7 @@
           multimip_reinterpret_views();
           view_follows_other_context(ctx, surface);
           swizzled_compute();
