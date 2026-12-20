@@ -79,7 +79,11 @@ import {
   verifyAndLoadInstalledSdk,
   withPinnedWafflifyPreparation,
 } from "../tools/wafflify-cli.ts"
-import { BROWSER_RECEIPT_SCHEMA, requiredConsumerProbes } from "./browser-qualification-receipt.ts"
+import {
+  BROWSER_RECEIPT_SCHEMA,
+  expectedConsumerPayloadFilenames,
+  requiredConsumerProbes,
+} from "./browser-qualification-receipt.ts"
 import { ORDINARY_EXIT_KIND } from "./qualification-policy.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
@@ -939,6 +943,9 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     const consumerEntriesFor = (engine: (typeof BROWSER_ENGINES)[number]) =>
       requiredConsumerProbes(CANONICAL_FAMILIES).map(({ family, probe }) => {
         const programId = probe.programId
+        const payloadUrls = expectedConsumerPayloadFilenames(family).map(
+          (filename) => `http://127.0.0.1/assets/${filename}`,
+        )
         return {
           family,
           probe: probe.name,
@@ -948,7 +955,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
             expectation: probe.expect[engine],
             exitKind: ORDINARY_EXIT_KIND,
             status: 0,
-            fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm`],
+            fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm`].concat(payloadUrls),
             failureRejected: true,
             failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
             httpErrorRejectedAsIntegrity: false,
@@ -960,7 +967,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
             expectation: probe.expect[engine],
             exitKind: ORDINARY_EXIT_KIND,
             status: 0,
-            fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm.gz`],
+            fetchedUrls: [`http://127.0.0.1/assets/${programId}.wasm.gz`].concat(payloadUrls),
             failureRejected: true,
             failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: a !== b",
             httpErrorRejectedAsIntegrity: false,

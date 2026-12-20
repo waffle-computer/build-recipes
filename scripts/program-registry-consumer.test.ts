@@ -5,7 +5,15 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
-import { RELEASE_SCHEMA_VERSION } from "../tools/release-schema.ts"
+import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
+import { describePayloadArchive } from "../tools/payloads/archive.ts"
+import {
+  FAMILY,
+  MEDIA_TYPES,
+  PYTHON_STDLIB_PAYLOAD,
+  RELEASE_SCHEMA_VERSION,
+  type ReleasePayload,
+} from "../tools/release-schema.ts"
 import {
   assertCommandOutcome,
   buildConsumerViteSite,
@@ -13,11 +21,14 @@ import {
   ENCODED_SHA256_MISMATCH_PREFIX,
   evaluateCorruptProbeResult,
   HTTP_ERROR_PREFIX,
+  hydrateCatalogPayloadsForFamily,
   INTEGRITY_ERROR_PREFIX,
   qualifyConsumer,
   readResponseBytesBounded,
+  resolveCatalogPayloads,
   runCorruptPayloadProbe,
   verifyAndParseCatalogBytes,
+  verifyPayloadArchiveBytes,
   verifyProgramPayloadBytes,
 } from "./program-registry-consumer.ts"
 import {
@@ -416,4 +427,141 @@ describe("program-registry-consumer Vite build and verification", () => {
     runViteConsumerBuildCheck,
     30_000,
   )
+
+  test("resolves, verifies, and hydrates own non-root payloads and cross-family requires", async () => {
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    const resourcesTarGz = createDeterministicTarGz([
+      {
+        path: "datafiles/colormanagement/config.ocio",
+        bytes: encoder.encode("ocio: 2\n"),
+        mode: 0o644,
+      },
+      { path: "scripts/startup/bl_ui.py", bytes: encoder.encode("# ui\n"), mode: 0o644 },
+    ])
+    const stdlibTarGz = createDeterministicTarGz([
+      { path: "Lib/os.py", bytes: encoder.encode("# stdlib os\n"), mode: 0o644 },
+    ])
+    const resourcesDesc = describePayloadArchive(resourcesTarGz, "jq-resources.tgz").descriptor
+    const stdlibDesc = describePayloadArchive(stdlibTarGz, "python-stdlib.tgz").descriptor
+    const resourcesPayload: ReleasePayload = {
+      name: "resources",
+      filename: "jq-resources.tgz",
+      mountPath: "/usr/share/blender/5.2",
+      descriptor: resourcesDesc,
+    }
+    const stdlibPayload: ReleasePayload = {
+      name: PYTHON_STDLIB_PAYLOAD,
+      filename: "python-stdlib.tgz",
+      mountPath: "/",
+      descriptor: stdlibDesc,
+    }
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(request) {
+        const { pathname } = new URL(request.url)
+        if (pathname === "/assets/jq-resources.tgz") {
+          return new Response(new Uint8Array(resourcesTarGz), {
+            headers: { "Content-Type": MEDIA_TYPES.gzip },
+          })
+        }
+        if (pathname === "/assets/python-stdlib.tgz") {
+          return new Response(new Uint8Array(stdlibTarGz), {
+            headers: { "Content-Type": MEDIA_TYPES.gzip },
+          })
+        }
+        return new Response("Not Found", { status: 404 })
+      },
+    })
+    try {
+      const catalog = {
+        assetBase: `http://127.0.0.1:${server.port}/assets/`,
+        families: [
+          {
+            name: FAMILY.PYTHON,
+            artifacts: [
+              {
+                filename: stdlibPayload.filename,
+                path: `assets/${stdlibPayload.filename}`,
+                bytes: stdlibDesc.compressedBytes,
+                sha256: stdlibDesc.compressedSha256,
+                mediaType: MEDIA_TYPES.gzip,
+              },
+            ],
+            payloads: [stdlibPayload],
+            requires: [],
+          },
+          {
+            name: FAMILY.JQ,
+            artifacts: [
+              {
+                filename: resourcesPayload.filename,
+                path: `dist/${resourcesPayload.filename}`,
+                bytes: resourcesDesc.compressedBytes,
+                sha256: resourcesDesc.compressedSha256,
+                mediaType: MEDIA_TYPES.gzip,
+              },
+            ],
+            payloads: [resourcesPayload],
+            requires: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
+          },
+        ],
+      } as unknown as Parameters<typeof hydrateCatalogPayloadsForFamily>[1]
+
+      const resolved = resolveCatalogPayloads(catalog, FAMILY.JQ)
+      expect(resolved.map((entry) => `${entry.ownerFamily}/${entry.payload.name}`)).toEqual([
+        "jq/resources",
+        "python/stdlib",
+      ])
+
+      // Verify pre-decompression encoded SHA-256 check on payload archives.
+      const tampered = new Uint8Array(resourcesTarGz)
+      tampered[tampered.byteLength - 1] = (tampered[tampered.byteLength - 1]! ^ 0xff) & 0xff
+      await assert.rejects(
+        verifyPayloadArchiveBytes(tampered, resourcesPayload, resolved[0]!.artifact),
+        { message: new RegExp(`^${ENCODED_SHA256_MISMATCH_PREFIX}`) },
+      )
+
+      const fetchedUrls: string[] = []
+      const mountedFiles = new Map<string, Uint8Array>()
+      const written = await hydrateCatalogPayloadsForFamily(
+        {
+          mkdirp: async () => {},
+          writeFile: async (path, bytes) => {
+            mountedFiles.set(path, bytes)
+          },
+        },
+        catalog,
+        FAMILY.JQ,
+        fetchedUrls,
+      )
+      expect(fetchedUrls.toSorted()).toEqual([
+        `http://127.0.0.1:${server.port}/assets/jq-resources.tgz`,
+        `http://127.0.0.1:${server.port}/assets/python-stdlib.tgz`,
+      ])
+      expect(written.toSorted()).toEqual([
+        "/Lib/os.py",
+        "/usr/share/blender/5.2/datafiles/colormanagement/config.ocio",
+        "/usr/share/blender/5.2/scripts/startup/bl_ui.py",
+      ])
+      expect(decoder.decode(mountedFiles.get("/Lib/os.py"))).toBe("# stdlib os\n")
+      expect(
+        decoder.decode(
+          mountedFiles.get("/usr/share/blender/5.2/datafiles/colormanagement/config.ocio"),
+        ),
+      ).toBe("ocio: 2\n")
+
+      // Missing required family fails closed.
+      const missingProvider = {
+        ...catalog,
+        families: catalog.families.filter((entry) => entry.name !== FAMILY.PYTHON),
+      }
+      expect(() => resolveCatalogPayloads(missingProvider, FAMILY.JQ)).toThrow(
+        /family "python" is missing from catalog/,
+      )
+    } finally {
+      await server.stop(true)
+    }
+  })
 })

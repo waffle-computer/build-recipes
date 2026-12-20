@@ -84,6 +84,7 @@ export interface ConsumerCommandSpec {
   readonly programId: string
   readonly path: string
   readonly argv: readonly string[]
+  readonly env?: Readonly<Record<string, string>>
   readonly expectedStatus: number
   readonly expectedStdout?: string
   readonly expectedStdoutContains?: string

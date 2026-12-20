@@ -9,6 +9,7 @@ import {
   type BrowserBorrowedStdlibMember,
   type BrowserFamilyDescriptor,
   type BrowserHelper,
+  type BrowserPayloadDescriptor,
   type BrowserProgramDescriptor,
   type BrowserPythonStdlibDescriptor,
   type BrowserQualificationManifest,
@@ -16,12 +17,20 @@ import {
 } from "./browser/family-browser-scopes.ts"
 import { DnsWorld, pageDnsTransport } from "./network-fixtures/dns-world.ts"
 import { pageTransport, UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
+import {
+  fetchVerifiedPayloadFiles,
+  hydrateMountedPayloads,
+  readResponseBytesBounded,
+  sha256HexWeb,
+  type MountedPayloadFiles,
+} from "./payloads/browser-payload.ts"
 import type { PythonStdlibDescriptor } from "./payloads/python-descriptor.ts"
 import { FAMILY } from "./release-schema.ts"
 
 export type {
   BrowserBorrowedStdlibMember,
   BrowserFamilyDescriptor,
+  BrowserPayloadDescriptor,
   BrowserProgramDescriptor,
   BrowserPythonStdlibDescriptor,
   BrowserQualificationManifest,
@@ -29,6 +38,7 @@ export type {
 
 const OWNED_PYTHON_PROBE_PATH = "/Lib/os.py"
 const PYTHON_WASM_ROUTE = "/dist/python/python.wasm"
+const HTTP_OK = 200
 
 function decodeBase64(encoded: string): Uint8Array {
   const binary = atob(encoded)
@@ -74,25 +84,18 @@ function installAssetFetchObserver(): {
   }
 }
 
-async function sha256HexBrowser(bytes: Uint8Array): Promise<string> {
-  const copy = new Uint8Array(bytes.byteLength)
-  copy.set(bytes)
-  const digest = await crypto.subtle.digest("SHA-256", copy)
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
 async function fetchVerifiedWasm(program: BrowserHelper): Promise<Uint8Array> {
   const response = await fetch(program.url)
-  if (!response.ok) {
+  if (response.status !== HTTP_OK) {
     throw new Error(`Failed to fetch ${program.url}: HTTP ${response.status}`)
   }
-  const bytes = new Uint8Array(await response.arrayBuffer())
+  const bytes = await readResponseBytesBounded(response, program.bytes, program.id)
   if (bytes.byteLength !== program.bytes) {
     throw new Error(
       `Verified byte length mismatch for ${program.id}: ${bytes.byteLength} !== ${program.bytes}`,
     )
   }
-  const actualSha = await sha256HexBrowser(bytes)
+  const actualSha = await sha256HexWeb(bytes)
   if (actualSha !== program.sha256) {
     throw new Error(
       `Verified SHA-256 mismatch for ${program.id}: ${actualSha} !== ${program.sha256}`,
@@ -207,6 +210,29 @@ async function setupBrowserPython(
   }
 }
 
+async function hydrateBrowserPayloads(
+  runtime: Runtime,
+  payloads: readonly BrowserPayloadDescriptor[],
+): Promise<void> {
+  const mounted: MountedPayloadFiles[] = await Promise.all(
+    payloads.map(async (payload) => {
+      const files = await fetchVerifiedPayloadFiles(
+        location.href,
+        payload,
+        {
+          filename: payload.filename,
+          bytes: payload.descriptor.compressedBytes,
+          sha256: payload.descriptor.compressedSha256,
+        },
+        [],
+        new URL(payload.url, location.href).href,
+      )
+      return { label: payload.filename, mountPath: payload.mountPath, files }
+    }),
+  )
+  await hydrateMountedPayloads(runtime.filesystem, mounted)
+}
+
 function createBrowserRuntime(): Runtime {
   return createRuntime({
     workers: {
@@ -241,6 +267,7 @@ async function main(): Promise<void> {
       fetchWasm: fetchVerifiedWasm,
       observedAssetPaths: observer.observedAssetPaths,
       setupPython: setupBrowserPython,
+      hydratePayloads: hydrateBrowserPayloads,
     })
     disposed = outcome.disposed
     document.body.textContent = JSON.stringify({

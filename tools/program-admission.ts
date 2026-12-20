@@ -30,6 +30,7 @@ import {
   PAYLOAD_ARCHIVE_EXTENSION,
   payloadFilename,
   REQUIRED_SYMBOL_PROGRAM_IDS,
+  SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS,
   type CanonicalFamily,
   type ReleasePayload,
 } from "./release-schema.ts"
@@ -490,7 +491,7 @@ function admitSingleWasmProgram(
 
   const validated = validatePreparedProgram(derivationRaw, rawBytes, producerBytes, symbolBytes)
   assertPreparedProfile(programId, validated.receipt)
-  if (programId === GIT_PROGRAM_ID || programId === BTOP_PROGRAM_ID) {
+  if (programId === GIT_PROGRAM_ID || SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS.has(programId)) {
     assertThreadEntrypoints(programId, module)
   }
   if (programId === BTOP_PROGRAM_ID) assertBtopThreadMemory(rawBytes)

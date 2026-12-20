@@ -1,4 +1,8 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
 import {
   assertLowerHex40,
   assertLowerHex64,
@@ -6,7 +10,7 @@ import {
   assertPlainObject,
   parseStrictJson,
 } from "../tools/json-strict.ts"
-import { CANONICAL_FAMILIES, type CanonicalFamily } from "../tools/release-schema.ts"
+import { FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 import {
   HARDWARE_PROFILE,
   type HardwareProfile,
@@ -39,9 +43,12 @@ const ADAPTER_KEYS = ["vendor", "architecture", "description", "limits"] as cons
 const GL_KEYS = ["version", "profile", "checks"] as const
 const ERROR_KEYS = ["webgpu", "bindFailed"] as const
 const SUITE_KEYS = ["name", "passed", "failed"] as const
-const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
+const KNOWN_FAMILY_SET: ReadonlySet<string> = new Set(Object.values(FAMILY))
 const HARDWARE_PROFILE_SET: ReadonlySet<string> = new Set(Object.values(HARDWARE_PROFILE))
 const VERDICT_SET: ReadonlySet<string> = new Set(Object.values(HARDWARE_VERDICT))
+const GIT_IS_ANCESTOR_FALSE = 1
+const CLI_COMMAND = { EMIT: "emit", VALIDATE: "validate" } as const
+const STDIN_PATH = "-"
 
 export interface HardwareSuiteResult {
   readonly name: string
@@ -51,7 +58,7 @@ export interface HardwareSuiteResult {
 
 export interface HardwareQualificationReceipt {
   readonly schema: typeof HARDWARE_RECEIPT_SCHEMA
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly profile: HardwareProfile
   readonly sourceCommit: string
   readonly program: string
@@ -80,7 +87,7 @@ export interface HardwareReceiptFile {
 }
 
 export interface VerifyHardwareQualificationOptions {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly requirement: HardwareRequirement
   /** Released raw `.wasm` sha256 by program id. */
   readonly releasedWasmSha256: ReadonlyMap<string, string>
@@ -125,10 +132,14 @@ function parseBoolean(value: unknown, label: string): boolean {
 
 function parseSuites(value: unknown, label: string): readonly HardwareSuiteResult[] {
   assert.ok(Array.isArray(value) && value.length > 0, `${label} must be a non-empty array`)
+  const seen = new Set<string>()
   return value.map((entry, index) => {
     const suite = assertPlainObject(entry, `${label}[${index}]`, SUITE_KEYS)
+    const suiteName = assertNonEmptyString(suite.name, `${label}[${index}].name`)
+    assert.ok(!seen.has(suiteName), `${label} contains duplicate suite "${suiteName}"`)
+    seen.add(suiteName)
     return {
-      name: assertNonEmptyString(suite.name, `${label}[${index}].name`),
+      name: suiteName,
       passed: assertCount(suite.passed, `${label}[${index}].passed`),
       failed: assertCount(suite.failed, `${label}[${index}].failed`),
     }
@@ -139,7 +150,7 @@ export function parseHardwareReceipt(text: string, label: string): HardwareQuali
   const record = assertPlainObject(parseStrictJson(text), label, RECEIPT_KEYS)
   assert.equal(record.schema, HARDWARE_RECEIPT_SCHEMA, `${label}.schema mismatch`)
   const family = assertNonEmptyString(record.family, `${label}.family`)
-  assert.ok(CANONICAL_FAMILY_SET.has(family), `${label}.family is not canonical: "${family}"`)
+  assert.ok(KNOWN_FAMILY_SET.has(family), `${label}.family is unknown: "${family}"`)
   const profile = assertNonEmptyString(record.profile, `${label}.profile`)
   assert.ok(HARDWARE_PROFILE_SET.has(profile), `${label}.profile is unknown: "${profile}"`)
   const verdict = assertNonEmptyString(record.verdict, `${label}.verdict`)
@@ -150,7 +161,7 @@ export function parseHardwareReceipt(text: string, label: string): HardwareQuali
   const errors = assertPlainObject(record.errors, `${label}.errors`, ERROR_KEYS)
   return {
     schema: HARDWARE_RECEIPT_SCHEMA,
-    family: family as CanonicalFamily,
+    family: family as KnownFamily,
     profile: profile as HardwareProfile,
     sourceCommit: assertLowerHex40(record.sourceCommit, `${label}.sourceCommit`),
     program: assertNonEmptyString(record.program, `${label}.program`),
@@ -216,7 +227,18 @@ function assertPassingVerdict(
   assert.deepEqual(failedSuites, [], `${label} passes with failing suites: ${failedSuites}`)
 }
 
-function assertRequirementNamesEvidence(family: CanonicalFamily, requirement: HardwareRequirement) {
+function assertUniqueNames(values: readonly string[], label: string): void {
+  const seen = new Set<string>()
+  for (const value of values) {
+    assert.ok(!seen.has(value), `${label} contains duplicate entry "${value}"`)
+    seen.add(value)
+  }
+}
+
+function assertRequirementNamesEvidence(family: KnownFamily, requirement: HardwareRequirement) {
+  assertUniqueNames(requirement.profiles, `${family}: hardware requirement profiles`)
+  assertUniqueNames(requirement.glChecks, `${family}: hardware requirement glChecks`)
+  assertUniqueNames(requirement.suites, `${family}: hardware requirement suites`)
   if (requirement.profiles.length === 0) return
   assert.ok(
     requirement.glChecks.length > 0,
@@ -274,4 +296,190 @@ export function verifyHardwareQualification(
     }
   }
   return bound
+}
+
+/** Validate and serialize a canonical `waffle-hardware-qualification/1` JSON receipt. */
+export function formatHardwareReceipt(
+  input: unknown,
+  options: {
+    readonly label?: string
+    readonly requirement?: Pick<HardwareRequirement, "glChecks" | "suites">
+  } = {},
+): { readonly receipt: HardwareQualificationReceipt; readonly text: string } {
+  const label = options.label ?? "hardware-receipt"
+  const rawText = typeof input === "string" ? input : JSON.stringify(input)
+  const receipt = parseHardwareReceipt(rawText, label)
+  if (receipt.verdict === HARDWARE_VERDICT.PASS) {
+    assertPassingVerdict(receipt, label, {
+      profiles: [receipt.profile],
+      glChecks: options.requirement?.glChecks ?? [],
+      suites: options.requirement?.suites ?? [],
+    })
+  }
+  return { receipt, text: `${JSON.stringify(receipt, null, 2)}\n` }
+}
+
+/** Validate and write a canonical `waffle-hardware-qualification/1` receipt file to disk. */
+export function writeHardwareReceipt(
+  outputPath: string,
+  input: unknown,
+  options: {
+    readonly requirement?: Pick<HardwareRequirement, "glChecks" | "suites">
+  } = {},
+): HardwareQualificationReceipt {
+  const resolved = resolve(outputPath)
+  const { receipt, text } = formatHardwareReceipt(input, {
+    label: resolved,
+    requirement: options.requirement,
+  })
+  mkdirSync(dirname(resolved), { recursive: true })
+  writeFileSync(resolved, text)
+  return receipt
+}
+
+export function isGitAncestor(repoRoot: string, commit: string, descendant: string): boolean {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", commit, descendant], {
+      cwd: repoRoot,
+      stdio: "ignore",
+    })
+    return true
+  } catch (error) {
+    const status = (error as { readonly status?: unknown }).status
+    if (status === GIT_IS_ANCESTOR_FALSE) return false
+    throw new Error(`Cannot resolve hardware receipt sourceCommit ${commit}`, { cause: error })
+  }
+}
+
+function parseProgramShaFlag(raw: string): readonly [string, string] {
+  const eq = raw.indexOf("=")
+  assert.ok(eq > 0, `--wasm-sha256 must have the form <program>=<64-hex>, got "${raw}"`)
+  const program = assertNonEmptyString(raw.slice(0, eq), "--wasm-sha256 program")
+  const sha = assertLowerHex64(raw.slice(eq + 1), "--wasm-sha256 digest")
+  return [program, sha]
+}
+
+function runEmitCli(argv: readonly string[]): void {
+  let inputPath: string | undefined
+  let outputPath: string | undefined
+  const glChecks: string[] = []
+  const suites: string[] = []
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    if (arg === "--input") inputPath = assertNonEmptyString(argv[++index], "--input")
+    else if (arg === "--output") outputPath = assertNonEmptyString(argv[++index], "--output")
+    else if (arg === "--gl-check") glChecks.push(assertNonEmptyString(argv[++index], "--gl-check"))
+    else if (arg === "--suite") suites.push(assertNonEmptyString(argv[++index], "--suite"))
+    else throw new Error(`Unknown emit argument: ${arg}`)
+  }
+  assert.ok(inputPath, "emit requires --input <path|->")
+  const rawText =
+    inputPath === STDIN_PATH ? readFileSync(0, "utf8") : readFileSync(resolve(inputPath), "utf8")
+  const formatted = formatHardwareReceipt(rawText, {
+    label: inputPath,
+    requirement: { glChecks, suites },
+  })
+  if (outputPath) {
+    const resolved = resolve(outputPath)
+    mkdirSync(dirname(resolved), { recursive: true })
+    writeFileSync(resolved, formatted.text)
+    return
+  }
+  process.stdout.write(formatted.text)
+}
+
+function runValidateCli(argv: readonly string[]): void {
+  let familyRaw: string | undefined
+  let releaseCommit: string | undefined
+  let repoRoot = resolve(import.meta.dirname, "..")
+  const profiles: HardwareProfile[] = []
+  const glChecks: string[] = []
+  const suites: string[] = []
+  const wasmShaByProgram = new Map<string, string>()
+  const receiptPaths: string[] = []
+
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index]
+    if (arg === "--family") familyRaw = assertNonEmptyString(argv[++index], arg)
+    else if (arg === "--release-commit") releaseCommit = assertNonEmptyString(argv[++index], arg)
+    else if (arg === "--repo-root") repoRoot = resolve(assertNonEmptyString(argv[++index], arg))
+    else if (arg === "--profile") {
+      const profile = assertNonEmptyString(argv[++index], "--profile")
+      assert.ok(HARDWARE_PROFILE_SET.has(profile), `Unknown --profile: "${profile}"`)
+      profiles.push(profile as HardwareProfile)
+    } else if (arg === "--gl-check") {
+      glChecks.push(assertNonEmptyString(argv[++index], "--gl-check"))
+    } else if (arg === "--suite") {
+      suites.push(assertNonEmptyString(argv[++index], "--suite"))
+    } else if (arg === "--wasm-sha256") {
+      const [program, sha] = parseProgramShaFlag(assertNonEmptyString(argv[++index], arg))
+      assert.ok(!wasmShaByProgram.has(program), `Duplicate --wasm-sha256 for program "${program}"`)
+      wasmShaByProgram.set(program, sha)
+    } else if (arg && !arg.startsWith("-")) {
+      receiptPaths.push(resolve(arg))
+    } else {
+      throw new Error(`Unknown validate argument: ${arg}`)
+    }
+  }
+
+  const family = assertNonEmptyString(familyRaw, "--family")
+  assert.ok(KNOWN_FAMILY_SET.has(family), `Unknown --family: "${family}"`)
+  assert.ok(receiptPaths.length > 0, "validate requires at least one receipt file path")
+  assert.ok(profiles.length > 0, "validate requires at least one --profile")
+  assert.ok(
+    wasmShaByProgram.size > 0,
+    "validate requires at least one --wasm-sha256 <program>=<sha256>",
+  )
+  const resolvedReleaseCommit = releaseCommit
+    ? assertLowerHex40(releaseCommit, "--release-commit")
+    : assertLowerHex40(
+        execFileSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).trim(),
+        "HEAD",
+      )
+  const receipts: HardwareReceiptFile[] = receiptPaths.map((filePath) => ({
+    path: filePath,
+    text: readFileSync(filePath, "utf8"),
+  }))
+  const bound = verifyHardwareQualification({
+    family: family as KnownFamily,
+    requirement: { profiles, glChecks, suites },
+    releasedWasmSha256: wasmShaByProgram,
+    receipts,
+    isReleaseAncestor: (commit) => isGitAncestor(repoRoot, commit, resolvedReleaseCommit),
+  })
+  process.stdout.write(
+    `${JSON.stringify(
+      {
+        ok: true,
+        family,
+        releaseCommit: resolvedReleaseCommit,
+        boundProfiles: bound.map((entry) => entry.profile),
+      },
+      null,
+      2,
+    )}\n`,
+  )
+}
+
+function runCli(argv: readonly string[]): void {
+  const [command, ...rest] = argv
+  if (command === CLI_COMMAND.EMIT) {
+    runEmitCli(rest)
+    return
+  }
+  if (command === CLI_COMMAND.VALIDATE) {
+    runValidateCli(rest)
+    return
+  }
+  throw new Error(
+    `Usage: bun scripts/hardware-qualification-receipt.ts <${CLI_COMMAND.EMIT}|${CLI_COMMAND.VALIDATE}> ...`,
+  )
+}
+
+const isEntrypoint =
+  Boolean(process.argv[1]) &&
+  pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
+
+if (isEntrypoint) {
+  runCli(process.argv.slice(2))
 }

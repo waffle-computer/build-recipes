@@ -49,6 +49,7 @@ import {
 } from "../tools/wafflify-cli.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
+  expectedConsumerPayloadFilenames,
   verifyConsumerQualificationEntries,
   type FamilyConsumerQualificationReceipt,
   type QualificationPolicyTable,
@@ -501,6 +502,9 @@ function makeFamilyConsumerReceipt(
 ): FamilyConsumerQualificationReceipt {
   const probe = QUALIFICATION_POLICY_BY_FAMILY[family].probes[0]!
   const programId = overrides.programId ?? probe.programId
+  const payloadUrls = expectedConsumerPayloadFilenames(family).map(
+    (filename) => `http://127.0.0.1/assets/${filename}`,
+  )
   return {
     family,
     probe: overrides.probe ?? probe.name,
@@ -510,8 +514,10 @@ function makeFamilyConsumerReceipt(
       expectation: overrides.expectation ?? RUN_EXPECTATION,
       exitKind: overrides.exitKind ?? ORDINARY_EXIT_KIND,
       status: overrides.status ?? 0,
-      fetchedUrls: overrides.rawFetchedUrls ??
-        overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm`],
+      fetchedUrls:
+        overrides.rawFetchedUrls ??
+        overrides.fetchedUrls ??
+        [`http://127.0.0.1/assets/${programId}.wasm`].concat(payloadUrls),
       failureRejected: overrides.failureRejected ?? true,
       failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
       httpErrorRejectedAsIntegrity: overrides.httpErrorRejectedAsIntegrity ?? false,
@@ -523,8 +529,10 @@ function makeFamilyConsumerReceipt(
       expectation: overrides.expectation ?? RUN_EXPECTATION,
       exitKind: overrides.exitKind ?? ORDINARY_EXIT_KIND,
       status: overrides.status ?? 0,
-      fetchedUrls: overrides.gzipFetchedUrls ??
-        overrides.fetchedUrls ?? [`http://127.0.0.1/assets/${programId}.wasm.gz`],
+      fetchedUrls:
+        overrides.gzipFetchedUrls ??
+        overrides.fetchedUrls ??
+        [`http://127.0.0.1/assets/${programId}.wasm.gz`].concat(payloadUrls),
       failureRejected: true,
       failureMessage: "INTEGRITY_MISMATCH: Encoded SHA-256 mismatch: x !== y",
       httpErrorRejectedAsIntegrity: false,

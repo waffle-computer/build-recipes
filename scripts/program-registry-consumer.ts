@@ -17,15 +17,20 @@ import {
   CONSUMER_TRANSPORT,
   ENCODED_SHA256_MISMATCH_PREFIX,
   evaluateCorruptProbeResult,
+  fetchVerifiedPayloadFiles,
   fetchVerifiedProgramBytes,
   gunzipBounded,
   HTTP_ERROR_PREFIX,
+  hydrateCatalogPayloadsForFamily,
   INTEGRITY_ERROR_PREFIX,
   readResponseBytesBounded,
+  resolveCatalogPayloads,
   runCorruptPayloadProbe,
   verifyAndParseCatalogBytes,
+  verifyPayloadArchiveBytes,
   verifyProgramPayloadBytes,
   type ConsumerTransport,
+  type ResolvedCatalogPayload,
 } from "./program-registry-consumer-client.ts"
 import {
   CATALOG_MAX_BYTES,
@@ -48,15 +53,20 @@ export {
   CONSUMER_TRANSPORT,
   ENCODED_SHA256_MISMATCH_PREFIX,
   evaluateCorruptProbeResult,
+  fetchVerifiedPayloadFiles,
   fetchVerifiedProgramBytes,
   gunzipBounded,
   HTTP_ERROR_PREFIX,
+  hydrateCatalogPayloadsForFamily,
   INTEGRITY_ERROR_PREFIX,
   readResponseBytesBounded,
+  resolveCatalogPayloads,
   runCorruptPayloadProbe,
   verifyAndParseCatalogBytes,
+  verifyPayloadArchiveBytes,
   verifyProgramPayloadBytes,
   type ConsumerTransport,
+  type ResolvedCatalogPayload,
 }
 
 export interface ConsumerQualificationRun {
@@ -137,6 +147,7 @@ import {
   ENCODED_SHA256_MISMATCH_PREFIX,
   HTTP_ERROR_PREFIX,
   fetchVerifiedProgramBytes,
+  hydrateCatalogPayloadsForFamily,
   readResponseBytesBounded,
   runCorruptPayloadProbe,
   sha256HexWeb,
@@ -160,6 +171,7 @@ async function qualify() {
   const programId = params.get("programId");
   const commandPath = params.get("path");
   const argv = JSON.parse(params.get("argv") || "[]");
+  const extraEnv = JSON.parse(params.get("env") || "{}");
   const failureUrl = params.get("failureUrl");
   const httpErrorUrl = params.get("httpErrorUrl");
   if (!failureUrl) throw new Error("failureUrl is required for corrupt-payload integrity qualification");
@@ -221,8 +233,13 @@ async function qualify() {
           aliases: Array.from(program.aliases || []),
           ...(program.argv0 ? { argv0: program.argv0 } : {}),
           prepared: program.prepared,
-          source: () =>
-            fetchVerifiedProgramBytes(assetBase, rawArtifact, gzipArtifact, transport, fetchedUrls),
+          source: async () => {
+            const [wasmBytes] = await Promise.all([
+              fetchVerifiedProgramBytes(assetBase, rawArtifact, gzipArtifact, transport, fetchedUrls),
+              hydrateCatalogPayloadsForFamily(runtime.filesystem, catalog, family.name, fetchedUrls),
+            ]);
+            return wasmBytes;
+          },
         },
       ],
     }),
@@ -261,7 +278,7 @@ async function qualify() {
     let command;
     try {
       const run = await runtime.run(commandPath, argv, {
-        env: { PATH: "/usr/bin:/bin" },
+        env: { PATH: "/usr/bin:/bin", ...extraEnv },
         deadlineMs: 60_000,
       });
       const exitKind = run.exit ? run.exit.kind : NO_EXIT_KIND;
@@ -529,6 +546,7 @@ async function runSingleConsumerProbe(
       programId: run.command.programId,
       path: run.command.path,
       argv: JSON.stringify(run.command.argv),
+      ...(run.command.env ? { env: JSON.stringify(run.command.env) } : {}),
       failureUrl: run.failureUrl,
       httpErrorUrl: run.httpErrorUrl,
     })
