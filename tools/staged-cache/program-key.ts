@@ -52,6 +52,7 @@ export {
 export interface FamilyKeySpec {
   readonly family: StagedProgramFamily
   readonly targets: readonly WasiTarget[]
+  readonly cpp?: boolean
   readonly needsCargo: boolean
   readonly needsNativeCc: boolean
   readonly needsBison: boolean
@@ -242,6 +243,27 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       "scripts/shell-wasi-harness.ts",
     ]),
   },
+  [FAMILY.BTOP]: {
+    family: FAMILY.BTOP,
+    targets: [WASI_THREADS_TARGET],
+    cpp: true,
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/pinned-source.ts",
+      "tools/release-schema.ts",
+      `packages/${FAMILY.BTOP}`,
+    ]),
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     targets: [wasiTarget],
@@ -426,7 +448,7 @@ function measureFamilyToolchains(
   return {
     node: measureNodeToolchain(root, env),
     bun: { version: Bun.version, revision: Bun.revision },
-    wasiSdk: measureWasiSdk(root, env, spec.targets),
+    wasiSdk: measureWasiSdk(root, env, spec.targets, spec.cpp),
     wasmOpt: measureWasmOpt(root, env),
     ...(cargoTool ? { compiler: cargoTool.compiler, cargo: cargoTool.cargo } : {}),
     ...(spec.needsNativeCc ? { cc: measureHostTool("cc", ["--version"], root, env) } : {}),

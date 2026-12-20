@@ -4,7 +4,12 @@ import { gunzipSync } from "node:zlib"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
 import { pythonSource, sha256 } from "../scripts/python-source.ts"
-import { archiveName, pythonStartupRouteId, toReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
+import {
+  archiveName,
+  pythonFileCount,
+  pythonStartupRouteId,
+  toReleaseStdlibDescriptor,
+} from "../scripts/stdlib.ts"
 import type { PythonStdlib } from "../src/stdlib-tar.ts"
 
 const generated = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15"
@@ -12,8 +17,10 @@ const standard = {
   "Lib/os.py": "# os\n",
   "Lib/empty.py": "",
   "cross-build/wasm32-wasip1/pybuilddir.txt": "build/lib.wasi-wasm32-3.15",
-  [generated + "/_sysconfig_vars_test.json"]: "{}",
-  [generated + "/_sysconfigdata_test.py"]: "build_time_vars = {}\n",
+  [generated + "/_missing_stdlib_info.py"]: "missing = ()\n",
+  [generated + "/build-details.json"]: "{}",
+  [generated + "/_sysconfig_vars__wasi_wasm32-wasi.json"]: "{}",
+  [generated + "/_sysconfigdata__wasi_wasm32-wasi.py"]: "build_time_vars = {}\n",
 }
 
 export function sampleArchive(extra: Record<string, string | Uint8Array> = {}, full = false) {
@@ -23,7 +30,7 @@ export function sampleArchive(extra: Record<string, string | Uint8Array> = {}, f
     mode: 0o644,
   }))
   if (full) {
-    for (let i = files.length; i < 2650; i++)
+    for (let i = files.length; i < pythonFileCount; i++)
       files.push({ path: `Lib/test/${i}.py`, bytes: Buffer.alloc(0), mode: 0o644 })
   }
   const archive = createDeterministicTarGz(files)

@@ -6,6 +6,7 @@ import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   findLinkedRoute,
   FORK_PROFILE,
+  guestVerification,
   LINKED_ARTIFACTS,
   verifyLinkedInventoryArtifacts,
   verifyProgramImports,
@@ -53,6 +54,19 @@ describe("linked program import contracts", () => {
     expect(findLinkedRoute("git-wasi", "git", wasiTarget)).toBeUndefined()
     const gitRoute = findLinkedRoute("git-wasi", "git", WASI_THREADS_TARGET)
     expect(gitRoute?.forkProfile).toBe(FORK_PROFILE.CONTINUATION)
+  })
+
+  test("btop has only a shared 512-page thread route without fork", () => {
+    expect(findLinkedRoute("btop", "btop", wasiTarget)).toBeUndefined()
+    const route = findLinkedRoute("btop", "btop", WASI_THREADS_TARGET)!
+    expect(route.id).toBe("btop-upstream-cxx")
+    expect(route.commands).toEqual(["btop"])
+    expect(guestVerification(route)).toEqual({
+      target: WASI_THREADS_TARGET,
+      profile: "shared",
+      threadMaximumPages: 512,
+    })
+    expect(linkedImports.get("btop-upstream-cxx/btop")).toContain("runtime_fs.sysinfo")
   })
 
   test("rejects unknown routes and empty Wasm modules on both verifyProgramImports and verifyLinkedInventoryArtifacts", () => {

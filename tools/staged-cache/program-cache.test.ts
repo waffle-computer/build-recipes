@@ -30,7 +30,10 @@ import {
   stagedProgramFamilies,
   type FamilyStagedKeyToolchains,
 } from "./program-key.ts"
-import { stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
+import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
+import { BTOP_CONFIG_PATH, BTOP_HOME_DEFAULTS_FILENAME } from "../payloads/btop.ts"
+import { FAMILY } from "../release-schema.ts"
+import { btopPayloadFixture } from "../payloads/btop-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
 import {
@@ -192,7 +195,8 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("hostctl")
     expect(stagedProgramFamilies).toContain("init")
     expect(stagedProgramFamilies).toContain("python")
-    expect(stagedProgramFamilies.length).toBe(14)
+    expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
+    expect(stagedProgramFamilies.length).toBe(15)
 
     const baseOpts = {
       root: REPO_ROOT,
@@ -304,6 +308,28 @@ describe("staged program cache keys and snapshots", () => {
         fileHashes: producerBaseHashes,
       }),
     )
+  })
+
+  test("btop keys the threaded C++ toolchain, source lock and stock configuration", () => {
+    const spec = familyKeySpecs[FAMILY.BTOP]
+    expect(spec.targets).toEqual([WASI_THREADS_TARGET])
+    expect(spec.cpp).toBe(true)
+    expect(spec.needsCmakeNinja).toBe(true)
+    const files = hashTrackedInputs(REPO_ROOT, spec.trackedInputPaths, spec.family)
+    const options = { env: MOCK_ENV, toolchains: MOCK_TOOLCHAINS, fileHashes: files }
+    const key = programStagedCacheKey(spec.family, options)
+    for (const path of [
+      "packages/btop/sources.lock.json",
+      "packages/btop/config/btop.conf",
+      "tools/pinned-source.ts",
+    ]) {
+      const fileHashes = files.map((file) =>
+        file.path === path ? { ...file, sha256: "0".repeat(64) } : file,
+      )
+      expect(programStagedCacheKey(spec.family, { ...options, fileHashes })).not.toBe(key)
+    }
+    const env = { ...MOCK_ENV, CXXFLAGS: "-O3" }
+    expect(programStagedCacheKey(spec.family, { ...options, env })).not.toBe(key)
   })
 
   test("a new Python driver archive changes the Python key, even when python3 reports the same version", () => {
@@ -619,3 +645,58 @@ describe("staged program cache keys and snapshots", () => {
     }
   }, 60_000)
 })
+
+test("btop restores its threaded raw link and stock payload together, leaving notices to regenerate", async () => {
+  const lock = readCommittedSdkLock(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+  const scratch = mkdtempSync(join(tmpdir(), "btop-snapshot-"))
+  try {
+    const optimizer = await resolvePinnedOptimizer(sdk, scratch)
+    const root = join(scratch, "workspace")
+    const pkg = join(root, "packages/btop")
+    const raw = join(pkg, ".build/btop.wasm")
+    const dist = join(pkg, "dist")
+    const snapshot = join(scratch, "snapshot")
+    mkdirSync(join(pkg, ".build"), { recursive: true })
+    mkdirSync(dist)
+    for (const file of ["package-artifacts.json", BTOP_CONFIG_PATH]) {
+      copyTreeFile(join(REPO_ROOT, "packages/btop", file), join(pkg, file))
+    }
+    const { bytes: archive } = btopPayloadFixture(root)
+    const payload = join(dist, BTOP_HOME_DEFAULTS_FILENAME)
+    writeFileSync(payload, archive)
+    writeFileSync(join(dist, "btop.sizes.json"), "{}")
+    const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    try {
+      const prepare = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling)
+      stageThreadedFixture(raw, join(dist, "btop.wasm"), prepare, optimizer)
+    } finally {
+      cli.dispose()
+    }
+    const options = {
+      root,
+      verifier: (_path: string, verification: unknown) => {
+        expect(verification).toMatchObject({ target: WASI_THREADS_TARGET, threadMaximumPages: 512 })
+        expect(verification).not.toHaveProperty("forkProfile")
+      },
+    }
+    const original = readFileSync(raw)
+    populateProgramSnapshot(FAMILY.BTOP, snapshot, options)
+    writeFileSync(raw, "prior")
+    writeFileSync(payload, "prior")
+    expect(() =>
+      restoreProgramSnapshot(FAMILY.BTOP, snapshot, {
+        ...options,
+        copyFile: makeCorruptingCopy(BTOP_HOME_DEFAULTS_FILENAME),
+      }),
+    ).toThrow()
+    expect(readFileSync(raw, "utf8")).toBe("prior")
+    expect(readFileSync(payload, "utf8")).toBe("prior")
+    restoreProgramSnapshot(FAMILY.BTOP, snapshot, options)
+    expect(readFileSync(raw)).toEqual(original)
+    expect(readFileSync(payload).equals(archive)).toBe(true)
+    expect(existsSync(join(dist, "THIRD_PARTY_NOTICES.txt"))).toBe(false)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}, 60_000)

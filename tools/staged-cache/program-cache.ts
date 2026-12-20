@@ -22,6 +22,7 @@ import { admitProgramArtifacts } from "../program-admission.ts"
 import { readProgramLocaleProof } from "../program-locales/prepare.ts"
 import {
   BASH_PROGRAM_ID,
+  BTOP_PROGRAM_ID,
   DASH_PROGRAM_ID,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
@@ -117,6 +118,17 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       executable: BASH_PROGRAM_ID,
       receipt: `${BASH_PROGRAM_ID}.json`,
     },
+  },
+  [FAMILY.BTOP]: {
+    family: FAMILY.BTOP,
+    packageDir: `packages/${FAMILY.BTOP}`,
+    rawDir: `packages/${FAMILY.BTOP}/.build`,
+    rawPrograms: [
+      { name: BTOP_PROGRAM_ID, rawFile: `${BTOP_PROGRAM_ID}.wasm`, target: WASI_THREADS_TARGET },
+    ],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
   },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,

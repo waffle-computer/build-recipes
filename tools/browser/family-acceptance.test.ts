@@ -17,7 +17,7 @@ import {
 } from "./family-browser-scopes.ts"
 import { RUNTIME_WORKER, runtimeWorkerUrl } from "../family-runtime-helpers.ts"
 import { assertBrowserHelperFetches, browserHelpers } from "../family-spec.ts"
-import { FAMILY } from "../release-schema.ts"
+import { BTOP_PROGRAM_ID, FAMILY } from "../release-schema.ts"
 import { FixtureName } from "../threads/git-fixtures.ts"
 
 const SHARED_SH_EXIT_CODE = 42
@@ -181,6 +181,29 @@ async function expectCommandExitCode(
     expect(result.exit.code).toBe(expectedCode)
   }
 }
+
+test("standalone btop acceptance rejects a silent guest even when it exits successfully", async () => {
+  const bytes = buildExitGuestWasm(0)
+  const program = {
+    id: BTOP_PROGRAM_ID,
+    path: "/usr/bin/btop",
+    aliases: [],
+    url: "/dist/btop/btop.wasm",
+    bytes: bytes.byteLength,
+    sha256: sha256Hex(bytes),
+  }
+  await assert.rejects(
+    executeBrowserQualificationManifest({
+      manifest: { families: [{ family: FAMILY.BTOP, programs: [program], helpers: [] }] },
+      cases: acceptanceCasesForFamilies([FAMILY.BTOP]),
+      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+      createRuntime: createMemoryRuntime,
+      observedAssetPaths: [],
+      fetchWasm: async () => bytes,
+    }),
+    /Missing btop config help/,
+  )
+}, 30_000)
 
 describe("family browser scope isolation for git-wasi synthetic /bin/sh helper", () => {
   test("partitions families with synthetic helpers into isolated scopes", () => {

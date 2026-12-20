@@ -15,7 +15,7 @@ import {
   type PythonInventory,
   type PythonStdlib,
 } from "../src/stdlib-tar.ts"
-import { pythonSource, regularFiles, sha256 } from "./python-source.ts"
+import { generatedPythonFiles, pythonSource, regularFiles, sha256 } from "./python-source.ts"
 
 export const pythonStartupRouteId = "python-cpython-c"
 export const archiveName = "python-stdlib.tgz"
@@ -25,7 +25,15 @@ export const producerAssets = [
   "python.NOTICES.txt",
   "python-licenses.json",
 ].toSorted()
-export const pythonFileCount = 2650
+const generatedPrefix = `${BUILD_PREFIX}/${BUILD_DIRECTORY}`
+const generatedFiles = [
+  "_missing_stdlib_info.py",
+  "_sysconfig_vars__wasi_wasm32-wasi.json",
+  "_sysconfigdata__wasi_wasm32-wasi.py",
+  "build-details.json",
+].map((name) => `${generatedPrefix}/${name}`)
+// All 2,643 pristine Lib files, pybuilddir.txt, and the four generated files.
+export const pythonFileCount = 2648
 const fileMode = 0o644
 
 export function toReleaseStdlibDescriptor(descriptor: PythonStdlib): PythonStdlibDescriptor {
@@ -52,8 +60,8 @@ export function fromReleaseStdlibDescriptor(descriptor: PythonStdlibDescriptor):
   }
 }
 
-function tree(root: string, prefix: string): TarEntry[] {
-  return regularFiles(root).map((name) => ({
+function tree(root: string, prefix: string, names = regularFiles(root)): TarEntry[] {
+  return names.map((name) => ({
     path: `${prefix}/${name}`,
     mode: fileMode,
     bytes: readFileSync(resolve(root, name)),
@@ -63,8 +71,9 @@ function tree(root: string, prefix: string): TarEntry[] {
 export function stagePythonPayload(initialLib: string, host: string, output: string): PythonStdlib {
   const marker = readFileSync(resolve(host, "pybuilddir.txt"))
   assert.equal(marker.toString().trim(), BUILD_DIRECTORY, "Unexpected pybuilddir.txt")
+  const generated = resolve(host, BUILD_DIRECTORY)
   const entries = tree(initialLib, "Lib").concat(
-    tree(resolve(host, BUILD_DIRECTORY), `${BUILD_PREFIX}/${BUILD_DIRECTORY}`),
+    tree(generated, generatedPrefix, generatedPythonFiles(generated)),
     [{ path: `${BUILD_PREFIX}/pybuilddir.txt`, mode: fileMode, bytes: marker }],
   )
   const archive = createDeterministicTarGz(entries)
@@ -168,6 +177,10 @@ export function assertPythonProducerReceipt(directory: string, original: Buffer,
   assert.equal(archive.length, archiveBytes, "archiveBytes")
   const digest = sha256(archive)
   assert.equal(digest, assets[archiveName], archiveName)
-  const { descriptor } = decode(archive, inventory, digest)
+  const { descriptor, files } = decode(archive, inventory, digest)
+  const generated = Array.from(files.keys()).filter((name) =>
+    name.startsWith(`${generatedPrefix}/`),
+  )
+  assert.deepEqual(generated.toSorted(), generatedFiles, "Unexpected generated Python files")
   return { receipt, descriptor, releaseDescriptor: verified.descriptor }
 }

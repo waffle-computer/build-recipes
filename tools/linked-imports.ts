@@ -51,6 +51,18 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["btop-upstream-cxx/btop"],
+    {
+      runtime_fs:
+        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_statfs sysinfo uname_release",
+      runtime_proc:
+        "claim_signal clock_nanosleep fd_cloexec fd_dup kill kill_group ppoll prlimit probe_process process_id signal signal_mask sigsuspend thread_exit thread_kill tty_ioctl",
+      wasi: "thread-spawn",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink path_remove_directory path_rename path_unlink_file poll_oneoff proc_exit random_get sched_yield",
+    },
+  ],
+  [
     ["init-rust/init"],
     {
       runtime_fs:
@@ -348,7 +360,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["python-cpython-c/python"],
     {
       runtime_fs:
-        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_get_seals fd_lock getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_truncate sync umask uname_release",
+        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_get_seals fd_lock getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode path_truncate sync sysinfo umask uname_release",
       runtime_net:
         "accept4 bind connect getpeername getsockname getsockopt listen recv recvfrom recvmsg send sendmsg sendto setsockopt shutdown socket socketpair",
       runtime_proc:
@@ -371,3 +383,13 @@ for (const [names, namespaces] of contracts) {
     linkedImports.set(contractName, imports)
   }
 }
+
+/** The producer and offline replay both require the process, lock, load and socket imports. */
+export const PYTHON_REQUIRED_IMPORTS = [
+  "runtime_proc.process_id",
+  "runtime_fs.cwd_route",
+  "runtime_fs.fd_lock",
+  "runtime_fs.sysinfo",
+  "runtime_net.socket",
+  "runtime_net.sendto",
+] as const

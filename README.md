@@ -4,7 +4,7 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## What lives here
 
-- Upstream C and Rust WASI program build recipes (`packages/`), built against a pinned `@waffle-os/runtime` release and pinned `wafflify` CLI binary.
+- Upstream C, C++ and Rust WASI program build recipes (`packages/`), built against a pinned `@waffle-os/runtime` release and pinned `wafflify` CLI binary.
 - Shared guest-side Rust crates (`packages/program-support`, `packages/process-consumer`).
 - Program staging, artifact admission, SPDX license closure, corresponding-source archiving, and R2 registry publishing (`tools/`, `scripts/`).
 
@@ -19,6 +19,7 @@ Checking `waffleHostInterface` does not catch a runtime that is too old. It is 8
 ## Design
 
 - Recipes publish raw `.wasm` (plus `.wasm.gz` / `.wasm.br` companions), declared payload archives (`<family>-<payload>.tgz`, such as `python-stdlib.tgz`), notices, corresponding-source tarballs, and a `waffle-program-release/5` catalog straight to `packages.waffleos.dev`. Each catalog family lists its payloads (name, filename, mount path, and archive descriptor) and any payloads it `requires` from other families.
+- The optional [btop recipe](packages/btop/README.md) installs `/usr/bin/btop`. Its `home-defaults` archive carries one stock configuration file under `/etc/skel`. The OS decides when to seed a new home.
 - Releases from `programs-v0.0.41` on carry the copyright and license notices of the code compiled into their programs. Earlier releases lack some of them.
 - No npm JavaScript program wrapper packages are published from this repository.
 - Kernel primitives belong in [`waffle-computer/kernel`](https://github.com/waffle-computer/kernel) and [`waffle-computer/wasi-libc`](https://github.com/waffle-computer/wasi-libc), never downstream shims here.

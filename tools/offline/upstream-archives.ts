@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
+import { assertLowerHex40, assertLowerHex64, assertNonEmptyString } from "../json-strict.ts"
 import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { FAMILY } from "../release-schema.ts"
 import {
@@ -15,6 +16,7 @@ import {
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
@@ -134,6 +136,20 @@ function familyOwnArchives(
     return [pinnedArchive("coreutils/ncurses", (lock as { upstream: ArchivePin }).upstream)]
   }
   const lock = readPackageJson(repoRoot, family, "sources.lock.json")
+  if (family === FAMILY.BTOP) {
+    const { upstream } = lock as { upstream: { commit: string; archive: PinnedUpstreamArchive } }
+    const commit = assertLowerHex40(upstream.commit, "btop commit")
+    const { label, url, sha256, bytes } = upstream.archive
+    assert.equal(url, `https://codeload.github.com/aristocratos/btop/tar.gz/${commit}`)
+    return [
+      {
+        label: assertNonEmptyString(label, "btop archive label"),
+        url,
+        sha256: assertLowerHex64(sha256, "btop archive"),
+        bytes: assertPositiveArchiveBytes(bytes, family),
+      },
+    ]
+  }
   if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }

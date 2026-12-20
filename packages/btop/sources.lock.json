@@ -1,0 +1,58 @@
+{
+  "upstream": {
+    "name": "btop",
+    "version": "1.4.5",
+    "commit": "a1099d075fa914452366b28c67ff171e21a1f02e",
+    "spdx": "Apache-2.0",
+    "archive": {
+      "label": "btop 1.4.5",
+      "url": "https://codeload.github.com/aristocratos/btop/tar.gz/a1099d075fa914452366b28c67ff171e21a1f02e",
+      "sha256": "bc5d0c44334393ff837e3d9ec9d8f50163707c31bd3caed20e1dfd14703e4067",
+      "bytes": 1252741
+    },
+    "patches": [],
+    "bundled": {
+      "fmt": {
+        "spdx": "MIT",
+        "version": "12.0.0",
+        "notice": "include/fmt/LICENSE.rst",
+        "licenseSha256": "07580f2a3b35709ce703d523f447b242f6dfec7582a8c0df102c7fa2849375f8"
+      },
+      "widecharwidth": {
+        "spdx": "CC0-1.0",
+        "header": "include/widechar_width.hpp",
+        "sha256": "949e4cc877b0a33b34df159bfc9ac13fe61787c8b5dd9389a5e27e554bf51489",
+        "generator": "https://github.com/ridiculousfish/widecharwidth/blob/c68f8450544bbb6a18b20a66e863e06487bdfcb3/generate.py"
+      },
+      "unicode": {
+        "spdx": "Unicode-3.0",
+        "version": "14.0.0",
+        "data": "https://www.unicode.org/Public/14.0.0/ucd/",
+        "files": ["UnicodeData.txt", "EastAsianWidth.txt", "emoji/emoji-data.txt"]
+      }
+    },
+    "licenseSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  "notices": [
+    {
+      "file": "widecharwidth.txt",
+      "source": "https://github.com/ridiculousfish/widecharwidth/blob/c68f8450544bbb6a18b20a66e863e06487bdfcb3/LICENSE",
+      "sha256": "acaa8136274529e9e10f6285897861d1421ac2079f44cfa63ccff9c02ff476ab"
+    },
+    {
+      "file": "CC0-1.0.txt",
+      "source": "https://creativecommons.org/publicdomain/zero/1.0/legalcode.txt",
+      "sha256": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499"
+    },
+    {
+      "file": "Unicode-3.0.txt",
+      "source": "https://www.unicode.org/license.txt",
+      "sha256": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+    }
+  ],
+  "cxxNotices": {
+    "libcxx": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+    "libcxxabi": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c",
+    "libunwind": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+  }
+}

@@ -17,6 +17,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   createDeterministicTarGz,
+  hasSysrootOutputs,
   parseWasiLibcPin,
   readDeterministicTarGzEntries,
   wasiSysrootOutputs,
@@ -24,6 +25,11 @@ import {
   type WasiLibcPin,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import {
+  requiresCxxSysroot,
+  verifiedSysrootFiles,
+  type OfflineSysrootArchives,
+} from "./offline/sysroot-archives.ts"
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
 import { LINKED_LIBRARY, verifyLibraryNotices } from "./notices/library-notices.ts"
@@ -38,9 +44,6 @@ import { parseWaffleSdkLockJson, type WaffleSdkLock } from "./sdk-lock.ts"
 export { requiredTargetsForFamily }
 
 export const CORRESPONDING_SOURCE_SCHEMA = "waffle-corresponding-source/1"
-
-const SYSROOT_ROOT = "sysroot"
-const SYSROOT_PREFIX = "sysroot/"
 
 const EXCLUDED_PUBLIC_BASENAMES = new Set([
   "SHA256SUMS",
@@ -142,12 +145,11 @@ export interface HydratedOfflineBuild {
   readonly dispose: () => void
 }
 
-export interface PrepareOfflineBuildOptions {
+export interface PrepareOfflineBuildOptions extends OfflineSysrootArchives {
   readonly archiveBytes: Uint8Array
   readonly receipt: CorrespondingSourceReceipt
   readonly lock: WaffleSdkLock
   readonly libcSourceArchiveBytes: Uint8Array
-  readonly sysrootArchivesByTarget: ReadonlyMap<WasiTarget, Uint8Array>
   readonly expectedPaths?: readonly string[]
 }
 
@@ -620,24 +622,12 @@ export function verifyArchiveAgainstReceipt(
   return { files: parsed.files, manifest, runtimeFiles, wafflifyTgz }
 }
 
-function defaultVerifyLibcPin(
-  pin: WasiLibcPin,
-  libcSourceBytes: Uint8Array,
-  sysrootArchives: ReadonlyMap<WasiTarget, Uint8Array>,
-): void {
+function verifyLibcSource(pin: WasiLibcPin, libcSourceBytes: Uint8Array): void {
   assert.equal(
     sha256Hex(libcSourceBytes),
     pin.sourceSha256,
     `wasi-libc source archive sha256 disagrees with archived SDK pin ${pin.sourceAsset}`,
   )
-  for (const [target, archiveBytes] of sysrootArchives) {
-    const expected = pin.sysroots[target]
-    assert.equal(
-      sha256Hex(archiveBytes),
-      expected.sha256,
-      `Sysroot archive for ${target} disagrees with archived SDK pin ${expected.asset}`,
-    )
-  }
   verifyNoticesInLibcSource(libcSourceBytes)
 }
 
@@ -670,41 +660,15 @@ function materializeFilesUnderRoot(
   }
 }
 
-function stripSysrootArchiveFiles(
-  assetName: string,
-  archiveBytes: Uint8Array,
-): Map<string, Buffer> {
-  const parsed = readDeterministicTarGzEntries(archiveBytes, assetName, false)
-  assert.equal(parsed.symlinks.size, 0, `${assetName}: sysroot archive must not contain symlinks`)
-  assert.ok(parsed.files.size > 0, `${assetName}: sysroot archive contains no files`)
-  for (const dir of parsed.directories) {
-    assert.ok(
-      dir === SYSROOT_ROOT || dir.startsWith(SYSROOT_PREFIX),
-      `${assetName}: unexpected directory outside ${SYSROOT_PREFIX}: ${dir}`,
-    )
-  }
-  const stripped = new Map<string, Buffer>()
-  for (const [entryPath, payload] of parsed.files) {
-    assert.ok(
-      entryPath.startsWith(SYSROOT_PREFIX),
-      `${assetName}: unexpected entry outside ${SYSROOT_PREFIX}: ${entryPath}`,
-    )
-    stripped.set(entryPath.slice(SYSROOT_PREFIX.length), payload)
-  }
-  return stripped
-}
-
 function hydrateVerifiedSysroots(
   offlineRoot: string,
-  targets: readonly WasiTarget[],
+  family: CanonicalFamily,
   pin: WasiLibcPin,
-  sysrootArchivesByTarget: ReadonlyMap<WasiTarget, Uint8Array>,
+  archives: OfflineSysrootArchives,
 ): Map<WasiTarget, string> {
   const hydrated = new Map<WasiTarget, string>()
-  for (const target of targets) {
-    const archiveBytes = sysrootArchivesByTarget.get(target)
-    assert.ok(archiveBytes, `Offline build missing sysroot archive for required target ${target}`)
-    const strippedFiles = stripSysrootArchiveFiles(pin.sysroots[target].asset, archiveBytes)
+  for (const target of requiredTargetsForFamily(family)) {
+    const strippedFiles = verifiedSysrootFiles(family, target, pin, archives)
     const sysrootDir = join(offlineRoot, ".sysroots", target)
     materializeFilesUnderRoot(sysrootDir, strippedFiles)
     for (const relOutput of wasiSysrootOutputs(target)) {
@@ -717,6 +681,9 @@ function hydrateVerifiedSysroots(
         readFileSync(outputPath).byteLength > 0,
         `Hydrated sysroot for ${target} has empty required output "${relOutput}"`,
       )
+    }
+    if (requiresCxxSysroot(family)) {
+      assert.ok(hasSysrootOutputs(sysrootDir, target, true), `Incomplete C++ sysroot for ${target}`)
     }
     hydrated.set(target, sysrootDir)
   }
@@ -746,14 +713,7 @@ export function prepareExtractedOfflineBuild(
   assert.ok(libcPinBytes, "Archived runtime tarball missing scripts/wasi-libc.json")
   const libcPin = parseWasiLibcPin(libcPinBytes)
 
-  const requiredTargets = requiredTargetsForFamily(manifest.family)
-  const selectedSysrootArchives = new Map<WasiTarget, Uint8Array>()
-  for (const target of requiredTargets) {
-    const archiveBytes = options.sysrootArchivesByTarget.get(target)
-    assert.ok(archiveBytes, `Offline build missing sysroot archive for required target ${target}`)
-    selectedSysrootArchives.set(target, archiveBytes)
-  }
-  defaultVerifyLibcPin(libcPin, options.libcSourceArchiveBytes, selectedSysrootArchives)
+  verifyLibcSource(libcPin, options.libcSourceArchiveBytes)
 
   const root = mkdtempSync(join(tmpdir(), `waffle-offline-${manifest.family}-`))
   try {
@@ -763,12 +723,7 @@ export function prepareExtractedOfflineBuild(
     materializeFilesUnderRoot(root, files, modesByPath)
     const runtimeDir = join(root, "node_modules", "@waffle-os", "runtime")
     materializeFilesUnderRoot(runtimeDir, runtimeFiles)
-    const hydratedSysroots = hydrateVerifiedSysroots(
-      root,
-      requiredTargets,
-      libcPin,
-      selectedSysrootArchives,
-    )
+    const hydratedSysroots = hydrateVerifiedSysroots(root, manifest.family, libcPin, options)
 
     const toolingEntry = join(runtimeDir, "tooling", "program", "program-build-tools.ts")
     assert.ok(existsSync(toolingEntry), "Archived runtime missing tooling entrypoint")

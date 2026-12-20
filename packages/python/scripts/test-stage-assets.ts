@@ -50,8 +50,13 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
         /asset set/,
       )
     }
-    const pruned = put({ ...receipt, payloadFiles: 2649 })
+    assert.equal(receipt.payloadFiles, 2648)
+    const pruned = put({ ...receipt, payloadFiles: receipt.payloadFiles - 1 })
     assert.throws(() => verifyPythonReceipt(root, pruned), /unpruned/)
+    const cache = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15/__pycache__/stale.pyc"
+    const substituted = producerFixture(root, Uint8Array.of(1), false, { [cache]: "stale" })
+    assert.equal(substituted.payloadFiles, receipt.payloadFiles)
+    assert.throws(() => verifyPythonReceipt(root, put(substituted)), /generated Python files/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

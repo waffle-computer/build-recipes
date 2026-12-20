@@ -1,0 +1,273 @@
+Upstream base: https://github.com/MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT (Mesa / mesa-wink).
+Purpose: Mark color and depth resolve destinations written so texture views see subsequent writes.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -21099,6 +21099,18 @@
+    return resource ? gex_resource(resource)->texture : NULL;
+ }
+
++#if defined(__wasi__) && !MESA_GLTHREAD_REMOTE
++/* The single-threaded smoke test queries a specific texture on demand. */
++uint64_t gex_wgpu_test_written_serial(struct pipe_resource *);
++uint64_t
++gex_wgpu_test_written_serial(struct pipe_resource *resource)
++{
++   if (!resource || !gex_resource(resource)->texture_written)
++      return 0;
++   return gex_resource(resource)->write_serial;
++}
++#endif
++
+ WGPUDevice
+ gex_wgpu_screen_device(struct pipe_screen *screen)
+ {
+@@ -24811,6 +24823,8 @@
+       if (commands) {
+          gex_wgpu_queue_submit(screen, 1, &commands);
+          wgpuCommandBufferRelease(commands);
++         gex_resource(dst)->texture_written = true;
++         gex_resource(dst)->write_serial++;
+       }
+    }
+    if (bind) wgpuBindGroupRelease(bind);
+@@ -31266,6 +31280,8 @@
+       return false;
+    gex_wgpu_queue_submit(screen, 1, &commands);
+    wgpuCommandBufferRelease(commands);
++   gex_resource(dst)->texture_written = true;
++   gex_resource(dst)->write_serial++;
+    return true;
+ }
+
+--- a/src/gallium/targets/wink-wasm/wink.c
++++ b/src/gallium/targets/wink-wasm/wink.c
+@@ -1504,6 +1504,22 @@
+ {
+    return tls_draw;
+ }
++
++#if defined(__wasi__) && !MESA_GLTHREAD_REMOTE
++/* Only linked by wink_smoke, which runs GL synchronously. */
++uint64_t wink_test_written_serial(uint32_t);
++uint64_t
++wink_test_written_serial(uint32_t texture)
++{
++   extern uint64_t gex_wgpu_test_written_serial(struct pipe_resource *);
++   if (!tls_current)
++      return 0;
++   struct gl_texture_object *obj = _mesa_lookup_texture(tls_current->st->ctx, texture);
++   if (!obj || !obj->Image[0][0])
++      return 0;
++   return gex_wgpu_test_written_serial(obj->Image[0][0]->pt);
++}
++#endif
+
+ struct image_create_rpc {
+    struct st_context *st;
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -65,6 +65,7 @@
+    X(void, GetSynciv, (GLsync, GLenum, GLsizei, GLsizei *, GLint *))             \
+    X(void, Viewport, (GLint, GLint, GLsizei, GLsizei))                           \
+    X(void, ClearColor, (GLfloat, GLfloat, GLfloat, GLfloat))                     \
++   X(void, ClearDepth, (GLdouble))                                               \
+    X(void, Clear, (GLbitfield))                                                  \
+    X(void, ClampColor, (GLenum, GLenum))                                         \
+    X(void, ReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *)) \
+@@ -1781,6 +1782,7 @@
+ }
+
+ extern uint64_t gex_wgpu_view_conversions;
++extern uint64_t wink_test_written_serial(uint32_t texture);
+
+ static void
+ store_without_rasterization(void)
+@@ -1883,6 +1885,177 @@
+    p_glDeleteTextures(2, textures);
+    for (int i = 0; i < WAYS; ++i)
+       p_glDeleteProgram(programs[i]);
++   p_glDeleteProgram(shown);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
++/* Direct MSAA color resolves write a single-sample destination through
++ * WebGPU's resolveTarget rather than a normal draw. A reinterpreting view of
++ * that destination must refresh after each resolve, and stay cached across
++ * repeated draws without another write. */
++static void
++view_follows_msaa_resolve(void)
++{
++   const char *vs = "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n";
++   const char *show = "#version 150 core\n"
++      "uniform usampler2D tex; out vec4 color;\n"
++      "void main() { color=vec4(texelFetch(tex,ivec2(1,1),0))/255.0; }\n";
++   const GLuint shown = link_program(vs, show, "sample resolved view");
++   GLuint vao = 0, fbos[2] = {0, 0}, textures[3] = {0, 0, 0};
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glActiveTexture(GL_TEXTURE0);
++   p_glGenTextures(3, textures);
++   p_glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, textures[0]);
++   p_glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4, GL_RGBA8, 4, 4, GL_TRUE);
++   p_glBindTexture(GL_TEXTURE_2D, textures[1]);
++   p_glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 4, 4);
++   p_glTextureView(textures[2], GL_TEXTURE_2D, textures[1], GL_RGBA8UI, 0, 1, 0, 1);
++   p_glBindTexture(GL_TEXTURE_2D, textures[2]);
++   p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++   p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++   p_glGenFramebuffers(2, fbos);
++   p_glBindFramebuffer(GL_FRAMEBUFFER, fbos[0]);
++   p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++                            GL_TEXTURE_2D_MULTISAMPLE, textures[0], 0);
++   CHECK(p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
++         "view follows msaa resolve: incomplete msaa framebuffer");
++   p_glBindFramebuffer(GL_FRAMEBUFFER, fbos[1]);
++   p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++                            GL_TEXTURE_2D, textures[1], 0);
++   CHECK(p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
++         "view follows msaa resolve: incomplete resolve framebuffer");
++   p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
++
++   static const uint8_t colors[3][3] = {
++      {64, 128, 192},
++      {192, 64, 128},
++      {32, 224, 96},
++   };
++   for (unsigned turn = 0; turn < 3; ++turn) {
++      const uint64_t before = gex_wgpu_view_conversions;
++      p_glBindFramebuffer(GL_FRAMEBUFFER, fbos[0]);
++      p_glViewport(0, 0, 4, 4);
++      p_glClearColor(colors[turn][0] / 255.0f, colors[turn][1] / 255.0f,
++                     colors[turn][2] / 255.0f, 1.0f);
++      p_glClear(GL_COLOR_BUFFER_BIT);
++      p_glBindFramebuffer(GL_READ_FRAMEBUFFER, fbos[0]);
++      p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbos[1]);
++      p_glBlitFramebuffer(0, 0, 4, 4, 0, 0, 4, 4, GL_COLOR_BUFFER_BIT, GL_NEAREST);
++      p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
++      p_glViewport(0, 0, W, H);
++      p_glUseProgram(shown);
++      for (int i = 0; i < 4; ++i)
++         p_glDrawArrays(GL_TRIANGLES, 0, 3);
++      uint8_t px[4];
++      read_center(px, W, H);
++      CHECK(near(px, colors[turn][0], colors[turn][1], colors[turn][2]),
++            "view after msaa resolve turn %u read %u,%u,%u, wanted %u,%u,%u",
++            turn, px[0], px[1], px[2],
++            colors[turn][0], colors[turn][1], colors[turn][2]);
++      const unsigned copies = (unsigned)(gex_wgpu_view_conversions - before);
++      CHECK(copies == 1,
++            "view after msaa resolve turn %u: %u conversions, wanted 1",
++            turn, copies);
++   }
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "view follows msaa resolve: context failed");
++   p_glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++   p_glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
++   p_glBindTexture(GL_TEXTURE_2D, 0);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteFramebuffers(2, fbos);
++   p_glDeleteTextures(3, textures);
++   p_glDeleteProgram(shown);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
++/* Direct MSAA depth resolves submit their own WebGPU pass rather than drawing
++ * through the normal framebuffer path. OpenGL has no cross-class texture view
++ * over a depth texture, so sample the resolved depth directly and verify the
++ * driver marked the destination written and advanced its write serial once
++ * per resolve (staying stable across repeated draws). */
++static void
++depth_resolve_updates_destination(void)
++{
++   const char *vs = "#version 150 core\n"
++      "void main() { vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++      "gl_Position=vec4(p*2.0-1.0,0,1); }\n";
++   const char *show = "#version 150 core\n"
++      "uniform sampler2D depth; out vec4 color;\n"
++      "void main() { color=vec4(texelFetch(depth,ivec2(1,1),0).r,0,0,1); }\n";
++   const GLuint shown = link_program(vs, show, "sample resolved depth");
++   GLuint vao = 0, fbos[2] = {0, 0}, textures[2] = {0, 0};
++   const GLenum none = GL_NONE;
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glActiveTexture(GL_TEXTURE0);
++   p_glGenTextures(2, textures);
++   p_glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, textures[0]);
++   p_glTexStorage2DMultisample(GL_TEXTURE_2D_MULTISAMPLE, 4,
++                               GL_DEPTH_COMPONENT32F, 4, 4, GL_TRUE);
++   p_glBindTexture(GL_TEXTURE_2D, textures[1]);
++   p_glTexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT32F, 4, 4);
++   p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++   p_glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++   p_glGenFramebuffers(2, fbos);
++   p_glBindFramebuffer(GL_FRAMEBUFFER, fbos[0]);
++   p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
++                            GL_TEXTURE_2D_MULTISAMPLE, textures[0], 0);
++   p_glDrawBuffers(1, &none);
++   p_glReadBuffer(GL_NONE);
++   CHECK(p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
++         "msaa depth resolve: incomplete msaa framebuffer");
++   p_glBindFramebuffer(GL_FRAMEBUFFER, fbos[1]);
++   p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT,
++                            GL_TEXTURE_2D, textures[1], 0);
++   p_glDrawBuffers(1, &none);
++   p_glReadBuffer(GL_NONE);
++   CHECK(p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
++         "msaa depth resolve: incomplete resolve framebuffer");
++   p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
++
++   static const double depths[3] = {0.25, 0.50, 0.75};
++   static const uint8_t expected[3] = {64, 128, 191};
++   for (unsigned turn = 0; turn < 3; ++turn) {
++      p_glBindFramebuffer(GL_FRAMEBUFFER, fbos[0]);
++      p_glViewport(0, 0, 4, 4);
++      p_glClearDepth(depths[turn]);
++      p_glClear(GL_DEPTH_BUFFER_BIT);
++      p_glBindFramebuffer(GL_READ_FRAMEBUFFER, fbos[0]);
++      p_glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbos[1]);
++      p_glBlitFramebuffer(0, 0, 4, 4, 0, 0, 4, 4, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
++      p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
++      p_glViewport(0, 0, W, H);
++      p_glUseProgram(shown);
++      const uint64_t serial = wink_test_written_serial(textures[1]);
++      for (int i = 0; i < 4; ++i)
++         p_glDrawArrays(GL_TRIANGLES, 0, 3);
++      const uint64_t settled = wink_test_written_serial(textures[1]);
++      uint8_t px[4];
++      read_center(px, W, H);
++      CHECK(near(px, expected[turn], 0, 0),
++            "msaa depth resolve turn %u read %u,%u,%u, wanted %u,0,0",
++            turn, px[0], px[1], px[2], expected[turn]);
++      CHECK(serial == (uint64_t)(turn + 1),
++            "msaa depth resolve turn %u: write_serial %llu, wanted %u",
++            turn, (unsigned long long)serial, turn + 1);
++      CHECK(settled == serial,
++            "msaa depth resolve turn %u: repeated draws changed write_serial %llu -> %llu",
++            turn, (unsigned long long)serial, (unsigned long long)settled);
++   }
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(),
++         "msaa depth resolve: context failed");
++   p_glClearDepth(1.0);
++   p_glBindTexture(GL_TEXTURE_2D_MULTISAMPLE, 0);
++   p_glBindTexture(GL_TEXTURE_2D, 0);
++   p_glUseProgram(0);
++   p_glBindVertexArray(0);
++   p_glDeleteFramebuffers(2, fbos);
++   p_glDeleteTextures(2, textures);
+    p_glDeleteProgram(shown);
+    p_glDeleteVertexArrays(1, &vao);
+ }
+@@ -4765,6 +4938,8 @@
+       vertex_depth();
+       raw_shadow_depth();
+       layout_shapes();
++      view_follows_msaa_resolve();
++      depth_resolve_updates_destination();
+       if (offers_shader_images()) {
+          stage_image_alias(GL_VERTEX_SHADER, "vertex alias");
+          stage_image_alias(GL_GEOMETRY_SHADER, "geometry alias");

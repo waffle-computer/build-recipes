@@ -89,7 +89,7 @@ export interface FixtureOptions {
   readonly origin?: string
   /** Skip waiting for `cf-cache-status: HIT` (used only against local mock servers without Cloudflare edge). */
   readonly skipEdgeHit?: boolean
-  /** Allow subset catalogs in fixture unit tests (live releases always require complete 11-family inventory). */
+  /** Allow subset catalogs in fixture unit tests (live releases require the complete inventory). */
   readonly allowSubset?: boolean
   readonly fetchImpl?: typeof fetch
 }
