@@ -31,6 +31,7 @@ import {
   type WasiGuestVerification,
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { PYTHON_REQUIRED_IMPORTS } from "../../../tools/linked-imports.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
 import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
 import {
@@ -41,6 +42,7 @@ import {
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
+import { loadAverageCase } from "../test/cases.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import {
   combinedPythonNotices,
@@ -78,7 +80,8 @@ export const rawPythonReleaseDir = resolve(repositoryRoot, ".build/python", wasi
 export const defaultProducerDir = resolve(root, ".build/producer")
 export const waffleSourceRoot = runtimeBuildInputs().root
 export { pythonStartupRouteId, stagePythonPayload, validatePythonPayload }
-export const commandHarness = wasiCommandPath()
+const commandHarness = wasiCommandPath()
+const pythonHost = resolve(import.meta.dirname, "python-host.ts")
 export const familyRecipe: WasiBuildRecipe = {
   root: repositoryRoot,
   waffle: waffleSourceRoot,
@@ -87,6 +90,7 @@ export const familyRecipe: WasiBuildRecipe = {
 const LOGICAL_PLACEHOLDERS = {
   node: "<node>",
   wasiCommand: "<wasi-command>",
+  pythonHost: "<python-host>",
   sysroot: "<sysroot>",
   processObject: "<waffle-process.o>",
   socketsObject: "<waffle-sockets.o>",
@@ -99,18 +103,6 @@ const LOGICAL_PLACEHOLDERS = {
  * locks, which SQLite takes).
  */
 const pythonLinkOptions = { profile: true, sockets: true, locks: true } as const
-/**
- * Only `waffle-sockets.o` imports `runtime_net` and only `waffle-locks.o` imports the lock calls; a
- * link that fell back to the stubs has none.
- */
-const pythonRequiredImports = [
-  "runtime_proc.process_id",
-  "runtime_fs.cwd_route",
-  "runtime_fs.fd_lock",
-  "runtime_net.socket",
-  "runtime_net.sendto",
-] as const
-
 const ALLOWED_IMPORT_MODULES: ReadonlySet<string> = new Set([
   "wasi_snapshot_preview1",
   "runtime_proc",
@@ -151,11 +143,8 @@ export function resolveNodeRunner(env: NodeJS.ProcessEnv = process.env): NodeRun
   return info
 }
 
-export function pythonHostRunnerTemplate(
-  nodeExecutable = resolveNodeRunner().executable,
-  harness = commandHarness,
-): string {
-  return `${nodeExecutable} --disable-warning=ExperimentalWarning ${harness} --cwd / --argv0 {ARGV0} --dir /={CHECKOUT} --`
+export function pythonHostRunnerTemplate(nodeExecutable = resolveNodeRunner().executable): string {
+  return `${nodeExecutable} ${pythonHost} {CHECKOUT} {ARGV0}`
 }
 
 /** The shared recipe's C toolchain: the sysroot and its compile and link flags. */
@@ -245,7 +234,7 @@ function stabilizeToolPaths(
     .replaceAll(config.socketsObject, LOGICAL_PLACEHOLDERS.socketsObject)
     .replaceAll(config.locksObject, LOGICAL_PLACEHOLDERS.locksObject)
     .replaceAll(config.sysroot, LOGICAL_PLACEHOLDERS.sysroot)
-    .replaceAll(commandHarness, LOGICAL_PLACEHOLDERS.wasiCommand)
+    .replaceAll(pythonHost, LOGICAL_PLACEHOLDERS.pythonHost)
     .replaceAll(nodeExecutable, LOGICAL_PLACEHOLDERS.node)
 }
 
@@ -310,7 +299,7 @@ export function portableToolchainIdentity(
  * The required imports reject an interpreter linked against the libc socket stubs.
  */
 export function pythonGuestVerification(sdk?: string): WasiGuestVerification {
-  const checks = { profile: "shared", requiredImports: pythonRequiredImports } as const
+  const checks = { profile: "shared", requiredImports: PYTHON_REQUIRED_IMPORTS } as const
   return sdk === undefined ? checks : { sdk, ...checks }
 }
 
@@ -395,6 +384,13 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
   const pins = readStaticLibraryLock(repositoryRoot)
   return [
     { args: ["--version"], status: 0, stdout: "Python 3.15.2\n" },
+    {
+      // The stock Preview 1 host has no system load data.
+      args: loadAverageCase.args,
+      status: loadAverageCase.status,
+      stdout: "Load averages are unobtainable\n",
+      runtimeStdout: loadAverageCase.stdout,
+    },
     {
       args: [
         "-c",
@@ -835,6 +831,7 @@ export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptIn
     nativeOracle: inputs.nativeOracle,
     qualificationTools: {
       node: inputs.nodeRunner.version,
+      pythonHostSha256: sha256(readFileSync(pythonHost)),
       commandHarness: LOGICAL_PLACEHOLDERS.wasiCommand,
       commandRunnerSha256: inputs.runtimeIdentity.commandRunnerSha256,
       buildDriverPython: inputs.buildDriverPython,

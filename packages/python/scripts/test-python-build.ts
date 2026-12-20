@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import {
   chmodSync,
   existsSync,
@@ -28,7 +29,6 @@ import {
 import { producerFixture } from "../tests/stdlib-fixture.ts"
 import {
   buildPythonProducerReceiptObject,
-  commandHarness,
   compilePythonWasi,
   familyRecipe,
   familyTargetRoot,
@@ -85,10 +85,10 @@ function wasmFunctionBody(instructions: readonly number[]): number[] {
   return wasmInteger(body.length).concat(body)
 }
 
-function profileFixture(network = true): Buffer {
+function profileFixture(omitPrefix?: string): Buffer {
   const calls = linkedImports
     .get(`${pythonStartupRouteId}/python`)!
-    .filter((name) => network || !name.startsWith("runtime_net."))
+    .filter((name) => !omitPrefix || !name.startsWith(omitPrefix))
   const count = calls.length
   const types = wasmInteger(count + 1).concat([0x60, 0, 0])
   const imports = wasmInteger(count)
@@ -111,8 +111,9 @@ function profileFixture(network = true): Buffer {
   const prestat = calls.indexOf("wasi_snapshot_preview1.fd_prestat_get")
   const fdstat = calls.indexOf("wasi_snapshot_preview1.fd_fdstat_get")
   const probe = (index: number) => [0x41, 3, 0x41, 0, 0x10].concat(wasmInteger(index), 0x1a)
+  const exit = calls.indexOf("wasi_snapshot_preview1.proc_exit")
   const code = [2].concat(
-    wasmFunctionBody([0x10].concat(wasmInteger(count + 1))),
+    wasmFunctionBody([0x10].concat(wasmInteger(count + 1), [0x41, 7, 0x10], wasmInteger(exit))),
     wasmFunctionBody(probe(prestat).concat(probe(fdstat))),
   )
   const names = [4].concat(
@@ -231,8 +232,8 @@ test("logical recipe normalization produces identical receipts across different 
   const normalizedB = logicalPythonRecipeSteps(makeSteps(secondConfig), secondConfig)
   assert.deepEqual(normalizedA, normalizedB)
   assert.ok(!JSON.stringify(normalizedA).includes("/tmp/root-a"))
-  assert.ok(!JSON.stringify(normalizedA).includes(commandHarness))
-  assert.ok(JSON.stringify(normalizedA).includes("<wasi-command>"))
+  assert.ok(!JSON.stringify(normalizedA).includes(import.meta.dirname))
+  assert.ok(JSON.stringify(normalizedA).includes("<python-host>"))
   assert.ok(JSON.stringify(normalizedA).includes("<sysroot>"))
   assert.deepEqual(normalizedA[0]?.flags, {
     CFLAGS: "--sysroot=<sysroot> -Oz",
@@ -242,7 +243,7 @@ test("logical recipe normalization produces identical receipts across different 
   })
 })
 
-test("official build stages link the shared Waffle objects, use the Node WASI command runner, and cap memory", async (context) => {
+test("official build stages link the shared Waffle objects, run pythoninfo on Waffle, and cap memory", async (context) => {
   const wasiFixture = createReceiptedWasiRecipe({
     env: {
       PATH: "/tools",
@@ -326,7 +327,10 @@ test("official build stages link the shared Waffle objects, use the Node WASI co
       "ac_cv_lib_util_forkpty=no",
       "ac_cv_lib_bsd_forkpty=no",
     ])
-    assert.ok(stageArgs[2]?.includes(commandHarness))
+    assert.equal(
+      stageArgs[2],
+      `${resolveNodeRunner().executable} ${resolve(import.meta.dirname, "python-host.ts")} {CHECKOUT} {ARGV0}`,
+    )
     assert.deepEqual(
       Object.fromEntries(libraryVariables.map((name) => [name, step.env[name]])),
       logicalLibraryEnv,
@@ -349,6 +353,7 @@ test("official build stages link the shared Waffle objects, use the Node WASI co
     "runtime_proc.process_id",
     "runtime_fs.cwd_route",
     "runtime_fs.fd_lock",
+    "runtime_fs.sysinfo",
     "runtime_net.socket",
     "runtime_net.sendto",
   ])
@@ -439,6 +444,35 @@ function resolveTestSdk(context: TestContext): string {
   return createDisassemblerStub(context)
 }
 
+test("the build host propagates a failed guest exit to make", (context) => {
+  const { directory, put } = fixture(context)
+  const program = resolve(directory, `.${pythonSource.argv0}`)
+  put(`.${pythonSource.argv0}`, profileFixture())
+  chmodSync(program, 0o755)
+  const result = spawnSync(
+    resolveNodeRunner().executable,
+    [
+      resolve(import.meta.dirname, "python-host.ts"),
+      directory,
+      pythonSource.argv0,
+      "./python.wasm",
+    ],
+    { cwd: dirname(program), encoding: "utf8", timeout: 90_000 },
+  )
+  if (result.error) throw result.error
+  assert.equal(result.status, 7, result.stderr)
+})
+
+test("staging rejects a Python interpreter without the load average import", async (context) => {
+  const { directory, output, put } = fixture(context)
+  const interpreter = profileFixture("runtime_fs.sysinfo")
+  put("artifact/python-build.json", JSON.stringify(producerFixture(output, interpreter)))
+  await assert.rejects(
+    stagePythonArtifact(output, resolve(directory, "staged"), resolveTestSdk(context)),
+    /missing required import runtime_fs\.sysinfo/,
+  )
+})
+
 test("a validated artifact stages raw objects without generated TS and rejects legacy or altered interpreters", async (context) => {
   const { directory, output, put } = fixture(context)
   const sdk = resolveTestSdk(context)
@@ -486,7 +520,7 @@ test("a validated artifact stages raw objects without generated TS and rejects l
     readFileSync(resolve(output, "python-stdlib.tgz")),
   )
 
-  const preNetwork = profileFixture(false)
+  const preNetwork = profileFixture("runtime_net.")
   put("artifact/python.wasm", preNetwork)
   put(
     "artifact/python-build.json",

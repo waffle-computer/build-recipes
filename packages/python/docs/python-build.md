@@ -2,12 +2,17 @@
 
 Run `node scripts/build-python.ts` (or `bun scripts/build-family.ts python` with
 `WAFFLE_UPSTREAM_ARCHIVE_DIR` populated via
-`bun scripts/download-upstream-archives.ts python --out-dir <dir>`) with Node 26+, Python
+`bun scripts/download-upstream-archives.ts python --out-dir <dir>`) on Linux with Node 26+, Python
 3.13+, a native C compiler, make, CMake, Ninja, and wasi-sdk 35.0 on `PATH`. Set `WASI_SDK_PATH` to the SDK
 directory and `WASM_OPT` to the pinned Binaryen `wasm-opt` executable. The build limits CPython's
-official helper to two make jobs via `-X cpu_count=2`, uses CPython's `Platforms/WASI` stages
-(passing the WASI command runner from `@waffle-os/runtime/tooling` via `--host-runner` under the
-provisioned Node executable), and links the pinned Waffle patched `wasi-libc` sysroot.
+official `Platforms/WASI` helper to two make jobs via `-X cpu_count=2` and links the pinned
+Waffle `wasi-libc` sysroot.
+
+`--host-runner` starts `scripts/python-host.ts` under Node. It mounts the CPython
+checkout read-only at `/checkout` and runs the linked interpreter on Waffle. This lets the
+upstream `pythoninfo-host` stage collect `os.getloadavg()` through `runtime_fs.sysinfo`.
+The standalone Node WASI runner lacks system load data. Qualification checks that CPython
+raises `OSError` there and returns three finite, nonnegative loads on Waffle.
 
 The source is unmodified upstream CPython 3.15.2, commit
 `5e58eaad7c58df58dfa8ea549c87996e01dd1077`. The official source archive SHA-256 is
@@ -17,7 +22,7 @@ CPython's emulated getpid archive, links Waffle's `waffle-sockets.o` and
 `waffle-locks.o` (so `sqlite3` takes real file locks) and the zlib, bzip2 and SQLite that
 `packages/static-libs` builds, and sets an exact 256 MiB memory maximum. `configure` receives `--enable-ipv6`. The verifier checks the retained imports,
 including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
-`runtime_net.socket`, and `runtime_net.sendto`.
+`runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 
 SQLite is built without write-ahead logging. `sqlite3` cannot open a database that another SQLite
 left in WAL mode, and fails with "file is not a database" although the file is healthy. Run
