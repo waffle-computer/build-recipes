@@ -267,6 +267,10 @@
     {
       "path": "patches/wasi/0014-image-memory-limit.patch",
       "sha256": "9cf49c827cec315efce6e4ae8d9b2d5f53fed7454a7732a18d89d55ac03e9316"
+    },
+    {
+      "path": "patches/python/0003-wasi-default-python-search-paths.patch",
+      "sha256": "96b330fddbe811fffd966d4a9b50ebb6feca177b43778f7446eb58a1f6c69373"
     }
   ],
   "wasiLibc": {

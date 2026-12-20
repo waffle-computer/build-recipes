@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
   assertThreadMemoryMaximum,
+  BLENDER_THREAD_MAXIMUM_PAGES,
   findLinkedRoute,
   FORK_PROFILE,
   guestVerification,
@@ -14,22 +15,31 @@ import {
 } from "./linked-artifacts.ts"
 import { linkedImports } from "./linked-imports.ts"
 import {
+  BLENDER_LINKED_ROUTE_ID,
+  BLENDER_PROGRAM_ID,
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAM_COUNT,
   CANONICAL_PROGRAMS,
+  FAMILY,
+  RELEASE_FAMILIES,
+  RELEASE_PROGRAMS,
   THREADED_PROGRAM_IDS,
 } from "./release-schema.ts"
 
 describe("linked program import contracts", () => {
-  test("matches every canonical (family, programId, target) pair and enforces route-owned fork policy", () => {
+  test("matches every release (family, programId, target) pair and enforces route-owned fork policy", () => {
     const families = new Set(LINKED_ARTIFACTS.map((route) => route.packageName))
-    expect(Array.from(families).toSorted()).toEqual(Array.from(CANONICAL_FAMILIES).toSorted())
+    expect(Array.from(families).toSorted()).toEqual(Array.from(RELEASE_FAMILIES).toSorted())
 
     let canonicalCount = 0
-    const declaredKeys = new Set<string>()
     for (const family of CANONICAL_FAMILIES) {
-      for (const programId of CANONICAL_PROGRAMS[family]) {
-        canonicalCount += 1
+      canonicalCount += CANONICAL_PROGRAMS[family].length
+    }
+    expect(canonicalCount).toBe(CANONICAL_PROGRAM_COUNT)
+
+    const declaredKeys = new Set<string>()
+    for (const family of RELEASE_FAMILIES) {
+      for (const programId of RELEASE_PROGRAMS[family]) {
         const expectedTarget = THREADED_PROGRAM_IDS.has(programId)
           ? WASI_THREADS_TARGET
           : wasiTarget
@@ -41,8 +51,12 @@ describe("linked program import contracts", () => {
         declaredKeys.add(key)
       }
     }
-    expect(canonicalCount).toBe(CANONICAL_PROGRAM_COUNT)
     expect(Array.from(linkedImports.keys()).toSorted()).toEqual(Array.from(declaredKeys).toSorted())
+
+    const blenderRoute = findLinkedRoute(FAMILY.BLENDER, BLENDER_PROGRAM_ID, WASI_THREADS_TARGET)
+    expect(blenderRoute?.id).toBe(BLENDER_LINKED_ROUTE_ID)
+    expect(blenderRoute?.threadMaximumPages).toBe(BLENDER_THREAD_MAXIMUM_PAGES)
+    expect(blenderRoute?.forkProfile).toBeUndefined()
 
     // Distinguishes private threaded raw input "rg" from public command "rg-threads".
     const rgThreaded = findLinkedRoute("ripgrep", "rg-threads", WASI_THREADS_TARGET)

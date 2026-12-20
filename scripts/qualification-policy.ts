@@ -1,12 +1,14 @@
 import {
   BASH_PROGRAM_ID,
+  BLENDER_CONTRACT,
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   DASH_PROGRAM_ID,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
   type BrowserEngine,
-  type CanonicalFamily,
+  type KnownFamily,
 } from "../tools/release-schema.ts"
 
 export const PROBE_OUTCOME = { RUN: "run", REFUSE: "refuse" } as const
@@ -79,16 +81,51 @@ export function refuseExpectation(
   return expectation
 }
 
+export const BLENDER_HARDWARE_GL_CHECKS = [
+  "glVersionAtLeast43",
+  "shaderStorageBlocksAtLeast12",
+  "arbShaderDrawParameters",
+  "arbClipControl",
+] as const
+
+export const BLENDER_HARDWARE_SUITES = [
+  "gui-first-light",
+  "workbench-modeling",
+  "eevee-render",
+] as const
+
+export const BLENDER_BACKGROUND_PROBE = "background"
+export const BLENDER_GUI_PROBE = "gui-refusal"
+
+export const BLENDER_GL_FLOOR_MARKER =
+  "GHOST_ContextWink: Blender needs OpenGL 4.3, this WebGPU adapter supports"
+export const BLENDER_WEBGPU_UNAVAILABLE_MARKER =
+  "GHOST_ContextWink: no OpenGL: no WebGPU adapter or device"
+
+/**
+ * Documented non-fatal Blender background stderr diagnostics for features excluded on WASI:
+ * 1. Missing host Python subprocess binary (`/usr/bin/python`) warning for `multiprocessing`.
+ * 2. Built-in `bl_pkg` add-on registration failing to import excluded `_multiprocessing`.
+ * Any other stderr text or Python traceback fails qualification.
+ */
+export const BLENDER_ALLOWED_BACKGROUND_STDERR: readonly RegExp[] = [
+  /^Unable to find the Python binary, the multiprocessing module may not be functional!\r?\n?/gm,
+  /^Traceback \(most recent call last\):\r?\n  File "\/usr\/share\/blender\/5\.2\/scripts\/modules\/addon_utils\.py", line \d+, in enable\r?\n(?:    [^\r\n]+\r?\n)+  File "\/usr\/share\/blender\/5\.2\/scripts\/addons_core\/bl_pkg\/__init__\.py", line \d+, in register\r?\n(?:    [^\r\n]+\r?\n)+(?:  File "\/(?:usr\/share\/blender\/5\.2\/scripts|Lib\/multiprocessing)\/[^\r\n]+\r?\n(?:    [^\r\n]+\r?\n)+)*ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'\r?\n?/gm,
+]
+
 export interface ConsumerCommandSpec {
   readonly family: string
   readonly programId: string
   readonly path: string
   readonly argv: readonly string[]
   readonly env?: Readonly<Record<string, string>>
+  readonly graphicsDisplay?: boolean
   readonly expectedStatus: number
   readonly expectedStdout?: string
   readonly expectedStdoutContains?: string
   readonly expectedStderr?: string
+  /** Patterns matching strictly understood non-fatal diagnostics; all residual stderr must be empty. */
+  readonly allowedStderrPatterns?: readonly RegExp[]
 }
 
 export interface ConsumerProbe extends ConsumerCommandSpec {
@@ -135,7 +172,7 @@ function hostedRunPolicy(command: ConsumerCommandSpec): FamilyQualificationPolic
 
 /** Per-family hosted-engine probe expectations and required lab hardware profiles. */
 export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
-  Record<CanonicalFamily, FamilyQualificationPolicy>
+  Record<KnownFamily, FamilyQualificationPolicy>
 > = {
   [FAMILY.AWK]: hostedRunPolicy({
     family: FAMILY.AWK,
@@ -153,6 +190,61 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
   }),
+  [FAMILY.BLENDER]: {
+    probes: [
+      {
+        name: BLENDER_BACKGROUND_PROBE,
+        family: FAMILY.BLENDER,
+        programId: BLENDER_PROGRAM_ID,
+        path: BLENDER_CONTRACT.installPath,
+        argv: [
+          "-b",
+          "--factory-startup",
+          "--python-exit-code",
+          "1",
+          "--python-expr",
+          'import bpy, os, requests, attrs, sysconfig; print("consumer-ok", bpy.app.version_string, bpy.utils.resource_path("SYSTEM"), os.__file__, requests.__file__, sysconfig.get_config_var("Py_DEBUG") is not None)',
+        ],
+        env: { HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
+        expectedStatus: 0,
+        expectedStdoutContains: `consumer-ok 5.2.6 LTS ${BLENDER_CONTRACT.resourcesMountPath} /Lib/os.py ${BLENDER_CONTRACT.resourcesMountPath}/site-packages/requests/__init__.py True`,
+        allowedStderrPatterns: BLENDER_ALLOWED_BACKGROUND_STDERR,
+        expect: {
+          chromium: RUN_EXPECTATION,
+          firefox: RUN_EXPECTATION,
+          webkit: RUN_EXPECTATION,
+        },
+      },
+      {
+        name: BLENDER_GUI_PROBE,
+        family: FAMILY.BLENDER,
+        programId: BLENDER_PROGRAM_ID,
+        path: BLENDER_CONTRACT.installPath,
+        argv: ["--factory-startup"],
+        env: { HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
+        graphicsDisplay: true,
+        expectedStatus: 1,
+        expect: {
+          chromium: refuseExpectation(REFUSAL_REASON.GL_FLOOR, 1, BLENDER_GL_FLOOR_MARKER),
+          firefox: refuseExpectation(
+            REFUSAL_REASON.WEBGPU_UNAVAILABLE,
+            1,
+            BLENDER_WEBGPU_UNAVAILABLE_MARKER,
+          ),
+          webkit: refuseExpectation(
+            REFUSAL_REASON.WEBGPU_UNAVAILABLE,
+            1,
+            BLENDER_WEBGPU_UNAVAILABLE_MARKER,
+          ),
+        },
+      },
+    ],
+    hardware: {
+      profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
+      glChecks: BLENDER_HARDWARE_GL_CHECKS,
+      suites: BLENDER_HARDWARE_SUITES,
+    },
+  },
   [FAMILY.BTOP]: hostedRunPolicy({
     family: FAMILY.BTOP,
     programId: BTOP_PROGRAM_ID,
@@ -266,3 +358,40 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStdoutContains: "bsdtar",
   }),
 }
+
+export interface KnownRefusalMarker {
+  readonly reason: RefusalReason
+  readonly marker: string
+}
+
+function appendProbeRefusalMarkers(
+  probe: ConsumerProbe,
+  seen: Set<string>,
+  markers: KnownRefusalMarker[],
+): void {
+  for (const expectation of Object.values(probe.expect)) {
+    if (expectation.outcome !== PROBE_OUTCOME.REFUSE) continue
+    const key = `${expectation.reason}\0${expectation.stderrContains}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    markers.push({ reason: expectation.reason, marker: expectation.stderrContains })
+  }
+}
+
+export function collectKnownRefusalMarkers(
+  policyByFamily: Readonly<
+    Record<string, FamilyQualificationPolicy>
+  > = QUALIFICATION_POLICY_BY_FAMILY,
+): readonly KnownRefusalMarker[] {
+  const seen = new Set<string>()
+  const markers: KnownRefusalMarker[] = []
+  for (const policy of Object.values(policyByFamily)) {
+    for (const probe of policy.probes) {
+      appendProbeRefusalMarkers(probe, seen, markers)
+    }
+  }
+  return markers
+}
+
+/** Distinct refusal markers declared across all family policies, used to detect contradictory refusals. */
+export const KNOWN_REFUSAL_MARKERS: readonly KnownRefusalMarker[] = collectKnownRefusalMarkers()

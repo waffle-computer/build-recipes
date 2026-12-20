@@ -25,6 +25,7 @@ import {
   SPDX_CLOSURE_SCHEMA,
   SPDX_COMPONENT_ROLE,
 } from "./program-license-closure.ts"
+import { blenderComponents, readBlenderLock } from "./notices/blender.ts"
 import { rustStdNotices, rustStdVersion, wasiLibcNotices } from "./notices/library-notices.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 
@@ -439,11 +440,12 @@ describe("family SPDX license closure", () => {
     }
   })
 
-  test("derives valid upstream license declarations and existing license files for all onboarded families", () => {
+  test("derives valid upstream license declarations and existing license files for all onboarded families and blender", () => {
     const repoRoot = resolve(import.meta.dirname, "..")
     for (const family of ONBOARDED_FAMILIES_LIST) {
       assertFamilyLicenseMetadataValid(repoRoot, family)
     }
+    assertFamilyLicenseMetadataValid(repoRoot, FAMILY.BLENDER)
   })
 
   test("dash admitted license bundle and notices include full canonical GPL-2.0 text beyond the Debian pointer", () => {
@@ -525,7 +527,7 @@ describe("family SPDX license closure", () => {
 
 function assertFamilyLicenseMetadataValid(
   repoRoot: string,
-  family: (typeof ONBOARDED_FAMILIES_LIST)[number],
+  family: (typeof ONBOARDED_FAMILIES_LIST)[number] | typeof FAMILY.BLENDER,
 ): void {
   const metadata = FAMILY_LICENSE_METADATA[family]
   expect(metadata.declaredSpdx.length).toBeGreaterThan(0)
@@ -533,7 +535,7 @@ function assertFamilyLicenseMetadataValid(
     expect(existsSync(licenseFileSourcePath(repoRoot, family, file))).toBe(true)
   }
   const upstreams = deriveUpstreamsFromSourceLock(repoRoot, family)
-  if (FIRST_PARTY_FAMILIES.has(family)) {
+  if (family !== FAMILY.BLENDER && FIRST_PARTY_FAMILIES.has(family)) {
     expect(upstreams.length).toBe(0)
     return
   }
@@ -552,4 +554,80 @@ test("grep declares fts from the wasi-libc release that the pinned runtime ships
     ({ name }) => name === "wasi-libc musl-fts",
   )
   expect(fts?.version).toBe(`${pin.tag}+${pin.commit.slice(0, 12)}`)
+})
+
+test("blender SPDX closure derives all 50 locked components from blenderComponents() and matches sources.lock.json", () => {
+  const repoRoot = resolve(import.meta.dirname, "..")
+  const allComponents = blenderComponents(repoRoot)
+  const upstreams = deriveUpstreamsFromSourceLock(repoRoot, FAMILY.BLENDER)
+  expect(allComponents.length).toBe(50)
+  expect(upstreams.length).toBe(49)
+  expect(
+    upstreams
+      .map(({ name }) => name)
+      .concat("wasi-libc")
+      .toSorted(),
+  ).toEqual(allComponents.map(({ name }) => name).toSorted())
+  for (const required of [
+    "blender",
+    "cpython",
+    "webgpu-headers",
+    "Inter",
+    "Noto Fonts",
+    "DejaVu Sans Mono",
+    "requests",
+    "mesaWink",
+    "dawn",
+    "libepoxy",
+    "wayland",
+    "manifold",
+    "openimageio",
+  ]) {
+    expect(upstreams.some((entry) => entry.name === required)).toBe(true)
+  }
+
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-blender-spdx-"))
+  try {
+    const wasmBytes = Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00])
+    const noticesText = `${wasiLibcNotices()}\n`
+    writeFileSync(join(scratch, "blender.wasm"), wasmBytes)
+    writeFileSync(join(scratch, "blender-NOTICES.txt"), noticesText)
+    const meta = FAMILY_LICENSE_METADATA[FAMILY.BLENDER]
+    const artifacts: {
+      readonly path: string
+      readonly bytes: number
+      readonly sha256: string
+    }[] = [
+      { path: "blender.wasm", bytes: wasmBytes.byteLength, sha256: sha256(wasmBytes) },
+      {
+        path: "blender-NOTICES.txt",
+        bytes: Buffer.byteLength(noticesText),
+        sha256: sha256(noticesText),
+      },
+    ]
+    for (const file of meta.packageLicenseFiles.concat(meta.extraLicenseFiles)) {
+      const bytes = readFileSync(licenseFileSourcePath(repoRoot, FAMILY.BLENDER, file))
+      writeFileSync(join(scratch, file.publicFilename), bytes)
+      artifacts.push({
+        path: file.publicFilename,
+        bytes: bytes.byteLength,
+        sha256: sha256(bytes),
+      })
+    }
+    const closure = collectFamilySpdxClosure({
+      family: FAMILY.BLENDER,
+      packageName: FAMILY.BLENDER,
+      packageVersion: "0.0.0",
+      declaredSpdx: meta.declaredSpdx,
+      packageLicensePaths: meta.packageLicenseFiles.map((entry) => entry.publicFilename),
+      admittedRoot: scratch,
+      artifacts,
+      upstreams,
+    })
+    expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
+    expect(closure.components.length).toBe(51)
+    expect(closure.effectiveSpdx).toBe(readBlenderLock(repoRoot).spdxClosure)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
 })

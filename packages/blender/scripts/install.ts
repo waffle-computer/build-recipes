@@ -1,5 +1,7 @@
+import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
+  copyFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -10,7 +12,19 @@ import {
   writeFileSync,
 } from "node:fs"
 import { basename, join, resolve } from "node:path"
+import { stageProgram, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import {
+  findLinkedRoute,
+  guestVerification,
+  verifyLinkedInventoryArtifacts,
+} from "../../../tools/linked-artifacts.ts"
 import { readPinnedArchive } from "../../../tools/pinned-source.ts"
+import {
+  BLENDER_RESOURCES_FILENAME,
+  BLENDER_SITE_PACKAGES_DIR,
+  createBlenderResourcesTarGz,
+} from "../../../tools/payloads/blender.ts"
+import { BLENDER_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { ensureLibpython, PYTHON_ABI } from "../../python/scripts/libpython.ts"
 import { ensurePreparedPythonSource, pythonNotices } from "../../python/scripts/python-source.ts"
@@ -19,24 +33,25 @@ import type { ConfiguredBlender } from "./configure.ts"
 import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
 import { blenderLibraryNotices, wheelNotices } from "./licenses.ts"
 import { trackedLicensePath } from "./source.ts"
-import { readBlenderLock, repoRoot, workRoot } from "./lock.ts"
+import { packageRoot, readBlenderLock, repoRoot, workRoot } from "./lock.ts"
 import { BLENDER_INSTALL_PREFIX, BLENDER_PROGRAM } from "./options.ts"
 import type { RegisteredTest } from "./registered-tests.ts"
 
 /** Versioned as upstream names it: the release series, without the patch level. */
 const BLENDER_RESOURCES = `share/blender/${readBlenderLock().version.split(".").slice(0, 2).join(".")}`
 const PYTHON_LIBRARY = `lib/python${PYTHON_ABI}`
-const SITE_PACKAGES = "site-packages"
 /** CPython's own test suite, which the stock Python package ships and nothing here imports. */
 const UNUSED_STDLIB: ReadonlySet<string> = new Set(["test", "__pycache__"])
 
 const INSTALL_ROOT = resolve(workRoot, "install")
+export const BLENDER_DIST_DIR = resolve(packageRoot, "dist")
 
 /** An installed Blender, ready to run: the prepared program and the files it reads. */
 export const BLENDER_INSTALL = {
   root: INSTALL_ROOT,
   program: "blender.wasm",
   receipt: "blender.receipt.json",
+  resources: BLENDER_RESOURCES_FILENAME,
   /** Upstream's test list, as `RegisteredTest[]`. */
   tests: "tests.json",
   notices: "THIRD_PARTY_NOTICES.txt",
@@ -63,7 +78,7 @@ export async function installPythonPackages(
   }
 }
 
-/** Python's standard library, its build configuration, and the packages Blender's scripts import. */
+/** Python's standard library and build configuration for local host-mounted runs. */
 export async function installPythonLibrary(library: string, env: NodeJS.ProcessEnv): Promise<void> {
   const source = await ensurePreparedPythonSource(resolve(repoRoot, "packages/python"))
   cpSync(join(source, "Lib"), library, {
@@ -72,11 +87,22 @@ export async function installPythonLibrary(library: string, env: NodeJS.ProcessE
   })
   const built = join((await ensureLibpython(env)).prefix, PYTHON_LIBRARY)
   for (const name of readdirSync(built)) cpSync(join(built, name), join(library, name))
-  await installPythonPackages(join(library, SITE_PACKAGES), env)
+}
+
+export function installedResourcesDir(stage: string): string {
+  return join(stage, BLENDER_INSTALL_PREFIX, BLENDER_RESOURCES)
 }
 
 export function installedSitePackages(stage: string): string {
-  return join(stage, BLENDER_INSTALL_PREFIX, PYTHON_LIBRARY, SITE_PACKAGES)
+  return join(installedResourcesDir(stage), BLENDER_SITE_PACKAGES_DIR)
+}
+
+export function stageBlenderResourcesPayload(stage: string, outputPath: string) {
+  const { archive, described } = createBlenderResourcesTarGz(installedResourcesDir(stage), {
+    repoRoot,
+  })
+  writeFileSync(outputPath, archive)
+  return described
 }
 
 export function writeInstalledNotices(stage: string, blocks: readonly string[]): void {
@@ -96,6 +122,39 @@ export async function writeNotices(stage: string, prefixes: readonly string[]): 
   rmSync(scratch, { recursive: true })
 }
 
+/**
+ * Stage `packages/blender/dist/` for `waffle-program-release/5` admission, emitting the
+ * prepared binary, derivation receipt, `.gz`/`.br` companions, `blender-resources.tgz`, and
+ * `THIRD_PARTY_NOTICES.txt` matching `packages/blender/package-artifacts.json`.
+ */
+export async function stageBlenderDist(
+  installRoot: string = BLENDER_INSTALL.root,
+  distDir: string = BLENDER_DIST_DIR,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  const rawWasm = join(installRoot, `${BLENDER_PROGRAM}.wasm`)
+  const route = findLinkedRoute(FAMILY.BLENDER, BLENDER_PROGRAM_ID, WASI_THREADS_TARGET)
+  assert.ok(route, "Missing threaded blender linked route")
+  const sdk = env.WASI_SDK_PATH
+  verifyLinkedInventoryArtifacts(
+    [{ routeId: route.id, commandName: BLENDER_PROGRAM_ID, wasmPath: rawWasm }],
+    { sdk },
+  )
+  const verification = { ...guestVerification(route), sdk }
+  mkdirSync(distDir, { recursive: true })
+  await withPinnedWafflifyPreparation((prepare) =>
+    stageProgram(rawWasm, join(distDir, BLENDER_INSTALL.program), verification, undefined, {
+      prepare,
+      emitReferences: false,
+    }),
+  )
+  copyFileSync(
+    join(installRoot, BLENDER_INSTALL.resources),
+    join(distDir, BLENDER_INSTALL.resources),
+  )
+  copyFileSync(join(installRoot, BLENDER_INSTALL.notices), join(distDir, BLENDER_INSTALL.notices))
+}
+
 /** Install the built program with its data, prepare it for the runtime, and list its tests. */
 export async function installBlender(
   { dirs, host, env: buildEnv, noticePrefixes }: ConfiguredBlender,
@@ -109,7 +168,11 @@ export async function installBlender(
     const library = join(stage, BLENDER_INSTALL_PREFIX, PYTHON_LIBRARY)
     mkdirSync(library, { recursive: true })
     await installPythonLibrary(library, env)
+    const sitePackages = installedSitePackages(stage)
+    mkdirSync(sitePackages, { recursive: true })
+    await installPythonPackages(sitePackages, env)
     await writeNotices(stage, noticePrefixes)
+    stageBlenderResourcesPayload(stage, join(stage, BLENDER_INSTALL.resources))
     const linked = readFileSync(join(stage, `${BLENDER_PROGRAM}.wasm`))
     const prepared = await withPinnedWafflifyPreparation((prepare) =>
       prepare.prepare(new Uint8Array(linked)),

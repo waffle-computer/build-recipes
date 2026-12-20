@@ -61,6 +61,11 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
+/** Every family accepted by the `waffle-program-release/5` schema, in canonical alphabetical order. */
+export const RELEASE_FAMILIES: readonly KnownFamily[] = Object.values(FAMILY).toSorted()
+
+export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
+export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"
 export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
 export const DASH_PROGRAM_ID = "dash"
@@ -122,10 +127,25 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
 
 export const CANONICAL_PROGRAM_COUNT = 50
 
+export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
+  ...CANONICAL_PROGRAMS,
+  [FAMILY.BLENDER]: [BLENDER_PROGRAM_ID],
+} as const
+
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
 
-export const BROWSER_ENGINES = ["chromium", "firefox", "webkit"] as const
+export const BROWSER_ENGINE = {
+  CHROMIUM: "chromium",
+  FIREFOX: "firefox",
+  WEBKIT: "webkit",
+} as const
+
+export const BROWSER_ENGINES = [
+  BROWSER_ENGINE.CHROMIUM,
+  BROWSER_ENGINE.FIREFOX,
+  BROWSER_ENGINE.WEBKIT,
+] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
 export const BASE_FAMILIES = [
@@ -158,6 +178,7 @@ export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   INIT_PROGRAM_ID,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   "dd",
   GIT_PROGRAM_ID,
@@ -165,11 +186,11 @@ export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
 ])
 export const REQUIRED_SYMBOL_PROGRAM_IDS: ReadonlySet<string> = new Set(["echo"])
 
-export function requiredTargetsForFamily(family: CanonicalFamily): readonly WasiTargetName[] {
+export function requiredTargetsForFamily(family: KnownFamily): readonly WasiTargetName[] {
   const targets: WasiTargetName[] = []
   let needsOrdinary = false
   let needsThreads = false
-  for (const programId of CANONICAL_PROGRAMS[family]) {
+  for (const programId of RELEASE_PROGRAMS[family]) {
     if (THREADED_PROGRAM_IDS.has(programId)) needsThreads = true
     else needsOrdinary = true
   }
@@ -177,6 +198,14 @@ export function requiredTargetsForFamily(family: CanonicalFamily): readonly Wasi
   if (needsThreads) targets.push(WASI_TARGETS.wasip1Threads)
   return targets
 }
+
+export const BLENDER_RESOURCES_PAYLOAD = "resources"
+export const BLENDER_RESOURCES_MOUNT_PATH = "/usr/share/blender/5.2"
+export const BLENDER_CONTRACT = {
+  programId: BLENDER_PROGRAM_ID,
+  installPath: "/usr/bin/blender",
+  resourcesMountPath: BLENDER_RESOURCES_MOUNT_PATH,
+} as const
 
 export const PYTHON_CONTRACT = {
   programId: "python",
@@ -198,14 +227,15 @@ export type ReleasePayloadSpec = {
 }
 
 export type ReleasePayloadRequirement = {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly payload: string
 }
 
 /** Payload archives each family publishes; any family may declare them. */
-export const FAMILY_PAYLOADS: Readonly<Record<CanonicalFamily, readonly ReleasePayloadSpec[]>> = {
+export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePayloadSpec[]>> = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BLENDER]: [{ name: BLENDER_RESOURCES_PAYLOAD, mountPath: BLENDER_RESOURCES_MOUNT_PATH }],
   [FAMILY.BTOP]: [BTOP_HOME_DEFAULTS],
   coreutils: [],
   [FAMILY.DASH]: [],
@@ -224,10 +254,11 @@ export const FAMILY_PAYLOADS: Readonly<Record<CanonicalFamily, readonly ReleaseP
 
 /** Payloads a family needs from other families before its programs can run. */
 export const FAMILY_PAYLOAD_REQUIRES: Readonly<
-  Record<CanonicalFamily, readonly ReleasePayloadRequirement[]>
+  Record<KnownFamily, readonly ReleasePayloadRequirement[]>
 > = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BLENDER]: [{ family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD }],
   [FAMILY.BTOP]: [],
   coreutils: [],
   [FAMILY.DASH]: [],
@@ -242,6 +273,29 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   ripgrep: [],
   sed: [],
   tar: [],
+}
+
+/**
+ * Expand a family list with every provider family transitively named in `requires`, returned in
+ * canonical `RELEASE_FAMILIES` order.
+ */
+export function expandRequiredProviderFamilies(
+  families: readonly KnownFamily[],
+  requiresByFamily: Readonly<
+    Partial<Record<KnownFamily, readonly ReleasePayloadRequirement[]>>
+  > = FAMILY_PAYLOAD_REQUIRES,
+): KnownFamily[] {
+  const closed = new Set<KnownFamily>(families)
+  const queue: KnownFamily[] = Array.from(closed)
+  while (queue.length > 0) {
+    const family = queue.pop()!
+    for (const requirement of requiresByFamily[family] ?? []) {
+      if (closed.has(requirement.family)) continue
+      closed.add(requirement.family)
+      queue.push(requirement.family)
+    }
+  }
+  return RELEASE_FAMILIES.filter((family) => closed.has(family))
 }
 
 export function payloadFilename(family: string, payload: string): string {
@@ -275,6 +329,7 @@ export const TAG_STATES = {
   untagged: "untagged",
 } as const
 
+const RELEASE_FAMILY_SET: ReadonlySet<string> = new Set(RELEASE_FAMILIES)
 const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)
@@ -351,13 +406,13 @@ export type ReleasePayload = ReleasePayloadSpec & {
 }
 
 export type FamilyLicenseClassification = {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly category: LicenseCategory
   readonly expression: string
 }
 
 export type ReleaseFamily = {
-  readonly name: CanonicalFamily
+  readonly name: KnownFamily
   readonly sourceDirectory: string
   readonly sourceTree: string
   readonly waffleHostInterface: number
@@ -650,7 +705,10 @@ function assertArtifactRef(
 }
 
 export const SUPERVISED_THREAD = "supervised-thread"
-export const SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS: ReadonlySet<string> = new Set([BTOP_PROGRAM_ID])
+export const SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS: ReadonlySet<string> = new Set([
+  BLENDER_PROGRAM_ID,
+  BTOP_PROGRAM_ID,
+])
 
 export function assertPreparedProfile(
   id: string,
@@ -682,6 +740,20 @@ export function assertBtopCommand(
   }
 }
 
+export function assertBlenderCommand(
+  program: Pick<ReleaseProgram, "path" | "aliases" | "argv0">,
+): void {
+  if (
+    program.path !== BLENDER_CONTRACT.installPath ||
+    program.aliases.length ||
+    program.argv0 !== undefined
+  ) {
+    throw new Error(
+      `blender must install at ${BLENDER_CONTRACT.installPath} without aliases or argv0 override`,
+    )
+  }
+}
+
 function assertProgramRoleContract(program: ReleaseProgram, label: string): void {
   assertPreparedProfile(program.id, program.prepared)
   const expectedTarget = THREADED_PROGRAM_IDS.has(program.id)
@@ -694,6 +766,7 @@ function assertProgramRoleContract(program: ReleaseProgram, label: string): void
     throw new Error(`${label} "${program.id}" must declare a symbols sidecar`)
   }
   if (program.id === BTOP_PROGRAM_ID) assertBtopCommand(program)
+  if (program.id === BLENDER_PROGRAM_ID) assertBlenderCommand(program)
   if (program.id !== PYTHON_CONTRACT.programId) return
   if (program.path !== PYTHON_CONTRACT.installPath) {
     throw new Error(`${label}.path must equal "${PYTHON_CONTRACT.installPath}"`)
@@ -845,7 +918,7 @@ function parsePayloadDescriptor(value: unknown, label: string): ReleasePayloadDe
 
 function parseReleasePayload(
   value: unknown,
-  familyName: CanonicalFamily,
+  familyName: KnownFamily,
   label: string,
   artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
   boundFilenames: Set<string>,
@@ -881,7 +954,7 @@ function parseReleasePayload(
 
 function parseReleasePayloads(
   value: unknown,
-  familyName: CanonicalFamily,
+  familyName: KnownFamily,
   label: string,
   artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
   boundFilenames: Set<string>,
@@ -904,7 +977,7 @@ function parseReleasePayloads(
 
 function parsePayloadRequirements(
   value: unknown,
-  familyName: CanonicalFamily,
+  familyName: KnownFamily,
   label: string,
 ): readonly ReleasePayloadRequirement[] {
   if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
@@ -913,7 +986,7 @@ function parsePayloadRequirements(
     const itemLabel = `${label}[${index}]`
     const record = assertPlainObject(entry, itemLabel, PAYLOAD_REQUIREMENT_KEYS)
     const family = assertNonEmptyString(record.family, `${itemLabel}.family`)
-    if (!CANONICAL_FAMILY_SET.has(family)) {
+    if (!RELEASE_FAMILY_SET.has(family)) {
       throw new Error(`${itemLabel}.family is not a canonical family: "${family}"`)
     }
     if (family === familyName) {
@@ -926,12 +999,12 @@ function parsePayloadRequirements(
     const key = `${family}/${payload}`
     if (seen.has(key)) throw new Error(`${label} has duplicate requirement "${key}"`)
     seen.add(key)
-    return { family: family as CanonicalFamily, payload }
+    return { family: family as KnownFamily, payload }
   })
 }
 
 function isAllowedFamilyMetadataArtifact(
-  familyName: CanonicalFamily,
+  familyName: KnownFamily,
   artifact: ReleaseArtifact,
 ): boolean {
   if (artifact.filename === `${familyName}-NOTICES.txt`) {
@@ -949,7 +1022,7 @@ function isAllowedFamilyMetadataArtifact(
 }
 
 function assertAllArtifactsBound(
-  familyName: CanonicalFamily,
+  familyName: KnownFamily,
   artifacts: readonly ReleaseArtifact[],
   boundFilenames: ReadonlySet<string>,
   label: string,
@@ -970,11 +1043,11 @@ function assertAllArtifactsBound(
 }
 
 function assertCanonicalFamilyPrograms(
-  familyName: CanonicalFamily,
+  familyName: KnownFamily,
   programs: readonly ReleaseProgram[],
   label: string,
 ): void {
-  const expected = CANONICAL_PROGRAMS[familyName]
+  const expected = RELEASE_PROGRAMS[familyName]
   if (programs.length !== expected.length) {
     throw new Error(
       `${label} must declare exact canonical programs (${expected.length}), got ${programs.length}`,
@@ -986,6 +1059,26 @@ function assertCanonicalFamilyPrograms(
         `${label}.programs[${index}] must be "${expected[index]}" in canonical order, got "${programs[index]?.id}"`,
       )
     }
+  }
+}
+
+function assertBlenderPayloads(
+  payloads: readonly ReleasePayload[],
+  requires: readonly ReleasePayloadRequirement[],
+): void {
+  const [payload] = payloads
+  const [requirement] = requires
+  if (
+    payloads.length !== 1 ||
+    payload?.name !== BLENDER_RESOURCES_PAYLOAD ||
+    payload.mountPath !== BLENDER_RESOURCES_MOUNT_PATH ||
+    requires.length !== 1 ||
+    requirement?.family !== FAMILY.PYTHON ||
+    requirement.payload !== PYTHON_STDLIB_PAYLOAD
+  ) {
+    throw new Error(
+      `blender requires only the ${BLENDER_RESOURCES_PAYLOAD} payload at ${BLENDER_RESOURCES_MOUNT_PATH} and python/${PYTHON_STDLIB_PAYLOAD}`,
+    )
   }
 }
 
@@ -1010,10 +1103,10 @@ function assertBtopPayloads(
 export function validateReleaseFamily(value: unknown, label = "family"): ReleaseFamily {
   const record = assertPlainObject(value, label, FAMILY_KEYS)
   const familyNameRaw = assertNonEmptyString(record.name, `${label}.name`)
-  if (!CANONICAL_FAMILY_SET.has(familyNameRaw)) {
+  if (!RELEASE_FAMILY_SET.has(familyNameRaw)) {
     throw new Error(`${label}.name is not a canonical family: "${familyNameRaw}"`)
   }
-  const familyName = familyNameRaw as CanonicalFamily
+  const familyName = familyNameRaw as KnownFamily
   const sourceDirectory = assertSafeRelativePath(record.sourceDirectory, `${label}.sourceDirectory`)
   if (sourceDirectory !== `packages/${familyName}`) {
     throw new Error(`${label}.sourceDirectory must equal "packages/${familyName}"`)
@@ -1071,6 +1164,7 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
   )
   const requires = parsePayloadRequirements(record.requires, familyName, `${label}.requires`)
   if (familyName === FAMILY.BTOP) assertBtopPayloads(payloads, requires)
+  if (familyName === FAMILY.BLENDER) assertBlenderPayloads(payloads, requires)
   assertAllArtifactsBound(familyName, artifacts, boundFilenames, label)
   return {
     name: familyName,
@@ -1229,24 +1323,27 @@ function assertPayloadRequirementsResolve(families: readonly ReleaseFamily[]): v
 }
 
 function assertFullCanonicalSet(families: readonly ReleaseFamily[]): void {
-  if (families.length !== CANONICAL_FAMILIES.length) {
+  const present = new Set(families.map((family) => family.name))
+  const missing = CANONICAL_FAMILIES.filter((family) => !present.has(family))
+  if (missing.length > 0) {
     throw new Error(
-      `Full release requires all ${CANONICAL_FAMILIES.length} canonical families, got ${families.length}`,
+      `Full release requires all ${CANONICAL_FAMILIES.length} canonical families, missing: ${missing.join(", ")}`,
     )
   }
-  let totalPrograms = 0
-  for (let index = 0; index < CANONICAL_FAMILIES.length; index += 1) {
+  const expectedOrder = RELEASE_FAMILIES.filter((family) => present.has(family))
+  let canonicalPrograms = 0
+  for (let index = 0; index < expectedOrder.length; index += 1) {
     const family = families[index]
-    if (!family || family.name !== CANONICAL_FAMILIES[index]) {
-      throw new Error(
-        `families[${index}] must be "${CANONICAL_FAMILIES[index]}" in canonical order`,
-      )
+    if (!family || family.name !== expectedOrder[index]) {
+      throw new Error(`families[${index}] must be "${expectedOrder[index]}" in canonical order`)
     }
-    totalPrograms += family.programs.length
+    if (CANONICAL_FAMILY_SET.has(family.name)) {
+      canonicalPrograms += family.programs.length
+    }
   }
-  if (totalPrograms !== CANONICAL_PROGRAM_COUNT) {
+  if (canonicalPrograms !== CANONICAL_PROGRAM_COUNT) {
     throw new Error(
-      `Full release must contain exactly ${CANONICAL_PROGRAM_COUNT} programs, got ${totalPrograms}`,
+      `Full release must contain exactly ${CANONICAL_PROGRAM_COUNT} canonical programs, got ${canonicalPrograms}`,
     )
   }
 }

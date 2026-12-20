@@ -10,7 +10,7 @@ import {
 } from "node:fs"
 import { isAbsolute, join, relative } from "node:path"
 import type { WasiTarget } from "@waffle-os/runtime/tooling"
-import type { OnboardedFamily } from "../family-spec.ts"
+import type { KnownFamily } from "../release-schema.ts"
 import {
   findLinkedRoute,
   LINKED_ARTIFACTS,
@@ -223,7 +223,7 @@ export interface OfflineRebuildProgramTarget {
 }
 
 export interface OfflineRawRebuildContext {
-  readonly family: OnboardedFamily
+  readonly family: KnownFamily
   readonly hydratedRoot: string
   readonly packageRoot: string
   readonly runtimeDir: string
@@ -374,7 +374,7 @@ async function runWithOfflineGuards<T>(
  * linked-route metadata (`routeId`, exact `target`, and `resolveCanonicalCommandForRoute` aliases).
  */
 export function resolveRawRouteForProgram(
-  family: OnboardedFamily,
+  family: KnownFamily,
   programId: string,
   target: WasiTarget,
   rawRoutes: readonly RawRouteInput[],
@@ -514,7 +514,7 @@ export function createOfflineCommandRunner(params: {
 }
 
 export async function runOfflineRawRebuild(params: {
-  readonly family: OnboardedFamily
+  readonly family: KnownFamily
   readonly hydratedRoot: string
   readonly runtimeDir: string
   readonly wafflifyArchivePath: string
