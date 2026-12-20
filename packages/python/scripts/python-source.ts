@@ -62,6 +62,11 @@ export function regularFiles(directory: string, prefix = ""): string[] {
     .toSorted()
 }
 
+/** Build Python and guest imports can each leave bytecode in the generated module tree. */
+export function generatedPythonFiles(directory: string): string[] {
+  return regularFiles(directory).filter((file) => !file.split("/").includes("__pycache__"))
+}
+
 /**
  * Compute a deterministic SHA-256 digest over every regular file in a prepared source tree
  * (excluding `.waffle-source`), rejecting symlinks or non-regular entries.

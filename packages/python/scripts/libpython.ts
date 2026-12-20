@@ -39,6 +39,7 @@ import {
   SOURCE_RECEIPT_FILE,
   verifiedPythonSource,
   pythonSource,
+  generatedPythonFiles,
   regularFiles,
   sha256,
 } from "./python-source.ts"
@@ -314,7 +315,7 @@ function installPrefix(hostDir: string, prefix: string, printer: string, buildDi
     return installed
   })
   const generated = resolve(hostDir, buildDirectory)
-  for (const name of regularFiles(generated).filter((file) => !file.includes("__pycache__/"))) {
+  for (const name of generatedPythonFiles(generated)) {
     cpSync(resolve(generated, name), resolve(sysconfig, name), { errorOnExist: true })
   }
   const system = new Set(words.filter((word) => word.startsWith("-l")))

@@ -28,6 +28,11 @@ SQLite is built without write-ahead logging. `sqlite3` cannot open a database th
 left in WAL mode, and fails with "file is not a database" although the file is healthy. Run
 `PRAGMA journal_mode=DELETE` on it with the other SQLite first.
 
+The payload contains all 2,643 upstream `Lib` files, `pybuilddir.txt`, and four generated files.
+Those four are `_missing_stdlib_info.py`, the sysconfig module and JSON file, and
+`build-details.json`. The build excludes generated `__pycache__` directories because their
+contents depend on which modules the build and guest interpreters imported.
+
 The producer writes `python.wasm`, `python-stdlib.tgz`, `python.NOTICES.txt`, and
 `python-licenses.json` into the producer output directory, records their four SHA-256 digests and
 a path-independent toolchain identity in `python-build.json`, and qualifies the raw module against
