@@ -1,0 +1,171 @@
+python: search Waffle Python stdlib and Blender site-packages on WASI
+
+When BLENDER_SYSTEM_PYTHON is not set on WASI, configure embedded CPython from the shared
+python/stdlib payload (/Lib and the build directory named in /cross-build/wasm32-wasip1/pybuilddir.txt)
+plus Blender's own pure-Python wheels under <system-resources>/site-packages. Also ensure
+<system-resources>/site-packages is on sys.path when BLENDER_SYSTEM_PYTHON is set.
+
+diff --git a/source/blender/python/intern/bpy_interface.cc b/source/blender/python/intern/bpy_interface.cc
+index c8d09fb..660cce1 100644
+--- a/source/blender/python/intern/bpy_interface.cc
++++ b/source/blender/python/intern/bpy_interface.cc
+@@ -21,6 +21,13 @@
+ 
+ #include "CLG_log.h"
+ 
++#ifdef __wasi__
++#  include <cstdio>
++#  include <cstring>
++#  include <string>
++#  include "BLI_fileops.h"
++#endif
++
+ #include "BLI_path_utils.hh"
+ #include "BLI_string.h"
+ #include "BLI_string_utf8.h"
+@@ -372,6 +379,126 @@ static void pystatus_exit_on_error(const PyStatus &status)
+     Py_ExitStatusException(status);
+   }
+ }
++
++#  ifdef __wasi__
++static void wasi_append_search_path(PyConfig *config, const char *path)
++{
++  wchar_t *wide = Py_DecodeLocale(path, nullptr);
++  if (wide == nullptr) {
++    pystatus_exit_on_error(PyStatus_Error("Failed to decode WASI Python search path"));
++  }
++  const PyStatus status = PyWideStringList_Append(&config->module_search_paths, wide);
++  PyMem_RawFree(wide);
++  pystatus_exit_on_error(status);
++}
++
++static void wasi_append_pythonpath(PyConfig *config, const char *pythonpath)
++{
++  if (pythonpath == nullptr || pythonpath[0] == '\0') {
++    return;
++  }
++  const char *cursor = pythonpath;
++  while (*cursor != '\0') {
++    const char *sep = strchr(cursor, ':');
++    const std::string entry = (sep != nullptr) ? std::string(cursor, size_t(sep - cursor)) :
++                                                 std::string(cursor);
++    if (!entry.empty()) {
++      wasi_append_search_path(config, entry.c_str());
++    }
++    if (sep == nullptr) {
++      break;
++    }
++    cursor = sep + 1;
++  }
++}
++
++static std::optional<std::string> wasi_python_build_dir()
++{
++  constexpr const char *build_prefix = "/cross-build/wasm32-wasip1";
++  constexpr const char *marker_path = "/cross-build/wasm32-wasip1/pybuilddir.txt";
++  FILE *marker = fopen(marker_path, "rb");
++  if (marker == nullptr) {
++    return std::nullopt;
++  }
++  char line[FILE_MAX] = "";
++  const size_t read_len = fread(line, 1, sizeof(line) - 1, marker);
++  fclose(marker);
++  size_t end = read_len;
++  while (end > 0 &&
++         (line[end - 1] == '\n' || line[end - 1] == '\r' || line[end - 1] == ' '))
++  {
++    end--;
++  }
++  line[end] = '\0';
++  if (line[0] == '\0' || line[0] == '/' || strstr(line, "..") != nullptr) {
++    return std::nullopt;
++  }
++  char build_dir[FILE_MAX];
++  BLI_path_join(build_dir, sizeof(build_dir), build_prefix, line);
++  if (!BLI_is_dir(build_dir)) {
++    return std::nullopt;
++  }
++  return std::string(build_dir);
++}
++
++static std::optional<std::string> wasi_system_site_packages()
++{
++  const std::optional<std::string> resources = BKE_appdir_resource_path_id(
++      BLENDER_RESOURCE_PATH_SYSTEM, true);
++  if (!resources.has_value()) {
++    return std::nullopt;
++  }
++  char site_packages[FILE_MAX];
++  BLI_path_join(site_packages, sizeof(site_packages), resources->c_str(), "site-packages");
++  if (!BLI_is_dir(site_packages)) {
++    return std::nullopt;
++  }
++  return std::string(site_packages);
++}
++
++static void wasi_configure_python_paths(PyConfig *config, const bool use_system_env)
++{
++  constexpr const char *stdlib_dir = "/Lib";
++  if (!BLI_is_dir(stdlib_dir)) {
++    return;
++  }
++  pystatus_exit_on_error(PyConfig_SetBytesString(config, &config->stdlib_dir, stdlib_dir));
++  config->module_search_paths_set = 1;
++  if (use_system_env) {
++    wasi_append_pythonpath(config, BLI_getenv("PYTHONPATH"));
++  }
++  wasi_append_search_path(config, stdlib_dir);
++  const std::optional<std::string> build_dir = wasi_python_build_dir();
++  if (build_dir.has_value()) {
++    wasi_append_search_path(config, build_dir->c_str());
++  }
++  const std::optional<std::string> site_packages = wasi_system_site_packages();
++  if (site_packages.has_value()) {
++    wasi_append_search_path(config, site_packages->c_str());
++  }
++}
++
++static void wasi_append_system_site_packages()
++{
++  const std::optional<std::string> site_packages = wasi_system_site_packages();
++  if (!site_packages.has_value()) {
++    return;
++  }
++  PyObject *sys_path = PySys_GetObject("path");
++  if (sys_path == nullptr) {
++    return;
++  }
++  PyObject *entry = PyUnicode_DecodeFSDefault(site_packages->c_str());
++  if (entry == nullptr) {
++    PyErr_Clear();
++    return;
++  }
++  if (PySequence_Contains(sys_path, entry) == 0) {
++    PyList_Append(sys_path, entry);
++  }
++  Py_DECREF(entry);
++}
++#  endif
+ #endif
+ 
+ void BPY_python_start(bContext *C, int argc, const char **argv)
+@@ -580,6 +707,8 @@ void BPY_python_start(bContext *C, int argc, const char **argv)
+         fprintf(stderr,
+                 "Bundled Python not found and is expected on this platform "
+                 "(the 'install' target may have not been built)\n");
++#  elif defined(__wasi__)
++        wasi_configure_python_paths(&config, py_use_system_env);
+ #  endif
+       }
+     }
+@@ -593,6 +722,9 @@ void BPY_python_start(bContext *C, int argc, const char **argv)
+     if (!has_python_executable) {
+       PySys_SetObject("executable", Py_None);
+     }
++#  ifdef __wasi__
++    wasi_append_system_site_packages();
++#  endif
+   }
+ 
+ #  ifdef WITH_FLUID

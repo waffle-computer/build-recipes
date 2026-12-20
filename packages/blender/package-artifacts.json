@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/blender.wasm",
+    "dist/blender-program.json",
+    "dist/blender.wasm.gz",
+    "dist/blender.wasm.br",
+    "dist/blender-resources.tgz",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "blender",
+      "target": "wasm32-wasip1-threads",
+      "path": "/usr/bin/blender",
+      "aliases": []
+    }
+  ]
+}
