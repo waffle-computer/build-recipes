@@ -6,7 +6,7 @@ plus Blender's own pure-Python wheels under <system-resources>/site-packages. Al
 <system-resources>/site-packages is on sys.path when BLENDER_SYSTEM_PYTHON is set.
 
 diff --git a/source/blender/python/intern/bpy_interface.cc b/source/blender/python/intern/bpy_interface.cc
-index c8d09fb..660cce1 100644
+index c8d09fb..a504117 100644
 --- a/source/blender/python/intern/bpy_interface.cc
 +++ b/source/blender/python/intern/bpy_interface.cc
 @@ -21,6 +21,13 @@
@@ -23,7 +23,7 @@ index c8d09fb..660cce1 100644
  #include "BLI_path_utils.hh"
  #include "BLI_string.h"
  #include "BLI_string_utf8.h"
-@@ -372,6 +379,126 @@ static void pystatus_exit_on_error(const PyStatus &status)
+@@ -372,6 +379,178 @@ static void pystatus_exit_on_error(const PyStatus &status)
      Py_ExitStatusException(status);
    }
  }
@@ -60,6 +60,30 @@ index c8d09fb..660cce1 100644
 +  }
 +}
 +
++static bool wasi_valid_rel_build_dir(const char *line, const size_t len)
++{
++  if (len == 0 || line[0] == '/' || strchr(line, '\\') != nullptr ||
++      strchr(line, '\n') != nullptr || strchr(line, '\r') != nullptr)
++  {
++    return false;
++  }
++  const char *cursor = line;
++  while (*cursor != '\0') {
++    const char *sep = strchr(cursor, '/');
++    const size_t seg_len = (sep != nullptr) ? size_t(sep - cursor) : strlen(cursor);
++    if (seg_len == 0 || (seg_len == 1 && cursor[0] == '.') ||
++        (seg_len == 2 && cursor[0] == '.' && cursor[1] == '.'))
++    {
++      return false;
++    }
++    if (sep == nullptr) {
++      break;
++    }
++    cursor = sep + 1;
++  }
++  return true;
++}
++
 +static std::optional<std::string> wasi_python_build_dir()
 +{
 +  constexpr const char *build_prefix = "/cross-build/wasm32-wasip1";
@@ -69,8 +93,23 @@ index c8d09fb..660cce1 100644
 +    return std::nullopt;
 +  }
 +  char line[FILE_MAX] = "";
-+  const size_t read_len = fread(line, 1, sizeof(line) - 1, marker);
++  size_t read_len = 0;
++  while (read_len < sizeof(line)) {
++    const size_t chunk = fread(line + read_len, 1, sizeof(line) - read_len, marker);
++    read_len += chunk;
++    if (chunk == 0) {
++      break;
++    }
++  }
++  const bool read_error = ferror(marker) != 0;
++  const bool reached_eof = feof(marker) != 0;
 +  fclose(marker);
++  if (read_error || !reached_eof || read_len == 0 || read_len >= sizeof(line)) {
++    return std::nullopt;
++  }
++  if (memchr(line, '\0', read_len) != nullptr) {
++    return std::nullopt;
++  }
 +  size_t end = read_len;
 +  while (end > 0 &&
 +         (line[end - 1] == '\n' || line[end - 1] == '\r' || line[end - 1] == ' '))
@@ -78,7 +117,10 @@ index c8d09fb..660cce1 100644
 +    end--;
 +  }
 +  line[end] = '\0';
-+  if (line[0] == '\0' || line[0] == '/' || strstr(line, "..") != nullptr) {
++  if (!wasi_valid_rel_build_dir(line, end)) {
++    return std::nullopt;
++  }
++  if (strlen(build_prefix) + 1 + end >= FILE_MAX) {
 +    return std::nullopt;
 +  }
 +  char build_dir[FILE_MAX];
@@ -91,13 +133,17 @@ index c8d09fb..660cce1 100644
 +
 +static std::optional<std::string> wasi_system_site_packages()
 +{
++  constexpr const char *site_dir_name = "site-packages";
 +  const std::optional<std::string> resources = BKE_appdir_resource_path_id(
 +      BLENDER_RESOURCE_PATH_SYSTEM, true);
 +  if (!resources.has_value()) {
 +    return std::nullopt;
 +  }
++  if (resources->size() + 1 + strlen(site_dir_name) >= FILE_MAX) {
++    return std::nullopt;
++  }
 +  char site_packages[FILE_MAX];
-+  BLI_path_join(site_packages, sizeof(site_packages), resources->c_str(), "site-packages");
++  BLI_path_join(site_packages, sizeof(site_packages), resources->c_str(), site_dir_name);
 +  if (!BLI_is_dir(site_packages)) {
 +    return std::nullopt;
 +  }
@@ -133,16 +179,22 @@ index c8d09fb..660cce1 100644
 +    return;
 +  }
 +  PyObject *sys_path = PySys_GetObject("path");
-+  if (sys_path == nullptr) {
++  if (sys_path == nullptr || !PyList_Check(sys_path)) {
 +    return;
 +  }
 +  PyObject *entry = PyUnicode_DecodeFSDefault(site_packages->c_str());
 +  if (entry == nullptr) {
-+    PyErr_Clear();
++    PyErr_Print();
 +    return;
 +  }
-+  if (PySequence_Contains(sys_path, entry) == 0) {
-+    PyList_Append(sys_path, entry);
++  const int present = PySequence_Contains(sys_path, entry);
++  if (present < 0) {
++    PyErr_Print();
++    Py_DECREF(entry);
++    return;
++  }
++  if (present == 0 && PyList_Append(sys_path, entry) < 0) {
++    PyErr_Print();
 +  }
 +  Py_DECREF(entry);
 +}
@@ -150,7 +202,7 @@ index c8d09fb..660cce1 100644
  #endif
  
  void BPY_python_start(bContext *C, int argc, const char **argv)
-@@ -580,6 +707,8 @@ void BPY_python_start(bContext *C, int argc, const char **argv)
+@@ -580,6 +759,8 @@ void BPY_python_start(bContext *C, int argc, const char **argv)
          fprintf(stderr,
                  "Bundled Python not found and is expected on this platform "
                  "(the 'install' target may have not been built)\n");
@@ -159,7 +211,7 @@ index c8d09fb..660cce1 100644
  #  endif
        }
      }
-@@ -593,6 +722,9 @@ void BPY_python_start(bContext *C, int argc, const char **argv)
+@@ -593,6 +774,9 @@ void BPY_python_start(bContext *C, int argc, const char **argv)
      if (!has_python_executable) {
        PySys_SetObject("executable", Py_None);
      }

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import {
@@ -6,15 +7,30 @@ import {
   FAMILY_RESTORE_GATES,
   FAMILY_VERIFY_GATES,
   ONBOARDED_FAMILIES_LIST,
+  readFamilyInventory,
+  requiredGatesForFamily,
 } from "../tools/family-spec.ts"
+import {
+  assertBlenderThreadMemory,
+  BLENDER_THREAD_MAXIMUM_PAGES,
+  findLinkedRoute,
+} from "../tools/linked-artifacts.ts"
+import { linkedImports } from "../tools/linked-imports.ts"
 import type { OfflineRawRebuildContext } from "../tools/offline/family-offline-proof.ts"
-import { FAMILY } from "../tools/release-schema.ts"
+import {
+  BLENDER_CONTRACT,
+  BLENDER_LINKED_ROUTE_ID,
+  BLENDER_PROGRAM_ID,
+  FAMILY,
+} from "../tools/release-schema.ts"
 import { parseCliArgs } from "./build-family.ts"
 import {
   blenderProducerSpec,
   buildFamilySpecs,
   pkgDir,
   producerSpecForFamily,
+  rawRoutesForFamily,
+  REPO_ROOT,
 } from "./build-family-specs.ts"
 
 test.each(ONBOARDED_FAMILIES_LIST)(
@@ -28,7 +44,7 @@ test.each(ONBOARDED_FAMILIES_LIST)(
 test("btop prepares pinned sources for cold and restored bundles and regenerates notices", () => {
   const { family, prepareOnly } = parseCliArgs(["btop", "--prepare-only"])
   expect(prepareOnly).toBe(true)
-  const spec = buildFamilySpecs()[family]
+  const spec = producerSpecForFamily(family)
   expect(spec.prepareSteps).toEqual([
     { name: "btop:prepare", cwd: pkgDir(family), command: "bun", args: ["run", "prepare:source"] },
   ])
@@ -87,23 +103,97 @@ test("btop rebuilds the raw file offline only with the hydrated threaded sysroot
   expect(routes).toEqual([{ routeId: "btop-upstream-cxx", wasmPath: "/output/btop.wasm" }])
 })
 
-test("blender producer spec configures, installs, and verifies packages/blender", () => {
-  const spec = blenderProducerSpec()
-  expect(producerSpecForFamily(FAMILY.BLENDER)).toEqual(spec)
+function wasmWithSharedMemoryMax(maxPages: number): Uint8Array {
+  const leb = (value: number): number[] => {
+    const out: number[] = []
+    let remaining = value
+    do {
+      let byte = remaining & 0x7f
+      remaining >>>= 7
+      if (remaining !== 0) byte |= 0x80
+      out.push(byte)
+    } while (remaining !== 0)
+    return out
+  }
+  // Minimal valid Wasm module importing `env.memory` with shared limits (flags=0x03, min=16, max=maxPages).
+  const modName = [0x03, 0x65, 0x6e, 0x76] // "env"
+  const fieldName = [0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79] // "memory"
+  const importBody = [0x01].concat(modName, fieldName, [0x02, 0x03], leb(16), leb(maxPages))
+  return Uint8Array.from(
+    [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x02].concat(
+      leb(importBody.length),
+      importBody,
+    ),
+  )
+}
+
+test("blender CLI producer path, linked memory cap, inventory, and workflow action stay aligned", () => {
+  const parsed = parseCliArgs(["blender", "--prepare-only"])
+  expect(parsed.family).toBe(FAMILY.BLENDER)
+  expect(parsed.prepareOnly).toBe(true)
+  expect(parsed.skipBuild).toBe(false)
+  expect(() => parseCliArgs(["blender", "--staged-cache-dir", "/tmp/blender-cache"])).toThrow(
+    /does not support --staged-cache-dir/,
+  )
+
+  const spec = producerSpecForFamily(FAMILY.BLENDER)
+  expect(spec).toEqual(blenderProducerSpec())
   expect(spec.family).toBe(FAMILY.BLENDER)
-  expect(spec.prepareSteps.map((step) => step.name)).toEqual(["blender:configure"])
-  expect(spec.buildSteps.map((step) => step.name)).toEqual(["blender:install"])
-  expect(spec.verifySteps.map((step) => step.name)).toEqual([
-    "blender:test:unit",
-    "blender:test:limits",
-    "blender:test:core",
-    "blender:test:corpus",
-    "blender:typecheck",
+  expect(spec.prepareSteps.map((step) => step.name)).toEqual([
+    "blender:test-data",
+    "blender:configure",
   ])
-  expect(spec.rawRoutes).toEqual([
+  expect<readonly string[]>(spec.buildSteps.map((step) => step.name)).toEqual(
+    FAMILY_BUILD_GATES[FAMILY.BLENDER],
+  )
+  expect<readonly string[]>(spec.verifySteps.map((step) => step.name)).toEqual(
+    FAMILY_VERIFY_GATES[FAMILY.BLENDER],
+  )
+  const requiredGates = requiredGatesForFamily(FAMILY.BLENDER)
+  for (const gate of [
+    "blender:test-data",
+    "blender:install",
+    "blender:stage",
+    "blender:test:unit",
+  ]) {
+    expect(requiredGates).toContain(gate)
+  }
+
+  expect(rawRoutesForFamily(FAMILY.BLENDER)).toEqual([
     {
-      routeId: "blender-upstream-cxx",
+      routeId: BLENDER_LINKED_ROUTE_ID,
       wasmPath: join(pkgDir(FAMILY.BLENDER), ".build/install/usr/bin/blender.wasm"),
     },
   ])
+  const route = findLinkedRoute(FAMILY.BLENDER, BLENDER_PROGRAM_ID, WASI_THREADS_TARGET)
+  expect(route?.id).toBe(BLENDER_LINKED_ROUTE_ID)
+  expect(route?.threadMaximumPages).toBe(BLENDER_THREAD_MAXIMUM_PAGES)
+  expect(BLENDER_THREAD_MAXIMUM_PAGES).toBe(61440)
+  expect(linkedImports.has(`${BLENDER_LINKED_ROUTE_ID}/${BLENDER_PROGRAM_ID}`)).toBe(true)
+  assertBlenderThreadMemory(wasmWithSharedMemoryMax(BLENDER_THREAD_MAXIMUM_PAGES))
+  expect(() => assertBlenderThreadMemory(wasmWithSharedMemoryMax(512))).toThrow(
+    /threaded memory maximum differs/,
+  )
+
+  const inventory = readFamilyInventory(REPO_ROOT, FAMILY.BLENDER)
+  expect(inventory.files).toEqual([
+    "dist/blender.wasm",
+    "dist/blender-program.json",
+    "dist/blender.wasm.gz",
+    "dist/blender.wasm.br",
+    "dist/blender-resources.tgz",
+    "dist/THIRD_PARTY_NOTICES.txt",
+  ])
+  expect(inventory.programs).toEqual([
+    {
+      id: BLENDER_PROGRAM_ID,
+      target: WASI_THREADS_TARGET,
+      path: BLENDER_CONTRACT.installPath,
+      aliases: [],
+    },
+  ])
+
+  const action = readFileSync(join(REPO_ROOT, ".github/actions/build-family/action.yml"), "utf8")
+  expect(action).toContain("inputs.family == 'blender'")
+  expect(action).toContain("inputs.family == 'btop' || inputs.family == 'blender'")
 })

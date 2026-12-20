@@ -67,11 +67,12 @@ import {
   populateProgramSnapshot,
   restoreProgramSnapshot,
 } from "../tools/staged-cache/program-cache.ts"
-import type { StagedProgramFamily } from "../tools/staged-cache/snapshot.ts"
+import { isStagedProgramFamily } from "../tools/staged-cache/snapshot.ts"
 import {
   expectedMediaTypeForFilename,
   FAMILY,
-  type CanonicalFamily,
+  RELEASE_FAMILIES,
+  type KnownFamily,
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
@@ -81,8 +82,8 @@ import {
 } from "../tools/wafflify-cli.ts"
 
 import {
-  buildFamilySpecs,
   pkgDir,
+  producerSpecForFamily,
   rawRoutesForFamily,
   REPO_ROOT,
   type FamilyProducerSpec,
@@ -100,7 +101,7 @@ function gitRevParse(spec: string): string {
 }
 
 export function parseCliArgs(argv: readonly string[]): {
-  readonly family: OnboardedFamily
+  readonly family: KnownFamily
   readonly bundleDir?: string
   readonly stagedCacheDir?: string
   readonly skipBuild: boolean
@@ -108,8 +109,8 @@ export function parseCliArgs(argv: readonly string[]): {
 } {
   const familyArg = argv[0]
   assert.ok(
-    familyArg && (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(familyArg),
-    `Usage: bun scripts/build-family.ts <${ONBOARDED_FAMILIES_LIST.join("|")}> [--bundle-dir <dir>] [--staged-cache-dir <dir>] [--skip-build] [--prepare-only]`,
+    familyArg && (RELEASE_FAMILIES as readonly string[]).includes(familyArg),
+    `Usage: bun scripts/build-family.ts <${RELEASE_FAMILIES.join("|")}> [--bundle-dir <dir>] [--staged-cache-dir <dir>] [--skip-build] [--prepare-only]`,
   )
   let bundleDir: string | undefined
   let stagedCacheDir: string | undefined
@@ -140,8 +141,15 @@ export function parseCliArgs(argv: readonly string[]): {
     !(stagedCacheDir && skipBuild),
     "--staged-cache-dir and --skip-build cannot be combined",
   )
+  const family = familyArg as KnownFamily
+  if (stagedCacheDir !== undefined) {
+    assert.ok(
+      family === FAMILY.COREUTILS || isStagedProgramFamily(family),
+      `Family ${family} does not support --staged-cache-dir`,
+    )
+  }
   return {
-    family: familyArg as OnboardedFamily,
+    family,
     bundleDir: bundleDir ? resolve(bundleDir) : undefined,
     stagedCacheDir: stagedCacheDir ? resolve(stagedCacheDir) : undefined,
     skipBuild,
@@ -183,14 +191,14 @@ export function publishStagedBundleDirectory(stagingDir: string, targetDir: stri
   rmSync(stagingDir, { recursive: true, force: true })
 }
 
-function publicFilenameForAdmittedFile(family: OnboardedFamily, base: string): string {
+function publicFilenameForAdmittedFile(family: KnownFamily, base: string): string {
   if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
     return `${family}-NOTICES.txt`
   }
   return base
 }
 
-export function cargoGraphsForFamily(family: OnboardedFamily): readonly CargoGraphInput[] {
+export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphInput[] {
   if (family === FAMILY.HOSTCTL) {
     return [
       { manifestRoot: pkgDir(FAMILY.HOSTCTL), roots: ["waffle-hostctl"], targets: [wasiTarget] },
@@ -257,7 +265,7 @@ export function cargoGraphsForFamily(family: OnboardedFamily): readonly CargoGra
 }
 
 function copyPublicAndBuildSpdx(
-  family: OnboardedFamily,
+  family: KnownFamily,
   packageRoot: string,
   admitted: ReturnType<typeof admitProgramArtifacts>,
   publicDir: string,
@@ -324,7 +332,7 @@ function hasNonEmptyDirectory(directory: string): boolean {
   return readdirSync(directory).length > 0
 }
 
-function ensureCargoOfflineMetadataReady(family: OnboardedFamily): void {
+function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
   const cleanEnv = stripTokens(process.env)
   if (family === FAMILY.SED) {
     const sedRoot = pkgDir("sed")
@@ -364,20 +372,22 @@ function ensureCargoOfflineMetadataReady(family: OnboardedFamily): void {
   }
 }
 
-function restoreFamilyFromStagedCache(family: OnboardedFamily, cacheDir: string): void {
+function restoreFamilyFromStagedCache(family: KnownFamily, cacheDir: string): void {
   if (family === FAMILY.COREUTILS) {
     restoreCoreutilsSnapshot(cacheDir)
     return
   }
-  restoreProgramSnapshot(family as StagedProgramFamily, cacheDir)
+  assert.ok(isStagedProgramFamily(family), `Family ${family} has no staged cache snapshot`)
+  restoreProgramSnapshot(family, cacheDir)
 }
 
-function populateFamilyStagedCache(family: OnboardedFamily, cacheDir: string): void {
+function populateFamilyStagedCache(family: KnownFamily, cacheDir: string): void {
   if (family === FAMILY.COREUTILS) {
     populateCoreutilsSnapshot(cacheDir)
     return
   }
-  populateProgramSnapshot(family as StagedProgramFamily, cacheDir)
+  assert.ok(isStagedProgramFamily(family), `Family ${family} has no staged cache snapshot`)
+  populateProgramSnapshot(family, cacheDir)
 }
 
 function collectEvidenceInventory(stagingDir: string): FamilyBundleEvidenceFile[] {
@@ -409,7 +419,7 @@ function resolveReleaseMetadata(): {
   return { sourceCommit, releaseTag }
 }
 
-function emitPairEvidenceIfApplicable(family: OnboardedFamily, evidenceDir: string): void {
+function emitPairEvidenceIfApplicable(family: KnownFamily, evidenceDir: string): void {
   const pairDir = join(evidenceDir, "pair-evidence")
   if (family === FAMILY.FINDUTILS) {
     writeXargsArtifact(pairDir, { root: REPO_ROOT })
@@ -465,7 +475,7 @@ async function buildFromSource(
 
 async function main(): Promise<void> {
   const args = parseCliArgs(process.argv.slice(2))
-  const spec = buildFamilySpecs()[args.family]
+  const spec = producerSpecForFamily(args.family)
   const packageRoot = pkgDir(args.family)
 
   if (args.prepareOnly) {
@@ -645,7 +655,7 @@ async function main(): Promise<void> {
     const manifest: FamilyBundleManifest = {
       schema: FAMILY_BUNDLE_SCHEMA,
       qualificationMode,
-      family: args.family as CanonicalFamily,
+      family: args.family,
       sourceDirectory: `packages/${args.family}`,
       sourceCommit,
       sourceTree: gitRevParse(`HEAD:packages/${args.family}`),

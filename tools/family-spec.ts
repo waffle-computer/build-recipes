@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { blenderComponentDeclarations } from "./notices/blender.ts"
 import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
@@ -328,9 +329,10 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
   },
 }
 
-export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
   bash: ["bash:prepare", "bash:native", "bash:build", "bash:notices"],
+  [FAMILY.BLENDER]: ["blender:test-data", "blender:install", "blender:stage"],
   [FAMILY.BTOP]: ["btop:prepare", "btop:build", "btop:notices"],
   coreutils: [
     "coreutils:native-checksum-oracle",
@@ -361,7 +363,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly strin
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
 }
 
-export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: [
     "awk:test:source",
     "awk:test:oracle",
@@ -371,6 +373,13 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "awk:typecheck",
   ],
   bash: ["bash:test:source", "bash:typecheck", "bash:test:wasi"],
+  [FAMILY.BLENDER]: [
+    "blender:test:unit",
+    "blender:test:limits",
+    "blender:test:core",
+    "blender:test:corpus",
+    "blender:typecheck",
+  ],
   [FAMILY.BTOP]: ["btop:test:source", "btop:test:wasi", "btop:typecheck"],
   coreutils: [
     "coreutils:test:build-routes",
@@ -436,9 +445,10 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
 
-export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_RESTORE_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["awk:staged-cache:restore", "awk:notices"],
   bash: ["bash:staged-cache:restore", "bash:prepare", "bash:notices"],
+  [FAMILY.BLENDER]: ["blender:staged-cache:restore", "blender:test-data", "blender:configure"],
   [FAMILY.BTOP]: ["btop:staged-cache:restore", "btop:prepare", "btop:notices"],
   coreutils: [
     "coreutils:staged-cache:restore",
@@ -459,9 +469,10 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
 }
 
-export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["dist/awk.sizes.json"],
   bash: ["dist/bash.sizes.json", "dist/bash.source.json"],
+  [FAMILY.BLENDER]: [],
   [FAMILY.BTOP]: ["dist/btop.sizes.json"],
   coreutils: [],
   dash: ["dist/dash.sizes.json", "dist/dash.source.json"],
@@ -518,9 +529,9 @@ export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<
 }
 
 export function requiredColdEvidencePathsForFamily(family: KnownFamily): readonly string[] {
-  const extra = isOnboardedFamily(family)
-    ? FAMILY_EXTRA_EVIDENCE_FILES[family].map((rel) => `evidence/${rel.split("/").pop()!}`)
-    : []
+  const extra = FAMILY_EXTRA_EVIDENCE_FILES[family].map(
+    (rel) => `evidence/${rel.split("/").pop()!}`,
+  )
   const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : []
   return ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair).toSorted()
 }
@@ -539,7 +550,7 @@ export function isOnboardedFamily(family: KnownFamily): family is OnboardedFamil
 }
 
 export function requiredGatesForFamily(
-  family: OnboardedFamily,
+  family: KnownFamily,
   mode: QualificationMode = QUALIFICATION_MODE.FULL,
 ): readonly string[] {
   let build: readonly string[] = []
@@ -705,40 +716,14 @@ export function deriveUpstreamsFromSourceLock(
 }
 
 function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDeclaration[] {
-  const lock = readPackageJsonFile(repoRoot, FAMILY.BLENDER, "sources.lock.json") as {
-    readonly upstream: {
-      readonly blender: {
-        readonly name: string
-        readonly version: string
-        readonly spdx: string
-      }
-    }
-    readonly pythonPackages: Readonly<
-      Record<string, { readonly version: string; readonly spdx: string }>
-    >
-  }
-  const { blender } = lock.upstream
-  const wheels: UpstreamLicenseDeclaration[] = Object.keys(lock.pythonPackages)
-    .toSorted()
-    .map((name) => ({
-      name,
-      version: lock.pythonPackages[name]!.version,
-      declaredSpdx: lock.pythonPackages[name]!.spdx,
-      licenseTextPaths: ["blender-NOTICES.txt"],
+  return blenderComponentDeclarations(repoRoot)
+    .filter((component) => component.name !== "wasi-libc")
+    .map((component) => ({
+      name: component.name,
+      version: component.version,
+      declaredSpdx: component.spdx,
+      licenseTextPaths: component.licenseTextPaths,
     }))
-  const primary: readonly UpstreamLicenseDeclaration[] = [
-    {
-      name: blender.name,
-      version: blender.version,
-      declaredSpdx: blender.spdx,
-      licenseTextPaths: [
-        "blender-license-COPYING.txt",
-        "blender-license-release-license-license.md.txt",
-        "blender-NOTICES.txt",
-      ],
-    },
-  ]
-  return primary.concat(wheels)
 }
 
 function familyOwnUpstreams(

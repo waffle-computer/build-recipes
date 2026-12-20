@@ -17,7 +17,9 @@ import {
 import { assertCommandOutcome } from "./program-registry-consumer.ts"
 import {
   BLENDER_BACKGROUND_PROBE,
+  BLENDER_GL_FLOOR_MARKER,
   BLENDER_GUI_PROBE,
+  BLENDER_WEBGPU_UNAVAILABLE_MARKER,
   NO_HARDWARE_REQUIREMENT,
   ORDINARY_EXIT_KIND,
   QUALIFICATION_POLICY_BY_FAMILY,
@@ -197,4 +199,161 @@ test("blender qualification policy requires blender-resources.tgz, python-stdlib
   assert.deepEqual(policy.hardware.profiles, ["pc-nvidia-vulkan", "m1-metal"])
   assert.equal(policy.hardware.glChecks.length, 4)
   assert.equal(policy.hardware.suites.length, 3)
+  const guiProbe = policy.probes.find((probe) => probe.name === BLENDER_GUI_PROBE)
+  assert.equal(guiProbe?.graphicsDisplay, true)
+})
+
+test("blender GUI refusal rejects missing Wayland display (XDG_RUNTIME_DIR) on every engine", () => {
+  const guiProbe = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].probes.find(
+    (probe) => probe.name === BLENDER_GUI_PROBE,
+  )!
+  const missingDisplay = {
+    exitKind: ORDINARY_EXIT_KIND,
+    status: 1,
+    stdout: "GHOST: failed to initialize display for back-end(s): ['WAYLAND']\n",
+    stderr: "GHOST/Wayland: error: XDG_RUNTIME_DIR is invalid or not set in the environment.\n",
+    stopRequested: null,
+    startFailure: "",
+  }
+  for (const engine of BROWSER_ENGINES) {
+    assert.throws(
+      () => assertCommandOutcome(missingDisplay, guiProbe, guiProbe.expect[engine]),
+      /Refusal .* did not report/,
+    )
+  }
+
+  const swiftShaderGlFloor = {
+    exitKind: ORDINARY_EXIT_KIND,
+    status: 1,
+    stdout: "",
+    stderr: `${BLENDER_GL_FLOOR_MARKER} 3.2 (maxComputeInvocationsPerWorkgroup is 256, OpenGL 4.3 needs 1024).\nGHOST_ContextWink: no OpenGL: requested version unavailable\n`,
+    stopRequested: null,
+    startFailure: "",
+  }
+  assertCommandOutcome(swiftShaderGlFloor, guiProbe, guiProbe.expect.chromium)
+  assert.throws(
+    () => assertCommandOutcome(swiftShaderGlFloor, guiProbe, guiProbe.expect.firefox),
+    /Refusal \(webgpu-unavailable\) did not report/,
+  )
+
+  const webgpuUnavailable = {
+    exitKind: ORDINARY_EXIT_KIND,
+    status: 1,
+    stdout: "",
+    stderr: `wink: adapter request failed: GPU connection closed\n${BLENDER_WEBGPU_UNAVAILABLE_MARKER}\n`,
+    stopRequested: null,
+    startFailure: "",
+  }
+  assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.firefox)
+  assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.webkit)
+  assert.throws(
+    () => assertCommandOutcome(webgpuUnavailable, guiProbe, guiProbe.expect.chromium),
+    /Refusal \(gl-floor\) did not report/,
+  )
+})
+
+test("blender background probe allows only documented excluded-feature stderr and rejects unexpected tracebacks", () => {
+  const bgProbe = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].probes.find(
+    (probe) => probe.name === BLENDER_BACKGROUND_PROBE,
+  )!
+  const okStdout =
+    "consumer-ok 5.2.6 LTS /usr/share/blender/5.2 /Lib/os.py /usr/share/blender/5.2/site-packages/requests/__init__.py True\nBlender quit\n"
+  const documentedStderr = [
+    "Unable to find the Python binary, the multiprocessing module may not be functional!",
+    "Traceback (most recent call last):",
+    '  File "/usr/share/blender/5.2/scripts/modules/addon_utils.py", line 543, in enable',
+    "    mod.register()",
+    "    ~~~~~~~~~~~~^^",
+    '  File "/usr/share/blender/5.2/scripts/addons_core/bl_pkg/__init__.py", line 986, in register',
+    "    _remote_asset_library_restore_backups()",
+    "    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^",
+    '  File "/Lib/multiprocessing/synchronize.py", line 17, in <module>',
+    "    import _multiprocessing",
+    "ModuleNotFoundError: Unsupported platform for standard library module '_multiprocessing'",
+    "",
+  ].join("\n")
+
+  assertCommandOutcome(
+    {
+      exitKind: ORDINARY_EXIT_KIND,
+      status: 0,
+      stdout: okStdout,
+      stderr: "",
+      stopRequested: null,
+      startFailure: "",
+    },
+    bgProbe,
+    RUN_EXPECTATION,
+  )
+  assertCommandOutcome(
+    {
+      exitKind: ORDINARY_EXIT_KIND,
+      status: 0,
+      stdout: okStdout,
+      stderr: documentedStderr,
+      stopRequested: null,
+      startFailure: "",
+    },
+    bgProbe,
+    RUN_EXPECTATION,
+  )
+
+  const unexpectedTraceback = [
+    documentedStderr,
+    "Traceback (most recent call last):",
+    '  File "<string>", line 1, in <module>',
+    "RuntimeError: unexpected failure",
+    "",
+  ].join("\n")
+  assert.throws(
+    () =>
+      assertCommandOutcome(
+        {
+          exitKind: ORDINARY_EXIT_KIND,
+          status: 0,
+          stdout: okStdout,
+          stderr: unexpectedTraceback,
+          stopRequested: null,
+          startFailure: "",
+        },
+        bgProbe,
+        RUN_EXPECTATION,
+      ),
+    /Unexpected stderr diagnostics/,
+  )
+
+  const badAddonTraceback = documentedStderr.replace("bl_pkg", "io_mesh_stl")
+  assert.throws(
+    () =>
+      assertCommandOutcome(
+        {
+          exitKind: ORDINARY_EXIT_KIND,
+          status: 0,
+          stdout: okStdout,
+          stderr: badAddonTraceback,
+          stopRequested: null,
+          startFailure: "",
+        },
+        bgProbe,
+        RUN_EXPECTATION,
+      ),
+    /Unexpected stderr diagnostics/,
+  )
+
+  assert.throws(
+    () =>
+      assertCommandOutcome(
+        {
+          exitKind: ORDINARY_EXIT_KIND,
+          status: 0,
+          stdout: okStdout,
+          stderr: "any traceback",
+          stopRequested: null,
+          startFailure: "",
+        },
+        { ...bgProbe, allowedStderrPatterns: undefined, expectedStderrContains: "" },
+        RUN_EXPECTATION,
+      ),
+    /expectedStderrContains .* must be non-empty/,
+  )
 })

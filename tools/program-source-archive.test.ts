@@ -21,6 +21,13 @@ import {
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "./program-spdx.ts"
 import {
+  pinnedUpstreamArchivesForFamily,
+  pinnedUpstreamArchivesForReleaseFamily,
+  upstreamArchiveEntryPath,
+} from "./offline/upstream-archives.ts"
+import { FAMILY } from "./release-schema.ts"
+import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
+import {
   buildCorrespondingSourceArchive,
   prepareExtractedOfflineBuild,
   requiredTargetsForFamily,
@@ -580,6 +587,190 @@ describe("corresponding source archives and offline replay", () => {
       } finally {
         hydrated.dispose()
       }
+    } finally {
+      resolved.dispose()
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  test("unifies Blender's 45 pinned upstream archives across writer and assembler and verifies cold offline archive", async () => {
+    const byFamily = pinnedUpstreamArchivesForFamily(FAMILY.BLENDER, REPO_ROOT)
+    const byRelease = pinnedUpstreamArchivesForReleaseFamily(FAMILY.BLENDER, REPO_ROOT)
+    expect(byFamily).toEqual(byRelease)
+    expect(byFamily.length).toBe(45)
+
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, {
+      cacheDir: SDK_CACHE_DIR,
+    })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-blender-src-archive-"))
+    try {
+      const runtimeTarballBytes = readFileSync(
+        join(
+          SDK_CACHE_DIR,
+          "archives",
+          `runtime-${lock.runtime.version}-${lock.runtime.sha256}.tgz`,
+        ),
+      )
+      const wafflifyArchiveBytes = readFileSync(
+        join(SDK_CACHE_DIR, "archives", `${lock.wafflify.sha256}-${lock.wafflify.filename}`),
+      )
+      const libcPin = sdk.tooling.readWasiLibcPin(sdk.inputs.root)
+      const libcSourceArchiveBytes = await fetchCachedReleaseArchive(
+        sdk,
+        libcPin.sourceUrl,
+        libcPin.sourceAsset,
+        libcPin.sourceSha256,
+      )
+      const sysrootArchivesByTarget = new Map<WasiTarget, Uint8Array>()
+      const cxxSysrootArchivesByTarget = new Map<WasiTarget, Uint8Array>()
+      for (const target of requiredTargetsForFamily(FAMILY.BLENDER)) {
+        const sysroot = libcPin.sysroots[target]
+        sysrootArchivesByTarget.set(
+          target,
+          await fetchCachedReleaseArchive(sdk, sysroot.url, sysroot.asset, sysroot.sha256),
+        )
+        const cxx = libcPin.cxxSysroots[target]
+        cxxSysrootArchivesByTarget.set(
+          target,
+          await fetchCachedReleaseArchive(sdk, cxx.url, cxx.asset, cxx.sha256),
+        )
+      }
+
+      const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+      }).trim()
+      const sourceTree = execFileSync("git", ["rev-parse", "--verify", `${sourceCommit}^{tree}`], {
+        cwd: REPO_ROOT,
+        encoding: "utf8",
+      }).trim()
+      const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
+        requiredSourceInputsForFamily(FAMILY.BLENDER)
+      const trackedPaths = Array.from(
+        new Set<string>([
+          `packages/${FAMILY.BLENDER}`,
+          ...requiredFiles,
+          ...requiredTrees,
+          ...requiredTrackedPrefixes.map((prefix) =>
+            prefix.endsWith("/") ? prefix.slice(0, -1) : prefix,
+          ),
+        ]),
+      ).toSorted()
+      const syntheticUpstreams = byFamily.map((archive) => ({
+        path: upstreamArchiveEntryPath(archive.sha256),
+        bytes: Buffer.from(`synthetic-upstream:${archive.label}\n`),
+        mode: 0o644,
+      }))
+      const publicArtifact = {
+        path: "blender.wasm",
+        filename: "blender.wasm",
+        bytes: 16,
+        sha256: "a".repeat(64),
+        mediaType: "application/wasm",
+      }
+      const spdx: PackageSpdxClosure = {
+        schema: "waffle-spdx-closure/1",
+        policy: LICENSE_POLICY.COPYLEFT_OPT_IN,
+        inBaseClosure: false,
+        declaredSpdx: "GPL-3.0-or-later",
+        selectedBranches: ["GPL-3.0-or-later"],
+        effectiveSpdx: "GPL-3.0-or-later",
+        category: LICENSE_CATEGORY.COPYLEFT,
+        licenseTexts: [],
+        components: [],
+        artifacts: [
+          {
+            path: publicArtifact.path,
+            bytes: publicArtifact.bytes,
+            sha256: publicArtifact.sha256,
+            effectiveSpdx: "GPL-3.0-or-later",
+            selectedBranches: ["GPL-3.0-or-later"],
+            category: LICENSE_CATEGORY.COPYLEFT,
+            componentCount: 0,
+          },
+        ],
+      }
+      const built = buildCorrespondingSourceArchive({
+        repoRoot: REPO_ROOT,
+        family: FAMILY.BLENDER,
+        assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.42/sources/",
+        sourceCommit,
+        sourceTree,
+        lock,
+        runtimeTarballBytes,
+        wafflifyArchiveBytes,
+        spdx,
+        publicArtifacts: [publicArtifact],
+        trackedPaths,
+        extraEntries: syntheticUpstreams,
+      })
+
+      const verified = verifyArchiveAgainstReceipt(built.archiveBytes, built.receipt, lock)
+      for (const archive of byFamily) {
+        expect(verified.files.has(upstreamArchiveEntryPath(archive.sha256))).toBe(true)
+      }
+
+      const hydrated = prepareExtractedOfflineBuild({
+        archiveBytes: built.archiveBytes,
+        receipt: built.receipt,
+        lock,
+        libcSourceArchiveBytes,
+        sysrootArchivesByTarget,
+        cxxSysrootArchivesByTarget,
+        expectedPaths: built.receipt.includedPaths,
+      })
+      try {
+        const cxxSysroot = hydrated.sysroots.get(WASI_THREADS_TARGET)
+        expect(cxxSysroot).toBeTruthy()
+        expect(existsSync(join(cxxSysroot!, "include/c++/v1"))).toBe(true)
+      } finally {
+        hydrated.dispose()
+      }
+
+      // Removing a pinned tracked input (e.g., packages/wink) must fail closed.
+      const withoutWink = trackedPaths.filter((path) => path !== "packages/wink")
+      expect(() =>
+        buildCorrespondingSourceArchive({
+          repoRoot: REPO_ROOT,
+          family: FAMILY.BLENDER,
+          assetBase: "https://packages.waffleos.dev/v1/program-releases/programs-v0.0.42/sources/",
+          sourceCommit,
+          sourceTree,
+          lock,
+          runtimeTarballBytes,
+          wafflifyArchiveBytes,
+          spdx,
+          publicArtifacts: [
+            {
+              path: "blender.wasm",
+              filename: "blender.wasm",
+              bytes: 16,
+              sha256: "a".repeat(64),
+              mediaType: "application/wasm",
+            },
+          ],
+          trackedPaths: withoutWink,
+          extraEntries: syntheticUpstreams,
+        }),
+      ).toThrow(/omits tracked file: packages\/wink\//)
+
+      // Removing any pinned upstream archive from expectedPaths must fail offline hydration.
+      const missingUpstream = built.receipt.includedPaths.filter(
+        (path) => path !== upstreamArchiveEntryPath(byFamily[0]!.sha256),
+      )
+      expect(() =>
+        prepareExtractedOfflineBuild({
+          archiveBytes: built.archiveBytes,
+          receipt: built.receipt,
+          lock,
+          libcSourceArchiveBytes,
+          sysrootArchivesByTarget,
+          cxxSysrootArchivesByTarget,
+          expectedPaths: missingUpstream,
+        }),
+      ).toThrow(/Offline build archive path set disagrees with expected complete set/)
     } finally {
       resolved.dispose()
       rmSync(scratch, { recursive: true, force: true })

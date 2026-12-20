@@ -4,7 +4,7 @@ import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/run
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
-import { FAMILY, type KnownFamily } from "../tools/release-schema.ts"
+import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
@@ -25,7 +25,7 @@ export interface RawRouteCheck {
   readonly wasmPath: string
 }
 
-export interface FamilyProducerSpec<TFamily extends KnownFamily = OnboardedFamily> {
+export interface FamilyProducerSpec<TFamily extends KnownFamily = KnownFamily> {
   readonly family: TFamily
   readonly prepareSteps: readonly GateCommand[]
   readonly buildSteps: readonly GateCommand[]
@@ -1236,23 +1236,21 @@ export function blenderProducerSpec(): FamilyProducerSpec<typeof FAMILY.BLENDER>
     args: ["run", script],
     cwd,
   })
-  const configure: GateCommand = {
-    name: `${family}:configure`,
+  const cli = (subcommand: string): GateCommand => ({
+    name: `${family}:${subcommand}`,
     command: "bun",
-    args: ["scripts/cli.ts", "configure"],
+    args: ["scripts/cli.ts", subcommand],
     cwd,
-  }
-  const install: GateCommand = {
-    name: `${family}:install`,
-    command: "bun",
-    args: ["scripts/cli.ts", "install"],
-    cwd,
-  }
+  })
+  const testData = cli("test-data")
+  const configure = cli("configure")
+  const install = cli("install")
+  const stage = cli("stage")
   return {
     family,
-    prepareSteps: [configure],
-    buildSteps: [install],
-    postRestoreBuildSteps: [configure],
+    prepareSteps: [testData, configure],
+    buildSteps: [testData, install, stage],
+    postRestoreBuildSteps: [testData, configure],
     verifySteps: [
       gate("test:unit"),
       gate("test:limits"),
@@ -1262,7 +1260,7 @@ export function blenderProducerSpec(): FamilyProducerSpec<typeof FAMILY.BLENDER>
     ],
     rawRoutes: [
       {
-        routeId: "blender-upstream-cxx",
+        routeId: BLENDER_LINKED_ROUTE_ID,
         wasmPath: resolve(cwd, ".build/install/usr/bin/blender.wasm"),
       },
     ],
@@ -1274,6 +1272,6 @@ export function producerSpecForFamily(family: KnownFamily): FamilyProducerSpec<K
   return buildFamilySpecs()[family]
 }
 
-export function rawRoutesForFamily(family: OnboardedFamily): readonly RawRouteCheck[] {
-  return buildFamilySpecs()[family].rawRoutes
+export function rawRoutesForFamily(family: KnownFamily): readonly RawRouteCheck[] {
+  return producerSpecForFamily(family).rawRoutes
 }

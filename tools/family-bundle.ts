@@ -5,7 +5,6 @@ import { basename, join, resolve } from "node:path"
 import {
   browserHelpers,
   deriveUpstreamsFromSourceLock,
-  isOnboardedFamily,
   QUALIFICATION_MODE,
   readFamilyInventory,
   requiredColdEvidencePathsForFamily,
@@ -455,7 +454,6 @@ function verifyGates(manifest: FamilyBundleManifest): void {
     assert.ok(!seen.has(gate.name), `Duplicate gate evidence entry: ${gate.name}`)
     seen.add(gate.name)
   }
-  if (!isOnboardedFamily(manifest.family)) return
   const expectedGates = requiredGatesForFamily(manifest.family, manifest.qualificationMode)
   assert.deepEqual(
     manifest.gates.map((gate) => gate.name).toSorted(),
@@ -474,7 +472,6 @@ function verifySpdxUpstreamComponents(
   expectedFamily: KnownFamily,
   repoRoot: string,
 ): void {
-  if (!isOnboardedFamily(expectedFamily)) return
   const expectedUpstreams = deriveUpstreamsFromSourceLock(repoRoot, expectedFamily)
   const actualUpstreams = components.filter(
     (component) => component.role === SPDX_COMPONENT_ROLE.UPSTREAM,
@@ -541,6 +538,13 @@ function verifySpdxClosureBindings(
     `Family bundle ${expectedFamily} SPDX package component mismatch`,
   )
   verifySpdxUpstreamComponents(spdx.components, expectedFamily, repoRoot)
+  const hasWasm = Array.from(publicByName.keys()).some((filename) => filename.endsWith(".wasm"))
+  if (hasWasm) {
+    const libcComponent = spdx.components.find(
+      (component) => component.role === SPDX_COMPONENT_ROLE.WASI_LIBC,
+    )
+    assert.ok(libcComponent, `Family bundle ${expectedFamily} SPDX closure missing wasi-libc`)
+  }
 
   assert.ok(Array.isArray(spdx.artifacts), `SPDX closure missing artifacts array`)
   assert.equal(
@@ -678,19 +682,15 @@ function verifyProgramEntries(
 
   verifyUniqueInstallPaths(manifest.programs)
 
-  const requireCheckedInInventory = isOnboardedFamily(manifest.family)
+  const requireCheckedInInventory = true
   const inventoryPath = join(repoRoot, "packages", manifest.family, "package-artifacts.json")
   const inventoryById = new Map<string, PackageInventoryProgram>()
-  if (requireCheckedInInventory) {
-    assert.ok(
-      existsSync(inventoryPath),
-      `Missing required checked-in inventory for onboarded family ${manifest.family}: ${inventoryPath}`,
-    )
-  }
-  if (existsSync(inventoryPath)) {
-    const inventory = readFamilyInventory(repoRoot, manifest.family)
-    for (const entry of inventory.programs) inventoryById.set(entry.id, entry)
-  }
+  assert.ok(
+    existsSync(inventoryPath),
+    `Missing required checked-in inventory for family ${manifest.family}: ${inventoryPath}`,
+  )
+  const inventory = readFamilyInventory(repoRoot, manifest.family)
+  for (const entry of inventory.programs) inventoryById.set(entry.id, entry)
   const allowedTargets = new Set<string>(requiredTargetsForFamily(manifest.family))
   const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
 

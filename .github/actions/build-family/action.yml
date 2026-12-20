@@ -41,15 +41,25 @@ runs:
 
     - name: Install native build dependencies
       shell: bash
+      env:
+        FAMILY: ${{ inputs.family }}
       run: |
         set -euo pipefail
         missing=()
         command -v bison >/dev/null || missing+=(bison)
         command -v ninja >/dev/null || missing+=(ninja-build)
-        ((${#missing[@]})) || exit 0
-        ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-        sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
-        sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" "${missing[@]}"
+        if [[ "$FAMILY" == "blender" ]]; then
+          pkg-config --exists expat 2>/dev/null || missing+=(libexpat1-dev pkg-config)
+          missing+=(libegl1 libgl1 libice6 libsm6 libx11-6 libxext6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1)
+        fi
+        if ((${#missing[@]})); then
+          ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
+          sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" "${missing[@]}"
+        fi
+        if [[ "$FAMILY" == "blender" ]] && ! command -v uv >/dev/null; then
+          pipx install "uv==0.12.7"
+        fi
 
     - name: Provision pinned wasi-sdk
       uses: ./.github/actions/wasi-sdk
@@ -60,19 +70,19 @@ runs:
     - name: Provision digest-checked wasi-libc sysroot
       uses: ./.github/actions/wasi-libc-cache
       with:
-        target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads' || (inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
-        # btop uses libc++ directly. The static library builds need it for CMake.
-        cxx: ${{ (inputs.family == 'btop' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
+        target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads' || (inputs.family == 'blender' || inputs.family == 'coreutils' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'ripgrep') && 'wasm32-wasip1,wasm32-wasip1-threads' || 'wasm32-wasip1' }}
+        # btop and blender use libc++ directly. The static library builds need it for CMake.
+        cxx: ${{ (inputs.family == 'btop' || inputs.family == 'blender' || inputs.family == 'git-wasi' || inputs.family == 'python' || inputs.family == 'tar') && 'true' || 'false' }}
 
     - name: Provision pinned Binaryen optimizer
       uses: ./.github/actions/program-optimizer
 
     - name: Provision pinned Python build driver
-      if: inputs.family == 'python'
+      if: inputs.family == 'python' || inputs.family == 'blender'
       uses: ./.github/actions/python-driver
 
     - name: Compute upstream release archive cache key
-      if: inputs.family == 'bash' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
       id: upstream-archives
       shell: bash
       env:
@@ -109,7 +119,7 @@ runs:
         bun scripts/build-family.ts "$FAMILY" --prepare-only
 
     - name: Compute exact staged cache key
-      if: inputs.use-staged-cache == 'true'
+      if: inputs.use-staged-cache == 'true' && inputs.family != 'blender'
       id: staged-key
       shell: bash
       env:
@@ -124,7 +134,7 @@ runs:
         echo "key=$key" >> "$GITHUB_OUTPUT"
 
     - name: Restore exact staged family snapshot cache
-      if: inputs.use-staged-cache == 'true'
+      if: inputs.use-staged-cache == 'true' && inputs.family != 'blender'
       uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ runner.temp }}/waffle-staged-cache/${{ inputs.family }}
@@ -156,7 +166,7 @@ runs:
         WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/${{ inputs.family }}
       run: |
         set -euo pipefail
-        if [[ "$USE_STAGED_CACHE" == "true" ]]; then
+        if [[ "$USE_STAGED_CACHE" == "true" && "$FAMILY" != "blender" ]]; then
           bun scripts/build-family.ts "$FAMILY" \
             --staged-cache-dir "$RUNNER_TEMP/waffle-staged-cache/$FAMILY" \
             --bundle-dir "$RUNNER_TEMP/family-bundle-$FAMILY"

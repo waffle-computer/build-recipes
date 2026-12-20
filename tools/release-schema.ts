@@ -61,31 +61,11 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
-/** Optional families supported by the v5 release schema while excluded from default "all" releases. */
-export const OPTIONAL_RELEASE_FAMILIES = [FAMILY.BLENDER] as const
-
 /** Every family accepted by the `waffle-program-release/5` schema, in canonical alphabetical order. */
-export const RELEASE_FAMILIES = [
-  FAMILY.AWK,
-  FAMILY.BASH,
-  FAMILY.BLENDER,
-  FAMILY.BTOP,
-  FAMILY.COREUTILS,
-  FAMILY.DASH,
-  FAMILY.DIFFUTILS,
-  FAMILY.FINDUTILS,
-  FAMILY.GIT_WASI,
-  FAMILY.GREP,
-  FAMILY.HOSTCTL,
-  FAMILY.INIT,
-  FAMILY.JQ,
-  FAMILY.PYTHON,
-  FAMILY.RIPGREP,
-  FAMILY.SED,
-  FAMILY.TAR,
-] as const satisfies readonly KnownFamily[]
+export const RELEASE_FAMILIES: readonly KnownFamily[] = Object.values(FAMILY).toSorted()
 
 export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
+export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"
 export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
 export const DASH_PROGRAM_ID = "dash"
@@ -155,7 +135,17 @@ export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> 
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
 
-export const BROWSER_ENGINES = ["chromium", "firefox", "webkit"] as const
+export const BROWSER_ENGINE = {
+  CHROMIUM: "chromium",
+  FIREFOX: "firefox",
+  WEBKIT: "webkit",
+} as const
+
+export const BROWSER_ENGINES = [
+  BROWSER_ENGINE.CHROMIUM,
+  BROWSER_ENGINE.FIREFOX,
+  BROWSER_ENGINE.WEBKIT,
+] as const
 export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 
 export const BASE_FAMILIES = [

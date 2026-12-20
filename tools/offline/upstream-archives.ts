@@ -16,6 +16,7 @@ import {
 
 export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.BASH,
+  FAMILY.BLENDER,
   FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
@@ -100,6 +101,7 @@ export function pinnedUpstreamArchivesForFamily(
   family: UpstreamArchiveFamily,
   repoRoot: string,
 ): readonly PinnedUpstreamArchive[] {
+  if (family === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
   return familyOwnArchives(family, repoRoot).concat(
     pinnedStaticLibraryArchives(repoRoot, FAMILY_STATIC_LIBRARIES[family] ?? []),
   )
@@ -109,9 +111,7 @@ export function pinnedUpstreamArchivesForReleaseFamily(
   family: KnownFamily,
   repoRoot: string,
 ): readonly PinnedUpstreamArchive[] {
-  if (family === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
-  if (isUpstreamArchiveFamily(family)) return pinnedUpstreamArchivesForFamily(family, repoRoot)
-  return []
+  return isUpstreamArchiveFamily(family) ? pinnedUpstreamArchivesForFamily(family, repoRoot) : []
 }
 
 function pinnedArchives(

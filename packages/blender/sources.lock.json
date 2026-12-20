@@ -270,7 +270,7 @@
     },
     {
       "path": "patches/python/0003-wasi-default-python-search-paths.patch",
-      "sha256": "17013d5b942583150dbec857703617562cbe761ac2dd6b6d803ef422e8c3b413"
+      "sha256": "96b330fddbe811fffd966d4a9b50ebb6feca177b43778f7446eb58a1f6c69373"
     }
   ],
   "wasiLibc": {

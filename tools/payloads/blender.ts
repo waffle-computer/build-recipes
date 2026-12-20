@@ -3,12 +3,7 @@ import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { createDeterministicTarGz, type TarEntry } from "@waffle-os/runtime/tooling"
-import {
-  assertLowerHex64,
-  assertNonEmptyString,
-  assertPlainObject,
-  parseStrictJson,
-} from "../json-strict.ts"
+import { readBlenderLock } from "../notices/blender.ts"
 import {
   BLENDER_RESOURCES_MOUNT_PATH,
   BLENDER_RESOURCES_PAYLOAD,
@@ -18,7 +13,6 @@ import {
 import { describePayloadArchive, type DescribedPayloadArchive } from "./archive.ts"
 
 const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "../..")
-const BLENDER_LOCK_RELATIVE_PATH = "packages/blender/sources.lock.json"
 const FILE_MODE = 0o644
 
 export const BLENDER_RESOURCES_FILENAME = payloadFilename(FAMILY.BLENDER, BLENDER_RESOURCES_PAYLOAD)
@@ -77,43 +71,16 @@ export function assertAllowedBlenderResourcePath(memberPath: string, label: stri
   }
 }
 
-function assertRecord(value: unknown, label: string): Readonly<Record<string, unknown>> {
-  assert.ok(
-    typeof value === "object" && value !== null && !Array.isArray(value),
-    `${label} must be a JSON object`,
-  )
-  return value as Readonly<Record<string, unknown>>
-}
-
 export function readPinnedBlenderWheelLicenses(
   repoRoot: string = DEFAULT_REPO_ROOT,
 ): readonly PinnedWheelLicense[] {
-  const lockPath = resolve(repoRoot, BLENDER_LOCK_RELATIVE_PATH)
-  const raw = assertRecord(parseStrictJson(readFileSync(lockPath, "utf8")), lockPath)
-  const pythonPackages = assertRecord(raw.pythonPackages, `${lockPath}.pythonPackages`)
-  const pinned: PinnedWheelLicense[] = []
-  for (const name of Object.keys(pythonPackages).toSorted()) {
-    const entry = assertRecord(pythonPackages[name], `${lockPath}.pythonPackages.${name}`)
-    assert.ok(
-      Array.isArray(entry.licenses) && entry.licenses.length > 0,
-      `${lockPath}.pythonPackages.${name}.licenses must be non-empty`,
-    )
-    for (const [index, rawLicense] of entry.licenses.entries()) {
-      const license = assertPlainObject(
-        rawLicense,
-        `${lockPath}.pythonPackages.${name}.licenses[${index}]`,
-        ["path", "sha256"],
-      )
-      const relPath = assertNonEmptyString(license.path, `${name}.licenses[${index}].path`)
-      const digest = assertLowerHex64(license.sha256, `${name}.licenses[${index}].sha256`)
-      pinned.push({
-        packageName: name,
-        memberPath: `${BLENDER_SITE_PACKAGES_DIR}/${relPath}`,
-        sha256: digest,
-      })
-    }
-  }
-  return pinned
+  return readBlenderLock(repoRoot).pythonPackages.flatMap(({ name, licenses }) =>
+    licenses.map(({ path, sha256 }) => ({
+      packageName: name,
+      memberPath: `${BLENDER_SITE_PACKAGES_DIR}/${path}`,
+      sha256,
+    })),
+  )
 }
 
 function walkResourceDirectory(
