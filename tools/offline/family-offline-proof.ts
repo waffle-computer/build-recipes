@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import {
+  WASI_THREADS_TARGET,
   validatePreparedProgram,
   wasiTarget,
   type TarEntry,
@@ -15,6 +16,7 @@ import { guestVerification, findLinkedRoute } from "../linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
+import { BTOP_LICENSE_METADATA, verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
 import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
@@ -23,8 +25,11 @@ import {
   requiredTargetsForFamily,
   verifyReconstructedPathSet,
   type CorrespondingSourceReceipt,
+  type HydratedOfflineBuild,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
+import { prepareBtopPayloadReplay, type SingleFilePayloadReplay } from "./btop-payload.ts"
+import { requiresCxxSysroot } from "./sysroot-archives.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
 import {
   PYTHON_PRODUCER_FILENAME,
@@ -310,6 +315,7 @@ function runArchivedStageProgramReplay(params: {
   readonly rawWasmPathByProgram: ReadonlyMap<string, string>
   readonly runtimeDir: string
   readonly replayDir: string
+  readonly payload?: SingleFilePayloadReplay
   readonly specDir: string
   readonly cwd: string
   readonly env: NodeJS.ProcessEnv
@@ -333,7 +339,7 @@ function runArchivedStageProgramReplay(params: {
     }
   })
   const specPath = join(specDir, "replay-spec.json")
-  writeFileSync(specPath, JSON.stringify({ runtimeDir, programs }))
+  writeFileSync(specPath, JSON.stringify({ runtimeDir, programs, payload: params.payload }))
   const runnerKind = options.replayRunner ?? defaultReplayRunnerForFamily(options.family)
   const executable = resolveExecutableForRunner(runnerKind)
   execFileSync(executable, [REPLAY_SCRIPT_PATH, specPath], {
@@ -503,6 +509,10 @@ function verifyCompleteInventoryAgainstAdmitted(
   if (noticeInputs.length > 0) {
     wasiLibcNoticePaths(noticeInputs, `Offline proof pass-through notices for ${options.family}`)
   }
+  if (options.family === FAMILY.BTOP) {
+    assert.equal(noticeInputs.length, 1, "btop requires exactly one notices file")
+    verifyBtopNotices(join(hydratedRoot, "packages", options.family), noticeInputs[0]!.text)
+  }
   if (options.family === FAMILY.PYTHON) {
     verifyPythonPassThroughBinding(options, replayDir, passThroughBytes)
   }
@@ -514,6 +524,34 @@ function verifyCompleteInventoryAgainstAdmitted(
     "Offline proof file partition disagrees with complete admitted file inventory",
   )
   return totalVerified
+}
+
+function verifyBtopInputsForReplay(
+  options: FamilyOfflineProofOptions,
+  hydrated: HydratedOfflineBuild,
+  replayDir: string,
+  expectedReplayedFiles: Map<string, Uint8Array>,
+): SingleFilePayloadReplay | undefined {
+  if (options.family !== FAMILY.BTOP) return
+  const sysroot = hydrated.sysroots.get(WASI_THREADS_TARGET)
+  assert.ok(sysroot, "btop requires the threads sysroot")
+  const archivedPackage = join(hydrated.root, "packages", options.family)
+  verifyBtopCxxLicenses(archivedPackage, sysroot)
+  const publicByFilename = new Map(
+    hydrated.manifest.publicArtifacts.map((item) => [item.filename, item]),
+  )
+  const { packageLicenseFiles, extraLicenseFiles } = BTOP_LICENSE_METADATA
+  for (const copy of packageLicenseFiles.concat(extraLicenseFiles)) {
+    const bytes = readFileSync(join(archivedPackage, copy.sourceRelative))
+    assertPublicArtifactBinding(options.family, copy.publicFilename, bytes, publicByFilename)
+  }
+  return prepareBtopPayloadReplay(
+    options.packageRoot,
+    options.admitted,
+    archivedPackage,
+    replayDir,
+    expectedReplayedFiles,
+  )
 }
 
 /**
@@ -535,6 +573,9 @@ export async function verifyFamilyOfflineProof(
     options.upstreamArchiveDir,
   )
 
+  if (options.family === FAMILY.BTOP) {
+    assert.ok(options.rebuildRaw, "btop requires an offline raw rebuild from corresponding source")
+  }
   const sdkCacheDir = options.sdkCacheDir ?? defaultSdkCacheDir(options.repoRoot)
   const sdkArchivesDir = join(sdkCacheDir, "archives")
   const wasiLibcDir = options.wasiLibcArchiveDir ?? defaultWasiLibcArchiveDir(options.repoRoot)
@@ -563,6 +604,7 @@ export async function verifyFamilyOfflineProof(
   )
   const requiredTargets = requiredTargetsForFamily(options.family)
   const sysrootArchivesByTarget = new Map<WasiTarget, Uint8Array>()
+  const cxxSysrootArchivesByTarget = new Map<WasiTarget, Uint8Array>()
   for (const target of requiredTargets) {
     const sysroot = libcPin.sysroots[target]
     const bytes = await readVerifiedLibcArchive(
@@ -573,6 +615,12 @@ export async function verifyFamilyOfflineProof(
       sysroot.sha256,
     )
     sysrootArchivesByTarget.set(target, bytes)
+    if (!requiresCxxSysroot(options.family)) continue
+    const cxx = libcPin.cxxSysroots[target]
+    cxxSysrootArchivesByTarget.set(
+      target,
+      await readVerifiedLibcArchive(options.sdk, wasiLibcDir, cxx.url, cxx.asset, cxx.sha256),
+    )
   }
 
   const commitTree = execFileSync(
@@ -605,6 +653,7 @@ export async function verifyFamilyOfflineProof(
     lock: options.lock,
     libcSourceArchiveBytes,
     sysrootArchivesByTarget,
+    cxxSysrootArchivesByTarget,
     expectedPaths: built.receipt.includedPaths,
   })
   const replayScratch = mkdtempSync(join(tmpdir(), `waffle-offline-replay-${options.family}-`))
@@ -617,6 +666,8 @@ export async function verifyFamilyOfflineProof(
       inventory.programs.map((entry) => [entry.id, entry.target]),
     )
     const { expectedReplayedFiles, replayedPrograms } = collectExpectedReplayedFiles(options)
+
+    const payload = verifyBtopInputsForReplay(options, hydrated, replayDir, expectedReplayedFiles)
 
     let rawWasmPathByProgram: ReadonlyMap<string, string>
     let rebuiltRawPrograms: readonly RebuiltRawArtifactSummary[] = []
@@ -659,6 +710,7 @@ export async function verifyFamilyOfflineProof(
       rawWasmPathByProgram,
       runtimeDir: hydrated.runtimeDir,
       replayDir,
+      payload,
       specDir: replayScratch,
       cwd: replayCwd,
       env: replayEnv,

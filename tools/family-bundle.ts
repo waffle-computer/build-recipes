@@ -30,7 +30,9 @@ import {
 import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
+  assertBtopCommand,
   assertMountPath,
+  BTOP_PROGRAM_ID,
   CANONICAL_PROGRAMS,
   expectedMediaTypeForFilename,
   requiredTargetsForFamily,
@@ -621,6 +623,7 @@ function verifyProgramAgainstInventory(
     allowedTargets.has(program.target),
     `Program ${program.id} target ${program.target} is not allowed for this family`,
   )
+  if (program.id === BTOP_PROGRAM_ID) assertBtopCommand(program)
   const checkedIn = inventoryById.get(program.id)
   if (requireCheckedInInventory) {
     assert.ok(

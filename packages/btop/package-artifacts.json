@@ -1,0 +1,19 @@
+{
+  "files": [
+    "dist/btop.wasm",
+    "dist/btop-program.json",
+    "dist/btop.wasm.gz",
+    "dist/btop.wasm.br",
+    "dist/btop.sizes.json",
+    "dist/btop-home-defaults.tgz",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "btop",
+      "target": "wasm32-wasip1-threads",
+      "path": "/usr/bin/btop",
+      "aliases": []
+    }
+  ]
+}

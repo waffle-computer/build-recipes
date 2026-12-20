@@ -21,7 +21,12 @@ import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
-import { CANONICAL_FAMILIES, expectedMediaTypeForFilename, FAMILY } from "../release-schema.ts"
+import {
+  CANONICAL_FAMILIES,
+  CANONICAL_PROGRAM_COUNT,
+  expectedMediaTypeForFilename,
+  FAMILY,
+} from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../sdk-lock.ts"
 import {
@@ -872,12 +877,12 @@ describe("verifyFamilyOfflineProof", () => {
     ).toThrow(/Missing linked route/)
   })
 
-  test("resolves all 49 canonical program raw routes across all 15 families", () => {
+  test("resolves a distinct raw route for every canonical program in each family", () => {
     let totalPrograms = 0
     for (const family of CANONICAL_FAMILIES) {
       totalPrograms += countVerifiedFamilyRoutes(family)
     }
-    expect(totalPrograms).toBe(49)
+    expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
   })
 
   test(

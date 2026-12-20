@@ -1,5 +1,6 @@
 import {
   BASH_PROGRAM_ID,
+  BTOP_PROGRAM_ID,
   DASH_PROGRAM_ID,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
@@ -150,6 +151,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     argv: ["-c", "echo consumer-ok"],
     expectedStatus: 0,
     expectedStdout: "consumer-ok\n",
+  }),
+  [FAMILY.BTOP]: hostedRunPolicy({
+    family: FAMILY.BTOP,
+    programId: BTOP_PROGRAM_ID,
+    path: "/usr/bin/btop",
+    argv: ["-V"],
+    expectedStatus: 0,
+    expectedStdout: "btop version: \x1b[1m1.4.5\x1b[0m\n",
   }),
   [FAMILY.COREUTILS]: hostedRunPolicy({
     family: FAMILY.COREUTILS,

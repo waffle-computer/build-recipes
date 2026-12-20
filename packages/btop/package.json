@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/btop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Unmodified btop 1.4.5 with the Linux collector for threaded Waffle programs.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/btop"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-btop.ts",
+    "prepare:source": "node scripts/build-btop.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/btop-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 8
+}

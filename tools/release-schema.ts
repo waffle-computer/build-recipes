@@ -22,6 +22,7 @@ export const FAMILY = {
   AWK: "awk",
   BASH: "bash",
   BLENDER: "blender",
+  BTOP: "btop",
   COREUTILS: "coreutils",
   DASH: "dash",
   DIFFUTILS: "diffutils",
@@ -40,6 +41,7 @@ export const FAMILY = {
 export const CANONICAL_FAMILIES = [
   FAMILY.AWK,
   FAMILY.BASH,
+  FAMILY.BTOP,
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
@@ -57,6 +59,7 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
+export const BTOP_PROGRAM_ID = FAMILY.BTOP
 export const GIT_PROGRAM_ID = "git"
 export const DASH_PROGRAM_ID = "dash"
 export const BASH_PROGRAM_ID = "bash"
@@ -66,6 +69,7 @@ export const INIT_PROGRAM_ID = "init"
 export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly string[]>> = {
   awk: ["awk"],
   [FAMILY.BASH]: [BASH_PROGRAM_ID],
+  [FAMILY.BTOP]: [BTOP_PROGRAM_ID],
   coreutils: [
     "b2sum",
     "cat",
@@ -114,7 +118,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 49
+export const CANONICAL_PROGRAM_COUNT = 50
 
 export const GUEST_CRATES = ["program-support", "process-consumer"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
@@ -152,6 +156,7 @@ export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   INIT_PROGRAM_ID,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
+  BTOP_PROGRAM_ID,
   "dd",
   GIT_PROGRAM_ID,
   "rg-threads",
@@ -179,6 +184,10 @@ export const PYTHON_CONTRACT = {
 } as const
 
 export const PAYLOAD_ARCHIVE_EXTENSION = ".tgz"
+export const BTOP_HOME_DEFAULTS_PAYLOAD = "home-defaults"
+const BTOP_HOME_DEFAULTS = { name: BTOP_HOME_DEFAULTS_PAYLOAD, mountPath: "/etc/skel" } as const
+export const BTOP_CONFIG_BYTES = 88
+export const BTOP_TAR_BYTES = 2048
 export const PYTHON_STDLIB_PAYLOAD = "stdlib"
 
 export type ReleasePayloadSpec = {
@@ -195,6 +204,7 @@ export type ReleasePayloadRequirement = {
 export const FAMILY_PAYLOADS: Readonly<Record<CanonicalFamily, readonly ReleasePayloadSpec[]>> = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BTOP]: [BTOP_HOME_DEFAULTS],
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
@@ -216,6 +226,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
 > = {
   awk: [],
   [FAMILY.BASH]: [],
+  [FAMILY.BTOP]: [],
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
@@ -642,6 +653,12 @@ export function assertPreparedProfile(
   id: string,
   prepared: { readonly profile?: unknown; readonly fork?: unknown },
 ): void {
+  if (id === BTOP_PROGRAM_ID) {
+    if (prepared.profile !== SUPERVISED_THREAD || prepared.fork !== null) {
+      throw new Error("btop requires a supervised-thread receipt without fork")
+    }
+    return
+  }
   if (id === GIT_PROGRAM_ID) {
     if (prepared.profile !== SUPERVISED_THREAD || prepared.fork !== CONTINUATION_FORK) {
       throw new Error("Git requires a supervised-thread receipt with continuation fork")
@@ -651,6 +668,14 @@ export function assertPreparedProfile(
   if (!ORDINARY_CONTINUATION_PROGRAM_IDS.has(id)) return
   if (prepared.profile !== ORDINARY_PROFILE || prepared.fork !== CONTINUATION_FORK) {
     throw new Error(`Program "${id}" requires an ordinary receipt with continuation fork`)
+  }
+}
+
+export function assertBtopCommand(
+  program: Pick<ReleaseProgram, "path" | "aliases" | "argv0">,
+): void {
+  if (program.path !== "/usr/bin/btop" || program.aliases.length || program.argv0 !== undefined) {
+    throw new Error("btop must install at /usr/bin/btop without aliases or argv0 override")
   }
 }
 
@@ -665,6 +690,7 @@ function assertProgramRoleContract(program: ReleaseProgram, label: string): void
   if (REQUIRED_SYMBOL_PROGRAM_IDS.has(program.id) && program.symbols === undefined) {
     throw new Error(`${label} "${program.id}" must declare a symbols sidecar`)
   }
+  if (program.id === BTOP_PROGRAM_ID) assertBtopCommand(program)
   if (program.id !== PYTHON_CONTRACT.programId) return
   if (program.path !== PYTHON_CONTRACT.installPath) {
     throw new Error(`${label}.path must equal "${PYTHON_CONTRACT.installPath}"`)
@@ -957,6 +983,24 @@ function assertCanonicalFamilyPrograms(
   }
 }
 
+function assertBtopPayloads(
+  payloads: readonly ReleasePayload[],
+  requires: readonly ReleasePayloadRequirement[],
+): void {
+  const [payload] = payloads
+  if (
+    requires.length ||
+    payloads.length !== 1 ||
+    payload?.name !== BTOP_HOME_DEFAULTS.name ||
+    payload.mountPath !== BTOP_HOME_DEFAULTS.mountPath ||
+    payload.descriptor.payloadCount !== 1 ||
+    payload.descriptor.payloadBytes !== BTOP_CONFIG_BYTES ||
+    payload.descriptor.tarBytes !== BTOP_TAR_BYTES
+  ) {
+    throw new Error("btop requires only the stock home-defaults payload at /etc/skel")
+  }
+}
+
 export function validateReleaseFamily(value: unknown, label = "family"): ReleaseFamily {
   const record = assertPlainObject(value, label, FAMILY_KEYS)
   const familyNameRaw = assertNonEmptyString(record.name, `${label}.name`)
@@ -1020,6 +1064,7 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
     boundFilenames,
   )
   const requires = parsePayloadRequirements(record.requires, familyName, `${label}.requires`)
+  if (familyName === FAMILY.BTOP) assertBtopPayloads(payloads, requires)
   assertAllArtifactsBound(familyName, artifacts, boundFilenames, label)
   return {
     name: familyName,

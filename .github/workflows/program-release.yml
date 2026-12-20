@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       families:
-        description: Comma-separated canonical families or "all" (live publish requires all 15)
+        description: Comma-separated canonical families or "all" (live publish requires all canonical families)
         default: all
         type: string
       publish:

@@ -115,6 +115,8 @@ describe("CI workflow security and gate invariants", () => {
     const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
     expect(buildFamily).toContain("uses: ./.github/actions/wasi-sdk")
     expect(buildFamily).toContain("uses: ./.github/actions/python-driver")
+    expect(buildFamily).toContain("target: ${{ inputs.family == 'btop' && 'wasm32-wasip1-threads'")
+    expect(buildFamily).toContain("cxx: ${{ (inputs.family == 'btop'")
     expect(buildFamily).toContain("scripts/download-upstream-archives.ts")
     const archiveKeyStart = buildFamily.indexOf(
       "- name: Compute upstream release archive cache key",

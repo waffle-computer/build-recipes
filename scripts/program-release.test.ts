@@ -1001,7 +1001,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /Live publication requires all 15 canonical families/,
+      /Live publication requires all 16 canonical families/,
     )
 
     // Staged cache restore bundle must be rejected for cold release assembly.
@@ -1503,19 +1503,19 @@ describe("program-release preflight, artifact selection, and deterministic assem
   test("parses tags and enforces full-set selection for live publish", () => {
     expect(parseReleaseTagVersion("programs-v0.0.32")).toBe("0.0.32")
     assert.throws(() => parseReleaseTagVersion("v0.0.32"), /Invalid release tag/)
-    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(15)
-    // Preflight emits expanded canonical CSV; live publish MUST accept all 15 canonical families!
+    expect(parseReleaseFamiliesSelection("all", true)).toHaveLength(16)
+    // Preflight emits expanded canonical CSV; live publish MUST accept all 16 canonical families!
     expect(parseReleaseFamiliesSelection(CANONICAL_FAMILIES.join(","), true)).toEqual(
       Array.from(CANONICAL_FAMILIES),
     )
     expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
     assert.throws(
       () => parseReleaseFamiliesSelection("awk", true),
-      /Live publication requires all 15 canonical families/,
+      /Live publication requires all 16 canonical families/,
     )
     assert.throws(
       () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 14).join(","), true),
-      /Live publication requires all 15 canonical families/,
+      /Live publication requires all 16 canonical families/,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
     expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")

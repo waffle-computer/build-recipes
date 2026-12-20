@@ -11,6 +11,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   BASH_PROGRAM_ID,
+  BTOP_PROGRAM_ID,
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
   FAMILY,
@@ -46,6 +47,8 @@ const WASM_MODULE_NAME = {
 const CWD_ROUTE_IMPORT = "cwd_route"
 const WASI_THREAD_SPAWN = "thread-spawn"
 const WASI_THREAD_START = "wasi_thread_start"
+const BTOP_THREAD_MAXIMUM_PAGES = 512
+const LIMITS_HAVE_MAXIMUM = 0x01
 
 export const FORK_PROFILE = {
   CONTINUATION: CONTINUATION_FORK,
@@ -87,6 +90,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [BASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,
+  },
+  {
+    id: "btop-upstream-cxx",
+    packageName: FAMILY.BTOP,
+    commands: [BTOP_PROGRAM_ID],
+    target: WASI_THREADS_TARGET,
+    threadMaximumPages: BTOP_THREAD_MAXIMUM_PAGES,
   },
   {
     id: "init-rust",
@@ -254,73 +264,84 @@ function parseTypeSection(section: WasmReader): FunctionSig[] {
   return types
 }
 
-function skipLimits(section: WasmReader): void {
+function readMaximum(section: WasmReader): number | undefined {
   const flags = section.byte()
   section.u32()
-  if ((flags & 0x01) !== 0) section.u32()
+  return (flags & LIMITS_HAVE_MAXIMUM) !== 0 ? section.u32() : undefined
 }
 
-function skipImportDescriptor(section: WasmReader, kind: number): void {
-  if (kind === WASM_IMPORT_KIND.TABLE) {
-    section.byte()
-    skipLimits(section)
-    return
-  }
-  if (kind === WASM_IMPORT_KIND.MEMORY) {
-    skipLimits(section)
-    return
-  }
-  if (kind === WASM_IMPORT_KIND.GLOBAL) {
-    section.byte()
-    section.byte()
-    return
-  }
-  assert.fail(`Unsupported Wasm import kind: ${kind}`)
-}
-
-function verifyCwdRouteInImportSection(
-  filePath: string,
-  section: WasmReader,
-  types: readonly FunctionSig[],
-): boolean {
+function* readImports(section: WasmReader) {
   const count = section.u32()
-  const expected = guestImportSignature(WASM_MODULE_NAME.RUNTIME_FS, CWD_ROUTE_IMPORT)
-  assert.ok(expected, "SDK missing runtime_fs.cwd_route signature")
   for (let index = 0; index < count; index += 1) {
     const mod = section.utf8()
     const field = section.utf8()
     const kind = section.byte()
-    if (kind !== WASM_IMPORT_KIND.FUNC) {
-      skipImportDescriptor(section, kind)
-      continue
+    switch (kind) {
+      case WASM_IMPORT_KIND.FUNC:
+        yield { kind, mod, field, typeIndex: section.u32() } as const
+        break
+      case WASM_IMPORT_KIND.MEMORY:
+        yield { kind, mod, field, maximum: readMaximum(section) } as const
+        break
+      case WASM_IMPORT_KIND.TABLE:
+        section.byte()
+        readMaximum(section)
+        break
+      case WASM_IMPORT_KIND.GLOBAL:
+        section.byte()
+        section.byte()
+        break
+      default:
+        assert.fail(`Unsupported Wasm import kind: ${kind}`)
     }
-    const typeIndex = section.u32()
-    if (mod !== WASM_MODULE_NAME.RUNTIME_FS || field !== CWD_ROUTE_IMPORT) continue
-    const actual = types[typeIndex]
+  }
+}
+
+function readImportSections(bytes: Uint8Array) {
+  const reader = new WasmReader(bytes)
+  reader.slice(8)
+  let types: WasmReader | undefined
+  while (reader.offset < bytes.length) {
+    const id = reader.byte()
+    const section = new WasmReader(reader.slice(reader.u32()))
+    if (id === WASM_SECTION.TYPE) types = section
+    if (id === WASM_SECTION.IMPORT) return { types, imports: readImports(section) }
+  }
+  assert.fail("Missing Wasm import section")
+}
+
+// The runtime validates the prepared module's single shared env.memory and command signatures.
+// Its supervised-thread profile accepts other page limits, so recheck the recipe's cap here.
+export function assertBtopThreadMemory(bytes: Uint8Array): void {
+  const { imports } = readImportSections(bytes)
+  for (const entry of imports) {
+    if (entry.kind !== WASM_IMPORT_KIND.MEMORY) continue
+    assert.equal(
+      entry.maximum,
+      BTOP_THREAD_MAXIMUM_PAGES,
+      "btop threaded memory maximum differs from the linked route",
+    )
+    return
+  }
+  assert.fail("btop missing threaded memory")
+}
+
+function verifyCwdRouteImportSignature(filePath: string, bytes: Uint8Array): void {
+  const { imports, types } = readImportSections(bytes)
+  const expected = guestImportSignature(WASM_MODULE_NAME.RUNTIME_FS, CWD_ROUTE_IMPORT)
+  assert.ok(expected, "SDK missing runtime_fs.cwd_route signature")
+  for (const entry of imports) {
+    if (entry.kind !== WASM_IMPORT_KIND.FUNC) continue
+    if (entry.mod !== WASM_MODULE_NAME.RUNTIME_FS || entry.field !== CWD_ROUTE_IMPORT) continue
+    assert.ok(types, `${filePath}: missing Wasm type section`)
+    const actual = parseTypeSection(types)[entry.typeIndex]
     assert.ok(actual, `${filePath}: invalid type index for runtime_fs.cwd_route`)
     assert.deepEqual(
       actual,
       { params: Array.from(expected.params), results: Array.from(expected.results) },
       `${filePath}: runtime_fs.cwd_route signature mismatch`,
     )
-    return true
-  }
-  return false
-}
-
-function verifyCwdRouteImportSignature(filePath: string, bytes: Uint8Array): void {
-  const reader = new WasmReader(bytes)
-  reader.slice(8)
-  let types: FunctionSig[] = []
-  while (reader.offset < bytes.length) {
-    const sectionId = reader.byte()
-    const section = new WasmReader(reader.slice(reader.u32()))
-    if (sectionId === WASM_SECTION.TYPE) {
-      types = parseTypeSection(section)
-      continue
-    }
-    if (sectionId !== WASM_SECTION.IMPORT) continue
-    if (verifyCwdRouteInImportSection(filePath, section, types)) return
+    return
   }
   assert.fail(`${filePath}: missing runtime_fs.cwd_route import`)
 }

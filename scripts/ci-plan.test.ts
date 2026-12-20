@@ -31,7 +31,7 @@ const FULL_OPTIONS = {
 } as const
 
 describe("ci-plan matrix selection", () => {
-  test("onboards both guest crates and all fifteen canonical WASI program families", () => {
+  test("onboards both guest crates and all canonical WASI program families", () => {
     expect(ONBOARDED_FAMILIES).toEqual([...CANONICAL_FAMILIES])
     expect(ONBOARDED_GUEST_CRATES).toEqual([...GUEST_CRATES])
     const plan = planCiMatrix({
@@ -53,6 +53,21 @@ describe("ci-plan matrix selection", () => {
     )
     expect(plan.has_static_libs).toBe(true)
     expect(plan.has_wink).toBe(true)
+  })
+
+  test("a btop profile change selects btop and all browser engines", () => {
+    const plan = planCiMatrix({
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/btop/config/btop.conf"],
+    })
+    expect(plan.selection_reason).toBe(SELECTION_REASONS.scopedFamilies)
+    expect(plan.families.family).toEqual([FAMILY.BTOP])
+    expect(plan.browser.engine).toEqual(BROWSER_ENGINES)
+    expect(plan.has_tools).toBe(true)
+    expect(plan.has_pair_qualify).toBe(false)
+    expect(plan.has_rust_guests).toBe(false)
+    expect(plan.has_static_libs).toBe(false)
+    expect(formatGithubOutputs(plan)).toContain("families_csv=btop\n")
   })
 
   test("scopes packages/wink PRs to the Wink host tests and the GPU stack job without rebuilding families", () => {
@@ -423,7 +438,7 @@ describe("ci-plan matrix selection", () => {
       changedFiles: null,
     })
     const formatted = formatGithubOutputs(plan)
-    expect(formatted).toContain('families={"family":["awk","bash","coreutils","dash"')
+    expect(formatted).toContain('families={"family":["awk","bash","btop","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
     expect(formatted).toContain("has_pair_qualify=true\n")
     expect(formatted).toContain(

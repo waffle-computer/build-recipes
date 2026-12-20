@@ -1,0 +1,9 @@
+{
+  "exports": [
+    "__waffle_signal_dispatch:function",
+    "__wasi_thread_spawn:function",
+    "_start:function",
+    "memory:memory",
+    "wasi_thread_start:function"
+  ]
+}

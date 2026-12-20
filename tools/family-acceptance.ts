@@ -37,7 +37,9 @@ import {
 import type { DnsWorld } from "./network-fixtures/dns-world.ts"
 import type { UdpEgressWorld } from "./network-fixtures/udp-egress-world.ts"
 import {
+  BTOP_PROGRAM_ID,
   CONTINUATION_FORK,
+  FAMILY,
   PYTHON_CONTRACT,
   SUPERVISED_THREAD,
   type CanonicalFamily,
@@ -734,6 +736,26 @@ async function runAwkAcceptance(session: FamilyAcceptanceSession): Promise<void>
   assert(decoder.decode(badResult.stderr).length > 0, "awk missing file should write stderr")
 }
 
+async function runBtopAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  const configOption = "--config"
+  const help = commandRequest([BTOP_PROGRAM_ID, "--help"])
+  assert(await session.filesystem.lookup(help.executable), "Missing installed btop command")
+  const usage = await session.exec(help)
+  expectCommandExit(usage, help.argv, 0)
+  expectBytes(usage.stderr, "", "btop help stderr")
+  const text = decoder.decode(usage.stdout)
+  assert(text.includes(BTOP_PROGRAM_ID) && text.includes(configOption), "Missing btop config help")
+
+  const missing = commandRequest([BTOP_PROGRAM_ID, configOption])
+  const error = await session.exec(missing)
+  expectCommandExit(error, missing.argv, 1)
+  expectBytes(error.stderr, "", "btop config stderr")
+  assert(
+    decoder.decode(error.stdout).includes("Config requires an argument"),
+    "Missing btop config argument diagnostic",
+  )
+}
+
 async function runDiffutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-diff")
   await session.filesystem.writeFile("/accept-diff/a.txt", "one\ntwo\n")
@@ -1145,6 +1167,11 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
 
 const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
+  {
+    name: "btop command discovery, help and config error",
+    family: FAMILY.BTOP,
+    run: runBtopAcceptance,
+  },
   {
     name: "coreutils echo, sort, sha256sum, and threaded dd",
     family: "coreutils",
