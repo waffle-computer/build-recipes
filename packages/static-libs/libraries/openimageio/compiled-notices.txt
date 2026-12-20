@@ -203,7 +203,7 @@
    limitations under the License.
 
 
-## openimageio / src/bmp.imageio/bmp_pvt.cpp and 131 more
+## openimageio / src/bmp.imageio/bmp_pvt.cpp and 134 more
 
 // Copyright Contributors to the OpenImageIO project.
 // SPDX-License-Identifier: Apache-2.0

@@ -1,0 +1,39 @@
+wasi: face fill sorts equal normals the same way
+
+qsort() may order equal elements in any way, and musl's order differs from glibc's. The fill operator
+takes its direction from the first of the sorted normals, so a regular shape such as an icosphere got
+a different, also valid, triangulation than on the desktop. A stable sort gives the desktop's result.
+
+diff --git a/source/blender/bmesh/operators/bmo_triangulate.cc b/source/blender/bmesh/operators/bmo_triangulate.cc
+index 4b2cb0e..4d219cc 100644
+--- a/source/blender/bmesh/operators/bmo_triangulate.cc
++++ b/source/blender/bmesh/operators/bmo_triangulate.cc
+@@ -8,6 +8,8 @@
+  * Triangulate faces, also defines triangle fill.
+  */
+ 
++#include <algorithm>
++
+ #include "MEM_guardedalloc.h"
+ 
+ #include "DNA_listBase.h"
+@@ -15,7 +17,6 @@
+ #include "BLI_listbase.h"
+ #include "BLI_math_vector.h"
+ #include "BLI_scanfill.h"
+-#include "BLI_sort_utils.h"
+ 
+ #include "bmesh.hh"
+ #include "bmesh_tools.hh"
+@@ -148,7 +149,10 @@ void bmo_triangle_fill_exec(BMesh *bm, BMOperator *op)
+        * in this case fall back to the average vertex normals */
+     }
+     else {
+-      qsort(nors, nors_tot, sizeof(*nors), BLI_sortutil_cmp_float_reverse);
++      /* Equal values are common in regular shapes, and the first one decides the direction. */
++      std::stable_sort(nors, nors + nors_tot, [](const SortNormal &a, const SortNormal &b) {
++        return a.value > b.value;
++      });
+ 
+       copy_v3_v3(normal, nors[0].no);
+       for (i = 0; i < nors_tot; i++) {

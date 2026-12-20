@@ -48,6 +48,7 @@ export const OIIO_FORMATS = [
   "hdr",
   "png",
   "psd",
+  "sgi",
   "targa",
 ]
 
@@ -59,7 +60,6 @@ const DISABLED_FORMATS = [
   "IFF",
   "PNM",
   "RLA",
-  "SGI",
   "SOFTIMAGE",
   "TERM",
   "ZFILE",

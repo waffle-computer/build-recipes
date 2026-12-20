@@ -1,0 +1,52 @@
+wasi: move to trash through posix_spawn
+
+Forking a multi-threaded program only to start another one copies its whole memory, and WASI
+builds have no fork(). posix_spawnp() starts the same command.
+
+diff --git a/source/blender/blenlib/intern/fileops_c.cc b/source/blender/blenlib/intern/fileops_c.cc
+index bc7af45..5045859 100644
+--- a/source/blender/blenlib/intern/fileops_c.cc
++++ b/source/blender/blenlib/intern/fileops_c.cc
+@@ -36,6 +36,7 @@
+ #    include <objc/runtime.h>
+ #  endif
+ #  include <dirent.h>
++#  include <spawn.h>
+ #  include <sys/param.h>
+ #  include <sys/wait.h>
+ #  include <unistd.h>
+@@ -1266,28 +1267,15 @@ int BLI_delete_soft(const char *filepath, const char **r_error_message)
+   const int errno_prev = errno;
+   errno = 0;
+ 
+-  int pid = fork();
+-  if (UNLIKELY(pid == -1)) {
+-    *r_error_message = errno ? strerror(errno) : "unable to fork process";
++  pid_t pid;
++  const int spawn_error = posix_spawnp(
++      &pid, args[0], nullptr, nullptr, const_cast<char **>(args), environ);
++  if (UNLIKELY(spawn_error)) {
++    *r_error_message = process_failed;
++    errno = spawn_error;
+     return -1;
+   }
+ 
+-  if (pid == 0) {
+-    /* Child process. */
+-    execvp(args[0], (char **)args);
+-    /* This should only be reached if `execvp` fails and stack isn't replaced. */
+-
+-    /* Ensure outputs are flushed as `_exit` doesn't flush. */
+-    fflush(stdout);
+-    fflush(stderr);
+-
+-    /* Use `_exit` instead of `exit` so Blender's `atexit` cleanup functions don't run. */
+-    _exit(errno);
+-    BLI_assert_unreachable();
+-    return -1;
+-  }
+-
+-  /* Parent process. */
+   int wstatus = 0;
+   waitpid(pid, &wstatus, 0);
+ 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { afterEach, expect, test } from "bun:test"
+import { readPinnedArchive } from "../pinned-source.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
 import { archiveDownloadUrls, downloadPinnedArchive } from "./archive-download.ts"
 import type { PinnedUpstreamArchive } from "./upstream-archives.ts"
@@ -42,6 +43,20 @@ test("GNU pins keep ftp.gnu.org first and map the same path onto every mirror", 
   expect(urls.length).toBeGreaterThan(2)
   for (const url of urls) expect(url).toMatch(/^https:\/\/.+\/bash\/bash-5\.3\.tar\.gz$/)
   expect(archiveDownloadUrls(GITHUB_URL)).toEqual([GITHUB_URL])
+})
+
+test("a Blender origin refusal retries the same pinned source or desktop release on a mirror", async () => {
+  for (const path of [
+    "source/blender-5.2.6.tar.xz",
+    "release/Blender5.2/blender-5.2.6-linux-x64.tar.xz",
+  ]) {
+    const origin = "https://download.blender.org/" + path
+    const requested = stubFetch((url) =>
+      url === origin ? new Response(null, { status: 403 }) : new Response(PAYLOAD),
+    )
+    expect(await readPinnedArchive(pin(origin), {})).toEqual(PAYLOAD)
+    expect(requested).toEqual([origin, "https://ftp.halifax.rwth-aachen.de/blender/" + path])
+  }
 })
 
 test("a reachable origin is the only host asked", async () => {

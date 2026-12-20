@@ -1,0 +1,226 @@
+wasi: driver math errors without FP flags
+
+WebAssembly has no floating-point exception flags, so drivers could not report 1/0 or sqrt(-1).
+Operations record both errors themselves. Over 200,000 random expressions the results equal those
+from the hardware flags on x86-64, except that comparing a NaN input is not an error here.
+
+diff --git a/source/blender/blenlib/intern/expr_pylike_eval.cc b/source/blender/blenlib/intern/expr_pylike_eval.cc
+index 7919ff1..1425476 100644
+--- a/source/blender/blenlib/intern/expr_pylike_eval.cc
++++ b/source/blender/blenlib/intern/expr_pylike_eval.cc
+@@ -83,6 +83,66 @@ using UnaryOpFunc = double (*)(double);
+ using BinaryOpFunc = double (*)(double, double);
+ using TernaryOpFunc = double (*)(double, double, double);
+ 
++/** Math errors that make an expression fail. */
++enum eMathError {
++  MATH_ERROR_INVALID = (1 << 0),
++  MATH_ERROR_DIV_BY_ZERO = (1 << 1),
++};
++
++#ifdef FE_INVALID
++
++static void math_errors_clear()
++{
++  feclearexcept(FE_ALL_EXCEPT);
++}
++
++static int math_errors_get()
++{
++  return (fetestexcept(FE_INVALID) ? MATH_ERROR_INVALID : 0) |
++         (fetestexcept(FE_DIVBYZERO) ? MATH_ERROR_DIV_BY_ZERO : 0);
++}
++
++static void math_error_div_by_zero() {}
++
++template<typename Func, typename... Args> static double op_call(Func func, Args... args)
++{
++  return func(args...);
++}
++
++#else
++
++/* WebAssembly has no floating-point exception flags, so operations record errors themselves:
++ * - Invalid: the result is NaN although no argument is.
++ * - Division by zero: reported by the operations that have a pole. */
++
++static thread_local int math_errors = 0;
++
++static void math_errors_clear()
++{
++  math_errors = 0;
++}
++
++static int math_errors_get()
++{
++  return math_errors;
++}
++
++static void math_error_div_by_zero()
++{
++  math_errors |= MATH_ERROR_DIV_BY_ZERO;
++}
++
++template<typename Func, typename... Args> static double op_call(Func func, Args... args)
++{
++  const double result = func(args...);
++  if (std::isnan(result) && !(std::isnan(args) || ...)) {
++    math_errors |= MATH_ERROR_INVALID;
++  }
++  return result;
++}
++
++#endif
++
+ struct ExprOp {
+   eOpCode opcode;
+ 
+@@ -173,7 +233,7 @@ eExprPyLike_EvalStatus BLI_expr_pylike_eval(ExprPyLike_Parsed *expr,
+   ExprOp *ops = expr->ops.data();
+   int sp = 0, pc;
+ 
+-  feclearexcept(FE_ALL_EXCEPT);
++  math_errors_clear();
+ 
+   for (pc = 0; pc >= 0 && pc < expr->ops.size(); pc++) {
+     switch (ops[pc].opcode) {
+@@ -188,16 +248,17 @@ eExprPyLike_EvalStatus BLI_expr_pylike_eval(ExprPyLike_Parsed *expr,
+         break;
+       case OPCODE_FUNC1:
+         FAIL_IF(sp < 1);
+-        stack[sp - 1] = ops[pc].arg.func1(stack[sp - 1]);
++        stack[sp - 1] = op_call(ops[pc].arg.func1, stack[sp - 1]);
+         break;
+       case OPCODE_FUNC2:
+         FAIL_IF(sp < 2);
+-        stack[sp - 2] = ops[pc].arg.func2(stack[sp - 2], stack[sp - 1]);
++        stack[sp - 2] = op_call(ops[pc].arg.func2, stack[sp - 2], stack[sp - 1]);
+         sp--;
+         break;
+       case OPCODE_FUNC3:
+         FAIL_IF(sp < 3);
+-        stack[sp - 3] = ops[pc].arg.func3(stack[sp - 3], stack[sp - 2], stack[sp - 1]);
++        stack[sp - 3] = op_call(
++            ops[pc].arg.func3, stack[sp - 3], stack[sp - 2], stack[sp - 1]);
+         sp -= 2;
+         break;
+       case OPCODE_MIN:
+@@ -261,9 +322,9 @@ eExprPyLike_EvalStatus BLI_expr_pylike_eval(ExprPyLike_Parsed *expr,
+   *r_result = stack[0];
+ 
+   /* Detect floating point evaluation errors. */
+-  int flags = fetestexcept(FE_DIVBYZERO | FE_INVALID);
+-  if (flags) {
+-    return (flags & FE_INVALID) ? EXPR_PYLIKE_MATH_ERROR : EXPR_PYLIKE_DIV_BY_ZERO;
++  int errors = math_errors_get();
++  if (errors) {
++    return (errors & MATH_ERROR_INVALID) ? EXPR_PYLIKE_MATH_ERROR : EXPR_PYLIKE_DIV_BY_ZERO;
+   }
+ 
+   return EXPR_PYLIKE_SUCCESS;
+@@ -287,6 +348,9 @@ static double op_mul(double a, double b)
+ 
+ static double op_div(double a, double b)
+ {
++  if (b == 0.0 && a != 0.0 && std::isfinite(a)) {
++    math_error_div_by_zero();
++  }
+   return a / b;
+ }
+ 
+@@ -310,9 +374,25 @@ static double op_degrees(double arg)
+   return arg * 180.0 / M_PI;
+ }
+ 
++static double op_log(double arg)
++{
++  if (arg == 0.0) {
++    math_error_div_by_zero();
++  }
++  return log(arg);
++}
++
+ static double op_log2(double a, double b)
+ {
+-  return log(a) / log(b);
++  return op_div(op_log(a), op_log(b));
++}
++
++static double op_pow(double a, double b)
++{
++  if (a == 0.0 && b < 0.0 && std::isfinite(b)) {
++    math_error_div_by_zero();
++  }
++  return pow(a, b);
+ }
+ 
+ static double op_lerp(double a, double b, double x)
+@@ -334,7 +414,7 @@ static double op_clamp3(double arg, double minv, double maxv)
+ 
+ static double op_smoothstep(double a, double b, double x)
+ {
+-  double t = (x - a) / (b - a);
++  double t = op_div(x - a, b - a);
+   CLAMP(t, 0.0, 1.0);
+   return t * t * (3.0 - 2.0 * t);
+ }
+@@ -429,10 +509,10 @@ static BuiltinOpDef builtin_ops[] = {
+     {"atan", UnaryOpFunc(atan)},
+     {"atan2", BinaryOpFunc(atan2)},
+     {"exp", UnaryOpFunc(exp)},
+-    {"log", UnaryOpFunc(log)},
++    {"log", UnaryOpFunc(op_log)},
+     {"log", BinaryOpFunc(op_log2)},
+     {"sqrt", UnaryOpFunc(sqrt)},
+-    {"pow", BinaryOpFunc(pow)},
++    {"pow", BinaryOpFunc(op_pow)},
+     {"fmod", BinaryOpFunc(fmod)},
+     {"lerp", TernaryOpFunc(op_lerp)},
+     {"clamp", UnaryOpFunc(op_clamp)},
+@@ -543,7 +623,7 @@ static bool parse_add_func(ExprParseState *state,
+   ExprOp *prev_ops = state->ops.end();
+   int jmp_gap = state->ops.size() - state->last_jmp;
+ 
+-  feclearexcept(FE_ALL_EXCEPT);
++  math_errors_clear();
+ 
+   if (std::holds_alternative<UnaryOpFunc>(funcptr)) {
+     UnaryOpFunc func = std::get<UnaryOpFunc>(funcptr);
+@@ -551,9 +631,9 @@ static bool parse_add_func(ExprParseState *state,
+     if (jmp_gap >= 1 && prev_ops[-1].opcode == OPCODE_CONST) {
+       /* volatile because some compilers overly aggressive optimize this call out.
+        * see D6012 for details. */
+-      volatile double result = func(prev_ops[-1].arg.dval);
++      volatile double result = op_call(func, prev_ops[-1].arg.dval);
+ 
+-      if (fetestexcept(FE_DIVBYZERO | FE_INVALID) == 0) {
++      if (math_errors_get() == 0) {
+         prev_ops[-1].arg.dval = result;
+         return true;
+       }
+@@ -568,9 +648,9 @@ static bool parse_add_func(ExprParseState *state,
+     {
+       /* volatile because some compilers overly aggressive optimize this call out.
+        * see D6012 for details. */
+-      volatile double result = func(prev_ops[-2].arg.dval, prev_ops[-1].arg.dval);
++      volatile double result = op_call(func, prev_ops[-2].arg.dval, prev_ops[-1].arg.dval);
+ 
+-      if (fetestexcept(FE_DIVBYZERO | FE_INVALID) == 0) {
++      if (math_errors_get() == 0) {
+         prev_ops[-2].arg.dval = result;
+         state->ops.resize(state->ops.size() - 1);
+         state->stack_ptr--;
+@@ -588,10 +668,10 @@ static bool parse_add_func(ExprParseState *state,
+     {
+       /* volatile because some compilers overly aggressive optimize this call out.
+        * see D6012 for details. */
+-      volatile double result = func(
+-          prev_ops[-3].arg.dval, prev_ops[-2].arg.dval, prev_ops[-1].arg.dval);
++      volatile double result = op_call(
++          func, prev_ops[-3].arg.dval, prev_ops[-2].arg.dval, prev_ops[-1].arg.dval);
+ 
+-      if (fetestexcept(FE_DIVBYZERO | FE_INVALID) == 0) {
++      if (math_errors_get() == 0) {
+         prev_ops[-3].arg.dval = result;
+         state->ops.resize(state->ops.size() - 2);
+         state->stack_ptr -= 2;

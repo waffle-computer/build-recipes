@@ -1,0 +1,91 @@
+build: run generators through CMAKE_CROSSCOMPILING_EMULATOR
+
+datatoc, shader_tool, makesdna and makesrna are built for the target. When cross compiling,
+CMake knows how to start such programs only in add_custom_command(COMMAND <target>); these
+rules name the program by path or behind 'cmake -E env', so they need the emulator spelled out.
+
+diff --git a/build_files/cmake/macros.cmake b/build_files/cmake/macros.cmake
+index fb0085a..93e7b4c 100644
+--- a/build_files/cmake/macros.cmake
++++ b/build_files/cmake/macros.cmake
+@@ -1115,7 +1115,7 @@ function(data_to_c
+ 
+   add_custom_command(
+     OUTPUT ${file_to}
+-    COMMAND "$<TARGET_FILE:datatoc>" ${file_from} ${file_to} ${symbol_name_override}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:datatoc>" ${file_from} ${file_to} ${symbol_name_override}
+     DEPENDS ${file_from} datatoc)
+ 
+   set_source_files_properties(${file_to} PROPERTIES GENERATED TRUE)
+@@ -1139,7 +1139,7 @@ function(data_to_c_simple
+ 
+   add_custom_command(
+     OUTPUT  ${_file_to}
+-    COMMAND "$<TARGET_FILE:datatoc>" ${_file_from} ${_file_to}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:datatoc>" ${_file_from} ${_file_to}
+     DEPENDS ${_file_from} datatoc)
+ 
+   set_source_files_properties(${_file_to} PROPERTIES GENERATED TRUE)
+@@ -1176,12 +1176,12 @@ function(glsl_to_c
+   add_custom_command(
+     OUTPUT  ${_file_tmp} ${_file_meta} ${_file_info} ${_file_dep}
+     DEPFILE ${_file_dep}
+-    COMMAND "$<TARGET_FILE:shader_tool>" ${_file_from} ${_file_tmp} ${_file_meta} ${_file_info} ${_file_dep} ${_inc_list}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:shader_tool>" ${_file_from} ${_file_tmp} ${_file_meta} ${_file_info} ${_file_dep} ${_inc_list}
+     DEPENDS ${_file_from} shader_tool)
+ 
+   add_custom_command(
+     OUTPUT  ${_file_to}
+-    COMMAND "$<TARGET_FILE:datatoc>" ${_file_tmp} ${_file_to}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:datatoc>" ${_file_tmp} ${_file_to}
+     DEPENDS ${_file_tmp} datatoc)
+ 
+   set_source_files_properties(${_file_tmp} PROPERTIES GENERATED TRUE)
+@@ -1214,7 +1214,7 @@ function(msgfmt_simple
+     make_directory ${_file_to_path}
+ 
+     COMMAND ${CMAKE_COMMAND} -E
+-    env ${PLATFORM_ENV_BUILD} "$<TARGET_FILE:msgfmt>" ${_file_from} ${_file_to}
++    env ${PLATFORM_ENV_BUILD} ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:msgfmt>" ${_file_from} ${_file_to}
+ 
+     DEPENDS msgfmt ${_file_from})
+ 
+diff --git a/source/blender/makesdna/intern/CMakeLists.txt b/source/blender/makesdna/intern/CMakeLists.txt
+index 24a0639..b0e56d4 100644
+--- a/source/blender/makesdna/intern/CMakeLists.txt
++++ b/source/blender/makesdna/intern/CMakeLists.txt
+@@ -106,7 +106,7 @@ add_custom_command(
+     ${CMAKE_CURRENT_BINARY_DIR}/dna_verify.cc
+   COMMAND
+     ${CMAKE_COMMAND} -E env ${PLATFORM_ENV_BUILD}
+-    "$<TARGET_FILE:makesdna>"
++    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:makesdna>"
+     ${CMAKE_CURRENT_BINARY_DIR}/dna.cc
+     ${CMAKE_CURRENT_BINARY_DIR}/dna_type_offsets.h
+     ${CMAKE_CURRENT_BINARY_DIR}/dna_verify.cc
+diff --git a/source/blender/makesdna/tests/CMakeLists.txt b/source/blender/makesdna/tests/CMakeLists.txt
+index d1ee1fe..2859c96 100644
+--- a/source/blender/makesdna/tests/CMakeLists.txt
++++ b/source/blender/makesdna/tests/CMakeLists.txt
+@@ -16,7 +16,7 @@ if(WITH_GTESTS)
+       ${CMAKE_CURRENT_BINARY_DIR}/test_dna_verify.cc
+     COMMAND
+       ${CMAKE_COMMAND} -E env ${PLATFORM_ENV_BUILD}
+-      "$<TARGET_FILE:makesdna>"
++      ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:makesdna>"
+       --include-file dna_test.h
+       ${CMAKE_CURRENT_BINARY_DIR}/test_dna.cc
+       ${CMAKE_CURRENT_BINARY_DIR}/test_dna_type_offsets.h
+diff --git a/source/blender/makesrna/intern/CMakeLists.txt b/source/blender/makesrna/intern/CMakeLists.txt
+index da7857d..dd9b94c 100644
+--- a/source/blender/makesrna/intern/CMakeLists.txt
++++ b/source/blender/makesrna/intern/CMakeLists.txt
+@@ -423,7 +423,7 @@ add_custom_command(
+   OUTPUT ${GENSRC}
+   COMMAND
+     ${CMAKE_COMMAND} -E env ${PLATFORM_ENV_BUILD}
+-    "$<TARGET_FILE:makesrna>" ${CMAKE_SOURCE_DIR}/source/blender/makesdna/ ${CMAKE_CURRENT_BINARY_DIR}/ ${CMAKE_CURRENT_BINARY_DIR}/../
++    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:makesrna>" ${CMAKE_SOURCE_DIR}/source/blender/makesdna/ ${CMAKE_CURRENT_BINARY_DIR}/ ${CMAKE_CURRENT_BINARY_DIR}/../
+   DEPENDS makesrna
+ )
+ 

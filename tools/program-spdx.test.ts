@@ -72,3 +72,13 @@ test("code under MIT or NCSA is taken under MIT", () => {
   const evaluated = evaluateSpdxExpression("NCSA OR MIT", LICENSE_POLICY.PERMISSIVE)
   expect(evaluated.selectedBranches).toEqual(["MIT"])
 })
+
+test.each(["OFL-1.1", "LicenseRef-Arev-Fonts", "Bitstream-Vera"])(
+  "%s requires explicit opt-in for bundled fonts",
+  (id) => {
+    expect(() => evaluateSpdxExpression(id, LICENSE_POLICY.PERMISSIVE)).toThrow(/disallowed/)
+    expect(evaluateSpdxExpression(id, LICENSE_POLICY.COPYLEFT_OPT_IN).selectedBranches).toEqual([
+      id,
+    ])
+  },
+)

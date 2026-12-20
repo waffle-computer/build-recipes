@@ -1,0 +1,75 @@
+wasi: thread pools beside the task scheduler
+
+A Waffle process runs at most 32 threads besides the main one. With 16 processors reported, the task
+scheduler starts 15, OpenImageIO's pool 15 more, and compressed saving up to 15 more.
+
+OpenImageIO and compressed saving now use at most 4, which leaves room for the window system, the GPU
+and jobs.
+
+diff --git a/source/blender/blenlib/BLI_threads.h b/source/blender/blenlib/BLI_threads.h
+index f8a58e7..d803473 100644
+--- a/source/blender/blenlib/BLI_threads.h
++++ b/source/blender/blenlib/BLI_threads.h
+@@ -58,6 +58,10 @@ int BLI_thread_is_main();
+  * \return the number of threads the system can make use of.
+  */
+ int BLI_system_thread_count();
++/**
++ * \return the number of threads for a pool that runs beside the task scheduler.
++ */
++int BLI_system_side_pool_thread_count();
+ void BLI_system_num_threads_override_set(int num);
+ int BLI_system_num_threads_override_get();
+ 
+diff --git a/source/blender/blenlib/intern/threads.cc b/source/blender/blenlib/intern/threads.cc
+index 6589c31..e23215a 100644
+--- a/source/blender/blenlib/intern/threads.cc
++++ b/source/blender/blenlib/intern/threads.cc
+@@ -292,6 +292,18 @@ int BLI_system_thread_count()
+   return t;
+ }
+ 
++int BLI_system_side_pool_thread_count()
++{
++  const int count = BLI_system_thread_count();
++#ifdef __wasi__
++  /* A process has a fixed number of threads, and the task scheduler takes one for each processor. */
++  constexpr int SIDE_POOL_THREADS_MAX = 4;
++  return std::min(count, SIDE_POOL_THREADS_MAX);
++#else
++  return count;
++#endif
++}
++
+ void BLI_system_num_threads_override_set(int num)
+ {
+   threads_override_num = num;
+diff --git a/source/blender/blenloader/intern/writefile.cc b/source/blender/blenloader/intern/writefile.cc
+index a736854..f928615 100644
+--- a/source/blender/blenloader/intern/writefile.cc
++++ b/source/blender/blenloader/intern/writefile.cc
+@@ -315,7 +315,7 @@ bool ZstdWriteWrap::open(const char *filepath)
+   }
+ 
+   /* Leave one thread open for the main writing logic, unless we only have one HW thread. */
+-  int num_threads = max_ii(1, BLI_system_thread_count() - 1);
++  int num_threads = max_ii(1, BLI_system_side_pool_thread_count() - 1);
+   BLI_threadpool_init(&threadpool, ZstdWriteBlockTask::write_task, num_threads);
+   BLI_mutex_init(&mutex);
+   BLI_condition_init(&condition);
+diff --git a/source/blender/imbuf/intern/oiio/openimageio_api.cpp b/source/blender/imbuf/intern/oiio/openimageio_api.cpp
+index 7d99ad0..e338d6c 100644
+--- a/source/blender/imbuf/intern/oiio/openimageio_api.cpp
++++ b/source/blender/imbuf/intern/oiio/openimageio_api.cpp
+@@ -23,6 +23,11 @@ void OIIO_init()
+   if (threads_override) {
+     OIIO::attribute("threads", threads_override);
+   }
++#ifdef __wasi__
++  else {
++    OIIO::attribute("threads", BLI_system_side_pool_thread_count());
++  }
++#endif
+ 
+   /* As of OpenEXR 3.2.1 there are still issues related to the use of OpenEXR Core. */
+   OIIO::attribute("openexr:core", 0);

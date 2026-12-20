@@ -1,0 +1,41 @@
+wasi: POSIX calls
+
+The log's color check and the free-space query have a Unix implementation behind a list of platform
+macros that does not include __wasi__.
+
+diff --git a/intern/clog/clog.cc b/intern/clog/clog.cc
+index b38a631..ab22978 100644
+--- a/intern/clog/clog.cc
++++ b/intern/clog/clog.cc
+@@ -24,7 +24,7 @@
+ #endif
+ 
+ /* For 'isatty' to check for color. */
+-#if defined(__unix__) || defined(__APPLE__) || defined(__HAIKU__)
++#if defined(__unix__) || defined(__APPLE__) || defined(__HAIKU__) || defined(__wasi__)
+ #  include <sys/time.h>
+ #  include <unistd.h>
+ #endif
+@@ -711,7 +711,7 @@ static void CLG_ctx_output_set(CLogContext *ctx, void *file_handle)
+ {
+   ctx->output_file = static_cast<FILE *>(file_handle);
+   ctx->output = fileno(ctx->output_file);
+-#if defined(__unix__) || defined(__APPLE__)
++#if defined(__unix__) || defined(__APPLE__) || defined(__wasi__)
+   ctx->use_color = isatty(ctx->output);
+ #elif defined(WIN32)
+   /* As of Windows 10 build 18298 all the standard consoles supports color
+diff --git a/source/blender/blenlib/intern/storage.cc b/source/blender/blenlib/intern/storage.cc
+index 13c4e1b..4cf1248 100644
+--- a/source/blender/blenlib/intern/storage.cc
++++ b/source/blender/blenlib/intern/storage.cc
+@@ -14,7 +14,8 @@
+ 
+ #include <sys/stat.h>
+ 
+-#if defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__) || defined(__HAIKU__)
++#if defined(__NetBSD__) || defined(__OpenBSD__) || defined(__DragonFly__) || defined(__HAIKU__) || \
++    defined(__wasi__)
+ /* Other modern unix OS's should probably use this also. */
+ #  include <sys/statvfs.h>
+ #  define USE_STATFS_STATVFS

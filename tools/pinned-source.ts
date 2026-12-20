@@ -10,11 +10,11 @@ import {
   writeFileSync,
 } from "node:fs"
 import { dirname, resolve } from "node:path"
-import { releaseDownload } from "@waffle-os/runtime/tooling"
+import { downloadPinnedArchive } from "./offline/archive-download.ts"
 import { readPinnedUpstreamArchive, sha256Hex } from "./runtime-bootstrap.ts"
 
 const RECEIPT = ".waffle-source"
-/** A hang cap that still lets a slow connection finish the largest pinned archives (~100 MB). */
+/** A hang cap that still lets a slow connection finish the desktop test archive (384 MB). */
 const DOWNLOAD_TIMEOUT_MS = 600_000
 const RENAME_RACE_CODES: ReadonlySet<string> = new Set(["ENOTEMPTY", "EEXIST"])
 
@@ -44,12 +44,7 @@ export async function readPinnedArchive(
 ): Promise<Uint8Array> {
   const archiveDir = env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) return readPinnedUpstreamArchive(archiveDir, archive)
-  const response = await releaseDownload(archive.url, { timeoutMs: DOWNLOAD_TIMEOUT_MS })
-  assert.ok(response.ok, `${archive.label} archive download failed: HTTP ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  assert.equal(bytes.length, archive.bytes, `${archive.label} archive size mismatch`)
-  assert.equal(sha256Hex(bytes), archive.sha256, `${archive.label} archive SHA-256 mismatch`)
-  return bytes
+  return downloadPinnedArchive(archive, { downloadTimeoutMs: DOWNLOAD_TIMEOUT_MS })
 }
 
 /** Archive digest plus every patch digest: one extracted tree per distinct patched source. */

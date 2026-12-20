@@ -1,0 +1,534 @@
+blendfile: pointers in 32-bit builds
+
+A .blend file written by a 64-bit Blender identifies blocks by 64-bit addresses. Folding them
+to 32 bits makes two blocks share one ID and silently links the wrong data. The reader interns
+each address to a unique 32-bit ID, and the writer stores stable 64-bit IDs of its own.
+
+diff --git a/source/blender/blendthumb/src/blendthumb_extract.cc b/source/blender/blendthumb/src/blendthumb_extract.cc
+index 517f5a1..c9db2ae 100644
+--- a/source/blender/blendthumb/src/blendthumb_extract.cc
++++ b/source/blender/blendthumb/src/blendthumb_extract.cc
+@@ -22,6 +22,8 @@
+ #include "BLO_core_blend_header.hh"
+ #include "BLO_core_file_reader.hh"
+ 
++#include "DNA_file_pointer_ids.hh"
++
+ #include "blendthumb.hh"
+ 
+ namespace blender {
+@@ -88,10 +90,12 @@ static eThumbStatus blendthumb_extract_from_file_impl(FileReader *file,
+                                                       const BlenderHeader &header)
+ {
+   BLI_assert(header.endian == L_ENDIAN);
++  dna::FilePointerIds pointer_ids;
+   /* Iterate over file blocks until we find the thumbnail or run out of data. */
+   while (true) {
+     /* Read next BHead. */
+-    const std::optional<BHead> bhead = BLO_readfile_read_bhead(file, header.bhead_type());
++    const std::optional<BHead> bhead = BLO_readfile_read_bhead(
++        file, header.bhead_type(), pointer_ids);
+     if (!bhead.has_value()) {
+       /* File has ended. */
+       return BT_INVALID_THUMB;
+diff --git a/source/blender/blenloader/intern/readfile.cc b/source/blender/blenloader/intern/readfile.cc
+index 731cf47..33dbcbb 100644
+--- a/source/blender/blenloader/intern/readfile.cc
++++ b/source/blender/blenloader/intern/readfile.cc
+@@ -594,8 +594,8 @@ static BHeadN *get_bhead(FileData *fd)
+ 
+   if (fd) {
+     if (!fd->is_eof) {
+-      std::optional<BHead> bhead_opt = BLO_readfile_read_bhead(fd->file,
+-                                                               fd->blender_header.bhead_type());
++      std::optional<BHead> bhead_opt = BLO_readfile_read_bhead(
++          fd->file, fd->blender_header.bhead_type(), fd->pointer_ids);
+       BHead *bhead = nullptr;
+       if (!bhead_opt.has_value()) {
+         fd->is_eof = true;
+@@ -828,12 +828,22 @@ short blo_bhead_id_flag(const FileData *fd, const BHead *bhead)
+   return flag ? *flag : 0;
+ }
+ 
+-AssetMetaData *blo_bhead_id_asset_data_address(const FileData *fd, const BHead *bhead)
++/** Read a pointer member of a struct that hasn't been converted from the DNA of the file. */
++static const void *blo_bhead_pointer_at(FileData *fd, const BHead *bhead, const int offset)
++{
++  if (fd->filesdna->pointer_size == sizeof(uint64_t)) {
++    const uint64_t *pointer = blo_bhead_data_at<uint64_t>(bhead, offset);
++    return pointer ? fd->pointer_ids.runtime_pointer(*pointer) : nullptr;
++  }
++  const uint32_t *pointer = blo_bhead_data_at<uint32_t>(bhead, offset);
++  return pointer ? reinterpret_cast<const void *>(uintptr_t(*pointer)) : nullptr;
++}
++
++AssetMetaData *blo_bhead_id_asset_data_address(FileData *fd, const BHead *bhead)
+ {
+   BLI_assert(blo_bhead_is_id_valid_type(bhead));
+-  AssetMetaData *const *asset_data = blo_bhead_data_at<AssetMetaData *>(bhead,
+-                                                                        fd->id_asset_data_offset);
+-  return asset_data ? *asset_data : nullptr;
++  return static_cast<AssetMetaData *>(
++      const_cast<void *>(blo_bhead_pointer_at(fd, bhead, fd->id_asset_data_offset)));
+ }
+ 
+ static const IDHash *blo_bhead_id_deep_hash(const FileData *fd, const BHead *bhead)
+@@ -922,7 +932,7 @@ static bool read_file_dna(FileData *fd, const char **r_error_message)
+ 
+         fd->compflags = DNA_struct_get_compareflags(fd->filesdna, fd->memsdna);
+         fd->reconstruct_info = DNA_reconstruct_info_create(
+-            fd->filesdna, fd->memsdna, fd->compflags);
++            fd->filesdna, fd->memsdna, fd->compflags, fd->pointer_ids);
+         /* used to retrieve ID names from (bhead+1) */
+         fd->id_name_offset = DNA_struct_member_offset_by_name_with_alias(
+             fd->filesdna, "ID", "char", "name[]");
+@@ -6504,9 +6514,8 @@ static void convert_pointer_array_64_to_32(BlendDataReader *reader,
+                                            uint32_t *dst)
+ {
+   BLI_assert((reader->fd->flags & FD_FLAGS_SWITCH_ENDIAN) == 0);
+-  UNUSED_VARS_NDEBUG(reader);
+   for (int i = 0; i < array_size; i++) {
+-    dst[i] = uint32_from_uint64_ptr(src[i]);
++    dst[i] = reader->fd->pointer_ids.id_for(src[i]);
+   }
+ }
+ 
+diff --git a/source/blender/blenloader/intern/readfile.hh b/source/blender/blenloader/intern/readfile.hh
+index 03c0d47..acfdb5b 100644
+--- a/source/blender/blenloader/intern/readfile.hh
++++ b/source/blender/blenloader/intern/readfile.hh
+@@ -21,6 +21,7 @@
+ #include "BLI_filereader.h"
+ #include "BLI_map.hh"
+ 
++#include "DNA_file_pointer_ids.hh"
+ #include "DNA_sdna_types.h"
+ #include "DNA_space_types.h"
+ 
+@@ -111,6 +112,8 @@ struct FileData {
+   /** Array of #eSDNA_StructCompare. */
+   const char *compflags = nullptr;
+   DNA_ReconstructInfo *reconstruct_info = nullptr;
++  /** Identifiers for the pointers in this file, when they are larger than run-time pointers. */
++  dna::FilePointerIds pointer_ids;
+ 
+   int fileversion = 0;
+   /**
+@@ -279,7 +282,7 @@ short blo_bhead_id_flag(const FileData *fd, const BHead *bhead);
+ /**
+  * Warning! Caller's responsibility to ensure given bhead **is** an ID one!
+  */
+-AssetMetaData *blo_bhead_id_asset_data_address(const FileData *fd, const BHead *bhead);
++AssetMetaData *blo_bhead_id_asset_data_address(FileData *fd, const BHead *bhead);
+ 
+ /**
+  * Return the stored filepath (may be relative) of a library ID, or `nullptr` if the data block
+diff --git a/source/blender/blenloader/intern/writefile.cc b/source/blender/blenloader/intern/writefile.cc
+index 8cfc31f..1556a4b 100644
+--- a/source/blender/blenloader/intern/writefile.cc
++++ b/source/blender/blenloader/intern/writefile.cc
+@@ -798,8 +798,41 @@ constexpr uint64_t generated_address_id_on_undo_flag = uint64_t(1) << 63;
+ /** Mask to remove bits form the generated hash values used as stable addresses. */
+ constexpr uint64_t generated_address_id_mask = generated_address_id_on_undo_flag;
+ 
+-static uint64_t stable_id_from_hint(const uint64_t hint)
++/**
++ * With 32-bit pointers there is no bit to spare for #generated_address_id_on_undo_flag. Instead the
++ * last addresses are reserved for address ids that are generated on undo. No memory is allocated
++ * there, the maximum memory of a WebAssembly build is set to the start of this range.
++ */
++constexpr uint32_t generated_address_id_on_undo_begin_32 = 0xF0000000u;
++/** Number of address ids in that range, with the same stride as all generated ids. */
++constexpr int64_t generated_address_id_on_undo_num_32 = int64_t(1) << 24;
++
++/**
++ * A 32-bit variant of #stable_id_from_hint.
++ *
++ * \return a multiple of 16 that isn't zero and fits in 32 bits: readers look blocks up with the
++ * value they find in the file, so that has to be the value which is known to be unique here.
++ */
++static uint32_t stable_id_from_hint_32(const uint64_t hint, const bool is_undo)
+ {
++  if (!is_undo) {
++    const uint32_t stable_id = uint32_t(hint) << 4;
++    return stable_id == 0 ? (1 << 4) : stable_id;
++  }
++  /* See #get_stable_pointer_hint_for_id for the layout of the hint. Multiplying by the golden
++   * ratio leaves the largest gaps between the ids of data-blocks with consecutive UIDs. */
++  const uint32_t session_uid = uint32_t(hint >> 20);
++  const uint32_t index_in_id = uint32_t(hint) & ((1u << 20) - 1);
++  const uint32_t slot = (session_uid * 0x9E3779u + index_in_id) &
++                        uint32_t(generated_address_id_on_undo_num_32 - 1);
++  return generated_address_id_on_undo_begin_32 | (slot << 4);
++}
++
++static uint64_t stable_id_from_hint(const uint64_t hint, const bool is_undo)
++{
++  if constexpr (sizeof(void *) == 4) {
++    return stable_id_from_hint_32(hint, is_undo);
++  }
+   /* Add a stride. This is not strictly necessary but may help with debugging later on because it's
+    * easier to identify bad ids. */
+   uint64_t stable_id = hint << 4;
+@@ -810,18 +843,30 @@ static uint64_t stable_id_from_hint(const uint64_t hint)
+   /* Remove the first bits, which are reserved for certain types of generated values (like
+    * actual stable ids used in some cases when writing undo steps). */
+   stable_id &= ~generated_address_id_mask;
++  if (is_undo) {
++    stable_id |= generated_address_id_on_undo_flag;
++  }
+   return stable_id;
+ }
+ 
+ static uint64_t get_next_stable_address_id(WriteData &wd, uint64_t &hint)
+ {
+-  uint64_t stable_id = stable_id_from_hint(hint);
++  if constexpr (sizeof(void *) == 4) {
++    if (wd.use_memfile &&
++        wd.stable_address_ids.used_ids.size() == generated_address_id_on_undo_num_32)
++    {
++      CLOG_ERROR(&LOG, "Too many generated pointers in an undo step.");
++      wd.validation_data.critical_error = true;
++      return 0;
++    }
++  }
++  uint64_t stable_id = stable_id_from_hint(hint, wd.use_memfile);
+   while (!wd.stable_address_ids.used_ids.add(stable_id)) {
+     /* Generate a new hint because there is a collision. Collisions are generally expected to be
+      * very rare. It can happen when #get_stable_pointer_hint_for_id produces values that are very
+      * close for different IDs. */
+     hint = XXH3_64bits(&hint, sizeof(uint64_t));
+-    stable_id = stable_id_from_hint(hint);
++    stable_id = stable_id_from_hint(hint, wd.use_memfile);
+   }
+   hint++;
+   return stable_id;
+@@ -836,8 +881,11 @@ static uint64_t get_address_id_int(WriteData &wd, const void *address)
+    * like `BLO_write_generated_pointer_tag`, in which case their value will already be in the
+    * `pointer_map`. */
+   if (wd.use_memfile) {
+-    return wd.stable_address_ids.pointer_map.lookup_default_as(
+-        address, reinterpret_cast<const uint64_t>(address));
++    if constexpr (sizeof(void *) == 4) {
++      BLI_assert(uintptr_t(address) < generated_address_id_on_undo_begin_32);
++    }
++    return wd.stable_address_ids.pointer_map.lookup_default_as(address,
++                                                               uint64_t(uintptr_t(address)));
+   }
+   /* Either reuse an existing identifier or create a new one. */
+   return wd.stable_address_ids.pointer_map.lookup_or_add_cb(address, [&]() {
+@@ -847,7 +895,7 @@ static uint64_t get_address_id_int(WriteData &wd, const void *address)
+ 
+ static const void *get_address_id(WriteData &wd, const void *address)
+ {
+-  return reinterpret_cast<const void *>(get_address_id_int(wd, address));
++  return reinterpret_cast<const void *>(uintptr_t(get_address_id_int(wd, address)));
+ }
+ 
+ /**
+@@ -861,8 +909,8 @@ static const void *get_address_id(WriteData &wd, const void *address)
+  */
+ static uint64_t get_address_id_for_undo(WriteData &wd)
+ {
+-  return get_next_stable_address_id(wd, wd.stable_address_ids.next_id_hint) |
+-         generated_address_id_on_undo_flag;
++  BLI_assert(wd.use_memfile);
++  return get_next_stable_address_id(wd, wd.stable_address_ids.next_id_hint);
+ }
+ 
+ static void writestruct_at_address_nr(WriteData *wd,
+diff --git a/source/blender/blenloader_core/BLO_core_bhead.hh b/source/blender/blenloader_core/BLO_core_bhead.hh
+index 49840b1..bd98974 100644
+--- a/source/blender/blenloader_core/BLO_core_bhead.hh
++++ b/source/blender/blenloader_core/BLO_core_bhead.hh
+@@ -12,6 +12,9 @@
+ namespace blender {
+ 
+ struct FileReader;
++namespace dna {
++class FilePointerIds;
++}
+ 
+ struct BHead {
+   /** Identifier for this #BHead. Can be any of BLO_CODE_* or an ID code like ID_OB. */
+@@ -111,24 +114,11 @@ enum {
+  * Parse the next #BHead in the file, increasing the file reader to after the #BHead.
+  * This automatically converts the stored BHead (one of #BHeadType) to the runtime #BHead type.
+  *
++ * \param pointer_ids: The identifiers used for all pointers of this file.
+  * \return The next #BHEad or #std::nullopt if the file is exhausted.
+  */
+-std::optional<BHead> BLO_readfile_read_bhead(FileReader *file, BHeadType type);
+-
+-/**
+- * Converts a BHead.old pointer from 64 to 32 bit. This can't work in the general case, but only
+- * when the lower 32 bits of all relevant 64 bit pointers are different. Otherwise two different
+- * pointers will map to the same, which will break things later on. There is no way to check for
+- * that here unfortunately.
+- */
+-inline uint32_t uint32_from_uint64_ptr(uint64_t ptr)
+-{
+-  /* NOTE: this is endianness-sensitive. */
+-  /* Switching endianness would be required to reduce the risk of two different 64bits pointers
+-   * generating the same 32bits value. */
+-  /* Behavior has to match #cast_pointer_64_to_32. */
+-  ptr >>= 3;
+-  return uint32_t(ptr);
+-}
++std::optional<BHead> BLO_readfile_read_bhead(FileReader *file,
++                                             BHeadType type,
++                                             dna::FilePointerIds &pointer_ids);
+ 
+ }  // namespace blender
+diff --git a/source/blender/blenloader_core/CMakeLists.txt b/source/blender/blenloader_core/CMakeLists.txt
+index 4858e30..26116a9 100644
+--- a/source/blender/blenloader_core/CMakeLists.txt
++++ b/source/blender/blenloader_core/CMakeLists.txt
+@@ -4,6 +4,7 @@
+ 
+ set(INC
+   PUBLIC .
++  ../makesdna
+ )
+ 
+ set(INC_SYS
+@@ -21,6 +22,7 @@ set(SRC
+ 
+ set(LIB
+   PRIVATE bf::blenlib
++  PRIVATE bf::intern::guardedalloc
+ )
+ 
+ blender_add_lib(bf_blenloader_core "${SRC}" "${INC}" "${INC_SYS}" "${LIB}")
+diff --git a/source/blender/blenloader_core/intern/blo_core_bhead.cc b/source/blender/blenloader_core/intern/blo_core_bhead.cc
+index 412463e..c34f861 100644
+--- a/source/blender/blenloader_core/intern/blo_core_bhead.cc
++++ b/source/blender/blenloader_core/intern/blo_core_bhead.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "BLI_filereader.h"
+ 
++#include "DNA_file_pointer_ids.hh"
++
+ #include "BLO_core_bhead.hh"
+ 
+ namespace blender {
+@@ -19,39 +21,33 @@ static BHead bhead_from_bhead4(const BHead4 &bhead4)
+   return bhead;
+ }
+ 
+-static const void *old_ptr_from_uint64_ptr(const uint64_t ptr)
+-{
+-  if constexpr (sizeof(void *) == 8) {
+-    return reinterpret_cast<const void *>(ptr);
+-  }
+-  else {
+-    return reinterpret_cast<const void *>(uintptr_t(uint32_from_uint64_ptr(ptr)));
+-  }
+-}
+-
+-static BHead bhead_from_small_bhead8(const SmallBHead8 &small_bhead8)
++static BHead bhead_from_small_bhead8(const SmallBHead8 &small_bhead8,
++                                     dna::FilePointerIds &pointer_ids)
+ {
+   BHead bhead;
+   bhead.code = small_bhead8.code;
+   bhead.len = small_bhead8.len;
+-  bhead.old = old_ptr_from_uint64_ptr(small_bhead8.old);
++  bhead.old = pointer_ids.runtime_pointer(small_bhead8.old);
+   bhead.SDNAnr = small_bhead8.SDNAnr;
+   bhead.nr = small_bhead8.nr;
+   return bhead;
+ }
+ 
+-static BHead bhead_from_large_bhead8(const LargeBHead8 &large_bhead8)
++static BHead bhead_from_large_bhead8(const LargeBHead8 &large_bhead8,
++                                     dna::FilePointerIds &pointer_ids)
+ {
+   BHead bhead;
+   bhead.code = large_bhead8.code;
+   bhead.len = large_bhead8.len;
+-  bhead.old = old_ptr_from_uint64_ptr(large_bhead8.old);
++  bhead.old = pointer_ids.runtime_pointer(large_bhead8.old);
+   bhead.SDNAnr = large_bhead8.SDNAnr;
+   bhead.nr = large_bhead8.nr;
+   return bhead;
+ }
+ 
+-std::optional<BHead> BLO_readfile_read_bhead(FileReader *file, const BHeadType type)
++std::optional<BHead> BLO_readfile_read_bhead(FileReader *file,
++                                             const BHeadType type,
++                                             dna::FilePointerIds &pointer_ids)
+ {
+   /* NOTE: this is endianness-sensitive. */
+   /* The various BHead data below would need to be switched if the read blend-file was saved from a
+@@ -71,7 +67,7 @@ std::optional<BHead> BLO_readfile_read_bhead(FileReader *file, const BHeadType t
+       small_bhead8.code = BLO_CODE_DATA;
+       const int64_t readsize = file->read(file, &small_bhead8, sizeof(small_bhead8));
+       if (readsize == sizeof(small_bhead8) || small_bhead8.code == BLO_CODE_ENDB) {
+-        return bhead_from_small_bhead8(small_bhead8);
++        return bhead_from_small_bhead8(small_bhead8, pointer_ids);
+       }
+       break;
+     }
+@@ -80,7 +76,7 @@ std::optional<BHead> BLO_readfile_read_bhead(FileReader *file, const BHeadType t
+       large_bhead8.code = BLO_CODE_DATA;
+       const int64_t readsize = file->read(file, &large_bhead8, sizeof(large_bhead8));
+       if (readsize == sizeof(large_bhead8) || large_bhead8.code == BLO_CODE_ENDB) {
+-        return bhead_from_large_bhead8(large_bhead8);
++        return bhead_from_large_bhead8(large_bhead8, pointer_ids);
+       }
+       break;
+     }
+diff --git a/source/blender/makesdna/DNA_file_pointer_ids.hh b/source/blender/makesdna/DNA_file_pointer_ids.hh
+new file mode 100644
+index 0000000..1295615
+--- /dev/null
++++ b/source/blender/makesdna/DNA_file_pointer_ids.hh
+@@ -0,0 +1,57 @@
++/* SPDX-FileCopyrightText: 2026 Blender Authors
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later */
++
++/** \file
++ * \ingroup DNA
++ */
++
++#pragma once
++
++#include <cstdint>
++
++#include "BLI_assert.h"
++#include "BLI_map.hh"
++
++namespace blender::dna {
++
++/**
++ * Pointers in a blend-file are only used as identifiers: a block stores the address it was written
++ * from, pointers to the block store the same value. A 32-bit Blender can't hold the addresses of a
++ * file written by a 64-bit Blender, so this numbers them.
++ *
++ * Every pointer of a file must go through the same instance, wherever it is read: block headers,
++ * struct members and pointer arrays.
++ */
++class FilePointerIds {
++ public:
++  /** The value to use at run-time for a pointer stored in a file with 64-bit pointers. */
++  const void *runtime_pointer(const uint64_t file_pointer)
++  {
++    if constexpr (sizeof(void *) == 8) {
++      return reinterpret_cast<const void *>(file_pointer);
++    }
++    return reinterpret_cast<const void *>(uintptr_t(this->id_for(file_pointer)));
++  }
++
++  uint32_t id_for(const uint64_t file_pointer)
++  {
++    if (file_pointer == 0) {
++      return 0;
++    }
++    return ids_.lookup_or_add_cb(file_pointer, [&]() {
++      /* The map takes more than `stride` bytes for every pointer, so in a 32-bit address space
++       * memory runs out before the identifiers do. */
++      BLI_assert(ids_.size() + 1 < (int64_t(1) << 32) / stride);
++      return uint32_t(ids_.size() + 1) * stride;
++    });
++  }
++
++ private:
++  /** Pointer hashing ignores the bits that are zero because of alignment. */
++  static constexpr uint32_t stride = 16;
++
++  Map<uint64_t, uint32_t> ids_;
++};
++
++}  // namespace blender::dna
+diff --git a/source/blender/makesdna/DNA_genfile.h b/source/blender/makesdna/DNA_genfile.h
+index 06f05b6..55e782d 100644
+--- a/source/blender/makesdna/DNA_genfile.h
++++ b/source/blender/makesdna/DNA_genfile.h
+@@ -85,13 +85,20 @@ const struct SDNA *DNA_sdna_current_get();
+ void DNA_sdna_current_free();
+ 
+ struct DNA_ReconstructInfo;
++namespace dna {
++class FilePointerIds;
++}
+ /**
+  * Pre-process information about how structs in \a newsdna can be reconstructed from structs in
+  * \a oldsdna. This information is then used to speedup #DNA_struct_reconstruct.
++ *
++ * \param pointer_ids: The identifiers used for all pointers of the file with \a oldsdna,
++ * must outlive the returned value.
+  */
+ struct DNA_ReconstructInfo *DNA_reconstruct_info_create(const struct SDNA *oldsdna,
+                                                         const struct SDNA *newsdna,
+-                                                        const char *compare_flags);
++                                                        const char *compare_flags,
++                                                        dna::FilePointerIds &pointer_ids);
+ void DNA_reconstruct_info_free(struct DNA_ReconstructInfo *reconstruct_info);
+ 
+ /**
+diff --git a/source/blender/makesdna/intern/dna_genfile.cc b/source/blender/makesdna/intern/dna_genfile.cc
+index 50dad58..f53f96e 100644
+--- a/source/blender/makesdna/intern/dna_genfile.cc
++++ b/source/blender/makesdna/intern/dna_genfile.cc
+@@ -30,6 +30,7 @@
+ #include "BLI_set.hh"
+ #include "BLI_utildefines.h"
+ 
++#include "DNA_file_pointer_ids.hh"
+ #include "DNA_genfile.h"
+ #include "DNA_print.hh"
+ #include "DNA_sdna_pointers.hh"
+@@ -1112,13 +1113,11 @@ static void cast_pointer_32_to_64(const int array_len,
+ 
+ static void cast_pointer_64_to_32(const int array_len,
+                                   const uint64_t *old_data,
+-                                  uint32_t *new_data)
++                                  uint32_t *new_data,
++                                  dna::FilePointerIds &pointer_ids)
+ {
+-  /* WARNING: 32-bit Blender trying to load file saved by 64-bit Blender,
+-   * pointers may lose uniqueness on truncation! (Hopefully this won't
+-   * happen unless/until we ever get to multi-gigabyte .blend files...) */
+   for (int a = 0; a < array_len; a++) {
+-    new_data[a] = old_data[a] >> 3;
++    new_data[a] = pointer_ids.id_for(old_data[a]);
+   }
+ }
+ 
+@@ -1343,6 +1342,7 @@ struct DNA_ReconstructInfo {
+   const SDNA *oldsdna;
+   const SDNA *newsdna;
+   const char *compare_flags;
++  dna::FilePointerIds *pointer_ids;
+ 
+   int *step_counts;
+   ReconstructStep **steps;
+@@ -1392,7 +1392,8 @@ static void reconstruct_struct(const DNA_ReconstructInfo *reconstruct_info,
+         cast_pointer_64_to_32(
+             step->data.cast_pointer.array_len,
+             reinterpret_cast<const uint64_t *>(old_block + step->data.cast_pointer.old_offset),
+-            reinterpret_cast<uint32_t *>(new_block + step->data.cast_pointer.new_offset));
++            reinterpret_cast<uint32_t *>(new_block + step->data.cast_pointer.new_offset),
++            *reconstruct_info->pointer_ids);
+         break;
+       case RECONSTRUCT_STEP_CAST_POINTER_TO_64:
+         cast_pointer_32_to_64(
+@@ -1751,12 +1752,14 @@ static int compress_reconstruct_steps(ReconstructStep *steps, const int old_step
+ 
+ DNA_ReconstructInfo *DNA_reconstruct_info_create(const SDNA *oldsdna,
+                                                  const SDNA *newsdna,
+-                                                 const char *compare_flags)
++                                                 const char *compare_flags,
++                                                 dna::FilePointerIds &pointer_ids)
+ {
+   DNA_ReconstructInfo *reconstruct_info = MEM_new_zeroed<DNA_ReconstructInfo>(__func__);
+   reconstruct_info->oldsdna = oldsdna;
+   reconstruct_info->newsdna = newsdna;
+   reconstruct_info->compare_flags = compare_flags;
++  reconstruct_info->pointer_ids = &pointer_ids;
+   reconstruct_info->step_counts = MEM_new_array_uninitialized<int>(size_t(newsdna->structs_num),
+                                                                    __func__);
+   reconstruct_info->steps = MEM_new_array_uninitialized<ReconstructStep *>(

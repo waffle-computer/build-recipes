@@ -28,12 +28,13 @@ export function runTool(
   args: readonly string[],
   cwd: string,
   env: NodeJS.ProcessEnv,
+  timeoutSeconds = COMMAND_TIMEOUT_SECONDS,
 ): void {
-  execFileSync(
-    "timeout",
-    ["--kill-after=5s", `${COMMAND_TIMEOUT_SECONDS}s`, command].concat(args),
-    { cwd, env, stdio: ["ignore", "inherit", "inherit"] },
-  )
+  execFileSync("timeout", ["--kill-after=5s", `${timeoutSeconds}s`, command].concat(args), {
+    cwd,
+    env,
+    stdio: ["ignore", "inherit", "inherit"],
+  })
 }
 
 export interface Toolchain {

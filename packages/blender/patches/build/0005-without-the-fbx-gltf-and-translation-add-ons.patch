@@ -1,0 +1,46 @@
+build: without the FBX, glTF and translation add-ons
+
+FBX and glTF import and export need NumPy, which isn't bundled. The translation add-on serves builds with translations and needs ctypes, which CPython can't build for WASI. The default preferences enable the first two, so they leave that list as well.
+
+diff --git a/scripts/modules/addon_utils.py b/scripts/modules/addon_utils.py
+index a214344..b3a6609 100644
+--- a/scripts/modules/addon_utils.py
++++ b/scripts/modules/addon_utils.py
+@@ -48,7 +48,6 @@ _addons_hidden_core = {
+     "io_anim_bvh",
+     "io_curve_svg",
+     "io_mesh_uv_layout",
+-    "io_scene_fbx",
+ }
+ 
+ 
+diff --git a/source/blender/blenkernel/intern/blendfile.cc b/source/blender/blenkernel/intern/blendfile.cc
+index d1335f8..19fdeca 100644
+--- a/source/blender/blenkernel/intern/blendfile.cc
++++ b/source/blender/blenkernel/intern/blendfile.cc
+@@ -1542,8 +1542,6 @@ UserDef *BKE_blendfile_userdef_from_defaults()
+         "io_anim_bvh",
+         "io_curve_svg",
+         "io_mesh_uv_layout",
+-        "io_scene_fbx",
+-        "io_scene_gltf2",
+         "cycles",
+         "pose_library",
+         "bl_pkg",
+diff --git a/source/creator/CMakeLists.txt b/source/creator/CMakeLists.txt
+index 985b969..d57432c 100644
+--- a/source/creator/CMakeLists.txt
++++ b/source/creator/CMakeLists.txt
+@@ -480,6 +480,12 @@ if(WITH_PYTHON)
+     PATTERN "addons_core/bl_pkg/Makefile" EXCLUDE
+     PATTERN "addons_core/bl_pkg/tests" EXCLUDE
+     PATTERN "addons_core/bl_pkg/example_extension" EXCLUDE
++
++    # The FBX and glTF add-ons need NumPy. The translators' add-on needs the translations, which
++    # are off here, and ctypes.
++    PATTERN "addons_core/io_scene_fbx" EXCLUDE
++    PATTERN "addons_core/io_scene_gltf2" EXCLUDE
++    PATTERN "addons_core/ui_translate" EXCLUDE
+   )
+ 
+   if(WITH_PYTHON_MODULE)

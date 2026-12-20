@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url"
 import { downloadPinnedArchive } from "../tools/offline/archive-download.ts"
 import {
   cachedUpstreamArchiveFilename,
-  isUpstreamArchiveFamily,
+  pinnedBlenderArchives,
   pinnedOracleArchivesForFamily,
   pinnedStaticLibraryArchives,
   pinnedUpstreamArchivesForFamily as resolvePinnedUpstreamArchives,
@@ -14,6 +14,7 @@ import {
   type PinnedUpstreamArchive,
   type UpstreamArchiveFamily,
 } from "../tools/offline/upstream-archives.ts"
+import { FAMILY } from "../tools/release-schema.ts"
 import { readCacheFileSafe, sha256Hex, writeCacheFileAtomic } from "../tools/runtime-bootstrap.ts"
 import { STATIC_LIBRARY, STATIC_LIBS_ARCHIVE_SOURCE } from "../tools/static-libraries.ts"
 
@@ -21,15 +22,21 @@ const REPO_ROOT = resolve(import.meta.dirname, "..")
 
 export { cachedUpstreamArchiveFilename, type PinnedUpstreamArchive }
 
-/** A family's own archives, static libraries and test oracles, or every packages/static-libs pin. */
-export type UpstreamArchiveSource = UpstreamArchiveFamily | typeof STATIC_LIBS_ARCHIVE_SOURCE
+/**
+ * A family's own archives plus its static libraries, everything Blender links, or every
+ * packages/static-libs pin.
+ */
+export type UpstreamArchiveSource =
+  | UpstreamArchiveFamily
+  | typeof FAMILY.BLENDER
+  | typeof STATIC_LIBS_ARCHIVE_SOURCE
 
 const UPSTREAM_ARCHIVE_SOURCES: readonly UpstreamArchiveSource[] = (
   UPSTREAM_ARCHIVE_FAMILIES as readonly UpstreamArchiveSource[]
-).concat(STATIC_LIBS_ARCHIVE_SOURCE)
+).concat(FAMILY.BLENDER, STATIC_LIBS_ARCHIVE_SOURCE)
 
 function isUpstreamArchiveSource(value: string): value is UpstreamArchiveSource {
-  return value === STATIC_LIBS_ARCHIVE_SOURCE || isUpstreamArchiveFamily(value)
+  return (UPSTREAM_ARCHIVE_SOURCES as readonly string[]).includes(value)
 }
 
 export function pinnedUpstreamArchivesForFamily(
@@ -46,6 +53,7 @@ export function pinnedUpstreamArchivesForSource(
   if (source === STATIC_LIBS_ARCHIVE_SOURCE) {
     return pinnedStaticLibraryArchives(repoRoot, Object.values(STATIC_LIBRARY))
   }
+  if (source === FAMILY.BLENDER) return pinnedBlenderArchives(repoRoot)
   return pinnedUpstreamArchivesForFamily(source, repoRoot).concat(
     pinnedOracleArchivesForFamily(source, repoRoot),
   )
