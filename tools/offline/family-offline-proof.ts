@@ -12,6 +12,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { readFamilyInventory, type OnboardedFamily } from "../family-spec.ts"
 import { guestVerification, findLinkedRoute } from "../linked-artifacts.ts"
+import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
@@ -66,13 +67,6 @@ export {
   type RawRouteInput,
   type RebuiltRawArtifactSummary,
 }
-
-const PYTHON_REQUIRED_IMPORTS = [
-  "runtime_proc.process_id",
-  "runtime_fs.cwd_route",
-  "runtime_net.socket",
-  "runtime_net.sendto",
-] as const
 
 const REPLAY_RUNNER = {
   BUN: "bun",
