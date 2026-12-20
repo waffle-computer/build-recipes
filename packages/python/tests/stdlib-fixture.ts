@@ -1,4 +1,5 @@
-import { writeFileSync } from "node:fs"
+import assert from "node:assert/strict"
+import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
@@ -6,27 +7,38 @@ import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descripto
 import { pythonSource, sha256 } from "../scripts/python-source.ts"
 import {
   archiveName,
+  assertSelectedLibPaths,
   pythonFileCount,
   pythonStartupRouteId,
+  STDLIB_SELECTED_PATHS_SHA256,
   toReleaseStdlibDescriptor,
 } from "../scripts/stdlib.ts"
 import type { PythonStdlib } from "../src/stdlib-tar.ts"
 
 const generated = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15"
-const standard = {
+const standardBuild: Readonly<Record<string, string>> = {
+  "cross-build/wasm32-wasip1/pybuilddir.txt": "build/lib.wasi-wasm32-3.15",
+  [`${generated}/_missing_stdlib_info.py`]: "missing = ()\n",
+  [`${generated}/build-details.json`]: "{}",
+  [`${generated}/_sysconfig_vars__wasi_wasm32-wasi.json`]: "{}",
+  [`${generated}/_sysconfigdata__wasi_wasm32-wasi.py`]: "build_time_vars = {}\n",
+}
+const standard: Readonly<Record<string, string>> = {
   "Lib/os.py": "# os\n",
   "Lib/empty.py": "",
-  "cross-build/wasm32-wasip1/pybuilddir.txt": "build/lib.wasi-wasm32-3.15",
-  [generated + "/_missing_stdlib_info.py"]: "missing = ()\n",
-  [generated + "/build-details.json"]: "{}",
-  [generated + "/_sysconfig_vars__wasi_wasm32-wasi.json"]: "{}",
-  [generated + "/_sysconfigdata__wasi_wasm32-wasi.py"]: "build_time_vars = {}\n",
+  ...standardBuild,
 }
 
-const fullRequired: Readonly<Record<string, string>> = {
-  "Lib/unittest/__init__.py": "# unittest\n",
-  "Lib/ensurepip/__init__.py": "# ensurepip\n",
-  "Lib/zoneinfo/__init__.py": "# zoneinfo\n",
+const selectedManifest = JSON.parse(
+  readFileSync(resolve(import.meta.dirname, "../third-party/cpython/selected-stdlib.json"), "utf8"),
+) as { readonly sha256: string; readonly files: readonly string[] }
+assert.equal(selectedManifest.sha256, STDLIB_SELECTED_PATHS_SHA256)
+assertSelectedLibPaths(selectedManifest.files)
+
+const fullBase: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(selectedManifest.files.map((rel) => [`Lib/${rel}`, ""])),
+  "Lib/os.py": "# os\n",
+  ...standardBuild,
 }
 
 export function sampleArchive(
@@ -35,7 +47,7 @@ export function sampleArchive(
   omit: readonly string[] = [],
 ) {
   const omitted = new Set(omit)
-  const base = full ? { ...standard, ...fullRequired, ...extra } : { ...standard, ...extra }
+  const base = full ? { ...fullBase, ...extra } : { ...standard, ...extra }
   const files = Object.entries(base)
     .filter(([path]) => !omitted.has(path))
     .map(([path, body]) => ({
@@ -43,13 +55,8 @@ export function sampleArchive(
       bytes: Buffer.from(body),
       mode: 0o644,
     }))
-  if (full) {
-    let index = 0
-    while (files.length < pythonFileCount) {
-      const path = `Lib/selected_${index++}.py`
-      if (omitted.has(path)) continue
-      files.push({ path, bytes: Buffer.alloc(0), mode: 0o644 })
-    }
+  if (full && Object.keys(extra).length === 0 && omit.length === 0) {
+    assert.equal(files.length, pythonFileCount)
   }
   const archive = createDeterministicTarGz(files)
   const descriptor: PythonStdlib = {

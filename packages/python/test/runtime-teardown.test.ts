@@ -51,7 +51,7 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
   )
   const rawWasm = minimalWasmGuest()
   writeFileSync(join(producerDir, "python.wasm"), rawWasm)
-  const descriptor = stagePythonPayload(initialLib, host, producerDir)
+  const descriptor = stagePythonPayload(initialLib, host, producerDir, { verifyComplete: false })
   writeFileSync(join(producerDir, "python.NOTICES.txt"), "CPython notices\n")
   writeFileSync(join(producerDir, "python-licenses.json"), '{"files":[]}\n')
   const assets = Object.fromEntries(

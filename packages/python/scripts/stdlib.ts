@@ -13,7 +13,6 @@ import {
   BUILD_PREFIX,
   isPrunedArchivePath,
   isPrunedLibPath,
-  PRUNED_STDLIB_PREFIXES,
   PRUNED_STDLIB_SUBTREES,
   StdlibTar,
   type PythonInventory,
@@ -22,18 +21,11 @@ import {
 import {
   generatedPythonFiles,
   pythonSource,
-  regularFiles,
   selectStdlibLibFiles,
   sha256,
 } from "./python-source.ts"
 
-export {
-  isPrunedArchivePath,
-  isPrunedLibPath,
-  PRUNED_STDLIB_PREFIXES,
-  PRUNED_STDLIB_SUBTREES,
-  selectStdlibLibFiles,
-}
+export { isPrunedArchivePath, isPrunedLibPath, PRUNED_STDLIB_SUBTREES, selectStdlibLibFiles }
 export const pythonStartupRouteId = "python-cpython-c"
 export const archiveName = "python-stdlib.tgz"
 export const producerAssets = [
@@ -42,6 +34,7 @@ export const producerAssets = [
   "python.NOTICES.txt",
   "python-licenses.json",
 ].toSorted()
+const LIB_PREFIX = "Lib/"
 const markerPath = `${BUILD_PREFIX}/pybuilddir.txt`
 const generatedPrefix = `${BUILD_PREFIX}/${BUILD_DIRECTORY}`
 const generatedFiles = [
@@ -51,18 +44,32 @@ const generatedFiles = [
   "build-details.json",
 ].map((name) => `${generatedPrefix}/${name}`)
 const buildFiles = [markerPath].concat(generatedFiles).toSorted()
-export const requiredRetainedStdlibFiles: readonly string[] = [
-  "Lib/os.py",
-  "Lib/unittest/__init__.py",
-  "Lib/ensurepip/__init__.py",
-  "Lib/zoneinfo/__init__.py",
-]
 // 2,643 upstream Lib files minus 2,012 pruned (Lib/test, Lib/idlelib, Lib/tkinter, Lib/turtledemo)
 // = 631 selected Lib files, plus pybuilddir.txt and the four generated files.
 export const pythonLibFileCount = 631
 export const pythonBuildFileCount = buildFiles.length
 export const pythonFileCount = pythonLibFileCount + pythonBuildFileCount
+/** SHA-256 of the sorted newline-terminated list of the 631 selected `Lib/`-relative paths. */
+export const STDLIB_SELECTED_PATHS_SHA256 =
+  "0a1bd49b3b5fce5b81e20f67bf53801447c3cefc9471ae94238f02aa7a76f740"
 const fileMode = 0o644
+
+export function selectedLibPathsHash(libRelativePaths: readonly string[]): string {
+  return sha256(`${libRelativePaths.toSorted().join("\n")}\n`)
+}
+
+export function assertSelectedLibPaths(libRelativePaths: readonly string[]): void {
+  assert.equal(
+    libRelativePaths.length,
+    pythonLibFileCount,
+    "Selected CPython stdlib Lib file count",
+  )
+  assert.equal(
+    selectedLibPathsHash(libRelativePaths),
+    STDLIB_SELECTED_PATHS_SHA256,
+    "Selected CPython stdlib path inventory mismatch",
+  )
+}
 
 export function toReleaseStdlibDescriptor(descriptor: PythonStdlib): PythonStdlibDescriptor {
   return {
@@ -88,7 +95,7 @@ export function fromReleaseStdlibDescriptor(descriptor: PythonStdlibDescriptor):
   }
 }
 
-function tree(root: string, prefix: string, names = regularFiles(root)): TarEntry[] {
+function tree(root: string, prefix: string, names: readonly string[]): TarEntry[] {
   return names.map((name) => ({
     path: `${prefix}/${name}`,
     mode: fileMode,
@@ -96,11 +103,22 @@ function tree(root: string, prefix: string, names = regularFiles(root)): TarEntr
   }))
 }
 
-export function stagePythonPayload(initialLib: string, host: string, output: string): PythonStdlib {
+export interface StagePythonPayloadOptions {
+  readonly verifyComplete?: boolean
+}
+
+export function stagePythonPayload(
+  initialLib: string,
+  host: string,
+  output: string,
+  options: StagePythonPayloadOptions = {},
+): PythonStdlib {
   const marker = readFileSync(resolve(host, "pybuilddir.txt"))
   assert.equal(marker.toString().trim(), BUILD_DIRECTORY, "Unexpected pybuilddir.txt")
+  const selectedLib = selectStdlibLibFiles(initialLib)
+  if (options.verifyComplete !== false) assertSelectedLibPaths(selectedLib)
   const generated = resolve(host, BUILD_DIRECTORY)
-  const entries = tree(initialLib, "Lib", selectStdlibLibFiles(initialLib)).concat(
+  const entries = tree(initialLib, "Lib", selectedLib).concat(
     tree(generated, generatedPrefix, generatedPythonFiles(generated)),
     [{ path: markerPath, mode: fileMode, bytes: marker }],
   )
@@ -166,13 +184,15 @@ function assertSelectedStdlibArchive(files: ReadonlyMap<string, Uint8Array>): vo
   const paths = Array.from(files.keys())
   const actualBuildFiles = paths.filter((name) => name.startsWith(`${BUILD_PREFIX}/`)).toSorted()
   assert.deepEqual(actualBuildFiles, buildFiles, "Unexpected generated Python files")
-  for (const name of paths) {
-    assert.ok(!isPrunedArchivePath(name), `Pruned CPython stdlib subtree present: ${name}`)
-    assert.ok(!name.split("/").includes("__pycache__"), `Unexpected Python bytecode cache: ${name}`)
-  }
-  for (const required of requiredRetainedStdlibFiles) {
-    assert.ok(files.has(required), `Missing required retained Python stdlib file: ${required}`)
-  }
+  const libPaths = paths
+    .filter((name) => name.startsWith(LIB_PREFIX))
+    .map((name) => name.slice(LIB_PREFIX.length))
+  assert.equal(
+    libPaths.length + actualBuildFiles.length,
+    files.size,
+    "Unexpected non-Lib archive path",
+  )
+  assertSelectedLibPaths(libPaths)
 }
 
 export function assertPythonProducerReceipt(directory: string, original: Buffer, staged = false) {

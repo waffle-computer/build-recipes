@@ -39,9 +39,11 @@ files under the excluded `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turt
 `Lib/unittest`, `Lib/zoneinfo`, and `Lib/ensurepip` (including its bundled `pip` wheel) remain in
 the selected inventory; CPython's original unmodified source tree stays intact during
 `pythoninfo-host`, and pruning is driven at staging and notice generation time from one canonical
-exclusion list (`PRUNED_STDLIB_SUBTREES` in `src/stdlib-tar.ts`). The build excludes generated
-`__pycache__` directories because their contents depend on which modules the build and guest
-interpreters imported.
+exclusion list (`PRUNED_STDLIB_SUBTREES` in `src/stdlib-tar.ts`). Both payload production and
+receipt verification validate the complete sorted 631-file `Lib` path set against its pinned
+SHA-256 (`STDLIB_SELECTED_PATHS_SHA256` / `third-party/cpython/selected-stdlib.json`). The build
+excludes generated `__pycache__` directories because their contents depend on which modules the
+build and guest interpreters imported.
 
 The producer writes `python.wasm`, `python-stdlib.tgz`, `python.NOTICES.txt`, and
 `python-licenses.json` into the producer output directory, records their four SHA-256 digests and

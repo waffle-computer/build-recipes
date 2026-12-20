@@ -6,7 +6,14 @@ import { test } from "node:test"
 import { producerFixture } from "../tests/stdlib-fixture.ts"
 import { qualifyExistingPythonArtifact } from "./build-python.ts"
 import { verifyPythonReceipt } from "./stage-assets.ts"
-import { PRUNED_STDLIB_SUBTREES, pythonFileCount, requiredRetainedStdlibFiles } from "./stdlib.ts"
+import { PRUNED_STDLIB_SUBTREES, pythonFileCount } from "./stdlib.ts"
+
+const ORDINARY_RETAINED_FILE = "Lib/unittest/loader.py"
+const REQUIRED_RETAINED_SAMPLES: readonly string[] = [
+  "Lib/unittest/__init__.py",
+  "Lib/ensurepip/__init__.py",
+  "Lib/zoneinfo/__init__.py",
+]
 
 test("staging requires an accepted receipt and exact shared command-cwd provenance", async () => {
   const parent = resolve(import.meta.dirname, "../.build")
@@ -57,26 +64,54 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
 
     // Same-count substitutions must be rejected even when payloadFiles equals pythonFileCount.
     const cache = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15/__pycache__/stale.pyc"
-    const substitutedGenerated = producerFixture(root, Uint8Array.of(1), false, {
-      [cache]: "stale",
-    })
+    const substitutedGenerated = producerFixture(
+      root,
+      Uint8Array.of(1),
+      false,
+      { [cache]: "stale" },
+      [ORDINARY_RETAINED_FILE],
+    )
     assert.equal(substitutedGenerated.payloadFiles, receipt.payloadFiles)
     assert.throws(
       () => verifyPythonReceipt(root, put(substitutedGenerated)),
       /generated Python files/,
     )
 
-    const libCache = producerFixture(root, Uint8Array.of(1), false, {
-      "Lib/__pycache__/stale.pyc": "stale",
-    })
+    const swappedModule = producerFixture(
+      root,
+      Uint8Array.of(1),
+      false,
+      { "Lib/unittest/decoyx.py": "# decoy\n" },
+      [ORDINARY_RETAINED_FILE],
+    )
+    assert.equal(swappedModule.payloadFiles, receipt.payloadFiles)
+    assert.throws(
+      () => verifyPythonReceipt(root, put(swappedModule)),
+      /Selected CPython stdlib path inventory mismatch/,
+    )
+
+    const libCache = producerFixture(
+      root,
+      Uint8Array.of(1),
+      false,
+      { "Lib/__pycache__/stale.pyc": "stale" },
+      [ORDINARY_RETAINED_FILE],
+    )
     assert.equal(libCache.payloadFiles, receipt.payloadFiles)
-    assert.throws(() => verifyPythonReceipt(root, put(libCache)), /bytecode cache/)
+    assert.throws(
+      () => verifyPythonReceipt(root, put(libCache)),
+      /Selected CPython stdlib path inventory mismatch/,
+    )
 
     for (const subtree of PRUNED_STDLIB_SUBTREES) {
       const prunedPath = `Lib/${subtree}/decoy.py`
-      const substitutedPruned = producerFixture(root, Uint8Array.of(1), false, {
-        [prunedPath]: "# decoy\n",
-      })
+      const substitutedPruned = producerFixture(
+        root,
+        Uint8Array.of(1),
+        false,
+        { [prunedPath]: "# decoy\n" },
+        [ORDINARY_RETAINED_FILE],
+      )
       assert.equal(substitutedPruned.payloadFiles, receipt.payloadFiles)
       assert.throws(
         () => verifyPythonReceipt(root, put(substitutedPruned)),
@@ -84,8 +119,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
       )
     }
 
-    for (const required of requiredRetainedStdlibFiles) {
-      if (required === "Lib/os.py") continue
+    for (const required of REQUIRED_RETAINED_SAMPLES) {
       const missingRetained = producerFixture(
         root,
         Uint8Array.of(1),
@@ -96,7 +130,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
       assert.equal(missingRetained.payloadFiles, receipt.payloadFiles)
       assert.throws(
         () => verifyPythonReceipt(root, put(missingRetained)),
-        /Missing required retained Python stdlib file/,
+        /Selected CPython stdlib path inventory mismatch/,
       )
     }
   } finally {

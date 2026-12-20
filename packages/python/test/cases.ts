@@ -1,3 +1,5 @@
+import { PRUNED_STDLIB_SUBTREES } from "../src/stdlib-tar.ts"
+
 export const cases = [
   {
     script: "script with spaces.py",
@@ -84,6 +86,39 @@ else:
   ],
   status: 0,
   stdout: "True\n",
+} as const
+
+const DISABLED_C_TEST_MODULES = [
+  "_testbuffer",
+  "_testcapi",
+  "_testclinic",
+  "_testclinic_limited",
+  "_testinternalcapi",
+  "_testlimitedcapi",
+  "_xxtestfuzz",
+  "xxsubtype",
+] as const
+
+export const selectedStdlibProbeCase = {
+  name: "selected stdlib, zoneinfo, ensurepip, and disabled C test modules match contract",
+  kind: "command",
+  args: [
+    "-c",
+    `import ensurepip, importlib.util, sys, sysconfig, zoneinfo
+pruned = ${JSON.stringify(PRUNED_STDLIB_SUBTREES)}
+c_tests = ${JSON.stringify(DISABLED_C_TEST_MODULES)}
+print(
+    zoneinfo.ZoneInfo.__name__,
+    "/usr/share/zoneinfo" in zoneinfo.TZPATH,
+    ensurepip.version(),
+    sysconfig.get_config_var("TEST_MODULES"),
+    [m for m in pruned if importlib.util.find_spec(m) is not None],
+    [m for m in c_tests if m in sys.builtin_module_names],
+)`,
+  ],
+  status: 0,
+  stdout: "ZoneInfo True 26.2.2 no [] []\n",
+  stderr: "",
 } as const
 
 export const publicUsageCases: readonly PublicUsageCase[] = [
@@ -187,17 +222,7 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
     stdout: "",
     stderrIncludes: "Ran 1 test",
   },
-  {
-    name: "zoneinfo imports cleanly and exposes standard TZPATH",
-    kind: "command",
-    args: [
-      "-c",
-      "import zoneinfo; print(zoneinfo.ZoneInfo.__name__, '/usr/share/zoneinfo' in zoneinfo.TZPATH)",
-    ],
-    status: 0,
-    stdout: "ZoneInfo True\n",
-    stderr: "",
-  },
+  selectedStdlibProbeCase,
   {
     name: "ensurepip version and venv --without-pip remain available",
     kind: "command",
@@ -207,17 +232,6 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
     ],
     status: 0,
     stdout: "26.2.2 True\n",
-    stderr: "",
-  },
-  {
-    name: "pruned stdlib trees and disabled C test modules are absent",
-    kind: "command",
-    args: [
-      "-c",
-      "import importlib.util, sys, sysconfig; pruned = ('test', 'idlelib', 'tkinter', 'turtledemo'); c_tests = ('_testbuffer', '_testcapi', '_testclinic', '_testclinic_limited', '_testinternalcapi', '_testlimitedcapi', '_xxtestfuzz', 'xxsubtype'); print(sysconfig.get_config_var('TEST_MODULES'), [m for m in pruned if importlib.util.find_spec(m) is not None], [m for m in c_tests if m in sys.builtin_module_names])",
-    ],
-    status: 0,
-    stdout: "no [] []\n",
     stderr: "",
   },
 ]

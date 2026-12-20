@@ -6,9 +6,6 @@ export const BUILD_DIRECTORY = "build/lib.wasi-wasm32-3.15"
 export const BUILD_PREFIX = "cross-build/wasm32-wasip1"
 /** Top-level `Lib/` subtrees omitted from `python-stdlib.tgz`. */
 export const PRUNED_STDLIB_SUBTREES = ["test", "idlelib", "tkinter", "turtledemo"] as const
-export const PRUNED_STDLIB_PREFIXES: readonly string[] = PRUNED_STDLIB_SUBTREES.map(
-  (subtree) => `Lib/${subtree}/`,
-)
 const LIB_PREFIX = "Lib/"
 const MARKER = `${BUILD_PREFIX}/pybuilddir.txt`
 const GENERATED = `${BUILD_PREFIX}/${BUILD_DIRECTORY}/`

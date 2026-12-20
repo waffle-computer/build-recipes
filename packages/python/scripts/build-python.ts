@@ -42,7 +42,7 @@ import {
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
-import { loadAverageCase } from "../test/cases.ts"
+import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import {
   combinedPythonNotices,
@@ -493,12 +493,9 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
       stdout: "1 True\n",
     },
     {
-      args: [
-        "-c",
-        "import ensurepip, importlib.util, sys, sysconfig, zoneinfo; pruned = ('test', 'idlelib', 'tkinter', 'turtledemo'); c_tests = ('_testbuffer', '_testcapi', '_testclinic', '_testclinic_limited', '_testinternalcapi', '_testlimitedcapi', '_xxtestfuzz', 'xxsubtype'); print(zoneinfo.ZoneInfo.__name__, '/usr/share/zoneinfo' in zoneinfo.TZPATH, ensurepip.version(), sysconfig.get_config_var('TEST_MODULES'), [m for m in pruned if importlib.util.find_spec(m) is not None], [m for m in c_tests if m in sys.builtin_module_names])",
-      ],
-      status: 0,
-      stdout: "ZoneInfo True 26.2.2 no [] []\n",
+      args: selectedStdlibProbeCase.args,
+      status: selectedStdlibProbeCase.status,
+      stdout: selectedStdlibProbeCase.stdout,
     },
   ]
 }
