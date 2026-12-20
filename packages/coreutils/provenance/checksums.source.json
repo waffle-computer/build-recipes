@@ -117,12 +117,12 @@
     "sha256": "29953405eaa3dcc41c37d1621d55b6a47eee93e05613e439e73295029740b10c"
   },
   "localChanges": [
-    "The selected-I/O patch changes only checksum readers/writers, legacy sum and help/version output, and checksum record parsing in the generated dependency source. No shared runtime source changes.",
+    "The selected-I/O patch changes only checksum readers/writers, legacy sum and help/version output, checksum record parsing, compact CRC-32/CRC32B digest selection (crc crate replacing crc-fast), and wide u64 byte-length accounting in the generated dependency source. No shared runtime source changes.",
     "Each local bin records the real initial standard-descriptor errors and calls the upstream uucore::bin!(uu_<utility>) entry. The recorded errors are returned only when that descriptor is selected for I/O, before later file opens can reuse a missing descriptor number. The crate has its own Cargo workspace and lockfile.",
     "Working directory setup comes from Waffle's waffle-process.o profile, with no local cwd adapter, so relative file operands follow the request cwd even when PWD names another directory or is absent.",
     "The coreutils family build runs one locale-selected Cargo build per checksum utility through the shared patched-libc environment, release settings, verifier and family stager. Each guest embeds only its English utility catalog, the common uucore catalogs and, except for legacy sum, checksum_common. The locale selection binds the owned source receipt hash, and each locale proof retains the generated catalog source.",
     "The Waffle test loads each guest lazily through the real runtime process worker and compares frozen stdout/status/stderr-presence observations after native oracle identity verification.",
-    "The package-local preparation helper exports the exact pinned Git revision, applies the owned patch, copies the I/O adapter and parser regressions, and seals every generated source file. Cargo patches are isolated to this checksum workspace. All upstream notices remain intact."
+    "The package-local preparation helper exports the exact pinned Git revision, applies the owned patch, copies the I/O adapter and parser/CRC regressions, and seals every generated source file. Cargo patches are isolated to this checksum workspace. All upstream notices remain intact."
   ],
   "oracle": {
     "fixture": "fixtures/checksums.json",
@@ -134,7 +134,7 @@
       "TZ": "UTC"
     },
     "native": "GNU coreutils 9.12",
-    "fixtureSha256": "bf4a3a78d8347c223a6168ce9df9b92c7a426ace567505d9201b82843de53c21"
+    "fixtureSha256": "2431c6272ef90c8afb6ff3de40dd2dbd3d8a7e603412ada988819cb59bbf1424"
   },
   "streaming": {
     "digestReader": "src/uucore/src/lib/features/checksum/mod.rs:522",
@@ -143,13 +143,15 @@
   },
   "dependencyPatch": {
     "path": "crates/checksums/patches/selected-io-and-escaped-records.patch",
-    "sha256": "0eb78cf7dab8d1d8a00727a948dbd6ec38ee60142d1a09c100c6579c25ec3a1b",
+    "sha256": "2e28fbb2196d01b5f126ac8b1279a3f9d860fa34d8e95456b64fb2a0928877fe",
     "preparation": "scripts/prepare-checksum-source.ts",
     "generatedSource": ".sources/checksums",
     "changes": [
       "Use selected raw WASI fd_read/fd_write operations instead of Rust stdio wrappers that hide absent descriptors. Named-file-only reads never touch fd0, and output-free verification never touches fd1.",
       "Propagate verification report write errors. Preserve existing streaming buffers and process cancellation.",
-      "Strip the optional escape marker before untagged digest parsing, decode marked filenames once, and preserve unmarked filename bytes."
+      "Strip the optional escape marker before untagged digest parsing, decode marked filenames once, and preserve unmarked filename bytes.",
+      "Replace crc-fast with the compact crc crate (CRC_32_CKSUM and CRC_32_ISO_HDLC) in uucore to eliminate duplicated 16-lane software tables across wasm32 checksum binaries.",
+      "Keep u64 byte counts through Crc length folding, digest_reader, and write_legacy_checksum so byte lengths do not narrow or roll over at 2^32 on wasm32."
     ]
   }
 }

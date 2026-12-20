@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { test } from "bun:test"
@@ -15,6 +16,8 @@ import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-
 import { checksumNames } from "../scripts/programs.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 import {
+  checksumOracle,
+  deterministicBytes,
   readFixture,
   streamingInput,
   verifyFixture,
@@ -150,6 +153,55 @@ async function assertStreaming(
   }
 }
 
+async function assertFragmentedCksumStreaming(
+  session: FamilyAcceptanceSession,
+  algorithm: "crc" | "crc32b",
+) {
+  const chunkSizes = [1, 3, 7, 13, 255, 256, 4097, 16385, 32768, 11751] as const
+  const totalBytes = chunkSizes.reduce((sum, size) => sum + size, 0)
+  assert.equal(totalBytes, 65_536)
+  const payload = deterministicBytes(totalBytes)
+  const expected = spawnSync(checksumOracle().utilities.cksum.path, [`--algorithm=${algorithm}`], {
+    env: { PATH: "/usr/bin:/bin", HOME: "/tmp/spec", LC_ALL: "C", TZ: "UTC" },
+    input: payload,
+    timeout: 5000,
+  })
+  assert.equal(expected.error, undefined)
+  assert.equal(expected.signal, null)
+  assert.equal(expected.status, 0)
+
+  session.resetOutput()
+  const [reader, writer] = session.pipe()
+  const stdin = session.descriptors.open(reader, (1n << 1n) | (1n << 21n) | (1n << 27n), 0n)
+  let running: RunningProgram | undefined
+  let exited = false
+  const deadline = setTimeout(() => {
+    void running?.interrupt()
+  }, 10_000)
+  try {
+    running = await session.spawn(request(["cksum", `--algorithm=${algorithm}`], stdin))
+    let offset = 0
+    for (const size of chunkSizes) {
+      await writeChunk(writer, payload.subarray(offset, offset + size))
+      offset += size
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 1))
+    }
+    writer.close()
+    const exit = await running.exit
+    exited = true
+    assert.equal(exit.status, 0)
+    await session.waitForOutput(expected.stdout.toString("utf8"))
+  } finally {
+    clearTimeout(deadline)
+    writer.close()
+    if (running && !exited) {
+      await running.interrupt()
+      await running.exit
+    }
+    session.descriptors.close(stdin)
+  }
+}
+
 async function observations(
   session: FamilyAcceptanceSession,
   fixture: ChecksumFixture,
@@ -172,6 +224,8 @@ async function observations(
   await checksumRegressions(session)
   await assertStreaming(session, fixture.stream, false)
   await assertStreaming(session, fixture.stream, true)
+  await assertFragmentedCksumStreaming(session, "crc")
+  await assertFragmentedCksumStreaming(session, "crc32b")
   assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
   const supervisor = await (await session.runtime.processes()).ready()
   assert.ok(Array.from(supervisor.table.values()).every((record) => record.image.request === null))
