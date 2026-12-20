@@ -151,6 +151,30 @@ function installSysroot(
   execFileSync(command, commandArgs, { cwd: REPO_ROOT, env, stdio: "inherit" })
 }
 
+export interface PinnedLibcArchiveAsset {
+  readonly url: string
+  readonly asset: string
+  readonly sha256: string
+}
+
+export function downloadAllAssets(
+  pin: ReturnType<VerifiedInstalledSdk["tooling"]["readWasiLibcPin"]>,
+): readonly PinnedLibcArchiveAsset[] {
+  const targets: readonly WasiTarget[] = [wasiTarget, WASI_THREADS_TARGET]
+  const assets: PinnedLibcArchiveAsset[] = [
+    { url: pin.sourceUrl, asset: pin.sourceAsset, sha256: pin.sourceSha256 },
+  ]
+  for (const target of targets) {
+    const sysroot = pin.sysroots[target]
+    const cxxSysroot = pin.cxxSysroots[target]
+    assets.push(
+      { url: sysroot.url, asset: sysroot.asset, sha256: sysroot.sha256 },
+      { url: cxxSysroot.url, asset: cxxSysroot.asset, sha256: cxxSysroot.sha256 },
+    )
+  }
+  return assets
+}
+
 async function main(): Promise<void> {
   const args = parseProvisionArgs(process.argv.slice(2))
   const lock = readCommittedSdkLock(REPO_ROOT)
@@ -160,19 +184,7 @@ async function main(): Promise<void> {
   const pin = sdk.tooling.readWasiLibcPin(sdk.inputs.root)
 
   if (args.mode === MODE.DOWNLOAD_ALL) {
-    const assets = [
-      { url: pin.sourceUrl, asset: pin.sourceAsset, sha256: pin.sourceSha256 },
-      {
-        url: pin.sysroots["wasm32-wasip1"].url,
-        asset: pin.sysroots["wasm32-wasip1"].asset,
-        sha256: pin.sysroots["wasm32-wasip1"].sha256,
-      },
-      {
-        url: pin.sysroots["wasm32-wasip1-threads"].url,
-        asset: pin.sysroots["wasm32-wasip1-threads"].asset,
-        sha256: pin.sysroots["wasm32-wasip1-threads"].sha256,
-      },
-    ]
+    const assets = downloadAllAssets(pin)
     const results = []
     for (const item of assets) {
       results.push(

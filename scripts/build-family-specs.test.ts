@@ -2,9 +2,10 @@ import { expect, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, readWasiLibcPin, wasiTarget } from "@waffle-os/runtime/tooling"
 import { ensureMesonVenv } from "../packages/wink/scripts/build-wink.ts"
 import { applyEnvOverrides, restoreEnv } from "../packages/wink/scripts/common.ts"
+import { downloadAllAssets } from "./provision-wasi-libc.ts"
 import {
   FAMILY_BUILD_GATES,
   FAMILY_RESTORE_GATES,
@@ -251,4 +252,17 @@ test("wink meson host environment fails closed offline when absent and succeeds 
     restoreEnv(saved)
     rmSync(scratch, { recursive: true, force: true })
   }
+})
+
+test("provision-wasi-libc --download-all includes source, C sysroots, and C++ sysroots", () => {
+  const runtimeRoot = join(REPO_ROOT, "node_modules", "@waffle-os", "runtime")
+  const pin = readWasiLibcPin(runtimeRoot)
+  const assets = downloadAllAssets(pin)
+  const assetNames = assets.map((entry) => entry.asset)
+  expect(assets).toHaveLength(5)
+  expect(assetNames).toContain(pin.sourceAsset)
+  expect(assetNames).toContain(pin.sysroots[wasiTarget].asset)
+  expect(assetNames).toContain(pin.sysroots[WASI_THREADS_TARGET].asset)
+  expect(assetNames).toContain(pin.cxxSysroots[wasiTarget].asset)
+  expect(assetNames).toContain(pin.cxxSysroots[WASI_THREADS_TARGET].asset)
 })
