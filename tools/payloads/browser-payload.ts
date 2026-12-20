@@ -565,19 +565,41 @@ function collectMountedTargets(
   }
 }
 
+interface ExclusiveBatchState {
+  cursor: number
+  failed: boolean
+  firstError: unknown
+}
+
+async function runExclusiveWorker(
+  filesystem: PayloadMountFilesystem,
+  entries: readonly (readonly [string, Uint8Array])[],
+  state: ExclusiveBatchState,
+): Promise<void> {
+  while (!state.failed && state.cursor < entries.length) {
+    const [targetPath, bytes] = entries[state.cursor++]!
+    try {
+      await filesystem.writeFile(targetPath, bytes, { exclusive: true })
+    } catch (error) {
+      if (!state.failed) {
+        state.failed = true
+        state.firstError = error
+      }
+      return
+    }
+  }
+}
+
 async function writeExclusiveBatch(
   filesystem: PayloadMountFilesystem,
   entries: readonly (readonly [string, Uint8Array])[],
 ): Promise<void> {
-  let cursor = 0
+  const state: ExclusiveBatchState = { cursor: 0, failed: false, firstError: undefined }
   const workerCount = Math.min(WRITE_CONCURRENCY, entries.length)
-  const worker = async (): Promise<void> => {
-    while (cursor < entries.length) {
-      const [targetPath, bytes] = entries[cursor++]!
-      await filesystem.writeFile(targetPath, bytes, { exclusive: true })
-    }
-  }
-  await Promise.all(Array.from({ length: workerCount }, () => worker()))
+  await Promise.allSettled(
+    Array.from({ length: workerCount }, () => runExclusiveWorker(filesystem, entries, state)),
+  )
+  if (state.failed) throw state.firstError
 }
 
 /**

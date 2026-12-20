@@ -400,8 +400,8 @@ function runValidateCli(argv: readonly string[]): void {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
-    if (arg === "--family") familyRaw = argv[++index]
-    else if (arg === "--release-commit") releaseCommit = argv[++index]
+    if (arg === "--family") familyRaw = assertNonEmptyString(argv[++index], arg)
+    else if (arg === "--release-commit") releaseCommit = assertNonEmptyString(argv[++index], arg)
     else if (arg === "--repo-root") repoRoot = resolve(assertNonEmptyString(argv[++index], arg))
     else if (arg === "--profile") {
       const profile = assertNonEmptyString(argv[++index], "--profile")

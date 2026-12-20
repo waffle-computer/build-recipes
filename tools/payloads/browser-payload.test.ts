@@ -262,6 +262,48 @@ describe("generic browser payload tar parser and mount hydrator", () => {
     expect(decoder.decode(prePopulated.files.get("/usr/bin/blender"))).toBe("installed-binary")
   })
 
+  test("hydrateMountedPayloads settles all in-flight writes and starts none after rejection", async () => {
+    let rejected = false
+    let startedAfterReject = 0
+    let completedAfterReject = 0
+    let inFlight = 0
+    const started: string[] = []
+    const fs: PayloadMountFilesystem = {
+      async mkdirp() {},
+      async writeFile(path) {
+        if (rejected) startedAfterReject += 1
+        started.push(path)
+        inFlight += 1
+        try {
+          if (path.endsWith("/f01.txt")) {
+            await Promise.resolve()
+            throw new Error(`EEXIST: file already exists: ${path}`)
+          }
+          await new Promise((resolve) => setTimeout(resolve, 15))
+          if (rejected) completedAfterReject += 1
+        } finally {
+          inFlight -= 1
+        }
+      },
+    }
+    const entries = new Map<string, Uint8Array>(
+      Array.from({ length: 20 }, (_, i) => [
+        `f${String(i).padStart(2, "0")}.txt`,
+        encoder.encode(`payload-${i}`),
+      ]),
+    )
+    await assert.rejects(
+      hydrateMountedPayloads(fs, [{ label: "test/batch", mountPath: "/mnt", files: entries }]),
+      /EEXIST: file already exists: \/mnt\/f01\.txt/,
+    )
+    rejected = true
+    expect(inFlight).toBe(0)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(startedAfterReject).toBe(0)
+    expect(completedAfterReject).toBe(0)
+    expect(started.length).toBeLessThan(20)
+  })
+
   test("gunzipBounded names the caller label on overflow", async () => {
     const archive = createDeterministicTarGz([
       { path: "a.txt", bytes: encoder.encode("hello world"), mode: 0o644 },

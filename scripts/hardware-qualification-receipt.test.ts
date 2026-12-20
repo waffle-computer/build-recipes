@@ -512,6 +512,41 @@ describe("committed hardware receipts at release assembly", () => {
           repo,
         ]),
       ).toMatch(/Duplicate --wasm-sha256 for program "blender"/)
+      expect(
+        runCliExpectFailure([
+          "validate",
+          emittedPcPath,
+          "--family",
+          FAMILY.BLENDER,
+          "--wasm-sha256",
+          `blender=${RELEASED_SHA}`,
+          "--profile",
+          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          ...checkFlags,
+          ...suiteFlags,
+          "--release-commit",
+          "",
+          "--repo-root",
+          repo,
+        ]),
+      ).toMatch(/--release-commit/)
+      expect(
+        runCliExpectFailure([
+          "validate",
+          emittedPcPath,
+          "--family",
+          FAMILY.BLENDER,
+          "--wasm-sha256",
+          `blender=${RELEASED_SHA}`,
+          "--profile",
+          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          ...checkFlags,
+          ...suiteFlags,
+          "--repo-root",
+          repo,
+          "--release-commit",
+        ]),
+      ).toMatch(/--release-commit/)
       expect(runCliExpectFailure(["emit", "--input", rawPcPath, "--output"])).toMatch(/--output/)
     } finally {
       rmSync(repo, { recursive: true, force: true })
