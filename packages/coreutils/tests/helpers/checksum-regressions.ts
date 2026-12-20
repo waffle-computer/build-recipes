@@ -181,10 +181,9 @@ export async function checksumRegressions(session: FamilyAcceptanceSession) {
     for (const [name, content] of files) {
       writeFileSync(resolve(root, name), content)
       await session.filesystem.writeFile(`${guestRoot}/${name}`, content)
-      if (typeof content === "string") {
-        writeFileSync(resolve(root, decoy, name), `decoy ${content}`)
-        await session.filesystem.writeFile(`${guestRoot}/${decoy}/${name}`, `decoy ${content}`)
-      }
+      if (typeof content !== "string") continue
+      writeFileSync(resolve(root, decoy, name), `decoy ${content}`)
+      await session.filesystem.writeFile(`${guestRoot}/${decoy}/${name}`, `decoy ${content}`)
     }
     const cases = descriptorCases().concat(cwdCases(), crcBoundaryCases())
     for (const invocation of cases) await compare(session, root, invocation)

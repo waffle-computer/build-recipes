@@ -20,7 +20,7 @@ interface ResolvedCrate {
   readonly manifest_path: string
 }
 
-function resolveChecksumCrateRoot(name: string): string {
+function resolveChecksumCrateRoots(names: readonly string[]): Map<string, string> {
   const raw = execFileSync(
     "cargo",
     [
@@ -38,9 +38,14 @@ function resolveChecksumCrateRoot(name: string): string {
   assert.ok(
     parsed && typeof parsed === "object" && "packages" in parsed && Array.isArray(parsed.packages),
   )
-  const entry = (parsed.packages as ResolvedCrate[]).find((pkg) => pkg.name === name)
-  assert.ok(entry, `Missing resolved crate ${name} in checksums lockfile`)
-  return dirname(entry.manifest_path)
+  const packages = parsed.packages as ResolvedCrate[]
+  const roots = new Map<string, string>()
+  for (const name of names) {
+    const entry = packages.find((pkg) => pkg.name === name)
+    assert.ok(entry, `Missing resolved crate ${name} in checksums lockfile`)
+    roots.set(name, dirname(entry.manifest_path))
+  }
+  return roots
 }
 
 test("the actual patched upstream record parsers decode escaped filenames once", () => {
@@ -95,16 +100,29 @@ test("the actual patched upstream CRC digests preserve wide u64 lengths and GNU 
   assert.match(digestReaderSource, /-> io::Result<\(DigestOutput, u64\)>/)
   assert.doesNotMatch(digestReaderSource, /as usize/)
 
+  const digestOutputDef = between(
+    sumSource,
+    "#[derive(Debug, PartialEq, Eq)]\npub enum DigestOutput",
+    "impl DigestOutput",
+  )
+  const digestTraitDef = between(sumSource, "pub trait Digest", "/// first element of the tuple")
   const crcSource = between(sumSource, "const POSIX_CKSUM:", "#[derive(Default)]\npub struct Bsd")
   const legacyWriter = between(
     computeSource,
     "pub(crate) fn write_legacy_checksum(",
     "fn write_tagged_checksum(",
   )
+  const legacyBitlenHead = between(
+    modSource,
+    "    pub fn bitlen(&self) -> usize {",
+    "            Self::Md5 =>",
+  )
+  const isLegacyMethod = between(modSource, "    pub fn is_legacy(&self) -> bool", "\n}\n")
   const escapeFilename = between(modSource, "pub fn escape_filename", "#[cfg(test)]")
 
-  const crcCatalogRoot = resolveChecksumCrateRoot("crc-catalog")
-  const crcRoot = resolveChecksumCrateRoot("crc")
+  const crateRoots = resolveChecksumCrateRoots(["crc-catalog", "crc"])
+  const crcCatalogRoot = crateRoots.get("crc-catalog")!
+  const crcRoot = crateRoots.get("crc")!
 
   const parent = resolve(import.meta.dirname, "../../../.build")
   mkdirSync(parent, { recursive: true })
@@ -147,26 +165,9 @@ test("the actual patched upstream CRC digests preserve wide u64 lengths and GNU 
       "    pub enum LineEnding { Newline, Nul }",
       "}",
       "pub mod sum {",
-      "    use std::io::{self, Write};",
-      "    #[derive(Debug, PartialEq, Eq)]",
-      "    pub enum DigestOutput { Vec(Vec<u8>), Crc(u32), U16(u16) }",
-      "    impl DigestOutput {",
-      "        pub fn write_raw(&self, mut w: impl Write) -> io::Result<()> {",
-      "            match self {",
-      "                Self::Vec(buf) => w.write_all(buf),",
-      "                Self::Crc(n) => w.write_all(&n.to_be_bytes()),",
-      "                Self::U16(n) => w.write_all(&n.to_be_bytes()),",
-      "            }",
-      "        }",
-      "    }",
-      "    pub trait Digest {",
-      "        fn hash_update(&mut self, input: &[u8]);",
-      "        fn hash_finalize(&mut self, out: &mut [u8]);",
-      "        fn reset(&mut self);",
-      "        fn output_bits(&self) -> usize;",
-      "        fn output_bytes(&self) -> usize { self.output_bits().div_ceil(8) }",
-      "        fn result(&mut self) -> io::Result<DigestOutput> { unimplemented!() }",
-      "    }",
+      "    use std::io;",
+      digestOutputDef,
+      digestTraitDef,
       crcSource,
       `    #[path = ${JSON.stringify(crcTestsPath)}]`,
       "    mod crc_tests;",
@@ -175,17 +176,13 @@ test("the actual patched upstream CRC digests preserve wide u64 lengths and GNU 
       "    use std::ffi::OsStr;",
       escapeFilename,
       "    #[derive(Debug, Clone, Copy, PartialEq, Eq)]",
-      "    pub enum SizedAlgoKind { Sysv, Bsd, Crc, Crc32b }",
+      "    #[allow(dead_code)]",
+      "    pub enum SizedAlgoKind { Sysv, Bsd, Crc, Crc32b, Sm3 }",
       "    impl SizedAlgoKind {",
-      "        pub fn bitlen(&self) -> usize {",
-      "            match self {",
-      "                Self::Sysv => 512,",
-      "                Self::Bsd => 1024,",
-      "                Self::Crc => 256,",
-      "                Self::Crc32b => 32,",
-      "            }",
+      legacyBitlenHead,
       "        }",
-      "        pub fn is_legacy(&self) -> bool { true }",
+      "    }",
+      isLegacyMethod,
       "    }",
       "    pub mod compute {",
       "        use std::ffi::OsStr;",

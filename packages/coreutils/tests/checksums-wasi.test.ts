@@ -119,29 +119,27 @@ async function streamInput(writer: PipeEndpoint) {
   }
 }
 
-async function assertStreaming(
+const STDIN_PIPE_RIGHTS = (1n << 1n) | (1n << 21n) | (1n << 27n)
+
+async function runPipedProgram(
   session: FamilyAcceptanceSession,
-  expected: ChecksumFixture["stream"],
-  cancel: boolean,
-) {
+  args: readonly [string, ...string[]],
+  feed: (writer: PipeEndpoint, running: RunningProgram) => Promise<void>,
+): Promise<number> {
   session.resetOutput()
   const [reader, writer] = session.pipe()
-  const stdin = session.descriptors.open(reader, (1n << 1n) | (1n << 21n) | (1n << 27n), 0n)
+  const stdin = session.descriptors.open(reader, STDIN_PIPE_RIGHTS, 0n)
   let running: RunningProgram | undefined
   let exited = false
   const deadline = setTimeout(() => {
     void running?.interrupt()
   }, 10_000)
   try {
-    running = await session.spawn(request(["sha256sum"], stdin))
-    await streamInput(writer)
-    if (cancel) await running.interrupt()
-    else writer.close()
+    running = await session.spawn(request(args, stdin))
+    await feed(writer, running)
     const exit = await running.exit
     exited = true
-    assert.equal(exit.status, cancel ? 130 : expected.status)
-    if (!cancel)
-      await session.waitForOutput(Buffer.from(expected.stdoutBase64, "base64").toString())
+    return exit.status
   } finally {
     clearTimeout(deadline)
     writer.close()
@@ -151,6 +149,20 @@ async function assertStreaming(
     }
     session.descriptors.close(stdin)
   }
+}
+
+async function assertStreaming(
+  session: FamilyAcceptanceSession,
+  expected: ChecksumFixture["stream"],
+  cancel: boolean,
+) {
+  const status = await runPipedProgram(session, ["sha256sum"], async (writer, running) => {
+    await streamInput(writer)
+    if (cancel) await running.interrupt()
+    else writer.close()
+  })
+  assert.equal(status, cancel ? 130 : expected.status)
+  if (!cancel) await session.waitForOutput(Buffer.from(expected.stdoutBase64, "base64").toString())
 }
 
 async function assertFragmentedCksumStreaming(
@@ -170,36 +182,21 @@ async function assertFragmentedCksumStreaming(
   assert.equal(expected.signal, null)
   assert.equal(expected.status, 0)
 
-  session.resetOutput()
-  const [reader, writer] = session.pipe()
-  const stdin = session.descriptors.open(reader, (1n << 1n) | (1n << 21n) | (1n << 27n), 0n)
-  let running: RunningProgram | undefined
-  let exited = false
-  const deadline = setTimeout(() => {
-    void running?.interrupt()
-  }, 10_000)
-  try {
-    running = await session.spawn(request(["cksum", `--algorithm=${algorithm}`], stdin))
-    let offset = 0
-    for (const size of chunkSizes) {
-      await writeChunk(writer, payload.subarray(offset, offset + size))
-      offset += size
-      await new Promise((resolveDelay) => setTimeout(resolveDelay, 1))
-    }
-    writer.close()
-    const exit = await running.exit
-    exited = true
-    assert.equal(exit.status, 0)
-    await session.waitForOutput(expected.stdout.toString("utf8"))
-  } finally {
-    clearTimeout(deadline)
-    writer.close()
-    if (running && !exited) {
-      await running.interrupt()
-      await running.exit
-    }
-    session.descriptors.close(stdin)
-  }
+  const status = await runPipedProgram(
+    session,
+    ["cksum", `--algorithm=${algorithm}`],
+    async (writer) => {
+      let offset = 0
+      for (const size of chunkSizes) {
+        await writeChunk(writer, payload.subarray(offset, offset + size))
+        offset += size
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, 1))
+      }
+      writer.close()
+    },
+  )
+  assert.equal(status, 0)
+  await session.waitForOutput(expected.stdout.toString("utf8"))
 }
 
 async function observations(

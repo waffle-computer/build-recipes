@@ -143,14 +143,14 @@
   },
   "dependencyPatch": {
     "path": "crates/checksums/patches/selected-io-and-escaped-records.patch",
-    "sha256": "2e28fbb2196d01b5f126ac8b1279a3f9d860fa34d8e95456b64fb2a0928877fe",
+    "sha256": "8313445f5627462314c1503fd7e7c3b3391d3b78f285844b40c6c3f5e12e6380",
     "preparation": "scripts/prepare-checksum-source.ts",
     "generatedSource": ".sources/checksums",
     "changes": [
       "Use selected raw WASI fd_read/fd_write operations instead of Rust stdio wrappers that hide absent descriptors. Named-file-only reads never touch fd0, and output-free verification never touches fd1.",
       "Propagate verification report write errors. Preserve existing streaming buffers and process cancellation.",
       "Strip the optional escape marker before untagged digest parsing, decode marked filenames once, and preserve unmarked filename bytes.",
-      "Replace crc-fast with the compact crc crate (CRC_32_CKSUM and CRC_32_ISO_HDLC) in uucore to eliminate duplicated 16-lane software tables across wasm32 checksum binaries.",
+      "Replace crc-fast with the compact crc crate (Table<16> slice-by-16 CRC_32_CKSUM and CRC_32_ISO_HDLC) in uucore to eliminate duplicated 649.7 KiB software tables across wasm32 checksum binaries while preserving throughput.",
       "Keep u64 byte counts through Crc length folding, digest_reader, and write_legacy_checksum so byte lengths do not narrow or roll over at 2^32 on wasm32."
     ]
   }

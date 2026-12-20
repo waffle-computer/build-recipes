@@ -84,20 +84,12 @@ fn posix_crc_wide_u64_length_folding_matches_gnu_cksum() {
 }
 
 #[test]
-fn crc32b_streaming_raw_and_reset_match_gnu_cksum() {
+fn crc32b_streaming_and_reset_match_gnu_cksum() {
     let payload = b"Waffle checksum\n";
     let mut single = CRC32B::default();
     single.hash_update(payload);
     let expected = 0x7f8b_3bc8_u32;
     assert_eq!(crc_result(&mut single), expected);
-
-    let mut raw = Vec::new();
-    single
-        .result()
-        .expect("crc32b result")
-        .write_raw(&mut raw)
-        .expect("write raw");
-    assert_eq!(raw, [0x7f, 0x8b, 0x3b, 0xc8]);
 
     let mut chunked = CRC32B::default();
     for chunk in [

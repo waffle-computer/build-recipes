@@ -114,14 +114,16 @@
 +    .map_err(ChecksumError::Write)?;
 --- a/src/uucore/src/lib/features/sum.rs
 +++ b/src/uucore/src/lib/features/sum.rs
-@@ -213,4 +213,2 @@ impl Digest for Sm3 {
+@@ -213,4 +213,4 @@ impl Digest for Sm3 {
 -pub struct Crc {
 -    digest: crc_fast::Digest,
 -    size: usize,
 -}
-+const POSIX_CKSUM: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_CKSUM);
-+const CRC32B_ISO_HDLC: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);
-@@ -218,14 +216,3 @@ pub struct Crc {
++const POSIX_CKSUM: crc::Crc<u32, crc::Table<16>> =
++    crc::Crc::<u32, crc::Table<16>>::new(&crc::CRC_32_CKSUM);
++const CRC32B_ISO_HDLC: crc::Crc<u32, crc::Table<16>> =
++    crc::Crc::<u32, crc::Table<16>>::new(&crc::CRC_32_ISO_HDLC);
+@@ -218,14 +218,3 @@ pub struct Crc {
 -impl Crc {
 -    /// POSIX cksum SIMD configuration for crc-fast
 -    /// This uses SIMD instructions (PCLMULQDQ) for fast CRC computation
@@ -137,41 +139,41 @@
 -        )
 -    }
 +pub struct Crc {
-+    digest: crc::Digest<'static, u32>,
++    digest: crc::Digest<'static, u32, crc::Table<16>>,
 +    size: u64,
-@@ -237 +224 @@ impl Default for Crc {
+@@ -237 +226 @@ impl Default for Crc {
 -            digest: crc_fast::Digest::new_with_params(Self::get_posix_cksum_params()),
 +            digest: POSIX_CKSUM.digest(),
-@@ -246 +233 @@ impl Digest for Crc {
+@@ -246 +235 @@ impl Digest for Crc {
 -        self.size += input.len();
 +        self.size += input.len() as u64;
-@@ -250,0 +238 @@ impl Digest for Crc {
+@@ -250,0 +240 @@ impl Digest for Crc {
 +        let mut digest = self.digest.clone();
-@@ -253 +241 @@ impl Digest for Crc {
+@@ -253 +243 @@ impl Digest for Crc {
 -            self.digest.update(&[sz as u8]);
 +            digest.update(&[sz as u8]);
-@@ -257 +245 @@ impl Digest for Crc {
+@@ -257 +247 @@ impl Digest for Crc {
 -        out.copy_from_slice(&self.digest.finalize().to_ne_bytes());
 +        out.copy_from_slice(&u64::from(digest.finalize()).to_ne_bytes());
-@@ -269 +257 @@ impl Digest for Crc {
+@@ -269 +259 @@ impl Digest for Crc {
 -        self.digest.reset();
 +        self.digest = POSIX_CKSUM.digest();
-@@ -279 +267 @@ pub struct CRC32B {
+@@ -279 +269 @@ pub struct CRC32B {
 -    digest: crc_fast::Digest,
-+    digest: crc::Digest<'static, u32>,
-@@ -285 +273 @@ impl Default for CRC32B {
++    digest: crc::Digest<'static, u32, crc::Table<16>>,
+@@ -285 +275 @@ impl Default for CRC32B {
 -            digest: crc_fast::Digest::new(crc_fast::CrcAlgorithm::Crc32IsoHdlc),
 +            digest: CRC32B_ISO_HDLC.digest(),
-@@ -296,4 +284 @@ impl Digest for CRC32B {
+@@ -296,4 +286 @@ impl Digest for CRC32B {
 -        let result = self.digest.finalize();
 -        // crc_fast returns a 64-bit value, but CRC32B should be 32-bit
 -        // Take the lower 32 bits and convert to big-endian bytes
 -        let crc32_value = (result & 0xffff_ffff) as u32;
 +        let crc32_value = self.digest.clone().finalize();
-@@ -304 +289 @@ impl Digest for CRC32B {
+@@ -304 +291 @@ impl Digest for CRC32B {
 -        self.digest.reset();
 +        self.digest = CRC32B_ISO_HDLC.digest();
-@@ -717,0 +703,4 @@ impl Write for DigestWriter<'_> {
+@@ -717,0 +705,4 @@ impl Write for DigestWriter<'_> {
 +#[cfg(test)]
 +#[path = "crc_tests.rs"]
 +mod crc_tests;

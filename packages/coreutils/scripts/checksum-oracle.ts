@@ -79,7 +79,7 @@ export function deterministicBytes(length: number): Buffer {
   return bytes
 }
 
-function bytesCase(
+function inputCase(
   utility: ChecksumName,
   label: string,
   args: readonly string[],
@@ -93,16 +93,6 @@ function bytesCase(
     inputBase64: Buffer.from(input).toString("base64"),
     files,
   }
-}
-
-function inputCase(
-  utility: ChecksumName,
-  label: string,
-  args: readonly string[],
-  input = "",
-  files: readonly ChecksumFile[] = [],
-): CaseInput {
-  return bytesCase(utility, label, args, input, files)
 }
 
 function verificationCase(utility: ChecksumName): CaseInput {
@@ -187,41 +177,41 @@ function crcCaseDefinitions(): CaseInput[] {
   ]
   const multiOperands = ["crc-empty", "crc-255", "crc-256", "input"]
   return [
-    bytesCase("cksum", "supports explicit crc selection", ["--algorithm=crc"], sourceInput),
-    bytesCase("cksum", "supports explicit crc32b selection", ["--algorithm=crc32b"], sourceInput),
-    bytesCase("cksum", "supports raw crc output", ["--algorithm=crc", "--raw"], sourceInput),
-    bytesCase("cksum", "supports raw crc32b output", ["--algorithm=crc32b", "--raw"], sourceInput),
-    bytesCase("cksum", "hashes empty input with crc", ["--algorithm=crc"], emptyBytes),
-    bytesCase("cksum", "hashes empty input with crc32b", ["--algorithm=crc32b"], emptyBytes),
-    bytesCase("cksum", "supports raw crc on empty input", ["--algorithm=crc", "--raw"], emptyBytes),
-    bytesCase(
+    inputCase("cksum", "supports explicit crc selection", ["--algorithm=crc"], sourceInput),
+    inputCase("cksum", "supports explicit crc32b selection", ["--algorithm=crc32b"], sourceInput),
+    inputCase("cksum", "supports raw crc output", ["--algorithm=crc", "--raw"], sourceInput),
+    inputCase("cksum", "supports raw crc32b output", ["--algorithm=crc32b", "--raw"], sourceInput),
+    inputCase("cksum", "hashes empty input with crc", ["--algorithm=crc"], emptyBytes),
+    inputCase("cksum", "hashes empty input with crc32b", ["--algorithm=crc32b"], emptyBytes),
+    inputCase("cksum", "supports raw crc on empty input", ["--algorithm=crc", "--raw"], emptyBytes),
+    inputCase(
       "cksum",
       "supports raw crc32b on empty input",
       ["--algorithm=crc32b", "--raw"],
       emptyBytes,
     ),
-    bytesCase("cksum", "folds 255-byte length boundary with crc", ["--algorithm=crc"], boundary255),
-    bytesCase("cksum", "folds 256-byte length boundary with crc", ["--algorithm=crc"], boundary256),
-    bytesCase(
+    inputCase("cksum", "folds 255-byte length boundary with crc", ["--algorithm=crc"], boundary255),
+    inputCase("cksum", "folds 256-byte length boundary with crc", ["--algorithm=crc"], boundary256),
+    inputCase(
       "cksum",
       "hashes 255-byte length boundary with crc32b",
       ["--algorithm=crc32b"],
       boundary255,
     ),
-    bytesCase(
+    inputCase(
       "cksum",
       "hashes 256-byte length boundary with crc32b",
       ["--algorithm=crc32b"],
       boundary256,
     ),
-    bytesCase(
+    inputCase(
       "cksum",
       "resets crc state across multiple files",
       ["--algorithm=crc"].concat(multiOperands),
       "",
       multiFiles,
     ),
-    bytesCase(
+    inputCase(
       "cksum",
       "resets crc32b state across multiple files",
       ["--algorithm=crc32b"].concat(multiOperands),
