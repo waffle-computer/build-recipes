@@ -78,7 +78,8 @@
         "patches/mesa-wink/0027-share-compute-image-bindings.patch",
         "patches/mesa-wink/0029-release-declined-compute-views.patch",
         "patches/mesa-wink/0032-refresh-views-after-msaa-resolve.patch",
-        "patches/mesa-wink/0033-commit-render-aliases-on-draw.patch"
+        "patches/mesa-wink/0033-commit-render-aliases-on-draw.patch",
+        "patches/mesa-wink/0034-release-capture-dispatch-image-views.patch"
       ]
     },
     "dawn": {
