@@ -81,7 +81,8 @@
         "patches/mesa-wink/0033-commit-render-aliases-on-draw.patch",
         "patches/mesa-wink/0034-release-capture-dispatch-image-views.patch",
         "patches/mesa-wink/0035-allow-r11g11b10-image-alias.patch",
-        "patches/mesa-wink/0036-per-mip-packed-image-buffers.patch"
+        "patches/mesa-wink/0036-per-mip-packed-image-buffers.patch",
+        "patches/mesa-wink/0037-share-compute-packed-image-bindings.patch"
       ]
     },
     "dawn": {
