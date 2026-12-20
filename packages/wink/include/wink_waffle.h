@@ -94,6 +94,8 @@ bool wink_waffle_map_buffer_read(
     char *out_message,
     size_t out_message_cap
 );
+bool wink_waffle_oom_seen(void);
+void *wink_waffle_create_buffer_checked(void *device, const void *desc);
 void wink_waffle_yield_frames(int frames);
 
 /* Persistent WGSL cache ($XDG_CACHE_HOME/wink/wgsl-<build id>-<caps hash>.bin).

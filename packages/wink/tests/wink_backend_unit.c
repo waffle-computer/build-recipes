@@ -15,6 +15,7 @@
 #include <string.h>
 #if defined(_REENTRANT)
 #include <pthread.h>
+#include <sched.h>
 static pthread_mutex_t g_mock_mutex = PTHREAD_MUTEX_INITIALIZER;
 static inline void mock_lock(void) { pthread_mutex_lock(&g_mock_mutex); }
 static inline void mock_unlock(void) { pthread_mutex_unlock(&g_mock_mutex); }
@@ -36,6 +37,15 @@ struct WGPUTextureImpl { uint32_t width; uint32_t height; };
 struct WGPUSurfaceImpl { int tag; };
 struct WGPUCommandEncoderImpl { int tag; };
 struct WGPUCommandBufferImpl { int tag; };
+
+enum {
+    TEST_MAX_ERROR_SCOPES = 8u,
+    TEST_MAX_PENDING_SCOPES = 32u,
+    TEST_EXPECTED_SCOPE_DEPTH = 2u,
+    TEST_CLEAN_BUF_SIZE = 8u << 20,
+    TEST_VAL_FAIL_SIZE = 12u << 20,
+    TEST_OOM_FAIL_SIZE = 16u << 20
+};
 
 typedef enum PendingFutureKind {
     PENDING_NONE = 0,
@@ -113,6 +123,28 @@ typedef struct MockState {
     int live_cmds;
     int live_textures;
     int live_surfaces;
+    int live_buffers;
+
+    /* Error scope mock stack and pending pop callbacks. */
+    WGPUErrorFilter scope_filters[TEST_MAX_ERROR_SCOPES];
+    WGPUErrorType scope_errors[TEST_MAX_ERROR_SCOPES];
+    unsigned scope_depth;
+    unsigned max_scope_depth;
+    struct {
+        uint64_t fid;
+        WGPUPopErrorScopeCallback cb;
+        void *ud1;
+        void *ud2;
+        WGPUErrorFilter filter;
+        WGPUErrorType err;
+        bool active;
+    } pending_scopes[TEST_MAX_PENDING_SCOPES];
+    WGPUErrorType next_buffer_val_error;
+    WGPUErrorType next_buffer_oom_error;
+    bool size_driven_buffer_errors;
+    bool yield_in_create_buffer;
+    void (*on_scope_wait_hook)(void);
+    int buffer_destroy_calls;
 } MockState;
 
 static MockState g_mock;
@@ -145,7 +177,9 @@ void wink_set_device_lost(void) {
 
 /* Mesa's half: the next glGetError reports GL_OUT_OF_MEMORY. */
 void _mesa_note_out_of_memory(void) {
+    mock_lock();
     g_mock.out_of_memory_notes += 1;
+    mock_unlock();
 }
 
 int wink_device_lost(void) {
@@ -229,6 +263,22 @@ void wgpuInstanceRelease(WGPUInstance instance) {
         WGPUDevice late_device = (WGPUDevice)calloc(1u, sizeof(struct WGPUDeviceImpl));
         WGPUStringView msg = { "late device", 11u };
         device_cb(WGPURequestDeviceStatus_Success, late_device, msg, ud1, ud2);
+    }
+    for (unsigned i = 0u; i < TEST_MAX_PENDING_SCOPES; ++i) {
+        mock_lock();
+        if (!g_mock.pending_scopes[i].active) {
+            mock_unlock();
+            continue;
+        }
+        WGPUPopErrorScopeCallback scb = g_mock.pending_scopes[i].cb;
+        void *sud1 = g_mock.pending_scopes[i].ud1;
+        void *sud2 = g_mock.pending_scopes[i].ud2;
+        g_mock.pending_scopes[i].active = false;
+        mock_unlock();
+        if (scb != NULL) {
+            WGPUStringView msg = { "Instance dropped", 16u };
+            scb(WGPUPopErrorScopeStatus_CallbackCancelled, WGPUErrorType_Unknown, msg, sud1, sud2);
+        }
     }
     mock_lock();
     g_mock.live_instances -= 1;
@@ -324,6 +374,27 @@ WGPUWaitStatus wgpuInstanceWaitAny(
         return WGPUWaitStatus_Error;
     }
     if (futureCount == 0u || futures == NULL) return WGPUWaitStatus_Error;
+    mock_lock();
+    for (unsigned i = 0u; i < TEST_MAX_PENDING_SCOPES; ++i) {
+        if (!g_mock.pending_scopes[i].active) continue;
+        if (g_mock.pending_scopes[i].fid != futures[0].future.id) continue;
+        WGPUPopErrorScopeCallback scb = g_mock.pending_scopes[i].cb;
+        void *sud1 = g_mock.pending_scopes[i].ud1;
+        void *sud2 = g_mock.pending_scopes[i].ud2;
+        WGPUErrorType err = g_mock.pending_scopes[i].err;
+        void (*hook)(void) = g_mock.on_scope_wait_hook;
+        g_mock.on_scope_wait_hook = NULL;
+        g_mock.pending_scopes[i].active = false;
+        mock_unlock();
+        if (hook != NULL) hook();
+        futures[0].completed = WGPU_TRUE;
+        if (scb != NULL) {
+            WGPUStringView msg = { NULL, 0u };
+            scb(WGPUPopErrorScopeStatus_Success, err, msg, sud1, sud2);
+        }
+        return WGPUWaitStatus_Success;
+    }
+    mock_unlock();
     if (futures[0].future.id != g_mock.pending_future_id) return WGPUWaitStatus_Error;
 
     PendingFutureKind kind = g_mock.pending_kind;
@@ -1471,6 +1542,101 @@ static void test_wgsl_cache_keyed_by_device_caps(void) {
     (void)acquire_and_read_caps_hash(8192u, WGPUStatus_Error);
 }
 
+void wgpuDevicePushErrorScope(WGPUDevice device, WGPUErrorFilter filter) {
+    (void)device;
+    mock_lock();
+    assert(g_mock.scope_depth < TEST_MAX_ERROR_SCOPES);
+    g_mock.scope_filters[g_mock.scope_depth] = filter;
+    g_mock.scope_errors[g_mock.scope_depth] = WGPUErrorType_NoError;
+    g_mock.scope_depth += 1u;
+    if (g_mock.scope_depth > g_mock.max_scope_depth) {
+        g_mock.max_scope_depth = g_mock.scope_depth;
+    }
+    mock_unlock();
+}
+
+WGPUFuture wgpuDevicePopErrorScope(
+    WGPUDevice device,
+    WGPUPopErrorScopeCallbackInfo callbackInfo
+) {
+    (void)device;
+    mock_lock();
+    assert(g_mock.scope_depth > 0u);
+    g_mock.scope_depth -= 1u;
+    WGPUErrorFilter filter = g_mock.scope_filters[g_mock.scope_depth];
+    WGPUErrorType err = g_mock.scope_errors[g_mock.scope_depth];
+    uint64_t fid = g_mock.next_future_id++;
+    for (unsigned i = 0u; i < TEST_MAX_PENDING_SCOPES; ++i) {
+        if (g_mock.pending_scopes[i].active) continue;
+        g_mock.pending_scopes[i].active = true;
+        g_mock.pending_scopes[i].fid = fid;
+        g_mock.pending_scopes[i].cb = callbackInfo.callback;
+        g_mock.pending_scopes[i].ud1 = callbackInfo.userdata1;
+        g_mock.pending_scopes[i].ud2 = callbackInfo.userdata2;
+        g_mock.pending_scopes[i].filter = filter;
+        g_mock.pending_scopes[i].err = err;
+        mock_unlock();
+        WGPUFuture out = { fid };
+        return out;
+    }
+    mock_unlock();
+    assert(false && "pending_scopes overflow");
+    WGPUFuture zero = { 0u };
+    return zero;
+}
+
+static void record_scope_error_locked(WGPUErrorFilter filter, WGPUErrorType err) {
+    if (err == WGPUErrorType_NoError) return;
+    for (unsigned i = g_mock.scope_depth; i > 0u; --i) {
+        if (g_mock.scope_filters[i - 1u] != filter) continue;
+        g_mock.scope_errors[i - 1u] = err;
+        return;
+    }
+}
+
+WGPUBuffer wgpuDeviceCreateBuffer(
+    WGPUDevice device,
+    WGPUBufferDescriptor const *descriptor
+) {
+    (void)device;
+    bool should_yield = false;
+    mock_lock();
+    should_yield = g_mock.yield_in_create_buffer;
+    WGPUErrorType val_err = g_mock.next_buffer_val_error;
+    WGPUErrorType oom_err = g_mock.next_buffer_oom_error;
+    if (g_mock.size_driven_buffer_errors && descriptor != NULL) {
+        val_err = (descriptor->size == TEST_VAL_FAIL_SIZE)
+            ? WGPUErrorType_Validation : WGPUErrorType_NoError;
+        oom_err = (descriptor->size == TEST_OOM_FAIL_SIZE)
+            ? WGPUErrorType_OutOfMemory : WGPUErrorType_NoError;
+    }
+    record_scope_error_locked(WGPUErrorFilter_Validation, val_err);
+    record_scope_error_locked(WGPUErrorFilter_OutOfMemory, oom_err);
+    g_mock.live_buffers += 1;
+    mock_unlock();
+#if defined(_REENTRANT)
+    if (should_yield) sched_yield();
+#else
+    (void)should_yield;
+#endif
+    return (WGPUBuffer)calloc(1u, sizeof(struct WGPUBufferImpl));
+}
+
+void wgpuBufferDestroy(WGPUBuffer buffer) {
+    (void)buffer;
+    mock_lock();
+    g_mock.buffer_destroy_calls += 1;
+    mock_unlock();
+}
+
+void wgpuBufferRelease(WGPUBuffer buffer) {
+    if (buffer == NULL) return;
+    mock_lock();
+    g_mock.live_buffers -= 1;
+    mock_unlock();
+    free(buffer);
+}
+
 static void test_out_of_memory_reaches_mesa(void) {
     reset_mock();
     WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
@@ -1490,6 +1656,154 @@ static void test_out_of_memory_reaches_mesa(void) {
     wink_waffle_shutdown_instance();
 }
 
+static WGPUDevice g_reentrant_check_dev = NULL;
+static bool g_reentrant_check_ok = false;
+
+static void reentrant_create_buffer_during_wait(void) {
+    WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+    desc.size = TEST_CLEAN_BUF_SIZE;
+    desc.usage = WGPUBufferUsage_Storage;
+    WGPUBuffer inner = (WGPUBuffer)wink_waffle_create_buffer_checked(g_reentrant_check_dev, &desc);
+    assert(inner != NULL);
+    wgpuBufferRelease(inner);
+    g_reentrant_check_ok = true;
+}
+
+static void test_create_buffer_checked_error_scopes(void) {
+    reset_mock();
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+    assert(!wink_waffle_oom_seen());
+
+    WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+    desc.size = TEST_CLEAN_BUF_SIZE;
+    desc.usage = WGPUBufferUsage_Storage;
+
+    /* 1. Clean allocation returns valid buffer with zero OOM flags, and
+     * WaitAny runs with g_waffle_scope_mutex unlocked (re-entrant call works). */
+    g_mock.next_buffer_val_error = WGPUErrorType_NoError;
+    g_mock.next_buffer_oom_error = WGPUErrorType_NoError;
+    g_reentrant_check_dev = dev;
+    g_reentrant_check_ok = false;
+    g_mock.on_scope_wait_hook = reentrant_create_buffer_during_wait;
+    WGPUBuffer ok_buf = (WGPUBuffer)wink_waffle_create_buffer_checked(dev, &desc);
+    assert(ok_buf != NULL);
+    assert(g_reentrant_check_ok);
+    assert(g_mock.live_buffers == 1);
+    assert(g_mock.scope_depth == 0u);
+    assert(g_mock.max_scope_depth == TEST_EXPECTED_SCOPE_DEPTH);
+    assert(!wink_waffle_oom_seen());
+    assert(g_mock.out_of_memory_notes == 0);
+    wgpuBufferRelease(ok_buf);
+    assert(g_mock.live_buffers == 0);
+
+    /* 2. Validation error destroys & releases invalid buffer without setting OOM. */
+    g_mock.next_buffer_val_error = WGPUErrorType_Validation;
+    g_mock.next_buffer_oom_error = WGPUErrorType_NoError;
+    g_mock.buffer_destroy_calls = 0;
+    WGPUBuffer val_buf = (WGPUBuffer)wink_waffle_create_buffer_checked(dev, &desc);
+    assert(val_buf == NULL);
+    assert(g_mock.live_buffers == 0);
+    assert(g_mock.buffer_destroy_calls == 1);
+    assert(g_mock.scope_depth == 0u);
+    assert(!wink_waffle_oom_seen());
+    assert(g_mock.out_of_memory_notes == 0);
+
+    /* 3. OOM destroys & releases invalid buffer, notes GL_OUT_OF_MEMORY, latches oom_seen. */
+    g_mock.next_buffer_val_error = WGPUErrorType_NoError;
+    g_mock.next_buffer_oom_error = WGPUErrorType_OutOfMemory;
+    g_mock.buffer_destroy_calls = 0;
+    WGPUBuffer oom_buf = (WGPUBuffer)wink_waffle_create_buffer_checked(dev, &desc);
+    assert(oom_buf == NULL);
+    assert(g_mock.live_buffers == 0);
+    assert(g_mock.buffer_destroy_calls == 1);
+    assert(g_mock.scope_depth == 0u);
+    assert(wink_waffle_oom_seen());
+    assert(g_mock.out_of_memory_notes == 1);
+
+    /* 4. WaitAny failure destroys buffer and instance teardown cancels pending waits cleanly. */
+    g_mock.fail_wait_any = true;
+    g_mock.buffer_destroy_calls = 0;
+    WGPUBuffer wait_fail_buf = (WGPUBuffer)wink_waffle_create_buffer_checked(dev, &desc);
+    assert(wait_fail_buf == NULL);
+    assert(g_mock.live_buffers == 0);
+    assert(g_mock.buffer_destroy_calls == 1);
+    g_mock.fail_wait_any = false;
+
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    assert(!wink_waffle_oom_seen());
+    wink_waffle_shutdown_instance();
+    assert(g_mock.live_instances == 0);
+    assert(g_mock.live_buffers == 0);
+}
+
+#if defined(_REENTRANT)
+enum {
+    TEST_CONCURRENT_SCOPE_THREADS = 4,
+    TEST_CONCURRENT_SCOPE_ITERS = 64
+};
+
+typedef struct ConcurrentBufArgs {
+    WGPUDevice dev;
+    int worker_id;
+} ConcurrentBufArgs;
+
+static void *concurrent_create_buffer_worker(void *arg) {
+    ConcurrentBufArgs *a = (ConcurrentBufArgs *)arg;
+    for (int i = 0; i < TEST_CONCURRENT_SCOPE_ITERS; ++i) {
+        WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+        desc.usage = WGPUBufferUsage_Storage;
+        int kind = (a->worker_id + i) % 3;
+        if (kind == 0) desc.size = TEST_CLEAN_BUF_SIZE;
+        else if (kind == 1) desc.size = TEST_VAL_FAIL_SIZE;
+        else desc.size = TEST_OOM_FAIL_SIZE;
+
+        WGPUBuffer buf = (WGPUBuffer)wink_waffle_create_buffer_checked(a->dev, &desc);
+        if (kind == 0) {
+            assert(buf != NULL);
+            wgpuBufferRelease(buf);
+        } else {
+            assert(buf == NULL);
+        }
+    }
+    return NULL;
+}
+
+static void test_concurrent_create_buffer_checked(void) {
+    reset_mock();
+    WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+    assert(dev != NULL);
+    g_mock.size_driven_buffer_errors = true;
+    g_mock.yield_in_create_buffer = true;
+
+    pthread_t tids[TEST_CONCURRENT_SCOPE_THREADS];
+    ConcurrentBufArgs args[TEST_CONCURRENT_SCOPE_THREADS];
+    for (int t = 0; t < TEST_CONCURRENT_SCOPE_THREADS; ++t) {
+        args[t].dev = dev;
+        args[t].worker_id = t;
+        assert(pthread_create(&tids[t], NULL, concurrent_create_buffer_worker, &args[t]) == 0);
+    }
+    for (int t = 0; t < TEST_CONCURRENT_SCOPE_THREADS; ++t) {
+        assert(pthread_join(tids[t], NULL) == 0);
+    }
+
+    assert(g_mock.scope_depth == 0u);
+    assert(g_mock.max_scope_depth == TEST_EXPECTED_SCOPE_DEPTH);
+    assert(g_mock.live_buffers == 0);
+    assert(wink_waffle_oom_seen());
+    assert(g_mock.out_of_memory_notes > 0);
+
+    wink_waffle_begin_shutdown();
+    wgpuDeviceRelease(dev);
+    wink_waffle_release_device();
+    wink_waffle_shutdown_instance();
+    assert(g_mock.live_instances == 0);
+    assert(g_mock.live_buffers == 0);
+}
+#endif
+
 int main(void) {
     test_forwarded_adapter_limits();
     test_adapter_limits();
@@ -1508,8 +1822,10 @@ int main(void) {
     test_loss_before_instance_drop(WGPUDeviceLostReason_Destroyed, false);
     test_device_loss_latch_survives_shutdown_and_reinit();
     test_out_of_memory_reaches_mesa();
+    test_create_buffer_checked_error_scopes();
 #if defined(_REENTRANT)
     test_concurrent_wait_block_refcount();
+    test_concurrent_create_buffer_checked();
 #endif
     printf("WINK_BACKEND_UNIT_OK\n");
     return 0;

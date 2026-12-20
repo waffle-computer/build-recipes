@@ -83,7 +83,8 @@
         "patches/mesa-wink/0035-allow-r11g11b10-image-alias.patch",
         "patches/mesa-wink/0036-per-mip-packed-image-buffers.patch",
         "patches/mesa-wink/0037-share-compute-packed-image-bindings.patch",
-        "patches/mesa-wink/0038-fold-emulated-compute-dispatch-grid.patch"
+        "patches/mesa-wink/0038-fold-emulated-compute-dispatch-grid.patch",
+        "patches/mesa-wink/0039-bound-gs-buffers-and-guard-oom.patch"
       ]
     },
     "dawn": {
