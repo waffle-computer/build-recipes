@@ -3,7 +3,7 @@ License: MIT (Mesa / mesa-wink).
 Purpose: Maintain per-subresource shader image aliases keyed by (format, level, first_layer, layers, writable) with LRU eviction and render-pass pinning so multi-mip, disjoint-layer, and read-only/writable aliases never doom/destroy an in-flight alias before submit and always flush each writable alias back to its own mip level and layer.
 
 diff --git i/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c w/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
-index f038da4..1b83883 100644
+index f038da4..d51d9d1 100644
 --- i/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
 +++ w/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
 @@ -2414,6 +2414,8 @@ struct gex_wgpu_screen {
@@ -95,7 +95,7 @@ index f038da4..1b83883 100644
     if (gex->shadow) {
        gex_wgpu_shadow_live -= gex->allocation_size;
        --gex_wgpu_buffers_live;
-@@ -45050,28 +45071,209 @@ gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
+@@ -45050,28 +45071,212 @@ gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
   *
   * The buffer hop is not avoidable: copyTextureToTexture requires equal
   * formats, which is the very thing that differs. */
@@ -133,7 +133,7 @@ index f038da4..1b83883 100644
 +   struct gex_wgpu_image_alias *victim = NULL;
 +   for (unsigned i = 0; i < gex->image_alias_count; ++i) {
 +      struct gex_wgpu_image_alias *a = &gex->image_aliases[i];
-+      if (a->pinned)
++      if (!a->texture || a->pinned)
 +         continue;
 +      if (!victim || a->use_serial < victim->use_serial)
 +         victim = a;
@@ -148,11 +148,14 @@ index f038da4..1b83883 100644
 +gex_wgpu_alloc_image_alias_slot(struct gex_wgpu_screen *screen,
 +                                struct gex_wgpu_resource *gex)
 +{
++   unsigned unpinned = 0;
 +   for (unsigned i = 0; i < gex->image_alias_count; ++i) {
 +      if (!gex->image_aliases[i].texture)
 +         return &gex->image_aliases[i];
++      if (!gex->image_aliases[i].pinned)
++         ++unpinned;
 +   }
-+   if (gex->image_alias_count >= GEX_WGPU_MAX_RESOURCE_IMAGE_ALIASES) {
++   if (unpinned >= GEX_WGPU_MAX_RESOURCE_IMAGE_ALIASES) {
 +      struct gex_wgpu_image_alias *evicted =
 +         gex_wgpu_evict_image_alias(screen, gex);
 +      if (evicted)
@@ -309,7 +312,7 @@ index f038da4..1b83883 100644
     return true;
  }
  
-@@ -45082,11 +45284,28 @@ gex_wgpu_commit_render_aliases(struct gex_wgpu_context *ctx,
+@@ -45082,11 +45287,28 @@ gex_wgpu_commit_render_aliases(struct gex_wgpu_context *ctx,
     for (unsigned i = 0; i < writes->count; ++i) {
        gex_wgpu_record_image_alias(&ctx->render_aliases,
                                    writes->copies[i].resource,
@@ -339,7 +342,18 @@ index f038da4..1b83883 100644
  static void
  gex_wgpu_release_image_views(WGPUTextureView *views, unsigned *count)
  {
-@@ -45136,6 +45355,8 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+@@ -45111,8 +45333,8 @@ gex_wgpu_image_alias_format(enum pipe_format format, bool writable,
+     * than a storage texture, so formats without WebGPU StorageBinding support
+     * -- notably RG11B10Ufloat and RGB10A2Unorm over pooled R32F/R32UI
+     * textures -- only need TextureBinding and CopyDst. Storable formats above
+-    * keep StorageBinding so cached aliases stay reusable across read-only and
+-    * writable binds of the same format. */
++    * keep StorageBinding, while read-only and writable binds use separate
++    * alias slots keyed by `writable` to avoid synchronization-scope conflicts. */
+    if (writable || util_format_is_depth_or_stencil(stored) ||
+        util_format_is_compressed(stored)) {
+       *usage = 0;
+@@ -45136,6 +45358,8 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
     struct pipe_resource *resource = iv->resource;
     struct gex_wgpu_resource *gex = gex_resource(resource);
     const unsigned level = iv->u.tex.level;
@@ -348,7 +362,7 @@ index f038da4..1b83883 100644
     /* The *stored* sizes on both sides, because the copy moves bytes between
      * the two real textures and either may be held in a wider format than its
      * Gallium one says. GL's format classes guarantee the Gallium sizes match;
-@@ -45172,7 +45393,7 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+@@ -45172,7 +45396,7 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
     }
     WGPUTextureUsage alias_usage = 0;
     const WGPUTextureFormat alias_format =
@@ -357,7 +371,7 @@ index f038da4..1b83883 100644
     if (alias_format == WGPUTextureFormat_Undefined)
        return NULL;
     const uint32_t width = MAX2(u_minify(resource->width0, level), 1);
-@@ -45181,119 +45402,76 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
+@@ -45181,119 +45405,76 @@ gex_wgpu_image_alias(struct gex_wgpu_context *ctx,
         resource->target == PIPE_TEXTURE_1D_ARRAY)
        ? 1 : MAX2(u_minify(resource->height0, level), 1);
     const uint32_t layers =
@@ -534,7 +548,7 @@ index f038da4..1b83883 100644
  }
  
  /* Copy back only the writable aliases of the pass that just ended. */
-@@ -45304,40 +45482,15 @@ gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
+@@ -45304,40 +45485,15 @@ gex_wgpu_flush_image_aliases(struct gex_wgpu_context *ctx,
  {
     if (!encoder)
        return;
@@ -581,7 +595,7 @@ index f038da4..1b83883 100644
     }
  }
  
-@@ -45408,9 +45561,7 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
+@@ -45408,9 +45564,7 @@ gex_wgpu_end_pass(struct gex_wgpu_context *ctx)
     gex_wgpu_flush_packed_images(ctx, ctx->pending_encoder);
     struct gex_wgpu_image_aliases *writes = &ctx->render_aliases;
     gex_wgpu_flush_image_aliases(ctx, ctx->pending_encoder, writes);
