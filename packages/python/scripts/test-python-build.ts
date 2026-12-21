@@ -49,11 +49,18 @@ import {
   SOURCE_TREE_SCHEMA,
   computeSourceTreeDigest,
   ensurePreparedPythonSource,
+  pythonNotices,
   pythonSource,
   regularFiles,
   sha256,
   verifyPythonSource,
 } from "./python-source.ts"
+import {
+  isPrunedLibPath,
+  PRUNED_STDLIB_SUBTREES,
+  selectedLibPathsHash,
+  STDLIB_SELECTED_PATHS_SHA256,
+} from "./stdlib.ts"
 import {
   mapPythonLibraries,
   pythonLibraryConfigureEnv,
@@ -151,7 +158,13 @@ function fixture(context: TestContext) {
   }
   put("initial-Lib/os.py", "# source os\n")
   put("initial-Lib/empty.py", "")
-  put("initial-Lib/ensurepip/_bundled/example.whl", "unpruned wheel bytes")
+  put("initial-Lib/unittest/__init__.py", "# retained unittest\n")
+  put("initial-Lib/ensurepip/_bundled/example.whl", "retained wheel bytes")
+  put("initial-Lib/zoneinfo/__init__.py", "# retained zoneinfo\n")
+  put("initial-Lib/test/test_example.py", "# pruned test\n")
+  put("initial-Lib/idlelib/idle.py", "# pruned idlelib\n")
+  put("initial-Lib/tkinter/__init__.py", "# pruned tkinter\n")
+  put("initial-Lib/turtledemo/__main__.py", "# pruned turtledemo\n")
   put("host/pybuilddir.txt", "build/lib.wasi-wasm32-3.15")
   put(
     "host/build/lib.wasi-wasm32-3.15/_sysconfigdata__wasi_wasm32.py",
@@ -162,7 +175,9 @@ function fixture(context: TestContext) {
   put("host/build/lib.wasi-wasm32-3.15/build-details.json", '{"source":"actual-generated-file"}')
   const output = resolve(directory, "artifact")
   mkdirSync(output)
-  stagePythonPayload(resolve(directory, "initial-Lib"), resolve(directory, "host"), output)
+  stagePythonPayload(resolve(directory, "initial-Lib"), resolve(directory, "host"), output, {
+    verifyComplete: false,
+  })
   return { directory, output, put }
 }
 
@@ -322,6 +337,7 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
       "--",
       "--config-cache",
       "--enable-ipv6",
+      "--disable-test-modules",
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
       "ac_cv_func_forkpty=no",
@@ -366,16 +382,73 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
   ])
 })
 
-test("archive includes empty files and the original library, wheel, marker and generated tree", (context) => {
+test("archive prunes dead/test subtrees while keeping empty files, retained stdlib, wheels, marker and generated tree", (context) => {
   const { directory, output } = fixture(context)
   const { files, descriptor } = validatePythonPayload(output)
-  assert.equal(descriptor.payloadFiles, 8)
+  assert.equal(descriptor.payloadFiles, 10)
   assert.equal(files.get("Lib/empty.py")?.length, 0)
+  assert.ok(files.has("Lib/unittest/__init__.py"))
+  assert.ok(files.has("Lib/ensurepip/_bundled/example.whl"))
+  assert.ok(files.has("Lib/zoneinfo/__init__.py"))
+  for (const subtree of PRUNED_STDLIB_SUBTREES) {
+    assert.ok(
+      !Array.from(files.keys()).some((path) => path.startsWith(`Lib/${subtree}/`)),
+      `Expected Lib/${subtree}/ to be pruned`,
+    )
+  }
+  assert.ok(existsSync(resolve(directory, "initial-Lib/test/test_example.py")))
   for (const [path, bytes] of files) {
     const original = path
       .replace(/^Lib\//, "initial-Lib/")
       .replace(/^cross-build\/wasm32-wasip1\//, "host/")
     assert.equal(sha256(bytes), sha256(readFileSync(resolve(directory, original))))
+  }
+})
+
+test("pythonNotices scans only the canonical selected stdlib inventory", (context) => {
+  const { directory, put } = fixture(context)
+  const source = resolve(directory, "notice-src")
+  const noticesOut = resolve(directory, "notices-out")
+  put("notice-src/LICENSE", "CPython license\n")
+  put("notice-src/Doc/license.rst", "CPython doc license\n")
+  put("notice-src/Lib/kept_mod.py", "# SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/test/test_mod.py", "# SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/idlelib/CREDITS.txt", "SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/tkinter/NOTICE.txt", "SPDX-License-Identifier: MIT\n")
+  put("notice-src/Lib/turtledemo/NOTICE.txt", "SPDX-License-Identifier: MIT\n")
+  const wheelBuild = spawnSync(
+    "python3",
+    [
+      "-c",
+      `import pathlib, sys, zipfile
+root = pathlib.Path(sys.argv[1])
+for rel, member in [
+    ("Lib/ensurepip/_bundled/pip-test-py3-none-any.whl", "pip-test.dist-info/LICENSE"),
+    ("Lib/test/wheeldata/setuptools-test-py3-none-any.whl", "setuptools-test.dist-info/LICENSE"),
+]:
+    target = root / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(target, "w") as zf:
+        zf.writestr(member, "Wheel license text\\n")`,
+      source,
+    ],
+    { encoding: "utf8" },
+  )
+  assert.equal(wheelBuild.status, 0, wheelBuild.stderr)
+  pythonNotices(source, noticesOut)
+  const manifest = JSON.parse(
+    readFileSync(resolve(noticesOut, "python-licenses.json"), "utf8"),
+  ) as { readonly files: ReadonlyArray<{ readonly path: string }> }
+  const paths = manifest.files.map((entry) => entry.path)
+  assert.ok(paths.includes("Lib/kept_mod.py"))
+  assert.ok(
+    paths.includes("Lib/ensurepip/_bundled/pip-test-py3-none-any.whl!pip-test.dist-info/LICENSE"),
+  )
+  for (const subtree of PRUNED_STDLIB_SUBTREES) {
+    assert.ok(
+      !paths.some((path) => path.startsWith(`Lib/${subtree}/`)),
+      `Pruned Lib/${subtree}/ leaked into notices`,
+    )
   }
 })
 
@@ -386,7 +459,9 @@ test("generated bytecode caches never change the stdlib archive", (context) => {
   put(`${cache}/_sysconfigdata__wasi_wasm32-wasi.cpython-315.pyc`, "build bytecode")
   const warm = resolve(directory, "warm")
   mkdirSync(warm)
-  stagePythonPayload(resolve(directory, "initial-Lib"), resolve(directory, "host"), warm)
+  stagePythonPayload(resolve(directory, "initial-Lib"), resolve(directory, "host"), warm, {
+    verifyComplete: false,
+  })
   const { files, descriptor } = validatePythonPayload(warm)
   assert.ok(
     files.has("cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15/_missing_stdlib_info.py"),
@@ -403,6 +478,7 @@ test("missing or redirected generated sysconfig files fail before an archive can
         resolve(directory, "initial-Lib"),
         resolve(directory, "host"),
         resolve(directory, "bad"),
+        { verifyComplete: false },
       ),
     /pybuilddir/,
   )
@@ -414,8 +490,34 @@ test("missing or redirected generated sysconfig files fail before an archive can
         resolve(directory, "initial-Lib"),
         resolve(directory, "host"),
         resolve(directory, "missing"),
+        { verifyComplete: false },
       ),
     /sysconfig JSON/,
+  )
+})
+
+test("stagePythonPayload enforces the complete pinned selected Lib path inventory by default", (context) => {
+  const { directory } = fixture(context)
+  const manifest = JSON.parse(
+    readFileSync(
+      resolve(import.meta.dirname, "../third-party/cpython/selected-stdlib.json"),
+      "utf8",
+    ),
+  ) as { readonly sha256: string; readonly files: readonly string[] }
+  assert.equal(manifest.sha256, STDLIB_SELECTED_PATHS_SHA256)
+  assert.equal(selectedLibPathsHash(manifest.files), STDLIB_SELECTED_PATHS_SHA256)
+  assert.deepEqual(
+    manifest.files.filter((file) => isPrunedLibPath(file)),
+    [],
+  )
+  assert.throws(
+    () =>
+      stagePythonPayload(
+        resolve(directory, "initial-Lib"),
+        resolve(directory, "host"),
+        resolve(directory, "incomplete"),
+      ),
+    /Selected CPython stdlib Lib file count/,
   )
 })
 
@@ -424,7 +526,10 @@ test("the producer refuses symbolic links in the initial library", (context) => 
   const lib = resolve(directory, "initial-Lib")
   symlinkSync(resolve(lib, "os.py"), resolve(lib, "linked.py"))
   assert.throws(
-    () => stagePythonPayload(lib, resolve(directory, "host"), resolve(directory, "bad")),
+    () =>
+      stagePythonPayload(lib, resolve(directory, "host"), resolve(directory, "bad"), {
+        verifyComplete: false,
+      }),
     /Not a regular file/,
   )
 })

@@ -1,3 +1,5 @@
+import { PRUNED_STDLIB_SUBTREES } from "../src/stdlib-tar.ts"
+
 export const cases = [
   {
     script: "script with spaces.py",
@@ -86,6 +88,39 @@ else:
   stdout: "True\n",
 } as const
 
+const DISABLED_C_TEST_MODULES = [
+  "_testbuffer",
+  "_testcapi",
+  "_testclinic",
+  "_testclinic_limited",
+  "_testinternalcapi",
+  "_testlimitedcapi",
+  "_xxtestfuzz",
+  "xxsubtype",
+] as const
+
+export const selectedStdlibProbeCase = {
+  name: "selected stdlib, zoneinfo, ensurepip, and disabled C test modules match contract",
+  kind: "command",
+  args: [
+    "-c",
+    `import ensurepip, importlib.util, sys, sysconfig, zoneinfo
+pruned = ${JSON.stringify(PRUNED_STDLIB_SUBTREES)}
+c_tests = ${JSON.stringify(DISABLED_C_TEST_MODULES)}
+print(
+    zoneinfo.ZoneInfo.__name__,
+    "/usr/share/zoneinfo" in zoneinfo.TZPATH,
+    ensurepip.version(),
+    sysconfig.get_config_var("TEST_MODULES"),
+    [m for m in pruned if importlib.util.find_spec(m) is not None],
+    [m for m in c_tests if m in sys.builtin_module_names],
+)`,
+  ],
+  status: 0,
+  stdout: "ZoneInfo True 26.2.2 no [] []\n",
+  stderr: "",
+} as const
+
 export const publicUsageCases: readonly PublicUsageCase[] = [
   loadAverageCase,
   {
@@ -172,6 +207,31 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
     files: { "input file.txt": "payload\n" },
     status: 0,
     stdout: "payload\n",
+    stderr: "",
+  },
+  {
+    name: "unittest discovers and runs a guest test module",
+    kind: "module",
+    args: ["-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
+    cwd: "/home/guest/unittest_suite",
+    files: {
+      "test_math_ops.py":
+        "import unittest\n\nclass MathOpsTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(2 + 2, 4)\n",
+    },
+    status: 0,
+    stdout: "",
+    stderrIncludes: "Ran 1 test",
+  },
+  selectedStdlibProbeCase,
+  {
+    name: "ensurepip version and venv --without-pip remain available",
+    kind: "command",
+    args: [
+      "-c",
+      "import ensurepip, pathlib, tempfile, venv\nwith tempfile.TemporaryDirectory() as root:\n    venv.create(root, symlinks=True, with_pip=False)\n    print(ensurepip.version(), (pathlib.Path(root) / 'pyvenv.cfg').is_file())",
+    ],
+    status: 0,
+    stdout: "26.2.2 True\n",
     stderr: "",
   },
 ]
