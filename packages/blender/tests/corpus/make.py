@@ -142,11 +142,23 @@ def add_packed_data():
     bpy.data.texts.new("Text").write("line1\nline2")
 
 
+def add_light_linking():
+    light = bpy.data.objects["Area"]
+    receivers = bpy.data.collections.new("LightLinkReceivers")
+    blockers = bpy.data.collections.new("ShadowLinkBlockers")
+    receivers.objects.link(bpy.data.objects["Suzanne"])
+    blockers.objects.link(bpy.data.objects["NodesCube"])
+    light.light_linking.receiver_collection = receivers
+    light.light_linking.blocker_collection = blockers
+    light.lightgroup = "KeyGroup"
+
+
 def make_varied_file():
     start_file()
     add_animated_mesh()
     add_other_objects()
     add_geometry_nodes()
+    add_light_linking()
     add_packed_data()
     for index in range(BULK_MESHES):
         add_cube("Bulk%02d" % index, 1 + index * 0.1).location = (index, 0, 0)
