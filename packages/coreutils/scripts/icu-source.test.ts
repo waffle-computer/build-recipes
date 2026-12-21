@@ -145,6 +145,32 @@ test("provenance verifier resolves from WAFFLE_UPSTREAM_ARCHIVE_DIR offline and 
 
     await withEnvAndBlockedFetch(
       {
+        ICU_COLLATOR_DATA_CRATE: sourceArchivePath,
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: emptyArchiveDir,
+        CARGO_HOME: emptyCargoHome,
+        CARGO_NET_OFFLINE: "true",
+      },
+      async () => {
+        await assert.rejects(
+          () => verifyIcuCollatorDataProvenance({ localCacheDir: emptyLocalCache }),
+          /Missing pre-downloaded coreutils\/icu-collator-data archive/,
+        )
+      },
+    )
+
+    const resolvedOverStaleCrateEnv = await withEnvAndBlockedFetch(
+      {
+        ICU_COLLATOR_DATA_CRATE: resolve(scratch, "does-not-exist.crate"),
+        WAFFLE_UPSTREAM_ARCHIVE_DIR: preparedArchives,
+        CARGO_HOME: emptyCargoHome,
+        CARGO_NET_OFFLINE: "true",
+      },
+      () => verifyIcuCollatorDataProvenance({ localCacheDir: emptyLocalCache }),
+    )
+    assert.equal(resolvedOverStaleCrateEnv, preparedArchivePath)
+
+    await withEnvAndBlockedFetch(
+      {
         ICU_COLLATOR_DATA_CRATE: undefined,
         WAFFLE_UPSTREAM_ARCHIVE_DIR: undefined,
         CARGO_HOME: emptyCargoHome,

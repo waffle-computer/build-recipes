@@ -176,13 +176,12 @@ async function resolveUpstreamCrateArchive(
     readonly localCacheDir?: string
   },
 ): Promise<ResolvedCrateArchive> {
-  const configured = options.crateArchivePath ?? process.env[CRATE_ARCHIVE_ENV]
-  if (configured !== undefined) {
+  if (options.crateArchivePath !== undefined) {
     assert.ok(
-      configured.trim().length > 0,
-      `${CRATE_ARCHIVE_ENV} must be a non-empty file path when configured`,
+      options.crateArchivePath.trim().length > 0,
+      "crateArchivePath must be a non-empty file path when provided",
     )
-    return readVerifiedCrateArchiveFile(configured, receipt)
+    return readVerifiedCrateArchiveFile(options.crateArchivePath, receipt)
   }
 
   const upstreamArchiveDir = process.env[UPSTREAM_ARCHIVE_DIR_ENV]
@@ -197,6 +196,15 @@ async function resolveUpstreamCrateArchive(
       cachedUpstreamArchiveFilename(receipt.upstreamCrateSha256),
     )
     return { archivePath, archiveBytes }
+  }
+
+  const configured = process.env[CRATE_ARCHIVE_ENV]
+  if (configured !== undefined) {
+    assert.ok(
+      configured.trim().length > 0,
+      `${CRATE_ARCHIVE_ENV} must be a non-empty file path when configured`,
+    )
+    return readVerifiedCrateArchiveFile(configured, receipt)
   }
 
   const archiveFilename = `${receipt.crate}-${receipt.version}.crate`
