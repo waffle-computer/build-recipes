@@ -80,9 +80,13 @@ test("btop bundles its unmodified pinned source archive without a separate depen
 
 test("coreutils fetches its GNU test oracle but keeps it out of the source bundle", () => {
   const labels = (archives: readonly { readonly label: string }[]) => archives.map((a) => a.label)
-  assert.deepEqual(labels(pinnedUpstreamArchivesForFamily(FAMILY.COREUTILS)), ["coreutils/ncurses"])
+  assert.deepEqual(labels(pinnedUpstreamArchivesForFamily(FAMILY.COREUTILS)), [
+    "coreutils/ncurses",
+    "coreutils/icu-collator-data",
+  ])
   assert.deepEqual(labels(pinnedUpstreamArchivesForSource(FAMILY.COREUTILS)), [
     "coreutils/ncurses",
+    "coreutils/icu-collator-data",
     "coreutils/gnu-oracle",
   ])
 })

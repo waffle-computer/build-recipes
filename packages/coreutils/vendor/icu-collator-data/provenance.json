@@ -1,6 +1,8 @@
 {
   "crate": "icu_collator_data",
   "version": "2.4.0",
+  "archive": "https://static.crates.io/crates/icu_collator_data/icu_collator_data-2.4.0.crate",
+  "archiveBytes": 480488,
   "upstreamCrateSha256": "183f47e821a327661c1ebe152f61d5b6c2000010d228cadbbf226e0e2b8c2634",
   "repository": "https://github.com/unicode-org/icu4x",
   "revision": "031d9e89f6a3fd26a14491e090729d46094328fd",

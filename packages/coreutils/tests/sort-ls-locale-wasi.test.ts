@@ -242,6 +242,17 @@ async function verifyMonthsAndNumeric(session: FamilyAcceptanceSession): Promise
       `sort -M English months under ${locale}`,
     )
   }
+  // English-only month fallback: localized German/French month names are unrecognized and sort before JAN.
+  assert.deepEqual(
+    await runSortLines(session, ["-M"], ["JAN", "Mai"], LOCALE.DE_DE),
+    ["Mai", "JAN"],
+    "sort -M under de_DE.UTF-8 treats German Mai as unknown before JAN",
+  )
+  assert.deepEqual(
+    await runSortLines(session, ["-M"], ["JAN", "mai"], LOCALE.FR_FR),
+    ["mai", "JAN"],
+    "sort -M under fr_FR.UTF-8 treats French mai as unknown before JAN",
+  )
 
   assert.deepEqual(
     await runSortLines(session, ["-n"], ["10", "2", "1.5", "1.25", "-3"], LOCALE.EN_US),

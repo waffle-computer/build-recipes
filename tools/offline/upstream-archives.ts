@@ -141,8 +141,26 @@ function familyOwnArchives(
     ]
   }
   if (family === FAMILY.COREUTILS) {
-    const lock = readPackageJson(repoRoot, family, "provenance/clear.source.json")
-    return [pinnedArchive("coreutils/ncurses", (lock as { upstream: ArchivePin }).upstream)]
+    const clearLock = readPackageJson(repoRoot, family, "provenance/clear.source.json") as {
+      readonly upstream: ArchivePin
+    }
+    const icuLock = readPackageJson(
+      repoRoot,
+      family,
+      "vendor/icu-collator-data/provenance.json",
+    ) as {
+      readonly archive: string
+      readonly upstreamCrateSha256: string
+      readonly archiveBytes: number
+    }
+    return [
+      pinnedArchive("coreutils/ncurses", clearLock.upstream),
+      pinnedArchive("coreutils/icu-collator-data", {
+        archive: icuLock.archive,
+        archiveSha256: icuLock.upstreamCrateSha256,
+        archiveBytes: icuLock.archiveBytes,
+      }),
+    ]
   }
   const lock = readPackageJson(repoRoot, family, "sources.lock.json")
   if (family === FAMILY.BTOP) {
