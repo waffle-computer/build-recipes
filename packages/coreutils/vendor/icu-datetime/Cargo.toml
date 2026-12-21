@@ -1,0 +1,17 @@
+[package]
+edition = "2024"
+rust-version = "1.88"
+name = "icu_datetime"
+version = "2.4.0"
+description = "Minimal English-fallback stub for icu_datetime in Waffle coreutils"
+license = "MIT"
+publish = false
+
+[features]
+compiled_data = []
+default = ["compiled_data"]
+
+[dependencies]
+icu_locale_core = { version = "2.4.0", default-features = false }
+
+[workspace]
