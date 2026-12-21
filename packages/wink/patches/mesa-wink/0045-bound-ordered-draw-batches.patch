@@ -1,0 +1,242 @@
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -3332,16 +3332,18 @@
+    /* Consumed atomic return inside nested if/for + packed sub-word r8 imageStore. */
+    const char *vs = "#version 430 core\n"
+       "layout(location=0) in vec3 a_pos;\n"
++      "uniform int u_last;\n"
+       "flat out int v_inst;\n"
+       "void main() {\n"
+       "  v_inst = gl_InstanceID;\n"
+       "  float z = (gl_InstanceID == 0) ? a_pos.z : 0.4;\n"
++      "  if (u_last > 0 && v_inst == u_last) z = -0.8;\n"
+       "  gl_Position = vec4(a_pos.xy, z, 1.0);\n"
+       "}\n";
+    const char *fs = "#version 430 core\n"
+       "layout(early_fragment_tests) in;\n"
+       "layout(r8, binding=0) uniform writeonly image2D u_r8;\n"
+-      "layout(std430, binding=0) buffer Data { uint count; uint sum; uint inst_count; uint pad; };\n"
++      "layout(std430, binding=0) buffer Data { uint count; uint sum; uint inst_count; uint total; };\n"
+       "uniform int u_mode;\n"
+       "flat in int v_inst;\n"
+       "out vec4 o_col;\n"
+@@ -3358,9 +3360,10 @@
+       "    imageStore(u_r8, ivec2(gl_FragCoord.xy), vec4(gl_FragCoord.z < 0.5 ? 0.8 : 0.2, 0.0, 0.0, 1.0));\n"
+       "  } else {\n"
+       "    atomicAdd(inst_count, 1u);\n"
++      "    atomicAdd(total, uint(v_inst));\n"
+       "    imageStore(u_r8, ivec2(gl_FragCoord.xy), vec4(v_inst == 0 ? 0.8 : 0.2, 0.0, 0.0, 1.0));\n"
+       "  }\n"
+-      "  o_col = vec4(0.0, 1.0, 0.0, 1.0);\n"
++      "  o_col = v_inst == 0 ? vec4(0,1,0,1) : vec4(1,0,0,1);\n"
+       "}\n";
+    GLuint prog = link_program(vs, fs, "eft same-draw overdraw");
+    GLint u_mode = p_glGetUniformLocation(prog, "u_mode");
+@@ -3420,6 +3423,43 @@
+          "eft packed r8 imageStore overdraw: left=%u right=%u want ~204",
+          left_r, right_r);
+
++   /* Each triangle and instance needs a fresh depth snapshot. No single
++    * command encoder can hold this many passes. The first batch must
++    * see the coherent vertex update. Only the first and last quads pass. */
++   enum { INSTANCES = 8193 };
++   GLuint stream = 0;
++   p_glGenBuffers(1, &stream);
++   p_glBindBuffer(GL_ARRAY_BUFFER, stream);
++   const GLbitfield flags = GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
++   const float empty[6 * 3] = {0};
++   p_glBufferStorage(GL_ARRAY_BUFFER, sizeof(empty), empty, flags);
++   float *mapped = p_glMapBufferRange(GL_ARRAY_BUFFER, 0, sizeof(empty), flags);
++   CHECK(mapped, "eft ordered batches: coherent vertex map");
++   p_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), NULL);
++   p_glClear(GL_DEPTH_BUFFER_BIT);
++   p_glFinish();
++   if (mapped)
++      memcpy(mapped, right_quad, sizeof(right_quad));
++   p_glUniform1i(p_glGetUniformLocation(prog, "u_last"), INSTANCES - 1);
++   p_glDrawArraysInstanced(GL_TRIANGLES, 0, 6, INSTANCES);
++   p_glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT |
++                     GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
++   p_glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(data), data);
++   CHECK(data[2] == 384 && data[3] == 128 * (INSTANCES - 1),
++         "eft ordered batches: %u writes, instance sum %u", data[2], data[3]);
++   uint8_t px[4] = {0};
++   p_glReadPixels(12, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(near(px, 255, 0, 0), "eft ordered batches: missing last instance");
++   p_glDisable(GL_DEPTH_TEST);
++   p_glDrawArrays(GL_TRIANGLES, 0, 6);
++   p_glReadPixels(12, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
++   CHECK(near(px, 0, 255, 0), "eft ordered batches: missing follow-up draw");
++   if (mapped)
++      p_glUnmapBuffer(GL_ARRAY_BUFFER);
++   p_glBindBuffer(GL_ARRAY_BUFFER, vbo);
++   p_glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 3 * sizeof(float), NULL);
++   p_glDeleteBuffers(1, &stream);
++
+    p_glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
+    p_glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    p_glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_R8);
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -7828,7 +7828,7 @@
+ }
+
+ static void gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx,
+-                                          const char *why);
++                                          const char *why, bool mid_draw);
+
+ /* What has to wait, and how many encoders other contexts have to close
+  * meanwhile, before an open one counts as idle. Two contexts that both draw a
+@@ -7868,7 +7868,7 @@
+    }
+    simple_mtx_unlock(&screen->doom_lock);
+    if (idle)
+-      gex_wgpu_submit_pending_named(idle, "idle");
++      gex_wgpu_submit_pending_named(idle, "idle", false);
+ }
+
+ /* After the pending encoder's work was submitted, or thrown away. */
+@@ -8110,7 +8110,7 @@
+ static void gex_wgpu_release_image_views(WGPUTextureView *views,
+                                          unsigned *count);
+ #define gex_wgpu_submit_pending(ctx) \
+-   gex_wgpu_submit_pending_named((ctx), __func__)
++   gex_wgpu_submit_pending_named((ctx), __func__, false)
+
+ /* The body, for callers that already hold the device guard. It is not a
+    recursive mutex, and it is taken as soon as a process has a second GL
+@@ -47266,7 +47266,8 @@
+ }
+
+ static void
+-gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx, const char *why)
++gex_wgpu_submit_pending_named(struct gex_wgpu_context *ctx, const char *why,
++                              bool mid_draw)
+ {
+    /* The scan below and the submit it is for are one step to every thread. */
+    GEX_PERSIST_GUARD(gex_screen(ctx->base.screen));
+@@ -47287,7 +47288,9 @@
+     * ring is flushed above: whatever the application has written into a
+     * persistently mapped buffer has to reach the device before the work that
+     * reads it. */
+-   gex_wgpu_flush_persistent_maps(gex_screen(ctx->base.screen), ctx);
++   /* The resource list is complete only at the draw epilogue. An earlier
++    * submit must also see coherent updates to this draw's buffers. */
++   gex_wgpu_flush_persistent_maps(gex_screen(ctx->base.screen), mid_draw ? NULL : ctx);
+    gex_wgpu_batch_writes_submitted(ctx);
+    /* Let the batch go **before** the early return, not after it.
+     *
+@@ -51137,6 +51140,41 @@
+               (unsigned)info->index_size, (void *)ctx->vs, (void *)ctx->fs);
+ }
+
++static inline bool
++gex_wgpu_batch_full(struct gex_wgpu_context *ctx)
++{
++   static int batch_limit = -1;
++   if (batch_limit < 0) {
++      const char *want = GEX_GETENV_ONCE("GEX_WGPU_MAX_BATCH");
++      batch_limit = want ? MAX2(1, atoi(want)) : GEX_WGPU_MAX_BATCHED_DRAWS;
++   }
++   return (int)ctx->pending_draws >= batch_limit || ctx->batch_touched_overflowed;
++}
++
++/* A pass stays owned by its encoder after End. Charge the previous
++ * primitive before recording the next snapshot, which must use the
++ * new encoder if the batch filled up. The draw epilogue accounts for
++ * the final primitive after tracking the resources of the open batch. */
++static WGPUCommandEncoder
++gex_wgpu_next_ordered_encoder(struct gex_wgpu_context *ctx, uint8_t dst_mask,
++                               bool early_used_snapshot)
++{
++   GEX_WGPU_PASS_END(ctx, GEX_WGPU_PASS_END_ORDERED);
++   gex_wgpu_end_pass(ctx);
++   ++ctx->pending_draws;
++   if (gex_wgpu_batch_full(ctx))
++      gex_wgpu_submit_pending_named(ctx, __func__, true);
++   if (ctx->failed)
++      return NULL;
++   for (unsigned rt = 0; rt < 8; ++rt) {
++      if ((dst_mask & BITFIELD_BIT(rt)) && !gex_wgpu_fetch_snapshot(ctx, rt))
++         return NULL;
++   }
++   if (early_used_snapshot && !gex_wgpu_early_ds_snapshot(ctx))
++      return NULL;
++   return gex_wgpu_pending_encoder(ctx);
++}
++
+ /* `gex_draws_at_entry` is a local of draw_vbo_inner, which is the only
+  * function this macro is used in. */
+ #define GEX_DRAW_DROP()                                                       \
+@@ -55947,18 +55985,15 @@
+       }
+    }
+    WGPURenderPassEncoder pass = NULL;
+-   for (uint64_t ordered = 0; ordered < ordered_draws; ++ordered) {
++   uint64_t ordered = 0;
++   for (; ordered < ordered_draws; ++ordered) {
+       const uint32_t ordered_primitive = serial_ordered ? ordered % ordered_primitives : 0;
+       const uint32_t ordered_instance = serial_ordered ? ordered / ordered_primitives : 0;
+-      if (ordered) {
+-         GEX_WGPU_PASS_END(ctx, GEX_WGPU_PASS_END_ORDERED);
+-         gex_wgpu_end_pass(ctx);
+-         for (unsigned rt = 0; rt < 8; ++rt)
+-            if (dst_mask & BITFIELD_BIT(rt))
+-               gex_wgpu_fetch_snapshot(ctx, rt);
+-         if (early_used_snapshot)
+-            (void)gex_wgpu_early_ds_snapshot(ctx);
+-         encoder = gex_wgpu_pending_encoder(ctx);
++      if (ordered)
++         encoder = gex_wgpu_next_ordered_encoder(ctx, dst_mask, early_used_snapshot);
++      if (!encoder) {
++         pass = NULL;
++         break;
+       }
+       WGPURenderPipeline draw_pipeline = ordered_strip && (ordered_primitive & 1) ? odd_pipeline : pipeline;
+       const bool counting =
+@@ -56029,6 +56064,8 @@
+          ctx->emitted_handle_epoch = screen->handle_epoch;
+       }
+       pass = ctx->pending_pass;
++      if (!pass)
++         break;
+       if (gex_timing) gex_wgpu_time_begin += (gex_wgpu_clock() - t_begin_start) * gex_wgpu_timing_every();
+       if (gex_timing)
+          t_set = gex_wgpu_clock();
+@@ -56402,6 +56439,12 @@
+    if (!pipeline_cached)
+       wgpuRenderPipelineRelease(pipeline);
+    /* bind_groups[] and, when cached, the pipeline belong to the screen. */
++   if (!pass && ordered) {
++      /* Earlier primitives may already have executed. Replaying them
++       * would duplicate shader writes, and skipping the rest is unsafe. */
++      gex_fail(ctx);
++      GEX_DRAW_DROP();
++   }
+    if (!pass && ordered_draws > 0) {
+       /* Declined, not latched -- the 23rd site to be moved across the line
+        * gex_wgpu_declined draws, and for the same reason as the other 22.
+@@ -56654,21 +56697,9 @@
+                                  (uint64_t)cb->buffer_offset + cb->buffer_size);
+       }
+    }
+-   /* Bounded, so one command buffer cannot grow without limit and the GPU
+-    * always has something to be getting on with -- and submitted at once if
+-    * the batch ran out of room to keep this draw's resources alive. */
+-   /* GEX_WGPU_MAX_BATCH overrides the bound, down to submitting every draw.
+-    * For telling a batching or synchronisation problem from everything else:
+-    * a fault that survives a batch of one is not about how much is in flight.
+-    */
+-   static int batch_limit = -1;
+-   if (batch_limit < 0) {
+-      const char *want = GEX_GETENV_ONCE("GEX_WGPU_MAX_BATCH");
+-      batch_limit = want ? MAX2(1, atoi(want)) : GEX_WGPU_MAX_BATCHED_DRAWS;
+-   }
+    ++gex_wgpu_draws_recorded;
+-   if ((int)++ctx->pending_draws >= batch_limit ||
+-       ctx->batch_touched_overflowed)
++   ++ctx->pending_draws;
++   if (gex_wgpu_batch_full(ctx))
+       gex_wgpu_submit_pending(ctx);
+    if (gex_timing) {
+       gex_wgpu_time_submit += (gex_wgpu_clock() - t_submit_start) * gex_wgpu_timing_every();
