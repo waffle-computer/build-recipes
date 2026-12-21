@@ -66,7 +66,19 @@ Purpose: Preserve strong SPIR-V OpAtomicCompareExchange semantics in both AST an
          if (!forked.name.IsValid()) {
 --- a/src/tint/lang/spirv/reader/lower/atomics.cc
 +++ b/src/tint/lang/spirv/reader/lower/atomics.cc
-@@ -220,9 +220,22 @@
+@@ -209,6 +209,11 @@
+             TINT_ICE_ON_NO_MATCH);
+     }
+ 
++    void ExitLoopIf(core::ir::Loop* loop, core::ir::Value* cond) {
++        auto* if_inst = b.If(cond);
++        b.Append(if_inst->True(), [&] { b.ExitLoop(loop); });
++    }
++
+     void AtomicCompareExchange(spirv::ir::BuiltinCall* call) {
+         auto args = call->Args();
+ 
+@@ -220,9 +225,20 @@
  
              auto* strct =
                  core::type::CreateAtomicCompareExchangeResult(ty, ir.symbols, val->Type());
@@ -81,10 +93,8 @@ Purpose: Preserve strong SPIR-V OpAtomicCompareExchange semantics in both AST an
 +                auto* old_value = b.Access(val->Type(), res, 0_u);
 +                auto* exchanged = b.Access(ty.bool_(), res, 1_u);
 +                b.Store(old_var, old_value);
-+                auto* if_exchanged = b.If(exchanged);
-+                b.Append(if_exchanged->True(), [&] { b.ExitLoop(loop); });
-+                auto* if_mismatch = b.If(b.NotEqual(ty.bool_(), old_value, comp));
-+                b.Append(if_mismatch->True(), [&] { b.ExitLoop(loop); });
++                ExitLoopIf(loop, exchanged->Result());
++                ExitLoopIf(loop, b.NotEqual(ty.bool_(), old_value, comp)->Result());
 +                b.Continue(loop);
 +            });
 +            b.Append(loop->Continuing(), [&] { b.NextIteration(loop); });

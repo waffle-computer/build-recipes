@@ -3,9 +3,9 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import { buildTint } from "../scripts/build-tint.ts"
-import { ensureCppWasiConfig, packageRoot } from "../scripts/common.ts"
+import { ensureCppWasiConfig, packageRoot, WASI_THREADS_COMPILE_FLAGS } from "../scripts/common.ts"
 
 const WGSL_MARKER = {
   AST_BEGIN: "=== AST_WGSL_BEGIN ===",
@@ -38,6 +38,120 @@ const BOUNDARY_VALUES: readonly number[] = [
   INT32_MAX,
 ]
 
+export const EXPECTED_AST_WGSL = `diagnostic(off, derivative_uniformity);
+
+alias RTArr = array<u32>;
+
+struct Buf_atomic {
+  /* @offset(0) */
+  idx : u32,
+  /* @offset(4) */
+  out_u : u32,
+  /* @offset(8) */
+  out_i : i32,
+  /* @offset(12) */
+  vals : array<atomic<u32>>,
+}
+
+struct Buf {
+  /* @offset(0) */
+  idx : u32,
+  /* @offset(4) */
+  out_u : u32,
+  /* @offset(8) */
+  out_i : i32,
+  /* @offset(12) */
+  vals : RTArr,
+}
+
+@binding(0) @group(0) var<storage, read_write> x_13 : Buf_atomic;
+
+var<workgroup> wg_i : atomic<i32>;
+
+fn main_1() {
+  var i : u32;
+  i = x_13.idx;
+  let x_20 = i;
+  let cas_ptr = &(x_13.vals[x_20]);
+  let cas_expected = 5u;
+  let cas_value = 9u;
+  var old_value : u32;
+  loop {
+    let cas_res = atomicCompareExchangeWeak(cas_ptr, cas_expected, cas_value);
+    old_value = cas_res.old_value;
+    if ((cas_res.exchanged || (old_value != cas_expected))) {
+      break;
+    }
+  }
+  let x_26 = old_value;
+  x_13.out_u = x_26;
+  let cas_ptr_1 = &(wg_i);
+  let cas_expected_1 = -10i;
+  let cas_value_1 = 42i;
+  var old_value_1 : i32;
+  loop {
+    let cas_res_1 = atomicCompareExchangeWeak(cas_ptr_1, cas_expected_1, cas_value_1);
+    old_value_1 = cas_res_1.old_value;
+    if ((cas_res_1.exchanged || (old_value_1 != cas_expected_1))) {
+      break;
+    }
+  }
+  let x_33 = old_value_1;
+  x_13.out_i = x_33;
+  return;
+}
+
+@compute @workgroup_size(1i, 1i, 1i)
+fn main() {
+  main_1();
+}`
+
+export const EXPECTED_IR_WGSL = `diagnostic(off, derivative_uniformity);
+
+struct Buf_atomic {
+  idx : u32,
+  out_u : u32,
+  out_i : i32,
+  vals : array<atomic<u32>>,
+}
+
+@group(0u) @binding(0u) var<storage, read_write> v : Buf_atomic;
+
+var<workgroup> wg_i : atomic<i32>;
+
+@compute @workgroup_size(1u, 1u, 1u)
+fn main() {
+  var i : u32;
+  i = v.idx;
+  let v_1 = &(v.vals[i]);
+  var v_2 : u32;
+  loop {
+    let v_3 = atomicCompareExchangeWeak(v_1, 5u, 9u);
+    let v_4 = v_3.old_value;
+    v_2 = v_4;
+    if (v_3.exchanged) {
+      break;
+    }
+    if ((v_4 != 5u)) {
+      break;
+    }
+  }
+  v.out_u = v_2;
+  var v_5 : i32;
+  loop {
+    let v_6 = atomicCompareExchangeWeak(&(wg_i), -10i, 42i);
+    let v_7 = v_6.old_value;
+    v_5 = v_7;
+    if (v_6.exchanged) {
+      break;
+    }
+    if ((v_7 != -10i)) {
+      break;
+    }
+  }
+  v.out_i = v_5;
+}`
+
 interface WeakCasResult {
   readonly oldValue: number
   readonly exchanged: boolean
@@ -53,6 +167,31 @@ interface CasCell {
 
 function toI32(value: number): number {
   return value | 0
+}
+
+function normalizeWgsl(wgsl: string): string {
+  return wgsl
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .join("\n")
+    .trim()
+}
+
+export function assertAstStrongCasWgsl(wgsl: string): void {
+  assert.equal(
+    normalizeWgsl(wgsl),
+    normalizeWgsl(EXPECTED_AST_WGSL),
+    "Tint AST reader WGSL must match exact strong-CAS retry fixture",
+  )
+}
+
+export function assertIrStrongCasWgsl(wgsl: string): void {
+  assert.equal(
+    normalizeWgsl(wgsl),
+    normalizeWgsl(EXPECTED_IR_WGSL),
+    "Tint IR reader WGSL must match exact strong-CAS retry fixture",
+  )
 }
 
 function weakCompareExchange(cell: CasCell, expected: number, desired: number): WeakCasResult {
@@ -127,40 +266,6 @@ function extractBetween(text: string, start: string, end: string): string {
   return text.slice(bodyStart, to).trim()
 }
 
-function assertStrongCasWgsl(label: string, wgsl: string): void {
-  const weakCalls = wgsl.match(/atomicCompareExchangeWeak\s*\(/g) ?? []
-  assert.equal(
-    weakCalls.length,
-    2,
-    `${label}: expected 2 atomicCompareExchangeWeak calls (storage u32 + workgroup i32), got ${weakCalls.length}:\n${wgsl}`,
-  )
-  const loops = wgsl.match(/\bloop\s*\{/g) ?? []
-  assert.ok(
-    loops.length >= 2,
-    `${label}: expected each OpAtomicCompareExchange lowered inside a retry loop, got ${loops.length}:\n${wgsl}`,
-  )
-  const exchangedChecks = wgsl.match(/\.exchanged\b/g) ?? []
-  assert.ok(
-    exchangedChecks.length >= 2,
-    `${label}: expected both CAS loops to check .exchanged (not discard it), got ${exchangedChecks.length}:\n${wgsl}`,
-  )
-  const oldValueReads = wgsl.match(/\.old_value\b/g) ?? []
-  assert.ok(
-    oldValueReads.length >= 2,
-    `${label}: expected both CAS loops to read .old_value, got ${oldValueReads.length}:\n${wgsl}`,
-  )
-  const mismatchChecks = wgsl.match(/!=/g) ?? []
-  assert.ok(
-    mismatchChecks.length >= 2,
-    `${label}: expected both CAS loops to distinguish genuine mismatch (!= expected) from spurious failure:\n${wgsl}`,
-  )
-  assert.equal(
-    /atomicCompareExchangeWeak\([^)]*\)\.old_value/.test(wgsl),
-    false,
-    `${label}: must not directly discard .exchanged via atomicCompareExchangeWeak(...).old_value:\n${wgsl}`,
-  )
-}
-
 function assertBoundaryPairWithSpuriousFailures(
   op: SignedAtomicOp,
   initial: number,
@@ -179,6 +284,14 @@ function assertBoundaryPairWithSpuriousFailures(
   }
 }
 
+function assertOpBoundaryMatrix(op: SignedAtomicOp): void {
+  for (const initial of BOUNDARY_VALUES) {
+    for (const operand of BOUNDARY_VALUES) {
+      assertBoundaryPairWithSpuriousFailures(op, initial, operand)
+    }
+  }
+}
+
 function assertDeterministicFaultInjection(): void {
   /* 1. Spurious weak failure breaks pre-0005 lowering (drops winning atomicMin(5, -10) store). */
   const buggyCell: CasCell = { word: 5, spuriousFailuresLeft: 1, attempts: 0 }
@@ -191,13 +304,8 @@ function assertDeterministicFaultInjection(): void {
   )
 
   /* 2. With 0005 strong CAS, spurious weak failures retry and commit the winning store. */
-  for (const op of [ATOMIC_OP.IMIN, ATOMIC_OP.IMAX]) {
-    for (const initial of BOUNDARY_VALUES) {
-      for (const operand of BOUNDARY_VALUES) {
-        assertBoundaryPairWithSpuriousFailures(op, initial, operand)
-      }
-    }
-  }
+  assertOpBoundaryMatrix(ATOMIC_OP.IMIN)
+  assertOpBoundaryMatrix(ATOMIC_OP.IMAX)
 
   /* 3. Genuine mismatch on direct atomicCompSwap exits immediately without overwriting. */
   const mismatchCell: CasCell = { word: 42, spuriousFailuresLeft: 5, attempts: 0 }
@@ -222,8 +330,8 @@ function assertDeterministicFaultInjection(): void {
 export function runTintStrongCasUnitSuite(): void {
   assertDeterministicFaultInjection()
 
-  const tint = buildTint(wasiTarget)
-  const { cfg, env } = ensureCppWasiConfig(wasiTarget)
+  const tint = buildTint(WASI_THREADS_TARGET)
+  const { cfg, env } = ensureCppWasiConfig(WASI_THREADS_TARGET)
   const base = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
   const dir = mkdtempSync(join(base, "wink-tint-cas-unit-"))
   try {
@@ -232,20 +340,23 @@ export function runTintStrongCasUnitSuite(): void {
     execFileSync(
       join(cfg.sdk, "bin/clang++"),
       [
-        `--target=${wasiTarget}`,
+        `--target=${WASI_THREADS_TARGET}`,
         `--sysroot=${cfg.sysroot}`,
         "-std=c++20",
         "-O1",
         "-fno-exceptions",
         "-fno-rtti",
+      ].concat(
+        WASI_THREADS_COMPILE_FLAGS,
         `-I${tint.includeDir}`,
         join(packageRoot, "tests/wink_tint_cas_unit.cpp"),
         tint.libWinkTintPath,
         "-Wl,--gc-sections",
+        "-Wl,--max-memory=268435456",
         "-Wl,-z,stack-size=4194304",
         "-o",
         wasmPath,
-      ],
+      ),
       { env, stdio: "inherit" },
     )
     writeFileSync(
@@ -255,7 +366,8 @@ export function runTintStrongCasUnitSuite(): void {
         'import { WASI } from "node:wasi";',
         'const wasi = new WASI({ version: "preview1", args: ["wink_tint_cas_unit"] });',
         "const mod = await WebAssembly.compile(readFileSync(process.argv[2]));",
-        "const inst = await WebAssembly.instantiate(mod, wasi.getImportObject());",
+        'const imports = { ...wasi.getImportObject(), wasi: { "thread-spawn": () => -1 } };',
+        "const inst = await WebAssembly.instantiate(mod, imports);",
         "wasi.start(inst);",
       ].join("\n"),
     )
@@ -264,8 +376,8 @@ export function runTintStrongCasUnitSuite(): void {
     })
     const astWgsl = extractBetween(stdout, WGSL_MARKER.AST_BEGIN, WGSL_MARKER.AST_END)
     const irWgsl = extractBetween(stdout, WGSL_MARKER.IR_BEGIN, WGSL_MARKER.IR_END)
-    assertStrongCasWgsl("Tint AST reader", astWgsl)
-    assertStrongCasWgsl("Tint IR reader", irWgsl)
+    assertAstStrongCasWgsl(astWgsl)
+    assertIrStrongCasWgsl(irWgsl)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

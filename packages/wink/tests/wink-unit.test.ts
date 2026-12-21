@@ -62,7 +62,13 @@ import {
   PASS_PLACEHOLDER,
   SMOKE_PASS_LABEL,
 } from "./smoke-report.ts"
-import { runTintStrongCasUnitSuite } from "./tint-strong-cas.ts"
+import {
+  assertAstStrongCasWgsl,
+  assertIrStrongCasWgsl,
+  EXPECTED_AST_WGSL,
+  EXPECTED_IR_WGSL,
+  runTintStrongCasUnitSuite,
+} from "./tint-strong-cas.ts"
 
 /**
  * Hang cap for tests that run clang, spawn child processes, or hash and extract real
@@ -1006,6 +1012,16 @@ describe("Wink built .wasm debug and custom:name stripping", () => {
 })
 
 describe("Tint SPIR-V reader strong atomic compare-exchange lowering", () => {
+  test("rejects broken AST exit condition (|| mutated to &&)", () => {
+    const mutated = EXPECTED_AST_WGSL.replace("||", "&&")
+    assert.notEqual(mutated, EXPECTED_AST_WGSL)
+    assert.throws(() => assertAstStrongCasWgsl(mutated))
+  })
+  test("rejects broken IR mismatch check (!= 5u mutated to != 9u)", () => {
+    const mutated = EXPECTED_IR_WGSL.replace("!= 5u", "!= 9u")
+    assert.notEqual(mutated, EXPECTED_IR_WGSL)
+    assert.throws(() => assertIrStrongCasWgsl(mutated))
+  })
   test(
     "both AST and IR readers emit .exchanged retry loops and handle spurious weak failures",
     runTintStrongCasUnitSuite,
