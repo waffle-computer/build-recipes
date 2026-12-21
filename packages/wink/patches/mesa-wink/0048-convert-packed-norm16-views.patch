@@ -1,18 +1,25 @@
 Upstream base: MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
 License: MIT
-Purpose: Convert packed normalized image views between GL storage and float shader layouts.
+Purpose: Keep shared packed images in GL format and convert only widened texture storage.
 
 --- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
 +++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
-@@ -2440,6 +2440,7 @@
-    WGPUBuffer narrow;
+@@ -2436,10 +2436,12 @@
+
+ struct gex_wgpu_norm16 {
+    enum gex_wgpu_norm16_mode mode;
+-   /* GL's bytes, beside the caller's staging buffer of stored ones. */
+-   WGPUBuffer narrow;
++   /* The packed path already owns the narrow bytes. Other callers
++    * supply the wide buffer. Stage the texture side in either case. */
++   WGPUBuffer staging;
     WGPUBuffer params;
     uint32_t narrow_row_bytes;
-+   bool keep_encoding;
++   bool stage_wide;
     /* Pairs of channels in a row, and rows over every layer. */
     uint32_t width, rows;
  };
-@@ -2730,6 +2731,7 @@
+@@ -2730,6 +2732,7 @@
  };
 
  struct gex_wgpu_packed_copy {
@@ -20,7 +27,7 @@ Purpose: Convert packed normalized image views between GL storage and float shad
     struct pipe_resource *resource;
     WGPUBuffer buffer;
     uint32_t level;
-@@ -3124,6 +3126,7 @@
+@@ -3124,6 +3127,7 @@
      * deferred to the one place every pass closes through. */
     /* One pass can bind several levels and layer ranges per image unit. */
     struct gex_wgpu_packed_copy packed_copies[64];
@@ -28,7 +35,23 @@ Purpose: Convert packed normalized image views between GL storage and float shad
     unsigned packed_copy_count;
     /* Monotonic counter bumped every time gex_wgpu_flush_packed_images clears
      * packed_copies[], so a rollback mark saved before a mid-draw flush knows
-@@ -8083,9 +8086,8 @@
+@@ -7166,7 +7170,14 @@
+       {
+          const enum pipe_format promoted =
+             gex_wgpu_format_backing(var->data.image.format);
+-         if (promoted != PIPE_FORMAT_NONE)
++         /* Packed read/write images share the GL bytes, including when
++          * two views interpret those bytes with different signedness.
++          * Keep the declared format for NIR's per-slot pack and unpack. */
++         const bool packed_norm16 =
++            (promoted == PIPE_FORMAT_R32G32_FLOAT ||
++             promoted == PIPE_FORMAT_R32G32B32A32_FLOAT) &&
++            !(var->data.access & (ACCESS_NON_WRITEABLE | ACCESS_NON_READABLE));
++         if (promoted != PIPE_FORMAT_NONE && !packed_norm16)
+             var->data.image.format = promoted;
+       }
+       var->data.driver_location = slot;
+@@ -8083,9 +8094,8 @@
                                            unsigned saved_count,
                                            uint64_t saved_serial);
  static WGPUBuffer gex_wgpu_packed_image_scratch(struct gex_wgpu_context *ctx);
@@ -40,7 +63,34 @@ Purpose: Convert packed normalized image views between GL storage and float shad
  static bool gex_wgpu_image_is_bound(const struct pipe_image_view *iv);
  static uint32_t gex_wgpu_packed_buffer_image_span(
     const struct pipe_image_view *iv);
-@@ -45314,30 +45316,33 @@
+@@ -30642,7 +30652,7 @@
+    /* Where the bytes GL defines the view over go, whatever stores them. */
+    WGPUTexelCopyBufferInfo bytes = staging;
+    if (unpack->mode) {
+-      bytes.buffer = unpack->narrow;
++      bytes.buffer = unpack->staging;
+       bytes.layout.bytesPerRow = unpack->narrow_row_bytes;
+    }
+    if (pack->mode) {
+@@ -30652,7 +30662,7 @@
+       gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &stored, &extent);
+       gex_wgpu_norm16_convert(screen, pack, stored.buffer, encoder, true);
+       wgpuCommandEncoderCopyBufferToBuffer(
+-         encoder, pack->narrow, 0, bytes.buffer, 0,
++         encoder, pack->staging, 0, bytes.buffer, 0,
+          (uint64_t)pack->narrow_row_bytes * pack->rows);
+    } else {
+       gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &bytes, &extent);
+@@ -31097,7 +31107,7 @@
+    const struct gex_wgpu_norm16 *norm16 = &gex->rt_scratch_norm16;
+    WGPUTexelCopyBufferInfo real_bytes = staging;
+    if (norm16->mode) {
+-      real_bytes.buffer = norm16->narrow;
++      real_bytes.buffer = norm16->staging;
+       real_bytes.layout.bytesPerRow = norm16->narrow_row_bytes;
+    }
+    if (into_scratch)
+@@ -45314,30 +45324,31 @@
     }
     WGPUBuffer buffer = gex->packed_image_buffers[level];
 
@@ -52,12 +102,10 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 -    * the draw needed was gone. The probe died on the spot. */
 -   if (seed)
 -      gex_wgpu_packed_image_seed(ctx, iv, format);
-+   /* The shader sees the promoted image format. A compatible GL view
-+    * can still have a narrower texture underneath it. */
-+   const bool convert = gex_wgpu_norm16_mode(iv->format) &&
-+      format == gex_wgpu_format_backing(iv->format) &&
-+      util_format_get_blocksize(gex_wgpu_stored_format(resource->format)) ==
-+         util_format_get_blocksize(iv->format);
++   /* Packed slots address GL words. Convert only if the parent itself
++    * is stored widened. Aliased slots always agree on that format. */
++   const bool convert = gex_wgpu_norm16_mode(resource->format) &&
++      util_format_get_blocksize(format) == util_format_get_blocksize(resource->format);
 +   const struct gex_wgpu_packed_copy copy = {
 +      .resource = resource,
 +      .buffer = buffer,
@@ -68,7 +116,7 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +      .layers = layers,
 +      .row_bytes = extent.row_bytes,
 +      .buffer_offset = buffer_offset,
-+      .norm16 = convert ? iv->format : PIPE_FORMAT_NONE,
++      .norm16 = convert ? resource->format : PIPE_FORMAT_NONE,
 +   };
 +   /* Seed before registering any write. The submit closes the previous
 +    * pass, whose copies must land before this range is read. */
@@ -95,7 +143,7 @@ Purpose: Convert packed normalized image views between GL storage and float shad
     return buffer;
  }
 
-@@ -45443,57 +45448,28 @@
+@@ -45443,57 +45454,28 @@
   * render pass is opened -- so the submit ends whatever pass came before,
   * which is what any state change does, rather than the one being recorded.
   * The cost is a pass break per draw that binds a read image. */
@@ -103,7 +151,7 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +static bool
 +gex_wgpu_transfer_packed_image(struct gex_wgpu_context *ctx,
 +                               const struct gex_wgpu_packed_copy *copy,
-+                               WGPUCommandEncoder encoder, bool pack);
++                               WGPUCommandEncoder encoder, bool copy_back);
 +
 +static bool
  gex_wgpu_packed_image_seed(struct gex_wgpu_context *ctx,
@@ -166,35 +214,7 @@ Purpose: Convert packed normalized image views between GL storage and float shad
  }
 
  /* A copy of a buffer, for a read-only binding that overlaps a writable one.
-@@ -45965,7 +45941,7 @@
-  * channels: one texel of RG16, half of RGBA16, two of R16. An odd last R16 is
-  * paired with the row's padding, which no copy reads. */
- static const char gex_wgpu_norm16_wgsl[] =
--   "struct P { width: u32, rows: u32, wide_row: u32, narrow_row: u32, mode: u32 };\n"
-+   "struct P { width: u32, rows: u32, wide_row: u32, narrow_row: u32, mode: u32, keep_encoding: u32 };\n"
-    "@group(0) @binding(0) var<storage, read_write> wide: array<u32>;\n"
-    "@group(0) @binding(1) var<storage, read_write> narrow: array<u32>;\n"
-    "@group(0) @binding(2) var<uniform> p: P;\n"
-@@ -45974,7 +45950,17 @@
-    "  if (g.x >= p.width || row >= p.rows) { return; }\n"
-    "  let w = row * p.wide_row + g.x * 2u;\n"
-    "  let v = vec2f(bitcast<f32>(wide[w]), bitcast<f32>(wide[w + 1u]));\n"
--   "  narrow[row * p.narrow_row + g.x] = select(pack2x16unorm(v), pack2x16snorm(v), p.mode == 2u);\n"
-+   "  let i = row * p.narrow_row + g.x;\n"
-+   "  var bits = select(pack2x16unorm(v), pack2x16snorm(v), p.mode == 2u);\n"
-+   /* Signed normalized -1 has two encodings. Preserve both halves that
-+    * still match the original value, including an untouched 0x8000. */
-+   "  if (p.keep_encoding != 0u) {\n"
-+   "    let old = narrow[i];\n"
-+   "    let masks = select(vec2u(0u), vec2u(0xffffu, 0xffff0000u), v == unpack2x16snorm(old));\n"
-+   "    let keep = masks.x | masks.y;\n"
-+   "    bits = (old & keep) | (bits & ~keep);\n"
-+   "  }\n"
-+   "  narrow[i] = bits;\n"
-    "}\n"
-    "@compute @workgroup_size(8, 8) fn unpack(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {\n"
-    "  let row = g.y + g.z * nw.y * 8u;\n"
-@@ -45990,7 +45976,7 @@
+@@ -45990,7 +45972,7 @@
  gex_wgpu_norm16_pipelines(struct gex_wgpu_screen *screen)
  {
     if (screen->norm16_pack)
@@ -203,17 +223,42 @@ Purpose: Convert packed normalized image views between GL storage and float shad
     WGPUBindGroupLayoutEntry entries[3];
     for (unsigned i = 0; i < 3; ++i) {
        entries[i] = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
-@@ -46071,7 +46057,8 @@
-                   WGPUBufferUsage_Storage;
-    norm16->narrow = gex_wgpu_create_buffer(screen, &narrow);
+@@ -46048,7 +46030,7 @@
+ gex_wgpu_norm16_release(struct gex_wgpu_screen *screen,
+                         struct gex_wgpu_norm16 *norm16)
+ {
+-   gex_wgpu_doom_buffer(screen, norm16->narrow);
++   gex_wgpu_doom_buffer(screen, norm16->staging);
+    gex_wgpu_doom_buffer(screen, norm16->params);
+    *norm16 = (struct gex_wgpu_norm16){0};
+ }
+@@ -46065,18 +46047,19 @@
+    norm16->width = DIV_ROUND_UP(row_bytes, 4);
+    norm16->rows = rows;
+    norm16->narrow_row_bytes = align(row_bytes, 256);
+-   WGPUBufferDescriptor narrow = WGPU_BUFFER_DESCRIPTOR_INIT;
+-   narrow.size = (uint64_t)norm16->narrow_row_bytes * rows;
+-   narrow.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst |
+-                  WGPUBufferUsage_Storage;
+-   norm16->narrow = gex_wgpu_create_buffer(screen, &narrow);
++   WGPUBufferDescriptor staging = WGPU_BUFFER_DESCRIPTOR_INIT;
++   staging.size = (uint64_t)rows *
++      (norm16->stage_wide ? wide_row_bytes : norm16->narrow_row_bytes);
++   staging.usage = WGPUBufferUsage_CopySrc | WGPUBufferUsage_CopyDst |
++                   WGPUBufferUsage_Storage;
++   norm16->staging = gex_wgpu_create_buffer(screen, &staging);
     const uint32_t values[8] = {norm16->width, rows, wide_row_bytes / 4,
--                               norm16->narrow_row_bytes / 4, norm16->mode, 0, 0, 0};
-+                               norm16->narrow_row_bytes / 4, norm16->mode,
-+                               norm16->keep_encoding, 0, 0};
+                                norm16->narrow_row_bytes / 4, norm16->mode, 0, 0, 0};
     WGPUBufferDescriptor params = WGPU_BUFFER_DESCRIPTOR_INIT;
     params.size = sizeof(values);
     params.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
-@@ -46086,10 +46073,11 @@
+    norm16->params = wgpuDeviceCreateBuffer(screen->device, &params);
+-   if (!norm16->narrow || !norm16->params) {
++   if (!norm16->staging || !norm16->params) {
+       gex_wgpu_norm16_release(screen, norm16);
+       return false;
+    }
+@@ -46086,10 +46069,11 @@
 
  /* Record the conversion onto `encoder`, outside any pass: pack (the stored
   * texels in `wide` to GL's bytes) or unpack (GL's bytes to `wide`). */
@@ -224,12 +269,12 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +static bool
 +gex_wgpu_norm16_convert_range(struct gex_wgpu_screen *screen,
 +                              const struct gex_wgpu_norm16 *norm16,
-+                              WGPUBuffer wide, uint64_t offset, uint64_t size,
++                              WGPUBuffer data, uint64_t offset, uint64_t size,
 +                              WGPUCommandEncoder encoder, bool pack)
  {
     if (!gex_wgpu_norm16_pipelines(screen)) {
        static bool said;
-@@ -46098,7 +46086,7 @@
+@@ -46098,7 +46082,7 @@
           fprintf(stderr, "gex-wgpu: no pipeline to convert 16-bit normalized "
                   "texels; they keep their last values\n");
        }
@@ -238,21 +283,26 @@ Purpose: Convert packed normalized image views between GL storage and float shad
     }
     const uint32_t max_dim = gex_wgpu_max_workgroups_per_dim(screen);
     const uint32_t gx = gex_wgpu_workgroups_1d(norm16->width, 8u);
-@@ -46106,7 +46094,7 @@
+@@ -46106,28 +46090,109 @@
     if (gx > max_dim ||
         !gex_wgpu_dispatch_grid_2d(gex_wgpu_workgroups_1d(norm16->rows, 8u),
                                    max_dim, 8u, &gy, &gz))
 -      return;
 +      return false;
     WGPUBindGroupEntry bindings[3];
-    const WGPUBuffer buffers[3] = {wide, norm16->narrow, norm16->params};
+-   const WGPUBuffer buffers[3] = {wide, norm16->narrow, norm16->params};
++   const unsigned data_index = norm16->stage_wide ? 1 : 0;
++   WGPUBuffer buffers[3] = {NULL, NULL, norm16->params};
++   buffers[data_index] = data;
++   buffers[1 - data_index] = norm16->staging;
     for (unsigned i = 0; i < 3; ++i) {
-@@ -46115,19 +46103,96 @@
+       bindings[i] = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
+       bindings[i].binding = i;
        bindings[i].buffer = buffers[i];
        bindings[i].size = WGPU_WHOLE_SIZE;
     }
-+   bindings[0].offset = offset;
-+   bindings[0].size = size;
++   bindings[data_index].offset = offset;
++   bindings[data_index].size = size;
     WGPUBindGroupDescriptor group_desc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
     group_desc.layout = screen->norm16_layout;
     group_desc.entryCount = 3;
@@ -290,7 +340,7 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +gex_wgpu_prepare_packed_norm16(struct gex_wgpu_screen *screen,
 +                               struct gex_wgpu_norm16 *norm,
 +                               const struct gex_wgpu_packed_copy *copy,
-+                               uint32_t rows)
++                               uint32_t rows, uint32_t wide_row_bytes)
 +{
 +   const enum gex_wgpu_norm16_mode mode = gex_wgpu_norm16_mode(copy->norm16);
 +   const unsigned pairs =
@@ -298,15 +348,15 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +   if (norm->mode == mode && norm->width == pairs && norm->rows == rows)
 +      return true;
 +   gex_wgpu_norm16_release(screen, norm);
-+   norm->keep_encoding = mode == GEX_WGPU_NORM16_SNORM;
++   norm->stage_wide = true;
 +   return gex_wgpu_norm16_init(screen, norm, copy->norm16, copy->width,
-+                                rows, copy->row_bytes);
++                                rows, wide_row_bytes);
 +}
 +
 +static bool
 +gex_wgpu_transfer_packed_image(struct gex_wgpu_context *ctx,
 +                               const struct gex_wgpu_packed_copy *copy,
-+                               WGPUCommandEncoder encoder, bool pack)
++                               WGPUCommandEncoder encoder, bool copy_back)
 +{
 +   struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
 +   WGPUTexelCopyTextureInfo texture = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -324,26 +374,45 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +   const uint64_t size = (uint64_t)copy->row_bytes * rows;
 +   struct gex_wgpu_norm16 *norm = &ctx->packed_norm16;
 +   if (copy->norm16 != PIPE_FORMAT_NONE) {
-+      if (!gex_wgpu_prepare_packed_norm16(screen, norm, copy, rows))
++      const uint32_t wide_row = align(copy->width *
++         util_format_get_blocksize(gex_wgpu_stored_format(copy->norm16)), 256);
++      if (!gex_wgpu_prepare_packed_norm16(screen, norm, copy, rows, wide_row))
 +         return false;
-+      buffer.buffer = norm->narrow;
++      buffer.buffer = norm->staging;
 +      buffer.layout.offset = 0;
-+      buffer.layout.bytesPerRow = norm->narrow_row_bytes;
++      buffer.layout.bytesPerRow = wide_row;
 +   }
-+   if (!pack || (copy->norm16 && norm->keep_encoding))
++   if (!copy_back) {
 +      gex_wgpu_copy_texture_to_buffer(screen, encoder, &texture, &buffer, &extent);
-+   if (!pack) {
 +      return !copy->norm16 || gex_wgpu_norm16_convert_range(
-+         screen, norm, copy->buffer, copy->buffer_offset, size, encoder, false);
++         screen, norm, copy->buffer, copy->buffer_offset, size, encoder, true);
 +   }
 +   if (copy->norm16 && !gex_wgpu_norm16_convert_range(
-+          screen, norm, copy->buffer, copy->buffer_offset, size, encoder, true))
++          screen, norm, copy->buffer, copy->buffer_offset, size, encoder, false))
 +      return false;
 +   wgpuCommandEncoderCopyBufferToTexture(encoder, &buffer, &texture, &extent);
 +   return true;
  }
 
  /* A texture of the *image's* format standing in for one bound at another
+@@ -46300,7 +46365,7 @@
+    const WGPUExtent3D extent = {alias->width, alias->height, alias->layers};
+    if (alias->norm16.mode) {
+       WGPUTexelCopyBufferInfo narrow = through;
+-      narrow.buffer = alias->norm16.narrow;
++      narrow.buffer = alias->norm16.staging;
+       narrow.layout.bytesPerRow = alias->norm16.narrow_row_bytes;
+       gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &narrow, &extent);
+       gex_wgpu_norm16_convert(screen, &alias->norm16, alias->staging, encoder,
+@@ -46552,7 +46617,7 @@
+    if (alias->norm16.mode) {
+       gex_wgpu_norm16_convert(screen, &alias->norm16, alias->staging, encoder,
+                               true);
+-      through.buffer = alias->norm16.narrow;
++      through.buffer = alias->norm16.staging;
+       through.layout.bytesPerRow = alias->norm16.narrow_row_bytes;
+    }
+    wgpuCommandEncoderCopyBufferToTexture(encoder, &through, &into, &extent);
 @@ -46602,21 +46667,10 @@
           gex_resource(ctx->packed_copies[i].resource);
        if (!gex->texture)
@@ -380,12 +449,12 @@ Purpose: Convert packed normalized image views between GL storage and float shad
        if (ctx->fetch_views[rt])
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -2173,6 +2173,69 @@
+@@ -2173,6 +2173,120 @@
     p_glDeleteTextures(1, &tex);
  }
 
-+/* Generated image accesses use two f32s per texel, while the R32F parent
-+ * stores one word. Exercise nonzero layer offsets and padded rows. */
++/* The R32F parent stores one normalized pair per word. Exercise
++ * nonzero layer offsets and padded rows. */
 +static void
 +packed_norm16_roundtrip(GLuint prog, GLenum format, bool compute)
 +{
@@ -447,14 +516,66 @@ Purpose: Convert packed normalized image views between GL storage and float shad
 +   p_glDeleteVertexArrays(1, &vao);
 +}
 +
++/* Both writable views share one buffer. Check their independent decoding
++ * before storing to distinct words through each view. */
++static void
++packed_norm16_mixed(void)
++{
++   const char *cs = "#version 430 core\n"
++      "layout(local_size_x=1) in;\n"
++      "layout(binding=0, rg16) uniform image2D u;\n"
++      "layout(binding=1, rg16_snorm) uniform image2D s;\n"
++      "void main(){ vec4 a = imageLoad(u, ivec2(0));"
++      "vec4 b = imageLoad(s, ivec2(0));"
++      "if (a.x > 0.6 && b.x < -0.7) {"
++      "imageStore(u, ivec2(1,0), vec4(a.y, 0.5, 0, 0));"
++      "imageStore(s, ivec2(2,0), vec4(b.y, -0.5, 0, 0)); }}";
++   const GLuint prog = view_compute_program(cs);
++   p_glUseProgram(prog);
++   const GLenum views[] = {GL_RG16, GL_RG16_SNORM};
++   const struct { GLenum parent, format, type; } cases[] = {
++      {GL_R32F, GL_RED, GL_FLOAT},
++      {GL_RG16, GL_RG, GL_UNSIGNED_SHORT},
++   };
++   for (unsigned i = 0; i < 2; i++) {
++      enum { WIDTH = 80 };
++      uint32_t words[WIDTH] = {0x4000a000u, 0, 0, 0x40008000u};
++      GLuint tex[3];
++      p_glGenTextures(3, tex);
++      p_glBindTexture(GL_TEXTURE_2D, tex[0]);
++      p_glTexStorage2D(GL_TEXTURE_2D, 1, cases[i].parent, WIDTH, 1);
++      p_glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, 1, cases[i].format, cases[i].type, words);
++      for (unsigned j = 0; j < 2; ++j) {
++         p_glTextureView(tex[j+1], GL_TEXTURE_2D, tex[0], views[j], 0, 1, 0, 1);
++         p_glBindImageTexture(j, tex[j+1], 0, GL_FALSE, 0, GL_READ_WRITE, views[j]);
++      }
++      p_glDispatchCompute(1, 1, 1);
++      p_glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
++      uint32_t got[WIDTH] = {0};
++      p_glGetTexImage(GL_TEXTURE_2D, 0, cases[i].format, cases[i].type, got);
++      words[1] = 0x80004000u;
++      words[2] = 0xc0004000u;
++      CHECK(!memcmp(words, got, sizeof(words)),
++            "mixed norm16 parent %#x read %#x %#x %#x %#x", cases[i].parent,
++            got[0], got[1], got[2], got[3]);
++      CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "mixed norm16 context failed");
++      for (unsigned j = 0; j < 2; ++j)
++         p_glBindImageTexture(j, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
++      p_glDeleteTextures(3, tex);
++   }
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++}
++
  static void
  compute_layer_aliases(void)
  {
-@@ -8130,6 +8193,7 @@
+@@ -8130,6 +8244,8 @@
           packed_image_multimip();
           packed_image_aliases();
           compute_image_aliases();
 +         packed_norm16_view();
++         packed_norm16_mixed();
           compute_layer_aliases();
           r11g11b10_image_alias();
           emulated_compute_2d_dispatch();
