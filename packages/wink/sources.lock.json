@@ -94,7 +94,8 @@
         "patches/mesa-wink/0046-drop-unused-storage-blocks.patch",
         "patches/mesa-wink/0047-defer-packed-fragment-copies.patch",
         "patches/mesa-wink/0048-convert-packed-norm16-views.patch",
-        "patches/mesa-wink/0050-slice-instanced-geometry.patch"
+        "patches/mesa-wink/0050-slice-instanced-geometry.patch",
+        "patches/mesa-wink/0052-compact-geometry-routing.patch"
       ]
     },
     "dawn": {
