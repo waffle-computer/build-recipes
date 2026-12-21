@@ -13,17 +13,33 @@ import {
 import { FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 import {
   HARDWARE_PROFILE,
+  QUALIFICATION_POLICY_BY_FAMILY,
+  SCENE_MATRIX_SUITE,
   type HardwareProfile,
   type HardwareRequirement,
+  type KnownLimitation,
 } from "./qualification-policy.ts"
+import {
+  assertBoolean,
+  assertCount,
+  parseSkippedTests,
+  scoreSceneMatrix,
+  type SkippedTest,
+} from "./scene-matrix.ts"
 
-export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/1" as const
+export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/2" as const
 /** Repo-root directory of committed receipts; outside every family's build inputs. */
 export const HARDWARE_RECEIPT_ROOT = "qualification/hardware"
-export const HARDWARE_VERDICT = { PASS: "pass", FAIL: "fail" } as const
+/** `known-limitation` means nothing failed and at least one test was skipped. It is not a pass. */
+export const HARDWARE_VERDICT = {
+  PASS: "pass",
+  KNOWN_LIMITATION: "known-limitation",
+  FAIL: "fail",
+} as const
 export type HardwareVerdict = (typeof HARDWARE_VERDICT)[keyof typeof HARDWARE_VERDICT]
 
-const RECEIPT_KEYS = [
+/** What `emit` reads: a receipt without the verdict, which is always derived. */
+const RECEIPT_BODY_KEYS: readonly string[] = [
   "schema",
   "family",
   "profile",
@@ -36,13 +52,13 @@ const RECEIPT_KEYS = [
   "errors",
   "suites",
   "benchmarks",
-  "verdict",
-] as const
+]
+const RECEIPT_KEYS = RECEIPT_BODY_KEYS.concat("verdict")
 const BROWSER_KEYS = ["name", "version"] as const
 const ADAPTER_KEYS = ["vendor", "architecture", "description", "limits"] as const
 const GL_KEYS = ["version", "profile", "checks"] as const
 const ERROR_KEYS = ["webgpu", "bindFailed"] as const
-const SUITE_KEYS = ["name", "passed", "failed"] as const
+const SUITE_KEYS = ["name", "planned", "passed", "failed", "skipped"] as const
 const KNOWN_FAMILY_SET: ReadonlySet<string> = new Set(Object.values(FAMILY))
 const HARDWARE_PROFILE_SET: ReadonlySet<string> = new Set(Object.values(HARDWARE_PROFILE))
 const VERDICT_SET: ReadonlySet<string> = new Set(Object.values(HARDWARE_VERDICT))
@@ -52,8 +68,10 @@ const STDIN_PATH = "-"
 
 export interface HardwareSuiteResult {
   readonly name: string
+  readonly planned: number
   readonly passed: number
   readonly failed: number
+  readonly skipped: readonly SkippedTest[]
 }
 
 export interface HardwareQualificationReceipt {
@@ -81,6 +99,20 @@ export interface HardwareQualificationReceipt {
   readonly verdict: HardwareVerdict
 }
 
+type HardwareReceiptBody = Omit<HardwareQualificationReceipt, "verdict">
+type EvidenceRequirement = Pick<HardwareRequirement, "glChecks" | "suites" | "knownLimitation">
+
+/** The skipped tests of one receipt suite, as release assembly and `validate` report them. */
+export interface KnownLimitationSkips {
+  readonly family: KnownFamily
+  readonly profile: HardwareProfile
+  readonly suite: string
+  readonly limitation: string
+  readonly reason: string
+  readonly skippedCount: number
+  readonly skippedTests: readonly string[]
+}
+
 export interface HardwareReceiptFile {
   readonly path: string
   readonly text: string
@@ -94,14 +126,6 @@ export interface VerifyHardwareQualificationOptions {
   readonly receipts: readonly HardwareReceiptFile[]
   /** True when `commit` is the release commit or one of its ancestors. */
   readonly isReleaseAncestor: (commit: string) => boolean
-}
-
-function assertCount(value: unknown, label: string): number {
-  assert.ok(
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-    `${label} must be a non-negative safe integer`,
-  )
-  return value
 }
 
 function parseRecordOf<T>(
@@ -125,36 +149,52 @@ function parseFiniteNumber(value: unknown, label: string): number {
   return value
 }
 
-function parseBoolean(value: unknown, label: string): boolean {
-  assert.equal(typeof value, "boolean", `${label} must be a boolean`)
-  return value as boolean
+function parseSuite(value: unknown, label: string): HardwareSuiteResult {
+  const suite = assertPlainObject(value, label, SUITE_KEYS)
+  const planned = assertCount(suite.planned, `${label}.planned`)
+  const passed = assertCount(suite.passed, `${label}.passed`)
+  const failed = assertCount(suite.failed, `${label}.failed`)
+  const skipped = parseSkippedTests(suite.skipped, `${label}.skipped`)
+  assert.equal(
+    planned,
+    passed + failed + skipped.length,
+    `${label}.planned disagrees with its passed, failed and skipped tests`,
+  )
+  return {
+    name: assertNonEmptyString(suite.name, `${label}.name`),
+    planned,
+    passed,
+    failed,
+    skipped,
+  }
 }
 
 function parseSuites(value: unknown, label: string): readonly HardwareSuiteResult[] {
   assert.ok(Array.isArray(value) && value.length > 0, `${label} must be a non-empty array`)
   const seen = new Set<string>()
   return value.map((entry, index) => {
-    const suite = assertPlainObject(entry, `${label}[${index}]`, SUITE_KEYS)
-    const suiteName = assertNonEmptyString(suite.name, `${label}[${index}].name`)
-    assert.ok(!seen.has(suiteName), `${label} contains duplicate suite "${suiteName}"`)
-    seen.add(suiteName)
-    return {
-      name: suiteName,
-      passed: assertCount(suite.passed, `${label}[${index}].passed`),
-      failed: assertCount(suite.failed, `${label}[${index}].failed`),
-    }
+    const suite = parseSuite(entry, `${label}[${index}]`)
+    assert.ok(!seen.has(suite.name), `${label} contains duplicate suite "${suite.name}"`)
+    seen.add(suite.name)
+    return suite
   })
 }
 
-export function parseHardwareReceipt(text: string, label: string): HardwareQualificationReceipt {
-  const record = assertPlainObject(parseStrictJson(text), label, RECEIPT_KEYS)
+function deriveVerdict(suites: readonly HardwareSuiteResult[]): HardwareVerdict {
+  if (suites.some((suite) => suite.failed > 0)) return HARDWARE_VERDICT.FAIL
+  if (suites.some((suite) => suite.skipped.length > 0)) return HARDWARE_VERDICT.KNOWN_LIMITATION
+  return HARDWARE_VERDICT.PASS
+}
+
+function parseReceiptBody(
+  record: Readonly<Record<string, unknown>>,
+  label: string,
+): HardwareReceiptBody {
   assert.equal(record.schema, HARDWARE_RECEIPT_SCHEMA, `${label}.schema mismatch`)
   const family = assertNonEmptyString(record.family, `${label}.family`)
   assert.ok(KNOWN_FAMILY_SET.has(family), `${label}.family is unknown: "${family}"`)
   const profile = assertNonEmptyString(record.profile, `${label}.profile`)
   assert.ok(HARDWARE_PROFILE_SET.has(profile), `${label}.profile is unknown: "${profile}"`)
-  const verdict = assertNonEmptyString(record.verdict, `${label}.verdict`)
-  assert.ok(VERDICT_SET.has(verdict), `${label}.verdict is invalid: "${verdict}"`)
   const browser = assertPlainObject(record.browser, `${label}.browser`, BROWSER_KEYS)
   const adapter = assertPlainObject(record.adapter, `${label}.adapter`, ADAPTER_KEYS)
   const gl = assertPlainObject(record.gl, `${label}.gl`, GL_KEYS)
@@ -179,7 +219,7 @@ export function parseHardwareReceipt(text: string, label: string): HardwareQuali
     gl: {
       version: assertNonEmptyString(gl.version, `${label}.gl.version`),
       profile: assertNonEmptyString(gl.profile, `${label}.gl.profile`),
-      checks: parseRecordOf(gl.checks, `${label}.gl.checks`, parseBoolean),
+      checks: parseRecordOf(gl.checks, `${label}.gl.checks`, assertBoolean),
     },
     errors: {
       webgpu: assertCount(errors.webgpu, `${label}.errors.webgpu`),
@@ -187,8 +227,21 @@ export function parseHardwareReceipt(text: string, label: string): HardwareQuali
     },
     suites: parseSuites(record.suites, `${label}.suites`),
     benchmarks: parseRecordOf(record.benchmarks, `${label}.benchmarks`, parseFiniteNumber),
-    verdict: verdict as HardwareVerdict,
   }
+}
+
+export function parseHardwareReceipt(text: string, label: string): HardwareQualificationReceipt {
+  const record = assertPlainObject(parseStrictJson(text), label, RECEIPT_KEYS)
+  const stated = assertNonEmptyString(record.verdict, `${label}.verdict`)
+  assert.ok(VERDICT_SET.has(stated), `${label}.verdict is invalid: "${stated}"`)
+  const body = parseReceiptBody(record, label)
+  const verdict = deriveVerdict(body.suites)
+  assert.equal(
+    stated,
+    verdict,
+    `${label}.verdict is "${stated}" but its suites amount to "${verdict}"`,
+  )
+  return { ...body, verdict }
 }
 
 function missingNames(required: readonly string[], present: Iterable<string>): string[] {
@@ -196,13 +249,45 @@ function missingNames(required: readonly string[], present: Iterable<string>): s
   return required.filter((name) => !presentSet.has(name))
 }
 
-/** A `pass` verdict counts only with non-empty evidence that covers the requirement. */
-function assertPassingVerdict(
+function limitationCovers(
+  limitation: KnownLimitation,
+  receipt: HardwareReceiptBody,
+  suite: string,
+): boolean {
+  return (
+    limitation.profile === receipt.profile &&
+    limitation.suite === suite &&
+    limitation.adapter.vendor === receipt.adapter.vendor &&
+    limitation.adapter.architecture === receipt.adapter.architecture
+  )
+}
+
+/** Only the policy's known limitation permits a skip. The receipt cannot widen it. */
+function assertSkipsCovered(
   receipt: HardwareQualificationReceipt,
   label: string,
-  requirement: HardwareRequirement,
+  limitation: KnownLimitation | undefined,
 ): void {
-  assert.equal(receipt.verdict, HARDWARE_VERDICT.PASS, `${label} verdict is "${receipt.verdict}"`)
+  for (const suite of receipt.suites.filter(({ skipped }) => skipped.length > 0)) {
+    const covered = limitation !== undefined && limitationCovers(limitation, receipt, suite.name)
+    const uncovered = suite.skipped
+      .filter((skip) => !covered || skip.limitation !== limitation.id)
+      .map((skip) => skip.test)
+    assert.deepEqual(
+      uncovered,
+      [],
+      `${label} skips tests in "${suite.name}" that no known limitation covers: ${uncovered}`,
+    )
+  }
+}
+
+/** A receipt counts only with no failure and with evidence that covers the requirement. */
+function assertQualifies(
+  receipt: HardwareQualificationReceipt,
+  label: string,
+  requirement: EvidenceRequirement,
+): void {
+  assert.notEqual(receipt.verdict, HARDWARE_VERDICT.FAIL, `${label} verdict is "fail"`)
   const checks = Object.entries(receipt.gl.checks)
   assert.ok(checks.length > 0, `${label} passes with no GL checks`)
   const missingChecks = missingNames(
@@ -223,8 +308,7 @@ function assertPassingVerdict(
     .filter((suite) => suite.passed === 0)
     .map((suite) => suite.name)
   assert.deepEqual(emptySuites, [], `${label} passes with suites that ran no tests: ${emptySuites}`)
-  const failedSuites = receipt.suites.filter((suite) => suite.failed > 0).map((suite) => suite.name)
-  assert.deepEqual(failedSuites, [], `${label} passes with failing suites: ${failedSuites}`)
+  assertSkipsCovered(receipt, label, requirement.knownLimitation)
 }
 
 function assertUniqueNames(values: readonly string[], label: string): void {
@@ -259,13 +343,14 @@ function verifyBoundReceipt(
     options.isReleaseAncestor(receipt.sourceCommit),
     `${label} sourceCommit ${receipt.sourceCommit} is not an ancestor of the release commit`,
   )
-  assertPassingVerdict(receipt, label, options.requirement)
+  assertQualifies(receipt, label, options.requirement)
 }
 
 /**
  * Bind committed hardware receipts to the artifact being released: each required profile
  * needs a receipt for the released wasm sha256, built from an ancestor of the release commit,
- * with a passing verdict backed by every required GL check and suite. Receipts for other artifacts are history and are only parsed.
+ * with no failures and every required GL check and suite. Skips count only under the
+ * requirement's known limitation. Receipts for other artifacts are history and are only parsed.
  */
 export function verifyHardwareQualification(
   options: VerifyHardwareQualificationOptions,
@@ -298,43 +383,89 @@ export function verifyHardwareQualification(
   return bound
 }
 
-/** Validate and serialize a canonical `waffle-hardware-qualification/1` JSON receipt. */
-export function formatHardwareReceipt(
-  input: unknown,
-  options: {
-    readonly label?: string
-    readonly requirement?: Pick<HardwareRequirement, "glChecks" | "suites">
-  } = {},
-): { readonly receipt: HardwareQualificationReceipt; readonly text: string } {
-  const label = options.label ?? "hardware-receipt"
-  const rawText = typeof input === "string" ? input : JSON.stringify(input)
-  const receipt = parseHardwareReceipt(rawText, label)
-  if (receipt.verdict === HARDWARE_VERDICT.PASS) {
-    assertPassingVerdict(receipt, label, {
-      profiles: [receipt.profile],
-      glChecks: options.requirement?.glChecks ?? [],
-      suites: options.requirement?.suites ?? [],
-    })
-  }
-  return { receipt, text: `${JSON.stringify(receipt, null, 2)}\n` }
+/** Name every skipped test in verified receipts, so a release never presents one as a pass. */
+export function reportKnownLimitationSkips(
+  bound: readonly HardwareQualificationReceipt[],
+  limitation: KnownLimitation | undefined,
+): readonly KnownLimitationSkips[] {
+  if (!limitation) return []
+  return bound.flatMap((receipt) =>
+    receipt.suites
+      .filter((suite) => suite.skipped.length > 0)
+      .map((suite) => ({
+        family: receipt.family,
+        profile: receipt.profile,
+        suite: suite.name,
+        limitation: limitation.id,
+        reason: limitation.reason,
+        skippedCount: suite.skipped.length,
+        skippedTests: suite.skipped.map((skip) => skip.test),
+      })),
+  )
 }
 
-/** Validate and write a canonical `waffle-hardware-qualification/1` receipt file to disk. */
-export function writeHardwareReceipt(
-  outputPath: string,
-  input: unknown,
-  options: {
-    readonly requirement?: Pick<HardwareRequirement, "glChecks" | "suites">
-  } = {},
-): HardwareQualificationReceipt {
-  const resolved = resolve(outputPath)
-  const { receipt, text } = formatHardwareReceipt(input, {
-    label: resolved,
-    requirement: options.requirement,
+export interface EmitHardwareReceiptOptions {
+  /** A receipt without its verdict and, where a scene matrix is required, without that suite. */
+  readonly input: string
+  readonly label: string
+  readonly matrixPath?: string
+  readonly glChecks: readonly string[]
+  readonly suites: readonly string[]
+}
+
+/** The scene suite when the family's policy has one. Its counts come only from the matrix run. */
+function scoreSceneSuites(
+  body: HardwareReceiptBody,
+  policy: HardwareRequirement,
+  options: EmitHardwareReceiptOptions,
+): { readonly suites: readonly HardwareSuiteResult[]; readonly failures: readonly string[] } {
+  const { label, matrixPath } = options
+  assert.ok(
+    body.suites.every((suite) => suite.name !== SCENE_MATRIX_SUITE),
+    `${label} supplies totals for "${SCENE_MATRIX_SUITE}", which must come from --matrix`,
+  )
+  if (!policy.suites.includes(SCENE_MATRIX_SUITE)) {
+    assert.ok(!matrixPath, `${body.family} has no "${SCENE_MATRIX_SUITE}" suite for --matrix`)
+    return { suites: [], failures: [] }
+  }
+  assert.ok(matrixPath, `${body.family} requires --matrix <path> for "${SCENE_MATRIX_SUITE}"`)
+  const limitation = policy.knownLimitation
+  const covered = limitation !== undefined && limitationCovers(limitation, body, SCENE_MATRIX_SUITE)
+  const { vendor, architecture, description } = body.adapter
+  const { failures, ...counts } = scoreSceneMatrix({
+    path: matrixPath,
+    run: {
+      profile: body.profile,
+      wasmSha256: body.wasmSha256,
+      browser: body.browser,
+      adapter: { vendor, architecture, description },
+    },
+    limitation: covered ? limitation.id : undefined,
   })
-  mkdirSync(dirname(resolved), { recursive: true })
-  writeFileSync(resolved, text)
-  return receipt
+  return { suites: [{ name: SCENE_MATRIX_SUITE, ...counts }], failures }
+}
+
+/**
+ * Build a receipt from measured results and derive its verdict. A receipt with failures is still
+ * written, as a record that release assembly rejects.
+ */
+export function emitHardwareReceipt(options: EmitHardwareReceiptOptions): {
+  readonly receipt: HardwareQualificationReceipt
+  readonly text: string
+  readonly failures: readonly string[]
+} {
+  const { label, glChecks } = options
+  const record = assertPlainObject(parseStrictJson(options.input), label, RECEIPT_BODY_KEYS)
+  const body = parseReceiptBody(record, label)
+  const policy = QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
+  const scenes = scoreSceneSuites(body, policy, options)
+  const suites = body.suites.concat(scenes.suites)
+  const receipt = { ...body, suites, verdict: deriveVerdict(suites) }
+  if (receipt.verdict !== HARDWARE_VERDICT.FAIL) {
+    const { knownLimitation } = policy
+    assertQualifies(receipt, label, { glChecks, suites: options.suites, knownLimitation })
+  }
+  return { receipt, text: `${JSON.stringify(receipt, null, 2)}\n`, failures: scenes.failures }
 }
 
 export function isGitAncestor(repoRoot: string, commit: string, descendant: string): boolean {
@@ -362,12 +493,14 @@ function parseProgramShaFlag(raw: string): readonly [string, string] {
 function runEmitCli(argv: readonly string[]): void {
   let inputPath: string | undefined
   let outputPath: string | undefined
+  let matrixPath: string | undefined
   const glChecks: string[] = []
   const suites: string[] = []
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === "--input") inputPath = assertNonEmptyString(argv[++index], "--input")
     else if (arg === "--output") outputPath = assertNonEmptyString(argv[++index], "--output")
+    else if (arg === "--matrix") matrixPath = resolve(assertNonEmptyString(argv[++index], arg))
     else if (arg === "--gl-check") glChecks.push(assertNonEmptyString(argv[++index], "--gl-check"))
     else if (arg === "--suite") suites.push(assertNonEmptyString(argv[++index], "--suite"))
     else throw new Error(`Unknown emit argument: ${arg}`)
@@ -375,10 +508,14 @@ function runEmitCli(argv: readonly string[]): void {
   assert.ok(inputPath, "emit requires --input <path|->")
   const rawText =
     inputPath === STDIN_PATH ? readFileSync(0, "utf8") : readFileSync(resolve(inputPath), "utf8")
-  const formatted = formatHardwareReceipt(rawText, {
+  const formatted = emitHardwareReceipt({
+    input: rawText,
     label: inputPath,
-    requirement: { glChecks, suites },
+    matrixPath,
+    glChecks,
+    suites,
   })
+  for (const failure of formatted.failures) process.stderr.write(`failed: ${failure}\n`)
   if (outputPath) {
     const resolved = resolve(outputPath)
     mkdirSync(dirname(resolved), { recursive: true })
@@ -440,9 +577,10 @@ function runValidateCli(argv: readonly string[]): void {
     path: filePath,
     text: readFileSync(filePath, "utf8"),
   }))
+  const { knownLimitation } = QUALIFICATION_POLICY_BY_FAMILY[family as KnownFamily].hardware
   const bound = verifyHardwareQualification({
     family: family as KnownFamily,
-    requirement: { profiles, glChecks, suites },
+    requirement: { profiles, glChecks, suites, knownLimitation },
     releasedWasmSha256: wasmShaByProgram,
     receipts,
     isReleaseAncestor: (commit) => isGitAncestor(repoRoot, commit, resolvedReleaseCommit),
@@ -454,6 +592,7 @@ function runValidateCli(argv: readonly string[]): void {
         family,
         releaseCommit: resolvedReleaseCommit,
         boundProfiles: bound.map((entry) => entry.profile),
+        knownLimitations: reportKnownLimitationSkips(bound, knownLimitation),
       },
       null,
       2,

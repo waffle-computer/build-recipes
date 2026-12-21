@@ -88,10 +88,13 @@ export const BLENDER_HARDWARE_GL_CHECKS = [
   "arbClipControl",
 ] as const
 
+/** The hardware suite whose counts come only from a scored scene matrix (`scene-matrix.ts`). */
+export const SCENE_MATRIX_SUITE = "eevee-render"
+
 export const BLENDER_HARDWARE_SUITES = [
   "gui-first-light",
   "workbench-modeling",
-  "eevee-render",
+  SCENE_MATRIX_SUITE,
 ] as const
 
 export const BLENDER_BACKGROUND_PROBE = "background"
@@ -134,13 +137,27 @@ export interface ConsumerProbe extends ConsumerCommandSpec {
 }
 
 /**
+ * One platform defect whose attributed failures a receipt may list as skipped, on this profile,
+ * suite and adapter only. Skips never count as passes. Delete the entry once the defect is fixed.
+ */
+export interface KnownLimitation {
+  readonly id: string
+  readonly reason: string
+  readonly profile: HardwareProfile
+  readonly suite: string
+  readonly adapter: { readonly vendor: string; readonly architecture: string }
+}
+
+/**
  * Lab hardware a release requires: one receipt per profile, each carrying every named GL check
- * (passing) and every named suite (with passing tests and no failures).
+ * (passing) and every named suite (with passing tests and no failures). `knownLimitation` is the
+ * only grant for a skipped test.
  */
 export interface HardwareRequirement {
   readonly profiles: readonly HardwareProfile[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
+  readonly knownLimitation?: KnownLimitation
 }
 
 export interface FamilyQualificationPolicy {
@@ -243,6 +260,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
       profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
       glChecks: BLENDER_HARDWARE_GL_CHECKS,
       suites: BLENDER_HARDWARE_SUITES,
+      knownLimitation: {
+        id: "m1-metal-equal-depth",
+        reason:
+          "Metal on Apple M1 moves rasterised depth by one float32 step when a fragment shader writes a texture, so EQUAL depth passes drop visible fragments.",
+        profile: HARDWARE_PROFILE.M1_METAL,
+        suite: SCENE_MATRIX_SUITE,
+        adapter: { vendor: "apple", architecture: "metal-3" },
+      },
     },
   },
   [FAMILY.BTOP]: hostedRunPolicy({

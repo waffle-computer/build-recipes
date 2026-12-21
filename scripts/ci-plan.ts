@@ -392,6 +392,7 @@ const BLENDER_INPUTS = [
   "scripts/format-files.ts",
   "scripts/hardware-qualification-receipt.ts",
   "scripts/qualification-policy.ts",
+  "scripts/scene-matrix.ts",
   "tools/json-strict.ts",
   "tools/licenses/wasi-libc/",
   "tools/notices/",
