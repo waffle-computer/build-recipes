@@ -17,7 +17,7 @@ permissions:
 
 # Never use a request parameter as a checkout ref. Updating this pin needs a new review.
 env:
-  CANDIDATE_SOURCE: "8ff260bec41ada4712b7b47c16be323d0c939852"
+  CANDIDATE_SOURCE: "fa2284960259f976193cb7e34b8863faae7e34cc"
 
 jobs:
   pack:
