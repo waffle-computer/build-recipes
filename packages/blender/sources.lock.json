@@ -267,6 +267,14 @@
     {
       "path": "patches/wasi/0014-image-memory-limit.patch",
       "sha256": "9cf49c827cec315efce6e4ae8d9b2d5f53fed7454a7732a18d89d55ac03e9316"
+    },
+    {
+      "path": "patches/python/0003-wasi-default-python-search-paths.patch",
+      "sha256": "96b330fddbe811fffd966d4a9b50ebb6feca177b43778f7446eb58a1f6c69373"
+    },
+    {
+      "path": "patches/blendfile/0004-light-linking-sdna-in-4-0-files.patch",
+      "sha256": "2219fc02feb1882082f6be6924605e37535959be6caba2632a11fbc33c8269d1"
     }
   ],
   "wasiLibc": {

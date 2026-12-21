@@ -14,6 +14,11 @@ import { fileURLToPath } from "node:url"
 import { waffle } from "@waffle-os/runtime/vite"
 import { build as viteBuild } from "vite"
 import {
+  chromiumWebGpuLaunchOptions,
+  verifyWebGpuAdapter,
+  WEBGPU_ADAPTER_MODE,
+} from "../packages/webgpu-sdk/tests/chromium-webgpu-adapter.ts"
+import {
   CONSUMER_TRANSPORT,
   ENCODED_SHA256_MISMATCH_PREFIX,
   evaluateCorruptProbeResult,
@@ -33,6 +38,7 @@ import {
   type ResolvedCatalogPayload,
 } from "./program-registry-consumer-client.ts"
 import {
+  BROWSER_ENGINE,
   CATALOG_MAX_BYTES,
   type BrowserEngine,
   type ProgramReleaseCatalog,
@@ -41,12 +47,14 @@ import {
 } from "../tools/release-schema.ts"
 import {
   assertProbeExpectation,
+  KNOWN_REFUSAL_MARKERS,
   NO_EXIT_KIND,
   ORDINARY_EXIT_KIND,
   PROBE_OUTCOME,
   RUN_THREW_EXIT_KIND,
   type ConsumerCommandSpec,
   type ProbeExpectation,
+  type RefusalReason,
 } from "./qualification-policy.ts"
 
 export {
@@ -133,15 +141,25 @@ const MIME_TYPES: Readonly<Record<string, string>> = {
 }
 
 const CONSUMER_CLIENT_MODULE = resolve(import.meta.dirname, "program-registry-consumer-client.ts")
+const WAYLAND_COMPOSITOR_MODULE = resolve(
+  import.meta.dirname,
+  "../packages/wink/tests/wayland-compositor.ts",
+)
+const WAYLAND_SOCKET_NAME = "wayland-0"
+const WAYLAND_RUNTIME_DIR = "/run"
+const DISPLAY_CANVAS_SIZE = 256
 
 function consumerEntrySource(): string {
   const clientImport = JSON.stringify(CONSUMER_CLIENT_MODULE)
+  const compositorImport = JSON.stringify(WAYLAND_COMPOSITOR_MODULE)
   return `import { createRuntime, probeRuntimeSupport } from "@waffle-os/runtime";
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs";
 import fsWorkerUrl from "@waffle-os/runtime/workers/fs?worker&url";
 import preview1WorkerUrl from "@waffle-os/runtime/workers/preview1?worker&url";
 import notificationWorkerUrl from "@waffle-os/runtime/workers/notification?worker&url";
 import processOwnerWorkerUrl from "@waffle-os/runtime/workers/process-owner?worker&url";
+import displayWorkerUrl from "@waffle-os/runtime/workers/display?worker&url";
+import { startWinkWaylandCompositor } from ${compositorImport};
 import {
   CONSUMER_TRANSPORT,
   ENCODED_SHA256_MISMATCH_PREFIX,
@@ -158,9 +176,58 @@ const CATALOG_MAX_BYTES = ${CATALOG_MAX_BYTES};
 const ORDINARY_EXIT_KIND = ${JSON.stringify(ORDINARY_EXIT_KIND)};
 const RUN_THREW_EXIT_KIND = ${JSON.stringify(RUN_THREW_EXIT_KIND)};
 const NO_EXIT_KIND = ${JSON.stringify(NO_EXIT_KIND)};
+const WAYLAND_SOCKET_NAME = ${JSON.stringify(WAYLAND_SOCKET_NAME)};
+const WAYLAND_RUNTIME_DIR = ${JSON.stringify(WAYLAND_RUNTIME_DIR)};
+const DISPLAY_CANVAS_SIZE = ${DISPLAY_CANVAS_SIZE};
 const CORRUPT_PROBE_PATH = "/usr/bin/waffle-corrupt-check";
 const HTTP_ERROR_PROBE_PATH = "/usr/bin/waffle-http-error-check";
 const decoder = new TextDecoder();
+
+async function withWaylandDisplay(runtime, runFn) {
+  await runtime.filesystem.mkdirp(WAYLAND_RUNTIME_DIR);
+  const canvas = document.createElement("canvas");
+  canvas.width = DISPLAY_CANVAS_SIZE;
+  canvas.height = DISPLAY_CANVAS_SIZE;
+  document.body.appendChild(canvas);
+  const display = await runtime.display();
+  const net = await runtime.network();
+  let surface;
+  let compositor;
+  try {
+    surface = display.createSurface(canvas);
+    let resolveClient;
+    const clientPromise = new Promise((resolve) => {
+      resolveClient = resolve;
+    });
+    const session = display.createGraphicsSession((client) => resolveClient(client));
+    const runDir = await runtime.filesystem.directoryHandle(WAYLAND_RUNTIME_DIR);
+    let listener;
+    try {
+      listener = await net.listenLocal({
+        directory: runDir.handle,
+        name: WAYLAND_SOCKET_NAME,
+        credentials: { pid: 0, uid: 1000, gid: 1000 },
+      });
+    } finally {
+      runDir.release();
+    }
+    compositor = startWinkWaylandCompositor(listener, surface, () => clientPromise);
+    return await runFn({
+      graphics: session,
+      displayEnv: {
+        XDG_RUNTIME_DIR: WAYLAND_RUNTIME_DIR,
+        WAYLAND_DISPLAY: WAYLAND_SOCKET_NAME,
+      },
+    });
+  } finally {
+    try {
+      if (compositor) await compositor.close();
+    } finally {
+      if (surface) surface.dispose();
+      canvas.remove();
+    }
+  }
+}
 
 async function qualify() {
   const params = new URL(location.href).searchParams;
@@ -172,6 +239,7 @@ async function qualify() {
   const commandPath = params.get("path");
   const argv = JSON.parse(params.get("argv") || "[]");
   const extraEnv = JSON.parse(params.get("env") || "{}");
+  const graphicsDisplay = params.get("graphicsDisplay") === "1";
   const failureUrl = params.get("failureUrl");
   const httpErrorUrl = params.get("httpErrorUrl");
   if (!failureUrl) throw new Error("failureUrl is required for corrupt-payload integrity qualification");
@@ -204,6 +272,7 @@ async function qualify() {
       preview1: new URL(preview1WorkerUrl, location.href),
       notification: new URL(notificationWorkerUrl, location.href),
       processOwner: new URL(processOwnerWorkerUrl, location.href),
+      ...(graphicsDisplay ? { display: new URL(displayWorkerUrl, location.href) } : {}),
     },
     filesystem: { storage: "memory" },
   });
@@ -277,10 +346,15 @@ async function qualify() {
     }
     let command;
     try {
-      const run = await runtime.run(commandPath, argv, {
-        env: { PATH: "/usr/bin:/bin", ...extraEnv },
-        deadlineMs: 60_000,
-      });
+      const executeGuest = (graphicsOptions) =>
+        runtime.run(commandPath, argv, {
+          env: { PATH: "/usr/bin:/bin", ...extraEnv, ...(graphicsOptions ? graphicsOptions.displayEnv : {}) },
+          ...(graphicsOptions ? { graphics: graphicsOptions.graphics } : {}),
+          deadlineMs: 60_000,
+        });
+      const run = graphicsDisplay
+        ? await withWaylandDisplay(runtime, executeGuest)
+        : await executeGuest(null);
       const exitKind = run.exit ? run.exit.kind : NO_EXIT_KIND;
       command = {
         exitKind,
@@ -428,6 +502,19 @@ export function selectConsumerProgram(
   return { family, program }
 }
 
+function assertAllowedStderrOnly(stderr: string, allowedPatterns: readonly RegExp[]): void {
+  let residual = stderr
+  for (const pattern of allowedPatterns) {
+    const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`
+    residual = residual.replace(new RegExp(pattern.source, flags), "")
+  }
+  assert.equal(
+    residual.trim(),
+    "",
+    `Unexpected stderr diagnostics outside allowed patterns: ${JSON.stringify(residual)}`,
+  )
+}
+
 function assertRunOutcome(
   command: ConsumerPageOutcome["command"],
   spec: ConsumerCommandSpec,
@@ -446,12 +533,33 @@ function assertRunOutcome(
       `Expected stdout to include ${JSON.stringify(spec.expectedStdoutContains)}, got ${JSON.stringify(command.stdout)}`,
     )
   }
+  if (spec.allowedStderrPatterns !== undefined) {
+    assertAllowedStderrOnly(command.stderr, spec.allowedStderrPatterns)
+    return
+  }
   assert.equal(command.stderr, spec.expectedStderr ?? "")
+}
+
+function matchedRefusalReasons(
+  stderr: string,
+  expectation: Extract<ProbeExpectation, { readonly outcome: typeof PROBE_OUTCOME.REFUSE }>,
+): readonly RefusalReason[] {
+  const matched = new Set<RefusalReason>()
+  if (stderr.includes(expectation.stderrContains)) {
+    matched.add(expectation.reason)
+  }
+  for (const entry of KNOWN_REFUSAL_MARKERS) {
+    if (stderr.includes(entry.marker)) {
+      matched.add(entry.reason)
+    }
+  }
+  return Array.from(matched).toSorted()
 }
 
 /**
  * A refusal is an honest, prompt failure: the guest exited on its own (no signal, start failure,
- * runtime exception or hang-cap stop) with the policy's status, and its stderr names the refusal.
+ * runtime exception or hang-cap stop) with the policy's status, and its stderr names one distinct
+ * refusal reason matching the policy.
  */
 export function assertCommandOutcome(
   command: ConsumerPageOutcome["command"],
@@ -481,6 +589,12 @@ export function assertCommandOutcome(
   assert.ok(
     command.stderr.includes(expectation.stderrContains),
     `Refusal (${expectation.reason}) did not report ${JSON.stringify(expectation.stderrContains)} on stderr: ${JSON.stringify(command.stderr)}`,
+  )
+  const matchedReasons = matchedRefusalReasons(command.stderr, expectation)
+  assert.deepEqual(
+    matchedReasons,
+    [expectation.reason],
+    `Refusal (${expectation.reason}) matched contradictory refusal reasons [${matchedReasons.join(", ")}] on stderr: ${JSON.stringify(command.stderr)}`,
   )
 }
 
@@ -547,9 +661,14 @@ async function runSingleConsumerProbe(
       path: run.command.path,
       argv: JSON.stringify(run.command.argv),
       ...(run.command.env ? { env: JSON.stringify(run.command.env) } : {}),
+      ...(run.command.graphicsDisplay ? { graphicsDisplay: "1" } : {}),
       failureUrl: run.failureUrl,
       httpErrorUrl: run.httpErrorUrl,
     })
+    if (engine === BROWSER_ENGINE.CHROMIUM && run.command.graphicsDisplay) {
+      await page.goto(origin, { timeout: 30_000 })
+      await verifyWebGpuAdapter(WEBGPU_ADAPTER_MODE.SWIFTSHADER, page)
+    }
     await page.goto(`${origin}/?${query.toString()}`, { timeout: 30_000 })
     await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
       timeout: 60_000,
@@ -570,12 +689,22 @@ async function runConsumerProbeBatch(
   runs: readonly ConsumerQualificationRun[],
 ): Promise<ConsumerQualificationResult[]> {
   const playwright = await import("playwright")
-  const browser = await playwright[engine].launch({
-    headless: true,
-    handleSIGINT: false,
-    handleSIGTERM: false,
-    handleSIGHUP: false,
-  })
+  const needsSwiftShader =
+    engine === BROWSER_ENGINE.CHROMIUM && runs.some((run) => run.command.graphicsDisplay === true)
+  const launchOptions = needsSwiftShader
+    ? {
+        ...chromiumWebGpuLaunchOptions(WEBGPU_ADAPTER_MODE.SWIFTSHADER),
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      }
+    : {
+        headless: true,
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      }
+  const browser = await playwright[engine].launch(launchOptions)
   try {
     const results: ConsumerQualificationResult[] = []
     for (const run of runs) {

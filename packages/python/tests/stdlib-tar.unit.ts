@@ -79,6 +79,10 @@ test("padding, path conflicts, marker and exact end blocks are checked", () => {
   const invalid: Record<string, string>[] = [
     { "Lib/os.py/child": "" },
     { "Lib/guest-symbols.json.gz": "" },
+    { "Lib/test/test_os.py": "" },
+    { "Lib/idlelib/idle.py": "" },
+    { "Lib/tkinter/__init__.py": "" },
+    { "Lib/turtledemo/__main__.py": "" },
     { "cross-build/wasm32-wasip1/pybuilddir.txt": "../elsewhere" },
   ]
   for (const extra of invalid) {

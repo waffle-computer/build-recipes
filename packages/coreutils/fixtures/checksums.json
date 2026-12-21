@@ -668,6 +668,234 @@
       "status": 0,
       "stdoutBase64": "U0hBMjU2ICgtKSA9IGMxOWNhMDNkNWQ1NjA0MDAzZjBiMGI4MjcwNjBkODgwMDZjZjZhNTk3YTdiMWNiNTc4N2IxNjZlNWI5NjMzZjIK",
       "stderrPresent": false
+    },
+    {
+      "name": "cksum supports explicit crc selection",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc"
+      ],
+      "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "MzUwOTkzMDU1NyAxNgo=",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum supports explicit crc32b selection",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b"
+      ],
+      "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "MjEzOTgzMTI0MCAxNgo=",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum supports raw crc output",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc",
+        "--raw"
+      ],
+      "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "0TVKPQ==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum supports raw crc32b output",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b",
+        "--raw"
+      ],
+      "inputBase64": "V2FmZmxlIGNoZWNrc3VtCg==",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "f4s7yA==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum hashes empty input with crc",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc"
+      ],
+      "inputBase64": "",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "NDI5NDk2NzI5NSAwCg==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum hashes empty input with crc32b",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b"
+      ],
+      "inputBase64": "",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "MCAwCg==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum supports raw crc on empty input",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc",
+        "--raw"
+      ],
+      "inputBase64": "",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "/////w==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum supports raw crc32b on empty input",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b",
+        "--raw"
+      ],
+      "inputBase64": "",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "AAAAAA==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum folds 255-byte length boundary with crc",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc"
+      ],
+      "inputBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgL",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "OTU0NDQ3NDYwIDI1NQo=",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum folds 256-byte length boundary with crc",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc"
+      ],
+      "inputBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgLjg==",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "MTg1OTIzOTIwNSAyNTYK",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum hashes 255-byte length boundary with crc32b",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b"
+      ],
+      "inputBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgL",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "MjA2NzIyMzIzNCAyNTUK",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum hashes 256-byte length boundary with crc32b",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b"
+      ],
+      "inputBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgLjg==",
+      "files": [],
+      "status": 0,
+      "stdoutBase64": "MjkwMzc1ODE4MCAyNTYK",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum resets crc state across multiple files",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc",
+        "crc-empty",
+        "crc-255",
+        "crc-256",
+        "input"
+      ],
+      "inputBase64": "",
+      "files": [
+        {
+          "path": "crc-empty",
+          "contentBase64": ""
+        },
+        {
+          "path": "crc-255",
+          "contentBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgL"
+        },
+        {
+          "path": "crc-256",
+          "contentBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgLjg=="
+        },
+        {
+          "path": "input",
+          "contentBase64": "V2FmZmxlIGNoZWNrc3VtCg=="
+        }
+      ],
+      "status": 0,
+      "stdoutBase64": "NDI5NDk2NzI5NSAwIGNyYy1lbXB0eQo5NTQ0NDc0NjAgMjU1IGNyYy0yNTUKMTg1OTIzOTIwNSAyNTYgY3JjLTI1NgozNTA5OTMwNTU3IDE2IGlucHV0Cg==",
+      "stderrPresent": false
+    },
+    {
+      "name": "cksum resets crc32b state across multiple files",
+      "utility": "cksum",
+      "args": [
+        "cksum",
+        "--algorithm=crc32b",
+        "crc-empty",
+        "crc-255",
+        "crc-256",
+        "input"
+      ],
+      "inputBase64": "",
+      "files": [
+        {
+          "path": "crc-empty",
+          "contentBase64": ""
+        },
+        {
+          "path": "crc-255",
+          "contentBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgL"
+        },
+        {
+          "path": "crc-256",
+          "contentBase64": "EZQXmh2gI6YprC+yNbg7vkHER8pN0FPWWdxf4mXoa+5x9Hf6fQCDBokMjxKVGJseoSSnKq0wsza5PL9CxUjLTtFU11rdYONm6WzvcvV4+34BhAeKDZATlhmcH6IlqCuuMbQ3uj3AQ8ZJzE/SVdhb3mHkZ+pt8HP2efx/AoUIiw6RFJcanSCjJqksrzK1OLs+wUTHSs1Q01bZXN9i5WjrbvF093r9gAOGCYwPkhWYG54hpCeqLbAztjm8P8JFyEvOUdRX2l3gY+Zp7G/ydfh7/oEEhwqNEJMWmRyfIqUoqy6xNLc6vUDDRslMz1LVWNte4WTnau1w83b5fP+CBYgLjg=="
+        },
+        {
+          "path": "input",
+          "contentBase64": "V2FmZmxlIGNoZWNrc3VtCg=="
+        }
+      ],
+      "status": 0,
+      "stdoutBase64": "MCAwIGNyYy1lbXB0eQoyMDY3MjIzMjM0IDI1NSBjcmMtMjU1CjI5MDM3NTgxODAgMjU2IGNyYy0yNTYKMjEzOTgzMTI0MCAxNiBpbnB1dAo=",
+      "stderrPresent": false
     }
   ],
   "stream": {

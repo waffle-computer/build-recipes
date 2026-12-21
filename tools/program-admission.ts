@@ -8,7 +8,8 @@ import {
   stripWasmNames,
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
-import { assertBtopThreadMemory } from "./linked-artifacts.ts"
+import { assertBlenderThreadMemory, assertBtopThreadMemory } from "./linked-artifacts.ts"
+import { verifyBlenderResourcesArchive } from "./payloads/blender.ts"
 import { BTOP_CONFIG_PATH, verifyBtopHomeDefaults } from "./payloads/btop.ts"
 import { describePayloadArchive } from "./payloads/archive.ts"
 import { wasiLibcNoticePaths } from "./notices/library-notices.ts"
@@ -20,18 +21,19 @@ import {
   verifyPythonProducerReceipt,
 } from "./payloads/python-descriptor.ts"
 import {
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   GIT_PROGRAM_ID,
   assertPreparedProfile,
-  CANONICAL_FAMILIES,
-  CANONICAL_PROGRAMS,
   FAMILY,
   FAMILY_PAYLOADS,
   PAYLOAD_ARCHIVE_EXTENSION,
   payloadFilename,
+  RELEASE_FAMILIES,
+  RELEASE_PROGRAMS,
   REQUIRED_SYMBOL_PROGRAM_IDS,
   SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS,
-  type CanonicalFamily,
+  type KnownFamily,
   type ReleasePayload,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
@@ -95,7 +97,7 @@ export interface AdmittedProgramEntry {
 }
 
 export interface AdmitProgramArtifactsOptions {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly requireCompanions?: boolean
   readonly files?: readonly string[]
   readonly expectedProgramIds?: readonly string[]
@@ -336,7 +338,7 @@ function assertStagedDirectoriesClean(
 }
 
 function assertAllProgramSidecarsBound(
-  family: CanonicalFamily,
+  family: KnownFamily,
   candidates: readonly string[],
   boundArtifacts: ReadonlySet<string>,
   boundSymbols: ReadonlySet<string>,
@@ -361,12 +363,12 @@ function assertAllProgramSidecarsBound(
   }
 }
 
-function parseCanonicalFamily(name: string): CanonicalFamily {
+function parseReleaseFamily(name: string): KnownFamily {
   assert.ok(
-    (CANONICAL_FAMILIES as readonly string[]).includes(name),
-    `Unknown canonical family in admission dependency: "${name}"`,
+    (RELEASE_FAMILIES as readonly string[]).includes(name),
+    `Unknown release family in admission dependency: "${name}"`,
   )
-  return name as CanonicalFamily
+  return name as KnownFamily
 }
 
 function admitPythonProducer(root: string, files: readonly string[]): Buffer {
@@ -388,10 +390,32 @@ function admitPythonProducer(root: string, files: readonly string[]): Buffer {
   return producerBytes
 }
 
+function describeFamilyPayloadArchive(
+  family: KnownFamily,
+  recipeRoot: string,
+  bytes: Buffer,
+  path: string,
+) {
+  if (family === FAMILY.BTOP) {
+    return verifyBtopHomeDefaults(
+      bytes,
+      readRequiredRegularFile(recipeRoot, BTOP_CONFIG_PATH),
+      path,
+    )
+  }
+  if (family === FAMILY.BLENDER) {
+    const repoRoot = existsSync(resolve(recipeRoot, "sources.lock.json"))
+      ? resolve(recipeRoot, "../..")
+      : undefined
+    return verifyBlenderResourcesArchive(bytes, path, repoRoot ? { repoRoot } : {})
+  }
+  return describePayloadArchive(bytes, path)
+}
+
 function admitFamilyPayloads(
   root: string,
   recipeRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
   files: readonly string[],
 ): {
   readonly payloads: readonly AdmittedPayload[]
@@ -414,10 +438,7 @@ function admitFamilyPayloads(
     assert.equal(matches.length, 1, `Family "${family}" must declare exactly one ${filename}`)
     const path = matches[0]!
     const bytes = readRequiredRegularFile(root, path)
-    const described =
-      family === FAMILY.BTOP
-        ? verifyBtopHomeDefaults(bytes, readRequiredRegularFile(recipeRoot, BTOP_CONFIG_PATH), path)
-        : describePayloadArchive(bytes, path)
+    const described = describeFamilyPayloadArchive(family, recipeRoot, bytes, path)
     members.set(path, described.files)
     return { ...spec, filename, path, descriptor: described.descriptor }
   })
@@ -495,6 +516,7 @@ function admitSingleWasmProgram(
     assertThreadEntrypoints(programId, module)
   }
   if (programId === BTOP_PROGRAM_ID) assertBtopThreadMemory(rawBytes)
+  if (programId === BLENDER_PROGRAM_ID) assertBlenderThreadMemory(rawBytes)
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
   if (symbolsPath && symbolBytes) {
     const symbolCompanions = admitProgramCompanions(root, symbolsPath, symbolBytes, false)
@@ -556,7 +578,7 @@ export function admitProgramArtifacts(
   root: string,
   options: AdmitProgramArtifactsOptions,
 ): AdmittedFamilyResult {
-  const family = parseCanonicalFamily(options.family)
+  const family = parseReleaseFamily(options.family)
   const resolvedRoot = resolve(root)
   const visited = options.visitedRoots ?? new Set<string>()
   assert.ok(!visited.has(resolvedRoot), `Cyclic family admission dependency at ${resolvedRoot}`)
@@ -624,7 +646,7 @@ export function admitProgramArtifacts(
   }
   assert.ok(programs.length > 0, `Admission inventory under ${resolvedRoot} declares zero programs`)
   const actualIds = programs.map((program) => program.id).toSorted()
-  const canonicalIds = new Set(CANONICAL_PROGRAMS[family])
+  const canonicalIds = new Set(RELEASE_PROGRAMS[family])
   if (options.expectedProgramIds) {
     assert.ok(
       options.expectedProgramIds.length > 0 &&
@@ -632,9 +654,7 @@ export function admitProgramArtifacts(
       `expectedProgramIds for ${family} must be a non-empty subset of canonical inventory`,
     )
   }
-  const expectedIds = Array.from(
-    options.expectedProgramIds ?? CANONICAL_PROGRAMS[family],
-  ).toSorted()
+  const expectedIds = Array.from(options.expectedProgramIds ?? RELEASE_PROGRAMS[family]).toSorted()
   assert.deepEqual(
     actualIds,
     expectedIds,
@@ -654,7 +674,7 @@ export function admitProgramArtifacts(
 
   for (const depName of recipe?.dependencies ?? []) {
     admitProgramArtifacts(resolve(resolvedRoot, "..", depName), {
-      family: parseCanonicalFamily(depName),
+      family: parseReleaseFamily(depName),
       requireCompanions,
       requireWasiLibcNotice,
       visitedRoots: visited,

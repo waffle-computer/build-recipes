@@ -348,10 +348,10 @@
  extern uint64_t gex_wgpu_view_conversions;
  extern uint64_t wink_test_written_serial(uint32_t texture);
  
-@@ -6104,6 +6348,7 @@
-          r11g11b10_image_alias();
+@@ -6832,6 +7076,7 @@
           emulated_compute_2d_dispatch();
           gs_chunking_and_oom_guard();
+          multimip_image_aliases();
 +         signed_deref_atomics();
        }
        shared_persistent_map(ctx, surface);

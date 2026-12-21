@@ -1,0 +1,90 @@
+blendfile: reconstruct LightLinking blocks mislabeled as LightgroupMembership in 4.0 files
+
+Blender 4.0 wrote Object::light_linking blocks with the SDNA struct index of
+LightgroupMembership (char name[64], no pointers) instead of LightLinking. On 64-bit
+little-endian hosts the raw 64-byte copy happened to preserve the two 64-bit collection
+pointers at offsets 0 and 8, but in 32-bit builds DNA_struct_reconstruct is skipped and
+both collection pointers fail to convert or remap, silently dropping light and shadow linking.
+
+Rewrite the matching DATA block's SDNAnr to LightLinking before reading it so normal DNA
+reconstruction converts the pointers across pointer sizes.
+
+diff --git a/source/blender/blenloader/intern/readfile.cc b/source/blender/blenloader/intern/readfile.cc
+index 33dbcbb..8481d06 100644
+--- a/source/blender/blenloader/intern/readfile.cc
++++ b/source/blender/blenloader/intern/readfile.cc
+@@ -43,6 +43,7 @@
+ #include "DNA_key_types.h"
+ #include "DNA_layer_types.h"
+ #include "DNA_node_types.h"
++#include "DNA_object_types.h"
+ #include "DNA_packedFile_types.h"
+ #include "DNA_screen_types.h"
+ #include "DNA_sdna_types.h"
+@@ -2919,15 +2920,56 @@ static bool direct_link_id(FileData *fd,
+   return success;
+ }
+ 
++/* Blender 4.0 wrote `Object::light_linking` blocks with the SDNA struct index of
++ * `LightgroupMembership` (`char name[64]`, no pointers) instead of `LightLinking`.
++ * On 64-bit little-endian hosts the raw 64-byte copy happened to preserve the two
++ * 64-bit collection pointers at offsets 0 and 8, but when pointer sizes differ
++ * `DNA_struct_reconstruct` is skipped and those pointers are never converted.
++ * Rewrite the block's `SDNAnr` to `LightLinking` before reading it so normal DNA
++ * reconstruction converts the pointers and copies `LightLinkingRuntime`. */
++static void fix_object_light_linking_bhead_sdna(const FileData *fd,
++                                                const Object &ob,
++                                                BHead *bhead)
++{
++  if (ob.light_linking == nullptr ||
++      bhead->old != static_cast<const void *>(ob.light_linking) ||
++      bhead->old == static_cast<const void *>(ob.lightgroup) || bhead->nr != 1)
++  {
++    return;
++  }
++  const int lightgroup_sdna = DNA_struct_find_index_without_alias(
++      fd->filesdna, "LightgroupMembership");
++  if (lightgroup_sdna < 0 || bhead->SDNAnr != lightgroup_sdna) {
++    return;
++  }
++  const int light_linking_sdna = DNA_struct_find_index_without_alias(
++      fd->filesdna, "LightLinking");
++  if (light_linking_sdna < 0) {
++    return;
++  }
++  const int light_linking_size = DNA_struct_size(fd->filesdna, light_linking_sdna);
++  if (light_linking_size <= 0 || bhead->len < light_linking_size) {
++    return;
++  }
++  bhead->SDNAnr = light_linking_sdna;
++}
++
+ /* Read all data associated with a datablock into datamap. */
+ static BHead *read_data_into_datamap(FileData *fd,
+                                      BHead *bhead,
+                                      const char *allocname,
+-                                     const int id_type_index)
++                                     const int id_type_index,
++                                     const ID *id = nullptr)
+ {
++  const Object *object_id = (id != nullptr && GS(id->name) == ID_OB) ?
++                                id_cast<const Object *>(id) :
++                                nullptr;
+   bhead = blo_bhead_next(fd, bhead);
+ 
+   while (bhead && bhead->code == BLO_CODE_DATA) {
++    if (object_id != nullptr) {
++      fix_object_light_linking_bhead_sdna(fd, *object_id, bhead);
++    }
+     void *data = read_struct(fd, bhead, allocname, id_type_index);
+     if (data) {
+       const bool is_new = oldnewmap_insert(fd->datamap, bhead->old, data, 0);
+@@ -3663,7 +3705,7 @@ static BHead *read_libblock(FileData *fd,
+   /* Read datablock contents.
+    * Use convenient malloc name for debugging and better memory link prints. */
+   const void *id_address_old = bhead->old;
+-  bhead = read_data_into_datamap(fd, bhead, blockname, id_type_index);
++  bhead = read_data_into_datamap(fd, bhead, blockname, id_type_index, id);
+   const bool success = direct_link_id(fd, main, id_tag, id_read_tags, id, id_old);
+   oldnewmap_clear(fd->datamap);
+ 

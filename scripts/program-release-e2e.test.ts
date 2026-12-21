@@ -647,7 +647,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       pythonAssets = createSyntheticPythonAssets(pyPublicDir, rawWasmPath, rawBytes, prepare)
     })
 
-    const payloads = new Map<CanonicalFamily, ReleasePayload[]>([
+    const payloads = new Map<string, ReleasePayload[]>([
       [FAMILY.BTOP, [btop.payload]],
       [FAMILY.PYTHON, [pythonAssets!.payload]],
     ])
@@ -709,7 +709,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     }
 
     // Build all cold family bundles with synthetic upstream archives for archive-backed families.
-    const fakeUpstreamArchives = new Map<CanonicalFamily, readonly PinnedUpstreamArchive[]>()
+    const fakeUpstreamArchives = new Map<string, readonly PinnedUpstreamArchive[]>()
     const manifestShaByFamily = new Map<CanonicalFamily, string>()
     const runId = "900"
     const runAttempt = "1"

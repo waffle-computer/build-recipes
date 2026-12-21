@@ -6,6 +6,7 @@ import { workRoot } from "../../scripts/lock.ts"
 import { SessionPool } from "../background/session-pool.ts"
 import { collidePointers } from "./collide-pointers.ts"
 import { runDesktopBlender } from "./desktop-blender.ts"
+import { mislabelLightLinking } from "./mislabel-light-linking.ts"
 
 const RUN_DEADLINE_MS = 1_800_000
 setDefaultTimeout(RUN_DEADLINE_MS)
@@ -14,6 +15,7 @@ setDefaultTimeout(RUN_DEADLINE_MS)
 const FILE = { INNER: "C", MIDDLE: "B", OUTER: "A", VARIED: "varied" } as const
 const FILES = Object.values(FILE)
 const COLLIDING = "colliding"
+const MISLABELED_LIGHT_LINKING = "mislabeled-light-linking"
 
 mkdirSync(workRoot, { recursive: true })
 const directory = mkdtempSync(resolve(workRoot, "corpus-"))
@@ -42,11 +44,9 @@ beforeAll(async () => {
     cpSync(join(import.meta.dirname, script), join(directory, script))
   }
   await runDesktopBlender(scriptArguments("make.py", []))
-  const varied = readFileSync(join(directory, `${FILE.VARIED}.blend`))
-  writeFileSync(
-    join(directory, `${COLLIDING}.blend`),
-    collidePointers(Bun.zstdDecompressSync(varied)),
-  )
+  const varied = Bun.zstdDecompressSync(readFileSync(join(directory, `${FILE.VARIED}.blend`)))
+  writeFileSync(join(directory, `${COLLIDING}.blend`), collidePointers(varied))
+  writeFileSync(join(directory, `${MISLABELED_LIGHT_LINKING}.blend`), mislabelLightLinking(varied))
 })
 
 afterAll(() => {
@@ -55,11 +55,22 @@ afterAll(() => {
 })
 
 describe(".blend files shared with the desktop build", () => {
-  test("a file with colliding addresses means the same to the desktop build", () =>
-    runDesktopBlender(scriptArguments("check.py", [`${COLLIDING}=${FILE.VARIED}`])))
+  test("a file with colliding addresses or mislabeled LightLinking means the same to the desktop build", () =>
+    runDesktopBlender(
+      scriptArguments("check.py", [
+        `${COLLIDING}=${FILE.VARIED}`,
+        `${MISLABELED_LIGHT_LINKING}=${FILE.VARIED}`,
+      ]),
+    ))
 
-  test("desktop files, linked libraries and colliding addresses read the same here", () =>
-    runWaffleBlender("check.py", sameContents(FILES).concat(`${COLLIDING}=${FILE.VARIED}`)))
+  test("desktop files, linked libraries, colliding addresses and mislabeled LightLinking read the same here", () =>
+    runWaffleBlender(
+      "check.py",
+      sameContents(FILES).concat(
+        `${COLLIDING}=${FILE.VARIED}`,
+        `${MISLABELED_LIGHT_LINKING}=${FILE.VARIED}`,
+      ),
+    ))
 
   test("both builds reopen the edited files with their pre-save contents", async () => {
     const edited = [FILE.VARIED, COLLIDING, FILE.MIDDLE, FILE.OUTER]

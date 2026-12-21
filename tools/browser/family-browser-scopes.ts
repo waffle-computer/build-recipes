@@ -15,7 +15,7 @@ import {
 import type { PythonStdlibDescriptor } from "../payloads/python-descriptor.ts"
 import {
   FAMILY,
-  type CanonicalFamily,
+  type KnownFamily,
   type ReleasePayloadDescriptor,
   type ReleasePayloadRequirement,
 } from "../release-schema.ts"
@@ -53,7 +53,7 @@ export interface BrowserPayloadDescriptor {
 }
 
 export interface BrowserFamilyDescriptor {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly programs: readonly BrowserProgramDescriptor[]
   readonly helpers: readonly BrowserHelper[]
   readonly pythonStdlib?: BrowserPythonStdlibDescriptor
@@ -71,7 +71,7 @@ export interface AcceptanceScopePlan {
 }
 
 export interface AcceptanceCaseGroup {
-  readonly families: readonly CanonicalFamily[]
+  readonly families: readonly KnownFamily[]
   readonly run: (cases: readonly FamilyAcceptanceCase[]) => Promise<readonly string[]>
 }
 
@@ -123,7 +123,7 @@ export function partitionBrowserFamilies(
   return { shared, isolated }
 }
 
-function registerGroupFamilies(group: AcceptanceCaseGroup, assigned: Set<CanonicalFamily>): void {
+function registerGroupFamilies(group: AcceptanceCaseGroup, assigned: Set<KnownFamily>): void {
   for (const family of group.families) {
     if (assigned.has(family)) {
       throw new Error(`Family ${family} was assigned to multiple acceptance runtime groups`)
@@ -136,7 +136,7 @@ function validateGroupMembership(
   cases: readonly FamilyAcceptanceCase[],
   groups: readonly AcceptanceCaseGroup[],
 ): void {
-  const assigned = new Set<CanonicalFamily>()
+  const assigned = new Set<KnownFamily>()
   for (const group of groups) {
     registerGroupFamilies(group, assigned)
   }
@@ -168,7 +168,7 @@ export async function runOrderedAcceptanceGroups(
   const completedNames = new Set<string>()
   const errors: unknown[] = []
   for (const group of groups) {
-    const allowed = new Set<CanonicalFamily>(group.families)
+    const allowed = new Set<KnownFamily>(group.families)
     const groupCases = cases.filter((entry) => allowed.has(entry.family))
     if (groupCases.length === 0) continue
     const outcome = await runSingleGroup(group, groupCases)
@@ -201,7 +201,7 @@ export function resolveBrowserFamilyPayloads(
   const byFamily = new Map(allFamilies.map((entry) => [entry.family, entry]))
   const resolved: BrowserPayloadDescriptor[] = []
   const seen = new Set<string>()
-  const addPayload = (owner: CanonicalFamily, payload: BrowserPayloadDescriptor) => {
+  const addPayload = (owner: KnownFamily, payload: BrowserPayloadDescriptor) => {
     const key = `${owner}/${payload.name}`
     if (seen.has(key)) return
     seen.add(key)
@@ -229,7 +229,7 @@ export function resolveBrowserFamilyPayloads(
 }
 
 function buildProgramEntry(
-  family: CanonicalFamily,
+  family: KnownFamily,
   program: BrowserProgramDescriptor,
   fetchedIds: string[],
   fetchWasm: (program: BrowserHelper) => Promise<Uint8Array>,

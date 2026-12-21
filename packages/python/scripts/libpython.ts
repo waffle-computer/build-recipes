@@ -205,6 +205,8 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       "--config-cache",
       "--enable-wasm-pthreads",
       "--enable-ipv6",
+      // Omit CPython's internal C test extension modules, matching the interpreter build.
+      "--disable-test-modules",
       // Same as the interpreter: WASI's struct rusage lacks the BSD fields posixmodule.c reads.
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",

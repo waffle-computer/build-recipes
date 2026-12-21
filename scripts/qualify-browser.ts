@@ -17,11 +17,11 @@ import {
   parseStrictJson,
 } from "../tools/json-strict.ts"
 import {
-  CANONICAL_FAMILIES,
   FAMILY_PAYLOAD_REQUIRES,
   MEDIA_TYPES,
+  RELEASE_FAMILIES,
   RELEASE_SCHEMA_VERSION,
-  type CanonicalFamily,
+  type KnownFamily,
   type ReleasePayload,
   type ReleasePayloadRequirement,
 } from "../tools/release-schema.ts"
@@ -56,7 +56,7 @@ const ARTIFACT_KEYS = ["family", "artifactId", "artifactName", "zipDigest", "zip
 interface CliArgs {
   readonly engine: ReturnType<typeof parseFamilyBrowser>
   readonly bundlesDir: string
-  readonly families: readonly CanonicalFamily[]
+  readonly families: readonly KnownFamily[]
   readonly outputPath?: string
   readonly downloadReceiptPath?: string
   readonly sourceCommit?: string
@@ -89,12 +89,12 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
     .filter((entry) => entry.length > 0)
     .map((entry) => {
       assert.ok(
-        (CANONICAL_FAMILIES as readonly string[]).includes(entry),
+        (RELEASE_FAMILIES as readonly string[]).includes(entry),
         `Unknown canonical family: ${entry}`,
       )
       assert.ok(!seen.has(entry), `Duplicate family in --families: ${entry}`)
       seen.add(entry)
-      return entry as CanonicalFamily
+      return entry as KnownFamily
     })
   assert.ok(families.length > 0, "At least one family must be selected for browser qualification")
   return {
@@ -109,9 +109,9 @@ function parseCliArgs(argv: readonly string[]): CliArgs {
 
 function readAndVerifyDownloadReceipt(
   receiptPath: string,
-  expectedFamilies: readonly CanonicalFamily[],
+  expectedFamilies: readonly KnownFamily[],
   expectedSourceCommit?: string,
-): ReadonlyMap<CanonicalFamily, DownloadedFamilyArtifactRecord> {
+): ReadonlyMap<KnownFamily, DownloadedFamilyArtifactRecord> {
   const parsed = assertPlainObject(
     parseStrictJson(readFileSync(receiptPath, "utf8")),
     "download receipt",
@@ -126,13 +126,13 @@ function readAndVerifyDownloadReceipt(
   if (process.env.GITHUB_RUN_ATTEMPT) assert.equal(runAttempt, process.env.GITHUB_RUN_ATTEMPT)
   if (expectedSourceCommit) assert.equal(sha, expectedSourceCommit)
   assert.ok(Array.isArray(parsed.artifacts), "downloadReceipt.artifacts must be an array")
-  const byFamily = new Map<CanonicalFamily, DownloadedFamilyArtifactRecord>()
+  const byFamily = new Map<KnownFamily, DownloadedFamilyArtifactRecord>()
   const receiptFamilies: string[] = []
   for (const [index, raw] of parsed.artifacts.entries()) {
     const obj = assertPlainObject(raw, `downloadReceipt.artifacts[${index}]`, ARTIFACT_KEYS)
     const family = assertNonEmptyString(obj.family, `downloadReceipt.artifacts[${index}].family`)
     assert.ok(
-      (CANONICAL_FAMILIES as readonly string[]).includes(family),
+      (RELEASE_FAMILIES as readonly string[]).includes(family),
       `Unknown family in download receipt: ${family}`,
     )
     const artifactId = assertPositiveSafeInt(
@@ -152,7 +152,7 @@ function readAndVerifyDownloadReceipt(
       obj.zipBytes,
       `downloadReceipt.artifacts[${index}].zipBytes`,
     )
-    const typedFamily = family as CanonicalFamily
+    const typedFamily = family as KnownFamily
     assert.ok(!byFamily.has(typedFamily), `Duplicate family in download receipt: ${family}`)
     receiptFamilies.push(typedFamily)
     byFamily.set(typedFamily, {
@@ -168,7 +168,7 @@ function readAndVerifyDownloadReceipt(
     Array.from(expectedFamilies),
     "Download receipt families order/membership differs from --families",
   )
-  return byFamily as ReadonlyMap<CanonicalFamily, DownloadedFamilyArtifactRecord>
+  return byFamily as ReadonlyMap<KnownFamily, DownloadedFamilyArtifactRecord>
 }
 
 function flipLastByte(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
@@ -185,7 +185,7 @@ interface ConsumerServedAsset {
 }
 
 interface PreparedConsumerProbe {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly probe: ConsumerProbe
   readonly corruptRawPath: string
   readonly corruptGzipPath: string
@@ -194,7 +194,7 @@ interface PreparedConsumerProbe {
 }
 
 interface QualificationCatalogFamily {
-  readonly name: CanonicalFamily
+  readonly name: KnownFamily
   readonly programs: Record<string, unknown>[]
   readonly artifacts: Record<string, unknown>[]
   readonly payloads: readonly ReleasePayload[]
@@ -225,9 +225,9 @@ function registerBundlePayloads(
 }
 
 function ensureCatalogFamilyEntry(
-  familyName: CanonicalFamily,
-  byFamily: Map<CanonicalFamily, QualificationCatalogFamily>,
-  bundlesByFamily: ReadonlyMap<CanonicalFamily, VerifiedFamilyBundle>,
+  familyName: KnownFamily,
+  byFamily: Map<KnownFamily, QualificationCatalogFamily>,
+  bundlesByFamily: ReadonlyMap<KnownFamily, VerifiedFamilyBundle>,
   assetRoutes: Map<string, ConsumerServedAsset>,
   registeredArtifacts: Set<string>,
 ): QualificationCatalogFamily {
@@ -249,10 +249,10 @@ function ensureCatalogFamilyEntry(
 
 function groupCatalogFamilies(
   targets: readonly PreparedConsumerProbe[],
-  bundlesByFamily: ReadonlyMap<CanonicalFamily, VerifiedFamilyBundle>,
+  bundlesByFamily: ReadonlyMap<KnownFamily, VerifiedFamilyBundle>,
   assetRoutes: Map<string, ConsumerServedAsset>,
 ): QualificationCatalogFamily[] {
-  const byFamily = new Map<CanonicalFamily, QualificationCatalogFamily>()
+  const byFamily = new Map<KnownFamily, QualificationCatalogFamily>()
   const seenPrograms = new Set<string>()
   const registeredArtifacts = new Set<string>()
   for (const target of targets) {

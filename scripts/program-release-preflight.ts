@@ -16,8 +16,10 @@ import { pathToFileURL } from "node:url"
 import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
+  expandRequiredProviderFamilies,
   FAMILY,
-  type CanonicalFamily,
+  RELEASE_FAMILIES,
+  type KnownFamily,
 } from "../tools/release-schema.ts"
 import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
@@ -76,7 +78,7 @@ export interface FrozenReleasePlan {
   readonly sdkLockSha256: string
   readonly runtimeVersion: string
   readonly waffleHostInterface: number
-  readonly families: readonly CanonicalFamily[]
+  readonly families: readonly KnownFamily[]
   readonly hasPairQualify: boolean
   readonly missingPairPeer: MissingPairPeer
   readonly familySourceTrees: Readonly<Record<string, string>>
@@ -95,29 +97,31 @@ export function parseReleaseTagVersion(tag: string): string {
 export function parseReleaseFamiliesSelection(
   raw: string,
   publish: boolean,
-): readonly CanonicalFamily[] {
+): readonly KnownFamily[] {
   const trimmed = raw.trim()
   assert.ok(trimmed.length > 0, "Release families selection must be non-empty")
   if (trimmed === ALL_FAMILIES_TOKEN) return Array.from(CANONICAL_FAMILIES)
   const seen = new Set<string>()
-  const parsed: CanonicalFamily[] = []
+  const parsed: KnownFamily[] = []
   for (const part of trimmed.split(",")) {
     const entry = part.trim()
     if (entry.length === 0) continue
     assert.ok(
-      (CANONICAL_FAMILIES as readonly string[]).includes(entry),
+      (RELEASE_FAMILIES as readonly string[]).includes(entry),
       `Unknown canonical family in release selection: "${entry}"`,
     )
     assert.ok(!seen.has(entry), `Duplicate family in release selection: "${entry}"`)
     seen.add(entry)
-    parsed.push(entry as CanonicalFamily)
+    parsed.push(entry as KnownFamily)
   }
   assert.ok(parsed.length > 0, "At least one canonical family must be selected")
-  const normalized = CANONICAL_FAMILIES.filter((family) => seen.has(family))
+  const normalized = expandRequiredProviderFamilies(parsed)
   if (publish) {
+    const selectedSet = new Set<KnownFamily>(normalized)
+    const missing = CANONICAL_FAMILIES.filter((family) => !selectedSet.has(family))
     assert.equal(
-      normalized.length,
-      CANONICAL_FAMILIES.length,
+      missing.length,
+      0,
       `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families (got ${normalized.length})`,
     )
   }
@@ -355,7 +359,7 @@ export async function verifyKernelRelayReleaseIdentity(
   )
 }
 
-export function resolvePairQualificationMode(families: readonly CanonicalFamily[]): {
+export function resolvePairQualificationMode(families: readonly KnownFamily[]): {
   readonly hasPairQualify: boolean
   readonly missingPairPeer: MissingPairPeer
 } {
