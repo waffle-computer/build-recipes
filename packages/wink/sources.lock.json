@@ -85,7 +85,8 @@
         "patches/mesa-wink/0037-share-compute-packed-image-bindings.patch",
         "patches/mesa-wink/0038-fold-emulated-compute-dispatch-grid.patch",
         "patches/mesa-wink/0039-bound-gs-buffers-and-guard-oom.patch",
-        "patches/mesa-wink/0040-sampler-view-cross-class-reinterpret.patch"
+        "patches/mesa-wink/0040-sampler-view-cross-class-reinterpret.patch",
+        "patches/mesa-wink/0044-emulate-early-fragment-tests.patch"
       ]
     },
     "dawn": {
