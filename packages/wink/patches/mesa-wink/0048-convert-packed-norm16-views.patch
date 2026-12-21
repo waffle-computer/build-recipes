@@ -1,0 +1,460 @@
+Upstream base: MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT
+Purpose: Convert packed normalized image views between GL storage and float shader layouts.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -2440,6 +2440,7 @@
+    WGPUBuffer narrow;
+    WGPUBuffer params;
+    uint32_t narrow_row_bytes;
++   bool keep_encoding;
+    /* Pairs of channels in a row, and rows over every layer. */
+    uint32_t width, rows;
+ };
+@@ -2730,6 +2731,7 @@
+ };
+
+ struct gex_wgpu_packed_copy {
++   enum pipe_format norm16;
+    struct pipe_resource *resource;
+    WGPUBuffer buffer;
+    uint32_t level;
+@@ -3124,6 +3126,7 @@
+     * deferred to the one place every pass closes through. */
+    /* One pass can bind several levels and layer ranges per image unit. */
+    struct gex_wgpu_packed_copy packed_copies[64];
++   struct gex_wgpu_norm16 packed_norm16;
+    unsigned packed_copy_count;
+    /* Monotonic counter bumped every time gex_wgpu_flush_packed_images clears
+     * packed_copies[], so a rollback mark saved before a mid-draw flush knows
+@@ -8083,9 +8086,8 @@
+                                           unsigned saved_count,
+                                           uint64_t saved_serial);
+ static WGPUBuffer gex_wgpu_packed_image_scratch(struct gex_wgpu_context *ctx);
+-static void gex_wgpu_packed_image_seed(struct gex_wgpu_context *ctx,
+-                                       const struct pipe_image_view *iv,
+-                                       enum pipe_format format);
++static bool gex_wgpu_packed_image_seed(struct gex_wgpu_context *ctx,
++                                       const struct gex_wgpu_packed_copy *copy);
+ static bool gex_wgpu_image_is_bound(const struct pipe_image_view *iv);
+ static uint32_t gex_wgpu_packed_buffer_image_span(
+    const struct pipe_image_view *iv);
+@@ -45314,30 +45316,33 @@
+    }
+    WGPUBuffer buffer = gex->packed_image_buffers[level];
+
+-   /* Seeding *before* the copy out below is registered, not after. Seeding
+-    * submits -- the texture's own writes have to reach the queue first -- and
+-    * a submit closes the open pass, which flushes the pending copies. Doing
+-    * it the other way round flushed this image's copy immediately, so an
+-    * unwritten buffer landed on the texture before the draw ran and the copy
+-    * the draw needed was gone. The probe died on the spot. */
+-   if (seed)
+-      gex_wgpu_packed_image_seed(ctx, iv, format);
++   /* The shader sees the promoted image format. A compatible GL view
++    * can still have a narrower texture underneath it. */
++   const bool convert = gex_wgpu_norm16_mode(iv->format) &&
++      format == gex_wgpu_format_backing(iv->format) &&
++      util_format_get_blocksize(gex_wgpu_stored_format(resource->format)) ==
++         util_format_get_blocksize(iv->format);
++   const struct gex_wgpu_packed_copy copy = {
++      .resource = resource,
++      .buffer = buffer,
++      .level = level,
++      .first_layer = iv->u.tex.first_layer,
++      .width = extent.width,
++      .height = extent.height,
++      .layers = layers,
++      .row_bytes = extent.row_bytes,
++      .buffer_offset = buffer_offset,
++      .norm16 = convert ? iv->format : PIPE_FORMAT_NONE,
++   };
++   /* Seed before registering any write. The submit closes the previous
++    * pass, whose copies must land before this range is read. */
++   if ((seed || convert) && !gex_wgpu_packed_image_seed(ctx, &copy))
++      return NULL;
+
+    if (size_out) *size_out = slice_bytes * layers;
+    if (offset_out) *offset_out = buffer_offset;
+-   if (write) {
+-      *write = (struct gex_wgpu_packed_copy) {
+-         .resource = resource,
+-         .buffer = buffer,
+-         .level = level,
+-         .first_layer = iv->u.tex.first_layer,
+-         .width = extent.width,
+-         .height = extent.height,
+-         .layers = layers,
+-         .row_bytes = extent.row_bytes,
+-         .buffer_offset = buffer_offset,
+-      };
+-   }
++   if (write)
++      *write = copy;
+    return buffer;
+ }
+
+@@ -45443,57 +45448,28 @@
+  * render pass is opened -- so the submit ends whatever pass came before,
+  * which is what any state change does, rather than the one being recorded.
+  * The cost is a pass break per draw that binds a read image. */
+-static void
++static bool
++gex_wgpu_transfer_packed_image(struct gex_wgpu_context *ctx,
++                               const struct gex_wgpu_packed_copy *copy,
++                               WGPUCommandEncoder encoder, bool pack);
++
++static bool
+ gex_wgpu_packed_image_seed(struct gex_wgpu_context *ctx,
+-                           const struct pipe_image_view *iv,
+-                           enum pipe_format format)
++                           const struct gex_wgpu_packed_copy *copy)
+ {
+    struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
+-   struct gex_wgpu_resource *gex = gex_resource(iv->resource);
+-   const unsigned level = iv->u.tex.level;
+-   if (!gex->texture || level >= gex->packed_image_levels ||
+-       !gex->packed_image_buffers[level])
+-      return;
+-   const uint32_t bytes = util_format_get_blocksize(format);
+-   const uint32_t width = MAX2(u_minify(iv->resource->width0, level), 1);
+-   const uint32_t height =
+-      (iv->resource->target == PIPE_TEXTURE_1D ||
+-       iv->resource->target == PIPE_TEXTURE_1D_ARRAY)
+-      ? 1 : MAX2(u_minify(iv->resource->height0, level), 1);
+-   const uint32_t layers =
+-      MAX2(iv->u.tex.last_layer - iv->u.tex.first_layer + 1, 1);
+-   /* The same slice range the binding covers -- see gex_wgpu_packed_image_bind. */
+-   const uint32_t level_layers =
+-      iv->resource->target == PIPE_TEXTURE_3D
+-         ? MAX2(u_minify(iv->resource->depth0, level), 1)
+-         : MAX2(iv->resource->array_size, 1);
+-   const uint64_t buffer_offset =
+-      (uint64_t)MIN2(iv->u.tex.first_layer, level_layers - 1) *
+-      align(width * bytes, 256) * height;
+-   /* Whatever the texture holds has to have reached the queue first. */
+    gex_wgpu_submit_pending(ctx);
+-   WGPUCommandEncoder encoder =
+-      gex_wgpu_local_encoder(screen);
++   WGPUCommandEncoder encoder = gex_wgpu_local_encoder(screen);
+    if (!encoder)
+-      return;
+-   WGPUTexelCopyTextureInfo from = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+-   from.texture = gex->texture;
+-   from.mipLevel = level;
+-   from.origin = (WGPUOrigin3D){0, 0, iv->u.tex.first_layer};
+-   from.aspect = WGPUTextureAspect_All;
+-   WGPUTexelCopyBufferInfo into = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+-   into.buffer = gex->packed_image_buffers[level];
+-   into.layout.offset = buffer_offset;
+-   into.layout.bytesPerRow = align(width * bytes, 256);
+-   into.layout.rowsPerImage = height;
+-   const WGPUExtent3D extent = {width, height, layers};
+-   gex_wgpu_copy_texture_to_buffer(screen, encoder, &from, &into, &extent);
+-   WGPUCommandBuffer commands = wgpuCommandEncoderFinish(encoder, NULL);
++      return false;
++   const bool ok = gex_wgpu_transfer_packed_image(ctx, copy, encoder, false);
++   WGPUCommandBuffer commands = ok ? wgpuCommandEncoderFinish(encoder, NULL) : NULL;
+    gex_wgpu_local_encoder_release(screen, encoder);
+    if (!commands)
+-      return;
++      return false;
+    gex_wgpu_queue_submit(screen, 1, &commands);
+    wgpuCommandBufferRelease(commands);
++   return true;
+ }
+
+ /* A copy of a buffer, for a read-only binding that overlaps a writable one.
+@@ -45965,7 +45941,7 @@
+  * channels: one texel of RG16, half of RGBA16, two of R16. An odd last R16 is
+  * paired with the row's padding, which no copy reads. */
+ static const char gex_wgpu_norm16_wgsl[] =
+-   "struct P { width: u32, rows: u32, wide_row: u32, narrow_row: u32, mode: u32 };\n"
++   "struct P { width: u32, rows: u32, wide_row: u32, narrow_row: u32, mode: u32, keep_encoding: u32 };\n"
+    "@group(0) @binding(0) var<storage, read_write> wide: array<u32>;\n"
+    "@group(0) @binding(1) var<storage, read_write> narrow: array<u32>;\n"
+    "@group(0) @binding(2) var<uniform> p: P;\n"
+@@ -45974,7 +45950,17 @@
+    "  if (g.x >= p.width || row >= p.rows) { return; }\n"
+    "  let w = row * p.wide_row + g.x * 2u;\n"
+    "  let v = vec2f(bitcast<f32>(wide[w]), bitcast<f32>(wide[w + 1u]));\n"
+-   "  narrow[row * p.narrow_row + g.x] = select(pack2x16unorm(v), pack2x16snorm(v), p.mode == 2u);\n"
++   "  let i = row * p.narrow_row + g.x;\n"
++   "  var bits = select(pack2x16unorm(v), pack2x16snorm(v), p.mode == 2u);\n"
++   /* Signed normalized -1 has two encodings. Preserve both halves that
++    * still match the original value, including an untouched 0x8000. */
++   "  if (p.keep_encoding != 0u) {\n"
++   "    let old = narrow[i];\n"
++   "    let masks = select(vec2u(0u), vec2u(0xffffu, 0xffff0000u), v == unpack2x16snorm(old));\n"
++   "    let keep = masks.x | masks.y;\n"
++   "    bits = (old & keep) | (bits & ~keep);\n"
++   "  }\n"
++   "  narrow[i] = bits;\n"
+    "}\n"
+    "@compute @workgroup_size(8, 8) fn unpack(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) nw: vec3u) {\n"
+    "  let row = g.y + g.z * nw.y * 8u;\n"
+@@ -45990,7 +45976,7 @@
+ gex_wgpu_norm16_pipelines(struct gex_wgpu_screen *screen)
+ {
+    if (screen->norm16_pack)
+-      return true;
++      return screen->norm16_unpack != NULL;
+    WGPUBindGroupLayoutEntry entries[3];
+    for (unsigned i = 0; i < 3; ++i) {
+       entries[i] = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+@@ -46071,7 +46057,8 @@
+                   WGPUBufferUsage_Storage;
+    norm16->narrow = gex_wgpu_create_buffer(screen, &narrow);
+    const uint32_t values[8] = {norm16->width, rows, wide_row_bytes / 4,
+-                               norm16->narrow_row_bytes / 4, norm16->mode, 0, 0, 0};
++                               norm16->narrow_row_bytes / 4, norm16->mode,
++                               norm16->keep_encoding, 0, 0};
+    WGPUBufferDescriptor params = WGPU_BUFFER_DESCRIPTOR_INIT;
+    params.size = sizeof(values);
+    params.usage = WGPUBufferUsage_Uniform | WGPUBufferUsage_CopyDst;
+@@ -46086,10 +46073,11 @@
+
+ /* Record the conversion onto `encoder`, outside any pass: pack (the stored
+  * texels in `wide` to GL's bytes) or unpack (GL's bytes to `wide`). */
+-static void
+-gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
+-                        const struct gex_wgpu_norm16 *norm16, WGPUBuffer wide,
+-                        WGPUCommandEncoder encoder, bool pack)
++static bool
++gex_wgpu_norm16_convert_range(struct gex_wgpu_screen *screen,
++                              const struct gex_wgpu_norm16 *norm16,
++                              WGPUBuffer wide, uint64_t offset, uint64_t size,
++                              WGPUCommandEncoder encoder, bool pack)
+ {
+    if (!gex_wgpu_norm16_pipelines(screen)) {
+       static bool said;
+@@ -46098,7 +46086,7 @@
+          fprintf(stderr, "gex-wgpu: no pipeline to convert 16-bit normalized "
+                  "texels; they keep their last values\n");
+       }
+-      return;
++      return false;
+    }
+    const uint32_t max_dim = gex_wgpu_max_workgroups_per_dim(screen);
+    const uint32_t gx = gex_wgpu_workgroups_1d(norm16->width, 8u);
+@@ -46106,7 +46094,7 @@
+    if (gx > max_dim ||
+        !gex_wgpu_dispatch_grid_2d(gex_wgpu_workgroups_1d(norm16->rows, 8u),
+                                   max_dim, 8u, &gy, &gz))
+-      return;
++      return false;
+    WGPUBindGroupEntry bindings[3];
+    const WGPUBuffer buffers[3] = {wide, norm16->narrow, norm16->params};
+    for (unsigned i = 0; i < 3; ++i) {
+@@ -46115,19 +46103,96 @@
+       bindings[i].buffer = buffers[i];
+       bindings[i].size = WGPU_WHOLE_SIZE;
+    }
++   bindings[0].offset = offset;
++   bindings[0].size = size;
+    WGPUBindGroupDescriptor group_desc = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    group_desc.layout = screen->norm16_layout;
+    group_desc.entryCount = 3;
+    group_desc.entries = bindings;
+    WGPUBindGroup group = wgpuDeviceCreateBindGroup(screen->device, &group_desc);
++   if (!group)
++      return false;
+    WGPUComputePassDescriptor pass_desc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
+    WGPUComputePassEncoder pass = wgpuCommandEncoderBeginComputePass(encoder, &pass_desc);
++   if (!pass) {
++      wgpuBindGroupRelease(group);
++      return false;
++   }
+    wgpuComputePassEncoderSetPipeline(pass, pack ? screen->norm16_pack : screen->norm16_unpack);
+    wgpuComputePassEncoderSetBindGroup(pass, 0, group, 0, NULL);
+    wgpuComputePassEncoderDispatchWorkgroups(pass, gx, gy, gz);
+    wgpuComputePassEncoderEnd(pass);
+    wgpuComputePassEncoderRelease(pass);
+    wgpuBindGroupRelease(group);
++   return true;
++}
++
++static void
++gex_wgpu_norm16_convert(struct gex_wgpu_screen *screen,
++                        const struct gex_wgpu_norm16 *norm16, WGPUBuffer wide,
++                        WGPUCommandEncoder encoder, bool pack)
++{
++   gex_wgpu_norm16_convert_range(screen, norm16, wide, 0, WGPU_WHOLE_SIZE,
++                                 encoder, pack);
++}
++
++/* The conversion and its texture copy run together on one encoder.
++ * Each transfer can reuse this scratch, even across a change of view. */
++static bool
++gex_wgpu_prepare_packed_norm16(struct gex_wgpu_screen *screen,
++                               struct gex_wgpu_norm16 *norm,
++                               const struct gex_wgpu_packed_copy *copy,
++                               uint32_t rows)
++{
++   const enum gex_wgpu_norm16_mode mode = gex_wgpu_norm16_mode(copy->norm16);
++   const unsigned pairs =
++      DIV_ROUND_UP(copy->width * util_format_get_blocksize(copy->norm16), 4);
++   if (norm->mode == mode && norm->width == pairs && norm->rows == rows)
++      return true;
++   gex_wgpu_norm16_release(screen, norm);
++   norm->keep_encoding = mode == GEX_WGPU_NORM16_SNORM;
++   return gex_wgpu_norm16_init(screen, norm, copy->norm16, copy->width,
++                                rows, copy->row_bytes);
++}
++
++static bool
++gex_wgpu_transfer_packed_image(struct gex_wgpu_context *ctx,
++                               const struct gex_wgpu_packed_copy *copy,
++                               WGPUCommandEncoder encoder, bool pack)
++{
++   struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
++   WGPUTexelCopyTextureInfo texture = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
++   texture.texture = gex_resource(copy->resource)->texture;
++   texture.mipLevel = copy->level;
++   texture.origin.z = copy->first_layer;
++   texture.aspect = WGPUTextureAspect_All;
++   WGPUTexelCopyBufferInfo buffer = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
++   buffer.buffer = copy->buffer;
++   buffer.layout.offset = copy->buffer_offset;
++   buffer.layout.bytesPerRow = copy->row_bytes;
++   buffer.layout.rowsPerImage = copy->height;
++   const WGPUExtent3D extent = {copy->width, copy->height, copy->layers};
++   const uint32_t rows = copy->height * copy->layers;
++   const uint64_t size = (uint64_t)copy->row_bytes * rows;
++   struct gex_wgpu_norm16 *norm = &ctx->packed_norm16;
++   if (copy->norm16 != PIPE_FORMAT_NONE) {
++      if (!gex_wgpu_prepare_packed_norm16(screen, norm, copy, rows))
++         return false;
++      buffer.buffer = norm->narrow;
++      buffer.layout.offset = 0;
++      buffer.layout.bytesPerRow = norm->narrow_row_bytes;
++   }
++   if (!pack || (copy->norm16 && norm->keep_encoding))
++      gex_wgpu_copy_texture_to_buffer(screen, encoder, &texture, &buffer, &extent);
++   if (!pack) {
++      return !copy->norm16 || gex_wgpu_norm16_convert_range(
++         screen, norm, copy->buffer, copy->buffer_offset, size, encoder, false);
++   }
++   if (copy->norm16 && !gex_wgpu_norm16_convert_range(
++          screen, norm, copy->buffer, copy->buffer_offset, size, encoder, true))
++      return false;
++   wgpuCommandEncoderCopyBufferToTexture(encoder, &buffer, &texture, &extent);
++   return true;
+ }
+
+ /* A texture of the *image's* format standing in for one bound at another
+@@ -46602,21 +46667,10 @@
+          gex_resource(ctx->packed_copies[i].resource);
+       if (!gex->texture)
+          continue;
+-      WGPUTexelCopyBufferInfo from = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+-      from.buffer = ctx->packed_copies[i].buffer;
+-      from.layout.offset = ctx->packed_copies[i].buffer_offset;
+-      from.layout.bytesPerRow = ctx->packed_copies[i].row_bytes;
+-      from.layout.rowsPerImage = ctx->packed_copies[i].height;
+-      WGPUTexelCopyTextureInfo into = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+-      into.texture = gex->texture;
+-      into.mipLevel = ctx->packed_copies[i].level;
+-      into.origin =
+-         (WGPUOrigin3D){0, 0, ctx->packed_copies[i].first_layer};
+-      into.aspect = WGPUTextureAspect_All;
+-      const WGPUExtent3D extent = {ctx->packed_copies[i].width,
+-                                   ctx->packed_copies[i].height,
+-                                   ctx->packed_copies[i].layers};
+-      wgpuCommandEncoderCopyBufferToTexture(encoder, &from, &into, &extent);
++      if (!gex_wgpu_transfer_packed_image(ctx, &ctx->packed_copies[i], encoder, true)) {
++         gex_fail(ctx);
++         break;
++      }
+       /* So a sampler view reinterpreting this texture, or a read map, knows
+        * it holds something newer than it last saw. */
+       gex->texture_written = true;
+@@ -56796,6 +56850,7 @@
+       simple_mtx_unlock(&gex->cache_lock);
+    }
+    struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
++   gex_wgpu_norm16_release(gex_screen(pipe->screen), &ctx->packed_norm16);
+    FREE(ctx->pipe_memo);
+    for (unsigned rt = 0; rt < 8; ++rt) {
+       if (ctx->fetch_views[rt])
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -2173,6 +2173,69 @@
+    p_glDeleteTextures(1, &tex);
+ }
+
++/* Generated image accesses use two f32s per texel, while the R32F parent
++ * stores one word. Exercise nonzero layer offsets and padded rows. */
++static void
++packed_norm16_roundtrip(GLuint prog, GLenum format, bool compute)
++{
++   enum { WIDTH = 80, HEIGHT = 3, LAYERS = 4 };
++   uint32_t words[LAYERS][HEIGHT][WIDTH];
++   for (unsigned i = 0; i < LAYERS; ++i)
++      memset(words[i], 0x30 + i, sizeof(words[i]));
++   words[2][1][71] = 0x4000a000u;
++   words[2][0][5] = 0x40008000u; /* Preserve the alternate SNORM -1. */
++   GLuint textures[2];
++   p_glGenTextures(2, textures);
++   p_glBindTexture(GL_TEXTURE_2D_ARRAY, textures[0]);
++   p_glTexStorage3D(GL_TEXTURE_2D_ARRAY, 1, GL_R32F, WIDTH, HEIGHT, LAYERS);
++   p_glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, WIDTH, HEIGHT, LAYERS,
++                     GL_RED, GL_FLOAT, words);
++   p_glTextureView(textures[1], GL_TEXTURE_2D_ARRAY, textures[0], format, 0, 1, 1, 2);
++   p_glBindImageTexture(0, textures[1], 0, GL_TRUE, 0, GL_READ_WRITE, format);
++   p_glUseProgram(prog);
++   if (compute)
++      p_glDispatchCompute(1, 1, 1);
++   else
++      p_glDrawArrays(GL_TRIANGLES, 0, 3);
++   p_glMemoryBarrier(GL_TEXTURE_UPDATE_BARRIER_BIT);
++   uint32_t result[LAYERS][HEIGHT][WIDTH] = {0};
++   p_glGetTexImage(GL_TEXTURE_2D_ARRAY, 0, GL_RED, GL_FLOAT, result);
++   words[1][2][69] = 0xa0004000u;
++   CHECK(!memcmp(words, result, sizeof(words)),
++         "packed image %#x: target %#x, untouched %#x, wanted %#x and %#x", format,
++         result[1][2][69], result[2][0][5], words[1][2][69], words[2][0][5]);
++   CHECK(p_glGetError() == GL_NO_ERROR && !wink_device_lost(), "packed norm16 context failed");
++   p_glBindImageTexture(0, 0, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA8);
++   p_glUseProgram(0);
++   p_glDeleteTextures(2, textures);
++   p_glDeleteProgram(prog);
++}
++
++static void
++packed_norm16_view(void)
++{
++   const char *vs = "#version 430 core\n"
++      "void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);"
++      "gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }";
++   const char *fs = "#version 430 core\n"
++      "layout(binding=0, rg16) uniform image2DArray img;\n"
++      "out vec4 color; void main(){ color = vec4(1);"
++      "if (all(equal(ivec2(gl_FragCoord.xy),ivec2(0)))) {"
++      "vec4 v = imageLoad(img, ivec3(71, 1, 1));"
++      "imageStore(img, ivec3(69, 2, 0), v.yxzw); }}";
++   const char *cs = "#version 430 core\n"
++      "layout(local_size_x=1) in; layout(binding=0, rg16_snorm) uniform image2DArray img;\n"
++      "void main(){ vec4 v = imageLoad(img, ivec3(71, 1, 1));"
++      "imageStore(img, ivec3(69, 2, 0), v.yxzw); }";
++   GLuint vao;
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   packed_norm16_roundtrip(link_program(vs, fs, "packed norm16 view"), GL_RG16, false);
++   packed_norm16_roundtrip(view_compute_program(cs), GL_RG16_SNORM, true);
++   p_glBindVertexArray(0);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
+ static void
+ compute_layer_aliases(void)
+ {
+@@ -8130,6 +8193,7 @@
+          packed_image_multimip();
+          packed_image_aliases();
+          compute_image_aliases();
++         packed_norm16_view();
+          compute_layer_aliases();
+          r11g11b10_image_alias();
+          emulated_compute_2d_dispatch();
