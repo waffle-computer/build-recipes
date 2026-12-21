@@ -24,7 +24,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Install the verified candidate SDK
+      if: env.WAFFLE_CANDIDATE_SDK_ID != ''
+      uses: ./.github/actions/candidate-sdk
+      with:
+        artifact-id: ${{ env.WAFFLE_CANDIDATE_SDK_ID }}
+
     - name: Setup tools
+      if: env.WAFFLE_CANDIDATE_SDK_ID == ''
       uses: ./.github/actions/setup-tools
       with:
         bun-version: ${{ inputs.bun-version }}
@@ -65,6 +72,7 @@ runs:
       uses: ./.github/actions/wasi-sdk
 
     - name: Verify SDK lock and provision Wafflify CLI
+      if: env.WAFFLE_CANDIDATE_SDK_ID == ''
       uses: ./.github/actions/program-sdk
 
     - name: Provision digest-checked wasi-libc sysroot

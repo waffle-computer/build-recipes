@@ -17,5 +17,5 @@
     "test:embedding": "bun test ./test/embedding.test.ts",
     "typecheck": "tsc -p ."
   },
-  "waffleHostInterface": 8
+  "waffleHostInterface": 10
 }

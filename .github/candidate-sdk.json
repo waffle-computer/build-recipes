@@ -1,0 +1,18 @@
+{
+  "kernel": "0ded010f20989b47c8a144a6ab0bc013cac81a6b",
+  "releaseWorkflow": "39e5f58d95888cef6ab731180be02de1b4efcbb19f6be2dbfc73f081052686f9",
+  "sdkLock": "be18259c40e2ed33885abb172fd95480be3d03419a5c537dab505b83287c829c",
+  "cliBinary": "bfd1282239015739db5a0fdd4a04c9a8b92736516744e1aad8a0592146243abc",
+  "abi": 2,
+  "profile": "continuation",
+  "wasm": {
+    "wafflify": {
+      "source": "6b20020f062ec94691fc9f773959ebf409ca9bf64e4e243571f8da3d86cb6105",
+      "sha256": "11795df7613c9ab33bc6215705edc76d5472b53658ee467353dab5b3d3e210b9"
+    },
+    "network": {
+      "source": "2825d1203989289c770081587d37531d9bb5d7d8f2a7f0c5dd2642e8f748da5d",
+      "sha256": "c441e5e62eb0ea63d6e1843e93900826207ce423179a0dd6a3f3ef59e18d3bcb"
+    }
+  }
+}
