@@ -88,7 +88,8 @@
         "patches/mesa-wink/0040-sampler-view-cross-class-reinterpret.patch",
         "patches/mesa-wink/0041-sampler-state-lowering-defaults.patch",
         "patches/mesa-wink/0042-per-subresource-image-aliases.patch",
-        "patches/mesa-wink/0043-lower-signed-deref-atomics.patch"
+        "patches/mesa-wink/0043-lower-signed-deref-atomics.patch",
+        "patches/mesa-wink/0044-emulate-early-fragment-tests.patch"
       ]
     },
     "dawn": {
