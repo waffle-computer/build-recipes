@@ -86,7 +86,8 @@
         "patches/mesa-wink/0038-fold-emulated-compute-dispatch-grid.patch",
         "patches/mesa-wink/0039-bound-gs-buffers-and-guard-oom.patch",
         "patches/mesa-wink/0040-sampler-view-cross-class-reinterpret.patch",
-        "patches/mesa-wink/0041-sampler-state-lowering-defaults.patch"
+        "patches/mesa-wink/0041-sampler-state-lowering-defaults.patch",
+        "patches/mesa-wink/0042-per-subresource-image-aliases.patch"
       ]
     },
     "dawn": {
