@@ -93,7 +93,8 @@
         "patches/mesa-wink/0045-bound-ordered-draw-batches.patch",
         "patches/mesa-wink/0046-drop-unused-storage-blocks.patch",
         "patches/mesa-wink/0047-defer-packed-fragment-copies.patch",
-        "patches/mesa-wink/0048-convert-packed-norm16-views.patch"
+        "patches/mesa-wink/0048-convert-packed-norm16-views.patch",
+        "patches/mesa-wink/0050-slice-instanced-geometry.patch"
       ]
     },
     "dawn": {

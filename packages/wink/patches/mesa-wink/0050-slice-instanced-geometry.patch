@@ -1,0 +1,269 @@
+Upstream base: MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT
+Purpose: Apply geometry capture limits to instanced draws while preserving per-instance inputs and primitive IDs.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -897,17 +897,16 @@
+ #define GEX_WGPU_PARAM_COUNT 1
+ #define GEX_WGPU_PARAM_SO_OFFSET 2
+ #define GEX_WGPU_PARAM_VB_OFFSET (GEX_WGPU_PARAM_SO_OFFSET + GEX_WGPU_MAX_SO_BUFFERS)
+-/* First index (in elements) and the base vertex added to every fetched index,
+- * which are glDrawElements' `indices` offset and its basevertex. */
+-#define GEX_WGPU_PARAM_FIRST_INDEX \
++/* Draw-relative first instance of a geometry capture slice. The slot
++ * table already contains fully resolved vertex indices. */
++#define GEX_WGPU_PARAM_INSTANCE_OFFSET \
+    (GEX_WGPU_PARAM_VB_OFFSET + GEX_WGPU_MAX_VERTEX_BUFFERS)
+-#define GEX_WGPU_PARAM_INDEX_BIAS (GEX_WGPU_PARAM_FIRST_INDEX + 1)
+ /* How many capture slots one instance occupies, and the draw's first
+  * instance. A capture of an instanced draw is laid out instance-major --
+  * slot = instance * VERTS_PER_INSTANCE + vertex -- so these two turn a slot
+  * back into the pair it stands for. Zero means the draw is not instanced,
+  * which is what every caller that never sets them gets. */
+-#define GEX_WGPU_PARAM_VERTS_PER_INSTANCE (GEX_WGPU_PARAM_INDEX_BIAS + 1)
++#define GEX_WGPU_PARAM_VERTS_PER_INSTANCE (GEX_WGPU_PARAM_INSTANCE_OFFSET + 1)
+ #define GEX_WGPU_PARAM_FIRST_INSTANCE (GEX_WGPU_PARAM_VERTS_PER_INSTANCE + 1)
+ /* ARB_shader_draw_parameters, for a vertex shader replayed as compute.
+  *
+@@ -1016,11 +1015,11 @@
+  * of which only stream zero is rasterized. Rather than give each stream its
+  * own buffers -- the dispatch has ten storage bindings and already spends
+  * five -- the three geometry buffers are *partitioned*, one span per stream,
+- * and these two words carry the span. They cost nothing: GS_PARAM_WORDS was
+- * already 4 with two words spare. */
++ * and these two words carry the span. */
+ #define GEX_WGPU_GS_PARAM_STREAM_VERTS 2
+ #define GEX_WGPU_GS_PARAM_STREAM_PRIMS 3
+-#define GEX_WGPU_GS_PARAM_WORDS 4
++#define GEX_WGPU_GS_PARAM_PER_INSTANCE 4
++#define GEX_WGPU_GS_PARAM_WORDS (GEX_WGPU_GS_PARAM_PER_INSTANCE + 1)
+ /* GL 4.0 requires at least this many and no GL version asks for more. */
+ #define GEX_WGPU_MAX_VERTEX_STREAMS 4
+ #define GEX_WGPU_GS_GROUP 32
+@@ -13135,7 +13134,9 @@
+    nir_def *per = gex_wgpu_param(b, state, GEX_WGPU_PARAM_VERTS_PER_INSTANCE);
+    nir_def *instance =
+       nir_udiv(b, gex_wgpu_capture_slot(b), nir_umax(b, per, nir_imm_int(b, 1)));
+-   return nir_bcsel(b, nir_ieq_imm(b, per, 0), nir_imm_int(b, 0), instance);
++   nir_def *local = nir_bcsel(b, nir_ieq_imm(b, per, 0), nir_imm_int(b, 0), instance);
++   return nir_iadd(b, gex_wgpu_param(b, state, GEX_WGPU_PARAM_INSTANCE_OFFSET),
++                   local);
+ }
+
+ /* Which vertex of its instance this slot stands for: the slot itself unless
+@@ -35184,9 +35185,14 @@
+    switch (intr->intrinsic) {
+    case nir_intrinsic_load_primitive_id: {
+       nir_deref_instr *words = gex_wgpu_block_words(b, state->params);
++      /* Primitive IDs restart at each instance, but keep counting across
++       * both slice boundaries and primitive-restart ranges. */
++      nir_def *per = nir_load_deref(b, nir_build_deref_array(
++         b, words, nir_imm_int(b, GEX_WGPU_GS_PARAM_PER_INSTANCE)));
++      nir_def *prim = nir_udiv_imm(b, gex_wgpu_gs_invocation(b),
++                                    state->gs->invocations);
+       value = nir_iadd(
+-         b, nir_udiv_imm(b, gex_wgpu_gs_invocation(b),
+-                         state->gs->invocations),
++         b, nir_umod(b, prim, per),
+          nir_load_deref(b, nir_build_deref_array(
+                               b, words,
+                               nir_imm_int(b, GEX_WGPU_GS_PARAM_ID_BASE))));
+@@ -42220,7 +42226,8 @@
+                        unsigned drawid_offset,
+                        const struct pipe_draw_start_count_bias *draw,
+                        unsigned prim_start, unsigned chunk_prims,
+-                       unsigned instances, unsigned vs_stride,
++                       unsigned instance_start, unsigned instances,
++                       unsigned vs_stride,
+                        unsigned gs_stride, bool needs_table)
+ {
+    struct pipe_resource *slot_table = NULL;
+@@ -42274,6 +42281,7 @@
+    params[GEX_WGPU_PARAM_FIRST_VERTEX] =
+       needs_table ? 0u : draw->start + prim_start * gs->verts_per_input_prim;
+    params[GEX_WGPU_PARAM_COUNT] = captured;
++   params[GEX_WGPU_PARAM_INSTANCE_OFFSET] = instance_start;
+    params[GEX_WGPU_PARAM_VERTS_PER_INSTANCE] = instances > 1 ? assembled : 0;
+    params[GEX_WGPU_PARAM_FIRST_INSTANCE] = info->start_instance;
+    struct gex_wgpu_bindings vs_group0 = {0}, vs_group1 = {0};
+@@ -42329,6 +42337,7 @@
+     * writes holds three equal indices -- a degenerate triangle. */
+    uint32_t gs_params[GEX_WGPU_GS_PARAM_WORDS] = {0};
+    gs_params[GEX_WGPU_GS_PARAM_PRIMITIVES] = runs;
++   gs_params[GEX_WGPU_GS_PARAM_PER_INSTANCE] = chunk_prims;
+    gs_params[GEX_WGPU_GS_PARAM_STREAM_VERTS] =
+       gs->side_effects_only ? 0u : runs * gs->max_vertices;
+    gs_params[GEX_WGPU_GS_PARAM_STREAM_PRIMS] =
+@@ -42545,31 +42554,30 @@
+    if (!variant)
+       GEX_GS_DECLINE("could not build the variant or its buffers");
+
+-   if (instances > 1) {
+-      const bool ok = gex_wgpu_gs_draw_slice(
+-         ctx, gs, variant, info, drawid_offset, draw, 0u, prims_per_instance,
+-         instances, vs_stride, gs_stride, needs_table);
+-      if (ok && ctx->gs_primitive_base_active)
+-         ctx->gs_primitive_base += prims_per_instance * instances;
+-      return ok;
+-   }
+-
+    struct gex_wgpu_screen *screen = gex_screen(ctx->base.screen);
+    const unsigned max_chunk = gex_wgpu_gs_chunk_prims(
+       screen, gs, vs_stride, gs_stride, needs_table);
+    if (!max_chunk)
+       GEX_GS_DECLINE("single geometry primitive exceeds buffer limits");
+-   for (unsigned prim_start = 0; prim_start < prims_per_instance; ) {
+-      const unsigned chunk_prims =
+-         MIN2(prims_per_instance - prim_start, max_chunk);
++   /* Batch whole instances when they fit. If a single instance is too
++    * large, finish its primitive ranges before starting the next one. */
++   const unsigned batch = MAX2(1u, max_chunk / prims_per_instance);
++   unsigned prim_start = 0;
++   for (unsigned first = 0; first < instances; ) {
++      const unsigned count = MIN2(batch, instances - first);
++      const unsigned chunk = MIN2(max_chunk, prims_per_instance - prim_start);
+       if (!gex_wgpu_gs_draw_slice(ctx, gs, variant, info, drawid_offset, draw,
+-                                  prim_start, chunk_prims, 1u, vs_stride,
++                                  prim_start, chunk, first, count, vs_stride,
+                                   gs_stride, needs_table)) {
+          if (ctx->gs_primitive_base_active)
+             ctx->gs_primitive_base += prim_start;
+          return false;
+       }
+-      prim_start += chunk_prims;
++      prim_start += chunk;
++      if (prim_start != prims_per_instance)
++         continue;
++      first += count;
++      prim_start = 0;
+    }
+    if (ctx->gs_primitive_base_active)
+       ctx->gs_primitive_base += prims_per_instance;
+@@ -50375,7 +50383,9 @@
+     * KHR-GL45.draw_indirect instancing cases took the frame with them. */
+    struct pipe_resource *saved_divisor[GEX_WGPU_MAX_BOUND_VERTEX_BUFFERS];
+    memset(saved_divisor, 0, sizeof(saved_divisor));
+-   const unsigned expanded_divisors = !ctx->divisor_expansion_active
++   /* A geometry capture fetches attributes in compute. Its shader
++    * already applies the divisor before adding the base instance. */
++   const unsigned expanded_divisors = !ctx->gs && !ctx->divisor_expansion_active
+       ? gex_wgpu_expand_instance_divisors(ctx, info, saved_divisor) : 0;
+    /* Only a *successful* expansion closes the door. A level that declined --
+     * because it could not yet know the instance count -- must leave a deeper
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -115,6 +115,7 @@
+    X(void, VertexAttribPointer, (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *)) \
+    X(void, VertexAttribIPointer, (GLuint, GLint, GLenum, GLsizei, const void *)) \
+    X(void, DrawArrays, (GLenum, GLint, GLsizei))                                 \
++   X(void, DrawArraysInstancedBaseInstance, (GLenum, GLint, GLsizei, GLsizei, GLuint)) \
+    X(void, DrawArraysInstanced, (GLenum, GLint, GLsizei, GLsizei))               \
+    X(void, DrawElementsInstanced, (GLenum, GLsizei, GLenum, const void *, GLsizei)) \
+    X(void, DrawElements, (GLenum, GLsizei, GLenum, const void *))               \
+@@ -2544,6 +2545,65 @@
+    return p;
+ }
+
++/* Keep the first and last primitive of every instance visible. The large
++ * draw reserves 32 invocations x 32 bytes x 35000 triangles per instance,
++ * so even one instance spans more than one geometry capture. */
++static void
++gs_instanced_capture(void)
++{
++   const char *vs = "#version 430 core\n"
++      "layout(location=0) in float tag; flat out ivec3 ids;\n"
++      "void main() { ids = ivec3(gl_VertexID, gl_InstanceID, int(tag));"
++      " gl_Position = vec4(0,0,0,1); }\n";
++   const char *gs = "#version 430 core\n"
++      "layout(triangles, invocations=32) in; layout(points, max_vertices=1) out;\n"
++      "flat in ivec3 ids[]; out vec4 tint; uniform int last;\n"
++      "void main() {\n"
++      "  int prim = ids[0].x / 3, inst = ids[0].y;\n"
++      "  if (gl_InvocationID != 31 || (prim != 0 && prim != last)) return;\n"
++      "  bool id = gl_PrimitiveIDIn == prim, tag = ids[0].z == 1 + inst / 2;\n"
++      "  tint = vec4(float(!id), float(id && tag), float(!tag), 1);\n"
++      "  gl_Position = vec4(-0.75 + 0.5 * inst, prim == 0 ? -0.5 : 0.0, 0, 1);\n"
++      "  gl_Position.xy += vec2(1.0/128.0); EmitVertex(); EndPrimitive();\n"
++      "}\n";
++   const char *fs = "#version 430 core\n"
++      "in vec4 tint; out vec4 color; void main() { color = tint; }\n";
++   GLuint prog = link_gs_program(vs, gs, fs, "instanced geometry capture");
++   p_glUseProgram(prog);
++   GLuint vbo;
++   const float tags[] = {0, 1, 2};
++   p_glGenBuffers(1, &vbo);
++   p_glBindBuffer(GL_ARRAY_BUFFER, vbo);
++   p_glBufferData(GL_ARRAY_BUFFER, sizeof(tags), tags, GL_STATIC_DRAW);
++   p_glVertexAttribPointer(0, 1, GL_FLOAT, GL_FALSE, sizeof(float), NULL);
++   p_glEnableVertexAttribArray(0);
++   p_glVertexAttribDivisor(0, 2);
++   p_glViewport(0, 0, W, H);
++   p_glClearColor(0, 0, 0, 1);
++   /* One batch, a partially filled last batch, then two slices per instance. */
++   const int primitives[] = {2, 12000, 35000};
++   for (unsigned i = 0; i < 3; ++i) {
++      const int instances = 4 - i;
++      p_glUniform1i(p_glGetUniformLocation(prog, "last"), primitives[i] - 1);
++      p_glClear(GL_COLOR_BUFFER_BIT);
++      p_glDrawArraysInstancedBaseInstance(GL_TRIANGLES, 0, primitives[i] * 3, instances, 1);
++      for (int j = 0; j < instances; ++j) {
++         uint8_t first[4] = {0}, last[4] = {0};
++         int x = (2 * j + 1) * W / 8;
++         p_glReadPixels(x, H / 4, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, first);
++         p_glReadPixels(x, H / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, last);
++         CHECK(near(first, 0, 255, 0) && near(last, 0, 255, 0),
++               "gs %d triangles, instance %d: first=%u,%u,%u last=%u,%u,%u",
++               primitives[i], j, first[0], first[1], first[2], last[0], last[1], last[2]);
++      }
++   }
++   p_glVertexAttribDivisor(0, 0);
++   p_glDisableVertexAttribArray(0);
++   p_glDeleteBuffers(1, &vbo);
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++}
++
+ /* Emulated compute passes (gs stage, side-effect vertex capture, tcs stage)
+  * must fold workgroup counts > maxComputeWorkgroupsPerDimension (65535) onto
+  * a 2D WebGPU dispatch grid without validation errors, and indirect compute
+@@ -2585,29 +2645,9 @@
+          "gs 2d dispatch side-effects: got 0x%x,0x%x,%u want 0x11223344,0x55aa1234,65",
+          got[0], got[1], got[2]);
+
+-   /* 2. Rasterizing GS: 35,000 points x 2 instances x 32 invocations = 2,240,000
+-    * runs -> 70,000 workgroups (> 65,535) even with non-instanced GS chunking,
+-    * emitting the center pixel on the last run. */
+-   const char *gs_rast_gs = "#version 430 core\n"
+-      "layout(points, invocations=32) in;\n"
+-      "layout(points, max_vertices=1) out;\n"
+-      "void main() {\n"
+-      "  if (gl_PrimitiveIDIn == 69999 && gl_InvocationID == 31) {\n"
+-      "    gl_Position = vec4(1.0 / 128.0, 1.0 / 128.0, 0.0, 1.0);\n"
+-      "    EmitVertex(); EndPrimitive();\n"
+-      "  }\n"
+-      "}\n";
+-   GLuint gs_rast_prog = link_gs_program(gs_se_vs, gs_rast_gs, solid_fs, "gs 2d dispatch raster");
+-   p_glViewport(0, 0, W, H);
+-   p_glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+-   p_glClear(GL_COLOR_BUFFER_BIT);
+-   p_glUseProgram(gs_rast_prog);
+-   p_glDrawArraysInstanced(GL_POINTS, 0, 35000, 2);
++   /* 2. Rasterizing GS, including a split within one instance. */
++   gs_instanced_capture();
+    uint8_t px[4] = {0};
+-   read_center(px, W, H);
+-   CHECK(near(px, 0, 255, 0),
+-         "gs 2d dispatch raster (70000 prims): read %u,%u,%u want 0,255,0",
+-         px[0], px[1], px[2]);
+
+    /* 3. Side-effect vertex capture: 66,000 vertices x 64 instances = 4,224,000
+     * invocations -> 66,000 workgroups (> 65,535) with only a 264 KiB slot table. */
+@@ -2697,7 +2737,6 @@
+    p_glUseProgram(0);
+    p_glBindVertexArray(0);
+    p_glDeleteProgram(gs_se_prog);
+-   p_glDeleteProgram(gs_rast_prog);
+    p_glDeleteProgram(vs_cap_prog);
+    p_glDeleteProgram(tess_prog);
+    p_glDeleteBuffers(1, &ssbo);
