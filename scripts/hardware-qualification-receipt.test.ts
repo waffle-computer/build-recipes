@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import {
+  emitHardwareReceipt,
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
   HARDWARE_VERDICT,
@@ -26,9 +27,11 @@ import {
 } from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
+  FIXTURE_POLICY,
   LIMITED_SCENE,
   limitedMatrix,
   passingMatrix,
+  writeMatrix,
   type FixtureMatrix,
 } from "./scene-matrix-fixture.ts"
 
@@ -504,18 +507,21 @@ describe("committed hardware receipts at release assembly", () => {
       )
       const checkFlags = blenderChecks.flatMap((check) => ["--gl-check", check])
       const suiteFlags = blenderSuites.flatMap((name) => ["--suite", name])
-      const emitCli = (profile: HardwareProfile, matrix: FixtureMatrix, output: string) => {
-        const rawPath = join(repo, `raw-${profile}.json`)
-        const matrixPath = join(repo, `matrix-${profile}.json`)
-        writeFileSync(rawPath, JSON.stringify(blenderReceiptInput(profile, buildCommit)))
-        writeFileSync(matrixPath, JSON.stringify(matrix))
-        const paths = ["--input", rawPath, "--matrix", matrixPath, "--output", output]
-        const args = [cliPath, "emit"].concat(paths, checkFlags, suiteFlags)
-        execFileSync(process.execPath, args, { cwd: repo, encoding: "utf8" })
+      const emitMatrix = (profile: HardwareProfile, matrix: FixtureMatrix, output: string) => {
+        const { text } = emitHardwareReceipt({
+          input: JSON.stringify(blenderReceiptInput(profile, buildCommit)),
+          label: profile,
+          matrixPath: writeMatrix(repo, matrix),
+          glChecks: blenderChecks,
+          suites: blenderSuites,
+          policy: FIXTURE_POLICY,
+        })
+        mkdirSync(dirname(output), { recursive: true })
+        writeFileSync(output, text)
       }
-      emitCli(PC_NVIDIA_VULKAN, passingMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
+      emitMatrix(PC_NVIDIA_VULKAN, passingMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
       const limited = limitedMatrix(repo, HARDWARE_PROFILE.M1_METAL)
-      emitCli(HARDWARE_PROFILE.M1_METAL, limited, emittedM1Path)
+      emitMatrix(HARDWARE_PROFILE.M1_METAL, limited, emittedM1Path)
       const releaseCommit = commitFile(
         repo,
         "release.txt",
@@ -564,6 +570,21 @@ describe("committed hardware receipts at release assembly", () => {
         ],
       })
       expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
+
+      // The CLI writes a family without a scene matrix as is. For Blender it holds the matrix to
+      // the real 499-scene plan, which this four-scene fixture is not.
+      const awkInput = JSON.parse(receiptFile(PC_NVIDIA_VULKAN).text)
+      delete awkInput.verdict
+      const awkInputPath = join(repo, "raw-awk.json")
+      const awkOutputPath = join(repo, "out", "awk.json")
+      writeFileSync(awkInputPath, JSON.stringify(awkInput))
+      const awkArgs = ["emit", "--input", awkInputPath, "--output", awkOutputPath]
+      execFileSync(process.execPath, [cliPath].concat(awkArgs), { cwd: repo })
+      expect(JSON.parse(readFileSync(awkOutputPath, "utf8")).verdict).toBe(HARDWARE_VERDICT.PASS)
+      const blenderInputPath = join(repo, "raw-blender.json")
+      const blenderInput = blenderReceiptInput(PC_NVIDIA_VULKAN, buildCommit)
+      writeFileSync(blenderInputPath, JSON.stringify(blenderInput))
+      const matrixPath = writeMatrix(repo, passingMatrix(PC_NVIDIA_VULKAN))
 
       // Negative CLI checks: wrong sha, omitted --profile, omitted/duplicate --wasm-sha256, and trailing --output fail closed.
       const runCliExpectFailure = (cliArgs: readonly string[]) => {
@@ -685,6 +706,9 @@ describe("committed hardware receipts at release assembly", () => {
           "--release-commit",
         ]),
       ).toMatch(/--release-commit/)
+      expect(
+        runCliExpectFailure(["emit", "--input", blenderInputPath, "--matrix", matrixPath]),
+      ).toMatch(/inventory is not the full plan in the hardware policy/)
       expect(runCliExpectFailure(["emit", "--input", emittedPcPath, "--output"])).toMatch(
         /--output/,
       )

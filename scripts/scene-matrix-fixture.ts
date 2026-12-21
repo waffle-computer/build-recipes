@@ -7,8 +7,10 @@ import {
   BLENDER_HARDWARE_GL_CHECKS,
   BLENDER_HARDWARE_SUITES,
   HARDWARE_PROFILE,
+  QUALIFICATION_POLICY_BY_FAMILY,
   SCENE_MATRIX_SUITE,
   type HardwareProfile,
+  type HardwareRequirement,
 } from "./qualification-policy.ts"
 import { SCENE_MATRIX_SCHEMA, type SceneRun, type SkippedTest } from "./scene-matrix.ts"
 
@@ -38,7 +40,8 @@ export interface FixtureMatrix {
   schema: string
   run: SceneRun
   inventory: Record<string, { waffle: string[]; native: string[] }>
-  invocations: Record<string, unknown>[]
+  /** Lines of each telemetry.jsonl by directory. `writeMatrix` turns them into pinned files. */
+  telemetry: Record<string, Record<string, unknown>[]>
   results: FixtureResult[]
   attributions: FixtureAttribution[]
 }
@@ -70,7 +73,10 @@ function sceneRun(profile: HardwareProfile): SceneRun {
 }
 
 /** One telemetry line in the harness's own shape. */
-export function invocation(category: string | null, blends: readonly string[]) {
+export function invocation(
+  category: string | null,
+  blends: readonly string[],
+): Record<string, unknown> {
   return {
     category,
     blends: blends.map((blend) => `${blend}.blend`),
@@ -81,7 +87,7 @@ export function invocation(category: string | null, blends: readonly string[]) {
     drawDeclined: 0,
     pageErrorCount: 0,
     consoleErrorCount: 1,
-    outputFiles: [],
+    outputFiles: blends.map((blend) => `/run/opengl/tmp_${blend}0001.png`),
     crashed: false,
     timedOut: false,
   }
@@ -111,14 +117,48 @@ export function passingMatrix(profile: HardwareProfile): FixtureMatrix {
       hair: { waffle: ["curls", "strands"], native: ["curls", "strands"] },
       integrator: { waffle: ["backface", "volume_ray"], native: ["backface"] },
     },
-    invocations: [
-      invocation(null, []),
-      invocation("hair", ["curls", "strands"]),
-      invocation("integrator", ["backface", "volume_ray"]),
-    ],
+    telemetry: {
+      matrix: [
+        invocation(null, []),
+        invocation("hair", ["curls", "strands"]),
+        invocation("integrator", ["backface", "volume_ray"]),
+      ],
+    },
     results: ["hair/curls", "hair/strands", "integrator/backface", EXCLUDED_SCENE].map(result),
     attributions: [],
   }
+}
+
+const FIXTURE_PLAN_SHA256 = "bbae614aba3fa7683a324d0757173870817ee980a5e9660c3eb3e196eed1b7e8"
+
+/** Blender's real hardware policy, pinned to the fixture's four planned scenes. */
+export const FIXTURE_POLICY: HardwareRequirement = {
+  ...QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware,
+  sceneInventorySha256: {
+    [HARDWARE_PROFILE.PC_NVIDIA_VULKAN]: FIXTURE_PLAN_SHA256,
+    [HARDWARE_PROFILE.M1_METAL]: FIXTURE_PLAN_SHA256,
+  },
+}
+
+/** Write each telemetry.jsonl with the summary.json the harness leaves beside it. */
+function writeTelemetry(directory: string, name: string, lines: readonly object[]) {
+  const file = `${name}/telemetry.jsonl`
+  const text = lines.map((line) => `${JSON.stringify(line)}\n`).join("")
+  const categories = [{ category: "hair", telemetry: { invocations: lines.length, timedOut: 0 } }]
+  mkdirSync(join(directory, name), { recursive: true })
+  writeFileSync(join(directory, file), text)
+  writeFileSync(join(directory, name, "summary.json"), JSON.stringify({ batch: true, categories }))
+  return { file, sha256: digest(text) }
+}
+
+/** Write the matrix document and its telemetry, and return the document's path. */
+export function writeMatrix(directory: string, matrix: FixtureMatrix): string {
+  const path = join(directory, "matrix.json")
+  const telemetry = Object.entries(matrix.telemetry).map(([name, lines]) =>
+    writeTelemetry(directory, name, lines),
+  )
+  writeFileSync(path, JSON.stringify({ ...matrix, telemetry }))
+  return path
 }
 
 export function resultOf(matrix: FixtureMatrix, scene: string): FixtureResult {

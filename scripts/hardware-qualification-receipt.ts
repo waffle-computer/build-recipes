@@ -20,8 +20,12 @@ import {
   type KnownLimitation,
 } from "./qualification-policy.ts"
 import {
+  ADAPTER_IDENTITY_KEYS,
   assertBoolean,
   assertCount,
+  parseAdapterIdentity,
+  parseBrowser,
+  parseRecordOf,
   parseSkippedTests,
   scoreSceneMatrix,
   type SkippedTest,
@@ -54,8 +58,7 @@ const RECEIPT_BODY_KEYS: readonly string[] = [
   "benchmarks",
 ]
 const RECEIPT_KEYS = RECEIPT_BODY_KEYS.concat("verdict")
-const BROWSER_KEYS = ["name", "version"] as const
-const ADAPTER_KEYS = ["vendor", "architecture", "description", "limits"] as const
+const ADAPTER_KEYS = [...ADAPTER_IDENTITY_KEYS, "limits"] as const
 const GL_KEYS = ["version", "profile", "checks"] as const
 const ERROR_KEYS = ["webgpu", "bindFailed"] as const
 const SUITE_KEYS = ["name", "planned", "passed", "failed", "skipped"] as const
@@ -128,22 +131,6 @@ export interface VerifyHardwareQualificationOptions {
   readonly isReleaseAncestor: (commit: string) => boolean
 }
 
-function parseRecordOf<T>(
-  value: unknown,
-  label: string,
-  parseValue: (entry: unknown, entryLabel: string) => T,
-): Readonly<Record<string, T>> {
-  assert.ok(
-    typeof value === "object" && value !== null && !Array.isArray(value),
-    `${label} must be a JSON object`,
-  )
-  const parsed: Record<string, T> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    parsed[key] = parseValue(entry, `${label}.${key}`)
-  }
-  return parsed
-}
-
 function parseFiniteNumber(value: unknown, label: string): number {
   assert.ok(typeof value === "number" && Number.isFinite(value), `${label} must be a number`)
   return value
@@ -195,7 +182,6 @@ function parseReceiptBody(
   assert.ok(KNOWN_FAMILY_SET.has(family), `${label}.family is unknown: "${family}"`)
   const profile = assertNonEmptyString(record.profile, `${label}.profile`)
   assert.ok(HARDWARE_PROFILE_SET.has(profile), `${label}.profile is unknown: "${profile}"`)
-  const browser = assertPlainObject(record.browser, `${label}.browser`, BROWSER_KEYS)
   const adapter = assertPlainObject(record.adapter, `${label}.adapter`, ADAPTER_KEYS)
   const gl = assertPlainObject(record.gl, `${label}.gl`, GL_KEYS)
   const errors = assertPlainObject(record.errors, `${label}.errors`, ERROR_KEYS)
@@ -206,14 +192,9 @@ function parseReceiptBody(
     sourceCommit: assertLowerHex40(record.sourceCommit, `${label}.sourceCommit`),
     program: assertNonEmptyString(record.program, `${label}.program`),
     wasmSha256: assertLowerHex64(record.wasmSha256, `${label}.wasmSha256`),
-    browser: {
-      name: assertNonEmptyString(browser.name, `${label}.browser.name`),
-      version: assertNonEmptyString(browser.version, `${label}.browser.version`),
-    },
+    browser: parseBrowser(record.browser, `${label}.browser`),
     adapter: {
-      vendor: assertNonEmptyString(adapter.vendor, `${label}.adapter.vendor`),
-      architecture: assertNonEmptyString(adapter.architecture, `${label}.adapter.architecture`),
-      description: assertNonEmptyString(adapter.description, `${label}.adapter.description`),
+      ...parseAdapterIdentity(adapter, `${label}.adapter`),
       limits: parseRecordOf(adapter.limits, `${label}.adapter.limits`, parseFiniteNumber),
     },
     gl: {
@@ -411,6 +392,8 @@ export interface EmitHardwareReceiptOptions {
   readonly matrixPath?: string
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
+  /** Overrides the family's release policy, for tests. The CLI always uses the real one. */
+  readonly policy?: HardwareRequirement
 }
 
 /** The scene suite when the family's policy has one. Its counts come only from the matrix run. */
@@ -424,7 +407,7 @@ function scoreSceneSuites(
     body.suites.every((suite) => suite.name !== SCENE_MATRIX_SUITE),
     `${label} supplies totals for "${SCENE_MATRIX_SUITE}", which must come from --matrix`,
   )
-  if (!policy.suites.includes(SCENE_MATRIX_SUITE)) {
+  if (!policy.sceneInventorySha256) {
     assert.ok(!matrixPath, `${body.family} has no "${SCENE_MATRIX_SUITE}" suite for --matrix`)
     return { suites: [], failures: [] }
   }
@@ -440,6 +423,7 @@ function scoreSceneSuites(
       browser: body.browser,
       adapter: { vendor, architecture, description },
     },
+    inventorySha256: policy.sceneInventorySha256[body.profile],
     limitation: covered ? limitation.id : undefined,
   })
   return { suites: [{ name: SCENE_MATRIX_SUITE, ...counts }], failures }
@@ -457,7 +441,7 @@ export function emitHardwareReceipt(options: EmitHardwareReceiptOptions): {
   const { label, glChecks } = options
   const record = assertPlainObject(parseStrictJson(options.input), label, RECEIPT_BODY_KEYS)
   const body = parseReceiptBody(record, label)
-  const policy = QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
+  const policy = options.policy ?? QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
   const scenes = scoreSceneSuites(body, policy, options)
   const suites = body.suites.concat(scenes.suites)
   const receipt = { ...body, suites, verdict: deriveVerdict(suites) }

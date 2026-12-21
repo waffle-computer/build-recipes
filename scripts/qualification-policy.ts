@@ -150,13 +150,15 @@ export interface KnownLimitation {
 
 /**
  * Lab hardware a release requires: one receipt per profile, each carrying every named GL check
- * (passing) and every named suite (with passing tests and no failures). `knownLimitation` is the
- * only grant for a skipped test.
+ * (passing) and every named suite (with passing tests and no failures). `sceneInventorySha256`
+ * pins the complete scene plan per profile and makes `SCENE_MATRIX_SUITE` scored from a matrix run.
+ * `knownLimitation` is the only grant for a skipped test.
  */
 export interface HardwareRequirement {
   readonly profiles: readonly HardwareProfile[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
+  readonly sceneInventorySha256?: Readonly<Record<HardwareProfile, string>>
   readonly knownLimitation?: KnownLimitation
 }
 
@@ -260,6 +262,16 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
       profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
       glChecks: BLENDER_HARDWARE_GL_CHECKS,
       suites: BLENDER_HARDWARE_SUITES,
+      /*
+       * Blender 5.2.6 plans 499 scenes. Native Metal excludes three of them and native NVIDIA GL
+       * excludes shadow/shadow_min_pool_size. `scene-matrix.ts` documents how to regenerate these.
+       */
+      sceneInventorySha256: {
+        [HARDWARE_PROFILE.PC_NVIDIA_VULKAN]:
+          "5292de61c3665904b42244f9f35aa14dfe588e88c248dbef6e95e020c61dcaab",
+        [HARDWARE_PROFILE.M1_METAL]:
+          "040bf64cf54c04c3ae494b1e4987da2ffd10b1a22f708be78ad94bae179c04f9",
+      },
       knownLimitation: {
         id: "m1-metal-equal-depth",
         reason:

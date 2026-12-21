@@ -3,14 +3,17 @@
  * `SCENE_MATRIX_SUITE` in a hardware receipt. `hardware-qualification-receipt.ts emit --matrix`
  * is the only caller; the release verifier sees the finished receipt and never this input.
  *
- * Input, one `waffle-scene-matrix/1` JSON document per profile. Unknown fields are rejected.
+ * Input, one `waffle-scene-matrix/1` JSON document per profile. Unknown fields are rejected, and
+ * file names are relative to the document.
  *
  *   run           profile, wasmSha256 (public wasm), browser { name, version } and adapter
  *                 { vendor, architecture, description }, equal to the receipt being emitted
- *   inventory     { category: { waffle: [scene], native: [scene] } }, the planned scenes. A scene
- *                 in `waffle` but not in `native` is excluded from native comparison.
- *   invocations   every line of the harness's telemetry.jsonl unedited, including probes that
- *                 name no scene
+ *   inventory     { category: { waffle: [scene], native: [scene] } }, the full upstream plan. A
+ *                 scene in `waffle` but not in `native` is excluded from native comparison. Its
+ *                 digest must equal `sceneInventorySha256` in the family's hardware policy.
+ *   telemetry     [{ file, sha256 }], every telemetry.jsonl the harness wrote for this run, as
+ *                 written. The harness's summary.json must sit beside each one. Its invocation
+ *                 counts expose a lost line, including a probe that names no scene.
  *   results       one entry per planned scene: { scene: "category/name", sceneSha256 (.blend),
  *                 image, reference, native }. `image` is the frame's sha256, or null when nothing
  *                 rendered. `reference` and `native` are { image, passed, failingPixels }, or null
@@ -18,12 +21,20 @@
  *                 threshold; a comparison can pass with a few of them.
  *   attributions  [{ run, sceneSha256, skip }], one per scene traced to the known limitation.
  *                 `run` and `sceneSha256` say what the capture was made from. `skip` is the row the
- *                 receipt will carry. `skip.evidence.file` is relative to this document.
+ *                 receipt will carry.
+ *
+ * The inventory digest is the sha256 of its sorted `waffle category/scene` and
+ * `native category/scene` lines. The lists come from Blender's `render_report.blend_list` with the
+ * blocklists in `eevee_render_tests.py`: `waffle` with the OpenGL ones, `native` with those of the
+ * profile's desktop backend and GPU vendor. To regenerate a digest from an inventory file:
+ *
+ *   jq -r 'to_entries[] | .key as $category | .value | to_entries[] | .key as $side | .value[]
+ *     | "\($side) \($category)/\(.)"' inventory.json | LC_ALL=C sort | sha256sum
  */
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { dirname, isAbsolute, normalize, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import {
   assertLowerHex64,
@@ -34,19 +45,12 @@ import {
 
 export const SCENE_MATRIX_SCHEMA = "waffle-scene-matrix/1" as const
 
-const MATRIX_KEYS = [
-  "schema",
-  "run",
-  "inventory",
-  "invocations",
-  "results",
-  "attributions",
-] as const
+const MATRIX_KEYS = ["schema", "run", "inventory", "telemetry", "results", "attributions"] as const
 const RUN_KEYS = ["profile", "wasmSha256", "browser", "adapter"] as const
-const RUN_BROWSER_KEYS = ["name", "version"] as const
-const RUN_ADAPTER_KEYS = ["vendor", "architecture", "description"] as const
+const BROWSER_KEYS = ["name", "version"] as const
+export const ADAPTER_IDENTITY_KEYS = ["vendor", "architecture", "description"] as const
 const INVENTORY_KEYS = ["waffle", "native"] as const
-/** The last three are timing, console noise and paths. They do not affect the score. */
+/** The last two are timing and console noise. They do not affect the score. */
 const INVOCATION_KEYS = [
   "category",
   "blends",
@@ -57,17 +61,18 @@ const INVOCATION_KEYS = [
   "pageErrorCount",
   "crashed",
   "timedOut",
+  "outputFiles",
   "wallMs",
   "consoleErrorCount",
-  "outputFiles",
 ] as const
 const RESULT_KEYS = ["scene", "sceneSha256", "image", "reference", "native"] as const
 const COMPARISON_KEYS = ["image", "passed", "failingPixels"] as const
 const ATTRIBUTION_KEYS = ["run", "sceneSha256", "skip"] as const
 const SKIPPED_KEYS = ["test", "limitation", "image", "native", "reference", "evidence"] as const
 const ATTRIBUTED_KEYS = ["image", "passed", "failingPixels", "attributedPixels"] as const
-const EVIDENCE_KEYS = ["file", "sha256"] as const
+const PINNED_FILE_KEYS = ["file", "sha256"] as const
 const BLEND_SUFFIX = ".blend"
+const SUMMARY_FILE = "summary.json"
 const PARENT_DIRECTORY = ".."
 
 export interface SceneRun {
@@ -91,6 +96,12 @@ interface AttributedComparison extends Comparison {
   readonly attributedPixels: number
 }
 
+/** A file beside the matrix document, by relative path and digest. */
+interface PinnedFile {
+  readonly file: string
+  readonly sha256: string
+}
+
 /** One failing test that a receipt lists as skipped, with the evidence for the attribution. */
 export interface SkippedTest {
   readonly test: string
@@ -98,7 +109,7 @@ export interface SkippedTest {
   readonly image: string
   readonly native: AttributedComparison
   readonly reference: AttributedComparison
-  readonly evidence: { readonly file: string; readonly sha256: string }
+  readonly evidence: PinnedFile
 }
 
 interface SceneResult {
@@ -113,6 +124,11 @@ interface Attribution {
   readonly run: SceneRun
   readonly sceneSha256: string
   readonly skip: SkippedTest
+}
+
+interface InvokedScene {
+  readonly scene: string
+  readonly wroteFrame: boolean
 }
 
 interface PlannedScenes {
@@ -139,6 +155,8 @@ export interface ScoreSceneMatrixOptions {
   readonly path: string
   /** Identity of the receipt being emitted. */
   readonly run: SceneRun
+  /** The policy's digest of the complete plan for this profile. */
+  readonly inventorySha256: string
   /** Id of the policy's known limitation when it covers this run, otherwise undefined. */
   readonly limitation: string | undefined
 }
@@ -160,6 +178,22 @@ function assertNone(found: readonly string[], message: string): void {
   assert.ok(found.length === 0, message)
 }
 
+export function parseRecordOf<T>(
+  value: unknown,
+  label: string,
+  parseValue: (entry: unknown, entryLabel: string) => T,
+): Readonly<Record<string, T>> {
+  assert.ok(
+    typeof value === "object" && value !== null && !Array.isArray(value),
+    `${label} must be a JSON object`,
+  )
+  const parsed: Record<string, T> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    parsed[key] = parseValue(entry, `${label}.${key}`)
+  }
+  return parsed
+}
+
 function parseArray<T>(
   value: unknown,
   label: string,
@@ -173,7 +207,7 @@ function indexUnique<T>(
   entries: readonly T[],
   keyOf: (entry: T) => string,
   label: string,
-): ReadonlyMap<string, T> {
+): Map<string, T> {
   const byKey = new Map<string, T>()
   for (const entry of entries) {
     const key = keyOf(entry)
@@ -183,22 +217,34 @@ function indexUnique<T>(
   return byKey
 }
 
+export function parseBrowser(value: unknown, label: string): SceneRun["browser"] {
+  const browser = assertPlainObject(value, label, BROWSER_KEYS)
+  return {
+    name: assertNonEmptyString(browser.name, `${label}.name`),
+    version: assertNonEmptyString(browser.version, `${label}.version`),
+  }
+}
+
+/** The caller checks the record's keys, because a receipt also carries the adapter's limits. */
+export function parseAdapterIdentity(
+  adapter: Readonly<Record<string, unknown>>,
+  label: string,
+): SceneRun["adapter"] {
+  return {
+    vendor: assertNonEmptyString(adapter.vendor, `${label}.vendor`),
+    architecture: assertNonEmptyString(adapter.architecture, `${label}.architecture`),
+    description: assertNonEmptyString(adapter.description, `${label}.description`),
+  }
+}
+
 function parseRun(value: unknown, label: string): SceneRun {
   const run = assertPlainObject(value, label, RUN_KEYS)
-  const browser = assertPlainObject(run.browser, `${label}.browser`, RUN_BROWSER_KEYS)
-  const adapter = assertPlainObject(run.adapter, `${label}.adapter`, RUN_ADAPTER_KEYS)
+  const adapter = assertPlainObject(run.adapter, `${label}.adapter`, ADAPTER_IDENTITY_KEYS)
   return {
     profile: assertNonEmptyString(run.profile, `${label}.profile`),
     wasmSha256: assertLowerHex64(run.wasmSha256, `${label}.wasmSha256`),
-    browser: {
-      name: assertNonEmptyString(browser.name, `${label}.browser.name`),
-      version: assertNonEmptyString(browser.version, `${label}.browser.version`),
-    },
-    adapter: {
-      vendor: assertNonEmptyString(adapter.vendor, `${label}.adapter.vendor`),
-      architecture: assertNonEmptyString(adapter.architecture, `${label}.adapter.architecture`),
-      description: assertNonEmptyString(adapter.description, `${label}.adapter.description`),
-    },
+    browser: parseBrowser(run.browser, `${label}.browser`),
+    adapter: parseAdapterIdentity(adapter, `${label}.adapter`),
   }
 }
 
@@ -225,27 +271,31 @@ function parseAttributedComparison(value: unknown, label: string): AttributedCom
   }
 }
 
-function parseEvidenceFile(value: unknown, label: string): string {
-  const file = assertNonEmptyString(value, label)
+function parsePinnedFile(value: unknown, label: string): PinnedFile {
+  const pinned = assertPlainObject(value, label, PINNED_FILE_KEYS)
+  const file = assertNonEmptyString(pinned.file, `${label}.file`)
   const contained =
     !isAbsolute(file) && normalize(file) === file && !file.startsWith(PARENT_DIRECTORY)
-  assert.ok(contained, `${label} must be a plain relative path, got "${file}"`)
-  return file
+  assert.ok(contained, `${label}.file must be a plain relative path, got "${file}"`)
+  return { file, sha256: assertLowerHex64(pinned.sha256, `${label}.sha256`) }
+}
+
+function readPinnedFile(pinned: PinnedFile, matrixPath: string): Buffer {
+  const bytes = readFileSync(resolve(dirname(matrixPath), pinned.file))
+  const sha256 = createHash("sha256").update(bytes).digest("hex")
+  assert.ok(sha256 === pinned.sha256, `${pinned.file} has a different digest: ${sha256}`)
+  return bytes
 }
 
 function parseSkippedTest(value: unknown, label: string): SkippedTest {
   const skip = assertPlainObject(value, label, SKIPPED_KEYS)
-  const evidence = assertPlainObject(skip.evidence, `${label}.evidence`, EVIDENCE_KEYS)
   return {
     test: assertNonEmptyString(skip.test, `${label}.test`),
     limitation: assertNonEmptyString(skip.limitation, `${label}.limitation`),
     image: assertLowerHex64(skip.image, `${label}.image`),
     native: parseAttributedComparison(skip.native, `${label}.native`),
     reference: parseAttributedComparison(skip.reference, `${label}.reference`),
-    evidence: {
-      file: parseEvidenceFile(evidence.file, `${label}.evidence.file`),
-      sha256: assertLowerHex64(evidence.sha256, `${label}.evidence.sha256`),
-    },
+    evidence: parsePinnedFile(skip.evidence, `${label}.evidence`),
   }
 }
 
@@ -270,28 +320,30 @@ export function parseSkippedTests(value: unknown, label: string): readonly Skipp
   return skipped
 }
 
-function sceneKeys(category: string, value: unknown, label: string): readonly string[] {
-  return parseArray(value, label, assertNonEmptyString).map((scene) => `${category}/${scene}`)
-}
-
-function parseInventory(value: unknown, label: string): PlannedScenes {
+/** Parse the plan and hold it to the policy's digest, so a partial run cannot stand in for it. */
+function parseInventory(value: unknown, label: string, expectedSha256: string): PlannedScenes {
+  const categories = parseRecordOf(value, label, (entry, entryLabel) => {
+    const { waffle, native } = assertPlainObject(entry, entryLabel, INVENTORY_KEYS)
+    return {
+      waffle: parseArray(waffle, `${entryLabel}.waffle`, assertNonEmptyString),
+      native: parseArray(native, `${entryLabel}.native`, assertNonEmptyString),
+    }
+  })
+  const keysOf = (side: (typeof INVENTORY_KEYS)[number]) =>
+    Object.entries(categories).flatMap(([category, scenes]) =>
+      scenes[side].map((scene) => `${category}/${scene}`),
+    )
+  const waffle = keysOf("waffle")
+  const native = keysOf("native")
+  const lines = waffle
+    .map((scene) => `waffle ${scene}\n`)
+    .concat(native.map((scene) => `native ${scene}\n`))
+  const sha256 = createHash("sha256").update(lines.toSorted().join("")).digest("hex")
   assert.ok(
-    typeof value === "object" && value !== null && !Array.isArray(value),
-    `${label} must be a JSON object`,
+    sha256 === expectedSha256,
+    `${label} is not the full plan in the hardware policy: its digest is ${sha256}, expected ${expectedSha256}`,
   )
-  const all: string[] = []
-  const native: string[] = []
-  for (const [category, entry] of Object.entries(value)) {
-    const scenes = assertPlainObject(entry, `${label}.${category}`, INVENTORY_KEYS)
-    all.push(...sceneKeys(category, scenes.waffle, `${label}.${category}.waffle`))
-    native.push(...sceneKeys(category, scenes.native, `${label}.${category}.native`))
-  }
-  const planned = indexUnique(all, (scene) => scene, `${label} waffle list`)
-  const eligible = indexUnique(native, (scene) => scene, `${label} native list`)
-  const unknown = native.filter((scene) => !planned.has(scene))
-  assertNone(unknown, `${label} plans native comparisons for unplanned scenes`)
-  assert.ok(planned.size > 0, `${label} plans no scenes`)
-  return { all: new Set(planned.keys()), native: new Set(eligible.keys()) }
+  return { all: new Set(waffle), native: new Set(native) }
 }
 
 function invocationProblems(
@@ -311,8 +363,13 @@ function invocationProblems(
   return problems.filter(([, present]) => present).map(([problem]) => problem)
 }
 
+/** The harness renders frame 1 of `<scene>.blend` to this file. */
+function frameFile(scene: string): string {
+  return `tmp_${scene}0001.png`
+}
+
 /** Returns the scenes one invocation ran. A probe has no category and runs none. */
-function parseCleanInvocation(value: unknown, label: string): readonly string[] {
+function parseCleanInvocation(value: unknown, label: string): readonly InvokedScene[] {
   const invocation = assertPlainObject(value, label, INVOCATION_KEYS)
   const blends = parseArray(invocation.blends, `${label}.blends`, assertNonEmptyString)
   const subject = blends.length > 0 ? `${String(invocation.category)}: ${blends}` : "probe"
@@ -320,10 +377,38 @@ function parseCleanInvocation(value: unknown, label: string): readonly string[] 
   assertNone(problems, `${label} (${subject}) did not end cleanly: ${problems}`)
   if (blends.length === 0) return []
   const category = assertNonEmptyString(invocation.category, `${label}.category`)
+  const outputs = parseArray(invocation.outputFiles, `${label}.outputFiles`, assertNonEmptyString)
+  const written = new Set(outputs.map((path) => basename(path)))
   return blends.map((blend) => {
     assert.ok(blend.endsWith(BLEND_SUFFIX), `${label} names "${blend}", which is not a .blend file`)
-    return `${category}/${blend.slice(0, -BLEND_SUFFIX.length)}`
+    const scene = blend.slice(0, -BLEND_SUFFIX.length)
+    return { scene: `${category}/${scene}`, wroteFrame: written.has(frameFile(scene)) }
   })
+}
+
+/** How many invocations the harness counted while it ran, from its own summary. */
+function countedInvocations(path: string): number {
+  const summary = parseRecordOf(parseStrictJson(readFileSync(path, "utf8")), path, (field) => field)
+  const counts = parseArray(summary.categories, `${path}.categories`, (entry, label) => {
+    const category = parseRecordOf(entry, label, (field) => field)
+    const totals = parseRecordOf(category.telemetry, `${label}.telemetry`, (field) => field)
+    return assertCount(totals.invocations, `${label}.telemetry.invocations`)
+  })
+  return counts.reduce((sum, count) => sum + count, 0)
+}
+
+function readTelemetry(pinned: PinnedFile, matrixPath: string): readonly InvokedScene[] {
+  const { file } = pinned
+  const lines = readPinnedFile(pinned, matrixPath).toString("utf8").trimEnd().split("\n")
+  const summaryPath = join(dirname(resolve(dirname(matrixPath), file)), SUMMARY_FILE)
+  const counted = countedInvocations(summaryPath)
+  assert.ok(
+    lines.length === counted,
+    `${file} has ${lines.length} invocations but the harness counted ${counted}`,
+  )
+  return lines.flatMap((line, index) =>
+    parseCleanInvocation(parseStrictJson(line), `${file}:${index + 1}`),
+  )
 }
 
 function parseResult(value: unknown, label: string): SceneResult {
@@ -358,9 +443,18 @@ function assertSameScenes(
   assertNone(unplanned, `${label} contain unplanned scenes: ${unplanned}`)
 }
 
-/** A lost score must stop the receipt instead of leaving a scene to pass on the other one. */
-function assertScoresComplete(result: SceneResult, planned: PlannedScenes): void {
+/** A lost frame or score must stop the receipt instead of leaving a stale or partial pass. */
+function assertScoresComplete(
+  result: SceneResult,
+  wroteFrame: boolean,
+  planned: PlannedScenes,
+): void {
   const { scene } = result
+  assert.ok(
+    result.image === null || wroteFrame,
+    `"${scene}" has a scored frame that its invocation did not write`,
+  )
+  assert.ok(result.image !== null || !wroteFrame, `"${scene}" wrote a frame that was not scored`)
   if (result.image === null) {
     assert.ok(!result.reference && !result.native, `"${scene}" has a score but no rendered frame`)
     return
@@ -400,12 +494,6 @@ function attributionMismatches(
   return checks.filter(([, matches]) => !matches).map(([check]) => check)
 }
 
-function assertEvidenceArchive(skip: SkippedTest, matrixPath: string): void {
-  const bytes = readFileSync(resolve(dirname(matrixPath), skip.evidence.file))
-  const sha256 = createHash("sha256").update(bytes).digest("hex")
-  assert.equal(sha256, skip.evidence.sha256, `Evidence for "${skip.test}" has a different digest`)
-}
-
 function failed(reason: string): SceneOutcome {
   return { kind: SCENE_OUTCOME.FAILED, reason }
 }
@@ -426,7 +514,7 @@ function scoreScene(
   attributions.delete(result.scene)
   const mismatches = attributionMismatches(attribution, { ...result, reference, native }, options)
   if (mismatches.length > 0) return failed(`attribution does not match: ${mismatches.join(", ")}`)
-  assertEvidenceArchive(attribution.skip, options.path)
+  readPinnedFile(attribution.skip.evidence, options.path)
   return { kind: SCENE_OUTCOME.SKIPPED, skip: attribution.skip }
 }
 
@@ -441,24 +529,29 @@ export function scoreSceneMatrix(options: ScoreSceneMatrixOptions): SceneMatrixS
     options.run,
     `${label}.run is not the run this receipt describes`,
   )
-  const planned = parseInventory(matrix.inventory, `${label}.inventory`)
+  const planned = parseInventory(matrix.inventory, `${label}.inventory`, options.inventorySha256)
 
-  const invoked = parseArray(matrix.invocations, `${label}.invocations`, parseCleanInvocation)
-  const ran = indexUnique(invoked.flat(), (scene) => scene, `${label}.invocations`)
-  assertSameScenes(planned.all, ran.keys(), `${label}.invocations`)
+  const telemetry = parseArray(matrix.telemetry, `${label}.telemetry`, parsePinnedFile)
+  const invoked = telemetry.flatMap((pinned) => readTelemetry(pinned, options.path))
+  const ran = indexUnique(invoked, (entry) => entry.scene, `${label}.telemetry`)
+  assertSameScenes(planned.all, ran.keys(), `${label}.telemetry`)
 
   const parsedResults = parseArray(matrix.results, `${label}.results`, parseResult)
   const results = indexUnique(parsedResults, (result) => result.scene, `${label}.results`)
   assertSameScenes(planned.all, results.keys(), `${label}.results`)
-  for (const result of results.values()) assertScoresComplete(result, planned)
+  for (const { scene, wroteFrame } of ran.values()) {
+    assertScoresComplete(results.get(scene)!, wroteFrame, planned)
+  }
 
   const parsedAttributions = parseArray(
     matrix.attributions,
     `${label}.attributions`,
     parseAttribution,
   )
-  const attributions = new Map(
-    indexUnique(parsedAttributions, (entry) => entry.skip.test, `${label}.attributions`),
+  const attributions = indexUnique(
+    parsedAttributions,
+    (entry) => entry.skip.test,
+    `${label}.attributions`,
   )
 
   let passed = 0
