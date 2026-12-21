@@ -682,6 +682,11 @@ const FIXTURE_LIMITATION: KnownLimitation = {
   adapter: { vendor: "apple", architecture: "metal-3" },
 }
 
+const FIXTURE_PLANS = {
+  [HARDWARE_PROFILE.PC_NVIDIA_VULKAN]: "a".repeat(64),
+  [HARDWARE_PROFILE.M1_METAL]: "b".repeat(64),
+} as const
+
 /** A receipt for the released awk wasm with one test skipped for `FIXTURE_LIMITATION`. */
 function limitedAwkReceipt(sourceCommit: string, wasmSha256: string): string {
   const image = "c".repeat(64)
@@ -708,6 +713,7 @@ function limitedAwkReceipt(sourceCommit: string, wasmSha256: string): string {
     errors: { webgpu: 0, bindFailed: 0 },
     suites: [{ name: "conformance", planned: 3, passed: 2, failed: 0, skipped: [skipped] }],
     benchmarks: {},
+    sceneInventorySha256: FIXTURE_PLANS[FIXTURE_LIMITATION.profile],
     verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
   })
 }
@@ -1018,7 +1024,13 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         artifactZipDigest: awkZipDigest2,
       })
     }
-    const run2 = assembleProgramRelease({
+    const limitedRequirement = {
+      profiles: [HARDWARE_PROFILE.M1_METAL],
+      glChecks: ["framebufferComplete"],
+      suites: ["conformance"],
+      knownLimitation: FIXTURE_LIMITATION,
+    }
+    const limitedOptions = {
       repoRoot: REPO_ROOT,
       tag: "programs-v0.0.99",
       familiesRaw: FAMILY.AWK,
@@ -1034,12 +1046,19 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
-      hardwareRequirement: () => ({
-        profiles: [HARDWARE_PROFILE.M1_METAL],
-        glChecks: ["framebufferComplete"],
-        suites: ["conformance"],
-        knownLimitation: FIXTURE_LIMITATION,
-      }),
+    }
+    // The receipt names its scene plan, so assembly accepts it only under the policy for that plan.
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          ...limitedOptions,
+          hardwareRequirement: () => limitedRequirement,
+        }),
+      /was not scored on the full scene plan in the hardware policy/,
+    )
+    const run2 = assembleProgramRelease({
+      ...limitedOptions,
+      hardwareRequirement: () => ({ ...limitedRequirement, sceneInventorySha256: FIXTURE_PLANS }),
     })
     expect(run1.catalogSha256).toBe(run2.catalogSha256)
     expect(run1.knownLimitations).toEqual([])

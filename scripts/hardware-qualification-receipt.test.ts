@@ -70,6 +70,7 @@ function receiptFile(
     errors: { webgpu: 0, bindFailed: 0 },
     suites: [suite({ passed: 12 })],
     benchmarks: { frameMs: 7.5 },
+    sceneInventorySha256: null,
     verdict: HARDWARE_VERDICT.PASS,
     ...overrides,
   }
@@ -289,6 +290,27 @@ function limitedReceipt(
   })
 }
 
+describe("the scene plan a receipt was scored on", () => {
+  const plan = "d".repeat(64)
+  const otherPlan = "e".repeat(64)
+  const { M1_METAL, PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
+  const sceneInventorySha256 = { [PC_NVIDIA_VULKAN]: plan, [M1_METAL]: otherPlan }
+  const check = (scored: string | null, policy: Partial<HardwareRequirement>) =>
+    verify([receiptFile(PC_NVIDIA_VULKAN, { sceneInventorySha256: scored })], undefined, policy)
+
+  test("accepts the policy's digest for the receipt's own profile", () => {
+    expect(check(plan, { sceneInventorySha256 })[0]!.sceneInventorySha256).toBe(plan)
+  })
+
+  test("rejects another profile's plan, a missing plan and a plan the policy does not have", () => {
+    const mismatch = /was not scored on the full scene plan in the hardware policy/
+    expect(() => check(otherPlan, { sceneInventorySha256 })).toThrow(mismatch)
+    expect(() => check(null, { sceneInventorySha256 })).toThrow(mismatch)
+    expect(() => check(plan, {})).toThrow(mismatch)
+    expect(() => check("full", { sceneInventorySha256 })).toThrow(/sceneInventorySha256/)
+  })
+})
+
 describe("skips for a known limitation", () => {
   const profiles = [HARDWARE_PROFILE.M1_METAL]
   const verifyLimited = (
@@ -480,7 +502,7 @@ describe("committed hardware receipts at release assembly", () => {
   test("rejects duplicate profiles and supports the emit/validate CLI for blender", () => {
     const blenderChecks = BLENDER_HARDWARE_GL_CHECKS
     const blenderSuites = BLENDER_HARDWARE_SUITES
-    const wasmSha256 = passingMatrix(HARDWARE_PROFILE.M1_METAL).run.wasmSha256
+    const { wasmSha256 } = blenderReceiptInput(HARDWARE_PROFILE.M1_METAL, ANCESTOR_COMMIT)
     const { PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
     const repeated = [PC_NVIDIA_VULKAN, PC_NVIDIA_VULKAN]
     expect(() => verify([], repeated)).toThrow(/duplicate entry "pc-nvidia-vulkan"/)
@@ -528,30 +550,43 @@ describe("committed hardware receipts at release assembly", () => {
         "release\n",
         "release commit descending from buildCommit",
       )
-      const validateOutput = execFileSync(
-        process.execPath,
-        [
-          cliPath,
-          "validate",
-          emittedPcPath,
-          emittedM1Path,
-          "--family",
-          FAMILY.BLENDER,
-          "--wasm-sha256",
-          `blender=${wasmSha256}`,
-          "--profile",
-          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
-          "--profile",
-          HARDWARE_PROFILE.M1_METAL,
-          ...checkFlags,
-          ...suiteFlags,
-          "--release-commit",
-          releaseCommit,
-          "--repo-root",
-          repo,
-        ],
-        { cwd: repo, encoding: "utf8" },
+      const emitted = [emittedPcPath, emittedM1Path]
+      const validateArgs = [cliPath, "validate"].concat(
+        emitted,
+        ["--family", FAMILY.BLENDER, "--wasm-sha256", `blender=${wasmSha256}`],
+        ["--profile", PC_NVIDIA_VULKAN, "--profile", HARDWARE_PROFILE.M1_METAL],
+        checkFlags,
+        suiteFlags,
+        ["--release-commit", releaseCommit, "--repo-root", repo],
       )
+      const validate = () =>
+        execFileSync(process.execPath, validateArgs, { cwd: repo, encoding: "utf8", stdio: "pipe" })
+
+      // Four scenes satisfy the four-scene policy. The real policy refuses both receipts, whichever
+      // comes first, until they name its own plans.
+      const verifyFixture = (policy: HardwareRequirement, paths: readonly string[]) =>
+        verifyHardwareQualification({
+          family: FAMILY.BLENDER,
+          requirement: policy,
+          releasedWasmSha256: new Map([["blender", wasmSha256]]),
+          receipts: paths.map((path) => ({ path, text: readFileSync(path, "utf8") })),
+          isReleaseAncestor: () => true,
+        })
+      const realPolicy = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware
+      const wrongPlan = /was not scored on the full scene plan in the hardware policy/
+      expect(verifyFixture(FIXTURE_POLICY, emitted)).toHaveLength(2)
+      for (const path of emitted) {
+        const profiles = [JSON.parse(readFileSync(path, "utf8")).profile]
+        expect(() => verifyFixture({ ...realPolicy, profiles }, [path])).toThrow(wrongPlan)
+      }
+      expect(validate).toThrow(wrongPlan)
+      for (const path of emitted) {
+        const receipt = JSON.parse(readFileSync(path, "utf8"))
+        const profile = receipt.profile as HardwareProfile
+        receipt.sceneInventorySha256 = realPolicy.sceneInventorySha256![profile]
+        writeFileSync(path, JSON.stringify(receipt))
+      }
+      const validateOutput = validate()
       expect(JSON.parse(validateOutput)).toEqual({
         ok: true,
         family: FAMILY.BLENDER,
@@ -569,12 +604,13 @@ describe("committed hardware receipts at release assembly", () => {
           },
         ],
       })
-      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
+      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family":"blender"`)
 
       // The CLI writes a family without a scene matrix as is. For Blender it holds the matrix to
       // the real 499-scene plan, which this four-scene fixture is not.
       const awkInput = JSON.parse(receiptFile(PC_NVIDIA_VULKAN).text)
       delete awkInput.verdict
+      delete awkInput.sceneInventorySha256
       const awkInputPath = join(repo, "raw-awk.json")
       const awkOutputPath = join(repo, "out", "awk.json")
       writeFileSync(awkInputPath, JSON.stringify(awkInput))

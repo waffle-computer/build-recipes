@@ -3,22 +3,31 @@
  * `SCENE_MATRIX_SUITE` in a hardware receipt. `hardware-qualification-receipt.ts emit --matrix`
  * is the only caller; the release verifier sees the finished receipt and never this input.
  *
- * Input, one `waffle-scene-matrix/1` JSON document per profile. Unknown fields are rejected, and
- * file names are relative to the document.
+ * Whether a scene passed comes from the harness, never from the document. The facts come from:
  *
- *   run           profile, wasmSha256 (public wasm), browser { name, version } and adapter
- *                 { vendor, architecture, description }, equal to the receipt being emitted
+ *   summary.json     guest digest, page and worker adapters, every scene's reference and native
+ *                    outcome, pixel counts of native failures, exit codes, error totals and
+ *                    invocation counts (`scene-harness.ts` reads and checks this file and the next)
+ *   telemetry.jsonl  which scenes each invocation ran, which frames it wrote and how it ended
+ *   the document     what neither file records: browser, plan, digests, the remaining pixel counts
+ *                    and the attributions
+ *   the receipt      the identity all of these must match. The harness records an empty adapter
+ *                    description, so vendor and architecture are what can be compared.
+ *
+ * The document is one `waffle-scene-matrix/1` JSON file per profile. Unknown fields are rejected,
+ * and paths are relative to the document.
+ *
+ *   run           { profile, browser: { name, version } }, equal to the receipt being emitted
  *   inventory     { category: { waffle: [scene], native: [scene] } }, the full upstream plan. A
  *                 scene in `waffle` but not in `native` is excluded from native comparison. Its
  *                 digest must equal `sceneInventorySha256` in the family's hardware policy.
- *   telemetry     [{ file, sha256 }], every telemetry.jsonl the harness wrote for this run, as
- *                 written. The harness's summary.json must sit beside each one. Its invocation
- *                 counts expose a lost line, including a probe that names no scene.
- *   results       one entry per planned scene: { scene: "category/name", sceneSha256 (.blend),
- *                 image, reference, native }. `image` is the frame's sha256, or null when nothing
- *                 rendered. `reference` and `native` are { image, passed, failingPixels }, or null
- *                 when that comparison did not run. `failingPixels` counts the pixels over the
- *                 threshold; a comparison can pass with a few of them.
+ *   harness       [{ directory, telemetrySha256, summarySha256 }], every output directory the
+ *                 harness wrote for this run, with both files as written
+ *   results       one entry per rendered scene: { scene: "category/name", sceneSha256 (.blend),
+ *                 image (the frame's sha256), reference, native }. `reference` and `native` are
+ *                 { image, failingPixels }: the baseline's sha256 and the pixels over the
+ *                 threshold, of which a passing comparison can have a few. `native` is null for a
+ *                 scene the plan excludes.
  *   attributions  [{ run, sceneSha256, skip }], one per scene traced to the known limitation.
  *                 `run` and `sceneSha256` say what the capture was made from. `skip` is the row the
  *                 receipt will carry.
@@ -34,7 +43,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, normalize, resolve } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import {
   assertLowerHex64,
@@ -42,38 +50,39 @@ import {
   assertPlainObject,
   parseStrictJson,
 } from "../tools/json-strict.ts"
+import {
+  assertBoolean,
+  assertContainedPath,
+  assertCount,
+  assertNone,
+  indexUnique,
+  parseArray,
+  parseRecordOf,
+  readPinnedFile,
+  type PinnedFile,
+} from "./evidence-parse.ts"
+import {
+  parseHarnessOutput,
+  readHarnessOutput,
+  REFERENCE_OUTCOME,
+  renderedFrame,
+  type RecordedScene,
+} from "./scene-harness.ts"
 
 export const SCENE_MATRIX_SCHEMA = "waffle-scene-matrix/1" as const
 
-const MATRIX_KEYS = ["schema", "run", "inventory", "telemetry", "results", "attributions"] as const
-const RUN_KEYS = ["profile", "wasmSha256", "browser", "adapter"] as const
+const MATRIX_KEYS = ["schema", "run", "inventory", "harness", "results", "attributions"] as const
+const MATRIX_RUN_KEYS = ["profile", "browser"] as const
+const ATTRIBUTED_RUN_KEYS = ["profile", "wasmSha256", "browser", "adapter"] as const
 const BROWSER_KEYS = ["name", "version"] as const
 export const ADAPTER_IDENTITY_KEYS = ["vendor", "architecture", "description"] as const
 const INVENTORY_KEYS = ["waffle", "native"] as const
-/** The last two are timing and console noise. They do not affect the score. */
-const INVOCATION_KEYS = [
-  "category",
-  "blends",
-  "exitCode",
-  "webgpuErrors",
-  "bindFailed",
-  "drawDeclined",
-  "pageErrorCount",
-  "crashed",
-  "timedOut",
-  "outputFiles",
-  "wallMs",
-  "consoleErrorCount",
-] as const
 const RESULT_KEYS = ["scene", "sceneSha256", "image", "reference", "native"] as const
-const COMPARISON_KEYS = ["image", "passed", "failingPixels"] as const
+const MEASURED_KEYS = ["image", "failingPixels"] as const
 const ATTRIBUTION_KEYS = ["run", "sceneSha256", "skip"] as const
 const SKIPPED_KEYS = ["test", "limitation", "image", "native", "reference", "evidence"] as const
 const ATTRIBUTED_KEYS = ["image", "passed", "failingPixels", "attributedPixels"] as const
 const PINNED_FILE_KEYS = ["file", "sha256"] as const
-const BLEND_SUFFIX = ".blend"
-const SUMMARY_FILE = "summary.json"
-const PARENT_DIRECTORY = ".."
 
 export interface SceneRun {
   readonly profile: string
@@ -86,20 +95,17 @@ export interface SceneRun {
   }
 }
 
-interface Comparison {
+interface MeasuredComparison {
   readonly image: string
-  readonly passed: boolean
   readonly failingPixels: number
+}
+
+interface Comparison extends MeasuredComparison {
+  readonly passed: boolean
 }
 
 interface AttributedComparison extends Comparison {
   readonly attributedPixels: number
-}
-
-/** A file beside the matrix document, by relative path and digest. */
-interface PinnedFile {
-  readonly file: string
-  readonly sha256: string
 }
 
 /** One failing test that a receipt lists as skipped, with the evidence for the attribution. */
@@ -112,11 +118,17 @@ export interface SkippedTest {
   readonly evidence: PinnedFile
 }
 
-interface SceneResult {
+interface MeasuredScene {
   readonly scene: string
   readonly sceneSha256: string
-  readonly image: string | null
-  readonly reference: Comparison | null
+  readonly image: string
+  readonly reference: MeasuredComparison
+  readonly native: MeasuredComparison | null
+}
+
+/** A measured scene with the outcomes that the harness recorded for it. */
+interface SceneResult extends MeasuredScene {
+  readonly reference: Comparison
   readonly native: Comparison | null
 }
 
@@ -126,14 +138,10 @@ interface Attribution {
   readonly skip: SkippedTest
 }
 
-interface InvokedScene {
-  readonly scene: string
-  readonly wroteFrame: boolean
-}
-
 interface PlannedScenes {
   readonly all: ReadonlySet<string>
   readonly native: ReadonlySet<string>
+  readonly sha256: string
 }
 
 const SCENE_OUTCOME = { PASSED: "passed", SKIPPED: "skipped", FAILED: "failed" } as const
@@ -147,6 +155,8 @@ export interface SceneMatrixScore {
   readonly passed: number
   readonly failed: number
   readonly skipped: readonly SkippedTest[]
+  /** Digest of the plan that was scored. */
+  readonly inventorySha256: string
   /** One line per failed scene, for the person running `emit`. */
   readonly failures: readonly string[]
 }
@@ -159,62 +169,6 @@ export interface ScoreSceneMatrixOptions {
   readonly inventorySha256: string
   /** Id of the policy's known limitation when it covers this run, otherwise undefined. */
   readonly limitation: string | undefined
-}
-
-export function assertCount(value: unknown, label: string): number {
-  assert.ok(
-    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
-    `${label} must be a non-negative safe integer`,
-  )
-  return value
-}
-
-export function assertBoolean(value: unknown, label: string): boolean {
-  assert.ok(typeof value === "boolean", `${label} must be a boolean`)
-  return value
-}
-
-function assertNone(found: readonly string[], message: string): void {
-  assert.ok(found.length === 0, message)
-}
-
-export function parseRecordOf<T>(
-  value: unknown,
-  label: string,
-  parseValue: (entry: unknown, entryLabel: string) => T,
-): Readonly<Record<string, T>> {
-  assert.ok(
-    typeof value === "object" && value !== null && !Array.isArray(value),
-    `${label} must be a JSON object`,
-  )
-  const parsed: Record<string, T> = {}
-  for (const [key, entry] of Object.entries(value)) {
-    parsed[key] = parseValue(entry, `${label}.${key}`)
-  }
-  return parsed
-}
-
-function parseArray<T>(
-  value: unknown,
-  label: string,
-  parseEntry: (entry: unknown, entryLabel: string) => T,
-): readonly T[] {
-  assert.ok(Array.isArray(value), `${label} must be an array`)
-  return value.map((entry, index) => parseEntry(entry, `${label}[${index}]`))
-}
-
-function indexUnique<T>(
-  entries: readonly T[],
-  keyOf: (entry: T) => string,
-  label: string,
-): Map<string, T> {
-  const byKey = new Map<string, T>()
-  for (const entry of entries) {
-    const key = keyOf(entry)
-    assert.ok(!byKey.has(key), `${label} contains duplicate scene "${key}"`)
-    byKey.set(key, entry)
-  }
-  return byKey
 }
 
 export function parseBrowser(value: unknown, label: string): SceneRun["browser"] {
@@ -237,8 +191,8 @@ export function parseAdapterIdentity(
   }
 }
 
-function parseRun(value: unknown, label: string): SceneRun {
-  const run = assertPlainObject(value, label, RUN_KEYS)
+function parseAttributedRun(value: unknown, label: string): SceneRun {
+  const run = assertPlainObject(value, label, ATTRIBUTED_RUN_KEYS)
   const adapter = assertPlainObject(run.adapter, `${label}.adapter`, ADAPTER_IDENTITY_KEYS)
   return {
     profile: assertNonEmptyString(run.profile, `${label}.profile`),
@@ -248,43 +202,41 @@ function parseRun(value: unknown, label: string): SceneRun {
   }
 }
 
-function parseComparisonFields(
+function parseMeasuredFields(
   comparison: Readonly<Record<string, unknown>>,
   label: string,
-): Comparison {
-  const passed = assertBoolean(comparison.passed, `${label}.passed`)
-  const failingPixels = assertCount(comparison.failingPixels, `${label}.failingPixels`)
-  assert.ok(passed || failingPixels > 0, `${label} failed with no failing pixels`)
-  return { image: assertLowerHex64(comparison.image, `${label}.image`), passed, failingPixels }
+): MeasuredComparison {
+  return {
+    image: assertLowerHex64(comparison.image, `${label}.image`),
+    failingPixels: assertCount(comparison.failingPixels, `${label}.failingPixels`),
+  }
 }
 
-function parseComparison(value: unknown, label: string): Comparison | null {
-  if (value === null) return null
-  return parseComparisonFields(assertPlainObject(value, label, COMPARISON_KEYS), label)
+function parseMeasuredComparison(value: unknown, label: string): MeasuredComparison {
+  return parseMeasuredFields(assertPlainObject(value, label, MEASURED_KEYS), label)
+}
+
+/** Joins a measurement with its outcome. A failure with no failing pixels is a broken record. */
+function withOutcome(measured: MeasuredComparison, passed: boolean, label: string): Comparison {
+  assert.ok(passed || measured.failingPixels > 0, `${label} failed with no failing pixels`)
+  return { ...measured, passed }
 }
 
 function parseAttributedComparison(value: unknown, label: string): AttributedComparison {
   const comparison = assertPlainObject(value, label, ATTRIBUTED_KEYS)
+  const measured = parseMeasuredFields(comparison, label)
   return {
-    ...parseComparisonFields(comparison, label),
+    ...withOutcome(measured, assertBoolean(comparison.passed, `${label}.passed`), label),
     attributedPixels: assertCount(comparison.attributedPixels, `${label}.attributedPixels`),
   }
 }
 
 function parsePinnedFile(value: unknown, label: string): PinnedFile {
   const pinned = assertPlainObject(value, label, PINNED_FILE_KEYS)
-  const file = assertNonEmptyString(pinned.file, `${label}.file`)
-  const contained =
-    !isAbsolute(file) && normalize(file) === file && !file.startsWith(PARENT_DIRECTORY)
-  assert.ok(contained, `${label}.file must be a plain relative path, got "${file}"`)
-  return { file, sha256: assertLowerHex64(pinned.sha256, `${label}.sha256`) }
-}
-
-function readPinnedFile(pinned: PinnedFile, matrixPath: string): Buffer {
-  const bytes = readFileSync(resolve(dirname(matrixPath), pinned.file))
-  const sha256 = createHash("sha256").update(bytes).digest("hex")
-  assert.ok(sha256 === pinned.sha256, `${pinned.file} has a different digest: ${sha256}`)
-  return bytes
+  return {
+    file: assertContainedPath(pinned.file, `${label}.file`),
+    sha256: assertLowerHex64(pinned.sha256, `${label}.sha256`),
+  }
 }
 
 function parseSkippedTest(value: unknown, label: string): SkippedTest {
@@ -343,89 +295,25 @@ function parseInventory(value: unknown, label: string, expectedSha256: string): 
     sha256 === expectedSha256,
     `${label} is not the full plan in the hardware policy: its digest is ${sha256}, expected ${expectedSha256}`,
   )
-  return { all: new Set(waffle), native: new Set(native) }
+  return { all: new Set(waffle), native: new Set(native), sha256 }
 }
 
-function invocationProblems(
-  invocation: Readonly<Record<string, unknown>>,
-  label: string,
-): readonly string[] {
-  assert.ok(Number.isSafeInteger(invocation.exitCode), `${label}.exitCode must be an integer`)
-  const problems: readonly (readonly [string, boolean])[] = [
-    ["non-zero exit", invocation.exitCode !== 0],
-    ["timeout", assertBoolean(invocation.timedOut, `${label}.timedOut`)],
-    ["crash", assertBoolean(invocation.crashed, `${label}.crashed`)],
-    ["WebGPU errors", assertCount(invocation.webgpuErrors, `${label}.webgpuErrors`) > 0],
-    ["failed bindings", assertCount(invocation.bindFailed, `${label}.bindFailed`) > 0],
-    ["declined draws", assertCount(invocation.drawDeclined, `${label}.drawDeclined`) > 0],
-    ["page errors", assertCount(invocation.pageErrorCount, `${label}.pageErrorCount`) > 0],
-  ]
-  return problems.filter(([, present]) => present).map(([problem]) => problem)
-}
-
-/** The harness renders frame 1 of `<scene>.blend` to this file. */
-function frameFile(scene: string): string {
-  return `tmp_${scene}0001.png`
-}
-
-/** Returns the scenes one invocation ran. A probe has no category and runs none. */
-function parseCleanInvocation(value: unknown, label: string): readonly InvokedScene[] {
-  const invocation = assertPlainObject(value, label, INVOCATION_KEYS)
-  const blends = parseArray(invocation.blends, `${label}.blends`, assertNonEmptyString)
-  const subject = blends.length > 0 ? `${String(invocation.category)}: ${blends}` : "probe"
-  const problems = invocationProblems(invocation, label)
-  assertNone(problems, `${label} (${subject}) did not end cleanly: ${problems}`)
-  if (blends.length === 0) return []
-  const category = assertNonEmptyString(invocation.category, `${label}.category`)
-  const outputs = parseArray(invocation.outputFiles, `${label}.outputFiles`, assertNonEmptyString)
-  const written = new Set(outputs.map((path) => basename(path)))
-  return blends.map((blend) => {
-    assert.ok(blend.endsWith(BLEND_SUFFIX), `${label} names "${blend}", which is not a .blend file`)
-    const scene = blend.slice(0, -BLEND_SUFFIX.length)
-    return { scene: `${category}/${scene}`, wroteFrame: written.has(frameFile(scene)) }
-  })
-}
-
-/** How many invocations the harness counted while it ran, from its own summary. */
-function countedInvocations(path: string): number {
-  const summary = parseRecordOf(parseStrictJson(readFileSync(path, "utf8")), path, (field) => field)
-  const counts = parseArray(summary.categories, `${path}.categories`, (entry, label) => {
-    const category = parseRecordOf(entry, label, (field) => field)
-    const totals = parseRecordOf(category.telemetry, `${label}.telemetry`, (field) => field)
-    return assertCount(totals.invocations, `${label}.telemetry.invocations`)
-  })
-  return counts.reduce((sum, count) => sum + count, 0)
-}
-
-function readTelemetry(pinned: PinnedFile, matrixPath: string): readonly InvokedScene[] {
-  const { file } = pinned
-  const lines = readPinnedFile(pinned, matrixPath).toString("utf8").trimEnd().split("\n")
-  const summaryPath = join(dirname(resolve(dirname(matrixPath), file)), SUMMARY_FILE)
-  const counted = countedInvocations(summaryPath)
-  assert.ok(
-    lines.length === counted,
-    `${file} has ${lines.length} invocations but the harness counted ${counted}`,
-  )
-  return lines.flatMap((line, index) =>
-    parseCleanInvocation(parseStrictJson(line), `${file}:${index + 1}`),
-  )
-}
-
-function parseResult(value: unknown, label: string): SceneResult {
+function parseResult(value: unknown, label: string): MeasuredScene {
   const result = assertPlainObject(value, label, RESULT_KEYS)
+  const { native } = result
   return {
     scene: assertNonEmptyString(result.scene, `${label}.scene`),
     sceneSha256: assertLowerHex64(result.sceneSha256, `${label}.sceneSha256`),
-    image: result.image === null ? null : assertLowerHex64(result.image, `${label}.image`),
-    reference: parseComparison(result.reference, `${label}.reference`),
-    native: parseComparison(result.native, `${label}.native`),
+    image: assertLowerHex64(result.image, `${label}.image`),
+    reference: parseMeasuredComparison(result.reference, `${label}.reference`),
+    native: native === null ? null : parseMeasuredComparison(native, `${label}.native`),
   }
 }
 
 function parseAttribution(value: unknown, label: string): Attribution {
   const attribution = assertPlainObject(value, label, ATTRIBUTION_KEYS)
   return {
-    run: parseRun(attribution.run, `${label}.run`),
+    run: parseAttributedRun(attribution.run, `${label}.run`),
     sceneSha256: assertLowerHex64(attribution.sceneSha256, `${label}.sceneSha256`),
     skip: parseSkippedTest(attribution.skip, `${label}.skip`),
   }
@@ -433,38 +321,52 @@ function parseAttribution(value: unknown, label: string): Attribution {
 
 function assertSameScenes(
   planned: ReadonlySet<string>,
-  actual: Iterable<string>,
+  seen: ReadonlySet<string>,
   label: string,
 ): void {
-  const seen = new Set(actual)
   const missing = Array.from(planned).filter((scene) => !seen.has(scene))
   assertNone(missing, `${label} are missing planned scenes: ${missing}`)
   const unplanned = Array.from(seen).filter((scene) => !planned.has(scene))
   assertNone(unplanned, `${label} contain unplanned scenes: ${unplanned}`)
 }
 
-/** A lost frame or score must stop the receipt instead of leaving a stale or partial pass. */
-function assertScoresComplete(
-  result: SceneResult,
-  wroteFrame: boolean,
+function joinNative(
+  measured: MeasuredScene,
+  recorded: RecordedScene,
   planned: PlannedScenes,
-): void {
-  const { scene } = result
+): Comparison | null {
+  const { scene, native } = measured
+  if (!planned.native.has(scene)) {
+    assert.ok(!native, `"${scene}" has a native score but the inventory excludes it`)
+    return null
+  }
+  assert.ok(native, `"${scene}" is eligible for native comparison but has no native score`)
+  const pixels = recorded.nativeFailingPixels
   assert.ok(
-    result.image === null || wroteFrame,
-    `"${scene}" has a scored frame that its invocation did not write`,
+    pixels === null || pixels === native.failingPixels,
+    `"${scene}" has ${native.failingPixels} native failing pixels but the harness recorded ${pixels}`,
   )
-  assert.ok(result.image !== null || !wroteFrame, `"${scene}" wrote a frame that was not scored`)
-  if (result.image === null) {
-    assert.ok(!result.reference && !result.native, `"${scene}" has a score but no rendered frame`)
-    return
+  return withOutcome(native, pixels === null, `"${scene}" native`)
+}
+
+/** Joins a scene's measurements with its recorded outcomes. Null when it rendered no frame. */
+function joinResult(
+  recorded: RecordedScene,
+  measured: MeasuredScene | undefined,
+  planned: PlannedScenes,
+): SceneResult | null {
+  const { scene, reference } = recorded
+  if (!renderedFrame(reference)) {
+    assert.ok(!measured, `"${scene}" has a result but the harness recorded ${reference}`)
+    return null
   }
-  assert.ok(result.reference, `"${scene}" rendered without a reference score`)
-  if (planned.native.has(scene)) {
-    assert.ok(result.native, `"${scene}" is eligible for native comparison but has no native score`)
-    return
+  assert.ok(measured, `"${scene}" rendered a frame that has no result`)
+  const passed = reference === REFERENCE_OUTCOME.PASSED
+  return {
+    ...measured,
+    reference: withOutcome(measured.reference, passed, `"${scene}" reference`),
+    native: joinNative(measured, recorded, planned),
   }
-  assert.ok(!result.native, `"${scene}" has a native score but the inventory excludes it`)
 }
 
 function sameComparison(attributed: Comparison, scored: Comparison): boolean {
@@ -478,7 +380,7 @@ function sameComparison(attributed: Comparison, scored: Comparison): boolean {
 /** Every way this attribution fails to describe the scored scene. Empty means it matches. */
 function attributionMismatches(
   attribution: Attribution,
-  result: SceneResult & { readonly reference: Comparison; readonly native: Comparison },
+  result: SceneResult & { readonly native: Comparison },
   options: ScoreSceneMatrixOptions,
 ): readonly string[] {
   const { skip } = attribution
@@ -500,19 +402,19 @@ function failed(reason: string): SceneOutcome {
 
 /** Scores one scene. `attributions` loses the record it consumes, so leftovers are detectable. */
 function scoreScene(
-  result: SceneResult,
+  result: SceneResult | null,
   attributions: Map<string, Attribution>,
   options: ScoreSceneMatrixOptions,
 ): SceneOutcome {
+  if (!result) return failed("rendered no frame")
   const { reference, native } = result
-  if (!reference) return failed("rendered no frame")
   if (reference.passed && (native === null || native.passed)) return { kind: SCENE_OUTCOME.PASSED }
   if (!native) return failed("differs from the reference and has no native comparison")
   if (!options.limitation) return failed("differs")
   const attribution = attributions.get(result.scene)
   if (!attribution) return failed("differs with no attribution")
   attributions.delete(result.scene)
-  const mismatches = attributionMismatches(attribution, { ...result, reference, native }, options)
+  const mismatches = attributionMismatches(attribution, { ...result, native }, options)
   if (mismatches.length > 0) return failed(`attribution does not match: ${mismatches.join(", ")}`)
   readPinnedFile(attribution.skip.evidence, options.path)
   return { kind: SCENE_OUTCOME.SKIPPED, skip: attribution.skip }
@@ -524,24 +426,25 @@ export function scoreSceneMatrix(options: ScoreSceneMatrixOptions): SceneMatrixS
   const text = readFileSync(options.path, "utf8")
   const matrix = assertPlainObject(parseStrictJson(text), label, MATRIX_KEYS)
   assert.equal(matrix.schema, SCENE_MATRIX_SCHEMA, `${label}.schema mismatch`)
-  assert.deepEqual(
-    parseRun(matrix.run, `${label}.run`),
-    options.run,
+  const run = assertPlainObject(matrix.run, `${label}.run`, MATRIX_RUN_KEYS)
+  const { profile, browser, wasmSha256, adapter } = options.run
+  assert.ok(
+    run.profile === profile &&
+      isDeepStrictEqual(parseBrowser(run.browser, `${label}.run.browser`), browser),
     `${label}.run is not the run this receipt describes`,
   )
   const planned = parseInventory(matrix.inventory, `${label}.inventory`, options.inventorySha256)
 
-  const telemetry = parseArray(matrix.telemetry, `${label}.telemetry`, parsePinnedFile)
-  const invoked = telemetry.flatMap((pinned) => readTelemetry(pinned, options.path))
-  const ran = indexUnique(invoked, (entry) => entry.scene, `${label}.telemetry`)
-  assertSameScenes(planned.all, ran.keys(), `${label}.telemetry`)
+  const outputs = parseArray(matrix.harness, `${label}.harness`, parseHarnessOutput)
+  const harness = { matrixPath: options.path, wasmSha256, adapter, nativeScenes: planned.native }
+  const outcomes = outputs.flatMap((output) => readHarnessOutput(output, harness))
+  const recorded = indexUnique(outcomes, (entry) => entry.scene, `${label}.harness`)
+  assertSameScenes(planned.all, new Set(recorded.keys()), `${label}.harness outcomes`)
 
   const parsedResults = parseArray(matrix.results, `${label}.results`, parseResult)
   const results = indexUnique(parsedResults, (result) => result.scene, `${label}.results`)
-  assertSameScenes(planned.all, results.keys(), `${label}.results`)
-  for (const { scene, wroteFrame } of ran.values()) {
-    assertScoresComplete(results.get(scene)!, wroteFrame, planned)
-  }
+  const unplanned = Array.from(results.keys()).filter((scene) => !planned.all.has(scene))
+  assertNone(unplanned, `${label}.results contain unplanned scenes: ${unplanned}`)
 
   const parsedAttributions = parseArray(
     matrix.attributions,
@@ -557,7 +460,8 @@ export function scoreSceneMatrix(options: ScoreSceneMatrixOptions): SceneMatrixS
   let passed = 0
   const skipped: SkippedTest[] = []
   const failures: string[] = []
-  for (const [scene, result] of results) {
+  for (const [scene, entry] of recorded) {
+    const result = joinResult(entry, results.get(scene), planned)
     const outcome = scoreScene(result, attributions, options)
     if (outcome.kind === SCENE_OUTCOME.PASSED) passed += 1
     if (outcome.kind === SCENE_OUTCOME.SKIPPED) skipped.push(outcome.skip)
@@ -565,5 +469,12 @@ export function scoreSceneMatrix(options: ScoreSceneMatrixOptions): SceneMatrixS
   }
   const unused = Array.from(attributions.keys())
   assertNone(unused, `${label}.attributions are unused: ${unused}`)
-  return { planned: planned.all.size, passed, failed: failures.length, skipped, failures }
+  return {
+    planned: planned.all.size,
+    passed,
+    failed: failures.length,
+    skipped,
+    inventorySha256: planned.sha256,
+    failures,
+  }
 }

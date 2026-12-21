@@ -19,13 +19,11 @@ import {
   type HardwareRequirement,
   type KnownLimitation,
 } from "./qualification-policy.ts"
+import { assertBoolean, assertCount, parseRecordOf } from "./evidence-parse.ts"
 import {
   ADAPTER_IDENTITY_KEYS,
-  assertBoolean,
-  assertCount,
   parseAdapterIdentity,
   parseBrowser,
-  parseRecordOf,
   parseSkippedTests,
   scoreSceneMatrix,
   type SkippedTest,
@@ -42,7 +40,7 @@ export const HARDWARE_VERDICT = {
 } as const
 export type HardwareVerdict = (typeof HARDWARE_VERDICT)[keyof typeof HARDWARE_VERDICT]
 
-/** What `emit` reads: a receipt without the verdict, which is always derived. */
+/** What `emit` reads: a receipt without the fields that are always derived. */
 const RECEIPT_BODY_KEYS: readonly string[] = [
   "schema",
   "family",
@@ -57,7 +55,7 @@ const RECEIPT_BODY_KEYS: readonly string[] = [
   "suites",
   "benchmarks",
 ]
-const RECEIPT_KEYS = RECEIPT_BODY_KEYS.concat("verdict")
+const RECEIPT_KEYS = RECEIPT_BODY_KEYS.concat("sceneInventorySha256", "verdict")
 const ADAPTER_KEYS = [...ADAPTER_IDENTITY_KEYS, "limits"] as const
 const GL_KEYS = ["version", "profile", "checks"] as const
 const ERROR_KEYS = ["webgpu", "bindFailed"] as const
@@ -99,11 +97,13 @@ export interface HardwareQualificationReceipt {
   readonly errors: { readonly webgpu: number; readonly bindFailed: number }
   readonly suites: readonly HardwareSuiteResult[]
   readonly benchmarks: Readonly<Record<string, number>>
+  /** Digest of the plan behind `SCENE_MATRIX_SUITE`, or null for a family without that suite. */
+  readonly sceneInventorySha256: string | null
   readonly verdict: HardwareVerdict
 }
 
-type HardwareReceiptBody = Omit<HardwareQualificationReceipt, "verdict">
-type EvidenceRequirement = Pick<HardwareRequirement, "glChecks" | "suites" | "knownLimitation">
+type HardwareReceiptBody = Omit<HardwareQualificationReceipt, "sceneInventorySha256" | "verdict">
+type EvidenceRequirement = Omit<HardwareRequirement, "profiles">
 
 /** The skipped tests of one receipt suite, as release assembly and `validate` report them. */
 export interface KnownLimitationSkips {
@@ -222,7 +222,10 @@ export function parseHardwareReceipt(text: string, label: string): HardwareQuali
     verdict,
     `${label}.verdict is "${stated}" but its suites amount to "${verdict}"`,
   )
-  return { ...body, verdict }
+  const plan = record.sceneInventorySha256
+  const sceneInventorySha256 =
+    plan === null ? null : assertLowerHex64(plan, `${label}.sceneInventorySha256`)
+  return { ...body, sceneInventorySha256, verdict }
 }
 
 function missingNames(required: readonly string[], present: Iterable<string>): string[] {
@@ -269,6 +272,11 @@ function assertQualifies(
   requirement: EvidenceRequirement,
 ): void {
   assert.notEqual(receipt.verdict, HARDWARE_VERDICT.FAIL, `${label} verdict is "fail"`)
+  assert.equal(
+    receipt.sceneInventorySha256,
+    requirement.sceneInventorySha256?.[receipt.profile] ?? null,
+    `${label} was not scored on the full scene plan in the hardware policy`,
+  )
   const checks = Object.entries(receipt.gl.checks)
   assert.ok(checks.length > 0, `${label} passes with no GL checks`)
   const missingChecks = missingNames(
@@ -330,8 +338,9 @@ function verifyBoundReceipt(
 /**
  * Bind committed hardware receipts to the artifact being released: each required profile
  * needs a receipt for the released wasm sha256, built from an ancestor of the release commit,
- * with no failures and every required GL check and suite. Skips count only under the
- * requirement's known limitation. Receipts for other artifacts are history and are only parsed.
+ * scored on the policy's scene plan, with no failures and every required GL check and suite.
+ * Skips count only under the requirement's known limitation. Receipts for other artifacts are
+ * history and are only parsed.
  */
 export function verifyHardwareQualification(
   options: VerifyHardwareQualificationOptions,
@@ -396,12 +405,18 @@ export interface EmitHardwareReceiptOptions {
   readonly policy?: HardwareRequirement
 }
 
+interface SceneSuites {
+  readonly suites: readonly HardwareSuiteResult[]
+  readonly sceneInventorySha256: string | null
+  readonly failures: readonly string[]
+}
+
 /** The scene suite when the family's policy has one. Its counts come only from the matrix run. */
 function scoreSceneSuites(
   body: HardwareReceiptBody,
   policy: HardwareRequirement,
   options: EmitHardwareReceiptOptions,
-): { readonly suites: readonly HardwareSuiteResult[]; readonly failures: readonly string[] } {
+): SceneSuites {
   const { label, matrixPath } = options
   assert.ok(
     body.suites.every((suite) => suite.name !== SCENE_MATRIX_SUITE),
@@ -409,13 +424,13 @@ function scoreSceneSuites(
   )
   if (!policy.sceneInventorySha256) {
     assert.ok(!matrixPath, `${body.family} has no "${SCENE_MATRIX_SUITE}" suite for --matrix`)
-    return { suites: [], failures: [] }
+    return { suites: [], sceneInventorySha256: null, failures: [] }
   }
   assert.ok(matrixPath, `${body.family} requires --matrix <path> for "${SCENE_MATRIX_SUITE}"`)
   const limitation = policy.knownLimitation
   const covered = limitation !== undefined && limitationCovers(limitation, body, SCENE_MATRIX_SUITE)
   const { vendor, architecture, description } = body.adapter
-  const { failures, ...counts } = scoreSceneMatrix({
+  const { failures, inventorySha256, ...counts } = scoreSceneMatrix({
     path: matrixPath,
     run: {
       profile: body.profile,
@@ -426,7 +441,8 @@ function scoreSceneSuites(
     inventorySha256: policy.sceneInventorySha256[body.profile],
     limitation: covered ? limitation.id : undefined,
   })
-  return { suites: [{ name: SCENE_MATRIX_SUITE, ...counts }], failures }
+  const suites = [{ name: SCENE_MATRIX_SUITE, ...counts }]
+  return { suites, sceneInventorySha256: inventorySha256, failures }
 }
 
 /**
@@ -442,14 +458,13 @@ export function emitHardwareReceipt(options: EmitHardwareReceiptOptions): {
   const record = assertPlainObject(parseStrictJson(options.input), label, RECEIPT_BODY_KEYS)
   const body = parseReceiptBody(record, label)
   const policy = options.policy ?? QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
-  const scenes = scoreSceneSuites(body, policy, options)
+  const { failures, sceneInventorySha256, ...scenes } = scoreSceneSuites(body, policy, options)
   const suites = body.suites.concat(scenes.suites)
-  const receipt = { ...body, suites, verdict: deriveVerdict(suites) }
+  const receipt = { ...body, suites, sceneInventorySha256, verdict: deriveVerdict(suites) }
   if (receipt.verdict !== HARDWARE_VERDICT.FAIL) {
-    const { knownLimitation } = policy
-    assertQualifies(receipt, label, { glChecks, suites: options.suites, knownLimitation })
+    assertQualifies(receipt, label, { ...policy, glChecks, suites: options.suites })
   }
-  return { receipt, text: `${JSON.stringify(receipt, null, 2)}\n`, failures: scenes.failures }
+  return { receipt, text: `${JSON.stringify(receipt, null, 2)}\n`, failures }
 }
 
 export function isGitAncestor(repoRoot: string, commit: string, descendant: string): boolean {
@@ -561,10 +576,10 @@ function runValidateCli(argv: readonly string[]): void {
     path: filePath,
     text: readFileSync(filePath, "utf8"),
   }))
-  const { knownLimitation } = QUALIFICATION_POLICY_BY_FAMILY[family as KnownFamily].hardware
+  const policy = QUALIFICATION_POLICY_BY_FAMILY[family as KnownFamily].hardware
   const bound = verifyHardwareQualification({
     family: family as KnownFamily,
-    requirement: { profiles, glChecks, suites, knownLimitation },
+    requirement: { ...policy, profiles, glChecks, suites },
     releasedWasmSha256: wasmShaByProgram,
     receipts,
     isReleaseAncestor: (commit) => isGitAncestor(repoRoot, commit, resolvedReleaseCommit),
@@ -576,7 +591,7 @@ function runValidateCli(argv: readonly string[]): void {
         family,
         releaseCommit: resolvedReleaseCommit,
         boundProfiles: bound.map((entry) => entry.profile),
-        knownLimitations: reportKnownLimitationSkips(bound, knownLimitation),
+        knownLimitations: reportKnownLimitationSkips(bound, policy.knownLimitation),
       },
       null,
       2,

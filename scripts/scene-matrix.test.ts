@@ -1,27 +1,30 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
-import { emitHardwareReceipt, HARDWARE_VERDICT } from "./hardware-qualification-receipt.ts"
+import { HARDWARE_VERDICT } from "./hardware-qualification-receipt.ts"
 import {
-  BLENDER_HARDWARE_GL_CHECKS,
-  BLENDER_HARDWARE_SUITES,
   HARDWARE_PROFILE,
   NO_HARDWARE_REQUIREMENT,
   SCENE_MATRIX_SUITE,
-  type HardwareProfile,
   type HardwareRequirement,
 } from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
+  categoryOf,
   digest,
+  emitMatrix,
+  emitWritten,
   EXCLUDED_SCENE,
-  FIXTURE_POLICY,
+  failNative,
+  failReference,
+  harnessOutput,
   invocation,
   LIMITED_PIXELS,
   LIMITED_SCENE,
   limitedMatrix,
+  loseFrame,
   passingMatrix,
   resultOf,
   writeMatrix,
@@ -44,40 +47,18 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }))
 function emit(
   matrix: FixtureMatrix | undefined,
   input: Readonly<Record<string, unknown>>,
-  policy: HardwareRequirement = FIXTURE_POLICY,
+  policy?: HardwareRequirement,
 ) {
   return emitWritten(matrix && writeMatrix(directory, matrix), input, policy)
 }
 
-function emitWritten(
-  matrixPath: string | undefined,
-  input: Readonly<Record<string, unknown>>,
-  policy: HardwareRequirement = FIXTURE_POLICY,
-) {
-  return emitHardwareReceipt({
-    input: JSON.stringify(input),
-    label: "raw.json",
-    matrixPath,
-    policy,
-    glChecks: BLENDER_HARDWARE_GL_CHECKS,
-    suites: BLENDER_HARDWARE_SUITES,
-  })
-}
-
-function emitMatrix(matrix: FixtureMatrix) {
-  const profile = matrix.run.profile as HardwareProfile
-  const { receipt, failures } = emit(matrix, blenderReceiptInput(profile, SOURCE_COMMIT))
-  const suite = receipt.suites.find(({ name }) => name === SCENE_MATRIX_SUITE)!
-  return { verdict: receipt.verdict, suite, failures }
-}
-
 function expectRefused(matrix: FixtureMatrix, message: RegExp): void {
-  expect(() => emitMatrix(matrix)).toThrow(message)
+  expect(() => emitMatrix(directory, matrix)).toThrow(message)
 }
 
 /** The scene stays in the counts as a failure, and the receipt says `fail`. */
 function expectFailed(matrix: FixtureMatrix, failure: RegExp): void {
-  const { verdict, suite, failures } = emitMatrix(matrix)
+  const { verdict, suite, failures } = emitMatrix(directory, matrix)
   expect(verdict).toBe(HARDWARE_VERDICT.FAIL)
   expect(suite).toMatchObject({ planned: 4, passed: 3, failed: 1, skipped: [] })
   expect(failures).toHaveLength(1)
@@ -89,7 +70,7 @@ describe("scoring a scene matrix", () => {
     for (const profile of [PC_NVIDIA_VULKAN, M1_METAL]) {
       const matrix = passingMatrix(profile)
       expect(resultOf(matrix, EXCLUDED_SCENE).native).toBeNull()
-      const { verdict, suite } = emitMatrix(matrix)
+      const { verdict, suite } = emitMatrix(directory, matrix)
       expect(verdict).toBe(HARDWARE_VERDICT.PASS)
       expect(suite).toMatchObject({ planned: 4, passed: 4, failed: 0, skipped: [] })
     }
@@ -98,12 +79,12 @@ describe("scoring a scene matrix", () => {
   test("passes a comparison that tolerates a few pixels over the threshold", () => {
     const matrix = passingMatrix(PC_NVIDIA_VULKAN)
     resultOf(matrix, PASSING_SCENE).native!.failingPixels = 2
-    expect(emitMatrix(matrix).verdict).toBe(HARDWARE_VERDICT.PASS)
+    expect(emitMatrix(directory, matrix).verdict).toBe(HARDWARE_VERDICT.PASS)
   })
 
   test("skips an attributed M1 failure without also counting it as passed", () => {
     const matrix = limitedMatrix(directory, M1_METAL)
-    const { verdict, suite, failures } = emitMatrix(matrix)
+    const { verdict, suite, failures } = emitMatrix(directory, matrix)
     expect(verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
     expect(suite).toMatchObject({ planned: 4, passed: 3, failed: 0 })
     expect(suite.skipped).toEqual([matrix.attributions[0]!.skip])
@@ -111,25 +92,23 @@ describe("scoring a scene matrix", () => {
   })
 
   test("fails a scene that passes one comparison and fails the other", () => {
-    for (const compared of ["reference", "native"] as const) {
+    for (const fail of [failReference, failNative]) {
       const matrix = passingMatrix(M1_METAL)
-      const comparison = resultOf(matrix, PASSING_SCENE)[compared]!
-      Object.assign(comparison, { passed: false, failingPixels: 3 })
+      fail(matrix, PASSING_SCENE, 3)
       expectFailed(matrix, /^hair\/strands: differs with no attribution$/)
     }
   })
 
   test("fails a scene that rendered no frame", () => {
     const matrix = passingMatrix(M1_METAL)
-    Object.assign(resultOf(matrix, PASSING_SCENE), { image: null, reference: null, native: null })
-    matrix.telemetry.matrix![1]!.outputFiles = ["/run/opengl/tmp_curls0001.png"]
+    loseFrame(matrix, PASSING_SCENE)
     expectFailed(matrix, /^hair\/strands: rendered no frame$/)
   })
 
   test("keeps an unattributed M1 failure blocking beside a valid skip", () => {
     const matrix = limitedMatrix(directory, M1_METAL)
-    Object.assign(resultOf(matrix, PASSING_SCENE).native!, { passed: false, failingPixels: 1 })
-    const { verdict, suite } = emitMatrix(matrix)
+    failNative(matrix, PASSING_SCENE, 1)
+    const { verdict, suite } = emitMatrix(directory, matrix)
     expect(verdict).toBe(HARDWARE_VERDICT.FAIL)
     expect(suite).toMatchObject({ planned: 4, passed: 2, failed: 1 })
     expect(suite.skipped).toHaveLength(1)
@@ -142,24 +121,26 @@ describe("scoring a scene matrix", () => {
     expectFailed(rtx, /^hair\/curls: differs$/)
 
     const matrix = limitedMatrix(directory, M1_METAL)
-    const adapter = { ...matrix.run.adapter, architecture: "metal-4" }
+    const { page, worker } = matrix.harness.matrix!.summary.adapter
+    const architecture = "metal-4"
+    page.architecture = architecture
+    worker.architecture = architecture
     const input = blenderReceiptInput(M1_METAL, SOURCE_COMMIT)
-    matrix.run = { ...matrix.run, adapter }
-    matrix.attributions[0]!.run = { ...matrix.attributions[0]!.run, adapter }
-    expect(() => emit(matrix, { ...input, adapter: { ...adapter, limits: {} } })).toThrow(
+    const adapter = { ...input.adapter, architecture }
+    matrix.attributions[0]!.run.adapter.architecture = architecture
+    expect(() => emit(matrix, { ...input, adapter })).toThrow(
       /attributions are unused: hair\/curls/,
     )
   })
 
   test("never skips a scene that the inventory excludes from native comparison", () => {
-    const matrix = limitedMatrix(directory, M1_METAL)
-    const excluded = resultOf(matrix, EXCLUDED_SCENE)
-    Object.assign(excluded.reference!, { passed: false, failingPixels: LIMITED_PIXELS })
+    const matrix = passingMatrix(M1_METAL)
+    failReference(matrix, EXCLUDED_SCENE, LIMITED_PIXELS)
+    expectFailed(matrix, /^integrator\/volume_ray: differs from the reference/)
+
+    matrix.attributions = limitedMatrix(directory, M1_METAL).attributions
     matrix.attributions[0]!.skip.test = EXCLUDED_SCENE
     expectRefused(matrix, /attributions are unused: integrator\/volume_ray/)
-    matrix.attributions = []
-    Object.assign(resultOf(matrix, LIMITED_SCENE).native!, { passed: true })
-    expectFailed(matrix, /^integrator\/volume_ray: differs from the reference/)
   })
 })
 
@@ -167,7 +148,7 @@ describe("attributions that do not match the scored run", () => {
   const cases: readonly [
     string,
     RegExp,
-    (record: FixtureAttribution, scored: FixtureResult) => void,
+    (record: FixtureAttribution, scored: FixtureResult, matrix: FixtureMatrix) => void,
   ][] = [
     ["one unattributed pixel", /pixel coverage/, ({ skip }) => (skip.native.attributedPixels -= 1)],
     [
@@ -175,7 +156,7 @@ describe("attributions that do not match the scored run", () => {
       /pixel coverage/,
       ({ skip }, scored) => {
         skip.reference.failingPixels = 1
-        scored.reference!.failingPixels = 1
+        scored.reference.failingPixels = 1
       },
     ],
     [
@@ -186,7 +167,12 @@ describe("attributions that do not match the scored run", () => {
     [
       "one more failing pixel in the scored run",
       /native comparison/,
-      (_, scored) => (scored.native!.failingPixels += 1),
+      (_, scored, { harness }) => {
+        const pixels = LIMITED_PIXELS + 1
+        const [failure] = harness.matrix!.summary.categories[0]!.vsNative526.failedTests
+        failure!.overThreshold = `${pixels} pixels (0.45%) over 0.015686275`
+        scored.native!.failingPixels = pixels
+      },
     ],
     [
       "a native verdict that disagrees with the scored run",
@@ -196,12 +182,12 @@ describe("attributions that do not match the scored run", () => {
     [
       "a changed reference",
       /reference comparison/,
-      (_, scored) => (scored.reference!.image = OTHER_DIGEST),
+      (_, scored) => (scored.reference.image = OTHER_DIGEST),
     ],
     [
       "a reference that now fails",
       /reference comparison/,
-      (_, scored) => Object.assign(scored.reference!, { passed: false, failingPixels: 5 }),
+      (_, { scene }, matrix) => failReference(matrix, scene, 5),
     ],
     ["a different frame", /scored image/, (_, scored) => (scored.image = OTHER_DIGEST)],
     ["an edited scene file", /scene file/, (record) => (record.sceneSha256 = OTHER_DIGEST)],
@@ -213,15 +199,15 @@ describe("attributions that do not match the scored run", () => {
   for (const [name, mismatch, change] of cases) {
     test(`fails the scene for ${name}`, () => {
       const matrix = limitedMatrix(directory, M1_METAL)
-      change(matrix.attributions[0]!, resultOf(matrix, LIMITED_SCENE))
+      change(matrix.attributions[0]!, resultOf(matrix, LIMITED_SCENE), matrix)
       const pattern = new RegExp(`^hair/curls: attribution does not match: ${mismatch.source}$`)
       expectFailed(matrix, pattern)
     })
   }
 
   test("refuses an attribution whose scene passes, is unplanned or is listed twice", () => {
-    const passing = limitedMatrix(directory, M1_METAL)
-    Object.assign(resultOf(passing, LIMITED_SCENE).native!, { passed: true, failingPixels: 0 })
+    const passing = passingMatrix(M1_METAL)
+    passing.attributions = limitedMatrix(directory, M1_METAL).attributions
     expectRefused(passing, /attributions are unused: hair\/curls/)
 
     const unplanned = limitedMatrix(directory, M1_METAL)
@@ -251,10 +237,34 @@ describe("attributions that do not match the scored run", () => {
 describe("runs that cannot be scored", () => {
   const cases: readonly [string, RegExp, (matrix: FixtureMatrix) => void][] = [
     [
-      "a scene with no result, such as an omitted timeout",
-      /results are missing planned scenes: hair\/strands/,
+      "a rendered scene with no result",
+      /"hair\/strands" rendered a frame that has no result/,
       (matrix) => {
         matrix.results = matrix.results.filter(({ scene }) => scene !== PASSING_SCENE)
+      },
+    ],
+    [
+      "a result for a scene that the harness recorded without a frame",
+      /"hair\/strands" has a result but the harness recorded noOutput/,
+      (matrix) => {
+        const stale = resultOf(matrix, PASSING_SCENE)
+        loseFrame(matrix, PASSING_SCENE)
+        matrix.results.push(stale)
+      },
+    ],
+    [
+      "a native pixel count that the harness did not record",
+      /"hair\/strands" has 0 native failing pixels but the harness recorded 162/,
+      (matrix) => {
+        failNative(matrix, PASSING_SCENE, 162)
+        resultOf(matrix, PASSING_SCENE).native!.failingPixels = 0
+      },
+    ],
+    [
+      "an outcome stated by the document",
+      /unknown field "passed"/,
+      (matrix) => {
+        Object.assign(resultOf(matrix, PASSING_SCENE).native!, { passed: true })
       },
     ],
     [
@@ -279,13 +289,6 @@ describe("runs that cannot be scored", () => {
       },
     ],
     [
-      "a missing reference score",
-      /"hair\/strands" rendered without a reference score/,
-      (matrix) => {
-        resultOf(matrix, PASSING_SCENE).reference = null
-      },
-    ],
-    [
       "a native score on an excluded scene",
       /"integrator\/volume_ray" has a native score but the inventory excludes it/,
       (matrix) => {
@@ -293,68 +296,38 @@ describe("runs that cannot be scored", () => {
       },
     ],
     [
-      "a score without a frame",
-      /"hair\/strands" has a score but no rendered frame/,
-      (matrix) => {
-        resultOf(matrix, PASSING_SCENE).image = null
-        matrix.telemetry.matrix![1]!.outputFiles = ["/run/opengl/tmp_curls0001.png"]
-      },
-    ],
-    [
-      "a written frame that was never scored",
-      /"hair\/strands" wrote a frame that was not scored/,
-      (matrix) => {
-        const lost = { image: null, reference: null, native: null }
-        Object.assign(resultOf(matrix, PASSING_SCENE), lost)
-      },
-    ],
-    [
       "a failed comparison with no failing pixels",
-      /native failed with no failing pixels/,
+      /reference failed with no failing pixels/,
+      (matrix) => failReference(matrix, PASSING_SCENE, 0),
+    ],
+    [
+      "a harness summary with a category missing",
+      /harness outcomes are missing planned scenes: integrator\/backface,integrator\/volume_ray/,
       (matrix) => {
-        resultOf(matrix, PASSING_SCENE).native!.passed = false
+        const { summary, telemetry } = matrix.harness.matrix!
+        summary.categories.pop()
+        telemetry.pop()
       },
     ],
     [
-      "a planned scene that no invocation ran",
-      /telemetry are missing planned scenes: integrator\/backface,integrator\/volume_ray/,
+      "an outcome for a scene that was not planned",
+      /harness outcomes contain unplanned scenes: hair\/extra/,
       (matrix) => {
-        matrix.telemetry.matrix!.pop()
+        const { summary, telemetry } = matrix.harness.matrix!
+        const extra = structuredClone(categoryOf(matrix))
+        extra.vsReference.passedTests = ["extra"]
+        extra.vsReference.passed = 1
+        Object.assign(extra.vsNative526, { compared: 0, passed: 0, missingNative: 1 })
+        extra.telemetry.invocations = 1
+        summary.categories.push(extra)
+        telemetry.push(invocation("hair", ["extra"]))
       },
     ],
     [
-      "a scene that two invocations ran",
-      /telemetry contains duplicate scene "hair\/strands"/,
+      "one harness directory supplied twice",
+      /harness contains duplicate scene "hair\/curls"/,
       (matrix) => {
-        matrix.telemetry.matrix!.push(invocation("hair", ["strands"]))
-      },
-    ],
-    [
-      "an invocation that lost a counter",
-      /matrix\/telemetry\.jsonl:1\.drawDeclined must be a non-negative safe integer/,
-      (matrix) => {
-        delete matrix.telemetry.matrix![0]!.drawDeclined
-      },
-    ],
-    [
-      "an invocation with no timeout flag",
-      /matrix\/telemetry\.jsonl:1\.timedOut must be a boolean/,
-      (matrix) => {
-        delete matrix.telemetry.matrix![0]!.timedOut
-      },
-    ],
-    [
-      "an invocation with no exit code",
-      /matrix\/telemetry\.jsonl:1\.exitCode must be an integer/,
-      (matrix) => {
-        matrix.telemetry.matrix![0]!.exitCode = null
-      },
-    ],
-    [
-      "an invocation naming something other than a scene file",
-      /names "strands", which is not a \.blend file/,
-      (matrix) => {
-        matrix.telemetry.matrix![1]!.blends = ["curls.blend", "strands"]
+        matrix.harness.again = structuredClone(matrix.harness.matrix!)
       },
     ],
     [
@@ -386,10 +359,17 @@ describe("runs that cannot be scored", () => {
       },
     ],
     [
-      "a run other than the receipt's",
+      "another browser",
       /run is not the run this receipt describes/,
       (matrix) => {
-        matrix.run = { ...matrix.run, wasmSha256: OTHER_DIGEST }
+        matrix.run = { ...matrix.run, browser: { name: "chromium", version: "160.0.0.0" } }
+      },
+    ],
+    [
+      "another profile",
+      /run is not the run this receipt describes/,
+      (matrix) => {
+        matrix.run = { ...matrix.run, profile: M1_METAL }
       },
     ],
   ]
@@ -397,16 +377,19 @@ describe("runs that cannot be scored", () => {
     test(`refuses ${name}`, () => {
       const matrix = passingMatrix(PC_NVIDIA_VULKAN)
       change(matrix)
-      expectRefused(matrix, message)
+      const input = blenderReceiptInput(PC_NVIDIA_VULKAN, SOURCE_COMMIT)
+      expect(() => emit(matrix, input)).toThrow(message)
     })
   }
 
   test("refuses an inventory that is not the full plan, and prints its digest", () => {
     const changes: readonly ((matrix: FixtureMatrix) => void)[] = [
-      // The whole category disappears from the plan, the telemetry and the results.
+      // The whole category disappears from the plan, the harness output and the results.
       (matrix) => {
         delete matrix.inventory.hair
-        matrix.telemetry.matrix!.splice(1, 1)
+        const { summary, telemetry } = matrix.harness.matrix!
+        summary.categories.shift()
+        telemetry.splice(0, 2)
         matrix.results = matrix.results.filter(({ scene }) => !scene.startsWith("hair/"))
       },
       // The scene stays, but loses its native eligibility together with its native score.
@@ -431,91 +414,19 @@ describe("runs that cannot be scored", () => {
     }
   })
 
-  test("accepts the plan in any order, and telemetry split over several files", () => {
+  test("accepts the plan in any order, and one harness directory per category", () => {
     const matrix = passingMatrix(M1_METAL)
     const { hair, integrator } = matrix.inventory
     matrix.inventory = {
       integrator: integrator!,
       hair: { waffle: hair!.waffle.toReversed(), native: hair!.native.toReversed() },
     }
-    const [probe, hairBatch, integratorBatch] = matrix.telemetry.matrix!
-    matrix.telemetry = {
-      "scene-hair": [probe!, hairBatch!],
-      "scene-integrator": [integratorBatch!],
+    const { summary, telemetry } = matrix.harness.matrix!
+    matrix.harness = {
+      "scene-hair": harnessOutput(M1_METAL, telemetry.slice(0, 2), summary.categories.slice(0, 1)),
+      "scene-integrator": harnessOutput(M1_METAL, telemetry.slice(2), summary.categories.slice(1)),
     }
-    expect(emitMatrix(matrix).verdict).toBe(HARDWARE_VERDICT.PASS)
-  })
-
-  test("refuses a stale score for a frame that its batch did not write", () => {
-    const passing = passingMatrix(PC_NVIDIA_VULKAN)
-    passing.telemetry.matrix![1]!.outputFiles = ["/run/opengl/tmp_curls0001.png"]
-    expectRefused(passing, /"hair\/strands" has a scored frame that its invocation did not write/)
-
-    const limited = limitedMatrix(directory, M1_METAL)
-    limited.telemetry.matrix![1]!.outputFiles = ["/run/opengl/tmp_strands0001.png"]
-    expectRefused(limited, /"hair\/curls" has a scored frame that its invocation did not write/)
-
-    // Another batch writing the same file name does not vouch for this one.
-    const elsewhere = passingMatrix(PC_NVIDIA_VULKAN)
-    const [, hair, integrator] = elsewhere.telemetry.matrix!
-    integrator!.outputFiles = (integrator!.outputFiles as string[]).concat(
-      (hair!.outputFiles as string[]).splice(1),
-    )
-    expectRefused(elsewhere, /"hair\/strands" has a scored frame that its invocation did not write/)
-  })
-
-  test("refuses any invocation that did not end cleanly, even beside passing scenes", () => {
-    const problems: readonly [Readonly<Record<string, unknown>>, string][] = [
-      [{ exitCode: 124, timedOut: true }, "non-zero exit,timeout"],
-      [{ exitCode: 1 }, "non-zero exit"],
-      [{ crashed: true }, "crash"],
-      [{ webgpuErrors: 1 }, "WebGPU errors"],
-      [{ bindFailed: 1 }, "failed bindings"],
-      [{ drawDeclined: 1 }, "declined draws"],
-      [{ pageErrorCount: 1 }, "page errors"],
-    ]
-    const subjects = ["\\(probe\\)", "\\(hair: curls.blend,strands.blend\\)"]
-    for (const [index, subject] of subjects.entries()) {
-      for (const [change, problem] of problems) {
-        const matrix = passingMatrix(PC_NVIDIA_VULKAN)
-        Object.assign(matrix.telemetry.matrix![index]!, change)
-        expectRefused(matrix, new RegExp(`${subject} did not end cleanly: ${problem}$`))
-      }
-    }
-  })
-})
-
-describe("telemetry changed after the run", () => {
-  const input = blenderReceiptInput(PC_NVIDIA_VULKAN, SOURCE_COMMIT)
-  const rewrite = (change: (text: string) => string, repin: boolean): string => {
-    const path = writeMatrix(directory, passingMatrix(PC_NVIDIA_VULKAN))
-    const telemetryPath = join(directory, "matrix", "telemetry.jsonl")
-    const text = change(readFileSync(telemetryPath, "utf8"))
-    writeFileSync(telemetryPath, text)
-    if (!repin) return path
-    const document = JSON.parse(readFileSync(path, "utf8"))
-    document.telemetry[0].sha256 = digest(text)
-    writeFileSync(path, JSON.stringify(document))
-    return path
-  }
-  const dropProbe = (text: string) => text.slice(text.indexOf("\n") + 1)
-
-  test("refuses a telemetry file that no longer has its pinned digest", () => {
-    expect(() => emitWritten(rewrite(dropProbe, false), input)).toThrow(
-      /matrix\/telemetry\.jsonl has a different digest/,
-    )
-  })
-
-  test("refuses a lost probe even when the shortened file is pinned", () => {
-    expect(() => emitWritten(rewrite(dropProbe, true), input)).toThrow(
-      /telemetry\.jsonl has 2 invocations but the harness counted 3/,
-    )
-  })
-
-  test("refuses a missing harness summary", () => {
-    const path = writeMatrix(directory, passingMatrix(PC_NVIDIA_VULKAN))
-    rmSync(join(directory, "matrix", "summary.json"))
-    expect(() => emitWritten(path, input)).toThrow(/ENOENT/)
+    expect(emitMatrix(directory, matrix).verdict).toBe(HARDWARE_VERDICT.PASS)
   })
 })
 

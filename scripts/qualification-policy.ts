@@ -151,7 +151,8 @@ export interface KnownLimitation {
 /**
  * Lab hardware a release requires: one receipt per profile, each carrying every named GL check
  * (passing) and every named suite (with passing tests and no failures). `sceneInventorySha256`
- * pins the complete scene plan per profile and makes `SCENE_MATRIX_SUITE` scored from a matrix run.
+ * pins the complete scene plan per profile, which each receipt must name, and makes
+ * `SCENE_MATRIX_SUITE` scored from a matrix run.
  * `knownLimitation` is the only grant for a skipped test.
  */
 export interface HardwareRequirement {
