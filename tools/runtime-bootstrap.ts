@@ -484,3 +484,10 @@ export async function verifyRuntimeBeforeImport(
     toolingEntryPath,
   }
 }
+
+if (import.meta.main) {
+  const root = resolve(import.meta.dirname, "..")
+  await verifyRuntimeBeforeImport(root, readCommittedSdkLock(root), {
+    cacheDir: join(root, ".waffle-cache/sdk"),
+  })
+}

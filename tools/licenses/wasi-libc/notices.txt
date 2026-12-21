@@ -2057,7 +2057,7 @@ Copyright (c) 2018, Arm Limited.
 
 */
 
-## wasi-libc / libc-top-half/musl/src/stdlib/qsort.c
+## wasi-libc / libc-top-half/musl/src/stdlib/qsort_impl.h
 
 /* Copyright (C) 2011 by Lynn Ochs
  *

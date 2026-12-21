@@ -166,6 +166,7 @@ interface VerifiedBrowserReceipt {
     readonly artifactId?: number
     readonly artifactZipDigest?: string
   }[]
+  readonly receiptSha256: string
   readonly completedCases: readonly string[]
 }
 
@@ -191,7 +192,7 @@ function parseDownloadReceipt(
   sourceCommit: string,
   expectedRunId?: string,
   expectedRunAttempt?: string,
-): ReadonlyMap<KnownFamily, DownloadedFamilyArtifactRecord> {
+) {
   assertNoSymlinkPath(receiptPath)
   const parsed = parseStrictJson(
     readFileSync(receiptPath, "utf8"),
@@ -226,7 +227,7 @@ function parseDownloadReceipt(
   if (needsPair) {
     assert.ok(parsed.pair, "Download receipt missing required pair qualification artifact")
   }
-  return byFamily
+  return { byFamily, receipt: parsed }
 }
 
 function resolveBrowserReceiptPath(browsersDir: string, engine: BrowserEngine): string {
@@ -248,7 +249,8 @@ function verifyBrowserReceiptForEngine(
 ): VerifiedBrowserReceipt {
   const receiptPath = resolveBrowserReceiptPath(browsersDir, engine)
   assertNoSymlinkPath(receiptPath)
-  const raw = parseStrictJson(readFileSync(receiptPath, "utf8")) as Record<string, unknown>
+  const receiptBytes = readFileSync(receiptPath)
+  const raw = parseStrictJson(receiptBytes.toString("utf8")) as Record<string, unknown>
   assert.equal(raw.schema, BROWSER_RECEIPT_SCHEMA, `browser(${engine}) schema mismatch`)
   assert.equal(raw.engine, engine, `browser(${engine}) engine mismatch`)
   const version = assertNonEmptyString(raw.version, `browser(${engine}).version`)
@@ -331,6 +333,7 @@ function verifyBrowserReceiptForEngine(
     version,
     sdkLockSha256,
     families: verifiedFamilies,
+    receiptSha256: sha256Hex(receiptBytes),
     completedCases: raw.completedCases as readonly string[],
   }
 }
@@ -891,40 +894,42 @@ function buildLicenseGate(
 function resolveReleaseGitIdentity(
   repoRoot: string,
   options: AssembleReleaseOptions,
-): { readonly sourceCommit: string; readonly version: string; readonly commitTree: string } {
+): { readonly sourceCommit: string; readonly version: string } {
   if (options.skipTagCheckoutCheck) {
     const version = parseReleaseTagVersion(options.tag)
     const sourceCommit = options.sourceCommitOverride ?? runGit(repoRoot, ["rev-parse", "HEAD"])
     assertLowerHex40(sourceCommit, "sourceCommit")
-    const commitTree = runGit(repoRoot, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
-    return { sourceCommit, version, commitTree }
+    return { sourceCommit, version }
   }
   const { sourceCommit, version } = verifyCleanAnnotatedTagCheckout(repoRoot, options.tag, {
     mainRef: options.mainRef,
   })
-  const commitTree = runGit(repoRoot, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
-  return { sourceCommit, version, commitTree }
+  return { sourceCommit, version }
 }
 
-/**
- * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
- * archives into a deterministic, publish-ready `waffle-program-release/5` directory.
- */
-export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
-  const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)
-  const isPublish = options.operation === RELEASE_OPERATIONS.publish
-  const selectedFamilies = parseReleaseFamiliesSelection(options.familiesRaw, isPublish)
-  if (isPublish) {
-    const selectedSet = new Set<KnownFamily>(selectedFamilies)
-    const missing = CANONICAL_FAMILIES.filter((family) => !selectedSet.has(family))
-    assert.equal(
-      missing.length,
-      0,
-      `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families`,
-    )
-  }
+type QualificationOptions = Pick<
+  AssembleReleaseOptions,
+  | "bundlesDir"
+  | "browsersDir"
+  | "downloadReceiptPath"
+  | "pairReceiptPath"
+  | "expectedSourceCommit"
+  | "expectedSdkLockSha256"
+  | "expectedRunId"
+  | "expectedRunAttempt"
+  | "expectedReleaseTag"
+  | "hardwareRequirement"
+  | "resolveUpstreamArchives"
+>
 
-  const { sourceCommit, version, commitTree } = resolveReleaseGitIdentity(repoRoot, options)
+/** Verify the common evidence as data before either caller can project a result. */
+export function qualifyInputs(
+  repoRoot: string,
+  sourceCommit: string,
+  selectedFamilies: readonly KnownFamily[],
+  options: QualificationOptions,
+) {
+  const commitTree = runGit(repoRoot, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
   if (options.expectedSourceCommit) {
     assert.equal(
       sourceCommit,
@@ -957,8 +962,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     : undefined
 
   // 1. Independently verify every family bundle directory (never merging before verification).
-  const expectedReleaseTag =
-    options.expectedReleaseTag ?? (process.env.GITHUB_ACTIONS === "true" ? options.tag : undefined)
+  const { expectedReleaseTag } = options
   const bundles: VerifiedFamilyBundle[] = []
   const bundlesByFamily = new Map<KnownFamily, VerifiedFamilyBundle>()
   const spdxByFamily = new Map<KnownFamily, PackageSpdxClosure>()
@@ -988,17 +992,17 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
   }
 
   // 2. Verify all three browser qualification receipts (Chromium, Firefox, WebKit).
-  for (const engine of BROWSER_ENGINES) {
+  const browsers = BROWSER_ENGINES.map((engine) =>
     verifyBrowserReceiptForEngine(
       resolve(options.browsersDir),
       engine,
       bundles,
       sdkLockSha256,
-      downloadRecords,
+      downloadRecords?.byFamily,
       options.expectedRunId,
       options.expectedRunAttempt,
-    )
-  }
+    ),
+  )
 
   // 3. Verify pair qualification receipt when coreutils or findutils is selected.
   const needsPair =
@@ -1064,6 +1068,43 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
     )
   }
 
+  const licenseGate = buildLicenseGate(bundles, spdxByFamily)
+  return {
+    bundles,
+    browsers,
+    download: downloadRecords?.receipt,
+    lock,
+    sdkLockSha256,
+    sourceArchivePaths,
+    releaseFamilies,
+    licenseGate,
+  }
+}
+
+/**
+ * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
+ * archives into a deterministic, publish-ready `waffle-program-release/5` directory.
+ */
+export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
+  const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)
+  const isPublish = options.operation === RELEASE_OPERATIONS.publish
+  const selectedFamilies = parseReleaseFamiliesSelection(options.familiesRaw, isPublish)
+  if (isPublish) {
+    const selectedSet = new Set<KnownFamily>(selectedFamilies)
+    const missing = CANONICAL_FAMILIES.filter((family) => !selectedSet.has(family))
+    assert.equal(
+      missing.length,
+      0,
+      `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families`,
+    )
+  }
+
+  const { sourceCommit, version } = resolveReleaseGitIdentity(repoRoot, options)
+  const expectedReleaseTag =
+    options.expectedReleaseTag ?? (process.env.GITHUB_ACTIONS === "true" ? options.tag : undefined)
+  const { bundles, lock, sdkLockSha256, sourceArchivePaths, releaseFamilies, licenseGate } =
+    qualifyInputs(repoRoot, sourceCommit, selectedFamilies, { ...options, expectedReleaseTag })
+
   // 6. Build and validate the deterministic catalog (no run IDs / browser evidence).
   const rawCatalog: ProgramReleaseCatalog = {
     schema: RELEASE_SCHEMA_VERSION,
@@ -1095,7 +1136,7 @@ export function assembleProgramRelease(options: AssembleReleaseOptions): Assembl
       revision: lock.wafflify.revision,
       interruptRevision: lock.wafflify.interruptRevision,
     },
-    licenseGate: buildLicenseGate(bundles, spdxByFamily),
+    licenseGate,
     baseFamilies: BASE_FAMILIES,
     families: releaseFamilies,
   }

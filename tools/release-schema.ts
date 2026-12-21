@@ -1362,6 +1362,23 @@ function assertPublishInvariants(
   }
 }
 
+/** Family and cross-family rules shared by untagged qualification and release assembly. */
+export function validateFamilySet(
+  entries: unknown,
+  runtimeHostInterface: number,
+  sourceCommit: string,
+): ReleaseFamily[] {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new Error("families must be a non-empty array")
+  }
+  const families = entries.map((family, index) =>
+    validateReleaseFamily(family, `families[${index}]`),
+  )
+  assertGlobalUniqueness(families, runtimeHostInterface, sourceCommit)
+  assertPayloadRequirementsResolve(families)
+  return families
+}
+
 export function validateReleaseCatalog(
   value: unknown,
   options: { readonly requireFullSet?: boolean } = {},
@@ -1411,14 +1428,7 @@ export function validateReleaseCatalog(
     assertNonEmptyString(item, `baseFamilies[${index}]`),
   )
   validateBaseLicensePolicy([], baseFamilies)
-  if (!Array.isArray(root.families) || root.families.length === 0) {
-    throw new Error("families must be a non-empty array")
-  }
-  const families = root.families.map((family, index) =>
-    validateReleaseFamily(family, `families[${index}]`),
-  )
-  assertGlobalUniqueness(families, runtime.waffleHostInterface, sourceCommit)
-  assertPayloadRequirementsResolve(families)
+  const families = validateFamilySet(root.families, runtime.waffleHostInterface, sourceCommit)
   if (options.requireFullSet === true || operation === RELEASE_OPERATIONS.publish) {
     assertFullCanonicalSet(families)
   }
