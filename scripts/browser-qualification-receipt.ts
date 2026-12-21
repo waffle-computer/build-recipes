@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { assertNonEmptyString, assertPlainObject } from "../tools/json-strict.ts"
 import {
-  CANONICAL_FAMILIES,
   FAMILY_PAYLOAD_REQUIRES,
   FAMILY_PAYLOADS,
   payloadFilename,
+  RELEASE_FAMILIES,
   type BrowserEngine,
-  type CanonicalFamily,
+  type KnownFamily,
   type ReleasePayloadRequirement,
   type ReleasePayloadSpec,
 } from "../tools/release-schema.ts"
@@ -57,7 +57,7 @@ export interface ConsumerTransportReceipt {
 }
 
 export interface FamilyConsumerQualificationReceipt {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly probe: string
   readonly programId: string
   readonly raw: ConsumerTransportReceipt
@@ -65,24 +65,22 @@ export interface FamilyConsumerQualificationReceipt {
 }
 
 export interface RequiredConsumerProbe {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly probe: ConsumerProbe
 }
 
-const CANONICAL_FAMILY_SET: ReadonlySet<string> = new Set(CANONICAL_FAMILIES)
+const RELEASE_FAMILY_SET: ReadonlySet<string> = new Set(RELEASE_FAMILIES)
 
-export type QualificationPolicyTable = Readonly<Record<CanonicalFamily, FamilyQualificationPolicy>>
+export type QualificationPolicyTable = Readonly<Record<KnownFamily, FamilyQualificationPolicy>>
 
 export interface ConsumerPayloadExpectations {
-  readonly payloadsByFamily?: Readonly<Record<CanonicalFamily, readonly ReleasePayloadSpec[]>>
-  readonly requiresByFamily?: Readonly<
-    Record<CanonicalFamily, readonly ReleasePayloadRequirement[]>
-  >
+  readonly payloadsByFamily?: Readonly<Record<KnownFamily, readonly ReleasePayloadSpec[]>>
+  readonly requiresByFamily?: Readonly<Record<KnownFamily, readonly ReleasePayloadRequirement[]>>
 }
 
 /** Exact payload archive filenames a family must fetch lazily (own payloads + cross-family requires). */
 export function expectedConsumerPayloadFilenames(
-  family: CanonicalFamily,
+  family: KnownFamily,
   expectations: ConsumerPayloadExpectations = {},
 ): readonly string[] {
   const payloads = (expectations.payloadsByFamily ?? FAMILY_PAYLOADS)[family]
@@ -106,10 +104,10 @@ export function expectedConsumerPayloadFilenames(
 
 /** Every policy probe of the selected families, in family selection then policy order. */
 export function requiredConsumerProbes(
-  families: readonly CanonicalFamily[],
+  families: readonly KnownFamily[],
   policy: QualificationPolicyTable = QUALIFICATION_POLICY_BY_FAMILY,
 ): RequiredConsumerProbe[] {
-  const seen = new Set<CanonicalFamily>()
+  const seen = new Set<KnownFamily>()
   const required: RequiredConsumerProbe[] = []
   for (const family of families) {
     if (seen.has(family)) continue
@@ -176,7 +174,7 @@ function verifyConsumerTransportEntry(
   raw: unknown,
   label: string,
   expectedTransport: ConsumerTransport,
-  family: CanonicalFamily,
+  family: KnownFamily,
   probe: ConsumerProbe,
   engine: BrowserEngine,
   payloadExpectations: ConsumerPayloadExpectations,
@@ -246,7 +244,7 @@ function verifyConsumerTransportEntry(
 
 function findPolicyProbe(
   policy: QualificationPolicyTable,
-  family: CanonicalFamily,
+  family: KnownFamily,
   name: string,
   label: string,
 ): ConsumerProbe {
@@ -265,8 +263,8 @@ function verifyFamilyConsumerEntry(
   const label = `browser(${engine}).consumerQualification[${index}]`
   const record = assertPlainObject(raw, label, FAMILY_CONSUMER_KEYS)
   const familyName = assertNonEmptyString(record.family, `${label}.family`)
-  assert.ok(CANONICAL_FAMILY_SET.has(familyName), `${label}: unknown family "${familyName}"`)
-  const family = familyName as CanonicalFamily
+  assert.ok(RELEASE_FAMILY_SET.has(familyName), `${label}: unknown family "${familyName}"`)
+  const family = familyName as KnownFamily
   const probeName = assertNonEmptyString(record.probe, `${label}.probe`)
   const probe = findPolicyProbe(policy, family, probeName, label)
   const programId = assertNonEmptyString(record.programId, `${label}.programId`)
@@ -304,7 +302,7 @@ function verifyFamilyConsumerEntry(
 export function verifyConsumerQualificationEntries(
   raw: unknown,
   engine: BrowserEngine,
-  expectedFamilies: readonly CanonicalFamily[],
+  expectedFamilies: readonly KnownFamily[],
   policy: QualificationPolicyTable = QUALIFICATION_POLICY_BY_FAMILY,
   payloadExpectations: ConsumerPayloadExpectations = {},
 ): readonly FamilyConsumerQualificationReceipt[] {

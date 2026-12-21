@@ -33,7 +33,7 @@ import {
 import type { PackageSpdxClosure } from "./program-license-closure.ts"
 import { requiredSourceInputsForFamily } from "./staged-cache/program-key.ts"
 import { LINKED_LIBRARY, verifyLibraryNotices } from "./notices/library-notices.ts"
-import { requiredTargetsForFamily, type CanonicalFamily } from "./release-schema.ts"
+import { requiredTargetsForFamily, type KnownFamily } from "./release-schema.ts"
 import {
   assertNoSymlinkPath,
   extractNpmTarGzFiles,
@@ -73,7 +73,7 @@ export interface ArchivedFileRecord {
 
 export interface CorrespondingSourceReceipt {
   readonly schema: typeof CORRESPONDING_SOURCE_SCHEMA
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly sourceCommit: string
   readonly sourceTree: string
   readonly kernelCommit: string
@@ -96,7 +96,7 @@ export interface CorrespondingSourceReceipt {
 
 export interface CorrespondingSourceManifest {
   readonly schema: typeof CORRESPONDING_SOURCE_SCHEMA
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly sourceCommit: string
   readonly sourceTree: string
   readonly kernelCommit: string
@@ -113,7 +113,7 @@ export interface CorrespondingSourceManifest {
 
 export interface BuildSourceArchiveOptions {
   readonly repoRoot: string
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly assetBase: string
   readonly sourceCommit: string
   readonly sourceTree: string
@@ -240,7 +240,7 @@ function parseGitLsTreeZ(output: string): GitTreeBlob[] {
 function assertRequiredTreeIncluded(
   allTaggedBlobs: readonly GitTreeBlob[],
   includedPaths: ReadonlySet<string>,
-  family: CanonicalFamily,
+  family: KnownFamily,
   treeDir: string,
   sourceCommit: string,
 ): void {
@@ -258,7 +258,7 @@ function assertRequiredTreeIncluded(
 function assertRequiredTaggedPathsIncluded(
   allTaggedBlobs: readonly GitTreeBlob[],
   includedPaths: ReadonlySet<string>,
-  family: CanonicalFamily,
+  family: KnownFamily,
   sourceCommit: string,
 ): void {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
@@ -294,7 +294,7 @@ function readVerifiedGitTreeBlobs(
   repoRoot: string,
   sourceCommit: string,
   expectedTree: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
   trackedPaths: readonly string[],
   lock: WaffleSdkLock,
 ): { readonly blobs: readonly GitTreeBlob[]; readonly allTaggedPaths: ReadonlySet<string> } {
@@ -662,7 +662,7 @@ function materializeFilesUnderRoot(
 
 function hydrateVerifiedSysroots(
   offlineRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
   pin: WasiLibcPin,
   archives: OfflineSysrootArchives,
 ): Map<WasiTarget, string> {

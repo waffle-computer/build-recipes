@@ -11,6 +11,8 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   BASH_PROGRAM_ID,
+  BLENDER_LINKED_ROUTE_ID,
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   CONTINUATION_FORK,
   DASH_PROGRAM_ID,
@@ -48,6 +50,8 @@ const CWD_ROUTE_IMPORT = "cwd_route"
 const WASI_THREAD_SPAWN = "thread-spawn"
 const WASI_THREAD_START = "wasi_thread_start"
 const BTOP_THREAD_MAXIMUM_PAGES = 512
+/** 3.75 GiB (3840 MiB / 64 KiB pages): matches BLENDER_MAX_MEMORY_BYTES in packages/blender/scripts/options.ts. */
+export const BLENDER_THREAD_MAXIMUM_PAGES = 61440
 const LIMITS_HAVE_MAXIMUM = 0x01
 
 export const FORK_PROFILE = {
@@ -90,6 +94,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [BASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,
+  },
+  {
+    id: BLENDER_LINKED_ROUTE_ID,
+    packageName: FAMILY.BLENDER,
+    commands: [BLENDER_PROGRAM_ID],
+    target: WASI_THREADS_TARGET,
+    threadMaximumPages: BLENDER_THREAD_MAXIMUM_PAGES,
   },
   {
     id: "btop-upstream-cxx",
@@ -332,6 +343,10 @@ export function assertThreadMemoryMaximum(
 
 export function assertBtopThreadMemory(bytes: Uint8Array): void {
   assertThreadMemoryMaximum(bytes, BTOP_THREAD_MAXIMUM_PAGES, BTOP_PROGRAM_ID)
+}
+
+export function assertBlenderThreadMemory(bytes: Uint8Array): void {
+  assertThreadMemoryMaximum(bytes, BLENDER_THREAD_MAXIMUM_PAGES, BLENDER_PROGRAM_ID)
 }
 
 function verifyCwdRouteImportSignature(filePath: string, bytes: Uint8Array): void {

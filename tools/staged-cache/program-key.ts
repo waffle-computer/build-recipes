@@ -11,12 +11,14 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { programLocaleImplementation } from "../program-locales/prepare.ts"
-import { FAMILY, type CanonicalFamily } from "../release-schema.ts"
+import { FAMILY, type CanonicalFamily, type KnownFamily } from "../release-schema.ts"
 import { readCommittedSdkLock } from "../runtime-bootstrap.ts"
 import {
+  BLENDER_STATIC_LIBRARIES,
   FAMILY_STATIC_LIBRARIES,
   readStaticLibraryLock,
   STATIC_LIBS_LOCK_PATH,
+  staticLibraryClosure,
   staticLibrarySourceInputs,
 } from "../static-libraries.ts"
 import {
@@ -120,11 +122,32 @@ const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
   "sed",
 ])
 
-export function requiredSourceInputsForFamily(family: CanonicalFamily): {
+const BLENDER_EXTRA_SOURCE_TREES = [
+  "packages/python",
+  "packages/wink",
+  "packages/epoxy-wink",
+  "packages/webgpu-sdk",
+] as const
+
+export function requiredSourceInputsForFamily(family: KnownFamily): {
   readonly requiredFiles: readonly string[]
   readonly requiredTrees: readonly string[]
   readonly requiredTrackedPrefixes: readonly string[]
 } {
+  if (family === FAMILY.BLENDER) {
+    const lock = readStaticLibraryLock(workspaceRoot)
+    const libs = staticLibraryClosure(lock, BLENDER_STATIC_LIBRARIES)
+    const libTrees = libs.map((lib) => `packages/static-libs/libraries/${lib}`)
+    return {
+      requiredFiles: SHARED_ROOT_SOURCE_FILES.concat([STATIC_LIBS_LOCK_PATH]),
+      requiredTrees: [`packages/${family}`].concat(
+        BLENDER_EXTRA_SOURCE_TREES,
+        ["packages/static-libs/scripts"],
+        libTrees,
+      ),
+      requiredTrackedPrefixes: SHARED_SOURCE_PREFIXES,
+    }
+  }
   const isRust = RUST_SOURCE_FAMILIES.has(family)
   const staticLibraries = staticLibrarySourceInputs(family)
   return {
@@ -147,7 +170,7 @@ export function requiredSourceInputsForFamily(family: CanonicalFamily): {
  */
 export function computeFamilyInputDigest(
   repoRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
   sourceCommit: string,
 ): string {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =

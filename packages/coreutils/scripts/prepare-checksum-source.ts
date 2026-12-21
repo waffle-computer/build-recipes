@@ -53,6 +53,7 @@ function inputs() {
     patch,
     resolve(crate, "src/stdio.rs"),
     resolve(crate, "src/record_tests.rs"),
+    resolve(crate, "src/crc_tests.rs"),
   ].map((path) => createHash("sha256").update(readFileSync(path)).digest("hex"))
 }
 
@@ -73,6 +74,10 @@ function materialize(source: string, destination: string) {
   const checksum = resolve(destination, "src/uucore/src/lib/features/checksum")
   for (const name of ["stdio.rs", "record_tests.rs"])
     writeFileSync(resolve(checksum, name), readFileSync(resolve(crate, "src", name)))
+  writeFileSync(
+    resolve(destination, "src/uucore/src/lib/features/crc_tests.rs"),
+    readFileSync(resolve(crate, "src/crc_tests.rs")),
+  )
 }
 
 function sealed(): OwnedLocaleSource {

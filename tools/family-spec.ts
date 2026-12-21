@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
+import { blenderComponentDeclarations } from "./notices/blender.ts"
 import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
@@ -8,7 +9,7 @@ import {
   pinnedWasiLibcVersion,
   type UpstreamLicenseDeclaration,
 } from "./program-license-closure.ts"
-import { FAMILY, type CanonicalFamily, type WasiTargetName } from "./release-schema.ts"
+import { FAMILY, type KnownFamily, type WasiTargetName } from "./release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   readStaticLibraryLock,
@@ -80,7 +81,7 @@ export interface LicenseFileCopy {
 
 export function licenseFileSourcePath(
   repoRoot: string,
-  family: OnboardedFamily,
+  family: KnownFamily,
   copy: LicenseFileCopy,
 ): string {
   const base =
@@ -129,7 +130,21 @@ export interface FamilyLicenseMetadata {
   readonly extraLicenseFiles: readonly LicenseFileCopy[]
 }
 
-export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLicenseMetadata>> = {
+export const BLENDER_LICENSE_METADATA: FamilyLicenseMetadata = {
+  declaredSpdx: "GPL-3.0-or-later",
+  packageLicenseFiles: [
+    { sourceRelative: "LICENSE", publicFilename: "blender-license-LICENSE.txt" },
+    { sourceRelative: "licenses/COPYING.txt", publicFilename: "blender-license-COPYING.txt" },
+  ],
+  extraLicenseFiles: [
+    {
+      sourceRelative: "licenses/release-license-license.md.txt",
+      publicFilename: "blender-license-release-license-license.md.txt",
+    },
+  ],
+}
+
+export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicenseMetadata>> = {
   awk: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "awk-license-LICENSE.txt" }],
@@ -160,6 +175,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
       },
     ],
   },
+  [FAMILY.BLENDER]: BLENDER_LICENSE_METADATA,
   [FAMILY.BTOP]: BTOP_LICENSE_METADATA,
   coreutils: {
     declaredSpdx: "MIT AND X11-distribute-modifications-variant",
@@ -313,9 +329,10 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<OnboardedFamily, FamilyLic
   },
 }
 
-export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["awk:build", "awk:notices"],
   bash: ["bash:prepare", "bash:native", "bash:build", "bash:notices"],
+  [FAMILY.BLENDER]: ["blender:test-data", "blender:install", "blender:stage"],
   [FAMILY.BTOP]: ["btop:prepare", "btop:build", "btop:notices"],
   coreutils: [
     "coreutils:native-checksum-oracle",
@@ -346,7 +363,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<OnboardedFamily, readonly strin
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
 }
 
-export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: [
     "awk:test:source",
     "awk:test:oracle",
@@ -356,6 +373,13 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<OnboardedFamily, readonly stri
     "awk:typecheck",
   ],
   bash: ["bash:test:source", "bash:typecheck", "bash:test:wasi"],
+  [FAMILY.BLENDER]: [
+    "blender:test:unit",
+    "blender:test:limits",
+    "blender:test:core",
+    "blender:test:corpus",
+    "blender:typecheck",
+  ],
   [FAMILY.BTOP]: ["btop:test:source", "btop:test:wasi", "btop:typecheck"],
   coreutils: [
     "coreutils:test:build-routes",
@@ -444,9 +468,10 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
 }
 
-export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
+export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
   awk: ["dist/awk.sizes.json"],
   bash: ["dist/bash.sizes.json", "dist/bash.source.json"],
+  [FAMILY.BLENDER]: [],
   [FAMILY.BTOP]: ["dist/btop.sizes.json"],
   coreutils: [],
   dash: ["dist/dash.sizes.json", "dist/dash.source.json"],
@@ -470,12 +495,12 @@ const GIT_BROWSER_HELPERS = [
   { id: FixtureName.HOOK, path: "/hooks/pre-commit", aliases: [] },
 ].map((helper) => ({ ...helper, evidence: `evidence/${helper.id}.wasm` }))
 
-export function browserHelpers(family: CanonicalFamily) {
+export function browserHelpers(family: KnownFamily) {
   return family === FAMILY.GIT_WASI ? GIT_BROWSER_HELPERS : []
 }
 
 export function assertBrowserHelperFetches(
-  families: readonly CanonicalFamily[],
+  families: readonly KnownFamily[],
   fetches: unknown,
 ): void {
   for (const { evidence } of families.flatMap(browserHelpers)) {
@@ -502,15 +527,15 @@ export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<
   ],
 }
 
-export function requiredColdEvidencePathsForFamily(family: CanonicalFamily): readonly string[] {
-  const extra = isOnboardedFamily(family)
-    ? FAMILY_EXTRA_EVIDENCE_FILES[family].map((rel) => `evidence/${rel.split("/").pop()!}`)
-    : []
+export function requiredColdEvidencePathsForFamily(family: KnownFamily): readonly string[] {
+  const extra = FAMILY_EXTRA_EVIDENCE_FILES[family].map(
+    (rel) => `evidence/${rel.split("/").pop()!}`,
+  )
   const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : []
   return ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair).toSorted()
 }
 
-export function admittedLicenseFilenamesForFamily(family: CanonicalFamily): ReadonlySet<string> {
+export function admittedLicenseFilenamesForFamily(family: KnownFamily): ReadonlySet<string> {
   const meta = FAMILY_LICENSE_METADATA[family]
   const names = meta.packageLicenseFiles
     .concat(meta.extraLicenseFiles)
@@ -519,12 +544,12 @@ export function admittedLicenseFilenamesForFamily(family: CanonicalFamily): Read
   return new Set(names)
 }
 
-export function isOnboardedFamily(family: CanonicalFamily): family is OnboardedFamily {
+export function isOnboardedFamily(family: KnownFamily): family is OnboardedFamily {
   return (ONBOARDED_FAMILIES_LIST as readonly string[]).includes(family)
 }
 
 export function requiredGatesForFamily(
-  family: OnboardedFamily,
+  family: KnownFamily,
   mode: QualificationMode = QUALIFICATION_MODE.FULL,
 ): readonly string[] {
   let build: readonly string[] = []
@@ -533,6 +558,10 @@ export function requiredGatesForFamily(
       isCompiledFamily(family) ? [compiledSourcesGate(family)] : [],
     )
   } else if (mode === QUALIFICATION_MODE.STAGED_CACHE_RESTORE) {
+    assert.ok(
+      isOnboardedFamily(family),
+      `Family ${family} does not support ${QUALIFICATION_MODE.STAGED_CACHE_RESTORE}`,
+    )
     build = FAMILY_RESTORE_GATES[family]
   }
   const offlineProof =
@@ -547,7 +576,7 @@ export function requiredGatesForFamily(
 
 export function readFamilyInventory(
   repoRoot: string,
-  family: CanonicalFamily,
+  family: KnownFamily,
 ): PackageInventoryManifest {
   const inventoryPath = join(repoRoot, "packages", family, "package-artifacts.json")
   return JSON.parse(readFileSync(inventoryPath, "utf8")) as PackageInventoryManifest
@@ -615,7 +644,7 @@ interface PythonProvenanceLock {
   readonly release: string
 }
 
-function readPackageJsonFile(repoRoot: string, family: OnboardedFamily, relPath: string): unknown {
+function readPackageJsonFile(repoRoot: string, family: KnownFamily, relPath: string): unknown {
   return JSON.parse(readFileSync(join(repoRoot, "packages", family, relPath), "utf8"))
 }
 
@@ -683,9 +712,21 @@ function deriveRustRecipeUpstreams(
 /** Upstreams a family ships: its own source lock plus the static libraries it links. */
 export function deriveUpstreamsFromSourceLock(
   repoRoot: string,
-  family: OnboardedFamily,
+  family: KnownFamily,
 ): readonly UpstreamLicenseDeclaration[] {
+  if (family === FAMILY.BLENDER) return deriveBlenderUpstreams(repoRoot)
   return familyOwnUpstreams(repoRoot, family).concat(staticLibraryUpstreams(repoRoot, family))
+}
+
+function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDeclaration[] {
+  return blenderComponentDeclarations(repoRoot)
+    .filter((component) => component.name !== "wasi-libc")
+    .map((component) => ({
+      name: component.name,
+      version: component.version,
+      declaredSpdx: component.spdx,
+      licenseTextPaths: component.licenseTextPaths,
+    }))
 }
 
 function familyOwnUpstreams(

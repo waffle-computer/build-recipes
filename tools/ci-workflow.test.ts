@@ -136,6 +136,14 @@ describe("CI workflow security and gate invariants", () => {
     expect(buildFamily).not.toContain("restore-keys:")
     const prepareStepStart = buildFamily.indexOf("- name: Prepare pinned upstream sources")
     expect(prepareStepStart).toBeGreaterThan(0)
+    const mesonStepStart = buildFamily.indexOf("- name: Provision Wink Meson host environment")
+    expect(mesonStepStart).toBeGreaterThan(0)
+    expect(mesonStepStart).toBeLessThan(prepareStepStart)
+    const mesonStep = buildFamily.slice(mesonStepStart, prepareStepStart)
+    expect(mesonStep).toContain("if: inputs.family == 'blender'")
+    expect(mesonStep).toContain("bun packages/wink/scripts/build-wink.ts --provision-meson-venv")
+    expect(mesonStep).not.toContain("WAFFLE_UPSTREAM_ARCHIVE_DIR")
+    expect(mesonStep).not.toContain("GITHUB_TOKEN")
     expect(buildFamily.slice(prepareStepStart)).not.toContain("GITHUB_TOKEN")
 
     const ci = readRepoFile(".github/workflows/ci.yml")
@@ -196,12 +204,19 @@ describe("CI workflow security and gate invariants", () => {
 
     const preflightStart = release.indexOf("\n  preflight:\n")
     const buildFamilyStart = release.indexOf("\n  build-family:\n")
+    const browserQualifyStart = release.indexOf("\n  browser-qualify:\n")
     const assembleStart = release.indexOf("\n  assemble:\n")
     const publishStart = release.indexOf("\n  publish:\n")
     expect(preflightStart).toBeGreaterThan(0)
     expect(buildFamilyStart).toBeGreaterThan(preflightStart)
+    expect(browserQualifyStart).toBeGreaterThan(buildFamilyStart)
     expect(assembleStart).toBeGreaterThan(buildFamilyStart)
     expect(publishStart).toBeGreaterThan(assembleStart)
+
+    const buildFamilySection = release.slice(buildFamilyStart, browserQualifyStart)
+    expect(buildFamilySection).toContain(
+      "timeout-minutes: ${{ matrix.family == 'blender' && 350 || 35 }}",
+    )
 
     // Stage 1 preflight must check out dispatch revision first (not untrusted tag code).
     const preflightSection = release.slice(preflightStart, buildFamilyStart)

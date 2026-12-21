@@ -5,7 +5,6 @@ import { basename, join, resolve } from "node:path"
 import {
   browserHelpers,
   deriveUpstreamsFromSourceLock,
-  isOnboardedFamily,
   QUALIFICATION_MODE,
   readFamilyInventory,
   requiredColdEvidencePathsForFamily,
@@ -30,14 +29,16 @@ import {
 import { SPDX_CLOSURE_SCHEMA, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { normalizeUpstreamLicenseLabel } from "./program-spdx.ts"
 import {
+  assertBlenderCommand,
   assertBtopCommand,
   assertMountPath,
+  BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
-  CANONICAL_PROGRAMS,
   expectedMediaTypeForFilename,
+  RELEASE_PROGRAMS,
   requiredTargetsForFamily,
   WASI_TARGETS,
-  type CanonicalFamily,
+  type KnownFamily,
   type ReleasePayload,
   type WasiTargetName,
 } from "./release-schema.ts"
@@ -130,7 +131,7 @@ export interface FamilyBundleEvidenceFile {
 export interface FamilyBundleManifest {
   readonly schema: typeof FAMILY_BUNDLE_SCHEMA
   readonly qualificationMode: QualificationMode
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly sourceDirectory: string
   readonly sourceCommit: string
   readonly sourceTree: string
@@ -308,10 +309,7 @@ function parseEvidenceFileRecord(value: unknown, index: number): FamilyBundleEvi
   }
 }
 
-function parseBundleManifest(
-  rawText: string,
-  expectedFamily: CanonicalFamily,
-): FamilyBundleManifest {
+function parseBundleManifest(rawText: string, expectedFamily: KnownFamily): FamilyBundleManifest {
   const parsed = assertPlainObject(
     parseStrictJson(rawText),
     "family bundle manifest",
@@ -456,7 +454,6 @@ function verifyGates(manifest: FamilyBundleManifest): void {
     assert.ok(!seen.has(gate.name), `Duplicate gate evidence entry: ${gate.name}`)
     seen.add(gate.name)
   }
-  if (!isOnboardedFamily(manifest.family)) return
   const expectedGates = requiredGatesForFamily(manifest.family, manifest.qualificationMode)
   assert.deepEqual(
     manifest.gates.map((gate) => gate.name).toSorted(),
@@ -472,10 +469,9 @@ function verifySpdxUpstreamComponents(
     readonly version?: unknown
     readonly declaredSpdx?: unknown
   }[],
-  expectedFamily: CanonicalFamily,
+  expectedFamily: KnownFamily,
   repoRoot: string,
 ): void {
-  if (!isOnboardedFamily(expectedFamily)) return
   const expectedUpstreams = deriveUpstreamsFromSourceLock(repoRoot, expectedFamily)
   const actualUpstreams = components.filter(
     (component) => component.role === SPDX_COMPONENT_ROLE.UPSTREAM,
@@ -504,7 +500,7 @@ function verifySpdxUpstreamComponents(
 
 function verifySpdxClosureBindings(
   spdxBytes: Buffer,
-  expectedFamily: CanonicalFamily,
+  expectedFamily: KnownFamily,
   publicByName: ReadonlyMap<string, FamilyBundlePublicFile>,
   repoRoot: string,
 ): void {
@@ -542,6 +538,13 @@ function verifySpdxClosureBindings(
     `Family bundle ${expectedFamily} SPDX package component mismatch`,
   )
   verifySpdxUpstreamComponents(spdx.components, expectedFamily, repoRoot)
+  const hasWasm = Array.from(publicByName.keys()).some((filename) => filename.endsWith(".wasm"))
+  if (hasWasm) {
+    const libcComponent = spdx.components.find(
+      (component) => component.role === SPDX_COMPONENT_ROLE.WASI_LIBC,
+    )
+    assert.ok(libcComponent, `Family bundle ${expectedFamily} SPDX closure missing wasi-libc`)
+  }
 
   assert.ok(Array.isArray(spdx.artifacts), `SPDX closure missing artifacts array`)
   assert.equal(
@@ -617,21 +620,18 @@ function verifyProgramAgainstInventory(
   program: FamilyBundleProgramRecord,
   inventoryById: ReadonlyMap<string, PackageInventoryProgram>,
   allowedTargets: ReadonlySet<string>,
-  requireCheckedInInventory: boolean,
 ): void {
   assert.ok(
     allowedTargets.has(program.target),
     `Program ${program.id} target ${program.target} is not allowed for this family`,
   )
   if (program.id === BTOP_PROGRAM_ID) assertBtopCommand(program)
+  if (program.id === BLENDER_PROGRAM_ID) assertBlenderCommand(program)
   const checkedIn = inventoryById.get(program.id)
-  if (requireCheckedInInventory) {
-    assert.ok(
-      checkedIn,
-      `Checked-in package-artifacts.json is missing program entry for "${program.id}"`,
-    )
-  }
-  if (!checkedIn) return
+  assert.ok(
+    checkedIn,
+    `Checked-in package-artifacts.json is missing program entry for "${program.id}"`,
+  )
   assert.equal(
     program.target,
     checkedIn.target,
@@ -673,29 +673,24 @@ function verifyProgramEntries(
     `Bundle ${manifest.family} manifest.payloads disagree with the admitted payload archives`,
   )
   const actualIds = manifest.programs.map((program) => program.id).toSorted()
-  const expectedIds = Array.from(CANONICAL_PROGRAMS[manifest.family]).toSorted()
+  const expectedIds = Array.from(RELEASE_PROGRAMS[manifest.family]).toSorted()
   assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)
 
   verifyUniqueInstallPaths(manifest.programs)
 
-  const requireCheckedInInventory = isOnboardedFamily(manifest.family)
   const inventoryPath = join(repoRoot, "packages", manifest.family, "package-artifacts.json")
   const inventoryById = new Map<string, PackageInventoryProgram>()
-  if (requireCheckedInInventory) {
-    assert.ok(
-      existsSync(inventoryPath),
-      `Missing required checked-in inventory for onboarded family ${manifest.family}: ${inventoryPath}`,
-    )
-  }
-  if (existsSync(inventoryPath)) {
-    const inventory = readFamilyInventory(repoRoot, manifest.family)
-    for (const entry of inventory.programs) inventoryById.set(entry.id, entry)
-  }
+  assert.ok(
+    existsSync(inventoryPath),
+    `Missing required checked-in inventory for family ${manifest.family}: ${inventoryPath}`,
+  )
+  const inventory = readFamilyInventory(repoRoot, manifest.family)
+  for (const entry of inventory.programs) inventoryById.set(entry.id, entry)
   const allowedTargets = new Set<string>(requiredTargetsForFamily(manifest.family))
   const admittedById = new Map(admitted.programs.map((entry) => [entry.id, entry]))
 
   for (const program of manifest.programs) {
-    verifyProgramAgainstInventory(program, inventoryById, allowedTargets, requireCheckedInInventory)
+    verifyProgramAgainstInventory(program, inventoryById, allowedTargets)
     const admittedEntry = admittedById.get(program.id)
     assert.ok(admittedEntry, `Missing admitted entry for ${program.id}`)
 
@@ -860,7 +855,7 @@ function verifyBundleEvidenceInventory(
 
 export function verifyFamilyBundleDirectory(
   bundleDirectory: string,
-  expectedFamily: CanonicalFamily,
+  expectedFamily: KnownFamily,
   options: VerifyFamilyBundleOptions | string = {},
 ): VerifiedFamilyBundle {
   const normalizedOptions: VerifyFamilyBundleOptions =

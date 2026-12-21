@@ -11,12 +11,21 @@ import {
 import {
   BUILD_DIRECTORY,
   BUILD_PREFIX,
+  isPrunedArchivePath,
+  isPrunedLibPath,
+  PRUNED_STDLIB_SUBTREES,
   StdlibTar,
   type PythonInventory,
   type PythonStdlib,
 } from "../src/stdlib-tar.ts"
-import { generatedPythonFiles, pythonSource, regularFiles, sha256 } from "./python-source.ts"
+import {
+  generatedPythonFiles,
+  pythonSource,
+  selectStdlibLibFiles,
+  sha256,
+} from "./python-source.ts"
 
+export { isPrunedArchivePath, isPrunedLibPath, PRUNED_STDLIB_SUBTREES, selectStdlibLibFiles }
 export const pythonStartupRouteId = "python-cpython-c"
 export const archiveName = "python-stdlib.tgz"
 export const producerAssets = [
@@ -25,6 +34,8 @@ export const producerAssets = [
   "python.NOTICES.txt",
   "python-licenses.json",
 ].toSorted()
+const LIB_PREFIX = "Lib/"
+const markerPath = `${BUILD_PREFIX}/pybuilddir.txt`
 const generatedPrefix = `${BUILD_PREFIX}/${BUILD_DIRECTORY}`
 const generatedFiles = [
   "_missing_stdlib_info.py",
@@ -32,9 +43,33 @@ const generatedFiles = [
   "_sysconfigdata__wasi_wasm32-wasi.py",
   "build-details.json",
 ].map((name) => `${generatedPrefix}/${name}`)
-// All 2,643 pristine Lib files, pybuilddir.txt, and the four generated files.
-export const pythonFileCount = 2648
+const buildFiles = [markerPath].concat(generatedFiles).toSorted()
+// 2,643 upstream Lib files minus 2,012 pruned (Lib/test, Lib/idlelib, Lib/tkinter, Lib/turtledemo)
+// = 631 selected Lib files, plus pybuilddir.txt and the four generated files.
+export const pythonLibFileCount = 631
+export const pythonBuildFileCount = buildFiles.length
+export const pythonFileCount = pythonLibFileCount + pythonBuildFileCount
+/** SHA-256 of the sorted newline-terminated list of the 631 selected `Lib/`-relative paths. */
+export const STDLIB_SELECTED_PATHS_SHA256 =
+  "0a1bd49b3b5fce5b81e20f67bf53801447c3cefc9471ae94238f02aa7a76f740"
 const fileMode = 0o644
+
+export function selectedLibPathsHash(libRelativePaths: readonly string[]): string {
+  return sha256(`${libRelativePaths.toSorted().join("\n")}\n`)
+}
+
+export function assertSelectedLibPaths(libRelativePaths: readonly string[]): void {
+  assert.equal(
+    libRelativePaths.length,
+    pythonLibFileCount,
+    "Selected CPython stdlib Lib file count",
+  )
+  assert.equal(
+    selectedLibPathsHash(libRelativePaths),
+    STDLIB_SELECTED_PATHS_SHA256,
+    "Selected CPython stdlib path inventory mismatch",
+  )
+}
 
 export function toReleaseStdlibDescriptor(descriptor: PythonStdlib): PythonStdlibDescriptor {
   return {
@@ -60,7 +95,7 @@ export function fromReleaseStdlibDescriptor(descriptor: PythonStdlibDescriptor):
   }
 }
 
-function tree(root: string, prefix: string, names = regularFiles(root)): TarEntry[] {
+function tree(root: string, prefix: string, names: readonly string[]): TarEntry[] {
   return names.map((name) => ({
     path: `${prefix}/${name}`,
     mode: fileMode,
@@ -68,13 +103,24 @@ function tree(root: string, prefix: string, names = regularFiles(root)): TarEntr
   }))
 }
 
-export function stagePythonPayload(initialLib: string, host: string, output: string): PythonStdlib {
+export interface StagePythonPayloadOptions {
+  readonly verifyComplete?: boolean
+}
+
+export function stagePythonPayload(
+  initialLib: string,
+  host: string,
+  output: string,
+  options: StagePythonPayloadOptions = {},
+): PythonStdlib {
   const marker = readFileSync(resolve(host, "pybuilddir.txt"))
   assert.equal(marker.toString().trim(), BUILD_DIRECTORY, "Unexpected pybuilddir.txt")
+  const selectedLib = selectStdlibLibFiles(initialLib)
+  if (options.verifyComplete !== false) assertSelectedLibPaths(selectedLib)
   const generated = resolve(host, BUILD_DIRECTORY)
-  const entries = tree(initialLib, "Lib").concat(
+  const entries = tree(initialLib, "Lib", selectedLib).concat(
     tree(generated, generatedPrefix, generatedPythonFiles(generated)),
-    [{ path: `${BUILD_PREFIX}/pybuilddir.txt`, mode: fileMode, bytes: marker }],
+    [{ path: markerPath, mode: fileMode, bytes: marker }],
   )
   const archive = createDeterministicTarGz(entries)
   assert.ok(
@@ -134,6 +180,21 @@ function record(value: unknown): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value))
 }
 
+function assertSelectedStdlibArchive(files: ReadonlyMap<string, Uint8Array>): void {
+  const paths = Array.from(files.keys())
+  const actualBuildFiles = paths.filter((name) => name.startsWith(`${BUILD_PREFIX}/`)).toSorted()
+  assert.deepEqual(actualBuildFiles, buildFiles, "Unexpected generated Python files")
+  const libPaths = paths
+    .filter((name) => name.startsWith(LIB_PREFIX))
+    .map((name) => name.slice(LIB_PREFIX.length))
+  assert.equal(
+    libPaths.length + actualBuildFiles.length,
+    files.size,
+    "Unexpected non-Lib archive path",
+  )
+  assertSelectedLibPaths(libPaths)
+}
+
 export function assertPythonProducerReceipt(directory: string, original: Buffer, staged = false) {
   const verified = verifyPythonProducerReceipt(directory, original)
   const receipt = record(JSON.parse(original.toString()))
@@ -146,7 +207,7 @@ export function assertPythonProducerReceipt(directory: string, original: Buffer,
   assert.equal(receipt.profile, "shared", "Python libc profile provenance")
   assert.deepEqual(receipt.appliedPatches, [], "Pinned unmodified CPython source")
   assert.equal(receipt.sourcePatch, undefined, "Legacy CPython PWD startup patch must be absent")
-  assert.equal(receipt.payloadFiles, pythonFileCount, "Full unpruned CPython payload")
+  assert.equal(receipt.payloadFiles, pythonFileCount, "Selected CPython stdlib payload file count")
   const assets = record(receipt.assets)
   assert.deepEqual(Object.keys(assets).toSorted(), producerAssets, "Python producer asset set")
   const interpreterBytes = count(receipt.interpreterBytes, "interpreterBytes")
@@ -178,9 +239,6 @@ export function assertPythonProducerReceipt(directory: string, original: Buffer,
   const digest = sha256(archive)
   assert.equal(digest, assets[archiveName], archiveName)
   const { descriptor, files } = decode(archive, inventory, digest)
-  const generated = Array.from(files.keys()).filter((name) =>
-    name.startsWith(`${generatedPrefix}/`),
-  )
-  assert.deepEqual(generated.toSorted(), generatedFiles, "Unexpected generated Python files")
+  assertSelectedStdlibArchive(files)
   return { receipt, descriptor, releaseDescriptor: verified.descriptor }
 }

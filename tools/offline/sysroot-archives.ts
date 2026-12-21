@@ -4,7 +4,7 @@ import {
   type WasiLibcPin,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import type { CanonicalFamily } from "../release-schema.ts"
+import { FAMILY, type KnownFamily } from "../release-schema.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
 import { familyKeySpecs, isStagedProgramFamily } from "../staged-cache/program-key.ts"
 
@@ -16,8 +16,11 @@ export interface OfflineSysrootArchives {
   readonly cxxSysrootArchivesByTarget?: ReadonlyMap<WasiTarget, Uint8Array>
 }
 
-export function requiresCxxSysroot(family: CanonicalFamily): boolean {
-  return isStagedProgramFamily(family) && familyKeySpecs[family].cpp === true
+export function requiresCxxSysroot(family: KnownFamily): boolean {
+  return (
+    family === FAMILY.BLENDER ||
+    (isStagedProgramFamily(family) && familyKeySpecs[family].cpp === true)
+  )
 }
 
 function stripSysrootArchiveFiles(
@@ -52,7 +55,7 @@ function stripSysrootArchiveFiles(
 
 /** The SDK ships C++ headers and libraries as a separate overlay for the same triple. */
 export function verifiedSysrootFiles(
-  family: CanonicalFamily,
+  family: KnownFamily,
   target: WasiTarget,
   pin: WasiLibcPin,
   archives: OfflineSysrootArchives,

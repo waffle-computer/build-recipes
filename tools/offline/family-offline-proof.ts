@@ -11,7 +11,7 @@ import {
   type WasiGuestVerification,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { readFamilyInventory, type OnboardedFamily } from "../family-spec.ts"
+import { readFamilyInventory } from "../family-spec.ts"
 import { guestVerification, findLinkedRoute } from "../linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
@@ -37,7 +37,7 @@ import {
   PYTHON_STDLIB_FILENAME,
   verifyPythonProducerReceipt,
 } from "../payloads/python-descriptor.ts"
-import { FAMILY } from "../release-schema.ts"
+import { FAMILY, type KnownFamily } from "../release-schema.ts"
 import {
   readCacheFileSafe,
   readPinnedUpstreamArchive,
@@ -58,8 +58,7 @@ import {
   type RebuiltRawArtifactSummary,
 } from "./offline-raw-rebuild.ts"
 import {
-  isUpstreamArchiveFamily,
-  pinnedUpstreamArchivesForFamily,
+  pinnedUpstreamArchivesForReleaseFamily,
   upstreamArchiveEntryPath,
   type PinnedUpstreamArchive,
 } from "./upstream-archives.ts"
@@ -81,13 +80,17 @@ const REPLAY_RUNNER = {
 
 type ReplayRunnerKind = (typeof REPLAY_RUNNER)[keyof typeof REPLAY_RUNNER]
 
-const BUN_BUILT_FAMILIES = new Set<OnboardedFamily>([FAMILY.COREUTILS, FAMILY.FINDUTILS])
+const BUN_BUILT_FAMILIES = new Set<KnownFamily>([
+  FAMILY.BLENDER,
+  FAMILY.COREUTILS,
+  FAMILY.FINDUTILS,
+])
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
 const REPLAY_SCRIPT_PATH = resolve(import.meta.dirname, "replay-stage-program.ts")
 
 export interface FamilyOfflineProofOptions {
   readonly repoRoot: string
-  readonly family: OnboardedFamily
+  readonly family: KnownFamily
   readonly packageRoot: string
   readonly sourceCommit: string
   readonly lock: WaffleSdkLock
@@ -121,7 +124,7 @@ function defaultWasiLibcArchiveDir(repoRoot: string): string {
   return resolve(repoRoot, ".waffle-cache", "wasi-libc", "archives")
 }
 
-function defaultReplayRunnerForFamily(family: OnboardedFamily): ReplayRunnerKind {
+export function defaultReplayRunnerForFamily(family: KnownFamily): ReplayRunnerKind {
   return BUN_BUILT_FAMILIES.has(family) ? REPLAY_RUNNER.BUN : REPLAY_RUNNER.NODE
 }
 
@@ -159,7 +162,7 @@ async function readVerifiedLibcArchive(
   return bytes
 }
 
-function resolveTrackedPathsForFamily(repoRoot: string, family: OnboardedFamily): string[] {
+function resolveTrackedPathsForFamily(repoRoot: string, family: KnownFamily): string[] {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
     requiredSourceInputsForFamily(family)
   const paths = new Set<string>([`packages/${family}`])
@@ -188,17 +191,17 @@ function readCachedSdkDependencyBytes(
   return bytes
 }
 
-function buildUpstreamArchiveExtraEntries(
+export function buildUpstreamArchiveExtraEntries(
   repoRoot: string,
-  family: OnboardedFamily,
+  family: KnownFamily,
   upstreamArchiveDir: string | undefined,
 ): { readonly archives: readonly PinnedUpstreamArchive[]; readonly entries: readonly TarEntry[] } {
-  if (!isUpstreamArchiveFamily(family)) return { archives: [], entries: [] }
+  const archives = pinnedUpstreamArchivesForReleaseFamily(family, repoRoot)
+  if (archives.length === 0) return { archives: [], entries: [] }
   assert.ok(
     upstreamArchiveDir !== undefined && upstreamArchiveDir.trim().length > 0,
     `Offline proof for ${family} requires WAFFLE_UPSTREAM_ARCHIVE_DIR with verified pinned upstream archives`,
   )
-  const archives = pinnedUpstreamArchivesForFamily(family, repoRoot)
   const entries = archives.map((archive) => {
     const bytes = readPinnedUpstreamArchive(upstreamArchiveDir, archive)
     return {
@@ -236,7 +239,7 @@ function verifyHydratedUpstreamArchives(
  * metadata (`routeId`, exact `target`, and `resolveCanonicalCommandForRoute` aliases).
  */
 export function resolveRawWasmPathForProgram(
-  family: OnboardedFamily,
+  family: KnownFamily,
   programId: string,
   target: WasiTarget,
   rawRoutes: readonly RawRouteInput[],
@@ -245,7 +248,7 @@ export function resolveRawWasmPathForProgram(
 }
 
 function verificationForProgram(
-  family: OnboardedFamily,
+  family: KnownFamily,
   program: string,
   target: WasiTarget,
 ): WasiGuestVerification {
@@ -351,7 +354,7 @@ function runArchivedStageProgramReplay(params: {
   })
 }
 
-function publicFilenameForAdmitted(family: OnboardedFamily, relPath: string): string {
+function publicFilenameForAdmitted(family: KnownFamily, relPath: string): string {
   const base = basename(relPath)
   if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
     return `${family}-NOTICES.txt`
@@ -360,7 +363,7 @@ function publicFilenameForAdmitted(family: OnboardedFamily, relPath: string): st
 }
 
 function assertPublicArtifactBinding(
-  family: OnboardedFamily,
+  family: KnownFamily,
   relPath: string,
   bytes: Uint8Array,
   publicByFilename: ReadonlyMap<string, PublicArtifactSummary>,

@@ -98,7 +98,7 @@ jobs:
     name: Build (${{ matrix.family }})
     needs: [preflight]
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: ${{ matrix.family == 'blender' && 350 || 35 }}
     strategy:
       fail-fast: false
       max-parallel: 6

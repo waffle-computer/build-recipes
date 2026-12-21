@@ -28,10 +28,10 @@ import {
 } from "./program-spdx.ts"
 import {
   BASE_FAMILIES,
-  CANONICAL_PROGRAMS,
   COPYLEFT_OPT_IN_FAMILIES,
+  RELEASE_PROGRAMS,
   requiredTargetsForFamily,
-  type CanonicalFamily,
+  type KnownFamily,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 import type { EmbeddedLicenseMarker } from "./script-templates.ts"
@@ -134,7 +134,7 @@ export interface CargoGraphInput {
 }
 
 export interface CollectSpdxClosureOptions {
-  readonly family: CanonicalFamily
+  readonly family: KnownFamily
   readonly packageName: string
   readonly packageVersion: string
   readonly declaredSpdx: string
@@ -182,7 +182,7 @@ function readVerifiedAdmittedArtifact(
  * Determine fixed license policy strictly from canonical base and opt-in sets.
  * Never infer permission from a requested subset.
  */
-export function familyLicensePolicy(family: CanonicalFamily): {
+export function familyLicensePolicy(family: KnownFamily): {
   readonly inBaseClosure: boolean
   readonly policy: LicensePolicy
 } {
@@ -256,14 +256,14 @@ function loadAdmittedNotices(options: CollectSpdxClosureOptions): VerifiedNotice
 }
 
 function assertFamilyProgramArtifactsPresent(
-  family: CanonicalFamily,
+  family: KnownFamily,
   artifacts: readonly AdmittedLogicalArtifact[],
 ): void {
   const actualIds = artifacts
     .filter((artifact) => wasmFile.test(artifact.path))
     .map((artifact) => basename(artifact.path, ".wasm"))
     .toSorted()
-  const expectedIds = Array.from(CANONICAL_PROGRAMS[family]).toSorted()
+  const expectedIds = Array.from(RELEASE_PROGRAMS[family]).toSorted()
   assert.deepEqual(
     actualIds,
     expectedIds,
@@ -323,7 +323,7 @@ function linkedLibraryDeclarations(
 
 function collectLinkedLibraryComponent(
   library: LinkedLibraryDeclaration,
-  family: CanonicalFamily,
+  family: KnownFamily,
   admittedNotices: readonly VerifiedNoticeArtifact[],
   policy: LicensePolicy,
   licenseRegistry: Map<string, LicenseTextRecord>,
@@ -371,7 +371,7 @@ function matchCargoAdmittedNotices(
   pkgVersion: string,
   noticeSections: readonly NoticeSection[],
   admittedNotices: readonly VerifiedNoticeArtifact[],
-  family: CanonicalFamily,
+  family: KnownFamily,
   licenseRegistry: Map<string, LicenseTextRecord>,
 ): { readonly path: string; readonly sha256: string }[] {
   assert.ok(
@@ -405,7 +405,7 @@ function matchCargoAdmittedNotices(
 
 function buildCargoSpdxComponent(
   pkg: Record<string, unknown>,
-  family: CanonicalFamily,
+  family: KnownFamily,
   policy: LicensePolicy,
   admittedNotices: readonly VerifiedNoticeArtifact[],
   licenseRegistry: Map<string, LicenseTextRecord>,
@@ -447,10 +447,7 @@ function buildCargoSpdxComponent(
   }
 }
 
-function resolveGraphTargets(
-  graph: CargoGraphInput,
-  family: CanonicalFamily,
-): readonly WasiTarget[] {
+function resolveGraphTargets(graph: CargoGraphInput, family: KnownFamily): readonly WasiTarget[] {
   const allowed = new Set<WasiTarget>(requiredTargetsForFamily(family))
   if (graph.targets === undefined) return Array.from(allowed)
   assert.ok(graph.targets.length > 0, `${family}: Cargo graph targets must be non-empty`)
@@ -466,7 +463,7 @@ function resolveGraphTargets(
 
 function collectGraphSelectedPackages(
   graph: CargoGraphInput,
-  family: CanonicalFamily,
+  family: KnownFamily,
   coveredTargets: Set<WasiTarget>,
 ): Map<string, Record<string, unknown>> {
   const targets = resolveGraphTargets(graph, family)
@@ -491,7 +488,7 @@ function collectGraphSelectedPackages(
 
 function collectCargoComponents(
   graphs: readonly CargoGraphInput[],
-  family: CanonicalFamily,
+  family: KnownFamily,
   policy: LicensePolicy,
   admittedNotices: readonly VerifiedNoticeArtifact[],
   licenseRegistry: Map<string, LicenseTextRecord>,

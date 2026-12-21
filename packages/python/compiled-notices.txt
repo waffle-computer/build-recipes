@@ -828,10 +828,6 @@ This software comes with no warranty. Use at your own risk.
  * See the sre.c file for information on usage and redistribution.
  */
 
-## cpython / Modules/_testlimitedcapi/build.c
-
-/* Test Py_GetCopyright() */
-
 ## cpython / Modules/addrinfo.h
 
 /*

@@ -1,16 +1,45 @@
 import { expect, test } from "bun:test"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, readWasiLibcPin, wasiTarget } from "@waffle-os/runtime/tooling"
+import { ensureMesonVenv } from "../packages/wink/scripts/build-wink.ts"
+import { applyEnvOverrides, restoreEnv } from "../packages/wink/scripts/common.ts"
+import { downloadAllAssets } from "./provision-wasi-libc.ts"
 import {
   FAMILY_BUILD_GATES,
   FAMILY_RESTORE_GATES,
   FAMILY_VERIFY_GATES,
   ONBOARDED_FAMILIES_LIST,
+  QUALIFICATION_MODE,
+  readFamilyInventory,
+  requiredGatesForFamily,
 } from "../tools/family-spec.ts"
-import type { OfflineRawRebuildContext } from "../tools/offline/family-offline-proof.ts"
-import { FAMILY } from "../tools/release-schema.ts"
+import {
+  assertBlenderThreadMemory,
+  BLENDER_THREAD_MAXIMUM_PAGES,
+  findLinkedRoute,
+} from "../tools/linked-artifacts.ts"
+import { linkedImports } from "../tools/linked-imports.ts"
+import {
+  defaultReplayRunnerForFamily,
+  type OfflineRawRebuildContext,
+} from "../tools/offline/family-offline-proof.ts"
+import {
+  BLENDER_CONTRACT,
+  BLENDER_LINKED_ROUTE_ID,
+  BLENDER_PROGRAM_ID,
+  FAMILY,
+} from "../tools/release-schema.ts"
 import { parseCliArgs } from "./build-family.ts"
-import { buildFamilySpecs, pkgDir } from "./build-family-specs.ts"
+import {
+  blenderProducerSpec,
+  buildFamilySpecs,
+  pkgDir,
+  producerSpecForFamily,
+  rawRoutesForFamily,
+  REPO_ROOT,
+} from "./build-family-specs.ts"
 
 test.each(ONBOARDED_FAMILIES_LIST)(
   "%s verify steps are exactly its required verify gates",
@@ -22,20 +51,26 @@ test.each(ONBOARDED_FAMILIES_LIST)(
 
 test("btop prepares pinned sources for cold and restored bundles and regenerates notices", () => {
   const { family, prepareOnly } = parseCliArgs(["btop", "--prepare-only"])
+  expect(family).toBe(FAMILY.BTOP)
   expect(prepareOnly).toBe(true)
-  const spec = buildFamilySpecs()[family]
+  const spec = producerSpecForFamily(FAMILY.BTOP)
   expect(spec.prepareSteps).toEqual([
-    { name: "btop:prepare", cwd: pkgDir(family), command: "bun", args: ["run", "prepare:source"] },
+    {
+      name: "btop:prepare",
+      cwd: pkgDir(FAMILY.BTOP),
+      command: "bun",
+      args: ["run", "prepare:source"],
+    },
   ])
   expect<readonly string[]>(spec.buildSteps.map((step) => step.name)).toEqual(
-    FAMILY_BUILD_GATES[family],
+    FAMILY_BUILD_GATES[FAMILY.BTOP],
   )
-  const restored = spec.postRestoreBuildSteps.map((step) => step.name)
+  const restored = (spec.postRestoreBuildSteps ?? []).map((step) => step.name)
   expect<readonly string[]>(["btop:staged-cache:restore"].concat(restored)).toEqual(
-    FAMILY_RESTORE_GATES[family],
+    FAMILY_RESTORE_GATES[FAMILY.BTOP],
   )
   expect(spec.rawRoutes).toEqual([
-    { routeId: "btop-upstream-cxx", wasmPath: join(pkgDir(family), ".build/btop.wasm") },
+    { routeId: "btop-upstream-cxx", wasmPath: join(pkgDir(FAMILY.BTOP), ".build/btop.wasm") },
   ])
 })
 
@@ -80,4 +115,154 @@ test("btop rebuilds the raw file offline only with the hydrated threaded sysroot
     ],
   ])
   expect(routes).toEqual([{ routeId: "btop-upstream-cxx", wasmPath: "/output/btop.wasm" }])
+})
+
+function wasmWithSharedMemoryMax(maxPages: number): Uint8Array {
+  const leb = (value: number): number[] => {
+    const out: number[] = []
+    let remaining = value
+    do {
+      let byte = remaining & 0x7f
+      remaining >>>= 7
+      if (remaining !== 0) byte |= 0x80
+      out.push(byte)
+    } while (remaining !== 0)
+    return out
+  }
+  // Minimal valid Wasm module importing `env.memory` with shared limits (flags=0x03, min=16, max=maxPages).
+  const modName = [0x03, 0x65, 0x6e, 0x76] // "env"
+  const fieldName = [0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79] // "memory"
+  const importBody = [0x01].concat(modName, fieldName, [0x02, 0x03], leb(16), leb(maxPages))
+  return Uint8Array.from(
+    [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x02].concat(
+      leb(importBody.length),
+      importBody,
+    ),
+  )
+}
+
+test("blender CLI producer path, linked memory cap, inventory, and workflow action stay aligned", () => {
+  const parsed = parseCliArgs(["blender", "--prepare-only"])
+  expect(parsed.family).toBe(FAMILY.BLENDER)
+  expect(parsed.prepareOnly).toBe(true)
+  expect(parsed.skipBuild).toBe(false)
+  expect(() => parseCliArgs(["blender", "--staged-cache-dir", "/tmp/blender-cache"])).toThrow(
+    /does not support --staged-cache-dir/,
+  )
+
+  const spec = producerSpecForFamily(FAMILY.BLENDER)
+  expect(spec).toEqual(blenderProducerSpec())
+  expect(spec.family).toBe(FAMILY.BLENDER)
+  expect(spec.prepareSteps.map((step) => step.name)).toEqual([
+    "blender:test-data",
+    "blender:configure",
+  ])
+  expect<readonly string[]>(spec.buildSteps.map((step) => step.name)).toEqual(
+    FAMILY_BUILD_GATES[FAMILY.BLENDER],
+  )
+  expect<readonly string[]>(spec.verifySteps.map((step) => step.name)).toEqual(
+    FAMILY_VERIFY_GATES[FAMILY.BLENDER],
+  )
+  expect(spec.postRestoreBuildSteps).toBeUndefined()
+  expect(() =>
+    requiredGatesForFamily(FAMILY.BLENDER, QUALIFICATION_MODE.STAGED_CACHE_RESTORE),
+  ).toThrow(/does not support staged-cache-restore/)
+  const stageStep = spec.buildSteps.find((step) => step.name === "blender:stage")
+  expect(stageStep?.command).toBe(defaultReplayRunnerForFamily(FAMILY.BLENDER))
+  const requiredGates = requiredGatesForFamily(FAMILY.BLENDER)
+  for (const gate of [
+    "blender:test-data",
+    "blender:install",
+    "blender:stage",
+    "blender:test:unit",
+  ]) {
+    expect(requiredGates).toContain(gate)
+  }
+
+  expect(rawRoutesForFamily(FAMILY.BLENDER)).toEqual([
+    {
+      routeId: BLENDER_LINKED_ROUTE_ID,
+      wasmPath: join(pkgDir(FAMILY.BLENDER), ".build/install/usr/bin/blender.wasm"),
+    },
+  ])
+  const route = findLinkedRoute(FAMILY.BLENDER, BLENDER_PROGRAM_ID, WASI_THREADS_TARGET)
+  expect(route?.id).toBe(BLENDER_LINKED_ROUTE_ID)
+  expect(route?.threadMaximumPages).toBe(BLENDER_THREAD_MAXIMUM_PAGES)
+  expect(BLENDER_THREAD_MAXIMUM_PAGES).toBe(61440)
+  expect(linkedImports.has(`${BLENDER_LINKED_ROUTE_ID}/${BLENDER_PROGRAM_ID}`)).toBe(true)
+  assertBlenderThreadMemory(wasmWithSharedMemoryMax(BLENDER_THREAD_MAXIMUM_PAGES))
+  expect(() => assertBlenderThreadMemory(wasmWithSharedMemoryMax(512))).toThrow(
+    /threaded memory maximum differs/,
+  )
+
+  const inventory = readFamilyInventory(REPO_ROOT, FAMILY.BLENDER)
+  expect(inventory.files).toEqual([
+    "dist/blender.wasm",
+    "dist/blender-program.json",
+    "dist/blender.wasm.gz",
+    "dist/blender.wasm.br",
+    "dist/blender-resources.tgz",
+    "dist/THIRD_PARTY_NOTICES.txt",
+  ])
+  expect(inventory.programs).toEqual([
+    {
+      id: BLENDER_PROGRAM_ID,
+      target: WASI_THREADS_TARGET,
+      path: BLENDER_CONTRACT.installPath,
+      aliases: [],
+    },
+  ])
+
+  const action = readFileSync(join(REPO_ROOT, ".github/actions/build-family/action.yml"), "utf8")
+  expect(action).toContain("inputs.family == 'blender'")
+  expect(action).toContain("inputs.family == 'btop' || inputs.family == 'blender'")
+})
+
+test("wink meson host environment fails closed offline when absent and succeeds once pre-provisioned", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-wink-meson-env-"))
+  const cacheDir = join(scratch, "wink-sources")
+  const archiveDir = join(scratch, "archives")
+  mkdirSync(archiveDir, { recursive: true })
+  const saved = applyEnvOverrides({
+    WAFFLE_WINK_SOURCE_CACHE: cacheDir,
+    WAFFLE_UPSTREAM_ARCHIVE_DIR: archiveDir,
+  })
+  try {
+    expect(() => ensureMesonVenv()).toThrow(
+      /Strict offline mode .* missing pre-populated meson venv/,
+    )
+
+    delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+    const provisioned = ensureMesonVenv({
+      runProvision: (venvDir, pythonBin) => {
+        const binDir = join(venvDir, "bin")
+        mkdirSync(binDir, { recursive: true })
+        writeFileSync(join(binDir, "meson"), "#!/bin/sh\nexit 0\n")
+        writeFileSync(pythonBin, "#!/bin/sh\nexit 0\n")
+        chmodSync(join(binDir, "meson"), 0o755)
+        chmodSync(pythonBin, 0o755)
+      },
+    })
+    expect(provisioned.mesonBin).toBe(join(cacheDir, "meson-venv", "bin", "meson"))
+
+    process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = archiveDir
+    const offlineCheck = ensureMesonVenv()
+    expect(offlineCheck).toEqual(provisioned)
+  } finally {
+    restoreEnv(saved)
+    rmSync(scratch, { recursive: true, force: true })
+  }
+})
+
+test("provision-wasi-libc --download-all includes source, C sysroots, and C++ sysroots", () => {
+  const runtimeRoot = join(REPO_ROOT, "node_modules", "@waffle-os", "runtime")
+  const pin = readWasiLibcPin(runtimeRoot)
+  const assets = downloadAllAssets(pin)
+  const assetNames = assets.map((entry) => entry.asset)
+  expect(assets).toHaveLength(5)
+  expect(assetNames).toContain(pin.sourceAsset)
+  expect(assetNames).toContain(pin.sysroots[wasiTarget].asset)
+  expect(assetNames).toContain(pin.sysroots[WASI_THREADS_TARGET].asset)
+  expect(assetNames).toContain(pin.cxxSysroots[wasiTarget].asset)
+  expect(assetNames).toContain(pin.cxxSysroots[WASI_THREADS_TARGET].asset)
 })

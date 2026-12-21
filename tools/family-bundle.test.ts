@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import {
   assertSafeBundleTargetDirectory,
   publishStagedBundleDirectory,
@@ -38,7 +38,13 @@ import { computeFamilyInputDigest } from "./staged-cache/program-key.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { collectFamilySpdxClosure, SPDX_COMPONENT_ROLE } from "./program-license-closure.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
-import { expectedMediaTypeForFilename, WASI_TARGETS } from "./release-schema.ts"
+import { BLENDER_THREAD_MAXIMUM_PAGES } from "./linked-artifacts.ts"
+import {
+  BLENDER_RESOURCES_FILENAME,
+  BLENDER_SITE_PACKAGES_DIR,
+  createBlenderResourcesTarGz,
+} from "./payloads/blender.ts"
+import { expectedMediaTypeForFilename, FAMILY, WASI_TARGETS } from "./release-schema.ts"
 import {
   readCacheFileSafe,
   readCommittedSdkLock,
@@ -342,6 +348,292 @@ function checkBrowserEvidence(bundleDir: string, base: FamilyBundleManifest, col
   writeManifest(bundleDir, { ...manifest, evidenceFiles: evidenceFiles.slice(1) })
   expect(verify).toThrow(/Missing required browser helper/)
 }
+
+function minimalThreadedWasiGuest(maxPages: number): Uint8Array {
+  const typeSection = wasmSection(
+    1,
+    [0x03, 0x60, 0x01, 0x7f, 0x01, 0x7f, 0x60, 0x00, 0x00, 0x60, 0x02, 0x7f, 0x7f, 0x00],
+  )
+  const importSection = wasmSection(
+    2,
+    [0x02].concat(
+      encodeName("env"),
+      encodeName("memory"),
+      [0x02, 0x03],
+      encodeU32(16384),
+      encodeU32(maxPages),
+      encodeName("wasi"),
+      encodeName("thread-spawn"),
+      [0x00, 0x00],
+    ),
+  )
+  const funcSection = wasmSection(3, [0x02, 0x01, 0x02])
+  const exportSection = wasmSection(
+    7,
+    [0x02].concat(
+      encodeName("_start"),
+      [0x00, 0x01],
+      encodeName("wasi_thread_start"),
+      [0x00, 0x02],
+    ),
+  )
+  const codeSection = wasmSection(10, [0x02].concat(wasmBody([]), wasmBody([])))
+  const targetFeatures = wasmSection(
+    0,
+    encodeName("target_features").concat(
+      [0x02, 0x2b],
+      encodeName("atomics"),
+      [0x2b],
+      encodeName("bulk-memory"),
+    ),
+  )
+  return new Uint8Array(
+    [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00].concat(
+      typeSection,
+      importSection,
+      funcSection,
+      exportSection,
+      codeSection,
+      targetFeatures,
+    ),
+  )
+}
+
+function createBlenderFixtureRepo(root: string): {
+  readonly fixtureRepoRoot: string
+  readonly resourcesDir: string
+} {
+  const fixtureRepoRoot = join(root, "fixture-repo")
+  for (const rel of [
+    "packages/blender/package-artifacts.json",
+    "packages/blender/LICENSE",
+    "packages/blender/licenses/COPYING.txt",
+    "packages/blender/licenses/release-license-license.md.txt",
+    "packages/static-libs/sources.lock.json",
+    "packages/wink/sources.lock.json",
+    "packages/epoxy-wink/sources.lock.json",
+    "packages/webgpu-sdk/sources.lock.json",
+    "packages/python/third-party/cpython/provenance.json",
+  ]) {
+    const dest = join(fixtureRepoRoot, rel)
+    mkdirSync(dirname(dest), { recursive: true })
+    cpSync(join(REPO_ROOT, rel), dest)
+  }
+  const resourcesDir = join(root, "blender-resources")
+  const writeRes = (rel: string, content: string | Buffer) => {
+    const full = join(resourcesDir, rel)
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, content)
+  }
+  writeRes("datafiles/colormanagement/config.ocio", "ocio_profile_version: 2\n")
+  writeRes("datafiles/fonts/Inter.woff2", "woff2-fixture")
+  writeRes("scripts/modules/bpy/utils/__init__.py", "# bpy.utils\n")
+
+  const rawLock = JSON.parse(
+    readFileSync(join(REPO_ROOT, "packages/blender/sources.lock.json"), "utf8"),
+  ) as {
+    pythonPackages: Record<string, { licenses: { path: string; sha256: string }[] }>
+  }
+  for (const [pkgName, entry] of Object.entries(rawLock.pythonPackages)) {
+    for (const lic of entry.licenses) {
+      const content = Buffer.from(`fixture license for ${pkgName} (${lic.path})\n`)
+      writeRes(`${BLENDER_SITE_PACKAGES_DIR}/${lic.path}`, content)
+      lic.sha256 = sha256Hex(content)
+    }
+  }
+  const lockDest = join(fixtureRepoRoot, "packages/blender/sources.lock.json")
+  mkdirSync(dirname(lockDest), { recursive: true })
+  writeFileSync(lockDest, `${JSON.stringify(rawLock, null, 2)}\n`)
+  return { fixtureRepoRoot, resourcesDir }
+}
+
+async function createValidBlenderBundle(root: string) {
+  const { fixtureRepoRoot, resourcesDir } = createBlenderFixtureRepo(root)
+  const lock = readCommittedSdkLock(REPO_ROOT)
+  const cacheDir = defaultSdkCacheDir(REPO_ROOT)
+  const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir })
+  const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir })
+  const optimizerExecutable = await resolvePinnedOptimizer(sdk, cacheDir, root)
+  const nativePrep = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling, {
+    expectedBinarySha256: cli.binarySha256,
+  })
+  const bundleDir = join(root, "bundle-blender")
+  const publicDir = join(bundleDir, "public")
+  const evidenceDir = join(bundleDir, "evidence")
+  mkdirSync(publicDir, { recursive: true })
+  mkdirSync(evidenceDir, { recursive: true })
+  const rawWasmPath = join(root, "blender-raw.wasm")
+  writeFileSync(rawWasmPath, minimalThreadedWasiGuest(BLENDER_THREAD_MAXIMUM_PAGES))
+  try {
+    sdk.tooling.stageProgram(
+      rawWasmPath,
+      join(publicDir, "blender.wasm"),
+      {
+        profile: sdk.tooling.VerificationMode.None,
+        target: WASI_TARGETS.wasip1Threads,
+        threadMaximumPages: BLENDER_THREAD_MAXIMUM_PAGES,
+      },
+      undefined,
+      { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+    )
+  } finally {
+    cli.dispose()
+  }
+
+  const { archive: resourcesArchive } = createBlenderResourcesTarGz(resourcesDir, {
+    repoRoot: fixtureRepoRoot,
+  })
+  writeFileSync(join(publicDir, BLENDER_RESOURCES_FILENAME), resourcesArchive)
+  writeFileSync(join(publicDir, "blender-NOTICES.txt"), `${wasiLibcNotices()}\n`)
+  const meta = FAMILY_LICENSE_METADATA[FAMILY.BLENDER]
+  const licenseFiles = meta.packageLicenseFiles.concat(meta.extraLicenseFiles)
+  for (const lic of licenseFiles) {
+    writeFileSync(join(publicDir, lic.publicFilename), "fixture license\n")
+  }
+  const publicNames = [
+    "blender.wasm",
+    "blender.wasm.gz",
+    "blender.wasm.br",
+    "blender-program.json",
+    BLENDER_RESOURCES_FILENAME,
+    "blender-NOTICES.txt",
+  ]
+    .concat(licenseFiles.map((lic) => lic.publicFilename))
+    .toSorted()
+  const admitted = admitProgramArtifacts(publicDir, {
+    family: FAMILY.BLENDER,
+    files: publicNames,
+    recipeRoot: join(fixtureRepoRoot, "packages/blender"),
+    requireCompanions: true,
+    requireWasiLibcNotice: true,
+  })
+  const publicFiles: FamilyBundlePublicFile[] = publicNames.map((filename) => {
+    const bytes = readFileSync(join(publicDir, filename))
+    const mediaType = expectedMediaTypeForFilename(filename)
+    if (!mediaType) throw new Error(`Missing media type for ${filename}`)
+    return {
+      logicalPath: filename,
+      filename,
+      bytes: bytes.byteLength,
+      sha256: sha256Hex(bytes),
+      mediaType,
+    }
+  })
+  const spdx = collectFamilySpdxClosure({
+    family: FAMILY.BLENDER,
+    packageName: FAMILY.BLENDER,
+    packageVersion: "0.0.0",
+    declaredSpdx: meta.declaredSpdx,
+    packageLicensePaths: meta.packageLicenseFiles.map((entry) => entry.publicFilename),
+    admittedRoot: publicDir,
+    artifacts: publicFiles.map((file) => ({
+      path: file.filename,
+      bytes: file.bytes,
+      sha256: file.sha256,
+    })),
+    upstreams: deriveUpstreamsFromSourceLock(fixtureRepoRoot, FAMILY.BLENDER),
+  })
+  const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`
+  writeFileSync(join(evidenceDir, "spdx.json"), spdxJson)
+  const inventory = readFamilyInventory(fixtureRepoRoot, FAMILY.BLENDER)
+  const manifest: FamilyBundleManifest = {
+    schema: FAMILY_BUNDLE_SCHEMA,
+    qualificationMode: QUALIFICATION_MODE.FULL,
+    family: FAMILY.BLENDER,
+    sourceDirectory: "packages/blender",
+    sourceCommit: SAMPLE_COMMIT,
+    sourceTree: SAMPLE_TREE,
+    runId: "9001",
+    runAttempt: "2",
+    waffleHostInterface: lock.runtime.waffleHostInterface,
+    sdkLockSha256: SAMPLE_LOCK_SHA,
+    programs: inventory.programs.map((program) => ({
+      id: program.id,
+      target: program.target,
+      path: program.path,
+      aliases: program.aliases,
+      wasm: `${program.id}.wasm`,
+      gzip: `${program.id}.wasm.gz`,
+      brotli: `${program.id}.wasm.br`,
+      derivation: `${program.id}-program.json`,
+      prepared: admitted.programs[0]!.prepared,
+    })),
+    publicFiles,
+    spdxSha256: sha256Hex(spdxJson),
+    gates: requiredGatesForFamily(FAMILY.BLENDER, QUALIFICATION_MODE.FULL).map((name) => ({
+      name,
+      passed: true,
+    })),
+    payloads: admitted.payloads.map(({ path: _path, ...payload }) => payload),
+  }
+  writeManifest(bundleDir, manifest)
+  return { fixtureRepoRoot, bundleDir, manifest, spdx }
+}
+
+test("blender bundle enforces 50-component SPDX closure, required gates, and 3.75 GiB thread memory cap", async () => {
+  const root = mkdtempSync(join(tmpdir(), "waffle-blender-bundle-"))
+  try {
+    const { fixtureRepoRoot, bundleDir, manifest, spdx } = await createValidBlenderBundle(root)
+    const verified = verifyFamilyBundleDirectory(bundleDir, FAMILY.BLENDER, {
+      repoRoot: fixtureRepoRoot,
+    })
+    expect(verified.manifest.family).toBe(FAMILY.BLENDER)
+
+    // Removing a linked static library component (manifold) fails closed.
+    const missingManifold = cloneBundle(bundleDir, root, "missing-manifold")
+    const spdxNoManifold = `${JSON.stringify(
+      { ...spdx, components: spdx.components.filter((entry) => entry.name !== "manifold") },
+      null,
+      2,
+    )}\n`
+    writeFileSync(join(missingManifold, "evidence/spdx.json"), spdxNoManifold)
+    writeManifest(missingManifold, { ...manifest, spdxSha256: sha256Hex(spdxNoManifold) })
+    expect(() =>
+      verifyFamilyBundleDirectory(missingManifold, FAMILY.BLENDER, { repoRoot: fixtureRepoRoot }),
+    ).toThrow(/SPDX upstream component count/)
+
+    // Removing a font component (DejaVu Sans Mono) fails closed.
+    const missingFont = cloneBundle(bundleDir, root, "missing-font")
+    const spdxNoFont = `${JSON.stringify(
+      { ...spdx, components: spdx.components.filter((entry) => entry.name !== "DejaVu Sans Mono") },
+      null,
+      2,
+    )}\n`
+    writeFileSync(join(missingFont, "evidence/spdx.json"), spdxNoFont)
+    writeManifest(missingFont, { ...manifest, spdxSha256: sha256Hex(spdxNoFont) })
+    expect(() =>
+      verifyFamilyBundleDirectory(missingFont, FAMILY.BLENDER, { repoRoot: fixtureRepoRoot }),
+    ).toThrow(/SPDX upstream component count/)
+
+    // Removing wasi-libc fails closed.
+    const missingLibc = cloneBundle(bundleDir, root, "missing-libc")
+    const spdxNoLibc = `${JSON.stringify(
+      {
+        ...spdx,
+        components: spdx.components.filter((entry) => entry.role !== SPDX_COMPONENT_ROLE.WASI_LIBC),
+      },
+      null,
+      2,
+    )}\n`
+    writeFileSync(join(missingLibc, "evidence/spdx.json"), spdxNoLibc)
+    writeManifest(missingLibc, { ...manifest, spdxSha256: sha256Hex(spdxNoLibc) })
+    expect(() =>
+      verifyFamilyBundleDirectory(missingLibc, FAMILY.BLENDER, { repoRoot: fixtureRepoRoot }),
+    ).toThrow(/SPDX closure missing wasi-libc/)
+
+    // Removing a required gate (blender:test-data) fails closed.
+    const missingGate = cloneBundle(bundleDir, root, "missing-gate")
+    writeManifest(missingGate, {
+      ...manifest,
+      gates: manifest.gates.filter((gate) => gate.name !== "blender:test-data"),
+    })
+    expect(() =>
+      verifyFamilyBundleDirectory(missingGate, FAMILY.BLENDER, { repoRoot: fixtureRepoRoot }),
+    ).toThrow(/gates do not match required gate set/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
   test("requires all hash-bound Git browser helpers in cold and restored bundles", async () => {
