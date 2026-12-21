@@ -9,10 +9,14 @@ import {
 } from "../../../tools/family-acceptance.ts"
 import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 import { packageRoot } from "../scripts/build-config.ts"
+import { assertTrimmedIcuBinary, ICU_TRIMMED_PROGRAM } from "./helpers/icu-provenance.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 
 const TEST_DIR = "/workspace/locale-sort-ls"
 const LS_DIR = `${TEST_DIR}/ls-entries`
+const LS_ROOT_SV_DIR = `${TEST_DIR}/ls-root-sv`
+const LS_ROOT_ES_DIR = `${TEST_DIR}/ls-root-es`
+const LS_ROOT_MIXED_DIR = `${TEST_DIR}/ls-root-mixed`
 const SORT_EXECUTABLE = "/usr/bin/sort"
 const LS_EXECUTABLE = "/usr/bin/ls"
 const TEST_TIMEOUT_MS = 60_000
@@ -32,36 +36,6 @@ const LOCALE = {
   ES_ES: "es_ES.UTF-8",
   RU_RU: "ru_RU.UTF-8",
 } as const
-
-interface BinaryMarker {
-  readonly label: string
-  readonly bytes: Buffer
-}
-
-const STRUCTURAL_TAILORING_MARKERS: readonly BinaryMarker[] = [
-  { label: "CollationTailoringV1 Han trie", bytes: Buffer.from("Han\xc3ist", "latin1") },
-  { label: "CollationTailoringV1 compat attribute", bytes: Buffer.from("\x1ecompat", "latin1") },
-  { label: "CollationTailoringV1 phonebk attribute", bytes: Buffer.from("\x1ephonebk", "latin1") },
-  { label: "CollationTailoringV1 unihan attribute", bytes: Buffer.from("\x1eunihan", "latin1") },
-  {
-    label: "CollationReorderingV1 Cyrillic trie",
-    bytes: Buffer.from("-Cyrl\x84hr\x85", "latin1"),
-  },
-  { label: "CollationMetadataV1 fr-CA entry", bytes: Buffer.from("-CA\x85", "latin1") },
-  { label: "CollationTailoringV1 symbol", bytes: Buffer.from("CollationTailoringV1", "utf8") },
-  { label: "CollationReorderingV1 symbol", bytes: Buffer.from("CollationReorderingV1", "utf8") },
-]
-
-const STRUCTURAL_DATETIME_MARKERS: readonly BinaryMarker[] = [
-  { label: "Hijri calendar month data", bytes: Buffer.from("Muharram", "utf8") },
-  { label: "Hebrew calendar month data", bytes: Buffer.from("Tishri", "utf8") },
-  { label: "Persian calendar month data", bytes: Buffer.from("Farvardin", "utf8") },
-  { label: "Ethiopian calendar month data", bytes: Buffer.from("Meskerem", "utf8") },
-  { label: "Coptic calendar month data", bytes: Buffer.from("Tout", "utf8") },
-  { label: "Indian calendar month data", bytes: Buffer.from("Chaitra", "utf8") },
-  { label: "icu_calendar_data symbol", bytes: Buffer.from("icu_calendar_data", "utf8") },
-  { label: "icu_datetime_data symbol", bytes: Buffer.from("icu_datetime_data", "utf8") },
-]
 
 const ENGLISH_MONTHS_SHUFFLED = [
   "DEC",
@@ -91,6 +65,25 @@ const ENGLISH_MONTHS_SORTED = [
   "OCT",
   "NOV",
   "DEC",
+] as const
+
+// Distinguishing inputs whose UCA root order differs from CLDR language tailorings / reordering:
+// - sv_SE tailoring puts å, ä after z; UCA root puts a < å < ä < z.
+// - es_ES tailoring puts ñ after nz as a primary letter; UCA root puts n < ñ < nz < o.
+// - ru_RU reordering puts Cyrillic before Latin; UCA root matches en_US (Latin < Cyrillic < kana < Hangul < Han).
+const SWEDISH_DISTINGUISHING_INPUT = ["z", "a", "\u00e4", "\u00e5"] as const
+const SWEDISH_ROOT_ORDER = ["a", "\u00e5", "\u00e4", "z"] as const
+const SPANISH_DISTINGUISHING_INPUT = ["o", "nz", "\u00f1", "n"] as const
+const SPANISH_ROOT_ORDER = ["n", "\u00f1", "nz", "o"] as const
+const MIXED_SCRIPT_INPUT = [
+  "\u042f",
+  "\u0410",
+  "\u6f22",
+  "\u3042",
+  "\uac00",
+  "\ub098",
+  "z",
+  "a",
 ] as const
 
 const decoder = new TextDecoder()
@@ -140,6 +133,26 @@ async function runSortLines(
   const { text } = await runGuest(session, SORT_EXECUTABLE, ["sort"].concat(args), input, locale)
   assert.ok(text.endsWith("\n"), `Expected trailing newline from sort: ${JSON.stringify(text)}`)
   return text.slice(0, -1).split("\n")
+}
+
+async function createEntryDir(
+  session: FamilyAcceptanceSession,
+  directory: string,
+  entries: readonly string[],
+): Promise<void> {
+  await session.filesystem.mkdirp(directory)
+  for (const entry of entries) {
+    await session.filesystem.writeFile(`${directory}/${entry}`, `${entry}\n`)
+  }
+}
+
+async function runLsLines(
+  session: FamilyAcceptanceSession,
+  directory: string,
+  locale: string,
+): Promise<string[]> {
+  const { text } = await runGuest(session, LS_EXECUTABLE, ["ls", "-1"], "", locale, directory)
+  return text.trimEnd().split("\n")
 }
 
 async function verifyByteOrderLocales(session: FamilyAcceptanceSession): Promise<void> {
@@ -221,7 +234,8 @@ async function verifyRootUcaCollation(session: FamilyAcceptanceSession): Promise
 }
 
 async function verifyMonthsAndNumeric(session: FamilyAcceptanceSession): Promise<void> {
-  for (const locale of [LOCALE.C, LOCALE.C_UTF8, LOCALE.EN_US]) {
+  const monthLocales = [LOCALE.C, LOCALE.C_UTF8, LOCALE.EN_US, LOCALE.DE_DE, LOCALE.FR_FR] as const
+  for (const locale of monthLocales) {
     assert.deepEqual(
       await runSortLines(session, ["-M"], ENGLISH_MONTHS_SHUFFLED, locale),
       Array.from(ENGLISH_MONTHS_SORTED),
@@ -257,38 +271,92 @@ async function verifyMonthsAndNumeric(session: FamilyAcceptanceSession): Promise
   )
 }
 
-async function verifyTailoredLocaleFallbacks(session: FamilyAcceptanceSession): Promise<void> {
+async function verifyRootVsTailoringOnSort(session: FamilyAcceptanceSession): Promise<void> {
   // Hangul Jamo data remains intact, so Korean syllables sort cleanly without CJK Han tailorings.
   assert.deepEqual(
     await runSortLines(session, [], ["\ub2e4", "\uac00", "\ub098"], LOCALE.KO_KR),
     ["\uac00", "\ub098", "\ub2e4"],
-    "ko_KR.UTF-8 Hangul Jamo ordering",
+    "sort ko_KR.UTF-8 Hangul Jamo ordering",
   )
-  for (const locale of [LOCALE.ZH_CN, LOCALE.JA_JP, LOCALE.SV_SE, LOCALE.ES_ES, LOCALE.RU_RU]) {
-    const actual = await runSortLines(session, [], ["b", "a", "-b"], locale)
-    assert.deepEqual(actual, ["a", "-b", "b"], `non-panic UCA root fallback under ${locale}`)
+
+  assert.deepEqual(
+    await runSortLines(session, [], SWEDISH_DISTINGUISHING_INPUT, LOCALE.SV_SE),
+    Array.from(SWEDISH_ROOT_ORDER),
+    "sort sv_SE.UTF-8 uses UCA root order instead of Swedish tailoring",
+  )
+  assert.deepEqual(
+    await runSortLines(session, [], SPANISH_DISTINGUISHING_INPUT, LOCALE.ES_ES),
+    Array.from(SPANISH_ROOT_ORDER),
+    "sort es_ES.UTF-8 uses UCA root order instead of Spanish ñ tailoring",
+  )
+
+  const expectedMixedRoot = await runSortLines(session, [], MIXED_SCRIPT_INPUT, LOCALE.EN_US)
+  assert.equal(expectedMixedRoot[0], "a", "UCA root places Latin before non-Latin scripts")
+  assert.ok(
+    expectedMixedRoot.indexOf("z") < expectedMixedRoot.indexOf("\u0410"),
+    "UCA root places Latin z before Cyrillic А",
+  )
+  assert.ok(
+    expectedMixedRoot.indexOf("\uac00") < expectedMixedRoot.indexOf("\ub098"),
+    "UCA root preserves Hangul Jamo order 가 < 나",
+  )
+
+  for (const locale of [LOCALE.RU_RU, LOCALE.JA_JP, LOCALE.ZH_CN, LOCALE.KO_KR]) {
+    assert.deepEqual(
+      await runSortLines(session, [], MIXED_SCRIPT_INPUT, locale),
+      expectedMixedRoot,
+      `sort ${locale} mixed-script order matches en_US.UTF-8 UCA root`,
+    )
   }
 }
 
 async function verifyLsLocaleAndLongFormat(session: FamilyAcceptanceSession): Promise<void> {
-  await session.filesystem.mkdirp(LS_DIR)
   const names = ["B", "a", "-b", "_a", "01", "0_1"]
-  for (const file of names) {
-    await session.filesystem.writeFile(`${LS_DIR}/${file}`, `${file}\n`)
-  }
+  await createEntryDir(session, LS_DIR, names)
 
   const expectedByteOrder = ["-b", "01", "0_1", "B", "_a", "a"]
   for (const locale of [LOCALE.C, LOCALE.C_UTF8]) {
-    const { text } = await runGuest(session, LS_EXECUTABLE, ["ls", "-1"], "", locale, LS_DIR)
-    assert.deepEqual(text.trimEnd().split("\n"), expectedByteOrder, `ls -1 under ${locale}`)
+    assert.deepEqual(
+      await runLsLines(session, LS_DIR, locale),
+      expectedByteOrder,
+      `ls -1 ${locale}`,
+    )
   }
 
-  const ucaResult = await runGuest(session, LS_EXECUTABLE, ["ls", "-1"], "", LOCALE.EN_US, LS_DIR)
   assert.deepEqual(
-    ucaResult.text.trimEnd().split("\n"),
+    await runLsLines(session, LS_DIR, LOCALE.EN_US),
     ["0_1", "01", "_a", "a", "-b", "B"],
     "ls -1 UCA root order under en_US.UTF-8",
   )
+
+  // Distinguishing root-vs-tailoring checks on ls as well as sort.
+  await createEntryDir(session, LS_ROOT_SV_DIR, SWEDISH_DISTINGUISHING_INPUT)
+  assert.deepEqual(
+    await runLsLines(session, LS_ROOT_SV_DIR, LOCALE.SV_SE),
+    Array.from(SWEDISH_ROOT_ORDER),
+    "ls sv_SE.UTF-8 uses UCA root order instead of Swedish tailoring",
+  )
+
+  await createEntryDir(session, LS_ROOT_ES_DIR, SPANISH_DISTINGUISHING_INPUT)
+  assert.deepEqual(
+    await runLsLines(session, LS_ROOT_ES_DIR, LOCALE.ES_ES),
+    Array.from(SPANISH_ROOT_ORDER),
+    "ls es_ES.UTF-8 uses UCA root order instead of Spanish ñ tailoring",
+  )
+
+  await createEntryDir(session, LS_ROOT_MIXED_DIR, MIXED_SCRIPT_INPUT)
+  const expectedLsMixedRoot = await runLsLines(session, LS_ROOT_MIXED_DIR, LOCALE.EN_US)
+  assert.ok(
+    expectedLsMixedRoot.indexOf("z") < expectedLsMixedRoot.indexOf("\u0410"),
+    "ls UCA root places Latin z before Cyrillic А",
+  )
+  for (const locale of [LOCALE.RU_RU, LOCALE.JA_JP, LOCALE.ZH_CN, LOCALE.KO_KR]) {
+    assert.deepEqual(
+      await runLsLines(session, LS_ROOT_MIXED_DIR, locale),
+      expectedLsMixedRoot,
+      `ls ${locale} mixed-script order matches en_US.UTF-8 UCA root`,
+    )
+  }
 
   const longLinePattern = /^-rw-r--r-- 1 \S+ \S+ \d+ [A-Z][a-z]{2} [ \d]\d \d\d:\d\d \S+$/
   for (const locale of [LOCALE.C, LOCALE.C_UTF8, LOCALE.EN_US]) {
@@ -304,14 +372,8 @@ async function verifyLsLocaleAndLongFormat(session: FamilyAcceptanceSession): Pr
 }
 
 test("staged sort.wasm and ls.wasm structurally omit tailoring and calendar data", () => {
-  const sortBytes = readFileSync(resolve(packageRoot, "dist/sort.wasm"))
-  for (const marker of STRUCTURAL_TAILORING_MARKERS.concat(STRUCTURAL_DATETIME_MARKERS)) {
-    assert.equal(sortBytes.includes(marker.bytes), false, `sort.wasm contains ${marker.label}`)
-  }
-
-  const lsBytes = readFileSync(resolve(packageRoot, "dist/ls.wasm"))
-  for (const marker of STRUCTURAL_TAILORING_MARKERS) {
-    assert.equal(lsBytes.includes(marker.bytes), false, `ls.wasm contains ${marker.label}`)
+  for (const program of [ICU_TRIMMED_PROGRAM.SORT, ICU_TRIMMED_PROGRAM.LS]) {
+    assertTrimmedIcuBinary(program, readFileSync(resolve(packageRoot, "dist", `${program}.wasm`)))
   }
 })
 
@@ -337,7 +399,7 @@ test(
           await verifyByteOrderLocales(session)
           await verifyRootUcaCollation(session)
           await verifyMonthsAndNumeric(session)
-          await verifyTailoredLocaleFallbacks(session)
+          await verifyRootVsTailoringOnSort(session)
           await verifyLsLocaleAndLongFormat(session)
         },
       )

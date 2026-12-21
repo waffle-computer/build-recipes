@@ -15,6 +15,13 @@
     "data/collation_tailoring_v1.rs.data: replaced non-root tailoring tables with IdentifierNotFound stub (dead-stripped by LTO).",
     "data/collation_reordering_v1.rs.data: replaced script reordering tables with IdentifierNotFound stub (dead-stripped by LTO)."
   ],
+  "modifiedFiles": [
+    "Cargo.toml",
+    "data/collation_diacritics_v1.rs.data",
+    "data/collation_metadata_v1.rs.data",
+    "data/collation_reordering_v1.rs.data",
+    "data/collation_tailoring_v1.rs.data"
+  ],
   "verbatimUpstreamFiles": [
     "LICENSE",
     "README.md",

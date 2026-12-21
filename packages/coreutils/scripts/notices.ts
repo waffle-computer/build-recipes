@@ -16,7 +16,13 @@ import envSource from "../provenance/env.source.json" with { type: "json" }
 import envProvenance from "../vendor/uutils-env/provenance.json" with { type: "json" }
 import lsProvenance from "../vendor/uutils-ls/provenance.json" with { type: "json" }
 import icuCollatorDataProvenance from "../vendor/icu-collator-data/provenance.json" with { type: "json" }
-import icuDatetimeProvenance from "../vendor/icu-datetime/provenance.json" with { type: "json" }
+import {
+  ICU_COLLATOR_DATA_DIR,
+  ICU_CRATE_VERSION,
+  ICU_DATETIME_DIR,
+  verifyIcuCollatorDataProvenance,
+  verifyIcuDatetimeStub,
+} from "../tests/helpers/icu-provenance.ts"
 
 interface CargoPackage {
   id: string
@@ -109,41 +115,28 @@ async function verifyVendored(
 }
 await verifyVendored("uu_env", envDirectory, envProvenance)
 await verifyVendored("uu_ls", resolve(root, "vendor/uutils-ls"), lsProvenance)
-/** Each vendored ICU4X crate resolves locally at its pinned version and receipt digests. */
-async function verifyVendoredCrate(
-  directory: string,
-  receipt: {
-    crate: string
-    version: string
-    repository: string
-    revision: string
-    files: Record<string, string>
-  },
-) {
+function assertLocalCrateResolution(crateName: string, version: string, directory: string): void {
   const resolved = metadata.packages.find(
-    (entry) => entry.name === receipt.crate && entry.source === null,
+    (entry) => entry.name === crateName && entry.source === null,
   )
-  assert.ok(resolved, `Vendored ${receipt.crate} is missing from Cargo metadata`)
-  assert.equal(resolved.version, receipt.version)
+  assert.ok(resolved, `Vendored ${crateName} is missing from Cargo metadata`)
+  assert.equal(resolved.version, version)
   assert.equal(dirname(resolved.manifest_path), directory)
-  for (const [path, digest] of Object.entries(receipt.files)) {
-    const source = await readFile(resolve(directory, path))
-    assert.equal(
-      createHash("sha256").update(source).digest("hex"),
-      digest,
-      `Vendored ${receipt.crate} source digest: ${path}`,
-    )
-  }
 }
-await verifyVendoredCrate(resolve(root, "vendor/icu-collator-data"), icuCollatorDataProvenance)
-await verifyVendoredCrate(resolve(root, "vendor/icu-datetime"), icuDatetimeProvenance)
+assertLocalCrateResolution(
+  icuCollatorDataProvenance.crate,
+  icuCollatorDataProvenance.version,
+  ICU_COLLATOR_DATA_DIR,
+)
+await verifyIcuCollatorDataProvenance()
+assertLocalCrateResolution("icu_datetime", ICU_CRATE_VERSION, ICU_DATETIME_DIR)
+verifyIcuDatetimeStub()
 assert.equal(utilitiesSource.repository, fileOperations.repository)
 assert.equal(utilitiesSource.revision, fileOperations.revision)
 assert.equal(utilitiesSource.license.sha256, fileOperations.license.sha256)
 output += `## uutils env source\n\n${envSource.repository} at ${envSource.revision}. Local WASI changes are recorded in vendor/uutils-env/wasi.patch.\n\n`
 output += `## uutils ls source\n\n${lsProvenance.repository} at ${lsProvenance.revision}. Local WASI changes are recorded in vendor/uutils-ls/wasi.patch.\n\n`
 output += `## ICU4X ${icuCollatorDataProvenance.crate} ${icuCollatorDataProvenance.version} source\n\n${icuCollatorDataProvenance.repository} at ${icuCollatorDataProvenance.revision} (${icuCollatorDataProvenance.path}). Local root-only UCA trimming is recorded in vendor/icu-collator-data/provenance.json.\n\n`
-output += `## ICU4X ${icuDatetimeProvenance.crate} ${icuDatetimeProvenance.version} source\n\n${icuDatetimeProvenance.repository} at ${icuDatetimeProvenance.revision} (${icuDatetimeProvenance.path}). Local English-only sort -M fallback is recorded in vendor/icu-datetime/provenance.json.\n\n`
 const clearLicense = await readFile(resolve(root, clearSource.license.localPath))
 assert.equal(
   createHash("sha256").update(clearLicense).digest("hex"),
