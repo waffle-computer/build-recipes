@@ -21,7 +21,9 @@ The qualified C-locale cases cover default listing, `-a`, `-1`, `-d`, absolute a
 
 Waffle binds the cwd route before instantiation. Libc uses that route for the first relative operation. Caller `PWD` is preserved as ordinary environment, so `ls` without an operand or with relative paths follows the launch cwd even when `PWD` is absent or points elsewhere.
 
-Symlink targets, hard-link counts, ACLs, ownership lookup, security contexts, terminal-width parity, non-C locale collation, and recursive large-tree behavior are not qualified. Waffle capabilities remain Waffle's responsibility. No link or permissions substitute is included here.
+Under `C`, `C.UTF-8`, and `POSIX`, `ls` orders directory entries in raw byte order. Under non-C UTF-8 locales such as `en_US.UTF-8`, `de_DE.UTF-8`, and `fr_FR.UTF-8`, `ls` orders names with Unicode UCA root collation (shifted punctuation, quaternary strength, canonical equivalence, and Hangul Jamo). Non-root CLDR collation tailorings and script reordering tables are omitted; locales with language-specific tailorings fall back to UCA root order without failing.
+
+Symlink targets, hard-link counts, ACLs, ownership lookup, security contexts, terminal-width parity, non-root CLDR collation tailorings, and recursive large-tree behavior are not qualified. Waffle capabilities remain Waffle's responsibility. No link or permissions substitute is included here.
 
 ## Source and verification
 
