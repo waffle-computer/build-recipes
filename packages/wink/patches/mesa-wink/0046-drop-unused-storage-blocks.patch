@@ -3,7 +3,7 @@
 @@ -7218,6 +7218,12 @@
        }
     }
- 
+
 +   /* All block indices, including length queries and dynamic selections,
 +    * now have derefs. Drop unused declarations before collecting bindings,
 +    * while vertex stores for the capture shader are still present. */
@@ -18,7 +18,7 @@
 @@ -1838,6 +1838,67 @@
     return program;
  }
- 
+
 +/* std430 keeps the unreferenced block active at GL link time. Only ten
 + * buffers are used. Slot 10 must still read its own bit past the hole. */
 +static void

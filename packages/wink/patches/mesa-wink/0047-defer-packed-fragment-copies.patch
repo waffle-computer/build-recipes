@@ -3,7 +3,7 @@
 @@ -2729,6 +2729,20 @@
     unsigned count;
  };
- 
+
 +struct gex_wgpu_packed_copy {
 +   struct pipe_resource *resource;
 +   WGPUBuffer buffer;
@@ -52,7 +52,7 @@
 @@ -45239,15 +45236,14 @@
     gex_wgpu_discard_packed_copies(ctx, target);
  }
- 
+
 -/* Give a packed shader image somewhere to put its texels, and when writable
 - * remember that the pass owes the texture a copy -- see
 - * GEX_WGPU_PACKED_IMAGE_FIRST_BINDING. */
@@ -73,7 +73,7 @@
     if (offset_out)
        *offset_out = 0;
 @@ -45323,15 +45319,31 @@
- 
+
     if (size_out) *size_out = slice_bytes * layers;
     if (offset_out) *offset_out = buffer_offset;
 -   if (!write)
@@ -93,7 +93,7 @@
 +   }
 +   return buffer;
 +}
- 
+
 +static void
 +gex_wgpu_queue_packed_copy(struct gex_wgpu_context *ctx,
 +                           const struct gex_wgpu_packed_copy *copy)
@@ -155,10 +155,10 @@
 +      gex_wgpu_queue_packed_copy(ctx, &copy);
     return buffer;
  }
- 
+
 @@ -46337,8 +46352,10 @@
  }
- 
+
  static void
 -gex_wgpu_commit_render_aliases(struct gex_wgpu_context *ctx,
 -                               const struct gex_wgpu_image_aliases *writes)
@@ -178,7 +178,7 @@
 +   for (unsigned i = 0; i < count; ++i)
 +      gex_wgpu_queue_packed_copy(ctx, &copies[i]);
  }
- 
+
  static void
 @@ -55131,10 +55152,10 @@
     /* Both stages put views here now, so it is sized for two. */
@@ -228,7 +228,7 @@
 @@ -3313,6 +3313,23 @@
     p_glDeleteTextures(1, &dep);
  }
- 
+
 +/* Every triangle of both quads must reach the texture, including
 + * primitives recorded after a depth snapshot or a batch boundary. */
 +static void
@@ -266,7 +266,7 @@
 -         "eft packed r8 imageStore overdraw: left=%u right=%u want ~204",
 -         left_r, right_r);
 +   eft_check_packed_quads(r8_img, 204);
- 
+
     /* Each triangle and instance needs a fresh depth snapshot. No single
      * command encoder can hold this many passes. The first batch must
 @@ -3443,10 +3452,11 @@
