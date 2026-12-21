@@ -89,7 +89,10 @@
         "patches/mesa-wink/0041-sampler-state-lowering-defaults.patch",
         "patches/mesa-wink/0042-per-subresource-image-aliases.patch",
         "patches/mesa-wink/0043-lower-signed-deref-atomics.patch",
-        "patches/mesa-wink/0044-emulate-early-fragment-tests.patch"
+        "patches/mesa-wink/0044-emulate-early-fragment-tests.patch",
+        "patches/mesa-wink/0045-bound-ordered-draw-batches.patch",
+        "patches/mesa-wink/0046-drop-unused-storage-blocks.patch",
+        "patches/mesa-wink/0047-defer-packed-fragment-copies.patch"
       ]
     },
     "dawn": {
