@@ -1,12 +1,23 @@
 --- a/wink/test/wink_smoke.c
 +++ b/wink/test/wink_smoke.c
-@@ -3332,16 +3332,18 @@
+@@ -125,6 +125,7 @@
+    X(void, Enable, (GLenum))                                                   \
+    X(void, Disable, (GLenum))                                                  \
+    X(void, GenTextures, (GLsizei, GLuint *))                                     \
++   X(void, TexBuffer, (GLenum, GLenum, GLuint))                                  \
+    X(void, BindTexture, (GLenum, GLuint))                                        \
+    X(void, ActiveTexture, (GLenum))                                             \
+    X(void, TexParameteri, (GLenum, GLenum, GLint))                               \
+@@ -3332,17 +3333,24 @@
     /* Consumed atomic return inside nested if/for + packed sub-word r8 imageStore. */
     const char *vs = "#version 430 core\n"
        "layout(location=0) in vec3 a_pos;\n"
++      "layout(r32ui, binding=1) uniform readonly uimageBuffer vertex_word;\n"
++      "flat out uint v_word;\n"
 +      "uniform int u_last;\n"
        "flat out int v_inst;\n"
        "void main() {\n"
++      "  v_word = imageLoad(vertex_word, 0).x;\n"
        "  v_inst = gl_InstanceID;\n"
        "  float z = (gl_InstanceID == 0) ? a_pos.z : 0.4;\n"
 +      "  if (u_last > 0 && v_inst == u_last) z = -0.8;\n"
@@ -18,9 +29,12 @@
 -      "layout(std430, binding=0) buffer Data { uint count; uint sum; uint inst_count; uint pad; };\n"
 +      "layout(std430, binding=0) buffer Data { uint count; uint sum; uint inst_count; uint total; };\n"
        "uniform int u_mode;\n"
++      "layout(r32ui, binding=2) uniform readonly uimageBuffer fragment_word;\n"
++      "flat in uint v_word;\n"
        "flat in int v_inst;\n"
        "out vec4 o_col;\n"
-@@ -3358,9 +3360,10 @@
+       "void main() {\n"
+@@ -3358,13 +3366,27 @@
        "    imageStore(u_r8, ivec2(gl_FragCoord.xy), vec4(gl_FragCoord.z < 0.5 ? 0.8 : 0.2, 0.0, 0.0, 1.0));\n"
        "  } else {\n"
        "    atomicAdd(inst_count, 1u);\n"
@@ -28,11 +42,28 @@
        "    imageStore(u_r8, ivec2(gl_FragCoord.xy), vec4(v_inst == 0 ? 0.8 : 0.2, 0.0, 0.0, 1.0));\n"
        "  }\n"
 -      "  o_col = vec4(0.0, 1.0, 0.0, 1.0);\n"
-+      "  o_col = v_inst == 0 ? vec4(0,1,0,1) : vec4(1,0,0,1);\n"
++      "  bool changed = v_word != 1u || imageLoad(fragment_word, 0).x != 1u;\n"
++      "  o_col = v_inst == 0 ? vec4(0,1,0,1) : vec4(1,0,float(changed),1);\n"
        "}\n";
     GLuint prog = link_program(vs, fs, "eft same-draw overdraw");
     GLint u_mode = p_glGetUniformLocation(prog, "u_mode");
-@@ -3420,6 +3423,43 @@
+
++   GLuint words[2], images[2];
++   const uint32_t original = 1, replacement = 2;
++   p_glGenBuffers(2, words);
++   p_glGenTextures(2, images);
++   for (unsigned i = 0; i < 2; ++i) {
++      p_glBindBuffer(GL_TEXTURE_BUFFER, words[i]);
++      p_glBufferData(GL_TEXTURE_BUFFER, sizeof(original), &original, GL_DYNAMIC_DRAW);
++      p_glBindTexture(GL_TEXTURE_BUFFER, images[i]);
++      p_glTexBuffer(GL_TEXTURE_BUFFER, GL_R32UI, words[i]);
++      p_glBindImageTexture(i + 1, images[i], 0, GL_FALSE, 0, GL_READ_ONLY, GL_R32UI);
++   }
++
+    p_glViewport(0, 0, 16, 16);
+    p_glDisable(GL_STENCIL_TEST);
+    p_glEnable(GL_DEPTH_TEST);
+@@ -3420,6 +3442,59 @@
           "eft packed r8 imageStore overdraw: left=%u right=%u want ~204",
           left_r, right_r);
 
@@ -67,6 +98,22 @@
 +   p_glDrawArrays(GL_TRIANGLES, 0, 6);
 +   p_glReadPixels(12, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
 +   CHECK(near(px, 0, 255, 0), "eft ordered batches: missing follow-up draw");
++   /* Leave the last quad in a fresh batch. Update only one stage at a
++    * time so a submit for the other buffer cannot hide a missing dependency. */
++   enum { TAIL_INSTANCES = 513 };
++   p_glEnable(GL_DEPTH_TEST);
++   p_glUniform1i(p_glGetUniformLocation(prog, "u_last"), TAIL_INSTANCES - 1);
++   for (unsigned i = 0; i < 2; ++i) {
++      p_glBindBuffer(GL_TEXTURE_BUFFER, words[i]);
++      p_glClear(GL_DEPTH_BUFFER_BIT);
++      p_glDrawArraysInstanced(GL_TRIANGLES, 0, 6, TAIL_INSTANCES);
++      p_glBufferSubData(GL_TEXTURE_BUFFER, 0, sizeof(replacement), &replacement);
++      p_glReadPixels(12, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
++      CHECK(near(px, 255, 0, 0), "eft ordered image %u: got %u,%u,%u", i, px[0], px[1], px[2]);
++      p_glBufferSubData(GL_TEXTURE_BUFFER, 0, sizeof(original), &original);
++   }
++   p_glDeleteTextures(2, images);
++   p_glDeleteBuffers(2, words);
 +   if (mapped)
 +      p_glUnmapBuffer(GL_ARRAY_BUFFER);
 +   p_glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -126,10 +173,26 @@
     gex_wgpu_batch_writes_submitted(ctx);
     /* Let the batch go **before** the early return, not after it.
      *
-@@ -51137,6 +51140,41 @@
+@@ -51137,6 +51140,57 @@
                (unsigned)info->index_size, (void *)ctx->vs, (void *)ctx->fs);
  }
 
++/* An ordered draw may have submitted the batch that bound these
++ * images. Buffer images read the original buffer through the last pass. */
++static void
++gex_wgpu_batch_packed_images(struct gex_wgpu_context *ctx,
++                              const struct gex_wgpu_shader *shader)
++{
++   for (unsigned i = 0; i < shader->packed_image_count; ++i) {
++      const unsigned slot = shader->packed_image_slots[i];
++      struct pipe_resource *image = ctx->shader_images[shader->stage][slot].resource;
++      if (image && image->target == PIPE_BUFFER)
++         gex_wgpu_batch_touch(ctx, image);
++      if (shader->stage == MESA_SHADER_FRAGMENT && shader->packed_image_write[i])
++         gex_wgpu_batch_writes(ctx, image, false);
++   }
++}
++
 +static inline bool
 +gex_wgpu_batch_full(struct gex_wgpu_context *ctx)
 +{
@@ -168,7 +231,7 @@
  /* `gex_draws_at_entry` is a local of draw_vbo_inner, which is the only
   * function this macro is used in. */
  #define GEX_DRAW_DROP()                                                       \
-@@ -55947,18 +55985,15 @@
+@@ -55947,18 +56001,15 @@
        }
     }
     WGPURenderPassEncoder pass = NULL;
@@ -194,7 +257,7 @@
        }
        WGPURenderPipeline draw_pipeline = ordered_strip && (ordered_primitive & 1) ? odd_pipeline : pipeline;
        const bool counting =
-@@ -56029,6 +56064,8 @@
+@@ -56029,6 +56080,8 @@
           ctx->emitted_handle_epoch = screen->handle_epoch;
        }
        pass = ctx->pending_pass;
@@ -203,7 +266,7 @@
        if (gex_timing) gex_wgpu_time_begin += (gex_wgpu_clock() - t_begin_start) * gex_wgpu_timing_every();
        if (gex_timing)
           t_set = gex_wgpu_clock();
-@@ -56402,6 +56439,12 @@
+@@ -56402,6 +56455,12 @@
     if (!pipeline_cached)
        wgpuRenderPipelineRelease(pipeline);
     /* bind_groups[] and, when cached, the pipeline belong to the screen. */
@@ -216,7 +279,22 @@
     if (!pass && ordered_draws > 0) {
        /* Declined, not latched -- the 23rd site to be moved across the line
         * gex_wgpu_declined draws, and for the same reason as the other 22.
-@@ -56654,21 +56697,9 @@
+@@ -56602,12 +56661,8 @@
+             ctx,
+             ctx->shader_buffers[MESA_SHADER_FRAGMENT][ctx->fs->ssbo_slots[i]].buffer,
+             false);
+-   for (unsigned i = 0; i < ctx->fs->packed_image_count; ++i)
+-      if (ctx->fs->packed_image_write[i])
+-         gex_wgpu_batch_writes(
+-            ctx,
+-            ctx->shader_images[MESA_SHADER_FRAGMENT][ctx->fs->packed_image_slots[i]].resource,
+-            false);
++   gex_wgpu_batch_packed_images(ctx, ctx->vs);
++   gex_wgpu_batch_packed_images(ctx, ctx->fs);
+    for (unsigned i = 0; i < ctx->vs->buftex_count; ++i) {
+       const struct pipe_sampler_view *view =
+          ctx->vertex_sampler_views[ctx->vs->buftex_slots[i]];
+@@ -56654,21 +56709,9 @@
                                   (uint64_t)cb->buffer_offset + cb->buffer_size);
        }
     }
