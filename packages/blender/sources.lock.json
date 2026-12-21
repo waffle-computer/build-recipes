@@ -278,7 +278,7 @@
     }
   ],
   "wasiLibc": {
-    "tag": "waffle-v0.4.33",
+    "tag": "waffle-v0.4.34",
     "spdx": "Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND CC0-1.0"
   },
   "spdxClosure": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND Bitstream-Vera AND Boehm-GC AND CC0-1.0 AND FTL AND GPL-2.0-or-later AND GPL-3.0-or-later AND HPND AND HPND-Markus-Kuhn AND HPND-sell-variant AND IJG AND ISC AND LicenseRef-ACES-Components AND LicenseRef-Arev-Fonts AND LicenseRef-COLAMD AND LicenseRef-Giesen-Half AND LicenseRef-ICC-Software-License-0.2 AND LicenseRef-Intel-Matrix-Library AND LicenseRef-TOST-1.0 AND MIT AND MIT-open-group AND MPL-2.0 AND Minpack AND NCSA AND OFL-1.1 AND PSF-2.0 AND SGI-B-2.0 AND SunPro AND Unlicense AND X11 AND Zlib AND blessing AND bzip2-1.0.6 AND libpng-2.0 AND libtiff",
