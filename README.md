@@ -10,7 +10,9 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## Runtime version
 
-Programs in releases from `programs-v0.0.41` on need `@waffle-os/runtime` 0.0.203 or later. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
+The SDK now targets `@waffle-os/runtime` 0.0.209, host interface 10 and Wafflify revision 7. Rebuild programs prepared with revision 5 before using them with this runtime.
+
+Programs in `programs-v0.0.41` and `programs-v0.0.42` need at least `@waffle-os/runtime` 0.0.203. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
 
 Programs that draw in a window with [Wink](packages/wink/README.md#swapping-frames) need 0.0.206 or later.
 

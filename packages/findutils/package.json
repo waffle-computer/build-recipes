@@ -43,5 +43,5 @@
     "test:xargs:ci": "bun run typecheck && bun run test:source && bun run test:build-route && bun run test:native && bun run build:xargs && bun run test:xargs:wasi",
     "typecheck": "bunx tsc -p tests/tsconfig.json --noEmit"
   },
-  "waffleHostInterface": 8
+  "waffleHostInterface": 10
 }

@@ -1,6 +1,7 @@
 export const FamilyBrowserRoute = {
   PAGE: "/",
   APP: "/app.js",
+  WAFFLIFY: "/wafflify.wasm",
   MANIFEST: "/manifest.json",
   FS_WORKER: "/fs-worker.js",
   PREVIEW1_WORKER: "/preview1-worker.js",

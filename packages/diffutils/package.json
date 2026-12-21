@@ -20,5 +20,5 @@
     "notices": "node scripts/notices.ts",
     "prepare:package": "bun run build"
   },
-  "waffleHostInterface": 8
+  "waffleHostInterface": 10
 }
