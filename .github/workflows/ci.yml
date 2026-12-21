@@ -234,6 +234,9 @@ jobs:
       - name: Run libepoxy provenance, offline-source and hygiene tests
         run: bun test packages/epoxy-wink/tests/epoxy-wink-unit.test.ts
 
+      - name: Run Tint strong atomic compare-exchange translation tests
+        run: bun test packages/wink/tests/wink-unit.test.ts -t "Tint SPIR-V reader strong"
+
       - name: Run libepoxy over Wink Chromium SwiftShader E2E suite
         run: bun test --timeout 240000 packages/epoxy-wink/tests/browser-e2e.test.ts
 

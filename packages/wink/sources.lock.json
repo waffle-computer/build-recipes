@@ -87,7 +87,8 @@
         "patches/mesa-wink/0039-bound-gs-buffers-and-guard-oom.patch",
         "patches/mesa-wink/0040-sampler-view-cross-class-reinterpret.patch",
         "patches/mesa-wink/0041-sampler-state-lowering-defaults.patch",
-        "patches/mesa-wink/0042-per-subresource-image-aliases.patch"
+        "patches/mesa-wink/0042-per-subresource-image-aliases.patch",
+        "patches/mesa-wink/0043-lower-signed-deref-atomics.patch"
       ]
     },
     "dawn": {
@@ -110,7 +111,8 @@
         "patches/tint/0001-dawn-tint-wasi.patch",
         "patches/tint/0002-tint-spirv-reader-texel-formats.patch",
         "patches/tint/0003-tint-spirv-reader-skip-validation.patch",
-        "patches/tint/0004-tint-spirv-reader-reserved-names.patch"
+        "patches/tint/0004-tint-spirv-reader-reserved-names.patch",
+        "patches/tint/0005-tint-spirv-reader-strong-atomic-cas.patch"
       ]
     },
     "abseilCpp": {
