@@ -1,0 +1,714 @@
+Upstream base: MercuryWorkshop/mesa-wink @ 83a665eef4d10496044cdcc35fa69aa0b375e56e
+License: MIT
+Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer access requires, instead of the edge texel Metal gives WebGPU.
+
+--- a/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
++++ b/src/gallium/drivers/gex_wgpu/gex_wgpu_screen.c
+@@ -5093,6 +5093,123 @@
+    return true;
+ }
+
++/* Return zero from a texelFetch outside its texture.
++ *
++ * WGSL lets textureLoad answer an invalid address with zero or with any texel
++ * of the texture, and the backends differ: Vulkan gives zero, Metal a texel at
++ * the edge. OpenGL 4.6 section 11.1.3.2 requires zero from a context with
++ * robust buffer access, for a coordinate, layer or level out of range, and
++ * native drivers give it to every context.
++ *
++ * The test is built once, on the shader the application wrote, so a fetch the
++ * driver adds later has none. It travels as a source of the fetch until the
++ * module is emitted, because the zero is a texel: the view's swizzle, and one
++ * for an alpha the format lacks, still apply to it. */
++#define GEX_WGPU_TEX_SRC_IN_BOUNDS nir_tex_src_backend1
++
++static nir_def *
++gex_wgpu_fetch_query(nir_builder *b, nir_tex_instr *fetch, nir_texop op, nir_def *lod)
++{
++   nir_def *answer = nir_build_texture_query(b, fetch, op, 0, nir_type_int32,
++                                             false, lod != NULL);
++   if (!lod)
++      return answer;
++   nir_tex_instr *query = nir_def_as_tex(answer);
++   nir_src_rewrite(&query->src[nir_tex_instr_src_index(query, nir_tex_src_lod)].src, lod);
++   return answer;
++}
++
++/* Unsigned, so that a negative index is out of range too. */
++static nir_def *
++gex_wgpu_index_in_bounds(nir_builder *b, nir_def *valid, nir_def *index, nir_def *limit)
++{
++   nir_def *inside = nir_ult(b, index, limit);
++   return valid ? nir_iand(b, valid, inside) : inside;
++}
++
++/* Level zero and sample zero always exist. */
++static nir_def *
++gex_wgpu_fetch_source_in_bounds(nir_builder *b, nir_def *valid, nir_tex_instr *tex,
++                                nir_tex_src_type type, nir_texop limit)
++{
++   const int src = nir_tex_instr_src_index(tex, type);
++   if (src < 0)
++      return valid;
++   nir_def *index = tex->src[src].src.ssa;
++   if (nir_scalar_is_zero(nir_scalar_resolved(index, 0)))
++      return valid;
++   return gex_wgpu_index_in_bounds(b, valid, index, gex_wgpu_fetch_query(b, tex, limit, NULL));
++}
++
++/* A level that varies is one shift from the base size, where a query for each
++ * level would take the hardware's texture unit. A level the shift cannot
++ * represent fails the level test. */
++static nir_def *
++gex_wgpu_fetch_size(nir_builder *b, nir_tex_instr *tex)
++{
++   if (tex->sampler_dim == GLSL_SAMPLER_DIM_MS)
++      return gex_wgpu_fetch_query(b, tex, nir_texop_txs, NULL);
++   const int src = nir_tex_instr_src_index(tex, nir_tex_src_lod);
++   nir_def *level = src >= 0 ? tex->src[src].src.ssa : nir_imm_int(b, 0);
++   if (nir_scalar_is_const(nir_scalar_resolved(level, 0)) ||
++       tex->sampler_dim == GLSL_SAMPLER_DIM_BUF)
++      return gex_wgpu_fetch_query(b, tex, nir_texop_txs, level);
++   nir_def *base = gex_wgpu_fetch_query(b, tex, nir_texop_txs, nir_imm_int(b, 0));
++   nir_def *size[4];
++   for (unsigned i = 0; i < tex->coord_components; ++i) {
++      size[i] = nir_channel(b, base, i);
++      if (i < tex->coord_components - tex->is_array)
++         size[i] = nir_umax_imm(b, nir_ushr(b, size[i], level), 1);
++   }
++   return nir_vec(b, size, tex->coord_components);
++}
++
++static bool
++gex_wgpu_test_fetch_bounds(nir_builder *b, nir_tex_instr *tex, UNUSED void *data)
++{
++   if (tex->op != nir_texop_txf && tex->op != nir_texop_txf_ms)
++      return false;
++   b->cursor = nir_before_instr(&tex->instr);
++   nir_def *coord = tex->src[nir_tex_instr_src_index(tex, nir_tex_src_coord)].src.ssa;
++   const int offset = nir_tex_instr_src_index(tex, nir_tex_src_offset);
++   if (offset >= 0) {
++      nir_def *moved = tex->src[offset].src.ssa;
++      coord = nir_iadd(b, coord, nir_pad_vector_imm_int(b, moved, 0, tex->coord_components));
++   }
++
++   nir_def *valid = NULL;
++   if (tex->sampler_dim != GLSL_SAMPLER_DIM_BUF)
++      valid = gex_wgpu_fetch_source_in_bounds(b, valid, tex, nir_tex_src_lod,
++                                              nir_texop_query_levels);
++   valid = gex_wgpu_fetch_source_in_bounds(b, valid, tex, nir_tex_src_ms_index,
++                                           nir_texop_texture_samples);
++   nir_def *size = gex_wgpu_fetch_size(b, tex);
++   for (unsigned i = 0; i < tex->coord_components; ++i) {
++      /* A level has at least one texel on every axis. */
++      if (nir_scalar_is_zero(nir_scalar_resolved(coord, i)))
++         continue;
++      valid = gex_wgpu_index_in_bounds(b, valid, nir_channel(b, coord, i),
++                                       nir_channel(b, size, i));
++   }
++   if (!valid)
++      return false;
++   nir_tex_instr_add_src(tex, GEX_WGPU_TEX_SRC_IN_BOUNDS, valid);
++   return true;
++}
++
++/* The last pass before the module: nothing after it knows the source. */
++static bool
++gex_wgpu_apply_fetch_bounds(nir_builder *b, nir_tex_instr *tex, UNUSED void *data)
++{
++   nir_def *valid = nir_steal_tex_src(tex, GEX_WGPU_TEX_SRC_IN_BOUNDS);
++   if (!valid)
++      return false;
++   b->cursor = nir_after_instr(&tex->instr);
++   nir_def *outside = nir_imm_zero(b, tex->def.num_components, tex->def.bit_size);
++   nir_def_rewrite_uses_after(&tex->def, nir_bcsel(b, valid, &tex->def, outside));
++   return true;
++}
++
+ /* GL's `samplerBuffer`, lowered to loads from a read-only storage buffer.
+  *
+  * WebGPU has no texel buffer of any kind, so a texture buffer is bound as a
+@@ -5228,6 +5345,8 @@
+     * that word both come out of the byte offset. */
+    nir_def *byte_base =
+       nir_imul_imm(b, tex->src[coord_src].src.ssa, n * bytes);
++   const int in_bounds = nir_tex_instr_src_index(tex, GEX_WGPU_TEX_SRC_IN_BOUNDS);
++   nir_def *valid = in_bounds >= 0 ? tex->src[in_bounds].src.ssa : NULL;
+    nir_def *comp[4];
+    for (unsigned k = 0; k < 4; ++k) {
+       if (k >= n) {
+@@ -5288,6 +5407,8 @@
+             ? gex_wgpu_small_float_to_float(b, raw, 10, true) : raw;
+          break;
+       }
++      if (valid)
++         comp[k] = nir_bcsel(b, valid, comp[k], nir_imm_int(b, 0));
+    }
+    nir_def *result = nir_vec(b, comp, 4);
+    if (tex->def.num_components < 4)
+@@ -11445,6 +11566,12 @@
+    if (tex->texture_index >= GEX_WGPU_MAX_SAMPLERS ||
+        !(state->slots & (uint32_t)(1u << tex->texture_index)))
+       return false;
++   state->progress = true;
++   if (tex->op == nir_texop_texture_samples) {
++      b->cursor = nir_before_instr(instr);
++      nir_def_replace(&tex->def, nir_imm_intN_t(b, 1, tex->def.bit_size));
++      return true;
++   }
+    tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
+    /* The sample index has no meaning once the texture has one sample, and
+     * leaving it makes the instruction disagree with its own op. */
+@@ -11471,7 +11598,6 @@
+          nir_tex_instr_add_src(tex, nir_tex_src_lod, nir_imm_int(b, 0));
+       }
+    }
+-   state->progress = true;
+    return true;
+ }
+
+@@ -13022,6 +13148,8 @@
+                      enum mesa_shader_stage stage, bool flip_y,
+                      bool clip_halfz, char **error_out)
+ {
++   NIR_PASS(_, nir, nir_shader_tex_pass, gex_wgpu_apply_fetch_bounds,
++            nir_metadata_control_flow, NULL);
+    /* NIR to WGSL is src/wink/compiler's, which the Vulkan driver shares;
+     * what is left here is the module, and saying how long it all took. */
+    struct gex_wgpu_wgsl_info out;
+@@ -14576,6 +14704,19 @@
+    return true;
+ }
+
++/* What every stage's texture instructions need when the shader is created. */
++static bool
++gex_wgpu_prepare_textures(nir_shader *nir, bool application)
++{
++   if (!gex_wgpu_lower_dynamic_sampler_index(nir) ||
++       !gex_wgpu_split_combined_samplers(nir))
++      return false;
++   if (application && !nir->info.internal)
++      NIR_PASS(_, nir, nir_shader_tex_pass, gex_wgpu_test_fetch_bounds,
++               nir_metadata_control_flow, NULL);
++   return true;
++}
++
+ /* Whether a varying slot reaches WGSL as an @location rather than a builtin.
+  * ntv gives a location to everything its builtin switch does not claim, and
+  * gl_Color / gl_TexCoord sit below VARYING_SLOT_VAR0 while still being
+@@ -15395,8 +15536,8 @@
+     * away, so the texture metadata came out empty and the shader was rejected
+     * as having "no dereferenced texture slots". That rejected all 162 cases
+     * of texture_repeat_mode over an ordinary `texture(texture0, texCoord)`. */
+-   if (nir && (!gex_wgpu_lower_dynamic_sampler_index(nir) ||
+-               !gex_wgpu_split_combined_samplers(nir))) {
++   /* A TGSI shader is one of Gallium's own helpers. */
++   if (nir && !gex_wgpu_prepare_textures(nir, state->type == PIPE_SHADER_IR_NIR)) {
+       gex_wgpu_set_compile_error(
+          mutable_state, "gex_wgpu could not split a combined sampler");
+       ralloc_free(nir);
+@@ -28776,8 +28917,7 @@
+     * the shader arrives. Only the graphics path ran this, so a compute shader
+     * that samples anything reached the emitter with no texture deref on its
+     * tex instructions and asserted there, killing the application. */
+-   if (!gex_wgpu_lower_dynamic_sampler_index(nir) ||
+-       !gex_wgpu_split_combined_samplers(nir)) {
++   if (!gex_wgpu_prepare_textures(nir, true)) {
+       fprintf(stderr, "gex-wgpu: compute shader rejected: could not split a "
+                       "combined sampler\n");
+       ralloc_free(nir);
+@@ -37396,8 +37536,7 @@
+     * This is the third stage to need it -- compute, then geometry, now the
+     * two tessellation stages -- so it belongs with whatever creates a shader,
+     * not with the graphics path only. */
+-   if (!gex_wgpu_lower_dynamic_sampler_index(nir) ||
+-       !gex_wgpu_split_combined_samplers(nir)) {
++   if (!gex_wgpu_prepare_textures(nir, true)) {
+       gex_wgpu_set_compile_error(
+          mutable_state, "gex_wgpu could not split a combined sampler");
+       ralloc_free(nir);
+@@ -37680,8 +37819,7 @@
+               nir->info.tess._primitive_mode);
+    }
+    /* The same split the control stage needs; see the note there. */
+-   if (!gex_wgpu_lower_dynamic_sampler_index(nir) ||
+-       !gex_wgpu_split_combined_samplers(nir)) {
++   if (!gex_wgpu_prepare_textures(nir, true)) {
+       gex_wgpu_set_compile_error(
+          mutable_state, "gex_wgpu could not split a combined sampler");
+       ralloc_free(nir);
+@@ -37989,8 +38127,7 @@
+     * the tessellation control stage. A geometry shader that samples a texture
+     * otherwise reaches the SPIR-V emitter with a tex instruction carrying no
+     * texture deref. */
+-   if (!gex_wgpu_lower_dynamic_sampler_index(nir) ||
+-       !gex_wgpu_split_combined_samplers(nir)) {
++   if (!gex_wgpu_prepare_textures(nir, true)) {
+       gex_wgpu_set_compile_error(
+          mutable_state, "gex_wgpu could not split a combined sampler");
+       ralloc_free(nir);
+--- a/wink/test/wink_smoke.c
++++ b/wink/test/wink_smoke.c
+@@ -148,6 +148,8 @@
+    X(void, DrawBuffers, (GLsizei, const GLenum *))                              \
+    X(void, ReadBuffer, (GLenum))                                                \
+    X(void, TexStorage2DMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLboolean)) \
++   X(void, TexImage1D, (GLenum, GLint, GLint, GLsizei, GLint, GLenum, GLenum, const void *)) \
++   X(void, TexStorage3DMultisample, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei, GLboolean)) \
+    X(void, TexStorage2D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))          \
+    X(void, TexStorage3D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei))   \
+    X(void, GetTexImage, (GLenum, GLint, GLenum, GLenum, void *))                 \
+@@ -8305,6 +8307,445 @@
+    wink_context_destroy(ctx);
+ }
+
++/* texelFetch outside its texture reads zero (OpenGL 4.6, section 11.1.3.2).
++ *
++ * A stored texel is (1 + x + 8 y + 32 layer + 128 sample + 512 level, 2, 3, 4),
++ * so a wrong answer names the texel it came from. The zero is a texel too: in a
++ * red format its alpha reads one. */
++enum {
++   FETCH_POINTS = 20,
++   FETCH_WIDTH = 8,
++   FETCH_HEIGHT = 4,
++   FETCH_LAYERS = 3,
++   FETCH_LEVELS = 3,
++   FETCH_TEXELS = FETCH_WIDTH * FETCH_HEIGHT * FETCH_LAYERS,
++   FETCH_LAST = -1,
++};
++
++struct fetch_point {
++   int p[4];
++   int id;     /* zero for a point outside the texture */
++};
++
++struct fetch_case {
++   const char *name, *sampler, *fetch;
++   GLenum target;
++   GLenum format;
++   enum { FETCH_WHOLE, FETCH_BASE_LEVEL, FETCH_VIEW } shape;
++   int samples;
++   struct fetch_point points[FETCH_POINTS];
++};
++
++#define FETCH_LINE(size)                                                       \
++   {{0}, 1}, {{(size) - 1}, (size)}, {{-1}, 0}, {{size}, 0},                    \
++   {{INT32_MAX}, 0}, {{INT32_MIN}, 0}
++#define FETCH_PLANE                                                            \
++   {{0}, 1}, {{7, 3}, 32}, {{-1, 0}, 0}, {{8, 0}, 0}, {{0, -1}, 0}, {{0, 4}, 0}, \
++   {{INT32_MAX, 3}, 0}, {{7, INT32_MIN}, 0}
++#define FETCH_MIPS                                                             \
++   {{3, 1, 0, 1}, 524}, {{4, 1, 0, 1}, 0}, {{3, 2, 0, 1}, 0},                   \
++   {{1, 0, 0, 2}, 1026}, {{2, 0, 0, 2}, 0}, {{0, 1, 0, 2}, 0},                  \
++   {{0, 0, 0, 3}, 0}, {{0, 0, 0, -1}, 0}, {{0, 0, 0, INT32_MAX}, 0}
++#define FETCH_END {{0}, FETCH_LAST}
++
++static const struct fetch_case fetch_cases[] = {
++   {"2d", "sampler2D", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D, GL_RGBA32F, FETCH_WHOLE, 0,
++    {FETCH_PLANE, FETCH_MIPS, FETCH_END}},
++   {"2d int", "isampler2D", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D, GL_RGBA32I, FETCH_WHOLE, 0,
++    {FETCH_PLANE, FETCH_MIPS, FETCH_END}},
++   {"2d uint", "usampler2D", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D, GL_RGBA16UI, FETCH_WHOLE, 0,
++    {FETCH_PLANE, FETCH_MIPS, FETCH_END}},
++   {"2d red", "sampler2D", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D, GL_R32F, FETCH_WHOLE, 0,
++    {FETCH_PLANE, FETCH_MIPS, FETCH_END}},
++   {"2d constant level", "sampler2D", "texelFetch(tex,p.xy,1)", GL_TEXTURE_2D, GL_RGBA32F, FETCH_WHOLE, 0,
++    {{{0}, 513}, {{3, 1}, 524}, {{4, 1}, 0}, {{3, 2}, 0}, FETCH_END}},
++   {"2d constant level outside", "sampler2D", "texelFetch(tex,p.xy,3)", GL_TEXTURE_2D, GL_RGBA32F, FETCH_WHOLE, 0,
++    {{{0}, 0}, FETCH_END}},
++   /* SwiftShader reads the wrong level at the base level of such a texture, so the
++    * point inside is a level further and the view below has the one at the base. */
++   {"2d base level", "sampler2D", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D, GL_RGBA32F, FETCH_BASE_LEVEL, 0,
++    {{{4, 1}, 0}, {{3, 2}, 0}, {{1, 0, 0, 1}, 1026}, {{2, 0, 0, 1}, 0},
++     {{0, 0, 0, 2}, 0}, {{0, 0, 0, -1}, 0}, FETCH_END}},
++   {"2d offset", "sampler2D", "texelFetchOffset(tex,p.xy,p.w,ivec2(2,-1))", GL_TEXTURE_2D,
++    GL_RGBA32F, FETCH_WHOLE, 0,
++    {{{-2, 1}, 1}, {{5, 4}, 32}, {{-3, 1}, 0}, {{6, 1}, 0}, {{0, 0}, 0}, {{0, 5}, 0},
++     {{1, 2, 0, 1}, 524}, {{2, 2, 0, 1}, 0}, FETCH_END}},
++   {"1d", "sampler1D", "texelFetch(tex,p.x,p.w)", GL_TEXTURE_1D, GL_RGBA32F, FETCH_WHOLE, 0,
++    {FETCH_LINE(8), {{3, 0, 0, 1}, 516}, {{4, 0, 0, 1}, 0}, {{0, 0, 0, 3}, 0}, FETCH_END}},
++   {"1d array", "sampler1DArray", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_1D_ARRAY, GL_RGBA32F, FETCH_WHOLE, 0,
++    {FETCH_PLANE, {{3, 3, 0, 1}, 540}, FETCH_END}},
++   {"2d array", "sampler2DArray", "texelFetch(tex,p.xyz,p.w)", GL_TEXTURE_2D_ARRAY, GL_RGBA32F, FETCH_WHOLE, 0,
++    {FETCH_PLANE, {{7, 3, 2}, 96}, {{0, 0, 3}, 0}, {{0, 0, -1}, 0},
++     {{3, 1, 2, 1}, 588}, {{0, 0, 3, 1}, 0}, FETCH_END}},
++   {"2d array view", "sampler2DArray", "texelFetch(tex,p.xyz,p.w)", GL_TEXTURE_2D_ARRAY, GL_RGBA32F, FETCH_VIEW, 0,
++    {{{3, 1, 1}, 588}, {{0, 0, 2}, 0}, {{0, 0, -1}, 0}, {{4, 1}, 0}, {{3, 2}, 0},
++     {{1, 0, 1, 1}, 1090}, {{2, 0, 0, 1}, 0}, {{0, 0, 0, 2}, 0}, {{0, 0, 0, -1}, 0}, FETCH_END}},
++   {"3d", "sampler3D", "texelFetch(tex,p.xyz,p.w)", GL_TEXTURE_3D, GL_RGBA32F, FETCH_WHOLE, 0,
++    {FETCH_PLANE, {{7, 3, 2}, 96}, {{0, 0, 3}, 0}, {{0, 0, -1}, 0},
++     {{3, 1, 0, 1}, 524}, {{0, 0, 1, 1}, 0}, {{0, 0, 0, 3}, 0}, FETCH_END}},
++   {"rectangle", "sampler2DRect", "texelFetch(tex,p.xy)", GL_TEXTURE_RECTANGLE, GL_RGBA32F, FETCH_WHOLE, 0, {FETCH_PLANE, FETCH_END}},
++   {"multisample", "sampler2DMS", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D_MULTISAMPLE, GL_RGBA16F, FETCH_WHOLE, 4,
++    {FETCH_PLANE, {{7, 3, 0, 3}, 416}, {{0, 0, 0, 4}, 0}, {{0, 0, 0, -1}, 0}, {{8, 0, 0, 3}, 0}, FETCH_END}},
++   {"multisample uint", "usampler2DMS", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D_MULTISAMPLE, GL_RGBA16UI, FETCH_WHOLE, 4,
++    {FETCH_PLANE, {{7, 3, 0, 3}, 416}, {{0, 0, 0, 4}, 0}, {{0, 0, 0, -1}, 0}, {{8, 0, 0, 3}, 0}, FETCH_END}},
++   {"one sample", "sampler2DMS", "texelFetch(tex,p.xy,p.w)", GL_TEXTURE_2D_MULTISAMPLE, GL_RGBA32F, FETCH_WHOLE, 1,
++    {FETCH_PLANE, {{0, 0, 0, 32}, 0}, {{0, 0, 0, -1}, 0}, FETCH_END}},
++   {"multisample array", "sampler2DMSArray", "texelFetch(tex,p.xyz,p.w)", GL_TEXTURE_2D_MULTISAMPLE_ARRAY,
++    GL_RGBA16F, FETCH_WHOLE, 4,
++    {FETCH_PLANE, {{7, 3, 2, 3}, 480}, {{8, 0, 1, 0}, 0}, {{0, 0, 3, 0}, 0}, {{0, 0, -1, 0}, 0},
++     {{0, 0, 2, 4}, 0}, {{0, 0, 2, -1}, 0}, FETCH_END}},
++   {"buffer", "samplerBuffer", "texelFetch(tex,p.x)", GL_TEXTURE_BUFFER, GL_RGBA32F, FETCH_WHOLE, 0, {FETCH_LINE(32), FETCH_END}},
++   {"buffer red", "samplerBuffer", "texelFetch(tex,p.x)", GL_TEXTURE_BUFFER, GL_R32F, FETCH_WHOLE, 0,
++    {FETCH_LINE(32), FETCH_END}},
++   {"buffer uint", "usamplerBuffer", "texelFetch(tex,p.x)", GL_TEXTURE_BUFFER, GL_RGBA16UI, FETCH_WHOLE, 0, {FETCH_LINE(32), FETCH_END}},
++};
++
++static bool
++fetch_is_float(const struct fetch_case *c)
++{
++   return c->format == GL_RGBA32F || c->format == GL_R32F;
++}
++
++static const char *const fetch_triangle =
++   "#version 150 core\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);"
++   "gl_Position=vec4(p*2.0-1.0,0,1);}";
++
++static GLuint
++fetch_link(const GLenum *stages, const char *const *sources, unsigned count, const char *name)
++{
++   GLuint prog = p_glCreateProgram();
++   for (unsigned i = 0; i < count; ++i) {
++      GLuint shader = compile(stages[i], sources[i]);
++      p_glAttachShader(prog, shader);
++      p_glDeleteShader(shader);
++   }
++   p_glLinkProgram(prog);
++   GLint linked = 0;
++   p_glGetProgramiv(prog, GL_LINK_STATUS, &linked);
++   char log[512] = "";
++   if (!linked)
++      p_glGetProgramInfoLog(prog, sizeof(log), NULL, log);
++   CHECK(linked, "texel fetch %s: link: %s", name, log);
++   return prog;
++}
++
++static void
++fetch_fill_level(float *texels, unsigned level, unsigned width, unsigned height)
++{
++   for (unsigned i = 0; i < FETCH_TEXELS; ++i) {
++      const unsigned x = i % width, y = i / width % height, layer = i / (width * height);
++      const float texel[] = {1 + x + 8 * y + 32 * layer + 512 * level, 2, 3, 4};
++      memcpy(texels + 4 * i, texel, sizeof(texel));
++   }
++}
++
++static void
++fetch_upload_level(const struct fetch_case *c, unsigned level)
++{
++   const GLenum target = c->target;
++   const unsigned width = FETCH_WIDTH >> level;
++   const unsigned height = target == GL_TEXTURE_1D_ARRAY ? FETCH_HEIGHT : FETCH_HEIGHT >> level;
++   const unsigned layers = target == GL_TEXTURE_3D ? FETCH_LAYERS >> level : FETCH_LAYERS;
++   float texels[FETCH_TEXELS * 4];
++   uint32_t words[FETCH_TEXELS * 4];
++   fetch_fill_level(texels, level, width, height);
++   for (unsigned i = 0; i < FETCH_TEXELS * 4; ++i)
++      words[i] = texels[i];
++   const bool integer = !fetch_is_float(c);
++   const GLenum format = integer ? GL_RGBA_INTEGER : GL_RGBA;
++   const GLenum type = integer ? GL_UNSIGNED_INT : GL_FLOAT;
++   const void *data = integer ? (const void *)words : texels;
++   if (c->shape == FETCH_VIEW)
++      p_glTexSubImage3D(target, level, 0, 0, 0, width, height, layers, format, type, data);
++   else if (target == GL_TEXTURE_1D)
++      p_glTexImage1D(target, level, c->format, width, 0, format, type, data);
++   else if (target == GL_TEXTURE_2D_ARRAY || target == GL_TEXTURE_3D)
++      p_glTexImage3D(target, level, c->format, width, height, layers ? layers : 1, 0, format, type, data);
++   else
++      p_glTexImage2D(target, level, c->format, width, height, 0, format, type, data);
++}
++
++/* Writes every sample of every layer by drawing. */
++static void
++fetch_draw_samples(const struct fetch_case *c, GLuint texture)
++{
++   const char *vec = c->format == GL_RGBA16UI ? "uvec4" : "vec4";
++   char fs[512];
++   snprintf(fs, sizeof(fs), "#version 430 core\nuniform int layer; out %s color;"
++            "void main(){ivec2 p=ivec2(gl_FragCoord.xy);"
++            "color=%s(1+p.x+8*p.y+32*layer+128*gl_SampleID,2,3,4);}", vec, vec);
++   GLuint prog = link_program(fetch_triangle, fs, "texel fetch samples"), fbo;
++   p_glUseProgram(prog);
++   p_glGenFramebuffers(1, &fbo);
++   p_glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++   p_glViewport(0, 0, FETCH_WIDTH, FETCH_HEIGHT);
++   const bool array = c->target == GL_TEXTURE_2D_MULTISAMPLE_ARRAY;
++   for (int layer = 0; layer < (array ? FETCH_LAYERS : 1); ++layer) {
++      if (array)
++         p_glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0, layer);
++      else
++         p_glFramebufferTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, texture, 0);
++      CHECK(p_glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
++            "texel fetch %s: samples framebuffer", c->name);
++      p_glUniform1i(p_glGetUniformLocation(prog, "layer"), layer);
++      p_glDrawArrays(GL_TRIANGLES, 0, 3);
++   }
++   p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   p_glDeleteFramebuffers(1, &fbo);
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++}
++
++static void
++fetch_fill_buffer(const struct fetch_case *c, GLuint buffer)
++{
++   float texels[FETCH_TEXELS * 4];
++   uint16_t words[FETCH_TEXELS * 4];
++   fetch_fill_level(texels, 0, FETCH_TEXELS, 1);
++   if (c->format == GL_R32F)
++      for (unsigned i = 0; i < FETCH_TEXELS; ++i)
++         texels[i] = texels[4 * i];
++   for (unsigned i = 0; i < FETCH_TEXELS * 4; ++i)
++      words[i] = texels[i];
++   const unsigned channels = c->format == GL_R32F ? 1 : 4;
++   const void *data = fetch_is_float(c) ? (const void *)texels : words;
++   const unsigned channel_size = fetch_is_float(c) ? sizeof(texels[0]) : sizeof(words[0]);
++   p_glBindBuffer(GL_TEXTURE_BUFFER, buffer);
++   p_glBufferData(GL_TEXTURE_BUFFER, 32 * channels * channel_size, data, GL_STATIC_DRAW);
++   p_glTexBuffer(GL_TEXTURE_BUFFER, c->format, buffer);
++}
++
++/* names[0] is the texture to fetch from. */
++static void
++fetch_create(const struct fetch_case *c, GLuint names[2], GLuint buffer)
++{
++   const GLenum target = c->target;
++   const GLuint storage = names[c->shape == FETCH_VIEW];
++   p_glBindTexture(target, storage);
++   if (target == GL_TEXTURE_BUFFER) {
++      fetch_fill_buffer(c, buffer);
++      return;
++   }
++   if (c->samples) {
++      if (target == GL_TEXTURE_2D_MULTISAMPLE)
++         p_glTexStorage2DMultisample(target, c->samples, c->format, FETCH_WIDTH, FETCH_HEIGHT, GL_TRUE);
++      else
++         p_glTexStorage3DMultisample(target, c->samples, c->format, FETCH_WIDTH, FETCH_HEIGHT,
++                                     FETCH_LAYERS, GL_TRUE);
++      fetch_draw_samples(c, storage);
++      return;
++   }
++   const int levels = target == GL_TEXTURE_RECTANGLE ? 1 : FETCH_LEVELS;
++   if (c->shape == FETCH_VIEW)
++      p_glTexStorage3D(target, levels, c->format, FETCH_WIDTH, FETCH_HEIGHT, FETCH_LAYERS);
++   for (int level = 0; level < levels; ++level)
++      fetch_upload_level(c, level);
++   if (c->shape == FETCH_VIEW) {
++      p_glTextureView(names[0], target, storage, c->format, 1, 2, 1, 2);
++      p_glBindTexture(target, names[0]);
++   }
++   p_glTexParameteri(target, GL_TEXTURE_MIN_FILTER,
++                     levels > 1 ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
++   p_glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++   if (c->shape == FETCH_VIEW)
++      return;
++   p_glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, levels - 1);
++   p_glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, c->shape == FETCH_BASE_LEVEL);
++}
++
++static void
++fetch_check(const struct fetch_case *c, const char *context, const float (*got)[4])
++{
++   for (unsigned i = 0; c->points[i].id != FETCH_LAST; ++i) {
++      const int *p = c->points[i].p, id = c->points[i].id;
++      const float rgba[] = {id, id ? 2 : 0, id ? 3 : 0, id ? 4 : 0}, red[] = {id, 0, 0, 1};
++      const float *want = c->format == GL_R32F ? red : rgba;
++      CHECK(!memcmp(got[i], want, sizeof(rgba)),
++            "texel fetch %s, %s, at %d,%d,%d,%d: %g,%g,%g,%g instead of %d", c->name, context,
++            p[0], p[1], p[2], p[3], got[i][0], got[i][1], got[i][2], got[i][3], id);
++   }
++}
++
++/* One pixel of a float target for each point. */
++static void
++fetch_draw_points(const struct fetch_case *c, GLuint prog, GLenum mode, float (*got)[4])
++{
++   const GLint at = p_glGetUniformLocation(prog, "p");
++   p_glUseProgram(prog);
++   for (unsigned i = 0; c->points[i].id != FETCH_LAST; ++i) {
++      const int *p = c->points[i].p;
++      p_glUniform4i(at, p[0], p[1], p[2], p[3]);
++      p_glViewport(i, 0, 1, 1);
++      p_glDrawArrays(mode, 0, 3);
++   }
++   p_glReadPixels(0, 0, FETCH_POINTS, 1, GL_RGBA, GL_FLOAT, got);
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++}
++
++static void
++fetch_from_fragment(const struct fetch_case *c, const char *context, GLuint target)
++{
++   GLuint names[2], buffer;
++   p_glGenTextures(2, names);
++   p_glGenBuffers(1, &buffer);
++   fetch_create(c, names, buffer);
++   char fs[512];
++   snprintf(fs, sizeof(fs), "#version 150 core\nuniform %s tex; uniform ivec4 p; out vec4 color;"
++            "void main(){color=vec4(%s);}", c->sampler, c->fetch);
++   float got[FETCH_POINTS][4];
++   p_glBindFramebuffer(GL_FRAMEBUFFER, target);
++   fetch_draw_points(c, link_program(fetch_triangle, fs, c->name), GL_TRIANGLES, got);
++   fetch_check(c, context, got);
++   p_glDeleteTextures(2, names);
++   p_glDeleteBuffers(1, &buffer);
++   const GLenum error = p_glGetError();
++   CHECK(error == GL_NO_ERROR, "texel fetch %s: GL error 0x%x", c->name, error);
++}
++
++#define FETCH_SOURCE                                                           \
++   "uniform sampler2D tex; uniform ivec4 p;"                                   \
++   "vec4 fetched(){return texelFetch(tex,p.xy,p.w);}"
++#define FETCH_CORNER "vec4(vec2((gl_VertexID<<1)&2,gl_VertexID&2)*2.0-1.0,0,1)"
++
++static const struct {
++   const char *name;
++   GLenum mode;
++   GLenum stages[4];
++   const char *sources[4];
++} fetch_stages[] = {
++   {"vertex stage", GL_TRIANGLES, {GL_VERTEX_SHADER},
++    {"#version 150 core\n" FETCH_SOURCE "flat out vec4 texel; void main(){texel=fetched();gl_Position=" FETCH_CORNER ";}"}},
++   {"control stage", GL_PATCHES,
++    {GL_VERTEX_SHADER, GL_TESS_CONTROL_SHADER, GL_TESS_EVALUATION_SHADER},
++    {"#version 430 core\nvoid main(){gl_Position=" FETCH_CORNER ";}",
++     "#version 430 core\n" FETCH_SOURCE "layout(vertices=3) out; patch out vec4 value; void main(){"
++     "gl_out[gl_InvocationID].gl_Position=gl_in[gl_InvocationID].gl_Position; value=fetched();"
++     "gl_TessLevelOuter=float[4](1,1,1,1); gl_TessLevelInner=float[2](1,1);}",
++     "#version 430 core\nlayout(triangles) in; patch in vec4 value; flat out vec4 texel; void main(){"
++     "texel=value; gl_Position=gl_in[0].gl_Position*gl_TessCoord.x+"
++     "gl_in[1].gl_Position*gl_TessCoord.y+gl_in[2].gl_Position*gl_TessCoord.z;}"}},
++   {"evaluation stage", GL_PATCHES,
++    {GL_VERTEX_SHADER, GL_TESS_CONTROL_SHADER, GL_TESS_EVALUATION_SHADER},
++    {"#version 430 core\nvoid main(){gl_Position=" FETCH_CORNER ";}",
++     "#version 430 core\nlayout(vertices=3) out; void main(){"
++     "gl_out[gl_InvocationID].gl_Position=gl_in[gl_InvocationID].gl_Position;"
++     "gl_TessLevelOuter=float[4](1,1,1,1); gl_TessLevelInner=float[2](1,1);}",
++     "#version 430 core\n" FETCH_SOURCE "layout(triangles) in; flat out vec4 texel; void main(){"
++     "texel=fetched(); gl_Position=gl_in[0].gl_Position*gl_TessCoord.x+"
++     "gl_in[1].gl_Position*gl_TessCoord.y+gl_in[2].gl_Position*gl_TessCoord.z;}"}},
++   {"geometry stage", GL_TRIANGLES, {GL_VERTEX_SHADER, GL_GEOMETRY_SHADER},
++    {"#version 150 core\nvoid main(){gl_Position=" FETCH_CORNER ";}",
++     "#version 150 core\n" FETCH_SOURCE "layout(triangles) in; layout(triangle_strip,max_vertices=3) out;"
++     "flat out vec4 texel; void main(){for(int i=0;i<3;++i){"
++     "texel=fetched(); gl_Position=gl_in[i].gl_Position; EmitVertex();}}"}},
++};
++
++static void
++fetch_from_stage(unsigned stage, const struct fetch_case *c)
++{
++   GLenum stages[5];
++   const char *sources[5];
++   unsigned count = 0;
++   while (count < 4 && fetch_stages[stage].sources[count]) {
++      stages[count] = fetch_stages[stage].stages[count];
++      sources[count] = fetch_stages[stage].sources[count];
++      ++count;
++   }
++   stages[count] = GL_FRAGMENT_SHADER;
++   sources[count++] = "#version 150 core\nflat in vec4 texel; out vec4 color; void main(){color=texel;}";
++   float got[FETCH_POINTS][4];
++   const char *name = fetch_stages[stage].name;
++   fetch_draw_points(c, fetch_link(stages, sources, count, name), fetch_stages[stage].mode, got);
++   fetch_check(c, name, got);
++}
++
++static void
++fetch_from_compute(const struct fetch_case *c)
++{
++   const GLenum stage = GL_COMPUTE_SHADER;
++   const char *source = "#version 430 core\n" FETCH_SOURCE "layout(local_size_x=1) in; uniform int slot;"
++      "layout(std430,binding=0) buffer Texels{vec4 texels[];};"
++      "void main(){texels[slot]=fetched();}";
++   GLuint prog = fetch_link(&stage, &source, 1, "compute stage"), buffer;
++   float got[FETCH_POINTS][4] = {0};
++   p_glGenBuffers(1, &buffer);
++   p_glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffer);
++   p_glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(got), got, GL_DYNAMIC_COPY);
++   p_glUseProgram(prog);
++   for (unsigned i = 0; c->points[i].id != FETCH_LAST; ++i) {
++      const int *p = c->points[i].p;
++      p_glUniform4i(p_glGetUniformLocation(prog, "p"), p[0], p[1], p[2], p[3]);
++      p_glUniform1i(p_glGetUniformLocation(prog, "slot"), i);
++      p_glDispatchCompute(1, 1, 1);
++   }
++   p_glMemoryBarrier(GL_BUFFER_UPDATE_BARRIER_BIT);
++   p_glGetBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(got), got);
++   fetch_check(c, "compute stage", got);
++   p_glDeleteBuffers(1, &buffer);
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++}
++
++static void
++texel_fetch_bounds(const char *context)
++{
++   GLint major = 0, minor = 0;
++   p_glGetIntegerv(GL_MAJOR_VERSION, &major);
++   p_glGetIntegerv(GL_MINOR_VERSION, &minor);
++   /* Views, multisample storage, tessellation and compute. */
++   const bool all = 10 * major + minor >= 43;
++   GLuint vao, target, fbo, names[2];
++   p_glGenVertexArrays(1, &vao);
++   p_glBindVertexArray(vao);
++   p_glActiveTexture(GL_TEXTURE0);
++   p_glGenTextures(1, &target);
++   p_glBindTexture(GL_TEXTURE_2D, target);
++   p_glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, FETCH_POINTS, 1, 0, GL_RGBA, GL_FLOAT, NULL);
++   p_glGenFramebuffers(1, &fbo);
++   p_glBindFramebuffer(GL_FRAMEBUFFER, fbo);
++   p_glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
++   for (unsigned i = 0; i < sizeof(fetch_cases) / sizeof(fetch_cases[0]); ++i)
++      if (all || (fetch_cases[i].shape != FETCH_VIEW && !fetch_cases[i].samples))
++         fetch_from_fragment(&fetch_cases[i], context, fbo);
++
++   p_glGenTextures(2, names);
++   fetch_create(&fetch_cases[0], names, 0);
++   for (unsigned i = 0; i < sizeof(fetch_stages) / sizeof(fetch_stages[0]); ++i)
++      if (all || fetch_stages[i].mode != GL_PATCHES)
++         fetch_from_stage(i, &fetch_cases[0]);
++   if (all)
++      fetch_from_compute(&fetch_cases[0]);
++   const GLenum error = p_glGetError();
++   CHECK(error == GL_NO_ERROR, "texel fetch stages: GL error 0x%x", error);
++   p_glDeleteTextures(2, names);
++   p_glBindFramebuffer(GL_FRAMEBUFFER, 0);
++   p_glDeleteFramebuffers(1, &fbo);
++   p_glDeleteTextures(1, &target);
++   p_glBindVertexArray(0);
++   p_glDeleteVertexArrays(1, &vao);
++}
++
++static void
++texel_fetch_contexts(const char *label, wink_surface *surface)
++{
++   for (unsigned robust = 0; robust < 2; ++robust) {
++      wink_context_attribs ca;
++      wink_context_attribs_default(&ca);
++      ca.api = WINK_API_OPENGL_CORE;
++      ca.flags = robust ? WINK_CONTEXT_ROBUST_ACCESS : 0;
++      int status = 0;
++      wink_context *ctx = wink_context_create(&ca, &status);
++      CHECK(ctx, "%s: texel fetch context: %s", label, wink_status_string(status));
++      if (!ctx)
++         return;
++      wink_make_current(ctx, surface, surface);
++      texel_fetch_bounds(robust ? "robust context" : "ordinary context");
++      wink_make_current(NULL, NULL, NULL);
++      wink_context_destroy(ctx);
++   }
++}
++
+ static void
+ exercise(const char *label, int api, wink_surface *surface)
+ {
+@@ -8549,6 +8990,7 @@
+    sync_objects(label, surface);
+    client_textures(label, surface);
+    alphaless_targets(label, surface);
++   texel_fetch_contexts(label, surface);
+
+    /* A version that does not exist is refused, not quietly lowered. */
+    wink_context_attribs ca;
