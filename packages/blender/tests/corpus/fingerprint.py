@@ -63,6 +63,12 @@ def object_(block):
         "data": block.data and block.data.name,
         "parent": block.parent and block.parent.name,
         "instance_collection": block.instance_collection and block.instance_collection.name,
+        "lightgroup": block.lightgroup,
+        "light_linking": [
+            block.light_linking.receiver_collection
+            and block.light_linking.receiver_collection.name,
+            block.light_linking.blocker_collection and block.light_linking.blocker_collection.name,
+        ],
         "matrix": [list(row) for row in block.matrix_basis],
         "modifiers": [[modifier.name, modifier.type] for modifier in block.modifiers],
         "vertex_groups": [group.name for group in block.vertex_groups],

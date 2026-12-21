@@ -23,7 +23,12 @@ import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/payloads/python-descript
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
-import { CPYTHON, PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
+import {
+  CPYTHON,
+  isPrunedLibPath,
+  PRUNED_STDLIB_SUBTREES,
+  PYTHON_ARGV0,
+} from "../src/stdlib-tar.ts"
 
 const repositoryRoot = resolve(import.meta.dirname, "../../..")
 
@@ -65,6 +70,11 @@ export function regularFiles(directory: string, prefix = ""): string[] {
 /** Build Python and guest imports can each leave bytecode in the generated module tree. */
 export function generatedPythonFiles(directory: string): string[] {
   return regularFiles(directory).filter((file) => !file.split("/").includes("__pycache__"))
+}
+
+/** Selected pristine `Lib/` files (relative to `Lib/`), excluding pruned dead/test subtrees. */
+export function selectStdlibLibFiles(initialLib: string): string[] {
+  return regularFiles(initialLib).filter((file) => !isPrunedLibPath(file))
 }
 
 /**
@@ -226,22 +236,24 @@ export async function preparePythonSource(
 const NOTICES_SCRIPT = String.raw`
 import hashlib,json,pathlib,re,sys,zipfile
 source=pathlib.Path(sys.argv[1]); output=pathlib.Path(sys.argv[2])
-records=[]; sections=["# CPython 3.15.2 and full initial standard library notices\n"]
+payload=json.loads(sys.stdin.read())
+records=[]; sections=["# CPython 3.15.2 and selected standard library notices\n"]
 def include(name,data):
     records.append({"path":name,"bytes":len(data),"sha256":hashlib.sha256(data).hexdigest()})
     sections.append("## "+name+"\n\n"+data.decode("utf-8",errors="replace")+"\n")
 for name in ["LICENSE","Doc/license.rst"]:
     include(name,(source/name).read_bytes())
-include("compiled-notices.txt",sys.stdin.buffer.read())
+include("compiled-notices.txt",payload["compiledNotices"].encode("utf-8"))
 def wheel_notices(path,relative):
     with zipfile.ZipFile(path) as wheel:
         for name in sorted(wheel.namelist()):
             if name.endswith("/"): continue
             if not re.search(r"(^|/)(licenses?|copying|notice|authors)([./_-]|$)|\.dist-info/METADATA$",name,re.I): continue
             include(relative+"!"+name,wheel.read(name))
-for path in sorted((source/"Lib").rglob("*")):
-    if not path.is_file(): continue
-    relative=path.relative_to(source).as_posix()
+lib_root=source/"Lib"
+for rel in payload["selectedLibFiles"]:
+    path=lib_root/rel
+    relative="Lib/"+rel
     if re.search(r"(^|/)(license|copying|notice)([./_-]|$)",relative,re.I):
         include(relative,path.read_bytes())
     elif path.suffix in [".py",".txt",".rst"]:
@@ -249,14 +261,21 @@ for path in sorted((source/"Lib").rglob("*")):
         if re.search(rb"SPDX-License-Identifier|Permission is hereby granted|Redistribution and use|Licensed under|Copyright.*(?:reserved|permission)",data,re.I):
             include(relative,data)
     if path.suffix == ".whl": wheel_notices(path,relative)
+pruned=", ".join("Lib/"+name for name in payload["prunedSubtrees"])
+scope=f"Selected initial Lib (excluding {pruned}; retaining Lib/unittest and Lib/ensurepip), embedded notices and bundled pip wheel. Embedded notices also remain in the staged payload."
 output.mkdir(parents=True,exist_ok=True)
 (output/"python.NOTICES.txt").write_text("\n".join(sections))
-(output/"python-licenses.json").write_text(json.dumps({"source":"5e58eaad7c58df58dfa8ea549c87996e01dd1077","scope":"Full initial Lib, embedded notices and every bundled wheel, including test wheels. Embedded notices also remain in the unmodified payload.","files":records},indent=2)+"\n")
+(output/"python-licenses.json").write_text(json.dumps({"source":"5e58eaad7c58df58dfa8ea549c87996e01dd1077","scope":scope,"files":records},indent=2)+"\n")
 `
 
 export function pythonNotices(source: string, output: string): void {
+  const payload = JSON.stringify({
+    compiledNotices: compiledSourceNotices(familyUpstream(FAMILY.PYTHON)),
+    selectedLibFiles: selectStdlibLibFiles(resolve(source, "Lib")),
+    prunedSubtrees: PRUNED_STDLIB_SUBTREES,
+  })
   execFileSync("python3", ["-c", NOTICES_SCRIPT, source, output], {
-    input: compiledSourceNotices(familyUpstream(FAMILY.PYTHON)),
+    input: payload,
     stdio: ["pipe", "inherit", "inherit"],
   })
 }

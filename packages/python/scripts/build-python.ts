@@ -42,7 +42,7 @@ import {
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
-import { loadAverageCase } from "../test/cases.ts"
+import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import {
   combinedPythonNotices,
@@ -202,6 +202,8 @@ export function pythonBuildRecipe(
         "--config-cache",
         // configure turns IPv6 off for every WASI host unless asked; Waffle has AF_INET6.
         "--enable-ipv6",
+        // Omit CPython's internal C test extension modules (_test*, _xxtestfuzz, xxsubtype).
+        "--disable-test-modules",
         // wasi-libc exposes wait3/wait4, but WASI's struct rusage ABI only defines ru_utime/ru_stime
         // (omitting ru_nswap and other BSD fields that CPython's Modules/posixmodule.c reads).
         "ac_cv_func_wait3=no",
@@ -360,6 +362,8 @@ const pythonGuestFiles = {
   "/home/guest/資料 cwd/input file.txt": "utf8 payload\n",
   "/home/guest/資料 cwd/資料 dir/relative-case.py":
     'import os,pathlib\nprint(os.getcwd())\nprint(os.environ.get("PWD"))\nprint(pathlib.Path("input file.txt").read_text(),end="")\n',
+  "/home/guest/unittest_suite/test_smoke.py":
+    "import unittest\n\nclass SmokeTest(unittest.TestCase):\n    def test_math(self):\n        self.assertEqual(6 * 7, 42)\n",
 }
 
 /** A writer in a second process must wait while the first one holds the database file. */
@@ -478,6 +482,20 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
       args: ["資料 dir/relative-case.py"],
       status: 0,
       stdout: "/home/guest/資料 cwd\n/stale-directory\nutf8 payload\n",
+    },
+    {
+      cwd: "/home/guest/unittest_suite",
+      args: [
+        "-c",
+        "import io, unittest; suite = unittest.TestLoader().discover('.', pattern='test_*.py'); result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite); print(result.testsRun, result.wasSuccessful())",
+      ],
+      status: 0,
+      stdout: "1 True\n",
+    },
+    {
+      args: selectedStdlibProbeCase.args,
+      status: selectedStdlibProbeCase.status,
+      stdout: selectedStdlibProbeCase.stdout,
     },
   ]
 }

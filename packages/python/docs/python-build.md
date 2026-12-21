@@ -20,7 +20,11 @@ The source is unmodified upstream CPython 3.15.2, commit
 patched sysroot through supported compiler flags, links Waffle's `waffle-process.o` profile before
 CPython's emulated getpid archive, links Waffle's `waffle-sockets.o` and
 `waffle-locks.o` (so `sqlite3` takes real file locks) and the zlib, bzip2 and SQLite that
-`packages/static-libs` builds, and sets an exact 256 MiB memory maximum. `configure` receives `--enable-ipv6`. The verifier checks the retained imports,
+`packages/static-libs` builds, and sets an exact 256 MiB memory maximum. `configure` receives
+`--enable-ipv6` and `--disable-test-modules` (omitting CPython's internal C test extension modules
+`_testbuffer`, `_testcapi`, `_testclinic`, `_testclinic_limited`, `_testinternalcapi`,
+`_testlimitedcapi`, `_xxtestfuzz`, and `xxsubtype`, while leaving `configure`'s WASI default
+`ENSUREPIP=no` untouched). The verifier checks the retained imports,
 including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
 `runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 
@@ -28,10 +32,18 @@ SQLite is built without write-ahead logging. `sqlite3` cannot open a database th
 left in WAL mode, and fails with "file is not a database" although the file is healthy. Run
 `PRAGMA journal_mode=DELETE` on it with the other SQLite first.
 
-The payload contains all 2,643 upstream `Lib` files, `pybuilddir.txt`, and four generated files.
-Those four are `_missing_stdlib_info.py`, the sysconfig module and JSON file, and
-`build-details.json`. The build excludes generated `__pycache__` directories because their
-contents depend on which modules the build and guest interpreters imported.
+The payload contains 631 selected upstream `Lib` files (2,643 pristine `Lib` files minus 2,012
+files under the excluded `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo` subtrees),
+`pybuilddir.txt`, and four generated files, totaling 636 entries. Those four are
+`_missing_stdlib_info.py`, the sysconfig module and JSON file, and `build-details.json`.
+`Lib/unittest`, `Lib/zoneinfo`, and `Lib/ensurepip` (including its bundled `pip` wheel) remain in
+the selected inventory; CPython's original unmodified source tree stays intact during
+`pythoninfo-host`, and pruning is driven at staging and notice generation time from one canonical
+exclusion list (`PRUNED_STDLIB_SUBTREES` in `src/stdlib-tar.ts`). Both payload production and
+receipt verification validate the complete sorted 631-file `Lib` path set against its pinned
+SHA-256 (`STDLIB_SELECTED_PATHS_SHA256` / `third-party/cpython/selected-stdlib.json`). The build
+excludes generated `__pycache__` directories because their contents depend on which modules the
+build and guest interpreters imported.
 
 The producer writes `python.wasm`, `python-stdlib.tgz`, `python.NOTICES.txt`, and
 `python-licenses.json` into the producer output directory, records their four SHA-256 digests and
@@ -65,9 +77,10 @@ time for `wasm32-wasip1-threads`, with CPython's own `--enable-wasm-pthreads` an
 is a build input for programs that embed Python, such as Blender. It is not a release object.
 
 - It runs in its own workspace: CPython's native build Python, then `Platforms/WASI configure-host`
-  with `--enable-wasm-pthreads`, then `make all` in `cross-build/wasm32-wasip1`. `make-host` is not
-  used because its last step runs `python.sh --version` through a host runner, and the pinned
-  runtime's command runner cannot run imported-memory guests yet.
+  with `--enable-wasm-pthreads`, `--enable-ipv6`, and `--disable-test-modules`, then `make all` in
+  `cross-build/wasm32-wasip1`. `make-host` is not used because its last step runs
+  `python.sh --version` through a host runner, and the pinned runtime's command runner cannot run
+  imported-memory guests yet.
 - It applies the patches listed under `threadedHostPatches` in
   `third-party/cpython/provenance.json`. Upstream's WASI threads branch selects the retired
   `wasm32-wasi-threads` triple and a 10 MiB memory maximum below the 40 MiB initial memory, so it

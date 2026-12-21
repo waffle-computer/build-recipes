@@ -1,0 +1,67 @@
+{
+  "crate": "icu_collator_data",
+  "version": "2.4.0",
+  "archive": "https://static.crates.io/crates/icu_collator_data/icu_collator_data-2.4.0.crate",
+  "archiveBytes": 480488,
+  "upstreamCrateSha256": "183f47e821a327661c1ebe152f61d5b6c2000010d228cadbbf226e0e2b8c2634",
+  "repository": "https://github.com/unicode-org/icu4x",
+  "revision": "031d9e89f6a3fd26a14491e090729d46094328fd",
+  "path": "provider/data/collator",
+  "license": "Unicode-3.0",
+  "cldr": "49.0.0",
+  "unicode": "18.0.0",
+  "modifications": [
+    "Cargo.toml: appended [workspace] to keep the vendored crate isolated.",
+    "data/collation_metadata_v1.rs.data: trimmed to root-only COLLATION_METADATA_V1_UND (bits: 1u32, tailored=false, reordering=false, tailored_diacritics=false).",
+    "data/collation_diacritics_v1.rs.data: trimmed to root-only COLLATION_DIACRITICS_V1_UND (verbatim upstream root bytes).",
+    "data/collation_tailoring_v1.rs.data: replaced non-root tailoring tables with IdentifierNotFound stub (dead-stripped by LTO).",
+    "data/collation_reordering_v1.rs.data: replaced script reordering tables with IdentifierNotFound stub (dead-stripped by LTO)."
+  ],
+  "modifiedFiles": [
+    "Cargo.toml",
+    "data/collation_diacritics_v1.rs.data",
+    "data/collation_metadata_v1.rs.data",
+    "data/collation_reordering_v1.rs.data",
+    "data/collation_tailoring_v1.rs.data"
+  ],
+  "verbatimUpstreamFiles": [
+    "LICENSE",
+    "README.md",
+    "build.rs",
+    "data/collation_jamo_v1.rs.data",
+    "data/collation_root_v1.rs.data",
+    "data/collation_special_primaries_v1.rs.data",
+    "data/mod.rs",
+    "src/lib.rs"
+  ],
+  "upstreamFiles": {
+    "Cargo.toml": "320950087ba497e817c126ac3458c7fa3a8143add1d2d67c1068228a51af71ff",
+    "LICENSE": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2",
+    "README.md": "3f0cf0a56c2a3ee04c4bb60706456e1fa5553634d16c5982a5228b64decb9c71",
+    "build.rs": "c2d446772e3d766a804963dbf36e51729f910920f91f4b68c0c199fe6ca0853e",
+    "data/collation_diacritics_v1.rs.data": "46270c29528cc82aa58a2e8e8224fe9d1ffc6fe0c64b0fc659a327f8e7b8ad18",
+    "data/collation_jamo_v1.rs.data": "43eeee70be85782d67ba767133d930acc5d83346e3a647f005290b6eb3523822",
+    "data/collation_metadata_v1.rs.data": "59444a82910e14ce644babd677079cc52a4349d64c5c2b5efb5607adba1b4696",
+    "data/collation_reordering_v1.rs.data": "d7105053a6490fd1f8d30e978239529286f55cea612fe4e55f6b384fa87991ab",
+    "data/collation_root_v1.rs.data": "a23435937e4191c8327ef334ff1cfa4cd0f158b2757fe7a13ab07d3264a7b669",
+    "data/collation_special_primaries_v1.rs.data": "e9f56af92ac30df486fb452ec0fcb0add0d3719f19b3e3c05cbbfc62cff6d0f4",
+    "data/collation_tailoring_v1.rs.data": "ec83c6056b596afa0bdd741166bd2dd06ba62bab6adb8afefff6cc21f19567d0",
+    "data/mod.rs": "5302a8830abd88d6b787f52e90b236b24cbdf22bea4970dc165219d3194450e3",
+    "src/lib.rs": "c0a46367d401a020ccf7e1eaca4b9b3073e79a92052a2e16f1de580470d7ae4d"
+  },
+  "files": {
+    "Cargo.toml": "067d7c12d098795e5dd670aeaea253fd8c011d391498b6057b9becb6a08dc451",
+    "LICENSE": "f367c1b8e1aa262435251e442901da4607b4650e0e63a026f5044473ecfb90f2",
+    "README.md": "3f0cf0a56c2a3ee04c4bb60706456e1fa5553634d16c5982a5228b64decb9c71",
+    "build.rs": "c2d446772e3d766a804963dbf36e51729f910920f91f4b68c0c199fe6ca0853e",
+    "data/collation_diacritics_v1.rs.data": "1fcce7f5a27677dd1eb417eec2f5ba4936c3ae2d10fc3bf181702f782255b02e",
+    "data/collation_jamo_v1.rs.data": "43eeee70be85782d67ba767133d930acc5d83346e3a647f005290b6eb3523822",
+    "data/collation_metadata_v1.rs.data": "de2679455b984abcf56ce229d89db783d3dbb5c762c00ff2b72eeeeca431fa9d",
+    "data/collation_reordering_v1.rs.data": "ce76080faa7971462d41c3c75ad84c679d8ac577b27deebfdab130bde39e7ea9",
+    "data/collation_root_v1.rs.data": "a23435937e4191c8327ef334ff1cfa4cd0f158b2757fe7a13ab07d3264a7b669",
+    "data/collation_special_primaries_v1.rs.data": "e9f56af92ac30df486fb452ec0fcb0add0d3719f19b3e3c05cbbfc62cff6d0f4",
+    "data/collation_tailoring_v1.rs.data": "86010ff917425a3c1c9c812f41ff390e9cb36825d82f0058202f0af76be2af20",
+    "data/mod.rs": "5302a8830abd88d6b787f52e90b236b24cbdf22bea4970dc165219d3194450e3",
+    "src/lib.rs": "c0a46367d401a020ccf7e1eaca4b9b3073e79a92052a2e16f1de580470d7ae4d"
+  }
+}
