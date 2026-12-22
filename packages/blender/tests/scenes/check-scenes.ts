@@ -19,11 +19,12 @@ const RECORD_KEYS = [
   "gpu",
   "browserVersion",
   "guestSha256",
+  "resourcesSha256",
   "waffleOsSha256",
   "harness",
   "results",
 ] as const
-const SCRIPTS = ["run-scenes.py", "launch-blender.py", "browser-daemon.ts"]
+const HARNESS = ["run-scenes.py", "launch-blender.py", "browser-daemon.ts", "test-inputs.json"]
 const RESULT_FILES = ["summary.json", "telemetry.jsonl"]
 const FRAMES = new Bun.Glob("opengl/*/*.png")
 
@@ -36,9 +37,11 @@ export interface CompletionRecord {
   readonly gpu: string
   readonly browserVersion: string
   readonly guestSha256: string
+  /** The files Blender installs next to its program, and its receipt. */
+  readonly resourcesSha256: string
   /** The built Waffle OS files that were served. */
   readonly waffleOsSha256: string
-  /** The scripts and the list of native images, by path next to this file. */
+  /** The scripts, the pinned test inputs and the native images, by path next to this file. */
   readonly harness: Hashes
   /** Every result file, by path in the folder. */
   readonly results: Hashes
@@ -46,7 +49,9 @@ export interface CompletionRecord {
 
 export interface CheckedFolder {
   readonly directory: string
+  /** Null if the run was interrupted or the record is unreadable. */
   readonly record: CompletionRecord | null
+  readonly interrupted: boolean
   /** Why the folder is rejected. Empty if it is accepted. */
   readonly problems: readonly string[]
 }
@@ -75,6 +80,7 @@ function readRecord(directory: string): CompletionRecord {
     gpu: assertNonEmptyString(record.gpu, "gpu"),
     browserVersion: assertNonEmptyString(record.browserVersion, "browserVersion"),
     guestSha256: assertLowerHex64(record.guestSha256, "guestSha256"),
+    resourcesSha256: assertLowerHex64(record.resourcesSha256, "resourcesSha256"),
     waffleOsSha256: assertLowerHex64(record.waffleOsSha256, "waffleOsSha256"),
     harness: parseHashes(record.harness, "harness"),
     results: parseHashes(record.results, "results"),
@@ -100,19 +106,21 @@ function compareHashes(recorded: Hashes, actual: Hashes): string[] {
 
 function checkFolder(directory: string): CheckedFolder {
   if (!existsSync(join(directory, RECORD))) {
-    return { directory, record: null, problems: [`interrupted: no ${RECORD}`] }
+    const problems = [`interrupted: no ${RECORD}`]
+    return { directory, record: null, interrupted: true, problems }
   }
   try {
     const record = readRecord(directory)
-    const harness = hashFiles(import.meta.dirname, SCRIPTS.concat(listName(record.gpu)))
+    const harness = hashFiles(import.meta.dirname, HARNESS.concat(listName(record.gpu)))
     const frames = Array.from(FRAMES.scanSync(directory))
     const results = hashFiles(directory, RESULT_FILES.concat(frames))
     const problems = compareHashes(record.harness, harness).concat(
       compareHashes(record.results, results),
     )
-    return { directory, record, problems }
+    return { directory, record, interrupted: false, problems }
   } catch (error) {
-    return { directory, record: null, problems: [`unreadable ${RECORD}: ${String(error)}`] }
+    const problems = [`unreadable ${RECORD}: ${String(error)}`]
+    return { directory, record: null, interrupted: false, problems }
   }
 }
 
@@ -140,7 +148,7 @@ function findMissing(accepted: readonly CompletionRecord[]): string[] {
 
 /** All folders share the builds, and those of one GPU also share the browser. */
 function findDifferences(finished: readonly CompletionRecord[]): string[] {
-  const builds = (["guestSha256", "waffleOsSha256"] as const)
+  const builds = (["guestSha256", "resourcesSha256", "waffleOsSha256"] as const)
     .filter((field) => new Set(finished.map((record) => record[field])).size > 1)
     .map((field) => `${field} differs between the folders`)
   const browsers = Map.groupBy(finished, ({ gpu }) => gpu)
@@ -156,7 +164,12 @@ export function checkSceneMatrix(directories: readonly string[]): CheckedMatrix 
   const accepted = folders
     .filter(({ problems }) => problems.length === 0)
     .flatMap(({ record }) => record ?? [])
-  const problems = findDuplicates(finished).concat(findDifferences(finished), findMissing(accepted))
+  const rejected = folders.filter((folder) => !folder.interrupted && folder.problems.length > 0)
+  const problems = findDuplicates(finished).concat(
+    rejected.map(({ directory }) => `${directory} is finished but rejected`),
+    findDifferences(finished),
+    findMissing(accepted),
+  )
   if (accepted.length === 0) problems.push("no accepted folder")
   return { folders, problems }
 }

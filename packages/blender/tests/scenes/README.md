@@ -15,38 +15,54 @@ matching record.
 
 ## Rules
 
-- Each run renders one category into a new or empty folder.
-- The script writes `complete.json` last, in one step. It holds the SHA-256 of every result file, the
-  scripts, the list of native images, the Blender program and the built Waffle OS files, plus the
-  category, GPU and browser version. A folder without it is an interrupted run.
-- A browser that stops during a run also leaves an interrupted folder. List it with the results like
-  any other.
+- Each run renders one category into a new or empty folder. It works in
+  `<folder>.unfinished-<number>`, prints that path, and renames it when the run is complete.
+- The script writes `complete.json` last, in one step. A folder without it is an interrupted run.
+- A browser that stops ends the run, and so does a launch of Blender that nothing waited for. Both
+  leave an interrupted folder. When Blender fails inside a healthy browser, that is a result.
+- Blender has 480 seconds per launch. A launch that takes longer counts as failed, not as
+  interrupted, and the next one starts in a fresh browser session.
 - Only an interrupted category may run again, in another folder. A finished category counts as it is,
   including its failures.
-- A new build of Blender or Waffle OS, another browser version or a changed script needs a full new
-  set.
-- Keep every folder and pass them all to the check, interrupted ones too.
+- A new build of Blender or Waffle OS, another browser version, a changed script or changed test
+  files need a full new set.
+- Keep every folder and pass them all to the check, unfinished ones too.
+
+`complete.json` holds the category, the GPU, the browser version and the SHA-256 of
+
+- the Blender program, the files installed with it, and the built Waffle OS files. The daemon reads
+  them once when it starts, and serves and hashes that copy.
+- the scripts, `test-inputs.json` and the list of native images
+- every result file. The frames on disk must be the ones Blender last returned for each scene.
 
 The check accepts a folder if every hash in its record matches: the results against the files in the
-folder, the scripts and the list against the copies next to the check. It refuses the set if
+folder, the scripts and lists against the copies next to the check. It refuses the set if
 
 - a category of a GPU has no accepted folder, or two finished ones
+- a finished folder is rejected, or its record cannot be read
 - the folders come from different builds of Blender or Waffle OS, on any GPU
 - the folders of one GPU come from different browser versions
 
 It prints every folder it was given, with the reason if it was rejected. Other code can call
 `checkSceneMatrix(directories)` for the same answer.
 
-The script also checks the native images against their list before the first render and before each
-comparison, because a changed image would make a wrong frame pass. It refuses an output folder inside
-them.
+## Test files
+
+`test-inputs.json` pins the scenes, the reference images and Blender's test script to one commit of
+Blender 5.2.6. It has one SHA-256 per category, of a list with a line `<sha256>  <path>` for each
+file, sorted by path. `verify_test_inputs` in `run-scenes.py` computes it before the first render and
+again before it writes the record.
+
+The script also checks the native images against their list before the first render, and each image
+again when it is compared. It refuses an output folder inside them. It ignores inherited `BLENDER_*`
+variables, because some of them make Blender's test script overwrite its references.
 
 ## Running it
 
-You need Python 3, Bun, `oiiotool` on `PATH`, and
+You need Python 3, Bun, `oiiotool` on `PATH`, this repository with its dependencies, and
 
 - Blender, from `bun scripts/cli.ts install`
-- the Blender source with its test files linked at `tests/files`
+- the Blender source at the pinned commit, with its test files at `tests/files`
 - the native images, one folder per category
 - a built Waffle OS checkout with its dependencies. Its session must add
   `globalThis.__WAFFLE_EXTRA_RECEIPTS__` to `preparedReceipts`, which admits the Blender build. The
@@ -58,8 +74,8 @@ python3 run-scenes.py shadow --output results/scene-shadow --native native/openg
 bun check-scenes.ts results/scene-*
 ```
 
-The folder also gets `report.log`, `daemon.log` and `scene-logs/`, which are for reading and are not
-in the record. Blender's script puts its HTML report next to the folder.
+The folder also gets `report.log`, `daemon.log` and a log of each launch, which are for reading and
+are not in the record. Blender's script puts its HTML report next to the folder.
 
 ## Native images
 

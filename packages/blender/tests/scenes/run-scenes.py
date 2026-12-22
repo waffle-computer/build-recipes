@@ -15,16 +15,25 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE / "launch-blender.py"
 DAEMON = HERE / "browser-daemon.ts"
+TEST_INPUTS = HERE / "test-inputs.json"
 SCENES_PER_LAUNCH = 5
-DAEMON_START_SECONDS = 180
+# The files of Blender's test script that a run uses, besides the category's own directory.
+DRIVER = (
+    "tests/python/eevee_render_tests.py",
+    "tests/python/modules/colored_print.py",
+    "tests/python/modules/global_report.py",
+    "tests/python/modules/gpu_info.py",
+    "tests/python/modules/render_report.py",
+)
 
-RESULT = r"^\[\s+{}\s+\]\s+(\S+)\s*$"
-FAILED = RESULT.format("FAILED")
+RESULT = r"^\[\s+{}\s+\]\s+(\S.*)$"
+FAILED = RESULT.format("FAILED").replace(r"(\S", r"(?!\d+ tests, listed below:)(\S")
 OUTCOMES = {
     "passed": RESULT.format("OK"),
     "failed": FAILED,
@@ -55,8 +64,8 @@ LIMITS = {
 }
 
 
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def refuse_output(output: Path, native: Path) -> None:
@@ -67,9 +76,22 @@ def refuse_output(output: Path, native: Path) -> None:
         sys.exit(f"{output} is inside the native images in {native}")
 
 
+def verify_test_inputs(source: Path, category: str, pinned: dict[str, str]) -> None:
+    """Stop unless the scenes, the reference images and Blender's test script are the pinned ones."""
+    if category not in pinned:
+        sys.exit(f"{TEST_INPUTS.name} lists no category {category}")
+    directory = f"tests/files/render/{category}"
+    scenes = [path for path in (source / directory).rglob("*") if path.is_file()]
+    names = [f"{directory}/{path.relative_to(source / directory).as_posix()}" for path in scenes]
+    present = [name for name in sorted((*DRIVER, *names)) if (source / name).is_file()]
+    lines = [f"{sha256((source / name).read_bytes())}  {name}\n" for name in present]
+    if sha256("".join(lines).encode()) != pinned[category]:
+        sys.exit(f"{source} does not hold the pinned test files for {category}")
+
+
 def verify_native_images(directory: Path, listed: dict[str, str]) -> None:
     """Stop unless the directory holds exactly the listed images."""
-    found = {image.stem: sha256(image) for image in directory.glob("*.png")}
+    found = {image.stem: sha256(image.read_bytes()) for image in directory.glob("*.png")}
     problems = [f"missing {name}" for name in sorted(listed.keys() - found.keys())]
     problems += [f"unexpected {name}" for name in sorted(found.keys() - listed.keys())]
     both = sorted(listed.keys() & found.keys())
@@ -80,15 +102,38 @@ def verify_native_images(directory: Path, listed: dict[str, str]) -> None:
 
 def wait_for_daemon(daemon: subprocess.Popen, output: Path) -> dict:
     state = output / "daemon.json"
-    deadline = time.monotonic() + DAEMON_START_SECONDS
     while not state.is_file():
-        if daemon.poll() is not None or time.monotonic() > deadline:
+        if daemon.poll() is not None:
             sys.exit(f"The browser did not start:\n{(output / 'daemon.log').read_text()}")
         time.sleep(0.2)
     return json.loads(state.read_text())
 
 
+def read_launches(port: int, output: Path) -> list[dict]:
+    """What the daemon ran. It has stopped if the browser did, or if a launch never finished."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/launches") as response:
+            return json.load(response)
+    except OSError:
+        sys.exit(f"The browser stopped during the run. See {output / 'daemon.log'}")
+
+
+def verify_frames(launches: list[dict], frames: Path) -> dict[str, str]:
+    """Stop unless the frames on disk are the last ones Blender returned. Return their hashes."""
+    returned = {}
+    for launch in launches:
+        for blend in launch["blends"]:
+            returned.pop(Path(blend).stem, None)
+        returned |= launch["frames"]
+    found = {frame.stem: sha256(frame.read_bytes()) for frame in frames.glob("*.png")}
+    changed = sorted(name for name, _ in found.items() ^ returned.items())
+    if changed:
+        sys.exit(f"The frames of {', '.join(dict.fromkeys(changed))} changed after they rendered")
+    return found
+
+
 def find_scenes(tests: Path, scenes: Path) -> list[str]:
+    sys.dont_write_bytecode = True
     sys.path.insert(0, str(tests))
     import eevee_render_tests
     from modules import render_report
@@ -106,7 +151,7 @@ def read_report(report: str) -> dict:
     return results
 
 
-def render(source: Path, category: str, output: Path, oiiotool: str) -> tuple[int, dict]:
+def render(source: Path, category: str, output: Path, oiiotool: str, port: int) -> tuple[int, dict]:
     """Run Blender's test script a few scenes at a time. Return its exit code and results."""
     tests = source / "tests/python"
     scenes = source / "tests/files/render" / category
@@ -114,11 +159,13 @@ def render(source: Path, category: str, output: Path, oiiotool: str) -> tuple[in
     command += ["--blender", str(LAUNCHER), "--testdir", str(scenes), "--outdir", str(output)]
     command += ["--oiiotool", oiiotool, "--gpu-backend", "opengl"]
     names = find_scenes(tests, str(scenes))
+    # Settings meant for Blender's own test runs can rewrite its references or skip scenes.
+    inherited = {k: v for k, v in os.environ.items() if not k.startswith("BLENDER_")}
     exit_code, reports = 0, []
     for start in range(0, len(names), SCENES_PER_LAUNCH):
         # The filter takes patterns, and excludes what follows a hyphen.
         selected = ":".join(names[start : start + SCENES_PER_LAUNCH]).replace("-", "?")
-        env = os.environ | {"BLENDER_TEST_FILTER": selected}
+        env = inherited | {"BLENDER_TEST_FILTER": selected, "WAFFLE_SCENE_PORT": str(port)}
         run = subprocess.run(command, env=env, stdout=subprocess.PIPE, text=True, check=False)
         exit_code = run.returncode or exit_code
         reports.append(run.stdout)
@@ -142,8 +189,10 @@ def compare_with_native(
     comparable = [frame for frame in rendered if frame.stem in listed]
     failed = []
     for frame in comparable:
-        verify_native_images(native, listed)
-        command = [oiiotool, str(native / frame.name), str(frame), *limits]
+        image = native / frame.name
+        if sha256(image.read_bytes()) != listed[frame.stem]:
+            sys.exit(f"Wrong native images in {native}: changed {frame.stem}")
+        command = [oiiotool, str(image), str(frame), *limits]
         output = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
         run = subprocess.run(command, **output, check=False)
         if run.returncode == 0:
@@ -166,45 +215,41 @@ def compare_with_native(
     }
 
 
-def add_up_telemetry(telemetry: Path) -> dict:
-    launches = [json.loads(line) for line in telemetry.read_text().splitlines()]
+def add_up_telemetry(launches: list[dict]) -> dict:
     counters = {name: name for name in ("webgpuErrors", "bindFailed", "drawDeclined")}
     counters |= {"pageErrors": "pageErrorCount", "timedOut": "timedOut", "crashed": "crashed"}
     totals = {total: sum(launch[name] for launch in launches) for total, name in counters.items()}
     return {"invocations": len(launches)} | totals
 
 
-def write_record(output: Path, record: dict) -> None:
-    """Hash every result file and put the record in place in one step."""
-    results = [output / "summary.json", output / "telemetry.jsonl"]
-    results += sorted(output.glob("opengl/*/*.png"))
-    record["results"] = {path.relative_to(output).as_posix(): sha256(path) for path in results}
-    partial = output / "complete.tmp"
-    partial.write_text(json.dumps(record, indent=2) + "\n")
-    partial.replace(output / "complete.json")
+def write_file(path: Path, text: str) -> str:
+    """Write a file in one step and return its hash."""
+    partial = path.with_suffix(".tmp")
+    partial.write_text(text)
+    partial.replace(path)
+    return sha256(text.encode())
 
 
-def run_category(args: argparse.Namespace, daemon: subprocess.Popen, harness: dict) -> None:
-    category, output = args.category, args.output
+def run_category(
+    args: argparse.Namespace, daemon: subprocess.Popen, output: Path, harness: dict
+) -> None:
+    category, source = args.category, args.blender_source
+    inputs = json.loads(TEST_INPUTS.read_text())["categories"]
     state = wait_for_daemon(daemon, output)
     adapter = state["adapter"]["page"]
     images = HERE / f"native-images/{adapter['vendor']}-{adapter['architecture']}.json"
     if not images.is_file():
         sys.exit(f"No native images are listed for {adapter['vendor']}/{adapter['architecture']}")
-    harness = harness | {f"native-images/{images.name}": sha256(images)}
-    listed = json.loads(images.read_text())["images"].get(category)
-    if not listed:
-        sys.exit(f"{images.name} lists no category {category}")
+    harness = harness | {f"native-images/{images.name}": sha256(images.read_bytes())}
+    listed = json.loads(images.read_text())["images"][category]
     native = args.native / category
     verify_native_images(native, listed)
 
     started = time.monotonic()
     oiiotool = shutil.which("oiiotool")
-    exit_code, results = render(args.blender_source, category, output, oiiotool)
+    exit_code, results = render(source, category, output, oiiotool, state["port"])
     wall_ms = int((time.monotonic() - started) * 1000)
-    if daemon.poll() is not None:
-        sys.exit(f"The browser daemon stopped during the run. See {output / 'daemon.log'}")
-
+    launches = read_launches(state["port"], output)
     frames = output / "opengl" / category
     entry = {
         "category": category,
@@ -212,25 +257,34 @@ def run_category(args: argparse.Namespace, daemon: subprocess.Popen, harness: di
         "wallMs": wall_ms,
         "vsReference": results,
         "vsNative526": compare_with_native(category, frames, native, listed, oiiotool),
-        "telemetry": add_up_telemetry(output / "telemetry.jsonl"),
+        "telemetry": add_up_telemetry(launches),
     }
     summary = {
         "blenderWasm": str(args.install / "blender.wasm"),
-        "blenderSha256": state["blenderSha256"],
+        "blenderSha256": state["guestSha256"],
         "adapter": state["adapter"],
         "batch": True,
         "categories": [entry],
     }
-    (output / "summary.json").write_text(json.dumps(summary, indent=2))
+
+    verify_test_inputs(source, category, inputs)
+    rendered = verify_frames(launches, frames)
+    telemetry = [{k: v for k, v in launch.items() if k != "frames"} for launch in launches]
+    lines = "".join(json.dumps(launch) + "\n" for launch in telemetry)
+    files = {
+        "summary.json": write_file(output / "summary.json", json.dumps(summary, indent=2)),
+        "telemetry.jsonl": write_file(output / "telemetry.jsonl", lines),
+    }
+    files |= {f"opengl/{category}/{name}.png": rendered[name] for name in sorted(rendered)}
+    builds = ("browserVersion", "guestSha256", "resourcesSha256", "waffleOsSha256")
     record = {
         "category": category,
         "gpu": f"{adapter['vendor']}/{adapter['architecture']}",
-        "browserVersion": state["browserVersion"],
-        "guestSha256": state["blenderSha256"],
-        "waffleOsSha256": state["waffleOsSha256"],
+        **{name: state[name] for name in builds},
         "harness": harness,
+        "results": files,
     }
-    write_record(output, record)
+    write_file(output / "complete.json", json.dumps(record, indent=2) + "\n")
     for name in ("vsReference", "vsNative526"):
         print(f"{category} {name}: {entry[name]['passed']} passed, {entry[name]['failed']} failed")
 
@@ -251,20 +305,27 @@ def main() -> int:
     if not shutil.which("oiiotool"):
         sys.exit("oiiotool is not on PATH")
     refuse_output(args.output, args.native)
-    harness = {path.name: sha256(path) for path in (Path(__file__), LAUNCHER, DAEMON)}
+    scripts = (Path(__file__), LAUNCHER, DAEMON, TEST_INPUTS)
+    harness = {path.name: sha256(path.read_bytes()) for path in scripts}
+    args.blender_source = args.blender_source.resolve()
+    verify_test_inputs(
+        args.blender_source, args.category, json.loads(TEST_INPUTS.read_text())["categories"]
+    )
 
-    args.output.mkdir(parents=True, exist_ok=True)
-    args.output = args.output.resolve()
-    os.environ["WAFFLE_SCENE_OUTPUT"] = str(args.output)
+    output = args.output.resolve()
+    unfinished = output.with_name(f"{output.name}.unfinished-{os.getpid()}")
+    unfinished.mkdir(parents=True)
+    print(f"Rendering into {unfinished}. If the run stops, list that directory.", flush=True)
     # Without --no-install a wrong --waffle-os would silently get another Playwright and browser.
-    command = ["bun", "--no-install", str(DAEMON)]
-    command += [str(args.install), str(args.waffle_os), str(args.output)]
+    command = ["bun", "--no-install", str(DAEMON), str(args.install), str(args.waffle_os)]
+    command += [str(args.blender_source), args.category, str(unfinished)]
     # The daemon stops when its input closes, which also happens if this script is killed.
     with (
-        open(args.output / "daemon.log", "w") as log,
+        open(unfinished / "daemon.log", "w") as log,
         subprocess.Popen(command, stdin=subprocess.PIPE, stdout=log, stderr=log) as daemon,
     ):
-        run_category(args, daemon, harness)
+        run_category(args, daemon, unfinished, harness)
+    unfinished.rename(output)
     return 0
 
 
