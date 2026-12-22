@@ -4,6 +4,7 @@ It probes the GPU, reruns what a failed launch left, and reports the way Blender
 """
 
 import argparse
+import filecmp
 import os
 import shutil
 import signal
@@ -77,7 +78,8 @@ def main():
         return 1
     probe(args.blender)
     frames = os.path.join(args.outdir, "opengl", os.path.basename(args.testdir))
-    os.makedirs(frames, exist_ok=True)
+    references = os.path.join(frames, "ref")
+    os.makedirs(references, exist_ok=True)
     names, temporary = {}, {}
     for blend in sorted(blend_list(args.testdir, [], os.environ["BLENDER_TEST_FILTER"])):
         name = os.path.splitext(os.path.basename(blend))[0]
@@ -86,17 +88,26 @@ def main():
         names[blend] = name
         temporary[blend] = os.path.join(args.outdir, "opengl", "tmp_" + name)
     color = "\033[00;32m" if os.environ.get("BLENDER_TEST_COLOR") else ""
-    with open(args.outdir + "/../report.html", "w") as page:
-        page.write(f'<a href="{os.path.basename(args.outdir)}/opengl/report.html">')
+    link = f'<h1>Reports</h1><a href="{os.path.basename(args.outdir)}/opengl/report.html">'
+    for path, text in (("../report.html", link), ("opengl/report.html", "<h1>Eevee</h1>")):
+        with open(os.path.join(args.outdir, path), "w") as page:
+            page.write(text)
     failed = []
     for blend, outcome in render(args.blender, names, temporary).items():
         name, frame = names[blend], temporary[blend] + "0001.png"
+        reference = os.path.join(references, name + ".png")
+        shutil.copy(os.path.join(args.testdir, "eevee_renders", name + ".png"), reference)
         if outcome == "OK":
+            differs = not filecmp.cmp(reference, frame, shallow=False)
             shutil.move(frame, os.path.join(frames, name + ".png"))
-            print(f"{color}[       OK ] {name}")
-            continue
+            if not differs or name == os.environ.get("OVERLOOK"):
+                print(f"{color}[       OK ] {name}")
+                continue
+            outcome = "VERIFY"
         failed.append(name)
-        if outcome == "CRASH":
+        if outcome == "VERIFY":
+            print(f"Render result is different from reference image\n[ FAILED   ] {name}")
+        elif outcome == "CRASH":
             print(f" Crash running Blender\n[ FAILED   ] {name}")
         else:
             print(f" No render result file found\n[ FAILED   ] {frame}")

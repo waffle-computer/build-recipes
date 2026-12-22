@@ -56,6 +56,11 @@ import {
 } from "./browser-qualification-receipt.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import {
+  HARDWARE_RECEIPT_ROOT,
+  HARDWARE_RECEIPT_SCHEMA,
+  HARDWARE_VERDICT,
+} from "./hardware-qualification-receipt.ts"
+import {
   HARDWARE_PROFILE,
   NO_HARDWARE_REQUIREMENT,
   ORDINARY_EXIT_KIND,
@@ -65,6 +70,7 @@ import {
   refuseExpectation,
   RUN_EXPECTATION,
   RUN_THREW_EXIT_KIND,
+  type KnownLimitation,
   type ProbeExpectation,
 } from "./qualification-policy.ts"
 import type { GitHubArtifact } from "./download-family-bundles.ts"
@@ -667,16 +673,94 @@ function buildAwkEvidenceFiles(params: {
   return list.toSorted((left, right) => left.path.localeCompare(right.path))
 }
 
+const SKIPPED_SCENE = "hair/curls"
+const SKIP_EVIDENCE = { file: "hair-curls.json", sha256: "c".repeat(64) }
+const FIXTURE_LIMITATION: KnownLimitation = {
+  id: "equal-depth",
+  reason: "Depth moves by one step.",
+  profile: HARDWARE_PROFILE.M1_METAL,
+  suite: "conformance",
+  adapter: { vendor: "apple", architecture: "metal-3" },
+}
+
+const FIXTURE_PLANS = {
+  [HARDWARE_PROFILE.PC_NVIDIA_VULKAN]: "a".repeat(64),
+  [HARDWARE_PROFILE.M1_METAL]: "b".repeat(64),
+} as const
+
+/** A receipt for the released awk wasm with one test skipped for `FIXTURE_LIMITATION`. */
+function limitedAwkReceipt(sourceCommit: string, wasmSha256: string): string {
+  const image = "c".repeat(64)
+  const native = { image, passed: false, failingPixels: 72, attributedPixels: 72 }
+  const reference = { image, passed: true, failingPixels: 0, attributedPixels: 0 }
+  const skipped = {
+    test: SKIPPED_SCENE,
+    limitation: FIXTURE_LIMITATION.id,
+    image,
+    native,
+    reference,
+    evidence: SKIP_EVIDENCE,
+  }
+  return JSON.stringify({
+    schema: HARDWARE_RECEIPT_SCHEMA,
+    family: FAMILY.AWK,
+    profile: FIXTURE_LIMITATION.profile,
+    sourceCommit,
+    program: "awk",
+    wasmSha256,
+    browser: { name: "chromium", version: "140.0.0" },
+    adapter: { ...FIXTURE_LIMITATION.adapter, description: "Apple M1", limits: {} },
+    gl: { version: "4.6", profile: "core", checks: { framebufferComplete: true } },
+    errors: { webgpu: 0, bindFailed: 0 },
+    suites: [{ name: "conformance", planned: 3, passed: 2, failed: 0, skipped: [skipped] }],
+    benchmarks: {},
+    sceneInventorySha256: FIXTURE_PLANS[FIXTURE_LIMITATION.profile],
+    verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
+  })
+}
+
+/** Commit one file on top of `parent` with a private index, leaving the checkout untouched. */
+function commitFileOnTop(scratch: string, parent: string, path: string, text: string): string {
+  const source = join(scratch, "committed-file")
+  writeFileSync(source, text)
+  const env = {
+    ...process.env,
+    GIT_INDEX_FILE: join(scratch, "receipt-index"),
+    GIT_AUTHOR_NAME: "Release Test",
+    GIT_AUTHOR_EMAIL: "test@waffleos.dev",
+    GIT_COMMITTER_NAME: "Release Test",
+    GIT_COMMITTER_EMAIL: "test@waffleos.dev",
+  }
+  const git = (args: readonly string[]) =>
+    execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8", env }).trim()
+  git(["read-tree", parent])
+  const blob = git(["hash-object", "-w", source])
+  git(["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`])
+  return git(["commit-tree", git(["write-tree"]), "-p", parent, "-m", "record receipt"])
+}
+
+/** Keep the objects this test commits out of the real repository. */
+function isolateGitObjects(scratch: string): () => void {
+  const objects = join(scratch, "git-objects")
+  mkdirSync(objects)
+  const shared = runGit(REPO_ROOT, ["rev-parse", "--path-format=absolute", "--git-path", "objects"])
+  process.env.GIT_OBJECT_DIRECTORY = objects
+  process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES = shared
+  return () => {
+    delete process.env.GIT_OBJECT_DIRECTORY
+    delete process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES
+  }
+}
+
 async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
   await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: defaultSdkCacheDir(REPO_ROOT) })
-  const sourceCommit = runGit(REPO_ROOT, ["rev-parse", "HEAD"])
-  const commitTree = runGit(REPO_ROOT, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
-  const awkSourceTree = runGit(REPO_ROOT, ["rev-parse", `${sourceCommit}:packages/awk`])
+  const headCommit = runGit(REPO_ROOT, ["rev-parse", "HEAD"])
 
   const scratch = mkdtempSync(join(tmpdir(), "waffle-assemble-e2e-"))
+  const restoreGitObjects = isolateGitObjects(scratch)
   try {
     const bundlesDir = join(scratch, "bundles")
     const awkBundleDir = join(bundlesDir, FAMILY.AWK)
@@ -699,6 +783,15 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         emitReferences: false,
       })
     })
+    // The release commit is HEAD plus a receipt for this wasm, as a real receipt commit would be.
+    const sourceCommit = commitFileOnTop(
+      scratch,
+      headCommit,
+      `${HARDWARE_RECEIPT_ROOT}/${FAMILY.AWK}/${HARDWARE_PROFILE.M1_METAL}.json`,
+      limitedAwkReceipt(headCommit, sha256Hex(readFileSync(join(publicDir, "awk.wasm")))),
+    )
+    const commitTree = runGit(REPO_ROOT, ["rev-parse", "--verify", `${sourceCommit}^{tree}`])
+    const awkSourceTree = runGit(REPO_ROOT, ["rev-parse", `${sourceCommit}:packages/awk`])
     writeFileSync(join(publicDir, "awk-NOTICES.txt"), wasiLibcNotices())
 
     const licenseMeta = FAMILY_LICENSE_METADATA.awk
@@ -932,7 +1025,13 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         artifactZipDigest: awkZipDigest2,
       })
     }
-    const run2 = assembleProgramRelease({
+    const limitedRequirement = {
+      profiles: [HARDWARE_PROFILE.M1_METAL],
+      glChecks: ["framebufferComplete"],
+      suites: ["conformance"],
+      knownLimitation: FIXTURE_LIMITATION,
+    }
+    const limitedOptions = {
       repoRoot: REPO_ROOT,
       tag: "programs-v0.0.99",
       familiesRaw: FAMILY.AWK,
@@ -948,8 +1047,36 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       expectedReleaseTag: "programs-v0.0.99",
       skipTagCheckoutCheck: true,
       sourceCommitOverride: sourceCommit,
+    }
+    // The receipt names its scene plan, so assembly accepts it only under the policy for that plan.
+    assert.throws(
+      () =>
+        assembleProgramRelease({
+          ...limitedOptions,
+          hardwareRequirement: () => limitedRequirement,
+        }),
+      /was not scored on the full scene plan in the hardware policy/,
+    )
+    const run2 = assembleProgramRelease({
+      ...limitedOptions,
+      hardwareRequirement: () => ({ ...limitedRequirement, sceneInventorySha256: FIXTURE_PLANS }),
     })
     expect(run1.catalogSha256).toBe(run2.catalogSha256)
+    expect(run1.knownLimitations).toEqual([])
+    const skips = [
+      {
+        family: FAMILY.AWK,
+        profile: HARDWARE_PROFILE.M1_METAL,
+        suite: "conformance",
+        limitation: FIXTURE_LIMITATION.id,
+        reason: FIXTURE_LIMITATION.reason,
+        skippedCount: 1,
+        skippedTests: [{ test: SKIPPED_SCENE, evidence: SKIP_EVIDENCE }],
+      },
+    ]
+    expect(run2.knownLimitations).toEqual(skips)
+    const assemblyReceipt = readFileSync(join(scratch, "out-2", "assembly-receipt.json"), "utf8")
+    expect(JSON.parse(assemblyReceipt).knownLimitations).toEqual(skips)
     expect(run1.sourceCommit).toBe(sourceCommit)
     expect(run1.kernelCommit).toBe(lock.runtime.kernelCommit)
     expect(run1.sourceCommit).not.toBe(run1.kernelCommit)
@@ -1503,6 +1630,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       /inputDigest disagrees with tagged build inputs/,
     )
   } finally {
+    restoreGitObjects()
     rmSync(scratch, { recursive: true, force: true })
   }
 }

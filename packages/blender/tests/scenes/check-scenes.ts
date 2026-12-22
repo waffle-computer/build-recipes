@@ -21,6 +21,7 @@ const RECORD_KEYS = [
   "guestSha256",
   "resourcesSha256",
   "waffleOsSha256",
+  "oiiotoolVersion",
   "harness",
   "results",
 ] as const
@@ -41,6 +42,8 @@ export interface CompletionRecord {
   readonly resourcesSha256: string
   /** The built Waffle OS files that were served. */
   readonly waffleOsSha256: string
+  /** The tool that compared the frames. */
+  readonly oiiotoolVersion: string
   /** The scripts, the pinned test inputs and the native images, by path next to this file. */
   readonly harness: Hashes
   /** Every result file, by path in the folder. */
@@ -63,6 +66,9 @@ export interface CheckedMatrix {
   readonly problems: readonly string[]
 }
 
+/** The SHA-256 of desktop Blender's image for each scene it renders, by category. */
+export type NativeImages = Readonly<Record<string, Hashes>>
+
 const listName = (gpu: string) => `native-images/${gpu.replace("/", "-")}.json`
 
 function parseHashes(value: unknown, label: string): Hashes {
@@ -82,6 +88,7 @@ function readRecord(directory: string): CompletionRecord {
     guestSha256: assertLowerHex64(record.guestSha256, "guestSha256"),
     resourcesSha256: assertLowerHex64(record.resourcesSha256, "resourcesSha256"),
     waffleOsSha256: assertLowerHex64(record.waffleOsSha256, "waffleOsSha256"),
+    oiiotoolVersion: assertNonEmptyString(record.oiiotoolVersion, "oiiotoolVersion"),
     harness: parseHashes(record.harness, "harness"),
     results: parseHashes(record.results, "results"),
   }
@@ -124,11 +131,11 @@ function checkFolder(directory: string): CheckedFolder {
   }
 }
 
-function listedCategories(gpu: string): string[] {
+export function readNativeImages(gpu: string): NativeImages {
   const list = JSON.parse(readFileSync(join(import.meta.dirname, listName(gpu)), "utf8")) as {
-    readonly images: Readonly<Record<string, unknown>>
+    readonly images: NativeImages
   }
-  return Object.keys(list.images)
+  return list.images
 }
 
 function findDuplicates(finished: readonly CompletionRecord[]): string[] {
@@ -141,21 +148,23 @@ function findMissing(accepted: readonly CompletionRecord[]): string[] {
   const gpus = Array.from(new Set(accepted.map(({ gpu }) => gpu)))
   return gpus.flatMap((gpu) => {
     const present = accepted.filter((record) => record.gpu === gpu).map(({ category }) => category)
-    const missing = listedCategories(gpu).filter((category) => !present.includes(category))
+    const missing = Object.keys(readNativeImages(gpu)).filter(
+      (category) => !present.includes(category),
+    )
     return missing.map((category) => `no accepted folder for ${category} on ${gpu}`)
   })
 }
 
-/** All folders share the builds, and those of one GPU also share the browser. */
+/** All folders share the builds and `oiiotool`, and those of one GPU also share the browser. */
 function findDifferences(finished: readonly CompletionRecord[]): string[] {
-  const builds = (["guestSha256", "resourcesSha256", "waffleOsSha256"] as const)
+  const shared = (["guestSha256", "resourcesSha256", "waffleOsSha256", "oiiotoolVersion"] as const)
     .filter((field) => new Set(finished.map((record) => record[field])).size > 1)
     .map((field) => `${field} differs between the folders`)
   const browsers = Map.groupBy(finished, ({ gpu }) => gpu)
     .entries()
     .filter(([, records]) => new Set(records.map((record) => record.browserVersion)).size > 1)
     .map(([gpu]) => `browserVersion differs between the folders on ${gpu}`)
-  return builds.concat(Array.from(browsers))
+  return shared.concat(Array.from(browsers))
 }
 
 export function checkSceneMatrix(directories: readonly string[]): CheckedMatrix {

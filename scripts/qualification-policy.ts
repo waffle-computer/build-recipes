@@ -88,10 +88,13 @@ export const BLENDER_HARDWARE_GL_CHECKS = [
   "arbClipControl",
 ] as const
 
+/** The hardware suite whose counts come only from a scored scene matrix (`scene-matrix.ts`). */
+export const SCENE_MATRIX_SUITE = "eevee-render"
+
 export const BLENDER_HARDWARE_SUITES = [
   "gui-first-light",
   "workbench-modeling",
-  "eevee-render",
+  SCENE_MATRIX_SUITE,
 ] as const
 
 export const BLENDER_BACKGROUND_PROBE = "background"
@@ -134,13 +137,30 @@ export interface ConsumerProbe extends ConsumerCommandSpec {
 }
 
 /**
+ * One platform defect whose attributed failures a receipt may list as skipped, on this profile,
+ * suite and adapter only. Skips never count as passes. Delete the entry once the defect is fixed.
+ */
+export interface KnownLimitation {
+  readonly id: string
+  readonly reason: string
+  readonly profile: HardwareProfile
+  readonly suite: string
+  readonly adapter: { readonly vendor: string; readonly architecture: string }
+}
+
+/**
  * Lab hardware a release requires: one receipt per profile, each carrying every named GL check
- * (passing) and every named suite (with passing tests and no failures).
+ * (passing) and every named suite (with passing tests and no failures). `sceneInventorySha256`
+ * pins the complete scene plan per profile, which each receipt must name, and makes
+ * `SCENE_MATRIX_SUITE` scored from a matrix run.
+ * `knownLimitation` is the only grant for a skipped test.
  */
 export interface HardwareRequirement {
   readonly profiles: readonly HardwareProfile[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
+  readonly sceneInventorySha256?: Readonly<Record<HardwareProfile, string>>
+  readonly knownLimitation?: KnownLimitation
 }
 
 export interface FamilyQualificationPolicy {
@@ -243,6 +263,24 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
       profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
       glChecks: BLENDER_HARDWARE_GL_CHECKS,
       suites: BLENDER_HARDWARE_SUITES,
+      /*
+       * Blender 5.2.6 plans 499 scenes. Native Metal excludes three of them and native NVIDIA GL
+       * excludes shadow/shadow_min_pool_size. `scene-matrix.ts` documents what the digests cover.
+       */
+      sceneInventorySha256: {
+        [HARDWARE_PROFILE.PC_NVIDIA_VULKAN]:
+          "5292de61c3665904b42244f9f35aa14dfe588e88c248dbef6e95e020c61dcaab",
+        [HARDWARE_PROFILE.M1_METAL]:
+          "040bf64cf54c04c3ae494b1e4987da2ffd10b1a22f708be78ad94bae179c04f9",
+      },
+      knownLimitation: {
+        id: "m1-metal-equal-depth",
+        reason:
+          "Metal on Apple M1 moves rasterised depth by one float32 step when a fragment shader writes a texture, so EQUAL depth passes drop visible fragments.",
+        profile: HARDWARE_PROFILE.M1_METAL,
+        suite: SCENE_MATRIX_SUITE,
+        adapter: { vendor: "apple", architecture: "metal-3" },
+      },
     },
   },
   [FAMILY.BTOP]: hostedRunPolicy({
