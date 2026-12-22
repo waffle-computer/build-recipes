@@ -11,8 +11,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, resolve } from "node:path"
+import { cargoHome } from "../../../tools/offline/build-paths.ts"
 import {
   ownedLocaleSourceIdentity,
   type OwnedLocaleSource,
@@ -32,7 +32,7 @@ function git(source: string, args: readonly string[]) {
 function upstreamSource() {
   const selected = process.env.UTILITIES_UPSTREAM_SOURCE
   if (selected) return selected
-  const cache = resolve(process.env.CARGO_HOME ?? resolve(homedir(), ".cargo"), "git/checkouts")
+  const cache = resolve(cargoHome(), "git/checkouts")
   const repositories = readdirSync(cache).filter((name) => name.startsWith("coreutils-"))
   const checkouts = repositories.flatMap((name) => {
     const repository = resolve(cache, name)

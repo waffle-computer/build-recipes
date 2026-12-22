@@ -3,35 +3,92 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 const CHECKOUT_ROOT = resolve(import.meta.dirname, "../..")
-/** What compiled output names instead of the folder this repository is checked out in. */
-const CHECKOUT_NAME = "waffle-recipes"
-/** What compiled output names instead of the folder Cargo unpacks dependencies into. */
-const CARGO_HOME_NAME = "cargo-home"
+const ENCODED_RUSTFLAGS_SEPARATOR = "\x1f"
+/** Whitespace splits a list of flags, and `=` ends the old path in a compiler's `old=new` map. */
+const UNMAPPABLE = /[=\s]/
+const PATH_CHARACTER = /[\w.\-+@%~/]/
 const PATH_TAIL = /^[\x21-\x7e]*/
 const PATH_TAIL_BYTES = 256
-const ENCODED_RUSTFLAGS_SEPARATOR = "\x1f"
+
+/** A folder of the build machine, and what compiled output names instead of it. */
+interface BuildFolder {
+  readonly root: string
+  readonly name: string
+  /** The places in it that builds compile from. They tell its paths from a guest's own. */
+  readonly sources: readonly string[]
+}
+
+function mappableRoot(label: string, root: string): string {
+  assert.ok(
+    !UNMAPPABLE.test(root),
+    `The path of the ${label} must not contain "=" or whitespace, because compilers cannot map it: ${root}`,
+  )
+  return root
+}
+
+function checkoutFolder(checkout: string): BuildFolder {
+  return {
+    root: mappableRoot("checkout", checkout),
+    name: "waffle-recipes",
+    sources: ["packages", "tools", "node_modules", "target", ".build", ".waffle-cache"],
+  }
+}
+
+/** Cargo's home. A relative one is below the checkout, whichever folder a build step runs in. */
+export function cargoHome(env: NodeJS.ProcessEnv = process.env): string {
+  const { CARGO_HOME: home = "" } = env
+  // Cargo also reads an empty value as unset.
+  const root = home === "" ? join(homedir(), ".cargo") : resolve(CHECKOUT_ROOT, home)
+  return mappableRoot("Cargo home", root)
+}
+
+/** An environment in which Cargo finds the same home from every working directory. */
+export function withCargoHome(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, CARGO_HOME: cargoHome(env) }
+}
+
+/** Broadest first, because rustc uses the last map that matches. */
+function buildFolders(env: NodeJS.ProcessEnv, checkout: string): readonly BuildFolder[] {
+  const cargo = { root: cargoHome(env), name: "cargo-home", sources: ["registry", "git"] }
+  return [checkoutFolder(checkout), cargo].toSorted((a, b) => a.root.length - b.root.length)
+}
+
+function pathMap({ root, name }: BuildFolder): string {
+  return root.endsWith("/") ? `${root}=${name}/` : `${root}=${name}`
+}
+
+// Every builder imports this file, so a folder that no compiler can map stops it here.
+buildFolders(process.env, CHECKOUT_ROOT)
 
 /**
  * C and C++ compiler option for every source, header and generated file below the checkout.
  * `__FILE__` in an assertion would otherwise make the program's bytes depend on the folder.
  */
-export const CHECKOUT_PATH_MAP = `-ffile-prefix-map=${CHECKOUT_ROOT}=${CHECKOUT_NAME}`
-
-function cargoHome(env: NodeJS.ProcessEnv): string {
-  return resolve(env.CARGO_HOME ?? join(homedir(), ".cargo"))
-}
+export const CHECKOUT_PATH_MAP = `-ffile-prefix-map=${pathMap(checkoutFolder(CHECKOUT_ROOT))}`
 
 /**
- * Add the same maps for rustc, whose panic locations name their source file, to a Cargo
- * environment's flags. rustc uses the last match, so a Cargo home inside the checkout keeps its name.
+ * Add the maps for rustc, whose panic locations name their source file, to a Cargo
+ * environment's flags, and fix the Cargo home that they name.
  */
-export function withRustPathMaps(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const maps = [
-    `--remap-path-prefix=${CHECKOUT_ROOT}=${CHECKOUT_NAME}`,
-    `--remap-path-prefix=${cargoHome(env)}=${CARGO_HOME_NAME}`,
-  ]
+export function withRustPathMaps(
+  env: NodeJS.ProcessEnv,
+  checkout: string = CHECKOUT_ROOT,
+): NodeJS.ProcessEnv {
+  const maps = buildFolders(env, checkout).map((folder) => `--remap-path-prefix=${pathMap(folder)}`)
   const flags = [env.CARGO_ENCODED_RUSTFLAGS].concat(maps).filter(Boolean)
-  return { ...env, CARGO_ENCODED_RUSTFLAGS: flags.join(ENCODED_RUSTFLAGS_SEPARATOR) }
+  return {
+    ...withCargoHome(env),
+    CARGO_ENCODED_RUSTFLAGS: flags.join(ENCODED_RUSTFLAGS_SEPARATOR),
+  }
+}
+
+/** The first `prefix` in the bytes that is not the middle of a longer path. */
+function findPath(bytes: Buffer, prefix: string): string | undefined {
+  let at = bytes.indexOf(prefix)
+  while (at > 0 && PATH_CHARACTER.test(String.fromCharCode(bytes[at - 1]!)))
+    at = bytes.indexOf(prefix, at + 1)
+  if (at === -1) return undefined
+  return PATH_TAIL.exec(bytes.toString("latin1", at, at + PATH_TAIL_BYTES))?.[0]
 }
 
 /** Fails when a program names a file by the build's checkout or by its Cargo home. */
@@ -39,12 +96,13 @@ export function assertNoBuildPaths(
   label: string,
   program: Uint8Array,
   env: NodeJS.ProcessEnv = process.env,
+  checkout: string = CHECKOUT_ROOT,
 ): void {
   const bytes = Buffer.from(program.buffer, program.byteOffset, program.byteLength)
-  for (const folder of [CHECKOUT_ROOT, cargoHome(env)]) {
-    const at = bytes.indexOf(`${folder}/`)
-    if (at === -1) continue
-    const [path] = PATH_TAIL.exec(bytes.toString("latin1", at, at + PATH_TAIL_BYTES)) ?? [""]
-    assert.fail(`${label} contains a path of the build machine: ${path}`)
+  for (const { root, sources } of buildFolders(env, checkout)) {
+    for (const source of sources) {
+      const path = findPath(bytes, `${join(root, source)}/`)
+      assert.ok(path === undefined, `${label} contains a path of the build machine: ${path}`)
+    }
   }
 }

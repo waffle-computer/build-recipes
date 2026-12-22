@@ -256,3 +256,32 @@ test("hostctl uses its standalone Cargo route with profile and sockets (no fork)
     },
   ])
 })
+
+test("a relative Cargo home is one folder for every Cargo call, also from a package folder", async (context) => {
+  const original = process.cwd()
+  context.after(() => process.chdir(original))
+  process.chdir(ripgrepRoot)
+  for (const home of ["cache-a", "cache-b"]) {
+    const expected = resolve(workspaceRoot, home)
+    const environment = () => ({ ...fixtureFlags, CARGO_HOME: home })
+    const { calls, execute } = capture()
+    const metadata: NodeJS.ProcessEnv[] = []
+    const verifier = () => {}
+    await buildRipgrep({ execute, environment, verifier, prepare: async () => {} })
+    buildSed({
+      execute,
+      environment,
+      verifier,
+      locales({ env }) {
+        metadata.push(env)
+        return { ...env, CARGO_TARGET_DIR: resolve(workspaceRoot, sedTarget) }
+      },
+    })
+    const environments = metadata.concat(calls.map((call) => call.env))
+    assert.equal(environments.length, 3)
+    for (const env of environments) {
+      assert.equal(env.CARGO_HOME, expected)
+      assert.ok(env.CARGO_ENCODED_RUSTFLAGS?.includes(`--remap-path-prefix=${expected}=cargo-home`))
+    }
+  }
+})

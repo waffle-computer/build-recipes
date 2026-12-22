@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import { rustStdNotices, wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
+import { withCargoHome } from "../../../tools/offline/build-paths.ts"
 import { cargoNoticeSections } from "../../../tools/program-notices.ts"
 import { formatNoticeSections } from "../../../tools/notices/source-notices.ts"
 
@@ -29,7 +30,7 @@ function readTargetPackages(
   const metadata: unknown = JSON.parse(
     execFileSync("cargo", args, {
       cwd: source,
-      env,
+      env: withCargoHome(env),
       encoding: "utf8",
       maxBuffer: 16 * 1024 * 1024,
     }),

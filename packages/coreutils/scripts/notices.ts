@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path"
 import { readFile, readdir } from "node:fs/promises"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
+import { withCargoHome } from "../../../tools/offline/build-paths.ts"
 import { generateRustNotices } from "../../../tools/program-notices.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { prepareChecksumSource } from "./prepare-checksum-source.ts"
@@ -66,7 +67,12 @@ const metadata: CargoMetadata = JSON.parse(
       "--manifest-path",
       "Cargo.toml",
     ],
-    { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    {
+      cwd: root,
+      env: withCargoHome(process.env),
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
   ),
 )
 const upstream = metadata.packages.find(

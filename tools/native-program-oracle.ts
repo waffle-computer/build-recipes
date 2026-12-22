@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
+import { withCargoHome } from "./offline/build-paths.ts"
 
 /**
  * Native oracles for Rust programs whose WASI guests this repository builds. The oracle is the
@@ -52,7 +53,7 @@ function hostCargoEnvironment(extra: Readonly<Record<string, string>> = {}): Nod
       return value === undefined ? [] : [[name, value]]
     }),
   )
-  return { ...inherited, ...extra }
+  return withCargoHome({ ...inherited, ...extra })
 }
 
 /** Builds the host program and returns the path of its release binary. */

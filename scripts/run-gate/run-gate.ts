@@ -5,6 +5,7 @@ import { join, relative } from "node:path"
 import { matchBunAllocatorCrash, type BunAllocatorCrash } from "./bun-allocator-crash.ts"
 import { stopGroup } from "./process-group.ts"
 import type { FamilyBundleGateResult } from "../../tools/family-bundle.ts"
+import { withCargoHome } from "../../tools/offline/build-paths.ts"
 import { REPO_ROOT, type GateCommand } from "../build-family-specs.ts"
 
 const OUTPUT_TAIL_CHARS = 64 * 1024
@@ -90,7 +91,7 @@ function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<FinishedGa
     })
     const child = spawn(step.command, Array.from(step.args), {
       cwd: step.cwd,
-      env: stripTokens({ ...process.env, ...step.env }),
+      env: withCargoHome(stripTokens({ ...process.env, ...step.env })),
       stdio: ["inherit", "pipe", "pipe"],
       detached: true,
     })

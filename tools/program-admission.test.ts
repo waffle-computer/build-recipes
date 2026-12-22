@@ -17,6 +17,7 @@ import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import { stageThreadedFixture } from "./threads/threaded-fork-fixture.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
+import { CLEAN_PROGRAM_TEXT, SHORT_BUILD_ROOTS } from "./offline/build-paths-fixture.ts"
 import {
   PYTHON_CANONICAL_ARGV0,
   PYTHON_PRODUCER_FILENAME,
@@ -493,7 +494,49 @@ function assertBtopAdmissionCases(
   expect(packaged.payloads[0]?.descriptor).toEqual(admitted.payloads[0]!.descriptor)
 }
 
+function guestWithText(text: string): Uint8Array {
+  const payload = [0x01, 0x00, 0x41, 0x00, 0x0b].concat(encodeName(text))
+  return Buffer.concat([minimalWasiClockGuest(), Buffer.from(wasmSection(11, payload))])
+}
+
 describe("raw-object program admission", () => {
+  test("refuses a path of the build machine, and admits guest paths that look like one", async () => {
+    const lock = readCommittedSdkLock(REPO_ROOT)
+    const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-admit-paths-"))
+    const originalHome = process.env.CARGO_HOME
+    try {
+      const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
+      const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+        expectedBinarySha256: resolved.binarySha256,
+      })
+      const stage = (name: string, text: string) => {
+        const directory = join(scratch, name)
+        const raw = join(scratch, `${name}-raw.wasm`)
+        mkdirSync(directory)
+        writeFileSync(raw, guestWithText(text))
+        const options = { optimizerExecutable, prepare, emitReferences: false }
+        sdk.tooling.stageProgram(raw, join(directory, "awk.wasm"), {}, undefined, options)
+        const files = ["awk.wasm", "awk-program.json"]
+        return () => admitProgramArtifacts(directory, { family: "awk", files })
+      }
+      const refusal = /awk\.wasm contains a path of the build machine/
+      expect(stage("checkout", resolve(import.meta.dirname, "awk-source.c"))).toThrow(refusal)
+      const admitClean = stage("clean", CLEAN_PROGRAM_TEXT)
+      for (const [index, home] of SHORT_BUILD_ROOTS.entries()) {
+        process.env.CARGO_HOME = home
+        expect(admitClean().programs.length).toBe(1)
+        const leak = `${CLEAN_PROGRAM_TEXT}\0${join(home, "registry/src/clap/src/lib.rs")}`
+        expect(stage(`leak-${index}`, leak)).toThrow(refusal)
+      }
+    } finally {
+      if (originalHome === undefined) delete process.env.CARGO_HOME
+      else process.env.CARGO_HOME = originalHome
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+
   test("admits valid staged artifacts and enforces canonical paths, required symbols, clean directories, and Python tar verification", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
@@ -540,21 +583,6 @@ describe("raw-object program admission", () => {
       expect(admitted.programs[0]!.symbolsPath).toBe("dist/awk-symbols.json")
       expect(admitted.programs[0]!.companions.length).toBe(2)
       expect(admitted.wasiLibcNotices).toEqual(["dist/THIRD_PARTY_NOTICES.txt"])
-
-      const pathDir = join(scratch, "checkout-path")
-      mkdirSync(pathDir)
-      const sourcePath = resolve(import.meta.dirname, "awk-source.c")
-      const data = wasmSection(11, [0x01, 0x00, 0x41, 0x00, 0x0b].concat(encodeName(sourcePath)))
-      writeFileSync(rawPath, Buffer.concat([minimalWasiClockGuest(), Buffer.from(data)]))
-      sdk.tooling.stageProgram(rawPath, join(pathDir, "awk.wasm"), {}, undefined, {
-        optimizerExecutable,
-        prepare: nativePrep,
-        emitReferences: false,
-      })
-      expect(() =>
-        admitProgramArtifacts(pathDir, { family: "awk", files: ["awk.wasm", "awk-program.json"] }),
-      ).toThrow(/awk\.wasm contains a path of the build machine/)
-      writeFileSync(rawPath, minimalWasiClockGuestWithNames())
 
       const gitDir = join(scratch, "ordinary-git")
       mkdirSync(gitDir)

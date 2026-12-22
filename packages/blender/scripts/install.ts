@@ -157,6 +157,13 @@ export async function stageBlenderDist(
 }
 
 /** Install the built program with its data, prepare it for the runtime, and list its tests. */
+/** The linked program, refused when it names a file of the build machine. */
+export function readLinkedProgram(path: string, env: NodeJS.ProcessEnv = process.env): Buffer {
+  const linked = readFileSync(path)
+  assertNoBuildPaths(BLENDER_INSTALL.program, linked, env)
+  return linked
+}
+
 export async function installBlender(
   { dirs, host, env: buildEnv, noticePrefixes }: ConfiguredBlender,
   tests: readonly RegisteredTest[],
@@ -174,8 +181,7 @@ export async function installBlender(
     await installPythonPackages(sitePackages, env)
     await writeNotices(stage, noticePrefixes)
     stageBlenderResourcesPayload(stage, join(stage, BLENDER_INSTALL.resources))
-    const linked = readFileSync(join(stage, `${BLENDER_PROGRAM}.wasm`))
-    assertNoBuildPaths(BLENDER_INSTALL.program, linked)
+    const linked = readLinkedProgram(join(stage, `${BLENDER_PROGRAM}.wasm`), env)
     const prepared = await withPinnedWafflifyPreparation((prepare) =>
       prepare.prepare(new Uint8Array(linked)),
     )
