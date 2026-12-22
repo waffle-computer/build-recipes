@@ -138,6 +138,7 @@ class Page extends EventEmitter {
     writeFileSync(`${process.env.REPLAY}.program`, guest.get("/tmp/blender")!)
     this.exitCode = 0
     const finished = !script.includes("exec /tmp/blender") || this.runBlender(argv)
+    if (this.exitCode) guest.set(`${base}.out`, text("Error: Crash running Blender (code 1)\n"))
     if (finished || this.exitCode) guest.set(`${base}.rc`, text(`${this.exitCode}\n`))
   }
 

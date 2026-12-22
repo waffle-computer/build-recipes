@@ -149,8 +149,8 @@ function runScenes(options: RunOptions) {
   return { stderr, status, unfinished: /^Rendering into (.*)\. If/m.exec(stdout)?.[1] }
 }
 
-function readSummary() {
-  const summary = JSON.parse(readFileSync(at("output/summary.json"), "utf8"))
+function readSummary(output = at("output")) {
+  const summary = JSON.parse(readFileSync(join(output, "summary.json"), "utf8"))
   return summary.categories[0]
 }
 
@@ -394,6 +394,19 @@ for (const [name, { kind, crashed }] of Object.entries(DEADLINES)) {
     assert.equal(readFileSync(at("replay.json.browsers"), "utf8"), "opened\nopened\n")
   })
 }
+
+test("the script counts only the crashes that Blender's test script reports", () => {
+  stageRun()
+  const exit = { fault: { at: "shadow_filter", kind: "exit" } } as const
+  assert.equal(runScenes({ replay: exit }).stderr, "", "Blender printed the words in a line")
+  assert.deepEqual(readSummary().vsReference.crashedTests, ["shadow_filter"])
+
+  rmSync(at("frames/shadow/shadow_filter.png"))
+  const output = at("Crash running Blender repro/output")
+  assert.equal(runScenes({ output }).stderr, "", "the path of a missing frame has the words")
+  const { crashedTests, noOutputTests } = readSummary(output).vsReference
+  assert.deepEqual([crashedTests, noOutputTests], [[], ["shadow_filter"]])
+})
 
 test("the script records a crash of Blender and renders what is missing", () => {
   stageRun()

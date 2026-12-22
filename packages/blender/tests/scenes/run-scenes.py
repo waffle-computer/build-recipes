@@ -38,11 +38,11 @@ OUTCOMES = {
     "passed": RESULT.format("OK"),
     "failed": FAILED,
     "verifyFailed": r"Render result is different from reference image\n" + FAILED[1:],
-    "crashed": r"Crash running Blender\n" + FAILED[1:],
+    "crashed": r"^ ?Crash running Blender\n" + FAILED[1:],
     "noOutput": r"No render result file found\n" + FAILED[1:],
 }
 # A crash that is not followed by a scene still counts, as a scene without a name.
-CRASH = re.compile(f"Crash running Blender(?:\\n{FAILED[1:]})?", re.MULTILINE)
+CRASH = re.compile(f"^ ?Crash running Blender$(?:\\n{FAILED[1:]})?", re.MULTILINE)
 # Blender reports a missing render by this temporary path, and by scene name everywhere else.
 TEMPORARY_FRAME = re.compile(r"^(?:.*/)?tmp_(.+)0001\.png$")
 
