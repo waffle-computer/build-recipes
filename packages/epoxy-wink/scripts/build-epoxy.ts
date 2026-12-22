@@ -6,17 +6,17 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { ensureCachedArchive } from "../../../tools/offline/archive-download.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
-  cachedUpstreamArchiveFilename,
   GPU_STACK_ARCHIVE_SOURCE,
+  pinnedGpuStackArchive,
   upstreamArchiveCacheDir,
 } from "../../../tools/offline/upstream-archives.ts"
 import {
@@ -109,65 +109,20 @@ export interface BuildEpoxyOptions {
   readonly runInstaller?: SysrootInstaller
 }
 
-function verifyArchiveBytes(path: string): boolean {
-  const bytes = readFileSync(path)
-  return (
-    bytes.byteLength === EPOXY_UPSTREAM.archiveBytes &&
-    sha256Bytes(bytes) === EPOXY_UPSTREAM.archiveSha256
-  )
-}
-
-function downloadPinnedArchive(destPath: string): void {
-  mkdirSync(dirname(destPath), { recursive: true })
-  const partial = `${destPath}.${process.pid}.tmp`
-  try {
-    execFileSync(
-      "curl",
-      [
-        "--fail",
-        "--location",
-        "--retry",
-        "3",
-        "--silent",
-        "--show-error",
-        "-o",
-        partial,
-        EPOXY_UPSTREAM.archive,
-      ],
-      {
-        stdio: "inherit",
-      },
-    )
-    assert.ok(
-      verifyArchiveBytes(partial),
-      `Downloaded ${EPOXY_UPSTREAM.archive} does not match the pinned sha256/bytes`,
-    )
-    renameSync(partial, destPath)
-  } finally {
-    rmSync(partial, { force: true })
-  }
-}
-
 /* The pinned upstream tarball: from WAFFLE_UPSTREAM_ARCHIVE_DIR (strict offline) or the local download cache. */
-export function resolveEpoxyArchive(): string {
+export async function resolveEpoxyArchive(cacheDir = ARCHIVE_CACHE_DIR): Promise<string> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
     return resolveOfflineArchive(archiveDir, EPOXY_ARCHIVE_LABEL, EPOXY_UPSTREAM.archiveSha256)
   }
-  const cached = join(
-    ARCHIVE_CACHE_DIR,
-    cachedUpstreamArchiveFilename(EPOXY_UPSTREAM.archiveSha256),
-  )
-  if (existsSync(cached) && verifyArchiveBytes(cached)) return cached
-  rmSync(cached, { force: true })
-  downloadPinnedArchive(cached)
-  return cached
+  const archive = pinnedGpuStackArchive(repoRoot, `epoxy-wink/${EPOXY_ARCHIVE_LABEL}`)
+  return (await ensureCachedArchive(archive, cacheDir)).path
 }
 
-function stagePatchedEpoxyTree(outRoot: string): string {
+async function stagePatchedEpoxyTree(outRoot: string): Promise<string> {
   const srcDir = join(outRoot, "src", `libepoxy-${EPOXY_UPSTREAM.tag}`)
   rmSync(srcDir, { recursive: true, force: true })
-  extractTarballIntoDir(resolveEpoxyArchive(), srcDir)
+  extractTarballIntoDir(await resolveEpoxyArchive(), srcDir)
   for (const relPatch of EPOXY_UPSTREAM.patches) {
     applyPatchFile(srcDir, join(packageRoot, relPatch))
   }
@@ -448,11 +403,11 @@ function installEpoxyHeaders(srcDir: string, genDir: string, includeDir: string)
 }
 
 /* libepoxy.a, headers, epoxy.pc and the SPDX record for one target, against an already-built Wink. */
-export function buildEpoxyLibrary(
+export async function buildEpoxyLibrary(
   target: WasiTarget,
   winkIncludeDir: string,
   outRoot: string = buildRoot,
-): BuiltEpoxyTarget {
+): Promise<BuiltEpoxyTarget> {
   const { cfg, env } = ensureCppWasiConfig(target)
   const prefixDir = join(outRoot, "epoxy", target)
   const libEpoxyPath = join(prefixDir, EPOXY_LIBRARY_PATH)
@@ -475,7 +430,7 @@ export function buildEpoxyLibrary(
   }
 
   rmSync(prefixDir, { recursive: true, force: true })
-  const srcDir = stagePatchedEpoxyTree(outRoot)
+  const srcDir = await stagePatchedEpoxyTree(outRoot)
   const genDir = join(outRoot, `generated-${target}`)
   rmSync(genDir, { recursive: true, force: true })
   generateDispatch(srcDir, genDir)
@@ -501,10 +456,10 @@ export function buildEpoxyLibrary(
   return built()
 }
 
-export function buildEpoxy(
+export async function buildEpoxy(
   targets: readonly WasiTarget[] = EPOXY_TARGETS,
   options: BuildEpoxyOptions = {},
-): BuiltEpoxy {
+): Promise<BuiltEpoxy> {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   const primaryTarget = targets[0] ?? WASI_THREADS_TARGET
   if (archiveDir !== undefined) {
@@ -518,7 +473,7 @@ export function buildEpoxy(
   const wink = buildWink(primaryTarget, { runInstaller: options.runInstaller })
   const built: Partial<Record<WasiTarget, BuiltEpoxyTarget>> = {}
   for (const target of targets) {
-    built[target] = buildEpoxyLibrary(target, wink.includeDir)
+    built[target] = await buildEpoxyLibrary(target, wink.includeDir)
   }
   return { winkIncludeDir: wink.includeDir, targets: built }
 }
@@ -528,7 +483,7 @@ const isEntrypoint =
   pathToFileURL(realpathSync(process.argv[1] as string)).href === import.meta.url
 
 if (isEntrypoint) {
-  const result = buildEpoxy()
+  const result = await buildEpoxy()
   console.log(
     JSON.stringify(
       {

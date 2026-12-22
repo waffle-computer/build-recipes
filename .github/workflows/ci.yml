@@ -193,7 +193,6 @@ jobs:
         with:
           path: .waffle-cache/upstream-archives/gpu-stack
           key: ${{ steps.gpu-archives.outputs.key }}
-          restore-keys: upstream-archives-gpu-stack-
 
       # The builders below read this folder and check each digest again.
       - name: Download pinned GPU stack source archives

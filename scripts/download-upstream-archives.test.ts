@@ -12,11 +12,16 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "bun:test"
+import { resolveEpoxyArchive } from "../packages/epoxy-wink/scripts/build-epoxy.ts"
 import { downloadVerified as readGitArchive } from "../packages/git-wasi/scripts/build-git-wasi.ts"
 import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/build-jq.ts"
 import { readOrDownloadPythonArchive } from "../packages/python/scripts/python-source.ts"
 import { readStaticLibraryArchive } from "../packages/static-libs/scripts/sources.ts"
 import { fetchVerifiedArchive as readTarArchive } from "../packages/tar/scripts/build-tar.ts"
+import {
+  cachedWaylandArchive,
+  UPSTREAM_NAMES as WAYLAND_UPSTREAM_NAMES,
+} from "../packages/webgpu-sdk/scripts/build-wayland-sdk.ts"
 import {
   GPU_STACK_ARCHIVE_SOURCE,
   UPSTREAM_ARCHIVE_FAMILIES,
@@ -30,7 +35,6 @@ import {
 } from "../tools/static-libraries.ts"
 import {
   cachedUpstreamArchiveFilename,
-  downloadPinnedUpstreamArchives,
   parseCliArgs,
   pinnedUpstreamArchivesForFamily,
   pinnedUpstreamArchivesForSource,
@@ -141,38 +145,45 @@ test("the GPU stack source holds libepoxy and the Wayland SDK, as Blender pins t
   )
 })
 
-test("a restored archive is used while its digest matches and downloaded again when damaged", async () => {
-  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-restored-archives-"))
-  const cache = join(scratch, "cache")
-  const lockPath = "packages/jq/sources.lock.json"
-  const staticLibsLock = "packages/static-libs/sources.lock.json"
-  const payload = "pinned jq archive"
-  const digest = sha256Hex(payload)
-  const lock = JSON.parse(readFileSync(join(REPO_ROOT, lockPath), "utf8"))
-  Object.assign(lock.upstream, { archiveSha256: digest, archiveBytes: payload.length })
+test("the GPU stack builders refuse a linked archive and download a missing one", async () => {
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-gpu-stack-builders-"))
+  const readers = [{ label: "epoxy-wink/libepoxy", read: resolveEpoxyArchive }].concat(
+    WAYLAND_UPSTREAM_NAMES.map((name) => ({
+      label: `webgpu-sdk/${name}`,
+      read: (cacheDir?: string) => cachedWaylandArchive(name, cacheDir),
+    })),
+  )
+  const pins = pinnedUpstreamArchivesForSource(GPU_STACK_ARCHIVE_SOURCE)
+  assert.deepEqual(
+    readers.map(({ label }) => label).toSorted(),
+    pins.map((pin) => pin.label).toSorted(),
+  )
+  const previousDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   const previousFetch = globalThis.fetch
-  let requests = 0
-  globalThis.fetch = (async () => {
-    requests += 1
-    return new Response(payload)
+  const requested: string[] = []
+  delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  globalThis.fetch = (async (url: string) => {
+    requested.push(url)
+    return new Response("not the archive")
   }) as unknown as typeof globalThis.fetch
-  const run = () => downloadPinnedUpstreamArchives(FAMILY.JQ, cache, scratch)
   try {
-    mkdirSync(join(scratch, "packages/jq"), { recursive: true })
-    writeFileSync(join(scratch, lockPath), JSON.stringify(lock))
-    cpSync(join(REPO_ROOT, staticLibsLock), join(scratch, staticLibsLock), { recursive: true })
-    await run()
-    assert.equal(requests, 1)
-    assert.equal((await run())[0]?.cached, true)
-    assert.equal(requests, 1)
+    writeFileSync(join(scratch, "outside.bin"), "link target")
+    for (const { label, read } of readers) {
+      const pin = pins.find((candidate) => candidate.label === label)
+      assert.ok(pin)
+      const cache = join(scratch, pin.sha256)
+      await assert.rejects(read(cache), /size mismatch/)
+      assert.deepEqual(requested.splice(0), [pin.url])
 
-    const path = join(cache, cachedUpstreamArchiveFilename(digest))
-    writeFileSync(path, payload.replace("jq", "xx"))
-    assert.equal((await run())[0]?.cached, false)
-    assert.equal(requests, 2)
-    assert.equal(readFileSync(path, "utf8"), payload)
+      mkdirSync(cache, { recursive: true })
+      const entry = join(cache, cachedUpstreamArchiveFilename(pin.sha256))
+      symlinkSync(join(scratch, "outside.bin"), entry)
+      await assert.rejects(read(cache), /symlink/i)
+      assert.deepEqual(requested, [])
+    }
   } finally {
     globalThis.fetch = previousFetch
+    if (previousDir !== undefined) process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = previousDir
     rmSync(scratch, { recursive: true, force: true })
   }
 })

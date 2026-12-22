@@ -1,12 +1,21 @@
 import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
 import { readPinnedArchive } from "../pinned-source.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
-import { archiveDownloadUrls, downloadPinnedArchive } from "./archive-download.ts"
+import {
+  archiveDownloadUrls,
+  downloadPinnedArchive,
+  ensureCachedArchive,
+} from "./archive-download.ts"
 import type { PinnedUpstreamArchive } from "./upstream-archives.ts"
 
 const GNU_URL = "https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz"
 const GITHUB_URL = "https://codeload.github.com/example/project/tar.gz/v1"
+/** Retries without waiting. */
+const NO_PAUSE = { firstRetryPauseMs: 0 }
 const PAYLOAD = new TextEncoder().encode("pinned archive bytes")
 
 const realFetch = globalThis.fetch
@@ -151,11 +160,86 @@ test("altered bytes stop the download, and the error names every host tried", as
 
 test("an outage of every host names each one, and other hosts have no mirrors", async () => {
   const requested = stubFetch(() => new Response(null, { status: 500 }))
-  const failure = await downloadPinnedArchive(pin(GNU_URL)).catch((error: Error) => error.message)
-  for (const url of archiveDownloadUrls(GNU_URL)) expect(failure).toContain(`${url}: HTTP 500`)
-  expect(requested).toEqual(Array.from(archiveDownloadUrls(GNU_URL)))
+  const urls = archiveDownloadUrls(GNU_URL)
+  const failure = await downloadPinnedArchive(pin(GNU_URL), NO_PAUSE).catch(
+    (error: Error) => error.message,
+  )
+  for (const url of urls) expect(failure).toContain(`${url}: HTTP 500`)
+  const last = urls.at(-1) as string
+  expect(requested).toEqual(urls.concat(last, last, last))
 
   const single = stubFetch(() => new Response(null, { status: 500 }))
-  await expect(downloadPinnedArchive(pin(GITHUB_URL))).rejects.toThrow(/HTTP 500/)
-  expect(single).toEqual([GITHUB_URL])
+  await expect(downloadPinnedArchive(pin(GITHUB_URL), NO_PAUSE)).rejects.toThrow(
+    `${GITHUB_URL}: HTTP 500`,
+  )
+  expect(single).toEqual([GITHUB_URL, GITHUB_URL, GITHUB_URL, GITHUB_URL])
+})
+
+test("a transient failure of the only host is retried", async () => {
+  const failures: readonly (() => Response)[] = [
+    () => new Response(null, { status: 500 }),
+    () => new Response(null, { status: 429 }),
+    () => {
+      throw new TypeError("Unable to connect")
+    },
+  ]
+  for (const fail of failures) {
+    const requested = stubFetch(() => (requested.length === 1 ? fail() : new Response(PAYLOAD)))
+    expect(await downloadPinnedArchive(pin(GITHUB_URL), NO_PAUSE)).toEqual(PAYLOAD)
+    expect(requested).toEqual([GITHUB_URL, GITHUB_URL])
+  }
+})
+
+test("wrong bytes, other client errors and a passed deadline are not retried", async () => {
+  const answers: readonly (readonly [
+    RegExp,
+    (url: string, signal: AbortSignal) => Response | Promise<Response>,
+  ])[] = [
+    [/SHA-256 mismatch/, () => new Response(PAYLOAD.map((byte) => byte ^ 0xff))],
+    [/size mismatch/, () => new Response("<html>Back soon</html>")],
+    [/HTTP 403/, () => new Response(null, { status: 403 })],
+    [/HTTP 404/, () => new Response(null, { status: 404 })],
+    [/timed out/, (_url, signal) => neverAnswers(signal)],
+  ]
+  const options = { ...NO_PAUSE, downloadTimeoutMs: 10 }
+  for (const [message, answer] of answers) {
+    const requested = stubFetch(answer)
+    await expect(downloadPinnedArchive(pin(GITHUB_URL), options)).rejects.toThrow(message)
+    expect(requested).toEqual([GITHUB_URL])
+  }
+})
+
+test("a pin's own limit covers the wait for headers and the body", async () => {
+  const slow = { ...pin(GITHUB_URL), downloadTimeoutMs: 10 }
+  stubFetch((_url, signal) => neverAnswers(signal))
+  await expect(downloadPinnedArchive(slow)).rejects.toThrow(/10 ms|timed out/)
+  stubFetch((_url, signal) => {
+    const stalled = new ReadableStream<Uint8Array>({
+      start: (controller) =>
+        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true }),
+    })
+    return new Response(stalled)
+  })
+  await expect(downloadPinnedArchive(slow)).rejects.toThrow(/timed out/)
+})
+
+test("a cached archive is used while it matches its pin and downloaded again when damaged", async () => {
+  const cache = mkdtempSync(join(tmpdir(), "waffle-cached-archive-"))
+  try {
+    const requested = stubFetch(() => new Response(PAYLOAD))
+    const first = await ensureCachedArchive(pin(GITHUB_URL), cache)
+    expect(first.cached).toBe(false)
+    expect(await ensureCachedArchive(pin(GITHUB_URL), cache)).toEqual({ ...first, cached: true })
+    expect(requested).toEqual([GITHUB_URL])
+
+    writeFileSync(
+      first.path,
+      PAYLOAD.map((byte) => byte ^ 0xff),
+    )
+    expect((await ensureCachedArchive(pin(GITHUB_URL), cache)).cached).toBe(false)
+    expect(requested).toEqual([GITHUB_URL, GITHUB_URL])
+    expect(new Uint8Array(readFileSync(first.path))).toEqual(PAYLOAD)
+  } finally {
+    rmSync(cache, { recursive: true, force: true })
+  }
 })

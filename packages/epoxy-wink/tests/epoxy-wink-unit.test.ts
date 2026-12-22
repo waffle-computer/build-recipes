@@ -30,8 +30,8 @@ let epoxy: BuiltEpoxy
 let primary: BuiltEpoxyTarget
 let scratchDir: string
 
-beforeAll(() => {
-  epoxy = buildEpoxy()
+beforeAll(async () => {
+  epoxy = await buildEpoxy()
   const target = EPOXY_TARGETS[0]
   assert.ok(target)
   const built = epoxy.targets[target]
@@ -44,11 +44,11 @@ afterAll(() => {
   if (scratchDir) rmSync(scratchDir, { recursive: true, force: true })
 })
 
-function withOfflineArchiveDir<T>(dir: string, run: () => T): T {
+async function withOfflineArchiveDir<T>(dir: string, run: () => Promise<T>): Promise<T> {
   const saved = process.env[OFFLINE_ENV]
   process.env[OFFLINE_ENV] = dir
   try {
-    return run()
+    return await run()
   } finally {
     if (saved === undefined) delete process.env[OFFLINE_ENV]
     else process.env[OFFLINE_ENV] = saved
@@ -56,7 +56,7 @@ function withOfflineArchiveDir<T>(dir: string, run: () => T): T {
 }
 
 /* libepoxy built in strict offline mode from archiveDir into a scratch output root. */
-function buildOffline(archiveDir: string, outName: string): BuiltEpoxyTarget {
+function buildOffline(archiveDir: string, outName: string): Promise<BuiltEpoxyTarget> {
   return withOfflineArchiveDir(archiveDir, () =>
     buildEpoxyLibrary(primary.target, epoxy.winkIncludeDir, join(scratchDir, outName)),
   )
@@ -81,7 +81,7 @@ function archiveCalling(name: string, calls: readonly string[]): string {
 }
 
 describe("epoxy-wink provenance", () => {
-  test("lockfile pins the upstream tag commit, archive and patches", () => {
+  test("lockfile pins the upstream tag commit, archive and patches", async () => {
     assert.ok(
       EPOXY_UPSTREAM.archive.includes(EPOXY_UPSTREAM.revision),
       "archive URL must name the pinned commit",
@@ -92,7 +92,7 @@ describe("epoxy-wink provenance", () => {
     for (const relPath of EPOXY_UPSTREAM.patches.concat(EPOXY_UPSTREAM.packageLicenseTexts)) {
       assert.ok(existsSync(join(packageRoot, relPath)), `Missing ${relPath}`)
     }
-    assert.equal(sha256File(resolveEpoxyArchive()), EPOXY_UPSTREAM.archiveSha256)
+    assert.equal(sha256File(await resolveEpoxyArchive()), EPOXY_UPSTREAM.archiveSha256)
   })
 
   test("SPDX record binds libepoxy.a to its components and license texts", () => {
@@ -152,15 +152,18 @@ describe("epoxy-wink archive hygiene", () => {
 })
 
 describe("epoxy-wink offline corresponding source", () => {
-  test("fails closed without the pinned archive", () => {
+  test("fails closed without the pinned archive", async () => {
     const emptyDir = mkdtempSync(join(scratchDir, "empty-"))
-    assert.throws(() => buildOffline(emptyDir, "out-empty"), /missing pinned libepoxy archive/)
+    await assert.rejects(buildOffline(emptyDir, "out-empty"), /missing pinned libepoxy archive/)
   })
 
-  test("rebuilds a byte-identical libepoxy.a from the pinned archive and recorded patch", () => {
+  test("rebuilds a byte-identical libepoxy.a from the pinned archive and recorded patch", async () => {
     const archiveDir = mkdtempSync(join(scratchDir, "archives-"))
-    copyFileSync(resolveEpoxyArchive(), join(archiveDir, `${EPOXY_UPSTREAM.archiveSha256}.tar.gz`))
-    const rebuilt = buildOffline(archiveDir, "out-offline")
+    copyFileSync(
+      await resolveEpoxyArchive(),
+      join(archiveDir, `${EPOXY_UPSTREAM.archiveSha256}.tar.gz`),
+    )
+    const rebuilt = await buildOffline(archiveDir, "out-offline")
     assert.equal(
       rebuilt.sha256,
       primary.sha256,

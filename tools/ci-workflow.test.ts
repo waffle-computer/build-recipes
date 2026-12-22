@@ -173,6 +173,8 @@ describe("CI workflow security and gate invariants", () => {
     ].map((step) => gpuStack.indexOf(step))
     expect(gpuArchiveSteps.at(0)).toBeGreaterThan(0)
     expect(gpuArchiveSteps).toEqual(gpuArchiveSteps.toSorted((left, right) => left - right))
+    // The saved folder holds the pinned archives and nothing from older pins.
+    expect(gpuStack).not.toContain("restore-keys:")
     expect(readRepoFile(".github/workflows/blender.yml")).toContain(
       "key: ${{ steps.keys.outputs.gpu_archives }}",
     )
