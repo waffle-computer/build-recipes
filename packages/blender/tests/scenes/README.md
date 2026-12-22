@@ -80,6 +80,8 @@ look before the release:
    scattered dark specks, with no missing areas or objects. If one scene looks different, do not release with that receipt.
 4. Write down the result for each scene, who checked it, and the SHA-256 of the receipt file. The
    check counts only for that receipt. A new receipt needs a new check.
+5. Commit that record next to the receipts, in `qualification/hardware/`. Do not put it in the
+   `blender/` folder there, because the release reads every file in that folder as a receipt.
 
 ## Test files
 

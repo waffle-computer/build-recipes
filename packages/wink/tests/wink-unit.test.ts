@@ -575,7 +575,8 @@ function testWinkOfflineArchiveEnforcement(): void {
       archiveSha256: mesa.archive(mesaRevision, archiveDir),
     }
 
-    /* 1. Complete verified archives populate cold caches offline with zero git/network calls. */
+    /* 1. Complete verified archives populate cold caches offline without a network call. Git only reads
+     the commit that the Mesa archive records. */
     const mesaDir = withNetworkTrapped(
       join(root, "trap-complete-mesa"),
       { WAFFLE_UPSTREAM_ARCHIVE_DIR: archiveDir },
