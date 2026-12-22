@@ -19,11 +19,14 @@ BLOCKLIST, BLOCKLIST_OPENGL = [], []
 launches = 0
 
 
-def is_lost():
-    """Whether this launch, counted from the probe, ends before it reaches the daemon."""
+def launch(command):
+    """Return the exit code. A test can kill the nth launch, probe included, before or after it."""
     global launches
     launches += 1
-    return os.environ.get("LOSE_LAUNCH") == str(launches)
+    if os.environ.get("LOSE_LAUNCH") == str(launches):
+        return -signal.SIGKILL
+    exit_code = subprocess.run(command, check=False).returncode
+    return -signal.SIGKILL if os.environ.get("LOSE_ANSWER") == str(launches) else exit_code
 
 
 def is_rendered(frame):
@@ -31,15 +34,16 @@ def is_rendered(frame):
 
 
 def probe(blender):
-    if is_lost():
-        return
     script = os.path.join(os.path.dirname(__file__), "modules", "gpu_info.py")
-    launch = subprocess.Popen([blender, "--background", "--python", script])
-    if os.environ.get("ABANDON_PROBE"):
-        while not os.path.exists(os.environ["REPLAY"] + ".fault"):
-            time.sleep(0.01)
-        launch.kill()
-    launch.wait()
+    command = [blender, "--background", "--python", script]
+    if not os.environ.get("ABANDON_PROBE"):
+        launch(command)
+        return
+    abandoned = subprocess.Popen(command)
+    while not os.path.exists(os.environ["REPLAY"] + ".fault"):
+        time.sleep(0.01)
+    abandoned.kill()
+    abandoned.wait()
 
 
 def render(blender, blends, temporary):
@@ -51,7 +55,7 @@ def render(blender, blends, temporary):
             if os.path.exists(temporary[blend] + "0001.png"):
                 os.remove(temporary[blend] + "0001.png")
             command += [blend, "-P", os.path.realpath(__file__), "-o", temporary[blend], "-f", "1"]
-        crashed = is_lost() or subprocess.run(command, check=False).returncode != 0
+        crashed = launch(command) != 0
         while remaining:
             blend = remaining.pop(0)
             if is_rendered(temporary[blend] + "0001.png"):

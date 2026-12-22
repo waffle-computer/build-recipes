@@ -9,9 +9,9 @@ import { basename, dirname, join } from "node:path"
 
 /**
  * What goes wrong when Blender starts on a scene, or on "gpu_info" for the first probe: the page
- * crashes, it stops answering, it answers after the deadline, or Blender never finishes.
+ * crashes, it stops answering, it answers after the deadline, Blender never finishes, or it exits.
  */
-export type Fault = "crash" | "stall" | "late" | "wait"
+export type Fault = "crash" | "stall" | "late" | "wait" | "exit"
 
 interface Gpu {
   readonly vendor: string
@@ -112,6 +112,7 @@ const detach = (action: unknown) => new Function(`return (${String(action)})`)()
 
 class Page extends EventEmitter {
   private typed = ""
+  private exitCode = 0
   readonly keyboard = {
     type: async (typed: string) => void (this.typed = typed),
     press: async () => this.runScript(/^sh (\S+)\.sh/.exec(this.typed)![1]!),
@@ -135,11 +136,12 @@ class Page extends EventEmitter {
     const script = new TextDecoder().decode(guest.get(`${base}.sh`))
     const argv = Array.from(script.matchAll(/'([^']*)'/g), ([, argument]) => argument!)
     writeFileSync(`${process.env.REPLAY}.program`, guest.get("/tmp/blender")!)
-    if (script.includes("exec /tmp/blender") && !this.runBlender(argv)) return
-    guest.set(`${base}.rc`, text("0\n"))
+    this.exitCode = 0
+    const finished = !script.includes("exec /tmp/blender") || this.runBlender(argv)
+    if (finished || this.exitCode) guest.set(`${base}.rc`, text(`${this.exitCode}\n`))
   }
 
-  /** False if Blender does not finish. */
+  /** False if Blender does not get through its arguments. */
   private runBlender(argv: readonly string[]): boolean {
     for (const path of guest.keys()) if (path.startsWith("/tmp/out/")) guest.delete(path)
     const files = argv.filter((argument) => /\.blend$|gpu_info\.py$/.test(argument))
@@ -163,6 +165,7 @@ class Page extends EventEmitter {
     const { kind } = replay.fault
     writeFileSync(`${process.env.REPLAY}.fault`, "")
     if (kind === "crash") this.emit("crash")
+    if (kind === "exit") this.exitCode = 1
     if (kind === "stall") {
       stalled = true
       expireLaunch()

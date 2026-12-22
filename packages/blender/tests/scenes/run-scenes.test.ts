@@ -256,7 +256,21 @@ const INTERRUPTED: Record<string, [Prepare, RegExp]> = {
       replay: { fault: { at: "shadow_filter", kind: "late" } },
       env: { LOSE_LAUNCH: "3" },
     }),
-    /never asked to render shadow_resolution$/m,
+    /reported crashes of \['shadow_filter', 'shadow_resolution'\], but the browser had \['shadow_filter'\]/,
+  ],
+  "a launcher that was killed after a launch with a missing frame": [
+    () => {
+      rmSync(at("frames/shadow/shadow-soft.png"))
+      return { env: { LOSE_ANSWER: "2" } }
+    },
+    /reported crashes of \['shadow-soft'\], but the browser had \[\]/,
+  ],
+  "a retry that was killed as well": [
+    () => {
+      rmSync(at("frames/shadow/shadow-soft.png"))
+      return { env: { LOSE_ANSWER: "2", LOSE_LAUNCH: "3" } }
+    },
+    /reported crashes of \['shadow-soft', 'shadow_filter'\], but the browser had \[\]/,
   ],
   "a timeout that brought up another GPU": [
     () => ({
@@ -381,6 +395,17 @@ for (const [name, { kind, crashed }] of Object.entries(DEADLINES)) {
   })
 }
 
+test("the script records a crash of Blender and renders what is missing", () => {
+  stageRun()
+  const { stderr } = runScenes({ replay: { fault: { at: "shadow_filter", kind: "exit" } } })
+  assert.equal(stderr, "")
+  const { vsReference, telemetry } = readSummary()
+  assert.equal(telemetry.timedOut, 0)
+  assert.equal(telemetry.invocations, 3)
+  assert.deepEqual(vsReference.crashedTests, ["shadow_filter"])
+  assert.equal(vsReference.passed, 2)
+})
+
 /** Prints the limits Blender's script sets for each category, then those of run-scenes.py. */
 const READ_LIMITS = `
 import json, runpy, sys
@@ -412,14 +437,36 @@ for category in sys.argv[3:]:
 `
 
 const archives = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
-test.skipIf(!archives)("the limits are the ones Blender's test script sets", () => {
+
+/** Blender's real test script. Returns its directory. */
+function unpackBlenderTests(): string {
   const source = pinnedBlenderArchives(repoRoot).find(({ label }) => label === "blender/blender")!
   const python = `blender-${readBlenderLock().version}/tests/python`
   const files = ["eevee_render_tests.py", "modules"].map((name) => `${python}/${name}`)
   execFileSync("tar", ["-xJf", join(archives!, `${source.sha256}.archive`), "-C", root, ...files])
+  return at(python)
+}
+
+const READ_CRASHES = `
+import json, runpy, sys
+print(json.dumps(runpy.run_path(sys.argv[1])["CRASH"].findall(sys.stdin.read())))
+`
+
+test.skipIf(!archives)("crashes are read from what Blender's test script prints", () => {
+  for (const scene of SCENES) write(at("shadow", `${scene}.blend`), "")
+  const script = join(unpackBlenderTests(), "eevee_render_tests.py")
+  const args = ["-B", script, "--batch", "--blender", "false", "--testdir", at("shadow")]
+  const options = ["--outdir", at("out"), "--oiiotool", "false", "--gpu-backend", "opengl"]
+  const { stdout } = spawnSync("python3", args.concat(options), { encoding: "utf8" })
+  const reader = ["-B", "-c", READ_CRASHES, join(HERE, "run-scenes.py")]
+  const crashes = execFileSync("python3", reader, { encoding: "utf8", input: stdout })
+  assert.deepEqual(JSON.parse(crashes), SCENES)
+})
+
+test.skipIf(!archives)("the limits are the ones Blender's test script sets", () => {
   const pinned = JSON.parse(readFileSync(join(HERE, "test-inputs.json"), "utf8"))
   const categories = Object.keys(pinned.categories)
-  const args = ["-B", "-c", READ_LIMITS, at(python), join(HERE, "run-scenes.py")]
+  const args = ["-B", "-c", READ_LIMITS, unpackBlenderTests(), join(HERE, "run-scenes.py")]
   const lines = execFileSync("python3", args.concat(categories), { encoding: "utf8" })
   const limits = lines
     .trim()

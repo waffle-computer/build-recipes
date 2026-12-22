@@ -41,6 +41,8 @@ OUTCOMES = {
     "crashed": r"Crash running Blender\n" + FAILED[1:],
     "noOutput": r"No render result file found\n" + FAILED[1:],
 }
+# A crash that is not followed by a scene still counts, as a scene without a name.
+CRASH = re.compile(f"Crash running Blender(?:\\n{FAILED[1:]})?", re.MULTILINE)
 # Blender reports a missing render by this temporary path, and by scene name everywhere else.
 TEMPORARY_FRAME = re.compile(r"^(?:.*/)?tmp_(.+)0001\.png$")
 
@@ -132,20 +134,24 @@ def verify_frames(launches: list[dict], frames: Path) -> dict[str, str]:
     return found
 
 
-def verify_launches(launches: list[dict], scenes: list[str], batches: int) -> None:
-    """Stop if a launch never reached the daemon, which Blender's script takes for a crash."""
-    waiting = set(scenes)
+def verify_launches(
+    launches: list[dict], scenes: list[str], batches: int, reported: list[str]
+) -> None:
+    """Stop if a launcher was lost, which Blender's script reports as a crash of a scene."""
+    waiting, crashed = set(scenes), []
     for launch in launches:
         launched = [Path(blend).stem for blend in launch["blends"]]
         waiting -= set(launched)
         missing = [name for name in launched if name not in launch["frames"]]
         if launch["exitCode"] and missing:
-            # Blender's script gives up on the first missing frame and launches what follows again.
-            waiting |= set(launched[launched.index(missing[0]) + 1 :])
+            # Blender's script reports the first missing frame and launches what follows again.
+            crashed.append(missing[0])
     if waiting:
         sys.exit(f"The browser was never asked to render {', '.join(sorted(waiting))}")
     if sum(not launch["blends"] for launch in launches) < batches:
         sys.exit("The browser was never asked for the GPU of some scenes")
+    if sorted(reported) != sorted(crashed) or not set(reported) <= set(scenes):
+        sys.exit(f"Blender's script reported crashes of {reported}, but the browser had {crashed}")
 
 
 def find_scenes(source: Path, category: str) -> list[str]:
@@ -170,8 +176,8 @@ def read_report(report: str) -> dict:
 
 def render(
     source: Path, category: str, batches: list[list[str]], output: Path, oiiotool: str, port: int
-) -> tuple[int, dict]:
-    """Run Blender's test script on each batch of scenes. Return its exit code and results."""
+) -> tuple[int, dict, list[str]]:
+    """Run Blender's test script on each batch. Return its exit code, results and crashes."""
     tests = source / "tests/python"
     scenes = source / "tests/files/render" / category
     command = [sys.executable, str(tests / "eevee_render_tests.py"), "--batch"]
@@ -195,7 +201,7 @@ def render(
         sys.exit(
             f"Blender's script reported no result for {', '.join(sorted(skipped)) or category}"
         )
-    return exit_code, results
+    return exit_code, results, CRASH.findall(report)
 
 
 def compare_with_native(
@@ -268,10 +274,10 @@ def run_category(
     scenes = find_scenes(source, category)
     starts = range(0, len(scenes), SCENES_PER_LAUNCH)
     batches = [scenes[start : start + SCENES_PER_LAUNCH] for start in starts]
-    exit_code, results = render(source, category, batches, output, oiiotool, state["port"])
+    exit_code, results, crashes = render(source, category, batches, output, oiiotool, state["port"])
     wall_ms = int((time.monotonic() - started) * 1000)
     launches = read_launches(state["port"], output)
-    verify_launches(launches, scenes, len(batches))
+    verify_launches(launches, scenes, len(batches), crashes)
     frames = output / "opengl" / category
     entry = {
         "category": category,
