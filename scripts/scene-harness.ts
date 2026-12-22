@@ -1,15 +1,17 @@
 /**
- * Reads what the scene matrix harness recorded. Each output directory holds two files:
+ * Reads one folder that `run-scenes.py` finished and `checkSceneMatrix` accepted:
  *
  *   telemetry.jsonl  one line per Blender invocation: the scenes it ran, the frames it wrote, how
  *                    it ended and its error counters
  *   summary.json     the guest digest, the page and worker adapter proofs and, per category, the
- *                    script's exit code, every scene's reference and native outcome, the invocation
- *                    count and the totals of the error counters
+ *                    script's exit code, every scene's reference outcome, every frame's comparisons
+ *                    with their failing pixels, the invocation count and the error totals
+ *   complete.json    the digest of every frame, already read and checked by `checkSceneMatrix`
  *
- * The two describe the same run, so they must agree wherever they overlap.
+ * They describe the same run, so they must agree wherever they overlap.
  */
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import {
@@ -18,21 +20,23 @@ import {
   assertPlainObject,
   parseStrictJson,
 } from "../tools/json-strict.ts"
+import type {
+  CompletionRecord,
+  NativeImages,
+} from "../packages/blender/tests/scenes/check-scenes.ts"
 import {
   assertBoolean,
-  assertContainedPath,
   assertCount,
   assertNone,
   indexUnique,
   parseArray,
-  readPinnedFile,
+  parseRecordOf,
 } from "./evidence-parse.ts"
 
 const TELEMETRY_FILE = "telemetry.jsonl"
 const SUMMARY_FILE = "summary.json"
 const BLEND_SUFFIX = ".blend"
 
-const OUTPUT_KEYS = ["directory", "telemetrySha256", "summarySha256"] as const
 /** The last two are timing and console noise. They do not affect the score. */
 const INVOCATION_KEYS = [
   "category",
@@ -64,7 +68,7 @@ const CATEGORY_KEYS = [
   "exitCode",
   "wallMs",
   "vsReference",
-  "vsNative526",
+  "comparisons",
   "telemetry",
 ] as const
 const HEALTH_TOTALS = [
@@ -76,16 +80,20 @@ const HEALTH_TOTALS = [
   "crashed",
 ] as const
 const TOTAL_KEYS = ["invocations", ...HEALTH_TOTALS] as const
-const NATIVE_KEYS = ["compared", "passed", "failed", "missingNative", "failedTests"] as const
-const NATIVE_FAILURE_KEYS = ["test", "maxError", "overThreshold"] as const
-/** The harness keeps the image tool's line, such as `162 pixels (0.247%) over 0.03137255`. */
-const PIXELS_OVER_THRESHOLD = /^(\d+) pixels \(.*\) over \S+$/
+const COMPARISONS_KEYS = ["reference", "native"] as const
+const COMPARISON_KEYS = [
+  "image",
+  "passed",
+  "maxError",
+  "failingPixels",
+  "failingPixelsSha256",
+] as const
 
 /** Blender's test script exits with 1 when a reference test failed, and with 0 when none did. */
 const TEST_SCRIPT_EXIT = { PASSED: 0, TESTS_FAILED: 1 } as const
 
 /** What Blender's reference test said about a scene, by the harness's field name. */
-export const REFERENCE_OUTCOME = {
+const REFERENCE_OUTCOME = {
   PASSED: "passed",
   VERIFY_FAILED: "verifyFailed",
   CRASHED: "crashed",
@@ -99,27 +107,34 @@ const REFERENCE_KEYS = [...REFERENCE_OUTCOMES, REFERENCE_FAILED].flatMap((outcom
   `${outcome}Tests`,
 ])
 
-/** One harness output directory, relative to the matrix document, with the digest of each file. */
-export interface HarnessOutput {
-  readonly directory: string
-  readonly telemetrySha256: string
-  readonly summarySha256: string
+/** One frame against one image, as the comparison that decided the outcome counted it. */
+export interface Comparison {
+  readonly image: string
+  readonly passed: boolean
+  /** Pixels over the threshold, of which a passing comparison can have a few. */
+  readonly failingPixels: number
+  /** Digest of a line `<x> <y>` for each of them, row by row. */
+  readonly failingPixelsSha256: string
+}
+
+export interface ComparedFrame {
+  readonly image: string
+  readonly reference: Comparison
+  /** Null for a scene that desktop Blender does not render on this GPU. */
+  readonly native: Comparison | null
 }
 
 export interface RecordedScene {
   readonly scene: string
-  readonly reference: ReferenceOutcome
-  /** Pixels over the threshold if the native comparison failed, otherwise null. */
-  readonly nativeFailingPixels: number | null
+  /** Null if the scene rendered no frame. */
+  readonly frame: ComparedFrame | null
 }
 
 export interface ReadHarnessOptions {
-  readonly matrixPath: string
   /** The guest and adapter of the receipt being emitted. */
   readonly wasmSha256: string
   readonly adapter: { readonly vendor: string; readonly architecture: string }
-  /** Scenes the plan makes eligible for native comparison. */
-  readonly nativeScenes: ReadonlySet<string>
+  readonly nativeImages: NativeImages
 }
 
 interface InvokedScene {
@@ -132,16 +147,9 @@ interface Summary {
   readonly scenes: readonly RecordedScene[]
 }
 
-export function parseHarnessOutput(value: unknown, label: string): HarnessOutput {
-  const output = assertPlainObject(value, label, OUTPUT_KEYS)
-  return {
-    directory: assertContainedPath(output.directory, `${label}.directory`),
-    telemetrySha256: assertLowerHex64(output.telemetrySha256, `${label}.telemetrySha256`),
-    summarySha256: assertLowerHex64(output.summarySha256, `${label}.summarySha256`),
-  }
-}
+type Frames = CompletionRecord["results"]
 
-export function renderedFrame(reference: ReferenceOutcome): boolean {
+function renderedFrame(reference: ReferenceOutcome): boolean {
   return reference === REFERENCE_OUTCOME.PASSED || reference === REFERENCE_OUTCOME.VERIFY_FAILED
 }
 
@@ -233,40 +241,47 @@ function parseReferenceOutcomes(
   return new Map(entries)
 }
 
-function parseNativeFailure(value: unknown, label: string): readonly [string, number] {
-  const failure = assertPlainObject(value, label, NATIVE_FAILURE_KEYS)
-  const detail = assertNonEmptyString(failure.overThreshold, `${label}.overThreshold`)
-  const pixels = PIXELS_OVER_THRESHOLD.exec(detail)?.[1]
-  assert.ok(pixels, `${label}.overThreshold has no pixel count: "${detail}"`)
-  return [assertNonEmptyString(failure.test, `${label}.test`), Number(pixels)]
+function parseComparison(value: unknown, label: string): Comparison {
+  const comparison = assertPlainObject(value, label, COMPARISON_KEYS)
+  const passed = assertBoolean(comparison.passed, `${label}.passed`)
+  const failingPixels = assertCount(comparison.failingPixels, `${label}.failingPixels`)
+  assert.ok(passed || failingPixels > 0, `${label} failed with no failing pixels`)
+  return {
+    image: assertLowerHex64(comparison.image, `${label}.image`),
+    passed,
+    failingPixels,
+    failingPixelsSha256: assertLowerHex64(
+      comparison.failingPixelsSha256,
+      `${label}.failingPixelsSha256`,
+    ),
+  }
 }
 
-/**
- * Failing pixels by native failure. The harness lists no native passes, so its counts must cover
- * exactly the rendered scenes that the plan makes eligible.
- */
-function parseNativeFailures(
-  value: unknown,
+function parseComparisons(value: unknown, label: string): Omit<ComparedFrame, "image"> {
+  const { reference, native } = assertPlainObject(value, label, COMPARISONS_KEYS)
+  return {
+    reference: parseComparison(reference, `${label}.reference`),
+    native: native === null ? null : parseComparison(native, `${label}.native`),
+  }
+}
+
+/** Join a rendered scene's comparisons with its outcome, its frame and the list of native images. */
+function joinFrame(
+  outcome: ReferenceOutcome,
+  image: string | undefined,
+  compared: Omit<ComparedFrame, "image"> | undefined,
+  nativeImage: string | undefined,
   label: string,
-  eligible: ReadonlySet<string>,
-  renderedCount: number,
-): ReadonlyMap<string, number> {
-  const report = assertPlainObject(value, label, NATIVE_KEYS)
-  const failures = parseArray(report.failedTests, `${label}.failedTests`, parseNativeFailure)
-  const pixels = new Map(indexUnique(failures, ([test]) => test, label).values())
-  const expected = {
-    compared: eligible.size,
-    passed: eligible.size - pixels.size,
-    failed: pixels.size,
-    missingNative: renderedCount - eligible.size,
-  }
-  for (const [field, count] of Object.entries(expected)) {
-    const recorded = assertCount(report[field], `${label}.${field}`)
-    assert.ok(recorded === count, `${label}.${field} is ${recorded}, expected ${count}`)
-  }
-  const ineligible = Array.from(pixels.keys()).filter((test) => !eligible.has(test))
-  assertNone(ineligible, `${label}.failedTests names scenes it cannot have compared: ${ineligible}`)
-  return pixels
+): ComparedFrame | null {
+  const rendered = renderedFrame(outcome)
+  assert.ok(rendered === (image !== undefined), `${label} is ${outcome}, unlike its frame`)
+  assert.ok(rendered === (compared !== undefined), `${label} is ${outcome}, unlike its comparisons`)
+  if (!compared || !image) return null
+  const passed = outcome === REFERENCE_OUTCOME.PASSED
+  assert.ok(compared.reference.passed === passed, `${label}.reference disagrees with ${outcome}`)
+  const native = compared.native?.image
+  assert.ok(native === nativeImage, `${label}.native is not the comparison with the listed image`)
+  return { image, ...compared }
 }
 
 /** Check the category's totals and return its invocation count. */
@@ -277,7 +292,12 @@ function parseHealthyTotals(value: unknown, label: string): number {
   return assertCount(totals.invocations, `${label}.invocations`)
 }
 
-function parseCategory(value: unknown, label: string, options: ReadHarnessOptions): Summary {
+function parseCategory(
+  value: unknown,
+  label: string,
+  frames: Frames,
+  nativeImages: NativeImages,
+): Summary {
   const entry = assertPlainObject(value, label, CATEGORY_KEYS)
   const category = assertNonEmptyString(entry.category, `${label}.category`)
   const invocations = parseHealthyTotals(entry.telemetry, `${label}.telemetry`)
@@ -292,23 +312,28 @@ function parseCategory(value: unknown, label: string, options: ReadHarnessOption
     `${label}.exitCode is ${exitCode}, but its test results account for ${expectedExit}`,
   )
 
-  const rendered = tests.filter(([, reference]) => renderedFrame(reference)).map(([test]) => test)
-  const eligible = rendered.filter((test) => options.nativeScenes.has(`${category}/${test}`))
-  const failures = parseNativeFailures(
-    entry.vsNative526,
-    `${label}.vsNative526`,
-    new Set(eligible),
-    rendered.length,
-  )
-  const scenes = tests.map(([test, reference]) => ({
+  const comparisons = parseRecordOf(entry.comparisons, `${label}.comparisons`, parseComparisons)
+  const unknown = Object.keys(comparisons).filter((test) => !outcomes.has(test))
+  assertNone(unknown, `${label}.comparisons names scenes with no outcome: ${unknown}`)
+  const scenes = tests.map(([test, outcome]) => ({
     scene: `${category}/${test}`,
-    reference,
-    nativeFailingPixels: failures.get(test) ?? null,
+    frame: joinFrame(
+      outcome,
+      frames[`opengl/${category}/${test}.png`],
+      comparisons[test],
+      nativeImages[category]?.[test],
+      `${label}.comparisons.${test}`,
+    ),
   }))
   return { invocations, scenes }
 }
 
-function parseSummary(text: string, label: string, options: ReadHarnessOptions): Summary {
+function parseSummary(
+  text: string,
+  label: string,
+  frames: Frames,
+  options: ReadHarnessOptions,
+): Summary {
   const summary = assertPlainObject(parseStrictJson(text), label, SUMMARY_KEYS)
   const guest = assertLowerHex64(summary.blenderSha256, `${label}.blenderSha256`)
   assert.ok(
@@ -317,7 +342,7 @@ function parseSummary(text: string, label: string, options: ReadHarnessOptions):
   )
   assertSameHardware(summary.adapter, `${label}.adapter`, options)
   const categories = parseArray(summary.categories, `${label}.categories`, (entry, entryLabel) =>
-    parseCategory(entry, entryLabel, options),
+    parseCategory(entry, entryLabel, frames, options.nativeImages),
   )
   return {
     invocations: categories.reduce((sum, { invocations }) => sum + invocations, 0),
@@ -325,18 +350,17 @@ function parseSummary(text: string, label: string, options: ReadHarnessOptions):
   }
 }
 
-/** Read one output directory and return the outcome of every scene it ran. */
+/** Read one accepted folder and return every scene it ran. */
 export function readHarnessOutput(
-  output: HarnessOutput,
+  directory: string,
+  record: CompletionRecord,
   options: ReadHarnessOptions,
 ): readonly RecordedScene[] {
-  const telemetryFile = join(output.directory, TELEMETRY_FILE)
-  const summaryFile = join(output.directory, SUMMARY_FILE)
-  const read = (file: string, sha256: string) =>
-    readPinnedFile({ file, sha256 }, options.matrixPath).toString("utf8")
-
-  const summary = parseSummary(read(summaryFile, output.summarySha256), summaryFile, options)
-  const lines = read(telemetryFile, output.telemetrySha256).trimEnd().split("\n")
+  const telemetryFile = join(directory, TELEMETRY_FILE)
+  const summaryFile = join(directory, SUMMARY_FILE)
+  const summaryText = readFileSync(summaryFile, "utf8")
+  const summary = parseSummary(summaryText, summaryFile, record.results, options)
+  const lines = readFileSync(telemetryFile, "utf8").trimEnd().split("\n")
   assert.ok(
     lines.length === summary.invocations,
     `${telemetryFile} has ${lines.length} invocations but the harness counted ${summary.invocations}`,
@@ -346,13 +370,13 @@ export function readHarnessOutput(
   )
 
   const ran = indexUnique(invoked, (entry) => entry.scene, telemetryFile)
-  for (const { scene, reference } of summary.scenes) {
+  for (const { scene, frame } of summary.scenes) {
     const invocation = ran.get(scene)
     assert.ok(invocation, `${summaryFile} records "${scene}", which ${telemetryFile} never ran`)
     ran.delete(scene)
     assert.ok(
-      invocation.wroteFrame === renderedFrame(reference),
-      `${summaryFile} records "${scene}" as ${reference}, which disagrees with the frames in ${telemetryFile}`,
+      invocation.wroteFrame === (frame !== null),
+      `${summaryFile} disagrees with ${telemetryFile} on whether "${scene}" rendered a frame`,
     )
   }
   const unrecorded = Array.from(ran.keys())

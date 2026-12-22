@@ -698,7 +698,7 @@ function limitedAwkReceipt(sourceCommit: string, wasmSha256: string): string {
     image,
     native,
     reference,
-    evidence: { file: "hair-curls.tar", sha256: image },
+    evidence: { file: "hair-curls.json", sha256: image },
   }
   return JSON.stringify({
     schema: HARDWARE_RECEIPT_SCHEMA,

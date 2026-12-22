@@ -265,7 +265,7 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
       suites: BLENDER_HARDWARE_SUITES,
       /*
        * Blender 5.2.6 plans 499 scenes. Native Metal excludes three of them and native NVIDIA GL
-       * excludes shadow/shadow_min_pool_size. `scene-matrix.ts` documents how to regenerate these.
+       * excludes shadow/shadow_min_pool_size. `scene-matrix.ts` documents what the digests cover.
        */
       sceneInventorySha256: {
         [HARDWARE_PROFILE.PC_NVIDIA_VULKAN]:

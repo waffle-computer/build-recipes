@@ -47,8 +47,17 @@ folder, the scripts and lists against the copies next to the check. It refuses t
 - the folders come from different builds of Blender or Waffle OS, on any GPU
 - the folders of one GPU come from different browser versions
 
-It prints every folder it was given, with the reason if it was rejected. Other code can call
-`checkSceneMatrix(directories)` for the same answer.
+It prints every folder it was given, with the reason if it was rejected. `emit` in
+`scripts/hardware-qualification-receipt.ts` runs the same check before it scores the folders.
+`scripts/scene-matrix.ts` describes how.
+
+## Failing pixels
+
+`summary.json` records both comparisons of every frame: the image's SHA-256, the verdict, how many
+pixels are over the threshold, and the SHA-256 of their positions, as one line `<x> <y>` per pixel,
+row by row. The script repeats Blender's comparison with the reference image, using the same
+`oiiotool` command on the same files. If the verdict is not the one Blender's script reported, or
+the positions do not add up to the number `oiiotool` counted, the run ends without a record.
 
 ## Test files
 
@@ -79,7 +88,9 @@ bun check-scenes.ts results/scene-*
 ```
 
 The folder also gets `report.log`, `daemon.log` and a log of each launch, which are for reading and
-are not in the record. Blender's script puts its HTML report next to the folder.
+are not in the record. Blender's script puts its HTML report next to the folder. It writes the
+report again for every five scenes, so for a larger category the page covers only the last ones and
+says so.
 
 ## Native images
 

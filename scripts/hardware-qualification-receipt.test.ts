@@ -5,7 +5,6 @@ import { dirname, join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import {
-  emitHardwareReceipt,
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
   HARDWARE_VERDICT,
@@ -27,7 +26,6 @@ import {
 } from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
-  FIXTURE_POLICY,
   LIMITED_SCENE,
   limitedMatrix,
   passingMatrix,
@@ -272,7 +270,7 @@ function skip(test: string, overrides: Readonly<Record<string, unknown>> = {}) {
     image: "c".repeat(64),
     native: side(72),
     reference: side(0),
-    evidence: { file: "captures/scene.tar", sha256: "e".repeat(64) },
+    evidence: { file: "scene.json", sha256: "e".repeat(64) },
     ...overrides,
   }
 }
@@ -529,65 +527,43 @@ describe("committed hardware receipts at release assembly", () => {
       )
       const checkFlags = blenderChecks.flatMap((check) => ["--gl-check", check])
       const suiteFlags = blenderSuites.flatMap((name) => ["--suite", name])
-      const emitMatrix = (profile: HardwareProfile, matrix: FixtureMatrix, output: string) => {
-        const { text } = emitHardwareReceipt({
-          input: JSON.stringify(blenderReceiptInput(profile, buildCommit)),
-          label: profile,
-          matrixPath: writeMatrix(repo, matrix),
-          glChecks: blenderChecks,
-          suites: blenderSuites,
-          policy: FIXTURE_POLICY,
+      const runCli = (args: readonly string[]) =>
+        execFileSync(process.execPath, [cliPath].concat(args), {
+          cwd: repo,
+          encoding: "utf8",
+          stdio: "pipe",
         })
+      const emitMatrix = (matrix: FixtureMatrix, output: string) => {
+        const { sceneFolders, attributions } = writeMatrix(repo, matrix)
+        const input = `${output}.input`
         mkdirSync(dirname(output), { recursive: true })
-        writeFileSync(output, text)
+        writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, buildCommit)))
+        runCli(
+          ["emit", "--input", input, "--output", output].concat(
+            attributions.flatMap((path) => ["--attribution", path]),
+            sceneFolders,
+            checkFlags,
+            suiteFlags,
+          ),
+        )
       }
-      emitMatrix(PC_NVIDIA_VULKAN, passingMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
-      const limited = limitedMatrix(repo, HARDWARE_PROFILE.M1_METAL)
-      emitMatrix(HARDWARE_PROFILE.M1_METAL, limited, emittedM1Path)
+      emitMatrix(passingMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
+      emitMatrix(limitedMatrix(HARDWARE_PROFILE.M1_METAL), emittedM1Path)
       const releaseCommit = commitFile(
         repo,
         "release.txt",
         "release\n",
         "release commit descending from buildCommit",
       )
-      const emitted = [emittedPcPath, emittedM1Path]
-      const validateArgs = [cliPath, "validate"].concat(
-        emitted,
+      const validateArgs = ["validate"].concat(
+        [emittedPcPath, emittedM1Path],
         ["--family", FAMILY.BLENDER, "--wasm-sha256", `blender=${wasmSha256}`],
         ["--profile", PC_NVIDIA_VULKAN, "--profile", HARDWARE_PROFILE.M1_METAL],
         checkFlags,
         suiteFlags,
         ["--release-commit", releaseCommit, "--repo-root", repo],
       )
-      const validate = () =>
-        execFileSync(process.execPath, validateArgs, { cwd: repo, encoding: "utf8", stdio: "pipe" })
-
-      // Four scenes satisfy the four-scene policy. The real policy refuses both receipts, whichever
-      // comes first, until they name its own plans.
-      const verifyFixture = (policy: HardwareRequirement, paths: readonly string[]) =>
-        verifyHardwareQualification({
-          family: FAMILY.BLENDER,
-          requirement: policy,
-          releasedWasmSha256: new Map([["blender", wasmSha256]]),
-          receipts: paths.map((path) => ({ path, text: readFileSync(path, "utf8") })),
-          isReleaseAncestor: () => true,
-        })
-      const realPolicy = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware
-      const wrongPlan = /was not scored on the full scene plan in the hardware policy/
-      expect(verifyFixture(FIXTURE_POLICY, emitted)).toHaveLength(2)
-      for (const path of emitted) {
-        const profiles = [JSON.parse(readFileSync(path, "utf8")).profile]
-        expect(() => verifyFixture({ ...realPolicy, profiles }, [path])).toThrow(wrongPlan)
-      }
-      expect(validate).toThrow(wrongPlan)
-      for (const path of emitted) {
-        const receipt = JSON.parse(readFileSync(path, "utf8"))
-        const profile = receipt.profile as HardwareProfile
-        receipt.sceneInventorySha256 = realPolicy.sceneInventorySha256![profile]
-        writeFileSync(path, JSON.stringify(receipt))
-      }
-      const validateOutput = validate()
-      expect(JSON.parse(validateOutput)).toEqual({
+      expect(JSON.parse(runCli(validateArgs))).toEqual({
         ok: true,
         family: FAMILY.BLENDER,
         releaseCommit,
@@ -604,10 +580,9 @@ describe("committed hardware receipts at release assembly", () => {
           },
         ],
       })
-      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family":"blender"`)
+      expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
 
-      // The CLI writes a family without a scene matrix as is. For Blender it holds the matrix to
-      // the real 499-scene plan, which this four-scene fixture is not.
+      // The CLI writes a family without a scene matrix as is. Blender needs its scene folders.
       const awkInput = JSON.parse(receiptFile(PC_NVIDIA_VULKAN).text)
       delete awkInput.verdict
       delete awkInput.sceneInventorySha256
@@ -615,21 +590,14 @@ describe("committed hardware receipts at release assembly", () => {
       const awkOutputPath = join(repo, "out", "awk.json")
       writeFileSync(awkInputPath, JSON.stringify(awkInput))
       const awkArgs = ["emit", "--input", awkInputPath, "--output", awkOutputPath]
-      execFileSync(process.execPath, [cliPath].concat(awkArgs), { cwd: repo })
+      runCli(awkArgs)
       expect(JSON.parse(readFileSync(awkOutputPath, "utf8")).verdict).toBe(HARDWARE_VERDICT.PASS)
-      const blenderInputPath = join(repo, "raw-blender.json")
-      const blenderInput = blenderReceiptInput(PC_NVIDIA_VULKAN, buildCommit)
-      writeFileSync(blenderInputPath, JSON.stringify(blenderInput))
-      const matrixPath = writeMatrix(repo, passingMatrix(PC_NVIDIA_VULKAN))
+      const blenderInputPath = `${emittedPcPath}.input`
 
       // Negative CLI checks: wrong sha, omitted --profile, omitted/duplicate --wasm-sha256, and trailing --output fail closed.
       const runCliExpectFailure = (cliArgs: readonly string[]) => {
         try {
-          execFileSync(process.execPath, [cliPath, ...cliArgs], {
-            cwd: repo,
-            stdio: "pipe",
-            encoding: "utf8",
-          })
+          runCli(cliArgs)
         } catch (error) {
           const stderr = (error as { readonly stderr?: string | Buffer }).stderr
           if (typeof stderr === "string") return stderr
@@ -742,9 +710,9 @@ describe("committed hardware receipts at release assembly", () => {
           "--release-commit",
         ]),
       ).toMatch(/--release-commit/)
-      expect(
-        runCliExpectFailure(["emit", "--input", blenderInputPath, "--matrix", matrixPath]),
-      ).toMatch(/inventory is not the full plan in the hardware policy/)
+      expect(runCliExpectFailure(["emit", "--input", blenderInputPath])).toMatch(
+        /blender requires scene folders for "eevee-render"/,
+      )
       expect(runCliExpectFailure(["emit", "--input", emittedPcPath, "--output"])).toMatch(
         /--output/,
       )

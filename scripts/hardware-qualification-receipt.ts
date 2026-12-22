@@ -398,11 +398,12 @@ export interface EmitHardwareReceiptOptions {
   /** A receipt without its verdict and, where a scene matrix is required, without that suite. */
   readonly input: string
   readonly label: string
-  readonly matrixPath?: string
+  /** Output folders of `run-scenes.py`, for a family whose policy requires a scene matrix. */
+  readonly sceneFolders?: readonly string[]
+  /** Evidence files for the scenes traced to the known limitation. */
+  readonly attributions?: readonly string[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
-  /** Overrides the family's release policy, for tests. The CLI always uses the real one. */
-  readonly policy?: HardwareRequirement
 }
 
 interface SceneSuites {
@@ -411,27 +412,34 @@ interface SceneSuites {
   readonly failures: readonly string[]
 }
 
-/** The scene suite when the family's policy has one. Its counts come only from the matrix run. */
+/** The scene suite when the family's policy has one. Its counts come only from the scene folders. */
 function scoreSceneSuites(
   body: HardwareReceiptBody,
   policy: HardwareRequirement,
   options: EmitHardwareReceiptOptions,
 ): SceneSuites {
-  const { label, matrixPath } = options
+  const { label, sceneFolders = [], attributions = [] } = options
   assert.ok(
     body.suites.every((suite) => suite.name !== SCENE_MATRIX_SUITE),
-    `${label} supplies totals for "${SCENE_MATRIX_SUITE}", which must come from --matrix`,
+    `${label} supplies totals for "${SCENE_MATRIX_SUITE}", which must come from scene folders`,
   )
   if (!policy.sceneInventorySha256) {
-    assert.ok(!matrixPath, `${body.family} has no "${SCENE_MATRIX_SUITE}" suite for --matrix`)
+    assert.ok(
+      sceneFolders.length === 0 && attributions.length === 0,
+      `${body.family} has no "${SCENE_MATRIX_SUITE}" suite to score`,
+    )
     return { suites: [], sceneInventorySha256: null, failures: [] }
   }
-  assert.ok(matrixPath, `${body.family} requires --matrix <path> for "${SCENE_MATRIX_SUITE}"`)
+  assert.ok(
+    sceneFolders.length > 0,
+    `${body.family} requires scene folders for "${SCENE_MATRIX_SUITE}"`,
+  )
   const limitation = policy.knownLimitation
   const covered = limitation !== undefined && limitationCovers(limitation, body, SCENE_MATRIX_SUITE)
   const { vendor, architecture, description } = body.adapter
   const { failures, inventorySha256, ...counts } = scoreSceneMatrix({
-    path: matrixPath,
+    folders: sceneFolders,
+    attributions,
     run: {
       profile: body.profile,
       wasmSha256: body.wasmSha256,
@@ -457,7 +465,7 @@ export function emitHardwareReceipt(options: EmitHardwareReceiptOptions): {
   const { label, glChecks } = options
   const record = assertPlainObject(parseStrictJson(options.input), label, RECEIPT_BODY_KEYS)
   const body = parseReceiptBody(record, label)
-  const policy = options.policy ?? QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
+  const policy = QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
   const { failures, sceneInventorySha256, ...scenes } = scoreSceneSuites(body, policy, options)
   const suites = body.suites.concat(scenes.suites)
   const receipt = { ...body, suites, sceneInventorySha256, verdict: deriveVerdict(suites) }
@@ -492,16 +500,18 @@ function parseProgramShaFlag(raw: string): readonly [string, string] {
 function runEmitCli(argv: readonly string[]): void {
   let inputPath: string | undefined
   let outputPath: string | undefined
-  let matrixPath: string | undefined
+  const sceneFolders: string[] = []
+  const attributions: string[] = []
   const glChecks: string[] = []
   const suites: string[] = []
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === "--input") inputPath = assertNonEmptyString(argv[++index], "--input")
     else if (arg === "--output") outputPath = assertNonEmptyString(argv[++index], "--output")
-    else if (arg === "--matrix") matrixPath = resolve(assertNonEmptyString(argv[++index], arg))
+    else if (arg === "--attribution") attributions.push(assertNonEmptyString(argv[++index], arg))
     else if (arg === "--gl-check") glChecks.push(assertNonEmptyString(argv[++index], "--gl-check"))
     else if (arg === "--suite") suites.push(assertNonEmptyString(argv[++index], "--suite"))
+    else if (arg && !arg.startsWith("-")) sceneFolders.push(arg)
     else throw new Error(`Unknown emit argument: ${arg}`)
   }
   assert.ok(inputPath, "emit requires --input <path|->")
@@ -510,7 +520,8 @@ function runEmitCli(argv: readonly string[]): void {
   const formatted = emitHardwareReceipt({
     input: rawText,
     label: inputPath,
-    matrixPath,
+    sceneFolders,
+    attributions,
     glChecks,
     suites,
   })

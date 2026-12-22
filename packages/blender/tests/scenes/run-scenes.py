@@ -23,6 +23,7 @@ LAUNCHER = HERE / "launch-blender.py"
 DAEMON = HERE / "browser-daemon.ts"
 TEST_INPUTS = HERE / "test-inputs.json"
 SCENES_PER_LAUNCH = 5
+LAST_BATCH = "<p>This page covers only the last batch of scenes. report.log has all of them.</p>"
 # The files of Blender's test script that a run uses, besides the category's own directory.
 DRIVER = (
     "tests/python/eevee_render_tests.py",
@@ -193,6 +194,10 @@ def render(
         run = subprocess.run(command, env=env, stdout=subprocess.PIPE, text=True, check=False)
         exit_code = run.returncode or exit_code
         reports.append(run.stdout)
+    if len(batches) > 1:
+        # Blender's script writes both pages again for each batch.
+        for page in (output / "opengl/report.html", output.with_name("report.html")):
+            page.write_text(page.read_text().replace("</h1>", f"</h1>\n{LAST_BATCH}"))
     report = "\n".join(reports)
     (output / "report.log").write_text(report)
     results = read_report(report)
@@ -204,39 +209,61 @@ def render(
     return exit_code, results, CRASH.findall(report)
 
 
-def compare_with_native(
-    category: str, frames: Path, native: Path, listed: dict[str, str], oiiotool: str
-) -> dict:
+def find_failing_pixels(
+    image: Path, frame: Path, threshold: str, oiiotool: str
+) -> list[tuple[int, int]]:
+    """The x and y of each pixel over the threshold, by the arithmetic of oiiotool's --diff."""
+    mask = frame.with_suffix(".pgm")
+    command = [oiiotool, str(image), str(frame), "--absdiff", "--subc", threshold, "--maxchan"]
+    command += ["--mulc", "1e12", "--clamp", "-o:type=uint8", str(mask)]
+    subprocess.run(command, check=True)
+    _, width, _, _, values = mask.read_bytes().split(maxsplit=4)
+    mask.unlink()
+    failing = [index for index, value in enumerate(values) if value]
+    return [(index % int(width), index // int(width)) for index in failing]
+
+
+def compare(image: Path, frame: Path, category: str, oiiotool: str) -> dict:
+    """Compare a frame with an image as Blender's script does, and record which pixels fail."""
     percent, difference = LIMITS.get(category, DEFAULT_LIMITS)
-    limits = ["--fail", str(difference / 255), "--failpercent", str(percent), "--diff"]
-    rendered = sorted(frames.glob("*.png"))
-    comparable = [frame for frame in rendered if frame.stem in listed]
-    failed = []
-    for frame in comparable:
-        image = native / frame.name
-        if sha256(image.read_bytes()) != listed[frame.stem]:
-            sys.exit(f"Wrong native images in {native}: changed {frame.stem}")
-        command = [oiiotool, str(image), str(frame), *limits]
-        output = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
-        run = subprocess.run(command, **output, check=False)
-        if run.returncode == 0:
-            continue
-        largest = re.search(r"Max error\s*=\s*(\S+)", run.stdout)
-        over = re.findall(r"\S+ pixels .* over \S+", run.stdout)
-        failed.append(
-            {
-                "test": frame.stem,
-                "maxError": float(largest.group(1)) if largest else None,
-                "overThreshold": over[-1] if over else None,
-            }
-        )
+    threshold = str(difference / 255)
+    command = [oiiotool, str(image), str(frame), "--fail", threshold]
+    command += ["--failpercent", str(percent), "--diff"]
+    output = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True}
+    run = subprocess.run(command, **output, check=False)
+    largest = re.search(r"Max error\s*=\s*(\S+)", run.stdout)
+    over = re.findall(r"(\d+) pixels .* over \S+", run.stdout)
+    failing = int(over[-1]) if over else 0
+    pixels = find_failing_pixels(image, frame, threshold, oiiotool) if failing else []
+    if len(pixels) != failing:
+        sys.exit(f"{frame.stem} has {failing} failing pixels, but {len(pixels)} were found")
     return {
-        "compared": len(comparable),
-        "passed": len(comparable) - len(failed),
-        "failed": len(failed),
-        "missingNative": len(rendered) - len(comparable),
-        "failedTests": failed,
+        "image": sha256(image.read_bytes()),
+        "passed": run.returncode == 0,
+        "maxError": float(largest.group(1)) if largest else None,
+        "failingPixels": failing,
+        "failingPixelsSha256": sha256("".join(f"{x} {y}\n" for x, y in pixels).encode()),
     }
+
+
+def compare_frames(
+    category: str, frames: Path, native: Path, listed: dict[str, str], results: dict, oiiotool: str
+) -> dict:
+    """Compare every frame with its reference image, and with its native image if there is one."""
+    comparisons = {}
+    for frame in sorted(frames.glob("*.png")):
+        # Blender's script puts the reference images it compared with in this directory.
+        reference = compare(frames / "ref" / frame.name, frame, category, oiiotool)
+        if frame.stem not in results["passedTests" if reference["passed"] else "verifyFailedTests"]:
+            sys.exit(f"Blender's script does not agree with the comparison of {frame.stem}")
+        comparisons[frame.stem] = {"reference": reference, "native": None}
+        if frame.stem not in listed:
+            continue
+        compared = compare(native / frame.name, frame, category, oiiotool)
+        if compared["image"] != listed[frame.stem]:
+            sys.exit(f"Wrong native images in {native}: changed {frame.stem}")
+        comparisons[frame.stem]["native"] = compared
+    return comparisons
 
 
 def add_up_telemetry(launches: list[dict]) -> dict:
@@ -279,12 +306,13 @@ def run_category(
     launches = read_launches(state["port"], output)
     verify_launches(launches, scenes, len(batches), crashes)
     frames = output / "opengl" / category
+    comparisons = compare_frames(category, frames, native, listed, results, oiiotool)
     entry = {
         "category": category,
         "exitCode": exit_code,
         "wallMs": wall_ms,
         "vsReference": results,
-        "vsNative526": compare_with_native(category, frames, native, listed, oiiotool),
+        "comparisons": comparisons,
         "telemetry": add_up_telemetry(launches),
     }
     summary = {
@@ -313,8 +341,9 @@ def run_category(
         "results": files,
     }
     write_file(output / "complete.json", json.dumps(record, indent=2) + "\n")
-    for name in ("vsReference", "vsNative526"):
-        print(f"{category} {name}: {entry[name]['passed']} passed, {entry[name]['failed']} failed")
+    print(f"{category} reference: {results['passed']} passed, {results['failed']} failed")
+    native_passes = [sides["native"]["passed"] for sides in comparisons.values() if sides["native"]]
+    print(f"{category} native: {sum(native_passes)} of {len(native_passes)} passed")
 
 
 def main() -> int:

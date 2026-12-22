@@ -63,6 +63,9 @@ export interface CheckedMatrix {
   readonly problems: readonly string[]
 }
 
+/** The SHA-256 of desktop Blender's image for each scene it renders, by category. */
+export type NativeImages = Readonly<Record<string, Hashes>>
+
 const listName = (gpu: string) => `native-images/${gpu.replace("/", "-")}.json`
 
 function parseHashes(value: unknown, label: string): Hashes {
@@ -124,11 +127,11 @@ function checkFolder(directory: string): CheckedFolder {
   }
 }
 
-function listedCategories(gpu: string): string[] {
+export function readNativeImages(gpu: string): NativeImages {
   const list = JSON.parse(readFileSync(join(import.meta.dirname, listName(gpu)), "utf8")) as {
-    readonly images: Readonly<Record<string, unknown>>
+    readonly images: NativeImages
   }
-  return Object.keys(list.images)
+  return list.images
 }
 
 function findDuplicates(finished: readonly CompletionRecord[]): string[] {
@@ -141,7 +144,9 @@ function findMissing(accepted: readonly CompletionRecord[]): string[] {
   const gpus = Array.from(new Set(accepted.map(({ gpu }) => gpu)))
   return gpus.flatMap((gpu) => {
     const present = accepted.filter((record) => record.gpu === gpu).map(({ category }) => category)
-    const missing = listedCategories(gpu).filter((category) => !present.includes(category))
+    const missing = Object.keys(readNativeImages(gpu)).filter(
+      (category) => !present.includes(category),
+    )
     return missing.map((category) => `no accepted folder for ${category} on ${gpu}`)
   })
 }
