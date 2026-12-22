@@ -70,6 +70,7 @@ import {
   EXPECTED_IR_WGSL,
   runTintStrongCasUnitSuite,
 } from "./tint-strong-cas.ts"
+import { runTintPrimitiveIndexUnitSuite } from "./tint-primitive-index.ts"
 
 /**
  * Hang cap for tests that run clang, spawn child processes, or hash and extract real
@@ -1057,5 +1058,13 @@ describe("Tint SPIR-V reader strong atomic compare-exchange lowering", () => {
     "both AST and IR readers emit .exchanged retry loops and handle spurious weak failures",
     runTintStrongCasUnitSuite,
     SUBPROCESS_TEST_TIMEOUT_MS,
+  )
+})
+
+describe("Wink's SPIR-V translator", () => {
+  test(
+    "makes the builtin of an input named wink_primitive_index and of no other",
+    runTintPrimitiveIndexUnitSuite,
+    DEMO_STRIP_TEST_TIMEOUT_MS,
   )
 })

@@ -83,6 +83,7 @@ export const EXPECTED_PER_PASS_SKIPS: readonly string[] = [
   "<pass>: multidraw quads skipped (compat 3.2)",
   "<pass>: vertex offsets skipped (core 3.2)",
   "<pass>: indexed indirect skipped (core 3.2)",
+  "<pass>: depth split skipped (no primitive-index or float32-blendable)",
 ]
 
 export interface ParsedSmokePass {

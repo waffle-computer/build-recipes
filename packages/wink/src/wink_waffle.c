@@ -83,7 +83,7 @@ enum {
     WINK_WAFFLE_DEFAULT_MAX_BUFFER_SIZE = 256u * 1024u * 1024u
 };
 
-/* Desired feature list matching upstream library_wink.js:114-124. */
+/* Desired feature list matching upstream library_wink.js:114-124, and PrimitiveIndex. */
 static const WGPUFeatureName k_desired_features[] = {
     WGPUFeatureName_TextureCompressionBC,
     WGPUFeatureName_TextureCompressionBCSliced3D,
@@ -99,6 +99,8 @@ static const WGPUFeatureName k_desired_features[] = {
     WGPUFeatureName_DualSourceBlending,
     WGPUFeatureName_TimestampQuery,
     WGPUFeatureName_IndirectFirstInstance,
+    /* The driver numbers the triangles of a draw with it (gex_wgpu_depth_split.h). */
+    WGPUFeatureName_PrimitiveIndex,
     WGPUFeatureName_TextureFormatsTier1,
     WGPUFeatureName_TextureFormatsTier2
 };
