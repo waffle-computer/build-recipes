@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { BLENDER_LICENSE_METADATA } from "./family-spec.ts"
 import {
   BASE_FAMILIES,
   BLENDER_CONTRACT,
@@ -632,8 +633,19 @@ describe("waffle-program-release/5 schema", () => {
     expect(RELEASE_FAMILIES).toContain(FAMILY.BLENDER)
     expect(CANONICAL_FAMILIES).not.toContain(FAMILY.BLENDER)
 
+    const { packageLicenseFiles, extraLicenseFiles } = BLENDER_LICENSE_METADATA
+    const licenses = packageLicenseFiles
+      .concat(extraLicenseFiles)
+      .map(({ sourceRelative, publicFilename }, index) => ({
+        filename: publicFilename,
+        path: sourceRelative,
+        bytes: 1024,
+        sha256: hex64(910 + index),
+        mediaType: MEDIA_TYPES.text,
+      }))
     const makeBlenderFamily = () => {
       const artifacts: Array<Record<string, unknown>> = [
+        ...licenses,
         {
           filename: "blender-NOTICES.txt",
           path: "dist/THIRD_PARTY_NOTICES.txt",
