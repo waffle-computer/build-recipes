@@ -21,12 +21,8 @@ interface BuildFolder {
   readonly sources: readonly string[]
 }
 
-/** Refuses a folder that compilers cannot map, or whose paths look like a guest's or mapped ones. */
+/** Refuses a folder that compilers cannot map. */
 function mappableRoot(label: string, root: string): string {
-  assert.ok(
-    root.split("/").filter(Boolean).length >= MIN_FOLDER_DEPTH,
-    `The ${label} must be at least two folders deep, because shorter paths also occur in clean programs: ${root}`,
-  )
   assert.ok(
     !UNMAPPABLE.test(root),
     `The path of the ${label} must not contain "=" or whitespace, because compilers cannot map it: ${root}`,
@@ -34,9 +30,18 @@ function mappableRoot(label: string, root: string): string {
   return root
 }
 
+/** Refuses also a folder whose paths look like a guest's or mapped ones, because programs are searched for it. */
+function searchableRoot(label: string, root: string): string {
+  assert.ok(
+    root.split("/").filter(Boolean).length >= MIN_FOLDER_DEPTH,
+    `The ${label} must be at least two folders deep, because shorter paths also occur in clean programs: ${root}`,
+  )
+  return mappableRoot(label, root)
+}
+
 function checkoutFolder(checkout: string): BuildFolder {
   return {
-    root: mappableRoot("checkout", checkout),
+    root: searchableRoot("checkout", checkout),
     name: CHECKOUT_NAME,
     sources: ["packages", "tools", "node_modules", "target", ".build", ".waffle-cache"],
   }
@@ -47,7 +52,7 @@ export function cargoHome(env: NodeJS.ProcessEnv = process.env): string {
   const { CARGO_HOME: home = "" } = env
   // Cargo also reads an empty value as unset.
   const root = home === "" ? join(homedir(), ".cargo") : resolve(CHECKOUT_ROOT, home)
-  return mappableRoot("Cargo home", root)
+  return searchableRoot("Cargo home", root)
 }
 
 /** An environment in which Cargo finds the same home from every working directory. */
