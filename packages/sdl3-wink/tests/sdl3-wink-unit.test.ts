@@ -76,6 +76,8 @@ const WL_OP = {
 } as const
 
 const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
+/** Reading a tarball's commit id uses git without the network, so the trap runs the real one. */
+const LOCAL_GIT_PASS_THROUGH = `[ "$1" = get-tar-commit-id ] && exec ${JSON.stringify(Bun.which("git"))} "$@"\n`
 
 const WL_OPCODE_MASK = 0xffff
 
@@ -128,7 +130,16 @@ function createPinnedTarball(
     writeFileSync(join(srcRoot, relPath), content)
   }
   const rawTarPath = join(workDir, `${topDirName}.tar.gz`)
-  execFileSync("tar", ["-czf", rawTarPath, "-C", join(workDir, "src"), topDirName])
+  const commitOption = `--pax-option=comment=${TEST_REV}`
+  execFileSync("tar", [
+    "-czf",
+    rawTarPath,
+    "--format=pax",
+    commitOption,
+    "-C",
+    join(workDir, "src"),
+    topDirName,
+  ])
   const sha256 = sha256Bytes(readFileSync(rawTarPath))
   const archivePath = join(workDir, `${sha256}.tar.gz`)
   writeFileSync(archivePath, readFileSync(rawTarPath))
@@ -525,7 +536,7 @@ async function withAsyncNetworkTrapped<T>(
     const scriptPath = join(binDir, cmd)
     writeFileSync(
       scriptPath,
-      `#!/bin/sh\necho "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
+      `#!/bin/sh\n${LOCAL_GIT_PASS_THROUGH}echo "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
     )
     chmodSync(scriptPath, 0o755)
   }

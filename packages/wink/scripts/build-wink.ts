@@ -1,9 +1,20 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { availableParallelism } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { constants as zlibConstants, gunzipSync } from "node:zlib"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import {
   builtLibraryNotices,
@@ -51,6 +62,8 @@ const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
 const LOCAL_MESA_REF = "/work/projects/mesa-waffle"
 const MESON_VENV_PACKAGES = ["meson>=1.4,<2", "mako>=1.1", "pyyaml>=6.0", "packaging>=21"] as const
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
+/** Compressed bytes that hold the start of a tar, where `git archive` writes the commit id. */
+const ARCHIVE_HEAD_BYTES = 64 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
 const WINK_BUILD_ID_HEX_CHARS = 16
 const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
@@ -126,11 +139,49 @@ export function ensureMesonVenv(options: EnsureMesonVenvOptions = {}): {
   return { mesonBin, venvBinDir: join(venvDir, "bin") }
 }
 
+function readArchiveHead(archivePath: string): Buffer {
+  const head = Buffer.alloc(ARCHIVE_HEAD_BYTES)
+  const file = openSync(archivePath, "r")
+  try {
+    return head.subarray(0, readSync(file, head))
+  } finally {
+    closeSync(file)
+  }
+}
+
+/** The commit `git archive` recorded in a tarball, or an empty string if there is none. */
+function readArchiveCommitId(archivePath: string): string {
+  const tarHead = gunzipSync(readArchiveHead(archivePath), {
+    finishFlush: zlibConstants.Z_SYNC_FLUSH,
+  })
+  const result = spawnSync("git", ["get-tar-commit-id"], { input: tarHead, encoding: "utf8" })
+  assert.ifError(result.error)
+  return result.stdout.trim()
+}
+
+/**
+ * The digest only proves that the archive is the pinned file. Builds and caches are named after the
+ * pinned revision, so the archive must also be of that commit.
+ */
+function resolveMesaArchive(archiveDir: string, pin: MesaUpstreamPin): string {
+  const archivePath = resolveOfflineArchive(archiveDir, "mesa-wink", pin.archiveSha256)
+  const commitId = readArchiveCommitId(archivePath)
+  assert.ok(
+    commitId.length > 0,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): mesa-wink archive ${archivePath} names no commit, expected ${pin.revision}`,
+  )
+  assert.equal(
+    commitId,
+    pin.revision,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): mesa-wink archive is of commit ${commitId}, but the pinned revision is ${pin.revision}`,
+  )
+  return archivePath
+}
+
 function populateMesaSourceDir(mesaDir: string, pin: MesaUpstreamPin): void {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    const archivePath = resolveOfflineArchive(archiveDir, "mesa-wink", pin.archiveSha256)
-    extractTarballIntoDir(archivePath, mesaDir)
+    extractTarballIntoDir(resolveMesaArchive(archiveDir, pin), mesaDir)
     return
   }
 
@@ -365,7 +416,7 @@ export function verifyOfflineWinkPreflight(
   target: WasiTarget,
   upstreams: WinkPreflightPins = sourcesLock.upstreams,
 ): void {
-  resolveOfflineArchive(archiveDir, "mesa-wink", upstreams.mesaWink.archiveSha256)
+  resolveMesaArchive(archiveDir, upstreams.mesaWink)
   verifyOfflineTintPreflight(archiveDir, target, upstreams)
 }
 

@@ -19,7 +19,9 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
 
 Mesa's source comes from the `waffle` branch of [`waffle-computer/mesa-waffle`](https://github.com/waffle-computer/mesa-waffle), a fork of [`MercuryWorkshop/mesa-wink`](https://github.com/MercuryWorkshop/mesa-wink). Each change is a commit there. They cover the WASI build, Waffle's window surfaces, the WGSL cache and fixes to the WebGPU driver. To see them all, compare the pinned commit with upstream commit `83a665eef4d10496044cdcc35fa69aa0b375e56e`.
 
-To build a new commit, set `mesaWink` in `sources.lock.json` to its `revision`, `archive` URL and `archiveSha256`, and set `graphicsArchiveBytes.mesaWink` in `packages/blender/sources.lock.json` to the archive's size. If the commit is in a local clone at `/work/projects/mesa-waffle`, the build reads it from there, so it can be tested before it is pushed.
+To try a commit before it is pushed, have it in a local clone at `/work/projects/mesa-waffle`, change only `mesaWink.revision` in `sources.lock.json`, and build with `WAFFLE_UPSTREAM_ARCHIVE_DIR` unset. The build reads the commit from the clone.
+
+To pin it, push it to the fork and download `https://github.com/waffle-computer/mesa-waffle/archive/<revision>.tar.gz`. Then set `mesaWink.archive` to that URL, `mesaWink.archiveSha256` to the download's SHA-256, and `graphicsArchiveBytes.mesaWink` in `packages/blender/sources.lock.json` to its size in bytes. Offline builds read the archive, and they stop if it is not of the pinned `revision`.
 
 ## Shared buffers
 

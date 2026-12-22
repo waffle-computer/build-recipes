@@ -421,6 +421,8 @@ function testSmokeReportRejectsDrift(): void {
 }
 
 const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
+/** Reading a tarball's commit id uses git without the network, so the trap runs the real one. */
+const LOCAL_GIT_PASS_THROUGH = `[ "$1" = get-tar-commit-id ] && exec ${JSON.stringify(Bun.which("git"))} "$@"\n`
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/
 
 function createNetworkTrapBin(trapDir: string): {
@@ -434,7 +436,7 @@ function createNetworkTrapBin(trapDir: string): {
     const scriptPath = join(binDir, cmd)
     writeFileSync(
       scriptPath,
-      `#!/bin/sh\necho "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
+      `#!/bin/sh\n${LOCAL_GIT_PASS_THROUGH}echo "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
     )
     chmodSync(scriptPath, 0o755)
   }
@@ -553,6 +555,7 @@ function createOfflineTarball(
   topDirName: string,
   markerFile: string,
   markerContent: string,
+  commitId: string,
 ): string {
   const stageParent = mkdtempSync(join(archiveDir, ".tar-src-"))
   try {
@@ -561,7 +564,16 @@ function createOfflineTarball(
     mkdirSync(join(targetPath, ".."), { recursive: true })
     writeFileSync(targetPath, markerContent)
     const tmpTar = join(stageParent, `${topDirName}.tar.gz`)
-    execFileSync("tar", ["-czf", tmpTar, "-C", stageParent, topDirName])
+    const commitOption = `--pax-option=comment=${commitId}`
+    execFileSync("tar", [
+      "-czf",
+      tmpTar,
+      "--format=pax",
+      commitOption,
+      "-C",
+      stageParent,
+      topDirName,
+    ])
     const bytes = readFileSync(tmpTar)
     const sha = sha256Bytes(bytes)
     writeFileSync(join(archiveDir, `${sha}.tar.gz`), bytes)
@@ -581,8 +593,6 @@ function assertCheckedInWinkArchivePins(): void {
   ]
   for (const entry of entries) {
     assert.ok(entry.archive.startsWith("https://"), `Expected archive URL: ${entry.archive}`)
-    /* Offline builds read the archive and others fetch the revision, so both must be one commit. */
-    assert.ok(entry.archive.endsWith(`/${entry.revision}.tar.gz`), `Expected ${entry.revision}`)
     assert.match(entry.archiveSha256, SHA256_HEX_RE)
   }
 }
@@ -597,6 +607,7 @@ function testWinkOfflineArchiveEnforcement(): void {
       "mesa-wink-test",
       "meson.build",
       "project('m')\n",
+      sourcesLock.upstreams.mesaWink.revision,
     )
     const dawnArchiveDir = join(root, "real-tint-archives")
     stageRealTintArchives(dawnArchiveDir)
