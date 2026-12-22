@@ -206,7 +206,78 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 
     b->cursor = nir_before_instr(instr);
     if (tex->op == nir_texop_tex) {
-@@ -11445,6 +11567,12 @@
+@@ -9799,6 +9921,40 @@
+    return mip_linear ? nir_flrp(b, colors[0], colors[1], level_weight) : colors[0];
+ }
+
++/* The size of the level that a nearest border lookup reads. Only a comparison
++ * gets here with mip levels: gex_wgpu_mip_border_sample has the colors. WGSL's
++ * comparison at an explicit level always asks for the first one, and the
++ * sampler's LOD range still applies to it. */
++static nir_def *
++gex_wgpu_border_level_size(nir_builder *b, nir_tex_instr *tex,
++                           const struct gex_wgpu_border_lowering *lower,
++                           nir_def *texture)
++{
++   nir_def *level = nir_imm_int(b, 0);
++   if (lower->integer_mip_filter != PIPE_TEX_MIPFILTER_NONE) {
++      nir_def *lod = nir_imm_float(b, 0.0f);
++      if (tex->op == nir_texop_tex)
++         lod = nir_channel(b, nir_build_texture_query(b, tex, nir_texop_lod, 2,
++                                                      nir_type_float32, true, false), 1);
++      lod = nir_fclamp(b, lod, nir_imm_float(b, lower->integer_min_lod),
++                       nir_imm_float(b, lower->integer_max_lod));
++      nir_def *levels = nir_build_texture_query(b, tex, nir_texop_query_levels, 1,
++                                                nir_type_int32, false, false);
++      level = nir_f2i32(b, nir_ffloor(b, nir_fadd_imm(b, lod, 0.5f)));
++      level = nir_iclamp(b, level, nir_imm_int(b, 0), nir_iadd_imm(b, levels, -1));
++   }
++   nir_tex_instr *txs = nir_tex_instr_create(b->shader, 2);
++   txs->op = nir_texop_txs;
++   txs->sampler_dim = tex->sampler_dim;
++   txs->is_array = tex->is_array;
++   txs->dest_type = nir_type_int32;
++   txs->src[0] = nir_tex_src_for_ssa(nir_tex_src_texture_deref, texture);
++   txs->src[1] = nir_tex_src_for_ssa(nir_tex_src_lod, level);
++   nir_def_init(&txs->instr, &txs->def, tex->coord_components, 32);
++   nir_builder_instr_insert(b, &txs->instr);
++   return nir_i2f32(b, &txs->def);
++}
++
+ static bool
+ gex_wgpu_lower_nearest_border_instr(nir_builder *b, nir_instr *instr,
+                                     void *data)
+@@ -9974,6 +10130,11 @@
+       }
+       result = nir_flrp(b, border, &tex->def, inside_weight);
+    } else if (bordered) {
++      nir_def *offset = nir_get_tex_src(tex, nir_tex_src_offset);
++      nir_def *size = offset
++         ? gex_wgpu_border_level_size(b, tex, lower,
++                                      nir_get_tex_src(tex, nir_tex_src_texture_deref))
++         : NULL;
+       nir_def *outside = nir_imm_false(b);
+          /* `>= 1`, not `> 1`. A nearest sample picks texel
+           * floor(c * size), so the coordinate is outside exactly when that
+@@ -9993,9 +10154,16 @@
+          if (!axis_bordered)
+             continue;
+          nir_def *c = nir_channel(b, coord, axis);
++         nir_def *end = nir_imm_float(b, 1.0f);
++         if (size) {
++            /* GL adds the offset, in texels of that level, before it wraps.
++             * The sample itself has it already. */
++            end = nir_channel(b, size, axis);
++            c = nir_ffma(b, c, end, nir_i2f32(b, nir_channel(b, offset, axis)));
++         }
+          outside = nir_ior(b, outside,
+                            nir_ior(b, nir_flt_imm(b, c, 0.0f),
+-                                   nir_fge_imm(b, c, 1.0f)));
++                                   nir_fge(b, c, end)));
+       }
+       result = nir_bcsel(b, outside, border, &tex->def);
+    }
+@@ -11445,6 +11613,12 @@
     if (tex->texture_index >= GEX_WGPU_MAX_SAMPLERS ||
         !(state->slots & (uint32_t)(1u << tex->texture_index)))
        return false;
@@ -219,7 +290,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     tex->sampler_dim = GLSL_SAMPLER_DIM_2D;
     /* The sample index has no meaning once the texture has one sample, and
      * leaving it makes the instruction disagree with its own op. */
-@@ -11471,7 +11599,6 @@
+@@ -11471,7 +11645,6 @@
           nir_tex_instr_add_src(tex, nir_tex_src_lod, nir_imm_int(b, 0));
        }
     }
@@ -227,7 +298,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     return true;
  }
 
-@@ -13022,6 +13149,8 @@
+@@ -13022,6 +13195,8 @@
                       enum mesa_shader_stage stage, bool flip_y,
                       bool clip_halfz, char **error_out)
  {
@@ -236,7 +307,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     /* NIR to WGSL is src/wink/compiler's, which the Vulkan driver shares;
      * what is left here is the module, and saying how long it all took. */
     struct gex_wgpu_wgsl_info out;
-@@ -14576,6 +14705,19 @@
+@@ -14576,6 +14751,19 @@
     return true;
  }
 
@@ -256,7 +327,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
  /* Whether a varying slot reaches WGSL as an @location rather than a builtin.
   * ntv gives a location to everything its builtin switch does not claim, and
   * gl_Color / gl_TexCoord sit below VARYING_SLOT_VAR0 while still being
-@@ -15395,8 +15537,8 @@
+@@ -15395,8 +15583,8 @@
      * away, so the texture metadata came out empty and the shader was rejected
      * as having "no dereferenced texture slots". That rejected all 162 cases
      * of texture_repeat_mode over an ordinary `texture(texture0, texCoord)`. */
@@ -267,7 +338,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        gex_wgpu_set_compile_error(
           mutable_state, "gex_wgpu could not split a combined sampler");
        ralloc_free(nir);
-@@ -28776,8 +28918,7 @@
+@@ -28776,8 +28964,7 @@
      * the shader arrives. Only the graphics path ran this, so a compute shader
      * that samples anything reached the emitter with no texture deref on its
      * tex instructions and asserted there, killing the application. */
@@ -277,7 +348,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        fprintf(stderr, "gex-wgpu: compute shader rejected: could not split a "
                        "combined sampler\n");
        ralloc_free(nir);
-@@ -36553,10 +36694,9 @@
+@@ -36553,10 +36740,9 @@
 
  /* The geometry module to dispatch, for the sampler state bound right now.
   *
@@ -291,7 +362,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
   * note on struct gex_wgpu_gs_variant.
   *
   * Returns NULL only when a variant was needed and could not be built, which
-@@ -36564,14 +36704,16 @@
+@@ -36564,14 +36750,16 @@
  static WGPUShaderModule
  gex_wgpu_gs_module(struct gex_wgpu_context *ctx, struct gex_wgpu_gs *gs)
  {
@@ -311,7 +382,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 
     uint8_t want_buftex[GEX_WGPU_MAX_BUFFER_TEXTURES];
     gex_wgpu_buftex_words(gs->textures.buftex_count, gs->textures.buftex_slots,
-@@ -37237,14 +37379,16 @@
+@@ -37237,14 +37425,16 @@
  {
     struct gex_wgpu_context *ctx = (struct gex_wgpu_context *)pipe;
     const int stage = gex_wgpu_compute_stage_index(MESA_SHADER_TESS_EVAL);
@@ -332,7 +403,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     /* Bound state the buffer-texture lowering bakes in, so part of the key. */
     uint8_t want_buftex[GEX_WGPU_MAX_BUFFER_TEXTURES];
     gex_wgpu_buftex_words(tes->textures.buftex_count,
-@@ -37255,6 +37399,7 @@
+@@ -37255,6 +37445,7 @@
            !memcmp(&v->tcs_patch_outputs, producer_patch,
                    sizeof(*producer_patch)) &&
            !memcmp(v->buftex_words, want_buftex, sizeof(want_buftex)) &&
@@ -340,7 +411,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
            (!key_textures ||
             gex_wgpu_texture_keys_match(
                tes->textures.count, tes->textures.slots, samplers, views,
-@@ -37302,6 +37447,7 @@
+@@ -37302,6 +37493,7 @@
        wgpuShaderModuleRelease(module);
        return NULL;
     }
@@ -348,7 +419,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     variant->tcs_outputs = *producer;
     variant->tcs_patch_outputs = *producer_patch;
     variant->verts_per_patch = verts_per_patch;
-@@ -37396,8 +37542,7 @@
+@@ -37396,8 +37588,7 @@
      * This is the third stage to need it -- compute, then geometry, now the
      * two tessellation stages -- so it belongs with whatever creates a shader,
      * not with the graphics path only. */
@@ -358,7 +429,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        gex_wgpu_set_compile_error(
           mutable_state, "gex_wgpu could not split a combined sampler");
        ralloc_free(nir);
-@@ -37534,11 +37679,19 @@
+@@ -37534,11 +37725,19 @@
        tcs->module = NULL;
        return tcs;
     }
@@ -379,7 +450,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        FREE(tcs);
        return NULL;
     }
-@@ -37547,9 +37700,8 @@
+@@ -37547,9 +37746,8 @@
 
  /* The control module to dispatch, for the sampler state bound right now.
   *
@@ -391,7 +462,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
   *
   * Returns NULL only when a variant was needed and could not be built, which
   * the caller must treat as a decline. */
-@@ -37557,13 +37709,16 @@
+@@ -37557,13 +37755,16 @@
  gex_wgpu_tcs_variant_module(struct gex_wgpu_context *ctx,
                              struct gex_wgpu_tcs *tcs)
  {
@@ -410,7 +481,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 
     uint8_t want_buftex[GEX_WGPU_MAX_BUFFER_TEXTURES];
     gex_wgpu_buftex_words(tcs->textures.buftex_count,
-@@ -37680,8 +37835,7 @@
+@@ -37680,8 +37881,7 @@
                nir->info.tess._primitive_mode);
     }
     /* The same split the control stage needs; see the note there. */
@@ -420,7 +491,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        gex_wgpu_set_compile_error(
           mutable_state, "gex_wgpu could not split a combined sampler");
        ralloc_free(nir);
-@@ -37989,8 +38143,7 @@
+@@ -37989,8 +38189,7 @@
      * the tessellation control stage. A geometry shader that samples a texture
      * otherwise reaches the SPIR-V emitter with a tex instruction carrying no
      * texture deref. */
@@ -430,7 +501,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        gex_wgpu_set_compile_error(
           mutable_state, "gex_wgpu could not split a combined sampler");
        ralloc_free(nir);
-@@ -43130,6 +43283,7 @@
+@@ -43130,6 +43329,7 @@
           fprintf(stderr, "gex-wgpu: tessellated draw declined (could not "
                   "build the control variant)\n");
        }
@@ -438,7 +509,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        return false;
     }
     if (patches <= max_dim)
-@@ -43944,6 +44098,9 @@
+@@ -43944,6 +44144,9 @@
     uint32_t want_query_geom[GEX_WGPU_MAX_SAMPLERS][5];
     const uint32_t want_query_only = gex_wgpu_query_only_geom(
        vs, ctx->vertex_sampler_views, want_query_geom);
@@ -448,7 +519,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     uint8_t want_buftex[GEX_WGPU_MAX_BUFFER_TEXTURES];
     gex_wgpu_buftex_words(vs->buftex_count, vs->buftex_slots,
                           ctx->vertex_sampler_views, want_buftex);
-@@ -43954,6 +44111,8 @@
+@@ -43954,6 +44157,8 @@
                     v->query_only_slots == want_query_only &&
                     memcmp(v->query_only_geom, want_query_geom,
                            sizeof(v->query_only_geom)) == 0 &&
@@ -457,7 +528,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
                     v->clip_halfz == want_halfz &&
                     v->clip_dist_for == want_clip_dist &&
                     v->inv_w_location == want_inv_w &&
-@@ -44024,6 +44183,8 @@
+@@ -44024,6 +44229,8 @@
        variant->query_only_slots = want_query_only;
        memcpy(variant->query_only_geom, want_query_geom,
               sizeof(variant->query_only_geom));
@@ -466,7 +537,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
        for (unsigned slot = 0; slot < GEX_WGPU_MAX_SAMPLERS; ++slot) {
           if (!(sampler_mask & (UINT64_C(1) << slot)))
              continue;
-@@ -44145,12 +44306,8 @@
+@@ -44145,12 +44352,8 @@
         * The geometry comes from the binding where there is one and is zero
         * where there is not; a slot with nothing bound samples nothing that
         * anything reads. */
@@ -493,7 +564,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
     X(void, TexStorage2D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei))          \
     X(void, TexStorage3D, (GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLsizei))   \
     X(void, GetTexImage, (GLenum, GLint, GLenum, GLenum, void *))                 \
-@@ -8305,6 +8308,715 @@
+@@ -8305,6 +8308,813 @@
     wink_context_destroy(ctx);
  }
 
@@ -1058,31 +1129,36 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 +     {{4, 4, 0, 2}, 0, GL_CLAMP_TO_EDGE, SAMPLED_PASS}}},
 +};
 +
-+/* 4 by 4 with every level, nearest filters and a comparison for a depth. */
++/* 4 by 4 with every level, nearest filters and a comparison for a depth. An
++ * array has 4 layers, and a 3D texture is 4 deep. */
 +static GLuint
-+sampled_texture(GLenum format)
++sampled_texture(GLenum target, GLenum format)
 +{
 +   const bool depth = format == GL_DEPTH_COMPONENT32F;
-+   const GLenum target = GL_TEXTURE_2D;
-+   const float border[] = {SAMPLED_BORDER};
++   const float color_border[] = {SAMPLED_BORDER}, depth_border[] = {1, 0, 0, 0};
 +   GLuint name;
 +   p_glGenTextures(1, &name);
 +   p_glBindTexture(target, name);
 +   for (int level = 0; level < 3; ++level) {
-+      float texels[16 * 4];
-+      for (unsigned i = 0; i < 16; ++i) {
++      float texels[64 * 4];
++      for (unsigned i = 0; i < 64; ++i) {
 +         const float texel[] = {1 + level, 2, 3, 4};
 +         memcpy(texels + 4 * i, texel, sizeof(texel));
 +      }
-+      for (unsigned i = 0; depth && i < 16; ++i)
++      for (unsigned i = 0; depth && i < 64; ++i)
 +         texels[i] = 0.75f;
-+      p_glTexImage2D(target, level, format, 4 >> level, 4 >> level, 0,
-+                     depth ? GL_DEPTH_COMPONENT : GL_RGBA, GL_FLOAT, texels);
++      const GLenum layout = depth ? GL_DEPTH_COMPONENT : GL_RGBA;
++      const int size = 4 >> level;
++      if (target == GL_TEXTURE_2D)
++         p_glTexImage2D(target, level, format, size, size, 0, layout, GL_FLOAT, texels);
++      else
++         p_glTexImage3D(target, level, format, size, size, target == GL_TEXTURE_3D ? size : 4, 0,
++                        layout, GL_FLOAT, texels);
 +   }
 +   p_glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
 +   p_glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 +   p_glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 2);
-+   p_glTexParameterfv(target, GL_TEXTURE_BORDER_COLOR, border);
++   p_glTexParameterfv(target, GL_TEXTURE_BORDER_COLOR, depth ? depth_border : color_border);
 +   if (depth)
 +      p_glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
 +   return name;
@@ -1092,7 +1168,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 +sampled_from_stage(const struct fetch_stage *stage, const struct sampled_case *c, const char *context,
 +                   GLuint target)
 +{
-+   const GLuint texture = sampled_texture(c->source.format);
++   const GLuint texture = sampled_texture(c->source.target, c->source.format);
 +   const GLuint prog = fetch_program(stage, &c->source);
 +   p_glBindFramebuffer(GL_FRAMEBUFFER, target);
 +   p_glUseProgram(prog);
@@ -1119,25 +1195,116 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 +   CHECK(error == GL_NO_ERROR, "%s, %s: GL error 0x%x", c->source.name, stage->name, error);
 +}
 +
-+/* An integer texture with a border color that is not an integer has no shader.
-+ * Its draw is lost, but the draws after it are not. */
++/* The offset of a lookup, in texels of the level it reads, comes before the
++ * wrap. A coordinate outside the texture can so read a texel, and one inside
++ * it the border. Coordinates are in eighths and the reference is 0.9, which
++ * passes against the border and fails against a texel. */
++#define OFFSET_COLOR(dimensions, call)                                         \
++   .target = GL_TEXTURE_##dimensions, .format = GL_RGBA16F, .fetch = call
++#define OFFSET_DEPTH(dimensions, call)                                         \
++   .target = GL_TEXTURE_##dimensions, .format = GL_DEPTH_COMPONENT32F, .fetch = call
++
++static const struct offset_case {
++   struct fetch_case source;
++   int axes;
++   int texel, border;      /* the coordinate that reads each */
++   int level;
++} offset_cases[] = {
++   {{.name = "2d offset up", .sampler = "sampler2D",
++     OFFSET_COLOR(2D, "textureLodOffset(tex,vec2(p.xy)/8.0,0.0,ivec2(1))")}, 2, -1, 7, 0},
++   {{.name = "2d offset down", .sampler = "sampler2D",
++     OFFSET_COLOR(2D, "textureOffset(tex,vec2(p.xy)/8.0,ivec2(-1))")}, 2, 9, 1, 0},
++   {{.name = "2d array offset up", .sampler = "sampler2DArray",
++     OFFSET_COLOR(2D_ARRAY, "textureOffset(tex,vec3(vec2(p.xy)/8.0,1.0),ivec2(1))")}, 2, -1, 7, 0},
++   {{.name = "2d array offset down", .sampler = "sampler2DArray",
++     OFFSET_COLOR(2D_ARRAY, "textureLodOffset(tex,vec3(vec2(p.xy)/8.0,1.0),0.0,ivec2(-1))")}, 2, 9, 1, 0},
++   {{.name = "3d offset up", .sampler = "sampler3D",
++     OFFSET_COLOR(3D, "textureLodOffset(tex,vec3(p.xyz)/8.0,0.0,ivec3(1))")}, 3, -1, 7, 0},
++   {{.name = "3d offset down", .sampler = "sampler3D",
++     OFFSET_COLOR(3D, "textureOffset(tex,vec3(p.xyz)/8.0,ivec3(-1))")}, 3, 9, 1, 0},
++   {{.name = "shadow offset up", .sampler = "sampler2DShadow",
++     OFFSET_DEPTH(2D, "textureLodOffset(tex,vec3(vec2(p.xy)/8.0,0.9),0.0,ivec2(1,0))")}, 1, -1, 7, 0},
++   {{.name = "shadow offset down", .sampler = "sampler2DShadow",
++     OFFSET_DEPTH(2D, "textureOffset(tex,vec3(vec2(p.xy)/8.0,0.9),ivec2(-1))")}, 2, 9, 1, 0},
++   /* These coordinates would read the other one at the first level. */
++   {{.name = "shadow offset up at level 1", .sampler = "sampler2DShadow",
++     OFFSET_DEPTH(2D, "textureOffset(tex,vec3(vec2(p.xy)/8.0,0.9),ivec2(1))")}, 2, -3, 5, 1},
++   {{.name = "shadow offset down at level 1", .sampler = "sampler2DShadow",
++     OFFSET_DEPTH(2D, "textureLodOffset(tex,vec3(vec2(p.xy)/8.0,0.9),0.0,ivec2(-1))")}, 2, 11, 3, 1},
++};
++
++/* One axis has the border and the others clamp to the edge. */
 +static void
-+sampled_after_lost_draw(const struct fetch_stage *stage, const char *context, GLuint target)
++offset_from_axis(const struct fetch_stage *stage, const struct offset_case *c, int axis,
++                 const char *context, GLuint prog)
++{
++   static const GLenum wraps[] = {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R};
++   static const float passes[] = SAMPLED_PASS, fails[] = SAMPLED_FAIL;
++   static const float color[] = {1, 2, 3, 4}, border[] = {SAMPLED_BORDER};
++   const bool depth = c->source.format == GL_DEPTH_COMPONENT32F;
++   struct fetch_case points = c->source;
++   for (int i = 0; i < 3; ++i) {
++      p_glTexParameteri(c->source.target, wraps[i], i == axis ? GL_CLAMP_TO_BORDER : GL_CLAMP_TO_EDGE);
++      points.points[0].p[i] = i == axis ? c->texel : 4;
++      points.points[1].p[i] = i == axis ? c->border : 4;
++   }
++   points.points[2].id = FETCH_LAST;
++   for (int bias = 0; bias < 2; ++bias) {
++      float got[FETCH_POINTS][4];
++      p_glTexParameterf(c->source.target, GL_TEXTURE_LOD_BIAS, bias);
++      if (stage->mode)
++         fetch_draw_points(&points, prog, stage->mode, got);
++      else
++         fetch_dispatch_points(&points, prog, got);
++      const float *want[] = {depth ? fails : color, depth ? passes : border};
++      for (unsigned i = 0; i < FETCH_COUNT(want); ++i)
++         CHECK(!memcmp(got[i], want[i], sizeof(got[i])),
++               "%s, %s, %s, axis %d, bias %d, %s: %g,%g,%g,%g instead of %g,%g,%g,%g", c->source.name,
++               stage->name, context, axis, bias, i ? "border" : "texel", got[i][0], got[i][1], got[i][2],
++               got[i][3], want[i][0], want[i][1], want[i][2], want[i][3]);
++   }
++}
++
++static void
++offset_from_stage(const struct fetch_stage *stage, const struct offset_case *c, const char *context,
++                  GLuint target)
++{
++   const GLuint texture = sampled_texture(c->source.target, c->source.format);
++   const GLuint prog = fetch_program(stage, &c->source);
++   p_glTexParameteri(c->source.target, GL_TEXTURE_MIN_FILTER,
++                     c->level ? GL_NEAREST_MIPMAP_NEAREST : GL_NEAREST);
++   p_glTexParameteri(c->source.target, GL_TEXTURE_MIN_LOD, c->level);
++   p_glBindFramebuffer(GL_FRAMEBUFFER, target);
++   p_glUseProgram(prog);
++   for (int axis = 0; axis < c->axes; ++axis)
++      offset_from_axis(stage, c, axis, context, prog);
++   p_glUseProgram(0);
++   p_glDeleteProgram(prog);
++   p_glDeleteTextures(1, &texture);
++   const GLenum error = p_glGetError();
++   CHECK(error == GL_NO_ERROR, "%s, %s: GL error 0x%x", c->source.name, stage->name, error);
++}
++
++/* An integer texture has no shader for this wrap mode. Its draw is refused,
++ * but the draws after it are not. */
++static void
++sampled_after_refused_draw(const struct fetch_stage *stage, const char *context, GLuint target)
 +{
 +   static const struct fetch_case c = {
-+      "after a lost draw", "isampler2D", "textureLod(tex,vec2(p.xy)/8.0,0.0)", GL_TEXTURE_2D, GL_RGBA32I,
-+      FETCH_ONE_TEXEL, 0, {{{4, 4}, 1}, FETCH_END}};
-+   const float border[] = {0.5f, 0.5f, 0.5f, 0.5f};
-+   float lost[FETCH_POINTS][4];
++      "after a refused draw", "isampler2D", "textureLod(tex,vec2(p.xy)/8.0,0.0)", GL_TEXTURE_2D,
++      GL_RGBA32I, FETCH_ONE_TEXEL, 0, {{{4, 4}, 1}, FETCH_END}};
++   float refused[FETCH_POINTS][4];
 +   GLuint name;
 +   p_glGenTextures(1, &name);
 +   fetch_create(&c, &name, 0);
-+   p_glTexParameterfv(c.target, GL_TEXTURE_BORDER_COLOR, border);
-+   p_glTexParameteri(c.target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
++   p_glTexParameteri(c.target, GL_TEXTURE_WRAP_S, GL_MIRROR_CLAMP_TO_EDGE);
 +   const GLuint prog = fetch_program(stage, &c);
 +   p_glBindFramebuffer(GL_FRAMEBUFFER, target);
 +   p_glUseProgram(prog);
-+   fetch_draw_points(&c, prog, stage->mode, lost);
++   fetch_draw_points(&c, prog, stage->mode, refused);
++   CHECK(!memcmp(refused[0], fetch_nothing, sizeof(refused[0])),
++         "%s, %s, %s: the first draw was not refused and gave %g,%g,%g,%g", c.name, stage->name, context,
++         refused[0][0], refused[0][1], refused[0][2], refused[0][3]);
 +   p_glTexParameteri(c.target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 +   fetch_run(stage, &c, prog, context);
 +   p_glDeleteProgram(prog);
@@ -1151,8 +1318,10 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
 +{
 +   for (unsigned i = 0; i < FETCH_COUNT(sampled_cases); ++i)
 +      sampled_from_stage(stage, &sampled_cases[i], context, target);
++   for (unsigned i = 0; i < FETCH_COUNT(offset_cases); ++i)
++      offset_from_stage(stage, &offset_cases[i], context, target);
 +   if (stage->mode)
-+      sampled_after_lost_draw(stage, context, target);
++      sampled_after_refused_draw(stage, context, target);
 +}
 +
 +static void
@@ -1209,7 +1378,7 @@ Purpose: Return zero from an out-of-bounds texelFetch, as OpenGL robust buffer a
  static void
  exercise(const char *label, int api, wink_surface *surface)
  {
-@@ -8549,6 +9261,7 @@
+@@ -8549,6 +9359,7 @@
     sync_objects(label, surface);
     client_textures(label, surface);
     alphaless_targets(label, surface);
