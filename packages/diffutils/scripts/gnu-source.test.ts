@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "node:test"
-import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
   createReceiptedWasiRecipe,
   expectedSjljCompileFlags,

@@ -5,7 +5,7 @@ import { availableParallelism } from "node:os"
 import { dirname, join, relative } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
-import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,

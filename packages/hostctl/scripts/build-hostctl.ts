@@ -14,6 +14,7 @@ import {
   type WasiBuildOptions,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import { findLinkedRoute, guestVerification } from "../../../tools/linked-artifacts.ts"
 import { FAMILY, HOSTCTL_PROGRAM_ID } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -72,20 +73,10 @@ export function buildHostctl(options: HostctlBuildOptions = {}) {
     profile: true,
     sockets: true,
   }
-  const baseEnv = envFactory(recipe, targetDir, buildOptions)
-  const existingFlags = baseEnv.CARGO_ENCODED_RUSTFLAGS ?? ""
-  const remapFlags = [
-    `--remap-path-prefix=${packageRoot}=waffle-hostctl`,
-    `--remap-path-prefix=${workspaceRoot}=waffle-recipes`,
-  ]
-  const rustflags = existingFlags
-    ? [existingFlags].concat(remapFlags).join("\x1f")
-    : remapFlags.join("\x1f")
-  const env: NodeJS.ProcessEnv = {
-    ...baseEnv,
+  const env = withRustPathMaps({
+    ...envFactory(recipe, targetDir, buildOptions),
     ...programReleaseEnvironment,
-    CARGO_ENCODED_RUSTFLAGS: rustflags,
-  }
+  })
   execute(
     "cargo",
     [

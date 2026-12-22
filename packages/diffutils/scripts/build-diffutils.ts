@@ -22,7 +22,7 @@ import {
   type ProgramPreparation,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
-import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"

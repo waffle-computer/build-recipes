@@ -553,7 +553,7 @@ describe("raw-object program admission", () => {
       })
       expect(() =>
         admitProgramArtifacts(pathDir, { family: "awk", files: ["awk.wasm", "awk-program.json"] }),
-      ).toThrow(/awk\.wasm contains a path of the build checkout/)
+      ).toThrow(/awk\.wasm contains a path of the build machine/)
       writeFileSync(rawPath, minimalWasiClockGuestWithNames())
 
       const gitDir = join(scratch, "ordinary-git")

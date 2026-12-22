@@ -8,7 +8,7 @@ import {
   stripWasmNames,
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
-import { assertNoCheckoutPaths } from "./offline/checkout-paths.ts"
+import { assertNoBuildPaths } from "./offline/build-paths.ts"
 import { assertBlenderThreadMemory, assertBtopThreadMemory } from "./linked-artifacts.ts"
 import { verifyBlenderResourcesArchive } from "./payloads/blender.ts"
 import { BTOP_CONFIG_PATH, verifyBtopHomeDefaults } from "./payloads/btop.ts"
@@ -482,7 +482,7 @@ function admitSingleWasmProgram(
     stripWasmNames(rawBytes) === rawBytes,
     `Program still contains a name section: ${wasmPath}`,
   )
-  assertNoCheckoutPaths(wasmPath, rawBytes)
+  assertNoBuildPaths(wasmPath, rawBytes)
   const module = new WebAssembly.Module(new Uint8Array(rawBytes))
   assertNoRetiredRuntimeFsImports(wasmPath, module)
   const derivationPath = wasmPath.replace(/\.wasm$/, "-program.json")

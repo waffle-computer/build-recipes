@@ -22,7 +22,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,

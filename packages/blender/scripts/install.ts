@@ -13,7 +13,7 @@ import {
 } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import { stageProgram, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { assertNoCheckoutPaths } from "../../../tools/offline/checkout-paths.ts"
+import { assertNoBuildPaths } from "../../../tools/offline/build-paths.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -175,7 +175,7 @@ export async function installBlender(
     await writeNotices(stage, noticePrefixes)
     stageBlenderResourcesPayload(stage, join(stage, BLENDER_INSTALL.resources))
     const linked = readFileSync(join(stage, `${BLENDER_PROGRAM}.wasm`))
-    assertNoCheckoutPaths(BLENDER_INSTALL.program, linked)
+    assertNoBuildPaths(BLENDER_INSTALL.program, linked)
     const prepared = await withPinnedWafflifyPreparation((prepare) =>
       prepare.prepare(new Uint8Array(linked)),
     )
