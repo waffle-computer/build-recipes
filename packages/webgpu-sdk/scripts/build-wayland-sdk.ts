@@ -5,24 +5,28 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
 import { basename, dirname, join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
-  releaseDownload,
   runtimeBuildInputs,
   WASI_THREADS_TARGET,
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { ensureCachedArchive } from "../../../tools/offline/archive-download.ts"
 import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
+import {
+  cachedUpstreamArchiveFilename,
+  GPU_STACK_ARCHIVE_SOURCE,
+  pinnedGpuStackArchive,
+  upstreamArchiveCacheDir,
+} from "../../../tools/offline/upstream-archives.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,
@@ -45,7 +49,7 @@ export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")
 const waylandProtocolsDir = join(waylandBuildDir, "wayland-protocols")
 const waylandScannerPath = join(waylandBuildDir, "wayland-scanner")
-export const waylandCacheDir = join(repoRoot, ".waffle-cache/wayland-sdk")
+const archiveCacheDir = upstreamArchiveCacheDir(repoRoot, GPU_STACK_ARCHIVE_SOURCE)
 
 export const WAYLAND_NOTICES_LIBRARY = "wayland-sdk"
 /** Source directories whose headers the archives compile, inside `waylandBuildDir`. */
@@ -80,7 +84,7 @@ type UpstreamName = (typeof UPSTREAM)[keyof typeof UPSTREAM]
 
 type WaylandSourcesJson = Readonly<Record<UpstreamName, UpstreamPin>>
 
-const UPSTREAM_NAMES: readonly UpstreamName[] = Object.values(UPSTREAM)
+export const UPSTREAM_NAMES: readonly UpstreamName[] = Object.values(UPSTREAM)
 
 const WAYLAND_CLIENT_SRCS = [
   "wayland-util.c",
@@ -180,8 +184,7 @@ function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamP
   )
   const candidates = [
     join(archiveDir, `${pin.sha256}.tar.gz`),
-    join(archiveDir, `${pin.sha256}.archive`),
-    join(archiveDir, `${pin.sha256}-${label}.tar.gz`),
+    join(archiveDir, cachedUpstreamArchiveFilename(pin.sha256)),
   ]
   const offlinePath = candidates.find((candidate) => existsSync(candidate))
   assert.ok(
@@ -192,26 +195,13 @@ function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamP
   return offlinePath
 }
 
-async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise<string> {
-  mkdirSync(waylandCacheDir, { recursive: true })
-  const cachedPath = join(waylandCacheDir, `${pin.sha256}-${label}.tar.gz`)
-  if (existsSync(cachedPath) && sha256File(cachedPath) === pin.sha256) {
-    return cachedPath
-  }
-  const response = await releaseDownload(pin.url, { expectedSha256: pin.sha256 })
-  assert.ok(response.ok, `Failed to download ${pin.url}: HTTP ${response.status}`)
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  assert.equal(sha256Hex(bytes), pin.sha256, `${label} downloaded archive checksum mismatch`)
-
-  const tempDir = mkdtempSync(join(waylandCacheDir, `.${label}-`))
-  try {
-    const tempFile = join(tempDir, basename(cachedPath))
-    writeFileSync(tempFile, bytes)
-    renameSync(tempFile, cachedPath)
-  } finally {
-    rmSync(tempDir, { recursive: true, force: true })
-  }
-  return cachedPath
+/** The pinned archive from the download cache, fetched first when it is missing. */
+export async function cachedWaylandArchive(
+  name: UpstreamName,
+  cacheDir = archiveCacheDir,
+): Promise<string> {
+  const archive = pinnedGpuStackArchive(repoRoot, `webgpu-sdk/${name}`)
+  return (await ensureCachedArchive(archive, cacheDir)).path
 }
 
 /** Fails before any download, installer, or compile when a pinned input is missing or corrupt. */
@@ -234,7 +224,7 @@ async function resolveUpstreamTarballs(
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   const resolveOne = (name: UpstreamName): Promise<string> =>
     archiveDir === undefined
-      ? downloadVerifiedTarball(name, sources[name])
+      ? cachedWaylandArchive(name)
       : Promise.resolve(resolveOfflineTarball(archiveDir, name, sources[name]))
   const paths = await Promise.all(UPSTREAM_NAMES.map(resolveOne))
   return Object.fromEntries(UPSTREAM_NAMES.map((name, index) => [name, paths[index]])) as Record<

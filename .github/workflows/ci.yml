@@ -183,18 +183,42 @@ jobs:
         with:
           browsers: chromium
 
+      - name: Compute the GPU stack archive key
+        id: gpu-archives
+        run: echo "key=$(bun scripts/download-upstream-archives.ts gpu-stack --cache-key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore digest-checked GPU stack source archive cache
+        id: gpu-archive-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/upstream-archives/gpu-stack
+          key: ${{ steps.gpu-archives.outputs.key }}
+
+      # The builders below read this folder and check each digest again.
+      - name: Download pinned GPU stack source archives
+        run: bun scripts/download-upstream-archives.ts gpu-stack --out-dir .waffle-cache/upstream-archives/gpu-stack
+
+      # Saved here, not at the end of the job, so a failing build or test keeps the downloads.
+      - name: Save the verified GPU stack source archives
+        if: steps.gpu-archive-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/upstream-archives/gpu-stack
+          key: ${{ steps.gpu-archives.outputs.key }}
+
       - name: Build libwaffle-webgpu.a and libwaffle-webgpu-wayland.a
         run: bun packages/webgpu-sdk/scripts/build-sdk.ts
 
       - name: Verify strict offline Wayland SDK rebuild and missing-input failure
         run: |
           set -euo pipefail
+          archives=.waffle-cache/upstream-archives/gpu-stack
           empty_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/w1b-empty-archives-XXXXXX")"
           offline_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/w1b-offline-archives-XXXXXX")"
           cleanup() {
-            if [[ -d "$offline_dir" ]] && compgen -G "$offline_dir/*.tar.gz" >/dev/null; then
-              mkdir -p .waffle-cache/wayland-sdk
-              cp -n "$offline_dir"/*.tar.gz .waffle-cache/wayland-sdk/
+            if [[ -d "$offline_dir" ]] && compgen -G "$offline_dir/*.archive" >/dev/null; then
+              mkdir -p "$archives"
+              cp -n "$offline_dir"/*.archive "$archives/"
             fi
             rm -rf "$empty_dir" "$offline_dir"
           }
@@ -203,8 +227,8 @@ jobs:
             echo "Expected offline build with empty WAFFLE_UPSTREAM_ARCHIVE_DIR to fail closed" >&2
             exit 1
           fi
-          cp .waffle-cache/wayland-sdk/*.tar.gz "$offline_dir/"
-          rm -rf .waffle-cache/wayland-sdk
+          cp "$archives"/*.archive "$offline_dir/"
+          rm -rf "$archives"
           WAFFLE_UPSTREAM_ARCHIVE_DIR="$offline_dir" bun packages/webgpu-sdk/scripts/build-wayland-sdk.ts
 
       - name: Run C WebGPU SDK and Wayland SDK conformance suites

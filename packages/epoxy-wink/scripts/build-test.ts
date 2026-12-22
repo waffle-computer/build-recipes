@@ -49,7 +49,7 @@ function isCurrent(path: string, key: string): boolean {
 }
 
 export async function buildEpoxyTest(): Promise<BuiltEpoxyTest> {
-  const epoxy = buildEpoxy([TEST_TARGET])
+  const epoxy = await buildEpoxy([TEST_TARGET])
   const epoxyTarget = epoxy.targets[TEST_TARGET]
   assert.ok(epoxyTarget, `Missing libepoxy for ${TEST_TARGET}`)
   const sdk = await buildWebGpuSdk([TEST_TARGET])

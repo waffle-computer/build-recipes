@@ -1,15 +1,31 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "bun:test"
+import { resolveEpoxyArchive } from "../packages/epoxy-wink/scripts/build-epoxy.ts"
 import { downloadVerified as readGitArchive } from "../packages/git-wasi/scripts/build-git-wasi.ts"
 import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/build-jq.ts"
 import { readOrDownloadPythonArchive } from "../packages/python/scripts/python-source.ts"
 import { readStaticLibraryArchive } from "../packages/static-libs/scripts/sources.ts"
 import { fetchVerifiedArchive as readTarArchive } from "../packages/tar/scripts/build-tar.ts"
-import { UPSTREAM_ARCHIVE_FAMILIES } from "../tools/offline/upstream-archives.ts"
+import {
+  cachedWaylandArchive,
+  UPSTREAM_NAMES as WAYLAND_UPSTREAM_NAMES,
+} from "../packages/webgpu-sdk/scripts/build-wayland-sdk.ts"
+import {
+  GPU_STACK_ARCHIVE_SOURCE,
+  UPSTREAM_ARCHIVE_FAMILIES,
+} from "../tools/offline/upstream-archives.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../tools/runtime-bootstrap.ts"
 import {
@@ -110,6 +126,65 @@ test("an archive cache key changes with that source's archives and nothing else"
     assert.notEqual(upstreamArchiveCacheKey(STATIC_LIBS_ARCHIVE_SOURCE, root), staticLibsKey)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("the GPU stack source holds libepoxy and the Wayland SDK, as Blender pins them", () => {
+  const archives = pinnedUpstreamArchivesForSource(GPU_STACK_ARCHIVE_SOURCE)
+  const labels = archives.map((archive) => archive.label)
+  assert.deepEqual(labels, [
+    "epoxy-wink/libepoxy",
+    "webgpu-sdk/wayland",
+    "webgpu-sdk/wayland-protocols",
+    "webgpu-sdk/libxkbcommon",
+  ])
+  const blender = pinnedUpstreamArchivesForSource(FAMILY.BLENDER)
+  assert.deepEqual(
+    blender.filter((archive) => labels.includes(archive.label)),
+    archives,
+  )
+})
+
+test("the GPU stack builders refuse a linked archive and download a missing one", async () => {
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-gpu-stack-builders-"))
+  const readers = [{ label: "epoxy-wink/libepoxy", read: resolveEpoxyArchive }].concat(
+    WAYLAND_UPSTREAM_NAMES.map((name) => ({
+      label: `webgpu-sdk/${name}`,
+      read: (cacheDir?: string) => cachedWaylandArchive(name, cacheDir),
+    })),
+  )
+  const pins = pinnedUpstreamArchivesForSource(GPU_STACK_ARCHIVE_SOURCE)
+  assert.deepEqual(
+    readers.map(({ label }) => label).toSorted(),
+    pins.map((pin) => pin.label).toSorted(),
+  )
+  const previousDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  const previousFetch = globalThis.fetch
+  const requested: string[] = []
+  delete process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+  globalThis.fetch = (async (url: string) => {
+    requested.push(url)
+    return new Response("not the archive")
+  }) as unknown as typeof globalThis.fetch
+  try {
+    writeFileSync(join(scratch, "outside.bin"), "link target")
+    for (const { label, read } of readers) {
+      const pin = pins.find((candidate) => candidate.label === label)
+      assert.ok(pin)
+      const cache = join(scratch, pin.sha256)
+      await assert.rejects(read(cache), /size mismatch/)
+      assert.deepEqual(requested.splice(0), [pin.url])
+
+      mkdirSync(cache, { recursive: true })
+      const entry = join(cache, cachedUpstreamArchiveFilename(pin.sha256))
+      symlinkSync(join(scratch, "outside.bin"), entry)
+      await assert.rejects(read(cache), /symlink/i)
+      assert.deepEqual(requested, [])
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousDir !== undefined) process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR = previousDir
+    rmSync(scratch, { recursive: true, force: true })
   }
 })
 

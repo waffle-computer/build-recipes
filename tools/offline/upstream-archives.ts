@@ -27,6 +27,11 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.TAR,
 ] as const
 
+/** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */
+export const GPU_STACK_ARCHIVE_SOURCE = "gpu-stack"
+/** gitlab.freedesktop.org has needed nearly two minutes for less than 1 MB. */
+const GPU_STACK_DOWNLOAD_TIMEOUT_MS = 180_000
+
 export type UpstreamArchiveFamily = (typeof UPSTREAM_ARCHIVE_FAMILIES)[number]
 
 export interface PinnedUpstreamArchive {
@@ -34,6 +39,8 @@ export interface PinnedUpstreamArchive {
   readonly url: string
   readonly sha256: string
   readonly bytes: number
+  /** Limit for one download of this archive, headers and body, where the default is too short. */
+  readonly downloadTimeoutMs?: number
 }
 
 /** The archive fields a source lock records. */
@@ -49,6 +56,11 @@ export function isUpstreamArchiveFamily(value: string): value is UpstreamArchive
 
 export function cachedUpstreamArchiveFilename(sha256: string): string {
   return `${sha256}.archive`
+}
+
+/** Where CI restores a source's archives, and where the GPU stack builders keep their downloads. */
+export function upstreamArchiveCacheDir(repoRoot: string, source: string): string {
+  return resolve(repoRoot, ".waffle-cache/upstream-archives", source)
 }
 
 export function upstreamArchiveEntryPath(sha256: string): string {
@@ -184,13 +196,21 @@ function familyOwnArchives(
   return pinnedArchives(family, upstream)
 }
 
-/** Graphics locks pin the URLs and digests. The downloader also checks the measured lengths. */
-function graphicsArchives(repoRoot: string, sizes: Readonly<Record<string, number>>) {
+/** The graphics locks pin URLs and digests. The measured lengths are in Blender's lock. */
+type ArchiveSizes = Readonly<Record<string, number>>
+
+function winkArchives(repoRoot: string, sizes: ArchiveSizes): readonly PinnedUpstreamArchive[] {
   const wink = JSON.parse(
     readFileSync(resolve(repoRoot, "packages/wink/sources.lock.json"), "utf8"),
   ) as {
     readonly upstreams: Readonly<Record<string, ArchivePin>>
   }
+  return Object.entries(wink.upstreams).map(([name, pin]) =>
+    pinnedArchive("wink/" + name, { ...pin, archiveBytes: sizes[name]! }),
+  )
+}
+
+function waylandArchives(repoRoot: string, sizes: ArchiveSizes): readonly PinnedUpstreamArchive[] {
   const sdk = JSON.parse(
     readFileSync(resolve(repoRoot, "packages/webgpu-sdk/sources.lock.json"), "utf8"),
   ) as {
@@ -202,40 +222,60 @@ function graphicsArchives(repoRoot: string, sizes: Readonly<Record<string, numbe
     string,
     { url: string; sha256: string }
   >
-  const pins = Object.entries(wink.upstreams).map(([name, pin]) =>
-    pinnedArchive("wink/" + name, { ...pin, archiveBytes: sizes[name]! }),
-  )
-  return pins.concat(
-    Object.keys(sdk.waylandUpstreams).map((name) => {
-      const pin = wayland[name]
-      assert.ok(pin, `No runtime archive for ${name}`)
-      return pinnedArchive("webgpu-sdk/" + name, {
-        archive: pin.url,
-        archiveSha256: pin.sha256,
-        archiveBytes: sizes[name]!,
-      })
-    }),
-  )
+  return Object.keys(sdk.waylandUpstreams).map((name) => {
+    const pin = wayland[name]
+    assert.ok(pin, `No runtime archive for ${name}`)
+    const archive = pinnedArchive("webgpu-sdk/" + name, {
+      archive: pin.url,
+      archiveSha256: pin.sha256,
+      archiveBytes: sizes[name]!,
+    })
+    return { ...archive, downloadTimeoutMs: GPU_STACK_DOWNLOAD_TIMEOUT_MS }
+  })
+}
+
+function epoxyArchives(repoRoot: string): readonly PinnedUpstreamArchive[] {
+  const epoxy = JSON.parse(
+    readFileSync(resolve(repoRoot, "packages/epoxy-wink/sources.lock.json"), "utf8"),
+  ) as { readonly upstreams: Readonly<Record<string, ArchivePin>> }
+  return pinnedArchives("epoxy-wink", epoxy.upstreams).map((archive) => ({
+    ...archive,
+    downloadTimeoutMs: GPU_STACK_DOWNLOAD_TIMEOUT_MS,
+  }))
+}
+
+interface BlenderLock {
+  readonly upstream: Readonly<Record<string, ArchivePin>>
+  readonly pythonPackages: Readonly<Record<string, ArchivePin>>
+  readonly graphicsArchiveBytes: ArchiveSizes
+}
+
+function readBlenderLock(repoRoot: string): BlenderLock {
+  return readPackageJson(repoRoot, FAMILY.BLENDER, "sources.lock.json") as BlenderLock
+}
+
+/** Wink and Tint are not here: their builds clone git revisions, and only when their own cache misses. */
+export function pinnedGpuStackArchives(repoRoot: string): readonly PinnedUpstreamArchive[] {
+  const { graphicsArchiveBytes } = readBlenderLock(repoRoot)
+  return epoxyArchives(repoRoot).concat(waylandArchives(repoRoot, graphicsArchiveBytes))
+}
+
+export function pinnedGpuStackArchive(repoRoot: string, label: string): PinnedUpstreamArchive {
+  const archive = pinnedGpuStackArchives(repoRoot).find((pin) => pin.label === label)
+  assert.ok(archive, `No GPU stack archive is labelled ${label}`)
+  return archive
 }
 
 /** Blender and all linked sources, before the family joins the release catalog. */
 export function pinnedBlenderArchives(repoRoot: string): readonly PinnedUpstreamArchive[] {
-  const blender = JSON.parse(
-    readFileSync(resolve(repoRoot, "packages/blender/sources.lock.json"), "utf8"),
-  ) as {
-    readonly upstream: Readonly<Record<string, ArchivePin>>
-    readonly pythonPackages: Readonly<Record<string, ArchivePin>>
-    readonly graphicsArchiveBytes: Readonly<Record<string, number>>
-  }
-  const epoxy = JSON.parse(
-    readFileSync(resolve(repoRoot, "packages/epoxy-wink/sources.lock.json"), "utf8"),
-  ) as { readonly upstreams: Readonly<Record<string, ArchivePin>> }
+  const blender = readBlenderLock(repoRoot)
   const libraries = staticLibraryClosure(readStaticLibraryLock(repoRoot), BLENDER_STATIC_LIBRARIES)
   return pinnedArchives(FAMILY.BLENDER, blender.upstream).concat(
     pinnedArchives("blender-python", blender.pythonPackages),
     familyOwnArchives(FAMILY.PYTHON, repoRoot),
-    pinnedArchives("epoxy-wink", epoxy.upstreams),
-    graphicsArchives(repoRoot, blender.graphicsArchiveBytes),
+    epoxyArchives(repoRoot),
+    winkArchives(repoRoot, blender.graphicsArchiveBytes),
+    waylandArchives(repoRoot, blender.graphicsArchiveBytes),
     pinnedStaticLibraryArchives(repoRoot, libraries),
   )
 }
