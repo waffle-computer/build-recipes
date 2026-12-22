@@ -581,6 +581,8 @@ function assertCheckedInWinkArchivePins(): void {
   ]
   for (const entry of entries) {
     assert.ok(entry.archive.startsWith("https://"), `Expected archive URL: ${entry.archive}`)
+    /* Offline builds read the archive and others fetch the revision, so both must be one commit. */
+    assert.ok(entry.archive.endsWith(`/${entry.revision}.tar.gz`), `Expected ${entry.revision}`)
     assert.match(entry.archiveSha256, SHA256_HEX_RE)
   }
 }

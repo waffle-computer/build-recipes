@@ -15,7 +15,6 @@ import {
 import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import {
   ALL_WINK_TARGETS,
-  applyPatchFile,
   buildRoot,
   cloneDirectoryTree,
   ensureAtomicPinnedSourceCache,
@@ -49,7 +48,7 @@ import {
 } from "./build-tint.ts"
 
 const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
-const LOCAL_MESA_REF = "/work/projects/references/mesa-wink"
+const LOCAL_MESA_REF = "/work/projects/mesa-waffle"
 const MESON_VENV_PACKAGES = ["meson>=1.4,<2", "mako>=1.1", "pyyaml>=6.0", "packaging>=21"] as const
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
@@ -142,7 +141,7 @@ function populateMesaSourceDir(mesaDir: string, pin: MesaUpstreamPin): void {
     }).status === 0
 
   if (hasLocalRef) {
-    /* Read-only export from local reference clone; never modifies /work/projects/references/. */
+    /* Read-only export from the local clone, which may hold a commit that is not pushed yet. */
     const tar = execFileSync(
       "git",
       ["-C", LOCAL_MESA_REF, "archive", "--format=tar", pin.revision],
@@ -285,18 +284,17 @@ function writeWasiCrossFile(
 
 /**
  * Names the SPIR-V to WGSL translator this recipe builds: every pinned source
- * and patch Tint and gex are made from. gex refuses WGSL cache blobs from any
+ * Tint and gex are made from, and every Tint patch. gex refuses WGSL cache blobs from any
  * other id, and the cache file name carries it.
  */
 export function computeWinkBuildId(): string {
-  const patchHashes = (patches: readonly string[]) =>
-    patches.map((relPath) => sha256File(join(packageRoot, relPath)))
   const digest = sha256String(
     JSON.stringify({
       tint: getTintSourcePins(sourcesLock.upstreams),
-      tintPatches: patchHashes(sourcesLock.upstreams.dawn.patches),
+      tintPatches: sourcesLock.upstreams.dawn.patches.map((relPath) =>
+        sha256File(join(packageRoot, relPath)),
+      ),
       mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
-      mesaWinkPatches: patchHashes(sourcesLock.upstreams.mesaWink.patches),
     }),
   )
   return `${WINK_BUILD_ID_PREFIX}${digest.slice(0, WINK_BUILD_ID_HEX_CHARS)}`
@@ -308,14 +306,10 @@ function computeWinkBuildKey(
   sysrootPath: string,
   tint: BuiltTintArtifact,
 ): string {
-  const patchHashes = sourcesLock.upstreams.mesaWink.patches.map((relPath) =>
-    sha256File(join(packageRoot, relPath)),
-  )
   return sha256String(
     JSON.stringify({
       target,
       mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
-      patches: patchHashes,
       license: sourcesLock.upstreams.mesaWink.license,
       licenseTexts: sourcesLock.upstreams.mesaWink.licenseTexts,
       portedLicenses: sourcesLock.upstreams.mesaWink.portedLicenses,
@@ -421,12 +415,8 @@ export function buildWink(
     NINJA: ninjaPath,
   }
 
-  const cachedMesa = ensureMesaSourceCache()
-  const patchedMesaDir = join(buildRoot, "src/mesa-wink")
-  cloneDirectoryTree(cachedMesa, patchedMesaDir)
-  for (const relPatch of sourcesLock.upstreams.mesaWink.patches) {
-    applyPatchFile(patchedMesaDir, join(packageRoot, relPatch))
-  }
+  const mesaDir = join(buildRoot, "src/mesa-wink")
+  cloneDirectoryTree(ensureMesaSourceCache(), mesaDir)
 
   const webgpuRoot = stageWebGpuIncludeRoot()
   const crossFile = join(buildRoot, `wasi-${target}.cross.ini`)
@@ -438,7 +428,7 @@ export function buildWink(
   const mesonArgs = [
     "setup",
     mesonBuildDir,
-    patchedMesaDir,
+    mesaDir,
     "--cross-file",
     crossFile,
     "-Dbuildtype=release",
@@ -562,12 +552,9 @@ export function buildWink(
     verifyArchiveNoEmscriptenSymbols(cfg.sdk, libWinkPath, `libwink.a (${target})`)
   }
 
-  copyFileSync(
-    join(patchedMesaDir, "src/gallium/targets/wink-wasm/wink.h"),
-    join(includeDir, "wink.h"),
-  )
+  copyFileSync(join(mesaDir, "src/gallium/targets/wink-wasm/wink.h"), join(includeDir, "wink.h"))
   copyFileSync(join(packageRoot, "include/wink_waffle.h"), join(includeDir, "wink_waffle.h"))
-  installWinkNotices(ninjaPath, mesonBuildDir, patchedMesaDir, outDir)
+  installWinkNotices(ninjaPath, mesonBuildDir, mesaDir, outDir)
   writeStamp(outDir, buildKey)
 
   return {
