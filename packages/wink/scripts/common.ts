@@ -197,6 +197,8 @@ export interface SourcePinEntry {
   readonly name: string
   readonly repository: string
   readonly revision: string
+  /** Set where a new archive digest must give a new source tree even if the revision stays. */
+  readonly archiveSha256?: string
 }
 
 export interface SourcePinManifest {
@@ -216,7 +218,12 @@ export interface PinnedSourceCacheOptions {
 
 function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly SourcePinEntry[] {
   return pins
-    .map((pin) => ({ name: pin.name, repository: pin.repository, revision: pin.revision }))
+    .map(({ name, repository, revision, archiveSha256 }) => ({
+      name,
+      repository,
+      revision,
+      archiveSha256,
+    }))
     .toSorted((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -241,7 +248,8 @@ function isSourcePinEntry(value: unknown): value is SourcePinEntry {
   return (
     typeof rec.name === "string" &&
     typeof rec.repository === "string" &&
-    typeof rec.revision === "string"
+    typeof rec.revision === "string" &&
+    (rec.archiveSha256 === undefined || typeof rec.archiveSha256 === "string")
   )
 }
 
@@ -278,7 +286,8 @@ export function isPinnedSourceCacheValid(dir: string, pins: readonly SourcePinEn
     if (
       have.name !== want.name ||
       have.repository !== want.repository ||
-      have.revision !== want.revision
+      have.revision !== want.revision ||
+      have.archiveSha256 !== want.archiveSha256
     ) {
       return false
     }
