@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -35,6 +35,9 @@ import {
   runPairQualification,
   verifyDownloadReceiptBindings,
 } from "./pair-qualify.ts"
+
+/** The tests run Git and the Wasm optimizer, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const prepare = await loadWafflifyPreparation()
