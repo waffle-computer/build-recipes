@@ -48,6 +48,8 @@ export const nativeDashBinary = resolve(dashPackageRoot, ".build/native/dash")
 
 const DASH_MAX_MEMORY_BYTES = 268_435_456
 const DASH_STACK_SIZE_BYTES = 8_388_608
+/** Shell loops run inside dash itself, so it is compiled for speed instead of size. */
+const DASH_OPTIMIZATION = "-O3"
 const BUILD_PARALLELISM = "8"
 const DEFAULT_TIMEOUT_SECONDS = 600
 const DOWNLOAD_TIMEOUT_MS = 180_000
@@ -266,7 +268,7 @@ export function formatDashWasiEnv(options: {
     config.cLinkFlags.some((flag) => flag.endsWith("waffle-continuation-fork.o")),
     "dash must link waffle-continuation-fork.o",
   )
-  const cFlags = ["-Oz", "-flto", cPathMap(buildDir, "dash")]
+  const cFlags = [DASH_OPTIMIZATION, "-flto", cPathMap(buildDir, "dash")]
     .concat(config.cFlags, WASI_EMULATED_COMPILE_FLAGS)
     .join(" ")
   const ldFlags = config.cLinkFlags.concat(WASI_EMULATED_LINK_FLAGS).join(" ")
