@@ -644,7 +644,7 @@ function assertConsumerRunInputs(run: ConsumerQualificationRun): void {
   )
 }
 
-async function runSingleConsumerProbe(
+export async function runSingleConsumerProbe(
   browser: import("playwright").Browser,
   origin: string,
   engine: BrowserEngine,

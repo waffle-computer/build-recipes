@@ -6,8 +6,13 @@ import { join, resolve } from "node:path"
 import { gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
+import {
+  createRecordingBrowser,
+  documentResponse,
+} from "../tools/browser/recording-page-fixture.ts"
 import { describePayloadArchive } from "../tools/payloads/archive.ts"
 import {
+  BROWSER_ENGINE,
   FAMILY,
   MEDIA_TYPES,
   PYTHON_STDLIB_PAYLOAD,
@@ -27,6 +32,7 @@ import {
   readResponseBytesBounded,
   resolveCatalogPayloads,
   runCorruptPayloadProbe,
+  runSingleConsumerProbe,
   verifyAndParseCatalogBytes,
   verifyPayloadArchiveBytes,
   verifyProgramPayloadBytes,
@@ -246,6 +252,30 @@ describe("program-registry-consumer Vite build and verification", () => {
       }),
       /requires a non-empty httpErrorUrl/,
     )
+  })
+
+  test("a consumer page that fails to load is reported without waiting for qualification", async () => {
+    const origin = "http://127.0.0.1:4100"
+    const { browser, steps } = createRecordingBrowser(async (target) =>
+      documentResponse(404, target),
+    )
+    await expect(
+      runSingleConsumerProbe(browser, origin, BROWSER_ENGINE.WEBKIT, {
+        catalogUrl: `${origin}/catalog.json`,
+        catalogSha256: "0".repeat(64),
+        failureUrl: `${origin}/corrupt.wasm`,
+        httpErrorUrl: `${origin}/missing.wasm`,
+        command: {
+          family: "awk",
+          programId: "awk",
+          path: "/usr/bin/awk",
+          argv: [],
+          expectedStatus: 0,
+        },
+        expectation: RUN_EXPECTATION,
+      }),
+    ).rejects.toThrow(`Page failed to load: HTTP 404 ${origin}/?catalog=`)
+    expect(steps).toEqual(["route", "goto 30000", "unroute", "close"])
   })
 
   const outcomeSpec = {
