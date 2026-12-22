@@ -96,7 +96,8 @@
         "patches/mesa-wink/0048-convert-packed-norm16-views.patch",
         "patches/mesa-wink/0050-slice-instanced-geometry.patch",
         "patches/mesa-wink/0052-compact-geometry-routing.patch",
-        "patches/mesa-wink/0053-filter-anisotropic-border-footprints.patch"
+        "patches/mesa-wink/0053-filter-anisotropic-border-footprints.patch",
+        "patches/mesa-wink/0054-bound-texel-fetches.patch"
       ]
     },
     "dawn": {
