@@ -172,6 +172,11 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
         run: ccache --show-stats
 
+      # The tests run the installed program. Only a release needs the optimized one, so make it here too.
+      # wasm-opt peaks at 7 GiB. The runner has 16.
+      - name: Optimize and prepare the release program
+        run: bun packages/blender/scripts/cli.ts stage
+
       - name: Check thread and image limits
         run: bun run --cwd packages/blender test:limits
 

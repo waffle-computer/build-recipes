@@ -10,7 +10,7 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## Runtime version
 
-Programs built from this repository now need `@waffle-os/runtime` 0.0.209, with host interface 10 and Wafflify revision 7. That runtime refuses programs from `programs-v0.0.42` and earlier, which were prepared with revision 5.
+Programs from `programs-v0.0.43` on need `@waffle-os/runtime` 0.0.209 or later, with host interface 10 and Wafflify revision 7. Those runtimes refuse programs from `programs-v0.0.42` and earlier, which were prepared with revision 5.
 
 Programs in `programs-v0.0.41` and `programs-v0.0.42` run on `@waffle-os/runtime` 0.0.203 to 0.0.208. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
 
