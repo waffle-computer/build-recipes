@@ -77,6 +77,7 @@ export const coreutilsStagedTrackedInputPaths: readonly string[] = [
   ".github/actions/build-family",
   "scripts/build-family.ts",
   "scripts/traced-build.ts",
+  "tools/offline/checkout-paths.ts",
   "tools/linked-artifacts.ts",
   "tools/linked-imports.ts",
   "tools/program-admission.ts",

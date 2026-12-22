@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "node:test"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
 import {
   createReceiptedWasiRecipe,
   expectedSjljCompileFlags,
@@ -79,6 +80,7 @@ test("build recipe compiles only optimized diff and cmp guests", async (context)
   assert.ok(configure.command.endsWith("/.sources/diffutils/configure"))
   assert.ok(configure.args.includes("--disable-nls"))
   assert.match(configure.env.CFLAGS ?? "", /-Oz/)
+  assert.ok((configure.env.CFLAGS ?? "").includes(CHECKOUT_PATH_MAP))
   assert.ok((configure.env.LDFLAGS ?? "").includes(fixture.config.processObject))
   assert.ok((configure.env.CFLAGS ?? "").includes(expectedSjljCompileFlags.join(" ")))
   assert.ok((configure.env.LDFLAGS ?? "").includes(expectedCLinkFlags.join(" ")))

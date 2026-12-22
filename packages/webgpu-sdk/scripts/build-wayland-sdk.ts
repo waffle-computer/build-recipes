@@ -22,6 +22,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,
@@ -486,6 +487,7 @@ function buildArchivesForTarget(
     "-ffunction-sections",
     "-fdata-sections",
     `-I${waylandIncludeDir}`,
+    CHECKOUT_PATH_MAP,
   )
   const specs = targetArchiveSpecs(ctx)
   const inputKey = sha256Hex(

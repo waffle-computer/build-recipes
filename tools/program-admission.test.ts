@@ -541,6 +541,21 @@ describe("raw-object program admission", () => {
       expect(admitted.programs[0]!.companions.length).toBe(2)
       expect(admitted.wasiLibcNotices).toEqual(["dist/THIRD_PARTY_NOTICES.txt"])
 
+      const pathDir = join(scratch, "checkout-path")
+      mkdirSync(pathDir)
+      const sourcePath = resolve(import.meta.dirname, "awk-source.c")
+      const data = wasmSection(11, [0x01, 0x00, 0x41, 0x00, 0x0b].concat(encodeName(sourcePath)))
+      writeFileSync(rawPath, Buffer.concat([minimalWasiClockGuest(), Buffer.from(data)]))
+      sdk.tooling.stageProgram(rawPath, join(pathDir, "awk.wasm"), {}, undefined, {
+        optimizerExecutable,
+        prepare: nativePrep,
+        emitReferences: false,
+      })
+      expect(() =>
+        admitProgramArtifacts(pathDir, { family: "awk", files: ["awk.wasm", "awk-program.json"] }),
+      ).toThrow(/awk\.wasm contains a path of the build checkout/)
+      writeFileSync(rawPath, minimalWasiClockGuestWithNames())
+
       const gitDir = join(scratch, "ordinary-git")
       mkdirSync(gitDir)
       sdk.tooling.stageProgram(rawPath, join(gitDir, "git.wasm"), {}, undefined, {

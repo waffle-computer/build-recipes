@@ -7,6 +7,7 @@ import {
   verifyWasiGuest,
   wasiBuildEnvironment,
 } from "@waffle-os/runtime/tooling"
+import { withRustCheckoutPathMap } from "../../../tools/offline/checkout-paths.ts"
 import {
   prepareProgramLocales,
   programLocaleCargoCommand,
@@ -35,10 +36,10 @@ export function buildUtilities() {
   const jobs = `-j${cargoJobs()}`
   for (const name of utilityNames) {
     const target = programTarget(name)
-    const env = {
+    const env = withRustCheckoutPathMap({
       ...wasiBuildEnvironment({ ...familyRecipe, target }, cargoTarget, { profile: true }),
       ...programReleaseEnvironment,
-    }
+    })
     const buildEnv = prepareProgramLocales({
       root: workspaceRoot,
       program: name,

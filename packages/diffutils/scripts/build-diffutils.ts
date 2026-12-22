@@ -22,6 +22,7 @@ import {
   type ProgramPreparation,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
@@ -122,6 +123,7 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
       "-D_WASI_EMULATED_MMAN",
       "-D_WASI_EMULATED_SIGNAL",
       "-D_WASI_EMULATED_PROCESS_CLOCKS",
+      CHECKOUT_PATH_MAP,
     ]
       .concat(config.cFlags)
       .join(" "),
