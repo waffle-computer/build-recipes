@@ -84,6 +84,8 @@ jobs:
           echo "wink=$(bash scripts/wink-cache-key.sh)" >> "$GITHUB_OUTPUT"
           archives="$(bun scripts/download-upstream-archives.ts blender --cache-key)"
           echo "archives=$archives" >> "$GITHUB_OUTPUT"
+          gpu_archives="$(bun scripts/download-upstream-archives.ts gpu-stack --cache-key)"
+          echo "gpu_archives=$gpu_archives" >> "$GITHUB_OUTPUT"
           echo "test_data=$(jq -r .testData.commit packages/blender/sources.lock.json)" >> "$GITHUB_OUTPUT"
 
       - name: Restore static library store (compression)
@@ -149,6 +151,12 @@ jobs:
         with:
           path: .waffle-cache/upstream-archives/blender
           key: ${{ steps.keys.outputs.archives }}
+
+      - name: Restore the verified source archives from the GPU stack job
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/upstream-archives/gpu-stack
+          key: ${{ steps.keys.outputs.gpu_archives }}
 
       - name: Fetch source and test data
         env:

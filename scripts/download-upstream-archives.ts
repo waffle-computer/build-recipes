@@ -6,6 +6,8 @@ import { pathToFileURL } from "node:url"
 import { downloadPinnedArchive } from "../tools/offline/archive-download.ts"
 import {
   cachedUpstreamArchiveFilename,
+  GPU_STACK_ARCHIVE_SOURCE,
+  pinnedGpuStackArchives,
   pinnedOracleArchivesForFamily,
   pinnedStaticLibraryArchives,
   pinnedUpstreamArchivesForFamily as resolvePinnedUpstreamArchives,
@@ -22,13 +24,16 @@ export { cachedUpstreamArchiveFilename, type PinnedUpstreamArchive }
 
 /**
  * A family's own archives plus its static libraries, everything Blender links, or every
- * packages/static-libs pin.
+ * packages/static-libs pin, or what the GPU stack builds fetch.
  */
-export type UpstreamArchiveSource = UpstreamArchiveFamily | typeof STATIC_LIBS_ARCHIVE_SOURCE
+export type UpstreamArchiveSource =
+  | UpstreamArchiveFamily
+  | typeof STATIC_LIBS_ARCHIVE_SOURCE
+  | typeof GPU_STACK_ARCHIVE_SOURCE
 
 const UPSTREAM_ARCHIVE_SOURCES: readonly UpstreamArchiveSource[] = (
   UPSTREAM_ARCHIVE_FAMILIES as readonly UpstreamArchiveSource[]
-).concat(STATIC_LIBS_ARCHIVE_SOURCE)
+).concat(STATIC_LIBS_ARCHIVE_SOURCE, GPU_STACK_ARCHIVE_SOURCE)
 
 function isUpstreamArchiveSource(value: string): value is UpstreamArchiveSource {
   return (UPSTREAM_ARCHIVE_SOURCES as readonly string[]).includes(value)
@@ -48,6 +53,7 @@ export function pinnedUpstreamArchivesForSource(
   if (source === STATIC_LIBS_ARCHIVE_SOURCE) {
     return pinnedStaticLibraryArchives(repoRoot, Object.values(STATIC_LIBRARY))
   }
+  if (source === GPU_STACK_ARCHIVE_SOURCE) return pinnedGpuStackArchives(repoRoot)
   return pinnedUpstreamArchivesForFamily(source, repoRoot).concat(
     pinnedOracleArchivesForFamily(source, repoRoot),
   )

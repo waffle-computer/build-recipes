@@ -15,6 +15,11 @@ import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, type WasiTarget } from "@waffle-os/runtime/tooling"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
+  cachedUpstreamArchiveFilename,
+  GPU_STACK_ARCHIVE_SOURCE,
+  upstreamArchiveCacheDir,
+} from "../../../tools/offline/upstream-archives.ts"
+import {
   builtLibraryNotices,
   installLibraryNotices,
   licenseFileSection,
@@ -59,7 +64,7 @@ const FORBIDDEN_LOADER_UNDEFS =
   /^(?:dlopen|dlsym|dlclose|dlerror|egl[A-Z]\w*|glX[A-Z]\w*|wgl[A-Z]\w*|gl[A-Z]\w*)$/
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
 const PATH_HELPER = join(repoRoot, "tools/offline/build-paths.ts")
-const ARCHIVE_CACHE_DIR = join(repoRoot, ".waffle-cache/epoxy-wink")
+const ARCHIVE_CACHE_DIR = upstreamArchiveCacheDir(repoRoot, GPU_STACK_ARCHIVE_SOURCE)
 const GENERATED_GL_SOURCE = "gl_generated_dispatch.c"
 const GENERATED_GL_HEADER = "gl_generated.h"
 const PUBLIC_HEADERS = ["common.h", "gl.h"] as const
@@ -149,7 +154,10 @@ export function resolveEpoxyArchive(): string {
   if (archiveDir !== undefined) {
     return resolveOfflineArchive(archiveDir, EPOXY_ARCHIVE_LABEL, EPOXY_UPSTREAM.archiveSha256)
   }
-  const cached = join(ARCHIVE_CACHE_DIR, `${EPOXY_UPSTREAM.archiveSha256}.tar.gz`)
+  const cached = join(
+    ARCHIVE_CACHE_DIR,
+    cachedUpstreamArchiveFilename(EPOXY_UPSTREAM.archiveSha256),
+  )
   if (existsSync(cached) && verifyArchiveBytes(cached)) return cached
   rmSync(cached, { force: true })
   downloadPinnedArchive(cached)

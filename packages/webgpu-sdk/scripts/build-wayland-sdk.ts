@@ -24,6 +24,11 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
+  cachedUpstreamArchiveFilename,
+  GPU_STACK_ARCHIVE_SOURCE,
+  upstreamArchiveCacheDir,
+} from "../../../tools/offline/upstream-archives.ts"
+import {
   builtLibraryNotices,
   installLibraryNotices,
   libraryNoticesPath,
@@ -45,7 +50,7 @@ export const waylandBuildDir = join(packageRoot, ".build/wayland-sdk")
 export const waylandIncludeDir = join(waylandBuildDir, "include")
 const waylandProtocolsDir = join(waylandBuildDir, "wayland-protocols")
 const waylandScannerPath = join(waylandBuildDir, "wayland-scanner")
-export const waylandCacheDir = join(repoRoot, ".waffle-cache/wayland-sdk")
+const archiveCacheDir = upstreamArchiveCacheDir(repoRoot, GPU_STACK_ARCHIVE_SOURCE)
 
 export const WAYLAND_NOTICES_LIBRARY = "wayland-sdk"
 /** Source directories whose headers the archives compile, inside `waylandBuildDir`. */
@@ -180,8 +185,7 @@ function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamP
   )
   const candidates = [
     join(archiveDir, `${pin.sha256}.tar.gz`),
-    join(archiveDir, `${pin.sha256}.archive`),
-    join(archiveDir, `${pin.sha256}-${label}.tar.gz`),
+    join(archiveDir, cachedUpstreamArchiveFilename(pin.sha256)),
   ]
   const offlinePath = candidates.find((candidate) => existsSync(candidate))
   assert.ok(
@@ -193,8 +197,8 @@ function resolveOfflineTarball(archiveDir: string, label: string, pin: UpstreamP
 }
 
 async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise<string> {
-  mkdirSync(waylandCacheDir, { recursive: true })
-  const cachedPath = join(waylandCacheDir, `${pin.sha256}-${label}.tar.gz`)
+  mkdirSync(archiveCacheDir, { recursive: true })
+  const cachedPath = join(archiveCacheDir, cachedUpstreamArchiveFilename(pin.sha256))
   if (existsSync(cachedPath) && sha256File(cachedPath) === pin.sha256) {
     return cachedPath
   }
@@ -203,7 +207,7 @@ async function downloadVerifiedTarball(label: string, pin: UpstreamPin): Promise
   const bytes = new Uint8Array(await response.arrayBuffer())
   assert.equal(sha256Hex(bytes), pin.sha256, `${label} downloaded archive checksum mismatch`)
 
-  const tempDir = mkdtempSync(join(waylandCacheDir, `.${label}-`))
+  const tempDir = mkdtempSync(join(archiveCacheDir, `.${label}-`))
   try {
     const tempFile = join(tempDir, basename(cachedPath))
     writeFileSync(tempFile, bytes)

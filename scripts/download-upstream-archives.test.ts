@@ -1,6 +1,14 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "bun:test"
@@ -9,7 +17,10 @@ import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/b
 import { readOrDownloadPythonArchive } from "../packages/python/scripts/python-source.ts"
 import { readStaticLibraryArchive } from "../packages/static-libs/scripts/sources.ts"
 import { fetchVerifiedArchive as readTarArchive } from "../packages/tar/scripts/build-tar.ts"
-import { UPSTREAM_ARCHIVE_FAMILIES } from "../tools/offline/upstream-archives.ts"
+import {
+  GPU_STACK_ARCHIVE_SOURCE,
+  UPSTREAM_ARCHIVE_FAMILIES,
+} from "../tools/offline/upstream-archives.ts"
 import { FAMILY } from "../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../tools/runtime-bootstrap.ts"
 import {
@@ -19,6 +30,7 @@ import {
 } from "../tools/static-libraries.ts"
 import {
   cachedUpstreamArchiveFilename,
+  downloadPinnedUpstreamArchives,
   parseCliArgs,
   pinnedUpstreamArchivesForFamily,
   pinnedUpstreamArchivesForSource,
@@ -110,6 +122,58 @@ test("an archive cache key changes with that source's archives and nothing else"
     assert.notEqual(upstreamArchiveCacheKey(STATIC_LIBS_ARCHIVE_SOURCE, root), staticLibsKey)
   } finally {
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("the GPU stack source holds libepoxy and the Wayland SDK, as Blender pins them", () => {
+  const archives = pinnedUpstreamArchivesForSource(GPU_STACK_ARCHIVE_SOURCE)
+  const labels = archives.map((archive) => archive.label)
+  assert.deepEqual(labels, [
+    "epoxy-wink/libepoxy",
+    "webgpu-sdk/wayland",
+    "webgpu-sdk/wayland-protocols",
+    "webgpu-sdk/libxkbcommon",
+  ])
+  const blender = pinnedUpstreamArchivesForSource(FAMILY.BLENDER)
+  assert.deepEqual(
+    blender.filter((archive) => labels.includes(archive.label)),
+    archives,
+  )
+})
+
+test("a restored archive is used while its digest matches and downloaded again when damaged", async () => {
+  const scratch = mkdtempSync(resolve(tmpdir(), "waffle-restored-archives-"))
+  const cache = join(scratch, "cache")
+  const lockPath = "packages/jq/sources.lock.json"
+  const staticLibsLock = "packages/static-libs/sources.lock.json"
+  const payload = "pinned jq archive"
+  const digest = sha256Hex(payload)
+  const lock = JSON.parse(readFileSync(join(REPO_ROOT, lockPath), "utf8"))
+  Object.assign(lock.upstream, { archiveSha256: digest, archiveBytes: payload.length })
+  const previousFetch = globalThis.fetch
+  let requests = 0
+  globalThis.fetch = (async () => {
+    requests += 1
+    return new Response(payload)
+  }) as unknown as typeof globalThis.fetch
+  const run = () => downloadPinnedUpstreamArchives(FAMILY.JQ, cache, scratch)
+  try {
+    mkdirSync(join(scratch, "packages/jq"), { recursive: true })
+    writeFileSync(join(scratch, lockPath), JSON.stringify(lock))
+    cpSync(join(REPO_ROOT, staticLibsLock), join(scratch, staticLibsLock), { recursive: true })
+    await run()
+    assert.equal(requests, 1)
+    assert.equal((await run())[0]?.cached, true)
+    assert.equal(requests, 1)
+
+    const path = join(cache, cachedUpstreamArchiveFilename(digest))
+    writeFileSync(path, payload.replace("jq", "xx"))
+    assert.equal((await run())[0]?.cached, false)
+    assert.equal(requests, 2)
+    assert.equal(readFileSync(path, "utf8"), payload)
+  } finally {
+    globalThis.fetch = previousFetch
+    rmSync(scratch, { recursive: true, force: true })
   }
 })
 
