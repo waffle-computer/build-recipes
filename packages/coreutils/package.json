@@ -67,5 +67,5 @@
     "test:sleep:oracle": "bun scripts/sleep-oracle.ts --compare dist/sleep.wasm",
     "typecheck": "bunx tsc -p tests/tsconfig.clear.json --noEmit && bunx tsc -p tests/tsconfig.date.json --noEmit && bunx tsc -p tests/tsconfig.echo.json --noEmit && bunx tsc -p tests/tsconfig.nl.json --noEmit && bunx tsc -p tests/tsconfig.sleep.json --noEmit && bunx tsc -p tests/tsconfig.tee.json --noEmit"
   },
-  "waffleHostInterface": 8
+  "waffleHostInterface": 10
 }

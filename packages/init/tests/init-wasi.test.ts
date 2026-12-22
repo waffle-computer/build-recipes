@@ -1144,7 +1144,10 @@ describe("init WASI PID 1 integration", () => {
 
   test("reports the errno of a fork that fails because too many programs run", async () => {
     const probe = await compileProbeGuest()
-    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    const runtime = createRuntime({
+      filesystem: { storage: "memory" },
+      workers: { fs: new URL("./limited-lanes-fs-worker.ts", import.meta.url) },
+    })
     try {
       await installPrograms(runtime, [
         loadInitPackage(),

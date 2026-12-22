@@ -16,5 +16,5 @@
     "test:wasi": "bun test tests/static-libs-wasi.test.ts",
     "typecheck": "tsc -p ."
   },
-  "waffleHostInterface": 8
+  "waffleHostInterface": 10
 }
