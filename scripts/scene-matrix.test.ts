@@ -20,6 +20,7 @@ import {
   loseFrame,
   passingMatrix,
   PLANNED_SCENES,
+  refuseComparison,
   toleratePixels,
   writeMatrix,
   type FixtureAttribution,
@@ -124,6 +125,34 @@ describe("scoring a scene matrix", () => {
     loseFrame(matrix, PASSING_SCENE)
     expectFailed(matrix, /^hair\/hair_info: rendered no frame$/)
   })
+
+  const obstacles = [
+    "the frame is 255x256+0+0 with 4 channels, the image is 256x256+0+0 with 4 channels",
+    "the frame is 512x256+0+0 with 4 channels, the image is 256x256+0+0 with 4 channels",
+    "the frame is 256x256+0+0 with 3 channels, the image is 256x256+0+0 with 4 channels",
+    "the frame cannot be read",
+  ]
+  for (const side of ["reference", "native"] as const) {
+    test(`never skips a frame that cannot be compared with the ${side} image`, () => {
+      for (const obstacle of obstacles) {
+        const attributed = limitedMatrix(M1_METAL)
+        refuseComparison(comparisonsOf(attributed, LIMITED_SCENE)[side]!, obstacle)
+        // The evidence lists exactly the failing pixels in the record, of which there are none.
+        attributed.attributions[0]![side].pixels = []
+        expectFailed(
+          attributed,
+          new RegExp(`^${LIMITED_SCENE}: ${side}: ${RegExp.escape(obstacle)}$`),
+        )
+      }
+    })
+
+    test(`fails a frame that only the ${side} image does not fit`, () => {
+      // Blender's script passes a frame that is too large if the extra pixels are black.
+      const matrix = passingMatrix(M1_METAL)
+      refuseComparison(comparisonsOf(matrix, PASSING_SCENE)[side]!, obstacles[1]!)
+      expectFailed(matrix, new RegExp(`^${PASSING_SCENE}: ${side}: the frame is 512x256`))
+    })
+  }
 
   test("keeps an unattributed M1 failure blocking beside a valid skip", () => {
     const matrix = limitedMatrix(M1_METAL)

@@ -21,6 +21,7 @@ const RECORD_KEYS = [
   "guestSha256",
   "resourcesSha256",
   "waffleOsSha256",
+  "oiiotoolVersion",
   "harness",
   "results",
 ] as const
@@ -41,6 +42,8 @@ export interface CompletionRecord {
   readonly resourcesSha256: string
   /** The built Waffle OS files that were served. */
   readonly waffleOsSha256: string
+  /** The tool that compared the frames. */
+  readonly oiiotoolVersion: string
   /** The scripts, the pinned test inputs and the native images, by path next to this file. */
   readonly harness: Hashes
   /** Every result file, by path in the folder. */
@@ -85,6 +88,7 @@ function readRecord(directory: string): CompletionRecord {
     guestSha256: assertLowerHex64(record.guestSha256, "guestSha256"),
     resourcesSha256: assertLowerHex64(record.resourcesSha256, "resourcesSha256"),
     waffleOsSha256: assertLowerHex64(record.waffleOsSha256, "waffleOsSha256"),
+    oiiotoolVersion: assertNonEmptyString(record.oiiotoolVersion, "oiiotoolVersion"),
     harness: parseHashes(record.harness, "harness"),
     results: parseHashes(record.results, "results"),
   }
@@ -151,16 +155,16 @@ function findMissing(accepted: readonly CompletionRecord[]): string[] {
   })
 }
 
-/** All folders share the builds, and those of one GPU also share the browser. */
+/** All folders share the builds and `oiiotool`, and those of one GPU also share the browser. */
 function findDifferences(finished: readonly CompletionRecord[]): string[] {
-  const builds = (["guestSha256", "resourcesSha256", "waffleOsSha256"] as const)
+  const shared = (["guestSha256", "resourcesSha256", "waffleOsSha256", "oiiotoolVersion"] as const)
     .filter((field) => new Set(finished.map((record) => record[field])).size > 1)
     .map((field) => `${field} differs between the folders`)
   const browsers = Map.groupBy(finished, ({ gpu }) => gpu)
     .entries()
     .filter(([, records]) => new Set(records.map((record) => record.browserVersion)).size > 1)
     .map(([gpu]) => `browserVersion differs between the folders on ${gpu}`)
-  return builds.concat(Array.from(browsers))
+  return shared.concat(Array.from(browsers))
 }
 
 export function checkSceneMatrix(directories: readonly string[]): CheckedMatrix {

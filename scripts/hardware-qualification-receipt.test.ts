@@ -26,6 +26,7 @@ import {
 } from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
+  digest,
   LIMITED_SCENE,
   limitedMatrix,
   passingMatrix,
@@ -330,7 +331,10 @@ describe("skips for a known limitation", () => {
         limitation: LIMITATION.id,
         reason: LIMITATION.reason,
         skippedCount: 2,
-        skippedTests: ["hair/a", "hair/b"],
+        skippedTests: ["hair/a", "hair/b"].map((test) => ({
+          test,
+          evidence: { file: "scene.json", sha256: "e".repeat(64) },
+        })),
       },
     ])
   })
@@ -557,6 +561,12 @@ describe("committed hardware receipts at release assembly", () => {
         "release\n",
         "release commit descending from buildCommit",
       )
+      // The fixture writes its one attribution under this name.
+      const [attribution] = limitedMatrix(HARDWARE_PROFILE.M1_METAL).attributions
+      const evidence = {
+        file: "attribution-0.json",
+        sha256: digest(JSON.stringify(attribution)),
+      }
       const validateArgs = ["validate"].concat(
         [emittedPcPath, emittedM1Path],
         ["--family", FAMILY.BLENDER, "--wasm-sha256", `blender=${wasmSha256}`],
@@ -578,7 +588,7 @@ describe("committed hardware receipts at release assembly", () => {
             limitation: "m1-metal-equal-depth",
             reason: expect.stringContaining("Metal on Apple M1"),
             skippedCount: 1,
-            skippedTests: [LIMITED_SCENE],
+            skippedTests: [{ test: LIMITED_SCENE, evidence }],
           },
         ],
       })

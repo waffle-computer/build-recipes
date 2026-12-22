@@ -83,6 +83,7 @@ const TOTAL_KEYS = ["invocations", ...HEALTH_TOTALS] as const
 const COMPARISONS_KEYS = ["reference", "native"] as const
 const COMPARISON_KEYS = [
   "image",
+  "incomparable",
   "passed",
   "maxError",
   "failingPixels",
@@ -110,6 +111,8 @@ const REFERENCE_KEYS = [...REFERENCE_OUTCOMES, REFERENCE_FAILED].flatMap((outcom
 /** One frame against one image, as the comparison that decided the outcome counted it. */
 export interface Comparison {
   readonly image: string
+  /** Why the frame could not be compared, such as its size. Null if it was compared. */
+  readonly incomparable: string | null
   readonly passed: boolean
   /** Pixels over the threshold, of which a passing comparison can have a few. */
   readonly failingPixels: number
@@ -245,9 +248,16 @@ function parseComparison(value: unknown, label: string): Comparison {
   const comparison = assertPlainObject(value, label, COMPARISON_KEYS)
   const passed = assertBoolean(comparison.passed, `${label}.passed`)
   const failingPixels = assertCount(comparison.failingPixels, `${label}.failingPixels`)
-  assert.ok(passed || failingPixels > 0, `${label} failed with no failing pixels`)
+  const incomparable =
+    comparison.incomparable === null
+      ? null
+      : assertNonEmptyString(comparison.incomparable, `${label}.incomparable`)
+  assert.ok(!passed || incomparable === null, `${label} passed without a comparison`)
+  const explained = passed || incomparable !== null || failingPixels > 0
+  assert.ok(explained, `${label} failed with no failing pixels`)
   return {
     image: assertLowerHex64(comparison.image, `${label}.image`),
+    incomparable,
     passed,
     failingPixels,
     failingPixelsSha256: assertLowerHex64(
@@ -278,7 +288,10 @@ function joinFrame(
   assert.ok(rendered === (compared !== undefined), `${label} is ${outcome}, unlike its comparisons`)
   if (!compared || !image) return null
   const passed = outcome === REFERENCE_OUTCOME.PASSED
-  assert.ok(compared.reference.passed === passed, `${label}.reference disagrees with ${outcome}`)
+  const { reference } = compared
+  // Blender's script can pass a frame of another size, so only a real comparison has to agree.
+  const agrees = reference.incomparable !== null || reference.passed === passed
+  assert.ok(agrees, `${label}.reference disagrees with ${outcome}`)
   const native = compared.native?.image
   assert.ok(native === nativeImage, `${label}.native is not the comparison with the listed image`)
   return { image, ...compared }

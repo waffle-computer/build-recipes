@@ -223,8 +223,35 @@ def find_failing_pixels(
     return [(index % int(width), index // int(width)) for index in failing]
 
 
+def read_shape(path: Path, oiiotool: str) -> str | None:
+    """The size and channel count of an image, or None if it cannot be read to the end."""
+    command = [oiiotool, str(path), "--echo", "{TOP.geom} with {TOP.nchannels} channels"]
+    run = subprocess.run(command, stdout=subprocess.PIPE, text=True, check=False)
+    return run.stdout.strip() if run.returncode == 0 else None
+
+
+def find_obstacle(image: Path, frame: Path, oiiotool: str) -> str | None:
+    """Why the two cannot be compared. oiiotool would fill what one of them lacks with black."""
+    expected, found = read_shape(image, oiiotool), read_shape(frame, oiiotool)
+    if found is None:
+        return "the frame cannot be read"
+    if expected is None:
+        return "the image cannot be read"
+    return None if found == expected else f"the frame is {found}, the image is {expected}"
+
+
 def compare(image: Path, frame: Path, category: str, oiiotool: str) -> dict:
     """Compare a frame with an image as Blender's script does, and record which pixels fail."""
+    obstacle = find_obstacle(image, frame, oiiotool)
+    if obstacle:
+        return {
+            "image": sha256(image.read_bytes()),
+            "incomparable": obstacle,
+            "passed": False,
+            "maxError": None,
+            "failingPixels": 0,
+            "failingPixelsSha256": sha256(b""),
+        }
     percent, difference = LIMITS.get(category, DEFAULT_LIMITS)
     threshold = str(difference / 255)
     command = [oiiotool, str(image), str(frame), "--fail", threshold]
@@ -239,6 +266,7 @@ def compare(image: Path, frame: Path, category: str, oiiotool: str) -> dict:
         sys.exit(f"{frame.stem} has {failing} failing pixels, but {len(pixels)} were found")
     return {
         "image": sha256(image.read_bytes()),
+        "incomparable": None,
         "passed": run.returncode == 0,
         "maxError": float(largest.group(1)) if largest else None,
         "failingPixels": failing,
@@ -254,7 +282,9 @@ def compare_frames(
     for frame in sorted(frames.glob("*.png")):
         # Blender's script puts the reference images it compared with in this directory.
         reference = compare(frames / "ref" / frame.name, frame, category, oiiotool)
-        if frame.stem not in results["passedTests" if reference["passed"] else "verifyFailedTests"]:
+        verdict = "passedTests" if reference["passed"] else "verifyFailedTests"
+        # Blender's script can pass a frame of another size, so its verdict on those is not used.
+        if not reference["incomparable"] and frame.stem not in results[verdict]:
             sys.exit(f"Blender's script does not agree with the comparison of {frame.stem}")
         comparisons[frame.stem] = {"reference": reference, "native": None}
         if frame.stem not in listed:
@@ -298,6 +328,7 @@ def run_category(
 
     started = time.monotonic()
     oiiotool = shutil.which("oiiotool")
+    version = subprocess.check_output([oiiotool, "--version"], text=True).strip()
     scenes = find_scenes(source, category)
     starts = range(0, len(scenes), SCENES_PER_LAUNCH)
     batches = [scenes[start : start + SCENES_PER_LAUNCH] for start in starts]
@@ -337,6 +368,7 @@ def run_category(
         "category": category,
         "gpu": f"{adapter['vendor']}/{adapter['architecture']}",
         **{name: state[name] for name in builds},
+        "oiiotoolVersion": version,
         "harness": harness,
         "results": files,
     }

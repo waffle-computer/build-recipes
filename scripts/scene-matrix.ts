@@ -333,6 +333,13 @@ function failed(reason: string): SceneOutcome {
   return { kind: SCENE_OUTCOME.FAILED, reason }
 }
 
+/** Why the frame could not be compared with one of its images, or null if it was with each. */
+function findObstacle({ reference, native }: ComparedFrame): string | null {
+  if (reference.incomparable !== null) return `reference: ${reference.incomparable}`
+  if (native && native.incomparable !== null) return `native: ${native.incomparable}`
+  return null
+}
+
 /** Scores one scene. `attributions` loses the record it consumes, so leftovers are detectable. */
 function scoreScene(
   { scene, frame }: RecordedScene,
@@ -340,6 +347,12 @@ function scoreScene(
   options: ScoreSceneMatrixOptions,
 ): SceneOutcome {
   if (!frame) return failed("rendered no frame")
+  const obstacle = findObstacle(frame)
+  if (obstacle !== null) {
+    // Pixels attributed in such a frame prove nothing, so it is never skipped.
+    attributions.delete(scene)
+    return failed(obstacle)
+  }
   const { reference, native } = frame
   if (reference.passed && (native === null || native.passed)) return { kind: SCENE_OUTCOME.PASSED }
   if (!native) return failed("differs from the reference and has no native comparison")

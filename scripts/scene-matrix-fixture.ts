@@ -163,7 +163,14 @@ function firstPixels(count: number): Pixel[] {
 function comparison(image: string, passed: boolean, failingPixels: number): FixtureComparison {
   const lines = firstPixels(failingPixels).map(([x, y]) => `${x} ${y}\n`)
   const failingPixelsSha256 = digest(lines.join(""))
-  return { image, passed, maxError: 0.25, failingPixels, failingPixelsSha256 }
+  return {
+    image,
+    incomparable: null,
+    passed,
+    maxError: 0.25,
+    failingPixels,
+    failingPixelsSha256,
+  }
 }
 
 function adapterProof(profile: HardwareProfile): Record<string, unknown> {
@@ -292,6 +299,11 @@ export function failNative(matrix: FixtureMatrix, scene: string, pixels: number)
   sides.native = comparison(sides.native!.image, false, pixels)
 }
 
+/** The frame could not be compared with this image. */
+export function refuseComparison(compared: FixtureComparison, incomparable: string): void {
+  Object.assign(compared, comparison(compared.image, false, 0), { incomparable, maxError: null })
+}
+
 /** The comparison passes with this many pixels over the threshold. */
 export function toleratePixels(compared: FixtureComparison, pixels: number): void {
   Object.assign(compared, comparison(compared.image, true, pixels))
@@ -363,6 +375,7 @@ function writeFolder(
     guestSha256: folder.summary.blenderSha256,
     resourcesSha256: digest("installed files"),
     waffleOsSha256: digest("Waffle OS"),
+    oiiotoolVersion: "3.1.12.1",
     harness: { ...HARNESS_DIGESTS, [list]: digestScript(list) },
     results: Object.fromEntries(
       Object.entries(files).map(([path, content]) => [path, digest(content)]),

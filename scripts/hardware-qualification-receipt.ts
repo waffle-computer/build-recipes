@@ -113,7 +113,7 @@ export interface KnownLimitationSkips {
   readonly limitation: string
   readonly reason: string
   readonly skippedCount: number
-  readonly skippedTests: readonly string[]
+  readonly skippedTests: readonly Pick<SkippedTest, "test" | "evidence">[]
 }
 
 export interface HardwareReceiptFile {
@@ -389,7 +389,7 @@ export function reportKnownLimitationSkips(
         limitation: limitation.id,
         reason: limitation.reason,
         skippedCount: suite.skipped.length,
-        skippedTests: suite.skipped.map((skip) => skip.test),
+        skippedTests: suite.skipped.map(({ test, evidence }) => ({ test, evidence })),
       })),
   )
 }

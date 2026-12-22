@@ -380,6 +380,7 @@ test("the script records which pixels differ from the reference and the native i
   assert.deepEqual(comparisons.shadow_filter, {
     reference: {
       image: hash("shadow_filter"),
+      incomparable: null,
       passed: true,
       maxError: 0.5,
       failingPixels: 2,
@@ -387,6 +388,7 @@ test("the script records which pixels differ from the reference and the native i
     },
     native: {
       image: hash("Shadow_filter"),
+      incomparable: null,
       passed: false,
       maxError: 0.5,
       failingPixels: 3,
@@ -396,6 +398,44 @@ test("the script records which pixels differ from the reference and the native i
   assert.equal(comparisons.shadow_resolution.native, null)
   assert.deepEqual(vsReference.passedTests, SCENES)
 })
+
+const EXPECTED_SHAPE = "the image is 13x1+0+0 with 4 channels"
+
+/** Frames of shadow_filter that no image can be compared with, and the recorded reason. */
+const INCOMPARABLE: Record<string, [frame: string, reason: string]> = {
+  "a cropped frame": ["shadow_filte", `the frame is 12x1+0+0 with 4 channels, ${EXPECTED_SHAPE}`],
+  "a frame with black pixels past the edge": [
+    "shadow_filter\0\0",
+    `the frame is 15x1+0+0 with 4 channels, ${EXPECTED_SHAPE}`,
+  ],
+  "a frame with another channel count": [
+    "RGBdow_filter",
+    `the frame is 13x1+0+0 with 3 channels, ${EXPECTED_SHAPE}`,
+  ],
+  "a frame that cannot be read": ["BADdow_filter", "the frame cannot be read"],
+}
+
+for (const [name, [frame, reason]] of Object.entries(INCOMPARABLE)) {
+  for (const verdict of ["failed", "passed"]) {
+    test(`the script fails ${name} that Blender's script ${verdict}`, () => {
+      stageRun()
+      write(at("frames/shadow/shadow_filter.png"), frame)
+      const env = { OVERLOOK: verdict === "passed" ? "shadow_filter" : "" }
+      assert.equal(runScenes({ env }).stderr.replace(/^oiiotool ERROR: .*\n/gm, ""), "")
+      const { comparisons, vsReference } = readSummary()
+      assert.equal(vsReference[`${verdict}Tests`].includes("shadow_filter"), true)
+      const failed = {
+        image: hash("shadow_filter"),
+        incomparable: reason,
+        passed: false,
+        maxError: null,
+        failingPixels: 0,
+        failingPixelsSha256: hash(""),
+      }
+      assert.deepEqual(comparisons.shadow_filter, { reference: failed, native: failed })
+    })
+  }
+}
 
 const REPORT_PAGES = ["report.html", "output/opengl/report.html"]
 
@@ -440,6 +480,7 @@ test("the record names the files that were served, not what replaced them", () =
   assert.equal(record.guestSha256, hash("a Blender build"))
   assert.equal(record.resourcesSha256, hash(resources.join("")))
   assert.equal(record.waffleOsSha256, hash(waffleOs.join("")))
+  assert.equal(record.oiiotoolVersion, "3.1.12.1")
 })
 
 /** A launch that reaches the deadline is a result. Blender's script then renders what is missing. */

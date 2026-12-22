@@ -674,6 +674,7 @@ function buildAwkEvidenceFiles(params: {
 }
 
 const SKIPPED_SCENE = "hair/curls"
+const SKIP_EVIDENCE = { file: "hair-curls.json", sha256: "c".repeat(64) }
 const FIXTURE_LIMITATION: KnownLimitation = {
   id: "equal-depth",
   reason: "Depth moves by one step.",
@@ -698,7 +699,7 @@ function limitedAwkReceipt(sourceCommit: string, wasmSha256: string): string {
     image,
     native,
     reference,
-    evidence: { file: "hair-curls.json", sha256: image },
+    evidence: SKIP_EVIDENCE,
   }
   return JSON.stringify({
     schema: HARDWARE_RECEIPT_SCHEMA,
@@ -1070,7 +1071,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         limitation: FIXTURE_LIMITATION.id,
         reason: FIXTURE_LIMITATION.reason,
         skippedCount: 1,
-        skippedTests: [SKIPPED_SCENE],
+        skippedTests: [{ test: SKIPPED_SCENE, evidence: SKIP_EVIDENCE }],
       },
     ]
     expect(run2.knownLimitations).toEqual(skips)

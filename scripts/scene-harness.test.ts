@@ -158,6 +158,13 @@ describe("outcomes that the script recorded", () => {
       change: (_, matrix) => failNative(matrix, PASSING_SCENE, 0),
     },
     {
+      name: "a comparison that passed although it was not possible",
+      message: /comparisons\.hair_info\.native passed without a comparison$/,
+      change: (_, matrix) => {
+        comparisonsOf(matrix, PASSING_SCENE).native!.incomparable = "the frame cannot be read"
+      },
+    },
+    {
       name: "a rendered frame that was not compared",
       message: /comparisons\.hair_info is passed, unlike its comparisons$/,
       change: (_, matrix) => {

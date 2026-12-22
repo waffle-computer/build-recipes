@@ -26,13 +26,14 @@ matching record.
   adapter and browser version, or the run ends.
 - Only an interrupted category may run again, in another folder. A finished category counts as it is,
   including its failures.
-- A new build of Blender or Waffle OS, another browser version, a changed script or changed test
-  files need a full new set.
+- A new build of Blender or Waffle OS, another version of the browser or of `oiiotool`, a changed
+  script or changed test files need a full new set.
 - Keep every folder and pass them all to the check, unfinished ones too.
 - List every interrupted folder with the reason it stopped. One without an explanation blocks
   sign-off, even if the check exits 0.
 
-`complete.json` holds the category, the GPU, the browser version and the SHA-256 of
+`complete.json` holds the category, the GPU, the versions of the browser and of `oiiotool`, and the
+SHA-256 of
 
 - the Blender program, the files installed with it, and the built Waffle OS files. The daemon reads
   them once when it starts, and serves and hashes that copy.
@@ -44,7 +45,8 @@ folder, the scripts and lists against the copies next to the check. It refuses t
 
 - a category of a GPU has no accepted folder, or two finished ones
 - a finished folder is rejected, or its record cannot be read
-- the folders come from different builds of Blender or Waffle OS, on any GPU
+- the folders come from different builds of Blender or Waffle OS, or from different versions of
+  `oiiotool`, on any GPU
 - the folders of one GPU come from different browser versions
 
 It prints every folder it was given, with the reason if it was rejected. `emit` in
@@ -58,6 +60,26 @@ pixels are over the threshold, and the SHA-256 of their positions, as one line `
 row by row. The script repeats Blender's comparison with the reference image, using the same
 `oiiotool` command on the same files. If the verdict is not the one Blender's script reported, or
 the positions do not add up to the number `oiiotool` counted, the run ends without a record.
+
+`oiiotool` fills pixels and channels that one image lacks with black. So the script first checks that
+the frame can be read and has the size and channel count of the image. If not, the scene fails,
+whatever Blender's script reported. `incomparable` in `summary.json` holds the reason, and no
+attribution can turn such a scene into a skip.
+
+## Checking the skipped scenes before a release
+
+A receipt can list scenes as skipped for a known limitation. `emit` checks that the attributed pixels
+are the ones that failed, but it cannot see whether they look like the limitation. A person has to
+look before the release:
+
+1. Choose someone who did not write the attributions.
+2. Run `validate`. It prints each skipped scene with its evidence file and the SHA-256 of that file.
+   Check that you have the same files.
+3. For every skipped scene, put the native image, the Waffle frame and the marked pixels side by
+   side. The marked pixels must look like the depth bug that `validate` gives as the reason:
+   scattered dark specks, with no missing areas or objects. If one scene looks different, do not release with that receipt.
+4. Write down the result for each scene, who checked it, and the SHA-256 of the receipt file. The
+   check counts only for that receipt. A new receipt needs a new check.
 
 ## Test files
 
