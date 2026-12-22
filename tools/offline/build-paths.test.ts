@@ -37,6 +37,13 @@ test("a program that names a file of the build machine is refused, with the path
   }
 })
 
+test("a path is found whatever byte comes before it", () => {
+  const source = `${CHECKOUT_ROOT}/packages/diffutils/lib/fnmatch.c`
+  for (const before of ["unwrap", "@", "/", "9"]) {
+    expect(() => assertNoBuildPaths("some.wasm", programWith(before + source))).toThrow(source)
+  }
+})
+
 test("Rust's sources, guest files and mapped names pass, also when the build folder has a short name", () => {
   const program = programWith(CLEAN_PROGRAM_TEXT)
   assertNoBuildPaths("clean.wasm", program)
@@ -53,6 +60,8 @@ test("a folder that compilers cannot map is refused", () => {
     expect(() => withRustPathMaps(CARGO_ENV, folder)).toThrow(message)
     expect(() => withRustPathMaps({ CARGO_HOME: folder })).toThrow(message)
   }
+  expect(() => withRustPathMaps(CARGO_ENV, "/")).toThrow('The checkout must not be "/"')
+  expect(() => withRustPathMaps({ CARGO_HOME: "/" })).toThrow('The Cargo home must not be "/"')
   const module = JSON.stringify(resolve(import.meta.dirname, "build-paths.ts"))
   const load = spawnSync(process.execPath, ["-e", `import ${module}`], {
     env: { ...process.env, CARGO_HOME: "/work/two words" },

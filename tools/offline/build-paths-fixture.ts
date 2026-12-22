@@ -1,5 +1,5 @@
 /** Folders whose names also occur in the paths of ordinary programs. */
-export const SHORT_BUILD_ROOTS = ["/src", "/etc", "/"] as const
+export const SHORT_BUILD_ROOTS = ["/src", "/etc"] as const
 
 /** What a clean program may name: Rust's own sources, guest files, URLs and mapped build paths. */
 export const CLEAN_PROGRAM_TEXT = [

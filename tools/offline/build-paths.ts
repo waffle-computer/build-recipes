@@ -6,7 +6,6 @@ const CHECKOUT_ROOT = resolve(import.meta.dirname, "../..")
 const ENCODED_RUSTFLAGS_SEPARATOR = "\x1f"
 /** Whitespace splits a list of flags, and `=` ends the old path in a compiler's `old=new` map. */
 const UNMAPPABLE = /[=\s]/
-const PATH_CHARACTER = /[\w.\-+@%~/]/
 const PATH_TAIL = /^[\x21-\x7e]*/
 const PATH_TAIL_BYTES = 256
 
@@ -19,6 +18,11 @@ interface BuildFolder {
 }
 
 function mappableRoot(label: string, root: string): string {
+  assert.notEqual(
+    root,
+    "/",
+    `The ${label} must not be "/", because its paths look like a guest's own`,
+  )
   assert.ok(
     !UNMAPPABLE.test(root),
     `The path of the ${label} must not contain "=" or whitespace, because compilers cannot map it: ${root}`,
@@ -54,7 +58,7 @@ function buildFolders(env: NodeJS.ProcessEnv, checkout: string): readonly BuildF
 }
 
 function pathMap({ root, name }: BuildFolder): string {
-  return root.endsWith("/") ? `${root}=${name}/` : `${root}=${name}`
+  return `${root}=${name}`
 }
 
 // Every builder imports this file, so a folder that no compiler can map stops it here.
@@ -82,11 +86,12 @@ export function withRustPathMaps(
   }
 }
 
-/** The first `prefix` in the bytes that is not the middle of a longer path. */
+/**
+ * The first path in the bytes that starts with `prefix`. The byte before it says nothing: strings
+ * can follow each other without a separator, and a data segment's length can look like a letter.
+ */
 function findPath(bytes: Buffer, prefix: string): string | undefined {
-  let at = bytes.indexOf(prefix)
-  while (at > 0 && PATH_CHARACTER.test(String.fromCharCode(bytes[at - 1]!)))
-    at = bytes.indexOf(prefix, at + 1)
+  const at = bytes.indexOf(prefix)
   if (at === -1) return undefined
   return PATH_TAIL.exec(bytes.toString("latin1", at, at + PATH_TAIL_BYTES))?.[0]
 }
@@ -101,7 +106,7 @@ export function assertNoBuildPaths(
   const bytes = Buffer.from(program.buffer, program.byteOffset, program.byteLength)
   for (const { root, sources } of buildFolders(env, checkout)) {
     for (const source of sources) {
-      const path = findPath(bytes, `${join(root, source)}/`)
+      const path = findPath(bytes, `${root}/${source}/`)
       assert.ok(path === undefined, `${label} contains a path of the build machine: ${path}`)
     }
   }

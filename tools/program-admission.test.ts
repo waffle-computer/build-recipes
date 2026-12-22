@@ -522,7 +522,14 @@ describe("raw-object program admission", () => {
         return () => admitProgramArtifacts(directory, { family: "awk", files })
       }
       const refusal = /awk\.wasm contains a path of the build machine/
-      expect(stage("checkout", resolve(import.meta.dirname, "awk-source.c"))).toThrow(refusal)
+      const source = resolve(import.meta.dirname, "awk-source.c")
+      expect(stage("checkout", source)).toThrow(refusal)
+      expect(stage("after-letter", `unwrap${source}`)).toThrow(refusal)
+      // The segment's length byte in front of this path is 64, which is "@".
+      const home = "/builder/cargo"
+      const path = `${home}/registry/src/`.padEnd(64, "x")
+      process.env.CARGO_HOME = home
+      expect(stage("length-64", path)).toThrow(refusal)
       const admitClean = stage("clean", CLEAN_PROGRAM_TEXT)
       for (const [index, home] of SHORT_BUILD_ROOTS.entries()) {
         process.env.CARGO_HOME = home
