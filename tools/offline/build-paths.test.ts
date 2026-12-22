@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { CLEAN_PROGRAM_TEXT, SHORT_BUILD_ROOTS } from "./build-paths-fixture.ts"
-import { assertNoBuildPaths, cargoHome, withRustPathMaps } from "./build-paths.ts"
+import { assertNoBuildPaths, cargoHome, cPathMap, withRustPathMaps } from "./build-paths.ts"
 
 const CHECKOUT_ROOT = resolve(import.meta.dirname, "../..")
 const CARGO_ENV = { CARGO_HOME: "/builder/.cargo" }
@@ -69,6 +69,23 @@ test("a folder that compilers cannot map is refused", () => {
   })
   expect(load.status).not.toBe(0)
   expect(load.stderr).toMatch(message)
+})
+
+test("every C builder maps its folders with the checked option", () => {
+  const args = [
+    "grep",
+    "-lE",
+    "f(file|macro|debug)-prefix-map=",
+    "--",
+    "packages/*.ts",
+    "tools/*.ts",
+  ]
+  const files = execFileSync("git", args, { cwd: CHECKOUT_ROOT, encoding: "utf8" })
+  const builders = files.split("\n").filter((file) => file !== "" && !/\btest\b/.test(file))
+  expect(builders).toEqual(["tools/offline/build-paths.ts"])
+  expect(cPathMap("/work/jq", "jq")).toBe("-ffile-prefix-map=/work/jq=jq")
+  for (const folder of ["/work/path=one/jq", "/work/two words/jq"])
+    expect(() => cPathMap(folder, "jq")).toThrow(/must not contain "=" or whitespace/)
 })
 
 test("the rustc options follow the flags a build already has", () => {

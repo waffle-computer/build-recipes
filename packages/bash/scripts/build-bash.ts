@@ -23,6 +23,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -301,7 +302,7 @@ export function formatBashWasiFlags(options: {
     "bash must link waffle-sockets.o",
   )
   const mainEnvpObject = bashMainEnvpObjectPath(config.sysroot)
-  const cFlags = ["-DNEED_EXTERN_PC", "-Oz", "-flto", `-ffile-prefix-map=${buildDir}=bash`]
+  const cFlags = ["-DNEED_EXTERN_PC", "-Oz", "-flto", cPathMap(buildDir, "bash")]
     .concat(config.cFlags, WASI_EMULATED_COMPILE_FLAGS)
     .join(" ")
   const configureLdFlags = config.cLinkFlags.concat(WASI_EMULATED_LINK_FLAGS).join(" ")

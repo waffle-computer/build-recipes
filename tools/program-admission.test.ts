@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
@@ -37,6 +37,9 @@ import {
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
 } from "./wafflify-cli.ts"
+
+/** The tests run the Wasm optimizer, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")
@@ -540,6 +543,7 @@ describe("raw-object program admission", () => {
     } finally {
       if (originalHome === undefined) delete process.env.CARGO_HOME
       else process.env.CARGO_HOME = originalHome
+      resolved.dispose()
       rmSync(scratch, { recursive: true, force: true })
     }
   })

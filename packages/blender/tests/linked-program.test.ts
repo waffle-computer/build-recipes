@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   CLEAN_PROGRAM_TEXT,
+  moduleWithData,
   SHORT_BUILD_ROOTS,
 } from "../../../tools/offline/build-paths-fixture.ts"
 import { readLinkedProgram } from "../scripts/install.ts"
@@ -19,6 +20,19 @@ test("a linked Blender that names a file of the build machine is refused", () =>
     const source = join(home, "registry/src/clap/src/lib.rs")
     writeFileSync(program, `${CLEAN_PROGRAM_TEXT}\0${source}\0`)
     expect(() => readLinkedProgram(program, { CARGO_HOME: home })).toThrow(source)
+  }
+})
+
+test("a linked Blender is refused whatever byte comes before the path", () => {
+  for (const home of SHORT_BUILD_ROOTS) {
+    // The length byte of a 64-byte string is "@".
+    const source = `${home}/registry/src/`.padEnd(64, "x")
+    for (const text of [source, `unwrap${source}`]) {
+      const linked = moduleWithData(text)
+      expect(WebAssembly.validate(linked)).toBe(true)
+      writeFileSync(program, linked)
+      expect(() => readLinkedProgram(program, { CARGO_HOME: home })).toThrow(source)
+    }
   }
 })
 

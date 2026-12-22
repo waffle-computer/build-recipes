@@ -82,6 +82,22 @@ test("inventory declares canonical jq install path and alias", () => {
   assert.deepEqual(manifest.programs[0]?.aliases, ["/bin/jq"])
 })
 
+test("a folder that compilers cannot map is refused before configure runs", async (context) => {
+  const fixture = createReceiptedWasiRecipe({})
+  context.after(fixture.cleanup)
+  for (const folder of ["path=one", "two words"]) {
+    const build = buildJq({
+      recipe: fixture.recipe,
+      sourceDirectory: resolve(fixture.root, folder, "jq"),
+      buildDirectory: resolve(fixture.root, "build"),
+      prepare: async () => {},
+      execute: (command) => assert.fail(`ran ${command}`),
+      verifier: () => {},
+    })
+    await assert.rejects(build, /must not contain "=" or whitespace/)
+  }
+})
+
 test("build recipe compiles upstream jq with shared K2 cwd routing and bounded WASI flags", async (context) => {
   const fixture = createReceiptedWasiRecipe({ env: { INHERITED: "yes" } })
   context.after(fixture.cleanup)

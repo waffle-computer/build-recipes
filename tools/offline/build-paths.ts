@@ -3,6 +3,8 @@ import { homedir } from "node:os"
 import { join, resolve } from "node:path"
 
 const CHECKOUT_ROOT = resolve(import.meta.dirname, "../..")
+/** What compiled output names instead of the folder this repository is checked out in. */
+const CHECKOUT_NAME = "waffle-recipes"
 const ENCODED_RUSTFLAGS_SEPARATOR = "\x1f"
 /** Whitespace splits a list of flags, and `=` ends the old path in a compiler's `old=new` map. */
 const UNMAPPABLE = /[=\s]/
@@ -17,6 +19,7 @@ interface BuildFolder {
   readonly sources: readonly string[]
 }
 
+/** Refuses a folder that compilers cannot map, or whose paths look like a guest's own. */
 function mappableRoot(label: string, root: string): string {
   assert.notEqual(
     root,
@@ -33,7 +36,7 @@ function mappableRoot(label: string, root: string): string {
 function checkoutFolder(checkout: string): BuildFolder {
   return {
     root: mappableRoot("checkout", checkout),
-    name: "waffle-recipes",
+    name: CHECKOUT_NAME,
     sources: ["packages", "tools", "node_modules", "target", ".build", ".waffle-cache"],
   }
 }
@@ -57,18 +60,23 @@ function buildFolders(env: NodeJS.ProcessEnv, checkout: string): readonly BuildF
   return [checkoutFolder(checkout), cargo].toSorted((a, b) => a.root.length - b.root.length)
 }
 
-function pathMap({ root, name }: BuildFolder): string {
+function pathMap({ root, name }: Pick<BuildFolder, "root" | "name">): string {
   return `${root}=${name}`
 }
 
 // Every builder imports this file, so a folder that no compiler can map stops it here.
 buildFolders(process.env, CHECKOUT_ROOT)
 
+/** C and C++ compiler option that names the files below `folder` by `name` instead. */
+export function cPathMap(folder: string, name: string): string {
+  return `-ffile-prefix-map=${pathMap({ root: mappableRoot(name, folder), name })}`
+}
+
 /**
  * C and C++ compiler option for every source, header and generated file below the checkout.
  * `__FILE__` in an assertion would otherwise make the program's bytes depend on the folder.
  */
-export const CHECKOUT_PATH_MAP = `-ffile-prefix-map=${pathMap(checkoutFolder(CHECKOUT_ROOT))}`
+export const CHECKOUT_PATH_MAP = cPathMap(CHECKOUT_ROOT, CHECKOUT_NAME)
 
 /**
  * Add the maps for rustc, whose panic locations name their source file, to a Cargo

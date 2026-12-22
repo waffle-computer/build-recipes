@@ -24,6 +24,7 @@ import {
   WASI_THREADS_TARGET,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -281,7 +282,7 @@ export function formatWasiConfigMak(options: {
   )
   const cflags = [
     "-Oz",
-    `-ffile-prefix-map=${options.gitBuildDir}=git`,
+    cPathMap(options.gitBuildDir, "git"),
     "-D_WASI_EMULATED_PROCESS_CLOCKS",
     `-I${options.zlibIncludeDir}`,
   ]

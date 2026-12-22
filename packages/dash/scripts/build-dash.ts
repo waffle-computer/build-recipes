@@ -24,6 +24,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -265,7 +266,7 @@ export function formatDashWasiEnv(options: {
     config.cLinkFlags.some((flag) => flag.endsWith("waffle-continuation-fork.o")),
     "dash must link waffle-continuation-fork.o",
   )
-  const cFlags = ["-Oz", "-flto", `-ffile-prefix-map=${buildDir}=dash`]
+  const cFlags = ["-Oz", "-flto", cPathMap(buildDir, "dash")]
     .concat(config.cFlags, WASI_EMULATED_COMPILE_FLAGS)
     .join(" ")
   const ldFlags = config.cLinkFlags.concat(WASI_EMULATED_LINK_FLAGS).join(" ")

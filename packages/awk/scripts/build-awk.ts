@@ -11,6 +11,7 @@ import {
   wasiSysrootCommand,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -122,7 +123,7 @@ export function buildAwkWasi(source: string, options: AwkWasiBuildOptions = {}):
       "--target=wasm32-wasip1",
       `--sysroot=${config.sysroot}`,
       "-Oz",
-      `-ffile-prefix-map=${source}=onetrue-awk`,
+      cPathMap(source, "onetrue-awk"),
       "-Wl,--max-memory=268435456",
       "-o",
       guest,

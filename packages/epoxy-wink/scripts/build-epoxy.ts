@@ -13,6 +13,7 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,
@@ -404,7 +405,7 @@ function compileEpoxyObjects(
   const cFlags = cfg.cFlags.concat(
     [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`],
     EPOXY_CFLAGS,
-    [`-ffile-prefix-map=${srcDir}=libepoxy`, `-ffile-prefix-map=${genDir}=libepoxy/generated`],
+    [cPathMap(srcDir, "libepoxy"), cPathMap(genDir, "libepoxy/generated")],
     [
       genDir,
       join(genDir, "include"),

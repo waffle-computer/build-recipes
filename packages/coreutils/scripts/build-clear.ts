@@ -26,6 +26,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import clearProvenance from "../provenance/clear.source.json" with { type: "json" }
@@ -435,7 +436,7 @@ function clearWasiEnvironment(
       "-Oz",
       "-D_WASI_EMULATED_SIGNAL",
       "-D_WASI_EMULATED_GETPID",
-      `-ffile-prefix-map=${paths.source}=ncurses-6.6`,
+      cPathMap(paths.source, "ncurses-6.6"),
     ]
       .concat(config.cFlags)
       .join(" "),
