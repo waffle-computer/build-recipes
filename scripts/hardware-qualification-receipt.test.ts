@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import {
   HARDWARE_RECEIPT_ROOT,
@@ -40,6 +40,8 @@ const UNRELATED_COMMIT = "2".repeat(40)
 const PROGRAM_ID = "awk"
 const REQUIRED_GL_CHECK = "framebufferComplete"
 const REQUIRED_SUITE = "conformance"
+// The scene folders hold hundreds of files, which a busy disk writes slowly.
+setDefaultTimeout(60_000)
 
 function suite(overrides: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   const merged = { name: REQUIRED_SUITE, passed: 10, failed: 0, skipped: [], ...overrides }

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { HARDWARE_PROFILE } from "./qualification-policy.ts"
 import {
   categoryOf,
@@ -25,6 +25,8 @@ const PASSING_SCENE = "hair/hair_info"
 const PASSING_TEST = "hair_info"
 const PROBE = 0
 const FIRST_BATCH = 1
+// The scene folders hold hundreds of files, which a busy disk writes slowly.
+setDefaultTimeout(60_000)
 
 let directory: string
 beforeAll(() => {

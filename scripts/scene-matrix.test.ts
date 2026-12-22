@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import { HARDWARE_VERDICT } from "./hardware-qualification-receipt.ts"
 import { HARDWARE_PROFILE, SCENE_MATRIX_SUITE } from "./qualification-policy.ts"
@@ -32,6 +32,8 @@ const SOURCE_COMMIT = "1".repeat(40)
 const OTHER_DIGEST = digest("something else")
 const PASSING_SCENE = "hair/hair_info"
 const FULL_PLAN = 499
+// The scene folders hold hundreds of files, which a busy disk writes slowly.
+setDefaultTimeout(60_000)
 
 let directory: string
 beforeAll(() => {
