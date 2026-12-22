@@ -22,6 +22,7 @@ const GUEST = sha256Hex(Buffer.from("a Blender build"))
 const RESOURCES = sha256Hex(Buffer.from("the installed files of Blender"))
 const WAFFLE_OS = sha256Hex(Buffer.from("a Waffle OS build"))
 const BROWSER = "161.0.8219.4"
+const OIIOTOOL = "3.1.12.1"
 
 let root: string
 beforeEach(() => {
@@ -53,6 +54,7 @@ function writeCleanSet(gpu = "nvidia/ampere", list = RTX_LIST, prefix = ""): str
       guestSha256: GUEST,
       resourcesSha256: RESOURCES,
       waffleOsSha256: WAFFLE_OS,
+      oiiotoolVersion: OIIOTOOL,
       harness: Object.fromEntries(harness),
       results: Object.fromEntries(files.map((file) => [file, hashFile(join(directory, file))])),
     }
@@ -136,6 +138,10 @@ const BAD_FOLDERS: Record<string, [(shadow: string) => unknown, RegExp]> = {
   "another build of Waffle OS": [
     (shadow) => editRecord(shadow, WAFFLE_OS, OTHER_HASH),
     /^waffleOsSha256 differs between the folders$/,
+  ],
+  "another version of the comparison tool": [
+    (shadow) => editRecord(shadow, OIIOTOOL, "3.1.13.0"),
+    /^oiiotoolVersion differs between the folders$/,
   ],
   "another browser on the same GPU": [
     (shadow) => editRecord(shadow, BROWSER, "162.0.0.0"),
