@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { arch, cpus, platform, release, tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
@@ -406,6 +407,11 @@ export async function runFamilyBrowserQualification(options: {
       entries.map(async ([route, path]) => [route, await bundleEntry(bundleOut, path)] as const),
     )
     const { routes, manifest } = buildServedAssetsAndManifest(options.bundles)
+    // The bundled loader resolves this sibling lazily when Git first forks.
+    routes.set(FamilyBrowserRoute.WAFFLIFY, {
+      body: Bun.file(join(runtimeBuildInputs().root, "interrupt", "wafflify.wasm")),
+      contentType: MEDIA_TYPES.wasm,
+    })
     routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" })
     routes.set(FamilyBrowserRoute.MANIFEST, {
       body: JSON.stringify(manifest),

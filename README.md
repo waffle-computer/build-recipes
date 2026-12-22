@@ -10,11 +10,13 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 
 ## Runtime version
 
-Programs in releases from `programs-v0.0.41` on need `@waffle-os/runtime` 0.0.203 or later. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
+Programs built from this repository now need `@waffle-os/runtime` 0.0.209, with host interface 10 and Wafflify revision 7. That runtime refuses programs from `programs-v0.0.42` and earlier, which were prepared with revision 5.
+
+Programs in `programs-v0.0.41` and `programs-v0.0.42` run on `@waffle-os/runtime` 0.0.203 to 0.0.208. 0.0.201 and 0.0.202 load them, but overwrite 4 bytes of a program's stack when it handles a signal. Programs from earlier releases have the same problem on those two versions.
 
 Programs that draw in a window with [Wink](packages/wink/README.md#swapping-frames) need 0.0.206 or later.
 
-Checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
+For those releases, checking `waffleHostInterface` does not catch a runtime that is too old. It is 8 in 0.0.200 as well, but that version lacks `prlimit`, which the programs import, and `ppoll`, which some of them import. They then fail to load with `unsupported import`.
 
 ## Design
 

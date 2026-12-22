@@ -1,0 +1,490 @@
+import assert from "node:assert/strict"
+import { execFileSync, spawnSync } from "node:child_process"
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { afterEach, beforeEach, setDefaultTimeout, test } from "bun:test"
+import { sha256Hex } from "../../../../tools/runtime-bootstrap.ts"
+import { pinnedBlenderArchives } from "../../../../tools/offline/upstream-archives.ts"
+import { readBlenderLock, repoRoot } from "../../scripts/lock.ts"
+import { checkSceneMatrix } from "./check-scenes.ts"
+import type { Fault, Replay } from "./stand-in-browser.ts"
+
+const HERE = import.meta.dirname
+const RTX = { vendor: "nvidia", architecture: "ampere" }
+const RTX_LIST = "native-images/nvidia-ampere.json"
+const PROBE = "gpu_info"
+const SCENES = ["shadow-soft", "shadow_filter", "shadow_resolution"]
+const RENDER = "tests/files/render/shadow"
+const DRIVER_MODULES = ["colored_print", "global_report", "gpu_info", "render_report"]
+const RUN_TIMEOUT_MS = 60_000
+setDefaultTimeout(RUN_TIMEOUT_MS)
+
+/** Blender's filter: patterns to include, then a hyphen, then patterns to exclude. */
+const BLEND_LIST = `
+import os
+from fnmatch import fnmatch
+
+def blend_list(dirpath, blocklist, filter):
+    include, _, exclude = filter.partition("-")
+    for name in os.listdir(dirpath):
+        scene, suffix = os.path.splitext(name)
+        if suffix != ".blend" or any(fnmatch(scene, pattern) for pattern in exclude.split(":")):
+            continue
+        if any(fnmatch(scene, pattern) for pattern in (include or "*").split(":")):
+            yield os.path.join(dirpath, name)
+`
+
+let root: string
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "scenes test-"))
+})
+afterEach(() => rmSync(root, { recursive: true, force: true }))
+
+const at = (...parts: readonly string[]) => join(root, ...parts)
+const hash = (text: string) => sha256Hex(Buffer.from(text))
+
+function write(path: string, text: string, mode = 0o644) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text, { mode })
+}
+
+/** Every file in a directory with its hash, as `sha256sum` prints them. */
+function hashTree(directory: string, prefix = ""): string[] {
+  const files = readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map(({ parentPath, name }) => join(parentPath, name))
+  return files
+    .map((path) => [`${prefix}${path.slice(directory.length + 1)}`, readFileSync(path)] as const)
+    .toSorted(([left], [right]) => (left < right ? -1 : 1))
+    .map(([path, bytes]) => `${sha256Hex(bytes)}  ${path}\n`)
+}
+
+/** The scripts with three scenes to render, and replacements for Blender, bun and oiiotool. */
+function stageRun() {
+  for (const script of ["run-scenes.py", "launch-blender.py", "browser-daemon.ts"]) {
+    mkdirSync(at("scripts"), { recursive: true })
+    copyFileSync(join(HERE, script), at("scripts", script))
+  }
+  for (const scene of SCENES) {
+    write(at("native/shadow", `${scene}.png`), scene)
+    write(at("frames/shadow", `${scene}.png`), scene)
+    write(at("blender", RENDER, `${scene}.blend`), scene)
+    write(at("blender", RENDER, "eevee_renders", `${scene}.png`), scene)
+  }
+  const images = SCENES.map((scene) => [scene, hash(scene)])
+  write(at("scripts", RTX_LIST), JSON.stringify({ images: { shadow: Object.fromEntries(images) } }))
+
+  const python = at("blender/tests/python")
+  for (const name of DRIVER_MODULES) write(join(python, "modules", `${name}.py`), "")
+  write(join(python, "modules/render_report.py"), BLEND_LIST)
+  copyFileSync(join(HERE, "stand-in-driver.py"), join(python, "eevee_render_tests.py"))
+  const inputs = hashTree(at("blender", RENDER), `${RENDER}/`).concat(
+    hashTree(python, "tests/python/"),
+  )
+  const categories = { shadow: hash(inputs.join("")) }
+  write(at("scripts/test-inputs.json"), JSON.stringify({ categories }))
+
+  write(at("install/blender.wasm"), "a Blender build")
+  write(at("install/blender.receipt.json"), "{}")
+  write(at("install/usr/lib/file"), "an installed file")
+  write(at("waffle-os/package.json"), "{}")
+  write(at("waffle-os/dist/index.html"), "a Waffle OS build")
+  const playwright = at("waffle-os/node_modules/playwright-core")
+  write(join(playwright, "package.json"), '{ "main": "index.ts" }')
+  write(join(playwright, "index.ts"), `export * from "${join(HERE, "stand-in-browser.ts")}"`)
+  const names = "session, visibleLines, desktopSnapshot"
+  for (const name of ["browser-1.js", "desktop-1.js"]) {
+    write(at("assets", name), `export const { ${names} } = globalThis.standIn`)
+  }
+  // The daemon imports from the repository, so its original runs in place of the copy.
+  const daemon = `shift 2; exec '${process.execPath}' '${join(HERE, "browser-daemon.ts")}' "$@"`
+  write(at("bin/bun"), `#!/bin/sh\n${daemon}\n`, 0o755)
+  write(at("bin/oiiotool"), '#!/bin/sh\ncmp "$1" "$2"; same=$?; eval "$SPOIL"; exit $same\n', 0o755)
+  return { native: at("native"), shadow: at("native/shadow"), scenes: at("blender", RENDER) }
+}
+
+interface RunOptions {
+  readonly output?: string
+  readonly categories?: readonly string[]
+  readonly replay?: Partial<Replay>
+  readonly env?: Readonly<Record<string, string>>
+}
+
+function runScenes(options: RunOptions) {
+  const { output = at("output"), categories = ["shadow"], replay = {}, env = {} } = options
+  write(at("replay.json"), JSON.stringify({ gpu: RTX, frames: at("frames"), ...replay }))
+  const directories = {
+    "--output": output,
+    "--native": at("native"),
+    "--install": at("install"),
+    "--blender-source": at("blender"),
+    "--waffle-os": at("waffle-os"),
+  }
+  const args = ["-B", at("scripts/run-scenes.py")].concat(
+    categories,
+    Object.entries(directories).flat(),
+  )
+  const { stderr, stdout, status } = spawnSync("python3", args, {
+    encoding: "utf8",
+    timeout: RUN_TIMEOUT_MS,
+    env: {
+      ...process.env,
+      ...env,
+      PATH: `${at("bin")}:${process.env.PATH}`,
+      REPLAY: at("replay.json"),
+    },
+  })
+  return { stderr, status, unfinished: /^Rendering into (.*)\. If/m.exec(stdout)?.[1] }
+}
+
+function readSummary(output = at("output")) {
+  const summary = JSON.parse(readFileSync(join(output, "summary.json"), "utf8"))
+  return summary.categories[0]
+}
+
+type Stage = ReturnType<typeof stageRun>
+type Prepare = (stage: Stage) => RunOptions | void
+
+/** After the last comparison with a native image, do something to a frame that already passed. */
+const afterScoring = (action: string) => ({
+  SPOIL: `case "$2" in */shadow_resolution.png) cd "$(dirname "$2")"; ${action};; esac`,
+})
+
+/** Each case must stop before it writes anything. */
+const REFUSED: Record<string, [Prepare, RegExp]> = {
+  "an output folder with results": [() => write(at("output/summary.json"), "old"), /is not empty/],
+  "the native images as output": [({ native }) => ({ output: native }), /is not empty/],
+  "a link to the native images as output": [
+    ({ native }) => symlinkSync(native, at("output")),
+    /is not empty/,
+  ],
+  "an output folder inside the native images": [
+    ({ native }) => ({ output: join(native, "output") }),
+    /is inside the native images/,
+  ],
+  "two categories": [() => ({ categories: ["shadow", "hair"] }), /unrecognized arguments: hair/],
+  "an incomplete copy of the scenes": [
+    ({ scenes }) => rmSync(join(scenes, "shadow_filter.blend")),
+    /does not hold the pinned test files for shadow/,
+  ],
+  "another reference image": [
+    ({ scenes }) => write(join(scenes, "eevee_renders/shadow_filter.png"), "changed"),
+    /does not hold the pinned test files for shadow/,
+  ],
+  "another version of Blender's test script": [
+    () => appendFileSync(at("blender/tests/python/eevee_render_tests.py"), "# changed"),
+    /does not hold the pinned test files for shadow/,
+  ],
+}
+
+/** Each case must leave an unfinished folder without a record. */
+const INTERRUPTED: Record<string, [Prepare, RegExp]> = {
+  "a native image under another name": [
+    ({ shadow }) => {
+      copyFileSync(join(shadow, "shadow_filter.png"), join(shadow, "shadow_min_pool_size.png"))
+      rmSync(join(shadow, "shadow_filter.png"))
+    },
+    /missing shadow_filter, unexpected shadow_min_pool_size/,
+  ],
+  "a changed native image": [
+    ({ shadow }) => write(join(shadow, "shadow_filter.png"), "changed"),
+    /changed shadow_filter/,
+  ],
+  "a GPU without native images": [
+    () => ({ replay: { gpu: { vendor: "intel", architecture: "xe" } } }),
+    /No native images are listed for intel\/xe/,
+  ],
+  "a native image overwritten during the run": [
+    ({ shadow }) => ({ replay: { whileRendering: [join(shadow, "shadow_filter.png")] } }),
+    /changed shadow_filter/,
+  ],
+  "a reference image overwritten during the run": [
+    ({ scenes }) => ({
+      replay: { whileRendering: [join(scenes, "eevee_renders/shadow_filter.png")] },
+    }),
+    /does not hold the pinned test files for shadow/,
+  ],
+  "a frame replaced after it was scored": [
+    () => ({ env: afterScoring("echo other > shadow_filter.png") }),
+    /The frames of shadow_filter changed after they rendered/,
+  ],
+  "a frame deleted after it was scored": [
+    () => ({ env: afterScoring("rm shadow_filter.png") }),
+    /The frames of shadow_filter changed after they rendered/,
+  ],
+  "a scene without a result": [
+    () => ({ env: { SKIP: "shadow_filter" } }),
+    /reported no result for shadow_filter/,
+  ],
+  "an abandoned launch": [
+    () => ({
+      replay: { fault: { at: PROBE, kind: "wait" } },
+      env: { ABANDON_PROBE: "1" },
+    }),
+    /The browser stopped during the run/,
+  ],
+  "a page crash during the GPU probe": [
+    () => ({ replay: { fault: { at: PROBE, kind: "crash" } } }),
+    /The browser stopped during the run/,
+  ],
+  "a page crash during a scene": [
+    () => ({ replay: { fault: { at: "shadow_filter", kind: "crash" } } }),
+    /The browser stopped during the run/,
+  ],
+  "a GPU probe that never reached the browser": [
+    () => ({ env: { LOSE_LAUNCH: "1" } }),
+    /never asked for the GPU/,
+  ],
+  "a launch that never reached the browser": [
+    () => ({ env: { LOSE_LAUNCH: "2" } }),
+    /never asked to render shadow-soft$/m,
+  ],
+  "a retry that never reached the browser": [
+    () => ({
+      replay: { fault: { at: "shadow_filter", kind: "late" } },
+      env: { LOSE_LAUNCH: "3" },
+    }),
+    /reported crashes of \['shadow_filter', 'shadow_resolution'\], but the browser had \['shadow_filter'\]/,
+  ],
+  "a launcher that was killed after a launch with a missing frame": [
+    () => {
+      rmSync(at("frames/shadow/shadow-soft.png"))
+      return { env: { LOSE_ANSWER: "2" } }
+    },
+    /reported crashes of \['shadow-soft'\], but the browser had \[\]/,
+  ],
+  "a retry that was killed as well": [
+    () => {
+      rmSync(at("frames/shadow/shadow-soft.png"))
+      return { env: { LOSE_ANSWER: "2", LOSE_LAUNCH: "3" } }
+    },
+    /reported crashes of \['shadow-soft', 'shadow_filter'\], but the browser had \[\]/,
+  ],
+  "a timeout that brought up another GPU": [
+    () => ({
+      replay: {
+        fault: { at: PROBE, kind: "late" },
+        reopened: { gpu: { vendor: "intel", architecture: "xe" } },
+      },
+    }),
+    /The browser stopped during the run/,
+  ],
+  "a timeout that brought up another browser version": [
+    () => ({
+      replay: { fault: { at: PROBE, kind: "late" }, reopened: { version: "162.0.0.0" } },
+    }),
+    /The browser stopped during the run/,
+  ],
+  "a killed script": [() => ({ env: { KILL: "1" } }), /^$/],
+}
+
+function findRecords() {
+  return hashTree(root).filter((line) => line.includes("complete.json"))
+}
+
+for (const [name, [prepare, reason]] of Object.entries(REFUSED)) {
+  test(`the script refuses ${name} and writes nothing`, () => {
+    const options = prepare(stageRun()) ?? {}
+    const before = hashTree(root)
+    const { stderr, unfinished } = runScenes(options)
+    assert.match(stderr, reason)
+    assert.equal(unfinished, undefined)
+    const after = hashTree(root).filter((line) => !line.endsWith("  replay.json\n"))
+    assert.deepEqual(after, before)
+  })
+}
+
+for (const [name, [prepare, reason]] of Object.entries(INTERRUPTED)) {
+  test(`the script leaves an interrupted folder after ${name}`, () => {
+    const { stderr, unfinished } = runScenes(prepare(stageRun()) ?? {})
+    assert.match(stderr, reason)
+    assert.deepEqual(findRecords(), [])
+    assert.equal(existsSync(at("output")), false)
+    assert.equal(checkSceneMatrix([unfinished!]).folders[0]?.interrupted, true)
+  })
+}
+
+test("the script counts an empty frame as missing after a timeout", () => {
+  stageRun()
+  write(at("frames/shadow/shadow-soft.png"), "")
+  const { stderr } = runScenes({ replay: { fault: { at: "shadow_filter", kind: "late" } } })
+  assert.equal(stderr, "")
+  const { vsReference, telemetry } = readSummary()
+  assert.equal(telemetry.timedOut, 1)
+  assert.deepEqual(vsReference.crashedTests, ["shadow-soft"])
+  assert.deepEqual(vsReference.passedTests, ["shadow_filter", "shadow_resolution"])
+})
+
+test("the script records a category with a lost render, and the folder check can read it", () => {
+  stageRun()
+  rmSync(at("frames/shadow/shadow_filter.png"))
+  const { stderr, unfinished } = runScenes({})
+  assert.equal(stderr, "")
+  assert.equal(existsSync(unfinished!), false)
+  assert.equal(readFileSync(at("report.html"), "utf8"), '<a href="output/opengl/report.html">')
+  const { exitCode, vsReference, vsNative526, telemetry } = readSummary()
+  assert.equal(exitCode, 1)
+  assert.deepEqual(vsReference.failedTests, ["shadow_filter"])
+  assert.deepEqual(vsReference.noOutputTests, ["shadow_filter"])
+  assert.deepEqual(vsReference.passedTests, ["shadow-soft", "shadow_resolution"])
+  assert.equal(vsNative526.passed, 2)
+  assert.equal(telemetry.invocations, 2, "the GPU probe and the scenes")
+  const [folder] = checkSceneMatrix([at("output")]).folders
+  // The staged copy has its own short lists. Everything else is the repository's.
+  assert.deepEqual(folder?.problems, [
+    "test-inputs.json does not match the record",
+    `${RTX_LIST} does not match the record`,
+  ])
+  assert.equal(Object.keys(folder?.record?.results ?? {}).length, 4)
+})
+
+test("the script ignores settings for Blender's own test runs", () => {
+  const { scenes } = stageRun()
+  write(at("frames/shadow/shadow_filter.png"), "a wrong frame")
+  const { stderr } = runScenes({ env: { BLENDER_TEST_UPDATE: "1", BLENDER_TEST_COLOR: "1" } })
+  assert.equal(stderr, "")
+  assert.equal(
+    readFileSync(join(scenes, "eevee_renders/shadow_filter.png"), "utf8"),
+    "shadow_filter",
+  )
+})
+
+test("the record names the files that were served, not what replaced them", () => {
+  stageRun()
+  const resources = hashTree(at("install/usr")).concat(`${hash("{}")}  receipt\n`)
+  const waffleOs = hashTree(at("waffle-os/dist"))
+  const replaced = ["install/blender.wasm", "install/usr/lib/file", "waffle-os/dist/index.html"]
+  const { stderr } = runScenes({ replay: { whileStarting: replaced.map((path) => at(path)) } })
+  assert.equal(stderr, "")
+  const record = JSON.parse(readFileSync(at("output/complete.json"), "utf8"))
+  assert.equal(readFileSync(at("replay.json.program"), "utf8"), "a Blender build")
+  assert.equal(record.guestSha256, hash("a Blender build"))
+  assert.equal(record.resourcesSha256, hash(resources.join("")))
+  assert.equal(record.waffleOsSha256, hash(waffleOs.join("")))
+})
+
+/** A launch that reaches the deadline is a result. Blender's script then renders what is missing. */
+const DEADLINES: Record<string, { readonly kind: Fault; readonly crashed: string }> = {
+  "a page that stops answering": { kind: "stall", crashed: "shadow-soft" },
+  "an answer after the deadline": { kind: "late", crashed: "shadow_filter" },
+}
+
+for (const [name, { kind, crashed }] of Object.entries(DEADLINES)) {
+  test(`the script records ${name} as a timeout and goes on in a new browser`, () => {
+    stageRun()
+    const { stderr } = runScenes({ replay: { fault: { at: "shadow_filter", kind } } })
+    assert.equal(stderr, "")
+    const { vsReference, telemetry } = readSummary()
+    assert.equal(telemetry.timedOut, 1)
+    assert.equal(telemetry.invocations, 3)
+    assert.deepEqual(vsReference.crashedTests, [crashed])
+    assert.equal(vsReference.passed, 2)
+    assert.equal(readFileSync(at("replay.json.browsers"), "utf8"), "opened\nopened\n")
+  })
+}
+
+test("the script counts only the crashes that Blender's test script reports", () => {
+  stageRun()
+  const exit = { fault: { at: "shadow_filter", kind: "exit" } } as const
+  assert.equal(runScenes({ replay: exit }).stderr, "", "Blender printed the words in a line")
+  assert.deepEqual(readSummary().vsReference.crashedTests, ["shadow_filter"])
+
+  rmSync(at("frames/shadow/shadow_filter.png"))
+  const output = at("Crash running Blender repro/output")
+  assert.equal(runScenes({ output }).stderr, "", "the path of a missing frame has the words")
+  const { crashedTests, noOutputTests } = readSummary(output).vsReference
+  assert.deepEqual([crashedTests, noOutputTests], [[], ["shadow_filter"]])
+})
+
+test("the script records a crash of Blender and renders what is missing", () => {
+  stageRun()
+  const { stderr } = runScenes({ replay: { fault: { at: "shadow_filter", kind: "exit" } } })
+  assert.equal(stderr, "")
+  const { vsReference, telemetry } = readSummary()
+  assert.equal(telemetry.timedOut, 0)
+  assert.equal(telemetry.invocations, 3)
+  assert.deepEqual(vsReference.crashedTests, ["shadow_filter"])
+  assert.equal(vsReference.passed, 2)
+})
+
+/** Prints the limits Blender's script sets for each category, then those of run-scenes.py. */
+const READ_LIMITS = `
+import json, runpy, sys
+
+sys.path.insert(0, sys.argv[1])
+import eevee_render_tests as blender
+
+class Report:
+    def __init__(self, *_, **__): pass
+    def set_fail_percent(self, percent): self.percent = percent
+    def set_fail_threshold(self, threshold): self.threshold = threshold
+    def run(self, *_, **__): return True
+    def __getattr__(self, _): return lambda *_: None
+
+ours = runpy.run_path(sys.argv[2])
+created = []
+blender.EEVEEReport = lambda *_, **__: created.append(Report()) or created[-1]
+blender.render_report.get_gpu_device_vendor = lambda _: "SOFTWARE"
+for category in sys.argv[3:]:
+    sys.argv = ["", "--blender=x", f"--testdir={category}", "--outdir=x", "--oiiotool=x"]
+    sys.argv.append("--gpu-backend=opengl")
+    try:
+        blender.main()
+    except SystemExit:
+        pass
+    percent, difference = ours["LIMITS"].get(category, ours["DEFAULT_LIMITS"])
+    theirs = [created[-1].percent, created[-1].threshold]
+    print(json.dumps([category, theirs, [percent, difference / 255]]))
+`
+
+const archives = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
+
+/** Blender's real test script. Returns its directory. */
+function unpackBlenderTests(): string {
+  const source = pinnedBlenderArchives(repoRoot).find(({ label }) => label === "blender/blender")!
+  const python = `blender-${readBlenderLock().version}/tests/python`
+  const files = ["eevee_render_tests.py", "modules"].map((name) => `${python}/${name}`)
+  execFileSync("tar", ["-xJf", join(archives!, `${source.sha256}.archive`), "-C", root, ...files])
+  return at(python)
+}
+
+const READ_CRASHES = `
+import json, runpy, sys
+print(json.dumps(runpy.run_path(sys.argv[1])["CRASH"].findall(sys.stdin.read())))
+`
+
+test.skipIf(!archives)("crashes are read from what Blender's test script prints", () => {
+  for (const scene of SCENES) write(at("shadow", `${scene}.blend`), "")
+  const script = join(unpackBlenderTests(), "eevee_render_tests.py")
+  const args = ["-B", script, "--batch", "--blender", "false", "--testdir", at("shadow")]
+  const options = ["--outdir", at("out"), "--oiiotool", "false", "--gpu-backend", "opengl"]
+  const { stdout } = spawnSync("python3", args.concat(options), { encoding: "utf8" })
+  const reader = ["-B", "-c", READ_CRASHES, join(HERE, "run-scenes.py")]
+  const crashes = execFileSync("python3", reader, { encoding: "utf8", input: stdout })
+  assert.deepEqual(JSON.parse(crashes), SCENES)
+})
+
+test.skipIf(!archives)("the limits are the ones Blender's test script sets", () => {
+  const pinned = JSON.parse(readFileSync(join(HERE, "test-inputs.json"), "utf8"))
+  const categories = Object.keys(pinned.categories)
+  const args = ["-B", "-c", READ_LIMITS, unpackBlenderTests(), join(HERE, "run-scenes.py")]
+  const lines = execFileSync("python3", args.concat(categories), { encoding: "utf8" })
+  const limits = lines
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line))
+  assert.equal(limits.length, 27)
+  for (const [category, theirs, ours] of limits) assert.deepEqual(ours, theirs, category)
+})

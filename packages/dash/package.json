@@ -19,5 +19,5 @@
     "test:wasi": "bun test tests/dash-wasi.test.ts",
     "typecheck": "tsc -p ."
   },
-  "waffleHostInterface": 8
+  "waffleHostInterface": 10
 }
