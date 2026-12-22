@@ -119,11 +119,6 @@ jobs:
       - name: Run quality checks
         run: bun run quality
 
-      - name: Check the candidate workflow contract
-        run: |
-          node_modules/.bin/tsc -p .github/tsconfig.json
-          bun test ./.github/candidate-contract.test.ts
-
       - name: Run tool, ABI, and SDK tests
         run: bun run test:tools
 

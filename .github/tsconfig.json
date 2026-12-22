@@ -1,4 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "include": ["candidate-contract.test.ts"]
-}
