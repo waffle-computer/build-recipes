@@ -145,7 +145,7 @@
     "path": "crates/checksums/patches/selected-io-and-escaped-records.patch",
     "sha256": "8313445f5627462314c1503fd7e7c3b3391d3b78f285844b40c6c3f5e12e6380",
     "preparation": "scripts/prepare-checksum-source.ts",
-    "generatedSource": ".sources/checksums",
+    "generatedSource": "crates/checksums/.sources",
     "changes": [
       "Use selected raw WASI fd_read/fd_write operations instead of Rust stdio wrappers that hide absent descriptors. Named-file-only reads never touch fd0, and output-free verification never touches fd1.",
       "Propagate verification report write errors. Preserve existing streaming buffers and process cancellation.",

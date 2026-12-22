@@ -10,6 +10,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import {
   prepareProgramLocales,
   programLocaleCargoCommand,
@@ -51,7 +52,7 @@ export function buildFindutils(options: FindutilsBuildOptions = {}) {
     const env = (options.locales ?? prepareProgramLocales)({
       root: workspaceRoot,
       program: name,
-      env: wasiBuildEnvironment(recipe, targetDirectory, { profile: true }),
+      env: withRustPathMaps(wasiBuildEnvironment(recipe, targetDirectory, { profile: true })),
     })
     const buildArgs = [
       "build",

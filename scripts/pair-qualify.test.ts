@@ -54,6 +54,7 @@ const ECHO_INPUT_PATHS = [
   "packages/coreutils/scripts/programs.ts",
   "packages/coreutils/scripts/echo-artifact.ts",
   "packages/coreutils/provenance/echo.source.json",
+  "tools/offline/build-paths.ts",
   "tools/program-locales",
 ] as const
 
@@ -70,6 +71,7 @@ const XARGS_INPUT_PATHS = [
   "packages/findutils/scripts/xargs-source.ts",
   "packages/findutils/scripts/xargs-artifact.ts",
   "packages/process-consumer",
+  "tools/offline/build-paths.ts",
   "tools/program-locales",
 ] as const
 

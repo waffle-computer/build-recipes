@@ -37,6 +37,7 @@ import {
   targetDirectory as sedTarget,
 } from "../packages/sed/scripts/build-config.ts"
 import { buildSed } from "../packages/sed/scripts/build-sed.ts"
+import { withRustPathMaps } from "../tools/offline/build-paths.ts"
 
 const expectedRuntimeRoot = runtimeBuildInputs().root
 
@@ -46,6 +47,9 @@ interface Call {
   cwd: string
   env: NodeJS.ProcessEnv
 }
+
+const fixtureFlags = { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+const mappedFlags = withRustPathMaps(fixtureFlags).CARGO_ENCODED_RUSTFLAGS
 
 function capture() {
   const calls: Call[] = []
@@ -78,7 +82,7 @@ test("sed uses its own Cargo route and the singular patched-sysroot recipe", () 
       assert.equal(recipe.waffle, expectedRuntimeRoot)
       assert.equal(target, sedTarget)
       assert.deepEqual(options, { profile: true })
-      return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+      return fixtureFlags
     },
     verifier(path, options = {}) {
       checks.push({ path, options })
@@ -101,7 +105,7 @@ test("sed uses its own Cargo route and the singular patched-sysroot recipe", () 
     "--bin",
     "sed",
   ])
-  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, "fixture-flags")
+  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, mappedFlags)
   assert.deepEqual(checks, [
     { path: resolve(sedRelease, "sed.wasm"), options: { profile: "shared" } },
   ])
@@ -124,7 +128,7 @@ async function checkRipgrep(targetTriple?: WasiTarget) {
       assert.equal(recipe.waffle, expectedRuntimeRoot)
       assert.equal(target, ripgrepTarget)
       assert.deepEqual(options, { profile: true })
-      return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+      return fixtureFlags
     },
     verifier(path, options = {}) {
       checks.push({ path, options })
@@ -148,7 +152,7 @@ async function checkRipgrep(targetTriple?: WasiTarget) {
       "-j2",
     ].concat(targetTriple ? ["--features", "wasi-threads"] : []),
   )
-  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, "fixture-flags")
+  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, mappedFlags)
   assert.equal(call.env.CARGO_PROFILE_RELEASE_OPT_LEVEL, "z")
   assert.equal(call.env.CARGO_PROFILE_RELEASE_LTO, "fat")
   assert.equal(call.env.CARGO_PROFILE_RELEASE_PANIC, "abort")
@@ -180,7 +184,7 @@ test("init uses its standalone Cargo route with continuation fork and sockets", 
       assert.equal(recipe.waffle, expectedRuntimeRoot)
       assert.equal(target, initTarget)
       assert.deepEqual(options, { profile: true, forkProfile: "continuation", sockets: true })
-      return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+      return fixtureFlags
     },
     verifier(path, options = {}) {
       checks.push({ path, options })
@@ -202,7 +206,7 @@ test("init uses its standalone Cargo route with continuation fork and sockets", 
     "init",
     "-j2",
   ])
-  assert.ok(call.env.CARGO_ENCODED_RUSTFLAGS?.startsWith("fixture-flags\x1f--remap-path-prefix="))
+  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, mappedFlags)
   assert.deepEqual(checks, [
     {
       path: resolve(initRelease, "init.wasm"),
@@ -222,7 +226,7 @@ test("hostctl uses its standalone Cargo route with profile and sockets (no fork)
       assert.equal(recipe.waffle, expectedRuntimeRoot)
       assert.equal(target, hostctlTarget)
       assert.deepEqual(options, { profile: true, sockets: true })
-      return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+      return fixtureFlags
     },
     verifier(path, options = {}) {
       checks.push({ path, options })
@@ -244,11 +248,40 @@ test("hostctl uses its standalone Cargo route with profile and sockets (no fork)
     "hostctl",
     "-j2",
   ])
-  assert.ok(call.env.CARGO_ENCODED_RUSTFLAGS?.startsWith("fixture-flags\x1f--remap-path-prefix="))
+  assert.equal(call.env.CARGO_ENCODED_RUSTFLAGS, mappedFlags)
   assert.deepEqual(checks, [
     {
       path: resolve(hostctlRelease, "hostctl.wasm"),
       options: { profile: "shared", target: "wasm32-wasip1" },
     },
   ])
+})
+
+test("a relative Cargo home is one folder for every Cargo call, also from a package folder", async (context) => {
+  const original = process.cwd()
+  context.after(() => process.chdir(original))
+  process.chdir(ripgrepRoot)
+  for (const home of ["cache-a", "cache-b"]) {
+    const expected = resolve(workspaceRoot, home)
+    const environment = () => ({ ...fixtureFlags, CARGO_HOME: home })
+    const { calls, execute } = capture()
+    const metadata: NodeJS.ProcessEnv[] = []
+    const verifier = () => {}
+    await buildRipgrep({ execute, environment, verifier, prepare: async () => {} })
+    buildSed({
+      execute,
+      environment,
+      verifier,
+      locales({ env }) {
+        metadata.push(env)
+        return { ...env, CARGO_TARGET_DIR: resolve(workspaceRoot, sedTarget) }
+      },
+    })
+    const environments = metadata.concat(calls.map((call) => call.env))
+    assert.equal(environments.length, 3)
+    for (const env of environments) {
+      assert.equal(env.CARGO_HOME, expected)
+      assert.ok(env.CARGO_ENCODED_RUSTFLAGS?.includes(`--remap-path-prefix=${expected}=cargo-home`))
+    }
+  }
 })

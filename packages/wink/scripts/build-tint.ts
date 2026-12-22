@@ -5,6 +5,7 @@ import { availableParallelism } from "node:os"
 import { dirname, join, relative } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,
@@ -208,6 +209,7 @@ function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: s
       toolchainHash: sha256File(toolchainFile),
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
       flags: TINT_WARN_SUPPRESSIONS,
+      pathMap: CHECKOUT_PATH_MAP,
     }),
   )
 }
@@ -324,8 +326,8 @@ export function buildTint(
 
   const threadFlags =
     target === WASI_THREADS_TARGET ? `${WASI_THREADS_COMPILE_FLAGS.join(" ")} ` : ""
-  const cFlags = `${threadFlags}${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
-  const cxxFlags = `${threadFlags}-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS`
+  const cFlags = `${threadFlags}${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS ${CHECKOUT_PATH_MAP}`
+  const cxxFlags = `${threadFlags}-fno-rtti ${TINT_WARN_SUPPRESSIONS} -D_WASI_EMULATED_PROCESS_CLOCKS ${CHECKOUT_PATH_MAP}`
   const jobs = String(Math.max(1, availableParallelism()))
 
   let mergedArchives = 0

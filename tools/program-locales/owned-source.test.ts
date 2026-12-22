@@ -9,7 +9,7 @@ import { sha256 } from "./patch.ts"
 function fixture(context: TestContext, leaf = "checksums") {
   const root = mkdtempSync(resolve(tmpdir(), "waffle-owned-locales-"))
   context.after(() => rmSync(root, { recursive: true, force: true }))
-  const directory = resolve(root, "packages/coreutils/.sources", leaf)
+  const directory = resolve(root, "packages/coreutils/crates", leaf, ".sources")
   mkdirSync(directory, { recursive: true })
   const source = resolve(directory, "lib.rs")
   writeFileSync(source, "sealed compiler input")
@@ -33,7 +33,7 @@ test("owned locales require the exact generated directory and receipt identity",
       () => locales.verifyOwnedLocaleSource(root, { ...owned, directory: other }),
       /sealed coreutils source directory/,
     )
-    const unapproved = resolve(root, "packages/coreutils/.sources/other")
+    const unapproved = resolve(root, "packages/coreutils/crates/other/.sources")
     mkdirSync(unapproved, { recursive: true })
     assert.throws(
       () => locales.verifyOwnedLocaleSource(root, { ...owned, directory: unapproved }),

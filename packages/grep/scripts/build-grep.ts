@@ -14,6 +14,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -200,7 +201,7 @@ function buildWasi(
       `--sysroot=${config.sysroot}`,
       "-D_GNU_SOURCE",
       "-Oz",
-      `-ffile-prefix-map=${source}=freebsd-grep`,
+      cPathMap(source, "freebsd-grep"),
       "-Wl,--max-memory=268435456",
       "-o",
       guest,

@@ -1,4 +1,5 @@
 [workspace]
+exclude = [".sources"]
 resolver = "3"
 
 [package]
@@ -24,6 +25,6 @@ uucore = { features = [
 ], git = "https://github.com/uutils/coreutils", rev = "07763857f6b9a547742a994b58aef0ccd036198b" }
 
 [patch."https://github.com/uutils/coreutils"]
-uucore = { path = "../../.sources/checksums/src/uucore" }
-uu_checksum_common = { path = "../../.sources/checksums/src/uu/checksum_common" }
-uu_sum = { path = "../../.sources/checksums/src/uu/sum" }
+uucore = { path = ".sources/src/uucore" }
+uu_checksum_common = { path = ".sources/src/uu/checksum_common" }
+uu_sum = { path = ".sources/src/uu/sum" }

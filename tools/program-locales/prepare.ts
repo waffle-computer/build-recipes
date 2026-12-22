@@ -115,10 +115,10 @@ export interface OwnedLocaleSource {
 const sealedCoreutilsSources = new Set(["checksums", "utilities"])
 
 export function verifyOwnedLocaleSource(root: string, owned: OwnedLocaleSource): void {
-  const leaf = basename(owned.directory)
-  const expected = resolve(realpathSync(root), "packages/coreutils/.sources", leaf)
+  const crate = basename(dirname(owned.directory))
+  const expected = resolve(realpathSync(root), "packages/coreutils/crates", crate, ".sources")
   assert.ok(
-    sealedCoreutilsSources.has(leaf) &&
+    sealedCoreutilsSources.has(crate) &&
       resolve(owned.directory) === expected &&
       realpathSync(owned.directory) === expected,
     "Owned locales require an approved sealed coreutils source directory",

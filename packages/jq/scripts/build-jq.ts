@@ -23,6 +23,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
@@ -167,10 +168,10 @@ function jqCompilerFlags(
   const targetFlags = `--target=${wasiTarget} --sysroot=${sysroot}`
   const depthDefines = jqDepthMacros.map((macro) => `-D${macro}=${jqWasiDepthLimit}`)
   const prefixMaps = [
-    `-ffile-prefix-map=${sourceDir}=jq-${sourceLock.upstream.version}`,
-    `-ffile-prefix-map=${buildDir}=jq-build`,
-    `-ffile-prefix-map=${sysroot}=wasi-sysroot`,
-    `-ffile-prefix-map=${sdk}=wasi-sdk`,
+    cPathMap(sourceDir, `jq-${sourceLock.upstream.version}`),
+    cPathMap(buildDir, "jq-build"),
+    cPathMap(sysroot, "wasi-sysroot"),
+    cPathMap(sdk, "wasi-sdk"),
   ]
   const cflags = [targetFlags, "-Oz", "-D_WASI_EMULATED_SIGNAL"]
     .concat(cFlags, depthDefines, prefixMaps)

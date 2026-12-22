@@ -8,6 +8,7 @@ import {
   wasiBuildEnvironment,
   wasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import {
   prepareProgramLocales,
   programLocaleCargoCommand,
@@ -34,10 +35,10 @@ function cargoJobs(): string {
 /** Builds each checksum guest with only its English catalogs into the family release directory. */
 export function buildChecksums() {
   const ownedSource = prepareChecksumSource()
-  const env = {
+  const env = withRustPathMaps({
     ...wasiBuildEnvironment(familyRecipe, cargoTarget, { profile: true }),
     ...programReleaseEnvironment,
-  }
+  })
   const jobs = `-j${cargoJobs()}`
   for (const name of checksumNames) {
     const buildEnv = prepareProgramLocales({

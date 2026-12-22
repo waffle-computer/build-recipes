@@ -8,6 +8,7 @@ import {
   wasiSysrootCommand,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import type { StaticLibraryHost } from "../../../tools/staged-cache/static-library-key.ts"
 import { NATIVE_TARGET, type StaticLibraryTarget } from "../../../tools/static-libraries.ts"
 import { repoRoot } from "./paths.ts"
@@ -116,7 +117,7 @@ export interface ToolchainOverlay {
  * build-machine paths.
  */
 export function writeToolchainOverlay(options: ToolchainOverlay): void {
-  const maps = options.pathMaps.map(([directory, name]) => `-ffile-prefix-map=${directory}=${name}`)
+  const maps = options.pathMaps.map(([directory, name]) => cPathMap(directory, name))
   const lines = [`add_compile_options(${cmakeList(maps)})`]
   if (options.target === NATIVE_TARGET) {
     writeFileSync(options.path, `${lines.join("\n")}\n`)

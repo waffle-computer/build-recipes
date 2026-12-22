@@ -13,6 +13,7 @@ import {
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,
@@ -57,6 +58,7 @@ const WINK_RESOLVER_SYMBOL = "wink_get_proc_address"
 const FORBIDDEN_LOADER_UNDEFS =
   /^(?:dlopen|dlsym|dlclose|dlerror|egl[A-Z]\w*|glX[A-Z]\w*|wgl[A-Z]\w*|gl[A-Z]\w*)$/
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
+const PATH_HELPER = join(repoRoot, "tools/offline/build-paths.ts")
 const ARCHIVE_CACHE_DIR = join(repoRoot, ".waffle-cache/epoxy-wink")
 const GENERATED_GL_SOURCE = "gl_generated_dispatch.c"
 const GENERATED_GL_HEADER = "gl_generated.h"
@@ -382,6 +384,7 @@ function computeEpoxyBuildKey(
         .concat(EPOXY_UPSTREAM.packageLicenseTexts)
         .map((relPath) => sha256File(join(packageRoot, relPath))),
       script: sha256File(import.meta.filename),
+      pathHelper: sha256File(PATH_HELPER),
       noticeTool: noticeToolDigest(),
       target,
       sdkPath,
@@ -404,7 +407,7 @@ function compileEpoxyObjects(
   const cFlags = cfg.cFlags.concat(
     [`--target=${cfg.target}`, `--sysroot=${cfg.sysroot}`],
     EPOXY_CFLAGS,
-    [`-ffile-prefix-map=${srcDir}=libepoxy`, `-ffile-prefix-map=${genDir}=libepoxy/generated`],
+    [cPathMap(srcDir, "libepoxy"), cPathMap(genDir, "libepoxy/generated")],
     [
       genDir,
       join(genDir, "include"),

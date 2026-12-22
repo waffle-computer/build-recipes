@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
+import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import {
   expectedProgramLocalePolicy,
   selectCatalogs,
@@ -36,13 +37,16 @@ import {
   verificationOptions,
 } from "./programs.ts"
 
+const fixtureFlags = { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+const mappedFlags = withRustPathMaps(fixtureFlags).CARGO_ENCODED_RUSTFLAGS
+
 function environment(recipe: WasiBuildRecipe, target: string, options?: WasiBuildOptions) {
   assert.deepEqual(recipe, familyRecipe)
   assert.equal(recipe.root, workspaceRoot)
   assert.equal(recipe.waffle, runtimeBuildInputs().root)
   assert.equal(target, ".build/coreutils")
   assert.deepEqual(options, { profile: true })
-  return { CARGO_ENCODED_RUSTFLAGS: "fixture-flags" }
+  return fixtureFlags
 }
 
 function locales(options: Parameters<typeof prepareProgramLocales>[0]) {
@@ -94,7 +98,7 @@ test("coreutils Cargo route uses the singular recipe and verifies every bin", ()
     resolve(packageRoot, "Cargo.toml"),
     `-j${cargoJobs()}`,
   ])
-  assert.equal(calls[0].env.CARGO_ENCODED_RUSTFLAGS, "fixture-flags")
+  assert.equal(calls[0].env.CARGO_ENCODED_RUSTFLAGS, mappedFlags)
   assert.equal(checks.length, 10)
   assert.deepEqual(
     calls.map((call) => call.env.WAFFLE_PROGRAM_LOCALE_INPUTS),
@@ -126,7 +130,7 @@ test("wc retains the scalar target feature and one final guest verification", ()
   assert.equal(calls.length, 1)
   assert.equal(
     calls[0].env.CARGO_ENCODED_RUSTFLAGS,
-    "fixture-flags\x1f-C\x1ftarget-feature=-simd128",
+    `${mappedFlags}\x1f-C\x1ftarget-feature=-simd128`,
   )
   assert.deepEqual(calls[0].args.slice(-4), ["-p", "waffle-wc", "--bin", "wc"])
   assert.equal(checks.length, 1)

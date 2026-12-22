@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
 import { test } from "node:test"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
   createReceiptedWasiRecipe,
   expectedSjljCompileFlags,
@@ -79,6 +80,7 @@ test("build recipe compiles only optimized diff and cmp guests", async (context)
   assert.ok(configure.command.endsWith("/.sources/diffutils/configure"))
   assert.ok(configure.args.includes("--disable-nls"))
   assert.match(configure.env.CFLAGS ?? "", /-Oz/)
+  assert.ok((configure.env.CFLAGS ?? "").includes(CHECKOUT_PATH_MAP))
   assert.ok((configure.env.LDFLAGS ?? "").includes(fixture.config.processObject))
   assert.ok((configure.env.CFLAGS ?? "").includes(expectedSjljCompileFlags.join(" ")))
   assert.ok((configure.env.LDFLAGS ?? "").includes(expectedCLinkFlags.join(" ")))
@@ -92,4 +94,32 @@ test("build recipe compiles only optimized diff and cmp guests", async (context)
   for (const check of verified) {
     assert.deepEqual(check.options, { sdk: fixture.sdk, profile: "shared" })
   }
+})
+
+test("a changed compile recipe rebuilds every object, and an unchanged one keeps them", async (context) => {
+  const first = createReceiptedWasiRecipe({})
+  const second = createReceiptedWasiRecipe({})
+  context.after(first.cleanup)
+  context.after(second.cleanup)
+  const buildDir = resolve(first.root, "build")
+  const object = resolve(buildDir, "lib/libdiffutils_a-fnmatch.o")
+  const compiled: boolean[] = []
+  const build = (recipe: typeof first.recipe) =>
+    buildDiffutils({
+      recipe,
+      buildDir,
+      prepare: async () => {},
+      execute: (_command, args) => {
+        if (!args.includes(resolve(buildDir, "lib"))) return
+        // Like make, compile the object only when it is missing.
+        compiled.push(!existsSync(object))
+        mkdirSync(dirname(object), { recursive: true })
+        writeFileSync(object, "object")
+      },
+      verifier: () => {},
+    })
+  await build(first.recipe)
+  await build(first.recipe)
+  await build(second.recipe)
+  assert.deepEqual(compiled, [true, false, true])
 })

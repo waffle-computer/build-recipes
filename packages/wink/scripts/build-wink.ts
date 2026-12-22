@@ -16,6 +16,7 @@ import { basename, dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { constants as zlibConstants, gunzipSync } from "node:zlib"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import {
   builtLibraryNotices,
   installLibraryNotices,
@@ -310,6 +311,7 @@ function writeWasiCrossFile(
     "-D_WASI_EMULATED_PROCESS_CLOCKS",
     "-D_WASI_EMULATED_GETPID",
     `-DGEX_TINT_ID="${winkBuildId}"`,
+    CHECKOUT_PATH_MAP,
   ].concat(threadFlags)
   const cppArgs = baseArgs.concat("-fno-exceptions", "-fno-rtti")
   const linkArgs = [
@@ -388,6 +390,7 @@ function computeWinkBuildKey(
       runtimeWebGpuH: sha256File(join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h")),
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
       winkBuildId: computeWinkBuildId(),
+      pathMap: CHECKOUT_PATH_MAP,
       sdkPath,
       sysrootPath,
       tintHash: sha256File(tint.libWinkTintPath),
@@ -561,6 +564,7 @@ export function buildWink(
         "-ffunction-sections",
         "-fdata-sections",
         `-DWINK_BUILD_ID="${winkBuildId}"`,
+        CHECKOUT_PATH_MAP,
         `-I${join(webgpuRoot, "webgpu/include")}`,
         `-I${join(packageRoot, "include")}`,
         `-I${webgpuSdkIncludeDir}`,

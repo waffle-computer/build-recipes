@@ -13,6 +13,7 @@ import {
 } from "node:fs"
 import { basename, join, resolve } from "node:path"
 import { stageProgram, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import { assertNoBuildPaths } from "../../../tools/offline/build-paths.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -155,6 +156,13 @@ export async function stageBlenderDist(
   copyFileSync(join(installRoot, BLENDER_INSTALL.notices), join(distDir, BLENDER_INSTALL.notices))
 }
 
+/** The linked program, refused when it names a file of the build machine. */
+export function readLinkedProgram(path: string, env: NodeJS.ProcessEnv = process.env): Buffer {
+  const linked = readFileSync(path)
+  assertNoBuildPaths(BLENDER_INSTALL.program, linked, env)
+  return linked
+}
+
 /** Install the built program with its data, prepare it for the runtime, and list its tests. */
 export async function installBlender(
   { dirs, host, env: buildEnv, noticePrefixes }: ConfiguredBlender,
@@ -173,7 +181,7 @@ export async function installBlender(
     await installPythonPackages(sitePackages, env)
     await writeNotices(stage, noticePrefixes)
     stageBlenderResourcesPayload(stage, join(stage, BLENDER_INSTALL.resources))
-    const linked = readFileSync(join(stage, `${BLENDER_PROGRAM}.wasm`))
+    const linked = readLinkedProgram(join(stage, `${BLENDER_PROGRAM}.wasm`), env)
     const prepared = await withPinnedWafflifyPreparation((prepare) =>
       prepare.prepare(new Uint8Array(linked)),
     )

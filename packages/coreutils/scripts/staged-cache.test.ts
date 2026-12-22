@@ -71,8 +71,8 @@ function buildLocaleProof(
 function setupFixtureWorkspace(scratch: string) {
   const pkgRoot = resolve(scratch, "workspace/packages/coreutils")
   const releaseDir = resolve(scratch, "workspace/.build/coreutils/wasm32-wasip1/release")
-  const checksumSourceDir = resolve(pkgRoot, ".sources/checksums")
-  const utilitiesSourceDir = resolve(pkgRoot, ".sources/utilities")
+  const checksumSourceDir = resolve(pkgRoot, "crates/checksums/.sources")
+  const utilitiesSourceDir = resolve(pkgRoot, "crates/utilities/.sources")
   const snapshotDir = resolve(scratch, "disjoint-snapshot")
   mkdirSync(resolve(pkgRoot, "dist"), { recursive: true })
   mkdirSync(checksumSourceDir, { recursive: true })

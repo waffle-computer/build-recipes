@@ -40,6 +40,7 @@ const echoInputPaths = [
   "packages/coreutils/scripts/programs.ts",
   "packages/coreutils/scripts/echo-artifact.ts",
   "packages/coreutils/provenance/echo.source.json",
+  "tools/offline/build-paths.ts",
   "tools/program-locales",
 ] as const
 

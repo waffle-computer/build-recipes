@@ -16,6 +16,7 @@ import {
   type WasiBuildRecipe,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { familyRecipe, packageRoot, targetDirectory, targetRoot } from "./build-config.ts"
 import { ripgrepNotices } from "./rg-notices.ts"
@@ -109,7 +110,7 @@ export async function buildRipgrep(options: RipgrepBuildOptions = {}) {
     {
       cwd: source,
       env: {
-        ...environment(recipe, targetDirectory, { profile: true }),
+        ...withRustPathMaps(environment(recipe, targetDirectory, { profile: true })),
         ...programReleaseEnvironment,
         GIT_CEILING_DIRECTORIES: resolve(packageRoot, ".sources"),
       },

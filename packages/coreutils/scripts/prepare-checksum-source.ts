@@ -11,8 +11,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { homedir } from "node:os"
 import { dirname, resolve } from "node:path"
+import { cargoHome } from "../../../tools/offline/build-paths.ts"
 import {
   ownedLocaleSourceIdentity,
   type OwnedLocaleSource,
@@ -22,7 +22,8 @@ export const checksumRevision = "07763857f6b9a547742a994b58aef0ccd036198b"
 const root = resolve(import.meta.dirname, "..")
 const crate = resolve(root, "crates/checksums")
 const patch = resolve(crate, "patches/selected-io-and-escaped-records.patch")
-export const checksumSource = resolve(root, ".sources/checksums")
+/** Below the crate's own Cargo workspace. Cargo hashes the full path of a dependency outside it. */
+export const checksumSource = resolve(crate, ".sources")
 
 function git(source: string, args: readonly string[]) {
   return execFileSync("git", ["-C", source].concat(args), { encoding: "utf8" })
@@ -31,7 +32,7 @@ function git(source: string, args: readonly string[]) {
 function upstreamSource() {
   const selected = process.env.CHECKSUM_UPSTREAM_SOURCE
   if (selected) return selected
-  const cache = resolve(process.env.CARGO_HOME ?? resolve(homedir(), ".cargo"), "git/checkouts")
+  const cache = resolve(cargoHome(), "git/checkouts")
   const repositories = readdirSync(cache).filter((name) => name.startsWith("coreutils-"))
   const checkouts = repositories.flatMap((name) => {
     const repository = resolve(cache, name)

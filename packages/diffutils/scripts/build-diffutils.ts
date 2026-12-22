@@ -22,6 +22,7 @@ import {
   type ProgramPreparation,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
@@ -95,6 +96,16 @@ export async function prepareDiffutilsSource() {
   }
 }
 
+/** Make does not rebuild an object when only the compile recipe changes, so a new recipe starts empty. */
+function openBuildDirectory(directory: string, recipe: Readonly<Record<string, string>>): void {
+  const stamp = resolve(directory, ".waffle-recipe")
+  const identity = createHash("sha256").update(JSON.stringify(recipe)).digest("hex")
+  if (existsSync(stamp) && readFileSync(stamp, "utf8") === identity) return
+  rmSync(directory, { recursive: true, force: true })
+  mkdirSync(directory, { recursive: true })
+  writeFileSync(stamp, identity)
+}
+
 export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
   const recipe = options.recipe ?? familyRecipe
   const activeBuildDir = options.buildDir ?? buildDirectory
@@ -113,8 +124,7 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
       "-lwasi-emulated-process-clocks",
     ])
     .join(" ")
-  const env = {
-    ...inherited,
+  const flags = {
     CC: config.linker,
     CFLAGS: [
       targetFlags,
@@ -122,12 +132,14 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
       "-D_WASI_EMULATED_MMAN",
       "-D_WASI_EMULATED_SIGNAL",
       "-D_WASI_EMULATED_PROCESS_CLOCKS",
+      CHECKOUT_PATH_MAP,
     ]
       .concat(config.cFlags)
       .join(" "),
     LDFLAGS: ldFlags,
   }
-  mkdirSync(activeBuildDir, { recursive: true })
+  const env = { ...inherited, ...flags }
+  openBuildDirectory(activeBuildDir, { ...flags, source: sourceIdentity })
   execute(
     resolve(source, "configure"),
     [

@@ -19,6 +19,7 @@ import {
 } from "./notices/compiled-notices.ts"
 import { rustStdNotices, wasiLibcNotices } from "./notices/library-notices.ts"
 import { formatNoticeSections, type NoticeSection } from "./notices/source-notices.ts"
+import { withCargoHome } from "./offline/build-paths.ts"
 
 /** Crates that leave out a license text their code needs, with the version `tools/licenses` covers. */
 const PINNED_CRATE_LICENSES: ReadonlyMap<string, string> = new Map([
@@ -218,7 +219,12 @@ export function readCargoMetadata(
   if (features) args.push("--features", features)
   if (manifest) args.push("--manifest-path", manifest)
   return JSON.parse(
-    execFileSync("cargo", args, { cwd: root, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }),
+    execFileSync("cargo", args, {
+      cwd: root,
+      env: withCargoHome(process.env),
+      encoding: "utf8",
+      maxBuffer: 32 * 1024 * 1024,
+    }),
   )
 }
 

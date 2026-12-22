@@ -42,6 +42,7 @@ import {
   familyUpstream,
   isCompiledFamily,
 } from "../tools/notices/compiled-sources.ts"
+import { withCargoHome } from "../tools/offline/build-paths.ts"
 import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
 import {
   browserHelpers,
@@ -333,7 +334,7 @@ function hasNonEmptyDirectory(directory: string): boolean {
 }
 
 function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
-  const cleanEnv = stripTokens(process.env)
+  const cleanEnv = withCargoHome(stripTokens(process.env))
   if (family === FAMILY.SED) {
     const sedRoot = pkgDir("sed")
     execFileSync(

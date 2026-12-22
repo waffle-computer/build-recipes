@@ -11,8 +11,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import { dirname, relative, resolve } from "node:path"
+import { cargoHome } from "../../../../tools/offline/build-paths.ts"
 import { cachedUpstreamArchiveFilename } from "../../../../tools/offline/upstream-archives.ts"
 import { readPinnedUpstreamArchive } from "../../../../tools/runtime-bootstrap.ts"
 import icuCollatorDataProvenance from "../../vendor/icu-collator-data/provenance.json" with { type: "json" }
@@ -139,8 +140,7 @@ export function listFilesRecursive(
 }
 
 function findCachedCrateInCargoHome(archiveFilename: string): string | undefined {
-  const cargoHome = process.env.CARGO_HOME ?? resolve(homedir(), ".cargo")
-  const cacheRoot = resolve(cargoHome, "registry/cache")
+  const cacheRoot = resolve(cargoHome(), "registry/cache")
   if (!existsSync(cacheRoot)) return undefined
   for (const entry of readdirSync(cacheRoot, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue

@@ -23,6 +23,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
@@ -235,7 +236,7 @@ function wasiCMakeConfiguration(options: {
   const cFlags = [
     `--target=${wasiTarget}`,
     `--sysroot=${options.sysroot}`,
-    `-ffile-prefix-map=${options.libarchiveSource}=libarchive`,
+    cPathMap(options.libarchiveSource, "libarchive"),
   ]
     .concat(options.cFlags)
     .join(" ")

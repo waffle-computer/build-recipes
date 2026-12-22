@@ -10,6 +10,7 @@ import {
   type WasiBuildOptions,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
+import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import {
   prepareProgramLocales,
   programLocaleCargoCommand,
@@ -51,7 +52,7 @@ export function buildSed(options: SedBuildOptions = {}) {
     root: workspaceRoot,
     program: "sed",
     manifest: resolve(packageRoot, "Cargo.toml"),
-    env: environment(familyRecipe, targetDirectory, { profile: true }),
+    env: withRustPathMaps(environment(familyRecipe, targetDirectory, { profile: true })),
   })
   const buildArgs = [
     "build",
