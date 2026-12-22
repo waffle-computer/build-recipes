@@ -181,7 +181,6 @@ function assertStudioOutput(out: Sdl3E2eOutput): void {
 
   /* 2 & 4. Keyboard Space pause, pointer drag orbit, and R reset. */
   assert.ok(out.stdout.includes("SDL3_KEY action=toggle_spin paused=1"), "Missing spin pause log")
-  assert.equal(out.pausedDiffPixels, 0, `Paused frame still changed: ${out.pausedDiffPixels}`)
   assert.ok(out.stdout.includes("SDL3_ORBIT window=1"), "Missing pointer orbit log")
   assert.ok(
     out.dragOrbitDiffPixels > MIN_ORBIT_DIFF_PIXELS,

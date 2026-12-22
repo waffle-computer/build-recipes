@@ -43,7 +43,6 @@ export interface Sdl3E2eOutput {
   readonly win2InitLitPixels: number
   readonly win1AnimDiffPixels: number
   readonly win2AnimDiffPixels: number
-  readonly pausedDiffPixels: number
   readonly dragOrbitDiffPixels: number
   readonly resetVsPreDragDiffPixels: number
   readonly pickHighlightDiffPixels: number
@@ -69,6 +68,7 @@ const LIT_PIXEL_THRESHOLD = 46
 const DIFF_CHANNEL_THRESHOLD = 10
 const CANVAS_WAIT_FRAMES = 60
 const RESIZE_WAIT_MAX_FRAMES = 60
+const STILL_WAIT_MAX_SAMPLES = 60
 const WAYLAND_SOCKET_NAME = "wayland-sdl3"
 const CONTRACT_SOCKET_NAME = "wayland-sdl3-contract"
 const CONTRACT_SHARED_SLOT = 3
@@ -207,6 +207,34 @@ async function waitForSizeFrame(
   throw new Error(
     `Window slot ${slotIndex} never presented ${expectedWidth}x${expectedHeight} within ${RESIZE_WAIT_MAX_FRAMES} frames`,
   )
+}
+
+/**
+ * While the spin is paused, waits until a window shows the same picture twice, SETTLE_FRAME_DELTA
+ * frames apart. The guest reads input a varying number of frames after it was sent, so a fixed
+ * frame count can still catch the picture from before it. `previousPixels` is that picture.
+ */
+async function waitForStillWindow(
+  compositor: MultiWindowWaylandCompositor,
+  slotIndex: number,
+  canvas: HTMLCanvasElement,
+  guardExit: <T>(promise: Promise<T>, label: string) => Promise<T>,
+  label: string,
+  previousPixels?: Uint8ClampedArray,
+): Promise<Uint8ClampedArray> {
+  let lastPixels: Uint8ClampedArray | undefined
+  for (let sample = 0; sample < STILL_WAIT_MAX_SAMPLES; sample += 1) {
+    const info = await guardExit(
+      compositor.waitForFrame(slotIndex, compositor.getFrameCount(slotIndex) + SETTLE_FRAME_DELTA),
+      label,
+    )
+    const pixels = await waitPresentedCanvas(canvas, info.width, info.height)
+    const still = lastPixels !== undefined && countDiffPixels(lastPixels, pixels) === 0
+    const reacted = previousPixels === undefined || countDiffPixels(previousPixels, pixels) > 0
+    if (still && reacted) return pixels
+    lastPixels = pixels
+  }
+  throw new Error(`${label}: no new, still picture within ${STILL_WAIT_MAX_SAMPLES} samples`)
 }
 
 async function guardProcessExit<T>(
@@ -375,44 +403,30 @@ async function runStudioScenario(
 
   /* 2. Pause spin via Space key, verify spin stops, then drag pointer to orbit 3D camera. */
   compositor.sendKey(1, EVDEV_KEYS.SPACE)
-  const w1PausedA = await guardExit(
-    compositor.waitForFrame(1, compositor.getFrameCount(1) + ANIM_FRAME_DELTA),
-    "win1 paused A",
-  )
-  const pausedPixelsA = await waitPresentedCanvas(win1Canvas, w1PausedA.width, w1PausedA.height)
-  const w1PausedB = await guardExit(
-    compositor.waitForFrame(1, compositor.getFrameCount(1) + SETTLE_FRAME_DELTA),
-    "win1 paused B",
-  )
-  const pausedPixelsB = await waitPresentedCanvas(win1Canvas, w1PausedB.width, w1PausedB.height)
-  const pausedDiffPixels = countDiffPixels(pausedPixelsA, pausedPixelsB)
+  const pausedPixels = await waitForStillWindow(compositor, 1, win1Canvas, guardExit, "win1 paused")
 
   compositor.sendPointerDrag(1, WIN1_CENTER_X, WIN1_CENTER_Y, WIN1_DRAG_END_X, WIN1_DRAG_END_Y)
-  const w1Drag = await guardExit(
-    compositor.waitForFrame(1, compositor.getFrameCount(1) + ANIM_FRAME_DELTA),
-    "win1 post-drag",
-  )
-  const dragPixels = await waitPresentedCanvas(
+  const dragPixels = await waitForStillWindow(
+    compositor,
+    1,
     win1Canvas,
-    w1Drag.width,
-    w1Drag.height,
-    pausedPixelsB,
+    guardExit,
+    "win1 post-drag",
+    pausedPixels,
   )
-  const dragOrbitDiffPixels = countDiffPixels(pausedPixelsB, dragPixels)
+  const dragOrbitDiffPixels = countDiffPixels(pausedPixels, dragPixels)
 
   /* Reset camera via R key and verify pixels return close to pre-drag view. */
   compositor.sendKey(1, EVDEV_KEYS.R)
-  const w1Reset = await guardExit(
-    compositor.waitForFrame(1, compositor.getFrameCount(1) + ANIM_FRAME_DELTA),
-    "win1 post-reset",
-  )
-  const resetPixels = await waitPresentedCanvas(
+  const resetPixels = await waitForStillWindow(
+    compositor,
+    1,
     win1Canvas,
-    w1Reset.width,
-    w1Reset.height,
+    guardExit,
+    "win1 post-reset",
     dragPixels,
   )
-  const resetVsPreDragDiffPixels = countDiffPixels(pausedPixelsB, resetPixels)
+  const resetVsPreDragDiffPixels = countDiffPixels(pausedPixels, resetPixels)
 
   /* 3. Click center of Window 1 (hit cube -> obj=1 highlight), then corner (bg -> obj=0). */
   compositor.sendPointerClick(1, WIN1_CENTER_X, WIN1_CENTER_Y)
@@ -515,7 +529,6 @@ async function runStudioScenario(
     win2InitLitPixels: countLitPixels(w2p1),
     win1AnimDiffPixels: countDiffPixels(w1p1, w1p2),
     win2AnimDiffPixels: countDiffPixels(w2p1, w2p2),
-    pausedDiffPixels,
     dragOrbitDiffPixels,
     resetVsPreDragDiffPixels,
     pickHighlightDiffPixels,
