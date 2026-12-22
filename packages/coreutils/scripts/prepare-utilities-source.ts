@@ -22,7 +22,8 @@ export const utilitiesRevision = "07763857f6b9a547742a994b58aef0ccd036198b"
 const root = resolve(import.meta.dirname, "..")
 const crate = resolve(root, "crates/utilities")
 const patch = resolve(crate, "patches/wasi-utilities.patch")
-export const utilitiesSource = resolve(root, ".sources/utilities")
+/** Below the crate's own Cargo workspace. Cargo hashes the full path of a dependency outside it. */
+export const utilitiesSource = resolve(crate, ".sources")
 
 function git(source: string, args: readonly string[]) {
   return execFileSync("git", ["-C", source].concat(args), { encoding: "utf8" })

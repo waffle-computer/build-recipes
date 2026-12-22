@@ -23,7 +23,7 @@ The fixture preserves the original GNU coreutils 9.12 recording-host versions an
 
 ## Source and locale preparation
 
-The build first exports the exact pinned Cargo Git source into `.sources/checksums`, applies the owned dependency patch, and seals every generated file and internal symbolic-link target in `waffle-source.json`. The locale boundary verifies the exact owned directory, receipt digest and source contents before asking Cargo for metadata. Reuse fails if any file or link changed. Set `CHECKSUM_UPSTREAM_SOURCE` if that exact checkout is outside Cargo's cache. Never edit the generated dependency or the shared Cargo cache.
+The build first exports the exact pinned Cargo Git source into `crates/checksums/.sources`, applies the owned dependency patch, and seals every generated file and internal symbolic-link target in `waffle-source.json`. The locale boundary verifies the exact owned directory, receipt digest and source contents before asking Cargo for metadata. Reuse fails if any file or link changed. Set `CHECKSUM_UPSTREAM_SOURCE` if that exact checkout is outside Cargo's cache. Never edit the generated dependency or the shared Cargo cache.
 
 Locale selection embeds only the utility's English catalog, the common uucore catalogs and, except for legacy `sum`, the shared `checksum_common` messages. It accepts the patched uucore and `checksum_common` packages only from that sealed source and records the receipt hash in its selection. Each `.locales.json` proof keeps the generated catalog source bytes, and the coreutils artifact receipt hashes the proofs.
 

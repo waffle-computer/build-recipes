@@ -1,4 +1,5 @@
 [workspace]
+exclude = [".sources"]
 resolver = "3"
 
 [package]
@@ -19,12 +20,12 @@ uu_tail = { git = "https://github.com/uutils/coreutils", rev = "07763857f6b9a547
 uucore = { git = "https://github.com/uutils/coreutils", rev = "07763857f6b9a547742a994b58aef0ccd036198b" }
 
 [patch."https://github.com/uutils/coreutils"]
-uucore = { path = "../../.sources/utilities/src/uucore" }
-uu_cat = { path = "../../.sources/utilities/src/uu/cat" }
-uu_dd = { path = "../../.sources/utilities/src/uu/dd" }
-uu_head = { path = "../../.sources/utilities/src/uu/head" }
-uu_mkdir = { path = "../../.sources/utilities/src/uu/mkdir" }
-uu_tail = { path = "../../.sources/utilities/src/uu/tail" }
+uucore = { path = ".sources/src/uucore" }
+uu_cat = { path = ".sources/src/uu/cat" }
+uu_dd = { path = ".sources/src/uu/dd" }
+uu_head = { path = ".sources/src/uu/head" }
+uu_mkdir = { path = ".sources/src/uu/mkdir" }
+uu_tail = { path = ".sources/src/uu/tail" }
 
 [profile.release]
 opt-level = "z"

@@ -22,7 +22,8 @@ export const checksumRevision = "07763857f6b9a547742a994b58aef0ccd036198b"
 const root = resolve(import.meta.dirname, "..")
 const crate = resolve(root, "crates/checksums")
 const patch = resolve(crate, "patches/selected-io-and-escaped-records.patch")
-export const checksumSource = resolve(root, ".sources/checksums")
+/** Below the crate's own Cargo workspace. Cargo hashes the full path of a dependency outside it. */
+export const checksumSource = resolve(crate, ".sources")
 
 function git(source: string, args: readonly string[]) {
   return execFileSync("git", ["-C", source].concat(args), { encoding: "utf8" })
