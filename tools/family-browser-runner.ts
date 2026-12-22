@@ -246,7 +246,7 @@ export interface BrowserQualificationRunResult {
   }
 }
 
-async function runQualificationPage(
+export async function runQualificationPage(
   page: Page,
   origin: string,
   engine: FamilyBrowser,
