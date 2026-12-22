@@ -71,6 +71,9 @@ Run `test-data` before `install`, because upstream registers a test only when it
 `tests/background/expected-failures.ts` lists each upstream test that fails here, its failing cases
 and why. A listed test that passes, or fails in another case, is an error.
 
+[`tests/scenes`](tests/scenes/README.md) renders Blender's EEVEE tests on a hardware GPU and compares
+them with the reference images and with desktop Blender.
+
 `BLENDER_TESTS` narrows the background tests to names that match a pattern, `BLENDER_TEST_SHARD=2/4`
 takes a quarter of them, and `BLENDER_TEST_SESSIONS` sets how many run at once. Logs are in
 `.build/test-logs`.

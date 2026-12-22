@@ -1,0 +1,36 @@
+{
+  "source": {
+    "repository": "https://projects.blender.org/blender/blender.git",
+    "commit": "7ff2de0bb2c1752308c125a2c78ef6bd20d8156f",
+    "version": "5.2.6"
+  },
+  "categories": {
+    "attributes": "7bedef9a364e7c5ad278005a99780a037ff469c92891c5b7ed737d40201bedfe",
+    "bsdf": "fff2fe8366b4fe66eb89993dce4f35982bb33fc86d9c7c910a78ef129ae61159",
+    "camera": "2f825796c0f017d67aa46c709e8a7cbf013d0091589dd802c135b8ea8e69eddf",
+    "colorspace": "95fcb276eda04295f224673a2585d265f0a532be7b2c586a7bf81b1d019e2bb5",
+    "displacement": "dea8c38d139923be434ee22147f515e3ffc7896f7826db047ede036a22cef78c",
+    "grease_pencil": "48c3e4f0c1608b329a7c712bc1c2c93be73d862a75865a7fd030dd63a724e819",
+    "hair": "e291b7f6dc551f92c57356eed06b262037e248f8a90549ace5626f3318e137cc",
+    "image_colorspace": "72e99f7f0dd39dc0da62347504174d17b9b65b71ea1f01ce2eb76e59e259e09b",
+    "image_data_types": "27524c292900e042d8bf96af9c0e5cc1983cc56a2a4fa7e1e7d1d2b566d95a73",
+    "image_mapping": "d955c1e3b33642c52dff7e1354c52d61e94b19bd664ef1a283ee55e7167828d4",
+    "image_mipmap": "61770aef5ea1c16965b017decc4795e062b6f1821f8040ea08197fd2114db840",
+    "image_texture_limit": "36d325f760c9c862147a09e945ae59e5ee204583885d291e2364aefe5a2df52a",
+    "integrator": "a572f1871e24105f8a84a5a2fee85f2cb0e0ff37acae0e80449d80208e788e41",
+    "light": "cf48a1cd7b4171e67df1a6e6a1b6617ca71ed11e4af841ba5a1f1c4039da3a7c",
+    "light_linking": "044060b0a280c05e5d4026039f822671b17080756ad2a3bd7ca4f7c97fef11e7",
+    "lightprobe": "8b5749adbd9886374beb462c4546bb9557b354aa1850496ad6badca3efd44b97",
+    "mesh": "1aa6e4c4c6855f58ea116dca51d56431f62a35cb4670aeb10de9f08cb3f3caa9",
+    "node_inlining": "6e4112c10b609ae81aa97ad1f39d193f3a4c87d183c54fcfc0de71f863b009f9",
+    "pointcloud": "3c528873576c9acac187992c19c586dbb0cf1ea7a18d87a2541610eb07d15649",
+    "principled_bsdf": "cb1b996bdf39c6518f9676af3933044a77e20c85cdcf5ed9f6c8f64a725c2360",
+    "raycast": "797bf665c76df3a593971a3517c057a8c7640165f6a263d0a653bae692924167",
+    "render_layer": "78fa1464c8a23bc990160c13fc53c36b904b25e3131e59d5e437f49688366582",
+    "shader": "ab51875e6a01dda7aa08801c26dc12d2d36bcda6cb09c86969ee5fc98bb02760",
+    "shadow": "3c22a204d4a874aa6ec9bda65954f05d7d47e1923a606f39267afa276e45f758",
+    "sss": "9ebf643e6b9bb7b087e6aaefc5c1253494324dbd6a5903fd071023cd92badbcf",
+    "texture": "d91501c15aba980e252f7a48698d1a4fe9e14015d6a7789c3f27b7856337dccf",
+    "transparency": "4ad6d0b28e34c9316a11262584b2387b7fb7854a192e0b5d18b30f00b5e393c7"
+  }
+}

@@ -13,7 +13,7 @@
   "scripts": {
     "configure": "bun scripts/cli.ts configure",
     "build": "bun scripts/cli.ts build",
-    "test:unit": "bun test ./tests/source.test.ts ./tests/wheel-notices.test.ts ./tests/generator-commands.test.ts ./tests/registered-tests.test.ts ./tests/background/outcome.test.ts ./tests/corpus/collide-pointers.test.ts ./tests/corpus/mislabel-light-linking.test.ts",
+    "test:unit": "bun test ./tests/source.test.ts ./tests/wheel-notices.test.ts ./tests/generator-commands.test.ts ./tests/registered-tests.test.ts ./tests/background/outcome.test.ts ./tests/corpus/collide-pointers.test.ts ./tests/corpus/mislabel-light-linking.test.ts ./tests/scenes/scenes.test.ts ./tests/scenes/run-scenes.test.ts",
     "test:desktop": "bun scripts/desktop.ts",
     "test:limits": "NODE_OPTIONS=--import=./tests/background/many-cpus.ts bun test ./tests/background/limits.test.ts",
     "test:core": "BLENDER_TESTS='^(?!geo_node|blendfile_versioning_(?!(0|32|64|96)_))' bun test ./tests/background/upstream.test.ts",
