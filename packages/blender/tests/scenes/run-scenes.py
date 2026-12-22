@@ -132,13 +132,30 @@ def verify_frames(launches: list[dict], frames: Path) -> dict[str, str]:
     return found
 
 
-def find_scenes(tests: Path, scenes: Path) -> list[str]:
+def verify_launches(launches: list[dict], scenes: list[str], batches: int) -> None:
+    """Stop if a launch never reached the daemon, which Blender's script takes for a crash."""
+    waiting = set(scenes)
+    for launch in launches:
+        launched = [Path(blend).stem for blend in launch["blends"]]
+        waiting -= set(launched)
+        missing = [name for name in launched if name not in launch["frames"]]
+        if launch["exitCode"] and missing:
+            # Blender's script gives up on the first missing frame and launches what follows again.
+            waiting |= set(launched[launched.index(missing[0]) + 1 :])
+    if waiting:
+        sys.exit(f"The browser was never asked to render {', '.join(sorted(waiting))}")
+    if sum(not launch["blends"] for launch in launches) < batches:
+        sys.exit("The browser was never asked for the GPU of some scenes")
+
+
+def find_scenes(source: Path, category: str) -> list[str]:
     sys.dont_write_bytecode = True
-    sys.path.insert(0, str(tests))
+    sys.path.insert(0, str(source / "tests/python"))
     import eevee_render_tests
     from modules import render_report
 
     blocklist = eevee_render_tests.BLOCKLIST + eevee_render_tests.BLOCKLIST_OPENGL
+    scenes = str(source / "tests/files/render" / category)
     return sorted(Path(blend).stem for blend in render_report.blend_list(scenes, blocklist, ""))
 
 
@@ -151,20 +168,21 @@ def read_report(report: str) -> dict:
     return results
 
 
-def render(source: Path, category: str, output: Path, oiiotool: str, port: int) -> tuple[int, dict]:
-    """Run Blender's test script a few scenes at a time. Return its exit code and results."""
+def render(
+    source: Path, category: str, batches: list[list[str]], output: Path, oiiotool: str, port: int
+) -> tuple[int, dict]:
+    """Run Blender's test script on each batch of scenes. Return its exit code and results."""
     tests = source / "tests/python"
     scenes = source / "tests/files/render" / category
     command = [sys.executable, str(tests / "eevee_render_tests.py"), "--batch"]
     command += ["--blender", str(LAUNCHER), "--testdir", str(scenes), "--outdir", str(output)]
     command += ["--oiiotool", oiiotool, "--gpu-backend", "opengl"]
-    names = find_scenes(tests, str(scenes))
     # Settings meant for Blender's own test runs can rewrite its references or skip scenes.
     inherited = {k: v for k, v in os.environ.items() if not k.startswith("BLENDER_")}
     exit_code, reports = 0, []
-    for start in range(0, len(names), SCENES_PER_LAUNCH):
+    for batch in batches:
         # The filter takes patterns, and excludes what follows a hyphen.
-        selected = ":".join(names[start : start + SCENES_PER_LAUNCH]).replace("-", "?")
+        selected = ":".join(batch).replace("-", "?")
         env = inherited | {"BLENDER_TEST_FILTER": selected, "WAFFLE_SCENE_PORT": str(port)}
         run = subprocess.run(command, env=env, stdout=subprocess.PIPE, text=True, check=False)
         exit_code = run.returncode or exit_code
@@ -172,8 +190,8 @@ def render(source: Path, category: str, output: Path, oiiotool: str, port: int) 
     report = "\n".join(reports)
     (output / "report.log").write_text(report)
     results = read_report(report)
-    skipped = set(names).difference(results["passedTests"], results["failedTests"])
-    if skipped or not names:
+    skipped = set().union(*batches).difference(results["passedTests"], results["failedTests"])
+    if skipped or not batches:
         sys.exit(
             f"Blender's script reported no result for {', '.join(sorted(skipped)) or category}"
         )
@@ -247,9 +265,13 @@ def run_category(
 
     started = time.monotonic()
     oiiotool = shutil.which("oiiotool")
-    exit_code, results = render(source, category, output, oiiotool, state["port"])
+    scenes = find_scenes(source, category)
+    starts = range(0, len(scenes), SCENES_PER_LAUNCH)
+    batches = [scenes[start : start + SCENES_PER_LAUNCH] for start in starts]
+    exit_code, results = render(source, category, batches, output, oiiotool, state["port"])
     wall_ms = int((time.monotonic() - started) * 1000)
     launches = read_launches(state["port"], output)
+    verify_launches(launches, scenes, len(batches))
     frames = output / "opengl" / category
     entry = {
         "category": category,
@@ -326,6 +348,9 @@ def main() -> int:
     ):
         run_category(args, daemon, unfinished, harness)
     unfinished.rename(output)
+    # Blender's script writes this page next to the folder, with a link to where it rendered.
+    page = output.with_name("report.html")
+    page.write_text(page.read_text().replace(unfinished.name, output.name))
     return 0
 
 

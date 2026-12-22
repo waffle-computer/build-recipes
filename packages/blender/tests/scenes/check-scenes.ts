@@ -3,7 +3,7 @@
  *
  *   bun check-scenes.ts FOLDER...
  */
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   assertLowerHex64,
@@ -105,11 +105,11 @@ function compareHashes(recorded: Hashes, actual: Hashes): string[] {
 }
 
 function checkFolder(directory: string): CheckedFolder {
-  if (!existsSync(join(directory, RECORD))) {
-    const problems = [`interrupted: no ${RECORD}`]
-    return { directory, record: null, interrupted: true, problems }
-  }
   try {
+    if (!readdirSync(directory).includes(RECORD)) {
+      const problems = [`interrupted: no ${RECORD}`]
+      return { directory, record: null, interrupted: true, problems }
+    }
     const record = readRecord(directory)
     const harness = hashFiles(import.meta.dirname, HARNESS.concat(listName(record.gpu)))
     const frames = Array.from(FRAMES.scanSync(directory))
@@ -166,7 +166,7 @@ export function checkSceneMatrix(directories: readonly string[]): CheckedMatrix 
     .flatMap(({ record }) => record ?? [])
   const rejected = folders.filter((folder) => !folder.interrupted && folder.problems.length > 0)
   const problems = findDuplicates(finished).concat(
-    rejected.map(({ directory }) => `${directory} is finished but rejected`),
+    rejected.map(({ directory }) => `${directory} is rejected`),
     findDifferences(finished),
     findMissing(accepted),
   )

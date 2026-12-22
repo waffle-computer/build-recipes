@@ -1,5 +1,13 @@
 import assert from "node:assert/strict"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, beforeEach, test } from "bun:test"
@@ -110,7 +118,20 @@ const BAD_FOLDERS: Record<string, [(shadow: string) => unknown, RegExp]> = {
       writeFileSync(record, readFileSync(record, "utf8").slice(0, 120))
       return [`${shadow}-again`]
     },
-    /shadow-again is finished but rejected$/,
+    /shadow-again is rejected$/,
+  ],
+  "a record that cannot be opened": [
+    (shadow) => {
+      cpSync(shadow, `${shadow}-again`, { recursive: true })
+      rmSync(join(`${shadow}-again`, "complete.json"))
+      symlinkSync("complete.json", join(`${shadow}-again`, "complete.json"))
+      return [`${shadow}-again`]
+    },
+    /shadow-again is rejected$/,
+  ],
+  "a folder that cannot be read": [
+    (shadow) => [`${shadow}-elsewhere`],
+    /shadow-elsewhere is rejected$/,
   ],
   "another build of Waffle OS": [
     (shadow) => editRecord(shadow, WAFFLE_OS, OTHER_HASH),

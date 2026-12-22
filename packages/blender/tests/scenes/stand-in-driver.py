@@ -16,7 +16,23 @@ from modules.render_report import blend_list
 BLOCKLIST, BLOCKLIST_OPENGL = [], []
 
 
+launches = 0
+
+
+def is_lost():
+    """Whether this launch, counted from the probe, ends before it reaches the daemon."""
+    global launches
+    launches += 1
+    return os.environ.get("LOSE_LAUNCH") == str(launches)
+
+
+def is_rendered(frame):
+    return os.path.exists(frame) and os.path.getsize(frame) > 0
+
+
 def probe(blender):
+    if is_lost():
+        return
     script = os.path.join(os.path.dirname(__file__), "modules", "gpu_info.py")
     launch = subprocess.Popen([blender, "--background", "--python", script])
     if os.environ.get("ABANDON_PROBE"):
@@ -35,10 +51,10 @@ def render(blender, blends, temporary):
             if os.path.exists(temporary[blend] + "0001.png"):
                 os.remove(temporary[blend] + "0001.png")
             command += [blend, "-P", os.path.realpath(__file__), "-o", temporary[blend], "-f", "1"]
-        crashed = subprocess.run(command).returncode != 0
+        crashed = is_lost() or subprocess.run(command, check=False).returncode != 0
         while remaining:
             blend = remaining.pop(0)
-            if os.path.exists(temporary[blend] + "0001.png"):
+            if is_rendered(temporary[blend] + "0001.png"):
                 outcomes[blend] = "OK"
                 continue
             outcomes[blend] = "CRASH" if crashed else "NO OUTPUT"
@@ -66,6 +82,8 @@ def main():
         names[blend] = name
         temporary[blend] = os.path.join(args.outdir, "opengl", "tmp_" + name)
     color = "\033[00;32m" if os.environ.get("BLENDER_TEST_COLOR") else ""
+    with open(args.outdir + "/../report.html", "w") as page:
+        page.write(f'<a href="{os.path.basename(args.outdir)}/opengl/report.html">')
     failed = []
     for blend, outcome in render(args.blender, names, temporary).items():
         name, frame = names[blend], temporary[blend] + "0001.png"

@@ -243,6 +243,36 @@ const INTERRUPTED: Record<string, [Prepare, RegExp]> = {
     () => ({ replay: { fault: { at: "shadow_filter", kind: "crash" } } }),
     /The browser stopped during the run/,
   ],
+  "a GPU probe that never reached the browser": [
+    () => ({ env: { LOSE_LAUNCH: "1" } }),
+    /never asked for the GPU/,
+  ],
+  "a launch that never reached the browser": [
+    () => ({ env: { LOSE_LAUNCH: "2" } }),
+    /never asked to render shadow-soft$/m,
+  ],
+  "a retry that never reached the browser": [
+    () => ({
+      replay: { fault: { at: "shadow_filter", kind: "late" } },
+      env: { LOSE_LAUNCH: "3" },
+    }),
+    /never asked to render shadow_resolution$/m,
+  ],
+  "a timeout that brought up another GPU": [
+    () => ({
+      replay: {
+        fault: { at: PROBE, kind: "late" },
+        reopened: { gpu: { vendor: "intel", architecture: "xe" } },
+      },
+    }),
+    /The browser stopped during the run/,
+  ],
+  "a timeout that brought up another browser version": [
+    () => ({
+      replay: { fault: { at: PROBE, kind: "late" }, reopened: { version: "162.0.0.0" } },
+    }),
+    /The browser stopped during the run/,
+  ],
   "a killed script": [() => ({ env: { KILL: "1" } }), /^$/],
 }
 
@@ -272,12 +302,24 @@ for (const [name, [prepare, reason]] of Object.entries(INTERRUPTED)) {
   })
 }
 
+test("the script counts an empty frame as missing after a timeout", () => {
+  stageRun()
+  write(at("frames/shadow/shadow-soft.png"), "")
+  const { stderr } = runScenes({ replay: { fault: { at: "shadow_filter", kind: "late" } } })
+  assert.equal(stderr, "")
+  const { vsReference, telemetry } = readSummary()
+  assert.equal(telemetry.timedOut, 1)
+  assert.deepEqual(vsReference.crashedTests, ["shadow-soft"])
+  assert.deepEqual(vsReference.passedTests, ["shadow_filter", "shadow_resolution"])
+})
+
 test("the script records a category with a lost render, and the folder check can read it", () => {
   stageRun()
   rmSync(at("frames/shadow/shadow_filter.png"))
   const { stderr, unfinished } = runScenes({})
   assert.equal(stderr, "")
   assert.equal(existsSync(unfinished!), false)
+  assert.equal(readFileSync(at("report.html"), "utf8"), '<a href="output/opengl/report.html">')
   const { exitCode, vsReference, vsNative526, telemetry } = readSummary()
   assert.equal(exitCode, 1)
   assert.deepEqual(vsReference.failedTests, ["shadow_filter"])

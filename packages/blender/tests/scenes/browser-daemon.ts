@@ -319,7 +319,9 @@ class Session {
         }),
       )
     }, null)
-    return new Map(frames.map(({ name, base64 }) => [name, Buffer.from(base64, "base64")]))
+    // Blender opens a frame before it renders. Its script also takes an empty file for a missing one.
+    const written = frames.filter(({ base64 }) => base64 !== "")
+    return new Map(written.map(({ name, base64 }) => [name, Buffer.from(base64, "base64")]))
   }
 
   async runBlender(argv: readonly string[]): Promise<GuestRun> {
@@ -332,11 +334,11 @@ class Session {
       "export XDG_CACHE_HOME=/home/user/.cache",
       `exec /tmp/blender ${argv.map(quote).join(" ")}`,
     )
-    await this.run(script.join("\n"))
-    return this.readResult()
+    const run = await this.run(script.join("\n"))
+    return { ...run, frames: await this.readFrames() }
   }
 
-  /** What the last launch printed and rendered, also if it is still running. */
+  /** What the last launch printed and rendered, although it did not finish. */
   async readResult(): Promise<GuestRun> {
     return { ...(await this.readRun()), frames: await this.readFrames() }
   }
@@ -455,7 +457,7 @@ class Launcher {
     }
     mkdirSync(directory, { recursive: true })
     for (const [name, bytes] of run.frames) writeFileSync(join(directory, name), bytes)
-    this.record(run, messages, blends, directory, { wallMs, timedOut: !finished })
+    this.record(run, messages, blends, { wallMs, timedOut: !finished })
     return { exitCode: run.exitCode, stdout: run.stdout, stderr: run.stderr }
   }
 
@@ -463,7 +465,6 @@ class Launcher {
     run: GuestRun,
     messages: ReturnType<Session["takeMessages"]>,
     blends: readonly string[],
-    directory: string,
     timing: { readonly wallMs: number; readonly timedOut: boolean },
   ): void {
     const printed = [run.stdout, run.stderr].concat(messages.pageErrors)
@@ -487,7 +488,7 @@ class Launcher {
       drawDeclined: count(text, DRAW_DECLINED),
       pageErrorCount: messages.pageErrors.length,
       consoleErrorCount: errors.length,
-      outputFiles: Array.from(run.frames.keys(), (name) => join(directory, name)),
+      outputFiles: Array.from(run.frames.keys()),
       crashed: false,
       frames: Object.fromEntries(frames),
     })
@@ -533,7 +534,13 @@ async function main(): Promise<void> {
     within(START_TIMEOUT_MS, Session.open(url, receipt, mkdtempSync(join(scratch, "p-"))))
   const session = await openSession()
   const { adapter, browserVersion } = session
-  const port = answerLaunches(new Launcher(session, openSession))
+  const reopenSession = async () => {
+    const next = await openSession()
+    const changed = "The new browser has another adapter or version"
+    assert.deepEqual([next.adapter, next.browserVersion], [adapter, browserVersion], changed)
+    return next
+  }
+  const port = answerLaunches(new Launcher(session, reopenSession))
   const state = { port, ...builds, adapter, browserVersion }
   writeFileSync(join(output, "daemon.tmp"), JSON.stringify(state, null, 2))
   renameSync(join(output, "daemon.tmp"), join(output, "daemon.json"))

@@ -13,11 +13,18 @@ import { basename, dirname, join } from "node:path"
  */
 export type Fault = "crash" | "stall" | "late" | "wait"
 
+interface Gpu {
+  readonly vendor: string
+  readonly architecture: string
+}
+
 export interface Replay {
-  readonly gpu: { readonly vendor: string; readonly architecture: string }
+  readonly gpu: Gpu
   /** Holds <category>/<scene>.png. A scene without a file renders no frame. */
   readonly frames: string
   readonly fault?: { readonly at: string; readonly kind: Fault }
+  /** What the browser that replaces a stalled one has instead. */
+  readonly reopened?: { readonly gpu?: Gpu; readonly version?: string }
   /** Files that something else overwrites while the browser starts, or while scenes render. */
   readonly whileStarting?: readonly string[]
   readonly whileRendering?: readonly string[]
@@ -46,12 +53,13 @@ Object.assign(globalThis, {
   },
 })
 
-const adapter = {
-  info: { ...replay.gpu, device: "", description: "", isFallbackAdapter: false },
+let browser = { gpu: replay.gpu, version: "161.0.8219.4" }
+const requestAdapter = async () => ({
+  info: { ...browser.gpu, device: "", description: "", isFallbackAdapter: false },
   features: new Set<string>(),
   limits: {},
-}
-Object.assign(navigator, { gpu: { requestAdapter: async () => adapter } })
+})
+Object.assign(navigator, { gpu: { requestAdapter } })
 
 /** Runs the text it is given, like the real one, but in this thread. */
 class InlineWorker {
@@ -170,13 +178,14 @@ export const chromium = {
   async launchPersistentContext() {
     stalled = false
     guest.clear()
+    if (faults.size > 0) browser = { ...browser, ...replay.reopened }
     overwrite(replay.whileStarting)
     writeFileSync(`${process.env.REPLAY}.browsers`, "opened\n", { flag: "a" })
     const page = new Page()
     return Object.assign(new EventEmitter(), {
       addInitScript: async () => undefined,
       pages: () => [page],
-      browser: () => ({ version: () => "161.0.8219.4" }),
+      browser: () => ({ version: () => browser.version }),
       close: async () => undefined,
     })
   },

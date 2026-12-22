@@ -18,15 +18,19 @@ matching record.
 - Each run renders one category into a new or empty folder. It works in
   `<folder>.unfinished-<number>`, prints that path, and renames it when the run is complete.
 - The script writes `complete.json` last, in one step. A folder without it is an interrupted run.
-- A browser that stops ends the run, and so does a launch of Blender that nothing waited for. Both
-  leave an interrupted folder. When Blender fails inside a healthy browser, that is a result.
+- A browser that stops ends the run, and so does a launch of Blender that nothing waited for or that
+  never reached the browser. Each leaves an interrupted folder. When Blender fails inside a healthy
+  browser, that is a result.
 - Blender has 480 seconds per launch. A launch that takes longer counts as failed, not as
-  interrupted, and the next one starts in a fresh browser session.
+  interrupted, and the next one starts in a fresh browser session. That session must have the same
+  adapter and browser version, or the run ends.
 - Only an interrupted category may run again, in another folder. A finished category counts as it is,
   including its failures.
 - A new build of Blender or Waffle OS, another browser version, a changed script or changed test
   files need a full new set.
 - Keep every folder and pass them all to the check, unfinished ones too.
+- List every interrupted folder with the reason it stopped. One without an explanation blocks
+  sign-off, even if the check exits 0.
 
 `complete.json` holds the category, the GPU, the browser version and the SHA-256 of
 
