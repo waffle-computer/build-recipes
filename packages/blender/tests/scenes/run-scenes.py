@@ -227,6 +227,7 @@ def run_category(args: argparse.Namespace, daemon: subprocess.Popen, harness: di
         "gpu": f"{adapter['vendor']}/{adapter['architecture']}",
         "browserVersion": state["browserVersion"],
         "guestSha256": state["blenderSha256"],
+        "waffleOsSha256": state["waffleOsSha256"],
         "harness": harness,
     }
     write_record(output, record)

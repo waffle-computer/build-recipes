@@ -19,6 +19,7 @@ const RECORD_KEYS = [
   "gpu",
   "browserVersion",
   "guestSha256",
+  "waffleOsSha256",
   "harness",
   "results",
 ] as const
@@ -35,6 +36,8 @@ export interface CompletionRecord {
   readonly gpu: string
   readonly browserVersion: string
   readonly guestSha256: string
+  /** The built Waffle OS files that were served. */
+  readonly waffleOsSha256: string
   /** The scripts and the list of native images, by path next to this file. */
   readonly harness: Hashes
   /** Every result file, by path in the folder. */
@@ -72,6 +75,7 @@ function readRecord(directory: string): CompletionRecord {
     gpu: assertNonEmptyString(record.gpu, "gpu"),
     browserVersion: assertNonEmptyString(record.browserVersion, "browserVersion"),
     guestSha256: assertLowerHex64(record.guestSha256, "guestSha256"),
+    waffleOsSha256: assertLowerHex64(record.waffleOsSha256, "waffleOsSha256"),
     harness: parseHashes(record.harness, "harness"),
     results: parseHashes(record.results, "results"),
   }
@@ -134,17 +138,26 @@ function findMissing(accepted: readonly CompletionRecord[]): string[] {
   })
 }
 
+/** All folders share the builds, and those of one GPU also share the browser. */
+function findDifferences(finished: readonly CompletionRecord[]): string[] {
+  const builds = (["guestSha256", "waffleOsSha256"] as const)
+    .filter((field) => new Set(finished.map((record) => record[field])).size > 1)
+    .map((field) => `${field} differs between the folders`)
+  const browsers = Map.groupBy(finished, ({ gpu }) => gpu)
+    .entries()
+    .filter(([, records]) => new Set(records.map((record) => record.browserVersion)).size > 1)
+    .map(([gpu]) => `browserVersion differs between the folders on ${gpu}`)
+  return builds.concat(Array.from(browsers))
+}
+
 export function checkSceneMatrix(directories: readonly string[]): CheckedMatrix {
   const folders = directories.map(checkFolder)
   const finished = folders.flatMap(({ record }) => record ?? [])
   const accepted = folders
     .filter(({ problems }) => problems.length === 0)
     .flatMap(({ record }) => record ?? [])
-  const problems = findDuplicates(finished).concat(findMissing(accepted))
+  const problems = findDuplicates(finished).concat(findDifferences(finished), findMissing(accepted))
   if (accepted.length === 0) problems.push("no accepted folder")
-  if (new Set(finished.map(({ guestSha256 }) => guestSha256)).size > 1) {
-    problems.push("the folders come from different builds of Blender")
-  }
   return { folders, problems }
 }
 

@@ -17,18 +17,22 @@ matching record.
 
 - Each run renders one category into a new or empty folder.
 - The script writes `complete.json` last, in one step. It holds the SHA-256 of every result file, the
-  scripts, the list of native images and the Blender program, plus the category, GPU and browser
-  version. A folder without it is an interrupted run.
+  scripts, the list of native images, the Blender program and the built Waffle OS files, plus the
+  category, GPU and browser version. A folder without it is an interrupted run.
+- A browser that stops during a run also leaves an interrupted folder. List it with the results like
+  any other.
 - Only an interrupted category may run again, in another folder. A finished category counts as it is,
   including its failures.
-- A new build or a changed script needs a full new set.
+- A new build of Blender or Waffle OS, another browser version or a changed script needs a full new
+  set.
 - Keep every folder and pass them all to the check, interrupted ones too.
 
 The check accepts a folder if every hash in its record matches: the results against the files in the
 folder, the scripts and the list against the copies next to the check. It refuses the set if
 
 - a category of a GPU has no accepted folder, or two finished ones
-- the folders come from different builds of Blender
+- the folders come from different builds of Blender or Waffle OS, on any GPU
+- the folders of one GPU come from different browser versions
 
 It prints every folder it was given, with the reason if it was rejected. Other code can call
 `checkSceneMatrix(directories)` for the same answer.
@@ -46,7 +50,7 @@ You need Python 3, Bun, `oiiotool` on `PATH`, and
 - the native images, one folder per category
 - a built Waffle OS checkout with its dependencies. Its session must add
   `globalThis.__WAFFLE_EXTRA_RECEIPTS__` to `preparedReceipts`, which admits the Blender build. The
-  tests use the Playwright version and browser of that checkout.
+  tests use the Playwright version and browser of that checkout. Copy one build to every host.
 
 ```sh
 python3 run-scenes.py shadow --output results/scene-shadow --native native/opengl \

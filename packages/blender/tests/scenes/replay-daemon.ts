@@ -63,6 +63,7 @@ process.stdin.on("end", () => process.exit(0)).resume()
 const state = {
   port: control.port,
   blenderSha256: replay.guestSha256,
+  waffleOsSha256: replay.guestSha256,
   adapter: { page: replay.gpu, worker: replay.gpu },
   browserVersion: "161.0.8219.4",
 }

@@ -23,7 +23,10 @@ const HERE = import.meta.dirname
 const SCRIPTS = ["run-scenes.py", "launch-blender.py", "browser-daemon.ts"]
 const RTX = { vendor: "nvidia", architecture: "ampere" }
 const RTX_LIST = "native-images/nvidia-ampere.json"
+const M1_LIST = "native-images/apple-metal-3.json"
 const GUEST = sha256Hex(Buffer.from("a Blender build"))
+const WAFFLE_OS = sha256Hex(Buffer.from("a Waffle OS build"))
+const BROWSER = "161.0.8219.4"
 const RUN_TIMEOUT_MS = 60_000
 
 let root: string
@@ -48,20 +51,21 @@ function readTree(directory: string) {
 }
 
 /** One finished folder per category, as run-scenes.py leaves them. */
-function writeCleanSet(): string[] {
-  const { images } = JSON.parse(readFileSync(join(HERE, RTX_LIST), "utf8")) as {
+function writeCleanSet(gpu = "nvidia/ampere", list = RTX_LIST, prefix = ""): string[] {
+  const { images } = JSON.parse(readFileSync(join(HERE, list), "utf8")) as {
     images: Record<string, unknown>
   }
-  const harness = SCRIPTS.concat(RTX_LIST).map((path) => [path, hashFile(join(HERE, path))])
+  const harness = SCRIPTS.concat(list).map((path) => [path, hashFile(join(HERE, path))])
   return Object.keys(images).map((category) => {
-    const directory = join(root, category)
+    const directory = join(root, `${prefix}${category}`)
     const files = ["summary.json", "telemetry.jsonl", `opengl/${category}/scene.png`]
     for (const file of files) write(join(directory, file), `${category} ${file}`)
     const record = {
       category,
-      gpu: "nvidia/ampere",
-      browserVersion: "161.0.8219.4",
+      gpu,
+      browserVersion: BROWSER,
       guestSha256: GUEST,
+      waffleOsSha256: WAFFLE_OS,
       harness: Object.fromEntries(harness),
       results: Object.fromEntries(files.map((file) => [file, hashFile(join(directory, file))])),
     }
@@ -70,17 +74,20 @@ function writeCleanSet(): string[] {
   })
 }
 
-function editRecord(directory: string, before: string, after: string) {
+function editRecord(directory: string, before: string, after: string): string {
   const path = join(directory, "complete.json")
   const text = readFileSync(path, "utf8")
   assert.ok(text.includes(before))
   writeFileSync(path, text.replace(before, after))
+  return directory
 }
+
+const writeM1Set = () => writeCleanSet("apple/metal-3", M1_LIST, "m1-")
 
 const OTHER_HASH = sha256Hex(Buffer.from("something else"))
 
 /** Each case spoils the shadow folder of a clean set. It may add folders. */
-const BAD_FOLDERS: Record<string, [(shadow: string) => string[] | void, RegExp]> = {
+const BAD_FOLDERS: Record<string, [(shadow: string) => unknown, RegExp]> = {
   "an interrupted run": [
     (shadow) => rmSync(join(shadow, "complete.json")),
     /^interrupted: no complete\.json$/,
@@ -105,9 +112,25 @@ const BAD_FOLDERS: Record<string, [(shadow: string) => string[] | void, RegExp]>
     (shadow) => editRecord(shadow, hashFile(join(HERE, RTX_LIST)), OTHER_HASH),
     /^native-images\/nvidia-ampere\.json does not match the record$/,
   ],
-  "another build": [
+  "another build of Blender": [
     (shadow) => editRecord(shadow, GUEST, OTHER_HASH),
-    /^the folders come from different builds of Blender$/,
+    /^guestSha256 differs between the folders$/,
+  ],
+  "another build of Waffle OS": [
+    (shadow) => editRecord(shadow, WAFFLE_OS, OTHER_HASH),
+    /^waffleOsSha256 differs between the folders$/,
+  ],
+  "another browser on the same GPU": [
+    (shadow) => editRecord(shadow, BROWSER, "162.0.0.0"),
+    /^browserVersion differs between the folders on nvidia\/ampere$/,
+  ],
+  "another build of Blender on the other GPU": [
+    () => writeM1Set().map((folder) => editRecord(folder, GUEST, OTHER_HASH)),
+    /^guestSha256 differs between the folders$/,
+  ],
+  "another build of Waffle OS on the other GPU": [
+    () => writeM1Set().map((folder) => editRecord(folder, WAFFLE_OS, OTHER_HASH)),
+    /^waffleOsSha256 differs between the folders$/,
   ],
   "two finished folders for a category": [
     (shadow) => {
@@ -121,7 +144,8 @@ const BAD_FOLDERS: Record<string, [(shadow: string) => string[] | void, RegExp]>
 for (const [name, [spoil, reason]] of Object.entries(BAD_FOLDERS)) {
   test(`the folder check refuses ${name}`, () => {
     const clean = writeCleanSet()
-    const added = spoil(join(root, "shadow")) ?? []
+    const spoiled = spoil(join(root, "shadow"))
+    const added = Array.isArray(spoiled) ? (spoiled as string[]) : []
     const { folders, problems } = checkSceneMatrix(clean.concat(added))
     assert.equal(folders.length, clean.length + added.length, "every folder is reported")
     assert.notEqual(problems.length, 0)
@@ -132,6 +156,11 @@ for (const [name, [spoil, reason]] of Object.entries(BAD_FOLDERS)) {
     )
   })
 }
+
+test("the folder check accepts another browser on the other GPU", () => {
+  const m1 = writeM1Set().map((folder) => editRecord(folder, BROWSER, "162.0.0.0"))
+  assert.deepEqual(checkSceneMatrix(writeCleanSet().concat(m1)).problems, [])
+})
 
 test("the folder check refuses a set without one category", () => {
   const directories = writeCleanSet().filter((directory) => !directory.endsWith("/shadow"))

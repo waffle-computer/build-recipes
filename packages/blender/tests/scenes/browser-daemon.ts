@@ -11,9 +11,11 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs"
 import { createRequire } from "node:module"
@@ -99,6 +101,7 @@ const { chromium } = createRequire(join(waffleOs, "package.json"))(
 
 const scratch = mkdtempSync(join(tmpdir(), "scenes-"))
 const program = join(install, "blender.wasm")
+const website = join(waffleOs, "dist")
 const rootArchive = join(scratch, "root.tar")
 /** Files the page may fetch from /files/<index>. */
 const served: string[] = []
@@ -106,10 +109,18 @@ const served: string[] = []
 const quote = (argument: string) => `'${argument.replaceAll("'", "'\\''")}'`
 const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0
 
+/** One digest of a folder's files, by relative path and content. Same as hashing `sha256sum`'s list. */
+function hashFolder(directory: string): string {
+  const entries = readdirSync(directory, { recursive: true, encoding: "utf8" }).toSorted()
+  const files = entries.filter((path) => statSync(join(directory, path)).isFile())
+  const lines = files.map((path) => `${sha256Hex(readFileSync(join(directory, path)))}  ${path}\n`)
+  return sha256Hex(Buffer.from(lines.join("")))
+}
+
 function serveFile(request: Request): Response {
   const path = decodeURIComponent(new URL(request.url).pathname)
   const index = /^\/files\/(\d+)$/.exec(path)?.[1]
-  const site = join(waffleOs, "dist", path === "/" ? "index.html" : path)
+  const site = join(website, path === "/" ? "index.html" : path)
   const file = index === undefined ? site : served[Number(index)]!
   if (!existsSync(file)) return new Response(null, { status: 404, headers: ISOLATION_HEADERS })
   return new Response(Bun.file(file), { headers: ISOLATION_HEADERS })
@@ -439,6 +450,7 @@ async function main(): Promise<void> {
   const state = {
     port: control.port,
     blenderSha256: sha256Hex(readFileSync(program)),
+    waffleOsSha256: hashFolder(website),
     adapter: session.adapter,
     browserVersion: session.browserVersion,
   }
