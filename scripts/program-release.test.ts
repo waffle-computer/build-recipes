@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import {
   createDeterministicTarGz,
   readDeterministicTarGzEntries,
@@ -91,6 +91,9 @@ import {
   verifyCleanAnnotatedTagCheckout,
   verifyKernelRelayReleaseIdentity,
 } from "./program-release-preflight.ts"
+
+/** The tests run many Git commands, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 
@@ -2100,6 +2103,5 @@ describe("program-release preflight, artifact selection, and deterministic assem
   test(
     "assembles deterministic catalogs across distinct runs and rejects subsets, missing/swapped browser receipts, and forged sources",
     runAssemblyDeterminismAndTamperChecks,
-    60_000,
   )
 })
