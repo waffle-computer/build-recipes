@@ -4,15 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { arch, cpus, platform, release, tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { gunzipSync } from "node:zlib"
-import {
-  chromium,
-  firefox,
-  webkit,
-  type Browser,
-  type BrowserContext,
-  type Page,
-  type Route,
-} from "playwright"
+import { chromium, firefox, webkit, type Browser, type BrowserContext, type Page } from "playwright"
 import playwrightPkg from "playwright/package.json" with { type: "json" }
 import { StdlibTar } from "../packages/python/src/stdlib-tar.ts"
 import type {
@@ -29,6 +21,7 @@ import {
 } from "./payloads/python-descriptor.ts"
 import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
+import { navigateTestPage } from "./browser/navigate-test-page.ts"
 import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
 
@@ -63,33 +56,6 @@ async function bounded<T>(operation: Promise<T>, timeoutMs: number, label: strin
     return await Promise.race([operation, timeout])
   } finally {
     clearTimeout(timer)
-  }
-}
-
-async function navigateTestPage(
-  page: Page,
-  target: string,
-  timeoutMs: number,
-): Promise<ReturnType<Page["goto"]>> {
-  if (page.context().browser()?.browserType().name() !== "webkit" || !/^https?:/.test(target)) {
-    return page.goto(target, { timeout: timeoutMs })
-  }
-  // WebKit 325840 COOP navigation workaround: intercept exact document URL via fallback.
-  const url = new URL(target)
-  url.hash = ""
-  const matches = new RegExp(`^${url.href.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}$`)
-  const resume = (route: Route) => route.fallback()
-  await page.route(matches, resume)
-  let failed = false
-  try {
-    return await page.goto(target, { timeout: timeoutMs })
-  } catch (error) {
-    failed = true
-    throw error
-  } finally {
-    const cleanup = page.unroute(matches, resume)
-    if (failed) await cleanup.catch(() => {})
-    else await cleanup
   }
 }
 

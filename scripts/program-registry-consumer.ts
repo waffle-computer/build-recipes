@@ -37,6 +37,7 @@ import {
   type ConsumerTransport,
   type ResolvedCatalogPayload,
 } from "./program-registry-consumer-client.ts"
+import { navigateTestPage } from "../tools/browser/navigate-test-page.ts"
 import {
   BROWSER_ENGINE,
   CATALOG_MAX_BYTES,
@@ -148,6 +149,7 @@ const WAYLAND_COMPOSITOR_MODULE = resolve(
 const WAYLAND_SOCKET_NAME = "wayland-0"
 const WAYLAND_RUNTIME_DIR = "/run"
 const DISPLAY_CANVAS_SIZE = 256
+const NAVIGATION_TIMEOUT_MS = 30_000
 
 function consumerEntrySource(): string {
   const clientImport = JSON.stringify(CONSUMER_CLIENT_MODULE)
@@ -666,10 +668,10 @@ async function runSingleConsumerProbe(
       httpErrorUrl: run.httpErrorUrl,
     })
     if (engine === BROWSER_ENGINE.CHROMIUM && run.command.graphicsDisplay) {
-      await page.goto(origin, { timeout: 30_000 })
+      await navigateTestPage(page, origin, NAVIGATION_TIMEOUT_MS)
       await verifyWebGpuAdapter(WEBGPU_ADAPTER_MODE.SWIFTSHADER, page)
     }
-    await page.goto(`${origin}/?${query.toString()}`, { timeout: 30_000 })
+    await navigateTestPage(page, `${origin}/?${query.toString()}`, NAVIGATION_TIMEOUT_MS)
     await page.waitForFunction(() => "registryQualification" in globalThis, undefined, {
       timeout: 60_000,
     })
