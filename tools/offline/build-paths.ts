@@ -8,6 +8,8 @@ const CHECKOUT_NAME = "waffle-recipes"
 const ENCODED_RUSTFLAGS_SEPARATOR = "\x1f"
 /** Whitespace splits a list of flags, and `=` ends the old path in a compiler's `old=new` map. */
 const UNMAPPABLE = /[=\s]/
+/** `/src` or `/wink` is also the end of longer paths, such as a mapped `packages/wink`. */
+const MIN_FOLDER_DEPTH = 2
 const PATH_TAIL = /^[\x21-\x7e]*/
 const PATH_TAIL_BYTES = 256
 
@@ -19,12 +21,11 @@ interface BuildFolder {
   readonly sources: readonly string[]
 }
 
-/** Refuses a folder that compilers cannot map, or whose paths look like a guest's own. */
+/** Refuses a folder that compilers cannot map, or whose paths look like a guest's or mapped ones. */
 function mappableRoot(label: string, root: string): string {
-  assert.notEqual(
-    root,
-    "/",
-    `The ${label} must not be "/", because its paths look like a guest's own`,
+  assert.ok(
+    root.split("/").filter(Boolean).length >= MIN_FOLDER_DEPTH,
+    `The ${label} must be at least two folders deep, because shorter paths also occur in clean programs: ${root}`,
   )
   assert.ok(
     !UNMAPPABLE.test(root),

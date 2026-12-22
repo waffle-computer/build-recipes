@@ -1,5 +1,5 @@
-/** Folders whose names also occur in the paths of ordinary programs. */
-export const SHORT_BUILD_ROOTS = ["/src", "/etc"] as const
+/** The shortest build folders allowed. Their last names also occur in the paths of clean programs. */
+export const SHORT_BUILD_ROOTS = ["/work/src", "/work/etc", "/work/wink"] as const
 
 /** What a clean program may name: Rust's own sources, guest files, URLs and mapped build paths. */
 export const CLEAN_PROGRAM_TEXT = [

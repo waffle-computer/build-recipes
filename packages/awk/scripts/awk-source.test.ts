@@ -58,7 +58,7 @@ test("WASI compile and link execution carries the shared exnref setjmp flags", (
   const calls: Array<{ command: string; args: readonly string[]; cwd: string }> = []
   const checks: Array<{ path: string; options: WasiGuestVerification | undefined }> = []
   const releaseDir = resolve(fixture.root, "out")
-  const guest = buildAwkWasi("/src", {
+  const guest = buildAwkWasi("/work/awk", {
     recipe: fixture.recipe,
     releaseDir,
     execute(command, args, cwd) {
@@ -75,7 +75,7 @@ test("WASI compile and link execution carries the shared exnref setjmp flags", (
   const compileCall = calls[1]
   assert.ok(compileCall)
   assert.equal(compileCall.command, fixture.config.linker)
-  assert.equal(compileCall.cwd, "/src")
+  assert.equal(compileCall.cwd, "/work/awk")
   const firstSource = compileCall.args.indexOf("main.c")
   const compile = compileCall.args.indexOf(expectedSjljCompileFlags[0])
   assert.ok(compile >= 0 && compile < firstSource)

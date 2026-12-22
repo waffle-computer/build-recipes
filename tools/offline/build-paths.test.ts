@@ -60,8 +60,6 @@ test("a folder that compilers cannot map is refused", () => {
     expect(() => withRustPathMaps(CARGO_ENV, folder)).toThrow(message)
     expect(() => withRustPathMaps({ CARGO_HOME: folder })).toThrow(message)
   }
-  expect(() => withRustPathMaps(CARGO_ENV, "/")).toThrow('The checkout must not be "/"')
-  expect(() => withRustPathMaps({ CARGO_HOME: "/" })).toThrow('The Cargo home must not be "/"')
   const module = JSON.stringify(resolve(import.meta.dirname, "build-paths.ts"))
   const load = spawnSync(process.execPath, ["-e", `import ${module}`], {
     env: { ...process.env, CARGO_HOME: "/work/two words" },
@@ -71,18 +69,29 @@ test("a folder that compilers cannot map is refused", () => {
   expect(load.stderr).toMatch(message)
 })
 
-test("every C builder maps its folders with the checked option", () => {
-  const args = [
-    "grep",
-    "-lE",
-    "f(file|macro|debug)-prefix-map=",
-    "--",
-    "packages/*.ts",
-    "tools/*.ts",
-  ]
+test("a folder directly below the root is refused, and a deeper one is not", () => {
+  const depth = "must be at least two folders deep"
+  for (const folder of ["/", "/src", "/wink"]) {
+    expect(() => withRustPathMaps(CARGO_ENV, folder)).toThrow(`The checkout ${depth}`)
+    expect(() => withRustPathMaps({ CARGO_HOME: folder })).toThrow(`The Cargo home ${depth}`)
+    expect(() => assertNoBuildPaths("some.wasm", programWith(""), CARGO_ENV, folder)).toThrow(depth)
+  }
+  for (const folder of ["/home/me/x", "/root/.cargo"]) {
+    expect(rustFlags(CARGO_ENV, folder)).toContain(`--remap-path-prefix=${folder}=waffle-recipes`)
+    expect(cargoHome({ CARGO_HOME: folder })).toBe(folder)
+  }
+})
+
+test("only the helper writes a path option", () => {
+  const option = "f(file|macro|debug)-prefix-map=|remap-path-prefix="
+  const args = ["grep", "-lE", option, "--", ":!*.test.ts"]
   const files = execFileSync("git", args, { cwd: CHECKOUT_ROOT, encoding: "utf8" })
-  const builders = files.split("\n").filter((file) => file !== "" && !/\btest\b/.test(file))
-  expect(builders).toEqual(["tools/offline/build-paths.ts"])
+  // The other two are tests without the usual suffix, and they check the options of a build.
+  expect(files.trim().split("\n")).toEqual([
+    "packages/grep/scripts/test-build-route.ts",
+    "scripts/test-family-build-routes.ts",
+    "tools/offline/build-paths.ts",
+  ])
   expect(cPathMap("/work/jq", "jq")).toBe("-ffile-prefix-map=/work/jq=jq")
   for (const folder of ["/work/path=one/jq", "/work/two words/jq"])
     expect(() => cPathMap(folder, "jq")).toThrow(/must not contain "=" or whitespace/)

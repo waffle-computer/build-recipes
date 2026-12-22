@@ -58,6 +58,7 @@ const WINK_RESOLVER_SYMBOL = "wink_get_proc_address"
 const FORBIDDEN_LOADER_UNDEFS =
   /^(?:dlopen|dlsym|dlclose|dlerror|egl[A-Z]\w*|glX[A-Z]\w*|wgl[A-Z]\w*|gl[A-Z]\w*)$/
 const NM_MAX_BUFFER_BYTES = 64 * 1024 * 1024
+const PATH_HELPER = join(repoRoot, "tools/offline/build-paths.ts")
 const ARCHIVE_CACHE_DIR = join(repoRoot, ".waffle-cache/epoxy-wink")
 const GENERATED_GL_SOURCE = "gl_generated_dispatch.c"
 const GENERATED_GL_HEADER = "gl_generated.h"
@@ -383,6 +384,7 @@ function computeEpoxyBuildKey(
         .concat(EPOXY_UPSTREAM.packageLicenseTexts)
         .map((relPath) => sha256File(join(packageRoot, relPath))),
       script: sha256File(import.meta.filename),
+      pathHelper: sha256File(PATH_HELPER),
       noticeTool: noticeToolDigest(),
       target,
       sdkPath,
