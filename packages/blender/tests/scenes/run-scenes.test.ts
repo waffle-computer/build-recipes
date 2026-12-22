@@ -72,18 +72,18 @@ function hashTree(directory: string, prefix = ""): string[] {
 }
 
 /** The scripts with three scenes to render, and replacements for Blender, bun and oiiotool. */
-function stageRun() {
+function stageRun(scenes: readonly string[] = SCENES) {
   for (const script of ["run-scenes.py", "launch-blender.py", "browser-daemon.ts"]) {
     mkdirSync(at("scripts"), { recursive: true })
     copyFileSync(join(HERE, script), at("scripts", script))
   }
-  for (const scene of SCENES) {
+  for (const scene of scenes) {
     write(at("native/shadow", `${scene}.png`), scene)
     write(at("frames/shadow", `${scene}.png`), scene)
     write(at("blender", RENDER, `${scene}.blend`), scene)
     write(at("blender", RENDER, "eevee_renders", `${scene}.png`), scene)
   }
-  const images = SCENES.map((scene) => [scene, hash(scene)])
+  const images = scenes.map((scene) => [scene, hash(scene)])
   write(at("scripts", RTX_LIST), JSON.stringify({ images: { shadow: Object.fromEntries(images) } }))
 
   const python = at("blender/tests/python")
@@ -111,7 +111,8 @@ function stageRun() {
   // The daemon imports from the repository, so its original runs in place of the copy.
   const daemon = `shift 2; exec '${process.execPath}' '${join(HERE, "browser-daemon.ts")}' "$@"`
   write(at("bin/bun"), `#!/bin/sh\n${daemon}\n`, 0o755)
-  write(at("bin/oiiotool"), '#!/bin/sh\ncmp "$1" "$2"; same=$?; eval "$SPOIL"; exit $same\n', 0o755)
+  const oiiotool = `exec python3 -B '${join(HERE, "stand-in-oiiotool.py")}' "$@"`
+  write(at("bin/oiiotool"), `#!/bin/sh\n${oiiotool}\n`, 0o755)
   return { native: at("native"), shadow: at("native/shadow"), scenes: at("blender", RENDER) }
 }
 
@@ -224,6 +225,20 @@ const INTERRUPTED: Record<string, [Prepare, RegExp]> = {
     () => ({ env: afterScoring("rm shadow_filter.png") }),
     /The frames of shadow_filter changed after they rendered/,
   ],
+  "a comparison that Blender's script decided differently": [
+    () => {
+      write(at("frames/shadow/shadow_filter.png"), "a wrong frame")
+      return { env: { OVERLOOK: "shadow_filter" } }
+    },
+    /does not agree with the comparison of shadow_filter$/m,
+  ],
+  "failing pixels that could not all be found": [
+    () => {
+      write(at("frames/shadow/shadow_filter.png"), "shadow_other!")
+      return { env: { LOSE_PIXELS: "1" } }
+    },
+    /shadow_filter has 6 failing pixels, but 5 were found/,
+  ],
   "a scene without a result": [
     () => ({ env: { SKIP: "shadow_filter" } }),
     /reported no result for shadow_filter/,
@@ -333,13 +348,13 @@ test("the script records a category with a lost render, and the folder check can
   const { stderr, unfinished } = runScenes({})
   assert.equal(stderr, "")
   assert.equal(existsSync(unfinished!), false)
-  assert.equal(readFileSync(at("report.html"), "utf8"), '<a href="output/opengl/report.html">')
-  const { exitCode, vsReference, vsNative526, telemetry } = readSummary()
+  assert.match(readFileSync(at("report.html"), "utf8"), /<a href="output\/opengl\/report\.html">/)
+  const { exitCode, vsReference, comparisons, telemetry } = readSummary()
   assert.equal(exitCode, 1)
   assert.deepEqual(vsReference.failedTests, ["shadow_filter"])
   assert.deepEqual(vsReference.noOutputTests, ["shadow_filter"])
   assert.deepEqual(vsReference.passedTests, ["shadow-soft", "shadow_resolution"])
-  assert.equal(vsNative526.passed, 2)
+  assert.deepEqual(Object.keys(comparisons), ["shadow-soft", "shadow_resolution"])
   assert.equal(telemetry.invocations, 2, "the GPU probe and the scenes")
   const [folder] = checkSceneMatrix([at("output")]).folders
   // The staged copy has its own short lists. Everything else is the repository's.
@@ -348,6 +363,98 @@ test("the script records a category with a lost render, and the folder check can
     `${RTX_LIST} does not match the record`,
   ])
   assert.equal(Object.keys(folder?.record?.results ?? {}).length, 4)
+})
+
+test("the script records which pixels differ from the reference and the native image", () => {
+  const { shadow } = stageRun()
+  write(at("frames/shadow/shadow_filter.png"), "shadow.filteR")
+  write(join(shadow, "shadow_filter.png"), "Shadow_filter")
+  const list = JSON.parse(readFileSync(at("scripts", RTX_LIST), "utf8"))
+  list.images.shadow.shadow_filter = hash("Shadow_filter")
+  delete list.images.shadow.shadow_resolution
+  rmSync(join(shadow, "shadow_resolution.png"))
+  write(at("scripts", RTX_LIST), JSON.stringify(list))
+  const env = { ALLOWED_PIXELS: "2", OVERLOOK: "shadow_filter" }
+  assert.equal(runScenes({ env }).stderr, "")
+  const { comparisons, vsReference } = readSummary()
+  assert.deepEqual(comparisons.shadow_filter, {
+    reference: {
+      image: hash("shadow_filter"),
+      incomparable: null,
+      passed: true,
+      maxError: 0.5,
+      failingPixels: 2,
+      failingPixelsSha256: hash("6 0\n12 0\n"),
+    },
+    native: {
+      image: hash("Shadow_filter"),
+      incomparable: null,
+      passed: false,
+      maxError: 0.5,
+      failingPixels: 3,
+      failingPixelsSha256: hash("0 0\n6 0\n12 0\n"),
+    },
+  })
+  assert.equal(comparisons.shadow_resolution.native, null)
+  assert.deepEqual(vsReference.passedTests, SCENES)
+})
+
+const EXPECTED_SHAPE = "the image is 13x1+0+0 with 4 channels"
+
+/** Frames of shadow_filter that no image can be compared with, and the recorded reason. */
+const INCOMPARABLE: Record<string, [frame: string, reason: string]> = {
+  "a cropped frame": ["shadow_filte", `the frame is 12x1+0+0 with 4 channels, ${EXPECTED_SHAPE}`],
+  "a frame with black pixels past the edge": [
+    "shadow_filter\0\0",
+    `the frame is 15x1+0+0 with 4 channels, ${EXPECTED_SHAPE}`,
+  ],
+  "a frame with another channel count": [
+    "RGBdow_filter",
+    `the frame is 13x1+0+0 with 3 channels, ${EXPECTED_SHAPE}`,
+  ],
+  "a frame that cannot be read": ["BADdow_filter", "the frame cannot be read"],
+}
+
+for (const [name, [frame, reason]] of Object.entries(INCOMPARABLE)) {
+  for (const verdict of ["failed", "passed"]) {
+    test(`the script fails ${name} that Blender's script ${verdict}`, () => {
+      stageRun()
+      write(at("frames/shadow/shadow_filter.png"), frame)
+      const env = { OVERLOOK: verdict === "passed" ? "shadow_filter" : "" }
+      assert.equal(runScenes({ env }).stderr.replace(/^oiiotool ERROR: .*\n/gm, ""), "")
+      const { comparisons, vsReference } = readSummary()
+      assert.equal(vsReference[`${verdict}Tests`].includes("shadow_filter"), true)
+      const failed = {
+        image: hash("shadow_filter"),
+        incomparable: reason,
+        passed: false,
+        maxError: null,
+        failingPixels: 0,
+        failingPixelsSha256: hash(""),
+      }
+      assert.deepEqual(comparisons.shadow_filter, { reference: failed, native: failed })
+    })
+  }
+}
+
+const REPORT_PAGES = ["report.html", "output/opengl/report.html"]
+
+test("the HTML report of a single batch has no note", () => {
+  stageRun()
+  assert.equal(runScenes({}).stderr, "")
+  for (const page of REPORT_PAGES) {
+    assert.doesNotMatch(readFileSync(at(page), "utf8"), /last batch/)
+  }
+})
+
+test("the HTML report says that it covers only the last of several batches", () => {
+  const scenes = SCENES.concat("shadow_a", "shadow_b", "shadow_c")
+  stageRun(scenes)
+  assert.equal(runScenes({}).stderr, "")
+  assert.equal(readSummary().vsReference.passed, scenes.length)
+  for (const page of REPORT_PAGES) {
+    assert.match(readFileSync(at(page), "utf8"), /<\/h1>\n<p>This page covers only the last batch/)
+  }
 })
 
 test("the script ignores settings for Blender's own test runs", () => {
@@ -373,6 +480,7 @@ test("the record names the files that were served, not what replaced them", () =
   assert.equal(record.guestSha256, hash("a Blender build"))
   assert.equal(record.resourcesSha256, hash(resources.join("")))
   assert.equal(record.waffleOsSha256, hash(waffleOs.join("")))
+  assert.equal(record.oiiotoolVersion, "3.1.12.1")
 })
 
 /** A launch that reaches the deadline is a result. Blender's script then renders what is missing. */
@@ -462,8 +570,22 @@ function unpackBlenderTests(): string {
 
 const READ_CRASHES = `
 import json, runpy, sys
-print(json.dumps(runpy.run_path(sys.argv[1])["CRASH"].findall(sys.stdin.read())))
+script, report = runpy.run_path(sys.argv[1]), sys.stdin.read()
+print(json.dumps([script["CRASH"].findall(report), script["read_report"](report)["crashedTests"]]))
 `
+
+/** The crashes run-scenes.py compares with the browser's launches, and those it records. */
+function readCrashes(report: string): unknown {
+  const args = ["-B", "-c", READ_CRASHES, join(HERE, "run-scenes.py")]
+  return JSON.parse(execFileSync("python3", args, { encoding: "utf8", input: report }))
+}
+
+test("a crash is read only from a line that Blender's test script begins with it", () => {
+  const failed = "[ FAILED   ] shadow_filter\n"
+  assert.deepEqual(readCrashes(`Error: Crash running Blender\n${failed}`), [[], []])
+  const crashed = ["shadow_filter"]
+  assert.deepEqual(readCrashes(` Crash running Blender\n${failed}`), [crashed, crashed])
+})
 
 test.skipIf(!archives)("crashes are read from what Blender's test script prints", () => {
   for (const scene of SCENES) write(at("shadow", `${scene}.blend`), "")
@@ -471,9 +593,7 @@ test.skipIf(!archives)("crashes are read from what Blender's test script prints"
   const args = ["-B", script, "--batch", "--blender", "false", "--testdir", at("shadow")]
   const options = ["--outdir", at("out"), "--oiiotool", "false", "--gpu-backend", "opengl"]
   const { stdout } = spawnSync("python3", args.concat(options), { encoding: "utf8" })
-  const reader = ["-B", "-c", READ_CRASHES, join(HERE, "run-scenes.py")]
-  const crashes = execFileSync("python3", reader, { encoding: "utf8", input: stdout })
-  assert.deepEqual(JSON.parse(crashes), SCENES)
+  assert.deepEqual(readCrashes(stdout), [SCENES, SCENES])
 })
 
 test.skipIf(!archives)("the limits are the ones Blender's test script sets", () => {
