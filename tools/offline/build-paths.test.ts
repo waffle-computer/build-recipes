@@ -83,7 +83,7 @@ test("a folder directly below the root is refused, and a deeper one is not", () 
 })
 
 test("only the helper writes a path option", () => {
-  const option = "f(file|macro|debug)-prefix-map=|remap-path-prefix="
+  const option = "f(file|macro|debug)-prefix-map|remap-path-prefix"
   const args = ["grep", "-lE", option, "--", ":!*.test.ts"]
   const files = execFileSync("git", args, { cwd: CHECKOUT_ROOT, encoding: "utf8" })
   // The other two are tests without the usual suffix, and they check the options of a build.
@@ -95,6 +95,10 @@ test("only the helper writes a path option", () => {
   expect(cPathMap("/work/jq", "jq")).toBe("-ffile-prefix-map=/work/jq=jq")
   for (const folder of ["/work/path=one/jq", "/work/two words/jq"])
     expect(() => cPathMap(folder, "jq")).toThrow(/must not contain "=" or whitespace/)
+  // Programs are not searched for an SDK or a store, so it may be directly below the root.
+  expect(cPathMap("/store", "/usr/lib/waffle-static")).toBe(
+    "-ffile-prefix-map=/store=/usr/lib/waffle-static",
+  )
 })
 
 test("the rustc options follow the flags a build already has", () => {
