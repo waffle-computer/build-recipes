@@ -335,6 +335,13 @@ test("static-libs source pins every library archive and linking families carry t
   }
   assert.equal(parseCliArgs([STATIC_LIBS_ARCHIVE_SOURCE, "--out-dir", "x"]).source, "static-libs")
   assert.equal(parseCliArgs([FAMILY.BASH, "--cache-key"]).cacheKey, true)
+  assert.deepEqual(parseCliArgs([FAMILY.BASH, "--out-dir", "/x", "--reuse-dir", "/y"]), {
+    source: FAMILY.BASH,
+    cacheKey: false,
+    outDir: "/x",
+    reuseDir: "/y",
+  })
+  assert.throws(() => parseCliArgs([FAMILY.BASH, "--out-dir", "/x", "--reuse-dir"]), /Usage/)
   assert.throws(() => parseCliArgs([FAMILY.BASH]), /Usage/)
   assert.throws(() => parseCliArgs(["zlib", "--out-dir", "x"]), /static-libs/)
 

@@ -169,22 +169,40 @@ export async function downloadPinnedArchive(
   throw new Error(`${archive.label} archive download failed:\n${failures.join("\n")}`)
 }
 
+/** The archive in the folder, or nothing if it is missing or differs from its pin. Refuses a symlink. */
+function readMatchingArchive(archive: PinnedUpstreamArchive, dir: string): Uint8Array | undefined {
+  const bytes = readCacheFileSafe(join(dir, cachedUpstreamArchiveFilename(archive.sha256)))
+  const matches = bytes?.byteLength === archive.bytes && sha256Hex(bytes) === archive.sha256
+  return matches ? bytes : undefined
+}
+
+export const ARCHIVE_ORIGIN = {
+  CACHE: "cache",
+  /** Copied from the folder given as `reuseDir`. */
+  REUSED: "reused",
+  DOWNLOAD: "download",
+} as const
+
+export interface CachedArchive {
+  readonly path: string
+  readonly origin: (typeof ARCHIVE_ORIGIN)[keyof typeof ARCHIVE_ORIGIN]
+}
+
 /**
- * The archive's file in a download cache. A file that does not match the pin is downloaded again,
- * and a symlink is refused.
+ * The archive's file in a download cache. A missing or damaged file is replaced from `reuseDir`,
+ * another folder of pinned archives, and downloaded if that has no matching copy either.
  */
 export async function ensureCachedArchive(
   archive: PinnedUpstreamArchive,
   cacheDir: string,
-): Promise<{ readonly path: string; readonly cached: boolean }> {
+  reuseDir?: string,
+): Promise<CachedArchive> {
   const fileName = cachedUpstreamArchiveFilename(archive.sha256)
   const path = join(cacheDir, fileName)
-  const existing = readCacheFileSafe(path)
-  if (existing?.byteLength === archive.bytes && sha256Hex(existing) === archive.sha256) {
-    return { path, cached: true }
-  }
-  writeCacheFileAtomic(cacheDir, fileName, await downloadPinnedArchive(archive))
-  return { path, cached: false }
+  if (readMatchingArchive(archive, cacheDir)) return { path, origin: ARCHIVE_ORIGIN.CACHE }
+  const reused = reuseDir === undefined ? undefined : readMatchingArchive(archive, reuseDir)
+  writeCacheFileAtomic(cacheDir, fileName, reused ?? (await downloadPinnedArchive(archive)))
+  return { path, origin: reused ? ARCHIVE_ORIGIN.REUSED : ARCHIVE_ORIGIN.DOWNLOAD }
 }
 
 /** The archive from WAFFLE_UPSTREAM_ARCHIVE_DIR, which never falls back to the network, or a download. */

@@ -158,6 +158,12 @@ jobs:
           path: .waffle-cache/upstream-archives/gpu-stack
           key: ${{ steps.keys.outputs.gpu_archives }}
 
+      - name: Copy GPU stack archives that the cache missed from the Blender source archives
+        run: |
+          bun scripts/download-upstream-archives.ts gpu-stack \
+            --out-dir .waffle-cache/upstream-archives/gpu-stack \
+            --reuse-dir .waffle-cache/upstream-archives/blender
+
       - name: Fetch source and test data
         env:
           CACHE_HIT: ${{ steps.sources.outputs.cache-hit }}
