@@ -1,9 +1,20 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { availableParallelism } from "node:os"
 import { basename, dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
+import { constants as zlibConstants, gunzipSync } from "node:zlib"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import { CHECKOUT_PATH_MAP } from "../../../tools/offline/checkout-paths.ts"
 import {
@@ -16,7 +27,6 @@ import {
 import { ninjaBuildSources } from "../../../tools/notices/ninja-sources.ts"
 import {
   ALL_WINK_TARGETS,
-  applyPatchFile,
   buildRoot,
   cloneDirectoryTree,
   ensureAtomicPinnedSourceCache,
@@ -50,11 +60,14 @@ import {
 } from "./build-tint.ts"
 
 const MESA_SOURCE_CACHE_PREFIX = "mesa-wink"
-const LOCAL_MESA_REF = "/work/projects/references/mesa-wink"
+const LOCAL_MESA_REF = "/work/projects/mesa-waffle"
 const MESON_VENV_PACKAGES = ["meson>=1.4,<2", "mako>=1.1", "pyyaml>=6.0", "packaging>=21"] as const
 const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
+/** Compressed bytes that hold the start of a tar, where `git archive` writes the commit id. */
+const ARCHIVE_HEAD_BYTES = 64 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
 const WINK_BUILD_ID_HEX_CHARS = 16
+type WinkUpstreams = typeof sourcesLock.upstreams
 const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
 
 export const WINK_NOTICES_LIBRARY = "wink"
@@ -128,11 +141,58 @@ export function ensureMesonVenv(options: EnsureMesonVenvOptions = {}): {
   return { mesonBin, venvBinDir: join(venvDir, "bin") }
 }
 
+function readArchiveHead(archivePath: string): Buffer {
+  const head = Buffer.alloc(ARCHIVE_HEAD_BYTES)
+  const file = openSync(archivePath, "r")
+  try {
+    return head.subarray(0, readSync(file, head))
+  } finally {
+    closeSync(file)
+  }
+}
+
+/** What `git get-tar-commit-id` exits with, and nothing on stderr, when a tar records no commit. */
+const NO_COMMIT_ID_STATUS = 1
+
+/** The commit `git archive` recorded in a tarball, or an empty string if there is none. */
+function readArchiveCommitId(archivePath: string): string {
+  const tarHead = gunzipSync(readArchiveHead(archivePath), {
+    finishFlush: zlibConstants.Z_SYNC_FLUSH,
+  })
+  const result = spawnSync("git", ["get-tar-commit-id"], { input: tarHead, encoding: "utf8" })
+  assert.ifError(result.error)
+  const diagnostic = result.stderr.trim()
+  const namesNoCommit = result.status === NO_COMMIT_ID_STATUS && diagnostic.length === 0
+  assert.ok(
+    result.status === 0 || namesNoCommit,
+    `git get-tar-commit-id failed on ${archivePath} (exit status ${result.status}): ${diagnostic}`,
+  )
+  return result.stdout.trim()
+}
+
+/**
+ * The digest only proves that the archive is the pinned file. Builds and caches are named after the
+ * pinned revision, so the archive must also be of that commit.
+ */
+function resolveMesaArchive(archiveDir: string, pin: MesaUpstreamPin): string {
+  const archivePath = resolveOfflineArchive(archiveDir, "mesa-wink", pin.archiveSha256)
+  const commitId = readArchiveCommitId(archivePath)
+  assert.ok(
+    commitId.length > 0,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): mesa-wink archive ${archivePath} names no commit, expected ${pin.revision}`,
+  )
+  assert.equal(
+    commitId,
+    pin.revision,
+    `Strict offline mode (WAFFLE_UPSTREAM_ARCHIVE_DIR=${archiveDir}): mesa-wink archive is of commit ${commitId}, but the pinned revision is ${pin.revision}`,
+  )
+  return archivePath
+}
+
 function populateMesaSourceDir(mesaDir: string, pin: MesaUpstreamPin): void {
   const archiveDir = process.env.WAFFLE_UPSTREAM_ARCHIVE_DIR
   if (archiveDir !== undefined) {
-    const archivePath = resolveOfflineArchive(archiveDir, "mesa-wink", pin.archiveSha256)
-    extractTarballIntoDir(archivePath, mesaDir)
+    extractTarballIntoDir(resolveMesaArchive(archiveDir, pin), mesaDir)
     return
   }
 
@@ -143,7 +203,7 @@ function populateMesaSourceDir(mesaDir: string, pin: MesaUpstreamPin): void {
     }).status === 0
 
   if (hasLocalRef) {
-    /* Read-only export from local reference clone; never modifies /work/projects/references/. */
+    /* Read-only export from the local clone, which may hold a commit that is not pushed yet. */
     const tar = execFileSync(
       "git",
       ["-C", LOCAL_MESA_REF, "archive", "--format=tar", pin.revision],
@@ -173,7 +233,7 @@ export interface MesaUpstreamPin {
   readonly repository: string
   readonly revision: string
   readonly archive?: string
-  readonly archiveSha256?: string
+  readonly archiveSha256: string
 }
 
 export interface EnsureMesaSourceCacheOptions {
@@ -182,10 +242,15 @@ export interface EnsureMesaSourceCacheOptions {
   readonly populate?: (stageDir: string, pin: MesaUpstreamPin) => void
 }
 
+/**
+ * The identity of the Mesa source in the source cache, the Wink build id and the library stamp. A
+ * corrected archive digest gives a new one, so nothing made from the wrong archive is used again.
+ */
 export function getMesaSourcePins(
   pin: MesaUpstreamPin = sourcesLock.upstreams.mesaWink,
 ): readonly SourcePinEntry[] {
-  return [{ name: "mesaWink", repository: pin.repository, revision: pin.revision }]
+  const { repository, revision, archiveSha256 } = pin
+  return [{ name: "mesaWink", repository, revision, archiveSha256 }]
 }
 
 export function ensureMesaSourceCache(options: EnsureMesaSourceCacheOptions = {}): string {
@@ -287,18 +352,15 @@ function writeWasiCrossFile(
 
 /**
  * Names the SPIR-V to WGSL translator this recipe builds: every pinned source
- * and patch Tint and gex are made from. gex refuses WGSL cache blobs from any
+ * Tint and gex are made from, and every Tint patch. gex refuses WGSL cache blobs from any
  * other id, and the cache file name carries it.
  */
-export function computeWinkBuildId(): string {
-  const patchHashes = (patches: readonly string[]) =>
-    patches.map((relPath) => sha256File(join(packageRoot, relPath)))
+export function computeWinkBuildId(upstreams: WinkUpstreams = sourcesLock.upstreams): string {
   const digest = sha256String(
     JSON.stringify({
-      tint: getTintSourcePins(sourcesLock.upstreams),
-      tintPatches: patchHashes(sourcesLock.upstreams.dawn.patches),
-      mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
-      mesaWinkPatches: patchHashes(sourcesLock.upstreams.mesaWink.patches),
+      tint: getTintSourcePins(upstreams),
+      tintPatches: upstreams.dawn.patches.map((relPath) => sha256File(join(packageRoot, relPath))),
+      mesaWink: getMesaSourcePins(upstreams.mesaWink),
     }),
   )
   return `${WINK_BUILD_ID_PREFIX}${digest.slice(0, WINK_BUILD_ID_HEX_CHARS)}`
@@ -310,14 +372,10 @@ function computeWinkBuildKey(
   sysrootPath: string,
   tint: BuiltTintArtifact,
 ): string {
-  const patchHashes = sourcesLock.upstreams.mesaWink.patches.map((relPath) =>
-    sha256File(join(packageRoot, relPath)),
-  )
   return sha256String(
     JSON.stringify({
       target,
       mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
-      patches: patchHashes,
       license: sourcesLock.upstreams.mesaWink.license,
       licenseTexts: sourcesLock.upstreams.mesaWink.licenseTexts,
       portedLicenses: sourcesLock.upstreams.mesaWink.portedLicenses,
@@ -374,7 +432,7 @@ export function verifyOfflineWinkPreflight(
   target: WasiTarget,
   upstreams: WinkPreflightPins = sourcesLock.upstreams,
 ): void {
-  resolveOfflineArchive(archiveDir, "mesa-wink", upstreams.mesaWink.archiveSha256)
+  resolveMesaArchive(archiveDir, upstreams.mesaWink)
   verifyOfflineTintPreflight(archiveDir, target, upstreams)
 }
 
@@ -424,12 +482,8 @@ export function buildWink(
     NINJA: ninjaPath,
   }
 
-  const cachedMesa = ensureMesaSourceCache()
-  const patchedMesaDir = join(buildRoot, "src/mesa-wink")
-  cloneDirectoryTree(cachedMesa, patchedMesaDir)
-  for (const relPatch of sourcesLock.upstreams.mesaWink.patches) {
-    applyPatchFile(patchedMesaDir, join(packageRoot, relPatch))
-  }
+  const mesaDir = join(buildRoot, "src/mesa-wink")
+  cloneDirectoryTree(ensureMesaSourceCache(), mesaDir)
 
   const webgpuRoot = stageWebGpuIncludeRoot()
   const crossFile = join(buildRoot, `wasi-${target}.cross.ini`)
@@ -441,7 +495,7 @@ export function buildWink(
   const mesonArgs = [
     "setup",
     mesonBuildDir,
-    patchedMesaDir,
+    mesaDir,
     "--cross-file",
     crossFile,
     "-Dbuildtype=release",
@@ -566,12 +620,9 @@ export function buildWink(
     verifyArchiveNoEmscriptenSymbols(cfg.sdk, libWinkPath, `libwink.a (${target})`)
   }
 
-  copyFileSync(
-    join(patchedMesaDir, "src/gallium/targets/wink-wasm/wink.h"),
-    join(includeDir, "wink.h"),
-  )
+  copyFileSync(join(mesaDir, "src/gallium/targets/wink-wasm/wink.h"), join(includeDir, "wink.h"))
   copyFileSync(join(packageRoot, "include/wink_waffle.h"), join(includeDir, "wink_waffle.h"))
-  installWinkNotices(ninjaPath, mesonBuildDir, patchedMesaDir, outDir)
+  installWinkNotices(ninjaPath, mesonBuildDir, mesaDir, outDir)
   writeStamp(outDir, buildKey)
 
   return {

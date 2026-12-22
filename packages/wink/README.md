@@ -1,12 +1,11 @@
 # `@waffle-os/wink`
 
-Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `libwink_tint.a`) and Wayland verification demos built from pinned upstream `MercuryWorkshop/mesa-wink` and Dawn Tint.
+Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `libwink_tint.a`) and Wayland verification demos built from pinned commits of [`waffle-computer/mesa-waffle`](https://github.com/waffle-computer/mesa-waffle) and Dawn Tint.
 
 ## Layout
 
-- `sources.lock.json`: pinned revisions and patch manifests for `mesa-wink`, Dawn Tint, `SPIRV-Tools`, and `SPIRV-Headers`.
+- `sources.lock.json`: pinned revisions, archives and license texts of `mesa-waffle`, Dawn Tint, Abseil, `SPIRV-Tools` and `SPIRV-Headers`, and the list of Tint patches.
 - `patches/tint/`: Dawn Tint WASI build, `texture-formats-tier1` AST reader, optional SPIR-V validation, and a reader that renames what WGSL keeps for itself.
-- `patches/mesa-wink/`: WASI Meson/OS portability, `WINK_BROWSER` guards + `WaitAnyOnly` readbacks, Waffle surface/swap/resize hooks, a back buffer in the browser's preferred canvas format, the recipe's Wink build id as gex's WGSL cache key (`GEX_TINT_ID`), and a live-context count that persists the WGSL cache when the last context goes.
 - `include/wink_waffle.h` & `src/wink_waffle.c`: Waffle platform backend over `libwaffle-webgpu.a` (zero JS glue, zero Emscripten/JSPI imports, adapter feature intersection and limit clamping, Wayland + direct-grant surface binding).
 - `src/wink_wgsl_cache.c`: the persistent WGSL cache file (below).
 - `demos/`:
@@ -15,6 +14,14 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
   - `wink_gl33_scene.c`: OpenGL 3.2 Core (`#version 150 core`) 3D lit scene + offscreen RGBA8 FBO + `GL_R32UI` integer object-ID picking via `glReadPixels` + Wayland presentation.
 - `tests/wink_last_frame_test.c`: swaps a given number of frames and then nothing, for the browser test that looks at what a visible, hidden, closed or lost window shows.
 - `tests/wink_blender_caps.c`: `wink-blender-caps`, which answers whether Blender 5.2.6's OpenGL backend starts on the current WebGPU device. It repeats GHOST's core 4.6 to 4.3 context requests and the four `GLBackend::platform_init` checks (GL ≥ 4.3, ≥ 12 SSBO bindings, `GL_ARB_shader_draw_parameters`, `GL_ARB_clip_control`). It then prints one `WINK_BLENDER_CAPS` JSON receipt with the adapter, its limits, the GL versions Wink offers, the WebGPU caps that hold GL below 4.3, and each check's result. Exit code 0 means Blender would start; 3 means it would refuse.
+
+## Changing Mesa
+
+Mesa's source comes from the `waffle` branch of [`waffle-computer/mesa-waffle`](https://github.com/waffle-computer/mesa-waffle), a fork of [`MercuryWorkshop/mesa-wink`](https://github.com/MercuryWorkshop/mesa-wink). Each change is a commit there. They cover the WASI build, Waffle's window surfaces, the WGSL cache and fixes to the WebGPU driver. To see them all, compare the pinned commit with upstream commit `83a665eef4d10496044cdcc35fa69aa0b375e56e`.
+
+To try a commit before it is pushed, have it in a local clone at `/work/projects/mesa-waffle`, change only `mesaWink.revision` in `sources.lock.json`, and build with `WAFFLE_UPSTREAM_ARCHIVE_DIR` unset. The build reads the commit from the clone.
+
+To pin it, push it to the fork and download `https://github.com/waffle-computer/mesa-waffle/archive/<revision>.tar.gz`. Then set `mesaWink.archive` to that URL, `mesaWink.archiveSha256` to the download's SHA-256, and `graphicsArchiveBytes.mesaWink` in `packages/blender/sources.lock.json` to its size in bytes. Offline builds read the archive, and they stop if it is not of the pinned `revision`. They need `git` on `PATH` to read the commit id in it.
 
 ## Shared buffers
 
@@ -38,7 +45,7 @@ Windows need `@waffle-os/runtime` 0.0.206 or later, the first version where a ne
 
 Tint's SPIR-V to WGSL translation is most of a shader compile. gex keeps its answers in memory, and every Wink program on Waffle keeps them across runs in `$XDG_CACHE_HOME/wink/wgsl-<build id>-<caps hash>.bin` (`$HOME/.cache` when `XDG_CACHE_HOME` is unset or relative; no cache without `HOME`).
 
-- The build id is a hash of every Tint and Mesa-Wink pin and patch, computed by `scripts/build-wink.ts`. gex embeds the same id in each blob and refuses blobs from any other build.
+- The build id is a hash of every Tint and Mesa pin and every Tint patch, computed by `scripts/build-wink.ts`. gex embeds the same id in each blob and refuses blobs from any other build.
 - The caps hash covers the device's WebGPU limits and the features Wink enabled.
 - The file is loaded when Wink acquires its device. When the last GL context is destroyed, it is rewritten only if this process translated something since it was read: a full dump of gex's cache, written to a temp file and renamed over the old one.
 - A missing, refused or unreadable file, a symlink, or a file over twice gex's WGSL budget is ignored and replaced on the next write. Two programs writing at once each install a complete file; the last one wins.

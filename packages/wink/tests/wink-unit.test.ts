@@ -49,6 +49,7 @@ import {
   getMesaSourcePins,
   type MesaUpstreamPin,
 } from "../scripts/build-wink.ts"
+import { createMesaFixture, MESA_FIXTURE_SOURCE } from "./mesa-fixture.ts"
 import { buildWinkDemos, buildWinkLifecycleTestWasm } from "../scripts/build-demos.ts"
 import {
   assertNoDebugOrNameCustomSections,
@@ -246,12 +247,9 @@ function testTintNestedPinCacheInvalidation(): void {
 
 function testMesaAtomicCacheRaceAndPinChange(): void {
   withTempDir("wink-mesa-cache-", (cacheDir) => {
-    const pinA = {
-      repository: sourcesLock.upstreams.mesaWink.repository,
-      revision: sourcesLock.upstreams.mesaWink.revision,
-    }
+    const pinA = sourcesLock.upstreams.mesaWink
     const pinB = {
-      repository: pinA.repository,
+      ...pinA,
       revision: "1111111111111111111111111111111111111111",
     }
     const resolvedA = resolvePinnedSourceCache(cacheDir, "mesa-wink", getMesaSourcePins(pinA))
@@ -345,10 +343,7 @@ async function testConcurrentStaleCacheRepairPreservesWinner(): Promise<void> {
   let childProc: ReturnType<typeof Bun.spawn> | undefined
   let childExited = false
   try {
-    const pins = getMesaSourcePins({
-      repository: sourcesLock.upstreams.mesaWink.repository,
-      revision: sourcesLock.upstreams.mesaWink.revision,
-    })
+    const pins = getMesaSourcePins()
     const resolved = resolvePinnedSourceCache(root, "mesa-wink", pins)
     const contendedFlag = join(root, "child-contended.flag")
 
@@ -421,6 +416,8 @@ function testSmokeReportRejectsDrift(): void {
 }
 
 const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
+/** Reading a tarball's commit id uses git without the network, so the trap runs the real one. */
+const LOCAL_GIT_PASS_THROUGH = `[ "$1" = get-tar-commit-id ] && exec ${JSON.stringify(Bun.which("git"))} "$@"\n`
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/
 
 function createNetworkTrapBin(trapDir: string): {
@@ -434,7 +431,7 @@ function createNetworkTrapBin(trapDir: string): {
     const scriptPath = join(binDir, cmd)
     writeFileSync(
       scriptPath,
-      `#!/bin/sh\necho "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
+      `#!/bin/sh\n${LOCAL_GIT_PASS_THROUGH}echo "${cmd} $*" >> ${JSON.stringify(logFile)}\nexit 99\n`,
     )
     chmodSync(scriptPath, 0o755)
   }
@@ -548,29 +545,6 @@ function withNetworkTrapped<T>(
   }
 }
 
-function createOfflineTarball(
-  archiveDir: string,
-  topDirName: string,
-  markerFile: string,
-  markerContent: string,
-): string {
-  const stageParent = mkdtempSync(join(archiveDir, ".tar-src-"))
-  try {
-    const topDir = join(stageParent, topDirName)
-    const targetPath = join(topDir, markerFile)
-    mkdirSync(join(targetPath, ".."), { recursive: true })
-    writeFileSync(targetPath, markerContent)
-    const tmpTar = join(stageParent, `${topDirName}.tar.gz`)
-    execFileSync("tar", ["-czf", tmpTar, "-C", stageParent, topDirName])
-    const bytes = readFileSync(tmpTar)
-    const sha = sha256Bytes(bytes)
-    writeFileSync(join(archiveDir, `${sha}.tar.gz`), bytes)
-    return sha
-  } finally {
-    rmSync(stageParent, { recursive: true, force: true })
-  }
-}
-
 function assertCheckedInWinkArchivePins(): void {
   const entries = [
     sourcesLock.upstreams.mesaWink,
@@ -590,19 +564,15 @@ function testWinkOfflineArchiveEnforcement(): void {
   withTempDir("wink-offline-archives-", (root) => {
     const archiveDir = join(root, "archives")
     mkdirSync(archiveDir, { recursive: true })
-    const mesaSha = createOfflineTarball(
-      archiveDir,
-      "mesa-wink-test",
-      "meson.build",
-      "project('m')\n",
-    )
+    const mesa = createMesaFixture(join(root, "mesa"))
+    const mesaRevision = mesa.commit("project('m')\n")
     const dawnArchiveDir = join(root, "real-tint-archives")
     stageRealTintArchives(dawnArchiveDir)
 
     const mesaPin: MesaUpstreamPin = {
       repository: "https://invalid.example.test/mesa-wink.git",
-      revision: sourcesLock.upstreams.mesaWink.revision,
-      archiveSha256: mesaSha,
+      revision: mesaRevision,
+      archiveSha256: mesa.archive(mesaRevision, archiveDir),
     }
 
     /* 1. Complete verified archives populate cold caches offline with zero git/network calls. */
@@ -615,7 +585,7 @@ function testWinkOfflineArchiveEnforcement(): void {
         return dir
       },
     )
-    assert.ok(existsSync(join(mesaDir, "meson.build")))
+    assert.ok(existsSync(join(mesaDir, MESA_FIXTURE_SOURCE)))
 
     /* Populate a cold Tint cache strictly using the real checked-in sources.lock.json digests. */
     const dawnDir = withNetworkTrapped(

@@ -2,31 +2,52 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import {
-  formatHardwareReceipt,
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
   HARDWARE_VERDICT,
+  reportKnownLimitationSkips,
   verifyHardwareQualification,
-  writeHardwareReceipt,
   type HardwareReceiptFile,
   type VerifyHardwareQualificationOptions,
 } from "./hardware-qualification-receipt.ts"
 import { verifyCommittedHardwareReceipts } from "./program-release.ts"
 import {
+  BLENDER_HARDWARE_GL_CHECKS,
+  BLENDER_HARDWARE_SUITES,
   HARDWARE_PROFILE,
   NO_HARDWARE_REQUIREMENT,
+  QUALIFICATION_POLICY_BY_FAMILY,
   type HardwareProfile,
   type HardwareRequirement,
+  type KnownLimitation,
 } from "./qualification-policy.ts"
+import {
+  blenderReceiptInput,
+  digest,
+  LIMITED_SCENE,
+  limitedMatrix,
+  passingMatrix,
+  writeMatrix,
+  type FixtureMatrix,
+} from "./scene-matrix-fixture.ts"
 
 const RELEASED_SHA = "a".repeat(64)
 const OTHER_SHA = "b".repeat(64)
 const ANCESTOR_COMMIT = "1".repeat(40)
 const UNRELATED_COMMIT = "2".repeat(40)
 const PROGRAM_ID = "awk"
+const REQUIRED_GL_CHECK = "framebufferComplete"
+const REQUIRED_SUITE = "conformance"
+// The scene folders hold hundreds of files, which a busy disk writes slowly.
+setDefaultTimeout(60_000)
+
+function suite(overrides: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
+  const merged = { name: REQUIRED_SUITE, passed: 10, failed: 0, skipped: [], ...overrides }
+  return { planned: merged.passed + merged.failed + merged.skipped.length, ...merged }
+}
 
 function receiptFile(
   profile: HardwareProfile,
@@ -48,8 +69,9 @@ function receiptFile(
     },
     gl: { version: "3.3", profile: "core", checks: { framebufferComplete: true } },
     errors: { webgpu: 0, bindFailed: 0 },
-    suites: [{ name: "conformance", passed: 12, failed: 0 }],
+    suites: [suite({ passed: 12 })],
     benchmarks: { frameMs: 7.5 },
+    sceneInventorySha256: null,
     verdict: HARDWARE_VERDICT.PASS,
     ...overrides,
   }
@@ -58,9 +80,6 @@ function receiptFile(
     text: `${JSON.stringify(receipt, null, 2)}\n`,
   }
 }
-
-const REQUIRED_GL_CHECK = "framebufferComplete"
-const REQUIRED_SUITE = "conformance"
 
 function requirement(
   profiles: readonly HardwareProfile[],
@@ -128,9 +147,10 @@ describe("hardware qualification receipts", () => {
   })
 
   test("rejects a failing verdict", () => {
-    expect(() =>
-      verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { verdict: HARDWARE_VERDICT.FAIL })]),
-    ).toThrow(/verdict is "fail"/)
+    const failing = { verdict: HARDWARE_VERDICT.FAIL, suites: [suite({ failed: 1 })] }
+    expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, failing)])).toThrow(
+      /verdict is "fail"$/,
+    )
   })
 
   test("rejects a pass verdict that contradicts the recorded evidence", () => {
@@ -142,8 +162,13 @@ describe("hardware qualification receipts", () => {
       [{ errors: { webgpu: 1, bindFailed: 0 } }, /passes with WebGPU errors/],
       [{ errors: { webgpu: 0, bindFailed: 2 } }, /passes with bind=failed contexts/],
       [
-        { suites: [{ name: "conformance", passed: 11, failed: 1 }] },
-        /passes with failing suites: conformance/,
+        { suites: [suite({ passed: 11, failed: 1 })] },
+        /verdict is "pass" but its suites amount to "fail"/,
+      ],
+      [{ verdict: HARDWARE_VERDICT.FAIL }, /verdict is "fail" but its suites amount to "pass"/],
+      [
+        { suites: [suite({ planned: 11 })] },
+        /planned disagrees with its passed, failed and skipped/,
       ],
     ]
     for (const [overrides, message] of cases) {
@@ -160,14 +185,8 @@ describe("hardware qualification receipts", () => {
     const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
       [gl({}), /passes with no GL checks/],
       [gl({ depthTexture: true }), /missing required GL checks: framebufferComplete/],
-      [
-        { suites: [{ name: REQUIRED_SUITE, passed: 0, failed: 0 }] },
-        /passes with suites that ran no tests: conformance/,
-      ],
-      [
-        { suites: [{ name: "smoke", passed: 4, failed: 0 }] },
-        /missing required suites: conformance/,
-      ],
+      [{ suites: [suite({ passed: 0 })] }, /passes with suites that ran no tests: conformance/],
+      [{ suites: [suite({ name: "smoke" })] }, /missing required suites: conformance/],
     ]
     for (const [overrides, message] of cases) {
       expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, overrides)])).toThrow(
@@ -191,6 +210,7 @@ describe("hardware qualification receipts", () => {
       receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, {
         wasmSha256: OTHER_SHA,
         sourceCommit: UNRELATED_COMMIT,
+        suites: [suite({ failed: 1 })],
         verdict: HARDWARE_VERDICT.FAIL,
       }),
       receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN),
@@ -209,6 +229,215 @@ describe("hardware qualification receipts", () => {
     expect(() =>
       verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { notes: "looked fine" })]),
     ).toThrow(/notes/)
+  })
+
+  test("rejects a suite listed twice", () => {
+    const suites = [suite(), suite()]
+    expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { suites })])).toThrow(
+      /duplicate suite "conformance"/,
+    )
+  })
+
+  test("rejects receipts of the previous schema", () => {
+    const schema = "waffle-hardware-qualification/1"
+    expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { schema })])).toThrow(
+      /schema mismatch/,
+    )
+  })
+})
+
+const M1_ADAPTER = { vendor: "apple", architecture: "metal-3", description: "Apple M1", limits: {} }
+const LIMITATION: KnownLimitation = {
+  id: "equal-depth",
+  reason: "Depth moves by one step.",
+  profile: HARDWARE_PROFILE.M1_METAL,
+  suite: REQUIRED_SUITE,
+  adapter: { vendor: M1_ADAPTER.vendor, architecture: M1_ADAPTER.architecture },
+}
+
+function side(pixels: number, overrides: Readonly<Record<string, unknown>> = {}) {
+  const image = "d".repeat(64)
+  return {
+    image,
+    passed: pixels === 0,
+    failingPixels: pixels,
+    attributedPixels: pixels,
+    ...overrides,
+  }
+}
+
+function skip(test: string, overrides: Readonly<Record<string, unknown>> = {}) {
+  return {
+    test,
+    limitation: LIMITATION.id,
+    image: "c".repeat(64),
+    native: side(72),
+    reference: side(0),
+    evidence: { file: "scene.json", sha256: "e".repeat(64) },
+    ...overrides,
+  }
+}
+
+function limitedReceipt(
+  skipped: readonly unknown[],
+  profile: HardwareProfile = HARDWARE_PROFILE.M1_METAL,
+  overrides: Readonly<Record<string, unknown>> = {},
+): HardwareReceiptFile {
+  return receiptFile(profile, {
+    adapter: M1_ADAPTER,
+    suites: [suite({ skipped })],
+    verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
+    ...overrides,
+  })
+}
+
+describe("the scene plan a receipt was scored on", () => {
+  const plan = "d".repeat(64)
+  const otherPlan = "e".repeat(64)
+  const { M1_METAL, PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
+  const sceneInventorySha256 = { [PC_NVIDIA_VULKAN]: plan, [M1_METAL]: otherPlan }
+  const check = (scored: string | null, policy: Partial<HardwareRequirement>) =>
+    verify([receiptFile(PC_NVIDIA_VULKAN, { sceneInventorySha256: scored })], undefined, policy)
+
+  test("accepts the policy's digest for the receipt's own profile", () => {
+    expect(check(plan, { sceneInventorySha256 })[0]!.sceneInventorySha256).toBe(plan)
+  })
+
+  test("rejects another profile's plan, a missing plan and a plan the policy does not have", () => {
+    const mismatch = /was not scored on the full scene plan in the hardware policy/
+    expect(() => check(otherPlan, { sceneInventorySha256 })).toThrow(mismatch)
+    expect(() => check(null, { sceneInventorySha256 })).toThrow(mismatch)
+    expect(() => check(plan, {})).toThrow(mismatch)
+    expect(() => check("full", { sceneInventorySha256 })).toThrow(/sceneInventorySha256/)
+  })
+})
+
+describe("skips for a known limitation", () => {
+  const profiles = [HARDWARE_PROFILE.M1_METAL]
+  const verifyLimited = (
+    receipt: HardwareReceiptFile,
+    knownLimitation: KnownLimitation | undefined = LIMITATION,
+  ) => verify([receipt], profiles, { knownLimitation })
+
+  test("accepts covered skips and names them without counting them as passed", () => {
+    const bound = verifyLimited(limitedReceipt([skip("hair/a"), skip("hair/b")]))
+    expect(bound[0]!.verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
+    expect(bound[0]!.suites[0]).toMatchObject({ planned: 12, passed: 10, failed: 0 })
+    expect(reportKnownLimitationSkips(bound, LIMITATION)).toEqual([
+      {
+        family: FAMILY.AWK,
+        profile: HARDWARE_PROFILE.M1_METAL,
+        suite: REQUIRED_SUITE,
+        limitation: LIMITATION.id,
+        reason: LIMITATION.reason,
+        skippedCount: 2,
+        skippedTests: ["hair/a", "hair/b"].map((test) => ({
+          test,
+          evidence: { file: "scene.json", sha256: "e".repeat(64) },
+        })),
+      },
+    ])
+  })
+
+  test("rejects every skip once the policy entry is deleted", () => {
+    expect(() => verify([limitedReceipt([skip("hair/a")])], profiles)).toThrow(
+      /skips tests in "conformance" that no known limitation covers: hair\/a/,
+    )
+  })
+
+  test("rejects a skip on another profile, suite, adapter or limitation", () => {
+    const uncovered = /no known limitation covers: hair\/a/
+    const rows = [skip("hair/a")]
+    const policies: readonly Partial<KnownLimitation>[] = [
+      { profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN },
+      { suite: "smoke" },
+      { adapter: { vendor: "nvidia", architecture: M1_ADAPTER.architecture } },
+      { adapter: { vendor: M1_ADAPTER.vendor, architecture: "metal-4" } },
+      { id: "sampler-stripe" },
+    ]
+    for (const override of policies) {
+      expect(() => verifyLimited(limitedReceipt(rows), { ...LIMITATION, ...override })).toThrow(
+        uncovered,
+      )
+    }
+    expect(() =>
+      verify([limitedReceipt(rows, HARDWARE_PROFILE.PC_NVIDIA_VULKAN)], undefined, {
+        knownLimitation: LIMITATION,
+      }),
+    ).toThrow(uncovered)
+  })
+
+  test("rejects an RTX failure beside a valid M1 skip", () => {
+    const rtx = receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, {
+      suites: [suite({ failed: 1 })],
+      verdict: HARDWARE_VERDICT.FAIL,
+    })
+    expect(() =>
+      verify(
+        [limitedReceipt([skip("hair/a")]), rtx],
+        [HARDWARE_PROFILE.M1_METAL, HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
+        { knownLimitation: LIMITATION },
+      ),
+    ).toThrow(/pc-nvidia-vulkan\.json verdict is "fail"/)
+  })
+
+  test("still requires passing tests, GL checks and zero errors beside a skip", () => {
+    const rows = [skip("hair/a")]
+    const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
+      [{ suites: [suite({ passed: 0, skipped: rows })] }, /suites that ran no tests/],
+      [{ errors: { webgpu: 1, bindFailed: 0 } }, /WebGPU errors/],
+      [
+        { gl: { version: "4.6", profile: "core", checks: { [REQUIRED_GL_CHECK]: false } } },
+        /failing GL checks/,
+      ],
+    ]
+    for (const [overrides, message] of cases) {
+      expect(() => verifyLimited(limitedReceipt(rows, undefined, overrides))).toThrow(message)
+    }
+  })
+
+  test("rejects rows and verdicts that contradict each other", () => {
+    const row = skip("hair/a")
+    const cases: readonly [HardwareReceiptFile, RegExp][] = [
+      [limitedReceipt([row, row]), /duplicate scene "hair\/a"/],
+      [limitedReceipt([skip("hair/a", { native: side(0) })]), /failed no comparison/],
+      [
+        limitedReceipt([skip("hair/a", { native: side(2, { passed: true }) })]),
+        /failed no comparison/,
+      ],
+      [
+        limitedReceipt([skip("hair/a", { native: side(72, { attributedPixels: 71 }) })]),
+        /failing pixels that are not attributed/,
+      ],
+      [
+        limitedReceipt([skip("hair/a", { reference: side(9, { attributedPixels: 8 }) })]),
+        /failing pixels that are not attributed/,
+      ],
+      [
+        limitedReceipt([row], undefined, { verdict: HARDWARE_VERDICT.PASS }),
+        /verdict is "pass" but its suites amount to "known-limitation"/,
+      ],
+      [
+        limitedReceipt([row], undefined, { suites: [suite({ planned: 10, skipped: [row] })] }),
+        /planned disagrees/,
+      ],
+    ]
+    for (const [receipt, message] of cases) {
+      expect(() => verifyLimited(receipt)).toThrow(message)
+    }
+  })
+
+  test("grants exactly one skip in the whole release policy", () => {
+    const granted = Object.entries(QUALIFICATION_POLICY_BY_FAMILY).filter(
+      ([, policy]) => policy.hardware.knownLimitation,
+    )
+    expect(granted.map(([family]) => family)).toEqual([FAMILY.BLENDER])
+    expect(granted[0]![1].hardware.knownLimitation).toMatchObject({
+      id: "m1-metal-equal-depth",
+      profile: HARDWARE_PROFILE.M1_METAL,
+      suite: "eevee-render",
+      adapter: { vendor: "apple", architecture: "metal-3" },
+    })
   })
 })
 
@@ -255,7 +484,7 @@ describe("committed hardware receipts at release assembly", () => {
         receiptText(sideCommit),
         "record receipt from a side branch",
       )
-      const check = (commit: string): void =>
+      const check = (commit: string) =>
         verifyCommittedHardwareReceipts({
           repoRoot: repo,
           releaseCommit: commit,
@@ -274,74 +503,13 @@ describe("committed hardware receipts at release assembly", () => {
     }
   })
 
-  test("accepts blender receipts, rejects duplicate suites/requirements, and supports emit/validate CLI", () => {
-    const blenderChecks = [
-      "glVersionAtLeast43",
-      "shaderStorageBlocksAtLeast12",
-      "arbShaderDrawParameters",
-      "arbClipControl",
-    ] as const
-    const blenderSuites = ["gui-first-light", "workbench-modeling", "eevee-render"] as const
-    const makeBlenderReceipt = (
-      profile: HardwareProfile,
-      sourceCommit: string,
-      overrides: Readonly<Record<string, unknown>> = {},
-    ) => ({
-      schema: HARDWARE_RECEIPT_SCHEMA,
-      family: FAMILY.BLENDER,
-      profile,
-      sourceCommit,
-      program: "blender",
-      wasmSha256: RELEASED_SHA,
-      browser: { name: "chromium", version: "159.0.8154.6" },
-      adapter: {
-        vendor: profile === HARDWARE_PROFILE.PC_NVIDIA_VULKAN ? "nvidia" : "apple",
-        architecture: profile === HARDWARE_PROFILE.PC_NVIDIA_VULKAN ? "ampere" : "metal-3",
-        description: profile,
-        limits: { maxComputeInvocationsPerWorkgroup: 1024, maxTextureDimension2D: 16384 },
-      },
-      gl: {
-        version: "4.6",
-        profile: "core",
-        checks: Object.fromEntries(blenderChecks.map((check) => [check, true])),
-      },
-      errors: { webgpu: 0, bindFailed: 0 },
-      suites: blenderSuites.map((suite) => ({ name: suite, passed: 10, failed: 0 })),
-      benchmarks: { coldFirstFrameMs: 4100, warmFirstFrameMs: 2900, orbitFps: 58 },
-      verdict: HARDWARE_VERDICT.PASS,
-      ...overrides,
-    })
-
-    // Duplicate suite names fail parsing; duplicate requirement entries fail closed.
-    expect(() =>
-      formatHardwareReceipt(
-        makeBlenderReceipt(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, ANCESTOR_COMMIT, {
-          suites: [
-            { name: "gui-first-light", passed: 5, failed: 0 },
-            { name: "gui-first-light", passed: 5, failed: 0 },
-          ],
-        }),
-      ),
-    ).toThrow(/duplicate suite "gui-first-light"/)
-
-    const formattedPc = formatHardwareReceipt(
-      makeBlenderReceipt(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, ANCESTOR_COMMIT),
-      { requirement: { glChecks: blenderChecks, suites: blenderSuites } },
-    )
-    expect(formattedPc.receipt.family).toBe(FAMILY.BLENDER)
-    expect(() =>
-      verifyHardwareQualification({
-        family: FAMILY.BLENDER,
-        requirement: {
-          profiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
-          glChecks: blenderChecks,
-          suites: blenderSuites,
-        },
-        releasedWasmSha256: new Map([["blender", RELEASED_SHA]]),
-        receipts: [{ path: "pc.json", text: formattedPc.text }],
-        isReleaseAncestor: () => true,
-      }),
-    ).toThrow(/duplicate entry "pc-nvidia-vulkan"/)
+  test("rejects duplicate profiles and supports the emit/validate CLI for blender", () => {
+    const blenderChecks = BLENDER_HARDWARE_GL_CHECKS
+    const blenderSuites = BLENDER_HARDWARE_SUITES
+    const { wasmSha256 } = blenderReceiptInput(HARDWARE_PROFILE.M1_METAL, ANCESTOR_COMMIT)
+    const { PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
+    const repeated = [PC_NVIDIA_VULKAN, PC_NVIDIA_VULKAN]
+    expect(() => verify([], repeated)).toThrow(/duplicate entry "pc-nvidia-vulkan"/)
 
     // Exercise the real emit + validate CLI end-to-end against a temporary Git repo.
     const cliPath = resolve(import.meta.dirname, "hardware-qualification-receipt.ts")
@@ -351,7 +519,6 @@ describe("committed hardware receipts at release assembly", () => {
       git(repo, ["config", "user.email", "test@waffleos.dev"])
       git(repo, ["config", "user.name", "Hardware Receipt CLI Test"])
       const buildCommit = commitFile(repo, "packages/blender/recipe.txt", "blender\n", "build")
-      const rawPcPath = join(repo, "raw-pc.json")
       const emittedPcPath = join(
         repo,
         HARDWARE_RECEIPT_ROOT,
@@ -364,77 +531,85 @@ describe("committed hardware receipts at release assembly", () => {
         FAMILY.BLENDER,
         `${HARDWARE_PROFILE.M1_METAL}.json`,
       )
-      writeFileSync(
-        rawPcPath,
-        JSON.stringify(makeBlenderReceipt(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, buildCommit)),
-      )
       const checkFlags = blenderChecks.flatMap((check) => ["--gl-check", check])
-      const suiteFlags = blenderSuites.flatMap((suite) => ["--suite", suite])
-      execFileSync(
-        process.execPath,
-        [
-          cliPath,
-          "emit",
-          "--input",
-          rawPcPath,
-          "--output",
-          emittedPcPath,
-          ...checkFlags,
-          ...suiteFlags,
-        ],
-        { cwd: repo, encoding: "utf8" },
-      )
-      writeHardwareReceipt(
-        emittedM1Path,
-        makeBlenderReceipt(HARDWARE_PROFILE.M1_METAL, buildCommit),
-        { requirement: { glChecks: blenderChecks, suites: blenderSuites } },
-      )
+      const suiteFlags = blenderSuites.flatMap((name) => ["--suite", name])
+      const runCli = (args: readonly string[]) =>
+        execFileSync(process.execPath, [cliPath].concat(args), {
+          cwd: repo,
+          encoding: "utf8",
+          stdio: "pipe",
+        })
+      const emitMatrix = (matrix: FixtureMatrix, output: string) => {
+        const { sceneFolders, attributions } = writeMatrix(repo, matrix)
+        const input = `${output}.input`
+        mkdirSync(dirname(output), { recursive: true })
+        writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, buildCommit)))
+        runCli(
+          ["emit", "--input", input, "--output", output].concat(
+            attributions.flatMap((path) => ["--attribution", path]),
+            sceneFolders,
+            checkFlags,
+            suiteFlags,
+          ),
+        )
+      }
+      emitMatrix(passingMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
+      emitMatrix(limitedMatrix(HARDWARE_PROFILE.M1_METAL), emittedM1Path)
       const releaseCommit = commitFile(
         repo,
         "release.txt",
         "release\n",
         "release commit descending from buildCommit",
       )
-      const validateOutput = execFileSync(
-        process.execPath,
-        [
-          cliPath,
-          "validate",
-          emittedPcPath,
-          emittedM1Path,
-          "--family",
-          FAMILY.BLENDER,
-          "--wasm-sha256",
-          `blender=${RELEASED_SHA}`,
-          "--profile",
-          HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
-          "--profile",
-          HARDWARE_PROFILE.M1_METAL,
-          ...checkFlags,
-          ...suiteFlags,
-          "--release-commit",
-          releaseCommit,
-          "--repo-root",
-          repo,
-        ],
-        { cwd: repo, encoding: "utf8" },
+      // The fixture writes its one attribution under this name.
+      const [attribution] = limitedMatrix(HARDWARE_PROFILE.M1_METAL).attributions
+      const evidence = {
+        file: "attribution-0.json",
+        sha256: digest(JSON.stringify(attribution)),
+      }
+      const validateArgs = ["validate"].concat(
+        [emittedPcPath, emittedM1Path],
+        ["--family", FAMILY.BLENDER, "--wasm-sha256", `blender=${wasmSha256}`],
+        ["--profile", PC_NVIDIA_VULKAN, "--profile", HARDWARE_PROFILE.M1_METAL],
+        checkFlags,
+        suiteFlags,
+        ["--release-commit", releaseCommit, "--repo-root", repo],
       )
-      expect(JSON.parse(validateOutput)).toEqual({
+      expect(JSON.parse(runCli(validateArgs))).toEqual({
         ok: true,
         family: FAMILY.BLENDER,
         releaseCommit,
         boundProfiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
+        knownLimitations: [
+          {
+            family: FAMILY.BLENDER,
+            profile: HARDWARE_PROFILE.M1_METAL,
+            suite: "eevee-render",
+            limitation: "m1-metal-equal-depth",
+            reason: expect.stringContaining("Metal on Apple M1"),
+            skippedCount: 1,
+            skippedTests: [{ test: LIMITED_SCENE, evidence }],
+          },
+        ],
       })
       expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
+
+      // The CLI writes a family without a scene matrix as is. Blender needs its scene folders.
+      const awkInput = JSON.parse(receiptFile(PC_NVIDIA_VULKAN).text)
+      delete awkInput.verdict
+      delete awkInput.sceneInventorySha256
+      const awkInputPath = join(repo, "raw-awk.json")
+      const awkOutputPath = join(repo, "out", "awk.json")
+      writeFileSync(awkInputPath, JSON.stringify(awkInput))
+      const awkArgs = ["emit", "--input", awkInputPath, "--output", awkOutputPath]
+      runCli(awkArgs)
+      expect(JSON.parse(readFileSync(awkOutputPath, "utf8")).verdict).toBe(HARDWARE_VERDICT.PASS)
+      const blenderInputPath = `${emittedPcPath}.input`
 
       // Negative CLI checks: wrong sha, omitted --profile, omitted/duplicate --wasm-sha256, and trailing --output fail closed.
       const runCliExpectFailure = (cliArgs: readonly string[]) => {
         try {
-          execFileSync(process.execPath, [cliPath, ...cliArgs], {
-            cwd: repo,
-            stdio: "pipe",
-            encoding: "utf8",
-          })
+          runCli(cliArgs)
         } catch (error) {
           const stderr = (error as { readonly stderr?: string | Buffer }).stderr
           if (typeof stderr === "string") return stderr
@@ -499,7 +674,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--family",
           FAMILY.BLENDER,
           "--wasm-sha256",
-          `blender=${RELEASED_SHA}`,
+          `blender=${wasmSha256}`,
           "--wasm-sha256",
           `blender=${OTHER_SHA}`,
           "--profile",
@@ -519,7 +694,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--family",
           FAMILY.BLENDER,
           "--wasm-sha256",
-          `blender=${RELEASED_SHA}`,
+          `blender=${wasmSha256}`,
           "--profile",
           HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
           ...checkFlags,
@@ -537,7 +712,7 @@ describe("committed hardware receipts at release assembly", () => {
           "--family",
           FAMILY.BLENDER,
           "--wasm-sha256",
-          `blender=${RELEASED_SHA}`,
+          `blender=${wasmSha256}`,
           "--profile",
           HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
           ...checkFlags,
@@ -547,7 +722,12 @@ describe("committed hardware receipts at release assembly", () => {
           "--release-commit",
         ]),
       ).toMatch(/--release-commit/)
-      expect(runCliExpectFailure(["emit", "--input", rawPcPath, "--output"])).toMatch(/--output/)
+      expect(runCliExpectFailure(["emit", "--input", blenderInputPath])).toMatch(
+        /blender requires scene folders for "eevee-render"/,
+      )
+      expect(runCliExpectFailure(["emit", "--input", emittedPcPath, "--output"])).toMatch(
+        /--output/,
+      )
     } finally {
       rmSync(repo, { recursive: true, force: true })
     }
