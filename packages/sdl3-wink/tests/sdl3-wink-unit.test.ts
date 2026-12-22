@@ -35,6 +35,7 @@ import {
 import { buildSdl3, ensureSdlSourceCache, type SdlUpstreamPin } from "../scripts/build-sdl3.ts"
 import { buildSdl3ContractTestWasm, buildSdl3Demo } from "../scripts/build-demo.ts"
 import { assertNoDebugOrNameCustomSections } from "../../wink/scripts/wasm-sections.ts"
+import { createMesaFixture } from "../../wink/tests/mesa-fixture.ts"
 import { runtimePackageRoot } from "../scripts/common.ts"
 import { startMultiWindowWaylandCompositor } from "./wayland-compositor.ts"
 
@@ -130,16 +131,7 @@ function createPinnedTarball(
     writeFileSync(join(srcRoot, relPath), content)
   }
   const rawTarPath = join(workDir, `${topDirName}.tar.gz`)
-  const commitOption = `--pax-option=comment=${TEST_REV}`
-  execFileSync("tar", [
-    "-czf",
-    rawTarPath,
-    "--format=pax",
-    commitOption,
-    "-C",
-    join(workDir, "src"),
-    topDirName,
-  ])
+  execFileSync("tar", ["-czf", rawTarPath, "-C", join(workDir, "src"), topDirName])
   const sha256 = sha256Bytes(readFileSync(rawTarPath))
   const archivePath = join(workDir, `${sha256}.tar.gz`)
   writeFileSync(archivePath, readFileSync(rawTarPath))
@@ -577,8 +569,14 @@ function createPreflightFixtures(root: string, archives: string) {
     "wayland-protocols": waylandPin("wayland-protocols"),
     libxkbcommon: waylandPin("libxkbcommon"),
   }
+  const mesa = createMesaFixture(join(root, "mesa"))
+  const mesaRevision = mesa.commit("project('m')\n")
   const wink = {
-    mesaWink: sourcePin("mesa-wink"),
+    mesaWink: {
+      repository: TEST_REPO,
+      revision: mesaRevision,
+      archiveSha256: mesa.archive(mesaRevision, fixtures),
+    },
     dawn: sourcePin("dawn"),
     abseilCpp: sourcePin("abseil-cpp"),
     spirvTools: sourcePin("spirv-tools"),
@@ -593,8 +591,10 @@ function createPreflightFixtures(root: string, archives: string) {
   return { wayland, sdl3, wink, stage }
 }
 
-async function checkColdBuildRefusals(root: string, archives: string): Promise<void> {
-  const { wayland, sdl3, wink, stage } = createPreflightFixtures(root, archives)
+async function checkColdBuildRefusals(
+  archives: string,
+  { wayland, sdl3, wink, stage }: ReturnType<typeof createPreflightFixtures>,
+): Promise<void> {
   let installerCalls = 0
   const runInstaller: SysrootInstaller = () => {
     installerCalls += 1
@@ -643,8 +643,9 @@ async function testColdBuildEntrypointsOfflineNetworkTrapped(): Promise<void> {
     WAFFLE_DEV_SYSROOT: undefined,
   }
   try {
+    const fixtures = createPreflightFixtures(root, archives)
     await withAsyncNetworkTrapped(root, env, async (logFile) => {
-      await checkColdBuildRefusals(root, archives)
+      await checkColdBuildRefusals(archives, fixtures)
       assert.equal(existsSync(logFile), false, "Network attempted during offline preflight")
     })
   } finally {

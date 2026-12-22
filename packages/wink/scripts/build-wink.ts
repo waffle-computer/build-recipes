@@ -66,6 +66,7 @@ const GIT_ARCHIVE_MAX_BUFFER_BYTES = 512 * 1024 * 1024
 const ARCHIVE_HEAD_BYTES = 64 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
 const WINK_BUILD_ID_HEX_CHARS = 16
+type WinkUpstreams = typeof sourcesLock.upstreams
 const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
 
 export const WINK_NOTICES_LIBRARY = "wink"
@@ -149,6 +150,9 @@ function readArchiveHead(archivePath: string): Buffer {
   }
 }
 
+/** What `git get-tar-commit-id` exits with, and nothing on stderr, when a tar records no commit. */
+const NO_COMMIT_ID_STATUS = 1
+
 /** The commit `git archive` recorded in a tarball, or an empty string if there is none. */
 function readArchiveCommitId(archivePath: string): string {
   const tarHead = gunzipSync(readArchiveHead(archivePath), {
@@ -156,6 +160,12 @@ function readArchiveCommitId(archivePath: string): string {
   })
   const result = spawnSync("git", ["get-tar-commit-id"], { input: tarHead, encoding: "utf8" })
   assert.ifError(result.error)
+  const diagnostic = result.stderr.trim()
+  const namesNoCommit = result.status === NO_COMMIT_ID_STATUS && diagnostic.length === 0
+  assert.ok(
+    result.status === 0 || namesNoCommit,
+    `git get-tar-commit-id failed on ${archivePath} (exit status ${result.status}): ${diagnostic}`,
+  )
   return result.stdout.trim()
 }
 
@@ -222,7 +232,7 @@ export interface MesaUpstreamPin {
   readonly repository: string
   readonly revision: string
   readonly archive?: string
-  readonly archiveSha256?: string
+  readonly archiveSha256: string
 }
 
 export interface EnsureMesaSourceCacheOptions {
@@ -231,10 +241,15 @@ export interface EnsureMesaSourceCacheOptions {
   readonly populate?: (stageDir: string, pin: MesaUpstreamPin) => void
 }
 
+/**
+ * The identity of the Mesa source in the source cache, the Wink build id and the library stamp. A
+ * corrected archive digest gives a new one, so nothing made from the wrong archive is used again.
+ */
 export function getMesaSourcePins(
   pin: MesaUpstreamPin = sourcesLock.upstreams.mesaWink,
 ): readonly SourcePinEntry[] {
-  return [{ name: "mesaWink", repository: pin.repository, revision: pin.revision }]
+  const { repository, revision, archiveSha256 } = pin
+  return [{ name: "mesaWink", repository, revision, archiveSha256 }]
 }
 
 export function ensureMesaSourceCache(options: EnsureMesaSourceCacheOptions = {}): string {
@@ -338,14 +353,12 @@ function writeWasiCrossFile(
  * Tint and gex are made from, and every Tint patch. gex refuses WGSL cache blobs from any
  * other id, and the cache file name carries it.
  */
-export function computeWinkBuildId(): string {
+export function computeWinkBuildId(upstreams: WinkUpstreams = sourcesLock.upstreams): string {
   const digest = sha256String(
     JSON.stringify({
-      tint: getTintSourcePins(sourcesLock.upstreams),
-      tintPatches: sourcesLock.upstreams.dawn.patches.map((relPath) =>
-        sha256File(join(packageRoot, relPath)),
-      ),
-      mesaWink: getMesaSourcePins(sourcesLock.upstreams.mesaWink),
+      tint: getTintSourcePins(upstreams),
+      tintPatches: upstreams.dawn.patches.map((relPath) => sha256File(join(packageRoot, relPath))),
+      mesaWink: getMesaSourcePins(upstreams.mesaWink),
     }),
   )
   return `${WINK_BUILD_ID_PREFIX}${digest.slice(0, WINK_BUILD_ID_HEX_CHARS)}`

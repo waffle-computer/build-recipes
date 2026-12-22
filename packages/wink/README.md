@@ -21,7 +21,7 @@ Mesa's source comes from the `waffle` branch of [`waffle-computer/mesa-waffle`](
 
 To try a commit before it is pushed, have it in a local clone at `/work/projects/mesa-waffle`, change only `mesaWink.revision` in `sources.lock.json`, and build with `WAFFLE_UPSTREAM_ARCHIVE_DIR` unset. The build reads the commit from the clone.
 
-To pin it, push it to the fork and download `https://github.com/waffle-computer/mesa-waffle/archive/<revision>.tar.gz`. Then set `mesaWink.archive` to that URL, `mesaWink.archiveSha256` to the download's SHA-256, and `graphicsArchiveBytes.mesaWink` in `packages/blender/sources.lock.json` to its size in bytes. Offline builds read the archive, and they stop if it is not of the pinned `revision`.
+To pin it, push it to the fork and download `https://github.com/waffle-computer/mesa-waffle/archive/<revision>.tar.gz`. Then set `mesaWink.archive` to that URL, `mesaWink.archiveSha256` to the download's SHA-256, and `graphicsArchiveBytes.mesaWink` in `packages/blender/sources.lock.json` to its size in bytes. Offline builds read the archive, and they stop if it is not of the pinned `revision`. They need `git` on `PATH` to read the commit id in it.
 
 ## Shared buffers
 
