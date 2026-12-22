@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test"
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -20,6 +20,9 @@ import {
   MESA_FIXTURE_SOURCE,
   type MesaFixture,
 } from "../packages/wink/tests/mesa-fixture.ts"
+
+/** The setup runs many Git commands, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const PARENT_SOURCE = "project('parent')\n"
 const CHILD_SOURCE = "project('child')\n"
