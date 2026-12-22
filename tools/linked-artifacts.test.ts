@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
+import {
+  ProgramOptimizationLevel,
+  WASI_THREADS_TARGET,
+  wasiTarget,
+} from "@waffle-os/runtime/tooling"
 import {
   assertThreadMemoryMaximum,
   BLENDER_THREAD_MAXIMUM_PAGES,
@@ -69,6 +73,13 @@ describe("linked program import contracts", () => {
     expect(findLinkedRoute("git-wasi", "git", wasiTarget)).toBeUndefined()
     const gitRoute = findLinkedRoute("git-wasi", "git", WASI_THREADS_TARGET)
     expect(gitRoute?.forkProfile).toBe(FORK_PROFILE.CONTINUATION)
+  })
+
+  test("only bash is finished for speed", () => {
+    const levels = LINKED_ARTIFACTS.flatMap(({ id, optimizationLevel }) =>
+      optimizationLevel ? [[id, optimizationLevel]] : [],
+    )
+    expect(levels).toEqual([["bash-gnu-c", ProgramOptimizationLevel.Speed]])
   })
 
   test("btop has only a shared 512-page thread route without fork", () => {

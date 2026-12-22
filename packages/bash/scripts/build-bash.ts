@@ -465,6 +465,7 @@ export async function stageBash(built: Awaited<ReturnType<typeof buildWasiBash>>
       {
         prepare,
         emitReferences: false,
+        optimizationLevel: route.optimizationLevel,
         ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),
       },
     ),
