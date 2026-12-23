@@ -8,6 +8,7 @@ Static `wasm32-wasip1` OpenGL / OpenGL ES over WebGPU libraries (`libwink.a` + `
 - `patches/tint/`: Dawn Tint WASI build, `texture-formats-tier1` AST reader, optional SPIR-V validation, and a reader that renames what WGSL keeps for itself.
 - `include/wink_waffle.h` & `src/wink_waffle.c`: Waffle platform backend over `libwaffle-webgpu.a` (zero JS glue, zero Emscripten/JSPI imports, adapter feature intersection and limit clamping, Wayland + direct-grant surface binding).
 - `src/wink_wgsl_cache.c`: the persistent WGSL cache file (below).
+- `include/wink_mip_centre.h` & `src/wink_mip_centre.c`: measures where the driver blends two mip levels when anisotropic filtering is on (below).
 - `demos/`:
   - `wink_smoke_waffle.c`: Runs the Mesa-Wink smoke suite with pixel checks for a depth texture sampled by the vertex shader alone and by both graphics stages, for drawing with more binding layouts than a small cache holds, for persistently mapped buffers that sharing contexts map, unmap, write, draw from and delete, for a fragment shader that only loads one image and only stores another, for thousands of draws that bind the same images, for drawing to a float texture through a 16-bit normalized view, for sampling textures through views whose format swaps a 16-bit normalized format with another of the same size, for reading a texture straight after uploading it and another one, and for draws in one batch that store to images of different sizes.
   - `wink_gears.c`: animated 3D Mesa gears on GLES 3.0 (`#version 300 es`) inside a Wayland `xdg_toplevel` window with live shrink + regrow resize rebinding.
@@ -40,6 +41,17 @@ A swap that returns `WINK_OK` has handed its frame to the window. The frame is s
 - When the window is gone, the swap returns `WINK_ERROR_NO_CANVAS`.
 
 Windows need `@waffle-os/runtime` 0.0.206 or later, the first version where a new frame can replace one that waits. On an earlier one, every swap fails with `WINK_ERROR_NO_CANVAS`. `waffleHostInterface` is 8 on both sides of that change, so checking it does not help.
+
+## Mip levels with anisotropic filtering
+
+OpenGL blends two mip levels half and half in the middle between them. With an anisotropy limit above 1, some drivers narrow that blend in WebGPU and move it to one side. An NVIDIA RTX card moves it by up to a quarter level.
+
+Wink draws one small target at startup, reads where the middle is for each limit from 2 to 16, and adds the difference to the LOD of samples in every shader stage. Wink never looks at the vendor. If the readings do not agree with each other, or if anything fails, the difference is 0 and the shaders stay as they were.
+
+- Wink submits the draw when it starts and does not wait. The result is read, with one wait, for the first sampler that has an anisotropy limit above 1, linear filters for minification, magnification and mip levels, and no comparison. On an RTX card and an M1 the submit took 0.2 to 3 ms and the read 0.6 to 5 ms with an idle GPU; a busy one finishes its queue first. A program without such a sampler never reads the result. Its first GPU work still queues behind the small draw, and it holds a 408 KiB GPU buffer.
+- Samples with explicit gradients are corrected at limits 2 and 3. WGSL can only scale their derivatives, and above 3 that was further from native OpenGL than no correction.
+- Shadow samplers and depth textures read as colour are not corrected. A border colour uses a filter in the shader that already blends in the middle. A texture with one level has no blend, so it stays as it is too.
+- `GEX_WGPU_MIP_CENTRE=<n>` sets the difference to n/256 of a level instead of measuring it. 0 turns the correction off.
 
 ## WGSL cache
 

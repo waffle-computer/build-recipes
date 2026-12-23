@@ -154,6 +154,21 @@ beforeAll(async () => {
       "/wasm/wink-wgsl-names-test.wasm",
       { body: Bun.file(demos.wgslNamesTestWasm), type: "application/wasm" },
     ],
+    [
+      "/wasm/wink-mip-centre-test.wasm",
+      { body: Bun.file(demos.mipCentreTestWasm), type: "application/wasm" },
+    ],
+    [
+      "/wasm/wink-mip-centre-threaded-test.wasm",
+      { body: Bun.file(demos.mipCentreThreadedTest.preparedWasmPath), type: "application/wasm" },
+    ],
+    [
+      "/wasm/wink-mip-centre-threaded-test.receipt.json",
+      {
+        body: JSON.stringify(demos.mipCentreThreadedTest.receipt),
+        type: "application/json; charset=utf-8",
+      },
+    ],
     ["/wasm/wink-gears.wasm", { body: Bun.file(demos.gearsWasm), type: "application/wasm" }],
     ["/wasm/wink-gl33-scene.wasm", { body: Bun.file(demos.sceneWasm), type: "application/wasm" }],
     [
@@ -568,6 +583,15 @@ function assertPixelNear(
   }
 }
 
+function assertMipCentreTestPassed(label: string, out: GuestOutput): void {
+  const output = `${out.stdout}\n${out.stderr}`
+  assert.equal(out.exitCode, 0, `wink-mip-centre-test (${label}) failed:\n${output}`)
+  assert.ok(
+    out.stdout.includes("WINK_MIP_CENTRE_TEST_OK webgpu_errors=0"),
+    `Unexpected wink-mip-centre-test output (${label}):\n${output}`,
+  )
+}
+
 function assertThreadedWinkPassed(threaded: WinkE2eOutput["threaded"]): void {
   assert.equal(
     threaded.exitCode,
@@ -715,6 +739,8 @@ async function runSingleChromiumPass(run: number): Promise<void> {
     assertWinkSmoke(result.smoke, capsReceipt.offered)
     assertWgslCacheTestPassed(result.wgslCacheTest)
     assertWgslNamesTestPassed(result.wgslNamesTest)
+    assertMipCentreTestPassed("one thread", result.mipCentreTest)
+    assertMipCentreTestPassed("threads", result.mipCentreThreadedTest)
     assertGearsPassed(result.gears)
     assertGearsContinuousPassed(result.gearsContinuous)
     assertGearsResizeBurstPassed(result.gearsResizeBurst)

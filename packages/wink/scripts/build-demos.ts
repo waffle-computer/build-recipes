@@ -52,6 +52,8 @@ export interface BuiltWinkDemos {
   readonly sceneWasm: string
   readonly blenderCapsWasm: string
   readonly wgslCacheTestWasm: string
+  readonly mipCentreTestWasm: string
+  readonly mipCentreThreadedTest: PreparedThreadedDemo
   readonly wgslNamesTestWasm: string
   readonly lastFrameTestWasm: string
   readonly threadedTest: PreparedThreadedDemo
@@ -315,6 +317,31 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sdk,
   )
 
+  const mipCentreTest = {
+    sources: [join(packageRoot, "tests/wink_mip_centre_test.c")],
+    includeWayland: false,
+    extraCFlags: [
+      `-I${mesaIncludeDir}`,
+      `-I${join(packageRoot, "include")}`,
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+    ],
+    extraCacheInputs: [join(packageRoot, "include/wink_mip_centre.h")],
+  }
+  const mipCentreTestWasm = linkWinkDemo(
+    { ...mipCentreTest, target: wasiTarget, name: "wink-mip-centre-test" },
+    wink,
+    sdk,
+  )
+  const mipCentreThreadedTest = await prepareThreadedDemo(
+    linkWinkDemo(
+      { ...mipCentreTest, target: WASI_THREADS_TARGET, name: "wink-mip-centre-threaded-test" },
+      winkThreads,
+      sdk,
+    ),
+  )
+
   const threadedRawWasm = linkWinkDemo(
     {
       target: WASI_THREADS_TARGET,
@@ -352,6 +379,8 @@ export async function buildWinkDemos(): Promise<BuiltWinkDemos> {
     sceneWasm,
     blenderCapsWasm,
     wgslCacheTestWasm,
+    mipCentreTestWasm,
+    mipCentreThreadedTest,
     wgslNamesTestWasm,
     lastFrameTestWasm,
     threadedTest,

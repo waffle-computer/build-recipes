@@ -68,7 +68,13 @@ const ARCHIVE_HEAD_BYTES = 64 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
 const WINK_BUILD_ID_HEX_CHARS = 16
 type WinkUpstreams = typeof sourcesLock.upstreams
-const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
+const WINK_WAFFLE_SOURCES = [
+  "src/wink_waffle.c",
+  "src/wink_wgsl_cache.c",
+  "src/wink_mip_centre.c",
+] as const
+/** Included by Mesa's gex_wgpu driver and by the sources above. */
+const WINK_WAFFLE_HEADERS = ["wink_waffle.h", "wink_mip_centre.h"] as const
 
 export const WINK_NOTICES_LIBRARY = "wink"
 const packageLicenseFile = join(packageRoot, "LICENSE")
@@ -277,10 +283,9 @@ function stageWebGpuIncludeRoot(): string {
     join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h"),
     join(webgpuInclude, "webgpu.h"),
   )
-  copyFileSync(
-    join(packageRoot, "include/wink_waffle.h"),
-    join(root, "webgpu/include/wink_waffle.h"),
-  )
+  for (const header of WINK_WAFFLE_HEADERS) {
+    copyFileSync(join(packageRoot, "include", header), join(root, "webgpu/include", header))
+  }
   return root
 }
 
@@ -385,7 +390,9 @@ function computeWinkBuildKey(
       winkWaffleSources: WINK_WAFFLE_SOURCES.map((relPath) =>
         sha256File(join(packageRoot, relPath)),
       ),
-      winkWaffleH: sha256File(join(packageRoot, "include/wink_waffle.h")),
+      winkWaffleHeaders: WINK_WAFFLE_HEADERS.map((header) =>
+        sha256File(join(packageRoot, "include", header)),
+      ),
       waffleWebGpuH: sha256File(join(packageRoot, "../webgpu-sdk/include/waffle_webgpu.h")),
       runtimeWebGpuH: sha256File(join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h")),
       wasiLibcPinHash: sha256File(wasiLibcPinFile),

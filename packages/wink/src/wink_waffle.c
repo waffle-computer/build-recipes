@@ -467,6 +467,10 @@ static bool wink_waffle_wait_future(WGPUFuture future) {
     return ok;
 }
 
+bool wink_waffle_wait(uint64_t future_id) {
+    return wink_waffle_wait_future((WGPUFuture){ future_id });
+}
+
 static void copy_wait_message(const WinkWaffleMapWait *wait, char *out_message, size_t out_cap) {
     if (out_message == NULL || out_cap == 0u) return;
     snprintf(out_message, out_cap, "%s", wait->message);

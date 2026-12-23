@@ -61,6 +61,8 @@ export interface WinkE2eOutput {
   readonly smoke: GuestOutput
   readonly blenderCaps: GuestOutput
   readonly wgslCacheTest: GuestOutput
+  readonly mipCentreTest: GuestOutput
+  readonly mipCentreThreadedTest: GuestOutput
   readonly wgslNamesTest: GuestOutput
   readonly gears: {
     readonly exitCode: number
@@ -1007,7 +1009,8 @@ function createE2eRuntime(
 
 async function runWinkE2e(): Promise<WinkE2eOutput> {
   const threadedReceipt = await fetchReceipt("/wasm/wink-threaded-test.receipt.json")
-  const runtime = createE2eRuntime({ storage: "memory" }, [threadedReceipt])
+  const mipCentreReceipt = await fetchReceipt("/wasm/wink-mip-centre-threaded-test.receipt.json")
+  const runtime = createE2eRuntime({ storage: "memory" }, [threadedReceipt, mipCentreReceipt])
 
   try {
     await runtime.filesystem.mkdirp("/bin")
@@ -1022,6 +1025,8 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       sceneBytes,
       threadedBytes,
       lastFrameBytes,
+      mipCentreBytes,
+      mipCentreThreadedBytes,
     ] = await Promise.all([
       fetchWasm("/wasm/wink-lifecycle-test.wasm"),
       fetchWasm("/wasm/wink_smoke.wasm"),
@@ -1032,6 +1037,8 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       fetchWasm("/wasm/wink-gl33-scene.wasm"),
       fetchWasm("/wasm/wink-threaded-test.wasm"),
       fetchWasm("/wasm/wink-last-frame-test.wasm"),
+      fetchWasm("/wasm/wink-mip-centre-test.wasm"),
+      fetchWasm("/wasm/wink-mip-centre-threaded-test.wasm"),
     ])
     await Promise.all([
       runtime.filesystem.writeFile("/bin/wink-lifecycle-test", lifecycleBytes, { mode: 0o755 }),
@@ -1047,6 +1054,10 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       runtime.filesystem.writeFile("/bin/wink-gl33-scene", sceneBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-threaded-test", threadedBytes, { mode: 0o755 }),
       runtime.filesystem.writeFile("/bin/wink-last-frame-test", lastFrameBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wink-mip-centre-test", mipCentreBytes, { mode: 0o755 }),
+      runtime.filesystem.writeFile("/bin/wink-mip-centre-threaded-test", mipCentreThreadedBytes, {
+        mode: 0o755,
+      }),
     ])
 
     const display = await runtime.display()
@@ -1103,6 +1114,21 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       decoder,
     )
 
+    const mipCentreTest = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-mip-centre-test",
+      [],
+      decoder,
+    )
+    const mipCentreThreadedTest = await runOffscreenGuest(
+      runtime,
+      display,
+      "/bin/wink-mip-centre-threaded-test",
+      [],
+      decoder,
+    )
+
     /* 2. Animated 3D gears on GLES 3.0: deterministic ping/resize, continuous frame callback, and resize burst coalescing. */
     const gears = await runGearsWindow(runtime, display, net, decoder)
     const gearsContinuous = await runGearsContinuousWindow(runtime, display, net, decoder)
@@ -1128,6 +1154,8 @@ async function runWinkE2e(): Promise<WinkE2eOutput> {
       blenderCaps,
       wgslCacheTest,
       wgslNamesTest,
+      mipCentreTest,
+      mipCentreThreadedTest,
       gears,
       gearsContinuous,
       gearsResizeBurst,

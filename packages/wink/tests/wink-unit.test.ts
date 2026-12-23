@@ -174,6 +174,40 @@ function runWgslCacheCUnitSuite(): void {
   })
 }
 
+const MIP_CENTRE_UNIT_FLAGS = {
+  SINGLE: ["-fsanitize=address,undefined"],
+  THREADED: ["-fsanitize=address,undefined", "-pthread"],
+  RACES: ["-fsanitize=thread", "-pthread"],
+} as const
+
+function runMipCentreCUnitSuite(flags: readonly string[]): void {
+  withTempDir("wink-mip-centre-unit-", (dir) => {
+    const webgpuIncludeRoot = join(dir, "include")
+    mkdirSync(join(webgpuIncludeRoot, "webgpu"), { recursive: true })
+    copyFileSync(
+      join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h"),
+      join(webgpuIncludeRoot, "webgpu/webgpu.h"),
+    )
+    const binPath = join(dir, "wink_mip_centre_unit")
+    execFileSync(
+      "clang",
+      ["-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fno-omit-frame-pointer"].concat(
+        flags,
+        `-I${webgpuIncludeRoot}`,
+        `-I${join(packageRoot, "include")}`,
+        join(packageRoot, "src/wink_mip_centre.c"),
+        join(packageRoot, "tests/wink_mip_centre_unit.c"),
+        "-lm",
+        "-o",
+        binPath,
+      ),
+      { stdio: "inherit" },
+    )
+    const stdout = execFileSync(binPath, [], { encoding: "utf8" })
+    assert.ok(stdout.includes("WINK_MIP_CENTRE_UNIT_OK"), `Unexpected unit output: ${stdout}`)
+  })
+}
+
 function testTintNestedPinCacheInvalidation(): void {
   withTempDir("wink-tint-cache-", (cacheDir) => {
     const baseUpstreams: TintUpstreamPins = {
@@ -839,6 +873,24 @@ describe("Wink persistent WGSL cache file", () => {
   test(
     "loads, writes only after new misses, and replaces atomically (ASan/UBSan)",
     runWgslCacheCUnitSuite,
+    SUBPROCESS_TEST_TIMEOUT_MS,
+  )
+})
+
+describe("Wink mip centre C unit suite", () => {
+  test(
+    "reads, refuses and lets go of the draw (ASan/UBSan)",
+    () => runMipCentreCUnitSuite(MIP_CENTRE_UNIT_FLAGS.SINGLE),
+    SUBPROCESS_TEST_TIMEOUT_MS,
+  )
+  test(
+    "waits once when several threads ask first (ASan/UBSan)",
+    () => runMipCentreCUnitSuite(MIP_CENTRE_UNIT_FLAGS.THREADED),
+    SUBPROCESS_TEST_TIMEOUT_MS,
+  )
+  test(
+    "waits once when several threads ask first (TSan)",
+    () => runMipCentreCUnitSuite(MIP_CENTRE_UNIT_FLAGS.RACES),
     SUBPROCESS_TEST_TIMEOUT_MS,
   )
 })
