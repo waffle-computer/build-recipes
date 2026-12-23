@@ -75,6 +75,11 @@ export const EXPECTED_PER_PASS_FAILURES: readonly string[] = [
 ]
 
 export const EXPECTED_PER_PASS_SKIPS: readonly string[] = [
+  "norm16 attachments skipped (GL 4.3 needed)",
+  "flat varyings skipped (GL 3.3 needed)",
+  "flat indices stored by a shader: skipped (GL 4.3 needed)",
+  "shader barriers skipped (GL 4.3 needed)",
+  "broadcast color skipped (GL 4.3 needed)",
   "<pass>: multidraw quads skipped (compat 3.2)",
   "<pass>: vertex offsets skipped (core 3.2)",
   "<pass>: indexed indirect skipped (core 3.2)",
@@ -148,13 +153,13 @@ function parseFeatureLine(line: string): ParsedOptionalFeatures {
   const etc2 = pairs.get("etc2")
   assert.ok(
     bc !== undefined && astc !== undefined && etc2 !== undefined,
-    `Malformed gex-wgpu optional features line: ${line}`,
+    `Malformed optional features line: ${line}`,
   )
   return { bc, astc, etc2 }
 }
 
 export function parseOptionalFeatureLines(stderr: string): readonly ParsedOptionalFeatures[] {
-  const prefix = "gex-wgpu: optional features "
+  const prefix = "wink-gl: debug: optional features "
   const results: ParsedOptionalFeatures[] = []
   for (const rawLine of stderr.split(/\r?\n/)) {
     const line = rawLine.trim()
@@ -208,7 +213,7 @@ function assertTwoFeatureLinesWithCpuDecodedOff(stderr: string): ParsedOptionalF
   assert.equal(
     featureLines.length,
     2,
-    `Expected 2 gex-wgpu optional feature lines (one per pass), got ${featureLines.length}`,
+    `Expected 2 optional feature lines (one per pass), got ${featureLines.length}`,
   )
   const cpuFeatures = featureLines[1]!
   assert.equal(
