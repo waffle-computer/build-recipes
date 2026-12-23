@@ -14,7 +14,7 @@ registerSourceContractTest(
     name: "xargs source reverses to the surveyed upstream revision and rejects drift",
     scratchName: "xargs-source",
     sourceDirectory: "vendor/uutils-xargs",
-    patch: "wasi.patch",
+    patches: ["wasi.patch"],
     verify: verifyXargsSource,
     verifyReversed(directory, receipt) {
       assert.equal(

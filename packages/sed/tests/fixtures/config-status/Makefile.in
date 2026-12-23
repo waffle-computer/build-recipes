@@ -1,0 +1,12 @@
+# @configure_input@
+srcdir = @srcdir@
+VPATH = @srcdir@
+top_builddir = @top_builddir@
+datadir = @datadir@
+mandir = @mandir@
+CC = @CC@
+
+all: hello
+
+hello: $(srcdir)/hello.c
+	$(CC) -I@top_srcdir@ -o $@ $(srcdir)/hello.c

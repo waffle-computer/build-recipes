@@ -1,0 +1,12 @@
+# Makefile.  Generated from Makefile.in by configure.
+srcdir = .
+
+top_builddir = .
+datadir = ${prefix}/share
+mandir = ${prefix}/share/man
+CC = @CC@
+
+all: hello
+
+hello: $(srcdir)/hello.c
+	$(CC) -I. -o $@ $(srcdir)/hello.c

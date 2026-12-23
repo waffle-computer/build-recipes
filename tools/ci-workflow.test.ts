@@ -164,20 +164,26 @@ describe("CI workflow security and gate invariants", () => {
     expect(ci.slice(toolsTestStart, rustGuestsStart)).toContain('cxx: "true"')
     const gpuStack = ci.slice(ci.indexOf("  webgpu-sdk:"), rustGuestsStart)
     // Saved before the first build, so a later failure cannot lose the downloads.
+    const copyGpuArchives =
+      "download-upstream-archives.ts gpu-stack \\\n            --out-dir .waffle-cache/upstream-archives/gpu-stack \\\n            --reuse-dir .waffle-cache/upstream-archives/blender"
+    const restoreOnMiss =
+      "if: steps.gpu-archive-cache.outputs.cache-hit != 'true'\n        uses: actions/cache/restore@"
     const gpuArchiveSteps = [
       "download-upstream-archives.ts gpu-stack --cache-key",
-      "uses: actions/cache/restore@",
-      "download-upstream-archives.ts gpu-stack --out-dir",
+      "id: gpu-archive-cache",
+      restoreOnMiss,
+      copyGpuArchives,
       "if: steps.gpu-archive-cache.outputs.cache-hit != 'true'\n        uses: actions/cache/save@",
       "- name: Build libwaffle-webgpu.a",
     ].map((step) => gpuStack.indexOf(step))
     expect(gpuArchiveSteps.at(0)).toBeGreaterThan(0)
     expect(gpuArchiveSteps).toEqual(gpuArchiveSteps.toSorted((left, right) => left - right))
     // The saved folder holds the pinned archives and nothing from older pins.
-    expect(gpuStack).not.toContain("restore-keys:")
-    expect(readRepoFile(".github/workflows/blender.yml")).toContain(
-      "key: ${{ steps.keys.outputs.gpu_archives }}",
-    )
+    expect(gpuStack).not.toContain("restore-keys: upstream-archives-gpu-stack")
+    const blender = readRepoFile(".github/workflows/blender.yml")
+    expect(blender).toContain("key: ${{ steps.keys.outputs.gpu_archives }}")
+    expect(blender.indexOf(copyGpuArchives)).toBeGreaterThan(0)
+    expect(blender.indexOf(copyGpuArchives)).toBeLessThan(blender.indexOf("cli.ts install"))
     expect(ci).toContain('check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"')
     expect(ci).toContain('check_job "blender" "$HAS_BLENDER" "$BLENDER_RESULT"')
     expect(ci).toContain('check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"')

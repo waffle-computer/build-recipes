@@ -1,0 +1,62 @@
+An unescaped `&` that is also the delimiter ends the replacement of an `s` command.
+
+`s&a&b&` failed with "unterminated substitute replacement", because `&` was read as the matched
+text before it was compared with the delimiter. Autoconf's config.status writes such commands for
+every file it creates, so each Makefile came out empty while configure still ended with status 0.
+
+Source: https://github.com/uutils/sed/pull/698 (open), without its integration test.
+Remove it once the pinned revision contains that change.
+
+--- a/src/sed/compiler.rs
++++ b/src/sed/compiler.rs
+@@ -799,6 +799,16 @@
+                     }
+                 }
+ 
++                // This must come before the `&` arm: an unescaped `&` that
++                // is also the delimiter ends the replacement.
++                c if c == delimiter => {
++                    line.advance(); // skip closing delimiter
++                    if !literal.is_empty() {
++                        parts.push(ReplacementPart::Literal(literal));
++                    }
++                    return Ok(ReplacementTemplate::new(parts));
++                }
++
+                 '&' => {
+                     if !literal.is_empty() {
+                         parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
+@@ -815,14 +825,6 @@
+                     );
+                 }
+ 
+-                c if c == delimiter => {
+-                    line.advance(); // skip closing delimiter
+-                    if !literal.is_empty() {
+-                        parts.push(ReplacementPart::Literal(literal));
+-                    }
+-                    return Ok(ReplacementTemplate::new(parts));
+-                }
+-
+                 _ => {
+                     literal.push(line.current_byte());
+                     line.advance();
+@@ -2517,6 +2519,18 @@
+     }
+ 
+     #[test]
++    fn test_compile_replacement_ampersand_delimiter() {
++        // With & as the delimiter, an unescaped & ends the replacement and
++        // an escaped one is a literal &.
++        let (mut lines, mut chars) = make_providers(r"&a\&b&g");
++        let template = compile_replacement_utf8(&mut lines, &mut chars).unwrap();
++
++        assert_eq!(template.parts.len(), 1);
++        assert!(matches!(&template.parts[0], ReplacementPart::Literal(s) if s == b"a&b"));
++        assert_eq!(chars.current(), 'g');
++    }
++
++    #[test]
+     fn test_compile_replacement_escape_sequences() {
+         let (mut lines, mut chars) = make_providers("/line\\nnewline\\tend/");
+         let template = compile_replacement_utf8(&mut lines, &mut chars).unwrap();

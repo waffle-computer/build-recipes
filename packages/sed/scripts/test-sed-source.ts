@@ -14,7 +14,7 @@ registerSourceContractTest(
     name: "sed source matches its receipt and reverses to the pinned upstream source",
     scratchName: "sed-source",
     sourceDirectory: "third-party/uutils-sed",
-    patch: "wasi.patch",
+    patches: ["wasi.patch", "ampersand-delimiter.patch", "digit-delimiter.patch"],
     verify: verifySedSource,
     verifyReversed(directory, receipt) {
       for (const [path, hash] of Object.entries(receipt.upstreamFiles as Record<string, string>)) {

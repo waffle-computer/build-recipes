@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { realpathSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { ensureCachedArchive } from "../tools/offline/archive-download.ts"
+import { ensureCachedArchive, type CachedArchive } from "../tools/offline/archive-download.ts"
 import {
   cachedUpstreamArchiveFilename,
   GPU_STACK_ARCHIVE_SOURCE,
@@ -71,46 +71,44 @@ export function upstreamArchiveCacheKey(
 export async function downloadPinnedUpstreamArchives(
   source: UpstreamArchiveSource,
   outDir: string,
-  repoRoot = REPO_ROOT,
-): Promise<
-  readonly {
-    readonly label: string
-    readonly path: string
-    readonly sha256: string
-    readonly cached: boolean
-  }[]
-> {
-  const archives = pinnedUpstreamArchivesForSource(source, repoRoot)
-  const results: {
-    readonly label: string
-    readonly path: string
-    readonly sha256: string
-    readonly cached: boolean
-  }[] = []
-
-  for (const archive of archives) {
-    const { path, cached } = await ensureCachedArchive(archive, resolve(outDir))
-    results.push({ label: archive.label, path, sha256: archive.sha256, cached })
+  reuseDir?: string,
+): Promise<readonly (CachedArchive & { readonly label: string; readonly sha256: string })[]> {
+  const results: (CachedArchive & { readonly label: string; readonly sha256: string })[] = []
+  for (const archive of pinnedUpstreamArchivesForSource(source)) {
+    const cached = await ensureCachedArchive(archive, resolve(outDir), reuseDir)
+    results.push({ label: archive.label, sha256: archive.sha256, ...cached })
   }
   return results
 }
 
-const CLI_OPTION = { OUT_DIR: "--out-dir", CACHE_KEY: "--cache-key" } as const
+const CLI_OPTION = {
+  OUT_DIR: "--out-dir",
+  REUSE_DIR: "--reuse-dir",
+  CACHE_KEY: "--cache-key",
+} as const
 
 export type DownloadCliArgs =
   | { readonly source: UpstreamArchiveSource; readonly cacheKey: true }
-  | { readonly source: UpstreamArchiveSource; readonly cacheKey: false; readonly outDir: string }
+  | {
+      readonly source: UpstreamArchiveSource
+      readonly cacheKey: false
+      readonly outDir: string
+      readonly reuseDir?: string
+    }
 
 export function parseCliArgs(argv: readonly string[]): DownloadCliArgs {
-  const [source, option, outDir, ...rest] = argv
-  const usage = `Usage: bun scripts/download-upstream-archives.ts <${UPSTREAM_ARCHIVE_SOURCES.join("|")}> (${CLI_OPTION.OUT_DIR} <dir> | ${CLI_OPTION.CACHE_KEY})`
+  const [source, option, outDir, reuseOption, reuseDir, ...rest] = argv
+  const usage = `Usage: bun scripts/download-upstream-archives.ts <${UPSTREAM_ARCHIVE_SOURCES.join("|")}> (${CLI_OPTION.OUT_DIR} <dir> [${CLI_OPTION.REUSE_DIR} <dir>] | ${CLI_OPTION.CACHE_KEY})`
   assert.ok(source && isUpstreamArchiveSource(source), usage)
   if (option === CLI_OPTION.CACHE_KEY) {
     assert.equal(outDir, undefined, usage)
     return { source, cacheKey: true }
   }
   assert.ok(option === CLI_OPTION.OUT_DIR && outDir && rest.length === 0, usage)
-  return { source, cacheKey: false, outDir: resolve(outDir) }
+  const args = { source, cacheKey: false, outDir: resolve(outDir) } as const
+  if (reuseOption === undefined) return args
+  assert.ok(reuseOption === CLI_OPTION.REUSE_DIR && reuseDir, usage)
+  return { ...args, reuseDir: resolve(reuseDir) }
 }
 
 async function main(args: DownloadCliArgs): Promise<void> {
@@ -118,7 +116,7 @@ async function main(args: DownloadCliArgs): Promise<void> {
     console.log(upstreamArchiveCacheKey(args.source))
     return
   }
-  const archives = await downloadPinnedUpstreamArchives(args.source, args.outDir)
+  const archives = await downloadPinnedUpstreamArchives(args.source, args.outDir, args.reuseDir)
   console.log(JSON.stringify({ source: args.source, archives }))
 }
 

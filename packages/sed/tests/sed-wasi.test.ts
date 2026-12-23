@@ -16,6 +16,7 @@ import {
   runtimeWorkerUrl,
 } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
+import { DELIMITER_CASES } from "./replacement-delimiter-cases.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const packageRoot = resolve(root, "packages/sed")
@@ -129,6 +130,34 @@ test("sed native WASI harness resolves relative files and scripts via runtime_fs
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
+})
+
+for (const { script, input, output } of DELIMITER_CASES) {
+  test(`${script} on ${input} prints what GNU sed prints`, () => {
+    const guest = resolve(packageRoot, "dist/sed.wasm")
+    const scratch = mkdtempSync(resolve(scratchBase(), "waffle-sed-delimiter-"))
+    try {
+      const result = runNativeHarness(guest, scratch, "/", [script], [], `${input}\n`)
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout, `${output}\n`)
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+}
+
+// script.sed is what the config.status of Autoconf 2.73 passes to sed for Makefile.in, and
+// Makefile.expected is what GNU sed makes of it. config.status pipes the result into awk and ignores
+// sed's status, so a script that sed rejects leaves an empty Makefile and a successful configure.
+test("sed runs the script that Autoconf's config.status writes a Makefile with", () => {
+  const guest = resolve(packageRoot, "dist/sed.wasm")
+  const fixtures = resolve(import.meta.dirname, "fixtures/config-status")
+  const expected = readFileSync(resolve(fixtures, "Makefile.expected"), "utf8")
+  const result = runNativeHarness(guest, fixtures, "/", ["-f", "script.sed", "Makefile.in"], [])
+  assert.equal(result.stderr, "")
+  assert.equal(result.status, 0)
+  assert.match(result.stdout, /^all: hello$/m)
+  assert.equal(result.stdout, expected)
 })
 
 async function verifyAdmittedSedCases(session: FamilyAcceptanceSession) {
