@@ -17,7 +17,7 @@
   },
   "excludedBashCode": [
     "Bash parser/interpreter/state/session/runtime/worker/installer",
-    "Waffle SDK/sysroot/verifier and process consumer"
+    "Waffle SDK/sysroot/verifier"
   ],
   "receipts": [
     "bash/shell/utilities/find.source.json",
@@ -26,6 +26,6 @@
   ],
   "historicalPathPolicy": "Frozen Bash receipts and oracle observations remain historical; this candidate does not rerecord or reset them.",
   "adaptations": [
-    "xargs uses waffle-process-consumer for exact argv, env, cwd, inherited fds, cancellation and physical retirement; default echo remains print-only"
+    "xargs uses posix_spawnp and waitpid from libc; default echo remains print-only"
   ]
 }

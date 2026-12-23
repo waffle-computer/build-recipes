@@ -1661,7 +1661,6 @@ version = "0.11.0"
 dependencies = [
  "clap",
  "uucore 0.12.0",
- "waffle-process-consumer",
 ]
 
 [[package]]
