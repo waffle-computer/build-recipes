@@ -365,6 +365,30 @@ test("the script records a category with a lost render, and the folder check can
   assert.equal(Object.keys(folder?.record?.results ?? {}).length, 4)
 })
 
+/** Lines as a release build of Wink prints them at its default log level. */
+const WINK_LINES = [
+  "wink-gl: warning: draw declined (no alias for fragment image 0 at r16g16b16a16_unorm over r16g16b16a16_uint)",
+  "wink-gl: warning: dispatch declined (grid 70000x1x1 exceeds device limit 65535)",
+  "wink-gl: warning: sampler view refused (shape or format) format=rgtc1_snorm texture=rgtc1_unorm target=2->2 levels=0..0 layers=0..0",
+  "wink-gl: error: draw objects pipeline=ok view=ok encoder=ok bind=failed",
+  "wink: WebGPU error (type=2): No pipeline set.",
+]
+
+test("the script counts what the driver declined, per time Blender started", () => {
+  stageRun()
+  assert.equal(runScenes({ replay: { printed: `${WINK_LINES.join("\n")}\n` } }).stderr, "")
+  const { invocations, drawDeclined, bindFailed, webgpuErrors } = readSummary().telemetry
+  assert.equal(invocations, 2)
+  assert.deepEqual(
+    { drawDeclined, bindFailed, webgpuErrors },
+    {
+      drawDeclined: 4,
+      bindFailed: 2,
+      webgpuErrors: 2,
+    },
+  )
+})
+
 test("the script records which pixels differ from the reference and the native image", () => {
   const { shadow } = stageRun()
   write(at("frames/shadow/shadow_filter.png"), "shadow.filteR")

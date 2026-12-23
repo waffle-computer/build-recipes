@@ -53,7 +53,7 @@ const SESSION_MODULE = "/assets/browser-(?!workspace-disk-)"
 const DESKTOP_MODULE = "/assets/desktop-.*\\.js$"
 const WEBGPU_ERROR = /WebGPU error|Validation Error|wgpu.*error/gi
 const BIND_FAILED = /bind=failed/gi
-const DRAW_DECLINED = /gex-wgpu:\s*(?:draw|dispatch) declined/gi
+const DRAW_DECLINED = /wink-gl: warning: (?:draw|dispatch) declined/gi
 
 const PROGRAM_URL = "guest/blender"
 const FILES_URL = "guest/files.tar"
