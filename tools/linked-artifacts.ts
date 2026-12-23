@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import {
+  ProgramOptimizationLevel,
   VerificationMode,
   guestImportSignature,
   verifyWasiGuest,
@@ -69,6 +70,8 @@ export interface LinkedRoute {
   readonly threadMaximumPages?: number
   readonly sharedMemory?: boolean
   readonly forkProfile?: ForkProfilePolicy
+  /** The level `wasm-opt` runs at. The build and its offline replay both use it. Size when omitted. */
+  readonly optimizationLevel?: ProgramOptimizationLevel
 }
 
 export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
@@ -94,6 +97,9 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: [BASH_PROGRAM_ID],
     target: wasiTarget,
     forkProfile: FORK_PROFILE.CONTINUATION,
+    // `[` leaves through a Wasm exception that bash's largest function throws and catches. `wasm-opt`
+    // turns it into a branch at this level, but not at the size level, and WebKit runs it far slower.
+    optimizationLevel: ProgramOptimizationLevel.Speed,
   },
   {
     id: BLENDER_LINKED_ROUTE_ID,

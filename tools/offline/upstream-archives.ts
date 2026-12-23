@@ -210,15 +210,6 @@ function winkArchives(repoRoot: string, sizes: ArchiveSizes): readonly PinnedUps
   )
 }
 
-/**
- * GitLab sometimes answers a commit's address with the archive packed for the branch at that commit.
- * The files are the same, but the top folder has the branch's name, so the digest differs. GitHub's
- * mirror names the folder after the commit, which gives exactly the bytes the runtime pins.
- */
-const GITLAB_WAYLAND_ARCHIVE =
-  /^https:\/\/gitlab\.freedesktop\.org\/wayland\/(wayland|wayland-protocols)\/-\/archive\/([0-9a-f]{40})\/.*$/
-const WAYLAND_MIRROR_ARCHIVE = "https://github.com/wayland-mirror/$1/archive/$2.tar.gz"
-
 function waylandArchives(repoRoot: string, sizes: ArchiveSizes): readonly PinnedUpstreamArchive[] {
   const sdk = JSON.parse(
     readFileSync(resolve(repoRoot, "packages/webgpu-sdk/sources.lock.json"), "utf8"),
@@ -235,7 +226,7 @@ function waylandArchives(repoRoot: string, sizes: ArchiveSizes): readonly Pinned
     const pin = wayland[name]
     assert.ok(pin, `No runtime archive for ${name}`)
     const archive = pinnedArchive("webgpu-sdk/" + name, {
-      archive: pin.url.replace(GITLAB_WAYLAND_ARCHIVE, WAYLAND_MIRROR_ARCHIVE),
+      archive: pin.url,
       archiveSha256: pin.sha256,
       archiveBytes: sizes[name]!,
     })
