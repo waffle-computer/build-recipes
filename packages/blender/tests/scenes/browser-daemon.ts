@@ -28,6 +28,7 @@ import {
   waitForWebGpuAdapter,
   WEBGPU_ADAPTER_MODE,
 } from "../../../webgpu-sdk/tests/chromium-webgpu-adapter.ts"
+import { lostWork } from "./wink-log.ts"
 import { BLENDER_INSTALL } from "../../scripts/install.ts"
 
 /** The limits the summary records for the page's and the worker's adapter. */
@@ -53,7 +54,6 @@ const SESSION_MODULE = "/assets/browser-(?!workspace-disk-)"
 const DESKTOP_MODULE = "/assets/desktop-.*\\.js$"
 const WEBGPU_ERROR = /WebGPU error|Validation Error|wgpu.*error/gi
 const BIND_FAILED = /bind=failed/gi
-const DRAW_DECLINED = /wink-gl: warning: (?:draw|dispatch) declined/gi
 
 const PROGRAM_URL = "guest/blender"
 const FILES_URL = "guest/files.tar"
@@ -485,7 +485,7 @@ class Launcher {
       ...timing,
       webgpuErrors: count(text, WEBGPU_ERROR),
       bindFailed: count(text, BIND_FAILED),
-      drawDeclined: count(text, DRAW_DECLINED),
+      drawDeclined: lostWork(text).length,
       pageErrorCount: messages.pageErrors.length,
       consoleErrorCount: errors.length,
       outputFiles: Array.from(run.frames.keys()),

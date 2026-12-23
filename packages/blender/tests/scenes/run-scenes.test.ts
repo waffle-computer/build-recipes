@@ -73,7 +73,7 @@ function hashTree(directory: string, prefix = ""): string[] {
 
 /** The scripts with three scenes to render, and replacements for Blender, bun and oiiotool. */
 function stageRun(scenes: readonly string[] = SCENES) {
-  for (const script of ["run-scenes.py", "launch-blender.py", "browser-daemon.ts"]) {
+  for (const script of ["run-scenes.py", "launch-blender.py", "browser-daemon.ts", "wink-log.ts"]) {
     mkdirSync(at("scripts"), { recursive: true })
     copyFileSync(join(HERE, script), at("scripts", script))
   }
@@ -370,11 +370,12 @@ const WINK_LINES = [
   "wink-gl: warning: draw declined (no alias for fragment image 0 at r16g16b16a16_unorm over r16g16b16a16_uint)",
   "wink-gl: warning: dispatch declined (grid 70000x1x1 exceeds device limit 65535)",
   "wink-gl: warning: sampler view refused (shape or format) format=rgtc1_snorm texture=rgtc1_unorm target=2->2 levels=0..0 layers=0..0",
+  "wink-gl: warning: unfilled draw declined (topology 4 mode 1); drawn filled",
   "wink-gl: error: draw objects pipeline=ok view=ok encoder=ok bind=failed",
   "wink: WebGPU error (type=2): No pipeline set.",
 ]
 
-test("the script counts what the driver declined, per time Blender started", () => {
+test("the script counts what the driver lost, per time Blender started", () => {
   stageRun()
   assert.equal(runScenes({ replay: { printed: `${WINK_LINES.join("\n")}\n` } }).stderr, "")
   const { invocations, drawDeclined, bindFailed, webgpuErrors } = readSummary().telemetry
@@ -382,7 +383,7 @@ test("the script counts what the driver declined, per time Blender started", () 
   assert.deepEqual(
     { drawDeclined, bindFailed, webgpuErrors },
     {
-      drawDeclined: 4,
+      drawDeclined: 8,
       bindFailed: 2,
       webgpuErrors: 2,
     },

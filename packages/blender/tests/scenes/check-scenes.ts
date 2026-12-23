@@ -25,7 +25,13 @@ const RECORD_KEYS = [
   "harness",
   "results",
 ] as const
-const HARNESS = ["run-scenes.py", "launch-blender.py", "browser-daemon.ts", "test-inputs.json"]
+const HARNESS = [
+  "run-scenes.py",
+  "launch-blender.py",
+  "browser-daemon.ts",
+  "wink-log.ts",
+  "test-inputs.json",
+]
 const RESULT_FILES = ["summary.json", "telemetry.jsonl"]
 const FRAMES = new Bun.Glob("opengl/*/*.png")
 

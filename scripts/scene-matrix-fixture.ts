@@ -15,7 +15,13 @@ import type { Comparison } from "./scene-harness.ts"
 import { SCENE_ATTRIBUTION_SCHEMA, type SceneRun } from "./scene-matrix.ts"
 
 const SCENES_DIRECTORY = join(import.meta.dirname, "../packages/blender/tests/scenes")
-const HARNESS = ["run-scenes.py", "launch-blender.py", "browser-daemon.ts", "test-inputs.json"]
+const HARNESS = [
+  "run-scenes.py",
+  "launch-blender.py",
+  "browser-daemon.ts",
+  "wink-log.ts",
+  "test-inputs.json",
+]
 const SCENES_PER_LAUNCH = 5
 
 /** A scene without a native image on both GPUs' lists, by profile. */

@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 LAUNCHER = HERE / "launch-blender.py"
 DAEMON = HERE / "browser-daemon.ts"
+WINK_LOG = HERE / "wink-log.ts"
 TEST_INPUTS = HERE / "test-inputs.json"
 SCENES_PER_LAUNCH = 5
 LAST_BATCH = "<p>This page covers only the last batch of scenes. report.log has all of them.</p>"
@@ -394,7 +395,7 @@ def main() -> int:
     if not shutil.which("oiiotool"):
         sys.exit("oiiotool is not on PATH")
     refuse_output(args.output, args.native)
-    scripts = (Path(__file__), LAUNCHER, DAEMON, TEST_INPUTS)
+    scripts = (Path(__file__), LAUNCHER, DAEMON, WINK_LOG, TEST_INPUTS)
     harness = {path.name: sha256(path.read_bytes()) for path in scripts}
     args.blender_source = args.blender_source.resolve()
     verify_test_inputs(
