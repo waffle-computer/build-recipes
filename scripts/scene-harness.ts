@@ -36,6 +36,8 @@ import {
 const TELEMETRY_FILE = "telemetry.jsonl"
 const SUMMARY_FILE = "summary.json"
 const BLEND_SUFFIX = ".blend"
+/** Frames and images are 8-bit PNG files, whose channels `oiiotool` reads as 0 to 1. */
+const MAX_CHANNEL_VALUE = 255
 
 /** The last two are timing and console noise. They do not affect the score. */
 const INVOCATION_KEYS = [
@@ -116,6 +118,8 @@ export interface Comparison {
   readonly passed: boolean
   /** Pixels over the threshold, of which a passing comparison can have a few. */
   readonly failingPixels: number
+  /** In steps of an 8-bit channel. Null if `oiiotool` reported none. */
+  readonly largestDifference: number | null
   /** Digest of a line `<x> <y>` for each of them, row by row. */
   readonly failingPixelsSha256: string
 }
@@ -244,6 +248,13 @@ function parseReferenceOutcomes(
   return new Map(entries)
 }
 
+function parseLargestDifference(maxError: unknown, label: string): number | null {
+  if (maxError === null) return null
+  const valid = typeof maxError === "number" && Number.isFinite(maxError) && maxError >= 0
+  assert.ok(valid, `${label} must be a non-negative number or null`)
+  return Math.round(maxError * MAX_CHANNEL_VALUE)
+}
+
 function parseComparison(value: unknown, label: string): Comparison {
   const comparison = assertPlainObject(value, label, COMPARISON_KEYS)
   const passed = assertBoolean(comparison.passed, `${label}.passed`)
@@ -260,6 +271,7 @@ function parseComparison(value: unknown, label: string): Comparison {
     incomparable,
     passed,
     failingPixels,
+    largestDifference: parseLargestDifference(comparison.maxError, `${label}.maxError`),
     failingPixelsSha256: assertLowerHex64(
       comparison.failingPixelsSha256,
       `${label}.failingPixelsSha256`,

@@ -715,7 +715,16 @@ function limitedAwkReceipt(sourceCommit: string, wasmSha256: string): string {
     adapter: { ...FIXTURE_LIMITATION.adapter, description: "Apple M1", limits: {} },
     gl: { version: "4.6", profile: "core", checks: { framebufferComplete: true } },
     errors: { webgpu: 0, bindFailed: 0 },
-    suites: [{ name: "conformance", planned: 3, passed: 2, failed: 0, skipped: [skipped] }],
+    suites: [
+      {
+        name: "conformance",
+        planned: 3,
+        passed: 2,
+        failed: 0,
+        skipped: [skipped],
+        knownFailures: [],
+      },
+    ],
     benchmarks: {},
     sceneInventorySha256: FIXTURE_PLANS[FIXTURE_LIMITATION.profile],
     verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
@@ -1032,7 +1041,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
       profiles: [HARDWARE_PROFILE.M1_METAL],
       glChecks: ["framebufferComplete"],
       suites: ["conformance"],
-      knownLimitation: FIXTURE_LIMITATION,
+      knownLimitations: [FIXTURE_LIMITATION],
     }
     const limitedOptions = {
       repoRoot: REPO_ROOT,
@@ -1075,6 +1084,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         reason: FIXTURE_LIMITATION.reason,
         skippedCount: 1,
         skippedTests: [{ test: SKIPPED_SCENE, evidence: SKIP_EVIDENCE }],
+        knownFailures: [],
       },
     ]
     expect(run2.knownLimitations).toEqual(skips)

@@ -136,9 +136,23 @@ export interface ConsumerProbe extends ConsumerCommandSpec {
   readonly expect: Readonly<Record<BrowserEngine, ProbeExpectation>>
 }
 
+/** The two images that `run-scenes.py` compares every frame with. */
+export const COMPARISON_SIDES = ["reference", "native"] as const
+export type ComparisonSide = (typeof COMPARISON_SIDES)[number]
+
+/** How far a known failure is off. More than this fails the suite. */
+export interface RecordedDifference {
+  /** Pixels over the threshold. */
+  readonly failingPixels: number
+  /** In steps of an 8-bit channel. */
+  readonly largestDifference: number
+}
+
 /**
- * One platform defect whose attributed failures a receipt may list as skipped, on this profile,
- * suite and adapter only. Skips never count as passes. Delete the entry once the defect is fixed.
+ * One defect that a receipt may name instead of failing, on this profile, suite and adapter only.
+ * Without `scene` it permits skips, each with an attribution of every failing pixel. With `scene` it
+ * covers that scene alone, up to the recorded difference, and no attribution. Neither ever counts
+ * as passed. Delete the entry once the defect is fixed: a named scene that passes stops the check.
  */
 export interface KnownLimitation {
   readonly id: string
@@ -146,6 +160,11 @@ export interface KnownLimitation {
   readonly profile: HardwareProfile
   readonly suite: string
   readonly adapter: { readonly vendor: string; readonly architecture: string }
+  readonly scene?: {
+    /** Category and scene, such as `integrator/shading_offset`. */
+    readonly test: string
+    readonly recorded: Readonly<Record<ComparisonSide, RecordedDifference>>
+  }
 }
 
 /**
@@ -153,14 +172,14 @@ export interface KnownLimitation {
  * (passing) and every named suite (with passing tests and no failures). `sceneInventorySha256`
  * pins the complete scene plan per profile, which each receipt must name, and makes
  * `SCENE_MATRIX_SUITE` scored from a matrix run.
- * `knownLimitation` is the only grant for a skipped test.
+ * `knownLimitations` are the only grants for a test that did not pass.
  */
 export interface HardwareRequirement {
   readonly profiles: readonly HardwareProfile[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
   readonly sceneInventorySha256?: Readonly<Record<HardwareProfile, string>>
-  readonly knownLimitation?: KnownLimitation
+  readonly knownLimitations?: readonly KnownLimitation[]
 }
 
 export interface FamilyQualificationPolicy {
@@ -273,14 +292,35 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
         [HARDWARE_PROFILE.M1_METAL]:
           "040bf64cf54c04c3ae494b1e4987da2ffd10b1a22f708be78ad94bae179c04f9",
       },
-      knownLimitation: {
-        id: "m1-metal-equal-depth",
-        reason:
-          "Metal on Apple M1 moves rasterised depth by one float32 step when a fragment shader writes a texture, so EQUAL depth passes drop visible fragments.",
-        profile: HARDWARE_PROFILE.M1_METAL,
-        suite: SCENE_MATRIX_SUITE,
-        adapter: { vendor: "apple", architecture: "metal-3" },
-      },
+      knownLimitations: [
+        {
+          id: "m1-metal-equal-depth",
+          reason:
+            "Metal on Apple M1 moves rasterised depth by one float32 step when a fragment shader writes a texture, so EQUAL depth passes drop visible fragments.",
+          profile: HARDWARE_PROFILE.M1_METAL,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "apple", architecture: "metal-3" },
+        },
+        /*
+         * Measured on an RTX 3060 Ti with 64 samples. The rounding was traced in ten texels, some of
+         * them among the 20 pixels. The others are assumed to have the same cause.
+         */
+        {
+          id: "rtx-shading-offset-rounding",
+          reason:
+            "Blender's screen-space trace subtracts two computations of the same depth, and on this GPU WebGPU and Vulkan can round them apart where OpenGL does not, so some rays drop their first hit. 20 pixels are over the limit where 13 are allowed, and 0 are against desktop Blender on Vulkan.",
+          profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "nvidia", architecture: "ampere" },
+          scene: {
+            test: "integrator/shading_offset",
+            recorded: {
+              reference: { failingPixels: 20, largestDifference: 15 },
+              native: { failingPixels: 20, largestDifference: 15 },
+            },
+          },
+        },
+      ],
     },
   },
   [FAMILY.BTOP]: hostedRunPolicy({

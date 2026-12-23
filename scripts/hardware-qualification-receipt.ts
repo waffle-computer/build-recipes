@@ -20,6 +20,7 @@ import {
   type KnownLimitation,
 } from "./qualification-policy.ts"
 import { assertBoolean, assertCount, parseRecordOf } from "./evidence-parse.ts"
+import { findRegressions, parseKnownFailures, type KnownFailure } from "./known-scene-failure.ts"
 import {
   ADAPTER_IDENTITY_KEYS,
   parseAdapterIdentity,
@@ -29,10 +30,13 @@ import {
   type SkippedTest,
 } from "./scene-matrix.ts"
 
-export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/2" as const
+export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/3" as const
 /** Repo-root directory of committed receipts; outside every family's build inputs. */
 export const HARDWARE_RECEIPT_ROOT = "qualification/hardware"
-/** `known-limitation` means nothing failed and at least one test was skipped. It is not a pass. */
+/**
+ * `known-limitation` means that every test that did not pass is skipped or a known failure. It is
+ * not a pass.
+ */
 export const HARDWARE_VERDICT = {
   PASS: "pass",
   KNOWN_LIMITATION: "known-limitation",
@@ -59,7 +63,7 @@ const RECEIPT_KEYS = RECEIPT_BODY_KEYS.concat("sceneInventorySha256", "verdict")
 const ADAPTER_KEYS = [...ADAPTER_IDENTITY_KEYS, "limits"] as const
 const GL_KEYS = ["version", "profile", "checks"] as const
 const ERROR_KEYS = ["webgpu", "bindFailed"] as const
-const SUITE_KEYS = ["name", "planned", "passed", "failed", "skipped"] as const
+const SUITE_KEYS = ["name", "planned", "passed", "failed", "skipped", "knownFailures"] as const
 const KNOWN_FAMILY_SET: ReadonlySet<string> = new Set(Object.values(FAMILY))
 const HARDWARE_PROFILE_SET: ReadonlySet<string> = new Set(Object.values(HARDWARE_PROFILE))
 const VERDICT_SET: ReadonlySet<string> = new Set(Object.values(HARDWARE_VERDICT))
@@ -73,6 +77,7 @@ export interface HardwareSuiteResult {
   readonly passed: number
   readonly failed: number
   readonly skipped: readonly SkippedTest[]
+  readonly knownFailures: readonly KnownFailure[]
 }
 
 export interface HardwareQualificationReceipt {
@@ -105,8 +110,11 @@ export interface HardwareQualificationReceipt {
 type HardwareReceiptBody = Omit<HardwareQualificationReceipt, "sceneInventorySha256" | "verdict">
 type EvidenceRequirement = Omit<HardwareRequirement, "profiles">
 
-/** The skipped tests of one receipt suite, as release assembly and `validate` report them. */
-export interface KnownLimitationSkips {
+/**
+ * The tests of one receipt suite that did not pass for one known limitation, as release assembly and
+ * `validate` report them.
+ */
+export interface KnownLimitationReport {
   readonly family: KnownFamily
   readonly profile: HardwareProfile
   readonly suite: string
@@ -114,6 +122,7 @@ export interface KnownLimitationSkips {
   readonly reason: string
   readonly skippedCount: number
   readonly skippedTests: readonly Pick<SkippedTest, "test" | "evidence">[]
+  readonly knownFailures: readonly KnownFailure[]
 }
 
 export interface HardwareReceiptFile {
@@ -142,10 +151,11 @@ function parseSuite(value: unknown, label: string): HardwareSuiteResult {
   const passed = assertCount(suite.passed, `${label}.passed`)
   const failed = assertCount(suite.failed, `${label}.failed`)
   const skipped = parseSkippedTests(suite.skipped, `${label}.skipped`)
+  const knownFailures = parseKnownFailures(suite.knownFailures, `${label}.knownFailures`)
   assert.equal(
     planned,
-    passed + failed + skipped.length,
-    `${label}.planned disagrees with its passed, failed and skipped tests`,
+    passed + failed + skipped.length + knownFailures.length,
+    `${label}.planned disagrees with its passed, failed, skipped and known failing tests`,
   )
   return {
     name: assertNonEmptyString(suite.name, `${label}.name`),
@@ -153,6 +163,7 @@ function parseSuite(value: unknown, label: string): HardwareSuiteResult {
     passed,
     failed,
     skipped,
+    knownFailures,
   }
 }
 
@@ -169,7 +180,8 @@ function parseSuites(value: unknown, label: string): readonly HardwareSuiteResul
 
 function deriveVerdict(suites: readonly HardwareSuiteResult[]): HardwareVerdict {
   if (suites.some((suite) => suite.failed > 0)) return HARDWARE_VERDICT.FAIL
-  if (suites.some((suite) => suite.skipped.length > 0)) return HARDWARE_VERDICT.KNOWN_LIMITATION
+  const limited = suites.some((suite) => suite.skipped.length + suite.knownFailures.length > 0)
+  if (limited) return HARDWARE_VERDICT.KNOWN_LIMITATION
   return HARDWARE_VERDICT.PASS
 }
 
@@ -246,21 +258,61 @@ function limitationCovers(
   )
 }
 
-/** Only the policy's known limitation permits a skip. The receipt cannot widen it. */
+function coveringLimitations(
+  policy: Pick<HardwareRequirement, "knownLimitations">,
+  receipt: HardwareReceiptBody,
+  suite: string,
+): readonly KnownLimitation[] {
+  const { knownLimitations = [] } = policy
+  return knownLimitations.filter((limitation) => limitationCovers(limitation, receipt, suite))
+}
+
+/** Only a known limitation of the policy permits a skip. The receipt cannot widen it. */
 function assertSkipsCovered(
-  receipt: HardwareQualificationReceipt,
+  suite: HardwareSuiteResult,
   label: string,
-  limitation: KnownLimitation | undefined,
+  limitations: readonly KnownLimitation[],
 ): void {
-  for (const suite of receipt.suites.filter(({ skipped }) => skipped.length > 0)) {
-    const covered = limitation !== undefined && limitationCovers(limitation, receipt, suite.name)
-    const uncovered = suite.skipped
-      .filter((skip) => !covered || skip.limitation !== limitation.id)
-      .map((skip) => skip.test)
+  const permitted = new Set(limitations.filter(({ scene }) => !scene).map(({ id }) => id))
+  const uncovered = suite.skipped
+    .filter((skip) => !permitted.has(skip.limitation))
+    .map((skip) => skip.test)
+  assert.deepEqual(
+    uncovered,
+    [],
+    `${label} skips tests in "${suite.name}" that no known limitation covers: ${uncovered}`,
+  )
+}
+
+/** The known failures must be the ones the policy names for this receipt, and no worse. */
+function assertKnownFailuresCovered(
+  suite: HardwareSuiteResult,
+  label: string,
+  limitations: readonly KnownLimitation[],
+): void {
+  const named = limitations.filter(({ scene }) => scene)
+  const uncovered = suite.knownFailures
+    .filter(
+      ({ test, limitation }) =>
+        !named.some(({ id, scene }) => id === limitation && scene?.test === test),
+    )
+    .map(({ test }) => test)
+  assert.deepEqual(
+    uncovered,
+    [],
+    `${label} lists known failures in "${suite.name}" that the policy does not name: ${uncovered}`,
+  )
+  for (const limitation of named) {
+    const failure = suite.knownFailures.find((entry) => entry.limitation === limitation.id)
+    assert.ok(
+      failure,
+      `${label} does not list ${limitation.scene?.test} as a known failure (${limitation.id}). If it passes now, delete the entry from the hardware policy`,
+    )
+    const regressions = findRegressions(limitation, failure)
     assert.deepEqual(
-      uncovered,
+      regressions,
       [],
-      `${label} skips tests in "${suite.name}" that no known limitation covers: ${uncovered}`,
+      `${label}: ${failure.test} is worse than the known failure ${limitation.id}: ${regressions.join(", ")}`,
     )
   }
 }
@@ -297,7 +349,11 @@ function assertQualifies(
     .filter((suite) => suite.passed === 0)
     .map((suite) => suite.name)
   assert.deepEqual(emptySuites, [], `${label} passes with suites that ran no tests: ${emptySuites}`)
-  assertSkipsCovered(receipt, label, requirement.knownLimitation)
+  for (const suite of receipt.suites) {
+    const limitations = coveringLimitations(requirement, receipt, suite.name)
+    assertSkipsCovered(suite, label, limitations)
+    assertKnownFailuresCovered(suite, label, limitations)
+  }
 }
 
 function assertUniqueNames(values: readonly string[], label: string): void {
@@ -339,8 +395,8 @@ function verifyBoundReceipt(
  * Bind committed hardware receipts to the artifact being released: each required profile
  * needs a receipt for the released wasm sha256, built from an ancestor of the release commit,
  * scored on the policy's scene plan, with no failures and every required GL check and suite.
- * Skips count only under the requirement's known limitation. Receipts for other artifacts are
- * history and are only parsed.
+ * Skips and known failures count only under the requirement's known limitations. Receipts for other
+ * artifacts are history and are only parsed.
  */
 export function verifyHardwareQualification(
   options: VerifyHardwareQualificationOptions,
@@ -373,24 +429,36 @@ export function verifyHardwareQualification(
   return bound
 }
 
-/** Name every skipped test in verified receipts, so a release never presents one as a pass. */
-export function reportKnownLimitationSkips(
+function reportLimitation(
+  receipt: HardwareQualificationReceipt,
+  suite: HardwareSuiteResult,
+  { id, reason }: KnownLimitation,
+): readonly KnownLimitationReport[] {
+  const skipped = suite.skipped.filter(({ limitation }) => limitation === id)
+  const knownFailures = suite.knownFailures.filter(({ limitation }) => limitation === id)
+  if (skipped.length + knownFailures.length === 0) return []
+  const report = {
+    family: receipt.family,
+    profile: receipt.profile,
+    suite: suite.name,
+    limitation: id,
+    reason,
+    skippedCount: skipped.length,
+    skippedTests: skipped.map(({ test, evidence }) => ({ test, evidence })),
+    knownFailures,
+  }
+  return [report]
+}
+
+/** Name every test in verified receipts that did not pass, so a release never presents one as a pass. */
+export function reportKnownLimitations(
   bound: readonly HardwareQualificationReceipt[],
-  limitation: KnownLimitation | undefined,
-): readonly KnownLimitationSkips[] {
-  if (!limitation) return []
+  limitations: readonly KnownLimitation[] = [],
+): readonly KnownLimitationReport[] {
   return bound.flatMap((receipt) =>
-    receipt.suites
-      .filter((suite) => suite.skipped.length > 0)
-      .map((suite) => ({
-        family: receipt.family,
-        profile: receipt.profile,
-        suite: suite.name,
-        limitation: limitation.id,
-        reason: limitation.reason,
-        skippedCount: suite.skipped.length,
-        skippedTests: suite.skipped.map(({ test, evidence }) => ({ test, evidence })),
-      })),
+    receipt.suites.flatMap((suite) =>
+      limitations.flatMap((limitation) => reportLimitation(receipt, suite, limitation)),
+    ),
   )
 }
 
@@ -400,7 +468,7 @@ export interface EmitHardwareReceiptOptions {
   readonly label: string
   /** Output folders of `run-scenes.py`, for a family whose policy requires a scene matrix. */
   readonly sceneFolders?: readonly string[]
-  /** Evidence files for the scenes traced to the known limitation. */
+  /** Evidence files for the scenes traced to a known limitation. */
   readonly attributions?: readonly string[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
@@ -434,8 +502,6 @@ function scoreSceneSuites(
     sceneFolders.length > 0,
     `${body.family} requires scene folders for "${SCENE_MATRIX_SUITE}"`,
   )
-  const limitation = policy.knownLimitation
-  const covered = limitation !== undefined && limitationCovers(limitation, body, SCENE_MATRIX_SUITE)
   const { vendor, architecture, description } = body.adapter
   const { failures, inventorySha256, ...counts } = scoreSceneMatrix({
     folders: sceneFolders,
@@ -447,7 +513,7 @@ function scoreSceneSuites(
       adapter: { vendor, architecture, description },
     },
     inventorySha256: policy.sceneInventorySha256[body.profile],
-    limitation: covered ? limitation.id : undefined,
+    limitations: coveringLimitations(policy, body, SCENE_MATRIX_SUITE),
   })
   const suites = [{ name: SCENE_MATRIX_SUITE, ...counts }]
   return { suites, sceneInventorySha256: inventorySha256, failures }
@@ -497,6 +563,14 @@ function parseProgramShaFlag(raw: string): readonly [string, string] {
   return [program, sha]
 }
 
+function knownFailureLines(receipt: HardwareQualificationReceipt): readonly string[] {
+  const { knownLimitations } = QUALIFICATION_POLICY_BY_FAMILY[receipt.family].hardware
+  const reports = reportKnownLimitations([receipt], knownLimitations)
+  return reports.flatMap(({ reason, knownFailures }) =>
+    knownFailures.map(({ test }) => `known failure: ${test}: ${reason}\n`),
+  )
+}
+
 function runEmitCli(argv: readonly string[]): void {
   let inputPath: string | undefined
   let outputPath: string | undefined
@@ -526,6 +600,7 @@ function runEmitCli(argv: readonly string[]): void {
     suites,
   })
   for (const failure of formatted.failures) process.stderr.write(`failed: ${failure}\n`)
+  for (const line of knownFailureLines(formatted.receipt)) process.stderr.write(line)
   if (outputPath) {
     const resolved = resolve(outputPath)
     mkdirSync(dirname(resolved), { recursive: true })
@@ -602,7 +677,7 @@ function runValidateCli(argv: readonly string[]): void {
         family,
         releaseCommit: resolvedReleaseCommit,
         boundProfiles: bound.map((entry) => entry.profile),
-        knownLimitations: reportKnownLimitationSkips(bound, policy.knownLimitation),
+        knownLimitations: reportKnownLimitations(bound, policy.knownLimitations),
       },
       null,
       2,

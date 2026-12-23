@@ -14,6 +14,8 @@ import {
   EXCLUDED_SCENE,
   failNative,
   failReference,
+  KNOWN_FAILURE,
+  knownFailureMatrix,
   LIMITED_PIXELS,
   LIMITED_SCENE,
   limitedMatrix,
@@ -57,19 +59,18 @@ function expectFailed(matrix: FixtureMatrix, failure: RegExp): void {
 }
 
 describe("scoring a scene matrix", () => {
-  test("passes a clean run on both profiles, including planned native exclusions", () => {
+  test("passes a clean run, including planned native exclusions", () => {
     expect(PLANNED_SCENES).toBe(FULL_PLAN)
-    for (const profile of [PC_NVIDIA_VULKAN, M1_METAL]) {
-      const matrix = passingMatrix(profile)
-      expect(comparisonsOf(matrix, EXCLUDED_SCENE[profile]).native).toBeNull()
-      const { verdict, suite } = emitMatrix(directory, matrix)
-      expect(verdict).toBe(HARDWARE_VERDICT.PASS)
-      expect(suite).toMatchObject({ planned: FULL_PLAN, passed: FULL_PLAN, failed: 0, skipped: [] })
-    }
+    const matrix = passingMatrix(M1_METAL)
+    expect(comparisonsOf(matrix, EXCLUDED_SCENE[M1_METAL]).native).toBeNull()
+    const { verdict, suite } = emitMatrix(directory, matrix)
+    expect(verdict).toBe(HARDWARE_VERDICT.PASS)
+    expect(suite).toMatchObject({ planned: FULL_PLAN, passed: FULL_PLAN, failed: 0 })
+    expect(suite).toMatchObject({ skipped: [], knownFailures: [] })
   })
 
   test("passes a comparison that tolerates a few pixels over the threshold", () => {
-    const matrix = passingMatrix(PC_NVIDIA_VULKAN)
+    const matrix = passingMatrix(M1_METAL)
     toleratePixels(comparisonsOf(matrix, PASSING_SCENE).native!, 2)
     expect(emitMatrix(directory, matrix).verdict).toBe(HARDWARE_VERDICT.PASS)
   })
@@ -166,8 +167,12 @@ describe("scoring a scene matrix", () => {
   test("never skips on RTX", () => {
     const rtx = limitedMatrix(PC_NVIDIA_VULKAN)
     expectRefused(rtx, /attributions are unused: image_mipmap\/image_mipmap_large_tex/)
-    rtx.attributions = []
-    expectFailed(rtx, /^image_mipmap\/image_mipmap_large_tex: differs$/)
+    const unattributed = knownFailureMatrix(PC_NVIDIA_VULKAN)
+    failNative(unattributed, LIMITED_SCENE, LIMITED_PIXELS.native)
+    const { verdict, suite, failures } = emitMatrix(directory, unattributed)
+    expect(verdict).toBe(HARDWARE_VERDICT.FAIL)
+    expect(suite).toMatchObject({ failed: 1, skipped: [] })
+    expect(failures).toEqual(["image_mipmap/image_mipmap_large_tex: differs"])
   })
 
   test("never skips a scene that desktop Blender does not render", () => {
@@ -179,6 +184,94 @@ describe("scoring a scene matrix", () => {
     matrix.attributions = limitedMatrix(M1_METAL).attributions
     matrix.attributions[0]!.test = scene
     expectRefused(matrix, /attributions are unused: texture\/image/)
+  })
+})
+
+describe("a scene that the policy names as a known failure", () => {
+  const { scene, limitation, pixels, largestDifference, maxError } = KNOWN_FAILURE
+  const worse = (reason: string) =>
+    new RegExp(`^${scene}: worse than the known failure ${limitation}: ${reason}$`)
+
+  test("lists it by name on the RTX and counts it neither as passed nor as skipped", () => {
+    const matrix = knownFailureMatrix(PC_NVIDIA_VULKAN)
+    const { reference, native } = comparisonsOf(matrix, scene)
+    const { verdict, suite, failures } = emitMatrix(directory, matrix)
+    expect(verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
+    expect(failures).toEqual([])
+    expect(suite).toMatchObject({ planned: FULL_PLAN, passed: FULL_PLAN - 1, failed: 0 })
+    expect(suite.skipped).toEqual([])
+    const measured = { passed: false, failingPixels: pixels, largestDifference }
+    expect(suite.knownFailures).toEqual([
+      {
+        test: scene,
+        limitation,
+        image: digest(`frame ${scene}`),
+        reference: { image: reference.image, ...measured },
+        native: { image: native!.image, ...measured },
+      },
+    ])
+  })
+
+  test("fails another scene on the RTX beside it", () => {
+    const matrix = knownFailureMatrix(PC_NVIDIA_VULKAN)
+    failReference(matrix, PASSING_SCENE, 1, maxError)
+    const { verdict, suite, failures } = emitMatrix(directory, matrix)
+    expect(verdict).toBe(HARDWARE_VERDICT.FAIL)
+    expect(suite).toMatchObject({ passed: FULL_PLAN - 2, failed: 1 })
+    expect(suite.knownFailures).toHaveLength(1)
+    expect(failures).toEqual([`${PASSING_SCENE}: differs`])
+  })
+
+  test("fails the same scene on the M1", () => {
+    expectFailed(
+      knownFailureMatrix(M1_METAL),
+      /^integrator\/shading_offset: differs with no attribution$/,
+    )
+  })
+
+  test("fails it when it is worse than recorded", () => {
+    for (const [side, fail] of [
+      ["reference", failReference],
+      ["native", failNative],
+    ] as const) {
+      const cases: readonly [number, number | null, string][] = [
+        [pixels + 1, maxError, "21 failing pixels, recorded 20"],
+        [pixels, 16 / 255, "largest difference 16, recorded 15"],
+        [pixels, null, "largest difference unknown, recorded 15"],
+      ]
+      for (const [count, error, reason] of cases) {
+        const matrix = passingMatrix(PC_NVIDIA_VULKAN)
+        fail(matrix, scene, count, error)
+        expectFailed(matrix, worse(`${side}: ${reason}`))
+      }
+    }
+  })
+
+  test("still lists it when it improves but fails", () => {
+    const matrix = passingMatrix(PC_NVIDIA_VULKAN)
+    failReference(matrix, scene, pixels - 4, maxError)
+    const { verdict, suite } = emitMatrix(directory, matrix)
+    expect(verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
+    expect(suite.knownFailures[0]).toMatchObject({
+      reference: { passed: false, failingPixels: pixels - 4 },
+      native: { passed: true },
+    })
+  })
+
+  test("stops when it passes, so that the entry gets deleted", () => {
+    expectRefused(
+      passingMatrix(PC_NVIDIA_VULKAN),
+      /known failures pass now, delete their entries from the hardware policy: integrator\/shading_offset \(rtx-shading-offset-rounding\)/,
+    )
+  })
+
+  test("fails it without a frame or with one that cannot be compared", () => {
+    const lost = passingMatrix(PC_NVIDIA_VULKAN)
+    loseFrame(lost, scene)
+    expectFailed(lost, /^integrator\/shading_offset: rendered no frame$/)
+    const unfit = knownFailureMatrix(PC_NVIDIA_VULKAN)
+    refuseComparison(comparisonsOf(unfit, scene).native!, "the frame cannot be read")
+    expectFailed(unfit, /^integrator\/shading_offset: native: the frame cannot be read$/)
   })
 })
 
@@ -313,12 +406,13 @@ describe("folders that cannot be scored", () => {
   })
 
   test("leaves out an interrupted folder beside the finished one", () => {
-    const written = writeMatrix(directory, passingMatrix(PC_NVIDIA_VULKAN))
+    const written = writeMatrix(directory, passingMatrix(M1_METAL))
     const interrupted = join(directory, "scene-hair.unfinished-1")
     mkdirSync(interrupted)
     writeFileSync(join(interrupted, "summary.json"), "{}")
     const sceneFolders = written.sceneFolders.concat(interrupted)
-    expect(emitWritten({ sceneFolders }, input).receipt.verdict).toBe(HARDWARE_VERDICT.PASS)
+    const m1Input = blenderReceiptInput(M1_METAL, SOURCE_COMMIT)
+    expect(emitWritten({ sceneFolders }, m1Input).receipt.verdict).toBe(HARDWARE_VERDICT.PASS)
   })
 
   test("refuses folders from another browser than the receipt names", () => {
@@ -340,7 +434,8 @@ describe("what emit accepts beside the scene folders", () => {
 
   test("requires the scene folders and refuses hand-supplied scene totals", () => {
     expect(() => emitWritten({}, input)).toThrow(/blender requires scene folders/)
-    const totals = { name: SCENE_MATRIX_SUITE, planned: 4, passed: 4, failed: 0, skipped: [] }
+    const counts = { planned: 4, passed: 4, failed: 0, skipped: [], knownFailures: [] }
+    const totals = { name: SCENE_MATRIX_SUITE, ...counts }
     const supplied = { ...input, suites: input.suites.concat(totals) }
     for (const written of [{}, writeMatrix(directory, passingMatrix(M1_METAL))]) {
       expect(() => emitWritten(written, supplied)).toThrow(/supplies totals for "eevee-render"/)
