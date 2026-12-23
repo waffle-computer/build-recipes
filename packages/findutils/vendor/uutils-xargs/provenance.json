@@ -6,15 +6,15 @@
   "localPath": "src/lib.rs",
   "upstreamSha256": "8fa9777ff191bef065ffac7a5f862b7ffd0e0716105808ae6e0d8a9ae159dc7b",
   "files": {
-    "src/lib.rs": "bfc2530aa6ab73f68c9bbdd02898b92827342e26bc80c62caadc180923b09cc7",
+    "src/lib.rs": "0a76cb6addb7e77ec2cfe52437961d096de2715d170b9a408621dbe199cfb4ef",
     "LICENSE": "b2888851106d2281b01ff2b807b4950463725c39895dd064770c43d28d419a71",
-    "Cargo.toml": "1a4b190bf23930d5a19444b330e96fbfe9c81186d74819b34e455739288d818c",
-    "wasi.patch": "b0a494e8adfc5dc4512197c78789fa8580d210da0fd1e18125160668f507faa5"
+    "Cargo.toml": "01777dfc847857aeba6c30c4f7075b3de6fd72a813c98e64183f7a88db4e958c",
+    "wasi.patch": "81e49661b5b7fb3975724ba856c05cd2673a084d7b3121b71042809fa3de485c"
   },
   "changes": [
     "Copy only the upstream xargs module; omit unrelated find/locate dependencies.",
-    "Original WASI adapter executes explicit argv with the existing waffle-process-consumer; native execution uses upstream std::process for controlled tests only. Shared Waffle Preview 1 CRT startup initializes libc cwd; environment and inherited descriptors are preserved; stdin input supplies child EOF via an owned closed-writer pipe, while -a retains stdin.",
-    "GNU child outcome mapping distinguishes exits, signals and startup failures; shared consumer owns cancellation, caller-fatal jobs and physical-retirement wait. No process state machine or protocol is copied.",
+    "Original WASI adapter starts the command with posix_spawnp and waits for it with waitpid, both from libc, because std::process has no WASI support; native execution uses upstream std::process for controlled tests only. The child gets this program's environment as it is and inherits its descriptors; as upstream, its stdin is /dev/null unless -a is given.",
+    "GNU child outcome mapping distinguishes exits, signals and startup failures.",
     "Preserve empty byte-delimited input items; upstream discarded consecutive delimiters. Readers and batching otherwise remain upstream, including their UTF-8 input contract.",
     "Reject parallelism and replacement before input access. Default no-command echo is print-only; help states unsupported modes. The byte-delimited reader unit test now expects GNU-compatible empty items; historical Bash fixtures and oracle observations are unchanged."
   ],

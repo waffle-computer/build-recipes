@@ -278,8 +278,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["coreutils-env-rust/env"],
     {
       runtime_fs: "chdir cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc:
-        "exec_access inherited_fd interrupted job_of kill kill_job poll signal spawn wait_job",
+      runtime_proc: "exec signal",
       wasi_snapshot_preview1:
         "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
@@ -326,7 +325,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     {
       runtime_fs: "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_open_mode",
       runtime_proc:
-        "exec_access fd_cloexec fd_dup inherited_fd interrupted job_of kill kill_job pipe poll signal spawn wait_job",
+        "fd_cloexec fd_dup job_of poll release_start_status signal spawn start_status waitid",
       wasi_snapshot_preview1:
         "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_open proc_exit random_get",
     },

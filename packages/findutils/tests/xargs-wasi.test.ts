@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import { Signal } from "@waffle-os/runtime/adapter/host"
 import type { ProgramPackage } from "@waffle-os/runtime/programs"
 import {
   runFamilyAcceptance,
@@ -177,6 +178,12 @@ async function descriptors(session: FamilyAcceptanceSession) {
   }
 }
 
+/** Resolves when the commands are gone, or after ten seconds for the caller to report who is left. */
+async function onlyTheParentIsLeft(table: { values(): Iterable<unknown> }) {
+  const deadline = Date.now() + 10_000
+  while (Array.from(table.values()).length > 1 && Date.now() < deadline) await Bun.sleep(5)
+}
+
 async function cancellation(session: FamilyAcceptanceSession) {
   session.resetOutput()
   const request = launch(session, ["child", "spin"], "x")
@@ -184,12 +191,17 @@ async function cancellation(session: FamilyAcceptanceSession) {
   let finished = false
   try {
     await session.waitForOutput("READY\n")
-    await running.interrupt()
+    const service = await session.runtime.processes()
+    const supervisor = await service.ready()
+    const command = Array.from(supervisor.table.values()).at(-1)
+    assert.ok(command)
+    await service.killJob(command.job, Signal.SIGINT)
     const result = await running.exit
     finished = true
     assert.equal(result.kind, "signaled", JSON.stringify(result))
     assert.equal(result.status, 130, JSON.stringify(result))
-    const supervisor = await (await session.runtime.processes()).ready()
+    // The interrupt reaches both programs, and either of them can be the first to end.
+    await onlyTheParentIsLeft(supervisor.table)
     const records = Array.from(supervisor.table.values())
     assert.equal(
       records.length,
@@ -204,7 +216,7 @@ async function cancellation(session: FamilyAcceptanceSession) {
     )
   } finally {
     if (!finished) {
-      await running.interrupt()
+      await running.kill(Signal.SIGKILL)
       await running.exit
     }
     const stdin = request.fds[0]
@@ -245,7 +257,7 @@ const cases: readonly FamilyAcceptanceCase[] = [
     run: descriptors,
   },
   {
-    name: "caller cancellation retires child workers and jobs",
+    name: "an interrupt from the terminal ends xargs and its command",
     family: "findutils",
     run: cancellation,
   },
