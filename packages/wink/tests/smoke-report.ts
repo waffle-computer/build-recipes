@@ -75,6 +75,7 @@ export const EXPECTED_PER_PASS_FAILURES: readonly string[] = [
 ]
 
 export const EXPECTED_PER_PASS_SKIPS: readonly string[] = [
+  "<pass>: depth split skipped (no primitive-index or float32-blendable)",
   "norm16 attachments skipped (GL 4.3 needed)",
   "flat varyings skipped (GL 3.3 needed)",
   "flat indices stored by a shader: skipped (GL 4.3 needed)",
@@ -83,7 +84,6 @@ export const EXPECTED_PER_PASS_SKIPS: readonly string[] = [
   "<pass>: multidraw quads skipped (compat 3.2)",
   "<pass>: vertex offsets skipped (core 3.2)",
   "<pass>: indexed indirect skipped (core 3.2)",
-  "<pass>: depth split skipped (no primitive-index or float32-blendable)",
 ]
 
 export interface ParsedSmokePass {
