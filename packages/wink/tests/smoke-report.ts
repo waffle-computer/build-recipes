@@ -192,7 +192,7 @@ export function assertSmokePassesAndFeatureChange(stdout: string, stderr: string
     "Pass 2 (cpu-decoded compression) normalized skip identities diverged",
   )
 
-  const nativeFeatures = assertTwoFeatureLinesWithCpuDecodedOff(stderr)
+  const nativeFeatures = assertFeatureLinesWithCpuDecodedOff(stderr)
   assert.equal(nativeFeatures.astc, 1, "Pass 1 (native) must report astc=1 on SwiftShader")
   assert.equal(nativeFeatures.etc2, 1, "Pass 1 (native) must report etc2=1 on SwiftShader")
 }
@@ -205,17 +205,19 @@ export function assertHardwareSmokeClean(stdout: string, stderr: string): void {
     assert.deepEqual(pass.normalizedFailures, [], `${pass.label} pass failed on hardware`)
     assert.deepEqual(pass.normalizedSkips, [], `${pass.label} pass skipped cases on hardware`)
   }
-  assertTwoFeatureLinesWithCpuDecodedOff(stderr)
+  assertFeatureLinesWithCpuDecodedOff(stderr)
 }
 
-function assertTwoFeatureLinesWithCpuDecodedOff(stderr: string): ParsedOptionalFeatures {
-  const featureLines = parseOptionalFeatureLines(stderr)
-  assert.equal(
-    featureLines.length,
-    2,
-    `Expected 2 optional feature lines (one per pass), got ${featureLines.length}`,
+/* One line per device: the two passes, then the pipeline limit's, which switch nothing off. */
+function assertFeatureLinesWithCpuDecodedOff(stderr: string): ParsedOptionalFeatures {
+  const [nativeFeatures, cpuFeatures, ...laterFeatures] = parseOptionalFeatureLines(stderr)
+  assert.ok(
+    nativeFeatures && cpuFeatures,
+    "Expected an optional feature line from each of the 2 passes",
   )
-  const cpuFeatures = featureLines[1]!
+  for (const later of laterFeatures) {
+    assert.deepEqual(later, nativeFeatures, "A device after the passes must match pass 1")
+  }
   assert.equal(
     cpuFeatures.astc,
     0,
@@ -226,5 +228,5 @@ function assertTwoFeatureLinesWithCpuDecodedOff(stderr: string): ParsedOptionalF
     0,
     "Pass 2 (cpu-decoded) must disable ETC2 (etc2=0) via GEX_WGPU_NO_ETC2=1",
   )
-  return featureLines[0]!
+  return nativeFeatures
 }

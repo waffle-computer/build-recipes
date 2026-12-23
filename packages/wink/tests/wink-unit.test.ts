@@ -428,6 +428,9 @@ function testSmokeReportAcceptsValidPasses(): void {
   ].join("\n")
 
   assertSmokePassesAndFeatureChange(stdout, stderr)
+
+  const nativeLine = stderr.split("\n")[0]!
+  assertSmokePassesAndFeatureChange(stdout, `${stderr}\n${nativeLine}`)
 }
 
 function testSmokeReportRejectsDrift(): void {
@@ -447,6 +450,11 @@ function testSmokeReportRejectsDrift(): void {
     "wink-gl: debug: optional features bc=1 astc=0 etc2=0 depth32s8=1",
   ].join("\n")
   assert.throws(() => assertSmokePassesAndFeatureChange(driftedStdout, validStderr))
+
+  const cpuDecodedLine = validStderr.split("\n")[1]!
+  const laterDeviceStderr = `${validStderr}\n${cpuDecodedLine}`
+  assert.throws(() => assertSmokePassesAndFeatureChange(stdout, laterDeviceStderr))
+  assert.throws(() => assertSmokePassesAndFeatureChange(stdout, cpuDecodedLine))
 }
 
 const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
