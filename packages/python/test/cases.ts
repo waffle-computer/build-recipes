@@ -131,13 +131,15 @@ export const libcCallsCase = {
   stdout: [
     "pipe: b'through'",
     "eventfd: 3",
-    "vectors: 6 [b'abc', b'def'] 6 [b'abc', b'def']",
+    "vectors: 6 [b'abc', b'def'] 6 [b'UVW', b'XYZ']",
     "fifo: True b'queued'",
     "node: True (1, 3) Operation not permitted",
+    "copied modes: 0o750 0o750",
     "modes: 0o600 0o640 0o604",
-    "listed by descriptor: ['fifo', 'full', 'plain', 'vectors']",
+    "listed by descriptor: ['fifo', 'plain', 'tool', 'tool copy', 'vectors']",
     "blocks: True True",
-    "removed: False",
+    "made by descriptor: True True 0o604 0o640",
+    "removed: False False",
     "",
   ].join("\n"),
   stderr: "",
@@ -285,7 +287,7 @@ with open("vectors", "wb+") as file:
     wrote = os.writev(descriptor, [b"abc", b"def"])
     os.lseek(descriptor, 0, os.SEEK_SET)
     os.readv(descriptor, parts)
-    placed = os.pwritev(descriptor, [b"abc", b"def"], 0)
+    placed = os.pwritev(descriptor, [b"UVW", b"XYZ"], 0)
     again = [bytearray(3), bytearray(3)]
     os.preadv(descriptor, again, 0)
     print("vectors:", wrote, [bytes(part) for part in parts], placed, [bytes(part) for part in again])
@@ -302,25 +304,39 @@ try:
 except PermissionError as error:
     print("node:", stat.S_ISREG(os.stat("plain").st_mode), (os.major(null), os.minor(null)), error.strerror)
 
-mode = lambda: oct(stat.S_IMODE(os.stat("full").st_mode))
+mode = lambda path: oct(stat.S_IMODE(os.stat(path).st_mode))
+open("tool", "w").close()
+os.chmod("tool", 0o750)
+shutil.copy("tool", "tool copy")
+shutil.copymode("tool", "plain")
+print("copied modes:", mode("tool copy"), mode("plain"))
+
 directory = os.open(".", os.O_RDONLY)
-with open("full", "w") as file:
-    os.chmod("full", 0o600)
-    modes = [mode()]
+with open("tool", "w") as file:
+    os.chmod("tool", 0o600)
+    modes = [mode("tool")]
     os.fchmod(file.fileno(), 0o640)
-    modes.append(mode())
-    os.chmod("full", 0o604, dir_fd=directory)
-    modes.append(mode())
+    modes.append(mode("tool"))
+    os.chmod("tool", 0o604, dir_fd=directory)
+    modes.append(mode("tool"))
 print("modes:", *modes)
 
 print("listed by descriptor:", sorted(os.listdir(directory)))
 print("blocks:", os.statvfs(".").f_bsize > 0, os.fstatvfs(directory).f_bsize > 0)
 
 os.chdir("/")
+os.mkfifo("fifo at", 0o604, dir_fd=directory)
+os.mknod("node at", 0o640, dir_fd=directory)
+made = [os.stat(f"{root}/{name}") for name in ("fifo at", "node at")]
+print("made by descriptor:", stat.S_ISFIFO(made[0].st_mode), stat.S_ISREG(made[1].st_mode), *(oct(stat.S_IMODE(item.st_mode)) for item in made))
 os.close(directory)
+
+with tempfile.TemporaryDirectory() as folder:
+    os.makedirs(f"{folder}/deep/tree")
+    os.chmod(f"{folder}/deep", 0o500)
 os.makedirs(f"{root}/deep/tree")
 shutil.rmtree(root)
-print("removed:", os.path.exists(root))
+print("removed:", os.path.exists(folder), os.path.exists(root))
 `
 
 export const publicUsageSources: Record<string, string> = {

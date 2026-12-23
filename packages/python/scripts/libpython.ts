@@ -35,7 +35,7 @@ import {
 } from "../../../tools/staged-cache/primitives.ts"
 import { readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
-import { configSiteArgument, waffleConfigSite } from "./configure-site.ts"
+import { configSiteArgument, installConfigSite } from "./configure-site.ts"
 import {
   SOURCE_RECEIPT_FILE,
   verifiedPythonSource,
@@ -286,7 +286,6 @@ const LOGICAL_PATHS = {
   node: "<node>",
   wasiCommand: "<wasi-command>",
   sysroot: "<sysroot>",
-  configSite: "<config.site-waffle>",
 } as const
 
 function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
@@ -356,6 +355,7 @@ async function compile(
     const file = resolve(packageRoot, patch.path)
     run("patch", ["-p1", "-s", "--no-backup-if-mismatch", "-i", file], source, env)
   }
+  installConfigSite(work)
   const tmp = resolve(work, "tmp")
   mkdirSync(tmp)
   const nativeEnv: NodeJS.ProcessEnv = { ...env, ...plan.nativeEnv, TMPDIR: tmp }
@@ -385,8 +385,7 @@ async function compile(
       arg
         .replaceAll(config.sysroot, LOGICAL_PATHS.sysroot)
         .replaceAll(inputs.wasiCommand, LOGICAL_PATHS.wasiCommand)
-        .replaceAll(inputs.node, LOGICAL_PATHS.node)
-        .replaceAll(waffleConfigSite, LOGICAL_PATHS.configSite),
+        .replaceAll(inputs.node, LOGICAL_PATHS.node),
     ),
     ...installed,
     files: Object.fromEntries(

@@ -44,7 +44,7 @@ import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
-import { configSiteArgument, waffleConfigSite } from "./configure-site.ts"
+import { configSiteArgument, installConfigSite } from "./configure-site.ts"
 import {
   combinedPythonNotices,
   preparePythonSource,
@@ -92,7 +92,8 @@ const LOGICAL_PLACEHOLDERS = {
   node: "<node>",
   wasiCommand: "<wasi-command>",
   pythonHost: "<python-host>",
-  configSite: "<config.site-waffle>",
+  sdk: "<wasi-sdk>",
+  source: "<cpython>",
   sysroot: "<sysroot>",
   processObject: "<waffle-process.o>",
   socketsObject: "<waffle-sockets.o>",
@@ -224,12 +225,7 @@ export function pythonBuildRecipe(
   ]
 }
 
-function stabilizeToolPaths(
-  text: string | undefined,
-  config: PythonToolchain,
-  nodeExecutable: string,
-): string | undefined {
-  if (text === undefined) return undefined
+function stabilizeToolPaths(text: string, config: PythonToolchain, nodeExecutable: string): string {
   const logical = PYTHON_LIBRARIES.reduce(
     (path, library) => path.replaceAll(config.libraries[library], `<${library}>`),
     text,
@@ -240,8 +236,15 @@ function stabilizeToolPaths(
     .replaceAll(config.locksObject, LOGICAL_PLACEHOLDERS.locksObject)
     .replaceAll(config.sysroot, LOGICAL_PLACEHOLDERS.sysroot)
     .replaceAll(pythonHost, LOGICAL_PLACEHOLDERS.pythonHost)
-    .replaceAll(waffleConfigSite, LOGICAL_PLACEHOLDERS.configSite)
     .replaceAll(nodeExecutable, LOGICAL_PLACEHOLDERS.node)
+}
+
+/** Names the build machine's folders in the sysconfig files that ship with the standard library. */
+function logicalSysconfig(source: string, config: PythonToolchain, nodeExecutable: string) {
+  return (text: string): string =>
+    stabilizeToolPaths(text, config, nodeExecutable)
+      .replaceAll(source, LOGICAL_PLACEHOLDERS.source)
+      .replaceAll(config.sdk, LOGICAL_PLACEHOLDERS.sdk)
 }
 
 const LOGICAL_FLAGS: readonly string[] = ["CFLAGS", "CPPFLAGS", "LDFLAGS"]
@@ -257,9 +260,12 @@ export function logicalPythonRecipeSteps(
 ) {
   const names = LOGICAL_FLAGS.concat(Object.keys(pythonLibraryConfigureEnv(config.libraries)))
   return steps.map((step) => ({
-    args: step.args.map((arg) => stabilizeToolPaths(arg, config, nodeExecutable) ?? arg),
+    args: step.args.map((arg) => stabilizeToolPaths(arg, config, nodeExecutable)),
     flags: Object.fromEntries(
-      names.map((name) => [name, stabilizeToolPaths(step.env[name], config, nodeExecutable)]),
+      names.map((name) => {
+        const value = step.env[name]
+        return [name, value && stabilizeToolPaths(value, config, nodeExecutable)]
+      }),
     ),
   }))
 }
@@ -762,6 +768,7 @@ export async function compilePythonWasi(work: string, options: PythonCompileOpti
   const { source, initialLib } = options.prepare
     ? await options.prepare(work)
     : await preparePythonSource(root, work)
+  installConfigSite(work)
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root, env, stdio: "inherit" })
   const ensureLibraries = options.libraries ?? (() => ensurePythonLibraries(wasiTarget, env))
@@ -781,7 +788,7 @@ export async function compilePythonWasi(work: string, options: PythonCompileOpti
   verifyInventory([{ routeId: pythonStartupRouteId, wasmPath: guest }], {
     sdk: config.sdk,
   })
-  return { source, initialLib, host, guest }
+  return { source, initialLib, host, guest, config }
 }
 
 async function runPythonProducer(producerDir: string, work: string) {
@@ -790,12 +797,14 @@ async function runPythonProducer(producerDir: string, work: string) {
     !existsSync(producerDir) || !readdirSync(producerDir).length,
     "Use a fresh output directory or --stage an artifact",
   )
-  const { source, initialLib, host, guest } = await compilePythonWasi(work)
+  const { source, initialLib, host, guest, config } = await compilePythonWasi(work)
   mkdirSync(producerDir, { recursive: true })
   copyFileSync(guest, resolve(producerDir, "python.wasm"))
   mkdirSync(rawPythonReleaseDir, { recursive: true })
   copyFileSync(guest, resolve(rawPythonReleaseDir, "python.wasm"))
-  stagePythonPayload(initialLib, host, producerDir)
+  stagePythonPayload(initialLib, host, producerDir, {
+    logicalPaths: logicalSysconfig(source, config, resolveNodeRunner().executable),
+  })
   pythonNotices(source, producerDir)
   const nativeOracle = qualifyNativePython(source, work)
   const receipt = await qualifyPythonArtifact(producerDir, nativeOracle)
