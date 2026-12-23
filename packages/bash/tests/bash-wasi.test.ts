@@ -38,6 +38,8 @@ const bashPackage = loadStagedProgramPackage({
 const ALL_BASH_CASES = COMMON_POSIX_SHELL_CASES.concat(BASH_SPECIFIC_SHELL_CASES)
 const TEST_TIMEOUT_MS = 60_000
 const PTY_TEST_TIMEOUT_MS = 90_000
+const EARLY_STOP_REPEATS = 5
+const LONG_PIPELINE_STAGES = 12
 
 let fixtures: BuiltShellFixtures
 let runtime: Runtime
@@ -231,6 +233,59 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         await pty.send("exit 0\n")
         const exitStatus = await pty.waitForExit()
         expect(exitStatus).toEqual({ kind: EXIT_KIND.EXITED, code: 0 })
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
+
+  // Without PGRP_PIPE the first process runs before bash has made the others. Ctrl-Z misses those,
+  // and bash waits for a job that is only half stopped.
+  test(
+    "stops a whole pipeline when Ctrl-Z comes with its first output, and resumes it with fg",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/bash", ["--norc", "--noprofile", "-i"], {
+        TERMCAP: BASH_TERMCAP,
+      })
+      try {
+        let cursor = await pty.waitFor(SHELL_PROMPT, 0)
+        for (let repeat = 0; repeat < EARLY_STOP_REPEATS; repeat += 1) {
+          await pty.send("(echo RDY$((1)) >&2; read line; echo got=$line) | cat | cat | cat\n")
+          cursor = await pty.waitFor("RDY1", cursor)
+          await pty.send("\x1a")
+          cursor = await pty.waitFor(/\[1\]\+ +Stopped/, cursor)
+          cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+          await pty.send("fg\n")
+          cursor = await pty.waitFor("| cat | cat | cat", cursor)
+          await pty.send("resumed\n")
+          cursor = await pty.waitFor("got=resumed", cursor)
+          cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+        }
+      } finally {
+        await pty.close()
+      }
+    },
+    PTY_TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "runs long pipelines and nested jobs to their end in monitor mode",
+    async () => {
+      const pty = startWafflePtyShell(runtime, "/usr/bin/bash", ["--norc", "--noprofile", "-i"], {
+        TERMCAP: BASH_TERMCAP,
+      })
+      const stages = " | (read x; echo $((x + 1)))".repeat(LONG_PIPELINE_STAGES)
+      try {
+        let cursor = await pty.waitFor(SHELL_PROMPT, 0)
+        await pty.send(`echo 0${stages}; echo end=$?\n`)
+        cursor = await pty.waitFor(`${LONG_PIPELINE_STAGES}\r\nend=0`, cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+        // The shell inside is not the first process, so nothing holds it back: it can start a
+        // pipeline of its own while the outer one is still being made.
+        await pty.send("echo in | (set -m; cat | cat) | cat; echo sub=$(echo a | cat)\n")
+        cursor = await pty.waitFor("in\r\nsub=a", cursor)
+        cursor = await pty.waitFor(SHELL_PROMPT, cursor)
       } finally {
         await pty.close()
       }
