@@ -145,6 +145,8 @@ typedef struct MockState {
     bool yield_in_create_buffer;
     void (*on_scope_wait_hook)(void);
     int buffer_destroy_calls;
+    WGPUErrorType next_texture_error;
+    int texture_destroy_calls;
 } MockState;
 
 static MockState g_mock;
@@ -1637,6 +1639,26 @@ void wgpuBufferRelease(WGPUBuffer buffer) {
     free(buffer);
 }
 
+WGPUTexture wgpuDeviceCreateTexture(
+    WGPUDevice device,
+    WGPUTextureDescriptor const *descriptor
+) {
+    (void)device;
+    WGPUErrorFilter filter = g_mock.next_texture_error == WGPUErrorType_OutOfMemory
+        ? WGPUErrorFilter_OutOfMemory : WGPUErrorFilter_Validation;
+    record_scope_error_locked(filter, g_mock.next_texture_error);
+    g_mock.live_textures += 1;
+    WGPUTexture texture = (WGPUTexture)calloc(1u, sizeof(struct WGPUTextureImpl));
+    texture->width = descriptor->size.width;
+    texture->height = descriptor->size.height;
+    return texture;
+}
+
+void wgpuTextureDestroy(WGPUTexture texture) {
+    (void)texture;
+    g_mock.texture_destroy_calls += 1;
+}
+
 static void test_out_of_memory_reaches_mesa(void) {
     reset_mock();
     WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
@@ -1739,6 +1761,49 @@ static void test_create_buffer_checked_error_scopes(void) {
     assert(g_mock.live_buffers == 0);
 }
 
+/* A refused texture is destroyed and released, and only one that had no memory
+ * is reported as GL_OUT_OF_MEMORY. */
+static void test_create_texture_checked_error_scopes(void) {
+    static const WGPUErrorType errors[] = {
+        WGPUErrorType_NoError, WGPUErrorType_Validation, WGPUErrorType_OutOfMemory
+    };
+    WGPUTextureDescriptor desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    desc.size = (WGPUExtent3D){64u, 32u, 1u};
+    desc.format = WGPUTextureFormat_R32Uint;
+    desc.usage = WGPUTextureUsage_RenderAttachment;
+    for (size_t i = 0u; i < sizeof(errors) / sizeof(errors[0]); ++i) {
+        const bool made = errors[i] == WGPUErrorType_NoError;
+        const bool no_memory = errors[i] == WGPUErrorType_OutOfMemory;
+        reset_mock();
+        WGPUDevice dev = (WGPUDevice)wink_waffle_acquire_device();
+        assert(dev != NULL);
+        const int textures = g_mock.live_textures;
+        g_mock.next_texture_error = errors[i];
+        WGPUTexture texture = (WGPUTexture)wink_waffle_create_texture_checked(dev, &desc);
+        assert((texture != NULL) == made);
+        assert(!made || wgpuTextureGetWidth(texture) == desc.size.width);
+        assert(g_mock.live_textures == textures + (made ? 1 : 0));
+        assert(g_mock.texture_destroy_calls == (made ? 0 : 1));
+        assert(g_mock.scope_depth == 0u);
+        assert(g_mock.max_scope_depth == TEST_EXPECTED_SCOPE_DEPTH);
+        assert(wink_waffle_oom_seen() == no_memory);
+        assert(g_mock.out_of_memory_notes == (no_memory ? 1 : 0));
+        wgpuTextureRelease(texture);
+
+        g_mock.next_texture_error = WGPUErrorType_NoError;
+        g_mock.fail_wait_any = true;
+        assert(wink_waffle_create_texture_checked(dev, &desc) == NULL);
+        assert(g_mock.live_textures == textures);
+        g_mock.fail_wait_any = false;
+
+        wink_waffle_begin_shutdown();
+        wgpuDeviceRelease(dev);
+        wink_waffle_release_device();
+        wink_waffle_shutdown_instance();
+        assert(g_mock.live_instances == 0);
+    }
+}
+
 #if defined(_REENTRANT)
 enum {
     TEST_CONCURRENT_SCOPE_THREADS = 4,
@@ -1823,6 +1888,7 @@ int main(void) {
     test_device_loss_latch_survives_shutdown_and_reinit();
     test_out_of_memory_reaches_mesa();
     test_create_buffer_checked_error_scopes();
+    test_create_texture_checked_error_scopes();
 #if defined(_REENTRANT)
     test_concurrent_wait_block_refcount();
     test_concurrent_create_buffer_checked();
