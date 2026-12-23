@@ -15,7 +15,13 @@ import { sha256Hex } from "../../../../tools/runtime-bootstrap.ts"
 import { checkSceneMatrix } from "./check-scenes.ts"
 
 const HERE = import.meta.dirname
-const HARNESS = ["run-scenes.py", "launch-blender.py", "browser-daemon.ts", "test-inputs.json"]
+const HARNESS = [
+  "run-scenes.py",
+  "launch-blender.py",
+  "browser-daemon.ts",
+  "wink-log.ts",
+  "test-inputs.json",
+]
 const RTX_LIST = "native-images/nvidia-ampere.json"
 const M1_LIST = "native-images/apple-metal-3.json"
 const GUEST = sha256Hex(Buffer.from("a Blender build"))

@@ -888,7 +888,10 @@ async function runOffscreenGuest(
   decoder: TextDecoder,
 ): Promise<GuestOutput> {
   const session = display.createGraphicsSession(() => {})
-  const run = await runtime.run(binPath, args, { graphics: session })
+  const run = await runtime.run(binPath, args, {
+    graphics: session,
+    env: { MESA_LOG_LEVEL: "debug" },
+  })
   return {
     exitCode: run.exit?.kind === "exited" ? run.exit.code : -1,
     stdout: decoder.decode(run.stdout.bytes),

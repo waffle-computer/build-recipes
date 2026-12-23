@@ -389,8 +389,8 @@ function testSmokeReportAcceptsValidPasses(): void {
     "WAFFLE_SMOKE_SUMMARY failed=128 webgpu_errors=0 device_lost=0",
   ].join("\n")
   const stderr = [
-    "gex-wgpu: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-    "gex-wgpu: optional features bc=1 astc=0 etc2=0 depth32s8=1",
+    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
+    "wink-gl: debug: optional features bc=1 astc=0 etc2=0 depth32s8=1",
   ].join("\n")
 
   assertSmokePassesAndFeatureChange(stdout, stderr)
@@ -402,15 +402,15 @@ function testSmokeReportRejectsDrift(): void {
     buildSyntheticSmokePass(SMOKE_PASS_LABEL.CPU_DECODED),
   ].join("\n")
   const unchangedStderr = [
-    "gex-wgpu: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-    "gex-wgpu: optional features bc=1 astc=1 etc2=1 depth32s8=1",
+    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
+    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
   ].join("\n")
   assert.throws(() => assertSmokePassesAndFeatureChange(stdout, unchangedStderr))
 
   const driftedStdout = stdout.replace("FAIL versions too low", "FAIL unexpected regression")
   const validStderr = [
-    "gex-wgpu: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-    "gex-wgpu: optional features bc=1 astc=0 etc2=0 depth32s8=1",
+    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
+    "wink-gl: debug: optional features bc=1 astc=0 etc2=0 depth32s8=1",
   ].join("\n")
   assert.throws(() => assertSmokePassesAndFeatureChange(driftedStdout, validStderr))
 }

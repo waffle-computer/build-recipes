@@ -22,6 +22,8 @@ export interface Replay {
   readonly gpu: Gpu
   /** Holds <category>/<scene>.png. A scene without a file renders no frame. */
   readonly frames: string
+  /** What Blender prints each time it starts. */
+  readonly printed?: string
   readonly fault?: { readonly at: string; readonly kind: Fault }
   /** What the browser that replaces a stalled one has instead. */
   readonly reopened?: { readonly gpu?: Gpu; readonly version?: string }
@@ -138,7 +140,8 @@ class Page extends EventEmitter {
     writeFileSync(`${process.env.REPLAY}.program`, guest.get("/tmp/blender")!)
     this.exitCode = 0
     const finished = !script.includes("exec /tmp/blender") || this.runBlender(argv)
-    if (this.exitCode) guest.set(`${base}.out`, text("Error: Crash running Blender (code 1)\n"))
+    const crash = this.exitCode ? "Error: Crash running Blender (code 1)\n" : ""
+    guest.set(`${base}.out`, text(`${replay.printed ?? ""}${crash}`))
     if (finished || this.exitCode) guest.set(`${base}.rc`, text(`${this.exitCode}\n`))
   }
 

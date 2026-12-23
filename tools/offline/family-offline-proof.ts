@@ -12,7 +12,7 @@ import {
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
 import { readFamilyInventory } from "../family-spec.ts"
-import { guestVerification, findLinkedRoute } from "../linked-artifacts.ts"
+import { guestVerification, findLinkedRoute, type LinkedRoute } from "../linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
@@ -247,13 +247,13 @@ export function resolveRawWasmPathForProgram(
   return resolveRawRouteForProgram(family, programId, target, rawRoutes).wasmPath
 }
 
-function verificationForProgram(
-  family: KnownFamily,
-  program: string,
-  target: WasiTarget,
-): WasiGuestVerification {
+function routeForProgram(family: KnownFamily, program: string, target: WasiTarget): LinkedRoute {
   const route = findLinkedRoute(family, program, target)
   assert.ok(route, `Missing route for ${family}/${program}`)
+  return route
+}
+
+function verificationForProgram(family: KnownFamily, route: LinkedRoute): WasiGuestVerification {
   return {
     ...guestVerification(route),
     sdk: process.env.WASI_SDK_PATH,
@@ -333,11 +333,12 @@ function runArchivedStageProgramReplay(params: {
       options.family === FAMILY.PYTHON
         ? resolve(options.packageRoot, dirname(program.wasmPath), PYTHON_PRODUCER_FILENAME)
         : undefined
+    const route = routeForProgram(options.family, program.id, target)
     return {
       rawWasmPath,
       destWasmPath: join(replayDir, program.wasmPath),
-      verification:
-        options.verificationOverride ?? verificationForProgram(options.family, program.id, target),
+      verification: options.verificationOverride ?? verificationForProgram(options.family, route),
+      optimizationLevel: route.optimizationLevel,
       ...(producerReceiptPath ? { producerReceiptPath } : {}),
       emitSymbols: program.symbolsPath !== undefined,
     }

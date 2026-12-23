@@ -34,6 +34,6 @@
   },
   "patches": [],
   "nativeOracle": "The native executable is compiled from the same pinned GNU Bash 5.3 source archive with matching local configure features.",
-  "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest with profile=shared and forkProfile=continuation, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
+  "finalization": "Shared stageProgram runs pinned Binaryen optimization at -O3, validates the named guest with profile=shared and forkProfile=continuation, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
   "optimizationPolicy": "waffle-program-size-v2"
 }
