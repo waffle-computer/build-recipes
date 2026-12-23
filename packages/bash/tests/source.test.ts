@@ -133,6 +133,7 @@ test("WASI bash build separates configure LDFLAGS from waffle-main-envp.o and co
   assert.equal(configureEnv.CFLAGS_FOR_BUILD, "-std=gnu17 -DCROSS_COMPILING")
   assert.equal(configureEnv.bash_cv_wexitstatus_offset, "8")
   assert.equal(configureEnv.bash_cv_getcwd_malloc, "yes")
+  assert.equal(configureEnv.bash_cv_pgrp_pipe, "yes")
   assert.equal(configureEnv.ac_cv_func_dlopen, "no")
 
   const cflags = configureEnv.CFLAGS ?? ""
