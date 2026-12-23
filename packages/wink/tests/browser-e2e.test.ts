@@ -47,7 +47,8 @@ const ISOLATION_HEADERS = {
 
 const STABILITY_RUNS = 3
 const WGSL_CACHE_RUNS = 3
-const TEST_TIMEOUT_MS = 240_000
+// Only a guard against hangs: the smoke suite takes 160 to 325 s on a hardware GPU.
+const TEST_TIMEOUT_MS = 900_000
 const DONOR_SMOKE_FAILURES = 128
 const GEARS_INIT_DIM = 256
 const GEARS_SHRINK_W = 192

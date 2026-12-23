@@ -14,7 +14,7 @@
     "build:wink": "bun scripts/build-wink.ts",
     "build:demos": "bun scripts/build-demos.ts",
     "build": "bun scripts/build-tint.ts && bun scripts/build-wink.ts && bun scripts/build-demos.ts",
-    "test:e2e": "bun test --timeout 240000 tests/browser-e2e.test.ts",
+    "test:e2e": "bun test tests/browser-e2e.test.ts",
     "typecheck": "tsc -p ."
   },
   "waffleHostInterface": 10
