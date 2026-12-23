@@ -88,6 +88,11 @@ test("every warning and error of Wink counts as lost work", () => {
   assert.deepEqual(lostWork(LOST.join("\n")), LOST)
 })
 
+test("a message counts after output that did not end its line", () => {
+  const line = "wink-gl: warning: dispatch declined (grid 70000x1x1 exceeds device limit 65535)"
+  assert.deepEqual(lostWork(`progress7${line}\n`), [line])
+})
+
 test("a line does not count when the work still happens", () => {
   assert.deepEqual(lostWork(NOT_LOST.join("\n")), [])
 })

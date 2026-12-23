@@ -4,12 +4,15 @@
  * Wink logs a warning or an error when it can't do what was asked: a draw, dispatch, copy, blit or
  * clear that doesn't happen, or an object that couldn't be made. So each of these lines counts, and
  * a message nobody has seen before counts too. Only a line with one of the phrases below does not,
- * because the work still happens after it, at most with a coarser edge or filter.
+ * because the work still happens after it: with a coarser edge or filter, or in the last cases with
+ * a weaker order of memory accesses or depth tests than OpenGL asks for.
  *
  * Wink prints most of these messages once per process. The count says how many kinds of loss a
  * process reported, not how many draws are missing.
+ *
+ * A message can follow other output on the same line, so the pattern looks at nothing before it.
  */
-const PROBLEM = /\bwink(?:-gl)?: (?:(?:warning|error): |WebGPU device lost).*/g
+const PROBLEM = /wink(?:-gl)?: (?:(?:warning|error): |WebGPU device lost).*/g
 
 const STILL_DONE = [
   /** glPolygonMode's lines or points are drawn as filled triangles. */
