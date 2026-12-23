@@ -24,7 +24,10 @@ CPython's emulated getpid archive, links Waffle's `waffle-sockets.o` and
 `--enable-ipv6` and `--disable-test-modules` (omitting CPython's internal C test extension modules
 `_testbuffer`, `_testcapi`, `_testclinic`, `_testclinic_limited`, `_testinternalcapi`,
 `_testlimitedcapi`, `_xxtestfuzz`, and `xxsubtype`, while leaving `configure`'s WASI default
-`ENSUREPIP=no` untouched). The verifier checks the retained imports,
+`ENSUREPIP=no` untouched). CPython's `Platforms/WASI/config.site-wasm32-wasi` answers "no" for calls
+that the stock WASI C library lacks. `scripts/config.site-waffle` is read after it and drops the
+answers that are wrong for Waffle's C library, so `configure` looks for `AF_UNIX`, `os.pipe`,
+`os.chmod`, `os.mkfifo`, `os.eventfd` and the others itself. The verifier checks the retained imports,
 including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
 `runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 

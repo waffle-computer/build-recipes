@@ -133,9 +133,9 @@ export const libcCallsCase = {
     "eventfd: 3",
     "vectors: 6 [b'abc', b'def'] 6 [b'abc', b'def']",
     "fifo: True b'queued'",
-    "device: (1, 3) True",
+    "node: True (1, 3) Operation not permitted",
     "modes: 0o600 0o640 0o604",
-    "listed by descriptor: ['fifo', 'full', 'null', 'vectors']",
+    "listed by descriptor: ['fifo', 'full', 'plain', 'vectors']",
     "blocks: True True",
     "removed: False",
     "",
@@ -295,9 +295,12 @@ fifo = os.open("fifo", os.O_RDWR | os.O_NONBLOCK)
 os.write(fifo, b"queued")
 print("fifo:", stat.S_ISFIFO(os.stat("fifo").st_mode), os.read(fifo, 64))
 
-os.mknod("null", 0o600 | stat.S_IFCHR, os.makedev(1, 3))
-number = os.stat("null").st_rdev
-print("device:", (os.major(number), os.minor(number)), stat.S_ISCHR(os.stat("null").st_mode))
+os.mknod("plain", 0o600)
+null = os.makedev(1, 3)
+try:
+    os.mknod("null", 0o600 | stat.S_IFCHR, null)
+except PermissionError as error:
+    print("node:", stat.S_ISREG(os.stat("plain").st_mode), (os.major(null), os.minor(null)), error.strerror)
 
 mode = lambda: oct(stat.S_IMODE(os.stat("full").st_mode))
 directory = os.open(".", os.O_RDONLY)
