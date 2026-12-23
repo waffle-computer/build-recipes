@@ -281,8 +281,9 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
         await pty.send(`echo 0${stages}; echo end=$?\n`)
         cursor = await pty.waitFor(`${LONG_PIPELINE_STAGES}\r\nend=0`, cursor)
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
-        // The shell inside starts a pipeline of its own while the outer one is still being made.
-        await pty.send("(set -m; echo in | cat | cat) | cat; echo sub=$(echo a | cat)\n")
+        // The shell inside is not the first process, so nothing holds it back: it can start a
+        // pipeline of its own while the outer one is still being made.
+        await pty.send("echo in | (set -m; cat | cat) | cat; echo sub=$(echo a | cat)\n")
         cursor = await pty.waitFor("in\r\nsub=a", cursor)
         cursor = await pty.waitFor(SHELL_PROMPT, cursor)
       } finally {
