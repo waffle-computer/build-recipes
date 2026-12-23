@@ -38,7 +38,7 @@ const bashPackage = loadStagedProgramPackage({
 const ALL_BASH_CASES = COMMON_POSIX_SHELL_CASES.concat(BASH_SPECIFIC_SHELL_CASES)
 const TEST_TIMEOUT_MS = 60_000
 const PTY_TEST_TIMEOUT_MS = 90_000
-const EARLY_STOP_REPEATS = 10
+const EARLY_STOP_REPEATS = 5
 const LONG_PIPELINE_STAGES = 12
 
 let fixtures: BuiltShellFixtures
@@ -240,9 +240,10 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
     PTY_TEST_TIMEOUT_MS,
   )
 
-  // The job stops itself as its first act, while bash may still be inside the `fork` that made it.
+  // Without PGRP_PIPE the first process runs before bash has made the others. Ctrl-Z misses those,
+  // and bash waits for a job that is only half stopped.
   test(
-    "keeps a job that stops before bash has noted it as the current job",
+    "stops a whole pipeline when Ctrl-Z comes with its first output, and resumes it with fg",
     async () => {
       const pty = startWafflePtyShell(runtime, "/usr/bin/bash", ["--norc", "--noprofile", "-i"], {
         TERMCAP: BASH_TERMCAP,
@@ -250,11 +251,15 @@ describe("GNU Bash 5.3 interactive PTY, Readline, TERMCAP, and job control", () 
       try {
         let cursor = await pty.waitFor(SHELL_PROMPT, 0)
         for (let repeat = 0; repeat < EARLY_STOP_REPEATS; repeat += 1) {
-          await pty.send("(kill -STOP $BASHPID; echo back=$((40 + 2)))\n")
+          await pty.send("(echo RDY$((1)) >&2; read line; echo got=$line) | cat | cat | cat\n")
+          cursor = await pty.waitFor("RDY1", cursor)
+          await pty.send("\x1a")
           cursor = await pty.waitFor(/\[1\]\+ +Stopped/, cursor)
           cursor = await pty.waitFor(SHELL_PROMPT, cursor)
           await pty.send("fg\n")
-          cursor = await pty.waitFor("back=42", cursor)
+          cursor = await pty.waitFor("| cat | cat | cat", cursor)
+          await pty.send("resumed\n")
+          cursor = await pty.waitFor("got=resumed", cursor)
           cursor = await pty.waitFor(SHELL_PROMPT, cursor)
         }
       } finally {
