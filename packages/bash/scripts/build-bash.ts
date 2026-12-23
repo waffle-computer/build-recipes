@@ -89,6 +89,9 @@ const BASH_CROSS_ANSWERS: Readonly<Record<string, string>> = {
   CFLAGS_FOR_BUILD: "-std=gnu17 -DCROSS_COMPILING",
   bash_cv_wexitstatus_offset: "8",
   bash_cv_getcwd_malloc: "yes",
+  // `configure` turns this on for Linux and off for any host it cannot test. Without it a job can
+  // stop before bash has noted it, and `fg` then finds no current job.
+  bash_cv_pgrp_pipe: "yes",
   ac_cv_lib_dl_dlopen: "no",
   ac_cv_func_dlopen: "no",
   ac_cv_func_dlsym: "no",
