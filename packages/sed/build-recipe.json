@@ -21,7 +21,19 @@
   "upstream": "uutils/sed",
   "revision": "301a2b7ca14e62c687cc4904798d5c72a54ade8f",
   "archiveSha256": "aee9b0bdf8c05a686d88ff3e8c3b073a3f9a2624102669fb7978c340942a0d79",
-  "patch": "third-party/uutils-sed/wasi.patch",
-  "patchSha256": "3629cdacf9ae1b2c7d7fccbacaed494a98da89881db2ad15fb042e4129294e02",
+  "patches": [
+    {
+      "path": "third-party/uutils-sed/wasi.patch",
+      "sha256": "3629cdacf9ae1b2c7d7fccbacaed494a98da89881db2ad15fb042e4129294e02"
+    },
+    {
+      "path": "third-party/uutils-sed/ampersand-delimiter.patch",
+      "sha256": "9735a236e5e60f6435fe2215e1b719d62cee18b75d63a09d1292ba112ea831b8"
+    },
+    {
+      "path": "third-party/uutils-sed/digit-delimiter.patch",
+      "sha256": "456bf9eb480a1c59250fe1e3aef5ebcccd3d90ec6a4c8587eb919c6995d15bd1"
+    }
+  ],
   "nativeOrWasiQualification": "Pending final monorepo producer and guest checks; mocked route and source-only checks do not qualify WASI."
 }

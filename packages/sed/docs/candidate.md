@@ -1,6 +1,14 @@
 # Sed source candidate
 
-`src/main.rs` calls the frozen upstream sed entry. `third-party/uutils-sed/` is unchanged, including its manifest, MIT license, provenance and local WASI patch. `Cargo.toml` is an isolated native workspace for this candidate, materializing the frozen Bash workspace fields/profile. Cargo may re-express dependency references while pruning unrelated packages; versions, registry sources and checksums remain pinned.
+`src/main.rs` calls the upstream sed entry in `third-party/uutils-sed/`. That directory holds the pinned uutils/sed source with three patches applied, plus its manifest, MIT license and provenance:
+
+- `wasi.patch` adapts files and execution commands to WASI.
+- `ampersand-delimiter.patch` ends a replacement at `&` when `&` is the delimiter, as in `s&a&b&`. Autoconf's `config.status` needs it. Upstream: [uutils/sed#698](https://github.com/uutils/sed/pull/698), still open.
+- `digit-delimiter.patch` reads an escaped digit as that digit when it is the delimiter, as in `s1a1\11`. Upstream: [uutils/sed#747](https://github.com/uutils/sed/pull/747), merged after 0.3.0.
+
+Remove a delimiter patch once the pinned revision contains its change.
+
+`Cargo.toml` is an isolated native workspace for this candidate, materializing the frozen Bash workspace fields/profile. Cargo may re-express dependency references while pruning unrelated packages; versions, registry sources and checksums remain pinned.
 
 Run the existing source check from the candidate root:
 

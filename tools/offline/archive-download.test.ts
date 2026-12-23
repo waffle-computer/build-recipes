@@ -1,16 +1,17 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, test } from "bun:test"
 import { readPinnedArchive } from "../pinned-source.ts"
 import { sha256Hex } from "../runtime-bootstrap.ts"
 import {
+  ARCHIVE_ORIGIN,
   archiveDownloadUrls,
   downloadPinnedArchive,
   ensureCachedArchive,
 } from "./archive-download.ts"
-import type { PinnedUpstreamArchive } from "./upstream-archives.ts"
+import { cachedUpstreamArchiveFilename, type PinnedUpstreamArchive } from "./upstream-archives.ts"
 
 const GNU_URL = "https://ftp.gnu.org/gnu/bash/bash-5.3.tar.gz"
 const GITHUB_URL = "https://codeload.github.com/example/project/tar.gz/v1"
@@ -228,18 +229,51 @@ test("a cached archive is used while it matches its pin and downloaded again whe
   try {
     const requested = stubFetch(() => new Response(PAYLOAD))
     const first = await ensureCachedArchive(pin(GITHUB_URL), cache)
-    expect(first.cached).toBe(false)
-    expect(await ensureCachedArchive(pin(GITHUB_URL), cache)).toEqual({ ...first, cached: true })
+    expect(first.origin).toBe(ARCHIVE_ORIGIN.DOWNLOAD)
+    expect(await ensureCachedArchive(pin(GITHUB_URL), cache)).toEqual({
+      ...first,
+      origin: ARCHIVE_ORIGIN.CACHE,
+    })
     expect(requested).toEqual([GITHUB_URL])
 
     writeFileSync(
       first.path,
       PAYLOAD.map((byte) => byte ^ 0xff),
     )
-    expect((await ensureCachedArchive(pin(GITHUB_URL), cache)).cached).toBe(false)
+    expect(await ensureCachedArchive(pin(GITHUB_URL), cache)).toEqual(first)
     expect(requested).toEqual([GITHUB_URL, GITHUB_URL])
     expect(new Uint8Array(readFileSync(first.path))).toEqual(PAYLOAD)
   } finally {
     rmSync(cache, { recursive: true, force: true })
+  }
+})
+
+test("a missing archive is copied from another folder, and downloaded if that copy is damaged", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-reused-archive-"))
+  const archive = pin(GITHUB_URL)
+  const other = join(scratch, "other")
+  const otherFile = join(other, cachedUpstreamArchiveFilename(archive.sha256))
+  try {
+    const requested = stubFetch(() => new Response(PAYLOAD))
+    mkdirSync(other)
+    writeFileSync(otherFile, PAYLOAD)
+    const reused = await ensureCachedArchive(archive, join(scratch, "a"), other)
+    expect(reused.origin).toBe(ARCHIVE_ORIGIN.REUSED)
+    expect(new Uint8Array(readFileSync(reused.path))).toEqual(PAYLOAD)
+    expect(requested).toEqual([])
+
+    writeFileSync(otherFile, "damaged")
+    const damaged = await ensureCachedArchive(archive, join(scratch, "b"), other)
+    expect(damaged.origin).toBe(ARCHIVE_ORIGIN.DOWNLOAD)
+    const absent = await ensureCachedArchive(archive, join(scratch, "c"), join(scratch, "none"))
+    expect(absent.origin).toBe(ARCHIVE_ORIGIN.DOWNLOAD)
+    expect(requested).toEqual([GITHUB_URL, GITHUB_URL])
+
+    rmSync(otherFile)
+    symlinkSync(reused.path, otherFile)
+    const linked = ensureCachedArchive(archive, join(scratch, "d"), other)
+    await expect(linked).rejects.toThrow(/symlink/i)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
   }
 })

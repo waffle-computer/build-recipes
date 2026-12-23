@@ -7,7 +7,8 @@ type SourceContract = {
   name: string
   scratchName: string
   sourceDirectory: string
-  patch: string
+  /** In the order they were applied to the upstream source. */
+  patches: readonly string[]
   verify(root: string): void
   verifyReversed(directory: string, receipt: Record<string, unknown>): void
   verifyDrift(scratch: string, directory: string): void
@@ -26,9 +27,9 @@ export function registerSourceContractTest(
     const directory = resolve(scratch, contract.sourceDirectory)
     cpSync(resolve(root, contract.sourceDirectory), directory, { recursive: true })
     const receipt = JSON.parse(readFileSync(resolve(directory, "provenance.json"), "utf8"))
-    execFileSync("git", ["apply", "--no-index", "--reverse", contract.patch], {
-      cwd: directory,
-    })
+    for (const patch of contract.patches.toReversed()) {
+      execFileSync("git", ["apply", "--no-index", "--reverse", patch], { cwd: directory })
+    }
     contract.verifyReversed(directory, receipt)
     contract.verifyDrift(scratch, directory)
   })
