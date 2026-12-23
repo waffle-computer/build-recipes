@@ -760,8 +760,8 @@ pub fn compile_replacement(
                     }
 
                     match line.current() {
-                        // \0 - \9
-                        c @ '0'..='9' => {
+                        // \0 - \9, unless the digit is the delimiter
+                        c @ '0'..='9' if c != delimiter => {
                             let ref_num = c.to_digit(10).unwrap();
 
                             if !literal.is_empty() {
@@ -799,6 +799,16 @@ pub fn compile_replacement(
                     }
                 }
 
+                // This must come before the `&` arm: an unescaped `&` that
+                // is also the delimiter ends the replacement.
+                c if c == delimiter => {
+                    line.advance(); // skip closing delimiter
+                    if !literal.is_empty() {
+                        parts.push(ReplacementPart::Literal(literal));
+                    }
+                    return Ok(ReplacementTemplate::new(parts));
+                }
+
                 '&' => {
                     if !literal.is_empty() {
                         parts.push(ReplacementPart::Literal(std::mem::take(&mut literal)));
@@ -813,14 +823,6 @@ pub fn compile_replacement(
                         line,
                         "unescaped newline inside substitute replacement",
                     );
-                }
-
-                c if c == delimiter => {
-                    line.advance(); // skip closing delimiter
-                    if !literal.is_empty() {
-                        parts.push(ReplacementPart::Literal(literal));
-                    }
-                    return Ok(ReplacementTemplate::new(parts));
                 }
 
                 _ => {
@@ -2514,6 +2516,18 @@ mod tests {
         assert!(
             matches!(&template.parts[0], ReplacementPart::Literal(s) if s == b"Simon & Garfunkel")
         );
+    }
+
+    #[test]
+    fn test_compile_replacement_ampersand_delimiter() {
+        // With & as the delimiter, an unescaped & ends the replacement and
+        // an escaped one is a literal &.
+        let (mut lines, mut chars) = make_providers(r"&a\&b&g");
+        let template = compile_replacement_utf8(&mut lines, &mut chars).unwrap();
+
+        assert_eq!(template.parts.len(), 1);
+        assert!(matches!(&template.parts[0], ReplacementPart::Literal(s) if s == b"a&b"));
+        assert_eq!(chars.current(), 'g');
     }
 
     #[test]
