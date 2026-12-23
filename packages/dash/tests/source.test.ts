@@ -123,7 +123,8 @@ test("WASI dash build wires continuation fork, exnref SjLj, 8 MiB stack, and zer
   const cflags = calls[1]?.env?.CFLAGS ?? ""
   const ldflags = calls[1]?.env?.LDFLAGS ?? ""
   assert.ok(cflags.includes("-D_WAFFLE_CONTINUATION_FORK"), cflags)
-  assert.ok(cflags.includes("-Oz"), cflags)
+  // A size level here would make shell loops slower. Clang uses the last level it is given.
+  assert.deepEqual(cflags.match(/(?<=^| )-O\S+/g), ["-O3"], cflags)
   assert.ok(cflags.includes("-flto"), cflags)
   assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")), cflags)
   assert.doesNotMatch(cflags, /-Dvfork=|-Dwait3=|HAVE_WAIT3|waffle-fork\.o/)
