@@ -1,4 +1,5 @@
 import { PRUNED_STDLIB_SUBTREES } from "../src/stdlib-tar.ts"
+import { asyncioCase } from "./asyncio-case.ts"
 
 export const cases = [
   {
@@ -121,8 +122,37 @@ print(
   stderr: "",
 } as const
 
+/** The calls that CPython's own WASI settings leave out, and `scripts/config.site-waffle` allows. */
+export const libcCallsCase = {
+  name: "os has the calls that stock WASI lacks",
+  kind: "script",
+  script: "libc-calls.py",
+  status: 0,
+  stdout: [
+    "pipe: b'through'",
+    "eventfd: 3",
+    "vectors: 6 [b'abc', b'def'] 6 [b'abc', b'def']",
+    "fifo: True b'queued'",
+    "device: (1, 3) True",
+    "modes: 0o600 0o640 0o604",
+    "listed by descriptor: ['fifo', 'full', 'null', 'vectors']",
+    "blocks: True True",
+    "removed: False",
+    "",
+  ].join("\n"),
+  stderr: "",
+} as const
+
 export const publicUsageCases: readonly PublicUsageCase[] = [
   loadAverageCase,
+  libcCallsCase,
+  {
+    name: "asyncio serves TCP and Unix clients and reads a pipe",
+    kind: "script",
+    script: "async-servers.py",
+    status: 0,
+    stdout: asyncioCase.stdout,
+  },
   {
     name: "piped script source runs through EOF without a final newline",
     kind: "command",
@@ -236,7 +266,63 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
   },
 ]
 
+const LIBC_CALLS_SCRIPT = String.raw`import os, shutil, stat, tempfile
+
+root = tempfile.mkdtemp()
+os.chdir(root)
+
+readable, writable = os.pipe()
+os.write(writable, b"through")
+print("pipe:", os.read(readable, 64))
+
+counter = os.eventfd(1)
+os.eventfd_write(counter, 2)
+print("eventfd:", os.eventfd_read(counter))
+
+with open("vectors", "wb+") as file:
+    descriptor = file.fileno()
+    parts = [bytearray(3), bytearray(3)]
+    wrote = os.writev(descriptor, [b"abc", b"def"])
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    os.readv(descriptor, parts)
+    placed = os.pwritev(descriptor, [b"abc", b"def"], 0)
+    again = [bytearray(3), bytearray(3)]
+    os.preadv(descriptor, again, 0)
+    print("vectors:", wrote, [bytes(part) for part in parts], placed, [bytes(part) for part in again])
+
+os.mkfifo("fifo", 0o600)
+fifo = os.open("fifo", os.O_RDWR | os.O_NONBLOCK)
+os.write(fifo, b"queued")
+print("fifo:", stat.S_ISFIFO(os.stat("fifo").st_mode), os.read(fifo, 64))
+
+os.mknod("null", 0o600 | stat.S_IFCHR, os.makedev(1, 3))
+number = os.stat("null").st_rdev
+print("device:", (os.major(number), os.minor(number)), stat.S_ISCHR(os.stat("null").st_mode))
+
+mode = lambda: oct(stat.S_IMODE(os.stat("full").st_mode))
+directory = os.open(".", os.O_RDONLY)
+with open("full", "w") as file:
+    os.chmod("full", 0o600)
+    modes = [mode()]
+    os.fchmod(file.fileno(), 0o640)
+    modes.append(mode())
+    os.chmod("full", 0o604, dir_fd=directory)
+    modes.append(mode())
+print("modes:", *modes)
+
+print("listed by descriptor:", sorted(os.listdir(directory)))
+print("blocks:", os.statvfs(".").f_bsize > 0, os.fstatvfs(directory).f_bsize > 0)
+
+os.chdir("/")
+os.close(directory)
+os.makedirs(f"{root}/deep/tree")
+shutil.rmtree(root)
+print("removed:", os.path.exists(root))
+`
+
 export const publicUsageSources: Record<string, string> = {
+  "libc-calls.py": LIBC_CALLS_SCRIPT,
+  "async-servers.py": asyncioCase.script,
   "stdin-utf8.py":
     "import json, sys\ntext = sys.stdin.read()\nprint(json.dumps({'text': text, 'bytes': len(text.encode()), 'eof': sys.stdin.read() == ''}, ensure_ascii=False))\n",
   "資料 dir/script with spaces.py":

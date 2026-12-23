@@ -35,6 +35,7 @@ import {
 } from "../../../tools/staged-cache/primitives.ts"
 import { readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
+import { configSiteArgument, waffleConfigSite } from "./configure-site.ts"
 import {
   SOURCE_RECEIPT_FILE,
   verifiedPythonSource,
@@ -207,6 +208,7 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       "--enable-ipv6",
       // Omit CPython's internal C test extension modules, matching the interpreter build.
       "--disable-test-modules",
+      configSiteArgument,
       // Same as the interpreter: WASI's struct rusage lacks the BSD fields posixmodule.c reads.
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
@@ -284,6 +286,7 @@ const LOGICAL_PATHS = {
   node: "<node>",
   wasiCommand: "<wasi-command>",
   sysroot: "<sysroot>",
+  configSite: "<config.site-waffle>",
 } as const
 
 function run(command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv) {
@@ -382,7 +385,8 @@ async function compile(
       arg
         .replaceAll(config.sysroot, LOGICAL_PATHS.sysroot)
         .replaceAll(inputs.wasiCommand, LOGICAL_PATHS.wasiCommand)
-        .replaceAll(inputs.node, LOGICAL_PATHS.node),
+        .replaceAll(inputs.node, LOGICAL_PATHS.node)
+        .replaceAll(waffleConfigSite, LOGICAL_PATHS.configSite),
     ),
     ...installed,
     files: Object.fromEntries(

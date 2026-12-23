@@ -338,6 +338,7 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
       "--config-cache",
       "--enable-ipv6",
       "--disable-test-modules",
+      `CONFIG_SITE=../../Platforms/WASI/config.site-wasm32-wasi ${resolve(import.meta.dirname, "config.site-waffle")}`,
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
       "ac_cv_func_forkpty=no",

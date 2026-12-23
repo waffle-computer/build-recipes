@@ -44,6 +44,7 @@ import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
+import { configSiteArgument, waffleConfigSite } from "./configure-site.ts"
 import {
   combinedPythonNotices,
   preparePythonSource,
@@ -91,6 +92,7 @@ const LOGICAL_PLACEHOLDERS = {
   node: "<node>",
   wasiCommand: "<wasi-command>",
   pythonHost: "<python-host>",
+  configSite: "<config.site-waffle>",
   sysroot: "<sysroot>",
   processObject: "<waffle-process.o>",
   socketsObject: "<waffle-sockets.o>",
@@ -204,6 +206,7 @@ export function pythonBuildRecipe(
         "--enable-ipv6",
         // Omit CPython's internal C test extension modules (_test*, _xxtestfuzz, xxsubtype).
         "--disable-test-modules",
+        configSiteArgument,
         // wasi-libc exposes wait3/wait4, but WASI's struct rusage ABI only defines ru_utime/ru_stime
         // (omitting ru_nswap and other BSD fields that CPython's Modules/posixmodule.c reads).
         "ac_cv_func_wait3=no",
@@ -237,6 +240,7 @@ function stabilizeToolPaths(
     .replaceAll(config.locksObject, LOGICAL_PLACEHOLDERS.locksObject)
     .replaceAll(config.sysroot, LOGICAL_PLACEHOLDERS.sysroot)
     .replaceAll(pythonHost, LOGICAL_PLACEHOLDERS.pythonHost)
+    .replaceAll(waffleConfigSite, LOGICAL_PLACEHOLDERS.configSite)
     .replaceAll(nodeExecutable, LOGICAL_PLACEHOLDERS.node)
 }
 
