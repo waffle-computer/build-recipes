@@ -239,6 +239,15 @@ export interface LibpythonKeyInputs {
   readonly files: readonly TrackedFileDigest[]
 }
 
+/**
+ * The build runs no Cargo, but the drivers that call it set CARGO_HOME for the steps that do. A key
+ * with it would differ between the job that saves the store and the jobs that restore it.
+ */
+function libpythonBuildEnv(env: NodeJS.ProcessEnv): Readonly<Record<string, string>> {
+  const selected = Object.entries(effectiveBuildEnv(env))
+  return Object.fromEntries(selected.filter(([name]) => !name.startsWith("CARGO_")))
+}
+
 /** Measures the inputs from the same resolved configuration and plan `compile` uses. */
 export function measureLibpythonKeyInputs(
   env: NodeJS.ProcessEnv = process.env,
@@ -258,7 +267,7 @@ export function measureLibpythonKeyInputs(
         measureHostTool(tool, [VERSION_ARGUMENT], repositoryRoot, env),
       ),
     },
-    env: effectiveBuildEnv(env),
+    env: libpythonBuildEnv(env),
     files: hashTrackedInputs(repositoryRoot, LIBPYTHON_INPUT_PATHS, LIBPYTHON_TARGET),
   }
 }
