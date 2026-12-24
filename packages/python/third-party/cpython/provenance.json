@@ -13,7 +13,7 @@
   "appliedPatches": [
     {
       "path": "patches/cpython-wasi-subprocess.patch",
-      "sha256": "14020b146b128878c39fa309ab16de6037e7a050b94fb5c91786e54425d7e671",
+      "sha256": "cf535628ddd4238e9600d11e6a303cf5dab06f3309411d865c4c96345ff2babe",
       "files": ["configure", "configure.ac", "Lib/subprocess.py", "Modules/_posixsubprocess.c"],
       "scope": "Only the interpreter build (scripts/build-python.ts), whose Lib is also the payload that a program embedding libpython loads.",
       "reason": "CPython refuses subprocess on every WASI build and leaves out _posixsubprocess. Waffle's C library starts programs with posix_spawn()."

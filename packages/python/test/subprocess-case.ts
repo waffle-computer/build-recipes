@@ -24,12 +24,8 @@ def places():
     print("relative:", subprocess.check_output(["./program", "-c", "print('found')"], cwd="/tmp/work").decode().strip())
 
 def shell():
-    # No shell belongs to this family, so a script stands in for one and shows what reaches it.
-    with open("stand-in", "w") as file:
-        file.write("#!/usr/bin/python\nimport sys\nprint(sys.argv[1:])\n")
-    os.chmod("stand-in", 0o755)
-    print("shell:", subprocess.check_output("echo $HOME | wc", shell=True, executable="./stand-in").decode().strip())
-    os.unlink("stand-in")
+    # No shell belongs to this family. Python takes -c too, so it stands in for one.
+    print("shell:", subprocess.check_output("print('a | b', 6 * 7)", shell=True, executable=PYTHON).decode().strip())
     try:
         subprocess.run("exit", shell=True)
     except FileNotFoundError as error:
@@ -116,6 +112,7 @@ def umask():
  "session": session, "descriptors": descriptors, "umask": umask}[sys.argv[1]]()
 `
 
+const NO_OWNER = "user, group and extra_groups are not supported on WASI platforms"
 const NO_SESSION =
   "start_new_session and process_group are not supported by this C library's posix_spawn()"
 
@@ -125,7 +122,7 @@ export const subprocessCases = {
   modes: [
     { mode: "run", stdout: ["run: 'HELLO\\n' 'oops\\n' 3", "check: 3"] },
     { mode: "places", stdout: ["cwd: /tmp/work blue", "parent: True", "relative: found"] },
-    { mode: "shell", stdout: ["shell: ['-c', 'echo $HOME | wc']", "no shell: /bin/sh"] },
+    { mode: "shell", stdout: ["shell: a | b 42", "no shell: /bin/sh"] },
     {
       mode: "refusals",
       stdout: [
@@ -135,9 +132,9 @@ export const subprocessCases = {
         "refused: PermissionError /tmp",
         "refused: NotADirectoryError /usr/bin/python",
         "unsupported: preexec_fn is not supported on WASI platforms",
-        "unsupported: The 'user' parameter is not supported on the current platform",
-        "unsupported: The 'group' parameter is not supported on the current platform",
-        "unsupported: The 'extra_groups' parameter is not supported on the current platform",
+        `unsupported: ${NO_OWNER}`,
+        `unsupported: ${NO_OWNER}`,
+        `unsupported: ${NO_OWNER}`,
         "fork: False",
       ],
     },

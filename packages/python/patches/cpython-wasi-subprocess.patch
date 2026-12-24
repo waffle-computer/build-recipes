@@ -90,7 +90,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
  /* This function must be async-signal-safe as it is called from child_exec()
   * after fork() or vfork().
   */
-@@ -961,6 +973,217 @@
+@@ -961,6 +973,223 @@
      return 0;  /* Dead code to avoid a potential compiler warning. */
  }
  
@@ -194,7 +194,13 @@ configure is patched in step with configure.ac so no autoreconf is needed.
 +{
 +    int err = 0, first_err = 0;
 +    for (int i = 0; exec_array[i] != NULL; ++i) {
-+        err = posix_spawn(pid, exec_array[i], actions, attributes, argv, envp);
++        const char *executable = exec_array[i];
++        if (executable[0] == '/' && access(executable, F_OK) != 0) {
++            /* Most of PATH: no need to start a child to find that out. */
++            err = errno;
++        } else {
++            err = posix_spawn(pid, executable, actions, attributes, argv, envp);
++        }
 +        if (err == 0) {
 +            return 0;
 +        }
@@ -308,7 +314,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
  /*[clinic input]
  _posixsubprocess.fork_exec as subprocess_fork_exec
      args as process_args: object
-@@ -1037,6 +1260,21 @@
+@@ -1037,6 +1266,21 @@
      int *c_fds_to_keep = NULL;
      Py_ssize_t fds_to_keep_len = PyTuple_GET_SIZE(py_fds_to_keep);
  
@@ -330,7 +336,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
      PyInterpreterState *interp = _PyInterpreterState_GET();
      if ((preexec_fn != Py_None) &&
          _PyInterpreterState_GetFinalizing(interp) != NULL)
-@@ -1305,7 +1543,7 @@
+@@ -1305,7 +1549,7 @@
          PyMem_Free(c_fds_to_keep);
      }
  
