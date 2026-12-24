@@ -392,6 +392,7 @@ const BLENDER_INPUTS = [
   "scripts/evidence-parse.ts",
   "scripts/format-files.ts",
   "scripts/hardware-qualification-receipt.ts",
+  "scripts/known-scene-failure.ts",
   "scripts/qualification-policy.ts",
   "scripts/scene-harness.ts",
   "scripts/scene-matrix.ts",

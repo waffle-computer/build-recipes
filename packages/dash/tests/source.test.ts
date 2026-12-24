@@ -28,7 +28,7 @@ import lock from "../sources.lock.json" with { type: "json" }
 
 const readPkg = (rel: string) => readFileSync(resolve(dashPackageRoot, rel), "utf8")
 
-test("dash pins unmodified dash 0.5.12 with verified licenses and notices", () => {
+test("dash pins dash 0.5.12 and its patch with verified licenses and notices", () => {
   assert.equal(lock.schemaVersion, 2)
   assert.equal(lock.upstream.dash.version, "0.5.12")
   assert.equal(lock.upstream.dash.archiveBytes, 246_054)
@@ -36,7 +36,9 @@ test("dash pins unmodified dash 0.5.12 with verified licenses and notices", () =
     lock.upstream.dash.archiveSha256,
     "6a474ac46e8b0b32916c4c60df694c82058d3297d8b385b74508030ca4a8f28a",
   )
-  assert.deepEqual(lock.patches, [])
+  for (const { path, sha256 } of lock.patches) {
+    assert.equal(sha256Hex(readFileSync(resolve(dashPackageRoot, path))), sha256, path)
+  }
   assert.match(dashSourceIdentity(), /^[0-9a-f]{64}$/)
   assert.equal(
     sha256Hex(readFileSync(resolve(dashPackageRoot, lock.upstream.dash.licensePath))),
@@ -219,7 +221,7 @@ test(
     const final = receipt.final as { sha256: string; bytes: number }
     assert.equal(sha256Hex(bytes), final.sha256)
     assert.equal(receipt.dashVersion, lock.upstream.dash.version)
-    assert.deepEqual(receipt.patches, [])
+    assert.deepEqual(receipt.patches, lock.patches)
 
     const derivation = JSON.parse(readPkg("dist/dash-program.json")) as {
       input: { sha256: string }
