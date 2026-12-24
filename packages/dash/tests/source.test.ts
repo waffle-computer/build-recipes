@@ -221,7 +221,7 @@ test(
     const final = receipt.final as { sha256: string; bytes: number }
     assert.equal(sha256Hex(bytes), final.sha256)
     assert.equal(receipt.dashVersion, lock.upstream.dash.version)
-    assert.deepEqual(receipt.patches, [])
+    assert.deepEqual(receipt.patches, lock.patches)
 
     const derivation = JSON.parse(readPkg("dist/dash-program.json")) as {
       input: { sha256: string }
