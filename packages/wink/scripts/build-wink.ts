@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   openSync,
   readSync,
   realpathSync,
@@ -77,6 +78,8 @@ const WINK_WAFFLE_SOURCES = [
 const WINK_WAFFLE_HEADERS = ["wink_waffle.h", "wink_mip_centre.h"] as const
 
 export const WINK_NOTICES_LIBRARY = "wink"
+/** Mesa's bin/git_sha1_gen.py shortens the commit to this many characters. */
+const MESA_VERSION_COMMIT_CHARS = 10
 const packageLicenseFile = join(packageRoot, "LICENSE")
 
 const WINK_MESA_WHOLE_ARCHIVE = "src/gallium/targets/wink-wasm/libwink_api.a"
@@ -443,6 +446,18 @@ export function verifyOfflineWinkPreflight(
   verifyOfflineTintPreflight(archiveDir, target, upstreams)
 }
 
+/**
+ * GL_VERSION names Mesa's commit. Left alone, Mesa asks git for it, which only works in a checkout, so
+ * a build from the source archive would differ from one that fetched the commit.
+ */
+function verifyMesaVersionNamesPin(libWinkPath: string): void {
+  const commit = sourcesLock.upstreams.mesaWink.revision.slice(0, MESA_VERSION_COMMIT_CHARS)
+  assert.ok(
+    readFileSync(libWinkPath).includes(`(git-${commit})`),
+    `Expected Mesa's version in ${libWinkPath} to name the pinned commit ${commit}`,
+  )
+}
+
 export interface BuildWinkOptions {
   readonly runInstaller?: SysrootInstaller
 }
@@ -487,6 +502,7 @@ export function buildWink(
     ...env,
     PATH: `${venvBinDir}:${dirname(ninjaPath)}:${env.PATH ?? ""}`,
     NINJA: ninjaPath,
+    MESA_GIT_SHA1_OVERRIDE: sourcesLock.upstreams.mesaWink.revision,
   }
 
   const mesaDir = join(buildRoot, "src/mesa-wink")
@@ -621,6 +637,7 @@ export function buildWink(
     })
   }
 
+  verifyMesaVersionNamesPin(libWinkPath)
   if (target === wasiTarget) {
     verifySingleThreadedArchiveHygiene(cfg.sdk, libWinkPath, "libwink.a")
   } else {
