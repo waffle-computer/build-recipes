@@ -2,7 +2,7 @@
   "name": "@waffle-os/dash",
   "version": "0.0.0",
   "private": true,
-  "description": "Unmodified dash 0.5.12 POSIX shell with Waffle continuation fork.",
+  "description": "dash 0.5.12 POSIX shell with Waffle continuation fork.",
   "license": "BSD-3-Clause AND GPL-2.0-or-later",
   "repository": {
     "type": "git",
