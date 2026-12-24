@@ -37,17 +37,22 @@ def refusals():
             subprocess.run(command, **options)
         except FileNotFoundError as error:
             print("missing:", error)
-    for command, options in ((["/tmp"], {}), ([PYTHON], {"cwd": PYTHON})):
-        try:
-            subprocess.run(command, **options)
-        except OSError as error:
-            print("refused:", type(error).__name__, error.filename)
+    try:
+        subprocess.run([PYTHON], cwd=PYTHON)
+    except NotADirectoryError as error:
+        print("refused:", error.filename)
     for options in ({"preexec_fn": print}, {"user": 1}, {"group": 1}, {"extra_groups": [1]}):
         try:
             subprocess.run([PYTHON, "-c", ""], **options)
         except ValueError as error:
             print("unsupported:", error)
     print("fork:", hasattr(os, "fork"))
+
+def directory():
+    try:
+        subprocess.run(["/tmp"])
+    except PermissionError as error:
+        print("directory:", error.filename)
 
 def timeout():
     begin = time.monotonic()
@@ -108,7 +113,7 @@ def umask():
     print("umask:", subprocess.check_output(mask, umask=0o27).decode().strip(), subprocess.check_output(mask).decode().strip())
     print("parent:", oct(os.umask(before)))
 
-{"run": run, "places": places, "shell": shell, "refusals": refusals, "timeout": timeout, "ends": ends, "pipeline": pipeline,
+{"run": run, "places": places, "shell": shell, "refusals": refusals, "directory": directory, "timeout": timeout, "ends": ends, "pipeline": pipeline,
  "session": session, "descriptors": descriptors, "umask": umask}[sys.argv[1]]()
 `
 
@@ -116,8 +121,17 @@ const NO_OWNER = "user, group and extra_groups are not supported on WASI platfor
 const NO_SESSION =
   "start_new_session and process_group are not supported by this C library's posix_spawn()"
 
+interface SubprocessMode {
+  readonly mode: string
+  readonly stdout: readonly string[]
+}
+
 /** Starting programs from Python. Every child is another Python, so the cases need no other program. */
-export const subprocessCases = {
+export const subprocessCases: {
+  readonly script: string
+  readonly modes: readonly SubprocessMode[]
+  readonly nodeModes: readonly SubprocessMode[]
+} = {
   script: SUBPROCESS_SCRIPT,
   modes: [
     { mode: "run", stdout: ["run: 'HELLO\\n' 'oops\\n' 3", "check: 3"] },
@@ -129,8 +143,7 @@ export const subprocessCases = {
         "missing: [Errno 44] No such file or directory: '/no/such/program'",
         "missing: [Errno 44] No such file or directory: 'no-such-program'",
         "missing: [Errno 44] No such file or directory: '/no/such/place'",
-        "refused: PermissionError /tmp",
-        "refused: NotADirectoryError /usr/bin/python",
+        "refused: /usr/bin/python",
         "unsupported: preexec_fn is not supported on WASI platforms",
         `unsupported: ${NO_OWNER}`,
         `unsupported: ${NO_OWNER}`,
@@ -162,4 +175,6 @@ export const subprocessCases = {
     },
     { mode: "umask", stdout: ["umask: 0o27 0o22", "parent: 0o22"] },
   ],
-} as const
+  /** Waffle 0.0.212 also writes this refusal to the page's console, which the browser checks require to be empty. */
+  nodeModes: [{ mode: "directory", stdout: ["directory: /tmp"] }],
+}

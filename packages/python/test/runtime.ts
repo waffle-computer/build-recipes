@@ -14,6 +14,7 @@ import { subprocessCases } from "./subprocess-case.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "./node-worker-host.ts"
 
 const decoder = new TextDecoder()
+const subprocessModes = subprocessCases.modes.concat(subprocessCases.nodeModes)
 const encoder = new TextEncoder()
 
 async function seedGuestScripts(runtime: Runtime): Promise<void> {
@@ -84,7 +85,7 @@ async function runPublicUsageCases(runtime: Runtime): Promise<void> {
 
 async function runSubprocessCases(runtime: Runtime): Promise<void> {
   await runtime.filesystem.writeFile("/home/guest/children.py", subprocessCases.script)
-  for (const { mode, stdout } of subprocessCases.modes) {
+  for (const { mode, stdout } of subprocessModes) {
     const run = await runtime.run("/usr/bin/python", ["children.py", mode], {
       cwd: "/home/guest",
       env: { PYTHONDONTWRITEBYTECODE: "1" },
@@ -206,7 +207,7 @@ async function main(): Promise<void> {
       JSON.stringify({
         engine: "Node",
         node: process.version,
-        cases: cases.length + publicUsageCases.length + subprocessCases.modes.length + 2,
+        cases: cases.length + publicUsageCases.length + subprocessModes.length + 2,
         fetchCount: getFetchCount(),
       }),
     )
