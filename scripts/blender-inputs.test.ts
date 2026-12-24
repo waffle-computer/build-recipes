@@ -90,6 +90,7 @@ describe("what builds Blender again", () => {
       "packages/static-libs/sources.lock.json",
       "packages/webgpu-sdk/include/webgpu.h",
       "packages/wink/sources.lock.json",
+      "packages/blender/linked-imports.ts",
       "tools/notices/blender.ts",
       "tools/static-libraries.ts",
       "package.json",

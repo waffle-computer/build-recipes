@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.json",
-  "include": ["scripts/**/*.ts", "tests/**/*.ts"]
+  "include": ["linked-imports.ts", "scripts/**/*.ts", "tests/**/*.ts"]
 }

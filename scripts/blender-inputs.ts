@@ -64,9 +64,10 @@ const JOB_INPUTS: readonly string[] = [
 ]
 
 /**
- * Tables with a row for every program, which the Blender job also reads. Most changes to them are
- * about another program. They hold names, install paths and allowed imports, and nothing of them is
- * compiled into Blender. The tools job checks them, and the weekly Blender run uses them whole.
+ * Tables for every program, which the Blender job also reads. Most changes to them are about
+ * another program, and nothing of them is compiled into Blender. Its allowed imports are a file of
+ * its package, and so an input of the job. The names and install paths in release-schema.ts are
+ * checked by the tools job, and used whole by the weekly Blender run.
  */
 export const SHARED_TABLES: readonly string[] = [
   "tools/linked-imports.ts",
