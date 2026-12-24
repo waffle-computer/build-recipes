@@ -191,8 +191,8 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
         run: ccache --show-stats
 
-      # A build marks what it reads. The rest is from older sources, up to 1.4 of 1.6 GiB.
-      - name: Drop compiled objects that this build did not use
+      # A build marks what it reads. What no build used for a day goes: up to 1.4 of 1.6 GiB.
+      - name: Drop compiled objects that are no longer used
         env:
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
         run: |
