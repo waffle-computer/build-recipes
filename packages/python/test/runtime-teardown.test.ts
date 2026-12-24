@@ -6,6 +6,7 @@ import test from "node:test"
 import { stageProgram } from "@waffle-os/runtime/tooling"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
 import { pythonSource, sha256 } from "../scripts/python-source.ts"
+import { PATCH_LIST, sourcePatches } from "../scripts/source-patches.ts"
 import {
   archiveName,
   producerAssets,
@@ -64,7 +65,7 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
     stdlib: toReleaseStdlibDescriptor(descriptor),
     cpython: pythonSource.revision,
     source: pythonSource,
-    appliedPatches: [],
+    appliedPatches: sourcePatches(PATCH_LIST.INTERPRETER),
     startupRouteId: "python-cpython-c",
     profile: "shared",
     assets,

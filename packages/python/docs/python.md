@@ -27,10 +27,21 @@ the kernel's `/etc/hosts` and its DNS forwarder, and `getservbyname` through `/e
 Names, datagrams, and connections outside the loopback leave only through the `resolve`,
 `datagram`, and `connect` egress the page passes as `networkEgress` when it launches Python;
 without them, lookups fail with `EAI_AGAIN` and external sends with `ENETUNREACH`. `asyncio` runs
-with TCP servers, Unix sockets, and pipes. Subprocesses, including
-`asyncio.create_subprocess_exec`, threads, TLS (`ssl`), pip, dynamic native extensions, and
-interactive REPL behavior are outside this slice. CPython's own `subprocess` module refuses to
-start processes when `sys.platform` is `wasi`.
+with TCP servers, Unix sockets, and pipes. Threads, TLS (`ssl`), pip, dynamic native extensions, and
+interactive REPL behavior are outside this slice.
+
+## Subprocesses
+
+`subprocess` starts other installed programs, with pipes, timeouts, `cwd`, `env`, `umask`, `pass_fds`
+and `close_fds`. `shell=True` and `os.popen` need a program at `/bin/sh`, which this package does not
+bring. Some things cannot work or wait for something else:
+
+- There is no `os.fork`, so `preexec_fn` raises `ValueError`. So do `user`, `group` and
+  `extra_groups`.
+- `start_new_session` and `process_group` raise `NotImplementedError`, because `posix_spawn` in the
+  pinned C library refuses both. They work once it passes them on.
+- `asyncio.create_subprocess_exec` fails. `asyncio` waits for a child with a thread or a `pidfd`, and
+  there is neither.
 
 ## Payload ownership and cleanup
 

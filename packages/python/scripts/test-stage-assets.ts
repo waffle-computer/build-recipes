@@ -41,7 +41,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
       ...receipt,
       appliedPatches: [{ path: "patches/extra.patch" }],
     })
-    assert.throws(() => verifyPythonReceipt(root, modifiedSource), /unmodified CPython source/)
+    assert.throws(() => verifyPythonReceipt(root, modifiedSource), /Pinned CPython source patches/)
     const wrongCwd = put({ ...receipt, profile: "none" })
     assert.throws(() => verifyPythonReceipt(root, wrongCwd), /libc profile/)
     for (const assets of [

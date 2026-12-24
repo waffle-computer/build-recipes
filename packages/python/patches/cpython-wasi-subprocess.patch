@@ -1,0 +1,302 @@
+CPython 3.15.2 (WASI): build subprocess on posix_spawn().
+
+subprocess refuses every WASI build, and configure leaves out the _posixsubprocess module it needs.
+Waffle's C library starts programs with posix_spawn(). fork() would need a transform that makes the
+whole interpreter bigger and slower. So build the module and give do_fork_exec(), the one function
+that forks, a second version for WASI. preexec_fn cannot work without fork() and is refused.
+configure is patched in step with configure.ac so no autoreconf is needed.
+
+--- a/configure.ac
++++ b/configure.ac
+@@ -8160,7 +8160,7 @@
+     )
+   ],
+   [WASI], [
+-    dnl subprocess and multiprocessing are not supported (no fork syscall).
++    dnl multiprocessing is not supported.
+     dnl curses and tkinter user interface are not available.
+     dnl dbm and gdbm aren't available, too.
+     dnl pwd, grp APIs, and resource functions (get/setrusage) are stubs.
+@@ -8171,7 +8171,6 @@
+       [_gdbm],
+       [_multiprocessing],
+       [_posixshmem],
+-      [_posixsubprocess],
+       [_scproxy],
+       [_tkinter],
+       [_interpreters],
+--- a/configure
++++ b/configure
+@@ -32496,7 +32496,6 @@
+     py_cv_module__gdbm=n/a
+     py_cv_module__multiprocessing=n/a
+     py_cv_module__posixshmem=n/a
+-    py_cv_module__posixsubprocess=n/a
+     py_cv_module__scproxy=n/a
+     py_cv_module__tkinter=n/a
+     py_cv_module__interpreters=n/a
+--- a/Lib/subprocess.py
++++ b/Lib/subprocess.py
+@@ -75,7 +75,10 @@
+     _mswindows = True
+ 
+ # some platforms do not support subprocesses
+-_can_fork_exec = sys.platform not in {"emscripten", "wasi", "ios", "tvos", "watchos"}
++_can_fork_exec = sys.platform not in {"emscripten", "ios", "tvos", "watchos"}
++if sys.platform == "wasi":
++    # Only an interpreter built with the module can start programs.
++    _can_fork_exec = "_posixsubprocess" in sys.builtin_module_names
+ 
+ if _mswindows:
+     import _winapi
+@@ -2094,6 +2097,11 @@
+                             process_group, gid, gids, uid, umask,
+                             preexec_fn)
+                     self._child_created = True
++                except OSError as error:
++                    # posix_spawn() fails in this process, not in the child.
++                    if error.filename is None:
++                        error.filename = orig_executable
++                    raise
+                 finally:
+                     # be sure the FD is closed no matter what
+                     os.close(errpipe_write)
+--- a/Modules/_posixsubprocess.c
++++ b/Modules/_posixsubprocess.c
+@@ -35,6 +35,12 @@
+ 
+ #include "posixmodule.h"
+ 
++#ifdef __wasi__
++#  include <signal.h>
++#  include <spawn.h>              // posix_spawn()
++#  include <wasi/api.h>           // __wasi_fd_prestat_get()
++#endif
++
+ #ifdef _Py_MEMORY_SANITIZER
+ # include <sanitizer/msan_interface.h>
+ #endif
+@@ -301,6 +307,8 @@
+ }
+ 
+ 
++#ifndef __wasi__  /* do_fork_exec() has a version for WASI below. */
++
+ /* This function must be async-signal-safe as it is called from child_exec()
+  * after fork() or vfork().
+  */
+@@ -961,6 +969,191 @@
+     return 0;  /* Dead code to avoid a potential compiler warning. */
+ }
+ 
++#else /* __wasi__ */
++
++/* The file actions that leave the child with the descriptors child_exec()
++ * would. What is close-on-exec here, the parent's pipe ends among them, needs
++ * no action. */
++static int
++add_descriptors(posix_spawn_file_actions_t *actions, const int stdio[3],
++                int close_fds, int errpipe_write,
++                int *fds_to_keep, Py_ssize_t fds_to_keep_len)
++{
++    int err = 0;
++    for (int fd = 0; fd < 3 && err == 0; fd++) {
++        if (stdio[fd] != -1) {
++            err = posix_spawn_file_actions_adddup2(actions, stdio[fd], fd);
++        }
++    }
++    for (Py_ssize_t i = 0; i < fds_to_keep_len && err == 0; i++) {
++        int fd = fds_to_keep[i];
++        if (fd != errpipe_write) {
++            /* Onto itself, which clears its close-on-exec flag. */
++            err = posix_spawn_file_actions_adddup2(actions, fd, fd);
++        }
++    }
++    if (!close_fds) {
++        return err;
++    }
++    long max_fd = sysconf(_SC_OPEN_MAX);
++    for (int fd = 3; fd < max_fd && err == 0; fd++) {
++        __wasi_prestat_t prestat;
++        if (fcntl(fd, F_GETFD) != 0
++            || _is_fd_in_sorted_fd_sequence(fd, fds_to_keep, fds_to_keep_len)
++            /* A program without the root folder finds no files. */
++            || __wasi_fd_prestat_get(fd, &prestat) == __WASI_ERRNO_SUCCESS)
++        {
++            continue;
++        }
++        err = posix_spawn_file_actions_addclose(actions, fd);
++    }
++    return err;
++}
++
++static int
++set_attributes(posix_spawnattr_t *attributes, int restore_signals,
++               int call_setsid, pid_t pgid_to_set)
++{
++    short flags = 0;
++    if (restore_signals) {
++        /* See _Py_RestoreSignals(). */
++        sigset_t defaults;
++        sigemptyset(&defaults);
++        sigaddset(&defaults, SIGPIPE);
++        sigaddset(&defaults, SIGXFSZ);
++        posix_spawnattr_setsigdefault(attributes, &defaults);
++        flags |= POSIX_SPAWN_SETSIGDEF;
++    }
++    if (call_setsid) {
++        flags |= POSIX_SPAWN_SETSID;
++    }
++    if (pgid_to_set >= 0) {
++        posix_spawnattr_setpgroup(attributes, pgid_to_set);
++        flags |= POSIX_SPAWN_SETPGROUP;
++    }
++    return posix_spawnattr_setflags(attributes, flags);
++}
++
++/* This loop matches the one at the end of child_exec(). */
++static int
++spawn_first(pid_t *pid, char *const exec_array[],
++            const posix_spawn_file_actions_t *actions,
++            const posix_spawnattr_t *attributes,
++            char *const argv[], char *const envp[])
++{
++    int err = 0, first_err = 0;
++    for (int i = 0; exec_array[i] != NULL; ++i) {
++        err = posix_spawn(pid, exec_array[i], actions, attributes, argv, envp);
++        if (err == 0) {
++            return 0;
++        }
++        if (err != ENOENT && err != ENOTDIR && first_err == 0) {
++            first_err = err;
++        }
++    }
++    return first_err ? first_err : err;
++}
++
++/* Says what went wrong when the error number alone does not. */
++static void
++explain_failure(int err, const char *cwd, int new_session_or_group)
++{
++    errno = err;
++    if (err == ENOSYS && new_session_or_group) {
++        PyErr_SetString(PyExc_NotImplementedError,
++                        "start_new_session and process_group are not "
++                        "supported by this C library's posix_spawn()");
++        return;
++    }
++    struct stat st;
++    if (cwd && (stat(cwd, &st) != 0 || !S_ISDIR(st.st_mode)
++                || access(cwd, X_OK) != 0))
++    {
++        errno = err;
++        PyErr_SetFromErrnoWithFilename(PyExc_OSError, cwd);
++    }
++}
++
++/* There is no fork() here. posix_spawn() starts the program with what
++ * child_exec() would set up, and reports its errors in this process. */
++static pid_t
++do_fork_exec(char *const exec_array[],
++             char *const argv[],
++             char *const envp[],
++             const char *cwd,
++             int p2cread, int p2cwrite,
++             int c2pread, int c2pwrite,
++             int errread, int errwrite,
++             int errpipe_read, int errpipe_write,
++             int close_fds, int restore_signals,
++             int call_setsid, pid_t pgid_to_set,
++             gid_t gid,
++             Py_ssize_t extra_group_size, const gid_t *extra_groups,
++             uid_t uid, int child_umask,
++             const void *child_sigmask,
++             int *fds_to_keep, Py_ssize_t fds_to_keep_len,
++             PyObject *preexec_fn,
++             PyObject *preexec_fn_args_tuple)
++{
++    int stdio[3] = {p2cread, c2pwrite, errwrite};
++    int moved[3] = {-1, -1, -1};
++    pid_t pid = -1;
++    int err = 0;
++    posix_spawn_file_actions_t actions;
++    posix_spawnattr_t attributes;
++    posix_spawn_file_actions_init(&actions);
++    posix_spawnattr_init(&attributes);
++
++    /* One of 0, 1 and 2 could be overwritten before it is duplicated. */
++    for (int fd = 0; fd < 3; fd++) {
++        if (stdio[fd] < 0 || stdio[fd] > 2 || stdio[fd] == fd) {
++            continue;
++        }
++        stdio[fd] = moved[fd] = fcntl(stdio[fd], F_DUPFD_CLOEXEC, 3);
++        if (moved[fd] == -1) {
++            err = errno;
++            goto done;
++        }
++    }
++    err = add_descriptors(&actions, stdio, close_fds, errpipe_write,
++                          fds_to_keep, fds_to_keep_len);
++    if (err == 0 && cwd) {
++        err = posix_spawn_file_actions_addchdir_np(&actions, cwd);
++    }
++    if (err == 0) {
++        err = set_attributes(&attributes, restore_signals, call_setsid,
++                             pgid_to_set);
++    }
++    if (err) {
++        goto done;
++    }
++
++    /* The child inherits the mask, and there is no attribute for it. */
++    mode_t old_umask = child_umask >= 0 ? umask(child_umask) : 0;
++    err = spawn_first(&pid, exec_array, &actions, &attributes,
++                      argv, envp ? envp : environ);
++    if (child_umask >= 0) {
++        umask(old_umask);
++    }
++    if (err) {
++        pid = -1;
++        explain_failure(err, cwd, call_setsid || pgid_to_set >= 0);
++    }
++
++done:
++    for (int fd = 0; fd < 3; fd++) {
++        if (moved[fd] != -1) {
++            close(moved[fd]);
++        }
++    }
++    posix_spawnattr_destroy(&attributes);
++    posix_spawn_file_actions_destroy(&actions);
++    errno = err;
++    return pid;
++}
++
++#endif /* __wasi__ */
++
+ /*[clinic input]
+ _posixsubprocess.fork_exec as subprocess_fork_exec
+     args as process_args: object
+@@ -1037,6 +1230,13 @@
+     int *c_fds_to_keep = NULL;
+     Py_ssize_t fds_to_keep_len = PyTuple_GET_SIZE(py_fds_to_keep);
+ 
++#ifdef __wasi__
++    if (preexec_fn != Py_None) {
++        PyErr_SetString(PyExc_ValueError,
++                        "preexec_fn is not supported on WASI platforms");
++        return NULL;
++    }
++#endif
+     PyInterpreterState *interp = _PyInterpreterState_GET();
+     if ((preexec_fn != Py_None) &&
+         _PyInterpreterState_GetFinalizing(interp) != NULL)
+@@ -1305,7 +1505,7 @@
+         PyMem_Free(c_fds_to_keep);
+     }
+ 
+-    if (saved_errno != 0) {
++    if (saved_errno != 0 && !PyErr_Occurred()) {
+         errno = saved_errno;
+         /* We can't call this above as PyOS_AfterFork_Parent() calls back
+          * into Python code which would see the unreturned error. */

@@ -54,6 +54,7 @@ import {
   verifiedPythonSource,
   writeCombinedPythonNotices,
 } from "./python-source.ts"
+import { PATCH_LIST, sourcePatches } from "./source-patches.ts"
 import {
   archiveName,
   assertPythonProducerReceipt,
@@ -843,7 +844,7 @@ export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptIn
     stdlib: inputs.releaseDescriptor,
     cpython: pythonSource.revision,
     source: pythonSource,
-    appliedPatches: [],
+    appliedPatches: sourcePatches(PATCH_LIST.INTERPRETER),
     startupRouteId: pythonStartupRouteId,
     profile: "shared",
     waffle: inputs.audit.waffle,

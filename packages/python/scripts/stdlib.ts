@@ -24,6 +24,7 @@ import {
   selectStdlibLibFiles,
   sha256,
 } from "./python-source.ts"
+import { PATCH_LIST, sourcePatches } from "./source-patches.ts"
 
 export { isPrunedArchivePath, isPrunedLibPath, PRUNED_STDLIB_SUBTREES, selectStdlibLibFiles }
 export const pythonStartupRouteId = "python-cpython-c"
@@ -230,7 +231,11 @@ export function assertPythonProducerReceipt(directory: string, original: Buffer,
   assert.deepEqual(receipt.source, pythonSource, "Pinned CPython source identity")
   assert.equal(receipt.startupRouteId, pythonStartupRouteId, "Python startup route identity")
   assert.equal(receipt.profile, "shared", "Python libc profile provenance")
-  assert.deepEqual(receipt.appliedPatches, [], "Pinned unmodified CPython source")
+  assert.deepEqual(
+    receipt.appliedPatches,
+    sourcePatches(PATCH_LIST.INTERPRETER),
+    "Pinned CPython source patches",
+  )
   assert.equal(receipt.sourcePatch, undefined, "Legacy CPython PWD startup patch must be absent")
   assert.equal(receipt.payloadFiles, pythonFileCount, "Selected CPython stdlib payload file count")
   const assets = record(receipt.assets)
