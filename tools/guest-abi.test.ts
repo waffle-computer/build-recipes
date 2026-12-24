@@ -128,7 +128,7 @@ describe("guest Rust ABI declarations against installed @waffle-os/runtime", () 
     const extraWhitespaceBlock = `${readGuestSource("packages/program-support/src/runtime/wasi.rs")}
       #[link( wasm_import_module = "runtime_proc" )]
       unsafe extern "C" {
-        fn dup(fd: u32) -> i32;
+        fn job_of(pid: u32) -> i32;
       }
     `
     expect(() =>

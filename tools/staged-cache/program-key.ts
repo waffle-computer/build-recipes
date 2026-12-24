@@ -108,9 +108,7 @@ export const SHARED_RUST_ROOT_FILES: readonly string[] = [
   "rust-toolchain.toml",
 ]
 
-export const SHARED_RUST_CRATE_DIRS: readonly string[] = [
-  "packages/program-support",
-]
+export const SHARED_RUST_CRATE_DIRS: readonly string[] = ["packages/program-support"]
 
 const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
   "coreutils",
