@@ -19,6 +19,7 @@ import {
 } from "../scripts/build-demos.ts"
 import type {
   FatalRevokeCaseOutput,
+  GuestOutput,
   WgslCacheRunOutput,
   WinkE2eOutput,
 } from "./browser-e2e-page.ts"
