@@ -190,7 +190,6 @@ function createFixtureGitRepo(
   const repoDir = join(scratch, "fixture-repo")
   mkdirSync(join(repoDir, "packages", "ripgrep", "fixtures"), { recursive: true })
   mkdirSync(join(repoDir, "packages", "program-support"), { recursive: true })
-  mkdirSync(join(repoDir, "packages", "process-consumer"), { recursive: true })
   mkdirSync(join(repoDir, "scripts"), { recursive: true })
   const lockText = `${JSON.stringify(lock, null, 2)}\n`
   writeFileSync(join(repoDir, "waffle-sdk.lock.json"), lockText)
@@ -206,10 +205,6 @@ function createFixtureGitRepo(
   writeFileSync(
     join(repoDir, "packages", "program-support", "Cargo.toml"),
     '[package]\nname = "program-support"\n',
-  )
-  writeFileSync(
-    join(repoDir, "packages", "process-consumer", "Cargo.toml"),
-    '[package]\nname = "process-consumer"\n',
   )
   const cacheScript = join(repoDir, "scripts", "with-build-cache.sh")
   writeFileSync(cacheScript, "#!/usr/bin/env bash\nexit 0\n")
@@ -382,7 +377,6 @@ describe("corresponding source archives and offline replay", () => {
         "rust-toolchain.toml",
         "packages/ripgrep",
         "packages/program-support",
-        "packages/process-consumer",
         "scripts",
       ]
 

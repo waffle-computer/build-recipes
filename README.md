@@ -5,7 +5,7 @@ Reproducible WebAssembly program build recipes, SPDX license closure, correspond
 ## What lives here
 
 - Upstream C, C++ and Rust WASI program build recipes (`packages/`), built against a pinned `@waffle-os/runtime` release and pinned `wafflify` CLI binary.
-- Shared guest-side Rust crates (`packages/program-support`, `packages/process-consumer`).
+- A shared guest-side Rust crate (`packages/program-support`).
 - Program staging, artifact admission, SPDX license closure, corresponding-source archiving, and R2 registry publishing (`tools/`, `scripts/`).
 
 ## Runtime version

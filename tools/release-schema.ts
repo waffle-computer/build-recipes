@@ -132,7 +132,7 @@ export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> 
   [FAMILY.BLENDER]: [BLENDER_PROGRAM_ID],
 } as const
 
-export const GUEST_CRATES = ["program-support", "process-consumer"] as const
+export const GUEST_CRATES = ["program-support"] as const
 export type GuestCrate = (typeof GUEST_CRATES)[number]
 
 export const BROWSER_ENGINE = {
