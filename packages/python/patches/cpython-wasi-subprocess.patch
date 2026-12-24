@@ -5,6 +5,8 @@ Waffle's C library starts programs with posix_spawn(). fork() would need a trans
 whole interpreter bigger and slower. So build the module and give do_fork_exec(), the one function
 that forks, a second version for WASI. preexec_fn cannot work without fork(), nor user, group and
 extra_groups with posix_spawn(), so they are refused.
+asyncio could start a child but not wait for it, without threads or pidfd_open(), so it refuses before
+the start.
 configure is patched in step with configure.ac so no autoreconf is needed.
 
 --- a/configure.ac
@@ -36,6 +38,22 @@ configure is patched in step with configure.ac so no autoreconf is needed.
      py_cv_module__scproxy=n/a
      py_cv_module__tkinter=n/a
      py_cv_module__interpreters=n/a
+--- a/Lib/asyncio/unix_events.py
++++ b/Lib/asyncio/unix_events.py
+@@ -199,6 +199,13 @@
+                                          stdin, stdout, stderr, bufsize,
+                                          extra=None, **kwargs):
+         watcher = self._watcher
++        if (sys.platform == 'wasi' and subprocess._can_fork_exec
++                and isinstance(watcher, _ThreadedChildWatcher)):
++            # An interpreter that can start programs has no threads there, so
++            # nothing could wait for the child. Say so before it runs.
++            raise NotImplementedError(
++                "asyncio needs pidfd_open() or threads to wait for a subprocess, "
++                "and Python on WASI has neither")
+         waiter = self.create_future()
+         transp = _UnixSubprocessTransport(self, protocol, args, shell,
+                                         stdin, stdout, stderr, bufsize,
 --- a/Lib/subprocess.py
 +++ b/Lib/subprocess.py
 @@ -75,7 +75,10 @@
@@ -90,48 +108,40 @@ configure is patched in step with configure.ac so no autoreconf is needed.
  /* This function must be async-signal-safe as it is called from child_exec()
   * after fork() or vfork().
   */
-@@ -961,6 +973,223 @@
+@@ -961,6 +973,231 @@
      return 0;  /* Dead code to avoid a potential compiler warning. */
  }
  
 +#else /* __wasi__ */
 +
-+/* Closes a descriptor in the child, unless exec() does or the child keeps it. */
-+static int
-+add_close(posix_spawn_file_actions_t *actions, int fd,
-+          int *fds_to_keep, Py_ssize_t fds_to_keep_len)
-+{
-+    __wasi_prestat_t prestat;
-+    if (fd < 3 || fcntl(fd, F_GETFD) != 0
-+        || _is_fd_in_sorted_fd_sequence(fd, fds_to_keep, fds_to_keep_len)
-+        /* A program without the root folder finds no files. */
-+        || __wasi_fd_prestat_get(fd, &prestat) == __WASI_ERRNO_SUCCESS)
-+    {
-+        return 0;
-+    }
-+    return posix_spawn_file_actions_addclose(actions, fd);
-+}
-+
++/* The child closes the rest by number, so this needs no list of what is open:
++ * neither a free descriptor to read one, nor the limit, which can be lower than
++ * what is open already. */
 +static int
 +add_closes(posix_spawn_file_actions_t *actions,
 +           int *fds_to_keep, Py_ssize_t fds_to_keep_len)
 +{
 +    int err = 0;
-+    DIR *dir = opendir(FD_DIR);
-+    if (dir == NULL) {
-+        long max_fd = sysconf(_SC_OPEN_MAX);
-+        for (int fd = 3; fd < max_fd && err == 0; fd++) {
-+            err = add_close(actions, fd, fds_to_keep, fds_to_keep_len);
++    int next = 3;
++    __wasi_prestat_t prestat;
++    /* The folders that the program finds its files through. */
++    while (__wasi_fd_prestat_get(next, &prestat) == __WASI_ERRNO_SUCCESS) {
++        next++;
++    }
++    for (Py_ssize_t i = 0; i < fds_to_keep_len; i++) {
++        for (; next < fds_to_keep[i] && err == 0; next++) {
++            if (fcntl(next, F_GETFD) != -1) {
++                err = posix_spawn_file_actions_addclose(actions, next);
++            }
 +        }
++        if (next == fds_to_keep[i]) {
++            next++;
++        }
++    }
++    if (err) {
 +        return err;
 +    }
-+    struct dirent *entry;
-+    while (err == 0 && (entry = readdir(dir)) != NULL) {
-+        err = add_close(actions, _pos_int_from_ascii(entry->d_name),
-+                        fds_to_keep, fds_to_keep_len);
-+    }
-+    closedir(dir);
-+    return err;
++    return posix_spawn_file_actions_addclosefrom_np(actions, next);
 +}
 +
 +/* The file actions that leave the child with the descriptors child_exec()
@@ -211,22 +221,38 @@ configure is patched in step with configure.ac so no autoreconf is needed.
 +    return first_err ? first_err : err;
 +}
 +
++/* The error of chdir(cwd), or 0. */
++static int
++check_cwd(const char *cwd)
++{
++    struct stat st;
++    if (stat(cwd, &st) != 0) {
++        return errno;
++    }
++    if (!S_ISDIR(st.st_mode)) {
++        return ENOTDIR;
++    }
++    return access(cwd, X_OK) == 0 ? 0 : errno;
++}
++
 +/* Says what went wrong when the error number alone does not. */
 +static void
 +explain_failure(int err, const char *cwd, int new_session_or_group)
 +{
-+    errno = err;
 +    if (err == ENOSYS && new_session_or_group) {
 +        PyErr_SetString(PyExc_NotImplementedError,
 +                        "start_new_session and process_group are not "
 +                        "supported by this C library's posix_spawn()");
 +        return;
 +    }
-+    struct stat st;
-+    if (cwd && (stat(cwd, &st) != 0 || !S_ISDIR(st.st_mode)
-+                || access(cwd, X_OK) != 0))
-+    {
-+        errno = err;
++    if (cwd == NULL || err == EBADF) {
++        return;
++    }
++    /* The child enters cwd after it has set up its descriptors and before it
++     * looks for the program. A bad cwd is the error, whatever err says. */
++    int cwd_err = check_cwd(cwd);
++    if (cwd_err) {
++        errno = cwd_err;
 +        PyErr_SetFromErrnoWithFilename(PyExc_OSError, cwd);
 +    }
 +}
@@ -314,7 +340,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
  /*[clinic input]
  _posixsubprocess.fork_exec as subprocess_fork_exec
      args as process_args: object
-@@ -1037,6 +1266,21 @@
+@@ -1037,6 +1274,21 @@
      int *c_fds_to_keep = NULL;
      Py_ssize_t fds_to_keep_len = PyTuple_GET_SIZE(py_fds_to_keep);
  
@@ -336,7 +362,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
      PyInterpreterState *interp = _PyInterpreterState_GET();
      if ((preexec_fn != Py_None) &&
          _PyInterpreterState_GetFinalizing(interp) != NULL)
-@@ -1305,7 +1549,7 @@
+@@ -1305,7 +1557,7 @@
          PyMem_Free(c_fds_to_keep);
      }
  

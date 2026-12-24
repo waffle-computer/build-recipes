@@ -40,8 +40,10 @@ bring. Some things cannot work or wait for something else:
   `extra_groups`.
 - `start_new_session` and `process_group` raise `NotImplementedError`, because `posix_spawn` in the
   pinned C library refuses both. They work once it passes them on.
-- `asyncio.create_subprocess_exec` fails. `asyncio` waits for a child with a thread or a `pidfd`, and
-  there is neither.
+- `asyncio.create_subprocess_exec` and `create_subprocess_shell` raise `NotImplementedError` before
+  they start anything. `asyncio` waits for a child with a thread or a `pidfd`, and there is neither.
+- Waffle 0.0.212 refuses to start a script that begins with `#!`, with `PermissionError`. Start its
+  interpreter with the script as an argument.
 
 ## Payload ownership and cleanup
 

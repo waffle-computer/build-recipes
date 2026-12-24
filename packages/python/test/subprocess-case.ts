@@ -1,4 +1,4 @@
-const SUBPROCESS_SCRIPT = String.raw`import os, signal, subprocess, sys, time
+const SUBPROCESS_SCRIPT = String.raw`import asyncio, os, signal, subprocess, sys, time
 
 PYTHON = "/usr/bin/python"
 PIPE = subprocess.PIPE
@@ -27,9 +27,11 @@ def shell():
     # No shell belongs to this family. Python takes -c too, so it stands in for one.
     print("shell:", subprocess.check_output("print('a | b', 6 * 7)", shell=True, executable=PYTHON).decode().strip())
     try:
-        subprocess.run("exit", shell=True)
+        answer = subprocess.run("exit 3", shell=True).returncode
     except FileNotFoundError as error:
-        print("no shell:", error.filename)
+        answer = error.filename
+    # Another package can bring /bin/sh.
+    print("default shell:", answer == (3 if os.path.exists("/bin/sh") else "/bin/sh"))
 
 def refusals():
     for command, options in ((["/no/such/program"], {}), (["no-such-program"], {}), ([PYTHON], {"cwd": "/no/such/place"})):
@@ -47,6 +49,84 @@ def refusals():
         except ValueError as error:
             print("unsupported:", error)
     print("fork:", hasattr(os, "fork"))
+
+def cwds():
+    base = "/tmp/cwds"
+    file, locked = base + "/file", base + "/locked"
+    os.makedirs(base + "/folder", exist_ok=True)
+    os.makedirs(locked, exist_ok=True)
+    os.symlink(PYTHON, base + "/folder/program")
+    open(file, "w").close()
+    os.chdir(base)
+    there, missing, search = child("print('ran')"), ["/no/program"], ["python", "-c", "print('ran')"]
+    first, last = {"PATH": "/usr/bin:/nowhere"}, {"PATH": "/nowhere:/usr/bin"}
+    def attempt(label, command, **options):
+        try:
+            print(f"{label}:", subprocess.check_output(command, **options).decode().strip())
+        except OSError as error:
+            print(f"{label}: {type(error).__name__} {error.filename!r}")
+    attempt("file, program there", there, cwd=file)
+    attempt("file, program missing", missing, cwd=file)
+    attempt("file, last in PATH", search, cwd=file, env=last)
+    attempt("file, first in PATH", search, cwd=file, env=first)
+    attempt("file, not in PATH", ["no-such-program"], cwd=file)
+    attempt("below a file, program missing", missing, cwd=file + "/x")
+    attempt("missing, program missing", missing, cwd="/no/cwd")
+    attempt("missing, first in PATH", search, cwd="/no/cwd", env=first)
+    attempt("empty, program there", there, cwd="")
+    os.chmod(locked, 0)
+    attempt("locked, program there", there, cwd=locked)
+    attempt("locked, program missing", missing, cwd=locked)
+    attempt("locked, first in PATH", search, cwd=locked, env=first)
+    os.chmod(locked, 0o755)
+    attempt("relative", child("import os; print(os.getcwd())"), cwd="folder")
+    attempt("empty PATH entry", ["program", "-c", "print('ran')"], cwd="folder", env={"PATH": ""})
+    attempt("relative PATH entry", ["program", "-c", "print('ran')"], env={"PATH": "folder"})
+
+def coroutines():
+    async def start(create, *command):
+        try:
+            await create(*command)
+        except NotImplementedError as error:
+            print("asyncio:", error)
+    asyncio.run(start(asyncio.create_subprocess_exec, *child("open('/tmp/ran', 'w')")))
+    asyncio.run(start(asyncio.create_subprocess_shell, "echo > /tmp/ran"))
+    try:
+        print("started:", os.waitpid(-1, 0))
+    except ChildProcessError:
+        print("started:", os.path.exists("/tmp/ran"))
+
+def is_open(number):
+    try:
+        os.fstat(number)
+    except OSError:
+        return False
+    return True
+
+def limit():
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 50)
+    os.dup2(null, 51)
+    lowered = 'ulimit -n 20 && exec "$@"'
+    subprocess.run(["/bin/sh", "-c", lowered, "sh", PYTHON, sys.argv[0], "limited"], close_fds=False, check=True)
+
+def limited():
+    """Runs with a limit of 20 and with 50 and 51 open."""
+    look = [PYTHON, sys.argv[0], "opened"]
+    def attempt(label, **options):
+        print(label, end=" ", flush=True)
+        subprocess.run(look, check=True, **options)
+    print("limit:", os.sysconf("SC_OPEN_MAX"))
+    attempt("close_fds:")
+    attempt("inherit:", close_fds=False)
+    attempt("pass 50:", pass_fds=[50])
+    for free in (3, 2):
+        while sum(not is_open(number) for number in range(20)) > free:
+            os.dup(1)
+        attempt(f"{free} free:")
+
+def opened():
+    print([is_open(50), is_open(51)])
 
 def directory():
     try:
@@ -113,7 +193,8 @@ def umask():
     print("umask:", subprocess.check_output(mask, umask=0o27).decode().strip(), subprocess.check_output(mask).decode().strip())
     print("parent:", oct(os.umask(before)))
 
-{"run": run, "places": places, "shell": shell, "refusals": refusals, "directory": directory, "timeout": timeout, "ends": ends, "pipeline": pipeline,
+{"run": run, "places": places, "shell": shell, "refusals": refusals, "cwds": cwds, "coroutines": coroutines,
+ "limit": limit, "limited": limited, "opened": opened, "directory": directory, "timeout": timeout, "ends": ends, "pipeline": pipeline,
  "session": session, "descriptors": descriptors, "umask": umask}[sys.argv[1]]()
 `
 
@@ -121,7 +202,10 @@ const NO_OWNER = "user, group and extra_groups are not supported on WASI platfor
 const NO_SESSION =
   "start_new_session and process_group are not supported by this C library's posix_spawn()"
 
-interface SubprocessMode {
+const NO_WAITING =
+  "asyncio needs pidfd_open() or threads to wait for a subprocess, and Python on WASI has neither"
+
+export interface SubprocessMode {
   readonly mode: string
   readonly stdout: readonly string[]
 }
@@ -130,13 +214,14 @@ interface SubprocessMode {
 export const subprocessCases: {
   readonly script: string
   readonly modes: readonly SubprocessMode[]
+  readonly shellModes: readonly SubprocessMode[]
   readonly nodeModes: readonly SubprocessMode[]
 } = {
   script: SUBPROCESS_SCRIPT,
   modes: [
     { mode: "run", stdout: ["run: 'HELLO\\n' 'oops\\n' 3", "check: 3"] },
     { mode: "places", stdout: ["cwd: /tmp/work blue", "parent: True", "relative: found"] },
-    { mode: "shell", stdout: ["shell: a | b 42", "no shell: /bin/sh"] },
+    { mode: "shell", stdout: ["shell: a | b 42", "default shell: True"] },
     {
       mode: "refusals",
       stdout: [
@@ -150,6 +235,31 @@ export const subprocessCases: {
         `unsupported: ${NO_OWNER}`,
         "fork: False",
       ],
+    },
+    {
+      // What Linux answers, too.
+      mode: "cwds",
+      stdout: [
+        "file, program there: NotADirectoryError '/tmp/cwds/file'",
+        "file, program missing: NotADirectoryError '/tmp/cwds/file'",
+        "file, last in PATH: NotADirectoryError '/tmp/cwds/file'",
+        "file, first in PATH: NotADirectoryError '/tmp/cwds/file'",
+        "file, not in PATH: NotADirectoryError '/tmp/cwds/file'",
+        "below a file, program missing: NotADirectoryError '/tmp/cwds/file/x'",
+        "missing, program missing: FileNotFoundError '/no/cwd'",
+        "missing, first in PATH: FileNotFoundError '/no/cwd'",
+        "empty, program there: FileNotFoundError ''",
+        "locked, program there: PermissionError '/tmp/cwds/locked'",
+        "locked, program missing: PermissionError '/tmp/cwds/locked'",
+        "locked, first in PATH: PermissionError '/tmp/cwds/locked'",
+        "relative: /tmp/cwds/folder",
+        "empty PATH entry: ran",
+        "relative PATH entry: ran",
+      ],
+    },
+    {
+      mode: "coroutines",
+      stdout: [`asyncio: ${NO_WAITING}`, `asyncio: ${NO_WAITING}`, "started: False"],
     },
     { mode: "timeout", stdout: ["timeout: 1 True"] },
     { mode: "ends", stdout: ["alive: b'up\\n' None", "signal: True"] },
@@ -174,6 +284,20 @@ export const subprocessCases: {
       ],
     },
     { mode: "umask", stdout: ["umask: 0o27 0o22", "parent: 0o22"] },
+  ],
+  /** These lower the limit on descriptors, which takes the `ulimit` of a shell at `/bin/sh`. */
+  shellModes: [
+    {
+      mode: "limit",
+      stdout: [
+        "limit: 20",
+        "close_fds: [False, False]",
+        "inherit: [True, True]",
+        "pass 50: [True, False]",
+        "3 free: [False, False]",
+        "2 free: [False, False]",
+      ],
+    },
   ],
   /** Waffle 0.0.212 also writes this refusal to the page's console, which the browser checks require to be empty. */
   nodeModes: [{ mode: "directory", stdout: ["directory: /tmp"] }],
