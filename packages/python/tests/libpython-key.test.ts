@@ -60,6 +60,13 @@ test("the key is stable for unchanged inputs", () => {
   assert.equal(libpythonKey(measureLibpythonKeyInputs(process.env, planInputs)), baselineKey)
 })
 
+test("a compiler flag from the environment changes the key, and Cargo's folder does not", () => {
+  const keyWith = (extra: NodeJS.ProcessEnv) =>
+    libpythonKey(measureLibpythonKeyInputs({ ...process.env, ...extra }, planInputs))
+  assert.notEqual(keyWith({ CFLAGS: PROBE.cFlag }), baselineKey)
+  assert.equal(keyWith({ CARGO_HOME: PROBE.path }), baselineKey)
+})
+
 for (const [input, variant] of Object.entries(planVariants)) {
   test(`changing the ${input} changes the key`, () => {
     assert.notEqual(libpythonKey(measureLibpythonKeyInputs(process.env, variant)), baselineKey)

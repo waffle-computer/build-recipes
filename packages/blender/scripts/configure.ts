@@ -15,8 +15,12 @@ import {
   writeToolchainOverlay,
   type CmakeDirs,
 } from "../../static-libs/scripts/cmake-toolchain.ts"
-import { defaultStoreRoot, STORE_PREFIX } from "../../static-libs/scripts/static-libs.ts"
-import { ensureBlenderDependencies, type InstalledDependencies } from "./dependencies.ts"
+import { STORE_PREFIX } from "../../static-libs/scripts/static-libs.ts"
+import {
+  ensureBlenderDependencies,
+  LIBRARIES_ROOT,
+  type InstalledDependencies,
+} from "./dependencies.ts"
 import { assertGeneratorsEmulated } from "./generator-commands.ts"
 import {
   BLENDER_IMAGE_LIMIT_MB,
@@ -91,8 +95,8 @@ export function configureBlenderTree(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
 ): void {
-  // A cached <Package>_DIR wins over CMAKE_PREFIX_PATH while the old store entry exists.
-  // Reset CMake discovery and its source root, keeping Ninja outputs and the compiler cache.
+  // A library whose files change only in content keeps its path, so CMake would go on using what it
+  // cached about the old one. Reset CMake discovery and its source root, keeping Ninja outputs and the compiler cache.
   runTool(cmake, ["--fresh"].concat(args), dirname(build), env)
 }
 
@@ -116,7 +120,7 @@ export async function configureBlender(
     pathMaps: [
       [dirs.source, SOURCE_PREFIX],
       [dirs.build, `${SOURCE_PREFIX}-build`],
-      [defaultStoreRoot(env), STORE_PREFIX],
+      [LIBRARIES_ROOT, STORE_PREFIX],
     ],
     dependencyPrefixes: dependencies.prefixes,
     wasiEmulations: dependencies.wasiEmulations,

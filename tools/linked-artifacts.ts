@@ -22,7 +22,7 @@ import {
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
 } from "./release-schema.ts"
-import { linkedImports } from "./linked-imports.ts"
+import { linkedImports } from "./linked-imports/programs.ts"
 
 const WASM_SECTION = {
   TYPE: 1,

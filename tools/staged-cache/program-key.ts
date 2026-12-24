@@ -213,7 +213,7 @@ const sharedBaseInputs: readonly string[] = [
   "scripts/traced-build.ts",
   "tools/offline",
   "tools/linked-artifacts.ts",
-  "tools/linked-imports.ts",
+  "tools/linked-imports",
   "tools/program-admission.ts",
   "tools/program-notices.ts",
   "tools/payloads",

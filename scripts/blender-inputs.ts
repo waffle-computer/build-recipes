@@ -33,6 +33,7 @@ const JOB_INPUTS: readonly string[] = [
   "tools/json-strict.ts",
   "tools/licenses/wasi-libc/",
   "tools/linked-artifacts.ts",
+  "tools/linked-imports/blender.ts",
   "tools/notices/",
   "tools/offline/archive-download.ts",
   "tools/offline/build-paths.ts",
@@ -64,12 +65,13 @@ const JOB_INPUTS: readonly string[] = [
 ]
 
 /**
- * Tables with a row for every program, which the Blender job also reads. Most changes to them are
- * about another program. They hold names, install paths and allowed imports, and nothing of them is
- * compiled into Blender. The tools job checks them, and the weekly Blender run uses them whole.
+ * Tables for every program, which the Blender job also reads. Most changes to them are about
+ * another program, and nothing of them is compiled into Blender. Its allowed imports have a file of
+ * their own, which is an input of the job. The names and install paths in release-schema.ts are
+ * checked by the tools job, and used whole by the weekly Blender run.
  */
 export const SHARED_TABLES: readonly string[] = [
-  "tools/linked-imports.ts",
+  "tools/linked-imports/programs.ts",
   "tools/release-schema.ts",
 ]
 

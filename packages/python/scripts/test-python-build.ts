@@ -20,7 +20,7 @@ import {
   validatePreparedProgram,
   type WasiGuestVerification,
 } from "@waffle-os/runtime/tooling"
-import { linkedImports } from "../../../tools/linked-imports.ts"
+import { linkedImports } from "../../../tools/linked-imports/programs.ts"
 import {
   createReceiptedWasiRecipe,
   expectedCLinkFlags,

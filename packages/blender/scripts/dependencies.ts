@@ -1,13 +1,15 @@
 import assert from "node:assert/strict"
 import { dirname, join } from "node:path"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { BLENDER_STATIC_LIBRARIES, type StaticLibrary } from "../../../tools/static-libraries.ts"
+import { BLENDER_STATIC_LIBRARIES } from "../../../tools/static-libraries.ts"
 import { buildEpoxy } from "../../epoxy-wink/scripts/build-epoxy.ts"
-import { ensureLibpython, PYTHON_ABI } from "../../python/scripts/libpython.ts"
+import { ensureLibpython, PYTHON_ABI, type Libpython } from "../../python/scripts/libpython.ts"
 import { WASI_EMULATION, type WasiEmulation } from "../../static-libs/scripts/recipe.ts"
 import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
 import { buildWebGpuSdk } from "../../webgpu-sdk/scripts/build-sdk.ts"
 import { buildWink } from "../../wink/scripts/build-wink.ts"
+import { viewLibraries, viewOf } from "./library-view.ts"
+import { workRoot } from "./lock.ts"
 
 export const BLENDER_TARGET = WASI_THREADS_TARGET
 
@@ -16,6 +18,10 @@ const BLENDER_WASI_EMULATIONS: readonly WasiEmulation[] = [
   WASI_EMULATION.MMAN,
   WASI_EMULATION.PROCESS_CLOCKS,
 ]
+
+/** Blender's copy of every library from a keyed store, each in a folder of its own. */
+export const LIBRARIES_ROOT = join(workRoot, "libraries")
+const LIBPYTHON = "libpython"
 
 /** Placeholder `getpid` CPython's own link uses. The toolchain links Waffle's real one. */
 const GETPID_PLACEHOLDER = "-lwasi-emulated-getpid"
@@ -31,40 +37,36 @@ export interface InstalledDependencies {
   readonly cmakeOptions: readonly string[]
 }
 
-export async function installStaticLibraries(
-  libraries: readonly StaticLibrary[],
-  env: NodeJS.ProcessEnv = process.env,
-): Promise<InstalledDependencies> {
-  const installed = await ensureStaticLibraries(libraries, BLENDER_TARGET, { env })
+/** The static libraries and Python, at paths that do not change with their store keys. */
+async function installStoredLibraries(env: NodeJS.ProcessEnv): Promise<InstalledDependencies> {
+  const installed = await ensureStaticLibraries(BLENDER_STATIC_LIBRARIES, BLENDER_TARGET, { env })
   const entries = Array.from(installed.values())
+  const python = await ensureLibpython(env)
+  const stored = new Map<string, string>(entries.map(({ library, prefix }) => [library, prefix]))
+  const views = viewLibraries(LIBRARIES_ROOT, stored.set(LIBPYTHON, python.prefix))
+  const inView = (path: string) => path.replace(python.prefix, viewOf(views, LIBPYTHON))
   return {
-    prefixes: entries.map((entry) => entry.prefix),
+    prefixes: Array.from(views.values()),
     noticePrefixes: [],
-    pkgConfigDirs: entries.map((entry) => join(entry.libDir, "pkgconfig")),
+    pkgConfigDirs: entries.map(({ library }) => join(viewOf(views, library), "lib/pkgconfig")),
     wasiEmulations: entries.flatMap((entry) => entry.wasiEmulations),
-    cmakeOptions: [],
+    cmakeOptions: pythonOptions(python, inView),
   }
 }
 
-async function installPython(env: NodeJS.ProcessEnv): Promise<InstalledDependencies> {
-  const python = await ensureLibpython(env)
+function pythonOptions(python: Libpython, inView: (path: string) => string): readonly string[] {
+  const includeDir = inView(python.includeDir)
   const libraries = python.libraries.filter((library) => library !== GETPID_PLACEHOLDER)
-  return {
-    prefixes: [python.prefix],
-    noticePrefixes: [],
-    pkgConfigDirs: [],
-    wasiEmulations: [],
-    cmakeOptions: [
-      `-DPYTHON_VERSION=${PYTHON_ABI}`,
-      `-DPYTHON_ROOT_DIR=${python.prefix}`,
-      `-DPYTHON_INCLUDE_DIR=${python.includeDir}`,
-      `-DPYTHON_INCLUDE_CONFIG_DIR=${python.includeDir}`,
-      `-DPYTHON_LIBRARY=${libraries.join(";")}`,
-      `-DPYTHON_LIBPATH=${join(python.prefix, "lib")}`,
-      // Extension modules are built in: no module loads symbols back out of the program.
-      "-DPYTHON_LINKFLAGS=",
-    ],
-  }
+  return [
+    `-DPYTHON_VERSION=${PYTHON_ABI}`,
+    `-DPYTHON_ROOT_DIR=${inView(python.prefix)}`,
+    `-DPYTHON_INCLUDE_DIR=${includeDir}`,
+    `-DPYTHON_INCLUDE_CONFIG_DIR=${includeDir}`,
+    `-DPYTHON_LIBRARY=${libraries.map(inView).join(";")}`,
+    `-DPYTHON_LIBPATH=${inView(join(python.prefix, "lib"))}`,
+    // Extension modules are built in: no module loads symbols back out of the program.
+    "-DPYTHON_LINKFLAGS=",
+  ]
 }
 
 /** OpenGL on WebGPU (epoxy over Wink) and the Wayland client libraries. */
@@ -125,8 +127,7 @@ export async function ensureBlenderDependencies(
       wasiEmulations: BLENDER_WASI_EMULATIONS,
       cmakeOptions: [],
     },
-    await installStaticLibraries(BLENDER_STATIC_LIBRARIES, env),
-    await installPython(env),
+    await installStoredLibraries(env),
     await installWindowSystem(),
   ])
 }

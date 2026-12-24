@@ -20,7 +20,7 @@ import {
   BLENDER_THREAD_MAXIMUM_PAGES,
   findLinkedRoute,
 } from "../tools/linked-artifacts.ts"
-import { linkedImports } from "../tools/linked-imports.ts"
+import { linkedImports } from "../tools/linked-imports/programs.ts"
 import {
   defaultReplayRunnerForFamily,
   type OfflineRawRebuildContext,

@@ -13,7 +13,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { readFamilyInventory } from "../family-spec.ts"
 import { guestVerification, findLinkedRoute, type LinkedRoute } from "../linked-artifacts.ts"
-import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports.ts"
+import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports/programs.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { BTOP_LICENSE_METADATA, verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
