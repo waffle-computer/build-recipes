@@ -23,6 +23,9 @@
  *                      of every pixel traced to the limitation
  *
  * A scene is skipped only if these are exactly the pixels that failed in both comparisons.
+ *
+ * A limitation that names a scene takes no attribution. That scene becomes a known failure if it is
+ * no worse than the policy recorded. If it passes, scoring stops until the entry is deleted.
  */
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
@@ -47,6 +50,8 @@ import {
   indexUnique,
   parseArray,
 } from "./evidence-parse.ts"
+import { describeKnownFailure, findRegressions, type KnownFailure } from "./known-scene-failure.ts"
+import type { KnownLimitation } from "./qualification-policy.ts"
 import {
   readHarnessOutput,
   type ComparedFrame,
@@ -124,10 +129,16 @@ interface Attribution {
   readonly evidence: Evidence
 }
 
-const SCENE_OUTCOME = { PASSED: "passed", SKIPPED: "skipped", FAILED: "failed" } as const
+const SCENE_OUTCOME = {
+  PASSED: "passed",
+  SKIPPED: "skipped",
+  KNOWN_FAILURE: "known-failure",
+  FAILED: "failed",
+} as const
 type SceneOutcome =
   | { readonly kind: typeof SCENE_OUTCOME.PASSED }
   | { readonly kind: typeof SCENE_OUTCOME.SKIPPED; readonly skip: SkippedTest }
+  | { readonly kind: typeof SCENE_OUTCOME.KNOWN_FAILURE; readonly failure: KnownFailure }
   | { readonly kind: typeof SCENE_OUTCOME.FAILED; readonly reason: string }
 
 export interface SceneMatrixScore {
@@ -135,6 +146,7 @@ export interface SceneMatrixScore {
   readonly passed: number
   readonly failed: number
   readonly skipped: readonly SkippedTest[]
+  readonly knownFailures: readonly KnownFailure[]
   /** Digest of the plan that was scored. */
   readonly inventorySha256: string
   /** One line per failed scene, for the person running `emit`. */
@@ -144,14 +156,14 @@ export interface SceneMatrixScore {
 export interface ScoreSceneMatrixOptions {
   /** Every output folder of `run-scenes.py` for this run, unfinished ones included. */
   readonly folders: readonly string[]
-  /** One evidence file per scene traced to the known limitation. */
+  /** One evidence file per scene traced to a known limitation. */
   readonly attributions: readonly string[]
   /** Identity of the receipt being emitted. */
   readonly run: SceneRun
   /** The policy's digest of the complete plan for this profile. */
   readonly inventorySha256: string
-  /** Id of the policy's known limitation when it covers this run, otherwise undefined. */
-  readonly limitation: string | undefined
+  /** The policy's known limitations that cover this run. */
+  readonly limitations: readonly KnownLimitation[]
 }
 
 export function parseBrowser(value: unknown, label: string): SceneRun["browser"] {
@@ -290,6 +302,24 @@ function pixelMismatches(
   return [`${side} pixels (${counts})`]
 }
 
+/** Ids of the limitations that an attribution can name. */
+function attributableTo({ limitations }: ScoreSceneMatrixOptions): readonly string[] {
+  return limitations.filter(({ scene }) => !scene).map(({ id }) => id)
+}
+
+/** Lists the scene as a known failure, or says how it is worse than the policy recorded. */
+function acceptKnownFailure(
+  scene: string,
+  limitation: KnownLimitation,
+  frame: ComparedFrame,
+  native: Comparison,
+): SceneOutcome {
+  const failure = describeKnownFailure(scene, limitation.id, frame, native)
+  const regressions = findRegressions(limitation, failure)
+  if (regressions.length === 0) return { kind: SCENE_OUTCOME.KNOWN_FAILURE, failure }
+  return failed(`worse than the known failure ${limitation.id}: ${regressions.join(", ")}`)
+}
+
 /** Lists the scene as skipped, or gives every way the attribution does not describe it. */
 function skipScene(
   attribution: Attribution,
@@ -299,7 +329,7 @@ function skipScene(
 ): SceneOutcome {
   const { test, limitation, evidence } = attribution
   const checks: readonly (readonly [string, boolean])[] = [
-    ["limitation", limitation === options.limitation],
+    ["limitation", attributableTo(options).includes(limitation)],
     ["run", isDeepStrictEqual(attribution.run, options.run)],
     ["frame", attribution.image === frame.image],
   ]
@@ -356,7 +386,9 @@ function scoreScene(
   const { reference, native } = frame
   if (reference.passed && (native === null || native.passed)) return { kind: SCENE_OUTCOME.PASSED }
   if (!native) return failed("differs from the reference and has no native comparison")
-  if (!options.limitation) return failed("differs")
+  const known = options.limitations.find((limitation) => limitation.scene?.test === scene)
+  if (known) return acceptKnownFailure(scene, known, frame, native)
+  if (attributableTo(options).length === 0) return failed("differs")
   const attribution = attributions.get(scene)
   if (!attribution) return failed("differs with no attribution")
   attributions.delete(scene)
@@ -416,22 +448,32 @@ export function scoreSceneMatrix(options: ScoreSceneMatrixOptions): SceneMatrixS
     "the attributions",
   )
 
-  let passed = 0
+  const passed = new Set<string>()
   const skipped: SkippedTest[] = []
+  const knownFailures: KnownFailure[] = []
   const failures: string[] = []
   for (const [scene, recorded] of scenes) {
     const outcome = scoreScene(recorded, attributions, options)
-    if (outcome.kind === SCENE_OUTCOME.PASSED) passed += 1
+    if (outcome.kind === SCENE_OUTCOME.PASSED) passed.add(scene)
     if (outcome.kind === SCENE_OUTCOME.SKIPPED) skipped.push(outcome.skip)
+    if (outcome.kind === SCENE_OUTCOME.KNOWN_FAILURE) knownFailures.push(outcome.failure)
     if (outcome.kind === SCENE_OUTCOME.FAILED) failures.push(`${scene}: ${outcome.reason}`)
   }
   const unused = Array.from(attributions.keys())
   assertNone(unused, `attributions are unused: ${unused}`)
+  const fixed = options.limitations.flatMap(({ id, scene }) =>
+    scene && passed.has(scene.test) ? [`${scene.test} (${id})`] : [],
+  )
+  assertNone(
+    fixed,
+    `known failures pass now, delete their entries from the hardware policy: ${fixed}`,
+  )
   return {
     planned: scenes.size,
-    passed,
+    passed: passed.size,
     failed: failures.length,
     skipped,
+    knownFailures,
     inventorySha256,
     failures,
   }

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -8,7 +8,7 @@ import {
   HARDWARE_RECEIPT_ROOT,
   HARDWARE_RECEIPT_SCHEMA,
   HARDWARE_VERDICT,
-  reportKnownLimitationSkips,
+  reportKnownLimitations,
   verifyHardwareQualification,
   type HardwareReceiptFile,
   type VerifyHardwareQualificationOptions,
@@ -17,6 +17,7 @@ import { verifyCommittedHardwareReceipts } from "./program-release.ts"
 import {
   BLENDER_HARDWARE_GL_CHECKS,
   BLENDER_HARDWARE_SUITES,
+  COMPARISON_SIDES,
   HARDWARE_PROFILE,
   NO_HARDWARE_REQUIREMENT,
   QUALIFICATION_POLICY_BY_FAMILY,
@@ -27,9 +28,11 @@ import {
 import {
   blenderReceiptInput,
   digest,
+  failNative,
+  KNOWN_FAILURE,
+  knownFailureMatrix,
   LIMITED_SCENE,
   limitedMatrix,
-  passingMatrix,
   writeMatrix,
   type FixtureMatrix,
 } from "./scene-matrix-fixture.ts"
@@ -45,8 +48,10 @@ const REQUIRED_SUITE = "conformance"
 setDefaultTimeout(60_000)
 
 function suite(overrides: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
-  const merged = { name: REQUIRED_SUITE, passed: 10, failed: 0, skipped: [], ...overrides }
-  return { planned: merged.passed + merged.failed + merged.skipped.length, ...merged }
+  const none = { failed: 0, skipped: [], knownFailures: [] }
+  const merged = { name: REQUIRED_SUITE, passed: 10, ...none, ...overrides }
+  const { passed, failed, skipped, knownFailures } = merged
+  return { planned: passed + failed + skipped.length + knownFailures.length, ...merged }
 }
 
 function receiptFile(
@@ -168,7 +173,7 @@ describe("hardware qualification receipts", () => {
       [{ verdict: HARDWARE_VERDICT.FAIL }, /verdict is "fail" but its suites amount to "pass"/],
       [
         { suites: [suite({ planned: 11 })] },
-        /planned disagrees with its passed, failed and skipped/,
+        /planned disagrees with its passed, failed, skipped and known failing/,
       ],
     ]
     for (const [overrides, message] of cases) {
@@ -239,7 +244,7 @@ describe("hardware qualification receipts", () => {
   })
 
   test("rejects receipts of the previous schema", () => {
-    const schema = "waffle-hardware-qualification/1"
+    const schema = "waffle-hardware-qualification/2"
     expect(() => verify([receiptFile(HARDWARE_PROFILE.PC_NVIDIA_VULKAN, { schema })])).toThrow(
       /schema mismatch/,
     )
@@ -316,14 +321,14 @@ describe("skips for a known limitation", () => {
   const profiles = [HARDWARE_PROFILE.M1_METAL]
   const verifyLimited = (
     receipt: HardwareReceiptFile,
-    knownLimitation: KnownLimitation | undefined = LIMITATION,
-  ) => verify([receipt], profiles, { knownLimitation })
+    knownLimitation: KnownLimitation = LIMITATION,
+  ) => verify([receipt], profiles, { knownLimitations: [knownLimitation] })
 
   test("accepts covered skips and names them without counting them as passed", () => {
     const bound = verifyLimited(limitedReceipt([skip("hair/a"), skip("hair/b")]))
     expect(bound[0]!.verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
     expect(bound[0]!.suites[0]).toMatchObject({ planned: 12, passed: 10, failed: 0 })
-    expect(reportKnownLimitationSkips(bound, LIMITATION)).toEqual([
+    expect(reportKnownLimitations(bound, [LIMITATION])).toEqual([
       {
         family: FAMILY.AWK,
         profile: HARDWARE_PROFILE.M1_METAL,
@@ -335,6 +340,7 @@ describe("skips for a known limitation", () => {
           test,
           evidence: { file: "scene.json", sha256: "e".repeat(64) },
         })),
+        knownFailures: [],
       },
     ])
   })
@@ -362,7 +368,7 @@ describe("skips for a known limitation", () => {
     }
     expect(() =>
       verify([limitedReceipt(rows, HARDWARE_PROFILE.PC_NVIDIA_VULKAN)], undefined, {
-        knownLimitation: LIMITATION,
+        knownLimitations: [LIMITATION],
       }),
     ).toThrow(uncovered)
   })
@@ -376,7 +382,7 @@ describe("skips for a known limitation", () => {
       verify(
         [limitedReceipt([skip("hair/a")]), rtx],
         [HARDWARE_PROFILE.M1_METAL, HARDWARE_PROFILE.PC_NVIDIA_VULKAN],
-        { knownLimitation: LIMITATION },
+        { knownLimitations: [LIMITATION] },
       ),
     ).toThrow(/pc-nvidia-vulkan\.json verdict is "fail"/)
   })
@@ -427,17 +433,168 @@ describe("skips for a known limitation", () => {
     }
   })
 
-  test("grants exactly one skip in the whole release policy", () => {
+  test("grants one skip and one known failure in the whole release policy", () => {
     const granted = Object.entries(QUALIFICATION_POLICY_BY_FAMILY).filter(
-      ([, policy]) => policy.hardware.knownLimitation,
+      ([, policy]) => policy.hardware.knownLimitations,
     )
     expect(granted.map(([family]) => family)).toEqual([FAMILY.BLENDER])
-    expect(granted[0]![1].hardware.knownLimitation).toMatchObject({
-      id: "m1-metal-equal-depth",
-      profile: HARDWARE_PROFILE.M1_METAL,
-      suite: "eevee-render",
-      adapter: { vendor: "apple", architecture: "metal-3" },
+    expect(granted[0]![1].hardware.knownLimitations).toEqual([
+      {
+        id: "m1-metal-equal-depth",
+        reason: expect.any(String),
+        profile: HARDWARE_PROFILE.M1_METAL,
+        suite: "eevee-render",
+        adapter: { vendor: "apple", architecture: "metal-3" },
+      },
+      {
+        id: "rtx-shading-offset-rounding",
+        reason: expect.stringContaining("20 pixels were over the limit where 13 are allowed"),
+        profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+        suite: "eevee-render",
+        adapter: { vendor: "nvidia", architecture: "ampere" },
+        scene: {
+          test: "integrator/shading_offset",
+          recorded: {
+            reference: { failingPixels: 20, largestDifference: 15 },
+            native: { failingPixels: 20, largestDifference: 15 },
+          },
+        },
+      },
+    ])
+  })
+})
+
+describe("known failures at release", () => {
+  const { PC_NVIDIA_VULKAN, M1_METAL } = HARDWARE_PROFILE
+  const RTX_ADAPTER = {
+    vendor: "nvidia",
+    architecture: "ampere",
+    description: "RTX 3060 Ti",
+    limits: {},
+  }
+  const recorded = { failingPixels: 20, largestDifference: 15 }
+  const named: KnownLimitation = {
+    id: "rounding",
+    reason: "Two depths round apart.",
+    profile: PC_NVIDIA_VULKAN,
+    suite: REQUIRED_SUITE,
+    adapter: { vendor: RTX_ADAPTER.vendor, architecture: RTX_ADAPTER.architecture },
+    scene: { test: "integrator/a", recorded: { reference: recorded, native: recorded } },
+  }
+  const measured = { image: "d".repeat(64), passed: false, ...recorded }
+  const row = (overrides: Readonly<Record<string, unknown>> = {}) => ({
+    test: "integrator/a",
+    limitation: named.id,
+    image: "c".repeat(64),
+    reference: measured,
+    native: measured,
+    ...overrides,
+  })
+  const receiptWith = (
+    knownFailures: readonly unknown[],
+    profile: HardwareProfile = PC_NVIDIA_VULKAN,
+    adapter: Readonly<Record<string, unknown>> = RTX_ADAPTER,
+  ) =>
+    receiptFile(profile, {
+      adapter,
+      suites: [suite({ knownFailures })],
+      verdict: knownFailures.length > 0 ? HARDWARE_VERDICT.KNOWN_LIMITATION : HARDWARE_VERDICT.PASS,
     })
+  const verifyNamed = (receipt: HardwareReceiptFile, profile: HardwareProfile = PC_NVIDIA_VULKAN) =>
+    verify([receipt], [profile], { knownLimitations: [named] })
+
+  test("reports the scene by name with its numbers and the reason", () => {
+    const bound = verifyNamed(receiptWith([row()]))
+    expect(bound[0]!.suites[0]).toMatchObject({ planned: 11, passed: 10, failed: 0 })
+    expect(reportKnownLimitations(bound, [LIMITATION, named])).toEqual([
+      {
+        family: FAMILY.AWK,
+        profile: PC_NVIDIA_VULKAN,
+        suite: REQUIRED_SUITE,
+        limitation: named.id,
+        reason: named.reason,
+        skippedCount: 0,
+        skippedTests: [],
+        knownFailures: [row()],
+      },
+    ])
+  })
+
+  test("rejects another scene, another limitation, and the same scene on the M1", () => {
+    const uncovered = /lists known failures in "conformance" that the policy does not name/
+    expect(() => verifyNamed(receiptWith([row(), row({ test: "integrator/b" })]))).toThrow(
+      uncovered,
+    )
+    expect(() => verifyNamed(receiptWith([row({ limitation: LIMITATION.id })]))).toThrow(uncovered)
+    expect(() => verifyNamed(receiptWith([row()], M1_METAL, M1_ADAPTER), M1_METAL)).toThrow(
+      uncovered,
+    )
+  })
+
+  test("rejects a skip under an entry that names a scene", () => {
+    const skipped = [skip("integrator/a", { limitation: named.id })]
+    const receipt = receiptFile(PC_NVIDIA_VULKAN, {
+      adapter: RTX_ADAPTER,
+      suites: [suite({ skipped, knownFailures: [row({ test: "integrator/a" })] })],
+      verdict: HARDWARE_VERDICT.KNOWN_LIMITATION,
+    })
+    expect(() => verifyNamed(receipt)).toThrow(/no known limitation covers: integrator\/a/)
+  })
+
+  const noPixels = /failed with no failing pixels$/
+  const noDifference = /has failing pixels but no largest difference$/
+  const rejected: readonly [string, Readonly<Record<string, unknown>>, RegExp][] = [
+    ["21 failing pixels", { failingPixels: 21 }, /: 21 failing pixels, recorded 20/],
+    ["a difference of 16", { largestDifference: 16 }, /: largest difference 16, recorded 15/],
+    ["a failure without pixels", { failingPixels: 0, largestDifference: 0 }, noPixels],
+    ["a difference of zero", { largestDifference: 0 }, noDifference],
+    ["an unknown difference", { largestDifference: null }, noDifference],
+    [
+      "21 pixels in a pass",
+      { passed: true, failingPixels: 21 },
+      /: 21 failing pixels, recorded 20/,
+    ],
+    [
+      "a difference of 16 in a pass",
+      { passed: true, failingPixels: 1, largestDifference: 16 },
+      /: largest difference 16, recorded 15/,
+    ],
+    ["an unknown difference in a pass", { passed: true, largestDifference: null }, noDifference],
+  ]
+  const rejectedSides = COMPARISON_SIDES.flatMap((side) =>
+    rejected.map(([name, change, message]) => ({ side, name, change, message })),
+  )
+  for (const { side, name, change, message } of rejectedSides) {
+    test(`rejects ${name} on the ${side} side alone`, () => {
+      const receipt = receiptWith([row({ [side]: { ...measured, ...change } })])
+      expect(() => verifyNamed(receipt)).toThrow(message)
+    })
+  }
+
+  test("rejects a row whose two sides both claim a failure without a difference", () => {
+    const nothing = { ...measured, failingPixels: 0, largestDifference: 0 }
+    const receipt = receiptWith([row({ reference: nothing, native: nothing })])
+    expect(() => verifyNamed(receipt)).toThrow(noPixels)
+  })
+
+  for (const side of COMPARISON_SIDES) {
+    test(`accepts a ${side} side with no difference at all`, () => {
+      const same = { ...measured, passed: true, failingPixels: 0, largestDifference: null }
+      expect(() => verifyNamed(receiptWith([row({ [side]: same })]))).not.toThrow()
+    })
+  }
+
+  test("rejects a receipt without the scene, and a row for a scene that passed", () => {
+    expect(() => verifyNamed(receiptWith([]))).toThrow(
+      /does not list integrator\/a as a known failure \(rounding\)/,
+    )
+    const passed = { ...measured, passed: true }
+    expect(() => verifyNamed(receiptWith([row({ reference: passed, native: passed })]))).toThrow(
+      /lists "integrator\/a", which passed/,
+    )
+    expect(() => verifyNamed(receiptWith([row(), row()]))).toThrow(
+      /duplicate scene "integrator\/a"/,
+    )
   })
 })
 
@@ -462,6 +619,34 @@ function trackedBlobsAt(repo: string, commit: string): ReadonlyMap<string, strin
     }),
   )
 }
+
+test("emit prints what this run measured beside what the policy recorded", () => {
+  const directory = mkdtempSync(join(tmpdir(), "hardware-receipt-emit-"))
+  try {
+    const matrix = knownFailureMatrix(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)
+    failNative(matrix, KNOWN_FAILURE.scene, 16, 9 / 255)
+    const input = join(directory, "raw.json")
+    writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, ANCESTOR_COMMIT)))
+    const cli = resolve(import.meta.dirname, "hardware-qualification-receipt.ts")
+    const args = [cli, "emit", "--input", input, "--output", join(directory, "receipt.json")]
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      args.concat(
+        writeMatrix(directory, matrix).sceneFolders,
+        BLENDER_HARDWARE_GL_CHECKS.flatMap((check) => ["--gl-check", check]),
+        BLENDER_HARDWARE_SUITES.flatMap((name) => ["--suite", name]),
+      ),
+      { encoding: "utf8" },
+    )
+    expect(status).toBe(0)
+    expect(stderr).toStartWith(
+      "known failure: integrator/shading_offset. This run: reference 20 pixels over the limit, largest difference 15 of 255; native 16 pixels over the limit, largest difference 9 of 255. ",
+    )
+    expect(stderr).toContain("When this was recorded, 20 pixels were over the limit")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 describe("committed hardware receipts at release assembly", () => {
   test("reads receipts from the release commit tree and checks sourceCommit ancestry", () => {
@@ -553,7 +738,7 @@ describe("committed hardware receipts at release assembly", () => {
           ),
         )
       }
-      emitMatrix(passingMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
+      emitMatrix(knownFailureMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
       emitMatrix(limitedMatrix(HARDWARE_PROFILE.M1_METAL), emittedM1Path)
       const releaseCommit = commitFile(
         repo,
@@ -583,12 +768,28 @@ describe("committed hardware receipts at release assembly", () => {
         knownLimitations: [
           {
             family: FAMILY.BLENDER,
+            profile: PC_NVIDIA_VULKAN,
+            suite: "eevee-render",
+            limitation: KNOWN_FAILURE.limitation,
+            reason: expect.stringContaining("screen-space trace"),
+            skippedCount: 0,
+            skippedTests: [],
+            knownFailures: [
+              expect.objectContaining({
+                test: KNOWN_FAILURE.scene,
+                limitation: KNOWN_FAILURE.limitation,
+              }),
+            ],
+          },
+          {
+            family: FAMILY.BLENDER,
             profile: HARDWARE_PROFILE.M1_METAL,
             suite: "eevee-render",
             limitation: "m1-metal-equal-depth",
             reason: expect.stringContaining("Metal on Apple M1"),
             skippedCount: 1,
             skippedTests: [{ test: LIMITED_SCENE, evidence }],
+            knownFailures: [],
           },
         ],
       })
