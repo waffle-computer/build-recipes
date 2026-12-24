@@ -32,10 +32,23 @@ export const EXCLUDED_SCENE = {
 /** Counts that Blender's comparison gave for a recorded M1 frame of this scene. */
 export const LIMITED_SCENE = "image_mipmap/image_mipmap_large_tex"
 export const LIMITED_PIXELS = { reference: 1839, native: 1820 } as const
+/** The scene that the policy names as a known failure on the RTX, with the numbers it records. */
+export const KNOWN_FAILURE = {
+  scene: "integrator/shading_offset",
+  limitation: "rtx-shading-offset-rounding",
+  pixels: 20,
+  largestDifference: 15,
+  /** What `oiiotool` printed for that difference. */
+  maxError: 0.05882352590560913,
+} as const
+/** The largest difference of a frame with pixels over the limit, and of one with none. */
+const MAX_ERROR = { OVER_LIMIT: KNOWN_FAILURE.maxError, WITHIN_LIMIT: 2 / 255 } as const
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] extends object ? Mutable<T[K]> : T[K] }
 type Pixel = [number, number]
-export type FixtureComparison = Mutable<Comparison> & { maxError: number | null }
+export type FixtureComparison = Mutable<Omit<Comparison, "largestDifference">> & {
+  maxError: number | null
+}
 
 export interface FixtureComparisons {
   reference: FixtureComparison
@@ -166,14 +179,19 @@ function firstPixels(count: number): Pixel[] {
   return Array.from({ length: count }, (_, index) => [index % 256, Math.floor(index / 256)])
 }
 
-function comparison(image: string, passed: boolean, failingPixels: number): FixtureComparison {
+function comparison(
+  image: string,
+  passed: boolean,
+  failingPixels: number,
+  maxError: number | null = failingPixels > 0 ? MAX_ERROR.OVER_LIMIT : MAX_ERROR.WITHIN_LIMIT,
+): FixtureComparison {
   const lines = firstPixels(failingPixels).map(([x, y]) => `${x} ${y}\n`)
   const failingPixelsSha256 = digest(lines.join(""))
   return {
     image,
     incomparable: null,
     passed,
-    maxError: 0.25,
+    maxError,
     failingPixels,
     failingPixelsSha256,
   }
@@ -293,26 +311,49 @@ function failReferenceTest(
 }
 
 /** The scene differs from Blender's reference by `pixels`. */
-export function failReference(matrix: FixtureMatrix, scene: string, pixels: number): void {
+export function failReference(
+  matrix: FixtureMatrix,
+  scene: string,
+  pixels: number,
+  maxError?: number | null,
+): void {
   failReferenceTest(matrix, scene, "verifyFailed")
   const sides = comparisonsOf(matrix, scene)
-  sides.reference = comparison(sides.reference.image, false, pixels)
+  sides.reference = comparison(sides.reference.image, false, pixels, maxError)
 }
 
 /** The scene differs from native Blender by `pixels`. */
-export function failNative(matrix: FixtureMatrix, scene: string, pixels: number): void {
+export function failNative(
+  matrix: FixtureMatrix,
+  scene: string,
+  pixels: number,
+  maxError?: number | null,
+): void {
   const sides = comparisonsOf(matrix, scene)
-  sides.native = comparison(sides.native!.image, false, pixels)
+  sides.native = comparison(sides.native!.image, false, pixels, maxError)
+}
+
+/** Everything passes but the known failure, which differs as much as the policy records. */
+export function knownFailureMatrix(profile: HardwareProfile): FixtureMatrix {
+  const matrix = passingMatrix(profile)
+  const { scene, pixels, maxError } = KNOWN_FAILURE
+  failReference(matrix, scene, pixels, maxError)
+  failNative(matrix, scene, pixels, maxError)
+  return matrix
 }
 
 /** The frame could not be compared with this image. */
 export function refuseComparison(compared: FixtureComparison, incomparable: string): void {
-  Object.assign(compared, comparison(compared.image, false, 0), { incomparable, maxError: null })
+  Object.assign(compared, comparison(compared.image, false, 0, null), { incomparable })
 }
 
 /** The comparison passes with this many pixels over the threshold. */
-export function toleratePixels(compared: FixtureComparison, pixels: number): void {
-  Object.assign(compared, comparison(compared.image, true, pixels))
+export function toleratePixels(
+  compared: FixtureComparison,
+  pixels: number,
+  maxError?: number | null,
+): void {
+  Object.assign(compared, comparison(compared.image, true, pixels, maxError))
 }
 
 /** Blender ended cleanly but left no frame, so nothing was compared. */
@@ -432,6 +473,7 @@ export function blenderReceiptInput(profile: HardwareProfile, sourceCommit: stri
       passed: 10,
       failed: 0,
       skipped: [] as unknown[],
+      knownFailures: [] as unknown[],
     })),
     benchmarks: { orbitFps: 58 },
   }
