@@ -14,7 +14,7 @@ upstream `pythoninfo-host` stage collect `os.getloadavg()` through `runtime_fs.s
 The standalone Node WASI runner lacks system load data. Qualification checks that CPython
 raises `OSError` there and returns three finite, nonnegative loads on Waffle.
 
-The source is unmodified upstream CPython 3.15.2, commit
+The source is upstream CPython 3.15.2, commit
 `5e58eaad7c58df58dfa8ea549c87996e01dd1077`. The official source archive SHA-256 is
 `8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de`. The final link selects the
 patched sysroot through supported compiler flags, links Waffle's `waffle-process.o` profile before
@@ -34,6 +34,14 @@ CPython skipped the call and reported success. The verifier checks the retained 
 including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
 `runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 
+The interpreter build applies the patches under `appliedPatches` in
+`third-party/cpython/provenance.json`, and `python-build.json` records them.
+`patches/cpython-wasi-subprocess.patch` builds `subprocess` on `posix_spawn`. CPython refuses it on
+every WASI build, and its own way needs `fork()`. That exists in Waffle's C library, but the transform
+behind it makes the interpreter 27% bigger after gzip and ordinary Python code 6 to 17% slower. The
+patch gives the one function that forks, `do_fork_exec`, a second version. The threaded build below
+does not apply it, so `subprocess` still refuses in a program that embeds Python.
+
 SQLite is built without write-ahead logging. `sqlite3` cannot open a database that another SQLite
 left in WAL mode, and fails with "file is not a database" although the file is healthy. Run
 `PRAGMA journal_mode=DELETE` on it with the other SQLite first.
@@ -46,7 +54,7 @@ CPython records its configure and compiler command lines in the two sysconfig fi
 replaces its own folders there with names such as `<cpython>`, `<sysroot>` and `<wasi-sdk>`, and
 rejects an archive that still names a folder of the build machine.
 `Lib/unittest`, `Lib/zoneinfo`, and `Lib/ensurepip` (including its bundled `pip` wheel) remain in
-the selected inventory; CPython's original unmodified source tree stays intact during
+the selected inventory; CPython's source tree stays intact during
 `pythoninfo-host`, and pruning is driven at staging and notice generation time from one canonical
 exclusion list (`PRUNED_STDLIB_SUBTREES` in `src/stdlib-tar.ts`). Both payload production and
 receipt verification validate the complete sorted 631-file `Lib` path set against its pinned
@@ -94,7 +102,7 @@ is a build input for programs that embed Python, such as Blender. It is not a re
   `third-party/cpython/provenance.json`. Upstream's WASI threads branch selects the retired
   `wasm32-wasi-threads` triple and a 10 MiB memory maximum below the 40 MiB initial memory, so it
   cannot link. `patches/cpython-expat-namespace.patch` completes CPython's renaming of its bundled
-  expat, so a program can link its own expat too. The interpreter build applies no patches.
+  expat, so a program can link its own expat too.
 - Like the interpreter, it links the zlib, bzip2 and SQLite that `packages/static-libs` builds. An
   embedder links `waffle-locks.o` as well, or SQLite cannot open a database file.
 - Objects are `-O2 -g0` without LTO, like the other static libraries embedders link.

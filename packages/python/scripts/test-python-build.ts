@@ -55,6 +55,7 @@ import {
   sha256,
   verifyPythonSource,
 } from "./python-source.ts"
+import { PATCH_LIST, sourcePatches } from "./source-patches.ts"
 import {
   isPrunedLibPath,
   PRUNED_STDLIB_SUBTREES,
@@ -715,7 +716,7 @@ test("source correspondence checks reject a changed pinned input", (context) => 
   put(
     "third-party/cpython/provenance.json",
     JSON.stringify({
-      appliedPatches: [],
+      appliedPatches: sourcePatches(PATCH_LIST.INTERPRETER),
       sourceCorrespondence: {
         "Platforms/WASI/config.toml": sha256('host-triple = "wasm32-wasip1"\n'),
       },
@@ -847,7 +848,7 @@ test("ensurePreparedPythonSource validates offline archive and detects unlisted 
   put(
     "pkg/third-party/cpython/provenance.json",
     JSON.stringify({
-      appliedPatches: [],
+      appliedPatches: sourcePatches(PATCH_LIST.INTERPRETER),
       sourceCorrespondence: {
         "Platforms/WASI/config.toml": sha256('host-triple = "wasm32-wasip1"\n'),
       },

@@ -10,20 +10,28 @@
   "sbom_sha256": "d2c26cfc418b268180009e8f3bc4261cbe1aeb4662ee7bb92b6d9624583e6c1c",
   "sbom_url": "https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz.spdx.json",
   "tag": "v3.15.2",
-  "appliedPatches": [],
+  "appliedPatches": [
+    {
+      "path": "patches/cpython-wasi-subprocess.patch",
+      "sha256": "0200fb50199ee113288453b0d5848208d198bbb9f88cacc3a1d683ab9478e1ac",
+      "files": ["configure", "configure.ac", "Lib/asyncio/unix_events.py", "Lib/subprocess.py", "Modules/_posixsubprocess.c"],
+      "scope": "Only the interpreter build (scripts/build-python.ts), whose Lib is also the payload that a program embedding libpython loads.",
+      "reason": "CPython refuses subprocess on every WASI build and leaves out _posixsubprocess. Waffle's C library starts programs with posix_spawn()."
+    }
+  ],
   "threadedHostPatches": [
     {
       "path": "patches/cpython-wasip1-threads-configure.patch",
       "sha256": "c09151a1be23ed8afa43fe9b4ea744e461a07317f85b95a0674646490325a623",
       "files": ["configure", "configure.ac"],
-      "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts). The interpreter build applies no patches.",
+      "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts).",
       "reason": "The --enable-wasm-pthreads WASI branch selects the retired wasm32-wasi-threads triple and caps memory at 10 MiB below the 40 MiB initial memory, so it cannot link."
     },
     {
       "path": "patches/cpython-expat-namespace.patch",
       "sha256": "575131d9edb2f8e05a73cb2f935586c00e6060d3589219bba81ce03b9b3d318b",
       "files": ["Modules/expat/pyexpatns.h"],
-      "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts). The interpreter build applies no patches.",
+      "scope": "Only the wasm32-wasip1-threads host build (scripts/libpython.ts).",
       "reason": "The bundled expat exports six symbols without CPython's PyExpat_ prefix, so a program cannot link libpython and its own expat."
     }
   ],

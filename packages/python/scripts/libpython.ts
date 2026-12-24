@@ -45,6 +45,12 @@ import {
   sha256,
 } from "./python-source.ts"
 import {
+  applySourcePatches,
+  PATCH_LIST,
+  sourcePatches,
+  type SourcePatch,
+} from "./source-patches.ts"
+import {
   ensurePythonLibraries,
   mapPythonLibraries,
   pythonLibraryConfigureEnv,
@@ -61,18 +67,12 @@ export const LIBPYTHON_TARGET = WASI_THREADS_TARGET
 export const LIBPYTHON_RECEIPT = "libpython-build.json"
 export const PYTHON_ABI = "3.15"
 export const libpythonStore = resolve(packageRoot, ".build/libpython", LIBPYTHON_TARGET)
-const PROVENANCE = "third-party/cpython/provenance.json"
 const BUILD_JOBS = 2
 const SOURCE_DATE_EPOCH = "1792947471"
 /** Ordinary objects, like the other static libraries Blender links: no LTO bitcode, no DWARF. */
 const LIBRARY_C_FLAGS = ["-O2", "-g0"] as const
 const PRINT_MAKEFILE = "print-variable.mk"
 const LINK_VARIABLES = ["MODLIBS", "LIBS", "SYSLIBS"] as const
-
-export interface SourcePatch {
-  readonly path: string
-  readonly sha256: string
-}
 
 export interface LibpythonReceipt {
   readonly schema: typeof LIBPYTHON_SCHEMA
@@ -100,21 +100,6 @@ export interface Libpython {
   /** Absolute archives and system libraries, in link order. */
   readonly libraries: readonly string[]
   readonly receipt: LibpythonReceipt
-}
-
-/** Patches the threaded host build applies to the pinned source; the interpreter uses none. */
-export function threadedHostPatches(root = packageRoot): readonly SourcePatch[] {
-  const provenance: unknown = JSON.parse(readFileSync(resolve(root, PROVENANCE), "utf8"))
-  assert.ok(provenance && typeof provenance === "object" && "threadedHostPatches" in provenance)
-  const records = provenance.threadedHostPatches
-  assert.ok(Array.isArray(records) && records.length > 0, "threadedHostPatches lists patches")
-  return records.map((record: unknown) => {
-    assert.ok(record && typeof record === "object" && "path" in record && "sha256" in record)
-    const { path, sha256: digest } = record
-    assert.ok(typeof path === "string" && typeof digest === "string", "Invalid patch record")
-    assert.equal(sha256(readFileSync(resolve(root, path))), digest, `Patch digest: ${path}`)
-    return { path, sha256: digest }
-  })
 }
 
 function libpythonRecipe(env: NodeJS.ProcessEnv): WasiBuildRecipe {
@@ -263,7 +248,7 @@ export function measureLibpythonKeyInputs(
   return {
     schema: LIBPYTHON_SCHEMA,
     cpython: pythonSource,
-    patches: threadedHostPatches(),
+    patches: sourcePatches(PATCH_LIST.THREADED_HOST),
     plan: libpythonPlan(planInputs),
     sysrootIdentity: config.identity,
     toolchains: {
@@ -350,11 +335,8 @@ async function compile(
     errorOnExist: true,
   })
   rmSync(resolve(source, SOURCE_RECEIPT_FILE))
-  const patches = threadedHostPatches()
-  for (const patch of patches) {
-    const file = resolve(packageRoot, patch.path)
-    run("patch", ["-p1", "-s", "--no-backup-if-mismatch", "-i", file], source, env)
-  }
+  const patches = sourcePatches(PATCH_LIST.THREADED_HOST)
+  applySourcePatches(source, patches)
   installConfigSite(work)
   const tmp = resolve(work, "tmp")
   mkdirSync(tmp)
