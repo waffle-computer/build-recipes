@@ -136,9 +136,11 @@ describe("ci-plan matrix selection", () => {
       "packages/epoxy-wink/sources.lock.json",
       "packages/python/scripts/libpython.ts",
       "packages/wink/sources.lock.json",
-      "scripts/known-scene-failure.ts",
     ]
-    for (const path of linked) expect(planFor(path).has_blender).toBe(true)
+    for (const path of linked) {
+      expect(planFor(path).has_blender).toBe(true)
+      expect(planFor(path).has_blender_checks).toBe(true)
+    }
     expect(planFor("packages/jq/scripts/build-jq.ts").has_blender).toBe(false)
   })
 

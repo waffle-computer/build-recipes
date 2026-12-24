@@ -37,6 +37,7 @@ jobs:
       has_static_libs: ${{ steps.plan.outputs.has_static_libs }}
       has_wink: ${{ steps.plan.outputs.has_wink }}
       has_blender: ${{ steps.plan.outputs.has_blender }}
+      has_blender_checks: ${{ steps.plan.outputs.has_blender_checks }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
       missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
@@ -98,12 +99,12 @@ jobs:
         run: bun scripts/provision-wasi-libc.ts --download-all --archive-dir .waffle-cache/sdk/archives
 
       - name: Compute the Blender archive key
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         id: blender-archives
         run: echo "key=$(bun scripts/download-upstream-archives.ts blender --cache-key)" >> "$GITHUB_OUTPUT"
 
       - name: Restore digest-checked Blender source archive cache
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .waffle-cache/upstream-archives/blender
@@ -111,7 +112,7 @@ jobs:
           restore-keys: upstream-archives-blender-
 
       - name: Download pinned Blender source archives
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun scripts/download-upstream-archives.ts blender --out-dir .waffle-cache/upstream-archives/blender
@@ -127,7 +128,7 @@ jobs:
         run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit"
 
       - name: Check the Blender source pin, patches and license closure
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         env:
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/blender
         run: bun run --cwd packages/blender typecheck && bun run --cwd packages/blender test:unit
