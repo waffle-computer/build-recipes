@@ -102,16 +102,27 @@ variables, because some of them make Blender's test script overwrite its referen
 
 You need Python 3, Bun, `oiiotool` on `PATH`, this repository with its dependencies, and
 
-- Blender, from `bun scripts/cli.ts install`
+- Blender in a folder of its own, see below
 - the Blender source at the pinned commit, with its test files at `tests/files`
 - the native images, one folder per category
 - a built Waffle OS checkout with its dependencies. Its session must add
   `globalThis.__WAFFLE_EXTRA_RECEIPTS__` to `preparedReceipts`, which admits the Blender build. The
   tests use the Playwright version and browser of that checkout. Copy one build to every host.
 
+A hardware receipt names the SHA-256 of the released program, which `bun scripts/cli.ts stage`
+optimizes and writes to `dist/`. `bun scripts/cli.ts install` leaves the program from before that in
+`.build/install`, so a run with that folder can't be used for a receipt. Put the released program and
+its preparation receipt over a copy of the install:
+
+```sh
+cp -r ../../.build/install release
+cp ../../dist/blender.wasm release/
+jq '.operations[-1].receipt' ../../dist/blender-program.json >release/blender.receipt.json
+```
+
 ```sh
 python3 run-scenes.py shadow --output results/scene-shadow --native native/opengl \
-  --install ../../.build/install --blender-source blender --waffle-os waffle-os
+  --install release --blender-source blender --waffle-os waffle-os
 bun check-scenes.ts results/scene-*
 ```
 
