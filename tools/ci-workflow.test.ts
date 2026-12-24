@@ -147,7 +147,6 @@ describe("CI workflow security and gate invariants", () => {
     expect(buildFamily.slice(prepareStepStart)).not.toContain("GITHUB_TOKEN")
 
     const ci = readRepoFile(".github/workflows/ci.yml")
-    expect(ci).toContain("cargo check --locked -p waffle-process-consumer --target wasm32-wasip1")
     expect(ci).toContain("max-parallel: 6")
     expect(ci).toContain("actions: read")
     expect(ci).toContain("--download-receipt")

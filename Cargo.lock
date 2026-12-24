@@ -2057,14 +2057,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "waffle-process-consumer"
-version = "0.0.1"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "waffle-program-support"
 version = "0.0.0"
 dependencies = [

@@ -9,19 +9,6 @@ function readGuestSource(relativePath: string): string {
   return readFileSync(resolve(REPO_ROOT, relativePath), "utf8")
 }
 
-const PROCESS_CONSUMER_BINDINGS: readonly ExpectedExternBinding[] = [
-  { module: "runtime_proc", importName: "spawn", rustName: "spawn" },
-  { module: "runtime_proc", importName: "job_of", rustName: "job_of" },
-  { module: "runtime_proc", importName: "wait_job", rustName: "wait_job" },
-  { module: "runtime_proc", importName: "kill", rustName: "kill" },
-  { module: "runtime_proc", importName: "kill_job", rustName: "kill_job" },
-  { module: "runtime_proc", importName: "poll", rustName: "poll" },
-  { module: "runtime_proc", importName: "interrupted", rustName: "interrupted" },
-  { module: "runtime_proc", importName: "fd_kind", rustName: "fd_kind" },
-  { module: "runtime_proc", importName: "inherited_fd", rustName: "inherited_fd" },
-  { module: "runtime_proc", importName: "exec_access", rustName: "exec_access" },
-]
-
 const PROGRAM_SUPPORT_BINDINGS: readonly ExpectedExternBinding[] = [
   { module: "runtime_proc", importName: "pipe", rustName: "proc_pipe" },
   { module: "runtime_proc", importName: "fd_kind", rustName: "proc_fd_kind" },
@@ -64,16 +51,6 @@ const PROGRAM_SUPPORT_BINDINGS: readonly ExpectedExternBinding[] = [
 ]
 
 describe("guest Rust ABI declarations against installed @waffle-os/runtime", () => {
-  test("verifies all 10 exact runtime_proc bindings in packages/process-consumer/src/wasi.rs", () => {
-    const source = readGuestSource("packages/process-consumer/src/wasi.rs")
-    const declarations = verifyRustGuestExterns(
-      source,
-      "process-consumer",
-      PROCESS_CONSUMER_BINDINGS,
-    )
-    expect(declarations.length).toBe(10)
-  })
-
   test("verifies all 18 exact runtime_proc, runtime_fs, and Preview 1 bindings in packages/program-support/src/runtime/wasi.rs", () => {
     const source = readGuestSource("packages/program-support/src/runtime/wasi.rs")
     const declarations = verifyRustGuestExterns(source, "program-support", PROGRAM_SUPPORT_BINDINGS)
@@ -148,15 +125,15 @@ describe("guest Rust ABI declarations against installed @waffle-os/runtime", () 
       /ABI mismatch for runtime_proc\.job_of/,
     )
 
-    const extraWhitespaceBlock = `${readGuestSource("packages/process-consumer/src/wasi.rs")}
+    const extraWhitespaceBlock = `${readGuestSource("packages/program-support/src/runtime/wasi.rs")}
       #[link( wasm_import_module = "runtime_proc" )]
       unsafe extern "C" {
-        fn dup(fd: u32) -> i32;
+        fn job_of(pid: u32) -> i32;
       }
     `
     expect(() =>
-      verifyRustGuestExterns(extraWhitespaceBlock, "extra-whitespace", PROCESS_CONSUMER_BINDINGS),
-    ).toThrow(/expected exact 10 extern declarations, found 11/)
+      verifyRustGuestExterns(extraWhitespaceBlock, "extra-whitespace", PROGRAM_SUPPORT_BINDINGS),
+    ).toThrow(/expected exact 18 extern declarations, found 19/)
 
     const unmatchedLinkBlock = `
       #[link(wasm_import_module = "runtime_proc", kind = "dylib")]
