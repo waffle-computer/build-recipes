@@ -577,6 +577,10 @@ function verifyBtopInputsForReplay(
  * under the matching producer runtime using the archived Wasm transformer, and verifies exact
  * byte-for-byte equality across replayed outputs plus independent cryptographic binding of all
  * pass-through artifacts against the complete admitted inventory.
+ *
+ * Only a family with `rebuildRaw` compiles its program again from the archive. For the others, such
+ * as Blender, the replay starts from the program this checkout linked. It proves the staging step and
+ * the archive's contents, not that the archived source compiles to that program.
  */
 export async function verifyFamilyOfflineProof(
   options: FamilyOfflineProofOptions,

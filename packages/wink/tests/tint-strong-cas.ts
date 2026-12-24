@@ -1,11 +1,7 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import { buildTint } from "../scripts/build-tint.ts"
-import { ensureCppWasiConfig, packageRoot, WASI_THREADS_COMPILE_FLAGS } from "../scripts/common.ts"
+import { extractBetween, runWasiUnit } from "./wasi-unit.ts"
 
 const WGSL_MARKER = {
   AST_BEGIN: "=== AST_WGSL_BEGIN ===",
@@ -257,15 +253,6 @@ function runSignedAtomicCasLoop(
   }
 }
 
-function extractBetween(text: string, start: string, end: string): string {
-  const from = text.indexOf(start)
-  assert.ok(from >= 0, `Missing marker ${start} in output:\n${text}`)
-  const bodyStart = from + start.length
-  const to = text.indexOf(end, bodyStart)
-  assert.ok(to >= 0, `Missing marker ${end} in output:\n${text}`)
-  return text.slice(bodyStart, to).trim()
-}
-
 function assertBoundaryPairWithSpuriousFailures(
   op: SignedAtomicOp,
   initial: number,
@@ -331,54 +318,12 @@ export function runTintStrongCasUnitSuite(): void {
   assertDeterministicFaultInjection()
 
   const tint = buildTint(WASI_THREADS_TARGET)
-  const { cfg, env } = ensureCppWasiConfig(WASI_THREADS_TARGET)
-  const base = process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir()
-  const dir = mkdtempSync(join(base, "wink-tint-cas-unit-"))
-  try {
-    const wasmPath = join(dir, "wink_tint_cas_unit.wasm")
-    const runnerPath = join(dir, "run.mjs")
-    execFileSync(
-      join(cfg.sdk, "bin/clang++"),
-      [
-        `--target=${WASI_THREADS_TARGET}`,
-        `--sysroot=${cfg.sysroot}`,
-        "-std=c++20",
-        "-O1",
-        "-fno-exceptions",
-        "-fno-rtti",
-      ].concat(
-        WASI_THREADS_COMPILE_FLAGS,
-        `-I${tint.includeDir}`,
-        join(packageRoot, "tests/wink_tint_cas_unit.cpp"),
-        tint.libWinkTintPath,
-        "-Wl,--gc-sections",
-        "-Wl,--max-memory=268435456",
-        "-Wl,-z,stack-size=4194304",
-        "-o",
-        wasmPath,
-      ),
-      { env, stdio: "inherit" },
-    )
-    writeFileSync(
-      runnerPath,
-      [
-        'import { readFileSync } from "node:fs";',
-        'import { WASI } from "node:wasi";',
-        'const wasi = new WASI({ version: "preview1", args: ["wink_tint_cas_unit"] });',
-        "const mod = await WebAssembly.compile(readFileSync(process.argv[2]));",
-        'const imports = { ...wasi.getImportObject(), wasi: { "thread-spawn": () => -1 } };',
-        "const inst = await WebAssembly.instantiate(mod, imports);",
-        "wasi.start(inst);",
-      ].join("\n"),
-    )
-    const stdout = execFileSync("node", ["--no-warnings", runnerPath, wasmPath], {
-      encoding: "utf8",
-    })
-    const astWgsl = extractBetween(stdout, WGSL_MARKER.AST_BEGIN, WGSL_MARKER.AST_END)
-    const irWgsl = extractBetween(stdout, WGSL_MARKER.IR_BEGIN, WGSL_MARKER.IR_END)
-    assertAstStrongCasWgsl(astWgsl)
-    assertIrStrongCasWgsl(irWgsl)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const stdout = runWasiUnit("wink_tint_cas_unit", {
+    includeDirs: [tint.includeDir],
+    archives: [tint.libWinkTintPath],
+  })
+  const astWgsl = extractBetween(stdout, WGSL_MARKER.AST_BEGIN, WGSL_MARKER.AST_END)
+  const irWgsl = extractBetween(stdout, WGSL_MARKER.IR_BEGIN, WGSL_MARKER.IR_END)
+  assertAstStrongCasWgsl(astWgsl)
+  assertIrStrongCasWgsl(irWgsl)
 }

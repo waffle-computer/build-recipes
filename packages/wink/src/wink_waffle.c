@@ -83,7 +83,7 @@ enum {
     WINK_WAFFLE_DEFAULT_MAX_BUFFER_SIZE = 256u * 1024u * 1024u
 };
 
-/* Desired feature list matching upstream library_wink.js:114-124. */
+/* Desired feature list matching upstream library_wink.js:114-124, and PrimitiveIndex. */
 static const WGPUFeatureName k_desired_features[] = {
     WGPUFeatureName_TextureCompressionBC,
     WGPUFeatureName_TextureCompressionBCSliced3D,
@@ -99,6 +99,8 @@ static const WGPUFeatureName k_desired_features[] = {
     WGPUFeatureName_DualSourceBlending,
     WGPUFeatureName_TimestampQuery,
     WGPUFeatureName_IndirectFirstInstance,
+    /* The driver numbers the triangles of a draw with it (gex_wgpu_depth_split.h). */
+    WGPUFeatureName_PrimitiveIndex,
     WGPUFeatureName_TextureFormatsTier1,
     WGPUFeatureName_TextureFormatsTier2
 };
@@ -467,6 +469,10 @@ static bool wink_waffle_wait_future(WGPUFuture future) {
     return ok;
 }
 
+bool wink_waffle_wait(uint64_t future_id) {
+    return wink_waffle_wait_future((WGPUFuture){ future_id });
+}
+
 static void copy_wait_message(const WinkWaffleMapWait *wait, char *out_message, size_t out_cap) {
     if (out_message == NULL || out_cap == 0u) return;
     snprintf(out_message, out_cap, "%s", wait->message);
@@ -578,43 +584,51 @@ bool wink_waffle_oom_seen(void) {
     return wink_atomic_load_bool(&g_waffle_oom_seen);
 }
 
-/* Create a WebGPU buffer inside OutOfMemory + Validation error scopes so a
- * GPU-side allocation failure (which returns a non-NULL invalid WGPUBuffer in
- * WebGPU/Dawn) is caught immediately, destroyed, reported as GL_OUT_OF_MEMORY,
- * and never returned to cascade into BindGroup / CommandBuffer errors. */
-void *wink_waffle_create_buffer_checked(void *device, const void *desc) {
-    if (device == NULL || desc == NULL) return NULL;
-    WGPUInstance inst = retain_existing_instance();
-    if (inst == NULL) return NULL;
-    WinkWaffleErrorScopeWait *val_wait = alloc_error_scope_wait();
-    WinkWaffleErrorScopeWait *oom_wait = alloc_error_scope_wait();
-    if (val_wait == NULL || oom_wait == NULL) {
-        free(val_wait);
-        free(oom_wait);
-        wgpuInstanceRelease(inst);
-        return NULL;
-    }
-    WGPUDevice dev = (WGPUDevice)device;
+typedef struct WinkWaffleErrorScopes {
+    WGPUInstance instance;
+    WinkWaffleErrorScopeWait *validation;
+    WinkWaffleErrorScopeWait *oom;
+} WinkWaffleErrorScopes;
 
-    /* Serialize Push -> CreateBuffer -> Pop across threads sharing dev so
-     * LIFO error scopes cannot interleave, then release before WaitAny so
-     * pop callbacks cannot deadlock and other threads can proceed. */
+/* Opens OutOfMemory + Validation error scopes on dev and holds the scope lock
+ * until error_scopes_close: Push -> create -> Pop is serialized across threads
+ * sharing dev, so that LIFO error scopes cannot interleave. */
+static bool error_scopes_open(WGPUDevice dev, WinkWaffleErrorScopes *scopes) {
+    scopes->instance = retain_existing_instance();
+    if (scopes->instance == NULL) return false;
+    scopes->validation = alloc_error_scope_wait();
+    scopes->oom = alloc_error_scope_wait();
+    if (scopes->validation == NULL || scopes->oom == NULL) {
+        free(scopes->validation);
+        free(scopes->oom);
+        wgpuInstanceRelease(scopes->instance);
+        return false;
+    }
     wink_waffle_scope_lock();
     wgpuDevicePushErrorScope(dev, WGPUErrorFilter_OutOfMemory);
     wgpuDevicePushErrorScope(dev, WGPUErrorFilter_Validation);
-    WGPUBuffer buf = wgpuDeviceCreateBuffer(dev, (const WGPUBufferDescriptor *)desc);
-    WGPUFuture val_future = pop_error_scope_begin(dev, val_wait);
-    WGPUFuture oom_future = pop_error_scope_begin(dev, oom_wait);
+    return true;
+}
+
+/* Closes them and waits for the answer: whether nothing went wrong between. An
+ * allocation that failed is reported as GL_OUT_OF_MEMORY. */
+static bool error_scopes_close(WGPUDevice dev, WinkWaffleErrorScopes *scopes) {
+    WGPUFuture val_future = pop_error_scope_begin(dev, scopes->validation);
+    WGPUFuture oom_future = pop_error_scope_begin(dev, scopes->oom);
+    /* Released before WaitAny so pop callbacks cannot deadlock and other
+     * threads can proceed. */
     wink_waffle_scope_unlock();
 
     WGPUPopErrorScopeStatus val_status = WGPUPopErrorScopeStatus_Error;
     WGPUErrorType val_type = WGPUErrorType_Unknown;
-    bool val_ok = pop_error_scope_finish(inst, val_future, val_wait, &val_status, &val_type);
+    bool val_ok = pop_error_scope_finish(
+        scopes->instance, val_future, scopes->validation, &val_status, &val_type);
 
     WGPUPopErrorScopeStatus oom_status = WGPUPopErrorScopeStatus_Error;
     WGPUErrorType oom_type = WGPUErrorType_Unknown;
-    bool oom_ok = pop_error_scope_finish(inst, oom_future, oom_wait, &oom_status, &oom_type);
-    wgpuInstanceRelease(inst);
+    bool oom_ok = pop_error_scope_finish(
+        scopes->instance, oom_future, scopes->oom, &oom_status, &oom_type);
+    wgpuInstanceRelease(scopes->instance);
 
     bool hit_oom = oom_ok && oom_status == WGPUPopErrorScopeStatus_Success
         && oom_type == WGPUErrorType_OutOfMemory;
@@ -622,18 +636,39 @@ void *wink_waffle_create_buffer_checked(void *device, const void *desc) {
         wink_atomic_store_bool(&g_waffle_oom_seen, true);
         _mesa_note_out_of_memory();
     }
-    bool clean = (buf != NULL)
-        && val_ok && oom_ok
+    return val_ok && oom_ok
         && val_status == WGPUPopErrorScopeStatus_Success
         && oom_status == WGPUPopErrorScopeStatus_Success
         && val_type == WGPUErrorType_NoError
         && oom_type == WGPUErrorType_NoError;
-    if (clean) return buf;
+}
 
-    if (buf != NULL) {
-        wgpuBufferDestroy(buf);
-        wgpuBufferRelease(buf);
-    }
+/* Create a WebGPU buffer inside error scopes so a GPU-side allocation failure
+ * (which returns a non-NULL invalid WGPUBuffer in WebGPU/Dawn) is caught
+ * immediately, destroyed, reported as GL_OUT_OF_MEMORY, and never returned to
+ * cascade into BindGroup / CommandBuffer errors. */
+void *wink_waffle_create_buffer_checked(void *device, const void *desc) {
+    if (device == NULL || desc == NULL) return NULL;
+    WGPUDevice dev = (WGPUDevice)device;
+    WinkWaffleErrorScopes scopes;
+    if (!error_scopes_open(dev, &scopes)) return NULL;
+    WGPUBuffer buf = wgpuDeviceCreateBuffer(dev, (const WGPUBufferDescriptor *)desc);
+    if (error_scopes_close(dev, &scopes) || buf == NULL) return buf;
+    wgpuBufferDestroy(buf);
+    wgpuBufferRelease(buf);
+    return NULL;
+}
+
+/* The same for a texture. */
+void *wink_waffle_create_texture_checked(void *device, const void *desc) {
+    if (device == NULL || desc == NULL) return NULL;
+    WGPUDevice dev = (WGPUDevice)device;
+    WinkWaffleErrorScopes scopes;
+    if (!error_scopes_open(dev, &scopes)) return NULL;
+    WGPUTexture texture = wgpuDeviceCreateTexture(dev, (const WGPUTextureDescriptor *)desc);
+    if (error_scopes_close(dev, &scopes) || texture == NULL) return texture;
+    wgpuTextureDestroy(texture);
+    wgpuTextureRelease(texture);
     return NULL;
 }
 

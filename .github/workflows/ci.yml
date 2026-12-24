@@ -124,7 +124,7 @@ jobs:
 
       - name: Compile Wink's Waffle backend and run its host ASan/UBSan unit tests
         if: needs.plan.outputs.has_wink == 'true'
-        run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit"
+        run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit|mip centre C unit"
 
       - name: Check the Blender source pin, patches and license closure
         if: needs.plan.outputs.has_blender == 'true'

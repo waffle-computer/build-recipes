@@ -5,6 +5,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readFileSync,
   openSync,
   readSync,
   realpathSync,
@@ -68,9 +69,17 @@ const ARCHIVE_HEAD_BYTES = 64 * 1024
 const WINK_BUILD_ID_PREFIX = "wink-"
 const WINK_BUILD_ID_HEX_CHARS = 16
 type WinkUpstreams = typeof sourcesLock.upstreams
-const WINK_WAFFLE_SOURCES = ["src/wink_waffle.c", "src/wink_wgsl_cache.c"] as const
+const WINK_WAFFLE_SOURCES = [
+  "src/wink_waffle.c",
+  "src/wink_wgsl_cache.c",
+  "src/wink_mip_centre.c",
+] as const
+/** Included by Mesa's gex_wgpu driver and by the sources above. */
+const WINK_WAFFLE_HEADERS = ["wink_waffle.h", "wink_mip_centre.h"] as const
 
 export const WINK_NOTICES_LIBRARY = "wink"
+/** Mesa's bin/git_sha1_gen.py shortens the commit to this many characters. */
+const MESA_VERSION_COMMIT_CHARS = 10
 const packageLicenseFile = join(packageRoot, "LICENSE")
 
 const WINK_MESA_WHOLE_ARCHIVE = "src/gallium/targets/wink-wasm/libwink_api.a"
@@ -277,10 +286,9 @@ function stageWebGpuIncludeRoot(): string {
     join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h"),
     join(webgpuInclude, "webgpu.h"),
   )
-  copyFileSync(
-    join(packageRoot, "include/wink_waffle.h"),
-    join(root, "webgpu/include/wink_waffle.h"),
-  )
+  for (const header of WINK_WAFFLE_HEADERS) {
+    copyFileSync(join(packageRoot, "include", header), join(root, "webgpu/include", header))
+  }
   return root
 }
 
@@ -385,7 +393,9 @@ function computeWinkBuildKey(
       winkWaffleSources: WINK_WAFFLE_SOURCES.map((relPath) =>
         sha256File(join(packageRoot, relPath)),
       ),
-      winkWaffleH: sha256File(join(packageRoot, "include/wink_waffle.h")),
+      winkWaffleHeaders: WINK_WAFFLE_HEADERS.map((header) =>
+        sha256File(join(packageRoot, "include", header)),
+      ),
       waffleWebGpuH: sha256File(join(packageRoot, "../webgpu-sdk/include/waffle_webgpu.h")),
       runtimeWebGpuH: sha256File(join(runtimePackageRoot, "browser/gpu/upstream/webgpu.h")),
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
@@ -436,6 +446,18 @@ export function verifyOfflineWinkPreflight(
   verifyOfflineTintPreflight(archiveDir, target, upstreams)
 }
 
+/**
+ * GL_VERSION names Mesa's commit. Left alone, Mesa asks git for it, which only works in a checkout, so
+ * a build from the source archive would differ from one that fetched the commit.
+ */
+function verifyMesaVersionNamesPin(libWinkPath: string): void {
+  const commit = sourcesLock.upstreams.mesaWink.revision.slice(0, MESA_VERSION_COMMIT_CHARS)
+  assert.ok(
+    readFileSync(libWinkPath).includes(`(git-${commit})`),
+    `Expected Mesa's version in ${libWinkPath} to name the pinned commit ${commit}`,
+  )
+}
+
 export interface BuildWinkOptions {
   readonly runInstaller?: SysrootInstaller
 }
@@ -480,6 +502,7 @@ export function buildWink(
     ...env,
     PATH: `${venvBinDir}:${dirname(ninjaPath)}:${env.PATH ?? ""}`,
     NINJA: ninjaPath,
+    MESA_GIT_SHA1_OVERRIDE: sourcesLock.upstreams.mesaWink.revision,
   }
 
   const mesaDir = join(buildRoot, "src/mesa-wink")
@@ -614,6 +637,7 @@ export function buildWink(
     })
   }
 
+  verifyMesaVersionNamesPin(libWinkPath)
   if (target === wasiTarget) {
     verifySingleThreadedArchiveHygiene(cfg.sdk, libWinkPath, "libwink.a")
   } else {
