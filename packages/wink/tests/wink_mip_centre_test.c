@@ -716,9 +716,10 @@ int main(void) {
     test_lost(false);
     test_lost(true);
     /* The next device measures again. */
-    const uint32_t before = wink_mip_centre_wait_count();
+    const uint32_t before = wink_mip_centre_wait_count(), errors_before = wink_waffle_webgpu_error_count();
     const Readings after = read_all(NULL);
     require(count_wrong(&after, false) == 0, "samples on the device after a lost one");
+    require(wink_waffle_webgpu_error_count() == errors_before, "WebGPU errors on the device after a lost one");
     require_waits(before, 1, "after a lost device");
     printf("WINK_MIP_CENTRE_TEST_OK webgpu_errors=%u\n", errors);
     return 0;
