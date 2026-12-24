@@ -7,6 +7,30 @@ export const SMOKE_PASS_LABEL = {
 
 export const PASS_PLACEHOLDER = "<pass>"
 
+/** The devices `run_all` in wink_smoke.c opens, in this order: one per pass, then one per limit test. */
+export const SMOKE_DEVICES: readonly string[] = [
+  SMOKE_PASS_LABEL.NATIVE,
+  SMOKE_PASS_LABEL.CPU_DECODED,
+  "no pipeline kept",
+  "one pipeline kept",
+  "dispatches with few handles",
+  "dispatches after a refusal",
+  "shared layout after a refusal",
+  "conversions without handles",
+  "stores with few handles",
+  "two dispatch pipelines kept",
+  "two transform feedback pipelines kept",
+]
+const CPU_DECODED_DEVICE = SMOKE_DEVICES.indexOf(SMOKE_PASS_LABEL.CPU_DECODED)
+
+const DEVICE_LINE_PREFIX = "wink-gl: debug: WebGPU device: "
+const FEATURE_LINE_PREFIX = "wink-gl: debug: optional features "
+/** Printed between the last pass and the first limit test, where the smoke program tries out bad limits. */
+const PIPELINE_LIMIT_LINE_PREFIX = "wink-gl: warning: GEX_WGPU_KEPT_COMPUTE="
+
+/** How a line says that a case did not run. */
+const SKIP_LINE = /\bskipped\b|: unavailable$|: no storage blocks$/
+
 export const EXPECTED_PER_PASS_FAILURES: readonly string[] = [
   "FAIL versions too low",
   "FAIL RG16 read framebuffer, signed=1",
@@ -76,6 +100,7 @@ export const EXPECTED_PER_PASS_FAILURES: readonly string[] = [
 
 export const EXPECTED_PER_PASS_SKIPS: readonly string[] = [
   "<pass>: depth split skipped (no primitive-index or float32-blendable)",
+  "coherent framebuffer fetch: unavailable",
   "norm16 attachments skipped (GL 4.3 needed)",
   "flat varyings skipped (GL 3.3 needed)",
   "flat indices stored by a shader: skipped (GL 4.3 needed)",
@@ -84,6 +109,16 @@ export const EXPECTED_PER_PASS_SKIPS: readonly string[] = [
   "<pass>: multidraw quads skipped (compat 3.2)",
   "<pass>: vertex offsets skipped (core 3.2)",
   "<pass>: indexed indirect skipped (core 3.2)",
+  "skipped, needs OpenGL 4.4 and this is 3.2: every partial store check",
+]
+
+/** From the limit tests, which run after both passes and have no header of their own. */
+export const EXPECTED_SKIPS_AFTER_PASSES: readonly string[] = [
+  "a dispatch with few handles: skipped, it needs GL 43",
+  "a refused set: skipped, it needs GL 43",
+  "a conversion without handles: skipped, it needs GL 43",
+  "an image store with few handles: skipped, it needs GL 43",
+  "pipelines past the limit: dispatch skipped, it needs GL 43",
 ]
 
 export interface ParsedSmokePass {
@@ -92,10 +127,16 @@ export interface ParsedSmokePass {
   readonly normalizedSkips: readonly string[]
 }
 
-export interface ParsedOptionalFeatures {
+interface OptionalFeatures {
   readonly bc: number
   readonly astc: number
   readonly etc2: number
+}
+
+/** What one device logged, up to the next one. */
+interface DeviceLog {
+  readonly features: OptionalFeatures[]
+  triesPipelineLimits: boolean
 }
 
 function parseSmokePassChunk(chunk: string, label: string): ParsedSmokePass {
@@ -109,7 +150,7 @@ function parseSmokePassChunk(chunk: string, label: string): ParsedSmokePass {
       normalizedFailures.push(normalized)
       continue
     }
-    if (normalized.includes(" skipped (")) {
+    if (SKIP_LINE.test(normalized)) {
       normalizedSkips.push(normalized)
     }
   }
@@ -140,7 +181,7 @@ export function parseSmokePasses(stdout: string): {
   }
 }
 
-function parseFeatureLine(line: string): ParsedOptionalFeatures {
+function parseFeatureLine(line: string): OptionalFeatures {
   const pairs = new Map<string, number>()
   for (const token of line.split(/\s+/)) {
     const eq = token.indexOf("=")
@@ -159,15 +200,22 @@ function parseFeatureLine(line: string): ParsedOptionalFeatures {
   return { bc, astc, etc2 }
 }
 
-export function parseOptionalFeatureLines(stderr: string): readonly ParsedOptionalFeatures[] {
-  const prefix = "wink-gl: debug: optional features "
-  const results: ParsedOptionalFeatures[] = []
+function parseDeviceLogs(stderr: string): readonly DeviceLog[] {
+  const devices: DeviceLog[] = []
   for (const rawLine of stderr.split(/\r?\n/)) {
     const line = rawLine.trim()
-    if (!line.startsWith(prefix)) continue
-    results.push(parseFeatureLine(line.slice(prefix.length)))
+    if (line.startsWith(DEVICE_LINE_PREFIX)) {
+      devices.push({ features: [], triesPipelineLimits: false })
+      continue
+    }
+    const device = devices.at(-1)
+    if (line.startsWith(FEATURE_LINE_PREFIX)) {
+      assert.ok(device, "An optional features line comes before the first device")
+      device.features.push(parseFeatureLine(line.slice(FEATURE_LINE_PREFIX.length)))
+    }
+    if (line.startsWith(PIPELINE_LIMIT_LINE_PREFIX) && device) device.triesPipelineLimits = true
   }
-  return results
+  return devices
 }
 
 export function assertSmokePassesAndFeatureChange(stdout: string, stderr: string): void {
@@ -187,13 +235,19 @@ export function assertSmokePassesAndFeatureChange(stdout: string, stderr: string
     EXPECTED_PER_PASS_SKIPS,
     "Pass 1 (native compression) normalized skip identities diverged",
   )
+  const passSkips = EXPECTED_PER_PASS_SKIPS.length
   assert.deepEqual(
-    cpuDecodedPass.normalizedSkips,
+    cpuDecodedPass.normalizedSkips.slice(0, passSkips),
     EXPECTED_PER_PASS_SKIPS,
     "Pass 2 (cpu-decoded compression) normalized skip identities diverged",
   )
+  assert.deepEqual(
+    cpuDecodedPass.normalizedSkips.slice(passSkips),
+    EXPECTED_SKIPS_AFTER_PASSES,
+    "Skip identities of the limit tests after the passes diverged",
+  )
 
-  const nativeFeatures = assertFeatureLinesWithCpuDecodedOff(stderr)
+  const nativeFeatures = assertDeviceSequence(stderr)
   assert.equal(nativeFeatures.astc, 1, "Pass 1 (native) must report astc=1 on SwiftShader")
   assert.equal(nativeFeatures.etc2, 1, "Pass 1 (native) must report etc2=1 on SwiftShader")
 }
@@ -204,30 +258,33 @@ export function assertHardwareSmokeClean(stdout: string, stderr: string): void {
   const { nativePass, cpuDecodedPass } = parseSmokePasses(stdout)
   for (const pass of [nativePass, cpuDecodedPass]) {
     assert.deepEqual(pass.normalizedFailures, [], `${pass.label} pass failed on hardware`)
-    assert.deepEqual(pass.normalizedSkips, [], `${pass.label} pass skipped cases on hardware`)
+    assert.deepEqual(pass.normalizedSkips, [], `Cases skipped on hardware since "${pass.label}"`)
   }
-  assertFeatureLinesWithCpuDecodedOff(stderr)
+  assertDeviceSequence(stderr)
 }
 
-/* One line per device: the two passes, then the pipeline limit's, which switch nothing off. */
-function assertFeatureLinesWithCpuDecodedOff(stderr: string): ParsedOptionalFeatures {
-  const [nativeFeatures, cpuFeatures, ...laterFeatures] = parseOptionalFeatureLines(stderr)
-  assert.ok(
-    nativeFeatures && cpuFeatures,
-    "Expected an optional feature line from each of the 2 passes",
+/**
+ * Every device reports its features once, and the devices come in the order of SMOKE_DEVICES. The
+ * features alone don't show that: a GPU without ASTC and ETC2 reports the same in both passes.
+ */
+function assertDeviceSequence(stderr: string): OptionalFeatures {
+  const devices = parseDeviceLogs(stderr)
+  assert.equal(devices.length, SMOKE_DEVICES.length, "Wrong number of devices in wink_smoke")
+  const features = devices.map((device, index) => {
+    assert.equal(device.features.length, 1, `Feature lines of device "${SMOKE_DEVICES[index]}"`)
+    return device.features[0]!
+  })
+  assert.deepEqual(
+    devices.flatMap((device, index) => (device.triesPipelineLimits ? [index] : [])),
+    [CPU_DECODED_DEVICE],
+    "The pipeline limits must be tried out right after the cpu-decoded pass",
   )
-  for (const later of laterFeatures) {
-    assert.deepEqual(later, nativeFeatures, "A device after the passes must match pass 1")
+
+  const nativeFeatures = features[0]!
+  for (const [index, reported] of features.entries()) {
+    const expected =
+      index === CPU_DECODED_DEVICE ? { ...nativeFeatures, astc: 0, etc2: 0 } : nativeFeatures
+    assert.deepEqual(reported, expected, `Features of device "${SMOKE_DEVICES[index]}"`)
   }
-  assert.equal(
-    cpuFeatures.astc,
-    0,
-    "Pass 2 (cpu-decoded) must disable ASTC (astc=0) via GEX_WGPU_NO_ASTC=1",
-  )
-  assert.equal(
-    cpuFeatures.etc2,
-    0,
-    "Pass 2 (cpu-decoded) must disable ETC2 (etc2=0) via GEX_WGPU_NO_ETC2=1",
-  )
   return nativeFeatures
 }

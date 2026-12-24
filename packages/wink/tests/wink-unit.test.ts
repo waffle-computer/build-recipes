@@ -57,10 +57,13 @@ import {
   parseWasmCustomSectionNames,
 } from "../scripts/wasm-sections.ts"
 import {
+  assertHardwareSmokeClean,
   assertSmokePassesAndFeatureChange,
   EXPECTED_PER_PASS_FAILURES,
   EXPECTED_PER_PASS_SKIPS,
+  EXPECTED_SKIPS_AFTER_PASSES,
   PASS_PLACEHOLDER,
+  SMOKE_DEVICES,
   SMOKE_PASS_LABEL,
 } from "./smoke-report.ts"
 import {
@@ -417,45 +420,125 @@ async function testConcurrentStaleCacheRepairPreservesWinner(): Promise<void> {
   }
 }
 
+const SMOKE_SUMMARY = "WAFFLE_SMOKE_SUMMARY failed=0 webgpu_errors=0 device_lost=0"
+const SWIFTSHADER_SMOKE_STDOUT = [
+  buildSyntheticSmokePass(SMOKE_PASS_LABEL.NATIVE),
+  buildSyntheticSmokePass(SMOKE_PASS_LABEL.CPU_DECODED),
+]
+  .concat(EXPECTED_SKIPS_AFTER_PASSES, SMOKE_SUMMARY)
+  .join("\n")
+const COMPRESSED_FEATURES = "bc=1 astc=1 etc2=1 depth32s8=1"
+const NO_ASTC_ETC2_FEATURES = "bc=1 astc=0 etc2=0 depth32s8=1"
+
+function buildSyntheticDevice(features: string): readonly string[] {
+  return [
+    'wink-gl: debug: WebGPU device: vendor "google"',
+    `wink-gl: debug: optional features ${features}`,
+  ]
+}
+
+/** One entry per device, each the lines it logs, in the order wink_smoke opens them. */
+function buildSyntheticDevices(nativeFeatures: string): readonly (readonly string[])[] {
+  return SMOKE_DEVICES.map((label) => {
+    if (label !== SMOKE_PASS_LABEL.CPU_DECODED) return buildSyntheticDevice(nativeFeatures)
+    return buildSyntheticDevice(NO_ASTC_ETC2_FEATURES).concat(
+      "wink-gl: warning: GEX_WGPU_KEPT_COMPUTE=-1 is not a whole number, using 4096",
+    )
+  })
+}
+
+function smokeStderr(devices: readonly (readonly string[])[]): string {
+  return devices.flat().join("\n")
+}
+
 function testSmokeReportAcceptsValidPasses(): void {
-  const stdout = [
-    buildSyntheticSmokePass(SMOKE_PASS_LABEL.NATIVE),
-    buildSyntheticSmokePass(SMOKE_PASS_LABEL.CPU_DECODED),
-    "WAFFLE_SMOKE_SUMMARY failed=128 webgpu_errors=0 device_lost=0",
-  ].join("\n")
-  const stderr = [
-    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-    "wink-gl: debug: optional features bc=1 astc=0 etc2=0 depth32s8=1",
-  ].join("\n")
-
-  assertSmokePassesAndFeatureChange(stdout, stderr)
-
-  const nativeLine = stderr.split("\n")[0]!
-  assertSmokePassesAndFeatureChange(stdout, `${stderr}\n${nativeLine}`)
+  assertSmokePassesAndFeatureChange(
+    SWIFTSHADER_SMOKE_STDOUT,
+    smokeStderr(buildSyntheticDevices(COMPRESSED_FEATURES)),
+  )
 }
 
 function testSmokeReportRejectsDrift(): void {
+  const devices = buildSyntheticDevices(COMPRESSED_FEATURES)
+  const stderr = smokeStderr(devices)
+  const drifted = SWIFTSHADER_SMOKE_STDOUT.replace(
+    "FAIL versions too low",
+    "FAIL unexpected regression",
+  )
+  assert.throws(() => assertSmokePassesAndFeatureChange(drifted, stderr))
+
+  const unchanged = stderr.replace(NO_ASTC_ETC2_FEATURES, COMPRESSED_FEATURES)
+  assert.throws(() => assertSmokePassesAndFeatureChange(SWIFTSHADER_SMOKE_STDOUT, unchanged))
+
+  const lastWithoutAstc = devices.slice(0, -1).concat([buildSyntheticDevice(NO_ASTC_ETC2_FEATURES)])
+  assert.throws(() =>
+    assertSmokePassesAndFeatureChange(SWIFTSHADER_SMOKE_STDOUT, smokeStderr(lastWithoutAstc)),
+  )
+}
+
+function testSmokeReportRejectsMissingSkips(): void {
+  const stderr = smokeStderr(buildSyntheticDevices(COMPRESSED_FEATURES))
+  const lines = SWIFTSHADER_SMOKE_STDOUT.split("\n")
+  const perPass = EXPECTED_PER_PASS_SKIPS.flatMap((entry) =>
+    Object.values(SMOKE_PASS_LABEL).map((label) => entry.replaceAll(PASS_PLACEHOLDER, label)),
+  )
+  for (const skip of perPass.concat(EXPECTED_SKIPS_AFTER_PASSES)) {
+    const first = lines.indexOf(skip)
+    assert.ok(first >= 0, skip)
+    for (const index of new Set([first, lines.lastIndexOf(skip)])) {
+      const stdout = lines.toSpliced(index, 1).join("\n")
+      assert.throws(() => assertSmokePassesAndFeatureChange(stdout, stderr), `${skip} is missed`)
+    }
+  }
+}
+
+/** Skips of wink_smoke.c that no baseline has, because SwiftShader does not reach them. */
+const HARDWARE_SKIPS: readonly string[] = [
+  "scratch target fetched: skipped, no framebuffer fetch",
+  "a dispatch with few handles: skipped, there are more than 16384",
+  "large buffers: the device binds 134217728 bytes, skipped",
+  "skipped, no compute shaders on this device: partial store, layer rgba8",
+  "gs indices, beside a vertex shader's stores: no storage blocks",
+]
+
+function testSmokeReportRejectsHardwareSkips(): void {
+  const native = `-- ${SMOKE_PASS_LABEL.NATIVE}`
+  const cpuDecoded = `-- ${SMOKE_PASS_LABEL.CPU_DECODED}`
+  const stderr = smokeStderr(buildSyntheticDevices(NO_ASTC_ETC2_FEATURES))
+  assertHardwareSmokeClean([native, cpuDecoded, SMOKE_SUMMARY].join("\n"), stderr)
+
+  const skips = EXPECTED_PER_PASS_SKIPS.concat(EXPECTED_SKIPS_AFTER_PASSES, HARDWARE_SKIPS)
+  for (const skip of skips) {
+    const inNative = [native, skip, cpuDecoded, SMOKE_SUMMARY].join("\n")
+    const inCpuDecoded = [native, cpuDecoded, skip, SMOKE_SUMMARY].join("\n")
+    assert.throws(() => assertHardwareSmokeClean(inNative, stderr), `${skip} passes`)
+    assert.throws(() => assertHardwareSmokeClean(inCpuDecoded, stderr), `${skip} passes`)
+  }
+}
+
+/** With ASTC and ETC2 both absent, no device can be told from another by its features. */
+function testSmokeReportRejectsBrokenDeviceSequence(): void {
   const stdout = [
-    buildSyntheticSmokePass(SMOKE_PASS_LABEL.NATIVE),
-    buildSyntheticSmokePass(SMOKE_PASS_LABEL.CPU_DECODED),
+    `-- ${SMOKE_PASS_LABEL.NATIVE}`,
+    `-- ${SMOKE_PASS_LABEL.CPU_DECODED}`,
+    SMOKE_SUMMARY,
   ].join("\n")
-  const unchangedStderr = [
-    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-  ].join("\n")
-  assert.throws(() => assertSmokePassesAndFeatureChange(stdout, unchangedStderr))
+  const devices = buildSyntheticDevices(NO_ASTC_ETC2_FEATURES)
+  const extra = buildSyntheticDevice(NO_ASTC_ETC2_FEATURES)
+  const rejects = (broken: readonly (readonly string[])[], what: string): void => {
+    assert.throws(() => assertHardwareSmokeClean(stdout, smokeStderr(broken)), what)
+  }
 
-  const driftedStdout = stdout.replace("FAIL versions too low", "FAIL unexpected regression")
-  const validStderr = [
-    "wink-gl: debug: optional features bc=1 astc=1 etc2=1 depth32s8=1",
-    "wink-gl: debug: optional features bc=1 astc=0 etc2=0 depth32s8=1",
-  ].join("\n")
-  assert.throws(() => assertSmokePassesAndFeatureChange(driftedStdout, validStderr))
-
-  const cpuDecodedLine = validStderr.split("\n")[1]!
-  const laterDeviceStderr = `${validStderr}\n${cpuDecodedLine}`
-  assert.throws(() => assertSmokePassesAndFeatureChange(stdout, laterDeviceStderr))
-  assert.throws(() => assertSmokePassesAndFeatureChange(stdout, cpuDecodedLine))
+  for (const [index, label] of SMOKE_DEVICES.entries()) {
+    const device = devices[index]!
+    const silent = device.filter((line) => !line.includes("optional features"))
+    rejects(devices.toSpliced(index, 1), `${label}: device missing`)
+    rejects(devices.toSpliced(index, 1, silent), `${label}: feature line missing`)
+    rejects(devices.toSpliced(index, 1, device.concat(device[1]!)), `${label}: two feature lines`)
+  }
+  rejects(devices.concat([extra]), "one device too many")
+  const cpuDecoded = SMOKE_DEVICES.indexOf(SMOKE_PASS_LABEL.CPU_DECODED)
+  rejects(devices.toSpliced(cpuDecoded, 1).concat([extra]), "a later device for the second pass")
 }
 
 const NETWORK_TRAP_COMMANDS = ["curl", "gh", "git", "wget", "uv"] as const
@@ -1028,6 +1111,12 @@ describe("Wink smoke report per-pass identity and feature-change assertions", ()
   test(
     "rejects unchanged feature flags or diverged failure identities",
     testSmokeReportRejectsDrift,
+  )
+  test("rejects a SwiftShader report without one of its skips", testSmokeReportRejectsMissingSkips)
+  test("rejects every form of skip on hardware", testSmokeReportRejectsHardwareSkips)
+  test(
+    "rejects a missing, silent, doubled or extra device when no feature tells them apart",
+    testSmokeReportRejectsBrokenDeviceSequence,
   )
 })
 
