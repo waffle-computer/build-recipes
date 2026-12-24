@@ -149,11 +149,11 @@ function executeBounded(
 }
 
 export function dashSourceIdentity(): string {
-  assert.equal(lock.patches.length, 0, "dash must carry zero upstream source patches")
-  return createHash("sha256")
+  const identity = createHash("sha256")
     .update(lock.upstream.dash.version)
     .update(lock.upstream.dash.archiveSha256)
-    .digest("hex")
+  for (const patch of lock.patches) identity.update(patch.sha256)
+  return identity.digest("hex")
 }
 
 export async function downloadVerified(
@@ -201,6 +201,14 @@ function checkExtractedLicenses(dashDir = dashUpstreamDir): void {
   })
 }
 
+function applyPatches(dashDir: string): void {
+  for (const { path, sha256 } of lock.patches) {
+    const file = resolve(dashPackageRoot, path)
+    assert.equal(sha256Hex(readFileSync(file)), sha256, `${path} checksum mismatch`)
+    executeBounded("patch", ["-p1", "-s", "--batch", "--forward", "--fuzz=0", "-i", file], dashDir)
+  }
+}
+
 function verifyPublishedSources(sourcesRoot: string, identity: string): void {
   const receiptPath = resolve(sourcesRoot, ".waffle-source")
   const dashDir = resolve(sourcesRoot, "dash")
@@ -241,6 +249,7 @@ export async function prepareDashSources(): Promise<void> {
       stage,
     )
     rmSync(tarball, { force: true })
+    applyPatches(dashStage)
     checkExtractedLicenses(dashStage)
     writeFileSync(resolve(stage, ".waffle-source"), identity)
     renameSync(stage, dashSourcesRoot)

@@ -36,6 +36,12 @@ const dashPackage = loadStagedProgramPackage({
   ],
 })
 
+/** Every name in dash's builtins.def.in that dash 0.5.12 builds without line editing. */
+const BUILTINS =
+  ". : [ alias bg break cd chdir command continue echo eval exec exit export false fg getopts hash " +
+  "jobs kill local printf pwd read readonly return set shift test times trap true type ulimit umask " +
+  "unalias unset wait"
+
 const TEST_TIMEOUT_MS = 60_000
 const PTY_TEST_TIMEOUT_MS = 60_000
 
@@ -71,6 +77,30 @@ describe("dash 0.5.12 differential POSIX conformance against native dash", () =>
       TEST_TIMEOUT_MS,
     )
   }
+
+  test(
+    "comes back from every builtin with native dash's status",
+    async () => {
+      const script = `for name in ${BUILTINS}; do ("$name" >/dev/null 2>&1; exit $?) </dev/null; echo "$name $?"; done`
+      const expected = runNativeShellCase(nativeDashBinary, fixtures, script)
+      const actual = await runWaffleShellCase(runtime, "/usr/bin/dash", script, "/work/builtins")
+      expect(actual).toEqual(expected)
+      expect(actual.stdout).toContain("times 0\n")
+    },
+    TEST_TIMEOUT_MS,
+  )
+
+  test(
+    "times prints four times and the shell goes on",
+    async () => {
+      const script = "times; echo $?"
+      const actual = await runWaffleShellCase(runtime, "/usr/bin/dash", script, "/work/times")
+      expect(actual.stderr).toBe("")
+      const time = String.raw`\d+m\d+\.\d+s`
+      expect(actual.stdout).toMatch(new RegExp(`^${time} ${time}\n${time} ${time}\n0\n$`))
+    },
+    TEST_TIMEOUT_MS,
+  )
 
   test(
     "executes cleanly via /bin/dash, /bin/sh, and /usr/bin/sh aliases and exercises live vfork/wait3",

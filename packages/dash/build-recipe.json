@@ -33,8 +33,8 @@
       "gpl2LicenseSha256": "aaf135472f81c5b4a0dca9367e5bb5e9750032b5bebe5442b36e4c0a47430df3"
     }
   },
-  "patches": [],
-  "nativeOracle": "The native executable is compiled from the same pinned dash 0.5.12 source archive.",
+  "patches": ["patches/times-arguments.patch"],
+  "nativeOracle": "The native executable is compiled from the same pinned dash 0.5.12 source archive and patch.",
   "finalization": "Shared stageProgram runs pinned Binaryen optimization, validates the named guest with profile=shared and forkProfile=continuation, strips names, prepares the program with the native wafflify CLI, and stages derivation, prepared-receipt and compression outputs.",
   "optimizationPolicy": "waffle-program-size-v2"
 }
