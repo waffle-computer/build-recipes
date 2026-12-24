@@ -23,6 +23,7 @@ import { PYTHON_UPSTREAM_ARCHIVE } from "../../../tools/payloads/python-descript
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { staticLibraryNotices } from "../../../tools/static-libraries.ts"
+import { applySourcePatches, PATCH_LIST, sourcePatches } from "./source-patches.ts"
 import {
   CPYTHON,
   isPrunedLibPath,
@@ -126,11 +127,6 @@ export function verifyPythonSource(root: string, source: string): void {
     readFileSync(resolve(root, "third-party/cpython/provenance.json"), "utf8"),
   )
   assert.ok(receipt && typeof receipt === "object" && "sourceCorrespondence" in receipt)
-  assert.deepEqual(
-    "appliedPatches" in receipt ? receipt.appliedPatches : undefined,
-    [],
-    "Unmodified upstream CPython must not record private source patches",
-  )
   assert.ok(receipt.sourceCorrespondence && typeof receipt.sourceCorrespondence === "object")
   for (const [path, hash] of Object.entries(receipt.sourceCorrespondence)) {
     assert.equal(sha256(readFileSync(resolve(source, path))), hash, path)
@@ -228,6 +224,7 @@ export async function preparePythonSource(
   cpSync(prepared, source, { recursive: true, errorOnExist: true, force: false })
   rmSync(resolve(source, SOURCE_RECEIPT_FILE), { force: true })
   verifyPythonSource(root, source)
+  applySourcePatches(source, sourcePatches(PATCH_LIST.INTERPRETER))
   const initialLib = resolve(work, "initial-Lib")
   cpSync(resolve(source, "Lib"), initialLib, { recursive: true, errorOnExist: true, force: false })
   return { source, initialLib }

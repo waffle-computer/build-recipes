@@ -10,9 +10,11 @@ import { fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
 import { createPythonPayload, PYTHON_ARGV0 } from "../src/python-payload.ts"
 import { serveTestFiles } from "./assets-server.ts"
 import { cases, publicUsageCases, publicUsageSources, sources } from "./cases.ts"
+import { subprocessCases } from "./subprocess-case.ts"
 import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "./node-worker-host.ts"
 
 const decoder = new TextDecoder()
+const subprocessModes = subprocessCases.modes.concat(subprocessCases.nodeModes)
 const encoder = new TextEncoder()
 
 async function seedGuestScripts(runtime: Runtime): Promise<void> {
@@ -78,6 +80,21 @@ async function runPublicUsageCases(runtime: Runtime): Promise<void> {
       continue
     }
     assert.equal(actualStderr, item.stderr ?? "", item.name)
+  }
+}
+
+async function runSubprocessCases(runtime: Runtime): Promise<void> {
+  await runtime.filesystem.writeFile("/home/guest/children.py", subprocessCases.script)
+  for (const { mode, stdout } of subprocessModes) {
+    const run = await runtime.run("/usr/bin/python", ["children.py", mode], {
+      cwd: "/home/guest",
+      env: { PYTHONDONTWRITEBYTECODE: "1" },
+      deadlineMs: 120_000,
+    })
+    const stderr = decoder.decode(run.stderr.bytes)
+    assert.equal(decoder.decode(run.stdout.bytes), `${stdout.join("\n")}\n`, `${mode}: ${stderr}`)
+    assert.equal(stderr, "", mode)
+    assert.equal(run.exit?.kind === "exited" ? run.exit.code : -1, 0, mode)
   }
 }
 
@@ -185,11 +202,12 @@ async function main(): Promise<void> {
     assert.equal(getFetchCount(), 1, "Repeated Python runs must reuse the loaded module")
     await runAliasChecks(runtime)
     await runPublicUsageCases(runtime)
+    await runSubprocessCases(runtime)
     console.log(
       JSON.stringify({
         engine: "Node",
         node: process.version,
-        cases: cases.length + publicUsageCases.length + 2,
+        cases: cases.length + publicUsageCases.length + subprocessModes.length + 2,
         fetchCount: getFetchCount(),
       }),
     )

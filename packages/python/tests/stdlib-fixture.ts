@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
 import { pythonSource, sha256 } from "../scripts/python-source.ts"
+import { PATCH_LIST, sourcePatches } from "../scripts/source-patches.ts"
 import {
   archiveName,
   assertSelectedLibPaths,
@@ -96,7 +97,7 @@ export function producerFixture(
     stdlib: toReleaseStdlibDescriptor(descriptor),
     cpython: pythonSource.revision,
     source: pythonSource,
-    appliedPatches: [],
+    appliedPatches: sourcePatches(PATCH_LIST.INTERPRETER),
     startupRouteId: pythonStartupRouteId,
     profile: "shared",
     interpreterBytes: input.length,

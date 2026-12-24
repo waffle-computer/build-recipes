@@ -33,7 +33,7 @@ reference lazy hydration contract against a verified `PythonStdlib` descriptor:
 ## Stage an accepted producer artifact
 
 The producer's output directory is an intermediate artifact. The staging helper verifies the
-externally accepted producer receipt SHA-256, pinned unmodified CPython identity, libc profile
+externally accepted producer receipt SHA-256, pinned CPython identity and patches, libc profile
 admission (`python-cpython-c` / `waffle-process.o`), all 636 selected payload entries (excluding
 `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo`), interpreter
 admission and memory cap, and the receipt's asset hashes before copying anything. The original

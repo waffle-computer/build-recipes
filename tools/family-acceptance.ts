@@ -2,6 +2,7 @@ import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
+import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import { errorText } from "./browser/error-text.ts"
 import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
@@ -1126,6 +1127,30 @@ async function runPythonAsyncioAcceptance(session: FamilyAcceptanceSession): Pro
   )
 }
 
+async function runPythonSubprocessAcceptance(
+  session: FamilyAcceptanceSession,
+  modes: readonly SubprocessMode[],
+): Promise<void> {
+  await session.filesystem.mkdirp("/accept-python")
+  await session.filesystem.writeFile("/accept-python/children.py", subprocessCases.script)
+  for (const { mode, stdout } of modes) {
+    const run = await session.runtime.run(
+      PYTHON_CONTRACT.installPath,
+      ["/accept-python/children.py", mode],
+      { cwd: "/accept-python", env: { PYTHONDONTWRITEBYTECODE: "1" }, deadlineMs: 120_000 },
+    )
+    const actual = decoder.decode(run.stdout.bytes)
+    const stderr = decoder.decode(run.stderr.bytes)
+    assert(
+      run.exit?.kind === "exited" &&
+        run.exit.code === 0 &&
+        stderr === "" &&
+        actual === `${stdout.join("\n")}\n`,
+      `Python subprocess mode ${mode} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(actual)} stderr=${JSON.stringify(stderr)}`,
+    )
+  }
+}
+
 async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-python")
   await session.filesystem.writeFile("/accept-python/input.txt", "hello-python\n")
@@ -1176,6 +1201,7 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
   }
 
   await runPythonAsyncioAcceptance(session)
+  await runPythonSubprocessAcceptance(session, subprocessCases.modes)
   assert(
     session.pythonNetwork !== undefined,
     "Python browser acceptance requires in-page DNS and UDP egress context",
@@ -1215,6 +1241,12 @@ const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
     name: "python lazy stdlib, aliases, argv0, sockets, and DNS",
     family: "python",
     run: runPythonAcceptance,
+  },
+  {
+    name: "python subprocess below a lowered descriptor limit",
+    family: "python",
+    needs: ["dash"],
+    run: (session) => runPythonSubprocessAcceptance(session, subprocessCases.shellModes),
   },
   {
     name: "ripgrep single-threaded rg and threaded rg-threads",
