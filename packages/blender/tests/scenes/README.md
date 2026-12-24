@@ -106,7 +106,7 @@ variables, because some of them make Blender's test script overwrite its referen
 
 ## Running it
 
-You need Python 3, Bun, `oiiotool` on `PATH`, this repository with its dependencies, and
+You need Python 3, Bun, `jq`, `oiiotool` on `PATH`, this repository with its dependencies, and
 
 - Blender in a folder of its own, see below
 - the Blender source at the pinned commit, with its test files at `tests/files`
@@ -115,10 +115,11 @@ You need Python 3, Bun, `oiiotool` on `PATH`, this repository with its dependenc
   `globalThis.__WAFFLE_EXTRA_RECEIPTS__` to `preparedReceipts`, which admits the Blender build. The
   tests use the Playwright version and browser of that checkout. Copy one build to every host.
 
-A hardware receipt names the SHA-256 of the released program, which `bun scripts/cli.ts stage`
-optimizes and writes to `dist/`. `bun scripts/cli.ts install` leaves the program from before that in
-`.build/install`, so a run with that folder can't be used for a receipt. Put the released program and
-its preparation receipt over a copy of the install:
+A hardware receipt names the SHA-256 of the released program. In `packages/blender`,
+`bun scripts/cli.ts stage` optimizes it and writes it to `dist/`. `bun scripts/cli.ts install` leaves
+the program from before that in `.build/install`, so a run with that folder can't be used for a
+receipt. Put the released program and its preparation receipt over a copy of the install. Run this
+and the commands below in `packages/blender/tests/scenes`:
 
 ```sh
 cp -r ../../.build/install release
@@ -126,16 +127,24 @@ cp ../../dist/blender.wasm release/
 jq '.operations[-1].receipt' ../../dist/blender-program.json >release/blender.receipt.json
 ```
 
+Render every category, each into a folder of its own. This is the command for `shadow`:
+
 ```sh
 python3 run-scenes.py shadow --output results/scene-shadow --native native/opengl \
   --install release --blender-source blender --waffle-os waffle-os
+```
+
+Then check them together. A set that lacks a category is refused:
+
+```sh
 bun check-scenes.ts results/scene-*
 ```
 
-The folder also gets `report.log`, `daemon.log` and a log of each launch, which are for reading and
-are not in the record. Blender's script puts its HTML report next to the folder. It writes the
-report again for every five scenes, so for a larger category the page covers only the last ones and
-says so.
+The folder also gets `report.log`, `daemon.log` and a log of each launch, which are not in the
+record. Keep the logs of the launches: `emit` reads them when Wink dropped work or a policy entry
+says that it does. The other two are only for reading. Blender's script puts its HTML report next to
+the folder. It writes the report again for every five scenes, so for a larger category the page
+covers only the last ones and says so.
 
 ## Native images
 

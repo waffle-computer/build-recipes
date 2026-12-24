@@ -602,6 +602,23 @@ describe("known failures at release", () => {
     })
   }
 
+  test("checks the second of two scenes under one ID by its own messages and pixels", () => {
+    const second = "integrator/b"
+    const other: KnownLimitation = { ...losing, scene: { ...losing.scene!, test: second } }
+    const verifyBoth = (change: Readonly<Record<string, unknown>>) =>
+      verify(
+        [receiptWith([lost(messages), { ...lost(messages), test: second, ...change }])],
+        [PC_NVIDIA_VULKAN],
+        { knownLimitations: [losing, other] },
+      )
+    expect(() => verifyBoth({})).not.toThrow()
+    const { lostWork } = lost(["wink-gl: error: something else", place])
+    expect(() => verifyBoth({ lostWork })).toThrow(/integrator\/b is worse .*something else/)
+    expect(() => verifyBoth({ native: { ...measured, failingPixels: 21 } })).toThrow(
+      /integrator\/b is worse .*native: 21 failing pixels, recorded 20/,
+    )
+  })
+
   test("rejects lost work that the entry does not name", () => {
     expect(() => verifyLosing(lost(messages), named)).toThrow(/recorded nothing/)
   })

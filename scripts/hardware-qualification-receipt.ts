@@ -308,7 +308,9 @@ function assertKnownFailuresCovered(
     `${label} lists known failures in "${suite.name}" that the policy does not name: ${uncovered}`,
   )
   for (const limitation of named) {
-    const failure = suite.knownFailures.find((entry) => entry.limitation === limitation.id)
+    const failure = suite.knownFailures.find(
+      (entry) => entry.limitation === limitation.id && entry.test === limitation.scene?.test,
+    )
     assert.ok(
       failure,
       `${label} does not list ${limitation.scene?.test} as a known failure (${limitation.id}). If it passes now, delete the entry from the hardware policy`,
