@@ -4,6 +4,7 @@
  * `hardware-qualification-receipt.ts` holds it to the policy again at release.
  */
 import assert from "node:assert/strict"
+import { isDeepStrictEqual } from "node:util"
 import { assertLowerHex64, assertNonEmptyString, assertPlainObject } from "../tools/json-strict.ts"
 import { assertBoolean, assertCount, indexUnique, parseArray } from "./evidence-parse.ts"
 import {
@@ -12,10 +13,16 @@ import {
   type KnownLimitation,
   type RecordedDifference,
 } from "./qualification-policy.ts"
-import { assertMeasurementAgrees, type ComparedFrame, type Comparison } from "./scene-harness.ts"
+import {
+  assertMeasurementAgrees,
+  type ComparedFrame,
+  type Comparison,
+  type LostWork,
+} from "./scene-harness.ts"
 
-const KNOWN_FAILURE_KEYS = ["test", "limitation", "image", ...COMPARISON_SIDES] as const
+const KNOWN_FAILURE_KEYS = ["test", "limitation", "image", ...COMPARISON_SIDES, "lostWork"] as const
 const MEASURED_KEYS = ["image", "passed", "failingPixels", "largestDifference"] as const
+const LOST_WORK_KEYS = ["messages", "logSha256"] as const
 
 export interface MeasuredComparison {
   readonly image: string
@@ -32,6 +39,8 @@ export interface KnownFailure {
   readonly image: string
   readonly reference: MeasuredComparison
   readonly native: MeasuredComparison
+  /** Null if the policy names no lost work for this scene. */
+  readonly lostWork: LostWork | null
 }
 
 function parseMeasured(value: unknown, label: string): MeasuredComparison {
@@ -50,6 +59,14 @@ function parseMeasured(value: unknown, label: string): MeasuredComparison {
   return comparison
 }
 
+function parseLostWork(value: unknown, label: string): LostWork | null {
+  if (value === null) return null
+  const lost = assertPlainObject(value, label, LOST_WORK_KEYS)
+  const messages = parseArray(lost.messages, `${label}.messages`, assertNonEmptyString)
+  assert.ok(messages.length > 0, `${label} names no message`)
+  return { messages, logSha256: assertLowerHex64(lost.logSha256, `${label}.logSha256`) }
+}
+
 function parseKnownFailure(value: unknown, label: string): KnownFailure {
   const row = assertPlainObject(value, label, KNOWN_FAILURE_KEYS)
   const test = assertNonEmptyString(row.test, `${label}.test`)
@@ -62,6 +79,7 @@ function parseKnownFailure(value: unknown, label: string): KnownFailure {
     image: assertLowerHex64(row.image, `${label}.image`),
     reference,
     native,
+    lostWork: parseLostWork(row.lostWork, `${label}.lostWork`),
   }
 }
 
@@ -76,11 +94,16 @@ function measured(comparison: Comparison): MeasuredComparison {
   return { image, passed, failingPixels, largestDifference }
 }
 
+export interface ComparedScene {
+  readonly frame: ComparedFrame
+  readonly native: Comparison
+  readonly lostWork: LostWork | null
+}
+
 export function describeKnownFailure(
   test: string,
   limitation: string,
-  frame: ComparedFrame,
-  native: Comparison,
+  { frame, native, lostWork }: ComparedScene,
 ): KnownFailure {
   return {
     test,
@@ -88,6 +111,7 @@ export function describeKnownFailure(
     image: frame.image,
     reference: measured(frame.reference),
     native: measured(native),
+    lostWork,
   }
 }
 
@@ -104,15 +128,23 @@ function worseThan(recorded: RecordedDifference, found: MeasuredComparison): rea
   return worse
 }
 
-/** Every way the scene is worse than the policy recorded it. */
+const listMessages = (messages: readonly string[]) => messages.join(" | ") || "nothing"
+
+function otherLoss(recorded: readonly string[], found: readonly string[]): readonly string[] {
+  if (isDeepStrictEqual(recorded.toSorted(), found.toSorted())) return []
+  return [`lost ${listMessages(found)}, recorded ${listMessages(recorded)}`]
+}
+
+/** Every way the scene is worse than the policy recorded it, or lost other work. */
 export function findRegressions(
   { scene }: KnownLimitation,
   failure: KnownFailure,
 ): readonly string[] {
   if (!scene) return []
-  return COMPARISON_SIDES.flatMap((side) =>
-    worseThan(scene.recorded[side], failure[side]).map((worse) => `${side}: ${worse}`),
+  const worse = COMPARISON_SIDES.flatMap((side) =>
+    worseThan(scene.recorded[side], failure[side]).map((reason) => `${side}: ${reason}`),
   )
+  return worse.concat(otherLoss(scene.lostWork ?? [], failure.lostWork?.messages ?? []))
 }
 
 function summarizeSide(side: ComparisonSide, found: MeasuredComparison): string {
@@ -122,5 +154,7 @@ function summarizeSide(side: ComparisonSide, found: MeasuredComparison): string 
 
 /** What this run measured, for the person running `emit`. */
 export function summarizeKnownFailure(failure: KnownFailure): string {
-  return COMPARISON_SIDES.map((side) => summarizeSide(side, failure[side])).join("; ")
+  const sides = COMPARISON_SIDES.map((side) => summarizeSide(side, failure[side]))
+  const lost = failure.lostWork ? [`lost work: ${listMessages(failure.lostWork.messages)}`] : []
+  return sides.concat(lost).join("; ")
 }

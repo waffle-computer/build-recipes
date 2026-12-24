@@ -70,6 +70,12 @@ attribution can turn such a scene into a skip.
 numbers and never counts it as passed, and the check fails if the scene passes or gets worse than
 `scripts/qualification-policy.ts` records.
 
+A run in which Wink drops work, such as a draw or a dispatch, gives no receipt. The one exception is
+a known failure whose policy entry has `lostWork`: the exact messages that Wink prints for that scene
+on that GPU. The launch that renders the scene must then print those messages and no others, so one
+loss more, one less or another reason stops the check. The other scenes of that launch are still
+compared pixel by pixel. The receipt records the messages and the SHA-256 of the launch's log.
+
 ## Checking the skipped scenes before a release
 
 A receipt can list scenes as skipped for a known limitation. `emit` checks that the attributed pixels
@@ -100,25 +106,45 @@ variables, because some of them make Blender's test script overwrite its referen
 
 ## Running it
 
-You need Python 3, Bun, `oiiotool` on `PATH`, this repository with its dependencies, and
+You need Python 3, Bun, `jq`, `oiiotool` on `PATH`, this repository with its dependencies, and
 
-- Blender, from `bun scripts/cli.ts install`
+- Blender in a folder of its own, see below
 - the Blender source at the pinned commit, with its test files at `tests/files`
 - the native images, one folder per category
 - a built Waffle OS checkout with its dependencies. Its session must add
   `globalThis.__WAFFLE_EXTRA_RECEIPTS__` to `preparedReceipts`, which admits the Blender build. The
   tests use the Playwright version and browser of that checkout. Copy one build to every host.
 
+A hardware receipt names the SHA-256 of the released program. In `packages/blender`,
+`bun scripts/cli.ts stage` optimizes it and writes it to `dist/`. `bun scripts/cli.ts install` leaves
+the program from before that in `.build/install`, so a run with that folder can't be used for a
+receipt. Put the released program and its preparation receipt over a copy of the install. Run this
+and the commands below in `packages/blender/tests/scenes`:
+
+```sh
+cp -r ../../.build/install release
+cp ../../dist/blender.wasm release/
+jq '.operations[-1].receipt' ../../dist/blender-program.json >release/blender.receipt.json
+```
+
+Render every category, each into a folder of its own. This is the command for `shadow`:
+
 ```sh
 python3 run-scenes.py shadow --output results/scene-shadow --native native/opengl \
-  --install ../../.build/install --blender-source blender --waffle-os waffle-os
+  --install release --blender-source blender --waffle-os waffle-os
+```
+
+Then check them together. A set that lacks a category is refused:
+
+```sh
 bun check-scenes.ts results/scene-*
 ```
 
-The folder also gets `report.log`, `daemon.log` and a log of each launch, which are for reading and
-are not in the record. Blender's script puts its HTML report next to the folder. It writes the
-report again for every five scenes, so for a larger category the page covers only the last ones and
-says so.
+The folder also gets `report.log`, `daemon.log` and a log of each launch, which are not in the
+record. Keep the logs of the launches: `emit` reads them when Wink dropped work or a policy entry
+says that it does. The other two are only for reading. Blender's script puts its HTML report next to
+the folder. It writes the report again for every five scenes, so for a larger category the page
+covers only the last ones and says so.
 
 ## Native images
 

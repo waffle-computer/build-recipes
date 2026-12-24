@@ -6,9 +6,11 @@ import { FAMILY } from "../tools/release-schema.ts"
 import { HARDWARE_VERDICT } from "./hardware-qualification-receipt.ts"
 import {
   COMPARISON_SIDES,
+  QUALIFICATION_POLICY_BY_FAMILY,
   HARDWARE_PROFILE,
   SCENE_MATRIX_SUITE,
   type ComparisonSide,
+  type KnownLimitation,
 } from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
@@ -21,19 +23,23 @@ import {
   failReference,
   KNOWN_FAILURE,
   knownFailureMatrix,
+  launchOf,
   LIMITED_PIXELS,
   LIMITED_SCENE,
   limitedMatrix,
   loseFrame,
+  loseWork,
   passingMatrix,
   PLANNED_SCENES,
   refuseComparison,
+  sceneRun,
   toleratePixels,
   writeMatrix,
   type FixtureAttribution,
   type FixtureComparisons,
   type FixtureMatrix,
 } from "./scene-matrix-fixture.ts"
+import { scoreSceneMatrix } from "./scene-matrix.ts"
 
 const { M1_METAL, PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
 const SOURCE_COMMIT = "1".repeat(40)
@@ -233,6 +239,7 @@ describe("a scene that the policy names as a known failure", () => {
         image: digest(`frame ${scene}`),
         reference: { image: reference.image, ...measured },
         native: { image: native!.image, ...measured },
+        lostWork: null,
       },
     ])
   })
@@ -315,6 +322,109 @@ describe("a scene that the policy names as a known failure", () => {
     const unfit = knownFailureMatrix(PC_NVIDIA_VULKAN)
     refuseComparison(comparisonsOf(unfit, scene).native!, "the frame cannot be read")
     expectFailed(unfit, /^integrator\/shading_offset: native: the frame cannot be read$/)
+  })
+})
+
+describe("work that the policy says a scene loses", () => {
+  const scene = PASSING_SCENE
+  const [category] = scene.split("/") as [string]
+  const DISPATCH = "wink-gl: warning: dispatch declined (11 storage buffers, the device takes 10)"
+  const PLACE = "wink-gl: warning: declined at gex_wgpu_gs_draw_slice:1"
+  const OTHER = "wink-gl: warning: dispatch declined (12 storage buffers, the device takes 10)"
+  const recorded = { failingPixels: 9, largestDifference: 15 }
+  const limitation: KnownLimitation = {
+    id: "lost-dispatch",
+    reason: "The device has too few storage buffers.",
+    profile: M1_METAL,
+    suite: SCENE_MATRIX_SUITE,
+    adapter: { vendor: "apple", architecture: "metal-3" },
+    scene: {
+      test: scene,
+      recorded: { reference: recorded, native: recorded },
+      lostWork: [DISPATCH, PLACE],
+    },
+  }
+  /** The scene fails as recorded, and its launch prints `messages`. */
+  const matrixLosing = (messages: readonly string[]) => {
+    const matrix = passingMatrix(M1_METAL)
+    for (const fail of Object.values(FAIL)) fail(matrix, scene, 9, KNOWN_FAILURE.maxError)
+    if (messages.length > 0) loseWork(matrix, category, launchOf(matrix, scene), messages)
+    return matrix
+  }
+  const score = (matrix: FixtureMatrix, limitations: readonly KnownLimitation[] = [limitation]) => {
+    const { sceneFolders: folders, attributions } = writeMatrix(directory, matrix)
+    const run = sceneRun(M1_METAL)
+    const inventorySha256 =
+      QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware.sceneInventorySha256![M1_METAL]
+    return scoreSceneMatrix({ folders, attributions, run, inventorySha256, limitations })
+  }
+
+  test("lists the scene with its messages and the digest of the log", () => {
+    // Another order of the same messages is the same loss.
+    const matrix = matrixLosing([PLACE, DISPATCH])
+    const log = matrix.folders[category]!.logs[launchOf(matrix, scene)]!
+    const { failed, passed, knownFailures } = score(matrix)
+    expect({ failed, passed }).toEqual({ failed: 0, passed: FULL_PLAN - 1 })
+    expect(knownFailures).toHaveLength(1)
+    expect(knownFailures[0]).toMatchObject({
+      test: scene,
+      lostWork: { messages: [DISPATCH, PLACE], logSha256: digest(log) },
+    })
+  })
+
+  test("still fails another scene of the same launch by its pixels", () => {
+    const matrix = matrixLosing([DISPATCH, PLACE])
+    const { blends } = matrix.folders[category]!.telemetry[launchOf(matrix, scene)]!
+    const names = (blends as string[]).map((blend) => `${category}/${blend.replace(".blend", "")}`)
+    const neighbour = names.find((name) => name !== scene)!
+    failReference(matrix, neighbour, 1, KNOWN_FAILURE.maxError)
+    expect(score(matrix).failures).toEqual([`${neighbour}: differs`])
+  })
+
+  const unknown = "lost work that the policy does not name"
+  const missing = "did not lose what the policy names"
+  const refusals: readonly (readonly [string, readonly string[], string])[] = [
+    ["one loss more", [DISPATCH, PLACE, OTHER], `${unknown}: ${OTHER}`],
+    ["the same loss twice", [DISPATCH, PLACE, DISPATCH], `${unknown}: ${DISPATCH}`],
+    ["one loss less", [DISPATCH], `${missing}: ${PLACE}`],
+    ["another reason", [OTHER, PLACE], `${unknown}: ${OTHER}`],
+  ]
+  for (const [name, messages, reason] of refusals) {
+    test(`refuses ${name}`, () => {
+      expect(() => score(matrixLosing(messages))).toThrow(reason)
+    })
+  }
+
+  test("refuses a run without the loss, with or without a log", () => {
+    const matrix = matrixLosing([])
+    expect(() => score(matrix)).toThrow(/no such file/)
+    loseWork(matrix, category, launchOf(matrix, scene), [])
+    expect(() => score(matrix)).toThrow(`${missing}: ${DISPATCH} | ${PLACE}`)
+  })
+
+  test("refuses the loss in another launch or in a probe", () => {
+    const launch = launchOf(matrixLosing([]), scene)
+    for (const other of [launch - 1, launch + 2]) {
+      const matrix = matrixLosing([DISPATCH, PLACE])
+      loseWork(matrix, category, other, [DISPATCH, PLACE])
+      expect(() => score(matrix)).toThrow(`${unknown}: ${DISPATCH} | ${PLACE}`)
+    }
+  })
+
+  test("refuses the loss without an entry that covers this GPU", () => {
+    expect(() => score(matrixLosing([DISPATCH, PLACE]), [])).toThrow(unknown)
+  })
+
+  test("refuses a log that does not hold as many losses as the script counted", () => {
+    const matrix = matrixLosing([DISPATCH, PLACE])
+    matrix.folders[category]!.logs[launchOf(matrix, scene)] = DISPATCH
+    expect(() => score(matrix)).toThrow(/lost 2, but its log has 1$/)
+  })
+
+  test("stops when the scene passes, so that the entry gets deleted", () => {
+    const matrix = passingMatrix(M1_METAL)
+    loseWork(matrix, category, launchOf(matrix, scene), [DISPATCH, PLACE])
+    expect(() => score(matrix)).toThrow(/known failures pass now, delete their entries/)
   })
 })
 

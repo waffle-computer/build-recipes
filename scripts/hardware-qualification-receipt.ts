@@ -35,7 +35,7 @@ import {
   type SkippedTest,
 } from "./scene-matrix.ts"
 
-export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/3" as const
+export const HARDWARE_RECEIPT_SCHEMA = "waffle-hardware-qualification/4" as const
 /** Repo-root directory of committed receipts; outside every family's build inputs. */
 export const HARDWARE_RECEIPT_ROOT = "qualification/hardware"
 /**
@@ -308,7 +308,9 @@ function assertKnownFailuresCovered(
     `${label} lists known failures in "${suite.name}" that the policy does not name: ${uncovered}`,
   )
   for (const limitation of named) {
-    const failure = suite.knownFailures.find((entry) => entry.limitation === limitation.id)
+    const failure = suite.knownFailures.find(
+      (entry) => entry.limitation === limitation.id && entry.test === limitation.scene?.test,
+    )
     assert.ok(
       failure,
       `${label} does not list ${limitation.scene?.test} as a known failure (${limitation.id}). If it passes now, delete the entry from the hardware policy`,
