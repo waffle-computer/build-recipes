@@ -151,10 +151,40 @@ test.skipIf(ccache === null)("ccache hits for a new key, and misses for a new fi
   assert.deepEqual(compileAnswer(ccache, added), { answer: 2, directHits: 0 })
 })
 
-test("a linked file is copied as the file it names", () => {
-  const png = storeEntry("png-1", { "lib/libpng16.a": "archive" })
+test("a linked file is copied as the file it names, as libpng's two are", () => {
+  const png = storeEntry("png-1", {
+    "lib/libpng16.a": "archive",
+    "lib/pkgconfig/libpng16.pc": "pc",
+  })
   symlinkSync("libpng16.a", join(png, "lib/libpng.a"))
-  assert.equal(readFileSync(join(viewAll(png)("png"), "lib/libpng.a"), "utf8"), "archive")
+  symlinkSync("libpng16.pc", join(png, "lib/pkgconfig/libpng.pc"))
+  const copy = viewAll(png)("png")
+  assert.equal(readFileSync(join(copy, "lib/libpng.a"), "utf8"), "archive")
+  assert.equal(readFileSync(join(copy, "lib/pkgconfig/libpng.pc"), "utf8"), "pc")
+})
+
+/** Other libraries would change too, so an untouched view shows that nothing was written. */
+function refuses(link: string, target: string, message: RegExp): void {
+  const files = { "include/png/png.h": "", "lib/libpng16.a": "" }
+  const png = viewAll(storeEntry("png-1", files), storeEntry("zlib-1", { "zlib.txt": "old" }))
+  const linked = storeEntry("png-2", files)
+  symlinkSync(target, join(linked, link))
+  assert.throws(() => viewAll(storeEntry("zlib-2", { "zlib.txt": "new" }), linked), message)
+  assert.deepEqual(readdirSync(view).toSorted(), [basename(png("png")), basename(png("zlib"))])
+  assert.equal(readFileSync(join(png("zlib"), "zlib.txt"), "utf8"), "old")
+}
+
+test("a linked header is refused, and the view stays as it was", () => {
+  refuses(
+    "include/png/alias.h",
+    "png.h",
+    /^AssertionError.*: png has a link in an include folder: include\/png\/alias\.h$/,
+  )
+})
+
+test("a link to a folder is refused, and the view stays as it was", () => {
+  refuses("lib/current", ".", /^AssertionError.*: png links to a folder: lib\/current$/)
+  refuses("include/libpng16", "png", /: png has a link in an include folder: include\/libpng16$/)
 })
 
 test("a store path in a binary file is an error, not a silent edit", () => {

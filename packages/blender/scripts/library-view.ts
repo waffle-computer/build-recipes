@@ -1,18 +1,51 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join, relative } from "node:path"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  type Dirent,
+} from "node:fs"
+import { dirname, join, relative, sep } from "node:path"
 
 /** The installed libraries by name: each one's prefix, in the store or in a view. */
 export type LibraryPrefixes = ReadonlyMap<string, string>
 
 const FILE_LIST_DIGEST_LENGTH = 12
+const INCLUDE_FOLDER = "include"
+
+/** Every file and link below a folder. Links to folders are listed, not followed. */
+function entriesBelow(directory: string): readonly Dirent[] {
+  if (!existsSync(directory)) return []
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? entriesBelow(join(directory, entry.name)) : [entry],
+  )
+}
+
+function pathBelow(directory: string, entry: Dirent): string {
+  return relative(directory, join(entry.parentPath, entry.name))
+}
 
 function filesBelow(directory: string): readonly string[] {
-  if (!existsSync(directory)) return []
-  return readdirSync(directory, { recursive: true, withFileTypes: true })
-    .filter((entry) => !entry.isDirectory())
-    .map((entry) => relative(directory, join(entry.parentPath, entry.name)))
+  return entriesBelow(directory).map((entry) => pathBelow(directory, entry))
+}
+
+/**
+ * Refuse the links that a copy can't stand in for. A copy of a linked header is a second file to
+ * `#pragma once`, and ccache doesn't see the change. A link to a folder has no content to copy.
+ */
+function assertCopyable(name: string, prefix: string): void {
+  for (const entry of entriesBelow(prefix)) {
+    if (!entry.isSymbolicLink()) continue
+    const path = pathBelow(prefix, entry)
+    const inInclude = dirname(path).split(sep).includes(INCLUDE_FOLDER)
+    assert.ok(!inInclude, `${name} has a link in an include folder: ${path}`)
+    assert.ok(!statSync(join(prefix, path)).isDirectory(), `${name} links to a folder: ${path}`)
+  }
 }
 
 /**
@@ -68,6 +101,7 @@ function syncPrefix(from: string, to: string, renames: LibraryPrefixes): void {
  * files of a library, by name or content, can change what ccache sees.
  */
 export function viewLibraries(root: string, stored: LibraryPrefixes): LibraryPrefixes {
+  for (const [name, prefix] of stored) assertCopyable(name, prefix)
   const views = new Map(
     Array.from(stored, ([name, prefix]) => [name, join(root, viewName(name, filesBelow(prefix)))]),
   )
