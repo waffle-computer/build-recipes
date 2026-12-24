@@ -3,7 +3,8 @@ CPython 3.15.2 (WASI): build subprocess on posix_spawn().
 subprocess refuses every WASI build, and configure leaves out the _posixsubprocess module it needs.
 Waffle's C library starts programs with posix_spawn(). fork() would need a transform that makes the
 whole interpreter bigger and slower. So build the module and give do_fork_exec(), the one function
-that forks, a second version for WASI. preexec_fn cannot work without fork() and is refused.
+that forks, a second version for WASI. preexec_fn cannot work without fork(), nor user, group and
+extra_groups with posix_spawn(), so they are refused.
 configure is patched in step with configure.ac so no autoreconf is needed.
 
 --- a/configure.ac
@@ -63,7 +64,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
                      os.close(errpipe_write)
 --- a/Modules/_posixsubprocess.c
 +++ b/Modules/_posixsubprocess.c
-@@ -35,6 +35,12 @@
+@@ -35,6 +35,16 @@
  
  #include "posixmodule.h"
  
@@ -71,12 +72,16 @@ configure is patched in step with configure.ac so no autoreconf is needed.
 +#  include <signal.h>
 +#  include <spawn.h>              // posix_spawn()
 +#  include <wasi/api.h>           // __wasi_fd_prestat_get()
++/* CPython has no fork hooks without fork(). Only preexec_fn, which is refused
++ * here, would run them. */
++#  define PyOS_BeforeFork() ((void)0)
++#  define PyOS_AfterFork_Parent() ((void)0)
 +#endif
 +
  #ifdef _Py_MEMORY_SANITIZER
  # include <sanitizer/msan_interface.h>
  #endif
-@@ -301,6 +307,8 @@
+@@ -301,6 +311,8 @@
  }
  
  
@@ -85,11 +90,49 @@ configure is patched in step with configure.ac so no autoreconf is needed.
  /* This function must be async-signal-safe as it is called from child_exec()
   * after fork() or vfork().
   */
-@@ -961,6 +969,191 @@
+@@ -961,6 +973,217 @@
      return 0;  /* Dead code to avoid a potential compiler warning. */
  }
  
 +#else /* __wasi__ */
++
++/* Closes a descriptor in the child, unless exec() does or the child keeps it. */
++static int
++add_close(posix_spawn_file_actions_t *actions, int fd,
++          int *fds_to_keep, Py_ssize_t fds_to_keep_len)
++{
++    __wasi_prestat_t prestat;
++    if (fd < 3 || fcntl(fd, F_GETFD) != 0
++        || _is_fd_in_sorted_fd_sequence(fd, fds_to_keep, fds_to_keep_len)
++        /* A program without the root folder finds no files. */
++        || __wasi_fd_prestat_get(fd, &prestat) == __WASI_ERRNO_SUCCESS)
++    {
++        return 0;
++    }
++    return posix_spawn_file_actions_addclose(actions, fd);
++}
++
++static int
++add_closes(posix_spawn_file_actions_t *actions,
++           int *fds_to_keep, Py_ssize_t fds_to_keep_len)
++{
++    int err = 0;
++    DIR *dir = opendir(FD_DIR);
++    if (dir == NULL) {
++        long max_fd = sysconf(_SC_OPEN_MAX);
++        for (int fd = 3; fd < max_fd && err == 0; fd++) {
++            err = add_close(actions, fd, fds_to_keep, fds_to_keep_len);
++        }
++        return err;
++    }
++    struct dirent *entry;
++    while (err == 0 && (entry = readdir(dir)) != NULL) {
++        err = add_close(actions, _pos_int_from_ascii(entry->d_name),
++                        fds_to_keep, fds_to_keep_len);
++    }
++    closedir(dir);
++    return err;
++}
 +
 +/* The file actions that leave the child with the descriptors child_exec()
 + * would. What is close-on-exec here, the parent's pipe ends among them, needs
@@ -112,22 +155,10 @@ configure is patched in step with configure.ac so no autoreconf is needed.
 +            err = posix_spawn_file_actions_adddup2(actions, fd, fd);
 +        }
 +    }
-+    if (!close_fds) {
++    if (err || !close_fds) {
 +        return err;
 +    }
-+    long max_fd = sysconf(_SC_OPEN_MAX);
-+    for (int fd = 3; fd < max_fd && err == 0; fd++) {
-+        __wasi_prestat_t prestat;
-+        if (fcntl(fd, F_GETFD) != 0
-+            || _is_fd_in_sorted_fd_sequence(fd, fds_to_keep, fds_to_keep_len)
-+            /* A program without the root folder finds no files. */
-+            || __wasi_fd_prestat_get(fd, &prestat) == __WASI_ERRNO_SUCCESS)
-+        {
-+            continue;
-+        }
-+        err = posix_spawn_file_actions_addclose(actions, fd);
-+    }
-+    return err;
++    return add_closes(actions, fds_to_keep, fds_to_keep_len);
 +}
 +
 +static int
@@ -277,7 +308,7 @@ configure is patched in step with configure.ac so no autoreconf is needed.
  /*[clinic input]
  _posixsubprocess.fork_exec as subprocess_fork_exec
      args as process_args: object
-@@ -1037,6 +1230,13 @@
+@@ -1037,6 +1260,21 @@
      int *c_fds_to_keep = NULL;
      Py_ssize_t fds_to_keep_len = PyTuple_GET_SIZE(py_fds_to_keep);
  
@@ -287,11 +318,19 @@ configure is patched in step with configure.ac so no autoreconf is needed.
 +                        "preexec_fn is not supported on WASI platforms");
 +        return NULL;
 +    }
++    if (uid_object != Py_None || gid_object != Py_None
++        || extra_groups_packed != Py_None)
++    {
++        PyErr_SetString(PyExc_ValueError,
++                        "user, group and extra_groups are not supported "
++                        "on WASI platforms");
++        return NULL;
++    }
 +#endif
      PyInterpreterState *interp = _PyInterpreterState_GET();
      if ((preexec_fn != Py_None) &&
          _PyInterpreterState_GetFinalizing(interp) != NULL)
-@@ -1305,7 +1505,7 @@
+@@ -1305,7 +1543,7 @@
          PyMem_Free(c_fds_to_keep);
      }
  
