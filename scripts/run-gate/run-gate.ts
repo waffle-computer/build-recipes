@@ -3,7 +3,6 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs"
 import { constants } from "node:os"
 import { join, relative } from "node:path"
 import { matchBunAllocatorCrash, type BunAllocatorCrash } from "./bun-allocator-crash.ts"
-import { labelledOutput } from "./labelled-output.ts"
 import { stopGroup } from "./process-group.ts"
 import type { FamilyBundleGateResult } from "../../tools/family-bundle.ts"
 import { withCargoHome } from "../../tools/offline/build-paths.ts"
@@ -30,33 +29,13 @@ export interface GateRunnerOptions {
   readonly summaryPath: string | undefined
   readonly log: (line: string) => void
   readonly mirrorOutput: boolean
-  /** Names the gate on every mirrored line, for gates that run side by side. */
-  readonly labelOutput: boolean
 }
 
-export const defaultGateRunnerOptions: GateRunnerOptions = {
+const defaultOptions: GateRunnerOptions = {
   runningBunVersion: process.versions.bun,
   summaryPath: process.env.GITHUB_STEP_SUMMARY,
   log: (line) => console.log(line),
   mirrorOutput: true,
-  labelOutput: false,
-}
-
-interface OutputMirror {
-  readonly add: (chunk: Buffer) => void
-  readonly end: () => void
-}
-
-const NO_MIRROR: OutputMirror = { add: () => {}, end: () => {} }
-
-function mirrorTo(
-  sink: NodeJS.WriteStream,
-  step: GateCommand,
-  { mirrorOutput, labelOutput }: GateRunnerOptions,
-): OutputMirror {
-  if (!mirrorOutput) return NO_MIRROR
-  if (labelOutput) return labelledOutput(step.name, (text) => sink.write(text))
-  return { ...NO_MIRROR, add: (chunk) => sink.write(chunk) }
 }
 
 export function stripTokens(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
@@ -88,16 +67,14 @@ function interceptSignals(stop: (signal: NodeJS.Signals) => void): () => void {
  * does not reach that group by itself: it is passed on, and takes its usual effect here once the
  * gate has stopped. The returned promise then never settles, so no other gate starts.
  */
-function spawnGate(step: GateCommand, options: GateRunnerOptions): Promise<FinishedGate> {
+function spawnGate(step: GateCommand, mirrorOutput: boolean): Promise<FinishedGate> {
   return new Promise((resolve, reject) => {
     let tail = ""
     let hung = false
     let stopping: Promise<void> | undefined
     let interruptedBy: NodeJS.Signals | undefined
-    const stdout = mirrorTo(process.stdout, step, options)
-    const stderr = mirrorTo(process.stderr, step, options)
-    const keep = (chunk: Buffer, mirror: OutputMirror) => {
-      mirror.add(chunk)
+    const keep = (chunk: Buffer, sink: NodeJS.WriteStream) => {
+      if (mirrorOutput) sink.write(chunk)
       tail = (tail + chunk.toString("utf8")).slice(-OUTPUT_TAIL_CHARS)
     }
     const stop = (signal: NodeJS.Signals) => {
@@ -118,8 +95,8 @@ function spawnGate(step: GateCommand, options: GateRunnerOptions): Promise<Finis
       stdio: ["inherit", "pipe", "pipe"],
       detached: true,
     })
-    child.stdout.on("data", (chunk: Buffer) => keep(chunk, stdout))
-    child.stderr.on("data", (chunk: Buffer) => keep(chunk, stderr))
+    child.stdout.on("data", (chunk: Buffer) => keep(chunk, process.stdout))
+    child.stderr.on("data", (chunk: Buffer) => keep(chunk, process.stderr))
     const onCap = () => {
       hung = true
       void stop("SIGTERM")
@@ -127,8 +104,6 @@ function spawnGate(step: GateCommand, options: GateRunnerOptions): Promise<Finis
     const cap = step.hangCapMs === undefined ? undefined : setTimeout(onCap, step.hangCapMs)
     const settle = async (report: () => void) => {
       clearTimeout(cap)
-      stdout.end()
-      stderr.end()
       await stopping
       if (interruptedBy) return
       release()
@@ -221,9 +196,9 @@ function failure(step: GateCommand, { hung, status }: FinishedGate): Error {
 export async function runGate(
   step: GateCommand,
   gates: FamilyBundleGateResult[],
-  options: GateRunnerOptions = defaultGateRunnerOptions,
+  options: GateRunnerOptions = defaultOptions,
 ): Promise<void> {
-  const first = await spawnGate(step, options)
+  const first = await spawnGate(step, options.mirrorOutput)
   if (passed(first)) {
     gates.push({ name: step.name, passed: true })
     return
@@ -235,7 +210,7 @@ export async function runGate(
       : matchBunAllocatorCrash({ ...first, testFile, runningBunVersion: options.runningBunVersion })
   if (!crash) throw failure(step, first)
   reportRetry(step, crash, options)
-  const retry = await spawnGate(step, options)
+  const retry = await spawnGate(step, options.mirrorOutput)
   if (!passed(retry)) throw failure(step, retry)
   gates.push({ name: step.name, passed: true })
 }

@@ -99,20 +99,19 @@ require("node:fs").writeFileSync("pid", child.pid + "\\n")`
   return { ...gate, step: { ...gate.step, args: ["-e", script], hangCapMs } }
 }
 
-/** Runs gates at once in another process, stops it, and returns the signal that ended it. */
+/** Runs a gate in another process, stops that process, and returns the signal that ended it. */
 async function stopRunner(
-  gates: readonly FakeGate[],
+  gate: FakeGate,
   signal: NodeJS.Signals,
 ): Promise<Bun.Subprocess["signalCode"]> {
   const module = JSON.stringify(join(import.meta.dirname, "run-gate.ts"))
   const script = `const { runGate } = await import(${module})
-const steps = ${JSON.stringify(gates.map(({ step }) => step))}
-await Promise.all(steps.map((step) => runGate(step, [])))`
+await runGate(${JSON.stringify(gate.step)}, [])`
   // SIGQUIT dumps core by default, and a limit of one byte turns that off.
   const parent = Bun.spawn(["prlimit", "--core=1", process.execPath, "-e", script], {
     stdout: "ignore",
   })
-  await until(() => gates.every((gate) => recordedPid(gate) !== undefined))
+  await until(() => recordedPid(gate) !== undefined)
   parent.kill(signal)
   await parent.exited
   return parent.signalCode
@@ -160,7 +159,6 @@ function runner(
     summaryPath: gate.summary,
     log: (line) => logs.push(line),
     mirrorOutput: false,
-    labelOutput: false,
   }
 }
 
@@ -290,7 +288,7 @@ describe("runGate", () => {
     "takes the gate's processes along when %s stops it",
     async (signal) => {
       const gate = shellGate("sleep 300 & echo $! > pid; wait", HANG_CAP_MS)
-      expect(await stopRunner([gate], signal)).toBe(signal)
+      expect(await stopRunner(gate, signal)).toBe(signal)
       await expectGone(gate)
     },
   )
@@ -299,19 +297,10 @@ describe("runGate", () => {
     "lets the gate stop what it started in another process group when %s stops it",
     async (signal) => {
       const gate = detachedChildGate(HANG_CAP_MS)
-      expect(await stopRunner([gate], signal)).toBe(signal)
+      expect(await stopRunner(gate, signal)).toBe(signal)
       await expectGone(gate)
     },
   )
-
-  test("a signal stops every gate that runs at the time", async () => {
-    // The first dies at once. The second ignores the request, and is killed only after a while.
-    const quick = shellGate("sleep 300 & echo $! > pid; wait", HANG_CAP_MS)
-    const slow = shellGate("trap '' TERM; echo $$ > pid; while :; do sleep 0.1; done", HANG_CAP_MS)
-    expect(await stopRunner([quick, slow], "SIGTERM")).toBe("SIGTERM")
-    await expectGone(quick)
-    await expectGone(slow)
-  })
 
   test("does not retry when the running Bun is not 1.4.4", async () => {
     const gate = fakeGate({ output: fixture("allocator-malloc-ci.txt"), status: 139, failures: 1 })
