@@ -193,6 +193,15 @@ jobs:
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
         run: ccache --show-stats
 
+      # A build marks what it reads. The rest is from older sources, up to 1.4 of 1.6 GiB.
+      - name: Drop compiled objects that this build did not use
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
+        run: |
+          set -euo pipefail
+          ccache --evict-older-than 1d
+          ccache --show-stats
+
       - name: Save compiled objects
         if: github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

@@ -28,9 +28,11 @@ test("only main saves Blender's compiled objects, before a test can fail", () =>
   expect(saves[0]?.if).toContain("github.ref == 'refs/heads/main'")
 
   const build = steps.findIndex((step) => step.run?.includes("cli.ts install"))
+  const evict = steps.findIndex((step) => step.run?.includes("--evict-older-than"))
   const save = steps.findIndex((step) => saves.includes(step))
   const firstTest = steps.findIndex((step) => step.run?.includes("test:limits"))
   expect(build).toBeGreaterThan(-1)
-  expect(save).toBeGreaterThan(build)
+  expect(evict).toBeGreaterThan(build)
+  expect(save).toBeGreaterThan(evict)
   expect(firstTest).toBeGreaterThan(save)
 })
