@@ -1,6 +1,7 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
+import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import { errorText } from "./browser/error-text.ts"
 import { threadBaseline, assertDepartedSiblingThreads } from "./threads/diagnostics.ts"
@@ -1110,6 +1111,21 @@ async function runPythonNetworkAcceptance(
   assert(await pythonNetwork.udp.allClosed(30_000), "Python UDP association outlived its socket")
 }
 
+async function runPythonAsyncioAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.writeFile("/accept-python/async-servers.py", asyncioCase.script)
+  const run = await session.runtime.run(
+    PYTHON_CONTRACT.installPath,
+    ["/accept-python/async-servers.py"],
+    { cwd: "/accept-python", env: { PYTHONDONTWRITEBYTECODE: "1" }, deadlineMs: 60_000 },
+  )
+  const stdout = decoder.decode(run.stdout.bytes)
+  const stderr = decoder.decode(run.stderr.bytes)
+  assert(
+    run.exit?.kind === "exited" && run.exit.code === 0 && stdout === asyncioCase.stdout,
+    `Python asyncio failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
+  )
+}
+
 async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-python")
   await session.filesystem.writeFile("/accept-python/input.txt", "hello-python\n")
@@ -1159,6 +1175,7 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
     )
   }
 
+  await runPythonAsyncioAcceptance(session)
   assert(
     session.pythonNetwork !== undefined,
     "Python browser acceptance requires in-page DNS and UDP egress context",

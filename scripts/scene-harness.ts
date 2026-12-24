@@ -36,6 +36,8 @@ import {
 const TELEMETRY_FILE = "telemetry.jsonl"
 const SUMMARY_FILE = "summary.json"
 const BLEND_SUFFIX = ".blend"
+/** Frames and images are 8-bit PNG files, whose channels `oiiotool` reads as 0 to 1. */
+const MAX_CHANNEL_VALUE = 255
 
 /** The last two are timing and console noise. They do not affect the score. */
 const INVOCATION_KEYS = [
@@ -116,6 +118,8 @@ export interface Comparison {
   readonly passed: boolean
   /** Pixels over the threshold, of which a passing comparison can have a few. */
   readonly failingPixels: number
+  /** In steps of an 8-bit channel. Null if `oiiotool` reported none. */
+  readonly largestDifference: number | null
   /** Digest of a line `<x> <y>` for each of them, row by row. */
   readonly failingPixelsSha256: string
 }
@@ -244,22 +248,46 @@ function parseReferenceOutcomes(
   return new Map(entries)
 }
 
+function parseLargestDifference(maxError: unknown, label: string): number | null {
+  if (maxError === null) return null
+  const valid = typeof maxError === "number" && Number.isFinite(maxError) && maxError >= 0
+  assert.ok(valid, `${label} must be a non-negative number or null`)
+  return Math.round(maxError * MAX_CHANNEL_VALUE)
+}
+
+/**
+ * A comparison fails only because of pixels over the threshold, and such a pixel has a difference.
+ * Holds for every comparison that was made, in the harness's output and in a receipt.
+ */
+export function assertMeasurementAgrees(
+  measured: Pick<Comparison, "passed" | "failingPixels" | "largestDifference">,
+  label: string,
+): void {
+  const { passed, failingPixels, largestDifference } = measured
+  assert.ok(passed || failingPixels > 0, `${label} failed with no failing pixels`)
+  const differs = largestDifference !== null && largestDifference > 0
+  assert.ok(failingPixels === 0 || differs, `${label} has failing pixels but no largest difference`)
+}
+
 function parseComparison(value: unknown, label: string): Comparison {
   const comparison = assertPlainObject(value, label, COMPARISON_KEYS)
   const passed = assertBoolean(comparison.passed, `${label}.passed`)
   const failingPixels = assertCount(comparison.failingPixels, `${label}.failingPixels`)
+  const largestDifference = parseLargestDifference(comparison.maxError, `${label}.maxError`)
   const incomparable =
     comparison.incomparable === null
       ? null
       : assertNonEmptyString(comparison.incomparable, `${label}.incomparable`)
   assert.ok(!passed || incomparable === null, `${label} passed without a comparison`)
-  const explained = passed || incomparable !== null || failingPixels > 0
-  assert.ok(explained, `${label} failed with no failing pixels`)
+  if (incomparable === null) {
+    assertMeasurementAgrees({ passed, failingPixels, largestDifference }, label)
+  }
   return {
     image: assertLowerHex64(comparison.image, `${label}.image`),
     incomparable,
     passed,
     failingPixels,
+    largestDifference,
     failingPixelsSha256: assertLowerHex64(
       comparison.failingPixelsSha256,
       `${label}.failingPixelsSha256`,

@@ -94,10 +94,10 @@ import { PAIR_PEERS } from "./ci-plan.ts"
 import {
   HARDWARE_RECEIPT_ROOT,
   isGitAncestor,
-  reportKnownLimitationSkips,
+  reportKnownLimitations,
   verifyHardwareQualification,
   type HardwareReceiptFile,
-  type KnownLimitationSkips,
+  type KnownLimitationReport,
 } from "./hardware-qualification-receipt.ts"
 import { QUALIFICATION_POLICY_BY_FAMILY, type HardwareRequirement } from "./qualification-policy.ts"
 import {
@@ -154,8 +154,8 @@ export interface AssembledReleaseResult {
   readonly families: readonly KnownFamily[]
   readonly payloadCount: number
   readonly sourceArchiveCount: number
-  /** Hardware tests skipped for a known limitation. They did not pass. */
-  readonly knownLimitations: readonly KnownLimitationSkips[]
+  /** Hardware tests skipped or failing for a known limitation. They did not pass. */
+  readonly knownLimitations: readonly KnownLimitationReport[]
 }
 
 interface VerifiedBrowserReceipt {
@@ -362,11 +362,11 @@ export interface CommittedHardwareReceiptCheck {
 
 /**
  * Verify the hardware receipts committed at the release commit for one family, and return the
- * tests they skip for a known limitation.
+ * tests that did not pass for a known limitation.
  */
 export function verifyCommittedHardwareReceipts(
   check: CommittedHardwareReceiptCheck,
-): readonly KnownLimitationSkips[] {
+): readonly KnownLimitationReport[] {
   const bound = verifyHardwareQualification({
     family: check.family,
     requirement: check.requirement,
@@ -374,7 +374,7 @@ export function verifyCommittedHardwareReceipts(
     receipts: committedHardwareReceipts(check.repoRoot, check.family, check.trackedBlobs),
     isReleaseAncestor: (commit) => isGitAncestor(check.repoRoot, commit, check.releaseCommit),
   })
-  return reportKnownLimitationSkips(bound, check.requirement.knownLimitation)
+  return reportKnownLimitations(bound, check.requirement.knownLimitations)
 }
 
 function releasedWasmSha256(bundle: VerifiedFamilyBundle): ReadonlyMap<string, string> {

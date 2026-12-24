@@ -24,7 +24,13 @@ CPython's emulated getpid archive, links Waffle's `waffle-sockets.o` and
 `--enable-ipv6` and `--disable-test-modules` (omitting CPython's internal C test extension modules
 `_testbuffer`, `_testcapi`, `_testclinic`, `_testclinic_limited`, `_testinternalcapi`,
 `_testlimitedcapi`, `_xxtestfuzz`, and `xxsubtype`, while leaving `configure`'s WASI default
-`ENSUREPIP=no` untouched). The verifier checks the retained imports,
+`ENSUREPIP=no` untouched). CPython's `Platforms/WASI/config.site-wasm32-wasi` answers "no" for calls
+that the stock WASI C library lacks. `scripts/config.site-waffle` is read after it and drops the
+answers that are wrong for Waffle's C library, so `configure` looks for `AF_UNIX`, `os.pipe`,
+`os.chmod`, `os.mkfifo`, `os.eventfd` and the others itself. A host that does not implement one of
+these calls returns an error. The standalone Node WASI runner does so for `chmod`: `os.chmod` and
+`shutil.copymode` raise `OSError` there, and `shutil.copy` raises after it has copied the bytes. Before,
+CPython skipped the call and reported success. The verifier checks the retained imports,
 including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
 `runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 
@@ -36,6 +42,9 @@ The payload contains 631 selected upstream `Lib` files (2,643 pristine `Lib` fil
 files under the excluded `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo` subtrees),
 `pybuilddir.txt`, and four generated files, totaling 636 entries. Those four are
 `_missing_stdlib_info.py`, the sysconfig module and JSON file, and `build-details.json`.
+CPython records its configure and compiler command lines in the two sysconfig files. The build
+replaces its own folders there with names such as `<cpython>`, `<sysroot>` and `<wasi-sdk>`, and
+rejects an archive that still names a folder of the build machine.
 `Lib/unittest`, `Lib/zoneinfo`, and `Lib/ensurepip` (including its bundled `pip` wheel) remain in
 the selected inventory; CPython's original unmodified source tree stays intact during
 `pythoninfo-host`, and pruning is driven at staging and notice generation time from one canonical

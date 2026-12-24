@@ -105,6 +105,28 @@ function tree(root: string, prefix: string, names: readonly string[]): TarEntry[
 
 export interface StagePythonPayloadOptions {
   readonly verifyComplete?: boolean
+  /** Replaces the build machine's folders in the generated sysconfig files. */
+  readonly logicalPaths?: (text: string) => string
+}
+
+/** An absolute path in a sysconfig value, after a quote, a separator or a flag such as `-L`. */
+const ABSOLUTE_PATH = /(?<=^|[\s'"=:,;(]|-[A-Z])\/([\w.@+-]+)\/[^\s'":,;)]*/gm
+/** Folders that mean the same on every machine and in the guest. */
+const COMMON_ROOTS: ReadonlySet<string> = new Set(["bin", "cross-build", "dev", "etc", "usr"])
+
+/** CPython records its configure and compiler command lines, which name the build's folders. */
+function assertNoBuildFolders(path: string, bytes: Uint8Array): void {
+  const text = Buffer.from(bytes).toString("utf8")
+  for (const [found, root = ""] of text.matchAll(ABSOLUTE_PATH)) {
+    assert.ok(COMMON_ROOTS.has(root), `${path} contains a path of the build machine: ${found}`)
+  }
+}
+
+function generatedEntries(root: string, logicalPaths = (text: string) => text): TarEntry[] {
+  return tree(root, generatedPrefix, generatedPythonFiles(root)).map((entry) => ({
+    ...entry,
+    bytes: Buffer.from(logicalPaths(Buffer.from(entry.bytes).toString("utf8"))),
+  }))
 }
 
 export function stagePythonPayload(
@@ -119,7 +141,7 @@ export function stagePythonPayload(
   if (options.verifyComplete !== false) assertSelectedLibPaths(selectedLib)
   const generated = resolve(host, BUILD_DIRECTORY)
   const entries = tree(initialLib, "Lib", selectedLib).concat(
-    tree(generated, generatedPrefix, generatedPythonFiles(generated)),
+    generatedEntries(generated, options.logicalPaths),
     [{ path: markerPath, mode: fileMode, bytes: marker }],
   )
   const archive = createDeterministicTarGz(entries)
@@ -146,6 +168,9 @@ function decode(archive: Buffer, expected?: PythonInventory, digest = sha256(arc
   const reader = new StdlibTar(expected ?? { tarBytes })
   reader.push(bytes)
   const files = reader.finish()
+  for (const [path, content] of files) {
+    if (path.startsWith(`${generatedPrefix}/`)) assertNoBuildFolders(path, content)
+  }
   const descriptor: PythonStdlib = {
     cpython: pythonSource.revision,
     argv0: pythonSource.argv0,
