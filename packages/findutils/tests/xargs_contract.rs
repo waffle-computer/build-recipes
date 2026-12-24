@@ -47,6 +47,32 @@ fn parses_input_and_batches_internal_echo() {
 }
 
 #[test]
+fn verbose_prints_the_command_as_a_shell_reads_it_and_no_environment() {
+    // GNU xargs 4.11 prints the same for all but the last, where it chooses double quotes.
+    for (args, input, expected) in [
+        (
+            vec!["-0", "-t", "true", "one two"],
+            &b"plain/x.y-z_1\0a b\0$HOME\0\0\"q\"\0a*b\0"[..],
+            &b"true 'one two' plain/x.y-z_1 'a b' '$HOME' '' '\"q\"' 'a*b'\n"[..],
+        ),
+        (vec!["-t", "-n1"], &b"a b"[..], &b"echo a\necho b\n"[..]),
+        (
+            vec!["-0", "-t", "true"],
+            &b"it's\0"[..],
+            &b"true 'it'\\''s'\n"[..],
+        ),
+    ] {
+        let result = xargs(&args, input);
+        assert_eq!(result.status.code(), Some(0), "{args:?}: {result:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stderr),
+            String::from_utf8_lossy(expected),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
 fn rejects_invalid_input_and_unsupported_modes() {
     for args in [
         vec!["-n0"],

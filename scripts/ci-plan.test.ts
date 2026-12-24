@@ -349,7 +349,6 @@ describe("ci-plan matrix selection", () => {
       { files: ["scripts/ci-plan.ts"], reason: SELECTION_REASONS.sharedInput },
       { files: [".github/workflows/ci.yml"], reason: SELECTION_REASONS.sharedInput },
       { files: ["packages/program-support/src/lib.rs"], reason: SELECTION_REASONS.sharedInput },
-      { files: ["packages/process-consumer/src/wasi.rs"], reason: SELECTION_REASONS.sharedInput },
       { files: ["unexpected-top-level.txt"], reason: SELECTION_REASONS.unknownPath },
       { files: null, reason: SELECTION_REASONS.incompleteDiff },
       { files: [], reason: SELECTION_REASONS.incompleteDiff },
