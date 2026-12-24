@@ -83,6 +83,8 @@ export interface FixtureFolder {
   /** Contents of each frame, by scene. */
   frames: Record<string, string>
   telemetry: Record<string, unknown>[]
+  /** What each launch printed, by its position in `telemetry`. */
+  logs: Record<number, string>
   summary: {
     blenderWasm: string
     blenderSha256: string
@@ -258,6 +260,7 @@ function passingFolder(
     browserVersion: browser.version,
     frames: Object.fromEntries(scenes.map((scene) => [scene, `frame ${category}/${scene}`])),
     telemetry,
+    logs: {},
     summary: {
       blenderWasm: "/run/install/blender.wasm",
       blenderSha256: wasmSha256,
@@ -347,6 +350,27 @@ export function refuseComparison(compared: FixtureComparison, incomparable: stri
   Object.assign(compared, comparison(compared.image, false, 0, null), { incomparable })
 }
 
+/** Position in the telemetry of the launch that ran the scene. */
+export function launchOf(matrix: FixtureMatrix, scene: string): number {
+  const [category, test] = splitScene(scene)
+  return matrix.folders[category]!.telemetry.findIndex(({ blends }) =>
+    (blends as string[]).includes(`${test}.blend`),
+  )
+}
+
+/** One launch prints these messages, and the script counts them. */
+export function loseWork(
+  matrix: FixtureMatrix,
+  category: string,
+  launch: number,
+  messages: readonly string[],
+): void {
+  const folder = matrix.folders[category]!
+  folder.telemetry[launch]!.drawDeclined = messages.length
+  categoryOf(matrix, category).telemetry.drawDeclined! += messages.length
+  folder.logs[launch] = ["Blender 5.1", ...messages, "Blender quit"].join("\n")
+}
+
 /** The comparison passes with this many pixels over the threshold. */
 export function toleratePixels(
   compared: FixtureComparison,
@@ -431,6 +455,10 @@ function writeFolder(
   const output = join(directory, `scene-${category}`)
   mkdirSync(join(output, "opengl", category), { recursive: true })
   for (const [path, content] of Object.entries(files)) writeFileSync(join(output, path), content)
+  for (const [launch, log] of Object.entries(folder.logs)) {
+    const blends = folder.telemetry[Number(launch)]!.blends as string[]
+    writeFileSync(join(output, `${launch}-${blends[0] ?? "gpu-info"}.log`), log)
+  }
   writeFileSync(join(output, "complete.json"), JSON.stringify(record))
   return output
 }

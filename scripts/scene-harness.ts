@@ -7,10 +7,12 @@
  *                    script's exit code, every scene's reference outcome, every frame's comparisons
  *                    with their failing pixels, the invocation count and the error totals
  *   complete.json    the digest of every frame, already read and checked by `checkSceneMatrix`
+ *   <n>-<blend>.log  what launch n printed, read only when the launch lost work or should have
  *
  * They describe the same run, so they must agree wherever they overlap.
  */
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { basename, join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
@@ -24,6 +26,7 @@ import type {
   CompletionRecord,
   NativeImages,
 } from "../packages/blender/tests/scenes/check-scenes.ts"
+import { lostWork } from "../packages/blender/tests/scenes/wink-log.ts"
 import {
   assertBoolean,
   assertCount,
@@ -36,6 +39,8 @@ import {
 const TELEMETRY_FILE = "telemetry.jsonl"
 const SUMMARY_FILE = "summary.json"
 const BLEND_SUFFIX = ".blend"
+/** Names the log of a launch that ran no scene. */
+const PROBE_LOG = "gpu-info"
 /** Frames and images are 8-bit PNG files, whose channels `oiiotool` reads as 0 to 1. */
 const MAX_CHANNEL_VALUE = 255
 
@@ -73,15 +78,8 @@ const CATEGORY_KEYS = [
   "comparisons",
   "telemetry",
 ] as const
-const HEALTH_TOTALS = [
-  "webgpuErrors",
-  "bindFailed",
-  "drawDeclined",
-  "pageErrors",
-  "timedOut",
-  "crashed",
-] as const
-const TOTAL_KEYS = ["invocations", ...HEALTH_TOTALS] as const
+const HEALTH_TOTALS = ["webgpuErrors", "bindFailed", "pageErrors", "timedOut", "crashed"] as const
+const TOTAL_KEYS = ["invocations", "drawDeclined", ...HEALTH_TOTALS] as const
 const COMPARISONS_KEYS = ["reference", "native"] as const
 const COMPARISON_KEYS = [
   "image",
@@ -131,10 +129,19 @@ export interface ComparedFrame {
   readonly native: Comparison | null
 }
 
+/** Work that Wink dropped in a scene for which the hardware policy names exactly that. */
+export interface LostWork {
+  readonly messages: readonly string[]
+  /** Digest of the log of the launch, which can have run other scenes as well. */
+  readonly logSha256: string
+}
+
 export interface RecordedScene {
   readonly scene: string
   /** Null if the scene rendered no frame. */
   readonly frame: ComparedFrame | null
+  /** Null if the policy names no lost work for the scene. */
+  readonly lostWork: LostWork | null
 }
 
 export interface ReadHarnessOptions {
@@ -142,16 +149,28 @@ export interface ReadHarnessOptions {
   readonly wasmSha256: string
   readonly adapter: { readonly vendor: string; readonly architecture: string }
   readonly nativeImages: NativeImages
+  /** The messages about lost work that the policy names, by scene. */
+  readonly knownLosses: ReadonlyMap<string, readonly string[]>
 }
 
 interface InvokedScene {
   readonly scene: string
   readonly wroteFrame: boolean
+  readonly lostWork: LostWork | null
 }
 
-interface Summary {
+interface Launch {
+  readonly drawDeclined: number
+  readonly scenes: readonly InvokedScene[]
+}
+
+interface Totals {
   readonly invocations: number
-  readonly scenes: readonly RecordedScene[]
+  readonly drawDeclined: number
+}
+
+interface Summary extends Totals {
+  readonly scenes: readonly Omit<RecordedScene, "lostWork">[]
 }
 
 type Frames = CompletionRecord["results"]
@@ -175,7 +194,6 @@ function invocationProblems(
     ["crash", assertBoolean(invocation.crashed, `${label}.crashed`)],
     ["WebGPU errors", assertCount(invocation.webgpuErrors, `${label}.webgpuErrors`) > 0],
     ["failed bindings", assertCount(invocation.bindFailed, `${label}.bindFailed`) > 0],
-    ["declined draws", assertCount(invocation.drawDeclined, `${label}.drawDeclined`) > 0],
     ["page errors", assertCount(invocation.pageErrorCount, `${label}.pageErrorCount`) > 0],
   ]
   return problems.filter(([, present]) => present).map(([problem]) => problem)
@@ -186,22 +204,82 @@ function frameFile(scene: string): string {
   return `tmp_${scene}0001.png`
 }
 
-/** Returns the scenes one invocation ran. A probe has no category and runs none. */
-function parseCleanInvocation(value: unknown, label: string): readonly InvokedScene[] {
+/** What is in `messages` beyond `others`, counting repeats. */
+function surplus(messages: readonly string[], others: readonly string[]): readonly string[] {
+  const left = Array.from(others)
+  return messages.filter((message) => {
+    const index = left.indexOf(message)
+    if (index >= 0) left.splice(index, 1)
+    return index < 0
+  })
+}
+
+/**
+ * Hold the launch to the losses that the policy names for its scenes. Returns the digest of its log,
+ * or null if nothing was lost and nothing had to be.
+ */
+function checkLostWork(
+  log: string,
+  counted: number,
+  known: readonly string[],
+  label: string,
+): string | null {
+  if (counted === 0 && known.length === 0) return null
+  const bytes = readFileSync(log)
+  const found = lostWork(bytes.toString("utf8"))
+  assert.ok(found.length === counted, `${label} lost ${counted}, but its log has ${found.length}`)
+  const unknown = surplus(found, known)
+  assertNone(unknown, `${label} lost work that the policy does not name: ${unknown.join(" | ")}`)
+  const missing = surplus(known, found)
+  assertNone(missing, `${label} did not lose what the policy names: ${missing.join(" | ")}`)
+  return createHash("sha256").update(bytes).digest("hex")
+}
+
+interface InvocationSource {
+  readonly directory: string
+  /** Position in the telemetry, which also numbers the log. */
+  readonly index: number
+  readonly knownLosses: ReadHarnessOptions["knownLosses"]
+}
+
+/** Returns what one invocation ran and lost. A probe has no category and runs no scene. */
+function parseCleanInvocation(
+  value: unknown,
+  label: string,
+  { directory, index, knownLosses }: InvocationSource,
+): Launch {
   const invocation = assertPlainObject(value, label, INVOCATION_KEYS)
   const blends = parseArray(invocation.blends, `${label}.blends`, assertNonEmptyString)
   const subject = blends.length > 0 ? `${String(invocation.category)}: ${blends}` : "probe"
   const problems = invocationProblems(invocation, label)
   assertNone(problems, `${label} (${subject}) did not end cleanly: ${problems}`)
-  if (blends.length === 0) return []
+
+  const names = blends.map((blend) => {
+    assert.ok(blend.endsWith(BLEND_SUFFIX), `${label} names "${blend}", which is not a .blend file`)
+    return blend.slice(0, -BLEND_SUFFIX.length)
+  })
+  const known = names.flatMap(
+    (name) => knownLosses.get(`${String(invocation.category)}/${name}`) ?? [],
+  )
+  // `browser-daemon.ts` names the log by position and first scene.
+  const log = join(directory, `${index}-${blends[0] ?? PROBE_LOG}.log`)
+  const drawDeclined = assertCount(invocation.drawDeclined, `${label}.drawDeclined`)
+  const logSha256 = checkLostWork(log, drawDeclined, known, `${label} (${subject})`)
+  if (blends.length === 0) return { drawDeclined, scenes: [] }
+
   const category = assertNonEmptyString(invocation.category, `${label}.category`)
   const outputs = parseArray(invocation.outputFiles, `${label}.outputFiles`, assertNonEmptyString)
   const written = new Set(outputs.map((path) => basename(path)))
-  return blends.map((blend) => {
-    assert.ok(blend.endsWith(BLEND_SUFFIX), `${label} names "${blend}", which is not a .blend file`)
-    const scene = blend.slice(0, -BLEND_SUFFIX.length)
-    return { scene: `${category}/${scene}`, wroteFrame: written.has(frameFile(scene)) }
+  const scenes = names.map((name) => {
+    const scene = `${category}/${name}`
+    const messages = knownLosses.get(scene)
+    return {
+      scene,
+      wroteFrame: written.has(frameFile(name)),
+      lostWork: messages && logSha256 ? { messages, logSha256 } : null,
+    }
   })
+  return { drawDeclined, scenes }
 }
 
 function assertSameHardware(value: unknown, label: string, options: ReadHarnessOptions): void {
@@ -325,12 +403,15 @@ function joinFrame(
   return { image, ...compared }
 }
 
-/** Check the category's totals and return its invocation count. */
-function parseHealthyTotals(value: unknown, label: string): number {
+/** Check the category's totals and return those that the telemetry has to add up to. */
+function parseHealthyTotals(value: unknown, label: string): Totals {
   const totals = assertPlainObject(value, label, TOTAL_KEYS)
   const problems = HEALTH_TOTALS.filter((name) => assertCount(totals[name], `${label}.${name}`) > 0)
   assertNone(problems, `${label} did not end cleanly: ${problems}`)
-  return assertCount(totals.invocations, `${label}.invocations`)
+  return {
+    invocations: assertCount(totals.invocations, `${label}.invocations`),
+    drawDeclined: assertCount(totals.drawDeclined, `${label}.drawDeclined`),
+  }
 }
 
 function parseCategory(
@@ -341,7 +422,7 @@ function parseCategory(
 ): Summary {
   const entry = assertPlainObject(value, label, CATEGORY_KEYS)
   const category = assertNonEmptyString(entry.category, `${label}.category`)
-  const invocations = parseHealthyTotals(entry.telemetry, `${label}.telemetry`)
+  const totals = parseHealthyTotals(entry.telemetry, `${label}.telemetry`)
   const outcomes = parseReferenceOutcomes(entry.vsReference, `${label}.vsReference`)
   const tests = Array.from(outcomes)
 
@@ -366,7 +447,7 @@ function parseCategory(
       `${label}.comparisons.${test}`,
     ),
   }))
-  return { invocations, scenes }
+  return { ...totals, scenes }
 }
 
 function parseSummary(
@@ -387,6 +468,7 @@ function parseSummary(
   )
   return {
     invocations: categories.reduce((sum, { invocations }) => sum + invocations, 0),
+    drawDeclined: categories.reduce((sum, { drawDeclined }) => sum + drawDeclined, 0),
     scenes: categories.flatMap(({ scenes }) => scenes),
   }
 }
@@ -406,12 +488,22 @@ export function readHarnessOutput(
     lines.length === summary.invocations,
     `${telemetryFile} has ${lines.length} invocations but the harness counted ${summary.invocations}`,
   )
-  const invoked = lines.flatMap((line, index) =>
-    parseCleanInvocation(parseStrictJson(line), `${telemetryFile}:${index + 1}`),
+  const launches = lines.map((line, index) =>
+    parseCleanInvocation(parseStrictJson(line), `${telemetryFile}:${index + 1}`, {
+      directory,
+      index,
+      knownLosses: options.knownLosses,
+    }),
+  )
+  const drawDeclined = launches.reduce((sum, launch) => sum + launch.drawDeclined, 0)
+  assert.ok(
+    drawDeclined === summary.drawDeclined,
+    `${telemetryFile} has ${drawDeclined} declined draws but the harness counted ${summary.drawDeclined}`,
   )
 
+  const invoked = launches.flatMap(({ scenes }) => scenes)
   const ran = indexUnique(invoked, (entry) => entry.scene, telemetryFile)
-  for (const { scene, frame } of summary.scenes) {
+  const recorded = summary.scenes.map(({ scene, frame }) => {
     const invocation = ran.get(scene)
     assert.ok(invocation, `${summaryFile} records "${scene}", which ${telemetryFile} never ran`)
     ran.delete(scene)
@@ -419,8 +511,9 @@ export function readHarnessOutput(
       invocation.wroteFrame === (frame !== null),
       `${summaryFile} disagrees with ${telemetryFile} on whether "${scene}" rendered a frame`,
     )
-  }
+    return { scene, frame, lostWork: invocation.lostWork }
+  })
   const unrecorded = Array.from(ran.keys())
   assertNone(unrecorded, `${summaryFile} has no outcome for scenes that ran: ${unrecorded}`)
-  return summary.scenes
+  return recorded
 }

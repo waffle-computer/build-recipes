@@ -50,7 +50,12 @@ import {
   indexUnique,
   parseArray,
 } from "./evidence-parse.ts"
-import { describeKnownFailure, findRegressions, type KnownFailure } from "./known-scene-failure.ts"
+import {
+  describeKnownFailure,
+  findRegressions,
+  type ComparedScene,
+  type KnownFailure,
+} from "./known-scene-failure.ts"
 import type { KnownLimitation } from "./qualification-policy.ts"
 import {
   readHarnessOutput,
@@ -311,10 +316,9 @@ function attributableTo({ limitations }: ScoreSceneMatrixOptions): readonly stri
 function acceptKnownFailure(
   scene: string,
   limitation: KnownLimitation,
-  frame: ComparedFrame,
-  native: Comparison,
+  { frame, native, lostWork }: ComparedScene,
 ): SceneOutcome {
-  const failure = describeKnownFailure(scene, limitation.id, frame, native)
+  const failure = describeKnownFailure(scene, limitation.id, { frame, native, lostWork })
   const regressions = findRegressions(limitation, failure)
   if (regressions.length === 0) return { kind: SCENE_OUTCOME.KNOWN_FAILURE, failure }
   return failed(`worse than the known failure ${limitation.id}: ${regressions.join(", ")}`)
@@ -372,7 +376,7 @@ function findObstacle({ reference, native }: ComparedFrame): string | null {
 
 /** Scores one scene. `attributions` loses the record it consumes, so leftovers are detectable. */
 function scoreScene(
-  { scene, frame }: RecordedScene,
+  { scene, frame, lostWork }: RecordedScene,
   attributions: Map<string, Attribution>,
   options: ScoreSceneMatrixOptions,
 ): SceneOutcome {
@@ -387,7 +391,7 @@ function scoreScene(
   if (reference.passed && (native === null || native.passed)) return { kind: SCENE_OUTCOME.PASSED }
   if (!native) return failed("differs from the reference and has no native comparison")
   const known = options.limitations.find((limitation) => limitation.scene?.test === scene)
-  if (known) return acceptKnownFailure(scene, known, frame, native)
+  if (known) return acceptKnownFailure(scene, known, { frame, native, lostWork })
   if (attributableTo(options).length === 0) return failed("differs")
   const attribution = attributions.get(scene)
   if (!attribution) return failed("differs with no attribution")
@@ -419,6 +423,11 @@ function readScenes(
   nativeImages: NativeImages,
 ): ReadonlyMap<string, RecordedScene> {
   const { browser, wasmSha256, adapter } = options.run
+  const knownLosses = new Map(
+    options.limitations.flatMap(({ scene }) =>
+      scene?.lostWork ? [[scene.test, scene.lostWork] as const] : [],
+    ),
+  )
   const { folders, problems } = checkSceneMatrix(options.folders)
   const reasons = folders.flatMap((folder) =>
     folder.interrupted ? [] : folder.problems.map((problem) => `${folder.directory}: ${problem}`),
@@ -431,7 +440,7 @@ function readScenes(
       record.browserVersion === browser.version,
       `${directory} ran in browser ${record.browserVersion} but the receipt says ${browser.version}`,
     )
-    return readHarnessOutput(directory, record, { wasmSha256, adapter, nativeImages })
+    return readHarnessOutput(directory, record, { wasmSha256, adapter, nativeImages, knownLosses })
   })
   return indexUnique(scenes, ({ scene }) => scene, "the scene folders")
 }

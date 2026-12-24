@@ -70,6 +70,12 @@ attribution can turn such a scene into a skip.
 numbers and never counts it as passed, and the check fails if the scene passes or gets worse than
 `scripts/qualification-policy.ts` records.
 
+A run in which Wink drops work, such as a draw or a dispatch, gives no receipt. The one exception is
+a known failure whose policy entry has `lostWork`: the exact messages that Wink prints for that scene
+on that GPU. The launch that renders the scene must then print those messages and no others, so one
+loss more, one less or another reason stops the check. The other scenes of that launch are still
+compared pixel by pixel. The receipt records the messages and the SHA-256 of the launch's log.
+
 ## Checking the skipped scenes before a release
 
 A receipt can list scenes as skipped for a known limitation. `emit` checks that the attributed pixels

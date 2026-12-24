@@ -13,6 +13,7 @@ import {
   type HardwareReceiptFile,
   type VerifyHardwareQualificationOptions,
 } from "./hardware-qualification-receipt.ts"
+import { summarizeKnownFailure } from "./known-scene-failure.ts"
 import { verifyCommittedHardwareReceipts } from "./program-release.ts"
 import {
   BLENDER_HARDWARE_GL_CHECKS,
@@ -488,6 +489,7 @@ describe("known failures at release", () => {
     image: "c".repeat(64),
     reference: measured,
     native: measured,
+    lostWork: null,
     ...overrides,
   })
   const receiptWith = (
@@ -570,6 +572,39 @@ describe("known failures at release", () => {
       expect(() => verifyNamed(receipt)).toThrow(message)
     })
   }
+
+  const messages = ["wink-gl: warning: no dispatch", "wink-gl: warning: declined at a:1"] as const
+  const losing: KnownLimitation = { ...named, scene: { ...named.scene!, lostWork: messages } }
+  const lost = (found: readonly string[]) =>
+    row({ lostWork: { messages: found, logSha256: "e".repeat(64) } })
+  const verifyLosing = (failure: unknown, entry: KnownLimitation = losing) =>
+    verify([receiptWith([failure])], [PC_NVIDIA_VULKAN], { knownLimitations: [entry] })
+
+  test("accepts and reports exactly the lost work that the entry names", () => {
+    const bound = verifyLosing(lost(messages))
+    expect(reportKnownLimitations(bound, [losing])[0]!.knownFailures).toEqual([lost(messages)])
+    expect(summarizeKnownFailure(bound[0]!.suites[0]!.knownFailures[0]!)).toEndWith(
+      `; lost work: ${messages.join(" | ")}`,
+    )
+  })
+
+  const [dispatch, place] = messages
+  const rejectedLosses: readonly (readonly [string, unknown, string])[] = [
+    ["one loss more", lost([dispatch, place, place]), `lost ${dispatch} | ${place} | ${place}`],
+    ["one loss less", lost([dispatch]), `lost ${dispatch}, recorded`],
+    ["another reason", lost(["wink-gl: warning: no draw", place]), "lost wink-gl: warning: no dr"],
+    ["no loss", row(), "lost nothing, recorded"],
+    ["an empty list", lost([]), "lostWork names no message"],
+  ]
+  for (const [name, failure, message] of rejectedLosses) {
+    test(`rejects ${name} where the entry names lost work`, () => {
+      expect(() => verifyLosing(failure)).toThrow(message)
+    })
+  }
+
+  test("rejects lost work that the entry does not name", () => {
+    expect(() => verifyLosing(lost(messages), named)).toThrow(/recorded nothing/)
+  })
 
   test("rejects a row whose two sides both claim a failure without a difference", () => {
     const nothing = { ...measured, failingPixels: 0, largestDifference: 0 }

@@ -14,6 +14,7 @@ import {
   failReference,
   LIMITED_SCENE,
   limitedMatrix,
+  loseWork,
   passingMatrix,
   toleratePixels,
   type FixtureFolder,
@@ -277,7 +278,6 @@ describe("runs that did not end cleanly", () => {
       [{ crashed: true }, "crash"],
       [{ webgpuErrors: 1 }, "WebGPU errors"],
       [{ bindFailed: 1 }, "failed bindings"],
-      [{ drawDeclined: 1 }, "declined draws"],
       [{ pageErrorCount: 1 }, "page errors"],
     ]
     const subjects = ["\\(probe\\)", "\\(hair: hair_basemesh_intercept\\.blend,.*\\)"]
@@ -291,14 +291,7 @@ describe("runs that did not end cleanly", () => {
   })
 
   test("refuses a nonzero total in the summary beside clean telemetry", () => {
-    const totals = [
-      "webgpuErrors",
-      "bindFailed",
-      "drawDeclined",
-      "pageErrors",
-      "timedOut",
-      "crashed",
-    ]
+    const totals = ["webgpuErrors", "bindFailed", "pageErrors", "timedOut", "crashed"]
     for (const total of totals) {
       const matrix = passingMatrix(PC_NVIDIA_VULKAN)
       categoryOf(matrix, "hair").telemetry[total] = 1
@@ -307,6 +300,21 @@ describe("runs that did not end cleanly", () => {
         new RegExp(`categories\\[0\\]\\.telemetry did not end cleanly: ${total}$`),
       )
     }
+  })
+
+  test("refuses lost work that the policy does not name, even beside passing scenes", () => {
+    for (const [launch, subject] of ["probe", "hair: hair_basemesh_intercept"].entries()) {
+      const matrix = passingMatrix(PC_NVIDIA_VULKAN)
+      loseWork(matrix, "hair", launch, ["wink-gl: warning: no blit"])
+      const reason = "lost work that the policy does not name: wink-gl: warning: no blit$"
+      expectRefused(matrix, new RegExp(`\\(${subject}.*\\) ${reason}`))
+    }
+  })
+
+  test("refuses a total of declined draws that the telemetry does not add up to", () => {
+    const matrix = passingMatrix(PC_NVIDIA_VULKAN)
+    categoryOf(matrix, "hair").telemetry.drawDeclined = 1
+    expectRefused(matrix, /has 0 declined draws but the harness counted 1$/)
   })
 
   testRefusals([

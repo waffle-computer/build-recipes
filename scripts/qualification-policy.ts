@@ -153,6 +153,9 @@ export interface RecordedDifference {
  * Without `scene` it permits skips, each with an attribution of every failing pixel. With `scene` it
  * covers that scene alone, up to the recorded difference, and no attribution. Neither ever counts
  * as passed. Delete the entry once the defect is fixed: a named scene that passes stops the check.
+ *
+ * `scene.lostWork` permits work that Wink drops in that scene. A run must lose exactly what the
+ * entries name, message by message, so one loss more or less, or for another reason, refuses it.
  */
 export interface KnownLimitation {
   readonly id: string
@@ -164,6 +167,8 @@ export interface KnownLimitation {
     /** Category and scene, such as `integrator/shading_offset`. */
     readonly test: string
     readonly recorded: Readonly<Record<ComparisonSide, RecordedDifference>>
+    /** Every line of the launch's log that `lostWork` in `wink-log.ts` finds, once per loss. */
+    readonly lostWork?: readonly [string, ...string[]]
   }
 }
 
