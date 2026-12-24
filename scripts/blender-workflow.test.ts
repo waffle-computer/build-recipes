@@ -2,6 +2,7 @@ import { YAML } from "bun"
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { scripts as packageScripts } from "../packages/blender/package.json"
 
 const OBJECTS_FOLDER = ".waffle-cache/blender-ccache"
 
@@ -12,10 +13,31 @@ type Step = {
   readonly with?: { readonly path?: string }
 }
 
-const workflow = YAML.parse(
-  readFileSync(resolve(import.meta.dirname, "../.github/workflows/blender.yml"), "utf8"),
-) as { readonly jobs: { readonly blender: { readonly steps: readonly Step[] } } }
+function readWorkflow(name: string): unknown {
+  const file = resolve(import.meta.dirname, "../.github/workflows", name)
+  return YAML.parse(readFileSync(file, "utf8"))
+}
+
+const workflow = readWorkflow("blender.yml") as {
+  readonly name: string
+  readonly on: { readonly workflow_call: unknown }
+  readonly env: { readonly TEST_SCRIPT: string }
+  readonly jobs: { readonly blender: { readonly steps: readonly Step[] } }
+}
 const steps = workflow.jobs.blender.steps
+
+test("blender.yml alone decides what its job runs", () => {
+  // ci.yml doesn't start the Blender job when it changes, so nothing in it may change the job.
+  const ci = readWorkflow("ci.yml") as { readonly jobs: { readonly blender: object } }
+  expect(Object.keys(ci.jobs.blender).toSorted()).toEqual(["if", "name", "needs", "uses"])
+  expect(workflow.on.workflow_call).toBeNull()
+
+  const choice = /^\$\{\{ github\.workflow == '(.+)' && '(.+)' \|\| '(.+)' \}\}$/
+  const [, ownName, ownScript = "", calledScript = ""] = choice.exec(workflow.env.TEST_SCRIPT) ?? []
+  expect(ownName).toBe(workflow.name)
+  expect([ownScript, calledScript]).toEqual(["test:upstream", "test:core"])
+  expect(Object.keys(packageScripts)).toEqual(expect.arrayContaining([ownScript, calledScript]))
+})
 
 test("only main saves Blender's compiled objects, before a test can fail", () => {
   const cached = steps.filter((step) => step.with?.path === OBJECTS_FOLDER)

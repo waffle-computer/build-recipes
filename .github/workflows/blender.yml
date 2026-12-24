@@ -1,13 +1,9 @@
 name: Blender
 
-# ci.yml calls this with the core tests. The full list takes hours, so it runs weekly and on demand.
+# ci.yml calls this and passes nothing. What the job runs is decided here, because a change to this
+# file starts the job and a change to ci.yml doesn't.
 on:
   workflow_call:
-    inputs:
-      tests:
-        description: package.json script that runs upstream's tests (test:core or test:upstream)
-        required: true
-        type: string
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * 0"
@@ -19,7 +15,9 @@ env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.14.0"
   UV_VERSION: "0.12.7"
-  TEST_SCRIPT: ${{ inputs.tests || 'test:upstream' }}
+  # The full list takes hours, so it runs weekly and on demand. In a call, github.workflow is the
+  # caller's name.
+  TEST_SCRIPT: ${{ github.workflow == 'Blender' && 'test:upstream' || 'test:core' }}
 
 jobs:
   blender:

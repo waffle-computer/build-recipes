@@ -489,8 +489,6 @@ jobs:
     needs: [plan, tools, webgpu-sdk, static-libs, build-family]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_blender == 'true' }}
     uses: ./.github/workflows/blender.yml
-    with:
-      tests: test:core
 
   browser:
     name: Browser (${{ matrix.engine }})
