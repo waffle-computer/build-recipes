@@ -15,7 +15,14 @@
       "gpl2LicenseSha256": "aaf135472f81c5b4a0dca9367e5bb5e9750032b5bebe5442b36e4c0a47430df3"
     }
   },
-  "patches": [],
+  "patches": [
+    {
+      "path": "patches/times-arguments.patch",
+      "sha256": "97b9a09f06c12659ef3d80f99a9fb25568e191034d12140f2b4a9bfcf77757d6",
+      "upstreamCommit": "db54e02c54874eeaef07009e25fe40c619606a55",
+      "reason": "times is defined without the two arguments that the shell calls every builtin with. WebAssembly traps on such a call."
+    }
+  ],
   "spdxClosure": "BSD-3-Clause AND GPL-2.0-or-later AND Apache-2.0 WITH LLVM-exception AND Apache-2.0 AND MIT AND BSD-2-Clause",
-  "adaptation": "Unmodified dash 0.5.12 compiled against the Waffle wasm32-wasip1 sysroot with waffle-process.o, waffle-continuation-fork.o, and exnref SjLj."
+  "adaptation": "dash 0.5.12 with one upstream fix, compiled against the Waffle wasm32-wasip1 sysroot with waffle-process.o, waffle-continuation-fork.o, and exnref SjLj."
 }
