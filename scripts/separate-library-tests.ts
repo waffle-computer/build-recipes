@@ -8,7 +8,7 @@ import {
 /**
  * The library whose test parts have CI jobs of their own, one job for each part. They take 20 to 35
  * minutes one after another, and each uses several CPUs, so two in one job only slow each other
- * down. The job of its group builds it, and these jobs restore what that one saved.
+ * down. The job of its group builds it and hands it over as an artifact of the run.
  */
 export const SEPARATE_LIBRARY_TESTS = {
   library: STATIC_LIBRARY.OPENEXR,

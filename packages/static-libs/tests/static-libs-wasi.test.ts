@@ -21,6 +21,7 @@ import {
 } from "../scripts/recipe.ts"
 import { repoRoot } from "../scripts/paths.ts"
 import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
+import { BUILT_STORE, builtTestsDir } from "./built-library.ts"
 import { hangCaps } from "./hang-cap.ts"
 import { LIBRARY_TEST_PART, loadLibraryTests } from "./library-tests.ts"
 
@@ -126,27 +127,46 @@ async function installConsumer(
   }
 }
 
+interface LibraryUnderTest {
+  readonly testsDir: string
+  /** The library and its dependencies, unless another job built it. */
+  readonly closure: Awaited<ReturnType<typeof ensureStaticLibraries>> | undefined
+}
+
+async function libraryUnderTest(
+  library: StaticLibrary,
+  target: StaticLibraryTarget,
+): Promise<LibraryUnderTest> {
+  const store = process.env[BUILT_STORE]
+  if (store !== undefined) {
+    return { testsDir: builtTestsDir(store, library, target), closure: undefined }
+  }
+  const closure = await ensureStaticLibraries([library], target)
+  const installed = closure.get(library)
+  assert.ok(installed, `${library} was not installed`)
+  return { testsDir: installed.testsDir, closure }
+}
+
 async function runLibraryTests(
   library: StaticLibrary,
   target: StaticLibraryTarget,
   libraryTest: LibraryTest,
 ) {
-  const closure = await ensureStaticLibraries([library], target)
-  const installed = closure.get(library)
-  assert.ok(installed, `${library} was not installed`)
+  const { testsDir, closure } = await libraryUnderTest(library, target)
   const runtime = programThreadRuntime()
   const directory = guestTestDirectory(library)
   try {
     await runtime.filesystem.mkdirp(directory)
-    await installTestTree(runtime, installed.testsDir, directory, true)
+    await installTestTree(runtime, testsDir, directory, true)
     if ((await loadRecipe(library)).consumer) {
+      assert.ok(closure, `${BUILT_STORE} is set, and ${library}'s consumer program must be built`)
       await installConsumer(runtime, library, closure, directory)
     }
     const host = { runtime, directory, deadlineMs: hangCaps(library).guestMs }
     const run: LibraryTestContext["run"] = (program, args, options) =>
       runGuest(host, program, args, options)
     const listTestFiles = (relativeDirectory: string) =>
-      readdirSync(join(installed.testsDir, relativeDirectory), { withFileTypes: true })
+      readdirSync(join(testsDir, relativeDirectory), { withFileTypes: true })
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name)
         .toSorted()

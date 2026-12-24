@@ -342,8 +342,28 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Set up the libraries' tools
-        uses: ./.github/actions/static-libs-tools
+      - name: Use main Ubuntu archive
+        uses: ./.github/actions/ubuntu-main-archive
+
+      - name: Install native build dependencies
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null && exit 0
+          ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+          sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
+          sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" ninja-build
+
+      - name: Provision pinned wasi-sdk
+        uses: ./.github/actions/wasi-sdk
+
+      - name: Verify SDK lock and provision Wafflify CLI
+        uses: ./.github/actions/program-sdk
+
+      - name: Provision digest-checked wasi-libc and libc++ sysroots
+        uses: ./.github/actions/wasi-libc-cache
+        with:
+          target: wasm32-wasip1,wasm32-wasip1-threads
+          cxx: "true"
 
       - name: Compute static library archive cache key
         id: upstream-archives
@@ -402,20 +422,40 @@ jobs:
         run: |
           set -euo pipefail
           (cd packages/static-libs && bun run typecheck)
-          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/library-sources.test.ts packages/static-libs/tests/build-inputs.test.ts
+          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/library-sources.test.ts packages/static-libs/tests/build-inputs.test.ts packages/static-libs/tests/built-library.test.ts
 
       - name: Run upstream static library tests on the Waffle runtime
         env:
           GROUP: ${{ matrix.group }}
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/static-libs
-        run: bun scripts/test-static-libs.ts "$GROUP"
+        run: bun scripts/test-static-libs.ts "$GROUP" --without openexr # openexr-tests has them
 
       - name: Prune store entries outside this group's exact keys
         env:
           GROUP: ${{ matrix.group }}
         run: bun packages/static-libs/scripts/cli.ts prune --group "$GROUP"
 
-  # Not among Blender's needs: it links the store that the job above saved, and the gate waits for both.
+      - name: Pack the OpenEXR build for its test jobs
+        if: matrix.group == 'image'
+        run: |
+          set -euo pipefail
+          cd packages/static-libs/.build/store
+          tar -czf "$RUNNER_TEMP/openexr-store.tar.gz" ./*/openexr-*
+
+      # A rerun of this job replaces it. A rerun of only the test jobs finds the one they had.
+      - name: Hand the OpenEXR build over
+        if: matrix.group == 'image'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openexr-store
+          path: ${{ runner.temp }}/openexr-store.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  # These jobs run the programs that this run's image job built, and have no compiler to build others.
+  # Blender doesn't wait for them: it needs only the store. The gate waits for both.
   openexr-tests:
     name: OpenEXR tests (part ${{ matrix.part }})
     needs: [plan, static-libs]
@@ -438,26 +478,21 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Set up the libraries' tools
-        uses: ./.github/actions/static-libs-tools
-
-      - name: Compute exact static library store key
-        id: store-key
-        run: |
-          set -euo pipefail
-          echo "key=$(bun packages/static-libs/scripts/cli.ts cache-key --group image)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the store that the image job built
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Download the OpenEXR build of this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          path: packages/static-libs/.build/store
-          key: static-libs-image-${{ steps.store-key.outputs.key }}
-          fail-on-cache-miss: true
+          name: openexr-store
+          path: ${{ runner.temp }}/openexr-artifact
 
       - name: Run one part of upstream's tests on the Waffle runtime
         env:
           PART: ${{ matrix.part }}
-        run: bun scripts/test-static-libs.ts openexr "$PART"
+          STATIC_LIBS_BUILT_STORE: ${{ runner.temp }}/openexr-store
+        run: |
+          set -euo pipefail
+          mkdir "$STATIC_LIBS_BUILT_STORE"
+          tar -xzf "$RUNNER_TEMP/openexr-artifact/openexr-store.tar.gz" -C "$STATIC_LIBS_BUILT_STORE"
+          bun scripts/test-static-libs.ts openexr "$PART"
 
   build-family:
     name: Family (${{ matrix.family }})

@@ -1,6 +1,7 @@
 import { resolve } from "node:path"
 import type { FamilyBundleGateResult } from "../tools/family-bundle.ts"
 import {
+  isStaticLibrary,
   isStaticLibraryGroup,
   STATIC_LIBRARY_GROUPS,
   STATIC_LIBS_PACKAGE_DIR,
@@ -11,7 +12,6 @@ import { hangCaps } from "../packages/static-libs/tests/hang-cap.ts"
 import { REPO_ROOT, type GateCommand } from "./build-family-specs.ts"
 import { LIBRARY_TEST_PART, loadLibraryTests } from "../packages/static-libs/tests/library-tests.ts"
 import { runGate } from "./run-gate/run-gate.ts"
-import { SEPARATE_LIBRARY_TESTS } from "./separate-library-tests.ts"
 
 const WASI_TEST_FILE = "tests/static-libs-wasi.test.ts"
 /** Lets a test that can still report its own timeout do so first. */
@@ -28,7 +28,7 @@ function libraryGate(library: StaticLibrary): GateCommand {
   }
 }
 
-export async function libraryGates(library: StaticLibrary): Promise<readonly GateCommand[]> {
+async function libraryGates(library: StaticLibrary): Promise<readonly GateCommand[]> {
   const gate = libraryGate(library)
   const tests = await loadLibraryTests(library)
   if (tests.length === 1) return [gate]
@@ -39,24 +39,20 @@ export async function libraryGates(library: StaticLibrary): Promise<readonly Gat
   }))
 }
 
-/**
- * One gate per library or part of one, so a Bun crash retry repeats no more than that. The library
- * whose parts have jobs of their own is left out.
- */
+/** One gate per library or part of one, so a Bun crash retry repeats no more than that. */
 export async function staticLibraryGates(
   group: StaticLibraryGroup,
+  without?: string,
 ): Promise<readonly GateCommand[]> {
-  const libraries = STATIC_LIBRARY_GROUPS[group].filter(
-    (library) => library !== SEPARATE_LIBRARY_TESTS.library,
-  )
+  const libraries = STATIC_LIBRARY_GROUPS[group].filter((library) => library !== without)
   return (await Promise.all(libraries.map(libraryGates))).flat()
 }
 
-/** The gate of one job of the separate tests: one part, counted from 1. */
-export async function separateTestGate(part: string): Promise<GateCommand> {
-  const gates = await libraryGates(SEPARATE_LIBRARY_TESTS.library)
+/** The gate of one part, counted from 1, of a library's tests. */
+export async function libraryPartGate(library: StaticLibrary, part: string): Promise<GateCommand> {
+  const gates = await libraryGates(library)
   const gate = gates.find(({ env }) => env?.[LIBRARY_TEST_PART] === part)
-  if (gate === undefined) throw new Error(`${SEPARATE_LIBRARY_TESTS.library} has no part ${part}`)
+  if (gate === undefined) throw new Error(`${library} has no test part ${part}`)
   return gate
 }
 
@@ -70,17 +66,19 @@ async function runGates(steps: readonly GateCommand[]): Promise<void> {
   if (failures.length > 0) throw new AggregateError(failures, "Static library gates failed")
 }
 
-const USAGE = `usage: bun scripts/test-static-libs.ts <group> | ${SEPARATE_LIBRARY_TESTS.library} <part>`
+const WITHOUT = "--without"
+const USAGE = `usage: bun scripts/test-static-libs.ts <group> [${WITHOUT} <library>] | <library> <part>`
 
-async function selectedGates(name = "", part?: string): Promise<readonly GateCommand[]> {
-  if (name === SEPARATE_LIBRARY_TESTS.library && part !== undefined) {
-    return [await separateTestGate(part)]
+export async function selectedGates(argv: readonly string[]): Promise<readonly GateCommand[]> {
+  const [name = "", option, value] = argv
+  if (isStaticLibrary(name) && option !== undefined && argv.length === 2) {
+    return [await libraryPartGate(name, option)]
   }
-  if (!isStaticLibraryGroup(name) || part !== undefined) throw new Error(USAGE)
-  return staticLibraryGates(name)
+  const without = option === WITHOUT ? value : undefined
+  const complete = argv.length === (without === undefined ? 1 : 3)
+  if (!isStaticLibraryGroup(name) || !complete) throw new Error(USAGE)
+  if (without !== undefined && !isStaticLibrary(without)) throw new Error(USAGE)
+  return staticLibraryGates(name, without)
 }
 
-if (import.meta.main) {
-  const [name, part] = process.argv.slice(2)
-  await runGates(await selectedGates(name, part))
-}
+if (import.meta.main) await runGates(await selectedGates(process.argv.slice(2)))
