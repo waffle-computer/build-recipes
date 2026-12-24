@@ -182,8 +182,11 @@ test("a linked header is refused, and the view stays as it was", () => {
   )
 })
 
-test("a link to a folder is refused, and the view stays as it was", () => {
+test("a link to a folder is refused, also when it points to its own folder", () => {
   refuses("lib/current", ".", /^AssertionError.*: png links to a folder: lib\/current$/)
+})
+
+test("a link to a folder of headers is refused", () => {
   refuses("include/libpng16", "png", /: png has a link in an include folder: include\/libpng16$/)
 })
 
