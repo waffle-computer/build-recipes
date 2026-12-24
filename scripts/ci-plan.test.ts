@@ -9,6 +9,7 @@ import {
   PYTHON_STDLIB_PAYLOAD,
 } from "../tools/release-schema.ts"
 import { parseReleaseFamiliesSelection } from "./program-release-preflight.ts"
+import { SEPARATE_LIBRARY_TESTS } from "./separate-library-tests.ts"
 import {
   STATIC_LIBRARY_GROUP,
   STATIC_LIBRARY_GROUPS,
@@ -230,6 +231,8 @@ describe("ci-plan matrix selection", () => {
       STATIC_LIBRARY_GROUP.COLOR,
     ])
     expect(openexr.families.family).toEqual([])
+    expect(openexr.has_openexr_tests).toBe(true)
+    expect(openexr.openexr_tests.part).toEqual([1, 2, 3, 4])
 
     // FreeType links Brotli, so a Brotli change rebuilds the text group but not the image group.
     const brotli = planCiMatrix({
@@ -494,6 +497,8 @@ describe("ci-plan matrix selection", () => {
       'static_libs={"group":["compression","image","text","compute","color"]}\n',
     )
     expect(formatted).toContain("has_static_libs=true\n")
+    expect(formatted).toContain('openexr_tests={"part":[1,2,3,4]}\n')
+    expect(formatted).toContain("has_openexr_tests=true\n")
   })
 
   test("matches the CI job dependencies and parallelism used for the slot budget", () => {
@@ -515,6 +520,7 @@ describe("ci-plan matrix selection", () => {
       "build-family": [["plan"], budget.ciFamilyMaxParallel],
       "webgpu-sdk": [["plan", "tools"], budget.ciWebGpuSdkJobs],
       "static-libs": [["plan", "tools"], budget.ciStaticLibsMaxParallel],
+      "openexr-tests": [["plan", "static-libs"], budget.ciOpenExrTestsMaxParallel],
       blender: [
         ["build-family", "plan", "static-libs", "tools", "webgpu-sdk"],
         budget.ciBlenderJobs,
@@ -540,9 +546,16 @@ describe("ci-plan matrix selection", () => {
     const toolsPeak = Math.max(
       budget.ciToolsJobs,
       budget.ciWebGpuSdkJobs + budget.ciStaticLibsMaxParallel,
+      // OpenEXR's tests start when the last static library job ends.
+      budget.ciWebGpuSdkJobs + budget.ciOpenExrTestsMaxParallel,
     )
-    // Blender starts after both build branches and can overlap the browser, pair and guest jobs.
-    const afterBuilds = budget.ciBrowserJobs + budget.ciPairJobs + budget.ciBlenderJobs
+    // Blender starts after both build branches and can overlap the browser, pair, guest and
+    // OpenEXR jobs.
+    const afterBuilds =
+      budget.ciBrowserJobs +
+      budget.ciPairJobs +
+      budget.ciBlenderJobs +
+      budget.ciOpenExrTestsMaxParallel
     expect(Math.max(familyPeak + toolsPeak, afterBuilds) + budget.ciGuestMaxParallel).toBe(
       budget.ciPeakSlots,
     )
@@ -557,6 +570,7 @@ describe("ci-plan matrix selection", () => {
         budget.ciWebGpuSdkJobs +
         budget.ciBlenderJobs +
         Object.keys(STATIC_LIBRARY_GROUPS).length +
+        SEPARATE_LIBRARY_TESTS.parts.length +
         BROWSER_ENGINES.length +
         budget.ciPairJobs +
         1,

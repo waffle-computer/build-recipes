@@ -16,6 +16,7 @@ import {
 } from "../tools/release-schema.ts"
 import { affectsBlenderChecks, affectsBlenderJob } from "./blender-inputs.ts"
 import { HARDWARE_RECEIPT_ROOT } from "./hardware-qualification-receipt.ts"
+import { SEPARATE_LIBRARY_TESTS } from "./separate-library-tests.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBRARY_GROUPS,
@@ -69,11 +70,12 @@ export const CI_CONCURRENCY_BUDGET = {
   ciToolsJobs: 1,
   ciWebGpuSdkJobs: 1,
   ciStaticLibsMaxParallel: 3,
+  ciOpenExrTestsMaxParallel: 3,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 32,
+  ciTotalJobsFull: 36,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 23,
 } as const
@@ -123,6 +125,7 @@ export type CiPlanResult = {
   readonly tools: { readonly suite: readonly ["tools"] | readonly [] }
   readonly browser: { readonly engine: readonly BrowserEngine[] }
   readonly static_libs: { readonly group: readonly StaticLibraryGroup[] }
+  readonly openexr_tests: { readonly part: readonly number[] }
   readonly has_families: boolean
   readonly has_rust_guests: boolean
   readonly has_tools: boolean
@@ -134,6 +137,8 @@ export type CiPlanResult = {
   /** Typecheck the Blender package, check its source pin and license closure, run its unit tests. */
   readonly has_blender_checks: boolean
   readonly has_static_libs: boolean
+  /** Run the parts of OpenEXR's tests, each in its own job, against the image group's store. */
+  readonly has_openexr_tests: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
   readonly missing_pair_peer: MissingPairPeer
@@ -284,12 +289,14 @@ function buildPlan(
   const guests = filterGuestCrates(selection.guests, onboarded.guestCrates)
   const browsers = selectedFamilies.length > 0 ? [...BROWSER_ENGINES] : []
   const pair = computePairSelection(selectedFamilies, onboarded.families)
+  const openExrTests = selection.staticLibGroups.includes(SEPARATE_LIBRARY_TESTS.group)
   return {
     families: { family: selectedFamilies },
     rust_guests: { guest: guests },
     tools: { suite: selection.tools ? ["tools"] : [] },
     browser: { engine: browsers },
     static_libs: { group: selection.staticLibGroups },
+    openexr_tests: { part: openExrTests ? SEPARATE_LIBRARY_TESTS.parts : [] },
     has_families: selectedFamilies.length > 0,
     has_rust_guests: guests.length > 0,
     has_tools: selection.tools,
@@ -298,6 +305,7 @@ function buildPlan(
     has_blender: blender.job,
     has_blender_checks: blender.checks,
     has_static_libs: selection.staticLibGroups.length > 0,
+    has_openexr_tests: openExrTests,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
     missing_pair_peer: pair.missingPeer,
@@ -532,6 +540,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `tools=${JSON.stringify(plan.tools)}`,
     `browser=${JSON.stringify(plan.browser)}`,
     `static_libs=${JSON.stringify(plan.static_libs)}`,
+    `openexr_tests=${JSON.stringify(plan.openexr_tests)}`,
     `has_families=${String(plan.has_families)}`,
     `has_rust_guests=${String(plan.has_rust_guests)}`,
     `has_tools=${String(plan.has_tools)}`,
@@ -540,6 +549,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_blender=${String(plan.has_blender)}`,
     `has_blender_checks=${String(plan.has_blender_checks)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
+    `has_openexr_tests=${String(plan.has_openexr_tests)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,
     `missing_pair_peer=${plan.missing_pair_peer}`,

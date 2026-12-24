@@ -1,0 +1,28 @@
+name: Tools of the static libraries
+description: Install and provision what builds the static libraries and names their store keys.
+runs:
+  using: composite
+  steps:
+    - name: Use main Ubuntu archive
+      uses: ./.github/actions/ubuntu-main-archive
+
+    - name: Install native build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        command -v ninja >/dev/null && exit 0
+        ubuntu=(-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+        sudo apt-get update --error-on=any --no-list-cleanup "${ubuntu[@]}"
+        sudo apt-get install -y --no-install-recommends "${ubuntu[@]}" ninja-build
+
+    - name: Provision pinned wasi-sdk
+      uses: ./.github/actions/wasi-sdk
+
+    - name: Verify SDK lock and provision Wafflify CLI
+      uses: ./.github/actions/program-sdk
+
+    - name: Provision digest-checked wasi-libc and libc++ sysroots
+      uses: ./.github/actions/wasi-libc-cache
+      with:
+        target: wasm32-wasip1,wasm32-wasip1-threads
+        cxx: "true"
