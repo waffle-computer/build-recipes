@@ -191,6 +191,14 @@ jobs:
       - name: Optimize and prepare the release program
         run: bun packages/blender/scripts/cli.ts stage
 
+      # A release needs scene results for exactly this program, and they come from a build on another machine.
+      - name: Report the hashes of both programs
+        run: |
+          set -euo pipefail
+          hashes="$(sha256sum packages/blender/.build/install/blender.wasm packages/blender/dist/blender.wasm)"
+          printf '%s\n' "$hashes"
+          printf '### Blender programs\n\n<pre>\n%s\n</pre>\n' "$hashes" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Check thread and image limits
         run: bun run --cwd packages/blender test:limits
 
