@@ -255,23 +255,39 @@ function parseLargestDifference(maxError: unknown, label: string): number | null
   return Math.round(maxError * MAX_CHANNEL_VALUE)
 }
 
+/**
+ * A comparison fails only because of pixels over the threshold, and such a pixel has a difference.
+ * Holds for every comparison that was made, in the harness's output and in a receipt.
+ */
+export function assertMeasurementAgrees(
+  measured: Pick<Comparison, "passed" | "failingPixels" | "largestDifference">,
+  label: string,
+): void {
+  const { passed, failingPixels, largestDifference } = measured
+  assert.ok(passed || failingPixels > 0, `${label} failed with no failing pixels`)
+  const differs = largestDifference !== null && largestDifference > 0
+  assert.ok(failingPixels === 0 || differs, `${label} has failing pixels but no largest difference`)
+}
+
 function parseComparison(value: unknown, label: string): Comparison {
   const comparison = assertPlainObject(value, label, COMPARISON_KEYS)
   const passed = assertBoolean(comparison.passed, `${label}.passed`)
   const failingPixels = assertCount(comparison.failingPixels, `${label}.failingPixels`)
+  const largestDifference = parseLargestDifference(comparison.maxError, `${label}.maxError`)
   const incomparable =
     comparison.incomparable === null
       ? null
       : assertNonEmptyString(comparison.incomparable, `${label}.incomparable`)
   assert.ok(!passed || incomparable === null, `${label} passed without a comparison`)
-  const explained = passed || incomparable !== null || failingPixels > 0
-  assert.ok(explained, `${label} failed with no failing pixels`)
+  if (incomparable === null) {
+    assertMeasurementAgrees({ passed, failingPixels, largestDifference }, label)
+  }
   return {
     image: assertLowerHex64(comparison.image, `${label}.image`),
     incomparable,
     passed,
     failingPixels,
-    largestDifference: parseLargestDifference(comparison.maxError, `${label}.maxError`),
+    largestDifference,
     failingPixelsSha256: assertLowerHex64(
       comparison.failingPixelsSha256,
       `${label}.failingPixelsSha256`,

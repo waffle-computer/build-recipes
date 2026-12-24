@@ -140,7 +140,7 @@ export interface ConsumerProbe extends ConsumerCommandSpec {
 export const COMPARISON_SIDES = ["reference", "native"] as const
 export type ComparisonSide = (typeof COMPARISON_SIDES)[number]
 
-/** How far a known failure is off. More than this fails the suite. */
+/** How far a known failure is off. More than this fails the suite, also in a comparison that passes. */
 export interface RecordedDifference {
   /** Pixels over the threshold. */
   readonly failingPixels: number
@@ -308,7 +308,7 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
         {
           id: "rtx-shading-offset-rounding",
           reason:
-            "Blender's screen-space trace subtracts two computations of the same depth, and on this GPU WebGPU and Vulkan can round them apart where OpenGL does not, so some rays drop their first hit. 20 pixels are over the limit where 13 are allowed, and 0 are against desktop Blender on Vulkan.",
+            "Blender's screen-space trace subtracts two computations of the same depth, and on this GPU WebGPU and Vulkan can round them apart where OpenGL does not, so some rays drop their first hit. When this was recorded, 20 pixels were over the limit where 13 are allowed, and 0 were against desktop Blender on Vulkan.",
           profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
           suite: SCENE_MATRIX_SUITE,
           adapter: { vendor: "nvidia", architecture: "ampere" },

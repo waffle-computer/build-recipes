@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -17,6 +17,7 @@ import { verifyCommittedHardwareReceipts } from "./program-release.ts"
 import {
   BLENDER_HARDWARE_GL_CHECKS,
   BLENDER_HARDWARE_SUITES,
+  COMPARISON_SIDES,
   HARDWARE_PROFILE,
   NO_HARDWARE_REQUIREMENT,
   QUALIFICATION_POLICY_BY_FAMILY,
@@ -27,6 +28,7 @@ import {
 import {
   blenderReceiptInput,
   digest,
+  failNative,
   KNOWN_FAILURE,
   knownFailureMatrix,
   LIMITED_SCENE,
@@ -446,7 +448,7 @@ describe("skips for a known limitation", () => {
       },
       {
         id: "rtx-shading-offset-rounding",
-        reason: expect.stringContaining("20 pixels are over the limit where 13 are allowed"),
+        reason: expect.stringContaining("20 pixels were over the limit where 13 are allowed"),
         profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
         suite: "eevee-render",
         adapter: { vendor: "nvidia", architecture: "ampere" },
@@ -539,16 +541,48 @@ describe("known failures at release", () => {
     expect(() => verifyNamed(receipt)).toThrow(/no known limitation covers: integrator\/a/)
   })
 
-  test("rejects a scene that is worse than recorded", () => {
-    const cases: readonly [Readonly<Record<string, unknown>>, RegExp][] = [
-      [{ failingPixels: 21 }, /native: 21 failing pixels, recorded 20/],
-      [{ largestDifference: 16 }, /native: largest difference 16, recorded 15/],
-    ]
-    for (const [change, message] of cases) {
-      const receipt = receiptWith([row({ native: { ...measured, ...change } })])
+  const noPixels = /failed with no failing pixels$/
+  const noDifference = /has failing pixels but no largest difference$/
+  const rejected: readonly [string, Readonly<Record<string, unknown>>, RegExp][] = [
+    ["21 failing pixels", { failingPixels: 21 }, /: 21 failing pixels, recorded 20/],
+    ["a difference of 16", { largestDifference: 16 }, /: largest difference 16, recorded 15/],
+    ["a failure without pixels", { failingPixels: 0, largestDifference: 0 }, noPixels],
+    ["a difference of zero", { largestDifference: 0 }, noDifference],
+    ["an unknown difference", { largestDifference: null }, noDifference],
+    [
+      "21 pixels in a pass",
+      { passed: true, failingPixels: 21 },
+      /: 21 failing pixels, recorded 20/,
+    ],
+    [
+      "a difference of 16 in a pass",
+      { passed: true, failingPixels: 1, largestDifference: 16 },
+      /: largest difference 16, recorded 15/,
+    ],
+    ["an unknown difference in a pass", { passed: true, largestDifference: null }, noDifference],
+  ]
+  const rejectedSides = COMPARISON_SIDES.flatMap((side) =>
+    rejected.map(([name, change, message]) => ({ side, name, change, message })),
+  )
+  for (const { side, name, change, message } of rejectedSides) {
+    test(`rejects ${name} on the ${side} side alone`, () => {
+      const receipt = receiptWith([row({ [side]: { ...measured, ...change } })])
       expect(() => verifyNamed(receipt)).toThrow(message)
-    }
+    })
+  }
+
+  test("rejects a row whose two sides both claim a failure without a difference", () => {
+    const nothing = { ...measured, failingPixels: 0, largestDifference: 0 }
+    const receipt = receiptWith([row({ reference: nothing, native: nothing })])
+    expect(() => verifyNamed(receipt)).toThrow(noPixels)
   })
+
+  for (const side of COMPARISON_SIDES) {
+    test(`accepts a ${side} side with no difference at all`, () => {
+      const same = { ...measured, passed: true, failingPixels: 0, largestDifference: null }
+      expect(() => verifyNamed(receiptWith([row({ [side]: same })]))).not.toThrow()
+    })
+  }
 
   test("rejects a receipt without the scene, and a row for a scene that passed", () => {
     expect(() => verifyNamed(receiptWith([]))).toThrow(
@@ -585,6 +619,34 @@ function trackedBlobsAt(repo: string, commit: string): ReadonlyMap<string, strin
     }),
   )
 }
+
+test("emit prints what this run measured beside what the policy recorded", () => {
+  const directory = mkdtempSync(join(tmpdir(), "hardware-receipt-emit-"))
+  try {
+    const matrix = knownFailureMatrix(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)
+    failNative(matrix, KNOWN_FAILURE.scene, 16, 9 / 255)
+    const input = join(directory, "raw.json")
+    writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, ANCESTOR_COMMIT)))
+    const cli = resolve(import.meta.dirname, "hardware-qualification-receipt.ts")
+    const args = [cli, "emit", "--input", input, "--output", join(directory, "receipt.json")]
+    const { status, stderr } = spawnSync(
+      process.execPath,
+      args.concat(
+        writeMatrix(directory, matrix).sceneFolders,
+        BLENDER_HARDWARE_GL_CHECKS.flatMap((check) => ["--gl-check", check]),
+        BLENDER_HARDWARE_SUITES.flatMap((name) => ["--suite", name]),
+      ),
+      { encoding: "utf8" },
+    )
+    expect(status).toBe(0)
+    expect(stderr).toStartWith(
+      "known failure: integrator/shading_offset. This run: reference 20 pixels over the limit, largest difference 15 of 255; native 16 pixels over the limit, largest difference 9 of 255. ",
+    )
+    expect(stderr).toContain("When this was recorded, 20 pixels were over the limit")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
 
 describe("committed hardware receipts at release assembly", () => {
   test("reads receipts from the release commit tree and checks sourceCommit ancestry", () => {

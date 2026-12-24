@@ -20,7 +20,12 @@ import {
   type KnownLimitation,
 } from "./qualification-policy.ts"
 import { assertBoolean, assertCount, parseRecordOf } from "./evidence-parse.ts"
-import { findRegressions, parseKnownFailures, type KnownFailure } from "./known-scene-failure.ts"
+import {
+  findRegressions,
+  parseKnownFailures,
+  summarizeKnownFailure,
+  type KnownFailure,
+} from "./known-scene-failure.ts"
 import {
   ADAPTER_IDENTITY_KEYS,
   parseAdapterIdentity,
@@ -567,7 +572,10 @@ function knownFailureLines(receipt: HardwareQualificationReceipt): readonly stri
   const { knownLimitations } = QUALIFICATION_POLICY_BY_FAMILY[receipt.family].hardware
   const reports = reportKnownLimitations([receipt], knownLimitations)
   return reports.flatMap(({ reason, knownFailures }) =>
-    knownFailures.map(({ test }) => `known failure: ${test}: ${reason}\n`),
+    knownFailures.map(
+      (failure) =>
+        `known failure: ${failure.test}. This run: ${summarizeKnownFailure(failure)}. ${reason}\n`,
+    ),
   )
 }
 

@@ -8,10 +8,11 @@ import { assertLowerHex64, assertNonEmptyString, assertPlainObject } from "../to
 import { assertBoolean, assertCount, indexUnique, parseArray } from "./evidence-parse.ts"
 import {
   COMPARISON_SIDES,
+  type ComparisonSide,
   type KnownLimitation,
   type RecordedDifference,
 } from "./qualification-policy.ts"
-import type { ComparedFrame, Comparison } from "./scene-harness.ts"
+import { assertMeasurementAgrees, type ComparedFrame, type Comparison } from "./scene-harness.ts"
 
 const KNOWN_FAILURE_KEYS = ["test", "limitation", "image", ...COMPARISON_SIDES] as const
 const MEASURED_KEYS = ["image", "passed", "failingPixels", "largestDifference"] as const
@@ -20,7 +21,7 @@ export interface MeasuredComparison {
   readonly image: string
   readonly passed: boolean
   readonly failingPixels: number
-  /** In steps of an 8-bit channel. Null if `oiiotool` reported none. */
+  /** In steps of an 8-bit channel. Null if `oiiotool` reported none, so no pixel is over the limit. */
   readonly largestDifference: number | null
 }
 
@@ -36,7 +37,7 @@ export interface KnownFailure {
 function parseMeasured(value: unknown, label: string): MeasuredComparison {
   const side = assertPlainObject(value, label, MEASURED_KEYS)
   const { largestDifference } = side
-  return {
+  const comparison = {
     image: assertLowerHex64(side.image, `${label}.image`),
     passed: assertBoolean(side.passed, `${label}.passed`),
     failingPixels: assertCount(side.failingPixels, `${label}.failingPixels`),
@@ -45,6 +46,8 @@ function parseMeasured(value: unknown, label: string): MeasuredComparison {
         ? null
         : assertCount(largestDifference, `${label}.largestDifference`),
   }
+  assertMeasurementAgrees(comparison, label)
+  return comparison
 }
 
 function parseKnownFailure(value: unknown, label: string): KnownFailure {
@@ -88,15 +91,15 @@ export function describeKnownFailure(
   }
 }
 
+/** A comparison that passed is held to the record too: it can tolerate a few pixels far off. */
 function worseThan(recorded: RecordedDifference, found: MeasuredComparison): readonly string[] {
-  if (found.passed) return []
   const worse: string[] = []
   if (found.failingPixels > recorded.failingPixels) {
     worse.push(`${found.failingPixels} failing pixels, recorded ${recorded.failingPixels}`)
   }
-  if (found.largestDifference === null || found.largestDifference > recorded.largestDifference) {
-    const largest = found.largestDifference ?? "unknown"
-    worse.push(`largest difference ${largest}, recorded ${recorded.largestDifference}`)
+  const largestDifference = found.largestDifference ?? 0
+  if (largestDifference > recorded.largestDifference) {
+    worse.push(`largest difference ${largestDifference}, recorded ${recorded.largestDifference}`)
   }
   return worse
 }
@@ -110,4 +113,14 @@ export function findRegressions(
   return COMPARISON_SIDES.flatMap((side) =>
     worseThan(scene.recorded[side], failure[side]).map((worse) => `${side}: ${worse}`),
   )
+}
+
+function summarizeSide(side: ComparisonSide, found: MeasuredComparison): string {
+  const { failingPixels, largestDifference } = found
+  return `${side} ${failingPixels} pixels over the limit, largest difference ${largestDifference ?? 0} of 255`
+}
+
+/** What this run measured, for the person running `emit`. */
+export function summarizeKnownFailure(failure: KnownFailure): string {
+  return COMPARISON_SIDES.map((side) => summarizeSide(side, failure[side])).join("; ")
 }

@@ -15,6 +15,7 @@ import {
   LIMITED_SCENE,
   limitedMatrix,
   passingMatrix,
+  toleratePixels,
   type FixtureFolder,
   type FixtureMatrix,
 } from "./scene-matrix-fixture.ts"
@@ -156,6 +157,17 @@ describe("outcomes that the script recorded", () => {
       name: "a failed comparison without failing pixels",
       message: /comparisons\.hair_info\.native failed with no failing pixels$/,
       change: (_, matrix) => failNative(matrix, PASSING_SCENE, 0),
+    },
+    {
+      name: "pixels over the limit with a largest difference of zero",
+      message: /comparisons\.hair_info\.native has failing pixels but no largest difference$/,
+      change: (_, matrix) => failNative(matrix, PASSING_SCENE, 20, 0),
+    },
+    {
+      name: "pixels over the limit with no largest difference, in a comparison that passed",
+      message: /comparisons\.hair_info\.reference has failing pixels but no largest difference$/,
+      change: (_, matrix) =>
+        toleratePixels(comparisonsOf(matrix, PASSING_SCENE).reference, 1, null),
     },
     {
       name: "a comparison that passed although it was not possible",

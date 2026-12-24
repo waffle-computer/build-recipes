@@ -4,7 +4,12 @@ import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test"
 import { FAMILY } from "../tools/release-schema.ts"
 import { HARDWARE_VERDICT } from "./hardware-qualification-receipt.ts"
-import { HARDWARE_PROFILE, SCENE_MATRIX_SUITE } from "./qualification-policy.ts"
+import {
+  COMPARISON_SIDES,
+  HARDWARE_PROFILE,
+  SCENE_MATRIX_SUITE,
+  type ComparisonSide,
+} from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
   comparisonsOf,
@@ -32,6 +37,8 @@ import {
 
 const { M1_METAL, PC_NVIDIA_VULKAN } = HARDWARE_PROFILE
 const SOURCE_COMMIT = "1".repeat(40)
+const FAIL = { reference: failReference, native: failNative } as const
+const OTHER_SIDE = { reference: "native", native: "reference" } as const
 const OTHER_DIGEST = digest("something else")
 const PASSING_SCENE = "hair/hair_info"
 const FULL_PLAN = 499
@@ -46,6 +53,10 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }))
 
 function expectRefused(matrix: FixtureMatrix, message: RegExp): void {
   expect(() => emitMatrix(directory, matrix)).toThrow(message)
+}
+
+function bothSides<Case>(cases: readonly Case[]): readonly (Case & { side: ComparisonSide })[] {
+  return COMPARISON_SIDES.flatMap((side) => cases.map((entry) => ({ ...entry, side })))
 }
 
 /** The scene stays in the counts as a failure, and the receipt says `fail`. */
@@ -191,6 +202,20 @@ describe("a scene that the policy names as a known failure", () => {
   const { scene, limitation, pixels, largestDifference, maxError } = KNOWN_FAILURE
   const worse = (reason: string) =>
     new RegExp(`^${scene}: worse than the known failure ${limitation}: ${reason}$`)
+  /** One side as given and the other as the policy records it. */
+  const matrixWith = (
+    side: ComparisonSide,
+    { passed, count, error }: { passed: boolean; count: number; error: number | null },
+  ) => {
+    const matrix = passingMatrix(PC_NVIDIA_VULKAN)
+    FAIL[OTHER_SIDE[side]](matrix, scene, pixels, maxError)
+    if (!passed) {
+      FAIL[side](matrix, scene, count, error)
+      return matrix
+    }
+    toleratePixels(comparisonsOf(matrix, scene)[side]!, count, error)
+    return matrix
+  }
 
   test("lists it by name on the RTX and counts it neither as passed nor as skipped", () => {
     const matrix = knownFailureMatrix(PC_NVIDIA_VULKAN)
@@ -229,23 +254,41 @@ describe("a scene that the policy names as a known failure", () => {
     )
   })
 
-  test("fails it when it is worse than recorded", () => {
-    for (const [side, fail] of [
-      ["reference", failReference],
-      ["native", failNative],
-    ] as const) {
-      const cases: readonly [number, number | null, string][] = [
-        [pixels + 1, maxError, "21 failing pixels, recorded 20"],
-        [pixels, 16 / 255, "largest difference 16, recorded 15"],
-        [pixels, null, "largest difference unknown, recorded 15"],
-      ]
-      for (const [count, error, reason] of cases) {
-        const matrix = passingMatrix(PC_NVIDIA_VULKAN)
-        fail(matrix, scene, count, error)
-        expectFailed(matrix, worse(`${side}: ${reason}`))
-      }
-    }
-  })
+  const excesses = [
+    { count: pixels + 1, error: maxError, reason: "21 failing pixels, recorded 20" },
+    { count: 1, error: 16 / 255, reason: "largest difference 16, recorded 15" },
+  ]
+  const passing = excesses.map((excess) => ({ passed: true, ...excess }))
+  const failing = excesses.map((excess) => ({ passed: false, ...excess }))
+  const worseCases = bothSides(passing.concat(failing))
+  for (const { side, reason, ...compared } of worseCases) {
+    const verdict = compared.passed ? "passes" : "fails"
+    test(`fails it when the ${side} side ${verdict} with ${reason}`, () => {
+      expectFailed(matrixWith(side, compared), worse(`${side}: ${reason}`))
+    })
+  }
+
+  const contradictions = bothSides([
+    { passed: false, count: 0, error: 0, reason: "failed with no failing pixels" },
+    { passed: true, count: 1, error: 0, reason: "has failing pixels but no largest difference" },
+    { passed: true, count: 1, error: null, reason: "has failing pixels but no largest difference" },
+  ])
+  for (const { side, reason, ...compared } of contradictions) {
+    const { count, error } = compared
+    test(`refuses a ${side} side with ${count} pixels and maxError ${error} that ${reason}`, () => {
+      expectRefused(matrixWith(side, compared), new RegExp(`shading_offset\\.${side} ${reason}$`))
+    })
+  }
+
+  for (const side of COMPARISON_SIDES) {
+    test(`lists it when the ${side} side has no difference at all`, () => {
+      const matrix = matrixWith(side, { passed: true, count: 0, error: null })
+      const { verdict, suite } = emitMatrix(directory, matrix)
+      expect(verdict).toBe(HARDWARE_VERDICT.KNOWN_LIMITATION)
+      const same = { passed: true, failingPixels: 0, largestDifference: null }
+      expect(suite.knownFailures[0]![side]).toMatchObject(same)
+    })
+  }
 
   test("still lists it when it improves but fails", () => {
     const matrix = passingMatrix(PC_NVIDIA_VULKAN)
