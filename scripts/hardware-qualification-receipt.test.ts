@@ -25,15 +25,14 @@ import {
   type HardwareProfile,
   type HardwareRequirement,
   type KnownLimitation,
+  type RecordedDifference,
 } from "./qualification-policy.ts"
 import {
   blenderReceiptInput,
-  digest,
+  failAsPolicyRecords,
   failNative,
   KNOWN_FAILURE,
-  knownFailureMatrix,
-  LIMITED_SCENE,
-  limitedMatrix,
+  passingMatrix,
   writeMatrix,
   type FixtureMatrix,
 } from "./scene-matrix-fixture.ts"
@@ -434,33 +433,37 @@ describe("skips for a known limitation", () => {
     }
   })
 
-  test("grants one skip and one known failure in the whole release policy", () => {
+  test("grants only these known failures in the whole release policy", () => {
     const granted = Object.entries(QUALIFICATION_POLICY_BY_FAMILY).filter(
       ([, policy]) => policy.hardware.knownLimitations,
     )
     expect(granted.map(([family]) => family)).toEqual([FAMILY.BLENDER])
-    expect(granted[0]![1].hardware.knownLimitations).toEqual([
-      {
-        id: "m1-metal-equal-depth",
-        reason: expect.any(String),
-        profile: HARDWARE_PROFILE.M1_METAL,
-        suite: "eevee-render",
-        adapter: { vendor: "apple", architecture: "metal-3" },
-      },
-      {
-        id: "rtx-shading-offset-rounding",
-        reason: expect.stringContaining("20 pixels were over the limit where 13 are allowed"),
-        profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
-        suite: "eevee-render",
-        adapter: { vendor: "nvidia", architecture: "ampere" },
-        scene: {
-          test: "integrator/shading_offset",
-          recorded: {
-            reference: { failingPixels: 20, largestDifference: 15 },
-            native: { failingPixels: 20, largestDifference: 15 },
-          },
-        },
-      },
+    const entries = granted[0]![1].hardware.knownLimitations!
+    expect(new Set(entries.map(({ id }) => id)).size).toBe(entries.length)
+    for (const { suite: name, profile, adapter } of entries) {
+      expect(name).toBe("eevee-render")
+      expect(adapter).toEqual(
+        profile === HARDWARE_PROFILE.M1_METAL
+          ? { vendor: "apple", architecture: "metal-3" }
+          : { vendor: "nvidia", architecture: "ampere" },
+      )
+    }
+    const measured = ({ failingPixels, largestDifference }: RecordedDifference) =>
+      `${failingPixels}, ${largestDifference}`
+    const rows = entries.map(({ id, scene }) => {
+      if (!scene) return `${id}: skips`
+      const { reference, native } = scene.recorded
+      const messages = scene.lostWork?.length ?? 0
+      return `${id}: ${scene.test} | ${measured(reference)} | ${measured(native)} | ${messages}`
+    })
+    expect(rows).toEqual([
+      "rtx-shading-offset-rounding: integrator/shading_offset | 18, 15 | 18, 15 | 0",
+      "rtx-hair-close-up-thin-lines: hair/hair_close_up | 227, 24 | 227, 24 | 0",
+      "m1-hair-close-up-thin-lines: hair/hair_close_up | 945, 73 | 946, 73 | 0",
+      "m1-shading-offset-rounding: integrator/shading_offset | 40, 23 | 40, 23 | 0",
+      "m1-true-displacement-image-metal: displacement/true_displacement_image | 32, 30 | 0, 6 | 0",
+      "m1-lightprobe-planar-native-metal: lightprobe/lightprobe_planar | 0, 3 | 74, 52 | 0",
+      "m1-vector-displacement-tangent-storage-buffers: displacement/vector_displacement_tangent | 2097, 50 | 2120, 50 | 2",
     ])
   })
 })
@@ -675,7 +678,7 @@ function trackedBlobsAt(repo: string, commit: string): ReadonlyMap<string, strin
 test("emit prints what this run measured beside what the policy recorded", () => {
   const directory = mkdtempSync(join(tmpdir(), "hardware-receipt-emit-"))
   try {
-    const matrix = knownFailureMatrix(HARDWARE_PROFILE.PC_NVIDIA_VULKAN)
+    const matrix = failAsPolicyRecords(passingMatrix(HARDWARE_PROFILE.PC_NVIDIA_VULKAN))
     failNative(matrix, KNOWN_FAILURE.scene, 16, 9 / 255)
     const input = join(directory, "raw.json")
     writeFileSync(input, JSON.stringify(blenderReceiptInput(matrix.profile, ANCESTOR_COMMIT)))
@@ -691,10 +694,14 @@ test("emit prints what this run measured beside what the policy recorded", () =>
       { encoding: "utf8" },
     )
     expect(status).toBe(0)
+    const entry = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware.knownLimitations!.find(
+      ({ profile, scene }) => profile === matrix.profile && scene?.test === KNOWN_FAILURE.scene,
+    )!
+    const { failingPixels } = entry.scene!.recorded.reference
     expect(stderr).toStartWith(
-      "known failure: integrator/shading_offset. This run: reference 20 pixels over the limit, largest difference 15 of 255; native 16 pixels over the limit, largest difference 9 of 255. ",
+      `known failure: integrator/shading_offset. This run: reference ${failingPixels} pixels over the limit, largest difference 15 of 255; native 16 pixels over the limit, largest difference 9 of 255. ${entry.reason}\n`,
     )
-    expect(stderr).toContain("When this was recorded, 20 pixels were over the limit")
+    expect(entry.reason).toContain(`When this was recorded, ${failingPixels} pixels`)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
@@ -790,20 +797,14 @@ describe("committed hardware receipts at release assembly", () => {
           ),
         )
       }
-      emitMatrix(knownFailureMatrix(PC_NVIDIA_VULKAN), emittedPcPath)
-      emitMatrix(limitedMatrix(HARDWARE_PROFILE.M1_METAL), emittedM1Path)
+      emitMatrix(failAsPolicyRecords(passingMatrix(PC_NVIDIA_VULKAN)), emittedPcPath)
+      emitMatrix(failAsPolicyRecords(passingMatrix(HARDWARE_PROFILE.M1_METAL)), emittedM1Path)
       const releaseCommit = commitFile(
         repo,
         "release.txt",
         "release\n",
         "release commit descending from buildCommit",
       )
-      // The fixture writes its one attribution under this name.
-      const [attribution] = limitedMatrix(HARDWARE_PROFILE.M1_METAL).attributions
-      const evidence = {
-        file: "attribution-0.json",
-        sha256: digest(JSON.stringify(attribution)),
-      }
       const validateArgs = ["validate"].concat(
         [emittedPcPath, emittedM1Path],
         ["--family", FAMILY.BLENDER, "--wasm-sha256", `blender=${wasmSha256}`],
@@ -812,39 +813,29 @@ describe("committed hardware receipts at release assembly", () => {
         suiteFlags,
         ["--release-commit", releaseCommit, "--repo-root", repo],
       )
-      expect(JSON.parse(runCli(validateArgs))).toEqual({
+      const { knownLimitations, ...validated } = JSON.parse(runCli(validateArgs))
+      expect(validated).toEqual({
         ok: true,
         family: FAMILY.BLENDER,
         releaseCommit,
         boundProfiles: [HARDWARE_PROFILE.PC_NVIDIA_VULKAN, HARDWARE_PROFILE.M1_METAL],
-        knownLimitations: [
-          {
-            family: FAMILY.BLENDER,
-            profile: PC_NVIDIA_VULKAN,
-            suite: "eevee-render",
-            limitation: KNOWN_FAILURE.limitation,
-            reason: expect.stringContaining("screen-space trace"),
-            skippedCount: 0,
-            skippedTests: [],
-            knownFailures: [
-              expect.objectContaining({
-                test: KNOWN_FAILURE.scene,
-                limitation: KNOWN_FAILURE.limitation,
-              }),
-            ],
-          },
-          {
-            family: FAMILY.BLENDER,
-            profile: HARDWARE_PROFILE.M1_METAL,
-            suite: "eevee-render",
-            limitation: "m1-metal-equal-depth",
-            reason: expect.stringContaining("Metal on Apple M1"),
-            skippedCount: 1,
-            skippedTests: [{ test: LIMITED_SCENE, evidence }],
-            knownFailures: [],
-          },
-        ],
       })
+      // Every entry of the policy is used once, by the scene it names.
+      const { hardware } = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER]
+      const byProfile = hardware.knownLimitations!.toSorted(
+        (a, b) => hardware.profiles.indexOf(a.profile) - hardware.profiles.indexOf(b.profile),
+      )
+      const expected = byProfile.map(({ id, profile, suite: name, reason, scene }) => ({
+        family: FAMILY.BLENDER,
+        profile,
+        suite: name,
+        limitation: id,
+        reason,
+        skippedCount: 0,
+        skippedTests: [],
+        knownFailures: [expect.objectContaining({ test: scene!.test, limitation: id })],
+      }))
+      expect(knownLimitations).toEqual(expected)
       expect(readFileSync(emittedPcPath, "utf8")).toContain(`"family": "blender"`)
 
       // The CLI writes a family without a scene matrix as is. Blender needs its scene folders.
