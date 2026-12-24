@@ -1,6 +1,7 @@
 import { resolve } from "node:path"
 import type { FamilyBundleGateResult } from "../tools/family-bundle.ts"
 import {
+  isStaticLibrary,
   isStaticLibraryGroup,
   STATIC_LIBRARY_GROUPS,
   STATIC_LIBS_PACKAGE_DIR,
@@ -41,8 +42,18 @@ async function libraryGates(library: StaticLibrary): Promise<readonly GateComman
 /** One gate per library or part of one, so a Bun crash retry repeats no more than that. */
 export async function staticLibraryGates(
   group: StaticLibraryGroup,
+  without?: string,
 ): Promise<readonly GateCommand[]> {
-  return (await Promise.all(STATIC_LIBRARY_GROUPS[group].map(libraryGates))).flat()
+  const libraries = STATIC_LIBRARY_GROUPS[group].filter((library) => library !== without)
+  return (await Promise.all(libraries.map(libraryGates))).flat()
+}
+
+/** The gate of one part, counted from 1, of a library's tests. */
+export async function libraryPartGate(library: StaticLibrary, part: string): Promise<GateCommand> {
+  const gates = await libraryGates(library)
+  const gate = gates.find(({ env }) => env?.[LIBRARY_TEST_PART] === part)
+  if (gate === undefined) throw new Error(`${library} has no test part ${part}`)
+  return gate
 }
 
 /** Runs every gate, so one library's failure does not hide another's. */
@@ -55,10 +66,19 @@ async function runGates(steps: readonly GateCommand[]): Promise<void> {
   if (failures.length > 0) throw new AggregateError(failures, "Static library gates failed")
 }
 
-if (import.meta.main) {
-  const group = process.argv[2]
-  if (group === undefined || !isStaticLibraryGroup(group)) {
-    throw new Error("usage: bun scripts/test-static-libs.ts <group>")
+const WITHOUT = "--without"
+const USAGE = `usage: bun scripts/test-static-libs.ts <group> [${WITHOUT} <library>] | <library> <part>`
+
+export async function selectedGates(argv: readonly string[]): Promise<readonly GateCommand[]> {
+  const [name = "", option, value] = argv
+  if (isStaticLibrary(name) && option !== undefined && argv.length === 2) {
+    return [await libraryPartGate(name, option)]
   }
-  await runGates(await staticLibraryGates(group))
+  const without = option === WITHOUT ? value : undefined
+  const complete = argv.length === (without === undefined ? 1 : 3)
+  if (!isStaticLibraryGroup(name) || !complete) throw new Error(USAGE)
+  if (without !== undefined && !isStaticLibrary(without)) throw new Error(USAGE)
+  return staticLibraryGates(name, without)
 }
+
+if (import.meta.main) await runGates(await selectedGates(process.argv.slice(2)))

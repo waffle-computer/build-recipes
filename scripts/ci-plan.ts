@@ -14,7 +14,9 @@ import {
   type KnownFamily,
   type ReleasePayloadRequirement,
 } from "../tools/release-schema.ts"
+import { affectsBlenderChecks, affectsBlenderJob } from "./blender-inputs.ts"
 import { HARDWARE_RECEIPT_ROOT } from "./hardware-qualification-receipt.ts"
+import { SEPARATE_LIBRARY_TESTS } from "./separate-library-tests.ts"
 import {
   FAMILY_STATIC_LIBRARIES,
   STATIC_LIBRARY_GROUPS,
@@ -68,11 +70,12 @@ export const CI_CONCURRENCY_BUDGET = {
   ciToolsJobs: 1,
   ciWebGpuSdkJobs: 1,
   ciStaticLibsMaxParallel: 3,
+  ciOpenExrTestsMaxParallel: 3,
   ciBrowserJobs: 3,
   ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 31,
+  ciTotalJobsFull: 35,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 23,
 } as const
@@ -122,15 +125,20 @@ export type CiPlanResult = {
   readonly tools: { readonly suite: readonly ["tools"] | readonly [] }
   readonly browser: { readonly engine: readonly BrowserEngine[] }
   readonly static_libs: { readonly group: readonly StaticLibraryGroup[] }
+  readonly openexr_tests: { readonly part: readonly number[] }
   readonly has_families: boolean
   readonly has_rust_guests: boolean
   readonly has_tools: boolean
   readonly has_webgpu_sdk: boolean
   /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
   readonly has_wink: boolean
-  /** Check the Blender source pin and license closure, build Blender and run its core tests. */
+  /** Build Blender and run its core tests. */
   readonly has_blender: boolean
+  /** Typecheck the Blender package, check its source pin and license closure, run its unit tests. */
+  readonly has_blender_checks: boolean
   readonly has_static_libs: boolean
+  /** Run the parts of OpenEXR's tests, each in its own job, against the image group's store. */
+  readonly has_openexr_tests: boolean
   readonly has_browser: boolean
   readonly has_pair_qualify: boolean
   readonly missing_pair_peer: MissingPairPeer
@@ -273,7 +281,7 @@ function fullSelection(onboarded: Onboarded): PlanSelection {
 
 function buildPlan(
   selection: PlanSelection,
-  blender: boolean,
+  blender: BlenderSelection,
   onboarded: Onboarded,
   reason: SelectionReason,
 ): CiPlanResult {
@@ -281,19 +289,23 @@ function buildPlan(
   const guests = filterGuestCrates(selection.guests, onboarded.guestCrates)
   const browsers = selectedFamilies.length > 0 ? [...BROWSER_ENGINES] : []
   const pair = computePairSelection(selectedFamilies, onboarded.families)
+  const openExrTests = selection.staticLibGroups.includes(SEPARATE_LIBRARY_TESTS.group)
   return {
     families: { family: selectedFamilies },
     rust_guests: { guest: guests },
     tools: { suite: selection.tools ? ["tools"] : [] },
     browser: { engine: browsers },
     static_libs: { group: selection.staticLibGroups },
+    openexr_tests: { part: openExrTests ? SEPARATE_LIBRARY_TESTS.parts : [] },
     has_families: selectedFamilies.length > 0,
     has_rust_guests: guests.length > 0,
     has_tools: selection.tools,
     has_webgpu_sdk: selection.webGpuSdk,
     has_wink: selection.wink,
-    has_blender: blender,
+    has_blender: blender.job,
+    has_blender_checks: blender.checks,
     has_static_libs: selection.staticLibGroups.length > 0,
+    has_openexr_tests: openExrTests,
     has_browser: browsers.length > 0,
     has_pair_qualify: pair.hasPair,
     missing_pair_peer: pair.missingPeer,
@@ -369,72 +381,18 @@ function scopedReason(
   return SELECTION_REASONS.scopedFamilies
 }
 
-/** A full matrix also runs for Rust and release changes that do not feed Blender. */
-const BLENDER_INPUTS = [
-  BLENDER_PREFIX,
-  WINK_PREFIX,
-  STATIC_LIBS_PREFIX,
-  "packages/python/",
-  ".github/workflows/blender.yml",
-  ".github/workflows/ci.yml",
-  ".github/actions/setup-tools/",
-  ".github/actions/ubuntu-main-archive/",
-  ".github/actions/wasi-sdk/",
-  ".github/actions/wasi-libc-cache/",
-  ".github/actions/program-sdk/",
-  ".github/actions/program-optimizer/",
-  ".github/actions/python-driver/",
-  "scripts/ci-plan.ts",
-  "scripts/wink-cache-key.sh",
-  "scripts/download-upstream-archives.ts",
-  "scripts/provision-wasi-libc.ts",
-  "scripts/resolve-wafflify-cli.ts",
-  "scripts/evidence-parse.ts",
-  "scripts/format-files.ts",
-  "scripts/hardware-qualification-receipt.ts",
-  "scripts/known-scene-failure.ts",
-  "scripts/qualification-policy.ts",
-  "scripts/scene-harness.ts",
-  "scripts/scene-matrix.ts",
-  "tools/json-strict.ts",
-  "tools/licenses/wasi-libc/",
-  "tools/notices/",
-  "tools/offline/",
-  "tools/payloads/archive.ts",
-  "tools/payloads/blender.ts",
-  "tools/payloads/python-descriptor.ts",
-  "tools/pinned-source.ts",
-  "tools/process-group.ts",
-  "tools/program-license-closure.ts",
-  "tools/program-notices.ts",
-  "tools/program-spdx.ts",
-  "tools/release-schema.ts",
-  "tools/runtime-bootstrap.ts",
-  "tools/script-templates.ts",
-  "tools/sdk-lock.ts",
-  "tools/staged-cache/primitives.ts",
-  "tools/staged-cache/snapshot.ts",
-  "tools/staged-cache/static-library-key.ts",
-  "tools/static-libraries.ts",
-  "tools/wafflify-cli.ts",
-  "bun.lock",
-  "bunfig.toml",
-  "package.json",
-  "waffle-sdk.lock.json",
-  "tsconfig.json",
-].concat(GPU_STACK_PREFIXES)
+type BlenderSelection = {
+  readonly job: boolean
+  readonly checks: boolean
+}
 
-function affectsBlender(raw: string): boolean {
-  const path = normalizePath(raw)
-  if (!BLENDER_INPUTS.some((prefix) => path.startsWith(prefix))) return false
-  if (
-    path.startsWith(BLENDER_PREFIX + "desktop/") ||
-    path === BLENDER_PREFIX + "scripts/desktop.ts"
-  ) {
-    return false
+/** A full matrix also runs for Rust and release changes that do not feed Blender. */
+function selectBlender({ eventName, changedFiles }: CiPlanInput): BlenderSelection {
+  if (eventName === CI_EVENTS.workflowDispatch || !changedFiles?.length) {
+    return { job: true, checks: true }
   }
-  if (path.startsWith(BLENDER_PREFIX)) return !path.endsWith("/README.md")
-  return !/(?:\/tests?\/|\/docs\/|\/README\.md$|\/test\.ts$|\.test\.ts$)/.test(path)
+  const paths = changedFiles.map(normalizePath)
+  return { job: paths.some(affectsBlenderJob), checks: paths.some(affectsBlenderChecks) }
 }
 
 export function planCiMatrix(input: CiPlanInput): CiPlanResult {
@@ -443,10 +401,7 @@ export function planCiMatrix(input: CiPlanInput): CiPlanResult {
     guestCrates: input.onboardedGuestCrates ?? ONBOARDED_GUEST_CRATES,
   }
 
-  const blender =
-    input.eventName === CI_EVENTS.workflowDispatch ||
-    !input.changedFiles?.length ||
-    input.changedFiles.some(affectsBlender)
+  const blender = selectBlender(input)
   if (input.eventName !== CI_EVENTS.pullRequest) {
     return buildPlan(fullSelection(onboarded), blender, onboarded, SELECTION_REASONS.fullEvent)
   }
@@ -585,13 +540,16 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `tools=${JSON.stringify(plan.tools)}`,
     `browser=${JSON.stringify(plan.browser)}`,
     `static_libs=${JSON.stringify(plan.static_libs)}`,
+    `openexr_tests=${JSON.stringify(plan.openexr_tests)}`,
     `has_families=${String(plan.has_families)}`,
     `has_rust_guests=${String(plan.has_rust_guests)}`,
     `has_tools=${String(plan.has_tools)}`,
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
     `has_wink=${String(plan.has_wink)}`,
     `has_blender=${String(plan.has_blender)}`,
+    `has_blender_checks=${String(plan.has_blender_checks)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
+    `has_openexr_tests=${String(plan.has_openexr_tests)}`,
     `has_browser=${String(plan.has_browser)}`,
     `has_pair_qualify=${String(plan.has_pair_qualify)}`,
     `missing_pair_peer=${plan.missing_pair_peer}`,

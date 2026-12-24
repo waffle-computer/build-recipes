@@ -1,13 +1,9 @@
 name: Blender
 
-# ci.yml calls this with the core tests. The full list takes hours, so it runs weekly and on demand.
+# ci.yml calls this and passes nothing. What the job runs is decided here, because a change to this
+# file starts the job and a change to ci.yml doesn't.
 on:
   workflow_call:
-    inputs:
-      tests:
-        description: package.json script that runs upstream's tests (test:core or test:upstream)
-        required: true
-        type: string
   workflow_dispatch:
   schedule:
     - cron: "17 3 * * 0"
@@ -19,7 +15,9 @@ env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.14.0"
   UV_VERSION: "0.12.7"
-  TEST_SCRIPT: ${{ inputs.tests || 'test:upstream' }}
+  # The full list takes hours, so it runs weekly and on demand. In a call, github.workflow is the
+  # caller's name.
+  TEST_SCRIPT: ${{ github.workflow == 'Blender' && 'test:upstream' || 'test:core' }}
 
 jobs:
   blender:
@@ -138,8 +136,11 @@ jobs:
           path: packages/blender/.build/test-data-*
           key: blender-test-data-${{ steps.keys.outputs.test_data }}
 
+      # Only main saves this one. At 1.5 GB, a copy for every pull request would push main's out of
+      # the repository's 10 GB, and every pull request starts from main's.
       - name: Restore compiled objects
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: objects
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .waffle-cache/blender-ccache
           key: blender-ccache-${{ hashFiles('packages/blender/sources.lock.json', 'packages/blender/patches/**', 'packages/blender/scripts/**', 'packages/static-libs/sources.lock.json', 'waffle-sdk.lock.json') }}
@@ -178,13 +179,33 @@ jobs:
         env:
           BLENDER_CCACHE: /usr/bin/ccache
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
-        run: bun packages/blender/scripts/cli.ts install
+        run: |
+          set -euo pipefail
+          # The restored cache brings the counts of earlier builds.
+          "$BLENDER_CCACHE" --zero-stats
+          bun packages/blender/scripts/cli.ts install
 
       - name: Report compiler cache use
         if: always()
         env:
           CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
         run: ccache --show-stats
+
+      # A build marks what it reads. What no build used for a day goes: up to 1.4 of 1.6 GiB.
+      - name: Drop compiled objects that are no longer used
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.waffle-cache/blender-ccache
+        run: |
+          set -euo pipefail
+          ccache --evict-older-than 1d
+          ccache --show-stats
+
+      - name: Save compiled objects
+        if: github.ref == 'refs/heads/main' && steps.objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .waffle-cache/blender-ccache
+          key: ${{ steps.objects.outputs.cache-primary-key }}
 
       # The tests run the installed program. Only a release needs the optimized one, so make it here too.
       # wasm-opt peaks at 7 GiB. The runner has 16.

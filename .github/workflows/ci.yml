@@ -30,13 +30,16 @@ jobs:
       tools: ${{ steps.plan.outputs.tools }}
       browser: ${{ steps.plan.outputs.browser }}
       static_libs: ${{ steps.plan.outputs.static_libs }}
+      openexr_tests: ${{ steps.plan.outputs.openexr_tests }}
       has_families: ${{ steps.plan.outputs.has_families }}
       has_rust_guests: ${{ steps.plan.outputs.has_rust_guests }}
       has_tools: ${{ steps.plan.outputs.has_tools }}
       has_webgpu_sdk: ${{ steps.plan.outputs.has_webgpu_sdk }}
       has_static_libs: ${{ steps.plan.outputs.has_static_libs }}
+      has_openexr_tests: ${{ steps.plan.outputs.has_openexr_tests }}
       has_wink: ${{ steps.plan.outputs.has_wink }}
       has_blender: ${{ steps.plan.outputs.has_blender }}
+      has_blender_checks: ${{ steps.plan.outputs.has_blender_checks }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
       missing_pair_peer: ${{ steps.plan.outputs.missing_pair_peer }}
@@ -98,12 +101,12 @@ jobs:
         run: bun scripts/provision-wasi-libc.ts --download-all --archive-dir .waffle-cache/sdk/archives
 
       - name: Compute the Blender archive key
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         id: blender-archives
         run: echo "key=$(bun scripts/download-upstream-archives.ts blender --cache-key)" >> "$GITHUB_OUTPUT"
 
       - name: Restore digest-checked Blender source archive cache
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .waffle-cache/upstream-archives/blender
@@ -111,7 +114,7 @@ jobs:
           restore-keys: upstream-archives-blender-
 
       - name: Download pinned Blender source archives
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun scripts/download-upstream-archives.ts blender --out-dir .waffle-cache/upstream-archives/blender
@@ -127,7 +130,7 @@ jobs:
         run: bun test packages/wink/tests/wink-unit.test.ts -t "WGSL cache|backend C unit|mip centre C unit"
 
       - name: Check the Blender source pin, patches and license closure
-        if: needs.plan.outputs.has_blender == 'true'
+        if: needs.plan.outputs.has_blender_checks == 'true'
         env:
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/blender
         run: bun run --cwd packages/blender typecheck && bun run --cwd packages/blender test:unit
@@ -419,18 +422,77 @@ jobs:
         run: |
           set -euo pipefail
           (cd packages/static-libs && bun run typecheck)
-          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/library-sources.test.ts packages/static-libs/tests/build-inputs.test.ts
+          bun test packages/static-libs/tests/source.test.ts packages/static-libs/tests/library-sources.test.ts packages/static-libs/tests/build-inputs.test.ts packages/static-libs/tests/built-library.test.ts
 
       - name: Run upstream static library tests on the Waffle runtime
         env:
           GROUP: ${{ matrix.group }}
           WAFFLE_UPSTREAM_ARCHIVE_DIR: ${{ github.workspace }}/.waffle-cache/upstream-archives/static-libs
-        run: bun scripts/test-static-libs.ts "$GROUP"
+        run: bun scripts/test-static-libs.ts "$GROUP" --without openexr # openexr-tests has them
 
       - name: Prune store entries outside this group's exact keys
         env:
           GROUP: ${{ matrix.group }}
         run: bun packages/static-libs/scripts/cli.ts prune --group "$GROUP"
+
+      - name: Pack the OpenEXR build for its test jobs
+        if: matrix.group == 'image'
+        run: |
+          set -euo pipefail
+          cd packages/static-libs/.build/store
+          tar -czf "$RUNNER_TEMP/openexr-store.tar.gz" ./*/openexr-*
+
+      # A rerun of this job replaces it. A rerun of only the test jobs finds the one they had.
+      - name: Hand the OpenEXR build over
+        if: matrix.group == 'image'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: openexr-store
+          path: ${{ runner.temp }}/openexr-store.tar.gz
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 7
+
+  # These jobs run the programs that this run's image job built, and have no compiler to build others.
+  # Blender doesn't wait for them: it needs only the store. The gate waits for both.
+  openexr-tests:
+    name: OpenEXR tests (part ${{ matrix.part }})
+    needs: [plan, static-libs]
+    if: needs.plan.outputs.has_openexr_tests == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.plan.outputs.openexr_tests) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Setup tools
+        uses: ./.github/actions/setup-tools
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Download the OpenEXR build of this run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: openexr-store
+          path: ${{ runner.temp }}/openexr-artifact
+
+      - name: Run one part of upstream's tests on the Waffle runtime
+        env:
+          PART: ${{ matrix.part }}
+          STATIC_LIBS_BUILT_STORE: ${{ runner.temp }}/openexr-store
+        run: |
+          set -euo pipefail
+          mkdir "$STATIC_LIBS_BUILT_STORE"
+          tar -xzf "$RUNNER_TEMP/openexr-artifact/openexr-store.tar.gz" -C "$STATIC_LIBS_BUILT_STORE"
+          bun scripts/test-static-libs.ts openexr "$PART"
 
   build-family:
     name: Family (${{ matrix.family }})
@@ -462,8 +524,6 @@ jobs:
     needs: [plan, tools, webgpu-sdk, static-libs, build-family]
     if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_blender == 'true' }}
     uses: ./.github/workflows/blender.yml
-    with:
-      tests: test:core
 
   browser:
     name: Browser (${{ matrix.engine }})
@@ -615,6 +675,7 @@ jobs:
         tools,
         webgpu-sdk,
         static-libs,
+        openexr-tests,
         rust-guests,
         build-family,
         blender,
@@ -634,6 +695,8 @@ jobs:
           WEBGPU_SDK_RESULT: ${{ needs.webgpu-sdk.result }}
           HAS_STATIC_LIBS: ${{ needs.plan.outputs.has_static_libs }}
           STATIC_LIBS_RESULT: ${{ needs.static-libs.result }}
+          HAS_OPENEXR_TESTS: ${{ needs.plan.outputs.has_openexr_tests }}
+          OPENEXR_TESTS_RESULT: ${{ needs.openexr-tests.result }}
           HAS_RUST_GUESTS: ${{ needs.plan.outputs.has_rust_guests }}
           RUST_GUESTS_RESULT: ${{ needs.rust-guests.result }}
           HAS_FAMILIES: ${{ needs.plan.outputs.has_families }}
@@ -668,6 +731,7 @@ jobs:
           check_job "tools" "$HAS_TOOLS" "$TOOLS_RESULT"
           check_job "webgpu-sdk" "$HAS_WEBGPU_SDK" "$WEBGPU_SDK_RESULT"
           check_job "static-libs" "$HAS_STATIC_LIBS" "$STATIC_LIBS_RESULT"
+          check_job "openexr-tests" "$HAS_OPENEXR_TESTS" "$OPENEXR_TESTS_RESULT"
           check_job "rust-guests" "$HAS_RUST_GUESTS" "$RUST_GUESTS_RESULT"
           check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"
           check_job "blender" "$HAS_BLENDER" "$BLENDER_RESULT"
