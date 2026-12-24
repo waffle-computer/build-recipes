@@ -1,7 +1,6 @@
 [workspace]
 members = [
   "packages/program-support",
-  "packages/process-consumer",
   "packages/coreutils",
   "packages/coreutils/crates/echo",
   "packages/coreutils/crates/date",
@@ -18,7 +17,6 @@ exclude = [
 ]
 default-members = [
   "packages/program-support",
-  "packages/process-consumer",
   "packages/coreutils",
   "packages/coreutils/crates/echo",
   "packages/coreutils/crates/date",

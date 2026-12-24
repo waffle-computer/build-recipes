@@ -442,6 +442,40 @@ impl CommandBuilderOptions {
     }
 }
 
+/// These need no quotes in a shell, wherever they are in a word.
+const PLAIN_BYTES: &[u8] = b"%+,-./:@_{}";
+
+/// Writes the command as a shell reads it, without its environment, as GNU does.
+fn print_command(command: &Command) {
+    let mut line = Vec::new();
+    push_shell_word(&mut line, command.get_program());
+    for arg in command.get_args() {
+        line.push(b' ');
+        push_shell_word(&mut line, arg);
+    }
+    line.push(b'\n');
+    // Nothing is left to say it with when stderr is closed.
+    let _ = io::stderr().write_all(&line);
+}
+
+fn push_shell_word(line: &mut Vec<u8>, word: &OsStr) {
+    let bytes = word.as_encoded_bytes();
+    let is_plain =
+        |byte: &u8| byte.is_ascii_alphanumeric() || !byte.is_ascii() || PLAIN_BYTES.contains(byte);
+    if !bytes.is_empty() && bytes.iter().all(is_plain) {
+        line.extend_from_slice(bytes);
+        return;
+    }
+    line.push(b'\'');
+    for &byte in bytes {
+        match byte {
+            b'\'' => line.extend_from_slice(b"'\\''"),
+            _ => line.push(byte),
+        }
+    }
+    line.push(b'\'');
+}
+
 struct CommandBuilder<'options> {
     options: &'options CommandBuilderOptions,
     extra_args: Vec<OsString>,
@@ -501,7 +535,7 @@ impl CommandBuilder<'_> {
         }
 
         if self.options.verbose {
-            eprintln!("{command:?}");
+            print_command(&command);
         }
 
         match &self.options.action {

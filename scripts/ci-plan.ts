@@ -75,7 +75,7 @@ export const CI_CONCURRENCY_BUDGET = {
   ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 36,
+  ciTotalJobsFull: 35,
   releasePeakSlots: 11,
   releaseTotalJobsFull: 23,
 } as const
