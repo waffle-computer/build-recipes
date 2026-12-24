@@ -193,6 +193,7 @@ typedef struct Draw {
     bool mapped;
     bool failed;
     _Atomic int refs;
+    struct Draw *next; /* in `unread` */
 } Draw;
 
 struct WinkMipCentre {
@@ -202,16 +203,39 @@ struct WinkMipCentre {
 };
 
 static _Atomic uint32_t waits;
+/* Draws whose owner left before their scopes were answered. */
+static _Atomic(Draw *) unread;
 
 static void draw_unref(Draw *draw) {
     if (atomic_fetch_sub(&draw->refs, 1) == 1) free(draw);
 }
 
 /* Also cancels a map that is still pending. */
-static void draw_release(Draw *draw) {
+static void release_pixels(Draw *draw) {
     wgpuBufferDestroy(draw->pixels);
     wgpuBufferRelease(draw->pixels);
-    draw_unref(draw);
+}
+
+static void leave_unread(Draw *draw) {
+    draw->next = atomic_load(&unread);
+    while (!atomic_compare_exchange_weak(&unread, &draw->next, draw)) {}
+}
+
+/* Once both callbacks ran, only the owner's reference is left. Their futures mean nothing after that: a new
+ * instance counts from the start again. */
+static bool scopes_answered(Draw *draw) {
+    for (int i = 0; i < ERROR_SCOPES && atomic_load(&draw->refs) > 1; ++i) (void)wink_waffle_poll(draw->scopes[i].id);
+    return atomic_load(&draw->refs) == 1;
+}
+
+/* Never waits: what has no answer yet is left for the next call. */
+static void free_unread(void) {
+    Draw *next = NULL;
+    for (Draw *draw = atomic_exchange(&unread, NULL); draw != NULL; draw = next) {
+        next = draw->next;
+        if (scopes_answered(draw)) draw_unref(draw);
+        else leave_unread(draw);
+    }
 }
 
 static void on_mapped(WGPUMapAsyncStatus status, WGPUStringView message, void *userdata1, void *userdata2) {
@@ -403,7 +427,7 @@ static void submit_draw(WGPUDevice device, WGPUQueue queue, WGPUBuffer pixels) {
     wgpuTextureRelease(levels);
 }
 
-/* Only a wait delivers these callbacks. A draw that nobody waits for keeps its few bytes until the instance goes.
+/* Only a wait or a poll delivers these callbacks, so `free_unread` polls for a draw that nobody waits for.
  * Without a future the callback never runs, and its reference goes at once. */
 static WGPUFuture expect_callback(Draw *draw, WGPUFuture future) {
     if (future.id == 0) draw_unref(draw);
@@ -491,7 +515,8 @@ int wink_mip_centre_steps(WinkMipCentre *centre, unsigned limit) {
         atomic_fetch_add(&waits, 1);
         const WinkMipCentreReading reading = read_draw(centre->draw);
         memcpy(centre->steps, reading.steps, sizeof(centre->steps));
-        draw_release(centre->draw);
+        release_pixels(centre->draw);
+        draw_unref(centre->draw);
         centre->draw = NULL;
     }
     const int steps = centre->steps[limit];
@@ -501,7 +526,11 @@ int wink_mip_centre_steps(WinkMipCentre *centre, unsigned limit) {
 
 void wink_mip_centre_destroy(WinkMipCentre *centre) {
     if (centre == NULL) return;
-    if (centre->draw != NULL) draw_release(centre->draw);
+    if (centre->draw != NULL) {
+        release_pixels(centre->draw);
+        leave_unread(centre->draw);
+    }
+    free_unread();
     mutex_destroy(&centre->mutex);
     free(centre);
 }
