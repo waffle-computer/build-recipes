@@ -17,7 +17,7 @@ import {
   verifyLinkedInventoryArtifacts,
   verifyProgramImports,
 } from "./linked-artifacts.ts"
-import { linkedImports } from "./linked-imports.ts"
+import { linkedImports } from "./linked-imports/programs.ts"
 import {
   BLENDER_LINKED_ROUTE_ID,
   BLENDER_PROGRAM_ID,

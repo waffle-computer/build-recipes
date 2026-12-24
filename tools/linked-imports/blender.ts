@@ -1,5 +1,5 @@
 /**
- * Blender's row of the table in tools/linked-imports.ts. The Blender job checks the linked program
+ * Blender's row of the table in programs.ts. The Blender job checks the linked program
  * against it. It has a file of its own so that a change to it builds Blender again, and a change to
  * another program's row does not.
  */

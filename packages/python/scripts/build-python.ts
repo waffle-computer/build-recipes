@@ -31,7 +31,7 @@ import {
   type WasiGuestVerification,
 } from "@waffle-os/runtime/tooling"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
-import { PYTHON_REQUIRED_IMPORTS } from "../../../tools/linked-imports.ts"
+import { PYTHON_REQUIRED_IMPORTS } from "../../../tools/linked-imports/programs.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
 import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
 import {
