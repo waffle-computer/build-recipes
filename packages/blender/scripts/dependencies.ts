@@ -8,7 +8,7 @@ import { WASI_EMULATION, type WasiEmulation } from "../../static-libs/scripts/re
 import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
 import { buildWebGpuSdk } from "../../webgpu-sdk/scripts/build-sdk.ts"
 import { buildWink } from "../../wink/scripts/build-wink.ts"
-import { viewLibraries } from "./library-view.ts"
+import { viewLibraries, viewOf } from "./library-view.ts"
 import { workRoot } from "./lock.ts"
 
 export const BLENDER_TARGET = WASI_THREADS_TARGET
@@ -19,7 +19,7 @@ const BLENDER_WASI_EMULATIONS: readonly WasiEmulation[] = [
   WASI_EMULATION.PROCESS_CLOCKS,
 ]
 
-/** Blender's copy of every library from a keyed store, each in a folder with the library's name. */
+/** Blender's copy of every library from a keyed store, each in a folder of its own. */
 export const LIBRARIES_ROOT = join(workRoot, "libraries")
 const LIBPYTHON = "libpython"
 
@@ -44,11 +44,11 @@ async function installStoredLibraries(env: NodeJS.ProcessEnv): Promise<Installed
   const python = await ensureLibpython(env)
   const stored = new Map<string, string>(entries.map(({ library, prefix }) => [library, prefix]))
   const views = viewLibraries(LIBRARIES_ROOT, stored.set(LIBPYTHON, python.prefix))
-  const inView = (path: string) => path.replace(python.prefix, join(LIBRARIES_ROOT, LIBPYTHON))
+  const inView = (path: string) => path.replace(python.prefix, viewOf(views, LIBPYTHON))
   return {
     prefixes: Array.from(views.values()),
     noticePrefixes: [],
-    pkgConfigDirs: entries.map(({ library }) => join(LIBRARIES_ROOT, library, "lib/pkgconfig")),
+    pkgConfigDirs: entries.map(({ library }) => join(viewOf(views, library), "lib/pkgconfig")),
     wasiEmulations: entries.flatMap((entry) => entry.wasiEmulations),
     cmakeOptions: pythonOptions(python, inView),
   }

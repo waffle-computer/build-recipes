@@ -95,8 +95,8 @@ export function configureBlenderTree(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
 ): void {
-  // A library keeps its path when it changes, so what CMake cached about the old one stays valid
-  // to it. Reset CMake discovery and its source root, keeping Ninja outputs and the compiler cache.
+  // A library whose files change only in content keeps its path, so CMake would go on using what it
+  // cached about the old one. Reset CMake discovery and its source root, keeping Ninja outputs and the compiler cache.
   runTool(cmake, ["--fresh"].concat(args), dirname(build), env)
 }
 
