@@ -10,35 +10,42 @@
  use clap::builder::ValueParser;
  use clap::{Arg, ArgAction, Command};
  use native_int_str::{
-@@ -33,7 +36,7 @@
+@@ -22,18 +25,15 @@
+ use nix::libc;
+ #[cfg(all(unix, not(target_os = "fuchsia")))]
+ use nix::sys::signal::{SigSet, SigmaskHow, Signal, sigprocmask};
+-#[cfg(unix)]
+-use nix::unistd::execvp;
+ use std::borrow::Cow;
+ #[cfg(all(unix, not(target_os = "fuchsia")))]
+ use std::collections::BTreeMap;
  #[cfg(unix)]
- use std::ffi::CString;
+ use std::collections::BTreeSet;
+ use std::env;
+-#[cfg(unix)]
+-use std::ffi::CString;
++#[cfg(any(unix, target_os = "wasi"))]
++use std::ffi::{CStr, CString};
  use std::ffi::{OsStr, OsString};
 -#[cfg(not(unix))]
-+#[cfg(all(not(unix), not(target_os = "wasi")))]
  use std::io;
  use std::io::Write as _;
  use std::io::stderr;
-@@ -43,7 +46,9 @@
+@@ -41,9 +41,12 @@
+ use std::mem::zeroed;
+ #[cfg(unix)]
  use std::os::unix::ffi::OsStrExt;
++#[cfg(target_os = "wasi")]
++use std::os::wasi::ffi::OsStrExt;
  
  use uucore::display::{Quotable, print_all_env_vars};
 -use uucore::error::{ExitCode, UError, UResult, USimpleError, UUsageError, strip_errno};
-+#[cfg(not(target_os = "wasi"))]
 +use uucore::error::{ExitCode, strip_errno};
 +use uucore::error::{UError, UResult, USimpleError, UUsageError};
  use uucore::line_ending::LineEnding;
  #[cfg(all(unix, not(target_os = "fuchsia")))]
  use uucore::signals::{
-@@ -567,6 +572,7 @@
- impl EnvAppData {
-     #[cold]
-     #[inline(never)]
-+    #[cfg(not(target_os = "wasi"))]
-     fn make_error_no_such_file_or_dir(&self, prog: &OsStr) -> Box<dyn UError> {
-         uucore::show_error!(
-             "{}",
-@@ -843,7 +849,7 @@
+@@ -843,7 +846,7 @@
  
          let arg0 = match opts.argv0 {
              None => prog.clone(),
@@ -47,18 +54,33 @@
                  let arg0 = Cow::Borrowed(argv0);
                  if do_debug_printing {
                      let _ = writeln!(stderr(), "argv0:     {}", arg0.quote());
-@@ -870,6 +876,9 @@
+@@ -870,7 +873,7 @@
              }
          }
  
-+        #[cfg(target_os = "wasi")]
-+        return wasi_support::run_program(&prog, &arg0, args);
-+
-         #[cfg(unix)]
+-        #[cfg(unix)]
++        #[cfg(any(unix, target_os = "wasi"))]
          {
              // Use execvp() directly to preserve signal handlers set by apply_signal_action().
-@@ -913,7 +922,7 @@
+             // Command::exec() would reset SIGPIPE, interfering with --ignore-signal=PIPE.
+@@ -903,17 +906,16 @@
+             // Execute the program using execvp. this replaces the current
+             // process. The execvp function takes care of appending a NULL
+             // argument to the argument list so that we don't have to.
+-            // unwrap_err since execvp should never return on success
+-            match execvp(&prog_cstring, &argv).unwrap_err() {
+-                nix::errno::Errno::ENOENT => Err(self.make_error_no_such_file_or_dir(&prog)),
+-                e => {
+-                    uucore::show_error!("{}: {}", prog.quote(), strip_errno(&e.into()));
+-                    Err(126.into())
+-                }
++            // It only returns when the program could not be started.
++            let error = execvp(&prog_cstring, &argv);
++            if error.kind() == io::ErrorKind::NotFound {
++                return Err(self.make_error_no_such_file_or_dir(&prog));
              }
++            uucore::show_error!("{}: {}", prog.quote(), strip_errno(&error));
++            Err(126.into())
          }
  
 -        #[cfg(not(unix))]
@@ -66,6 +88,20 @@
          {
              // Fallback to Command::status for non-Unix systems
              let mut cmd = std::process::Command::new(&*prog);
+@@ -939,6 +941,13 @@
+     }
+ }
+ 
++#[cfg(unix)]
++fn execvp(program: &CStr, argv: &[CString]) -> io::Error {
++    nix::unistd::execvp(program, argv).unwrap_err().into()
++}
++#[cfg(target_os = "wasi")]
++use wasi_support::execvp;
++
+ fn apply_removal_of_all_env_vars(opts: &Options<'_>) {
+     // remove all env vars if told to ignore presets
+     if opts.ignore_env {
 @@ -955,6 +964,9 @@
      matches: &'a clap::ArgMatches,
      #[cfg(all(unix, not(target_os = "fuchsia")))] signal_apply_all: &BTreeSet<&'static str>,
@@ -78,8 +114,10 @@
      let running_directory = matches
 --- /dev/null
 +++ b/src/wasi_support.rs
-@@ -0,0 +1,76 @@
+@@ -0,0 +1,31 @@
 +// Local WASI execution and restrictions for upstream env. See ../wasi.patch and provenance.json.
++use std::ffi::{CStr, CString, c_char, c_int};
++use std::io;
 +use uucore::error::{UResult, USimpleError};
 +
 +pub fn validate_options(matches: &clap::ArgMatches) -> UResult<()> {
@@ -95,63 +133,16 @@
 +    Ok(())
 +}
 +
-+fn text(value: &std::ffi::OsStr) -> UResult<String> {
-+    value
-+        .to_str()
-+        .map(str::to_owned)
-+        .ok_or_else(|| USimpleError::new(125, "non-UTF-8 process strings are unsupported"))
++/// Becomes `program`, which libc looks for in PATH. Returns only when that failed.
++pub fn execvp(program: &CStr, argv: &[CString]) -> io::Error {
++    let mut pointers: Vec<*const c_char> = argv.iter().map(|text| text.as_ptr()).collect();
++    pointers.push(std::ptr::null());
++    // SAFETY: both strings and the list end with a NUL, and outlive the call.
++    unsafe { libc_execvp(program.as_ptr(), pointers.as_ptr()) };
++    io::Error::last_os_error()
 +}
 +
-+pub fn run_program(
-+    program: &std::ffi::OsStr,
-+    argv0: &std::ffi::OsStr,
-+    args: &[&std::ffi::OsStr],
-+) -> UResult<()> {
-+    use waffle_process_consumer::{Request, inherited_descriptors, resolve_executable, run};
-+    let program = text(program)?;
-+    if program.is_empty() {
-+        return Err(USimpleError::new(127, "'': No such file or directory"));
-+    }
-+    let cwd = std::env::current_dir()
-+        .map_err(|error| USimpleError::new(125, format!("cannot read cwd: {error}")))?;
-+    let cwd = text(cwd.as_os_str())?;
-+    let env = std::env::vars_os()
-+        .map(|(key, value)| Ok((text(&key)?, text(&value)?)))
-+        .collect::<UResult<std::collections::BTreeMap<_, _>>>()?;
-+    let executable = resolve_executable(&program, env.get("PATH").map(String::as_str), &cwd)
-+        .map_err(process_error)?;
-+    let mut argv = vec![text(argv0)?];
-+    for arg in args {
-+        argv.push(text(arg)?);
-+    }
-+    let request = Request {
-+        executable,
-+        argv,
-+        env,
-+        cwd,
-+        fds: inherited_descriptors().map_err(process_error)?,
-+    };
-+    let outcome = run(&request).map_err(process_error)?;
-+    let status = outcome.shell_status();
-+    if status == 0 {
-+        return Ok(());
-+    }
-+    Err(status.into())
-+}
-+
-+fn process_error(error: waffle_process_consumer::Error) -> Box<dyn uucore::error::UError> {
-+    use waffle_process_consumer::Error;
-+    let status = match error {
-+        Error::Host {
-+            operation: "exec_access" | "spawn",
-+            errno: 44,
-+        } => 127,
-+        Error::Host {
-+            operation: "exec_access" | "spawn",
-+            ..
-+        } => 126,
-+        Error::Interrupted(signal) => 128 + i32::from(signal),
-+        _ => 125,
-+    };
-+    USimpleError::new(status, error.to_string())
++unsafe extern "C" {
++    #[link_name = "execvp"]
++    fn libc_execvp(file: *const c_char, argv: *const *const c_char) -> c_int;
 +}

@@ -25,18 +25,15 @@ use native_int_str::{
 use nix::libc;
 #[cfg(all(unix, not(target_os = "fuchsia")))]
 use nix::sys::signal::{SigSet, SigmaskHow, Signal, sigprocmask};
-#[cfg(unix)]
-use nix::unistd::execvp;
 use std::borrow::Cow;
 #[cfg(all(unix, not(target_os = "fuchsia")))]
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::collections::BTreeSet;
 use std::env;
-#[cfg(unix)]
-use std::ffi::CString;
+#[cfg(any(unix, target_os = "wasi"))]
+use std::ffi::{CStr, CString};
 use std::ffi::{OsStr, OsString};
-#[cfg(all(not(unix), not(target_os = "wasi")))]
 use std::io;
 use std::io::Write as _;
 use std::io::stderr;
@@ -44,9 +41,10 @@ use std::io::stderr;
 use std::mem::zeroed;
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(target_os = "wasi")]
+use std::os::wasi::ffi::OsStrExt;
 
 use uucore::display::{Quotable, print_all_env_vars};
-#[cfg(not(target_os = "wasi"))]
 use uucore::error::{ExitCode, strip_errno};
 use uucore::error::{UError, UResult, USimpleError, UUsageError};
 use uucore::line_ending::LineEnding;
@@ -572,7 +570,6 @@ struct ParsedArguments {
 impl EnvAppData {
     #[cold]
     #[inline(never)]
-    #[cfg(not(target_os = "wasi"))]
     fn make_error_no_such_file_or_dir(&self, prog: &OsStr) -> Box<dyn UError> {
         uucore::show_error!(
             "{}",
@@ -876,10 +873,7 @@ impl EnvAppData {
             }
         }
 
-        #[cfg(target_os = "wasi")]
-        return wasi_support::run_program(&prog, &arg0, args);
-
-        #[cfg(unix)]
+        #[cfg(any(unix, target_os = "wasi"))]
         {
             // Use execvp() directly to preserve signal handlers set by apply_signal_action().
             // Command::exec() would reset SIGPIPE, interfering with --ignore-signal=PIPE.
@@ -912,14 +906,13 @@ impl EnvAppData {
             // Execute the program using execvp. this replaces the current
             // process. The execvp function takes care of appending a NULL
             // argument to the argument list so that we don't have to.
-            // unwrap_err since execvp should never return on success
-            match execvp(&prog_cstring, &argv).unwrap_err() {
-                nix::errno::Errno::ENOENT => Err(self.make_error_no_such_file_or_dir(&prog)),
-                e => {
-                    uucore::show_error!("{}: {}", prog.quote(), strip_errno(&e.into()));
-                    Err(126.into())
-                }
+            // It only returns when the program could not be started.
+            let error = execvp(&prog_cstring, &argv);
+            if error.kind() == io::ErrorKind::NotFound {
+                return Err(self.make_error_no_such_file_or_dir(&prog));
             }
+            uucore::show_error!("{}: {}", prog.quote(), strip_errno(&error));
+            Err(126.into())
         }
 
         #[cfg(all(not(unix), not(target_os = "wasi")))]
@@ -947,6 +940,13 @@ impl EnvAppData {
         }
     }
 }
+
+#[cfg(unix)]
+fn execvp(program: &CStr, argv: &[CString]) -> io::Error {
+    nix::unistd::execvp(program, argv).unwrap_err().into()
+}
+#[cfg(target_os = "wasi")]
+use wasi_support::execvp;
 
 fn apply_removal_of_all_env_vars(opts: &Options<'_>) {
     // remove all env vars if told to ignore presets

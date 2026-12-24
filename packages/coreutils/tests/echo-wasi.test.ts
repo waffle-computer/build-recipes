@@ -202,7 +202,11 @@ async function proveGap(session: FamilyAcceptanceSession) {
     )
     assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
     assert.ok(echoLaunches.length > 0)
-    assert.ok(echoLaunches.every((launch) => launch.executable === "/usr/bin/echo"))
+    // A request keeps the name that the caller gave, and `xargs` leaves the search in PATH to the kernel.
+    assert.deepEqual(
+      new Set(echoLaunches.map((launch) => launch.executable)),
+      new Set(["/usr/bin/echo", "echo"]),
+    )
   } finally {
     await installed.dispose()
   }

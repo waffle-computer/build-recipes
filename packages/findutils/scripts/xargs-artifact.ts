@@ -39,7 +39,6 @@ const inputs = [
   "packages/findutils/scripts/build-xargs.ts",
   "packages/findutils/scripts/xargs-source.ts",
   "packages/findutils/scripts/xargs-artifact.ts",
-  "packages/process-consumer",
   "tools/offline/build-paths.ts",
   "tools/program-locales",
 ] as const

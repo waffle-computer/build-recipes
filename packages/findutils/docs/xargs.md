@@ -1,16 +1,14 @@
 # Xargs execution
 
-Xargs runs explicit commands through Waffle's existing `waffle-process-consumer`
-crate. The runtime receives an argv array, the caller's environment and current
-working directory, and the complete inherited descriptor list. No shell parses
-command strings. With no command operand, xargs retains its print-only echo.
+Xargs starts explicit commands with libc's `posix_spawnp` and waits for each one with
+`waitpid`. The child gets the arguments, the environment and the working directory of
+xargs, and inherits its descriptors. No shell parses command strings. With no command operand, xargs retains its print-only echo.
 
 ## Executables
 
 A command needs a live filesystem path and executable registration on the caller's
 runtime. PATH lookup uses the caller's PATH, or `/bin:/usr/bin` when absent. Empty
-components mean cwd; commands containing a slash bypass PATH. The runtime checks
-access without loading a module, then checks the live registration again at spawn.
+components mean cwd; commands containing a slash bypass PATH.
 The current coreutils inventory has no external echo executable. `xargs echo`
 returns 127 until a real utility is installed; it cannot call a Bash builtin.
 
@@ -18,22 +16,21 @@ returns 127 until a real utility is installed; it cannot call a Bash builtin.
 
 Upstream quoting, whitespace, `-0`, `-d`, `-n`, `-L`, `-s`, `-E`, and `-r` control
 argument parsing and batching. Consecutive byte delimiters preserve empty items.
-Stdin-driven batches give each child an owned EOF pipe instead of the input stream.
+Stdin-driven batches give each child `/dev/null` instead of the input stream.
 With `-a`, children inherit stdin. Extra descriptors retain their original numbers,
 including sparse bindings; libc preopens remain separate. Cwd comes from the runtime
 process identity, independently of `PWD`.
 
 A successful child gives status 0; any ordinary nonzero child exit gives 123. Exit
 255 stops further batches with 124, a child signal gives 125, failure to execute
-gives 126, and a missing executable gives 127. Real child exits 126 and 127 give 123. A fatal caller signal retains the runtime's signal outcome and cancels the
-owned child job. The shared consumer waits for descriptor/filesystem safety and
-physical worker retirement and owns cancellation cleanup; xargs copies none of
-that process state machine.
+gives 126, and a missing executable gives 127. Real child exits 126 and 127 give 123.
+The child stays in the process group of xargs, so an interrupt from the terminal
+reaches both. A signal sent to xargs alone leaves the child running, as on Linux.
 
 Replacement (`-I`, `--replace`) and every `-P` form remain rejected before input
 access. Native execution exists for controlled tests; shipping WASI execution
-has no native or shell fallback. Waffle process requests require UTF-8 strings;
-xargs retains the upstream reader's UTF-8 conversion behavior.
+has no native or shell fallback. Xargs retains the upstream reader's UTF-8 conversion
+behavior.
 
 ## Verification
 

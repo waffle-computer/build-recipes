@@ -21,27 +21,27 @@ family with the other everyday programs. See [installing program packages](../..
 
 The upstream parser supports `-i`, `-u NAME`, assignments, `-S` splitting, `-C DIR`, `-a ARGV0`, and `-v`. Unsets precede assignments. `-S` expands `${NAME}` from the inherited environment before `-i` clears it. Options precede assignments.
 
-The child receives argv0 as the command was given, or the exact `-a` value. Empty arguments, spaces and literal shell characters are preserved. There is no shell command-string wrapper. PATH lookup uses the edited environment; absent PATH defaults to `/bin:/usr/bin`, empty components mean cwd, and a slash bypasses PATH.
+The program receives argv0 as the command was given, or the exact `-a` value. Empty arguments, spaces and literal shell characters are preserved. There is no shell command-string wrapper. PATH lookup uses the edited environment; absent PATH defaults to `/bin:/usr/bin`, empty components mean cwd, and a slash bypasses PATH.
 
-`-i` produces an empty child environment unless assignments add entries. Cwd comes from Waffle's process request, independently of `PWD`. `-C` changes cwd without rewriting `PWD`. The parent shell's environment and cwd are unchanged. A program's own adapter may apply its own environment policy.
+`-i` produces an empty environment unless assignments add entries. Cwd comes from the process, independently of `PWD`. `-C` changes cwd without rewriting `PWD`. The parent shell's environment and cwd are unchanged. A program's own adapter may apply its own environment policy.
 
-Real child exit codes pass through. Missing commands return 127; commands that cannot start return 126. Local usage errors return 125. `env -0 COMMAND` and `env -C DIR` without a command remain usage errors.
+The program's own exit code is the result. Missing commands return 127; commands that cannot start return 126. Local usage errors return 125. `env -0 COMMAND` and `env -C DIR` without a command remain usage errors.
 
-The backend uses `waffle-process-consumer` on the existing runtime, inherits Waffle's generic launch descriptor snapshot, and waits for its child job's cleanup. Waffle owns fatal-caller cancellation. Execution uses spawn/wait rather than native process-image replacement.
+Env becomes the program with libc's `execvp`, as on Unix: the process keeps its id and descriptors, and a signal reaches the program itself.
 
 ## Printing and restrictions
 
 Without a command, env prints the resulting environment. Newline and `-0` NUL separators, repeated assignments, unsets, and split strings retain upstream behavior. For example, `env -i -S 'A=one B="two words"'` prints `A=one\nB=two words\n`.
 
-Signal disposition options `--ignore-signal`, `--default-signal`, `--block-signal`, and `--list-signal-handling` return 125 before input or execution. Non-UTF-8 process strings are explicitly unsupported. There is no native host execution fallback.
+Signal disposition options `--ignore-signal`, `--default-signal`, `--block-signal`, and `--list-signal-handling` return 125 before input or execution. There is no native host execution fallback.
 
 ## Source and verification
 
 The current entry is [src/bin/env.rs](../src/bin/env.rs). Prepare this family once with
 `bun run --cwd packages/coreutils prepare:package`. The root `programs:integration`
 command checks the actual public family exports on Waffle after the required assets exist.
-Libc resolves relative paths from the host cwd and leaves `PWD` unchanged. Env's
-child request inherits the resolved launch cwd (or `-C DIR`) without rewriting `PWD`.
+Libc resolves relative paths from the host cwd and leaves `PWD` unchanged. The
+program starts in that cwd (or `-C DIR`) without a rewritten `PWD`.
 
 [The original transfer guide](../provenance/history/docs/env.md) is frozen historical
 source/qualification evidence, not current installation or build instructions. Its
