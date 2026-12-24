@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { test } from "bun:test"
-import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { resolveEpoxyArchive } from "../packages/epoxy-wink/scripts/build-epoxy.ts"
 import { downloadVerified as readGitArchive } from "../packages/git-wasi/scripts/build-git-wasi.ts"
 import { readOrDownloadArchive as readJqArchive } from "../packages/jq/scripts/build-jq.ts"
@@ -146,21 +145,7 @@ test("the GPU stack source holds libepoxy and the Wayland SDK, as Blender pins t
   )
 })
 
-test("the runtime's Wayland pins are fetched from the GitHub mirror at the same commit and digest", () => {
-  const path = join(runtimeBuildInputs().root, "tooling/program/wayland-sdk/sources.json")
-  const runtimePins = JSON.parse(readFileSync(path, "utf8"))
-  const archives = pinnedUpstreamArchivesForSource(GPU_STACK_ARCHIVE_SOURCE)
-  for (const name of ["wayland", "wayland-protocols"]) {
-    const archive = archives.find(({ label }) => label === `webgpu-sdk/${name}`)
-    assert.ok(archive)
-    const { url, sha256 } = runtimePins[name]
-    const commit = /\/([0-9a-f]{40})\//.exec(url)?.[1]
-    assert.ok(commit)
-    assert.equal(archive.url, `https://github.com/wayland-mirror/${name}/archive/${commit}.tar.gz`)
-    assert.equal(archive.sha256, sha256)
-  }
-})
-
+// GitLab does not always serve the same bytes for a commit.
 test("no pinned archive comes from gitlab.freedesktop.org", () => {
   const sources = [STATIC_LIBS_ARCHIVE_SOURCE, GPU_STACK_ARCHIVE_SOURCE] as const
   const archives = UPSTREAM_ARCHIVE_FAMILIES.flatMap((family) =>

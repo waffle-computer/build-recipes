@@ -140,6 +140,7 @@ test("WASI bash build separates configure LDFLAGS from waffle-main-envp.o and co
   const configureLdflags = configureEnv.LDFLAGS ?? ""
   assert.ok(cflags.includes("-DNEED_EXTERN_PC"), cflags)
   assert.ok(cflags.includes("-D_WAFFLE_CONTINUATION_FORK"), cflags)
+  // The compiler optimizes bash for size. Only `wasm-opt` runs at the speed level.
   assert.ok(cflags.includes("-Oz"), cflags)
   assert.ok(cflags.includes("-flto"), cflags)
   assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")), cflags)
@@ -181,8 +182,12 @@ test(
 
     const derivation = JSON.parse(readPkg("dist/bash-program.json")) as {
       input: { sha256: string }
+      operations: [{ optimizer: { flags: string[] } }]
     }
     assert.equal(derivation.input.sha256, raw.sha256)
+    // At the size level `wasm-opt` keeps the Wasm exception that makes `[` slow in WebKit.
+    const levels = derivation.operations[0].optimizer.flags.filter((flag) => flag.startsWith("-O"))
+    assert.deepEqual(levels, ["-O3"])
     assert.deepEqual(brotliDecompressSync(readFileSync(`${wasmPath}.br`)), bytes)
     assert.deepEqual(gunzipSync(readFileSync(`${wasmPath}.gz`)), bytes)
 

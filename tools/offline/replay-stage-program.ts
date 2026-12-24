@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import type { WasiGuestVerification } from "@waffle-os/runtime/tooling"
+import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import type { SingleFilePayloadReplay } from "./btop-payload.ts"
 
 interface ReplayProgramItem {
@@ -11,6 +11,7 @@ interface ReplayProgramItem {
   readonly verification: WasiGuestVerification
   readonly producerReceiptPath?: string
   readonly emitSymbols: boolean
+  readonly optimizationLevel?: ProgramOptimizationLevel
 }
 
 interface ReplaySpec {
@@ -51,6 +52,7 @@ async function main(): Promise<void> {
         prepare,
         emitSymbols: item.emitSymbols,
         emitReferences: false,
+        optimizationLevel: item.optimizationLevel,
       },
     )
   }
