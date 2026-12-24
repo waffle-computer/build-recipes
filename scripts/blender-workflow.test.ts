@@ -28,8 +28,14 @@ const steps = workflow.jobs.blender.steps
 
 test("blender.yml alone decides what its job runs", () => {
   // ci.yml doesn't start the Blender job when it changes, so nothing in it may change the job.
-  const ci = readWorkflow("ci.yml") as { readonly jobs: { readonly blender: object } }
+  const ci = readWorkflow("ci.yml") as {
+    readonly name: string
+    readonly jobs: { readonly blender: { readonly uses: string } }
+  }
   expect(Object.keys(ci.jobs.blender).toSorted()).toEqual(["if", "name", "needs", "uses"])
+  expect(ci.jobs.blender.uses).toBe("./.github/workflows/blender.yml")
+  // blender.yml tells a call by the caller's name, and GitHub compares strings without case.
+  expect(ci.name.toLowerCase()).not.toBe(workflow.name.toLowerCase())
   expect(workflow.on.workflow_call).toBeNull()
 
   const choice = /^\$\{\{ github\.workflow == '(.+)' && '(.+)' \|\| '(.+)' \}\}$/
