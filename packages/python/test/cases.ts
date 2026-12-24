@@ -1,4 +1,5 @@
 import { PRUNED_STDLIB_SUBTREES } from "../src/stdlib-tar.ts"
+import { asyncioCase } from "./asyncio-case.ts"
 
 export const cases = [
   {
@@ -121,8 +122,39 @@ print(
   stderr: "",
 } as const
 
+/** The calls that CPython's own WASI settings leave out, and `scripts/config.site-waffle` allows. */
+export const libcCallsCase = {
+  name: "os has the calls that stock WASI lacks",
+  kind: "script",
+  script: "libc-calls.py",
+  status: 0,
+  stdout: [
+    "pipe: b'through'",
+    "eventfd: 3",
+    "vectors: 6 [b'abc', b'def'] 6 [b'UVW', b'XYZ']",
+    "fifo: True b'queued'",
+    "node: True (1, 3) Operation not permitted",
+    "copied modes: 0o750 0o750",
+    "modes: 0o600 0o640 0o604",
+    "listed by descriptor: ['fifo', 'plain', 'tool', 'tool copy', 'vectors']",
+    "blocks: True True",
+    "made by descriptor: True True 0o604 0o640",
+    "removed: False False",
+    "",
+  ].join("\n"),
+  stderr: "",
+} as const
+
 export const publicUsageCases: readonly PublicUsageCase[] = [
   loadAverageCase,
+  libcCallsCase,
+  {
+    name: "asyncio serves TCP and Unix clients and reads a pipe",
+    kind: "script",
+    script: "async-servers.py",
+    status: 0,
+    stdout: asyncioCase.stdout,
+  },
   {
     name: "piped script source runs through EOF without a final newline",
     kind: "command",
@@ -236,7 +268,80 @@ export const publicUsageCases: readonly PublicUsageCase[] = [
   },
 ]
 
+const LIBC_CALLS_SCRIPT = String.raw`import os, shutil, stat, tempfile
+
+root = tempfile.mkdtemp()
+os.chdir(root)
+
+readable, writable = os.pipe()
+os.write(writable, b"through")
+print("pipe:", os.read(readable, 64))
+
+counter = os.eventfd(1)
+os.eventfd_write(counter, 2)
+print("eventfd:", os.eventfd_read(counter))
+
+with open("vectors", "wb+") as file:
+    descriptor = file.fileno()
+    parts = [bytearray(3), bytearray(3)]
+    wrote = os.writev(descriptor, [b"abc", b"def"])
+    os.lseek(descriptor, 0, os.SEEK_SET)
+    os.readv(descriptor, parts)
+    placed = os.pwritev(descriptor, [b"UVW", b"XYZ"], 0)
+    again = [bytearray(3), bytearray(3)]
+    os.preadv(descriptor, again, 0)
+    print("vectors:", wrote, [bytes(part) for part in parts], placed, [bytes(part) for part in again])
+
+os.mkfifo("fifo", 0o600)
+fifo = os.open("fifo", os.O_RDWR | os.O_NONBLOCK)
+os.write(fifo, b"queued")
+print("fifo:", stat.S_ISFIFO(os.stat("fifo").st_mode), os.read(fifo, 64))
+
+os.mknod("plain", 0o600)
+null = os.makedev(1, 3)
+try:
+    os.mknod("null", 0o600 | stat.S_IFCHR, null)
+except PermissionError as error:
+    print("node:", stat.S_ISREG(os.stat("plain").st_mode), (os.major(null), os.minor(null)), error.strerror)
+
+mode = lambda path: oct(stat.S_IMODE(os.stat(path).st_mode))
+open("tool", "w").close()
+os.chmod("tool", 0o750)
+shutil.copy("tool", "tool copy")
+shutil.copymode("tool", "plain")
+print("copied modes:", mode("tool copy"), mode("plain"))
+
+directory = os.open(".", os.O_RDONLY)
+with open("tool", "w") as file:
+    os.chmod("tool", 0o600)
+    modes = [mode("tool")]
+    os.fchmod(file.fileno(), 0o640)
+    modes.append(mode("tool"))
+    os.chmod("tool", 0o604, dir_fd=directory)
+    modes.append(mode("tool"))
+print("modes:", *modes)
+
+print("listed by descriptor:", sorted(os.listdir(directory)))
+print("blocks:", os.statvfs(".").f_bsize > 0, os.fstatvfs(directory).f_bsize > 0)
+
+os.chdir("/")
+os.mkfifo("fifo at", 0o604, dir_fd=directory)
+os.mknod("node at", 0o640, dir_fd=directory)
+made = [os.stat(f"{root}/{name}") for name in ("fifo at", "node at")]
+print("made by descriptor:", stat.S_ISFIFO(made[0].st_mode), stat.S_ISREG(made[1].st_mode), *(oct(stat.S_IMODE(item.st_mode)) for item in made))
+os.close(directory)
+
+with tempfile.TemporaryDirectory() as folder:
+    os.makedirs(f"{folder}/deep/tree")
+    os.chmod(f"{folder}/deep", 0o500)
+os.makedirs(f"{root}/deep/tree")
+shutil.rmtree(root)
+print("removed:", os.path.exists(folder), os.path.exists(root))
+`
+
 export const publicUsageSources: Record<string, string> = {
+  "libc-calls.py": LIBC_CALLS_SCRIPT,
+  "async-servers.py": asyncioCase.script,
   "stdin-utf8.py":
     "import json, sys\ntext = sys.stdin.read()\nprint(json.dumps({'text': text, 'bytes': len(text.encode()), 'eof': sys.stdin.read() == ''}, ensure_ascii=False))\n",
   "資料 dir/script with spaces.py":

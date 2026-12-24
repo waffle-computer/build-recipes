@@ -1,0 +1,31 @@
+# Read by CPython's configure after its own Platforms/WASI/config.site-wasm32-wasi.
+#
+# That file answers "no" for calls that the stock WASI C library lacks. Waffle's C library has the
+# ones below, so forget the answer and let configure look for each of them.
+#
+# These answers from that file stay:
+# - ac_cv_header_sys_resource_h: getrusage() works, but struct rusage has only ru_utime and ru_stime,
+#   and CPython's Modules/resource.c and Modules/posixmodule.c read more fields.
+# - ac_cv_header_netpacket_packet_h: the header exists, but Waffle has no AF_PACKET sockets.
+# - ac_cv_file__dev_ptmx and ac_cv_file__dev_ptc: CPython opens them only where openpty() is missing.
+
+# asyncio's event loop wakes itself through a socketpair(), which needs AF_UNIX.
+unset ac_cv_header_sys_un_h
+
+unset ac_cv_func_eventfd
+unset ac_cv_func_pipe
+unset ac_cv_func_mkfifo
+unset ac_cv_func_mkfifoat
+unset ac_cv_func_mknod
+unset ac_cv_func_mknodat
+unset ac_cv_func_makedev
+unset ac_cv_func_fdopendir
+unset ac_cv_func_preadv
+unset ac_cv_func_readv
+unset ac_cv_func_pwritev
+unset ac_cv_func_writev
+unset ac_cv_func_chmod
+unset ac_cv_func_fchmod
+unset ac_cv_func_fchmodat
+unset ac_cv_func_statvfs
+unset ac_cv_func_fstatvfs

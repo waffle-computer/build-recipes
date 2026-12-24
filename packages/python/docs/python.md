@@ -26,9 +26,11 @@ works over Waffle's kernel sockets: TCP and UDP on the runtime's loopback, `geta
 the kernel's `/etc/hosts` and its DNS forwarder, and `getservbyname` through `/etc/services`.
 Names, datagrams, and connections outside the loopback leave only through the `resolve`,
 `datagram`, and `connect` egress the page passes as `networkEgress` when it launches Python;
-without them, lookups fail with `EAI_AGAIN` and external sends with `ENETUNREACH`. Subprocesses,
-threads, TLS (`ssl`), pip, dynamic native extensions, and interactive REPL behavior are outside
-this slice.
+without them, lookups fail with `EAI_AGAIN` and external sends with `ENETUNREACH`. `asyncio` runs
+with TCP servers, Unix sockets, and pipes. Subprocesses, including
+`asyncio.create_subprocess_exec`, threads, TLS (`ssl`), pip, dynamic native extensions, and
+interactive REPL behavior are outside this slice. CPython's own `subprocess` module refuses to
+start processes when `sys.platform` is `wasi`.
 
 ## Payload ownership and cleanup
 

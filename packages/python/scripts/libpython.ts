@@ -35,6 +35,7 @@ import {
 } from "../../../tools/staged-cache/primitives.ts"
 import { readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { BUILD_DIRECTORY, BUILD_PREFIX } from "../src/stdlib-tar.ts"
+import { configSiteArgument, installConfigSite } from "./configure-site.ts"
 import {
   SOURCE_RECEIPT_FILE,
   verifiedPythonSource,
@@ -207,6 +208,7 @@ export function libpythonPlan(inputs: LibpythonPlanInputs): LibpythonPlan {
       "--enable-ipv6",
       // Omit CPython's internal C test extension modules, matching the interpreter build.
       "--disable-test-modules",
+      configSiteArgument,
       // Same as the interpreter: WASI's struct rusage lacks the BSD fields posixmodule.c reads.
       "ac_cv_func_wait3=no",
       "ac_cv_func_wait4=no",
@@ -353,6 +355,7 @@ async function compile(
     const file = resolve(packageRoot, patch.path)
     run("patch", ["-p1", "-s", "--no-backup-if-mismatch", "-i", file], source, env)
   }
+  installConfigSite(work)
   const tmp = resolve(work, "tmp")
   mkdirSync(tmp)
   const nativeEnv: NodeJS.ProcessEnv = { ...env, ...plan.nativeEnv, TMPDIR: tmp }
