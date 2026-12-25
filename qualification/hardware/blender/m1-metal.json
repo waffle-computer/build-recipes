@@ -1,0 +1,167 @@
+{
+  "schema": "waffle-hardware-qualification/4",
+  "family": "blender",
+  "profile": "m1-metal",
+  "sourceCommit": "ea79009861090c3af7bee36a23a167423b1d8de3",
+  "program": "blender",
+  "wasmSha256": "835849a30edc2f0874a79e39f8ecb7cf13a1e2e48df945eaff4b1e94b2453869",
+  "browser": {
+    "name": "chromium",
+    "version": "161.0.8219.4"
+  },
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "description": "Apple M1",
+    "limits": {
+      "maxBufferSize": 4294967292,
+      "maxStorageBufferBindingSize": 4294967292,
+      "maxTextureDimension2D": 16384,
+      "maxComputeWorkgroupStorageSize": 32768,
+      "maxComputeInvocationsPerWorkgroup": 1024,
+      "maxStorageBuffersPerShaderStage": 10,
+      "maxColorAttachments": 8,
+      "maxBindGroups": 4
+    }
+  },
+  "gl": {
+    "version": "4.6",
+    "profile": "core",
+    "checks": {
+      "glVersionAtLeast43": true,
+      "shaderStorageBlocksAtLeast12": true,
+      "arbShaderDrawParameters": true,
+      "arbClipControl": true
+    }
+  },
+  "errors": {
+    "webgpu": 0,
+    "bindFailed": 0
+  },
+  "suites": [
+    {
+      "name": "gui-first-light",
+      "planned": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": [],
+      "knownFailures": []
+    },
+    {
+      "name": "workbench-modeling",
+      "planned": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": [],
+      "knownFailures": []
+    },
+    {
+      "name": "eevee-render",
+      "planned": 499,
+      "passed": 494,
+      "failed": 0,
+      "skipped": [],
+      "knownFailures": [
+        {
+          "test": "displacement/true_displacement_image",
+          "limitation": "m1-true-displacement-image-metal",
+          "image": "994127d5e6b4d8c6ef3e6112275d4c5bc52e60a5a267e64a692ca96ea6402b3f",
+          "reference": {
+            "image": "16eb35c437e5c40e80cff12bbb6f635570f120f853f9b1529c1690b9aeb7e55f",
+            "passed": false,
+            "failingPixels": 32,
+            "largestDifference": 30
+          },
+          "native": {
+            "image": "5fafb865d8143f68c5ea4119ec8f4debe3e58d07e557927ca8695586ae76ee28",
+            "passed": true,
+            "failingPixels": 0,
+            "largestDifference": 6
+          },
+          "lostWork": null
+        },
+        {
+          "test": "displacement/vector_displacement_tangent",
+          "limitation": "m1-vector-displacement-tangent-storage-buffers",
+          "image": "588022749403080375c8615fa798f5a246d62f7c6780cb3b877ffde2204abc5f",
+          "reference": {
+            "image": "e2d2a9d2d29d292c871ab38737d53c5c895b66cbc694331a340957ee0eea3d25",
+            "passed": false,
+            "failingPixels": 2097,
+            "largestDifference": 50
+          },
+          "native": {
+            "image": "c0f40cba15be70f5a3d37cd85a2cd9d7b21ce391037c009270414230988d6c8a",
+            "passed": false,
+            "failingPixels": 2120,
+            "largestDifference": 50
+          },
+          "lostWork": {
+            "messages": [
+              "wink-gl: warning: dispatch declined (11 storage buffers, the device takes 10 per stage)",
+              "wink-gl: warning: declined at gex_wgpu_gs_draw_slice:47173"
+            ],
+            "logSha256": "194a8922f11c5880f7501ff28a0eca38296c8ac410397d72943843de88456366"
+          }
+        },
+        {
+          "test": "hair/hair_close_up",
+          "limitation": "m1-hair-close-up-thin-lines",
+          "image": "cc72f11ead6d7660f70a65e2eb044b470ddc4557e9ce01803a13f71ea7070ec2",
+          "reference": {
+            "image": "e7260e082c53e726d693af84f333f2d0026a045301cb29671a529f046b6d676f",
+            "passed": false,
+            "failingPixels": 945,
+            "largestDifference": 73
+          },
+          "native": {
+            "image": "f8f7e20656c818a5c2186a6942e4f599efb4004a3b028b0ec184f7bbe6ff18a1",
+            "passed": false,
+            "failingPixels": 946,
+            "largestDifference": 73
+          },
+          "lostWork": null
+        },
+        {
+          "test": "integrator/shading_offset",
+          "limitation": "m1-shading-offset-rounding",
+          "image": "071b742cfe9ba0a5f0a684a8f0e90074e64ea787a5160dd683e8c59288445a4c",
+          "reference": {
+            "image": "17217657c310a75edff2fc6cb40c2c877c3aee55bd6feb1c0a894f91af1ed88e",
+            "passed": false,
+            "failingPixels": 40,
+            "largestDifference": 23
+          },
+          "native": {
+            "image": "df6a703ddd3156372158257ca52b6ed2973b2e70cc8ad98c4ea7b6989e6f1aaf",
+            "passed": false,
+            "failingPixels": 40,
+            "largestDifference": 23
+          },
+          "lostWork": null
+        },
+        {
+          "test": "lightprobe/lightprobe_planar",
+          "limitation": "m1-lightprobe-planar-native-metal",
+          "image": "5d111450de26bab0ec3a2fe697143b25b73bf77e8a39851572572c987b78b5df",
+          "reference": {
+            "image": "f973b1d835596cefccf92010803989bd7b5efd7b11546f0cabed5134dbd0da58",
+            "passed": true,
+            "failingPixels": 0,
+            "largestDifference": 3
+          },
+          "native": {
+            "image": "1214988ea14d878ed6e754c9d3f7f52a109be2b7dfe4bbfad7c390b1f4e2ebc3",
+            "passed": false,
+            "failingPixels": 74,
+            "largestDifference": 52
+          },
+          "lostWork": null
+        }
+      ]
+    }
+  ],
+  "benchmarks": {},
+  "sceneInventorySha256": "040bf64cf54c04c3ae494b1e4987da2ffd10b1a22f708be78ad94bae179c04f9",
+  "verdict": "known-limitation"
+}
