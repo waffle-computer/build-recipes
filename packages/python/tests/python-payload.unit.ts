@@ -349,7 +349,7 @@ test("transient cleanup errors retain only unresolved files for retry", async (c
   await state.payload.load(async () => wasm)
   state.failCleanup(true, false)
   await assert.rejects(state.payload.dispose(), /cleanup/)
-  assert.equal(state.files.size, 2)
+  assert.equal(state.files.size, data.size)
   state.failCleanup(false, true)
   await assert.rejects(state.payload.dispose(), /cleanup/)
   assert.deepEqual(Array.from(state.files.keys()), [`${LIBRARY}/os.py`])

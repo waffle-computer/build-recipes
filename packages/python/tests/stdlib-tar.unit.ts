@@ -42,7 +42,7 @@ test("malformed ustar fields and non-regular types fail even with a valid checks
     [0, `${STDLIB_DIRECTORY}/os.py\0\0\0\0`],
     [0, `${STDLIB_DIRECTORY}/a.WaSm\0`],
     [0, "bin/guest"],
-    [25, 1],
+    [60, 1],
     [345, 255],
     [352, 1],
     [124, "00000000008"],

@@ -609,6 +609,7 @@ test("the build host propagates a failed guest exit to make", (context) => {
   const { directory, put } = fixture(context)
   const program = resolve(directory, `.${BUILT}`)
   put(`.${BUILT}`, profileFixture())
+  put("Lib/os.py", "")
   chmodSync(program, 0o755)
   const result = spawnSync(
     resolveNodeRunner().executable,
