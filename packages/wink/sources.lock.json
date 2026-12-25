@@ -3,9 +3,9 @@
   "upstreams": {
     "mesaWink": {
       "repository": "https://github.com/waffle-computer/mesa-waffle.git",
-      "revision": "33a3d46b9a967a338eabb2dc5a36d4863b79123d",
-      "archive": "https://github.com/waffle-computer/mesa-waffle/archive/33a3d46b9a967a338eabb2dc5a36d4863b79123d.tar.gz",
-      "archiveSha256": "f94897fd387228f9fa1fe2257af519cb3baf34893a314a77f4e912727e4e3bbe",
+      "revision": "2541da195623e01f43127327d6e0d3c3387eb644",
+      "archive": "https://github.com/waffle-computer/mesa-waffle/archive/2541da195623e01f43127327d6e0d3c3387eb644.tar.gz",
+      "archiveSha256": "9ecc847b7a11c87e10059c6cf726f0e4e2694912f5518958dd6cf037462670cf",
       "license": "MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND SGI-B-2.0 AND Apache-2.0 WITH LLVM-exception AND NCSA",
       "licenseTexts": [
         {
