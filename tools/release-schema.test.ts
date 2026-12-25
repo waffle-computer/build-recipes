@@ -315,8 +315,7 @@ describe("waffle-program-release/6 schema", () => {
     expect(() => validateReleaseCatalog(fixture)).toThrow(/at most 2 files/)
     program.copies = [{ ...releaseWasmFile("git.fork.wasm"), gzip: "git.wasm.gz" }]
     expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.gzip must equal/)
-    const { copies: _copies, ...withoutCopies } = program
-    Object.assign(git, { programs: [withoutCopies] })
+    Object.assign(program, { copies: undefined })
     expect(() => validateReleaseCatalog(fixture)).toThrow(/copies must be an array/)
   })
 
