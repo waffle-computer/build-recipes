@@ -1,7 +1,12 @@
 import assert from "node:assert/strict"
 import { resolve } from "node:path"
 import { test } from "node:test"
-import { createRuntime } from "@waffle-os/runtime"
+import { createRuntime, type Runtime } from "@waffle-os/runtime"
+import {
+  BASH_TERMCAP,
+  SHELL_PROMPT,
+  startWafflePtyShell,
+} from "../../../scripts/shell-wasi-harness.ts"
 import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
@@ -49,7 +54,31 @@ const USUAL: Readonly<Record<string, string>> = {
 /** `mapfile` calls the shell back from a function that hardly any script forks in. */
 const UNUSUAL = `f() { ${TRUE}; }; mapfile -c 1 -C f x <<<a; echo ok`
 
-async function copiesRequested(script: string): Promise<string[]> {
+interface TypedCase {
+  /** A line that prepares the shell. */
+  readonly line: string
+  /** What is typed at the next prompt, or nothing when the prompt itself forks. */
+  readonly keys?: string
+  /** What the terminal then shows. */
+  readonly shows: string
+}
+/** The same for what a user types at the prompt. */
+const TYPED: Readonly<Record<string, TypedCase>> = {
+  "a prompt that starts a command": { line: "PS1='$(echo ok)> '", shows: "ok> " },
+  "a completion that starts a command": {
+    line: "f() { COMPREPLY=($(echo word)); }; complete -F f :",
+    keys: ": \t",
+    shows: ": word",
+  },
+  "a key that starts a command": {
+    line: `bind -x '"\\C-t": ${TRUE}; echo pressed'`,
+    keys: "\x14",
+    shows: "pressed",
+  },
+}
+
+/** The files of copies that `bash` asks for while `use` runs it. */
+async function copiesRequested(use: (runtime: Runtime) => Promise<void>): Promise<string[]> {
   const server = await serveCopies(DIST)
   const runtime = createRuntime()
   try {
@@ -62,9 +91,7 @@ async function copiesRequested(script: string): Promise<string[]> {
     await runtime.programs.onDemand(bash)
     await runtime.filesystem.mkdirp("/tmp")
     await runtime.filesystem.writeFile(SOURCED, `${TRUE}; echo ok\n`)
-    const { exit, stdout, stderr } = await runtime.run(BASH, ["-c", script])
-    const output = [stdout, stderr].map(({ bytes }) => new TextDecoder().decode(bytes))
-    assert.deepEqual({ output, code: exit?.code }, { output: ["ok\n", ""], code: 0 })
+    await use(runtime)
     return server.requested()
   } finally {
     await runtime.dispose()
@@ -72,16 +99,45 @@ async function copiesRequested(script: string): Promise<string[]> {
   }
 }
 
+async function runScript(runtime: Runtime, script: string): Promise<void> {
+  const { exit, stdout, stderr } = await runtime.run(BASH, ["-c", script])
+  const output = [stdout, stderr].map(({ bytes }) => new TextDecoder().decode(bytes))
+  assert.deepEqual({ output, code: exit?.code }, { output: ["ok\n", ""], code: 0 })
+}
+
+async function typeAtPrompt(runtime: Runtime, { line, keys, shows }: TypedCase): Promise<void> {
+  const pty = startWafflePtyShell(runtime, BASH, ["--norc", "--noprofile", "-i"], {
+    TERMCAP: BASH_TERMCAP,
+  })
+  try {
+    let cursor = await pty.waitFor(SHELL_PROMPT)
+    await pty.send(`${line}\n`)
+    if (keys !== undefined) {
+      cursor = await pty.waitFor(SHELL_PROMPT, cursor)
+      await pty.send(keys)
+    }
+    await pty.waitFor(shows, cursor)
+  } finally {
+    await pty.close()
+  }
+}
+
 for (const [name, script] of Object.entries(USUAL)) {
   test(`${name} loads only the first file of copies`, async () => {
-    assert.deepEqual(await copiesRequested(script), [`${BASH_PROGRAM_ID}.fork.wasm`])
+    const copies = await copiesRequested((runtime) => runScript(runtime, script))
+    assert.deepEqual(copies, [`${BASH_PROGRAM_ID}.fork.wasm`])
+  })
+}
+
+for (const [name, typed] of Object.entries(TYPED)) {
+  test(`${name} loads only the first file of copies`, async () => {
+    const copies = await copiesRequested((runtime) => typeAtPrompt(runtime, typed))
+    assert.deepEqual(copies, [`${BASH_PROGRAM_ID}.fork.wasm`])
   })
 }
 
 // It also shows that the runtime takes the first file. Without that it makes all copies itself, and asks for no other.
 test("a callback of mapfile loads the second file too", async () => {
-  assert.deepEqual(await copiesRequested(UNUSUAL), [
-    `${BASH_PROGRAM_ID}.fork.wasm`,
-    `${BASH_PROGRAM_ID}.fork-rest.wasm`,
-  ])
+  const copies = await copiesRequested((runtime) => runScript(runtime, UNUSUAL))
+  assert.deepEqual(copies, [`${BASH_PROGRAM_ID}.fork.wasm`, `${BASH_PROGRAM_ID}.fork-rest.wasm`])
 })
