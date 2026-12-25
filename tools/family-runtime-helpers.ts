@@ -14,16 +14,21 @@ export interface StagedProgramSpec {
 }
 
 /** Where the files of copies for `fork` are that the build has put beside the program. */
-export function stagedCopies(wasmPath: string): string[] {
+export function stagedCopies(
+  wasmPath: string,
+  address = (path: string): string => pathToFileURL(path).href,
+): string[] {
   return PROGRAM_COPIES_SUFFIXES.map((suffix) => wasmPath.replace(/\.wasm$/, suffix))
     .filter((path) => existsSync(path))
-    .map((path) => pathToFileURL(path).href)
+    .map((path) => address(path))
 }
 
 export function loadStagedProgramPackage(options: {
   readonly name: string
   readonly distDir: string
   readonly programs: readonly StagedProgramSpec[]
+  /** Where the runtime finds a file of copies. It is the file itself when omitted. */
+  readonly copiesAddress?: (path: string) => string
 }): ProgramCatalog {
   const distRoot = resolve(options.distDir)
   return defineProgramPackage({
@@ -42,7 +47,7 @@ export function loadStagedProgramPackage(options: {
         ...(program.aliases ? { aliases: Array.from(program.aliases) } : {}),
         ...(program.argv0 ? { argv0: program.argv0 } : {}),
         wasm: pathToFileURL(wasmPath),
-        prepared: { ...validated.receipt, copies: stagedCopies(wasmPath) },
+        prepared: { ...validated.receipt, copies: stagedCopies(wasmPath, options.copiesAddress) },
       }
     }),
   })

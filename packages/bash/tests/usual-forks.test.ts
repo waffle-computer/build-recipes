@@ -1,0 +1,66 @@
+import { describe, expect, test } from "bun:test"
+import { resolve } from "node:path"
+import { createRuntime } from "@waffle-os/runtime"
+import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
+import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
+import { bashPackageRoot } from "../scripts/build-bash.ts"
+
+const BASH = "/usr/bin/bash"
+const DIST = resolve(bashPackageRoot, "dist")
+const SOURCED = "/tmp/sourced.sh"
+const TRUE = `${BASH} -c :`
+
+/** A fork in each of these goes on in functions of the first file. */
+const USUAL: Readonly<Record<string, string>> = {
+  "a command": `${TRUE}; echo ok`,
+  "a pipeline": "echo ok | while read -r line; do echo $line; done",
+  "a command substitution": 'x=$(echo ok); echo "$x"',
+  "a substitution in an argument": 'echo "$(echo ok)"',
+  "a subshell": "(echo ok)",
+  "a command in a subshell": `(${TRUE}; echo ok)`,
+  "a job in the background": "echo ok & wait",
+  "a function": `f() { ${TRUE}; echo ok; }; f`,
+  "a function in a pipeline": "f() { echo ok; }; f | while read -r line; do echo $line; done",
+  "a local variable": "f() { local x=$(echo ok); echo $x; }; f",
+  "a condition": `if ${TRUE} && ! false; then echo ok; fi`,
+  "a for loop": `for x in 1; do ${TRUE}; done; echo ok`,
+  "a while loop": `x=0; while ((x++ < 1)); do ${TRUE}; done; echo ok`,
+  "a case": `case a in a) ${TRUE};; esac; echo ok`,
+  "a test": "[[ $(echo a) == a ]] && echo ok",
+  arithmetic: "((x = $(echo 1) + 1)); [ $x = 2 ] && echo ok",
+  "an array": "x=($(echo no ok)); echo ${x[1]}",
+  redirections: `{ ${TRUE}; echo ok; } 2>/dev/null >/tmp/out; read -r x </tmp/out; echo $x`,
+  "a here-document": "while read -r x; do echo $x; done <<END\n$(echo ok)\nEND",
+  "a process substitution": "read -r x < <(echo ok); echo $x",
+  eval: `eval '${TRUE}; echo ok'`,
+  "a sourced file": `. ${SOURCED}`,
+  "a builtin in a pipeline": `eval '${TRUE}; echo ok' | while read -r x; do echo $x; done`,
+  "a trap": `trap '${TRUE}; echo ok' EXIT`,
+  "a command with exec": `exec ${BASH} -c '${TRUE}; echo ok'`,
+}
+
+describe("bash's usual forks", () => {
+  test.each(Object.entries(USUAL))("%s loads only the first file of copies", async (_, script) => {
+    const server = serveCopies(DIST)
+    const runtime = createRuntime()
+    try {
+      const bash = loadStagedProgramPackage({
+        name: FAMILY.BASH,
+        distDir: DIST,
+        programs: [{ id: BASH_PROGRAM_ID, path: BASH }],
+        copiesAddress: server.address,
+      })
+      await runtime.programs.onDemand(bash)
+      await runtime.filesystem.mkdirp("/tmp")
+      await runtime.filesystem.writeFile(SOURCED, `${TRUE}; echo ok\n`)
+      const { exit, stdout, stderr } = await runtime.run(BASH, ["-c", script])
+      const output = [stdout, stderr].map(({ bytes }) => new TextDecoder().decode(bytes))
+      expect({ output, code: exit?.code }).toEqual({ output: ["ok\n", ""], code: 0 })
+      expect(server.requested()).toEqual([`${BASH_PROGRAM_ID}.fork.wasm`])
+    } finally {
+      await runtime.dispose()
+      await server.stop()
+    }
+  })
+})
