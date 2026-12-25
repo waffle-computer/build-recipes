@@ -47,7 +47,7 @@ const USUAL: Readonly<Record<string, string>> = {
   "a coprocess": 'coproc { echo ok; }; read -r x <&"${COPROC[0]}"; echo $x',
 }
 /** `mapfile` calls the shell back from a function that hardly any script forks in. */
-const UNUSUAL = `mapfile -c 1 -C '${TRUE} #' x <<<a; echo ok`
+const UNUSUAL = `f() { ${TRUE}; }; mapfile -c 1 -C f x <<<a; echo ok`
 
 async function copiesRequested(script: string): Promise<string[]> {
   const server = await serveCopies(DIST)
