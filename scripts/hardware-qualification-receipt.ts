@@ -479,6 +479,8 @@ export interface EmitHardwareReceiptOptions {
   readonly attributions?: readonly string[]
   readonly glChecks: readonly string[]
   readonly suites: readonly string[]
+  /** Those of the family's policy by default. Release assembly always goes by that policy. */
+  readonly knownLimitations?: readonly KnownLimitation[]
 }
 
 interface SceneSuites {
@@ -538,7 +540,9 @@ export function emitHardwareReceipt(options: EmitHardwareReceiptOptions): {
   const { label, glChecks } = options
   const record = assertPlainObject(parseStrictJson(options.input), label, RECEIPT_BODY_KEYS)
   const body = parseReceiptBody(record, label)
-  const policy = QUALIFICATION_POLICY_BY_FAMILY[body.family].hardware
+  const { hardware } = QUALIFICATION_POLICY_BY_FAMILY[body.family]
+  const { knownLimitations = hardware.knownLimitations } = options
+  const policy = { ...hardware, knownLimitations }
   const { failures, sceneInventorySha256, ...scenes } = scoreSceneSuites(body, policy, options)
   const suites = body.suites.concat(scenes.suites)
   const receipt = { ...body, suites, sceneInventorySha256, verdict: deriveVerdict(suites) }

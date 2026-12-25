@@ -66,9 +66,9 @@ the frame can be read and has the size and channel count of the image. If not, t
 whatever Blender's script reported. `incomparable` in `summary.json` holds the reason, and no
 attribution can turn such a scene into a skip.
 
-`integrator/shading_offset` is a known failure on NVIDIA's Ampere GPUs. The receipt names it with its
-numbers and never counts it as passed, and the check fails if the scene passes or gets worse than
-`scripts/qualification-policy.ts` records.
+The policy in `scripts/qualification-policy.ts` names the known failures of each GPU: two scenes on
+NVIDIA's Ampere and five on Apple's M1. The receipt names each with its numbers and never counts it
+as passed. The check fails if one of them passes or gets worse than the policy records.
 
 A run in which Wink drops work, such as a draw or a dispatch, gives no receipt. The one exception is
 a known failure whose policy entry has `lostWork`: the exact messages that Wink prints for that scene

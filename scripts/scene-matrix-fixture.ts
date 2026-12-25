@@ -8,8 +8,10 @@ import {
   BLENDER_HARDWARE_GL_CHECKS,
   BLENDER_HARDWARE_SUITES,
   HARDWARE_PROFILE,
+  QUALIFICATION_POLICY_BY_FAMILY,
   SCENE_MATRIX_SUITE,
   type HardwareProfile,
+  type KnownLimitation,
 } from "./qualification-policy.ts"
 import type { Comparison } from "./scene-harness.ts"
 import { SCENE_ATTRIBUTION_SCHEMA, type SceneRun } from "./scene-matrix.ts"
@@ -32,7 +34,7 @@ export const EXCLUDED_SCENE = {
 /** Counts that Blender's comparison gave for a recorded M1 frame of this scene. */
 export const LIMITED_SCENE = "image_mipmap/image_mipmap_large_tex"
 export const LIMITED_PIXELS = { reference: 1839, native: 1820 } as const
-/** The scene that the policy names as a known failure on the RTX, with the numbers it records. */
+/** The scene that `KNOWN_LIMITATIONS` names on the RTX, with the numbers it records. */
 export const KNOWN_FAILURE = {
   scene: "integrator/shading_offset",
   limitation: "rtx-shading-offset-rounding",
@@ -41,6 +43,31 @@ export const KNOWN_FAILURE = {
   /** What `oiiotool` printed for that difference. */
   maxError: 0.05882352590560913,
 } as const
+const RECORDED = {
+  failingPixels: KNOWN_FAILURE.pixels,
+  largestDifference: KNOWN_FAILURE.largestDifference,
+}
+/** What the tests score by, so that they don't change with the entries of the release policy. */
+export const KNOWN_LIMITATIONS: readonly KnownLimitation[] = [
+  {
+    id: "m1-metal-equal-depth",
+    reason: "Some fragments are missing.",
+    profile: HARDWARE_PROFILE.M1_METAL,
+    suite: SCENE_MATRIX_SUITE,
+    adapter: { vendor: "apple", architecture: "metal-3" },
+  },
+  {
+    id: KNOWN_FAILURE.limitation,
+    reason: "Two depths round apart.",
+    profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+    suite: SCENE_MATRIX_SUITE,
+    adapter: { vendor: "nvidia", architecture: "ampere" },
+    scene: {
+      test: KNOWN_FAILURE.scene,
+      recorded: { reference: RECORDED, native: RECORDED },
+    },
+  },
+]
 /** The largest difference of a frame with pixels over the limit, and of one with none. */
 const MAX_ERROR = { OVER_LIMIT: KNOWN_FAILURE.maxError, WITHIN_LIMIT: 2 / 255 } as const
 
@@ -336,13 +363,37 @@ export function failNative(
   sides.native = comparison(sides.native!.image, false, pixels, maxError)
 }
 
-/** Everything passes but the known failure, which differs as much as the policy records. */
+/** Everything passes but the known failure, which differs as much as its entry records. */
 export function knownFailureMatrix(profile: HardwareProfile): FixtureMatrix {
   const matrix = passingMatrix(profile)
   const { scene, pixels, maxError } = KNOWN_FAILURE
   failReference(matrix, scene, pixels, maxError)
   failNative(matrix, scene, pixels, maxError)
   return matrix
+}
+
+/** Let every scene that the release policy names on this GPU fail as it records. */
+export function failAsPolicyRecords(matrix: FixtureMatrix): FixtureMatrix {
+  const { knownLimitations = [] } = QUALIFICATION_POLICY_BY_FAMILY[FAMILY.BLENDER].hardware
+  for (const { profile, scene } of knownLimitations) {
+    if (!scene || profile !== matrix.profile) continue
+    const { test, recorded, lostWork } = scene
+    const { reference, native } = recorded
+    const changeReference = reference.failingPixels > 0 ? failReference : tolerateReference
+    changeReference(matrix, test, reference.failingPixels, reference.largestDifference / 255)
+    const changeNative = native.failingPixels > 0 ? failNative : tolerateNative
+    changeNative(matrix, test, native.failingPixels, native.largestDifference / 255)
+    if (lostWork) loseWork(matrix, splitScene(test)[0], launchOf(matrix, test), lostWork)
+  }
+  return matrix
+}
+
+function tolerateReference(matrix: FixtureMatrix, scene: string, pixels: number, maxError: number) {
+  toleratePixels(comparisonsOf(matrix, scene).reference, pixels, maxError)
+}
+
+function tolerateNative(matrix: FixtureMatrix, scene: string, pixels: number, maxError: number) {
+  toleratePixels(comparisonsOf(matrix, scene).native!, pixels, maxError)
 }
 
 /** The frame could not be compared with this image. */
@@ -517,6 +568,7 @@ export function emitWritten(
     ...written,
     glChecks: BLENDER_HARDWARE_GL_CHECKS,
     suites: BLENDER_HARDWARE_SUITES,
+    knownLimitations: KNOWN_LIMITATIONS,
   })
 }
 
