@@ -24,7 +24,6 @@ export interface BrowserProgramDescriptor {
   readonly id: string
   readonly path: string
   readonly aliases: readonly string[]
-  readonly argv0?: string
   readonly url: string
   readonly bytes: number
   readonly sha256: string
@@ -262,7 +261,6 @@ function buildProgramEntry(
   return {
     path: program.path,
     aliases: Array.from(program.aliases),
-    ...(program.argv0 ? { argv0: program.argv0 } : {}),
     ...(program.prepared ? { prepared: withAbsoluteCopies(program.prepared) } : {}),
     source,
   }

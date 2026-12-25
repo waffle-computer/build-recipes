@@ -470,7 +470,11 @@ describe("program-registry-consumer Vite build and verification", () => {
       { path: "scripts/startup/bl_ui.py", bytes: encoder.encode("# ui\n"), mode: 0o644 },
     ])
     const stdlibTarGz = createDeterministicTarGz([
-      { path: "Lib/os.py", bytes: encoder.encode("# stdlib os\n"), mode: 0o644 },
+      {
+        path: "usr/local/lib/python3.15/os.py",
+        bytes: encoder.encode("# stdlib os\n"),
+        mode: 0o644,
+      },
     ])
     const resourcesDesc = describePayloadArchive(resourcesTarGz, "jq-resources.tgz").descriptor
     const stdlibDesc = describePayloadArchive(stdlibTarGz, "python-stdlib.tgz").descriptor
@@ -571,11 +575,13 @@ describe("program-registry-consumer Vite build and verification", () => {
         `http://127.0.0.1:${server.port}/assets/python-stdlib.tgz`,
       ])
       expect(written.toSorted()).toEqual([
-        "/Lib/os.py",
+        "/usr/local/lib/python3.15/os.py",
         "/usr/share/blender/5.2/datafiles/colormanagement/config.ocio",
         "/usr/share/blender/5.2/scripts/startup/bl_ui.py",
       ])
-      expect(decoder.decode(mountedFiles.get("/Lib/os.py"))).toBe("# stdlib os\n")
+      expect(decoder.decode(mountedFiles.get("/usr/local/lib/python3.15/os.py"))).toBe(
+        "# stdlib os\n",
+      )
       expect(
         decoder.decode(
           mountedFiles.get("/usr/share/blender/5.2/datafiles/colormanagement/config.ocio"),

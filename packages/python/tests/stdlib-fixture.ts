@@ -14,19 +14,17 @@ import {
   STDLIB_SELECTED_PATHS_SHA256,
   toReleaseStdlibDescriptor,
 } from "../scripts/stdlib.ts"
-import type { PythonStdlib } from "../src/stdlib-tar.ts"
+import { GENERATED_DIRECTORY, STDLIB_DIRECTORY, type PythonStdlib } from "../src/stdlib-tar.ts"
 
-const generated = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15"
 const standardBuild: Readonly<Record<string, string>> = {
-  "cross-build/wasm32-wasip1/pybuilddir.txt": "build/lib.wasi-wasm32-3.15",
-  [`${generated}/_missing_stdlib_info.py`]: "missing = ()\n",
-  [`${generated}/build-details.json`]: "{}",
-  [`${generated}/_sysconfig_vars__wasi_wasm32-wasi.json`]: "{}",
-  [`${generated}/_sysconfigdata__wasi_wasm32-wasi.py`]: "build_time_vars = {}\n",
+  [`${GENERATED_DIRECTORY}/_missing_stdlib_info.py`]: "missing = ()\n",
+  [`${GENERATED_DIRECTORY}/build-details.json`]: "{}",
+  [`${GENERATED_DIRECTORY}/_sysconfig_vars__wasi_wasm32-wasi.json`]: "{}",
+  [`${GENERATED_DIRECTORY}/_sysconfigdata__wasi_wasm32-wasi.py`]: "build_time_vars = {}\n",
 }
 const standard: Readonly<Record<string, string>> = {
-  "Lib/os.py": "# os\n",
-  "Lib/empty.py": "",
+  [`${STDLIB_DIRECTORY}/os.py`]: "# os\n",
+  [`${STDLIB_DIRECTORY}/empty.py`]: "",
   ...standardBuild,
 }
 
@@ -37,8 +35,8 @@ assert.equal(selectedManifest.sha256, STDLIB_SELECTED_PATHS_SHA256)
 assertSelectedLibPaths(selectedManifest.files)
 
 const fullBase: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(selectedManifest.files.map((rel) => [`Lib/${rel}`, ""])),
-  "Lib/os.py": "# os\n",
+  ...Object.fromEntries(selectedManifest.files.map((rel) => [`${STDLIB_DIRECTORY}/${rel}`, ""])),
+  [`${STDLIB_DIRECTORY}/os.py`]: "# os\n",
   ...standardBuild,
 }
 
@@ -62,7 +60,6 @@ export function sampleArchive(
   const archive = createDeterministicTarGz(files)
   const descriptor: PythonStdlib = {
     cpython: pythonSource.revision,
-    argv0: pythonSource.argv0,
     sha256: sha256(archive),
     compressedBytes: archive.length,
     tarBytes: gunzipSync(archive).length,
@@ -93,7 +90,6 @@ export function producerFixture(
   return {
     schema: PYTHON_PRODUCER_SCHEMA,
     revision: pythonSource.revision,
-    argv0: pythonSource.argv0,
     stdlib: toReleaseStdlibDescriptor(descriptor),
     cpython: pythonSource.revision,
     source: pythonSource,

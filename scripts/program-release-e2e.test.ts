@@ -54,7 +54,6 @@ import {
   requiredSourceInputsForFamily,
 } from "../tools/staged-cache/program-key.ts"
 import {
-  PYTHON_CANONICAL_ARGV0,
   PYTHON_PRODUCER_FILENAME,
   PYTHON_PRODUCER_SCHEMA,
   PYTHON_STDLIB_FILENAME,
@@ -161,7 +160,8 @@ function parseGithubOutputText(raw: string): Record<string, string> {
   return result
 }
 
-const SYNTHETIC_FLAMEGRAPH_PATH = "Lib/profiling/sampling/_flamegraph_assets/flamegraph.js"
+const SYNTHETIC_FLAMEGRAPH_PATH =
+  "usr/local/lib/python3.15/profiling/sampling/_flamegraph_assets/flamegraph.js"
 const SYNTHETIC_FLAMEGRAPH_BYTES = Buffer.from(
   "const data = {{FLAMEGRAPH_DATA}};\nconsole.log(data);\n",
 )
@@ -194,7 +194,6 @@ function createSyntheticPythonAssets(
   const payloadBytes = stdlibEntries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0)
   const descriptor = {
     revision: "a".repeat(40),
-    argv0: PYTHON_CANONICAL_ARGV0,
     compressedBytes: stdlibTarGz.byteLength,
     compressedSha256: sha256Hex(stdlibTarGz),
     tarBytes: tarSize,
@@ -205,7 +204,6 @@ function createSyntheticPythonAssets(
     JSON.stringify({
       schema: PYTHON_PRODUCER_SCHEMA,
       revision: descriptor.revision,
-      argv0: PYTHON_CANONICAL_ARGV0,
       interpreterBytes: rawWasmBytes.byteLength,
       assets: { "python.wasm": sha256Hex(rawWasmBytes) },
       stdlib: descriptor,
@@ -324,7 +322,6 @@ function populateFamilyPrograms(params: {
       target: inventory.target,
       path: inventory.path,
       aliases: inventory.aliases,
-      ...(inventory.argv0 ? { argv0: inventory.argv0 } : {}),
       wasm: `${family}.wasm`,
       gzip: `${family}.wasm.gz`,
       brotli: `${family}.wasm.br`,
@@ -343,7 +340,6 @@ function populateFamilyPrograms(params: {
       target: prog.target,
       path: prog.path,
       aliases: prog.aliases,
-      ...(prog.argv0 ? { argv0: prog.argv0 } : {}),
       wasm: `${prog.id}.wasm`,
       gzip: `${prog.id}.wasm.gz`,
       brotli: `${prog.id}.wasm.br`,

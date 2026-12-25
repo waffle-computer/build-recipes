@@ -10,10 +10,11 @@ import {
 } from "../../../tools/payloads/python-descriptor.ts"
 import {
   BUILD_DIRECTORY,
-  BUILD_PREFIX,
+  GENERATED_DIRECTORY,
   isPrunedArchivePath,
   isPrunedLibPath,
   PRUNED_STDLIB_SUBTREES,
+  STDLIB_DIRECTORY,
   StdlibTar,
   type PythonInventory,
   type PythonStdlib,
@@ -35,20 +36,17 @@ export const producerAssets = [
   "python.NOTICES.txt",
   "python-licenses.json",
 ].toSorted()
-const LIB_PREFIX = "Lib/"
-const markerPath = `${BUILD_PREFIX}/pybuilddir.txt`
-const generatedPrefix = `${BUILD_PREFIX}/${BUILD_DIRECTORY}`
+const LIB_PREFIX = `${STDLIB_DIRECTORY}/`
 const generatedFiles = [
   "_missing_stdlib_info.py",
   "_sysconfig_vars__wasi_wasm32-wasi.json",
   "_sysconfigdata__wasi_wasm32-wasi.py",
   "build-details.json",
-].map((name) => `${generatedPrefix}/${name}`)
-const buildFiles = [markerPath].concat(generatedFiles).toSorted()
+].map((name) => `${GENERATED_DIRECTORY}/${name}`)
 // 2,643 upstream Lib files minus 2,012 pruned (Lib/test, Lib/idlelib, Lib/tkinter, Lib/turtledemo)
-// = 631 selected Lib files, plus pybuilddir.txt and the four generated files.
+// = 631 selected Lib files, plus the four generated files.
 export const pythonLibFileCount = 631
-export const pythonBuildFileCount = buildFiles.length
+export const pythonBuildFileCount = generatedFiles.length
 export const pythonFileCount = pythonLibFileCount + pythonBuildFileCount
 /** SHA-256 of the sorted newline-terminated list of the 631 selected `Lib/`-relative paths. */
 export const STDLIB_SELECTED_PATHS_SHA256 =
@@ -75,7 +73,6 @@ export function assertSelectedLibPaths(libRelativePaths: readonly string[]): voi
 export function toReleaseStdlibDescriptor(descriptor: PythonStdlib): PythonStdlibDescriptor {
   return {
     revision: descriptor.cpython,
-    argv0: descriptor.argv0,
     compressedBytes: descriptor.compressedBytes,
     compressedSha256: descriptor.sha256,
     tarBytes: descriptor.tarBytes,
@@ -87,7 +84,6 @@ export function toReleaseStdlibDescriptor(descriptor: PythonStdlib): PythonStdli
 export function fromReleaseStdlibDescriptor(descriptor: PythonStdlibDescriptor): PythonStdlib {
   return {
     cpython: descriptor.revision,
-    argv0: descriptor.argv0,
     sha256: descriptor.compressedSha256,
     compressedBytes: descriptor.compressedBytes,
     tarBytes: descriptor.tarBytes,
@@ -124,7 +120,7 @@ function assertNoBuildFolders(path: string, bytes: Uint8Array): void {
 }
 
 function generatedEntries(root: string, logicalPaths = (text: string) => text): TarEntry[] {
-  return tree(root, generatedPrefix, generatedPythonFiles(root)).map((entry) => ({
+  return tree(root, GENERATED_DIRECTORY, generatedPythonFiles(root)).map((entry) => ({
     ...entry,
     bytes: Buffer.from(logicalPaths(Buffer.from(entry.bytes).toString("utf8"))),
   }))
@@ -141,9 +137,8 @@ export function stagePythonPayload(
   const selectedLib = selectStdlibLibFiles(initialLib)
   if (options.verifyComplete !== false) assertSelectedLibPaths(selectedLib)
   const generated = resolve(host, BUILD_DIRECTORY)
-  const entries = tree(initialLib, "Lib", selectedLib).concat(
+  const entries = tree(initialLib, STDLIB_DIRECTORY, selectedLib).concat(
     generatedEntries(generated, options.logicalPaths),
-    [{ path: markerPath, mode: fileMode, bytes: marker }],
   )
   const archive = createDeterministicTarGz(entries)
   assert.ok(
@@ -170,11 +165,10 @@ function decode(archive: Buffer, expected?: PythonInventory, digest = sha256(arc
   reader.push(bytes)
   const files = reader.finish()
   for (const [path, content] of files) {
-    if (path.startsWith(`${generatedPrefix}/`)) assertNoBuildFolders(path, content)
+    if (path.startsWith(`${GENERATED_DIRECTORY}/`)) assertNoBuildFolders(path, content)
   }
   const descriptor: PythonStdlib = {
     cpython: pythonSource.revision,
-    argv0: pythonSource.argv0,
     sha256: digest,
     compressedBytes: archive.length,
     tarBytes,
@@ -208,15 +202,16 @@ function record(value: unknown): Record<string, unknown> {
 
 function assertSelectedStdlibArchive(files: ReadonlyMap<string, Uint8Array>): void {
   const paths = Array.from(files.keys())
-  const actualBuildFiles = paths.filter((name) => name.startsWith(`${BUILD_PREFIX}/`)).toSorted()
-  assert.deepEqual(actualBuildFiles, buildFiles, "Unexpected generated Python files")
+  const isGenerated = (name: string) => name.startsWith(`${GENERATED_DIRECTORY}/`)
+  const actualGenerated = paths.filter(isGenerated).toSorted()
+  assert.deepEqual(actualGenerated, generatedFiles, "Unexpected generated Python files")
   const libPaths = paths
-    .filter((name) => name.startsWith(LIB_PREFIX))
+    .filter((name) => name.startsWith(LIB_PREFIX) && !isGenerated(name))
     .map((name) => name.slice(LIB_PREFIX.length))
   assert.equal(
-    libPaths.length + actualBuildFiles.length,
+    libPaths.length + actualGenerated.length,
     files.size,
-    "Unexpected non-Lib archive path",
+    "Unexpected path outside the library",
   )
   assertSelectedLibPaths(libPaths)
 }
@@ -227,7 +222,6 @@ export function assertPythonProducerReceipt(directory: string, original: Buffer,
   assert.equal(receipt.schema, PYTHON_PRODUCER_SCHEMA, "Python producer schema mismatch")
   assert.equal(receipt.cpython, pythonSource.revision)
   assert.equal(receipt.revision, pythonSource.revision)
-  assert.equal(receipt.argv0, pythonSource.argv0)
   assert.deepEqual(receipt.source, pythonSource, "Pinned CPython source identity")
   assert.equal(receipt.startupRouteId, pythonStartupRouteId, "Python startup route identity")
   assert.equal(receipt.profile, "shared", "Python libc profile provenance")

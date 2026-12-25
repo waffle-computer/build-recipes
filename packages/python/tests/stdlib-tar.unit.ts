@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { gunzipSync } from "node:zlib"
-import { StdlibTar } from "../src/stdlib-tar.ts"
+import { STDLIB_DIRECTORY, StdlibTar } from "../src/stdlib-tar.ts"
 import { sampleArchive } from "./stdlib-fixture.ts"
 
 const block = 512
@@ -24,7 +24,7 @@ function amend(header: Buffer, offset: number, data: string | number) {
 }
 
 test("regular files and long UTF-8 paths survive arbitrary chunk boundaries", () => {
-  const path = "Lib/" + "日本語".repeat(20)
+  const path = `${STDLIB_DIRECTORY}/` + "日本語".repeat(20)
   const sample = sampleArchive({ [path]: Uint8Array.of(255, 0, 127) })
   const files = read(gunzipSync(sample.archive), sample.descriptor)
   for (const file of sample.files)
@@ -34,13 +34,13 @@ test("regular files and long UTF-8 paths survive arbitrary chunk boundaries", ()
 test("malformed ustar fields and non-regular types fail even with a valid checksum", () => {
   const changes: [number, string | number][] = [
     [0, 255],
-    [0, "Lib/../x"],
+    [0, `${STDLIB_DIRECTORY}/../x`],
     [0, "/root"],
-    [0, "Lib\\x"],
-    [0, "Lib//x"],
-    [0, "Lib/./x"],
-    [0, "Lib/os.py\0\0\0\0"],
-    [0, "Lib/a.WaSm\0"],
+    [0, `${STDLIB_DIRECTORY}\\x`],
+    [0, `${STDLIB_DIRECTORY}//x`],
+    [0, `${STDLIB_DIRECTORY}/./x`],
+    [0, `${STDLIB_DIRECTORY}/os.py\0\0\0\0`],
+    [0, `${STDLIB_DIRECTORY}/a.WaSm\0`],
     [0, "bin/guest"],
     [25, 1],
     [345, 255],
@@ -77,13 +77,13 @@ test("padding, path conflicts, marker and exact end blocks are checked", () => {
   ])
     assert.throws(() => read(bytes))
   const invalid: Record<string, string>[] = [
-    { "Lib/os.py/child": "" },
-    { "Lib/guest-symbols.json.gz": "" },
-    { "Lib/test/test_os.py": "" },
-    { "Lib/idlelib/idle.py": "" },
-    { "Lib/tkinter/__init__.py": "" },
-    { "Lib/turtledemo/__main__.py": "" },
-    { "cross-build/wasm32-wasip1/pybuilddir.txt": "../elsewhere" },
+    { [`${STDLIB_DIRECTORY}/os.py/child`]: "" },
+    { [`${STDLIB_DIRECTORY}/guest-symbols.json.gz`]: "" },
+    { [`${STDLIB_DIRECTORY}/test/test_os.py`]: "" },
+    { [`${STDLIB_DIRECTORY}/idlelib/idle.py`]: "" },
+    { [`${STDLIB_DIRECTORY}/tkinter/__init__.py`]: "" },
+    { [`${STDLIB_DIRECTORY}/turtledemo/__main__.py`]: "" },
+    { "Lib/os.py": "" },
   ]
   for (const extra of invalid) {
     const sample = sampleArchive(extra)
@@ -92,7 +92,7 @@ test("padding, path conflicts, marker and exact end blocks are checked", () => {
 })
 
 test("PAX carries exactly one canonical local path followed by a file", () => {
-  const sample = sampleArchive({ ["Lib/" + "A".repeat(123)]: "" })
+  const sample = sampleArchive({ [`${STDLIB_DIRECTORY}/` + "A".repeat(123)]: "" })
   const tar = gunzipSync(sample.archive)
   assert.equal(tar[156], "x".charCodeAt(0))
   const payload = tar.subarray(block, block * 2)

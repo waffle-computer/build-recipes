@@ -532,12 +532,13 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
         const beforeOwn = await session.filesystem.lookup(
           "/usr/share/blender/5.2/datafiles/config.ocio",
         )
-        const beforeStdlib = await session.filesystem.lookup("/Lib/os.py")
+        const beforeStdlib = await session.filesystem.lookup("/usr/local/lib/python3.15/os.py")
         sawFilesBeforeRun = beforeOwn !== undefined || beforeStdlib !== undefined
         await expectCommandExitCode(session, "/usr/bin/grep", GREP_EXIT_CODE)
         ownContent =
           (await session.filesystem.readText("/usr/share/blender/5.2/datafiles/config.ocio")) ?? ""
-        requiredContent = (await session.filesystem.readText("/Lib/os.py")) ?? ""
+        requiredContent =
+          (await session.filesystem.readText("/usr/local/lib/python3.15/os.py")) ?? ""
       },
     }
 

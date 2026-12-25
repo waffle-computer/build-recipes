@@ -643,7 +643,6 @@ async function main(): Promise<void> {
         target: program.target,
         path: program.path,
         aliases: program.aliases,
-        ...(program.argv0 ? { argv0: program.argv0 } : {}),
         ...releaseWasmFile(`${program.id}.wasm`),
         copies: admittedEntry.copies.map((file) => releaseWasmFile(basename(file.wasmPath))),
         derivation: `${program.id}-program.json`,

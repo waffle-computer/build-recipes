@@ -270,7 +270,7 @@
     },
     {
       "path": "patches/python/0003-wasi-default-python-search-paths.patch",
-      "sha256": "96b330fddbe811fffd966d4a9b50ebb6feca177b43778f7446eb58a1f6c69373"
+      "sha256": "8bec07dbf6655b9681cdf25ba61db6dbc8aa74f563c1390715d94a33ce038047"
     },
     {
       "path": "patches/blendfile/0004-light-linking-sdna-in-4-0-files.patch",

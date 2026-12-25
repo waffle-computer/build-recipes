@@ -33,6 +33,7 @@ import {
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../../../tools/linked-imports/programs.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
+import { PYTHON_CONTRACT } from "../../../tools/release-schema.ts"
 import { hashTrackedInputs } from "../../../tools/staged-cache/primitives.ts"
 import {
   readStaticLibraryLock,
@@ -445,7 +446,7 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
         "alpha",
       ],
       status: 0,
-      stdout: `3.15.2\n{"ok": true}\n/\nNone\n3.15\nwasm32-unknown-wasip1\nwasi\n${pythonSource.argv0}\n['-c', 'alpha']\n`,
+      stdout: `3.15.2\n{"ok": true}\n/\nNone\n3.15\nwasm32-unknown-wasip1\nwasi\n${PYTHON_CONTRACT.installPath}\n['-c', 'alpha']\n`,
     },
     {
       args: [
@@ -561,7 +562,6 @@ export async function auditWaffle(
         {
           path: "/usr/bin/python",
           aliases: ["/usr/bin/python3", "/bin/python3"],
-          argv0: pythonSource.argv0,
           prepared: prepared.operation.receipt,
           source: () => payload.load(async () => new Uint8Array(prepared.bytes)),
         },
@@ -629,7 +629,7 @@ function qualifyPythonCommand(output: string, nodeRunner: NodeRunnerInfo = resol
         "--cwd",
         cwd,
         "--argv0",
-        pythonSource.argv0,
+        PYTHON_CONTRACT.installPath,
         "--dir",
         `/=${scratch}`,
       ].concat(envArgs, ["--", resolve(output, "python.wasm")], fixture.args)
@@ -814,7 +814,6 @@ export function buildPythonProducerReceiptObject(inputs: PythonProducerReceiptIn
   return {
     schema: PYTHON_PRODUCER_SCHEMA,
     revision: pythonSource.revision,
-    argv0: pythonSource.argv0,
     stdlib: inputs.releaseDescriptor,
     cpython: pythonSource.revision,
     source: pythonSource,

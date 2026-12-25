@@ -211,7 +211,6 @@ export const PYTHON_CONTRACT = {
   programId: "python",
   installPath: "/usr/bin/python",
   aliases: ["/usr/bin/python3", "/bin/python3"],
-  argv0: "/cross-build/wasm32-wasip1/python.wasm",
 } as const
 
 export const PAYLOAD_ARCHIVE_EXTENSION = ".tgz"
@@ -380,7 +379,6 @@ export type ReleaseProgram = {
   readonly target: WasiTargetName
   readonly path: string
   readonly aliases: readonly string[]
-  readonly argv0?: string
   readonly wasm: string
   readonly gzip: string
   readonly brotli: string
@@ -477,7 +475,6 @@ const PROGRAM_KEYS = [
   "target",
   "path",
   "aliases",
-  "argv0",
   "wasm",
   "gzip",
   "brotli",
@@ -746,25 +743,15 @@ export function assertPreparedProfile(
   }
 }
 
-export function assertBtopCommand(
-  program: Pick<ReleaseProgram, "path" | "aliases" | "argv0">,
-): void {
-  if (program.path !== "/usr/bin/btop" || program.aliases.length || program.argv0 !== undefined) {
-    throw new Error("btop must install at /usr/bin/btop without aliases or argv0 override")
+export function assertBtopCommand(program: Pick<ReleaseProgram, "path" | "aliases">): void {
+  if (program.path !== "/usr/bin/btop" || program.aliases.length) {
+    throw new Error("btop must install at /usr/bin/btop without aliases")
   }
 }
 
-export function assertBlenderCommand(
-  program: Pick<ReleaseProgram, "path" | "aliases" | "argv0">,
-): void {
-  if (
-    program.path !== BLENDER_CONTRACT.installPath ||
-    program.aliases.length ||
-    program.argv0 !== undefined
-  ) {
-    throw new Error(
-      `blender must install at ${BLENDER_CONTRACT.installPath} without aliases or argv0 override`,
-    )
+export function assertBlenderCommand(program: Pick<ReleaseProgram, "path" | "aliases">): void {
+  if (program.path !== BLENDER_CONTRACT.installPath || program.aliases.length) {
+    throw new Error(`blender must install at ${BLENDER_CONTRACT.installPath} without aliases`)
   }
 }
 
@@ -784,9 +771,6 @@ function assertProgramRoleContract(program: ReleaseProgram, label: string): void
   if (program.id !== PYTHON_CONTRACT.programId) return
   if (program.path !== PYTHON_CONTRACT.installPath) {
     throw new Error(`${label}.path must equal "${PYTHON_CONTRACT.installPath}"`)
-  }
-  if (program.argv0 !== PYTHON_CONTRACT.argv0) {
-    throw new Error(`${label}.argv0 must equal "${PYTHON_CONTRACT.argv0}"`)
   }
   if (
     program.aliases.length !== PYTHON_CONTRACT.aliases.length ||
@@ -905,14 +889,11 @@ function parseReleaseProgram(
       `${label}.symbols`,
     )
   }
-  const argv0 =
-    record.argv0 === undefined ? undefined : assertNonEmptyString(record.argv0, `${label}.argv0`)
   const program: ReleaseProgram = {
     id,
     target: target as WasiTargetName,
     path: installPath,
     aliases,
-    ...(argv0 === undefined ? {} : { argv0 }),
     wasm,
     gzip,
     brotli,

@@ -135,7 +135,6 @@ function buildSyntheticFamilyFiles(
       target: THREADED_PROGRAM_IDS.has(id) ? WASI_TARGETS.wasip1Threads : WASI_TARGETS.wasip1,
       path: isPython ? PYTHON_CONTRACT.installPath : `/usr/bin/${id}`,
       aliases: isPython ? Array.from(PYTHON_CONTRACT.aliases) : [],
-      ...(isPython ? { argv0: PYTHON_CONTRACT.argv0 } : {}),
       wasm: `${id}.wasm`,
       gzip: `${id}.wasm.gz`,
       brotli: `${id}.wasm.br`,
@@ -157,7 +156,7 @@ function buildSyntheticFamilyFiles(
   }
   if (family === FAMILY.PYTHON) {
     const stdlibTar = createDeterministicTarGz([
-      { path: "Lib/os.py", bytes: Buffer.from("pass\n"), mode: 0o644 },
+      { path: "usr/local/lib/python3.15/os.py", bytes: Buffer.from("pass\n"), mode: 0o644 },
     ])
     const producer = Buffer.from('{"schema":"waffle-python-build/1"}\n')
     writeArtifact("python-build.json", "dist/python-build.json", producer)

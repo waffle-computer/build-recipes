@@ -307,7 +307,6 @@ async function qualify() {
         {
           path: program.path,
           aliases: Array.from(program.aliases || []),
-          ...(program.argv0 ? { argv0: program.argv0 } : {}),
           prepared,
           source: async () => {
             const [wasmBytes] = await Promise.all([

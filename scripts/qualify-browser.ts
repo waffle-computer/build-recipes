@@ -328,7 +328,6 @@ function prepareConsumerProbeTarget(
       id: program.id,
       path: program.path,
       aliases: program.aliases,
-      ...(program.argv0 ? { argv0: program.argv0 } : {}),
       wasm: program.wasm,
       gzip: program.gzip,
       copies: program.copies,

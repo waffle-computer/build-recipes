@@ -251,7 +251,7 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
         ],
         env: { HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
         expectedStatus: 0,
-        expectedStdoutContains: `consumer-ok 5.2.6 LTS ${BLENDER_CONTRACT.resourcesMountPath} /Lib/os.py ${BLENDER_CONTRACT.resourcesMountPath}/site-packages/requests/__init__.py True`,
+        expectedStdoutContains: `consumer-ok 5.2.6 LTS ${BLENDER_CONTRACT.resourcesMountPath} /usr/local/lib/python3.15/os.py ${BLENDER_CONTRACT.resourcesMountPath}/site-packages/requests/__init__.py True`,
         allowedStderrPatterns: BLENDER_ALLOWED_BACKGROUND_STDERR,
         expect: {
           chromium: RUN_EXPECTATION,

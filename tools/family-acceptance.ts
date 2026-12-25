@@ -428,7 +428,7 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
   )
   assert(
     decoder.decode(core.stdout.bytes) ===
-      `${PYTHON_CONTRACT.argv0}\n/accept-python\n/stale-pwd\n{"sum": 7, "text": "hello-python"}\n`,
+      `${PYTHON_CONTRACT.installPath}\n/accept-python\n/stale-pwd\n{"sum": 7, "text": "hello-python"}\n`,
     `Unexpected Python core stdout: ${JSON.stringify(decoder.decode(core.stdout.bytes))}`,
   )
 
@@ -493,7 +493,7 @@ const TAIL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
   { name: "grep stdin match and non-match", family: "grep", run: runGrepAcceptance },
   { name: "jq json filter and syntax error", family: "jq", run: runJqAcceptance },
   {
-    name: "python lazy stdlib, aliases, argv0, sockets, and DNS",
+    name: "python lazy stdlib, aliases, sockets, and DNS",
     family: "python",
     run: runPythonAcceptance,
   },

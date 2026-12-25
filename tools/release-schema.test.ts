@@ -189,7 +189,6 @@ function makeFullCatalogFixture() {
         target: isThreaded ? WASI_TARGETS.wasip1Threads : WASI_TARGETS.wasip1,
         path: `/usr/bin/${id}`,
         aliases: isPython ? [...PYTHON_CONTRACT.aliases] : [],
-        ...(isPython ? { argv0: PYTHON_CONTRACT.argv0 } : {}),
         wasm: `${id}.wasm`,
         gzip: `${id}.wasm.gz`,
         brotli: `${id}.wasm.br`,
@@ -405,11 +404,6 @@ describe("waffle-program-release/6 schema", () => {
     const python1 = missingPythonAliases.families.find((family) => family.name === "python")!
     python1.programs[0]!.aliases = []
     expect(() => validateReleaseCatalog(missingPythonAliases)).toThrow(/aliases must equal/)
-
-    const missingPythonArgv0 = makeFullCatalogFixture()
-    const python2 = missingPythonArgv0.families.find((family) => family.name === "python")!
-    delete python2.programs[0]!.argv0
-    expect(() => validateReleaseCatalog(missingPythonArgv0)).toThrow(/argv0 must equal/)
   })
 
   test("requires btop's sole threaded command and stock home-defaults descriptor", () => {
@@ -420,7 +414,6 @@ describe("waffle-program-release/6 schema", () => {
     for (const change of [
       { path: "/bin/btop" },
       { aliases: ["/bin/btop"] },
-      { argv0: "other" },
       { target: WASI_TARGETS.wasip1 },
       { prepared: { profile: "ordinary", fork: null } },
       { prepared: { profile: "supervised-thread", fork: "continuation" } },

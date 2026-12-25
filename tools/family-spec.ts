@@ -56,7 +56,6 @@ export interface PackageInventoryProgram {
   readonly target: WasiTargetName
   readonly path: string
   readonly aliases: readonly string[]
-  readonly argv0?: string
   readonly symbols?: string
 }
 

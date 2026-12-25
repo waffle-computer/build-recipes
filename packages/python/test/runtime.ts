@@ -7,7 +7,7 @@ import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/progra
 import { validatePreparedProgram } from "@waffle-os/runtime/tooling"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
 import { fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
-import { createPythonPayload, PYTHON_ARGV0 } from "../src/python-payload.ts"
+import { createPythonPayload } from "../src/python-payload.ts"
 import { serveTestFiles } from "./assets-server.ts"
 import { cases, publicUsageCases, publicUsageSources, sources } from "./cases.ts"
 import { subprocessCases } from "./subprocess-case.ts"
@@ -45,7 +45,7 @@ async function runAliasChecks(runtime: Runtime): Promise<void> {
       deadlineMs: 60_000,
     })
     assert.equal(aliasRun.exit?.kind === "exited" ? aliasRun.exit.code : -1, 0)
-    assert.equal(decoder.decode(aliasRun.stdout.bytes), `${PYTHON_ARGV0}\n`)
+    assert.equal(decoder.decode(aliasRun.stdout.bytes), `${alias}\n`)
   }
 }
 
@@ -158,7 +158,6 @@ export async function runWithNodeRuntimeSession<T>(
         {
           path: "/usr/bin/python",
           aliases: ["/usr/bin/python3", "/bin/python3"],
-          argv0: PYTHON_ARGV0,
           prepared,
           source: loadPythonWasm,
         },

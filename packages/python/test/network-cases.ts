@@ -6,7 +6,7 @@ import {
 } from "@waffle-os/runtime/programs"
 import type { DnsCall, DnsWorld } from "../../../tools/network-fixtures/dns-world.ts"
 import type { UdpEgressWorld } from "../../../tools/network-fixtures/udp-egress-world.ts"
-import { createPythonPayload, PYTHON_ARGV0, type PythonStdlib } from "../src/python-payload.ts"
+import { createPythonPayload, type PythonStdlib } from "../src/python-payload.ts"
 
 const SCRIPT = "/home/guest/net.py"
 const PYTHON_PATH = "/usr/bin/python"
@@ -146,7 +146,6 @@ export async function runNetworkCases(
       {
         path: PYTHON_PATH,
         aliases: ["/usr/bin/python3", "/bin/python3"],
-        argv0: PYTHON_ARGV0,
         prepared: assets.prepared,
         source: () =>
           payload.load(async (signal) => {

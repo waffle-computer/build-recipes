@@ -19,7 +19,6 @@ import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
 import { CLEAN_PROGRAM_TEXT, SHORT_BUILD_ROOTS } from "./offline/build-paths-fixture.ts"
 import {
-  PYTHON_CANONICAL_ARGV0,
   PYTHON_PRODUCER_FILENAME,
   PYTHON_PRODUCER_SCHEMA,
   PYTHON_STDLIB_FILENAME,
@@ -159,7 +158,6 @@ function buildPythonProducerBytes(
   const tarSize = overrides.tarBytes ?? gunzipSync(stdlibTarGz).byteLength
   const descriptor: PythonStdlibDescriptor = {
     revision,
-    argv0: PYTHON_CANONICAL_ARGV0,
     compressedBytes: stdlibTarGz.byteLength,
     compressedSha256: createHash("sha256").update(stdlibTarGz).digest("hex"),
     tarBytes: tarSize,
@@ -171,7 +169,6 @@ function buildPythonProducerBytes(
     JSON.stringify({
       schema: PYTHON_PRODUCER_SCHEMA,
       revision,
-      argv0: PYTHON_CANONICAL_ARGV0,
       interpreterBytes: rawWasmBytes.byteLength,
       assets: {
         "python.wasm": createHash("sha256").update(rawWasmBytes).digest("hex"),
@@ -295,7 +292,6 @@ function assertPythonAdmissionCases(
               target: "wasm32-wasip1",
               path: "/usr/bin/python",
               aliases: ["/usr/bin/python3", "/bin/python3"],
-              argv0: PYTHON_CANONICAL_ARGV0,
               wasm: "python.wasm",
               gzip: "python.wasm.gz",
               brotli: "python.wasm.br",

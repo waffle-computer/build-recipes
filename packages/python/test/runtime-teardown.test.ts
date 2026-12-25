@@ -60,7 +60,6 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
   const receipt = {
     schema: PYTHON_PRODUCER_SCHEMA,
     revision: pythonSource.revision,
-    argv0: pythonSource.argv0,
     stdlib: toReleaseStdlibDescriptor(descriptor),
     cpython: pythonSource.revision,
     source: pythonSource,

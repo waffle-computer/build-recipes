@@ -765,7 +765,7 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
         /Non-canonical logical artifact path/,
       )
 
-      // Manifest-only symbols, install path, and argv0 drift (public bytes untouched)
+      // Manifest-only symbols and install path drift (public bytes untouched)
       const badSymbols = cloneBundle(bundleDir, root, "bad-symbols")
       writeManifest(badSymbols, {
         ...manifest,
@@ -782,15 +782,6 @@ describe("verifyFamilyBundleDirectory and safe bundle publishing", () => {
       })
       expect(() => verifyFamilyBundleDirectory(badInstallPath, "grep")).toThrow(
         /path differs from checked-in inventory/,
-      )
-
-      const badArgv0 = cloneBundle(bundleDir, root, "bad-argv0")
-      writeManifest(badArgv0, {
-        ...manifest,
-        programs: [{ ...manifest.programs[0]!, argv0: "/bin/other-grep" }],
-      })
-      expect(() => verifyFamilyBundleDirectory(badArgv0, "grep")).toThrow(
-        /argv0 differs from checked-in inventory/,
       )
 
       // Missing checked-in inventory for an onboarded family must fail (never silently skip)

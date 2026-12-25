@@ -1,15 +1,16 @@
 import { DeterministicPayloadTar } from "../../../tools/payloads/browser-payload.ts"
 
-export const PYTHON_ARGV0 = "/cross-build/wasm32-wasip1/python.wasm"
 export const CPYTHON = "5e58eaad7c58df58dfa8ea549c87996e01dd1077"
 export const BUILD_DIRECTORY = "build/lib.wasi-wasm32-3.15"
 export const BUILD_PREFIX = "cross-build/wasm32-wasip1"
+/** Where CPython looks for its library whatever the program is called: under its default prefix. */
+export const STDLIB_DIRECTORY = "usr/local/lib/python3.15"
+/** What only this build has. CPython also finds its platform's folder by this name. */
+export const GENERATED_DIRECTORY = `${STDLIB_DIRECTORY}/lib-dynload`
 /** Top-level `Lib/` subtrees omitted from `python-stdlib.tgz`. */
 export const PRUNED_STDLIB_SUBTREES = ["test", "idlelib", "tkinter", "turtledemo"] as const
-const LIB_PREFIX = "Lib/"
-const MARKER = `${BUILD_PREFIX}/pybuilddir.txt`
-const GENERATED = `${BUILD_PREFIX}/${BUILD_DIRECTORY}/`
-const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+const LIB_PREFIX = `${STDLIB_DIRECTORY}/`
+const GENERATED = `${GENERATED_DIRECTORY}/`
 
 /** True when a path relative to `Lib/` falls under an excluded stdlib subtree. */
 export function isPrunedLibPath(relativePath: string): boolean {
@@ -18,7 +19,7 @@ export function isPrunedLibPath(relativePath: string): boolean {
   )
 }
 
-/** True when an archive-relative path falls under an excluded `Lib/` subtree. */
+/** True when an archive-relative path falls under an excluded subtree. */
 export function isPrunedArchivePath(archivePath: string): boolean {
   if (!archivePath.startsWith(LIB_PREFIX)) return false
   return isPrunedLibPath(archivePath.slice(LIB_PREFIX.length))
@@ -32,24 +33,21 @@ export interface PythonInventory {
 
 export interface PythonStdlib extends PythonInventory {
   readonly cpython: string
-  readonly argv0: string
   readonly sha256: string
   readonly compressedBytes: number
 }
 
 export function checkDescriptor(descriptor: PythonStdlib) {
-  const { tarBytes, payloadFiles, payloadBytes, compressedBytes, cpython, argv0, sha256 } =
-    descriptor
-  if (cpython !== CPYTHON || argv0 !== PYTHON_ARGV0 || !/^[a-f0-9]{64}$/.test(sha256))
+  const { tarBytes, payloadFiles, payloadBytes, compressedBytes, cpython, sha256 } = descriptor
+  if (cpython !== CPYTHON || !/^[a-f0-9]{64}$/.test(sha256))
     throw new Error("Invalid Python stdlib identity")
   for (const count of [tarBytes, payloadFiles, payloadBytes, compressedBytes])
     if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid Python stdlib length")
 }
 
 function assertAllowedPythonPath(path: string): void {
-  const allowed = path.startsWith(LIB_PREFIX) || path === MARKER || path.startsWith(GENERATED)
   if (
-    !allowed ||
+    !path.startsWith(LIB_PREFIX) ||
     isPrunedArchivePath(path) ||
     /\.wasm$/i.test(path) ||
     /-symbols\.[^/]*$/.test(path)
@@ -59,9 +57,7 @@ function assertAllowedPythonPath(path: string): void {
 }
 
 function checkInventory(files: ReadonlyMap<string, Uint8Array>): void {
-  if (!files.has("Lib/os.py") || decoder.decode(files.get(MARKER)).trim() !== BUILD_DIRECTORY) {
-    throw new Error("Missing Python os.py or invalid pybuilddir.txt")
-  }
+  if (!files.has(`${LIB_PREFIX}os.py`)) throw new Error("Missing Python os.py")
   const generated = Array.from(files.keys())
     .filter((path) => path.startsWith(GENERATED))
     .map((path) => path.slice(GENERATED.length))

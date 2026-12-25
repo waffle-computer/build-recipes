@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { resolve } from "node:path"
 import { setDefaultTimeout, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
@@ -15,15 +15,13 @@ import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-lib
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { LIBPYTHON_TARGET, libpythonToolchain, readLibpython } from "../scripts/libpython.ts"
 import { archiveName, fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
-import { PYTHON_ARGV0, createPythonPayload } from "../src/python-payload.ts"
+import { createPythonPayload } from "../src/python-payload.ts"
 
 const packageRoot = resolve(import.meta.dirname, "..")
 const repositoryRoot = resolve(packageRoot, "../..")
 const distDir = resolve(packageRoot, "dist")
 const smokeSource = resolve(packageRoot, "tests/embedding/smoke.c")
 const smokePath = "/usr/bin/python-embedding-smoke"
-/** Beside the interpreter, so CPython finds the payload's `pybuilddir.txt` and `/Lib`. */
-const smokeArgv0 = `${dirname(PYTHON_ARGV0)}/python-embedding-smoke`
 const PYTHON_THREADS = 2
 const C_THREADS = 2
 /** CPython's prefix for its bundled expat, so a program can also link its own. */
@@ -96,7 +94,6 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
       programs: [
         {
           path: smokePath,
-          argv0: smokeArgv0,
           prepared: prepared.operation.receipt,
           source: () => payload.load(async () => new Uint8Array(prepared.bytes)),
         },

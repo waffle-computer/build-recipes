@@ -10,9 +10,9 @@ links Waffle's shared Preview 1 cwd routing object (`waffle-process.o`) so the k
 cwd establishes libc cwd before `main` while ordinary `env.PWD` passes through unchanged.
 
 The canonical program path is `/usr/bin/python`. `/usr/bin/python3` and `/bin/python3` are aliases
-of that same program, so a shell can find `python3` through `/usr/bin` or `/bin` on `PATH`. Its
-fixed CPython argv0 is `/cross-build/wasm32-wasip1/python.wasm`. Loading is lazy: registration does
-not fetch `python.wasm` or `python-stdlib.tgz`. The first execution loads the interpreter and
+of that same program, so a shell can find `python3` through `/usr/bin` or `/bin` on `PATH`. The
+standard library is in `/usr/local/lib/python3.15`, under CPython's default prefix, where CPython
+finds it whatever the program is called. Loading is lazy: registration does not fetch `python.wasm` or `python-stdlib.tgz`. The first execution loads the interpreter and
 hydrates the standard library, and concurrent launches share that work.
 
 Serve the [qualified build](python-build.md) with `python.wasm`, `python-stdlib.tgz`, the notices,

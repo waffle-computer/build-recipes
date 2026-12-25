@@ -3,16 +3,17 @@ import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "node:test"
+import { GENERATED_DIRECTORY, STDLIB_DIRECTORY } from "../src/stdlib-tar.ts"
 import { producerFixture } from "../tests/stdlib-fixture.ts"
 import { qualifyExistingPythonArtifact } from "./build-python.ts"
 import { verifyPythonReceipt } from "./stage-assets.ts"
 import { PRUNED_STDLIB_SUBTREES, pythonFileCount } from "./stdlib.ts"
 
-const ORDINARY_RETAINED_FILE = "Lib/unittest/loader.py"
+const ORDINARY_RETAINED_FILE = `${STDLIB_DIRECTORY}/unittest/loader.py`
 const REQUIRED_RETAINED_SAMPLES: readonly string[] = [
-  "Lib/unittest/__init__.py",
-  "Lib/ensurepip/__init__.py",
-  "Lib/zoneinfo/__init__.py",
+  `${STDLIB_DIRECTORY}/unittest/__init__.py`,
+  `${STDLIB_DIRECTORY}/ensurepip/__init__.py`,
+  `${STDLIB_DIRECTORY}/zoneinfo/__init__.py`,
 ]
 
 test("staging requires an accepted receipt and exact shared command-cwd provenance", async () => {
@@ -63,7 +64,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
     assert.throws(() => verifyPythonReceipt(root, wrongCount), /Selected CPython stdlib payload/)
 
     // Same-count substitutions must be rejected even when payloadFiles equals pythonFileCount.
-    const cache = "cross-build/wasm32-wasip1/build/lib.wasi-wasm32-3.15/__pycache__/stale.pyc"
+    const cache = `${GENERATED_DIRECTORY}/__pycache__/stale.pyc`
     const substitutedGenerated = producerFixture(
       root,
       Uint8Array.of(1),
@@ -81,7 +82,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
       root,
       Uint8Array.of(1),
       false,
-      { "Lib/unittest/decoyx.py": "# decoy\n" },
+      { [`${STDLIB_DIRECTORY}/unittest/decoyx.py`]: "# decoy\n" },
       [ORDINARY_RETAINED_FILE],
     )
     assert.equal(swappedModule.payloadFiles, receipt.payloadFiles)
@@ -94,7 +95,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
       root,
       Uint8Array.of(1),
       false,
-      { "Lib/__pycache__/stale.pyc": "stale" },
+      { [`${STDLIB_DIRECTORY}/__pycache__/stale.pyc`]: "stale" },
       [ORDINARY_RETAINED_FILE],
     )
     assert.equal(libCache.payloadFiles, receipt.payloadFiles)
@@ -104,7 +105,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
     )
 
     for (const subtree of PRUNED_STDLIB_SUBTREES) {
-      const prunedPath = `Lib/${subtree}/decoy.py`
+      const prunedPath = `${STDLIB_DIRECTORY}/${subtree}/decoy.py`
       const substitutedPruned = producerFixture(
         root,
         Uint8Array.of(1),
@@ -124,7 +125,7 @@ test("staging requires an accepted receipt and exact shared command-cwd provenan
         root,
         Uint8Array.of(1),
         false,
-        { "Lib/decoy_replacement.py": "# decoy\n" },
+        { [`${STDLIB_DIRECTORY}/decoy_replacement.py`]: "# decoy\n" },
         [required],
       )
       assert.equal(missingRetained.payloadFiles, receipt.payloadFiles)

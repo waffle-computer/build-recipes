@@ -2,7 +2,7 @@ import { type PythonPayloadOptions, stdlibFiles } from "./archive.ts"
 import { ensureLive, PythonTree, type PythonPayloadRuntime } from "./hydration.ts"
 import { Preparation } from "./preparation.ts"
 import { checkDescriptor, type PythonStdlib } from "./stdlib-tar.ts"
-export { PYTHON_ARGV0, type PythonStdlib } from "./stdlib-tar.ts"
+export type { PythonStdlib } from "./stdlib-tar.ts"
 export type { PythonPayloadOptions, PythonArchiveSource } from "./archive.ts"
 export type { PythonPayloadRuntime, PythonPayloadFilesystem } from "./hydration.ts"
 

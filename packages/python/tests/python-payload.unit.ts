@@ -8,7 +8,11 @@ type Entry =
   | { kind: "dir"; ino: number; mtime: number; children: Map<string, Entry> }
 type WriteFileMode = boolean | { exclusive?: boolean }
 import { createPythonPayload, type PythonStdlib } from "../src/python-payload.ts"
+import { STDLIB_DIRECTORY } from "../src/stdlib-tar.ts"
 
+const LIBRARY = `/${STDLIB_DIRECTORY}`
+/** The folders that are there before Python is. */
+const EXISTING = ["/usr", "/usr/local", "/usr/local/lib", LIBRARY]
 const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0)
 const encode = (text: string) => new TextEncoder().encode(text)
 const { archive, descriptor, files: members } = sampleArchive()
@@ -37,8 +41,7 @@ function fixture(context: TestContext) {
   const fetched: string[] = []
   const calls: string[] = []
   const removed: string[] = []
-  entries.set("/Lib", directory())
-  entries.set("/cross-build", directory())
+  for (const path of EXISTING) entries.set(path, directory())
   let removeError = false
   let lookupError = false
   let fetchHook: (url: string, init?: RequestInit) => Promise<Response | void> = async () => {}
@@ -49,7 +52,7 @@ function fixture(context: TestContext) {
     filesystem: {
       async lookup(path: string): Promise<Entry | undefined> {
         calls.push(`lookup:${path}`)
-        if (lookupError && path === "/Lib") throw new Error("lookup unavailable")
+        if (lookupError && path === LIBRARY) throw new Error("lookup unavailable")
         if (files.has(path)) return regular
         const entry = entries.get(path)
         if (entry?.kind !== "dir") return entry
@@ -84,7 +87,7 @@ function fixture(context: TestContext) {
       },
       async remove(path: string, { ifContent }: { ifContent: Uint8Array }) {
         calls.push(`remove:${path}`)
-        if (removeError && path === "/Lib/os.py") throw new Error("remove unavailable")
+        if (removeError && path === `${LIBRARY}/os.py`) throw new Error("remove unavailable")
         const current = files.get(path)
         if (!current || !Buffer.from(current).equals(ifContent)) return false
         removed.push(path)
@@ -172,25 +175,25 @@ test("Python payload is quiet until use, shares first use, and syncs before retu
   assert.equal(await first, wasm)
   assert.equal(loads, 1)
   assert.equal(state.fetched.length, 1)
-  assert.equal(state.files.get("/Lib/empty.py")?.length, 0)
+  assert.equal(state.files.get(`${LIBRARY}/empty.py`)?.length, 0)
 })
 
 test("identical borrowed files and modified files survive disposal, created unchanged files do not", async (context) => {
   const state = fixture(context)
-  state.files.set("/Lib/os.py", data.get("/Lib/os.py")!)
+  state.files.set(`${LIBRARY}/os.py`, data.get(`${LIBRARY}/os.py`)!)
   await state.payload.load(async () => wasm)
-  state.files.set("/Lib/empty.py", encode("caller edit"))
-  state.files.set("/Lib/__pycache__/caller.pyc", encode("caller cache"))
+  state.files.set(`${LIBRARY}/empty.py`, encode("caller edit"))
+  state.files.set(`${LIBRARY}/__pycache__/caller.pyc`, encode("caller cache"))
   const first = state.payload.dispose()
   assert.equal(state.payload.dispose(), first)
   await first
   assert.deepEqual(Array.from(state.files.keys()).toSorted(), [
-    "/Lib/__pycache__/caller.pyc",
-    "/Lib/empty.py",
-    "/Lib/os.py",
+    `${LIBRARY}/__pycache__/caller.pyc`,
+    `${LIBRARY}/empty.py`,
+    `${LIBRARY}/os.py`,
   ])
   assert.equal(state.removed.length, data.size - 2)
-  assert.ok(state.entries.has("/Lib"))
+  assert.ok(state.entries.has(LIBRARY))
   await assert.rejects(
     state.payload.load(async () => wasm),
     /disposed/,
@@ -200,39 +203,43 @@ test("identical borrowed files and modified files survive disposal, created unch
 for (const kind of ["foreign file", "directory", "symlink", "parent file", "parent symlink"]) {
   test(`payload rejects a ${kind} without overwriting it`, async (context) => {
     const state = fixture(context)
-    if (kind === "foreign file") state.files.set("/Lib/os.py", encode("foreign"))
+    if (kind === "foreign file") state.files.set(`${LIBRARY}/os.py`, encode("foreign"))
     if (kind === "directory")
-      state.entries.set("/Lib/os.py", { kind: "dir", ino: 2, mtime: 0, children: new Map() })
+      state.entries.set(`${LIBRARY}/os.py`, { kind: "dir", ino: 2, mtime: 0, children: new Map() })
     if (kind === "symlink")
-      state.entries.set("/Lib/os.py", { kind: "symlink", ino: 2, mtime: 0, target: "/foreign" })
-    if (kind === "parent file") state.files.set("/Lib", encode("foreign"))
+      state.entries.set(`${LIBRARY}/os.py`, {
+        kind: "symlink",
+        ino: 2,
+        mtime: 0,
+        target: "/foreign",
+      })
+    if (kind === "parent file") state.files.set(LIBRARY, encode("foreign"))
     if (kind === "parent symlink")
-      state.entries.set("/Lib", { kind: "symlink", ino: 2, mtime: 0, target: "/foreign" })
+      state.entries.set(LIBRARY, { kind: "symlink", ino: 2, mtime: 0, target: "/foreign" })
     const before = Array.from(state.files)
     await assert.rejects(
       state.payload.load(async () => wasm),
       /collision/,
     )
     assert.deepEqual(Array.from(state.files), before)
-    assert.equal(state.removed.includes("/Lib/os.py"), false)
+    assert.equal(state.removed.includes(`${LIBRARY}/os.py`), false)
   })
 }
 
-test("only the two mount roots need lookup on an empty tree", async (context) => {
+test("only the folders that are there need a lookup", async (context) => {
   const state = fixture(context)
   await state.payload.load(async () => wasm)
   assert.deepEqual(
     state.calls.filter((key) => key.startsWith("lookup:")),
-    ["lookup:/Lib", "lookup:/cross-build"],
+    EXISTING.map((path) => `lookup:${path}`),
   )
-  assert.equal(state.calls.length, 2 + 3 + data.size + 1)
+  assert.equal(state.calls.length, EXISTING.length + 1 + data.size + 1)
 })
 
 test("unsafe descriptor counts or identity are rejected before I/O", (context) => {
   const state = fixture(context)
   for (const override of [
     { cpython: "bad" },
-    { argv0: "python" },
     { compressedBytes: Infinity },
     { payloadFiles: -1 },
     { tarBytes: Number.MAX_SAFE_INTEGER + 1 },
@@ -309,7 +316,7 @@ test("gzip completion, trailer and exact counts precede every filesystem call", 
 
 test("large writes respect backpressure and settle on early tar errors", async (context) => {
   const state = fixture(context)
-  const large = sampleArchive({ "Lib/data": randomBytes(1024 * 1024) })
+  const large = sampleArchive({ [`${STDLIB_DIRECTORY}/data`]: randomBytes(1024 * 1024) })
   const bad = createPythonPayload(
     state.runtime,
     { ...large.descriptor, payloadBytes: 1 },
@@ -324,17 +331,17 @@ test("large writes respect backpressure and settle on early tar errors", async (
     archive: async () => large.archive,
   })
   await valid.load(async () => wasm)
-  assert.equal(state.files.get("/Lib/data")?.length, 1024 * 1024)
+  assert.equal(state.files.get(`${LIBRARY}/data`)?.length, 1024 * 1024)
   await valid.dispose()
 })
 
 test("replacing an ancestor prevents even conditional removal through it", async (context) => {
   const state = fixture(context)
   await state.payload.load(async () => wasm)
-  state.entries.set("/Lib", { kind: "symlink", ino: 2, mtime: 0 })
+  state.entries.set(LIBRARY, { kind: "symlink", ino: 2, mtime: 0 })
   await state.payload.dispose()
-  assert.ok(state.files.has("/Lib/os.py"))
-  assert.ok(!state.calls.some((call) => call.startsWith("remove:/Lib/")))
+  assert.ok(state.files.has(`${LIBRARY}/os.py`))
+  assert.ok(!state.calls.some((call) => call.startsWith(`remove:${LIBRARY}/`)))
 })
 
 test("transient cleanup errors retain only unresolved files for retry", async (context) => {
@@ -345,7 +352,7 @@ test("transient cleanup errors retain only unresolved files for retry", async (c
   assert.equal(state.files.size, 2)
   state.failCleanup(false, true)
   await assert.rejects(state.payload.dispose(), /cleanup/)
-  assert.deepEqual(Array.from(state.files.keys()), ["/Lib/os.py"])
+  assert.deepEqual(Array.from(state.files.keys()), [`${LIBRARY}/os.py`])
   state.failCleanup(false, false)
   await state.payload.dispose()
   assert.equal(state.files.size, 0)
@@ -370,7 +377,7 @@ test("exclusive-create race preserves the winner and rolls back earlier created 
 
 test("sync failure rolls back only unchanged attempt files and retries", async (context) => {
   const state = fixture(context)
-  state.files.set("/Lib/os.py", data.get("/Lib/os.py")!)
+  state.files.set(`${LIBRARY}/os.py`, data.get(`${LIBRARY}/os.py`)!)
   let syncs = 0
   state.sync(async () => {
     if (++syncs === 1) throw new Error("disk failure")
@@ -379,7 +386,7 @@ test("sync failure rolls back only unchanged attempt files and retries", async (
     state.payload.load(async () => wasm),
     /disk failure/,
   )
-  assert.deepEqual(Array.from(state.files.keys()), ["/Lib/os.py"])
+  assert.deepEqual(Array.from(state.files.keys()), [`${LIBRARY}/os.py`])
   await state.payload.load(async () => wasm)
   assert.equal(state.files.size, data.size)
 })
@@ -458,8 +465,11 @@ test("valid binary chunks use only their views and never collect a whole respons
   })
   await state.payload.load(async () => wasm)
   backing.fill(0)
-  assert.deepEqual(state.files.get("/Lib/os.py"), data.get("/Lib/os.py"))
-  assert.equal(state.files.get("/Lib/os.py")?.buffer.byteLength, data.get("/Lib/os.py")!.length)
+  assert.deepEqual(state.files.get(`${LIBRARY}/os.py`), data.get(`${LIBRARY}/os.py`))
+  assert.equal(
+    state.files.get(`${LIBRARY}/os.py`)?.buffer.byteLength,
+    data.get(`${LIBRARY}/os.py`)!.length,
+  )
 })
 
 test("disposal aborts a pending body and joins its cancellation cleanup", async (context) => {
@@ -699,8 +709,8 @@ test("rollback preserves a file edited after population and unrelated caller fil
   let syncs = 0
   state.sync(async () => {
     if (++syncs !== 1) return
-    state.files.set("/Lib/os.py", encode("caller edit"))
-    state.files.set("/Lib/caller.py", encode("caller file"))
+    state.files.set(`${LIBRARY}/os.py`, encode("caller edit"))
+    state.files.set(`${LIBRARY}/caller.py`, encode("caller file"))
     throw new Error("sync failed")
   })
   await assert.rejects(
@@ -708,25 +718,25 @@ test("rollback preserves a file edited after population and unrelated caller fil
     /sync failed/,
   )
   assert.deepEqual(Array.from(state.files), [
-    ["/Lib/os.py", encode("caller edit")],
-    ["/Lib/caller.py", encode("caller file")],
+    [`${LIBRARY}/os.py`, encode("caller edit")],
+    [`${LIBRARY}/caller.py`, encode("caller file")],
   ])
-  assert.equal(state.removed.includes("/Lib/os.py"), false)
+  assert.equal(state.removed.includes(`${LIBRARY}/os.py`), false)
 })
 
 for (const kind of ["dir", "symlink"]) {
   test(`disposal preserves an owned file replaced with a ${kind}`, async (context) => {
     const state = fixture(context)
     await state.payload.load(async () => wasm)
-    state.files.delete("/Lib/os.py")
+    state.files.delete(`${LIBRARY}/os.py`)
     const replacement: Entry =
       kind === "dir"
         ? { kind: "dir", ino: 3, mtime: 0, children: new Map() }
         : { kind: "symlink", ino: 3, mtime: 0, target: "/foreign" }
-    state.entries.set("/Lib/os.py", replacement)
+    state.entries.set(`${LIBRARY}/os.py`, replacement)
     await state.payload.dispose()
-    assert.equal(state.entries.get("/Lib/os.py"), replacement)
-    assert.equal(state.removed.includes("/Lib/os.py"), false)
+    assert.equal(state.entries.get(`${LIBRARY}/os.py`), replacement)
+    assert.equal(state.removed.includes(`${LIBRARY}/os.py`), false)
   })
 }
 
@@ -735,7 +745,7 @@ test("aborting a pending gzip write settles both pumps and releases both locks",
   const { Preparation } = await import("../src/preparation.ts")
   const attempt = new Preparation()
   const stream = new DecompressionStream("gzip")
-  const large = sampleArchive({ "Lib/data": randomBytes(1024 * 1024) })
+  const large = sampleArchive({ [`${STDLIB_DIRECTORY}/data`]: randomBytes(1024 * 1024) })
   const running = inflate(new Uint8Array(large.archive), large.descriptor, attempt, stream)
   assert.ok(stream.writable.locked && stream.readable.locked)
   attempt.stop(new Error("interrupted"))
@@ -745,7 +755,7 @@ test("aborting a pending gzip write settles both pumps and releases both locks",
 
 test("a larger existing file at an empty member is a collision", async (context) => {
   const state = fixture(context)
-  state.files.set("/Lib/empty.py", encode("existing"))
+  state.files.set(`${LIBRARY}/empty.py`, encode("existing"))
   await assert.rejects(
     state.payload.load(async () => wasm),
     /collision/,
@@ -758,7 +768,7 @@ test("a sibling failure joins late exclusive writes before rollback", async (con
   const release = deferred()
   const stopped = deferred()
   state.write(async (path) => {
-    if (path === "/Lib/os.py") throw new Error("write refused")
+    if (path === `${LIBRARY}/os.py`) throw new Error("write refused")
     await release.promise
   })
   const loading = state.payload.load(async (signal) => {

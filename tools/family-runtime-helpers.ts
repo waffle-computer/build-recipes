@@ -9,7 +9,6 @@ export interface StagedProgramSpec {
   readonly id: string
   readonly path: string
   readonly aliases?: readonly string[]
-  readonly argv0?: string
   readonly symbols?: string
 }
 
@@ -45,7 +44,6 @@ export function loadStagedProgramPackage(options: {
       return {
         path: program.path,
         ...(program.aliases ? { aliases: Array.from(program.aliases) } : {}),
-        ...(program.argv0 ? { argv0: program.argv0 } : {}),
         wasm: pathToFileURL(wasmPath),
         prepared: { ...validated.receipt, copies: stagedCopies(wasmPath, options.copiesAddress) },
       }

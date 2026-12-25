@@ -5,8 +5,7 @@ an npm runtime wrapper package. The catalog declares the standard library as the
 `stdlib` payload (`python-stdlib.tgz`, mounted at `/`) with its compressed size and SHA-256, tar
 size, member count, and total payload size. Consumers fetch `python.wasm` and `python-stdlib.tgz`
 from the catalog, verify them against that metadata, and register `/usr/bin/python`
-(with aliases `/usr/bin/python3` and `/bin/python3` and argv0
-`/cross-build/wasm32-wasip1/python.wasm`) on the page's existing `Runtime` via
+(with aliases `/usr/bin/python3` and `/bin/python3`) on the page's existing `Runtime` via
 `defineProgramPackage` and `installPrograms` from `@waffle-os/runtime/programs`.
 
 The caller supplies its existing `Runtime` and generic preview1 worker. Python creates no runtime,
@@ -14,7 +13,7 @@ worker, or process service.
 
 Unmodified CPython links the Waffle libc profile for relative paths and process calls. Ordinary
 `env.PWD`, other environment entries, argv, and descriptor bindings pass through unchanged to the
-caller's generic preview1 launcher (which sets only the interpreter's required `argv0`).
+caller's generic preview1 launcher.
 
 ## Hydrating the standard library lazily
 
@@ -34,7 +33,7 @@ reference lazy hydration contract against a verified `PythonStdlib` descriptor:
 
 The producer's output directory is an intermediate artifact. The staging helper verifies the
 externally accepted producer receipt SHA-256, pinned CPython identity and patches, libc profile
-admission (`python-cpython-c` / `waffle-process.o`), all 636 selected payload entries (excluding
+admission (`python-cpython-c` / `waffle-process.o`), all 635 selected payload entries (excluding
 `Lib/test`, `Lib/idlelib`, `Lib/tkinter`, and `Lib/turtledemo`), interpreter
 admission and memory cap, and the receipt's asset hashes before copying anything. The original
 `python-build.json` remains byte-identical; consumer qualification records the installed

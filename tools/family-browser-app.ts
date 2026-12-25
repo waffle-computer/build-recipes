@@ -37,7 +37,7 @@ export type {
   BrowserQualificationManifest,
 }
 
-const OWNED_PYTHON_PROBE_PATH = "/Lib/os.py"
+const OWNED_PYTHON_PROBE_PATH = "/usr/local/lib/python3.15/os.py"
 const PYTHON_WASM_ROUTE = "/dist/python/python.wasm"
 const HTTP_OK = 200
 
@@ -108,7 +108,6 @@ async function fetchVerifiedWasm(program: BrowserHelper): Promise<Uint8Array> {
 function toPythonStdlib(descriptor: PythonStdlibDescriptor): PythonStdlib {
   return {
     cpython: descriptor.revision,
-    argv0: descriptor.argv0,
     sha256: descriptor.compressedSha256,
     compressedBytes: descriptor.compressedBytes,
     tarBytes: descriptor.tarBytes,

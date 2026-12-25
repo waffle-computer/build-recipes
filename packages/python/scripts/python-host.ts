@@ -2,12 +2,12 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { createRuntime } from "@waffle-os/runtime"
-import { PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
+import { BUILD_PREFIX } from "../src/stdlib-tar.ts"
 
 // Platforms/WASI supplies an absolute path from python.sh and a relative one from make.
 const [checkout, argv0, program, ...args] = process.argv.slice(2)
 assert.ok(checkout && program, "Expected the CPython checkout, argv0 and interpreter path")
-assert.equal(argv0, PYTHON_ARGV0)
+assert.equal(argv0, `/${BUILD_PREFIX}/python.wasm`)
 assert.equal(resolve(program), checkout + argv0)
 
 /** What the interpreter reads: itself, the library, and the files that the build has generated beside it. */

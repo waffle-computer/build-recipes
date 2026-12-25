@@ -66,7 +66,7 @@ async function bundleEntry(outdir: string, entry: string): Promise<Blob> {
   return js
 }
 
-const BORROWED_PYTHON_STDLIB_MEMBER = "Lib/this.py"
+const BORROWED_PYTHON_STDLIB_MEMBER = "usr/local/lib/python3.15/this.py"
 
 function extractBorrowedPythonStdlibMember(
   stdlibPath: string,
@@ -161,7 +161,6 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
         id: program.id,
         path: program.path,
         aliases: program.aliases,
-        ...(program.argv0 ? { argv0: program.argv0 } : {}),
         url: serve(program.wasm),
         bytes: wasmRecord.bytes,
         sha256: wasmRecord.sha256,

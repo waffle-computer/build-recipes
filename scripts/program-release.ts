@@ -675,7 +675,6 @@ function buildCanonicalReleasePrograms(bundle: VerifiedFamilyBundle): readonly R
       target: entry.target,
       path: entry.path,
       aliases: Array.from(entry.aliases),
-      ...(entry.argv0 ? { argv0: entry.argv0 } : {}),
       wasm: entry.wasm,
       gzip: entry.gzip,
       brotli: entry.brotli,

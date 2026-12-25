@@ -79,7 +79,6 @@ const PROGRAM_KEYS = [
   "target",
   "path",
   "aliases",
-  "argv0",
   "wasm",
   "gzip",
   "brotli",
@@ -104,7 +103,6 @@ export interface FamilyBundleProgramRecord {
   readonly target: WasiTargetName
   readonly path: string
   readonly aliases: readonly string[]
-  readonly argv0?: string
   readonly wasm: string
   readonly gzip: string
   readonly brotli: string
@@ -214,10 +212,6 @@ function parseProgramRecord(value: unknown, index: number): FamilyBundleProgramR
     assertCanonicalAbsolutePath(text, `manifest.programs[${index}].aliases[${aliasIndex}]`)
     return text
   })
-  const argv0 =
-    obj.argv0 === undefined
-      ? undefined
-      : assertNonEmptyString(obj.argv0, `manifest.programs[${index}].argv0`)
   const symbols =
     obj.symbols === undefined
       ? undefined
@@ -231,7 +225,6 @@ function parseProgramRecord(value: unknown, index: number): FamilyBundleProgramR
     target: target as WasiTargetName,
     path: installPath,
     aliases,
-    ...(argv0 !== undefined ? { argv0 } : {}),
     wasm: assertNonEmptyString(obj.wasm, `manifest.programs[${index}].wasm`),
     gzip: assertNonEmptyString(obj.gzip, `manifest.programs[${index}].gzip`),
     brotli: assertNonEmptyString(obj.brotli, `manifest.programs[${index}].brotli`),
@@ -652,11 +645,6 @@ function verifyProgramAgainstInventory(
     program.aliases,
     checkedIn.aliases,
     `Program ${program.id} aliases differ from checked-in inventory`,
-  )
-  assert.equal(
-    program.argv0,
-    checkedIn.argv0,
-    `Program ${program.id} argv0 differs from checked-in inventory`,
   )
 }
 
