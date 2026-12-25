@@ -22,14 +22,13 @@ export interface CopiesServer {
 
 export async function serveCopies(distDir: string): Promise<CopiesServer> {
   const names = new Set<string>()
-  const server = createServer(async ({ url = "/" }, response) => {
+  const server = createServer(({ url = "/" }, response) => {
     const name = basename(new URL(url, `http://${HOST}`).pathname)
     names.add(name)
-    try {
-      response.end(await readFile(resolve(distDir, name)))
-    } catch (error) {
-      response.writeHead(404).end(String(error))
-    }
+    readFile(resolve(distDir, name)).then(
+      (bytes) => response.end(bytes),
+      (error: unknown) => response.writeHead(404).end(String(error)),
+    )
   })
   server.listen(0, HOST)
   await once(server, "listening")
