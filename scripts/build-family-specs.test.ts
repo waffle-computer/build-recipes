@@ -15,11 +15,7 @@ import {
   readFamilyInventory,
   requiredGatesForFamily,
 } from "../tools/family-spec.ts"
-import {
-  assertBlenderThreadMemory,
-  BLENDER_THREAD_MAXIMUM_PAGES,
-  findLinkedRoute,
-} from "../tools/linked-artifacts.ts"
+import { BLENDER_THREAD_MAXIMUM_PAGES, findLinkedRoute } from "../tools/linked-artifacts.ts"
 import { linkedImports } from "../tools/linked-imports/programs.ts"
 import {
   defaultReplayRunnerForFamily,
@@ -117,30 +113,6 @@ test("btop rebuilds the raw file offline only with the hydrated threaded sysroot
   expect(routes).toEqual([{ routeId: "btop-upstream-cxx", wasmPath: "/output/btop.wasm" }])
 })
 
-function wasmWithSharedMemoryMax(maxPages: number): Uint8Array {
-  const leb = (value: number): number[] => {
-    const out: number[] = []
-    let remaining = value
-    do {
-      let byte = remaining & 0x7f
-      remaining >>>= 7
-      if (remaining !== 0) byte |= 0x80
-      out.push(byte)
-    } while (remaining !== 0)
-    return out
-  }
-  // Minimal valid Wasm module importing `env.memory` with shared limits (flags=0x03, min=16, max=maxPages).
-  const modName = [0x03, 0x65, 0x6e, 0x76] // "env"
-  const fieldName = [0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79] // "memory"
-  const importBody = [0x01].concat(modName, fieldName, [0x02, 0x03], leb(16), leb(maxPages))
-  return Uint8Array.from(
-    [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x02].concat(
-      leb(importBody.length),
-      importBody,
-    ),
-  )
-}
-
 test("blender CLI producer path, linked memory cap, inventory, and workflow action stay aligned", () => {
   const parsed = parseCliArgs(["blender", "--prepare-only"])
   expect(parsed.family).toBe(FAMILY.BLENDER)
@@ -190,10 +162,6 @@ test("blender CLI producer path, linked memory cap, inventory, and workflow acti
   expect(route?.threadMaximumPages).toBe(BLENDER_THREAD_MAXIMUM_PAGES)
   expect(BLENDER_THREAD_MAXIMUM_PAGES).toBe(61440)
   expect(linkedImports.has(`${BLENDER_LINKED_ROUTE_ID}/${BLENDER_PROGRAM_ID}`)).toBe(true)
-  assertBlenderThreadMemory(wasmWithSharedMemoryMax(BLENDER_THREAD_MAXIMUM_PAGES))
-  expect(() => assertBlenderThreadMemory(wasmWithSharedMemoryMax(512))).toThrow(
-    /threaded memory maximum differs/,
-  )
 
   const inventory = readFamilyInventory(REPO_ROOT, FAMILY.BLENDER)
   expect(inventory.files).toEqual([

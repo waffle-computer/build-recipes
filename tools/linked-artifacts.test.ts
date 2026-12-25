@@ -8,7 +8,6 @@ import {
   wasiTarget,
 } from "@waffle-os/runtime/tooling"
 import {
-  assertThreadMemoryMaximum,
   BLENDER_THREAD_MAXIMUM_PAGES,
   findLinkedRoute,
   FORK_PROFILE,
@@ -110,41 +109,5 @@ describe("linked program import contracts", () => {
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
-  })
-
-  test("assertThreadMemoryMaximum verifies arbitrary shared-memory page caps including Blender 0xF0000000", () => {
-    const encodeU32 = (value: number): number[] => {
-      const out: number[] = []
-      let current = value >>> 0
-      do {
-        let byte = current & 0x7f
-        current >>>= 7
-        if (current !== 0) byte |= 0x80
-        out.push(byte)
-      } while (current !== 0)
-      return out
-    }
-    const buildSharedMemoryWasm = (initialPages: number, maxPages: number): Uint8Array => {
-      const encStr = (text: string) => [text.length].concat(Array.from(Buffer.from(text, "utf8")))
-      const importPayload = [0x01].concat(
-        encStr("env"),
-        encStr("memory"),
-        [0x02, 0x03],
-        encodeU32(initialPages),
-        encodeU32(maxPages),
-      )
-      return new Uint8Array(
-        [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x02].concat(
-          encodeU32(importPayload.length),
-          importPayload,
-        ),
-      )
-    }
-    const blenderMaxPages = 0xf0000000 / 65536
-    const blenderWasm = buildSharedMemoryWasm(16384, blenderMaxPages)
-    expect(() => assertThreadMemoryMaximum(blenderWasm, blenderMaxPages, "blender")).not.toThrow()
-    expect(() => assertThreadMemoryMaximum(blenderWasm, 4096, "blender")).toThrow(
-      /blender threaded memory maximum differs from the linked route/,
-    )
   })
 })

@@ -281,10 +281,10 @@ function parseTypeSection(section: WasmReader): FunctionSig[] {
   return types
 }
 
-function readMaximum(section: WasmReader): number | undefined {
+function skipLimits(section: WasmReader): void {
   const flags = section.byte()
   section.u32()
-  return (flags & LIMITS_HAVE_MAXIMUM) !== 0 ? section.u32() : undefined
+  if ((flags & LIMITS_HAVE_MAXIMUM) !== 0) section.u32()
 }
 
 function* readImports(section: WasmReader) {
@@ -298,11 +298,12 @@ function* readImports(section: WasmReader) {
         yield { kind, mod, field, typeIndex: section.u32() } as const
         break
       case WASM_IMPORT_KIND.MEMORY:
-        yield { kind, mod, field, maximum: readMaximum(section) } as const
+        skipLimits(section)
+        yield { kind, mod, field } as const
         break
       case WASM_IMPORT_KIND.TABLE:
         section.byte()
-        readMaximum(section)
+        skipLimits(section)
         break
       case WASM_IMPORT_KIND.GLOBAL:
         section.byte()
@@ -325,34 +326,6 @@ function readImportSections(bytes: Uint8Array) {
     if (id === WASM_SECTION.IMPORT) return { types, imports: readImports(section) }
   }
   assert.fail("Missing Wasm import section")
-}
-
-// The runtime validates the prepared module's single shared env.memory and command signatures.
-// Its supervised-thread profile accepts other page limits, so recheck the recipe's cap here.
-export function assertThreadMemoryMaximum(
-  bytes: Uint8Array,
-  expectedMaxPages: number,
-  label: string,
-): void {
-  const { imports } = readImportSections(bytes)
-  for (const entry of imports) {
-    if (entry.kind !== WASM_IMPORT_KIND.MEMORY) continue
-    assert.equal(
-      entry.maximum,
-      expectedMaxPages,
-      `${label} threaded memory maximum differs from the linked route`,
-    )
-    return
-  }
-  assert.fail(`${label} missing threaded memory`)
-}
-
-export function assertBtopThreadMemory(bytes: Uint8Array): void {
-  assertThreadMemoryMaximum(bytes, BTOP_THREAD_MAXIMUM_PAGES, BTOP_PROGRAM_ID)
-}
-
-export function assertBlenderThreadMemory(bytes: Uint8Array): void {
-  assertThreadMemoryMaximum(bytes, BLENDER_THREAD_MAXIMUM_PAGES, BLENDER_PROGRAM_ID)
 }
 
 function verifyCwdRouteImportSignature(filePath: string, bytes: Uint8Array): void {

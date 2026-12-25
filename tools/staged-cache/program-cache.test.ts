@@ -554,7 +554,7 @@ describe("staged program cache keys and snapshots", () => {
       const stale = join(snapshot, "raw/git.wasm")
       writeFileSync(stale, minimalGuest())
       sdk.tooling.stageProgram(stale, join(snapshot, "dist/git.wasm"), {}, undefined, {
-        prepare: prepare("git"),
+        prepare: prepare("dash"),
         optimizerExecutable: optimizer,
         emitReferences: false,
       })

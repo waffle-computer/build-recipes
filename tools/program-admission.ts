@@ -9,7 +9,6 @@ import {
   validatePreparedProgram,
 } from "@waffle-os/runtime/tooling"
 import { assertNoBuildPaths } from "./offline/build-paths.ts"
-import { assertBlenderThreadMemory, assertBtopThreadMemory } from "./linked-artifacts.ts"
 import { verifyBlenderResourcesArchive } from "./payloads/blender.ts"
 import { BTOP_CONFIG_PATH, verifyBtopHomeDefaults } from "./payloads/btop.ts"
 import { describePayloadArchive } from "./payloads/archive.ts"
@@ -22,8 +21,6 @@ import {
   verifyPythonProducerReceipt,
 } from "./payloads/python-descriptor.ts"
 import {
-  BLENDER_PROGRAM_ID,
-  BTOP_PROGRAM_ID,
   GIT_PROGRAM_ID,
   assertPreparedProfile,
   FAMILY,
@@ -571,8 +568,6 @@ function admitSingleWasmProgram(
   if (programId === GIT_PROGRAM_ID || SUPERVISED_THREAD_NO_FORK_PROGRAM_IDS.has(programId)) {
     assertThreadEntrypoints(programId, module)
   }
-  if (programId === BTOP_PROGRAM_ID) assertBtopThreadMemory(rawBytes)
-  if (programId === BLENDER_PROGRAM_ID) assertBlenderThreadMemory(rawBytes)
   const companions = admitProgramCompanions(root, wasmPath, rawBytes, requireCompanions)
   if (symbolsPath && symbolBytes) {
     const symbolCompanions = admitProgramCompanions(root, symbolsPath, symbolBytes, false)

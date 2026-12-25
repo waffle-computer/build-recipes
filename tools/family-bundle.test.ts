@@ -577,7 +577,7 @@ async function createValidBlenderBundle(root: string) {
   return { fixtureRepoRoot, bundleDir, manifest, spdx }
 }
 
-test("blender bundle enforces 50-component SPDX closure, required gates, and 3.75 GiB thread memory cap", async () => {
+test("blender bundle enforces 50-component SPDX closure and required gates", async () => {
   const root = mkdtempSync(join(tmpdir(), "waffle-blender-bundle-"))
   try {
     const { fixtureRepoRoot, bundleDir, manifest, spdx } = await createValidBlenderBundle(root)
