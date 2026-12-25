@@ -312,6 +312,9 @@ function writeWasiCrossFile(
     "-wasm-enable-sjlj",
     "-mllvm",
     "-wasm-use-legacy-eh=false",
+    // Locals below the stack pointer would be overwritten by a signal handler.
+    "-Xclang",
+    "-disable-red-zone",
     "-D_GNU_SOURCE",
     "-D_POSIX_C_SOURCE=200809L",
     "-D_WASI_EMULATED_MMAN",
