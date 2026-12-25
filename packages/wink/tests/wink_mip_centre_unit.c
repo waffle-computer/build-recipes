@@ -160,13 +160,14 @@ static void test_refused(void) {
 /* ---------------------------------------------------------------------- */
 /* A WebGPU that draws, or fails */
 
-enum { FUTURES = 3, MAP_FUTURE = 3, SCOPES = 2 };
+enum { SCOPES = 2, DRAWS = 4, SCOPE_FUTURES = SCOPES * DRAWS, MAP_FUTURE, FUTURES = MAP_FUTURE };
 
 typedef struct Fake {
     bool scope_error, map_error, no_range, wait_error, lost, no_scope_future, no_map_future;
     int live, scopes, popped, submits, maps;
     WGPUBufferMapCallbackInfo map;
-    WGPUPopErrorScopeCallbackInfo pop[SCOPES];
+    int answered; /* scopes that a poll finds a result for */
+    WGPUPopErrorScopeCallbackInfo pop[SCOPE_FUTURES];
     bool delivered[FUTURES + 1];
 } Fake;
 static Fake fake;
@@ -292,6 +293,7 @@ void wgpuDevicePushErrorScope(WGPUDevice d, WGPUErrorFilter f) { (void)d; (void)
 WGPUFuture wgpuDevicePopErrorScope(WGPUDevice d, WGPUPopErrorScopeCallbackInfo cb) {
     (void)d;
     fake.scopes -= 1;
+    CHECK(fake.popped < SCOPE_FUTURES);
     fake.pop[fake.popped++] = cb;
     return (WGPUFuture){ fake.no_scope_future ? 0 : (uint64_t)fake.popped };
 }
@@ -327,20 +329,30 @@ bool wink_waffle_wait(uint64_t future_id) {
     return true;
 }
 
+bool wink_waffle_poll(uint64_t future_id) {
+    if (future_id == 0 || future_id > (uint64_t)fake.answered || fake.delivered[future_id]) return false;
+    return wink_waffle_wait(future_id);
+}
+
 /* What dropping the instance does to callbacks that nobody waited for. */
 static void drop_instance(void) {
-    for (int future = 1; future <= SCOPES && !fake.no_scope_future; ++future)
+    for (int future = 1; future <= fake.popped && !fake.no_scope_future; ++future)
         if (!fake.delivered[future]) deliver_scope(future, WGPUPopErrorScopeStatus_CallbackCancelled);
     const bool pending = fake.maps != 0 && !fake.no_map_future && !fake.delivered[MAP_FUTURE];
     if (pending) deliver_map(WGPUMapAsyncStatus_CallbackCancelled);
 }
 
-static WinkMipCentre *begin(Fake how) {
-    fake = how;
+static WinkMipCentre *begin_again(void) {
+    fake.submits = 0;
     WinkMipCentre *centre = wink_mip_centre_begin(&object);
     CHECK(centre != NULL && fake.scopes == 0 && fake.submits == 1);
     CHECK(fake.live == 1 && fake.maps == 0); /* only the buffer is left */
     return centre;
+}
+
+static WinkMipCentre *begin(Fake how) {
+    fake = how;
+    return begin_again();
 }
 
 static void check_steps(WinkMipCentre *centre, int steps) {
@@ -398,6 +410,26 @@ static void test_never_asked(void) {
     drop_instance(); /* its callbacks outlive the owner */
 }
 
+static int delivered_scopes(void) {
+    int count = 0;
+    for (int future = 1; future <= SCOPE_FUTURES; ++future) count += fake.delivered[future];
+    return count;
+}
+
+/* Wink starts and stops again and again on one instance. What was answered late goes at the next stop. */
+static void test_restarts(void) {
+    fake = (Fake){ 0 };
+    for (int draw = 1; draw <= DRAWS; ++draw) {
+        WinkMipCentre *centre = begin_again();
+        fake.answered = draw * SCOPES - 1; /* the last scope is late */
+        wink_mip_centre_destroy(centre);
+        CHECK(fake.live == 0 && delivered_scopes() == fake.answered);
+    }
+    fake.answered = SCOPE_FUTURES;
+    wink_mip_centre_destroy(wink_mip_centre_fixed(0));
+    CHECK(delivered_scopes() == SCOPE_FUTURES && fake.maps == 0);
+}
+
 #ifdef _REENTRANT
 enum { THREADS = 8 };
 static pthread_barrier_t barrier;
@@ -433,6 +465,7 @@ int main(void) {
     test_draw();
     test_fixed();
     test_never_asked();
+    test_restarts();
     test_threads();
     printf("WINK_MIP_CENTRE_UNIT_OK %d checks\n", checks);
     return 0;

@@ -452,12 +452,16 @@ static WGPUInstance retain_existing_instance(void) {
     return inst;
 }
 
-static bool wink_waffle_wait_future_on(WGPUInstance inst, WGPUFuture future) {
+static bool wink_waffle_wait_future_for(WGPUInstance inst, WGPUFuture future, uint64_t timeout_ns) {
     if (inst == NULL || future.id == 0u) return false;
     WGPUFutureWaitInfo wait_info = WGPU_FUTURE_WAIT_INFO_INIT;
     wait_info.future = future;
-    WGPUWaitStatus status = wgpuInstanceWaitAny(inst, 1u, &wait_info, UINT64_MAX);
+    WGPUWaitStatus status = wgpuInstanceWaitAny(inst, 1u, &wait_info, timeout_ns);
     return status == WGPUWaitStatus_Success && wait_info.completed != 0u;
+}
+
+static bool wink_waffle_wait_future_on(WGPUInstance inst, WGPUFuture future) {
+    return wink_waffle_wait_future_for(inst, future, UINT64_MAX);
 }
 
 static bool wink_waffle_wait_future(WGPUFuture future) {
@@ -471,6 +475,14 @@ static bool wink_waffle_wait_future(WGPUFuture future) {
 
 bool wink_waffle_wait(uint64_t future_id) {
     return wink_waffle_wait_future((WGPUFuture){ future_id });
+}
+
+bool wink_waffle_poll(uint64_t future_id) {
+    WGPUInstance inst = retain_existing_instance();
+    if (inst == NULL) return false;
+    const bool ran = wink_waffle_wait_future_for(inst, (WGPUFuture){ future_id }, 0u);
+    wgpuInstanceRelease(inst);
+    return ran;
 }
 
 static void copy_wait_message(const WinkWaffleMapWait *wait, char *out_message, size_t out_cap) {
