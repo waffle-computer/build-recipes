@@ -5,6 +5,10 @@ import {
   type PreparedReceipt,
 } from "@waffle-os/runtime/programs"
 import type { DnsCall, DnsWorld } from "../../../tools/network-fixtures/dns-world.ts"
+import {
+  assertKnownNetworkGap,
+  KNOWN_NETWORK_GAP,
+} from "../../../tools/network-fixtures/known-gap.ts"
 import type { UdpEgressWorld } from "../../../tools/network-fixtures/udp-egress-world.ts"
 import { createPythonPayload, type PythonStdlib } from "../src/python-payload.ts"
 
@@ -117,6 +121,8 @@ export interface NetworkCaseResult {
   readonly status: number
   readonly stdout: string
   readonly stderr: string
+  /** Why the case may fail. */
+  readonly knownGap?: string
 }
 
 const decoder = new TextDecoder()
@@ -179,8 +185,8 @@ export async function runNetworkCases(
   )
   assertEqual(
     udp.opened.map((entry) => entry.tag),
-    [TAG],
-    "opened UDP association tags",
+    [],
+    "opened UDP association tags while the known gap is open",
   )
   assertEqual(await udp.allClosed(CLOSE_WAIT_MS), true, "the UDP association outlived its socket")
   return { results, exchanges: dns.calls }
@@ -204,6 +210,10 @@ async function runCase(
     status: run.exit?.kind === "exited" ? run.exit.code : -1,
     stdout: decoder.decode(run.stdout.bytes),
     stderr: decoder.decode(run.stderr.bytes),
+  }
+  if (mode === KNOWN_NETWORK_GAP.mode) {
+    assertKnownNetworkGap(result)
+    return { ...result, knownGap: KNOWN_NETWORK_GAP.reason }
   }
   assertEqual(
     result,

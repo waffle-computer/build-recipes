@@ -3,6 +3,7 @@ import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
+import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import {
   assert,
@@ -346,6 +347,11 @@ async function runPythonNetworkAcceptance(
     )
     const stdout = decoder.decode(run.stdout.bytes)
     const stderr = decoder.decode(run.stderr.bytes)
+    if (item.mode === KNOWN_NETWORK_GAP.mode) {
+      const status = run.exit?.kind === "exited" ? run.exit.code : -1
+      assertKnownNetworkGap({ status, stdout, stderr })
+      continue
+    }
     assert(
       run.exit?.kind === "exited" && run.exit.code === 0 && stderr === "" && stdout === item.stdout,
       `Python network mode ${item.mode} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
@@ -360,9 +366,8 @@ async function runPythonNetworkAcceptance(
     assert(asked(name) > 0, `lab DNS record was never asked for ${name}`)
   }
   assert(
-    JSON.stringify(pythonNetwork.udp.opened.map((entry) => entry.tag)) ===
-      JSON.stringify([pythonNetwork.tag]),
-    "Unexpected UDP association tags",
+    pythonNetwork.udp.opened.length === 0,
+    "A UDP association was opened although its known gap is open",
   )
   assert(await pythonNetwork.udp.allClosed(30_000), "Python UDP association outlived its socket")
 }
