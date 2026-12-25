@@ -10,6 +10,7 @@ import { fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { serveTestFiles } from "./assets-server.ts"
 import { cases, publicUsageCases, publicUsageSources, sources } from "./cases.ts"
+import { locationCases, locationSource } from "./location-cases.ts"
 import { subprocessCases } from "./subprocess-case.ts"
 
 const decoder = new TextDecoder()
@@ -46,6 +47,20 @@ async function runAliasChecks(runtime: Runtime): Promise<void> {
     })
     assert.equal(aliasRun.exit?.kind === "exited" ? aliasRun.exit.code : -1, 0)
     assert.equal(decoder.decode(aliasRun.stdout.bytes), `${alias}\n`)
+  }
+}
+
+async function runLocationCases(runtime: Runtime): Promise<void> {
+  await runtime.filesystem.writeFile(locationSource.path, locationSource.text)
+  for (const { name, path, args, cwd = "/home/guest", env, stdout } of locationCases) {
+    const run = await runtime.run(path, Array.from(args), {
+      cwd,
+      env: { PYTHONDONTWRITEBYTECODE: "1", ...env },
+      deadlineMs: 60_000,
+    })
+    assert.equal(decoder.decode(run.stderr.bytes), "", name)
+    assert.equal(decoder.decode(run.stdout.bytes), stdout, name)
+    assert.equal(run.exit?.kind === "exited" ? run.exit.code : -1, 0, name)
   }
 }
 
@@ -185,13 +200,19 @@ async function main(): Promise<void> {
     await runCoreCases(runtime)
     assert.equal(getFetchCount(), 1, "Repeated Python runs must reuse the loaded module")
     await runAliasChecks(runtime)
+    await runLocationCases(runtime)
     await runPublicUsageCases(runtime)
     await runSubprocessCases(runtime)
     console.log(
       JSON.stringify({
         engine: "Node",
         node: process.version,
-        cases: cases.length + publicUsageCases.length + subprocessModes.length + 2,
+        cases:
+          cases.length +
+          publicUsageCases.length +
+          locationCases.length +
+          subprocessModes.length +
+          2,
         fetchCount: getFetchCount(),
       }),
     )
