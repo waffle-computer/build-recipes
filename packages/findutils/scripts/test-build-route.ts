@@ -8,7 +8,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import {
   createReceiptedWasiRecipe,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
   expectedSjljLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import {
@@ -78,7 +78,7 @@ test("find and xargs use separate catalog transactions with exact bins, SjLj fla
     }
     assert.equal(invocation.env.CC_wasm32_wasip1, fixture.config.linker)
     const cflags = invocation.env.CFLAGS_wasm32_wasip1 ?? ""
-    assert.ok(cflags.includes(expectedSjljCompileFlags.join(" ")), cflags)
+    assert.ok(cflags.includes(expectedCompileFlags.join(" ")), cflags)
   }
   assert.deepEqual(
     checks,

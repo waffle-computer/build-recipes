@@ -12,14 +12,17 @@ import {
 } from "@waffle-os/runtime/tooling"
 
 /**
- * The exnref setjmp/longjmp flags every C and Rust WASI producer must pass, written out
- * independently of the shared recipe so that dropping one from the recipe fails its tests.
+ * The flags every C producer for WASI must pass: exnref setjmp/longjmp, and nothing below the stack
+ * pointer. They are written out independently of the shared recipe, so that dropping one from the
+ * recipe fails its tests.
  */
-export const expectedSjljCompileFlags = [
+export const expectedCompileFlags = [
   "-mllvm",
   "-wasm-enable-sjlj",
   "-mllvm",
   "-wasm-use-legacy-eh=false",
+  "-Xclang",
+  "-disable-red-zone",
 ] as const
 
 export const expectedSjljLinkFlags = [

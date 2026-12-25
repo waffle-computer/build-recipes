@@ -24,7 +24,7 @@ import { linkedImports } from "../../../tools/linked-imports/programs.ts"
 import {
   createReceiptedWasiRecipe,
   expectedCLinkFlags,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import {
   BUILD_DIRECTORY,
@@ -364,7 +364,7 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
       logicalLibraryEnv,
     )
     const optimized = `--target=wasm32-wasip1 --sysroot=${wasiFixture.config.sysroot} -Oz -flto`
-    assert.equal(step.env.CFLAGS, `${optimized} ${expectedSjljCompileFlags.join(" ")}`)
+    assert.equal(step.env.CFLAGS, `${optimized} ${expectedCompileFlags.join(" ")}`)
     assert.equal(
       step.env.CPPFLAGS,
       `--target=wasm32-wasip1 --sysroot=${wasiFixture.config.sysroot}`,

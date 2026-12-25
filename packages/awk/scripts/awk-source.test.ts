@@ -9,7 +9,7 @@ import { sourceLock as lock } from "./source-lock.ts"
 import { buildAwkWasi } from "./build-awk.ts"
 import {
   createReceiptedWasiRecipe,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
   expectedCLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 import type { WasiGuestVerification } from "@waffle-os/runtime/tooling"
@@ -77,11 +77,11 @@ test("WASI compile and link execution carries the shared exnref setjmp flags", (
   assert.equal(compileCall.command, fixture.config.linker)
   assert.equal(compileCall.cwd, "/work/awk")
   const firstSource = compileCall.args.indexOf("main.c")
-  const compile = compileCall.args.indexOf(expectedSjljCompileFlags[0])
+  const compile = compileCall.args.indexOf(expectedCompileFlags[0])
   assert.ok(compile >= 0 && compile < firstSource)
   assert.deepEqual(
-    compileCall.args.slice(compile, compile + expectedSjljCompileFlags.length),
-    Array.from(expectedSjljCompileFlags),
+    compileCall.args.slice(compile, compile + expectedCompileFlags.length),
+    Array.from(expectedCompileFlags),
   )
   assert.deepEqual(
     compileCall.args.slice(-expectedCLinkFlags.length - 1),

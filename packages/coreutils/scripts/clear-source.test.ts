@@ -29,7 +29,7 @@ import { usesProgramCatalogs } from "../../../tools/program-locales/selection.ts
 import type { WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import {
   createReceiptedWasiRecipe,
-  expectedSjljCompileFlags,
+  expectedCompileFlags,
   expectedCLinkFlags,
 } from "../../../tools/wasi-sjlj-flags-fixture.ts"
 
@@ -132,7 +132,7 @@ test("ncurses configure and make execution carries the shared exnref setjmp flag
   for (const step of calls.slice(1)) {
     assert.equal(step.env?.CC, fixture.config.linker)
     assert.ok(step.env?.CFLAGS)
-    assert.ok(step.env.CFLAGS.endsWith(` ${expectedSjljCompileFlags.join(" ")}`), step.env.CFLAGS)
+    assert.ok(step.env.CFLAGS.endsWith(` ${expectedCompileFlags.join(" ")}`), step.env.CFLAGS)
     assert.ok(step.env?.LDFLAGS)
     assert.ok(step.env.LDFLAGS.endsWith(expectedLdSuffix), step.env.LDFLAGS)
     assert.equal(step.env.LDFLAGS.split(" ").filter((flag) => flag === "--no-wasm-opt").length, 1)
