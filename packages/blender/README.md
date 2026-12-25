@@ -78,6 +78,29 @@ them with the reference images and with desktop Blender.
 takes a quarter of them, and `BLENDER_TEST_SESSIONS` sets how many run at once. Logs are in
 `.build/test-logs`.
 
+### Repeat the Workbench modeling test
+
+Use a hardware WebGPU adapter, a full [Waffle OS](https://github.com/waffle-computer/os) clone
+containing `5fa7c504`, and the official Blender 5.2.6 executable. Run `bun install --frozen-lockfile`
+at the repository root first. From `packages/blender`, point the test at a staged release directory
+with `blender.wasm` and `blender-program.json`, and its matching resource archive.
+
+```sh
+bunx playwright@1.66.1 install chromium
+WAFFLE_OS=/path/to/os BLENDER_DESKTOP=/path/to/blender \
+  bun run test:desktop --workbench dist root.tar
+```
+
+If you have the matching install instead of `root.tar`, make the archive with
+`tar -C .build/install --exclude=usr/bin -cf "$PWD/root.tar" usr`. The test prints both input
+hashes. The [hardware receipts](../../qualification/hardware/blender-evidence.md) cover program
+`835849a30edc2f0874a79e39f8ecb7cf13a1e2e48df945eaff4b1e94b2453869`.
+
+Expect two passes in Chromium, one for the hardware adapter and one for `workbench-modeling`.
+The latter moves, rotates and scales the cube, extrudes a face, undoes and redoes the edit,
+then saves, quits and reopens the file. Desktop Blender must print `Desktop model matches`.
+The runner keeps the saved file, model, logs and Playwright report in `.build/workbench-*`.
+
 ## Patches
 
 | Directory    | What it changes                                                                                                                                                                                                                                                       |
