@@ -342,16 +342,18 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
   const payload = "x".repeat(STREAM_CHUNK_BYTES)
   const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
     const cancelPromise = waitForCancelOrClose()
-    const streamTask = (async () => {
+    const stream = async () => {
       for (let i = 0; i < STREAM_CHUNK_COUNT; i += 1) {
         await sendFrame({ type: "stdout", data: payload })
         sent += 1
       }
       await sendFrame({ type: "exit", code: 0 })
-    })()
+    }
+    // The program ends in the middle of a send, maybe before the host reads the cancel.
+    const streamed = stream().catch(() => {})
     const outcome = await cancelPromise
     cancelled.resolve(outcome.cancelled)
-    await streamTask.catch(() => {})
+    await streamed
   })
   try {
     // Its pipe holds less than the host sends, so it cannot reach the host's exit frame.
