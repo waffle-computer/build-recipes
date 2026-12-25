@@ -26,7 +26,8 @@ export async function serveCopies(distDir: string): Promise<CopiesServer> {
     const name = basename(new URL(url, `http://${HOST}`).pathname)
     names.add(name)
     readFile(resolve(distDir, name)).then(
-      (bytes) => response.end(bytes),
+      // Without this type a runtime refuses the file, and makes all copies itself.
+      (bytes) => response.writeHead(200, { "content-type": "application/wasm" }).end(bytes),
       (error: unknown) => response.writeHead(404).end(String(error)),
     )
   })

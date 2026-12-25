@@ -38,8 +38,16 @@ const USUAL: Readonly<Record<string, string>> = {
   "a sourced file": `. ${SOURCED}`,
   "a builtin in a pipeline": `eval '${TRUE}; echo ok' | while read -r x; do echo $x; done`,
   "a trap": `trap '${TRUE}; echo ok' EXIT`,
+  "a trap for a signal": `trap '${TRUE}; echo ok' USR1; kill -USR1 $$`,
   "a command with exec": `exec ${BASH} -c '${TRUE}; echo ok'`,
+  "a script": `${BASH} ${SOURCED}; :`,
+  "a script on standard input": `${BASH} <${SOURCED}; :`,
+  "a command after `command`": `command ${TRUE}; echo ok`,
+  "a timed command": `TIMEFORMAT=; time ${TRUE} 2>/dev/null; echo ok`,
+  "a coprocess": 'coproc { echo ok; }; read -r x <&"${COPROC[0]}"; echo $x',
 }
+/** `mapfile` calls the shell back from a function that hardly any script forks in. */
+const UNUSUAL = `mapfile -c 1 -C '${TRUE} #' x <<<a; echo ok`
 
 async function copiesRequested(script: string): Promise<string[]> {
   const server = await serveCopies(DIST)
@@ -69,3 +77,11 @@ for (const [name, script] of Object.entries(USUAL)) {
     assert.deepEqual(await copiesRequested(script), [`${BASH_PROGRAM_ID}.fork.wasm`])
   })
 }
+
+// It also shows that the runtime takes the first file. Without that it makes all copies itself, and asks for no other.
+test("a callback of mapfile loads the second file too", async () => {
+  assert.deepEqual(await copiesRequested(UNUSUAL), [
+    `${BASH_PROGRAM_ID}.fork.wasm`,
+    `${BASH_PROGRAM_ID}.fork-rest.wasm`,
+  ])
+})
