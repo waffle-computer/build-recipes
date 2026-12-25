@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { constants as osConstants, tmpdir } from "node:os"
 import { resolve } from "node:path"
+import { setTimeout as sleep } from "node:timers/promises"
 import { pathToFileURL } from "node:url"
 import type { Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage, type ProgramCatalog } from "@waffle-os/runtime/programs"
@@ -477,7 +478,7 @@ async function waitForTranscriptMatch(
         `Timed out waiting for ${String(needle)} in PTY output (from=${fromIndex}, done=${state.readDone}): ${JSON.stringify(slice)}`,
       )
     }
-    await Bun.sleep(POLL_INTERVAL_MS)
+    await sleep(POLL_INTERVAL_MS)
   }
 }
 
