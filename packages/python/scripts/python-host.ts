@@ -31,6 +31,8 @@ async function copyTree(tree: string): Promise<void> {
 
 try {
   for (const tree of TREES) await copyTree(tree)
+  // CPython's checks write in the working directory, and a program does not run as root.
+  await runtime.filesystem.chmod("/", 0o777)
   const { exit, stopRequested } = await runtime.run(argv0, args, {
     cwd: "/",
     env: { PYTHONDONTWRITEBYTECODE: "1" },
