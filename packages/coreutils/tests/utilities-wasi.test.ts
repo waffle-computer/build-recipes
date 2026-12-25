@@ -833,6 +833,8 @@ test("upstream cat, mkdir, seq, tail and head pass real Waffle worker qualificat
         launcher: launcherPackage(),
       },
       async (session) => {
+        // The cases make their files and folders there, where only root may by default.
+        await session.filesystem.chmod("/", 0o777)
         await testCat(session)
         assert.deepEqual(loaded, ["cat"])
         await testMkdir(session)

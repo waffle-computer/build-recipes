@@ -48,8 +48,9 @@ async function verify(session: FamilyAcceptanceSession) {
   await session.filesystem.chmod(`${MODES_DIR}/tmp`, STICKY_WORLD_WRITABLE_MODE)
   await session.filesystem.writeFile(`${MODES_DIR}/run`, "#!/bin/sh\n")
   await session.filesystem.chmod(`${MODES_DIR}/run`, EXECUTABLE_MODE)
+  // The output is a pipe, for which columns have to be asked for.
   const ls = (args: string[], env?: Record<string, string>) =>
-    run(session, "/usr/bin/ls", ["ls"].concat(args), env)
+    run(session, "/usr/bin/ls", ["ls", "-C"].concat(args), env)
 
   // The type character and permission bits come from libc's st_mode, not a placeholder.
   const long = (await ls(["-l", "--time-style=+T"])).split("\n").slice(1, -1)

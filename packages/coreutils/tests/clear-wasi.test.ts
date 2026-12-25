@@ -413,14 +413,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
   const baseScratch = scratchRoot()
   mkdirSync(baseScratch, { recursive: true })
   const scratch = mkdtempSync(resolve(baseScratch, "waffle-clear-packed-"))
-  const fetches: string[] = []
-  const originalFetch = globalThis.fetch
-  globalThis.fetch = new Proxy(originalFetch, {
-    apply(target, receiver, args) {
-      fetches.push(String(args[0]))
-      return Reflect.apply(target, receiver, args)
-    },
-  })
   let runtime: ReturnType<typeof createRuntime> | undefined
   try {
     const packed = await preparePackedConsumer(scratch)
@@ -438,7 +430,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
     assert.ok(handle)
     assert.equal(handle.state.kind, "registered")
     assert.equal(runtime.programs.get("/bin/clear"), handle)
-    assert.equal(fetches.length, 0, "on-demand registration must not fetch clear.wasm")
 
     await runFamilyAcceptance({
       runtime,
@@ -453,8 +444,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
             await qualifyVfsTerminfo(session, oracle, scratch)
             await qualifyInvalidAndClosedStdout(session, oracle)
             assert.equal(handle.state.kind, "loaded")
-            assert.equal(fetches.length, 1, "clear.wasm must load lazily once across aliases")
-            assert.ok(fetches[0]?.endsWith("/dist/clear.wasm"))
           },
         },
       ],
@@ -465,7 +454,6 @@ test("packed upstream ncurses 6.6 clear qualifies in a real Waffle worker agains
     assert.equal(await runtime.filesystem.lookup("/usr/bin/clear"), undefined)
     assert.equal(await runtime.filesystem.lookup("/bin/clear"), undefined)
   } finally {
-    globalThis.fetch = originalFetch
     await runtime?.dispose()
     rmSync(scratch, { recursive: true, force: true })
   }

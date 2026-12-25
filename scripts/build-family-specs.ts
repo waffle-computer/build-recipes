@@ -12,7 +12,8 @@ export interface GateCommand {
   readonly command: string
   readonly args: readonly string[]
   readonly cwd: string
-  readonly env?: Readonly<Record<string, string>>
+  /** An undefined value takes a variable of the build away from the command. */
+  readonly env?: Readonly<NodeJS.ProcessEnv>
   /**
    * Kill the command when it runs longer. A test's own timeout needs its event loop, which a hung
    * runtime can block.

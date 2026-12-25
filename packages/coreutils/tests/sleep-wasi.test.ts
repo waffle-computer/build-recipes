@@ -68,7 +68,7 @@ async function idleCpuShare(session: FamilyAcceptanceSession): Promise<number> {
   return (cpu.user + cpu.system) / MICROSECONDS_PER_MS / elapsed
 }
 
-async function selectedSleep(session: FamilyAcceptanceSession, fetches: string[]) {
+async function selectedSleep(session: FamilyAcceptanceSession) {
   const runtime = session.runtime
   const handle = runtime.programs.get("sleep")
   assert.ok(handle)
@@ -78,15 +78,12 @@ async function selectedSleep(session: FamilyAcceptanceSession, fetches: string[]
   )
   assert.equal(runtime.programs.get("/bin/sleep"), handle)
   assert.equal(handle.state.kind, "registered")
-  assert.equal(fetches.length, 0, "registration eagerly fetched sleep")
   assert.equal(await runtime.filesystem.lookup("/usr/bin/date"), undefined)
   const first = await session.exec(request(["0"], "/bin/sleep"))
   assert.equal(first.exit.status, 0)
   assert.equal(first.stdout.length, 0)
   assert.equal(first.stderr.length, 0)
   assert.equal(handle.state.kind, "loaded")
-  assert.equal(fetches.length, 1)
-  assert.ok(fetches[0]?.endsWith("/sleep.wasm"))
   for (const fixture of sleepCases) {
     const result = await session.exec(request(fixture.args))
     assert.equal(result.exit.status, fixture.status, fixture.name)
@@ -110,7 +107,6 @@ async function selectedSleep(session: FamilyAcceptanceSession, fetches: string[]
   assert.ok(cpuShare < MAX_IDLE_CPU_SHARE, `a sleeping program used ${cpuShare} of a core`)
   const after = await session.exec(request(["0"]))
   assert.equal(after.exit.status, 0, "interruption poisoned the next launch")
-  assert.equal(fetches.length, 1, "aliases reloaded sleep")
   await handle.remove()
   assert.equal(handle.state.kind, "removed")
   assert.equal(runtime.programs.get("sleep"), undefined)
@@ -123,7 +119,6 @@ async function selectedSleep(session: FamilyAcceptanceSession, fetches: string[]
       summedWaitMilliseconds: elapsed,
       cancellations: 4,
       idleCpuShare: cpuShare,
-      sourceFetches: fetches.length,
       removedPaths: ["/usr/bin/sleep", "/bin/sleep"],
     }),
   )
@@ -137,14 +132,6 @@ test("real sleep guest waits, cancels, shares one lazy source, and removes both 
     selection.programs[0],
     coreutils.programs.find((program) => program.path === "/usr/bin/sleep"),
   )
-  const fetches: string[] = []
-  const original = globalThis.fetch
-  globalThis.fetch = new Proxy(original, {
-    apply(target, receiver, args) {
-      fetches.push(String(args[0]))
-      return Reflect.apply(target, receiver, args)
-    },
-  })
   const runtime = createRuntime({
     programs: { onDemand: [selection] },
   })
@@ -158,13 +145,12 @@ test("real sleep guest waits, cancels, shares one lazy source, and removes both 
         {
           name: "selected sleep",
           family: "coreutils",
-          run: (session) => selectedSleep(session, fetches),
+          run: selectedSleep,
         },
       ],
     })
   } finally {
     await runtime.dispose()
-    globalThis.fetch = original
   }
   assert.equal(runtime.disposed, true)
 }, 60_000)

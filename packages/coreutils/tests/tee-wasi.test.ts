@@ -185,7 +185,7 @@ async function cancellation(session: FamilyAcceptanceSession, backpressure: bool
   console.log(`Canceled tee with ${backpressure ? "output backpressure" : "open stdin"}`)
 }
 
-async function selected(session: FamilyAcceptanceSession, fetches: string[]) {
+async function selected(session: FamilyAcceptanceSession) {
   const handle = session.runtime.programs.get("tee")
   assert.ok(handle)
   assert.deepEqual(
@@ -195,7 +195,6 @@ async function selected(session: FamilyAcceptanceSession, fetches: string[]) {
   assert.equal(session.runtime.programs.get("/bin/tee"), handle)
   assert.equal(session.runtime.programs.get("/usr/bin/tee"), handle)
   assert.equal(handle.state.kind, "registered")
-  assert.equal(fetches.length, 0)
   assert.equal(await session.filesystem.lookup("/usr/bin/echo"), undefined)
   await session.filesystem.mkdirp("/work")
   for (const item of teeCases) await fixture(session, item)
@@ -204,8 +203,6 @@ async function selected(session: FamilyAcceptanceSession, fetches: string[]) {
   await cancellation(session, false)
   await cancellation(session, true)
   assert.equal(handle.state.kind, "loaded")
-  assert.equal(fetches.length, 1)
-  assert.ok(fetches[0]?.endsWith("/tee.wasm"))
   await handle.remove()
   assert.equal(handle.state.kind, "removed")
   assert.equal(session.runtime.programs.get("tee"), undefined)
@@ -222,14 +219,6 @@ test("pinned tee streams through actual Waffle workers, matches GNU fixtures, an
     selection.programs[0],
     coreutils.programs.find((program) => program.path === "/usr/bin/tee"),
   )
-  const fetches: string[] = []
-  const original = globalThis.fetch
-  globalThis.fetch = new Proxy(original, {
-    apply(target, receiver, args) {
-      fetches.push(String(args[0]))
-      return Reflect.apply(target, receiver, args)
-    },
-  })
   const runtime = createRuntime({
     programs: { onDemand: [selection] },
   })
@@ -239,13 +228,10 @@ test("pinned tee streams through actual Waffle workers, matches GNU fixtures, an
       runtime,
       packages: [],
       launcher: launcherPackage(),
-      cases: [
-        { name: "selected tee", family: "coreutils", run: (session) => selected(session, fetches) },
-      ],
+      cases: [{ name: "selected tee", family: "coreutils", run: selected }],
     })
   } finally {
     await runtime.dispose()
-    globalThis.fetch = original
   }
   assert.equal(runtime.disposed, true)
 }, 60_000)

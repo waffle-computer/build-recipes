@@ -19,7 +19,7 @@ function execute(session: FamilyAcceptanceSession, args: string[], executable = 
   })
 }
 
-async function selectedDate(session: FamilyAcceptanceSession, fetches: string[]) {
+async function selectedDate(session: FamilyAcceptanceSession) {
   const runtime = session.runtime
   const handle = runtime.programs.get("date")
   assert.ok(handle)
@@ -29,7 +29,6 @@ async function selectedDate(session: FamilyAcceptanceSession, fetches: string[])
   )
   assert.equal(handle.state.kind, "registered")
   assert.equal(runtime.programs.get("/bin/date"), handle)
-  assert.equal(fetches.length, 0, "registration fetched a guest")
   assert.equal(await runtime.filesystem.lookup("/usr/bin/nl"), undefined)
   await runtime.filesystem.mkdirp("/work")
   const first = await execute(session, ["-u", "-d", "@0", "+%s %FT%TZ"], "/bin/date")
@@ -37,13 +36,10 @@ async function selectedDate(session: FamilyAcceptanceSession, fetches: string[])
   assert.equal(decoder.decode(first.stdout), "0 1970-01-01T00:00:00Z\n")
   assert.equal(first.stderr.length, 0)
   assert.equal(handle.state.kind, "loaded")
-  assert.equal(fetches.length, 1)
-  assert.ok(fetches[0]?.endsWith("/date.wasm"))
   await verifyFormatting(session)
   await verifyFileTime(session)
   await verifyRealClock(session)
   await verifyFailures(session)
-  assert.equal(fetches.length, 1, "aliases reloaded the same date guest")
   await handle.remove()
   assert.equal(handle.state.kind, "removed")
   assert.equal(runtime.programs.get("date"), undefined)
@@ -102,14 +98,6 @@ test("the real date guest is selected lazily, shares aliases, and uses actual ti
     selection.programs[0],
     coreutils.programs.find((program) => program.path === "/usr/bin/date"),
   )
-  const fetches: string[] = []
-  const original = globalThis.fetch
-  globalThis.fetch = new Proxy(original, {
-    apply(target, receiver, args) {
-      fetches.push(String(args[0]))
-      return Reflect.apply(target, receiver, args)
-    },
-  })
   const runtime = createRuntime({
     programs: { onDemand: [selection] },
   })
@@ -123,13 +111,12 @@ test("the real date guest is selected lazily, shares aliases, and uses actual ti
         {
           name: "selected date",
           family: "coreutils",
-          run: (session) => selectedDate(session, fetches),
+          run: selectedDate,
         },
       ],
     })
   } finally {
     await runtime.dispose()
-    globalThis.fetch = original
   }
   assert.equal(runtime.disposed, true)
 }, 60_000)

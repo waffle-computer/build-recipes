@@ -440,7 +440,12 @@ async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateRes
       : undefined
   try {
     for (const step of spec.verifySteps) {
-      const env = fixtures ? { ...step.env, GIT_WASI_FIXTURES: fixtures.root } : step.env
+      const env = {
+        ...step.env,
+        ...(fixtures ? { GIT_WASI_FIXTURES: fixtures.root } : {}),
+        // The build has kept its programs with names there. A test that builds one again must not.
+        WAFFLE_NAMED_PROGRAMS_DIR: undefined,
+      }
       await runGate({ ...step, env }, gates)
     }
     if (!fixtures) return evidence
