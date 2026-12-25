@@ -89,6 +89,8 @@ WinkWaffleSwapResult wink_waffle_swap_surface(
 /* Waits without a time limit until the callback of this WGPUFuture ran. False when it cannot, as after the
  * instance was dropped. */
 bool wink_waffle_wait(uint64_t future_id);
+/* Runs the callback of this WGPUFuture if its result is there, and never waits. */
+bool wink_waffle_poll(uint64_t future_id);
 bool wink_waffle_map_buffer_read(
     void *buffer,
     size_t offset,
