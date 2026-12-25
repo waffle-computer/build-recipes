@@ -22,9 +22,9 @@ exactly the two messages that the policy names, and `vector_displacement_object`
 
 ## `gui-first-light` and `workbench-modeling`
 
-**The tests of `workbench-modeling` are not on `main`.** They come from the unmerged local commit
-`59b91d5705290b7105ee60f632bfed319a8813b3`, so nobody else can repeat this suite from this repository yet.
-The files were not changed for these runs:
+[Run the Workbench modeling test](../../packages/blender/README.md#repeat-the-workbench-modeling-test)
+with the staged program and its files. The original runs used these files from
+`59b91d5705290b7105ee60f632bfed319a8813b3`. The resource helper now lives in `desktop/`.
 
 | File                                                    | SHA-256                                                            |
 | ------------------------------------------------------- | ------------------------------------------------------------------ |

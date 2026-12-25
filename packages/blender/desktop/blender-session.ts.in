@@ -1,0 +1,158 @@
+import { expect, type Page, type TestInfo } from '@playwright/test'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { CANVAS, EXIT, install, STARTUP_TIMEOUT } from './blender-guest'
+import { screen } from './console'
+import { type Guest, resourceReport, Run } from './workbench-resources'
+import { expectNoWaylandLeaks, openDesktop } from './desktop'
+
+const PROBLEM = /WebGPU error|bind=failed|File "\/tmp\/workbench\.py"|RuntimeError:/
+const MARKER = 'WORKBENCH '
+const OBSERVER = '/tmp/workbench.py'
+export const FILE = '/home/user/workbench.blend'
+export { Run }
+type Desktop = Awaited<ReturnType<typeof openDesktop>>
+
+type Point = readonly [number, number]
+type Vector = readonly number[]
+interface Transform {
+  location: Vector
+  rotation: Vector
+  scale: Vector
+}
+
+export interface State {
+  model: {
+    objects: { Cube: Transform; Camera: Transform; Light: Transform }
+    meshes: number
+    cube: { counts: Vector; points: Vector[] }
+  }
+  selected: boolean
+  selection: boolean[]
+  faces: Vector[]
+  mode: string
+  shading: string
+  rotation: Vector
+  pivot: Vector
+  distance: number
+  center: Point
+  top: Point
+  path: string
+  dirty: boolean
+}
+
+function lastState(log: string): State | undefined {
+  if (PROBLEM.test(log) || EXIT.test(log)) throw new Error(log)
+  const lines = log.split('\n')
+  lines.pop() // The guest may still be appending the last line.
+  const line = lines.findLast((value) => value.startsWith(MARKER))
+  if (line) return JSON.parse(line.slice(MARKER.length)) as State
+}
+
+type ReadLog = () => Promise<string>
+
+function waitForState(read: ReadLog) {
+  return async (label: string, accepts: (s: State) => boolean, timeout = 60_000) => {
+    let latest: State | undefined
+    await expect
+      .poll(
+        async () => {
+          latest = lastState(await read())
+          return latest && accepts(latest) ? true : latest
+        },
+        { timeout, message: label },
+      )
+      .toBe(true)
+    return latest!
+  }
+}
+
+export type Wait = ReturnType<typeof waitForState>
+
+async function quit(page: Page, desktop: Desktop, read: ReadLog) {
+  await page.keyboard.press('Control+q')
+  await expect.poll(read, { timeout: 60_000 }).toMatch(EXIT)
+  const output = await read()
+  expect(output).toMatch(/^exit 0$/m)
+  expect(output).toContain('Blender quit')
+  expect(output).not.toMatch(PROBLEM)
+  await expectNoWaylandLeaks(page, desktop)
+  await expect.poll(() => screen(page)).toMatch(/~ \$$/)
+}
+
+async function liveGuests(owner: Awaited<ReturnType<typeof install>>['owner']) {
+  return owner.evaluate((s) =>
+    s.runtime.sharedMemory
+      .snapshot()
+      .sharedGuests.filter((guest) => guest.phase === 'live')
+      .map(({ owner, chargedBytes, actualMaximumPages }) => ({
+        owner,
+        chargedBytes,
+        actualMaximumPages,
+      })),
+  )
+}
+
+async function saveObservation(
+  info: TestInfo,
+  run: Run,
+  read: ReadLog,
+  live: readonly Guest[] | string,
+  complete: boolean,
+) {
+  const log = await read()
+  await writeFile(info.outputPath(run + '.log'), log)
+  const report = resourceReport(run, log, live, complete)
+  try {
+    await writeFile(info.outputPath(run + '.resources.json'), JSON.stringify(report, null, 2))
+  } catch (error) {
+    console.warn(run, 'Could not save Workbench resource evidence', error)
+  }
+  if ('error' in report) console.warn(run, report.error)
+}
+
+export async function workbench(page: Page, info: TestInfo) {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const desktop = await openDesktop(page)
+  const script = await readFile('tests/e2e/blender-workbench.py', 'utf8')
+  const { owner, launch } = await install(page, OBSERVER, script)
+
+  async function session(run: Run, act: (state: State, wait: Wait) => Promise<State>) {
+    const python = '--python-exit-code 1 --python ' + OBSERVER
+    const args = run === Run.Edit ? python + ' -- ' + FILE : FILE + ' ' + python
+    const read = await launch('--disable-autoexec ' + args, '/tmp/' + run + '.log')
+    const wait = waitForState(read)
+    let live: readonly Guest[] | string = 'Blender never reached the ready state'
+    let complete = false
+    try {
+      const ready = await wait(run, (s) => s.path === FILE && !s.dirty, STARTUP_TIMEOUT)
+      live = await liveGuests(owner).catch(String)
+      await expect(page.locator(CANVAS)).toBeVisible()
+      expect(ready.shading).toBe('SOLID')
+      const result = await act(ready, wait)
+      await quit(page, desktop, read)
+      expect(errors).toEqual([])
+      complete = true
+      return result
+    } finally {
+      const recording = saveObservation(info, run, read, live, complete)
+      // A closed page or failed artifact write must not mask the original test failure.
+      if (complete) await recording
+      else await recording.catch(console.warn)
+    }
+  }
+
+  async function exportFile(saved: State) {
+    const bytes = await owner.evaluate(
+      async (s, path) => (await s.runtime.filesystem.readFile(path))?.toBase64(),
+      FILE,
+    )
+    if (!bytes) throw new Error('Missing saved model')
+    await writeFile(join(info.project.outputDir, 'workbench.blend'), Buffer.from(bytes, 'base64'))
+    await writeFile(join(info.project.outputDir, 'model.json'), JSON.stringify(saved.model))
+  }
+
+  return { session, exportFile }
+}
