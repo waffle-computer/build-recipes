@@ -727,6 +727,8 @@ async function runWaffleScenario(
     await runtime.filesystem.mkdirp("/repo")
     await runtime.filesystem.mkdirp("/home")
     await runtime.filesystem.mkdirp("/tmp")
+    // The scenarios write beside the repository, where only root may by default.
+    await runtime.filesystem.chmod("/", 0o777)
     // Ensure non-executable fixture binding is 0o644 so exec fails with EACCES.
     await runtime.filesystem.chmod(`/usr/bin/${FixtureName.NOEXEC}`, FILE_MODE)
     return await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
