@@ -35,16 +35,19 @@ import {
   BLENDER_PROGRAM_ID,
   BTOP_PROGRAM_ID,
   expectedMediaTypeForFilename,
+  parseProgramCopies,
   RELEASE_PROGRAMS,
+  releaseWasmFile,
   requiredTargetsForFamily,
   WASI_TARGETS,
   type KnownFamily,
   type ReleasePayload,
+  type ReleaseWasmFile,
   type WasiTargetName,
 } from "./release-schema.ts"
 import { assertNoSymlinkPath } from "./runtime-bootstrap.ts"
 
-export const FAMILY_BUNDLE_SCHEMA = "waffle-family-bundle/2" as const
+export const FAMILY_BUNDLE_SCHEMA = "waffle-family-bundle/3" as const
 
 const DEFAULT_REPO_ROOT = resolve(import.meta.dirname, "..")
 const VALID_WASI_TARGETS = new Set<string>(Object.values(WASI_TARGETS))
@@ -80,6 +83,7 @@ const PROGRAM_KEYS = [
   "wasm",
   "gzip",
   "brotli",
+  "copies",
   "derivation",
   "prepared",
   "symbols",
@@ -104,6 +108,7 @@ export interface FamilyBundleProgramRecord {
   readonly wasm: string
   readonly gzip: string
   readonly brotli: string
+  readonly copies: readonly ReleaseWasmFile[]
   readonly derivation: string
   readonly prepared: PreparedReceipt
   readonly symbols?: string
@@ -230,6 +235,7 @@ function parseProgramRecord(value: unknown, index: number): FamilyBundleProgramR
     wasm: assertNonEmptyString(obj.wasm, `manifest.programs[${index}].wasm`),
     gzip: assertNonEmptyString(obj.gzip, `manifest.programs[${index}].gzip`),
     brotli: assertNonEmptyString(obj.brotli, `manifest.programs[${index}].brotli`),
+    copies: parseProgramCopies(obj.copies, id, `manifest.programs[${index}].copies`),
     derivation: assertNonEmptyString(obj.derivation, `manifest.programs[${index}].derivation`),
     prepared: obj.prepared as PreparedReceipt,
     ...(symbols !== undefined ? { symbols } : {}),
@@ -694,26 +700,34 @@ function verifyProgramEntries(
     const admittedEntry = admittedById.get(program.id)
     assert.ok(admittedEntry, `Missing admitted entry for ${program.id}`)
 
-    const expectedWasm = basename(admittedEntry.wasmPath)
-    const expectedGzip = `${expectedWasm}.gz`
-    const expectedBrotli = `${expectedWasm}.br`
+    const expected = releaseWasmFile(basename(admittedEntry.wasmPath))
+    const expectedCopies = admittedEntry.copies.map((file) =>
+      releaseWasmFile(basename(file.wasmPath)),
+    )
     const expectedDerivation = basename(admittedEntry.derivationPath)
     const expectedSymbols = admittedEntry.symbolsPath
       ? basename(admittedEntry.symbolsPath)
       : undefined
 
-    assert.equal(program.wasm, expectedWasm, `Program ${program.id} wasm reference mismatch`)
-    assert.equal(program.gzip, expectedGzip, `Program ${program.id} gzip reference mismatch`)
-    assert.equal(program.brotli, expectedBrotli, `Program ${program.id} brotli reference mismatch`)
+    assert.equal(program.wasm, expected.wasm, `Program ${program.id} wasm reference mismatch`)
+    assert.equal(program.gzip, expected.gzip, `Program ${program.id} gzip reference mismatch`)
+    assert.equal(program.brotli, expected.brotli, `Program ${program.id} brotli reference mismatch`)
     assert.equal(
       program.derivation,
       expectedDerivation,
       `Program ${program.id} derivation reference mismatch`,
     )
     assert.equal(program.symbols, expectedSymbols, `Symbols record mismatch for ${program.id}`)
-    assert.ok(publicByName.has(program.wasm), `Missing wasm ${program.wasm} in public/`)
-    assert.ok(publicByName.has(program.gzip), `Missing gzip ${program.gzip} in public/`)
-    assert.ok(publicByName.has(program.brotli), `Missing brotli ${program.brotli} in public/`)
+    assert.deepEqual(
+      program.copies,
+      expectedCopies,
+      `Program ${program.id} copies differ from its derivation`,
+    )
+    for (const file of [expected].concat(expectedCopies)) {
+      assert.ok(publicByName.has(file.wasm), `Missing wasm ${file.wasm} in public/`)
+      assert.ok(publicByName.has(file.gzip), `Missing gzip ${file.gzip} in public/`)
+      assert.ok(publicByName.has(file.brotli), `Missing brotli ${file.brotli} in public/`)
+    }
     assert.ok(
       publicByName.has(program.derivation),
       `Missing derivation ${program.derivation} in public/`,

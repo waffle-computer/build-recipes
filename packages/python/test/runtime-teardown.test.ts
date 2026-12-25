@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { stageProgram } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { pythonSource, sha256 } from "../scripts/python-source.ts"
 import { PATCH_LIST, sourcePatches } from "../scripts/source-patches.ts"
 import {
@@ -78,13 +78,13 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
   writeFileSync(join(producerDir, "python-build.json"), receiptBytes)
   writeFileSync(join(distDir, "python-build.json"), receiptBytes)
   writeFileSync(join(distDir, archiveName), readFileSync(join(producerDir, archiveName)))
-  await withPinnedWafflifyPreparation((prepare) => {
+  await withPinnedProgramPreparation((prepare) => {
     stageProgram(
       join(producerDir, "python.wasm"),
       join(distDir, "python.wasm"),
       {},
       join(producerDir, "python-build.json"),
-      { prepare, emitReferences: false },
+      { prepare: prepare("python"), emitReferences: false },
     )
   })
 }

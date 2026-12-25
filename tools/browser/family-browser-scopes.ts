@@ -28,7 +28,8 @@ export interface BrowserProgramDescriptor {
   readonly url: string
   readonly bytes: number
   readonly sha256: string
-  readonly prepared?: PreparedReceipt
+  /** The receipt, with the addresses of its files of copies for `fork`, relative to the page. */
+  readonly prepared?: PreparedReceipt & { readonly copies: readonly string[] }
 }
 
 export type BrowserHelper = Omit<BrowserProgramDescriptor, "prepared">
@@ -228,6 +229,13 @@ export function resolveBrowserFamilyPayloads(
   return resolved
 }
 
+function withAbsoluteCopies(
+  prepared: NonNullable<BrowserProgramDescriptor["prepared"]>,
+): NonNullable<BrowserProgramDescriptor["prepared"]> {
+  const copies = prepared.copies.map((address) => new URL(address, location.href).href)
+  return { ...prepared, copies }
+}
+
 function buildProgramEntry(
   family: KnownFamily,
   program: BrowserProgramDescriptor,
@@ -256,7 +264,7 @@ function buildProgramEntry(
     path: program.path,
     aliases: Array.from(program.aliases),
     ...(program.argv0 ? { argv0: program.argv0 } : {}),
-    ...(program.prepared ? { prepared: program.prepared } : {}),
+    ...(program.prepared ? { prepared: withAbsoluteCopies(program.prepared) } : {}),
     source,
   }
 }

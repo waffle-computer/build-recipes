@@ -34,7 +34,7 @@ import {
   STATIC_LIBRARY,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
 import { generateNotices, writeSourceMarker } from "./notices.ts"
@@ -399,9 +399,9 @@ export async function stageTar(built: Awaited<ReturnType<typeof buildWasi>>) {
   const directory = resolve(packageRoot, "dist")
   mkdirSync(directory, { recursive: true })
   const destination = resolve(directory, "tar.wasm")
-  const derivation = await withPinnedWafflifyPreparation((prepare) =>
+  const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(built.guest, destination, { sdk: built.sdk, profile: "shared" }, undefined, {
-      prepare,
+      prepare: prepare("tar"),
       emitReferences: false,
     }),
   )

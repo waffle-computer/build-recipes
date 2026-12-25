@@ -12,7 +12,7 @@ on:
         default: all
         type: string
       publish:
-        description: Publish immutable waffle-program-release/5 release to packages.waffleos.dev
+        description: Publish immutable waffle-program-release/6 release to packages.waffleos.dev
         default: false
         type: boolean
 
@@ -324,7 +324,7 @@ jobs:
             --families "$FAMILIES_CSV" \
             --dest "$RUNNER_TEMP/release-inputs"
 
-      - name: Assemble deterministic waffle-program-release/5 catalog
+      - name: Assemble deterministic waffle-program-release/6 catalog
         id: assemble
         env:
           RELEASE_TAG: ${{ needs.preflight.outputs.tag }}

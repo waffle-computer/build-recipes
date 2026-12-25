@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { PreparedReceipt } from "@waffle-os/runtime"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { buildWebGpuSdk } from "../../webgpu-sdk/scripts/build-sdk.ts"
 import { buildWink } from "../../wink/scripts/build-wink.ts"
 import { ensureCppWasiConfig, sha256File, sha256String } from "../../wink/scripts/common.ts"
@@ -108,8 +108,8 @@ export async function buildEpoxyTest(): Promise<BuiltEpoxyTest> {
       rawWasmPath,
     )
     execFileSync(join(cfg.sdk, "bin/clang++"), linkArgs, { env, stdio: "inherit" })
-    const prepared = await withPinnedWafflifyPreparation((prepare) =>
-      prepare.prepare(new Uint8Array(readFileSync(rawWasmPath))),
+    const prepared = await withPinnedProgramPreparation((prepare) =>
+      prepare("epoxy-wink-test").prepare(new Uint8Array(readFileSync(rawWasmPath))),
     )
     writeFileSync(preparedWasmPath, prepared.bytes)
     writeFileSync(receiptPath, JSON.stringify(prepared.operation.receipt, null, 2))

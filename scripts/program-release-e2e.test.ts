@@ -77,7 +77,7 @@ import { readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
 import {
   defaultSdkCacheDir,
   verifyAndLoadInstalledSdk,
-  withPinnedWafflifyPreparation,
+  withPinnedProgramPreparation,
 } from "../tools/wafflify-cli.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
@@ -328,6 +328,7 @@ function populateFamilyPrograms(params: {
       wasm: `${family}.wasm`,
       gzip: `${family}.wasm.gz`,
       brotli: `${family}.wasm.br`,
+      copies: [],
       derivation: `${family}-program.json`,
       prepared: admitted.programs[0]!.prepared,
     })
@@ -346,6 +347,7 @@ function populateFamilyPrograms(params: {
       wasm: `${prog.id}.wasm`,
       gzip: `${prog.id}.wasm.gz`,
       brotli: `${prog.id}.wasm.br`,
+      copies: [],
       derivation: `${prog.id}-program.json`,
       prepared: tpl.prepared,
       ...(hasSymbols ? { symbols: `${prog.id}-symbols.json` } : {}),
@@ -629,22 +631,31 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     const btopDir = join(bundlesDir, FAMILY.BTOP, "public")
     mkdirSync(btopDir, { recursive: true })
     writeFileSync(join(btopDir, btop.payload.filename), btop.bytes)
-    await withPinnedWafflifyPreparation((prepare) => {
-      stageThreadedFixture(join(scratch, "btop-raw.wasm"), join(btopDir, "btop.wasm"), prepare)
-      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare)
-      stageOrdinaryContinuationFixture(shellRaw, join(shellTplDir, "dash.wasm"), prepare)
+    await withPinnedProgramPreparation((prepare) => {
+      stageThreadedFixture(
+        join(scratch, "btop-raw.wasm"),
+        join(btopDir, "btop.wasm"),
+        prepare("btop"),
+      )
+      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare("git"))
+      stageOrdinaryContinuationFixture(shellRaw, join(shellTplDir, "dash.wasm"), prepare("dash"))
       stageProgram(rawWasmPath, join(plainTplDir, "awk.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("awk"),
         emitReferences: false,
       })
       stageProgram(rawNamedWasmPath, join(symTplDir, "echo.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("echo"),
         emitReferences: false,
         emitSymbols: true,
       })
       const pyPublicDir = join(bundlesDir, FAMILY.PYTHON, "public")
       mkdirSync(pyPublicDir, { recursive: true })
-      pythonAssets = createSyntheticPythonAssets(pyPublicDir, rawWasmPath, rawBytes, prepare)
+      pythonAssets = createSyntheticPythonAssets(
+        pyPublicDir,
+        rawWasmPath,
+        rawBytes,
+        prepare("python"),
+      )
     })
 
     const payloads = new Map<string, ReleasePayload[]>([

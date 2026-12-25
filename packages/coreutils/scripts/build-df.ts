@@ -12,7 +12,7 @@ import {
   wasiBuildEnvironment,
   wasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 
 const workspace = resolve(import.meta.dirname, "../../..")
 const dfManifest = resolve(workspace, "packages/coreutils/crates/df/Cargo.toml")
@@ -56,9 +56,9 @@ export async function buildDf() {
   verifyWasiGuest(source, { profile: "shared" })
   const output = resolve(env.CARGO_TARGET_DIR, "../staged")
   mkdirSync(output, { recursive: true })
-  await withPinnedWafflifyPreparation((prepare) =>
+  await withPinnedProgramPreparation((prepare) =>
     stageProgram(source, [resolve(output, "df.wasm")], { profile: "shared" }, undefined, {
-      prepare,
+      prepare: prepare("df"),
       emitReferences: false,
     }),
   )

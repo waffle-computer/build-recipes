@@ -1,5 +1,5 @@
 /**
- * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/5`.
+ * Stage 4 (`assemble`) deterministic release assembler for `waffle-program-release/6`.
  *
  * Strictly unprivileged and data-only: never executes compilers, family scripts, guest Wasm,
  * or offline rebuilds, and never reads publishing credentials. Verifies every family bundle,
@@ -679,6 +679,7 @@ function buildCanonicalReleasePrograms(bundle: VerifiedFamilyBundle): readonly R
       wasm: entry.wasm,
       gzip: entry.gzip,
       brotli: entry.brotli,
+      copies: entry.copies,
       derivation: entry.derivation,
       prepared: entry.prepared as unknown as Readonly<Record<string, unknown>>,
       ...(entry.symbols ? { symbols: entry.symbols } : {}),
@@ -918,7 +919,7 @@ function resolveReleaseGitIdentity(
 
 /**
  * Assemble verified family bundles, browser receipts, pair receipt, and corresponding-source
- * archives into a deterministic, publish-ready `waffle-program-release/5` directory.
+ * archives into a deterministic, publish-ready `waffle-program-release/6` directory.
  */
 export function assembleProgramRelease(options: AssembleReleaseOptions): AssembledReleaseResult {
   const repoRoot = resolve(options.repoRoot ?? REPO_ROOT)

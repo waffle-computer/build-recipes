@@ -39,7 +39,7 @@ import {
   STATIC_LIBRARY,
   staticLibraryDirectory,
 } from "../../../tools/static-libraries.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
@@ -335,14 +335,14 @@ export async function stagePythonArtifact(source: string, output: string, sdk?: 
   for (const name of [archiveName, "python-build.json"]) {
     copyFileSync(resolve(source, name), resolve(output, name))
   }
-  await withPinnedWafflifyPreparation((prepare) => {
+  await withPinnedProgramPreparation((prepare) => {
     stageProgram(
       wasmPath,
       resolve(output, "python.wasm"),
       verification,
       resolve(source, "python-build.json"),
       {
-        prepare,
+        prepare: prepare("python"),
         emitReferences: false,
       },
     )
@@ -556,8 +556,8 @@ export async function auditWaffle(
   const { descriptor } = validatePythonPayload(output)
   const archiveBytes = new Uint8Array(readFileSync(resolve(output, archiveName)))
 
-  const prepared = await withPinnedWafflifyPreparation((prepare) =>
-    prepare.prepare(stripWasmNames(rawBytes)),
+  const prepared = await withPinnedProgramPreparation((prepare) =>
+    prepare("python").prepare(stripWasmNames(rawBytes)),
   )
 
   const usingNodeWorkers = typeof Bun === "undefined"

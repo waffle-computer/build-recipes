@@ -62,7 +62,7 @@ import {
   upstreamArchiveEntryPath,
   type PinnedUpstreamArchive,
 } from "./upstream-archives.ts"
-import { defaultSdkCacheDir, type VerifiedInstalledSdk } from "../wafflify-cli.ts"
+import { defaultSdkCacheDir, usualForks, type VerifiedInstalledSdk } from "../wafflify-cli.ts"
 
 export {
   OFFLINE_REBUILD_ENV_VALUES,
@@ -269,6 +269,9 @@ function expectedReplayedPathsForProgram(
     program.wasmPath,
     program.derivationPath,
     ...program.companions.map((companion) => companion.path),
+    ...program.copies.flatMap((file) =>
+      [file.wasmPath].concat(file.companions.map((companion) => companion.path)),
+    ),
   ]
   if (!program.symbolsPath) return paths
   paths.push(program.symbolsPath)
@@ -335,6 +338,8 @@ function runArchivedStageProgramReplay(params: {
         : undefined
     const route = routeForProgram(options.family, program.id, target)
     return {
+      id: program.id,
+      usualForks: usualForks(program.id, options.repoRoot),
       rawWasmPath,
       destWasmPath: join(replayDir, program.wasmPath),
       verification: options.verificationOverride ?? verificationForProgram(options.family, route),

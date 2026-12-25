@@ -45,7 +45,7 @@ import { deriveWafflifyReleaseUrl } from "../tools/sdk-lock.ts"
 import {
   defaultSdkCacheDir,
   verifyAndLoadInstalledSdk,
-  withPinnedWafflifyPreparation,
+  withPinnedProgramPreparation,
 } from "../tools/wafflify-cli.ts"
 import {
   BROWSER_RECEIPT_SCHEMA,
@@ -789,9 +789,9 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
 
     const rawWasm = join(scratch, "raw-awk.wasm")
     writeFileSync(rawWasm, minimalGuest())
-    await withPinnedWafflifyPreparation((prepare) => {
+    await withPinnedProgramPreparation((prepare) => {
       stageProgram(rawWasm, join(publicDir, "awk.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("awk"),
         emitReferences: false,
       })
     })
@@ -951,6 +951,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
             wasm: "awk.wasm",
             gzip: "awk.wasm.gz",
             brotli: "awk.wasm.br",
+            copies: [],
             derivation: "awk-program.json",
             prepared: preparedReceipt,
           },
@@ -1103,7 +1104,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
     )
 
     const awkEntry = JSON.parse(catalog1).families[0]
-    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/5")
+    expect(JSON.parse(catalog1).schema).toBe("waffle-program-release/6")
     expect([awkEntry.payloads, awkEntry.requires]).toEqual([[], []])
 
     // A required hardware profile without a committed receipt blocks assembly.

@@ -13,7 +13,7 @@ import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
 import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-libraries.ts"
 import { departedThreads, threadBaseline } from "../../../tools/threads/diagnostics.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { LIBPYTHON_TARGET, libpythonToolchain, readLibpython } from "../scripts/libpython.ts"
 import { archiveName, fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
 import { PYTHON_ARGV0, createPythonPayload } from "../src/python-payload.ts"
@@ -84,8 +84,8 @@ test("every symbol of the bundled expat has CPython's prefix", () => {
 
 test("threaded libpython embeds CPython with real threads on the Waffle runtime", async () => {
   const raw = linkSmoke()
-  const prepared = await withPinnedWafflifyPreparation((prepare) =>
-    prepare.prepare(stripWasmNames(raw)),
+  const prepared = await withPinnedProgramPreparation((prepare) =>
+    prepare("libpython-smoke").prepare(stripWasmNames(raw)),
   )
   const stdlib = stdlibPayload()
   const runtime = programThreadRuntime()

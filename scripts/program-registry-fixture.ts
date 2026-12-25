@@ -1,5 +1,5 @@
 /**
- * Anonymous post-publish delivery verification fixture for `waffle-program-release/5`.
+ * Anonymous post-publish delivery verification fixture for `waffle-program-release/6`.
  *
  * Reads the public custom domain (or a fixture origin in tests) with an `Origin` header,
  * verifying the catalog digest BEFORE parsing, every payload artifact and companion decoding
@@ -27,6 +27,7 @@ import {
   SOURCE_RECEIPT_SCHEMA,
   validateReleaseCatalog,
   type ProgramReleaseCatalog,
+  type ReleaseWasmFile,
 } from "../tools/release-schema.ts"
 import {
   catalogByteLimit,
@@ -284,18 +285,21 @@ function verifyCompanionDecoding(
 ): number {
   let verifiedCompanions = 0
   for (const family of catalog.families) {
-    for (const program of family.programs) {
-      const rawBytes = downloadedByFilename.get(program.wasm)
-      const gzipBytes = downloadedByFilename.get(program.gzip)
-      const brotliBytes = downloadedByFilename.get(program.brotli)
-      assert.ok(rawBytes, `Missing downloaded raw wasm ${program.wasm}`)
-      assert.ok(gzipBytes, `Missing downloaded gzip companion ${program.gzip}`)
-      assert.ok(brotliBytes, `Missing downloaded brotli companion ${program.brotli}`)
+    const files = family.programs.flatMap((program) =>
+      [program as ReleaseWasmFile].concat(program.copies),
+    )
+    for (const { wasm, gzip, brotli } of files) {
+      const rawBytes = downloadedByFilename.get(wasm)
+      const gzipBytes = downloadedByFilename.get(gzip)
+      const brotliBytes = downloadedByFilename.get(brotli)
+      assert.ok(rawBytes, `Missing downloaded raw wasm ${wasm}`)
+      assert.ok(gzipBytes, `Missing downloaded gzip companion ${gzip}`)
+      assert.ok(brotliBytes, `Missing downloaded brotli companion ${brotli}`)
       const gunzipped = gunzipSync(gzipBytes, { maxOutputLength: rawBytes.byteLength })
       assert.equal(
         Buffer.compare(gunzipped, rawBytes),
         0,
-        `${program.gzip}: decompressed bytes disagree with ${program.wasm}`,
+        `${gzip}: decompressed bytes disagree with ${wasm}`,
       )
       const unbrotlied = brotliDecompressSync(brotliBytes, {
         maxOutputLength: rawBytes.byteLength,
@@ -303,7 +307,7 @@ function verifyCompanionDecoding(
       assert.equal(
         Buffer.compare(unbrotlied, rawBytes),
         0,
-        `${program.brotli}: decompressed bytes disagree with ${program.wasm}`,
+        `${brotli}: decompressed bytes disagree with ${wasm}`,
       )
       verifiedCompanions += 2
     }

@@ -133,6 +133,7 @@ function stageFixtureWithNode(rawWasmPath: string, destWasmPath: string): void {
       runtimeDir,
       programs: [
         {
+          id: basename(destWasmPath, ".wasm"),
           rawWasmPath,
           destWasmPath,
           verification: {},

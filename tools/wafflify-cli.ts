@@ -11,6 +11,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type {
+  PackedProgramOperation,
   ProgramPreparation,
   ReleaseDownloadOptions,
   WafflifyProcessOperation,
@@ -29,6 +30,7 @@ import {
   type RuntimeBootstrapOptions,
   type VerifiedRuntimeTarball,
 } from "./runtime-bootstrap.ts"
+import { BASH_PROGRAM_ID, DASH_PROGRAM_ID, GIT_PROGRAM_ID } from "./release-schema.ts"
 import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts"
 
 const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflify"] as const
@@ -344,8 +346,45 @@ export function defaultSdkCacheDir(
   return env.WAFFLE_SDK_CACHE_DIR ?? join(repoRoot, ".waffle-cache", "sdk")
 }
 
-export async function withPinnedWafflifyPreparation<T>(
-  run: (prepare: ProgramPreparation<WafflifyProcessOperation>) => T | Promise<T>,
+/** The functions that are on the stack when these programs usually fork, as a list of names. */
+const USUAL_FORK_LISTS: Readonly<Record<string, string>> = {
+  [BASH_PROGRAM_ID]: "packages/bash/usual-forks.json",
+  [DASH_PROGRAM_ID]: "packages/dash/usual-forks.json",
+  [GIT_PROGRAM_ID]: "packages/git-wasi/usual-forks.json",
+}
+
+/** The list of a program, or nothing when it has none. All its copies for `fork` are then in one file. */
+export function usualForks(
+  programId: string,
+  repoRoot = DEFAULT_REPO_ROOT,
+): readonly string[] | undefined {
+  const path = USUAL_FORK_LISTS[programId]
+  if (path === undefined) return undefined
+  const names: unknown = JSON.parse(readFileSync(join(repoRoot, path), "utf8"))
+  if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
+    throw new Error(`${path} must be a list of function names`)
+  }
+  return names
+}
+
+/** Prepares and packs the program with this ID, which is the name of its file without `.wasm`. */
+export type ProgramPreparationById = (
+  programId: string,
+) => ProgramPreparation<PackedProgramOperation>
+
+export async function createPinnedProgramPreparation(
+  executablePath: string,
+  tooling: Pick<ToolingModule, "createWafflifyPreparation" | "loadProgramPacking">,
+  options: PinnedPreparationOptions = {},
+  repoRoot = DEFAULT_REPO_ROOT,
+): Promise<ProgramPreparationById> {
+  const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options)
+  const packing = await tooling.loadProgramPacking()
+  return (id) => packing(preparation, { id, usualForks: usualForks(id, repoRoot) })
+}
+
+export async function withPinnedProgramPreparation<T>(
+  run: (prepare: ProgramPreparationById) => T | Promise<T>,
   options: {
     readonly repoRoot?: string
     readonly cacheDir?: string
@@ -359,9 +398,12 @@ export async function withPinnedWafflifyPreparation<T>(
   const sdk = await verifyAndLoadInstalledSdk(repoRoot, lock, { cacheDir })
   const resolved = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir, env })
   try {
-    const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
-      expectedBinarySha256: resolved.binarySha256,
-    })
+    const prepare = await createPinnedProgramPreparation(
+      resolved.executablePath,
+      sdk.tooling,
+      { expectedBinarySha256: resolved.binarySha256 },
+      repoRoot,
+    )
     return await run(prepare)
   } finally {
     resolved.dispose()

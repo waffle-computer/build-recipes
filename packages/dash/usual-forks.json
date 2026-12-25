@@ -1,0 +1,21 @@
+[
+  "_start",
+  "argstr",
+  "dotcmd",
+  "evalcase",
+  "evalcommand",
+  "evalfor",
+  "evalloop",
+  "evalpipe",
+  "evalstring",
+  "evalsubshell",
+  "evaltree",
+  "evaltreenr",
+  "evalvar",
+  "exitshell",
+  "expandarg",
+  "expandstr",
+  "fork",
+  "redirect",
+  "redirectsafe"
+]

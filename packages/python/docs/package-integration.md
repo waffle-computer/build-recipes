@@ -1,6 +1,6 @@
 # Install Python on the caller's runtime
 
-Python is distributed as raw release objects in a `waffle-program-release/5` catalog rather than
+Python is distributed as raw release objects in a `waffle-program-release/6` catalog rather than
 an npm runtime wrapper package. The catalog declares the standard library as the `python` family's
 `stdlib` payload (`python-stdlib.tgz`, mounted at `/`) with its compressed size and SHA-256, tar
 size, member count, and total payload size. Consumers fetch `python.wasm` and `python-stdlib.tgz`

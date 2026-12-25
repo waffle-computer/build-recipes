@@ -1,5 +1,5 @@
 /**
- * Publishes a qualified `waffle-program-release/5` static-origin release to Cloudflare R2.
+ * Publishes a qualified `waffle-program-release/6` static-origin release to Cloudflare R2.
  *
  * Every object is write-once: uploads send `If-None-Match: *`, an existing key is accepted as an
  * idempotent retry only when its bytes, Content-Type, Cache-Control, and absent Content-Encoding
@@ -201,7 +201,7 @@ function collectFamilySourceObjects(
 }
 
 /**
- * Validate an assembled `waffle-program-release/5` directory and return its ordered publication
+ * Validate an assembled `waffle-program-release/6` directory and return its ordered publication
  * plan: payloads -> sources -> sums -> program-release.json -> catalog.json.
  * Refuses dry-run, dirty, untagged, incomplete-inventory, or mismatched-digest directories.
  */

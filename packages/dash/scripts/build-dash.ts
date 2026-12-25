@@ -33,7 +33,7 @@ import {
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { emitDashNotices, emitSourceLockCopy } from "./notices.ts"
 
@@ -401,7 +401,7 @@ export async function stageDash(built: Awaited<ReturnType<typeof buildWasiDash>>
   const distDir = resolve(dashPackageRoot, "dist")
   mkdirSync(distDir, { recursive: true })
   const destination = resolve(distDir, "dash.wasm")
-  const derivation = await withPinnedWafflifyPreparation((prepare) =>
+  const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(
       built.guest,
       destination,
@@ -411,7 +411,7 @@ export async function stageDash(built: Awaited<ReturnType<typeof buildWasiDash>>
       },
       undefined,
       {
-        prepare,
+        prepare: prepare(DASH_PROGRAM_ID),
         emitReferences: false,
         ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),
       },

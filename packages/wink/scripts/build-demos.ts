@@ -10,7 +10,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { buildWebGpuSdk, type BuiltWebGpuSdk } from "../../webgpu-sdk/scripts/build-sdk.ts"
 import {
   ALL_WINK_TARGETS,
@@ -200,7 +200,9 @@ async function prepareThreadedDemo(rawWasmPath: string): Promise<PreparedThreade
     return { rawWasmPath, preparedWasmPath, receiptPath, receipt }
   }
   const rawBytes = new Uint8Array(readFileSync(rawWasmPath))
-  const prepared = await withPinnedWafflifyPreparation((prepare) => prepare.prepare(rawBytes))
+  const prepared = await withPinnedProgramPreparation((prepare) =>
+    prepare(basename(rawWasmPath, ".wasm")).prepare(rawBytes),
+  )
   writeFileSync(preparedWasmPath, prepared.bytes)
   writeFileSync(receiptPath, JSON.stringify(prepared.operation.receipt, null, 2))
   return {

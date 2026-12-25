@@ -73,6 +73,7 @@ import {
   expectedMediaTypeForFilename,
   FAMILY,
   RELEASE_FAMILIES,
+  releaseWasmFile,
   type KnownFamily,
 } from "../tools/release-schema.ts"
 import { assertNoSymlinkPath, readCommittedSdkLock } from "../tools/runtime-bootstrap.ts"
@@ -638,9 +639,8 @@ async function main(): Promise<void> {
         path: program.path,
         aliases: program.aliases,
         ...(program.argv0 ? { argv0: program.argv0 } : {}),
-        wasm: `${program.id}.wasm`,
-        gzip: `${program.id}.wasm.gz`,
-        brotli: `${program.id}.wasm.br`,
+        ...releaseWasmFile(`${program.id}.wasm`),
+        copies: admittedEntry.copies.map((file) => releaseWasmFile(basename(file.wasmPath))),
         derivation: `${program.id}-program.json`,
         prepared: admittedEntry.prepared,
         ...(admittedEntry.symbolsPath ? { symbols: basename(admittedEntry.symbolsPath) } : {}),

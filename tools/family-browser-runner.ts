@@ -150,20 +150,26 @@ function buildServedAssetsAndManifest(bundles: readonly VerifiedFamilyBundle[]):
     const programs = bundle.manifest.programs.map((program) => {
       const wasmRecord = publicByName.get(program.wasm)
       assert.ok(wasmRecord, `Missing wasm file record ${program.wasm}`)
-      const urlPath = `/dist/${bundle.manifest.family}/${program.wasm}`
-      routes.set(urlPath, {
-        body: Bun.file(join(bundle.publicDir, program.wasm), { type: "application/wasm" }),
-        contentType: "application/wasm",
-      })
+      const serve = (wasm: string): string => {
+        const url = `/dist/${bundle.manifest.family}/${wasm}`
+        routes.set(url, {
+          body: Bun.file(join(bundle.publicDir, wasm), { type: "application/wasm" }),
+          contentType: "application/wasm",
+        })
+        return url
+      }
       return {
         id: program.id,
         path: program.path,
         aliases: program.aliases,
         ...(program.argv0 ? { argv0: program.argv0 } : {}),
-        url: urlPath,
+        url: serve(program.wasm),
         bytes: wasmRecord.bytes,
         sha256: wasmRecord.sha256,
-        prepared: program.prepared,
+        prepared: {
+          ...program.prepared,
+          copies: program.copies.map((file) => serve(file.wasm)),
+        },
       }
     })
     const helpers = browserHelpers(bundle.manifest.family).map(

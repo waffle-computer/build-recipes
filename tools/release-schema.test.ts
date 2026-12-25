@@ -37,6 +37,7 @@ import {
   validateBaseLicensePolicy,
   validateReleaseCatalog,
   validateReleaseFamily,
+  releaseWasmFile,
 } from "./release-schema.ts"
 import {
   SDK_LOCK_CONSTANTS,
@@ -97,6 +98,20 @@ function makeProgramArtifacts(
     })
   }
   return artifacts
+}
+
+function makeCopiesArtifacts(filename: string, index: number) {
+  const { wasm, gzip, brotli } = releaseWasmFile(filename)
+  return [
+    { filename: wasm, mediaType: MEDIA_TYPES.wasm },
+    { filename: gzip, mediaType: MEDIA_TYPES.gzip },
+    { filename: brotli, mediaType: MEDIA_TYPES.brotli },
+  ].map((file, encoding) => ({
+    ...file,
+    path: `bin/${file.filename}`,
+    bytes: 100,
+    sha256: hex64(98000 + index * 10 + encoding),
+  }))
 }
 
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
@@ -178,6 +193,7 @@ function makeFullCatalogFixture() {
         wasm: `${id}.wasm`,
         gzip: `${id}.wasm.gz`,
         brotli: `${id}.wasm.br`,
+        copies: [] as Array<{ wasm: string; gzip: string; brotli: string }>,
         derivation: `${id}-program.json`,
         prepared: fixturePreparedReceipt(id),
         ...(needsSymbols ? { symbols: `${id}-symbols.json` } : {}),
@@ -265,7 +281,7 @@ function makeFullCatalogFixture() {
   }
 }
 
-describe("waffle-program-release/5 schema", () => {
+describe("waffle-program-release/6 schema", () => {
   test("validates the exact 16-family 50-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
@@ -279,6 +295,28 @@ describe("waffle-program-release/5 schema", () => {
       WASI_TARGETS.wasip1,
       WASI_TARGETS.wasip1Threads,
     ])
+  })
+
+  test("binds the files of copies for fork to their program, the usual ones first", () => {
+    const fixture = makeFullCatalogFixture()
+    const git = fixture.families.find((family) => family.name === FAMILY.GIT_WASI)!
+    const program = git.programs[0]!
+    const names = ["git.fork.wasm", "git.fork-rest.wasm"]
+    git.artifacts.push(...names.flatMap(makeCopiesArtifacts))
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/git\.fork/)
+    program.copies = names.map(releaseWasmFile)
+    const parsed = validateReleaseCatalog(fixture)
+    const parsedGit = parsed.families.find((family) => family.name === FAMILY.GIT_WASI)!
+    expect(parsedGit.programs[0]!.copies).toEqual(names.map(releaseWasmFile))
+
+    program.copies = names.toReversed().map(releaseWasmFile)
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.wasm must equal/)
+    program.copies = names.concat("git.fork-more.wasm").map(releaseWasmFile)
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/at most 2 files/)
+    program.copies = [{ ...releaseWasmFile("git.fork.wasm"), gzip: "git.wasm.gz" }]
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies\[0\]\.gzip must equal/)
+    Reflect.deleteProperty(program, "copies")
+    expect(() => validateReleaseCatalog(fixture)).toThrow(/copies must be an array/)
   })
 
   test("rejects unbound or disallowed extra artifacts in the reverse direction", () => {
@@ -679,6 +717,7 @@ describe("waffle-program-release/5 schema", () => {
             wasm: "blender.wasm",
             gzip: "blender.wasm.gz",
             brotli: "blender.wasm.br",
+            copies: [],
             derivation: "blender-program.json",
             prepared: { profile: "supervised-thread", fork: null },
           },

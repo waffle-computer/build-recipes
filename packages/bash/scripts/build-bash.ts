@@ -33,7 +33,7 @@ import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/co
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { emitBashNotices, emitSourceLockCopy } from "./notices.ts"
 
@@ -456,7 +456,7 @@ export async function stageBash(built: Awaited<ReturnType<typeof buildWasiBash>>
   const distDir = resolve(bashPackageRoot, "dist")
   mkdirSync(distDir, { recursive: true })
   const destination = resolve(distDir, "bash.wasm")
-  const derivation = await withPinnedWafflifyPreparation((prepare) =>
+  const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(
       built.guest,
       destination,
@@ -466,7 +466,7 @@ export async function stageBash(built: Awaited<ReturnType<typeof buildWasiBash>>
       },
       undefined,
       {
-        prepare,
+        prepare: prepare(BASH_PROGRAM_ID),
         emitReferences: false,
         optimizationLevel: route.optimizationLevel,
         ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),

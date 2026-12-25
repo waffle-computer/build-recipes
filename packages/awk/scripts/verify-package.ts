@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { validateProgramDerivation } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { packageRoot } from "./build-config.ts"
 import { sourceLock } from "./source-lock.ts"
 
@@ -39,8 +39,8 @@ const gzip = verify("awk.wasm.gz", receipt.gzip)
 const derivation: unknown = JSON.parse(
   readFileSync(resolve(packageRoot, "dist/awk-program.json"), "utf8"),
 )
-await withPinnedWafflifyPreparation((prepare) => {
-  validateProgramDerivation(derivation, final, undefined, undefined, prepare)
+await withPinnedProgramPreparation((prepare) => {
+  validateProgramDerivation(derivation, final, undefined, undefined, prepare("awk"))
 })
 assert.deepEqual(gunzipSync(gzip), final, "Gzip serves exactly the final program")
 assert.deepEqual(brotliDecompressSync(brotli), final, "Brotli serves exactly the final program")

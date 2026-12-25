@@ -17,7 +17,7 @@ import {
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 
 export const packageRoot = resolve(import.meta.dirname, "..")
 export const workspaceRoot = resolve(packageRoot, "../..")
@@ -222,13 +222,13 @@ export async function stageGrep(sdk?: string) {
   const guest = resolve(releaseDirectory, "grep.wasm")
   const destination = resolve(packageRoot, "dist/grep.wasm")
   mkdirSync(resolve(destination, ".."), { recursive: true })
-  return withPinnedWafflifyPreparation((prepare) =>
+  return withPinnedProgramPreparation((prepare) =>
     stageProgram(
       guest,
       destination,
       sdk ? { sdk, profile: "shared" } : { profile: "shared" },
       undefined,
-      { prepare, emitReferences: false },
+      { prepare: prepare("grep"), emitReferences: false },
     ),
   )
 }

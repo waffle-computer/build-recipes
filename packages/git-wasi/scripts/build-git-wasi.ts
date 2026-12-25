@@ -31,7 +31,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
-import { FAMILY } from "../../../tools/release-schema.ts"
+import { FAMILY, GIT_PROGRAM_ID } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
   NATIVE_TARGET,
@@ -39,7 +39,7 @@ import {
   STATIC_LIBRARY,
   type StaticLibraryTarget,
 } from "../../../tools/static-libraries.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { ensureStaticLibraries } from "../../static-libs/scripts/static-libs.ts"
 import { emitGitWasiNotices, emitSourceLockCopy } from "./notices.ts"
@@ -434,7 +434,7 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
   const distDir = resolve(gitWasiPackageRoot, "dist")
   mkdirSync(distDir, { recursive: true })
   const destination = resolve(distDir, "git.wasm")
-  const derivation = await withPinnedWafflifyPreparation((prepare) =>
+  const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(
       built.guest,
       destination,
@@ -444,7 +444,7 @@ export async function stageGitWasi(built: Awaited<ReturnType<typeof buildWasiGit
       },
       undefined,
       {
-        prepare,
+        prepare: prepare(GIT_PROGRAM_ID),
         emitReferences: false,
         ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),
       },

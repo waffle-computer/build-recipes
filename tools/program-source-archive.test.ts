@@ -46,6 +46,7 @@ import {
   writeCacheFileAtomic,
 } from "./runtime-bootstrap.ts"
 import {
+  createPinnedProgramPreparation,
   createPinnedWafflifyPreparation,
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
@@ -897,7 +898,7 @@ describe("corresponding source archives and offline replay", () => {
         target: WASI_THREADS_TARGET,
         threadMaximumPages: BLENDER_THREAD_MAXIMUM_PAGES,
       }
-      const prepare = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
+      const prepare = await createPinnedProgramPreparation(resolved.executablePath, sdk.tooling, {
         expectedBinarySha256: resolved.binarySha256,
       })
       sdk.tooling.stageProgram(
@@ -907,7 +908,7 @@ describe("corresponding source archives and offline replay", () => {
         undefined,
         {
           optimizerExecutable,
-          prepare,
+          prepare: prepare("blender"),
           emitReferences: false,
         },
       )
@@ -919,6 +920,7 @@ describe("corresponding source archives and offline replay", () => {
           runtimeDir,
           programs: [
             {
+              id: "blender",
               rawWasmPath,
               destWasmPath: join(replayDir, "blender.wasm"),
               verification,

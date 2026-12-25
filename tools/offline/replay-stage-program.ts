@@ -6,6 +6,8 @@ import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os
 import type { SingleFilePayloadReplay } from "./btop-payload.ts"
 
 interface ReplayProgramItem {
+  readonly id: string
+  readonly usualForks?: readonly string[]
   readonly rawWasmPath: string
   readonly destWasmPath: string
   readonly verification: WasiGuestVerification
@@ -40,7 +42,8 @@ async function main(): Promise<void> {
     mkdirSync(dirname(destination), { recursive: true })
     writeFileSync(destination, bytes, { flag: "wx" })
   }
-  const prepare = await tooling.loadWafflifyPreparation()
+  const preparation = await tooling.loadWafflifyPreparation()
+  const packing = await tooling.loadProgramPacking()
   for (const item of spec.programs) {
     mkdirSync(dirname(item.destWasmPath), { recursive: true })
     tooling.stageProgram(
@@ -49,7 +52,7 @@ async function main(): Promise<void> {
       item.verification,
       item.producerReceiptPath,
       {
-        prepare,
+        prepare: packing(preparation, { id: item.id, usualForks: item.usualForks }),
         emitSymbols: item.emitSymbols,
         emitReferences: false,
         optimizationLevel: item.optimizationLevel,

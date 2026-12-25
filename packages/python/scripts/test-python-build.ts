@@ -637,7 +637,7 @@ test("a validated artifact stages raw objects without generated TS and rejects l
   const staged = resolve(directory, "staged")
   await stagePythonArtifact(output, staged, sdk)
 
-  const published = stagedProgramFiles("python", { emitReferences: false })
+  const published = stagedProgramFiles("python", { emitReferences: false }, 0)
   assert.deepEqual(
     regularFiles(staged),
     Array.from(

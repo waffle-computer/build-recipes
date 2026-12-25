@@ -4,6 +4,12 @@
     "dist/bash-program.json",
     "dist/bash.wasm.gz",
     "dist/bash.wasm.br",
+    "dist/bash.fork.wasm",
+    "dist/bash.fork.wasm.gz",
+    "dist/bash.fork.wasm.br",
+    "dist/bash.fork-rest.wasm",
+    "dist/bash.fork-rest.wasm.gz",
+    "dist/bash.fork-rest.wasm.br",
     "dist/bash.sizes.json",
     "dist/bash.source.json",
     "dist/THIRD_PARTY_NOTICES.txt"

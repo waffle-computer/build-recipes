@@ -26,7 +26,7 @@ import {
   createBlenderResourcesTarGz,
 } from "../../../tools/payloads/blender.ts"
 import { BLENDER_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { ensureLibpython, PYTHON_ABI } from "../../python/scripts/libpython.ts"
 import { ensurePreparedPythonSource, pythonNotices } from "../../python/scripts/python-source.ts"
 import { runTool } from "../../static-libs/scripts/cmake-toolchain.ts"
@@ -124,7 +124,7 @@ export async function writeNotices(stage: string, prefixes: readonly string[]): 
 }
 
 /**
- * Stage `packages/blender/dist/` for `waffle-program-release/5` admission, emitting the
+ * Stage `packages/blender/dist/` for `waffle-program-release/6` admission, emitting the
  * prepared binary, derivation receipt, `.gz`/`.br` companions, `blender-resources.tgz`, and
  * `THIRD_PARTY_NOTICES.txt` matching `packages/blender/package-artifacts.json`.
  */
@@ -143,9 +143,9 @@ export async function stageBlenderDist(
   )
   const verification = { ...guestVerification(route), sdk }
   mkdirSync(distDir, { recursive: true })
-  await withPinnedWafflifyPreparation((prepare) =>
+  await withPinnedProgramPreparation((prepare) =>
     stageProgram(rawWasm, join(distDir, BLENDER_INSTALL.program), verification, undefined, {
-      prepare,
+      prepare: prepare(BLENDER_PROGRAM_ID),
       emitReferences: false,
     }),
   )
@@ -182,8 +182,8 @@ export async function installBlender(
     await writeNotices(stage, noticePrefixes)
     stageBlenderResourcesPayload(stage, join(stage, BLENDER_INSTALL.resources))
     const linked = readLinkedProgram(join(stage, `${BLENDER_PROGRAM}.wasm`), env)
-    const prepared = await withPinnedWafflifyPreparation((prepare) =>
-      prepare.prepare(new Uint8Array(linked)),
+    const prepared = await withPinnedProgramPreparation((prepare) =>
+      prepare(BLENDER_PROGRAM_ID).prepare(new Uint8Array(linked)),
     )
     writeFileSync(join(stage, BLENDER_INSTALL.program), prepared.bytes)
     writeFileSync(

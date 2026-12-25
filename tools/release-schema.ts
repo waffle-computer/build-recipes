@@ -12,7 +12,7 @@ import {
   expectedRuntimeTarballUrl,
 } from "./sdk-lock.ts"
 
-export const RELEASE_SCHEMA_VERSION = "waffle-program-release/5" as const
+export const RELEASE_SCHEMA_VERSION = "waffle-program-release/6" as const
 export const SOURCE_RECEIPT_SCHEMA = "waffle-corresponding-source/1" as const
 export const CATALOG_MAX_BYTES = 16 * 1024 * 1024
 export const REGISTRY_ORIGIN = "https://packages.waffleos.dev"
@@ -61,7 +61,7 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
-/** Every family accepted by the `waffle-program-release/5` schema, in canonical alphabetical order. */
+/** Every family accepted by the `waffle-program-release/6` schema, in canonical alphabetical order. */
 export const RELEASE_FAMILIES: readonly KnownFamily[] = Object.values(FAMILY).toSorted()
 
 export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
@@ -368,6 +368,13 @@ export type ReleaseArtifact = ReleaseFile & {
   readonly path: string
 }
 
+/** A program or a file of its copies, as raw Wasm and compressed. */
+export type ReleaseWasmFile = {
+  readonly wasm: string
+  readonly gzip: string
+  readonly brotli: string
+}
+
 export type ReleaseProgram = {
   readonly id: string
   readonly target: WasiTargetName
@@ -377,6 +384,11 @@ export type ReleaseProgram = {
   readonly wasm: string
   readonly gzip: string
   readonly brotli: string
+  /**
+   * Copies of the functions that a process goes on in after `fork`, the usual ones first. Empty when
+   * the program has them inside or never forks. A page gets their addresses in `prepared.copies`.
+   */
+  readonly copies: readonly ReleaseWasmFile[]
   readonly derivation: string
   readonly prepared: Readonly<Record<string, unknown>>
   readonly symbols?: string
@@ -469,10 +481,12 @@ const PROGRAM_KEYS = [
   "wasm",
   "gzip",
   "brotli",
+  "copies",
   "derivation",
   "prepared",
   "symbols",
 ] as const
+const WASM_FILE_KEYS = ["wasm", "gzip", "brotli"] as const
 const SOURCE_RECEIPT_KEYS = [
   "schema",
   "filename",
@@ -783,6 +797,56 @@ function assertProgramRoleContract(program: ReleaseProgram, label: string): void
   }
 }
 
+/** What follows a program's ID in the names of its files of copies: the usual ones or all, and the rest. */
+export const PROGRAM_COPIES_SUFFIXES = [".fork.wasm", ".fork-rest.wasm"] as const
+
+export function isProgramCopiesFile(path: string): boolean {
+  return PROGRAM_COPIES_SUFFIXES.some((suffix) => path.endsWith(suffix))
+}
+
+/** The names of a Wasm file and of its compressed forms. */
+export function releaseWasmFile(wasm: string): ReleaseWasmFile {
+  return { wasm, gzip: `${wasm}.gz`, brotli: `${wasm}.br` }
+}
+
+export function parseProgramCopies(
+  value: unknown,
+  programId: string,
+  label: string,
+): readonly ReleaseWasmFile[] {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`)
+  if (value.length > PROGRAM_COPIES_SUFFIXES.length) {
+    throw new Error(`${label} must have at most ${PROGRAM_COPIES_SUFFIXES.length} files`)
+  }
+  return value.map((entry: unknown, index) => {
+    const record = assertPlainObject(entry, `${label}[${index}]`, WASM_FILE_KEYS)
+    const expected = releaseWasmFile(`${programId}${PROGRAM_COPIES_SUFFIXES[index]}`)
+    for (const key of WASM_FILE_KEYS) {
+      if (record[key] !== expected[key]) {
+        throw new Error(`${label}[${index}].${key} must equal "${expected[key]}"`)
+      }
+    }
+    return expected
+  })
+}
+
+function assertWasmFileRefs(
+  file: ReleaseWasmFile,
+  label: string,
+  artifactsByFilename: ReadonlyMap<string, ReleaseArtifact>,
+  boundFilenames: Set<string>,
+): void {
+  for (const key of WASM_FILE_KEYS) {
+    assertArtifactRef(
+      artifactsByFilename,
+      boundFilenames,
+      file[key],
+      MEDIA_TYPES[key],
+      `${label}.${key}`,
+    )
+  }
+}
+
 function parseReleaseProgram(
   value: unknown,
   label: string,
@@ -808,15 +872,11 @@ function parseReleaseProgram(
   if (derivation !== `${id}-program.json`) {
     throw new Error(`${label}.derivation must equal "${id}-program.json"`)
   }
-  assertArtifactRef(artifactsByFilename, boundFilenames, wasm, MEDIA_TYPES.wasm, `${label}.wasm`)
-  assertArtifactRef(artifactsByFilename, boundFilenames, gzip, MEDIA_TYPES.gzip, `${label}.gzip`)
-  assertArtifactRef(
-    artifactsByFilename,
-    boundFilenames,
-    brotli,
-    MEDIA_TYPES.brotli,
-    `${label}.brotli`,
-  )
+  assertWasmFileRefs({ wasm, gzip, brotli }, label, artifactsByFilename, boundFilenames)
+  const copies = parseProgramCopies(record.copies, id, `${label}.copies`)
+  for (const [index, file] of copies.entries()) {
+    assertWasmFileRefs(file, `${label}.copies[${index}]`, artifactsByFilename, boundFilenames)
+  }
   assertArtifactRef(
     artifactsByFilename,
     boundFilenames,
@@ -856,6 +916,7 @@ function parseReleaseProgram(
     wasm,
     gzip,
     brotli,
+    copies,
     derivation,
     prepared: record.prepared as Readonly<Record<string, unknown>>,
     ...(symbols === undefined ? {} : { symbols }),

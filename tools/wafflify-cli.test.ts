@@ -26,6 +26,7 @@ import {
   createPinnedWafflifyPreparation,
   resolvePinnedWafflifyCli,
   runProcessGroupAsync,
+  usualForks,
   verifyAndLoadInstalledSdk,
   verifyWafflifyArchiveBytes,
   verifyWafflifyBinaryAbi,
@@ -462,6 +463,16 @@ function makeTestWafflifyArchive(
     })),
   )
 }
+
+test("the programs that fork often have a list of the functions they do it from", () => {
+  for (const id of ["bash", "dash", "git"]) {
+    const names = usualForks(id)
+    expect(names).toContain("_start")
+    expect(names).toEqual(Array.from(new Set(names)).toSorted())
+  }
+  expect(usualForks("awk")).toBeUndefined()
+  expect(() => usualForks("bash", tmpdir())).toThrow(/usual-forks\.json/)
+})
 
 describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolver", () => {
   test("verifies runtime tarball, checkout confinement, and tooling entry binding before importing", async () => {

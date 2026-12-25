@@ -17,7 +17,7 @@ import {
 import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
 import { findLinkedRoute, guestVerification } from "../../../tools/linked-artifacts.ts"
 import { FAMILY, INIT_PROGRAM_ID } from "../../../tools/release-schema.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   familyRecipe,
   packageRoot,
@@ -114,9 +114,9 @@ export async function stageInit() {
   const { guest, verification } = buildInit()
   const destination = resolve(packageRoot, "dist", `${INIT_PROGRAM_ID}.wasm`)
   mkdirSync(dirname(destination), { recursive: true })
-  return withPinnedWafflifyPreparation((prepare) =>
+  return withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, destination, verification, undefined, {
-      prepare,
+      prepare: prepare(INIT_PROGRAM_ID),
       emitReferences: false,
       ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),
     }),

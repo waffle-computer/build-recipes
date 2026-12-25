@@ -265,6 +265,11 @@ async function qualify() {
   const gzipArtifact = artifactByName.get(program.gzip);
   const assetBase = catalog.assetBase.endsWith("/") ? catalog.assetBase : catalog.assetBase + "/";
 
+  const prepared = {
+    ...program.prepared,
+    copies: program.copies.map((file) => new URL(file.wasm, assetBase).href),
+  };
+
   const fetchedUrls = [];
   let corruptSourceError = "";
   let httpSourceError = "";
@@ -303,7 +308,7 @@ async function qualify() {
           path: program.path,
           aliases: Array.from(program.aliases || []),
           ...(program.argv0 ? { argv0: program.argv0 } : {}),
-          prepared: program.prepared,
+          prepared,
           source: async () => {
             const [wasmBytes] = await Promise.all([
               fetchVerifiedProgramBytes(assetBase, rawArtifact, gzipArtifact, transport, fetchedUrls),
@@ -320,7 +325,7 @@ async function qualify() {
         {
           path: CORRUPT_PROBE_PATH,
           aliases: [],
-          prepared: program.prepared,
+          prepared,
           source: () =>
             loadWithErrorCapture(failureUrl, (message) => {
               corruptSourceError = message;
@@ -329,7 +334,7 @@ async function qualify() {
         {
           path: HTTP_ERROR_PROBE_PATH,
           aliases: [],
-          prepared: program.prepared,
+          prepared,
           source: () =>
             loadWithErrorCapture(httpErrorUrl, (message) => {
               httpSourceError = message;
@@ -719,7 +724,7 @@ async function runConsumerProbeBatch(
 }
 
 /**
- * Qualify one or more `waffle-program-release/5` catalog consumer probes against a single Vite
+ * Qualify one or more `waffle-program-release/6` catalog consumer probes against a single Vite
  * build and Playwright browser launch, isolating each probe in its own fresh BrowserContext.
  */
 export async function qualifyConsumers(
@@ -745,7 +750,7 @@ export async function qualifyConsumers(
 }
 
 /**
- * Qualify a `waffle-program-release/5` catalog from an isolated browser page built with Vite
+ * Qualify a `waffle-program-release/6` catalog from an isolated browser page built with Vite
  * and `waffle()`. Verifies catalog digest before parse, bounded streaming reads, lazy install
  * with zero upfront fetches, raw or gzip companion payload verification, real command execution,
  * encoded SHA-256 integrity rejection on same-length corrupt payloads, distinct HTTP error

@@ -35,7 +35,7 @@ import {
 } from "../../../tools/payloads/btop.ts"
 import { BTOP_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { packageRoot, prepareSource, upstream, verifyCxxNotices } from "./source.ts"
 import inventory from "../tests/linked.json" with { type: "json" }
 
@@ -161,9 +161,9 @@ async function buildBtop() {
   mkdirSync(dist, { recursive: true })
   const destination = join(dist, wasmName)
   const verification = { ...guestVerification(route), sdk: config.sdk }
-  const receipt = await withPinnedWafflifyPreparation((prepare) =>
+  const receipt = await withPinnedProgramPreparation((prepare) =>
     stageProgram(options.out, destination, verification, undefined, {
-      prepare,
+      prepare: prepare(BTOP_PROGRAM_ID),
       emitReferences: false,
     }),
   )

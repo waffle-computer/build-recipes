@@ -2,7 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { BootOutcomeKind, createRuntime, PowerAction, type Runtime } from "@waffle-os/runtime"
 import {
   defineProgramPackage,
@@ -18,7 +18,7 @@ import {
   wasiTarget,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 
 setDefaultTimeout(60_000)
 
@@ -389,7 +389,7 @@ async function compileProbeGuest(): Promise<{
         ),
         { cwd: scratch, stdio: "inherit" },
       )
-      const derivation = await withPinnedWafflifyPreparation((prepare) =>
+      const derivation = await withPinnedProgramPreparation((prepare) =>
         stageProgram(
           rawPath,
           stagedPath,
@@ -401,7 +401,7 @@ async function compileProbeGuest(): Promise<{
           },
           undefined,
           {
-            prepare,
+            prepare: prepare(basename(stagedPath, ".wasm")),
             emitReferences: false,
             ...(process.env.WASM_OPT ? { optimizerExecutable: process.env.WASM_OPT } : {}),
           },

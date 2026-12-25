@@ -43,7 +43,7 @@ import {
   writeCacheFileAtomic,
 } from "../runtime-bootstrap.ts"
 import {
-  createPinnedWafflifyPreparation,
+  createPinnedProgramPreparation,
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
 } from "../wafflify-cli.ts"
@@ -359,9 +359,13 @@ describe("staged program cache keys and snapshots", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-staged-cache-test-"))
     try {
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
-      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
-        expectedBinarySha256: resolved.binarySha256,
-      })
+      const nativePrep = await createPinnedProgramPreparation(
+        resolved.executablePath,
+        sdk.tooling,
+        {
+          expectedBinarySha256: resolved.binarySha256,
+        },
+      )
 
       const fakeRoot = join(scratch, "workspace")
       const pkgRoot = join(fakeRoot, "packages", "grep")
@@ -378,7 +382,7 @@ describe("staged program cache keys and snapshots", () => {
         stagedPath,
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep("grep"), emitReferences: false },
       )
       writeFileSync(
         join(pkgRoot, "package-artifacts.json"),
@@ -487,7 +491,7 @@ describe("staged program cache keys and snapshots", () => {
     const scratch = mkdtempSync(join(tmpdir(), "git-snapshot-"))
     try {
       const optimizer = await resolvePinnedOptimizer(sdk, scratch)
-      const prepare = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling)
+      const prepare = await createPinnedProgramPreparation(cli.executablePath, sdk.tooling)
       const root = join(scratch, "workspace")
       const pkg = join(root, "packages/git-wasi")
       const dist = join(pkg, "dist")
@@ -524,7 +528,7 @@ describe("staged program cache keys and snapshots", () => {
         join(native, "git.json"),
         JSON.stringify({ executableSha256: sha256Hex(Buffer.from("oracle")) }),
       )
-      stageThreadedForkFixture(rawPath, output, prepare, optimizer)
+      stageThreadedForkFixture(rawPath, output, prepare("git"), optimizer)
       populateProgramSnapshot("git-wasi", snapshot, options)
       for (const dir of [dist, raw, native]) writeFileSync(join(dir, "prior"), "keep")
       expect(() =>
@@ -550,7 +554,7 @@ describe("staged program cache keys and snapshots", () => {
       const stale = join(snapshot, "raw/git.wasm")
       writeFileSync(stale, minimalGuest())
       sdk.tooling.stageProgram(stale, join(snapshot, "dist/git.wasm"), {}, undefined, {
-        prepare,
+        prepare: prepare("git"),
         optimizerExecutable: optimizer,
         emitReferences: false,
       })
@@ -570,9 +574,13 @@ describe("staged program cache keys and snapshots", () => {
     const scratch = mkdtempSync(join(tmpdir(), "waffle-staged-ripgrep-test-"))
     try {
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
-      const nativePrep = createPinnedWafflifyPreparation(resolved.executablePath, sdk.tooling, {
-        expectedBinarySha256: resolved.binarySha256,
-      })
+      const nativePrep = await createPinnedProgramPreparation(
+        resolved.executablePath,
+        sdk.tooling,
+        {
+          expectedBinarySha256: resolved.binarySha256,
+        },
+      )
 
       const fakeRoot = join(scratch, "workspace")
       const pkgRoot = join(fakeRoot, "packages", "ripgrep")
@@ -595,14 +603,14 @@ describe("staged program cache keys and snapshots", () => {
         join(distDir, "rg.wasm"),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep("rg"), emitReferences: false },
       )
       sdk.tooling.stageProgram(
         rgThreadsRaw,
         join(distDir, "rg-threads.wasm"),
         { profile: sdk.tooling.VerificationMode.None },
         undefined,
-        { optimizerExecutable, prepare: nativePrep, emitReferences: false },
+        { optimizerExecutable, prepare: nativePrep("rg-threads"), emitReferences: false },
       )
       writeFileSync(
         join(pkgRoot, "package-artifacts.json"),
@@ -668,8 +676,8 @@ test("btop restores its threaded raw link and stock payload together, leaving no
     writeFileSync(join(dist, "btop.sizes.json"), "{}")
     const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
     try {
-      const prepare = createPinnedWafflifyPreparation(cli.executablePath, sdk.tooling)
-      stageThreadedFixture(raw, join(dist, "btop.wasm"), prepare, optimizer)
+      const prepare = await createPinnedProgramPreparation(cli.executablePath, sdk.tooling)
+      stageThreadedFixture(raw, join(dist, "btop.wasm"), prepare("btop"), optimizer)
     } finally {
       cli.dispose()
     }

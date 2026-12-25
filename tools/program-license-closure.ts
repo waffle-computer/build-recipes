@@ -29,6 +29,7 @@ import {
 import {
   BASE_FAMILIES,
   COPYLEFT_OPT_IN_FAMILIES,
+  isProgramCopiesFile,
   RELEASE_PROGRAMS,
   requiredTargetsForFamily,
   type KnownFamily,
@@ -260,7 +261,7 @@ function assertFamilyProgramArtifactsPresent(
   artifacts: readonly AdmittedLogicalArtifact[],
 ): void {
   const actualIds = artifacts
-    .filter((artifact) => wasmFile.test(artifact.path))
+    .filter((artifact) => wasmFile.test(artifact.path) && !isProgramCopiesFile(artifact.path))
     .map((artifact) => basename(artifact.path, ".wasm"))
     .toSorted()
   const expectedIds = Array.from(RELEASE_PROGRAMS[family]).toSorted()

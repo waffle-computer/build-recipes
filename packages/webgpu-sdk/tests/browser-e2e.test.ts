@@ -12,7 +12,7 @@ import {
   webGpuE2eServerPort,
 } from "./chromium-webgpu-adapter.ts"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
-import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
+import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import {
   buildWebGpuSdk,
   linkWebGpuGuest,
@@ -180,8 +180,8 @@ beforeAll(async () => {
   })
 
   scratchDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "w1b-e2e-bundle-"))
-  const preparedThreaded = await withPinnedWafflifyPreparation((prepare) =>
-    prepare.prepare(new Uint8Array(readFileSync(threadedRawWasm))),
+  const preparedThreaded = await withPinnedProgramPreparation((prepare) =>
+    prepare("wgpu_threaded_e2e").prepare(new Uint8Array(readFileSync(threadedRawWasm))),
   )
   const threadedPreparedPath = join(scratchDir, "wgpu_threaded_e2e.wasm")
   writeFileSync(threadedPreparedPath, preparedThreaded.bytes)

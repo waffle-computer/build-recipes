@@ -6,7 +6,7 @@ This repository owns reproducible WASI program build recipes, guest-side Rust su
 
 - Consume `@waffle-os/runtime` (including `@waffle-os/runtime/tooling`) from npm and the pinned `wafflify` CLI binary from `waffle-computer/kernel` GitHub Releases. Never require a sibling `kernel` checkout or private kernel imports.
 - Never emulate missing POSIX/OS syscalls in downstream patches or shims here; missing OS primitives belong in `waffle-computer/kernel` or `waffle-computer/wasi-libc`.
-- Publish raw `.wasm` binaries, compressed companions, payloads, notices, corresponding-source tarballs, and `waffle-program-release/5` catalogs directly to `packages.waffleos.dev`. Do not publish npm JS program wrapper packages.
+- Publish raw `.wasm` binaries, compressed companions, payloads, notices, corresponding-source tarballs, and `waffle-program-release/6` catalogs directly to `packages.waffleos.dev`. Do not publish npm JS program wrapper packages.
 
 ## Rules
 
