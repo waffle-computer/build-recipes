@@ -1,6 +1,6 @@
 // Replays the behavior cases of the WASI tests against a native build of the pinned ripgrep.
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
+import { spawnSync, type SpawnSyncReturns } from "node:child_process"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { dirname, resolve } from "node:path"
 import { rgCases, rgFiles } from "../tests/helpers/rg-fixtures.ts"
@@ -16,7 +16,7 @@ try {
     await writeFile(path, text)
   }
   for (const fixture of rgCases) {
-    const result = spawnSync(native, fixture.args, {
+    const result: SpawnSyncReturns<string> = spawnSync(native, fixture.args, {
       cwd: scratch,
       input: fixture.stdin,
       encoding: "utf8",
