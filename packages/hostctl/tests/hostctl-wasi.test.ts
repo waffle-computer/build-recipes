@@ -56,6 +56,7 @@ type LocalEvent =
       readonly op: typeof LOCAL_OP.REPLY
       readonly id: number
       readonly errno: number
+      readonly count?: number
       readonly data?: Uint8Array
     }
 
@@ -133,11 +134,13 @@ async function startMockHostServer(
     })
 
   const sendFrame = async (client: number, frame: Record<string, unknown>) => {
-    await callPort({
-      op: LOCAL_OP.SEND,
-      client,
-      data: ENCODER.encode(`${JSON.stringify(frame)}\n`),
-    })
+    let rest = ENCODER.encode(`${JSON.stringify(frame)}\n`)
+    // A send takes only what there is room for.
+    while (rest.length > 0) {
+      const { errno, count = 0 } = await callPort({ op: LOCAL_OP.SEND, client, data: rest })
+      if (errno !== 0) throw new Error(`The host's send failed with errno ${errno}`)
+      rest = rest.subarray(count)
+    }
   }
 
   const handleClient = async (client: number, pid: number) => {
@@ -352,7 +355,9 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
     await withPkgList(runtime, RedirectKind.UNREAD_PIPE, async (pkg) => {
       await standsStill(() => sent)
       await pkg.signal(Signal.SIGINT)
-      expect(await pkg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 130 })
+      const { kind, code } = await pkg.exit
+      const stderr = DECODER.decode(pkg.output().stderr)
+      expect({ kind, code, stderr }).toEqual({ kind: EXIT_KIND.EXITED, code: 130, stderr: "" })
       expect(sawCancel).toBe(true)
     })
   } finally {
