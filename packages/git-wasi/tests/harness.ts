@@ -17,14 +17,9 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { createRuntime, type CommandResult, type Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage } from "@waffle-os/runtime/programs"
+import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
-
-const gitWasi = loadStagedProgramPackage({
-  name: "git-wasi",
-  distDir: resolve(gitWasiPackageRoot, "dist"),
-  programs: [{ id: "git", path: "/usr/bin/git", aliases: ["/bin/git"] }],
-})
 import { FixtureName, type BuiltFixtures } from "./fixtures.ts"
 import type {
   GitScenario,
@@ -32,6 +27,10 @@ import type {
   RequiredTrace2Child,
   ScenarioStep,
 } from "./scenarios.ts"
+
+const GIT_DIST = resolve(gitWasiPackageRoot, "dist")
+/** What a fork loads that goes on in a function outside `usual-forks.json`. */
+const REST_OF_COPIES = "git.fork-rest.wasm"
 
 export const MaintenanceMode = {
   FOREGROUND: "foreground",
@@ -721,9 +720,16 @@ async function runWaffleScenario(
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
 ): Promise<StepOutcome[]> {
+  const server = serveCopies(GIT_DIST)
   const runtime = createRuntime()
   try {
-    await runtime.programs.onDemand(gitWasi, makeFixturePackage(fixtures))
+    const git = loadStagedProgramPackage({
+      name: "git-wasi",
+      distDir: GIT_DIST,
+      programs: [{ id: "git", path: "/usr/bin/git", aliases: ["/bin/git"] }],
+      copiesAddress: server.address,
+    })
+    await runtime.programs.onDemand(git, makeFixturePackage(fixtures))
     await runtime.filesystem.mkdirp("/repo")
     await runtime.filesystem.mkdirp("/home")
     await runtime.filesystem.mkdirp("/tmp")
@@ -731,9 +737,16 @@ async function runWaffleScenario(
     await runtime.filesystem.chmod("/", 0o777)
     // Ensure non-executable fixture binding is 0o644 so exec fails with EACCES.
     await runtime.filesystem.chmod(`/usr/bin/${FixtureName.NOEXEC}`, FILE_MODE)
-    return await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
+    const outcomes = await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
+    assert.equal(
+      server.requested().includes(REST_OF_COPIES),
+      scenario.forksUnusually ?? false,
+      `${scenario.name}: whether a fork needs the rest of the copies`,
+    )
+    return outcomes
   } finally {
     await runtime.dispose()
+    await server.stop()
   }
 }
 

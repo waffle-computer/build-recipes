@@ -45,6 +45,8 @@ export type ScenarioStep =
 export interface GitScenario {
   readonly name: string
   readonly area: string
+  /** One of its forks goes on in a function outside `usual-forks.json`, so git downloads all copies. */
+  readonly forksUnusually?: true
   readonly steps: readonly ScenarioStep[]
 }
 
@@ -569,6 +571,8 @@ export const LOCAL_SCENARIOS: readonly GitScenario[] = [
   {
     name: "worktree-add",
     area: "worktree",
+    // The function's name is `add`, which other files use too, so the compiler gives it a number.
+    forksUnusually: true,
     steps: withBranch.concat([
       g("worktree", "add", "-q", "/wt", "topic"),
       {
