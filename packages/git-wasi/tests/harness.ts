@@ -545,7 +545,7 @@ async function applyWaffleFsStep(
   runtime: Runtime,
   step: NonGitStep,
   fixtures: BuiltFixtures,
-  hookIndex: number,
+  stepIndex: number,
 ): Promise<void> {
   if (step.kind === "write") {
     const target = `/repo/${step.path}`
@@ -562,7 +562,7 @@ async function applyWaffleFsStep(
     return
   }
   const hookPkg = defineProgramPackage({
-    name: `hook-${hookIndex}`,
+    name: `hook-${stepIndex}`,
     programs: [{ path: `/repo/${step.path}`, wasm: fixtures.wasmUrls[step.fixture] }],
   })
   await runtime.programs.onDemand(hookPkg)
@@ -703,9 +703,9 @@ async function executeWaffleScenarioSteps(
 ): Promise<StepOutcome[]> {
   const outcomes: StepOutcome[] = []
   let traceIndex = 0
-  for (const step of steps) {
+  for (const [stepIndex, step] of steps.entries()) {
     if (step.kind !== "git") {
-      await applyWaffleFsStep(runtime, step, fixtures, traceIndex)
+      await applyWaffleFsStep(runtime, step, fixtures, stepIndex)
       continue
     }
     outcomes.push(await runWaffleGitStep(runtime, step, mode, traceIndex++))

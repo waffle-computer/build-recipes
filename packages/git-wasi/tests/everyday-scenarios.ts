@@ -162,6 +162,8 @@ export const EVERYDAY_SCENARIOS: readonly GitScenario[] = [
       steps: cloned.concat([
         g("-C", "clone", "ls-remote", "origin"),
         g("-C", "clone", "fetch", "-q", "--all"),
+        // It prints this address, and an absolute one is not the same for the native git.
+        g("-C", "clone", "remote", "set-url", "origin", "../origin/.git"),
         g("-C", "clone", "remote", "show", "origin"),
       ]),
     },
@@ -169,6 +171,8 @@ export const EVERYDAY_SCENARIOS: readonly GitScenario[] = [
       name: "push",
       area: "transport",
       steps: cloned.concat([
+        // The setup's own settings don't reach the process that receives the push.
+        g("-C", "origin", "config", "maintenance.autoDetach", "false"),
         g("-C", "clone", "push", "-q", "origin", "HEAD:refs/heads/side"),
         g("-C", "origin", "log", "--oneline", "side"),
       ]),
