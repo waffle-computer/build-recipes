@@ -1,0 +1,37 @@
+import type { Page } from '@playwright/test'
+import { command, submit } from './console'
+import { current } from './workspace'
+
+export const CANVAS = '.wayland-window .wayland-canvas'
+export const EXIT = /^exit \d+$/m
+export const STARTUP_TIMEOUT = 180_000
+const ENV = 'BLENDER_SYSTEM_RESOURCES=/tmp/b/usr/share/blender/5.2 BLENDER_SYSTEM_PYTHON=/tmp/b/usr'
+
+export async function submitGuest(page: Page, invocation: string, output: string) {
+  await submit(page, `${invocation} >${output} 2>&1; echo "exit $?" >>${output}`)
+}
+
+export async function install(page: Page, observer: string, script: string) {
+  const owner = await current(page)
+  await owner.evaluate(
+    async (session, { script, observer }) => {
+      const fs = session.runtime.filesystem
+      const download = async (name: string) => {
+        const response = await fetch('/blender/' + name)
+        if (!response.ok) throw new Error(name + ': ' + response.status)
+        return new Uint8Array(await response.arrayBuffer())
+      }
+      await fs.writeFile('/tmp/root.tar', await download('root.tar'))
+      await fs.writeFile('/tmp/blender', await download('blender.wasm'), { mode: 0o755 })
+      await fs.writeFile(observer, new TextEncoder().encode(script))
+    },
+    { script, observer },
+  )
+  await command(page, 'mkdir /tmp/b && tar -xf /tmp/root.tar -C /tmp/b && rm /tmp/root.tar')
+  const launch = async (args: string, output: string) => {
+    await submitGuest(page, `${ENV} /tmp/blender --factory-startup ${args}`, output)
+    return () =>
+      owner.evaluate(async (s, path) => (await s.runtime.filesystem.readText(path)) ?? '', output)
+  }
+  return { owner, launch }
+}

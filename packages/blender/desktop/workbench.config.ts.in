@@ -1,0 +1,7 @@
+import { defineConfig } from '@playwright/test'
+import desktop from './playwright.config'
+
+// Pointer lock needs full Chromium on macOS. Use the same browser for the adapter check.
+export default defineConfig(desktop, {
+  use: process.platform === 'darwin' ? { channel: 'chromium' } : {},
+})

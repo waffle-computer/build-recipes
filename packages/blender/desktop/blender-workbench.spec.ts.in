@@ -1,0 +1,169 @@
+import { expect, type Page } from '@playwright/test'
+import { isDeepStrictEqual as same } from 'node:util'
+import { CANVAS } from './blender-guest'
+import { FILE, Run, workbench, type State, type Wait } from './blender-session'
+import { canvasDigest } from './desktop'
+import { HARDWARE_GPU_TAG } from './gpu-mode'
+import { test } from './workspace'
+
+test.use({ screenshot: 'only-on-failure' })
+
+const Key = {
+  Deselect: 'Alt+a',
+  Shift: 'Shift',
+  Undo: 'Control+z',
+  Redo: 'Control+Shift+z',
+  Edit: 'Tab',
+  Save: 'Control+s',
+  Translate: 'gx1',
+  Rotate: 'rz30',
+  Scale: 'sxx2',
+  Extrude: 'e1',
+  Confirm: 'Enter',
+  Vertex: '1',
+  Edge: '2',
+  Face: '3',
+} as const
+const Mode = { Object: 'OBJECT', Edit: 'EDIT' } as const
+const MIDDLE = { button: 'middle' } as const
+const ZERO = [0, 0, 0]
+const MOVED = [1, 0, 0]
+const ROTATED = [0, 0, 0.5236] // 30 degrees in radians, rounded like the observer.
+const SCALED = [2, 1, 1]
+const UNIT = [1, 1, 1]
+const BOX = [8, 12, 6]
+const EXTRUDED = [12, 20, 10]
+const TOP = [[0, 0, 1]]
+const RAISED = [[0, 0, 2]]
+const VERTEX = [true, false, false]
+const EDGE = [false, true, false]
+const FACE = [false, false, true]
+
+async function point(page: Page, [u, v]: State['center']) {
+  const box = await page.locator(CANVAS).boundingBox()
+  if (!box || !(u > 0 && u < 1 && v > 0 && v < 1)) throw new Error('Target outside canvas')
+  return { x: box.x + u * box.width, y: box.y + v * box.height }
+}
+
+async function drag(page: Page, state: State, pan: boolean) {
+  const { x, y } = await point(page, state.center)
+  const locked = () => page.locator(CANVAS).evaluate((el) => document.pointerLockElement === el)
+  await page.mouse.move(x, y)
+  if (pan) await page.keyboard.down(Key.Shift)
+  await page.mouse.down(MIDDLE)
+  try {
+    await expect.poll(locked).toBe(true)
+    await page.mouse.move(x + 48, y - 16, { steps: 12 })
+  } finally {
+    await page.mouse.up(MIDDLE)
+    if (pan) await page.keyboard.up(Key.Shift)
+  }
+  await expect.poll(locked).toBe(false)
+}
+
+async function navigate(page: Page, start: State, wait: Wait) {
+  // Same headless Chromium recentering issue as pointer-lock.spec.ts.
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const { windowId } = await cdp.send('Browser.getWindowForTarget')
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { left: 1, top: 1 } })
+  } finally {
+    await cdp.detach()
+  }
+  const frame = await canvasDigest(page, CANVAS)
+  await drag(page, start, false)
+  const orbit = await wait('orbit', (s) => !same(s.rotation, start.rotation))
+  await expect.poll(async () => (await canvasDigest(page, CANVAS)).hash).not.toBe(frame.hash)
+  await drag(page, orbit, true)
+  const pan = await wait('pan', (s) => !same(s.pivot, orbit.pivot))
+  expect(pan.rotation).toEqual(orbit.rotation)
+  await page.mouse.wheel(0, -120)
+  const zoom = await wait('zoom in', (s) => s.distance > 0 && s.distance < pan.distance)
+  expect(zoom.rotation).toEqual(pan.rotation)
+  expect(zoom.model).toEqual(start.model)
+  return zoom
+}
+
+async function selectAndTransform(page: Page, state: State, wait: Wait) {
+  await page.keyboard.press(Key.Deselect)
+  await wait('deselect cube', (s) => !s.selected)
+  const { x, y } = await point(page, state.center)
+  await page.mouse.click(x, y)
+  await wait('pick cube', (s) => s.selected)
+  await numeric(page, Key.Translate)
+  await wait('translate', (s) => same(s.model.objects.Cube.location, MOVED))
+  await numeric(page, Key.Rotate)
+  await wait('rotate', (s) => same(s.model.objects.Cube.rotation, ROTATED))
+  // The second X selects the rotated cube's local axis.
+  await numeric(page, Key.Scale)
+  const scaled = await wait('scale', (s) => same(s.model.objects.Cube.scale, SCALED))
+  expect(scaled.model.objects.Cube).toEqual({ location: MOVED, rotation: ROTATED, scale: SCALED })
+}
+
+async function numeric(page: Page, keys: string) {
+  for (const key of keys) await page.keyboard.press(key)
+  await page.keyboard.press(Key.Confirm)
+}
+
+async function selectFace(page: Page, wait: Wait) {
+  const key = (k: string) => page.keyboard.press(k)
+  await key(Key.Edit)
+  await wait('edit mesh', (s) => s.mode === Mode.Edit && same(s.selection, VERTEX))
+  await key(Key.Edge)
+  await wait('edges', (s) => same(s.selection, EDGE))
+  await key(Key.Vertex)
+  await wait('vertices', (s) => same(s.selection, VERTEX))
+  await key(Key.Face)
+  await wait('faces', (s) => same(s.selection, FACE) && s.faces.length === 6)
+  await key(Key.Deselect)
+  const clear = await wait('clear faces', (s) => !s.faces.length && same(s.selection, FACE))
+  const { x, y } = await point(page, clear.top)
+  await page.mouse.click(x, y)
+  return wait('pick top face', (s) => same(s.faces, TOP))
+}
+
+async function extrude(page: Page, before: State, wait: Wait) {
+  await numeric(page, Key.Extrude)
+  const raised = await wait(
+    'extrude one unit',
+    (s) => same(s.model.cube.counts, EXTRUDED) && same(s.faces, RAISED),
+  )
+  expect(raised.model.cube.points.filter((p) => p[2] === 2)).toHaveLength(4)
+  await page.keyboard.press(Key.Undo)
+  await wait('undo restores mesh', (s) => s.mode === Mode.Edit && same(s.model, before.model))
+  await page.keyboard.press(Key.Redo)
+  await wait('redo restores extrusion', (s) => s.mode === Mode.Edit && same(s.model, raised.model))
+  await page.keyboard.press(Key.Edit)
+  const edited = await wait('leave edit mode', (s) => s.mode === Mode.Object && s.dirty)
+  expect(edited.model).toEqual(raised.model)
+  await page.keyboard.press(Key.Save)
+  const saved = await wait('save', (s) => s.path === FILE && !s.dirty)
+  expect(saved.model).toEqual(edited.model)
+  return saved
+}
+
+test(
+  'Blender Workbench edits survive quit and reopen',
+  { tag: HARDWARE_GPU_TAG },
+  async ({ page }, info) => {
+    test.setTimeout(900_000)
+    const { session, exportFile } = await workbench(page, info)
+    const saved = await session(Run.Edit, async (start, wait) => {
+      expect(start.mode).toBe(Mode.Object)
+      expect(start.selected).toBe(true)
+      expect(Object.keys(start.model.objects).toSorted()).toEqual(['Camera', 'Cube', 'Light'])
+      expect(start.model.meshes).toBe(1)
+      expect(start.model.cube.counts).toEqual(BOX)
+      expect(start.model.objects.Cube).toEqual({ location: ZERO, rotation: ZERO, scale: UNIT })
+      const zoom = await navigate(page, start, wait)
+      await selectAndTransform(page, zoom, wait)
+      return extrude(page, await selectFace(page, wait), wait)
+    })
+    await exportFile(saved)
+    await session(Run.Reopen, async (reopened) => {
+      expect(reopened.mode).toBe(Mode.Object)
+      expect(reopened.model).toEqual(saved.model)
+      return reopened
+    })
+  },
+)
