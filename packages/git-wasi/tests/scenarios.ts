@@ -26,7 +26,6 @@ export type ScenarioStep =
       readonly mask?: EntryMaskValue
       readonly env?: Readonly<Record<string, string>>
       readonly checkFiles?: Readonly<Record<string, string>>
-      readonly requireThreads?: boolean
       readonly transport?: "index-pack" | "unpack-objects"
       readonly clearEnv?: readonly string[]
       readonly pty?: boolean

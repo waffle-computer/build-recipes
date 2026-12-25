@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   withProgramAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
+} from "../../../tools/acceptance/session.ts"
 import {
   SPECIAL_FILES_PROGRAM,
   SpecialFile,
@@ -28,26 +28,16 @@ async function run(
   argv: string[],
   env: Record<string, string> = {},
 ) {
-  const stdin = session.filledPipe("")
-  try {
-    const result = await session.exec({
-      executable,
-      argv,
-      cwd: DIR,
-      env: { PATH: "/usr/bin:/bin", LC_ALL: "C", TZ: "UTC", ...env },
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-    assert.equal(result.exit.kind, "exited")
-    assert.equal(result.exit.code, 0, decoder.decode(result.stderr))
-    assert.equal(decoder.decode(result.stderr), "")
-    return decoder.decode(result.stdout)
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  const result = await session.exec({
+    executable,
+    argv,
+    cwd: DIR,
+    env: { PATH: "/usr/bin:/bin", LC_ALL: "C", TZ: "UTC", ...env },
+  })
+  assert.equal(result.exit.kind, "exited")
+  assert.equal(result.exit.code, 0, decoder.decode(result.stderr))
+  assert.equal(decoder.decode(result.stderr), "")
+  return decoder.decode(result.stdout)
 }
 
 async function verify(session: FamilyAcceptanceSession) {
@@ -107,8 +97,6 @@ async function verify(session: FamilyAcceptanceSession) {
 test("ls types FIFOs, sockets and mode-marked entries in long, -F and colored listings", async () => {
   const coreutils = loadCoreutilsPrograms({ only: ["ls"] })
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: { storage: "memory" },
     programs: { onDemand: [coreutils.pick("ls")] },
   })
   try {
@@ -116,7 +104,7 @@ test("ls types FIFOs, sockets and mode-marked entries in long, -F and colored li
     await withProgramAcceptance(
       {
         runtime,
-        workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
+        launcher: launcherPackage(),
         packages: [await specialFilesPackage(DIR)],
       },
       verify,

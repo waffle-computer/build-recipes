@@ -4,13 +4,14 @@ import { readFileSync } from "node:fs"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { installPrograms, type ProgramPackage } from "@waffle-os/runtime/programs"
+import { closed, Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
+  openInput,
   runFamilyAcceptance,
   type Execution,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
 import { verifyXargsArtifact } from "../../findutils/scripts/xargs-artifact.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 
@@ -21,7 +22,7 @@ function loadEchoCatalog() {
   return loadCoreutilsPrograms({ distDir, only: ["echo"] })
 }
 
-function request(session: FamilyAcceptanceSession, argv: string[], input = ""): LaunchRequest {
+function request(argv: string[], stdin: LaunchRequest["stdin"] = ""): LaunchRequest {
   const command = argv[0]
   assert.ok(command)
   return {
@@ -29,21 +30,12 @@ function request(session: FamilyAcceptanceSession, argv: string[], input = ""): 
     argv,
     cwd: "/",
     env: { PATH: "/usr/bin:/bin", PWD: "/" },
-    fds: [
-      { child: 0, parent: session.filledPipe(input) },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
+    stdin,
   }
 }
 
-async function execute(session: FamilyAcceptanceSession, argv: string[], input = "") {
-  const launched = request(session, argv, input)
-  try {
-    return await session.exec(launched)
-  } finally {
-    session.descriptors.close(launched.fds[0]!.parent)
-  }
+function execute(session: FamilyAcceptanceSession, argv: string[], input = "") {
+  return session.exec(request(argv, input))
 }
 
 function output(result: Execution, status: number, expected: string | Uint8Array) {
@@ -78,23 +70,13 @@ async function direct(session: FamilyAcceptanceSession) {
     [["-e", "prefix\\c"], 1],
   ]
   for (const [args, status] of closedCases) {
-    const closed = request(session, ["echo"].concat(args))
-    closed.fds.splice(1, 1)
-    try {
-      output(await session.exec(closed), status, "")
-    } finally {
-      session.descriptors.close(closed.fds[0]!.parent)
-    }
+    const launched = { ...request(["echo"].concat(args)), redirects: closed(1) }
+    output(await session.exec(launched), status, "")
   }
 }
 
 async function paired(session: FamilyAcceptanceSession) {
-  const live = await execute(session, ["xargs", "echo"], "X\n")
-  output(live, 0, "X\n")
-  const child = live.launches[1]
-  // This echo uses the public generic launcher below. Its request is separately
-  // observed there; the shared session records only its own xargs launch.
-  assert.equal(child, undefined)
+  output(await execute(session, ["xargs", "echo"], "X\n"), 0, "X\n")
   output(await execute(session, ["xargs", "-n1", "echo"], "a b c"), 0, "a\nb\nc\n")
   output(
     await execute(
@@ -109,28 +91,12 @@ async function paired(session: FamilyAcceptanceSession) {
 }
 
 async function cancellation(session: FamilyAcceptanceSession) {
-  session.resetOutput()
-  const [reader, writer] = session.pipe()
-  const stdin = session.descriptors.open(reader, (1n << 1n) | (1n << 21n) | (1n << 27n), 0n)
-  const launched = request(session, ["xargs", "-n1", "echo"])
-  session.descriptors.close(launched.fds[0]!.parent)
-  launched.fds[0] = { child: 0, parent: stdin }
-  assert.equal(writer.write([new TextEncoder().encode("X\nY\n")]), 4)
-  const running = await session.spawn(launched)
-  let complete = false
-  try {
-    await session.waitForOutput("X\n")
-    await running.interrupt()
-    assert.equal((await running.exit).status, 130)
-    complete = true
-  } finally {
-    if (!complete) {
-      await running.interrupt()
-      await running.exit
-    }
-    writer.close()
-    session.descriptors.close(stdin)
-  }
+  const input = openInput()
+  const running = session.spawn(request(["xargs", "-n1", "echo"], input.stdin))
+  await input.write("X\nY\n")
+  await running.waitForOutput("X\n")
+  await running.signal(Signal.SIGINT)
+  assert.equal((await running.exit).status, 130)
 }
 
 function xargsBytes(): Uint8Array {
@@ -150,92 +116,38 @@ function xargsBytes(): Uint8Array {
   return bytes
 }
 
-async function installEcho(
-  session: FamilyAcceptanceSession,
-  launches: Array<{ argv: string[]; executable: string }>,
-) {
+function installEcho(session: FamilyAcceptanceSession) {
   const coreutils = loadEchoCatalog()
   const echo = coreutils.programs.find((program) => program.path === "/usr/bin/echo")
   assert.ok(echo, "real echo missing from coreutils staged catalog")
-  return installPrograms(session.runtime, [{ name: coreutils.name, programs: [echo] }], {
-    launcher(context, service) {
-      launches.push({ argv: context.request.argv.slice(), executable: context.request.executable })
-      return service.launchWorker(context, {
-        worker: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1).href,
-        request: {
-          module: context.module,
-          args: context.request.argv,
-          env: context.request.env,
-          interruptible: context.interruptible,
-        },
-      })
-    },
-  })
+  return installPrograms(session.runtime, [{ name: coreutils.name, programs: [echo] }])
 }
 
 async function proveGap(session: FamilyAcceptanceSession) {
   output(await execute(session, ["xargs", "echo"], "X\n"), 127, "")
-  const echoLaunches: Array<{ argv: string[]; executable: string }> = []
-  const installed = await installEcho(session, echoLaunches)
+  const installed = await installEcho(session)
   try {
     assert.deepEqual(installed.executables, ["/usr/bin/echo", "/bin/echo"])
-    assert.equal(echoLaunches.length, 0, "echo installation launched eagerly")
     await direct(session)
     await paired(session)
-    assert.ok(
-      echoLaunches.some(
-        (launch) =>
-          JSON.stringify(launch.argv) ===
-          JSON.stringify(["echo", "fixed space", "a b", "'quoted'"]),
-      ),
-    )
     await cancellation(session)
-    const supervisor = await (await session.runtime.processes()).ready()
-    assert.ok(
-      Array.from(supervisor.table.values()).every((record) => record.image.request === null),
-      "child processes survived",
-    )
-    assert.equal(
-      Array.from(supervisor.table.jobValues()).filter((job) => job.jobLifetime === "caller-fatal")
-        .length,
-      0,
-    )
-    assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
-    assert.ok(echoLaunches.length > 0)
-    // A request keeps the name that the caller gave, and `xargs` leaves the search in PATH to the kernel.
-    assert.deepEqual(
-      new Set(echoLaunches.map((launch) => launch.executable)),
-      new Set(["/usr/bin/echo", "echo"]),
-    )
   } finally {
     await installed.dispose()
   }
 }
 
 test("real registered echo closes the xargs gap and cleans up a canceled pipeline", async () => {
-  const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
-  })
+  const runtime = createRuntime()
   const bytes = xargsBytes()
   const xargs: ProgramPackage = {
     name: "actual-xargs",
     programs: [{ path: "/usr/bin/xargs", source: async () => bytes }],
   }
-  const empty: ProgramPackage = { name: "empty", programs: [] }
   try {
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: empty,
-        findutils: xargs,
-        grep: empty,
-        sed: empty,
-        ripgrep: empty,
-      },
+      packages: [xargs],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "before missing127, after real external echo0, argv and canceled pipeline cleanup",

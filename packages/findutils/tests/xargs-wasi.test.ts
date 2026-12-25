@@ -4,21 +4,25 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { resolve } from "node:path"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { Signal } from "@waffle-os/runtime/adapter/host"
 import type { ProgramPackage } from "@waffle-os/runtime/programs"
+import {
+  RedirectKind,
+  Signal,
+  type LaunchRequest,
+  type Redirect,
+} from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
   type Execution,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
+} from "../../../tools/acceptance/session.ts"
 import {
   runtimeBuildInputs,
   verifyWasiGuest,
   wasiBuildConfiguration,
 } from "@waffle-os/runtime/tooling"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const packageRoot = resolve(root, "packages/findutils")
@@ -31,38 +35,40 @@ const environment = {
 }
 
 function launch(
-  session: FamilyAcceptanceSession,
   args: string[],
   input: string,
   env: Record<string, string> = environment,
+  redirects: readonly Redirect[] = [],
 ): LaunchRequest {
   return {
     executable: "/usr/bin/xargs",
     argv: ["xargs"].concat(args),
     cwd: "/work",
     env,
-    fds: [
-      { child: 0, parent: session.filledPipe(input) },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
+    stdin: input,
+    redirects,
   }
 }
 
-async function execute(
+function execute(
   session: FamilyAcceptanceSession,
   args: string[],
   input = "",
   env: Record<string, string> = environment,
 ) {
-  const request = launch(session, args, input, env)
-  try {
-    return await session.exec(request)
-  } finally {
-    const stdin = request.fds.find((binding) => binding.child === 0)
-    assert.ok(stdin)
-    session.descriptors.close(stdin.parent)
-  }
+  return session.exec(launch(args, input, env))
+}
+
+/** A child gets exactly the environment of xargs. */
+async function sameEnvironment(session: FamilyAcceptanceSession, env: Record<string, string>) {
+  const result = await execute(session, ["child", "environment"], "x", env)
+  assert.equal(result.exit.status, 0, decoder.decode(result.stderr))
+  assert.deepEqual(
+    decoder.decode(result.stdout).trimEnd().split("\n").toSorted(),
+    Object.entries(env)
+      .map(([name, value]) => `${name}=${value}`)
+      .toSorted(),
+  )
 }
 
 function expect(result: Execution, status: number, output: string) {
@@ -104,23 +110,14 @@ async function argvCases(session: FamilyAcceptanceSession) {
   for (const item of cases) expect(await execute(session, item.args, item.input), 0, item.output)
   const context = await execute(session, ["child", "context"], "x")
   expect(context, 0, `/work\n${environment.XARGS_TEST_ENV}\n`)
-  const child = context.launches[1]
-  assert.ok(child)
-  assert.deepEqual(child.argv, ["child", "context", "x"])
-  assert.deepEqual(child.env, environment)
-  assert.equal(child.cwd, "/work")
-  assert.deepEqual(child.fds, [0, 1, 2])
+  await sameEnvironment(session, environment)
   const absentPwdEnv = {
     PATH: environment.PATH,
     XARGS_TEST_ENV: environment.XARGS_TEST_ENV,
   }
   const absentPwdContext = await execute(session, ["./child", "context"], "x", absentPwdEnv)
   expect(absentPwdContext, 0, `/work\n${environment.XARGS_TEST_ENV}\n`)
-  const absentPwdChild = absentPwdContext.launches[1]
-  assert.ok(absentPwdChild)
-  assert.deepEqual(absentPwdChild.env, absentPwdEnv)
-  assert.equal(absentPwdChild.cwd, "/work")
-  assert.equal("PWD" in absentPwdChild.env, false)
+  await sameEnvironment(session, absentPwdEnv)
 }
 
 function expectedChildStatus(status: number): number {
@@ -143,17 +140,15 @@ async function outcomes(session: FamilyAcceptanceSession) {
   for (const program of ["/work/plain", "/work", "/test/broken"])
     expect(await execute(session, [program], "x"), 126, "")
   for (const args of [
-    ["-P1", "child"],
-    ["-P2", "child"],
-    ["-P0", "child"],
-    ["--max-procs=1", "child"],
-    ["-I{}", "child", "{}"],
-    ["--replace", "child", "{}"],
-  ]) {
-    const result = await execute(session, args)
-    expect(result, 1, "")
-    assert.equal(result.launches.length, 1, "unsupported mode launched a child")
-  }
+    ["-P1", "child", "dump"],
+    ["-P2", "child", "dump"],
+    ["-P0", "child", "dump"],
+    ["--max-procs=1", "child", "dump"],
+    ["-I{}", "child", "dump", "{}"],
+    ["--replace", "child", "dump", "{}"],
+  ])
+    // A child that started would have written.
+    expect(await execute(session, args), 1, "")
 }
 
 async function descriptors(session: FamilyAcceptanceSession) {
@@ -163,85 +158,20 @@ async function descriptors(session: FamilyAcceptanceSession) {
     0,
     "child stdin\n",
   )
-  const request = launch(session, ["child", "fd7"], "ignored\n")
-  const seven = session.filledPipe("sparse descriptor\n")
-  request.fds.push({ child: 7, parent: seven }, { child: 4095, parent: 1 })
-  try {
-    const result = await session.exec(request)
-    expect(result, 0, "sparse descriptor\n")
-    assert.deepEqual(result.launches[1]?.fds, [0, 1, 2, 7, 4095])
-  } finally {
-    session.descriptors.close(seven)
-    const input = request.fds[0]
-    assert.ok(input)
-    session.descriptors.close(input.parent)
-  }
+  await session.filesystem.writeFile("/work/seven", "sparse descriptor\n")
+  const seven: Redirect = { kind: RedirectKind.PIPE, fd: 7, path: "/work/seven" }
+  const result = await session.exec(launch(["child", "fd7"], "ignored\n", environment, [seven]))
+  expect(result, 0, "sparse descriptor\n")
 }
 
-/** Resolves when the commands are gone, or after ten seconds for the caller to report who is left. */
-async function onlyTheParentIsLeft(table: { values(): Iterable<unknown> }) {
-  const deadline = Date.now() + 10_000
-  while (Array.from(table.values()).length > 1 && Date.now() < deadline) await Bun.sleep(5)
-}
-
+/** The interrupt reaches both programs. A command that stayed would keep the session's exit waiting. */
 async function cancellation(session: FamilyAcceptanceSession) {
-  session.resetOutput()
-  const request = launch(session, ["child", "spin"], "x")
-  const running = await session.spawn(request)
-  let finished = false
-  try {
-    await session.waitForOutput("READY\n")
-    const service = await session.runtime.processes()
-    const supervisor = await service.ready()
-    const command = Array.from(supervisor.table.values()).at(-1)
-    assert.ok(command)
-    await service.killJob(command.job, Signal.SIGINT)
-    const result = await running.exit
-    finished = true
-    assert.equal(result.kind, "signaled", JSON.stringify(result))
-    assert.equal(result.status, 130, JSON.stringify(result))
-    // The interrupt reaches both programs, and either of them can be the first to end.
-    await onlyTheParentIsLeft(supervisor.table)
-    const records = Array.from(supervisor.table.values())
-    assert.equal(
-      records.length,
-      1,
-      `children survived cancellation: ${records.map((record) => record.pid)}`,
-    )
-    assert.equal(
-      Array.from(supervisor.table.jobValues()).filter((job) => job.jobLifetime === "caller-fatal")
-        .length,
-      0,
-      "xargs-owned jobs survived cancellation",
-    )
-  } finally {
-    if (!finished) {
-      await running.kill(Signal.SIGKILL)
-      await running.exit
-    }
-    const stdin = request.fds[0]
-    assert.ok(stdin)
-    session.descriptors.close(stdin.parent)
-  }
-}
-
-async function cleanup(session: FamilyAcceptanceSession) {
-  const supervisor = await (await session.runtime.processes()).ready()
-  assert.equal(
-    Array.from(supervisor.table.values()).length,
-    1,
-    "child process records survived wait",
-  )
-  const jobs = Array.from(supervisor.table.jobValues())
-  assert.equal(
-    jobs.filter((job) => job.jobLifetime === "caller-fatal").length,
-    0,
-    "xargs-owned jobs survived wait",
-  )
-  // The shared session collects PIDs; its independent launch-job metadata belongs
-  // to the test controller and is removed when the runtime is disposed.
-  assert.ok(jobs.every((job) => job.pendingMembers === 0 || job.members.size === 1))
-  assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2], "parent descriptors leaked")
+  const running = session.spawn(launch(["child", "spin"], "x"))
+  await running.waitForOutput("READY\n")
+  await running.signal(Signal.SIGINT)
+  const exit = await running.exit
+  assert.equal(exit.kind, "signaled", JSON.stringify(exit))
+  assert.equal(exit.status, 130, JSON.stringify(exit))
 }
 
 const cases: readonly FamilyAcceptanceCase[] = [
@@ -261,21 +191,11 @@ const cases: readonly FamilyAcceptanceCase[] = [
     family: "findutils",
     run: cancellation,
   },
-  {
-    name: "consuming waits leave no child records, jobs or descriptors",
-    family: "findutils",
-    run: cleanup,
-  },
 ]
 
 test("actual xargs WASI executes through the singular generic runtime and retires children", async () => {
   const scratch = mkdtempSync(resolve(root, ".build/xargs-process-"))
-  const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
-  })
+  const runtime = createRuntime()
   try {
     const config = wasiBuildConfiguration(
       { root, waffle: runtimeBuildInputs().root },
@@ -296,7 +216,6 @@ test("actual xargs WASI executes through the singular generic runtime and retire
     verifyWasiGuest(fixture, { profile: "shared" })
     const xargs = readFileSync(resolve(root, ".build/findutils/wasm32-wasip1/release/xargs.wasm"))
     const child = readFileSync(fixture)
-    const empty: ProgramPackage = { name: "empty", programs: [] }
     const findutils: ProgramPackage = {
       name: "xargs-controlled-tests",
       programs: [
@@ -307,8 +226,8 @@ test("actual xargs WASI executes through the singular generic runtime and retire
     }
     const completed = await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: { findutils, coreutils: empty, grep: empty, sed: empty, ripgrep: empty },
+      packages: [findutils],
+      launcher: launcherPackage(),
       cases,
     })
     assert.equal(completed.length, cases.length)

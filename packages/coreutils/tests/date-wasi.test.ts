@@ -1,37 +1,22 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import type { ProgramPackage } from "@waffle-os/runtime/programs"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
+} from "../../../tools/acceptance/session.ts"
 
 const decoder = new TextDecoder()
 
-async function execute(
-  session: FamilyAcceptanceSession,
-  args: string[],
-  executable = "/usr/bin/date",
-) {
-  const stdin = session.filledPipe("")
-  try {
-    return await session.exec({
-      executable,
-      argv: ["date"].concat(args),
-      cwd: "/work",
-      env: { PATH: "/usr/bin:/bin", PWD: "/work", LC_ALL: "C", LANG: "C", TZ: "UTC0" },
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(stdin)
-  }
+function execute(session: FamilyAcceptanceSession, args: string[], executable = "/usr/bin/date") {
+  return session.exec({
+    executable,
+    argv: ["date"].concat(args),
+    cwd: "/work",
+    env: { PATH: "/usr/bin:/bin", PWD: "/work", LC_ALL: "C", LANG: "C", TZ: "UTC0" },
+  })
 }
 
 async function selectedDate(session: FamilyAcceptanceSession, fetches: string[]) {
@@ -59,7 +44,6 @@ async function selectedDate(session: FamilyAcceptanceSession, fetches: string[])
   await verifyRealClock(session)
   await verifyFailures(session)
   assert.equal(fetches.length, 1, "aliases reloaded the same date guest")
-  assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
   await handle.remove()
   assert.equal(handle.state.kind, "removed")
   assert.equal(runtime.programs.get("date"), undefined)
@@ -127,19 +111,14 @@ test("the real date guest is selected lazily, shares aliases, and uses actual ti
     },
   })
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [selection] },
   })
-  const empty: ProgramPackage = { name: "empty-date-session", programs: [] }
   try {
     await runtime.programs.ready
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: { coreutils: empty, findutils: empty, grep: empty, sed: empty, ripgrep: empty },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "selected date",

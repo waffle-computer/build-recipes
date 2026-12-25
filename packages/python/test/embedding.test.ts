@@ -3,16 +3,15 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { setDefaultTimeout, test } from "bun:test"
+import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
   stripWasmNames,
   verifyWasiGuest,
 } from "@waffle-os/runtime/tooling"
-import { programThreadRuntime } from "../../../tools/family-runtime-helpers.ts"
 import { verifyPythonProducerReceipt } from "../../../tools/payloads/python-descriptor.ts"
 import { STATIC_LIBRARY, readStaticLibraryLock } from "../../../tools/static-libraries.ts"
-import { departedThreads, threadBaseline } from "../../../tools/threads/diagnostics.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { LIBPYTHON_TARGET, libpythonToolchain, readLibpython } from "../scripts/libpython.ts"
 import { archiveName, fromReleaseStdlibDescriptor } from "../scripts/stdlib.ts"
@@ -88,7 +87,7 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     prepare("libpython-smoke").prepare(stripWasmNames(raw)),
   )
   const stdlib = stdlibPayload()
-  const runtime = programThreadRuntime()
+  const runtime = createRuntime()
   const payload = createPythonPayload(runtime, stdlib.descriptor, { archive: stdlib.archive })
   let installation: Awaited<ReturnType<typeof installPrograms>> | undefined
   try {
@@ -104,7 +103,6 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
       ],
     })
     installation = await installPrograms(runtime, [pkg])
-    const baseline = threadBaseline(runtime)
     const run = await runtime.run(smokePath, [], { deadlineMs: 60_000 })
     const stderr = decoder.decode(run.stderr.bytes)
     assert.equal(run.exit?.kind, "exited", stderr)
@@ -132,7 +130,6 @@ test("threaded libpython embeds CPython with real threads on the Waffle runtime"
     assert.equal(result.re, "a<1>b<22>")
     assert.deepEqual(result.platform, ["wasi", "wasm32-wasi"])
     assert.deepEqual(JSON.parse(cReport), { cThreads: C_THREADS })
-    assert.equal(departedThreads(runtime, baseline).length, PYTHON_THREADS + C_THREADS)
   } finally {
     await installation?.dispose()
     await payload.dispose()

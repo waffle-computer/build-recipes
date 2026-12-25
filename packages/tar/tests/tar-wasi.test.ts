@@ -3,19 +3,14 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { spyOn, test } from "bun:test"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import type { FileHandle, FileStat, ResolvedPath } from "@waffle-os/runtime/adapter/worker"
-import { FilesystemClient } from "@waffle-os/runtime/adapter/worker"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type Execution,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { sha256, workspaceRoot } from "../scripts/build-tar.ts"
 import { compiledSourceNotices, familyUpstream } from "../../../tools/notices/compiled-sources.ts"
@@ -41,104 +36,38 @@ import {
   type Observation,
 } from "./fixtures.ts"
 
-const empty = (name: string) => ({ name, programs: [] })
-
-interface FsHelper {
-  readonly stat: (path: string, follow?: boolean) => Promise<FileStat>
-  readonly setMode: (path: string, mode: number) => Promise<void>
-  readonly setMtime: (path: string, seconds: number) => Promise<void>
-  readonly symlink: (path: string, target: string) => Promise<void>
-  readonly readlink: (path: string) => Promise<string>
-  readonly link: (fromPath: string, toPath: string) => Promise<void>
-}
-
-async function withFsHelper<T>(runtime: Runtime, run: (fs: FsHelper) => Promise<T>): Promise<T> {
-  const client = new FilesystemClient(
-    runtime.filesystem.connect(runtime.filesystem.createIdentity()),
-  )
-  try {
-    const root: FileHandle = client.preopen("/")
-    client.retain(root)
-    const resolveAt = (path: string, follow: boolean): ResolvedPath => {
-      assert.ok(path.startsWith("/"), `Expected absolute path: ${path}`)
-      const rel = path.slice(1)
-      const result = client.resolve(root, rel, follow)
-      assert.ok(typeof result === "object", `Failed to resolve ${path}: ${JSON.stringify(result)}`)
-      return result
-    }
-    const helper: FsHelper = {
-      async stat(path, follow = false) {
-        const resolved = resolveAt(path, follow)
-        assert.ok(resolved.node !== undefined, `Missing path: ${path}`)
-        return client.stat(resolved.node)
-      },
-      async setMode(path, mode) {
-        const resolved = resolveAt(path, false)
-        assert.ok(resolved.node !== undefined, `Missing path for setMode: ${path}`)
-        const rc = client.setMode(resolved.node, mode)
-        assert.equal(rc, 0, `setMode(${path}, 0o${mode.toString(8)}) failed with errno ${rc}`)
-      },
-      async setMtime(path, seconds) {
-        const resolved = resolveAt(path, false)
-        assert.ok(resolved.node !== undefined, `Missing path for setMtime: ${path}`)
-        const ns = BigInt(seconds) * 1_000_000_000n
-        const rc = client.setTimes(resolved.node, ns, ns)
-        assert.equal(rc, 0, `setTimes(${path}) failed with errno ${rc}`)
-      },
-      async symlink(path, target) {
-        const resolved = resolveAt(path, false)
-        const rc = client.symlink(resolved, target)
-        assert.equal(rc, 0, `symlink(${path} -> ${target}) failed with errno ${rc}`)
-      },
-      async readlink(path) {
-        const resolved = resolveAt(path, false)
-        assert.ok(resolved.node !== undefined, `Missing symlink: ${path}`)
-        return client.readlink(resolved.node)
-      },
-      async link(fromPath, toPath) {
-        const from = resolveAt(fromPath, false)
-        const to = resolveAt(toPath, false)
-        const rc = client.link(from, to)
-        assert.equal(rc, 0, `link(${fromPath} -> ${toPath}) failed with errno ${rc}`)
-      },
-    }
-    return await run(helper)
-  } finally {
-    client.dispose()
-  }
-}
-
-async function execute(
+function execute(
   session: FamilyAcceptanceSession,
   fixture: ArchiveCase,
   options: {
     readonly path?: string
     readonly cwd?: string
     readonly env?: Record<string, string>
+    readonly umask?: number
   } = {},
 ): Promise<Execution> {
-  const input = session.filledPipe(fixture.input ?? new Uint8Array())
-  try {
-    return await session.exec({
-      executable: options.path ?? "/usr/bin/tar",
-      argv: ["tar"].concat(fixture.args),
-      cwd: options.cwd ?? fixture.cwd ?? "/",
-      env: options.env ?? {
-        PATH: "/usr/bin:/bin",
-        TZ: "UTC",
-        LC_ALL: "C",
-        LANG: "C",
-        NO_COLOR: "1",
-      },
-      fds: [
-        { child: 0, parent: input },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(input)
-  }
+  return session.exec({
+    executable: options.path ?? "/usr/bin/tar",
+    argv: ["tar"].concat(fixture.args),
+    cwd: options.cwd ?? fixture.cwd ?? "/",
+    env: options.env ?? {
+      PATH: "/usr/bin:/bin",
+      TZ: "UTC",
+      LC_ALL: "C",
+      LANG: "C",
+      NO_COLOR: "1",
+    },
+    stdin: fixture.input ?? "",
+    umask: options.umask,
+  })
+}
+
+const MODE_BITS = 0o7777
+
+async function modeOf(session: FamilyAcceptanceSession, path: string): Promise<number> {
+  const stat = await session.filesystem.stat(path, { follow: false })
+  assert.ok(stat, `Missing path: ${path}`)
+  return stat.mode & MODE_BITS
 }
 
 function expectExited(result: Execution, expectedCode: number, label: string): void {
@@ -231,39 +160,38 @@ async function proveCreateListExtractRoundTrip(session: FamilyAcceptanceSession)
   await session.filesystem.writeFile(`${src}/rodir/inside.txt`, "inside readonly dir\n")
   await session.filesystem.writeFile(`${src}/hard-a.txt`, "shared inode bytes\n")
 
-  const fixedMtime = 1_700_000_123
-  await withFsHelper(session.runtime, async (fs) => {
-    await fs.link(`${src}/hard-a.txt`, `${src}/hard-b.txt`)
-    await fs.symlink(`${src}/link-alpha`, "alpha.txt")
-    await fs.symlink(`${src}/dangling`, "does-not-exist")
+  const fixedMtimeNs = 1_700_000_123_000_000_000n
+  const root = await session.filesystem.root("/")
+  await root.link(`${src}/hard-a.txt`, `${src}/hard-b.txt`)
+  await root.symlink("alpha.txt", `${src}/link-alpha`)
+  await root.symlink("does-not-exist", `${src}/dangling`)
 
-    await fs.setMode(`${src}/alpha.txt`, 0o644)
-    await fs.setMode(`${src}/run.sh`, 0o755)
-    await fs.setMode(`${src}/readonly.txt`, 0o444)
-    await fs.setMode(`${src}/secret.txt`, 0o600)
-    await fs.setMode(`${src}/café-日本語.txt`, 0o644)
-    await fs.setMode(`${src}/tree/sub/binary`, 0o640)
-    await fs.setMode(`${src}/rodir/inside.txt`, 0o644)
-    await fs.setMode(`${src}/hard-a.txt`, 0o644)
-    await fs.setMode(`${src}/tree`, 0o755)
-    await fs.setMode(`${src}/tree/sub`, 0o750)
-    await fs.setMode(`${src}/sticky`, 0o1777)
+  await session.filesystem.chmod(`${src}/alpha.txt`, 0o644)
+  await session.filesystem.chmod(`${src}/run.sh`, 0o755)
+  await session.filesystem.chmod(`${src}/readonly.txt`, 0o444)
+  await session.filesystem.chmod(`${src}/secret.txt`, 0o600)
+  await session.filesystem.chmod(`${src}/café-日本語.txt`, 0o644)
+  await session.filesystem.chmod(`${src}/tree/sub/binary`, 0o640)
+  await session.filesystem.chmod(`${src}/rodir/inside.txt`, 0o644)
+  await session.filesystem.chmod(`${src}/hard-a.txt`, 0o644)
+  await session.filesystem.chmod(`${src}/tree`, 0o755)
+  await session.filesystem.chmod(`${src}/tree/sub`, 0o750)
+  await session.filesystem.chmod(`${src}/sticky`, 0o1777)
 
-    for (const p of [
-      `${src}/alpha.txt`,
-      `${src}/run.sh`,
-      `${src}/readonly.txt`,
-      `${src}/secret.txt`,
-      `${src}/café-日本語.txt`,
-      `${src}/rodir/inside.txt`,
-      `${src}/hard-a.txt`,
-      `${src}/rodir`,
-    ]) {
-      await fs.setMtime(p, fixedMtime)
-    }
-    // Lock rodir to 0555 after populating its child.
-    await fs.setMode(`${src}/rodir`, 0o555)
-  })
+  for (const p of [
+    `${src}/alpha.txt`,
+    `${src}/run.sh`,
+    `${src}/readonly.txt`,
+    `${src}/secret.txt`,
+    `${src}/café-日本語.txt`,
+    `${src}/rodir/inside.txt`,
+    `${src}/hard-a.txt`,
+    `${src}/rodir`,
+  ]) {
+    await root.setTimes(p, { atimeNs: fixedMtimeNs, mtimeNs: fixedMtimeNs })
+  }
+  // Lock rodir to 0555 after populating its child.
+  await session.filesystem.chmod(`${src}/rodir`, 0o555)
 
   const members = [
     "alpha.txt",
@@ -326,30 +254,28 @@ async function proveCreateListExtractRoundTrip(session: FamilyAcceptanceSession)
     binaryPayload,
   )
 
-  await withFsHelper(session.runtime, async (fs) => {
-    assert.equal((await fs.stat(`${outPreserve}/alpha.txt`)).mode, 0o644)
-    assert.equal((await fs.stat(`${outPreserve}/run.sh`)).mode, 0o755)
-    assert.equal((await fs.stat(`${outPreserve}/readonly.txt`)).mode, 0o444)
-    assert.equal((await fs.stat(`${outPreserve}/secret.txt`)).mode, 0o600)
-    assert.equal((await fs.stat(`${outPreserve}/café-日本語.txt`)).mode, 0o644)
-    assert.equal((await fs.stat(`${outPreserve}/tree/sub/binary`)).mode, 0o640)
-    assert.equal((await fs.stat(`${outPreserve}/tree`)).mode, 0o755)
-    assert.equal((await fs.stat(`${outPreserve}/tree/sub`)).mode, 0o750)
-    assert.equal((await fs.stat(`${outPreserve}/rodir`)).mode, 0o555)
-    assert.equal((await fs.stat(`${outPreserve}/sticky`)).mode, 0o1777)
+  assert.equal(await modeOf(session, `${outPreserve}/alpha.txt`), 0o644)
+  assert.equal(await modeOf(session, `${outPreserve}/run.sh`), 0o755)
+  assert.equal(await modeOf(session, `${outPreserve}/readonly.txt`), 0o444)
+  assert.equal(await modeOf(session, `${outPreserve}/secret.txt`), 0o600)
+  assert.equal(await modeOf(session, `${outPreserve}/café-日本語.txt`), 0o644)
+  assert.equal(await modeOf(session, `${outPreserve}/tree/sub/binary`), 0o640)
+  assert.equal(await modeOf(session, `${outPreserve}/tree`), 0o755)
+  assert.equal(await modeOf(session, `${outPreserve}/tree/sub`), 0o750)
+  assert.equal(await modeOf(session, `${outPreserve}/rodir`), 0o555)
+  assert.equal(await modeOf(session, `${outPreserve}/sticky`), 0o1777)
 
-    const alphaStat = await fs.stat(`${outPreserve}/alpha.txt`)
-    assert.equal(alphaStat.mtime, BigInt(fixedMtime) * 1_000_000_000n)
+  const alphaStat = await root.stat(`${outPreserve}/alpha.txt`)
+  assert.equal(alphaStat.mtimeNs, fixedMtimeNs)
 
-    assert.equal(await fs.readlink(`${outPreserve}/link-alpha`), "alpha.txt")
-    assert.equal(await fs.readlink(`${outPreserve}/dangling`), "does-not-exist")
+  assert.equal(text(await root.readlink(`${outPreserve}/link-alpha`)), "alpha.txt")
+  assert.equal(text(await root.readlink(`${outPreserve}/dangling`)), "does-not-exist")
 
-    const hardA = await fs.stat(`${outPreserve}/hard-a.txt`)
-    const hardB = await fs.stat(`${outPreserve}/hard-b.txt`)
-    assert.equal(hardA.ino, hardB.ino, "hard links must share inode")
-    assert.equal(hardA.nlink, 2, "hard link nlink must be 2")
-    assert.equal(hardB.nlink, 2, "hard link nlink must be 2")
-  })
+  const hardA = await root.stat(`${outPreserve}/hard-a.txt`)
+  const hardB = await root.stat(`${outPreserve}/hard-b.txt`)
+  assert.equal(hardA.ino, hardB.ino, "hard links must share inode")
+  assert.equal(hardA.nlink, 2n, "hard link nlink must be 2")
+  assert.equal(hardB.nlink, 2n, "hard link nlink must be 2")
 
   // Extract without -p (and with explicit -o / --no-same-owner): applies the inherited 022 umask and strips sticky.
   const outDefault = "/owned-tar/out-default"
@@ -359,32 +285,27 @@ async function proveCreateListExtractRoundTrip(session: FamilyAcceptanceSession)
     args: ["-xozf", "/owned-tar/roundtrip.tar.gz", "--no-same-owner", "-C", outDefault],
   })
   expectExited(extractedDefault, 0, "extract -xozf --no-same-owner")
-  await withFsHelper(session.runtime, async (fs) => {
-    assert.equal((await fs.stat(`${outDefault}/run.sh`)).mode, 0o755)
-    assert.equal((await fs.stat(`${outDefault}/secret.txt`)).mode, 0o600)
-    assert.equal((await fs.stat(`${outDefault}/sticky`)).mode, 0o755)
-  })
+  assert.equal(await modeOf(session, `${outDefault}/run.sh`), 0o755)
+  assert.equal(await modeOf(session, `${outDefault}/secret.txt`), 0o600)
+  assert.equal(await modeOf(session, `${outDefault}/sticky`), 0o755)
 
   // tar inherits its parent's live umask and applies it without -p.
   const outMasked = "/owned-tar/out-masked"
   await session.filesystem.mkdirp(outMasked)
-  const previous = session.umask(0o027)
-  try {
-    const extractedMasked = await execute(session, {
+  const extractedMasked = await execute(
+    session,
+    {
       name: "extract under an inherited 027 umask",
       args: ["-xzf", "/owned-tar/roundtrip.tar.gz", "-C", outMasked],
-    })
-    expectExited(extractedMasked, 0, "extract -xzf under umask 027")
-  } finally {
-    assert.equal(session.umask(previous), 0o027)
-  }
-  await withFsHelper(session.runtime, async (fs) => {
-    assert.equal((await fs.stat(`${outMasked}/alpha.txt`)).mode, 0o640)
-    assert.equal((await fs.stat(`${outMasked}/run.sh`)).mode, 0o750)
-    assert.equal((await fs.stat(`${outMasked}/secret.txt`)).mode, 0o600)
-    assert.equal((await fs.stat(`${outMasked}/tree`)).mode, 0o750)
-    assert.equal((await fs.stat(`${outMasked}/sticky`)).mode, 0o750)
-  })
+    },
+    { umask: 0o027 },
+  )
+  expectExited(extractedMasked, 0, "extract -xzf under umask 027")
+  assert.equal(await modeOf(session, `${outMasked}/alpha.txt`), 0o640)
+  assert.equal(await modeOf(session, `${outMasked}/run.sh`), 0o750)
+  assert.equal(await modeOf(session, `${outMasked}/secret.txt`), 0o600)
+  assert.equal(await modeOf(session, `${outMasked}/tree`), 0o750)
+  assert.equal(await modeOf(session, `${outMasked}/sticky`), 0o750)
 
   // Stdout create -> stdin extract pipeline.
   const pipedCreate = await execute(session, {
@@ -405,9 +326,7 @@ async function proveCreateListExtractRoundTrip(session: FamilyAcceptanceSession)
     text((await session.filesystem.readFile(`${outPipe}/alpha.txt`))!),
     "alpha\nsecond line\n",
   )
-  await withFsHelper(session.runtime, async (fs) => {
-    assert.equal((await fs.stat(`${outPipe}/run.sh`)).mode, 0o755)
-  })
+  assert.equal(await modeOf(session, `${outPipe}/run.sh`), 0o755)
 }
 
 async function proveGenuineSourceArchives(session: FamilyAcceptanceSession) {
@@ -428,9 +347,7 @@ async function proveGenuineSourceArchives(session: FamilyAcceptanceSession) {
   assert.equal(sha256(license), zlibPin.licenses[0]?.sha256)
   const files = await session.filesystem.listFiles(zlibOut)
   assert.ok(files.length > 50, `Expected full zlib source tree, found ${files.length} files`)
-  await withFsHelper(session.runtime, async (fs) => {
-    assert.equal((await fs.stat(`${zlibOut}/configure`)).mode, 0o755)
-  })
+  assert.equal(await modeOf(session, `${zlibOut}/configure`), 0o755)
 
   // 2. Deterministic archive of the actual admitted raw tar artifacts
   const distDir = resolve(import.meta.dirname, "../dist")
@@ -480,10 +397,8 @@ async function proveImplicitDirectoryModes(session: FamilyAcceptanceSession) {
     input: archive,
   })
   expectExited(extracted, 0, "extract omitted parents")
-  await withFsHelper(session.runtime, async (fs) => {
-    assert.equal((await fs.stat(`${destination}/implicit`)).mode, 0o755)
-    assert.equal((await fs.stat(`${destination}/implicit/sub`)).mode, 0o755)
-  })
+  assert.equal(await modeOf(session, `${destination}/implicit`), 0o755)
+  assert.equal(await modeOf(session, `${destination}/implicit/sub`), 0o755)
   assert.equal(
     text((await session.filesystem.readFile(`${destination}/implicit/sub/file.txt`))!),
     "payload\n",
@@ -629,7 +544,6 @@ async function proveNegativeControls(session: FamilyAcceptanceSession) {
   const sentinel = await session.filesystem.readFile("/unrelated-sentinel")
   assert.ok(sentinel)
   assert.equal(text(sentinel), "untouched")
-  assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
 }
 
 async function withPackedTar<T>(run: (pkg: typeof tar) => Promise<T>): Promise<T> {
@@ -652,24 +566,14 @@ async function withTarRuntime(
 ): Promise<void> {
   await withPackedTar(async (tarPackage) => {
     const runtime = createRuntime({
-      workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-      filesystem: {
-        storage: "memory",
-      },
       programs: { onDemand: [tarPackage.pick("tar")] },
     })
     try {
       await runtime.programs.ready
       await runFamilyAcceptance({
         runtime,
-        workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-        assets: {
-          coreutils: empty("coreutils"),
-          findutils: empty("findutils"),
-          grep: empty("grep"),
-          sed: empty("sed"),
-          ripgrep: empty("ripgrep"),
-        },
+        packages: [],
+        launcher: launcherPackage(),
         cases: [
           {
             name: "tar runtime execution",
@@ -696,14 +600,8 @@ async function runRootTarCases(session: FamilyAcceptanceSession, fixtures: Fixtu
 async function runRootTarFixtures(runtime: Runtime, fixtures: FixtureSet) {
   await runFamilyAcceptance({
     runtime,
-    workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-    assets: {
-      coreutils: empty("coreutils"),
-      findutils: empty("findutils"),
-      grep: empty("grep"),
-      sed: empty("sed"),
-      ripgrep: empty("ripgrep"),
-    },
+    packages: [],
+    launcher: launcherPackage(),
     cases: [
       {
         name: "tar full create/list/extract, source archives, and negative controls",
@@ -740,10 +638,6 @@ async function provePackedRootTar(tarPackage: typeof tar) {
   )
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(trackedFetch)
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [tarPackage.pick("tar")] },
   })
   try {

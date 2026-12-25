@@ -2,16 +2,15 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { constants as osConstants } from "node:os"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import type { Runtime } from "@waffle-os/runtime"
+import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage } from "@waffle-os/runtime/programs"
+import { compileTestGuest } from "../../../tools/acceptance/test-guest.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { DASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import {
   buildShellTestFixtures,
   COMMON_POSIX_SHELL_CASES,
-  compileShellTestGuest,
   countPromptWrites,
-  createShellTestRuntime,
   EXIT_KIND,
   FIXTURE_BUILD_TIMEOUT_MS,
   makeShellFixturePackage,
@@ -50,7 +49,7 @@ let runtime: Runtime
 
 beforeAll(async () => {
   fixtures = buildShellTestFixtures()
-  runtime = createShellTestRuntime()
+  runtime = createRuntime()
   await runtime.programs.onDemand(dashPackage, makeShellFixturePackage(fixtures))
   await runtime.filesystem.mkdirp("/tmp")
 }, FIXTURE_BUILD_TIMEOUT_MS)
@@ -217,7 +216,7 @@ test(
   async () => {
     const name = "signal-record-guest"
     const wasm = resolve(fixtures.root, `${name}.wasm`)
-    compileShellTestGuest(resolve(import.meta.dirname, `${name}.c`), wasm)
+    compileTestGuest(resolve(import.meta.dirname, `${name}.c`), wasm)
     const path = `/bin/${name}`
     await runtime.programs.onDemand(
       defineProgramPackage({ name, programs: [{ path, wasm: pathToFileURL(wasm) }] }),

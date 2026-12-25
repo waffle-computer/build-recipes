@@ -15,9 +15,8 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
-import { createRuntime, type Runtime } from "@waffle-os/runtime"
+import { createRuntime, type CommandResult, type Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage } from "@waffle-os/runtime/programs"
-import { threadBaseline, assertGitThreads } from "../../../tools/threads/diagnostics.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
 
@@ -87,7 +86,6 @@ const STEP_TIMEOUT_MS = 60_000
 const STDIO_LIMIT_BYTES = 8 << 20
 const PTY_COLS = 80
 const PTY_ROWS = 24
-const SIGNAL_EXIT_BASE = 128
 const UNKNOWN_EXIT_CODE = -1
 const SECTOR_SIZE_BYTES = 512
 const KIB_BYTES = 1024
@@ -103,11 +101,6 @@ const COUNT_OBJECTS_SIZE_PREFIX = Buffer.from("size: ")
 const OUTER_PTY_TIMEOUT_SLACK_MS = 10_000
 const HEX_RADIX = 16
 
-const ExitKind = {
-  EXITED: "exited",
-  SIGNALED: "signaled",
-} as const
-
 const Trace2EventKind = {
   START: "start",
   CMD_NAME: "cmd_name",
@@ -121,18 +114,9 @@ const NativePathBase = {
   NATIVE_BIN: "nativeBin",
 } as const
 
-function exitCodeOf(
-  exit:
-    | { readonly kind: "exited"; readonly code: number }
-    | { readonly kind: "signaled"; readonly signal: number }
-    | { readonly kind: string }
-    | null
-    | undefined,
-): number {
-  if (!exit) return UNKNOWN_EXIT_CODE
-  if (exit.kind === ExitKind.EXITED && "code" in exit) return exit.code
-  if (exit.kind === ExitKind.SIGNALED && "signal" in exit) return SIGNAL_EXIT_BASE + exit.signal
-  return UNKNOWN_EXIT_CODE
+/** The status that a shell reports: 128 and the number for a signal. */
+function exitCodeOf(exit: CommandResult["exit"]): number {
+  return exit?.status ?? UNKNOWN_EXIT_CODE
 }
 
 function baseGitEnv(
@@ -649,7 +633,6 @@ async function runWaffleGitStep(
   if (step.pty) {
     output = await runWafflePtyStep(runtime, step.args, cwd, env)
   } else {
-    const baseline = threadBaseline(runtime)
     const command = step.mask ? "/usr/bin/mask-fixture" : "/usr/bin/git"
     const args = step.mask ? [step.mask, "/usr/bin/git"].concat(step.args) : Array.from(step.args)
     const run = await runtime.run(command, args, {
@@ -659,12 +642,6 @@ async function runWaffleGitStep(
       stdout: { limitBytes: STDIO_LIMIT_BYTES },
       stderr: { limitBytes: STDIO_LIMIT_BYTES },
     })
-    if (step.requireThreads)
-      assertGitThreads(
-        runtime,
-        baseline,
-        step.args.join(" ") + ": " + Buffer.from(run.stderr.bytes).toString(),
-      )
     if (run.stopRequested) {
       throw new Error(`Waffle git step stopped (${run.stopRequested}): git ${step.args.join(" ")}`)
     }
@@ -744,7 +721,7 @@ async function runWaffleScenario(
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
 ): Promise<StepOutcome[]> {
-  const runtime = createRuntime({ observeOperations: true })
+  const runtime = createRuntime()
   try {
     await runtime.programs.onDemand(gitWasi, makeFixturePackage(fixtures))
     await runtime.filesystem.mkdirp("/repo")

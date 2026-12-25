@@ -2,23 +2,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import {
-  createSharedControlAllocator,
-  createWorkerProcessTransport,
-  publishHostSpawn,
-  Signal,
-  WorkerPipeHost,
-  type ProcessExit,
-} from "@waffle-os/runtime/adapter/host"
-import {
-  createRuntimeTerminalCodec,
-  DescriptorTable,
-  ownerAttachmentPort,
-  SignalClaim,
-  WorkerProcessClient,
-  workerProcessPipeRegistry,
-  type WorkerProcessMessage,
-} from "@waffle-os/runtime/adapter/worker"
+import { RedirectKind, Signal, type Redirect } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
+import { withProgramAcceptance, type RunningProgram } from "../../../tools/acceptance/session.ts"
 import {
   defineProgramPackage,
   installPrograms,
@@ -46,12 +32,12 @@ const EXIT_KIND = {
   EXITED: "exited",
 } as const
 
-const PIPE_READ_RIGHTS = (1n << 1n) | (1n << 21n) | (1n << 27n)
-const PIPE_WRITE_RIGHTS = (1n << 6n) | (1n << 21n) | (1n << 27n)
+const STDOUT = 1
 const STREAM_CHUNK_BYTES = 4096
+/** Four times what a pipe holds. */
 const STREAM_CHUNK_COUNT = 64
-const TOTAL_STREAM_BYTES = STREAM_CHUNK_BYTES * STREAM_CHUNK_COUNT
-const STDOUT_PIPE_CAPACITY_BYTES = 65_536
+/** How long the host's writes stand still before the program counts as stuck. */
+const STUCK_MS = 250
 
 interface ReceivedHostRequest {
   readonly cmd: string
@@ -99,7 +85,7 @@ function loadHostctlPackage() {
 }
 
 async function withHostctlRuntime(body: (runtime: Runtime) => Promise<void>): Promise<void> {
-  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  const runtime = createRuntime()
   try {
     await installPrograms(runtime, [loadHostctlPackage()])
     await body(runtime)
@@ -298,132 +284,24 @@ async function runSigintCancelTest(runtime: Runtime): Promise<void> {
   }
 }
 
-async function spawnHostctlWithStdoutPipe(
+/** Runs `body` while `pkg list` writes to another pipe than the test's own. */
+function withPkgList(
   runtime: Runtime,
-  executable: string,
-  argv: string[],
-  options: { readonly closeReaderBeforeStart: boolean },
-): Promise<{
-  readonly exit: Promise<ProcessExit>
-  readonly signal: (sig: (typeof Signal)[keyof typeof Signal]) => Promise<void>
-  readonly waitForStdoutPipeFull: (timeoutMs?: number) => Promise<number>
-  readonly drainStdoutBytes: () => number
-  readonly dispose: () => Promise<void>
-}> {
-  const service = await runtime.processes()
-  const transport = createWorkerProcessTransport({
-    pid: runtime.identities.pid(),
-    job: runtime.identities.job(),
-    identity: runtime.identities.buffer,
-  })
-  transport.data = { filesystem: runtime.filesystem.createIdentity() }
-  await service.adoptRuntimeRoot(transport, { memory: [], output: () => {} })
-  const notices: WorkerProcessMessage[] = []
-  const descriptors = new DescriptorTable()
-  const pipes = new WorkerPipeHost({
-    allocateShared: createSharedControlAllocator(
-      service.rootControlGrant(transport.pid),
-      (buffer) => service.rootControlAllocated(transport.pid, buffer),
+  kind: Extract<Redirect["kind"], "broken-pipe" | "unread-pipe">,
+  body: (pkg: RunningProgram) => Promise<void>,
+): Promise<void> {
+  const options = { runtime, packages: [], launcher: launcherPackage() }
+  return withProgramAcceptance(options, (session) =>
+    body(
+      session.spawn({
+        executable: "/usr/bin/pkg",
+        argv: ["pkg", "list"],
+        cwd: "/",
+        env: { PATH: "/usr/bin:/bin", PWD: "/" },
+        redirects: [{ kind, fd: STDOUT }],
+      }),
     ),
-    transport,
-    registry: workerProcessPipeRegistry(transport),
-    notice: (handle) => ownerAttachmentPort(service.processOwner(transport.pid)).postPipe(handle),
-    pipe: { capacity: STDOUT_PIPE_CAPACITY_BYTES },
-  })
-  const [stdoutReader, stdoutWriter] = pipes.createPipe()
-  if (options.closeReaderBeforeStart) stdoutReader.close?.()
-  descriptors.openAt(
-    0,
-    {
-      kind: "terminal",
-      read: () => 0,
-      write: () => 0,
-      readiness: () => ({ readable: true, writable: false, hangup: true }),
-    },
-    PIPE_READ_RIGHTS,
-    0n,
   )
-  descriptors.openAt(1, stdoutWriter, PIPE_WRITE_RIGHTS, 0n)
-  descriptors.openAt(
-    2,
-    {
-      kind: "terminal",
-      read: () => 0,
-      write: (chunks) => chunks.reduce((sum, c) => sum + c.byteLength, 0),
-      readiness: () => ({ readable: false, writable: true, hangup: false }),
-    },
-    PIPE_WRITE_RIGHTS,
-    0n,
-  )
-  const client = new WorkerProcessClient({
-    transport,
-    descriptors,
-    codec: createRuntimeTerminalCodec({ descriptors, fallback: pipes.codec() }),
-    processOwner: service.processOwner(transport.pid),
-    signalClaim: SignalClaim.MAIN,
-    postMessage: (message) => notices.push(message),
-  })
-  const flush = async () => {
-    for (;;) {
-      const msg = notices.shift()
-      if (!msg) return
-      await service.runtimeMessage(msg, transport.pid)
-    }
-  }
-  const supervisor = await service.ready()
-  const child = await publishHostSpawn(client, transport.pid, {
-    executable,
-    argv,
-    env: { PATH: "/usr/bin:/bin", PWD: "/" },
-    cwd: "/",
-    job: -1,
-    fds: [
-      { child: 0, parent: 0 },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
-  })
-  await flush()
-  await service.admitted(child)
-  // Close parent's copy of stdoutWriter so only the child holds the write end.
-  descriptors.close(1)
-  const exit = supervisor.waitForExit(transport.pid, child).then(async (res) => {
-    client.wait(transport.pid, child)
-    await flush()
-    return res
-  })
-  return {
-    exit,
-    signal: (sig) => service.kill(child, sig),
-    waitForStdoutPipeFull: async (timeoutMs = 10_000) => {
-      const deadline = Date.now() + timeoutMs
-      for (;;) {
-        const state = stdoutReader.readiness()
-        const buffered = state.nbytes ?? 0
-        if (buffered >= STDOUT_PIPE_CAPACITY_BYTES) return buffered
-        if (Date.now() > deadline) {
-          throw new Error(
-            `Timed out waiting for stdout pipe to fill (${buffered}/${STDOUT_PIPE_CAPACITY_BYTES} bytes)`,
-          )
-        }
-        await new Promise((resolve) => setTimeout(resolve, 10))
-      }
-    },
-    drainStdoutBytes: () => {
-      let total = 0
-      const buf = new Uint8Array(16 * 1024)
-      for (;;) {
-        const n = stdoutReader.read([buf])
-        if (typeof n !== "number" || n <= 0) break
-        total += n
-      }
-      return total
-    },
-    dispose: async () => {
-      stdoutReader.close?.()
-      descriptors.dispose()
-    },
-  }
 }
 
 async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
@@ -434,34 +312,34 @@ async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
     sawCancel = outcome.cancelled
   })
   try {
-    const proc = await spawnHostctlWithStdoutPipe(runtime, "/usr/bin/pkg", ["pkg", "list"], {
-      closeReaderBeforeStart: true,
-    })
-    try {
-      const exit = await proc.exit
-      expect(exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 141 })
+    await withPkgList(runtime, RedirectKind.BROKEN_PIPE, async (pkg) => {
+      expect(await pkg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 141 })
       expect(sawCancel).toBe(true)
-    } finally {
-      await proc.dispose()
-    }
+    })
   } finally {
     await server.close()
   }
 }
 
+/** Resolves once something was sent and no more goes through. */
+async function standsStill(sent: () => number): Promise<void> {
+  for (;;) {
+    const before = sent()
+    await Bun.sleep(STUCK_MS)
+    if (before > 0 && sent() === before) return
+  }
+}
+
 async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
   let sawCancel = false
-  let resolveStarted!: () => void
-  const started = new Promise<void>((resolve) => {
-    resolveStarted = resolve
-  })
+  let sent = 0
   const payload = "x".repeat(STREAM_CHUNK_BYTES)
   const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
     const cancelPromise = waitForCancelOrClose()
     const streamTask = (async () => {
       for (let i = 0; i < STREAM_CHUNK_COUNT; i += 1) {
         await sendFrame({ type: "stdout", data: payload })
-        if (i === 0) resolveStarted()
+        sent += 1
       }
       await sendFrame({ type: "exit", code: 0 })
     })()
@@ -470,24 +348,13 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
     await streamTask.catch(() => {})
   })
   try {
-    const proc = await spawnHostctlWithStdoutPipe(runtime, "/usr/bin/pkg", ["pkg", "list"], {
-      closeReaderBeforeStart: false,
-    })
-    try {
-      await started
-      // Wait deterministically until the paused stdout pipe reaches full capacity / backpressure.
-      const bufferedBeforeInterrupt = await proc.waitForStdoutPipeFull()
-      expect(bufferedBeforeInterrupt).toBeGreaterThan(0)
-      await proc.signal(Signal.SIGINT)
-      const exit = await proc.exit
-      expect(exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 130 })
+    // Its pipe holds less than the host sends, so it cannot reach the host's exit frame.
+    await withPkgList(runtime, RedirectKind.UNREAD_PIPE, async (pkg) => {
+      await standsStill(() => sent)
+      await pkg.signal(Signal.SIGINT)
+      expect(await pkg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 130 })
       expect(sawCancel).toBe(true)
-      const delivered = proc.drainStdoutBytes()
-      expect(delivered).toBeGreaterThan(0)
-      expect(delivered).toBeLessThan(TOTAL_STREAM_BYTES)
-    } finally {
-      await proc.dispose()
-    }
+    })
   } finally {
     await server.close()
   }

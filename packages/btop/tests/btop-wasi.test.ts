@@ -2,11 +2,9 @@ import assert from "node:assert/strict"
 import { join } from "node:path"
 import { stripVTControlCharacters } from "node:util"
 import { test } from "bun:test"
+import { createRuntime } from "@waffle-os/runtime"
 import { installPrograms } from "@waffle-os/runtime/programs"
-import {
-  loadStagedProgramPackage,
-  programThreadRuntime,
-} from "../../../tools/family-runtime-helpers.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { packageRoot } from "../scripts/source.ts"
@@ -27,7 +25,7 @@ test("the staged threaded btop reports the upstream version and handles argument
     distDir: join(packageRoot, "dist"),
     programs: artifacts.programs,
   })
-  const runtime = programThreadRuntime()
+  const runtime = createRuntime()
   try {
     await installPrograms(runtime, [catalog])
     for (const [arg, status, output] of [

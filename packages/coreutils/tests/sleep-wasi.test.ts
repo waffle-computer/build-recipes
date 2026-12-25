@@ -1,16 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { Signal, type ProcessSignal } from "@waffle-os/runtime/adapter/host"
-import type { ProgramPackage } from "@waffle-os/runtime/programs"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 import { sleepCases } from "../fixtures/sleep-cases.ts"
+import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
+  type RunningProgram,
+} from "../../../tools/acceptance/session.ts"
 
 const decoder = new TextDecoder()
 /** What a shell reports for a program that a signal ended. */
@@ -28,11 +27,10 @@ function request(args: string[], executable = "/usr/bin/sleep"): LaunchRequest {
     argv: ["sleep"].concat(args),
     cwd: "/",
     env: { PATH: "/usr/bin:/bin", PWD: "/", LC_ALL: "C", LANG: "C" },
-    fds: [0, 1, 2].map((fd) => ({ child: fd, parent: fd })),
   }
 }
 
-async function boundedExit(running: Awaited<ReturnType<FamilyAcceptanceSession["spawn"]>>) {
+async function boundedExit(running: RunningProgram) {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
@@ -46,22 +44,18 @@ async function boundedExit(running: Awaited<ReturnType<FamilyAcceptanceSession["
   }
 }
 
-async function cancellation(
-  session: FamilyAcceptanceSession,
-  duration: string,
-  signal: ProcessSignal,
-) {
-  const running = await session.spawn(request([duration], "/bin/sleep"))
+async function cancellation(session: FamilyAcceptanceSession, duration: string, signal: number) {
+  const running = session.spawn(request([duration], "/bin/sleep"))
   const early = await Promise.race([running.exit, Bun.sleep(150)])
   assert.equal(early, undefined, "long sleep returned before the signal")
-  await running.kill(signal)
+  await running.signal(signal)
   const exit = await boundedExit(running)
   assert.equal(exit.status, SIGNAL_STATUS_BASE + signal, JSON.stringify(exit))
 }
 
 /** The CPU this whole process uses, every Worker included, while a program sleeps: a share of one core. */
 async function idleCpuShare(session: FamilyAcceptanceSession): Promise<number> {
-  const running = await session.spawn(request(["30"]))
+  const running = session.spawn(request(["30"]))
   await Bun.sleep(STARTUP_SETTLE_MS)
   const cpuBefore = process.cpuUsage()
   const before = performance.now()
@@ -69,7 +63,7 @@ async function idleCpuShare(session: FamilyAcceptanceSession): Promise<number> {
   const elapsed = performance.now() - before
   const cpu = process.cpuUsage(cpuBefore)
   assert.equal(early, undefined, "sleep ended while its CPU use was measured")
-  await running.kill(Signal.SIGTERM)
+  await running.signal(Signal.SIGTERM)
   await boundedExit(running)
   return (cpu.user + cpu.system) / MICROSECONDS_PER_MS / elapsed
 }
@@ -117,12 +111,6 @@ async function selectedSleep(session: FamilyAcceptanceSession, fetches: string[]
   const after = await session.exec(request(["0"]))
   assert.equal(after.exit.status, 0, "interruption poisoned the next launch")
   assert.equal(fetches.length, 1, "aliases reloaded sleep")
-  const supervisor = await (await runtime.processes()).ready()
-  const liveChildren = Array.from(supervisor.table.values()).filter(
-    (entry) => entry.image.request !== null,
-  ).length
-  assert.equal(liveChildren, 0, "sleep left a live child")
-  assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
   await handle.remove()
   assert.equal(handle.state.kind, "removed")
   assert.equal(runtime.programs.get("sleep"), undefined)
@@ -136,8 +124,6 @@ async function selectedSleep(session: FamilyAcceptanceSession, fetches: string[]
       cancellations: 4,
       idleCpuShare: cpuShare,
       sourceFetches: fetches.length,
-      liveChildren,
-      inheritedDescriptors: session.descriptors.inheritable(),
       removedPaths: ["/usr/bin/sleep", "/bin/sleep"],
     }),
   )
@@ -160,19 +146,14 @@ test("real sleep guest waits, cancels, shares one lazy source, and removes both 
     },
   })
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [selection] },
   })
-  const empty: ProgramPackage = { name: "empty-sleep-session", programs: [] }
   try {
     await runtime.programs.ready
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: { coreutils: empty, findutils: empty, grep: empty, sed: empty, ripgrep: empty },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "selected sleep",

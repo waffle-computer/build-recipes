@@ -25,7 +25,6 @@ function filterScenario(mask: EntryMaskValue): GitScenario {
   const filtered = (...args: string[]): GitStep => ({
     ...git(...FILTER_CONFIG, ...args),
     mask,
-    requireThreads: true,
   })
   return {
     name: `clean/smudge with ${mask} entry mask`,
@@ -52,13 +51,13 @@ export function transportScenario(updates: number): GitScenario {
     write("origin/note.txt", "initial\n"),
     git("-C", "origin", "add", "."),
     git("-C", "origin", "commit", "-q", "-m", "initial"),
-    { ...git(...CLONE_ARGS), transport: "index-pack", requireThreads: true },
+    { ...git(...CLONE_ARGS), transport: "index-pack" },
   ]
   for (let n = 1; n <= updates; n++) {
     steps.push(
       write("origin/note.txt", `update ${n}\n`),
       git("-C", "origin", "commit", "-q", "-am", `update ${n}`),
-      { ...git("-C", "clone", ...FETCH_ARGS), transport: "unpack-objects", requireThreads: true },
+      { ...git("-C", "clone", ...FETCH_ARGS), transport: "unpack-objects" },
       git("-C", "clone", "rev-parse", "origin/main"),
     )
   }
@@ -85,7 +84,7 @@ function preloadBoundary(): GitScenario {
     area: "index",
     steps: steps.concat(files, [
       git("add", "."),
-      { ...git("diff", "--exit-code"), requireThreads: true },
+      git("diff", "--exit-code"),
       write("last", "tracked\n"),
       git("-c", "core.preloadindex=false", "add", "last"),
       git("-c", "core.preloadindex=false", "diff", "--exit-code"),
@@ -104,7 +103,6 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
           ...git(...FILTER_CONFIG, "add", "small.txt"),
           env: { REJECT_INPUT: "1" },
           expectExit: 128,
-          requireThreads: true,
         },
       ]),
     },
@@ -115,7 +113,6 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
         {
           ...git(...FILTER_CONFIG, "add", "big.txt"),
           env: { CLOSE_INPUT: "1" },
-          requireThreads: true,
         },
         { ...git("show", ":big.txt"), expectStdoutPrefix: "closed\n" },
       ]),

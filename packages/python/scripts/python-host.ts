@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { resolve } from "node:path"
+import { readdirSync, readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
 import { createRuntime } from "@waffle-os/runtime"
-import { nodeWorkers, waitStatus } from "@waffle-os/runtime/adapter/node"
 import { PYTHON_ARGV0 } from "../src/stdlib-tar.ts"
 
 // Platforms/WASI supplies an absolute path from python.sh and a relative one from make.
@@ -10,17 +10,28 @@ assert.ok(checkout && program, "Expected the CPython checkout, argv0 and interpr
 assert.equal(argv0, PYTHON_ARGV0)
 assert.equal(resolve(program), checkout + argv0)
 
-const mount = "/checkout"
-const workers = nodeWorkers()
-const runtime = createRuntime({
-  workers,
-  mounts: [
-    { type: "tmpfs", at: "/" },
-    { type: "host", at: mount, hostPath: checkout, readOnly: true },
-  ],
-})
+/** What the interpreter reads: itself, the library, and the files that the build has generated beside it. */
+const TREES = [dirname(argv0), "/Lib"]
+const READ = /\.(?:py|json|txt|wasm)$/
+
+const runtime = createRuntime()
+
+/** The guest gets a copy, so a run cannot change the build. */
+async function copyTree(tree: string): Promise<void> {
+  const entries = readdirSync(checkout + tree, { recursive: true, withFileTypes: true })
+  for (const entry of entries) {
+    if (!entry.isFile() || !READ.test(entry.name)) continue
+    const host = resolve(entry.parentPath, entry.name)
+    const guest = host.slice(resolve(checkout!).length)
+    await runtime.filesystem.mkdirp(dirname(guest))
+    const mode = guest === argv0 ? 0o755 : 0o644
+    await runtime.filesystem.writeFile(guest, new Uint8Array(readFileSync(host)), { mode })
+  }
+}
+
 try {
-  const { exit, stopRequested } = await runtime.run(mount + argv0, args, {
+  for (const tree of TREES) await copyTree(tree)
+  const { exit, stopRequested } = await runtime.run(argv0, args, {
     cwd: "/",
     env: { PYTHONDONTWRITEBYTECODE: "1" },
     stdout: { limitBytes: 0, onChunk: (bytes) => void process.stdout.write(bytes) },
@@ -29,8 +40,7 @@ try {
   })
   assert.ok(exit && !stopRequested, `CPython stopped during the build: ${stopRequested}`)
   if (exit.status === null) console.error(`Cannot start ${argv0}: ${exit.error}`)
-  process.exitCode = waitStatus(exit)
+  process.exitCode = exit.status ?? 126
 } finally {
   await runtime.dispose()
-  await workers.exited()
 }

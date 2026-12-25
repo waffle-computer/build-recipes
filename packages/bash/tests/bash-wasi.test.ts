@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { constants as osConstants } from "node:os"
 import { resolve } from "node:path"
-import type { Runtime } from "@waffle-os/runtime"
+import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { BASH_PROGRAM_ID, FAMILY } from "../../../tools/release-schema.ts"
 import {
@@ -11,7 +11,6 @@ import {
   COMMON_POSIX_SHELL_CASES,
   countLineRedrawWrites,
   countPromptWrites,
-  createShellTestRuntime,
   EXIT_KIND,
   FIXTURE_BUILD_TIMEOUT_MS,
   makeShellFixturePackage,
@@ -46,7 +45,7 @@ let runtime: Runtime
 
 beforeAll(async () => {
   fixtures = buildShellTestFixtures()
-  runtime = createShellTestRuntime()
+  runtime = createRuntime()
   await runtime.programs.onDemand(bashPackage, makeShellFixturePackage(fixtures))
   await runtime.filesystem.mkdirp("/tmp")
 }, FIXTURE_BUILD_TIMEOUT_MS)

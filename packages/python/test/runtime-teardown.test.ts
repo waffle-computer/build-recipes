@@ -14,7 +14,6 @@ import {
   toReleaseStdlibDescriptor,
 } from "../scripts/stdlib.ts"
 import { PYTHON_PRODUCER_SCHEMA } from "../../../tools/payloads/python-descriptor.ts"
-import { liveNodeWorkers } from "./node-worker-host.ts"
 import { runWithNodeRuntimeSession } from "./runtime.ts"
 
 function minimalWasmGuest(): Uint8Array {
@@ -89,7 +88,7 @@ async function createMinimalStagedPythonPackage(root: string): Promise<void> {
   })
 }
 
-test("failed installation and payload disposal still close Node workers and the asset server", async () => {
+test("failed installation and payload disposal still close the asset server", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "waffle-python-runtime-teardown-"))
   try {
     await createMinimalStagedPythonPackage(scratch)
@@ -113,7 +112,6 @@ test("failed installation and payload disposal still close Node workers and the 
       ),
       /SuppressedError|simulated (?:installation|payload) disposal failure/,
     )
-    assert.equal(liveNodeWorkers(), 0, "Node workers must shut down even when disposal fails")
     assert.ok(capturedOrigin.length > 0)
     await assert.rejects(fetch(new URL("/dist/python-build.json", capturedOrigin)))
   } finally {

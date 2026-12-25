@@ -3,16 +3,13 @@ import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { spyOn, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { jqWasiDepthLimit, packageRoot } from "../scripts/build-config.ts"
 import { jqCases } from "./jq-cases.ts"
@@ -25,7 +22,6 @@ const jq = loadStagedProgramPackage({
 })
 
 const decoder = new TextDecoder()
-const empty = (name: string) => ({ name, programs: [] })
 const selectedNames = new Set([
   "version flag",
   "raw top-level string",
@@ -53,11 +49,7 @@ interface JqRunOptions {
   readonly omitPwd?: boolean
 }
 
-function makeRequest(
-  session: FamilyAcceptanceSession,
-  args: readonly string[],
-  options: JqRunOptions = {},
-): LaunchRequest {
+function makeRequest(args: readonly string[], options: JqRunOptions = {}): LaunchRequest {
   const baseEnv: Record<string, string> = options.omitPwd
     ? { PATH: "/usr/bin:/bin", NO_COLOR: "1" }
     : { PATH: "/usr/bin:/bin", PWD: options.cwd ?? "/", NO_COLOR: "1" }
@@ -66,25 +58,16 @@ function makeRequest(
     argv: ["jq"].concat(args),
     cwd: options.cwd ?? "/",
     env: { ...baseEnv, ...options.env },
-    fds: [
-      { child: 0, parent: session.filledPipe(options.stdin ?? "") },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
+    stdin: options.stdin ?? "",
   }
 }
 
-async function runJq(
+function runJq(
   session: FamilyAcceptanceSession,
   args: readonly string[],
   options: JqRunOptions = {},
 ) {
-  const launched = makeRequest(session, args, options)
-  try {
-    return await session.exec(launched)
-  } finally {
-    session.descriptors.close(launched.fds[0]!.parent)
-  }
+  return session.exec(makeRequest(args, options))
 }
 
 async function proveOracleParity(session: FamilyAcceptanceSession) {
@@ -244,21 +227,11 @@ async function proveBoundedDepthInWorker(session: FamilyAcceptanceSession) {
 }
 
 async function proveInterruption(session: FamilyAcceptanceSession) {
-  session.resetOutput()
-  const launched = makeRequest(session, [
-    "-n",
-    "-r",
-    "--unbuffered",
-    '"jq-interrupt-ready", (while(true; . + 1) | empty)',
-  ])
-  try {
-    const running = await session.spawn(launched)
-    await session.waitForOutput("jq-interrupt-ready\n")
-    await running.interrupt()
-    assert.deepEqual(await running.exit, { kind: "signaled", code: 2, status: 130 })
-  } finally {
-    session.descriptors.close(launched.fds[0]!.parent)
-  }
+  const filter = '"jq-interrupt-ready", (while(true; . + 1) | empty)'
+  const running = session.spawn(makeRequest(["-n", "-r", "--unbuffered", filter]))
+  await running.waitForOutput("jq-interrupt-ready\n")
+  await running.signal(Signal.SIGINT)
+  assert.deepEqual(await running.exit, { kind: "signaled", code: 2, status: 130 })
 }
 
 async function proveJq(session: FamilyAcceptanceSession) {
@@ -286,10 +259,6 @@ test("optional jq catalog loads lazily and runs through the prepared runtime", a
   )
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(trackedFetch)
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [jq.pick("jq")] },
   })
   try {
@@ -298,14 +267,8 @@ test("optional jq catalog loads lazily and runs through the prepared runtime", a
     assert.equal(runtime.programs.get("jq")?.state.kind, "registered")
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: empty("coreutils"),
-        findutils: empty("findutils"),
-        grep: empty("grep"),
-        sed: empty("sed"),
-        ripgrep: empty("ripgrep"),
-      },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [{ name: "real jq 1.8.2 through onDemand", family: "coreutils", run: proveJq }],
     })
     assert.equal(downloads, 1)
@@ -359,7 +322,6 @@ test("admitted jq raw artifacts pass verification and execute through the instal
   )
 
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
     programs: { onDemand: [jq.pick("jq")] },
   })
   try {

@@ -2,17 +2,19 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { FilesystemClient } from "@waffle-os/runtime/adapter/worker"
 import {
+  closed,
+  RedirectKind,
+  type LaunchRequest,
+  type Redirect,
+} from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
+import {
+  openInput,
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 
 const grep = loadStagedProgramPackage({
   name: "grep",
@@ -22,7 +24,6 @@ const grep = loadStagedProgramPackage({
 
 const decoder = new TextDecoder()
 const encoder = new TextEncoder()
-const empty = (name: string) => ({ name, programs: [] })
 
 interface GrepCase {
   readonly name: string
@@ -71,22 +72,27 @@ async function writeFixtureSymlinks(
   cwd: string,
   symlinks: Readonly<Record<string, string>>,
 ): Promise<void> {
-  const admin = new FilesystemClient(
-    session.runtime.filesystem.connect(session.runtime.filesystem.createIdentity()),
-  )
-  try {
-    const root = admin.preopen("/")
-    for (const [relativePath, target] of Object.entries(symlinks)) {
-      const fullPath = `${cwd}/${relativePath}`.replace(/^\/+/, "")
-      const resolved = admin.resolve(root, fullPath, false)
-      assert.ok(
-        typeof resolved === "object",
-        `resolve ${fullPath}: errno ${JSON.stringify(resolved)}`,
-      )
-      assert.equal(admin.symlink(resolved, target), 0, `symlink ${fullPath}`)
-    }
-  } finally {
-    admin.dispose()
+  const root = await session.filesystem.root("/")
+  for (const [relativePath, target] of Object.entries(symlinks))
+    await root.symlink(target, `${cwd}/${relativePath}`)
+}
+
+interface GrepOptions {
+  readonly executable?: string
+  readonly cwd?: string
+  readonly env?: Readonly<Record<string, string>>
+  readonly stdin?: LaunchRequest["stdin"]
+  readonly redirects?: readonly Redirect[]
+}
+
+function grepRequest(args: readonly string[], options: GrepOptions = {}): LaunchRequest {
+  return {
+    executable: options.executable ?? "/usr/bin/grep",
+    argv: ["grep"].concat(args),
+    cwd: options.cwd ?? "/",
+    env: options.env ?? { PATH: "/usr/bin:/bin", LC_ALL: "C" },
+    stdin: options.stdin,
+    redirects: options.redirects,
   }
 }
 
@@ -95,60 +101,44 @@ async function runCase(session: FamilyAcceptanceSession, fixture: GrepCase, inde
   await session.filesystem.mkdirp(cwd)
   if (fixture.files) await writeFixtureFiles(session, cwd, fixture.files)
   if (fixture.symlinks) await writeFixtureSymlinks(session, cwd, fixture.symlinks)
-  const stdinBytes = fixture.stdin ?? ""
-  const stdinFd = session.filledPipe(stdinBytes)
-  const fds = fixture.closeStdout
-    ? [
-        { child: 0, parent: stdinFd },
-        { child: 2, parent: 2 },
-      ]
-    : [
-        { child: 0, parent: stdinFd },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ]
-  const launched: LaunchRequest = {
-    executable: fixture.executable ?? "/usr/bin/grep",
-    argv: ["grep"].concat(fixture.args),
+  const launched = grepRequest(fixture.args, {
+    executable: fixture.executable,
     cwd,
-    env: fixture.env ? { ...fixture.env } : { PATH: "/usr/bin:/bin", PWD: cwd, LC_ALL: "C" },
-    fds,
+    env: fixture.env ?? { PATH: "/usr/bin:/bin", PWD: cwd, LC_ALL: "C" },
+    stdin: fixture.stdin,
+    redirects: fixture.closeStdout ? closed(1) : [],
+  })
+  const result = await bounded(fixture.name, session.exec(launched))
+  const stdout = decoder.decode(result.stdout)
+  const stderr = decoder.decode(result.stderr)
+  assert.deepEqual(
+    result.exit,
+    { kind: "exited", code: fixture.expectedExit, status: fixture.expectedExit },
+    `${fixture.name}: exit (stderr=${JSON.stringify(stderr)})`,
+  )
+  if (fixture.expectedStdout !== undefined) {
+    assert.equal(stdout, fixture.expectedStdout, `${fixture.name}: stdout`)
   }
-  try {
-    const result = await bounded(fixture.name, session.exec(launched))
-    const stdout = decoder.decode(result.stdout)
-    const stderr = decoder.decode(result.stderr)
-    assert.deepEqual(
-      result.exit,
-      { kind: "exited", code: fixture.expectedExit, status: fixture.expectedExit },
-      `${fixture.name}: exit (stderr=${JSON.stringify(stderr)})`,
+  if (fixture.expectedStdoutLinesSorted !== undefined) {
+    const actualLines = stdout
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .toSorted()
+    const expectedLines = fixture.expectedStdoutLinesSorted.toSorted()
+    assert.deepEqual(actualLines, expectedLines, `${fixture.name}: sorted stdout lines`)
+  }
+  if (fixture.stderrPresent !== undefined) {
+    assert.equal(
+      stderr.length > 0,
+      fixture.stderrPresent,
+      `${fixture.name}: stderr=${JSON.stringify(stderr)}`,
     )
-    if (fixture.expectedStdout !== undefined) {
-      assert.equal(stdout, fixture.expectedStdout, `${fixture.name}: stdout`)
-    }
-    if (fixture.expectedStdoutLinesSorted !== undefined) {
-      const actualLines = stdout
-        .split("\n")
-        .filter((line) => line.length > 0)
-        .toSorted()
-      const expectedLines = fixture.expectedStdoutLinesSorted.toSorted()
-      assert.deepEqual(actualLines, expectedLines, `${fixture.name}: sorted stdout lines`)
-    }
-    if (fixture.stderrPresent !== undefined) {
-      assert.equal(
-        stderr.length > 0,
-        fixture.stderrPresent,
-        `${fixture.name}: stderr=${JSON.stringify(stderr)}`,
-      )
-    }
-    if (fixture.stderrIncludes !== undefined) {
-      assert.ok(
-        stderr.includes(fixture.stderrIncludes),
-        `${fixture.name}: expected stderr to include ${JSON.stringify(fixture.stderrIncludes)}, got ${JSON.stringify(stderr)}`,
-      )
-    }
-  } finally {
-    session.descriptors.close(stdinFd)
+  }
+  if (fixture.stderrIncludes !== undefined) {
+    assert.ok(
+      stderr.includes(fixture.stderrIncludes),
+      `${fixture.name}: expected stderr to include ${JSON.stringify(fixture.stderrIncludes)}, got ${JSON.stringify(stderr)}`,
+    )
   }
 }
 
@@ -759,93 +749,31 @@ async function proveQuietEarlyBail(session: FamilyAcceptanceSession): Promise<vo
   await session.filesystem.writeFile("/quiet-bail/hit.txt", "hit\n")
   await session.filesystem.writeFile("/quiet-bail/tree/a.txt", "hit\n")
   await session.filesystem.writeFile("/quiet-bail/tree/b.txt", "miss\n")
-  const [reader, writer] = session.pipe()
-  const stdinFd = session.descriptors.open(reader, 2n | 0x0820_0000n, 0n)
-  const openPipeLaunch: LaunchRequest = {
-    executable: "/usr/bin/grep",
-    argv: ["grep", "-q", "hit", "/quiet-bail/hit.txt", "-"],
-    cwd: "/",
-    env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
-    fds: [
-      { child: 0, parent: stdinFd },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
+  const silent = async (label: string, request: LaunchRequest) => {
+    const result = await bounded(label, session.exec(request))
+    assert.deepEqual(result.exit, { kind: "exited", code: 0, status: 0 }, label)
+    assert.equal(decoder.decode(result.stdout), "", label)
+    assert.equal(decoder.decode(result.stderr), "", label)
   }
-  try {
-    const result = await bounded(
-      "quiet stops before open stdin",
-      session.exec(openPipeLaunch),
-      5_000,
-    )
-    assert.deepEqual(result.exit, { kind: "exited", code: 0, status: 0 })
-    assert.equal(decoder.decode(result.stdout), "")
-    assert.equal(decoder.decode(result.stderr), "")
-  } finally {
-    writer.close?.()
-    session.descriptors.close(stdinFd)
-  }
-  const [listReader, listWriter] = session.pipe()
-  const listStdinFd = session.descriptors.open(listReader, 2n | 0x0820_0000n, 0n)
-  const hitChunk = encoder.encode("hit\n")
-  assert.equal(listWriter.write([hitChunk]), hitChunk.length)
-  try {
-    const result = await bounded(
-      "-L stops reading open stdin on first match",
-      session.exec({
-        executable: "/usr/bin/grep",
-        argv: ["grep", "-L", "hit"],
-        cwd: "/",
-        env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
-        fds: [
-          { child: 0, parent: listStdinFd },
-          { child: 1, parent: 1 },
-          { child: 2, parent: 2 },
-        ],
-      }),
-      5_000,
-    )
-    assert.deepEqual(result.exit, { kind: "exited", code: 0, status: 0 })
-    assert.equal(decoder.decode(result.stdout), "")
-    assert.equal(decoder.decode(result.stderr), "")
-  } finally {
-    listWriter.close?.()
-    session.descriptors.close(listStdinFd)
-  }
-  const followups: readonly { readonly label: string; readonly argv: readonly string[] }[] = [
-    {
-      label: "quiet stops before later missing operand",
-      argv: ["grep", "-q", "hit", "/quiet-bail/hit.txt", "/quiet-bail/absent.txt"],
-    },
-    {
-      label: "quiet recursive stops cleanly on first matching file",
-      argv: ["grep", "-qr", "hit", "/quiet-bail/tree"],
-    },
-  ]
-  for (const item of followups) {
-    const emptyStdin = session.filledPipe("")
-    try {
-      const result = await bounded(
-        item.label,
-        session.exec({
-          executable: "/usr/bin/grep",
-          argv: Array.from(item.argv),
-          cwd: "/",
-          env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
-          fds: [
-            { child: 0, parent: emptyStdin },
-            { child: 1, parent: 1 },
-            { child: 2, parent: 2 },
-          ],
-        }),
-      )
-      assert.deepEqual(result.exit, { kind: "exited", code: 0, status: 0 }, item.label)
-      assert.equal(decoder.decode(result.stdout), "", item.label)
-      assert.equal(decoder.decode(result.stderr), "", item.label)
-    } finally {
-      session.descriptors.close(emptyStdin)
-    }
-  }
+  await silent(
+    "quiet stops before open stdin",
+    grepRequest(["-q", "hit", "/quiet-bail/hit.txt", "-"], { stdin: openInput().stdin }),
+  )
+  const input = openInput()
+  const listed = silent(
+    "-L stops reading open stdin on first match",
+    grepRequest(["-L", "hit"], { stdin: input.stdin }),
+  )
+  await input.write("hit\n")
+  await listed
+  await silent(
+    "quiet stops before later missing operand",
+    grepRequest(["-q", "hit", "/quiet-bail/hit.txt", "/quiet-bail/absent.txt"]),
+  )
+  await silent(
+    "quiet recursive stops cleanly on first matching file",
+    grepRequest(["-qr", "hit", "/quiet-bail/tree"]),
+  )
 }
 
 async function proveBrokenStdoutPipe(session: FamilyAcceptanceSession): Promise<void> {
@@ -858,34 +786,17 @@ async function proveBrokenStdoutPipe(session: FamilyAcceptanceSession): Promise<
       stdin: "",
     },
   ] as const
-  for (const scenario of scenarios) {
-    const [reader, writer] = session.pipe()
-    const stdinFd = session.filledPipe(scenario.stdin)
-    const stdoutFd = session.descriptors.open(writer, 0x40n | 0x0820_0000n, 0n)
-    reader.close?.()
-    const launched: LaunchRequest = {
-      executable: "/usr/bin/grep",
-      argv: ["grep"].concat(scenario.args),
-      cwd: "/",
-      env: { PATH: "/usr/bin:/bin", LC_ALL: "C" },
-      fds: [
-        { child: 0, parent: stdinFd },
-        { child: 1, parent: stdoutFd },
-        { child: 2, parent: 2 },
-      ],
-    }
-    try {
-      const result = await bounded(scenario.label, session.exec(launched))
-      assert.equal(
-        result.exit.status,
-        141,
-        `${scenario.label}: expected status 141, got ${JSON.stringify(result.exit)} stderr=${JSON.stringify(decoder.decode(result.stderr))}`,
-      )
-      assert.equal(decoder.decode(result.stderr), "", `${scenario.label}: stderr must be empty`)
-    } finally {
-      session.descriptors.close(stdinFd)
-      session.descriptors.close(stdoutFd)
-    }
+  const redirects = [{ kind: RedirectKind.BROKEN_PIPE, fd: 1 }]
+  for (const { label, args, stdin } of scenarios) {
+    const request = grepRequest(args, { stdin, redirects })
+    const result = await bounded(label, session.exec(request))
+    const stderr = decoder.decode(result.stderr)
+    assert.equal(
+      result.exit.status,
+      141,
+      `${label}: expected status 141, got ${JSON.stringify(result.exit)} stderr=${JSON.stringify(stderr)}`,
+    )
+    assert.equal(stderr, "", `${label}: stderr must be empty`)
   }
 }
 
@@ -945,55 +856,28 @@ async function proveRuntimeProcCwd(session: FamilyAcceptanceSession): Promise<vo
     },
   ]
   for (const entry of cases) {
-    const stdinFd = session.filledPipe("")
-    const launched: LaunchRequest = {
-      executable: "/usr/bin/grep",
-      argv: ["grep"].concat(entry.args),
-      cwd: entry.cwd,
-      env: entry.env,
-      fds: [
-        { child: 0, parent: stdinFd },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    }
-    try {
-      const result = await bounded(entry.label, session.exec(launched))
-      assert.deepEqual(
-        result.exit,
-        { kind: "exited", code: 0, status: 0 },
-        `${entry.label}: stderr=${JSON.stringify(decoder.decode(result.stderr))}`,
-      )
-      assert.equal(decoder.decode(result.stdout), entry.expectedStdout, entry.label)
-      assert.equal(decoder.decode(result.stderr), "", entry.label)
-    } finally {
-      session.descriptors.close(stdinFd)
-    }
+    const { label, args, cwd, env } = entry
+    const result = await bounded(label, session.exec(grepRequest(args, { cwd, env })))
+    const stderr = decoder.decode(result.stderr)
+    assert.deepEqual(
+      result.exit,
+      { kind: "exited", code: 0, status: 0 },
+      `${label}: stderr=${JSON.stringify(stderr)}`,
+    )
+    assert.equal(decoder.decode(result.stdout), entry.expectedStdout, label)
+    assert.equal(stderr, "", label)
   }
 }
 
 async function proveDevFd7(session: FamilyAcceptanceSession): Promise<void> {
-  const seven = session.filledPipe("one\ntwo\n")
-  const launched: LaunchRequest = {
-    executable: "/usr/bin/grep",
-    argv: ["grep", "tw", "/dev/fd/7"],
-    cwd: "/",
-    env: { PATH: "/usr/bin:/bin", PWD: "/", LC_ALL: "C" },
-    fds: [
-      { child: 0, parent: 0 },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-      { child: 7, parent: seven },
-    ],
-  }
-  try {
-    const result = await bounded("/dev/fd/7", session.exec(launched))
-    assert.deepEqual(result.exit, { kind: "exited", code: 0, status: 0 })
-    assert.equal(decoder.decode(result.stdout), "two\n")
-    assert.equal(decoder.decode(result.stderr), "")
-  } finally {
-    session.descriptors.close(seven)
-  }
+  await session.filesystem.writeFile("/seven.txt", "one\ntwo\n")
+  const request = grepRequest(["tw", "/dev/fd/7"], {
+    redirects: [{ kind: RedirectKind.PIPE, fd: 7, path: "/seven.txt" }],
+  })
+  const result = await bounded("/dev/fd/7", session.exec(request))
+  assert.deepEqual(result.exit, { kind: "exited", code: 0, status: 0 })
+  assert.equal(decoder.decode(result.stdout), "two\n")
+  assert.equal(decoder.decode(result.stderr), "")
 }
 
 async function runCaseBatch(
@@ -1008,24 +892,14 @@ async function runCaseBatch(
 
 test("FreeBSD grep WASI binary passes core usage cases, real-world flags, EISDIR, symlinks, and /dev/fd/N", async () => {
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [grep] },
   })
   try {
     await bounded("grep catalog ready", runtime.programs.ready)
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: empty("coreutils"),
-        findutils: empty("findutils"),
-        grep: empty("grep"),
-        sed: empty("sed"),
-        ripgrep: empty("ripgrep"),
-      },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "core grep usage contract",
@@ -1470,30 +1344,13 @@ async function runParityVector(
   session: FamilyAcceptanceSession,
   vector: (typeof parityVectors)[number],
 ): Promise<ParityResult> {
-  const stdinFd = session.filledPipe("")
-  try {
-    const outcome = await bounded(
-      vector.label,
-      session.exec({
-        executable: "/usr/bin/grep",
-        argv: ["grep"].concat(vector.args),
-        cwd: "/parity",
-        env: { ...vector.env },
-        fds: [
-          { child: 0, parent: stdinFd },
-          { child: 1, parent: 1 },
-          { child: 2, parent: 2 },
-        ],
-      }),
-    )
-    assert.ok(outcome.exit.status !== null, `${vector.label}: missing exit status`)
-    return {
-      status: outcome.exit.status,
-      stdout: decoder.decode(outcome.stdout),
-      stderr: decoder.decode(outcome.stderr),
-    }
-  } finally {
-    session.descriptors.close(stdinFd)
+  const request = grepRequest(vector.args, { cwd: "/parity", env: vector.env })
+  const outcome = await bounded(vector.label, session.exec(request))
+  assert.ok(outcome.exit.status !== null, `${vector.label}: missing exit status`)
+  return {
+    status: outcome.exit.status,
+    stdout: decoder.decode(outcome.stdout),
+    stderr: decoder.decode(outcome.stderr),
   }
 }
 
@@ -1511,24 +1368,14 @@ async function runAllParityVectors(
 async function collectParityResults(): Promise<readonly ParityResult[]> {
   const results: ParityResult[] = []
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [grep] },
   })
   try {
     await bounded("parity catalog ready", runtime.programs.ready)
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: empty("coreutils"),
-        findutils: empty("findutils"),
-        grep: empty("grep"),
-        sed: empty("sed"),
-        ripgrep: empty("ripgrep"),
-      },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "parity vectors",

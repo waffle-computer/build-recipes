@@ -630,7 +630,7 @@ async function runPrimaryCloseNoRespawnCase(
   probe: { readonly bytes: Uint8Array; readonly receipt: PreparedReceipt },
   closeBeforeHangup: boolean,
 ): Promise<void> {
-  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  const runtime = createRuntime()
   try {
     await installPrograms(runtime, [
       loadInitPackage(),
@@ -720,7 +720,7 @@ async function runTwoFrameEofCase(
   probe: { readonly bytes: Uint8Array; readonly receipt: PreparedReceipt },
   useLiveExtraPty: boolean,
 ): Promise<void> {
-  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  const runtime = createRuntime()
   try {
     await installPrograms(runtime, [
       loadInitPackage(),
@@ -840,7 +840,7 @@ async function powerOffWhenReady(
 /** Boot `command` on the console, power off, and report what it left behind. */
 async function shutDown(options: ShutdownOptions) {
   const probe = await compileProbeGuest()
-  const runtime = createRuntime({ filesystem: { storage: "memory" } })
+  const runtime = createRuntime()
   let host: LifecycleHost | undefined
   try {
     await installPrograms(runtime, [
@@ -936,7 +936,7 @@ describe("init shutdown of interactive shells", () => {
 
 describe("init WASI PID 1 integration", () => {
   test("refuses non-PID-1 invocation, validates /etc/init.toml, and runs sync(2)", async () => {
-    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    const runtime = createRuntime()
     try {
       await installPrograms(runtime, [loadInitPackage()])
       await runtime.filesystem.mkdirp("/etc")
@@ -968,7 +968,7 @@ describe("init WASI PID 1 integration", () => {
     const probe = await compileProbeGuest()
 
     // Case A: unavailable / closed extra PTY must emit tty-failed and never run on primary console.
-    const runtimeA = createRuntime({ filesystem: { storage: "memory" } })
+    const runtimeA = createRuntime()
     try {
       await installPrograms(runtimeA, [
         loadInitPackage(),
@@ -1063,7 +1063,7 @@ describe("init WASI PID 1 integration", () => {
     }
 
     // Case B: missing executable must emit tty-failed, never tty-started or tty-exited.
-    const runtimeB = createRuntime({ filesystem: { storage: "memory" } })
+    const runtimeB = createRuntime()
     try {
       await installPrograms(runtimeB, [loadInitPackage()])
       await runtimeB.filesystem.mkdirp("/etc")
@@ -1097,7 +1097,7 @@ describe("init WASI PID 1 integration", () => {
     }
 
     // Case C: missing configured cwd must fail with chdir error instead of silently running in /.
-    const runtimeC = createRuntime({ filesystem: { storage: "memory" } })
+    const runtimeC = createRuntime()
     try {
       await installPrograms(runtimeC, [
         loadInitPackage(),
@@ -1144,10 +1144,7 @@ describe("init WASI PID 1 integration", () => {
 
   test("reports the errno of a fork that fails because too many programs run", async () => {
     const probe = await compileProbeGuest()
-    const runtime = createRuntime({
-      filesystem: { storage: "memory" },
-      workers: { fs: new URL("./limited-lanes-fs-worker.ts", import.meta.url) },
-    })
+    const runtime = createRuntime()
     try {
       await installPrograms(runtime, [
         loadInitPackage(),
@@ -1213,7 +1210,7 @@ describe("init WASI PID 1 integration", () => {
 
   test("dispatches a complete shutdown command received immediately before lifecycle EOF", async () => {
     const probe = await compileProbeGuest()
-    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    const runtime = createRuntime()
     try {
       await installPrograms(runtime, [
         loadInitPackage(),
@@ -1265,7 +1262,7 @@ describe("init WASI PID 1 integration", () => {
 
   test("boots PID 1, sets ctty with zero leaked FDs, adopts/reaps orphans, and supervises extra open-tty terminals", async () => {
     const probe = await compileProbeGuest()
-    const runtime = createRuntime({ filesystem: { storage: "memory" } })
+    const runtime = createRuntime()
     try {
       await installPrograms(runtime, [
         loadInitPackage(),
@@ -1392,7 +1389,7 @@ describe("init WASI PID 1 integration", () => {
     ] as const
 
     for (const item of cases) {
-      const runtime = createRuntime({ filesystem: { storage: "memory" } })
+      const runtime = createRuntime()
       try {
         await installPrograms(runtime, [
           loadInitPackage(),

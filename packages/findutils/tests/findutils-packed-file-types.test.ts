@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "bun:test"
-import type { FamilyAcceptanceSession } from "../../../tools/family-acceptance.ts"
+import type { FamilyAcceptanceSession } from "../../../tools/acceptance/session.ts"
 import {
   SPECIAL_FILES_PROGRAM,
   SpecialFile,
@@ -17,26 +17,16 @@ const LINK = `${DIR}/${SpecialFile.LINK}`
 const decoder = new TextDecoder()
 
 async function run(session: FamilyAcceptanceSession, executable: string, argv: string[]) {
-  const stdin = session.filledPipe("")
-  try {
-    const result = await session.exec({
-      executable,
-      argv,
-      cwd: "/",
-      env: { PATH: "/usr/bin:/bin" },
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-    assert.equal(result.exit.kind, "exited")
-    assert.equal(result.exit.code, 0, decoder.decode(result.stderr))
-    assert.equal(decoder.decode(result.stderr), "")
-    return decoder.decode(result.stdout)
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  const result = await session.exec({
+    executable,
+    argv,
+    cwd: "/",
+    env: { PATH: "/usr/bin:/bin" },
+  })
+  assert.equal(result.exit.kind, "exited")
+  assert.equal(result.exit.code, 0, decoder.decode(result.stderr))
+  assert.equal(decoder.decode(result.stderr), "")
+  return decoder.decode(result.stdout)
 }
 
 /**

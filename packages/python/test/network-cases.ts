@@ -1,8 +1,7 @@
-import type { Runtime } from "@waffle-os/runtime"
+import type { Runtime, SpawnCommandOptions } from "@waffle-os/runtime"
 import {
   defineProgramPackage,
   installPrograms,
-  type GuestLauncher,
   type PreparedReceipt,
 } from "@waffle-os/runtime/programs"
 import type { DnsCall, DnsWorld } from "../../../tools/network-fixtures/dns-world.ts"
@@ -107,7 +106,6 @@ export const networkCases = [
 ] as const
 
 export interface NetworkAssets {
-  readonly workerUrl: URL
   readonly wasmUrl: URL
   readonly archiveUrl: URL
   readonly prepared: PreparedReceipt
@@ -141,17 +139,6 @@ export async function runNetworkCases(
   readonly exchanges: readonly DnsCall[]
 }> {
   const egress = { ...dns.egress(TAG, "192.0.2.1"), ...udp.egress(TAG) }
-  const launcher: GuestLauncher = (context, service) =>
-    service.launchWorker(context, {
-      worker: assets.workerUrl.href,
-      networkEgress: egress,
-      request: {
-        module: context.module,
-        args: context.request.argv,
-        env: context.request.env,
-        interruptible: context.interruptible,
-      },
-    })
   const payload = createPythonPayload(runtime, assets.stdlib, { archiveUrl: assets.archiveUrl })
   const pkg = defineProgramPackage({
     name: "python",
@@ -172,13 +159,13 @@ export async function runNetworkCases(
       },
     ],
   })
-  const installation = await installPrograms(runtime, [pkg], { launcher })
+  const installation = await installPrograms(runtime, [pkg])
   const results: NetworkCaseResult[] = []
   try {
     await runtime.filesystem.mkdirp("/home/guest")
     await runtime.filesystem.writeFile(SCRIPT, script)
     for (const { mode, stdout } of networkCases) {
-      results.push(await runCase(runtime, mode, stdout))
+      results.push(await runCase(runtime, egress, mode, stdout))
     }
   } finally {
     await installation.dispose()
@@ -202,6 +189,7 @@ export async function runNetworkCases(
 
 async function runCase(
   runtime: Runtime,
+  networkEgress: SpawnCommandOptions["networkEgress"],
   mode: string,
   stdout: readonly string[],
 ): Promise<NetworkCaseResult> {
@@ -210,6 +198,7 @@ async function runCase(
     stdout: { limitBytes: OUTPUT_LIMIT },
     stderr: { limitBytes: OUTPUT_LIMIT },
     deadlineMs: RUN_DEADLINE_MS,
+    networkEgress,
   })
   const result = {
     mode,

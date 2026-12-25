@@ -43,7 +43,6 @@ import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { createPythonPayload } from "../src/python-payload.ts"
 import { BUILD_PREFIX as buildPrefix } from "../src/stdlib-tar.ts"
 import { loadAverageCase, selectedStdlibProbeCase } from "../test/cases.ts"
-import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "../test/node-worker-host.ts"
 import { configSiteArgument, installConfigSite } from "./configure-site.ts"
 import {
   combinedPythonNotices,
@@ -511,20 +510,6 @@ function pythonUsageCases(): readonly PythonUsageCase[] {
   ]
 }
 
-function runtimeWorkerUrls(): {
-  readonly fs: URL
-  readonly preview1: URL
-  readonly notification: URL
-  readonly processOwner: URL
-} {
-  return {
-    fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
-    preview1: new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1")),
-    notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
-    processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
-  }
-}
-
 function assertRawPythonModule(wasmBytes: Buffer) {
   const module = new WebAssembly.Module(new Uint8Array(wasmBytes))
   const imports = WebAssembly.Module.imports(module)
@@ -544,8 +529,7 @@ function assertRawPythonModule(wasmBytes: Buffer) {
 
 /**
  * Audit the raw CPython artifact against the real installed `@waffle-os/runtime` using public
- * exports and Node/Bun workers, verifying imports, stdlib hydration, streams, cwd, sockets,
- * VFS writes, and complete worker teardown.
+ * exports, verifying imports, stdlib hydration, streams, cwd, sockets and VFS writes.
  */
 export async function auditWaffle(
   output: string,
@@ -560,13 +544,7 @@ export async function auditWaffle(
     prepare("python").prepare(stripWasmNames(rawBytes)),
   )
 
-  const usingNodeWorkers = typeof Bun === "undefined"
-  if (usingNodeWorkers) installNodeWorkers()
-  const workers = runtimeWorkerUrls()
-  const runtime = createRuntime({
-    workers,
-    filesystem: { storage: "memory" },
-  })
+  const runtime = createRuntime()
   const payload = createPythonPayload(runtime, descriptor, { archive: archiveBytes })
   let installation: Awaited<ReturnType<typeof installPrograms>> | undefined
   const decoder = new TextDecoder()
@@ -627,10 +605,6 @@ export async function auditWaffle(
     await installation?.dispose()
     await payload.dispose()
     await runtime.dispose()
-    if (usingNodeWorkers) {
-      await stopNodeWorkers()
-      assert.equal(liveNodeWorkers(), 0)
-    }
   }
 }
 

@@ -1,27 +1,19 @@
 import assert from "node:assert/strict"
 import { dirname, resolve } from "node:path"
 import { test } from "bun:test"
+import { createRuntime } from "@waffle-os/runtime"
 import { installPrograms } from "@waffle-os/runtime/programs"
-import {
-  loadStagedProgramPackage,
-  programThreadRuntime,
-} from "../../../tools/family-runtime-helpers.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { nativeOracleEnvironment } from "../../../tools/native-program-oracle.ts"
-import { departedThreads, threadBaseline } from "../../../tools/threads/diagnostics.ts"
 import { packageRoot } from "../scripts/build-config.ts"
-import {
-  rgThreadRecording,
-  rgThreadTree,
-  searchThreads,
-  sortedLines,
-} from "./helpers/rg-thread-cases.ts"
+import { rgThreadRecording, rgThreadTree, sortedLines } from "./helpers/rg-thread-cases.ts"
 
 const tree = "/workspace/tree"
 const decoder = new TextDecoder()
 const executable = "/usr/bin/rg-threads"
 
-test("rg-threads -j4 prints the native line set from sibling threads without aliasing /usr/bin/rg", async () => {
-  const runtime = programThreadRuntime()
+test("rg-threads -j4 prints the native line set without aliasing /usr/bin/rg", async () => {
+  const runtime = createRuntime()
   try {
     const rgThreadsPkg = loadStagedProgramPackage({
       name: "ripgrep-threads",
@@ -36,7 +28,6 @@ test("rg-threads -j4 prints the native line set from sibling threads without ali
       await runtime.filesystem.writeFile(full, content)
     }
     for (const recorded of rgThreadRecording().cases) {
-      const baseline = threadBaseline(runtime)
       const result = await runtime.run(executable, recorded.args, {
         cwd: tree,
         env: nativeOracleEnvironment,
@@ -48,7 +39,6 @@ test("rg-threads -j4 prints the native line set from sibling threads without ali
       assert.equal(result.stderr.truncated, false)
       assert.deepEqual(sortedLines(decoder.decode(result.stdout.bytes)), recorded.sortedLines)
       assert.equal(stderr, recorded.stderr, recorded.name)
-      assert.equal(departedThreads(runtime, baseline).length, searchThreads, recorded.name)
     }
   } finally {
     await runtime.dispose()

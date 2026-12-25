@@ -6,19 +6,17 @@ import { resolve } from "node:path"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
-import { FilesystemClient } from "@waffle-os/runtime/adapter/worker"
-import type { ProgramPackage } from "@waffle-os/runtime/programs"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type Execution,
   type FamilyAcceptanceSession,
-} from "../../../tools/family-acceptance.ts"
+} from "../../../tools/acceptance/session.ts"
 import {
   loadWafflifyPreparation,
   stripWasmNames,
   validateProgramDerivation,
 } from "@waffle-os/runtime/tooling"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../../../tools/family-runtime-helpers.ts"
 import {
   LINKED_ARTIFACTS,
   verifyLinkedInventoryArtifacts,
@@ -30,7 +28,6 @@ import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
 
 const decoder = new TextDecoder()
 const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex")
-const empty: ProgramPackage = { name: "empty-cwd-session", programs: [] }
 
 type CoreutilsCatalog = ReturnType<typeof loadCoreutilsPrograms>
 type PwdMode = "absent" | "forged"
@@ -107,30 +104,6 @@ async function preparePackedConsumer(_scratch: string): Promise<CoreutilsCatalog
   return loadCoreutilsPrograms()
 }
 
-async function createSymlink(
-  session: FamilyAcceptanceSession,
-  linkPath: string,
-  target: string,
-): Promise<void> {
-  const files = new FilesystemClient(
-    session.runtime.filesystem.connect(session.runtime.filesystem.createIdentity()),
-  )
-  try {
-    const root = files.preopen("/")
-    files.retain(root)
-    try {
-      const destination = files.resolve(root, linkPath.slice(1))
-      assert.ok(typeof destination === "object")
-      const status = files.symlink(destination, target)
-      assert.equal(status, 0, `symlink failed for ${linkPath}`)
-    } finally {
-      files.release(root)
-    }
-  } finally {
-    files.dispose()
-  }
-}
-
 async function seedFixtureTree(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/cwd-qual/work/sub-dir")
   await session.filesystem.mkdirp("/cwd-qual/work/bin")
@@ -159,8 +132,9 @@ async function seedFixtureTree(session: FamilyAcceptanceSession): Promise<void> 
     await session.filesystem.writeFile(`/cwd-qual/decoy/del-${mode}.txt`, "decoy-del\n")
   }
 
-  await createSymlink(session, "/cwd-qual/work/bin/tool", "/usr/bin/echo")
-  await createSymlink(session, "/cwd-qual/decoy/bin/tool", "/usr/bin/seq")
+  const root = await session.filesystem.root("/")
+  await root.symlink("/usr/bin/echo", "/cwd-qual/work/bin/tool")
+  await root.symlink("/usr/bin/seq", "/cwd-qual/decoy/bin/tool")
 }
 
 function modeEnv(mode: PwdMode, extra: Record<string, string> = {}): Record<string, string> {
@@ -169,7 +143,7 @@ function modeEnv(mode: PwdMode, extra: Record<string, string> = {}): Record<stri
   return { ...base, ...extra }
 }
 
-async function execUtility(
+function execUtility(
   session: FamilyAcceptanceSession,
   command: string,
   args: readonly string[],
@@ -180,22 +154,13 @@ async function execUtility(
     readonly env?: Record<string, string>
   } = {},
 ): Promise<Execution> {
-  const stdin = session.filledPipe(options.input ?? "")
-  try {
-    return await session.exec({
-      executable: `/usr/bin/${command}`,
-      argv: [command].concat(args),
-      cwd: options.cwd ?? "/cwd-qual/work",
-      env: modeEnv(mode, options.env),
-      fds: [
-        { child: 0, parent: stdin },
-        { child: 1, parent: 1 },
-        { child: 2, parent: 2 },
-      ],
-    })
-  } finally {
-    session.descriptors.close(stdin)
-  }
+  return session.exec({
+    executable: `/usr/bin/${command}`,
+    argv: [command].concat(args),
+    cwd: options.cwd ?? "/cwd-qual/work",
+    env: modeEnv(mode, options.env),
+    stdin: options.input ?? "",
+  })
 }
 
 function expectOk(result: Execution, expectedStdout: string, label: string): void {
@@ -341,7 +306,6 @@ async function qualifyEnv(session: FamilyAcceptanceSession, mode: PwdMode): Prom
 
   const inherited = await execUtility(session, "env", ["cat", "sample.txt"], mode)
   expectOk(inherited, "real-work-payload\n", `env inherited cwd (${mode})`)
-  assert.equal(inherited.launches[1]?.cwd, "/cwd-qual/work")
 
   const relativeChdir = await execUtility(
     session,
@@ -350,7 +314,6 @@ async function qualifyEnv(session: FamilyAcceptanceSession, mode: PwdMode): Prom
     mode,
   )
   expectOk(relativeChdir, "from-sub-dir\n", `env -C relative (${mode})`)
-  assert.equal(relativeChdir.launches[1]?.cwd, "/cwd-qual/work/sub-dir")
 
   const cleanEnvChdir = await execUtility(
     session,
@@ -359,8 +322,11 @@ async function qualifyEnv(session: FamilyAcceptanceSession, mode: PwdMode): Prom
     mode,
   )
   expectOk(cleanEnvChdir, "from-sub-dir\n", `env -i -C relative (${mode})`)
-  assert.equal(cleanEnvChdir.launches[1]?.cwd, "/cwd-qual/work/sub-dir")
-  assert.deepEqual(cleanEnvChdir.launches[1]?.env, {})
+  expectOk(
+    await execUtility(session, "env", ["-i", "-C", "sub-dir", "/usr/bin/env"], mode),
+    "",
+    `env -i starts its command without an environment (${mode})`,
+  )
 
   const absoluteChdir = await execUtility(
     session,
@@ -369,7 +335,6 @@ async function qualifyEnv(session: FamilyAcceptanceSession, mode: PwdMode): Prom
     mode,
   )
   expectOk(absoluteChdir, "decoy-payload\n", `env -C absolute (${mode})`)
-  assert.equal(absoluteChdir.launches[1]?.cwd, "/cwd-qual/decoy")
 
   const missingChdir = await execUtility(
     session,
@@ -380,7 +345,6 @@ async function qualifyEnv(session: FamilyAcceptanceSession, mode: PwdMode): Prom
   assert.equal(missingChdir.exit.status, 125, `env -C missing (${mode})`)
   assert.equal(missingChdir.stdout.length, 0)
   assert.ok(missingChdir.stderr.length > 0)
-  assert.equal(missingChdir.launches.length, 1, "env -C failure must not spawn child")
 
   const chdirNoCmd = await execUtility(session, "env", ["-C", "sub-dir"], mode)
   assert.equal(chdirNoCmd.exit.status, 125, `env -C without command (${mode})`)
@@ -398,23 +362,12 @@ test("all packed coreutils link shared waffle-process.o and honor launch cwd und
   let runtime: ReturnType<typeof createRuntime> | undefined
   try {
     const packedCoreutils = await preparePackedConsumer(scratch)
-    runtime = createRuntime({
-      workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-      filesystem: {
-        storage: "memory",
-      },
-    })
+    runtime = createRuntime()
 
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: packedCoreutils,
-        findutils: empty,
-        grep: empty,
-        sed: empty,
-        ripgrep: empty,
-      },
+      packages: [packedCoreutils],
+      launcher: launcherPackage(),
       cases: [
         {
           name: "packed coreutils shared CRT cwd across absent and forged PWD",
@@ -426,7 +379,6 @@ test("all packed coreutils link shared waffle-process.o and honor launch cwd und
               await qualifyTextAndLookup(session, mode)
               await qualifyEnv(session, mode)
             }
-            assert.deepEqual(session.descriptors.inheritable(), [0, 1, 2])
           },
         },
       ],

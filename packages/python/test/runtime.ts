@@ -11,7 +11,6 @@ import { createPythonPayload, PYTHON_ARGV0 } from "../src/python-payload.ts"
 import { serveTestFiles } from "./assets-server.ts"
 import { cases, publicUsageCases, publicUsageSources, sources } from "./cases.ts"
 import { subprocessCases } from "./subprocess-case.ts"
-import { installNodeWorkers, liveNodeWorkers, stopNodeWorkers } from "./node-worker-host.ts"
 
 const decoder = new TextDecoder()
 const subprocessModes = subprocessCases.modes.concat(subprocessCases.nodeModes)
@@ -137,20 +136,7 @@ export async function runWithNodeRuntimeSession<T>(
   {
     await using stack = new AsyncDisposableStack()
     const server = stack.adopt(await serveTestFiles(packageRoot), (served) => served.close())
-    installNodeWorkers()
-    stack.defer(() => stopNodeWorkers())
-    const runtime = stack.adopt(
-      createRuntime({
-        workers: {
-          fs: new URL(import.meta.resolve("@waffle-os/runtime/workers/fs")),
-          preview1: new URL(import.meta.resolve("@waffle-os/runtime/workers/preview1")),
-          notification: new URL(import.meta.resolve("@waffle-os/runtime/workers/notification")),
-          processOwner: new URL(import.meta.resolve("@waffle-os/runtime/workers/process-owner")),
-        },
-        filesystem: { storage: "memory" },
-      }),
-      disposeRuntime,
-    )
+    const runtime = stack.adopt(createRuntime(), disposeRuntime)
     runtimeRef = runtime
     const wasmUrl = new URL("/dist/python.wasm", server.origin)
     const archiveUrl = new URL("/dist/python-stdlib.tgz", server.origin)
@@ -186,7 +172,6 @@ export async function runWithNodeRuntimeSession<T>(
     })
   }
   assert.equal(runtimeRef?.disposed, true)
-  assert.equal(liveNodeWorkers(), 0)
   return result
 }
 
@@ -212,9 +197,7 @@ async function main(): Promise<void> {
       }),
     )
   })
-  console.log(
-    JSON.stringify({ cleanup: { runtimeDisposed: true, liveNodeWorkers: 0, serverClosed: true } }),
-  )
+  console.log(JSON.stringify({ cleanup: { runtimeDisposed: true, serverClosed: true } }))
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

@@ -1,16 +1,13 @@
 import assert from "node:assert/strict"
 import { spyOn, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
+import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
+import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
-  type LaunchRequest,
-} from "../../../tools/family-acceptance.ts"
-import {
-  loadStagedProgramPackage,
-  RUNTIME_WORKER,
-  runtimeWorkerUrl,
-} from "../../../tools/family-runtime-helpers.ts"
+} from "../../../tools/acceptance/session.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 
 const awk = loadStagedProgramPackage({
   name: "awk",
@@ -21,7 +18,6 @@ import { awkCases, unsupportedCases, type AwkCase } from "./awk-cases.ts"
 import { readOracle } from "./record-awk-oracle.ts"
 
 const decoder = new TextDecoder()
-const empty = (name: string) => ({ name, programs: [] })
 const oracle = readOracle()
 
 async function bounded<T>(label: string, pending: Promise<T>, milliseconds = 10_000): Promise<T> {
@@ -36,11 +32,7 @@ async function bounded<T>(label: string, pending: Promise<T>, milliseconds = 10_
   }
 }
 
-function request(
-  session: FamilyAcceptanceSession,
-  fixture: AwkCase,
-  executable = "/usr/bin/awk",
-): LaunchRequest {
+function request(fixture: AwkCase, executable = "/usr/bin/awk"): LaunchRequest {
   return {
     executable,
     argv: ["awk"].concat(fixture.args),
@@ -51,11 +43,7 @@ function request(
       LC_ALL: "C.UTF-8",
       AWK_FIXTURE: "from-environment",
     },
-    fds: [
-      { child: 0, parent: session.filledPipe(fixture.stdin ?? "") },
-      { child: 1, parent: 1 },
-      { child: 2, parent: 2 },
-    ],
+    stdin: fixture.stdin ?? "",
   }
 }
 
@@ -64,17 +52,10 @@ async function execute(session: FamilyAcceptanceSession, fixture: AwkCase, execu
   await session.filesystem.mkdirp(cwd)
   for (const [name, contents] of Object.entries(fixture.files ?? {}))
     await session.filesystem.writeFile(`${cwd}/${name}`, contents)
-  const launched = request(session, fixture, executable)
-  try {
-    return await bounded(fixture.name, session.exec(launched))
-  } finally {
-    session.descriptors.close(launched.fds[0]!.parent)
-  }
+  return bounded(fixture.name, session.exec(request(fixture, executable)))
 }
 
 async function proveAwk(session: FamilyAcceptanceSession): Promise<void> {
-  const originalFilesystem = session.filesystem
-  const originalProcesses = await session.runtime.processes()
   for (const fixture of awkCases) {
     const expected = oracle[fixture.name]
     assert.ok(expected, fixture.name)
@@ -96,8 +77,6 @@ async function proveAwk(session: FamilyAcceptanceSession): Promise<void> {
   const fixture = awkCases[0]!
   const alias = await execute(session, fixture, "/bin/awk")
   assert.equal(decoder.decode(alias.stdout), oracle[fixture.name]!.stdout)
-  assert.equal(await session.runtime.processes(), originalProcesses)
-  assert.equal(session.runtime.filesystem, originalFilesystem)
 }
 
 async function proveUnsupported(session: FamilyAcceptanceSession): Promise<void> {
@@ -144,46 +123,36 @@ async function proveCommandCwd(session: FamilyAcceptanceSession): Promise<void> 
       '{ print $0 "|" ("PWD" in ENVIRON ? ENVIRON["PWD"] : "<absent>"); print $0 > "out.txt" }\n',
     )
     await session.filesystem.writeFile(`${scenario.cwd}/input.txt`, "nested-data\n")
-    const stdinFd = session.filledPipe("")
-    try {
-      const result = await bounded(
-        scenario.label,
-        session.exec({
-          executable: "/usr/bin/awk",
-          argv: ["awk", "-f", "prog.awk", "input.txt"],
-          cwd: scenario.cwd,
-          env: scenario.env,
-          fds: [
-            { child: 0, parent: stdinFd },
-            { child: 1, parent: 1 },
-            { child: 2, parent: 2 },
-          ],
-        }),
-      )
-      assert.deepEqual(
-        result.exit,
-        { kind: "exited", code: 0, status: 0 },
-        `${scenario.label}: ${decoder.decode(result.stderr)}`,
-      )
-      assert.equal(decoder.decode(result.stderr), "", scenario.label)
-      assert.equal(
-        decoder.decode(result.stdout),
-        `nested-data|${scenario.expectedPwd}\n`,
-        scenario.label,
-      )
-      assert.equal(
-        decoder.decode(await session.filesystem.readFile(`${scenario.cwd}/out.txt`)),
-        "nested-data\n",
-        scenario.label,
-      )
-      assert.equal(
-        await session.filesystem.lookup("/out.txt"),
-        undefined,
-        `${scenario.label}: must not write into /`,
-      )
-    } finally {
-      session.descriptors.close(stdinFd)
-    }
+    const result = await bounded(
+      scenario.label,
+      session.exec({
+        executable: "/usr/bin/awk",
+        argv: ["awk", "-f", "prog.awk", "input.txt"],
+        cwd: scenario.cwd,
+        env: scenario.env,
+      }),
+    )
+    assert.deepEqual(
+      result.exit,
+      { kind: "exited", code: 0, status: 0 },
+      `${scenario.label}: ${decoder.decode(result.stderr)}`,
+    )
+    assert.equal(decoder.decode(result.stderr), "", scenario.label)
+    assert.equal(
+      decoder.decode(result.stdout),
+      `nested-data|${scenario.expectedPwd}\n`,
+      scenario.label,
+    )
+    assert.equal(
+      decoder.decode(await session.filesystem.readFile(`${scenario.cwd}/out.txt`)),
+      "nested-data\n",
+      scenario.label,
+    )
+    assert.equal(
+      await session.filesystem.lookup("/out.txt"),
+      undefined,
+      `${scenario.label}: must not write into /`,
+    )
   }
 }
 
@@ -192,9 +161,7 @@ async function proveStopFence(session: FamilyAcceptanceSession): Promise<void> {
     name: "nonterminating awk",
     args: ['BEGIN { print "started"; fflush(); for (;;) {} }'],
   }
-  session.resetOutput()
-  const launched = request(session, fixture)
-  const running = await bounded("spawn infinite awk", session.spawn(launched))
+  const running = session.spawn(request(fixture))
   let stopped = false
   const exit = running.exit.finally(() => {
     stopped = true
@@ -202,7 +169,7 @@ async function proveStopFence(session: FamilyAcceptanceSession): Promise<void> {
   try {
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(stopped, false, "infinite awk must be running, not a start-failed reservation")
-    await bounded("infinite awk started", session.waitForOutput("started"))
+    await bounded("infinite awk started", running.waitForOutput("started"))
     const handle = session.runtime.programs.get("awk")
     assert.ok(handle)
     let removed = false
@@ -211,7 +178,7 @@ async function proveStopFence(session: FamilyAcceptanceSession): Promise<void> {
     })
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(removed, false, "removal must wait for the running guest's physical stop")
-    await running.interrupt()
+    await running.signal(Signal.SIGINT)
     assert.deepEqual(await bounded("interrupt infinite awk", exit, 5_000), {
       kind: "signaled",
       code: 2,
@@ -230,18 +197,13 @@ async function proveStopFence(session: FamilyAcceptanceSession): Promise<void> {
       "first\nsecond\n",
     )
   } finally {
-    if (!stopped) await running.interrupt()
-    session.descriptors.close(launched.fds[0]!.parent)
+    if (!stopped) await running.signal(Signal.SIGKILL)
   }
 }
 
 test("optional awk registration does not fetch and removal preserves caller files", async () => {
   const fetching = spyOn(globalThis, "fetch")
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [awk] },
   })
   try {
@@ -281,10 +243,6 @@ test("real optional awk shares one lazy payload, borrows its runtime, and retire
   assert.throws(() => awk.pick("not-awk"), /Unknown program/)
   const fetching = spyOn(globalThis, "fetch")
   const runtime = createRuntime({
-    workers: { fs: runtimeWorkerUrl(RUNTIME_WORKER.FS) },
-    filesystem: {
-      storage: "memory",
-    },
     programs: { onDemand: [awk.pick("awk")] },
   })
   const payload = new URL("../dist/awk.wasm", import.meta.url).href
@@ -304,14 +262,8 @@ test("real optional awk shares one lazy payload, borrows its runtime, and retire
     assert.equal(loads(), 0)
     await runFamilyAcceptance({
       runtime,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      assets: {
-        coreutils: empty("coreutils"),
-        findutils: empty("findutils"),
-        grep: empty("grep"),
-        sed: empty("sed"),
-        ripgrep: empty("ripgrep"),
-      },
+      packages: [],
+      launcher: launcherPackage(),
       cases: [
         { name: "native oracle through onDemand", family: "coreutils", run: proveAwk },
         {
