@@ -16,12 +16,13 @@
     "notices": "node scripts/notices.ts",
     "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
-    "test:wasi": "bun run test:wasi:local && bun run test:wasi:foreground && bun run test:wasi:threaded && bun run test:wasi:threaded-foreground && bun run test:wasi:fetch-stress",
+    "test:wasi": "bun run test:wasi:local && bun run test:wasi:foreground && bun run test:wasi:threaded && bun run test:wasi:threaded-foreground && bun run test:wasi:fetch-stress && bun run test:wasi:usual-forks",
     "test:wasi:local": "bun test tests/git-local-wasi.test.ts",
     "test:wasi:foreground": "bun test tests/git-foreground-wasi.test.ts",
     "test:wasi:threaded": "bun test tests/git-threaded-wasi.test.ts",
     "test:wasi:threaded-foreground": "bun test tests/git-threaded-foreground-wasi.test.ts",
     "test:wasi:fetch-stress": "bun test tests/git-fetch-stress-wasi.test.ts",
+    "test:wasi:usual-forks": "node --test tests/usual-forks.test.ts",
     "typecheck": "tsc -p ."
   },
   "waffleHostInterface": 10

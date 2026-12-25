@@ -1,6 +1,17 @@
+import { once } from "node:events"
+import { readFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { basename, resolve } from "node:path"
 
-/** Serves a build's files of copies and notes which ones a runtime asks for, because that is what a page would download. */
+const HOST = "127.0.0.1"
+
+/**
+ * Serves a build's files of copies and notes which ones a runtime asks for, because that is what a page would download.
+ *
+ * Bun's stack traces don't name the functions of a program. There a runtime can't tell which copies a fork needs, and asks
+ * for all of them. So a test of `usual-forks.json` has to run in Node.
+ */
 export interface CopiesServer {
   /** For `loadStagedProgramPackage`. */
   readonly address: (path: string) => string
@@ -9,20 +20,28 @@ export interface CopiesServer {
   readonly stop: () => Promise<void>
 }
 
-export function serveCopies(distDir: string): CopiesServer {
+export async function serveCopies(distDir: string): Promise<CopiesServer> {
   const names = new Set<string>()
-  const server = Bun.serve({
-    port: 0,
-    hostname: "127.0.0.1",
-    fetch({ url }) {
-      const name = basename(new URL(url).pathname)
-      names.add(name)
-      return new Response(Bun.file(resolve(distDir, name)))
-    },
+  const server = createServer(async ({ url = "/" }, response) => {
+    const name = basename(new URL(url, `http://${HOST}`).pathname)
+    names.add(name)
+    try {
+      response.end(await readFile(resolve(distDir, name)))
+    } catch (error) {
+      response.writeHead(404).end(String(error))
+    }
   })
+  server.listen(0, HOST)
+  await once(server, "listening")
+  const { port } = server.address() as AddressInfo
   return {
-    address: (path) => new URL(basename(path), server.url).href,
+    address: (path) => `http://${HOST}:${port}/${basename(path)}`,
     requested: () => Array.from(names),
-    stop: () => server.stop(true),
+    stop: async () => {
+      const closed = once(server, "close")
+      server.close()
+      server.closeAllConnections()
+      await closed
+    },
   }
 }

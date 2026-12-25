@@ -16,7 +16,7 @@
     "notices": "node scripts/notices.ts",
     "prepare:package": "bun run build && bun run notices",
     "test:source": "node --test tests/source.test.ts",
-    "test:wasi": "bun test tests/bash-wasi.test.ts tests/usual-forks.test.ts",
+    "test:wasi": "bun test tests/bash-wasi.test.ts && node --test tests/usual-forks.test.ts",
     "typecheck": "tsc -p ."
   },
   "waffleHostInterface": 10

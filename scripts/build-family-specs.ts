@@ -706,6 +706,12 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
           cwd: pkgDir("git-wasi"),
           env: { GIT_WASI_CHECK_ARTIFACTS: "1" },
         },
+        {
+          name: "git-wasi:test:wasi:usual-forks",
+          command: "bun",
+          args: ["run", "test:wasi:usual-forks"],
+          cwd: pkgDir("git-wasi"),
+        },
       ],
       rawRoutes: [
         {

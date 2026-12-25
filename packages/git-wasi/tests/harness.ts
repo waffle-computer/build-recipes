@@ -29,8 +29,6 @@ import type {
 } from "./scenarios.ts"
 
 const GIT_DIST = resolve(gitWasiPackageRoot, "dist")
-/** What a fork loads that goes on in a function outside `usual-forks.json`. */
-const REST_OF_COPIES = "git.fork-rest.wasm"
 
 export const MaintenanceMode = {
   FOREGROUND: "foreground",
@@ -719,8 +717,8 @@ async function runWaffleScenario(
   scenario: GitScenario,
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
-): Promise<StepOutcome[]> {
-  const server = serveCopies(GIT_DIST)
+): Promise<{ readonly outcomes: StepOutcome[]; readonly copies: string[] }> {
+  const server = await serveCopies(GIT_DIST)
   const runtime = createRuntime()
   try {
     const git = loadStagedProgramPackage({
@@ -738,12 +736,7 @@ async function runWaffleScenario(
     // Ensure non-executable fixture binding is 0o644 so exec fails with EACCES.
     await runtime.filesystem.chmod(`/usr/bin/${FixtureName.NOEXEC}`, FILE_MODE)
     const outcomes = await executeWaffleScenarioSteps(runtime, scenario.steps, fixtures, mode)
-    assert.equal(
-      server.requested().includes(REST_OF_COPIES),
-      scenario.forksUnusually ?? false,
-      `${scenario.name}: whether a fork needs the rest of the copies`,
-    )
-    return outcomes
+    return { outcomes, copies: server.requested() }
   } finally {
     await runtime.dispose()
     await server.stop()
@@ -1360,13 +1353,20 @@ function assertStepOutcome(
   return waffleMaintCount
 }
 
+export interface ScenarioRun {
+  readonly steps: number
+  readonly maintenanceLaunches: number
+  /** The files of copies that its forks have asked for. */
+  readonly copies: readonly string[]
+}
+
 export async function verifyScenarioAgainstOracle(
   scenario: GitScenario,
   fixtures: BuiltFixtures,
   mode: MaintenanceModeValue,
-): Promise<{ readonly steps: number; readonly maintenanceLaunches: number }> {
+): Promise<ScenarioRun> {
   const native = runNativeScenario(scenario, fixtures, mode)
-  const waffle = await runWaffleScenario(scenario, fixtures, mode)
+  const { outcomes: waffle, copies } = await runWaffleScenario(scenario, fixtures, mode)
   assert.equal(waffle.length, native.length, `${scenario.name}: step count mismatch`)
 
   const gitSteps = scenario.steps.filter((step): step is GitStep => step.kind === "git")
@@ -1377,5 +1377,5 @@ export async function verifyScenarioAgainstOracle(
     maintenanceLaunches += assertStepOutcome(label, gitSteps[i]!, native[i]!, waffle[i]!, mode)
   }
 
-  return { steps: native.length, maintenanceLaunches }
+  return { steps: native.length, maintenanceLaunches, copies }
 }

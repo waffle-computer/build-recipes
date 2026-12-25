@@ -1,5 +1,6 @@
-import { describe, expect, test } from "bun:test"
+import assert from "node:assert/strict"
 import { resolve } from "node:path"
+import { test } from "node:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
@@ -40,27 +41,31 @@ const USUAL: Readonly<Record<string, string>> = {
   "a command with exec": `exec ${BASH} -c '${TRUE}; echo ok'`,
 }
 
-describe("bash's usual forks", () => {
-  test.each(Object.entries(USUAL))("%s loads only the first file of copies", async (_, script) => {
-    const server = serveCopies(DIST)
-    const runtime = createRuntime()
-    try {
-      const bash = loadStagedProgramPackage({
-        name: FAMILY.BASH,
-        distDir: DIST,
-        programs: [{ id: BASH_PROGRAM_ID, path: BASH }],
-        copiesAddress: server.address,
-      })
-      await runtime.programs.onDemand(bash)
-      await runtime.filesystem.mkdirp("/tmp")
-      await runtime.filesystem.writeFile(SOURCED, `${TRUE}; echo ok\n`)
-      const { exit, stdout, stderr } = await runtime.run(BASH, ["-c", script])
-      const output = [stdout, stderr].map(({ bytes }) => new TextDecoder().decode(bytes))
-      expect({ output, code: exit?.code }).toEqual({ output: ["ok\n", ""], code: 0 })
-      expect(server.requested()).toEqual([`${BASH_PROGRAM_ID}.fork.wasm`])
-    } finally {
-      await runtime.dispose()
-      await server.stop()
-    }
+async function copiesRequested(script: string): Promise<string[]> {
+  const server = await serveCopies(DIST)
+  const runtime = createRuntime()
+  try {
+    const bash = loadStagedProgramPackage({
+      name: FAMILY.BASH,
+      distDir: DIST,
+      programs: [{ id: BASH_PROGRAM_ID, path: BASH }],
+      copiesAddress: server.address,
+    })
+    await runtime.programs.onDemand(bash)
+    await runtime.filesystem.mkdirp("/tmp")
+    await runtime.filesystem.writeFile(SOURCED, `${TRUE}; echo ok\n`)
+    const { exit, stdout, stderr } = await runtime.run(BASH, ["-c", script])
+    const output = [stdout, stderr].map(({ bytes }) => new TextDecoder().decode(bytes))
+    assert.deepEqual({ output, code: exit?.code }, { output: ["ok\n", ""], code: 0 })
+    return server.requested()
+  } finally {
+    await runtime.dispose()
+    await server.stop()
+  }
+}
+
+for (const [name, script] of Object.entries(USUAL)) {
+  test(`${name} loads only the first file of copies`, async () => {
+    assert.deepEqual(await copiesRequested(script), [`${BASH_PROGRAM_ID}.fork.wasm`])
   })
-})
+}

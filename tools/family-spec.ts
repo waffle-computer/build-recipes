@@ -418,6 +418,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "git-wasi:test:wasi:threaded",
     "git-wasi:test:wasi:threaded-foreground",
     "git-wasi:test:wasi:fetch-stress",
+    "git-wasi:test:wasi:usual-forks",
   ],
   grep: ["grep:test:build-route", "grep:test:native", "grep:test:wasi", "grep:typecheck"],
   hostctl: ["hostctl:test:native", "hostctl:typecheck", "hostctl:test:wasi"],
