@@ -20,9 +20,8 @@ import {
   type PythonStdlibDescriptor,
 } from "./payloads/python-descriptor.ts"
 import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
-import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
+import { FamilyBrowserRoute, RUNTIME_WORKER_SOURCES } from "./browser/family-browser-routes.ts"
 import { navigateTestPage } from "./browser/navigate-test-page.ts"
-import { RUNTIME_WORKER, runtimeWorkerPath } from "./family-runtime-helpers.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
 
 const ENGINES = { chromium, firefox, webkit } as const
@@ -236,10 +235,6 @@ export interface BrowserQualificationRunResult {
   readonly workers: {
     readonly created: number
     readonly closed: number
-    readonly fs: number
-    readonly opfsIo: number
-    readonly processOwner: number
-    readonly preview1: number
   }
   readonly heapBefore?: unknown
   readonly heapAfter?: unknown
@@ -263,13 +258,9 @@ export async function runQualificationPage(
   readonly pageResult: BrowserQualificationRunResult["pageResult"]
 }> {
   const errors: string[] = []
-  const workers = { created: 0, closed: 0, fs: 0, opfsIo: 0, processOwner: 0, preview1: 0 }
+  const workers = { created: 0, closed: 0 }
   page.on("worker", (worker) => {
     workers.created += 1
-    if (worker.url().endsWith(FamilyBrowserRoute.FS_WORKER)) workers.fs += 1
-    if (worker.url().endsWith(`${FamilyBrowserRoute.FS_WORKER}#opfs-io`)) workers.opfsIo += 1
-    if (worker.url().endsWith(FamilyBrowserRoute.PROCESS_OWNER_WORKER)) workers.processOwner += 1
-    if (worker.url().endsWith(FamilyBrowserRoute.PREVIEW1_WORKER)) workers.preview1 += 1
     worker.once("close", () => {
       workers.closed += 1
     })
@@ -368,21 +359,24 @@ export async function runFamilyBrowserQualification(options: {
     const bundleOut = join(scratch, "bundles")
     mkdirSync(bundleOut, { recursive: true })
     const entryPath = resolve(import.meta.dirname, "family-browser-app.ts")
-    const entries: readonly [string, string][] = [
-      [FamilyBrowserRoute.APP, entryPath],
-      [FamilyBrowserRoute.FS_WORKER, runtimeWorkerPath(RUNTIME_WORKER.FS)],
-      [FamilyBrowserRoute.PROCESS_OWNER_WORKER, runtimeWorkerPath(RUNTIME_WORKER.PROCESS_OWNER)],
-      [FamilyBrowserRoute.PREVIEW1_WORKER, runtimeWorkerPath(RUNTIME_WORKER.PREVIEW1)],
-      [FamilyBrowserRoute.NOTIFICATION_WORKER, runtimeWorkerPath(RUNTIME_WORKER.NOTIFICATION)],
-    ]
+    const runtimeRoot = runtimeBuildInputs().root
+    const workers = Object.entries(RUNTIME_WORKER_SOURCES).map(
+      ([route, source]): [string, string] => [route, join(runtimeRoot, source)],
+    )
+    const entries = [[FamilyBrowserRoute.APP, entryPath] as [string, string]].concat(workers)
     const bundled = await Promise.all(
       entries.map(async ([route, path]) => [route, await bundleEntry(bundleOut, path)] as const),
     )
     const { routes, manifest } = buildServedAssetsAndManifest(options.bundles)
     // The bundled loader resolves this sibling lazily when Git first forks.
     routes.set(FamilyBrowserRoute.WAFFLIFY, {
-      body: Bun.file(join(runtimeBuildInputs().root, "interrupt", "wafflify.wasm")),
+      body: Bun.file(join(runtimeRoot, "interrupt", "wafflify.wasm")),
       contentType: MEDIA_TYPES.wasm,
+    })
+    // Each scope installs the programs that it tests, so the system starts with none.
+    routes.set(FamilyBrowserRoute.PROGRAMS, {
+      body: JSON.stringify({ programs: [] }),
+      contentType: "application/json",
     })
     routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" })
     routes.set(FamilyBrowserRoute.MANIFEST, {

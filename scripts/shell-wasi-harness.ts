@@ -4,18 +4,10 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { constants as osConstants, tmpdir } from "node:os"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
-import { createRuntime, type Runtime } from "@waffle-os/runtime"
+import type { Runtime } from "@waffle-os/runtime"
 import { defineProgramPackage, type ProgramCatalog } from "@waffle-os/runtime/programs"
-import {
-  runtimeBuildInputs,
-  wasiBuildConfiguration,
-  wasiSysrootCommand,
-  wasiTarget,
-  type WasiBuildRecipe,
-} from "@waffle-os/runtime/tooling"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../tools/family-runtime-helpers.ts"
+import { compileTestGuest } from "../tools/acceptance/test-guest.ts"
 
-const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Hang cap for the hook that compiles the guest and native fixtures; Bun's default is 5 s. */
 export const FIXTURE_BUILD_TIMEOUT_MS = 120_000
 const STEP_TIMEOUT_MS = 30_000
@@ -222,41 +214,6 @@ export const BASH_SPECIFIC_SHELL_CASES: readonly ShellDifferentialCase[] = [
   { name: "builtinstr", script: 'read -r line <<< "hello world"; echo "$line"' },
 ]
 
-export function createShellTestRuntime(): Runtime {
-  return createRuntime({
-    workers: {
-      fs: runtimeWorkerUrl(RUNTIME_WORKER.FS),
-      processOwner: runtimeWorkerUrl(RUNTIME_WORKER.PROCESS_OWNER),
-      preview1: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      notification: runtimeWorkerUrl(RUNTIME_WORKER.NOTIFICATION),
-    },
-    filesystem: { storage: "memory" },
-    observeOperations: true,
-  })
-}
-
-/** Compiles one C test program against the pinned WASI sysroot. */
-export function compileShellTestGuest(source: string, output: string): void {
-  const recipe: WasiBuildRecipe = {
-    root: REPO_ROOT,
-    target: wasiTarget,
-    waffle: runtimeBuildInputs().root,
-  }
-  const config = wasiBuildConfiguration(recipe, { profile: true })
-  const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
-  execFileSync(sysrootCmd, sysrootArgs, { cwd: REPO_ROOT, stdio: "inherit" })
-  const args = [
-    `--target=${config.target}`,
-    `--sysroot=${config.sysroot}`,
-    "-O2",
-    "-Wl,--max-memory=268435456",
-    source,
-    "-o",
-    output,
-  ].concat(config.cFlags, config.cLinkFlags)
-  execFileSync(config.linker, args, { stdio: "inherit" })
-}
-
 export function buildShellTestFixtures(): BuiltShellFixtures {
   const parent = process.env.RUNNER_TEMP ?? process.env.TMPDIR ?? tmpdir()
   mkdirSync(parent, { recursive: true })
@@ -273,7 +230,7 @@ export function buildShellTestFixtures(): BuiltShellFixtures {
     mkdirSync(nativeBinDir, { recursive: true })
     writeFileSync(sourcePath, FIXTURE_C_SOURCE)
 
-    compileShellTestGuest(sourcePath, fixtureWasmPath)
+    compileTestGuest(sourcePath, fixtureWasmPath)
     execFileSync("cc", ["-O2", sourcePath, "-o", nativeFixturePath], { stdio: "inherit" })
     chmodSync(nativeFixturePath, 0o755)
     execFileSync("ln", ["-sf", nativeFixturePath, nativeCatPath])

@@ -11,7 +11,7 @@ import {
   type FamilyAcceptanceSession,
   type PostDisposeAcceptanceTask,
   type PythonBrowserNetworkContext,
-} from "../family-acceptance.ts"
+} from "../acceptance/session.ts"
 import type { PythonStdlibDescriptor } from "../payloads/python-descriptor.ts"
 import {
   FAMILY,
@@ -88,7 +88,6 @@ export interface PythonScopeHooks {
 export interface ExecuteBrowserManifestOptions {
   readonly manifest: BrowserQualificationManifest
   readonly cases: readonly FamilyAcceptanceCase[]
-  readonly workerUrl: URL
   readonly createRuntime: () => Runtime
   readonly fetchWasm: (program: BrowserHelper) => Promise<Uint8Array>
   readonly observedAssetPaths: readonly string[]
@@ -387,7 +386,6 @@ async function runScopeInRuntime(params: {
     completed = await withProgramAcceptance(
       {
         runtime,
-        workerUrl: options.workerUrl,
         packages,
         scheduleAfterRuntimeDispose: (task) => {
           postDisposeTasks.push(task)

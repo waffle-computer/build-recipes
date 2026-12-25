@@ -1,7 +1,8 @@
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { createPythonPayload } from "../packages/python/src/python-payload.ts"
 import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
-import { acceptanceCasesForFamilies, type FamilyAcceptanceSession } from "./family-acceptance.ts"
+import type { FamilyAcceptanceSession } from "./acceptance/session.ts"
+import { acceptanceCasesForFamilies } from "./family-acceptance.ts"
 import { errorText } from "./browser/error-text.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import {
@@ -233,19 +234,6 @@ async function hydrateBrowserPayloads(
   await hydrateMountedPayloads(runtime.filesystem, mounted)
 }
 
-function createBrowserRuntime(): Runtime {
-  return createRuntime({
-    workers: {
-      fs: new URL(FamilyBrowserRoute.FS_WORKER, location.href),
-      preview1: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-      notification: new URL(FamilyBrowserRoute.NOTIFICATION_WORKER, location.href),
-      processOwner: new URL(FamilyBrowserRoute.PROCESS_OWNER_WORKER, location.href),
-    },
-    filesystem: { storage: "memory" },
-    observeOperations: true,
-  })
-}
-
 async function main(): Promise<void> {
   const observer = installAssetFetchObserver()
   let disposed = false
@@ -262,8 +250,7 @@ async function main(): Promise<void> {
     const outcome = await executeBrowserQualificationManifest({
       manifest,
       cases,
-      workerUrl: new URL(FamilyBrowserRoute.PREVIEW1_WORKER, location.href),
-      createRuntime: createBrowserRuntime,
+      createRuntime: () => createRuntime({ filesystem: { storage: "memory" } }),
       fetchWasm: fetchVerifiedWasm,
       observedAssetPaths: observer.observedAssetPaths,
       setupPython: setupBrowserPython,

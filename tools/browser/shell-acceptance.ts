@@ -1,5 +1,5 @@
 import type { Runtime } from "@waffle-os/runtime"
-import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../family-acceptance.ts"
+import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../acceptance/session.ts"
 import { FAMILY } from "../release-schema.ts"
 
 const encoder = new TextEncoder()

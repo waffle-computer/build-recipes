@@ -3,8 +3,12 @@ export const FamilyBrowserRoute = {
   APP: "/app.js",
   WAFFLIFY: "/wafflify.wasm",
   MANIFEST: "/manifest.json",
-  FS_WORKER: "/fs-worker.js",
-  PREVIEW1_WORKER: "/preview1-worker.js",
-  NOTIFICATION_WORKER: "/notification-worker.js",
-  PROCESS_OWNER_WORKER: "/process-owner-worker.js",
+  PROGRAMS: "/programs/manifest.json",
+} as const
+
+/** The Workers of the runtime: where a page loads each from, and its source in the package. */
+export const RUNTIME_WORKER_SOURCES = {
+  "/worker.js": "kernel/worker/worker.ts",
+  "/disk-worker.js": "kernel/page/disk-worker.ts",
+  "/admission-worker.js": "kernel/worker/admission-worker.ts",
 } as const

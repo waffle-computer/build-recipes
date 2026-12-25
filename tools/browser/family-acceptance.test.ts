@@ -5,11 +5,8 @@ import { describe, expect, test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
-import {
-  acceptanceCasesForFamilies,
-  commandRequest,
-  type FamilyAcceptanceCase,
-} from "../family-acceptance.ts"
+import { commandRequest, type FamilyAcceptanceCase } from "../acceptance/session.ts"
+import { acceptanceCasesForFamilies } from "../family-acceptance.ts"
 import {
   executeBrowserQualificationManifest,
   partitionBrowserFamilies,
@@ -19,7 +16,6 @@ import {
   type BrowserPayloadDescriptor,
   type BrowserQualificationManifest,
 } from "./family-browser-scopes.ts"
-import { RUNTIME_WORKER, runtimeWorkerUrl } from "../family-runtime-helpers.ts"
 import { assertBrowserHelperFetches, browserHelpers } from "../family-spec.ts"
 import { describePayloadArchive } from "../payloads/archive.ts"
 import {
@@ -83,19 +79,6 @@ function buildExitGuestWasm(exitCode: number): Uint8Array {
 
 function sha256Hex(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex")
-}
-
-function createMemoryRuntime() {
-  return createRuntime({
-    workers: {
-      fs: runtimeWorkerUrl(RUNTIME_WORKER.FS),
-      preview1: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      notification: runtimeWorkerUrl(RUNTIME_WORKER.NOTIFICATION),
-      processOwner: runtimeWorkerUrl(RUNTIME_WORKER.PROCESS_OWNER),
-    },
-    filesystem: { storage: "memory" },
-    observeOperations: true,
-  })
 }
 
 const HELPER_EXIT_CODE: Readonly<Record<string, number>> = {
@@ -205,8 +188,7 @@ test("standalone btop acceptance rejects a silent guest even when it exits succe
     executeBrowserQualificationManifest({
       manifest: { families: [{ family: FAMILY.BTOP, programs: [program], helpers: [] }] },
       cases: acceptanceCasesForFamilies([FAMILY.BTOP]),
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      createRuntime: createMemoryRuntime,
+      createRuntime,
       observedAssetPaths: [],
       fetchWasm: async () => bytes,
     }),
@@ -230,7 +212,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const { assets, sharedShellFamily, gitFamily, grepFamily } = buildTestFixtures()
 
     // Baseline proof: installing both /bin/sh owners into one shared runtime collides.
-    const collidingRuntime = createMemoryRuntime()
+    const collidingRuntime = createRuntime()
     try {
       const shBytes = assets.get("/dist/awk/shared-sh.wasm")!
       const gitShHelper = gitFamily.helpers.find((entry) => entry.path === "/bin/sh")!
@@ -326,8 +308,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const result = await executeBrowserQualificationManifest({
       manifest,
       cases,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      createRuntime: createMemoryRuntime,
+      createRuntime,
       observedAssetPaths,
       fetchWasm: async (program) => {
         observedAssetPaths.push(program.url)
@@ -393,8 +374,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const result = await executeBrowserQualificationManifest({
       manifest: { families: [gitFamily] },
       cases: gitCases,
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      createRuntime: createMemoryRuntime,
+      createRuntime,
       observedAssetPaths,
       fetchWasm: async (program) => {
         observedAssetPaths.push(program.url)
@@ -413,7 +393,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
 
   test("disposes created runtimes even when an acceptance case throws", async () => {
     const { assets, grepFamily } = buildTestFixtures()
-    const created: ReturnType<typeof createMemoryRuntime>[] = []
+    const created: ReturnType<typeof createRuntime>[] = []
     const failingCase: FamilyAcceptanceCase = {
       name: "grep failure disposes runtime",
       family: FAMILY.GREP,
@@ -426,9 +406,8 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
       executeBrowserQualificationManifest({
         manifest: { families: [grepFamily] },
         cases: [failingCase],
-        workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
         createRuntime: () => {
-          const runtime = createMemoryRuntime()
+          const runtime = createRuntime()
           created.push(runtime)
           return runtime
         },
@@ -448,7 +427,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
 
   test("runs scheduleAfterRuntimeDispose tasks sequentially after disposing the scope runtime", async () => {
     const { assets, grepFamily } = buildTestFixtures()
-    const created: ReturnType<typeof createMemoryRuntime>[] = []
+    const created: ReturnType<typeof createRuntime>[] = []
     let scopeRuntimeDisposedBeforeTask = false
     let postTaskRan = false
 
@@ -473,9 +452,8 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const result = await executeBrowserQualificationManifest({
       manifest: { families: [grepFamily] },
       cases: [deferredCase],
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
       createRuntime: () => {
-        const runtime = createMemoryRuntime()
+        const runtime = createRuntime()
         created.push(runtime)
         return runtime
       },
@@ -566,8 +544,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
     const result = await executeBrowserQualificationManifest({
       manifest: { families: [pythonFamily, requiringFamily] },
       cases: [payloadCase],
-      workerUrl: runtimeWorkerUrl(RUNTIME_WORKER.PREVIEW1),
-      createRuntime: createMemoryRuntime,
+      createRuntime,
       observedAssetPaths,
       fetchWasm: async (program) => {
         observedAssetPaths.push(program.url)

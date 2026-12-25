@@ -1,6 +1,5 @@
-import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../family-acceptance.ts"
+import type { FamilyAcceptanceCase, FamilyAcceptanceSession } from "../acceptance/session.ts"
 import { FAMILY } from "../release-schema.ts"
-import { threadBaseline, assertGitThreads } from "./diagnostics.ts"
 import {
   ATTRIBUTES,
   CLONE_ARGS,
@@ -34,7 +33,6 @@ const identity = {
 interface GitOptions {
   mask?: EntryMaskValue
   env?: Record<string, string>
-  threads?: boolean
   exit?: number
   stderr?: string
 }
@@ -50,7 +48,6 @@ async function git(
   options: GitOptions = {},
 ) {
   const { runtime } = session
-  const baseline = threadBaseline(runtime)
   const command = options.mask ? "/usr/bin/mask-fixture" : "/bin/git"
   const argv = options.mask ? [options.mask, "/usr/bin/git"].concat(args) : args
   const result = await runtime.run(command, argv, {
@@ -63,8 +60,6 @@ async function git(
   check(result.exit?.kind === "exited" && result.exit.code === (options.exit ?? 0), label)
   check(!result.stderr.truncated && !result.stdout.truncated, label)
   if (options.stderr !== undefined) check(stderr === options.stderr, label)
-  if (options.threads) assertGitThreads(runtime, baseline, label)
-  threadBaseline(runtime)
   return result.stdout.bytes
 }
 
@@ -122,7 +117,7 @@ async function filters(session: FamilyAcceptanceSession, mask: EntryMaskValue) {
   for (const [path, text] of Object.entries(FILTER_FILES))
     await fs.writeFile(`${cwd}/${path}`, text)
   const filter = (args: string[], options: GitOptions = {}) =>
-    git(session, cwd, FILTER_CONFIG.concat(args), { mask, threads: true, ...options })
+    git(session, cwd, FILTER_CONFIG.concat(args), { mask, ...options })
   await filter(["add", "."])
   await git(session, cwd, ["commit", "-q", "-m", "filtered"])
   await verifyHead(session, cwd, FILTERED)
@@ -163,7 +158,7 @@ async function transport(session: FamilyAcceptanceSession) {
   await session.filesystem.writeFile(`${origin}/note.txt`, "initial\n")
   await git(session, origin, ["add", "."])
   await git(session, origin, ["commit", "-q", "-m", "initial"])
-  await git(session, "/repo", CLONE_ARGS, { threads: true })
+  await git(session, "/repo", CLONE_ARGS)
   await verifyDigest(
     await session.filesystem.readFile(`${clone}/note.txt`),
     "da68f54607d5f5644954096ce1597c006c5bb9f2497e07441bf064b81003ef8a",
@@ -171,7 +166,7 @@ async function transport(session: FamilyAcceptanceSession) {
   )
   await session.filesystem.writeFile(`${origin}/note.txt`, "update 1\n")
   await git(session, origin, ["commit", "-q", "-am", "update 1"])
-  await git(session, clone, FETCH_ARGS, { threads: true })
+  await git(session, clone, FETCH_ARGS)
   await git(session, clone, ["merge", "-q", "--ff-only", "origin/main"])
   await git(session, clone, ["fsck", "--full"], { stderr: "" })
   await verifyHead(session, clone, FETCHED)

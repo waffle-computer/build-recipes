@@ -341,7 +341,6 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       ".github/actions/ubuntu-main-archive",
       "packages/git-wasi",
       "tools/threads/git-fixtures.ts",
-      "tools/threads/diagnostics.ts",
     ]),
   },
   grep: {
