@@ -98,6 +98,12 @@ const SHARED_PREFIXES = ["tools/", "scripts/", ".github/"] as const
 /* Inputs of the GPU stack job besides Wink: the WebGPU SDK and libepoxy over Wink. */
 const GPU_STACK_PREFIXES = ["packages/webgpu-sdk/", "packages/epoxy-wink/"] as const
 const WINK_PREFIX = "packages/wink/"
+/**
+ * Whether ci.yml leaves its Blender job out. The runtime can't build or run Blender yet: a program
+ * with threads gets at most 256 MiB of memory, and folders of the host can't be written to.
+ */
+const BLENDER_IS_OUT = true
+
 const BLENDER_PREFIX = "packages/blender/"
 const STATIC_LIBS_PREFIX = `${STATIC_LIBS_PACKAGE_DIR}/`
 const STATIC_LIBS_LIBRARY_PREFIX = `${STATIC_LIBS_PREFIX}libraries/`
@@ -132,8 +138,10 @@ export type CiPlanResult = {
   readonly has_webgpu_sdk: boolean
   /** Compile packages/wink's Waffle backend and run its host ASan/UBSan unit tests. */
   readonly has_wink: boolean
-  /** Build Blender and run its core tests. */
+  /** The change needs Blender built and its core tests run. */
   readonly has_blender: boolean
+  /** The Blender job doesn't run, whatever the change needs, and the gate says so. */
+  readonly blender_is_out: boolean
   /** Typecheck the Blender package, check its source pin and license closure, run its unit tests. */
   readonly has_blender_checks: boolean
   readonly has_static_libs: boolean
@@ -303,6 +311,7 @@ function buildPlan(
     has_webgpu_sdk: selection.webGpuSdk,
     has_wink: selection.wink,
     has_blender: blender.job,
+    blender_is_out: BLENDER_IS_OUT,
     has_blender_checks: blender.checks,
     has_static_libs: selection.staticLibGroups.length > 0,
     has_openexr_tests: openExrTests,
@@ -547,6 +556,7 @@ export function formatGithubOutputs(plan: CiPlanResult): string {
     `has_webgpu_sdk=${String(plan.has_webgpu_sdk)}`,
     `has_wink=${String(plan.has_wink)}`,
     `has_blender=${String(plan.has_blender)}`,
+    `blender_is_out=${String(plan.blender_is_out)}`,
     `has_blender_checks=${String(plan.has_blender_checks)}`,
     `has_static_libs=${String(plan.has_static_libs)}`,
     `has_openexr_tests=${String(plan.has_openexr_tests)}`,

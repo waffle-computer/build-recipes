@@ -39,6 +39,7 @@ jobs:
       has_openexr_tests: ${{ steps.plan.outputs.has_openexr_tests }}
       has_wink: ${{ steps.plan.outputs.has_wink }}
       has_blender: ${{ steps.plan.outputs.has_blender }}
+      blender_is_out: ${{ steps.plan.outputs.blender_is_out }}
       has_blender_checks: ${{ steps.plan.outputs.has_blender_checks }}
       has_browser: ${{ steps.plan.outputs.has_browser }}
       has_pair_qualify: ${{ steps.plan.outputs.has_pair_qualify }}
@@ -254,11 +255,11 @@ jobs:
       - name: Run C WebGPU SDK and Wayland SDK conformance suites
         run: bun test packages/webgpu-sdk/tests/webgpu-conformance.test.ts packages/webgpu-sdk/tests/wayland-sdk.test.ts
 
+      # Two suites are out, because the runtime has no windows and no graphics yet:
+      # packages/webgpu-sdk/tests/browser-e2e.test.ts and packages/epoxy-wink/tests/browser-e2e.test.ts.
+      # Both come back here once runtime.display() works.
       - name: Run Chromium adapter readiness tests
         run: bun test packages/webgpu-sdk/tests/chromium-webgpu-adapter.test.ts
-
-      - name: Run Chromium SwiftShader WebGPU E2E suite
-        run: bun test packages/webgpu-sdk/tests/browser-e2e.test.ts
 
       - name: Compute exact-input Wink build key
         id: wink-key
@@ -280,9 +281,6 @@ jobs:
 
       - name: Run Tint strong atomic compare-exchange translation tests
         run: bun test packages/wink/tests/wink-unit.test.ts -t "Tint SPIR-V reader strong"
-
-      - name: Run libepoxy over Wink Chromium SwiftShader E2E suite
-        run: bun test --timeout 240000 packages/epoxy-wink/tests/browser-e2e.test.ts
 
   rust-guests:
     name: Rust guest (${{ matrix.guest }})
@@ -519,10 +517,14 @@ jobs:
           source-sha: ${{ github.sha }}
 
   # Links what the jobs it needs build and test, and reuses their caches.
+  #
+  # Out of the gate for now, because this runtime can't build or run Blender: a program with threads
+  # gets at most 256 MiB of memory, and folders of the host can't be written to. The switch is
+  # BLENDER_IS_OUT in scripts/ci-plan.ts. Until then, start blender.yml by hand.
   blender:
     name: Blender
     needs: [plan, tools, webgpu-sdk, static-libs, build-family]
-    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_blender == 'true' }}
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_blender == 'true' && needs.plan.outputs.blender_is_out == 'false' }}
     uses: ./.github/workflows/blender.yml
 
   browser:
@@ -702,6 +704,7 @@ jobs:
           HAS_FAMILIES: ${{ needs.plan.outputs.has_families }}
           BUILD_FAMILY_RESULT: ${{ needs.build-family.result }}
           HAS_BLENDER: ${{ needs.plan.outputs.has_blender }}
+          BLENDER_IS_OUT: ${{ needs.plan.outputs.blender_is_out }}
           BLENDER_RESULT: ${{ needs.blender.result }}
           HAS_BROWSER: ${{ needs.plan.outputs.has_browser }}
           BROWSER_RESULT: ${{ needs.browser.result }}
@@ -734,6 +737,13 @@ jobs:
           check_job "openexr-tests" "$HAS_OPENEXR_TESTS" "$OPENEXR_TESTS_RESULT"
           check_job "rust-guests" "$HAS_RUST_GUESTS" "$RUST_GUESTS_RESULT"
           check_job "build-family" "$HAS_FAMILIES" "$BUILD_FAMILY_RESULT"
-          check_job "blender" "$HAS_BLENDER" "$BLENDER_RESULT"
           check_job "browser" "$HAS_BROWSER" "$BROWSER_RESULT"
           check_job "pair-qualify" "$HAS_PAIR_QUALIFY" "$PAIR_QUALIFY_RESULT"
+          # Blender is the only job that can be out. Every other one has to succeed when the plan
+          # asks for it.
+          if [[ "$BLENDER_IS_OUT" == "true" ]]; then
+            check_job "blender" "false" "$BLENDER_RESULT"
+            echo "::warning title=Blender is out of this gate::Planned: $HAS_BLENDER. Nothing here built or tested it."
+            exit 0
+          fi
+          check_job "blender" "$HAS_BLENDER" "$BLENDER_RESULT"

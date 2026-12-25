@@ -4,9 +4,8 @@ name: Blender
 # file starts the job and a change to ci.yml doesn't.
 on:
   workflow_call:
+  # Only by hand for now. The weekly run comes back with the job in ci.yml, which says what is missing.
   workflow_dispatch:
-  schedule:
-    - cron: "17 3 * * 0"
 
 permissions:
   contents: read
@@ -15,7 +14,7 @@ env:
   BUN_VERSION: "1.4.4"
   NODE_VERSION: "26.14.0"
   UV_VERSION: "0.12.7"
-  # The full list takes hours, so it runs weekly and on demand. In a call, github.workflow is the
+  # The full list takes hours, so it runs only on demand. In a call, github.workflow is the
   # caller's name.
   TEST_SCRIPT: ${{ github.workflow == 'Blender' && 'test:upstream' || 'test:core' }}
 

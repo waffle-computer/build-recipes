@@ -498,6 +498,7 @@ describe("ci-plan matrix selection", () => {
     expect(formatted).toContain("has_static_libs=true\n")
     expect(formatted).toContain('openexr_tests={"part":[1,2,3,4]}\n')
     expect(formatted).toContain("has_openexr_tests=true\n")
+    expect(formatted).toContain("has_blender=true\nblender_is_out=true\n")
   })
 
   test("matches the CI job dependencies and parallelism used for the slot budget", () => {
