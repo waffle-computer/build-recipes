@@ -524,6 +524,7 @@ describe("raw-object program admission", () => {
   test("binds files of copies for fork to the bytes in their program's derivation", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)
     const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, { cacheDir: SDK_CACHE_DIR })
+    const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
     const scratch = mkdtempSync(join(tmpdir(), "waffle-admit-copies-"))
     try {
       const optimizerExecutable = await resolvePinnedOptimizer(sdk, scratch)
@@ -549,6 +550,13 @@ describe("raw-object program admission", () => {
       stage(preparation)
       expect(() => admit(program)).toThrow(/prepared but not packed/)
 
+      const pinned = await createPinnedProgramPreparation(cli.executablePath, sdk.tooling, {
+        expectedBinarySha256: cli.binarySha256,
+      })
+      expect(() => stage(pinned("dash", ["_start", "gone"]))).toThrow(
+        /usual forks of dash names functions that it doesn't have: gone/,
+      )
+
       stage(packing(preparation, { id: "dash", usualForks: ["_start"], insideBytes: 0 }))
       const admitted = admit(program.concat(copies))
       expect(admitted.programs.map(({ id }) => id)).toEqual(["dash"])
@@ -573,6 +581,7 @@ describe("raw-object program admission", () => {
       stage(packing(preparation, { id: "dash" }))
       expect(() => admit(program.concat(copies))).toThrow(/Orphan file of copies/)
     } finally {
+      cli.dispose()
       rmSync(scratch, { recursive: true, force: true })
     }
   })
@@ -683,7 +692,7 @@ describe("raw-object program admission", () => {
       mkdirSync(gitDir)
       sdk.tooling.stageProgram(rawPath, join(gitDir, "git.wasm"), {}, undefined, {
         optimizerExecutable,
-        prepare: nativePrep("git"),
+        prepare: nativePrep("git", []),
         emitReferences: false,
       })
       expect(() =>

@@ -33,7 +33,6 @@ export function stageOrdinaryContinuationFixture(
   })
 }
 
-/** Keeps the functions' names, which the list of usual forks of Git needs. */
 export function stageThreadedForkFixture(
   raw: string,
   destination: string,
@@ -42,7 +41,6 @@ export function stageThreadedForkFixture(
 ) {
   execFileSync(optimizerExecutable, [
     resolve(import.meta.dirname, "threaded-fork-fixture.wat"),
-    "-g",
     "--enable-threads",
     "--enable-bulk-memory",
     "--emit-target-features",

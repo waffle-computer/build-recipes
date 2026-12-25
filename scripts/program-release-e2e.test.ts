@@ -637,7 +637,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         join(btopDir, "btop.wasm"),
         prepare("btop"),
       )
-      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare("git"))
+      stageThreadedForkFixture(gitRaw, join(gitTplDir, "git.wasm"), prepare("git", []))
       stageOrdinaryContinuationFixture(shellRaw, join(shellTplDir, "dash.wasm"), prepare("dash"))
       stageProgram(rawWasmPath, join(plainTplDir, "awk.wasm"), {}, undefined, {
         prepare: prepare("awk"),

@@ -474,6 +474,17 @@ test("the programs with files of copies have a list of the functions they do it 
   expect(() => usualForks("bash", tmpdir())).toThrow(/usual-forks\.json/)
 })
 
+test("a list of usual forks can't name a function by a number that changes", () => {
+  const root = mkdtempSync(join(tmpdir(), "waffle-usual-forks-"))
+  try {
+    mkdirSync(join(root, "packages/bash"), { recursive: true })
+    writeFileSync(join(root, "packages/bash/usual-forks.json"), '["_start", "add_1850"]')
+    expect(() => usualForks("bash", root)).toThrow(/number that changes: add_1850/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
 describe("pre-import runtime verification, atomic cache, and Wafflify CLI resolver", () => {
   test("verifies runtime tarball, checkout confinement, and tooling entry binding before importing", async () => {
     const lock = readCommittedSdkLock(REPO_ROOT)

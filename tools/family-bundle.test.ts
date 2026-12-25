@@ -185,7 +185,7 @@ async function createValidBundle(
         stageThreadedForkFixture(
           rawWasmPath,
           join(publicDir, "git.wasm"),
-          nativePrep("git"),
+          nativePrep("git", []),
           optimizerExecutable,
         )
         continue

@@ -528,7 +528,7 @@ describe("staged program cache keys and snapshots", () => {
         join(native, "git.json"),
         JSON.stringify({ executableSha256: sha256Hex(Buffer.from("oracle")) }),
       )
-      stageThreadedForkFixture(rawPath, output, prepare("git"), optimizer)
+      stageThreadedForkFixture(rawPath, output, prepare("git", []), optimizer)
       populateProgramSnapshot("git-wasi", snapshot, options)
       for (const dir of [dist, raw, native]) writeFileSync(join(dir, "prior"), "keep")
       expect(() =>
@@ -554,7 +554,7 @@ describe("staged program cache keys and snapshots", () => {
       const stale = join(snapshot, "raw/git.wasm")
       writeFileSync(stale, minimalGuest())
       sdk.tooling.stageProgram(stale, join(snapshot, "dist/git.wasm"), {}, undefined, {
-        prepare: prepare("dash"),
+        prepare: prepare("git", []),
         optimizerExecutable: optimizer,
         emitReferences: false,
       })

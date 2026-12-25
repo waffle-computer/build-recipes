@@ -355,6 +355,9 @@ const USUAL_FORK_LISTS: Readonly<Record<string, string>> = {
   [GIT_PROGRAM_ID]: "packages/git-wasi/usual-forks.json",
 }
 
+/** The optimizer numbers functions that have the same name, and another build gives other numbers. */
+const NUMBERED_NAME = /_\d+$/
+
 /** The list of a program, or nothing when it has none. All its copies for `fork` are then in one file. */
 export function usualForks(
   programId: string,
@@ -366,12 +369,40 @@ export function usualForks(
   if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
     throw new Error(`${path} must be a list of function names`)
   }
+  const numbered = names.filter((name) => NUMBERED_NAME.test(name))
+  if (numbered.length > 0) {
+    throw new Error(`${path} names functions by a number that changes: ${numbered.join(", ")}`)
+  }
   return names
 }
 
-/** Prepares and packs the program with this ID, which is the name of its file without `.wasm`. */
+/** Fails the build when a list names a function that the program doesn't have. */
+function refuseUnknownForks(
+  programId: string,
+  preparation: ProgramPreparation<PackedProgramOperation>,
+): ProgramPreparation<PackedProgramOperation> {
+  return {
+    kind: preparation.kind,
+    prepare(stripped, named) {
+      const prepared = preparation.prepare(stripped, named)
+      const { unknownForks } = prepared.operation.packed
+      if (unknownForks.length > 0) {
+        throw new Error(
+          `The list of usual forks of ${programId} names functions that it doesn't have: ${unknownForks.join(", ")}`,
+        )
+      }
+      return prepared
+    },
+  }
+}
+
+/**
+ * Prepares and packs the program with this ID, which is the name of its file without `.wasm`. A test that stages another
+ * program under the ID gives its own `forks`.
+ */
 export type ProgramPreparationById = (
   programId: string,
+  forks?: readonly string[],
 ) => ProgramPreparation<PackedProgramOperation>
 
 export async function createPinnedProgramPreparation(
@@ -382,7 +413,8 @@ export async function createPinnedProgramPreparation(
 ): Promise<ProgramPreparationById> {
   const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options)
   const packing = await tooling.loadProgramPacking()
-  return (id) => packing(preparation, { id, usualForks: usualForks(id, repoRoot) })
+  return (id, forks = usualForks(id, repoRoot)) =>
+    refuseUnknownForks(id, packing(preparation, { id, usualForks: forks }))
 }
 
 export async function withPinnedProgramPreparation<T>(
