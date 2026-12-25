@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { after, before, test } from "node:test"
 import { testFixtures, type BuiltFixtures } from "./fixtures.ts"
 import { MaintenanceMode, verifyScenarioAgainstOracle } from "./harness.ts"
+import { EVERYDAY_SCENARIOS } from "./everyday-scenarios.ts"
 import { ADDED_SCENARIOS, LOCAL_SCENARIOS } from "./scenarios.ts"
 import { THREADED_SCENARIOS } from "./threaded-scenarios.ts"
 
@@ -14,7 +15,11 @@ before(() => {
 })
 after(() => fixtures?.cleanup())
 
-for (const scenario of LOCAL_SCENARIOS.concat(ADDED_SCENARIOS, THREADED_SCENARIOS)) {
+for (const scenario of LOCAL_SCENARIOS.concat(
+  ADDED_SCENARIOS,
+  THREADED_SCENARIOS,
+  EVERYDAY_SCENARIOS,
+)) {
   const { name, forksUnusually = false } = scenario
   test(`${name} ${forksUnusually ? "loads all copies" : "needs only the first file of copies"}`, async () => {
     const { copies } = await verifyScenarioAgainstOracle(

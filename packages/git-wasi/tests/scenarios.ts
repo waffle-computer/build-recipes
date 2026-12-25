@@ -54,7 +54,7 @@ const g = (...args: string[]): ScenarioStep => ({ kind: "git", args })
 const w = (path: string, text: string): ScenarioStep => ({ kind: "write", path, text })
 const rm = (path: string): ScenarioStep => ({ kind: "remove", path })
 
-const base: readonly ScenarioStep[] = [
+export const base: readonly ScenarioStep[] = [
   g("init", "-q", "-b", "main"),
   w("a.txt", "one\ntwo\nthree\n"),
   w("dir/b.txt", "bee\n"),
@@ -62,7 +62,7 @@ const base: readonly ScenarioStep[] = [
   g("commit", "-q", "-m", "initial"),
 ]
 
-const withBranch: readonly ScenarioStep[] = base.concat([
+export const withBranch: readonly ScenarioStep[] = base.concat([
   g("switch", "-q", "-c", "topic"),
   w("a.txt", "one\ntwo\nthree\nfour\n"),
   g("commit", "-q", "-am", "topic edit"),
@@ -71,7 +71,7 @@ const withBranch: readonly ScenarioStep[] = base.concat([
   g("commit", "-q", "-am", "main edit"),
 ])
 
-const conflict: readonly ScenarioStep[] = base.concat([
+export const conflict: readonly ScenarioStep[] = base.concat([
   g("switch", "-q", "-c", "topic"),
   w("a.txt", "one\nTOPIC\nthree\n"),
   g("commit", "-q", "-am", "topic"),
