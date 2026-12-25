@@ -90,6 +90,5 @@ takes a quarter of them, and `BLENDER_TEST_SESSIONS` sets how many run at once. 
 | `gpu/`       | Fixes a scope check in `shader_tool` that only held with a 64-bit `size_t`                                                                                                                                                                                            |
 
 Blender builds and runs its own code generators (`datatoc`, `shader_tool`, `makesdna`, `makesrna`).
-Here they are Wasm programs too. `scripts/run-generator.ts` starts each in a runtime of its own, with
-copies of the files that its arguments name, and copies back what it wrote. Configuring fails if a
+Here they are Wasm programs too, started by the runtime's command runner. Configuring fails if a
 build rule would start one directly.

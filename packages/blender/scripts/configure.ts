@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { mkdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import { WASI_THREADS_TARGET, wasiCommandPath } from "@waffle-os/runtime/tooling"
 import { resolveHostTool } from "../../../tools/staged-cache/primitives.ts"
 import {
   staticLibraryHost,
@@ -30,11 +30,10 @@ import {
   BLENDER_STACK_BYTES,
   blenderFeatures,
 } from "./options.ts"
-import { packageRoot, repoRoot, workRoot } from "./lock.ts"
+import { repoRoot, workRoot } from "./lock.ts"
 import { prepareBlenderSource } from "./source.ts"
 
 const SOURCE_PREFIX = "/usr/src/blender"
-const GENERATOR_RUNNER = join(packageRoot, "scripts/run-generator.ts")
 
 export interface ConfiguredBlender {
   readonly noticePrefixes: readonly string[]
@@ -46,11 +45,18 @@ export interface ConfiguredBlender {
 
 /**
  * CMake runs each Wasm program a build step needs (Blender's code generators, and configure
- * checks) through this command. The program gets copies of the files below the work directory that its
- * arguments name, at the same paths, and what it writes there is copied back.
+ * checks) through this command: the runtime's own runner, with the work directory granted at its
+ * host path so build rules keep their absolute paths.
  */
 export function generatorEmulator(node: string): readonly string[] {
-  return [node, "--disable-warning=ExperimentalWarning", GENERATOR_RUNNER, workRoot, "--"]
+  return [
+    node,
+    "--disable-warning=ExperimentalWarning",
+    wasiCommandPath(),
+    "--dir",
+    `${workRoot}=${workRoot}`,
+    "--",
+  ]
 }
 
 /**
