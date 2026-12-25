@@ -571,8 +571,6 @@ export const LOCAL_SCENARIOS: readonly GitScenario[] = [
   {
     name: "worktree-add",
     area: "worktree",
-    // The function's name is `add`, which other files use too, so the compiler gives it a number.
-    forksUnusually: true,
     steps: withBranch.concat([
       g("worktree", "add", "-q", "/wt", "topic"),
       {

@@ -39,12 +39,15 @@ const EDITED: readonly (readonly string[])[] = [
   ["commit", "--amend"],
   ["tag", "-a", "v1", "-m", "first", "-e"],
   ["merge", "--edit", "--no-ff", "topic"],
-  ["revert", "--edit", "HEAD"],
-  ["cherry-pick", "--edit", "topic"],
   ["branch", "--edit-description"],
   ["notes", "add", "-m", "note", "-e"],
   ["config", "--edit"],
   ["rebase", "-i", "HEAD~"],
+]
+/** These go on in a part of `run_sequencer` that the optimizer made a function without a name, so no list can have it. */
+const EDITED_OUTSIDE_THE_LIST: readonly (readonly string[])[] = [
+  ["revert", "--edit", "HEAD"],
+  ["cherry-pick", "--edit", "topic"],
 ]
 const BY_HAND: readonly (readonly string[])[] = [
   ["add", "-p"],
@@ -65,16 +68,22 @@ const cloned: readonly ScenarioStep[] = [
   g("-C", "origin", "commit", "-q", "-am", "update"),
 ]
 
+const editorScenario = (args: readonly string[]): GitScenario => ({
+  name: `${args.join(" ")} with an editor`,
+  area: "editor",
+  steps: withBranch.concat([edited(...args), g("log", "--oneline", "--all")]),
+})
+
 export const EVERYDAY_SCENARIOS: readonly GitScenario[] = [
   PAGED.map((args): GitScenario => ({
     name: `${args.join(" ")} in a pager`,
     area: "pager",
     steps: withBranch.concat([w("a.txt", "one\nstaged\n"), g("add", "a.txt"), paged(...args)]),
   })),
-  EDITED.map((args): GitScenario => ({
-    name: `${args.join(" ")} with an editor`,
-    area: "editor",
-    steps: withBranch.concat([edited(...args), g("log", "--oneline", "--all")]),
+  EDITED.map(editorScenario),
+  EDITED_OUTSIDE_THE_LIST.map((args): GitScenario => ({
+    ...editorScenario(args),
+    forksUnusually: true,
   })),
   BY_HAND.map((args): GitScenario => ({
     name: `${args.join(" ")} without an answer`,

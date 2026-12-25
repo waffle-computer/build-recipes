@@ -30,6 +30,7 @@ import {
   type RuntimeBootstrapOptions,
   type VerifiedRuntimeTarball,
 } from "./runtime-bootstrap.ts"
+import { functionNames } from "./function-names.ts"
 import { BASH_PROGRAM_ID, GIT_PROGRAM_ID } from "./release-schema.ts"
 import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts"
 
@@ -355,7 +356,10 @@ const USUAL_FORK_LISTS: Readonly<Record<string, string>> = {
   [GIT_PROGRAM_ID]: "packages/git-wasi/usual-forks.json",
 }
 
-/** The optimizer numbers functions that have the same name, and another build gives other numbers. */
+/**
+ * The linker and the optimizer number functions that have the same name in the source, and another build gives other
+ * numbers. So a list has the name in the source, which stands for all of them.
+ */
 const NUMBERED_NAME = /_\d+$/
 
 /** The list of a program, or nothing when it has none. All its copies for `fork` are then in one file. */
@@ -376,15 +380,30 @@ export function usualForks(
   return names
 }
 
-/** Fails the build when a list names a function that the program doesn't have. */
-function refuseUnknownForks(
+/** The names in `forks`, and after them the numbered names of the other functions that the source calls the same. */
+export function withNumberedForks(
+  forks: readonly string[],
+  names: readonly string[],
+): readonly string[] {
+  const listed = new Set(forks)
+  const numbered = names.filter(
+    (name) => NUMBERED_NAME.test(name) && listed.has(name.replace(NUMBERED_NAME, "")),
+  )
+  return forks.concat(numbered)
+}
+
+/** Packs with the functions in `forks`, and fails the build when the program doesn't have one of them. */
+function packingWithForks(
   programId: string,
-  preparation: ProgramPreparation<PackedProgramOperation>,
+  forks: readonly string[],
+  packWith: (usualForks: readonly string[]) => ProgramPreparation<PackedProgramOperation>,
 ): ProgramPreparation<PackedProgramOperation> {
   return {
-    ...preparation,
+    ...packWith(forks),
     prepare(stripped, named) {
-      const prepared = preparation.prepare(stripped, named)
+      if (named === undefined) throw new Error(`The usual forks of ${programId} need its names`)
+      const usual = withNumberedForks(forks, functionNames(named))
+      const prepared = packWith(usual).prepare(stripped, named)
       const { unknownForks } = prepared.operation.packed
       if (unknownForks.length > 0) {
         throw new Error(
@@ -413,8 +432,10 @@ export async function createPinnedProgramPreparation(
 ): Promise<ProgramPreparationById> {
   const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options)
   const packing = await tooling.loadProgramPacking()
-  return (id, forks = usualForks(id, repoRoot)) =>
-    refuseUnknownForks(id, packing(preparation, { id, usualForks: forks }))
+  return (id, forks = usualForks(id, repoRoot)) => {
+    if (forks === undefined) return packing(preparation, { id })
+    return packingWithForks(id, forks, (usual) => packing(preparation, { id, usualForks: usual }))
+  }
 }
 
 export async function withPinnedProgramPreparation<T>(
