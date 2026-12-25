@@ -29,7 +29,8 @@ const PAGED: readonly (readonly string[])[] = [
   ["diff", "--cached"],
   ["branch"],
   ["tag"],
-  ["blame", "a.txt"],
+  // Without the commit it prints the time of day for a line that is only staged.
+  ["blame", "HEAD", "a.txt"],
   ["grep", "one"],
   ["reflog"],
   ["stash", "list"],
