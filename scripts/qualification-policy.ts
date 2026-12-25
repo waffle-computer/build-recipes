@@ -396,7 +396,7 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
             },
           },
         },
-        /* The second message names a line of the driver, so every new driver needs a new entry. */
+        /* The second message names a line of the driver, so a new driver can need a new entry. */
         {
           id: "m1-vector-displacement-tangent-storage-buffers",
           reason:

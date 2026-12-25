@@ -450,20 +450,29 @@ describe("skips for a known limitation", () => {
     }
     const measured = ({ failingPixels, largestDifference }: RecordedDifference) =>
       `${failingPixels}, ${largestDifference}`
-    const rows = entries.map(({ id, scene }) => {
-      if (!scene) return `${id}: skips`
+    const rows = entries.map(({ id, profile, scene }) => {
+      if (!scene) return `${id}: ${profile} | skips`
       const { reference, native } = scene.recorded
-      const messages = scene.lostWork?.length ?? 0
-      return `${id}: ${scene.test} | ${measured(reference)} | ${measured(native)} | ${messages}`
+      return `${id}: ${profile} | ${scene.test} | ${measured(reference)} | ${measured(native)}`
     })
     expect(rows).toEqual([
-      "rtx-shading-offset-rounding: integrator/shading_offset | 18, 15 | 18, 15 | 0",
-      "rtx-hair-close-up-thin-lines: hair/hair_close_up | 227, 24 | 227, 24 | 0",
-      "m1-hair-close-up-thin-lines: hair/hair_close_up | 945, 73 | 946, 73 | 0",
-      "m1-shading-offset-rounding: integrator/shading_offset | 40, 23 | 40, 23 | 0",
-      "m1-true-displacement-image-metal: displacement/true_displacement_image | 32, 30 | 0, 6 | 0",
-      "m1-lightprobe-planar-native-metal: lightprobe/lightprobe_planar | 0, 3 | 74, 52 | 0",
-      "m1-vector-displacement-tangent-storage-buffers: displacement/vector_displacement_tangent | 2097, 50 | 2120, 50 | 2",
+      "rtx-shading-offset-rounding: pc-nvidia-vulkan | integrator/shading_offset | 18, 15 | 18, 15",
+      "rtx-hair-close-up-thin-lines: pc-nvidia-vulkan | hair/hair_close_up | 227, 24 | 227, 24",
+      "m1-hair-close-up-thin-lines: m1-metal | hair/hair_close_up | 945, 73 | 946, 73",
+      "m1-shading-offset-rounding: m1-metal | integrator/shading_offset | 40, 23 | 40, 23",
+      "m1-true-displacement-image-metal: m1-metal | displacement/true_displacement_image | 32, 30 | 0, 6",
+      "m1-lightprobe-planar-native-metal: m1-metal | lightprobe/lightprobe_planar | 0, 3 | 74, 52",
+      "m1-vector-displacement-tangent-storage-buffers: m1-metal | displacement/vector_displacement_tangent | 2097, 50 | 2120, 50",
+    ])
+    const losing = entries.filter(({ scene }) => scene?.lostWork)
+    expect(losing.map(({ id, scene }) => [id, scene!.lostWork])).toEqual([
+      [
+        "m1-vector-displacement-tangent-storage-buffers",
+        [
+          "wink-gl: warning: dispatch declined (11 storage buffers, the device takes 10 per stage)",
+          "wink-gl: warning: declined at gex_wgpu_gs_draw_slice:47173",
+        ],
+      ],
     ])
   })
 })
