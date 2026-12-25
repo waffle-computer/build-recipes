@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process"
 import { accessSync, constants, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import type { JSONReport } from "playwright/types/testReporter"
-import { packageRoot } from "../scripts/lock.ts"
 
 export const WORKBENCH = "blender-workbench.spec.ts"
 export const ADAPTER = "hardware-gpu.spec.ts"
@@ -60,7 +59,7 @@ export function checkSavedModel(directory: string, executable: string) {
       "--python-exit-code",
       "1",
       "--python",
-      join(packageRoot, "desktop", OBSERVER),
+      join(import.meta.dirname, OBSERVER),
       "--",
       join(directory, "model.json"),
     ],
