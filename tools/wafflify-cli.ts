@@ -382,7 +382,7 @@ function refuseUnknownForks(
   preparation: ProgramPreparation<PackedProgramOperation>,
 ): ProgramPreparation<PackedProgramOperation> {
   return {
-    kind: preparation.kind,
+    ...preparation,
     prepare(stripped, named) {
       const prepared = preparation.prepare(stripped, named)
       const { unknownForks } = prepared.operation.packed

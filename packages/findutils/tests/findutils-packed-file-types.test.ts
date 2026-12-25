@@ -5,7 +5,7 @@ import {
   SPECIAL_FILES_PROGRAM,
   SpecialFile,
   specialFilesPackage,
-} from "../../../tools/special-files-guest.ts"
+} from "../../../tools/acceptance/special-files-guest.ts"
 import { withPackedFindutils } from "./packed-findutils.ts"
 
 // find classifies FIFOs and Unix sockets on Waffle. Preview 1 has no FIFO filetype, so the

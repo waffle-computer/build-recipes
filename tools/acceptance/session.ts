@@ -3,7 +3,7 @@ import { installPrograms, type ProgramPackage } from "@waffle-os/runtime/program
 import type { DnsWorld } from "../network-fixtures/dns-world.ts"
 import type { UdpEgressWorld } from "../network-fixtures/udp-egress-world.ts"
 import type { CanonicalFamily } from "../release-schema.ts"
-import { errorText } from "../browser/error-text.ts"
+import { errorText } from "./error-text.ts"
 import {
   LAUNCHER_PATH,
   launcherArguments,
@@ -309,13 +309,17 @@ export async function withProgramAcceptance<Result>(
     (value) => ({ ok: true as const, value }),
     (error: unknown) => ({ ok: false as const, error }),
   )
-  const cleanup = await session
-    .dispose()
-    .finally(() => installation.dispose())
-    .then(
-      () => undefined,
-      (error: unknown) => ({ error }),
-    )
+  const end = async () => {
+    try {
+      await session.dispose()
+    } finally {
+      await installation.dispose()
+    }
+  }
+  const cleanup = await end().then(
+    () => undefined,
+    (error: unknown) => ({ error }),
+  )
   if (!outcome.ok && cleanup) {
     throw failureReport("Family acceptance failed, and so did its cleanup", [
       outcome.error,

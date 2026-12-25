@@ -11,7 +11,7 @@ import {
   SPECIAL_FILES_PROGRAM,
   SpecialFile,
   specialFilesPackage,
-} from "../../../tools/special-files-guest.ts"
+} from "../../../tools/acceptance/special-files-guest.ts"
 
 // ls names FIFOs and Unix sockets on Waffle. Preview 1 has no FIFO filetype and std's Metadata
 // carries no mode on WASI, so ls reads the type and permission bits from libc's stat.

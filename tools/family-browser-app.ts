@@ -3,7 +3,7 @@ import { createPythonPayload } from "../packages/python/src/python-payload.ts"
 import type { PythonStdlib } from "../packages/python/src/stdlib-tar.ts"
 import type { FamilyAcceptanceSession } from "./acceptance/session.ts"
 import { acceptanceCasesForFamilies } from "./family-acceptance.ts"
-import { errorText } from "./browser/error-text.ts"
+import { errorText } from "./acceptance/error-text.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import {
   executeBrowserQualificationManifest,

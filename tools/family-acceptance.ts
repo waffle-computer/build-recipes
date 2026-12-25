@@ -20,7 +20,6 @@ import { BTOP_PROGRAM_ID, FAMILY, PYTHON_CONTRACT, type KnownFamily } from "./re
 
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
-const PATH = "/usr/bin:/bin"
 
 async function runAwkAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-awk")

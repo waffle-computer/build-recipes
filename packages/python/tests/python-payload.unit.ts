@@ -43,7 +43,7 @@ function fixture(context: TestContext) {
   let lookupError = false
   let fetchHook: (url: string, init?: RequestInit) => Promise<Response | void> = async () => {}
   let writeHook: (path: string) => Promise<void> = async () => {}
-  let drainHook = async () => {}
+  let syncHook = async () => {}
   const runtime = {
     disposed: false,
     filesystem: {
@@ -90,9 +90,9 @@ function fixture(context: TestContext) {
         removed.push(path)
         return files.delete(path)
       },
-      async drain() {
-        calls.push("drain")
-        await drainHook()
+      async sync() {
+        calls.push("sync")
+        await syncHook()
       },
     },
   }
@@ -139,20 +139,20 @@ function fixture(context: TestContext) {
     write(hook: typeof writeHook) {
       writeHook = hook
     },
-    drain(hook: typeof drainHook) {
-      drainHook = hook
+    sync(hook: typeof syncHook) {
+      syncHook = hook
     },
   }
 }
 
-test("Python payload is quiet until use, shares first use, and drains before returning raw bytes", async (context) => {
+test("Python payload is quiet until use, shares first use, and syncs before returning raw bytes", async (context) => {
   const state = fixture(context)
   assert.equal(state.calls.length + state.fetched.length, 0)
-  const draining = deferred()
+  const syncing = deferred()
   const entered = deferred()
-  state.drain(async () => {
+  state.sync(async () => {
     entered.resolve()
-    await draining.promise
+    await syncing.promise
   })
   let resolved = false
   let loads = 0
@@ -168,7 +168,7 @@ test("Python payload is quiet until use, shares first use, and drains before ret
   await entered.promise
   assert.equal(resolved, false)
   assert.equal(state.files.size, data.size)
-  draining.resolve()
+  syncing.resolve()
   assert.equal(await first, wasm)
   assert.equal(loads, 1)
   assert.equal(state.fetched.length, 1)
@@ -368,12 +368,12 @@ test("exclusive-create race preserves the winner and rolls back earlier created 
   assert.equal(state.removed.length, data.size - 1)
 })
 
-test("drain failure rolls back only unchanged attempt files and retries", async (context) => {
+test("sync failure rolls back only unchanged attempt files and retries", async (context) => {
   const state = fixture(context)
   state.files.set("/Lib/os.py", data.get("/Lib/os.py")!)
-  let drains = 0
-  state.drain(async () => {
-    if (++drains === 1) throw new Error("disk failure")
+  let syncs = 0
+  state.sync(async () => {
+    if (++syncs === 1) throw new Error("disk failure")
   })
   await assert.rejects(
     state.payload.load(async () => wasm),
@@ -609,16 +609,16 @@ test("cumulative streamed length is checked before copying an excess chunk", asy
 
 test("original preparation failure and cleanup failure are both reported", async (context) => {
   const state = fixture(context)
-  let drains = 0
-  state.drain(async () => {
-    throw new Error(++drains === 1 ? "prepare failure" : "cleanup failure")
+  let syncs = 0
+  state.sync(async () => {
+    throw new Error(++syncs === 1 ? "prepare failure" : "cleanup failure")
   })
   await assert.rejects(
     state.payload.load(async () => wasm),
     (error) =>
       message(error).includes("prepare failure") && message(error).includes("cleanup failure"),
   )
-  state.drain(async () => {})
+  state.sync(async () => {})
 })
 
 test("disposal during fetch joins both sources and prevents all later writes", async (context) => {
@@ -649,7 +649,7 @@ test("disposal during fetch joins both sources and prevents all later writes", a
   assert.equal(state.calls.length, 0)
 })
 
-async function pausedPreparation(context: TestContext, phase: "write" | "drain") {
+async function pausedPreparation(context: TestContext, phase: "write" | "sync") {
   const state = fixture(context)
   const entered = deferred()
   const resume = deferred()
@@ -675,7 +675,7 @@ test("disposal joins an admitted write and removes it before resolving", async (
 })
 
 test("runtime disposal stops pending preparation and prevents cleanup filesystem calls", async (context) => {
-  const { state, resume, rejected } = await pausedPreparation(context, "drain")
+  const { state, resume, rejected } = await pausedPreparation(context, "sync")
   state.runtime.disposed = true
   const count = state.calls.length
   resume()
@@ -696,16 +696,16 @@ test("disposal before first use is quiet and prevents a later source load", asyn
 
 test("rollback preserves a file edited after population and unrelated caller files", async (context) => {
   const state = fixture(context)
-  let drains = 0
-  state.drain(async () => {
-    if (++drains !== 1) return
+  let syncs = 0
+  state.sync(async () => {
+    if (++syncs !== 1) return
     state.files.set("/Lib/os.py", encode("caller edit"))
     state.files.set("/Lib/caller.py", encode("caller file"))
-    throw new Error("drain failed")
+    throw new Error("sync failed")
   })
   await assert.rejects(
     state.payload.load(async () => wasm),
-    /drain failed/,
+    /sync failed/,
   )
   assert.deepEqual(Array.from(state.files), [
     ["/Lib/os.py", encode("caller edit")],

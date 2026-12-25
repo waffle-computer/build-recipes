@@ -50,7 +50,7 @@ bring. Some things cannot work or wait for something else:
 The stdlib loader checks the compressed length, takes a private copy of supplied bytes, and
 verifies the SHA-256 digest before decompression. It reads through gzip EOF and checks the tar
 length, paths, file count, and total size before creating directories or files. It writes up to
-eight independent files at once and drains the filesystem before returning the interpreter.
+eight independent files at once and syncs the filesystem before returning the interpreter.
 
 A failed load or early disposal aborts both downloads, waits for caller callbacks and outstanding
 writes, and rolls back its own unchanged files. A later launch can retry a failed load. Existing
