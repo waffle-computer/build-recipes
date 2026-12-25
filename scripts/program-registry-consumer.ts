@@ -156,11 +156,6 @@ function consumerEntrySource(): string {
   const compositorImport = JSON.stringify(WAYLAND_COMPOSITOR_MODULE)
   return `import { createRuntime, probeRuntimeSupport } from "@waffle-os/runtime";
 import { defineProgramPackage, installPrograms } from "@waffle-os/runtime/programs";
-import fsWorkerUrl from "@waffle-os/runtime/workers/fs?worker&url";
-import preview1WorkerUrl from "@waffle-os/runtime/workers/preview1?worker&url";
-import notificationWorkerUrl from "@waffle-os/runtime/workers/notification?worker&url";
-import processOwnerWorkerUrl from "@waffle-os/runtime/workers/process-owner?worker&url";
-import displayWorkerUrl from "@waffle-os/runtime/workers/display?worker&url";
 import { startWinkWaylandCompositor } from ${compositorImport};
 import {
   CONSUMER_TRANSPORT,
@@ -273,16 +268,7 @@ async function qualify() {
   const fetchedUrls = [];
   let corruptSourceError = "";
   let httpSourceError = "";
-  const runtime = createRuntime({
-    workers: {
-      fs: new URL(fsWorkerUrl, location.href),
-      preview1: new URL(preview1WorkerUrl, location.href),
-      notification: new URL(notificationWorkerUrl, location.href),
-      processOwner: new URL(processOwnerWorkerUrl, location.href),
-      ...(graphicsDisplay ? { display: new URL(displayWorkerUrl, location.href) } : {}),
-    },
-    filesystem: { storage: "memory" },
-  });
+  const runtime = createRuntime({ filesystem: { storage: "memory" } });
 
   const loadWithErrorCapture = async (url, recordError) => {
     try {
@@ -437,8 +423,8 @@ function ensureConsumerRuntimeLink(projectDir: string): void {
 }
 
 /**
- * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`
- * and public `@waffle-os/runtime/workers/*` exports.
+ * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`,
+ * which bundles the Workers that the runtime starts.
  */
 export async function buildConsumerViteSite(projectDir: string): Promise<string> {
   const root = resolve(projectDir)

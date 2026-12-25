@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
@@ -45,6 +45,9 @@ import {
   RUN_EXPECTATION,
   RUN_THREW_EXIT_KIND,
 } from "./qualification-policy.ts"
+
+/** The runtime starts these for every program: one runs programs, one checks them, one owns the disk. */
+const RUNTIME_WORKERS = ["worker", "disk-worker"] as const
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -123,13 +126,13 @@ async function runViteConsumerBuildCheck(): Promise<void> {
     const outDir = await buildConsumerViteSite(scratch)
     const files = collectFiles(outDir)
     const jsFiles = files.filter((file) => file.endsWith(".js"))
-    expect(jsFiles.length).toBeGreaterThanOrEqual(5) // main entry + 4 public single-file workers
+    // An app names no Worker. The build finds the ones that the runtime starts.
+    for (const worker of RUNTIME_WORKERS) {
+      expect(jsFiles.filter((file) => basename(file).startsWith(`${worker}-`))).toHaveLength(1)
+    }
 
     const source = readFileSync(join(scratch, "main.ts"), "utf8")
-    expect(source).toContain("@waffle-os/runtime/workers/fs")
-    expect(source).toContain("@waffle-os/runtime/workers/preview1")
-    expect(source).toContain("@waffle-os/runtime/workers/notification")
-    expect(source).toContain("@waffle-os/runtime/workers/process-owner")
+    expect(source).not.toContain("@waffle-os/runtime/workers/")
     expect(source).toContain("program-registry-consumer-client.ts")
     expect(source).not.toContain("response.arrayBuffer()")
     expect(source).not.toContain("browser/worker/support")
