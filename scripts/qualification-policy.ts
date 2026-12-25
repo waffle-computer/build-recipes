@@ -298,31 +298,122 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
           "040bf64cf54c04c3ae494b1e4987da2ffd10b1a22f708be78ad94bae179c04f9",
       },
       knownLimitations: [
-        {
-          id: "m1-metal-equal-depth",
-          reason:
-            "Metal on Apple M1 moves rasterised depth by one float32 step when a fragment shader writes a texture, so EQUAL depth passes drop visible fragments.",
-          profile: HARDWARE_PROFILE.M1_METAL,
-          suite: SCENE_MATRIX_SUITE,
-          adapter: { vendor: "apple", architecture: "metal-3" },
-        },
         /*
-         * Measured on an RTX 3060 Ti with 64 samples. The rounding was traced in ten texels, some of
-         * them among the 20 pixels. The others are assumed to have the same cause.
+         * Measured on an RTX 3060 Ti with 64 samples. The rounding was traced in ten texels of an
+         * earlier build, some of them among its 20 failing pixels, which include these 18. The others
+         * are assumed to have the same cause. That build had no failing pixel against desktop Blender
+         * on Vulkan.
          */
         {
           id: "rtx-shading-offset-rounding",
           reason:
-            "Blender's screen-space trace subtracts two computations of the same depth, and on this GPU WebGPU and Vulkan can round them apart where OpenGL does not, so some rays drop their first hit. When this was recorded, 20 pixels were over the limit where 13 are allowed, and 0 were against desktop Blender on Vulkan.",
+            "Blender's screen-space trace subtracts two computations of the same depth, and on this GPU WebGPU and Vulkan can round them apart where OpenGL does not, so some rays drop their first hit. When this was recorded, 18 pixels were over the limit where 13 are allowed.",
           profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
           suite: SCENE_MATRIX_SUITE,
           adapter: { vendor: "nvidia", architecture: "ampere" },
           scene: {
             test: "integrator/shading_offset",
             recorded: {
-              reference: { failingPixels: 20, largestDifference: 15 },
-              native: { failingPixels: 20, largestDifference: 15 },
+              reference: { failingPixels: 18, largestDifference: 15 },
+              native: { failingPixels: 18, largestDifference: 15 },
             },
+          },
+        },
+        {
+          id: "rtx-hair-close-up-thin-lines",
+          reason:
+            "Wink draws lines one pixel wide by the GPU's own rule and not by OpenGL's, so the hairs cover other pixels.",
+          profile: HARDWARE_PROFILE.PC_NVIDIA_VULKAN,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "nvidia", architecture: "ampere" },
+          scene: {
+            test: "hair/hair_close_up",
+            recorded: {
+              reference: { failingPixels: 227, largestDifference: 24 },
+              native: { failingPixels: 227, largestDifference: 24 },
+            },
+          },
+        },
+        /* With OpenGL's rule in a trial, 51 pixels were left. All but one touched a depth fault, fixed since. */
+        {
+          id: "m1-hair-close-up-thin-lines",
+          reason:
+            "Wink draws lines one pixel wide by Metal's own rule and not by OpenGL's, so the hairs cover other pixels. Metal also places a line that a second shader draws at a slightly different depth, so the second pass loses parts of them.",
+          profile: HARDWARE_PROFILE.M1_METAL,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "apple", architecture: "metal-3" },
+          scene: {
+            test: "hair/hair_close_up",
+            recorded: {
+              reference: { failingPixels: 945, largestDifference: 73 },
+              native: { failingPixels: 946, largestDifference: 73 },
+            },
+          },
+        },
+        /* The same tie as on the RTX: all 18 pixels there are wrong here too, in the same direction. */
+        {
+          id: "m1-shading-offset-rounding",
+          reason:
+            "Blender's screen-space trace subtracts two computations of the same depth, and WebGPU can round them apart where desktop Blender does not, so some rays drop their first hit.",
+          profile: HARDWARE_PROFILE.M1_METAL,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "apple", architecture: "metal-3" },
+          scene: {
+            test: "integrator/shading_offset",
+            recorded: {
+              reference: { failingPixels: 40, largestDifference: 23 },
+              native: { failingPixels: 40, largestDifference: 23 },
+            },
+          },
+        },
+        {
+          id: "m1-true-displacement-image-metal",
+          reason:
+            "Blender's own Metal backend on this GPU misses the reference by about as much, 33 pixels with a largest difference of 30, and this frame passes against it.",
+          profile: HARDWARE_PROFILE.M1_METAL,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "apple", architecture: "metal-3" },
+          scene: {
+            test: "displacement/true_displacement_image",
+            recorded: {
+              reference: { failingPixels: 32, largestDifference: 30 },
+              native: { failingPixels: 0, largestDifference: 6 },
+            },
+          },
+        },
+        {
+          id: "m1-lightprobe-planar-native-metal",
+          reason:
+            "This frame passes against the reference. Blender's own Metal backend on this GPU misses the reference by 72 pixels with a largest difference of 52, so the comparison with it fails.",
+          profile: HARDWARE_PROFILE.M1_METAL,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "apple", architecture: "metal-3" },
+          scene: {
+            test: "lightprobe/lightprobe_planar",
+            recorded: {
+              reference: { failingPixels: 0, largestDifference: 3 },
+              native: { failingPixels: 74, largestDifference: 52 },
+            },
+          },
+        },
+        /* The second message names a line of the driver, so a new driver can need a new entry. */
+        {
+          id: "m1-vector-displacement-tangent-storage-buffers",
+          reason:
+            "One of the scene's compute shaders needs 11 storage buffers and WebGPU allows 10 on this GPU, so Wink drops the dispatch.",
+          profile: HARDWARE_PROFILE.M1_METAL,
+          suite: SCENE_MATRIX_SUITE,
+          adapter: { vendor: "apple", architecture: "metal-3" },
+          scene: {
+            test: "displacement/vector_displacement_tangent",
+            recorded: {
+              reference: { failingPixels: 2097, largestDifference: 50 },
+              native: { failingPixels: 2120, largestDifference: 50 },
+            },
+            lostWork: [
+              "wink-gl: warning: dispatch declined (11 storage buffers, the device takes 10 per stage)",
+              "wink-gl: warning: declined at gex_wgpu_gs_draw_slice:47173",
+            ],
           },
         },
       ],
