@@ -464,13 +464,13 @@ function makeTestWafflifyArchive(
   )
 }
 
-test("the programs that fork often have a list of the functions they do it from", () => {
-  for (const id of ["bash", "dash", "git"]) {
+test("the programs with files of copies have a list of the functions they do it from", () => {
+  for (const id of ["bash", "git"]) {
     const names = usualForks(id)
     expect(names).toContain("_start")
     expect(names).toEqual(Array.from(new Set(names)).toSorted())
   }
-  expect(usualForks("awk")).toBeUndefined()
+  expect(usualForks("dash")).toBeUndefined()
   expect(() => usualForks("bash", tmpdir())).toThrow(/usual-forks\.json/)
 })
 

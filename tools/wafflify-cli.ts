@@ -30,7 +30,7 @@ import {
   type RuntimeBootstrapOptions,
   type VerifiedRuntimeTarball,
 } from "./runtime-bootstrap.ts"
-import { BASH_PROGRAM_ID, DASH_PROGRAM_ID, GIT_PROGRAM_ID } from "./release-schema.ts"
+import { BASH_PROGRAM_ID, GIT_PROGRAM_ID } from "./release-schema.ts"
 import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts"
 
 const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflify"] as const
@@ -346,10 +346,12 @@ export function defaultSdkCacheDir(
   return env.WAFFLE_SDK_CACHE_DIR ?? join(repoRoot, ".waffle-cache", "sdk")
 }
 
-/** The functions that are on the stack when these programs usually fork, as a list of names. */
+/**
+ * The functions that are on the stack when these programs usually fork, as a list of names. Smaller
+ * programs that fork need none: they have all their copies inside.
+ */
 const USUAL_FORK_LISTS: Readonly<Record<string, string>> = {
   [BASH_PROGRAM_ID]: "packages/bash/usual-forks.json",
-  [DASH_PROGRAM_ID]: "packages/dash/usual-forks.json",
   [GIT_PROGRAM_ID]: "packages/git-wasi/usual-forks.json",
 }
 
