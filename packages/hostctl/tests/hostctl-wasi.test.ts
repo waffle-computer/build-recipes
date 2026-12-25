@@ -265,7 +265,8 @@ async function runDispatchTest(runtime: Runtime): Promise<void> {
 }
 
 async function runSigintCancelTest(runtime: Runtime): Promise<void> {
-  let sawCancel = false
+  // The host may read the cancel only after the program has ended.
+  const cancelled = Promise.withResolvers<boolean>()
   let resolveAccepted!: () => void
   const accepted = new Promise<void>((resolve) => {
     resolveAccepted = resolve
@@ -273,7 +274,7 @@ async function runSigintCancelTest(runtime: Runtime): Promise<void> {
   const server = await startMockHostServer(runtime, async ({ waitForCancelOrClose }) => {
     resolveAccepted()
     const outcome = await waitForCancelOrClose()
-    sawCancel = outcome.cancelled
+    cancelled.resolve(outcome.cancelled)
   })
   try {
     const proc = runtime.spawn("/usr/bin/reset", [], { cwd: "/" })
@@ -281,7 +282,7 @@ async function runSigintCancelTest(runtime: Runtime): Promise<void> {
     await proc.signal(Signal.SIGINT)
     const result = await proc.result
     expect(result.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 130 })
-    expect(sawCancel).toBe(true)
+    expect(await cancelled.promise).toBe(true)
   } finally {
     await server.close()
   }
@@ -308,16 +309,17 @@ function withPkgList(
 }
 
 async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
-  let sawCancel = false
+  // The host may read the cancel only after the program has ended.
+  const cancelled = Promise.withResolvers<boolean>()
   const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
     await sendFrame({ type: "stdout", data: "pkg-line-1\npkg-line-2\n" })
     const outcome = await waitForCancelOrClose()
-    sawCancel = outcome.cancelled
+    cancelled.resolve(outcome.cancelled)
   })
   try {
     await withPkgList(runtime, RedirectKind.BROKEN_PIPE, async (pkg) => {
       expect(await pkg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 141 })
-      expect(sawCancel).toBe(true)
+      expect(await cancelled.promise).toBe(true)
     })
   } finally {
     await server.close()
@@ -334,7 +336,8 @@ async function standsStill(sent: () => number): Promise<void> {
 }
 
 async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
-  let sawCancel = false
+  // The host may read the cancel only after the program has ended.
+  const cancelled = Promise.withResolvers<boolean>()
   let sent = 0
   const payload = "x".repeat(STREAM_CHUNK_BYTES)
   const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
@@ -347,7 +350,7 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
       await sendFrame({ type: "exit", code: 0 })
     })()
     const outcome = await cancelPromise
-    sawCancel = outcome.cancelled
+    cancelled.resolve(outcome.cancelled)
     await streamTask.catch(() => {})
   })
   try {
@@ -358,7 +361,7 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
       const { kind, code } = await pkg.exit
       const stderr = DECODER.decode(pkg.output().stderr)
       expect({ kind, code, stderr }).toEqual({ kind: EXIT_KIND.EXITED, code: 130, stderr: "" })
-      expect(sawCancel).toBe(true)
+      expect(await cancelled.promise).toBe(true)
     })
   } finally {
     await server.close()
