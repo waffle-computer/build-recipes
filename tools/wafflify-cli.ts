@@ -30,9 +30,8 @@ import {
   type RuntimeBootstrapOptions,
   type VerifiedRuntimeTarball,
 } from "./runtime-bootstrap.ts"
-import { functionNames } from "./function-names.ts"
-import { BASH_PROGRAM_ID, GIT_PROGRAM_ID } from "./release-schema.ts"
 import { deriveWafflifyReleaseUrl, type WaffleSdkLock } from "./sdk-lock.ts"
+import { packingWithForks, usualForks } from "./threads/usual-forks.ts"
 
 const EXPECTED_ARCHIVE_MEMBERS = ["LICENSE", "dependency-licenses.txt", "wafflify"] as const
 const ELF_MAGIC = [0x7f, 0x45, 0x4c, 0x46] as const
@@ -348,74 +347,6 @@ export function defaultSdkCacheDir(
 }
 
 /**
- * The functions that are on the stack when these programs usually fork, as a list of names. Smaller
- * programs that fork need none: they have all their copies inside.
- */
-const USUAL_FORK_LISTS: Readonly<Record<string, string>> = {
-  [BASH_PROGRAM_ID]: "packages/bash/usual-forks.json",
-  [GIT_PROGRAM_ID]: "packages/git-wasi/usual-forks.json",
-}
-
-/**
- * The linker and the optimizer number functions that have the same name in the source, and another build gives other
- * numbers. So a list has the name in the source, which stands for all of them.
- */
-const NUMBERED_NAME = /_\d+$/
-
-/** The list of a program, or nothing when it has none. All its copies for `fork` are then in one file. */
-export function usualForks(
-  programId: string,
-  repoRoot = DEFAULT_REPO_ROOT,
-): readonly string[] | undefined {
-  const path = USUAL_FORK_LISTS[programId]
-  if (path === undefined) return undefined
-  const names: unknown = JSON.parse(readFileSync(join(repoRoot, path), "utf8"))
-  if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
-    throw new Error(`${path} must be a list of function names`)
-  }
-  const numbered = names.filter((name) => NUMBERED_NAME.test(name))
-  if (numbered.length > 0) {
-    throw new Error(`${path} names functions by a number that changes: ${numbered.join(", ")}`)
-  }
-  return names
-}
-
-/** The names in `forks`, and after them the numbered names of the other functions that the source calls the same. */
-export function withNumberedForks(
-  forks: readonly string[],
-  names: readonly string[],
-): readonly string[] {
-  const listed = new Set(forks)
-  const numbered = names.filter(
-    (name) => NUMBERED_NAME.test(name) && listed.has(name.replace(NUMBERED_NAME, "")),
-  )
-  return forks.concat(numbered)
-}
-
-/** Packs with the functions in `forks`, and fails the build when the program doesn't have one of them. */
-function packingWithForks(
-  programId: string,
-  forks: readonly string[],
-  packWith: (usualForks: readonly string[]) => ProgramPreparation<PackedProgramOperation>,
-): ProgramPreparation<PackedProgramOperation> {
-  return {
-    ...packWith(forks),
-    prepare(stripped, named) {
-      if (named === undefined) throw new Error(`The usual forks of ${programId} need its names`)
-      const usual = withNumberedForks(forks, functionNames(named))
-      const prepared = packWith(usual).prepare(stripped, named)
-      const { unknownForks } = prepared.operation.packed
-      if (unknownForks.length > 0) {
-        throw new Error(
-          `The list of usual forks of ${programId} names functions that it doesn't have: ${unknownForks.join(", ")}`,
-        )
-      }
-      return prepared
-    },
-  }
-}
-
-/**
  * Prepares and packs the program with this ID, which is the name of its file without `.wasm`. A test that stages another
  * program under the ID gives its own `forks`.
  */
@@ -432,10 +363,7 @@ export async function createPinnedProgramPreparation(
 ): Promise<ProgramPreparationById> {
   const preparation = createPinnedWafflifyPreparation(executablePath, tooling, options)
   const packing = await tooling.loadProgramPacking()
-  return (id, forks = usualForks(id, repoRoot)) => {
-    if (forks === undefined) return packing(preparation, { id })
-    return packingWithForks(id, forks, (usual) => packing(preparation, { id, usualForks: usual }))
-  }
+  return (id, forks = usualForks(id, repoRoot)) => packingWithForks(packing, preparation, id, forks)
 }
 
 export async function withPinnedProgramPreparation<T>(

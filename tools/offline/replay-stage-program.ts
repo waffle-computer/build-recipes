@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
+import { packingWithForks } from "../threads/usual-forks.ts"
 import type { SingleFilePayloadReplay } from "./btop-payload.ts"
 
 interface ReplayProgramItem {
@@ -52,7 +53,7 @@ async function main(): Promise<void> {
       item.verification,
       item.producerReceiptPath,
       {
-        prepare: packing(preparation, { id: item.id, usualForks: item.usualForks }),
+        prepare: packingWithForks(packing, preparation, item.id, item.usualForks),
         emitSymbols: item.emitSymbols,
         emitReferences: false,
         optimizationLevel: item.optimizationLevel,

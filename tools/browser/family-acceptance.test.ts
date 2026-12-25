@@ -479,7 +479,7 @@ describe("family browser scope isolation for git-wasi synthetic /bin/sh helper",
       { path: "datafiles/config.ocio", bytes: encoder.encode("ocio: 2\n"), mode: 0o644 },
     ])
     const stdlibArchive = createDeterministicTarGz([
-      { path: "Lib/os.py", bytes: encoder.encode("# os\n"), mode: 0o644 },
+      { path: "usr/local/lib/python3.15/os.py", bytes: encoder.encode("# os\n"), mode: 0o644 },
     ])
     const ownPayload: BrowserPayloadDescriptor = {
       name: "resources",

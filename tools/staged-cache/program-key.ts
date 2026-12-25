@@ -222,6 +222,8 @@ const sharedBaseInputs: readonly string[] = [
   "tools/sdk-lock.ts",
   "tools/notices",
   "tools/staged-cache",
+  "tools/threads/function-names.ts",
+  "tools/threads/usual-forks.ts",
   "tools/wafflify-cli.ts",
   "tools/licenses",
 ]

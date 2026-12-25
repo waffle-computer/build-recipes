@@ -575,6 +575,8 @@ describe("raw-object program admission", () => {
       )
 
       stage(packing(preparation, { id: "dash" }))
+      expect(copies.filter((file) => existsSync(join(directory, file)))).toEqual([])
+      for (const file of copies) writeFileSync(join(directory, file), usual)
       expect(() => admit(program.concat(copies))).toThrow(/Orphan file of copies/)
     } finally {
       cli.dispose()

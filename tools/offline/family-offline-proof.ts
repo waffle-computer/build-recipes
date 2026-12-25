@@ -62,7 +62,8 @@ import {
   upstreamArchiveEntryPath,
   type PinnedUpstreamArchive,
 } from "./upstream-archives.ts"
-import { defaultSdkCacheDir, usualForks, type VerifiedInstalledSdk } from "../wafflify-cli.ts"
+import { usualForks } from "../threads/usual-forks.ts"
+import { defaultSdkCacheDir, type VerifiedInstalledSdk } from "../wafflify-cli.ts"
 
 export {
   OFFLINE_REBUILD_ENV_VALUES,

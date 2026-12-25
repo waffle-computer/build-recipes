@@ -56,6 +56,8 @@ const JOB_INPUTS: readonly string[] = [
   "tools/staged-cache/snapshot.ts",
   "tools/staged-cache/static-library-key.ts",
   "tools/static-libraries.ts",
+  "tools/threads/function-names.ts",
+  "tools/threads/usual-forks.ts",
   "tools/wafflify-cli.ts",
   "bun.lock",
   "bunfig.toml",
