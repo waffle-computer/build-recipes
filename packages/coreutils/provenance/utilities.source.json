@@ -82,13 +82,13 @@
   ],
   "dependencyPatch": {
     "path": "crates/utilities/patches/wasi-utilities.patch",
-    "sha256": "1d707c1ef029f7f4bc585cd141364a77acb65bf9114bec390bf021342c60e1d5",
+    "sha256": "3e37b07468e28a15511d78d0e7a2a53dc909934b9151e082031631a10daba3bb",
     "preparation": "scripts/prepare-utilities-source.ts",
     "generatedSource": "crates/utilities/.sources",
     "changes": [
       "cat: open non-stdin operands before stat on WASI so /dev/null, /dev/stdin and /dev/fd/N work, reject directories via zero-right fd_fdstat_get, report initial closed stdin as EBADF, and emit operand diagnostics immediately when observed so earlier errors survive a later broken stdout pipe.",
-      "mkdir: reject unsupported -m mode bits outside Waffle's 01777 directory mask with ENOTSUP before mutating the filesystem, apply explicit -m permissions on newly created leaf directories via Waffle runtime_fs.path_filestat_set_mode resolved through __wasilibc_find_relpath, and remove a newly created leaf if setting its mode fails so no bad 0700 directory remains.",
-      "tail: route /dev/stdin through tail_stdin on WASI, skip the Windows pre-open metadata check so /dev/null and /dev/fd/N open cleanly, reject directory descriptors through open_wasi_file via zero-right fd_fdstat_get, fall back to unbounded_tail when fd_filestat_get is unavailable on readable pipe descriptors, and report initial closed stdin as EBADF.",
+      "mkdir: apply explicit -m permissions on newly created leaf directories via Waffle runtime_fs.path_filestat_set_mode resolved through __wasilibc_find_relpath, and remove a newly created leaf if setting its mode fails so no bad 0700 directory remains.",
+      "tail: route /dev/stdin through tail_stdin on WASI, start at the position that a seekable stdin has, skip the Windows pre-open metadata check so /dev/null and /dev/fd/N open cleanly, reject directory descriptors through open_wasi_file via zero-right fd_fdstat_get, fall back to unbounded_tail when fd_filestat_get is unavailable on readable pipe descriptors, and report initial closed stdin as EBADF.",
       "dd: take descriptor 1 directly on WASI for standard output, where Rust's standard library cannot duplicate a descriptor, so dd without of= writes to stdout; dd closes it when the copy ends.",
       "head: enable seekable-stdin continuation on WASI using ManuallyDrop<File> on fd 0 with initial closed-stdin reporting, skip seek restoration when FD_SEEK is unavailable (e.g. FD_READ|FD_TELL descriptors), fall back to non-seeking backward scans when metadata is unavailable, and fix backward negative-count scans to respect nonzero starting offsets."
     ]

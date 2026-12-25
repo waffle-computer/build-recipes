@@ -282,56 +282,20 @@ async function testMkdir(session: FamilyAcceptanceSession) {
   )
   assert.equal((await session.filesystem.stat("/mk-def"))?.mode, 0o755)
 
-  // Unsupported mode bits must fail before mutating the filesystem and leave no default leaf behind,
-  // including across retries and with -p.
-  expectFail(
-    await execUtility(session, ["mkdir", "-m", "4755", "/mk-suid"]),
-    1,
-    "mkdir -m 4755 ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/mk-suid"), undefined)
-  expectFail(
-    await execUtility(session, ["mkdir", "-m", "4755", "/mk-suid"]),
-    1,
-    "mkdir -m 4755 retry ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/mk-suid"), undefined)
-
-  expectFail(
-    await execUtility(session, ["mkdir", "-m", "2755", "/mk-sgid"]),
-    1,
-    "mkdir -m 2755 ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/mk-sgid"), undefined)
-
-  expectFail(
-    await execUtility(session, ["mkdir", "-m", "u+s", "/mk-us"]),
-    1,
-    "mkdir -m u+s ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/mk-us"), undefined)
-
-  expectFail(
-    await execUtility(session, ["mkdir", "-p", "-m", "4755", "/mk-suid-p/leaf"]),
-    1,
-    "mkdir -p -m 4755 ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/mk-suid-p"), undefined)
-  assert.equal(await session.filesystem.lookup("/mk-suid-p/leaf"), undefined)
-  expectFail(
-    await execUtility(session, ["mkdir", "-p", "-m", "4755", "/mk-suid-p/leaf"]),
-    1,
-    "mkdir -p -m 4755 retry ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/mk-suid-p"), undefined)
-  assert.equal(await session.filesystem.lookup("/mk-suid-p/leaf"), undefined)
-
-  expectFail(
-    await execUtility(session, ["mkdir", "-p", "-m", "4755", "/mk-def"]),
-    1,
-    "mkdir -p -m 4755 existing dir ENOTSUP",
-  )
-  assert.equal((await session.filesystem.stat("/mk-def"))?.mode, 0o755)
+  // The set-ID bits are kept, and an existing directory under -p does not get them either.
+  const withBits = [
+    { args: ["-m", "4755", "/mk-suid"], path: "/mk-suid", mode: 0o4755 },
+    { args: ["-m", "2755", "/mk-sgid"], path: "/mk-sgid", mode: 0o2755 },
+    { args: ["-m", "u=rwxs,go=rx", "/mk-us"], path: "/mk-us", mode: 0o4755 },
+    { args: ["-p", "-m", "4755", "/mk-suid-p/leaf"], path: "/mk-suid-p/leaf", mode: 0o4755 },
+    { args: ["-p", "-m", "4755", "/mk-def"], path: "/mk-def", mode: 0o755 },
+  ]
+  for (const { args, path, mode } of withBits) {
+    const label = `mkdir ${args.join(" ")}`
+    expectOk(await execUtility(session, ["mkdir", ...args]), "", label)
+    assert.equal((await session.filesystem.stat(path))?.mode, mode, label)
+  }
+  assert.equal((await session.filesystem.stat("/mk-suid-p"))?.mode, 0o755)
 
   expectFail(
     await execUtility(session, ["mkdir", "-m", "notamode", "/mk-bad"]),
@@ -799,17 +763,6 @@ export async function runNonRootCwdSuite(session: FamilyAcceptanceSession) {
   )
   assert.equal((await session.filesystem.stat("/sub/work/nested/forged-pwd"))?.mode, 0o500)
   assert.equal(await session.filesystem.lookup("/wrong"), undefined)
-
-  expectFail(
-    await execUtility(session, ["mkdir", "-p", "-m", "4755", "bad-suid/leaf"], {
-      cwd: "/sub/work",
-      env: { PATH: "/usr/bin:/bin", PWD: "/wrong", LC_ALL: "C" },
-    }),
-    1,
-    "non-root mkdir -p -m 4755 ENOTSUP",
-  )
-  assert.equal(await session.filesystem.lookup("/sub/work/bad-suid"), undefined)
-  assert.equal(await session.filesystem.lookup("/sub/work/bad-suid/leaf"), undefined)
 }
 
 async function assertRemoved(runtime: Runtime, name: string) {

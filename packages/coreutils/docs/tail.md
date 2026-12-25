@@ -6,6 +6,7 @@ Print final lines or bytes. The `coreutils` `ProgramPackage` exports this separa
 
 - Upstream `uu_tail 0.13.0` from `uutils/coreutils` (`07763857f6b9a547742a994b58aef0ccd036198b`, MIT).
 - Supports `-n`, `-c`, `+N` offsets, obsolete `-N`/`+N`, multiple files, `-q`/`--quiet`, `-v`/`--verbose`, `-z`/`--zero-terminated`, `--`, `--help`, `--version`, seekable `bounded_tail` on large files, `/dev/null`, `/dev/stdin`, and `/dev/fd/N` (including readable pipes lacking `FD_FILESTAT_GET` rights).
+- Goes on in a seekable standard input where another program has stopped, as in `{ head -n1; tail -n+1; } <file`.
 - Live pipes exit immediately with status 0 on `-n 0` / `-c 0`, stream to EOF for positive and negative counts, and stop cleanly on `SIGINT` (status 130).
 - Closed stdin fails when stdin is read (except `-n 0`, which exits 0 without reading); closed stdout fails when nonempty output is written. Nonempty writes to a broken stdout pipe (`EPIPE`) exit silently with status `141`.
 
