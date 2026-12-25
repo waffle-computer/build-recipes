@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { runtimeBuildInputs } from "@waffle-os/runtime/tooling"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { arch, cpus, platform, release, tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
@@ -20,8 +19,9 @@ import {
   type PythonStdlibDescriptor,
 } from "./payloads/python-descriptor.ts"
 import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
-import { FamilyBrowserRoute, RUNTIME_WORKER_SOURCES } from "./browser/family-browser-routes.ts"
+import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import { navigateTestPage } from "./browser/navigate-test-page.ts"
+import { writeRuntimeSiteFiles } from "./browser/runtime-site-files.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
 
 const ENGINES = { chromium, firefox, webkit } as const
@@ -358,33 +358,25 @@ export async function runFamilyBrowserQualification(options: {
     const bundleOut = join(scratch, "bundles")
     mkdirSync(bundleOut, { recursive: true })
     const entryPath = resolve(import.meta.dirname, "family-browser-app.ts")
-    const runtimeRoot = runtimeBuildInputs().root
-    const workers = Object.entries(RUNTIME_WORKER_SOURCES).map(
-      ([route, source]): [string, string] => [route, join(runtimeRoot, source)],
-    )
-    const entries = [[FamilyBrowserRoute.APP, entryPath] as [string, string]].concat(workers)
-    const bundled = await Promise.all(
-      entries.map(async ([route, path]) => [route, await bundleEntry(bundleOut, path)] as const),
-    )
+    const runtimeFiles = join(scratch, "runtime")
+    const [app, runtimeRoutes] = await Promise.all([
+      bundleEntry(bundleOut, entryPath),
+      writeRuntimeSiteFiles(runtimeFiles),
+    ])
     const { routes, manifest } = buildServedAssetsAndManifest(options.bundles)
-    // The bundled loader resolves this sibling lazily when Git first forks.
-    routes.set(FamilyBrowserRoute.WAFFLIFY, {
-      body: Bun.file(join(runtimeRoot, "interrupt", "wafflify.wasm")),
-      contentType: MEDIA_TYPES.wasm,
-    })
-    // Each scope installs the programs that it tests, so the system starts with none.
-    routes.set(FamilyBrowserRoute.PROGRAMS, {
-      body: JSON.stringify({ programs: [] }),
-      contentType: "application/json",
-    })
+    for (const route of runtimeRoutes) {
+      const body = Bun.file(join(runtimeFiles, route))
+      routes.set(route, { body, contentType: body.type })
+    }
     routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" })
     routes.set(FamilyBrowserRoute.MANIFEST, {
       body: JSON.stringify(manifest),
       contentType: "application/json",
     })
-    for (const [routePath, blob] of bundled) {
-      routes.set(routePath, { body: blob, contentType: "text/javascript; charset=utf-8" })
-    }
+    routes.set(FamilyBrowserRoute.APP, {
+      body: app,
+      contentType: "text/javascript; charset=utf-8",
+    })
 
     server = startIsolationServer(routes)
     const origin = `http://127.0.0.1:${server.port}`
