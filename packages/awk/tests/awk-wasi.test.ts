@@ -171,7 +171,8 @@ async function proveStopFence(session: FamilyAcceptanceSession): Promise<void> {
     assert.equal(stopped, false, "infinite awk must be running, not a start-failed reservation")
     await bounded("infinite awk started", running.waitForOutput("started"))
     const handle = session.runtime.programs.get("awk")
-    assert.equal(handle?.state.kind, "loaded")
+    assert.ok(handle)
+    assert.equal(handle.state.kind, "loaded")
     let removed = false
     const removal = handle.remove().then(() => {
       removed = true
