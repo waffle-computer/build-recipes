@@ -1,0 +1,107 @@
+{
+  "schema": "waffle-hardware-qualification/4",
+  "family": "blender",
+  "profile": "pc-nvidia-vulkan",
+  "sourceCommit": "ea79009861090c3af7bee36a23a167423b1d8de3",
+  "program": "blender",
+  "wasmSha256": "835849a30edc2f0874a79e39f8ecb7cf13a1e2e48df945eaff4b1e94b2453869",
+  "browser": {
+    "name": "chromium",
+    "version": "161.0.8219.4"
+  },
+  "adapter": {
+    "vendor": "nvidia",
+    "architecture": "ampere",
+    "description": "GeForce RTX 3060 Ti, driver 615.78.08",
+    "limits": {
+      "maxBufferSize": 4294967292,
+      "maxStorageBufferBindingSize": 2147483644,
+      "maxTextureDimension2D": 16384,
+      "maxComputeWorkgroupStorageSize": 49152,
+      "maxComputeInvocationsPerWorkgroup": 1024,
+      "maxStorageBuffersPerShaderStage": 16,
+      "maxColorAttachments": 8,
+      "maxBindGroups": 4
+    }
+  },
+  "gl": {
+    "version": "4.6",
+    "profile": "core",
+    "checks": {
+      "glVersionAtLeast43": true,
+      "shaderStorageBlocksAtLeast12": true,
+      "arbShaderDrawParameters": true,
+      "arbClipControl": true
+    }
+  },
+  "errors": {
+    "webgpu": 0,
+    "bindFailed": 0
+  },
+  "suites": [
+    {
+      "name": "gui-first-light",
+      "planned": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": [],
+      "knownFailures": []
+    },
+    {
+      "name": "workbench-modeling",
+      "planned": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": [],
+      "knownFailures": []
+    },
+    {
+      "name": "eevee-render",
+      "planned": 499,
+      "passed": 497,
+      "failed": 0,
+      "skipped": [],
+      "knownFailures": [
+        {
+          "test": "hair/hair_close_up",
+          "limitation": "rtx-hair-close-up-thin-lines",
+          "image": "e1e8e99d62685afd06f98df3deecc94461238de5cbb77b8869cbb0993c04df94",
+          "reference": {
+            "image": "e7260e082c53e726d693af84f333f2d0026a045301cb29671a529f046b6d676f",
+            "passed": false,
+            "failingPixels": 227,
+            "largestDifference": 24
+          },
+          "native": {
+            "image": "32f0a1a08f292065bc6f13cc3d951328666c04e751752fc7ea6b64a11fff75bf",
+            "passed": false,
+            "failingPixels": 227,
+            "largestDifference": 24
+          },
+          "lostWork": null
+        },
+        {
+          "test": "integrator/shading_offset",
+          "limitation": "rtx-shading-offset-rounding",
+          "image": "6924a5c54ab59a168c70f4198385abd6f8317472a5a71048837a98bdb1ec154e",
+          "reference": {
+            "image": "17217657c310a75edff2fc6cb40c2c877c3aee55bd6feb1c0a894f91af1ed88e",
+            "passed": false,
+            "failingPixels": 18,
+            "largestDifference": 15
+          },
+          "native": {
+            "image": "d79a8db176f9a5e516a97b3f2ada6ac029c33a2e708155ada03af9e11684cc62",
+            "passed": false,
+            "failingPixels": 18,
+            "largestDifference": 15
+          },
+          "lostWork": null
+        }
+      ]
+    }
+  ],
+  "benchmarks": {},
+  "sceneInventorySha256": "5292de61c3665904b42244f9f35aa14dfe588e88c248dbef6e95e020c61dcaab",
+  "verdict": "known-limitation"
+}
