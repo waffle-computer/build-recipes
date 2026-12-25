@@ -352,9 +352,11 @@ function runArchivedStageProgramReplay(params: {
   writeFileSync(specPath, JSON.stringify({ runtimeDir, programs, payload: params.payload }))
   const runnerKind = options.replayRunner ?? defaultReplayRunnerForFamily(options.family)
   const executable = resolveExecutableForRunner(runnerKind)
+  // The build has already kept its program with names there, and a second one is refused.
+  const env = { ...params.env, WAFFLE_NAMED_PROGRAMS_DIR: undefined }
   execFileSync(executable, [REPLAY_SCRIPT_PATH, specPath], {
     cwd: params.cwd,
-    env: params.env,
+    env,
     stdio: "inherit",
     maxBuffer: 32 * 1024 * 1024,
   })
