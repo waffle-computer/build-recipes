@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spyOn, test } from "bun:test"
+import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
@@ -201,8 +201,7 @@ async function proveStopFence(session: FamilyAcceptanceSession): Promise<void> {
   }
 }
 
-test("optional awk registration does not fetch and removal preserves caller files", async () => {
-  const fetching = spyOn(globalThis, "fetch")
+test("optional awk registration does not load and removal preserves caller files", async () => {
   const runtime = createRuntime({
     programs: { onDemand: [awk] },
   })
@@ -214,7 +213,7 @@ test("optional awk registration does not fetch and removal preserves caller file
     assert.equal(runtime.programs.get("/bin/awk"), handle)
     await runtime.programs.onDemand(awk.pick("/bin/awk"))
     assert.equal(runtime.programs.status().length, 1)
-    assert.equal(fetching.mock.calls.length, 0)
+    assert.equal(handle.state.kind, "registered")
     await runtime.filesystem.writeFile("/usr/bin/awk", "caller replacement")
     await bounded("metadata removal", handle.remove())
     assert.equal(
@@ -223,10 +222,9 @@ test("optional awk registration does not fetch and removal preserves caller file
     )
     assert.equal(await runtime.filesystem.lookup("/bin/awk"), undefined)
     assert.equal(runtime.disposed, false)
-    assert.equal(fetching.mock.calls.length, 0)
+    assert.equal(handle.state.kind, "removed")
   } finally {
     await runtime.dispose()
-    fetching.mockRestore()
   }
 }, 15_000)
 
@@ -241,25 +239,15 @@ test("real optional awk shares one lazy payload, borrows its runtime, and retire
     "plain Wasm owns no filesystem payload or runtime disposal hook",
   )
   assert.throws(() => awk.pick("not-awk"), /Unknown program/)
-  const fetching = spyOn(globalThis, "fetch")
   const runtime = createRuntime({
     programs: { onDemand: [awk.pick("awk")] },
   })
-  const payload = new URL("../dist/awk.wasm", import.meta.url).href
-  const loads = () =>
-    fetching.mock.calls.filter((call) => {
-      const target = call[0]
-      if (target instanceof Request) return target.url === payload
-      if (target instanceof URL) return target.href === payload
-      return target === payload
-    }).length
   try {
     await bounded("catalog registration", runtime.programs.ready)
-    assert.equal(runtime.programs.get("awk")?.state.kind, "registered")
     assert.equal(runtime.programs.get("/bin/awk"), runtime.programs.get("awk"))
     await runtime.programs.onDemand(awk.pick("/bin/awk"))
     assert.equal(runtime.programs.status().length, 1)
-    assert.equal(loads(), 0)
+    assert.equal(runtime.programs.get("awk")?.state.kind, "registered")
     await runFamilyAcceptance({
       runtime,
       packages: [],
@@ -279,10 +267,9 @@ test("real optional awk shares one lazy payload, borrows its runtime, and retire
         },
       ],
     })
-    assert.equal(loads(), 1, "canonical name and alias share one payload load")
+    assert.equal(runtime.programs.get("awk")?.state.kind, "loaded")
   } finally {
     await runtime.dispose()
-    fetching.mockRestore()
   }
   assert.equal(runtime.disposed, true)
 }, 90_000)

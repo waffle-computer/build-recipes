@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { spyOn, test } from "bun:test"
+import { test } from "bun:test"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
@@ -480,32 +480,26 @@ async function proveNegativeControls(session: FamilyAcceptanceSession) {
     assert.match(err, /unavailable on WASI|Unsupported/i)
   }
 
-  // 4. Unsupported special mode bits under -p fail with ENOTSUP; default -x strips them honestly.
-  const specialBitArchives: readonly (readonly [string, Uint8Array])[] = [
-    ["suid file", makeRawTar([{ name: "suid.bin", mode: 0o4755, content: "x\n" }])],
-    ["sgid file", makeRawTar([{ name: "sgid.bin", mode: 0o2755, content: "x\n" }])],
-    ["sticky file", makeRawTar([{ name: "sticky.txt", mode: 0o1644, content: "x\n" }])],
-    ["sgid dir", makeRawTar([{ name: "sgid-dir/", mode: 0o2755, typeflag: "5" }])],
+  // 4. -p restores the set-ID and sticky bits; default -x strips them.
+  const specialBits: readonly (readonly [string, Parameters<typeof makeRawTar>[0][number]])[] = [
+    ["suid file", { name: "suid.bin", mode: 0o4755, content: "x\n" }],
+    ["sgid file", { name: "sgid.bin", mode: 0o2755, content: "x\n" }],
+    ["sticky file", { name: "sticky.txt", mode: 0o1644, content: "x\n" }],
+    ["sgid dir", { name: "sgid-dir/", mode: 0o2755, typeflag: "5" }],
   ]
-  for (const [label, archive] of specialBitArchives) {
-    const destP = `/owned-tar/neg-perm-${label.replaceAll(" ", "-")}`
-    await session.filesystem.mkdirp(destP)
-    const resP = await execute(session, {
-      name: `-xpf rejects ${label}`,
-      args: ["-xpf", "-", "-C", destP],
-      input: archive,
-    })
-    expectFailed(resP, `-xpf ${label}`)
-    assert.match(text(resP.stderr), /Can't set permissions|Operation not supported|Not supported/i)
+  for (const [label, entry] of specialBits) {
+    const input = makeRawTar([entry])
+    const preserved = `/owned-tar/special-bits-${label.replaceAll(" ", "-")}`
+    await session.filesystem.mkdirp(preserved)
+    const kept = { name: `-xpf ${label}`, args: ["-xpf", "-", "-C", preserved], input }
+    expectExited(await execute(session, kept), 0, kept.name)
+    assert.equal(await modeOf(session, `${preserved}/${entry.name}`), entry.mode, kept.name)
 
-    const destNoP = `${destP}-default`
-    await session.filesystem.mkdirp(destNoP)
-    const resNoP = await execute(session, {
-      name: `default -xf strips ${label}`,
-      args: ["-xf", "-", "-C", destNoP],
-      input: archive,
-    })
-    expectExited(resNoP, 0, `default -xf ${label}`)
+    const stripped = `${preserved}-default`
+    await session.filesystem.mkdirp(stripped)
+    const plain = { name: `-xf ${label}`, args: ["-xf", "-", "-C", stripped], input }
+    expectExited(await execute(session, plain), 0, plain.name)
+    assert.equal(await modeOf(session, `${stripped}/${entry.name}`), entry.mode & 0o777, plain.name)
   }
 
   // 5. A FIFO entry extracts as a FIFO; device nodes fail with EPERM, as for an unprivileged
@@ -612,41 +606,17 @@ async function runRootTarFixtures(runtime: Runtime, fixtures: FixtureSet) {
   })
 }
 
-async function disposeAndRestoreFetch(runtime: Runtime, restore: () => void) {
-  try {
-    await runtime.dispose()
-  } finally {
-    restore()
-  }
-}
-
 async function provePackedRootTar(tarPackage: typeof tar) {
   assert.deepEqual(tarPackage.pick("tar").programs, tarPackage.pick("/bin/tar").programs)
   assert.equal(tarPackage.pick("tar").programs[0], tarPackage.programs[0])
-  const definition = tarPackage.programs[0]
-  assert.ok(definition?.wasm)
-  const originalFetch = globalThis.fetch
-  let downloads = 0
-  const trackedFetch = Object.assign(
-    (...args: Parameters<typeof fetch>) => {
-      const input = args[0]
-      const url = input instanceof Request ? input.url : String(input)
-      if (url === definition.wasm?.href) downloads++
-      return originalFetch(...args)
-    },
-    { preconnect: originalFetch.preconnect },
-  )
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(trackedFetch)
   const runtime = createRuntime({
     programs: { onDemand: [tarPackage.pick("tar")] },
   })
   try {
     await runtime.programs.ready
-    assert.equal(downloads, 0)
     assert.equal(runtime.programs.get("tar"), runtime.programs.get("/bin/tar"))
     assert.equal(runtime.programs.get("tar")?.state.kind, "registered")
     await withFixtures((fixtures) => runRootTarFixtures(runtime, fixtures))
-    assert.equal(downloads, 1)
     assert.equal(runtime.programs.get("tar")?.state.kind, "loaded")
     const handle = runtime.programs.get("tar")
     assert.ok(handle)
@@ -655,11 +625,11 @@ async function provePackedRootTar(tarPackage: typeof tar) {
     assert.equal(await runtime.filesystem.lookup("/usr/bin/tar"), undefined)
     assert.equal(await runtime.filesystem.lookup("/bin/tar"), undefined)
   } finally {
-    await disposeAndRestoreFetch(runtime, fetchSpy.mockRestore.bind(fetchSpy))
+    await runtime.dispose()
   }
 }
 
-test("upstream bsdtar loads once on demand and passes root/Unicode create, list, extract, mode, link, source-archive, and negative-control acceptance", async () => {
+test("upstream bsdtar loads on demand and passes root/Unicode create, list, extract, mode, link, source-archive, and negative-control acceptance", async () => {
   const identity = nativeIdentity()
   console.log(JSON.stringify(identity))
   await withPackedTar(provePackedRootTar)

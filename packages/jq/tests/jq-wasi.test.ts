@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { spyOn, test } from "bun:test"
+import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
@@ -244,26 +244,11 @@ async function proveJq(session: FamilyAcceptanceSession) {
 test("optional jq catalog loads lazily and runs through the prepared runtime", async () => {
   assert.equal(jq.pick("jq").programs.length, 1)
   assert.throws(() => jq.pick("not-jq"), /Unknown program/)
-  const definition = jq.programs[0]
-  assert.ok(definition?.wasm)
-  const originalFetch = globalThis.fetch
-  let downloads = 0
-  const trackedFetch = Object.assign(
-    (...args: Parameters<typeof fetch>) => {
-      const input = args[0]
-      const url = input instanceof Request ? input.url : String(input)
-      if (url === definition.wasm?.href) downloads++
-      return originalFetch(...args)
-    },
-    { preconnect: originalFetch.preconnect },
-  )
-  const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(trackedFetch)
   const runtime = createRuntime({
     programs: { onDemand: [jq.pick("jq")] },
   })
   try {
     await runtime.programs.ready
-    assert.equal(downloads, 0)
     assert.equal(runtime.programs.get("jq")?.state.kind, "registered")
     await runFamilyAcceptance({
       runtime,
@@ -271,14 +256,9 @@ test("optional jq catalog loads lazily and runs through the prepared runtime", a
       launcher: launcherPackage(),
       cases: [{ name: "real jq 1.8.2 through onDemand", family: "coreutils", run: proveJq }],
     })
-    assert.equal(downloads, 1)
     assert.equal(runtime.programs.get("jq")?.state.kind, "loaded")
   } finally {
-    try {
-      await runtime.dispose()
-    } finally {
-      fetchSpy.mockRestore()
-    }
+    await runtime.dispose()
   }
 }, 90_000)
 

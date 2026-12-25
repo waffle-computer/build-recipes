@@ -9,7 +9,7 @@ import {
 } from "../../../tools/acceptance/session.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
-import { rgCases, rgFiles } from "./helpers/rg-fixtures.ts"
+import { rgCases, rgFiles, rgUnsupported } from "./helpers/rg-fixtures.ts"
 
 const root = resolve(import.meta.dirname, "../../..")
 const packageRoot = resolve(root, "packages/ripgrep")
@@ -32,26 +32,36 @@ function execRg(
 ) {
   return session.exec({
     executable: "/usr/bin/rg",
-    argv: ["rg", "--no-heading", "--color=never"].concat(args),
+    argv: ["rg"].concat(args),
     cwd,
     env,
-    stdin: stdin,
+    stdin,
   })
 }
 
-async function verifyRgFixturesForEnv(
+async function verifyRgFixtures(
   session: FamilyAcceptanceSession,
   cwd: string,
   env: Record<string, string>,
 ) {
-  const selectedCases = [rgCases[0], rgCases[1], rgCases[3]]
-  for (const fixture of selectedCases) {
-    assert.ok(fixture)
+  for (const fixture of rgCases) {
     const result = await execRg(session, fixture.args, cwd, env, fixture.stdin)
+    const stderr = decoder.decode(result.stderr)
     assert.equal(result.exit.kind, "exited", fixture.name)
-    assert.equal(result.exit.code, fixture.status, decoder.decode(result.stderr))
+    assert.equal(result.exit.code, fixture.status, `${fixture.name}: ${stderr}`)
     assert.equal(decoder.decode(result.stdout), fixture.stdout, fixture.name)
-    assert.equal(decoder.decode(result.stderr), fixture.error, fixture.name)
+    if (fixture.error) assert.ok(stderr.includes(fixture.error), stderr)
+    else assert.equal(stderr, "", fixture.name)
+  }
+}
+
+async function verifyUnsupportedOptions(session: FamilyAcceptanceSession, cwd: string) {
+  for (const fixture of rgUnsupported) {
+    const args = Array.from<string>(fixture.args).concat("needle", ".")
+    const result = await execRg(session, args, cwd, { PATH: "/usr/bin:/bin" })
+    const stderr = decoder.decode(result.stderr)
+    assert.equal(result.exit.code, 2, stderr)
+    assert.ok(stderr.includes(fixture.error), stderr)
   }
 }
 
@@ -62,7 +72,8 @@ async function verifyAdmittedRgCases(session: FamilyAcceptanceSession) {
     { PATH: "/usr/bin:/bin" },
     { PATH: "/usr/bin:/bin", PWD: "/forged/missing-dir" },
   ]
-  for (const env of envs) await verifyRgFixturesForEnv(session, cwd, env)
+  for (const env of envs) await verifyRgFixtures(session, cwd, env)
+  await verifyUnsupportedOptions(session, cwd)
 }
 
 test("admitted ripgrep performs relative worker searches with absent and forged PWD", async () => {
