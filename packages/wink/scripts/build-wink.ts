@@ -301,6 +301,7 @@ function writeWasiCrossFile(
   sdkPath: string,
   sysrootPath: string,
   targetTriple: WasiTarget,
+  compileFlags: readonly string[],
   winkBuildId: string,
 ): void {
   const isThreaded = targetTriple === WASI_THREADS_TARGET
@@ -308,13 +309,6 @@ function writeWasiCrossFile(
   const baseArgs = [
     `--target=${targetTriple}`,
     `--sysroot=${sysrootPath}`,
-    "-mllvm",
-    "-wasm-enable-sjlj",
-    "-mllvm",
-    "-wasm-use-legacy-eh=false",
-    // Locals below the stack pointer would be overwritten by a signal handler.
-    "-Xclang",
-    "-disable-red-zone",
     "-D_GNU_SOURCE",
     "-D_POSIX_C_SOURCE=200809L",
     "-D_WASI_EMULATED_MMAN",
@@ -323,7 +317,7 @@ function writeWasiCrossFile(
     "-D_WASI_EMULATED_GETPID",
     `-DGEX_TINT_ID="${winkBuildId}"`,
     CHECKOUT_PATH_MAP,
-  ].concat(threadFlags)
+  ].concat(compileFlags, threadFlags)
   const cppArgs = baseArgs.concat("-fno-exceptions", "-fno-rtti")
   const linkArgs = [
     `--target=${targetTriple}`,
@@ -381,6 +375,7 @@ function computeWinkBuildKey(
   target: WasiTarget,
   sdkPath: string,
   sysrootPath: string,
+  compileFlags: readonly string[],
   tint: BuiltTintArtifact,
 ): string {
   return sha256String(
@@ -406,6 +401,7 @@ function computeWinkBuildKey(
       pathMap: CHECKOUT_PATH_MAP,
       sdkPath,
       sysrootPath,
+      compileFlags,
       tintHash: sha256File(tint.libWinkTintPath),
     }),
   )
@@ -476,7 +472,7 @@ export function buildWink(
   const tint = buildTint(target, options)
   const { cfg, env } = ensureCppWasiConfig(target, options.runInstaller)
   const outDir = winkOutDirForTarget(target)
-  const buildKey = computeWinkBuildKey(target, cfg.sdk, cfg.sysroot, tint)
+  const buildKey = computeWinkBuildKey(target, cfg.sdk, cfg.sysroot, cfg.cFlags, tint)
   const libWinkPath = join(outDir, "libwink.a")
   const includeDir = join(outDir, "include")
 
@@ -514,7 +510,7 @@ export function buildWink(
   const webgpuRoot = stageWebGpuIncludeRoot()
   const crossFile = join(buildRoot, `wasi-${target}.cross.ini`)
   const winkBuildId = computeWinkBuildId()
-  writeWasiCrossFile(crossFile, cfg.sdk, cfg.sysroot, target, winkBuildId)
+  writeWasiCrossFile(crossFile, cfg.sdk, cfg.sysroot, target, cfg.cFlags, winkBuildId)
 
   const isThreaded = target === WASI_THREADS_TARGET
   const mesonBuildDir = join(buildRoot, `meson-wink-${target}`)

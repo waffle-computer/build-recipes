@@ -337,6 +337,7 @@ function computeEpoxyBuildKey(
   target: WasiTarget,
   sdkPath: string,
   sysrootPath: string,
+  compileFlags: readonly string[],
   winkIncludeDir: string,
 ): string {
   return sha256String(
@@ -352,6 +353,7 @@ function computeEpoxyBuildKey(
       target,
       sdkPath,
       sysrootPath,
+      compileFlags,
       wasiLibcPinHash: sha256File(wasiLibcPinFile),
       winkHeader: sha256File(join(winkIncludeDir, "wink.h")),
       python: pythonVersion(),
@@ -424,7 +426,7 @@ export async function buildEpoxyLibrary(
     bytes: fileByteSize(libEpoxyPath),
     sha256: sha256File(libEpoxyPath),
   })
-  const buildKey = computeEpoxyBuildKey(target, cfg.sdk, cfg.sysroot, winkIncludeDir)
+  const buildKey = computeEpoxyBuildKey(target, cfg.sdk, cfg.sysroot, cfg.cFlags, winkIncludeDir)
   if (isStampCurrent(prefixDir, buildKey) && existsSync(libEpoxyPath) && existsSync(closurePath)) {
     return built()
   }
