@@ -10,7 +10,7 @@ fastfetch --config none --format json
 
 ## Build and verify
 
-From this directory, with the repository's program SDK, wasi-sdk, CMake, Python 3, Ninja and Binaryen available, run
+From this directory, with the repository's program SDK, wasi-sdk, CMake, Ninja and Binaryen available, run
 
 ```sh
 bun run prepare:package

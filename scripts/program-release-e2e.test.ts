@@ -290,6 +290,7 @@ function populateFamilyPrograms(params: {
   readonly plainTemplate: StagedTemplate
   readonly symbolsTemplate: StagedTemplate
   readonly pythonAssets: ReturnType<typeof createSyntheticPythonAssets>
+  readonly fastfetch: ReturnType<typeof configPayloadFixture>
   readonly btopPayload: ReleasePayload
 }): {
   readonly publicList: [string, string][]
@@ -330,6 +331,11 @@ function populateFamilyPrograms(params: {
       prepared: admitted.programs[0]!.prepared,
     })
     return { publicList, programRecords }
+  }
+  if (family === FAMILY.FASTFETCH) {
+    const { filename } = params.fastfetch.payload
+    writeFileSync(join(params.publicDir, filename), params.fastfetch.bytes)
+    publicList.push([`dist/${filename}`, filename])
   }
   for (const prog of params.inventory.programs) {
     const hasSymbols = Boolean(prog.symbols)
@@ -743,14 +749,10 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         plainTemplate,
         symbolsTemplate,
         pythonAssets: pythonAssets!,
+        fastfetch,
         btopPayload: btop.payload,
       })
 
-      if (family === FAMILY.FASTFETCH) {
-        const { filename } = fastfetch.payload
-        writeFileSync(join(publicDir, filename), fastfetch.bytes)
-        publicList.push([`dist/${filename}`, filename])
-      }
       const noticeName = `${family}-NOTICES.txt`
       writeFileSync(
         join(publicDir, noticeName),

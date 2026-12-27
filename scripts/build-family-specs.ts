@@ -3,7 +3,7 @@ import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
-import { LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
+import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
 import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
@@ -90,9 +90,7 @@ function singleProgramSpec(
   target: WasiTarget,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const route = LINKED_ARTIFACTS.find(
-    (entry) => entry.packageName === family && entry.target === target,
-  )
+  const route = findLinkedRoute(family, family, target)
   assert(route, `No ${target} route for ${family}`)
   const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({

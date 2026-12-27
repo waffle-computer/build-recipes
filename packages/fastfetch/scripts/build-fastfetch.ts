@@ -13,6 +13,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, dirname } from "node:path"
 import { parseArgs } from "node:util"
 import {
+  PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
   wasiBuildConfiguration,
@@ -59,8 +60,10 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       `-DCMAKE_C_COMPILER_TARGET=${config.target}`,
       `-DCMAKE_SYSROOT=${config.sysroot}`,
       `-DCMAKE_C_FLAGS=${config.cFlags.join(" ")} ${cPathMap(source, "fastfetch")} ${cPathMap(build, "build")}`,
-      `-DCMAKE_C_STANDARD_LIBRARIES=${config.cLinkFlags.join(" ")} -Wl,--max-memory=268435456`,
+      `-DCMAKE_C_STANDARD_LIBRARIES=${config.cLinkFlags.join(" ")} -Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
       "-DCMAKE_C_LINKER_DEPFILE_SUPPORTED=OFF",
+      // Otherwise the embedded help depends on whether the host can minify it with Python.
+      "-DCMAKE_DISABLE_FIND_PACKAGE_Python=ON",
       "-DSET_TWEAK=OFF",
       "-DBUILD_FLASHFETCH=OFF",
       "-DBINARY_LINK_TYPE=static",

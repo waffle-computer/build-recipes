@@ -621,7 +621,10 @@ async function runPlanRejectionChecks(): Promise<void> {
   const badSumsFixture = createSyntheticReleaseDir()
   try {
     assert.throws(() => planRelease(dryRunFixture.dir), /Only publish releases can be uploaded/)
-    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 16/)
+    assert.throws(
+      () => planRelease(subsetFixture.dir),
+      new RegExp(`Full release requires all ${CANONICAL_FAMILIES.length}`),
+    )
     assert.throws(
       () => planRelease(badSumsFixture.dir, { expectedCatalogSha256: "0".repeat(64) }),
       /catalog\.json sha256/,
