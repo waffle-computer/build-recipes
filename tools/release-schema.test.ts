@@ -214,9 +214,9 @@ function makeFullCatalogFixture() {
       payloads.push(
         addPayloadFixture(artifacts, family, "config", "/etc/xdg/fastfetch", 99004, {
           compressedBytes: 300,
-          tarBytes: 2560,
+          tarBytes: 7680,
           payloadCount: 1,
-          payloadBytes: 648,
+          payloadBytes: 6112,
         }),
       )
     }

@@ -62,7 +62,8 @@ async function runFastfetchAcceptance(session: FamilyAcceptanceSession): Promise
   expectCommandExit(result, request.argv, 0)
   expectBytes(result.stderr, "", "fastfetch stderr")
   const output = decoder.decode(result.stdout)
-  assert(output.includes("  | [] [] [] |  OS    Test guest"), "Missing waffle or guest OS name")
+  assert(output.includes("▀") && output.includes("▄"), "Missing half-block waffle")
+  assert(output.includes("OS    Test guest"), "Missing guest OS name")
   assert(output.includes("Arch  wasm32"), "Missing guest architecture")
 }
 

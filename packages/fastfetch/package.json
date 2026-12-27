@@ -2,7 +2,7 @@
   "name": "@waffle-os/fastfetch",
   "version": "0.0.0",
   "private": true,
-  "description": "Fastfetch for Waffle OS with an ASCII waffle and guest system information.",
+  "description": "Fastfetch for Waffle OS with a bitten pixel waffle and guest system information.",
   "license": "MIT",
   "repository": {
     "type": "git",

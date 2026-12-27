@@ -1,8 +1,8 @@
 # Fastfetch
 
-Run `fastfetch` to see your guest account, OS, architecture and uptime next to a small ASCII waffle. The command reads the OS name from `/etc/os-release` and omits that row when the file is absent. The guest supplies the other readings. Your browser's host hardware stays out of the report.
+Run `fastfetch` to see your guest account, OS, architecture and uptime with a round, bitten waffle drawn in 24-bit color. Fastfetch centers the four readings beside the logo in an 80-column terminal and stacks them below it at 36 columns. The command reads the OS name from `/etc/os-release` and omits that row when the file is absent. The guest supplies the other readings. Your browser's host hardware stays out of the report.
 
-Install the program at `/usr/bin/fastfetch` and mount `fastfetch-config.tgz` at `/etc/xdg/fastfetch`. The [stock profile](config/config.jsonc) includes all spacing and colors. Fastfetch reads `~/.config/fastfetch/config.jsonc` first. To inspect the underlying values without the logo or spacer rows, run
+Install the program at `/usr/bin/fastfetch` and mount `fastfetch-config.tgz` at `/etc/xdg/fastfetch`. The [stock profile](config/config.jsonc) embeds the 21-by-11 half-block logo and sets the margins. Use a truecolor terminal for the original colors. Fastfetch reads `~/.config/fastfetch/config.jsonc` first. To inspect the underlying values without the logo or spacer rows, run
 
 ```sh
 fastfetch --config none --format json
