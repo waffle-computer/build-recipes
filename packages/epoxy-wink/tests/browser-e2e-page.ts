@@ -21,14 +21,6 @@ async function runEpoxyE2e(): Promise<EpoxyE2eOutput> {
     await fetchOk("/wasm/epoxy-wink-test.receipt.json")
   ).json()) as PreparedReceipt
   const runtime = createRuntime({
-    workers: {
-      fs: new URL("/workers/fs.js", location.origin),
-      processOwner: new URL("/workers/process-owner.js", location.origin),
-      preview1: new URL("/workers/preview1.js", location.origin),
-      notification: new URL("/workers/notification.js", location.origin),
-      display: new URL("/workers/display.js", location.origin),
-    },
-    filesystem: { storage: "memory" },
     preparedReceipts: [receipt],
   })
   try {
@@ -37,7 +29,9 @@ async function runEpoxyE2e(): Promise<EpoxyE2eOutput> {
     await runtime.filesystem.writeFile(GUEST_PATH, bytes, { mode: 0o755 })
     const display = await runtime.display()
     const session = display.createGraphicsSession(() => {})
-    const run = await runtime.run(GUEST_PATH, [], { graphics: session })
+    const run = await runtime
+      .run(GUEST_PATH, [], { graphics: session })
+      .finally(() => session.revoke())
     const decoder = new TextDecoder()
     return {
       exitCode: run.exit?.kind === EXIT_KIND_EXITED ? run.exit.code : UNKNOWN_EXIT_CODE,
