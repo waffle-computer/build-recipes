@@ -75,9 +75,9 @@ export const CI_CONCURRENCY_BUDGET = {
   ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 35,
+  ciTotalJobsFull: 36,
   releasePeakSlots: 11,
-  releaseTotalJobsFull: 23,
+  releaseTotalJobsFull: 24,
 } as const
 
 const DOCS_ONLY_FILES = new Set(["README.md", "AGENTS.md", "LICENSE"])

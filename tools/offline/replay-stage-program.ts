@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import { packingWithForks } from "../threads/usual-forks.ts"
-import type { SingleFilePayloadReplay } from "./btop-payload.ts"
+import type { SingleFilePayloadReplay } from "./config-payload.ts"
 
 interface ReplayProgramItem {
   readonly id: string
@@ -43,6 +43,7 @@ async function main(): Promise<void> {
     mkdirSync(dirname(destination), { recursive: true })
     writeFileSync(destination, bytes, { flag: "wx" })
   }
+  if (!spec.programs.length) return
   const preparation = await tooling.loadWafflifyPreparation()
   const packing = await tooling.loadProgramPacking()
   for (const item of spec.programs) {

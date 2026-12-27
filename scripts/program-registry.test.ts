@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
-import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
+import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
@@ -149,8 +149,8 @@ function buildSyntheticFamilyFiles(
   writeArtifact(`${family}-NOTICES.txt`, "dist/THIRD_PARTY_NOTICES.txt", notices)
 
   const payloads: ReleasePayload[] = []
-  if (family === FAMILY.BTOP) {
-    const { bytes, payload } = btopPayloadFixture(REPO_ROOT)
+  if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
+    const { bytes, payload } = configPayloadFixture(REPO_ROOT, family)
     writeArtifact(payload.filename, `dist/${payload.filename}`, Buffer.from(bytes))
     payloads.push(payload)
   }

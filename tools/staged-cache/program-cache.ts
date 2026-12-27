@@ -130,6 +130,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.FASTFETCH]: {
+    family: FAMILY.FASTFETCH,
+    packageDir: "packages/fastfetch",
+    rawDir: "packages/fastfetch/.build",
+    rawPrograms: [{ name: FAMILY.FASTFETCH, rawFile: "fastfetch.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     packageDir: `packages/${FAMILY.DASH}`,

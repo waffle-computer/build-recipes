@@ -21,6 +21,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.FASTFETCH,
   FAMILY.GIT_WASI,
   FAMILY.JQ,
   FAMILY.PYTHON,
@@ -175,16 +176,17 @@ function familyOwnArchives(
     ]
   }
   const lock = readPackageJson(repoRoot, family, "sources.lock.json")
-  if (family === FAMILY.BTOP) {
+  if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
     const { upstream } = lock as { upstream: { commit: string; archive: PinnedUpstreamArchive } }
-    const commit = assertLowerHex40(upstream.commit, "btop commit")
+    const commit = assertLowerHex40(upstream.commit, `${family} commit`)
     const { label, url, sha256, bytes } = upstream.archive
-    assert.equal(url, `https://codeload.github.com/aristocratos/btop/tar.gz/${commit}`)
+    const repo = family === FAMILY.BTOP ? "aristocratos/btop" : "fastfetch-cli/fastfetch"
+    assert.equal(url, `https://codeload.github.com/${repo}/tar.gz/${commit}`)
     return [
       {
-        label: assertNonEmptyString(label, "btop archive label"),
+        label: assertNonEmptyString(label, `${family} archive label`),
         url,
-        sha256: assertLowerHex64(sha256, "btop archive"),
+        sha256: assertLowerHex64(sha256, `${family} archive`),
         bytes: assertPositiveArchiveBytes(bytes, family),
       },
     ]

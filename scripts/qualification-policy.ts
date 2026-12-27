@@ -427,6 +427,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "btop version: \x1b[1m1.4.5\x1b[0m\n",
   }),
+  [FAMILY.FASTFETCH]: hostedRunPolicy({
+    family: FAMILY.FASTFETCH,
+    programId: FAMILY.FASTFETCH,
+    path: "/usr/bin/fastfetch",
+    argv: ["--version-raw"],
+    expectedStatus: 0,
+    expectedStdout: "2.73.1\n",
+  }),
   [FAMILY.COREUTILS]: hostedRunPolicy({
     family: FAMILY.COREUTILS,
     programId: "echo",

@@ -10,7 +10,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { assertNoBuildPaths } from "./offline/build-paths.ts"
 import { verifyBlenderResourcesArchive } from "./payloads/blender.ts"
-import { BTOP_CONFIG_PATH, verifyBtopHomeDefaults } from "./payloads/btop.ts"
+import { verifyConfigArchive } from "./payloads/stock-config.ts"
 import { describePayloadArchive } from "./payloads/archive.ts"
 import { wasiLibcNoticePaths } from "./notices/library-notices.ts"
 import { noticeFile, wasmFile } from "./program-notices.ts"
@@ -24,6 +24,8 @@ import {
   GIT_PROGRAM_ID,
   assertPreparedProfile,
   FAMILY,
+  isConfigFamily,
+  STOCK_CONFIGS,
   FAMILY_PAYLOADS,
   isProgramCopiesFile,
   PAYLOAD_ARCHIVE_EXTENSION,
@@ -408,10 +410,11 @@ function describeFamilyPayloadArchive(
   bytes: Buffer,
   path: string,
 ) {
-  if (family === FAMILY.BTOP) {
-    return verifyBtopHomeDefaults(
+  if (isConfigFamily(family)) {
+    return verifyConfigArchive(
+      family,
       bytes,
-      readRequiredRegularFile(recipeRoot, BTOP_CONFIG_PATH),
+      readRequiredRegularFile(recipeRoot, STOCK_CONFIGS[family].source),
       path,
     )
   }

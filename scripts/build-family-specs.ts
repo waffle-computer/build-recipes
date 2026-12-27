@@ -85,10 +85,16 @@ function offlineRawRebuild(
   }
 }
 
-function btopProducerSpec(): FamilyProducerSpec {
-  const family = FAMILY.BTOP
+function singleProgramSpec(
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  target: WasiTarget,
+): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const routeId = "btop-upstream-cxx"
+  const route = LINKED_ARTIFACTS.find(
+    (entry) => entry.packageName === family && entry.target === target,
+  )
+  assert(route, `No ${target} route for ${family}`)
+  const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
     name: `${family}:${name}`,
     command: "bun",
@@ -103,8 +109,8 @@ function btopProducerSpec(): FamilyProducerSpec {
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, ".build/btop.wasm") }],
-    rebuildRaw: offlineRawRebuild(family, routeId, WASI_THREADS_TARGET),
+    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
+    rebuildRaw: offlineRawRebuild(family, routeId, target),
   }
 }
 
@@ -230,7 +236,8 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
       ],
       rebuildRaw: offlineRawRebuild(FAMILY.BASH, "bash-gnu-c"),
     },
-    [FAMILY.BTOP]: btopProducerSpec(),
+    [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
+    [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [

@@ -1,0 +1,19 @@
+{
+  "files": [
+    "dist/fastfetch.wasm",
+    "dist/fastfetch-program.json",
+    "dist/fastfetch.wasm.gz",
+    "dist/fastfetch.wasm.br",
+    "dist/fastfetch.sizes.json",
+    "dist/fastfetch-config.tgz",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "fastfetch",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/fastfetch",
+      "aliases": []
+    }
+  ]
+}

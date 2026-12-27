@@ -222,6 +222,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     rawCommandAliases: { rg: "rg-threads" },
     target: WASI_THREADS_TARGET,
   },
+  {
+    id: "fastfetch-upstream-c",
+    packageName: FAMILY.FASTFETCH,
+    commands: [FAMILY.FASTFETCH],
+    target: wasiTarget,
+  },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
 ]
 

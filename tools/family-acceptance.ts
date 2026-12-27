@@ -54,6 +54,18 @@ async function runBtopAcceptance(session: FamilyAcceptanceSession): Promise<void
   )
 }
 
+async function runFastfetchAcceptance(session: FamilyAcceptanceSession): Promise<void> {
+  await session.filesystem.mkdirp("/etc")
+  await session.filesystem.writeFile("/etc/os-release", 'NAME="Test guest"\nID=test\n')
+  const request = commandRequest([FAMILY.FASTFETCH])
+  const result = await session.exec(request)
+  expectCommandExit(result, request.argv, 0)
+  expectBytes(result.stderr, "", "fastfetch stderr")
+  const output = decoder.decode(result.stdout)
+  assert(output.includes("  | [] [] [] |  OS    Test guest"), "Missing waffle or guest OS name")
+  assert(output.includes("Arch  wasm32"), "Missing guest architecture")
+}
+
 async function runDiffutilsAcceptance(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp("/accept-diff")
   await session.filesystem.writeFile("/accept-diff/a.txt", "one\ntwo\n")
@@ -470,6 +482,11 @@ async function runPythonAcceptance(session: FamilyAcceptanceSession): Promise<vo
 }
 
 const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
+  {
+    name: "Fastfetch reads the guest OS and stock config",
+    family: FAMILY.FASTFETCH,
+    run: runFastfetchAcceptance,
+  },
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
   {
     name: "btop command discovery, help and config error",
