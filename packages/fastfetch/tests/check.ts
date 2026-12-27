@@ -20,24 +20,24 @@ async function run(runtime: Runtime, args: string[]) {
   return decoder.decode(stdout.bytes)
 }
 
-async function atWidth(runtime: Runtime, cols: number) {
+async function atWidth(runtime: Runtime, cols: number, args: readonly string[] = []) {
   const terminal = runtime.openTerminal({ cols, rows: 24 })
   const output = new Response(terminal.output).text()
   try {
-    const { exit } = await runtime.spawn(command, [], { env, terminal }).result
+    const { exit } = await runtime.spawn(command, args, { env, terminal }).result
     assert.equal(exit?.kind, "exited")
     assert.equal(exit.code, 0)
   } finally {
     terminal.close()
   }
-  checkLayout(await output, cols)
+  checkLayout(await output, cols, args.length > 0)
 }
 
 const wideColumns = 80
 const phoneColumns = 36
 const logoHash = "4893c77e0103b640b7ac1fbe8658da0376573e4d0733c57c866fb1d3008c05ab"
 
-function checkLayout(output: string, cols: number) {
+function checkLayout(output: string, cols: number, compact: boolean) {
   const profile = Bun.JSONC.parse(readFileSync(join(root, "config/config.jsonc"), "utf8"))
   const art = (profile as { logo: { source: string } }).logo.source
   assert.equal(createHash("sha256").update(art).digest("hex"), logoHash)
@@ -57,7 +57,12 @@ function checkLayout(output: string, cols: number) {
   const wide = cols === wideColumns
   const first = lines.findIndex((line) => line.includes("User  user"))
   if (wide) assert.equal(first, 4)
-  else assert(first > logo.length)
+  else {
+    // Auto placement moves the logo but leaves the four desktop spacers in the module list.
+    const gap = compact ? 1 : 5
+    assert.equal(first, 1 + logo.length + gap)
+    assert(lines.slice(1 + logo.length, first).every((line) => !line))
+  }
   const readings = lines.slice(first, first + 4).map((line) => (wide ? line.slice(23) : line))
   assert.deepEqual(readings.slice(0, 3), ["  User  user", "  OS    Waffle OS", "  Arch  wasm32"])
   assert.match(readings[3]!, /^  Up    (?:\d+d )?(?:\d+h )?\d+m(?: \d+s)?$/)
@@ -73,6 +78,7 @@ export async function checkFastfetch(runtime: Runtime) {
     'NAME="Waffle OS"\nID=waffle\nVERSION_ID="programs-v0.0.43"\n',
   )
   for (const cols of [wideColumns, phoneColumns]) await atWidth(runtime, cols)
+  await atWidth(runtime, phoneColumns, ["-s", "title:os:kernel:uptime:custom"])
   const info = JSON.parse(await run(runtime, ["--config", "none", "--format", "json"]))
   assert.deepEqual(
     info.map((row: { type: string }) => row.type),

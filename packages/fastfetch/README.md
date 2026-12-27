@@ -8,6 +8,12 @@ Install the program at `/usr/bin/fastfetch` and mount `fastfetch-config.tgz` at 
 fastfetch --config none --format json
 ```
 
+On narrow terminals the four spacer rows that center the readings stay in the output. To leave just one blank row between the waffle and the readings, use Fastfetch's structure option.
+
+```sh
+fastfetch -s title:os:kernel:uptime:custom
+```
+
 ## Build and verify
 
 From this directory, with the repository's program SDK, wasi-sdk, CMake, Ninja and Binaryen available, run
