@@ -3,7 +3,7 @@
     "type": "data",
     "source": " .--------.\n| [] [] [] |\n| [] [] [] |\n '--------'",
     "color": { "1": "#f5ae45" },
-    "padding": { "left": 2, "right": 2, "top": 1 }
+    "padding": { "left": 2, "right": 2, "top": 1 },
   },
   "display": { "separator": "  ", "color": { "keys": "#f5ae45" } },
   "modules": [
@@ -11,7 +11,11 @@
     { "type": "title", "key": "User", "format": "{user-name:13}" },
     { "type": "os", "key": "OS  ", "format": "{name:13}" },
     { "type": "kernel", "key": "Arch", "format": "{arch}" },
-    { "type": "uptime", "key": "Up  ", "format": "{?days}{days}d {?}{?hours}{hours}h {?}{minutes}m{/days} {seconds}s{/}" },
-    "custom"
-  ]
+    {
+      "type": "uptime",
+      "key": "Up  ",
+      "format": "{?days}{days}d {?}{?hours}{hours}h {?}{minutes}m{/days} {seconds}s{/}",
+    },
+    "custom",
+  ],
 }

@@ -29,7 +29,7 @@ async function atWidth(runtime: Runtime, cols: number) {
     terminal.close()
   }
   const raw = await output
-  assert.match(raw, /\x1b\[[\d;]*m/)
+  assert.ok(raw.includes("\x1b[38;2;245;174;69m"), "Missing amber logo color")
   const lines = stripVTControlCharacters(raw)
     .replaceAll("\r", "")
     .split("\n")

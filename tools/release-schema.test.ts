@@ -216,7 +216,7 @@ function makeFullCatalogFixture() {
           compressedBytes: 300,
           tarBytes: 2560,
           payloadCount: 1,
-          payloadBytes: 622,
+          payloadBytes: 648,
         }),
       )
     }

@@ -230,8 +230,8 @@ export const STOCK_CONFIGS = {
   [FAMILY.FASTFETCH]: {
     source: "config/config.jsonc",
     member: "config.jsonc",
-    sha256: "4d16220797eb310a7215743d1e0f3764ce59fca04bf5b007ab473a87d9f9a21d",
-    bytes: 622,
+    sha256: "cd744bc1c00d810164bc8ab11c6b93abe6906dd2af983c2b02dde9192deffb4e",
+    bytes: 648,
     tarBytes: 2560,
   },
 } as const
