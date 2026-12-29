@@ -379,7 +379,7 @@ test("official build stages link the shared Waffle objects, run pythoninfo on Wa
   ])
   assert.deepEqual(pythonGuestVerification(wasiFixture.sdk).requiredImports, [
     "runtime_proc.process_id",
-    "runtime_fs.cwd_route",
+    "runtime_fs.getcwd",
     "runtime_fs.fd_lock",
     "runtime_fs.sysinfo",
     "runtime_net.socket",

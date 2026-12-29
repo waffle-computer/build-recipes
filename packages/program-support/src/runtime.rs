@@ -15,6 +15,7 @@ use std::{
 };
 
 const AGAIN: i32 = 6;
+
 /// Decode runtime_proc's append-only descriptor categories, not Preview1 types.
 pub fn decode_descriptor_kind(kind: u32) -> DescriptorKind {
     match kind {

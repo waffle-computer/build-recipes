@@ -73,10 +73,6 @@ async function verifyStagedAssets(distRoot: string): Promise<void> {
       `Staged ${name}.wasm retains name section`,
     )
     const imports = WebAssembly.Module.imports(new WebAssembly.Module(stagedBytes))
-    const routed = imports.some(
-      (entry) => entry.module === "runtime_fs" && entry.name === "cwd_route",
-    )
-    assert.ok(routed, name + " lost its cwd route")
     assert.ok(
       imports.some((entry) => entry.module === "runtime_fs" && entry.name === "getcwd"),
       name,

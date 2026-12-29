@@ -246,7 +246,7 @@ test("artifact receipts preserve names, source identity, verification and stagin
   }
 })
 
-test("echo has a separate ordinary WASI route with no old coreutils feature union", async () => {
+test("echo has a separate ordinary WASI route", async () => {
   const { buildEcho } = await import("./build-echo.ts")
   const { calls, execute } = capture()
   const checks: { path: string; options: WasiGuestVerification }[] = []
