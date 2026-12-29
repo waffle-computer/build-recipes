@@ -40,9 +40,10 @@ function readBlocks(view: DataView): readonly Block[] {
 
 /** New addresses in pairs that differ only in the bit a 32-bit build dropped. */
 function collidingAddresses(blocks: readonly Block[]): ReadonlyMap<bigint, bigint> {
-  const addresses = Array.from(new Set(blocks.map((block) => block.address)))
-    .filter((address) => address !== 0n)
-    .toSorted((left, right) => (left < right ? -1 : 1))
+  const addresses = Array.from(new Set(blocks.map((block) => block.address))).filter(
+    (address) => address !== 0n,
+  )
+  addresses.sort((left, right) => (left < right ? -1 : 1))
   return new Map(
     addresses.map((address, index) => {
       const pair = BigInt(Math.floor(index / 2) + 1) * ADDRESS_STEP

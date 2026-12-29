@@ -147,9 +147,12 @@ export function verifyDownloadReceiptBindings(
     downloaded.length,
     "Download receipt contains duplicate family entries",
   )
+  const sortedDownloaded = uniqueDownloaded.toSorted()
+  const sortedExpected = Array.from(expectedFamilies)
+  sortedExpected.sort()
   assert.deepEqual(
-    uniqueDownloaded.toSorted(),
-    Array.from(expectedFamilies).toSorted(),
+    sortedDownloaded,
+    sortedExpected,
     `Download receipt families (${uniqueDownloaded.join(", ")}) do not match planned pair subset (${expectedFamilies.join(", ")})`,
   )
 }

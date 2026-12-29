@@ -532,7 +532,9 @@ export function requiredColdEvidencePathsForFamily(family: KnownFamily): readonl
     (rel) => `evidence/${rel.split("/").pop()!}`,
   )
   const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : []
-  return ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair).toSorted()
+  const paths = ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair)
+  paths.sort()
+  return paths
 }
 
 export function admittedLicenseFilenamesForFamily(family: KnownFamily): ReadonlySet<string> {

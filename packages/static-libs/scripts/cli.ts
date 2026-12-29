@@ -133,8 +133,10 @@ async function record(selection: readonly StaticLibrary[]): Promise<void> {
     const sources = read.get(library)
     assert.ok(sources, `${library} has no WASI build`)
     const upstream = staticLibraryUpstream(repoRoot, library)
-    const files = Array.from(sources.files).toSorted()
-    const inputs = Array.from(sources.inputs).toSorted()
+    const files = Array.from(sources.files)
+    files.sort()
+    const inputs = Array.from(sources.inputs)
+    inputs.sort()
     const { root, generated } = sources
     writeCompiledSources(upstream, root, { pin: lock[library].archiveSha256, files, inputs })
     assertLibrarySourcesRecorded(upstream, { files, inputs, generated })
@@ -148,7 +150,8 @@ async function main(argv: readonly string[]): Promise<void> {
   assert.ok(command && (Object.values(COMMAND) as readonly string[]).includes(command), USAGE)
   const selection = parseSelection(argv.slice(1))
   if (command === COMMAND.CACHE_KEY) {
-    const lines = Array.from(plannedEntries(selection).values()).toSorted()
+    const lines = Array.from(plannedEntries(selection).values())
+    lines.sort()
     console.log(sha256Hex(lines.join("\n")))
     return
   }

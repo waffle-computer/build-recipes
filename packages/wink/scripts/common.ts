@@ -217,14 +217,14 @@ export interface PinnedSourceCacheOptions {
 }
 
 function canonicalizeSourcePins(pins: readonly SourcePinEntry[]): readonly SourcePinEntry[] {
-  return pins
-    .map(({ name, repository, revision, archiveSha256 }) => ({
-      name,
-      repository,
-      revision,
-      archiveSha256,
-    }))
-    .toSorted((a, b) => a.name.localeCompare(b.name))
+  const canonical = pins.map(({ name, repository, revision, archiveSha256 }) => ({
+    name,
+    repository,
+    revision,
+    archiveSha256,
+  }))
+  canonical.sort((a, b) => a.name.localeCompare(b.name))
+  return canonical
 }
 
 export function computeSourcePinKey(pins: readonly SourcePinEntry[]): string {

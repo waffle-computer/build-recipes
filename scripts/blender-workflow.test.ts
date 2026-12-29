@@ -32,7 +32,9 @@ test("blender.yml alone decides what its job runs", () => {
     readonly name: string
     readonly jobs: { readonly blender: { readonly uses: string } }
   }
-  expect(Object.keys(ci.jobs.blender).toSorted()).toEqual(["if", "name", "needs", "uses"])
+  const jobKeys = Object.keys(ci.jobs.blender)
+  jobKeys.sort()
+  expect(jobKeys).toEqual(["if", "name", "needs", "uses"])
   expect(ci.jobs.blender.uses).toBe("./.github/workflows/blender.yml")
   // blender.yml tells a call by the caller's name, and GitHub compares strings without case.
   expect(ci.name.toLowerCase()).not.toBe(workflow.name.toLowerCase())

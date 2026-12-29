@@ -399,7 +399,9 @@ export function readLibpython(key = libpythonKey()): Libpython {
   assert.equal(receipt.key, key)
   const prefix = resolve(entry, "prefix")
   const files = regularFiles(prefix)
-  assert.deepEqual(files, Object.keys(receipt.files).toSorted(), "Installed libpython file set")
+  const expectedFiles = Object.keys(receipt.files)
+  expectedFiles.sort()
+  assert.deepEqual(files, expectedFiles, "Installed libpython file set")
   for (const name of files) {
     assert.equal(sha256(readFileSync(resolve(prefix, name))), receipt.files[name], name)
   }

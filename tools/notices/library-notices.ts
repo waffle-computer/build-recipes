@@ -160,7 +160,9 @@ function linkedLibraryNoticePaths(
     0,
     `${context} lacks the ${library} notice for: ${missing.join(" ")}`,
   )
-  return Array.from(paths).toSorted((a, b) => a.localeCompare(b))
+  const orderedPaths = Array.from(paths)
+  orderedPaths.sort((a, b) => a.localeCompare(b))
+  return orderedPaths
 }
 
 export function wasiLibcLicenseTexts(): readonly LinkedLibraryNotice[] {

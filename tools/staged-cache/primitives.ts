@@ -388,7 +388,8 @@ export function measureWasiSdk(
   cpp = false,
 ): WasiSdkFingerprint {
   const waffleRoot = runtimeBuildInputs().root
-  const orderedTargets = Array.from(new Set(targets)).toSorted()
+  const orderedTargets = Array.from(new Set(targets))
+  orderedTargets.sort()
   assert.ok(orderedTargets.length > 0, "measureWasiSdk requires at least one WASI target")
   const identities: Record<string, string> = {}
   let sdkDir = ""
@@ -499,7 +500,9 @@ export function effectiveBuildEnv(
   pattern = defaultBuildEnvPattern,
 ): Record<string, string> {
   const selected: Record<string, string> = {}
-  for (const key of Object.keys(env).toSorted()) {
+  const keys = Object.keys(env)
+  keys.sort()
+  for (const key of keys) {
     const value = env[key]
     if (value !== undefined && pattern.test(key)) selected[key] = value
   }

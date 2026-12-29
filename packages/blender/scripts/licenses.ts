@@ -48,9 +48,9 @@ export function installedNotices(prefixes: readonly string[]): string[] {
       notices.set(name, text)
     }
   }
-  return Array.from(notices.keys())
-    .toSorted()
-    .map((name) => notices.get(name)!)
+  const names = Array.from(notices.keys())
+  names.sort()
+  return names.map((name) => notices.get(name)!)
 }
 
 export function blenderLibraryNotices(prefixes: readonly string[]): readonly string[] {

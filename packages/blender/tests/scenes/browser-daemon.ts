@@ -144,13 +144,15 @@ async function describeAdapters(limits: readonly string[]) {
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: "high-performance" })
     if (!adapter) return null
     const { vendor, architecture, device, description, isFallbackAdapter } = adapter.info
+    const features = Array.from(adapter.features)
+    features.sort()
     return {
       vendor,
       architecture,
       device,
       description,
       isFallbackAdapter,
-      features: Array.from(adapter.features).toSorted(),
+      features,
       limits: Object.fromEntries(
         names.map((limit) => [limit, Number(adapter.limits[limit as keyof GPUSupportedLimits])]),
       ),

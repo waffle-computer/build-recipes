@@ -51,7 +51,9 @@ async function checkImages(context: LibraryTestContext, consume: Consumer): Prom
     }
   }
   const tested = new Set(IMAGES.map(({ format }) => format))
-  assert.deepEqual(Array.from(tested).toSorted(), OIIO_FORMATS.toSorted())
+  const testedFormats = Array.from(tested)
+  testedFormats.sort()
+  assert.deepEqual(testedFormats, OIIO_FORMATS.toSorted())
 }
 
 /** The program fails when a damaged copy throws, or lacks pixels and reads without an error. */

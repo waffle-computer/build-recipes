@@ -418,9 +418,8 @@ export function buildCorrespondingSourceArchive(
     entriesByPath.set(extra.path, extra)
   }
 
-  const orderedContentEntries = Array.from(entriesByPath.values()).toSorted((left, right) =>
-    left.path.localeCompare(right.path),
-  )
+  const orderedContentEntries = Array.from(entriesByPath.values())
+  orderedContentEntries.sort((left, right) => left.path.localeCompare(right.path))
   const spdxSha256 = sha256Hex(JSON.stringify(options.spdx))
   const manifest: CorrespondingSourceManifest = {
     schema: CORRESPONDING_SOURCE_SCHEMA,
@@ -700,7 +699,8 @@ export function prepareExtractedOfflineBuild(
   )
   if (options.expectedPaths) {
     const actualPaths = manifest.files.map((entry) => entry.path).toSorted()
-    const expectedSorted = Array.from(options.expectedPaths).toSorted()
+    const expectedSorted = Array.from(options.expectedPaths)
+    expectedSorted.sort()
     assert.deepEqual(
       actualPaths,
       expectedSorted,
@@ -776,7 +776,8 @@ export function verifyReconstructedPathSet(
   const actualPaths: string[] = []
   collectDiskFiles(resolvedRoot, "", actualPaths)
   const actualKeys = actualPaths.toSorted()
-  const expectedKeys = Array.from(expectedFiles.keys()).toSorted()
+  const expectedKeys = Array.from(expectedFiles.keys())
+  expectedKeys.sort()
   assert.deepEqual(
     actualKeys,
     expectedKeys,

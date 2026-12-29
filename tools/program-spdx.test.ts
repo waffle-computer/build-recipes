@@ -52,9 +52,10 @@ function licenseEntries(value: unknown, path: string): LicenseEntry[] {
   })
 }
 
-const lockPaths = Array.from(new Bun.Glob(SOURCE_LOCK_PATTERN).scanSync({ cwd: repositoryRoot }))
-  .filter((path) => !path.split(sep).includes("node_modules"))
-  .toSorted()
+const lockPaths = Array.from(
+  new Bun.Glob(SOURCE_LOCK_PATTERN).scanSync({ cwd: repositoryRoot }),
+).filter((path) => !path.split(sep).includes("node_modules"))
+lockPaths.sort()
 
 describe("the licenses in sources.lock.json", () => {
   test.each(lockPaths)("%s are permitted", (lockPath) => {

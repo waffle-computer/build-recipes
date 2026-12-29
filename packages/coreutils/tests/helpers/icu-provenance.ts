@@ -418,11 +418,13 @@ function verifyReceiptInventoryAndPartition(
   readonly modifiedSet: ReadonlySet<string>
 } {
   const actualFiles = listFilesRecursive(vendorDir).filter((file) => file !== PROVENANCE_FILENAME)
-  const expectedFiles = Object.keys(receipt.files).toSorted()
+  const expectedFiles = Object.keys(receipt.files)
+  expectedFiles.sort()
   assert.ok(expectedFiles.length > 0, `${receipt.crate} files must be non-empty`)
   assert.deepEqual(actualFiles, expectedFiles, `${receipt.crate} file inventory`)
 
-  const upstreamFileKeys = Object.keys(receipt.upstreamFiles).toSorted()
+  const upstreamFileKeys = Object.keys(receipt.upstreamFiles)
+  upstreamFileKeys.sort()
   assert.deepEqual(upstreamFileKeys, expectedFiles, `${receipt.crate} upstreamFiles inventory`)
 
   assert.ok(
@@ -451,9 +453,8 @@ function verifyReceiptInventoryAndPartition(
     )
   }
 
-  const partitionedFiles = Array.from(receipt.verbatimUpstreamFiles)
-    .concat(receipt.modifiedFiles)
-    .toSorted()
+  const partitionedFiles = Array.from(receipt.verbatimUpstreamFiles).concat(receipt.modifiedFiles)
+  partitionedFiles.sort()
   assert.deepEqual(
     partitionedFiles,
     expectedFiles,

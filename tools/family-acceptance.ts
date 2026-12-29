@@ -223,9 +223,9 @@ function expectExit(exit: ProcessExit, code: number): void {
 }
 
 function normalizedEnv(env: Record<string, string>): string {
-  return JSON.stringify(
-    Object.entries(env).toSorted(([left], [right]) => left.localeCompare(right)),
-  )
+  const entries = Object.entries(env)
+  entries.sort(([left], [right]) => left.localeCompare(right))
+  return JSON.stringify(entries)
 }
 
 function expectLaunch(result: Execution, expected: LaunchRequest): void {

@@ -59,9 +59,9 @@ export function licenseFilesCovering(root: string, files: readonly string[]): st
       directory = dirname(directory)
     }
   }
-  return Array.from(directories)
-    .flatMap((directory) => licenseFilesIn(root, directory))
-    .toSorted()
+  const licenses = Array.from(directories).flatMap((directory) => licenseFilesIn(root, directory))
+  licenses.sort()
+  return licenses
 }
 
 /** Keep what `previous` says about files that still apply, and include every new one. */

@@ -740,7 +740,8 @@ describe("corresponding source archives and offline replay", () => {
             prefix.endsWith("/") ? prefix.slice(0, -1) : prefix,
           ),
         ]),
-      ).toSorted()
+      )
+      trackedPaths.sort()
       const syntheticUpstreams = byFamily.map((archive) => ({
         path: upstreamArchiveEntryPath(archive.sha256),
         bytes: Buffer.from(`synthetic-upstream:${archive.label}\n`),

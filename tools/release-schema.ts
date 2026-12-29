@@ -61,8 +61,11 @@ export const CANONICAL_FAMILIES = [
 
 export type CanonicalFamily = (typeof CANONICAL_FAMILIES)[number]
 
+const releaseFamilies = Object.values(FAMILY)
+releaseFamilies.sort()
+
 /** Every family accepted by the `waffle-program-release/5` schema, in canonical alphabetical order. */
-export const RELEASE_FAMILIES: readonly KnownFamily[] = Object.values(FAMILY).toSorted()
+export const RELEASE_FAMILIES: readonly KnownFamily[] = releaseFamilies
 
 export const BLENDER_PROGRAM_ID = FAMILY.BLENDER
 export const BLENDER_LINKED_ROUTE_ID = "blender-upstream-cxx"

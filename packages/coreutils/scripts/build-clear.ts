@@ -207,8 +207,10 @@ export function verifyNativeClearOracle(root = oracleRoot()): NativeClearOracle 
   const saved: unknown = JSON.parse(readFileSync(metadataPath, "utf8"))
   assert.ok(isRecord(saved) && saved.schema === 1 && isRecord(saved.binaries))
   assert.deepEqual(saved.identity, clearOracleIdentity(), "Native ncurses oracle identity changed")
+  const binaryNames = Object.keys(saved.binaries)
+  binaryNames.sort()
   assert.deepEqual(
-    Object.keys(saved.binaries).toSorted(),
+    binaryNames,
     Array.from(oracleBinaries),
     "Native ncurses oracle binary inventory changed",
   )

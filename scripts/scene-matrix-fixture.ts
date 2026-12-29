@@ -170,7 +170,9 @@ const NATIVE_IMAGES = {
 /** Blender's full plan. Every scene is on at least one of the two lists. */
 const PLAN = Object.keys(NATIVE_IMAGES[HARDWARE_PROFILE.M1_METAL]).map((category) => {
   const scenes = Object.values(NATIVE_IMAGES).flatMap((images) => Object.keys(images[category]!))
-  return { category, scenes: Array.from(new Set(scenes)).toSorted() }
+  const uniqueScenes = Array.from(new Set(scenes))
+  uniqueScenes.sort()
+  return { category, scenes: uniqueScenes }
 })
 
 export function sceneRun(profile: HardwareProfile): SceneRun {
