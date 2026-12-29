@@ -135,3 +135,17 @@ fn command_argv0_is_replaced() {
     assert_eq!(output.stdout, b"custom");
     assert!(output.stderr.is_empty(), "{output:?}");
 }
+
+#[test]
+fn command_keeps_the_pid_that_started_env() {
+    let child = Command::new(env!("CARGO_BIN_EXE_env"))
+        .env_clear()
+        .args(["/bin/sh", "-c", "printf '%s' \"$$\""])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    assert_eq!(output.stdout, pid.to_string().as_bytes());
+}
