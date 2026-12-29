@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { spawnSync } from "node:child_process"
 import { resolve } from "node:path"
 import { test } from "node:test"
 import {
@@ -38,6 +39,7 @@ import {
 } from "../packages/sed/scripts/build-config.ts"
 import { buildSed } from "../packages/sed/scripts/build-sed.ts"
 import { withRustPathMaps } from "../tools/offline/build-paths.ts"
+import { parseRawOnlyArgs } from "../tools/offline/raw-only-args.ts"
 
 const expectedRuntimeRoot = runtimeBuildInputs().root
 
@@ -284,4 +286,47 @@ test("a relative Cargo home is one folder for every Cargo call, also from a pack
       assert.ok(env.CARGO_ENCODED_RUSTFLAGS?.includes(`--remap-path-prefix=${expected}=cargo-home`))
     }
   }
+})
+
+for (const family of ["bash", "dash", "hostctl", "init"]) {
+  test(`${family} rejects --raw-only with a dangling --sysroot before starting the build`, () => {
+    const script = resolve(workspaceRoot, "packages", family, "scripts", `build-${family}.ts`)
+    const result = spawnSync(
+      process.execPath,
+      [
+        "--permission",
+        "--allow-fs-read=*",
+        script,
+        "--raw-only",
+        "--out",
+        "result.wasm",
+        "--sysroot",
+      ],
+      {
+        encoding: "utf8",
+        timeout: 30_000,
+        env: { ...process.env, WAFFLE_UPSTREAM_ARCHIVE_DIR: workspaceRoot },
+      },
+    )
+    assert.ifError(result.error)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /--sysroot.*(?:argument|path)/i)
+  })
+}
+
+test("raw builds use the default sysroot only when --sysroot is omitted", () => {
+  const args = ["--raw-only", "--out", "result.wasm"]
+  const outputPath = resolve("result.wasm")
+  assert.deepEqual(parseRawOnlyArgs(args), { outputPath })
+  assert.deepEqual(parseRawOnlyArgs(args.concat("--sysroot", "sdk")), {
+    outputPath,
+    sysroot: resolve("sdk"),
+  })
+  assert.throws(() => parseRawOnlyArgs(args.concat("--sysroot", "")), /--sysroot/)
+  assert.throws(
+    () => parseRawOnlyArgs(["--raw-only", "--sysroot", "--out", "result.wasm"]),
+    /--sysroot/,
+  )
+  assert.throws(() => parseRawOnlyArgs(["--raw-only", "--sysroot", "sdk"]), /--out/)
+  assert.throws(() => parseRawOnlyArgs(args.concat("--unknown")), /--unknown/)
 })
