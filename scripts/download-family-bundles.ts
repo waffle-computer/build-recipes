@@ -1,7 +1,16 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { lstatSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
+import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { RELEASE_FAMILIES, type KnownFamily } from "../tools/release-schema.ts"
@@ -386,15 +395,16 @@ export async function downloadAndExtractSingleArtifact(
   const bytes = new Uint8Array(await response.arrayBuffer())
   verifyZipArchiveBytes(bytes, expectedDigest)
 
-  const zipPath = `${targetDir}.zip`
-  await Bun.write(zipPath, bytes)
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-artifact-"))
   try {
+    const zipPath = join(scratch, "artifact.zip")
+    await Bun.write(zipPath, bytes)
     rmSync(targetDir, { recursive: true, force: true })
     mkdirSync(targetDir, { recursive: true })
     execFileSync("unzip", ["-q", "-n", zipPath, "-d", targetDir], { stdio: "pipe" })
     assertExtractedTreeContainsNoSymlinks(targetDir)
   } finally {
-    rmSync(zipPath, { force: true })
+    rmSync(scratch, { recursive: true, force: true })
   }
   return {
     artifactId: artifact.id,
