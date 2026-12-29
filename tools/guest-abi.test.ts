@@ -18,7 +18,10 @@ test("release commands omit the retired process imports", () => {
   for (const [key, imports] of linkedImports) {
     const command = key.slice(key.lastIndexOf("/") + 1)
     if (!commands.has(command)) continue
-    expect(imports.filter((name) => retired.has(name)), key).toEqual([])
+    expect(
+      imports.filter((name) => retired.has(name)),
+      key,
+    ).toEqual([])
     commands.delete(command)
   }
   expect(Array.from(commands)).toEqual([])
