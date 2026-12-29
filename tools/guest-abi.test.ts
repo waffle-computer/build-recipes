@@ -13,7 +13,7 @@ const retired = new Set([
   "runtime_proc.poll",
 ])
 
-test("every release command has a linked import contract without retired process calls", () => {
+test("release commands omit the retired process imports", () => {
   const commands = new Set(Object.values(CANONICAL_PROGRAMS).flat())
   for (const [key, imports] of linkedImports) {
     const command = key.slice(key.lastIndexOf("/") + 1)
@@ -26,7 +26,7 @@ test("every release command has a linked import contract without retired process
 
 test("env replaces its image and xargs starts and waits for a child", () => {
   expect(linkedImports.get("coreutils-env-rust/env")).toContain("runtime_proc.exec")
-  expect(linkedImports.get("findutils-xargs-rust/xargs")).toEqual(
-    expect.arrayContaining(["runtime_proc.spawn", "runtime_proc.waitid"]),
-  )
+  const xargs = linkedImports.get("findutils-xargs-rust/xargs")
+  expect(xargs).toContain("runtime_proc.spawn")
+  expect(xargs).toContain("runtime_proc.waitid")
 })
