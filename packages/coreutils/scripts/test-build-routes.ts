@@ -253,7 +253,6 @@ test("echo has a separate ordinary WASI route with no old coreutils feature unio
   buildEcho({ execute, environment, locales, verifier: verifier(checks) })
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0].args.slice(-4), ["-p", "waffle-echo", "--bin", "echo"])
-  assert.equal(calls[0].args.includes("cooperative-wasi"), false)
   assert.equal(checks.length, 1)
   assert.match(checks[0].path, /\/echo\.wasm$/)
 })

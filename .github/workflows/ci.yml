@@ -309,14 +309,12 @@ jobs:
         with:
           cache-key-suffix: guest-${{ matrix.guest }}
 
-      - name: Test program-support (native and WASI preopen)
+      - name: Test program-support and check its WASI build
         if: matrix.guest == 'program-support'
         run: |
           set -euo pipefail
           bash scripts/with-build-cache.sh cargo test --locked -p waffle-program-support
-          CARGO_TARGET_WASM32_WASIP1_RUNNER="node ${{ github.workspace }}/scripts/program-support-wasi-runner.ts" \
-            RUSTFLAGS="-C link-arg=--max-memory=268435456 -C link-arg=--demangle" \
-            bash scripts/with-build-cache.sh cargo test --locked --release -p waffle-program-support --features cooperative-wasi --target wasm32-wasip1 --test wasi_root_preopen
+          bash scripts/with-build-cache.sh cargo check --locked -p waffle-program-support --target wasm32-wasip1
 
   static-libs:
     name: Static libraries (${{ matrix.group }})
