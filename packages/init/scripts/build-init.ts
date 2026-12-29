@@ -15,6 +15,7 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { withRustPathMaps } from "../../../tools/offline/build-paths.ts"
+import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
 import { findLinkedRoute, guestVerification } from "../../../tools/linked-artifacts.ts"
 import { FAMILY, INIT_PROGRAM_ID } from "../../../tools/release-schema.ts"
 import { withPinnedWafflifyPreparation } from "../../../tools/wafflify-cli.ts"
@@ -25,12 +26,6 @@ import {
   targetDirectory,
   workspaceRoot,
 } from "./build-config.ts"
-
-const CLI_FLAG = {
-  RAW_ONLY: "--raw-only",
-  OUT: "--out",
-  SYSROOT: "--sysroot",
-} as const
 
 export type Execute = (
   command: string,
@@ -123,34 +118,9 @@ export async function stageInit() {
   )
 }
 
-function parseRawOnlyArgs(argv: readonly string[]): {
-  readonly outputPath: string
-  readonly sysroot?: string
-} {
-  let outputPath: string | undefined
-  let sysroot: string | undefined
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    if (arg === CLI_FLAG.OUT) {
-      outputPath = argv[++index]
-      continue
-    }
-    if (arg === CLI_FLAG.SYSROOT) {
-      sysroot = argv[++index]
-      continue
-    }
-    throw new Error(`Unknown --raw-only argument: ${String(arg)}`)
-  }
-  assert.ok(outputPath, "Missing --out <path> for --raw-only")
-  return {
-    outputPath: resolve(outputPath),
-    ...(sysroot ? { sysroot: resolve(sysroot) } : {}),
-  }
-}
-
 async function runCli(argv: readonly string[]): Promise<void> {
-  if (argv[0] === CLI_FLAG.RAW_ONLY) {
-    const parsed = parseRawOnlyArgs(argv.slice(1))
+  const parsed = parseRawOnlyArgs(argv)
+  if (parsed) {
     const recipe: WasiBuildRecipe = parsed.sysroot
       ? { ...familyRecipe, sysroot: parsed.sysroot }
       : familyRecipe

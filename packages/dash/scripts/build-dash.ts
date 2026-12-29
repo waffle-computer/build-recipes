@@ -25,6 +25,7 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
+import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -59,9 +60,6 @@ const RECEIPT_SCHEMA_VERSION = 2
 const CLI_MODE = {
   PREPARE: "--prepare",
   NATIVE: "--native",
-  RAW_ONLY: "--raw-only",
-  OUT: "--out",
-  SYSROOT: "--sysroot",
 } as const
 
 const WASI_EMULATED_COMPILE_FLAGS: readonly string[] = [
@@ -446,28 +444,6 @@ export async function stageDash(built: Awaited<ReturnType<typeof buildWasiDash>>
   return receipt
 }
 
-function parseRawOnlyCliArgs(argv: readonly string[]): {
-  readonly outputPath: string
-  readonly sysroot?: string
-} {
-  let outputPath: string | undefined
-  let sysroot: string | undefined
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index]
-    if (arg === CLI_MODE.OUT) {
-      outputPath = argv[++index]
-      continue
-    }
-    if (arg === CLI_MODE.SYSROOT) {
-      sysroot = argv[++index]
-      continue
-    }
-    throw new Error(`Unknown --raw-only argument: ${String(arg)}`)
-  }
-  assert.ok(outputPath, "Missing --out <path> for --raw-only")
-  return { outputPath: resolve(outputPath), ...(sysroot ? { sysroot: resolve(sysroot) } : {}) }
-}
-
 async function runCli(argv: readonly string[]): Promise<void> {
   const mode = argv[0]
   if (mode === CLI_MODE.PREPARE) {
@@ -478,8 +454,8 @@ async function runCli(argv: readonly string[]): Promise<void> {
     console.log(await buildNativeOracle())
     return
   }
-  if (mode === CLI_MODE.RAW_ONLY) {
-    const parsed = parseRawOnlyCliArgs(argv.slice(1))
+  const parsed = parseRawOnlyArgs(argv)
+  if (parsed) {
     const recipe: WasiBuildRecipe = parsed.sysroot
       ? { ...dashWasiRecipe, sysroot: parsed.sysroot }
       : dashWasiRecipe
