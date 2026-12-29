@@ -389,6 +389,7 @@ function computeWinkBuildKey(
       portedLicenses: sourcesLock.upstreams.mesaWink.portedLicenses,
       unshippedNotices: sourcesLock.upstreams.mesaWink.unshippedNotices,
       packageLicense: sha256File(packageLicenseFile),
+      script: sha256File(import.meta.filename),
       noticeTool: noticeToolDigest(),
       winkWaffleSources: WINK_WAFFLE_SOURCES.map((relPath) =>
         sha256File(join(packageRoot, relPath)),
@@ -601,8 +602,9 @@ export function buildWink(
     return obj
   })
 
+  // Drop the previous stamp before replacing the archive, even if the build stops midway.
+  rmSync(outDir, { recursive: true, force: true })
   mkdirSync(includeDir, { recursive: true })
-  rmSync(libWinkPath, { force: true })
   const llvmAr = join(cfg.sdk, "bin/llvm-ar")
   if (isThreaded) {
     /* wasm-ld -r cannot emit TLS relocations against external libc `errno` under shared memory;

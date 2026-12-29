@@ -202,6 +202,7 @@ function computeTintBuildKey(target: WasiTarget, sdkPath: string, sysrootPath: s
         excludedLicenses: upstream.excludedLicenses,
         portedLicenses: upstream.portedLicenses,
       })),
+      script: sha256File(import.meta.filename),
       noticeTool: noticeToolDigest(),
       headerTrees: TINT_HEADER_TREES,
       sdkPath,
