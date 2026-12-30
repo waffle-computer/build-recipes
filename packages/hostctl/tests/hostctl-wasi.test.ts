@@ -1,3 +1,4 @@
+import assert from "node:assert/strict"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -332,7 +333,17 @@ async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
 }
 
 async function stdoutIsFull(pkg: RunningProgram): Promise<void> {
-  while (DECODER.decode(pkg.output().stderr) !== PIPE_IS_FULL) await Bun.sleep(OUTPUT_POLL_MS)
+  const stderr = () => DECODER.decode(pkg.output().stderr)
+  let ended = false
+  const onEnd = () => {
+    ended = true
+  }
+  pkg.exit.then(onEnd, onEnd)
+  // A part of the message may come first.
+  while (!ended && stderr() !== PIPE_IS_FULL && PIPE_IS_FULL.startsWith(stderr())) {
+    await Bun.sleep(OUTPUT_POLL_MS)
+  }
+  assert.equal(stderr(), PIPE_IS_FULL, `pkg did not fill its stdout. Its stderr:\n${stderr()}`)
 }
 
 async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {

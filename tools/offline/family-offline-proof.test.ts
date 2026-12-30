@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
+import { spawn, spawnSync, type ChildProcess } from "node:child_process"
 import {
   copyFileSync,
   existsSync,
@@ -37,6 +37,7 @@ import {
 import { appendNodeRequireOption, createOfflineCommandRunner } from "./offline-raw-rebuild.ts"
 import {
   buildPublicAndSpdxForAdmitted,
+  createSourceRepository,
   resolveAvailableWasiLibcArchiveDir,
   stageFixtureWithNode,
 } from "./offline-proof-fixture.ts"
@@ -60,7 +61,7 @@ async function assertArchiveAndCiFailuresClosed(params: {
   readonly rawWasm: string
   readonly emptyArchiveDir: string
   readonly emptyLibcDir: string
-  readonly commit: string
+  readonly repository: ReturnType<typeof createSourceRepository>
   readonly lock: WaffleSdkLock
   readonly sdk: VerifiedInstalledSdk
   readonly spdx: PackageSpdxClosure
@@ -70,10 +71,10 @@ async function assertArchiveAndCiFailuresClosed(params: {
   for (const family of UPSTREAM_ARCHIVE_FAMILIES) {
     await assert.rejects(
       verifyFamilyOfflineProof({
-        repoRoot: REPO_ROOT,
+        repoRoot: params.repository.root,
         family,
         packageRoot: params.scratch,
-        sourceCommit: params.commit,
+        sourceCommit: params.repository.firstCommit,
         lock: params.lock,
         sdk: params.sdk,
         spdx: params.spdx,
@@ -87,10 +88,10 @@ async function assertArchiveAndCiFailuresClosed(params: {
     )
     await assert.rejects(
       verifyFamilyOfflineProof({
-        repoRoot: REPO_ROOT,
+        repoRoot: params.repository.root,
         family,
         packageRoot: params.scratch,
-        sourceCommit: params.commit,
+        sourceCommit: params.repository.firstCommit,
         lock: params.lock,
         sdk: params.sdk,
         spdx: params.spdx,
@@ -107,16 +108,17 @@ async function assertArchiveAndCiFailuresClosed(params: {
   // Token-free CI must still fail closed when wasi-libc cache is missing on non-archive families.
   await assert.rejects(
     verifyFamilyOfflineProof({
-      repoRoot: REPO_ROOT,
+      repoRoot: params.repository.root,
       family: FAMILY.AWK,
       packageRoot: params.scratch,
-      sourceCommit: params.commit,
+      sourceCommit: params.repository.firstCommit,
       lock: params.lock,
       sdk: params.sdk,
       spdx: params.spdx,
       publicArtifacts: params.publicArtifacts,
       admitted: params.admitted,
       rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: params.rawWasm }],
+      sdkCacheDir: defaultSdkCacheDir(REPO_ROOT),
       wasiLibcArchiveDir: params.emptyLibcDir,
     }),
     /Missing pre-cached wasi-libc archive/,
@@ -152,12 +154,9 @@ async function runUpstreamArchiveFailureCheck(): Promise<void> {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
     cacheDir: defaultSdkCacheDir(REPO_ROOT),
   })
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }).trim()
   const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-upstream-"))
   try {
+    const repository = createSourceRepository(scratch)
     const emptyArchiveDir = join(scratch, "empty-archives")
     const emptyLibcDir = join(scratch, "empty-libc")
     mkdirSync(emptyArchiveDir, { recursive: true })
@@ -184,7 +183,7 @@ async function runUpstreamArchiveFailureCheck(): Promise<void> {
         rawWasm,
         emptyArchiveDir,
         emptyLibcDir,
-        commit,
+        repository,
         lock,
         sdk,
         spdx,
@@ -202,13 +201,10 @@ async function runExactParityAndDriftChecks(): Promise<void> {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
     cacheDir: defaultSdkCacheDir(REPO_ROOT),
   })
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }).trim()
   const wasiLibcArchiveDir = resolveAvailableWasiLibcArchiveDir()
   const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-parity-"))
   try {
+    const repository = createSourceRepository(scratch)
     const rawWasm = join(scratch, "awk.wasm")
     writeFileSync(rawWasm, minimalGuest())
     const distDir = join(scratch, "dist")
@@ -243,10 +239,10 @@ async function runExactParityAndDriftChecks(): Promise<void> {
       admitted.files,
     )
     const baseOptions = {
-      repoRoot: REPO_ROOT,
+      repoRoot: repository.root,
       family: FAMILY.AWK,
       packageRoot: scratch,
-      sourceCommit: commit,
+      sourceCommit: repository.firstCommit,
       lock,
       sdk,
       spdx,
@@ -254,6 +250,7 @@ async function runExactParityAndDriftChecks(): Promise<void> {
       admitted,
       rawRoutes: [{ routeId: "awk-onetrueawk-c", wasmPath: rawWasm }],
       evidenceDir,
+      sdkCacheDir: defaultSdkCacheDir(REPO_ROOT),
       wasiLibcArchiveDir,
       verificationOverride: {},
     }
@@ -581,13 +578,10 @@ async function runOfflineRawRebuildChecks(): Promise<void> {
   const sdk = await verifyAndLoadInstalledSdk(REPO_ROOT, lock, {
     cacheDir: defaultSdkCacheDir(REPO_ROOT),
   })
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: REPO_ROOT,
-    encoding: "utf8",
-  }).trim()
   const wasiLibcArchiveDir = resolveAvailableWasiLibcArchiveDir()
   const scratch = mkdtempSync(join(tmpdir(), "waffle-offline-proof-rebuild-"))
   try {
+    const repository = createSourceRepository(scratch)
     const rawBytes = minimalGuest()
     const expectedRawSha = sha256Hex(rawBytes)
     const rawWasm = join(scratch, "checkout-awk.wasm")
@@ -631,16 +625,17 @@ async function runOfflineRawRebuildChecks(): Promise<void> {
       admitted.files,
     )
     const baseOptions = {
-      repoRoot: REPO_ROOT,
+      repoRoot: repository.root,
       family: FAMILY.AWK,
       packageRoot: scratch,
-      sourceCommit: commit,
+      sourceCommit: repository.firstCommit,
       lock,
       sdk,
       spdx,
       publicArtifacts,
       admitted,
       evidenceDir,
+      sdkCacheDir: defaultSdkCacheDir(REPO_ROOT),
       wasiLibcArchiveDir,
       verificationOverride: {},
     }

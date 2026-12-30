@@ -90,8 +90,6 @@ export function pinnedStaticLibraryArchives(
   repoRoot: string,
   libraries: readonly StaticLibrary[],
 ): readonly PinnedUpstreamArchive[] {
-  // The source archive of a family that links none has no lock for them.
-  if (libraries.length === 0) return []
   const lock = readStaticLibraryLock(repoRoot)
   return libraries.map((library) =>
     pinnedArchive(`${STATIC_LIBS_ARCHIVE_SOURCE}/${library}`, lock[library]),

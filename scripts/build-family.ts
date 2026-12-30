@@ -43,7 +43,10 @@ import {
   isCompiledFamily,
 } from "../tools/notices/compiled-sources.ts"
 import { withCargoHome } from "../tools/offline/build-paths.ts"
-import { verifyFamilyOfflineProof } from "../tools/offline/family-offline-proof.ts"
+import {
+  assertFamilySourcesCommitted,
+  verifyFamilyOfflineProof,
+} from "../tools/offline/family-offline-proof.ts"
 import {
   browserHelpers,
   deriveUpstreamsFromSourceLock,
@@ -504,6 +507,10 @@ async function main(): Promise<void> {
   const targetBundleDir = args.bundleDir ?? resolve(REPO_ROOT, ".build", "bundles", args.family)
   assertSafeBundleTargetDirectory(targetBundleDir)
 
+  const { sourceCommit, releaseTag } = resolveReleaseMetadata()
+  // The offline proof refuses such a checkout too, but only after the whole build.
+  if (!args.skipBuild) assertFamilySourcesCommitted(REPO_ROOT, args.family, sourceCommit)
+
   const lockBytes = readFileSync(join(REPO_ROOT, "waffle-sdk.lock.json"))
   const sdkLockSha256 = sha256Hex(lockBytes)
   const lock = readCommittedSdkLock(REPO_ROOT)
@@ -597,7 +604,7 @@ async function main(): Promise<void> {
         repoRoot: REPO_ROOT,
         family: args.family,
         packageRoot,
-        sourceCommit: gitRevParse("HEAD"),
+        sourceCommit,
         lock,
         sdk,
         spdx,
@@ -658,7 +665,6 @@ async function main(): Promise<void> {
     } else if (restoredFromStagedCache) {
       qualificationMode = QUALIFICATION_MODE.STAGED_CACHE_RESTORE
     }
-    const { sourceCommit, releaseTag } = resolveReleaseMetadata()
     const inputDigest = computeFamilyInputDigest(REPO_ROOT, args.family, sourceCommit)
     const evidenceFiles = collectEvidenceInventory(stagingDir)
     const manifest: FamilyBundleManifest = {
@@ -667,7 +673,7 @@ async function main(): Promise<void> {
       family: args.family,
       sourceDirectory: `packages/${args.family}`,
       sourceCommit,
-      sourceTree: gitRevParse(`HEAD:packages/${args.family}`),
+      sourceTree: gitRevParse(`${sourceCommit}:packages/${args.family}`),
       inputDigest,
       ...(releaseTag ? { releaseTag } : {}),
       runId: process.env.GITHUB_RUN_ID ?? "local",

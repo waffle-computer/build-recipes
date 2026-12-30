@@ -164,7 +164,7 @@ async function readVerifiedLibcArchive(
   return bytes
 }
 
-function resolveTrackedPathsForFamily(repoRoot: string, family: KnownFamily): string[] {
+function sourcePathsForFamily(family: KnownFamily): string[] {
   const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
     requiredSourceInputsForFamily(family)
   const paths = new Set<string>([`packages/${family}`])
@@ -173,9 +173,34 @@ function resolveTrackedPathsForFamily(repoRoot: string, family: KnownFamily): st
   for (const prefix of requiredTrackedPrefixes) {
     paths.add(prefix.endsWith("/") ? prefix.slice(0, -1) : prefix)
   }
-  const tracked = Array.from(paths).filter((entry) => existsSync(resolve(repoRoot, entry)))
-  tracked.sort()
-  return tracked
+  return Array.from(paths)
+}
+
+/**
+ * Refuses a checkout whose sources of the family are not exactly those of `sourceCommit`. The proof's
+ * own code, its tables and its pins are among them, so after this the checkout is the archived source.
+ */
+export function assertFamilySourcesCommitted(
+  repoRoot: string,
+  family: KnownFamily,
+  sourceCommit: string,
+): void {
+  const git = (args: readonly string[]) =>
+    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trimEnd()
+  const head = git(["rev-parse", "--verify", "HEAD"])
+  assert.equal(
+    head,
+    sourceCommit,
+    `The proof of ${family} is for commit ${sourceCommit}, but the checkout is at ${head}`,
+  )
+  const differing = git(
+    ["status", "--porcelain", "--untracked-files=all", "--"].concat(sourcePathsForFamily(family)),
+  )
+  assert.equal(
+    differing,
+    "",
+    `The proof of ${family} needs its sources as commit ${sourceCommit} has them. Commit or remove:\n${differing}`,
+  )
 }
 
 function readCachedSdkDependencyBytes(
@@ -197,14 +222,14 @@ export function buildUpstreamArchiveExtraEntries(
   repoRoot: string,
   family: KnownFamily,
   upstreamArchiveDir: string | undefined,
-): readonly TarEntry[] {
+): { readonly archives: readonly PinnedUpstreamArchive[]; readonly entries: readonly TarEntry[] } {
   const archives = pinnedUpstreamArchivesForReleaseFamily(family, repoRoot)
-  if (archives.length === 0) return []
+  if (archives.length === 0) return { archives: [], entries: [] }
   assert.ok(
     upstreamArchiveDir !== undefined && upstreamArchiveDir.trim().length > 0,
     `Offline proof for ${family} requires WAFFLE_UPSTREAM_ARCHIVE_DIR with verified pinned upstream archives`,
   )
-  return archives.map((archive) => {
+  const entries = archives.map((archive) => {
     const bytes = readPinnedUpstreamArchive(upstreamArchiveDir, archive)
     return {
       path: upstreamArchiveEntryPath(archive.sha256),
@@ -212,6 +237,7 @@ export function buildUpstreamArchiveExtraEntries(
       mode: 0o644,
     }
   })
+  return { archives, entries }
 }
 
 function verifyHydratedUpstreamArchives(
@@ -596,8 +622,9 @@ function verifyConfigInputsForReplay(
 export async function verifyFamilyOfflineProof(
   options: FamilyOfflineProofOptions,
 ): Promise<FamilyOfflineProofResult> {
-  // Validate pinned upstream archives FIRST so missing offline inputs fail immediately.
-  const extraEntries = buildUpstreamArchiveExtraEntries(
+  assertFamilySourcesCommitted(options.repoRoot, options.family, options.sourceCommit)
+  // Validate pinned upstream archives before anything else is read, so missing ones fail immediately.
+  const { archives: upstreamArchives, entries: extraEntries } = buildUpstreamArchiveExtraEntries(
     options.repoRoot,
     options.family,
     options.upstreamArchiveDir,
@@ -664,7 +691,7 @@ export async function verifyFamilyOfflineProof(
       encoding: "utf8",
     },
   ).trim()
-  const trackedPaths = resolveTrackedPathsForFamily(options.repoRoot, options.family)
+  const trackedPaths = sourcePathsForFamily(options.family)
   const built = buildCorrespondingSourceArchive({
     repoRoot: options.repoRoot,
     family: options.family,
@@ -692,8 +719,6 @@ export async function verifyFamilyOfflineProof(
   const replayScratch = mkdtempSync(join(tmpdir(), `waffle-offline-replay-${options.family}-`))
   const replayDir = join(replayScratch, "out")
   try {
-    // From here on, whatever the checkout has too is read from the archive. Otherwise a local edit would pass.
-    const upstreamArchives = pinnedUpstreamArchivesForReleaseFamily(options.family, hydrated.root)
     verifyHydratedUpstreamArchives(hydrated.root, upstreamArchives)
 
     const inventory = readFamilyInventory(hydrated.root, options.family)

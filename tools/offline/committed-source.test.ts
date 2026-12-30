@@ -1,6 +1,14 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { expect, setDefaultTimeout, test } from "bun:test"
@@ -8,16 +16,16 @@ import { programOptimizerPath, WASI_THREADS_TARGET, wasiTarget } from "@waffle-o
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
 import { findLinkedRoute } from "../linked-artifacts.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
+import { PYTHON_UPSTREAM_ARCHIVE } from "../payloads/python-descriptor.ts"
 import { admitProgramArtifacts } from "../program-admission.ts"
 import { BASH_PROGRAM_ID, FAMILY, GIT_PROGRAM_ID } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
-import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
 import { STATIC_LIBRARY, STATIC_LIBS_LOCK_PATH } from "../static-libraries.ts"
-import { usualForks } from "../threads/usual-forks.ts"
 import { defaultSdkCacheDir, verifyAndLoadInstalledSdk } from "../wafflify-cli.ts"
-import { verifyFamilyOfflineProof } from "./family-offline-proof.ts"
+import type { FamilyOfflineProofOptions } from "./family-offline-proof.ts"
 import {
   buildPublicAndSpdxForAdmitted,
+  createSourceRepository,
   resolveAvailableWasiLibcArchiveDir,
   stageFixtureWithNode,
 } from "./offline-proof-fixture.ts"
@@ -26,41 +34,19 @@ import { cachedUpstreamArchiveFilename } from "./upstream-archives.ts"
 setDefaultTimeout(120_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
-const ARCHIVED_LIST = ["_start"]
-const EDITED_LIST = ["_start", "rare"]
+const OTHER_LIST = ["_start"]
+const BUILT_LIST = ["_start", "rare"]
+const OPTIMIZATION_LEVELS = "tools/linked-artifacts.ts"
+const PYTHON_PIN = "tools/payloads/python-descriptor.ts"
+const OTHER_SHA256 = "0".repeat(64)
+const UNTRACKED = "tools/untracked.ts"
 
 type ForkingFamily = typeof FAMILY.BASH | typeof FAMILY.GIT_WASI
 
+type Proof = typeof import("./family-offline-proof.ts")
+
 interface SourceLock {
   readonly upstream: Record<string, { archiveSha256: string; archiveBytes: number }>
-}
-
-function git(cwd: string, args: readonly string[]): string {
-  const identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
-  return execFileSync("git", identity.concat(args), { cwd, encoding: "utf8" }).trim()
-}
-
-/** A repository with the sources of one family. It borrows the objects of this one, and has no history. */
-function createFamilyRepository(root: string, family: ForkingFamily) {
-  const { requiredFiles, requiredTrees, requiredTrackedPrefixes } =
-    requiredSourceInputsForFamily(family)
-  const paths = requiredFiles.concat(requiredTrees, requiredTrackedPrefixes)
-  const objects = git(REPO_ROOT, ["rev-parse", "--path-format=absolute", "--git-path", "objects"])
-  mkdirSync(root)
-  git(root, ["init", "-q"])
-  writeFileSync(join(root, ".git/objects/info/alternates"), `${objects}\n`)
-  git(root, ["checkout", "-q", git(REPO_ROOT, ["rev-parse", "HEAD"]), "--"].concat(paths))
-  const list = join(root, "packages", family, "usual-forks.json")
-  const editList = (names: readonly string[]) => writeFileSync(list, JSON.stringify(names))
-  return {
-    editList,
-    commitList(names: readonly string[]): string {
-      editList(names)
-      git(root, ["add", "--update"])
-      git(root, ["commit", "-q", "-m", "Fixture"])
-      return git(root, ["rev-parse", "HEAD"])
-    },
-  }
 }
 
 /** Pins a few bytes in place of an upstream's archive, which would be a download of megabytes. */
@@ -100,25 +86,24 @@ function compileForkingGuest(rawWasm: string, fixture: string): void {
   execFileSync(optimizer, flags.concat("-o", rawWasm), { input })
 }
 
-async function proveArchivedListDecides(
+/** A repository, and a build of `id` that was staged with `BUILT_LIST` and the levels of the tables here. */
+async function buildFixture(
+  scratch: string,
   family: ForkingFamily,
   id: typeof BASH_PROGRAM_ID | typeof GIT_PROGRAM_ID,
-  scratch: string,
-): Promise<void> {
-  const repoRoot = join(scratch, "repository")
+) {
+  const repository = createSourceRepository(scratch)
+  const inRepository = (path: string) => join(repository.root, path)
+  symlinkSync(resolve(REPO_ROOT, "node_modules"), inRepository("node_modules"))
   const upstreamArchiveDir = join(scratch, "upstream-archives")
   const distDir = join(scratch, "dist")
   mkdirSync(upstreamArchiveDir)
   mkdirSync(distDir)
-  const repository = createFamilyRepository(repoRoot, family)
-  pinSmallArchive(join(repoRoot, "packages", family, "sources.lock.json"), id, upstreamArchiveDir)
+  pinSmallArchive(inRepository(`packages/${family}/sources.lock.json`), id, upstreamArchiveDir)
   if (family === FAMILY.GIT_WASI) {
-    pinSmallArchive(join(repoRoot, STATIC_LIBS_LOCK_PATH), STATIC_LIBRARY.ZLIB, upstreamArchiveDir)
+    pinSmallArchive(inRepository(STATIC_LIBS_LOCK_PATH), STATIC_LIBRARY.ZLIB, upstreamArchiveDir)
   }
-  const archived = repository.commitList(ARCHIVED_LIST)
 
-  // The build of a checkout whose list has a local edit.
-  repository.editList(EDITED_LIST)
   const rawWasm = join(scratch, "raw", `${id}.wasm`)
   const isThreaded = family === FAMILY.GIT_WASI
   const linkedRoute = findLinkedRoute(family, id, isThreaded ? WASI_THREADS_TARGET : wasiTarget)
@@ -133,7 +118,7 @@ async function proveArchivedListDecides(
   } as const
   stageFixtureWithNode(rawWasm, join(distDir, `${id}.wasm`), {
     verification,
-    usualForks: usualForks(id, repoRoot),
+    usualForks: BUILT_LIST,
     // The descriptor records it, so parity needs the level of the replay.
     optimizationLevel: linkedRoute.optimizationLevel,
   })
@@ -152,7 +137,7 @@ async function proveArchivedListDecides(
   const [route] = rawRoutesForFamily(family)
   assert.ok(route)
   const options = {
-    repoRoot,
+    repoRoot: repository.root,
     family,
     packageRoot: scratch,
     lock,
@@ -165,26 +150,90 @@ async function proveArchivedListDecides(
     upstreamArchiveDir,
     verificationOverride: verification,
   }
-  await assert.rejects(
-    verifyFamilyOfflineProof({ ...options, sourceCommit: archived }),
-    new RegExp(`Reconstructed (size|sha256) mismatch for dist/${id}`),
-  )
+  return {
+    commitEdits: repository.commitEdits,
+    write: (path: string, contents: string) => writeFileSync(inRepository(path), contents),
+    replace(path: string, from: string, to: string): void {
+      const source = readFileSync(inRepository(path), "utf8")
+      assert.equal(source.split(from).length, 2, `${path} must have ${from} once`)
+      writeFileSync(inRepository(path), source.replace(from, to))
+    },
+    /**
+     * Runs the repository's own proof, as a build does, so edits of its tables and pins count. It is
+     * loaded once, by the first call.
+     */
+    async prove(sourceCommit: string, changed: Partial<FamilyOfflineProofOptions> = {}) {
+      const path = inRepository("tools/offline/family-offline-proof.ts")
+      const { verifyFamilyOfflineProof } = (await import(path)) as Proof
+      return verifyFamilyOfflineProof({ ...options, sourceCommit, ...changed })
+    },
+  }
+}
 
-  const committed = repository.commitList(EDITED_LIST)
-  const proof = await verifyFamilyOfflineProof({ ...options, sourceCommit: committed })
-  expect(proof.replayedPrograms).toEqual([id])
+async function withScratch(body: (scratch: string) => Promise<void>): Promise<void> {
+  const scratch = mkdtempSync(join(tmpdir(), "waffle-committed-source-"))
+  try {
+    await body(scratch)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+/** The whole list of files that a refusal names. */
+function refusalOf(status: readonly string[]) {
+  return (error: Error) => {
+    expect(error.message).toEndWith(`Commit or remove:\n${status.join("\n")}`)
+    return true
+  }
+}
+
+function mismatchOf(id: string): RegExp {
+  return new RegExp(`Reconstructed (size|sha256) mismatch for dist/${id}`)
 }
 
 for (const [family, id] of [
   [FAMILY.BASH, BASH_PROGRAM_ID],
   [FAMILY.GIT_WASI, GIT_PROGRAM_ID],
 ] as const) {
-  test(`${id}: the archive's list of usual forks decides the replay, not the checkout's`, async () => {
-    const scratch = mkdtempSync(join(tmpdir(), "waffle-fork-list-"))
-    try {
-      await proveArchivedListDecides(family, id, scratch)
-    } finally {
-      rmSync(scratch, { recursive: true, force: true })
-    }
-  })
+  test(`${id}: a proof uses the committed list of usual forks and refuses an edited one`, () =>
+    withScratch(async (scratch) => {
+      const list = `packages/${family}/usual-forks.json`
+      const fixture = await buildFixture(scratch, family, id)
+      fixture.write(list, JSON.stringify(OTHER_LIST))
+      const other = fixture.commitEdits()
+      await assert.rejects(fixture.prove(other), mismatchOf(id))
+
+      fixture.write(list, JSON.stringify(BUILT_LIST))
+      await assert.rejects(fixture.prove(other), refusalOf([` M ${list}`]))
+
+      const built = fixture.commitEdits()
+      const proof = await fixture.prove(built)
+      expect(proof.replayedPrograms).toEqual([id])
+      await assert.rejects(fixture.prove(other), {
+        message: new RegExp(`is for commit ${other}, but the checkout is at ${built}`),
+      })
+    }))
 }
+
+test("a proof refuses an edited optimization level, an edited pin and an untracked file", () =>
+  withScratch(async (scratch) => {
+    const fixture = await buildFixture(scratch, FAMILY.BASH, BASH_PROGRAM_ID)
+    fixture.write("packages/bash/usual-forks.json", JSON.stringify(BUILT_LIST))
+    const built = fixture.commitEdits()
+    fixture.replace(OPTIMIZATION_LEVELS, "OptimizationLevel.Speed", "OptimizationLevel.Size")
+    fixture.replace(PYTHON_PIN, PYTHON_UPSTREAM_ARCHIVE.sha256, OTHER_SHA256)
+    const edits = refusalOf([` M ${OPTIMIZATION_LEVELS}`, ` M ${PYTHON_PIN}`])
+    await assert.rejects(fixture.prove(built), edits)
+    await assert.rejects(fixture.prove(built, { family: FAMILY.PYTHON }), edits)
+
+    // Once committed they are the source, and the build does not match it.
+    const committed = fixture.commitEdits()
+    await assert.rejects(fixture.prove(committed), mismatchOf(BASH_PROGRAM_ID))
+    await assert.rejects(
+      fixture.prove(committed, { family: FAMILY.PYTHON }),
+      new RegExp(`Missing pre-downloaded cpython archive .*${OTHER_SHA256}`),
+    )
+
+    fixture.write(UNTRACKED, "")
+    await assert.rejects(fixture.prove(committed), refusalOf([`?? ${UNTRACKED}`]))
+  }))

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { basename, resolve } from "node:path"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { basename, join, resolve } from "node:path"
 import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
@@ -16,6 +16,34 @@ export function resolveAvailableWasiLibcArchiveDir(): string {
   const sdkArchives = resolve(REPO_ROOT, ".waffle-cache", "sdk", "archives")
   if (existsSync(sdkArchives)) return sdkArchives
   return resolve(REPO_ROOT, ".waffle-cache", "wasi-libc", "archives")
+}
+
+/**
+ * A repository in `scratch` whose only commit has the files of this checkout, with its local edits. A
+ * proof refuses a checkout with edits, and these tests also run in one.
+ */
+export function createSourceRepository(scratch: string) {
+  const root = join(scratch, "repository")
+  const git = (args: readonly string[]) => {
+    const identity = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid"]
+    return execFileSync("git", identity.concat(args), { cwd: root, encoding: "utf8" }).trim()
+  }
+  const commit = (): string => {
+    git(["commit", "--quiet", "--message", "Fixture"])
+    return git(["rev-parse", "HEAD"])
+  }
+  mkdirSync(root)
+  git(["init", "--quiet"])
+  git([`--git-dir=${join(root, ".git")}`, `--work-tree=${REPO_ROOT}`, "add", "--all", REPO_ROOT])
+  git(["checkout-index", "--all"])
+  return {
+    root,
+    firstCommit: commit(),
+    commitEdits(): string {
+      git(["add", "--update"])
+      return commit()
+    },
+  }
 }
 
 function publicFilename(family: string, relPath: string): string {
