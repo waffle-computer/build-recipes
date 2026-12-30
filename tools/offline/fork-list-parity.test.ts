@@ -4,8 +4,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { expect, setDefaultTimeout, test } from "bun:test"
-import { programOptimizerPath, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
+import { programOptimizerPath, WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
+import { findLinkedRoute } from "../linked-artifacts.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
 import { admitProgramArtifacts } from "../program-admission.ts"
 import { BASH_PROGRAM_ID, FAMILY, GIT_PROGRAM_ID } from "../release-schema.ts"
@@ -120,6 +121,8 @@ async function proveArchivedListDecides(
   repository.editList(EDITED_LIST)
   const rawWasm = join(scratch, "raw", `${id}.wasm`)
   const isThreaded = family === FAMILY.GIT_WASI
+  const linkedRoute = findLinkedRoute(family, id, isThreaded ? WASI_THREADS_TARGET : wasiTarget)
+  assert.ok(linkedRoute)
   compileForkingGuest(
     rawWasm,
     isThreaded ? "threaded-fork-fixture.wat" : "ordinary-continuation-fixture.wat",
@@ -131,6 +134,8 @@ async function proveArchivedListDecides(
   stageFixtureWithNode(rawWasm, join(distDir, `${id}.wasm`), {
     verification,
     usualForks: usualForks(id, repoRoot),
+    // The descriptor records it, so parity needs the level of the replay.
+    optimizationLevel: linkedRoute.optimizationLevel,
   })
   writeFileSync(join(distDir, "THIRD_PARTY_NOTICES.txt"), wasiLibcNotices())
   const admitted = admitProgramArtifacts(scratch, {

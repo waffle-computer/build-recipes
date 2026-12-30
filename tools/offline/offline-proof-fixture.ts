@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, resolve } from "node:path"
-import type { WasiGuestVerification } from "@waffle-os/runtime/tooling"
+import type { ProgramOptimizationLevel, WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
 import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
@@ -82,12 +82,13 @@ export function buildPublicAndSpdxForAdmitted(
 interface FixtureStaging {
   readonly verification?: WasiGuestVerification
   readonly usualForks?: readonly string[]
+  readonly optimizationLevel?: ProgramOptimizationLevel
 }
 
 export function stageFixtureWithNode(
   rawWasmPath: string,
   destWasmPath: string,
-  { verification = {}, usualForks }: FixtureStaging = {},
+  { verification = {}, usualForks, optimizationLevel }: FixtureStaging = {},
 ): void {
   const nodeExec = execFileSync("which", ["node"], { encoding: "utf8" }).trim()
   const replayScript = resolve(REPO_ROOT, "tools", "offline", "replay-stage-program.ts")
@@ -104,6 +105,7 @@ export function stageFixtureWithNode(
           destWasmPath,
           verification,
           usualForks,
+          optimizationLevel,
           emitSymbols: false,
         },
       ],
