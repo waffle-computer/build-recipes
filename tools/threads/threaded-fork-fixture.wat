@@ -24,7 +24,7 @@
     (data.drop $data))
   ;; Keep both writes observable through optimization.
   (func (export "stacks") (result i32) (i32.add (global.get $sp) (global.get $tls)))
-  (func (export "_start")
+  (func $_start (export "_start")
     (drop (call $suspend (call $reserve) (i32.load (i32.const 65536))))
     (drop (call $spawn (call $resume))))
   (func (export "wasi_thread_start") (param i32 i32)

@@ -7,5 +7,5 @@
   (global $sp (mut i32) (i32.const 65536))
   (memory (export "memory") 2 4096)
   (func (export "stack") (param i32) (result i32) (global.set $sp (local.get 0)) (global.get $sp))
-  (func (export "_start")
+  (func $_start (export "_start")
     (drop (call $suspend (call $reserve) (call $resume)))))

@@ -1,10 +1,17 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { expect, setDefaultTimeout, test } from "bun:test"
-import { programOptimizerPath } from "@waffle-os/runtime/tooling"
+import { programOptimizerPath, WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
 import { admitProgramArtifacts } from "../program-admission.ts"
@@ -12,7 +19,6 @@ import { BASH_PROGRAM_ID, FAMILY, GIT_PROGRAM_ID } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
 import { STATIC_LIBRARY, STATIC_LIBS_LOCK_PATH } from "../static-libraries.ts"
-import { TWO_FORKING_FUNCTIONS } from "../threads/two-forks-fixture.ts"
 import { usualForks } from "../threads/usual-forks.ts"
 import { defaultSdkCacheDir, verifyAndLoadInstalledSdk } from "../wafflify-cli.ts"
 import { verifyFamilyOfflineProof } from "./family-offline-proof.ts"
@@ -75,14 +81,24 @@ function pinSmallArchive(lockPath: string, upstream: string, archiveDir: string)
   writeFileSync(join(archiveDir, cachedUpstreamArchiveFilename(pin.archiveSha256)), bytes)
 }
 
-function compileForkingGuest(rawWasm: string): void {
-  mkdirSync(dirname(rawWasm), { recursive: true })
-  const flags = ["-", "-g", "--enable-bulk-memory", "--emit-target-features", "-o", rawWasm]
-  const optimizer = programOptimizerPath(REPO_ROOT, process.env)
-  execFileSync(optimizer, flags, { input: TWO_FORKING_FUNCTIONS })
-}
+/** Copies of less than 128 KiB stay inside the program, where no list splits them. */
+const MANY_STORES = Array.from(
+  { length: 16_000 },
+  (_, index) => `(i32.store (i32.const ${1024 + index}) (i32.const ${index * 7919}))`,
+).join("\n")
 
-const COPIES = ["fork", "fork-rest"]
+/** One of the fork fixtures with two more functions that can be on the stack in a fork. */
+function compileForkingGuest(rawWasm: string, fixture: string): void {
+  mkdirSync(dirname(rawWasm), { recursive: true })
+  const module = readFileSync(resolve(import.meta.dirname, "../threads", fixture), "utf8").trimEnd()
+  const fork = "(drop (call $suspend (call $reserve) (call $resume)))"
+  const input = `${module.slice(0, -1)}
+    (func $rare (export "rare") ${fork})
+    (func $big (export "big") ${fork} ${MANY_STORES}))`
+  const flags = ["-", "-g", "--enable-threads", "--enable-bulk-memory", "--emit-target-features"]
+  const optimizer = programOptimizerPath(REPO_ROOT, process.env)
+  execFileSync(optimizer, flags.concat("-o", rawWasm), { input })
+}
 
 async function proveArchivedListDecides(
   family: ForkingFamily,
@@ -104,8 +120,15 @@ async function proveArchivedListDecides(
   // The build of a checkout whose list has a local edit.
   repository.editList(EDITED_LIST)
   const rawWasm = join(scratch, "raw", `${id}.wasm`)
-  compileForkingGuest(rawWasm)
-  const verification = { forkProfile: "continuation" } as const
+  const isThreaded = family === FAMILY.GIT_WASI
+  compileForkingGuest(
+    rawWasm,
+    isThreaded ? "threaded-fork-fixture.wat" : "ordinary-continuation-fixture.wat",
+  )
+  const verification = {
+    forkProfile: "continuation",
+    ...(isThreaded ? { target: WASI_THREADS_TARGET } : {}),
+  } as const
   stageFixtureWithNode(rawWasm, join(distDir, `${id}.wasm`), {
     verification,
     usualForks: usualForks(id, repoRoot),
@@ -114,10 +137,11 @@ async function proveArchivedListDecides(
   const admitted = admitProgramArtifacts(scratch, {
     family,
     requireCompanions: true,
-    files: [`${id}.wasm`, `${id}-program.json`, "THIRD_PARTY_NOTICES.txt"]
-      .concat(COPIES.map((kind) => `${id}.${kind}.wasm`))
+    files: readdirSync(distDir)
+      .filter((file) => /\.(wasm|json|txt)$/.test(file))
       .map((file) => `dist/${file}`),
   })
+  expect(admitted.programs[0]?.copies).toHaveLength(2)
 
   const lock = readCommittedSdkLock(REPO_ROOT)
   const sdkCacheDir = defaultSdkCacheDir(REPO_ROOT)
