@@ -345,6 +345,54 @@
     },
     {
       "argv": [
+        "nproc",
+        "--ignore=1000000"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "1\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "nproc",
+        "--ignore=few"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: invalid value 'few' for '--ignore <N>': invalid digit found in string\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "nproc: invalid number: 'few'\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "nproc",
+        "extra"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: unexpected argument 'extra' found\n\nUsage: nproc [OPTIONS]...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "nproc: extra operand 'extra'\nTry 'nproc --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
         "ln",
         "lines.txt",
         "hard"
@@ -1522,6 +1570,1237 @@
         "status": 1,
         "stdout": "",
         "stderr": "rmdir: missing operand\nTry 'rmdir --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "3",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "10",
+        "new"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "new": "file 644 1 \"\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "+2",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\\ntwo\\nthree\\n\\u0000\\u0000\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "-4",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\\ntwo\\nth\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "<4",
+        "lines.txt",
+        "empty.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        ">20",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\\ntwo\\nthree\\n\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "%8",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\\ntwo\\nthree\\n\\u0000\\u0000\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "1K",
+        "link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"1024 bytes, sha256 446e6211c4bc28cd19f13f1bfcf4ad7f66e7516ed8769d6f7411c7dfd70fc489\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-c",
+        "-s",
+        "5",
+        "missing"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-r",
+        "lines.txt",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "a b.txt": "file 644 1 \"with space\\n\\u0000\\u0000\\u0000\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-r",
+        "missing",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: cannot stat 'missing': No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "x",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: Invalid number: 'x'\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "0",
+        "readonly.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: cannot open 'readonly.txt' for writing: Permission denied\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "0",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: cannot open 'dir' for writing: Is a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "0",
+        "missing/new"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: cannot open 'missing/new' for writing: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "-s",
+        "0"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  <FILE>...\n\nUsage: truncate [OPTION]... [FILE]...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: missing file operand\nTry 'truncate --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "truncate",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  --reference <RFILE>\n  --size <SIZE>\n\nUsage: truncate [OPTION]... [FILE]...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "truncate: you must specify either '--size' or '--reference'\nTry 'truncate --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "three\ntwo\none\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "3\n2\n1\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "-",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "in\nthree\ntwo\none\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "open-end.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "newlineno\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "empty.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "long.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "48890 bytes, sha256 a1c8044e315b70b7afd00ebbc5a038008ff9406c9a6ef6d194024559fbb1298c",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "-s",
+        " "
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "cb a ",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "-b",
+        "-s",
+        "-"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "-c-ba",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "-r",
+        "-s",
+        "[0-9]"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "c3b2a1",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "missing",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "three\ntwo\none\n",
+        "stderr": "tac: failed to open 'missing' for reading: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tac: dir: read error: Is a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "denied.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tac: failed to open 'denied.txt' for reading: Permission denied\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tac",
+        "-r",
+        "-s",
+        "["
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tac: invalid regular expression: regex parse error:\n    [\n    ^\nerror: unclosed character class\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tac: Invalid regular expression\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\tb\nb\tc\nd\td\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-d",
+        ",",
+        "left.txt",
+        "lines.txt",
+        "open-end.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a,one,no\nb,two,newline\nd,three,\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-d",
+        ",;",
+        "left.txt",
+        "right.txt",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a,b;one\nb,c;two\nd,d;three\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-s",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\tb\td\nb\tc\td\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-sd",
+        "+",
+        "-"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "1+2+3\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-",
+        "-"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "1\t2\n3\t\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-d",
+        "\\n\\t",
+        "left.txt",
+        "right.txt",
+        "left.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\nb\ta\nb\nc\tb\nd\nd\td\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-d",
+        "\\0",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "ab\nbc\ndd\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-z",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\nb\nd\n\tb\nc\nd\n\u0000",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "left.txt",
+        "missing"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "paste: No such file or directory\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "paste: missing: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "paste: Is a directory\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "paste: dir: Is a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "paste",
+        "-d",
+        "\\",
+        "left.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "paste: delimiter list ends with an unescaped backslash: \\\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\n\t\tb\n\tc\n\t\td\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "-12",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "b\nd\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "-3",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\n\tc\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "-13",
+        "left.txt",
+        "-"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "z\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "--output-delimiter=|",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\n||b\n|c\n||d\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "--total",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\n\t\tb\n\tc\n\t\td\n1\t1\t2\ttotal\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "-z",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\nb\nd\n\u0000\tb\nc\nd\n\u0000",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "unsorted.txt",
+        "left.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "\ta\n\t\tb\na\n\td\n",
+        "stderr": "comm: file 1 is not in sorted order\ncomm: input is not in sorted order\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "--nocheck-order",
+        "unsorted.txt",
+        "left.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "\ta\n\t\tb\na\n\td\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "--check-order",
+        "left.txt",
+        "unsorted.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "a\n\t\tb\n",
+        "stderr": "comm: file 2 is not in sorted order\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "missing",
+        "left.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "comm: missing: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "left.txt",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "comm: dir: Is a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "comm",
+        "left.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  <FILE2>\n\nUsage: comm [OPTION]... FILE1 FILE2\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "comm: missing operand after 'left.txt'\nTry 'comm --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000 067157 005145 073564 005157 064164 062562 005145\n0000016\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-c",
+        "tabs.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000   1  \\t   2  \\n   3  \\t   4  \\n\n0000010\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-An",
+        "-tx1",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": " 77 69 74 68 20 73 70 61 63 65 0a\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-A",
+        "x",
+        "-t",
+        "x1z",
+        "-v",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "000000 6f 6e 65 0a 74 77 6f 0a 74 68 72 65 65 0a        >one.two.three.<\n00000e\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-An",
+        "-tu8",
+        "-N8"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "  7523094288207667809\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-tf4",
+        "-tf8"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000   1.6777999e+22    4.371022e+24\n                 8.540883223036124e+194\n0000010\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-tx2",
+        "--endian=big"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000 6162 6364\n0000004\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-j",
+        "4",
+        "-N",
+        "3",
+        "-c",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000004   t   w   o\n0000007\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-c",
+        "lines.txt",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000   o   n   e  \\n   t   w   o  \\n   t   h   r   e   e  \\n   w   i\n0000020   t   h       s   p   a   c   e  \\n\n0000031\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-x"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000 0000 0000 0000 0000 0000 0000 0000 0000\n*\n0000100\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-S",
+        "3"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000001 abc\n0000010 fghi\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-w8",
+        "-tx1",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "0000000 6f 6e 65 0a 74 77 6f 0a\n0000010 74 68 72 65 65 0a\n0000016\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-c",
+        "missing",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "0000000   w   i   t   h       s   p   a   c   e  \\n\n",
+        "stderr": "od: missing: No such file or directory\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "0000000   w   i   t   h       s   p   a   c   e  \\n\n0000013\n",
+        "stderr": "od: missing: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-c",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "od: dir: Is a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-t",
+        "q9",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "od: unexpected char 'q' in format specification 'q9'\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "od: invalid character 'q' in type string 'q9'\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "od",
+        "-j",
+        "100",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "od: cannot skip past end of combined input\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "b25lCnR3bwp0aHJlZQo=\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "c3RkaW4=\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "long.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "66046 bytes, sha256 f79d0766add14675622fa7f57163102bfb415f257f726d38158651716d0105c8",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-w",
+        "0",
+        "long.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "65188 bytes, sha256 c638ea68b8ffac080d472dcc16f64d806159fdfe8d7eb4ac732c10c42b0e9526",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-w",
+        "10",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "b25lCnR3bw\np0aHJlZQo=\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-d"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "one\ntwo\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "--decode"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "\u0000\u0001\u0002\u0003\u0004ÿ",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-d"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "base64: invalid input\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "one",
+        "stderr": "base64: invalid input\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-di"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "one\ntwo\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-d"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "base64: invalid input\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "one",
+        "stderr": "base64: invalid input\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "empty.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "missing"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "base64: missing: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "base64: read error: Is a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "-w",
+        "x"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "base64: invalid wrap size: 'x'\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "base64",
+        "left.txt",
+        "right.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "base64: extra operand 'right.txt'\nTry 'base64 --help' for more information.\n",
         "changed": {}
       }
     }

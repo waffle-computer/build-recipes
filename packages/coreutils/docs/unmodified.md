@@ -1,6 +1,6 @@
 # Commands that are uutils without changes
 
-`basename`, `dirname`, `ln`, `readlink`, `realpath`, `rmdir` and `tee` are built from uutils 0.13.0 at revision `07763857f6b9a547742a994b58aef0ccd036198b`. Each is its own file, so a page loads only the commands it starts.
+`base64`, `basename`, `comm`, `dirname`, `ln`, `nproc`, `od`, `paste`, `readlink`, `realpath`, `rmdir`, `tac`, `tee` and `truncate` are built from uutils 0.13.0 at revision `07763857f6b9a547742a994b58aef0ccd036198b`. Each is its own file, so a page loads only the commands it starts.
 
 [`crates/unmodified`](../crates/unmodified) has one line for each command, which calls uutils. No source is copied and no crate is replaced.
 
@@ -30,6 +30,7 @@ Rust's WASI target has no `std::os::unix`, and uutils leaves out or can't compil
 ## Differences from uutils on Linux
 
 - `tee` with a closed standard output reports the failed write and ends with 1, as GNU does. uutils on Linux ends with 0.
+- `tac` with a closed standard input ends with 0 and says nothing. uutils on Linux reports the error only in its Unix build.
 - `rmdir LINK/` says `Not a directory` instead of `Symbolic link not followed`.
 - Some error texts are those of the C library: `Symbolic link loop`, `Filename too long`.
 - A name that isn't UTF-8 appears in a message as `"a\xFF"` instead of `$'a\xFF'`. Output that is data, such as what `readlink` prints, keeps the bytes.

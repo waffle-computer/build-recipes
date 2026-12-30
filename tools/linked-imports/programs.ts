@@ -146,7 +146,10 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       "coreutils-stateless-crates-rust/echo",
       "coreutils-stateless-crates-rust/tr",
       "coreutils-unmodified-crate-rust/basename",
+      "coreutils-unmodified-crate-rust/comm",
       "coreutils-unmodified-crate-rust/dirname",
+      "coreutils-unmodified-crate-rust/od",
+      "coreutils-unmodified-crate-rust/paste",
     ],
     {
       runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
@@ -168,6 +171,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       "coreutils-checksums-crate-rust/sha256sum",
       "coreutils-checksums-crate-rust/sha384sum",
       "coreutils-checksums-crate-rust/sha512sum",
+      "coreutils-unmodified-crate-rust/base64",
     ],
     {
       runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
@@ -217,7 +221,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
-    ["coreutils-file-ops-rust/nl"],
+    ["coreutils-file-ops-rust/nl", "coreutils-unmodified-crate-rust/nproc"],
     {
       runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
       runtime_proc: "prlimit signal tty_ioctl",
@@ -336,6 +340,15 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["coreutils-unmodified-crate-rust/tac"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",
+      runtime_proc: "prlimit signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
     ["coreutils-unmodified-crate-rust/tee"],
     {
       runtime_fs:
@@ -343,6 +356,15 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       runtime_proc: "claim_signal fd_cloexec fd_dup signal signal_mask tty_ioctl",
       wasi_snapshot_preview1:
         "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/truncate"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_filestat_set_size fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [

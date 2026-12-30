@@ -2,6 +2,8 @@
   "files": [
     "dist/b2sum.wasm",
     "dist/b2sum-program.json",
+    "dist/base64.wasm",
+    "dist/base64-program.json",
     "dist/basename.wasm",
     "dist/basename-program.json",
     "dist/cat.wasm",
@@ -10,6 +12,8 @@
     "dist/cksum-program.json",
     "dist/clear.wasm",
     "dist/clear-program.json",
+    "dist/comm.wasm",
+    "dist/comm-program.json",
     "dist/cp.wasm",
     "dist/cp-program.json",
     "dist/cut.wasm",
@@ -39,6 +43,12 @@
     "dist/mv-program.json",
     "dist/nl.wasm",
     "dist/nl-program.json",
+    "dist/nproc.wasm",
+    "dist/nproc-program.json",
+    "dist/od.wasm",
+    "dist/od-program.json",
+    "dist/paste.wasm",
+    "dist/paste-program.json",
     "dist/readlink.wasm",
     "dist/readlink-program.json",
     "dist/realpath.wasm",
@@ -65,6 +75,8 @@
     "dist/sort-program.json",
     "dist/sum.wasm",
     "dist/sum-program.json",
+    "dist/tac.wasm",
+    "dist/tac-program.json",
     "dist/tail.wasm",
     "dist/tail-program.json",
     "dist/tee.wasm",
@@ -73,6 +85,8 @@
     "dist/touch-program.json",
     "dist/tr.wasm",
     "dist/tr-program.json",
+    "dist/truncate.wasm",
+    "dist/truncate-program.json",
     "dist/uniq.wasm",
     "dist/uniq-program.json",
     "dist/wc.wasm",
@@ -87,6 +101,13 @@
       "path": "/usr/bin/b2sum",
       "aliases": ["/bin/b2sum"],
       "wasm": "b2sum.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "base64",
+      "path": "/usr/bin/base64",
+      "aliases": ["/bin/base64"],
+      "wasm": "base64.wasm",
       "target": "wasm32-wasip1"
     },
     {
@@ -115,6 +136,13 @@
       "path": "/usr/bin/clear",
       "aliases": ["/bin/clear"],
       "wasm": "clear.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "comm",
+      "path": "/usr/bin/comm",
+      "aliases": ["/bin/comm"],
+      "wasm": "comm.wasm",
       "target": "wasm32-wasip1"
     },
     {
@@ -217,6 +245,27 @@
       "target": "wasm32-wasip1"
     },
     {
+      "id": "nproc",
+      "path": "/usr/bin/nproc",
+      "aliases": ["/bin/nproc"],
+      "wasm": "nproc.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "od",
+      "path": "/usr/bin/od",
+      "aliases": ["/bin/od"],
+      "wasm": "od.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "paste",
+      "path": "/usr/bin/paste",
+      "aliases": ["/bin/paste"],
+      "wasm": "paste.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
       "id": "readlink",
       "path": "/usr/bin/readlink",
       "aliases": ["/bin/readlink"],
@@ -308,6 +357,13 @@
       "target": "wasm32-wasip1"
     },
     {
+      "id": "tac",
+      "path": "/usr/bin/tac",
+      "aliases": ["/bin/tac"],
+      "wasm": "tac.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
       "id": "tail",
       "path": "/usr/bin/tail",
       "aliases": ["/bin/tail"],
@@ -333,6 +389,13 @@
       "path": "/usr/bin/tr",
       "aliases": ["/bin/tr"],
       "wasm": "tr.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "truncate",
+      "path": "/usr/bin/truncate",
+      "aliases": ["/bin/truncate"],
+      "wasm": "truncate.wasm",
       "target": "wasm32-wasip1"
     },
     {
