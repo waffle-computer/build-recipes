@@ -5,6 +5,8 @@ import { resolve } from "node:path"
 import { test } from "node:test"
 import { admitChecksumArtifacts, readStrippedChecksumProgram } from "./checksum-artifact.ts"
 import {
+  loadProgramPacking,
+  loadWafflifyPreparation,
   programBytesIdentity,
   programOptimizationEnvironment,
   programOptimizationFlags,
@@ -12,7 +14,9 @@ import {
   programOptimizer,
   runtimeBuildInputs,
 } from "@waffle-os/runtime/tooling"
-import { preparedFixture } from "../../../tools/program-derivation-fixture.ts"
+
+const packing = await loadProgramPacking()
+const preparation = packing(await loadWafflifyPreparation(), { id: "sha256sum" })
 
 test("checksum readback refuses a caller-owned directory before reads or removal", () => {
   const root = mkdtempSync(resolve(tmpdir(), "checksum-readback-"))
@@ -47,7 +51,7 @@ function strippedProgramFixture(
     const raw = Buffer.concat([final, Buffer.from([0, 5, 4, 110, 97, 109, 101])])
     const original = programBytesIdentity(raw)
     const stripped = programBytesIdentity(final)
-    const prepared = preparedFixture(final)
+    const prepared = preparation.prepare(final)
     const output = programBytesIdentity(prepared.bytes)
     const derivationBytes = Buffer.from(
       JSON.stringify({
@@ -88,7 +92,12 @@ test("stripped checksum readback accepts filesystem imports without requiring re
     const final = readStrippedChecksumProgram(input)
     const module = new WebAssembly.Module(final)
     assert.equal(WebAssembly.Module.customSections(module, "name").length, 0)
-    assert.ok(WebAssembly.Module.imports(module).some((entry) => entry.name === "path_open"))
+    const imports = WebAssembly.Module.imports(module)
+    assert.ok(imports.some((entry) => entry.name === "path_open"))
+    assert.ok(
+      imports.some((entry) => entry.kind === "memory"),
+      "a packed program imports its memory",
+    )
     assert.deepEqual(final, readFileSync(input.stagedPath))
   })
 })
