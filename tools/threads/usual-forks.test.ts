@@ -11,7 +11,8 @@ test("the programs with files of copies have a list of the functions they do it 
     const names = usualForks(id)
     expect(names).toContain("_start")
     const unique = Array.from(new Set(names))
-    expect(names).toEqual(unique.sort())
+    unique.sort()
+    expect(names).toEqual(unique)
   }
   expect(usualForks("dash")).toBeUndefined()
   expect(() => usualForks("bash", tmpdir())).toThrow(/usual-forks\.json/)

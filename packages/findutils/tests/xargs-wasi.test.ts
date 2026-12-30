@@ -65,7 +65,9 @@ async function sameEnvironment(session: FamilyAcceptanceSession, env: Record<str
   assert.equal(result.exit.status, 0, decoder.decode(result.stderr))
   const actual = decoder.decode(result.stdout).trimEnd().split("\n")
   const expected = Object.entries(env).map(([name, value]) => `${name}=${value}`)
-  assert.deepEqual(actual.sort(), expected.sort())
+  actual.sort()
+  expected.sort()
+  assert.deepEqual(actual, expected)
 }
 
 function expect(result: Execution, status: number, output: string) {
