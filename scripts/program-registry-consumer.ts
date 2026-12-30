@@ -38,7 +38,6 @@ import {
   type ResolvedCatalogPayload,
 } from "./program-registry-consumer-client.ts"
 import { navigateTestPage } from "../tools/browser/navigate-test-page.ts"
-import { writeRuntimeSiteFiles } from "../tools/browser/runtime-site-files.ts"
 import {
   BROWSER_ENGINE,
   CATALOG_MAX_BYTES,
@@ -424,8 +423,8 @@ function ensureConsumerRuntimeLink(projectDir: string): void {
 }
 
 /**
- * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`,
- * and put the files beside it that the runtime loads from the root of a site.
+ * Build the isolated browser consumer page with `waffle()` from `@waffle-os/runtime/vite`, which
+ * also builds the runtime's Workers and tools into the site.
  */
 export async function buildConsumerViteSite(projectDir: string): Promise<string> {
   const root = resolve(projectDir)
@@ -452,7 +451,6 @@ export async function buildConsumerViteSite(projectDir: string): Promise<string>
     },
   })
   assert.ok(existsSync(join(outDir, "index.html")), "Vite build did not emit dist/index.html")
-  await writeRuntimeSiteFiles(outDir)
   return outDir
 }
 

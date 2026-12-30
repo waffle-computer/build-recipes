@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, relative, resolve } from "node:path"
+import { basename, join, relative, resolve } from "node:path"
 import { gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
@@ -46,8 +46,12 @@ import {
   RUN_THREW_EXIT_KIND,
 } from "./qualification-policy.ts"
 
-/** Where the runtime's own code looks for the Worker that runs programs. */
-const FIXED_WORKER_ROUTE = /["'`]\/worker\.js["'`]/
+/** What Vite makes of the runtime's Workers and of its fork tool. */
+const RUNTIME_SITE_FILES = [
+  /^assets\/worker-[\w-]+\.js$/,
+  /^assets\/disk-worker-[\w-]+\.js$/,
+  /^assets\/wafflify-[\w-]+\.wasm$/,
+]
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
@@ -126,7 +130,6 @@ async function runViteConsumerBuildCheck(): Promise<void> {
     const outDir = await buildConsumerViteSite(scratch)
     const files = collectFiles(outDir)
     const jsFiles = files.filter((file) => file.endsWith(".js"))
-    expect(jsFiles.map((file) => relative(outDir, file))).toContain("worker.js")
 
     const source = readFileSync(join(scratch, "main.ts"), "utf8")
     expect(source).not.toContain("@waffle-os/runtime/workers/")
@@ -135,13 +138,16 @@ async function runViteConsumerBuildCheck(): Promise<void> {
     expect(source).not.toContain("browser/worker/support")
     expect(source).not.toContain("@waffle-os/python/archive")
 
-    const appFiles = jsFiles.filter((file) => dirname(file) !== outDir)
-    const bundledJs = appFiles.map((file) => readFileSync(file, "utf8")).join("\n")
+    const bundledJs = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n")
     expect(bundledJs).toContain(ENCODED_SHA256_MISMATCH_PREFIX)
     expect(bundledJs).toContain(HTTP_ERROR_PREFIX)
-    // Known gap: waffle() doesn't build the runtime's Workers, so the site brings them. Once this
-    // fails, waffle() may build them: then take writeRuntimeSiteFiles() out of the consumer.
-    expect(bundledJs).toMatch(FIXED_WORKER_ROUTE)
+    // waffle() builds the runtime's Workers and tools into the site, and the page knows their names.
+    const siteFiles = files.map((file) => relative(outDir, file))
+    for (const built of RUNTIME_SITE_FILES) {
+      const name = siteFiles.find((file) => built.test(file))
+      assert.ok(name, `The site has no ${built}: ${siteFiles.join(" ")}`)
+      expect(bundledJs).toContain(basename(name))
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

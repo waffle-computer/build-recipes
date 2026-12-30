@@ -1,8 +1,7 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { waffle } from "@waffle-os/runtime/vite"
-import { build } from "vite"
+import { buildTestPage } from "../../../tools/browser/test-page.ts"
 import { webGpuE2eServerPort } from "./chromium-webgpu-adapter.ts"
 
 const SHELL_HTML =
@@ -19,28 +18,10 @@ export async function serveGpuPage(root: string, fixtures: Readonly<Record<strin
   const outDir = mkdtempSync(join(process.env.WASI_LIBC_SCRATCH_ROOT ?? tmpdir(), "gpu-page-"))
   const cleanup = () => rmSync(outDir, { recursive: true, force: true })
   try {
-    await build({
-      root,
-      configFile: false,
-      publicDir: false,
-      logLevel: "error",
-      plugins: [waffle()],
-      build: {
-        outDir,
-        target: "esnext",
-        rolldownOptions: {
-          input: join(root, "browser-e2e-page.ts"),
-          output: { entryFileNames: "app.js" },
-        },
-      },
-    })
+    const pageFiles = await buildTestPage(join(root, "browser-e2e-page.ts"), outDir)
     const routes = new Map(Object.entries(fixtures))
     routes.set("/", new Blob([SHELL_HTML], { type: "text/html; charset=utf-8" }))
-    for (const file of readdirSync(outDir, { recursive: true, withFileTypes: true })) {
-      if (!file.isFile()) continue
-      const path = join(file.parentPath, file.name)
-      routes.set(path.slice(outDir.length), Bun.file(path))
-    }
+    for (const [route, path] of pageFiles) routes.set(route, Bun.file(path))
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: webGpuE2eServerPort(),

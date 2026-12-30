@@ -21,7 +21,7 @@ import {
 import { FAMILY, FAMILY_PAYLOAD_REQUIRES, MEDIA_TYPES } from "./release-schema.ts"
 import { FamilyBrowserRoute } from "./browser/family-browser-routes.ts"
 import { navigateTestPage } from "./browser/navigate-test-page.ts"
-import { writeRuntimeSiteFiles } from "./browser/runtime-site-files.ts"
+import { buildTestPage } from "./browser/test-page.ts"
 import type { VerifiedFamilyBundle } from "./family-bundle.ts"
 
 const ENGINES = { chromium, firefox, webkit } as const
@@ -56,14 +56,6 @@ async function bounded<T>(operation: Promise<T>, timeoutMs: number, label: strin
   } finally {
     clearTimeout(timer)
   }
-}
-
-async function bundleEntry(outdir: string, entry: string): Promise<Blob> {
-  const built = await Bun.build({ entrypoints: [entry], target: "browser", outdir })
-  assert.ok(built.success, `Failed to bundle ${entry}: ${JSON.stringify(built.logs)}`)
-  const js = built.outputs.find((output) => output.kind === "entry-point")
-  assert.ok(js, `No entry-point bundle emitted for ${entry}`)
-  return js
 }
 
 const BORROWED_PYTHON_STDLIB_MEMBER = "usr/local/lib/python3.15/this.py"
@@ -358,24 +350,16 @@ export async function runFamilyBrowserQualification(options: {
     const bundleOut = join(scratch, "bundles")
     mkdirSync(bundleOut, { recursive: true })
     const entryPath = resolve(import.meta.dirname, "family-browser-app.ts")
-    const runtimeFiles = join(scratch, "runtime")
-    const [app, runtimeRoutes] = await Promise.all([
-      bundleEntry(bundleOut, entryPath),
-      writeRuntimeSiteFiles(runtimeFiles),
-    ])
+    const pageFiles = await buildTestPage(entryPath, bundleOut)
     const { routes, manifest } = buildServedAssetsAndManifest(options.bundles)
-    for (const route of runtimeRoutes) {
-      const body = Bun.file(join(runtimeFiles, route))
+    for (const [route, path] of pageFiles) {
+      const body = Bun.file(path)
       routes.set(route, { body, contentType: body.type })
     }
     routes.set("/", { body: SHELL_HTML, contentType: "text/html; charset=utf-8" })
     routes.set(FamilyBrowserRoute.MANIFEST, {
       body: JSON.stringify(manifest),
       contentType: "application/json",
-    })
-    routes.set(FamilyBrowserRoute.APP, {
-      body: app,
-      contentType: "text/javascript; charset=utf-8",
     })
 
     server = startIsolationServer(routes)
