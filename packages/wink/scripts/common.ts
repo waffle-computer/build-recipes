@@ -2,10 +2,12 @@ import assert from "node:assert/strict"
 import { execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -295,6 +297,7 @@ export function isPinnedSourceCacheValid(dir: string, pins: readonly SourcePinEn
   return true
 }
 
+const CACHE_LOCK_CONFLICT = 42
 const CACHE_LOCK_MAX_WAIT_MS = 10_000
 const CACHE_LOCK_POLL_MS = 10
 const CACHE_LOCK_WAIT_INDEX = 0
@@ -309,29 +312,22 @@ function sleepSync(ms: number): void {
   )
 }
 
-function isErrnoCode(error: unknown, code: string): boolean {
-  return Boolean(error && typeof error === "object" && "code" in error && error.code === code)
-}
-
-function tryAcquireDirLock(lockDir: string): boolean {
-  try {
-    mkdirSync(lockDir)
-    return true
-  } catch (error) {
-    if (!isErrnoCode(error, "EEXIST")) throw error
-    return false
-  }
-}
-
-function acquireDirLock(lockDir: string, onLockContention?: () => void): () => void {
+function acquireCacheLock(fd: number, path: string, onLockContention?: () => void): void {
   const deadline = Date.now() + CACHE_LOCK_MAX_WAIT_MS
   for (;;) {
-    if (tryAcquireDirLock(lockDir)) {
-      return () => rmSync(lockDir, { recursive: true, force: true })
+    // flock locks the open file description shared by its stdin and the publisher's fd.
+    const result = spawnSync("flock", ["-n", "-E", String(CACHE_LOCK_CONFLICT), "0"], {
+      stdio: [fd, "ignore", "pipe"],
+      encoding: "utf8",
+    })
+    if (result.error) throw result.error
+    if (result.status === 0) return
+    if (result.status !== CACHE_LOCK_CONFLICT) {
+      throw new Error(`Cannot lock source cache ${path}: ${result.signal ?? result.stderr.trim()}`)
     }
     onLockContention?.()
     if (Date.now() >= deadline) {
-      throw new Error(`Timed out waiting for source cache lock ${lockDir}`)
+      throw new Error(`Timed out waiting for source cache lock ${path}`)
     }
     sleepSync(CACHE_LOCK_POLL_MS)
   }
@@ -340,17 +336,17 @@ function acquireDirLock(lockDir: string, onLockContention?: () => void): () => v
 function publishStagedSourceDir(
   cacheDir: string,
   prefix: string,
-  key: string,
   stageDir: string,
   targetDir: string,
   pins: readonly SourcePinEntry[],
   onAfterQuarantine?: () => void,
   onLockContention?: () => void,
 ): void {
-  /* Serialize all publication renames per key so concurrent publishers never collide or evict. */
-  const lockDir = join(cacheDir, `.${prefix}-${key.slice(0, 12)}.lock`)
-  const releaseLock = acquireDirLock(lockDir, onLockContention)
+  // Keep the lock file in place so waiters and newcomers always lock the same inode.
+  const lockPath = `${targetDir}.lock`
+  const fd = openSync(lockPath, "a")
   try {
+    acquireCacheLock(fd, lockPath, onLockContention)
     if (isPinnedSourceCacheValid(targetDir, pins)) {
       rmSync(stageDir, { recursive: true, force: true })
       return
@@ -364,7 +360,7 @@ function publishStagedSourceDir(
     }
     renameSync(stageDir, targetDir)
   } finally {
-    releaseLock()
+    closeSync(fd)
   }
 }
 
@@ -396,7 +392,6 @@ export function ensureAtomicPinnedSourceCache(options: PinnedSourceCacheOptions)
     publishStagedSourceDir(
       options.cacheDir,
       options.prefix,
-      key,
       stageDir,
       dir,
       pins,
