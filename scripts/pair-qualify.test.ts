@@ -1,4 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
+import { spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -27,7 +28,7 @@ import type { VerifiedFamilyBundle } from "../tools/family-bundle.ts"
 import { sourceIdentity } from "../tools/program-locales/patch.ts"
 import { programLocaleImplementation } from "../tools/program-locales/prepare.ts"
 import { selectCatalogs } from "../tools/program-locales/selection.ts"
-import { cappedWasiFixture, namedWasiFixture } from "../tools/program-symbols-fixture.ts"
+import { cappedWasiFixture, exitingWasiFixture, namedWasiFixture } from "../tools/program-symbols-fixture.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import { DOWNLOAD_RECEIPT_SCHEMA } from "./download-family-bundles.ts"
 import {
@@ -222,6 +223,24 @@ function createCommandRecorder(): {
   }
 }
 
+/** Runs each command for real, on a machine that has no WASI SDK. */
+function createRunnerWithoutSdk(scratch: string) {
+  const outputs: string[] = []
+  return {
+    outputs,
+    run: (
+      command: string,
+      args: readonly string[],
+      options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+    ) => {
+      const env = { ...options.env, WASI_SDK_PATH: join(scratch, "no-wasi-sdk") }
+      const child = spawnSync(command, args, { cwd: options.cwd, env, encoding: "utf8" })
+      outputs.push(child.stdout + child.stderr)
+      if (child.status !== 0) throw new Error(`${args.join(" ")} ended with ${child.status}`)
+    },
+  }
+}
+
 function stubPairVerifier(dir: string, family: string): VerifiedFamilyBundle {
   return stubVerifiedBundle(dir, family as "coreutils" | "findutils")
 }
@@ -373,6 +392,43 @@ describe("pair-qualify CLI and receipt verification", () => {
           verifyRecordedEnvironmentOnly: true,
         }),
       ).toThrow(/differs from admitted staged xargs-program\.json input/)
+    } finally {
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+
+  test("two bundles get as far as running the bundled xargs on a machine without a WASI SDK", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "waffle-pair-no-sdk-"))
+    try {
+      const identity = proofIdentity({ root: REPO_ROOT })
+      const environment = validRecordedEnvironment()
+      const bundle = (family: string) => join(scratch, family)
+      writeSyntheticEchoEvidence(
+        join(bundle(PAIR_PEERS.coreutils), "evidence", "pair-evidence"),
+        join(bundle(PAIR_PEERS.coreutils), "public"),
+        namedWasiFixture(["_start", "echo_entry"]),
+        identity,
+        environment,
+      )
+      // The real xargs ends with 127 here, because echo isn't installed yet. This status can only come from the fixture.
+      const status = 42
+      writeSyntheticXargsEvidence(
+        join(bundle(PAIR_PEERS.findutils), "evidence", "pair-evidence"),
+        join(bundle(PAIR_PEERS.findutils), "public"),
+        exitingWasiFixture(status),
+        identity,
+        environment,
+      )
+      const runner = createRunnerWithoutSdk(scratch)
+      const qualify = () =>
+        runPairQualification({
+          bundlesDir: scratch,
+          missingPeer: PAIR_PEERS.none,
+          verifyBundle: stubPairVerifier,
+          runCommand: runner.run,
+        })
+      expect(qualify).toThrow("test tests/echo-wasi.test.ts ended with 1")
+      expect(runner.outputs.join("")).toContain(`"status":${status}`)
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }

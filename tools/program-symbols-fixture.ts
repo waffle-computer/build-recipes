@@ -65,6 +65,26 @@ export function wasiModule(definitions: number, extra: readonly number[] = []): 
   )
 }
 
+/** A guest that ends at once with `status`, which has to be under 64. */
+export function exitingWasiFixture(status: number): Uint8Array {
+  return Uint8Array.from(
+    header.concat(
+      section(
+        1,
+        vector([
+          [0x60, 0, 0],
+          [0x60, 1, 0x7f, 0],
+        ]),
+      ),
+      section(2, vector([text("wasi_snapshot_preview1").concat(text("proc_exit"), [0, 1])])),
+      section(3, vector([[0]])),
+      section(5, [1, 1, 1, 0x80, 0x20]),
+      section(7, vector([text("memory").concat([2, 0]), text("_start").concat([0, 1])])),
+      section(10, vector([[6, 0, 0x41, status, 0x10, 0, 0x0b]])),
+    ),
+  )
+}
+
 /** The guest naming its import and each definition `names[i]`, duplicates included. */
 export function namedWasiFixture(names: readonly string[]): Uint8Array {
   const entries: (readonly [number, string])[] = [[0, "proc_exit"]]

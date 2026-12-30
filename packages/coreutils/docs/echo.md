@@ -37,9 +37,11 @@ original receipts and are not rebuilt or relabelled here.
 
 `test:echo:wasi` runs the actual generic process session. Before installation,
 `X\n | xargs echo` fails127; after installing the real echo marker it prints `X\n`
-and exits0. Cases cover direct flags/bytes, the six closed-stdout controls, exact
-xargs arguments/grouping and cancellation of an open-input pipeline after real
-echo output, followed by child/job/descriptor cleanup.
+and exits0. Cases cover direct flags/bytes, exact xargs arguments/grouping and
+cancellation of an open-input pipeline after real echo output, followed by
+child/job/descriptor cleanup. It runs on the two bundles without a WASI SDK. The
+six closed-stdout controls need a compiled launcher, so they are in
+`test:utilities:wasi`.
 
 Hosted CI consumes only the same run's xargs artifact, checks the source/run/input
 and guest checksums, builds echo once and records the qualified pair. It never

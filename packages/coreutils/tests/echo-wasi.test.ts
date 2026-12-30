@@ -4,8 +4,7 @@ import { readFileSync } from "node:fs"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { installPrograms, type ProgramPackage } from "@waffle-os/runtime/programs"
-import { closed, Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
-import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
+import { Signal, type LaunchRequest } from "../../../tools/acceptance/launch.ts"
 import {
   openInput,
   runFamilyAcceptance,
@@ -61,18 +60,6 @@ async function direct(session: FamilyAcceptanceSession) {
     [["echo", "שלום", "🌍", "é"], "שלום 🌍 é\n"],
   ]
   for (const [argv, expected] of cases) output(await execute(session, argv), 0, expected)
-  const closedCases: Array<[string[], number]> = [
-    [[], 1],
-    [["-n"], 0],
-    [["-n", ""], 0],
-    [["-n", "x"], 1],
-    [["-e", "\\c"], 0],
-    [["-e", "prefix\\c"], 1],
-  ]
-  for (const [args, status] of closedCases) {
-    const launched = { ...request(["echo"].concat(args)), redirects: closed(1) }
-    output(await session.exec(launched), status, "")
-  }
 }
 
 async function paired(session: FamilyAcceptanceSession) {
@@ -136,6 +123,10 @@ async function proveGap(session: FamilyAcceptanceSession) {
   }
 }
 
+/**
+ * Its job has the two bundles and no WASI SDK, so nothing here may compile. `echo-closed-wasi.test.ts` has the cases that
+ * need the launcher.
+ */
 test("real registered echo closes the xargs gap and cleans up a canceled pipeline", async () => {
   const runtime = createRuntime()
   const bytes = xargsBytes()
@@ -147,7 +138,6 @@ test("real registered echo closes the xargs gap and cleans up a canceled pipelin
     await runFamilyAcceptance({
       runtime,
       packages: [xargs],
-      launcher: launcherPackage(),
       cases: [
         {
           name: "before missing127, after real external echo0, argv and canceled pipeline cleanup",
