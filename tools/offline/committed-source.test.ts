@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
   appendFileSync,
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -44,6 +45,7 @@ const OPTIMIZATION_LEVELS = "tools/linked-artifacts.ts"
 const PYTHON_PIN = "tools/payloads/python-descriptor.ts"
 const OTHER_SHA256 = "0".repeat(64)
 const UNTRACKED = "tools/untracked.ts"
+const EXECUTABLE = "scripts/with-build-cache.sh"
 
 type ForkingFamily = typeof FAMILY.BASH | typeof FAMILY.GIT_WASI
 
@@ -242,7 +244,7 @@ test("a proof refuses an edited optimization level, an edited pin and an untrack
     await assert.rejects(fixture.prove(committed), refusalOf([UNTRACKED]))
   }))
 
-test("a proof refuses an edit that git status leaves out", () =>
+test("a proof refuses an edit that git status leaves out, and a lost execute bit", () =>
   withScratch(async (scratch) => {
     const { root, git, firstCommit } = createSourceRepository(scratch)
     const check = () => assertFamilySourcesCommitted(root, FAMILY.BASH, firstCommit)
@@ -255,5 +257,10 @@ test("a proof refuses an edit that git status leaves out", () =>
       git(["update-index", `--no-${flag}`, OPTIMIZATION_LEVELS])
       git(["checkout", "--quiet", "--", OPTIMIZATION_LEVELS])
     }
+    check()
+
+    chmodSync(join(root, EXECUTABLE), 0o655)
+    assert.throws(check, refusalOf([EXECUTABLE]))
+    chmodSync(join(root, EXECUTABLE), 0o744)
     check()
   }))

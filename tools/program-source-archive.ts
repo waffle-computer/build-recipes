@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   chmodSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -257,7 +258,8 @@ export function gitBlobSha1(bytes: Uint8Array): string {
 function isSameAsBlob(path: string, blob: GitTreeBlob): boolean {
   const stat = lstatSync(path, { throwIfNoEntry: false })
   if (!stat?.isFile()) return false
-  const mode = (stat.mode & 0o111) === 0 ? 0o644 : 0o755
+  // Git goes by the owner's bit alone.
+  const mode = (stat.mode & constants.S_IXUSR) === 0 ? 0o644 : 0o755
   return mode === blob.mode && gitBlobSha1(readFileSync(path)) === blob.oid
 }
 
