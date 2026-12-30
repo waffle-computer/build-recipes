@@ -52,7 +52,8 @@ export function transportScenario(updates: number): GitScenario {
     write("origin/note.txt", "initial\n"),
     git("-C", "origin", "add", "."),
     git("-C", "origin", "commit", "-q", "-m", "initial"),
-    { ...git(...CLONE_ARGS), transport: "index-pack", threads: 3 },
+    // The one thread takes the pack from the connection. index-pack starts its own only for a pack with deltas.
+    { ...git(...CLONE_ARGS), transport: "index-pack", threads: 1 },
   ]
   for (let n = 1; n <= updates; n++) {
     steps.push(
