@@ -712,6 +712,19 @@ test("a validated artifact stages raw objects without generated TS and rejects l
   await assert.rejects(stagePythonArtifact(output, resolve(directory, "altered"), sdk))
 })
 
+test("the record of the source names the archive that the build unpacks", () => {
+  const path = resolve(import.meta.dirname, "../third-party/cpython/provenance.json")
+  const record = JSON.parse(readFileSync(path, "utf8"))
+  assert.deepEqual(
+    { url: record.archive_url, sha256: record.archive_sha256, bytes: record.archive_size },
+    {
+      url: pythonSource.archiveUrl,
+      sha256: pythonSource.archiveSha256,
+      bytes: pythonSource.archiveBytes,
+    },
+  )
+})
+
 test("source correspondence checks reject a changed pinned input", (context) => {
   const { directory, put } = fixture(context)
   put("source/Include/patchlevel.h", '#define PY_VERSION "3.15.2"\n')
