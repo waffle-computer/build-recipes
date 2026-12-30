@@ -249,6 +249,7 @@ export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphIn
           "waffle-echo",
           "waffle-date",
           "waffle-sleep",
+          "waffle-coreutils-unmodified",
         ],
         targets: [wasiTarget],
       },

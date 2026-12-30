@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.json",
+  "include": [
+    "tee-wasi.test.ts",
+    "unmodified-wasi.test.ts",
+    "helpers/unmodified-observation.ts",
+    "../scripts/build-unmodified.ts",
+    "../scripts/record-unmodified.ts",
+    "../scripts/unmodified-source.test.ts",
+    "../fixtures/unmodified-cases.ts"
+  ]
+}

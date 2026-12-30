@@ -1,6 +1,24 @@
 import assert from "node:assert/strict"
 
-const gitUtilities = new Set([
+/** The commands in `packages/coreutils/crates/unmodified`, which run uutils without changes. */
+export const unmodifiedCoreutils = [
+  "base64",
+  "basename",
+  "comm",
+  "dirname",
+  "ln",
+  "nproc",
+  "od",
+  "paste",
+  "readlink",
+  "realpath",
+  "rmdir",
+  "tac",
+  "tee",
+  "truncate",
+] as const
+
+const gitUtilities = new Set<string>([
   "cat",
   "echo",
   "head",
@@ -29,6 +47,7 @@ const gitUtilities = new Set([
   "sha384sum",
   "sha512sum",
   "sum",
+  ...unmodifiedCoreutils,
 ])
 // Every checksum utility except legacy sum also reads the shared checksum messages.
 const checksumCommon = new Set([

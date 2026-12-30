@@ -2,6 +2,7 @@ import { resolve } from "node:path"
 import { stageCoreutilsArtifacts } from "./artifacts.ts"
 import { buildFamilyPrograms, stageFamilyPrograms } from "./build-family.ts"
 import { programReleaseDirectory, workspaceRoot } from "./build-config.ts"
+import { buildUnmodified } from "./build-unmodified.ts"
 import { buildWc } from "./build-wc.ts"
 import { coreutilsNames, coreutilsPackageNames } from "./programs.ts"
 
@@ -11,6 +12,7 @@ if (artifacts) {
 } else {
   buildFamilyPrograms(["-p", "waffle-cut", "-p", "waffle-tr", "--bins"], ["cut", "tr"])
   buildWc()
+  buildUnmodified()
   buildFamilyPrograms(["-p", "waffle-coreutils", "--bins"], coreutilsPackageNames)
 }
 await stageFamilyPrograms(coreutilsNames)
