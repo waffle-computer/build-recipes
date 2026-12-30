@@ -1,0 +1,99 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -90,7 +90,7 @@
+             set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum iOS / tvOS deployment target" FORCE)
+         endif()
+     endif()
+-elseif(NOT WIN32)
++elseif(NOT WIN32 AND NOT WASI)
+     message(FATAL_ERROR "Unsupported platform: ${CMAKE_SYSTEM_NAME}")
+ endif()
+
+@@ -332,7 +332,7 @@
+ # Release and MinSizeRel drop the symbol table and the unwind metadata; Debug and RelWithDebInfo keep
+ # both, so those stay fully debuggable. CMake does not strip MinSizeRel on its own.
+ if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "MinSizeRel")
+-    if(NOT APPLE) # ld: warning: -s is obsolete
++    if(NOT APPLE AND NOT WASI) # ld: warning: -s is obsolete
+         # The symbol table is dead weight: 437 KB (16%) of a MinGW build, 91 KB (3%) of a GCC build.
+         set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-s")
+     endif()
+@@ -560,6 +560,9 @@
+ ####################
+
+ file(GLOB LOGO_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/logo/ascii/[a-z_]/*.txt")
++if(WASI)
++    list(FILTER LOGO_FILES INCLUDE REGEX "/_/unknown.txt$")
++endif()
+ set(LOGO_BUILTIN_H "#pragma once\n#pragma GCC diagnostic ignored \"-Wtrigraphs\"\n\n")
+ foreach(file ${LOGO_FILES})
+     fastfetch_load_text("${file}" content)
+@@ -1744,6 +1747,33 @@
+     set_source_files_properties(${FF_SIXEL_SRC} PROPERTIES COMPILE_OPTIONS "-Wno-conversion")
+ endif()
+
++if(WASI)
++    # MODULE_DISABLE controls registration only. Skip the unrelated detectors too.
++    list(FILTER LIBFASTFETCH_SRC EXCLUDE REGEX "^src/(detection|modules)/|^src/common/impl/(netif|networking_common|settings|smbios|library|edidHelper|font|base64|zlib)\\.c")
++    list(APPEND LIBFASTFETCH_SRC
++        src/common/impl/FFPlatform_unix.c
++        src/common/impl/io_unix.c
++        src/common/impl/processing_linux.c
++        src/detection/os/os.c
++        src/detection/os/os_linux.c
++        src/detection/terminalsize/terminalsize_linux.c
++        src/detection/uptime/uptime_linux.c
++        src/detection/version/version.c
++        src/modules/modules.c
++    )
++    set(enabled break separator custom title os kernel uptime)
++    foreach(module IN LISTS FF_MODULE_DIRS)
++        string(TOUPPER "${module}" key)
++        set(MODULE_DISABLE_${key} ON)
++    endforeach()
++    foreach(module IN LISTS enabled)
++        string(TOUPPER "${module}" key)
++        set(MODULE_DISABLE_${key} OFF)
++        list(APPEND LIBFASTFETCH_SRC src/modules/${module}/${module}.c)
++    endforeach()
++    add_compile_definitions(_GNU_SOURCE)
++endif()
++
+ add_library(libfastfetch OBJECT
+     ${LIBFASTFETCH_SRC}
+ )
+--- a/src/common/impl/FFPlatform_unix.c
++++ b/src/common/impl/FFPlatform_unix.c
+@@ -29,7 +29,7 @@
+
+ static void getExePath(FFPlatform* platform) {
+     char exePath[PATH_MAX];
+-#if defined(__linux__) || defined(__GNU__)
++#if defined(__linux__) || defined(__GNU__) || defined(__wasi__)
+     ssize_t exePathLen = readlink("/proc/self/exe", exePath, sizeof(exePath) - 1);
+     if (exePathLen > 0) {
+         exePath[exePathLen] = '\0';
+--- a/src/detection/version/version.c
++++ b/src/detection/version/version.c
+@@ -1,7 +1,9 @@
+ #include "version.h"
+ #include "common/strutil.h"
+
+-#if defined(__x86_64__)
++#if defined(__wasm32__)
++    #define FF_ARCHITECTURE "wasm32"
++#elif defined(__x86_64__)
+     #define FF_ARCHITECTURE "x86_64"
+ #elif defined(__i386__)
+     #define FF_ARCHITECTURE "i386"
+@@ -35,7 +37,9 @@
+     #define FF_ARCHITECTURE "Unknown"
+ #endif
+
+-#if defined(__ANDROID__)
++#if defined(__wasi__)
++    #define FF_SYSNAME "WASI"
++#elif defined(__ANDROID__)
+     #define FF_SYSNAME "Android"
+ #elif defined(__linux__)
+     #define FF_SYSNAME "Linux"

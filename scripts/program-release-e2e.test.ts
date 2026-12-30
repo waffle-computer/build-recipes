@@ -7,7 +7,7 @@ import { join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
 import { notices as btopNotices } from "../packages/btop/scripts/notices.ts"
-import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
+import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import type { PreparedReceipt } from "@waffle-os/runtime/programs"
 import {
   createDeterministicTarGz,
@@ -290,6 +290,7 @@ function populateFamilyPrograms(params: {
   readonly plainTemplate: StagedTemplate
   readonly symbolsTemplate: StagedTemplate
   readonly pythonAssets: ReturnType<typeof createSyntheticPythonAssets>
+  readonly fastfetch: ReturnType<typeof configPayloadFixture>
   readonly btopPayload: ReleasePayload
 }): {
   readonly publicList: [string, string][]
@@ -330,6 +331,11 @@ function populateFamilyPrograms(params: {
       prepared: admitted.programs[0]!.prepared,
     })
     return { publicList, programRecords }
+  }
+  if (family === FAMILY.FASTFETCH) {
+    const { filename } = params.fastfetch.payload
+    writeFileSync(join(params.publicDir, filename), params.fastfetch.bytes)
+    publicList.push([`dist/${filename}`, filename])
   }
   for (const prog of params.inventory.programs) {
     const hasSymbols = Boolean(prog.symbols)
@@ -623,7 +629,8 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
     mkdirSync(bundlesDir, { recursive: true })
     mkdirSync(browsersDir, { recursive: true })
 
-    const btop = btopPayloadFixture(testRepo)
+    const btop = configPayloadFixture(testRepo, FAMILY.BTOP)
+    const fastfetch = configPayloadFixture(testRepo, FAMILY.FASTFETCH)
     const btopDir = join(bundlesDir, FAMILY.BTOP, "public")
     mkdirSync(btopDir, { recursive: true })
     writeFileSync(join(btopDir, btop.payload.filename), btop.bytes)
@@ -656,6 +663,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
 
     const payloads = new Map<string, ReleasePayload[]>([
       [FAMILY.BTOP, [btop.payload]],
+      [FAMILY.FASTFETCH, [fastfetch.payload]],
       [FAMILY.PYTHON, [pythonAssets!.payload]],
     ])
     const gitAdmitted = admitProgramArtifacts(gitTplDir, {
@@ -741,6 +749,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
         plainTemplate,
         symbolsTemplate,
         pythonAssets: pythonAssets!,
+        fastfetch,
         btopPayload: btop.payload,
       })
 
@@ -1139,9 +1148,9 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   }
 }
 
-describe("end-to-end 16-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end 17-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 16-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full 17-family assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
     60_000,
   )

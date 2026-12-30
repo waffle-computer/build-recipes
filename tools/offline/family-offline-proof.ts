@@ -11,12 +11,12 @@ import {
   type WasiGuestVerification,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
-import { readFamilyInventory } from "../family-spec.ts"
+import { FAMILY_LICENSE_METADATA, readFamilyInventory } from "../family-spec.ts"
 import { guestVerification, findLinkedRoute, type LinkedRoute } from "../linked-artifacts.ts"
 import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports/programs.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
-import { BTOP_LICENSE_METADATA, verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
+import { verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
 import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
@@ -28,7 +28,7 @@ import {
   type HydratedOfflineBuild,
   type PublicArtifactSummary,
 } from "../program-source-archive.ts"
-import { prepareBtopPayloadReplay, type SingleFilePayloadReplay } from "./btop-payload.ts"
+import { prepareConfigReplay, type SingleFilePayloadReplay } from "./config-payload.ts"
 import { requiresCxxSysroot } from "./sysroot-archives.ts"
 import { requiredSourceInputsForFamily } from "../staged-cache/program-key.ts"
 import { describePayloadArchive } from "../payloads/archive.ts"
@@ -37,7 +37,7 @@ import {
   PYTHON_STDLIB_FILENAME,
   verifyPythonProducerReceipt,
 } from "../payloads/python-descriptor.ts"
-import { FAMILY, type KnownFamily } from "../release-schema.ts"
+import { FAMILY, isConfigFamily, type KnownFamily } from "../release-schema.ts"
 import {
   readCacheFileSafe,
   readPinnedUpstreamArchive,
@@ -549,26 +549,29 @@ function verifyCompleteInventoryAgainstAdmitted(
   return totalVerified
 }
 
-function verifyBtopInputsForReplay(
+function verifyConfigInputsForReplay(
   options: FamilyOfflineProofOptions,
   hydrated: HydratedOfflineBuild,
   replayDir: string,
   expectedReplayedFiles: Map<string, Uint8Array>,
 ): SingleFilePayloadReplay | undefined {
-  if (options.family !== FAMILY.BTOP) return
-  const sysroot = hydrated.sysroots.get(WASI_THREADS_TARGET)
-  assert.ok(sysroot, "btop requires the threads sysroot")
+  if (!isConfigFamily(options.family)) return
   const archivedPackage = join(hydrated.root, "packages", options.family)
-  verifyBtopCxxLicenses(archivedPackage, sysroot)
+  if (options.family === FAMILY.BTOP) {
+    const sysroot = hydrated.sysroots.get(WASI_THREADS_TARGET)
+    assert.ok(sysroot, "btop requires the threads sysroot")
+    verifyBtopCxxLicenses(archivedPackage, sysroot)
+  }
   const publicByFilename = new Map(
     hydrated.manifest.publicArtifacts.map((item) => [item.filename, item]),
   )
-  const { packageLicenseFiles, extraLicenseFiles } = BTOP_LICENSE_METADATA
+  const { packageLicenseFiles, extraLicenseFiles } = FAMILY_LICENSE_METADATA[options.family]
   for (const copy of packageLicenseFiles.concat(extraLicenseFiles)) {
     const bytes = readFileSync(join(archivedPackage, copy.sourceRelative))
     assertPublicArtifactBinding(options.family, copy.publicFilename, bytes, publicByFilename)
   }
-  return prepareBtopPayloadReplay(
+  return prepareConfigReplay(
+    options.family,
     options.packageRoot,
     options.admitted,
     archivedPackage,
@@ -600,8 +603,11 @@ export async function verifyFamilyOfflineProof(
     options.upstreamArchiveDir,
   )
 
-  if (options.family === FAMILY.BTOP) {
-    assert.ok(options.rebuildRaw, "btop requires an offline raw rebuild from corresponding source")
+  if (isConfigFamily(options.family)) {
+    assert.ok(
+      options.rebuildRaw,
+      `${options.family} requires an offline raw rebuild from corresponding source`,
+    )
   }
   const sdkCacheDir = options.sdkCacheDir ?? defaultSdkCacheDir(options.repoRoot)
   const sdkArchivesDir = join(sdkCacheDir, "archives")
@@ -694,7 +700,7 @@ export async function verifyFamilyOfflineProof(
     )
     const { expectedReplayedFiles, replayedPrograms } = collectExpectedReplayedFiles(options)
 
-    const payload = verifyBtopInputsForReplay(options, hydrated, replayDir, expectedReplayedFiles)
+    const payload = verifyConfigInputsForReplay(options, hydrated, replayDir, expectedReplayedFiles)
 
     let rawWasmPathByProgram: ReadonlyMap<string, string>
     let rebuiltRawPrograms: readonly RebuiltRawArtifactSummary[] = []

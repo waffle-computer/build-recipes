@@ -26,6 +26,7 @@ export const FAMILY = {
   COREUTILS: "coreutils",
   DASH: "dash",
   DIFFUTILS: "diffutils",
+  FASTFETCH: "fastfetch",
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
@@ -47,6 +48,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.COREUTILS,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.FASTFETCH,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
@@ -116,6 +118,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   ],
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
   diffutils: ["cmp", "diff"],
+  [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
@@ -128,7 +131,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 50
+export const CANONICAL_PROGRAM_COUNT = 51
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -219,8 +222,29 @@ export const PYTHON_CONTRACT = {
 export const PAYLOAD_ARCHIVE_EXTENSION = ".tgz"
 export const BTOP_HOME_DEFAULTS_PAYLOAD = "home-defaults"
 const BTOP_HOME_DEFAULTS = { name: BTOP_HOME_DEFAULTS_PAYLOAD, mountPath: "/etc/skel" } as const
-export const BTOP_CONFIG_BYTES = 88
-export const BTOP_TAR_BYTES = 2048
+export const STOCK_CONFIGS = {
+  [FAMILY.BTOP]: {
+    source: "config/btop.conf",
+    member: ".config/btop/btop.conf",
+    sha256: "f7d0cb94999eeda3b9dda0775b1740d1462ec3d472948dfcb9ccaf1fa65a06eb",
+    bytes: 88,
+    tarBytes: 2048,
+  },
+  [FAMILY.FASTFETCH]: {
+    source: "config/config.jsonc",
+    member: "config.jsonc",
+    sha256: "fa5c0c70bbe0b4a1ccafc08e7ca993757efc2c8968e79c4968808578b8ad2e4b",
+    bytes: 6112,
+    tarBytes: 7680,
+  },
+} as const
+export type ConfigFamily = keyof typeof STOCK_CONFIGS
+
+export function isConfigFamily(family: KnownFamily): family is ConfigFamily {
+  return Object.hasOwn(STOCK_CONFIGS, family)
+}
+
+const FASTFETCH_CONFIG = { name: "config", mountPath: "/etc/xdg/fastfetch" } as const
 export const PYTHON_STDLIB_PAYLOAD = "stdlib"
 
 export type ReleasePayloadSpec = {
@@ -242,6 +266,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
+  [FAMILY.FASTFETCH]: [FASTFETCH_CONFIG],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
@@ -265,6 +290,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   coreutils: [],
   [FAMILY.DASH]: [],
   diffutils: [],
+  [FAMILY.FASTFETCH]: [],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
@@ -1127,21 +1153,24 @@ function assertBlenderPayloads(
   }
 }
 
-function assertBtopPayloads(
+function assertConfigPayload(
+  family: ConfigFamily,
   payloads: readonly ReleasePayload[],
   requires: readonly ReleasePayloadRequirement[],
 ): void {
   const [payload] = payloads
+  const spec = FAMILY_PAYLOADS[family][0]!
+  const { bytes, tarBytes } = STOCK_CONFIGS[family]
   if (
     requires.length ||
     payloads.length !== 1 ||
-    payload?.name !== BTOP_HOME_DEFAULTS.name ||
-    payload.mountPath !== BTOP_HOME_DEFAULTS.mountPath ||
+    payload?.name !== spec.name ||
+    payload.mountPath !== spec.mountPath ||
     payload.descriptor.payloadCount !== 1 ||
-    payload.descriptor.payloadBytes !== BTOP_CONFIG_BYTES ||
-    payload.descriptor.tarBytes !== BTOP_TAR_BYTES
+    payload.descriptor.payloadBytes !== bytes ||
+    payload.descriptor.tarBytes !== tarBytes
   ) {
-    throw new Error("btop requires only the stock home-defaults payload at /etc/skel")
+    throw new Error(`${family} requires only the stock ${spec.name} payload at ${spec.mountPath}`)
   }
 }
 
@@ -1208,7 +1237,7 @@ export function validateReleaseFamily(value: unknown, label = "family"): Release
     boundFilenames,
   )
   const requires = parsePayloadRequirements(record.requires, familyName, `${label}.requires`)
-  if (familyName === FAMILY.BTOP) assertBtopPayloads(payloads, requires)
+  if (isConfigFamily(familyName)) assertConfigPayload(familyName, payloads, requires)
   if (familyName === FAMILY.BLENDER) assertBlenderPayloads(payloads, requires)
   assertAllArtifactsBound(familyName, artifacts, boundFilenames, label)
   return {

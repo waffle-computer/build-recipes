@@ -66,6 +66,17 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["fastfetch-upstream-c/fastfetch"],
+    {
+      runtime_proc:
+        "claim_signal clock_nanosleep fd_cloexec fd_dup job_of kill kill_group pipe2 poll prlimit probe_process process_id release_start_status signal signal_mask spawn start_status tty_ioctl waitid",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_write path_create_directory path_filestat_get path_open path_readlink poll_oneoff proc_exit",
+      runtime_fs:
+        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_open_mode uname_release",
+    },
+  ],
+  [
     ["init-rust/init"],
     {
       runtime_fs:

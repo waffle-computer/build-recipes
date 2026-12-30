@@ -1,0 +1,29 @@
+{
+  "upstream": {
+    "name": "fastfetch",
+    "version": "2.73.1",
+    "sourceDateEpoch": 1797689164,
+    "commit": "ec3902f5083caeb3caf8484c7759f76d9cf256ad",
+    "spdx": "MIT",
+    "licenseSha256": "f30fab2451411172d78522346e91eae63ef1ea11c3487bc9acd0a68acd8c9571",
+    "archive": {
+      "label": "fastfetch 2.73.1",
+      "url": "https://codeload.github.com/fastfetch-cli/fastfetch/tar.gz/ec3902f5083caeb3caf8484c7759f76d9cf256ad",
+      "sha256": "901b9fccb14e5fbaaac90088cda97e6412d1f000e130949e8947f832f63bfa7f",
+      "bytes": 2085677
+    },
+    "patches": [
+      {
+        "file": "patches/wasi.patch",
+        "sha256": "ddd6c3212396b36bad33d763627ee756f6c92651f877181325529e9d98769137"
+      }
+    ],
+    "bundled": {
+      "yyjson": {
+        "version": "0.13.0",
+        "spdx": "MIT",
+        "licenseSha256": "9d5ba1d29b6f58e63f8e85d00deee0179fee041f7b4f483f0a4ad5d8d898c0e3"
+      }
+    }
+  }
+}

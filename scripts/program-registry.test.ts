@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
 import { describe, expect, test } from "bun:test"
-import { btopPayloadFixture } from "../tools/payloads/btop-fixture.ts"
+import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
@@ -149,8 +149,8 @@ function buildSyntheticFamilyFiles(
   writeArtifact(`${family}-NOTICES.txt`, "dist/THIRD_PARTY_NOTICES.txt", notices)
 
   const payloads: ReleasePayload[] = []
-  if (family === FAMILY.BTOP) {
-    const { bytes, payload } = btopPayloadFixture(REPO_ROOT)
+  if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
+    const { bytes, payload } = configPayloadFixture(REPO_ROOT, family)
     writeArtifact(payload.filename, `dist/${payload.filename}`, Buffer.from(bytes))
     payloads.push(payload)
   }
@@ -621,7 +621,10 @@ async function runPlanRejectionChecks(): Promise<void> {
   const badSumsFixture = createSyntheticReleaseDir()
   try {
     assert.throws(() => planRelease(dryRunFixture.dir), /Only publish releases can be uploaded/)
-    assert.throws(() => planRelease(subsetFixture.dir), /Full release requires all 16/)
+    assert.throws(
+      () => planRelease(subsetFixture.dir),
+      new RegExp(`Full release requires all ${CANONICAL_FAMILIES.length}`),
+    )
     assert.throws(
       () => planRelease(badSumsFixture.dir, { expectedCatalogSha256: "0".repeat(64) }),
       /catalog\.json sha256/,

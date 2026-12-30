@@ -31,9 +31,9 @@ import {
   type FamilyStagedKeyToolchains,
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
-import { BTOP_CONFIG_PATH, BTOP_HOME_DEFAULTS_FILENAME } from "../payloads/btop.ts"
-import { FAMILY } from "../release-schema.ts"
-import { btopPayloadFixture } from "../payloads/btop-fixture.ts"
+import { configFilename } from "../payloads/stock-config.ts"
+import { FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
+import { configPayloadFixture } from "../payloads/config-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
 import {
@@ -196,7 +196,8 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("init")
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
-    expect(stagedProgramFamilies.length).toBe(15)
+    expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
+    expect(stagedProgramFamilies.length).toBe(16)
 
     const baseOpts = {
       root: REPO_ROOT,
@@ -667,11 +668,11 @@ test("btop restores its threaded raw link and stock payload together, leaving no
     const snapshot = join(scratch, "snapshot")
     mkdirSync(join(pkg, ".build"), { recursive: true })
     mkdirSync(dist)
-    for (const file of ["package-artifacts.json", BTOP_CONFIG_PATH]) {
+    for (const file of ["package-artifacts.json", STOCK_CONFIGS[FAMILY.BTOP].source]) {
       copyTreeFile(join(REPO_ROOT, "packages/btop", file), join(pkg, file))
     }
-    const { bytes: archive } = btopPayloadFixture(root)
-    const payload = join(dist, BTOP_HOME_DEFAULTS_FILENAME)
+    const { bytes: archive } = configPayloadFixture(root, FAMILY.BTOP)
+    const payload = join(dist, configFilename(FAMILY.BTOP))
     writeFileSync(payload, archive)
     writeFileSync(join(dist, "btop.sizes.json"), "{}")
     const cli = await resolvePinnedWafflifyCli(lock, sdk.tooling, { cacheDir: SDK_CACHE_DIR })
@@ -695,7 +696,7 @@ test("btop restores its threaded raw link and stock payload together, leaving no
     expect(() =>
       restoreProgramSnapshot(FAMILY.BTOP, snapshot, {
         ...options,
-        copyFile: makeCorruptingCopy(BTOP_HOME_DEFAULTS_FILENAME),
+        copyFile: makeCorruptingCopy(configFilename(FAMILY.BTOP)),
       }),
     ).toThrow()
     expect(readFileSync(raw, "utf8")).toBe("prior")
