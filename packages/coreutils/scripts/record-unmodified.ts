@@ -93,12 +93,13 @@ function observe(folder: string, item: UnmodifiedCase): Observation {
     const before = snapshot(root)
     const [command, ...args] = item.argv
     const program = resolve(folder, command)
-    const closing = ["-c", 'exec -a "$0" "$@" >&-', command, program]
+    const closed = (item.closed ?? []).map((descriptor) => `${descriptor}>&-`)
+    const closing = ["-c", `exec -a "$0" "$@" ${closed.join(" ")}`, command, program]
     const run = spawnSync(
-      item.closedStdout ? "bash" : program,
-      item.closedStdout ? closing.concat(args) : args,
+      item.closed ? "bash" : program,
+      item.closed ? closing.concat(args) : args,
       {
-        argv0: item.closedStdout ? "bash" : command,
+        argv0: item.closed ? "bash" : command,
         cwd: root,
         env: nativeOracleEnvironment,
         input: item.stdin ?? "",

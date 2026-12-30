@@ -4,11 +4,13 @@
 
 [`crates/unmodified`](../crates/unmodified) has one line for each command, which calls uutils. No source is copied and no crate is replaced.
 
-Two commands have an entry of their own on WASI.
+Three commands have an entry of their own on WASI.
 
-`tee` has [one](../crates/unmodified/src/bin/tee/wasi.rs). uutils ignores SIGPIPE for `-p` and SIGINT for `-i` only in its Unix build, so the entry does that before it calls uutils. It also keeps a closed standard output closed. Otherwise the first file that `tee` opens would take its number and receive every byte twice.
+`tee` has [one](../crates/unmodified/src/bin/tee/wasi.rs). uutils ignores SIGPIPE for `-p` and SIGINT for `-i` only in its Unix build, so the entry does that before it calls uutils. It also keeps a closed standard output or error closed. Otherwise the first file that `tee` opens would take its number, and receive every byte twice or the error messages.
 
 `dirname` has [one](../crates/unmodified/src/bin/dirname/wasi.rs) that refuses a folder whose name isn't UTF-8. uutils would answer `.` and report success.
+
+`truncate` has [one](../crates/unmodified/src/bin/truncate/wasi.rs) that refuses `-o` (`--io-blocks`). uutils asks for the size of a file's blocks only in its Unix build. Here it would take 512 bytes, where Linux and the C library say 4096.
 
 ## Commands that wait
 
@@ -30,14 +32,18 @@ Rust's WASI target has no `std::os::unix`, and uutils leaves out or can't compil
 ## Differences from uutils on Linux
 
 - `tee` with a closed standard output reports the failed write and ends with 1, as GNU does. uutils on Linux ends with 0.
-- `tac` with a closed standard input ends with 0 and says nothing. uutils on Linux reports the error only in its Unix build.
+- `tee FILE` with a closed standard input reports the failed read and ends with 1, as GNU does. uutils on Linux ends with 0.
+- `tee -p` without files doesn't notice at once that nobody reads its output any more. It ends at the next input or at the end of input.
+- Other commands don't look after a closed standard input. `tac` ends with 0 and says nothing, where uutils on Linux reports an error and ends with 1. `paste - FILE` and `comm - FILE` read `FILE` in place of standard input, because it gets the free number.
+- `ln -sf` removes the old link before it makes the new one. uutils on Linux replaces it in one step, so there the name is never missing.
+- `truncate` opens a named pipe instead of refusing it.
 - `rmdir LINK/` says `Not a directory` instead of `Symbolic link not followed`.
 - Some error texts are those of the C library: `Symbolic link loop`, `Filename too long`.
 - A name that isn't UTF-8 appears in a message as `"a\xFF"` instead of `$'a\xFF'`. Output that is data, such as what `readlink` prints, keeps the bytes.
 
 ## Tests
 
-[`unmodified-cases.ts`](../fixtures/unmodified-cases.ts) lists the command lines: ordinary use, errors, names with spaces and with bytes that aren't text, links, missing rights and a closed output. A browser test runs the commands in bash, with pipes that close early. `record:unmodified` runs them on Linux with the same uutils and with GNU coreutils, and keeps output, error text, exit code and every change to the files. The Waffle test must match uutils exactly, except where a case names the difference. The recording also shows each case where uutils itself differs from GNU.
+[`unmodified-cases.ts`](../fixtures/unmodified-cases.ts) lists the command lines: ordinary use, errors, names with spaces and with bytes that aren't text, links, missing rights, and a closed output or error. A browser test runs the commands in bash, with pipes that close early. `record:unmodified` runs them on Linux with the same uutils and with GNU coreutils, and keeps output, error text, exit code and every change to the files. The Waffle test must match uutils exactly, except where a case names the difference. The recording also shows each case where uutils itself differs from GNU.
 
 ```sh
 bun run --cwd packages/coreutils record:unmodified

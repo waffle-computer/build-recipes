@@ -29,7 +29,6 @@ import {
   type Tree,
 } from "./helpers/unmodified-observation.ts"
 
-const STDOUT = 1
 const UMASK = 0o022
 const HANG_MS = 300_000
 type Files = Awaited<ReturnType<Runtime["filesystem"]["root"]>>
@@ -92,7 +91,7 @@ async function observe(
     env: { PATH: "/usr/bin:/bin", LC_ALL: "C", TZ: "UTC" },
     stdin: item.stdin,
     umask: UMASK,
-    redirects: item.closedStdout ? closed(STDOUT) : [],
+    redirects: closed(...(item.closed ?? [])),
   })
   assert.equal(result.exit.kind, "exited", `${item.argv.join(" ")}: ${JSON.stringify(result.exit)}`)
   return {

@@ -10,7 +10,7 @@ import { packageRoot } from "./build-config.ts"
 const crate = resolve(packageRoot, "crates/unmodified")
 const { revision } = sourceIdentity(UUCORE_VERSION.GIT)
 
-test("every command is one line that calls uutils, and only dirname and tee have an entry for WASI", () => {
+test("every command is one line that calls uutils, and only dirname, tee and truncate have an entry for WASI", () => {
   const sources = readdirSync(resolve(crate, "src/bin"))
   assert.deepEqual(
     sources.map((name) => name.replace(/\.rs$/, "")).toSorted(),
@@ -21,7 +21,7 @@ test("every command is one line that calls uutils, and only dirname and tee have
     assert.equal(text, `uucore::bin!(uu_${name.replace(/\.rs$/, "")});\n`)
   }
   const withEntry = sources.filter((source) => !source.endsWith(".rs"))
-  assert.deepEqual(withEntry.toSorted(), ["dirname", "tee"])
+  assert.deepEqual(withEntry.toSorted(), ["dirname", "tee", "truncate"])
 })
 
 test("uutils comes from the pinned revision and nothing replaces it", () => {

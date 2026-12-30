@@ -54,6 +54,9 @@ export const everydayScripts: readonly ScriptCase[] = [
     "realpath $'\\xfe' | tail -c 5 | od -An -tx1; basename $'/a/\\xff.c' .c | od -An -tx1",
     " 2f ff 2e 63 0a\n ff 0a\n",
   ],
+  // The folder is text here, and the last name isn't.
+  ["dirname $'a/\\xff/' $'\\xff/'; dirname --help $'a\\xff/f' >/dev/null; echo $?", "a\n.\n0\n"],
+  ["dirname $'a\\xff/f' --version >/dev/null; echo $?", "0\n"],
   ["printf 'one\\n' >one; truncate -s 2 one; base64 one; echo b24= | base64 -d", "b24=\non"],
 ]
 

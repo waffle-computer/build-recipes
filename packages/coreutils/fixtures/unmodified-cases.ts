@@ -1,10 +1,18 @@
 export interface UnmodifiedCase {
   readonly argv: readonly [string, ...string[]]
-  readonly stdin?: string
-  readonly closedStdout?: boolean
+  readonly stdin?: string | Uint8Array
+  /** Descriptors that are closed before the command starts. */
+  readonly closed?: readonly number[]
   /** What differs from the same uutils on Linux. */
-  readonly inWaffle?: { readonly status?: number; readonly stderr?: string }
+  readonly inWaffle?: {
+    readonly status?: number
+    readonly stderr?: string
+    readonly changed?: Readonly<Record<string, string>>
+  }
 }
+
+const STDOUT = 1
+const STDERR = 2
 
 export const EntryKind = { FILE: "file", DIRECTORY: "directory", LINK: "link" } as const
 
@@ -49,15 +57,25 @@ export const fixtureTree: Readonly<Record<string, FixtureEntry>> = {
 
 const LONG_NAME = "n".repeat(256)
 
+/** Among them bytes over 127, which are no text. */
+const EVERY_BYTE = Uint8Array.from({ length: 256 }, (_, index) => index)
+
 /** A failed write is reported, as GNU does. uutils for Unix says nothing. */
 const CLOSED_STDOUT: UnmodifiedCase["inWaffle"] = {
   status: 1,
   stderr: `tee: "'standard output'": Bad file descriptor\n`,
 }
 
+/** Refused, because uutils would take blocks of 512 bytes. */
+const NO_BLOCKS: UnmodifiedCase["inWaffle"] = {
+  status: 1,
+  stderr: "truncate: --io-blocks is not supported\n",
+  changed: {},
+}
+
 export const unmodifiedCases: readonly UnmodifiedCase[] = [
   { argv: ["tee"], stdin: "to stdout\n" },
-  { argv: ["tee", "out", "second"], stdin: "\0\x01\r\n\x7f" },
+  { argv: ["tee", "out", "second"], stdin: EVERY_BYTE },
   { argv: ["tee", "out"], stdin: "" },
   { argv: ["tee", "lines.txt"], stdin: "new\n" },
   { argv: ["tee", "-a", "lines.txt", "a b.txt"], stdin: "more\n" },
@@ -75,12 +93,26 @@ export const unmodifiedCases: readonly UnmodifiedCase[] = [
     stdin: "x\n",
     inWaffle: { stderr: `tee: ${LONG_NAME}: Filename too long\n` },
   },
-  { argv: ["tee", "out"], stdin: "once\n", closedStdout: true, inWaffle: CLOSED_STDOUT },
+  { argv: ["tee", "out"], stdin: "once\n", closed: [STDOUT], inWaffle: CLOSED_STDOUT },
   {
     argv: ["tee", "--output-error=warn", "out"],
     stdin: "once\n",
-    closedStdout: true,
+    closed: [STDOUT],
     inWaffle: CLOSED_STDOUT,
+  },
+  {
+    argv: ["tee", "--output-error=exit", "out"],
+    stdin: "once\n",
+    closed: [STDOUT],
+    inWaffle: CLOSED_STDOUT,
+  },
+  { argv: ["tee", "out", "missing/out"], stdin: "no message in out\n", closed: [STDERR] },
+  { argv: ["tee", "-a", "missing/out", "lines.txt"], stdin: "more\n", closed: [STDERR] },
+  {
+    argv: ["tee", "out"],
+    stdin: "once\n",
+    closed: [STDOUT, STDERR],
+    inWaffle: { status: 1 },
   },
   { argv: ["tee", "--output-error=exit", "missing/out", "out"], stdin: "x\n" },
   { argv: ["tee", "-p", "out"], stdin: "x\n" },
@@ -192,6 +224,8 @@ export const unmodifiedCases: readonly UnmodifiedCase[] = [
   { argv: ["truncate", "-s", "%8", "lines.txt"] },
   { argv: ["truncate", "-s", "1K", "link"] },
   { argv: ["truncate", "-c", "-s", "5", "missing"] },
+  { argv: ["truncate", "-o", "-s", "1", "new"], inWaffle: NO_BLOCKS },
+  { argv: ["truncate", "--io-blocks", "--size=+1", "lines.txt"], inWaffle: NO_BLOCKS },
   { argv: ["truncate", "-r", "lines.txt", "a b.txt"] },
   { argv: ["truncate", "-r", "missing", "a b.txt"] },
   { argv: ["truncate", "-s", "x", "lines.txt"] },
@@ -210,6 +244,7 @@ export const unmodifiedCases: readonly UnmodifiedCase[] = [
   { argv: ["tac", "-s", " "], stdin: "a b c" },
   { argv: ["tac", "-b", "-s", "-"], stdin: "a-b-c" },
   { argv: ["tac", "-r", "-s", "[0-9]"], stdin: "a1b2c3" },
+  { argv: ["tac"], stdin: EVERY_BYTE },
   { argv: ["tac", "missing", "lines.txt"] },
   { argv: ["tac", "dir"] },
   { argv: ["tac", "denied.txt"] },
@@ -254,6 +289,7 @@ export const unmodifiedCases: readonly UnmodifiedCase[] = [
   { argv: ["od", "-x"], stdin: "\0".repeat(64) },
   { argv: ["od", "-S", "3"], stdin: "\0abc\0de\0fghi\0" },
   { argv: ["od", "-w8", "-tx1", "lines.txt"] },
+  { argv: ["od", "-An", "-tx1"], stdin: EVERY_BYTE },
   { argv: ["od", "-c", "missing", "a b.txt"] },
   { argv: ["od", "-c", "dir"] },
   { argv: ["od", "-t", "q9", "lines.txt"] },
@@ -261,6 +297,7 @@ export const unmodifiedCases: readonly UnmodifiedCase[] = [
 
   { argv: ["base64", "lines.txt"] },
   { argv: ["base64"], stdin: "stdin" },
+  { argv: ["base64"], stdin: EVERY_BYTE },
   { argv: ["base64", "long.txt"] },
   { argv: ["base64", "-w", "0", "long.txt"] },
   { argv: ["base64", "-w", "10", "lines.txt"] },

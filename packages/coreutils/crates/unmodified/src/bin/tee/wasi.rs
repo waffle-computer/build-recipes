@@ -1,9 +1,10 @@
 //! Upstream ignores SIGPIPE for `-p` and SIGINT for `-i` only when it builds for Unix, and Rust
-//! opens a closed standard output again only there. This entry does both before upstream starts.
+//! opens a closed standard output or error again only there. This entry does both before upstream starts.
 //! It goes away once Rust has a Unix target for Waffle.
 
 extern crate uu_tee as upstream;
 
+use rustix::fd::BorrowedFd;
 use rustix::io::Errno;
 use std::ffi::{OsString, c_int};
 use std::fs::File;
@@ -21,7 +22,7 @@ unsafe extern "C" {
 
 pub fn uumain(args: impl uucore::Args) -> i32 {
     let args: Vec<OsString> = args.collect();
-    let prepared = hold_closed_stdout().and_then(|held| {
+    let prepared = hold_closed_outputs().and_then(|held| {
         ignore_signals(&args)?;
         Ok(held)
     });
@@ -56,12 +57,17 @@ fn ignore(number: c_int) -> io::Result<()> {
     Ok(())
 }
 
-/// Opens a directory in place of a closed standard output. Otherwise the first output file would get
-/// its number, and every byte twice. Writes to a directory fail as they do on a closed descriptor.
-fn hold_closed_stdout() -> io::Result<Vec<File>> {
+/// Opens a directory in place of a closed standard output or error. Otherwise the first output file
+/// would get its number, and every byte twice or the error messages. Writes to a directory fail as
+/// they do on a closed descriptor.
+fn hold_closed_outputs() -> io::Result<Vec<File>> {
     let mut held = Vec::new();
-    while rustix::fs::fcntl_getfl(rustix::stdio::stdout()) == Err(Errno::BADF) {
+    while is_closed(rustix::stdio::stdout()) || is_closed(rustix::stdio::stderr()) {
         held.push(File::open("/")?);
     }
     Ok(held)
+}
+
+fn is_closed(descriptor: BorrowedFd) -> bool {
+    rustix::fs::fcntl_getfl(descriptor) == Err(Errno::BADF)
 }
