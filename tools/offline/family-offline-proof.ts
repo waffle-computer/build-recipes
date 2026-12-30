@@ -188,17 +188,15 @@ export function assertFamilySourcesCommitted(
   const git = (args: readonly string[]) =>
     execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trimEnd()
   const head = git(["rev-parse", "--verify", "HEAD"])
-  assert.equal(
-    head,
-    sourceCommit,
+  assert.ok(
+    head === sourceCommit,
     `The proof of ${family} is for commit ${sourceCommit}, but the checkout is at ${head}`,
   )
   const differing = git(
     ["status", "--porcelain", "--untracked-files=all", "--"].concat(sourcePathsForFamily(family)),
   )
-  assert.equal(
-    differing,
-    "",
+  assert.ok(
+    differing === "",
     `The proof of ${family} needs its sources as commit ${sourceCommit} has them. Commit or remove:\n${differing}`,
   )
 }
