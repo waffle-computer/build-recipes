@@ -26,6 +26,8 @@ export type ScenarioStep =
       readonly mask?: EntryMaskValue
       readonly env?: Readonly<Record<string, string>>
       readonly checkFiles?: Readonly<Record<string, string>>
+      /** How many threads this step starts in Waffle, in Git and in the Git programs it runs. */
+      readonly threads?: number
       readonly transport?: "index-pack" | "unpack-objects"
       readonly clearEnv?: readonly string[]
       readonly pty?: boolean

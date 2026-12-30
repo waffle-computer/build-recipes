@@ -21,7 +21,7 @@ const recipe = JSON.parse(readFileSync(resolve(packageRoot, "build-recipe.json")
   readonly patch: string
 }
 
-const searchThreads = 4
+export const searchThreads = 4
 const DIRECTORIES = 12
 const FILES_PER_DIRECTORY = 10
 const LINES_PER_FILE = 24

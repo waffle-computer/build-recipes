@@ -15,9 +15,15 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
-import { createRuntime, type CommandResult, type Runtime } from "@waffle-os/runtime"
+import {
+  createRuntime,
+  type CommandResult,
+  type Runtime,
+  type SpawnCommandOptions,
+} from "@waffle-os/runtime"
 import { defineProgramPackage } from "@waffle-os/runtime/programs"
 import { serveCopies } from "../../../tools/acceptance/copies-server.ts"
+import { runCountingTasks, type CountedRun } from "../../../tools/acceptance/task-count.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { gitWasiPackageRoot, nativeGitBinary } from "../scripts/build-git-wasi.ts"
 import { FixtureName, type BuiltFixtures } from "./fixtures.ts"
@@ -80,6 +86,7 @@ type GitStep = Extract<ScenarioStep, { kind: "git" }>
 type NonGitStep = Exclude<ScenarioStep, GitStep>
 
 const STEP_TIMEOUT_MS = 60_000
+const GIT_VERSION = ["/usr/bin/git", "--version"] as const
 const STDIO_LIMIT_BYTES = 8 << 20
 const PTY_COLS = 80
 const PTY_ROWS = 24
@@ -608,6 +615,22 @@ function readNativePackFiles(
   return { pack: readFileSync(packPath), idx: readFileSync(idxPath) }
 }
 
+function capturesTrace2(step: GitStep, mode: MaintenanceModeValue): boolean {
+  if (mode === MaintenanceMode.FOREGROUND || step.threads !== undefined) return true
+  return Boolean(step.requireTrace2Child ?? step.transport)
+}
+
+async function runWaffleGit(
+  runtime: Runtime,
+  argv: readonly [string, ...string[]],
+  options: SpawnCommandOptions,
+  threads: number | undefined,
+): Promise<CountedRun> {
+  if (threads !== undefined) return runCountingTasks(runtime, argv, options, GIT_VERSION)
+  const [command, ...args] = argv
+  return { result: await runtime.run(command, args, options), tasks: 0 }
+}
+
 async function runWaffleGitStep(
   runtime: Runtime,
   step: GitStep,
@@ -615,8 +638,7 @@ async function runWaffleGitStep(
   traceIndex: number,
 ): Promise<StepOutcome> {
   const tracePath = `/tmp/trace2-${traceIndex}.jsonl`
-  const captureTrace2 =
-    mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child ?? step.transport)
+  const captureTrace2 = capturesTrace2(step, mode)
   const extraEnv: Record<string, string> = {
     ...step.env,
     GIT_EXEC_PATH: "/usr/bin",
@@ -627,18 +649,22 @@ async function runWaffleGitStep(
   const cwd = step.cwd ?? "/repo"
 
   let output: RawStepOutput
+  let tasks = 0
   if (step.pty) {
     output = await runWafflePtyStep(runtime, step.args, cwd, env)
   } else {
-    const command = step.mask ? "/usr/bin/mask-fixture" : "/usr/bin/git"
-    const args = step.mask ? [step.mask, "/usr/bin/git"].concat(step.args) : Array.from(step.args)
-    const run = await runtime.run(command, args, {
+    const mask = step.mask ? ["/usr/bin/mask-fixture", step.mask] : []
+    const options = {
       cwd,
       env,
       deadlineMs: STEP_TIMEOUT_MS,
       stdout: { limitBytes: STDIO_LIMIT_BYTES },
       stderr: { limitBytes: STDIO_LIMIT_BYTES },
-    })
+    }
+    const [command = "", ...args] = mask.concat("/usr/bin/git", step.args)
+    const counted = await runWaffleGit(runtime, [command, ...args], options, step.threads)
+    const run = counted.result
+    tasks = counted.tasks
     if (run.stopRequested) {
       throw new Error(`Waffle git step stopped (${run.stopRequested}): git ${step.args.join(" ")}`)
     }
@@ -668,6 +694,10 @@ async function runWaffleGitStep(
   }
   const traceBytes = captureTrace2 ? await readOptionalWaffleBytes(runtime, tracePath) : undefined
   const trace2Launches = traceBytes ? parseTrace2Launches(traceBytes.toString("utf8")) : []
+  if (step.threads !== undefined) {
+    const threads = tasks - trace2Launches.length
+    assert.equal(threads, step.threads, `threads of git ${step.args.join(" ")}`)
+  }
   const markerBytes = step.markerFile
     ? await readOptionalWaffleBytes(runtime, step.markerFile)
     : undefined
@@ -1020,8 +1050,7 @@ function runNativeGitStep(
   stepLabel: string,
 ): StepOutcome {
   const tracePath = join(root, "tmp", `trace2-${traceIndex}.jsonl`)
-  const captureTrace2 =
-    mode === MaintenanceMode.FOREGROUND || Boolean(step.requireTrace2Child ?? step.transport)
+  const captureTrace2 = capturesTrace2(step, mode)
   const markerPath = step.markerFile ? root + step.markerFile : undefined
   const extraEnv: Record<string, string> = {
     ...step.env,
