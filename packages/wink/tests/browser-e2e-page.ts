@@ -326,19 +326,17 @@ async function withWaylandWindow<T>(
 ): Promise<T> {
   const canvas = createWindowCanvas()
   let displaySurface: DisplaySurface | undefined
+  let session: WindowContext["session"] | undefined
   let compositor: WinkWaylandCompositor | undefined
   try {
     displaySurface = display.createSurface(canvas)
-    let resolveClient!: (client: DisplayGpuClient) => void
-    const clientPromise = new Promise<DisplayGpuClient>((resolve) => {
-      resolveClient = resolve
-    })
-    const session = display.createGraphicsSession((client) => resolveClient(client))
+    const client = Promise.withResolvers<DisplayGpuClient>()
+    session = display.createGraphicsSession(client.resolve)
     const listener = await listenWaylandSocket(runtime, net, socketName)
     compositor = startWinkWaylandCompositor(
       listener,
       displaySurface,
-      () => clientPromise,
+      () => client.promise,
       compositorOptions,
     )
     return await run({ canvas, session, compositor })
@@ -346,6 +344,7 @@ async function withWaylandWindow<T>(
     try {
       if (compositor) await compositor.close()
     } finally {
+      session?.revoke()
       disposeSurfaceAndCanvas(displaySurface, canvas)
     }
   }
@@ -890,10 +889,9 @@ async function runOffscreenGuest(
   decoder: TextDecoder,
 ): Promise<GuestOutput> {
   const session = display.createGraphicsSession(() => {})
-  const run = await runtime.run(binPath, args, {
-    graphics: session,
-    env: { MESA_LOG_LEVEL: "debug" },
-  })
+  const run = await runtime
+    .run(binPath, args, { graphics: session, env: { MESA_LOG_LEVEL: "debug" } })
+    .finally(() => session.revoke())
   return {
     exitCode: run.exit?.kind === "exited" ? run.exit.code : -1,
     stdout: decoder.decode(run.stdout.bytes),
@@ -990,27 +988,10 @@ function runThreadedWindow(
   )
 }
 
-function createE2eRuntime(
-  filesystem: NonNullable<Parameters<typeof createRuntime>[0]>["filesystem"],
-  preparedReceipts: readonly PreparedReceipt[],
-): Runtime {
-  return createRuntime({
-    workers: {
-      fs: new URL("/workers/fs.js", location.origin),
-      processOwner: new URL("/workers/process-owner.js", location.origin),
-      preview1: new URL("/workers/preview1.js", location.origin),
-      notification: new URL("/workers/notification.js", location.origin),
-      display: new URL("/workers/display.js", location.origin),
-    },
-    filesystem,
-    preparedReceipts,
-  })
-}
-
 async function runWinkE2e(): Promise<WinkE2eOutput> {
   const threadedReceipt = await fetchReceipt("/wasm/wink-threaded-test.receipt.json")
   const mipCentreReceipt = await fetchReceipt("/wasm/wink-mip-centre-threaded-test.receipt.json")
-  const runtime = createE2eRuntime({ storage: "memory" }, [threadedReceipt, mipCentreReceipt])
+  const runtime = createRuntime({ preparedReceipts: [threadedReceipt, mipCentreReceipt] })
 
   try {
     await runtime.filesystem.mkdirp("/bin")
@@ -1226,7 +1207,7 @@ function launchGearsToFirstFrame(
 
 /* One page load: gears against the OPFS workspace `workspace`, whose cache the previous load left. */
 async function runWinkWgslCacheRun(workspace: string): Promise<WgslCacheRunOutput> {
-  const runtime = createE2eRuntime({ storage: "opfs", name: workspace }, [])
+  const runtime = createRuntime({ filesystem: { storage: "opfs", name: workspace } })
   try {
     await runtime.filesystem.mkdirp("/bin")
     await runtime.filesystem.mkdirp("/run")
