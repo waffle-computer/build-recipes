@@ -9,7 +9,7 @@
         "aws4fetch": "1.0.20",
       },
       "devDependencies": {
-        "@shaulavo/standards": "0.2.20",
+        "@shaulavo/standards": "0.2.24",
         "@types/bun": "^1.4.3",
         "@types/node": "^25.0.0",
         "oxc-parser": "0.161.0",
@@ -240,7 +240,7 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
 
-    "@shaulavo/standards": ["@shaulavo/standards@0.2.20", "", { "dependencies": { "@tsconfig/bun": "1.0.12", "@tsconfig/node24": "24.0.6", "fast-check": "4.11.0", "jscpd": "5.4.3", "knip": "6.48.0", "oxc-parser": "0.161.0", "oxc-plugin-react-compiler": "0.2.0", "oxfmt": "0.81.0", "oxlint": "1.96.0", "oxlint-plugin-eslint": "1.96.0", "oxlint-tsgolint": "7.0.2008", "publint": "0.3.25" }, "bin": { "standards": "dist/cli.js" } }, "sha512-BdGFXBNKB8tbjQNVJlrvT//zhfxN1ru5MVBs+x+maK7v6T7AJtuYgY3PqmTPyfb72E+hcTeZqWz6M1oKUfyHgQ=="],
+    "@shaulavo/standards": ["@shaulavo/standards@0.2.24", "", { "dependencies": { "@tsconfig/bun": "1.0.12", "@tsconfig/node24": "24.0.6", "fast-check": "4.11.0", "jscpd": "5.4.3", "knip": "6.48.0", "oxc-parser": "0.161.0", "oxc-plugin-react-compiler": "0.2.0", "oxfmt": "0.81.0", "oxlint": "1.96.0", "oxlint-plugin-eslint": "1.96.0", "oxlint-tsgolint": "7.0.2008", "publint": "0.3.25" }, "bin": { "standards": "dist/cli.js" } }, "sha512-EomUie/fCAAsKNSE8mt5Sg0f8sDf+KrIoY/wnGMxyXUjQohkkHBETJiOdYHY/MEH8gkDK23Es9U5D1Va0clUiA=="],
 
     "@tsconfig/bun": ["@tsconfig/bun@1.0.12", "", {}, "sha512-/7sosWfGyWpPtJGwQtTcq8piOWZF8Xjy57lx//8MGBdn5a03Q6qcDTcZ9Zo3Qv3Ui764mp1HZiMlL+RYU6WarA=="],
 

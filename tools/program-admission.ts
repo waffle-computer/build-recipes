@@ -344,7 +344,9 @@ function assertAllProgramSidecarsBound(
   boundArtifacts: ReadonlySet<string>,
   boundSymbols: ReadonlySet<string>,
 ): void {
-  for (const entry of Array.from(new Set(candidates)).toSorted()) {
+  const entries = Array.from(new Set(candidates))
+  entries.sort()
+  for (const entry of entries) {
     assert.ok(
       !SYMBOL_FILE_PATTERN.test(entry) || boundSymbols.has(entry),
       `Program symbols are not declared: ${entry}`,
@@ -647,7 +649,8 @@ export function admitProgramArtifacts(
     }
   }
   assert.ok(programs.length > 0, `Admission inventory under ${resolvedRoot} declares zero programs`)
-  const actualIds = programs.map((program) => program.id).toSorted()
+  const actualIds = programs.map((program) => program.id)
+  actualIds.sort()
   const canonicalIds = new Set(RELEASE_PROGRAMS[family])
   if (options.expectedProgramIds) {
     assert.ok(
@@ -656,7 +659,8 @@ export function admitProgramArtifacts(
       `expectedProgramIds for ${family} must be a non-empty subset of canonical inventory`,
     )
   }
-  const expectedIds = Array.from(options.expectedProgramIds ?? RELEASE_PROGRAMS[family]).toSorted()
+  const expectedIds = Array.from(options.expectedProgramIds ?? RELEASE_PROGRAMS[family])
+  expectedIds.sort()
   assert.deepEqual(
     actualIds,
     expectedIds,

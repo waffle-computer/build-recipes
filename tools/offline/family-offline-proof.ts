@@ -171,9 +171,9 @@ function resolveTrackedPathsForFamily(repoRoot: string, family: KnownFamily): st
   for (const prefix of requiredTrackedPrefixes) {
     paths.add(prefix.endsWith("/") ? prefix.slice(0, -1) : prefix)
   }
-  return Array.from(paths)
-    .filter((entry) => existsSync(resolve(repoRoot, entry)))
-    .toSorted()
+  const tracked = Array.from(paths).filter((entry) => existsSync(resolve(repoRoot, entry)))
+  tracked.sort()
+  return tracked
 }
 
 function readCachedSdkDependencyBytes(

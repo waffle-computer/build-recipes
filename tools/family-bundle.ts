@@ -455,9 +455,12 @@ function verifyGates(manifest: FamilyBundleManifest): void {
     seen.add(gate.name)
   }
   const expectedGates = requiredGatesForFamily(manifest.family, manifest.qualificationMode)
+  const actualNames = manifest.gates.map((gate) => gate.name).toSorted()
+  const expectedNames = Array.from(expectedGates)
+  expectedNames.sort()
   assert.deepEqual(
-    manifest.gates.map((gate) => gate.name).toSorted(),
-    Array.from(expectedGates).toSorted(),
+    actualNames,
+    expectedNames,
     `Family bundle ${manifest.family} gates do not match required gate set`,
   )
 }
@@ -660,9 +663,12 @@ function verifyProgramEntries(
   publicByName: ReadonlyMap<string, FamilyBundlePublicFile>,
   repoRoot: string,
 ): void {
+  const family = manifest.family
+  const files = Array.from(publicByName.keys())
+  files.sort()
   const admitted = admitProgramArtifacts(publicDir, {
-    family: manifest.family,
-    files: Array.from(publicByName.keys()).toSorted(),
+    family,
+    files,
     recipeRoot: join(repoRoot, "packages", manifest.family),
     requireCompanions: true,
     requireWasiLibcNotice: true,
@@ -673,7 +679,8 @@ function verifyProgramEntries(
     `Bundle ${manifest.family} manifest.payloads disagree with the admitted payload archives`,
   )
   const actualIds = manifest.programs.map((program) => program.id).toSorted()
-  const expectedIds = Array.from(RELEASE_PROGRAMS[manifest.family]).toSorted()
+  const expectedIds = Array.from(RELEASE_PROGRAMS[manifest.family])
+  expectedIds.sort()
   assert.deepEqual(actualIds, expectedIds, `Bundle ${manifest.family} program IDs mismatch`)
 
   verifyUniqueInstallPaths(manifest.programs)
@@ -839,7 +846,8 @@ function verifyBundleEvidenceInventory(
   if (requireColdBuild) {
     assertColdRequiredEvidenceInventory(repoRoot, manifest, expectedByPath)
   }
-  const expectedPaths = Array.from(expectedByPath.keys()).toSorted()
+  const expectedPaths = Array.from(expectedByPath.keys())
+  expectedPaths.sort()
   assert.deepEqual(
     actualPaths,
     expectedPaths,

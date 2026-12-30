@@ -638,14 +638,14 @@ test("a validated artifact stages raw objects without generated TS and rejects l
   await stagePythonArtifact(output, staged, sdk)
 
   const published = stagedProgramFiles("python", { emitReferences: false })
-  assert.deepEqual(
-    regularFiles(staged),
-    Array.from(
-      new Set(
-        published.concat(["python-build.json", "python-stdlib.tgz", "THIRD_PARTY_NOTICES.txt"]),
-      ),
-    ).toSorted(),
+  const stagedFiles = regularFiles(staged)
+  const expectedFiles = Array.from(
+    new Set(
+      published.concat(["python-build.json", "python-stdlib.tgz", "THIRD_PARTY_NOTICES.txt"]),
+    ),
   )
+  expectedFiles.sort()
+  assert.deepEqual(stagedFiles, expectedFiles)
   assert.ok(!existsSync(resolve(staged, "python-prepared.ts")))
   assert.ok(!existsSync(resolve(staged, "python-stdlib.ts")))
 

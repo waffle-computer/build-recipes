@@ -374,9 +374,10 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
 
 export const linkedImports = new Map<string, readonly string[]>()
 for (const [names, namespaces] of contracts) {
-  const imports = Object.entries(namespaces)
-    .flatMap(([namespace, fields]) => fields.split(" ").map((field) => `${namespace}.${field}`))
-    .toSorted()
+  const imports = Object.entries(namespaces).flatMap(([namespace, fields]) =>
+    fields.split(" ").map((field) => `${namespace}.${field}`),
+  )
+  imports.sort()
   for (const contractName of names) {
     if (linkedImports.has(contractName)) {
       throw new Error(`Duplicate import contract for ${contractName}`)

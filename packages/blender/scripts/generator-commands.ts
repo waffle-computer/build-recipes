@@ -75,5 +75,7 @@ export function assertGeneratorsEmulated(
   for (const name of REQUIRED_GENERATORS) {
     assert.ok(programs.has(name), `Missing emulated generator: ${name}`)
   }
-  return Array.from(programs).toSorted()
+  const names = Array.from(programs)
+  names.sort()
+  return names
 }

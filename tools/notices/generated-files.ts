@@ -40,7 +40,9 @@ export function isGeneratedFile({ from, written }: GeneratedFiles, name: string)
 }
 
 export function generatorInputs({ from }: GeneratedFiles): string[] {
-  return Array.from(new Set(Object.values(from).flat())).toSorted()
+  const inputs = Array.from(new Set(Object.values(from).flat()))
+  inputs.sort()
+  return inputs
 }
 
 function isEndOf(path: string, end: string): boolean {

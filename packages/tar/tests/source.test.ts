@@ -188,19 +188,20 @@ test(
       .filter((entry) => entry.module === "runtime_proc")
       .map((entry) => entry.name)
     assert.ok(!runtimeProcImports.includes("cwd"), "tar must not import retired runtime_proc.cwd")
+    const expectedImports = [
+      "claim_signal",
+      "clock_nanosleep",
+      "fd_cloexec",
+      "fd_dup",
+      "prlimit",
+      "signal",
+      "signal_mask",
+    ].concat(validatePreparedProgram(derivation, bytes).imports)
+    expectedImports.sort()
+    runtimeProcImports.sort()
     assert.deepEqual(
-      runtimeProcImports.toSorted(),
-      [
-        "claim_signal",
-        "clock_nanosleep",
-        "fd_cloexec",
-        "fd_dup",
-        "prlimit",
-        "signal",
-        "signal_mask",
-      ]
-        .concat(validatePreparedProgram(derivation, bytes).imports)
-        .toSorted(),
+      runtimeProcImports,
+      expectedImports,
       "tar must import only the waffle-process.o profile, libc signal/abort paths and the interrupt instrumentation from runtime_proc",
     )
     const runtimeFsImports = imports

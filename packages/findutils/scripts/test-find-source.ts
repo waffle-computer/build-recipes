@@ -24,7 +24,9 @@ test("find source receipt covers the license, manifest, every source file and pa
   const actual = (await readdir(resolve(root, receipt.vendor), { recursive: true }))
     .filter((path) => path.endsWith(".rs") || path === "Cargo.toml" || path === "LICENSE")
     .toSorted()
-  assert.deepEqual(actual, Object.keys(receipt.files).toSorted())
+  const expected = Object.keys(receipt.files)
+  expected.sort()
+  assert.deepEqual(actual, expected)
   for (const [path, digest] of Object.entries(receipt.files)) {
     const bytes: Uint8Array = await readFile(resolve(root, receipt.vendor, path))
     assert.equal(createHash("sha256").update(bytes).digest("hex"), digest, path)

@@ -40,7 +40,9 @@ export function sourceCredits(root: string, files: readonly string[]): string[] 
     .filter(hasCommentSyntax)
     .flatMap((path) => sourceComments(path, readSourceText(join(root, path))))
     .flatMap((comment) => commentProse(comment).match(CREDIT) ?? [])
-  return Array.from(new Set(credits)).toSorted()
+  const uniqueCredits = Array.from(new Set(credits))
+  uniqueCredits.sort()
+  return uniqueCredits
 }
 
 /** Fail unless the lock accounts for exactly the credits in the source a build compiles. */
@@ -49,9 +51,12 @@ export function verifyCredits(
   listed: Readonly<Record<string, string>>,
   source: { readonly root: string; readonly files: readonly string[] },
 ): void {
+  const actual = sourceCredits(source.root, source.files)
+  const expected = Object.keys(listed)
+  expected.sort()
   assert.deepEqual(
-    sourceCredits(source.root, source.files),
-    Object.keys(listed).toSorted(),
+    actual,
+    expected,
     `${library} credits other code than its lock lists; check which license that code needs`,
   )
 }

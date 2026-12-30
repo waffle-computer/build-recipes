@@ -35,7 +35,8 @@ test("btop SPDX closure binds all shipped license texts, bundled sources and pin
     }
     writeFileSync(join(scratch, "btop.wasm"), "guest")
     writeFileSync(join(scratch, "btop-NOTICES.txt"), notices())
-    const names = Array.from(admittedLicenseFilenamesForFamily(family)).toSorted()
+    const names = Array.from(admittedLicenseFilenamesForFamily(family))
+    names.sort()
     const artifacts = names.concat("btop.wasm").map((path) => {
       const bytes = readFileSync(join(scratch, path))
       return { path, bytes: bytes.length, sha256: sha256Hex(bytes) }

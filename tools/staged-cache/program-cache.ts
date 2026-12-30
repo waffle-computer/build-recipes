@@ -352,7 +352,9 @@ function expectedDistFileNames(spec: FamilySnapshotSpec, recipeFiles: readonly s
       names.add(`${rel}.br`)
     }
   }
-  return Array.from(names).toSorted()
+  const orderedNames = Array.from(names)
+  orderedNames.sort()
+  return orderedNames
 }
 
 function expectedRawFileNames(spec: FamilySnapshotSpec): string[] {
