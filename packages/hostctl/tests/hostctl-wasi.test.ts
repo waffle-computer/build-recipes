@@ -2,7 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import { RedirectKind, Signal, type Redirect } from "../../../tools/acceptance/launch.ts"
+import { PIPE_IS_FULL, RedirectKind, Signal, type Redirect } from "../../../tools/acceptance/launch.ts"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import { withProgramAcceptance, type RunningProgram } from "../../../tools/acceptance/session.ts"
 import {
@@ -36,8 +36,7 @@ const STDOUT = 1
 const STREAM_CHUNK_BYTES = 4096
 /** Four times what a pipe holds. */
 const STREAM_CHUNK_COUNT = 64
-/** How long the host's writes stand still before the program counts as stuck. */
-const STUCK_MS = 250
+const OUTPUT_POLL_MS = 5
 
 interface ReceivedHostRequest {
   readonly cmd: string
@@ -291,7 +290,7 @@ async function runSigintCancelTest(runtime: Runtime): Promise<void> {
 /** Runs `body` while `pkg list` writes to another pipe than the test's own. */
 function withPkgList(
   runtime: Runtime,
-  kind: Extract<Redirect["kind"], "broken-pipe" | "unread-pipe">,
+  redirects: readonly Redirect[],
   body: (pkg: RunningProgram) => Promise<void>,
 ): Promise<void> {
   const options = { runtime, packages: [], launcher: launcherPackage() }
@@ -302,7 +301,7 @@ function withPkgList(
         argv: ["pkg", "list"],
         cwd: "/",
         env: { PATH: "/usr/bin:/bin", PWD: "/" },
-        redirects: [{ kind, fd: STDOUT }],
+        redirects,
       }),
     ),
   )
@@ -317,7 +316,8 @@ async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
     cancelled.resolve(outcome.cancelled)
   })
   try {
-    await withPkgList(runtime, RedirectKind.BROKEN_PIPE, async (pkg) => {
+    const broken = [{ kind: RedirectKind.BROKEN_PIPE, fd: STDOUT }]
+    await withPkgList(runtime, broken, async (pkg) => {
       expect(await pkg.exit).toMatchObject({ kind: EXIT_KIND.EXITED, code: 141 })
       expect(await cancelled.promise).toBe(true)
     })
@@ -326,26 +326,19 @@ async function runBrokenStdoutPipeTest(runtime: Runtime): Promise<void> {
   }
 }
 
-/** Resolves once something was sent and no more goes through. */
-async function standsStill(sent: () => number): Promise<void> {
-  for (;;) {
-    const before = sent()
-    await Bun.sleep(STUCK_MS)
-    if (before > 0 && sent() === before) return
-  }
+async function stdoutIsFull(pkg: RunningProgram): Promise<void> {
+  while (DECODER.decode(pkg.output().stderr) !== PIPE_IS_FULL) await Bun.sleep(OUTPUT_POLL_MS)
 }
 
 async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
   // The host may read the cancel only after the program has ended.
   const cancelled = Promise.withResolvers<boolean>()
-  let sent = 0
   const payload = "x".repeat(STREAM_CHUNK_BYTES)
   const server = await startMockHostServer(runtime, async ({ sendFrame, waitForCancelOrClose }) => {
     const cancelPromise = waitForCancelOrClose()
     const stream = async () => {
       for (let i = 0; i < STREAM_CHUNK_COUNT; i += 1) {
         await sendFrame({ type: "stdout", data: payload })
-        sent += 1
       }
       await sendFrame({ type: "exit", code: 0 })
     }
@@ -357,12 +350,16 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
   })
   try {
     // Its pipe holds less than the host sends, so it cannot reach the host's exit frame.
-    await withPkgList(runtime, RedirectKind.UNREAD_PIPE, async (pkg) => {
-      await standsStill(() => sent)
+    const unread = [
+      { kind: RedirectKind.UNREAD_PIPE, fd: STDOUT },
+      { kind: RedirectKind.REPORT_FULL, fd: STDOUT },
+    ]
+    await withPkgList(runtime, unread, async (pkg) => {
+      await stdoutIsFull(pkg)
       await pkg.signal(Signal.SIGINT)
       const { kind, code } = await pkg.exit
       const stderr = DECODER.decode(pkg.output().stderr)
-      expect({ kind, code, stderr }).toEqual({ kind: EXIT_KIND.EXITED, code: 130, stderr: "" })
+      expect({ kind, code, stderr }).toEqual({ kind: EXIT_KIND.EXITED, code: 130, stderr: PIPE_IS_FULL })
       expect(await cancelled.promise).toBe(true)
     })
   } finally {

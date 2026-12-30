@@ -7,6 +7,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,9 @@
 
 extern char **environ;
 
-enum { NOT_FOUND = 127, CHUNK = 4096 };
+enum { NOT_FOUND = 127, CHUNK = 4096, FIRST_FREE = 3, LAST_FREE = 15, POLL_US = 1000 };
+
+static char *self;
 
 static void fail(const char *what) {
   dprintf(2, "launcher: %s: %s\n", what, strerror(errno));
@@ -85,6 +88,27 @@ static void unread_pipe(char *rest) {
   place(ends[1], to);
 }
 
+/* Starts this program again, to say when the pipe behind a descriptor is full. */
+static void report_full(char *rest) {
+  char step[32];
+  pid_t child;
+  char *words[] = {self, step, NULL};
+  snprintf(step, sizeof step, "await-full:%s", rest);
+  errno = posix_spawn(&child, self, NULL, NULL, words, environ);
+  if (errno) fail(self);
+}
+
+static void await_full(char *rest) {
+  struct pollfd out = {.fd = (int)number(&rest, 10), .events = POLLOUT};
+  int ready;
+  /* It must not be the one that keeps the pipe's other end open. */
+  for (int fd = FIRST_FREE; fd <= LAST_FREE; fd++) close(fd);
+  while ((ready = poll(&out, 1, 0)) > 0 && out.revents == POLLOUT) usleep(POLL_US);
+  if (ready < 0) fail("poll");
+  if (!ready) dprintf(2, "pipe is full\n");
+  _exit(0);
+}
+
 static void step(char *text) {
   char *rest = strchr(text, ':');
   if (!rest) fail(text);
@@ -94,6 +118,8 @@ static void step(char *text) {
   else if (!strcmp(text, "pipe")) filled_pipe(rest);
   else if (!strcmp(text, "broken-pipe")) broken_pipe(rest);
   else if (!strcmp(text, "unread-pipe")) unread_pipe(rest);
+  else if (!strcmp(text, "report-full")) report_full(rest);
+  else if (!strcmp(text, "await-full")) await_full(rest);
   else if (!strcmp(text, "umask")) umask((mode_t)number(&rest, 8));
   else {
     errno = EINVAL;
@@ -116,6 +142,7 @@ static void run(char **words, int count) {
 
 int main(int argc, char **argv) {
   int at = 1;
+  self = argv[0];
   while (at < argc && strcmp(argv[at], "--")) {
     char *text = argv[at++];
     int count = strncmp(text, "run:", 4) ? 0 : atoi(text + 4);

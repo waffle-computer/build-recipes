@@ -18,7 +18,11 @@ export const RedirectKind = {
   BROKEN_PIPE: "broken-pipe",
   /** A pipe that stays open unread, so writes to it wait once it is full. */
   UNREAD_PIPE: "unread-pipe",
+  /** Not a new descriptor: another process writes `PIPE_IS_FULL` to stderr once the descriptor's pipe is full. */
+  REPORT_FULL: "report-full",
 } as const
+
+export const PIPE_IS_FULL = "pipe is full\n"
 
 export type Redirect =
   | { readonly kind: typeof RedirectKind.CLOSE; readonly fd: number }
@@ -30,7 +34,10 @@ export type Redirect =
     }
   | { readonly kind: typeof RedirectKind.PIPE; readonly fd: number; readonly path: string }
   | {
-      readonly kind: typeof RedirectKind.BROKEN_PIPE | typeof RedirectKind.UNREAD_PIPE
+      readonly kind:
+        | typeof RedirectKind.BROKEN_PIPE
+        | typeof RedirectKind.UNREAD_PIPE
+        | typeof RedirectKind.REPORT_FULL
       readonly fd: number
     }
 
@@ -56,6 +63,7 @@ function redirectStep(redirect: Redirect): string {
     case RedirectKind.CLOSE:
     case RedirectKind.BROKEN_PIPE:
     case RedirectKind.UNREAD_PIPE:
+    case RedirectKind.REPORT_FULL:
       return `${redirect.kind}:${redirect.fd}`
     case RedirectKind.READ:
       return `${redirect.kind}:${redirect.fd}:${redirect.offset ?? 0}:${redirect.path}`
