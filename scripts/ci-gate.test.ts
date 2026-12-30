@@ -70,7 +70,8 @@ function runGate({ blenderIsOut = true, asked = true, results = {} }: GateCase) 
 
 describe("the CI gate", () => {
   test("reads the result of every job", () => {
-    expect(Array.from(resultVariables.keys()).toSorted()).toEqual(needs.toSorted())
+    const read = Array.from(resultVariables.keys())
+    expect(read.sort()).toEqual(needs.toSorted())
     expect(planned.length).toBeGreaterThan(0)
   })
 

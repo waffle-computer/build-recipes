@@ -120,10 +120,7 @@ export function compareDate(wasm: string, native?: string) {
         fixture.kind === "unsupported"
           ? undefined
           : completed(runGnuDate(oracle.path, fixture.args, options), fixture.name)
-      const actual = completed(
-        runGuest(wasm, fixture.args, options, fixture.tz),
-        fixture.name,
-      )
+      const actual = completed(runGuest(wasm, fixture.args, options, fixture.tz), fixture.name)
       compareOutput(fixture, actual, expected)
       if (native && fixture.kind !== "unsupported")
         compareOutput(
@@ -161,10 +158,7 @@ function compareCurrent(wasm: string, cwd: string, gnu: string) {
       runGnuDate(gnu, ["-d", fixedTime.epoch].concat(fixture.args), options),
       fixture.name,
     )
-    const actual = completed(
-      runGuest(wasm, fixture.args, options),
-      fixture.name,
-    )
+    const actual = completed(runGuest(wasm, fixture.args, options), fixture.name)
     compareOutput({ ...fixture, status: 0 }, actual, expected)
     return {
       name: fixture.name,
@@ -178,9 +172,6 @@ function compareCurrent(wasm: string, cwd: string, gnu: string) {
 
 if (process.argv[1] && resolve(process.argv[1]) === script) {
   const [mode, path, native] = process.argv.slice(2)
-  assert.ok(
-    mode === "--compare" && path,
-    "Use --compare /absolute/date.wasm [native-date]",
-  )
+  assert.ok(mode === "--compare" && path, "Use --compare /absolute/date.wasm [native-date]")
   console.log(JSON.stringify(compareDate(path, native), null, 2))
 }
