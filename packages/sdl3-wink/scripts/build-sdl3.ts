@@ -190,6 +190,7 @@ function computeSdlBuildKey(
       portedLicenses: sourcesLock.upstreams.sdl3.portedLicenses,
       excludedLicenses: sourcesLock.upstreams.sdl3.excludedLicenses,
       packageLicenses: PACKAGE_LICENSE_FILES.map((path) => sha256File(join(packageRoot, path))),
+      script: sha256File(import.meta.filename),
       noticeTool: noticeToolDigest(),
       sdkPath,
       sysrootPath,

@@ -52,9 +52,9 @@ export function ripgrepNotices(source: string, env: NodeJS.ProcessEnv): string {
       if (!byKey.has(key)) byKey.set(key, pkg)
     }
   }
-  const ordered = Array.from(byKey.entries())
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([, pkg]) => pkg)
+  const entries = Array.from(byKey.entries())
+  entries.sort(([left], [right]) => left.localeCompare(right))
+  const ordered = entries.map(([, pkg]) => pkg)
   return [
     "# Ripgrep third-party notices\n",
     formatNoticeSections(ordered.flatMap(cargoNoticeSections)),

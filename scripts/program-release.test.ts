@@ -822,20 +822,19 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
         .concat(licenseMeta.extraLicenseFiles)
         .map((entry): [string, string] => [entry.sourceRelative, entry.publicFilename]),
     ]
-    const publicFiles: FamilyBundlePublicFile[] = publicFileList
-      .map(([logicalPath, filename]) => {
-        const bytes = readFileSync(join(publicDir, filename))
-        const mediaType = expectedMediaTypeForFilename(filename)
-        assert.ok(mediaType, `Missing media type for ${filename}`)
-        return {
-          logicalPath,
-          filename,
-          bytes: bytes.byteLength,
-          sha256: sha256Hex(bytes),
-          mediaType,
-        }
-      })
-      .toSorted((left, right) => left.filename.localeCompare(right.filename))
+    const publicFiles: FamilyBundlePublicFile[] = publicFileList.map(([logicalPath, filename]) => {
+      const bytes = readFileSync(join(publicDir, filename))
+      const mediaType = expectedMediaTypeForFilename(filename)
+      assert.ok(mediaType, `Missing media type for ${filename}`)
+      return {
+        logicalPath,
+        filename,
+        bytes: bytes.byteLength,
+        sha256: sha256Hex(bytes),
+        mediaType,
+      }
+    })
+    publicFiles.sort((left, right) => left.filename.localeCompare(right.filename))
 
     const spdx = collectFamilySpdxClosure({
       family: FAMILY.AWK,

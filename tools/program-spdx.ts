@@ -286,7 +286,8 @@ export function normalizeUpstreamLicenseLabel(label: string): string {
 }
 
 export function combineEffectiveSpdx(branches: readonly string[]): string {
-  const unique = Array.from(new Set(branches)).toSorted()
+  const unique = Array.from(new Set(branches))
+  unique.sort()
   assert.ok(unique.length > 0, "SPDX closure has no selected license branches")
   return unique.join(" AND ")
 }
@@ -341,7 +342,8 @@ function evaluateNode(
   const left = evaluateNode(node.left, policy, rejected)
   const right = evaluateNode(node.right, policy, rejected)
   if (!left || !right) return undefined
-  const branches = Array.from(new Set(left.branches.concat(right.branches))).toSorted()
+  const branches = Array.from(new Set(left.branches.concat(right.branches)))
+  branches.sort()
   const category: LicenseCategory =
     left.category === LICENSE_CATEGORY.COPYLEFT || right.category === LICENSE_CATEGORY.COPYLEFT
       ? LICENSE_CATEGORY.COPYLEFT
@@ -358,7 +360,9 @@ export function evaluateSpdxExpression(
   const rejected = new Set<string>()
   const choice = evaluateNode(ast, policy, rejected)
   if (!choice) {
-    const denied = Array.from(rejected).toSorted().join(", ")
+    const deniedBranches = Array.from(rejected)
+    deniedBranches.sort()
+    const denied = deniedBranches.join(", ")
     throw new Error(
       `${context}: no permitted SPDX branch for "${expression.trim()}" under policy "${policy}" (disallowed: ${denied || "unknown"})`,
     )

@@ -271,7 +271,11 @@ function sortTrace(
       withoutNumbers(logged),
     )
   }
-  return { files: Array.from(read).toSorted(), generated: Array.from(others).toSorted() }
+  const sourceFiles = Array.from(read)
+  sourceFiles.sort()
+  const generated = Array.from(others)
+  generated.sort()
+  return { files: sourceFiles, generated }
 }
 
 /** Fail when a build compiled a file that neither the upstream's list nor its build accounts for. */

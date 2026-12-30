@@ -199,14 +199,16 @@ function listUndefinedSymbols(sdkPath: string, archivePath: string): string[] {
       maxBuffer: NM_MAX_BUFFER_BYTES,
     },
   )
-  return Array.from(
+  const symbols = Array.from(
     new Set(
       out
         .split("\n")
         .map((line) => line.trim())
         .filter((line) => line.length > 0 && !line.endsWith(":")),
     ),
-  ).toSorted()
+  )
+  symbols.sort()
+  return symbols
 }
 
 /* libepoxy.a resolves GL only through Wink: no loader, EGL, GLX, WGL or direct gl* references. */

@@ -150,30 +150,30 @@ function parseArchive(
 
 function parsePythonPackages(value: unknown): readonly PythonPackage[] {
   assert.ok(value !== null && typeof value === "object", `${LABEL} pythonPackages`)
-  return Object.keys(value)
-    .toSorted()
-    .map((name) => {
-      const entry = (value as Record<string, unknown>)[name]
-      const label = `${LABEL} pythonPackages.${name}`
-      const pin = assertPlainObject(entry, label, ARCHIVE_FIELDS.concat("licenses"))
-      const archive = parseArchive(pin, name, label)
-      const version = assertNonEmptyString(pin.version, `${label} version`)
-      const licenses = parseFiles(pin.licenses, `${label} licenses`)
-      const directory = `${name.replaceAll("-", "_")}-${version}.dist-info/`
-      for (const { path } of licenses) {
-        assert.ok(
-          path.startsWith(directory) && !path.split("/").includes(".."),
-          `${label} license path: ${path}`,
-        )
-      }
-      return {
-        name,
-        version,
-        licenses,
-        spdx: assertNonEmptyString(pin.spdx, `${label} spdx`),
-        archive,
-      }
-    })
+  const names = Object.keys(value)
+  names.sort()
+  return names.map((name) => {
+    const entry = (value as Record<string, unknown>)[name]
+    const label = `${LABEL} pythonPackages.${name}`
+    const pin = assertPlainObject(entry, label, ARCHIVE_FIELDS.concat("licenses"))
+    const archive = parseArchive(pin, name, label)
+    const version = assertNonEmptyString(pin.version, `${label} version`)
+    const licenses = parseFiles(pin.licenses, `${label} licenses`)
+    const directory = `${name.replaceAll("-", "_")}-${version}.dist-info/`
+    for (const { path } of licenses) {
+      assert.ok(
+        path.startsWith(directory) && !path.split("/").includes(".."),
+        `${label} license path: ${path}`,
+      )
+    }
+    return {
+      name,
+      version,
+      licenses,
+      spdx: assertNonEmptyString(pin.spdx, `${label} spdx`),
+      archive,
+    }
+  })
 }
 
 function parseTestData(value: unknown): TestDataPin {

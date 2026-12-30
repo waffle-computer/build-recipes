@@ -442,9 +442,10 @@ function verifyCorrespondingSourceBinding(
       `${source.filename}: archived file sha256 mismatch for ${relPath}`,
     )
   }
-  const actualArchivePaths = Array.from(parsed.files.keys())
-    .filter((entryPath) => entryPath !== SOURCE_MANIFEST_FILENAME)
-    .toSorted()
+  const actualArchivePaths = Array.from(parsed.files.keys()).filter(
+    (entryPath) => entryPath !== SOURCE_MANIFEST_FILENAME,
+  )
+  actualArchivePaths.sort()
   assert.deepEqual(
     declaredPaths.toSorted(),
     actualArchivePaths,

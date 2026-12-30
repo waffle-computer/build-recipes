@@ -103,7 +103,9 @@ function readHeaders(directory: string): string[] {
 }
 
 function distinct(values: readonly string[]): string[] {
-  return Array.from(new Set(values)).toSorted()
+  const unique = Array.from(new Set(values))
+  unique.sort()
+  return unique
 }
 
 /** Read what the traced compilers logged, without the headers under `externalRoots`. */

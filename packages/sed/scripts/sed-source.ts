@@ -12,7 +12,9 @@ export function verifySedSource(root: string) {
     .filter((name) => name.endsWith(".rs"))
     .map((name) => `src/${name}`)
     .toSorted()
-  assert.deepEqual(actual, Object.keys(receipt.files).toSorted(), "sed source file set changed")
+  const expected = Object.keys(receipt.files)
+  expected.sort()
+  assert.deepEqual(actual, expected, "sed source file set changed")
   for (const [path, hash] of Object.entries(receipt.files)) {
     const bytes = readFileSync(resolve(directory, path))
     assert.equal(createHash("sha256").update(bytes).digest("hex"), hash, path)

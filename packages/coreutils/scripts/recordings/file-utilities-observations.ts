@@ -48,7 +48,11 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function record(value: unknown, keys?: string[]): Record<string, unknown> {
   assert.ok(isObject(value), "observation record")
-  if (keys) assert.deepEqual(Object.keys(value).toSorted(), keys.toSorted(), "record keys")
+  if (keys) {
+    const actualKeys = Object.keys(value)
+    actualKeys.sort()
+    assert.deepEqual(actualKeys, keys.toSorted(), "record keys")
+  }
   return value
 }
 

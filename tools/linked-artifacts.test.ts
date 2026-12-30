@@ -32,7 +32,11 @@ import {
 describe("linked program import contracts", () => {
   test("matches every release (family, programId, target) pair and enforces route-owned fork policy", () => {
     const families = new Set(LINKED_ARTIFACTS.map((route) => route.packageName))
-    expect(Array.from(families).toSorted()).toEqual(Array.from(RELEASE_FAMILIES).toSorted())
+    const actualFamilies = Array.from(families)
+    actualFamilies.sort()
+    const expectedFamilies = Array.from(RELEASE_FAMILIES)
+    expectedFamilies.sort()
+    expect(actualFamilies).toEqual(expectedFamilies)
 
     let canonicalCount = 0
     for (const family of CANONICAL_FAMILIES) {
@@ -54,7 +58,11 @@ describe("linked program import contracts", () => {
         declaredKeys.add(key)
       }
     }
-    expect(Array.from(linkedImports.keys()).toSorted()).toEqual(Array.from(declaredKeys).toSorted())
+    const actualKeys = Array.from(linkedImports.keys())
+    actualKeys.sort()
+    const expectedKeys = Array.from(declaredKeys)
+    expectedKeys.sort()
+    expect(actualKeys).toEqual(expectedKeys)
 
     const blenderRoute = findLinkedRoute(FAMILY.BLENDER, BLENDER_PROGRAM_ID, WASI_THREADS_TARGET)
     expect(blenderRoute?.id).toBe(BLENDER_LINKED_ROUTE_ID)

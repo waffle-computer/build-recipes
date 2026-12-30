@@ -106,11 +106,11 @@ export function verifyNativeChecksums(root = checksumOracleRoot): NativeChecksum
   assert.deepEqual(saved.makeTargets, makeTargets, "Native GNU checksum make targets changed")
   assert.deepEqual(saved.builtExecutables, programs, "Native GNU checksum build inventory changed")
   assert.match(String(saved.configHeaderSha256), /^[a-f0-9]{64}$/)
-  assert.deepEqual(
-    readdirSync(root).toSorted(),
-    [metadataName].concat(programs).toSorted(),
-    "Native GNU checksum cache holds unexpected files",
-  )
+  const actualFiles = readdirSync(root)
+  actualFiles.sort()
+  const expectedFiles = [metadataName].concat(programs)
+  expectedFiles.sort()
+  assert.deepEqual(actualFiles, expectedFiles, "Native GNU checksum cache holds unexpected files")
   const binaries = record(saved.binaries)
   assert.deepEqual(Object.keys(binaries), programs)
   const utilities = Object.fromEntries(

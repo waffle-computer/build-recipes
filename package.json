@@ -21,7 +21,7 @@
     "aws4fetch": "1.0.20"
   },
   "devDependencies": {
-    "@shaulavo/standards": "0.2.20",
+    "@shaulavo/standards": "0.2.24",
     "@types/bun": "^1.4.3",
     "@types/node": "^25.0.0",
     "oxc-parser": "0.161.0",

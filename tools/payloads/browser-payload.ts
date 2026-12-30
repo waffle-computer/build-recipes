@@ -616,7 +616,9 @@ export async function hydrateMountedPayloads(
     collectMountedTargets(payload, resolved, directories)
   }
   assertNoFileDirectoryCollisions(new Set(resolved.keys()), "mounted payloads")
-  for (const dir of Array.from(directories).toSorted()) {
+  const orderedDirectories = Array.from(directories)
+  orderedDirectories.sort()
+  for (const dir of orderedDirectories) {
     await filesystem.mkdirp(dir)
   }
   const entries = Array.from(resolved.entries())

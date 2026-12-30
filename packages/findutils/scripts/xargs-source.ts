@@ -18,12 +18,9 @@ export function verifyXargsSource(root: string) {
   assert.equal(receipt.revision, "505421d4e03586efeb7b9c55adf057599e192e0a")
   const sources = readdirSync(resolve(directory, "src"), { recursive: true, encoding: "utf8" })
   assert.deepEqual(sources, ["lib.rs"], "xargs source file set changed")
-  assert.deepEqual(Object.keys(receipt.files).toSorted(), [
-    "Cargo.toml",
-    "LICENSE",
-    "src/lib.rs",
-    "wasi.patch",
-  ])
+  const files = Object.keys(receipt.files)
+  files.sort()
+  assert.deepEqual(files, ["Cargo.toml", "LICENSE", "src/lib.rs", "wasi.patch"])
   for (const [path, hash] of Object.entries(receipt.files)) {
     assert.equal(
       createHash("sha256")

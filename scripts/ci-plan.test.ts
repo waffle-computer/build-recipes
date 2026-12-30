@@ -513,6 +513,8 @@ describe("ci-plan matrix selection", () => {
       name,
       [job.needs?.toSorted() ?? [], job.strategy ? job.strategy["max-parallel"] : 1],
     ])
+    const dependencies = Object.keys(jobs).filter((job) => job !== "gate")
+    dependencies.sort()
     expect(Object.fromEntries(layout)).toEqual({
       plan: [[], 1],
       tools: [["plan"], budget.ciToolsJobs],
@@ -527,12 +529,7 @@ describe("ci-plan matrix selection", () => {
       ],
       browser: [["build-family", "plan"], budget.ciBrowserJobs],
       "pair-qualify": [["build-family", "plan"], budget.ciPairJobs],
-      gate: [
-        Object.keys(jobs)
-          .filter((job) => job !== "gate")
-          .toSorted(),
-        1,
-      ],
+      gate: [dependencies, 1],
     })
   })
 

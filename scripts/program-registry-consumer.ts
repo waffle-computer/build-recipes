@@ -547,7 +547,9 @@ function matchedRefusalReasons(
       matched.add(entry.reason)
     }
   }
-  return Array.from(matched).toSorted()
+  const reasons = Array.from(matched)
+  reasons.sort()
+  return reasons
 }
 
 /**

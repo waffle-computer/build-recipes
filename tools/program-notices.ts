@@ -189,10 +189,9 @@ export function cargoNoticeSections(pkg: Record<string, unknown>): NoticeSection
 }
 
 function formatNotices(packages: ReadonlyMap<string, Record<string, unknown>>): string {
-  return Array.from(packages.keys())
-    .toSorted()
-    .map((id) => formatNoticeSections(cargoNoticeSections(packages.get(id)!)))
-    .join("\n")
+  const ids = Array.from(packages.keys())
+  ids.sort()
+  return ids.map((id) => formatNoticeSections(cargoNoticeSections(packages.get(id)!))).join("\n")
 }
 
 export function rustDependencyNotices(metadata: unknown, roots: readonly string[]): string {

@@ -187,7 +187,9 @@ test("identical borrowed files and modified files survive disposal, created unch
   const first = state.payload.dispose()
   assert.equal(state.payload.dispose(), first)
   await first
-  assert.deepEqual(Array.from(state.files.keys()).toSorted(), [
+  const remaining = Array.from(state.files.keys())
+  remaining.sort()
+  assert.deepEqual(remaining, [
     `${LIBRARY}/__pycache__/caller.pyc`,
     `${LIBRARY}/empty.py`,
     `${LIBRARY}/os.py`,

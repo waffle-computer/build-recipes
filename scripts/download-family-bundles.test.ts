@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
+  downloadAndExtractSingleArtifact,
   familyArtifactName,
   parseCliArgs,
   selectAttemptFamilyArtifacts,
@@ -252,4 +256,30 @@ describe("download-family-bundles CLI, attempt selection, and ZIP verification",
     ])
     expect(() => verifyZipArchiveBytes(symlinkZip)).toThrow(/symlink entry/)
   })
+})
+
+test.each(["success", "failure"])("keeps the sibling ZIP on extraction %s", async (outcome) => {
+  const root = mkdtempSync(join(tmpdir(), "waffle-download-"))
+  try {
+    const dest = join(root, "release")
+    const sibling = join(root, "release.zip")
+    writeFileSync(sibling, "unrelated archive")
+    const zip = buildSyntheticZip([{ name: "assets/catalog.json" }])
+    // Break the local header while keeping the verified central directory intact.
+    if (outcome === "failure") zip[0] = 0
+    const artifact = {
+      ...makeArtifact(1, "assembled", { digest: sha256Digest(zip) }),
+      archive_download_url: `data:application/zip;base64,${Buffer.from(zip).toString("base64")}`,
+    }
+    const download = downloadAndExtractSingleArtifact(artifact, "fixture", dest)
+    if (outcome === "failure") {
+      await expect(download).rejects.toThrow(/unzip/)
+    } else {
+      await download
+      expect(readFileSync(join(dest, "assets/catalog.json"))).toHaveLength(0)
+    }
+    expect(readFileSync(sibling, "utf8")).toBe("unrelated archive")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

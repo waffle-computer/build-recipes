@@ -263,8 +263,9 @@ function assertFamilyProgramArtifactsPresent(
   const actualIds = artifacts
     .filter((artifact) => wasmFile.test(artifact.path) && !isProgramCopiesFile(artifact.path))
     .map((artifact) => basename(artifact.path, ".wasm"))
-    .toSorted()
-  const expectedIds = Array.from(RELEASE_PROGRAMS[family]).toSorted()
+  actualIds.sort()
+  const expectedIds = Array.from(RELEASE_PROGRAMS[family])
+  expectedIds.sort()
   assert.deepEqual(
     actualIds,
     expectedIds,
@@ -500,7 +501,9 @@ function collectCargoComponents(
   const coveredTargets = new Set<WasiTarget>()
   for (const graph of graphs) {
     const selected = collectGraphSelectedPackages(graph, family, coveredTargets)
-    for (const id of Array.from(selected.keys()).toSorted()) {
+    const selectedIds = Array.from(selected.keys())
+    selectedIds.sort()
+    for (const id of selectedIds) {
       if (seenIds.has(id)) continue
       seenIds.add(id)
       const component = buildCargoSpdxComponent(
@@ -536,15 +539,18 @@ function collectCargoComponents(
       }
     }
   }
-  const expectedTargets = Array.from(requiredTargetsForFamily(family)).toSorted()
+  const expectedTargets = Array.from(requiredTargetsForFamily(family))
+  expectedTargets.sort()
+  const actualTargets = Array.from(coveredTargets)
+  actualTargets.sort()
   assert.deepEqual(
-    Array.from(coveredTargets).toSorted(),
+    actualTargets,
     expectedTargets,
     `${family}: Cargo graph targets must cover all required family targets`,
   )
-  return Array.from(byNameVersion.keys())
-    .toSorted()
-    .map((key) => byNameVersion.get(key)!)
+  const keys = Array.from(byNameVersion.keys())
+  keys.sort()
+  return keys.map((key) => byNameVersion.get(key)!)
 }
 
 export function assertUniqueSpdxComponents(
@@ -649,7 +655,8 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
 
   const allBranches = Array.from(
     new Set(components.flatMap((component) => component.selectedBranches)),
-  ).toSorted()
+  )
+  allBranches.sort()
   const declaredBranchSet = new Set(allBranches)
   for (const marker of options.embeddedLicenseMarkers ?? []) {
     const evaluation = evaluateSpdxExpression(
@@ -684,9 +691,8 @@ export function collectFamilySpdxClosure(options: CollectSpdxClosureOptions): Pa
       componentCount: components.length,
     }))
 
-  const licenseTexts = Array.from(licenseRegistry.values()).toSorted((left, right) =>
-    left.path.localeCompare(right.path),
-  )
+  const licenseTexts = Array.from(licenseRegistry.values())
+  licenseTexts.sort((left, right) => left.path.localeCompare(right.path))
 
   return {
     schema: SPDX_CLOSURE_SCHEMA,

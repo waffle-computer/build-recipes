@@ -34,7 +34,9 @@ export function failedCases(output: string): readonly string[] {
     parameters === undefined ? name! : `${name} ${parameters}`,
   )
   const mesh = Array.from(output.matchAll(MESH_TEST_FAILURE), ([, name]) => name!)
-  return Array.from(new Set(unittest.concat(mesh))).toSorted()
+  const failures = Array.from(new Set(unittest.concat(mesh)))
+  failures.sort()
+  return failures
 }
 
 function ending(output: string): string {

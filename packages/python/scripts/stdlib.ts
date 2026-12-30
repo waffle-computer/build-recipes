@@ -43,6 +43,7 @@ const generatedFiles = [
   "_sysconfigdata__wasi_wasm32-wasi.py",
   "build-details.json",
 ].map((name) => `${GENERATED_DIRECTORY}/${name}`)
+generatedFiles.sort()
 // 2,643 upstream Lib files minus 2,012 pruned (Lib/test, Lib/idlelib, Lib/tkinter, Lib/turtledemo)
 // = 631 selected Lib files, plus the four generated files.
 export const pythonLibFileCount = 631
@@ -233,7 +234,9 @@ export function assertPythonProducerReceipt(directory: string, original: Buffer,
   assert.equal(receipt.sourcePatch, undefined, "Legacy CPython PWD startup patch must be absent")
   assert.equal(receipt.payloadFiles, pythonFileCount, "Selected CPython stdlib payload file count")
   const assets = record(receipt.assets)
-  assert.deepEqual(Object.keys(assets).toSorted(), producerAssets, "Python producer asset set")
+  const assetNames = Object.keys(assets)
+  assetNames.sort()
+  assert.deepEqual(assetNames, producerAssets, "Python producer asset set")
   const interpreterBytes = count(receipt.interpreterBytes, "interpreterBytes")
   const archiveBytes = count(receipt.archiveBytes, "archiveBytes")
   const inventory = {

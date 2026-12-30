@@ -151,7 +151,8 @@ export function verifyWafflifyArchiveBytes(
   if (parsed.directories.size > 0) {
     throw new Error(`${lock.wafflify.filename} must not contain directories`)
   }
-  const actualNames = Array.from(parsed.files.keys()).toSorted()
+  const actualNames = Array.from(parsed.files.keys())
+  actualNames.sort()
   const expectedNames = EXPECTED_ARCHIVE_MEMBERS.toSorted()
   if (
     actualNames.length !== expectedNames.length ||

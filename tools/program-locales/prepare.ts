@@ -541,15 +541,19 @@ function validateLocaleSelection(
   const selectedVersions = selection.sources.map((entry) =>
     validateLocaleSourceEntry(entry, program, ownedRevision),
   )
-  const expectedVersions = Array.from(expectedPolicy.versions).toSorted()
+  const expectedVersions = Array.from(expectedPolicy.versions)
+  expectedVersions.sort()
+  const sortedVersions = selectedVersions.toSorted()
   assert.deepEqual(
-    selectedVersions.toSorted(),
+    sortedVersions,
     expectedVersions,
     `Locale proof for ${program} must use pinned uucore ${expectedVersions.join(", ")}`,
   )
+  const sortedGeneratedVersions = Array.from(generatedVersions)
+  sortedGeneratedVersions.sort()
   assert.deepEqual(
-    selectedVersions.toSorted(),
-    Array.from(generatedVersions).toSorted(),
+    sortedVersions,
+    sortedGeneratedVersions,
     `Locale selection versions disagree with generated catalogs for ${program}`,
   )
 }

@@ -130,9 +130,9 @@ function pinnedArchives(
   owner: string,
   pins: Readonly<Record<string, ArchivePin>>,
 ): readonly PinnedUpstreamArchive[] {
-  return Object.entries(pins)
-    .toSorted(([left], [right]) => left.localeCompare(right))
-    .map(([key, pin]) => pinnedArchive(`${owner}/${key}`, pin))
+  const entries = Object.entries(pins)
+  entries.sort(([left], [right]) => left.localeCompare(right))
+  return entries.map(([key, pin]) => pinnedArchive(`${owner}/${key}`, pin))
 }
 
 function familyOwnArchives(

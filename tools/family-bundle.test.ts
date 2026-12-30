@@ -503,9 +503,8 @@ async function createValidBlenderBundle(root: string) {
     "blender-program.json",
     BLENDER_RESOURCES_FILENAME,
     "blender-NOTICES.txt",
-  ]
-    .concat(licenseFiles.map((lic) => lic.publicFilename))
-    .toSorted()
+  ].concat(licenseFiles.map((lic) => lic.publicFilename))
+  publicNames.sort()
   const admitted = admitProgramArtifacts(publicDir, {
     family: FAMILY.BLENDER,
     files: publicNames,
