@@ -74,20 +74,26 @@ function pinSmallArchive(lockPath: string, upstream: string, archiveDir: string)
   writeFileSync(join(archiveDir, cachedUpstreamArchiveFilename(pin.archiveSha256)), bytes)
 }
 
-/** Copies of less than 128 KiB stay inside the program, where no list splits them. */
-const MANY_STORES = Array.from(
-  { length: 16_000 },
-  (_, index) => `(i32.store (i32.const ${1024 + index}) (i32.const ${index * 7919}))`,
+/** Functions that fork through `$rare`. Copies of less than 128 KiB stay inside the program, where no list splits them. */
+const MANY_FORKING_FUNCTIONS = Array.from(
+  { length: 1_500 },
+  (_, index) => `(func (export "f${index}") (param i32) (result i32)
+    (call $rare)
+    (i32.store (i32.const ${1024 + index * 4}) (local.get 0))
+    (call $rare)
+    (i32.mul (local.get 0) (i32.const ${index + 3})))`,
 ).join("\n")
 
-/** One of the fork fixtures with two more functions that can be on the stack in a fork. */
+/** One of the fork fixtures with more functions that can be on the stack in a fork. */
 function compileForkingGuest(rawWasm: string, fixture: string): void {
   mkdirSync(dirname(rawWasm), { recursive: true })
   const module = readFileSync(resolve(import.meta.dirname, "../threads", fixture), "utf8").trimEnd()
-  const fork = "(drop (call $suspend (call $reserve) (call $resume)))"
+  // The store keeps the optimizer from merging $rare with a $_start that has the same body.
   const input = `${module.slice(0, -1)}
-    (func $rare (export "rare") ${fork})
-    (func $big (export "big") ${fork} ${MANY_STORES}))`
+    (func $rare (export "rare")
+      (i32.store (i32.const 512) (i32.const 1))
+      (drop (call $suspend (call $reserve) (call $resume))))
+    ${MANY_FORKING_FUNCTIONS})`
   const flags = ["-", "-g", "--enable-threads", "--enable-bulk-memory", "--emit-target-features"]
   const optimizer = programOptimizerPath(REPO_ROOT, process.env)
   execFileSync(optimizer, flags.concat("-o", rawWasm), { input })
