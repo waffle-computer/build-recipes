@@ -187,6 +187,11 @@ jobs:
         with:
           browsers: chromium
 
+      - name: Type-check the WebGPU SDK and libepoxy browser suites
+        run: |
+          bun run --cwd packages/webgpu-sdk typecheck
+          bun run --cwd packages/epoxy-wink typecheck
+
       - name: Compute the GPU stack archive key
         id: gpu-archives
         run: |
@@ -255,11 +260,11 @@ jobs:
       - name: Run C WebGPU SDK and Wayland SDK conformance suites
         run: bun test packages/webgpu-sdk/tests/webgpu-conformance.test.ts packages/webgpu-sdk/tests/wayland-sdk.test.ts
 
-      # Two suites are out, because the runtime has no windows and no graphics yet:
-      # packages/webgpu-sdk/tests/browser-e2e.test.ts and packages/epoxy-wink/tests/browser-e2e.test.ts.
-      # Both come back here once runtime.display() works.
       - name: Run Chromium adapter readiness tests
         run: bun test packages/webgpu-sdk/tests/chromium-webgpu-adapter.test.ts
+
+      - name: Run Chromium WebGPU and Wayland tests with SwiftShader
+        run: bun test packages/webgpu-sdk/tests/browser-e2e.test.ts
 
       - name: Compute exact-input Wink build key
         id: wink-key
@@ -278,6 +283,11 @@ jobs:
 
       - name: Run libepoxy provenance, offline-source and hygiene tests
         run: bun test packages/epoxy-wink/tests/epoxy-wink-unit.test.ts
+
+      - name: Run Chromium libepoxy and Wink tests with SwiftShader
+        env:
+          EPOXY_WINK_PREBUILT_DIR: packages/epoxy-wink/.build/tests
+        run: bun test packages/epoxy-wink/tests/browser-e2e.test.ts
 
       - name: Run Tint strong atomic compare-exchange translation tests
         run: bun test packages/wink/tests/wink-unit.test.ts -t "Tint SPIR-V reader strong"
