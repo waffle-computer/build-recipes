@@ -313,12 +313,12 @@ const PAGE = 64 * 1024
 const INADMISSIBLE_THREADED_MEMORY: readonly [string, TestProgramMemory][] = [
   ["a maximum above 256 MiB with no initial memory", { maxBytes: 1024 * MIB }],
   [
-    "a maximum above 256 MiB with initial memory at the 32 MiB threaded default",
-    { initialBytes: 32 * MIB, maxBytes: 256 * MIB + PAGE },
+    "a maximum above 256 MiB with initial memory at the 256 MiB program maximum",
+    { initialBytes: 256 * MIB, maxBytes: 256 * MIB + PAGE },
   ],
   [
     "a maximum above the 3.75 GiB shared-memory ceiling",
-    { initialBytes: 32 * MIB + PAGE, maxBytes: 3840 * MIB + PAGE },
+    { initialBytes: 256 * MIB + PAGE, maxBytes: 3840 * MIB + PAGE },
   ],
   [
     "initial memory above the shared-memory ceiling",
@@ -348,10 +348,10 @@ describe("static-libs test memory", () => {
     }
   })
 
-  test("a threaded maximum above 256 MiB holds once initial memory clears the 32 MiB default", () => {
-    const memory = { initialBytes: 32 * MIB + PAGE, maxBytes: 3840 * MIB }
+  test("a threaded maximum above 256 MiB holds once initial memory clears 256 MiB", () => {
+    const memory = { initialBytes: 256 * MIB + PAGE, maxBytes: 3840 * MIB }
     assert.equal(admittedTestMemory(memory, WASI_THREADS_TARGET), memory)
-    assert.equal(LARGE_TEST_MEMORY.initialBytes, 32 * MIB + PAGE)
+    assert.equal(LARGE_TEST_MEMORY.initialBytes, 256 * MIB + PAGE)
     assert.equal(admittedTestMemory(LARGE_TEST_MEMORY, WASI_THREADS_TARGET), LARGE_TEST_MEMORY)
   })
 

@@ -9,7 +9,7 @@ const MIB = 1024 * 1024
 export const BLENDER_STACK_BYTES = 8 * MIB
 /**
  * Linear memory. The runtime keeps a shared memory's large maximum only when the initial size
- * exceeds its 32 MiB threaded default; its ceiling for a shared memory is 3.75 GiB.
+ * exceeds the 256 MiB program maximum; its ceiling for a shared memory is 3.75 GiB.
  */
 export const BLENDER_INITIAL_MEMORY_BYTES = 1024 * MIB
 export const BLENDER_MAX_MEMORY_BYTES = 3840 * MIB

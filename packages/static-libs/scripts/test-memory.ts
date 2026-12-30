@@ -3,7 +3,6 @@ import {
   admittedMaximumPages,
   PROGRAM_MAX_MEMORY_BYTES,
   SHARED_MEMORY_MAX_PAGES,
-  THREAD_DEFAULT_MEMORY_PAGES,
   WASI_THREADS_TARGET,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
@@ -26,10 +25,10 @@ export const DEFAULT_TEST_MEMORY: TestProgramMemory = { maxBytes: PROGRAM_MAX_ME
 
 /**
  * For threaded upstream tests that need more than DEFAULT_TEST_MEMORY: a 2 GiB maximum, with the
- * smallest initial memory (one page past the threaded default) that makes the runtime keep it.
+ * smallest initial memory (one page past the program maximum) that makes the runtime keep it.
  */
 export const LARGE_TEST_MEMORY = {
-  initialBytes: (THREAD_DEFAULT_MEMORY_PAGES + 1) * WASM_PAGE_BYTES,
+  initialBytes: PROGRAM_MAX_MEMORY_BYTES + WASM_PAGE_BYTES,
   maxBytes: 2048 * MIB,
 } as const satisfies TestProgramMemory
 
@@ -66,11 +65,11 @@ export function admittedTestMemory(
     return chosen
   }
   const maximumPages = chosen.maxBytes / WASM_PAGE_BYTES
-  const admitted = admittedMaximumPages(initial / WASM_PAGE_BYTES, maximumPages, true)
+  const admitted = admittedMaximumPages(initial / WASM_PAGE_BYTES, maximumPages)
   assert.equal(
     admitted,
     maximumPages,
-    `Requested ${maximumPages} shared pages, runtime admits ${admitted ?? "none"} (threaded default ${THREAD_DEFAULT_MEMORY_PAGES}, ceiling ${SHARED_MEMORY_MAX_PAGES})`,
+    `Requested ${maximumPages} shared pages, runtime admits ${admitted ?? "none"} (program maximum ${PROGRAM_MAX_MEMORY_BYTES / WASM_PAGE_BYTES}, ceiling ${SHARED_MEMORY_MAX_PAGES})`,
   )
   return chosen
 }
