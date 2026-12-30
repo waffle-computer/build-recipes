@@ -9,8 +9,7 @@ xargs, and inherits its descriptors. No shell parses command strings. With no co
 A command needs a live filesystem path and executable registration on the caller's
 runtime. PATH lookup uses the caller's PATH, or `/bin:/usr/bin` when absent. Empty
 components mean cwd; commands containing a slash bypass PATH.
-The current coreutils inventory has no external echo executable. `xargs echo`
-returns 127 until a real utility is installed; it cannot call a Bash builtin.
+With an explicit `echo` operand, xargs runs the executable on PATH. It cannot call a shell builtin.
 
 ## Input and child results
 

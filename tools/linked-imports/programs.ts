@@ -111,12 +111,11 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
   [
     ["diffutils-gnu-c/diff"],
     {
-      runtime_fs:
-        "cwd_route fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",
       runtime_proc:
-        "claim_signal clock_nanosleep fd_cloexec fd_dup job_of pipe2 poll release_start_status signal signal_mask spawn start_status waitid",
+        "claim_signal clock_nanosleep fd_cloexec fd_dup pipe2 signal signal_mask spawn tty_ioctl waitid",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit",
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open path_readlink poll_oneoff proc_exit",
     },
   ],
   [
@@ -256,19 +255,19 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
   [
     ["coreutils-which-rust/which"],
     {
-      runtime_fs: "cwd_route getcwd",
-      runtime_proc: "exec_access signal",
+      runtime_fs: "fd_filestat_ext getcwd path_access path_filestat_ext",
+      runtime_proc: "signal",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_write proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_fdstat_get fd_filestat_get fd_write path_filestat_get proc_exit",
     },
   ],
   [
     ["coreutils-env-rust/env"],
     {
-      runtime_fs: "chdir cwd_route fd_filestat_ext getcwd path_filestat_ext path_open_mode",
-      runtime_proc: "exec signal",
+      runtime_fs: "chdir fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "exec signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
     },
   ],
   [
@@ -311,10 +310,10 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
   [
     ["findutils-xargs-rust/xargs"],
     {
-      runtime_fs: "cwd_route fd_filestat_ext getcwd path_open_mode",
-      runtime_proc: "job_of poll release_start_status signal spawn start_status waitid",
+      runtime_fs: "fd_filestat_ext getcwd path_open_mode",
+      runtime_proc: "signal spawn waitid",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_prestat_dir_name fd_prestat_get fd_read fd_seek fd_write path_open proc_exit random_get",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_open proc_exit random_get",
     },
   ],
   [
@@ -361,13 +360,13 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["python-cpython-c/python"],
     {
       runtime_fs:
-        "chdir cwd_route fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals fd_lock fd_statfs getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode path_statfs path_truncate sync sysinfo umask uname_release",
+        "chdir fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals fd_lock fd_statfs getcwd nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode path_statfs path_truncate sync sysinfo umask uname_release",
       runtime_net:
         "accept4 bind connect getpeername getsockname getsockopt listen recv recvfrom recvmsg send sendmsg sendto setsockopt shutdown socket socketpair",
       runtime_proc:
-        "claim_signal clock_nanosleep epoll_create1 epoll_ctl epoll_pwait eventfd exec fd_cloexec fd_dup getpgid getsid itimer_get itimer_set job_of kill kill_group parent_process_id pipe2 poll ppoll prlimit probe_process process_id release_start_status setpgid setsid signal signal_mask signal_pending sigsuspend sigtimedwait spawn start_status thread_id timerfd_create timerfd_gettime timerfd_settime tty_ioctl tty_openpt waitid",
+        "children_cpu_time claim_signal clock_nanosleep epoll_create1 epoll_ctl epoll_pwait eventfd exec fd_cloexec fd_dup getpgid getsid itimer_get itimer_set kill kill_group parent_process_id pipe2 ppoll prlimit probe_process process_id setpgid setsid signal signal_mask signal_pending sigsuspend sigtimedwait spawn thread_id timerfd_create timerfd_gettime timerfd_settime tty_ioctl tty_openpt waitid",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread fd_prestat_dir_name fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield",
+        "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield",
     },
   ],
 ]
@@ -389,7 +388,7 @@ for (const [names, namespaces] of contracts) {
 /** The producer and offline replay both require the process, lock, load and socket imports. */
 export const PYTHON_REQUIRED_IMPORTS = [
   "runtime_proc.process_id",
-  "runtime_fs.cwd_route",
+  "runtime_fs.getcwd",
   "runtime_fs.fd_lock",
   "runtime_fs.sysinfo",
   "runtime_net.socket",

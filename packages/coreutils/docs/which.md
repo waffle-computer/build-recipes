@@ -1,6 +1,6 @@
 # which
 
-Query Waffle executable metadata without running candidates. The `coreutils` ProgramPackage exports this separate lazy guest at `/usr/bin/which` with a `/bin` alias.
+Find executable files without running them. The `coreutils` ProgramPackage exports this separate lazy guest at `/usr/bin/which` with a `/bin` alias.
 
 ```ts
 import { coreutils } from "waffle-coreutils"
@@ -23,9 +23,7 @@ family with the other everyday programs. See [installing program packages](../..
 - Print normalized absolute paths, one per line. The host walks the original path before normalization, so a non-directory component cannot disappear through `..`.
 - Process every name. Return 0 when every name matches, 1 if any name is missing, and 2 for usage or host-query errors. Missing names produce no diagnostic. Waffle owns cancellation, `SIGPIPE` on a broken output pipe, and signal-derived status; other output errors return 1.
 
-Waffle owns executable registration, symlink resolution and admission policy; this utility only queries that metadata. It does not prove that the candidate can compile or start. A registered program with a failing loader can still appear. Ordinary files, persisted installer markers without registration, directories, builtins, shell functions, aliases, and the shell command cache do not count.
-
-GNU which options beyond `-a` and `--all`, alias/function input, tilde output, native Unix permission bits, and symlink executable aliases are outside this bounded contract. This is original Waffle-specific lookup code, not an upstream GNU which port.
+The utility follows symbolic links. It checks that the target is a regular file and that `access(X_OK)` succeeds. A match can still fail at launch, for example when it contains invalid Wasm. Shell functions, aliases and builtins have no file of their own.
 
 ## Source and verification
 

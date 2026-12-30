@@ -31,7 +31,7 @@ answers that are wrong for Waffle's C library, so `configure` looks for `AF_UNIX
 these calls returns an error. The standalone Node WASI runner does so for `chmod`: `os.chmod` and
 `shutil.copymode` raise `OSError` there, and `shutil.copy` raises after it has copied the bytes. Before,
 CPython skipped the call and reported success. The verifier checks the retained imports,
-including `runtime_proc.process_id`, `runtime_fs.cwd_route`, `runtime_fs.fd_lock`,
+including `runtime_proc.process_id`, `runtime_fs.getcwd`, `runtime_fs.fd_lock`,
 `runtime_fs.sysinfo`, `runtime_net.socket`, and `runtime_net.sendto`.
 
 The interpreter build applies the patches under `appliedPatches` in

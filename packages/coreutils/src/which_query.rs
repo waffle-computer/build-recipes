@@ -1,16 +1,20 @@
-//! Lookup-only use of Waffle's executable access queries. Source admission accepts
-//! this runtime_proc import; no candidate module is loaded.
-#[link(wasm_import_module = "runtime_proc")]
-unsafe extern "C" {
-    fn exec_access(path: *const u8, length: usize, cwd: *const u8, cwd_length: usize) -> i32;
-}
+//! Check the file behind a candidate without loading or running it.
+use rustix::fs::{Access, FileType, access, stat};
+use rustix::io::Errno;
 
-pub fn registered(path: &str, cwd: &str) -> Result<bool, i32> {
-    let result = unsafe { exec_access(path.as_ptr(), path.len(), cwd.as_ptr(), cwd.len()) };
+pub fn registered(path: &str, _cwd: &str) -> Result<bool, i32> {
+    // libc resolves relative paths in the same working directory as execvp.
+    let result = stat(path).and_then(|file| {
+        if FileType::from_raw_mode(file.st_mode) != FileType::RegularFile {
+            return Ok(false);
+        }
+        access(path, Access::EXEC_OK).map(|()| true)
+    });
     match result {
-        0 => Ok(true),
-        -2 | -32 | -44 | -45 | -54 => Ok(false),
-        errno if errno < 0 => Err(errno),
-        _ => Err(-28),
+        Ok(found) => Ok(found),
+        Err(Errno::ACCESS | Errno::LOOP | Errno::NOENT | Errno::NOTDIR | Errno::NAMETOOLONG) => {
+            Ok(false)
+        }
+        Err(errno) => Err(-errno.raw_os_error()),
     }
 }
