@@ -15,6 +15,7 @@ import { join, resolve } from "node:path"
 import { gunzipSync, gzipSync } from "node:zlib"
 import { createDeterministicTarGz, type ProgramPreparation } from "@waffle-os/runtime/tooling"
 import { stageThreadedFixture } from "./threads/threaded-fork-fixture.ts"
+import { TWO_FORKING_FUNCTIONS } from "./threads/two-forks-fixture.ts"
 import { admitProgramArtifacts } from "./program-admission.ts"
 import { wasiLibcNotices } from "./notices/library-notices.ts"
 import { CLEAN_PROGRAM_TEXT, SHORT_BUILD_ROOTS } from "./offline/build-paths-fixture.ts"
@@ -501,20 +502,6 @@ function guestWithText(text: string): Uint8Array {
   const payload = [0x01, 0x00, 0x41, 0x00, 0x0b].concat(encodeName(text))
   return Buffer.concat([minimalWasiClockGuest(), Buffer.from(wasmSection(11, payload))])
 }
-
-/**
- * Two functions that can be on the stack in a fork, so that a list can split them. They differ, because the optimizer
- * makes one of two that are the same.
- */
-const TWO_FORKING_FUNCTIONS = `(module
-  (import "runtime_proc" "fork_reserve" (func $reserve (result i32)))
-  (import "wafflify" "suspend" (func $suspend (param i32 i32) (result i32)))
-  (import "runtime_proc" "fork_resume" (func $resume (result i32)))
-  (global $sp (mut i32) (i32.const 65536))
-  (memory (export "memory") 2 4096)
-  (func (export "stack") (param i32) (result i32) (global.set $sp (local.get 0)) (global.get $sp))
-  (func $rare (export "rare") (global.set $sp (call $suspend (call $reserve) (call $resume))))
-  (func $_start (export "_start") (drop (call $suspend (call $reserve) (call $resume)))))`
 
 describe("raw-object program admission", () => {
   test("binds files of copies for fork to the bytes in their program's derivation", async () => {

@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { describe, expect, test } from "bun:test"
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
 import { readFamilyInventory } from "../family-spec.ts"
@@ -20,11 +20,9 @@ import { admitProgramArtifacts, type AdmittedFamilyResult } from "../program-adm
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
-import { LICENSE_CATEGORY, LICENSE_POLICY } from "../program-spdx.ts"
 import {
   CANONICAL_FAMILIES,
   CANONICAL_PROGRAM_COUNT,
-  expectedMediaTypeForFilename,
   FAMILY,
 } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
@@ -41,11 +39,14 @@ import {
   type OfflineRawRebuildContext,
 } from "./family-offline-proof.ts"
 import { appendNodeRequireOption, createOfflineCommandRunner } from "./offline-raw-rebuild.ts"
+import {
+  buildPublicAndSpdxForAdmitted,
+  resolveAvailableWasiLibcArchiveDir,
+  stageFixtureWithNode,
+} from "./offline-proof-fixture.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
-const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
-
 function minimalGuest(): Uint8Array {
   return new Uint8Array([
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02,
@@ -53,100 +54,6 @@ function minimalGuest(): Uint8Array {
     0x6f, 0x72, 0x79, 0x02, 0x00, 0x06, 0x5f, 0x73, 0x74, 0x61, 0x72, 0x74, 0x00, 0x00, 0x0a, 0x04,
     0x01, 0x02, 0x00, 0x0b,
   ])
-}
-
-function resolveAvailableWasiLibcArchiveDir(): string {
-  const sdkArchives = resolve(REPO_ROOT, ".waffle-cache", "sdk", "archives")
-  if (existsSync(sdkArchives)) return sdkArchives
-  return resolve(REPO_ROOT, ".waffle-cache", "wasi-libc", "archives")
-}
-
-function publicFilename(family: string, relPath: string): string {
-  const base = basename(relPath)
-  if (base === "THIRD_PARTY_NOTICES.txt" || base.endsWith(".NOTICES.txt")) {
-    return `${family}-NOTICES.txt`
-  }
-  return base
-}
-
-function buildPublicAndSpdxForAdmitted(
-  family: string,
-  root: string,
-  admittedFiles: readonly string[],
-): { readonly publicArtifacts: PublicArtifactSummary[]; readonly spdx: PackageSpdxClosure } {
-  const publicFiles = admittedFiles.filter((relPath) => !EVIDENCE_JSON_PATTERN.test(relPath))
-  const publicArtifacts: PublicArtifactSummary[] = publicFiles.map((relPath) => {
-    const filename = publicFilename(family, relPath)
-    const bytes = readFileSync(resolve(root, relPath))
-    const mediaType = expectedMediaTypeForFilename(filename)
-    assert.ok(mediaType, `Unexpected public filename ${filename}`)
-    return {
-      path: filename,
-      filename,
-      bytes: bytes.byteLength,
-      sha256: sha256Hex(bytes),
-      mediaType,
-    }
-  })
-  const spdx: PackageSpdxClosure = {
-    schema: "waffle-spdx-closure/1",
-    policy: LICENSE_POLICY.PERMISSIVE,
-    inBaseClosure: false,
-    declaredSpdx: "MIT",
-    selectedBranches: ["MIT"],
-    effectiveSpdx: "MIT",
-    category: LICENSE_CATEGORY.PERMISSIVE,
-    licenseTexts: [{ path: "LICENSE", bytes: 4, sha256: sha256Hex(Buffer.from("MIT\n")) }],
-    components: [
-      {
-        name: family,
-        version: "0.0.0",
-        role: "package",
-        declaredSpdx: "MIT",
-        selectedBranches: ["MIT"],
-        effectiveSpdx: "MIT",
-        category: LICENSE_CATEGORY.PERMISSIVE,
-        licenseTexts: [{ path: "LICENSE", sha256: sha256Hex(Buffer.from("MIT\n")) }],
-      },
-    ],
-    artifacts: publicArtifacts.map((item) => ({
-      path: item.path,
-      bytes: item.bytes,
-      sha256: item.sha256,
-      effectiveSpdx: "MIT",
-      selectedBranches: ["MIT"],
-      category: LICENSE_CATEGORY.PERMISSIVE,
-      componentCount: 1,
-    })),
-  }
-  return { publicArtifacts, spdx }
-}
-
-function stageFixtureWithNode(rawWasmPath: string, destWasmPath: string): void {
-  const nodeExec = execFileSync("which", ["node"], { encoding: "utf8" }).trim()
-  const replayScript = resolve(REPO_ROOT, "tools", "offline", "replay-stage-program.ts")
-  const runtimeDir = resolve(REPO_ROOT, "node_modules", "@waffle-os", "runtime")
-  const specPath = `${destWasmPath}.spec.json`
-  writeFileSync(
-    specPath,
-    JSON.stringify({
-      runtimeDir,
-      programs: [
-        {
-          id: basename(destWasmPath, ".wasm"),
-          rawWasmPath,
-          destWasmPath,
-          verification: {},
-          emitSymbols: false,
-        },
-      ],
-    }),
-  )
-  try {
-    execFileSync(nodeExec, [replayScript, specPath], { cwd: REPO_ROOT, stdio: "inherit" })
-  } finally {
-    rmSync(specPath, { force: true })
-  }
 }
 
 async function assertArchiveAndCiFailuresClosed(params: {

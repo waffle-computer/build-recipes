@@ -87,7 +87,8 @@ const BUN_BUILT_FAMILIES = new Set<KnownFamily>([
   FAMILY.FINDUTILS,
 ])
 const EVIDENCE_JSON_PATTERN = /\.(?:sizes|source)\.json$/
-const REPLAY_SCRIPT_PATH = resolve(import.meta.dirname, "replay-stage-program.ts")
+/** Below the root of the archived source. */
+const REPLAY_SCRIPT = "tools/offline/replay-stage-program.ts"
 
 export interface FamilyOfflineProofOptions {
   readonly repoRoot: string
@@ -196,14 +197,14 @@ export function buildUpstreamArchiveExtraEntries(
   repoRoot: string,
   family: KnownFamily,
   upstreamArchiveDir: string | undefined,
-): { readonly archives: readonly PinnedUpstreamArchive[]; readonly entries: readonly TarEntry[] } {
+): readonly TarEntry[] {
   const archives = pinnedUpstreamArchivesForReleaseFamily(family, repoRoot)
-  if (archives.length === 0) return { archives: [], entries: [] }
+  if (archives.length === 0) return []
   assert.ok(
     upstreamArchiveDir !== undefined && upstreamArchiveDir.trim().length > 0,
     `Offline proof for ${family} requires WAFFLE_UPSTREAM_ARCHIVE_DIR with verified pinned upstream archives`,
   )
-  const entries = archives.map((archive) => {
+  return archives.map((archive) => {
     const bytes = readPinnedUpstreamArchive(upstreamArchiveDir, archive)
     return {
       path: upstreamArchiveEntryPath(archive.sha256),
@@ -211,7 +212,6 @@ export function buildUpstreamArchiveExtraEntries(
       mode: 0o644,
     }
   })
-  return { archives, entries }
 }
 
 function verifyHydratedUpstreamArchives(
@@ -321,14 +321,13 @@ function runArchivedStageProgramReplay(params: {
   readonly options: FamilyOfflineProofOptions
   readonly targetByProgram: ReadonlyMap<string, WasiTarget>
   readonly rawWasmPathByProgram: ReadonlyMap<string, string>
-  readonly runtimeDir: string
+  readonly hydrated: HydratedOfflineBuild
   readonly replayDir: string
   readonly payload?: SingleFilePayloadReplay
   readonly specDir: string
-  readonly cwd: string
   readonly env: NodeJS.ProcessEnv
 }): void {
-  const { options, targetByProgram, rawWasmPathByProgram, runtimeDir, replayDir, specDir } = params
+  const { options, targetByProgram, rawWasmPathByProgram, hydrated, replayDir, specDir } = params
   const programs = options.admitted.programs.map((program) => {
     const target = targetByProgram.get(program.id) ?? wasiTarget
     const rawWasmPath = rawWasmPathByProgram.get(program.id)
@@ -340,7 +339,7 @@ function runArchivedStageProgramReplay(params: {
     const route = routeForProgram(options.family, program.id, target)
     return {
       id: program.id,
-      usualForks: usualForks(program.id, options.repoRoot),
+      usualForks: usualForks(program.id, hydrated.root),
       rawWasmPath,
       destWasmPath: join(replayDir, program.wasmPath),
       verification: options.verificationOverride ?? verificationForProgram(options.family, route),
@@ -350,13 +349,14 @@ function runArchivedStageProgramReplay(params: {
     }
   })
   const specPath = join(specDir, "replay-spec.json")
+  const { runtimeDir } = hydrated
   writeFileSync(specPath, JSON.stringify({ runtimeDir, programs, payload: params.payload }))
   const runnerKind = options.replayRunner ?? defaultReplayRunnerForFamily(options.family)
   const executable = resolveExecutableForRunner(runnerKind)
   // The build has already kept its program with names there, and a second one is refused.
   const env = { ...params.env, WAFFLE_NAMED_PROGRAMS_DIR: undefined }
-  execFileSync(executable, [REPLAY_SCRIPT_PATH, specPath], {
-    cwd: params.cwd,
+  execFileSync(executable, [join(hydrated.root, REPLAY_SCRIPT), specPath], {
+    cwd: hydrated.root,
     env,
     stdio: "inherit",
     maxBuffer: 32 * 1024 * 1024,
@@ -597,7 +597,7 @@ export async function verifyFamilyOfflineProof(
   options: FamilyOfflineProofOptions,
 ): Promise<FamilyOfflineProofResult> {
   // Validate pinned upstream archives FIRST so missing offline inputs fail immediately.
-  const { archives: upstreamArchives, entries: extraEntries } = buildUpstreamArchiveExtraEntries(
+  const extraEntries = buildUpstreamArchiveExtraEntries(
     options.repoRoot,
     options.family,
     options.upstreamArchiveDir,
@@ -692,9 +692,11 @@ export async function verifyFamilyOfflineProof(
   const replayScratch = mkdtempSync(join(tmpdir(), `waffle-offline-replay-${options.family}-`))
   const replayDir = join(replayScratch, "out")
   try {
+    // From here on, whatever the checkout has too is read from the archive. Otherwise a local edit would pass.
+    const upstreamArchives = pinnedUpstreamArchivesForReleaseFamily(options.family, hydrated.root)
     verifyHydratedUpstreamArchives(hydrated.root, upstreamArchives)
 
-    const inventory = readFamilyInventory(options.repoRoot, options.family)
+    const inventory = readFamilyInventory(hydrated.root, options.family)
     const targetByProgram = new Map<string, WasiTarget>(
       inventory.programs.map((entry) => [entry.id, entry.target]),
     )
@@ -704,7 +706,6 @@ export async function verifyFamilyOfflineProof(
 
     let rawWasmPathByProgram: ReadonlyMap<string, string>
     let rebuiltRawPrograms: readonly RebuiltRawArtifactSummary[] = []
-    let replayCwd = options.repoRoot
     let replayEnv = stripTokens(process.env)
 
     if (options.rebuildRaw) {
@@ -731,7 +732,6 @@ export async function verifyFamilyOfflineProof(
       })
       rawWasmPathByProgram = rebuilt.rawWasmPathByProgram
       rebuiltRawPrograms = rebuilt.rebuiltRawPrograms
-      replayCwd = hydrated.root
       replayEnv = rebuilt.offlineEnv
     } else {
       rawWasmPathByProgram = resolveCheckoutRawWasmPaths(options, targetByProgram)
@@ -741,11 +741,10 @@ export async function verifyFamilyOfflineProof(
       options,
       targetByProgram,
       rawWasmPathByProgram,
-      runtimeDir: hydrated.runtimeDir,
+      hydrated,
       replayDir,
       payload,
       specDir: replayScratch,
-      cwd: replayCwd,
       env: replayEnv,
     })
     const verifiedOutputCount = verifyCompleteInventoryAgainstAdmitted(
