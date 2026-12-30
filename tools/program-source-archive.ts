@@ -237,6 +237,53 @@ function parseGitLsTreeZ(output: string): GitTreeBlob[] {
   return records.toSorted((left, right) => left.path.localeCompare(right.path))
 }
 
+function readCommitBlobs(
+  repoRoot: string,
+  commit: string,
+  paths: readonly string[] = [],
+): GitTreeBlob[] {
+  const list = execFileSync("git", ["ls-tree", "-r", "-z", commit, "--"].concat(paths), {
+    cwd: repoRoot,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  return parseGitLsTreeZ(list)
+}
+
+export function gitBlobSha1(bytes: Uint8Array): string {
+  return createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex")
+}
+
+function isSameAsBlob(path: string, blob: GitTreeBlob): boolean {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (!stat?.isFile()) return false
+  const mode = (stat.mode & 0o111) === 0 ? 0o644 : 0o755
+  return mode === blob.mode && gitBlobSha1(readFileSync(path)) === blob.oid
+}
+
+/**
+ * The files of a checkout at `paths` that aren't as the archive of `commit` has them, with those it lacks.
+ * It reads them all, because `git status` leaves out edits of files that the index marks as unchanged.
+ */
+export function filesUnlikeCommit(
+  repoRoot: string,
+  commit: string,
+  paths: readonly string[],
+): string[] {
+  const blobs = readCommitBlobs(repoRoot, commit, paths)
+  const committed = new Set(blobs.map((blob) => blob.path))
+  const present = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"].concat(paths),
+    { cwd: repoRoot, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+  )
+  const added = present.split("\0").filter((path) => path.length > 0 && !committed.has(path))
+  return blobs
+    .filter((blob) => !isSameAsBlob(resolve(repoRoot, blob.path), blob))
+    .map((blob) => blob.path)
+    .concat(added)
+}
+
 function assertRequiredTreeIncluded(
   allTaggedBlobs: readonly GitTreeBlob[],
   includedPaths: ReadonlySet<string>,
@@ -308,22 +355,12 @@ function readVerifiedGitTreeBlobs(
     `Tagged commit ${sourceCommit} tree ${actualTree} !== declared sourceTree ${expectedTree}`,
   )
 
-  const allRaw = execFileSync("git", ["ls-tree", "-r", "-z", sourceCommit], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-  })
-  const allTaggedBlobs = parseGitLsTreeZ(allRaw)
+  const allTaggedBlobs = readCommitBlobs(repoRoot, sourceCommit)
   const allTaggedByPath = new Map(allTaggedBlobs.map((entry) => [entry.path, entry]))
 
   const pathsToRead = Array.from(new Set(trackedPaths))
   assert.ok(pathsToRead.length > 0, "Tracked path list for source archive must be non-empty")
-  const rawList = execFileSync(
-    "git",
-    ["ls-tree", "-r", "-z", sourceCommit, "--"].concat(pathsToRead),
-    { cwd: repoRoot, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
-  )
-  const blobs = parseGitLsTreeZ(rawList)
+  const blobs = readCommitBlobs(repoRoot, sourceCommit, pathsToRead)
   assert.ok(blobs.length > 0, `No tracked files resolved in commit ${sourceCommit}`)
 
   const includedPaths = new Set(blobs.map((entry) => entry.path))

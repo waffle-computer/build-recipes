@@ -38,6 +38,7 @@ export function createSourceRepository(scratch: string) {
   git(["checkout-index", "--all"])
   return {
     root,
+    git,
     firstCommit: commit(),
     commitEdits(): string {
       git(["add", "--update"])

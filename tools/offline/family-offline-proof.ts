@@ -21,6 +21,7 @@ import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
   buildCorrespondingSourceArchive,
+  filesUnlikeCommit,
   prepareExtractedOfflineBuild,
   requiredTargetsForFamily,
   verifyReconstructedPathSet,
@@ -185,19 +186,18 @@ export function assertFamilySourcesCommitted(
   family: KnownFamily,
   sourceCommit: string,
 ): void {
-  const git = (args: readonly string[]) =>
-    execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trimEnd()
-  const head = git(["rev-parse", "--verify", "HEAD"])
+  const head = execFileSync("git", ["rev-parse", "--verify", "HEAD"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  }).trim()
   assert.ok(
     head === sourceCommit,
     `The proof of ${family} is for commit ${sourceCommit}, but the checkout is at ${head}`,
   )
-  const differing = git(
-    ["status", "--porcelain", "--untracked-files=all", "--"].concat(sourcePathsForFamily(family)),
-  )
+  const differing = filesUnlikeCommit(repoRoot, sourceCommit, sourcePathsForFamily(family))
   assert.ok(
-    differing === "",
-    `The proof of ${family} needs its sources as commit ${sourceCommit} has them. Commit or remove:\n${differing}`,
+    differing.length === 0,
+    `The proof of ${family} needs its sources as commit ${sourceCommit} has them. Commit or remove:\n${differing.join("\n")}`,
   )
 }
 

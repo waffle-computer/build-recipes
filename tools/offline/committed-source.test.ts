@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import {
+  appendFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -22,7 +23,10 @@ import { BASH_PROGRAM_ID, FAMILY, GIT_PROGRAM_ID } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
 import { STATIC_LIBRARY, STATIC_LIBS_LOCK_PATH } from "../static-libraries.ts"
 import { defaultSdkCacheDir, verifyAndLoadInstalledSdk } from "../wafflify-cli.ts"
-import type { FamilyOfflineProofOptions } from "./family-offline-proof.ts"
+import {
+  assertFamilySourcesCommitted,
+  type FamilyOfflineProofOptions,
+} from "./family-offline-proof.ts"
 import {
   buildPublicAndSpdxForAdmitted,
   createSourceRepository,
@@ -180,9 +184,9 @@ async function withScratch(body: (scratch: string) => Promise<void>): Promise<vo
 }
 
 /** The whole list of files that a refusal names. */
-function refusalOf(status: readonly string[]) {
+function refusalOf(files: readonly string[]) {
   return (error: Error) => {
-    expect(error.message).toEndWith(`Commit or remove:\n${status.join("\n")}`)
+    expect(error.message).toEndWith(`Commit or remove:\n${files.join("\n")}`)
     return true
   }
 }
@@ -204,7 +208,7 @@ for (const [family, id] of [
       await assert.rejects(fixture.prove(other), mismatchOf(id))
 
       fixture.write(list, JSON.stringify(BUILT_LIST))
-      await assert.rejects(fixture.prove(other), refusalOf([` M ${list}`]))
+      await assert.rejects(fixture.prove(other), refusalOf([list]))
 
       const built = fixture.commitEdits()
       const proof = await fixture.prove(built)
@@ -222,7 +226,7 @@ test("a proof refuses an edited optimization level, an edited pin and an untrack
     const built = fixture.commitEdits()
     fixture.replace(OPTIMIZATION_LEVELS, "OptimizationLevel.Speed", "OptimizationLevel.Size")
     fixture.replace(PYTHON_PIN, PYTHON_UPSTREAM_ARCHIVE.sha256, OTHER_SHA256)
-    const edits = refusalOf([` M ${OPTIMIZATION_LEVELS}`, ` M ${PYTHON_PIN}`])
+    const edits = refusalOf([OPTIMIZATION_LEVELS, PYTHON_PIN])
     await assert.rejects(fixture.prove(built), edits)
     await assert.rejects(fixture.prove(built, { family: FAMILY.PYTHON }), edits)
 
@@ -235,5 +239,21 @@ test("a proof refuses an edited optimization level, an edited pin and an untrack
     )
 
     fixture.write(UNTRACKED, "")
-    await assert.rejects(fixture.prove(committed), refusalOf([`?? ${UNTRACKED}`]))
+    await assert.rejects(fixture.prove(committed), refusalOf([UNTRACKED]))
+  }))
+
+test("a proof refuses an edit that git status leaves out", () =>
+  withScratch(async (scratch) => {
+    const { root, git, firstCommit } = createSourceRepository(scratch)
+    const check = () => assertFamilySourcesCommitted(root, FAMILY.BASH, firstCommit)
+    check()
+    for (const flag of ["assume-unchanged", "skip-worktree"]) {
+      git(["update-index", `--${flag}`, OPTIMIZATION_LEVELS])
+      appendFileSync(join(root, OPTIMIZATION_LEVELS), "\n")
+      expect(git(["status", "--porcelain"])).toBe("")
+      assert.throws(check, refusalOf([OPTIMIZATION_LEVELS]))
+      git(["update-index", `--no-${flag}`, OPTIMIZATION_LEVELS])
+      git(["checkout", "--quiet", "--", OPTIMIZATION_LEVELS])
+    }
+    check()
   }))

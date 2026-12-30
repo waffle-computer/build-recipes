@@ -54,8 +54,9 @@ import {
   type LicenseCategory,
 } from "../tools/program-spdx.ts"
 import {
-  verifyArchiveAgainstReceipt,
   type CorrespondingSourceReceipt,
+  gitBlobSha1,
+  verifyArchiveAgainstReceipt,
 } from "../tools/program-source-archive.ts"
 import { requiredSourceInputsForFamily } from "../tools/staged-cache/program-key.ts"
 import {
@@ -175,10 +176,6 @@ interface VerifiedBrowserReceipt {
 
 function sha256Hex(bytes: Uint8Array | string): string {
   return createHash("sha256").update(bytes).digest("hex")
-}
-
-function gitBlobSha1(bytes: Uint8Array): string {
-  return createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex")
 }
 
 function runGit(repoRoot: string, args: readonly string[]): string {
