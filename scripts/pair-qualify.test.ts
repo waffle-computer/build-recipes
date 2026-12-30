@@ -28,7 +28,11 @@ import type { VerifiedFamilyBundle } from "../tools/family-bundle.ts"
 import { sourceIdentity } from "../tools/program-locales/patch.ts"
 import { programLocaleImplementation } from "../tools/program-locales/prepare.ts"
 import { selectCatalogs } from "../tools/program-locales/selection.ts"
-import { cappedWasiFixture, exitingWasiFixture, namedWasiFixture } from "../tools/program-symbols-fixture.ts"
+import {
+  cappedWasiFixture,
+  exitingWasiFixture,
+  namedWasiFixture,
+} from "../tools/program-symbols-fixture.ts"
 import { PAIR_PEERS } from "./ci-plan.ts"
 import { DOWNLOAD_RECEIPT_SCHEMA } from "./download-family-bundles.ts"
 import {

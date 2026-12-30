@@ -20,11 +20,7 @@ import { admitProgramArtifacts, type AdmittedFamilyResult } from "../program-adm
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { wasiLibcNotices } from "../notices/library-notices.ts"
 import type { PublicArtifactSummary } from "../program-source-archive.ts"
-import {
-  CANONICAL_FAMILIES,
-  CANONICAL_PROGRAM_COUNT,
-  FAMILY,
-} from "../release-schema.ts"
+import { CANONICAL_FAMILIES, CANONICAL_PROGRAM_COUNT, FAMILY } from "../release-schema.ts"
 import { readCommittedSdkLock, sha256Hex } from "../runtime-bootstrap.ts"
 import type { WaffleSdkLock } from "../sdk-lock.ts"
 import {

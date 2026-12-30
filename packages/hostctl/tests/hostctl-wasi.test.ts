@@ -2,7 +2,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
-import { PIPE_IS_FULL, RedirectKind, Signal, type Redirect } from "../../../tools/acceptance/launch.ts"
+import {
+  PIPE_IS_FULL,
+  RedirectKind,
+  Signal,
+  type Redirect,
+} from "../../../tools/acceptance/launch.ts"
 import { launcherPackage } from "../../../tools/acceptance/launcher.ts"
 import { withProgramAcceptance, type RunningProgram } from "../../../tools/acceptance/session.ts"
 import {
@@ -359,7 +364,11 @@ async function runBlockedStdoutSigintTest(runtime: Runtime): Promise<void> {
       await pkg.signal(Signal.SIGINT)
       const { kind, code } = await pkg.exit
       const stderr = DECODER.decode(pkg.output().stderr)
-      expect({ kind, code, stderr }).toEqual({ kind: EXIT_KIND.EXITED, code: 130, stderr: PIPE_IS_FULL })
+      expect({ kind, code, stderr }).toEqual({
+        kind: EXIT_KIND.EXITED,
+        code: 130,
+        stderr: PIPE_IS_FULL,
+      })
       expect(await cancelled.promise).toBe(true)
     })
   } finally {
