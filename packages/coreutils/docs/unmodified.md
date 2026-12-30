@@ -32,7 +32,7 @@ Rust's WASI target has no `std::os::unix`, and uutils leaves out or can't compil
 ## Differences from uutils on Linux
 
 - `tee` with a closed standard output reports the failed write and ends with 1, as GNU does. uutils on Linux ends with 0.
-- `tee FILE` with a closed standard input reports the failed read and ends with 1, as GNU does. uutils on Linux ends with 0.
+- `tee FILE` and `od` with a closed standard input report the failed read and end with 1, as GNU does. uutils on Linux ends with 0.
 - `tee -p` without files doesn't notice at once that nobody reads its output any more. It ends at the next input or at the end of input.
 - Other commands don't look after a closed standard input. `tac` ends with 0 and says nothing, where uutils on Linux reports an error and ends with 1. `paste - FILE` and `comm - FILE` read `FILE` in place of standard input, because it gets the free number.
 - `ln -sf` removes the old link before it makes the new one. uutils on Linux replaces it in one step, so there the name is never missing.
