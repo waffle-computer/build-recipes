@@ -72,11 +72,6 @@ async function verifyStagedAssets(distRoot: string): Promise<void> {
       stripWasmNames(stagedBytes) === stagedBytes,
       `Staged ${name}.wasm retains name section`,
     )
-    const imports = WebAssembly.Module.imports(new WebAssembly.Module(stagedBytes))
-    assert.ok(
-      imports.some((entry) => entry.module === "runtime_fs" && entry.name === "getcwd"),
-      name,
-    )
     const receipt: unknown = JSON.parse(
       readFileSync(resolve(distRoot, `${name}-program.json`), "utf8"),
     )

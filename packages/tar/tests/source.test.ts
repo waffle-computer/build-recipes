@@ -213,8 +213,6 @@ test(
       "tar's runtime_fs imports must all come from the shared libc profile",
     )
     for (const name of [
-      "cwd_route",
-      "getcwd",
       "umask",
       "path_open_mode",
       "fd_filestat_ext",

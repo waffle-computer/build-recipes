@@ -4,7 +4,6 @@ import { basename } from "node:path"
 import {
   ProgramOptimizationLevel,
   VerificationMode,
-  guestImportSignature,
   verifyWasiGuest,
   WASI_THREADS_TARGET,
   wasiTarget,
@@ -24,18 +23,6 @@ import {
 } from "./release-schema.ts"
 import { linkedImports } from "./linked-imports/programs.ts"
 
-const WASM_SECTION = {
-  TYPE: 1,
-  IMPORT: 2,
-} as const
-
-const WASM_IMPORT_KIND = {
-  FUNC: 0x00,
-  TABLE: 0x01,
-  MEMORY: 0x02,
-  GLOBAL: 0x03,
-} as const
-
 const WASM_JS_KIND = {
   FUNCTION: "function",
   MEMORY: "memory",
@@ -43,17 +30,14 @@ const WASM_JS_KIND = {
 
 const WASM_MODULE_NAME = {
   ENV: "env",
-  RUNTIME_FS: "runtime_fs",
   WASI: "wasi",
 } as const
 
-const CWD_ROUTE_IMPORT = "cwd_route"
 const WASI_THREAD_SPAWN = "thread-spawn"
 const WASI_THREAD_START = "wasi_thread_start"
 const BTOP_THREAD_MAXIMUM_PAGES = 512
 /** 3.75 GiB (3840 MiB / 64 KiB pages): matches BLENDER_MAX_MEMORY_BYTES in packages/blender/scripts/options.ts. */
 export const BLENDER_THREAD_MAXIMUM_PAGES = 61440
-const LIMITS_HAVE_MAXIMUM = 0x01
 
 export const FORK_PROFILE = {
   CONTINUATION: CONTINUATION_FORK,
@@ -225,129 +209,6 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
 ]
 
-type FunctionSig = {
-  readonly params: readonly number[]
-  readonly results: readonly number[]
-}
-
-class WasmReader {
-  offset = 0
-  readonly bytes: Uint8Array
-
-  constructor(bytes: Uint8Array) {
-    this.bytes = bytes
-  }
-
-  byte(): number {
-    assert.ok(this.offset < this.bytes.length, "Unexpected end of Wasm binary")
-    return this.bytes[this.offset++]!
-  }
-
-  u32(): number {
-    let result = 0
-    let shift = 0
-    while (true) {
-      const next = this.byte()
-      result |= (next & 0x7f) << shift
-      if ((next & 0x80) === 0) return result >>> 0
-      shift += 7
-      assert.ok(shift <= 35, "Malformed LEB128 u32")
-    }
-  }
-
-  slice(length: number): Uint8Array {
-    assert.ok(this.offset + length <= this.bytes.length, "Truncated Wasm section")
-    const out = this.bytes.subarray(this.offset, this.offset + length)
-    this.offset += length
-    return out
-  }
-
-  utf8(): string {
-    return Buffer.from(this.slice(this.u32())).toString("utf8")
-  }
-}
-
-function parseTypeSection(section: WasmReader): FunctionSig[] {
-  const count = section.u32()
-  const types: FunctionSig[] = []
-  for (let index = 0; index < count; index += 1) {
-    assert.equal(section.byte(), 0x60, "Expected Wasm functype tag 0x60")
-    const paramCount = section.u32()
-    const params = Array.from(section.slice(paramCount))
-    const resultCount = section.u32()
-    const results = Array.from(section.slice(resultCount))
-    types.push({ params, results })
-  }
-  return types
-}
-
-function skipLimits(section: WasmReader): void {
-  const flags = section.byte()
-  section.u32()
-  if ((flags & LIMITS_HAVE_MAXIMUM) !== 0) section.u32()
-}
-
-function* readImports(section: WasmReader) {
-  const count = section.u32()
-  for (let index = 0; index < count; index += 1) {
-    const mod = section.utf8()
-    const field = section.utf8()
-    const kind = section.byte()
-    switch (kind) {
-      case WASM_IMPORT_KIND.FUNC:
-        yield { kind, mod, field, typeIndex: section.u32() } as const
-        break
-      case WASM_IMPORT_KIND.MEMORY:
-        skipLimits(section)
-        yield { kind, mod, field } as const
-        break
-      case WASM_IMPORT_KIND.TABLE:
-        section.byte()
-        skipLimits(section)
-        break
-      case WASM_IMPORT_KIND.GLOBAL:
-        section.byte()
-        section.byte()
-        break
-      default:
-        assert.fail(`Unsupported Wasm import kind: ${kind}`)
-    }
-  }
-}
-
-function readImportSections(bytes: Uint8Array) {
-  const reader = new WasmReader(bytes)
-  reader.slice(8)
-  let types: WasmReader | undefined
-  while (reader.offset < bytes.length) {
-    const id = reader.byte()
-    const section = new WasmReader(reader.slice(reader.u32()))
-    if (id === WASM_SECTION.TYPE) types = section
-    if (id === WASM_SECTION.IMPORT) return { types, imports: readImports(section) }
-  }
-  assert.fail("Missing Wasm import section")
-}
-
-function verifyCwdRouteImportSignature(filePath: string, bytes: Uint8Array): void {
-  const { imports, types } = readImportSections(bytes)
-  const expected = guestImportSignature(WASM_MODULE_NAME.RUNTIME_FS, CWD_ROUTE_IMPORT)
-  assert.ok(expected, "SDK missing runtime_fs.cwd_route signature")
-  for (const entry of imports) {
-    if (entry.kind !== WASM_IMPORT_KIND.FUNC) continue
-    if (entry.mod !== WASM_MODULE_NAME.RUNTIME_FS || entry.field !== CWD_ROUTE_IMPORT) continue
-    assert.ok(types, `${filePath}: missing Wasm type section`)
-    const actual = parseTypeSection(types)[entry.typeIndex]
-    assert.ok(actual, `${filePath}: invalid type index for runtime_fs.cwd_route`)
-    assert.deepEqual(
-      actual,
-      { params: Array.from(expected.params), results: Array.from(expected.results) },
-      `${filePath}: runtime_fs.cwd_route signature mismatch`,
-    )
-    return
-  }
-  assert.fail(`${filePath}: missing runtime_fs.cwd_route import`)
-}
-
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {
   if (route.commands.includes(rawOrCanonical)) return rawOrCanonical
   const aliased = route.rawCommandAliases?.[rawOrCanonical]
@@ -388,11 +249,6 @@ function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: 
   assert.ok(expected, `Missing import contract for ${key}`)
   const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted()
   assert.deepEqual(actual, expected, `Retained function imports of ${key}`)
-
-  const hasCwdRoute = fnImports.some(
-    (entry) => entry.module === WASM_MODULE_NAME.RUNTIME_FS && entry.name === CWD_ROUTE_IMPORT,
-  )
-  if (hasCwdRoute) verifyCwdRouteImportSignature(filePath, bytes)
 
   const threaded = fnImports.some(
     (entry) => entry.module === WASM_MODULE_NAME.WASI && entry.name === WASI_THREAD_SPAWN,

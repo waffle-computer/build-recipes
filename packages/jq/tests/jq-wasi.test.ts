@@ -291,16 +291,6 @@ test("admitted jq raw artifacts pass verification and execute through the instal
   assert.match(receipt.libcRecipeIdentity, /^[0-9a-f]{64}$/)
   assert.match(receipt.processObjectSha256, /^[0-9a-f]{64}$/)
 
-  const stagedModule = new WebAssembly.Module(
-    new Uint8Array(readFileSync(resolve(packageRoot, "dist/jq.wasm"))),
-  )
-  assert.ok(
-    WebAssembly.Module.imports(stagedModule).some(
-      (entry) => entry.module === "runtime_fs" && entry.name === "cwd_route",
-    ),
-    "staged dist/jq.wasm must import runtime_fs.cwd_route",
-  )
-
   const runtime = createRuntime({
     programs: { onDemand: [jq.pick("jq")] },
   })

@@ -2,7 +2,9 @@ import { expect, test } from "bun:test"
 import { linkedImports } from "./linked-imports/programs.ts"
 import { CANONICAL_PROGRAMS } from "./release-schema.ts"
 
+/** Calls of older C libraries. The kernel refuses a program that imports one, or answers only for old programs. */
 const retired = new Set([
+  "runtime_fs.cwd_route",
   "runtime_proc.exec_access",
   "runtime_proc.inherited_fd",
   "runtime_proc.interrupted",
@@ -11,6 +13,8 @@ const retired = new Set([
   "runtime_proc.wait_job",
   "runtime_proc.pipe",
   "runtime_proc.poll",
+  "runtime_proc.release_start_status",
+  "runtime_proc.start_status",
 ])
 
 test("release commands omit the retired process imports", () => {

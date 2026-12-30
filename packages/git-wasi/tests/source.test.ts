@@ -246,8 +246,6 @@ test(
     const fsImports = imports
       .filter((entry) => entry.module === "runtime_fs")
       .map((entry) => entry.name)
-    for (const required of ["cwd_route", "getcwd"]) {
-      assert.ok(fsImports.includes(required), `git.wasm missing runtime_fs.${required}`)
-    }
+    assert.ok(fsImports.includes("getcwd"), "git.wasm missing runtime_fs.getcwd")
   },
 )
