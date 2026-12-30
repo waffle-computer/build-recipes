@@ -297,8 +297,8 @@ static GLenum target_of(const Sample *sample) {
     return sample->texture == TEXTURE_ARRAY ? GL_TEXTURE_2D_ARRAY : GL_TEXTURE_2D;
 }
 
-static void upload_level(const Sample *sample, int level) {
-    static float texels[TEXTURE_LAYERS * TEXTURE_SIZE * TEXTURE_SIZE];
+/* `texels` has room for the largest level. */
+static void upload_level(const Sample *sample, int level, float *texels) {
     const bool depth = sample->texture == TEXTURE_DEPTH || sample->texture == TEXTURE_COMPARED;
     const bool white = level % 2 == 1 || sample->texture == TEXTURE_COMPARED;
     const int size = TEXTURE_SIZE >> level;
@@ -333,7 +333,11 @@ static GLuint create_texture(const Sample *sample, int limit) {
     GLuint texture = 0;
     gl_GenTextures(1, &texture);
     gl_BindTexture(target_of(sample), texture);
-    for (int level = 0; level < TEXTURE_LEVELS; ++level) upload_level(sample, level);
+    /* Not static: two threads may fill it at once. */
+    float *texels = malloc(TEXTURE_LAYERS * TEXTURE_SIZE * TEXTURE_SIZE * sizeof(*texels));
+    require(texels != NULL, "texels");
+    for (int level = 0; level < TEXTURE_LEVELS; ++level) upload_level(sample, level, texels);
+    free(texels);
     set_sampling(sample, limit);
     return texture;
 }
