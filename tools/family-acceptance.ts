@@ -232,7 +232,11 @@ async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<v
   }
   const expectedSorted = dirs.map((dir) => `${dir}/hit.txt:2:waffle-hit`)
 
-  const rg = commandRequest(["rg", "--no-heading", "--sort", "path", "waffle-hit"], "/accept-rg")
+  // Without a path rg would search its stdin, which is an empty pipe here.
+  const rg = commandRequest(
+    ["rg", "--no-heading", "-n", "--sort", "path", "waffle-hit"].concat(dirs),
+    "/accept-rg",
+  )
   expectExecution(await session.exec(rg), 0, `${expectedSorted.join("\n")}\n`)
 
   // `--sort` would make rg-threads search on one thread, so its lines are sorted here.
@@ -349,24 +353,22 @@ async function runPythonNetworkAcceptance(
 ): Promise<void> {
   await session.filesystem.writeFile("/accept-python/net.py", PYTHON_NET_SCRIPT)
   for (const item of PYTHON_NETWORK_CASES) {
-    const run = await session.runtime.run(
-      PYTHON_CONTRACT.installPath,
-      ["/accept-python/net.py", item.mode],
-      {
-        cwd: "/accept-python",
-        env: { PYTHONDONTWRITEBYTECODE: "1", LC_ALL: "C.UTF-8" },
-        deadlineMs: 60_000,
-      },
-    )
-    const stdout = decoder.decode(run.stdout.bytes)
-    const stderr = decoder.decode(run.stderr.bytes)
+    // The session connects what it starts to the lab network.
+    const run = await session.exec({
+      executable: PYTHON_CONTRACT.installPath,
+      argv: [PYTHON_CONTRACT.installPath, "/accept-python/net.py", item.mode],
+      cwd: "/accept-python",
+      env: { PYTHONDONTWRITEBYTECODE: "1", LC_ALL: "C.UTF-8" },
+    })
+    const stdout = decoder.decode(run.stdout)
+    const stderr = decoder.decode(run.stderr)
     if (item.mode === KNOWN_NETWORK_GAP.mode) {
-      const status = run.exit?.kind === "exited" ? run.exit.code : -1
+      const status = run.exit.kind === "exited" ? run.exit.code : -1
       assertKnownNetworkGap({ status, stdout, stderr })
       continue
     }
     assert(
-      run.exit?.kind === "exited" && run.exit.code === 0 && stderr === "" && stdout === item.stdout,
+      run.exit.kind === "exited" && run.exit.code === 0 && stderr === "" && stdout === item.stdout,
       `Python network mode ${item.mode} failed: exit=${JSON.stringify(run.exit)} stdout=${JSON.stringify(stdout)} stderr=${JSON.stringify(stderr)}`,
     )
   }
