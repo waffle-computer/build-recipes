@@ -404,6 +404,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "coreutils:test:ls:wasi",
     "coreutils:test:checksums:wasi",
     "coreutils:test:utilities:wasi",
+    "coreutils:test:unmodified:wasi",
     "coreutils:test:cwd:wasi",
     "coreutils:typecheck",
   ],

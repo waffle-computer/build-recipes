@@ -307,6 +307,16 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["coreutils-unmodified-crate-rust/tee"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_get_seals getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "claim_signal fd_cloexec fd_dup signal signal_mask tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
     ["findutils-find-rust/find"],
     {
       runtime_fs: "fd_filestat_ext getcwd nprocessors path_filestat_ext path_open_mode",

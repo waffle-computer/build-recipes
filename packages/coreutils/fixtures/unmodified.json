@@ -1,0 +1,347 @@
+{
+  "revision": "07763857f6b9a547742a994b58aef0ccd036198b",
+  "gnu": "tee (GNU coreutils) 9.12",
+  "cases": [
+    {
+      "argv": [
+        "tee"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "to stdout\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "out",
+        "second"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "\u0000\u0001\r\n",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"\\u0000\\u0001\\r\\n\"",
+          "second": "file 644 1 \"\\u0000\\u0001\\r\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "out"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "new\n",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"new\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "-a",
+        "lines.txt",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "more\n",
+        "stderr": "",
+        "changed": {
+          "a b.txt": "file 644 1 \"with space\\nmore\\n\"",
+          "lines.txt": "file 644 1 \"one\\ntwo\\nthree\\nmore\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "--append",
+        "link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "through a link\n",
+        "stderr": "",
+        "changed": {
+          "lines.txt": "file 644 1 \"one\\ntwo\\nthree\\nthrough a link\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "out",
+        "second"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "48890 bytes, sha256 8e93da381817fd55012ab7ac742d54a7832327c3b3fa475e38f7c3f6f00a7d90",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"48890 bytes, sha256 8e93da381817fd55012ab7ac742d54a7832327c3b3fa475e38f7c3f6f00a7d90\"",
+          "second": "file 644 1 \"48890 bytes, sha256 8e93da381817fd55012ab7ac742d54a7832327c3b3fa475e38f7c3f6f00a7d90\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "-"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a file named dash\n",
+        "stderr": "",
+        "changed": {
+          "-": "file 644 1 \"a file named dash\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "--",
+        "-a"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "after --\n",
+        "stderr": "",
+        "changed": {
+          "-a": "file 644 1 \"after --\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "missing/out",
+        "out"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "goes on\n",
+        "stderr": "tee: missing/out: No such file or directory\n",
+        "changed": {
+          "out": "file 644 1 \"goes on\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "dir",
+        "out"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "goes on\n",
+        "stderr": "tee: dir: Is a directory\n",
+        "changed": {
+          "out": "file 644 1 \"goes on\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "readonly.txt",
+        "out"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "goes on\n",
+        "stderr": "tee: readonly.txt: Permission denied\n",
+        "changed": {
+          "out": "file 644 1 \"goes on\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "locked/new",
+        "out"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "goes on\n",
+        "stderr": "tee: locked/new: Permission denied\n",
+        "changed": {
+          "out": "file 644 1 \"goes on\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "loop"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "x\n",
+        "stderr": "tee: loop: Too many levels of symbolic links\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "x\n",
+        "stderr": "tee: nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn: File name too long\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "out"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"once\\n\""
+        }
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tee: 'standard output': Bad file descriptor\n",
+        "changed": {
+          "out": "file 644 1 \"once\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "--output-error=warn",
+        "out"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"once\\n\""
+        }
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tee: 'standard output': Bad file descriptor\n",
+        "changed": {
+          "out": "file 644 1 \"once\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "--output-error=exit",
+        "missing/out",
+        "out"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tee: missing/out: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "-p",
+        "out"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "x\n",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"x\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "-i",
+        "out"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "x\n",
+        "stderr": "",
+        "changed": {
+          "out": "file 644 1 \"x\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "--output-error=other"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: invalid value 'other' for '--output-error[=<output-error>]'\n\n  [possible values: warn, warn-nopipe, exit, exit-nopipe]\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tee: invalid argument 'other' for '--output-error'\nValid arguments are:\n  - 'warn'\n  - 'warn-nopipe'\n  - 'exit'\n  - 'exit-nopipe'\nTry 'tee --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "tee",
+        "--not-an-option"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: unexpected argument '--not-an-option' found\n\n  tip: to pass '--not-an-option' as a value, use '-- --not-an-option'\n\nUsage: tee [OPTION]... [FILE]...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "tee: unrecognized option '--not-an-option'\nTry 'tee --help' for more information.\n",
+        "changed": {}
+      }
+    }
+  ]
+}

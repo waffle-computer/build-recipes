@@ -195,6 +195,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     commands: ["echo", "tr"],
     target: wasiTarget,
   },
+  {
+    id: "coreutils-unmodified-crate-rust",
+    packageName: "coreutils",
+    commands: ["tee"],
+    target: wasiTarget,
+  },
   { id: "findutils-find-rust", packageName: "findutils", commands: ["find"], target: wasiTarget },
   { id: "findutils-xargs-rust", packageName: "findutils", commands: ["xargs"], target: wasiTarget },
   { id: "sed-uutils-rust", packageName: "sed", commands: ["sed"], target: wasiTarget },

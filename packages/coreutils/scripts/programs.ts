@@ -1,4 +1,5 @@
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
+import { unmodifiedCoreutils } from "../../../tools/program-locales/selection.ts"
 
 export const checksumNames = [
   "b2sum",
@@ -43,12 +44,14 @@ export const coreutilsNames = [
   "sleep",
   "dd",
   ...checksumNames,
+  ...unmodifiedCoreutils,
 ] as const
 
 const separatelyBuilt: readonly string[] = ["clear", "cut", "tr", "wc", "echo", "date", "sleep"]
 
 export const coreutilsPackageNames = coreutilsNames.filter(
-  (name) => !separatelyBuilt.concat(checksumNames, utilityNames).includes(name),
+  (name) =>
+    !separatelyBuilt.concat(checksumNames, utilityNames, unmodifiedCoreutils).includes(name),
 )
 
 /** Programs that publish an optional function-name sidecar for trap diagnostics. */

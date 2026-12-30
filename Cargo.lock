@@ -1842,6 +1842,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "uu_tee"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "rustix",
+ "uucore 0.13.0",
+]
+
+[[package]]
 name = "uu_touch"
 version = "0.13.0"
 source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
@@ -2020,6 +2031,15 @@ dependencies = [
  "uucore 0.12.0",
  "uucore 0.13.0",
  "waffle-program-support",
+]
+
+[[package]]
+name = "waffle-coreutils-unmodified"
+version = "0.0.0"
+dependencies = [
+ "rustix",
+ "uu_tee",
+ "uucore 0.13.0",
 ]
 
 [[package]]

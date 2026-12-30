@@ -2,10 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { loadCoreutilsPrograms } from "./helpers/staged-coreutils.ts"
-import { teeCases, type TeeCase } from "../fixtures/tee-cases.ts"
-import { observeNativeTee, verifyGnuTee } from "../scripts/tee-oracle.ts"
 import {
-  closed,
   RedirectKind,
   Signal,
   type LaunchRequest,
@@ -38,68 +35,6 @@ function request(
     stdin,
     redirects,
   }
-}
-
-async function fixture(session: FamilyAcceptanceSession, item: TeeCase) {
-  const expected = observeNativeTee(item)
-  await session.filesystem.remove("/work")
-  await session.filesystem.mkdirp("/work")
-  for (const [name, content] of Object.entries(item.files))
-    await session.filesystem.writeFile(`/work/${name}`, content)
-  if (item.denied) await session.filesystem.chmod(`/work/${item.denied}`, 0o400)
-  const launched = request(item.input, item.args, item.closedStdout ? closed(STDOUT) : [])
-  try {
-    const actual = await deadline(session.exec(launched))
-    assert.equal(
-      actual.exit.status,
-      expected.status,
-      `${item.name}: ${decoder.decode(actual.stderr)}`,
-    )
-    if (item.metadata) assert.match(decoder.decode(actual.stdout), /tee/)
-    else assert.deepEqual(actual.stdout, new Uint8Array(expected.stdout), item.name)
-    assert.equal(actual.stderr.length > 0, expected.stderr.length > 0, item.name)
-    for (const [name, bytes] of Object.entries(expected.files))
-      await compareFixtureFile(session, item, name, bytes)
-    console.log(
-      `GNU tee fixture: ${item.name}; status ${expected.status}; comparison ${item.comparison}`,
-    )
-  } finally {
-    if (item.denied) await session.filesystem.chmod(`/work/${item.denied}`, 0o600)
-  }
-}
-
-async function compareFixtureFile(
-  session: FamilyAcceptanceSession,
-  item: TeeCase,
-  name: string,
-  bytes: Uint8Array | null,
-) {
-  if (item.comparison === "gnu") return compareFile(session, name, bytes, item.name)
-  assert.ok(bytes)
-  assert.equal(bytes.length, 0, "GNU exit mode stops before the later output")
-  await compareFile(
-    session,
-    name,
-    item.input,
-    "Pinned upstream finishes the current read slice before exit",
-  )
-}
-
-async function compareFile(
-  session: FamilyAcceptanceSession,
-  name: string,
-  bytes: Uint8Array | null,
-  label: string,
-) {
-  if (bytes === null) {
-    assert.equal(await session.filesystem.lookup(`/work/${name}`), undefined, label)
-    return
-  }
-  assert.deepEqual(
-    await session.filesystem.readFile(`/work/${name}`),
-    new Uint8Array(bytes),
-    `${label}: ${name}`,
-  )
 }
 
 async function deadline<T>(promise: Promise<T>, milliseconds = 5000): Promise<T> {
@@ -152,6 +87,29 @@ async function brokenPipe(session: FamilyAcceptanceSession) {
   }
 }
 
+async function interrupt(session: FamilyAcceptanceSession) {
+  const input = openInput()
+  const running = session.spawn(request(input.stdin, ["-i", "kept"]))
+  await input.write("before\n")
+  await running.waitForOutput("before\n")
+  await running.signal(Signal.SIGINT)
+  await input.write("after\n")
+  await input.close()
+  assert.equal((await deadline(running.exit)).status, 0)
+  assert.equal(decoder.decode(await session.filesystem.readFile("/work/kept")), "before\nafter\n")
+
+  const plain = openInput()
+  const ended = session.spawn(request(plain.stdin, ["ended"]))
+  await plain.write("before\n")
+  await ended.waitForOutput("before\n")
+  await ended.signal(Signal.SIGINT)
+  assert.deepEqual(await deadline(ended.exit), {
+    kind: "signaled",
+    code: Signal.SIGINT,
+    status: 130,
+  })
+}
+
 /** Writes until the pipes on both sides of tee are full. */
 async function fillUntilBackpressure(session: FamilyAcceptanceSession, input: OpenInput) {
   const chunk = new Uint8Array(PIPE_BYTES).fill(65)
@@ -197,9 +155,9 @@ async function selected(session: FamilyAcceptanceSession) {
   assert.equal(handle.state.kind, "registered")
   assert.equal(await session.filesystem.lookup("/usr/bin/echo"), undefined)
   await session.filesystem.mkdirp("/work")
-  for (const item of teeCases) await fixture(session, item)
   await streaming(session)
   await brokenPipe(session)
+  await interrupt(session)
   await cancellation(session, false)
   await cancellation(session, true)
   assert.equal(handle.state.kind, "loaded")
@@ -210,8 +168,7 @@ async function selected(session: FamilyAcceptanceSession) {
   assert.equal(await session.filesystem.lookup("/bin/tee"), undefined)
 }
 
-test("pinned tee streams through actual Waffle workers, matches GNU fixtures, and releases aliases and canceled jobs", async () => {
-  verifyGnuTee()
+test("tee writes as it reads, goes on after a broken pipe when asked, and ends on signals", async () => {
   const coreutils = loadCoreutilsPrograms({ only: ["tee"] })
   const selection = coreutils.pick("tee", "/bin/tee", "/usr/bin/tee")
   assert.equal(selection.programs.length, 1)

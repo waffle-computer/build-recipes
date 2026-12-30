@@ -273,6 +273,9 @@ test("build:remaining builds non-leaf commands and reuses already-staged checksu
     buildWc: () => {
       events.push("wc")
     },
+    buildUnmodified: () => {
+      events.push("unmodified")
+    },
     buildFamily: (_args, names) => {
       events.push(`family:${names.join(",")}`)
     },
@@ -292,6 +295,7 @@ test("build:remaining builds non-leaf commands and reuses already-staged checksu
     "sleep",
     "family:cut,tr",
     "wc",
+    "unmodified",
     `family:${coreutilsPackageNames.join(",")}`,
     `stage:${remainingCoreutilsNames.length}`,
   ])
@@ -307,6 +311,7 @@ test("build:remaining builds missing checksums and fails if prerequisite leaves 
     buildDate: () => {},
     buildSleep: () => {},
     buildWc: () => {},
+    buildUnmodified: () => {},
     buildFamily: () => {},
     stageRemaining: (names) => {
       for (const name of names) prepared.add(name)
@@ -329,6 +334,7 @@ test("build:remaining builds missing checksums and fails if prerequisite leaves 
         buildDate: () => {},
         buildSleep: () => {},
         buildWc: () => {},
+        buildUnmodified: () => {},
         buildFamily: () => {},
         stageRemaining: () => {},
         buildChecksums: () => {},

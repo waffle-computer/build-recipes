@@ -185,6 +185,11 @@
         "package": "uu_head",
         "path": "locales/en-US.ftl",
         "sha256": "b14e8433f07f2f7705c7b21fc38abe961ed22208ec3a8bf5d0d09408a279a640"
+      },
+      "tee/en-US.ftl": {
+        "package": "uu_tee",
+        "path": "locales/en-US.ftl",
+        "sha256": "921b80d83673c140ee71b2d4340c181737638b8cb39cb84a047958ab201c952d"
       }
     }
   }

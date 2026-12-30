@@ -1,5 +1,5 @@
 [package]
-name = "waffle-tee"
+name = "waffle-coreutils-unmodified"
 version = "0.0.0"
 edition.workspace = true
 rust-version.workspace = true
@@ -10,12 +10,5 @@ publish.workspace = true
 uu_tee = { git = "https://github.com/uutils/coreutils", rev = "07763857f6b9a547742a994b58aef0ccd036198b" }
 uucore = { git = "https://github.com/uutils/coreutils", rev = "07763857f6b9a547742a994b58aef0ccd036198b" }
 
-[[bin]]
-name = "tee"
-path = "src/main.rs"
-
-[package.metadata.cargo-machete]
-ignored = ["uu_tee", "uucore"]
-
 [target.'cfg(target_os = "wasi")'.dependencies]
-rustix = { version = "1.1.4", default-features = false, features = ["stdio", "fs"] }
+rustix = { version = "1.1.5", default-features = false, features = ["stdio", "fs", "std"] }

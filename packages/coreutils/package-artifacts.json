@@ -55,6 +55,8 @@
     "dist/sum-program.json",
     "dist/tail.wasm",
     "dist/tail-program.json",
+    "dist/tee.wasm",
+    "dist/tee-program.json",
     "dist/touch.wasm",
     "dist/touch-program.json",
     "dist/tr.wasm",
@@ -256,6 +258,13 @@
       "path": "/usr/bin/tail",
       "aliases": ["/bin/tail"],
       "wasm": "tail.wasm",
+      "target": "wasm32-wasip1"
+    },
+    {
+      "id": "tee",
+      "path": "/usr/bin/tee",
+      "aliases": ["/bin/tee"],
+      "wasm": "tee.wasm",
       "target": "wasm32-wasip1"
     },
     {

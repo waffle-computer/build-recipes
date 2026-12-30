@@ -13,8 +13,10 @@ import {
   type ProgramBuildOptions,
 } from "./build-family.ts"
 import { buildSleep } from "./build-sleep.ts"
+import { buildUnmodified } from "./build-unmodified.ts"
 import { buildWc } from "./build-wc.ts"
 import { readStrippedChecksumProgram } from "./checksum-artifact.ts"
+import { unmodifiedCoreutils } from "../../../tools/program-locales/selection.ts"
 import { checksumNames, coreutilsNames, coreutilsPackageNames } from "./programs.ts"
 
 /** Coreutils commands not built by echo, utilities, clear, or checksums leaf routes. */
@@ -24,7 +26,7 @@ export const remainingCoreutilsNames: readonly string[] = [
   "cut",
   "tr",
   "wc",
-].concat(coreutilsPackageNames)
+].concat(unmodifiedCoreutils, coreutilsPackageNames)
 
 const remainingNameSet: ReadonlySet<string> = new Set(remainingCoreutilsNames)
 
@@ -139,6 +141,7 @@ export interface BuildRemainingOptions extends ProgramBuildOptions {
   readonly buildDate?: (options?: ProgramBuildOptions) => void
   readonly buildSleep?: (options?: ProgramBuildOptions) => void
   readonly buildWc?: (options?: ProgramBuildOptions) => void
+  readonly buildUnmodified?: (options?: ProgramBuildOptions) => void
   readonly buildFamily?: typeof buildFamilyPrograms
   readonly stageRemaining?: (names: readonly string[]) => Promise<void> | void
 }
@@ -153,6 +156,7 @@ export async function buildRemainingCoreutils(options: BuildRemainingOptions = {
   ;(options.buildSleep ?? buildSleep)(options)
   buildFamily(["-p", "waffle-cut", "-p", "waffle-tr", "--bins"], ["cut", "tr"], options)
   ;(options.buildWc ?? buildWc)(options)
+  ;(options.buildUnmodified ?? buildUnmodified)(options)
   buildFamily(["-p", "waffle-coreutils", "--bins"], coreutilsPackageNames, options)
   await (options.stageRemaining ?? stageRemainingInParallel)(remainingCoreutilsNames)
 
