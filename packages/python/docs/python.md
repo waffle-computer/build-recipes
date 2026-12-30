@@ -32,14 +32,12 @@ interactive REPL behavior are outside this slice.
 
 ## Subprocesses
 
-`subprocess` starts other installed programs, with pipes, timeouts, `cwd`, `env`, `umask`, `pass_fds`
-and `close_fds`. `shell=True` and `os.popen` need a program at `/bin/sh`, which this package does not
-bring. Some things cannot work or wait for something else:
+`subprocess` starts other installed programs, with pipes, timeouts, `cwd`, `env`, `umask`, `pass_fds`,
+`close_fds`, `start_new_session` and `process_group`. `shell=True` and `os.popen` need a program at
+`/bin/sh`, which this package does not bring. Some things cannot work or wait for something else:
 
 - There is no `os.fork`, so `preexec_fn` raises `ValueError`. So do `user`, `group` and
   `extra_groups`.
-- `start_new_session` and `process_group` raise `NotImplementedError`, because `posix_spawn` in the
-  pinned C library refuses both. They work once it passes them on.
 - `asyncio.create_subprocess_exec` and `create_subprocess_shell` raise `NotImplementedError` before
   they start anything. `asyncio` waits for a child with a thread or a `pidfd`, and there is neither.
 - Waffle 0.0.212 refuses to start a script that begins with `#!`, with `PermissionError`. Start its
