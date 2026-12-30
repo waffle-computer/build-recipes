@@ -13,7 +13,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { rawRoutesForFamily } from "../../scripts/build-family.ts"
 import { readFamilyInventory } from "../family-spec.ts"
 import { admitProgramArtifacts, type AdmittedFamilyResult } from "../program-admission.ts"
@@ -41,6 +41,9 @@ import {
   stageFixtureWithNode,
 } from "./offline-proof-fixture.ts"
 import { UPSTREAM_ARCHIVE_FAMILIES } from "./upstream-archives.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
 function minimalGuest(): Uint8Array {

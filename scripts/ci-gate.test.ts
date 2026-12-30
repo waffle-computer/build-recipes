@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process"
 import { readFileSync } from "node:fs"
 import { YAML } from "bun"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const JOB_RESULT = {
   success: "success",

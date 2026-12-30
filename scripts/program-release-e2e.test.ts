@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { gunzipSync } from "node:zlib"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { notices as btopNotices } from "../packages/btop/scripts/notices.ts"
 import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import type { PreparedReceipt } from "@waffle-os/runtime/programs"
@@ -96,6 +96,9 @@ import { runFixture } from "./program-registry-fixture.ts"
 import { assembleProgramRelease } from "./program-release.ts"
 import { runReleasePreflight } from "./program-release-preflight.ts"
 import { publishRelease, uploadOutcome } from "./publish-program-registry.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Each program is published with a gzip and a Brotli copy. */

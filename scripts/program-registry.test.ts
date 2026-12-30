@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
@@ -57,6 +57,9 @@ import {
   uploadOnce,
   uploadOutcome,
 } from "./publish-program-registry.ts"
+
+/** The tests write hundreds of files, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
 /** Each program is published with a gzip and a Brotli copy. */

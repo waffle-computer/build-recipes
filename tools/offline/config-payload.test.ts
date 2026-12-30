@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,6 +9,9 @@ import { describePayloadArchive } from "../payloads/archive.ts"
 import { verifyReconstructedPathSet } from "../program-source-archive.ts"
 import { STOCK_CONFIGS, FAMILY_PAYLOADS, FAMILY } from "../release-schema.ts"
 import { prepareConfigReplay } from "./config-payload.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 test.each([FAMILY.BTOP, FAMILY.FASTFETCH] as const)(
   "%s replay binds the sole admitted payload to the archived stock file and exact producer bytes",

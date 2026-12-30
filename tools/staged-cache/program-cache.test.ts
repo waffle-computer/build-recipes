@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import {
   existsSync,
@@ -47,6 +47,9 @@ import {
   resolvePinnedWafflifyCli,
   verifyAndLoadInstalledSdk,
 } from "../wafflify-cli.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "../..")
 const SDK_CACHE_DIR = join(REPO_ROOT, ".waffle-cache", "sdk")

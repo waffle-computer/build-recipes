@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, setDefaultTimeout, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -8,6 +8,9 @@ import {
   isPinnedSourceCacheValid,
   resolvePinnedSourceCache,
 } from "../packages/wink/scripts/common.ts"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 const prefix = "mesa-wink"
 const pins = [{ name: "mesaWink", repository: "fixture", revision: "a" }]

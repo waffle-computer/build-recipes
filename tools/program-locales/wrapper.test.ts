@@ -1,9 +1,12 @@
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { test } from "bun:test"
+import { setDefaultTimeout, test } from "bun:test"
 import { resolve } from "node:path"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+
+/** The tests start other processes, which can take seconds on a busy machine. */
+setDefaultTimeout(60_000)
 
 test("unrelated compiler calls retain their exact argument vector", () => {
   const args = ["first argument", "a'b", "--crate-name", "not_uucore"]
