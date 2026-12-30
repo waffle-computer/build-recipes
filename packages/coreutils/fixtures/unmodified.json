@@ -342,6 +342,1188 @@
         "stderr": "tee: unrecognized option '--not-an-option'\nTry 'tee --help' for more information.\n",
         "changed": {}
       }
+    },
+    {
+      "argv": [
+        "ln",
+        "lines.txt",
+        "hard"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "hard": "file 644 2 \"one\\ntwo\\nthree\\n\"",
+          "lines.txt": "file 644 2 \"one\\ntwo\\nthree\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "lines.txt",
+        "soft"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "soft": "link lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "a b.txt",
+        "soft link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "soft link": "link a b.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "nowhere at all",
+        "soft"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "soft": "link nowhere at all"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "../lines.txt",
+        "dir/up"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "dir/up": "link ../lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-sf",
+        "a b.txt",
+        "link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "link": "link a b.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-sfn",
+        "empty",
+        "dirlink"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "dirlink": "link empty"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-sfT",
+        "empty",
+        "dirlink"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "dirlink": "link empty"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "../lines.txt",
+        "../a b.txt",
+        "dir"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "dir/a b.txt": "link ../a b.txt",
+          "dir/lines.txt": "link ../lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "-t",
+        "empty",
+        "../lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "empty/lines.txt": "link ../lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-sr",
+        "lines.txt",
+        "dir/relative"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "dir/relative": "link ../lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-sv",
+        "lines.txt",
+        "soft"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "'soft' -> 'lines.txt'\n",
+        "stderr": "",
+        "changed": {
+          "soft": "link lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-sb",
+        "a b.txt",
+        "link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "link": "link a b.txt",
+          "link~": "link lines.txt"
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-f",
+        "lines.txt",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "a b.txt": "file 644 2 \"one\\ntwo\\nthree\\n\"",
+          "lines.txt": "file 644 2 \"one\\ntwo\\nthree\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-L",
+        "link",
+        "hard-to-file"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "hard-to-file": "file 644 2 \"one\\ntwo\\nthree\\n\"",
+          "lines.txt": "file 644 2 \"one\\ntwo\\nthree\\n\""
+        }
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "lines.txt",
+        "link"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create symbolic link 'link': File exists\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "lines.txt",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create hard link 'a b.txt' => 'lines.txt': File exists\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create hard link 'a b.txt': File exists\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "missing",
+        "new"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create hard link 'new' => 'missing': No such file or directory\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to access 'missing': No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "dir",
+        "hard-dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: dir: hard link not allowed for directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "lines.txt",
+        "missing/new"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create symbolic link 'missing/new': No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-s",
+        "../lines.txt",
+        "locked/new"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create symbolic link 'locked/new': Permission denied\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "lines.txt",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create hard link 'lines.txt' => 'lines.txt': File exists\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: failed to create hard link 'lines.txt': File exists\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln",
+        "-f",
+        "lines.txt",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: 'lines.txt' and 'lines.txt' are the same file\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "ln"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  <files>...\n\nUsage: ln [OPTION]... [-T] TARGET LINK_NAME\n       ln [OPTION]... TARGET\n       ln [OPTION]... TARGET... DIRECTORY\n       ln [OPTION]... -t DIRECTORY TARGET...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "ln: missing file operand\nTry 'ln --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "/usr/lib/file.tar.gz"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "file.tar.gz\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "/usr/lib/file.tar.gz",
+        ".gz"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "file.tar\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "-a",
+        "a/one",
+        "b/two words"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "one\ntwo words\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "-s",
+        ".c",
+        "x/a.c",
+        "b.c",
+        ".c"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\nb\n.c\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "-z",
+        "a/b"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "b\u0000",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "/"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "//"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "dir///"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "dir\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        ""
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "--",
+        "-x"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "-x\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "basename: missing operand\nTry 'basename --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "basename",
+        "a",
+        "b",
+        "c"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "basename: extra operand 'c'\nTry 'basename --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "dirname",
+        "/usr/lib/file"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/usr/lib\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "dirname",
+        "file",
+        "dir/",
+        "/",
+        "//a//b//",
+        "a/b c/d",
+        ""
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": ".\n.\n/\n//a\na/b c\n.\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "dirname",
+        "-z",
+        "a/b",
+        "c/d"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "a\u0000c\u0000",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "dirname",
+        "dir/ä/file"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "dir/Ã¤\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "dirname"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "dirname: missing operand\nTry 'dirname --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "lines.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-n",
+        "link"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "lines.txt",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-z",
+        "link",
+        "dirlink"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "lines.txt\u0000dir\u0000",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "dangling"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "nowhere\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-v",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "readlink: lines.txt: Invalid argument\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-v",
+        "missing"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "readlink: missing: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-f",
+        "dirlink/inner.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/dir/inner.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-f",
+        "dangling"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/nowhere\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-e",
+        "dangling"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-m",
+        "no/such/../path"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/no/path\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-f",
+        "no/such/path"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-f",
+        "loop"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink",
+        "-f",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/a b.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "readlink"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  <files>...\n\nUsage: readlink [OPTION]... [FILE]...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "readlink: missing operand\nTry 'readlink --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "dirlink/inner.txt",
+        "a b.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/dir/inner.txt\n/case/a b.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "-s",
+        "dirlink/inner.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/dirlink/inner.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "."
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "dir/../dirlink/.."
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "new"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/new\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "-e",
+        "new"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "realpath: new: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "-m",
+        "no/such/path"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/no/such/path\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "no/such/path"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "realpath: no/such/path: No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "-q",
+        "no/such/path"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "loop"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "realpath: loop: Too many levels of symbolic links\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "--relative-to=dir",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "../lines.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "--relative-base=dir",
+        "dir/inner.txt",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "inner.txt\n/case/lines.txt\n",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        "-z",
+        "dir"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "/case/dir\u0000",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath",
+        ""
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: error: invalid value for one of the arguments\n\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "realpath: '': No such file or directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "realpath"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  <files>...\n\nUsage: realpath [OPTION]... FILE...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "realpath: missing operand\nTry 'realpath --help' for more information.\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "empty"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "empty": null
+        }
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "empty/"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "empty": null
+        }
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "-p",
+        "nested/one/two"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {
+          "nested": null,
+          "nested/one": null,
+          "nested/one/two": null
+        }
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "-v",
+        "empty"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "rmdir: removing directory, 'empty'\n",
+        "stderr": "",
+        "changed": {
+          "empty": null
+        }
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "dir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove 'dir': Directory not empty\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "--ignore-fail-on-non-empty",
+        "dir"
+      ],
+      "uutils": {
+        "status": 0,
+        "stdout": "",
+        "stderr": "",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "lines.txt"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove 'lines.txt': Not a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "missing",
+        "empty"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove 'missing': No such file or directory\n",
+        "changed": {
+          "empty": null
+        }
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "dirlink"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove 'dirlink': Not a directory\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "dirlink/"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove 'dirlink/': Symbolic link not followed\n",
+        "changed": {}
+      }
+    },
+    {
+      "argv": [
+        "rmdir",
+        "-p",
+        "dir/sub"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove 'dir': Directory not empty\n",
+        "changed": {
+          "dir/sub": null
+        }
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: failed to remove directory 'dir': Directory not empty\n",
+        "changed": {
+          "dir/sub": null
+        }
+      }
+    },
+    {
+      "argv": [
+        "rmdir"
+      ],
+      "uutils": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "error: the following required arguments were not provided:\n  <dirs>...\n\nUsage: rmdir [OPTION]... DIRECTORY...\n\nFor more information, try '--help'.\n",
+        "changed": {}
+      },
+      "gnu": {
+        "status": 1,
+        "stdout": "",
+        "stderr": "rmdir: missing operand\nTry 'rmdir --help' for more information.\n",
+        "changed": {}
+      }
     }
   ]
 }

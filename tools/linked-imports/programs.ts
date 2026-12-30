@@ -145,6 +145,8 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       "coreutils-wc-crate-rust/wc",
       "coreutils-stateless-crates-rust/echo",
       "coreutils-stateless-crates-rust/tr",
+      "coreutils-unmodified-crate-rust/basename",
+      "coreutils-unmodified-crate-rust/dirname",
     ],
     {
       runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
@@ -304,6 +306,33 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
       runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal sigsuspend tty_ioctl",
       wasi_snapshot_preview1:
         "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/ln"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_write path_filestat_get path_link path_open path_readlink path_rename path_symlink path_unlink_file proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/readlink", "coreutils-unmodified-crate-rust/realpath"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_write path_filestat_get path_open path_readlink proc_exit random_get",
+    },
+  ],
+  [
+    ["coreutils-unmodified-crate-rust/rmdir"],
+    {
+      runtime_fs: "fd_filestat_ext getcwd path_filestat_ext path_open_mode",
+      runtime_proc: "signal tty_ioctl",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_readdir fd_write path_filestat_get path_open path_readlink path_remove_directory proc_exit random_get",
     },
   ],
   [

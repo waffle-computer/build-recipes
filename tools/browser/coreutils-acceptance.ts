@@ -28,11 +28,29 @@ export const everydayScripts: readonly ScriptCase[] = [
     "(umask 222; echo keep >fixed); echo new | tee fixed 2>/dev/null; echo $?; cat fixed",
     "new\n1\nkeep\n",
   ],
+  [
+    "ln -s 'a b.txt' link; readlink link; realpath link; ln copy.txt hard; cat hard",
+    `a b.txt\n${FOLDER}/a b.txt\nhello\nmore\n`,
+  ],
+  [
+    // A name for the link itself.
+    "ln link twin; readlink twin",
+    "a b.txt\n",
+  ],
+  ["mkdir -p x/y; rmdir -p x/y; rmdir x 2>/dev/null; echo $?", "1\n"],
+  ['dirname "$PWD/a b.txt"; basename "$PWD/a b.txt" .txt', `${FOLDER}\na b\n`],
+  // Names with bytes that are no text.
+]
+
+/** Linux prints the folder. Here `dirname` refuses a name that isn't UTF-8 (docs/unmodified.md). */
+const refusedFolder: ScriptCase = [
+  "dirname $'a\\xff/f' 2>&1; echo $?",
+  `dirname: "a\\xFF/f": folder names that aren't UTF-8 are not supported\n1\n`,
 ]
 
 async function runScripts(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp(FOLDER)
-  for (const [script, stdout] of everydayScripts) {
+  for (const [script, stdout] of everydayScripts.concat([refusedFolder])) {
     const request = commandRequest(["bash", "-c", script], FOLDER, { LC_ALL: "C" })
     const result = await session.exec(request)
     try {

@@ -186,6 +186,36 @@
         "path": "locales/en-US.ftl",
         "sha256": "b14e8433f07f2f7705c7b21fc38abe961ed22208ec3a8bf5d0d09408a279a640"
       },
+      "basename/en-US.ftl": {
+        "package": "uu_basename",
+        "path": "locales/en-US.ftl",
+        "sha256": "f9571b262e3378147712b38cfcf1daba1f2222137a76e2860d14ef0f403fd599"
+      },
+      "dirname/en-US.ftl": {
+        "package": "uu_dirname",
+        "path": "locales/en-US.ftl",
+        "sha256": "f5c4a3ea25ebfa775c8aa453d843496e52e4c9dc783293d12ad6ce944306aec0"
+      },
+      "ln/en-US.ftl": {
+        "package": "uu_ln",
+        "path": "locales/en-US.ftl",
+        "sha256": "5f2ea06bfa5c0db1c0a2e51aa51575ba39e650bf76e435528c4cca858c0d7bc6"
+      },
+      "readlink/en-US.ftl": {
+        "package": "uu_readlink",
+        "path": "locales/en-US.ftl",
+        "sha256": "effa66b9bb3cc956ff493abd335dd08c2fac0fd81945ecfbc775915ffd8bb124"
+      },
+      "realpath/en-US.ftl": {
+        "package": "uu_realpath",
+        "path": "locales/en-US.ftl",
+        "sha256": "c5a366b90086cffde7abb31a57e0347c330a51dad29a9733ba73e973c30eacef"
+      },
+      "rmdir/en-US.ftl": {
+        "package": "uu_rmdir",
+        "path": "locales/en-US.ftl",
+        "sha256": "504d06d814de2978ccf4dd06bb9449706b5d45a22906919cc6291270e6982225"
+      },
       "tee/en-US.ftl": {
         "package": "uu_tee",
         "path": "locales/en-US.ftl",

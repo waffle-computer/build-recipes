@@ -84,6 +84,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.BTOP]: [BTOP_PROGRAM_ID],
   coreutils: [
     "b2sum",
+    "basename",
     "cat",
     "cksum",
     "clear",
@@ -91,15 +92,20 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
     "cut",
     "date",
     "dd",
+    "dirname",
     "echo",
     "env",
     "head",
+    "ln",
     "ls",
     "md5sum",
     "mkdir",
     "mv",
     "nl",
+    "readlink",
+    "realpath",
     "rm",
+    "rmdir",
     "seq",
     "sha1sum",
     "sha224sum",
@@ -132,7 +138,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 52
+export const CANONICAL_PROGRAM_COUNT = 58
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,

@@ -1,7 +1,15 @@
 import assert from "node:assert/strict"
 
 /** The commands in `packages/coreutils/crates/unmodified`, which run uutils without changes. */
-export const unmodifiedCoreutils = ["tee"] as const
+export const unmodifiedCoreutils = [
+  "basename",
+  "dirname",
+  "ln",
+  "readlink",
+  "realpath",
+  "rmdir",
+  "tee",
+] as const
 
 const gitUtilities = new Set<string>([
   "cat",

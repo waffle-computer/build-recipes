@@ -198,7 +198,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   {
     id: "coreutils-unmodified-crate-rust",
     packageName: "coreutils",
-    commands: ["tee"],
+    commands: ["basename", "dirname", "ln", "readlink", "realpath", "rmdir", "tee"],
     target: wasiTarget,
   },
   { id: "findutils-find-rust", packageName: "findutils", commands: ["find"], target: wasiTarget },

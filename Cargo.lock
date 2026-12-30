@@ -1682,6 +1682,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
 
 [[package]]
+name = "uu_basename"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "uucore 0.13.0",
+]
+
+[[package]]
 name = "uu_cp"
 version = "0.13.0"
 source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
@@ -1729,6 +1739,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "uu_dirname"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "uucore 0.13.0",
+]
+
+[[package]]
 name = "uu_echo"
 version = "0.13.0"
 source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
@@ -1745,6 +1765,18 @@ dependencies = [
  "clap",
  "fluent",
  "nix 0.31.3",
+ "thiserror",
+ "uucore 0.13.0",
+]
+
+[[package]]
+name = "uu_ln"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "rustix",
  "thiserror",
  "uucore 0.13.0",
 ]
@@ -1796,6 +1828,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "uu_readlink"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "uucore 0.13.0",
+]
+
+[[package]]
+name = "uu_realpath"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "uucore 0.13.0",
+]
+
+[[package]]
 name = "uu_rm"
 version = "0.13.0"
 source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
@@ -1805,6 +1857,17 @@ dependencies = [
  "indicatif",
  "libc",
  "thiserror",
+ "uucore 0.13.0",
+]
+
+[[package]]
+name = "uu_rmdir"
+version = "0.13.0"
+source = "git+https://github.com/uutils/coreutils?rev=07763857f6b9a547742a994b58aef0ccd036198b#07763857f6b9a547742a994b58aef0ccd036198b"
+dependencies = [
+ "clap",
+ "fluent",
+ "libc",
  "uucore 0.13.0",
 ]
 
@@ -2038,6 +2101,12 @@ name = "waffle-coreutils-unmodified"
 version = "0.0.0"
 dependencies = [
  "rustix",
+ "uu_basename",
+ "uu_dirname",
+ "uu_ln",
+ "uu_readlink",
+ "uu_realpath",
+ "uu_rmdir",
  "uu_tee",
  "uucore 0.13.0",
 ]

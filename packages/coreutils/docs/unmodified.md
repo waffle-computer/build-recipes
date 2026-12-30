@@ -1,10 +1,14 @@
 # Commands that are uutils without changes
 
-`tee` is built from uutils 0.13.0 at revision `07763857f6b9a547742a994b58aef0ccd036198b`. Each command is its own file, so a page loads only the commands it starts.
+`basename`, `dirname`, `ln`, `readlink`, `realpath`, `rmdir` and `tee` are built from uutils 0.13.0 at revision `07763857f6b9a547742a994b58aef0ccd036198b`. Each is its own file, so a page loads only the commands it starts.
 
 [`crates/unmodified`](../crates/unmodified) has one line for each command, which calls uutils. No source is copied and no crate is replaced.
 
-`tee` has [an entry of its own](../crates/unmodified/src/bin/tee/wasi.rs). uutils ignores SIGPIPE for `-p` and SIGINT for `-i` only in its Unix build, so the entry does that before it calls uutils. It also keeps a closed standard output closed. Otherwise the first file that `tee` opens would take its number and receive every byte twice.
+Two commands have an entry of their own on WASI.
+
+`tee` has [one](../crates/unmodified/src/bin/tee/wasi.rs). uutils ignores SIGPIPE for `-p` and SIGINT for `-i` only in its Unix build, so the entry does that before it calls uutils. It also keeps a closed standard output closed. Otherwise the first file that `tee` opens would take its number and receive every byte twice.
+
+`dirname` has [one](../crates/unmodified/src/bin/dirname/wasi.rs) that refuses a folder whose name isn't UTF-8. uutils would answer `.` and report success.
 
 ## Commands that wait
 
@@ -26,6 +30,7 @@ Rust's WASI target has no `std::os::unix`, and uutils leaves out or can't compil
 ## Differences from uutils on Linux
 
 - `tee` with a closed standard output reports the failed write and ends with 1, as GNU does. uutils on Linux ends with 0.
+- `rmdir LINK/` says `Not a directory` instead of `Symbolic link not followed`.
 - Some error texts are those of the C library: `Symbolic link loop`, `Filename too long`.
 - A name that isn't UTF-8 appears in a message as `"a\xFF"` instead of `$'a\xFF'`. Output that is data, such as what `readlink` prints, keeps the bytes.
 
