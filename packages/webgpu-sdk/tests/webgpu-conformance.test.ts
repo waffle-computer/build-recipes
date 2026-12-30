@@ -798,6 +798,11 @@ function createFakeLocalListener(): FakeListenerHarness {
   }
 }
 
+/** How long close() waits here for a client that never ends. */
+const LIVE_CLIENT_WAIT_MS = 50
+/** Long enough that everything else in close() is done. */
+const CLIENT_END_DELAY_MS = 50
+
 describe("MiniWaylandCompositor shutdown disposal & error propagation", () => {
   test("disposes live binding left active when close() runs", async () => {
     const harness = createFakeLocalListener()
@@ -954,6 +959,7 @@ describe("MiniWaylandCompositor shutdown disposal & error propagation", () => {
           },
         }),
       }),
+      LIVE_CLIENT_WAIT_MS,
     )
 
     harness.pushChunk(buildWaylandBindStream())
@@ -1020,6 +1026,40 @@ describe("MiniWaylandCompositor shutdown disposal & error propagation", () => {
     await harness.waitForSend(5)
     controller.abort()
     await compositor.close()
+  })
+
+  test("suppresses teardown binding revocation when client signal aborts only after close() was called", async () => {
+    const harness = createFakeLocalListener()
+    const controller = new AbortController()
+    const compositor = startMiniWaylandCompositor(
+      harness.listener,
+      {} as DisplaySurface,
+      async () => ({
+        pid: 1,
+        generation: 1,
+        signal: controller.signal,
+        bind: async () => ({
+          id: 62,
+          resizeGeneration: 1,
+          commit: async () => {},
+          abandon: async () => {},
+          dispose: async () => {
+            throw new Error("GPU binding or frame unavailable")
+          },
+        }),
+      }),
+    )
+
+    harness.pushChunk(buildWaylandBindStream())
+    await harness.waitForSend(4)
+    /* Guest sends GPU_SURF_DESTROY after runtime_gpu.close() sealed the worker owner,
+       so gpuUnbind rejects before ServiceMessageType.closed aborts client.signal,
+       which the page can hear after the guest's exit. */
+    harness.pushChunk(wlMsg(6, 0, []))
+    await harness.waitForSend(5)
+    const closed = compositor.close()
+    setTimeout(() => controller.abort(), CLIENT_END_DELAY_MS)
+    await closed
   })
 
   test("surfaces deferred binding disposal error if client stays live and commits another frame before aborting", async () => {

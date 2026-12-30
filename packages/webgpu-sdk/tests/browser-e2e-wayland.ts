@@ -6,6 +6,7 @@ import type {
   LocalSocketRequest,
   RuntimeLocalListener,
 } from "@waffle-os/runtime"
+import { liveClientErrors, type DeferredRevocation } from "./client-end.ts"
 
 const WL = {
   DISPLAY_ID: 1,
@@ -241,6 +242,7 @@ export function startMiniWaylandCompositor(
   listener: RuntimeLocalListener,
   displaySurface: DisplaySurface | readonly DisplaySurface[],
   waitGpuClient: () => Promise<DisplayGpuClient>,
+  clientEndWaitMs?: number,
 ): MiniWaylandCompositor {
   const surfaces: readonly DisplaySurface[] = Array.isArray(displaySurface)
     ? displaySurface
@@ -262,10 +264,7 @@ export function startMiniWaylandCompositor(
   let fatalError: unknown = null
   const pendingReplies = new Map<number, (ev: Reply) => void>()
   const pendingDisposals = new Set<Promise<void>>()
-  const pendingTeardownRevocations: Array<{
-    readonly client: DisplayGpuClient
-    readonly error: unknown
-  }> = []
+  const pendingTeardownRevocations: DeferredRevocation[] = []
   const recvLoops = new Set<Promise<void>>()
   let pumpChain = Promise.resolve()
   let sendChain = Promise.resolve()
@@ -744,12 +743,9 @@ export function startMiniWaylandCompositor(
         lateDisposals.push(disposeSlotBinding(slot, true))
       }
       await collectSettledErrors(lateDisposals.concat(Array.from(pendingDisposals)))
-      for (const entry of pendingTeardownRevocations) {
-        if (!entry.client.signal.aborted) {
-          recordFatalError(entry.error)
-        }
-      }
-      pendingTeardownRevocations.length = 0
+      const revocations = pendingTeardownRevocations.splice(0)
+      const errors = await liveClientErrors(revocations, clientEndWaitMs)
+      for (const error of errors) recordFatalError(error)
       if (fatalError !== null) {
         const err = fatalError
         fatalError = null

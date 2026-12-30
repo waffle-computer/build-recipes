@@ -5,6 +5,7 @@ import type {
   LocalSocketEvent,
   RuntimeLocalListener,
 } from "@waffle-os/runtime"
+import { liveClientErrors, type DeferredRevocation } from "../../webgpu-sdk/tests/client-end.ts"
 
 const WL = {
   DISPLAY_ID: 1,
@@ -228,11 +229,6 @@ export interface ClipboardSelectionInfo {
 interface Waiter<T> {
   readonly resolve: (value: T) => void
   readonly reject: (error: unknown) => void
-}
-
-interface DeferredRevocation {
-  readonly client: DisplayGpuClient
-  readonly error: unknown
 }
 
 type SocketReply = Extract<LocalSocketEvent, { op: typeof SOCKET_OP.REPLY }>
@@ -1400,12 +1396,9 @@ function disposeAllSlotBindings(state: CompositorState): Promise<void>[] {
   return Array.from(state.slotsByIndex.values(), (slot) => disposeSlotBinding(state, slot, true))
 }
 
-function flushRemainingTeardownRevocations(state: CompositorState): void {
-  for (const entry of state.pendingTeardownRevocations) {
-    if (entry.client.signal.aborted) continue
-    recordFatalError(state, entry.error)
-  }
-  state.pendingTeardownRevocations.length = 0
+async function flushRemainingTeardownRevocations(state: CompositorState): Promise<void> {
+  const revocations = state.pendingTeardownRevocations.splice(0)
+  for (const error of await liveClientErrors(revocations)) recordFatalError(state, error)
 }
 
 async function closeCompositor(state: CompositorState): Promise<void> {
@@ -1426,7 +1419,7 @@ async function closeCompositor(state: CompositorState): Promise<void> {
   await collectSettledErrors(state, inFlight)
   const lateDisposals = disposeAllSlotBindings(state)
   await collectSettledErrors(state, lateDisposals.concat(Array.from(state.pendingDisposals)))
-  flushRemainingTeardownRevocations(state)
+  await flushRemainingTeardownRevocations(state)
   if (state.fatalError === null) return
   const err = state.fatalError
   state.fatalError = null
