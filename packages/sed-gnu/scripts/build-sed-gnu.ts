@@ -8,7 +8,6 @@ import {
   runtimeBuildInputs,
   stageProgram,
   wasiBuildConfiguration,
-  wasiBuildEnvironment,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -35,8 +34,10 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     cwd: build,
     stdio: "inherit",
     env: {
-      ...wasiBuildEnvironment(recipe, `.build/${family}`, { profile: true }),
+      ...process.env,
       CC: config.linker,
+      AR: join(config.sdk, "bin/llvm-ar"),
+      RANLIB: join(config.sdk, "bin/llvm-ranlib"),
       CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
       LDFLAGS: target
         .concat(config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
