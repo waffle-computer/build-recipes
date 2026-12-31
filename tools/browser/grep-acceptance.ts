@@ -1,7 +1,7 @@
 import sources from "../../packages/grep/sources.lock.json" with { type: "json" }
 import { cases, NAME_LINES, NAME_PATTERN } from "../../packages/grep/tests/linux-cases.ts"
 import recording from "../../packages/grep/tests/linux-recording.json" with { type: "json" }
-import { linuxAcceptance, type LinuxRecording } from "../acceptance/linux-cases.ts"
+import { linuxAcceptance } from "../acceptance/linux-cases.ts"
 import {
   commandRequest,
   expectExecution,
@@ -17,17 +17,11 @@ const NAMED_ANSWERS = {
   fgrep: `${NAME_PATTERN}\n`,
 } as const
 
-/** A name alone and with each path, started by the shell, `env`, `xargs` and `find`. */
+/** A name alone and with each path, started by the shell, `env` and `xargs`. Our `find` has no `-exec`. */
 function startsOf(name: string): string[] {
   return [name, `/bin/${name}`, `/usr/bin/${name}`].flatMap((command) => {
     const search = `${command} '${NAME_PATTERN}'`
-    return [
-      `${search} lines`,
-      `env ${search} lines`,
-      `echo lines | xargs ${search}`,
-      `find lines -exec ${search} {} ';'`,
-      `find lines -exec ${search} {} +`,
-    ]
+    return [`${search} lines`, `env ${search} lines`, `echo lines | xargs ${search}`]
   })
 }
 
@@ -43,21 +37,18 @@ async function runNames(session: FamilyAcceptanceSession): Promise<void> {
   }
 }
 
-/** TypeScript gives every recorded folder the file names of all of them, as names that may be absent. */
-const recorded = recording as unknown as LinuxRecording
-
 /** The names are decided in `grep.c`, so its hash stands for the source, which has no archive. */
 export const grepLinuxCases = linuxAcceptance(
   FAMILY.GREP,
   cases,
-  recorded,
+  recording,
   sources.upstream.files["grep.c"].sha256,
 )
 
 export const grepAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   grepLinuxCases,
   {
-    name: "egrep and fgrep keep their names below bash, dash, env, xargs and find",
+    name: "egrep and fgrep keep their names below bash, dash, env and xargs",
     family: FAMILY.GREP,
     needs: [FAMILY.BASH, FAMILY.COREUTILS, FAMILY.DASH, FAMILY.FINDUTILS],
     run: runNames,
