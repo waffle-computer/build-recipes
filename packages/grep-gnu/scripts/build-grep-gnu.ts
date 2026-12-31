@@ -37,6 +37,8 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     env: {
       ...wasiBuildEnvironment(recipe, `.build/${family}`, { profile: true }),
       CC: config.linker,
+      AR: join(config.sdk, "bin/llvm-ar"),
+      RANLIB: join(config.sdk, "bin/llvm-ranlib"),
       CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
       LDFLAGS: target
         .concat(config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
@@ -47,7 +49,8 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     const pcre = join(build, "pcre2")
     mkdirSync(pcre)
     const host = [`--host=${config.target}`, "--disable-dependency-tracking"]
-    const library = { ...options, cwd: pcre }
+    // The process startup object belongs on the executable link. Libtool rejects it in a static library.
+    const library = { ...options, cwd: pcre, env: { ...options.env, LDFLAGS: target.join(" ") } }
     execFileSync(
       join(source, "pcre2/configure"),
       host.concat([
