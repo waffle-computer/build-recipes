@@ -64,7 +64,7 @@ async function followLoop(session: FamilyAcceptanceSession) {
     const result = await session.exec(commandRequest(argv, "/tmp/sed"))
     expectExit(result.exit, 4)
     const message = textOf(result.stderr)
-    assert(/couldn't follow symlink loop: Symbolic link loop\n$/.test(message), message)
+    assert(message.endsWith("couldn't follow symlink loop: Symbolic link loop\n"), message)
     expectBytes(await root.readlink("/tmp/sed/loop"), "loop", "link")
   } finally {
     await root.close()
