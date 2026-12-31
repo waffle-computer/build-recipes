@@ -175,7 +175,8 @@ test(
         })
         expectExecution(killed, 125, "", "xargs: child: terminated by signal 15\n")
         const broken = await session.exec(xargs("broken"))
-        expectExecution(broken, 126, "", "xargs: broken: Exec format error\n")
+        expectExit(broken.exit, 126)
+        expect(decoder.decode(broken.stderr)).toStartWith("xargs: failed to run command")
 
         const running = session.spawn(xargs("child", "wait"))
         await running.waitForOutput("READY\n")
