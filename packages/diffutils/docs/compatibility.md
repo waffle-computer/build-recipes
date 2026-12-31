@@ -12,7 +12,7 @@ The Linux recording in `tests/linux-recording.json` also checks dates with fixed
 
 - `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. A nonzero pager status gives exit 2. If the pager is missing or stops reading early, `diff` can receive SIGPIPE before it sees the status.
 - `diff3` and `sdiff -o` run `diff` through `/bin/sh`. Without `-o`, `sdiff` executes `diff` directly. Install an editor for interactive editing.
-- Directory sorting, time zones and signal handling use the C library.
+- Folders list their files in byte order in every locale, because the C library's `strcoll` compares bytes. Linux gives the same order in `C` and `C.UTF-8`, and a different one in locales such as `en_US.UTF-8`.
 
 ## Recheck
 
