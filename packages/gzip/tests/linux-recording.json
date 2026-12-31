@@ -3,7 +3,7 @@
   "cases": [
     {
       "name": "a file is replaced, and keeps its time and rights",
-      "definition": "6a908c464ed2692a9c260cdc22fda1c53a84c0e8dd12bcbe5f69633275fb0990",
+      "definition": "1f1b35c800682a60e09859b2d151a50c1b6b0455ad5dc2abfd7ca98efceb2fe1",
       "run": [
         {
           "argv": ["gzip", "a.txt", "private", "run"],
@@ -15,21 +15,21 @@
       "files": [
         [
           "a.txt.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "private.gz",
-          "file 600 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003private\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 600 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003private\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "run.gz",
-          "file 755 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003run\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 755 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003run\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "a file comes back with the same bytes, time and rights",
-      "definition": "e703d4824b940b6c010d92a223773119b827a2a5e4e9f8075b8d31ee3b6f31f5",
+      "definition": "c619688650fd66695b8de3f479491488e1602395fa4d280b4b60b2768f82c0b1",
       "run": [
         {
           "argv": ["gzip", "a.txt", "run"],
@@ -45,16 +45,16 @@
         }
       ],
       "files": [
-        ["a.txt", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["a.txt", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "run",
-          "file 750 time 1767323045 \"…300000 bytes, sha256 9fac5646bcb385fc350686bba4670fa7e32674eb883bdf5bdc3273e4bb79c841\""
+          "file 750 time 1767323045000000000 \"…300000 bytes, sha256 9fac5646bcb385fc350686bba4670fa7e32674eb883bdf5bdc3273e4bb79c841\""
         ]
       ]
     },
     {
       "name": "-k keeps the input",
-      "definition": "33f2425e38053805f89caed4795892e1e34c58838e8c7e2ea635048529cf2ae2",
+      "definition": "8633df5f5564023787dbac5ca7d0e09673ebf8824273167fe81a0f2572f65f18",
       "run": [
         {
           "argv": ["gzip", "-k", "a.txt"],
@@ -70,21 +70,21 @@
         }
       ],
       "files": [
-        ["a.txt", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["a.txt", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "a.txt.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["b", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "-c writes to the output and keeps the input",
-      "definition": "5ad24c61bcd3711469871ac0e023b9e054ac74cf7b6229a8dc5f2b4dd2f0d46c",
+      "definition": "5dcd2d3002b6655f5f3b1d96efa03127a7cb043192def951afa66750c6473acb",
       "run": [
         {
           "argv": ["gzip", "-c", "a.txt"],
@@ -112,16 +112,16 @@
         }
       ],
       "files": [
-        ["a.txt", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["a.txt", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "-N takes name and time from the file, and nothing else does",
-      "definition": "b2cb3875f452b0983591f3c41d236f4fde8e170b7ef5560d137c8668f0bcf8d4",
+      "definition": "19475574f7e81b0e058c8688d859f1590bc00ff5b3e78cfcd092fcb4e76bf3af",
       "run": [
         {
           "argv": ["gzip", "-dN", "one.gz"],
@@ -143,14 +143,14 @@
         }
       ],
       "files": [
-        ["first-name", "file 644 time 1000000000 \"named\\n\""],
-        ["three", "file 644 time 1767323045 \"named\\n\""],
-        ["two", "file 644 time 1767323045 \"named\\n\""]
+        ["first-name", "file 644 time 1000000000000000000 \"named\\n\""],
+        ["three", "file 644 time 1767323045000000000 \"named\\n\""],
+        ["two", "file 644 time 1767323045000000000 \"named\\n\""]
       ]
     },
     {
       "name": "a stored name can't leave the folder",
-      "definition": "582823d2b4d53f51a49789b8729fbd836e9216cc9a9d0c42bdedbea293776f07",
+      "definition": "c9cba0af88307c80c0d816c95f2647362fe638d9f9718c4975d0430d72f299d8",
       "run": [
         {
           "argv": ["gzip", "-dNv", "a.gz"],
@@ -159,11 +159,11 @@
           "stderr": "a.gz:\t-26.3% -- replaced with outside\n"
         }
       ],
-      "files": [["outside", "file 644 time 1767323045 \"waffles with syrup\\n\""]]
+      "files": [["outside", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""]]
     },
     {
       "name": "-n stores neither name nor time",
-      "definition": "77a1e7a56bf3f32e83cdc2e9d4c9fc4eb9352ab6d75225448db1ff0c9ad6c884",
+      "definition": "d24a2c1590aabd9a149869ae7bb30c824dda4b3abd697f3a4526d9281f15d660",
       "run": [
         {
           "argv": ["gzip", "-n", "a.txt"],
@@ -175,13 +175,13 @@
       "files": [
         [
           "a.txt.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "a file that exists stays, but not with -f",
-      "definition": "eeb0382f47ff334f63239294048aaf08308aacf36a5aa9b6cd50e81079350a39",
+      "definition": "79f5df84fcc165712bc4e586c5e06992894b9a0ac6de1456ef9b8a2003e7eaf1",
       "run": [
         {
           "argv": ["gzip", "a.txt"],
@@ -211,14 +211,14 @@
       "files": [
         [
           "a.txt.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a.txt\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["b", "file 644 time 1767323045 \"waffles with syrup\\n\""]
+        ["b", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""]
       ]
     },
     {
       "name": "a question about a file that exists is answered with yes and no",
-      "definition": "384634535906735e9c098ac38ab3d9b2d528993b08f87110ab3d4bddbdd84314",
+      "definition": "0569a307517e09122883d3b3fc6df394d0a0ef015722249ced114528cf8bcd8f",
       "run": [
         {
           "argv": ["gzip", "---presume-input-tty", "-d", "b.gz"],
@@ -234,17 +234,17 @@
         }
       ],
       "files": [
-        ["b", "file 644 time 1767323045 \"old\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"old\\n\""],
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["c", "file 644 time 1767323045 \"waffles with syrup\\n\""]
+        ["c", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""]
       ]
     },
     {
       "name": "a link is followed only with -c or -f",
-      "definition": "ba3aa647cbe3a1204eb80ccdd9e43dd2398b06a317cbab794d5e5a37ee5fc50c",
+      "definition": "37ca16dab77766be6e497a10a885f55f9b2b2d08945e90e783395c3276bf252d",
       "run": [
         {
           "argv": ["gzip", "-c", "link"],
@@ -260,16 +260,16 @@
         }
       ],
       "files": [
-        ["a.txt", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["a.txt", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "link.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003link\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003link\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "a folder, a lost file and a file without rights are named, and the others are done",
-      "definition": "65848eaa0b72b52a35cbaff3006075d773a65da89740bd70e2861dee154119b1",
+      "definition": "19e55304591804a544053b2cb4f4a9d31bd402a1442088a21f4a5391ded3a863",
       "run": [
         {
           "argv": ["gzip", "folder", "lost", "locked", "b"],
@@ -281,16 +281,16 @@
       "files": [
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003b\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003b\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["folder", "directory 755"],
-        ["folder/a", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["locked", "file 0 time 1767323045 \"waffles with syrup\\n\""]
+        ["folder", "directory 755 time 1767323045000000000"],
+        ["folder/a", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["locked", "file 0 time 1767323045000000000 \"waffles with syrup\\n\""]
       ]
     },
     {
       "name": "a file that can't be written is still replaced",
-      "definition": "4e14594dcd149264cd2e6a55792dbd3d3fe91ef5bde763835db2e75e801b9e91",
+      "definition": "a0eec3661c9505d5884f5462f05137162b326002aa6bfbb6a6633171987a5b83",
       "run": [
         {
           "argv": ["gzip", "a"],
@@ -305,11 +305,11 @@
           "stderr": ""
         }
       ],
-      "files": [["a", "file 444 time 1767323045 \"waffles with syrup\\n\""]]
+      "files": [["a", "file 444 time 1767323045000000000 \"waffles with syrup\\n\""]]
     },
     {
       "name": "files with special rights are left alone",
-      "definition": "31d4b7900f3d58f699436dbde3c1e263d4103ecc98d16a8387ac8d9f34f4f830",
+      "definition": "95552b114d4867eaee9ebde967c45060b6627481661fe6c157f9e5918873bb22",
       "run": [
         {
           "argv": ["gzip", "setuid", "setgid", "sticky"],
@@ -325,17 +325,17 @@
         }
       ],
       "files": [
-        ["setgid", "file 2755 time 1767323045 \"waffles with syrup\\n\""],
-        ["setuid", "file 4755 time 1767323045 \"waffles with syrup\\n\""],
+        ["setgid", "file 2755 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["setuid", "file 4755 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "sticky.gz",
-          "file 755 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003sticky\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 755 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003sticky\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "-r goes through folders",
-      "definition": "4b9b7a007dff7cc93f7ce8ca7e212fcb7e183cffd63fe9c3b9da6874f397c130",
+      "definition": "7499baf36ec1bda63450f1034667f047f23079ee39dedc1908e51f5cbdcdcbf1",
       "run": [
         {
           "argv": ["gzip", "-rq", "tree"],
@@ -360,20 +360,20 @@
         ["tree", "directory 755"],
         [
           "tree/a.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         ["tree/deep", "directory 755"],
-        ["tree/deep/empty", "file 644 time 1767323045 \"\""],
+        ["tree/deep/empty", "file 644 time 1767323045000000000 \"\""],
         ["tree/deep/er", "directory 755"],
         [
           "tree/deep/er/b",
-          "file 644 time 1767323045 \"…62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
+          "file 644 time 1767323045000000000 \"…62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
         ]
       ]
     },
     {
       "name": "odd names",
-      "definition": "c461488122a90599c65f4b7a3b7560bcc434b72ab33f735828a43175de0666f3",
+      "definition": "7c0fcfeaf5eb948685e0732f91e48deb6d873e3c5b5837f4f165f5db07b5189a",
       "run": [
         {
           "argv": [
@@ -401,27 +401,27 @@
       "files": [
         [
           "-c.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003-c\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003-c\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "back\\slash.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003back\\\\slash\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003back\\\\slash\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "it's \"quoted\".gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003it's \\\"quoted\\\"\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003it's \\\"quoted\\\"\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["new\nline", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["waffle ð§ Ã¼", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["new\nline", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["waffle ð§ Ã¼", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "with space.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003with space\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003with space\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "a name with no room for the suffix is shortened",
-      "definition": "6b57865193bf46097b253d7fd07b1161111dc27fe0eeb902ebc7ecc9237cedbb",
+      "definition": "7bc593cd6728ee8457a49f92d90f1ffc79326f1f329299cce761ad8acaf79d06",
       "run": [
         {
           "argv": [
@@ -436,13 +436,13 @@
       "files": [
         [
           "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "-S changes the suffix",
-      "definition": "3a722427d587633bccfc953f48ef88d7f604aac866b85b2b86564a46a203341a",
+      "definition": "f73bb98ea9374072dbe431e32c177eaa3b66acc26fc1d82ee139db8fcd67488b",
       "run": [
         {
           "argv": ["gzip", "-S", ".waffle", "a"],
@@ -482,16 +482,16 @@
         }
       ],
       "files": [
-        ["a", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["b", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["c.tar", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["d", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["e", "file 644 time 1767323045 \"waffles with syrup\\n\""]
+        ["a", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["c.tar", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["d", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["e", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""]
       ]
     },
     {
       "name": "a file with the suffix isn't compressed again",
-      "definition": "6471cc5e774b1991c1ba68e71a36b9b7e51ae650fd09b1d56466e7510294500f",
+      "definition": "11b5068531f260fde5be87c448ca7cd4bbc5ea6337b3c127c46c66bcfbe651b9",
       "run": [
         {
           "argv": ["gzip", "b.gz"],
@@ -509,13 +509,13 @@
       "files": [
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "--synchronous",
-      "definition": "b321d913e9800cbee0b198c98f2bb5ac26b3ea5367229edff23f03d4d77279ff",
+      "definition": "0c5cfda18cdcf7d46366a292d7959bb4498dbbc637a2a42e6526ef2e1eb167af",
       "run": [
         {
           "argv": ["gzip", "--synchronous", "a", "folder/b"],
@@ -527,18 +527,18 @@
       "files": [
         [
           "a.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003a\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         ["folder", "directory 755"],
         [
           "folder/b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003b\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003b\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "large text and noise with -1",
-      "definition": "d65c207aaa4d908884ca3ff4672cd33faac7695bb9d6af30533eac508b849998",
+      "definition": "aad350582f29ef36e61868dd5e2f5d7e90e8fce5fc8b79c075d7124689172aa3",
       "run": [
         {
           "argv": ["gzip", "-1", "-v", "text", "noise"],
@@ -562,17 +562,17 @@
       "files": [
         [
           "noise.gz",
-          "file 644 time 1767323045 \"…300074 bytes, sha256 06d1084f706820fefb8d3a03976404367dd928408831189f81c0f325beebcae5\""
+          "file 644 time 1767323045000000000 \"…300074 bytes, sha256 06d1084f706820fefb8d3a03976404367dd928408831189f81c0f325beebcae5\""
         ],
         [
           "text.gz",
-          "file 644 time 1767323045 \"…498871 bytes, sha256 254ee0f966e3b6b83aeef52171da37bfc6f6dd44a659351c1882f4cbd1084261\""
+          "file 644 time 1767323045000000000 \"…498871 bytes, sha256 254ee0f966e3b6b83aeef52171da37bfc6f6dd44a659351c1882f4cbd1084261\""
         ]
       ]
     },
     {
       "name": "large text and noise with -6",
-      "definition": "fcd858d7c9344543763b3e49d36958ce8b7d9a60e527def508ebbd2cc4f9b7cc",
+      "definition": "1ebeb1ece3db38faaf2d63011c9985b1dab6ae19078023e5e1bcc794f0d5f289",
       "run": [
         {
           "argv": ["gzip", "-6", "-v", "text", "noise"],
@@ -596,17 +596,17 @@
       "files": [
         [
           "noise.gz",
-          "file 644 time 1767323045 \"…300074 bytes, sha256 37bbf17ae7d7282ee70359f76d3a677a048d23e5a2c07b80b23b6767517f0192\""
+          "file 644 time 1767323045000000000 \"…300074 bytes, sha256 37bbf17ae7d7282ee70359f76d3a677a048d23e5a2c07b80b23b6767517f0192\""
         ],
         [
           "text.gz",
-          "file 644 time 1767323045 \"…411053 bytes, sha256 f1051d0bc9676c44469ccdcd52de151b0763b8357f7973b948a4dd2c0a4563d5\""
+          "file 644 time 1767323045000000000 \"…411053 bytes, sha256 f1051d0bc9676c44469ccdcd52de151b0763b8357f7973b948a4dd2c0a4563d5\""
         ]
       ]
     },
     {
       "name": "large text and noise with -9",
-      "definition": "4ddfbf1f15cd3f2c4573a57ab091219770b7287be4d204183beb975dfcbfb2ab",
+      "definition": "5796e807e85eb5fc6eab8496c8c3c914b30aa3f1ccaca86084fa0de009f68b5a",
       "run": [
         {
           "argv": ["gzip", "-9", "-v", "text", "noise"],
@@ -630,17 +630,17 @@
       "files": [
         [
           "noise.gz",
-          "file 644 time 1767323045 \"…300074 bytes, sha256 6adad1660473f5862bd749ecce7cc2e27f4a485f8c6997e8d50edf12d9c52193\""
+          "file 644 time 1767323045000000000 \"…300074 bytes, sha256 6adad1660473f5862bd749ecce7cc2e27f4a485f8c6997e8d50edf12d9c52193\""
         ],
         [
           "text.gz",
-          "file 644 time 1767323045 \"…407008 bytes, sha256 f52ef3f8ee1c3b6bd68ca20656845eca3e698c0ceb8843617bddcc633eb25bf4\""
+          "file 644 time 1767323045000000000 \"…407008 bytes, sha256 f52ef3f8ee1c3b6bd68ca20656845eca3e698c0ceb8843617bddcc633eb25bf4\""
         ]
       ]
     },
     {
       "name": "input to output",
-      "definition": "a88a909e52c1f3d1deb5b8a2a6061c4b5edeef6ec0b8127ba098ade3b6a97b5f",
+      "definition": "8c85c468d72847c4e2b0138cae12aa50681d04676d2210ab91d2de5c0e7a5d95",
       "run": [
         {
           "argv": ["gzip"],
@@ -689,7 +689,7 @@
     },
     {
       "name": "- is the input among files",
-      "definition": "a381dd0930ee3df599932d8cb8cf0116dea9cfd0b41328617447d5093d435f5a",
+      "definition": "218cb3c1c4fea86bfa05f5dfc4c287eab923c1d4f21a94d92aac1ed5650e8abb",
       "run": [
         {
           "argv": ["zcat", "a.gz", "-", "a"],
@@ -701,13 +701,13 @@
       "files": [
         [
           "a.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "-cdf passes on what isn't compressed",
-      "definition": "44573c3c364cb04069ee52a9996edd42272efc85472cfc37164e89aba8aaed5b",
+      "definition": "8968a507df2ff283916b79785bbc79400fe97ac58b013a2efe67ac9e7fd943ac",
       "run": [
         {
           "argv": ["gzip", "-cdf"],
@@ -731,13 +731,13 @@
       "files": [
         [
           "plain",
-          "file 644 time 1767323045 \"…62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
+          "file 644 time 1767323045000000000 \"…62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
         ]
       ]
     },
     {
       "name": "an empty file",
-      "definition": "2545dacf7869fbdcda7f8e22e14fabd03c024ad768adaf1a83874e2f34e087e9",
+      "definition": "bcce3693f7bb65690df0e6f8d0e5a49969d28a880f12d84e76a0f8d4d3d359bf",
       "run": [
         {
           "argv": ["gzip", "empty"],
@@ -764,11 +764,11 @@
           "stderr": "\ngzip: stdin: unexpected end of file\n"
         }
       ],
-      "files": [["empty", "file 644 time 1767323045 \"\""]]
+      "files": [["empty", "file 644 time 1767323045000000000 \"\""]]
     },
     {
       "name": "--rsyncable, and options from the environment",
-      "definition": "e4e3206ae7b3b0460ea2efb366f9936c503adc766f19e4c1711ae66286f42938",
+      "definition": "084151bb4a8b43bcb4e1dd2416c2bc6a958c7f3a097f21c913238689c9c4a522",
       "run": [
         {
           "argv": ["gzip", "-c", "--rsyncable", "text"],
@@ -798,13 +798,13 @@
       "files": [
         [
           "text",
-          "file 644 time 1767323045 \"…1945105 bytes, sha256 1717a3d9daf8e47f928b398675d9020994df5a857a121ee0980c5b923697fbdc\""
+          "file 644 time 1767323045000000000 \"…1945105 bytes, sha256 1717a3d9daf8e47f928b398675d9020994df5a857a121ee0980c5b923697fbdc\""
         ]
       ]
     },
     {
       "name": "several members in one file",
-      "definition": "fe597b3ec2b19ff85f8f958e61bebe670ed22dadecd068aba43ec1033c0adfea",
+      "definition": "050c1c19d99203ad7ddd8066762ffde917d2fec16f5f7c57a055f8bcab4e2874",
       "run": [
         {
           "argv": ["gzip", "-t", "a.gz"],
@@ -825,11 +825,11 @@
           "stderr": ""
         }
       ],
-      "files": [["a", "file 644 time 1767323045 \"first\\nsecond\\n\""]]
+      "files": [["a", "file 644 time 1767323045000000000 \"first\\nsecond\\n\""]]
     },
     {
       "name": "a damaged file is named, and stays",
-      "definition": "d1aa5489b72d4b77f34ad039f8a714f6bd9b63b3cf111309058a9e7a136df6df",
+      "definition": "b7e9a31cc1ed0828cd591aea94e5c59bd17ddc98e8a138c6abec8dc9da69364f",
       "run": [
         {
           "argv": ["gunzip", "crc.gz"],
@@ -895,37 +895,37 @@
       "files": [
         [
           "block.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0007\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0007\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "crc.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n$_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n$_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "flags.gz",
-          "file 644 time 1767323045 \"\\u001f\\bà\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\bà\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["good", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["header.gz", "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\""],
+        ["good", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["header.gz", "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\""],
         [
           "length.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0014\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0014\\u0000\\u0000\\u0000\""
         ],
         [
           "method.gz",
-          "file 644 time 1767323045 \"\\u001f\\u0007\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\u0007\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["one.gz", "file 644 time 1767323045 \"\\u001f\""],
-        ["plain.gz", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["one.gz", "file 644 time 1767323045000000000 \"\\u001f\""],
+        ["plain.gz", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "short.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syru\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syru\""
         ]
       ]
     },
     {
       "name": "the good files are done beside the bad ones",
-      "definition": "e4d80bd4cc031edd5387c65aac4e66ded0fc8c7c74bb732786c6fad12f662ac8",
+      "definition": "f747b7fb1dc079b6d4c7e05c8d060a8d671f96af338854c27bcbf0edc9c0a4fc",
       "run": [
         {
           "argv": ["gzip", "-tv", "a.gz", "b.gz", "c.gz"],
@@ -947,20 +947,20 @@
         }
       ],
       "files": [
-        ["a", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["a", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n$_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n$_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "c.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ]
       ]
     },
     {
       "name": "bytes after the last member",
-      "definition": "92f283bc552da6f998ca84615bace71073be115b9f67b7cc1d4626b331cff0d9",
+      "definition": "314737b28491b795b32b8191d540edf3821779887a8822e80a0abd77700479a9",
       "run": [
         {
           "argv": ["gunzip", "zeros.gz"],
@@ -982,14 +982,14 @@
         }
       ],
       "files": [
-        ["quiet", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["rest", "file 644 time 1767323045 \"waffles with syrup\\n\""],
-        ["zeros", "file 644 time 1767323045 \"waffles with syrup\\n\""]
+        ["quiet", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["rest", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
+        ["zeros", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""]
       ]
     },
     {
       "name": "damaged input",
-      "definition": "eaf6ea66edf1793ead8b26a881f1ab8d9eafb1e6e55290aa27d773500b96199f",
+      "definition": "72755b005f30060f47be577febd6623e41fdde0ef88c344aea4e7d73439d8471",
       "run": [
         {
           "argv": ["zcat"],
@@ -1014,7 +1014,7 @@
     },
     {
       "name": "-l and -v",
-      "definition": "a66415e80f0faa191f8a694b5cb51f1587fd174666d5eba8a7d17f7adc97de5d",
+      "definition": "c1de8c5c8769c57bacdf968b74178aa68703b7c7e35739943fe9dbeddc754ac7",
       "run": [
         {
           "argv": ["gzip", "-v", "text"],
@@ -1068,26 +1068,26 @@
       "files": [
         [
           "a.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
         [
           "b.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b\\u0000Ê;\\u0000\\u0003first-name\\u0000\\u0001\\u0006\\u0000ùÿnamed\\nÜðzA\\u0006\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b\\u0000Ê;\\u0000\\u0003first-name\\u0000\\u0001\\u0006\\u0000ùÿnamed\\nÜðzA\\u0006\\u0000\\u0000\\u0000\""
         ],
         [
           "c.gz",
-          "file 644 time 1767323045 \"\\u001f\\b\\b\\u0000Ê;\\u0000\\u0003first-name\\u0000\\u0001\\u0006\\u0000ùÿnamed\\nÜðzA\\u0006\\u0000\\u0000\\u0000\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\b\\u0000Ê;\\u0000\\u0003first-name\\u0000\\u0001\\u0006\\u0000ùÿnamed\\nÜðzA\\u0006\\u0000\\u0000\\u0000\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003\\u0001\\u0013\\u0000ìÿwaffles with syrup\\n#_ð\\u0013\\u0000\\u0000\\u0000\""
         ],
-        ["plain", "file 644 time 1767323045 \"waffles with syrup\\n\""],
+        ["plain", "file 644 time 1767323045000000000 \"waffles with syrup\\n\""],
         [
           "text",
-          "file 644 time 1767323045 \"…62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
+          "file 644 time 1767323045000000000 \"…62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
         ]
       ]
     },
     {
       "name": "help, version and wrong options under each name",
-      "definition": "2124a780f82366dfd17b04304db7dde357f80a2b14de1606129f2300560542ac",
+      "definition": "2017e18a9570781c68c1585f396b2a5678af5254d2286528505ae740c960c078",
       "run": [
         {
           "argv": ["gzip", "--help"],
@@ -1238,7 +1238,7 @@
     },
     {
       "name": "compressed data doesn't go to or come from a terminal",
-      "definition": "f7b25cfaad826b6b53aac8dc2fcafab3403edb388a02a2bfb7f82836092efe59",
+      "definition": "a4b23f141629d6399197af18f2d25d31f037dd0efec18a8335a602157b34825a",
       "run": [
         {
           "argv": ["gzip", "---presume-input-tty"],
@@ -1257,7 +1257,7 @@
     },
     {
       "name": "pack, compress, lzh and zip",
-      "definition": "65f35e73a2648da023e7796aa5cf759cdb8217b3608fead4239a57532bcb29e7",
+      "definition": "97113dacb7a37af665adbfa0168bc09b871a3668e0775517e03c86be7b9b69fa",
       "run": [
         {
           "argv": ["zcat", "banana.z", "letters", "two.lzh.gz", "one.lzh.gz", "lorem.zip"],
@@ -1285,20 +1285,20 @@
         }
       ],
       "files": [
-        ["banana", "file 644 time 1767323045 \"banana\""],
+        ["banana", "file 644 time 1767323045000000000 \"banana\""],
         [
           "letters",
-          "file 644 time 1767323045 \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""
+          "file 644 time 1767323045000000000 \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""
         ],
         [
           "lorem",
-          "file 644 time 1767323045 \"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Quisque tempor suscipit quam. Aenean est lorem, luctus commodo massa quis, egestas molestie nisl. Maecenas ac erat tempor, malesuada dolor ut, ultricies diam. Suspendisse eget augue eget neque consectetur pellentesque sed sed massa. In hac habitasse platea dictumst.\\n\""
+          "file 644 time 1767323045000000000 \"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Quisque tempor suscipit quam. Aenean est lorem, luctus commodo massa quis, egestas molestie nisl. Maecenas ac erat tempor, malesuada dolor ut, ultricies diam. Suspendisse eget augue eget neque consectetur pellentesque sed sed massa. In hac habitasse platea dictumst.\\n\""
         ],
         [
           "one.lzh.gz",
-          "file 644 time 1767323045 \"\\u001f \\u0000\\u0001\\u0004È\\u0000\\u0000\\u0000\\u0000\""
+          "file 644 time 1767323045000000000 \"\\u001f \\u0000\\u0001\\u0004È\\u0000\\u0000\\u0000\\u0000\""
         ],
-        ["two.lzh", "file 644 time 1767323045 \"\\u0001\""]
+        ["two.lzh", "file 644 time 1767323045000000000 \"\\u0001\""]
       ]
     }
   ]
