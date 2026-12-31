@@ -26,6 +26,39 @@ const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root
 const wasm = `${family}.wasm`
 const PREPARE_ONLY = "--prepare-only"
 
+// These configure tests pass in the WASI command runner. The cross build otherwise
+// guesses against musl and uses gnulib even for getdelim and every rename.
+const PASSED_CHECKS = [
+  "ac_cv_func_malloc_0_nonnull",
+  "ac_cv_func_realloc_0_nonnull",
+  "gl_cv_func_fflush_stdin",
+  "gl_cv_func_fopen_mode_e",
+  "gl_cv_func_fopen_mode_x",
+  "gl_cv_func_getcwd_null",
+  "gl_cv_func_link_works",
+  "gl_cv_func_lstat_dereferences_slashed_symlink",
+  "gl_cv_func_mbrtowc_C_locale_sans_EILSEQ",
+  "gl_cv_func_memchr_works",
+  "gl_cv_func_mkdir_trailing_dot_works",
+  "gl_cv_func_mkdir_trailing_slash_works",
+  "gl_cv_func_readlink_trailing_slash",
+  "gl_cv_func_realpath_works",
+  "gl_cv_func_rename_dest_works",
+  "gl_cv_func_rename_link_works",
+  "gl_cv_func_rename_slash_dst_works",
+  "gl_cv_func_rename_slash_src_works",
+  "gl_cv_func_rmdir_works",
+  "gl_cv_func_setenv_works",
+  "gl_cv_func_stat_file_slash",
+  "gl_cv_func_strerror_0_works",
+  "gl_cv_func_svid_putenv",
+  "gl_cv_func_symlink_works",
+  "gl_cv_func_ungetc_works",
+  "gl_cv_func_unsetenv_works",
+  "gl_cv_func_working_getdelim",
+  "sed_cv_fopen_rt",
+]
+
 function compile(source: string, config: ReturnType<typeof wasiBuildConfiguration>, out: string) {
   const build = mkdtempSync(join(tmpdir(), `${family}-`))
   const target = [`--target=${config.target}`, `--sysroot=${config.sysroot}`]
@@ -54,10 +87,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
         "--disable-acl",
         "--without-selinux",
         "--with-included-regex",
-        // The sysroot uses musl. The host triple lacks its name, so configure guesses no.
-        "gl_cv_func_working_getdelim=yes",
-        "gl_cv_func_memchr_works=yes",
-      ],
+      ].concat(PASSED_CHECKS.map((name) => `${name}=yes`)),
       options,
     )
     execFileSync("make", ["-j2", "sed/sed"], options)
