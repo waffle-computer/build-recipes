@@ -1,0 +1,332 @@
+{
+  "source": "14b636bec87f5817012d883b9b318e808eee28881a7b4388f92ef6b5f940d7ef",
+  "cases": [
+    {
+      "name": "system and command pipes",
+      "definition": "411cf1af6d82748137d97356d02f6c8fc1d83527b834a2431a6f99b087a30797",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { system(\"printf hello\") }"],
+          "status": 0,
+          "stdout": "hello",
+          "stderr": ""
+        },
+        {
+          "argv": ["awk", "BEGIN { \"echo first second\" | getline; print NR, NF, $2, $0 }"],
+          "status": 0,
+          "stdout": "0 2 second first second\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"echo value\"; $0=\"original\"; print (c | getline v), v, $0, close(c) }"
+          ],
+          "status": 0,
+          "stdout": "1 value original 0\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["awk", "BEGIN { print \"hello\" | \"read v; echo got-$v\" }"],
+          "status": 0,
+          "stdout": "got-hello\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { printf \"%s %.2f\\n\",\"cost\",1.25 | \"read v n; echo $v=$n\" }"
+          ],
+          "status": 0,
+          "stdout": "cost=1.25\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "system and both pipe directions with exit 0",
+      "definition": "5dcc3d286ce44b7c0f1c10d8e8d927aa674040438bd84546375fecc520c1f472",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print system(\"exit 0\") }"],
+          "status": 0,
+          "stdout": "0\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"echo line; exit 0\"; print (c | getline v),v; print (c | getline v),close(c),close(c) }"
+          ],
+          "status": 0,
+          "stdout": "1 line\n0 0 -1\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v; exit 0\"; print \"text\" | c; print close(c),close(c) }"
+          ],
+          "status": 0,
+          "stdout": "got-text\n0 -1\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "system and both pipe directions with exit 3",
+      "definition": "f6caef6fe81fe0cce6b5c7b9746cbef67b82802a068dccbb12498d262c3f440b",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print system(\"exit 3\") }"],
+          "status": 0,
+          "stdout": "3\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"echo line; exit 3\"; print (c | getline v),v; print (c | getline v),close(c),close(c) }"
+          ],
+          "status": 0,
+          "stdout": "1 line\n0 0 -1\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v; exit 3\"; print \"text\" | c; print close(c),close(c) }"
+          ],
+          "status": 0,
+          "stdout": "got-text\n0 -1\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "system and both pipe directions with kill -TERM $$",
+      "definition": "3412b911ca55bcd3df4ec2a6c997f19a92e8aa31794887059b31e602e86a9813",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print system(\"kill -TERM $$\") }"],
+          "status": 0,
+          "stdout": "271\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"echo line; kill -TERM $$\"; print (c | getline v),v; print (c | getline v),close(c),close(c) }"
+          ],
+          "status": 0,
+          "stdout": "1 line\n0 0 -1\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v; kill -TERM $$\"; print \"text\" | c; print close(c),close(c) }"
+          ],
+          "status": 0,
+          "stdout": "got-text\n0 -1\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "child and parent output without explicit fflush",
+      "definition": "0e9e12bdbbef96fce4df6770f1987a02cba8d9efb8387b7ca4255d4691b11fde",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print \"before\";  system(\"echo child\"); print \"after\" }"],
+          "status": 0,
+          "stdout": "before\nchild\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v\"; print \"before\";  print \"child\" | c; close(c); print \"after\" }"
+          ],
+          "status": 0,
+          "stdout": "before\ngot-child\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { print \"before\" >> \"log\";  system(\"echo child >> log\"); print \"after\" >> \"log\" }"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v >> log\"; print \"before\" >> \"log\";  print \"child\" | c; close(c); print \"after\" >> \"log\" }"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [["log", "file 644 \"before\\nchild\\nafter\\nbefore\\ngot-child\\nafter\\n\""]]
+    },
+    {
+      "name": "child and parent output with explicit fflush",
+      "definition": "48845c0fe30068fbd49b315a00feeced85f1a41ef13cb91e63d7f31ee72a3969",
+      "run": [
+        {
+          "argv": [
+            "awk",
+            "BEGIN { print \"before\"; fflush(); system(\"echo child\"); print \"after\" }"
+          ],
+          "status": 0,
+          "stdout": "before\nchild\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v\"; print \"before\"; fflush(); print \"child\" | c; close(c); print \"after\" }"
+          ],
+          "status": 0,
+          "stdout": "before\ngot-child\nafter\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { print \"before\" >> \"log\"; fflush(); system(\"echo child >> log\"); print \"after\" >> \"log\" }"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read v; echo got-$v >> log\"; print \"before\" >> \"log\"; fflush(); print \"child\" | c; close(c); print \"after\" >> \"log\" }"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": [["log", "file 644 \"before\\nchild\\nafter\\nbefore\\ngot-child\\nafter\\n\""]]
+    },
+    {
+      "name": "read two pipes and close in reverse order while writing a third",
+      "definition": "e1e4180c627a026521558ccf44f5518a318da8aaccff26e05233eed2a2aa46ba",
+      "run": [
+        {
+          "argv": [
+            "awk",
+            "BEGIN { a=\"echo a; echo b\"; b=\"echo x; echo y\"; w=\"while read v; do echo row-$v; done\"; a | getline p; b | getline q; print p,q | w; b | getline q; a | getline p; print p,q | w; close(b); close(a); print close(w) }"
+          ],
+          "status": 0,
+          "stdout": "row-a x\nrow-b y\n0\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "reopen the same command after EOF and close",
+      "definition": "3221e896564cbfb2434c865fb0d191128cc158c5340fda03bc8e7a3762ba33e0",
+      "run": [
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"echo one; echo two; exit 3\"; for (i=0;i<2;i++) { while ((r=(c | getline x))>0) print x; print r, close(c) } }"
+          ],
+          "status": 0,
+          "stdout": "one\ntwo\n0 0\none\ntwo\n0 0\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "missing executable in the shell, on input and on output",
+      "definition": "66c09c7ce2fdca644d4f088b42af613a470ef5c1ac9bdef9725a49d39c33dc49",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print system(\"no-such-awk-command 2>/dev/null\") }"],
+          "status": 0,
+          "stdout": "127\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"no-such-awk-command 2>/dev/null\"; print (c | getline x), close(c) }"
+          ],
+          "status": 0,
+          "stdout": "0 0\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "BEGIN { c=\"read x; no-such-awk-command 2>/dev/null\"; print \"data\" | c; print close(c) }"
+          ],
+          "status": 0,
+          "stdout": "0\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "close on exec for getline and print files",
+      "definition": "e509eeed7343ec02051e61720c01f9c94f9ed250ffccb930197b9108a24693d2",
+      "run": [
+        {
+          "argv": [
+            "awk",
+            "BEGIN { getline v < \"source\"; print v > \"output\"; print system(\"exec 8<control; for f in /proc/$$/fd/*; do if [ \\\"$f\\\" -ef source ] || [ \\\"$f\\\" -ef output ]; then echo leaked; fi; if [ \\\"$f\\\" -ef control ]; then echo control; fi; done\") }"
+          ],
+          "status": 0,
+          "stdout": "control\n0\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["control", "file 644 time 1767323045000000000 \"check\\n\""],
+        ["output", "file 644 \"first\\n\""],
+        ["source", "file 644 time 1767323045000000000 \"first\\nsecond\\n\""]
+      ]
+    },
+    {
+      "name": "a failed calculation between successful children",
+      "definition": "770340fa48b6122a6f24f2004e5b13c510481841fa154b1b981bdc05809369b5",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print system(\"echo first\") }"],
+          "status": 0,
+          "stdout": "first\n0\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["awk", "BEGIN { v=0; print 1/v }"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "/usr/bin/awk: division by zero\n source line number 1\n"
+        },
+        {
+          "argv": ["awk", "BEGIN { print system(\"echo last\") }"],
+          "status": 0,
+          "stdout": "last\n0\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    }
+  ]
+}

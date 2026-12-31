@@ -1,0 +1,120 @@
+import { Signal } from "../../../tools/acceptance/launch.ts"
+import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
+import {
+  assert,
+  commandRequest,
+  expectBytes,
+  expectExecution,
+  type FamilyAcceptanceCase,
+  type FamilyAcceptanceSession,
+} from "../../../tools/acceptance/session.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import lock from "../sources.lock.json" with { type: "json" }
+import { cases } from "./linux-cases.ts"
+import recording from "./linux-recording.json" with { type: "json" }
+
+const SIGFPE = 8
+const decoder = new TextDecoder()
+const awk = (program: string) => commandRequest([FAMILY.AWK, program])
+const shell = [FAMILY.DASH]
+
+async function checkChildGone(session: FamilyAcceptanceSession, output: Uint8Array) {
+  const pid = decoder.decode(output).match(/^child=(\d+)\n$/)?.[1]
+  assert(pid, "Expected the shell's PID")
+  const check = commandRequest([
+    FAMILY.DASH,
+    "-c",
+    'if kill -0 "$1" 2>/dev/null; then exit 1; fi',
+    "sh",
+    pid,
+  ])
+  expectExecution(await session.exec(check), 0, "")
+}
+
+async function interruptChild(session: FamilyAcceptanceSession) {
+  // The shell waits for more input on awk's pipe until the parent is interrupted.
+  const running = session.spawn(
+    awk('BEGIN {print "start" | "read x; echo child=$$; read more"; for (;;) {}}'),
+  )
+  await running.waitForOutput("\n")
+  await running.signal(Signal.SIGINT)
+  const exit = await running.exit
+  assert(exit.kind === "signaled" && exit.code === Signal.SIGINT, JSON.stringify(exit))
+  await checkChildGone(session, running.output().stdout)
+}
+
+async function implicitClose(session: FamilyAcceptanceSession) {
+  const { exit, stdout, stderr } = await session.exec(
+    awk('BEGIN {print "start" | "read x; echo child=$$; read more"}'),
+  )
+  assert(exit.kind === "exited" && exit.code === 0, JSON.stringify(exit))
+  expectBytes(stderr, "", "pipe diagnostic")
+  await checkChildGone(session, stdout)
+}
+
+async function floatingPointSignal(session: FamilyAcceptanceSession) {
+  const running = session.spawn(awk('BEGIN {print "ready"; fflush(); for (;;) {}}'))
+  await running.waitForOutput("ready\n")
+  await running.signal(SIGFPE)
+  const exit = await running.exit
+  expectExecution(
+    { ...running.output(), exit },
+    2,
+    "ready\n",
+    "/usr/bin/awk: floating point exception: Unknown error\n source line number 1\n",
+  )
+  expectExecution(await session.exec(awk("BEGIN {print 6/4}")), 0, "1.5\n")
+}
+
+async function missingCommands(session: FamilyAcceptanceSession) {
+  const scripts = [
+    'system("absent-awk-command")',
+    '"absent-awk-command" | getline v',
+    'print "data" | "read v; absent-awk-command"',
+  ]
+  for (const script of scripts) {
+    const result = await session.exec(awk(`BEGIN { ${script} }`))
+    expectExecution(result, 0, "", "sh: 1: absent-awk-command: not found\n")
+  }
+}
+
+async function earlyReader(session: FamilyAcceptanceSession) {
+  const result = await session.exec(awk('BEGIN {for(i=1;i<=100000;i++) print i | "head -n 1"}'))
+  const { exit } = result
+  assert(exit.kind === "signaled" && exit.code === Signal.SIGPIPE, JSON.stringify(exit))
+  expectBytes(result.stdout, "1\n", "first line")
+  expectBytes(result.stderr, "", "early reader diagnostic")
+}
+
+export const awkProcessCases: readonly FamilyAcceptanceCase[] = [
+  {
+    name: "SIGFPE terminates only its own awk invocation",
+    family: FAMILY.AWK,
+    run: floatingPointSignal,
+  },
+  {
+    name: "all three awk command forms preserve shell diagnostics",
+    family: FAMILY.AWK,
+    needs: shell,
+    run: missingCommands,
+  },
+  { ...linuxAcceptance(FAMILY.AWK, cases, recording, lock.upstream.archiveSha256), needs: shell },
+  {
+    name: "awk closes its last pipe and reaps the shell",
+    family: FAMILY.AWK,
+    needs: shell,
+    run: implicitClose,
+  },
+  {
+    name: "SIGINT interrupts awk with a child waiting for input",
+    family: FAMILY.AWK,
+    needs: shell,
+    run: interruptChild,
+  },
+  {
+    name: "awk receives SIGPIPE when head exits",
+    family: FAMILY.AWK,
+    needs: [FAMILY.DASH, FAMILY.COREUTILS],
+    run: earlyReader,
+  },
+]
