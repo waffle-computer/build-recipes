@@ -5,7 +5,7 @@ import { blenderComponentDeclarations } from "./notices/blender.ts"
 import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
-import { type UpstreamLicenseDeclaration } from "./program-license-closure.ts"
+import type { UpstreamLicenseDeclaration } from "./program-license-closure.ts"
 import { FAMILY, type KnownFamily, type WasiTargetName } from "./release-schema.ts"
 import {
   FAMILY_STATIC_LIBRARIES,

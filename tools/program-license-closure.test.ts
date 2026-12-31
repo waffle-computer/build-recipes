@@ -366,7 +366,6 @@ describe("family SPDX license closure", () => {
       ])
 
       // Base family rejects copyleft; opt-in family accepts GPL-3.0-or-later; GPL-2.0-only + Apache-2.0 rejected.
-      writeFileSync(join(scratch, "sed.wasm"), wasmBytes)
       writeFileSync(join(scratch, "cmp.wasm"), wasmBytes)
       writeFileSync(join(scratch, "diff.wasm"), wasmBytes)
       writeFileSync(join(scratch, "git.wasm"), wasmBytes)
@@ -381,13 +380,14 @@ describe("family SPDX license closure", () => {
 
       expect(() =>
         collectFamilySpdxClosure({
-          family: "sed",
-          packageName: "sed",
+          family: FAMILY.RIPGREP,
+          packageName: FAMILY.RIPGREP,
           packageVersion: "0.0.1",
           declaredSpdx: "GPL-3.0-only",
           packageLicensePaths: ["LICENSE"],
           admittedRoot: scratch,
-          artifacts: familyArtifacts(["sed.wasm"]),
+          artifacts: rgArtifacts,
+          cargoGraphs: [{ manifestRoot: scratch, roots: ["demo-root"], metadataByTarget }],
         }),
       ).toThrow(/no permitted SPDX branch/)
 
