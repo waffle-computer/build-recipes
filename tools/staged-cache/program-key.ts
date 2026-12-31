@@ -212,7 +212,6 @@ const sharedBaseInputs: readonly string[] = [
   "scripts/build-family.ts",
   "scripts/traced-build.ts",
   "tools/offline",
-  "tools/libtool-flags.ts",
   "tools/linked-artifacts.ts",
   "tools/linked-imports",
   "tools/program-admission.ts",
@@ -281,6 +280,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       ".github/actions/wasi-sdk",
       "scripts/download-upstream-archives.ts",
       "scripts/provision-wasi-libc.ts",
+      "tools/libtool-flags.ts",
       "tools/pinned-source.ts",
       "tools/release-schema.ts",
       `packages/${FAMILY.BINUTILS}`,
@@ -435,6 +435,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
       "packages/jq",
+      "tools/libtool-flags.ts",
     ]),
   },
   python: {
