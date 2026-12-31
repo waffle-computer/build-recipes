@@ -58,8 +58,8 @@ export interface RecordedRun {
 export interface RecordedCase {
   readonly name: string
   readonly run: readonly RecordedRun[]
-  /** Everything in the folder after the last command. */
-  readonly files: Readonly<Record<string, string>>
+  /** Everything in the folder after the last command. An imported recording has the other cases' names as `undefined`. */
+  readonly files: Readonly<Record<string, string | undefined>>
 }
 
 export interface LinuxRecording {
