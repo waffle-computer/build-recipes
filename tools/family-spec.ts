@@ -233,7 +233,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
   },
   [FAMILY.FINDUTILS]: {
     declaredSpdx:
-      "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
+      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "findutils-license-LICENSE.txt" },
       {
@@ -242,7 +242,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
     // Gnulib files keep the license their own header names.
-    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => ({
+    extraLicenseFiles: ["GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => ({
       sourceRelative: `licenses/LICENSE.${name}.txt`,
       publicFilename: `findutils-license-LICENSE.${name}.txt`,
     })),
@@ -847,9 +847,9 @@ function familyOwnUpstreams(
         name: upstream.name,
         version: upstream.version,
         declaredSpdx: upstream.license,
-        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map(
-          (name) => `findutils-license-LICENSE.${name}.txt`,
-        ),
+        licenseTextPaths: ["GPL-3.0", "GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"]
+          .map((name) => `findutils-license-LICENSE.${name}.txt`)
+          .concat("findutils-NOTICES.txt"),
       },
     ]
   }
