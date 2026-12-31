@@ -4,7 +4,7 @@ import { compiledSourceNotices } from "../../../tools/notices/compiled-sources.t
 import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
 import { compiled, root, upstream } from "./source.ts"
 
-const licenses = ["GPL-3.0", "LGPL-3.0", "LGPL-2.1"].map((name) => {
+const licenses = ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => {
   const text = readFileSync(join(root, `licenses/LICENSE.${name}.txt`), "utf8")
   return `## ${upstream.name} / ${name}\n\n${text}`
 })

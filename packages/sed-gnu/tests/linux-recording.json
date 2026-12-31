@@ -6,58 +6,30 @@
       "definition": "bc4fa7c0d5a026537d77d10bcc818069967ccfc375347dfa9b754e7e88235dc8",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i",
-            "s/alpha/NO/",
-            "input"
-          ],
+          "argv": ["sed-gnu", "-i", "s/alpha/NO/", "input"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
-      "files": [
-        [
-          "input",
-          "file 644 \"NO\\nbeta\""
-        ]
-      ]
+      "files": [["input", "file 644 \"NO\\nbeta\""]]
     },
     {
       "name": "edit several files with separate line numbers and backups",
       "definition": "0229fd572e191789e9948d06744e88d275a70ca2a08e6f1b441d40310eaaf43e",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i.bak",
-            "1s/^/first: /;$s/$/!/",
-            "a",
-            "b"
-          ],
+          "argv": ["sed-gnu", "-i.bak", "1s/^/first: /;$s/$/!/", "a", "b"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "a",
-          "file 644 \"first: one\\ntwo!\\n\""
-        ],
-        [
-          "a.bak",
-          "file 644 time 1767323045000000000 \"one\\ntwo\\n\""
-        ],
-        [
-          "b",
-          "file 644 \"first: three\\nfour!\""
-        ],
-        [
-          "b.bak",
-          "file 644 time 1767323045000000000 \"three\\nfour\""
-        ]
+        ["a", "file 644 \"first: one\\ntwo!\\n\""],
+        ["a.bak", "file 644 time 1767323045000000000 \"one\\ntwo\\n\""],
+        ["b", "file 644 \"first: three\\nfour!\""],
+        ["b.bak", "file 644 time 1767323045000000000 \"three\\nfour\""]
       ]
     },
     {
@@ -65,26 +37,15 @@
       "definition": "1030f89c4e942d2261ad05014060340284d77ba01d1d73a33db4dd7bcd51e02c",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-iold *",
-            "s/old/new/",
-            "copy"
-          ],
+          "argv": ["sed-gnu", "-iold *", "s/old/new/", "copy"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "copy",
-          "file 751 \"new\\n\""
-        ],
-        [
-          "old copy",
-          "file 751 time 1767323045000000000 \"old\\n\""
-        ]
+        ["copy", "file 751 \"new\\n\""],
+        ["old copy", "file 751 time 1767323045000000000 \"old\\n\""]
       ]
     },
     {
@@ -92,26 +53,15 @@
       "definition": "5a931826bc6d9f6cd723784d598b284653e605d761d00ab9c23ce53527571611",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i",
-            "s/one/two/",
-            "café/- my file"
-          ],
+          "argv": ["sed-gnu", "-i", "s/one/two/", "café/- my file"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "cafÃ©",
-          "directory 755"
-        ],
-        [
-          "cafÃ©/- my file",
-          "file 444 \"two\\n\""
-        ]
+        ["cafÃ©", "directory 755"],
+        ["cafÃ©/- my file", "file 444 \"two\\n\""]
       ]
     },
     {
@@ -119,34 +69,17 @@
       "definition": "885ad0794d5c8ceb9b710a29eeba4dd7a80ac3bbb5c8c36e11dfc67f766cd5ab",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i",
-            "s/old/new/",
-            "alias"
-          ],
+          "argv": ["sed-gnu", "-i", "s/old/new/", "alias"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "alias",
-          "file 644 \"new\\n\""
-        ],
-        [
-          "d",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "d/file",
-          "file 644 time 1767323045000000000 \"old\\n\""
-        ],
-        [
-          "next",
-          "symlink 777 time 1767323045000000000 \"alias\""
-        ]
+        ["alias", "file 644 \"new\\n\""],
+        ["d", "directory 755 time 1767323045000000000"],
+        ["d/file", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["next", "symlink 777 time 1767323045000000000 \"alias\""]
       ]
     },
     {
@@ -154,39 +87,18 @@
       "definition": "da229d7a3ca278b46447bc579dab7c1e4cc74a85fbda44d38713f64914bb9b6f",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "--follow-symlinks",
-            "-i.bak",
-            "s/old/new/",
-            "next"
-          ],
+          "argv": ["sed-gnu", "--follow-symlinks", "-i.bak", "s/old/new/", "next"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "alias",
-          "symlink 777 time 1767323045000000000 \"d/file\""
-        ],
-        [
-          "d",
-          "directory 755"
-        ],
-        [
-          "d/file",
-          "file 644 \"new\\n\""
-        ],
-        [
-          "d/file.bak",
-          "file 644 time 1767323045000000000 \"old\\n\""
-        ],
-        [
-          "next",
-          "symlink 777 time 1767323045000000000 \"alias\""
-        ]
+        ["alias", "symlink 777 time 1767323045000000000 \"d/file\""],
+        ["d", "directory 755"],
+        ["d/file", "file 644 \"new\\n\""],
+        ["d/file.bak", "file 644 time 1767323045000000000 \"old\\n\""],
+        ["next", "symlink 777 time 1767323045000000000 \"alias\""]
       ]
     },
     {
@@ -194,28 +106,15 @@
       "definition": "d4df7c25262a5d600beee6270cd6ba6d05dc1fba3e91c481e0ab52d4f3092901",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i",
-            "s/^/#/",
-            "a",
-            "missing",
-            "b"
-          ],
+          "argv": ["sed-gnu", "-i", "s/^/#/", "a", "missing", "b"],
           "status": 2,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: can't read missing: No such file or directory\n"
         }
       ],
       "files": [
-        [
-          "a",
-          "file 644 \"#one\\n#two\\n\""
-        ],
-        [
-          "b",
-          "file 644 \"#three\\n#four\""
-        ]
+        ["a", "file 644 \"#one\\n#two\\n\""],
+        ["b", "file 644 \"#three\\n#four\""]
       ]
     },
     {
@@ -223,15 +122,7 @@
       "definition": "8870a5e71cde9f3504565f0316d14c248b91a849a63035b0189b8f48744216c8",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i.bak",
-            "-e",
-            "s/a/b/g",
-            "-e",
-            "w /dev/full",
-            "input"
-          ],
+          "argv": ["sed-gnu", "-i.bak", "-e", "s/a/b/g", "-e", "w /dev/full", "input"],
           "status": 4,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: couldn't write 16384 items to /dev/full: No space left on device\n"
@@ -249,26 +140,15 @@
       "definition": "8cdf012b9889a23d41e7185abb957599152f0c3dcb99316a4e7127ff6245caa7",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i",
-            "d",
-            "dir"
-          ],
+          "argv": ["sed-gnu", "-i", "d", "dir"],
           "status": 4,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: couldn't edit dir: not a regular file\n"
         }
       ],
       "files": [
-        [
-          "dir",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "dir/inside",
-          "file 644 time 1767323045000000000 \"text\""
-        ]
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/inside", "file 644 time 1767323045000000000 \"text\""]
       ]
     },
     {
@@ -276,39 +156,21 @@
       "definition": "ae5607c1a5cfa5827702476f5fc0f02abef1af8d0a4bf07257f403a3d1a29dc3",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-sn",
-            "1h;$G;=;p",
-            "a",
-            "b"
-          ],
+          "argv": ["sed-gnu", "-sn", "1h;$G;=;p", "a", "b"],
           "status": 0,
           "stdout": "1\none\n2\ntwo\none\n1\nthree\n2\nfour\nthree\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-n",
-            "1h;$G;=;p",
-            "a",
-            "b"
-          ],
+          "argv": ["sed-gnu", "-n", "1h;$G;=;p", "a", "b"],
           "status": 0,
           "stdout": "1\none\n2\ntwo\n3\nthree\n4\nfour\none\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "a",
-          "file 644 time 1767323045000000000 \"one\\ntwo\\n\""
-        ],
-        [
-          "b",
-          "file 644 time 1767323045000000000 \"three\\nfour\""
-        ]
+        ["a", "file 644 time 1767323045000000000 \"one\\ntwo\\n\""],
+        ["b", "file 644 time 1767323045000000000 \"three\\nfour\""]
       ]
     },
     {
@@ -316,97 +178,48 @@
       "definition": "e1ef2844cc1b4dc370bc6374b686358def1ea1ea62a949574af76372158a43ac",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-f",
-            "script.sed",
-            "input.txt"
-          ],
+          "argv": ["sed-gnu", "-f", "script.sed", "input.txt"],
           "status": 0,
           "stdout": "ONE\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-e",
-            "1r extra.txt",
-            "-e",
-            "s/alpha/WRITTEN/w out",
-            "input.txt"
-          ],
+          "argv": ["sed-gnu", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
           "status": 0,
           "stdout": "WRITTEN\nextra\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-n",
-            "s/alpha/WRITTEN/w silent",
-            "input.txt"
-          ],
+          "argv": ["sed-gnu", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-f",
-            "script.sed",
-            "input.txt"
-          ],
+          "argv": ["sed-gnu", "-f", "script.sed", "input.txt"],
           "status": 0,
           "stdout": "ONE\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-e",
-            "1r extra.txt",
-            "-e",
-            "s/alpha/WRITTEN/w out",
-            "input.txt"
-          ],
+          "argv": ["sed-gnu", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
           "status": 0,
           "stdout": "WRITTEN\nextra\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-n",
-            "s/alpha/WRITTEN/w silent",
-            "input.txt"
-          ],
+          "argv": ["sed-gnu", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "extra.txt",
-          "file 644 time 1767323045000000000 \"extra\\n\""
-        ],
-        [
-          "input.txt",
-          "file 644 time 1767323045000000000 \"alpha\\nbeta\\n\""
-        ],
-        [
-          "out",
-          "file 644 \"WRITTEN\\n\""
-        ],
-        [
-          "script.sed",
-          "file 644 time 1767323045000000000 \"s/alpha/ONE/\\n\""
-        ],
-        [
-          "silent",
-          "file 644 \"WRITTEN\\n\""
-        ]
+        ["extra.txt", "file 644 time 1767323045000000000 \"extra\\n\""],
+        ["input.txt", "file 644 time 1767323045000000000 \"alpha\\nbeta\\n\""],
+        ["out", "file 644 \"WRITTEN\\n\""],
+        ["script.sed", "file 644 time 1767323045000000000 \"s/alpha/ONE/\\n\""],
+        ["silent", "file 644 \"WRITTEN\\n\""]
       ]
     },
     {
@@ -414,11 +227,7 @@
       "definition": "c847b0936759220d7233118d1e64167c974d88a28c93fa63f8cdac747f4ed997",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-z",
-            "s/^/[/;s/$/]/"
-          ],
+          "argv": ["sed-gnu", "-z", "s/^/[/;s/$/]/"],
           "status": 0,
           "stdout": "[a\nb]\u0000[]\u0000[c]\u0000[last]",
           "stderr": ""
@@ -431,10 +240,7 @@
       "definition": "9473e728992c4146dd24cda30199b7fc57e542a6e2cb40368da9e1225cbce209",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "s/a/X/g"
-          ],
+          "argv": ["sed-gnu", "s/a/X/g"],
           "status": 0,
           "stdout": "ÿ\u0000X\nÀ",
           "stderr": ""
@@ -447,19 +253,13 @@
       "definition": "d27840bb305e041cedb2360246b5b6f87e98f9986bd13d5948da5f7c16ffc122",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "y/猫éβ/犬àδ/"
-          ],
+          "argv": ["sed-gnu", "y/猫éβ/犬àδ/"],
           "status": 0,
           "stdout": "ç¬ cafÃ  Î´\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "s/école/\\U&/;s/ÅNGSTRÖM/\\L&/"
-          ],
+          "argv": ["sed-gnu", "s/école/\\U&/;s/ÅNGSTRÖM/\\L&/"],
           "status": 0,
           "stdout": "ÃCOLE Ã¥ngstrÃ¶m\n",
           "stderr": ""
@@ -472,11 +272,7 @@
       "definition": "4ec29663183f138e8868a51f2ccf3e3b7d42c52e6a987d91e0ea2588a8fa65c8",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-En",
-            "s/^([a-z]+)=([0-9]+)$/\\2:\\1/p"
-          ],
+          "argv": ["sed-gnu", "-En", "s/^([a-z]+)=([0-9]+)$/\\2:\\1/p"],
           "status": 0,
           "stdout": "123:x\n4:abc\n",
           "stderr": ""
@@ -489,31 +285,19 @@
       "definition": "34c8932455f2707fb55f6cd53878eb0cfceda663d0b55562942a35a08be39292",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-n",
-            ":again;s/  / /g;t again;/start/,/end/p"
-          ],
+          "argv": ["sed-gnu", "-n", ":again;s/  / /g;t again;/start/,/end/p"],
           "status": 0,
           "stdout": "start\nx y\nend\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-n",
-            "N;P;D"
-          ],
+          "argv": ["sed-gnu", "-n", "N;P;D"],
           "status": 0,
           "stdout": "one\ntwo\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-n",
-            "2~3p"
-          ],
+          "argv": ["sed-gnu", "-n", "2~3p"],
           "status": 0,
           "stdout": "b\ne\n",
           "stderr": ""
@@ -526,12 +310,7 @@
       "definition": "d6d6d0153050279048efb3adfdbdf53b1f1955d9b2a6f33fb0959662d177fdef",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "-i",
-            "s/end$/done/",
-            "input"
-          ],
+          "argv": ["sed-gnu", "-i", "s/end$/done/", "input"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -549,10 +328,7 @@
       "definition": "43811472b1042307e9743b5b34aefc4378d995d5e073d4debe8e58c3881c781d",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "2q17"
-          ],
+          "argv": ["sed-gnu", "2q17"],
           "status": 17,
           "stdout": "one\ntwo\n",
           "stderr": ""
@@ -565,29 +341,19 @@
       "definition": "15fc2ebda25eda32ba1b6b02098bd36887dbc5691cda90dac7576b706334b1d9",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "s/abc/"
-          ],
+          "argv": ["sed-gnu", "s/abc/"],
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: -e expression #1, char 6: unterminated 's' command\n"
         },
         {
-          "argv": [
-            "sed-gnu",
-            "/[/p"
-          ],
+          "argv": ["sed-gnu", "/[/p"],
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: -e expression #1, char 4: unterminated address regex\n"
         },
         {
-          "argv": [
-            "sed-gnu",
-            "-f",
-            "absent"
-          ],
+          "argv": ["sed-gnu", "-f", "absent"],
           "status": 4,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: couldn't open file absent: No such file or directory\n"
@@ -600,21 +366,13 @@
       "definition": "1b6c0bc382f594de9b3549ce606b98bdfca1c349a1e830775e743a56f74dc934",
       "run": [
         {
-          "argv": [
-            "sed-gnu",
-            "--sandbox",
-            "e echo unsafe"
-          ],
+          "argv": ["sed-gnu", "--sandbox", "e echo unsafe"],
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
         },
         {
-          "argv": [
-            "sed-gnu",
-            "--sandbox",
-            "w result"
-          ],
+          "argv": ["sed-gnu", "--sandbox", "w result"],
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/sed-gnu: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"

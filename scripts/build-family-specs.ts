@@ -236,7 +236,6 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
     },
     [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
-    [FAMILY.SED_GNU]: singleProgramSpec(FAMILY.SED_GNU, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [
@@ -1184,6 +1183,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.SED_GNU]: singleProgramSpec(FAMILY.SED_GNU, wasiTarget),
     tar: {
       family: "tar",
       prepareSteps: [

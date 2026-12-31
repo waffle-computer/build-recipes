@@ -331,7 +331,8 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
   },
   [FAMILY.SED_GNU]: {
-    declaredSpdx: "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later",
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "sed-gnu-license-LICENSE.txt" },
       {
@@ -340,7 +341,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
     // Gnulib files keep the license their own header names.
-    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1"].map((name) => ({
+    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map((name) => ({
       sourceRelative: `licenses/LICENSE.${name}.txt`,
       publicFilename: `sed-gnu-license-LICENSE.${name}.txt`,
     })),
@@ -935,7 +936,7 @@ function familyOwnUpstreams(
         name: upstream.name,
         version: upstream.version,
         declaredSpdx: upstream.license,
-        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1"].map(
+        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"].map(
           (name) => `sed-gnu-license-LICENSE.${name}.txt`,
         ),
       },
