@@ -141,26 +141,17 @@
       ]
     },
     {
-      "name": "refuse to follow a broken link or a loop",
-      "definition": "669d0693a3c269c8b2e90c6790e70ef823dc2fb2a5171e93fe9347ad3198cedd",
+      "name": "refuse to follow a broken link",
+      "definition": "d51c20c87b965065751e213e409865f7a7df22ab72cdc957eb37df19b30e7047",
       "run": [
         {
           "argv": ["sed", "--follow-symlinks", "-i", "s/old/new/", "broken"],
           "status": 4,
           "stdout": "",
           "stderr": "/usr/bin/sed: couldn't readlink absent: No such file or directory\n"
-        },
-        {
-          "argv": ["sed", "--follow-symlinks", "-i", "s/old/new/", "loop"],
-          "status": 4,
-          "stdout": "",
-          "stderr": "/usr/bin/sed: couldn't follow symlink loop: Too many levels of symbolic links\n"
         }
       ],
-      "files": [
-        ["broken", "symlink 777 time 1767323045000000000 \"absent\""],
-        ["loop", "symlink 777 time 1767323045000000000 \"loop\""]
-      ]
+      "files": [["broken", "symlink 777 time 1767323045000000000 \"absent\""]]
     },
     {
       "name": "quit in the first of two files",

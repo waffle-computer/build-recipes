@@ -52,11 +52,9 @@ export const cases: readonly LinuxCase[] = [
     run: ["-i.bak", "-iabsent/*"].map((option) => ({ argv: [sed, option, "s/old/new/", "note"] })),
   },
   {
-    name: "refuse to follow a broken link or a loop",
-    files: { broken: { link: "absent" }, loop: { link: "loop" } },
-    run: ["broken", "loop"].map((name) => ({
-      argv: [sed, "--follow-symlinks", "-i", "s/old/new/", name],
-    })),
+    name: "refuse to follow a broken link",
+    files: { broken: { link: "absent" } },
+    run: [{ argv: [sed, "--follow-symlinks", "-i", "s/old/new/", "broken"] }],
   },
   {
     name: "quit in the first of two files",

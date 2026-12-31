@@ -54,6 +54,23 @@ async function editLink(session: FamilyAcceptanceSession) {
   }
 }
 
+/** The C library's text for this error isn't glibc's, so a recording from Linux would differ. */
+async function followLoop(session: FamilyAcceptanceSession) {
+  const root = await session.filesystem.root("/")
+  try {
+    await root.mkdir("/tmp/sed", { recursive: true })
+    await root.symlink("loop", "/tmp/sed/loop")
+    const argv = [family, "--follow-symlinks", "-i", "s/old/new/", "loop"]
+    const result = await session.exec(commandRequest(argv, "/tmp/sed"))
+    expectExit(result.exit, 4)
+    const message = textOf(result.stderr)
+    assert(/couldn't follow symlink loop: Symbolic link loop\n$/.test(message), message)
+    expectBytes(await root.readlink("/tmp/sed/loop"), "loop", "link")
+  } finally {
+    await root.close()
+  }
+}
+
 async function editFileOfRoot(session: FamilyAcceptanceSession) {
   const dir = "/tmp/sed/owners"
   await session.filesystem.mkdirp(dir)
@@ -159,6 +176,7 @@ async function execute(session: FamilyAcceptanceSession) {
 export const sedAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   linuxAcceptance(family, cases, recording, lock.upstream.archiveSha256),
   { family, name: "replace one hard link and keep the owner and group", run: editLink },
+  { family, name: "refuse to follow a loop of links", run: followLoop },
   { family, name: "an edited file of root goes to the user who edits it", run: editFileOfRoot },
   { family, name: "refuse an edit in a read-only folder", run: readOnlyFolder },
   { family, name: "keep the original when the disk is full", run: fullDisk },
