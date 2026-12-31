@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { compiledSourceNotices } from "../../../tools/notices/compiled-sources.ts"
 import { wasiLibcNotices } from "../../../tools/notices/library-notices.ts"
@@ -13,6 +13,7 @@ const notices = [
   upstream.archive,
   upstream.archiveSha256,
   upstream.spdx,
+  readFileSync(join(root, upstream.licensePath), "utf8"),
 ].concat(
   choices,
   compiledSourceNotices(compiled),

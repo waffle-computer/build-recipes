@@ -1,5 +1,5 @@
-import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import assert from "node:assert/strict"
+import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import type { LibraryTest } from "../../scripts/recipe.ts"
 
 const INPUT = new TextEncoder().encode("zstd frames on waffle\n".repeat(65_536))

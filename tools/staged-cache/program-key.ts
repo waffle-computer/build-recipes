@@ -419,6 +419,7 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
   [FAMILY.LIBARCHIVE]: {
     family: FAMILY.LIBARCHIVE,
     targets: [wasiTarget],
+    cpp: true,
     needsCargo: false,
     needsNativeCc: false,
     needsBison: false,

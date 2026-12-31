@@ -14,12 +14,13 @@ import {
 } from "../../../tools/static-libraries.ts"
 import {
   guestTestDirectory,
+  loadRecipe,
   type GuestRun,
   type LibraryTest,
   type LibraryTestContext,
 } from "../scripts/recipe.ts"
 import { repoRoot } from "../scripts/paths.ts"
-import { buildConsumer, ensureStaticLibraries, loadRecipe } from "../scripts/static-libs.ts"
+import { buildConsumer, ensureStaticLibraries } from "../scripts/static-libs.ts"
 import { BUILT_STORE, builtTestsDir } from "./built-library.ts"
 import { hangCaps } from "./hang-cap.ts"
 import { LIBRARY_TEST_PART, loadLibraryTests } from "./library-tests.ts"

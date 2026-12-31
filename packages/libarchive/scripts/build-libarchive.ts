@@ -45,8 +45,13 @@ const codecs = [
 ] as const
 const mode = { raw: "raw-only", prepare: "prepare-only" } as const
 
-async function codecOptions() {
-  const libraries = await ensureStaticLibraries(FAMILY_STATIC_LIBRARIES[family]!, wasiTarget)
+async function codecOptions(build: string, hydratedSysroot?: string) {
+  const offline = hydratedSysroot ? { hydratedSysroot, storeRoot: join(build, "store") } : {}
+  const libraries = await ensureStaticLibraries(
+    FAMILY_STATIC_LIBRARIES[family]!,
+    wasiTarget,
+    offline,
+  )
   const emulations = new Set(Array.from(libraries.values()).flatMap((lib) => lib.wasiEmulations))
   const flags = codecs.flatMap(([name, key, archive]) => {
     const lib = libraries.get(name)
@@ -61,10 +66,11 @@ async function compile(
   source: string,
   config: ReturnType<typeof wasiBuildConfiguration>,
   out: string,
+  hydratedSysroot?: string,
 ) {
-  const { flags, link } = await codecOptions()
   const build = mkdtempSync(join(tmpdir(), "libarchive-"))
   try {
+    const { flags, link } = await codecOptions(build, hydratedSysroot)
     const cFlags = config.cFlags.concat(cPathMap(source, family), cPathMap(build, "build"))
     const linker = config.cLinkFlags.concat(link, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
     const options = [
@@ -136,7 +142,7 @@ async function main() {
   }
   const config = wasiBuildConfiguration({ ...recipe, sysroot: values.sysroot }, { profile: true })
   const out = values.out ?? join(root, ".build")
-  await compile(source, config, out)
+  await compile(source, config, out, values.sysroot)
   const route = findLinkedRoute(family, "bsdtar")
   assert(route)
   const links = programs.map(({ name }) => ({

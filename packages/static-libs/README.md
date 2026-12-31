@@ -1,6 +1,6 @@
 # Waffle static-libs
 
-Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python and tar all link the zlib here, and python the bzip2 and SQLite.
+Pinned upstream C and C++ libraries, built as static archives and headers for `wasm32-wasip1-threads` (and `wasm32-wasip1` or the host where a consumer needs them). Program families link these instead of carrying private copies. git-wasi, python, tar and libarchive all link the zlib here. Python also uses bzip2 and SQLite. Libarchive adds bzip2, liblzma and zstd.
 
 | Group       | Libraries                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -44,6 +44,7 @@ Consumers call `ensureStaticLibraries(libraries, target)` from `scripts/static-l
 
 ## Runtime notes
 
+- The unthreaded zstd build runs the upstream CLI round trip. The threaded build also runs the two upstream test programs that require more than 256 MiB.
 - zstd's dictionary builder calls `clock()`, which Waffle's wasi-libc provides only through `-lwasi-emulated-process-clocks`. Consumers of zstd link it automatically.
 - Test programs and consumer projects link with the runtime's 256 MiB program maximum. A recipe that needs more sets `testMemory`, and the driver refuses any threaded memory that the runtime's `admittedMaximumPages` (from `@waffle-os/runtime/tooling`) would not run as declared. Non-threaded programs define an unshared memory and stay at 256 MiB. zstd, OpenEXR, Expat, OpenImageIO and OpenSubdiv use `LARGE_TEST_MEMORY`: a 2 GiB maximum with one page more initial memory than that program maximum.
 - CMake's WASI platform claims shared-library support and leaves `CMAKE_EXECUTABLE_SUFFIX` empty. The driver corrects both right after `project()`, so shared-by-default options fall back to static and install rules find the `.wasm` programs.

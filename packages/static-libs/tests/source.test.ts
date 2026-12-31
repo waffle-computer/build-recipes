@@ -52,8 +52,7 @@ import {
   type StaticLibrary,
 } from "../../../tools/static-libraries.ts"
 import { ONETBB_TESTS } from "../libraries/onetbb/recipe.ts"
-import { CONSUMER_DIRECTORY } from "../scripts/recipe.ts"
-import { loadRecipe } from "../scripts/static-libs.ts"
+import { CONSUMER_DIRECTORY, loadRecipe } from "../scripts/recipe.ts"
 import { repoRoot } from "../scripts/paths.ts"
 import { sha256Hex, STORE_RECEIPT, verifyStoreEntry, writeStoreReceipt } from "../scripts/store.ts"
 import {

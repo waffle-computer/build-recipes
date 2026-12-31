@@ -10,7 +10,6 @@ import {
 } from "node:fs"
 import { availableParallelism, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
-import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import {
   readCompiledSources,
@@ -48,6 +47,7 @@ import {
   CONSUMER_DIRECTORY,
   CONSUMER_PROGRAM,
   guestTestDirectory,
+  loadRecipe,
   type RecipeContext,
   type StaticLibraryRecipe,
   type WasiEmulation,
@@ -95,6 +95,8 @@ export type RecordSources = (
 ) => void
 
 export interface EnsureOptions {
+  /** The verified C/C++ sysroot from an offline source replay. Never reuse the online store. */
+  readonly hydratedSysroot?: string
   readonly storeRoot?: string
   readonly env?: NodeJS.ProcessEnv
   readonly recordSources?: RecordSources
@@ -106,16 +108,6 @@ export function defaultStoreRoot(env: NodeJS.ProcessEnv = process.env): string {
 
 function scratchBase(env: NodeJS.ProcessEnv): string {
   return env.RUNNER_TEMP ?? env.TMPDIR ?? tmpdir()
-}
-
-export async function loadRecipe(
-  library: StaticLibrary,
-  target: StaticLibraryTarget,
-): Promise<StaticLibraryRecipe> {
-  const url = pathToFileURL(resolve(staticLibsPackageRoot, "libraries", library, "recipe.ts"))
-  type Recipe = StaticLibraryRecipe | ((target: StaticLibraryTarget) => StaticLibraryRecipe)
-  const { default: recipe } = (await import(url.href)) as { readonly default: Recipe }
-  return typeof recipe === "function" ? recipe(target) : recipe
 }
 
 function describe(
@@ -147,6 +139,7 @@ function describe(
 export const TEST_EXECUTABLE_STACK_BYTES = 1_048_576
 
 interface BuildRequest {
+  readonly hydratedSysroot?: string
   readonly library: StaticLibrary
   readonly target: StaticLibraryTarget
   readonly key: string
@@ -267,11 +260,12 @@ function testToolchain(
   env: NodeJS.ProcessEnv,
   host: StaticLibraryHost,
   recipe: StaticLibraryRecipe,
+  hydratedSysroot?: string,
 ): { readonly toolchain: Toolchain; readonly link: ExecutableLink } {
   const stackBytes = TEST_EXECUTABLE_STACK_BYTES
   if (target === NATIVE_TARGET) return { toolchain: nativeToolchain(host), link: { stackBytes } }
   const memory = admittedTestMemory(recipe.testMemory, target)
-  const toolchain = wasmToolchain(target, env, host, memory.maxBytes)
+  const toolchain = wasmToolchain(target, env, host, memory.maxBytes, hydratedSysroot)
   const locks = recipe.fileLocks ? ["-DWAFFLE_LOCKS=ON"] : []
   return {
     toolchain: { ...toolchain, cmakeArgs: toolchain.cmakeArgs.concat(locks) },
@@ -303,7 +297,13 @@ async function buildLibrary(request: BuildRequest): Promise<void> {
   const recipe = request.recipe
   const source = await prepareSource(request.library, request.lock[request.library], request.env)
   if (!request.recordSources) verifySource(request, source)
-  const { toolchain, link } = testToolchain(request.target, request.env, request.host, recipe)
+  const { toolchain, link } = testToolchain(
+    request.target,
+    request.env,
+    request.host,
+    recipe,
+    request.hydratedSysroot,
+  )
   const scratch = mkdtempSync(join(scratchBase(request.env), `waffle-static-${request.library}-`))
   const stage = `${request.entry}.staging-${process.pid}`
   try {
@@ -401,8 +401,14 @@ export async function ensureStaticLibraries(
   options: EnsureOptions = {},
 ): Promise<ReadonlyMap<StaticLibrary, InstalledStaticLibrary>> {
   const env = options.env ?? process.env
-  const host = staticLibraryHost(target, repoRoot, env)
   const storeRoot = options.storeRoot ?? defaultStoreRoot(env)
+  if (options.hydratedSysroot !== undefined) {
+    assert(
+      options.storeRoot && !existsSync(storeRoot),
+      "Offline builds need a fresh static library store",
+    )
+  }
+  const host = staticLibraryHost(target, repoRoot, env)
   const lock = readStaticLibraryLock(repoRoot)
   const keys = staticLibraryCacheKeys(libraries, target, { root: repoRoot, storeRoot, env, lock })
   const installed = new Map<StaticLibrary, InstalledStaticLibrary>()
@@ -423,6 +429,7 @@ export async function ensureStaticLibraries(
         env,
         host,
         recordSources: options.recordSources,
+        hydratedSysroot: options.hydratedSysroot,
       })
     }
     verifyStoreEntry(entry, key)
@@ -451,7 +458,7 @@ export async function buildConsumer(
   assert.ok(own.target !== NATIVE_TARGET, "consumer programs run on the Waffle runtime")
   const host = staticLibraryHost(own.target, repoRoot, env)
   const recipe = await loadRecipe(library, own.target)
-  const { toolchain, link } = testToolchain(own.target, env, host, recipe)
+  const { toolchain, link } = testToolchain(own.target, env, host, recipe, options.hydratedSysroot)
   const scratch = mkdtempSync(join(scratchBase(env), `waffle-consumer-${library}-`))
   try {
     const dirs = {

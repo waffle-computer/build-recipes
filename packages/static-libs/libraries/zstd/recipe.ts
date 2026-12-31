@@ -1,8 +1,7 @@
-import { WASI_EMULATION, type StaticLibraryRecipe } from "../../scripts/recipe.ts"
-import { LARGE_TEST_MEMORY } from "../../scripts/test-memory.ts"
-
 import { WASI_THREADS_TARGET } from "@waffle-os/runtime/tooling"
 import type { StaticLibraryTarget } from "../../../../tools/static-libraries.ts"
+import { WASI_EMULATION, type StaticLibraryRecipe } from "../../scripts/recipe.ts"
+import { LARGE_TEST_MEMORY } from "../../scripts/test-memory.ts"
 
 const cli = { target: "zstd", output: "programs/zstd.wasm" }
 
