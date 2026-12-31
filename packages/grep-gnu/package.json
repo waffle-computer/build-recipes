@@ -1,0 +1,23 @@
+{
+  "name": "@waffle-os/grep-gnu",
+  "version": "0.0.0",
+  "private": true,
+  "description": "GNU grep with PCRE2 for Waffle runtimes.",
+  "license": "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause WITH PCRE2-exception",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/grep-gnu"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-grep-gnu.ts",
+    "prepare:source": "node scripts/build-grep-gnu.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/grep-gnu-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 10
+}

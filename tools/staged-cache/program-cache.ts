@@ -200,6 +200,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.GREP_GNU]: {
+    family: FAMILY.GREP_GNU,
+    packageDir: "packages/grep-gnu",
+    rawDir: "packages/grep-gnu/.build",
+    rawPrograms: [{ name: FAMILY.GREP_GNU, rawFile: "grep-gnu.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   [FAMILY.HOSTCTL]: {
     family: FAMILY.HOSTCTL,
     packageDir: `packages/${FAMILY.HOSTCTL}`,

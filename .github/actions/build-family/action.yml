@@ -82,7 +82,7 @@ runs:
       uses: ./.github/actions/python-driver
 
     - name: Compute upstream release archive cache key
-      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'fastfetch' || inputs.family == 'git-wasi' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
+      if: inputs.family == 'bash' || inputs.family == 'blender' || inputs.family == 'btop' || inputs.family == 'coreutils' || inputs.family == 'dash' || inputs.family == 'diffutils' || inputs.family == 'fastfetch' || inputs.family == 'git-wasi' || inputs.family == 'grep-gnu' || inputs.family == 'jq' || inputs.family == 'python' || inputs.family == 'tar'
       id: upstream-archives
       shell: bash
       env:

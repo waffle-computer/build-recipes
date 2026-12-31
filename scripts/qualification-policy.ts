@@ -483,6 +483,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "grep",
   }),
+  [FAMILY.GREP_GNU]: hostedRunPolicy({
+    family: FAMILY.GREP_GNU,
+    programId: FAMILY.GREP_GNU,
+    path: "/usr/bin/grep-gnu",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "grep -P uses PCRE2 10.50",
+  }),
   [FAMILY.HOSTCTL]: hostedRunPolicy({
     family: FAMILY.HOSTCTL,
     programId: HOSTCTL_PROGRAM_ID,

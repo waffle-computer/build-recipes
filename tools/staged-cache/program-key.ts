@@ -377,6 +377,22 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat(["packages/grep"]),
   },
+  [FAMILY.GREP_GNU]: {
+    family: FAMILY.GREP_GNU,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "tools/pinned-source.ts",
+      "packages/grep-gnu",
+    ]),
+  },
   [FAMILY.HOSTCTL]: {
     family: FAMILY.HOSTCTL,
     targets: [wasiTarget],

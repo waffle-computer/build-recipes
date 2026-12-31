@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "grep": {
+      "name": "GNU grep",
+      "version": "3.12",
+      "archive": "https://ftp.gnu.org/gnu/grep/grep-3.12.tar.xz",
+      "archiveSha256": "2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9",
+      "archiveBytes": 1918448,
+      "license": "GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
+      "licenseFiles": [
+        "GPL-3.0",
+        "LGPL-3.0",
+        "LGPL-2.1",
+        "LGPL-2.0"
+      ]
+    },
+    "pcre2": {
+      "name": "PCRE2",
+      "version": "10.50",
+      "archive": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.tar.bz2",
+      "archiveSha256": "7fab184d17d8f24f52deb4eb3782af7484541913cbc75295c5d292b1cf9e1a1d",
+      "archiveBytes": 2570952,
+      "license": "BSD-3-Clause WITH PCRE2-exception",
+      "licenseFiles": [
+        "PCRE2"
+      ]
+    }
+  }
+}

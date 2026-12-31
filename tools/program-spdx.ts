@@ -38,6 +38,7 @@ const PERMISSIVE_ORDER = [
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
+  "BSD-3-Clause WITH PCRE2-exception",
   "ISC",
   "SunPro",
   "Unlicense",
@@ -86,6 +87,7 @@ const PERMISSIVE_ORDER = [
 
 const COPYLEFT_ORDER = [
   "MPL-2.0",
+  "LGPL-2.0-or-later",
   "LGPL-2.1-or-later",
   "LGPL-2.1-only",
   "LGPL-3.0-or-later",

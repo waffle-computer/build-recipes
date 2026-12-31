@@ -28,6 +28,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
+  FAMILY.GREP_GNU,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
@@ -270,6 +271,20 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.GREP_GNU]: {
+    declaredSpdx: "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause WITH PCRE2-exception",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "grep-gnu-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "grep-gnu-license-LICENSE.GPL-3.0.txt",
+      },
+    ],
+    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1", "LGPL-2.0", "PCRE2"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `grep-gnu-license-LICENSE.${name}.txt`,
+    })),
+  },
   [FAMILY.HOSTCTL]: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [
@@ -361,6 +376,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   findutils: ["findutils:build", "findutils:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
+  [FAMILY.GREP_GNU]: ["grep-gnu:prepare", "grep-gnu:build", "grep-gnu:notices"],
   hostctl: ["hostctl:build", "hostctl:notices"],
   init: ["init:build", "init:notices"],
   jq: ["jq:prepare", "jq:build:native", "jq:build", "jq:notices"],
@@ -436,6 +452,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "git-wasi:test:wasi:usual-forks",
   ],
   grep: ["grep:test:build-route", "grep:test:native", "grep:test:wasi", "grep:typecheck"],
+  [FAMILY.GREP_GNU]: ["grep-gnu:test:source", "grep-gnu:test:wasi", "grep-gnu:typecheck"],
   hostctl: ["hostctl:test:native", "hostctl:typecheck", "hostctl:test:wasi"],
   init: ["init:test:native", "init:typecheck", "init:test:wasi"],
   jq: [
@@ -476,6 +493,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
+  [FAMILY.GREP_GNU]: ["grep-gnu:staged-cache:restore", "grep-gnu:prepare", "grep-gnu:notices"],
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
   init: ["init:staged-cache:restore", "init:notices"],
   jq: ["jq:staged-cache:restore", "jq:prepare", "jq:build:native", "jq:notices"],
@@ -497,6 +515,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   findutils: [],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
   grep: ["dist/grep.sizes.json"],
+  [FAMILY.GREP_GNU]: ["dist/grep-gnu.sizes.json"],
   hostctl: [],
   init: [],
   jq: ["dist/jq.sizes.json"],
@@ -907,6 +926,16 @@ function familyOwnUpstreams(
         licenseTextPaths: ["grep-license-wasi-libc-fts-musl-fts-COPYING.txt"],
       },
     ]
+  }
+  if (family === FAMILY.GREP_GNU) {
+    const { grep, pcre2 } = (raw as typeof import("../packages/grep-gnu/sources.lock.json")).upstream
+    return [grep, pcre2].map(({ name, version, license, archive, licenseFiles }) => ({
+      name,
+      version,
+      declaredSpdx: license,
+      source: archive,
+      licenseTextPaths: licenseFiles.map((id) => `grep-gnu-license-LICENSE.${id}.txt`),
+    }))
   }
   if (family === "jq") {
     const lock = raw as SingleUpstreamLock
