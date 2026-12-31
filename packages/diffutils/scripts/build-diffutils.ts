@@ -133,7 +133,8 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
     LDFLAGS: ldFlags,
   }
   const env = { ...inherited, ...flags }
-  const args = ["--host=wasm32-wasip1"].concat(configureOptions)
+  // GNU configure tries to execute this test even when cross-compiling.
+  const args = ["--host=wasm32-wasip1", "gl_cv_func_strcasecmp_works=yes"].concat(configureOptions)
   openBuildDirectory(activeBuildDir, {
     ...flags,
     source: sourceIdentity,
