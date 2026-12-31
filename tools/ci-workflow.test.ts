@@ -203,12 +203,6 @@ describe("CI workflow security and gate invariants", () => {
     const staticBuild = staticLibs.indexOf("- name: Build static libraries from pinned archives")
     expect(staticBuild).toBeGreaterThan(0)
     expect(staticLibs.slice(staticBuild)).not.toContain("GITHUB_TOKEN")
-    expect(ci).toContain('check_job "pair-qualify" "$HAS_PAIR_QUALIFY" "$PAIR_QUALIFY_RESULT"')
-    const pairRunStart = ci.indexOf("- name: Run echo and xargs pair qualification")
-    const gateStart = ci.indexOf("  gate:")
-    expect(pairRunStart).toBeGreaterThan(0)
-    expect(gateStart).toBeGreaterThan(pairRunStart)
-    expect(ci.slice(pairRunStart, gateStart)).not.toContain("GITHUB_TOKEN")
   })
 
   test("enforces program-release.yml unprivileged assemble, isolated publish environment, cold builds, and secret scoping", () => {
@@ -219,7 +213,9 @@ describe("CI workflow security and gate invariants", () => {
     expect(release).toContain('use-staged-cache: "false"')
     expect(release).toContain("--require-dispatch-checkout")
     expect(release).toContain("--source-commit")
-    expect(release).toContain("WAFFLE_PROOF_COMMIT:")
+    expect(release).toContain("source-sha: ${{ needs.preflight.outputs.source_commit }}")
+    const buildFamily = readRepoFile(".github/actions/build-family/action.yml")
+    expect(buildFamily).toContain("WAFFLE_PROOF_COMMIT: ${{ inputs.source-sha }}")
     expect(release).toContain("release-tag: ${{ needs.preflight.outputs.tag }}")
     expect(release).not.toContain("pull_request_target")
 

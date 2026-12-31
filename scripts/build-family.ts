@@ -18,14 +18,12 @@ import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { WASI_THREADS_TARGET, wasiTarget } from "@waffle-os/runtime/tooling"
-import { writeEchoPairEvidence } from "../packages/coreutils/scripts/echo-artifact.ts"
 import { prepareChecksumSource } from "../packages/coreutils/scripts/prepare-checksum-source.ts"
 import { prepareUtilitiesSource } from "../packages/coreutils/scripts/prepare-utilities-source.ts"
 import {
   populateCoreutilsSnapshot,
   restoreCoreutilsSnapshot,
 } from "../packages/coreutils/scripts/staged-cache.ts"
-import { writeXargsArtifact } from "../packages/findutils/scripts/xargs-artifact.ts"
 import {
   collectBundleSubtreeFiles,
   FAMILY_BUNDLE_SCHEMA,
@@ -425,17 +423,6 @@ function resolveReleaseMetadata(): {
   return { sourceCommit, releaseTag }
 }
 
-function emitPairEvidenceIfApplicable(family: KnownFamily, evidenceDir: string): void {
-  const pairDir = join(evidenceDir, "pair-evidence")
-  if (family === FAMILY.FINDUTILS) {
-    writeXargsArtifact(pairDir, { root: REPO_ROOT })
-    return
-  }
-  if (family === FAMILY.COREUTILS) {
-    writeEchoPairEvidence(pairDir, { root: REPO_ROOT })
-  }
-}
-
 async function verifyFamily(spec: FamilyProducerSpec, gates: FamilyBundleGateResult[]) {
   const evidence = new Map<string, Buffer>()
   const fixtures =
@@ -631,10 +618,6 @@ async function main(): Promise<void> {
         `${JSON.stringify(offlineProof.receipt, null, 2)}\n`,
       )
       gates.push({ name: `${args.family}:offline-source-and-parity`, passed: true })
-    }
-
-    if (!args.skipBuild || restoredFromStagedCache) {
-      emitPairEvidenceIfApplicable(args.family, evidenceDir)
     }
 
     const spdxJson = `${JSON.stringify(spdx, null, 2)}\n`

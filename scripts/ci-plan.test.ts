@@ -20,7 +20,6 @@ import {
   CI_EVENTS,
   ONBOARDED_FAMILIES,
   ONBOARDED_GUEST_CRATES,
-  PAIR_PEERS,
   SELECTION_REASONS,
   formatGithubOutputs,
   parseGitNameStatusZ,
@@ -47,8 +46,6 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_families).toBe(true)
     expect(plan.has_rust_guests).toBe(true)
     expect(plan.has_browser).toBe(true)
-    expect(plan.has_pair_qualify).toBe(true)
-    expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(true)
     expect(plan.static_libs.group).toEqual(
@@ -67,7 +64,6 @@ describe("ci-plan matrix selection", () => {
     expect(plan.families.family).toEqual([FAMILY.BTOP])
     expect(plan.browser.engine).toEqual(BROWSER_ENGINES)
     expect(plan.has_tools).toBe(true)
-    expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_rust_guests).toBe(false)
     expect(plan.has_static_libs).toBe(false)
     expect(formatGithubOutputs(plan)).toContain("families_csv=btop\n")
@@ -83,7 +79,6 @@ describe("ci-plan matrix selection", () => {
     expect(plan.families.family).toEqual([])
     expect(plan.rust_guests.guest).toEqual([])
     expect(plan.browser.engine).toEqual([])
-    expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(true)
     expect(plan.has_static_libs).toBe(false)
@@ -104,7 +99,6 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_families).toBe(false)
     expect(plan.has_rust_guests).toBe(false)
     expect(plan.has_browser).toBe(false)
-    expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(true)
   })
@@ -168,7 +162,7 @@ describe("ci-plan matrix selection", () => {
     }
   })
 
-  test("selects a single family on PR without triggering guests or pair_qualify", () => {
+  test("selects a single family on PR without triggering guests", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
       eventName: CI_EVENTS.pullRequest,
@@ -181,8 +175,6 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_families).toBe(true)
     expect(plan.has_rust_guests).toBe(false)
     expect(plan.has_browser).toBe(true)
-    expect(plan.has_pair_qualify).toBe(false)
-    expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
   })
 
   test("scopes a static library change to its group and the families that link it", () => {
@@ -312,36 +304,17 @@ describe("ci-plan matrix selection", () => {
     expect(plan.families.family).toEqual(["awk", "tar"])
   })
 
-  test("selects both guest crates and pair_qualify with missing peer on coreutils-only or findutils-only PR", () => {
-    const coreutilsOnly = planCiMatrix({
-      ...FULL_OPTIONS,
-      eventName: CI_EVENTS.pullRequest,
-      changedFiles: ["packages/coreutils/src/echo.rs"],
-    })
-    expect(coreutilsOnly.families.family).toEqual(["coreutils"])
-    expect(coreutilsOnly.rust_guests.guest).toEqual([...GUEST_CRATES])
-    expect(coreutilsOnly.has_rust_guests).toBe(true)
-    expect(coreutilsOnly.has_pair_qualify).toBe(true)
-    expect(coreutilsOnly.missing_pair_peer).toBe(PAIR_PEERS.findutils)
+  test("selects the guest crates for coreutils, which links them, and not for findutils", () => {
+    const planFor = (...changedFiles: string[]) =>
+      planCiMatrix({ ...FULL_OPTIONS, eventName: CI_EVENTS.pullRequest, changedFiles })
+    const coreutils = planFor("packages/coreutils/src/echo.rs")
+    expect(coreutils.families.family).toEqual(["coreutils"])
+    expect(coreutils.rust_guests.guest).toEqual([...GUEST_CRATES])
+    expect(coreutils.has_rust_guests).toBe(true)
 
-    const findutilsOnly = planCiMatrix({
-      ...FULL_OPTIONS,
-      eventName: CI_EVENTS.pullRequest,
-      changedFiles: ["packages/findutils/scripts/xargs-artifact.ts"],
-    })
-    expect(findutilsOnly.families.family).toEqual(["findutils"])
-    expect(findutilsOnly.rust_guests.guest).toEqual([...GUEST_CRATES])
-    expect(findutilsOnly.has_pair_qualify).toBe(true)
-    expect(findutilsOnly.missing_pair_peer).toBe(PAIR_PEERS.coreutils)
-
-    const both = planCiMatrix({
-      ...FULL_OPTIONS,
-      eventName: CI_EVENTS.pullRequest,
-      changedFiles: ["packages/coreutils/src/echo.rs", "packages/findutils/src/xargs.rs"],
-    })
-    expect(both.families.family).toEqual(["coreutils", "findutils"])
-    expect(both.has_pair_qualify).toBe(true)
-    expect(both.missing_pair_peer).toBe(PAIR_PEERS.none)
+    const findutils = planFor("packages/findutils/scripts/build-findutils.ts")
+    expect(findutils.families.family).toEqual(["findutils"])
+    expect(findutils.has_rust_guests).toBe(false)
   })
 
   test("runs full matrix on shared tools, locks, guest crates, workflows, unknown paths, and incomplete diffs", () => {
@@ -369,12 +342,10 @@ describe("ci-plan matrix selection", () => {
       expect(plan.families.family).toEqual([...CANONICAL_FAMILIES])
       expect(plan.rust_guests.guest).toEqual([...GUEST_CRATES])
       expect(plan.browser.engine).toEqual([...BROWSER_ENGINES])
-      expect(plan.has_pair_qualify).toBe(true)
-      expect(plan.missing_pair_peer).toBe(PAIR_PEERS.none)
     }
   })
 
-  test("skips family, guest, browser, and pair jobs on explicit docs-only PRs", () => {
+  test("skips family, guest and browser jobs on explicit docs-only PRs", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
       eventName: CI_EVENTS.pullRequest,
@@ -387,7 +358,6 @@ describe("ci-plan matrix selection", () => {
     expect(plan.has_families).toBe(false)
     expect(plan.has_rust_guests).toBe(false)
     expect(plan.has_browser).toBe(false)
-    expect(plan.has_pair_qualify).toBe(false)
     expect(plan.has_tools).toBe(true)
     expect(plan.has_webgpu_sdk).toBe(false)
   })
@@ -491,7 +461,6 @@ describe("ci-plan matrix selection", () => {
     const formatted = formatGithubOutputs(plan)
     expect(formatted).toContain('families={"family":["awk","bash","btop","coreutils","dash"')
     expect(formatted).toContain("has_families=true\n")
-    expect(formatted).toContain("has_pair_qualify=true\n")
     expect(formatted).toContain(
       'static_libs={"group":["compression","image","text","compute","color"]}\n',
     )
@@ -528,7 +497,6 @@ describe("ci-plan matrix selection", () => {
         budget.ciBlenderJobs,
       ],
       browser: [["build-family", "plan"], budget.ciBrowserJobs],
-      "pair-qualify": [["build-family", "plan"], budget.ciPairJobs],
       gate: [dependencies, 1],
     })
   })
@@ -536,23 +504,16 @@ describe("ci-plan matrix selection", () => {
   test("keeps full CI and a release within the GitHub Team hosted runner limit", () => {
     const budget = CI_CONCURRENCY_BUDGET
     // The family and tools branches advance independently while Rust guests can still run.
-    const familyPeak = Math.max(
-      budget.ciFamilyMaxParallel,
-      budget.ciBrowserJobs + budget.ciPairJobs,
-    )
+    const familyPeak = Math.max(budget.ciFamilyMaxParallel, budget.ciBrowserJobs)
     const toolsPeak = Math.max(
       budget.ciToolsJobs,
       budget.ciWebGpuSdkJobs + budget.ciStaticLibsMaxParallel,
       // OpenEXR's tests start when the last static library job ends.
       budget.ciWebGpuSdkJobs + budget.ciOpenExrTestsMaxParallel,
     )
-    // Blender starts after both build branches and can overlap the browser, pair, guest and
-    // OpenEXR jobs.
+    // Blender starts after both build branches and can overlap the browser, guest and OpenEXR jobs.
     const afterBuilds =
-      budget.ciBrowserJobs +
-      budget.ciPairJobs +
-      budget.ciBlenderJobs +
-      budget.ciOpenExrTestsMaxParallel
+      budget.ciBrowserJobs + budget.ciBlenderJobs + budget.ciOpenExrTestsMaxParallel
     expect(Math.max(familyPeak + toolsPeak, afterBuilds) + budget.ciGuestMaxParallel).toBe(
       budget.ciPeakSlots,
     )
@@ -569,10 +530,9 @@ describe("ci-plan matrix selection", () => {
         Object.keys(STATIC_LIBRARY_GROUPS).length +
         SEPARATE_LIBRARY_TESTS.parts.length +
         BROWSER_ENGINES.length +
-        budget.ciPairJobs +
         1,
     ).toBe(budget.ciTotalJobsFull)
-    expect(1 + CANONICAL_FAMILIES.length + BROWSER_ENGINES.length + 1 + 1 + 1).toBe(
+    expect(1 + CANONICAL_FAMILIES.length + BROWSER_ENGINES.length + 1 + 1).toBe(
       budget.releaseTotalJobsFull,
     )
   })

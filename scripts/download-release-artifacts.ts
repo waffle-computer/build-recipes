@@ -1,10 +1,10 @@
 /**
  * Run-attempt-scoped GitHub Actions artifact downloader for release `assemble` and `publish`.
  *
- * - `assemble` mode: resolves every exact `run_attempt`-scoped family bundle, all three browser
- *   qualification receipts (`chromium`, `firefox`, `webkit`), and (when `coreutils` or `findutils`
- *   is selected) the `pair` receipt. Rejects expired, duplicate, missing, unexpected, or
- *   other-attempt artifacts with an explicit instruction to re-run all jobs or dispatch afresh.
+ * - `assemble` mode: resolves every exact `run_attempt`-scoped family bundle and all three browser
+ *   qualification receipts (`chromium`, `firefox`, `webkit`). Rejects expired, duplicate, missing,
+ *   unexpected, or other-attempt artifacts with an explicit instruction to re-run all jobs or
+ *   dispatch afresh.
  * - `publish` mode: downloads the exact `assembled_artifact_id` (`assembled-<sha>-<run_id>-<run_attempt>`),
  *   verifies its ZIP digest and safe members, extracts it, and verifies `catalog.json` SHA-256
  *   against `--expected-catalog-sha256` before returning.
@@ -16,7 +16,6 @@ import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import {
   BROWSER_ENGINES,
-  FAMILY,
   RELEASE_FAMILIES,
   type BrowserEngine,
   type KnownFamily,
@@ -62,7 +61,6 @@ export interface ReleaseAssembleDownloadReceipt {
   readonly sha: string
   readonly families: readonly DownloadedFamilyArtifactRecord[]
   readonly browsers: readonly DownloadedBrowserArtifact[]
-  readonly pair?: DownloadedNamedArtifact
 }
 
 export function browserArtifactName(
@@ -72,10 +70,6 @@ export function browserArtifactName(
   runAttempt: string,
 ): string {
   return `browser-${engine}-${sha}-${runId}-${runAttempt}`
-}
-
-export function pairArtifactName(sha: string, runId: string, runAttempt: string): string {
-  return `pair-${sha}-${runId}-${runAttempt}`
 }
 
 export function assembledArtifactName(sha: string, runId: string, runAttempt: string): string {
@@ -110,7 +104,7 @@ function selectExactSingleArtifact(
   return chosen
 }
 
-const RELEASE_ARTIFACT_PREFIXES = ["family-", "browser-", "pair-", "assembled-"] as const
+const RELEASE_ARTIFACT_PREFIXES = ["family-", "browser-", "assembled-"] as const
 
 function assertNoUnexpectedReleaseArtifacts(
   allArtifacts: readonly GitHubArtifact[],
@@ -145,7 +139,6 @@ export function selectAssembleArtifacts(
     readonly engine: BrowserEngine
     readonly artifact: GitHubArtifact
   }[]
-  readonly pair?: GitHubArtifact
 } {
   const selectedFamilies = selectAttemptFamilyArtifacts(allArtifacts, options)
   const selectedBrowsers = BROWSER_ENGINES.map((engine) => ({
@@ -158,18 +151,6 @@ export function selectAssembleArtifacts(
       options.runAttempt,
     ),
   }))
-  const needsPair =
-    options.families.includes(FAMILY.COREUTILS) || options.families.includes(FAMILY.FINDUTILS)
-  const pair = needsPair
-    ? selectExactSingleArtifact(
-        allArtifacts,
-        pairArtifactName(options.sha, options.runId, options.runAttempt),
-        "pair qualification",
-        options.runId,
-        options.runAttempt,
-      )
-    : undefined
-
   const expectedNames = new Set<string>([
     ...options.families.map((family) =>
       familyArtifactName(family, options.sha, options.runId, options.runAttempt),
@@ -177,10 +158,9 @@ export function selectAssembleArtifacts(
     ...BROWSER_ENGINES.map((engine) =>
       browserArtifactName(engine, options.sha, options.runId, options.runAttempt),
     ),
-    ...(pair ? [pair.name] : []),
   ])
   assertNoUnexpectedReleaseArtifacts(allArtifacts, expectedNames, options.runId, options.runAttempt)
-  return { families: selectedFamilies, browsers: selectedBrowsers, ...(pair ? { pair } : {}) }
+  return { families: selectedFamilies, browsers: selectedBrowsers }
 }
 
 export function selectAssembledArtifactForPublish(
@@ -342,15 +322,6 @@ async function runAssembleDownload(args: ParsedCli, token: string): Promise<void
     )
     browserRecords.push({ engine, ...record })
   }
-  let pairRecord: DownloadedNamedArtifact | undefined
-  if (selected.pair) {
-    pairRecord = await downloadAndExtractSingleArtifact(
-      selected.pair,
-      token,
-      join(args.destDir, "pair"),
-    )
-  }
-
   const receipt: ReleaseAssembleDownloadReceipt = {
     schema: RELEASE_DOWNLOAD_RECEIPT_SCHEMA,
     repo: args.repo,
@@ -359,7 +330,6 @@ async function runAssembleDownload(args: ParsedCli, token: string): Promise<void
     sha: args.sha,
     families: familyRecords,
     browsers: browserRecords,
-    ...(pairRecord ? { pair: pairRecord } : {}),
   }
   writeFileSync(
     join(args.destDir, RELEASE_DOWNLOAD_RECEIPT_FILENAME),

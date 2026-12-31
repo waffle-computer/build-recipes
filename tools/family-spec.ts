@@ -529,28 +529,11 @@ export function assertBrowserHelperFetches(
   }
 }
 
-export const FAMILY_PAIR_EVIDENCE_FILES: Readonly<
-  Partial<Record<OnboardedFamily, readonly string[]>>
-> = {
-  coreutils: [
-    "evidence/pair-evidence/echo.wasm",
-    "evidence/pair-evidence/echo.wasm.locales.json",
-    "evidence/pair-evidence/echo-symbols.json",
-    "evidence/pair-evidence/receipt.json",
-  ],
-  findutils: [
-    "evidence/pair-evidence/xargs.wasm",
-    "evidence/pair-evidence/xargs.wasm.locales.json",
-    "evidence/pair-evidence/receipt.json",
-  ],
-}
-
 export function requiredColdEvidencePathsForFamily(family: KnownFamily): readonly string[] {
   const extra = FAMILY_EXTRA_EVIDENCE_FILES[family].map(
     (rel) => `evidence/${rel.split("/").pop()!}`,
   )
-  const pair = isOnboardedFamily(family) ? (FAMILY_PAIR_EVIDENCE_FILES[family] ?? []) : []
-  const paths = ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra, pair)
+  const paths = ["evidence/source-receipt.json", "evidence/spdx.json"].concat(extra)
   paths.sort()
   return paths
 }
