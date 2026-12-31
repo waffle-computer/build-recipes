@@ -32,7 +32,7 @@ import {
 } from "./program-key.ts"
 import { stageThreadedFixture, stageThreadedForkFixture } from "../threads/threaded-fork-fixture.ts"
 import { configFilename } from "../payloads/stock-config.ts"
-import { FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
+import { CANONICAL_FAMILIES, FAMILY, STOCK_CONFIGS } from "../release-schema.ts"
 import { configPayloadFixture } from "../payloads/config-fixture.ts"
 import { namedWasiFixture } from "../program-symbols-fixture.ts"
 import { copyTreeFile } from "./snapshot.ts"
@@ -201,7 +201,9 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
     expect(stagedProgramFamilies).toContain(FAMILY.GAWK)
-    expect(stagedProgramFamilies.length).toBe(17)
+    expect(stagedProgramFamilies).toEqual(
+      CANONICAL_FAMILIES.filter((family) => family !== FAMILY.COREUTILS),
+    )
 
     const baseOpts = {
       root: REPO_ROOT,

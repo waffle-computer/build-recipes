@@ -56,7 +56,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
         "--disable-nls",
         "--disable-pma",
         "--without-readline",
-        // The cross probe guesses int because the declaration omits the argument names.
+        // The cross probe guesses int. Waffle declares getgroups(int, gid_t[]).
         "ac_cv_type_getgroups=gid_t",
       ],
       options,

@@ -96,6 +96,9 @@ import {
 setDefaultTimeout(60_000)
 
 const REPO_ROOT = resolve(import.meta.dirname, "..")
+const FULL_SET_ERROR = new RegExp(
+  `Live publication requires all ${CANONICAL_FAMILIES.length} canonical families`,
+)
 
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input
@@ -1149,7 +1152,7 @@ async function runAssemblyDeterminismAndTamperChecks(): Promise<void> {
           skipTagCheckoutCheck: true,
           sourceCommitOverride: sourceCommit,
         }),
-      /Live publication requires all \d+ canonical families/,
+      FULL_SET_ERROR,
     )
 
     // Staged cache restore bundle must be rejected for cold release assembly.
@@ -1658,13 +1661,10 @@ describe("program-release preflight, artifact selection, and deterministic assem
       Array.from(CANONICAL_FAMILIES),
     )
     expect(parseReleaseFamiliesSelection("sed,awk", false)).toEqual([FAMILY.AWK, FAMILY.SED])
-    assert.throws(
-      () => parseReleaseFamiliesSelection("awk", true),
-      /Live publication requires all \d+ canonical families/,
-    )
+    assert.throws(() => parseReleaseFamiliesSelection("awk", true), FULL_SET_ERROR)
     assert.throws(
       () => parseReleaseFamiliesSelection(CANONICAL_FAMILIES.slice(0, 14).join(","), true),
-      /Live publication requires all \d+ canonical families/,
+      FULL_SET_ERROR,
     )
     assert.throws(() => parseReleaseFamiliesSelection("awk,awk", false), /Duplicate family/)
     expect(PAIR_QUALIFICATION_SCHEMA).toBe("waffle-pair-qualification/1")

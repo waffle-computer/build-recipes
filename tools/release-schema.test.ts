@@ -367,7 +367,7 @@ describe("waffle-program-release/6 schema", () => {
     const partialPublish = makeFullCatalogFixture()
     partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
-      /requires all \d+ canonical families/,
+      `requires all ${CANONICAL_FAMILIES.length} canonical families`,
     )
 
     const partialDryRun = makeFullCatalogFixture()
