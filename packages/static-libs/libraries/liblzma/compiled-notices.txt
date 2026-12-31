@@ -72,7 +72,7 @@ XZ Utils Licensing
 
 
 
-## liblzma / src/common/mythread.h and 137 more
+## liblzma / src/common/mythread.h and 136 more
 
 // SPDX-License-Identifier: 0BSD
 

@@ -30,7 +30,6 @@
     "src/liblzma/check/crc64_fast.c",
     "src/liblzma/check/crc64_table_le.h",
     "src/liblzma/check/crc_common.h",
-    "src/liblzma/check/crc_x86_clmul.h",
     "src/liblzma/check/sha256.c",
     "src/liblzma/common/alone_decoder.c",
     "src/liblzma/common/alone_decoder.h",
