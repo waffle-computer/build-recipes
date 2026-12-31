@@ -23,7 +23,9 @@
   },
   "licenses": {
     "included": [],
-    "shipped": { "LICENSE": "licenses/LICENSE.tree" },
+    "shipped": {
+      "LICENSE": "licenses/LICENSE.tree"
+    },
     "excluded": {}
   }
 }

@@ -63,6 +63,8 @@ async function onTerminal(runtime: Runtime, env: Readonly<Record<string, string>
     const command = runtime.spawn("/usr/bin/tree", ["colors"], { cwd: FOLDER, env, terminal })
     const { exit } = await command.result
     assert(exit?.kind === "exited" && exit.code === 0, `tree ended with ${JSON.stringify(exit)}`)
+    // The terminal can still hold the last output, which `close` alone discards.
+    await terminal.closeAndDrain()
   } finally {
     terminal.close()
   }
