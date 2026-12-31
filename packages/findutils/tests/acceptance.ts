@@ -7,7 +7,7 @@ import {
 } from "../../../tools/acceptance/session.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
-import { cases, shellCases } from "./linux-cases.ts"
+import { ownCases, shellCases } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
 
 const family = FAMILY.FINDUTILS
@@ -45,9 +45,9 @@ async function matchBytes(session: FamilyAcceptanceSession) {
 }
 
 export const findutilsAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(family, cases, recorded(0, cases.length), archiveSha256),
+  linuxAcceptance(family, ownCases, recorded(0, ownCases.length), archiveSha256),
   {
-    ...linuxAcceptance(family, shellCases, recorded(cases.length), archiveSha256),
+    ...linuxAcceptance(family, shellCases, recorded(ownCases.length), archiveSha256),
     needs: [FAMILY.BASH, FAMILY.COREUTILS],
   },
   { name: "find matches names that are no UTF-8", family, run: matchBytes },

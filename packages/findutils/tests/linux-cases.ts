@@ -573,7 +573,7 @@ const commands: readonly LinuxCase[] = [
 ]
 
 /** They need nothing but `find` and `xargs`. */
-export const cases: readonly LinuxCase[] = walks.concat(tests, commands)
+export const ownCases: readonly LinuxCase[] = walks.concat(tests, commands)
 
 const FOLDERS = 40
 const FILES = 50
@@ -739,3 +739,6 @@ pid=$!; for i in 1 2 3; do wait_for child$i; done; sleep 0.1; kill $(cat child2)
 
 /** They run bash and coreutils too. */
 export const shellCases: readonly LinuxCase[] = manyNames.concat(together, signals)
+
+/** What one recording holds, in this order. */
+export const cases = ownCases.concat(shellCases)
