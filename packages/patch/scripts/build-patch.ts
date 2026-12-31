@@ -8,7 +8,6 @@ import {
   runtimeBuildInputs,
   stageProgram,
   wasiBuildConfiguration,
-  wasiBuildEnvironment,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -35,7 +34,9 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     cwd: build,
     stdio: "inherit",
     env: {
-      ...wasiBuildEnvironment(recipe, `.build/${family}`, { profile: true }),
+      ...process.env,
+      AR: join(config.sdk, "bin", "llvm-ar"),
+      RANLIB: join(config.sdk, "bin", "llvm-ranlib"),
       CC: config.linker,
       CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
       LDFLAGS: target
@@ -100,7 +101,7 @@ async function stage() {
     rawBytes: receipt.input.bytes,
     strippedBytes: receipt.output.bytes,
     brotliBytes: statSync(`${destination}.br`).size,
-    patchBytes: statSync(`${destination}.gz`).size,
+    gzipBytes: statSync(`${destination}.gz`).size,
   }
   writeFileSync(join(dist, `${family}.sizes.json`), `${JSON.stringify(sizes, null, 2)}\n`)
   console.log(JSON.stringify(sizes))
