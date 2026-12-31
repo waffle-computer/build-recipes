@@ -1,4 +1,9 @@
-import type { Fixture, LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
+import {
+  CASE_FOLDER,
+  type Fixture,
+  type LinuxCase,
+  type LinuxCommand,
+} from "../../../tools/acceptance/linux-cases.ts"
 
 type Environment = Readonly<Record<string, string>>
 
@@ -97,13 +102,14 @@ export const cases: readonly LinuxCase[] = [
       ...shop,
       "first.sql": "SELECT 'first';\n.read second.sql\nSELECT 'after';\n",
       "second.sql": ".print second\nSELECT 'unfinished'",
-      ".sqliterc": ".mode json\n",
+      "config/sqlite3/sqliterc": ".mode json\n",
     },
     run: [
       script(".read shop.sql\nSELECT count(*) FROM purchase;\n"),
       script(".read first.sql\n.read absent.sql\nSELECT 'still here';\n"),
       shell("-init", "first.sql", ":memory:", "SELECT 1 AS one"),
-      shell(":memory:", "SELECT 1 AS one"),
+      // SQLite looks for `.sqliterc` in the home folder of the user database on Linux, and in HOME on WASI.
+      shellIn({ XDG_CONFIG_HOME: CASE_FOLDER + "/config" }, ":memory:", "SELECT 1 AS one"),
       shell(
         "-cmd",
         ".mode quote",
@@ -372,7 +378,8 @@ export const cases: readonly LinuxCase[] = [
       ),
       shell(
         ":memory:",
-        "SELECT sin(1), cos(1), tan(1), asin(0.5), atan2(1,2), exp(1), ln(10), log10(1000), log2(8), pow(2,0.5), sqrt(2), pi(), ceil(1.2), floor(-1.2), trunc(-1.7), mod(7.5,2), degrees(1), radians(180), sinh(1), acosh(2)",
+        // The C libraries of both sides round `acosh` differently in the last digit.
+        "SELECT sin(1), cos(1), tan(1), asin(0.5), atan2(1,2), exp(1), ln(10), log10(1000), log2(8), pow(2,0.5), sqrt(2), pi(), ceil(1.2), floor(-1.2), trunc(-1.7), mod(7.5,2), degrees(1), radians(180), sinh(1), round(acosh(2),12)",
         "SELECT median(value), percentile(value,25), percentile_cont(value,0.9) FROM generate_series(1,11)",
         "SELECT printf('%.17g %.3f %e %,d %q %w %10s|%-10s|', 0.1, 2.0/3, 12345.678, 1234567, 'it''s', 'a\"b', 'right', 'left')",
         "SELECT 0.1+0.2, 1e308*10, -1e308*10, 1e-320, 9007199254740993, 9223372036854775807+1, 5e-324, round(2.675,2)",

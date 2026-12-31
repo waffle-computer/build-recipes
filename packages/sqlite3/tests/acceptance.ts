@@ -192,6 +192,11 @@ const writeAheadLog: Check = async (session) => {
 
 const WAL_REFUSED = "Parse error in 2nd command line argument: unable to open database file (14)\n"
 
+const startupFile: Check = async (session) => {
+  await session.filesystem.writeFile(`${FOLDER}/.sqliterc`, ".mode json\n")
+  expectExecution(await run(session, ":memory:", "SELECT 1 AS one"), 0, '[{"one":1}]\n')
+}
+
 /** SQLite leaves pipes to commands out of every WASI build. */
 const commandPipes: Check = async (session) => {
   expectExecution(
@@ -294,6 +299,7 @@ export const sqlite3AcceptanceCases: readonly FamilyAcceptanceCase[] = [
   guestCase("sqlite3 keeps others out while a process holds a lock", lockHolds),
   guestCase("sqlite3 rolls back what a killed writer left half done", killedWriter),
   guestCase("sqlite3 uses a write-ahead log in one process alone", writeAheadLog),
+  guestCase("sqlite3 reads .sqliterc in HOME", startupFile),
   guestCase("sqlite3 names what SQLite leaves out on WASI", commandPipes),
   guestCase("sqlite3 reports its version and platform", facts),
   guestCase("sqlite3 edits lines and stops a query on a terminal", onTerminal),

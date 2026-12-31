@@ -84,7 +84,7 @@
         {
           "argv": ["sqlite3", ":memory:", "SELECT 1 AS one"],
           "status": 0,
-          "stdout": "1\n",
+          "stdout": "[{\"one\":1}]\n",
           "stderr": ""
         },
         {
@@ -133,7 +133,9 @@
         }
       ],
       "files": {
-        ".sqliterc": "file 644 time 1767323045 \".mode json\\n\"",
+        "config": "folder",
+        "config/sqlite3": "folder",
+        "config/sqlite3/sqliterc": "file 644 time 1767323045 \".mode json\\n\"",
         "first.sql": "file 644 time 1767323045 \"SELECT 'first';\\n.read second.sql\\nSELECT 'after';\\n\"",
         "second.sql": "file 644 time 1767323045 \".print second\\nSELECT 'unfinished'\"",
         "shop.sql": "file 644 time 1767323045 \"CREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\\nINSERT INTO customer VALUES(1,'Ada','London'),(2,'ZoÃ«','ZÃ¼rich'),(3,'O''Hara',NULL),(4,'æ¥æ¬','æ±äº¬');\\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10'),(2,1,'paper',0.1,NULL),(3,2,'waffle ð§',3e-7,x''),(4,3,'comma, \\\"quote\\\"',1e100,'text'),(5,4,'two\\nlines',-0.0,NULL);\\n\""
@@ -1347,13 +1349,13 @@
           "argv": [
             "sqlite3",
             ":memory:",
-            "SELECT sin(1), cos(1), tan(1), asin(0.5), atan2(1,2), exp(1), ln(10), log10(1000), log2(8), pow(2,0.5), sqrt(2), pi(), ceil(1.2), floor(-1.2), trunc(-1.7), mod(7.5,2), degrees(1), radians(180), sinh(1), acosh(2)",
+            "SELECT sin(1), cos(1), tan(1), asin(0.5), atan2(1,2), exp(1), ln(10), log10(1000), log2(8), pow(2,0.5), sqrt(2), pi(), ceil(1.2), floor(-1.2), trunc(-1.7), mod(7.5,2), degrees(1), radians(180), sinh(1), round(acosh(2),12)",
             "SELECT median(value), percentile(value,25), percentile_cont(value,0.9) FROM generate_series(1,11)",
             "SELECT printf('%.17g %.3f %e %,d %q %w %10s|%-10s|', 0.1, 2.0/3, 12345.678, 1234567, 'it''s', 'a\"b', 'right', 'left')",
             "SELECT 0.1+0.2, 1e308*10, -1e308*10, 1e-320, 9007199254740993, 9223372036854775807+1, 5e-324, round(2.675,2)"
           ],
           "status": 0,
-          "stdout": "0.84147098480789651|0.54030230586813977|1.5574077246549023|0.52359877559829893|0.46364760900080609|2.7182818284590451|2.3025850929940459|3.0|3.0|1.4142135623730952|1.4142135623730952|3.1415926535897931|2.0|-2.0|-1.0|1.5|57.295779513082323|3.1415926535897931|1.1752011936438014|1.3169578969248168\n6.0|3.5|10.0\n0.1 0.667 1.234568e+04 1,234,567 it''s a\"\"b      right|left      |\n0.30000000000000004|Inf|-Inf|9.9998886718268301e-321|9007199254740993|9.2233720368547758e+18|4.9406564584124654e-324|2.67\n",
+          "stdout": "0.84147098480789651|0.54030230586813977|1.5574077246549023|0.52359877559829893|0.46364760900080609|2.7182818284590451|2.3025850929940459|3.0|3.0|1.4142135623730952|1.4142135623730952|3.1415926535897931|2.0|-2.0|-1.0|1.5|57.295779513082323|3.1415926535897931|1.1752011936438014|1.316957896925\n6.0|3.5|10.0\n0.1 0.667 1.234568e+04 1,234,567 it''s a\"\"b      right|left      |\n0.30000000000000004|Inf|-Inf|9.9998886718268301e-321|9007199254740993|9.2233720368547758e+18|4.9406564584124654e-324|2.67\n",
           "stderr": ""
         },
         {

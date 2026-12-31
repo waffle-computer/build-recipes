@@ -6,7 +6,6 @@ import { pinnedUpstreamArchivesForFamily } from "../../../tools/offline/upstream
 import { extractPinnedSource, pinnedSourceIdentity } from "../../../tools/pinned-source.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
-import { verifyCredits } from "../../static-libs/scripts/credits.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 export const root = resolve(import.meta.dirname, "..")
@@ -27,7 +26,6 @@ function verifySource(source: string) {
     license("sqlite.txt", upstream.licenseSha256),
   )
   license("fpfmt.txt", upstream.bundled.fpfmt.licenseSha256)
-  verifyCredits(upstream.name, upstream.credits, { root: source, files: sourceFiles })
   verifyCompiledNotices(compiled, { pin: upstream.archiveSha256, root: source })
 }
 

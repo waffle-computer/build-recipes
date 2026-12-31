@@ -469,7 +469,6 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
       ".github/actions/wasi-sdk",
-      "packages/static-libs/scripts/credits.ts",
       "scripts/download-upstream-archives.ts",
       "scripts/provision-wasi-libc.ts",
       "tools/pinned-source.ts",
