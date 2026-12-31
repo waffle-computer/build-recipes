@@ -49,8 +49,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     const pcre = join(build, "pcre2")
     mkdirSync(pcre)
     const host = [`--host=${config.target}`, "--disable-dependency-tracking"]
-    // The process startup object belongs on the executable link. Libtool rejects it in a static library.
-    const library = { ...options, cwd: pcre, env: { ...options.env, LDFLAGS: target.join(" ") } }
+    const library = { ...options, cwd: pcre }
     execFileSync(
       join(source, "pcre2/configure"),
       host.concat([
@@ -64,7 +63,8 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       ]),
       library,
     )
-    execFileSync("make", ["-j2", "libpcre2-8.la"], library)
+    // Configure links test executables with the SDK flags. The archive must omit the process startup object.
+    execFileSync("make", ["-j2", "LDFLAGS=", "libpcre2-8.la"], library)
     // Require the link check to succeed even when the build host has its own PCRE2.
     execFileSync(
       join(source, "grep/configure"),
