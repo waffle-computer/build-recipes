@@ -117,7 +117,7 @@ async function stage() {
     rawBytes: receipt.input.bytes,
     strippedBytes: receipt.output.bytes,
     brotliBytes: statSync(`${destination}.br`).size,
-    makeBytes: statSync(`${destination}.gz`).size,
+    gzipBytes: statSync(`${destination}.gz`).size,
   }
   writeFileSync(join(dist, `${family}.sizes.json`), `${JSON.stringify(sizes, null, 2)}\n`)
   console.log(JSON.stringify(sizes))

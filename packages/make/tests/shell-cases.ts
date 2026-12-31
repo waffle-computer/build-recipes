@@ -23,7 +23,7 @@ all:
     files: {
       Makefile: `include flags.mk
 all:
-\t@printf '%s:%s\\n' '$(MAKE_RESTARTS)' '$(FLAGS)'
+\t@printf '%s:%s\\n' '$(MAKE_RESTARTS)' '$(FLAGS)';
 flags.mk:
 \t@printf 'FLAGS = -O2\\n' > $@
 `,
@@ -36,7 +36,7 @@ flags.mk:
       "dir with spaces/Makefile": `all: red.out blue.out
 %.out: %.in
 \t@read value < '$<'; printf '%s:%s\\n' '$*' "$$value" > '$@'
-\t@echo '$@'
+\t@echo '$@';
 `,
       "dir with spaces/red.in": "abc\n",
       "dir with spaces/blue.in": "def\n",

@@ -27,7 +27,7 @@
     },
     {
       "name": "remake an include and restart with the new variable",
-      "definition": "576730a5fa1ee91b9de400a09b888ca99fdba83a1301edae2e93b2cd08c75ab8",
+      "definition": "56549bc6b3daa5c393608a048031db43a1c832a30c7ae59463b89f8aa85661b6",
       "run": [
         {
           "argv": [
@@ -49,7 +49,7 @@
       "files": [
         [
           "Makefile",
-          "file 644 time 1767323045000000000 \"include flags.mk\\nall:\\n\\t@printf '%s:%s\\\\n' '$(MAKE_RESTARTS)' '$(FLAGS)'\\nflags.mk:\\n\\t@printf 'FLAGS = -O2\\\\n' > $@\\n\""
+          "file 644 time 1767323045000000000 \"include flags.mk\\nall:\\n\\t@printf '%s:%s\\\\n' '$(MAKE_RESTARTS)' '$(FLAGS)';\\nflags.mk:\\n\\t@printf 'FLAGS = -O2\\\\n' > $@\\n\""
         ],
         [
           "flags.mk",
@@ -59,7 +59,7 @@
     },
     {
       "name": "rebuild stale outputs with a pattern rule and skip the second build",
-      "definition": "7a138cba4a19bd5625979ba4d67b923a158799c48a1a7b5e298732129e3e3a63",
+      "definition": "2f93f31c25d1599d948b9faddb5d32c012e9af7e5d75cad5a50285aa077c2562",
       "run": [
         {
           "argv": [
@@ -89,7 +89,7 @@
         ],
         [
           "dir with spaces/Makefile",
-          "file 644 time 1767323045000000000 \"all: red.out blue.out\\n%.out: %.in\\n\\t@read value < '$<'; printf '%s:%s\\\\n' '$*' \\\"$$value\\\" > '$@'\\n\\t@echo '$@'\\n\""
+          "file 644 time 1767323045000000000 \"all: red.out blue.out\\n%.out: %.in\\n\\t@read value < '$<'; printf '%s:%s\\\\n' '$*' \\\"$$value\\\" > '$@'\\n\\t@echo '$@';\\n\""
         ],
         [
           "dir with spaces/blue.in",
