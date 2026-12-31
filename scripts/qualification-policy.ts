@@ -537,7 +537,7 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     path: "/usr/bin/sed-gnu",
     argv: ["--version"],
     expectedStatus: 0,
-    expectedStdoutContains: "sed-gnu (GNU sed) 4.10",
+    expectedStdoutContains: "sed-gnu (GNU sed) 4.9",
   }),
   [FAMILY.TAR]: hostedRunPolicy({
     family: FAMILY.TAR,

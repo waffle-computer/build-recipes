@@ -38,7 +38,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       CC: config.linker,
       AR: join(config.sdk, "bin/llvm-ar"),
       RANLIB: join(config.sdk, "bin/llvm-ranlib"),
-      CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
+      CFLAGS: target.concat("-O2", config.cFlags, maps).join(" "),
       LDFLAGS: target
         .concat(config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
         .join(" "),
@@ -52,10 +52,11 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
         "--disable-dependency-tracking",
         "--disable-nls",
         "--disable-acl",
-        "--disable-xattr",
         "--without-selinux",
-        "--without-libsmack",
         "--with-included-regex",
+        // The sysroot uses musl. The host triple lacks its name, so configure guesses no.
+        "gl_cv_func_working_getdelim=yes",
+        "gl_cv_func_memchr_works=yes",
       ],
       options,
     )
