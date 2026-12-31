@@ -75,12 +75,12 @@ const LIBRARY_DIFFERENCES: readonly LibraryDifference[] = [
   {
     argv: ["column", "--nope"],
     status: 1,
-    stderr: `column: unrecognized option: nope\nTry 'column --help' for more information.\n`,
+    stderr: `/usr/bin/column: unrecognized option: nope\nTry 'column --help' for more information.\n`,
   },
   {
     argv: ["rev", "--nope"],
     status: 1,
-    stderr: `rev: unrecognized option: nope\nTry 'rev --help' for more information.\n`,
+    stderr: `/usr/bin/rev: unrecognized option: nope\nTry 'rev --help' for more information.\n`,
   },
   {
     argv: ["column", "-c", "-4"],
@@ -115,7 +115,10 @@ const LIBRARY_DIFFERENCES: readonly LibraryDifference[] = [
 async function runLibraryDifferences(session: FamilyAcceptanceSession): Promise<void> {
   for (const { argv, stdin = "", env, status, stdout = "", stderr } of LIBRARY_DIFFERENCES) {
     try {
-      const result = await session.exec(stdinCommandRequest(argv, stdin, "/", env))
+      const request = stdinCommandRequest(argv, stdin, "/", env)
+      // With and without a launcher the program then gets its path as `argv[0]`.
+      const [name, ...args] = argv
+      const result = await session.exec({ ...request, argv: [`/usr/bin/${name}`, ...args] })
       expectExecution(result, status, stdout, stderr)
     } catch (cause) {
       throw new Error(argv.join(" "), { cause })
