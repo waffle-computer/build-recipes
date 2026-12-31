@@ -300,10 +300,13 @@ export const cases: readonly LinuxCase[] = [
   },
   {
     name: "large input",
-    files: {
-      text: Array.from({ length: LARGE_LINES }, (_, line) => `${line} ${FOX}`).join(""),
-      data: new Uint8Array(1_000_000).fill(0xfe),
-      erased: new Uint8Array(1_000_000).fill(0xff),
+    // Getters, so that the bytes exist only while this case runs.
+    get files() {
+      return {
+        text: Array.from({ length: LARGE_LINES }, (_, line) => `${line} ${FOX}`).join(""),
+        data: new Uint8Array(1_000_000).fill(0xfe),
+        erased: new Uint8Array(1_000_000).fill(0xff),
+      }
     },
     run: [
       { argv: ["file", "text", "data"] },
@@ -311,7 +314,12 @@ export const cases: readonly LinuxCase[] = [
       // Where a pointer has 32 bits, upstream's test for SIMH tapes takes a start of 0xff bytes for a record.
       { argv: ["file", "-e", "simh", "erased"] },
       // More than the 7 MB that file reads of its input.
-      { argv: ["file", "-"], stdin: new Uint8Array(9_000_000).fill(0x20) },
+      {
+        argv: ["file", "-"],
+        get stdin() {
+          return new Uint8Array(9_000_000).fill(0x20)
+        },
+      },
     ],
   },
   {
