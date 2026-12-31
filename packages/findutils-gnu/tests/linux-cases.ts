@@ -626,7 +626,7 @@ const manyNames: readonly LinuxCase[] = [
       bash("find tree tree tree tree tree tree tree | head -c 0; echo ${PIPESTATUS[*]}"),
       bash("seq 100000 | xargs -n 1000 | head -n 1 | cksum; echo ${PIPESTATUS[*]:1}"),
       bash("find tree -type f -print0 | xargs -0 -n 200 bash -c 'exit 1'; echo ${PIPESTATUS[1]}"),
-      bash("find tree > /dev/full; echo $?"),
+      bash("find tree > /dev/full; echo $?; rm -r tree"),
     ],
   },
 ]
