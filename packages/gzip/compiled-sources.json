@@ -166,8 +166,10 @@
     "written": {}
   },
   "licenses": {
-    "included": ["COPYING"],
-    "shipped": {},
+    "included": [],
+    "shipped": {
+      "COPYING": "licenses/LICENSE.GPL-3.0.txt"
+    },
     "excluded": {}
   }
 }
