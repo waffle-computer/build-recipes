@@ -62,6 +62,8 @@ async function describe(path: string): Promise<string> {
   if (stat.isDirectory()) return "folder"
   if (stat.isSymbolicLink())
     return describeLink(await bytesText(readlinkSync(path, { encoding: "buffer" })))
+  // A case can leave a file that its owner may not read. The folder goes away after this.
+  chmodSync(path, stat.mode | constants.S_IRUSR)
   return describeFile(stat.mode, Math.floor(stat.mtimeMs / 1000), readFileSync(path))
 }
 
