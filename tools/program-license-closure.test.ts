@@ -614,7 +614,7 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
         sha256: sha256(bytes),
       })
     }
-    const closure = collectFamilySpdxClosure({
+    const options = {
       family: FAMILY.BLENDER,
       packageName: FAMILY.BLENDER,
       packageVersion: "0.0.0",
@@ -623,10 +623,21 @@ test("blender SPDX closure derives all 50 locked components from blenderComponen
       admittedRoot: scratch,
       artifacts,
       upstreams,
-    })
+    }
+    const closure = collectFamilySpdxClosure(options)
     expect(closure.category).toBe(LICENSE_CATEGORY.COPYLEFT)
     expect(closure.components.length).toBe(51)
     expect(closure.effectiveSpdx).toBe(readBlenderLock(repoRoot).spdxClosure)
+
+    // The combined expression would be identical if another dependency claimed the grant.
+    const misdeclared = upstreams.map((component) =>
+      component.name === "libpng"
+        ? { ...component, declaredSpdx: `${component.declaredSpdx} AND BSD-4.3TAHOE` }
+        : component,
+    )
+    expect(() => collectFamilySpdxClosure({ ...options, upstreams: misdeclared })).toThrow(
+      /blender upstream libpng: .*disallowed: BSD-4\.3TAHOE/,
+    )
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }

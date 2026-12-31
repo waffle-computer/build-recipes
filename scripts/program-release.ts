@@ -43,7 +43,7 @@ import {
   pinnedUpstreamArchivesForReleaseFamily,
   upstreamArchiveEntryPath,
 } from "../tools/offline/upstream-archives.ts"
-import type { PackageSpdxClosure } from "../tools/program-license-closure.ts"
+import { SPDX_COMPONENT_ROLE, type PackageSpdxClosure } from "../tools/program-license-closure.ts"
 import {
   LICENSE_CATEGORY,
   LICENSE_POLICY as SPDX_POLICY,
@@ -829,6 +829,7 @@ function rederiveFamilyLicenseClassification(
       component.declaredSpdx,
       expectedPolicy,
       `${family}:${component.name}`,
+      component.role === SPDX_COMPONENT_ROLE.UPSTREAM ? component.name : undefined,
     )
     assert.equal(
       component.category,

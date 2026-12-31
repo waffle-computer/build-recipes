@@ -432,6 +432,11 @@ export function noticesForLibraries(
       `Archive SHA-256: ${pin.archiveSha256}`,
       `SPDX: ${spdx}`,
     ]
+    if (library === STATIC_LIBRARY.LIBTIFF) {
+      meta.push(
+        "This product includes software developed by the University of California, Berkeley.",
+      )
+    }
     const texts = pin.licenses
       .map((license) => {
         const text = verifiedLicenseText(repoRoot, library, license)

@@ -142,6 +142,7 @@ describe("static-libs lock", () => {
       const evaluated = evaluateSpdxExpression(
         pin.selectedFrom ?? pin.spdx,
         copyleft ? LICENSE_POLICY.COPYLEFT_OPT_IN : LICENSE_POLICY.PERMISSIVE,
+        `static library ${library}`,
         library,
       )
       assert.equal(evaluated.effectiveSpdx, pin.spdx, library)
@@ -155,6 +156,7 @@ describe("static-libs lock", () => {
       [STATIC_LIBRARY.FREETYPE, "src/autofit/ft-hb.c", "MIT-Modern-Variant"],
       [STATIC_LIBRARY.FREETYPE, "src/pcf/pcfutil.c", "MIT-open-group"],
       [STATIC_LIBRARY.LIBJPEG_TURBO, "rdppm.c", "HPND-Pbmplus"],
+      [STATIC_LIBRARY.LIBTIFF, "libtiff/tif_lzw.c", "BSD-4.3TAHOE"],
     ] as const
     for (const [library, path, license] of files) {
       const notices = compiledSourceNotices(staticLibraryUpstream(repoRoot, library))

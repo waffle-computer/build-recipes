@@ -28,6 +28,7 @@ const SPDX_NODE = {
 export type LicensePolicy = (typeof LICENSE_POLICY)[keyof typeof LICENSE_POLICY]
 export type LicenseCategory = (typeof LICENSE_CATEGORY)[keyof typeof LICENSE_CATEGORY]
 
+const LIBTIFF = "libtiff"
 const PERMISSIVE_ORDER = [
   "MIT",
   "NCSA",
@@ -59,7 +60,7 @@ const PERMISSIVE_ORDER = [
   "HPND-sell-variant",
   "libpng-2.0",
   "IJG",
-  "libtiff",
+  LIBTIFF,
   "FTL",
   "Unicode-3.0",
   "ICU",
@@ -290,11 +291,37 @@ export function normalizeUpstreamLicenseLabel(label: string): string {
   return UPSTREAM_LICENSE_ALIASES.get(trimmed) ?? trimmed
 }
 
-export function combineEffectiveSpdx(branches: readonly string[]): string {
+function uniqueBranches(branches: readonly string[]): string[] {
   const unique = Array.from(new Set(branches))
   unique.sort()
   assert.ok(unique.length > 0, "SPDX closure has no selected license branches")
-  return unique.join(" AND ")
+  return unique
+}
+
+export function combineEffectiveSpdx(branches: readonly string[]): string {
+  return uniqueBranches(branches).join(" AND ")
+}
+
+interface ComponentLicense {
+  readonly selectedBranches: readonly string[]
+  readonly category: LicenseCategory
+}
+
+/** Combine licenses only after checking each component under its own terms. */
+export function combineComponentLicenses(components: readonly ComponentLicense[]) {
+  const selectedBranches = uniqueBranches(
+    components.flatMap((component) => component.selectedBranches),
+  )
+  const category = components.some((component) => component.category === LICENSE_CATEGORY.COPYLEFT)
+    ? LICENSE_CATEGORY.COPYLEFT
+    : LICENSE_CATEGORY.PERMISSIVE
+  return { selectedBranches, effectiveSpdx: selectedBranches.join(" AND "), category }
+}
+
+interface EvaluationScope {
+  readonly policy: LicensePolicy
+  readonly upstream?: string
+  readonly rejected: Set<string>
 }
 
 interface BranchChoice {
@@ -305,9 +332,13 @@ interface BranchChoice {
 
 function chooseLeaf(
   id: string,
-  policy: LicensePolicy,
-  rejected: Set<string>,
+  { policy, upstream, rejected }: EvaluationScope,
 ): BranchChoice | undefined {
+  // Only LibTIFF's tif_lzw.c carries this older Berkeley grant. Its advertising language
+  // differs from the numbered clause withdrawn in 1999. GPL compatibility remains open.
+  if (upstream === LIBTIFF && id === "BSD-4.3TAHOE") {
+    return { branches: [id], category: LICENSE_CATEGORY.PERMISSIVE, rank: PERMISSIVE_ORDER.length }
+  }
   const permissive = permissiveRank.get(id)
   if (permissive !== undefined) {
     return { branches: [id], category: LICENSE_CATEGORY.PERMISSIVE, rank: permissive }
@@ -331,21 +362,15 @@ function isBetterChoice(candidate: BranchChoice, incumbent: BranchChoice): boole
   return candidate.branches.join(" AND ") < incumbent.branches.join(" AND ")
 }
 
-function evaluateNode(
-  node: SpdxNode,
-  policy: LicensePolicy,
-  rejected: Set<string>,
-): BranchChoice | undefined {
-  if (node.kind === SPDX_NODE.LEAF) return chooseLeaf(node.id, policy, rejected)
+function evaluateNode(node: SpdxNode, scope: EvaluationScope): BranchChoice | undefined {
+  if (node.kind === SPDX_NODE.LEAF) return chooseLeaf(node.id, scope)
+  const left = evaluateNode(node.left, scope)
+  const right = evaluateNode(node.right, scope)
   if (node.kind === SPDX_NODE.OR) {
-    const left = evaluateNode(node.left, policy, rejected)
-    const right = evaluateNode(node.right, policy, rejected)
     if (!left) return right
     if (!right) return left
     return isBetterChoice(left, right) ? left : right
   }
-  const left = evaluateNode(node.left, policy, rejected)
-  const right = evaluateNode(node.right, policy, rejected)
   if (!left || !right) return undefined
   const branches = Array.from(new Set(left.branches.concat(right.branches)))
   branches.sort()
@@ -360,10 +385,11 @@ export function evaluateSpdxExpression(
   expression: string,
   policy: LicensePolicy,
   context = "SPDX expression",
+  upstream?: string,
 ): SpdxEvaluation {
   const ast = parseSpdxExpression(expression)
   const rejected = new Set<string>()
-  const choice = evaluateNode(ast, policy, rejected)
+  const choice = evaluateNode(ast, { policy, upstream, rejected })
   if (!choice) {
     const deniedBranches = Array.from(rejected)
     deniedBranches.sort()
