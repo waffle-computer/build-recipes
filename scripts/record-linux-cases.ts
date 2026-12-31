@@ -70,11 +70,16 @@ async function describe(path: string): Promise<string> {
   return describeFile(stat.mode, Math.floor(stat.mtimeMs / 1000), readFileSync(path))
 }
 
+/** One folder at a time, because a recursive `readdir` follows links to folders. */
 async function describeTree() {
   const tree: Record<string, string> = {}
-  for (const entry of readdirSync(CASE_FOLDER, { recursive: true, withFileTypes: true })) {
-    const path = join(entry.parentPath, entry.name)
-    tree[relative(CASE_FOLDER, path)] = await describe(path)
+  const folders = [CASE_FOLDER]
+  for (const folder of folders) {
+    for (const entry of readdirSync(folder, { withFileTypes: true })) {
+      const path = join(folder, entry.name)
+      if (entry.isDirectory()) folders.push(path)
+      tree[relative(CASE_FOLDER, path)] = await describe(path)
+    }
   }
   return sortedTree(tree)
 }
