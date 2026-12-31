@@ -24,6 +24,7 @@ import {
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
+import { libtoolLinkFlags } from "../../../tools/libtool-flags.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
@@ -149,12 +150,6 @@ export async function prepareJqSource(targetSource = source, archivePath?: strin
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
-}
-
-function libtoolLinkFlags(flags: readonly string[]): string[] {
-  // Pass object files directly to wasm-ld via -Wl, so libtool never drops them
-  // when linking the final jq command or packs them into static libjq.a.
-  return flags.map((flag) => (flag.endsWith(".o") ? `-Wl,${flag}` : flag))
 }
 
 function jqCompilerFlags(

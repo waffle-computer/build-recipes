@@ -9,6 +9,7 @@ import {
   wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
+import { libtoolLinkFlags } from "../../../tools/libtool-flags.ts"
 import {
   findLinkedRoute,
   guestVerification,
@@ -83,7 +84,9 @@ function compileWasi(source: string, config: ReturnType<typeof wasiBuildConfigur
     NM: tool("llvm-nm"),
     RANLIB: tool("llvm-ranlib"),
     CFLAGS: ["-Oz", map].concat(config.cFlags).join(" "),
-    LDFLAGS: config.cLinkFlags.concat(`-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`).join(" "),
+    LDFLAGS: libtoolLinkFlags(config.cLinkFlags)
+      .concat(`-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
+      .join(" "),
   })
 }
 
