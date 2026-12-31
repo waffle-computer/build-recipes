@@ -23,6 +23,10 @@ export const awkCases: readonly AwkCase[] = [
     stdin: "first\n",
   },
   { name: "END exit replaces BEGIN exit", args: ['BEGIN {exit 4} END {print "end";exit 5}'] },
+  {
+    name: "function that calls itself 500 times",
+    args: ["function count(n) { return n ? 1 + count(n - 1) : 0 } BEGIN { print count(500) }"],
+  },
   { name: "field selection", args: ["{print $2}"], stdin: "alpha 10\nbeta 20\n" },
   { name: "last field and field count", args: ["{print NF, $NF}"], stdin: "a b c\nx\n\n" },
   {
