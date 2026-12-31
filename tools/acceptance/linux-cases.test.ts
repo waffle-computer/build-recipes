@@ -50,12 +50,12 @@ const cases: LinuxCase[] = [
   },
 ]
 
-/** Of files and folders that no command has changed. */
+/** Of what no command has changed. */
 const TIME = `time ${FIXTURE_TIME_SECONDS}000000000`
 const files = {
   folder: `directory 755 ${TIME}`,
   "folder/long": `file 644 ${TIME} "\u2026${LONG.length} bytes, sha256 ${new Bun.CryptoHasher("sha256").update(LONG).digest("hex")}"`,
-  link: "symlink 777 folder/long",
+  link: `symlink 777 ${TIME} folder/long`,
   new: 'file 644 "text\\n"',
   script: `file 750 ${TIME} "true\\n"`,
 }
@@ -96,7 +96,7 @@ test.each<[string, RecordedCase]>([
   ["rights", withFiles({ script: files.script.replace("750", "755") })],
   ["time", withFiles({ script: files.script.replace(/time \d+/, "time 1") })],
   ["missing time", withFiles({ new: 'file 644 time 1 "text\\n"' })],
-  ["link", withFiles({ link: "symlink 777 folder" })],
+  ["link", withFiles({ link: `symlink 777 ${TIME} folder` })],
   ["file too many", { ...recorded, files: withoutNew }],
   ["missing file", withFiles({ other: "directory 755" })],
 ])("a recording with another %s fails", async (_name, wrong) => {

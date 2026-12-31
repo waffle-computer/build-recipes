@@ -16,7 +16,7 @@ import { FAMILY } from "../tools/release-schema.ts"
 import {
   cases,
   FIFO,
-  FIXTURE_FOLDERS,
+  FIXTURE_TIMES,
   FOLDERS,
   FUTURE_SECONDS,
   HARD_LINKS,
@@ -90,10 +90,12 @@ const actions: Readonly<Record<string, () => Promise<string | void>>> = {
     await files.mkdir(at("private"), { mode: 0o700 })
     await files.mkdir(at("closed"), { mode: 0 })
   },
-  [FIXTURE_FOLDERS]: async () => {
+  [FIXTURE_TIMES]: async () => {
     const lines: string[] = []
-    for (const name of [".", "d", "d/sub", "d/sub/file"])
-      lines.push(`${name} ${(await files.stat(at(name))).mtimeNs / 1_000_000_000n}\n`)
+    for (const name of [".", "d", "d/sub", "d/sub/file", "link"])
+      lines.push(
+        `${name} ${(await files.stat(at(name), { follow: false })).mtimeNs / 1_000_000_000n}\n`,
+      )
     return lines.join("")
   },
   [LONG]: async () => "x".repeat(LONG_OUTPUT_BYTES),
@@ -116,7 +118,8 @@ const faults: readonly (readonly [name: string, what: string, wrong: () => Promi
   [NAMES, "no file __proto__", () => files.unlink(at("__proto__"))],
   [NAMES, "a name without its first character", () => files.rename(at("\u{feff}note"), at("note"))],
   [NAMES, "another byte in a name", () => files.rename(bytesAt(NOT_UTF8), bytesAt([0x6e, 0xfe]))],
-  [FIXTURE_FOLDERS, "a folder with another time", () => setTime("d", 1)],
+  [FIXTURE_TIMES, "a folder with another time", () => setTime("d", 1)],
+  [FIXTURE_TIMES, "a link with another time", () => setTime("link", 1)],
   [FOLDERS, "a folder for everybody", () => files.chmod(at("private"), 0o755)],
 ]
 

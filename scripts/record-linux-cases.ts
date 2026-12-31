@@ -13,6 +13,7 @@ import {
   createReadStream,
   createWriteStream,
   lstatSync,
+  lutimesSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -56,6 +57,7 @@ function createFixtures({ fixtures, folders }: ReturnType<typeof fixturesOf>) {
   for (const { path, link, bytes, mode } of fixtures) {
     if (link) {
       symlinkSync(Buffer.from(link), placeOf(path))
+      lutimesSync(placeOf(path), FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
       continue
     }
     writeFileSync(placeOf(path), bytes)

@@ -20,7 +20,7 @@ export const CASE_ENVIRONMENT = {
   LC_ALL: "C",
   TZ: "UTC",
 } as const
-/** The time of every file and folder that a case starts with. A program that keeps a file's time shows it. */
+/** The time of every file, folder and link that a case starts with. A program that keeps a file's time shows it. */
 export const FIXTURE_TIME_SECONDS = 1_767_323_045
 /** The clock that gives files their time can be this far from the one that measures the run. */
 const CLOCK_SLACK_MS = 1000
@@ -220,6 +220,7 @@ async function createFixtures({ filesystem }: Runtime, files: Files, item: Linux
   for (const { path, link, bytes, mode } of fixtures) {
     if (link) {
       await files.symlink(link, placeOf(path))
+      await files.setTimes(placeOf(path), times, { follow: false })
       continue
     }
     await filesystem.writeFile(made, bytes)
