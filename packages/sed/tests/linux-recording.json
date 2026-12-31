@@ -3,10 +3,10 @@
   "cases": [
     {
       "name": "edit a file in place without adding a final newline",
-      "definition": "bc4fa7c0d5a026537d77d10bcc818069967ccfc375347dfa9b754e7e88235dc8",
+      "definition": "3567160221b06c185b486df164f4bd49aa7a67c82ce428c096802691e0d28589",
       "run": [
         {
-          "argv": ["sed-gnu", "-i", "s/alpha/NO/", "input"],
+          "argv": ["sed", "-i", "s/alpha/NO/", "input"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -16,10 +16,10 @@
     },
     {
       "name": "edit several files with separate line numbers and backups",
-      "definition": "0229fd572e191789e9948d06744e88d275a70ca2a08e6f1b441d40310eaaf43e",
+      "definition": "cf0a5901743beee6ddff5c85db88785266279e06d8979113b03fd70c6c302094",
       "run": [
         {
-          "argv": ["sed-gnu", "-i.bak", "1s/^/first: /;$s/$/!/", "a", "b"],
+          "argv": ["sed", "-i.bak", "1s/^/first: /;$s/$/!/", "a", "b"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -34,10 +34,10 @@
     },
     {
       "name": "replace an existing backup and keep executable permissions",
-      "definition": "1030f89c4e942d2261ad05014060340284d77ba01d1d73a33db4dd7bcd51e02c",
+      "definition": "b90e687f8f5d925afda0ae2442769240f97684225d78c872b60bb233fcea55b4",
       "run": [
         {
-          "argv": ["sed-gnu", "-iold *", "s/old/new/", "copy"],
+          "argv": ["sed", "-iold *", "s/old/new/", "copy"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -50,10 +50,10 @@
     },
     {
       "name": "edit a read-only file in a writable directory",
-      "definition": "5a931826bc6d9f6cd723784d598b284653e605d761d00ab9c23ce53527571611",
+      "definition": "b538c3e69546a823f5eee918e4bd3790ba5daa45422ff5e4fe0ffda4b183011f",
       "run": [
         {
-          "argv": ["sed-gnu", "-i", "s/one/two/", "café/- my file"],
+          "argv": ["sed", "-i", "s/one/two/", "café/- my file"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -66,10 +66,10 @@
     },
     {
       "name": "replace a link, leaving its target alone",
-      "definition": "885ad0794d5c8ceb9b710a29eeba4dd7a80ac3bbb5c8c36e11dfc67f766cd5ab",
+      "definition": "47fae5322f57f41adfaf2eabe6ba2c50660aa090bfcab0f49bff0ebf75ef7da4",
       "run": [
         {
-          "argv": ["sed-gnu", "-i", "s/old/new/", "alias"],
+          "argv": ["sed", "-i", "s/old/new/", "alias"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -84,10 +84,10 @@
     },
     {
       "name": "follow a chain of relative links and back up the target",
-      "definition": "da229d7a3ca278b46447bc579dab7c1e4cc74a85fbda44d38713f64914bb9b6f",
+      "definition": "e7fb58077d416224f69882683a43aeda004b4d5875253da0634e8dad07675654",
       "run": [
         {
-          "argv": ["sed-gnu", "--follow-symlinks", "-i.bak", "s/old/new/", "next"],
+          "argv": ["sed", "--follow-symlinks", "-i.bak", "s/old/new/", "next"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -103,13 +103,13 @@
     },
     {
       "name": "continue past a missing input and report failure",
-      "definition": "d4df7c25262a5d600beee6270cd6ba6d05dc1fba3e91c481e0ab52d4f3092901",
+      "definition": "6ea857905c51ab7152c9ba752b71a4178efb9f5c280698ea15e95b2aa074eb6d",
       "run": [
         {
-          "argv": ["sed-gnu", "-i", "s/^/#/", "a", "missing", "b"],
+          "argv": ["sed", "-i", "s/^/#/", "a", "missing", "b"],
           "status": 2,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: can't read missing: No such file or directory\n"
+          "stderr": "/usr/bin/sed: can't read missing: No such file or directory\n"
         }
       ],
       "files": [
@@ -119,13 +119,13 @@
     },
     {
       "name": "a failed write leaves only the original file",
-      "definition": "8870a5e71cde9f3504565f0316d14c248b91a849a63035b0189b8f48744216c8",
+      "definition": "3d525cf48c9fcf23f2f0ed468527d9806bad3bd3e8c122352a229614d781045e",
       "run": [
         {
-          "argv": ["sed-gnu", "-i.bak", "-e", "s/a/b/g", "-e", "w /dev/full", "input"],
+          "argv": ["sed", "-i.bak", "-e", "s/a/b/g", "-e", "w /dev/full", "input"],
           "status": 4,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: couldn't write 16384 items to /dev/full: No space left on device\n"
+          "stderr": "/usr/bin/sed: couldn't write 16384 items to /dev/full: No space left on device\n"
         }
       ],
       "files": [
@@ -137,13 +137,13 @@
     },
     {
       "name": "refuse in-place editing on a directory",
-      "definition": "8cdf012b9889a23d41e7185abb957599152f0c3dcb99316a4e7127ff6245caa7",
+      "definition": "82916ff310c69f3038117c63d9bc6846f8fde16d03afe69260bc4bf3985b5a1a",
       "run": [
         {
-          "argv": ["sed-gnu", "-i", "d", "dir"],
+          "argv": ["sed", "-i", "d", "dir"],
           "status": 4,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: couldn't edit dir: not a regular file\n"
+          "stderr": "/usr/bin/sed: couldn't edit dir: not a regular file\n"
         }
       ],
       "files": [
@@ -153,16 +153,16 @@
     },
     {
       "name": "reset ranges, line numbers and hold space between files",
-      "definition": "ae5607c1a5cfa5827702476f5fc0f02abef1af8d0a4bf07257f403a3d1a29dc3",
+      "definition": "29ee47e6ed0bdb75dde14b1777425b7ba06f51ba145ede7dfd3c69f7fd078d96",
       "run": [
         {
-          "argv": ["sed-gnu", "-sn", "1h;$G;=;p", "a", "b"],
+          "argv": ["sed", "-sn", "1h;$G;=;p", "a", "b"],
           "status": 0,
           "stdout": "1\none\n2\ntwo\none\n1\nthree\n2\nfour\nthree\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-n", "1h;$G;=;p", "a", "b"],
+          "argv": ["sed", "-n", "1h;$G;=;p", "a", "b"],
           "status": 0,
           "stdout": "1\none\n2\ntwo\n3\nthree\n4\nfour\none\n",
           "stderr": ""
@@ -175,40 +175,40 @@
     },
     {
       "name": "read, write and run a script with relative paths",
-      "definition": "e1ef2844cc1b4dc370bc6374b686358def1ea1ea62a949574af76372158a43ac",
+      "definition": "7da84993f273ac54c40999f5b65079c882135f76c92b8fb646b5bd909409c047",
       "run": [
         {
-          "argv": ["sed-gnu", "-f", "script.sed", "input.txt"],
+          "argv": ["sed", "-f", "script.sed", "input.txt"],
           "status": 0,
           "stdout": "ONE\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
+          "argv": ["sed", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
           "status": 0,
           "stdout": "WRITTEN\nextra\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
+          "argv": ["sed", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-f", "script.sed", "input.txt"],
+          "argv": ["sed", "-f", "script.sed", "input.txt"],
           "status": 0,
           "stdout": "ONE\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
+          "argv": ["sed", "-e", "1r extra.txt", "-e", "s/alpha/WRITTEN/w out", "input.txt"],
           "status": 0,
           "stdout": "WRITTEN\nextra\nbeta\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
+          "argv": ["sed", "-n", "s/alpha/WRITTEN/w silent", "input.txt"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -224,10 +224,10 @@
     },
     {
       "name": "NUL records with embedded newlines",
-      "definition": "c847b0936759220d7233118d1e64167c974d88a28c93fa63f8cdac747f4ed997",
+      "definition": "b76097425cf27ce055956dee3f2acabd1829c5d2b1835447086a7269dd12cc9d",
       "run": [
         {
-          "argv": ["sed-gnu", "-z", "s/^/[/;s/$/]/"],
+          "argv": ["sed", "-z", "s/^/[/;s/$/]/"],
           "status": 0,
           "stdout": "[a\nb]\u0000[]\u0000[c]\u0000[last]",
           "stderr": ""
@@ -237,10 +237,10 @@
     },
     {
       "name": "pass through invalid UTF-8 and embedded NUL",
-      "definition": "9473e728992c4146dd24cda30199b7fc57e542a6e2cb40368da9e1225cbce209",
+      "definition": "c29c72d94dee28588037a91b271f99f832739fca3f98e09dcbbb081ad230fc58",
       "run": [
         {
-          "argv": ["sed-gnu", "s/a/X/g"],
+          "argv": ["sed", "s/a/X/g"],
           "status": 0,
           "stdout": "ÿ\u0000X\nÀ",
           "stderr": ""
@@ -250,16 +250,16 @@
     },
     {
       "name": "UTF-8 transliteration and case conversion",
-      "definition": "d27840bb305e041cedb2360246b5b6f87e98f9986bd13d5948da5f7c16ffc122",
+      "definition": "f2945e52946bb25643172cb2e66353251aaa20de5a670da85fe9e910923803f5",
       "run": [
         {
-          "argv": ["sed-gnu", "y/猫éβ/犬àδ/"],
+          "argv": ["sed", "y/猫éβ/犬àδ/"],
           "status": 0,
           "stdout": "ç¬ cafÃ  Î´\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "s/école/\\U&/;s/ÅNGSTRÖM/\\L&/"],
+          "argv": ["sed", "s/école/\\U&/;s/ÅNGSTRÖM/\\L&/"],
           "status": 0,
           "stdout": "ÃCOLE Ã¥ngstrÃ¶m\n",
           "stderr": ""
@@ -269,10 +269,10 @@
     },
     {
       "name": "extended patterns, captures and substitutions",
-      "definition": "4ec29663183f138e8868a51f2ccf3e3b7d42c52e6a987d91e0ea2588a8fa65c8",
+      "definition": "7aa724978dbbdf026e4afa7d3b5e64446aa59445ac0e42d8e7b76e3505763cff",
       "run": [
         {
-          "argv": ["sed-gnu", "-En", "s/^([a-z]+)=([0-9]+)$/\\2:\\1/p"],
+          "argv": ["sed", "-En", "s/^([a-z]+)=([0-9]+)$/\\2:\\1/p"],
           "status": 0,
           "stdout": "123:x\n4:abc\n",
           "stderr": ""
@@ -282,22 +282,22 @@
     },
     {
       "name": "branch after substitutions and print a range",
-      "definition": "34c8932455f2707fb55f6cd53878eb0cfceda663d0b55562942a35a08be39292",
+      "definition": "1b9b5b8d7347fd89d797f0f11cced3074186c3ec964267ab290699797b274867",
       "run": [
         {
-          "argv": ["sed-gnu", "-n", ":again;s/  / /g;t again;/start/,/end/p"],
+          "argv": ["sed", "-n", ":again;s/  / /g;t again;/start/,/end/p"],
           "status": 0,
           "stdout": "start\nx y\nend\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-n", "N;P;D"],
+          "argv": ["sed", "-n", "N;P;D"],
           "status": 0,
           "stdout": "one\ntwo\n",
           "stderr": ""
         },
         {
-          "argv": ["sed-gnu", "-n", "2~3p"],
+          "argv": ["sed", "-n", "2~3p"],
           "status": 0,
           "stdout": "b\ne\n",
           "stderr": ""
@@ -307,10 +307,10 @@
     },
     {
       "name": "grow the pattern space for a long line and preserve its tail",
-      "definition": "d6d6d0153050279048efb3adfdbdf53b1f1955d9b2a6f33fb0959662d177fdef",
+      "definition": "e366f92fec06af7b41ce9dde02fa027718f9e8f7dcb85ede2310b0ec61640dc6",
       "run": [
         {
-          "argv": ["sed-gnu", "-i", "s/end$/done/", "input"],
+          "argv": ["sed", "-i", "s/end$/done/", "input"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -325,10 +325,10 @@
     },
     {
       "name": "quit with a requested status",
-      "definition": "43811472b1042307e9743b5b34aefc4378d995d5e073d4debe8e58c3881c781d",
+      "definition": "a6e2e0b12c18555becd55bc243e75006d835eee16f3fa7bc7f32be72e28b8e97",
       "run": [
         {
-          "argv": ["sed-gnu", "2q17"],
+          "argv": ["sed", "2q17"],
           "status": 17,
           "stdout": "one\ntwo\n",
           "stderr": ""
@@ -338,44 +338,44 @@
     },
     {
       "name": "syntax errors and a missing script",
-      "definition": "15fc2ebda25eda32ba1b6b02098bd36887dbc5691cda90dac7576b706334b1d9",
+      "definition": "ce4fa71e7bfd74e04347fa9f851450c21bd769eaae6b4f079c508e362812c074",
       "run": [
         {
-          "argv": ["sed-gnu", "s/abc/"],
+          "argv": ["sed", "s/abc/"],
           "status": 1,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: -e expression #1, char 6: unterminated `s' command\n"
+          "stderr": "/usr/bin/sed: -e expression #1, char 6: unterminated `s' command\n"
         },
         {
-          "argv": ["sed-gnu", "/[/p"],
+          "argv": ["sed", "/[/p"],
           "status": 1,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: -e expression #1, char 4: unterminated address regex\n"
+          "stderr": "/usr/bin/sed: -e expression #1, char 4: unterminated address regex\n"
         },
         {
-          "argv": ["sed-gnu", "-f", "absent"],
+          "argv": ["sed", "-f", "absent"],
           "status": 4,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: couldn't open file absent: No such file or directory\n"
+          "stderr": "/usr/bin/sed: couldn't open file absent: No such file or directory\n"
         }
       ],
       "files": []
     },
     {
       "name": "sandbox rejects command execution and file writes",
-      "definition": "1b6c0bc382f594de9b3549ce606b98bdfca1c349a1e830775e743a56f74dc934",
+      "definition": "abb688fbb34a6369a44448f447d10f58caf5f2d9f2997f50b09467543210db03",
       "run": [
         {
-          "argv": ["sed-gnu", "--sandbox", "e echo unsafe"],
+          "argv": ["sed", "--sandbox", "e echo unsafe"],
           "status": 1,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
+          "stderr": "/usr/bin/sed: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
         },
         {
-          "argv": ["sed-gnu", "--sandbox", "w result"],
+          "argv": ["sed", "--sandbox", "w result"],
           "status": 1,
           "stdout": "",
-          "stderr": "/usr/bin/sed-gnu: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
+          "stderr": "/usr/bin/sed: -e expression #1, char 1: e/r/w commands disabled in sandbox mode\n"
         }
       ],
       "files": []

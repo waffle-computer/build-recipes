@@ -525,19 +525,11 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
   }),
   [FAMILY.SED]: hostedRunPolicy({
     family: FAMILY.SED,
-    programId: "sed",
+    programId: FAMILY.SED,
     path: "/usr/bin/sed",
     argv: ["--version"],
     expectedStatus: 0,
-    expectedStdoutContains: "sed",
-  }),
-  [FAMILY.SED_GNU]: hostedRunPolicy({
-    family: FAMILY.SED_GNU,
-    programId: FAMILY.SED_GNU,
-    path: "/usr/bin/sed-gnu",
-    argv: ["--version"],
-    expectedStatus: 0,
-    expectedStdoutContains: "sed-gnu (GNU sed) 4.9",
+    expectedStdoutContains: "sed (GNU sed) 4.9",
   }),
   [FAMILY.TAR]: hostedRunPolicy({
     family: FAMILY.TAR,

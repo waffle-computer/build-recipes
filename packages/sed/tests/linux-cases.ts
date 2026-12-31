@@ -1,7 +1,7 @@
 import type { LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 
-const sed = FAMILY.SED_GNU
+const sed = FAMILY.SED
 const utf8 = { LC_ALL: "C.UTF-8" }
 const pair = { a: "one\ntwo\n", b: "three\nfour" }
 const link = { "d/file": "old\n", alias: { link: "d/file" }, next: { link: "alias" } }

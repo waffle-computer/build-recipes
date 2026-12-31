@@ -14,8 +14,8 @@ import lock from "../sources.lock.json" with { type: "json" }
 import { cases } from "./linux-cases.ts"
 import recording from "./linux-recording.json" with { type: "json" }
 
-const family = FAMILY.SED_GNU
-const folder = "/tmp/sed-gnu/café"
+const family = FAMILY.SED
+const folder = "/tmp/sed/café"
 const file = folder + "/note"
 const other = folder + "/other"
 const edit = commandRequest([family, "-i", "s/old/new/", "note"], folder, { PWD: "/forged" })
@@ -40,7 +40,7 @@ async function editLink(session: FamilyAcceptanceSession) {
 }
 
 async function readOnlyFolder(session: FamilyAcceptanceSession) {
-  const dir = "/tmp/sed-gnu/read-only"
+  const dir = "/tmp/sed/read-only"
   await session.filesystem.mkdirp(dir)
   const root = await session.filesystem.root("/")
   try {
@@ -67,7 +67,7 @@ async function execute(session: FamilyAcceptanceSession) {
   expectExecution(await run("s/^/printf %s /e", "word\n"), 0, "word\n")
 }
 
-export const sedGnuAcceptanceCases: readonly FamilyAcceptanceCase[] = [
+export const sedAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   linuxAcceptance(family, cases, recording, lock.upstream.archiveSha256),
   { family, name: "replace one hard link and keep the owner and group", run: editLink },
   { family, name: "refuse an edit in a read-only folder", run: readOnlyFolder },

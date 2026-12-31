@@ -7,7 +7,7 @@ import { archive, root, upstream } from "../scripts/source.ts"
 import recording from "./linux-recording.json" with { type: "json" }
 
 test("the offline recipe fetches the one release archive, which the recording is from too", () => {
-  assert.deepEqual(pinnedUpstreamArchivesForFamily(FAMILY.SED_GNU, join(root, "../..")), [archive])
+  assert.deepEqual(pinnedUpstreamArchivesForFamily(FAMILY.SED, join(root, "../..")), [archive])
   assert.equal(archive.url, `https://ftp.gnu.org/gnu/sed/sed-${upstream.version}.tar.xz`)
   assert.equal(recording.source, archive.sha256)
 })

@@ -1,6 +1,6 @@
 {
   "pin": "6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181",
-  "roots": ["<repository>/packages/sed-gnu/.sources/*"],
+  "roots": ["<repository>/packages/sed/.sources/*"],
   "files": [
     "basicdefs.h",
     "lib/acl-errno-valid.c",
@@ -139,7 +139,7 @@
   ],
   "generated": {
     "from": {
-      "<scratch>/sed-gnu-*/sed/version.c": ["sed/local.mk"],
+      "<scratch>/sed-*/sed/version.c": ["sed/local.mk"],
       "<working directory>/config.h": ["config_h.in"],
       "<working directory>/lib/alloca.h": ["lib/alloca.in.h"],
       "<working directory>/lib/assert.h": ["lib/assert.in.h", "lib/verify.h"],

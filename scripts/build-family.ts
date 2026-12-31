@@ -212,9 +212,6 @@ export function cargoGraphsForFamily(family: KnownFamily): readonly CargoGraphIn
   if (family === FAMILY.INIT) {
     return [{ manifestRoot: pkgDir(FAMILY.INIT), roots: ["waffle-init"], targets: [wasiTarget] }]
   }
-  if (family === FAMILY.SED) {
-    return [{ manifestRoot: pkgDir("sed"), roots: ["shell-sed"], targets: [wasiTarget] }]
-  }
   if (family === FAMILY.FINDUTILS) {
     return [{ manifestRoot: REPO_ROOT, roots: ["waffle-findutils-source"], targets: [wasiTarget] }]
   }
@@ -340,19 +337,6 @@ function hasNonEmptyDirectory(directory: string): boolean {
 
 function ensureCargoOfflineMetadataReady(family: KnownFamily): void {
   const cleanEnv = withCargoHome(stripTokens(process.env))
-  if (family === FAMILY.SED) {
-    const sedRoot = pkgDir("sed")
-    execFileSync(
-      "cargo",
-      ["fetch", "--locked", "--manifest-path", resolve(sedRoot, "Cargo.toml")],
-      {
-        cwd: sedRoot,
-        env: cleanEnv,
-        stdio: "inherit",
-      },
-    )
-    return
-  }
   if (family === FAMILY.COREUTILS || family === FAMILY.FINDUTILS) {
     execFileSync(
       "cargo",

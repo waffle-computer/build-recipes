@@ -1,7 +1,7 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
-import { sedGnuAcceptanceCases } from "../packages/sed-gnu/tests/acceptance.ts"
+import { sedAcceptanceCases } from "../packages/sed/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
@@ -257,7 +257,10 @@ async function runRipgrepAcceptance(session: FamilyAcceptanceSession): Promise<v
 }
 
 async function runSedAcceptance(session: FamilyAcceptanceSession): Promise<void> {
-  const replace = stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n")
+  const replace = {
+    ...stdinCommandRequest(["sed", "s/world/waffle/g"], "hello world\n"),
+    executable: "/bin/sed",
+  }
   expectExecution(await session.exec(replace), 0, "hello waffle\n")
 }
 
@@ -546,7 +549,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     initShutdownAcceptanceCases,
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
-    sedGnuAcceptanceCases,
+    sedAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )
 

@@ -9,9 +9,9 @@ import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 export const root = resolve(import.meta.dirname, "..")
-export const compiled = familyUpstream(FAMILY.SED_GNU)
+export const compiled = familyUpstream(FAMILY.SED)
 export const { upstream } = lock
-export const archive = pinnedArchive(FAMILY.SED_GNU, upstream)
+export const archive = pinnedArchive(FAMILY.SED, upstream)
 
 export function prepareSource() {
   const source = { archive, patches: [] }

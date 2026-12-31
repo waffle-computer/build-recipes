@@ -86,7 +86,7 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SED_GNU,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SED,
   target: WasiTarget,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
@@ -1156,34 +1156,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    sed: {
-      family: "sed",
-      prepareSteps: [],
-      buildSteps: [
-        { name: "sed:build", command: "bun", args: ["run", "build"], cwd: pkgDir("sed") },
-        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
-      ],
-      postRestoreBuildSteps: [
-        { name: "sed:notices", command: "bun", args: ["run", "notices"], cwd: pkgDir("sed") },
-      ],
-      verifySteps: [
-        {
-          name: "sed:test:source",
-          command: "bun",
-          args: ["run", "test:source"],
-          cwd: pkgDir("sed"),
-        },
-        { name: "sed:test:wasi", command: "bun", args: ["run", "test:wasi"], cwd: pkgDir("sed") },
-        { name: "sed:typecheck", command: "bun", args: ["run", "typecheck"], cwd: pkgDir("sed") },
-      ],
-      rawRoutes: [
-        {
-          routeId: "sed-uutils-rust",
-          wasmPath: resolve(REPO_ROOT, ".build/sed/wasm32-wasip1/release/sed.wasm"),
-        },
-      ],
-    },
-    [FAMILY.SED_GNU]: singleProgramSpec(FAMILY.SED_GNU, wasiTarget),
+    [FAMILY.SED]: singleProgramSpec(FAMILY.SED, wasiTarget),
     tar: {
       family: "tar",
       prepareSteps: [

@@ -200,8 +200,8 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
-    expect(stagedProgramFamilies).toContain(FAMILY.SED_GNU)
-    expect(stagedProgramFamilies.length).toBe(17)
+    expect(stagedProgramFamilies).toContain(FAMILY.SED)
+    expect(stagedProgramFamilies.length).toBe(16)
 
     const baseOpts = {
       root: REPO_ROOT,

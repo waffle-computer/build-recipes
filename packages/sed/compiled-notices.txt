@@ -1,4 +1,4 @@
-## sed-gnu / basicdefs.h
+## sed / basicdefs.h
 
 /*  GNU SED, a batch stream editor.
     Copyright (C) 1998-2022 Free Software Foundation, Inc.
@@ -16,7 +16,7 @@
     You should have received a copy of the GNU General Public License
     along with this program; If not, see <https://www.gnu.org/licenses/>. */
 
-## sed-gnu / lib/_Noreturn.h
+## sed / lib/_Noreturn.h
 
 /* A C macro for declaring that a function does not return.
    Copyright (C) 2011-2022 Free Software Foundation, Inc.
@@ -34,7 +34,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/acl-errno-valid.c
+## sed / lib/acl-errno-valid.c
 
 /* Test whether ACLs are well supported on this system.
 
@@ -55,7 +55,7 @@
 
    Written by Paul Eggert.  */
 
-## sed-gnu / lib/acl-internal.c
+## sed / lib/acl-internal.c
 
 /* Test whether a file has a nontrivial ACL.  -*- coding: utf-8 -*-
 
@@ -76,7 +76,7 @@
 
    Written by Paul Eggert, Andreas Grünbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/acl-internal.h
+## sed / lib/acl-internal.h
 
 /* Internal implementation of access control lists.  -*- coding: utf-8 -*-
 
@@ -97,7 +97,7 @@
 
    Written by Paul Eggert, Andreas Grünbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/acl.h
+## sed / lib/acl.h
 
 /* acl.c - access control lists
 
@@ -118,7 +118,7 @@
 
    Written by Paul Eggert.  */
 
-## sed-gnu / lib/alloca.in.h
+## sed / lib/alloca.in.h
 
 /* Memory allocation on the stack.
 
@@ -138,7 +138,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/arg-nonnull.h
+## sed / lib/arg-nonnull.h
 
 /* A C macro for declaring that specific arguments must not be NULL.
    Copyright (C) 2009-2022 Free Software Foundation, Inc.
@@ -156,7 +156,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/assert.in.h
+## sed / lib/assert.in.h
 
 /* Substitute for and wrapper around <assert.h>
    Copyright (C) 2011-2022 Free Software Foundation, Inc.
@@ -174,7 +174,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/attribute.h
+## sed / lib/attribute.h
 
 /* ATTRIBUTE_* macros for using attributes in GCC and similar compilers
 
@@ -193,7 +193,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/basename-lgpl.c
+## sed / lib/basename-lgpl.c
 
 /* basename.c -- return the last element in a file name
 
@@ -213,7 +213,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/basename-lgpl.h
+## sed / lib/basename-lgpl.h
 
 /* Extract the last component (base name) of a file name.
 
@@ -233,7 +233,7 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/binary-io.c and 1 more
+## sed / lib/binary-io.c and 1 more
 
 /* Binary mode I/O.
    Copyright 2017-2022 Free Software Foundation, Inc.
@@ -255,7 +255,7 @@ The same notice also appears with:
 
 Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
 
-## sed-gnu / lib/c++defs.h
+## sed / lib/c++defs.h
 
 /* C++ compatible function declaration macros.
    Copyright (C) 2010-2022 Free Software Foundation, Inc.
@@ -273,7 +273,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/c-ctype.c
+## sed / lib/c-ctype.c
 
 /* Character handling in C locale.
 
@@ -292,7 +292,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/c-ctype.h
+## sed / lib/c-ctype.h
 
 /* Character handling in C locale.
 
@@ -316,7 +316,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/c-strcase.h
+## sed / lib/c-strcase.h
 
 /* Case-insensitive string comparison functions in C locale.
    Copyright (C) 1995-1996, 2001, 2003, 2005, 2009-2022 Free Software
@@ -335,7 +335,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/c-strcasecmp.c
+## sed / lib/c-strcasecmp.c
 
 /* c-strcasecmp.c -- case insensitive string comparator in C locale
    Copyright (C) 1998-1999, 2005-2006, 2009-2022 Free Software Foundation, Inc.
@@ -353,7 +353,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/c-strcaseeq.h
+## sed / lib/c-strcaseeq.h
 
 /* Optimized case-insensitive string comparison in C locale.
    Copyright (C) 2001-2002, 2007, 2009-2022 Free Software Foundation, Inc.
@@ -371,7 +371,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/c-strncasecmp.c
+## sed / lib/c-strncasecmp.c
 
 /* c-strncasecmp.c -- case insensitive string comparator in C locale
    Copyright (C) 1998-1999, 2005-2006, 2009-2022 Free Software Foundation, Inc.
@@ -389,7 +389,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/calloc.c
+## sed / lib/calloc.c
 
 /* calloc() function that is glibc compatible.
    This wrapper function is required at least on Tru64 UNIX 5.1 and mingw.
@@ -408,7 +408,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/canonicalize-lgpl.c
+## sed / lib/canonicalize-lgpl.c
 
 /* Return the canonical absolute name of a given file.
    Copyright (C) 1996-2022 Free Software Foundation, Inc.
@@ -428,7 +428,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/cdefs.h
+## sed / lib/cdefs.h
 
 /* Copyright (C) 1992-2022 Free Software Foundation, Inc.
    Copyright The GNU Toolchain Authors.
@@ -448,7 +448,7 @@ Copyright (C) 2001, 2003, 2005, 2008-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/cloexec.c and 1 more
+## sed / lib/cloexec.c and 1 more
 
 /* cloexec.c - set or clear the close-on-exec descriptor flag
 
@@ -471,7 +471,7 @@ The same notice also appears with:
 
 Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
 
-## sed-gnu / lib/close-stream.c
+## sed / lib/close-stream.c
 
 /* Close a stream, with nicer error checking than fclose's.
 
@@ -490,7 +490,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/close-stream.h
+## sed / lib/close-stream.h
 
 /* Close a stream, with nicer error checking than fclose's.
 
@@ -509,7 +509,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/closeout.c
+## sed / lib/closeout.c
 
 /* Close standard output and standard error, exiting with a diagnostic on error.
 
@@ -529,7 +529,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/closeout.h
+## sed / lib/closeout.h
 
 /* Close standard output and standard error.
 
@@ -549,7 +549,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/copy-acl.c
+## sed / lib/copy-acl.c
 
 /* Copy access control list from one file to file.  -*- coding: utf-8 -*-
 
@@ -570,7 +570,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert, Andreas Grünbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/ctype.in.h
+## sed / lib/ctype.in.h
 
 /* A substitute for ISO C99 <ctype.h>, for platforms on which it is incomplete.
 
@@ -589,7 +589,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/dfa.c
+## sed / lib/dfa.c
 
 /* dfa.c - deterministic extended regexp routines for GNU
    Copyright (C) 1988, 1998, 2000, 2002, 2004-2005, 2007-2022 Free Software
@@ -610,7 +610,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    Foundation, Inc.,
    51 Franklin Street - Fifth Floor, Boston, MA  02110-1301, USA */
 
-## sed-gnu / lib/dfa.h
+## sed / lib/dfa.h
 
 /* dfa.h - declarations for GNU deterministic regexp compiler
    Copyright (C) 1988, 1998, 2007, 2009-2022 Free Software Foundation, Inc.
@@ -630,7 +630,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    Foundation, Inc.,
    51 Franklin Street - Fifth Floor, Boston, MA  02110-1301, USA */
 
-## sed-gnu / lib/dirname-lgpl.c
+## sed / lib/dirname-lgpl.c
 
 /* dirname.c -- return all but the last element in a file name
 
@@ -650,7 +650,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/dirname.h
+## sed / lib/dirname.h
 
 /* Take file names apart into directory and base names.
 
@@ -670,7 +670,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/dynarray.h
+## sed / lib/dynarray.h
 
 /* Type-safe arrays which grow dynamically.
    Copyright 2021-2022 Free Software Foundation, Inc.
@@ -688,7 +688,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/eloop-threshold.h
+## sed / lib/eloop-threshold.h
 
 /* Threshold at which to diagnose ELOOP.  Generic version.
    Copyright (C) 2012-2022 Free Software Foundation, Inc.
@@ -708,7 +708,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/error.c
+## sed / lib/error.c
 
 /* Error handler for noninteractive utilities
    Copyright (C) 1990-1998, 2000-2007, 2009-2022 Free Software Foundation, Inc.
@@ -727,7 +727,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/error.h
+## sed / lib/error.h
 
 /* Declaration for error-reporting function
    Copyright (C) 1995-1997, 2003, 2006, 2008-2022 Free Software Foundation,
@@ -747,7 +747,7 @@ Copyright (C) 2004, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/exitfail.c and 1 more
+## sed / lib/exitfail.c and 1 more
 
 /* Failure exit status
 
@@ -770,7 +770,7 @@ The same notice also appears with:
 
 Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
 
-## sed-gnu / lib/fcntl.in.h
+## sed / lib/fcntl.in.h
 
 /* Like <fcntl.h>, but with non-working flags defined to 0.
 
@@ -789,7 +789,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/fd-hook.c
+## sed / lib/fd-hook.c
 
 /* Hook for making file descriptor functions close(), ioctl() extensible.
    Copyright (C) 2009-2022 Free Software Foundation, Inc.
@@ -808,7 +808,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/fd-hook.h
+## sed / lib/fd-hook.h
 
 /* Hook for making file descriptor functions close(), ioctl() extensible.
    Copyright (C) 2009-2022 Free Software Foundation, Inc.
@@ -826,7 +826,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/filename.h
+## sed / lib/filename.h
 
 /* Basic filename support macros.
    Copyright (C) 2001-2022 Free Software Foundation, Inc.
@@ -846,7 +846,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/flexmember.h
+## sed / lib/flexmember.h
 
 /* Sizes of structs with flexible array members.
 
@@ -870,7 +870,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert.  */
 
-## sed-gnu / lib/fpending.h
+## sed / lib/fpending.h
 
 /* Declare __fpending.
 
@@ -892,7 +892,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
 
    Written by Jim Meyering.  */
 
-## sed-gnu / lib/free.c
+## sed / lib/free.c
 
 /* Make free() preserve errno.
 
@@ -911,7 +911,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/fwriting.h
+## sed / lib/fwriting.h
 
 /* Retrieve information about a FILE stream.
    Copyright (C) 2007, 2009-2022 Free Software Foundation, Inc.
@@ -929,7 +929,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/get-permissions.c
+## sed / lib/get-permissions.c
 
 /* Get permissions of a file.  -*- coding: utf-8 -*-
 
@@ -950,7 +950,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert, Andreas Grünbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/getdtablesize.c
+## sed / lib/getdtablesize.c
 
 /* getdtablesize() function: Return maximum possible file descriptor value + 1.
    Copyright (C) 2008-2022 Free Software Foundation, Inc.
@@ -969,7 +969,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/getprogname.c and 1 more
+## sed / lib/getprogname.c and 1 more
 
 /* Program name management.
    Copyright (C) 2016-2022 Free Software Foundation, Inc.
@@ -987,7 +987,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/gettext.h
+## sed / lib/gettext.h
 
 /* Convenience header for conditional use of GNU <libintl.h>.
    Copyright (C) 1995-1998, 2000-2002, 2004-2006, 2009-2022 Free Software
@@ -1006,7 +1006,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/glthread/lock.c and 1 more
+## sed / lib/glthread/lock.c and 1 more
 
 /* Locking in multithreaded situations.
    Copyright (C) 2005-2022 Free Software Foundation, Inc.
@@ -1024,7 +1024,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/glthread/threadlib.c
+## sed / lib/glthread/threadlib.c
 
 /* Multithreading primitives.
    Copyright (C) 2005-2022 Free Software Foundation, Inc.
@@ -1042,7 +1042,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/hard-locale.c
+## sed / lib/hard-locale.c
 
 /* hard-locale.c -- Determine whether a locale is hard.
 
@@ -1062,7 +1062,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/hard-locale.h
+## sed / lib/hard-locale.h
 
 /* Determine whether a locale is hard.
 
@@ -1081,7 +1081,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/ialloc.c
+## sed / lib/ialloc.c
 
 /* malloc with idx_t rather than size_t
 
@@ -1100,7 +1100,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/ialloc.h
+## sed / lib/ialloc.h
 
 /* ialloc.h -- malloc with idx_t rather than size_t
 
@@ -1119,7 +1119,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/idx.h
+## sed / lib/idx.h
 
 /* A type for indices and sizes.
    Copyright (C) 2020-2022 Free Software Foundation, Inc.
@@ -1139,7 +1139,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/ignore-value.h
+## sed / lib/ignore-value.h
 
 /* ignore a function return without a compiler warning.  -*- coding: utf-8 -*-
 
@@ -1158,7 +1158,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/intprops-internal.h
+## sed / lib/intprops-internal.h
 
 /* intprops-internal.h -- properties of integer types not visible to users
 
@@ -1177,7 +1177,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/intprops.h
+## sed / lib/intprops.h
 
 /* intprops.h -- properties of integer types
 
@@ -1196,7 +1196,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/inttypes.in.h
+## sed / lib/inttypes.in.h
 
 /* Copyright (C) 2006-2022 Free Software Foundation, Inc.
    Written by Paul Eggert, Bruno Haible, Derek Price.
@@ -1215,7 +1215,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/langinfo.in.h
+## sed / lib/langinfo.in.h
 
 /* Substitute for and wrapper around <langinfo.h>.
    Copyright (C) 2009-2022 Free Software Foundation, Inc.
@@ -1233,7 +1233,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/libc-config.h
+## sed / lib/libc-config.h
 
 /* System definitions for code taken from the GNU C Library
 
@@ -1253,7 +1253,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with this program; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/limits.in.h
+## sed / lib/limits.in.h
 
 /* A GNU-like <limits.h>.
 
@@ -1272,7 +1272,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/localcharset.c
+## sed / lib/localcharset.c
 
 /* Determine a canonical name for the current locale's character encoding.
 
@@ -1291,7 +1291,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/localcharset.h
+## sed / lib/localcharset.h
 
 /* Determine a canonical name for the current locale's character encoding.
    Copyright (C) 2000-2003, 2009-2022 Free Software Foundation, Inc.
@@ -1310,7 +1310,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/locale.in.h
+## sed / lib/locale.in.h
 
 /* A POSIX <locale.h>.
    Copyright (C) 2007-2022 Free Software Foundation, Inc.
@@ -1328,7 +1328,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/localeinfo.c and 1 more
+## sed / lib/localeinfo.c and 1 more
 
 /* locale information
 
@@ -1349,7 +1349,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    Foundation, Inc., 51 Franklin Street - Fifth Floor, Boston, MA
    02110-1301, USA.  */
 
-## sed-gnu / lib/malloc.c
+## sed / lib/malloc.c
 
 /* malloc() function that is glibc compatible.
 
@@ -1368,7 +1368,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray-skeleton.c
+## sed / lib/malloc/dynarray-skeleton.c
 
 /* Type-safe arrays which grow dynamically.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1388,7 +1388,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray.h
+## sed / lib/malloc/dynarray.h
 
 /* Type-safe arrays which grow dynamically.  Shared definitions.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1408,7 +1408,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray_at_failure.c
+## sed / lib/malloc/dynarray_at_failure.c
 
 /* Report an dynamic array index out of bounds condition.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1428,7 +1428,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray_emplace_enlarge.c
+## sed / lib/malloc/dynarray_emplace_enlarge.c
 
 /* Increase the size of a dynamic array in preparation of an emplace operation.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1448,7 +1448,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray_finalize.c
+## sed / lib/malloc/dynarray_finalize.c
 
 /* Copy the dynamically-allocated area to an explicitly-sized heap allocation.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1468,7 +1468,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray_resize.c
+## sed / lib/malloc/dynarray_resize.c
 
 /* Increase the size of a dynamic array.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1488,7 +1488,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/dynarray_resize_clear.c
+## sed / lib/malloc/dynarray_resize_clear.c
 
 /* Increase the size of a dynamic array and clear the new part.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1508,7 +1508,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloc/scratch_buffer.h and 3 more
+## sed / lib/malloc/scratch_buffer.h and 3 more
 
 /* Variable-sized buffer with on-stack default allocation.
    Copyright (C) 2015-2022 Free Software Foundation, Inc.
@@ -1528,7 +1528,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloca.c
+## sed / lib/malloca.c
 
 /* Safe automatic memory allocation.
    Copyright (C) 2003, 2006-2007, 2009-2022 Free Software Foundation, Inc.
@@ -1547,7 +1547,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/malloca.h
+## sed / lib/malloca.h
 
 /* Safe automatic memory allocation.
    Copyright (C) 2003-2007, 2009-2022 Free Software Foundation, Inc.
@@ -1566,7 +1566,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/minmax.h
+## sed / lib/minmax.h
 
 /* MIN, MAX macros.
    Copyright (C) 1995, 1998, 2001, 2003, 2005, 2009-2022 Free Software
@@ -1585,7 +1585,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/nl_langinfo.c
+## sed / lib/nl_langinfo.c
 
 /* nl_langinfo() replacement: query locale dependent information.
 
@@ -1604,7 +1604,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/obstack.c
+## sed / lib/obstack.c
 
 /* obstack.c - subroutines used implicitly by object stack macros
    Copyright (C) 1988-2022 Free Software Foundation, Inc.
@@ -1623,7 +1623,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/obstack.h
+## sed / lib/obstack.h
 
 /* obstack.h - object stack macros
    Copyright (C) 1988-2022 Free Software Foundation, Inc.
@@ -1642,7 +1642,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/pathmax.h
+## sed / lib/pathmax.h
 
 /* Define PATH_MAX somehow.  Requires sys/types.h.
    Copyright (C) 1992, 1999, 2001, 2003, 2005, 2009-2022 Free Software
@@ -1661,7 +1661,7 @@ Copyright (C) 2002, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/progname.c and 1 more
+## sed / lib/progname.c and 1 more
 
 /* Program name management.
    Copyright (C) 2001-2003, 2005-2022 Free Software Foundation, Inc.
@@ -1684,7 +1684,7 @@ The same notice also appears with:
 
 Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
 
-## sed-gnu / lib/qcopy-acl.c
+## sed / lib/qcopy-acl.c
 
 /* Copy access control list from one file to another.  -*- coding: utf-8 -*-
 
@@ -1705,7 +1705,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert, Andreas Grünbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/qset-acl.c
+## sed / lib/qset-acl.c
 
 /* qset-acl.c - set access control list equivalent to a mode
 
@@ -1726,7 +1726,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert and Andreas Gruenbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/quote.h
+## sed / lib/quote.h
 
 /* quote.h - prototypes for quote.c
 
@@ -1745,7 +1745,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/quotearg.c
+## sed / lib/quotearg.c
 
 /* quotearg.c - quote arguments for output
 
@@ -1764,7 +1764,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/quotearg.h
+## sed / lib/quotearg.h
 
 /* quotearg.h - quote arguments for output
 
@@ -1784,7 +1784,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/rawmemchr.c
+## sed / lib/rawmemchr.c
 
 /* Searching in a string.
    Copyright (C) 2008-2022 Free Software Foundation, Inc.
@@ -1802,7 +1802,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/realloc.c
+## sed / lib/realloc.c
 
 /* realloc() function that is glibc compatible.
 
@@ -1822,7 +1822,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/reallocarray.c
+## sed / lib/reallocarray.c
 
 /* reallocarray function that is glibc compatible.
 
@@ -1841,7 +1841,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/regcomp.c and 4 more
+## sed / lib/regcomp.c and 4 more
 
 /* Extended regular expression matching and search library.
    Copyright (C) 2002-2022 Free Software Foundation, Inc.
@@ -1862,7 +1862,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/regex.h
+## sed / lib/regex.h
 
 /* Definitions for data structures and routines for the regular
    expression library.
@@ -1883,7 +1883,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/scratch_buffer.h
+## sed / lib/scratch_buffer.h
 
 /* Variable-sized buffer with on-stack default allocation.
    Copyright (C) 2017-2022 Free Software Foundation, Inc.
@@ -1901,7 +1901,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/se-context.c
+## sed / lib/se-context.c
 
 /* Replacements for <selinux/context.h> functions.
 
@@ -1920,7 +1920,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/se-context.in.h
+## sed / lib/se-context.in.h
 
 /* SELinux-related headers.
    Copyright (C) 2007-2022 Free Software Foundation, Inc.
@@ -1938,7 +1938,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/se-label.c
+## sed / lib/se-label.c
 
 /* Replacements for <selinux/label.h> functions.
 
@@ -1957,7 +1957,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/se-label.in.h
+## sed / lib/se-label.in.h
 
 /* Replacement <selinux/label.h> for platforms that lack it.
    Copyright 2020-2022 Free Software Foundation, Inc.
@@ -1975,7 +1975,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/se-selinux.c
+## sed / lib/se-selinux.c
 
 /* Replacements for <selinux/selinux.h> functions.
 
@@ -1994,7 +1994,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/se-selinux.in.h
+## sed / lib/se-selinux.in.h
 
 /* Replacement <selinux/selinux.h> for platforms that lack it.
    Copyright (C) 2008-2022 Free Software Foundation, Inc.
@@ -2012,7 +2012,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/set-acl.c
+## sed / lib/set-acl.c
 
 /* set-acl.c - set access control list equivalent to a mode
 
@@ -2033,7 +2033,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert and Andreas Gruenbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/set-permissions.c
+## sed / lib/set-permissions.c
 
 /* Set permissions of a file.  -*- coding: utf-8 -*-
 
@@ -2054,7 +2054,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
 
    Written by Paul Eggert, Andreas Grünbacher, and Bruno Haible.  */
 
-## sed-gnu / lib/setlocale-lock.c
+## sed / lib/setlocale-lock.c
 
 /* Return the internal lock used by setlocale_null_r.
    Copyright (C) 2019-2022 Free Software Foundation, Inc.
@@ -2072,7 +2072,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/setlocale_null.c and 1 more
+## sed / lib/setlocale_null.c and 1 more
 
 /* Query the name of the current global locale.
    Copyright (C) 2019-2022 Free Software Foundation, Inc.
@@ -2090,7 +2090,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/stat-macros.h
+## sed / lib/stat-macros.h
 
 /* stat-related macros
 
@@ -2109,7 +2109,7 @@ Copyright (C) 2001-2004, 2006, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/stat-time.c and 1 more
+## sed / lib/stat-time.c and 1 more
 
 /* stat-related time functions.
 
@@ -2132,7 +2132,7 @@ The same notice also appears with:
 
 Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
 
-## sed-gnu / lib/stdint.in.h
+## sed / lib/stdint.in.h
 
 /* Copyright (C) 2001-2002, 2004-2022 Free Software Foundation, Inc.
    Written by Paul Eggert, Bruno Haible, Sam Steingold, Peter Burwood.
@@ -2151,7 +2151,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/stdio.in.h
+## sed / lib/stdio.in.h
 
 /* A GNU-like <stdio.h>.
 
@@ -2170,7 +2170,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/stdlib.in.h
+## sed / lib/stdlib.in.h
 
 /* A GNU-like <stdlib.h>.
 
@@ -2189,7 +2189,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/string.in.h
+## sed / lib/string.in.h
 
 /* A GNU-like <string.h>.
 
@@ -2208,7 +2208,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/stripslash.c
+## sed / lib/stripslash.c
 
 /* stripslash.c -- remove redundant trailing slashes from a file name
 
@@ -2228,7 +2228,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/sys_random.in.h
+## sed / lib/sys_random.in.h
 
 /* Substitute for <sys/random.h>.
    Copyright (C) 2020-2022 Free Software Foundation, Inc.
@@ -2246,7 +2246,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/sys_stat.in.h
+## sed / lib/sys_stat.in.h
 
 /* Provide a more complete sys/stat.h header file.
    Copyright (C) 2005-2022 Free Software Foundation, Inc.
@@ -2264,7 +2264,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/sys_types.in.h
+## sed / lib/sys_types.in.h
 
 /* Provide a more complete sys/types.h.
 
@@ -2283,7 +2283,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/tempname.c
+## sed / lib/tempname.c
 
 /* Copyright (C) 1991-2022 Free Software Foundation, Inc.
    This file is part of the GNU C Library.
@@ -2302,7 +2302,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    License along with the GNU C Library; if not, see
    <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/tempname.h
+## sed / lib/tempname.h
 
 /* Create a temporary file or directory.
 
@@ -2321,7 +2321,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/time.in.h
+## sed / lib/time.in.h
 
 /* A more-standard <time.h>.
 
@@ -2340,7 +2340,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/unistd.c
+## sed / lib/unistd.c
 
 /* Inline functions for <unistd.h>.
 
@@ -2359,7 +2359,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/unistd.in.h
+## sed / lib/unistd.in.h
 
 /* Substitute for and wrapper around <unistd.h>.
    Copyright (C) 2003-2022 Free Software Foundation, Inc.
@@ -2377,7 +2377,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/unlocked-io.h
+## sed / lib/unlocked-io.h
 
 /* Prefer faster, non-thread-safe stdio functions if available.
 
@@ -2396,7 +2396,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/verify.h
+## sed / lib/verify.h
 
 /* Compile-time assert-like macros.
 
@@ -2415,7 +2415,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/version-etc-fsf.c
+## sed / lib/version-etc-fsf.c
 
 /* Variable with FSF copyright information, for version-etc.
    Copyright (C) 1999-2006, 2009-2022 Free Software Foundation, Inc.
@@ -2439,7 +2439,7 @@ Copyright (C) 2005, 2007, 2009-2022 Free Software Foundation, Inc.
      symbol suitable for this locale, and %d is the copyright
      year.  */
 
-## sed-gnu / lib/version-etc.c and 1 more
+## sed / lib/version-etc.c and 1 more
 
 /* Print --version and bug-reporting information in a consistent format.
    Copyright (C) 1999-2022 Free Software Foundation, Inc.
@@ -2461,7 +2461,7 @@ The same notice also appears with:
 
 Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
 
-## sed-gnu / lib/version-etc.c
+## sed / lib/version-etc.c
 
 /* TRANSLATORS: Translate "(C)" to the copyright symbol
      (C-in-a-circle), if this symbol is available in the user's
@@ -2469,7 +2469,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
 
 /* TRANSLATORS: The %s placeholder is the web address of the GPL license.  */
 
-## sed-gnu / lib/warn-on-use.h
+## sed / lib/warn-on-use.h
 
 /* A C macro for emitting warnings if a function is used.
    Copyright (C) 2010-2022 Free Software Foundation, Inc.
@@ -2487,7 +2487,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/wchar.in.h
+## sed / lib/wchar.in.h
 
 /* A substitute for ISO C99 <wchar.h>, for platforms that have issues.
 
@@ -2506,7 +2506,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/wctype-h.c
+## sed / lib/wctype-h.c
 
 /* Inline functions for <wctype.h>.
 
@@ -2525,7 +2525,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/wctype.in.h
+## sed / lib/wctype.in.h
 
 /* A substitute for ISO C99 <wctype.h>, for platforms that lack it.
 
@@ -2544,7 +2544,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/xalloc-die.c
+## sed / lib/xalloc-die.c
 
 /* Report a memory allocation failure and exit.
 
@@ -2564,7 +2564,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/xalloc-oversized.h
+## sed / lib/xalloc-oversized.h
 
 /* xalloc-oversized.h -- memory allocation size checking
 
@@ -2583,7 +2583,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU Lesser General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/xalloc.h
+## sed / lib/xalloc.h
 
 /* xalloc.h -- malloc with out-of-memory checking
 
@@ -2602,7 +2602,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / lib/xmalloc.c
+## sed / lib/xmalloc.c
 
 /* xmalloc.c -- malloc with out of memory checking
 
@@ -2621,7 +2621,7 @@ Copyright (C) 1999, 2003, 2005, 2009-2022 Free Software Foundation, Inc.
    You should have received a copy of the GNU General Public License
    along with this program.  If not, see <https://www.gnu.org/licenses/>.  */
 
-## sed-gnu / sed/compile.c and 6 more
+## sed / sed/compile.c and 6 more
 
 /*  GNU SED, a batch stream editor.
     Copyright (C) 1989-2022 Free Software Foundation, Inc.
@@ -2645,7 +2645,7 @@ Copyright (C) 2018-2022 Free Software Foundation, Inc.
 Copyright (C) 2003-2022 Free Software Foundation, Inc.
 Copyright (C) 1999-2022 Free Software Foundation, Inc.
 
-## sed-gnu / sed/local.mk
+## sed / sed/local.mk
 
 # Copyright (C) 2016-2022 Free Software Foundation, Inc.
 
@@ -2662,7 +2662,7 @@ Copyright (C) 1999-2022 Free Software Foundation, Inc.
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-## sed-gnu / sed/utils.c and 1 more
+## sed / sed/utils.c and 1 more
 
 /*  Functions from hack's utils library.
     Copyright (C) 1989-2022 Free Software Foundation, Inc.

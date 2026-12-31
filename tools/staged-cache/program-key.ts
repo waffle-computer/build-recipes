@@ -116,7 +116,6 @@ const RUST_SOURCE_FAMILIES: ReadonlySet<CanonicalFamily> = new Set([
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   "ripgrep",
-  "sed",
 ])
 
 const BLENDER_EXTRA_SOURCE_TREES = [
@@ -444,20 +443,8 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/ripgrep"]),
   },
-  sed: {
-    family: "sed",
-    targets: [wasiTarget],
-    needsCargo: true,
-    needsNativeCc: false,
-    needsBison: false,
-    needsCmakeNinja: false,
-    needsLocales: true,
-    needsPythonDriver: false,
-    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
-    trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/sed"]),
-  },
-  [FAMILY.SED_GNU]: {
-    family: FAMILY.SED_GNU,
+  [FAMILY.SED]: {
+    family: FAMILY.SED,
     targets: [wasiTarget],
     needsCargo: false,
     needsNativeCc: false,
@@ -468,8 +455,12 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
       "tools/pinned-source.ts",
-      "packages/sed-gnu",
+      "tools/release-schema.ts",
+      "packages/sed",
     ]),
   },
   tar: {
