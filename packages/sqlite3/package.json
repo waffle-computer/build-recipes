@@ -1,0 +1,24 @@
+{
+  "name": "@waffle-os/sqlite3",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The SQLite command-line shell for Waffle OS.",
+  "license": "BSD-3-Clause AND blessing",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/waffle-computer/build-recipes.git",
+    "directory": "packages/sqlite3"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build-sqlite3.ts",
+    "build:native": "node scripts/build-sqlite3.ts --native",
+    "prepare:source": "node scripts/build-sqlite3.ts --prepare-only",
+    "notices": "node scripts/notices.ts",
+    "prepare:package": "bun run build && bun run notices",
+    "test:source": "node --test tests/source.test.ts",
+    "test:wasi": "bun test tests/sqlite3-wasi.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "waffleHostInterface": 10
+}

@@ -77,6 +77,14 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["sqlite3-upstream-c/sqlite3"],
+    {
+      runtime_fs: "fd_add_seals",
+      runtime_proc: "clock_nanosleep",
+      wasi_snapshot_preview1: "args_get",
+    },
+  ],
+  [
     ["init-rust/init"],
     {
       runtime_fs:

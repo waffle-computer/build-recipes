@@ -295,7 +295,7 @@ describe("waffle-program-release/6 schema", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
-    expect(catalog.families.length).toBe(17)
+    expect(catalog.families.length).toBe(18)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
@@ -758,7 +758,7 @@ describe("waffle-program-release/6 schema", () => {
         a.name.localeCompare(b.name),
       ),
     }
-    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(18)
+    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(19)
 
     // Subset catalog with blender without python fails closed.
     expect(() =>

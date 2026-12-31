@@ -234,6 +234,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
+  {
+    id: "sqlite3-upstream-c",
+    packageName: FAMILY.SQLITE3,
+    commands: [FAMILY.SQLITE3],
+    target: wasiTarget,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {
