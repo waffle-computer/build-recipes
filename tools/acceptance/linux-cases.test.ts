@@ -3,6 +3,7 @@ import { createRuntime } from "@waffle-os/runtime"
 import { FAMILY } from "../release-schema.ts"
 import {
   CASE_FOLDER,
+  definitionOf,
   FIXTURE_TIME_SECONDS,
   linuxAcceptance,
   type LinuxCase,
@@ -49,16 +50,21 @@ const cases: LinuxCase[] = [
   },
 ]
 
+/** Of what no command has changed. */
+const TIME = `time ${FIXTURE_TIME_SECONDS}000000000`
+const files = {
+  folder: `directory 755 ${TIME}`,
+  "folder/long": `file 644 ${TIME} "\u2026${LONG.length} bytes, sha256 ${new Bun.CryptoHasher("sha256").update(LONG).digest("hex")}"`,
+  link: `symlink 777 ${TIME} "folder/long"`,
+  new: 'file 644 "text\\n"',
+  script: `file 750 ${TIME} "true\\n"`,
+}
+
 const recorded: RecordedCase = {
   name: "copy",
+  definition: await definitionOf(cases[0]!),
   run: [{ argv: ["copy", "-"], status: STATUS, stdout: "\u00ff\n", stderr: "copied\n" }],
-  files: {
-    folder: "folder",
-    "folder/long": `file 644 time ${FIXTURE_TIME_SECONDS} "${LONG.length} bytes, sha256 ${new Bun.CryptoHasher("sha256").update(LONG).digest("hex")}"`,
-    link: "link folder/long",
-    new: 'file 644 "text\\n"',
-    script: `file 750 time ${FIXTURE_TIME_SECONDS} "true\\n"`,
-  },
+  files: Object.entries(files),
 }
 
 const replay = (recording: LinuxRecording, source = SOURCE) =>
@@ -70,11 +76,9 @@ const withRun = (change: object): RecordedCase => ({
 })
 const withFiles = (change: Record<string, string>): RecordedCase => ({
   ...recorded,
-  files: { ...recorded.files, ...change },
+  files: Object.entries({ ...files, ...change }),
 })
-const withoutNew = Object.fromEntries(
-  Object.entries(recorded.files).filter(([name]) => name !== "new"),
-)
+const withoutNew = Object.entries(files).filter(([name]) => name !== "new")
 
 test("a right recording passes", async () => {
   await replay({ source: SOURCE, cases: [recorded] })
@@ -87,14 +91,14 @@ test.each<[string, RecordedCase]>([
   ["content", withFiles({ new: 'file 644 "test\\n"' })],
   [
     "long content",
-    withFiles({ "folder/long": recorded.files["folder/long"]!.replace(`${LONG.length}`, "4999") }),
+    withFiles({ "folder/long": files["folder/long"].replace(`${LONG.length}`, "4999") }),
   ],
-  ["rights", withFiles({ script: recorded.files.script!.replace("750", "755") })],
-  ["time", withFiles({ script: recorded.files.script!.replace(/time \d+/, "time 1") })],
+  ["rights", withFiles({ script: files.script.replace("750", "755") })],
+  ["time", withFiles({ script: files.script.replace(/time \d+/, "time 1") })],
   ["missing time", withFiles({ new: 'file 644 time 1 "text\\n"' })],
-  ["link", withFiles({ link: "link folder" })],
+  ["link", withFiles({ link: `symlink 777 ${TIME} "folder"` })],
   ["file too many", { ...recorded, files: withoutNew }],
-  ["missing file", withFiles({ other: "folder" })],
+  ["missing file", withFiles({ other: "directory 755" })],
 ])("a recording with another %s fails", async (_name, wrong) => {
   await expect(replay({ source: SOURCE, cases: [wrong] })).rejects.toThrow(
     "1 cases differ from Linux",
@@ -105,8 +109,7 @@ test("a recording of another source or of other cases is refused", async () => {
   await expect(replay({ source: SOURCE, cases: [recorded] }, "b".repeat(64))).rejects.toThrow(
     "pinned source",
   )
-  await expect(replay({ source: SOURCE, cases: [withRun({ argv: ["copy"] })] })).rejects.toThrow(
-    "changed cases",
-  )
+  const other = { ...recorded, definition: await definitionOf({ ...cases[0]!, files: {} }) }
+  await expect(replay({ source: SOURCE, cases: [other] })).rejects.toThrow("changed cases")
   await expect(replay({ source: SOURCE, cases: [] })).rejects.toThrow("changed cases")
 })

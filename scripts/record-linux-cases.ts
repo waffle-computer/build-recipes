@@ -13,6 +13,7 @@ import {
   createReadStream,
   createWriteStream,
   lstatSync,
+  lutimesSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -25,20 +26,18 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join, relative, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import { setTimeout } from "node:timers/promises"
 import {
-  bytesText,
-  CASE_ENVIRONMENT,
   CASE_FOLDER,
-  describeFile,
-  describeLink,
+  definitionOf,
+  describeFolder,
+  environmentOf,
   FIXTURE_TIME_SECONDS,
-  fixtureContent,
-  isLink,
+  fixturesOf,
   recordedRun,
-  sortedTree,
-  type Fixture,
+  type CaseFolder,
+  type Entry,
   type LinuxCase,
   type LinuxCommand,
   type LinuxRecording,
@@ -50,38 +49,54 @@ const COMMAND_TIMEOUT_MS = 60_000
 const FOLDER_WAIT_MS = 120_000
 const FOLDER_POLL_MS = 20
 
-function create(name: string, fixture: Fixture) {
-  const path = join(CASE_FOLDER, name)
-  mkdirSync(dirname(path), { recursive: true })
-  if (isLink(fixture)) return symlinkSync(fixture.link, path)
-  const { bytes, mode } = fixtureContent(fixture)
-  writeFileSync(path, bytes)
-  chmodSync(path, mode)
-  utimesSync(path, FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
-}
+/** Paths are texts with one character for each byte. */
+const placeOf = (path: string) => Buffer.from(`${CASE_FOLDER}/${path}`, "latin1")
 
-async function describe(path: string): Promise<string> {
-  const stat = lstatSync(path)
-  if (stat.isDirectory()) return "folder"
-  if (stat.isSymbolicLink())
-    return describeLink(await bytesText(readlinkSync(path, { encoding: "buffer" })))
-  // A case can leave a file that its owner may not read. The folder goes away after this.
-  chmodSync(path, stat.mode | constants.S_IRUSR)
-  return describeFile(stat.mode, Math.floor(stat.mtimeMs / 1000), readFileSync(path))
-}
-
-/** One folder at a time, because a recursive `readdir` follows links to folders. */
-async function describeTree() {
-  const tree: Record<string, string> = {}
-  const folders = [CASE_FOLDER]
-  for (const folder of folders) {
-    for (const entry of readdirSync(folder, { withFileTypes: true })) {
-      const path = join(folder, entry.name)
-      if (entry.isDirectory()) folders.push(path)
-      tree[relative(CASE_FOLDER, path)] = await describe(path)
+function createFixtures({ fixtures, folders }: ReturnType<typeof fixturesOf>) {
+  for (const path of folders) mkdirSync(placeOf(path), { recursive: true })
+  for (const { path, link, bytes, mode } of fixtures) {
+    if (link) {
+      symlinkSync(Buffer.from(link), placeOf(path))
+      lutimesSync(placeOf(path), FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
+      continue
     }
+    writeFileSync(placeOf(path), bytes)
+    chmodSync(placeOf(path), mode)
+    utimesSync(placeOf(path), FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
   }
-  return sortedTree(tree)
+  // A new file changes the time of its folder, so the folders come last.
+  for (const path of folders) utimesSync(placeOf(path), FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
+}
+
+const KINDS: ReadonlyMap<number, Entry["kind"]> = new Map([
+  [constants.S_IFREG, "file"],
+  [constants.S_IFDIR, "directory"],
+  [constants.S_IFLNK, "symlink"],
+  [constants.S_IFIFO, "fifo"],
+  [constants.S_IFCHR, "device"],
+  [constants.S_IFBLK, "device"],
+  [constants.S_IFSOCK, "socket"],
+])
+
+function statOf(path: string): Entry {
+  const { dev, ino, mode, mtimeNs, size } = lstatSync(placeOf(path), { bigint: true })
+  const kind = KINDS.get(Number(mode) & constants.S_IFMT)
+  assert.ok(kind)
+  return { kind, dev, ino, mode: Number(mode), mtimeNs, size }
+}
+
+/** A case can leave what its owner may not read. It is described already, and goes away after this. */
+function readable(path: string): Buffer {
+  const place = placeOf(path)
+  chmodSync(place, statOf(path).mode | constants.S_IRWXU)
+  return place
+}
+
+const caseFolder: CaseFolder = {
+  names: async (path) => readdirSync(readable(path), { encoding: "buffer" }),
+  stat: async (path) => statOf(path),
+  readlink: async (path) => readlinkSync(placeOf(path), { encoding: "buffer" }),
+  read: async (path) => readFileSync(readable(path)),
 }
 
 /** Bun would give the program a regular file or a socket, and a program can tell. Waffle gives it pipes. */
@@ -115,7 +130,7 @@ async function runCommand(programs: ReadonlyMap<string, string>, command: LinuxC
   const child = spawn(program, args, {
     argv0: `/usr/bin/${name}`,
     cwd: CASE_FOLDER,
-    env: { ...CASE_ENVIRONMENT, ...command.env },
+    env: environmentOf(command),
     stdio: [stdin.read, stdout.write, stderr.write],
     timeout: COMMAND_TIMEOUT_MS,
     killSignal: "SIGKILL",
@@ -155,12 +170,15 @@ async function record(
   programs: ReadonlyMap<string, string>,
   item: LinuxCase,
 ): Promise<RecordedCase> {
+  const start = fixturesOf(item)
   await takeFolder()
+  const started = Date.now()
   try {
-    for (const [name, fixture] of Object.entries(item.files ?? {})) create(name, fixture)
+    createFixtures(start)
     const run: RecordedRun[] = []
     for (const command of item.run) run.push(await runCommand(programs, command))
-    return { name: item.name, run, files: await describeTree() }
+    const files = await describeFolder(caseFolder, started)
+    return { name: item.name, definition: await definitionOf(item), run, files }
   } finally {
     rmSync(CASE_FOLDER, { recursive: true, force: true })
   }
