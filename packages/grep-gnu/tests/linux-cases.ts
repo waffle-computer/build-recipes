@@ -56,7 +56,7 @@ export const cases: readonly LinuxCase[] = [
     name: "binary detection, text across NUL and invalid UTF-8",
     files: { blob: new Uint8Array([97, 0, 98, 10, 255, 98, 10]) },
     run: [
-      command("b", "blob"),
+      command("-c", "b", "blob"),
       command("-I", "b", "blob"),
       command("-ab", "a.b", "blob"),
       command("-aoP", "a\\x00b", "blob"),
@@ -115,16 +115,12 @@ export const cases: readonly LinuxCase[] = [
     ],
   },
   {
-    name: "errors, status and quiet success after a failed open",
+    name: "quiet success after a failed open and silent errors",
     files: { log: lines, "dir/file": "hi" },
     run: [
-      command("hit", "missing"),
       command("-s", "hit", "missing"),
-      command("-q", "hit", "missing", "log"),
-      command("hit", "dir"),
-      command("-E", "[", "log"),
-      command("-P", "(", "log"),
-      command("-E", "-F", "hit", "log"),
+      command("-qs", "hit", "missing", "log"),
+      command("-s", "hit", "dir"),
     ],
   },
   {

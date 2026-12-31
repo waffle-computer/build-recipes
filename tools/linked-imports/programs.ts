@@ -112,10 +112,10 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     ["grep-gnu-c/grep-gnu"],
     {
       runtime_fs:
-        "fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals path_filestat_ext path_open_mode",
-      runtime_proc: "claim_signal clock_nanosleep fd_cloexec fd_dup signal signal_mask tty_ioctl",
+        "fchdir fd_add_seals fd_filestat_ext fd_get_seals nprocessors path_filestat_ext path_open_mode sysinfo",
+      runtime_proc: "clock_nanosleep fd_cloexec fd_dup prlimit signal tty_ioctl",
       wasi_snapshot_preview1:
-        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_times fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_filestat_get path_filestat_set_times path_open path_remove_directory path_unlink_file poll_oneoff proc_exit",
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_open poll_oneoff proc_exit",
     },
   ],
   [
