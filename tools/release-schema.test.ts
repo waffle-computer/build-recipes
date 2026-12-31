@@ -751,7 +751,7 @@ describe("waffle-program-release/6 schema", () => {
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
     ])
 
-    // Full 18-family catalog (17 canonical + blender) validates cleanly in RELEASE_FAMILIES order.
+    // The canonical catalog with blender validates cleanly in RELEASE_FAMILIES order.
     const full = makeFullCatalogFixture()
     const withBlender = {
       ...full,
@@ -759,7 +759,9 @@ describe("waffle-program-release/6 schema", () => {
         a.name.localeCompare(b.name),
       ),
     }
-    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(18)
+    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families).toHaveLength(
+      CANONICAL_FAMILIES.length + 1,
+    )
 
     // Subset catalog with blender without python fails closed.
     expect(() =>
