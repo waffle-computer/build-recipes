@@ -35,6 +35,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.RIPGREP,
   FAMILY.SED,
   FAMILY.TAR,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
@@ -339,6 +340,25 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ].concat(staticLibraryLicenseCopies(FAMILY.TAR)),
   },
+  [FAMILY.UTIL_LINUX]: {
+    declaredSpdx: "BSD-4-Clause-UC AND GPL-2.0-or-later AND LGPL-2.1-or-later",
+    packageLicenseFiles: [
+      {
+        sourceRelative: "licenses/GPL-2.0-or-later.txt",
+        publicFilename: "util-linux-license-GPL-2.0-or-later.txt",
+      },
+    ],
+    extraLicenseFiles: [
+      {
+        sourceRelative: "licenses/BSD-4-Clause-UC.txt",
+        publicFilename: "util-linux-license-BSD-4-Clause-UC.txt",
+      },
+      {
+        sourceRelative: "licenses/LGPL-2.1-or-later.txt",
+        publicFilename: "util-linux-license-LGPL-2.1-or-later.txt",
+      },
+    ],
+  },
 }
 
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -374,6 +394,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   ],
   sed: ["sed:build", "sed:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
+  [FAMILY.UTIL_LINUX]: ["util-linux:prepare", "util-linux:build", "util-linux:notices"],
 }
 
 export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -459,6 +480,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
+  [FAMILY.UTIL_LINUX]: ["util-linux:test:source", "util-linux:test:wasi", "util-linux:typecheck"],
 }
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
@@ -483,6 +505,11 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
+  [FAMILY.UTIL_LINUX]: [
+    "util-linux:staged-cache:restore",
+    "util-linux:prepare",
+    "util-linux:notices",
+  ],
 }
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -504,6 +531,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   ripgrep: [],
   sed: [],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
+  [FAMILY.UTIL_LINUX]: ["dist/util-linux.sizes.json"],
 }
 
 const GIT_BROWSER_HELPERS = [
@@ -924,6 +952,23 @@ function familyOwnUpstreams(
         version: onig.version,
         declaredSpdx: onig.license,
         licenseTextPaths: ["jq-license-oniguruma-COPYING.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.UTIL_LINUX) {
+    const { upstream } = raw as typeof import("../packages/util-linux/sources.lock.json")
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.spdx,
+        source: upstream.archive.url,
+        licenseTextPaths: [
+          "util-linux-license-BSD-4-Clause-UC.txt",
+          "util-linux-license-GPL-2.0-or-later.txt",
+          "util-linux-license-LGPL-2.1-or-later.txt",
+          "util-linux-NOTICES.txt",
+        ],
       },
     ]
   }

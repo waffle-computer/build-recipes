@@ -18,6 +18,7 @@ import {
   type FamilyAcceptanceSession,
   type PythonBrowserNetworkContext,
 } from "./acceptance/session.ts"
+import { utilLinuxAcceptanceCases } from "./browser/util-linux-acceptance.ts"
 import { BTOP_PROGRAM_ID, FAMILY, PYTHON_CONTRACT, type KnownFamily } from "./release-schema.ts"
 
 const encoder = new TextEncoder()
@@ -546,6 +547,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
+    utilLinuxAcceptanceCases,
   )
 
 export function acceptanceCasesForFamilies(

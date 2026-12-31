@@ -26,6 +26,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.JQ,
   FAMILY.PYTHON,
   FAMILY.TAR,
+  FAMILY.UTIL_LINUX,
 ] as const
 
 /** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */

@@ -234,6 +234,12 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
+  {
+    id: "util-linux-upstream-c",
+    packageName: FAMILY.UTIL_LINUX,
+    commands: ["column", "rev"],
+    target: wasiTarget,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {

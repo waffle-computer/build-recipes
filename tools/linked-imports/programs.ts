@@ -426,6 +426,20 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["util-linux-upstream-c/column"],
+    {
+      runtime_fs: "fd_add_seals",
+      wasi_snapshot_preview1: "proc_exit",
+    },
+  ],
+  [
+    ["util-linux-upstream-c/rev"],
+    {
+      runtime_fs: "fd_add_seals",
+      wasi_snapshot_preview1: "proc_exit",
+    },
+  ],
+  [
     ["python-cpython-c/python"],
     {
       runtime_fs:

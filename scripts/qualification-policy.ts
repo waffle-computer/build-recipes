@@ -539,6 +539,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "bsdtar",
   }),
+  [FAMILY.UTIL_LINUX]: hostedRunPolicy({
+    family: FAMILY.UTIL_LINUX,
+    programId: "column",
+    path: "/usr/bin/column",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdout: "column from util-linux 2.42.4\n",
+  }),
 }
 
 export interface KnownRefusalMarker {

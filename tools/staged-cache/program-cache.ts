@@ -277,6 +277,18 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "tar.json",
     },
   },
+  [FAMILY.UTIL_LINUX]: {
+    family: FAMILY.UTIL_LINUX,
+    packageDir: "packages/util-linux",
+    rawDir: "packages/util-linux/.build",
+    rawPrograms: [
+      { name: "column", rawFile: "column.wasm" },
+      { name: "rev", rawFile: "rev.wasm" },
+    ],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
 }
 
 function rawProgramWorkspaceLocation(

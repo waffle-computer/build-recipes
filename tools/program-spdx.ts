@@ -38,6 +38,8 @@ const PERMISSIVE_ORDER = [
   "Apache-2.0 WITH LLVM-exception",
   "BSD-2-Clause",
   "BSD-3-Clause",
+  // The University of California withdrew its advertising clause in 1999, which leaves BSD-3-Clause.
+  "BSD-4-Clause-UC",
   "ISC",
   "SunPro",
   "Unlicense",
