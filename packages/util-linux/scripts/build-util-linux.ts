@@ -60,6 +60,21 @@ const configureOptions = [
   ].map((library) => `--without-${library}`),
 )
 
+/**
+ * What the two programs use of upstream's `libcommon`. Make would compile all of it, and its part
+ * for disks needs `ENOTBLK`, which wasi-libc doesn't have.
+ */
+const commonObjects = [
+  "buffer",
+  "color-names",
+  "debug",
+  "jsonwrt",
+  "mbsalign",
+  "strutils",
+  "strv",
+  "ttyutils",
+].map((name) => `lib/libcommon_la-${name}.lo`)
+
 interface Toolchain {
   readonly options: readonly string[]
   readonly env: (source: string, build: string) => Readonly<Record<string, string>>
@@ -96,7 +111,8 @@ function compile(
     const env = { ...process.env, ...toolchain.env(source, build) }
     const options = { cwd: build, env, stdio: "inherit" } as const
     execFileSync(join(source, "configure"), configureOptions.concat(toolchain.options), options)
-    execFileSync("make", ["-j3"].concat(programs), options)
+    const objects = `am_libcommon_la_OBJECTS=${commonObjects.join(" ")}`
+    execFileSync("make", ["-j3", objects].concat(programs), options)
     for (const program of programs) keep(program, join(build, program))
   } finally {
     rmSync(build, { recursive: true, force: true })
