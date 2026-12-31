@@ -11,7 +11,7 @@ The Linux recording in `tests/linux-recording.json` also checks dates with fixed
 ## Scope and known differences
 
 - Only `diff` and `cmp` are packaged. GNU `diff3` and `sdiff` start `diff` as a subprocess, which this package does not adapt or test.
-- `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. If it is missing or returns a nonzero status, `diff` reports trouble and exits with status 2.
+- `--paginate` runs `pr -h HEADER` through `/bin/sh`. Install `pr` separately. A nonzero pager status gives exit 2. If the pager is missing or stops reading early, `diff` can receive SIGPIPE before it sees the status.
 - Directory sorting, time zones and signal handling use the C library.
 
 ## Recheck

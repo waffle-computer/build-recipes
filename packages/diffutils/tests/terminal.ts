@@ -14,7 +14,7 @@ const REMOVED = "\x1b[31m< a"
 const ADDED = "\x1b[32m> b"
 const DEADLINE_MS = 60_000
 // A single colored line larger than the terminal and pipe buffers.
-const longLine = "a".repeat(1024 * 1024) + "\n"
+const longLine = () => "a".repeat(1024 * 1024) + "\n"
 
 async function coloredDiff(runtime: Runtime, signal?: number) {
   const terminal = runtime.openTerminal({ cols: 80, rows: 24 })
@@ -54,7 +54,7 @@ export async function terminalColors({ runtime, filesystem }: FamilyAcceptanceSe
   await filesystem.writeFile(`${FOLDER}/a`, "a\n")
   await filesystem.writeFile(`${FOLDER}/b`, "b\n")
   await coloredDiff(runtime)
-  await filesystem.writeFile(`${FOLDER}/a`, longLine)
+  await filesystem.writeFile(`${FOLDER}/a`, longLine())
   await coloredDiff(runtime, Signal.SIGINT)
   await coloredDiff(runtime, Signal.SIGPIPE)
 }
@@ -65,17 +65,30 @@ export async function pagerErrors(session: FamilyAcceptanceSession) {
   await filesystem.writeFile(`${PAGER_FOLDER}/a`, "a\n")
   await filesystem.writeFile(`${PAGER_FOLDER}/b`, "b\n")
   const request = commandRequest(["diff", "-l", "a", "b"], PAGER_FOLDER, { PATH: ".", LC_ALL: "C" })
-  const missing = await session.exec(request)
+  // A missing pager may close the pipe before diff flushes. Ignore SIGPIPE
+  // for the status check, then force a broken pipe with a long line below.
+  const missing = await session.exec(
+    commandRequest(
+      ["dash", "-c", "trap '' PIPE; exec /usr/bin/diff -l a b"],
+      PAGER_FOLDER,
+      request.env,
+    ),
+  )
   expectExit(missing.exit, 2)
   // The shell adds its own diagnostic before GNU diff reports exit 127.
   const error = new TextDecoder().decode(missing.stderr)
   assert(error.endsWith("diff: subsidiary program 'pr' not found\n"), error)
+  await filesystem.writeFile(`${PAGER_FOLDER}/a`, longLine())
+  const absent = await session.exec(request)
+  assert(
+    absent.exit.kind === "signaled" && absent.exit.code === Signal.SIGPIPE,
+    JSON.stringify(absent.exit),
+  )
   const path = `${PAGER_FOLDER}/pr`
   await filesystem.writeFile(path, "#!/bin/sh\nexit 0\n")
   const root = await filesystem.root("/")
   try {
     await root.chmod(path, 0o755)
-    await filesystem.writeFile(`${PAGER_FOLDER}/a`, longLine)
     const { exit } = await session.exec(request)
     assert(exit.kind === "signaled" && exit.code === Signal.SIGPIPE, JSON.stringify(exit))
   } finally {
