@@ -23,7 +23,7 @@ const OTHER_ERRORS: readonly (readonly [args: readonly string[], message: string
   // The check for a length of more than 32 bits can't fail where `long` has 32 bits. 64-bit: "minimum
   // string length is too big: -3".
   [
-    ["-n", "-3", "loop"],
+    ["-n", "-3", STRINGS],
     `\n${STRINGS}: out of memory allocating 4294967294 bytes after a total of `,
   ],
   // musl's text for ELOOP. glibc: "Too many levels of symbolic links".
