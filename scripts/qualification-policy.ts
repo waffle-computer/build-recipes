@@ -539,6 +539,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "bsdtar",
   }),
+  [FAMILY.TREE]: hostedRunPolicy({
+    family: FAMILY.TREE,
+    programId: FAMILY.TREE,
+    path: "/usr/bin/tree",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "tree v2.3.2",
+  }),
 }
 
 export interface KnownRefusalMarker {

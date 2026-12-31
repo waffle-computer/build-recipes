@@ -277,6 +277,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "tar.json",
     },
   },
+  [FAMILY.TREE]: {
+    family: FAMILY.TREE,
+    packageDir: "packages/tree",
+    rawDir: "packages/tree/.build",
+    rawPrograms: [{ name: FAMILY.TREE, rawFile: "tree.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
 }
 
 function rawProgramWorkspaceLocation(

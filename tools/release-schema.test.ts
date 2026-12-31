@@ -291,11 +291,11 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/6 schema", () => {
-  test("validates the exact 17-family 51-program catalog including distinct rg and rg-threads", () => {
+  test("validates the full catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
-    expect(catalog.families.length).toBe(17)
+    expect(catalog.families.length).toBe(CANONICAL_FAMILIES.length)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
@@ -367,7 +367,7 @@ describe("waffle-program-release/6 schema", () => {
     const partialPublish = makeFullCatalogFixture()
     partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
-      /requires all 17 canonical families/,
+      /requires all \d+ canonical families/,
     )
 
     const partialDryRun = makeFullCatalogFixture()
@@ -638,6 +638,7 @@ describe("waffle-program-release/6 schema", () => {
         },
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
+        { family: "tree", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-or-later" },
       ]),
     ).not.toThrow()
 

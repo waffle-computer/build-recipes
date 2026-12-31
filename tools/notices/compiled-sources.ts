@@ -88,6 +88,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.JQ]: "jq",
   [FAMILY.PYTHON]: "cpython",
   [FAMILY.TAR]: "libarchive",
+  [FAMILY.TREE]: FAMILY.TREE,
 } as const
 export type CompiledFamily = keyof typeof FAMILY_UPSTREAM_NAMES
 

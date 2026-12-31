@@ -1,0 +1,2539 @@
+{
+  "source": "615e21858dd995a2cbd98c1ed31b11dbbfd310f843af4d065cad38167ba6ea8e",
+  "cases": [
+    {
+      "name": "a project, its hidden files, folders alone and levels",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-a"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- .config\n|   `-- settings.json\n|-- .hidden\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n9 directories, 12 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-d"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- bin\n|-- docs\n|   `-- images\n`-- src\n    `-- deep\n        `-- er\n            `-- still\n\n8 directories\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-L",
+            "1"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|-- build.tar.gz\n|-- docs\n`-- src\n\n4 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-L2"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n`-- src\n    |-- deep\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n6 directories, 8 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-dL",
+            "2",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "src\n`-- deep\n    `-- er\n\n3 directories\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-f"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- ./Makefile\n|-- ./README.md\n|-- ./bin\n|   `-- ./bin/run.sh\n|-- ./build.tar.gz\n|-- ./docs\n|   |-- ./docs/guide.md\n|   `-- ./docs/images\n|       `-- ./docs/images/logo.png\n`-- ./src\n    |-- ./src/deep\n    |   `-- ./src/deep/er\n    |       `-- ./src/deep/er/still\n    |           `-- ./src/deep/er/still/leaf.txt\n    |-- ./src/main.c\n    |-- ./src/util.c\n    `-- ./src/util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-if",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "src\nsrc/deep\nsrc/deep/er\nsrc/deep/er/still\nsrc/deep/er/still/leaf.txt\nsrc/main.c\nsrc/util.c\nsrc/util.h\n\n4 directories, 4 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-F"
+          ],
+          "status": 0,
+          "stdout": "./\n|-- Makefile\n|-- README.md\n|-- bin/\n|   `-- run.sh*\n|-- build.tar.gz\n|-- docs/\n|   |-- guide.md\n|   `-- images/\n|       `-- logo.png\n`-- src/\n    |-- deep/\n    |   `-- er/\n    |       `-- still/\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--noreport"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-x"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "src",
+            "docs/",
+            "README.md"
+          ],
+          "status": 0,
+          "stdout": "src\n|-- deep\n|   `-- er\n|       `-- still\n|           `-- leaf.txt\n|-- main.c\n|-- util.c\n`-- util.h\ndocs/\n|-- guide.md\n`-- images\n    `-- logo.png\nREADME.md  [error opening dir]\n\n6 directories, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "/tmp/linux-cases/src"
+          ],
+          "status": 0,
+          "stdout": "/tmp/linux-cases/src\n|-- deep\n|   `-- er\n|       `-- still\n|           `-- leaf.txt\n|-- main.c\n|-- util.c\n`-- util.h\n\n4 directories, 4 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "src/.."
+          ],
+          "status": 0,
+          "stdout": "src/..\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--",
+            "bin"
+          ],
+          "status": 0,
+          "stdout": "bin\n`-- run.sh\n\n1 directory, 1 file\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--condense"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep/er/still\n    |   `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--compress",
+            "2"
+          ],
+          "status": 0,
+          "stdout": ".\n|- Makefile\n|- README.md\n|- bin\n|  `- run.sh\n|- build.tar.gz\n|- docs\n|  |- guide.md\n|  `- images\n|     `- logo.png\n`- src\n   |- deep\n   |  `- er\n   |     `- still\n   |        `- leaf.txt\n   |- main.c\n   |- util.c\n   `- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--compress=-3"
+          ],
+          "status": 0,
+          "stdout": ".\n+Makefile\n+README.md\n+bin\n|`run.sh\n+build.tar.gz\n+docs\n|+guide.md\n|`images\n| `logo.png\n`src\n +deep\n |`er\n | `still\n |  `leaf.txt\n +main.c\n +util.c\n `util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--compress",
+            "9"
+          ],
+          "status": 0,
+          "stdout": ".\nMakefile\nREADME.md\nbin\nrun.sh\nbuild.tar.gz\ndocs\nguide.md\nimages\nlogo.png\nsrc\ndeep\ner\nstill\nleaf.txt\nmain.c\nutil.c\nutil.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        ".config": "folder",
+        ".config/settings.json": "file 644 time 1767323045 \"{}\"",
+        ".hidden": "file 644 time 1767323045 \"\"",
+        "Makefile": "file 644 time 1767323045 \"all:\\n\"",
+        "README.md": "file 644 time 1767323045 \"# Project\\n\"",
+        "bin": "folder",
+        "bin/run.sh": "file 755 time 1767323045 \"#!/bin/sh\\n\"",
+        "build.tar.gz": "file 644 time 1767323045 \"\"",
+        "docs": "folder",
+        "docs/guide.md": "file 644 time 1767323045 \"\"",
+        "docs/images": "folder",
+        "docs/images/logo.png": "file 644 time 1767323045 \"PNG\\u0000ÿ\"",
+        "src": "folder",
+        "src/deep": "folder",
+        "src/deep/er": "folder",
+        "src/deep/er/still": "folder",
+        "src/deep/er/still/leaf.txt": "file 644 time 1767323045 \"leaf\\n\"",
+        "src/main.c": "file 644 time 1767323045 \"int main(void) { return 0; }\\n\"",
+        "src/util.c": "file 644 time 1767323045 \"\"",
+        "src/util.h": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "patterns",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "*.c"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- bin\n|-- docs\n|   `-- images\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |-- main.c\n    `-- util.c\n\n8 directories, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "*.c|*.h",
+            "--prune"
+          ],
+          "status": 0,
+          "stdout": ".\n`-- src\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n2 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "*.C",
+            "--ignore-case",
+            "--prune"
+          ],
+          "status": 0,
+          "stdout": ".\n`-- src\n    |-- main.c\n    `-- util.c\n\n2 directories, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "docs",
+            "--matchdirs",
+            "--prune"
+          ],
+          "status": 0,
+          "stdout": ".\n`-- docs\n    |-- guide.md\n    `-- images\n        `-- logo.png\n\n3 directories, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "[a-m]*",
+            "-I",
+            "src"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- bin\n|-- build.tar.gz\n`-- docs\n    |-- guide.md\n    `-- images\n        `-- logo.png\n\n4 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-I",
+            "*.md",
+            "-I",
+            "bin|deep"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- build.tar.gz\n|-- docs\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n4 directories, 6 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-I",
+            "[^s]*"
+          ],
+          "status": 0,
+          "stdout": ".\n`-- src\n\n2 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-I",
+            "src/util*"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    `-- main.c\n\n8 directories, 8 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "ma?n.c",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "src\n|-- deep\n|   `-- er\n|       `-- still\n`-- main.c\n\n4 directories, 1 file\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "nothing",
+            "--prune"
+          ],
+          "status": 0,
+          "stdout": ".\n\n0 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-P",
+            "[unclosed"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- bin\n|   `-- run.sh\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n`-- src\n    |-- deep\n    |   `-- er\n    |       `-- still\n    |           `-- leaf.txt\n    |-- main.c\n    |-- util.c\n    `-- util.h\n\n8 directories, 10 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        ".config": "folder",
+        ".config/settings.json": "file 644 time 1767323045 \"{}\"",
+        ".hidden": "file 644 time 1767323045 \"\"",
+        "Makefile": "file 644 time 1767323045 \"all:\\n\"",
+        "README.md": "file 644 time 1767323045 \"# Project\\n\"",
+        "bin": "folder",
+        "bin/run.sh": "file 755 time 1767323045 \"#!/bin/sh\\n\"",
+        "build.tar.gz": "file 644 time 1767323045 \"\"",
+        "docs": "folder",
+        "docs/guide.md": "file 644 time 1767323045 \"\"",
+        "docs/images": "folder",
+        "docs/images/logo.png": "file 644 time 1767323045 \"PNG\\u0000ÿ\"",
+        "src": "folder",
+        "src/deep": "folder",
+        "src/deep/er": "folder",
+        "src/deep/er/still": "folder",
+        "src/deep/er/still/leaf.txt": "file 644 time 1767323045 \"leaf\\n\"",
+        "src/main.c": "file 644 time 1767323045 \"int main(void) { return 0; }\\n\"",
+        "src/util.c": "file 644 time 1767323045 \"\"",
+        "src/util.h": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "order",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- folder\n|   `-- x\n|-- v1.002\n|-- v1.02\n|-- v1.10\n|-- v1.2\n|-- v1.9\n|-- v10\n`-- v9\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-r"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- v9\n|-- v10\n|-- v1.9\n|-- v1.2\n|-- v1.10\n|-- v1.02\n|-- v1.002\n|-- folder\n|   `-- x\n|-- b\n|-- a1\n|-- a01\n|-- _\n|-- Zone\n`-- B\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-v"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- folder\n|   `-- x\n|-- v1.002\n|-- v1.02\n|-- v1.2\n|-- v1.9\n|-- v1.10\n|-- v9\n`-- v10\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-vr"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- v10\n|-- v9\n|-- v1.10\n|-- v1.9\n|-- v1.2\n|-- v1.02\n|-- v1.002\n|-- folder\n|   `-- x\n|-- b\n|-- a1\n|-- a01\n|-- _\n|-- Zone\n`-- B\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-t"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- v1.002\n|-- v1.02\n|-- v1.10\n|-- v1.2\n|-- v1.9\n|-- v10\n|-- v9\n`-- folder\n    `-- x\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--dirsfirst"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- folder\n|   `-- x\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- v1.002\n|-- v1.02\n|-- v1.10\n|-- v1.2\n|-- v1.9\n|-- v10\n`-- v9\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--filesfirst"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- v1.002\n|-- v1.02\n|-- v1.10\n|-- v1.2\n|-- v1.9\n|-- v10\n|-- v9\n`-- folder\n    `-- x\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--sort",
+            "version",
+            "--dirsfirst"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- folder\n|   `-- x\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- v1.002\n|-- v1.02\n|-- v1.2\n|-- v1.9\n|-- v1.10\n|-- v9\n`-- v10\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--sort=mtime"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- B\n|-- Zone\n|-- _\n|-- a01\n|-- a1\n|-- b\n|-- v1.002\n|-- v1.02\n|-- v1.10\n|-- v1.2\n|-- v1.9\n|-- v10\n|-- v9\n`-- folder\n    `-- x\n\n2 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ B\nâââ Zone\nâââ _\nâââ a01\nâââ a1\nâââ b\nâââ folder\nâÂ Â  âââ x\nâââ v1.002\nâââ v1.02\nâââ v1.10\nâââ v1.2\nâââ v1.9\nâââ v10\nâââ v9\n\n2 directories, 14 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "B": "file 644 time 1767323045 \"\"",
+        "Zone": "file 644 time 1767323045 \"\"",
+        "_": "file 644 time 1767323045 \"\"",
+        "a01": "file 644 time 1767323045 \"\"",
+        "a1": "file 644 time 1767323045 \"\"",
+        "b": "file 644 time 1767323045 \"\"",
+        "folder": "folder",
+        "folder/x": "file 644 time 1767323045 \"\"",
+        "v1.002": "file 644 time 1767323045 \"\"",
+        "v1.02": "file 644 time 1767323045 \"\"",
+        "v1.10": "file 644 time 1767323045 \"\"",
+        "v1.2": "file 644 time 1767323045 \"\"",
+        "v1.9": "file 644 time 1767323045 \"\"",
+        "v10": "file 644 time 1767323045 \"\"",
+        "v9": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "sizes",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "-s",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[          5]  start\n|-- [       1000]  1000\n|-- [    1000000]  1000000\n|-- [      10189]  10189\n|-- [       1023]  1023\n|-- [       1024]  1024\n|-- [    1048576]  1048576\n|-- [        999]  999\n|-- [          0]  empty\n`-- [          1]  one\n\n1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-h",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[   5]  start\n|-- [1000]  1000\n|-- [977K]  1000000\n|-- [ 10K]  10189\n|-- [1023]  1023\n|-- [1.0K]  1024\n|-- [1.0M]  1048576\n|-- [ 999]  999\n|-- [   0]  empty\n`-- [   1]  one\n\n1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--si",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[   5]  start\n|-- [1.0k]  1000\n|-- [1.0M]  1000000\n|-- [ 10k]  10189\n|-- [1.0k]  1023\n|-- [1.0k]  1024\n|-- [1.0M]  1048576\n|-- [ 999]  999\n|-- [   0]  empty\n`-- [   1]  one\n\n1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--du",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[    2062817]  start\n|-- [       1000]  1000\n|-- [    1000000]  1000000\n|-- [      10189]  10189\n|-- [       1023]  1023\n|-- [       1024]  1024\n|-- [    1048576]  1048576\n|-- [        999]  999\n|-- [          0]  empty\n`-- [          1]  one\n\n     2062817 bytes used in 1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--du",
+            "-h",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[2.0M]  start\n|-- [1000]  1000\n|-- [977K]  1000000\n|-- [ 10K]  10189\n|-- [1023]  1023\n|-- [1.0K]  1024\n|-- [1.0M]  1048576\n|-- [ 999]  999\n|-- [   0]  empty\n`-- [   1]  one\n\n 2.0M used in 1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--sort=size",
+            "-s",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[          5]  start\n|-- [    1048576]  1048576\n|-- [    1000000]  1000000\n|-- [      10189]  10189\n|-- [       1024]  1024\n|-- [       1023]  1023\n|-- [       1000]  1000\n|-- [        999]  999\n|-- [          1]  one\n`-- [          0]  empty\n\n1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--sort=size",
+            "-r",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "start\n|-- empty\n|-- one\n|-- 999\n|-- 1000\n|-- 1023\n|-- 1024\n|-- 10189\n|-- 1000000\n`-- 1048576\n\n1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-sJ",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"link\",\"name\":\"start\",\"size\":5,\"contents\":[\n        {\"type\":\"file\",\"name\":\"1000\",\"size\":1000},\n        {\"type\":\"file\",\"name\":\"1000000\",\"size\":1000000},\n        {\"type\":\"file\",\"name\":\"10189\",\"size\":10189},\n        {\"type\":\"file\",\"name\":\"1023\",\"size\":1023},\n        {\"type\":\"file\",\"name\":\"1024\",\"size\":1024},\n        {\"type\":\"file\",\"name\":\"1048576\",\"size\":1048576},\n        {\"type\":\"file\",\"name\":\"999\",\"size\":999},\n        {\"type\":\"file\",\"name\":\"empty\",\"size\":0},\n        {\"type\":\"file\",\"name\":\"one\",\"size\":1}\n    ]}\n,    {\"type\":\"report\",\"directories\":1,\"files\":9}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-sX",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <link name=\"start\" size=\"5\">\n        <file name=\"1000\" size=\"1000\"></file>\n        <file name=\"1000000\" size=\"1000000\"></file>\n        <file name=\"10189\" size=\"10189\"></file>\n        <file name=\"1023\" size=\"1023\"></file>\n        <file name=\"1024\" size=\"1024\"></file>\n        <file name=\"1048576\" size=\"1048576\"></file>\n        <file name=\"999\" size=\"999\"></file>\n        <file name=\"empty\" size=\"0\"></file>\n        <file name=\"one\" size=\"1\"></file>\n    </link>\n    <report>\n        <directories>1</directories>\n        <files>9</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-hJ",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"link\",\"name\":\"start\",\"size\":\"5\",\"contents\":[\n        {\"type\":\"file\",\"name\":\"1000\",\"size\":\"1000\"},\n        {\"type\":\"file\",\"name\":\"1000000\",\"size\":\"977K\"},\n        {\"type\":\"file\",\"name\":\"10189\",\"size\":\"10K\"},\n        {\"type\":\"file\",\"name\":\"1023\",\"size\":\"1023\"},\n        {\"type\":\"file\",\"name\":\"1024\",\"size\":\"1.0K\"},\n        {\"type\":\"file\",\"name\":\"1048576\",\"size\":\"1.0M\"},\n        {\"type\":\"file\",\"name\":\"999\",\"size\":\"999\"},\n        {\"type\":\"file\",\"name\":\"empty\",\"size\":\"0\"},\n        {\"type\":\"file\",\"name\":\"one\",\"size\":\"1\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":1,\"files\":9}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--filelimit",
+            "8",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "start  [9 entries exceeds filelimit, not opening dir]\n\n1 directory, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--filelimit=9",
+            "start"
+          ],
+          "status": 0,
+          "stdout": "start\n|-- 1000\n|-- 1000000\n|-- 10189\n|-- 1023\n|-- 1024\n|-- 1048576\n|-- 999\n|-- empty\n`-- one\n\n1 directory, 9 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--filelimit",
+            "8",
+            "."
+          ],
+          "status": 2,
+          "stdout": ".\n|-- sizes  [9 entries exceeds filelimit, not opening dir]\n`-- start -> sizes\n\n3 directories, 0 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "sizes": "folder",
+        "sizes/1000": "file 644 time 1767323045 \"\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\"",
+        "sizes/1000000": "file 644 time 1767323045 \"1000000 bytes, sha256 d29751f2649b32ff572b5e0a9f541ea660a50f94ff0beedfb0b692b924cc8025\"",
+        "sizes/10189": "file 644 time 1767323045 \"10189 bytes, sha256 83ef240dbe686e7faae64edad53233e81f37df922f185bf45c557a479bf4ced5\"",
+        "sizes/1023": "file 644 time 1767323045 \"\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\"",
+        "sizes/1024": "file 644 time 1767323045 \"\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\"",
+        "sizes/1048576": "file 644 time 1767323045 \"1048576 bytes, sha256 30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58\"",
+        "sizes/999": "file 644 time 1767323045 \"\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\"",
+        "sizes/empty": "file 644 time 1767323045 \"\"",
+        "sizes/one": "file 644 time 1767323045 \"1\"",
+        "start": "link sizes"
+      }
+    },
+    {
+      "name": "rights and times",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "-p"
+          ],
+          "status": 0,
+          "stdout": "[drwxr-xr-x]  .\n`-- [drwxr-xr-x]  rights\n    |-- [-rwxrwxrwx]  everything\n    |-- [----rwx---]  group\n    |-- [----------]  none\n    |-- [-------rwx]  others\n    |-- [-rw-r--r--]  plain\n    |-- [-rwxr-xr-x]  program\n    `-- [--w--w--w-]  write\n\n2 directories, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-pJ"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"mode\":\"0755\",\"prot\":\"drwxr-xr-x\",\"contents\":[\n        {\"type\":\"directory\",\"name\":\"rights\",\"mode\":\"0755\",\"prot\":\"drwxr-xr-x\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"everything\",\"mode\":\"0777\",\"prot\":\"-rwxrwxrwx\"},\n            {\"type\":\"file\",\"name\":\"group\",\"mode\":\"0070\",\"prot\":\"----rwx---\"},\n            {\"type\":\"file\",\"name\":\"none\",\"mode\":\"0000\",\"prot\":\"----------\"},\n            {\"type\":\"file\",\"name\":\"others\",\"mode\":\"0007\",\"prot\":\"-------rwx\"},\n            {\"type\":\"file\",\"name\":\"plain\",\"mode\":\"0644\",\"prot\":\"-rw-r--r--\"},\n            {\"type\":\"file\",\"name\":\"program\",\"mode\":\"0755\",\"prot\":\"-rwxr-xr-x\"},\n            {\"type\":\"file\",\"name\":\"write\",\"mode\":\"0222\",\"prot\":\"--w--w--w-\"}\n        ]}\n    ]}\n,    {\"type\":\"report\",\"directories\":2,\"files\":7}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-pX"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <directory name=\".\" mode=\"0755\" prot=\"drwxr-xr-x\">\n        <directory name=\"rights\" mode=\"0755\" prot=\"drwxr-xr-x\">\n            <file name=\"everything\" mode=\"0777\" prot=\"-rwxrwxrwx\"></file>\n            <file name=\"group\" mode=\"0070\" prot=\"----rwx---\"></file>\n            <file name=\"none\" mode=\"0000\" prot=\"----------\"></file>\n            <file name=\"others\" mode=\"0007\" prot=\"-------rwx\"></file>\n            <file name=\"plain\" mode=\"0644\" prot=\"-rw-r--r--\"></file>\n            <file name=\"program\" mode=\"0755\" prot=\"-rwxr-xr-x\"></file>\n            <file name=\"write\" mode=\"0222\" prot=\"--w--w--w-\"></file>\n        </directory>\n    </directory>\n    <report>\n        <directories>2</directories>\n        <files>7</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-F",
+            "rights"
+          ],
+          "status": 0,
+          "stdout": "rights/\n|-- everything*\n|-- group*\n|-- none\n|-- others*\n|-- plain\n|-- program*\n`-- write\n\n1 directory, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-p",
+            "--metafirst"
+          ],
+          "status": 0,
+          "stdout": "[drwxr-xr-x]  .\n[drwxr-xr-x]  `-- rights\n[-rwxrwxrwx]      |-- everything\n[----rwx---]      |-- group\n[----------]      |-- none\n[-------rwx]      |-- others\n[-rw-r--r--]      |-- plain\n[-rwxr-xr-x]      |-- program\n[--w--w--w-]      `-- write\n\n2 directories, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-D",
+            "rights/plain"
+          ],
+          "status": 0,
+          "stdout": "[Jan  2  2026]  rights/plain  [error opening dir]\n\n0 directories, 1 file\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-D",
+            "--timefmt",
+            "%Y-%m-%d %H:%M:%S %Z",
+            "rights/plain"
+          ],
+          "status": 0,
+          "stdout": "[2026-01-02 03:04:05 UTC]  rights/plain  [error opening dir]\n\n0 directories, 1 file\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "rights": "folder",
+        "rights/everything": "file 777 time 1767323045 \"\"",
+        "rights/group": "file 70 time 1767323045 \"\"",
+        "rights/none": "file 0 time 1767323045 \"\"",
+        "rights/others": "file 7 time 1767323045 \"\"",
+        "rights/plain": "file 644 time 1767323045 \"\"",
+        "rights/program": "file 755 time 1767323045 \"\"",
+        "rights/write": "file 222 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "links and loops",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- absolute -> /tmp/linux-cases/there\n|-- broken -> nowhere\n|-- here\n|   |-- file\n|   |-- loop -> .\n|   |-- other -> ../there\n|   `-- up -> ..\n|-- self -> self\n|-- there\n|   |-- back -> ../here\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there\n\n9 directories, 5 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-l"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- absolute -> /tmp/linux-cases/there\n|   |-- back -> ../here\n|   |   |-- file\n|   |   |-- loop -> .  [recursive, not followed]\n|   |   |-- other -> ../there  [recursive, not followed]\n|   |   `-- up -> ..  [recursive, not followed]\n|   `-- data\n|-- broken -> nowhere\n|-- here\n|   |-- file\n|   |-- loop -> .  [recursive, not followed]\n|   |-- other -> ../there  [recursive, not followed]\n|   `-- up -> ..  [recursive, not followed]\n|-- self -> self\n|-- there\n|   |-- back -> ../here  [recursive, not followed]\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there  [recursive, not followed]\n\n13 directories, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-lf"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- ./absolute -> /tmp/linux-cases/there\n|   |-- ./absolute/back -> ../here\n|   |   |-- ./absolute/back/file\n|   |   |-- ./absolute/back/loop -> .  [recursive, not followed]\n|   |   |-- ./absolute/back/other -> ../there  [recursive, not followed]\n|   |   `-- ./absolute/back/up -> ..  [recursive, not followed]\n|   `-- ./absolute/data\n|-- ./broken -> nowhere\n|-- ./here\n|   |-- ./here/file\n|   |-- ./here/loop -> .  [recursive, not followed]\n|   |-- ./here/other -> ../there  [recursive, not followed]\n|   `-- ./here/up -> ..  [recursive, not followed]\n|-- ./self -> self\n|-- ./there\n|   |-- ./there/back -> ../here  [recursive, not followed]\n|   `-- ./there/data\n|-- ./to-file -> here/file\n`-- ./to-folder -> there  [recursive, not followed]\n\n13 directories, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-lL",
+            "2"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- absolute -> /tmp/linux-cases/there\n|   |-- back -> ../here\n|   `-- data\n|-- broken -> nowhere\n|-- here\n|   |-- file\n|   |-- loop -> .\n|   |-- other -> ../there\n|   `-- up -> ..\n|-- self -> self\n|-- there\n|   |-- back -> ../here\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there  [recursive, not followed]\n\n10 directories, 6 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-d"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- absolute -> /tmp/linux-cases/there\n|-- here\n|   |-- loop -> .\n|   |-- other -> ../there\n|   `-- up -> ..\n|-- there\n|   `-- back -> ../here\n`-- to-folder -> there\n\n9 directories\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-dl"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- absolute -> /tmp/linux-cases/there\n|   `-- back -> ../here\n|       |-- loop -> .  [recursive, not followed]\n|       |-- other -> ../there  [recursive, not followed]\n|       `-- up -> ..  [recursive, not followed]\n|-- here\n|   |-- loop -> .  [recursive, not followed]\n|   |-- other -> ../there  [recursive, not followed]\n|   `-- up -> ..  [recursive, not followed]\n|-- there\n|   `-- back -> ../here  [recursive, not followed]\n`-- to-folder -> there  [recursive, not followed]\n\n13 directories\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-F"
+          ],
+          "status": 0,
+          "stdout": "./\n|-- absolute -> /tmp/linux-cases/there/\n|-- broken -> nowhere\n|-- here/\n|   |-- file\n|   |-- loop -> ./\n|   |-- other -> ../there/\n|   `-- up -> ../\n|-- self -> self\n|-- there/\n|   |-- back -> ../here/\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there/\n\n9 directories, 5 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"link\",\"name\":\"absolute\",\"target\":\"/tmp/linux-cases/there\"},\n        {\"type\":\"link\",\"name\":\"broken\",\"target\":\"nowhere\"},\n        {\"type\":\"directory\",\"name\":\"here\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"file\"},\n            {\"type\":\"link\",\"name\":\"loop\",\"target\":\".\"},\n            {\"type\":\"link\",\"name\":\"other\",\"target\":\"../there\"},\n            {\"type\":\"link\",\"name\":\"up\",\"target\":\"..\"}\n        ]},\n        {\"type\":\"link\",\"name\":\"self\",\"target\":\"self\"},\n        {\"type\":\"directory\",\"name\":\"there\",\"contents\":[\n            {\"type\":\"link\",\"name\":\"back\",\"target\":\"../here\"},\n            {\"type\":\"file\",\"name\":\"data\"}\n        ]},\n        {\"type\":\"link\",\"name\":\"to-file\",\"target\":\"here/file\"},\n        {\"type\":\"link\",\"name\":\"to-folder\",\"target\":\"there\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":9,\"files\":5}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-lJ"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"link\",\"name\":\"absolute\",\"target\":\"/tmp/linux-cases/there\",\"contents\":[\n            {\"type\":\"link\",\"name\":\"back\",\"target\":\"../here\",\"contents\":[\n                {\"type\":\"file\",\"name\":\"file\"},\n                {\"type\":\"link\",\"name\":\"loop\",\"target\":\".\",\"contents\":[{\"error\": \"recursive, not followed\"}                ]},\n                {\"type\":\"link\",\"name\":\"other\",\"target\":\"../there\",\"contents\":[{\"error\": \"recursive, not followed\"}                ]},\n                {\"type\":\"link\",\"name\":\"up\",\"target\":\"..\",\"contents\":[{\"error\": \"recursive, not followed\"}                ]}\n            ]},\n            {\"type\":\"file\",\"name\":\"data\"}\n        ]},\n        {\"type\":\"link\",\"name\":\"broken\",\"target\":\"nowhere\"},\n        {\"type\":\"directory\",\"name\":\"here\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"file\"},\n            {\"type\":\"link\",\"name\":\"loop\",\"target\":\".\",\"contents\":[{\"error\": \"recursive, not followed\"}            ]},\n            {\"type\":\"link\",\"name\":\"other\",\"target\":\"../there\",\"contents\":[{\"error\": \"recursive, not followed\"}            ]},\n            {\"type\":\"link\",\"name\":\"up\",\"target\":\"..\",\"contents\":[{\"error\": \"recursive, not followed\"}            ]}\n        ]},\n        {\"type\":\"link\",\"name\":\"self\",\"target\":\"self\"},\n        {\"type\":\"directory\",\"name\":\"there\",\"contents\":[\n            {\"type\":\"link\",\"name\":\"back\",\"target\":\"../here\",\"contents\":[{\"error\": \"recursive, not followed\"}            ]},\n            {\"type\":\"file\",\"name\":\"data\"}\n        ]},\n        {\"type\":\"link\",\"name\":\"to-file\",\"target\":\"here/file\"},\n        {\"type\":\"link\",\"name\":\"to-folder\",\"target\":\"there\",\"contents\":[{\"error\": \"recursive, not followed\"}        ]}\n    ]}\n,    {\"type\":\"report\",\"directories\":13,\"files\":7}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-lX"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <directory name=\".\">\n        <link name=\"absolute\" target=\"/tmp/linux-cases/there\">\n            <link name=\"back\" target=\"../here\">\n                <file name=\"file\"></file>\n                <link name=\"loop\" target=\".\"><error>recursive, not followed</error>                </link>\n                <link name=\"other\" target=\"../there\"><error>recursive, not followed</error>                </link>\n                <link name=\"up\" target=\"..\"><error>recursive, not followed</error>                </link>\n            </link>\n            <file name=\"data\"></file>\n        </link>\n        <link name=\"broken\" target=\"nowhere\"></link>\n        <directory name=\"here\">\n            <file name=\"file\"></file>\n            <link name=\"loop\" target=\".\"><error>recursive, not followed</error>            </link>\n            <link name=\"other\" target=\"../there\"><error>recursive, not followed</error>            </link>\n            <link name=\"up\" target=\"..\"><error>recursive, not followed</error>            </link>\n        </directory>\n        <link name=\"self\" target=\"self\"></link>\n        <directory name=\"there\">\n            <link name=\"back\" target=\"../here\"><error>recursive, not followed</error>            </link>\n            <file name=\"data\"></file>\n        </directory>\n        <link name=\"to-file\" target=\"here/file\"></link>\n        <link name=\"to-folder\" target=\"there\"><error>recursive, not followed</error>        </link>\n    </directory>\n    <report>\n        <directories>13</directories>\n        <files>7</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--prune",
+            "-l"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- broken -> nowhere\n|-- here\n|   |-- file\n|   `-- other -> ../there\n|       `-- data\n|-- self -> self\n|-- there\n|   `-- data\n`-- to-file -> here/file\n\n4 directories, 6 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "to-folder",
+            "broken"
+          ],
+          "status": 0,
+          "stdout": "to-folder\n|-- back -> ../here\n`-- data\nbroken  [error opening dir]\n\n2 directories, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "to-folder/"
+          ],
+          "status": 0,
+          "stdout": "to-folder/\n|-- back -> ../here\n`-- data\n\n2 directories, 1 file\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "absolute": "link /tmp/linux-cases/there",
+        "broken": "link nowhere",
+        "here": "folder",
+        "here/file": "file 644 time 1767323045 \"text\"",
+        "here/loop": "link .",
+        "here/other": "link ../there",
+        "here/up": "link ..",
+        "self": "link self",
+        "there": "folder",
+        "there/back": "link ../here",
+        "there/data": "file 644 time 1767323045 \"data\"",
+        "to-file": "link here/file",
+        "to-folder": "link there"
+      }
+    },
+    {
+      "name": "odd names",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- \\ leading\n|-- -dash\n|-- <&>\n|-- a\\ b\\ c\n|-- back\\\\slash\n|-- bell\\a\n|-- caf\\303\\251\n|   `-- cr\\303\\250me\n|-- escape\\033[31m\n|-- new\\nline\n|-- nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\n|-- percent%20#?\n|-- quote\"double\n|-- quote'single\n|-- tab\\there\n|-- \\346\\227\\245\\346\\234\\254\n|   `-- \\350\\252\\236\n`-- \\360\\237\\247\\207\\ waffle\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-q"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- \\ leading\n|-- -dash\n|-- <&>\n|-- a\\ b\\ c\n|-- back\\\\slash\n|-- bell\\a\n|-- caf??\n|   `-- cr??me\n|-- escape?[31m\n|-- new\\nline\n|-- nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\n|-- percent%20#?\n|-- quote\"double\n|-- quote'single\n|-- tab\\there\n|-- ??????\n|   `-- ???\n`-- ????\\ waffle\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-N"
+          ],
+          "status": 0,
+          "stdout": ".\n|--  leading\n|-- -dash\n|-- <&>\n|-- a b c\n|-- back\\slash\n|-- bell\u0007\n|-- cafÃ©\n|   `-- crÃ¨me\n|-- escape\u001b[31m\n|-- new\nline\n|-- nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\n|-- percent%20#?\n|-- quote\"double\n|-- quote'single\n|-- tab\there\n|-- æ¥æ¬\n|   `-- èª\n`-- ð§ waffle\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-Q"
+          ],
+          "status": 0,
+          "stdout": "\".\"\n|-- \" leading\"\n|-- \"-dash\"\n|-- \"<&>\"\n|-- \"a b c\"\n|-- \"back\\\\slash\"\n|-- \"bell\\a\"\n|-- \"caf\\303\\251\"\n|   `-- \"cr\\303\\250me\"\n|-- \"escape\\033[31m\"\n|-- \"new\\nline\"\n|-- \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"\n|-- \"percent%20#?\"\n|-- \"quote\\\"double\"\n|-- \"quote'single\"\n|-- \"tab\\there\"\n|-- \"\\346\\227\\245\\346\\234\\254\"\n|   `-- \"\\350\\252\\236\"\n`-- \"\\360\\237\\247\\207 waffle\"\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ  leading\nâââ -dash\nâââ <&>\nâââ a b c\nâââ back\\slash\nâââ bell\\007\nâââ cafÃ©\nâÂ Â  âââ crÃ¨me\nâââ escape\\033[31m\nâââ new\\012line\nâââ nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\nâââ percent%20#?\nâââ quote\"double\nâââ quote'single\nâââ tab\\011here\nâââ æ¥æ¬\nâÂ Â  âââ èª\nâââ ð§ waffle\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-q"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ  leading\nâââ -dash\nâââ <&>\nâââ a b c\nâââ back\\slash\nâââ bell?\nâââ cafÃ©\nâÂ Â  âââ crÃ¨me\nâââ escape?[31m\nâââ new?line\nâââ nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\nâââ percent%20#?\nâââ quote\"double\nâââ quote'single\nâââ tab?here\nâââ æ¥æ¬\nâÂ Â  âââ èª\nâââ ð§ waffle\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-N"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ  leading\nâââ -dash\nâââ <&>\nâââ a b c\nâââ back\\slash\nâââ bell\u0007\nâââ cafÃ©\nâÂ Â  âââ crÃ¨me\nâââ escape\u001b[31m\nâââ new\nline\nâââ nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\nâââ percent%20#?\nâââ quote\"double\nâââ quote'single\nâââ tab\there\nâââ æ¥æ¬\nâÂ Â  âââ èª\nâââ ð§ waffle\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-Q"
+          ],
+          "status": 0,
+          "stdout": "\".\"\nâââ \" leading\"\nâââ \"-dash\"\nâââ \"<&>\"\nâââ \"a b c\"\nâââ \"back\\slash\"\nâââ \"bell\\007\"\nâââ \"cafÃ©\"\nâÂ Â  âââ \"crÃ¨me\"\nâââ \"escape\\033[31m\"\nâââ \"new\\012line\"\nâââ \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"\nâââ \"percent%20#?\"\nâââ \"quote\"double\"\nâââ \"quote'single\"\nâââ \"tab\\011here\"\nâââ \"æ¥æ¬\"\nâÂ Â  âââ \"èª\"\nâââ \"ð§ waffle\"\n\n3 directories, 16 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"file\",\"name\":\" leading\"},\n        {\"type\":\"file\",\"name\":\"-dash\"},\n        {\"type\":\"file\",\"name\":\"<&>\"},\n        {\"type\":\"file\",\"name\":\"a b c\"},\n        {\"type\":\"file\",\"name\":\"back\\\\slash\"},\n        {\"type\":\"file\",\"name\":\"bell\\u0007\"},\n        {\"type\":\"directory\",\"name\":\"cafÃ©\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"crÃ¨me\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"escape\\u001b[31m\"},\n        {\"type\":\"file\",\"name\":\"new\\nline\"},\n        {\"type\":\"file\",\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"},\n        {\"type\":\"file\",\"name\":\"percent%20#?\"},\n        {\"type\":\"file\",\"name\":\"quote\\\"double\"},\n        {\"type\":\"file\",\"name\":\"quote'single\"},\n        {\"type\":\"file\",\"name\":\"tab\\there\"},\n        {\"type\":\"directory\",\"name\":\"æ¥æ¬\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"èª\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"ð§ waffle\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":3,\"files\":16}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-X"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tree>\n    <directory name=\".\">\n        <file name=\" leading\"></file>\n        <file name=\"-dash\"></file>\n        <file name=\"&lt;&amp;&gt;\"></file>\n        <file name=\"a b c\"></file>\n        <file name=\"back\\slash\"></file>\n        <file name=\"bell\u0007\"></file>\n        <directory name=\"cafÃ©\">\n            <file name=\"crÃ¨me\"></file>\n        </directory>\n        <file name=\"escape\u001b[31m\"></file>\n        <file name=\"new\nline\"></file>\n        <file name=\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"></file>\n        <file name=\"percent%20#?\"></file>\n        <file name=\"quote&quot;double\"></file>\n        <file name=\"quote'single\"></file>\n        <file name=\"tab\there\"></file>\n        <directory name=\"æ¥æ¬\">\n            <file name=\"èª\"></file>\n        </directory>\n        <file name=\"ð§ waffle\"></file>\n    </directory>\n    <report>\n        <directories>3</directories>\n        <files>16</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            "https://example.com/files"
+          ],
+          "status": 0,
+          "stdout": "<!DOCTYPE html>\n<html>\n<head>\n <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\">\n <meta name=\"Author\" content=\"Made by 'tree'\">\n <meta name=\"GENERATOR\" content=\"tree v2.3.2 Â© 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\">\n <title>Directory Tree</title>\n <style type=\"text/css\">\n  BODY { font-family : monospace, sans-serif;  color: black;}\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\n  A:active  { margin : 0px; padding : 0px;}\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\n  .NORM  { color: black;  }\n  .FIFO  { color: purple; }\n  .CHAR  { color: yellow; }\n  .DIR   { color: blue;   }\n  .BLOCK { color: yellow; }\n  .LINK  { color: aqua;   }\n  .SOCK  { color: fuchsia;}\n  .EXEC  { color: green;  }\n </style>\n</head>\n<body>\n\t<h1>Directory Tree</h1><p>\n\t<a href=\"https://example.com/files./\">.</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./%20leading\"> leading</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./-dash\">-dash</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./%3C%26%3E\">&lt;&amp;&gt;</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./a%20b%20c\">a b c</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./back%5Cslash\">back\\slash</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./bell%07\">bell\u0007</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./caf%FFFFFFC3%FFFFFFA9/\">cafÃ©</a><br>\n\tâÂ Â &nbsp;âââ&nbsp;<a href=\"https://example.com/files./caf%FFFFFFC3%FFFFFFA9/cr%FFFFFFC3%FFFFFFA8me\">crÃ¨me</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./escape%1B%5B31m\">escape\u001b[31m</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./new%0Aline\">new\nline</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\">nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./percent%2520%23%3F\">percent%20#?</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./quote%22double\">quote&quot;double</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./quote%27single\">quote'single</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./tab%09here\">tab\there</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./%FFFFFFE6%FFFFFF97%FFFFFFA5%FFFFFFE6%FFFFFF9C%FFFFFFAC/\">æ¥æ¬</a><br>\n\tâÂ Â &nbsp;âââ&nbsp;<a href=\"https://example.com/files./%FFFFFFE6%FFFFFF97%FFFFFFA5%FFFFFFE6%FFFFFF9C%FFFFFFAC/%FFFFFFE8%FFFFFFAA%FFFFFF9E\">èª</a><br>\n\tâââ&nbsp;<a href=\"https://example.com/files./%FFFFFFF0%FFFFFF9F%FFFFFFA7%FFFFFF87%20waffle\">ð§ waffle</a><br>\n<br><br><p>\n\n3 directories, 16 files\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 Â© 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft Â© 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft Â© 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support Â© 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"file\",\"name\":\" leading\"},\n        {\"type\":\"file\",\"name\":\"-dash\"},\n        {\"type\":\"file\",\"name\":\"<&>\"},\n        {\"type\":\"file\",\"name\":\"a b c\"},\n        {\"type\":\"file\",\"name\":\"back\\\\slash\"},\n        {\"type\":\"file\",\"name\":\"bell\\u0007\"},\n        {\"type\":\"directory\",\"name\":\"cafÃ©\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"crÃ¨me\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"escape\\u001b[31m\"},\n        {\"type\":\"file\",\"name\":\"new\\nline\"},\n        {\"type\":\"file\",\"name\":\"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\"},\n        {\"type\":\"file\",\"name\":\"percent%20#?\"},\n        {\"type\":\"file\",\"name\":\"quote\\\"double\"},\n        {\"type\":\"file\",\"name\":\"quote'single\"},\n        {\"type\":\"file\",\"name\":\"tab\\there\"},\n        {\"type\":\"directory\",\"name\":\"æ¥æ¬\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"èª\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"ð§ waffle\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":3,\"files\":16}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            "."
+          ],
+          "status": 0,
+          "stdout": "<!DOCTYPE html>\n<html>\n<head>\n <meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\">\n <meta name=\"Author\" content=\"Made by 'tree'\">\n <meta name=\"GENERATOR\" content=\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\">\n <title>Directory Tree</title>\n <style type=\"text/css\">\n  BODY { font-family : monospace, sans-serif;  color: black;}\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\n  A:active  { margin : 0px; padding : 0px;}\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\n  .NORM  { color: black;  }\n  .FIFO  { color: purple; }\n  .CHAR  { color: yellow; }\n  .DIR   { color: blue;   }\n  .BLOCK { color: yellow; }\n  .LINK  { color: aqua;   }\n  .SOCK  { color: fuchsia;}\n  .EXEC  { color: green;  }\n </style>\n</head>\n<body>\n\t<h1>Directory Tree</h1><p>\n\t<a href=\"../\">.</a><br>\n\t|--&nbsp;<a href=\"../%20leading\"> leading</a><br>\n\t|--&nbsp;<a href=\"../-dash\">-dash</a><br>\n\t|--&nbsp;<a href=\"../%3C%26%3E\">&lt;&amp;&gt;</a><br>\n\t|--&nbsp;<a href=\"../a%20b%20c\">a b c</a><br>\n\t|--&nbsp;<a href=\"../back%5Cslash\">back\\slash</a><br>\n\t|--&nbsp;<a href=\"../bell%07\">bell\u0007</a><br>\n\t|--&nbsp;<a href=\"../caf%FFFFFFC3%FFFFFFA9/\">cafÃ©</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"../caf%FFFFFFC3%FFFFFFA9/cr%FFFFFFC3%FFFFFFA8me\">crÃ¨me</a><br>\n\t|--&nbsp;<a href=\"../escape%1B%5B31m\">escape\u001b[31m</a><br>\n\t|--&nbsp;<a href=\"../new%0Aline\">new\nline</a><br>\n\t|--&nbsp;<a href=\"../nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\">nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn</a><br>\n\t|--&nbsp;<a href=\"../percent%2520%23%3F\">percent%20#?</a><br>\n\t|--&nbsp;<a href=\"../quote%22double\">quote&quot;double</a><br>\n\t|--&nbsp;<a href=\"../quote%27single\">quote'single</a><br>\n\t|--&nbsp;<a href=\"../tab%09here\">tab\there</a><br>\n\t|--&nbsp;<a href=\"../%FFFFFFE6%FFFFFF97%FFFFFFA5%FFFFFFE6%FFFFFF9C%FFFFFFAC/\">æ¥æ¬</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"../%FFFFFFE6%FFFFFF97%FFFFFFA5%FFFFFFE6%FFFFFF9C%FFFFFFAC/%FFFFFFE8%FFFFFFAA%FFFFFF9E\">èª</a><br>\n\t`--&nbsp;<a href=\"../%FFFFFFF0%FFFFFF9F%FFFFFFA7%FFFFFF87%20waffle\">ð§ waffle</a><br>\n<br><br><p>\n\n3 directories, 16 files\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--",
+            "-dash"
+          ],
+          "status": 0,
+          "stdout": "-dash  [error opening dir]\n\n0 directories, 1 file\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        " leading": "file 644 time 1767323045 \"\"",
+        "-dash": "file 644 time 1767323045 \"\"",
+        "<&>": "file 644 time 1767323045 \"\"",
+        "a b c": "file 644 time 1767323045 \"\"",
+        "back\\slash": "file 644 time 1767323045 \"\"",
+        "bell\u0007": "file 644 time 1767323045 \"\"",
+        "café": "folder",
+        "café/crème": "file 644 time 1767323045 \"\"",
+        "escape\u001b[31m": "file 644 time 1767323045 \"\"",
+        "new\nline": "file 644 time 1767323045 \"\"",
+        "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn": "file 644 time 1767323045 \"\"",
+        "percent%20#?": "file 644 time 1767323045 \"\"",
+        "quote\"double": "file 644 time 1767323045 \"\"",
+        "quote'single": "file 644 time 1767323045 \"\"",
+        "tab\there": "file 644 time 1767323045 \"\"",
+        "日本": "folder",
+        "日本/語": "file 644 time 1767323045 \"\"",
+        "🧇 waffle": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "line drawing",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- a\n|   |-- b\n|   `-- c\n|       `-- d\n`-- e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ a\nâÂ Â  âââ b\nâÂ Â  âââ c\nâÂ Â      âââ d\nâââ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-A"
+          ],
+          "status": 0,
+          "stdout": ".\n\u001b(0tqq\u001b(B a\n\u001b(0x  \u001b(B \u001b(0tqq\u001b(B b\n\u001b(0x  \u001b(B \u001b(0mqq\u001b(B c\n\u001b(0x  \u001b(B     \u001b(0mqq\u001b(B d\n\u001b(0mqq\u001b(B e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-S"
+          ],
+          "status": 0,
+          "stdout": ".\nÃÄÄ a\n³   ÃÄÄ b\n³   ÀÄÄ c\n³       ÀÄÄ d\nÀÄÄ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--charset",
+            "ascii"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- a\n|   |-- b\n|   `-- c\n|       `-- d\n`-- e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--charset=UTF-8"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ a\nâÂ Â  âââ b\nâÂ Â  âââ c\nâÂ Â      âââ d\nâââ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--charset=Shift_JIS"
+          ],
+          "status": 0,
+          "stdout": ".\n¥ a\n    ¥ b\n    ¤ c\n        ¤ d\n¤ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--charset=KOI8-R"
+          ],
+          "status": 0,
+          "stdout": ".\n a\n    b\n    c\n        d\n e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ a\nâÂ Â  âââ b\nâÂ Â  âââ c\nâÂ Â      âââ d\nâââ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-i"
+          ],
+          "status": 0,
+          "stdout": ".\na\nb\nc\nd\ne\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ a\nâÂ Â  âââ b\nâÂ Â  âââ c\nâÂ Â      âââ d\nâââ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ a\nâÂ Â  âââ b\nâÂ Â  âââ c\nâÂ Â      âââ d\nâââ e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- a\n|   |-- b\n|   `-- c\n|       `-- d\n`-- e\n\n3 directories, 3 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "a": "folder",
+        "a/b": "file 644 time 1767323045 \"\"",
+        "a/c": "folder",
+        "a/c/d": "file 644 time 1767323045 \"\"",
+        "e": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "colors in a pipe",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- absolute -> /tmp/linux-cases/there\n|-- bin\n|   `-- run.sh\n|-- broken -> nowhere\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n|-- here\n|   |-- file\n|   |-- loop -> .\n|   |-- other -> ../there\n|   `-- up -> ..\n|-- self -> self\n|-- src\n|   |-- deep\n|   |   `-- er\n|   |       `-- still\n|   |           `-- leaf.txt\n|   |-- main.c\n|   |-- util.c\n|   `-- util.h\n|-- there\n|   |-- back -> ../here\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C"
+          ],
+          "status": 0,
+          "stdout": "\u001b[01;34m.\u001b[0m\n|-- \u001b[00mMakefile\u001b[0m\n|-- \u001b[00mREADME.md\u001b[0m\n|-- \u001b[01;36mabsolute\u001b[0m -> \u001b[01;34m/tmp/linux-cases/there\u001b[0m\n|-- \u001b[01;34mbin\u001b[0m\n|   `-- \u001b[01;32mrun.sh\u001b[0m\n|-- \u001b[40;31;01mbroken\u001b[0m -> \u001b[05;37;41mnowhere\u001b[0m\n|-- \u001b[01;31mbuild.tar.gz\u001b[0m\n|-- \u001b[01;34mdocs\u001b[0m\n|   |-- \u001b[00mguide.md\u001b[0m\n|   `-- \u001b[01;34mimages\u001b[0m\n|       `-- \u001b[00mlogo.png\u001b[0m\n|-- \u001b[01;34mhere\u001b[0m\n|   |-- \u001b[00mfile\u001b[0m\n|   |-- \u001b[01;36mloop\u001b[0m -> \u001b[01;34m.\u001b[0m\n|   |-- \u001b[01;36mother\u001b[0m -> \u001b[01;34m../there\u001b[0m\n|   `-- \u001b[01;36mup\u001b[0m -> \u001b[01;34m..\u001b[0m\n|-- \u001b[40;31;01mself\u001b[0m -> \u001b[05;37;41mself\u001b[0m\n|-- \u001b[01;34msrc\u001b[0m\n|   |-- \u001b[01;34mdeep\u001b[0m\n|   |   `-- \u001b[01;34mer\u001b[0m\n|   |       `-- \u001b[01;34mstill\u001b[0m\n|   |           `-- \u001b[00mleaf.txt\u001b[0m\n|   |-- \u001b[33mmain.c\u001b[0m\n|   |-- \u001b[33mutil.c\u001b[0m\n|   `-- \u001b[00mutil.h\u001b[0m\n|-- \u001b[01;34mthere\u001b[0m\n|   |-- \u001b[01;36mback\u001b[0m -> \u001b[01;34m../here\u001b[0m\n|   `-- \u001b[00mdata\u001b[0m\n|-- \u001b[01;36mto-file\u001b[0m -> \u001b[00mhere/file\u001b[0m\n`-- \u001b[01;36mto-folder\u001b[0m -> \u001b[01;34mthere\u001b[0m\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C",
+            "-n"
+          ],
+          "status": 0,
+          "stdout": "\u001b[01;34m.\u001b[0m\n|-- \u001b[00mMakefile\u001b[0m\n|-- \u001b[00mREADME.md\u001b[0m\n|-- \u001b[01;36mabsolute\u001b[0m -> \u001b[01;34m/tmp/linux-cases/there\u001b[0m\n|-- \u001b[01;34mbin\u001b[0m\n|   `-- \u001b[01;32mrun.sh\u001b[0m\n|-- \u001b[40;31;01mbroken\u001b[0m -> \u001b[05;37;41mnowhere\u001b[0m\n|-- \u001b[01;31mbuild.tar.gz\u001b[0m\n|-- \u001b[01;34mdocs\u001b[0m\n|   |-- \u001b[00mguide.md\u001b[0m\n|   `-- \u001b[01;34mimages\u001b[0m\n|       `-- \u001b[00mlogo.png\u001b[0m\n|-- \u001b[01;34mhere\u001b[0m\n|   |-- \u001b[00mfile\u001b[0m\n|   |-- \u001b[01;36mloop\u001b[0m -> \u001b[01;34m.\u001b[0m\n|   |-- \u001b[01;36mother\u001b[0m -> \u001b[01;34m../there\u001b[0m\n|   `-- \u001b[01;36mup\u001b[0m -> \u001b[01;34m..\u001b[0m\n|-- \u001b[40;31;01mself\u001b[0m -> \u001b[05;37;41mself\u001b[0m\n|-- \u001b[01;34msrc\u001b[0m\n|   |-- \u001b[01;34mdeep\u001b[0m\n|   |   `-- \u001b[01;34mer\u001b[0m\n|   |       `-- \u001b[01;34mstill\u001b[0m\n|   |           `-- \u001b[00mleaf.txt\u001b[0m\n|   |-- \u001b[33mmain.c\u001b[0m\n|   |-- \u001b[33mutil.c\u001b[0m\n|   `-- \u001b[00mutil.h\u001b[0m\n|-- \u001b[01;34mthere\u001b[0m\n|   |-- \u001b[01;36mback\u001b[0m -> \u001b[01;34m../here\u001b[0m\n|   `-- \u001b[00mdata\u001b[0m\n|-- \u001b[01;36mto-file\u001b[0m -> \u001b[00mhere/file\u001b[0m\n`-- \u001b[01;36mto-folder\u001b[0m -> \u001b[01;34mthere\u001b[0m\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C"
+          ],
+          "status": 0,
+          "stdout": "\u001b[35m.\u001b[0m\n|-- Makefile\n|-- README.md\n|-- \u001b[35mabsolute\u001b[0m -> \u001b[35m/tmp/linux-cases/there\u001b[0m\n|-- \u001b[35mbin\u001b[0m\n|   `-- run.sh\n|-- broken -> nowhere\n|-- build.tar.gz\n|-- \u001b[35mdocs\u001b[0m\n|   |-- guide.md\n|   `-- \u001b[35mimages\u001b[0m\n|       `-- logo.png\n|-- \u001b[35mhere\u001b[0m\n|   |-- file\n|   |-- \u001b[35mloop\u001b[0m -> \u001b[35m.\u001b[0m\n|   |-- \u001b[35mother\u001b[0m -> \u001b[35m../there\u001b[0m\n|   `-- \u001b[35mup\u001b[0m -> \u001b[35m..\u001b[0m\n|-- self -> self\n|-- \u001b[35msrc\u001b[0m\n|   |-- \u001b[35mdeep\u001b[0m\n|   |   `-- \u001b[35mer\u001b[0m\n|   |       `-- \u001b[35mstill\u001b[0m\n|   |           `-- leaf.txt\n|   |-- main.c\n|   |-- util.c\n|   `-- util.h\n|-- \u001b[35mthere\u001b[0m\n|   |-- \u001b[35mback\u001b[0m -> \u001b[35m../here\u001b[0m\n|   `-- data\n|-- to-file -> here/file\n`-- \u001b[35mto-folder\u001b[0m -> \u001b[35mthere\u001b[0m\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C"
+          ],
+          "status": 0,
+          "stdout": "\u001b[36m.\u001b[0m\n|-- Makefile\n|-- README.md\n|-- absolute -> \u001b[36m/tmp/linux-cases/there\u001b[0m\n|-- \u001b[36mbin\u001b[0m\n|   `-- run.sh\n|-- broken -> nowhere\n|-- build.tar.gz\n|-- \u001b[36mdocs\u001b[0m\n|   |-- guide.md\n|   `-- \u001b[36mimages\u001b[0m\n|       `-- logo.png\n|-- \u001b[36mhere\u001b[0m\n|   |-- file\n|   |-- loop -> \u001b[36m.\u001b[0m\n|   |-- other -> \u001b[36m../there\u001b[0m\n|   `-- up -> \u001b[36m..\u001b[0m\n|-- self -> self\n|-- \u001b[36msrc\u001b[0m\n|   |-- \u001b[36mdeep\u001b[0m\n|   |   `-- \u001b[36mer\u001b[0m\n|   |       `-- \u001b[36mstill\u001b[0m\n|   |           `-- leaf.txt\n|   |-- main.c\n|   |-- util.c\n|   `-- util.h\n|-- \u001b[36mthere\u001b[0m\n|   |-- back -> \u001b[36m../here\u001b[0m\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> \u001b[36mthere\u001b[0m\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C"
+          ],
+          "status": 0,
+          "stdout": "\u001b[01;34m.\u001b[0m\n|-- \u001b[00mMakefile\u001b[0m\n|-- \u001b[00mREADME.md\u001b[0m\n|-- \u001b[01;36mabsolute\u001b[0m -> \u001b[01;34m/tmp/linux-cases/there\u001b[0m\n|-- \u001b[01;34mbin\u001b[0m\n|   `-- \u001b[01;32mrun.sh\u001b[0m\n|-- \u001b[40;31;01mbroken\u001b[0m -> \u001b[00mnowhere\u001b[0m\n|-- \u001b[01;31mbuild.tar.gz\u001b[0m\n|-- \u001b[01;34mdocs\u001b[0m\n|   |-- \u001b[00mguide.md\u001b[0m\n|   `-- \u001b[01;34mimages\u001b[0m\n|       `-- \u001b[00mlogo.png\u001b[0m\n|-- \u001b[01;34mhere\u001b[0m\n|   |-- \u001b[00mfile\u001b[0m\n|   |-- \u001b[01;36mloop\u001b[0m -> \u001b[01;34m.\u001b[0m\n|   |-- \u001b[01;36mother\u001b[0m -> \u001b[01;34m../there\u001b[0m\n|   `-- \u001b[01;36mup\u001b[0m -> \u001b[01;34m..\u001b[0m\n|-- \u001b[40;31;01mself\u001b[0m -> \u001b[00mself\u001b[0m\n|-- \u001b[01;34msrc\u001b[0m\n|   |-- \u001b[01;34mdeep\u001b[0m\n|   |   `-- \u001b[01;34mer\u001b[0m\n|   |       `-- \u001b[01;34mstill\u001b[0m\n|   |           `-- \u001b[00mleaf.txt\u001b[0m\n|   |-- \u001b[00mmain.c\u001b[0m\n|   |-- \u001b[00mutil.c\u001b[0m\n|   `-- \u001b[00mutil.h\u001b[0m\n|-- \u001b[01;34mthere\u001b[0m\n|   |-- \u001b[01;36mback\u001b[0m -> \u001b[01;34m../here\u001b[0m\n|   `-- \u001b[00mdata\u001b[0m\n|-- \u001b[01;36mto-file\u001b[0m -> \u001b[00mhere/file\u001b[0m\n`-- \u001b[01;36mto-folder\u001b[0m -> \u001b[01;34mthere\u001b[0m\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": "\u001b[01;34m.\u001b[0m\n|-- \u001b[00mMakefile\u001b[0m\n|-- \u001b[00mREADME.md\u001b[0m\n|-- \u001b[01;36mabsolute\u001b[0m -> \u001b[01;34m/tmp/linux-cases/there\u001b[0m\n|-- \u001b[01;34mbin\u001b[0m\n|   `-- \u001b[01;32mrun.sh\u001b[0m\n|-- \u001b[40;31;01mbroken\u001b[0m -> \u001b[00mnowhere\u001b[0m\n|-- \u001b[01;31mbuild.tar.gz\u001b[0m\n|-- \u001b[01;34mdocs\u001b[0m\n|   |-- \u001b[00mguide.md\u001b[0m\n|   `-- \u001b[01;34mimages\u001b[0m\n|       `-- \u001b[00mlogo.png\u001b[0m\n|-- \u001b[01;34mhere\u001b[0m\n|   |-- \u001b[00mfile\u001b[0m\n|   |-- \u001b[01;36mloop\u001b[0m -> \u001b[01;34m.\u001b[0m\n|   |-- \u001b[01;36mother\u001b[0m -> \u001b[01;34m../there\u001b[0m\n|   `-- \u001b[01;36mup\u001b[0m -> \u001b[01;34m..\u001b[0m\n|-- \u001b[40;31;01mself\u001b[0m -> \u001b[00mself\u001b[0m\n|-- \u001b[01;34msrc\u001b[0m\n|   |-- \u001b[01;34mdeep\u001b[0m\n|   |   `-- \u001b[01;34mer\u001b[0m\n|   |       `-- \u001b[01;34mstill\u001b[0m\n|   |           `-- \u001b[00mleaf.txt\u001b[0m\n|   |-- \u001b[00mmain.c\u001b[0m\n|   |-- \u001b[00mutil.c\u001b[0m\n|   `-- \u001b[00mutil.h\u001b[0m\n|-- \u001b[01;34mthere\u001b[0m\n|   |-- \u001b[01;36mback\u001b[0m -> \u001b[01;34m../here\u001b[0m\n|   `-- \u001b[00mdata\u001b[0m\n|-- \u001b[01;36mto-file\u001b[0m -> \u001b[00mhere/file\u001b[0m\n`-- \u001b[01;36mto-folder\u001b[0m -> \u001b[01;34mthere\u001b[0m\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- absolute -> /tmp/linux-cases/there\n|-- bin\n|   `-- run.sh\n|-- broken -> nowhere\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n|-- here\n|   |-- file\n|   |-- loop -> .\n|   |-- other -> ../there\n|   `-- up -> ..\n|-- self -> self\n|-- src\n|   |-- deep\n|   |   `-- er\n|   |       `-- still\n|   |           `-- leaf.txt\n|   |-- main.c\n|   |-- util.c\n|   `-- util.h\n|-- there\n|   |-- back -> ../here\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- Makefile\n|-- README.md\n|-- absolute -> /tmp/linux-cases/there\n|-- bin\n|   `-- run.sh\n|-- broken -> nowhere\n|-- build.tar.gz\n|-- docs\n|   |-- guide.md\n|   `-- images\n|       `-- logo.png\n|-- here\n|   |-- file\n|   |-- loop -> .\n|   |-- other -> ../there\n|   `-- up -> ..\n|-- self -> self\n|-- src\n|   |-- deep\n|   |   `-- er\n|   |       `-- still\n|   |           `-- leaf.txt\n|   |-- main.c\n|   |-- util.c\n|   `-- util.h\n|-- there\n|   |-- back -> ../here\n|   `-- data\n|-- to-file -> here/file\n`-- to-folder -> there\n\n16 directories, 15 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C",
+            "--version"
+          ],
+          "status": 0,
+          "stdout": "tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        ".config": "folder",
+        ".config/settings.json": "file 644 time 1767323045 \"{}\"",
+        ".hidden": "file 644 time 1767323045 \"\"",
+        "Makefile": "file 644 time 1767323045 \"all:\\n\"",
+        "README.md": "file 644 time 1767323045 \"# Project\\n\"",
+        "absolute": "link /tmp/linux-cases/there",
+        "bin": "folder",
+        "bin/run.sh": "file 755 time 1767323045 \"#!/bin/sh\\n\"",
+        "broken": "link nowhere",
+        "build.tar.gz": "file 644 time 1767323045 \"\"",
+        "docs": "folder",
+        "docs/guide.md": "file 644 time 1767323045 \"\"",
+        "docs/images": "folder",
+        "docs/images/logo.png": "file 644 time 1767323045 \"PNG\\u0000ÿ\"",
+        "here": "folder",
+        "here/file": "file 644 time 1767323045 \"text\"",
+        "here/loop": "link .",
+        "here/other": "link ../there",
+        "here/up": "link ..",
+        "self": "link self",
+        "src": "folder",
+        "src/deep": "folder",
+        "src/deep/er": "folder",
+        "src/deep/er/still": "folder",
+        "src/deep/er/still/leaf.txt": "file 644 time 1767323045 \"leaf\\n\"",
+        "src/main.c": "file 644 time 1767323045 \"int main(void) { return 0; }\\n\"",
+        "src/util.c": "file 644 time 1767323045 \"\"",
+        "src/util.h": "file 644 time 1767323045 \"\"",
+        "there": "folder",
+        "there/back": "link ../here",
+        "there/data": "file 644 time 1767323045 \"data\"",
+        "to-file": "link here/file",
+        "to-folder": "link there"
+      }
+    },
+    {
+      "name": "ignored by Git",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "-a",
+            "--gitignore"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- .git\n|   `-- info\n|       `-- exclude\n|-- .gitignore\n|-- keep.o\n|-- other.tmp\n`-- src\n    |-- .gitignore\n    |-- build\n    |   `-- kept\n    `-- two.txt\n\n5 directories, 7 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--gitignore",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "src\n|-- build\n|   `-- kept\n|-- cache\n|   `-- x\n`-- two.txt\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-a"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- .git\n|   `-- info\n|       `-- exclude\n|-- .gitignore\n|-- build\n|   `-- out\n|-- drop.o\n|-- keep.o\n|-- logs\n|   `-- today\n|-- note.local\n|-- other.tmp\n`-- src\n    |-- .gitignore\n    |-- build\n    |   `-- kept\n    |-- cache\n    |   `-- x\n    |-- one.tmp\n    |-- part.o\n    `-- two.txt\n\n8 directories, 14 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--gitfile",
+            "src/.gitignore"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- keep.o\n`-- src\n    |-- build\n    |   `-- kept\n    `-- two.txt\n\n3 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--gitfile=absent"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Could not load gitignore file\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--gitignore",
+            "--prune"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- keep.o\n|-- other.tmp\n`-- src\n    |-- build\n    |   `-- kept\n    `-- two.txt\n\n3 directories, 4 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--gitignore",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"file\",\"name\":\"keep.o\"},\n        {\"type\":\"file\",\"name\":\"other.tmp\"},\n        {\"type\":\"directory\",\"name\":\"src\",\"contents\":[\n            {\"type\":\"directory\",\"name\":\"build\",\"contents\":[\n                {\"type\":\"file\",\"name\":\"kept\"}\n            ]},\n            {\"type\":\"file\",\"name\":\"two.txt\"}\n        ]}\n    ]}\n,    {\"type\":\"report\",\"directories\":3,\"files\":4}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--gitignore",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "src\n|-- build\n|   `-- kept\n|-- cache\n|   `-- x\n`-- two.txt\n\n3 directories, 3 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        ".git": "folder",
+        ".git/info": "folder",
+        ".git/info/exclude": "file 644 time 1767323045 \"*.local\\n\"",
+        ".gitignore": "file 644 time 1767323045 \"# comment\\n*.o\\n/build\\n!keep.o\\ntrailing \\\\ \\n**/cache\\nlogs/\\n\"",
+        "build": "folder",
+        "build/out": "file 644 time 1767323045 \"\"",
+        "drop.o": "file 644 time 1767323045 \"\"",
+        "keep.o": "file 644 time 1767323045 \"\"",
+        "logs": "folder",
+        "logs/today": "file 644 time 1767323045 \"\"",
+        "note.local": "file 644 time 1767323045 \"\"",
+        "other.tmp": "file 644 time 1767323045 \"\"",
+        "src": "folder",
+        "src/.gitignore": "file 644 time 1767323045 \"*.tmp\\n\"",
+        "src/build": "folder",
+        "src/build/kept": "file 644 time 1767323045 \"\"",
+        "src/cache": "folder",
+        "src/cache/x": "file 644 time 1767323045 \"\"",
+        "src/one.tmp": "file 644 time 1767323045 \"\"",
+        "src/part.o": "file 644 time 1767323045 \"\"",
+        "src/two.txt": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "described by .info",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "--info"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- README.md\n|    [ Read this first.\n|-- elsewhere.info\n|-- lib\n|    [ Two names,\n|    [ two lines.\n|   `-- x\n`-- src\n     [ Two names,\n     [ two lines.\n    |-- local.h\n    |    [ From the inner file.\n    `-- main.c\n\n3 directories, 5 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--info"
+          ],
+          "status": 0,
+          "stdout": ".\nâââ README.md\nâÂ Â   { Read this first.\nâââ elsewhere.info\nâââ lib\nâÂ Â   â§ Two names,\nâÂ Â   â© two lines.\nâÂ Â  âââ x\nâââ src\n     â§ Two names,\n     â© two lines.\n    âââ local.h\n    âÂ Â   { From the inner file.\n    âââ main.c\n\n3 directories, 5 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--info",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "src\n|-- local.h\n|    [ From the inner file.\n`-- main.c\n\n1 directory, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--infofile",
+            "elsewhere.info"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- README.md\n|    [ Read this first.\n|-- elsewhere.info\n|-- lib\n|    [ Two names,\n|    [ two lines.\n|   `-- x\n`-- src\n     [ Two names,\n     [ two lines.\n    |-- local.h\n    |    [ From the inner file.\n    `-- main.c\n\n3 directories, 5 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--infofile=absent"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Could not load infofile\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--info",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"file\",\"name\":\"README.md\",\"info\":\"Read this first.\"},\n        {\"type\":\"file\",\"name\":\"elsewhere.info\"},\n        {\"type\":\"directory\",\"name\":\"lib\",\"info\":\"Two names,\\ntwo lines.\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"x\"}\n        ]},\n        {\"type\":\"directory\",\"name\":\"src\",\"info\":\"Two names,\\ntwo lines.\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"local.h\",\"info\":\"From the inner file.\"},\n            {\"type\":\"file\",\"name\":\"main.c\"}\n        ]}\n    ]}\n,    {\"type\":\"report\",\"directories\":3,\"files\":5}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--info",
+            "-X"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <directory name=\".\">\n        <file name=\"README.md\" info=\"Read this first.\"></file>\n        <file name=\"elsewhere.info\"></file>\n        <directory name=\"lib\" info=\"Two names,\ntwo lines.\">\n            <file name=\"x\"></file>\n        </directory>\n        <directory name=\"src\" info=\"Two names,\ntwo lines.\">\n            <file name=\"local.h\" info=\"From the inner file.\"></file>\n            <file name=\"main.c\"></file>\n        </directory>\n    </directory>\n    <report>\n        <directories>3</directories>\n        <files>5</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--info",
+            "-H",
+            "."
+          ],
+          "status": 0,
+          "stdout": "<!DOCTYPE html>\n<html>\n<head>\n <meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\">\n <meta name=\"Author\" content=\"Made by 'tree'\">\n <meta name=\"GENERATOR\" content=\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\">\n <title>Directory Tree</title>\n <style type=\"text/css\">\n  BODY { font-family : monospace, sans-serif;  color: black;}\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\n  A:active  { margin : 0px; padding : 0px;}\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\n  .NORM  { color: black;  }\n  .FIFO  { color: purple; }\n  .CHAR  { color: yellow; }\n  .DIR   { color: blue;   }\n  .BLOCK { color: yellow; }\n  .LINK  { color: aqua;   }\n  .SOCK  { color: fuchsia;}\n  .EXEC  { color: green;  }\n </style>\n</head>\n<body>\n\t<h1>Directory Tree</h1><p>\n\t<a href=\"../\">.</a><br>\n\t|--&nbsp;<a title=\"Read this first.\" href=\"../README.md\">README.md</a><br>\n\t|--&nbsp;<a href=\"../elsewhere.info\">elsewhere.info</a><br>\n\t|--&nbsp;<a title=\"Two names,\ntwo lines.\" href=\"../lib/\">lib</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"../lib/x\">x</a><br>\n\t`--&nbsp;<a title=\"Two names,\ntwo lines.\" href=\"../src/\">src</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a title=\"From the inner file.\" href=\"../src/local.h\">local.h</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"../src/main.c\">main.c</a><br>\n<br><br><p>\n\n3 directories, 5 files\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        ".info": "file 644 time 1767323045 \"# comment\\nREADME.md\\n\\tRead this first.\\nsrc\\nlib\\n\\tTwo names,\\n\\ttwo lines.\\n*.c\\n\\tOne\\n\\tTwo\\n\\tThree\\n\\tFour\\n\"",
+        "README.md": "file 644 time 1767323045 \"\"",
+        "elsewhere.info": "file 644 time 1767323045 \"x\\n\\tNamed by an option.\\n\"",
+        "lib": "folder",
+        "lib/x": "file 644 time 1767323045 \"\"",
+        "src": "folder",
+        "src/.info": "file 644 time 1767323045 \"local.h\\n\\tFrom the inner file.\\n\"",
+        "src/local.h": "file 644 time 1767323045 \"\"",
+        "src/main.c": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "JSON, XML and HTML",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"file\",\"name\":\"Makefile\"},\n        {\"type\":\"file\",\"name\":\"README.md\"},\n        {\"type\":\"directory\",\"name\":\"bin\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"run.sh\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"build.tar.gz\"},\n        {\"type\":\"directory\",\"name\":\"docs\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"guide.md\"},\n            {\"type\":\"directory\",\"name\":\"images\",\"contents\":[\n                {\"type\":\"file\",\"name\":\"logo.png\"}\n            ]}\n        ]},\n        {\"type\":\"file\",\"name\":\"intro.html\"},\n        {\"type\":\"file\",\"name\":\"outro.html\"},\n        {\"type\":\"directory\",\"name\":\"src\",\"contents\":[\n            {\"type\":\"directory\",\"name\":\"deep\",\"contents\":[\n                {\"type\":\"directory\",\"name\":\"er\",\"contents\":[\n                    {\"type\":\"directory\",\"name\":\"still\",\"contents\":[\n                        {\"type\":\"file\",\"name\":\"leaf.txt\"}\n                    ]}\n                ]}\n            ]},\n            {\"type\":\"file\",\"name\":\"main.c\"},\n            {\"type\":\"file\",\"name\":\"util.c\"},\n            {\"type\":\"file\",\"name\":\"util.h\"}\n        ]}\n    ]}\n,    {\"type\":\"report\",\"directories\":8,\"files\":12}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-Ji",
+            "--noreport"
+          ],
+          "status": 0,
+          "stdout": "[{\"type\":\"directory\",\"name\":\".\",\"contents\":[{\"type\":\"file\",\"name\":\"Makefile\"},{\"type\":\"file\",\"name\":\"README.md\"},{\"type\":\"directory\",\"name\":\"bin\",\"contents\":[{\"type\":\"file\",\"name\":\"run.sh\"}]},{\"type\":\"file\",\"name\":\"build.tar.gz\"},{\"type\":\"directory\",\"name\":\"docs\",\"contents\":[{\"type\":\"file\",\"name\":\"guide.md\"},{\"type\":\"directory\",\"name\":\"images\",\"contents\":[{\"type\":\"file\",\"name\":\"logo.png\"}]}]},{\"type\":\"file\",\"name\":\"intro.html\"},{\"type\":\"file\",\"name\":\"outro.html\"},{\"type\":\"directory\",\"name\":\"src\",\"contents\":[{\"type\":\"directory\",\"name\":\"deep\",\"contents\":[{\"type\":\"directory\",\"name\":\"er\",\"contents\":[{\"type\":\"directory\",\"name\":\"still\",\"contents\":[{\"type\":\"file\",\"name\":\"leaf.txt\"}]}]}]},{\"type\":\"file\",\"name\":\"main.c\"},{\"type\":\"file\",\"name\":\"util.c\"},{\"type\":\"file\",\"name\":\"util.h\"}]}]}]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-JL",
+            "1"
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"file\",\"name\":\"Makefile\"},\n        {\"type\":\"file\",\"name\":\"README.md\"},\n        {\"type\":\"directory\",\"name\":\"bin\"},\n        {\"type\":\"file\",\"name\":\"build.tar.gz\"},\n        {\"type\":\"directory\",\"name\":\"docs\"},\n        {\"type\":\"file\",\"name\":\"intro.html\"},\n        {\"type\":\"file\",\"name\":\"outro.html\"},\n        {\"type\":\"directory\",\"name\":\"src\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":4,\"files\":5}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-X"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <directory name=\".\">\n        <file name=\"Makefile\"></file>\n        <file name=\"README.md\"></file>\n        <directory name=\"bin\">\n            <file name=\"run.sh\"></file>\n        </directory>\n        <file name=\"build.tar.gz\"></file>\n        <directory name=\"docs\">\n            <file name=\"guide.md\"></file>\n            <directory name=\"images\">\n                <file name=\"logo.png\"></file>\n            </directory>\n        </directory>\n        <file name=\"intro.html\"></file>\n        <file name=\"outro.html\"></file>\n        <directory name=\"src\">\n            <directory name=\"deep\">\n                <directory name=\"er\">\n                    <directory name=\"still\">\n                        <file name=\"leaf.txt\"></file>\n                    </directory>\n                </directory>\n            </directory>\n            <file name=\"main.c\"></file>\n            <file name=\"util.c\"></file>\n            <file name=\"util.h\"></file>\n        </directory>\n    </directory>\n    <report>\n        <directories>8</directories>\n        <files>12</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-Xd"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <directory name=\".\">\n        <directory name=\"bin\"></directory>\n        <directory name=\"docs\">\n            <directory name=\"images\"></directory>\n        </directory>\n        <directory name=\"src\">\n            <directory name=\"deep\">\n                <directory name=\"er\">\n                    <directory name=\"still\"></directory>\n                </directory>\n            </directory>\n        </directory>\n    </directory>\n    <report>\n        <directories>8</directories>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-X"
+          ],
+          "status": 0,
+          "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tree>\n    <directory name=\".\">\n        <file name=\"Makefile\"></file>\n        <file name=\"README.md\"></file>\n        <directory name=\"bin\">\n            <file name=\"run.sh\"></file>\n        </directory>\n        <file name=\"build.tar.gz\"></file>\n        <directory name=\"docs\">\n            <file name=\"guide.md\"></file>\n            <directory name=\"images\">\n                <file name=\"logo.png\"></file>\n            </directory>\n        </directory>\n        <file name=\"intro.html\"></file>\n        <file name=\"outro.html\"></file>\n        <directory name=\"src\">\n            <directory name=\"deep\">\n                <directory name=\"er\">\n                    <directory name=\"still\">\n                        <file name=\"leaf.txt\"></file>\n                    </directory>\n                </directory>\n            </directory>\n            <file name=\"main.c\"></file>\n            <file name=\"util.c\"></file>\n            <file name=\"util.h\"></file>\n        </directory>\n    </directory>\n    <report>\n        <directories>8</directories>\n        <files>12</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            "https://example.com/files"
+          ],
+          "status": 0,
+          "stdout": "<!DOCTYPE html>\n<html>\n<head>\n <meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\">\n <meta name=\"Author\" content=\"Made by 'tree'\">\n <meta name=\"GENERATOR\" content=\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\">\n <title>Directory Tree</title>\n <style type=\"text/css\">\n  BODY { font-family : monospace, sans-serif;  color: black;}\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\n  A:active  { margin : 0px; padding : 0px;}\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\n  .NORM  { color: black;  }\n  .FIFO  { color: purple; }\n  .CHAR  { color: yellow; }\n  .DIR   { color: blue;   }\n  .BLOCK { color: yellow; }\n  .LINK  { color: aqua;   }\n  .SOCK  { color: fuchsia;}\n  .EXEC  { color: green;  }\n </style>\n</head>\n<body>\n\t<h1>Directory Tree</h1><p>\n\t<a href=\"https://example.com/files./\">.</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./Makefile\">Makefile</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./README.md\">README.md</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./bin/\">bin</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"https://example.com/files./bin/run.sh\">run.sh</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./build.tar.gz\">build.tar.gz</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./docs/\">docs</a><br>\n\t|  &nbsp;|--&nbsp;<a href=\"https://example.com/files./docs/guide.md\">guide.md</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"https://example.com/files./docs/images/\">images</a><br>\n\t|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"https://example.com/files./docs/images/logo.png\">logo.png</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./intro.html\">intro.html</a><br>\n\t|--&nbsp;<a href=\"https://example.com/files./outro.html\">outro.html</a><br>\n\t`--&nbsp;<a href=\"https://example.com/files./src/\">src</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a href=\"https://example.com/files./src/deep/\">deep</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|  &nbsp;`--&nbsp;<a href=\"https://example.com/files./src/deep/er/\">er</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"https://example.com/files./src/deep/er/still/\">still</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"https://example.com/files./src/deep/er/still/leaf.txt\">leaf.txt</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a href=\"https://example.com/files./src/main.c\">main.c</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a href=\"https://example.com/files./src/util.c\">util.c</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"https://example.com/files./src/util.h\">util.h</a><br>\n<br><br><p>\n\n8 directories, 12 files\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            "-base",
+            "-T",
+            "My files",
+            "-C",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "<!DOCTYPE html>\n<html>\n<head>\n <meta http-equiv=\"Content-Type\" content=\"text/html; charset=iso-8859-1\">\n <meta name=\"Author\" content=\"Made by 'tree'\">\n <meta name=\"GENERATOR\" content=\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\">\n <title>My files</title>\n <style type=\"text/css\">\n  BODY { font-family : monospace, sans-serif;  color: black;}\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\n  A:active  { margin : 0px; padding : 0px;}\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\n  .NORM  { color: black;  }\n  .FIFO  { color: purple; }\n  .CHAR  { color: yellow; }\n  .DIR   { color: blue;   }\n  .BLOCK { color: yellow; }\n  .LINK  { color: aqua;   }\n  .SOCK  { color: fuchsia;}\n  .EXEC  { color: green;  }\n </style>\n</head>\n<body>\n\t<h1>My files</h1><p>\n\t<a class=\"DIR\" href=\"base/\">src</a><br>\n\t|--&nbsp;<a class=\"DIR\" href=\"base/deep/\">deep</a><br>\n\t|  &nbsp;`--&nbsp;<a class=\"DIR\" href=\"base/deep/er/\">er</a><br>\n\t|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a class=\"DIR\" href=\"base/deep/er/still/\">still</a><br>\n\t|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a class=\"NORM\" href=\"base/deep/er/still/leaf.txt\">leaf.txt</a><br>\n\t|--&nbsp;<a class=\"NORM\" href=\"base/main.c\">main.c</a><br>\n\t|--&nbsp;<a class=\"NORM\" href=\"base/util.c\">util.c</a><br>\n\t`--&nbsp;<a class=\"NORM\" href=\"base/util.h\">util.h</a><br>\n<br><br><p>\n\n4 directories, 4 files\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            ".",
+            "--nolinks",
+            "--charset",
+            "utf-8"
+          ],
+          "status": 0,
+          "stdout": "<!DOCTYPE html>\n<html>\n<head>\n <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n <meta name=\"Author\" content=\"Made by 'tree'\">\n <meta name=\"GENERATOR\" content=\"tree v2.3.2 Â© 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\">\n <title>Directory Tree</title>\n <style type=\"text/css\">\n  BODY { font-family : monospace, sans-serif;  color: black;}\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\n  A:active  { margin : 0px; padding : 0px;}\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\n  .NORM  { color: black;  }\n  .FIFO  { color: purple; }\n  .CHAR  { color: yellow; }\n  .DIR   { color: blue;   }\n  .BLOCK { color: yellow; }\n  .LINK  { color: aqua;   }\n  .SOCK  { color: fuchsia;}\n  .EXEC  { color: green;  }\n </style>\n</head>\n<body>\n\t<h1>Directory Tree</h1><p>\n\t<a>.</a><br>\n\tâââ&nbsp;<a>Makefile</a><br>\n\tâââ&nbsp;<a>README.md</a><br>\n\tâââ&nbsp;<a>bin</a><br>\n\tâÂ Â &nbsp;âââ&nbsp;<a>run.sh</a><br>\n\tâââ&nbsp;<a>build.tar.gz</a><br>\n\tâââ&nbsp;<a>docs</a><br>\n\tâÂ Â &nbsp;âââ&nbsp;<a>guide.md</a><br>\n\tâÂ Â &nbsp;âââ&nbsp;<a>images</a><br>\n\tâÂ Â &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>logo.png</a><br>\n\tâââ&nbsp;<a>intro.html</a><br>\n\tâââ&nbsp;<a>outro.html</a><br>\n\tâââ&nbsp;<a>src</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>deep</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âÂ Â &nbsp;âââ&nbsp;<a>er</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âÂ Â &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>still</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âÂ Â &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>leaf.txt</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>main.c</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>util.c</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;âââ&nbsp;<a>util.h</a><br>\n<br><br><p>\n\n8 directories, 12 files\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 Â© 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft Â© 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft Â© 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support Â© 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            ".",
+            "--hintro",
+            "intro.html",
+            "--houtro=outro.html"
+          ],
+          "status": 0,
+          "stdout": "<main>\n\t<a href=\"../\">.</a><br>\n\t|--&nbsp;<a href=\"../Makefile\">Makefile</a><br>\n\t|--&nbsp;<a href=\"../README.md\">README.md</a><br>\n\t|--&nbsp;<a href=\"../bin/\">bin</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"../bin/run.sh\">run.sh</a><br>\n\t|--&nbsp;<a href=\"../build.tar.gz\">build.tar.gz</a><br>\n\t|--&nbsp;<a href=\"../docs/\">docs</a><br>\n\t|  &nbsp;|--&nbsp;<a href=\"../docs/guide.md\">guide.md</a><br>\n\t|  &nbsp;`--&nbsp;<a href=\"../docs/images/\">images</a><br>\n\t|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"../docs/images/logo.png\">logo.png</a><br>\n\t|--&nbsp;<a href=\"../intro.html\">intro.html</a><br>\n\t|--&nbsp;<a href=\"../outro.html\">outro.html</a><br>\n\t`--&nbsp;<a href=\"../src/\">src</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a href=\"../src/deep/\">deep</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|  &nbsp;`--&nbsp;<a href=\"../src/deep/er/\">er</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"../src/deep/er/still/\">still</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|  &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"../src/deep/er/still/leaf.txt\">leaf.txt</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a href=\"../src/main.c\">main.c</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;|--&nbsp;<a href=\"../src/util.c\">util.c</a><br>\n\t&nbsp;&nbsp;&nbsp;&nbsp;`--&nbsp;<a href=\"../src/util.h\">util.h</a><br>\n<br><br><p>\n\n8 directories, 12 files\n\n</p>\n</main>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            ".",
+            "--hintro",
+            "absent.html",
+            "bin"
+          ],
+          "status": 0,
+          "stdout": "\t<a href=\".bin/\">bin</a><br>\n\t`--&nbsp;<a href=\".bin/run.sh\">run.sh</a><br>\n<br><br><p>\n\n1 directory, 1 file\n\n</p>\n\t<hr>\n\t<p class=\"VERSION\">\n\t\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\n\t\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\n\t\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\n\t\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\n\t</p>\n</body>\n</html>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--hyperlink",
+            "--authority",
+            "example.com"
+          ],
+          "status": 0,
+          "stdout": "\u001b]8;;file://example.com:/tmp/linux-cases/\u001b\\.\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/Makefile\u001b\\Makefile\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/README.md\u001b\\README.md\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/bin\u001b\\bin\u001b]8;;\u001b\\\n|   `-- \u001b]8;;file://example.com:/tmp/linux-cases/bin/run.sh\u001b\\run.sh\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/build.tar.gz\u001b\\build.tar.gz\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/docs\u001b\\docs\u001b]8;;\u001b\\\n|   |-- \u001b]8;;file://example.com:/tmp/linux-cases/docs/guide.md\u001b\\guide.md\u001b]8;;\u001b\\\n|   `-- \u001b]8;;file://example.com:/tmp/linux-cases/docs/images\u001b\\images\u001b]8;;\u001b\\\n|       `-- \u001b]8;;file://example.com:/tmp/linux-cases/docs/images/logo.png\u001b\\logo.png\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/intro.html\u001b\\intro.html\u001b]8;;\u001b\\\n|-- \u001b]8;;file://example.com:/tmp/linux-cases/outro.html\u001b\\outro.html\u001b]8;;\u001b\\\n`-- \u001b]8;;file://example.com:/tmp/linux-cases/src\u001b\\src\u001b]8;;\u001b\\\n    |-- \u001b]8;;file://example.com:/tmp/linux-cases/src/deep\u001b\\deep\u001b]8;;\u001b\\\n    |   `-- \u001b]8;;file://example.com:/tmp/linux-cases/src/deep/er\u001b\\er\u001b]8;;\u001b\\\n    |       `-- \u001b]8;;file://example.com:/tmp/linux-cases/src/deep/er/still\u001b\\still\u001b]8;;\u001b\\\n    |           `-- \u001b]8;;file://example.com:/tmp/linux-cases/src/deep/er/still/leaf.txt\u001b\\leaf.txt\u001b]8;;\u001b\\\n    |-- \u001b]8;;file://example.com:/tmp/linux-cases/src/main.c\u001b\\main.c\u001b]8;;\u001b\\\n    |-- \u001b]8;;file://example.com:/tmp/linux-cases/src/util.c\u001b\\util.c\u001b]8;;\u001b\\\n    `-- \u001b]8;;file://example.com:/tmp/linux-cases/src/util.h\u001b\\util.h\u001b]8;;\u001b\\\n\n8 directories, 12 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--hyperlink",
+            "--authority=.",
+            "--scheme",
+            "https",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "\u001b]8;;file://:/tmp/linux-cases/src/\u001b\\src\u001b]8;;\u001b\\\n|-- \u001b]8;;file://:/tmp/linux-cases/src/deep\u001b\\deep\u001b]8;;\u001b\\\n|   `-- \u001b]8;;file://:/tmp/linux-cases/src/deep/er\u001b\\er\u001b]8;;\u001b\\\n|       `-- \u001b]8;;file://:/tmp/linux-cases/src/deep/er/still\u001b\\still\u001b]8;;\u001b\\\n|           `-- \u001b]8;;file://:/tmp/linux-cases/src/deep/er/still/leaf.txt\u001b\\leaf.txt\u001b]8;;\u001b\\\n|-- \u001b]8;;file://:/tmp/linux-cases/src/main.c\u001b\\main.c\u001b]8;;\u001b\\\n|-- \u001b]8;;file://:/tmp/linux-cases/src/util.c\u001b\\util.c\u001b]8;;\u001b\\\n`-- \u001b]8;;file://:/tmp/linux-cases/src/util.h\u001b\\util.h\u001b]8;;\u001b\\\n\n4 directories, 4 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        ".config": "folder",
+        ".config/settings.json": "file 644 time 1767323045 \"{}\"",
+        ".hidden": "file 644 time 1767323045 \"\"",
+        "Makefile": "file 644 time 1767323045 \"all:\\n\"",
+        "README.md": "file 644 time 1767323045 \"# Project\\n\"",
+        "bin": "folder",
+        "bin/run.sh": "file 755 time 1767323045 \"#!/bin/sh\\n\"",
+        "build.tar.gz": "file 644 time 1767323045 \"\"",
+        "docs": "folder",
+        "docs/guide.md": "file 644 time 1767323045 \"\"",
+        "docs/images": "folder",
+        "docs/images/logo.png": "file 644 time 1767323045 \"PNG\\u0000ÿ\"",
+        "intro.html": "file 644 time 1767323045 \"<main>\\n\"",
+        "outro.html": "file 644 time 1767323045 \"</main>\\n\"",
+        "src": "folder",
+        "src/deep": "folder",
+        "src/deep/er": "folder",
+        "src/deep/er/still": "folder",
+        "src/deep/er/still/leaf.txt": "file 644 time 1767323045 \"leaf\\n\"",
+        "src/main.c": "file 644 time 1767323045 \"int main(void) { return 0; }\\n\"",
+        "src/util.c": "file 644 time 1767323045 \"\"",
+        "src/util.h": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "output files",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "-o",
+            "tree.txt",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-J",
+            "-o",
+            "tree.json",
+            "src"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-H",
+            ".",
+            "-L",
+            "1",
+            "-R",
+            "-o",
+            "00Tree.html"
+          ],
+          "status": 0,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-o",
+            "absent/tree.txt"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: invalid filename 'absent/tree.txt'\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-o",
+            "src"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: invalid filename 'src'\n"
+        }
+      ],
+      "files": {
+        ".config": "folder",
+        ".config/settings.json": "file 644 time 1767323045 \"{}\"",
+        ".hidden": "file 644 time 1767323045 \"\"",
+        "00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../\\\">.</a><br>\\n\\t|--&nbsp;<a href=\\\"../Makefile\\\">Makefile</a><br>\\n\\t|--&nbsp;<a href=\\\"../README.md\\\">README.md</a><br>\\n\\t|--&nbsp;<a href=\\\"../bin/00Tree.html\\\">bin</a><br>\\n\\t|--&nbsp;<a href=\\\"../build.tar.gz/00Tree.html\\\">build.tar.gz</a><br>\\n\\t|--&nbsp;<a href=\\\"../docs/00Tree.html\\\">docs</a><br>\\n\\t|--&nbsp;<a href=\\\"../src/00Tree.html\\\">src</a><br>\\n\\t|--&nbsp;<a href=\\\"../tree.json/00Tree.html\\\">tree.json</a><br>\\n\\t`--&nbsp;<a href=\\\"../tree.txt/00Tree.html\\\">tree.txt</a><br>\\n<br><br><p>\\n\\n4 directories, 5 files\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "Makefile": "file 644 time 1767323045 \"all:\\n\"",
+        "README.md": "file 644 time 1767323045 \"# Project\\n\"",
+        "bin": "folder",
+        "bin/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../bin/\\\">./bin</a><br>\\n\\t`--&nbsp;<a href=\\\"../bin/run.sh\\\">run.sh</a><br>\\n<br><br><p>\\n\\n1 directory, 1 file\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "bin/run.sh": "file 755 time 1767323045 \"#!/bin/sh\\n\"",
+        "build.tar.gz": "file 644 time 1767323045 \"\"",
+        "docs": "folder",
+        "docs/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../docs/\\\">./docs</a><br>\\n\\t|--&nbsp;<a href=\\\"../docs/guide.md\\\">guide.md</a><br>\\n\\t`--&nbsp;<a href=\\\"../docs/images/00Tree.html\\\">images</a><br>\\n<br><br><p>\\n\\n2 directories, 1 file\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "docs/guide.md": "file 644 time 1767323045 \"\"",
+        "docs/images": "folder",
+        "docs/images/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../docs/images/\\\">./docs/images</a><br>\\n\\t`--&nbsp;<a href=\\\"../docs/images/logo.png\\\">logo.png</a><br>\\n<br><br><p>\\n\\n1 directory, 1 file\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "docs/images/logo.png": "file 644 time 1767323045 \"PNG\\u0000ÿ\"",
+        "src": "folder",
+        "src/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../src/\\\">./src</a><br>\\n\\t|--&nbsp;<a href=\\\"../src/deep/00Tree.html\\\">deep</a><br>\\n\\t|--&nbsp;<a href=\\\"../src/main.c/00Tree.html\\\">main.c</a><br>\\n\\t|--&nbsp;<a href=\\\"../src/util.c/00Tree.html\\\">util.c</a><br>\\n\\t`--&nbsp;<a href=\\\"../src/util.h/00Tree.html\\\">util.h</a><br>\\n<br><br><p>\\n\\n2 directories, 3 files\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "src/deep": "folder",
+        "src/deep/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../src/deep/\\\">./src/deep</a><br>\\n\\t`--&nbsp;<a href=\\\"../src/deep/er/00Tree.html\\\">er</a><br>\\n<br><br><p>\\n\\n2 directories, 0 files\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "src/deep/er": "folder",
+        "src/deep/er/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../src/deep/er/\\\">./src/deep/er</a><br>\\n\\t`--&nbsp;<a href=\\\"../src/deep/er/still/00Tree.html\\\">still</a><br>\\n<br><br><p>\\n\\n2 directories, 0 files\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "src/deep/er/still": "folder",
+        "src/deep/er/still/00Tree.html": "file 644 \"<!DOCTYPE html>\\n<html>\\n<head>\\n <meta http-equiv=\\\"Content-Type\\\" content=\\\"text/html; charset=iso-8859-1\\\">\\n <meta name=\\\"Author\\\" content=\\\"Made by 'tree'\\\">\\n <meta name=\\\"GENERATOR\\\" content=\\\"tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\\\">\\n <title>Directory Tree</title>\\n <style type=\\\"text/css\\\">\\n  BODY { font-family : monospace, sans-serif;  color: black;}\\n  P { font-family : monospace, sans-serif; color: black; margin:0px; padding: 0px;}\\n  A:visited { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:link    { text-decoration : none; margin : 0px; padding : 0px;}\\n  A:hover   { text-decoration: underline; background-color : yellow; margin : 0px; padding : 0px;}\\n  A:active  { margin : 0px; padding : 0px;}\\n  .VERSION { font-size: small; font-family : arial, sans-serif; }\\n  .NORM  { color: black;  }\\n  .FIFO  { color: purple; }\\n  .CHAR  { color: yellow; }\\n  .DIR   { color: blue;   }\\n  .BLOCK { color: yellow; }\\n  .LINK  { color: aqua;   }\\n  .SOCK  { color: fuchsia;}\\n  .EXEC  { color: green;  }\\n </style>\\n</head>\\n<body>\\n\\t<h1>Directory Tree</h1><p>\\n\\t<a href=\\\"../src/deep/er/still/\\\">./src/deep/er/still</a><br>\\n\\t`--&nbsp;<a href=\\\"../src/deep/er/still/leaf.txt\\\">leaf.txt</a><br>\\n<br><br><p>\\n\\n1 directory, 1 file\\n\\n</p>\\n\\t<hr>\\n\\t<p class=\\\"VERSION\\\">\\n\\t\\t tree v2.3.2 (c) 1996 - 2026 by Steve Baker and Thomas Moore <br>\\n\\t\\t HTML output hacked and copyleft (c) 1998 by Francesc Rocher <br>\\n\\t\\t JSON output hacked and copyleft (c) 2014 by Florian Sesser <br>\\n\\t\\t Charsets / OS/2 support (c) 2001 by Kyosuke Tokoro\\n\\t</p>\\n</body>\\n</html>\\n\"",
+        "src/deep/er/still/leaf.txt": "file 644 time 1767323045 \"leaf\\n\"",
+        "src/main.c": "file 644 time 1767323045 \"int main(void) { return 0; }\\n\"",
+        "src/util.c": "file 644 time 1767323045 \"\"",
+        "src/util.h": "file 644 time 1767323045 \"\"",
+        "tree.json": "file 644 \"[\\n    {\\\"type\\\":\\\"directory\\\",\\\"name\\\":\\\"src\\\",\\\"contents\\\":[\\n        {\\\"type\\\":\\\"directory\\\",\\\"name\\\":\\\"deep\\\",\\\"contents\\\":[\\n            {\\\"type\\\":\\\"directory\\\",\\\"name\\\":\\\"er\\\",\\\"contents\\\":[\\n                {\\\"type\\\":\\\"directory\\\",\\\"name\\\":\\\"still\\\",\\\"contents\\\":[\\n                    {\\\"type\\\":\\\"file\\\",\\\"name\\\":\\\"leaf.txt\\\"}\\n                ]}\\n            ]}\\n        ]},\\n        {\\\"type\\\":\\\"file\\\",\\\"name\\\":\\\"main.c\\\"},\\n        {\\\"type\\\":\\\"file\\\",\\\"name\\\":\\\"util.c\\\"},\\n        {\\\"type\\\":\\\"file\\\",\\\"name\\\":\\\"util.h\\\"}\\n    ]}\\n,    {\\\"type\\\":\\\"report\\\",\\\"directories\\\":4,\\\"files\\\":4}\\n]\\n\"",
+        "tree.txt": "file 644 \"src\\n|-- deep\\n|   `-- er\\n|       `-- still\\n|           `-- leaf.txt\\n|-- main.c\\n|-- util.c\\n`-- util.h\\n\\n4 directories, 4 files\\n\""
+      }
+    },
+    {
+      "name": "paths from a file",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "paths.txt"
+          ],
+          "status": 0,
+          "stdout": "paths.txt\n|-- a\n|   |-- b\n|   |   |-- c.txt\n|   |   `-- d.txt\n|   |-- e\n|   `-- empty\n|-- last\n|-- rooted\n|   `-- file\n|-- twice\n|-- windows\n`-- z\\ ->\\ a\n    `-- b\n\n6 directories, 8 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n|-- a\n|   |-- b\n|   |   |-- c.txt\n|   |   `-- d.txt\n|   |-- e\n|   `-- empty\n|-- last\n|-- rooted\n|   `-- file\n|-- twice\n|-- windows\n`-- z\\ ->\\ a\n    `-- b\n\n6 directories, 8 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "--fflinks",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n|-- a\n|   |-- b\n|   |   |-- c.txt\n|   |   `-- d.txt\n|   |-- e\n|   `-- empty\n|-- last\n|-- rooted\n|   `-- file\n|-- twice\n|-- windows\n`-- z -> a/b\n\n5 directories, 8 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "-J",
+            "--fflinks",
+            "."
+          ],
+          "status": 0,
+          "stdout": "[\n    {\"type\":\"directory\",\"name\":\".\",\"contents\":[\n        {\"type\":\"directory\",\"name\":\"a\",\"contents\":[\n            {\"type\":\"directory\",\"name\":\"b\",\"contents\":[\n                {\"type\":\"file\",\"name\":\"c.txt\"},\n                {\"type\":\"file\",\"name\":\"d.txt\"}\n            ]},\n            {\"type\":\"file\",\"name\":\"e\"},\n            {\"type\":\"directory\",\"name\":\"empty\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"last\"},\n        {\"type\":\"directory\",\"name\":\"rooted\",\"contents\":[\n            {\"type\":\"file\",\"name\":\"file\"}\n        ]},\n        {\"type\":\"file\",\"name\":\"twice\"},\n        {\"type\":\"file\",\"name\":\"windows\"},\n        {\"type\":\"link\",\"name\":\"z\",\"target\":\"a/b\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":5,\"files\":8}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "-P",
+            "*.txt",
+            "--prune",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n`-- a\n    `-- b\n        |-- c.txt\n        `-- d.txt\n\n3 directories, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "-L",
+            "1",
+            "-d",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n|-- a\n|-- rooted\n`-- z\\ ->\\ a\n\n4 directories\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-psD",
+            "--fromfile",
+            "paths.txt"
+          ],
+          "status": 0,
+          "stdout": "[-rw-r--r--           0 Jan  2  2026]  paths.txt\n|-- [d---------           0 Jan  1  1970]  a\n|   |-- [d---------           0 Jan  1  1970]  b\n|   |   |-- [----------           0 Jan  1  1970]  c.txt\n|   |   `-- [----------           0 Jan  1  1970]  d.txt\n|   |-- [----------           0 Jan  1  1970]  e\n|   `-- [d---------           0 Jan  1  1970]  empty\n|-- [----------           0 Jan  1  1970]  last\n|-- [d---------           0 Jan  1  1970]  rooted\n|   `-- [----------           0 Jan  1  1970]  file\n|-- [----------           0 Jan  1  1970]  twice\n|-- [----------           0 Jan  1  1970]  windows\n`-- [d---------           0 Jan  1  1970]  z\\ ->\\ a\n    `-- [----------           0 Jan  1  1970]  b\n\n6 directories, 8 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromtabfile",
+            "tabs.txt"
+          ],
+          "status": 0,
+          "stdout": "tabs.txt\n|-- second\n|   `-- child\n`-- top\n    |-- inner\n    |   `-- leaf\n    `-- link\\ ->\\ target\n\n4 directories, 3 files\n",
+          "stderr": "tree: Orphaned file [orphan] on line 6, check tab depth in file.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromtabfile",
+            "--fflinks",
+            "tabs.txt"
+          ],
+          "status": 0,
+          "stdout": "tabs.txt\n|-- second\n|   `-- child\n`-- top\n    |-- inner\n    |   `-- leaf\n    `-- link -> target\n\n4 directories, 3 files\n",
+          "stderr": "tree: Orphaned file [orphan] on line 6, check tab depth in file.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromtabfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n|-- second\n|   `-- child\n`-- top\n    |-- inner\n    |   `-- leaf\n    `-- link\\ ->\\ target\n\n4 directories, 3 files\n",
+          "stderr": "tree: Orphaned file [orphan] on line 6, check tab depth in file.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "empty.txt"
+          ],
+          "status": 0,
+          "stdout": "empty.txt\n\n0 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "absent.txt"
+          ],
+          "status": 2,
+          "stdout": "absent.txt  [error opening dir]\n\n0 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n\n0 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n|-- caf\\303\\251\n|-- f\\377\\376\n|   `-- \\303(\n`-- \\200\n\n2 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\nâââ cafÃ©\nâââ f\\377\\376\nâÂ Â  âââ \\303(\nâââ \\200\n\n2 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "-N",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\nâââ cafÃ©\nâââ fÿþ\nâÂ Â  âââ Ã(\nâââ \n\n2 directories, 3 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "-q",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\nâââ cafÃ©\nâââ fÿþ\nâÂ Â  âââ Ã(\nâââ \n\n2 directories, 3 files\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "empty.txt": "file 644 time 1767323045 \"\"",
+        "paths.txt": "file 644 time 1767323045 \"a/b/c.txt\\na/b/d.txt\\na/empty/\\n./a/e\\n/rooted/file\\nz -> a/b\\ntwice\\ntwice\\n\\nwindows\\r\\nlast\"",
+        "tabs.txt": "file 644 time 1767323045 \"top\\n\\tinner\\n\\t\\tleaf\\n\\tlink -> target\\nsecond\\n\\t\\t\\torphan\\n\\tchild\\n\""
+      }
+    },
+    {
+      "name": "large and deep",
+      "run": [
+        {
+          "argv": [
+            "tree"
+          ],
+          "status": 0,
+          "stdout": "5027 bytes, sha256 859d261f9892710fc7b41dceb33b0e52cc8da39cf8f1b7a2a6b400f4a6581518",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-v"
+          ],
+          "status": 0,
+          "stdout": "5027 bytes, sha256 fa575c2dabe90a87f8247dfaf451e915d80df80de23a8aaf05af150b4d45fb95",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-J"
+          ],
+          "status": 0,
+          "stdout": "14165 bytes, sha256 2cfe5096785fbb9bd23b267aad0bb947f352fc2281d5367b6acc4a697e9c23a4",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": "451412 bytes, sha256 ed926b17199ce15b638f1053495104d31d34defcd7e011fb655722fd420b9660",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "-vJ",
+            "."
+          ],
+          "status": 0,
+          "stdout": "1062893 bytes, sha256 d8299e3b18315e033ee81e88d64ca7535c9c221b0a9ca124de6899945bdb9f05",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "."
+          ],
+          "status": 0,
+          "stdout": "504036 bytes, sha256 66a2777f45b8ce2811d24f68658694f68527250cda0d0a455e20cfae4741751a",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--fromfile",
+            "--condense",
+            "."
+          ],
+          "status": 0,
+          "stdout": ".\n`-- d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d\n    `-- leaf\n\n501 directories, 1 file\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "many": "folder",
+        "many/file-0": "file 644 time 1767323045 \"\"",
+        "many/file-1": "file 644 time 1767323045 \"\"",
+        "many/file-10": "file 644 time 1767323045 \"\"",
+        "many/file-100": "file 644 time 1767323045 \"\"",
+        "many/file-101": "file 644 time 1767323045 \"\"",
+        "many/file-102": "file 644 time 1767323045 \"\"",
+        "many/file-103": "file 644 time 1767323045 \"\"",
+        "many/file-104": "file 644 time 1767323045 \"\"",
+        "many/file-105": "file 644 time 1767323045 \"\"",
+        "many/file-106": "file 644 time 1767323045 \"\"",
+        "many/file-107": "file 644 time 1767323045 \"\"",
+        "many/file-108": "file 644 time 1767323045 \"\"",
+        "many/file-109": "file 644 time 1767323045 \"\"",
+        "many/file-11": "file 644 time 1767323045 \"\"",
+        "many/file-110": "file 644 time 1767323045 \"\"",
+        "many/file-111": "file 644 time 1767323045 \"\"",
+        "many/file-112": "file 644 time 1767323045 \"\"",
+        "many/file-113": "file 644 time 1767323045 \"\"",
+        "many/file-114": "file 644 time 1767323045 \"\"",
+        "many/file-115": "file 644 time 1767323045 \"\"",
+        "many/file-116": "file 644 time 1767323045 \"\"",
+        "many/file-117": "file 644 time 1767323045 \"\"",
+        "many/file-118": "file 644 time 1767323045 \"\"",
+        "many/file-119": "file 644 time 1767323045 \"\"",
+        "many/file-12": "file 644 time 1767323045 \"\"",
+        "many/file-120": "file 644 time 1767323045 \"\"",
+        "many/file-121": "file 644 time 1767323045 \"\"",
+        "many/file-122": "file 644 time 1767323045 \"\"",
+        "many/file-123": "file 644 time 1767323045 \"\"",
+        "many/file-124": "file 644 time 1767323045 \"\"",
+        "many/file-125": "file 644 time 1767323045 \"\"",
+        "many/file-126": "file 644 time 1767323045 \"\"",
+        "many/file-127": "file 644 time 1767323045 \"\"",
+        "many/file-128": "file 644 time 1767323045 \"\"",
+        "many/file-129": "file 644 time 1767323045 \"\"",
+        "many/file-13": "file 644 time 1767323045 \"\"",
+        "many/file-130": "file 644 time 1767323045 \"\"",
+        "many/file-131": "file 644 time 1767323045 \"\"",
+        "many/file-132": "file 644 time 1767323045 \"\"",
+        "many/file-133": "file 644 time 1767323045 \"\"",
+        "many/file-134": "file 644 time 1767323045 \"\"",
+        "many/file-135": "file 644 time 1767323045 \"\"",
+        "many/file-136": "file 644 time 1767323045 \"\"",
+        "many/file-137": "file 644 time 1767323045 \"\"",
+        "many/file-138": "file 644 time 1767323045 \"\"",
+        "many/file-139": "file 644 time 1767323045 \"\"",
+        "many/file-14": "file 644 time 1767323045 \"\"",
+        "many/file-140": "file 644 time 1767323045 \"\"",
+        "many/file-141": "file 644 time 1767323045 \"\"",
+        "many/file-142": "file 644 time 1767323045 \"\"",
+        "many/file-143": "file 644 time 1767323045 \"\"",
+        "many/file-144": "file 644 time 1767323045 \"\"",
+        "many/file-145": "file 644 time 1767323045 \"\"",
+        "many/file-146": "file 644 time 1767323045 \"\"",
+        "many/file-147": "file 644 time 1767323045 \"\"",
+        "many/file-148": "file 644 time 1767323045 \"\"",
+        "many/file-149": "file 644 time 1767323045 \"\"",
+        "many/file-15": "file 644 time 1767323045 \"\"",
+        "many/file-150": "file 644 time 1767323045 \"\"",
+        "many/file-151": "file 644 time 1767323045 \"\"",
+        "many/file-152": "file 644 time 1767323045 \"\"",
+        "many/file-153": "file 644 time 1767323045 \"\"",
+        "many/file-154": "file 644 time 1767323045 \"\"",
+        "many/file-155": "file 644 time 1767323045 \"\"",
+        "many/file-156": "file 644 time 1767323045 \"\"",
+        "many/file-157": "file 644 time 1767323045 \"\"",
+        "many/file-158": "file 644 time 1767323045 \"\"",
+        "many/file-159": "file 644 time 1767323045 \"\"",
+        "many/file-16": "file 644 time 1767323045 \"\"",
+        "many/file-160": "file 644 time 1767323045 \"\"",
+        "many/file-161": "file 644 time 1767323045 \"\"",
+        "many/file-162": "file 644 time 1767323045 \"\"",
+        "many/file-163": "file 644 time 1767323045 \"\"",
+        "many/file-164": "file 644 time 1767323045 \"\"",
+        "many/file-165": "file 644 time 1767323045 \"\"",
+        "many/file-166": "file 644 time 1767323045 \"\"",
+        "many/file-167": "file 644 time 1767323045 \"\"",
+        "many/file-168": "file 644 time 1767323045 \"\"",
+        "many/file-169": "file 644 time 1767323045 \"\"",
+        "many/file-17": "file 644 time 1767323045 \"\"",
+        "many/file-170": "file 644 time 1767323045 \"\"",
+        "many/file-171": "file 644 time 1767323045 \"\"",
+        "many/file-172": "file 644 time 1767323045 \"\"",
+        "many/file-173": "file 644 time 1767323045 \"\"",
+        "many/file-174": "file 644 time 1767323045 \"\"",
+        "many/file-175": "file 644 time 1767323045 \"\"",
+        "many/file-176": "file 644 time 1767323045 \"\"",
+        "many/file-177": "file 644 time 1767323045 \"\"",
+        "many/file-178": "file 644 time 1767323045 \"\"",
+        "many/file-179": "file 644 time 1767323045 \"\"",
+        "many/file-18": "file 644 time 1767323045 \"\"",
+        "many/file-180": "file 644 time 1767323045 \"\"",
+        "many/file-181": "file 644 time 1767323045 \"\"",
+        "many/file-182": "file 644 time 1767323045 \"\"",
+        "many/file-183": "file 644 time 1767323045 \"\"",
+        "many/file-184": "file 644 time 1767323045 \"\"",
+        "many/file-185": "file 644 time 1767323045 \"\"",
+        "many/file-186": "file 644 time 1767323045 \"\"",
+        "many/file-187": "file 644 time 1767323045 \"\"",
+        "many/file-188": "file 644 time 1767323045 \"\"",
+        "many/file-189": "file 644 time 1767323045 \"\"",
+        "many/file-19": "file 644 time 1767323045 \"\"",
+        "many/file-190": "file 644 time 1767323045 \"\"",
+        "many/file-191": "file 644 time 1767323045 \"\"",
+        "many/file-192": "file 644 time 1767323045 \"\"",
+        "many/file-193": "file 644 time 1767323045 \"\"",
+        "many/file-194": "file 644 time 1767323045 \"\"",
+        "many/file-195": "file 644 time 1767323045 \"\"",
+        "many/file-196": "file 644 time 1767323045 \"\"",
+        "many/file-197": "file 644 time 1767323045 \"\"",
+        "many/file-198": "file 644 time 1767323045 \"\"",
+        "many/file-199": "file 644 time 1767323045 \"\"",
+        "many/file-2": "file 644 time 1767323045 \"\"",
+        "many/file-20": "file 644 time 1767323045 \"\"",
+        "many/file-200": "file 644 time 1767323045 \"\"",
+        "many/file-201": "file 644 time 1767323045 \"\"",
+        "many/file-202": "file 644 time 1767323045 \"\"",
+        "many/file-203": "file 644 time 1767323045 \"\"",
+        "many/file-204": "file 644 time 1767323045 \"\"",
+        "many/file-205": "file 644 time 1767323045 \"\"",
+        "many/file-206": "file 644 time 1767323045 \"\"",
+        "many/file-207": "file 644 time 1767323045 \"\"",
+        "many/file-208": "file 644 time 1767323045 \"\"",
+        "many/file-209": "file 644 time 1767323045 \"\"",
+        "many/file-21": "file 644 time 1767323045 \"\"",
+        "many/file-210": "file 644 time 1767323045 \"\"",
+        "many/file-211": "file 644 time 1767323045 \"\"",
+        "many/file-212": "file 644 time 1767323045 \"\"",
+        "many/file-213": "file 644 time 1767323045 \"\"",
+        "many/file-214": "file 644 time 1767323045 \"\"",
+        "many/file-215": "file 644 time 1767323045 \"\"",
+        "many/file-216": "file 644 time 1767323045 \"\"",
+        "many/file-217": "file 644 time 1767323045 \"\"",
+        "many/file-218": "file 644 time 1767323045 \"\"",
+        "many/file-219": "file 644 time 1767323045 \"\"",
+        "many/file-22": "file 644 time 1767323045 \"\"",
+        "many/file-220": "file 644 time 1767323045 \"\"",
+        "many/file-221": "file 644 time 1767323045 \"\"",
+        "many/file-222": "file 644 time 1767323045 \"\"",
+        "many/file-223": "file 644 time 1767323045 \"\"",
+        "many/file-224": "file 644 time 1767323045 \"\"",
+        "many/file-225": "file 644 time 1767323045 \"\"",
+        "many/file-226": "file 644 time 1767323045 \"\"",
+        "many/file-227": "file 644 time 1767323045 \"\"",
+        "many/file-228": "file 644 time 1767323045 \"\"",
+        "many/file-229": "file 644 time 1767323045 \"\"",
+        "many/file-23": "file 644 time 1767323045 \"\"",
+        "many/file-230": "file 644 time 1767323045 \"\"",
+        "many/file-231": "file 644 time 1767323045 \"\"",
+        "many/file-232": "file 644 time 1767323045 \"\"",
+        "many/file-233": "file 644 time 1767323045 \"\"",
+        "many/file-234": "file 644 time 1767323045 \"\"",
+        "many/file-235": "file 644 time 1767323045 \"\"",
+        "many/file-236": "file 644 time 1767323045 \"\"",
+        "many/file-237": "file 644 time 1767323045 \"\"",
+        "many/file-238": "file 644 time 1767323045 \"\"",
+        "many/file-239": "file 644 time 1767323045 \"\"",
+        "many/file-24": "file 644 time 1767323045 \"\"",
+        "many/file-240": "file 644 time 1767323045 \"\"",
+        "many/file-241": "file 644 time 1767323045 \"\"",
+        "many/file-242": "file 644 time 1767323045 \"\"",
+        "many/file-243": "file 644 time 1767323045 \"\"",
+        "many/file-244": "file 644 time 1767323045 \"\"",
+        "many/file-245": "file 644 time 1767323045 \"\"",
+        "many/file-246": "file 644 time 1767323045 \"\"",
+        "many/file-247": "file 644 time 1767323045 \"\"",
+        "many/file-248": "file 644 time 1767323045 \"\"",
+        "many/file-249": "file 644 time 1767323045 \"\"",
+        "many/file-25": "file 644 time 1767323045 \"\"",
+        "many/file-250": "file 644 time 1767323045 \"\"",
+        "many/file-251": "file 644 time 1767323045 \"\"",
+        "many/file-252": "file 644 time 1767323045 \"\"",
+        "many/file-253": "file 644 time 1767323045 \"\"",
+        "many/file-254": "file 644 time 1767323045 \"\"",
+        "many/file-255": "file 644 time 1767323045 \"\"",
+        "many/file-256": "file 644 time 1767323045 \"\"",
+        "many/file-257": "file 644 time 1767323045 \"\"",
+        "many/file-258": "file 644 time 1767323045 \"\"",
+        "many/file-259": "file 644 time 1767323045 \"\"",
+        "many/file-26": "file 644 time 1767323045 \"\"",
+        "many/file-260": "file 644 time 1767323045 \"\"",
+        "many/file-261": "file 644 time 1767323045 \"\"",
+        "many/file-262": "file 644 time 1767323045 \"\"",
+        "many/file-263": "file 644 time 1767323045 \"\"",
+        "many/file-264": "file 644 time 1767323045 \"\"",
+        "many/file-265": "file 644 time 1767323045 \"\"",
+        "many/file-266": "file 644 time 1767323045 \"\"",
+        "many/file-267": "file 644 time 1767323045 \"\"",
+        "many/file-268": "file 644 time 1767323045 \"\"",
+        "many/file-269": "file 644 time 1767323045 \"\"",
+        "many/file-27": "file 644 time 1767323045 \"\"",
+        "many/file-270": "file 644 time 1767323045 \"\"",
+        "many/file-271": "file 644 time 1767323045 \"\"",
+        "many/file-272": "file 644 time 1767323045 \"\"",
+        "many/file-273": "file 644 time 1767323045 \"\"",
+        "many/file-274": "file 644 time 1767323045 \"\"",
+        "many/file-275": "file 644 time 1767323045 \"\"",
+        "many/file-276": "file 644 time 1767323045 \"\"",
+        "many/file-277": "file 644 time 1767323045 \"\"",
+        "many/file-278": "file 644 time 1767323045 \"\"",
+        "many/file-279": "file 644 time 1767323045 \"\"",
+        "many/file-28": "file 644 time 1767323045 \"\"",
+        "many/file-280": "file 644 time 1767323045 \"\"",
+        "many/file-281": "file 644 time 1767323045 \"\"",
+        "many/file-282": "file 644 time 1767323045 \"\"",
+        "many/file-283": "file 644 time 1767323045 \"\"",
+        "many/file-284": "file 644 time 1767323045 \"\"",
+        "many/file-285": "file 644 time 1767323045 \"\"",
+        "many/file-286": "file 644 time 1767323045 \"\"",
+        "many/file-287": "file 644 time 1767323045 \"\"",
+        "many/file-288": "file 644 time 1767323045 \"\"",
+        "many/file-289": "file 644 time 1767323045 \"\"",
+        "many/file-29": "file 644 time 1767323045 \"\"",
+        "many/file-290": "file 644 time 1767323045 \"\"",
+        "many/file-291": "file 644 time 1767323045 \"\"",
+        "many/file-292": "file 644 time 1767323045 \"\"",
+        "many/file-293": "file 644 time 1767323045 \"\"",
+        "many/file-294": "file 644 time 1767323045 \"\"",
+        "many/file-295": "file 644 time 1767323045 \"\"",
+        "many/file-296": "file 644 time 1767323045 \"\"",
+        "many/file-297": "file 644 time 1767323045 \"\"",
+        "many/file-298": "file 644 time 1767323045 \"\"",
+        "many/file-299": "file 644 time 1767323045 \"\"",
+        "many/file-3": "file 644 time 1767323045 \"\"",
+        "many/file-30": "file 644 time 1767323045 \"\"",
+        "many/file-31": "file 644 time 1767323045 \"\"",
+        "many/file-32": "file 644 time 1767323045 \"\"",
+        "many/file-33": "file 644 time 1767323045 \"\"",
+        "many/file-34": "file 644 time 1767323045 \"\"",
+        "many/file-35": "file 644 time 1767323045 \"\"",
+        "many/file-36": "file 644 time 1767323045 \"\"",
+        "many/file-37": "file 644 time 1767323045 \"\"",
+        "many/file-38": "file 644 time 1767323045 \"\"",
+        "many/file-39": "file 644 time 1767323045 \"\"",
+        "many/file-4": "file 644 time 1767323045 \"\"",
+        "many/file-40": "file 644 time 1767323045 \"\"",
+        "many/file-41": "file 644 time 1767323045 \"\"",
+        "many/file-42": "file 644 time 1767323045 \"\"",
+        "many/file-43": "file 644 time 1767323045 \"\"",
+        "many/file-44": "file 644 time 1767323045 \"\"",
+        "many/file-45": "file 644 time 1767323045 \"\"",
+        "many/file-46": "file 644 time 1767323045 \"\"",
+        "many/file-47": "file 644 time 1767323045 \"\"",
+        "many/file-48": "file 644 time 1767323045 \"\"",
+        "many/file-49": "file 644 time 1767323045 \"\"",
+        "many/file-5": "file 644 time 1767323045 \"\"",
+        "many/file-50": "file 644 time 1767323045 \"\"",
+        "many/file-51": "file 644 time 1767323045 \"\"",
+        "many/file-52": "file 644 time 1767323045 \"\"",
+        "many/file-53": "file 644 time 1767323045 \"\"",
+        "many/file-54": "file 644 time 1767323045 \"\"",
+        "many/file-55": "file 644 time 1767323045 \"\"",
+        "many/file-56": "file 644 time 1767323045 \"\"",
+        "many/file-57": "file 644 time 1767323045 \"\"",
+        "many/file-58": "file 644 time 1767323045 \"\"",
+        "many/file-59": "file 644 time 1767323045 \"\"",
+        "many/file-6": "file 644 time 1767323045 \"\"",
+        "many/file-60": "file 644 time 1767323045 \"\"",
+        "many/file-61": "file 644 time 1767323045 \"\"",
+        "many/file-62": "file 644 time 1767323045 \"\"",
+        "many/file-63": "file 644 time 1767323045 \"\"",
+        "many/file-64": "file 644 time 1767323045 \"\"",
+        "many/file-65": "file 644 time 1767323045 \"\"",
+        "many/file-66": "file 644 time 1767323045 \"\"",
+        "many/file-67": "file 644 time 1767323045 \"\"",
+        "many/file-68": "file 644 time 1767323045 \"\"",
+        "many/file-69": "file 644 time 1767323045 \"\"",
+        "many/file-7": "file 644 time 1767323045 \"\"",
+        "many/file-70": "file 644 time 1767323045 \"\"",
+        "many/file-71": "file 644 time 1767323045 \"\"",
+        "many/file-72": "file 644 time 1767323045 \"\"",
+        "many/file-73": "file 644 time 1767323045 \"\"",
+        "many/file-74": "file 644 time 1767323045 \"\"",
+        "many/file-75": "file 644 time 1767323045 \"\"",
+        "many/file-76": "file 644 time 1767323045 \"\"",
+        "many/file-77": "file 644 time 1767323045 \"\"",
+        "many/file-78": "file 644 time 1767323045 \"\"",
+        "many/file-79": "file 644 time 1767323045 \"\"",
+        "many/file-8": "file 644 time 1767323045 \"\"",
+        "many/file-80": "file 644 time 1767323045 \"\"",
+        "many/file-81": "file 644 time 1767323045 \"\"",
+        "many/file-82": "file 644 time 1767323045 \"\"",
+        "many/file-83": "file 644 time 1767323045 \"\"",
+        "many/file-84": "file 644 time 1767323045 \"\"",
+        "many/file-85": "file 644 time 1767323045 \"\"",
+        "many/file-86": "file 644 time 1767323045 \"\"",
+        "many/file-87": "file 644 time 1767323045 \"\"",
+        "many/file-88": "file 644 time 1767323045 \"\"",
+        "many/file-89": "file 644 time 1767323045 \"\"",
+        "many/file-9": "file 644 time 1767323045 \"\"",
+        "many/file-90": "file 644 time 1767323045 \"\"",
+        "many/file-91": "file 644 time 1767323045 \"\"",
+        "many/file-92": "file 644 time 1767323045 \"\"",
+        "many/file-93": "file 644 time 1767323045 \"\"",
+        "many/file-94": "file 644 time 1767323045 \"\"",
+        "many/file-95": "file 644 time 1767323045 \"\"",
+        "many/file-96": "file 644 time 1767323045 \"\"",
+        "many/file-97": "file 644 time 1767323045 \"\"",
+        "many/file-98": "file 644 time 1767323045 \"\"",
+        "many/file-99": "file 644 time 1767323045 \"\""
+      }
+    },
+    {
+      "name": "errors, help and versions",
+      "run": [
+        {
+          "argv": [
+            "tree",
+            "absent"
+          ],
+          "status": 2,
+          "stdout": "absent  [error opening dir]\n\n0 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "absent",
+            "folder"
+          ],
+          "status": 2,
+          "stdout": "absent  [error opening dir]\nfolder\n`-- x\n\n1 directory, 1 file\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "absent",
+            "-J"
+          ],
+          "status": 2,
+          "stdout": "[\n    {\"type\":\"unknown\",\"name\":\"absent\",\"contents\":[{\"error\": \"error opening dir\"}\n    ]}\n,    {\"type\":\"report\",\"directories\":0,\"files\":0}\n]\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "absent",
+            "-X"
+          ],
+          "status": 2,
+          "stdout": "<?xml version=\"1.0\"?>\n<tree>\n    <unknown name=\"absent\"><error>error opening dir</error>\n    </unknown>\n    <report>\n        <directories>0</directories>\n        <files>0</files>\n    </report>\n</tree>\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "file"
+          ],
+          "status": 0,
+          "stdout": "file  [error opening dir]\n\n0 directories, 1 file\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "file/x"
+          ],
+          "status": 2,
+          "stdout": "file/x  [error opening dir]\n\n0 directories, 0 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-L",
+            "0"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Invalid level, must be greater than 0.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-L",
+            "word"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Invalid level, must be greater than 0.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-L"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to -L option.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-P"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to -P option.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-I"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to -I option.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-H"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to -H option.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-T"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to -T option.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-o"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to -o option.\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "-y"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Invalid argument -`y'.\nusage: tree [-acdfghilnpqrstuvxACDFJQNSUX] [-L level [-R]] [-H [-]baseHREF]\n\t[-T title] [-o filename] [-P pattern] [-I pattern] [--gitignore]\n\t[--gitfile[=]file] [--matchdirs] [--metafirst] [--ignore-case]\n\t[--nolinks] [--hintro[=]file] [--houtro[=]file] [--inodes] [--device]\n\t[--sort[=]name] [--dirsfirst] [--filesfirst] [--filelimit[=]#] [--si]\n\t[--du] [--prune] [--charset[=]X] [--timefmt[=]format] [--fromfile]\n\t[--fromtabfile] [--fflinks] [--info] [--infofile[=]file] [--noreport]\n\t[--hyperlink] [--scheme[=]schema] [--authority[=]host] [--opt-toggle]\n\t[--compress[=]#] [--condense] [--version] [--help]\n\t[--] [directory ...]\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--nonsense"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Invalid argument `--nonsense'.\nusage: tree [-acdfghilnpqrstuvxACDFJQNSUX] [-L level [-R]] [-H [-]baseHREF]\n\t[-T title] [-o filename] [-P pattern] [-I pattern] [--gitignore]\n\t[--gitfile[=]file] [--matchdirs] [--metafirst] [--ignore-case]\n\t[--nolinks] [--hintro[=]file] [--houtro[=]file] [--inodes] [--device]\n\t[--sort[=]name] [--dirsfirst] [--filesfirst] [--filelimit[=]#] [--si]\n\t[--du] [--prune] [--charset[=]X] [--timefmt[=]format] [--fromfile]\n\t[--fromtabfile] [--fflinks] [--info] [--infofile[=]file] [--noreport]\n\t[--hyperlink] [--scheme[=]schema] [--authority[=]host] [--opt-toggle]\n\t[--compress[=]#] [--condense] [--version] [--help]\n\t[--] [directory ...]\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--acl"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Invalid argument `--acl'.\nusage: tree [-acdfghilnpqrstuvxACDFJQNSUX] [-L level [-R]] [-H [-]baseHREF]\n\t[-T title] [-o filename] [-P pattern] [-I pattern] [--gitignore]\n\t[--gitfile[=]file] [--matchdirs] [--metafirst] [--ignore-case]\n\t[--nolinks] [--hintro[=]file] [--houtro[=]file] [--inodes] [--device]\n\t[--sort[=]name] [--dirsfirst] [--filesfirst] [--filelimit[=]#] [--si]\n\t[--du] [--prune] [--charset[=]X] [--timefmt[=]format] [--fromfile]\n\t[--fromtabfile] [--fflinks] [--info] [--infofile[=]file] [--noreport]\n\t[--hyperlink] [--scheme[=]schema] [--authority[=]host] [--opt-toggle]\n\t[--compress[=]#] [--condense] [--version] [--help]\n\t[--] [directory ...]\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--charset"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to --charset\nValid charsets include:\n  ANSI\n  ISO-8859-1\n  ISO-8859-1:1987\n  ISO_8859-1\n  latin1\n  l1\n  IBM819\n  CP819\n  csISOLatin1\n  ISO-8859-3\n  ISO_8859-3:1988\n  ISO_8859-3\n  latin3\n  ls\n  csISOLatin3\n  ISO-8859-7\n  ISO_8859-7:1987\n  ISO_8859-7\n  ELOT_928\n  ECMA-118\n  greek\n  greek8\n  csISOLatinGreek\n  ISO-8859-8\n  ISO_8859-8:1988\n  iso-ir-138\n  ISO_8859-8\n  hebrew\n  csISOLatinHebrew\n  ISO-8859-9\n  ISO_8859-9:1989\n  iso-ir-148\n  ISO_8859-9\n  latin5\n  l5\n  csISOLatin5\n  Shift_JIS\n  MS_Kanji\n  csShiftJIS\n  EUC-JP\n  Extended_UNIX_Code_Packed_Format_for_Japanese\n  csEUCPkdFmtJapanese\n  EUC-KR\n  csEUCKR\n  ISO-2022-JP\n  csISO2022JP\n  ISO-2022-JP-2\n  csISO2022JP2\n  IBM437\n  cp437\n  437\n  csPC8CodePage437\n  IBM852\n  cp852\n  852\n  csPCp852\n  IBM863\n  cp863\n  863\n  csIBM863\n  IBM855\n  cp855\n  855\n  csIBM855\n  IBM865\n  cp865\n  865\n  csIBM865\n  IBM866\n  cp866\n  866\n  csIBM866\n  IBM850\n  cp850\n  850\n  csPC850Multilingual\n  IBM00858\n  CCSID00858\n  CP00858\n  PC-Multilingual-850+euro\n  IBM869\n  cp869\n  869\n  cp-gr\n  csIBM869\n  GB2312\n  csGB2312\n  UTF-8\n  utf8\n  Big5\n  csBig5\n  VISCII\n  csVISCII\n  KOI8-R\n  csKOI8R\n  KOI8-U\n  ISO-8859-1-Windows-3.1-Latin-1\n  csWindows31Latin1\n  ISO-8859-2-Windows-Latin-2\n  csWindows31Latin2\n  windows-1250\n  windows-1251\n  windows-1253\n  windows-1254\n  windows-1255\n  windows-1256\n  windows-1256\n  windows-1257\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--charset="
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to --charset=\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--filelimit"
+          ],
+          "status": 1,
+          "stdout": "",
+          "stderr": "tree: Missing argument to --filelimit\n"
+        },
+        {
+          "argv": [
+            "tree",
+            "--sort=nonsense"
+          ],
+          "status": 1,
+          "stdout": "name,version,size,mtime,ctime,none\n",
+          "stderr": "tree: Sort type 'nonsense' not valid, should be one of: "
+        },
+        {
+          "argv": [
+            "tree",
+            "--opt-toggle",
+            "-aa"
+          ],
+          "status": 0,
+          "stdout": ".\n|-- file\n`-- folder\n    `-- x\n\n2 directories, 2 files\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--version"
+          ],
+          "status": 0,
+          "stdout": "tree v2.3.2 (c) 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--version"
+          ],
+          "status": 0,
+          "stdout": "tree v2.3.2 Â© 1996 - 2026 by Steve Baker, Thomas Moore, Francesc Rocher, Florian Sesser, Kyosuke Tokoro\n",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "--help"
+          ],
+          "status": 0,
+          "stdout": "4751 bytes, sha256 15f71b24ad5112ebfdfbf80a41f74eed25e92f4d65b468eb40644c7405e36cf1",
+          "stderr": ""
+        },
+        {
+          "argv": [
+            "tree",
+            "-C",
+            "--help"
+          ],
+          "status": 0,
+          "stdout": "6363 bytes, sha256 b36f38d82a7fb8de6c8bab7287b7b47e92a86624310df7eb5033b09af9b3aa95",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "file": "file 644 time 1767323045 \"\"",
+        "folder": "folder",
+        "folder/x": "file 644 time 1767323045 \"\""
+      }
+    }
+  ]
+}

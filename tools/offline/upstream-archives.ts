@@ -26,6 +26,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.JQ,
   FAMILY.PYTHON,
   FAMILY.TAR,
+  FAMILY.TREE,
 ] as const
 
 /** What every GPU stack build fetches as an archive: libepoxy and the Wayland SDK's upstreams. */
@@ -49,6 +50,19 @@ interface ArchivePin {
   readonly archive: string
   readonly archiveSha256: string
   readonly archiveBytes?: number
+}
+
+/** Families built from GitHub's archive of one commit. */
+const COMMIT_ARCHIVE_REPOSITORIES = {
+  [FAMILY.BTOP]: "aristocratos/btop",
+  [FAMILY.FASTFETCH]: "fastfetch-cli/fastfetch",
+  [FAMILY.TREE]: "Old-Man-Programmer/tree",
+} as const
+
+function isCommitArchiveFamily(
+  family: UpstreamArchiveFamily,
+): family is keyof typeof COMMIT_ARCHIVE_REPOSITORIES {
+  return Object.hasOwn(COMMIT_ARCHIVE_REPOSITORIES, family)
 }
 
 export function isUpstreamArchiveFamily(value: string): value is UpstreamArchiveFamily {
@@ -176,12 +190,12 @@ function familyOwnArchives(
     ]
   }
   const lock = readPackageJson(repoRoot, family, "sources.lock.json")
-  if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
+  if (isCommitArchiveFamily(family)) {
     const { upstream } = lock as { upstream: { commit: string; archive: PinnedUpstreamArchive } }
     const commit = assertLowerHex40(upstream.commit, `${family} commit`)
     const { label, url, sha256, bytes } = upstream.archive
-    const repo = family === FAMILY.BTOP ? "aristocratos/btop" : "fastfetch-cli/fastfetch"
-    assert.equal(url, `https://codeload.github.com/${repo}/tar.gz/${commit}`)
+    const repository = COMMIT_ARCHIVE_REPOSITORIES[family]
+    assert.equal(url, `https://codeload.github.com/${repository}/tar.gz/${commit}`)
     return [
       {
         label: assertNonEmptyString(label, `${family} archive label`),
