@@ -10,6 +10,7 @@ Install a guest shell at `/bin/sh`, such as dash, and the programs the script in
 - While `system()` waits, awk ignores SIGINT. Ctrl-C ends the command, `system()` returns 258 and the script goes on.
 - `close(command)` returns 0 when awk closes a pipe and waits successfully, even if the command failed. Closing the same pipe again returns -1.
 - Awk flushes standard output before starting a command. Files opened by redirected `getline` and `print` are marked close-on-exec. A child can inherit the current named input file passed on the command line. The upstream reader opens that file separately and leaves its descriptor open across exec on Linux and Waffle.
+- The C library writes the first line of standard output at once and buffers the rest. glibc also buffers the first line. Call `fflush()` where the order with a command that is still running matters.
 - With a closed output pipe, the writer receives SIGPIPE. The shell supplies diagnostics for missing commands.
 
 ## Runtime checks

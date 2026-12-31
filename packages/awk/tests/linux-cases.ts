@@ -96,7 +96,7 @@ export const cases: LinuxCase[] = [
     // The first shell sees the end of its input only if the second one has no copy of that pipe.
     run: [
       begin(
-        'a="while read v; do echo one-$v; done; echo one-end"; b="while read v; do last=$v; done; echo two-$last"; print 1 | a; print 2 | b; print close(a); print close(b)',
+        'a="while read v; do echo one-$v; done; echo one-end"; b="while read v; do last=$v; done; echo two-$last"; print 1 | a; print 2 | b; print close(a); fflush(); print close(b)',
       ),
     ],
   },

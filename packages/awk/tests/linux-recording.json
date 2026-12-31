@@ -315,15 +315,15 @@
     },
     {
       "name": "close one output pipe while another stays open",
-      "definition": "dd4f53157f9b1b33789a2bdb110a3503ee70074e7e6cb82865369935a3ec79cc",
+      "definition": "4ab54472506248b5d4a72680b50cf464f602cfe526d3c470e2178d1d4a8a6789",
       "run": [
         {
           "argv": [
             "awk",
-            "BEGIN { a=\"while read v; do echo one-$v; done; echo one-end\"; b=\"while read v; do last=$v; done; echo two-$last\"; print 1 | a; print 2 | b; print close(a); print close(b) }"
+            "BEGIN { a=\"while read v; do echo one-$v; done; echo one-end\"; b=\"while read v; do last=$v; done; echo two-$last\"; print 1 | a; print 2 | b; print close(a); fflush(); print close(b) }"
           ],
           "status": 0,
-          "stdout": "one-1\none-end\ntwo-2\n0\n0\n",
+          "stdout": "one-1\none-end\n0\ntwo-2\n0\n",
           "stderr": ""
         }
       ],
