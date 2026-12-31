@@ -1151,9 +1151,9 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   }
 }
 
-describe("end-to-end 17-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end 18-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 17-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full 18-family assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
     60_000,
   )
