@@ -6,7 +6,7 @@
       "archive": "https://astron.com/pub/file/file-5.48.tar.gz",
       "archiveSha256": "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283",
       "archiveBytes": 2693209,
-      "spdx": "BSD-2-Clause",
+      "spdx": "BSD-2-Clause AND LicenseRef-Do-Whatever-You-Want",
       "licensePath": "licenses/file.txt",
       "licenseSha256": "0bfa856a9930bddadbef95d1be1cf4e163c0be618e76ea3275caaf255283e274"
     }

@@ -233,7 +233,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
   },
   [FAMILY.FILE]: {
-    declaredSpdx: "BSD-2-Clause",
+    declaredSpdx: "BSD-2-Clause AND LicenseRef-Do-Whatever-You-Want",
     packageLicenseFiles: [
       { sourceRelative: "licenses/file.txt", publicFilename: "file-license-file.txt" },
     ],

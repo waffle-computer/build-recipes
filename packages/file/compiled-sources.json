@@ -36,6 +36,44 @@
     "src/swap.h",
     "src/tar.h"
   ],
+  "unshippedNotices": {
+    "magic/Magdir/animation": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "12a4ad525e63cc28cdab251e4bb426b6f34b4375c447114ab1b151a0f000cae5"
+    },
+    "magic/Magdir/audio": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "03a134b3819e14c0db58b8b346a226483e63ae8b16d6e335705380a95bffbcb7"
+    },
+    "magic/Magdir/console": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "8c71a5161bec78ec73a49f5530ab7887c1bc98cc8e517ce35c41aeae2b53a40d"
+    },
+    "magic/Magdir/filesystems": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "6dc19ff484187132acd30ae6cc9225b2e2bbf7326571c6ee7ad478f8c963ef78"
+    },
+    "magic/Magdir/fonts": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "6318b3fd044429ecb4913864e7c6793cebd01d787580495f811aac61fb903b4e"
+    },
+    "magic/Magdir/icc": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "e965325b6056b77bdba804c6dd16832b2eb4ae59943b5dd166e9cdd3f112ecf5"
+    },
+    "magic/Magdir/images": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "9961b66296772278cbec409846c1aab6c0e782c5a431f56dec19281c87d9ecd2"
+    },
+    "magic/Magdir/msdos": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "cc7d683d2f62016dc10e99f2e44a75c738ae32cf6b95752b6207bea3371a414c"
+    },
+    "magic/Magdir/ti-8x": {
+      "reason": "A pattern that names or matches the copyright or license text of the files it recognizes",
+      "sha256": "91cb422bc26e5b3b479947fcc91ac85477f9445c7949529c003d663b95aeaf11"
+    }
+  },
   "generated": {
     "from": {
       "<working directory>/../config.h": ["config.h.in"],

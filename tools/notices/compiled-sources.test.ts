@@ -174,6 +174,32 @@ describe("generated files", () => {
   })
 })
 
+describe("data that the package ships beside the program", () => {
+  beforeEach(() => {
+    writeSource("data/table", "# Copyright 2005 Table\n0 string A\n")
+    writeSource("data/more/plain", "0 string B\n")
+    writeSource("extra", "# Copyright 2006 Extra\n")
+    upstream = { ...upstream, data: ["data", "extra"] }
+  })
+
+  test("needs its notices, and keeps them when the list is recorded again", () => {
+    expect(verify).toThrow(/notices in the compiled files of example changed/)
+    for (const _ of [1, 2]) {
+      record()
+      expect(verify).not.toThrow()
+      expect(compiledSourceNotices(upstream)).toContain("Copyright 2005 Table")
+      expect(compiledSourceNotices(upstream)).toContain("Copyright 2006 Extra")
+    }
+    expect(readTracedSources(upstream).files).toEqual(["lib/one.c", "lib/one.h"])
+  })
+
+  test("rejects a notice in a file that is new in its folder", () => {
+    record()
+    writeSource("data/more/new", "# Copyright 2007 New\n")
+    expect(verify).toThrow(/notices in the compiled files of example changed/)
+  })
+})
+
 describe("recording a family", () => {
   beforeEach(() => {
     process.env[RECORD_DIRECTORY_ENV] = mkdtempSync(join(scratch, "record-"))
