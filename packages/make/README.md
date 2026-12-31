@@ -16,4 +16,5 @@ source=$(bun -p 'require("./packages/make/sources.lock.json").upstream.archiveSh
 for set in linux shell; do
   bun scripts/record-linux-cases.ts "$tests/$set-cases.ts" "$tests/$set-recording.json" "$source" "make=$native"
 done
+bunx --no-install standards oxfmt "$tests"/*-recording.json
 ```

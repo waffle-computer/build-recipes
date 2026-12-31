@@ -86,6 +86,7 @@ const PERMISSIVE_ORDER = [
 
 const COPYLEFT_ORDER = [
   "MPL-2.0",
+  "LGPL-2.0-or-later",
   "LGPL-2.1-or-later",
   "LGPL-2.1-only",
   "LGPL-3.0-or-later",

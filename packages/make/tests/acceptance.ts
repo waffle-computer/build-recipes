@@ -18,9 +18,13 @@ import shellRecording from "./shell-recording.json" with { type: "json" }
 const family = FAMILY.MAKE
 const needs = [FAMILY.DASH]
 const source = lock.upstream.archiveSha256
-const jobserverStyles = ["fifo", "pipe"] as const
+const jobservers = [
+  { style: "fifo", auth: /^--jobserver-auth=fifo:\/.+/ },
+  { style: "pipe", auth: /^--jobserver-auth=\d+,\d+\n$/ },
+] as const
+const authOption = "$(filter --jobserver-auth=%,$(MAKEFLAGS))"
 
-function recursiveBuild(style: (typeof jobserverStyles)[number]): FamilyAcceptanceCase {
+function recursiveBuild({ style, auth }: (typeof jobservers)[number]): FamilyAcceptanceCase {
   return {
     name: `recursive make joins the ${style} jobserver`,
     family,
@@ -29,10 +33,14 @@ function recursiveBuild(style: (typeof jobserverStyles)[number]): FamilyAcceptan
       const folder = `/tmp/make-${style}`
       const { filesystem } = session
       await filesystem.mkdirp(folder)
-      await filesystem.writeFile(`${folder}/Makefile`, "all:\n\t@$(MAKE) -f child.mk\n")
+      await filesystem.writeFile(
+        `${folder}/Makefile`,
+        `all:\n\t$(file >parent,${authOption})\n\t@$(MAKE) -f child.mk\n`,
+      )
       await filesystem.writeFile(
         `${folder}/child.mk`,
         `all: a b c
+\t$(file >child,${authOption})
 a b c:
 \t@printf '%s:%s:%s\\n' '$@' '$(MAKELEVEL)' '$(filter -j%,$(MAKEFLAGS))' > $@
 `,
@@ -42,6 +50,12 @@ a b c:
         folder,
       )
       expectExecution(await session.exec(request), 0, "")
+      const parent = await filesystem.readText(`${folder}/parent`)
+      const child = await filesystem.readText(`${folder}/child`)
+      assert(
+        parent && auth.test(parent) && child === parent,
+        `jobserver changed: ${parent} -> ${child}`,
+      )
       for (const name of ["a", "b", "c"]) {
         const result = await filesystem.readText(`${folder}/${name}`)
         assert(result === `${name}:1:-j2\n`, `submake wrote ${result}`)
@@ -55,16 +69,19 @@ async function interrupt(session: FamilyAcceptanceSession, signal: number) {
   const folder = `/tmp/make-signal-${signal}`
   const { filesystem } = session
   await filesystem.mkdirp(folder)
+  // For SIGTERM only make gets the signal. It has to forward it to the waiting shell.
+  const terminate = signal === Signal.SIGTERM ? "read start; kill -TERM $$PPID; " : ""
   await filesystem.writeFile(
     `${folder}/Makefile`,
-    "out:\n\t@echo partial > $@; echo ready; read line\n",
+    `out:\n\t@echo partial > $@; echo ready; ${terminate}read line\n`,
   )
   const input = openInput()
   const running = session.spawn({ ...commandRequest([family], folder), stdin: input.stdin })
   try {
     await running.waitForOutput("ready\n")
     assert((await filesystem.readText(`${folder}/out`)) === "partial\n", "Recipe did not start")
-    await running.signal(signal)
+    if (signal === Signal.SIGTERM) await input.write("go\n")
+    else await running.signal(signal)
     const exit = await running.exit
     assert(exit.kind === "signaled" && exit.code === signal, JSON.stringify(exit))
     assert(!(await filesystem.stat(`${folder}/out`)), "Interrupted target survived")
@@ -76,7 +93,7 @@ async function interrupt(session: FamilyAcceptanceSession, signal: number) {
 export const makeAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   linuxAcceptance(family, cases, recording, source),
   { ...linuxAcceptance(family, shellCases, shellRecording, source), needs },
-  ...jobserverStyles.map(recursiveBuild),
+  ...jobservers.map(recursiveBuild),
   {
     name: "make and its shell stop on SIGINT and SIGTERM and delete unfinished targets",
     family,

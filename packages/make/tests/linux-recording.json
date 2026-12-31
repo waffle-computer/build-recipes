@@ -6,10 +6,7 @@
       "definition": "21afcd8cab799138701d72343b4ee1fcba538ba7e23e1976b29f1d7ec98f1d5f",
       "run": [
         {
-          "argv": [
-            "make",
-            "CC=clang"
-          ],
+          "argv": ["make", "CC=clang"],
           "status": 0,
           "stdout": "4.4.1 command line clang: a.o b.o\nmake: 'all' is up to date.\n",
           "stderr": ""
@@ -20,26 +17,11 @@
           "Makefile",
           "file 644 time 1767323045000000000 \"objects := $(patsubst src/%.c,%.o,$(wildcard src/*.c))\\nall:\\n\\t$(info $(MAKE_VERSION) $(origin CC) $(CC): $(objects))\\n\\t$(file >list,$(foreach f,$(objects),$(basename $(f))))\\n\""
         ],
-        [
-          "list",
-          "file 644 \"a b\\n\""
-        ],
-        [
-          "src",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/a.c",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "src/b.c",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "src/ignored.h",
-          "file 644 time 1767323045000000000 \"\""
-        ]
+        ["list", "file 644 \"a b\\n\""],
+        ["src", "directory 755 time 1767323045000000000"],
+        ["src/a.c", "file 644 time 1767323045000000000 \"\""],
+        ["src/b.c", "file 644 time 1767323045000000000 \"\""],
+        ["src/ignored.h", "file 644 time 1767323045000000000 \"\""]
       ]
     },
     {
@@ -47,34 +29,20 @@
       "definition": "b7b764d8fb097d14502edcae069348de7c1f6480af396edd21820ce317807d2b",
       "run": [
         {
-          "argv": [
-            "make",
-            "-C",
-            "project",
-            "-n"
-          ],
+          "argv": ["make", "-C", "project", "-n"],
           "status": 0,
           "stdout": "make: Entering directory '/tmp/linux-cases/project'\ntool -i a.in -o a.out\ntool -i b.in -o b.out\nmake: Leaving directory '/tmp/linux-cases/project'\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "project",
-          "directory 755 time 1767323045000000000"
-        ],
+        ["project", "directory 755 time 1767323045000000000"],
         [
           "project/Makefile",
           "file 644 time 1767323045000000000 \"all: a.out b.out\\n%.out: %.in\\n\\t@tool -i $< -o $@\\n\""
         ],
-        [
-          "project/a.in",
-          "file 644 time 1767323045000000000 \"\\u0000ÿ\\u0001\""
-        ],
-        [
-          "project/b.in",
-          "file 444 time 1767323045000000000 \"input\""
-        ]
+        ["project/a.in", "file 644 time 1767323045000000000 \"\\u0000ÿ\\u0001\""],
+        ["project/b.in", "file 444 time 1767323045000000000 \"input\""]
       ]
     },
     {
@@ -82,57 +50,34 @@
       "definition": "9ca9ae307a564f6c195fa174b05ab25b4656abe37c6b944cdb54d8822868fe3b",
       "run": [
         {
-          "argv": [
-            "make",
-            "-q"
-          ],
+          "argv": ["make", "-q"],
           "status": 1,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "make",
-            "-t"
-          ],
+          "argv": ["make", "-t"],
           "status": 0,
           "stdout": "touch result\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "make",
-            "-q"
-          ],
+          "argv": ["make", "-q"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "make",
-            "-W",
-            "tool",
-            "-q"
-          ],
+          "argv": ["make", "-W", "tool", "-q"],
           "status": 1,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "Makefile",
-          "file 644 time 1767323045000000000 \"result: tool\\n\\t./tool > $@\\n\""
-        ],
-        [
-          "result",
-          "file 644 \"\""
-        ],
-        [
-          "tool",
-          "file 755 time 1767323045000000000 \"#!/bin/sh\\necho built\\n\""
-        ]
+        ["Makefile", "file 644 time 1767323045000000000 \"result: tool\\n\\t./tool > $@\\n\""],
+        ["result", "file 644 \"\""],
+        ["tool", "file 755 time 1767323045000000000 \"#!/bin/sh\\necho built\\n\""]
       ]
     },
     {
@@ -140,32 +85,20 @@
       "definition": "f4545179cea0078fa05f362db0005ee1c2a033fee069786c5eb2be72a3aa3826",
       "run": [
         {
-          "argv": [
-            "make",
-            "-f",
-            "-"
-          ],
+          "argv": ["make", "-f", "-"],
           "status": 0,
           "stdout": "included\nmake: 'all' is up to date.\n",
           "stderr": ""
         }
       ],
-      "files": [
-        [
-          "vars.mk",
-          "file 644 time 1767323045000000000 \"value := included\\n\""
-        ]
-      ]
+      "files": [["vars.mk", "file 644 time 1767323045000000000 \"value := included\\n\""]]
     },
     {
       "name": "expand a large prerequisite list and deduplicate automatic variables",
       "definition": "2e545a4d8dbf6d7129a11aea863ad99e7af71558cde6fbbd373f4d26f8a4ac31",
       "run": [
         {
-          "argv": [
-            "make",
-            "-r"
-          ],
+          "argv": ["make", "-r"],
           "status": 0,
           "stdout": "make: 'all' is up to date.\n",
           "stderr": ""
@@ -187,70 +120,46 @@
       "definition": "0a1f3624232933a2b08411f8a905cc77c8e0d8dc2b4a950f27f8dc2aa8cd60a5",
       "run": [
         {
-          "argv": [
-            "make"
-          ],
+          "argv": ["make"],
           "status": 2,
           "stdout": "",
           "stderr": "Makefile:2: *** missing separator.  Stop.\n"
         }
       ],
-      "files": [
-        [
-          "Makefile",
-          "file 644 time 1767323045000000000 \"all:\\n  echo missing tab\\n\""
-        ]
-      ]
+      "files": [["Makefile", "file 644 time 1767323045000000000 \"all:\\n  echo missing tab\\n\""]]
     },
     {
       "name": "diagnose a missing prerequisite",
       "definition": "8a9584aa41fb9464b837c091c8132b97f2a0c24a9bc703f388b12e22679e1d6f",
       "run": [
         {
-          "argv": [
-            "make",
-            "out"
-          ],
+          "argv": ["make", "out"],
           "status": 2,
           "stdout": "",
           "stderr": "make: *** No rule to make target 'missing', needed by 'out'.  Stop.\n"
         }
       ],
-      "files": [
-        [
-          "Makefile",
-          "file 644 time 1767323045000000000 \"out: missing\\n\""
-        ]
-      ]
+      "files": [["Makefile", "file 644 time 1767323045000000000 \"out: missing\\n\""]]
     },
     {
       "name": "detect a cycle and drop its back edge",
       "definition": "27dd5baca53e1a6cb1de984fb57e1f2d566c53737d1e89c795f65b52225f8b64",
       "run": [
         {
-          "argv": [
-            "make"
-          ],
+          "argv": ["make"],
           "status": 0,
           "stdout": "make: Nothing to be done for 'a'.\n",
           "stderr": "make: Circular b <- a dependency dropped.\n"
         }
       ],
-      "files": [
-        [
-          "Makefile",
-          "file 644 time 1767323045000000000 \"a: b\\nb: a\\n\""
-        ]
-      ]
+      "files": [["Makefile", "file 644 time 1767323045000000000 \"a: b\\nb: a\\n\""]]
     },
     {
       "name": "a recursive variable stops expansion",
       "definition": "a1d4a4c21c4434ee2091080554adea4f618d455f0c2a8d446d9a3c0a5290df45",
       "run": [
         {
-          "argv": [
-            "make"
-          ],
+          "argv": ["make"],
           "status": 2,
           "stdout": "",
           "stderr": "Makefile:1: *** Recursive variable 'A' references itself (eventually).  Stop.\n"
@@ -268,23 +177,15 @@
       "definition": "ea0808fbb649848315b798b6e6603144c087e554ed234c9654203720f7674bb1",
       "run": [
         {
-          "argv": [
-            "make"
-          ],
+          "argv": ["make"],
           "status": 2,
           "stdout": "",
           "stderr": "Makefile:1: *** open: locked: Permission denied.  Stop.\n"
         }
       ],
       "files": [
-        [
-          "Makefile",
-          "file 644 time 1767323045000000000 \"all: ; $(file >locked,changed)\\n\""
-        ],
-        [
-          "locked",
-          "file 444 time 1767323045000000000 \"old\""
-        ]
+        ["Makefile", "file 644 time 1767323045000000000 \"all: ; $(file >locked,changed)\\n\""],
+        ["locked", "file 444 time 1767323045000000000 \"old\""]
       ]
     }
   ]
