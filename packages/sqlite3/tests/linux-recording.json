@@ -5,44 +5,25 @@
       "name": "a database that later processes read",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "SELECT * FROM total ORDER BY name"
-          ],
+          "argv": ["sqlite3", "shop.db", "SELECT * FROM total ORDER BY name"],
           "status": 0,
           "stdout": "Ada|1234.6|2\nO'Hara|1.0e+100|1\nZoÃ«|3.0e-07|1\næ¥æ¬|0.0|1\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".tables",
-            ".indexes",
-            ".schema customer",
-            ".databases"
-          ],
+          "argv": ["sqlite3", "shop.db", ".tables", ".indexes", ".schema customer", ".databases"],
           "status": 0,
           "stdout": "customer     purchase     total\npurchase_customer\nCREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\nmain: /tmp/linux-cases/shop.db r/w\ntemp: \"\" r/w\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "-readonly",
-            "shop.db",
-            "INSERT INTO customer VALUES(9,'x','y')"
-          ],
+          "argv": ["sqlite3", "-readonly", "shop.db", "INSERT INTO customer VALUES(9,'x','y')"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 3rd command line argument: attempt to write a readonly database\n"
@@ -68,11 +49,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "VACUUM; PRAGMA page_count; PRAGMA freelist_count"
-          ],
+          "argv": ["sqlite3", "shop.db", "VACUUM; PRAGMA page_count; PRAGMA freelist_count"],
           "status": 0,
           "stdout": "4\n0\n",
           "stderr": ""
@@ -87,39 +64,25 @@
       "name": "a script from standard input, -init, .read and arguments",
       "run": [
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "5\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "first\nsecond\nunfinished\nafter\nstill here\n",
           "stderr": "Error: cannot open \"absent.sql\"\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-init",
-            "first.sql",
-            ":memory:",
-            "SELECT 1 AS one"
-          ],
+          "argv": ["sqlite3", "-init", "first.sql", ":memory:", "SELECT 1 AS one"],
           "status": 0,
           "stdout": "first\nsecond\nunfinished\nafter\n1\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            ":memory:",
-            "SELECT 1 AS one"
-          ],
+          "argv": ["sqlite3", ":memory:", "SELECT 1 AS one"],
           "status": 0,
           "stdout": "1\n",
           "stderr": ""
@@ -139,41 +102,31 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 7,
           "stdout": "3\na\nb\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "no newline at the end\n2\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "windows\nalso\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "marked\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -190,10 +143,7 @@
       "name": "output modes",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -472,24 +422,13 @@
           "stderr": "argv[2]: .mode no-such-mode\nargv[2]:       ^--- unknown mode\nargv[2]: Use \".help .mode\" for more info\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-csv",
-            "-header",
-            "shop.db",
-            "SELECT * FROM purchase"
-          ],
+          "argv": ["sqlite3", "-csv", "-header", "shop.db", "SELECT * FROM purchase"],
           "status": 0,
           "stdout": "id,customer,item,price,note\r\n1,1,engine,1234.5,\"\u0000ÿ\u0010\"\r\n2,1,paper,0.1,\r\n3,2,\"waffle ð§\",3.0e-07,\r\n4,3,\"comma, \"\"quote\"\"\",1.0e+100,text\r\n5,4,\"two\nlines\",0.0,\r\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "-json",
-            "shop.db",
-            "SELECT * FROM customer"
-          ],
+          "argv": ["sqlite3", "-json", "shop.db", "SELECT * FROM customer"],
           "status": 0,
           "stdout": "[{\"id\":1,\"name\":\"Ada\",\"city\":\"London\"},\n{\"id\":2,\"name\":\"ZoÃ«\",\"city\":\"ZÃ¼rich\"},\n{\"id\":3,\"name\":\"O'Hara\",\"city\":null},\n{\"id\":4,\"name\":\"æ¥æ¬\",\"city\":\"æ±äº¬\"}]\n",
           "stderr": ""
@@ -561,12 +500,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".output absent/file",
-            "SELECT 1"
-          ],
+          "argv": ["sqlite3", "shop.db", ".output absent/file", "SELECT 1"],
           "status": 1,
           "stdout": "",
           "stderr": "Error: cannot open \"absent/file\"\nError: cannot write to \"absent/file\"\n"
@@ -583,51 +517,31 @@
       "name": ".dump and loading it again",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".dump"
-          ],
+          "argv": ["sqlite3", "shop.db", ".dump"],
           "status": 0,
           "stdout": "PRAGMA foreign_keys=OFF;\nBEGIN TRANSACTION;\nCREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\nINSERT INTO customer VALUES(1,'Ada','London');\nINSERT INTO customer VALUES(2,'ZoÃ«','ZÃ¼rich');\nINSERT INTO customer VALUES(3,'O''Hara',NULL);\nINSERT INTO customer VALUES(4,'æ¥æ¬','æ±äº¬');\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\nINSERT INTO purchase VALUES(1,1,'engine',1234.5,x'00ff10');\nINSERT INTO purchase VALUES(2,1,'paper',0.1,NULL);\nINSERT INTO purchase VALUES(3,2,'waffle ð§',3.0e-07,x'');\nINSERT INTO purchase VALUES(4,3,'comma, \"quote\"',1.0e+100,'text');\nINSERT INTO purchase VALUES(5,4,unistr('two\\u000alines'),0.0,NULL);\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\nCOMMIT;\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".output dump.sql",
-            ".dump"
-          ],
+          "argv": ["sqlite3", "shop.db", ".output dump.sql", ".dump"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "again.db",
-            ".read dump.sql"
-          ],
+          "argv": ["sqlite3", "again.db", ".read dump.sql"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "again.db",
-            ".sha3sum"
-          ],
+          "argv": ["sqlite3", "again.db", ".sha3sum"],
           "status": 0,
           "stdout": "0f9975007f9e40fd475eb27b3cf2f30eb4a8add80bc652053e51ac3d\n",
           "stderr": ""
@@ -741,42 +655,25 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "rows.db",
-            ".import --csv empty.csv empty",
-            ".tables"
-          ],
+          "argv": ["sqlite3", "rows.db", ".import --csv empty.csv empty", ".tables"],
           "status": 1,
           "stdout": "",
           "stderr": "empty.csv: empty file\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "rows.db",
-            ".import --csv absent.csv absent"
-          ],
+          "argv": ["sqlite3", "rows.db", ".import --csv absent.csv absent"],
           "status": 1,
           "stdout": "",
           "stderr": "argv[2]: cannot open \"absent.csv\"\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "rows.db",
-            ".import -v --csv rows.csv verbose"
-          ],
+          "argv": ["sqlite3", "rows.db", ".import -v --csv rows.csv verbose"],
           "status": 0,
           "stdout": "Column separator \",\", row separator \"\\n\"\nCREATE TABLE \"main\".\"verbose\"(\n\"id\", \"name\", \"note\")\n\nAdded 4 rows with 0 errors using 5 lines of input\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "rows.db",
-            ".import"
-          ],
+          "argv": ["sqlite3", "rows.db", ".import"],
           "status": 1,
           "stdout": "",
           "stderr": "argv[2]: Missing FILE argument\n\n"
@@ -796,102 +693,61 @@
       "name": ".backup, .restore, .save, .clone and .recover",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".backup copy.db"
-          ],
+          "argv": ["sqlite3", "shop.db", ".backup copy.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".save saved.db"
-          ],
+          "argv": ["sqlite3", "shop.db", ".save saved.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".clone cloned.db"
-          ],
+          "argv": ["sqlite3", "shop.db", ".clone cloned.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "VACUUM INTO 'vacuumed.db'"
-          ],
+          "argv": ["sqlite3", "shop.db", "VACUUM INTO 'vacuumed.db'"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "other.db",
-            ".restore copy.db",
-            "SELECT count(*) FROM purchase"
-          ],
+          "argv": ["sqlite3", "other.db", ".restore copy.db", "SELECT count(*) FROM purchase"],
           "status": 0,
           "stdout": "5\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".recover"
-          ],
+          "argv": ["sqlite3", "shop.db", ".recover"],
           "status": 0,
           "stdout": ".dbconfig defensive off\n.safe\nBEGIN;\nPRAGMA writable_schema = on;\nPRAGMA foreign_keys = off;\nPRAGMA encoding = 'UTF-8';\nPRAGMA page_size = '4096';\nPRAGMA auto_vacuum = '0';\nPRAGMA user_version = '0';\nPRAGMA application_id = '0';\nCREATE TABLE customer(id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);\nCREATE TABLE purchase(id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customer(id) ON DELETE CASCADE, item TEXT, price REAL CHECK(price >= 0), note BLOB);\nINSERT OR IGNORE INTO 'customer'('id', 'name', 'city') VALUES (1, 'Ada', 'London');\nINSERT OR IGNORE INTO 'customer'('id', 'name', 'city') VALUES (2, 'ZoÃ«', 'ZÃ¼rich');\nINSERT OR IGNORE INTO 'customer'('id', 'name', 'city') VALUES (3, 'O''Hara', NULL);\nINSERT OR IGNORE INTO 'customer'('id', 'name', 'city') VALUES (4, 'æ¥æ¬', 'æ±äº¬');\nINSERT OR IGNORE INTO 'purchase'('id', 'customer', 'item', 'price', 'note') VALUES (1, 1, 'engine', 1234.5, X'00FF10');\nINSERT OR IGNORE INTO 'purchase'('id', 'customer', 'item', 'price', 'note') VALUES (2, 1, 'paper', 0.1, NULL);\nINSERT OR IGNORE INTO 'purchase'('id', 'customer', 'item', 'price', 'note') VALUES (3, 2, 'waffle ð§', 3.0e-07, X'');\nINSERT OR IGNORE INTO 'purchase'('id', 'customer', 'item', 'price', 'note') VALUES (4, 3, 'comma, \"quote\"', 1.0e+100, 'text');\nINSERT OR IGNORE INTO 'purchase'('id', 'customer', 'item', 'price', 'note') VALUES (5, 4, replace('two\\nlines','\\n', char(10)), 0.0, NULL);\nCREATE INDEX purchase_customer ON purchase(customer, price DESC);\nCREATE VIEW total AS SELECT name, sum(price) AS spent, count(*) AS items FROM customer JOIN purchase ON customer = customer.id GROUP BY name;\nCREATE TRIGGER named BEFORE INSERT ON customer WHEN new.name = '' BEGIN SELECT raise(ABORT, 'a customer needs a name'); END;\nPRAGMA writable_schema = off;\nCOMMIT;\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".backup absent/copy.db"
-          ],
+          "argv": ["sqlite3", "shop.db", ".backup absent/copy.db"],
           "status": 1,
           "stdout": "",
           "stderr": "Error: cannot open \"absent/copy.db\"\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".dbinfo"
-          ],
+          "argv": ["sqlite3", "shop.db", ".dbinfo"],
           "status": 0,
           "stdout": "database page size:  4096\nwrite format:        1\nread format:         1\nreserved bytes:      0\nfile change counter: 7\ndatabase page count: 4\nfreelist page count: 0\nschema cookie:       5\nschema format:       4\ndefault cache size:  0\nautovacuum top root: 0\nincremental vacuum:  0\ntext encoding:       1 (utf8)\nuser version:        0\napplication id:      0\nsoftware version:    3055000\nnumber of tables:    2\nnumber of indexes:   1\nnumber of triggers:  1\nnumber of views:     1\nschema size:         560\ndata version         1\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            ".restore absent.db",
-            ".tables"
-          ],
+          "argv": ["sqlite3", "shop.db", ".restore absent.db", ".tables"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -923,98 +779,61 @@
       "name": "errors with their exit codes",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "goes on\n",
           "stderr": "Parse error near line 1: no such table: nowhere\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-bail"
-          ],
+          "argv": ["sqlite3", "-bail"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error near line 1: no such table: nowhere\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error near line 2: near \"SELEKT\": syntax error\n  SELEKT 1;\n  ^--- error here\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            ":memory:",
-            "SELECT 1; SELECT * FROM nowhere; SELECT 2",
-            "SELECT 3"
-          ],
+          "argv": ["sqlite3", ":memory:", "SELECT 1; SELECT * FROM nowhere; SELECT 2", "SELECT 3"],
           "status": 1,
           "stdout": "1\n",
           "stderr": "Parse error in 2nd command line argument: no such table: nowhere\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-bail",
-            ":memory:",
-            "SELEKT 1",
-            "SELECT 2"
-          ],
+          "argv": ["sqlite3", "-bail", ":memory:", "SELEKT 1", "SELECT 2"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error in 3rd command line argument: near \"SELEKT\": syntax error\n  SELEKT 1\n  ^--- error here\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "INSERT INTO customer VALUES(1,'twice',NULL)"
-          ],
+          "argv": ["sqlite3", "shop.db", "INSERT INTO customer VALUES(1,'twice',NULL)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: UNIQUE constraint failed: customer.id\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "INSERT INTO customer VALUES(8,NULL,NULL)"
-          ],
+          "argv": ["sqlite3", "shop.db", "INSERT INTO customer VALUES(8,NULL,NULL)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: NOT NULL constraint failed: customer.name\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "INSERT INTO customer VALUES(8,'',NULL)"
-          ],
+          "argv": ["sqlite3", "shop.db", "INSERT INTO customer VALUES(8,'',NULL)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: a customer needs a name\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db",
-            "INSERT INTO purchase VALUES(8,1,'x',-1,NULL)"
-          ],
+          "argv": ["sqlite3", "shop.db", "INSERT INTO purchase VALUES(8,1,'x',-1,NULL)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: CHECK constraint failed: price >= 0\n"
@@ -1031,127 +850,79 @@
           "stderr": "Error in 3rd command line argument: FOREIGN KEY constraint failed\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "text.db",
-            ".tables",
-            "SELECT 1",
-            "SELECT * FROM sqlite_schema"
-          ],
+          "argv": ["sqlite3", "text.db", ".tables", "SELECT 1", "SELECT * FROM sqlite_schema"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error in 3rd command line argument: file is not a database (26)\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "absent/new.db",
-            "CREATE TABLE t(x)"
-          ],
+          "argv": ["sqlite3", "absent/new.db", "CREATE TABLE t(x)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error: unable to open database \"absent/new.db\": unable to open database file\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-readonly",
-            "absent.db",
-            ".tables"
-          ],
+          "argv": ["sqlite3", "-readonly", "absent.db", ".tables"],
           "status": 1,
           "stdout": "",
           "stderr": "Error: unable to open database \"absent.db\": unable to open database file\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            ".",
-            "CREATE TABLE t(x)"
-          ],
+          "argv": ["sqlite3", ".", "CREATE TABLE t(x)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error: unable to open database \".\": unable to open database file\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": ".mode list\nend\n",
           "stderr": "Error: unknown command or invalid arguments:  \"nonsense\". Enter \".help\" for help\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-nonsense"
-          ],
+          "argv": ["sqlite3", "-nonsense"],
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/sqlite3: Error: unknown option: -nonsense\nUse -help for a list of options.\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-help"
-          ],
+          "argv": ["sqlite3", "-help"],
           "status": 0,
           "stdout": "",
           "stderr": "Usage: /usr/bin/sqlite3 [OPTIONS] [FILENAME [SQL...]]\nFILENAME is the name of an SQLite database. A new database is created\nif the file does not previously exist. Defaults to :memory:.\nOPTIONS include:\n   --                   treat no subsequent arguments as options\n   -append              append the database to the end of the file\n   -ascii               set '.mode ascii'\n   -bail                stop after hitting an error\n   -batch               force batch I/O\n   -box                 set '.mode box'\n   -cmd COMMAND         run \"COMMAND\" before reading stdin\n   -cmdline-edit BOOL   enable or disable command-line editing\n   -column              set '.mode column'\n   -csv                 set '.mode csv -limits off'\n   -deserialize         open the database using sqlite3_deserialize()\n   -echo                print inputs before execution\n   -escape T            ctrl-char escape; T is one of: symbol, ascii, off\n   -init FILENAME       read/process named file\n   -[no]header          turn headers on or off\n   -help                show this message\n   -html                set '.mode html'\n   -ifexists            only open if database already exists\n   -interactive         force interactive I/O\n   -json                set '.mode json'\n   -line                set '.mode line'\n   -list                set '.mode list'\n   -lookaside SIZE N    use N entries of SZ bytes for lookaside memory\n   -markdown            set '.mode markdown'\n   -maxsize N           maximum size for a --deserialize database\n   -memtrace            trace all memory allocations and deallocations\n   -mmap N              default mmap size set to N\n   -newline SEP         set output row separator. Default: '\\n'\n   -nofollow            refuse to open symbolic links to database files\n   -noinit              Do not read the ~/.sqliterc file at startup\n   -nonce STRING        set the safe-mode escape nonce\n   -no-rowid-in-view    Disable rowid-in-view using sqlite3_config()\n   -nullvalue TEXT      set text string for NULL values. Default ''\n   -pagecache SIZE N    use N slots of SZ bytes each for page cache memory\n   -pcachetrace         trace all page cache operations\n   -quote               set '.mode quote'\n   -readonly            open the database read-only\n   -runtests SCRIPT...  Run multiple *.sql test script in subprocesses\n   -safe                enable safe-mode\n   -screenwidth N       use N as the default screenwidth \n   -separator SEP       set output column separator. Default: '|'\n   -stats               print memory stats before each finalize\n   -table               set '.mode table'\n   -tabs                set '.mode tabs'\n   -unsafe-testing      allow unsafe commands and modes for testing\n   -v                   show each passing .check command\n   -version             show SQLite version\n   -vfs NAME            use NAME as the default VFS\n   -vfstrace            enable tracing of all VFS calls\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "|\n",
           "stderr": "Error near line 1: integer overflow\nError near line 2: malformed JSON\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error near line 1: unrecognized token: \"'never closed;\"\n  SELECT 'never closed;\n         ^--- error here\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "left-open.db"
-          ],
+          "argv": ["sqlite3", "left-open.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "left-open.db",
-            "SELECT count(*) FROM t"
-          ],
+          "argv": ["sqlite3", "left-open.db", "SELECT count(*) FROM t"],
           "status": 0,
           "stdout": "0\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "-safe",
-            ":memory:",
-            "SELECT readfile('shop.sql')"
-          ],
+          "argv": ["sqlite3", "-safe", ":memory:", "SELECT readfile('shop.sql')"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error in 3rd command line argument: no such function: readfile\n  SELECT readfile('shop.sql')\n         ^--- error here\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-safe",
-            ":memory:",
-            ".system true"
-          ],
+          "argv": ["sqlite3", "-safe", ":memory:", ".system true"],
           "status": 1,
           "stdout": "",
           "stderr": "argv[3]: cannot run .system in safe mode\n"
@@ -1168,10 +939,7 @@
       "name": "rights",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -1197,11 +965,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            ":memory:",
-            "SELECT lsmode(33188), lsmode(16877)"
-          ],
+          "argv": ["sqlite3", ":memory:", "SELECT lsmode(33188), lsmode(16877)"],
           "status": 0,
           "stdout": "-rw-r--r--|drwxr-xr-x\n",
           "stderr": ""
@@ -1220,22 +984,13 @@
       "name": "a database that nobody may write",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "empty.db",
-            "CREATE TABLE t(x)"
-          ],
+          "argv": ["sqlite3", "empty.db", "CREATE TABLE t(x)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: attempt to write a readonly database\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "empty.db",
-            "SELECT 'read'",
-            ".tables"
-          ],
+          "argv": ["sqlite3", "empty.db", "SELECT 'read'", ".tables"],
           "status": 0,
           "stdout": "read\n",
           "stderr": ""
@@ -1269,11 +1024,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "blobs.db",
-            "SELECT hex(data) FROM f WHERE name='bytes.bin'"
-          ],
+          "argv": ["sqlite3", "blobs.db", "SELECT hex(data) FROM f WHERE name='bytes.bin'"],
           "status": 0,
           "stdout": "000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F404142434445464748494A4B4C4D4E4F505152535455565758595A5B5C5D5E5F606162636465666768696A6B6C6D6E6F707172737475767778797A7B7C7D7E7F808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBFC0C1C2C3C4C5C6C7C8C9CACBCCCDCECFD0D1D2D3D4D5D6D7D8D9DADBDCDDDEDFE0E1E2E3E4E5E6E7E8E9EAEBECEDEEEFF0F1F2F3F4F5F6F7F8F9FAFBFCFDFEFF\n",
           "stderr": ""
@@ -1324,11 +1075,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "blobs.db",
-            "SELECT length(readfile('.'))"
-          ],
+          "argv": ["sqlite3", "blobs.db", "SELECT length(readfile('.'))"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: disk I/O error\n"
@@ -1453,41 +1200,25 @@
           "stderr": "Error: unable to open database \"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.db\": unable to open database file\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            ":memory:",
-            ".read \"in 🧇.sql\""
-          ],
+          "argv": ["sqlite3", ":memory:", ".read \"in 🧇.sql\""],
           "status": 0,
           "stdout": "waffle\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "file:uri.db?mode=rwc",
-            "CREATE TABLE t(x)"
-          ],
+          "argv": ["sqlite3", "file:uri.db?mode=rwc", "CREATE TABLE t(x)"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "file:uri.db?mode=ro",
-            "INSERT INTO t VALUES(1)"
-          ],
+          "argv": ["sqlite3", "file:uri.db?mode=ro", "INSERT INTO t VALUES(1)"],
           "status": 1,
           "stdout": "",
           "stderr": "Error in 2nd command line argument: attempt to write a readonly database\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "file:never.db?mode=rw",
-            ".tables"
-          ],
+          "argv": ["sqlite3", "file:never.db?mode=rw", ".tables"],
           "status": 1,
           "stdout": "",
           "stderr": "Error: unable to open database \"file:never.db?mode=rw\": unable to open database file\n"
@@ -1503,11 +1234,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "",
-            "CREATE TABLE t(x); SELECT count(*) FROM t"
-          ],
+          "argv": ["sqlite3", "", "CREATE TABLE t(x); SELECT count(*) FROM t"],
           "status": 0,
           "stdout": "0\n",
           "stderr": ""
@@ -1679,97 +1406,73 @@
       "name": "deep nesting",
       "run": [
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "200\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error near line 1: Recursion limit\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "998\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error near line 1: Expression tree is too large (maximum depth 1000)\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "1801\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "",
           "stderr": "Error near line 1: malformed JSON\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "901\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "5\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "",
           "stderr": "Parse error near line 1: Expression tree is too large (maximum depth 1000)\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "0\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "901\n",
           "stderr": "Error near line 4: triggers nested too deep\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 0,
           "stdout": "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n13\n14\n15\n16\n17\n18\n19\n20\n21\n22\n23\n24\n25\n26\n27\n28\n29\n30\n31\n32\n33\n34\n35\n36\n37\n38\n39\n40\n41\n42\n43\n44\n45\n46\n47\n48\n49\n50\n51\n52\n53\n54\n55\n56\n57\n58\n59\n60\n61\n62\n63\n64\n65\n66\n67\n68\n69\n70\n71\n72\n73\n74\n75\n76\n77\n78\n79\n80\n81\n82\n83\n84\n85\n86\n87\n88\n89\n90\n91\n92\n93\n94\n95\n96\n97\n98\n99\n100\n101\n102\n103\n104\n105\n106\n107\n108\n109\n110\n111\n112\n113\n114\n115\n116\n117\n118\n119\n120\n121\n122\n123\n124\n125\n126\n127\n128\n129\n130\n131\n132\n133\n134\n135\n136\n137\n138\n139\n140\n141\n142\n143\n144\n145\n146\n147\n148\n149\n150\n151\n152\n153\n154\n155\n156\n157\n158\n159\n160\n161\n162\n163\n164\n165\n166\n167\n168\n169\n170\n171\n172\n173\n174\n175\n176\n177\n178\n179\n180\n181\n182\n183\n184\n185\n186\n187\n188\n189\n190\n191\n192\n193\n194\n195\n196\n197\n198\n199\n200\n201\n202\n203\n204\n205\n206\n207\n208\n209\n210\n211\n212\n213\n214\n215\n216\n217\n218\n219\n220\n221\n222\n223\n224\n225\n226\n227\n228\n229\n230\n231\n232\n233\n234\n235\n236\n237\n238\n239\n240\n241\n242\n243\n244\n245\n246\n247\n248\n249\n250\n251\n252\n253\n254\n255\n256\n257\n258\n259\n260\n261\n262\n263\n264\n265\n266\n267\n268\n269\n270\n271\n272\n273\n274\n275\n276\n277\n278\n279\n280\n281\n282\n283\n284\n285\n286\n287\n288\n289\n290\n291\n292\n293\n294\n295\n296\n297\n298\n299\n300\n301\n302\n303\n304\n305\n306\n307\n308\n309\n310\n311\n312\n313\n314\n315\n316\n317\n318\n319\n320\n321\n322\n323\n324\n325\n326\n327\n328\n329\n330\n331\n332\n333\n334\n335\n336\n337\n338\n339\n340\n341\n342\n343\n344\n345\n346\n347\n348\n349\n350\n351\n352\n353\n354\n355\n356\n357\n358\n359\n360\n361\n362\n363\n364\n365\n366\n367\n368\n369\n370\n371\n372\n373\n374\n375\n376\n377\n378\n379\n380\n381\n382\n383\n384\n385\n386\n387\n388\n389\n390\n391\n392\n393\n394\n395\n396\n397\n398\n399\n400\n401\n402\n403\n404\n405\n406\n407\n408\n409\n410\n411\n412\n413\n414\n415\n416\n417\n418\n419\n420\n421\n422\n423\n424\n425\n426\n427\n428\n429\n430\n431\n432\n433\n434\n435\n436\n437\n438\n439\n440\n441\n442\n443\n444\n445\n446\n447\n448\n449\n450\n451\n452\n453\n454\n455\n456\n457\n458\n459\n460\n461\n462\n463\n464\n465\n466\n467\n468\n469\n470\n471\n472\n473\n474\n475\n476\n477\n478\n479\n480\n481\n482\n483\n484\n485\n486\n487\n488\n489\n490\n491\n492\n493\n494\n495\n496\n497\n498\n",
           "stderr": ""
@@ -1825,11 +1528,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "load.db",
-            "SELECT h FROM more ORDER BY substr(h,3) DESC, n LIMIT 3"
-          ],
+          "argv": ["sqlite3", "load.db", "SELECT h FROM more ORDER BY substr(h,3) DESC, n LIMIT 3"],
           "status": 0,
           "stdout": "36393939393939353536\n3139393939383939323431\n32393939393731393834\n",
           "stderr": ""
@@ -1917,11 +1616,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "persist.db",
-            "INSERT INTO t VALUES(3); SELECT count(*) FROM t"
-          ],
+          "argv": ["sqlite3", "persist.db", "INSERT INTO t VALUES(3); SELECT count(*) FROM t"],
           "status": 0,
           "stdout": "3\n",
           "stderr": ""
@@ -1947,10 +1642,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "rollback.db"
-          ],
+          "argv": ["sqlite3", "rollback.db"],
           "status": 0,
           "stdout": "1\n",
           "stderr": ""
@@ -1994,82 +1686,55 @@
       "name": "other dot commands",
       "run": [
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 1,
           "stdout": "@name 'Ada'\n1|Ada|London\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "changes: 5   total_changes: 5\nSELECT 1;\n1\nchanges: 5   total_changes: 5\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "QUERY PLAN\n`--SEARCH purchase USING INDEX purchase_customer (customer=?)\n3|2|waffle ð§|1.0000003|\nCREATE INDEX customer_idx_00013fb1 ON customer(city);\n\nSEARCH customer USING INDEX customer_idx_00013fb1 (city=?)\n\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "              length 1000000000\n          sql_length 1000000000\n              column 2000\n          expr_depth 1000\n        parser_depth 2500\n     compound_select 500\n             vdbe_op 250000000\n        function_arg 1000\n            attached 10\n like_pattern_length 50000\n     variable_number 32766\n       trigger_depth 1000\n      worker_threads 0\n              schema 10000000\n       trigger_steps 65000\n                ctes 50000\n        echo: off\n         eqp: off\n     explain: auto\n     headers: off\n        mode: list\n   nullvalue: \"\"\n      output: stdout\ncolseparator: \"|\"\nrowseparator: \"\\n\"\n       stats: off\n       width: \n    filename: shop.db\n1;Ada;London|2;ZoÃ«;ZÃ¼rich|3;O'Hara;NIL|4;æ¥æ¬;æ±äº¬|",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3",
-            "shop.db"
-          ],
+          "argv": ["sqlite3", "shop.db"],
           "status": 0,
           "stdout": "0 errors out of 4 tests\n0 errors out of 4 tests\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "customer     purchase     selftest     total\n",
           "stderr": "Cannot change to directory \"absent\"\n"
         },
         {
-          "argv": [
-            "sqlite3"
-          ],
+          "argv": ["sqlite3"],
           "status": 1,
           "stdout": "4702 bytes, sha256 fa94582bab8d40cccd2e991f5796fc6e24a026d738c7fd697831b722be8ddf89",
           "stderr": "Error: unknown command or invalid arguments:  \"load\". Enter \".help\" for help\n"
         },
         {
-          "argv": [
-            "sqlite3",
-            "-echo",
-            "shop.db",
-            "SELECT 1"
-          ],
+          "argv": ["sqlite3", "-echo", "shop.db", "SELECT 1"],
           "status": 0,
           "stdout": "SELECT 1\n1\n",
           "stderr": ""

@@ -293,7 +293,12 @@ const shellCommands: Check = async (session) => {
 }
 
 export const sqlite3AcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(FAMILY.SQLITE3, cases, recording as LinuxRecording, lock.upstream.archiveSha256),
+  linuxAcceptance(
+    FAMILY.SQLITE3,
+    cases,
+    recording as unknown as LinuxRecording,
+    lock.upstream.archiveSha256,
+  ),
   guestCase(`sqlite3 keeps every row of ${WRITERS} writers at once`, writersAtOnce),
   guestCase("sqlite3 keeps others out while a process holds a lock", lockHolds),
   guestCase("sqlite3 rolls back what a killed writer left half done", killedWriter),
