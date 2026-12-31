@@ -20,7 +20,8 @@ import recording from "./linux-recording.json" with { type: "json" }
 const FOLDER = "/tmp/yq-guest"
 const READ_ONLY_FOLDER = 0o555
 const FOLDER_RIGHTS = 0o755
-const ENTRIES = 5000
+/** So many need more than the 256 MiB of memory that a program gets otherwise. */
+const ENTRIES = 40_000
 const decoder = new TextDecoder()
 
 type Check = (session: FamilyAcceptanceSession) => Promise<void>

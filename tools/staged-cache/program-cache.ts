@@ -408,7 +408,7 @@ function verifyRawProgram(
   const rawBytes = assertRegularFile(rawPath, `Raw ${spec.family} guest ${program.name}`)
   const route = findLinkedRoute(spec.family, program.name, program.target)
   assert.ok(route, `Missing route for ${spec.family}/${program.name}`)
-  if (!route.boundedByPacking) verifier(rawPath, guestVerification(route))
+  if (!route.packedMaximumPages) verifier(rawPath, guestVerification(route))
   if (!options.verifier) {
     verifyProgramImports(spec.family, program.name, rawPath, program.target)
   }

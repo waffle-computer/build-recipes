@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { basename } from "node:path"
 import {
   ProgramOptimizationLevel,
+  SHARED_MEMORY_MAX_PAGES,
   VerificationMode,
   verifyWasiGuest,
   WASI_THREADS_TARGET,
@@ -55,10 +56,10 @@ export interface LinkedRoute {
   readonly sharedMemory?: boolean
   readonly forkProfile?: ForkProfilePolicy
   /**
-   * Go's linker writes no maximum for the memory and the table. `stageProgram` adds both and checks
-   * the program then, so the linked file isn't checked as a guest.
+   * Go's linker writes no maximum for the memory and the table. `stageProgram` gives the memory this
+   * many pages and checks the program then, so the linked file isn't checked as a guest.
    */
-  readonly boundedByPacking?: true
+  readonly packedMaximumPages?: number
   /** The level `wasm-opt` runs at. The build and its offline replay both use it. Size when omitted. */
   readonly optimizationLevel?: ProgramOptimizationLevel
 }
@@ -240,11 +241,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
   {
+    // Go's collector lets the heap grow to twice what a document takes, so yq needs over 256 MiB for
+    // 1 MB of YAML. Its private memory only takes what it uses.
     id: "yq-upstream-go",
     packageName: FAMILY.YQ,
     commands: [FAMILY.YQ],
     target: wasiTarget,
-    boundedByPacking: true,
+    packedMaximumPages: SHARED_MEMORY_MAX_PAGES,
   },
 ]
 
@@ -328,6 +331,7 @@ export function guestVerification(route: LinkedRoute) {
     ...(route.sharedMemory ? { sharedMemory: true } : {}),
     ...(route.forkProfile ? { forkProfile: route.forkProfile } : {}),
     ...(route.threadMaximumPages ? { threadMaximumPages: route.threadMaximumPages } : {}),
+    ...(route.packedMaximumPages ? { privateMaximumPages: route.packedMaximumPages } : {}),
   }
 }
 
@@ -357,7 +361,7 @@ export function verifyLinkedInventoryArtifacts(
     const route = LINKED_ARTIFACTS.find((entry) => entry.id === artifact.routeId)
     assert.ok(route, `Unknown linked artifact route: ${artifact.routeId}`)
     verifyRouteImports(route, artifact.wasmPath, artifact.commandName)
-    if (route.boundedByPacking) continue
+    if (route.packedMaximumPages) continue
     verifyWasiGuest(artifact.wasmPath, {
       sdk: options.sdk,
       filesystemAdapter: artifact.filesystemAdapter,
