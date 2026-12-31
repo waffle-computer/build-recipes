@@ -14,7 +14,7 @@ export const { upstream } = lock
 export const archive = pinnedArchive(FAMILY.LESS, upstream)
 
 export function prepareSource() {
-  const source = { archive, patches: [] }
+  const source = { archive, patches: upstream.patches }
   const directory = join(root, ".sources", pinnedSourceIdentity(source))
   return extractPinnedSource(source, directory, (tree) => {
     const license = readFileSync(join(root, "LICENSE"))

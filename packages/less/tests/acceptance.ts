@@ -55,7 +55,8 @@ async function navigate(runtime: Runtime) {
     await page(pager, "G", last)
     await page(pager, "g", first)
     pager.resize(64, 12)
-    await page(pager, "", "row-11")
+    const resized = await pager.until(ready)
+    assert(resized.includes("row-11") && !resized.includes("row-12"), JSON.stringify(resized))
     await pager.send("q")
     await pager.until("\x1b[?1049l")
   })
@@ -67,7 +68,10 @@ async function display(runtime: Runtime) {
   await onTerminal(runtime, { args: ["-RNSX", prompt, "display"] }, async (pager) => {
     const start = await pager.until(ready)
     assert(!start.includes(alternate) && !start.includes("clipped"), JSON.stringify(start))
-    assert(start.includes(red) && / +2 +row-01/.test(start), JSON.stringify(start))
+    assert(
+      start.includes(red) && start.includes("\x1b[1m2\x1b(B\x1b[m row-01"),
+      JSON.stringify(start),
+    )
     await pager.send("q")
   })
   await runtime.filesystem.writeFile(`${folder}/short`, "one screen\n")
@@ -99,6 +103,7 @@ async function follow(runtime: Runtime) {
     await pager.until("Waiting for data")
     await append(runtime)
     await pager.until("new line")
+    await pager.until("Waiting for data")
     await pager.send("\x03")
     await pager.until(ready)
     await page(pager, "g", first)

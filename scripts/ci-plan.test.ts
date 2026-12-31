@@ -168,6 +168,15 @@ describe("ci-plan matrix selection", () => {
     }
   })
 
+  test("a terminfo change rebuilds both clear and less", () => {
+    const plan = planCiMatrix({
+      ...FULL_OPTIONS,
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/coreutils/provenance/clear.source.json"],
+    })
+    expect(plan.families.family).toEqual([FAMILY.COREUTILS, FAMILY.LESS])
+  })
+
   test("selects a single family on PR without triggering guests or pair_qualify", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,
