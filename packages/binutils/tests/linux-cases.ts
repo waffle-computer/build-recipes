@@ -84,7 +84,7 @@ const archive = archiveFile({
   "notes.txt": encoder.encode("a plain member\n"),
 })
 
-/** `tools/browser/binutils-acceptance.ts` has the errors that Waffle words differently. */
+/** `tools/browser/binutils-acceptance.ts` has the commands that Waffle answers differently. */
 export const cases: readonly LinuxCase[] = [
   {
     name: "text in binary data, from a file and from standard input",
@@ -232,9 +232,12 @@ export const cases: readonly LinuxCase[] = [
   },
   {
     name: "large input",
-    files: {
-      large: joinBytes([noise(LARGE_BYTES), encoder.encode("\0the last one")]),
-      line: "x".repeat(LONG_LINE),
+    // Made when the case runs, not for everybody who imports the list.
+    get files() {
+      return {
+        large: joinBytes([noise(LARGE_BYTES), encoder.encode("\0the last one")]),
+        line: "x".repeat(LONG_LINE),
+      }
     },
     run: [
       strings("large"),

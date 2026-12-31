@@ -5,6 +5,7 @@ import { linuxAcceptance, type LinuxRecording } from "../acceptance/linux-cases.
 import {
   assert,
   commandRequest,
+  expectExecution,
   expectExit,
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
@@ -30,7 +31,49 @@ const OTHER_ERRORS: readonly (readonly [args: readonly string[], message: string
   [["loop"], `${STRINGS}: Warning: could not locate 'loop'.  reason: Symbolic link loop\n`],
 ]
 
-async function runOtherErrors(session: FamilyAcceptanceSession): Promise<void> {
+/**
+ * Text after one character of four bytes. `strings` keeps a character in a `long`, so where that has 32 bits ff ff ff ff
+ * is the end of the file. 64-bit Linux prints "after" for every one.
+ */
+const FIRST_CHARACTERS = [
+  { encoding: "L", first: [0xff, 0xff, 0xff, 0xff], stdout: "" },
+  { encoding: "B", first: [0xff, 0xff, 0xff, 0xff], stdout: "" },
+  { encoding: "L", first: [0xfe, 0xff, 0xff, 0xff], stdout: "after\n" },
+  { encoding: "B", first: [0xff, 0xff, 0xff, 0xfe], stdout: "after\n" },
+] as const
+
+function utf32(text: string, isLittle: boolean): number[] {
+  return Array.from(text, (character) => character.charCodeAt(0)).flatMap((code) =>
+    isLittle ? [code, 0, 0, 0] : [0, 0, 0, code],
+  )
+}
+
+const stringsRequest = (args: readonly string[]) => ({
+  ...commandRequest(["strings"], FOLDER),
+  argv: [STRINGS].concat(args),
+})
+
+async function checkErrors(session: FamilyAcceptanceSession): Promise<void> {
+  for (const [args, message] of OTHER_ERRORS) {
+    const { exit, stderr } = await session.exec(stringsRequest(args))
+    expectExit(exit, 1)
+    const text = new TextDecoder().decode(stderr)
+    assert(text.startsWith(message), `strings ${args.join(" ")}: ${JSON.stringify(text)}`)
+  }
+}
+
+async function checkFirstCharacters(session: FamilyAcceptanceSession): Promise<void> {
+  for (const { encoding, first, stdout } of FIRST_CHARACTERS) {
+    const text = utf32("after", encoding === "L")
+    await session.filesystem.writeFile(
+      `${FOLDER}/text`,
+      Uint8Array.from(text.toSpliced(0, 0, ...first)),
+    )
+    expectExecution(await session.exec(stringsRequest(["-e", encoding, "text"])), 0, stdout)
+  }
+}
+
+async function runDifferences(session: FamilyAcceptanceSession): Promise<void> {
   await session.filesystem.mkdirp(FOLDER)
   const files = await session.runtime.filesystem.root(FOLDER)
   try {
@@ -38,13 +81,8 @@ async function runOtherErrors(session: FamilyAcceptanceSession): Promise<void> {
   } finally {
     await files.close()
   }
-  for (const [args, message] of OTHER_ERRORS) {
-    const request = { ...commandRequest(["strings"], FOLDER), argv: [STRINGS].concat(args) }
-    const { exit, stderr } = await session.exec(request)
-    expectExit(exit, 1)
-    const text = new TextDecoder().decode(stderr)
-    assert(text.startsWith(message), `strings ${args.join(" ")}: ${JSON.stringify(text)}`)
-  }
+  await checkErrors(session)
+  await checkFirstCharacters(session)
 }
 
 export const binutilsAcceptanceCases: readonly FamilyAcceptanceCase[] = [
@@ -56,8 +94,8 @@ export const binutilsAcceptanceCases: readonly FamilyAcceptanceCase[] = [
     sources.upstream.archiveSha256,
   ),
   {
-    name: "strings words errors as 32-bit systems without glibc do",
+    name: "strings where it differs from 64-bit Linux with glibc",
     family: FAMILY.BINUTILS,
-    run: runOtherErrors,
+    run: runDifferences,
   },
 ]
