@@ -26,6 +26,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, resolve } from "node:path"
+import { setTimeout } from "node:timers/promises"
 import {
   bytesText,
   CASE_ENVIRONMENT,
@@ -46,6 +47,8 @@ import {
 } from "../tools/acceptance/linux-cases.ts"
 
 const COMMAND_TIMEOUT_MS = 60_000
+const FOLDER_WAIT_MS = 120_000
+const FOLDER_POLL_MS = 20
 
 function create(name: string, fixture: Fixture) {
   const path = join(CASE_FOLDER, name)
@@ -124,12 +127,30 @@ async function runCommand(programs: ReadonlyMap<string, string>, command: LinuxC
   return recordedRun(command, status, { stdout: out, stderr: err })
 }
 
+function madeFolder(): boolean {
+  try {
+    mkdirSync(CASE_FOLDER)
+    return true
+  } catch (error) {
+    assert.equal((error as NodeJS.ErrnoException).code, "EEXIST")
+    return false
+  }
+}
+
+/** Another recording at the same time would mix its files with these, so each has the folder for one case. */
+async function takeFolder() {
+  const deadline = performance.now() + FOLDER_WAIT_MS
+  while (!madeFolder()) {
+    assert.ok(performance.now() < deadline, `Remove ${CASE_FOLDER} if no recording runs`)
+    await setTimeout(FOLDER_POLL_MS)
+  }
+}
+
 async function record(
   programs: ReadonlyMap<string, string>,
   item: LinuxCase,
 ): Promise<RecordedCase> {
-  // Another recording at the same time would mix its files with these.
-  mkdirSync(CASE_FOLDER)
+  await takeFolder()
   try {
     for (const [name, fixture] of Object.entries(item.files ?? {})) create(name, fixture)
     const run: RecordedRun[] = []
