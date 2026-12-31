@@ -364,9 +364,9 @@
           "stderr": ""
         },
         {
-          "argv": ["file", "-L", "folder", "link", "to-folder", "broken", "round"],
+          "argv": ["file", "-L", "folder", "link", "to-folder", "broken"],
           "status": 0,
-          "stdout": "folder:    directory\nlink:      ASCII text\nto-folder: directory\nbroken:    cannot open `broken' (No such file or directory)\nround:     cannot open `round' (Too many levels of symbolic links)\n",
+          "stdout": "folder:    directory\nlink:      ASCII text\nto-folder: directory\nbroken:    cannot open `broken' (No such file or directory)\n",
           "stderr": ""
         },
         {

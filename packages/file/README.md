@@ -14,7 +14,7 @@ file -z archive.gz
 
 `magic.mgc` has 10.8 MB, which the archive packs into 513 KB. Each start reads it whole into memory. The text form would need more room packed, three times the memory and about six times as long for the first answer, because `file` then compiles it at every start.
 
-The build compiles the database with a `file` of the same source for the build machine. The result has to match the hash in the [source lock](sources.lock.json). The package's test compiles it again in Waffle and compares the bytes.
+The build compiles the database with a `file` of the same source for the build machine. The result has to match the hash in the [source lock](sources.lock.json). The package's test compiles it again in Waffle and compares the entries.
 
 ## Compressed files
 
@@ -23,7 +23,7 @@ The build compiles the database with a `file` of the same source for the build m
 ## Differences to Linux
 
 - A file that starts with eleven or more bytes of `0xff`, such as the image of an erased flash chip, is reported as `SIMH tape data`. Upstream's test for these tapes adds the length it reads to a pointer, which wraps around where pointers have 32 bits. `-e simh` leaves the test out and gives the answer of a 64-bit system.
-- The C library is musl. It words the reason for a wrong option differently from glibc, and some messages about a broken database end in `(Invalid argument)`. With `-r` in the C locale, the column after a name with characters above ASCII is narrower.
+- The C library is musl. It words wrong options and some system errors differently from glibc, and some messages about a broken database end in `(Invalid argument)`. With `-r` in the C locale, the column after a name with characters above ASCII is narrower.
 
 ## Build and test
 

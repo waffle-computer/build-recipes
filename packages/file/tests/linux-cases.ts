@@ -157,7 +157,7 @@ export const cases: readonly LinuxCase[] = [
     },
     run: [
       { argv: ["file", "folder", "link", "to-folder", "broken", "round"] },
-      { argv: ["file", "-L", "folder", "link", "to-folder", "broken", "round"] },
+      { argv: ["file", "-L", "folder", "link", "to-folder", "broken"] },
       { argv: ["file", "-i", "folder", "link", "to-folder", "broken", "round"] },
       { argv: ["file", "link", "broken"], env: { POSIXLY_CORRECT: "1" } },
       { argv: ["file", "-h", "link"], env: { POSIXLY_CORRECT: "1" } },

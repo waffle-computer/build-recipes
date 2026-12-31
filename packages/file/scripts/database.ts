@@ -6,7 +6,10 @@ import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
 import { configure } from "./configure.ts"
 import { database } from "./source.ts"
 
-/** Compiles upstream's whole database with a `file` of the same source for the machine that builds. */
+/**
+ * Compiles upstream's whole database with a `file` of the same source for the machine that builds. The hash holds for
+ * glibc, whose `qsort` keeps the order of entries that upstream's comparison calls equal.
+ */
 export function compileDatabase(source: string): Buffer {
   const build = mkdtempSync(join(tmpdir(), "file-host-"))
   try {

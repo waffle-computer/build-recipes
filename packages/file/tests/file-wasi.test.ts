@@ -27,6 +27,8 @@ const family = FAMILY.FILE
 const TEST_FILE = ".testfile"
 const UPSTREAM_TEST_COUNT = 83
 const FOLDER = "/upstream"
+/** `FILE_MAGICSIZE` in upstream's `file.h`. */
+const MAGIC_ENTRY_BYTES = 432
 const SPECIAL_FOLDER = "/special"
 const TEST_LIMIT_MS = 180_000
 
@@ -85,7 +87,17 @@ async function runUpstreamTests(session: FamilyAcceptanceSession) {
   console.log(`${names.length} upstream tests passed`)
 }
 
-/** The guest compiles the same bytes as the machine that built the package. */
+function sortedEntries(bytes: Uint8Array): Buffer {
+  const entries = Array.from({ length: bytes.length / MAGIC_ENTRY_BYTES }, (_, index) =>
+    bytes.subarray(index * MAGIC_ENTRY_BYTES, (index + 1) * MAGIC_ENTRY_BYTES),
+  )
+  return Buffer.concat(entries.toSorted(Buffer.compare))
+}
+
+/**
+ * The guest compiles the same entries as the machine that built the package. Upstream sorts them with a comparison that
+ * calls different DER entries equal, so their order comes from the C library's `qsort`.
+ */
 async function compileDatabase(session: FamilyAcceptanceSession) {
   const source = join(await prepareSource(), "magic")
   await copyFolder(session.runtime, join(source, "Magdir"), "/compile/magic")
@@ -94,9 +106,12 @@ async function compileDatabase(session: FamilyAcceptanceSession) {
   const compile = commandRequest(["file", "-C", "-m", "magic"], "/compile")
   expectExecution(await session.exec(compile), 0, "")
   const files = await session.filesystem.root("/")
-  const { bytes } = await files.readFile("/compile/magic.mgc", { maxBytes: database.bytes })
+  const read = (path: string) => files.readFile(path, { maxBytes: database.bytes })
+  const compiled = await read("/compile/magic.mgc")
+  const shipped = await read("/usr/share/misc/magic.mgc")
   await files.close()
-  assert.equal(sha256Hex(bytes), database.sha256)
+  assert.equal(compiled.bytes.length, database.bytes)
+  assert.ok(sortedEntries(compiled.bytes).equals(sortedEntries(shipped.bytes)))
 }
 
 /** `file` names them without opening them, or it would wait for a writer. */
@@ -117,7 +132,7 @@ async function nameSpecialFiles(session: FamilyAcceptanceSession) {
 async function refuseWrongOptions(session: FamilyAcceptanceSession) {
   for (const option of ["-dash", "--no-such-option", "-m"]) {
     const { exit, stdout, stderr } = await session.exec(commandRequest(["file", option], "/"))
-    assert.deepEqual(exit, { kind: "exited", code: 1 })
+    assert.ok(exit.kind === "exited" && exit.code === 1, JSON.stringify(exit))
     assert.equal(stdout.length, 0)
     assert.match(Buffer.from(stderr).toString(), /option.*\nUsage: file \[/)
   }
