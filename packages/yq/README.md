@@ -23,7 +23,9 @@ yq and its 25 Go modules are compiled from their unmodified releases with the of
 
 The SDK comes with `@waffle-os/runtime`, and `installGo` in its tooling prepares the four files. The recipe needs a runtime that has the SDK and packs Go programs.
 
-The program is large: about 26 MB, and 4.8 MB to download with Brotli. The first start takes one to two seconds while the browser compiles it. Later starts take 10 to 25 ms.
+The program is large: 26.3 MB, and 4.8 MB to download with Brotli. The first start compiles it and took 0.5 to 0.7 s on a desktop, later starts 12 to 19 ms (medians in Chromium, Firefox and WebKit).
+
+Large files are slower than on Linux. Printing 1.3 MB of YAML took 1.7 to 2.6 s, against 0.3 s natively on the same machine. yq keeps a whole file in memory and needs about 350 MB for that one, so it may use up to 3.75 GiB, more than the usual 256 MiB.
 
 One module, `github.com/hashicorp/hcl/v2`, is under the Mozilla Public License 2.0. The notices file says where its source is, and the corresponding-source archive of a release contains it along with every other module, yq and Go.
 
