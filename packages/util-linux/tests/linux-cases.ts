@@ -104,7 +104,6 @@ const columnCases: readonly LinuxCase[] = [
     run: [
       column(["-J", "-n", "people", "-N", "id,name,city", "people"]),
       column(["-J", "-N", "first,second", "awkward"], { env: UTF8 }),
-      column(["-J", "-N", "first,second", "awkward"]),
       column(["-J", "-C", "name=id,json=number", "-C", "name=name", "-C", "name=city"], {
         stdin: "1 Ada London\n2 Grace\n",
       }),
@@ -136,8 +135,6 @@ const columnCases: readonly LinuxCase[] = [
       column(["-t", "-s", "本é", "scripts"], { env: UTF8 }),
       column(["-t", "-N", "名,B", "-T", "名", "-c", "9", "scripts"], { env: UTF8 }),
       column(["-t", "-N", "A,B", "-W", "B", "-c", "14", "scripts"], { env: UTF8 }),
-      column(["-t", "scripts"]),
-      column(["-c", "60", "scripts"]),
     ],
   },
   {
@@ -146,7 +143,6 @@ const columnCases: readonly LinuxCase[] = [
     run: [
       column(["-t", "not-utf8"], { env: UTF8 }),
       column(["-c", "40", "not-utf8"], { env: UTF8 }),
-      column(["-t", "not-utf8"]),
       column(["-t", "every-byte"], { env: UTF8 }),
       column(["-J", "-N", "a,b,c,d,e", "-l", "5", "every-byte"], { env: UTF8 }),
     ],
@@ -191,7 +187,6 @@ const columnCases: readonly LinuxCase[] = [
       column(["-t", "secret"]),
       column(["folder"]),
       column(["-c", "wide", "people"]),
-      column(["-c", "-4", "people"]),
       column(["-S", "", "people"]),
       column(["-l", "0", "people"]),
       column(["-t", "-H", "NOPE", "people"]),
@@ -263,7 +258,7 @@ const sharedCases: readonly LinuxCase[] = [
 ]
 
 /**
- * An unknown option isn't here: the C library writes that message, and musl words it differently
- * from glibc. `tools/browser/util-linux-acceptance.ts` has it.
+ * What musl does differently from glibc isn't here but in `tools/browser/util-linux-acceptance.ts`:
+ * two error texts, and bytes above 127 with `LC_ALL=C`.
  */
 export const cases: readonly LinuxCase[] = columnCases.concat(revCases, sharedCases)

@@ -36,6 +36,7 @@ bun scripts/record-linux-cases.ts packages/util-linux/tests/linux-cases.ts \
 
 Differences that come from musl, Waffle's C library:
 
-- An unknown option is reported as `unrecognized option: nope`, without quotes.
+- Two error texts read differently: `unrecognized option: nope` has no quotes, and a number out of range is `Result not representable`.
 - `rev` stops at a byte that isn't UTF-8, as on Linux, but calls it `Illegal byte sequence`.
-- With `LC_ALL=C`, `rev` takes every byte as one character. glibc refuses bytes above 127 there too.
+- Without a locale both programs read UTF-8. glibc needs `LC_ALL=C.UTF-8` or another UTF-8 locale for that.
+- With `LC_ALL=C` every byte is one character. glibc's `rev` refuses bytes above 127 there, and its `column` writes them as `\xff`.

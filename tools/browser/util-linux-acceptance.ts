@@ -52,34 +52,80 @@ async function runTerminalWidths({ runtime, filesystem }: FamilyAcceptanceSessio
   }
 }
 
+const bytes = (text: string) => Uint8Array.from(text, (character) => character.charCodeAt(0))
+const BYTES = { LC_ALL: "C" }
+const UTF8 = { LC_ALL: "C.UTF-8" }
+
+interface LibraryDifference {
+  readonly argv: readonly [string, ...string[]]
+  readonly stdin?: string | Uint8Array
+  readonly env?: Readonly<Record<string, string>>
+  readonly status: number
+  readonly stdout?: string | Uint8Array
+  readonly stderr?: string
+}
+
 /**
- * musl words these two messages and, as POSIX asks of the C locale, reads every byte as one
- * character. glibc says `unrecognized option '--nope'` and `Invalid or incomplete multibyte or wide
- * character`, and refuses the byte in both locales.
+ * Answers that differ on Linux because glibc isn't musl. glibc says `unrecognized option '--nope'`,
+ * `Numerical result out of range` and `Invalid or incomplete multibyte or wide character`. With
+ * `LC_ALL=C`, musl reads every byte as one printable character, while glibc's `rev` refuses bytes
+ * above 127 and its `column` writes them as `\xff`. Without a locale musl takes UTF-8, glibc takes C.
  */
+const LIBRARY_DIFFERENCES: readonly LibraryDifference[] = [
+  {
+    argv: ["column", "--nope"],
+    status: 1,
+    stderr: `column: unrecognized option: nope\nTry 'column --help' for more information.\n`,
+  },
+  {
+    argv: ["rev", "--nope"],
+    status: 1,
+    stderr: `rev: unrecognized option: nope\nTry 'rev --help' for more information.\n`,
+  },
+  {
+    argv: ["column", "-c", "-4"],
+    status: 1,
+    stderr: "column: invalid columns argument: '-4': Result not representable\n",
+  },
+  {
+    argv: ["rev"],
+    stdin: bytes("ab\nx\xffy\n"),
+    env: UTF8,
+    status: 1,
+    stdout: "ba\n",
+    stderr: "rev: fgetwc() failed: Illegal byte sequence\n",
+  },
+  {
+    argv: ["rev"],
+    stdin: bytes("ab\nx\xffy\n"),
+    env: BYTES,
+    status: 0,
+    stdout: bytes("ba\ny\xffx\n"),
+  },
+  {
+    argv: ["column", "-t"],
+    stdin: bytes("a\xff b\nok c\n"),
+    env: BYTES,
+    status: 0,
+    stdout: bytes("a\xff   b\nok  c\n"),
+  },
+  { argv: ["column", "-t"], stdin: "日本 a\nb c\n", status: 0, stdout: "日本  a\nb     c\n" },
+]
+
 async function runLibraryDifferences(session: FamilyAcceptanceSession): Promise<void> {
-  for (const program of ["column", "rev"]) {
-    const path = `/usr/bin/${program}`
-    const request = { ...commandRequest([program]), argv: [path, "--nope"] }
-    expectExecution(
-      await session.exec(request),
-      1,
-      "",
-      `${path}: unrecognized option: nope\nTry '${program} --help' for more information.\n`,
-    )
+  for (const { argv, stdin = "", env, status, stdout = "", stderr } of LIBRARY_DIFFERENCES) {
+    try {
+      const result = await session.exec(stdinCommandRequest(argv, stdin, "/", env))
+      expectExecution(result, status, stdout, stderr)
+    } catch (cause) {
+      throw new Error(argv.join(" "), { cause })
+    }
   }
-  const stdin = new Uint8Array([0x61, 0x62, 0x0a, 0x78, 0xff, 0x79, 0x0a])
-  const text = stdinCommandRequest(["rev"], stdin, "/", { LC_ALL: "C.UTF-8" })
-  const message = "rev: fgetwc() failed: Illegal byte sequence\n"
-  expectExecution(await session.exec(text), 1, "ba\n", message)
-  const bytes = stdinCommandRequest(["rev"], stdin, "/", { LC_ALL: "C" })
-  const reversed = new Uint8Array([0x62, 0x61, 0x0a, 0x79, 0xff, 0x78, 0x0a])
-  expectExecution(await session.exec(bytes), 0, reversed)
 }
 
 /** Scripts with what bash prints for them on Linux. */
 const PIPE_SCRIPTS: readonly (readonly [script: string, stdout: string])[] = [
-  ["seq 200000 | rev | head -n 1; echo ${PIPESTATUS[*]}", "1\n0 141 0\n"],
+  ["seq 200000 | rev | head -n 1; echo ${PIPESTATUS[*]}", "1\n141 141 0\n"],
   ["seq 200000 | column -c 20 | head -n 1; echo ${PIPESTATUS[*]}", "1\t100001\n0 141 0\n"],
   ["echo abc | rev > /dev/full; echo $?", "1\n"],
   ["echo 'a b' | column -t > /dev/full; echo $?", "1\n"],

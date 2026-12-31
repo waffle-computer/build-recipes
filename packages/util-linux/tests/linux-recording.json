@@ -272,12 +272,6 @@
           "stderr": ""
         },
         {
-          "argv": ["column", "-J", "-N", "first,second", "awkward"],
-          "status": 0,
-          "stdout": "{\n   \"table\": [\n      {\n         \"first\": \"quote\\\"\",\n         \"second\": \"back\\\\slash\"\n      },{\n         \"first\": \"tab\\u0001\",\n         \"second\": \"bell\\u0007\"\n      },{\n         \"first\": \"snow\\\\xe2\\\\x98\\\\x83\",\n         \"second\": \"\\\\xe6\\\\x97\\\\xa5\\\\xe6\\\\x9c\\\\xac\"\n      }\n   ]\n}\n",
-          "stderr": ""
-        },
-        {
           "argv": [
             "column",
             "-J",
@@ -499,18 +493,6 @@
           "status": 0,
           "stdout": "A       B\nnaÃ¯ve   cafÃ©\næ¥æ¬èª  ãã­ã¹\n        ã\nÐ¿Ð»ÑÑ    Ð¼Ð¸Ð½ÑÑ\neÌ       combin\n        ing\níêµ­ì´  ë§\nplain   text\n",
           "stderr": ""
-        },
-        {
-          "argv": ["column", "-t", "scripts"],
-          "status": 0,
-          "stdout": "na\\xc3\\xafve                          caf\\xc3\\xa9\n\\xe6\\x97\\xa5\\xe6\\x9c\\xac\\xe8\\xaa\\x9e  \\xe3\\x83\\x86\\xe3\\x82\\xad\\xe3\\x82\\xb9\\xe3\\x83\\x88\n\\xd0\\xbf\\xd0\\xbb\\xd1\\x8e\\xd1\\x81      \\xd0\\xbc\\xd0\\xb8\\xd0\\xbd\\xd1\\x83\\xd1\\x81\ne\\xcc\\x81                             combining\n\\xed\\x95\\x9c\\xea\\xb5\\xad\\xec\\x96\\xb4  \\xeb\\xa7\\x90\nplain                                 text\n",
-          "stderr": ""
-        },
-        {
-          "argv": ["column", "-c", "60", "scripts"],
-          "status": 0,
-          "stdout": "na\\xc3\\xafve caf\\xc3\\xa9\n\\xe6\\x97\\xa5\\xe6\\x9c\\xac\\xe8\\xaa\\x9e \\xe3\\x83\\x86\\xe3\\x82\\xad\\xe3\\x82\\xb9\\xe3\\x83\\x88\n\\xd0\\xbf\\xd0\\xbb\\xd1\\x8e\\xd1\\x81 \\xd0\\xbc\\xd0\\xb8\\xd0\\xbd\\xd1\\x83\\xd1\\x81\ne\\xcc\\x81 combining\n\\xed\\x95\\x9c\\xea\\xb5\\xad\\xec\\x96\\xb4 \\xeb\\xa7\\x90\nplain text\n",
-          "stderr": ""
         }
       ],
       "files": {
@@ -530,12 +512,6 @@
           "argv": ["column", "-c", "40", "not-utf8"],
           "status": 0,
           "stdout": "a\\xff b\t\tok\n\\xc3 \\xe2\\x82\n",
-          "stderr": ""
-        },
-        {
-          "argv": ["column", "-t", "not-utf8"],
-          "status": 0,
-          "stdout": "a\\xff  b\n\\xc3   \\xe2\\x82\nok     \n",
           "stderr": ""
         },
         {
@@ -684,12 +660,6 @@
           "status": 1,
           "stdout": "",
           "stderr": "column: invalid columns argument: 'wide'\n"
-        },
-        {
-          "argv": ["column", "-c", "-4", "people"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "column: invalid columns argument: '-4': Numerical result out of range\n"
         },
         {
           "argv": ["column", "-S", "", "people"],

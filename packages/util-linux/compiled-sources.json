@@ -59,8 +59,10 @@
     "written": {}
   },
   "licenses": {
-    "included": ["COPYING", "libsmartcols/COPYING"],
-    "shipped": {},
+    "included": ["libsmartcols/COPYING"],
+    "shipped": {
+      "COPYING": "licenses/GPL-2.0-or-later.txt"
+    },
     "excluded": {}
   }
 }
