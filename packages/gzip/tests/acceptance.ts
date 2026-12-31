@@ -48,7 +48,9 @@ async function runDifferences(session: FamilyAcceptanceSession) {
   const { filesystem } = session
   const folder = "/tmp/gzip-differences"
   await filesystem.mkdirp(folder)
-  await filesystem.symlink("nowhere", `${folder}/link`)
+  const files = await filesystem.root("/")
+  await files.symlink("nowhere", `${folder}/link`)
+  await files.close()
   await filesystem.writeFile(`${folder}/banana.z`, PACKED_BANANA)
   const link = await session.exec(commandRequest(["gzip", "link"], folder))
   expectExecution(link, 1, "", "gzip: link: Symbolic link loop\n")
