@@ -1,0 +1,51 @@
+{
+  "pin": "ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283",
+  "roots": ["<repository>/packages/file/.sources/*"],
+  "files": [
+    "src/apprentice.c",
+    "src/apptype.c",
+    "src/ascmagic.c",
+    "src/buffer.c",
+    "src/cdf.c",
+    "src/cdf.h",
+    "src/cdf_time.c",
+    "src/compress.c",
+    "src/der.c",
+    "src/der.h",
+    "src/elfclass.h",
+    "src/encoding.c",
+    "src/file.c",
+    "src/file.h",
+    "src/file_opts.h",
+    "src/fmtcheck.c",
+    "src/fsmagic.c",
+    "src/funcs.c",
+    "src/is_csv.c",
+    "src/is_json.c",
+    "src/is_simh.c",
+    "src/is_tar.c",
+    "src/landlock.c",
+    "src/magic.c",
+    "src/print.c",
+    "src/readcdf.c",
+    "src/readelf.c",
+    "src/readelf.h",
+    "src/seccomp.c",
+    "src/softmagic.c",
+    "src/swap.c",
+    "src/swap.h",
+    "src/tar.h"
+  ],
+  "generated": {
+    "from": {
+      "<working directory>/../config.h": ["config.h.in"],
+      "<working directory>/magic.h": ["src/magic.h.in"]
+    },
+    "written": {}
+  },
+  "licenses": {
+    "included": ["COPYING"],
+    "shipped": {},
+    "excluded": {}
+  }
+}

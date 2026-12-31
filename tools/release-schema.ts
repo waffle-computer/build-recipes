@@ -27,6 +27,7 @@ export const FAMILY = {
   DASH: "dash",
   DIFFUTILS: "diffutils",
   FASTFETCH: "fastfetch",
+  FILE: "file",
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
@@ -49,6 +50,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
+  FAMILY.FILE,
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
@@ -133,6 +135,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.DASH]: [DASH_PROGRAM_ID],
   diffutils: ["cmp", "diff"],
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
+  [FAMILY.FILE]: [FAMILY.FILE],
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
@@ -145,7 +148,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -195,6 +198,7 @@ export const ORDINARY_PROFILE = "ordinary"
 export const ORDINARY_CONTINUATION_PROGRAM_IDS: ReadonlySet<string> = new Set([
   DASH_PROGRAM_ID,
   BASH_PROGRAM_ID,
+  FAMILY.FILE,
   INIT_PROGRAM_ID,
 ])
 export const THREADED_PROGRAM_IDS: ReadonlySet<string> = new Set([
@@ -259,6 +263,7 @@ export function isConfigFamily(family: KnownFamily): family is ConfigFamily {
 }
 
 const FASTFETCH_CONFIG = { name: "config", mountPath: "/etc/xdg/fastfetch" } as const
+export const FILE_MAGIC = { name: "magic", mountPath: "/usr/share/misc" } as const
 export const PYTHON_STDLIB_PAYLOAD = "stdlib"
 
 export type ReleasePayloadSpec = {
@@ -281,6 +286,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   [FAMILY.DASH]: [],
   diffutils: [],
   [FAMILY.FASTFETCH]: [FASTFETCH_CONFIG],
+  [FAMILY.FILE]: [FILE_MAGIC],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
@@ -305,6 +311,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   [FAMILY.DASH]: [],
   diffutils: [],
   [FAMILY.FASTFETCH]: [],
+  [FAMILY.FILE]: [],
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],

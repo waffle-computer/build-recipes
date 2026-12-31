@@ -77,6 +77,18 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["file-upstream-c/file"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_get_seals path_access path_filestat_ext path_open_mode umask",
+      runtime_proc:
+        "claim_signal clock_nanosleep fd_cloexec fd_dup fork_reserve fork_resume pipe2 signal signal_mask sigsuspend spawn tty_ioctl waitid",
+      wafflify: "suspend",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_pread fd_read fd_readdir fd_seek fd_tell fd_write path_filestat_get path_filestat_set_times path_open path_readlink path_unlink_file poll_oneoff proc_exit random_get",
+    },
+  ],
+  [
     ["init-rust/init"],
     {
       runtime_fs:

@@ -435,6 +435,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "2.73.1\n",
   }),
+  [FAMILY.FILE]: hostedRunPolicy({
+    family: FAMILY.FILE,
+    programId: FAMILY.FILE,
+    path: "/usr/bin/file",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdout: "file-5.48\nmagic file from /usr/share/misc/magic\n",
+  }),
   [FAMILY.COREUTILS]: hostedRunPolicy({
     family: FAMILY.COREUTILS,
     programId: "echo",

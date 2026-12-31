@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import { brotliCompressSync, gzipSync } from "node:zlib"
 import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { configPayloadFixture } from "../tools/payloads/config-fixture.ts"
+import { filePayloadFixture } from "../tools/payloads/file-fixture.ts"
 import { createDeterministicTarGz } from "@waffle-os/runtime/tooling"
 import {
   BASE_FAMILIES,
@@ -92,7 +93,7 @@ interface SyntheticReleaseFixture {
 function syntheticPreparedReceipt(id: string): Readonly<Record<string, unknown>> {
   if (id === FAMILY.BTOP) return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "init") {
+  if (id === "dash" || id === "bash" || id === "file" || id === "init") {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { profile: "shared" }
@@ -155,6 +156,11 @@ function buildSyntheticFamilyFiles(
   if (family === FAMILY.BTOP || family === FAMILY.FASTFETCH) {
     const { bytes, payload } = configPayloadFixture(REPO_ROOT, family)
     writeArtifact(payload.filename, `dist/${payload.filename}`, Buffer.from(bytes))
+    payloads.push(payload)
+  }
+  if (family === FAMILY.FILE) {
+    const { bytes, payload } = filePayloadFixture()
+    writeArtifact(payload.filename, `dist/${payload.filename}`, bytes)
     payloads.push(payload)
   }
   if (family === FAMILY.PYTHON) {

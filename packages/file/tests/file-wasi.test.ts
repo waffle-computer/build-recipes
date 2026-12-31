@@ -1,0 +1,135 @@
+import assert from "node:assert/strict"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "bun:test"
+import { createRuntime, type Runtime } from "@waffle-os/runtime"
+import {
+  commandRequest,
+  expectExecution,
+  runFamilyAcceptance,
+  type FamilyAcceptanceSession,
+} from "../../../tools/acceptance/session.ts"
+import { fileLinuxCases } from "../../../tools/browser/file-acceptance.ts"
+import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
+import { describePayloadArchive } from "../../../tools/payloads/archive.ts"
+import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
+import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
+import artifacts from "../package-artifacts.json" with { type: "json" }
+import { database, prepareSource, root } from "../scripts/source.ts"
+
+const family = FAMILY.FILE
+const TEST_FILE = ".testfile"
+const UPSTREAM_TEST_COUNT = 83
+const FOLDER = "/upstream"
+const TEST_LIMIT_MS = 180_000
+
+async function mountDatabase(runtime: Runtime) {
+  const { payloads } = admitProgramArtifacts(root, {
+    family,
+    requireCompanions: true,
+    requireWasiLibcNotice: true,
+  })
+  const [payload] = payloads
+  assert.ok(payload)
+  const { files } = describePayloadArchive(readFileSync(join(root, payload.path)), payload.filename)
+  assert.deepEqual(Array.from(files.keys()), ["magic.mgc"])
+  await runtime.filesystem.mkdirp(payload.mountPath)
+  for (const [member, bytes] of files) {
+    assert.equal(sha256Hex(bytes), database.sha256)
+    await runtime.filesystem.writeFile(join(payload.mountPath, member), bytes)
+  }
+}
+
+async function copyFolder({ filesystem }: Runtime, from: string, to: string) {
+  await filesystem.mkdirp(to)
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.isFile())
+      await filesystem.writeFile(join(to, entry.name), readFileSync(join(from, entry.name)))
+  }
+}
+
+/** What `tests/Makefile.am` does for one file, through the program instead of the library. */
+function upstreamArguments(tests: string, name: string): string[] {
+  const own = readdirSync(tests).filter((file) => file.startsWith(name) && file.endsWith(".magic"))
+  const flags = join(tests, `${name}.flags`)
+  const args = ["file", "-b", "-E"]
+  if (existsSync(flags)) args.push(`-${readFileSync(flags, "utf8").trim()}`)
+  if (own.length > 0) args.push("-m", own.toSorted().join(":"))
+  return args.concat(name + TEST_FILE)
+}
+
+async function runUpstreamTests(session: FamilyAcceptanceSession) {
+  const tests = join(await prepareSource(), "tests")
+  await copyFolder(session.runtime, tests, FOLDER)
+  const names = readdirSync(tests)
+    .filter((file) => file.endsWith(TEST_FILE))
+    .map((file) => file.slice(0, -TEST_FILE.length))
+  assert.equal(names.length, UPSTREAM_TEST_COUNT)
+  const different: object[] = []
+  for (const name of names) {
+    const expected = readFileSync(join(tests, `${name}.result`), "utf8").replace(/\n$/, "")
+    const request = commandRequest(upstreamArguments(tests, name), FOLDER, { TZ: "UTC" })
+    const { exit, stdout, stderr } = await session.exec(request)
+    const actual = Buffer.from(stdout).toString("latin1").replace(/\n$/, "")
+    if (actual === expected && exit.kind === "exited" && exit.code === 0) continue
+    different.push({ name, exit, expected, actual, stderr: Buffer.from(stderr).toString() })
+  }
+  assert.deepEqual(different, [], `${different.length} of ${names.length} upstream tests`)
+  console.log(`${names.length} upstream tests passed`)
+}
+
+/** The guest compiles the same bytes as the machine that built the package. */
+async function compileDatabase(session: FamilyAcceptanceSession) {
+  const source = join(await prepareSource(), "magic")
+  await copyFolder(session.runtime, join(source, "Magdir"), "/compile/magic")
+  for (const part of ["Header", "Localstuff"])
+    await session.filesystem.writeFile(`/compile/magic/${part}`, readFileSync(join(source, part)))
+  const compile = commandRequest(["file", "-C", "-m", "magic"], "/compile")
+  expectExecution(await session.exec(compile), 0, "")
+  const files = await session.filesystem.root("/")
+  const { bytes } = await files.readFile("/compile/magic.mgc")
+  await files.close()
+  assert.equal(sha256Hex(bytes), database.sha256)
+}
+
+async function followLinks(session: FamilyAcceptanceSession) {
+  await session.filesystem.mkdirp("/links/folder")
+  const files = await session.filesystem.root("/")
+  await files.symlink("folder", "/links/to-folder")
+  await files.symlink("round", "/links/round")
+  await files.close()
+  const look = commandRequest(["file", "to-folder", "round"], "/links")
+  const links = "to-folder: symbolic link to folder\nround:     broken symbolic link to round\n"
+  expectExecution(await session.exec(look), 0, links)
+  const follow = commandRequest(["file", "-L", "to-folder"], "/links")
+  expectExecution(await session.exec(follow), 0, "to-folder: directory\n")
+}
+
+test(
+  "file answers as on Linux, passes upstream's tests and compiles its own database",
+  async () => {
+    const runtime = createRuntime()
+    try {
+      await mountDatabase(runtime)
+      const catalog = loadStagedProgramPackage({
+        name: family,
+        distDir: join(root, "dist"),
+        programs: artifacts.programs,
+      })
+      await runFamilyAcceptance({
+        runtime,
+        packages: [catalog],
+        cases: [
+          fileLinuxCases,
+          { name: "upstream's own tests", family, run: runUpstreamTests },
+          { name: "compiling the whole database", family, run: compileDatabase },
+          { name: "links to a folder and to themselves", family, run: followLinks },
+        ],
+      })
+    } finally {
+      await runtime.dispose()
+    }
+  },
+  TEST_LIMIT_MS,
+)

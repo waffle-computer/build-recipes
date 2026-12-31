@@ -117,7 +117,7 @@ function makeCopiesArtifacts(filename: string, index: number) {
 function fixturePreparedReceipt(id: string): Record<string, unknown> {
   if (id === "btop") return { profile: "supervised-thread", fork: null }
   if (id === "git") return { profile: "supervised-thread", fork: "continuation" }
-  if (id === "dash" || id === "bash" || id === "init") {
+  if (id === "dash" || id === "bash" || id === "file" || id === "init") {
     return { profile: "ordinary", fork: "continuation" }
   }
   return { revision: 5, interruptRevision: 46 }
@@ -220,6 +220,9 @@ function makeFullCatalogFixture() {
         }),
       )
     }
+    if (family === FAMILY.FILE) {
+      payloads.push(addPayloadFixture(artifacts, family, "magic", "/usr/share/misc", 99005))
+    }
     if (family === "python") {
       artifacts.push({
         filename: "python-build.json",
@@ -291,11 +294,11 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/6 schema", () => {
-  test("validates the exact 17-family 51-program catalog including distinct rg and rg-threads", () => {
+  test("validates the exact 18-family 66-program catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
-    expect(catalog.families.length).toBe(17)
+    expect(catalog.families.length).toBe(18)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
@@ -367,7 +370,7 @@ describe("waffle-program-release/6 schema", () => {
     const partialPublish = makeFullCatalogFixture()
     partialPublish.families = partialPublish.families.slice(0, 1)
     expect(() => validateReleaseCatalog(partialPublish)).toThrow(
-      /requires all 17 canonical families/,
+      /requires all 18 canonical families/,
     )
 
     const partialDryRun = makeFullCatalogFixture()
@@ -386,7 +389,7 @@ describe("waffle-program-release/6 schema", () => {
       Object.assign(git.prepared, { profile, fork: null })
       expect(() => validateReleaseCatalog(gitCatalog)).toThrow(/continuation fork/)
     }
-    for (const continuationFamily of ["dash", "bash", "init"] as const) {
+    for (const continuationFamily of ["dash", "bash", "file", "init"] as const) {
       const shellCatalog = makeFullCatalogFixture()
       const shell = shellCatalog.families.find((family) => family.name === continuationFamily)!
         .programs[0]!
@@ -750,7 +753,7 @@ describe("waffle-program-release/6 schema", () => {
       { family: FAMILY.PYTHON, payload: PYTHON_STDLIB_PAYLOAD },
     ])
 
-    // Full 18-family catalog (17 canonical + blender) validates cleanly in RELEASE_FAMILIES order.
+    // Full 19-family catalog (18 canonical + blender) validates cleanly in RELEASE_FAMILIES order.
     const full = makeFullCatalogFixture()
     const withBlender = {
       ...full,
@@ -758,7 +761,7 @@ describe("waffle-program-release/6 schema", () => {
         a.name.localeCompare(b.name),
       ),
     }
-    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(18)
+    expect(validateReleaseCatalog(withBlender, { requireFullSet: true }).families.length).toBe(19)
 
     // Subset catalog with blender without python fails closed.
     expect(() =>
