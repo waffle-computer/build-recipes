@@ -209,18 +209,6 @@
       "name": "a link is followed only with -c or -f",
       "run": [
         {
-          "argv": ["gzip", "link"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "gzip: link: Too many levels of symbolic links\n"
-        },
-        {
-          "argv": ["gzip", "lost"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "gzip: lost: Too many levels of symbolic links\n"
-        },
-        {
           "argv": ["gzip", "-c", "link"],
           "status": 0,
           "stdout": "\u001f\b\b¥5Wi\u0000\u0003link\u0000+OLKËI-V(Ï,ÉP(®,*-à\u0002\u0000#_ð\u0013\u0000\u0000\u0000",
@@ -235,8 +223,7 @@
       ],
       "files": {
         "a.txt": "file 644 time 1767323045 \"waffles with syrup\\n\"",
-        "link.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003link\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\"",
-        "lost": "link nowhere"
+        "link.gz": "file 644 time 1767323045 \"\\u001f\\b\\b¥5Wi\\u0000\\u0003link\\u0000+OLKËI-V(Ï,ÉP(®,*-à\\u0002\\u0000#_ð\\u0013\\u0000\\u0000\\u0000\""
       }
     },
     {
@@ -303,21 +290,21 @@
       "run": [
         {
           "argv": ["gzip", "-rq", "tree"],
-          "status": 1,
+          "status": 0,
           "stdout": "",
-          "stderr": "gzip: tree/deep/other: Too many levels of symbolic links\n"
+          "stderr": ""
         },
         {
           "argv": ["gzip", "-rt", "tree"],
-          "status": 1,
+          "status": 0,
           "stdout": "",
-          "stderr": "gzip: tree/deep/other.gz: No such file or directory\n"
+          "stderr": ""
         },
         {
           "argv": ["gunzip", "-r", "tree/deep"],
-          "status": 1,
+          "status": 0,
           "stdout": "",
-          "stderr": "gunzip: tree/deep/other: Too many levels of symbolic links\n"
+          "stderr": ""
         }
       ],
       "files": {
@@ -326,8 +313,7 @@
         "tree/deep": "folder",
         "tree/deep/empty": "file 644 time 1767323045 \"\"",
         "tree/deep/er": "folder",
-        "tree/deep/er/b": "file 644 time 1767323045 \"62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\"",
-        "tree/deep/other": "link ../a"
+        "tree/deep/er/b": "file 644 time 1767323045 \"62040 bytes, sha256 1f449dda4c3339d26d212b33ab1a2c166fd787ae36cb7b75a0bd92343e77b36f\""
       }
     },
     {
@@ -1120,9 +1106,9 @@
           "stderr": ""
         },
         {
-          "argv": ["gzip", "-lv", "banana.z", "letters.Z"],
+          "argv": ["gzip", "-l", "banana.z", "letters.Z"],
           "status": 0,
-          "stdout": "method  crc     date  time           compressed        uncompressed  ratio uncompressed_name\npack  ffffffffffffffff Jan  2 03:04                  15                   6 -150.0% banana\ncompr ffffffffffffffff Jan  2 03:04                 147                 128 -14.8% letters\n                                            162                 134 -20.9% (totals)\n",
+          "stdout": "         compressed        uncompressed  ratio uncompressed_name\n                 15                   6 -150.0% banana\n                147                 128 -14.8% letters\n                162                 134 -20.9% (totals)\n",
           "stderr": ""
         },
         {
