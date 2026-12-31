@@ -177,12 +177,19 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
     ],
   },
   [FAMILY.BINUTILS]: {
-    declaredSpdx: "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND Zlib",
+    declaredSpdx:
+      "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND Zlib",
     packageLicenseFiles: [
       { sourceRelative: "licenses/GPL-3.0.txt", publicFilename: "binutils-license-GPL-3.0.txt" },
     ],
-    // libiberty's files keep the license their own header names.
-    extraLicenseFiles: ["GPL-2.0.txt", "LGPL-2.1.txt", "zlib.txt"].map((name) => ({
+    // libiberty's files keep the license their own header names, and the DWARF headers add the GCC exception.
+    extraLicenseFiles: [
+      "GPL-2.0.txt",
+      "GCC-exception-3.1.txt",
+      "LGPL-2.1.txt",
+      "LGPL-2.0.txt",
+      "zlib.txt",
+    ].map((name) => ({
       sourceRelative: `licenses/${name}`,
       publicFilename: `binutils-license-${name}`,
     })),
@@ -870,7 +877,9 @@ function familyOwnUpstreams(
         licenseTextPaths: [
           "binutils-license-GPL-3.0.txt",
           "binutils-license-GPL-2.0.txt",
+          "binutils-license-GCC-exception-3.1.txt",
           "binutils-license-LGPL-2.1.txt",
+          "binutils-license-LGPL-2.0.txt",
           "binutils-NOTICES.txt",
         ],
       },

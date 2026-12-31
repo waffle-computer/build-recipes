@@ -239,7 +239,7 @@
     "written": {}
   },
   "licenses": {
-    "included": ["COPYING.LIB"],
+    "included": [],
     "shipped": {
       "COPYING": "licenses/GPL-2.0.txt",
       "COPYING3": "licenses/GPL-3.0.txt",
@@ -247,7 +247,8 @@
       "include/COPYING": "licenses/GPL-2.0.txt",
       "include/COPYING3": "licenses/GPL-3.0.txt",
       "libiberty/COPYING.LIB": "licenses/LGPL-2.1.txt",
-      "zlib/LICENSE": "licenses/zlib.txt"
+      "zlib/LICENSE": "licenses/zlib.txt",
+      "COPYING.LIB": "licenses/LGPL-2.0.txt"
     },
     "excluded": {
       "COPYING3.LIB": "No compiled file is under version 3 of the Lesser GPL",
