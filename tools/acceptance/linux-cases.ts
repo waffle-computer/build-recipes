@@ -20,14 +20,14 @@ export const CASE_ENVIRONMENT = {
   LC_ALL: "C",
   TZ: "UTC",
 } as const
-/** The time of every file that a case starts with. A program that keeps a file's time shows it. */
+/** The time of every file and folder that a case starts with. A program that keeps a file's time shows it. */
 export const FIXTURE_TIME_SECONDS = 1_767_323_045
 /** The clock that gives files their time can be this far from the one that measures the run. */
-const CLOCK_SLACK_SECONDS = 1
+const CLOCK_SLACK_MS = 1000
+const NS_PER_MS = 1_000_000n
 /** A longer text is recorded as its length and hash. */
 const LONGEST_TEXT = 4000
 const RIGHTS = 0o7777
-const SLASH = 0x2f
 
 export type Fixture =
   | string
@@ -101,29 +101,47 @@ function contentOf(fixture: Fixture) {
   return { bytes: encode(fixture.text), mode: fixture.mode }
 }
 
-export function fixturesOf({ files = {} }: LinuxCase) {
+const isPlain = (path: string) => !path.split("/").some((name) => ["", ".", ".."].includes(name))
+
+/** What a case starts with, and the folders that come with it, each after the one it is in. */
+export function fixturesOf({ name, files = {} }: LinuxCase) {
   const pairs = Symbol.iterator in files ? files : Object.entries(files)
-  return pairs.map(([path, fixture]) => ({ path: textOf(encode(path)), ...contentOf(fixture) }))
+  const fixtures = pairs.map(([path, fixture]) => ({
+    path: textOf(encode(path)),
+    ...contentOf(fixture),
+  }))
+  const paths = new Set(fixtures.map(({ path }) => path))
+  const folders = new Set([""])
+  for (const path of paths) {
+    assert(isPlain(path), `${name}: not a plain path: ${path}`)
+    for (const { index } of path.matchAll(/\//g)) folders.add(path.slice(0, index))
+  }
+  const isFree = paths.size === fixtures.length && paths.isDisjointFrom(folders)
+  assert(isFree, `${name}: two fixtures are in the same place`)
+  return { fixtures, folders: Array.from(folders) }
 }
 
 export const environmentOf = ({ env }: LinuxCommand) => ({ ...CASE_ENVIRONMENT, ...env })
 
 /** A hash of all that a case gives to its programs. A recording of anything else is no evidence. */
 export async function definitionOf(item: LinuxCase): Promise<string> {
-  const files = fixturesOf(item).map(async ({ path, link, bytes, mode }) =>
-    link ? [path, await hashOf(link)] : [path, await hashOf(bytes), mode, FIXTURE_TIME_SECONDS],
+  const { fixtures, folders } = fixturesOf(item)
+  const files = fixtures.map(async ({ path, link, bytes, mode }) =>
+    link ? [path, await hashOf(link)] : [path, await hashOf(bytes), mode],
   )
   const run = item.run.map(async (command) => [
     command.argv,
     await hashOf(encode(command.stdin ?? "")),
     environmentOf(command),
   ])
-  const definition = [item.name, await Promise.all(files), await Promise.all(run)]
-  return hashOf(encode(JSON.stringify(definition)))
+  const start = [FIXTURE_TIME_SECONDS, folders, await Promise.all(files)]
+  return hashOf(encode(JSON.stringify([item.name, start, await Promise.all(run)])))
 }
 
 export interface Entry {
   readonly kind: "file" | "directory" | "symlink" | "fifo" | "device" | "socket"
+  readonly dev: bigint
+  readonly ino: bigint
   readonly mode: number
   readonly mtimeNs: bigint
   readonly size: bigint
@@ -142,8 +160,8 @@ export async function describeFolder(
   folder: CaseFolder,
   startedMs: number,
 ): Promise<RecordedCase["files"]> {
-  const first = Math.floor(startedMs / 1000) - CLOCK_SLACK_SECONDS
-  const last = Math.floor(Date.now() / 1000) + CLOCK_SLACK_SECONDS
+  const first = BigInt(startedMs - CLOCK_SLACK_MS) * NS_PER_MS
+  const last = BigInt(Date.now() + CLOCK_SLACK_MS) * NS_PER_MS
   const entries: (Entry & { readonly path: string })[] = []
   const folders = [""]
   for (const parent of folders) {
@@ -157,11 +175,23 @@ export async function describeFolder(
   // The order in which a folder lists its names doesn't count.
   entries.sort((left, right) => (left.path < right.path ? -1 : 1))
 
-  const describe = async ({ path, kind, mode, mtimeNs, size }: (typeof entries)[number]) => {
-    if (kind === "symlink") return `symlink ${textOf(await folder.readlink(path))}`
-    const seconds = Number(mtimeNs / 1_000_000_000n)
-    const time = seconds >= first && seconds <= last ? "" : ` time ${seconds}`
+  const firstNames = new Map<string, string>()
+  const describe = async ({
+    path,
+    kind,
+    dev,
+    ino,
+    mode,
+    mtimeNs,
+    size,
+  }: (typeof entries)[number]) => {
+    const inode = `${dev}:${ino}`
+    const firstName = firstNames.get(inode)
+    if (firstName !== undefined) return `same file as ${firstName}`
+    firstNames.set(inode, path)
+    const time = mtimeNs >= first && mtimeNs <= last ? "" : ` time ${mtimeNs}`
     const head = `${kind} ${(mode & RIGHTS).toString(8)}${time}`
+    if (kind === "symlink") return `${head} ${textOf(await folder.readlink(path))}`
     // Opening a FIFO would wait for somebody at its other end.
     if (kind !== "file") return head
     return `${head} ${JSON.stringify(await recordedText(await folder.read(path, size)))}`
@@ -173,39 +203,42 @@ export async function describeFolder(
 
 type Files = Awaited<ReturnType<Runtime["filesystem"]["root"]>>
 
+const placeOf = (path: string) => bytesOf(`${CASE_FOLDER}/${path}`)
+
 /**
  * The runtime's own calls make entries that belong to the programs' user, a root handle's don't. Only a root handle
  * takes every name, so it moves the new file to its place.
  */
 async function createFixtures({ filesystem }: Runtime, files: Files, item: LinuxCase) {
-  await filesystem.remove(CASE_FOLDER)
-  await filesystem.mkdirp(CASE_FOLDER)
-  const time = BigInt(FIXTURE_TIME_SECONDS) * 1_000_000_000n
+  const { fixtures, folders } = fixturesOf(item)
+  const utf8 = new TextDecoder("utf-8", { fatal: true })
+  const time = BigInt(FIXTURE_TIME_SECONDS * 1000) * NS_PER_MS
+  const times = { atimeNs: time, mtimeNs: time }
   const made = `${CASE_FOLDER}.new`
-  for (const { path, link, bytes, mode } of fixturesOf(item)) {
-    const place = bytesOf(`${CASE_FOLDER}/${path}`)
-    const parent = place.subarray(0, place.lastIndexOf(SLASH))
-    await filesystem.mkdirp(new TextDecoder("utf-8", { fatal: true }).decode(parent))
+  await filesystem.remove(CASE_FOLDER)
+  for (const path of folders) await filesystem.mkdirp(utf8.decode(placeOf(path)))
+  for (const { path, link, bytes, mode } of fixtures) {
     if (link) {
-      await files.symlink(link, place)
+      await files.symlink(link, placeOf(path))
       continue
     }
     await filesystem.writeFile(made, bytes)
     await files.chmod(made, mode)
-    await files.setTimes(made, { atimeNs: time, mtimeNs: time })
-    await files.rename(made, place)
+    await files.setTimes(made, times)
+    await files.rename(made, placeOf(path))
   }
+  // A new file changes the time of its folder, so the folders come last.
+  for (const path of folders) await files.setTimes(placeOf(path), times)
 }
 
 function caseFolder(files: Files): CaseFolder {
-  const place = (path: string) => bytesOf(`${CASE_FOLDER}/${path}`)
   return {
     names: async (path) =>
-      (await Array.fromAsync(files.readdir(place(path)))).flat().map(({ name }) => name),
-    stat: (path) => files.stat(place(path), { follow: false }),
-    readlink: (path) => files.readlink(place(path)),
+      (await Array.fromAsync(files.readdir(placeOf(path)))).flat().map(({ name }) => name),
+    stat: (path) => files.stat(placeOf(path), { follow: false }),
+    readlink: (path) => files.readlink(placeOf(path)),
     read: async (path, size) =>
-      (await files.readFile(place(path), { maxBytes: Number(size) })).bytes,
+      (await files.readFile(placeOf(path), { maxBytes: Number(size) })).bytes,
   }
 }
 

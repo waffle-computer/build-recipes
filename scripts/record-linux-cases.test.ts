@@ -16,6 +16,7 @@ import { FAMILY } from "../tools/release-schema.ts"
 import {
   cases,
   FIFO,
+  FIXTURE_FOLDERS,
   FOLDERS,
   FUTURE_SECONDS,
   HARD_LINKS,
@@ -65,7 +66,7 @@ const at = (name: string) => `${CASE_FOLDER}/${name}`
 const bytesAt = (name: Iterable<number>) =>
   Uint8Array.from([...new TextEncoder().encode(at("")), ...name])
 const setTime = (name: string, seconds: number) =>
-  files.setTimes(at(name), { mtimeNs: BigInt(seconds) * 1_000_000_000n })
+  files.setTimes(at(name), { mtimeNs: BigInt(seconds * 1000) * 1_000_000n }, { follow: false })
 
 /** What each script does, done on Waffle's file system without a shell. It gives the output. */
 const actions: Readonly<Record<string, () => Promise<string | void>>> = {
@@ -80,25 +81,42 @@ const actions: Readonly<Record<string, () => Promise<string | void>>> = {
   [TIMES]: async () => {
     await filesystem.writeFile(at("new"), "")
     await filesystem.writeFile(at("later"), "")
-    await setTime("later", FUTURE_SECONDS)
+    await setTime("later", FUTURE_SECONDS + 0.75)
+    await files.symlink("absent", at("pointer"))
+    await setTime("pointer", FUTURE_SECONDS)
   },
   [NAMES]: () => filesystem.writeFile(at("__proto__"), "data"),
   [FOLDERS]: async () => {
     await files.mkdir(at("private"), { mode: 0o700 })
     await files.mkdir(at("closed"), { mode: 0 })
   },
+  [FIXTURE_FOLDERS]: async () => {
+    const lines: string[] = []
+    for (const name of [".", "d", "d/sub", "d/sub/file"])
+      lines.push(`${name} ${(await files.stat(at(name))).mtimeNs / 1_000_000_000n}\n`)
+    return lines.join("")
+  },
   [LONG]: async () => "x".repeat(LONG_OUTPUT_BYTES),
+}
+
+async function copyInstead() {
+  await files.unlink(at("b"))
+  await filesystem.writeFile(at("b"), "data")
+  await files.chmod(at("b"), 0o200)
 }
 
 /** What a wrong Waffle would do after the script. The replay has to find each. */
 const faults: readonly (readonly [name: string, what: string, wrong: () => Promise<unknown>])[] = [
   [FIFO, "a file instead of a FIFO", async () => (pipeKind = "file")],
   [HARD_LINKS, "a file that its owner may read", () => files.chmod(at("a"), 0o600)],
-  [TIMES, "another time in the future", () => setTime("later", FUTURE_SECONDS + 1)],
+  [HARD_LINKS, "two files with the same content", copyInstead],
+  [TIMES, "another fraction of a second", () => setTime("later", FUTURE_SECONDS + 0.25)],
+  [TIMES, "another time of a symbolic link", () => setTime("pointer", FUTURE_SECONDS + 1)],
   [TIMES, "a time from before the run", () => setTime("new", 1)],
   [NAMES, "no file __proto__", () => files.unlink(at("__proto__"))],
   [NAMES, "a name without its first character", () => files.rename(at("\u{feff}note"), at("note"))],
   [NAMES, "another byte in a name", () => files.rename(bytesAt(NOT_UTF8), bytesAt([0x6e, 0xfe]))],
+  [FIXTURE_FOLDERS, "a folder with another time", () => setTime("d", 1)],
   [FOLDERS, "a folder for everybody", () => files.chmod(at("private"), 0o755)],
 ]
 
@@ -191,4 +209,30 @@ test.each(changed)("a case with another %s is refused before anything runs", asy
   const answer = async () => void (isRun = true)
   await expect(replay(item, answer)).rejects.toThrow("Record the changed cases again")
   expect(isRun).toBe(false)
+})
+
+test.each<[string, LinuxCase["files"]]>([
+  [
+    "the same path twice",
+    [
+      ["foo", { link: "bar" }],
+      ["foo", "new"],
+    ],
+  ],
+  [
+    "the same path in other words",
+    [
+      ["foo", "old"],
+      ["./foo", "new"],
+    ],
+  ],
+  ["a path below a file", { foo: "old", "foo/bar": "new" }],
+  ["a path below a link", { "foo/bar": "new", foo: { link: "." } }],
+])("%s is refused before anything is written", async (_, wrong) => {
+  await filesystem.remove(CASE_FOLDER)
+  const answer = () => Promise.reject(new Error("It ran"))
+  await expect(replay({ ...named(STDIN), files: wrong }, answer)).rejects.toThrow(
+    /same place|plain/,
+  )
+  await expect(files.stat(CASE_FOLDER)).rejects.toThrow()
 })

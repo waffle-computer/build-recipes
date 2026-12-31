@@ -8,9 +8,10 @@ export const FUTURE_SECONDS = 1_893_456_000
 export const STDIN = "a program reads its input"
 export const FIFO = "a FIFO without a writer"
 export const HARD_LINKS = "two names of a file that its owner may not read"
-export const TIMES = "a time in the future, and the time of the run"
+export const TIMES = "times in the future, and the time of the run"
 export const NAMES = "names that are no ordinary text"
 export const FOLDERS = "folders with rights of their own"
+export const FIXTURE_FOLDERS = "folders that come with a file"
 export const LONG = "a long output"
 
 const shell = (
@@ -23,12 +24,16 @@ export const cases: readonly LinuxCase[] = [
   shell(STDIN, "cat"),
   shell(FIFO, "mkfifo pipe"),
   shell(HARD_LINKS, "printf data > a; ln a b; chmod 200 a"),
-  shell(TIMES, `touch new; touch -d @${FUTURE_SECONDS} later`),
+  shell(
+    TIMES,
+    `touch new; touch -d @${FUTURE_SECONDS}.75 later; ln -s absent pointer; touch -h -d @${FUTURE_SECONDS} pointer`,
+  ),
   shell(NAMES, "printf data > __proto__", [
     ["\u{feff}note", "marked"],
     [NOT_UTF8, "bytes"],
     ["link", { link: NOT_UTF8 }],
   ]),
   shell(FOLDERS, "mkdir -m 700 private; mkdir -m 0 closed"),
+  shell(FIXTURE_FOLDERS, "stat -c '%n %Y' . d d/sub d/sub/file", [["d/sub/file", ""]]),
   shell(LONG, `head -c ${LONG_OUTPUT_BYTES} /dev/zero | tr '\\0' x`),
 ]
