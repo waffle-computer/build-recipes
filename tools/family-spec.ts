@@ -273,7 +273,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
   },
   [FAMILY.GREP_GNU]: {
     declaredSpdx:
-      "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause WITH PCRE2-exception",
+      "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND BSD-3-Clause WITH PCRE2-exception",
     packageLicenseFiles: [
       { sourceRelative: "LICENSE", publicFilename: "grep-gnu-license-LICENSE.txt" },
       {
@@ -281,7 +281,7 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
         publicFilename: "grep-gnu-license-LICENSE.GPL-3.0.txt",
       },
     ],
-    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1", "LGPL-2.0", "PCRE2"].map((name) => ({
+    extraLicenseFiles: ["GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0", "PCRE2"].map((name) => ({
       sourceRelative: `licenses/LICENSE.${name}.txt`,
       publicFilename: `grep-gnu-license-LICENSE.${name}.txt`,
     })),
@@ -936,7 +936,9 @@ function familyOwnUpstreams(
       version,
       declaredSpdx: license,
       source: archive,
-      licenseTextPaths: licenseFiles.map((id) => `grep-gnu-license-LICENSE.${id}.txt`),
+      licenseTextPaths: licenseFiles
+        .map((id) => `grep-gnu-license-LICENSE.${id}.txt`)
+        .concat("grep-gnu-NOTICES.txt"),
     }))
   }
   if (family === "jq") {

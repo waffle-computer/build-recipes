@@ -12,3 +12,9 @@ The build links the static 8-bit PCRE2 interpreter with Unicode support. It leav
 bun scripts/build-family.ts grep-gnu
 bun run --cwd packages/grep-gnu test:wasi
 ```
+
+## Command names and output
+
+GNU grep 3.12 sends binary match notices to stderr. With `-a`, a regular expression can match across a NUL. With `-r` and one explicit file or standard input, add `-H` to print the filename. GNU grep rejects the FreeBSD options `-O`, `-p`, `-S` and `--include-dir`.
+
+The GNU executable ignores its name when choosing a matcher. GNU ships `egrep` and `fgrep` as shell scripts that warn and run `grep -E` and `grep -F`. A conflicting mode on the command line exits with status 2. GNU does not ship `rgrep`. Use `grep-gnu -R` to follow links recursively.

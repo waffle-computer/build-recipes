@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "GNU grep with PCRE2 for Waffle runtimes.",
-  "license": "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause WITH PCRE2-exception",
+  "license": "MIT AND GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND BSD-3-Clause WITH PCRE2-exception",
   "repository": {
     "type": "git",
     "url": "https://github.com/waffle-computer/build-recipes.git",

@@ -7,8 +7,8 @@
       "archive": "https://ftp.gnu.org/gnu/grep/grep-3.12.tar.xz",
       "archiveSha256": "2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9",
       "archiveBytes": 1918448,
-      "license": "GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later",
-      "licenseFiles": ["GPL-3.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"]
+      "license": "GPL-3.0-or-later AND GPL-2.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause",
+      "licenseFiles": ["GPL-3.0", "GPL-2.0", "LGPL-3.0", "LGPL-2.1", "LGPL-2.0"]
     },
     "pcre2": {
       "name": "PCRE2",
