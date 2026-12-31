@@ -73,7 +73,9 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
     assert.match(header, /^#define MAKE_JOBSERVER 1$/m)
     // The top-level program target needs the generated glob headers and libgnu.a first.
     execFileSync("make", ["-C", "lib", "-j2"], options)
-    execFileSync("make", ["-j2", family], options)
+    // GNU make takes envp as a third argument to main. Configure's test programs do not.
+    const startup = join(config.sysroot, "lib", config.target, "waffle-main-envp.o")
+    execFileSync("make", ["-j2", family, `LDFLAGS=${options.env.LDFLAGS} ${startup}`], options)
     mkdirSync(dirname(out), { recursive: true })
     copyFileSync(join(build, family), out)
   } finally {

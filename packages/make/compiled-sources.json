@@ -39,7 +39,6 @@
     "src/main.c",
     "src/makeint.h",
     "src/misc.c",
-    "src/mkconfig.h",
     "src/mkcustom.h",
     "src/os.h",
     "src/output.c",
@@ -66,6 +65,7 @@
       "<working directory>/fnmatch.h": ["lib/fnmatch.in.h"],
       "<working directory>/glob.h": ["lib/glob.in.h"],
       "<working directory>/lib/alloca.h": ["lib/alloca.in.h"],
+      "<working directory>/lib/fnmatch.h": ["lib/fnmatch.in.h"],
       "<working directory>/lib/glob.h": ["lib/glob.in.h"],
       "<working directory>/src/config.h": ["src/config.h.in"]
     },
