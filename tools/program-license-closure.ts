@@ -52,7 +52,6 @@ const RUST_STD_SOURCE = "https://github.com/rust-lang/rust"
 const BUNDLED_CRATE_SPDX: ReadonlyMap<string, string> = new Map([
   ["crc-fast", "Zlib"], // Mark Adler's crccomb.c, in src/combine.rs
   ["futures-channel", "BSD-2-Clause"], // Dmitry Vyukov's queue, in src/mpsc/queue.rs
-  ["onig_sys", "BSD-2-Clause"], // Oniguruma
 ])
 const BASE_FAMILY_SET: ReadonlySet<string> = new Set(BASE_FAMILIES)
 const COPYLEFT_OPT_IN_SET: ReadonlySet<string> = new Set(COPYLEFT_OPT_IN_FAMILIES)

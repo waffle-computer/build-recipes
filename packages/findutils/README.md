@@ -11,7 +11,7 @@ GNU `find` and `xargs` 4.11.0 for Waffle, unmodified. They are installed in `/us
 
 ## Starting commands
 
-Both programs start their commands with `fork`, so they need a Waffle runtime that supports it. `find` is a larger program than `xargs`. What the runtime needs for a `fork` of `find` is in a file of its own, `find.fork.wasm`, which is only loaded when `find` runs a command.
+Both programs start their commands with `fork`, so they need a Waffle runtime that supports it. The build prepares a copy of the code that a `fork` goes through. For `find` that is more than 128 KiB, so it is in a second file, `find.fork.wasm`, and the runtime loads it at the first `fork`. For `xargs` it fits into the program.
 
 A command costs 0.02 to 0.05 ms more to start than in the version that this one replaces, uutils, which used `spawn`. Median milliseconds, with both versions in turns in one runtime on an x86-64 desktop:
 
