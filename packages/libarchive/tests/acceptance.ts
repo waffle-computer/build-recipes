@@ -66,9 +66,25 @@ async function sparse(session: FamilyAcceptanceSession) {
   )
 }
 
+// In the default locale, musl fnmatch skips an invalid byte for * but cannot consume it as one character for ?.
+// Linux glibc returns both "raw" and "letter" for x?.txt. The Linux replay also checks the byte locale.
+async function zipPatterns(session: FamilyAcceptanceSession) {
+  const root = "/tmp/zip-patterns"
+  await session.filesystem.mkdirp(root)
+  await session.filesystem.writeFile(
+    root + "/members.zip",
+    Uint8Array.fromBase64(archives.patternZip),
+  )
+  const match = (pattern: string) =>
+    session.exec(commandRequest(["unzip", "-p", "members.zip", pattern], root))
+  expectExecution(await match("*.txt"), 0, "raw\nletter\nplain\n")
+  expectExecution(await match("x?.txt"), 0, "letter\n")
+}
+
 const family = FAMILY.LIBARCHIVE
 export const libarchiveCases = [
   linuxAcceptance(family, cases, recording, lock.upstream.libarchive.archiveSha256),
   { name: "parent path refused without changing its target", family, run: parentPath },
+  { name: "unzip wildcard selection in the default locale", family, run: zipPatterns },
   { name: "sparse data survives a PAX round trip", family, run: sparse },
 ]

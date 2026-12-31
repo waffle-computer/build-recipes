@@ -77,9 +77,11 @@ const patternCases: LinuxCase[] = ["--include", "--exclude"].map((option) => ({
   run: patterns.map((pattern) => ({ ...tar("-xOf", "members.tgz", option, pattern), env: locale })),
 }))
 patternCases.push({
-  name: "unzip matches x\\377.txt in the default UTF-8 locale",
+  name: "unzip matches byte names with * in UTF-8 and both wildcards in C",
   files: { "members.zip": archive("patternZip") },
-  run: patterns.map((pattern) => ({ ...unzip("-p", "members.zip", pattern), env: locale })),
+  run: patterns
+    .map((pattern) => unzip("-p", "members.zip", pattern))
+    .concat({ ...unzip("-p", "members.zip", "*.txt"), env: locale }),
 })
 
 const fileCases: LinuxCase[] = [

@@ -28,3 +28,9 @@ A sparse file keeps its contents. Repacking a file with a 1 MiB hole into a
 PAX archive took 1,050,624 bytes on Waffle and 7,680 bytes on Linux. The
 [acceptance tests](tests/acceptance.ts) compare the restored bytes and check
 that a rejected parent path leaves its target unchanged.
+
+For a ZIP member named `x\377.txt` with a literal byte 0xff, `unzip -p`
+matches `*.txt` in the default UTF-8 locale. The pattern `x?.txt` skips
+that member on Waffle. Linux glibc matches it. With `LC_ALL=C`, both
+patterns match on both systems. Both tar commands match both patterns
+with `--include` and `--exclude` in either locale.

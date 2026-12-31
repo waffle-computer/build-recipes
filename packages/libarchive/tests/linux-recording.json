@@ -1139,8 +1139,8 @@
       ]
     },
     {
-      "name": "unzip matches x\\377.txt in the default UTF-8 locale",
-      "definition": "dffa8b99da10ebe821206422292b7ed7247671aeab1b1aaa99d78e8f0c9ab58f",
+      "name": "unzip matches byte names with * in UTF-8 and both wildcards in C",
+      "definition": "cdfb78699d7308d9a088b8af9e9cfdef528c4af9f68d76b706f1cc8577c61b2d",
       "run": [
         {
           "argv": ["unzip", "-p", "members.zip", "*.txt"],
@@ -1152,6 +1152,12 @@
           "argv": ["unzip", "-p", "members.zip", "x?.txt"],
           "status": 0,
           "stdout": "raw\nletter\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["unzip", "-p", "members.zip", "*.txt"],
+          "status": 0,
+          "stdout": "raw\nletter\nplain\n",
           "stderr": ""
         }
       ],
