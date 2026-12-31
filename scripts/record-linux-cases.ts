@@ -51,13 +51,19 @@ const FOLDER_POLL_MS = 20
 /** Paths are texts with one character for each byte. */
 const placeOf = (path: string) => Buffer.from(`${CASE_FOLDER}/${path}`, "latin1")
 
-function create({ path, link, bytes, mode }: ReturnType<typeof fixturesOf>[number]) {
-  const place = placeOf(path)
-  mkdirSync(place.subarray(0, place.lastIndexOf("/")), { recursive: true })
-  if (link) return symlinkSync(Buffer.from(link), place)
-  writeFileSync(place, bytes)
-  chmodSync(place, mode)
-  utimesSync(place, FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
+function createFixtures({ fixtures, folders }: ReturnType<typeof fixturesOf>) {
+  for (const path of folders) mkdirSync(placeOf(path), { recursive: true })
+  for (const { path, link, bytes, mode } of fixtures) {
+    if (link) {
+      symlinkSync(Buffer.from(link), placeOf(path))
+      continue
+    }
+    writeFileSync(placeOf(path), bytes)
+    chmodSync(placeOf(path), mode)
+    utimesSync(placeOf(path), FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
+  }
+  // A new file changes the time of its folder, so the folders come last.
+  for (const path of folders) utimesSync(placeOf(path), FIXTURE_TIME_SECONDS, FIXTURE_TIME_SECONDS)
 }
 
 const KINDS: ReadonlyMap<number, Entry["kind"]> = new Map([
@@ -71,10 +77,10 @@ const KINDS: ReadonlyMap<number, Entry["kind"]> = new Map([
 ])
 
 function statOf(path: string): Entry {
-  const { mode, mtimeNs, size } = lstatSync(placeOf(path), { bigint: true })
+  const { dev, ino, mode, mtimeNs, size } = lstatSync(placeOf(path), { bigint: true })
   const kind = KINDS.get(Number(mode) & constants.S_IFMT)
   assert.ok(kind)
-  return { kind, mode: Number(mode), mtimeNs, size }
+  return { kind, dev, ino, mode: Number(mode), mtimeNs, size }
 }
 
 /** A case can leave what its owner may not read. It is described already, and goes away after this. */
@@ -162,10 +168,11 @@ async function record(
   programs: ReadonlyMap<string, string>,
   item: LinuxCase,
 ): Promise<RecordedCase> {
+  const start = fixturesOf(item)
   await takeFolder()
   const started = Date.now()
   try {
-    for (const fixture of fixturesOf(item)) create(fixture)
+    createFixtures(start)
     const run: RecordedRun[] = []
     for (const command of item.run) run.push(await runCommand(programs, command))
     const files = await describeFolder(caseFolder, started)
