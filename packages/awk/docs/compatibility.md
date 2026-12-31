@@ -7,6 +7,7 @@ Both the native reference and the Wasm program compile the same unmodified One T
 Install a guest shell at `/bin/sh`, such as dash, and the programs the script invokes. The Waffle process profile supplies `system`, `popen` and `pclose`. The [Linux cases](../tests/linux-cases.ts) compare output, exit codes and files with the native build. Process tests run in Waffle with the shell installed. The standalone Node WASI command runner cannot start guest children.
 
 - `system()` returns the command's exit code. If a signal kills the shell, awk returns 256 plus the signal number, with another 256 for a core dump.
+- While `system()` waits, awk ignores SIGINT. Ctrl-C ends the command, `system()` returns 258 and the script goes on.
 - `close(command)` returns 0 when awk closes a pipe and waits successfully, even if the command failed. Closing the same pipe again returns -1.
 - Awk flushes standard output before starting a command. Files opened by redirected `getline` and `print` are marked close-on-exec. A child can inherit the current named input file passed on the command line. The upstream reader opens that file separately and leaves its descriptor open across exec on Linux and Waffle.
 - With a closed output pipe, the writer receives SIGPIPE. The shell supplies diagnostics for missing commands.

@@ -81,6 +81,31 @@ export const cases: LinuxCase[] = [
       begin(
         String.raw`getline v < "source"; print v > "output"; print system("exec 8<control; for f in /proc/$$/fd/*; do if [ \"$f\" -ef source ] || [ \"$f\" -ef output ]; then echo leaked; fi; if [ \"$f\" -ef control ]; then echo control; fi; done")`,
       ),
+      // Upstream doesn't mark the file named on the command line, so a child inherits it.
+      {
+        argv: [
+          FAMILY.AWK,
+          String.raw`NR==1 {print system("for f in /proc/$$/fd/*; do if [ \"$f\" -ef source ]; then echo inherited; fi; done")}`,
+          "source",
+        ],
+      },
+    ],
+  },
+  {
+    name: "close one output pipe while another stays open",
+    // The first shell sees the end of its input only if the second one has no copy of that pipe.
+    run: [
+      begin(
+        'a="while read v; do echo one-$v; done; echo one-end"; b="while read v; do last=$v; done; echo two-$last"; print 1 | a; print 2 | b; print close(a); print close(b)',
+      ),
+    ],
+  },
+  {
+    name: "SIGINT while system waits",
+    // The shell's parent is awk, which ignores the signal until its child has ended.
+    run: [
+      begin('print system("kill -INT $PPID; echo child; exit 4")'),
+      begin('print system("kill -INT $$")'),
     ],
   },
   {

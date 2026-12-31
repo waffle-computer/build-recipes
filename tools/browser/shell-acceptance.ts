@@ -168,7 +168,8 @@ async function awaitBrowserPtyExit(
   return result.exit.code
 }
 
-function startBrowserPtyShell(
+/** Runs a program of `/usr/bin` in a terminal of its own. It needs only the page API. */
+export function startBrowserPtyShell(
   runtime: Runtime,
   executable: string,
   args: readonly string[],

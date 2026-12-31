@@ -285,7 +285,7 @@
     },
     {
       "name": "close on exec for getline and print files",
-      "definition": "e509eeed7343ec02051e61720c01f9c94f9ed250ffccb930197b9108a24693d2",
+      "definition": "775c89cf18ee6e0ba1c14dbb4914f9a35ea087fb3748552931ed1fa21dcb2800",
       "run": [
         {
           "argv": [
@@ -295,6 +295,16 @@
           "status": 0,
           "stdout": "control\n0\n",
           "stderr": ""
+        },
+        {
+          "argv": [
+            "awk",
+            "NR==1 {print system(\"for f in /proc/$$/fd/*; do if [ \\\"$f\\\" -ef source ]; then echo inherited; fi; done\")}",
+            "source"
+          ],
+          "status": 0,
+          "stdout": "inherited\n0\n",
+          "stderr": ""
         }
       ],
       "files": [
@@ -302,6 +312,41 @@
         ["output", "file 644 \"first\\n\""],
         ["source", "file 644 time 1767323045000000000 \"first\\nsecond\\n\""]
       ]
+    },
+    {
+      "name": "close one output pipe while another stays open",
+      "definition": "dd4f53157f9b1b33789a2bdb110a3503ee70074e7e6cb82865369935a3ec79cc",
+      "run": [
+        {
+          "argv": [
+            "awk",
+            "BEGIN { a=\"while read v; do echo one-$v; done; echo one-end\"; b=\"while read v; do last=$v; done; echo two-$last\"; print 1 | a; print 2 | b; print close(a); print close(b) }"
+          ],
+          "status": 0,
+          "stdout": "one-1\none-end\ntwo-2\n0\n0\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
+      "name": "SIGINT while system waits",
+      "definition": "8c5335deed1e84a13087896aae4f968a8520a1c69d202353d5c3be113a510fed",
+      "run": [
+        {
+          "argv": ["awk", "BEGIN { print system(\"kill -INT $PPID; echo child; exit 4\") }"],
+          "status": 0,
+          "stdout": "child\n4\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["awk", "BEGIN { print system(\"kill -INT $$\") }"],
+          "status": 0,
+          "stdout": "258\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
     },
     {
       "name": "a failed calculation between successful children",
