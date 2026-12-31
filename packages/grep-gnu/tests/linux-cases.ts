@@ -8,6 +8,8 @@ const utf8 = (...args: string[]): LinuxCommand => ({
 const lines = "one\nhit: 17\ntwo\nthree\nfour\nhit: 39\nfive\nhit: 40"
 const records = "name=☕\nid=17\0name=Élodie\nid=23\0end\0"
 const large = "normal row\n".repeat(50_000).concat("failed 25\n", "x".repeat(200_000), "failed 88")
+const bytePath = (name: string) => Uint8Array.from(name, (char) => char.charCodeAt(0))
+
 export const cases: readonly LinuxCase[] = [
   {
     name: "extract values with PCRE2 and keep the byte offsets of the captures",
@@ -76,6 +78,19 @@ export const cases: readonly LinuxCase[] = [
       command("-r", "hit", "links"),
       command("-R", "hit", "links"),
       command("-d", "skip", "hit", "src"),
+    ],
+  },
+  {
+    name: "wildcards and file names with a byte outside UTF-8",
+    files: [
+      [bytePath("dir/x\xff.txt"), "found\n"],
+      ["dir/other.bin", "skip\n"],
+    ],
+    run: [
+      utf8("-rh", "--include=*.txt", "found", "dir"),
+      utf8("-rh", "--exclude=*.txt", "found", "dir"),
+      command("-rh", "--include=x?.txt", "found", "dir"),
+      command("-rlZ", "--include=*.txt", "found", "dir"),
     ],
   },
   {

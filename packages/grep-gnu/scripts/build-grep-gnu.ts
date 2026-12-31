@@ -72,6 +72,9 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
         "--disable-nls",
         "--with-included-regex",
         "--enable-perl-regexp",
+        // Gnulib assumes this for musl, but the WASI target triple omits the libc name.
+        // grep uses POSIX wildcards, including for directory exclusions.
+        "gl_cv_func_fnmatch_posix=yes",
         `PCRE_CFLAGS=-I${pcre}/src`,
         `PCRE_LIBS=${pcre}/.libs/libpcre2-8.a`,
       ]),

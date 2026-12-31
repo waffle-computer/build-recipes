@@ -231,6 +231,41 @@
       ]
     },
     {
+      "name": "wildcards and file names with a byte outside UTF-8",
+      "definition": "bcddb01329a79e0289545f6dac20c4db6249270f63b818c31212f15fe4f278f9",
+      "run": [
+        {
+          "argv": ["grep-gnu", "-rh", "--include=*.txt", "found", "dir"],
+          "status": 0,
+          "stdout": "found\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep-gnu", "-rh", "--exclude=*.txt", "found", "dir"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep-gnu", "-rh", "--include=x?.txt", "found", "dir"],
+          "status": 0,
+          "stdout": "found\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep-gnu", "-rlZ", "--include=*.txt", "found", "dir"],
+          "status": 0,
+          "stdout": "dir/xÿ.txt\u0000",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        ["dir", "directory 755 time 1767323045000000000"],
+        ["dir/other.bin", "file 644 time 1767323045000000000 \"skip\\n\""],
+        ["dir/xÿ.txt", "file 644 time 1767323045000000000 \"found\\n\""]
+      ]
+    },
+    {
       "name": "counts and lists with dash, whitespace and newline in file names",
       "definition": "6fde958d53790ff004f95aa0ab64ac54472a9b1b8736ebae4d4987caebdff800",
       "run": [
