@@ -151,7 +151,7 @@ async function describeTree(files: Files): Promise<Record<string, string>> {
           : await describeFile(
               stat.mode,
               Number(stat.mtimeNs / 1_000_000_000n),
-              (await files.readFile(CASE_FOLDER + path)).bytes,
+              (await files.readFile(CASE_FOLDER + path, { maxBytes: Number(stat.size) })).bytes,
             )
     }
   }
