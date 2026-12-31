@@ -507,6 +507,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: '"consumer-ok"\n',
   }),
+  [FAMILY.LIBARCHIVE]: hostedRunPolicy({
+    family: FAMILY.LIBARCHIVE,
+    programId: "bsdtar",
+    path: "/usr/bin/bsdtar",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "libarchive 3.8.12",
+  }),
   [FAMILY.PYTHON]: hostedRunPolicy({
     family: FAMILY.PYTHON,
     programId: "python",

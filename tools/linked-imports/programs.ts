@@ -4,7 +4,7 @@ import { BLENDER_LINKED_IMPORTS } from "./blender.ts"
 // share a row. Names within a namespace are sorted so import numbering can change under optimization.
 const contracts: readonly [readonly string[], Readonly<Record<string, string>>][] = [
   [
-    ["tar-libarchive-c/tar"],
+    ["tar-libarchive-c/tar", "libarchive-c/bsdtar", "libarchive-c/unzip"],
     {
       runtime_fs:
         "chdir fchdir fd_add_seals fd_filestat_ext fd_filestat_set_mode fd_get_seals nprocessors path_access path_create_directory_mode path_filestat_ext path_filestat_set_mode path_mkfifo path_open_mode sysinfo umask uname_release",

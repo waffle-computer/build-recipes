@@ -1,0 +1,28 @@
+{
+  "files": [
+    "dist/bsdtar.wasm",
+    "dist/bsdtar-program.json",
+    "dist/bsdtar.wasm.gz",
+    "dist/bsdtar.wasm.br",
+    "dist/unzip.wasm",
+    "dist/unzip-program.json",
+    "dist/unzip.wasm.gz",
+    "dist/unzip.wasm.br",
+    "dist/libarchive.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "bsdtar",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/bsdtar",
+      "aliases": ["/bin/bsdtar"]
+    },
+    {
+      "id": "unzip",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/unzip",
+      "aliases": ["/bin/unzip"]
+    }
+  ]
+}

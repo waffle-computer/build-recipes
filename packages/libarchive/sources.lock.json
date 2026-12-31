@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 2,
+  "upstream": {
+    "libarchive": {
+      "name": "libarchive (bsdtar and bsdunzip)",
+      "version": "3.8.12",
+      "repository": "https://github.com/libarchive/libarchive",
+      "tag": "v3.8.12",
+      "archive": "https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.xz",
+      "archiveSha256": "eee4c0cd98fd69ca77fa1d8aaca8fc5ecbb93551f3f577ab4fa81cee86faa950",
+      "archiveBytes": 6834248,
+      "spdx": "BSD-2-Clause AND BSD-3-Clause AND CC0-1.0",
+      "selectedLicenseBranches": {
+        "libarchive/archive_blake2*": "CC0-1.0 (selected from CC0-1.0 OR OpenSSL OR Apache-2.0)",
+        "libarchive/archive_parse_date.c": "Public Domain (no copyright)"
+      },
+      "licensePath": "licenses/LICENSE.libarchive",
+      "licenseSha256": "30e556b3959e3985d66efefec5eaac51d4995053caa1d3cffe6eb916f146f229"
+    }
+  }
+}

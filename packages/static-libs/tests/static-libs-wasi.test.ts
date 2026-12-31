@@ -157,7 +157,7 @@ async function runLibraryTests(
   try {
     await runtime.filesystem.mkdirp(directory)
     await installTestTree(runtime, testsDir, directory, true)
-    if ((await loadRecipe(library)).consumer) {
+    if ((await loadRecipe(library, target)).consumer) {
       assert.ok(closure, `${BUILT_STORE} is set, and ${library}'s consumer program must be built`)
       await installConsumer(runtime, library, closure, directory)
     }

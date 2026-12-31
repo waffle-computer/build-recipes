@@ -108,10 +108,14 @@ function scratchBase(env: NodeJS.ProcessEnv): string {
   return env.RUNNER_TEMP ?? env.TMPDIR ?? tmpdir()
 }
 
-export async function loadRecipe(library: StaticLibrary): Promise<StaticLibraryRecipe> {
+export async function loadRecipe(
+  library: StaticLibrary,
+  target: StaticLibraryTarget,
+): Promise<StaticLibraryRecipe> {
   const url = pathToFileURL(resolve(staticLibsPackageRoot, "libraries", library, "recipe.ts"))
-  const module = (await import(url.href)) as { readonly default: StaticLibraryRecipe }
-  return module.default
+  type Recipe = StaticLibraryRecipe | ((target: StaticLibraryTarget) => StaticLibraryRecipe)
+  const { default: recipe } = (await import(url.href)) as { readonly default: Recipe }
+  return typeof recipe === "function" ? recipe(target) : recipe
 }
 
 function describe(
@@ -404,7 +408,7 @@ export async function ensureStaticLibraries(
   const installed = new Map<StaticLibrary, InstalledStaticLibrary>()
   for (const [library, key] of keys) {
     const entry = storeEntryPath(storeRoot, target, library, key)
-    const recipe = await loadRecipe(library)
+    const recipe = await loadRecipe(library, target)
     const dependencies = installedDependencyClosure(library, lock, installed)
     if (!existsSync(entry)) {
       await buildLibrary({
@@ -446,7 +450,7 @@ export async function buildConsumer(
   assert.ok(own, `${library} is not installed`)
   assert.ok(own.target !== NATIVE_TARGET, "consumer programs run on the Waffle runtime")
   const host = staticLibraryHost(own.target, repoRoot, env)
-  const recipe = await loadRecipe(library)
+  const recipe = await loadRecipe(library, own.target)
   const { toolchain, link } = testToolchain(own.target, env, host, recipe)
   const scratch = mkdtempSync(join(scratchBase(env), `waffle-consumer-${library}-`))
   try {

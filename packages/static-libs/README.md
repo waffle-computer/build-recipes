@@ -4,7 +4,7 @@ Pinned upstream C and C++ libraries, built as static archives and headers for `w
 
 | Group       | Libraries                                                                                                              |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, minizip-ng 4.0.10, bzip2 1.0.8                                   |
+| compression | zlib 1.4, zstd 1.5.7, brotli 1.0.10, libdeflate 1.18, liblzma 5.8.1, minizip-ng 4.0.10, bzip2 1.0.8                    |
 | image       | libpng 1.6.58, libjpeg-turbo 2.1.3, libtiff 4.7.1, Imath 3.2.2, OpenJPH 0.25.2, OpenEXR 3.4.10                         |
 | text        | FreeType 2.13.3, fmt 12.1.0, robin-map 1.3.0, pugixml 1.10, Expat 2.7.5, yaml-cpp 0.8.0, pystring 1.1.3, SQLite 3.55.0 |
 | compute     | oneTBB 2022.3.0, Eigen 5.0.1-dev (8a1083e9bf41), OpenSubdiv 3.7.0, Manifold 3.5.2                                      |

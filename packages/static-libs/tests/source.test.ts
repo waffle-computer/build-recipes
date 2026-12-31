@@ -74,7 +74,7 @@ describe("static-libs lock", () => {
       const directory = resolve(repoRoot, staticLibraryDirectory(library))
       assert.ok(existsSync(join(directory, "recipe.ts")), `${library} recipe`)
       assert.ok(existsSync(join(directory, "test.ts")), `${library} runtime test`)
-      const recipe = await loadRecipe(library)
+      const recipe = await loadRecipe(library, lock[library].targets[0]!)
       const headerOnly = recipe.libraryTargets.length === 0
       assert.equal(
         recipe.outputs.some((output) => output.startsWith("lib/") && output.endsWith(".a")),
@@ -362,9 +362,9 @@ describe("static-libs test memory", () => {
 
   test("every recipe's test memory is admitted on each Wasm target it builds", async () => {
     for (const library of libraries) {
-      const recipe = await loadRecipe(library)
       for (const target of lock[library].targets) {
         if (target === NATIVE_TARGET) continue
+        const recipe = await loadRecipe(library, target)
         assert.doesNotThrow(() => admittedTestMemory(recipe.testMemory, target), library)
       }
     }

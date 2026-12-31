@@ -23,6 +23,7 @@ import { readProgramLocaleProof } from "../program-locales/prepare.ts"
 import {
   BASH_PROGRAM_ID,
   BTOP_PROGRAM_ID,
+  CANONICAL_PROGRAMS,
   DASH_PROGRAM_ID,
   FAMILY,
   HOSTCTL_PROGRAM_ID,
@@ -223,6 +224,18 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     packageDir: "packages/jq",
     rawDir: "packages/jq/.build/jq-build",
     rawPrograms: [{ name: "jq", rawFile: "jq" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
+  [FAMILY.LIBARCHIVE]: {
+    family: FAMILY.LIBARCHIVE,
+    packageDir: "packages/libarchive",
+    rawDir: "packages/libarchive/.build",
+    rawPrograms: CANONICAL_PROGRAMS[FAMILY.LIBARCHIVE].map((name) => ({
+      name,
+      rawFile: `${name}.wasm`,
+    })),
     usesLocales: false,
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,

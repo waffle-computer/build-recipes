@@ -18,6 +18,7 @@ export const STATIC_LIBRARY = {
   ZSTD: "zstd",
   BROTLI: "brotli",
   LIBDEFLATE: "libdeflate",
+  LIBLZMA: "liblzma",
   MINIZIP_NG: "minizip-ng",
   BZIP2: "bzip2",
   SQLITE: "sqlite",
@@ -62,6 +63,7 @@ export const STATIC_LIBRARY_GROUPS: Readonly<Record<StaticLibraryGroup, readonly
       STATIC_LIBRARY.ZSTD,
       STATIC_LIBRARY.BROTLI,
       STATIC_LIBRARY.LIBDEFLATE,
+      STATIC_LIBRARY.LIBLZMA,
       STATIC_LIBRARY.MINIZIP_NG,
       STATIC_LIBRARY.BZIP2,
     ],
@@ -131,6 +133,12 @@ export const FAMILY_STATIC_LIBRARIES: Readonly<
   Partial<Record<CanonicalFamily, readonly StaticLibrary[]>>
 > = {
   [FAMILY.GIT_WASI]: [STATIC_LIBRARY.ZLIB],
+  [FAMILY.LIBARCHIVE]: [
+    STATIC_LIBRARY.BZIP2,
+    STATIC_LIBRARY.LIBLZMA,
+    STATIC_LIBRARY.ZLIB,
+    STATIC_LIBRARY.ZSTD,
+  ],
   [FAMILY.PYTHON]: [STATIC_LIBRARY.ZLIB, STATIC_LIBRARY.BZIP2, STATIC_LIBRARY.SQLITE],
   [FAMILY.TAR]: [STATIC_LIBRARY.ZLIB],
 }
