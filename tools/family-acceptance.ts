@@ -4,7 +4,7 @@ import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
-import { stringsLinuxCases } from "./browser/binutils-acceptance.ts"
+import { binutilsAcceptanceCases } from "./browser/binutils-acceptance.ts"
 import { coreutilsAcceptanceCases } from "./browser/coreutils-acceptance.ts"
 import { shellAcceptanceCases } from "./browser/shell-acceptance.ts"
 import {
@@ -493,7 +493,7 @@ const BASE_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] = [
     run: runFastfetchAcceptance,
   },
   { name: "awk field sum and error exit", family: "awk", run: runAwkAcceptance },
-  stringsLinuxCases,
+  ...binutilsAcceptanceCases,
   {
     name: "btop command discovery, help and config error",
     family: FAMILY.BTOP,

@@ -84,6 +84,7 @@ const archive = archiveFile({
   "notes.txt": encoder.encode("a plain member\n"),
 })
 
+/** `tools/browser/binutils-acceptance.ts` has the errors that Waffle words differently. */
 export const cases: readonly LinuxCase[] = [
   {
     name: "text in binary data, from a file and from standard input",
@@ -208,24 +209,20 @@ export const cases: readonly LinuxCase[] = [
       good: "the others are read\n",
       secret: { text: "nobody reads this\n", mode: 0o000 },
       dangling: { link: "nowhere" },
-      loop: { link: "loop" },
       "folder/file": "",
     },
     run: [
-      strings("missing", "folder", "secret", "dangling", "good/below", "loop", "good"),
+      strings("missing", "folder", "secret", "dangling", "good/below", "good"),
       strings("-d", "secret", "good"),
     ],
   },
   {
     name: "wrong options",
     files: { mixed },
-    run: each("-n", ["0", "-3", "many", "5x", ""], "mixed").concat(
+    run: each("-n", ["0", "many", "5x", ""], "mixed").concat(
       each("-t", ["q", "dd"], "mixed"),
       each("-e", ["z", "ss"], "mixed"),
       each("-U", ["loud"], "mixed"),
-      strings("--no-such-option", "mixed"),
-      strings("-q", "mixed"),
-      strings("mixed", "-n"),
       strings("-"),
     ),
   },

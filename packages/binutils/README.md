@@ -21,4 +21,6 @@ bun scripts/record-linux-cases.ts packages/binutils/tests/linux-cases.ts \
   154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff "strings=$native"
 ```
 
+A few errors read differently from a 64-bit Linux with glibc, as they do on every 32-bit system without glibc: unknown options, a negative length, and a loop of links. `tools/browser/binutils-acceptance.ts` lists and checks them.
+
 See [the source lock](sources.lock.json) for the archive and its licenses.

@@ -3,7 +3,7 @@ import { test } from "bun:test"
 import { createRuntime } from "@waffle-os/runtime"
 import { installPrograms } from "@waffle-os/runtime/programs"
 import { runFamilyAcceptance } from "../../../tools/acceptance/session.ts"
-import { stringsLinuxCases } from "../../../tools/browser/binutils-acceptance.ts"
+import { binutilsAcceptanceCases } from "../../../tools/browser/binutils-acceptance.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { admitProgramArtifacts } from "../../../tools/program-admission.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
@@ -15,7 +15,7 @@ const family = FAMILY.BINUTILS
 const HANG_LIMIT_MS = 300_000
 
 test(
-  stringsLinuxCases.name,
+  "strings answers as on Linux",
   async () => {
     admitProgramArtifacts(root, { family, requireCompanions: true, requireWasiLibcNotice: true })
     const program = loadStagedProgramPackage({
@@ -26,7 +26,7 @@ test(
     const runtime = createRuntime()
     try {
       await installPrograms(runtime, [program])
-      await runFamilyAcceptance({ runtime, packages: [], cases: [stringsLinuxCases] })
+      await runFamilyAcceptance({ runtime, packages: [], cases: binutilsAcceptanceCases })
     } finally {
       await runtime.dispose()
     }

@@ -763,19 +763,10 @@
       "name": "files that can't be read",
       "run": [
         {
-          "argv": [
-            "strings",
-            "missing",
-            "folder",
-            "secret",
-            "dangling",
-            "good/below",
-            "loop",
-            "good"
-          ],
+          "argv": ["strings", "missing", "folder", "secret", "dangling", "good/below", "good"],
           "status": 1,
           "stdout": "the others are read\n",
-          "stderr": "/usr/bin/strings: 'missing': No such file\n/usr/bin/strings: Warning: 'folder' is a directory\n/usr/bin/strings: secret: Permission denied\n/usr/bin/strings: 'dangling': No such file\n/usr/bin/strings: Warning: could not locate 'good/below'.  reason: Not a directory\n/usr/bin/strings: Warning: could not locate 'loop'.  reason: Too many levels of symbolic links\n"
+          "stderr": "/usr/bin/strings: 'missing': No such file\n/usr/bin/strings: Warning: 'folder' is a directory\n/usr/bin/strings: secret: Permission denied\n/usr/bin/strings: 'dangling': No such file\n/usr/bin/strings: Warning: could not locate 'good/below'.  reason: Not a directory\n"
         },
         {
           "argv": ["strings", "-d", "secret", "good"],
@@ -789,7 +780,6 @@
         "folder": "folder",
         "folder/file": "file 644 time 1767323045 \"\"",
         "good": "file 644 time 1767323045 \"the others are read\\n\"",
-        "loop": "link loop",
         "secret": "file 0 time 1767323045 \"nobody reads this\\n\""
       }
     },
@@ -801,12 +791,6 @@
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/strings: minimum string length is too small: 0\n"
-        },
-        {
-          "argv": ["strings", "-n", "-3", "mixed"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/strings: minimum string length is too big: -3\n"
         },
         {
           "argv": ["strings", "-n", "many", "mixed"],
@@ -855,24 +839,6 @@
           "status": 1,
           "stdout": "",
           "stderr": "/usr/bin/strings: invalid argument to -U/--unicode: loud\n"
-        },
-        {
-          "argv": ["strings", "--no-such-option", "mixed"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/strings: unrecognized option '--no-such-option'\nUsage: /usr/bin/strings [option(s)] [file(s)]\n Display printable strings in [file(s)] (stdin by default)\n The options are:\n  -a - --all                Scan the entire file, not just the data section [default]\n  -d --data                 Only scan the data sections in the file\n  -f --print-file-name      Print the name of the file before each string\n  -n <number>               Locate & print any sequence of at least <number>\n    --bytes=<number>         displayable characters.  (The default is 4).\n  -t --radix={o,d,x}        Print the location of the string in base 8, 10 or 16\n  -w --include-all-whitespace Include all whitespace as valid string characters\n  -o                        An alias for --radix=o\n  -T --target=<BFDNAME>     Specify the binary file format\n  -e --encoding={s,S,b,l,B,L} Select character size and endianness:\n                            s = 7-bit, S = 8-bit, {b,l} = 16-bit, {B,L} = 32-bit\n  --unicode={default|locale|invalid|hex|escape|highlight}\n  -U {d|l|i|x|e|h}          Specify how to treat UTF-8 encoded unicode characters\n  -s --output-separator=<string> String used to separate strings in output.\n  @<file>                   Read options from <file>\n  -h --help                 Display this information\n  -v -V --version           Print the program's version number\n/usr/bin/strings: supported targets: elf32-wasm32 wasm elf32-little elf32-big elf64-amdgcn elf64-little elf64-big srec symbolsrec verilog tekhex binary ihex\n"
-        },
-        {
-          "argv": ["strings", "-q", "mixed"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/strings: invalid option -- 'q'\nUsage: /usr/bin/strings [option(s)] [file(s)]\n Display printable strings in [file(s)] (stdin by default)\n The options are:\n  -a - --all                Scan the entire file, not just the data section [default]\n  -d --data                 Only scan the data sections in the file\n  -f --print-file-name      Print the name of the file before each string\n  -n <number>               Locate & print any sequence of at least <number>\n    --bytes=<number>         displayable characters.  (The default is 4).\n  -t --radix={o,d,x}        Print the location of the string in base 8, 10 or 16\n  -w --include-all-whitespace Include all whitespace as valid string characters\n  -o                        An alias for --radix=o\n  -T --target=<BFDNAME>     Specify the binary file format\n  -e --encoding={s,S,b,l,B,L} Select character size and endianness:\n                            s = 7-bit, S = 8-bit, {b,l} = 16-bit, {B,L} = 32-bit\n  --unicode={default|locale|invalid|hex|escape|highlight}\n  -U {d|l|i|x|e|h}          Specify how to treat UTF-8 encoded unicode characters\n  -s --output-separator=<string> String used to separate strings in output.\n  @<file>                   Read options from <file>\n  -h --help                 Display this information\n  -v -V --version           Print the program's version number\n/usr/bin/strings: supported targets: elf32-wasm32 wasm elf32-little elf32-big elf64-amdgcn elf64-little elf64-big srec symbolsrec verilog tekhex binary ihex\n"
-        },
-        {
-          "argv": ["strings", "mixed", "-n"],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/strings: option requires an argument -- 'n'\nUsage: /usr/bin/strings [option(s)] [file(s)]\n Display printable strings in [file(s)] (stdin by default)\n The options are:\n  -a - --all                Scan the entire file, not just the data section [default]\n  -d --data                 Only scan the data sections in the file\n  -f --print-file-name      Print the name of the file before each string\n  -n <number>               Locate & print any sequence of at least <number>\n    --bytes=<number>         displayable characters.  (The default is 4).\n  -t --radix={o,d,x}        Print the location of the string in base 8, 10 or 16\n  -w --include-all-whitespace Include all whitespace as valid string characters\n  -o                        An alias for --radix=o\n  -T --target=<BFDNAME>     Specify the binary file format\n  -e --encoding={s,S,b,l,B,L} Select character size and endianness:\n                            s = 7-bit, S = 8-bit, {b,l} = 16-bit, {B,L} = 32-bit\n  --unicode={default|locale|invalid|hex|escape|highlight}\n  -U {d|l|i|x|e|h}          Specify how to treat UTF-8 encoded unicode characters\n  -s --output-separator=<string> String used to separate strings in output.\n  @<file>                   Read options from <file>\n  -h --help                 Display this information\n  -v -V --version           Print the program's version number\n/usr/bin/strings: supported targets: elf32-wasm32 wasm elf32-little elf32-big elf64-amdgcn elf64-little elf64-big srec symbolsrec verilog tekhex binary ihex\n"
         },
         {
           "argv": ["strings", "-"],
