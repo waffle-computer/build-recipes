@@ -24,6 +24,7 @@
     "jump.c",
     "lang.h",
     "less.h",
+    "lessecho.c",
     "lesskey.h",
     "lesskey_parse.c",
     "lessmsg.inc",

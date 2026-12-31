@@ -4,7 +4,12 @@ import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/run
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
-import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
+import {
+  BLENDER_LINKED_ROUTE_ID,
+  FAMILY,
+  RELEASE_PROGRAMS,
+  type KnownFamily,
+} from "../tools/release-schema.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "..")
 export interface GateCommand {
@@ -64,33 +69,46 @@ function offlineRawRebuild(
   family: OnboardedFamily,
   routeId: string,
   target: WasiTarget = wasiTarget,
+  /** The programs of a family that has several. Its build then writes them all into a folder. */
+  programs?: readonly string[],
 ): OfflineRawRebuildCallback {
   return (context) => {
     const sysroot = context.sysroots.get(target)
     assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
-    const outPath = join(context.outputDir, `${family}.wasm`)
+    const wasmFile = (program: string) => join(context.outputDir, `${program}.wasm`)
     context.runOfflineCommand(
       "node",
       [
         `packages/${family}/scripts/build-${family}.ts`,
         "--raw-only",
         "--out",
-        outPath,
+        programs ? context.outputDir : wasmFile(family),
         "--sysroot",
         sysroot,
       ],
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
-    return [{ routeId, wasmPath: outPath }]
+    return (programs ?? [family]).map((program) => ({ routeId, wasmPath: wasmFile(program) }))
   }
 }
 
+/** A family with one program, which has the family's name. */
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.LESS,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
   target: WasiTarget,
 ): FamilyProducerSpec {
+  return oneRouteSpec(family, target)
+}
+
+/** A family whose package scripts build its programs, all of one linked route, into `.build`. */
+function oneRouteSpec(
+  family: OnboardedFamily,
+  target: WasiTarget,
+  programs?: readonly string[],
+): FamilyProducerSpec {
   const cwd = pkgDir(family)
-  const route = findLinkedRoute(family, family, target)
+  const names = programs ?? [family]
+  const route = findLinkedRoute(family, names[0]!, target)
   assert(route, `No ${target} route for ${family}`)
   const routeId = route.id
   const gate = (script: string, name = script): GateCommand => ({
@@ -107,8 +125,8 @@ function singleProgramSpec(
     buildSteps: [prepare, gate("build"), notices],
     postRestoreBuildSteps: [prepare, notices],
     verifySteps: [gate("test:source"), gate("test:wasi"), gate("typecheck")],
-    rawRoutes: [{ routeId, wasmPath: resolve(cwd, `.build/${family}.wasm`) }],
-    rebuildRaw: offlineRawRebuild(family, routeId, target),
+    rawRoutes: names.map((name) => ({ routeId, wasmPath: resolve(cwd, `.build/${name}.wasm`) })),
+    rebuildRaw: offlineRawRebuild(family, routeId, target, programs),
   }
 }
 
@@ -952,7 +970,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
-    [FAMILY.LESS]: singleProgramSpec(FAMILY.LESS, wasiTarget),
+    [FAMILY.LESS]: oneRouteSpec(FAMILY.LESS, wasiTarget, RELEASE_PROGRAMS[FAMILY.LESS]),
     python: {
       family: "python",
       prepareSteps: [

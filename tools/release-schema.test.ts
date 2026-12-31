@@ -588,6 +588,8 @@ describe("waffle-program-release/6 schema", () => {
     expect(() => assertSafeRelativePath("/etc/passwd", "path")).toThrow()
     expect(() => assertSafeRelativePath("a/../b", "path")).toThrow()
     expect(() => assertInstallPath("usr/bin/git", "install")).toThrow()
+    expect(() => assertInstallPath("/libexec/lessecho", "install")).toThrow()
+    expect(assertInstallPath("/usr/libexec/lessecho", "install")).toBe("/usr/libexec/lessecho")
     expect(() => assertProgramId("Bad_ID", "id")).toThrow()
 
     const dupLogicalPath = makeFullCatalogFixture()

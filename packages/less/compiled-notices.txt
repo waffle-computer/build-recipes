@@ -1,4 +1,4 @@
-## less / brac.c and 46 more
+## less / brac.c and 47 more
 
 /*
  * Copyright (C) 1984-2026  Mark Nudelman

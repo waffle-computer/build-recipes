@@ -4,6 +4,15 @@ import { BLENDER_LINKED_IMPORTS } from "./blender.ts"
 // share a row. Names within a namespace are sorted so import numbering can change under optimization.
 const contracts: readonly [readonly string[], Readonly<Record<string, string>>][] = [
   [
+    ["less-upstream-c/lessecho"],
+    {
+      runtime_fs: "fd_add_seals fd_get_seals",
+      runtime_proc: "fd_cloexec fd_dup",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_seek fd_write poll_oneoff proc_exit",
+    },
+  ],
+  [
     ["less-upstream-c/less"],
     {
       runtime_fs:

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
+import { join, resolve } from "node:path"
 import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
@@ -16,25 +16,23 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { parseRawOnlyArgs } from "../../../tools/offline/raw-only-args.ts"
-import { FAMILY } from "../../../tools/release-schema.ts"
+import { FAMILY, RELEASE_PROGRAMS } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { withTerminfo } from "../../coreutils/scripts/build-clear.ts"
 import { archive, prepareSource, root, upstream } from "./source.ts"
 
 const family = FAMILY.LESS
 const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root }
-const wasm = `${family}.wasm`
+const programs = RELEASE_PROGRAMS[family]
+const linkedRoute = findLinkedRoute(family, programs[0]!)
+assert.ok(linkedRoute)
+const route = linkedRoute
 const PREPARE_ONLY = "--prepare-only"
 
 const configure = ["--prefix=/usr", "--sysconfdir=/etc", "--with-regex=posix"]
 
-function compile(
-  source: string,
-  build: string,
-  out: string,
-  env: NodeJS.ProcessEnv,
-  args: string[],
-) {
+/** Compiles the pager and the helper it calls for file names, both in `build`. */
+function compile(source: string, build: string, env: NodeJS.ProcessEnv, args: string[]) {
   mkdirSync(build, { recursive: true })
   const options = { cwd: build, stdio: "inherit", env } as const
   execFileSync(join(source, "configure"), configure.concat(args), options)
@@ -42,19 +40,16 @@ function compile(
   for (const feature of ["TERMINFO", "TERMIOS_FUNCS", "POSIX_REGCOMP", "POLL", "POPEN", "SYSTEM"]) {
     assert.ok(defines.includes(`#define HAVE_${feature} 1`), `configure failed to find ${feature}`)
   }
-  execFileSync("make", ["-j2", family], options)
-  mkdirSync(dirname(out), { recursive: true })
-  if (out !== join(build, family)) copyFileSync(join(build, family), out)
+  execFileSync("make", ["-j2"].concat(programs), options)
 }
 
 async function native() {
   const source = await prepareSource()
-  const build = join(root, ".build/native")
-  compile(source, build, join(build, family), process.env, [])
+  compile(source, join(root, ".build/native"), process.env, [])
 }
 
-/** Compiles the program, and checks what it imports. */
-async function buildRaw(out: string, sysroot?: string) {
+/** Compiles both programs into `directory`, and checks what each one imports. */
+async function buildRaw(directory: string, sysroot?: string) {
   const source = await prepareSource()
   if (sysroot === undefined) {
     const [command, args] = wasiSysrootCommand(recipe)
@@ -74,39 +69,54 @@ async function buildRaw(out: string, sysroot?: string) {
         .concat("-L../lib", config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
         .join(" "),
     }
-    compile(source, join(build, family), out, env, [`--host=${config.target}`])
+    const output = join(build, family)
+    compile(source, output, env, [`--host=${config.target}`])
+    mkdirSync(directory, { recursive: true })
+    for (const program of programs) {
+      copyFileSync(join(output, program), join(directory, `${program}.wasm`))
+    }
   })
-  const route = findLinkedRoute(family, family)
-  assert.ok(route)
-  verifyLinkedInventoryArtifacts([{ routeId: route.id, commandName: family, wasmPath: out }], {
-    sdk: config.sdk,
-  })
-  return { route, sdk: config.sdk }
+  const artifacts = programs.map((program) => ({
+    routeId: route.id,
+    commandName: program,
+    wasmPath: join(directory, `${program}.wasm`),
+  }))
+  verifyLinkedInventoryArtifacts(artifacts, { sdk: config.sdk })
+  return config.sdk
 }
 
 async function stage() {
-  const raw = join(root, ".build", wasm)
-  const { route, sdk } = await buildRaw(raw)
+  const raw = join(root, ".build")
+  const sdk = await buildRaw(raw)
   const dist = join(root, "dist")
   mkdirSync(dist, { recursive: true })
-  const destination = join(dist, wasm)
-  const receipt = await withPinnedProgramPreparation((prepare) =>
-    stageProgram(raw, destination, { ...guestVerification(route), sdk }, undefined, {
-      prepare: prepare(family),
-      emitReferences: false,
+  const sizes = await withPinnedProgramPreparation((prepare) =>
+    programs.map((program) => {
+      const destination = join(dist, `${program}.wasm`)
+      const receipt = stageProgram(
+        join(raw, `${program}.wasm`),
+        destination,
+        { ...guestVerification(route), sdk },
+        undefined,
+        { prepare: prepare(program), emitReferences: false },
+      )
+      return {
+        program,
+        rawBytes: receipt.input.bytes,
+        strippedBytes: receipt.output.bytes,
+        gzipBytes: statSync(`${destination}.gz`).size,
+        brotliBytes: statSync(`${destination}.br`).size,
+      }
     }),
   )
-  const sizes = {
+  const report = {
     schemaVersion: 1,
     upstreamVersion: upstream.version,
     archiveSha256: archive.sha256,
-    rawBytes: receipt.input.bytes,
-    strippedBytes: receipt.output.bytes,
-    brotliBytes: statSync(`${destination}.br`).size,
-    gzipBytes: statSync(`${destination}.gz`).size,
+    programs: sizes,
   }
-  writeFileSync(join(dist, `${family}.sizes.json`), `${JSON.stringify(sizes, null, 2)}\n`)
-  console.log(JSON.stringify(sizes))
+  writeFileSync(join(dist, `${family}.sizes.json`), `${JSON.stringify(report, null, 2)}\n`)
+  console.log(JSON.stringify(report))
 }
 
 async function main(args: readonly string[]) {

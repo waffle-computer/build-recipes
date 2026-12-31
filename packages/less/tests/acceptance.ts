@@ -1,6 +1,10 @@
 import type { Runtime } from "@waffle-os/runtime"
 import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
-import { assert, type FamilyAcceptanceCase } from "../../../tools/acceptance/session.ts"
+import {
+  assert,
+  expectExecution,
+  type FamilyAcceptanceCase,
+} from "../../../tools/acceptance/session.ts"
 import { FAMILY, type CanonicalFamily } from "../../../tools/release-schema.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 import { cases } from "./linux-cases.ts"
@@ -139,6 +143,57 @@ async function shell(runtime: Runtime) {
   })
 }
 
+/** The text that follows Enter when a file opens. A failed helper would write its error in between. */
+const opens = (text: string) => `\r\x1b[K...skipping...\r\n${text}\r\n`
+
+/** How a prompt echoes a name, typed or completed, as recorded on Linux. */
+const echoes = (name: string) =>
+  Array.from(name, (character) => `${character}\b${character}`).join("\x1b[K")
+
+const completes = (typed: string, name: string) =>
+  `${echoes(typed)}${"\b\x1b[K".repeat(typed.length)}\x1b[K${echoes(name)}`
+
+async function names(runtime: Runtime) {
+  await runtime.filesystem.writeFile(`${folder}/other`, "inside other\n")
+  await runtime.filesystem.writeFile(`${folder}/two words`, "inside spaces\n")
+  await onTerminal(runtime, { args }, async (pager) => {
+    await pager.until(ready)
+    await page(pager, ":e o*r\n", opens("inside other"))
+    await page(pager, ":e log\n", opens(first))
+    await page(pager, ":e other\n", opens("inside other"))
+    await pager.send(":e two\t")
+    await pager.until(completes("two", "two\\ words"))
+    await page(pager, "\n", opens("inside spaces"))
+    await pager.send(":e oth\t")
+    await pager.until(completes("oth", "other"))
+    await page(pager, "\n", opens("inside other"))
+    await pager.send("q")
+  })
+}
+
+async function save(runtime: Runtime) {
+  const script = `printf '%s' '${log}' | less ${prompt}`
+  await onTerminal(runtime, { executable: "/bin/sh", args: ["-c", script] }, async (pager) => {
+    await pager.until(ready)
+    await pager.send("s saved\n")
+    await pager.until(`${echoes("saved")}\r\x1b[K\r\x1b[K\x1b[7mLog file "saved"`)
+    await pager.send("q")
+  })
+  const saved = await runtime.filesystem.readFile(`${folder}/saved`)
+  assert(new TextDecoder().decode(saved) === log, "The saved file differs from the input")
+}
+
+const helperCase: FamilyAcceptanceCase = {
+  family: FAMILY.LESS,
+  name: "lessecho escapes the characters it is given",
+  async run(session) {
+    const executable = "/usr/libexec/lessecho"
+    const argv = ["lessecho", "-e\\", "-n0x20", "-n0x2a", "--", "plain", "two words", "a*b"]
+    const result = await session.exec({ executable, argv, cwd: "/", env: {} })
+    expectExecution(result, 0, "plain two\\ words a\\*b\n")
+  },
+}
+
 async function git(runtime: Runtime) {
   await runtime.filesystem.writeFile(`${folder}/empty`, "")
   await onTerminal(
@@ -146,7 +201,7 @@ async function git(runtime: Runtime) {
     {
       executable: "/usr/bin/git",
       args: ["--paginate", "diff", "--no-index", "--color=always", "empty", "log"],
-      env: { GIT_PAGER: "less", LESS: `-FRX ${prompt}` },
+      env: { LESS: `-FRX ${prompt}` },
       status: 1,
     },
     async (pager) => {
@@ -160,6 +215,7 @@ async function git(runtime: Runtime) {
 
 export const lessAcceptanceCases: readonly FamilyAcceptanceCase[] = [
   linuxAcceptance(FAMILY.LESS, cases, recording, lock.upstream.archiveSha256),
+  helperCase,
   terminalCase("less pages, searches both ways, jumps and resizes", navigate),
   terminalCase("less displays color, numbers, clipped lines and a single screen", display),
   terminalCase("less follows new data until Ctrl-C", follow),
@@ -167,5 +223,7 @@ export const lessAcceptanceCases: readonly FamilyAcceptanceCase[] = [
     FAMILY.DASH,
   ]),
   terminalCase("less runs LESSOPEN and a shell escape", shell, [FAMILY.DASH]),
+  terminalCase("less opens files by pattern, completed name and plain name", names, [FAMILY.DASH]),
+  terminalCase("less saves piped input to a named file", save, [FAMILY.DASH]),
   terminalCase("less pages a Git diff", git, [FAMILY.GIT_WASI]),
 ]
