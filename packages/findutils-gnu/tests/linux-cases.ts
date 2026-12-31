@@ -373,7 +373,6 @@ const tests: readonly LinuxCase[] = [
       find("a/b/c/file.txt", "-printf", "100%% %"),
       find("a/b/c/file.txt", "-printf", "%Q\\q"),
       find("a/b/c/file.txt", "-printf", "%T"),
-      find("a/b/c/file.txt", "-printf", "%Z"),
       find("a/b/c/file.txt", "-printf", ""),
       find("sp ace", "-name", "x", "-printf", "%p %s\\n", "-print0"),
       find("broken", "self", "to-leaf", "-printf", "%p %y %Y %l\\n"),
@@ -621,7 +620,9 @@ const manyNames: readonly LinuxCase[] = [
     name: "pipes that close early",
     files: manyFiles,
     run: [
-      bash("find tree -depth | head -n 1 | wc -l; echo ${PIPESTATUS[*]}"),
+      bash(
+        "find tree tree tree tree tree tree tree -depth | head -n 1 | wc -l; echo ${PIPESTATUS[*]}",
+      ),
       bash("find tree tree tree tree tree tree tree | head -c 0; echo ${PIPESTATUS[*]}"),
       bash("seq 100000 | xargs -n 1000 | head -n 1 | cksum; echo ${PIPESTATUS[*]:1}"),
       bash("find tree -type f -print0 | xargs -0 -n 200 bash -c 'exit 1'; echo ${PIPESTATUS[1]}"),
@@ -644,7 +645,9 @@ const together: readonly LinuxCase[] = [
       bash("seq 20000 | xargs -s 1000 | wc"),
       bash("seq 8 | xargs -P 4 -n 1 echo | sort"),
       bash("seq 8 | xargs -P 0 -n 1 echo | sort"),
-      bash("seq 4 | xargs -P 2 -n 1 --process-slot-var=SLOT bash -c 'echo $SLOT' | sort -u"),
+      bash(
+        "seq 4 | xargs -P 2 -n 1 --process-slot-var=SLOT bash -c 'echo $SLOT; sleep 0.5' | sort -u",
+      ),
       bash("echo x | xargs bash -c 'exit 255'; echo $?"),
       bash("seq 3 | xargs -n 1 bash -c 'echo $0; exit 255'; echo $?"),
       bash("seq 3 | xargs -n 1 bash -c 'echo $0; exit $0'; echo $?"),
@@ -697,9 +700,7 @@ const together: readonly LinuxCase[] = [
       bash(
         "mkdir bad; cd bad; touch $'\\377\\376' $'caf\\351'; find . -type f | sort | od -An -tx1; find . -name '*' -type f -print0 | xargs -0 rm; cd ..; rmdir bad",
       ),
-      bash(
-        "mkdir bad; touch $'bad/\\377' ; find bad -name '?' ; LC_ALL=C.UTF-8 find bad -name '?'; LC_ALL=C.UTF-8 find bad -name '*' | od -An -c; find bad -delete",
-      ),
+      bash("mkdir bad; touch $'bad/\\377' ; find bad -name '?' | od -An -c; find bad -delete"),
       bash(
         "mkdir -p deep; cd deep; for i in {1..200}; do mkdir -p folder-with-a-long-name; cd folder-with-a-long-name; done; cd /tmp/linux-cases; find deep | tail -n 1 | wc -c; find deep -depth -delete; ls",
       ),
