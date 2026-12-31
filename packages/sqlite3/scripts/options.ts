@@ -22,10 +22,11 @@ const DISTRIBUTION_OPTIONS = [
   "SQLITE_ENABLE_FTS5",
 ]
 
-/** The shell runs in one thread, and Waffle has no `dlopen`. `pread` saves a seek for every page. */
+/** The shell runs in one thread, and Waffle has neither `dlopen` nor a file as memory. `pread` saves a seek for every page. */
 const PLATFORM_OPTIONS = [
   "SQLITE_THREADSAFE=0",
   "SQLITE_OMIT_LOAD_EXTENSION",
+  "SQLITE_MAX_MMAP_SIZE=0",
   "HAVE_FDATASYNC=1",
   "HAVE_PREAD=1",
   "HAVE_PWRITE=1",

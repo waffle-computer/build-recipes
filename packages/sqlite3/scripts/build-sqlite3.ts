@@ -29,6 +29,12 @@ const mode = { raw: "raw-only", prepare: "prepare-only", native: "native" } as c
 /** SQLite nests its own calls as deep as an expression, and the linker's default is 64 KiB. */
 const STACK_BYTES = 1024 * 1024
 
+/** `.timer` calls `getrusage`, which the C library offers only with this option. It counts the time that passes. */
+const CLOCKS = {
+  define: "-D_WASI_EMULATED_PROCESS_CLOCKS",
+  library: "-lwasi-emulated-process-clocks",
+} as const
+
 interface Flags {
   readonly target?: readonly string[]
   readonly compile: readonly string[]
@@ -76,10 +82,14 @@ function compileWasi(
 ) {
   const flags = {
     target: [`--target=${config.target}`, `--sysroot=${config.sysroot}`],
-    compile: ["-Oz", "-DNDEBUG", cPathMap(source, "sqlite")].concat(wasiDefinitions, config.cFlags),
+    compile: ["-Oz", "-DNDEBUG", CLOCKS.define, cPathMap(source, "sqlite")].concat(
+      wasiDefinitions,
+      config.cFlags,
+    ),
     link: [
       `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`,
       `-Wl,-z,stack-size=${STACK_BYTES}`,
+      CLOCKS.library,
     ].concat(config.cLinkFlags),
   }
   return compile(config.linker, flags, source, out)
