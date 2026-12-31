@@ -34,6 +34,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SED_GNU,
   FAMILY.TAR,
 ] as const
 
@@ -329,6 +330,21 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.SED_GNU]: {
+    declaredSpdx: "MIT AND GPL-3.0-or-later AND LGPL-3.0-or-later AND LGPL-2.1-or-later",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "sed-gnu-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "sed-gnu-license-LICENSE.GPL-3.0.txt",
+      },
+    ],
+    // Gnulib files keep the license their own header names.
+    extraLicenseFiles: ["LGPL-3.0", "LGPL-2.1"].map((name) => ({
+      sourceRelative: `licenses/LICENSE.${name}.txt`,
+      publicFilename: `sed-gnu-license-LICENSE.${name}.txt`,
+    })),
+  },
   tar: {
     declaredSpdx: "MIT",
     packageLicenseFiles: [{ sourceRelative: "LICENSE", publicFilename: "tar-license-LICENSE.txt" }],
@@ -373,6 +389,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
     "ripgrep:notices",
   ],
   sed: ["sed:build", "sed:notices"],
+  [FAMILY.SED_GNU]: ["sed-gnu:prepare", "sed-gnu:build", "sed-gnu:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
 }
 
@@ -458,6 +475,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   ],
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
+  [FAMILY.SED_GNU]: ["sed-gnu:test:source", "sed-gnu:test:wasi", "sed-gnu:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
 }
 
@@ -482,6 +500,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   python: ["python:staged-cache:restore", "python:prepare", "python:notices"],
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
+  [FAMILY.SED_GNU]: ["sed-gnu:staged-cache:restore", "sed-gnu:prepare", "sed-gnu:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
 }
 
@@ -503,6 +522,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   python: [],
   ripgrep: [],
   sed: [],
+  [FAMILY.SED_GNU]: ["dist/sed-gnu.sizes.json"],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
 }
 
@@ -905,6 +925,19 @@ function familyOwnUpstreams(
         version: pinnedWasiLibcVersion(),
         declaredSpdx: fts.license,
         licenseTextPaths: ["grep-license-wasi-libc-fts-musl-fts-COPYING.txt"],
+      },
+    ]
+  }
+  if (family === FAMILY.SED_GNU) {
+    const { upstream } = raw as SingleUpstreamLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: ["GPL-3.0", "LGPL-3.0", "LGPL-2.1"].map(
+          (name) => `sed-gnu-license-LICENSE.${name}.txt`,
+        ),
       },
     ]
   }

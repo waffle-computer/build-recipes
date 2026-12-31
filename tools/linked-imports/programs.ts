@@ -385,6 +385,7 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
         "args_get args_sizes_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_filestat_get fd_read fd_seek fd_write path_open proc_exit random_get",
     },
   ],
+  [["sed-gnu-c/sed-gnu"], {}],
   [
     ["sed-uutils-rust/sed"],
     {

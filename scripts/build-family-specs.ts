@@ -86,7 +86,7 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.SED_GNU,
   target: WasiTarget,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
@@ -236,6 +236,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
     },
     [FAMILY.BTOP]: singleProgramSpec(FAMILY.BTOP, WASI_THREADS_TARGET),
     [FAMILY.FASTFETCH]: singleProgramSpec(FAMILY.FASTFETCH, wasiTarget),
+    [FAMILY.SED_GNU]: singleProgramSpec(FAMILY.SED_GNU, wasiTarget),
     coreutils: {
       family: "coreutils",
       prepareSteps: [

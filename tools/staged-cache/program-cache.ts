@@ -263,6 +263,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.SED_GNU]: {
+    family: FAMILY.SED_GNU,
+    packageDir: "packages/sed-gnu",
+    rawDir: "packages/sed-gnu/.build",
+    rawPrograms: [{ name: FAMILY.SED_GNU, rawFile: "sed-gnu.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   tar: {
     family: "tar",
     packageDir: "packages/tar",

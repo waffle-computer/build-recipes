@@ -456,6 +456,22 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
     trackedInputPaths: sharedBaseInputs.concat(sharedRustInputs, ["packages/sed"]),
   },
+  [FAMILY.SED_GNU]: {
+    family: FAMILY.SED_GNU,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: true,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "tools/pinned-source.ts",
+      "packages/sed-gnu",
+    ]),
+  },
   tar: {
     family: "tar",
     targets: [wasiTarget],

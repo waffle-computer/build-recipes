@@ -36,6 +36,7 @@ export const FAMILY = {
   PYTHON: "python",
   RIPGREP: "ripgrep",
   SED: "sed",
+  SED_GNU: "sed-gnu",
   TAR: "tar",
 } as const
 
@@ -58,6 +59,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
+  FAMILY.SED_GNU,
   FAMILY.TAR,
 ] as const
 
@@ -142,10 +144,11 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
   sed: ["sed"],
+  [FAMILY.SED_GNU]: [FAMILY.SED_GNU],
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -181,6 +184,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.SED_GNU,
 ] as const
 
 export const WASI_TARGETS = {
@@ -290,6 +294,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
   sed: [],
+  [FAMILY.SED_GNU]: [],
   tar: [],
 }
 
@@ -314,6 +319,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   [FAMILY.PYTHON]: [],
   ripgrep: [],
   sed: [],
+  [FAMILY.SED_GNU]: [],
   tar: [],
 }
 

@@ -218,6 +218,7 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
   },
   { id: "findutils-find-rust", packageName: "findutils", commands: ["find"], target: wasiTarget },
   { id: "findutils-xargs-rust", packageName: "findutils", commands: ["xargs"], target: wasiTarget },
+  { id: "sed-gnu-c", packageName: FAMILY.SED_GNU, commands: [FAMILY.SED_GNU], target: wasiTarget },
   { id: "sed-uutils-rust", packageName: "sed", commands: ["sed"], target: wasiTarget },
   { id: "ripgrep-rust", packageName: "ripgrep", commands: ["rg"], target: wasiTarget },
   {

@@ -531,6 +531,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdoutContains: "sed",
   }),
+  [FAMILY.SED_GNU]: hostedRunPolicy({
+    family: FAMILY.SED_GNU,
+    programId: FAMILY.SED_GNU,
+    path: "/usr/bin/sed-gnu",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "sed-gnu (GNU sed) 4.10",
+  }),
   [FAMILY.TAR]: hostedRunPolicy({
     family: FAMILY.TAR,
     programId: "tar",
