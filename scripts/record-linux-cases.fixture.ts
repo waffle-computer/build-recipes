@@ -11,7 +11,7 @@ export const HARD_LINKS = "two names of a file that its owner may not read"
 export const TIMES = "times in the future, and the time of the run"
 export const NAMES = "names that are no ordinary text"
 export const FOLDERS = "folders with rights of their own"
-export const FIXTURE_FOLDERS = "folders that come with a file"
+export const FIXTURE_TIMES = "the times of what a case starts with"
 export const LONG = "a long output"
 
 const shell = (
@@ -34,6 +34,9 @@ export const cases: readonly LinuxCase[] = [
     ["link", { link: NOT_UTF8 }],
   ]),
   shell(FOLDERS, "mkdir -m 700 private; mkdir -m 0 closed"),
-  shell(FIXTURE_FOLDERS, "stat -c '%n %Y' . d d/sub d/sub/file", [["d/sub/file", ""]]),
+  shell(FIXTURE_TIMES, "stat -c '%n %Y' . d d/sub d/sub/file link", [
+    ["d/sub/file", ""],
+    ["link", { link: "absent" }],
+  ]),
   shell(LONG, `head -c ${LONG_OUTPUT_BYTES} /dev/zero | tr '\\0' x`),
 ]
