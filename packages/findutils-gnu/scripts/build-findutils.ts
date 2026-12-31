@@ -129,6 +129,8 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       [`--host=${config.target}`].concat(CONFIGURE_OPTIONS, [
         // The C library has it, but its stdlib.h does not declare it. findutils brings its own.
         "ac_cv_func_qsort_r=no",
+        // Gnulib chooses this on every musl Linux. Only FNM_EXTMATCH is missing, and find doesn't use it.
+        "gl_cv_func_fnmatch_gnu=yes",
         ...PASSED_CHECKS.map((check) => `${check}=yes`),
       ]),
       options,
