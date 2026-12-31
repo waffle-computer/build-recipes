@@ -9,7 +9,7 @@ grep -rn --include='*.ts' --exclude-dir=node_modules 'createRuntime' src/
 
 GNU's `egrep` and `fgrep` shell scripts are omitted, so use `grep -E` and `grep -F`.
 
-Use `-r` to follow only explicit symlinks and `-R` to follow links throughout the tree. GNU grep rejects `-O`, `-p`, `-S` and `--include-dir`. With one explicit file or stdin, add `-H` to print the filename. Binary match notices go to stderr. With `-a`, regular expressions can match across NUL bytes. When no locale is set, the C library defaults to UTF-8. Set `LC_ALL=C` for byte matching.
+Use `-r` to follow only explicit symlinks and `-R` to follow links throughout the tree. GNU grep rejects `-O`, `-p`, `-S`, `-u`, `--include-dir` and `--mmap`. With one explicit file or stdin, add `-H` to print the filename. Binary match notices go to stderr. With `-a`, regular expressions can match across NUL bytes. When no locale is set, the C library defaults to UTF-8. Set `LC_ALL=C` for byte matching.
 
 ## Build and test
 
