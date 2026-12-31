@@ -299,7 +299,6 @@ export const cases: readonly LinuxCase[] = [
       treeIn({ TREE_CHARSET: "IBM850" }, "-i"),
       treeIn({ LC_ALL: "", LC_CTYPE: "C.UTF-8" }),
       treeIn({ LC_ALL: "", LANG: "C.UTF-8" }),
-      treeIn({ LC_ALL: "no_SUCH.locale" }),
     ],
   },
   {

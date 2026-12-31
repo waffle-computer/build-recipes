@@ -1,0 +1,29 @@
+{
+  "pin": "615e21858dd995a2cbd98c1ed31b11dbbfd310f843af4d065cad38167ba6ea8e",
+  "roots": ["<repository>/packages/tree/.sources/*"],
+  "files": [
+    "color.c",
+    "file.c",
+    "filter.c",
+    "hash.c",
+    "html.c",
+    "info.c",
+    "json.c",
+    "list.c",
+    "strverscmp.c",
+    "tree.c",
+    "tree.h",
+    "unix.c",
+    "util.c",
+    "xml.c"
+  ],
+  "generated": {
+    "from": {},
+    "written": {}
+  },
+  "licenses": {
+    "included": [],
+    "shipped": { "LICENSE": "licenses/LICENSE.tree" },
+    "excluded": {}
+  }
+}

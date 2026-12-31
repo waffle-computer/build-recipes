@@ -1,5 +1,5 @@
 import type { Runtime } from "@waffle-os/runtime"
-import { linuxAcceptance, type LinuxRecording } from "../../../tools/acceptance/linux-cases.ts"
+import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
 import {
   assert,
   commandRequest,
@@ -18,6 +18,8 @@ import recording from "./linux-recording.json" with { type: "json" }
  */
 
 const FOLDER = "/tmp/tree-guest"
+/** Every program runs as this user, whose group has the same name and number. */
+const USER = { id: 1000, name: "user" } as const
 const NANOSECONDS = 1_000_000_000n
 const UTF8 = { LC_ALL: "C.UTF-8" } as const
 const decoder = new TextDecoder()
@@ -132,12 +134,6 @@ const namesNotUtf8: Check = async (session, files) => {
   )
 }
 
-async function nameOf(session: FamilyAcceptanceSession, file: string, id: number) {
-  const text = (await session.filesystem.readText(file)) ?? ""
-  const line = text.split("\n").find((entry) => entry.split(":")[2] === String(id))
-  return line?.split(":")[0] ?? String(id)
-}
-
 /** Owner, group, inode and device numbers, the size and the times are the ones the runtime reports. */
 const guestFacts: Check = async (session, files) => {
   const file = `${FOLDER}/facts/file`
@@ -147,8 +143,8 @@ const guestFacts: Check = async (session, files) => {
   await files.setTimes(`${FOLDER}/facts`, { mtimeNs: 1_015_218_367n * NANOSECONDS })
   const folder = await files.stat(`${FOLDER}/facts`)
   const { uid, gid, ino } = await files.stat(file)
-  const owner = (await nameOf(session, "/etc/passwd", uid)).padEnd(8)
-  const group = (await nameOf(session, "/etc/group", gid)).padEnd(8)
+  assert(uid === USER.id && gid === USER.id, `The file belongs to ${uid}:${gid}`)
+  const owner = USER.name.padEnd(8)
   const inode = (value: bigint) => value.toString().padStart(7)
   const size = (value: bigint) => value.toString().padStart(11)
   expectExecution(
@@ -159,8 +155,8 @@ const guestFacts: Check = async (session, files) => {
   expectExecution(
     await run(session, ["-pugsD", "--noreport", "facts"]),
     0,
-    `[drwxr-xr-x ${owner} ${group} ${size(folder.size)} Mar  4  2002]  facts\n` +
-      `\`-- [-rw-r--r-- ${owner} ${group} ${size(5n)} Feb  3  2001]  file\n`,
+    `[drwxr-xr-x ${owner} ${owner} ${size(folder.size)} Mar  4  2002]  facts\n` +
+      `\`-- [-rw-r--r-- ${owner} ${owner} ${size(5n)} Feb  3  2001]  file\n`,
   )
   expectExecution(
     await run(session, ["--du", "facts"]),
@@ -206,7 +202,7 @@ const deepFolders: Check = async (session) => {
 }
 
 export const treeAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(FAMILY.TREE, cases, recording as LinuxRecording, lock.upstream.archive.sha256),
+  linuxAcceptance(FAMILY.TREE, cases, recording, lock.upstream.archive.sha256),
   guestCase("tree colors a terminal by LS_COLORS and leaves a pipe plain", terminalColors),
   guestCase("tree reports a folder without rights", lockedFolder),
   guestCase("tree prints names that are not UTF-8", namesNotUtf8),

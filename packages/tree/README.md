@@ -9,7 +9,7 @@ tree -J src
 
 tree draws lines with Unicode characters in a UTF-8 locale and with ASCII otherwise. On a terminal it takes its colors from `LS_COLORS`.
 
-Upstream offers `--acl`, `--selinux` and JSON on descriptor 3 (`STDDATA_FD`) on Linux alone, so this build answers `Invalid argument` to the first two. Names sort by their bytes in every locale, because the C library has no collation tables.
+Upstream offers `--acl`, `--selinux` and JSON on descriptor 3 (`STDDATA_FD`) on Linux alone, so this build answers `Invalid argument` to the first two. Names sort by their bytes in every locale, because the C library has no collation tables. The C library also takes every locale name it doesn't know for a UTF-8 locale, so `LC_ALL=no_SUCH.locale` draws Unicode lines where glibc falls back to ASCII. Files of the running user show the name `user`; other owners show their number, because the C library doesn't read `/etc/passwd` or `/etc/group`.
 
 ## Build and test
 

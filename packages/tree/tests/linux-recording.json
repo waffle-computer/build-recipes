@@ -751,12 +751,6 @@
           "status": 0,
           "stdout": ".\nâââ a\nâÂ Â  âââ b\nâÂ Â  âââ c\nâÂ Â      âââ d\nâââ e\n\n3 directories, 3 files\n",
           "stderr": ""
-        },
-        {
-          "argv": ["tree"],
-          "status": 0,
-          "stdout": ".\n|-- a\n|   |-- b\n|   `-- c\n|       `-- d\n`-- e\n\n3 directories, 3 files\n",
-          "stderr": ""
         }
       ],
       "files": {
