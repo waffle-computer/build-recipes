@@ -145,14 +145,14 @@ async function git(runtime: Runtime) {
     runtime,
     {
       executable: "/usr/bin/git",
-      args: ["--paginate", "diff", "--no-index", "empty", "log"],
-      env: { GIT_PAGER: "less", LESS: prompt },
+      args: ["--paginate", "diff", "--no-index", "--color=always", "empty", "log"],
+      env: { GIT_PAGER: "less", LESS: `-FRX ${prompt}` },
       status: 1,
     },
     async (pager) => {
       await pager.until("diff --git")
       await pager.until(ready)
-      await page(pager, "G", "+" + last)
+      await page(pager, "G", `\x1b[32m+\x1b[m\x1b[32m${last}\x1b[m`)
       await pager.send("q")
     },
   )

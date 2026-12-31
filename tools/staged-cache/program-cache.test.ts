@@ -201,7 +201,9 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
     // Coreutils has a staged cache of its own.
-    expect(stagedProgramFamilies.length).toBe(CANONICAL_FAMILIES.length - 1)
+    expect(stagedProgramFamilies).toEqual(
+      CANONICAL_FAMILIES.filter((item) => item !== FAMILY.COREUTILS),
+    )
 
     const baseOpts = {
       root: REPO_ROOT,
