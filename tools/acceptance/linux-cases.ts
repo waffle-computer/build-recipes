@@ -58,8 +58,8 @@ export interface RecordedRun {
 export interface RecordedCase {
   readonly name: string
   readonly run: readonly RecordedRun[]
-  /** Everything in the folder after the last command. */
-  readonly files: Readonly<Record<string, string>>
+  /** Everything in the folder after the last command. An imported recording has the other cases' names as `undefined`. */
+  readonly files: Readonly<Record<string, string | undefined>>
 }
 
 export interface LinuxRecording {
@@ -151,7 +151,7 @@ async function describeTree(files: Files): Promise<Record<string, string>> {
           : await describeFile(
               stat.mode,
               Number(stat.mtimeNs / 1_000_000_000n),
-              (await files.readFile(CASE_FOLDER + path)).bytes,
+              (await files.readFile(CASE_FOLDER + path, { maxBytes: Number(stat.size) })).bytes,
             )
     }
   }
