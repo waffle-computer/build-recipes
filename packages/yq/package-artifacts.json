@@ -1,0 +1,18 @@
+{
+  "files": [
+    "dist/yq.wasm",
+    "dist/yq-program.json",
+    "dist/yq.wasm.gz",
+    "dist/yq.wasm.br",
+    "dist/yq.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "yq",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/yq",
+      "aliases": ["/bin/yq"]
+    }
+  ]
+}

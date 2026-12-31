@@ -47,7 +47,7 @@ import {
 import { admitProgramArtifacts } from "../tools/program-admission.ts"
 import { collectFamilySpdxClosure } from "../tools/program-license-closure.ts"
 import { verifyBtopNotices } from "../tools/notices/btop.ts"
-import { wasiLibcNotices } from "../tools/notices/library-notices.ts"
+import { systemLibraryNotices } from "../tools/notices/library-notices.ts"
 import { buildCorrespondingSourceArchive } from "../tools/program-source-archive.ts"
 import {
   computeFamilyInputDigest,
@@ -759,7 +759,7 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
       const noticeName = `${family}-NOTICES.txt`
       writeFileSync(
         join(publicDir, noticeName),
-        family === FAMILY.BTOP ? btopNotices() : wasiLibcNotices(),
+        family === FAMILY.BTOP ? btopNotices() : systemLibraryNotices(family),
       )
       publicList.push([`dist/THIRD_PARTY_NOTICES.txt`, noticeName])
 
@@ -1151,9 +1151,9 @@ async function runFullFamilyPipelineEndToEnd(): Promise<void> {
   }
 }
 
-describe("end-to-end 17-family release pipeline (preflight -> assemble -> publish -> readback)", () => {
+describe("end-to-end full release pipeline (preflight -> assemble -> publish -> readback)", () => {
   test(
-    "pipes actual preflight outputs through full 17-family assembly, write-once R2 publish, and anonymous edge readback",
+    "pipes actual preflight outputs through full assembly, write-once R2 publish, and anonymous edge readback",
     runFullFamilyPipelineEndToEnd,
     60_000,
   )

@@ -17,7 +17,7 @@ import { PYTHON_REQUIRED_IMPORTS } from "../linked-imports/programs.ts"
 import type { AdmittedFamilyResult } from "../program-admission.ts"
 import type { PackageSpdxClosure } from "../program-license-closure.ts"
 import { verifyBtopCxxLicenses, verifyBtopNotices } from "../notices/btop.ts"
-import { wasiLibcNoticePaths } from "../notices/library-notices.ts"
+import { systemLibraryNoticePaths } from "../notices/library-notices.ts"
 import { noticeFile } from "../program-notices.ts"
 import {
   buildCorrespondingSourceArchive,
@@ -554,7 +554,8 @@ function verifyCompleteInventoryAgainstAdmitted(
   }
 
   if (noticeInputs.length > 0) {
-    wasiLibcNoticePaths(noticeInputs, `Offline proof pass-through notices for ${options.family}`)
+    const context = `Offline proof pass-through notices for ${options.family}`
+    systemLibraryNoticePaths(options.family, noticeInputs, context)
   }
   if (options.family === FAMILY.BTOP) {
     assert.equal(noticeInputs.length, 1, "btop requires exactly one notices file")

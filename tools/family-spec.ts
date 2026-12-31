@@ -4,6 +4,7 @@ import { join, resolve } from "node:path"
 import { blenderComponentDeclarations } from "./notices/blender.ts"
 import { BTOP_LICENSE_METADATA, btopUpstreams } from "./notices/btop.ts"
 import { compiledSourcesGate, isCompiledFamily } from "./notices/compiled-sources.ts"
+import { goModuleUrl, type GoSourceLock } from "./offline/go-archives.ts"
 import { FixtureName } from "./threads/git-fixtures.ts"
 import {
   pinnedWasiLibcVersion,
@@ -35,6 +36,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.RIPGREP,
   FAMILY.SED,
   FAMILY.TAR,
+  FAMILY.YQ,
 ] as const
 
 export type OnboardedFamily = (typeof ONBOARDED_FAMILIES_LIST)[number]
@@ -339,6 +341,13 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ].concat(staticLibraryLicenseCopies(FAMILY.TAR)),
   },
+  [FAMILY.YQ]: {
+    declaredSpdx: "MIT",
+    packageLicenseFiles: [
+      { sourceRelative: "licenses/LICENSE.yq", publicFilename: "yq-license-LICENSE.yq.txt" },
+    ],
+    extraLicenseFiles: [],
+  },
 }
 
 export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -374,6 +383,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   ],
   sed: ["sed:build", "sed:notices"],
   tar: ["tar:prepare", "tar:native", "tar:build", "tar:notices"],
+  [FAMILY.YQ]: ["yq:prepare", "yq:build", "yq:notices"],
 }
 
 export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -459,6 +469,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
   ripgrep: ["ripgrep:test:source", "ripgrep:test:wasi", "ripgrep:typecheck"],
   sed: ["sed:test:source", "sed:test:wasi", "sed:typecheck"],
   tar: ["tar:test:native", "tar:test:source", "tar:typecheck", "tar:test:wasi"],
+  [FAMILY.YQ]: ["yq:test:source", "yq:test:wasi", "yq:typecheck"],
 }
 
 export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly string[]>> = {
@@ -483,6 +494,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   ripgrep: ["ripgrep:staged-cache:restore", "ripgrep:prepare", "ripgrep:fetch", "ripgrep:notices"],
   sed: ["sed:staged-cache:restore", "sed:notices"],
   tar: ["tar:staged-cache:restore", "tar:prepare", "tar:notices"],
+  [FAMILY.YQ]: ["yq:staged-cache:restore", "yq:prepare", "yq:notices"],
 }
 
 export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly string[]>> = {
@@ -504,6 +516,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   ripgrep: [],
   sed: [],
   tar: ["dist/tar.sizes.json", "dist/tar.source.json"],
+  [FAMILY.YQ]: ["dist/yq.sizes.json"],
 }
 
 const GIT_BROWSER_HELPERS = [
@@ -749,6 +762,30 @@ function deriveBlenderUpstreams(repoRoot: string): readonly UpstreamLicenseDecla
     }))
 }
 
+/** A Go program and the modules its executable contains. The notices file has every module's texts. */
+function goUpstreams(
+  { upstream, modules }: GoSourceLock,
+  licenseTextPaths: readonly string[],
+  notices: string,
+): readonly UpstreamLicenseDeclaration[] {
+  const program = {
+    name: upstream.name,
+    version: upstream.version,
+    declaredSpdx: upstream.spdx,
+    source: upstream.archive.url,
+    licenseTextPaths: licenseTextPaths.concat(notices),
+  }
+  return [program].concat(
+    modules.map((module) => ({
+      name: module.path,
+      version: module.version,
+      declaredSpdx: module.spdx,
+      source: goModuleUrl(module),
+      licenseTextPaths: [notices],
+    })),
+  )
+}
+
 function familyOwnUpstreams(
   repoRoot: string,
   family: OnboardedFamily,
@@ -805,6 +842,9 @@ function familyOwnUpstreams(
         licenseTextPaths: ["fastfetch-license-yyjson.txt"],
       },
     ]
+  }
+  if (family === FAMILY.YQ) {
+    return goUpstreams(raw as GoSourceLock, ["yq-license-LICENSE.yq.txt"], "yq-NOTICES.txt")
   }
   if (family === "awk") {
     const lock = raw as SingleUpstreamLock

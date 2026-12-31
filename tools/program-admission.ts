@@ -12,7 +12,7 @@ import { assertNoBuildPaths } from "./offline/build-paths.ts"
 import { verifyBlenderResourcesArchive } from "./payloads/blender.ts"
 import { verifyConfigArchive } from "./payloads/stock-config.ts"
 import { describePayloadArchive } from "./payloads/archive.ts"
-import { wasiLibcNoticePaths } from "./notices/library-notices.ts"
+import { systemLibraryNoticePaths } from "./notices/library-notices.ts"
 import { noticeFile, wasmFile } from "./program-notices.ts"
 import {
   PYTHON_PRODUCER_FILENAME,
@@ -111,6 +111,7 @@ export interface AdmitProgramArtifactsOptions {
   readonly requireCompanions?: boolean
   readonly files?: readonly string[]
   readonly expectedProgramIds?: readonly string[]
+  /** Requires the texts of `systemLibrary(family)`, which is Go's library for a Go program. */
   readonly requireWasiLibcNotice?: boolean
   readonly recipeRoot?: string
   readonly visitedRoots?: Set<string>
@@ -615,7 +616,8 @@ function readRecipeFiles(root: string): {
   return { files: Array.from(parsed.files), dependencies: Array.from(dependencies) }
 }
 
-function collectWasiLibcNotices(
+function collectSystemLibraryNotices(
+  family: KnownFamily,
   root: string,
   files: readonly string[],
   requireNotice: boolean,
@@ -628,7 +630,7 @@ function collectWasiLibcNotices(
       text: readRequiredRegularFile(root, entry).toString("utf8"),
     }))
   if (!requireNotice && notices.length === 0) return []
-  return wasiLibcNoticePaths(notices, `Admitted family under ${root}`)
+  return systemLibraryNoticePaths(family, notices, `Admitted family under ${root}`)
 }
 
 export function admitProgramArtifacts(
@@ -732,7 +734,12 @@ export function admitProgramArtifacts(
     boundSymbols,
     recipe !== undefined,
   )
-  const wasiLibcNotices = collectWasiLibcNotices(resolvedRoot, declaredFiles, requireWasiLibcNotice)
+  const wasiLibcNotices = collectSystemLibraryNotices(
+    family,
+    resolvedRoot,
+    declaredFiles,
+    requireWasiLibcNotice,
+  )
 
   for (const depName of recipe?.dependencies ?? []) {
     admitProgramArtifacts(resolve(resolvedRoot, "..", depName), {

@@ -54,6 +54,11 @@ export interface LinkedRoute {
   readonly threadMaximumPages?: number
   readonly sharedMemory?: boolean
   readonly forkProfile?: ForkProfilePolicy
+  /**
+   * Go's linker writes no maximum for the memory and the table. `stageProgram` adds both and checks
+   * the program then, so the linked file isn't checked as a guest.
+   */
+  readonly boundedByPacking?: true
   /** The level `wasm-opt` runs at. The build and its offline replay both use it. Size when omitted. */
   readonly optimizationLevel?: ProgramOptimizationLevel
 }
@@ -234,6 +239,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "jq-upstream-c", packageName: "jq", commands: ["jq"], target: wasiTarget },
+  {
+    id: "yq-upstream-go",
+    packageName: FAMILY.YQ,
+    commands: [FAMILY.YQ],
+    target: wasiTarget,
+    boundedByPacking: true,
+  },
 ]
 
 function resolveCanonicalCommand(route: LinkedRoute, rawOrCanonical: string): string {
@@ -274,7 +286,10 @@ function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: 
   const key = `${route.id}/${canonicalCommand}`
   const expected = linkedImports.get(key)
   assert.ok(expected, `Missing import contract for ${key}`)
-  const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted()
+  // Go imports a function once for every package that calls it.
+  const functions = new Set(fnImports.map((entry) => `${entry.module}.${entry.name}`))
+  const actual = Array.from(functions)
+  actual.sort()
   assert.deepEqual(actual, expected, `Retained function imports of ${key}`)
 
   const threaded = fnImports.some(
@@ -342,6 +357,7 @@ export function verifyLinkedInventoryArtifacts(
     const route = LINKED_ARTIFACTS.find((entry) => entry.id === artifact.routeId)
     assert.ok(route, `Unknown linked artifact route: ${artifact.routeId}`)
     verifyRouteImports(route, artifact.wasmPath, artifact.commandName)
+    if (route.boundedByPacking) continue
     verifyWasiGuest(artifact.wasmPath, {
       sdk: options.sdk,
       filesystemAdapter: artifact.filesystemAdapter,

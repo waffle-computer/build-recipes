@@ -37,6 +37,7 @@ const JOB_INPUTS: readonly string[] = [
   "tools/notices/",
   "tools/offline/archive-download.ts",
   "tools/offline/build-paths.ts",
+  "tools/offline/go-archives.ts",
   "tools/offline/sysroot-archives.ts",
   "tools/offline/upstream-archives.ts",
   "tools/payloads/archive.ts",

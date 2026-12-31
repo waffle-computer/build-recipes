@@ -638,6 +638,7 @@ describe("waffle-program-release/6 schema", () => {
         },
         { family: "diffutils", category: LICENSE_POLICY.copyleft, expression: "GPL-3.0-or-later" },
         { family: "git-wasi", category: LICENSE_POLICY.copyleft, expression: "GPL-2.0-only" },
+        { family: "yq", category: LICENSE_POLICY.copyleft, expression: "MPL-2.0" },
       ]),
     ).not.toThrow()
 

@@ -277,6 +277,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
       receipt: "tar.json",
     },
   },
+  [FAMILY.YQ]: {
+    family: FAMILY.YQ,
+    packageDir: "packages/yq",
+    rawDir: "packages/yq/.build",
+    rawPrograms: [{ name: FAMILY.YQ, rawFile: "yq.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
 }
 
 function rawProgramWorkspaceLocation(
@@ -399,7 +408,7 @@ function verifyRawProgram(
   const rawBytes = assertRegularFile(rawPath, `Raw ${spec.family} guest ${program.name}`)
   const route = findLinkedRoute(spec.family, program.name, program.target)
   assert.ok(route, `Missing route for ${spec.family}/${program.name}`)
-  verifier(rawPath, guestVerification(route))
+  if (!route.boundedByPacking) verifier(rawPath, guestVerification(route))
   if (!options.verifier) {
     verifyProgramImports(spec.family, program.name, rawPath, program.target)
   }

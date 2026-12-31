@@ -438,6 +438,15 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
         "args_get args_sizes_get clock_res_get clock_time_get environ_get environ_sizes_get fd_advise fd_close fd_datasync fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_filestat_set_size fd_filestat_set_times fd_pread fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_tell fd_write path_create_directory path_filestat_get path_filestat_set_times path_link path_open path_readlink path_remove_directory path_rename path_symlink path_unlink_file poll_oneoff proc_exit random_get sched_yield",
     },
   ],
+  [
+    ["yq-upstream-go/yq"],
+    {
+      runtime_fs:
+        "chdir fd_filestat_ext fd_filestat_set_mode getcwd path_create_directory_mode path_filestat_ext path_filestat_set_mode path_open_mode",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_set_size fd_pread fd_prestat_dir_name fd_prestat_get fd_pwrite fd_read fd_readdir fd_seek fd_sync fd_write path_readlink path_remove_directory path_rename path_unlink_file poll_oneoff proc_exit random_get sched_yield sock_accept sock_shutdown",
+    },
+  ],
 ]
 
 export const linkedImports = new Map<string, readonly string[]>()

@@ -1,0 +1,199 @@
+{
+  "upstream": {
+    "name": "yq",
+    "version": "4.55.1",
+    "commit": "c445872bc57a912fb752f753abb620fd249f8f09",
+    "spdx": "MIT",
+    "licenseSha256": "697db34dabb21562fe84487a2ccd031fbd45382b89c2cbdec8ef31682c486040",
+    "archive": {
+      "label": "yq 4.55.1",
+      "url": "https://codeload.github.com/mikefarah/yq/tar.gz/c445872bc57a912fb752f753abb620fd249f8f09",
+      "sha256": "a8e4070f2b9ba913d0f88eb6556bd7ee18cde46bf530a81e218ea0defd239bf5",
+      "bytes": 404921
+    },
+    "patches": []
+  },
+  "go": {
+    "version": "go1.27.5",
+    "archive": "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz",
+    "archiveSha256": "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91",
+    "archiveBytes": 70771336
+  },
+  "modules": [
+    {
+      "path": "github.com/a8m/envsubst",
+      "version": "v1.4.3",
+      "spdx": "MIT",
+      "archiveSha256": "9c568d5a444bd88ddd580614e6616d1380d431830f4f96a208a97315665f3840",
+      "archiveBytes": 16953
+    },
+    {
+      "path": "github.com/agext/levenshtein",
+      "version": "v1.2.1",
+      "spdx": "Apache-2.0",
+      "archiveSha256": "6db018b864b9eb0b89850b00100e80582a85bb0ee150b5c8478b4aa4335820f5",
+      "archiveBytes": 17303
+    },
+    {
+      "path": "github.com/alecthomas/participle/v2",
+      "version": "v2.1.4",
+      "spdx": "MIT",
+      "archiveSha256": "774ff8ab732f96050b785d219c18e4d38e45cad570a14f76605b869ed28302ac",
+      "archiveBytes": 166130
+    },
+    {
+      "path": "github.com/apparentlymart/go-textseg/v17",
+      "version": "v17.0.1",
+      "spdx": "MIT",
+      "archiveSha256": "746c453b65a0d1474f9f8ff58e8379cdd6d897238a166990be4a96f9c6432832",
+      "archiveBytes": 301657
+    },
+    {
+      "path": "github.com/dimchansky/utfbom",
+      "version": "v1.2.0",
+      "spdx": "Apache-2.0",
+      "archiveSha256": "d44a7a0c2f3407ac735089e8f1aeb0b3d6fad150dcd413fedf377e9a3c1fa00c",
+      "archiveBytes": 16313
+    },
+    {
+      "path": "github.com/elliotchance/orderedmap",
+      "version": "v1.9.0",
+      "spdx": "MIT",
+      "archiveSha256": "e5464db3888d9e03f38399c62a23c1529f733c1f996f048680aef9ae085d5dc5",
+      "archiveBytes": 11245
+    },
+    {
+      "path": "github.com/fatih/color",
+      "version": "v1.19.0",
+      "spdx": "MIT",
+      "archiveSha256": "694b4265dc678e2a65b196371d5a6ec4eed3739f12a16021dcd2f0c1355d0ec6",
+      "archiveBytes": 15646
+    },
+    {
+      "path": "github.com/goccy/go-json",
+      "version": "v0.12.0",
+      "spdx": "MIT",
+      "archiveSha256": "7cd9cd84173d9188c075199293c051fcf0d7f14ae468da511140aea17f2b475d",
+      "archiveBytes": 1412344
+    },
+    {
+      "path": "github.com/goccy/go-yaml",
+      "version": "v1.19.2",
+      "spdx": "MIT AND BSD-3-Clause",
+      "archiveSha256": "9ea8b466385c1ecf61fa55b68e409ea048b3d7fb1178eba66c1e24a7a30dfffb",
+      "archiveBytes": 490954
+    },
+    {
+      "path": "github.com/go-ini/ini",
+      "version": "v1.67.0",
+      "spdx": "Apache-2.0",
+      "archiveSha256": "d77fe1b537b2e6db4040bd518b4755979006d5af7e82ae035aa2bc5d40c0ff55",
+      "archiveBytes": 72309
+    },
+    {
+      "path": "github.com/google/go-cmp",
+      "version": "v0.6.0",
+      "spdx": "BSD-3-Clause",
+      "archiveSha256": "4b4e9bf6c48211080651b491dfb48d68b736c66a305bcf94605606e1ba2eaa4a",
+      "archiveBytes": 129773
+    },
+    {
+      "path": "github.com/hashicorp/hcl/v2",
+      "version": "v2.25.0",
+      "spdx": "MPL-2.0",
+      "archiveSha256": "983c3197df7ce636127e4300c285782eaa0f70b55ae421c6885684c2321b85c2",
+      "archiveBytes": 634169
+    },
+    {
+      "path": "github.com/jinzhu/copier",
+      "version": "v0.4.0",
+      "spdx": "MIT",
+      "archiveSha256": "45a9bad09e85195732f408f9d505dc2b7f8868f9ddc3a1a7188999e5ca2d0775",
+      "archiveBytes": 22775
+    },
+    {
+      "path": "github.com/magiconair/properties",
+      "version": "v1.19.0",
+      "spdx": "BSD-2-Clause AND BSD-3-Clause",
+      "archiveSha256": "6207e91a1412e073ab162453c13fe04f80b272922127dd5ada63deefe06e7475",
+      "archiveBytes": 43236
+    },
+    {
+      "path": "github.com/mattn/go-colorable",
+      "version": "v0.1.14",
+      "spdx": "MIT",
+      "archiveSha256": "5e0e7925a070bb5bd11b4097e1a7b608167f0217ee83901b44c135f6e5e85c78",
+      "archiveBytes": 13436
+    },
+    {
+      "path": "github.com/mattn/go-isatty",
+      "version": "v0.0.24",
+      "spdx": "MIT",
+      "archiveSha256": "4fcffec0bae0ad4af7bf96e2497a817d85de64af19ffe31d82bda362148234b8",
+      "archiveBytes": 9195
+    },
+    {
+      "path": "github.com/mitchellh/go-wordwrap",
+      "version": "v1.0.1",
+      "spdx": "MIT",
+      "archiveSha256": "5f96426c4b3b3e90a9b7471568cb1d61d6a306744f5d4765a30fa8a61e1c0b47",
+      "archiveBytes": 3740
+    },
+    {
+      "path": "github.com/pelletier/go-toml/v2",
+      "version": "v2.4.3",
+      "spdx": "MIT",
+      "archiveSha256": "bc0de16d4942df8503be13bde0447e0b7ce1694f3bb1b840f485ce839f8974cf",
+      "archiveBytes": 1025455
+    },
+    {
+      "path": "github.com/spf13/cobra",
+      "version": "v1.10.2",
+      "spdx": "Apache-2.0",
+      "archiveSha256": "a00aae6fcd631e0fde52c98604452ff70e1b73c3b8a560d68db15aff5e26872d",
+      "archiveBytes": 241429
+    },
+    {
+      "path": "github.com/spf13/pflag",
+      "version": "v1.1.0",
+      "spdx": "BSD-3-Clause",
+      "archiveSha256": "041f4b3813dc90681ef0d976b607a6f40a360acdd00e5dfe4111fd85f82bae46",
+      "archiveBytes": 121523
+    },
+    {
+      "path": "github.com/yuin/gopher-lua",
+      "version": "v1.1.2",
+      "spdx": "MIT",
+      "archiveSha256": "7f7008875ea6784d67236c4598961001b546db2ec25ec19614619c83855681fd",
+      "archiveBytes": 202523
+    },
+    {
+      "path": "github.com/zclconf/go-cty",
+      "version": "v1.20.0",
+      "spdx": "MIT",
+      "archiveSha256": "df78945fea17cf1c2d1b0e4f92bc772132fd4b1ac83bfe88f71ecf286557ccb7",
+      "archiveBytes": 377225
+    },
+    {
+      "path": "golang.org/x/net",
+      "version": "v0.65.0",
+      "spdx": "BSD-3-Clause",
+      "archiveSha256": "b3aebf558583782a18b000993e0c0c0322fd011db5170718cc4650a4c4dab36b",
+      "archiveBytes": 1876996
+    },
+    {
+      "path": "golang.org/x/text",
+      "version": "v0.45.0",
+      "spdx": "BSD-3-Clause",
+      "archiveSha256": "548fc71c2caac7220b40ec9df5dd11f66f75879f9e27e674804825fb008521a0",
+      "archiveBytes": 7338630
+    },
+    {
+      "path": "go.yaml.in/yaml/v4",
+      "version": "v4.0.0",
+      "spdx": "Apache-2.0 AND MIT",
+      "archiveSha256": "06fd129dc0c517aacd9d50d1dfafa2b9aea04017959786aa77edf3a21d00cb00",
+      "archiveBytes": 680219
+    }
+  ]
+}

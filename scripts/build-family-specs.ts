@@ -3,6 +3,7 @@ import { join, resolve } from "node:path"
 import { WASI_THREADS_TARGET, wasiTarget, type WasiTarget } from "@waffle-os/runtime/tooling"
 import type { OfflineRawRebuildCallback } from "../tools/offline/family-offline-proof.ts"
 import type { OnboardedFamily } from "../tools/family-spec.ts"
+import { LINKED_LIBRARY, systemLibrary } from "../tools/notices/library-notices.ts"
 import { findLinkedRoute, LINKED_ARTIFACTS } from "../tools/linked-artifacts.ts"
 import { BLENDER_LINKED_ROUTE_ID, FAMILY, type KnownFamily } from "../tools/release-schema.ts"
 
@@ -60,25 +61,31 @@ function coreutilsRawRoutes(): RawRouteCheck[] {
   return routes
 }
 
+/** The option that names the C library. A program without one takes no such option. */
+function offlineSysroot(
+  family: OnboardedFamily,
+  target: WasiTarget,
+  sysroots: ReadonlyMap<WasiTarget, string>,
+): readonly string[] {
+  if (systemLibrary(family) !== LINKED_LIBRARY.WASI_LIBC) return []
+  const sysroot = sysroots.get(target)
+  assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+  return ["--sysroot", sysroot]
+}
+
 function offlineRawRebuild(
   family: OnboardedFamily,
   routeId: string,
   target: WasiTarget = wasiTarget,
 ): OfflineRawRebuildCallback {
   return (context) => {
-    const sysroot = context.sysroots.get(target)
-    assert.ok(sysroot, `Offline raw rebuild for ${family} missing hydrated ${target} sysroot`)
+    const sysroot = offlineSysroot(family, target, context.sysroots)
     const outPath = join(context.outputDir, `${family}.wasm`)
     context.runOfflineCommand(
       "node",
-      [
-        `packages/${family}/scripts/build-${family}.ts`,
-        "--raw-only",
-        "--out",
-        outPath,
-        "--sysroot",
+      [`packages/${family}/scripts/build-${family}.ts`, "--raw-only", "--out", outPath].concat(
         sysroot,
-      ],
+      ),
       { cwd: context.hydratedRoot, stdio: "inherit" },
     )
     return [{ routeId, wasmPath: outPath }]
@@ -86,7 +93,7 @@ function offlineRawRebuild(
 }
 
 function singleProgramSpec(
-  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH,
+  family: typeof FAMILY.BTOP | typeof FAMILY.FASTFETCH | typeof FAMILY.YQ,
   target: WasiTarget,
 ): FamilyProducerSpec {
   const cwd = pkgDir(family)
@@ -1242,6 +1249,7 @@ export function buildFamilySpecs(): Readonly<Record<OnboardedFamily, FamilyProdu
         },
       ],
     },
+    [FAMILY.YQ]: singleProgramSpec(FAMILY.YQ, wasiTarget),
   }
 }
 

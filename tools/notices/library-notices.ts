@@ -4,6 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { basename, dirname, join, resolve } from "node:path"
 import { distinctNoticeSections, licenseFilesUnder, sourceFilesUnder } from "./compiled-notices.ts"
 import { formatNoticeSections } from "./source-notices.ts"
+import { FAMILY, type KnownFamily } from "../release-schema.ts"
 
 /**
  * Libraries compiled into programs outside their Cargo or recipe dependency graphs. Each tracks
@@ -11,10 +12,21 @@ import { formatNoticeSections } from "./source-notices.ts"
  * comment in the library's sources. `SEPARATE_LICENSES` adds the rest.
  */
 export const LINKED_LIBRARY = {
-  WASI_LIBC: "wasi-libc",
+  GO_STD: "go-std",
   RUST_STD: "rust-std",
+  WASI_LIBC: "wasi-libc",
 } as const
 export type LinkedLibrary = (typeof LINKED_LIBRARY)[keyof typeof LINKED_LIBRARY]
+
+/** Families whose programs Go's own library links to the kernel, with no C library between them. */
+const GO_FAMILIES: ReadonlySet<KnownFamily> = new Set([FAMILY.YQ])
+
+/** The library through which a family's programs call the kernel. Every one of them links it. */
+export function systemLibrary(
+  family: KnownFamily,
+): typeof LINKED_LIBRARY.GO_STD | typeof LINKED_LIBRARY.WASI_LIBC {
+  return GO_FAMILIES.has(family) ? LINKED_LIBRARY.GO_STD : LINKED_LIBRARY.WASI_LIBC
+}
 
 interface SeparateLicense {
   /** File in the library's directory under `tools/licenses`. */
@@ -25,6 +37,7 @@ interface SeparateLicense {
 
 /** Licenses that cover a library's code but are not among its sources. */
 export const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly SeparateLicense[]>> = {
+  [LINKED_LIBRARY.GO_STD]: [],
   [LINKED_LIBRARY.WASI_LIBC]: [
     {
       // `wasi-threads/futex.c`, which programs with threads link, has code from Emscripten.
@@ -49,13 +62,15 @@ export const SEPARATE_LICENSES: Readonly<Record<LinkedLibrary, readonly Separate
 }
 
 export const NOTICES_FILE = "notices.txt"
-const RUST_VERSION_FILE = "VERSION"
+const VERSION_FILE = "VERSION"
 
 /**
  * Parts of each source tree no WASI build compiles: tests, tools and other platforms, and crates
  * absent from the WASI targets of the Rust distribution.
  */
 const UNCOMPILED_SOURCES: Readonly<Record<LinkedLibrary, RegExp>> = {
+  [LINKED_LIBRARY.GO_STD]:
+    /^(api|doc|lib|misc|pkg|test)\/|^src\/(cmd\/|crypto\/internal\/boring\/LICENSE$)|(^|\/)(_asm|testdata)\/|_test\.go$/,
   [LINKED_LIBRARY.WASI_LIBC]:
     /^(test|tools|scripts|expected)\/|\/(aarch64|arm|i386|loongarch64|m68k|microblaze|mips|mips64|mipsn32|or1k|powerpc|powerpc64|riscv32|riscv64|s390x|sh|x32|x86_64)\//,
   [LINKED_LIBRARY.RUST_STD]:
@@ -165,6 +180,32 @@ function linkedLibraryNoticePaths(
   return orderedPaths
 }
 
+/** The notice files with the texts of the library a family's programs call the kernel through. */
+export function systemLibraryNoticePaths(
+  family: KnownFamily,
+  notices: readonly { readonly path: string; readonly text: string }[],
+  context: string,
+): string[] {
+  return linkedLibraryNoticePaths(systemLibrary(family), notices, context)
+}
+
+/** The Go release whose library notices are tracked. */
+export function goStdVersion(): string {
+  return trackedNotice(LINKED_LIBRARY.GO_STD, VERSION_FILE).text.trim()
+}
+
+export function goStdNoticePaths(
+  notices: readonly { readonly path: string; readonly text: string }[],
+  context: string,
+): string[] {
+  return linkedLibraryNoticePaths(LINKED_LIBRARY.GO_STD, notices, context)
+}
+
+/** Notices of the library a family's programs call the kernel through. */
+export function systemLibraryNotices(family: KnownFamily): string {
+  return formatLinkedLibraryNotices(systemLibrary(family))
+}
+
 export function wasiLibcLicenseTexts(): readonly LinkedLibraryNotice[] {
   return linkedLibraryNotices(LINKED_LIBRARY.WASI_LIBC)
 }
@@ -182,7 +223,7 @@ export function wasiLibcNotices(): string {
 
 /** The Rust release whose standard-library notices are tracked. */
 export function rustStdVersion(): string {
-  return trackedNotice(LINKED_LIBRARY.RUST_STD, RUST_VERSION_FILE).text.trim()
+  return trackedNotice(LINKED_LIBRARY.RUST_STD, VERSION_FILE).text.trim()
 }
 
 export function rustStdLicenseTexts(): readonly LinkedLibraryNotice[] {
