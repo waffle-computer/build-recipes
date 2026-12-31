@@ -14,6 +14,7 @@ import { pinnedUpstreamArchivesForFamily } from "../../../tools/offline/upstream
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readStaticLibraryLock, STATIC_LIBRARY } from "../../../tools/static-libraries.ts"
 import { compiled, prepareSource, root, upstream } from "../scripts/source.ts"
+import { RECORD, withSettledTies } from "./database-order.ts"
 
 /** The notices as the recorder writes them, from upstream's source and the files that the tracked list names. */
 function recordAgain(source: string): string {
@@ -56,6 +57,30 @@ test("the notices of the database ship whole, also after they are recorded again
     assert.ok(magic(name).includes(holder), name)
     assert.ok(tracked.includes(holder), name)
   }
+})
+
+/** One record of a compiled database, with its level, line number and text. */
+function record(level: number, line: number, text: string): Buffer {
+  const bytes = Buffer.alloc(RECORD.BYTES)
+  bytes[RECORD.LEVEL] = level
+  bytes.writeUInt32LE(line, RECORD.LINE)
+  bytes.write(text, RECORD.VALUE)
+  return bytes
+}
+
+test("only the order of equal entries is settled, each with what depends on it", () => {
+  const header = record(0xff, 0, "header")
+  const key = [record(0, 1, "seq"), record(1, 2, "key"), record(2, 3, "512 bits")]
+  const certificate = [record(0, 4, "seq"), record(1, 5, "certificate")]
+  const other = [record(0, 6, "other"), record(1, 7, "more")]
+  const settled = (...records: Buffer[][]) =>
+    withSettledTies(Buffer.concat([header].concat(records.flat()))).toString("latin1")
+  const expected = settled(key, certificate, other)
+  assert.equal(settled(certificate, key, other), expected)
+  assert.notEqual(settled(other, key, certificate), expected)
+  assert.notEqual(settled(key, other, certificate), expected)
+  const [first, second, moved] = key as [Buffer, Buffer, Buffer]
+  assert.notEqual(settled([first, second], certificate.concat([moved]), other), expected)
 })
 
 test("the offline recipe fetches the release archive and those of the linked libraries", () => {

@@ -22,13 +22,12 @@ import { FAMILY } from "../../../tools/release-schema.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
 import artifacts from "../package-artifacts.json" with { type: "json" }
 import { database, prepareSource, root } from "../scripts/source.ts"
+import { withSettledTies } from "./database-order.ts"
 
 const family = FAMILY.FILE
 const TEST_FILE = ".testfile"
 const UPSTREAM_TEST_COUNT = 83
 const FOLDER = "/upstream"
-/** `FILE_MAGICSIZE` in upstream's `file.h`. */
-const MAGIC_ENTRY_BYTES = 432
 const SPECIAL_FOLDER = "/special"
 const TEST_LIMIT_MS = 180_000
 
@@ -87,17 +86,7 @@ async function runUpstreamTests(session: FamilyAcceptanceSession) {
   console.log(`${names.length} upstream tests passed`)
 }
 
-function sortedEntries(bytes: Uint8Array): Buffer {
-  const entries = Array.from({ length: bytes.length / MAGIC_ENTRY_BYTES }, (_, index) =>
-    bytes.subarray(index * MAGIC_ENTRY_BYTES, (index + 1) * MAGIC_ENTRY_BYTES),
-  )
-  return Buffer.concat(entries.toSorted(Buffer.compare))
-}
-
-/**
- * The guest compiles the same entries as the machine that built the package. Upstream sorts them with a comparison that
- * calls different DER entries equal, so their order comes from the C library's `qsort`.
- */
+/** The guest compiles the same entries as the machine that built the package. */
 async function compileDatabase(session: FamilyAcceptanceSession) {
   const source = join(await prepareSource(), "magic")
   await copyFolder(session.runtime, join(source, "Magdir"), "/compile/magic")
@@ -111,7 +100,7 @@ async function compileDatabase(session: FamilyAcceptanceSession) {
   const shipped = await read("/usr/share/misc/magic.mgc")
   await files.close()
   assert.equal(compiled.bytes.length, database.bytes)
-  assert.ok(sortedEntries(compiled.bytes).equals(sortedEntries(shipped.bytes)))
+  assert.ok(withSettledTies(compiled.bytes).equals(withSettledTies(shipped.bytes)))
 }
 
 /** `file` names them without opening them, or it would wait for a writer. */
