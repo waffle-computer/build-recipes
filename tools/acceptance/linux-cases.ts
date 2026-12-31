@@ -22,15 +22,17 @@ export const CASE_ENVIRONMENT = {
 } as const
 /** The time of every file that a case starts with. A program that keeps a file's time shows it. */
 export const FIXTURE_TIME_SECONDS = 1_767_323_045
-/** A file changed later than this got the time of the run, which is not recorded. */
-const RUN_TIME_SECONDS = 1_780_000_000
+/** The clock that gives files their time can be this far from the one that measures the run. */
+const CLOCK_SLACK_SECONDS = 1
 /** A longer text is recorded as its length and hash. */
 const LONGEST_TEXT = 4000
+const RIGHTS = 0o7777
+const SLASH = 0x2f
 
 export type Fixture =
   | string
   | Uint8Array
-  | { readonly link: string }
+  | { readonly link: string | Uint8Array }
   | { readonly text: string | Uint8Array; readonly mode: number }
 
 export interface LinuxCommand {
@@ -42,8 +44,13 @@ export interface LinuxCommand {
 
 export interface LinuxCase {
   readonly name: string
-  /** Paths below the case's folder. A folder comes with its first file. */
-  readonly files?: Readonly<Record<string, Fixture>>
+  /**
+   * Paths below the case's folder. A folder comes with its first file. The last name of a path can have bytes that are
+   * no UTF-8: write such files as pairs.
+   */
+  readonly files?:
+    | Readonly<Record<string, Fixture>>
+    | readonly (readonly [path: string | Uint8Array, fixture: Fixture])[]
   /** They run one after the other in the same folder. */
   readonly run: readonly LinuxCommand[]
 }
@@ -57,9 +64,11 @@ export interface RecordedRun {
 
 export interface RecordedCase {
   readonly name: string
+  /** What `definitionOf` gives for the case that was recorded. */
+  readonly definition: string
   readonly run: readonly RecordedRun[]
-  /** Everything in the folder after the last command. An imported recording has the other cases' names as `undefined`. */
-  readonly files: Readonly<Record<string, string | undefined>>
+  /** Path and description of everything in the folder after the last command. */
+  readonly files: readonly (readonly string[])[]
 }
 
 export interface LinuxRecording {
@@ -68,101 +77,136 @@ export interface LinuxRecording {
   readonly cases: readonly RecordedCase[]
 }
 
-/** Every byte is one character, so the text keeps bytes that are no UTF-8. */
-export async function bytesText(bytes: Uint8Array): Promise<string> {
-  if (bytes.length <= LONGEST_TEXT)
-    return Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)))
-  return `${bytes.length} bytes, sha256 ${digest.toHex()}`
+/** Every byte is one character, so the text keeps bytes that are no UTF-8. Paths are such texts too. */
+export const textOf = (bytes: Uint8Array) =>
+  Array.from(bytes, (byte) => String.fromCharCode(byte)).join("")
+const bytesOf = (text: string) => Uint8Array.from(text, (char) => char.charCodeAt(0))
+const encode = (text: string | Uint8Array) =>
+  typeof text === "string" ? new TextEncoder().encode(text) : text
+
+async function hashOf(bytes: Uint8Array): Promise<string> {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))).toHex()
 }
 
-export async function describeFile(
-  mode: number,
-  modifiedSeconds: number,
-  bytes: Uint8Array,
-): Promise<string> {
-  const time = modifiedSeconds < RUN_TIME_SECONDS ? ` time ${modifiedSeconds}` : ""
-  return `file ${(mode & 0o7777).toString(8)}${time} ${JSON.stringify(await bytesText(bytes))}`
+/** A summary starts with a character that is no byte, so no program can print one. */
+async function recordedText(bytes: Uint8Array): Promise<string> {
+  if (bytes.length <= LONGEST_TEXT) return textOf(bytes)
+  return `…${bytes.length} bytes, sha256 ${await hashOf(bytes)}`
 }
 
-export const describeLink = (target: string) => `link ${target}`
-
-export function fixtureContent(fixture: Exclude<Fixture, { readonly link: string }>) {
-  const { text, mode } =
-    typeof fixture === "string" || fixture instanceof Uint8Array
-      ? { text: fixture, mode: 0o644 }
-      : fixture
-  return { bytes: typeof text === "string" ? new TextEncoder().encode(text) : text, mode }
+function contentOf(fixture: Fixture) {
+  if (typeof fixture === "string" || fixture instanceof Uint8Array)
+    return { bytes: encode(fixture), mode: 0o644 }
+  if ("link" in fixture) return { link: encode(fixture.link) }
+  return { bytes: encode(fixture.text), mode: fixture.mode }
 }
 
-export const isLink = (fixture: Fixture): fixture is { readonly link: string } =>
-  typeof fixture === "object" && "link" in fixture
+export function fixturesOf({ files = {} }: LinuxCase) {
+  const pairs = Symbol.iterator in files ? files : Object.entries(files)
+  return pairs.map(([path, fixture]) => ({ path: textOf(encode(path)), ...contentOf(fixture) }))
+}
+
+export const environmentOf = ({ env }: LinuxCommand) => ({ ...CASE_ENVIRONMENT, ...env })
+
+/** A hash of all that a case gives to its programs. A recording of anything else is no evidence. */
+export async function definitionOf(item: LinuxCase): Promise<string> {
+  const files = fixturesOf(item).map(async ({ path, link, bytes, mode }) =>
+    link ? [path, await hashOf(link)] : [path, await hashOf(bytes), mode, FIXTURE_TIME_SECONDS],
+  )
+  const run = item.run.map(async (command) => [
+    command.argv,
+    await hashOf(encode(command.stdin ?? "")),
+    environmentOf(command),
+  ])
+  const definition = [item.name, await Promise.all(files), await Promise.all(run)]
+  return hashOf(encode(JSON.stringify(definition)))
+}
+
+export interface Entry {
+  readonly kind: "file" | "directory" | "symlink" | "fifo" | "device" | "socket"
+  readonly mode: number
+  readonly mtimeNs: bigint
+  readonly size: bigint
+}
+
+/** The case's folder after a run, on Linux or on Waffle. The folder's own path is empty. */
+export interface CaseFolder {
+  names(folder: string): Promise<readonly Uint8Array[]>
+  stat(path: string): Promise<Entry>
+  readlink(path: string): Promise<Uint8Array>
+  read(path: string, size: bigint): Promise<Uint8Array>
+}
+
+/** Reading comes after all else, because the recorder has to give itself rights for it. */
+export async function describeFolder(
+  folder: CaseFolder,
+  startedMs: number,
+): Promise<RecordedCase["files"]> {
+  const first = Math.floor(startedMs / 1000) - CLOCK_SLACK_SECONDS
+  const last = Math.floor(Date.now() / 1000) + CLOCK_SLACK_SECONDS
+  const entries: (Entry & { readonly path: string })[] = []
+  const folders = [""]
+  for (const parent of folders) {
+    for (const name of await folder.names(parent)) {
+      const path = parent ? `${parent}/${textOf(name)}` : textOf(name)
+      const entry = await folder.stat(path)
+      entries.push({ ...entry, path })
+      if (entry.kind === "directory") folders.push(path)
+    }
+  }
+  // The order in which a folder lists its names doesn't count.
+  entries.sort((left, right) => (left.path < right.path ? -1 : 1))
+
+  const describe = async ({ path, kind, mode, mtimeNs, size }: (typeof entries)[number]) => {
+    if (kind === "symlink") return `symlink ${textOf(await folder.readlink(path))}`
+    const seconds = Number(mtimeNs / 1_000_000_000n)
+    const time = seconds >= first && seconds <= last ? "" : ` time ${seconds}`
+    const head = `${kind} ${(mode & RIGHTS).toString(8)}${time}`
+    // Opening a FIFO would wait for somebody at its other end.
+    if (kind !== "file") return head
+    return `${head} ${JSON.stringify(await recordedText(await folder.read(path, size)))}`
+  }
+  const files: [string, string][] = []
+  for (const entry of entries) files.push([entry.path, await describe(entry)])
+  return files
+}
 
 type Files = Awaited<ReturnType<Runtime["filesystem"]["root"]>>
 
-const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"))
-
-/** The runtime's own calls make entries that belong to the programs' user, a root handle's don't. */
-async function createFixtures(
-  { filesystem }: Runtime,
-  files: Files,
-  { files: fixtures = {} }: LinuxCase,
-) {
+/**
+ * The runtime's own calls make entries that belong to the programs' user, a root handle's don't. Only a root handle
+ * takes every name, so it moves the new file to its place.
+ */
+async function createFixtures({ filesystem }: Runtime, files: Files, item: LinuxCase) {
   await filesystem.remove(CASE_FOLDER)
   await filesystem.mkdirp(CASE_FOLDER)
   const time = BigInt(FIXTURE_TIME_SECONDS) * 1_000_000_000n
-  for (const [name, fixture] of Object.entries(fixtures)) {
-    const path = `${CASE_FOLDER}/${name}`
-    await filesystem.mkdirp(parentOf(path))
-    if (isLink(fixture)) {
-      await files.symlink(fixture.link, path)
+  const made = `${CASE_FOLDER}.new`
+  for (const { path, link, bytes, mode } of fixturesOf(item)) {
+    const place = bytesOf(`${CASE_FOLDER}/${path}`)
+    const parent = place.subarray(0, place.lastIndexOf(SLASH))
+    await filesystem.mkdirp(new TextDecoder("utf-8", { fatal: true }).decode(parent))
+    if (link) {
+      await files.symlink(link, place)
       continue
     }
-    const { bytes, mode } = fixtureContent(fixture)
-    await filesystem.writeFile(path, bytes)
-    await files.chmod(path, mode)
-    await files.setTimes(path, { atimeNs: time, mtimeNs: time })
+    await filesystem.writeFile(made, bytes)
+    await files.chmod(made, mode)
+    await files.setTimes(made, { atimeNs: time, mtimeNs: time })
+    await files.rename(made, place)
   }
 }
 
-async function namesIn(files: Files, folder: string): Promise<string[]> {
-  const names: string[] = []
-  for await (const page of files.readdir(folder)) {
-    for (const { name } of page) names.push(new TextDecoder().decode(name))
+function caseFolder(files: Files): CaseFolder {
+  const place = (path: string) => bytesOf(`${CASE_FOLDER}/${path}`)
+  return {
+    names: async (path) =>
+      (await Array.fromAsync(files.readdir(place(path)))).flat().map(({ name }) => name),
+    stat: (path) => files.stat(place(path), { follow: false }),
+    readlink: (path) => files.readlink(place(path)),
+    read: async (path, size) =>
+      (await files.readFile(place(path), { maxBytes: Number(size) })).bytes,
   }
-  return names
-}
-
-async function describeTree(files: Files): Promise<Record<string, string>> {
-  const tree: Record<string, string> = {}
-  const folders = [""]
-  for (const folder of folders) {
-    for (const name of await namesIn(files, CASE_FOLDER + folder)) {
-      const path = `${folder}/${name}`
-      const stat = await files.stat(CASE_FOLDER + path, { follow: false })
-      if (stat.kind === "directory") {
-        folders.push(path)
-        tree[path.slice(1)] = "folder"
-        continue
-      }
-      tree[path.slice(1)] =
-        stat.kind === "symlink"
-          ? describeLink(await bytesText(await files.readlink(CASE_FOLDER + path)))
-          : await describeFile(
-              stat.mode,
-              Number(stat.mtimeNs / 1_000_000_000n),
-              (await files.readFile(CASE_FOLDER + path, { maxBytes: Number(stat.size) })).bytes,
-            )
-    }
-  }
-  return tree
-}
-
-/** Sorted, so that the order in which a folder lists its names doesn't count. */
-export function sortedTree(tree: Readonly<Record<string, string>>): Record<string, string> {
-  const entries = Object.entries(tree)
-  entries.sort(([left], [right]) => (left < right ? -1 : 1))
-  return Object.fromEntries(entries)
 }
 
 export const recordedRun = async (
@@ -172,18 +216,18 @@ export const recordedRun = async (
 ): Promise<RecordedRun> => ({
   argv,
   status,
-  stdout: await bytesText(stdout),
-  stderr: await bytesText(stderr),
+  stdout: await recordedText(stdout),
+  stderr: await recordedText(stderr),
 })
 
 async function runCommand(session: FamilyAcceptanceSession, command: LinuxCommand) {
-  const { argv, stdin, env } = command
+  const { argv, stdin } = command
   const result = await session.exec({
     executable: `/usr/bin/${argv[0]}`,
     // Without a launcher a program gets its path as `argv[0]`, on both sides.
     argv: [`/usr/bin/${argv[0]}`].concat(argv.slice(1)),
     cwd: CASE_FOLDER,
-    env: { ...CASE_ENVIRONMENT, ...env },
+    env: environmentOf(command),
     stdin,
   })
   const { exit } = result
@@ -196,10 +240,12 @@ async function replayCase(
   files: Files,
   item: LinuxCase,
 ): Promise<RecordedCase> {
+  const started = Date.now()
   await createFixtures(session.runtime, files, item)
   const run: RecordedRun[] = []
   for (const command of item.run) run.push(await runCommand(session, command))
-  return { name: item.name, run, files: sortedTree(await describeTree(files)) }
+  const left = await describeFolder(caseFolder(files), started)
+  return { name: item.name, definition: await definitionOf(item), run, files: left }
 }
 
 async function replay(
@@ -221,14 +267,6 @@ async function replay(
   assert(!different.length, `${different.length} cases differ from Linux\n${different.join("\n")}`)
 }
 
-interface NamedCommands {
-  readonly name: string
-  readonly run: readonly { readonly argv: readonly string[] }[]
-}
-
-const commandsOf = (cases: readonly NamedCommands[]) =>
-  JSON.stringify(cases.map(({ name, run }) => [name, run.map(({ argv }) => argv)]))
-
 /** Refuses a recording of another upstream version or of other cases. */
 export function linuxAcceptance(
   family: CanonicalFamily,
@@ -242,7 +280,9 @@ export function linuxAcceptance(
     run: async (session) => {
       assert(recording.source === source, "Record the cases again with the pinned source")
       assert(cases.length > 0, "No cases")
-      assert(commandsOf(cases) === commandsOf(recording.cases), "Record the changed cases again")
+      const definitions = await Promise.all(cases.map(definitionOf))
+      const recorded = recording.cases.map(({ definition }) => definition)
+      assert(definitions.join() === recorded.join(), "Record the changed cases again")
       await replay(session, cases, recording)
     },
   }
