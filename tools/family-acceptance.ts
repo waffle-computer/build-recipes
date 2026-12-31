@@ -1,6 +1,7 @@
 import { gitThreadCases } from "./threads/git-acceptance.ts"
 import { initHostctlAcceptanceCases } from "./browser/init-hostctl-acceptance.ts"
 import { initShutdownAcceptanceCases } from "./browser/init-shutdown-acceptance.ts"
+import { lessAcceptanceCases } from "../packages/less/tests/acceptance.ts"
 import { asyncioCase } from "../packages/python/test/asyncio-case.ts"
 import { subprocessCases, type SubprocessMode } from "../packages/python/test/subprocess-case.ts"
 import { assertKnownNetworkGap, KNOWN_NETWORK_GAP } from "./network-fixtures/known-gap.ts"
@@ -545,6 +546,7 @@ export const CANONICAL_FAMILY_ACCEPTANCE_CASES: readonly FamilyAcceptanceCase[] 
     initShutdownAcceptanceCases,
     shellAcceptanceCases,
     coreutilsAcceptanceCases,
+    lessAcceptanceCases,
     TAIL_FAMILY_ACCEPTANCE_CASES,
   )
 

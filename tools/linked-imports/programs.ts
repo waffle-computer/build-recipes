@@ -3,6 +3,7 @@ import { BLENDER_LINKED_IMPORTS } from "./blender.ts"
 // Exact function imports of the final unoptimized family links. Entries with the same import set
 // share a row. Names within a namespace are sorted so import numbering can change under optimization.
 const contracts: readonly [readonly string[], Readonly<Record<string, string>>][] = [
+  [["less-upstream-c/less"], {}],
   [
     ["tar-libarchive-c/tar"],
     {

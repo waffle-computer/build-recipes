@@ -1,0 +1,13 @@
+{
+  "upstream": {
+    "name": "less",
+    "version": "710",
+    "spdx": "GPL-3.0-or-later",
+    "licenseSha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "archive": "https://www.greenwoodsoftware.com/less/less-710.tar.gz",
+    "archiveBytes": 1017103,
+    "archiveSha256": "d1008fb78dcae1323ddab664bcb352a61f022b1b131bd8018548e021d975ec7a",
+    "patches": []
+  },
+  "terminfo": "../coreutils/provenance/clear.source.json"
+}

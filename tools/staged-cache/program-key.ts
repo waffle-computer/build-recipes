@@ -10,6 +10,7 @@ import {
   wasiTarget,
   type WasiTarget,
 } from "@waffle-os/runtime/tooling"
+import { TERMINFO_INPUTS } from "../terminfo-inputs.ts"
 import { programLocaleImplementation } from "../program-locales/prepare.ts"
 import { FAMILY, type CanonicalFamily, type KnownFamily } from "../release-schema.ts"
 import { readCommittedSdkLock } from "../runtime-bootstrap.ts"
@@ -151,7 +152,7 @@ export function requiredSourceInputsForFamily(family: KnownFamily): {
     requiredFiles: (isRust
       ? SHARED_ROOT_SOURCE_FILES.concat(SHARED_RUST_ROOT_FILES)
       : SHARED_ROOT_SOURCE_FILES
-    ).concat(staticLibraries.files),
+    ).concat(staticLibraries.files, family === FAMILY.LESS ? TERMINFO_INPUTS : []),
     requiredTrees: (isRust
       ? [`packages/${family}`].concat(SHARED_RUST_CRATE_DIRS)
       : [`packages/${family}`]
@@ -414,6 +415,25 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
     trackedInputPaths: sharedBaseInputs.concat([
       ".github/actions/ubuntu-main-archive",
       "packages/jq",
+    ]),
+  },
+  [FAMILY.LESS]: {
+    family: FAMILY.LESS,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: true,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat(TERMINFO_INPUTS, [
+      ".github/actions/wasi-sdk",
+      "scripts/download-upstream-archives.ts",
+      "scripts/provision-wasi-libc.ts",
+      "tools/pinned-source.ts",
+      "tools/release-schema.ts",
+      `packages/${FAMILY.LESS}`,
     ]),
   },
   python: {

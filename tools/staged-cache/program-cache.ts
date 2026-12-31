@@ -227,6 +227,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.LESS]: {
+    family: FAMILY.LESS,
+    packageDir: "packages/less",
+    rawDir: "packages/less/.build",
+    rawPrograms: [{ name: FAMILY.LESS, rawFile: "less.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   python: {
     family: "python",
     packageDir: "packages/python",
