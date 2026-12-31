@@ -33,6 +33,13 @@ const CONFIGURE_OPTIONS = [
   "--with-included-regex",
 ]
 
+/**
+ * Gnulib asks musl for the name of a locale with `NL_LOCALE_NAME`, and takes a C library for musl only on Linux. The C
+ * library here is musl and has it, so this one file is compiled as there.
+ */
+const LOCALE_NAMES =
+  "--eval=libgnulib_a-getlocalename_l-unsafe.o: private CPPFLAGS += -D__linux__"
+
 function compile(source: string, config: ReturnType<typeof wasiBuildConfiguration>, out: string) {
   const build = mkdtempSync(join(tmpdir(), `${family}-`))
   const target = [`--target=${config.target}`, `--sysroot=${config.sysroot}`]
@@ -55,11 +62,13 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       [`--host=${config.target}`].concat(CONFIGURE_OPTIONS, [
         // The C library has it, but its stdlib.h does not declare it. findutils brings its own.
         "ac_cv_func_qsort_r=no",
+        // The checks that a cross build can't run. Gnulib's own fdopendir would open every folder twice.
+        "gl_cv_func_fdopendir_works=yes",
       ]),
       options,
     )
-    for (const library of ["gl", "lib"])
-      execFileSync("make", ["-C", library, "-j2", "all"], options)
+    execFileSync("make", ["-C", "gl", "-j2", LOCALE_NAMES], options)
+    execFileSync("make", ["-C", "lib", "-j2"], options)
     mkdirSync(out, { recursive: true })
     for (const program of PROGRAMS) {
       execFileSync("make", ["-C", program, "-j2", program], options)
