@@ -27,24 +27,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "data"
-          ],
+          "argv": ["bsdtar", "-tf", "data"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "data",
-            "-C",
-            "out",
-            "--strip-components=1"
-          ],
+          "argv": ["bsdtar", "-xf", "data", "-C", "out", "--strip-components=1"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -71,22 +60,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "copy.tar.gz"
-          ],
+          "argv": ["bsdtar", "-tf", "copy.tar.gz"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "copy.tar.gz",
-            "nested/odd name"
-          ],
+          "argv": ["bsdtar", "-xOf", "copy.tar.gz", "nested/odd name"],
           "status": 0,
           "stdout": "…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d",
           "stderr": ""
@@ -101,34 +81,19 @@
           "data",
           "file 644 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003íÑY\\u000ed\\u0018Àñ!{¶ìY?Jv¾of¾A\\\"»²DÙ²ÅdÆR2#*Kö}­ì\\u0016k!û\\u0016ì²W(´P([«æpN\\u0017së¸püþ\\u0017ïs÷çwÞøÄ¤ø¸\\n=ââ\\u0002\\t±Ýã#îGÁ`°b8\\u0018H¡\\u00143¹è;o \\u0014\\u000eEc¢\\\"c¢Ã`(2\\u0014\\u0015\\u0015\\u0011\\bÞkRÔ+1)¶gò)÷º'x×ñÿ|PJú4iÓ¥Ï1Ó£³dÍý±\\u001c9såÎ7ßãù\\u000b\\u0014,T¸H h±',þT¥J)[®|ä¿\\u000eÇT¬Tùé*ÏT­ölõ\\u001a5kÕ®S·ÞsÏ×oÐ°Ñ\\u000b¼øRÓfÍ[´|¹Uë6mÛ½Ò¾Cì«\\u001dãâ;uîÒõµ×»uOèñÆ=\\u0013z½Õ»ÏÛï¼Û·_ÿ\\u0001ï\\r\\u001c4xÈÐaÃG\\u001c5zÌØqã'Lôþ\\u0007\\u001fN2uÚô\\u00193gÍþhÎÜy\\u001fòégó\\u0017,\\\\´xÉç_,]¶üË\\u0015+W­^³vÝú\\r\\u001b7}µyË×ßlÝ¶ýÛ\\u001d;wíÞ³wßþï\\u000e\\u001c<tøÈÑcßÿðãñ\\u0013'úùÔé3¿üúÛïgÏýñçù\\u000b\\u0017ÿúûÒå+W¯ýsýÆÍoÝFGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGOAôÐö\\u001fÄüÆ\\u0000\\u0006\\u0002\\u0000\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
+        ["out", "directory 755"],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
         [
           "out/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/nested",
-          "directory 755 time 1767323045000000000"
-        ],
+        ["src", "directory 755 time 1767323045000000000"],
+        ["src/nested", "directory 755 time 1767323045000000000"],
         [
           "src/nested/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src/skip.tmp",
-          "file 644 time 1767323045000000000 \"excluded\""
-        ]
+        ["src/skip.tmp", "file 644 time 1767323045000000000 \"excluded\""]
       ]
     },
     {
@@ -136,61 +101,30 @@
       "definition": "bb9a501c23aed636a211f0ee663a0a5a9f46c815b424a41e052cfc6933db1992",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-tf", "-"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-z",
-            "-xf",
-            "-",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-z", "-xf", "-", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "-",
-            "alpha.txt"
-          ],
+          "argv": ["bsdtar", "-xOf", "-", "alpha.txt"],
           "status": 0,
           "stdout": "alpha\nsecond line\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/alpha.txt",
-          "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "out/tree",
-          "directory 755 time 1700000000000000000"
-        ],
-        [
-          "out/tree/sub",
-          "directory 755 time 1700000000000000000"
-        ],
+        ["out", "directory 755"],
+        ["out/alpha.txt", "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["out/tree", "directory 755 time 1700000000000000000"],
+        ["out/tree/sub", "directory 755 time 1700000000000000000"],
         [
           "out/tree/sub/binary",
           "file 755 time 1700000000000000000 \"…9000 bytes, sha256 4b81efbd205e7fb4e42bc0d72d9d7413642298735289d35a74c1755883bcc45c\""
@@ -222,24 +156,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "data"
-          ],
+          "argv": ["bsdtar", "-tf", "data"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "data",
-            "-C",
-            "out",
-            "--strip-components=1"
-          ],
+          "argv": ["bsdtar", "-xf", "data", "-C", "out", "--strip-components=1"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -265,22 +188,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "copy.tar.bz2"
-          ],
+          "argv": ["bsdtar", "-tf", "copy.tar.bz2"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "copy.tar.bz2",
-            "nested/odd name"
-          ],
+          "argv": ["bsdtar", "-xOf", "copy.tar.bz2", "nested/odd name"],
           "status": 0,
           "stdout": "…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d",
           "stderr": ""
@@ -295,34 +209,19 @@
           "data",
           "file 644 \"BZh91AY&SYec©r\\u0000p}ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿø`\\u0006¿\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0003@\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000@\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000h\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u00004\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\r\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000Ð\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u00004\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u001a\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000¥U\\u0004Ñ\\u0003L Ð\\u0011ê`\\u0004ÉêzLM C\\u00114\\u0013&!ä\\tÑ4É`\\u0002`F&h#\\u0000\\t¦\\u0002b`&\\t2b\\u001ah\\u0018LG¦s)¼àaiXvW\\t\\u0019Ä«æ±\\f: é±î0\\u0019å g´R\\u000663ú@ÇR\\u0006>2\\u0014¤\\r\\u00024\\u001a@Ð©\\u0003C¤\\f h¢Ò\\u0006H\\u001a= i\\u0014¤Ò\\u0007Ä¤\\u000fH\\u0019:@øÔ¥R\\u0006H\\u001ae i´§R\\u0006¤``4ú@ÉëY<ÆH\\u001a jtñé\\u0003T¤\\rV>E e)\\u0003äÒ\\u0006V5j@ùT«Ò\\u0006±H\\u001aÍ gú\\u0006;\\u0000ÈY\\u001c\\u0011Ál\\u001b~\\u000b\\u000f[Åà$\\f\\u001a bõÌ<&X kMw\\u0007\\u00144l,4ëÖ&&\\u0012@Î°p\\u0012\\u0006\\u0013\\u0019H\\u0018\\u0003æ$\\r} l\\t\\u0003\\u001b°¤\\fz@Ø\\u0007ÍH\\u001f9 |ô±¤\\r l©\\u0003è$\\u000f¢6d³¤\\r¡ m)\\u0003jH\\u001bZ@Û\\u0012\\u0006Ú6äH\\u001a\\u000eÞ4Ä¸$\\rÅ nI\\u0003é$\\rÍ n\\u0003é¤\\rÕ nÉ\\u0003wH\\u001fQ }Tõ\\u0006ð1ÛÊ@à>Þa fR\\u0007ËÌæ·´Åâ\\u00063\\u0011 o©\\u0003~H\\u001fe oé\\u0003H\\u001fi csI\\u0003aÈcR\\u0006Å$\\fz@àR\\u00063H\\u001c\\u001e?H\\u001c\\u0019@ÉhI\\u0003\\u0014>â@á\\u0012\\u0007\\n>ê@á\\u0007\\u000e8Ä¤\\u000f¼>ú@â\\u0007\\u00168ÄÆ¤\\u000e9 qé\\u0003H\\u001c@ä\\u0007&9Dø\\u0012\\u0007*9dË¤\\u000ea s)\\u0003H\\u001f ~$Í¤\\u000eq s©\\u0003ñ¤\\u000ey ~DÏ¤\\u000e t)\\u0003ò¤\\u000fÌ:$Ñ¤\\u000e fÒ\\u0007J2Ý2@Í¤\\u000e u\\t\\u0003ó¤\\u000fÐ:Õ$\\u000e­ u\\u0003­H\\u001dr@ëÒ\\u0007`;\\u0014Ù$\\u000eÍ v\\u0003ô¤\\u000eÕ ~¤Û$\\u000fÖ?b@ý©\\u0003·H\\u001dÂ@îR\\u0007t;´Þ$\\u000eõ ~äß$\\u000eý x\\t\\u0003÷¤\\u000f\\u0005 xI\\u0003ÃH\\u001e\\\"@ñR\\u0007<tü\\u0012\\u0007<å$\\u000f- y\\u0003ø¤\\u000f5 yÉ\\u0003ÏH\\u001e@ôR\\u0007¤?@ôÒ\\u0007¨?@õR\\u0007¬=tý\\u0012\\u0007õH\\u001fÙ {\\t\\u0003û¤\\u000fe þR\\u0007úH\\u001fí Äí$\\u000fm {\\u0003ÝH\\u001fõ {É\\u0003ßH\\u001f\\u0002@ÿÉ\\u0003ÿ¤\\fâ@Ë\\b»)Â+\\u001dK\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
+        ["out", "directory 755"],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
         [
           "out/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/nested",
-          "directory 755 time 1767323045000000000"
-        ],
+        ["src", "directory 755 time 1767323045000000000"],
+        ["src/nested", "directory 755 time 1767323045000000000"],
         [
           "src/nested/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src/skip.tmp",
-          "file 644 time 1767323045000000000 \"excluded\""
-        ]
+        ["src/skip.tmp", "file 644 time 1767323045000000000 \"excluded\""]
       ]
     },
     {
@@ -330,61 +229,30 @@
       "definition": "b4f6a3d9742945f1c54e9f129211776695d9f564fe231e09a4743e7ac52b1050",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-tf", "-"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-j",
-            "-xf",
-            "-",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-j", "-xf", "-", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "-",
-            "alpha.txt"
-          ],
+          "argv": ["bsdtar", "-xOf", "-", "alpha.txt"],
           "status": 0,
           "stdout": "alpha\nsecond line\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/alpha.txt",
-          "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "out/tree",
-          "directory 755 time 1700000000000000000"
-        ],
-        [
-          "out/tree/sub",
-          "directory 755 time 1700000000000000000"
-        ],
+        ["out", "directory 755"],
+        ["out/alpha.txt", "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["out/tree", "directory 755 time 1700000000000000000"],
+        ["out/tree/sub", "directory 755 time 1700000000000000000"],
         [
           "out/tree/sub/binary",
           "file 755 time 1700000000000000000 \"…9000 bytes, sha256 4b81efbd205e7fb4e42bc0d72d9d7413642298735289d35a74c1755883bcc45c\""
@@ -416,24 +284,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "data"
-          ],
+          "argv": ["bsdtar", "-tf", "data"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "data",
-            "-C",
-            "out",
-            "--strip-components=1"
-          ],
+          "argv": ["bsdtar", "-xf", "data", "-C", "out", "--strip-components=1"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -459,22 +316,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "copy.tar.xz"
-          ],
+          "argv": ["bsdtar", "-tf", "copy.tar.xz"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "copy.tar.xz",
-            "nested/odd name"
-          ],
+          "argv": ["bsdtar", "-xOf", "copy.tar.xz", "nested/odd name"],
           "status": 0,
           "stdout": "…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d",
           "stderr": ""
@@ -489,34 +337,19 @@
           "data",
           "file 644 \"ý7zXZ\\u0000\\u0000\\u0004æÖ´F\\u0002\\u0000!\\u0001\\u0016\\u0000\\u0000\\u0000t/å£â\\u0005ÿ\\u0001]\\u00007\\u0019JÎ\\u001fò\\u0011vá­^àZ[.³ãbAïü0Ø\\u0012\\bÖì cì)\\u0010U9ê3?ZXãð!ú\\u001cç<÷\\\\C\\tÿ{°\\u0003Q×u\\u0000í±)\\u001bÁ\\\\F\\u0007\\u000b0G\\u001c R\\u001dU`9ÅYÞ`ä\\u0012^\\u000e Ñè\\u0018õýâ®À\\u000f\\t\\\"âÅ¸¶U{¼È;,S\\u0010«ý¤ÝÌ«m?\\u0011ñ`½³CH\\u0011b:\\n°\\u0004±\\r0@T\\rH\\u0011d}o\\u001bº«\\\"º±âò5_ÑÅi\\u001a\\n Ïï+úÔÒo\\u0000çü8å<\\u0002å¯.qÉFÏvþQ5OVÅ Ú\\u0005­H\\u0004Rxîç¬\\u0004\\u000fÕê\\u000eçBÕÝïÂe÷=\\u0012ß×¹kËND\\u00067ñ&$?Z¨UÔ\\u0006ÊHÍÅF\\u0016»Ø-7Ø2hOqcç¶\\u000e¿dvqÉv\\\\©¹#\\u0003uøm*ÙuW!øN|7^,,\\u001dô\\u0013l!KR\\u0014äbÉ3k!5ãïÝÒ±¼t|AØIÝ3!F\\u0007ôsS²\\u0017XC7I×\\u001eÚyú\\u000eÇÖ³ì@K+Äû×!\\u0018\\u0000\\u0000\\u0000\\u0000\\u0000\\\\ÖåO]ß\\u0000\\u0001\\u0003\\b\\u0000Gu¢è±Ägû\\u0002\\u0000\\u0000\\u0000\\u0000\\u0004YZ\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
+        ["out", "directory 755"],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
         [
           "out/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/nested",
-          "directory 755 time 1767323045000000000"
-        ],
+        ["src", "directory 755 time 1767323045000000000"],
+        ["src/nested", "directory 755 time 1767323045000000000"],
         [
           "src/nested/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src/skip.tmp",
-          "file 644 time 1767323045000000000 \"excluded\""
-        ]
+        ["src/skip.tmp", "file 644 time 1767323045000000000 \"excluded\""]
       ]
     },
     {
@@ -524,61 +357,30 @@
       "definition": "11a4b212d811006e31378767d21125062e7e49eeaa8b090508041f5fc2b296fd",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-tf", "-"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-J",
-            "-xf",
-            "-",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-J", "-xf", "-", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "-",
-            "alpha.txt"
-          ],
+          "argv": ["bsdtar", "-xOf", "-", "alpha.txt"],
           "status": 0,
           "stdout": "alpha\nsecond line\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/alpha.txt",
-          "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "out/tree",
-          "directory 755 time 1700000000000000000"
-        ],
-        [
-          "out/tree/sub",
-          "directory 755 time 1700000000000000000"
-        ],
+        ["out", "directory 755"],
+        ["out/alpha.txt", "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["out/tree", "directory 755 time 1700000000000000000"],
+        ["out/tree/sub", "directory 755 time 1700000000000000000"],
         [
           "out/tree/sub/binary",
           "file 755 time 1700000000000000000 \"…9000 bytes, sha256 4b81efbd205e7fb4e42bc0d72d9d7413642298735289d35a74c1755883bcc45c\""
@@ -610,24 +412,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "data"
-          ],
+          "argv": ["bsdtar", "-tf", "data"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "data",
-            "-C",
-            "out",
-            "--strip-components=1"
-          ],
+          "argv": ["bsdtar", "-xf", "data", "-C", "out", "--strip-components=1"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -653,22 +444,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "copy.tar.zst"
-          ],
+          "argv": ["bsdtar", "-tf", "copy.tar.zst"],
           "status": 0,
           "stdout": "nested/odd name\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "copy.tar.zst",
-            "nested/odd name"
-          ],
+          "argv": ["bsdtar", "-xOf", "copy.tar.zst", "nested/odd name"],
           "status": 0,
           "stdout": "…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d",
           "stderr": ""
@@ -683,34 +465,19 @@
           "data",
           "file 644 \"(µ/ý\\u0004Xü\\n\\u0000´\\u0013nested/odd name\\u0000000750 \\u0000001000400000 15125632645 012133\\u0000 0ustar\\u00000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f !\\\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùú\\u000b\\u0000z~¿ÉÅ@\\u001aÕ\\u0000Ø\\u000eÖ\\u0002¿A2Áð0[é¼À\\u0012\\u0000\\u0000\\b(\\u0003\\u0000s\\u00155\\u00001\\u0005~\\u0015\\\\\\u0001Ê\\u0000ß\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
+        ["out", "directory 755"],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
         [
           "out/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "src/nested",
-          "directory 755 time 1767323045000000000"
-        ],
+        ["src", "directory 755 time 1767323045000000000"],
+        ["src/nested", "directory 755 time 1767323045000000000"],
         [
           "src/nested/odd name",
           "file 750 time 1767323045000000000 \"…131072 bytes, sha256 feb1e4409d009e0ec502eaabe321f86b5197a881e9b765252ec8a75d6957596d\""
         ],
-        [
-          "src/skip.tmp",
-          "file 644 time 1767323045000000000 \"excluded\""
-        ]
+        ["src/skip.tmp", "file 644 time 1767323045000000000 \"excluded\""]
       ]
     },
     {
@@ -718,61 +485,30 @@
       "definition": "43f4c74ddbc890c3f7e0f3612f7e457727e054671b9e8caf92a7e88cef09243e",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-tf", "-"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "--zstd",
-            "-xf",
-            "-",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "--zstd", "-xf", "-", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "-",
-            "alpha.txt"
-          ],
+          "argv": ["bsdtar", "-xOf", "-", "alpha.txt"],
           "status": 0,
           "stdout": "alpha\nsecond line\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/alpha.txt",
-          "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "out/tree",
-          "directory 755 time 1700000000000000000"
-        ],
-        [
-          "out/tree/sub",
-          "directory 755 time 1700000000000000000"
-        ],
+        ["out", "directory 755"],
+        ["out/alpha.txt", "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["out/tree", "directory 755 time 1700000000000000000"],
+        ["out/tree/sub", "directory 755 time 1700000000000000000"],
         [
           "out/tree/sub/binary",
           "file 755 time 1700000000000000000 \"…9000 bytes, sha256 4b81efbd205e7fb4e42bc0d72d9d7413642298735289d35a74c1755883bcc45c\""
@@ -784,118 +520,67 @@
       "definition": "e1c53164b49d1fa82d2a69d2b136683c0a799034a400b44fc8771fe4bb44b735",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "fixture.tar"
-          ],
+          "argv": ["bsdtar", "-tf", "fixture.tar"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "tf",
-            "fixture.tar"
-          ],
+          "argv": ["bsdtar", "tf", "fixture.tar"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tvf",
-            "fixture.tar"
-          ],
+          "argv": ["bsdtar", "-tvf", "fixture.tar"],
           "status": 0,
           "stdout": "-rwxr-xr-x  0 1000   1000       18 Nov 14  2023 alpha.txt\ndrwxr-xr-x  0 1000   1000        0 Nov 14  2023 tree/\ndrwxr-xr-x  0 1000   1000        0 Nov 14  2023 tree/sub/\n-rwxr-xr-x  0 1000   1000     9000 Nov 14  2023 tree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "fixture.tar.gz"
-          ],
+          "argv": ["bsdtar", "-tf", "fixture.tar.gz"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-ztf",
-            "fixture.tar.gz"
-          ],
+          "argv": ["bsdtar", "-ztf", "fixture.tar.gz"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "fixture.tar",
-            "alpha.txt"
-          ],
+          "argv": ["bsdtar", "-tf", "fixture.tar", "alpha.txt"],
           "status": 0,
           "stdout": "alpha.txt\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-tf", "-"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-ztf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-ztf", "-"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-C",
-            "source",
-            "-tf",
-            "fixture.tar"
-          ],
+          "argv": ["bsdtar", "-C", "source", "-tf", "fixture.tar"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "fixture.tar",
-            "alpha.txt"
-          ],
+          "argv": ["bsdtar", "-xOf", "fixture.tar", "alpha.txt"],
           "status": 0,
           "stdout": "alpha\nsecond line\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "fixture.tar",
-            "-C",
-            "out",
-            "--exclude=tree"
-          ],
+          "argv": ["bsdtar", "-xf", "fixture.tar", "-C", "out", "--exclude=tree"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -920,11 +605,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "tf",
-            "copy.tar"
-          ],
+          "argv": ["bsdtar", "tf", "copy.tar"],
           "status": 0,
           "stdout": "item\nalpha.txt\n",
           "stderr": ""
@@ -943,26 +624,11 @@
           "fixture.tar.gz",
           "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002ÿíÚEp\\u0013a\\u0018áÅ!¸;\\u0004÷f7ìfqww·M\\u001bh ¤%Ù@\\u0015hqwwwwwwwww9\\f\\u0017¦\\u0017N\\rÉû\\\\þÿòÏ;ß|³Õ\\u001cá¡Z\\u001e¡\\u000bqGôR\\u0015ÅwJª\\\"þ}þa6\\u000b¬eU\\u0015eÑw¯Z,²`\\u0014\\u0005?ð¸uÍå}R\\bLoþ\\u0006·-8Ì\\u0019btØ6\\u0000¢»l6S\\u001c¿ñÏý÷n_¬ý÷]\\u0019\\u0015öß?ów{¬¦ø5E¿_çoµ;5Wä¿Ù;úXó$QTøþûE\\u0012'I,y\\nCÊT©Ó¤M>CÆL³dÍ=GÎ\\\\¹óä5æË_ `¡ÂE\\u0016+^¢d© (KËE-S¶\\\\ù\\n\\u0015+U®RµZõ\\u001a5kÕ®S·^ý\\u0006\\r\\u001b5nÒ´Yó\\u0016-[µnÓ¶]û\\u000e\\u001d;uî¢YCl]»Ú»÷pôt÷r¹uOï>\\u0011}ûõ\\u001f00jÐà!Ñ1C\\r\\u001f1rÔè1cÇ0qÒä)S§M1sÖì9sçÍ_°pÑâ%K-_±rÕê5k×­ß°qÓæ-[·mß±s×î={÷í?pðÐá#G\\u001d?qòÔé3gÏ¿pñÒå+W¯]¿qóÖí;wïÝððÑã'O=ñòÕë7oß½ÿðñÓç/_¿}ÿñó\\u0017é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é\\u0001Î¢\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000~\\u0003d|T\\u0000P\\u0000\\u0000\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/alpha.txt",
-          "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "source",
-          "directory 755 time 1767323045000000000"
-        ],
-        [
-          "source/item",
-          "file 644 time 1767323045000000000 \"x\""
-        ]
+        ["out", "directory 755"],
+        ["out/alpha.txt", "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["source", "directory 755 time 1767323045000000000"],
+        ["source/item", "file 644 time 1767323045000000000 \"x\""]
       ]
     },
     {
@@ -970,11 +636,7 @@
       "definition": "adda71d4278d57820c367e01c4fb2cb12a4075799035ae3774d7da908092bbca",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-tf", "-"],
           "status": 1,
           "stdout": "",
           "stderr": "bsdtar: Error opening archive: Zstd decompression failed: Unknown frame descriptor\n"
@@ -987,42 +649,25 @@
       "definition": "47a12842ced6e0abc78292fbc88112f33cc3f9643b6544d438326927aced5347",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "missing.tar"
-          ],
+          "argv": ["bsdtar", "-tf", "missing.tar"],
           "status": 1,
           "stdout": "",
           "stderr": "bsdtar: Error opening archive: Failed to open 'missing.tar'\n"
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "invalid.tar"
-          ],
+          "argv": ["bsdtar", "-tf", "invalid.tar"],
           "status": 1,
           "stdout": "",
           "stderr": "bsdtar: Error opening archive: Unrecognized archive format\n"
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "bad.gz"
-          ],
+          "argv": ["bsdtar", "-tf", "bad.gz"],
           "status": 1,
           "stdout": "",
           "stderr": "bsdtar: Error opening archive: gzip decompression failed\n"
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "ok.gz",
-            "missing"
-          ],
+          "argv": ["bsdtar", "-xf", "ok.gz", "missing"],
           "status": 1,
           "stdout": "",
           "stderr": "bsdtar: missing: Not found in archive\nbsdtar: Error exit delayed from previous errors\n"
@@ -1033,10 +678,7 @@
           "bad.gz",
           "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002ÿíÚEp\\u0013a\\u0018áÅ!¸;\\u0004\\bf7ìfqww·M\\u001bh ¤%Ù@\\u0015hqwwwwwwwww9\\f\\u0017¦\\u0017N\\rÉû\\\\þÿòÏ;ß|³Õ\\u001cá¡Z\\u001e¡\\u000bqGôR\\u0015ÅwJª\\\"þ}þa6\\u000b¬eU\\u0015eÑw¯Z,²`\\u0014\\u0005?ð¸uÍå}R\\bLoþ\\u0006·-8Ì\\u0019btØ6\\u0000¢»l6S\\u001c¿ñÏý÷n_¬ý÷]\\u0019\\u0015öß?ów{¬¦ø5E¿_çoµ;5Wä¿Ù;úXó$QTøþûE\\u0012'I,y\\nCÊT©Ó¤M>CÆL³dÍ=GÎ\\\\¹óä5æË_ `¡ÂE\\u0016+^¢d© (KËE-S¶\\\\ù\\n\\u0015+U®RµZõ\\u001a5kÕ®S·^ý\\u0006\\r\\u001b5nÒ´Yó\\u0016-[µnÓ¶]û\\u000e\\u001d;uî¢YCl]»Ú»÷pôt÷r¹uOï>\\u0011}ûõ\\u001f00jÐà!Ñ1C\\r\\u001f1rÔè1cÇ0qÒä)S§M1sÖì9sçÍ_°pÑâ%K-_±rÕê5k×­ß°qÓæ-[·mß±s×î={÷í?pðÐá#G\\u001d?qòÔé3gÏ¿pñÒå+W¯]¿qóÖí;wïÝððÑã'O=ñòÕë7oß½ÿðñÓç/_¿}ÿñó\\u0017é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é\\u0001Î¢\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000~\\u0003d|T\\u0000P\\u0000\\u0000\""
         ],
-        [
-          "invalid.tar",
-          "file 644 time 1767323045000000000 \"this is not a tar archive\\n\""
-        ],
+        ["invalid.tar", "file 644 time 1767323045000000000 \"this is not a tar archive\\n\""],
         [
           "ok.gz",
           "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002ÿíÚEp\\u0013a\\u0018áÅ!¸;\\u0004÷f7ìfqww·M\\u001bh ¤%Ù@\\u0015hqwwwwwwwww9\\f\\u0017¦\\u0017N\\rÉû\\\\þÿòÏ;ß|³Õ\\u001cá¡Z\\u001e¡\\u000bqGôR\\u0015ÅwJª\\\"þ}þa6\\u000b¬eU\\u0015eÑw¯Z,²`\\u0014\\u0005?ð¸uÍå}R\\bLoþ\\u0006·-8Ì\\u0019btØ6\\u0000¢»l6S\\u001c¿ñÏý÷n_¬ý÷]\\u0019\\u0015öß?ów{¬¦ø5E¿_çoµ;5Wä¿Ù;úXó$QTøþûE\\u0012'I,y\\nCÊT©Ó¤M>CÆL³dÍ=GÎ\\\\¹óä5æË_ `¡ÂE\\u0016+^¢d© (KËE-S¶\\\\ù\\n\\u0015+U®RµZõ\\u001a5kÕ®S·^ý\\u0006\\r\\u001b5nÒ´Yó\\u0016-[µnÓ¶]û\\u000e\\u001d;uî¢YCl]»Ú»÷pôt÷r¹uOï>\\u0011}ûõ\\u001f00jÐà!Ñ1C\\r\\u001f1rÔè1cÇ0qÒä)S§M1sÖì9sçÍ_°pÑâ%K-_±rÕê5k×­ß°qÓæ-[·mß±s×î={÷í?pðÐá#G\\u001d?qòÔé3gÏ¿pñÒå+W¯]¿qóÖí;wïÝððÑã'O=ñòÕë7oß½ÿðñÓç/_¿}ÿñó\\u0017é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é¤N:é\\u0001Î¢\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000~\\u0003d|T\\u0000P\\u0000\\u0000\""
@@ -1048,24 +690,13 @@
       "definition": "28a00bc6a687442889bde83e6c35ee45e12e303d3efd76f6f256fd81b7ab850f",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-xpf",
-            "-",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-xpf", "-", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xof",
-            "-",
-            "--no-same-owner"
-          ],
+          "argv": ["bsdtar", "-xof", "-", "--no-same-owner"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -1088,141 +719,47 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "links.tar"
-          ],
+          "argv": ["bsdtar", "-tf", "links.tar"],
           "status": 0,
           "stdout": "program\ncopy\nsymlink\ndangling\n",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "copy",
-          "file 755 time 1700000000000000000 \"x\""
-        ],
-        [
-          "dangling",
-          "symlink 777 time 1700000000000000000 \"nowhere\""
-        ],
-        [
-          "group",
-          "file 755 time 1700000000000000000 \"g\""
-        ],
-        [
-          "implicit",
-          "directory 755"
-        ],
-        [
-          "implicit/parent",
-          "directory 755"
-        ],
-        [
-          "implicit/parent/leaf",
-          "file 444 time 1700000000000000000 \"leaf\""
-        ],
+        ["copy", "file 755 time 1700000000000000000 \"x\""],
+        ["dangling", "symlink 777 time 1700000000000000000 \"nowhere\""],
+        ["group", "file 755 time 1700000000000000000 \"g\""],
+        ["implicit", "directory 755"],
+        ["implicit/parent", "directory 755"],
+        ["implicit/parent/leaf", "file 444 time 1700000000000000000 \"leaf\""],
         [
           "links.tar",
           "file 644 \"program\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000755 \\u0000001750 \\u0000001750 \\u000000000000001 14524770400 010645\\u0000 0\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000x\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000copy\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000755 \\u0000001750 \\u0000001750 \\u000000000000000 14524770400 011540\\u0000 1program\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000symlink\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000777 \\u0000001750 \\u0000001750 \\u000000000000000 14524770400 012261\\u0000 2program\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000dangling\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000777 \\u0000001750 \\u0000001750 \\u000000000000000 14524770400 012356\\u0000 2nowhere\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\""
         ],
-        [
-          "locked",
-          "directory 555 time 1700000000000000000"
-        ],
-        [
-          "locked/file",
-          "file 640 time 1700000000000000000 \"content\""
-        ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/copy",
-          "file 4755 time 1700000000000000000 \"x\""
-        ],
-        [
-          "out/dangling",
-          "symlink 777 time 1700000000000000000 \"nowhere\""
-        ],
-        [
-          "out/group",
-          "file 2755 time 1700000000000000000 \"g\""
-        ],
-        [
-          "out/implicit",
-          "directory 755"
-        ],
-        [
-          "out/implicit/parent",
-          "directory 755"
-        ],
-        [
-          "out/implicit/parent/leaf",
-          "file 444 time 1700000000000000000 \"leaf\""
-        ],
-        [
-          "out/locked",
-          "directory 555 time 1700000000000000000"
-        ],
-        [
-          "out/locked/file",
-          "file 640 time 1700000000000000000 \"content\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "out/program",
-          "same file as out/copy"
-        ],
-        [
-          "out/secret",
-          "file 600 time 1700000000000000000 \"hidden\""
-        ],
-        [
-          "out/sgid",
-          "directory 2755 time 1700000000000000000"
-        ],
-        [
-          "out/sticky",
-          "directory 1777 time 1700000000000000000"
-        ],
-        [
-          "out/sticky-file",
-          "file 1644 time 1700000000000000000 \"file\""
-        ],
-        [
-          "out/symlink",
-          "symlink 777 time 1700000000000000000 \"program\""
-        ],
-        [
-          "program",
-          "same file as copy"
-        ],
-        [
-          "secret",
-          "file 600 time 1700000000000000000 \"hidden\""
-        ],
-        [
-          "sgid",
-          "directory 755 time 1700000000000000000"
-        ],
-        [
-          "sticky",
-          "directory 755 time 1700000000000000000"
-        ],
-        [
-          "sticky-file",
-          "file 644 time 1700000000000000000 \"file\""
-        ],
-        [
-          "symlink",
-          "symlink 777 time 1700000000000000000 \"program\""
-        ]
+        ["locked", "directory 555 time 1700000000000000000"],
+        ["locked/file", "file 640 time 1700000000000000000 \"content\""],
+        ["out", "directory 755"],
+        ["out/copy", "file 4755 time 1700000000000000000 \"x\""],
+        ["out/dangling", "symlink 777 time 1700000000000000000 \"nowhere\""],
+        ["out/group", "file 2755 time 1700000000000000000 \"g\""],
+        ["out/implicit", "directory 755"],
+        ["out/implicit/parent", "directory 755"],
+        ["out/implicit/parent/leaf", "file 444 time 1700000000000000000 \"leaf\""],
+        ["out/locked", "directory 555 time 1700000000000000000"],
+        ["out/locked/file", "file 640 time 1700000000000000000 \"content\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["out/program", "same file as out/copy"],
+        ["out/secret", "file 600 time 1700000000000000000 \"hidden\""],
+        ["out/sgid", "directory 2755 time 1700000000000000000"],
+        ["out/sticky", "directory 1777 time 1700000000000000000"],
+        ["out/sticky-file", "file 1644 time 1700000000000000000 \"file\""],
+        ["out/symlink", "symlink 777 time 1700000000000000000 \"program\""],
+        ["program", "same file as copy"],
+        ["secret", "file 600 time 1700000000000000000 \"hidden\""],
+        ["sgid", "directory 755 time 1700000000000000000"],
+        ["sticky", "directory 755 time 1700000000000000000"],
+        ["sticky-file", "file 644 time 1700000000000000000 \"file\""],
+        ["symlink", "symlink 777 time 1700000000000000000 \"program\""]
       ]
     },
     {
@@ -1230,11 +767,7 @@
       "definition": "c2d72b81bcff3812359e34fd051d6165693f5ab9cb0907d8f3f98598372f9b41",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-xSf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-xSf", "-"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -1254,12 +787,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xOf",
-            "repacked.tar",
-            "holes"
-          ],
+          "argv": ["bsdtar", "-xOf", "repacked.tar", "holes"],
           "status": 0,
           "stdout": "…1048579 bytes, sha256 ae4940a4b9d3267e616a133266d6468595f8774893ea3e5f7131d6f18cf309a4",
           "stderr": ""
@@ -1297,33 +825,20 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "long.tar"
-          ],
+          "argv": ["bsdtar", "-tf", "long.tar"],
           "status": 0,
           "stdout": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn\ntwo words\na\\tb\\nc\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xkf",
-            "long.tar",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-xkf", "long.tar", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         }
       ],
       "files": [
-        [
-          "a\tb\nc",
-          "file 644 time 1767323045000000000 \"lines\""
-        ],
+        ["a\tb\nc", "file 644 time 1767323045000000000 \"lines\""],
         [
           "long.tar",
           "file 644 \"…5120 bytes, sha256 8306b846ebf6c8baf5acabbb2f6070da88cde7a3d829577eb96c507885a3253f\""
@@ -1332,26 +847,14 @@
           "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
           "file 644 time 1767323045000000000 \"long\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/a\tb\nc",
-          "file 644 time 1767323045000000000 \"lines\""
-        ],
+        ["out", "directory 755"],
+        ["out/a\tb\nc", "file 644 time 1767323045000000000 \"lines\""],
         [
           "out/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
           "file 644 time 1767323045000000000 \"long\""
         ],
-        [
-          "out/two words",
-          "file 644 time 1767323045000000000 \"keep\""
-        ],
-        [
-          "two words",
-          "file 644 time 1767323045000000000 \"text\""
-        ]
+        ["out/two words", "file 644 time 1767323045000000000 \"keep\""],
+        ["two words", "file 644 time 1767323045000000000 \"text\""]
       ]
     },
     {
@@ -1359,11 +862,7 @@
       "definition": "23fb44f6f8aa257404d7bad97d4ef83a9ea22579941b44791678c461e90edb50",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-xpf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-xpf", "-"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -1387,13 +886,7 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-xpf",
-            "names.tar",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-xpf", "names.tar", "-C", "out"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -1404,30 +897,12 @@
           "names.tar",
           "file 644 \"./\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000755 \\u0000001750 \\u0000001750 \\u000000000000000 14524770400 007416\\u0000 5\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000./raw-ÿ-dir/\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000750 \\u0000001750 \\u0000001750 \\u000000000000000 14524770400 011432\\u0000 5\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000./raw-ÿ-dir/file-þ.txt\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000755 \\u0000001750 \\u0000001750 \\u000000000000021 14524770400 013566\\u0000 0\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ustar\\u000000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000000000 \\u0000000000 \\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000raw-byte-payload\\n\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "out/raw-ÿ-dir",
-          "directory 750 time 1700000000000000000"
-        ],
-        [
-          "out/raw-ÿ-dir/file-þ.txt",
-          "file 755 time 1700000000000000000 \"raw-byte-payload\\n\""
-        ],
-        [
-          "raw-ÿ-dir",
-          "directory 750 time 1700000000000000000"
-        ],
-        [
-          "raw-ÿ-dir/file-þ.txt",
-          "file 755 time 1700000000000000000 \"raw-byte-payload\\n\""
-        ]
+        ["out", "directory 755"],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["out/raw-ÿ-dir", "directory 750 time 1700000000000000000"],
+        ["out/raw-ÿ-dir/file-þ.txt", "file 755 time 1700000000000000000 \"raw-byte-payload\\n\""],
+        ["raw-ÿ-dir", "directory 750 time 1700000000000000000"],
+        ["raw-ÿ-dir/file-þ.txt", "file 755 time 1700000000000000000 \"raw-byte-payload\\n\""]
       ]
     },
     {
@@ -1435,39 +910,18 @@
       "definition": "e52e49abcf5c995efbfd08358f5de6511940d8d73bb826e6ad939aeb5e93cd54",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "-",
-            "-C",
-            "out"
-          ],
+          "argv": ["bsdtar", "-xf", "-", "-C", "out"],
           "status": 1,
           "stdout": "",
           "stderr": "../outside: Path contains '..': Unknown error -1\nbsdtar: Removing leading '/' from member names\nbsdtar: Error exit delayed from previous errors\n"
         }
       ],
       "files": [
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/absolute",
-          "file 644 time 1700000000000000000 \"here\""
-        ],
-        [
-          "out/inside",
-          "file 644 time 1700000000000000000 \"yes\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "outside",
-          "file 644 time 1767323045000000000 \"untouched\""
-        ]
+        ["out", "directory 755"],
+        ["out/absolute", "file 644 time 1700000000000000000 \"here\""],
+        ["out/inside", "file 644 time 1700000000000000000 \"yes\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["outside", "file 644 time 1767323045000000000 \"untouched\""]
       ]
     },
     {
@@ -1475,99 +929,56 @@
       "definition": "093734cfd9752c97fcb936f72847c7ee4213af6ba7f045a376659709857581e4",
       "run": [
         {
-          "argv": [
-            "bsdtar",
-            "-xf",
-            "-"
-          ],
+          "argv": ["bsdtar", "-xf", "-"],
           "status": 1,
           "stdout": "",
           "stderr": "mychar: Can't create 'mychar': Operation not permitted\nmyblk: Can't create 'myblk': Operation not permitted\nbsdtar: Error exit delayed from previous errors\n"
         }
       ],
-      "files": [
-        [
-          "myfifo",
-          "fifo 644 time 1700000000000000000"
-        ]
-      ]
+      "files": [["myfifo", "fifo 644 time 1700000000000000000"]]
     },
     {
       "name": "ZIP64 listing, test, selective extraction, binary stdout and no overwrite",
       "definition": "b29b217bf94cfc1fff7418a882d15f8320b068856198b27ca63a6f558e8a1a82",
       "run": [
         {
-          "argv": [
-            "unzip",
-            "-Z1",
-            "data.zip"
-          ],
+          "argv": ["unzip", "-Z1", "data.zip"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-l",
-            "data.zip"
-          ],
+          "argv": ["unzip", "-l", "data.zip"],
           "status": 0,
           "stdout": "Archive:  data.zip\n  Length     Date   Time    Name\n --------    ----   ----    ----\n       18  11-14-23 22:13   alpha.txt\n        0  11-14-23 22:13   tree/\n        0  11-14-23 22:13   tree/sub/\n     9000  11-14-23 22:13   tree/sub/binary\n --------                   -------\n     9018                   4 files\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-t",
-            "data.zip"
-          ],
+          "argv": ["unzip", "-t", "data.zip"],
           "status": 0,
           "stdout": "Archive:  data.zip\n    testing: alpha.txt\t OK\n    testing: tree/sub/binary\t OK\nNo errors detected in compressed data of data.zip.\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-p",
-            "data.zip",
-            "tree/sub/binary"
-          ],
+          "argv": ["unzip", "-p", "data.zip", "tree/sub/binary"],
           "status": 0,
           "stdout": "…9000 bytes, sha256 4b81efbd205e7fb4e42bc0d72d9d7413642298735289d35a74c1755883bcc45c",
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-n",
-            "data.zip",
-            "-d",
-            "out"
-          ],
+          "argv": ["unzip", "-n", "data.zip", "-d", "out"],
           "status": 0,
           "stdout": "Archive:  data.zip\n   creating: out/tree/\n   creating: out/tree/sub/\n extracting: out/tree/sub/binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-oq",
-            "data.zip",
-            "alpha.txt",
-            "-d",
-            "single"
-          ],
+          "argv": ["unzip", "-oq", "data.zip", "alpha.txt", "-d", "single"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "bsdtar",
-            "-tf",
-            "data.zip"
-          ],
+          "argv": ["bsdtar", "-tf", "data.zip"],
           "status": 0,
           "stdout": "alpha.txt\ntree/\ntree/sub/\ntree/sub/binary\n",
           "stderr": ""
@@ -1578,34 +989,16 @@
           "data.zip",
           "file 644 time 1767323045000000000 \"PK\\u0003\\u0004-\\u0000\\b\\u0000\\b\\u0000ª\\u0001oW\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\t\\u0000\\u0018\\u0000alpha.txtux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSeKÌ)ÈHä*NMÎÏKQÈÉÌKå\\u0002\\u0000PK\\u0007\\bI°&\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0012\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000PK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000ª\\u0001oW\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0005\\u0000\\u0018\\u0000tree/ux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSePK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000ª\\u0001oW\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\t\\u0000\\u0018\\u0000tree/sub/ux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSePK\\u0003\\u0004-\\u0000\\b\\u0000\\b\\u0000ª\\u0001oW\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u000f\\u0000\\u0018\\u0000tree/sub/binaryux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSec`dbfaecçàäâæáåã\\u0017\\u0010\\u0014\\u0012\\u0016\\u0011\\u0015\\u0013WPTRVQUS×ÐÔÒÖÑÕÓ70426153·°´²¶±µ³wptrvqus÷ðôòöñõó\\u000f\\b\\f\\n\\u000e\\t\\r\\u000bOHLJNIMKÏÈÌÊÎÉÍË/(,*.)-+¯¨¬ª®©­«ohljnimkïèìêîéíë0qÒä)S§M1sÖì9sçÍ_°pÑâ%K-_±rÕê5k×­ß°qÓæ-[·mß±s×î={÷í?pðÐá#G\\u001d?qòÔé3gÏ¿pñÒå+W¯]¿qóÖí;wïÝððÑã'O=ñòÕë7oß½ÿðñÓç/_¿}ÿñó\\u0017Ã¨×G½>êõQ¯z}Ôë£^\\u001fõú¨×G½>êõQ¯z}Ôë£^\\u001fõú¨×G½>êõQ¯z}Ôë£^\\u001fõú¨×G½>êõQ¯z}Ôë£^\\u001fõú¨×G×\\u0001PK\\u0007\\b3âû\\u0007\\\\\\u0001\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000(#\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000PK\\u0001\\u0002-\\u0003-\\u0000\\b\\u0000\\b\\u0000ª\\u0001oWI°&\\u0014\\u0000\\u0000\\u0000\\u0012\\u0000\\u0000\\u0000\\t\\u0000\\u0018\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000í\\u0000\\u0000\\u0000\\u0000alpha.txtux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSePK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000ª\\u0001oW\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0005\\u0000\\u0018\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000íAk\\u0000\\u0000\\u0000tree/ux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSePK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000ª\\u0001oW\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\t\\u0000\\u0018\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000íA¦\\u0000\\u0000\\u0000tree/sub/ux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSePK\\u0001\\u0002-\\u0003-\\u0000\\b\\u0000\\b\\u0000ª\\u0001oW3âû\\u0007\\\\\\u0001\\u0000\\u0000(#\\u0000\\u0000\\u000f\\u0000\\u0018\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000íå\\u0000\\u0000\\u0000tree/sub/binaryux\\u000b\\u0000\\u0001\\u0004è\\u0003\\u0000\\u0000\\u0004è\\u0003\\u0000\\u0000UT\\u0005\\u0000\\u0001\\u0000ñSePK\\u0006\\u0006,\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000-\\u0000-\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0004\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0004\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000>\\u0001\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000PK\\u0006\\u0007\\u0000\\u0000\\u0000\\u0000Ü\\u0003\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001\\u0000\\u0000\\u0000PK\\u0005\\u0006\\u0000\\u0000\\u0000\\u0000\\u0004\\u0000\\u0004\\u0000>\\u0001\\u0000\\u0000\\u0002\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/alpha.txt",
-          "file 644 time 1767323045000000000 \"keep\""
-        ],
-        [
-          "out/tree",
-          "directory 755"
-        ],
-        [
-          "out/tree/sub",
-          "directory 755"
-        ],
+        ["out", "directory 755"],
+        ["out/alpha.txt", "file 644 time 1767323045000000000 \"keep\""],
+        ["out/tree", "directory 755"],
+        ["out/tree/sub", "directory 755"],
         [
           "out/tree/sub/binary",
           "file 755 time 1700000000000000000 \"…9000 bytes, sha256 4b81efbd205e7fb4e42bc0d72d9d7413642298735289d35a74c1755883bcc45c\""
         ],
-        [
-          "single",
-          "directory 755"
-        ],
-        [
-          "single/alpha.txt",
-          "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""
-        ]
+        ["single", "directory 755"],
+        ["single/alpha.txt", "file 755 time 1700000000000000000 \"alpha\\nsecond line\\n\""]
       ]
     },
     {
@@ -1613,13 +1006,7 @@
       "definition": "87b71d0a912777b51288b476073513721e71bd19690f6a4b2fe825b42bae4960",
       "run": [
         {
-          "argv": [
-            "unzip",
-            "-o",
-            "names.zip",
-            "-d",
-            "out"
-          ],
+          "argv": ["unzip", "-o", "names.zip", "-d", "out"],
           "status": 0,
           "stdout": "",
           "stderr": "unzip: skipping insecure entry '../outside'\nunzip: skipping insecure entry '/absolute'\n"
@@ -1630,22 +1017,10 @@
           "names.zip",
           "file 644 time 1767323045000000000 \"PK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000]üÕ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\n\\u0000\\u0000\\u0000../outsidearchivePK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000]üÕ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\t\\u0000\\u0000\\u0000/absolutearchivePK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000]üÕ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000insidearchivePK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000]üÕ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\n\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001\\u0000\\u0000\\u0000\\u0000../outsidePK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000]üÕ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\t\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001/\\u0000\\u0000\\u0000/absolutePK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000]üÕ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001]\\u0000\\u0000\\u0000insidePK\\u0005\\u0006\\u0000\\u0000\\u0000\\u0000\\u0003\\u0000\\u0003\\u0000£\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\""
         ],
-        [
-          "out",
-          "directory 755"
-        ],
-        [
-          "out/inside",
-          "file 600 time 315532800000000000 \"archive\""
-        ],
-        [
-          "out/marker",
-          "file 644 time 1767323045000000000 \"\""
-        ],
-        [
-          "outside",
-          "file 644 time 1767323045000000000 \"untouched\""
-        ]
+        ["out", "directory 755"],
+        ["out/inside", "file 600 time 315532800000000000 \"archive\""],
+        ["out/marker", "file 644 time 1767323045000000000 \"\""],
+        ["outside", "file 644 time 1767323045000000000 \"untouched\""]
       ]
     },
     {
@@ -1653,32 +1028,19 @@
       "definition": "738f5a9d132fc998518831c0f07823eee687009a7038c3b216894c107cacbeb6",
       "run": [
         {
-          "argv": [
-            "unzip",
-            "-t",
-            "bad.zip"
-          ],
+          "argv": ["unzip", "-t", "bad.zip"],
           "status": 1,
           "stdout": "",
           "stderr": "unzip: Unrecognized archive format\n"
         },
         {
-          "argv": [
-            "unzip",
-            "-l",
-            "absent.zip"
-          ],
+          "argv": ["unzip", "-l", "absent.zip"],
           "status": 1,
           "stdout": "",
           "stderr": "unzip: Failed to open 'absent.zip'\n"
         }
       ],
-      "files": [
-        [
-          "bad.zip",
-          "file 644 time 1767323045000000000 \"damaged archive\""
-        ]
-      ]
+      "files": [["bad.zip", "file 644 time 1767323045000000000 \"damaged archive\""]]
     },
     {
       "name": "write ZIP64 from Linux ustar, then stream one member",
@@ -1698,22 +1060,13 @@
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-t",
-            "created.zip"
-          ],
+          "argv": ["unzip", "-t", "created.zip"],
           "status": 0,
           "stdout": "Archive:  created.zip\n    testing: alpha.txt\t OK\n    testing: tree/sub/binary\t OK\nNo errors detected in compressed data of created.zip.\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "unzip",
-            "-p",
-            "created.zip",
-            "alpha.txt"
-          ],
+          "argv": ["unzip", "-p", "created.zip", "alpha.txt"],
           "status": 0,
           "stdout": "alpha\nsecond line\n",
           "stderr": ""
@@ -1727,6 +1080,78 @@
         [
           "source.tar",
           "file 644 time 1767323045000000000 \"…12800 bytes, sha256 918988ada7dc61ddcda879f47af68b04e420539464e2863946ef38b6e524b9df\""
+        ]
+      ]
+    },
+    {
+      "name": "--include matches x\\377.txt in the default UTF-8 locale",
+      "definition": "8feea3765d17d556ea9b781ef1bd2dec8b3569eb1b952ae5fdf38e7128b7ef1e",
+      "run": [
+        {
+          "argv": ["bsdtar", "-xOf", "members.tgz", "--include", "*.txt"],
+          "status": 0,
+          "stdout": "raw\nletter\nplain\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["bsdtar", "-xOf", "members.tgz", "--include", "x?.txt"],
+          "status": 0,
+          "stdout": "raw\nletter\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "members.tgz",
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002ÿíÕ1\\nÃ \\u0014aç¢'\\bZ^tîQ,d\\u0010¥éé[Éè)\\u0012êÿ-\\b\\u000eò?×oÖ¤\\u000e¥3+²­Y¹f¢ô7qNË¶ïÄhuÕª×|ÌWª6Eÿ¾(4k½¡WöoLOÿ5CJCd\\u0004´j\\u001e}\\u000e\\u001e\\u0001ûýÛ²+þ«½?ù7ky¹{édÿ¿äãô_A~z\\u001f?\\f\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ñ\\u0003)>²¼\\u0000(\\u0000\\u0000\""
+        ]
+      ]
+    },
+    {
+      "name": "--exclude matches x\\377.txt in the default UTF-8 locale",
+      "definition": "6c41d3b7973043ca4a04fd4f395a2b0da3769602654e65f5b79a7a12361d6370",
+      "run": [
+        {
+          "argv": ["bsdtar", "-xOf", "members.tgz", "--exclude", "*.txt"],
+          "status": 0,
+          "stdout": "binary\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["bsdtar", "-xOf", "members.tgz", "--exclude", "x?.txt"],
+          "status": 0,
+          "stdout": "plain\nbinary\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "members.tgz",
+          "file 644 time 1767323045000000000 \"\\u001f\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0002ÿíÕ1\\nÃ \\u0014aç¢'\\bZ^tîQ,d\\u0010¥éé[Éè)\\u0012êÿ-\\b\\u000eò?×oÖ¤\\u000e¥3+²­Y¹f¢ô7qNË¶ïÄhuÕª×|ÌWª6Eÿ¾(4k½¡WöoLOÿ5CJCd\\u0004´j\\u001e}\\u000e\\u001e\\u0001ûýÛ²+þ«½?ù7ky¹{édÿ¿äãô_A~z\\u001f?\\f\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000ñ\\u0003)>²¼\\u0000(\\u0000\\u0000\""
+        ]
+      ]
+    },
+    {
+      "name": "unzip matches x\\377.txt in the default UTF-8 locale",
+      "definition": "dffa8b99da10ebe821206422292b7ed7247671aeab1b1aaa99d78e8f0c9ab58f",
+      "run": [
+        {
+          "argv": ["unzip", "-p", "members.zip", "*.txt"],
+          "status": 0,
+          "stdout": "raw\nletter\nplain\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["unzip", "-p", "members.zip", "x?.txt"],
+          "status": 0,
+          "stdout": "raw\nletter\n",
+          "stderr": ""
+        }
+      ],
+      "files": [
+        [
+          "members.zip",
+          "file 644 time 1767323045000000000 \"PK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u00003\\u0010Ì)\\u0004\\u0000\\u0000\\u0000\\u0004\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000xÿ.txtraw\\nPK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000cíÒ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000xA.txtletter\\nPK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000Ðù\\u00159\\u0006\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000\\t\\u0000\\u0000\\u0000plain.txtplain\\nPK\\u0003\\u0004\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000õ\\u0012{B\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\b\\u0000\\u0000\\u0000skip.binbinary\\nPK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u00003\\u0010Ì)\\u0004\\u0000\\u0000\\u0000\\u0004\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001\\u0000\\u0000\\u0000\\u0000xÿ.txtPK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000cíÒ\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001(\\u0000\\u0000\\u0000xA.txtPK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000Ðù\\u00159\\u0006\\u0000\\u0000\\u0000\\u0006\\u0000\\u0000\\u0000\\t\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001S\\u0000\\u0000\\u0000plain.txtPK\\u0001\\u0002\\u0014\\u0003\\u0014\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000!\\u0000õ\\u0012{B\\u0007\\u0000\\u0000\\u0000\\u0007\\u0000\\u0000\\u0000\\b\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0000\\u0001\\u0000\\u0000\\u0000skip.binPK\\u0005\\u0006\\u0000\\u0000\\u0000\\u0000\\u0004\\u0000\\u0004\\u0000Õ\\u0000\\u0000\\u0000­\\u0000\\u0000\\u0000\\u0000\\u0000\""
         ]
       ]
     }

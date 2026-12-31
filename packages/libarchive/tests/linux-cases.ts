@@ -68,6 +68,20 @@ function codecCases([key, flag, ext]: (typeof codecs)[number]): LinuxCase[] {
 const corrupt = archive("gzip")
 corrupt[24] = corrupt[24]! ^ 255
 const longName = "n".repeat(155)
+// Match by member contents so the terminal's filename escaping cannot obscure a skipped byte.
+const patterns = ["*.txt", "x?.txt"]
+const locale = { LC_ALL: "C.UTF-8" }
+const patternCases: LinuxCase[] = ["--include", "--exclude"].map((option) => ({
+  name: `${option} matches x\\377.txt in the default UTF-8 locale`,
+  files: { "members.tgz": archive("patternTar") },
+  run: patterns.map((pattern) => ({ ...tar("-xOf", "members.tgz", option, pattern), env: locale })),
+}))
+patternCases.push({
+  name: "unzip matches x\\377.txt in the default UTF-8 locale",
+  files: { "members.zip": archive("patternZip") },
+  run: patterns.map((pattern) => ({ ...unzip("-p", "members.zip", pattern), env: locale })),
+})
+
 const fileCases: LinuxCase[] = [
   {
     name: "old keys, verbose list, selection, cwd, multiple directories and pipes",
@@ -201,4 +215,6 @@ const fileCases: LinuxCase[] = [
     ],
   },
 ]
-export const cases: readonly LinuxCase[] = codecs.flatMap(codecCases).concat(fileCases)
+export const cases: readonly LinuxCase[] = codecs
+  .flatMap(codecCases)
+  .concat(fileCases, patternCases)
