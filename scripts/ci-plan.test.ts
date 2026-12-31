@@ -303,6 +303,14 @@ describe("ci-plan matrix selection", () => {
     expect(plan.browser.engine).toEqual([...BROWSER_ENGINES])
   })
 
+  test("both awk recipes replay the shared examples", () => {
+    const plan = planCiMatrix({
+      eventName: CI_EVENTS.pullRequest,
+      changedFiles: ["packages/awk/tests/awk-cases.ts"],
+    })
+    expect(plan.families.family).toEqual([FAMILY.AWK, FAMILY.GAWK])
+  })
+
   test("preserves canonical family ordering across multi-family PR diffs", () => {
     const plan = planCiMatrix({
       ...FULL_OPTIONS,

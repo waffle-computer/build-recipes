@@ -109,6 +109,18 @@ const contracts: readonly [readonly string[], Readonly<Record<string, string>>][
     },
   ],
   [
+    ["gawk-gnu-c/gawk"],
+    {
+      runtime_fs:
+        "fd_add_seals fd_filestat_ext fd_get_seals path_access path_filestat_ext path_filestat_set_mode path_open_mode",
+      runtime_proc:
+        "claim_signal clock_nanosleep dup exec fd_cloexec fd_dup fork_reserve fork_resume getpgid kill kill_group parent_process_id pipe2 probe_process process_id setsid signal signal_mask sigsuspend spawn tty_ioctl tty_openpt waitid",
+      wafflify: "suspend",
+      wasi_snapshot_preview1:
+        "args_get args_sizes_get clock_time_get environ_get environ_sizes_get fd_close fd_fdstat_get fd_fdstat_set_flags fd_filestat_get fd_read fd_seek fd_write path_filestat_get path_open poll_oneoff proc_exit sock_accept sock_shutdown",
+    },
+  ],
+  [
     ["awk-onetrueawk-c/awk"],
     {
       runtime_fs: "fd_add_seals fd_filestat_ext fd_get_seals path_filestat_ext path_open_mode",

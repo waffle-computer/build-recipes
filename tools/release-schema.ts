@@ -28,6 +28,7 @@ export const FAMILY = {
   DIFFUTILS: "diffutils",
   FASTFETCH: "fastfetch",
   FINDUTILS: "findutils",
+  GAWK: "gawk",
   GIT_WASI: "git-wasi",
   GREP: "grep",
   HOSTCTL: "hostctl",
@@ -50,6 +51,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
   FAMILY.FINDUTILS,
+  FAMILY.GAWK,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
   FAMILY.HOSTCTL,
@@ -134,6 +136,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   diffutils: ["cmp", "diff"],
   [FAMILY.FASTFETCH]: [FAMILY.FASTFETCH],
   findutils: ["find", "xargs"],
+  [FAMILY.GAWK]: [FAMILY.GAWK],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
@@ -145,7 +148,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -180,6 +183,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.BLENDER,
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
+  FAMILY.GAWK,
   FAMILY.GIT_WASI,
 ] as const
 
@@ -282,6 +286,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   diffutils: [],
   [FAMILY.FASTFETCH]: [FASTFETCH_CONFIG],
   findutils: [],
+  [FAMILY.GAWK]: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
   [FAMILY.HOSTCTL]: [],
@@ -306,6 +311,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   diffutils: [],
   [FAMILY.FASTFETCH]: [],
   findutils: [],
+  [FAMILY.GAWK]: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
   [FAMILY.HOSTCTL]: [],

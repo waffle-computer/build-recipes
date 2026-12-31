@@ -1,0 +1,21 @@
+{
+  "files": [
+    "dist/gawk.wasm",
+    "dist/gawk-program.json",
+    "dist/gawk.wasm.gz",
+    "dist/gawk.wasm.br",
+    "dist/gawk.fork.wasm",
+    "dist/gawk.fork.wasm.gz",
+    "dist/gawk.fork.wasm.br",
+    "dist/gawk.sizes.json",
+    "dist/THIRD_PARTY_NOTICES.txt"
+  ],
+  "programs": [
+    {
+      "id": "gawk",
+      "target": "wasm32-wasip1",
+      "path": "/usr/bin/gawk",
+      "aliases": ["/bin/gawk"]
+    }
+  ]
+}

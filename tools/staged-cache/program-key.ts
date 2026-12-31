@@ -306,6 +306,24 @@ export const familyKeySpecs: Readonly<Record<StagedProgramFamily, FamilyKeySpec>
       `packages/${FAMILY.FASTFETCH}`,
     ]),
   },
+  [FAMILY.GAWK]: {
+    family: FAMILY.GAWK,
+    targets: [wasiTarget],
+    needsCargo: false,
+    needsNativeCc: false,
+    needsBison: false,
+    needsCmakeNinja: false,
+    needsLocales: false,
+    needsPythonDriver: false,
+    requiredAnchors: ["setup-tools", "program-sdk", "program-optimizer", "wasi-libc-cache"],
+    trackedInputPaths: sharedBaseInputs.concat([
+      ".github/actions/ubuntu-main-archive",
+      "tools/pinned-source.ts",
+      // Both interpreters replay the same scripts.
+      "packages/awk/tests/awk-cases.ts",
+      "packages/gawk",
+    ]),
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     targets: [wasiTarget],

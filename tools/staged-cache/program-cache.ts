@@ -139,6 +139,15 @@ export const familySnapshotSpecs: Readonly<Record<StagedProgramFamily, FamilySna
     excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
     recreatePublic: false,
   },
+  [FAMILY.GAWK]: {
+    family: FAMILY.GAWK,
+    packageDir: "packages/gawk",
+    rawDir: "packages/gawk/.build",
+    rawPrograms: [{ name: FAMILY.GAWK, rawFile: "gawk.wasm" }],
+    usesLocales: false,
+    excludedDistFiles: ["dist/THIRD_PARTY_NOTICES.txt"],
+    recreatePublic: false,
+  },
   [FAMILY.DASH]: {
     family: FAMILY.DASH,
     packageDir: `packages/${FAMILY.DASH}`,

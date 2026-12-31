@@ -113,6 +113,13 @@ export const LINKED_ARTIFACTS: readonly LinkedRoute[] = [
     target: wasiTarget,
   },
   { id: "grep-freebsd-c", packageName: "grep", commands: ["grep"], target: wasiTarget },
+  {
+    id: "gawk-gnu-c",
+    packageName: FAMILY.GAWK,
+    commands: [FAMILY.GAWK],
+    target: wasiTarget,
+    forkProfile: FORK_PROFILE.CONTINUATION,
+  },
   { id: "awk-onetrueawk-c", packageName: "awk", commands: ["awk"], target: wasiTarget },
   {
     id: "diffutils-gnu-c",

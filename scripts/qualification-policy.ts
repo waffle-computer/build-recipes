@@ -467,6 +467,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: "/\n",
   }),
+  [FAMILY.GAWK]: hostedRunPolicy({
+    family: FAMILY.GAWK,
+    programId: FAMILY.GAWK,
+    path: "/usr/bin/gawk",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU Awk 5.4.2",
+  }),
   [FAMILY.GIT_WASI]: hostedRunPolicy({
     family: FAMILY.GIT_WASI,
     programId: "git",

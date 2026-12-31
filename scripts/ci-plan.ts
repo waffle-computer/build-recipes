@@ -6,6 +6,7 @@ import {
   BROWSER_ENGINES,
   CANONICAL_FAMILIES,
   expandRequiredProviderFamilies,
+  FAMILY,
   FAMILY_PAYLOAD_REQUIRES,
   GUEST_CRATES,
   type BrowserEngine,
@@ -75,9 +76,9 @@ export const CI_CONCURRENCY_BUDGET = {
   ciPairJobs: 1,
   ciBlenderJobs: 1,
   ciPeakSlots: 12,
-  ciTotalJobsFull: 36,
+  ciTotalJobsFull: 37,
   releasePeakSlots: 11,
-  releaseTotalJobsFull: 24,
+  releaseTotalJobsFull: 25,
 } as const
 
 const DOCS_ONLY_FILES = new Set(["README.md", "AGENTS.md", "LICENSE"])
@@ -373,6 +374,7 @@ function classifyPath(filePath: string, changes: ScopedChanges): ScopedPathResul
   const family = familyFromPath(filePath)
   if (family === null) return SCOPED_PATH.unknown
   changes.families.add(family)
+  if (filePath === "packages/awk/tests/awk-cases.ts") changes.families.add(FAMILY.GAWK)
   return SCOPED_PATH.matched
 }
 

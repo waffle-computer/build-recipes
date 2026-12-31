@@ -26,6 +26,7 @@ export const ONBOARDED_FAMILIES_LIST = [
   FAMILY.DIFFUTILS,
   FAMILY.FASTFETCH,
   FAMILY.FINDUTILS,
+  FAMILY.GAWK,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
   FAMILY.HOSTCTL,
@@ -243,6 +244,22 @@ export const FAMILY_LICENSE_METADATA: Readonly<Record<KnownFamily, FamilyLicense
       },
     ],
   },
+  [FAMILY.GAWK]: {
+    declaredSpdx:
+      "MIT AND GPL-3.0-or-later AND LGPL-2.1-or-later AND BSD-2-Clause AND BSD-3-Clause",
+    packageLicenseFiles: [
+      { sourceRelative: "LICENSE", publicFilename: "gawk-license-LICENSE.txt" },
+      {
+        sourceRelative: "licenses/LICENSE.GPL-3.0.txt",
+        publicFilename: "gawk-license-LICENSE.GPL-3.0.txt",
+      },
+      {
+        sourceRelative: "licenses/LICENSE.LGPL-2.1.txt",
+        publicFilename: "gawk-license-LICENSE.LGPL-2.1.txt",
+      },
+    ],
+    extraLicenseFiles: [],
+  },
   "git-wasi": {
     declaredSpdx: "GPL-2.0-only",
     packageLicenseFiles: [
@@ -359,6 +376,7 @@ export const FAMILY_BUILD_GATES: Readonly<Record<KnownFamily, readonly string[]>
   diffutils: ["diffutils:native-oracle", "diffutils:build", "diffutils:notices"],
   [FAMILY.FASTFETCH]: ["fastfetch:prepare", "fastfetch:build", "fastfetch:notices"],
   findutils: ["findutils:build", "findutils:notices"],
+  [FAMILY.GAWK]: ["gawk:prepare", "gawk:build", "gawk:notices"],
   "git-wasi": ["git-wasi:prepare", "git-wasi:native", "git-wasi:build", "git-wasi:notices"],
   grep: ["grep:build:native", "grep:build"],
   hostctl: ["hostctl:build", "hostctl:notices"],
@@ -425,6 +443,7 @@ export const FAMILY_VERIFY_GATES: Readonly<Record<KnownFamily, readonly string[]
     "findutils:test:packed:wasi",
     "findutils:typecheck",
   ],
+  [FAMILY.GAWK]: ["gawk:test:source", "gawk:test:wasi", "gawk:typecheck"],
   "git-wasi": [
     "git-wasi:test:source",
     "git-wasi:typecheck",
@@ -474,6 +493,7 @@ export const FAMILY_RESTORE_GATES: Readonly<Record<OnboardedFamily, readonly str
   diffutils: ["diffutils:staged-cache:restore", "diffutils:native-oracle", "diffutils:notices"],
   [FAMILY.FASTFETCH]: ["fastfetch:staged-cache:restore", "fastfetch:prepare", "fastfetch:notices"],
   findutils: ["findutils:staged-cache:restore", "findutils:notices"],
+  [FAMILY.GAWK]: ["gawk:staged-cache:restore", "gawk:prepare", "gawk:notices"],
   "git-wasi": ["git-wasi:staged-cache:restore", "git-wasi:prepare", "git-wasi:notices"],
   grep: ["grep:staged-cache:restore", "grep:build:native", "grep:notices"],
   hostctl: ["hostctl:staged-cache:restore", "hostctl:notices"],
@@ -495,6 +515,7 @@ export const FAMILY_EXTRA_EVIDENCE_FILES: Readonly<Record<KnownFamily, readonly 
   diffutils: ["dist/diffutils.sizes.json"],
   [FAMILY.FASTFETCH]: ["dist/fastfetch.sizes.json"],
   findutils: [],
+  [FAMILY.GAWK]: ["dist/gawk.sizes.json"],
   "git-wasi": ["dist/git.sizes.json", "dist/git.source.json"],
   grep: ["dist/grep.sizes.json"],
   hostctl: [],
@@ -873,6 +894,17 @@ function familyOwnUpstreams(
           "diffutils-license-LICENSE.LGPL-2.1.txt",
           "diffutils-license-LICENSE.LGPL-3.0.txt",
         ],
+      },
+    ]
+  }
+  if (family === FAMILY.GAWK) {
+    const { upstream } = raw as SingleUpstreamLock
+    return [
+      {
+        name: upstream.name,
+        version: upstream.version,
+        declaredSpdx: upstream.license,
+        licenseTextPaths: ["gawk-license-LICENSE.GPL-3.0.txt", "gawk-license-LICENSE.LGPL-2.1.txt"],
       },
     ]
   }

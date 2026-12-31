@@ -1,7 +1,8 @@
 import type { LinuxCase } from "../../../tools/acceptance/linux-cases.ts"
+import { FAMILY } from "../../../tools/release-schema.ts"
 import { awkCases, unsupportedCases } from "../../awk/tests/awk-cases.ts"
 
-const gawk = "gawk"
+const gawk = FAMILY.GAWK
 const utf8 = { LC_ALL: "C.UTF-8" }
 const existing = awkCases.map<LinuxCase>(({ name, args, files, stdin }) => ({
   name,
