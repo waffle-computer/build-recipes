@@ -53,6 +53,10 @@ const features: LinuxCase[] = [
     run: [{ argv: [gawk, "--csv", "{print NR,NF,$2}"], stdin: 'a,"x""y"\r\nb,"two\nlines"\r\n' }],
   },
   {
+    name: "hexadecimal floats and out-of-range integer conversions",
+    run: [{ argv: [gawk, 'BEGIN {printf "%a %.3F %A %x %o\\n", 8.0, 1.25, 11.5, 1e20, 1e20}'] }],
+  },
+  {
     name: "UTC leap day with strftime and mktime",
     run: [
       {

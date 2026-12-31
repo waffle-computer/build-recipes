@@ -673,6 +673,19 @@
       "files": []
     },
     {
+      "name": "hexadecimal floats and out-of-range integer conversions",
+      "definition": "7d466139f90d3bd9e9eed539a4cd21158ea7e3358d1a958b31ded2db0791a65d",
+      "run": [
+        {
+          "argv": ["gawk", "BEGIN {printf \"%a %.3F %A %x %o\\n\", 8.0, 1.25, 11.5, 1e20, 1e20}"],
+          "status": 0,
+          "stdout": "0x1p+3 1.250 0X1.7P+3 1e+20 1e+20\n",
+          "stderr": ""
+        }
+      ],
+      "files": []
+    },
+    {
       "name": "UTC leap day with strftime and mktime",
       "definition": "3b7b3b9b838f9b39a89b2f66da38e3ece592f1c3d8c91c9758b492652ad00f1e",
       "run": [

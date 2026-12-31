@@ -24,7 +24,8 @@ import { archive, prepareSource, root, upstream } from "./source.ts"
 
 const family = FAMILY.GAWK
 const recipe = { root: resolve(root, "../.."), waffle: runtimeBuildInputs().root }
-const profile = { profile: true, forkProfile: ForkProfileMode.Continuation } as const
+// Gawk uses fork for child pipes and getaddrinfo for /inet coprocesses.
+const profile = { profile: true, forkProfile: ForkProfileMode.Continuation, sockets: true } as const
 const wasm = `${family}.wasm`
 const PREPARE_ONLY = "--prepare-only"
 
@@ -40,7 +41,12 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       AR: join(config.sdk, "bin/llvm-ar"),
       RANLIB: join(config.sdk, "bin/llvm-ranlib"),
       CC: config.linker,
-      CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
+      // Both printf probes default to no when cross-compiling. Musl supports both formats.
+      CPPFLAGS: "-DPRINTF_HAS_A_FORMAT=1 -DPRINTF_HAS_F_FORMAT=1",
+      // Preserve the round-trip range check in printf.c before formatting oversized integers.
+      CFLAGS: target
+        .concat("-Oz", "-fno-strict-float-cast-overflow", config.cFlags, maps)
+        .join(" "),
       // The upstream Makefile repeats LDFLAGS three times. Link each profile object once.
       LIBS: config.cLinkFlags.concat(`-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`).join(" "),
     },

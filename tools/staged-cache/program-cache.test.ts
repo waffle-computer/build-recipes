@@ -201,9 +201,8 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
     expect(stagedProgramFamilies).toContain(FAMILY.GAWK)
-    expect(stagedProgramFamilies).toEqual(
-      CANONICAL_FAMILIES.filter((family) => family !== FAMILY.COREUTILS),
-    )
+    const staged: readonly string[] = stagedProgramFamilies
+    expect(staged).toEqual(CANONICAL_FAMILIES.filter((family) => family !== FAMILY.COREUTILS))
 
     const baseOpts = {
       root: REPO_ROOT,
