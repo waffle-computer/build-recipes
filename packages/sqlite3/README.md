@@ -19,7 +19,7 @@ Several processes can use one database. They exclude each other with `fcntl` loc
 - **`.timer`** shows elapsed time as user time.
 - **`.archive`** needs zlib and **`.load`** needs `dlopen`. Neither is in this build.
 - **`.sqliterc`** is read from `HOME`. Linux takes the home folder from the user database.
-- **Line editing** needs a library outside SQLite, so a terminal offers its own: Backspace, Ctrl-U and Ctrl-W, with no history.
+- **Line editing** needs a library outside SQLite, so a terminal offers its own: Backspace and Ctrl-U, with no history.
 
 ## Build and test
 
