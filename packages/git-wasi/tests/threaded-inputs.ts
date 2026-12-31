@@ -13,6 +13,17 @@ export const FILTER_CONFIG = [
   "-c",
   "filter.fixture.required=true",
 ]
+// Start on main with both filtered files committed. Only those two files change.
+export const REMOVE_FILTERED = [
+  ["checkout", "-q", "-b", "without-files"],
+  ["rm", "-q", "-f", "big.txt", "small.txt"],
+  ["commit", "-q", "-m", "remove files"],
+]
+export const SLOW_CHECKOUT = {
+  args: FILTER_CONFIG.concat("checkout", "main"),
+  env: { SLOW_SMUDGE: "1", GIT_PROGRESS_DELAY: "1" },
+  progress: "Updating files:  50% (1/2)\rUpdating files: 100% (2/2)\rUpdating files: 100% (2/2), done.",
+}
 export const CLONE_ARGS = [
   "-c",
   "pack.threads=2",

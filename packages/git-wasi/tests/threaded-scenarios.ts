@@ -7,6 +7,8 @@ import {
   FETCH_ARGS,
   FILTER_CONFIG,
   FILTER_FILES,
+  REMOVE_FILTERED,
+  SLOW_CHECKOUT,
   type EntryMaskValue,
 } from "./threaded-inputs.ts"
 
@@ -120,6 +122,34 @@ export const THREADED_SCENARIOS: readonly GitScenario[] = Object.values(EntryMas
         },
         { ...git("show", ":big.txt"), expectStdoutPrefix: "closed\n" },
       ]),
+    },
+    {
+      name: "checkout updates the terminal while smudge children run",
+      area: "filters",
+      steps: filterSetup.concat(
+        [git(...FILTER_CONFIG, "add", "."), git("commit", "-q", "-m", "filtered")],
+        REMOVE_FILTERED.map((args) => git(...args)),
+        [
+          {
+            ...git(...SLOW_CHECKOUT.args),
+            env: SLOW_CHECKOUT.env,
+            pty: true,
+            expectStdoutPrefix: SLOW_CHECKOUT.progress,
+            checkFiles: FILTER_FILES,
+          },
+          { ...git(...FILTER_CONFIG, "status"), env: { GIT_TEST_UF_DELAY_WARNING: "1" } },
+          {
+            ...git(...FILTER_CONFIG, "-c", "advice.statusUoption=false", "status"),
+            env: { GIT_TEST_UF_DELAY_WARNING: "1" },
+          },
+          {
+            ...git("log", "--graph", "--all", "--format=%s"),
+            env: { GIT_PAGER: FixtureName.PAGER },
+            pty: true,
+            markerFile: "/tmp/graph.txt",
+          },
+        ],
+      ),
     },
     transportScenario(1),
     preloadBoundary(),
