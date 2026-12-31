@@ -38,6 +38,9 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       AR: join(config.sdk, "bin", "llvm-ar"),
       RANLIB: join(config.sdk, "bin", "llvm-ranlib"),
       CC: config.linker,
+      // Gnulib mixes clock() into temporary names when getrandom is unavailable.
+      CPPFLAGS: "-D_WASI_EMULATED_PROCESS_CLOCKS",
+      LIBS: "-lwasi-emulated-process-clocks",
       CFLAGS: target.concat("-Oz", config.cFlags, maps).join(" "),
       LDFLAGS: target
         .concat(config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
