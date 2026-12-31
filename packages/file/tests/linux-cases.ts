@@ -5,7 +5,7 @@ const FOX = "The quick brown fox jumps over the lazy dog.\n"
 const TAR_BLOCK_BYTES = 512
 const SQLITE_HEADER_BYTES = 100
 const SQLITE_PAGE_BYTES = 4096
-const LARGE_LINES = 200_000
+const LARGE_LINES = 18_000
 
 /** Three times the sentence above, compressed on Linux by each format's own program. */
 export const packed = {
@@ -308,12 +308,13 @@ export const cases: readonly LinuxCase[] = [
     name: "large input",
     files: {
       text: Array.from({ length: LARGE_LINES }, (_, line) => `${line} ${FOX}`).join(""),
-      data: new Uint8Array(9_000_000).fill(0xff),
+      data: new Uint8Array(1_000_000).fill(0xff),
     },
     run: [
       { argv: ["file", "text", "data"] },
-      { argv: ["file", "-P", "bytes=20000000", "text", "data"] },
-      { argv: ["file", "-"], stdin: new Uint8Array(1_000_000).fill(0x20) },
+      { argv: ["file", "-P", "bytes=100000", "text", "data"] },
+      // More than the 7 MB that file reads of its input.
+      { argv: ["file", "-"], stdin: new Uint8Array(9_000_000).fill(0x20) },
     ],
   },
   {

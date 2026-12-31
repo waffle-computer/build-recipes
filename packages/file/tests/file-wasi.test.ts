@@ -88,7 +88,7 @@ async function compileDatabase(session: FamilyAcceptanceSession) {
   const compile = commandRequest(["file", "-C", "-m", "magic"], "/compile")
   expectExecution(await session.exec(compile), 0, "")
   const files = await session.filesystem.root("/")
-  const { bytes } = await files.readFile("/compile/magic.mgc")
+  const { bytes } = await files.readFile("/compile/magic.mgc", { maxBytes: database.bytes })
   await files.close()
   assert.equal(sha256Hex(bytes), database.sha256)
 }
