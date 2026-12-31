@@ -61,19 +61,37 @@ const configureOptions = [
 )
 
 /**
- * What the two programs use of upstream's `libcommon`. Make would compile all of it, and its part
- * for disks needs `ENOTBLK`, which wasi-libc doesn't have.
+ * The objects that the two programs use of upstream's libraries. Make would compile all of them, and
+ * the disk helpers in `libcommon` need `ENOTBLK`, which wasi-libc doesn't have. What is left out of
+ * `libsmartcols` are its filter expressions with their Bison parser.
  */
-const commonObjects = [
-  "buffer",
-  "color-names",
-  "debug",
-  "jsonwrt",
-  "mbsalign",
-  "strutils",
-  "strv",
-  "ttyutils",
-].map((name) => `lib/libcommon_la-${name}.lo`)
+const libraryObjects = {
+  am_libcommon_la_OBJECTS: [
+    "buffer",
+    "color-names",
+    "debug",
+    "jsonwrt",
+    "mbsalign",
+    "strutils",
+    "strv",
+    "ttyutils",
+  ].map((name) => `lib/libcommon_la-${name}.lo`),
+  am_libsmartcols_la_OBJECTS: [
+    "calculate",
+    "cell",
+    "column",
+    "grouping",
+    "init",
+    "iter",
+    "line",
+    "print",
+    "print-api",
+    "symbols",
+    "table",
+    "version",
+    "walk",
+  ].map((name) => `libsmartcols/src/la-${name}.lo`),
+}
 
 interface Toolchain {
   readonly options: readonly string[]
@@ -111,8 +129,10 @@ function compile(
     const env = { ...process.env, ...toolchain.env(source, build) }
     const options = { cwd: build, env, stdio: "inherit" } as const
     execFileSync(join(source, "configure"), configureOptions.concat(toolchain.options), options)
-    const objects = `am_libcommon_la_OBJECTS=${commonObjects.join(" ")}`
-    execFileSync("make", ["-j3", objects].concat(programs), options)
+    const objects = Object.entries(libraryObjects).map(
+      ([name, files]) => `${name}=${files.join(" ")}`,
+    )
+    execFileSync("make", ["-j3"].concat(objects, programs), options)
     for (const program of programs) keep(program, join(build, program))
   } finally {
     rmSync(build, { recursive: true, force: true })

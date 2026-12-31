@@ -195,6 +195,10 @@ function familyOwnArchives(
   if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }
+  if (family === FAMILY.UTIL_LINUX) {
+    const { archive } = (lock as { upstream: { archive: PinnedUpstreamArchive } }).upstream
+    return [{ ...archive, bytes: assertPositiveArchiveBytes(archive.bytes, family) }]
+  }
   const { upstream } = lock as { readonly upstream: Readonly<Record<string, ArchivePin>> }
   return pinnedArchives(family, upstream)
 }
