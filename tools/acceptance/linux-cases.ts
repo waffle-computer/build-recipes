@@ -191,7 +191,7 @@ export async function describeFolder(
     firstNames.set(inode, path)
     const time = mtimeNs >= first && mtimeNs <= last ? "" : ` time ${mtimeNs}`
     const head = `${kind} ${(mode & RIGHTS).toString(8)}${time}`
-    if (kind === "symlink") return `${head} ${textOf(await folder.readlink(path))}`
+    if (kind === "symlink") return `${head} ${JSON.stringify(textOf(await folder.readlink(path)))}`
     // Opening a FIFO would wait for somebody at its other end.
     if (kind !== "file") return head
     return `${head} ${JSON.stringify(await recordedText(await folder.read(path, size)))}`
