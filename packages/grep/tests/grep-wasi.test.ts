@@ -15,12 +15,14 @@ import {
   type FamilyAcceptanceSession,
 } from "../../../tools/acceptance/session.ts"
 import { memoryForProgram } from "../../../tools/program-wasi-command.ts"
+import { grepLinuxCases } from "../../../tools/browser/grep-acceptance.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
+import artifacts from "../package-artifacts.json" with { type: "json" }
 
 const grep = loadStagedProgramPackage({
   name: "grep",
   distDir: new URL("../dist", import.meta.url).pathname,
-  programs: [{ id: "grep", path: "/usr/bin/grep", aliases: ["/bin/grep"] }],
+  programs: artifacts.programs,
 })
 
 const decoder = new TextDecoder()
@@ -902,6 +904,7 @@ test("FreeBSD grep WASI binary passes core usage cases, real-world flags, EISDIR
       packages: [],
       launcher: launcherPackage(),
       cases: [
+        grepLinuxCases,
         {
           name: "core grep usage contract",
           family: "grep",

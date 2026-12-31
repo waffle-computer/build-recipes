@@ -12,7 +12,15 @@
       "id": "grep",
       "target": "wasm32-wasip1",
       "path": "/usr/bin/grep",
-      "aliases": ["/bin/grep"]
+      "aliases": [
+        "/bin/grep",
+        "/bin/egrep",
+        "/usr/bin/egrep",
+        "/bin/fgrep",
+        "/usr/bin/fgrep",
+        "/bin/rgrep",
+        "/usr/bin/rgrep"
+      ]
     }
   ]
 }

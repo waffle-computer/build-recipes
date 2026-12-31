@@ -1,0 +1,335 @@
+{
+  "source": "94de48e6ebd4094a3ef322a4770647aadb6a84159ca7e52fb5ba660aa1ad50db",
+  "cases": [
+    {
+      "name": "one pattern, three answers",
+      "run": [
+        {
+          "argv": ["grep", "-n", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "1:a.+c\n3:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "-n", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "1:a.+c\n2:abbc\n3:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-n", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "1:a.+c\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "lines": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\""
+      }
+    },
+    {
+      "name": "alternation, groups and anchors from standard input",
+      "run": [
+        {
+          "argv": ["grep", "^(a|b)$"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "^(a|b)$"],
+          "status": 0,
+          "stdout": "a\nb\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "^(a|b)$"],
+          "status": 0,
+          "stdout": "^(a|b)$\n",
+          "stderr": ""
+        }
+      ],
+      "files": {}
+    },
+    {
+      "name": "a later option overrules the name",
+      "run": [
+        {
+          "argv": ["egrep", "-F", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "a.+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "-G", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "a.+c\nab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-E", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "a.+c\nabbc\nab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-G", "a.+c", "lines"],
+          "status": 0,
+          "stdout": "a.+c\nab+c\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "lines": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\""
+      }
+    },
+    {
+      "name": "patterns from a file",
+      "run": [
+        {
+          "argv": ["grep", "-o", "-f", "patterns", "lines"],
+          "status": 0,
+          "stdout": ".+\nb+\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "-o", "-f", "patterns", "lines"],
+          "status": 0,
+          "stdout": "a.+c\nabbc\nab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-o", "-f", "patterns", "lines"],
+          "status": 0,
+          "stdout": ".+\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "lines": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\"",
+        "patterns": "file 644 time 1767323045 \"b{2}\\n.+\\n\""
+      }
+    },
+    {
+      "name": "no match, a missing file, no pattern and the version",
+      "run": [
+        {
+          "argv": ["egrep", "absent", "lines"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "abbc", "missing", "lines"],
+          "status": 2,
+          "stdout": "lines:abbc\n",
+          "stderr": "egrep: missing: No such file or directory\n"
+        },
+        {
+          "argv": ["egrep"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "usage: egrep [-abcDEFGHhIiLlmnOopqRSsUVvwxz] [-A num] [-B num] [-C num]\n\t[-e pattern] [-f file] [--binary-files=value] [--color=when]\n\t[--context=num] [--directories=action] [--label] [--line-buffered]\n\t[--null] [pattern] [file ...]\n"
+        },
+        {
+          "argv": ["egrep", "-V"],
+          "status": 0,
+          "stdout": "egrep (BSD grep, GNU compatible) 2.6.0-FreeBSD\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "absent", "lines"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "abbc", "missing", "lines"],
+          "status": 2,
+          "stdout": "lines:abbc\n",
+          "stderr": "fgrep: missing: No such file or directory\n"
+        },
+        {
+          "argv": ["fgrep"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "usage: fgrep [-abcDEFGHhIiLlmnOopqRSsUVvwxz] [-A num] [-B num] [-C num]\n\t[-e pattern] [-f file] [--binary-files=value] [--color=when]\n\t[--context=num] [--directories=action] [--label] [--line-buffered]\n\t[--null] [pattern] [file ...]\n"
+        },
+        {
+          "argv": ["fgrep", "-V"],
+          "status": 0,
+          "stdout": "fgrep (BSD grep, GNU compatible) 2.6.0-FreeBSD\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rgrep", "absent", "lines"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        },
+        {
+          "argv": ["rgrep", "abbc", "missing", "lines"],
+          "status": 2,
+          "stdout": "lines:abbc\n",
+          "stderr": "rgrep: missing: No such file or directory\n"
+        },
+        {
+          "argv": ["rgrep"],
+          "status": 2,
+          "stdout": "",
+          "stderr": "usage: rgrep [-abcDEFGHhIiLlmnOopqRSsUVvwxz] [-A num] [-B num] [-C num]\n\t[-e pattern] [-f file] [--binary-files=value] [--color=when]\n\t[--context=num] [--directories=action] [--label] [--line-buffered]\n\t[--null] [pattern] [file ...]\n"
+        },
+        {
+          "argv": ["rgrep", "-V"],
+          "status": 0,
+          "stdout": "rgrep (BSD grep, GNU compatible) 2.6.0-FreeBSD\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "lines": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\""
+      }
+    },
+    {
+      "name": "binary input",
+      "run": [
+        {
+          "argv": ["grep", "a.+c", "blob"],
+          "status": 0,
+          "stdout": "Binary file blob matches\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-a", "-c", "a.+c", "blob"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "a.+c", "blob"],
+          "status": 0,
+          "stdout": "Binary file blob matches\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["egrep", "-a", "-c", "a.+c", "blob"],
+          "status": 0,
+          "stdout": "2\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "a.+c", "blob"],
+          "status": 0,
+          "stdout": "Binary file blob matches\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-a", "-c", "a.+c", "blob"],
+          "status": 0,
+          "stdout": "1\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "blob": "file 644 time 1767323045 \"a.+c\\u0000\\u0001\\nabbc\\u0000\\n\""
+      }
+    },
+    {
+      "name": "large input",
+      "run": [
+        {
+          "argv": ["egrep", "ab(3|5)c$", "large"],
+          "status": 0,
+          "stdout": "179675 bytes, sha256 7dbe274bf27a361b481069f742532b10bb4dbbc838f99a9b406463757fcf13d1",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "99 a.+c", "large"],
+          "status": 0,
+          "stdout": "6289 bytes, sha256 9bc41729898be78af63f5cb7b45003104361c6d0ff71f0ba250e5cffcecd9a85",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-c", "ab(3|5)c", "large"],
+          "status": 1,
+          "stdout": "0\n",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "large": "file 644 time 1767323045 \"628890 bytes, sha256 f5fdd9ecdb2ff3dafa4397bb82b5e757e8255543ae451cde973593beafbd1a59\""
+      }
+    },
+    {
+      "name": "odd file names",
+      "run": [
+        {
+          "argv": ["egrep", "-H", "b{2}", "--", "-v", "two words\nand a line"],
+          "status": 0,
+          "stdout": "-v:abbc\ntwo words\nand a line:abbc\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["fgrep", "-l", "--null", ".+", "--", "-v", "two words\nand a line"],
+          "status": 0,
+          "stdout": "-v\u0000two words\nand a line\u0000",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "-v": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\"",
+        "two words\nand a line": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\""
+      }
+    },
+    {
+      "name": "rgrep reads folders and follows links as grep -R does",
+      "run": [
+        {
+          "argv": ["rgrep", "a.+c", "tree"],
+          "status": 0,
+          "stdout": "tree/deep/er/lines:a.+c\ntree/deep/er/lines:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-R", "a.+c", "tree"],
+          "status": 0,
+          "stdout": "tree/deep/er/lines:a.+c\ntree/deep/er/lines:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-r", "a.+c", "tree"],
+          "status": 0,
+          "stdout": "tree/deep/er/lines:a.+c\ntree/deep/er/lines:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["rgrep", "a.+c", "links"],
+          "status": 0,
+          "stdout": "links/there:a.+c\nlinks/there:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-R", "a.+c", "links"],
+          "status": 0,
+          "stdout": "links/there:a.+c\nlinks/there:ab+c\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["grep", "-r", "a.+c", "links"],
+          "status": 1,
+          "stdout": "",
+          "stderr": ""
+        }
+      ],
+      "files": {
+        "links": "folder",
+        "links/there": "link ../tree/deep/er/lines",
+        "tree": "folder",
+        "tree/deep": "folder",
+        "tree/deep/er": "folder",
+        "tree/deep/er/lines": "file 644 time 1767323045 \"a.+c\\nabbc\\nab+c\\n\"",
+        "tree/deep/other": "file 644 time 1767323045 \"nothing\\n\""
+      }
+    }
+  ]
+}

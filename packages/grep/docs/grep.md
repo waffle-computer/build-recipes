@@ -1,6 +1,6 @@
 # Grep
 
-`@waffle-os/grep` compiles upstream FreeBSD `usr.bin/grep` `2.6.0-FreeBSD` to `wasm32-wasip1` against Waffle's patched `wasi-libc` sysroot. `sources.lock.json` pins its BSD-2-Clause source files and checksums. Import `grep` from `@waffle-os/grep` and pass it to `installPrograms` from `@waffle-os/runtime/programs` to register `/usr/bin/grep` and `/bin/grep` and run the WASI binary.
+`@waffle-os/grep` compiles upstream FreeBSD `usr.bin/grep` `2.6.0-FreeBSD` to `wasm32-wasip1` against Waffle's patched `wasi-libc` sysroot. `sources.lock.json` pins its BSD-2-Clause source files and checksums. Import `grep` from `@waffle-os/grep` and pass it to `installPrograms` from `@waffle-os/runtime/programs` to register `grep`, `egrep`, `fgrep` and `rgrep` in `/usr/bin` and `/bin` and run the WASI binary.
 
 ## Supported capabilities
 
