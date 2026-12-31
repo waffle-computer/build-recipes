@@ -184,12 +184,13 @@ describe("data that the package ships beside the program", () => {
 
   test("needs its notices, and keeps them when the list is recorded again", () => {
     expect(verify).toThrow(/notices in the compiled files of example changed/)
-    for (const _ of [1, 2]) {
-      record()
-      expect(verify).not.toThrow()
-      expect(compiledSourceNotices(upstream)).toContain("Copyright 2005 Table")
-      expect(compiledSourceNotices(upstream)).toContain("Copyright 2006 Extra")
-    }
+    record()
+    const notices = compiledSourceNotices(upstream)
+    expect(notices).toContain("Copyright 2005 Table")
+    expect(notices).toContain("Copyright 2006 Extra")
+    record()
+    expect(compiledSourceNotices(upstream)).toBe(notices)
+    expect(verify).not.toThrow()
     expect(readTracedSources(upstream).files).toEqual(["lib/one.c", "lib/one.h"])
   })
 
