@@ -6,6 +6,8 @@ Upstream installs `gunzip` and `zcat` as shell scripts that start `gzip`. The bu
 
 `zdiff`, `zgrep`, `zless` and the other scripts are not included.
 
+When a later member of an archive has a damaged header, gzip 1.15 keeps only the output before it and still deletes the archive, so use `-k` to keep the archive ([repaired upstream](https://cgit.git.savannah.gnu.org/cgit/gzip.git/commit/?id=56af1fcb2681f267c6b3a5c9cb52278c0ac33655) after 1.15).
+
 ## Build and verify
 
 ```sh
