@@ -18,7 +18,6 @@ import {
   releaseDownload,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
   type WasiBuildRecipe,
@@ -26,6 +25,7 @@ import {
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { programBuildConfiguration } from "../../../tools/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import {
@@ -351,7 +351,7 @@ export async function buildWasi(options: TarWasiBuildOptions = {}): Promise<{
   const execute = options.execute ?? run
   const verify = options.verify ?? verifyLinkedInventoryArtifacts
   const libarchiveSource = options.libarchiveSourceRoot ?? libarchiveSourceRoot
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [sysrootCmd, sysrootArgs] = wasiSysrootCommand(recipe)
   execute(sysrootCmd, sysrootArgs, recipe.root)
   const zlib = await (options.zlib ?? (() => sharedZlib(wasiTarget)))()

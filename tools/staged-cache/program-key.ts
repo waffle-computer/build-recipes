@@ -216,6 +216,7 @@ const sharedBaseInputs: readonly string[] = [
   "tools/linked-imports",
   "tools/program-admission.ts",
   "tools/program-notices.ts",
+  "tools/program-stack.ts",
   "tools/payloads",
   "tools/runtime-bootstrap.ts",
   "tools/script-templates.ts",
@@ -225,6 +226,7 @@ const sharedBaseInputs: readonly string[] = [
   "tools/threads/function-names.ts",
   "tools/threads/usual-forks.ts",
   "tools/wafflify-cli.ts",
+  "tools/wasm-reader.ts",
   "tools/licenses",
 ]
 

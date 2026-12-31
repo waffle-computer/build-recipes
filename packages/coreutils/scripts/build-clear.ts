@@ -21,7 +21,6 @@ import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   wasiTarget,
   type WasiBuildRecipe,
@@ -31,6 +30,7 @@ import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-down
 import { pinnedArchive } from "../../../tools/offline/upstream-archives.ts"
 import clearProvenance from "../provenance/clear.source.json" with { type: "json" }
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { familyRecipe, packageRoot, releaseDirectory, workspaceRoot } from "./build-config.ts"
 import { stageFamilyPrograms } from "./build-family.ts"
@@ -412,7 +412,7 @@ interface ClearBuildPaths {
 /** The compiler and configure environment the ncurses WASI build runs under. */
 function clearWasiEnvironment(
   config: Pick<
-    ReturnType<typeof wasiBuildConfiguration>,
+    ReturnType<typeof programBuildConfiguration>,
     "sysroot" | "sdk" | "linker" | "cFlags" | "cLinkFlags"
   >,
   paths: ClearBuildPaths,
@@ -488,7 +488,7 @@ export async function buildClear(options: ClearBuildOptions = {}): Promise<strin
   const execute = options.execute ?? runCommand
   const verifier = options.verifier ?? verifyWasiGuest
   const oracleBinDir = options.oracleBinDir ?? (await ensureNativeClearOracle()).binDir
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, { cwd: recipe.root, inherit: true })
 

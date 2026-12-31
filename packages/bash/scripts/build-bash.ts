@@ -48,6 +48,7 @@ export const bashReleaseDir = resolve(monorepoRoot, bashTargetDir, wasiTarget, "
 export const nativeBashBinary = resolve(bashPackageRoot, ".build/native/bash")
 
 const BASH_MAX_MEMORY_BYTES = 268_435_456
+/** As on Linux: a script's own nested functions and substitutions decide how deep the shell goes. */
 const BASH_STACK_SIZE_BYTES = 8_388_608
 const BUILD_PARALLELISM = "8"
 const DEFAULT_TIMEOUT_SECONDS = 600

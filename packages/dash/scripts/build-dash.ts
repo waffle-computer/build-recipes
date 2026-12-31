@@ -48,6 +48,7 @@ export const dashReleaseDir = resolve(monorepoRoot, dashTargetDir, wasiTarget, "
 export const nativeDashBinary = resolve(dashPackageRoot, ".build/native/dash")
 
 const DASH_MAX_MEMORY_BYTES = 268_435_456
+/** As on Linux: a script's own nested functions and substitutions decide how deep the shell goes. */
 const DASH_STACK_SIZE_BYTES = 8_388_608
 /** Shell loops run inside dash itself, so it is compiled for speed instead of size. */
 const DASH_OPTIMIZATION = "-O3"

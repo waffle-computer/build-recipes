@@ -27,6 +27,7 @@ import {
   verifyLinkedInventoryArtifacts,
 } from "../../../tools/linked-artifacts.ts"
 import { configArchive, configFilename } from "../../../tools/payloads/stock-config.ts"
+import { PROGRAM_STACK_LINK_FLAG } from "../../../tools/program-stack.ts"
 import { BTOP_PROGRAM_ID, FAMILY, STOCK_CONFIGS } from "../../../tools/release-schema.ts"
 import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
@@ -85,6 +86,7 @@ function compile(source: string, sysroot: string, sdk: string, pages: number, ou
     `-DCMAKE_TOOLCHAIN_FILE=${join(recipe.waffle, "cmake/waffle-toolchain.cmake")}`,
     "-DCMAKE_POLICY_DEFAULT_CMP0137=NEW",
     "-DCMAKE_BUILD_TYPE=Release",
+    `-DCMAKE_EXE_LINKER_FLAGS=${PROGRAM_STACK_LINK_FLAG}`,
     `-DWAFFLE_SDK_PATH=${sdk}`,
     `-DWAFFLE_SYSROOT=${sysroot}`,
     `-DWAFFLE_TARGET=${target}`,

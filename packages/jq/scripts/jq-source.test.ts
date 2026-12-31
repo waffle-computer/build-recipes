@@ -5,6 +5,7 @@ import { resolve } from "node:path"
 import { test } from "node:test"
 import { type WasiGuestVerification } from "@waffle-os/runtime/tooling"
 import { wasiLibcLicenseTexts } from "../../../tools/notices/library-notices.ts"
+import { PROGRAM_STACK_LINK_FLAG } from "../../../tools/program-stack.ts"
 import {
   createReceiptedWasiRecipe,
   expectedCompileFlags,
@@ -15,7 +16,6 @@ import {
   jqDepthMacros,
   jqWasiDepthLimit,
   jqWasiMaxMemoryBytes,
-  jqWasiStackSizeBytes,
   packageRoot,
   source,
   sourceLock,
@@ -141,7 +141,7 @@ test("build recipe compiles upstream jq with shared K2 cwd routing and bounded W
   const ldflags = configure.env.LDFLAGS ?? ""
   assert.equal(ldflags.split(" ").filter((flag) => flag === "--no-wasm-opt").length, 1)
   assert.ok(ldflags.includes(`-Wl,--max-memory=${jqWasiMaxMemoryBytes}`))
-  assert.ok(ldflags.includes(`-Wl,-z,stack-size=${jqWasiStackSizeBytes}`))
+  assert.ok(ldflags.includes(PROGRAM_STACK_LINK_FLAG))
   assert.ok(ldflags.includes("-lwasi-emulated-signal"))
   assert.ok(ldflags.includes(`-Wl,${fixture.config.processObject}`))
   assert.ok(cflags.includes(expectedCompileFlags.join(" ")))

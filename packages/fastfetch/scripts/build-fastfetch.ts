@@ -16,7 +16,6 @@ import {
   PROGRAM_MAX_MEMORY_BYTES,
   runtimeBuildInputs,
   stageProgram,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
 } from "@waffle-os/runtime/tooling"
 import {
@@ -26,6 +25,7 @@ import {
 } from "../../../tools/linked-artifacts.ts"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { configArchive, configFilename } from "../../../tools/payloads/stock-config.ts"
+import { programBuildConfiguration } from "../../../tools/program-stack.ts"
 import { FAMILY, STOCK_CONFIGS } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { root, prepareSource, upstream } from "./source.ts"
@@ -36,7 +36,11 @@ const features = ["IMAGE_LOGO", "ZLIB", "THREADS", "WORDEXP", "LUA", "LIBZFS", "
 const wasm = "fastfetch.wasm"
 const mode = { raw: "raw-only", prepare: "prepare-only" } as const
 
-function compile(source: string, config: ReturnType<typeof wasiBuildConfiguration>, out: string) {
+function compile(
+  source: string,
+  config: ReturnType<typeof programBuildConfiguration>,
+  out: string,
+) {
   const build = mkdtempSync(join(tmpdir(), "fastfetch-"))
   try {
     // version.c uses __DATE__ and __TIME__. Use the release commit time for both links.
@@ -109,7 +113,10 @@ async function build() {
     const [cmd, args] = wasiSysrootCommand(recipe)
     execFileSync(cmd, args, { cwd: recipe.root, stdio: "inherit" })
   }
-  const config = wasiBuildConfiguration({ ...recipe, sysroot: values.sysroot }, { profile: true })
+  const config = programBuildConfiguration(
+    { ...recipe, sysroot: values.sysroot },
+    { profile: true },
+  )
   const out = values.out ?? join(root, ".build", wasm)
   compile(source, config, out)
   const route = findLinkedRoute(family, family)

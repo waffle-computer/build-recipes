@@ -16,7 +16,6 @@ import { pathToFileURL } from "node:url"
 import {
   stageProgram,
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiBuildEnvironment,
   wasiTarget,
   type ProgramPreparation,
@@ -24,6 +23,7 @@ import {
 } from "@waffle-os/runtime/tooling"
 import { CHECKOUT_PATH_MAP } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readOrDownloadPinnedArchive } from "../../../tools/offline/archive-download.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
@@ -114,7 +114,7 @@ export async function buildDiffutils(options: DiffutilsBuildOptions = {}) {
   const execute = options.execute ?? execFileSync
   const verifier = options.verifier ?? verifyWasiGuest
   await prepare()
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const inherited = wasiBuildEnvironment(recipe, ".build/diffutils", { profile: true })
   const targetFlags = `--target=${wasiTarget} --sysroot=${config.sysroot}`
   const ldFlags = [targetFlags, "-Wl,--max-memory=268435456"]
@@ -199,7 +199,7 @@ function stageGuest(
 
 export async function stageDiffutils() {
   mkdirSync(resolve(packageRoot, "dist"), { recursive: true })
-  const config = wasiBuildConfiguration(familyRecipe, { profile: true })
+  const config = programBuildConfiguration(familyRecipe, { profile: true })
   const programs = await withPinnedProgramPreparation((prepare) => ({
     diff: stageGuest("diff", config.sdk, prepare("diff")),
     cmp: stageGuest("cmp", config.sdk, prepare("cmp")),

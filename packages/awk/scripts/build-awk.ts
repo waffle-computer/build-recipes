@@ -7,12 +7,12 @@ import { pathToFileURL } from "node:url"
 import {
   stageProgram,
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiSysrootCommand,
   type WasiBuildRecipe,
 } from "@waffle-os/runtime/tooling"
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
+import { programBuildConfiguration } from "../../../tools/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
 import { familyRecipe, packageRoot, releaseDirectory, scratchRoot } from "./build-config.ts"
@@ -112,7 +112,7 @@ export function buildAwkWasi(source: string, options: AwkWasiBuildOptions = {}):
   const recipe = options.recipe ?? familyRecipe
   const execute = options.execute ?? run
   const verifier = options.verifier ?? verifyWasiGuest
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const [command, args] = wasiSysrootCommand(recipe)
   execute(command, args, recipe.root)
   const guest = resolve(options.releaseDir ?? releaseDirectory, "awk.wasm")
@@ -138,7 +138,7 @@ async function stage(guest: string): Promise<void> {
   const directory = resolve(packageRoot, "dist")
   mkdirSync(directory, { recursive: true })
   const output = resolve(directory, "awk.wasm")
-  const config = wasiBuildConfiguration(familyRecipe, { profile: true })
+  const config = programBuildConfiguration(familyRecipe, { profile: true })
   const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, output, { sdk: config.sdk, profile: "shared" }, undefined, {
       prepare: prepare("awk"),

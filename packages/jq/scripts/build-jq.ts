@@ -18,7 +18,6 @@ import {
   releaseDownload,
   stageProgram,
   verifyWasiGuest,
-  wasiBuildConfiguration,
   wasiBuildEnvironment,
   wasiTarget,
   type WasiBuildRecipe,
@@ -26,6 +25,7 @@ import {
 import { cPathMap } from "../../../tools/offline/build-paths.ts"
 import { familyUpstream, verifyCompiledNotices } from "../../../tools/notices/compiled-sources.ts"
 import { verifyLinkedInventoryArtifacts } from "../../../tools/linked-artifacts.ts"
+import { programBuildConfiguration } from "../../../tools/program-stack.ts"
 import { FAMILY } from "../../../tools/release-schema.ts"
 import { readPinnedUpstreamArchive } from "../../../tools/runtime-bootstrap.ts"
 import { withPinnedProgramPreparation } from "../../../tools/wafflify-cli.ts"
@@ -37,7 +37,6 @@ import {
   jqDepthMacros,
   jqWasiDepthLimit,
   jqWasiMaxMemoryBytes,
-  jqWasiStackSizeBytes,
   packageRoot,
   source,
   sourceIdentity,
@@ -179,7 +178,6 @@ function jqCompilerFlags(
   const ldflags = [
     targetFlags,
     `-Wl,--max-memory=${jqWasiMaxMemoryBytes}`,
-    `-Wl,-z,stack-size=${jqWasiStackSizeBytes}`,
     "-lwasi-emulated-signal",
   ]
     .concat(libtoolLinkFlags(cLinkFlags))
@@ -197,7 +195,7 @@ export async function buildJq(options: JqBuildOptions = {}): Promise<string> {
   const jobs = options.jobs ?? 4
 
   await prepare(sourceDir)
-  const config = wasiBuildConfiguration(recipe, { profile: true })
+  const config = programBuildConfiguration(recipe, { profile: true })
   const inherited = wasiBuildEnvironment(recipe, targetDirectory, { profile: true })
   const { cflags, ldflags } = jqCompilerFlags(
     sourceDir,
@@ -259,7 +257,7 @@ export async function buildJq(options: JqBuildOptions = {}): Promise<string> {
 
 export async function stageJq(guest = guestBinary, distDirectory = resolve(packageRoot, "dist")) {
   mkdirSync(distDirectory, { recursive: true })
-  const config = wasiBuildConfiguration(familyRecipe, { profile: true })
+  const config = programBuildConfiguration(familyRecipe, { profile: true })
   const destination = resolve(distDirectory, "jq.wasm")
   const derivation = await withPinnedProgramPreparation((prepare) =>
     stageProgram(guest, destination, { sdk: config.sdk, profile: "shared" }, undefined, {

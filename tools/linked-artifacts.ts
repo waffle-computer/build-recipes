@@ -21,6 +21,7 @@ import {
   HOSTCTL_PROGRAM_ID,
   INIT_PROGRAM_ID,
 } from "./release-schema.ts"
+import { verifyProgramStack } from "./program-stack.ts"
 import { linkedImports } from "./linked-imports/programs.ts"
 
 const WASM_JS_KIND = {
@@ -276,6 +277,8 @@ function verifyRouteImports(route: LinkedRoute, filePath: string, commandName?: 
   assert.ok(expected, `Missing import contract for ${key}`)
   const actual = fnImports.map((entry) => `${entry.module}.${entry.name}`).toSorted()
   assert.deepEqual(actual, expected, `Retained function imports of ${key}`)
+
+  verifyProgramStack(bytes, filePath)
 
   const threaded = fnImports.some(
     (entry) => entry.module === WASM_MODULE_NAME.WASI && entry.name === WASI_THREAD_SPAWN,
