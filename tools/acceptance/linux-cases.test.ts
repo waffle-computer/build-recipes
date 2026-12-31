@@ -34,11 +34,14 @@ const session: FamilyAcceptanceSession = {
   },
 }
 
+/** Longer than the page API reads without being asked for more. */
+const LONG = "x".repeat(2 ** 20 + 1)
+
 const cases: LinuxCase[] = [
   {
     name: "copy",
     files: {
-      "folder/long": "x".repeat(5000),
+      "folder/long": LONG,
       link: { link: "folder/long" },
       script: { text: "true\n", mode: 0o750 },
     },
@@ -51,7 +54,7 @@ const recorded: RecordedCase = {
   run: [{ argv: ["copy", "-"], status: STATUS, stdout: "\u00ff\n", stderr: "copied\n" }],
   files: {
     folder: "folder",
-    "folder/long": `file 644 time ${FIXTURE_TIME_SECONDS} "5000 bytes, sha256 ${new Bun.CryptoHasher("sha256").update("x".repeat(5000)).digest("hex")}"`,
+    "folder/long": `file 644 time ${FIXTURE_TIME_SECONDS} "${LONG.length} bytes, sha256 ${new Bun.CryptoHasher("sha256").update(LONG).digest("hex")}"`,
     link: "link folder/long",
     new: 'file 644 "text\\n"',
     script: `file 750 time ${FIXTURE_TIME_SECONDS} "true\\n"`,
@@ -84,7 +87,7 @@ test.each<[string, RecordedCase]>([
   ["content", withFiles({ new: 'file 644 "test\\n"' })],
   [
     "long content",
-    withFiles({ "folder/long": recorded.files["folder/long"]!.replace("5000", "4999") }),
+    withFiles({ "folder/long": recorded.files["folder/long"]!.replace(`${LONG.length}`, "4999") }),
   ],
   ["rights", withFiles({ script: recorded.files.script!.replace("750", "755") })],
   ["time", withFiles({ script: recorded.files.script!.replace(/time \d+/, "time 1") })],
