@@ -15,7 +15,6 @@ export const stagedProgramFamilies = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
-  FAMILY.GREP_GNU,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,

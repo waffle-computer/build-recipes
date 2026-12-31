@@ -1,6 +1,6 @@
 import type { LinuxCase, LinuxCommand } from "../../../tools/acceptance/linux-cases.ts"
 
-const command = (...args: string[]): LinuxCommand => ({ argv: ["grep-gnu", ...args] })
+const command = (...args: string[]): LinuxCommand => ({ argv: ["grep", ...args] })
 const utf8 = (...args: string[]): LinuxCommand => ({
   ...command(...args),
   env: { LC_ALL: "C.UTF-8" },
@@ -30,6 +30,27 @@ export const cases: readonly LinuxCase[] = [
       utf8("-oP", "(?<=caf)\\X", "words"),
       utf8("-iP", "^élodie$", "words"),
       utf8("-Fi", "é", "words"),
+    ],
+  },
+  {
+    name: "basic, extended and fixed interpretations of one pattern",
+    files: { lines: "a.+c\nabbc\nab+c\n", patterns: "b{2}\n.+\n" },
+    run: [
+      command("-n", "a.+c", "lines"),
+      command("-nE", "a.+c", "lines"),
+      command("-nF", "a.+c", "lines"),
+      command("-Eo", "-f", "patterns", "lines"),
+      command("-Fo", "-f", "patterns", "lines"),
+    ],
+  },
+  {
+    name: "numbered matches, fixed literals, quiet success and no match on stdin",
+    run: [
+      { ...command("-nvi", "hit"), stdin: "hit\nMISS\nHIT\n" },
+      { ...command("-nE", "^(ab)+$"), stdin: "ab\nabab\na+b\n" },
+      { ...command("-Fin", "a+b"), stdin: "a+b\naaab\nA+B\n" },
+      { ...command("-q", "needle"), stdin: "alpha\nneedle\nomega\n" },
+      { ...command("missing"), stdin: "alpha\nbeta\n" },
     ],
   },
   {

@@ -286,7 +286,7 @@ interface LinkedLibraryDeclaration {
 }
 
 /** The release and commit of the wasi-libc that the pinned runtime ships and every guest links. */
-export function pinnedWasiLibcVersion(): string {
+function pinnedWasiLibcVersion(): string {
   const pin = readWasiLibcPin(runtimeBuildInputs().root)
   return `${pin.tag}+${pin.commit.slice(0, 12)}`
 }

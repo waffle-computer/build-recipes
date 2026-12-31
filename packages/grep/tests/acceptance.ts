@@ -1,9 +1,7 @@
 import { linuxAcceptance } from "../../../tools/acceptance/linux-cases.ts"
 import {
-  assert,
   commandRequest,
-  expectBytes,
-  expectExit,
+  expectExecution,
   type FamilyAcceptanceCase,
   type FamilyAcceptanceSession,
 } from "../../../tools/acceptance/session.ts"
@@ -28,22 +26,18 @@ async function checkDiagnostics(session: FamilyAcceptanceSession) {
   await session.filesystem.mkdirp(folder + "/dir")
   await session.filesystem.writeFile(folder + "/blob", "a\0b\n")
   await session.filesystem.writeFile(folder + "/log", "hit\n")
-  const decoder = new TextDecoder()
   for (const [args, status, message] of diagnostics) {
     const result = await session.exec(
-      commandRequest([FAMILY.GREP_GNU, ...args], folder, { LC_ALL: "C" }),
+      commandRequest([FAMILY.GREP, ...args], folder, { LC_ALL: "C" }),
     )
-    expectExit(result.exit, status)
-    expectBytes(result.stdout, "", "stdout")
-    const text = decoder.decode(result.stderr)
-    assert(text.slice(text.indexOf(":")) === `: ${message}\n`, `Unexpected diagnostic: ${text}`)
+    expectExecution(result, status, "", `grep: ${message}\n`)
   }
 }
 
-export const grepGnuAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(FAMILY.GREP_GNU, cases, recording, lock.upstream.grep.archiveSha256),
+export const grepAcceptanceCases: readonly FamilyAcceptanceCase[] = [
+  linuxAcceptance(FAMILY.GREP, cases, recording, lock.upstream.grep.archiveSha256),
   {
-    family: FAMILY.GREP_GNU,
+    family: FAMILY.GREP,
     name: "GNU diagnostics and binary match notices",
     run: checkDiagnostics,
   },

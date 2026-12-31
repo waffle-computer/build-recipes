@@ -30,7 +30,6 @@ export const FAMILY = {
   FINDUTILS: "findutils",
   GIT_WASI: "git-wasi",
   GREP: "grep",
-  GREP_GNU: "grep-gnu",
   HOSTCTL: "hostctl",
   INIT: "init",
   JQ: "jq",
@@ -53,7 +52,6 @@ export const CANONICAL_FAMILIES = [
   FAMILY.FINDUTILS,
   FAMILY.GIT_WASI,
   FAMILY.GREP,
-  FAMILY.GREP_GNU,
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
@@ -138,7 +136,6 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   findutils: ["find", "xargs"],
   [FAMILY.GIT_WASI]: [GIT_PROGRAM_ID],
   grep: ["grep"],
-  [FAMILY.GREP_GNU]: [FAMILY.GREP_GNU],
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
@@ -148,7 +145,7 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 66
+export const CANONICAL_PROGRAM_COUNT = 65
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -174,7 +171,6 @@ export type BrowserEngine = (typeof BROWSER_ENGINES)[number]
 export const BASE_FAMILIES = [
   FAMILY.COREUTILS,
   FAMILY.FINDUTILS,
-  FAMILY.GREP,
   FAMILY.RIPGREP,
   FAMILY.SED,
 ] as const
@@ -184,7 +180,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
-  FAMILY.GREP_GNU,
+  FAMILY.GREP,
 ] as const
 
 export const WASI_TARGETS = {
@@ -288,7 +284,6 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
-  [FAMILY.GREP_GNU]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
@@ -313,7 +308,6 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
-  [FAMILY.GREP_GNU]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],

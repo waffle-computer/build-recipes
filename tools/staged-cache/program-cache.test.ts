@@ -200,8 +200,7 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
-    expect(stagedProgramFamilies).toContain(FAMILY.GREP_GNU)
-    expect(stagedProgramFamilies.length).toBe(17)
+    expect(stagedProgramFamilies.length).toBe(16)
 
     const baseOpts = {
       root: REPO_ROOT,
@@ -374,7 +373,7 @@ describe("staged program cache keys and snapshots", () => {
 
       const fakeRoot = join(scratch, "workspace")
       const pkgRoot = join(fakeRoot, "packages", "grep")
-      const rawDir = join(fakeRoot, ".build", "grep", "wasm32-wasip1", "release")
+      const rawDir = join(pkgRoot, ".build")
       const distDir = join(pkgRoot, "dist")
       mkdirSync(rawDir, { recursive: true })
       mkdirSync(distDir, { recursive: true })

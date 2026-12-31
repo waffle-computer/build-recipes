@@ -7,11 +7,11 @@ import { sha256Hex } from "../../../tools/runtime-bootstrap.ts"
 import lock from "../sources.lock.json" with { type: "json" }
 
 export const root = resolve(import.meta.dirname, "..")
-export const compiled = familyUpstream(FAMILY.GREP_GNU)
+export const compiled = familyUpstream(FAMILY.GREP)
 export const { upstream } = lock
 // The trace covers the program and the static library in a single source tree.
 export const archives = Object.entries(upstream).map(([name, item]) =>
-  pinnedArchive(`${FAMILY.GREP_GNU}/${name}`, item),
+  pinnedArchive(`${FAMILY.GREP}/${name}`, item),
 )
 
 export const pin = sha256Hex(

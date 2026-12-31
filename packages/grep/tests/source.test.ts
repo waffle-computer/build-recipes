@@ -7,6 +7,6 @@ import { archives, root, upstream } from "../scripts/source.ts"
 import recording from "./linux-recording.json" with { type: "json" }
 
 test("the offline build includes grep and PCRE2", () => {
-  assert.deepEqual(pinnedUpstreamArchivesForFamily(FAMILY.GREP_GNU, join(root, "../..")), archives)
+  assert.deepEqual(pinnedUpstreamArchivesForFamily(FAMILY.GREP, join(root, "../..")), archives)
   assert.equal(recording.source, upstream.grep.archiveSha256)
 })
