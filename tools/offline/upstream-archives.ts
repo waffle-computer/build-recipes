@@ -24,6 +24,7 @@ export const UPSTREAM_ARCHIVE_FAMILIES = [
   FAMILY.FASTFETCH,
   FAMILY.GIT_WASI,
   FAMILY.JQ,
+  FAMILY.MAKE,
   FAMILY.PYTHON,
   FAMILY.TAR,
 ] as const
@@ -191,7 +192,7 @@ function familyOwnArchives(
       },
     ]
   }
-  if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS) {
+  if (family === FAMILY.JQ || family === FAMILY.DIFFUTILS || family === FAMILY.MAKE) {
     return [pinnedArchive(family, (lock as { upstream: ArchivePin }).upstream)]
   }
   const { upstream } = lock as { readonly upstream: Readonly<Record<string, ArchivePin>> }

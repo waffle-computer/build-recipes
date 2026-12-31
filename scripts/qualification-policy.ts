@@ -507,6 +507,14 @@ export const QUALIFICATION_POLICY_BY_FAMILY: Readonly<
     expectedStatus: 0,
     expectedStdout: '"consumer-ok"\n',
   }),
+  [FAMILY.MAKE]: hostedRunPolicy({
+    family: FAMILY.MAKE,
+    programId: FAMILY.MAKE,
+    path: "/usr/bin/make",
+    argv: ["--version"],
+    expectedStatus: 0,
+    expectedStdoutContains: "GNU Make 4.4.1",
+  }),
   [FAMILY.PYTHON]: hostedRunPolicy({
     family: FAMILY.PYTHON,
     programId: "python",

@@ -200,7 +200,8 @@ describe("staged program cache keys and snapshots", () => {
     expect(stagedProgramFamilies).toContain("python")
     expect(stagedProgramFamilies).toContain(FAMILY.BTOP)
     expect(stagedProgramFamilies).toContain(FAMILY.FASTFETCH)
-    expect(stagedProgramFamilies.length).toBe(16)
+    expect(stagedProgramFamilies).toContain(FAMILY.MAKE)
+    expect(stagedProgramFamilies.length).toBe(17)
 
     const baseOpts = {
       root: REPO_ROOT,

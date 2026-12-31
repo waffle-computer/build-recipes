@@ -33,6 +33,7 @@ export const FAMILY = {
   HOSTCTL: "hostctl",
   INIT: "init",
   JQ: "jq",
+  MAKE: "make",
   PYTHON: "python",
   RIPGREP: "ripgrep",
   SED: "sed",
@@ -55,6 +56,7 @@ export const CANONICAL_FAMILIES = [
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.MAKE,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
@@ -139,13 +141,14 @@ export const CANONICAL_PROGRAMS: Readonly<Record<CanonicalFamily, readonly strin
   [FAMILY.HOSTCTL]: [HOSTCTL_PROGRAM_ID],
   [FAMILY.INIT]: [INIT_PROGRAM_ID],
   jq: ["jq"],
+  [FAMILY.MAKE]: [FAMILY.MAKE],
   python: ["python"],
   ripgrep: ["rg", "rg-threads"],
   sed: ["sed"],
   tar: ["tar"],
 } as const
 
-export const CANONICAL_PROGRAM_COUNT = 65
+export const CANONICAL_PROGRAM_COUNT = 66
 
 export const RELEASE_PROGRAMS: Readonly<Record<KnownFamily, readonly string[]>> = {
   ...CANONICAL_PROGRAMS,
@@ -181,6 +184,7 @@ export const COPYLEFT_OPT_IN_FAMILIES = [
   FAMILY.DASH,
   FAMILY.DIFFUTILS,
   FAMILY.GIT_WASI,
+  FAMILY.MAKE,
 ] as const
 
 export const WASI_TARGETS = {
@@ -287,6 +291,7 @@ export const FAMILY_PAYLOADS: Readonly<Record<KnownFamily, readonly ReleasePaylo
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
+  [FAMILY.MAKE]: [],
   [FAMILY.PYTHON]: [{ name: PYTHON_STDLIB_PAYLOAD, mountPath: "/" }],
   ripgrep: [],
   sed: [],
@@ -308,6 +313,7 @@ export const FAMILY_PAYLOAD_REQUIRES: Readonly<
   findutils: [],
   [FAMILY.GIT_WASI]: [],
   grep: [],
+  [FAMILY.MAKE]: [],
   [FAMILY.HOSTCTL]: [],
   [FAMILY.INIT]: [],
   jq: [],
