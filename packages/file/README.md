@@ -20,6 +20,11 @@ The build compiles the database with a `file` of the same source for the build m
 
 `-z` and `-Z` read gzip, zlib and bzip2 without another program. For xz, Zstandard, lzip and the other formats `file` starts the format's own program from `PATH`, as it does on Linux when it is built without those libraries. The answer says so when the program is missing.
 
+## Differences to Linux
+
+- A file that starts with eleven or more bytes of `0xff`, such as the image of an erased flash chip, is reported as `SIMH tape data`. Upstream's test for these tapes adds the length it reads to a pointer, which wraps around where pointers have 32 bits. `-e simh` leaves the test out and gives the answer of a 64-bit system.
+- The C library is musl. It words the reason for a wrong option differently from glibc, and some messages about a broken database end in `(Invalid argument)`. With `-r` in the C locale, the column after a name with characters above ASCII is narrower.
+
 ## Build and test
 
 From this directory, with the program SDK, wasi-sdk, CMake, Ninja, Binaryen and a C compiler for the host available, run

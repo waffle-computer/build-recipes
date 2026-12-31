@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { test } from "bun:test"
 import { createRuntime, type Runtime } from "@waffle-os/runtime"
 import {
@@ -9,6 +9,11 @@ import {
   runFamilyAcceptance,
   type FamilyAcceptanceSession,
 } from "../../../tools/acceptance/session.ts"
+import {
+  SpecialFile,
+  SPECIAL_FILES_PROGRAM,
+  specialFilesPackage,
+} from "../../../tools/acceptance/special-files-guest.ts"
 import { fileLinuxCases } from "../../../tools/browser/file-acceptance.ts"
 import { loadStagedProgramPackage } from "../../../tools/family-runtime-helpers.ts"
 import { describePayloadArchive } from "../../../tools/payloads/archive.ts"
@@ -22,6 +27,7 @@ const family = FAMILY.FILE
 const TEST_FILE = ".testfile"
 const UPSTREAM_TEST_COUNT = 83
 const FOLDER = "/upstream"
+const SPECIAL_FOLDER = "/special"
 const TEST_LIMIT_MS = 180_000
 
 async function mountDatabase(runtime: Runtime) {
@@ -93,17 +99,28 @@ async function compileDatabase(session: FamilyAcceptanceSession) {
   assert.equal(sha256Hex(bytes), database.sha256)
 }
 
-async function followLinks(session: FamilyAcceptanceSession) {
-  await session.filesystem.mkdirp("/links/folder")
-  const files = await session.filesystem.root("/")
-  await files.symlink("folder", "/links/to-folder")
-  await files.symlink("round", "/links/round")
-  await files.close()
-  const look = commandRequest(["file", "to-folder", "round"], "/links")
-  const links = "to-folder: symbolic link to folder\nround:     broken symbolic link to round\n"
-  expectExecution(await session.exec(look), 0, links)
-  const follow = commandRequest(["file", "-L", "to-folder"], "/links")
-  expectExecution(await session.exec(follow), 0, "to-folder: directory\n")
+/** `file` names them without opening them, or it would wait for a writer. */
+async function nameSpecialFiles(session: FamilyAcceptanceSession) {
+  await session.filesystem.mkdirp(SPECIAL_FOLDER)
+  const make = commandRequest([basename(SPECIAL_FILES_PROGRAM)], SPECIAL_FOLDER)
+  expectExecution(await session.exec(make), 0, "")
+  const { FIFO, LINK, SOCKET } = SpecialFile
+  const names = [FIFO, LINK, SOCKET]
+  const look = commandRequest(["file", ...names], SPECIAL_FOLDER)
+  const answer = `${FIFO}: fifo (named pipe)\n${LINK}: symbolic link to ${FIFO}\n${SOCKET}: socket\n`
+  expectExecution(await session.exec(look), 0, answer)
+  const types = commandRequest(["file", "-b", "-L", "--mime-type", ...names], SPECIAL_FOLDER)
+  expectExecution(await session.exec(types), 0, "inode/fifo\ninode/fifo\ninode/socket\n")
+}
+
+/** The C library words the reason, so it differs from the recording. */
+async function refuseWrongOptions(session: FamilyAcceptanceSession) {
+  for (const option of ["-dash", "--no-such-option", "-m"]) {
+    const { exit, stdout, stderr } = await session.exec(commandRequest(["file", option], "/"))
+    assert.deepEqual(exit, { kind: "exited", code: 1 })
+    assert.equal(stdout.length, 0)
+    assert.match(Buffer.from(stderr).toString(), /option.*\nUsage: file \[/)
+  }
 }
 
 test(
@@ -119,12 +136,13 @@ test(
       })
       await runFamilyAcceptance({
         runtime,
-        packages: [catalog],
+        packages: [catalog, await specialFilesPackage(SPECIAL_FOLDER)],
         cases: [
           fileLinuxCases,
           { name: "upstream's own tests", family, run: runUpstreamTests },
           { name: "compiling the whole database", family, run: compileDatabase },
-          { name: "links to a folder and to themselves", family, run: followLinks },
+          { name: "a pipe, a link to it and a socket", family, run: nameSpecialFiles },
+          { name: "wrong options", family, run: refuseWrongOptions },
         ],
       })
     } finally {

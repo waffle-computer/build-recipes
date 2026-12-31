@@ -358,76 +358,43 @@
       "name": "folders, links, devices and what a link leads to",
       "run": [
         {
-          "argv": [
-            "file",
-            "folder",
-            "link",
-            "broken"
-          ],
+          "argv": ["file", "folder", "link", "to-folder", "broken", "round"],
           "status": 0,
-          "stdout": "folder: directory\nlink:   symbolic link to folder/inside\nbroken: broken symbolic link to nowhere\n",
+          "stdout": "folder:    directory\nlink:      symbolic link to folder/inside\nto-folder: symbolic link to folder\nbroken:    broken symbolic link to nowhere\nround:     broken symbolic link to round\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-L",
-            "folder",
-            "link",
-            "broken"
-          ],
+          "argv": ["file", "-L", "folder", "link", "to-folder", "broken", "round"],
           "status": 0,
-          "stdout": "folder: directory\nlink:   ASCII text\nbroken: cannot open `broken' (No such file or directory)\n",
+          "stdout": "folder:    directory\nlink:      ASCII text\nto-folder: directory\nbroken:    cannot open `broken' (No such file or directory)\nround:     cannot open `round' (Too many levels of symbolic links)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-i",
-            "folder",
-            "link",
-            "broken"
-          ],
+          "argv": ["file", "-i", "folder", "link", "to-folder", "broken", "round"],
           "status": 0,
-          "stdout": "folder: inode/directory; charset=binary\nlink:   inode/symlink; charset=binary\nbroken: inode/symlink\n",
+          "stdout": "folder:    inode/directory; charset=binary\nlink:      inode/symlink; charset=binary\nto-folder: inode/symlink; charset=binary\nbroken:    inode/symlink\nround:     inode/symlink\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "link",
-            "broken"
-          ],
+          "argv": ["file", "link", "broken"],
           "status": 0,
           "stdout": "link:   ASCII text\nbroken: cannot open `broken' (No such file or directory)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-h",
-            "link"
-          ],
+          "argv": ["file", "-h", "link"],
           "status": 0,
           "stdout": "link: symbolic link to folder/inside\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "/dev/null",
-            "/dev/zero"
-          ],
+          "argv": ["file", "/dev/null", "/dev/zero"],
           "status": 0,
           "stdout": "/dev/null: character special (1/3)\n/dev/zero: character special (1/5)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-s",
-            "/dev/null"
-          ],
+          "argv": ["file", "-s", "/dev/null"],
           "status": 0,
           "stdout": "/dev/null: empty\n",
           "stderr": ""
@@ -437,67 +404,46 @@
         "broken": "link nowhere",
         "folder": "folder",
         "folder/inside": "file 644 time 1767323045 \"The quick brown fox jumps over the lazy dog.\\n\"",
-        "link": "link folder/inside"
+        "link": "link folder/inside",
+        "round": "link round",
+        "to-folder": "link folder"
       }
     },
     {
       "name": "standard input",
       "run": [
         {
-          "argv": [
-            "file",
-            "-"
-          ],
+          "argv": ["file", "-"],
           "status": 0,
           "stdout": "/dev/stdin: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-b",
-            "--mime-type",
-            "-"
-          ],
+          "argv": ["file", "-b", "--mime-type", "-"],
           "status": 0,
           "stdout": "image/png\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-"
-          ],
+          "argv": ["file", "-"],
           "status": 0,
           "stdout": "/dev/stdin: empty\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "ascii",
-            "-",
-            "ascii"
-          ],
+          "argv": ["file", "ascii", "-", "ascii"],
           "status": 0,
           "stdout": "ascii: ASCII text\n/dev/stdin:     POSIX shell script, ASCII text executable\nascii: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-z",
-            "-"
-          ],
+          "argv": ["file", "-z", "-"],
           "status": 0,
           "stdout": "/dev/stdin: ASCII text (gzip compressed data, was \"fox.txt\", last modified: Fri Jan  2 03:04:05 2026, max compression, original size modulo 2^32 135)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "/dev/stdin"
-          ],
+          "argv": ["file", "/dev/stdin"],
           "status": 0,
           "stdout": "/dev/stdin: symbolic link to /proc/self/fd/0\n",
           "stderr": ""
@@ -511,54 +457,31 @@
       "name": "names from a list",
       "run": [
         {
-          "argv": [
-            "file",
-            "-f",
-            "list"
-          ],
+          "argv": ["file", "-f", "list"],
           "status": 0,
           "stdout": "ascii:   ASCII text\ndot.png: PNG image data, 3 x 2, 8-bit/color RGB, non-interlaced\nmissing: cannot open `missing' (No such file or directory)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-b",
-            "-f",
-            "list",
-            "ascii"
-          ],
+          "argv": ["file", "-b", "-f", "list", "ascii"],
           "status": 0,
           "stdout": "ASCII text\nPNG image data, 3 x 2, 8-bit/color RGB, non-interlaced\ncannot open `missing' (No such file or directory)\nASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-f",
-            "-"
-          ],
+          "argv": ["file", "-f", "-"],
           "status": 0,
           "stdout": "dot.png: PNG image data, 3 x 2, 8-bit/color RGB, non-interlaced\nascii:   ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-n",
-            "-f",
-            "-"
-          ],
+          "argv": ["file", "-n", "-f", "-"],
           "status": 0,
           "stdout": "ascii: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-f",
-            "no-list"
-          ],
+          "argv": ["file", "-f", "no-list"],
           "status": 1,
           "stdout": "",
           "stderr": "file: Cannot open `no-list' (No such file or directory)\n"
@@ -574,54 +497,25 @@
       "name": "names with spaces, line ends, tabs, bytes above ASCII and a leading dash",
       "run": [
         {
-          "argv": [
-            "file",
-            "a b",
-            "line\nend",
-            "tab\there",
-            "grüße",
-            "'quoted\""
-          ],
+          "argv": ["file", "a b", "line\nend", "tab\there", "grüße", "'quoted\""],
           "status": 0,
           "stdout": "a b:                 ASCII text\nline\\012end:         ASCII text\ntab\\011here:         ASCII text\ngr\\303\\274\\303\\237e: ASCII text\n'quoted\":            ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "--",
-            "-dash"
-          ],
+          "argv": ["file", "--", "-dash"],
           "status": 0,
           "stdout": "-dash: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-dash"
-          ],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/file: invalid option -- 'a'\nUsage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--extension] [--mime-encoding]\n            [--mime-type] [-e <testname>] [-F <separator>]  [-f <namefile>]\n            [-m <magicfiles>] [-P <parameter=value>] [--exclude-quiet]\n            <file> ...\n       file -C [-m <magicfiles>]\n       file [--help]\n"
-        },
-        {
-          "argv": [
-            "file",
-            "-r",
-            "line\nend",
-            "grüße"
-          ],
+          "argv": ["file", "-r", "line\nend", "grüße"],
           "status": 0,
-          "stdout": "line\nend:            ASCII text\ngrÃ¼Ãe: ASCII text\n",
+          "stdout": "line\nend: ASCII text\ngrÃ¼Ãe:    ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "grüße",
-            "a b"
-          ],
+          "argv": ["file", "grüße", "a b"],
           "status": 0,
           "stdout": "grÃ¼Ãe: ASCII text\na b:   ASCII text\n",
           "stderr": ""
@@ -640,57 +534,31 @@
       "name": "the shape of the lines",
       "run": [
         {
-          "argv": [
-            "file",
-            "-F",
-            " =>",
-            "ascii",
-            "a-longer-name"
-          ],
+          "argv": ["file", "-F", " =>", "ascii", "a-longer-name"],
           "status": 0,
           "stdout": "ascii =>         ASCII text\na-longer-name => ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-N",
-            "ascii",
-            "a-longer-name"
-          ],
+          "argv": ["file", "-N", "ascii", "a-longer-name"],
           "status": 0,
           "stdout": "ascii: ASCII text\na-longer-name: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-0",
-            "ascii",
-            "a-longer-name"
-          ],
+          "argv": ["file", "-0", "ascii", "a-longer-name"],
           "status": 0,
           "stdout": "ascii\u0000:         ASCII text\na-longer-name\u0000: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-00",
-            "ascii",
-            "a-longer-name"
-          ],
+          "argv": ["file", "-00", "ascii", "a-longer-name"],
           "status": 0,
           "stdout": "ascii\u0000ASCII text\u0000a-longer-name\u0000ASCII text\u0000",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-b",
-            "ascii",
-            "a-longer-name"
-          ],
+          "argv": ["file", "-b", "ascii", "a-longer-name"],
           "status": 0,
           "stdout": "ASCII text\nASCII text\n",
           "stderr": ""
@@ -705,111 +573,55 @@
       "name": "every match, skipped tests and limits",
       "run": [
         {
-          "argv": [
-            "file",
-            "-k",
-            "archive",
-            "fox.zip",
-            "script.py",
-            "program",
-            "code.c"
-          ],
+          "argv": ["file", "-k", "archive", "fox.zip", "script.py", "program", "code.c"],
           "status": 0,
           "stdout": "archive:   POSIX tar archive\\012- POSIX tar archive, file fox.txt, mode 0000644, uid 0001750, gid 0001750, size 00000000055, seconds 15125633445, user user, group group\\012- data\nfox.zip:   Zip archive data, made by v2.0\\012-  UNIX\\012- , extract using at least v2.0\\012- , last modified Jan 02 2026 03:04:06, uncompressed size 135, method=deflate\\012-  Zip archive data, made by v2.0\\012-  UNIX\\012- , extract using at least v2.0\\012- , last modified Jan 02 2026 03:04:06, uncompressed size 135, method=deflate\\012-  Zip archive, with extra data prepended\\012- data\nscript.py: Python script text executable\\012- a python3 script text executable\\012- a /usr/bin/env python3 script, ASCII text executable\nprogram:   ELF 64-bit LSB executable, x86-64, version 1\\012-  (SYSV)\\012- data\ncode.c:    C source text\\012-  C source, ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-k",
-            "-r",
-            "script.sh",
-            "dot.png"
-          ],
+          "argv": ["file", "-k", "-r", "script.sh", "dot.png"],
           "status": 0,
           "stdout": "script.sh: POSIX shell script text executable\n- a /bin/sh script, ASCII text executable\ndot.png:   PNG image data, 3 x 2, 8-bit/color RGB, non-interlaced\n- data\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-e",
-            "json",
-            "-e",
-            "csv",
-            "data.json",
-            "table.csv"
-          ],
+          "argv": ["file", "-e", "json", "-e", "csv", "data.json", "table.csv"],
           "status": 0,
           "stdout": "data.json: ASCII text\ntable.csv: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-e",
-            "soft",
-            "dot.png",
-            "archive"
-          ],
+          "argv": ["file", "-e", "soft", "dot.png", "archive"],
           "status": 0,
           "stdout": "dot.png: data\narchive: POSIX tar archive\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-e",
-            "ascii",
-            "-e",
-            "encoding",
-            "utf8",
-            "ascii"
-          ],
+          "argv": ["file", "-e", "ascii", "-e", "encoding", "utf8", "ascii"],
           "status": 0,
           "stdout": "utf8:  data\nascii: data\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "--exclude-quiet",
-            "nonsense",
-            "ascii"
-          ],
+          "argv": ["file", "--exclude-quiet", "nonsense", "ascii"],
           "status": 0,
           "stdout": "ascii: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-P",
-            "bytes=4",
-            "dot.png",
-            "archive"
-          ],
+          "argv": ["file", "-P", "bytes=4", "dot.png", "archive"],
           "status": 0,
           "stdout": "dot.png: Non-ISO extended-ASCII text, with no line terminators\narchive: ASCII text, with no line terminators\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-p",
-            "ascii"
-          ],
+          "argv": ["file", "-p", "ascii"],
           "status": 0,
           "stdout": "ascii: ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-s",
-            "ascii",
-            "zeros"
-          ],
+          "argv": ["file", "-s", "ascii", "zeros"],
           "status": 0,
           "stdout": "ascii: ASCII text\nzeros: data\n",
           "stderr": ""
@@ -855,72 +667,37 @@
       "name": "inside compressed files",
       "run": [
         {
-          "argv": [
-            "file",
-            "-z",
-            "fox.gz",
-            "fox.bz2",
-            "ascii"
-          ],
+          "argv": ["file", "-z", "fox.gz", "fox.bz2", "ascii"],
           "status": 0,
           "stdout": "fox.gz:  ASCII text (gzip compressed data, was \"fox.txt\", last modified: Fri Jan  2 03:04:05 2026, max compression, original size modulo 2^32 135)\nfox.bz2: ASCII text (bzip2 compressed data, block size = 900k)\nascii:   ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-z",
-            "-i",
-            "fox.gz",
-            "fox.bz2",
-            "ascii"
-          ],
+          "argv": ["file", "-z", "-i", "fox.gz", "fox.bz2", "ascii"],
           "status": 0,
           "stdout": "fox.gz:  text/plain; charset=us-ascii compressed-encoding=application/gzip; charset=binary\nfox.bz2: text/plain; charset=us-ascii compressed-encoding=application/x-bzip2; charset=binary\nascii:   text/plain; charset=us-ascii\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-Z",
-            "fox.gz",
-            "fox.bz2",
-            "ascii"
-          ],
+          "argv": ["file", "-Z", "fox.gz", "fox.bz2", "ascii"],
           "status": 0,
           "stdout": "fox.gz:  ASCII text\nfox.bz2: ASCII text\nascii:   ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-z",
-            "cut.gz",
-            "broken.bz2"
-          ],
+          "argv": ["file", "-z", "cut.gz", "broken.bz2"],
           "status": 0,
           "stdout": "cut.gz:     ASCII text, with no line terminators (gzip compressed data, was \"fox.txt\", last modified: Fri Jan  2 03:04:05 2026, max compression, original size modulo 2^32 717770927)\nbroken.bz2: ERROR:[bzlib: bunzip error -4] (bzip2 compressed data, block size = 900k)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-z",
-            "fox.xz",
-            "fox.zst",
-            "fox.gz"
-          ],
+          "argv": ["file", "-z", "fox.xz", "fox.zst", "fox.gz"],
           "status": 0,
           "stdout": "fox.xz:  ERROR:[xz: Cannot posix_spawn `xz', No such file or directory] (XZ compressed data, checksum CRC64)\nfox.zst: ERROR:[zstd: Cannot posix_spawn `zstd', No such file or directory] (Zstandard compressed data (v0.8+), Dictionary ID: None)\nfox.gz:  ASCII text (gzip compressed data, was \"fox.txt\", last modified: Fri Jan  2 03:04:05 2026, max compression, original size modulo 2^32 135)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-Z",
-            "-b",
-            "fox.xz"
-          ],
+          "argv": ["file", "-Z", "-b", "fox.xz"],
           "status": 0,
           "stdout": "ERROR:[xz: Cannot posix_spawn `xz', No such file or directory]\n",
           "stderr": ""
@@ -941,103 +718,55 @@
       "name": "a database of one's own, as text and compiled",
       "run": [
         {
-          "argv": [
-            "file",
-            "-m",
-            "magic",
-            "waffle",
-            "ascii"
-          ],
+          "argv": ["file", "-m", "magic", "waffle", "ascii"],
           "status": 0,
           "stdout": "waffle: Waffle version 2, 36 squares with syrup\nascii:  ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-m",
-            "magic",
-            "-i",
-            "waffle"
-          ],
+          "argv": ["file", "-m", "magic", "-i", "waffle"],
           "status": 0,
           "stdout": "waffle: application/x-waffle; charset=binary\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-m",
-            "magic",
-            "--extension",
-            "waffle"
-          ],
+          "argv": ["file", "-m", "magic", "--extension", "waffle"],
           "status": 0,
           "stdout": "waffle: wfl\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-C",
-            "-m",
-            "magic"
-          ],
+          "argv": ["file", "-C", "-m", "magic"],
           "status": 0,
           "stdout": "",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-m",
-            "magic.mgc",
-            "waffle",
-            "ascii"
-          ],
+          "argv": ["file", "-m", "magic.mgc", "waffle", "ascii"],
           "status": 0,
           "stdout": "waffle: Waffle version 2, 36 squares with syrup\nascii:  ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-m",
-            "magic.mgc:/usr/share/misc/magic",
-            "waffle",
-            "ascii"
-          ],
+          "argv": ["file", "-m", "magic.mgc:/usr/share/misc/magic", "waffle", "ascii"],
           "status": 0,
           "stdout": "waffle: Waffle version 2, 36 squares with syrup\nascii:  ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "waffle"
-          ],
+          "argv": ["file", "waffle"],
           "status": 0,
           "stdout": "waffle: Waffle version 2, 36 squares with syrup\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-l",
-            "-m",
-            "magic"
-          ],
+          "argv": ["file", "-l", "-m", "magic"],
           "status": 0,
           "stdout": "Set 0:\nBinary patterns:\nStrength =  90@2: Waffle [application/x-waffle]\nText patterns:\nSet 1:\nBinary patterns:\nText patterns:\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-c",
-            "-m",
-            "magic"
-          ],
+          "argv": ["file", "-c", "-m", "magic"],
           "status": 0,
           "stdout": "",
           "stderr": ""
@@ -1054,56 +783,31 @@
       "name": "a broken database",
       "run": [
         {
-          "argv": [
-            "file",
-            "-m",
-            "magic",
-            "ascii"
-          ],
+          "argv": ["file", "-m", "magic", "ascii"],
           "status": 1,
           "stdout": "",
           "stderr": "magic, 1: Warning: type `nonsense\tx\ty' invalid\nmagic, 2: Warning: incomplete magic `0\tstring'\nfile: could not find any valid magic files! (No such file or directory)\n"
         },
         {
-          "argv": [
-            "file",
-            "-c",
-            "-m",
-            "magic"
-          ],
+          "argv": ["file", "-c", "-m", "magic"],
           "status": 1,
           "stdout": "",
           "stderr": "Warning: using regular magic file `magic'\ncont\toffset\ttype\topcode\tmask\tvalue\tdesc\nmagic, 1: Warning: type `nonsense\tx\ty' invalid\nmagic, 2: Warning: incomplete magic `0\tstring'\nfile: could not find any valid magic files!\n"
         },
         {
-          "argv": [
-            "file",
-            "-m",
-            "short.mgc",
-            "ascii"
-          ],
-          "status": 1,
-          "stdout": "",
-          "stderr": "short.mgc, 1: Warning: offset `\u001c\u0004\u001eÃ±short' invalid\nfile: Too few magic entries 0 in `short.mgc'\n"
+          "argv": ["file", "-m", "short.mgc", "ascii"],
+          "status": 0,
+          "stdout": "ascii: ASCII text\n",
+          "stderr": "file: Too few magic entries 0 in `short.mgc'\n"
         },
         {
-          "argv": [
-            "file",
-            "-m",
-            "no-such-magic",
-            "ascii"
-          ],
+          "argv": ["file", "-m", "no-such-magic", "ascii"],
           "status": 1,
           "stdout": "",
           "stderr": "file: could not find any valid magic files! (No such file or directory)\n"
         },
         {
-          "argv": [
-            "file",
-            "-C",
-            "-m",
-            "no-such-magic"
-          ],
+          "argv": ["file", "-C", "-m", "no-such-magic"],
           "status": 1,
           "stdout": "",
           "stderr": "file: could not find any valid magic files!\n"
@@ -1112,118 +816,65 @@
       "files": {
         "ascii": "file 644 time 1767323045 \"The quick brown fox jumps over the lazy dog.\\n\"",
         "magic": "file 644 time 1767323045 \"0\\tnonsense\\tx\\ty\\n0\\tstring\\n\"",
-        "short.mgc": "file 644 time 1767323045 \"\\u001c\\u0004\\u001eÃ±short\""
+        "short.mgc": "file 644 time 1767323045 \"0 byte 1 short\""
       }
     },
     {
       "name": "errors",
       "run": [
         {
-          "argv": [
-            "file",
-            "missing",
-            "ascii"
-          ],
+          "argv": ["file", "missing", "ascii"],
           "status": 0,
           "stdout": "missing: cannot open `missing' (No such file or directory)\nascii:   ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-E",
-            "missing",
-            "ascii"
-          ],
+          "argv": ["file", "-E", "missing", "ascii"],
           "status": 1,
           "stdout": "missing: ERROR: cannot stat `missing' (No such file or directory)\nascii:   ASCII text\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-i",
-            "missing"
-          ],
+          "argv": ["file", "-i", "missing"],
           "status": 0,
           "stdout": "missing: cannot open `missing' (No such file or directory)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "ascii/below"
-          ],
+          "argv": ["file", "ascii/below"],
           "status": 0,
           "stdout": "ascii/below: cannot open `ascii/below' (Not a directory)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            ""
-          ],
+          "argv": ["file", ""],
           "status": 0,
           "stdout": "cannot open `' (No such file or directory)\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "secret",
-            "locked.sh"
-          ],
+          "argv": ["file", "secret", "locked.sh"],
           "status": 0,
           "stdout": "secret:    regular file, no read permission\nlocked.sh: executable, regular file, no read permission\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file"
-          ],
+          "argv": ["file"],
           "status": 1,
           "stdout": "",
           "stderr": "Usage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--extension] [--mime-encoding]\n            [--mime-type] [-e <testname>] [-F <separator>]  [-f <namefile>]\n            [-m <magicfiles>] [-P <parameter=value>] [--exclude-quiet]\n            <file> ...\n       file -C [-m <magicfiles>]\n       file [--help]\n"
         },
         {
-          "argv": [
-            "file",
-            "--no-such-option"
-          ],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/file: unrecognized option '--no-such-option'\nUsage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--extension] [--mime-encoding]\n            [--mime-type] [-e <testname>] [-F <separator>]  [-f <namefile>]\n            [-m <magicfiles>] [-P <parameter=value>] [--exclude-quiet]\n            <file> ...\n       file -C [-m <magicfiles>]\n       file [--help]\n"
-        },
-        {
-          "argv": [
-            "file",
-            "-e",
-            "nonsense",
-            "ascii"
-          ],
+          "argv": ["file", "-e", "nonsense", "ascii"],
           "status": 1,
           "stdout": "",
           "stderr": "Usage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--extension] [--mime-encoding]\n            [--mime-type] [-e <testname>] [-F <separator>]  [-f <namefile>]\n            [-m <magicfiles>] [-P <parameter=value>] [--exclude-quiet]\n            <file> ...\n       file -C [-m <magicfiles>]\n       file [--help]\n"
         },
         {
-          "argv": [
-            "file",
-            "-P",
-            "nonsense=1",
-            "ascii"
-          ],
+          "argv": ["file", "-P", "nonsense=1", "ascii"],
           "status": 1,
           "stdout": "",
           "stderr": "file: Unknown param nonsense=1\n"
-        },
-        {
-          "argv": [
-            "file",
-            "-m"
-          ],
-          "status": 1,
-          "stdout": "",
-          "stderr": "/usr/bin/file: option requires an argument -- 'm'\nUsage: file [-bcCdEhikLlNnprsSvzZ0] [--apple] [--extension] [--mime-encoding]\n            [--mime-type] [-e <testname>] [-F <separator>]  [-f <namefile>]\n            [-m <magicfiles>] [-P <parameter=value>] [--exclude-quiet]\n            <file> ...\n       file -C [-m <magicfiles>]\n       file [--help]\n"
         }
       ],
       "files": {
@@ -1236,39 +887,33 @@
       "name": "large input",
       "run": [
         {
-          "argv": [
-            "file",
-            "text",
-            "data"
-          ],
+          "argv": ["file", "text", "data"],
           "status": 0,
           "stdout": "text: ASCII text\ndata: ISO-8859 text, with very long lines (65536), with no line terminators\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-P",
-            "bytes=100000",
-            "text",
-            "data"
-          ],
+          "argv": ["file", "-P", "bytes=100000", "text", "data"],
           "status": 0,
           "stdout": "text: ASCII text\ndata: ISO-8859 text, with very long lines (65536), with no line terminators\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-"
-          ],
+          "argv": ["file", "-e", "simh", "erased"],
+          "status": 0,
+          "stdout": "erased: ISO-8859 text, with very long lines (65536), with no line terminators\n",
+          "stderr": ""
+        },
+        {
+          "argv": ["file", "-"],
           "status": 0,
           "stdout": "/dev/stdin: SIMH tape data\n",
           "stderr": ""
         }
       ],
       "files": {
-        "data": "file 644 time 1767323045 \"1000000 bytes, sha256 bfa872a3021d48c84643f831ee5f9358bceccf3ad6a5f8b3a7a00e0b3f22bdbc\"",
+        "data": "file 644 time 1767323045 \"1000000 bytes, sha256 d2deb4eaddfbc4eb0df9ac07d1218e89d53cbb0ec95c77dce46d8218d6bc90e6\"",
+        "erased": "file 644 time 1767323045 \"1000000 bytes, sha256 bfa872a3021d48c84643f831ee5f9358bceccf3ad6a5f8b3a7a00e0b3f22bdbc\"",
         "text": "file 644 time 1767323045 \"906890 bytes, sha256 9c35d2e0b97a585edf88e1e6cebfa3bb364bc0c1187029499b458608dcc0ed90\""
       }
     },
@@ -1276,28 +921,19 @@
       "name": "the version, the help and the whole database",
       "run": [
         {
-          "argv": [
-            "file",
-            "--version"
-          ],
+          "argv": ["file", "--version"],
           "status": 0,
           "stdout": "file-5.48\nmagic file from /usr/share/misc/magic\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "--help"
-          ],
+          "argv": ["file", "--help"],
           "status": 0,
           "stdout": "Usage: file [OPTION...] [FILE...]\nDetermine type of FILEs.\n\n      --help                 display this help and exit\n  -v, --version              output version information and exit\n  -m, --magic-file LIST      use LIST as a colon-separated list of magic\n                               number files\n  -z, --uncompress           try to look inside compressed files\n  -Z, --uncompress-noreport  only print the contents of compressed files\n  -b, --brief                do not prepend filenames to output lines\n  -c, --checking-printout    print the parsed form of the magic file, use in\n                               conjunction with -m to debug a new magic file\n                               before installing it\n  -e, --exclude TEST         exclude TEST from the list of test to be\n                               performed for file. Valid tests are:\n                               apptype, ascii, cdf, compress, csv, elf,\n                               encoding, soft, tar, json, simh,\n                               text, tokens\n      --exclude-quiet TEST   like exclude, but ignore unknown tests\n  -f, --files-from FILE      read the filenames to be examined from FILE\n  -F, --separator STRING     use string as separator instead of `:'\n  -i, --mime                 output MIME type strings (--mime-type and\n                               --mime-encoding)\n      --apple                output the Apple CREATOR/TYPE\n      --extension            output a slash-separated list of extensions\n      --mime-type            output the MIME type\n      --mime-encoding        output the MIME encoding\n  -k, --keep-going           don't stop at the first match\n  -l, --list                 list magic strength\n  -L, --dereference          follow symlinks (default if POSIXLY_CORRECT is set)\n  -h, --no-dereference       don't follow symlinks (default if POSIXLY_CORRECT is not set) (default)\n  -n, --no-buffer            do not buffer output\n  -N, --no-pad               do not pad output\n  -0, --print0               terminate filenames with ASCII NUL\n  -p, --preserve-date        preserve access times on files\n  -P, --parameter            set file engine parameter limits\n                                   bytes 7340032 max bytes to look inside file\n                               elf_notes     256 max ELF notes processed\n                               elf_phnum    2048 max ELF prog sections processed\n                               elf_shnum   32768 max ELF sections processed\n                               elf_shsize 134217728 max ELF section size\n                                encoding   65536 max bytes to scan for encoding\n                                   indir      50 recursion limit for indirection\n                                    name     150 use limit for name/use magic\n                                   regex    8192 length limit for REGEX searches\n                                 magwarn      64 maximum number of magic warnings\n  -r, --raw                  don't translate unprintable chars to \\ooo\n  -s, --special-files        treat special (block/char devices) files as\n                             ordinary ones\n  -S, --no-sandbox           disable system call sandboxing\n  -C, --compile              compile file specified by -m\n  -d, --debug                print debugging messages\n\nReport bugs to https://bugs.astron.com/\n",
           "stderr": ""
         },
         {
-          "argv": [
-            "file",
-            "-l"
-          ],
+          "argv": ["file", "-l"],
           "status": 0,
           "stdout": "201302 bytes, sha256 e566dad20f5ee50a451550167f918d9ce3c2856e2d9c3727a6e0648e736a3775",
           "stderr": ""

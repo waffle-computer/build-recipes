@@ -28,14 +28,8 @@ const unpacked = Object.fromEntries(
   Object.entries(packed).map(([name, text]) => [name, Uint8Array.fromBase64(text)]),
 )
 
-export const TAR_ENTRY = { FILE: "0", FIFO: "6" } as const
-
-/** A POSIX archive with one entry and the end of the archive. */
-export function tarArchive(
-  name: string,
-  type: (typeof TAR_ENTRY)[keyof typeof TAR_ENTRY],
-  content: string,
-): Uint8Array {
+/** A POSIX archive with one file and the end of the archive. */
+function tarArchive(name: string, content: string): Uint8Array {
   const text = encoder.encode(content)
   const archive = new Uint8Array(TAR_BLOCK_BYTES * 4)
   const put = (offset: number, value: string) => archive.set(encoder.encode(value), offset)
@@ -46,7 +40,7 @@ export function tarArchive(
   put(124, `${text.length.toString(8).padStart(11, "0")}\0`)
   put(136, "15125633445\0")
   put(148, "        ")
-  put(156, type)
+  put(156, "0")
   put(257, "ustar\x0000")
   put(265, "user")
   put(297, "group")
@@ -96,7 +90,7 @@ function utf16(text: string, isLittleEndian: boolean): Uint8Array {
 const binaries: Readonly<Record<string, Fixture>> = {
   ...unpacked,
   "app.wasm": new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]),
-  archive: tarArchive("fox.txt", TAR_ENTRY.FILE, FOX),
+  archive: tarArchive("fox.txt", FOX),
   "dot.png": png,
   "paper.pdf": "%PDF-1.7\n%\u00e2\u00e3\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
   "phone.db": sqliteDatabase(),
@@ -157,12 +151,14 @@ export const cases: readonly LinuxCase[] = [
     files: {
       "folder/inside": FOX,
       link: { link: "folder/inside" },
+      "to-folder": { link: "folder" },
       broken: { link: "nowhere" },
+      round: { link: "round" },
     },
     run: [
-      { argv: ["file", "folder", "link", "broken"] },
-      { argv: ["file", "-L", "folder", "link", "broken"] },
-      { argv: ["file", "-i", "folder", "link", "broken"] },
+      { argv: ["file", "folder", "link", "to-folder", "broken", "round"] },
+      { argv: ["file", "-L", "folder", "link", "to-folder", "broken", "round"] },
+      { argv: ["file", "-i", "folder", "link", "to-folder", "broken", "round"] },
       { argv: ["file", "link", "broken"], env: { POSIXLY_CORRECT: "1" } },
       { argv: ["file", "-h", "link"], env: { POSIXLY_CORRECT: "1" } },
       { argv: ["file", "/dev/null", "/dev/zero"] },
@@ -205,8 +201,7 @@ export const cases: readonly LinuxCase[] = [
     run: [
       { argv: ["file", "a b", "line\nend", "tab\there", "gr\u00fc\u00dfe", "'quoted\""] },
       { argv: ["file", "--", "-dash"] },
-      { argv: ["file", "-dash"] },
-      { argv: ["file", "-r", "line\nend", "gr\u00fc\u00dfe"] },
+      { argv: ["file", "-r", "line\nend", "gr\u00fc\u00dfe"], env: { LC_ALL: "C.UTF-8" } },
       { argv: ["file", "gr\u00fc\u00dfe", "a b"], env: { LC_ALL: "C.UTF-8" } },
     ],
   },
@@ -273,7 +268,8 @@ export const cases: readonly LinuxCase[] = [
     files: {
       ascii: FOX,
       magic: "0\tnonsense\tx\ty\n0\tstring\n",
-      "short.mgc": "\x1c\x04\x1e\xf1short",
+      // All of its numbers have digits, because strtol in musl sets errno for one without, and file prints that.
+      "short.mgc": "0 byte 1 short",
     },
     run: [
       { argv: ["file", "-m", "magic", "ascii"] },
@@ -298,21 +294,22 @@ export const cases: readonly LinuxCase[] = [
       { argv: ["file", ""] },
       { argv: ["file", "secret", "locked.sh"] },
       { argv: ["file"] },
-      { argv: ["file", "--no-such-option"] },
       { argv: ["file", "-e", "nonsense", "ascii"] },
       { argv: ["file", "-P", "nonsense=1", "ascii"] },
-      { argv: ["file", "-m"] },
     ],
   },
   {
     name: "large input",
     files: {
       text: Array.from({ length: LARGE_LINES }, (_, line) => `${line} ${FOX}`).join(""),
-      data: new Uint8Array(1_000_000).fill(0xff),
+      data: new Uint8Array(1_000_000).fill(0xfe),
+      erased: new Uint8Array(1_000_000).fill(0xff),
     },
     run: [
       { argv: ["file", "text", "data"] },
       { argv: ["file", "-P", "bytes=100000", "text", "data"] },
+      // Where a pointer has 32 bits, upstream's test for SIMH tapes takes a start of 0xff bytes for a record.
+      { argv: ["file", "-e", "simh", "erased"] },
       // More than the 7 MB that file reads of its input.
       { argv: ["file", "-"], stdin: new Uint8Array(9_000_000).fill(0x20) },
     ],
