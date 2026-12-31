@@ -22,8 +22,8 @@ export const cases: readonly LinuxCase[] = [
     run: [{ argv: [sed, "-i.bak", "1s/^/first: /;$s/$/!/", "a", "b"] }],
   },
   {
-    name: "replace an existing backup and keep executable permissions",
-    files: { "old copy": "stale", copy: { text: "old\n", mode: 0o751 } },
+    name: "replace an existing backup and copy its permissions",
+    files: { "old copy": "stale", copy: { text: "old\n", mode: 0o6751 } },
     run: [{ argv: [sed, "-iold *", "s/old/new/", "copy"] }],
   },
   {
@@ -47,7 +47,24 @@ export const cases: readonly LinuxCase[] = [
     run: [{ argv: [sed, "-i", "s/^/#/", "a", "missing", "b"] }],
   },
   {
-    name: "a failed write leaves only the original file",
+    name: "keep the original when it cannot move to the backup's place",
+    files: { note: "old\n", "note.bak/inside": "kept\n" },
+    run: ["-i.bak", "-iabsent/*"].map((option) => ({ argv: [sed, option, "s/old/new/", "note"] })),
+  },
+  {
+    name: "refuse to follow a broken link or a loop",
+    files: { broken: { link: "absent" }, loop: { link: "loop" } },
+    run: ["broken", "loop"].map((name) => ({
+      argv: [sed, "--follow-symlinks", "-i", "s/old/new/", name],
+    })),
+  },
+  {
+    name: "quit in the first of two files",
+    files: pair,
+    run: [{ argv: [sed, "-i", "1q", "a", "b"] }],
+  },
+  {
+    name: "a failed w command leaves only the original file",
     files: { input: "a".repeat(16384) + "\n" },
     run: [{ argv: [sed, "-i.bak", "-e", "s/a/b/g", "-e", "w /dev/full", "input"] }],
   },

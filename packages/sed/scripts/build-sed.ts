@@ -77,7 +77,7 @@ function compile(source: string, config: ReturnType<typeof wasiBuildConfiguratio
       CC: config.linker,
       AR: join(config.sdk, "bin/llvm-ar"),
       RANLIB: join(config.sdk, "bin/llvm-ranlib"),
-      CFLAGS: target.concat("-O3", config.cFlags, maps).join(" "),
+      CFLAGS: target.concat("-O2", config.cFlags, maps).join(" "),
       LDFLAGS: target
         .concat(config.cLinkFlags, `-Wl,--max-memory=${PROGRAM_MAX_MEMORY_BYTES}`)
         .join(" "),
