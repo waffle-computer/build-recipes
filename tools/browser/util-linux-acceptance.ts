@@ -2,7 +2,7 @@ import type { Runtime } from "@waffle-os/runtime"
 import sources from "../../packages/util-linux/sources.lock.json" with { type: "json" }
 import { cases } from "../../packages/util-linux/tests/linux-cases.ts"
 import recording from "../../packages/util-linux/tests/linux-recording.json" with { type: "json" }
-import { linuxAcceptance, type LinuxRecording } from "../acceptance/linux-cases.ts"
+import { linuxAcceptance } from "../acceptance/linux-cases.ts"
 import {
   assert,
   commandRequest,
@@ -147,12 +147,7 @@ async function runPipes(session: FamilyAcceptanceSession): Promise<void> {
 }
 
 export const utilLinuxAcceptanceCases: readonly FamilyAcceptanceCase[] = [
-  linuxAcceptance(
-    FAMILY.UTIL_LINUX,
-    cases,
-    recording as unknown as LinuxRecording,
-    sources.upstream.archive.sha256,
-  ),
+  linuxAcceptance(FAMILY.UTIL_LINUX, cases, recording, sources.upstream.archive.sha256),
   {
     name: "column fits the width of its terminal",
     family: FAMILY.UTIL_LINUX,
