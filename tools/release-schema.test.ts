@@ -291,12 +291,19 @@ function makeFullCatalogFixture() {
 }
 
 describe("waffle-program-release/6 schema", () => {
-  test("validates the exact 17-family 51-program catalog including distinct rg and rg-threads", () => {
+  test("validates the complete catalog including distinct rg and rg-threads", () => {
     const raw = JSON.stringify(makeFullCatalogFixture())
     const catalog = parseReleaseCatalogJson(raw, { requireFullSet: true })
     const totalPrograms = catalog.families.reduce((sum, family) => sum + family.programs.length, 0)
     expect(catalog.families.length).toBe(17)
     expect(totalPrograms).toBe(CANONICAL_PROGRAM_COUNT)
+    const diffutils = catalog.families.find((family) => family.name === FAMILY.DIFFUTILS)
+    expect(diffutils?.programs.map((program) => program.id)).toEqual([
+      "cmp",
+      "diff",
+      "diff3",
+      "sdiff",
+    ])
     expect(catalog.sourceCommit).not.toBe(catalog.runtime.commit)
     const ripgrep = catalog.families.find((family) => family.name === "ripgrep")
     expect(ripgrep?.programs.map((program) => program.id)).toEqual(["rg", "rg-threads"])
