@@ -86,6 +86,7 @@ const FAMILY_UPSTREAM_NAMES = {
   [FAMILY.GIT_WASI]: "git",
   [FAMILY.GREP]: "freebsd-grep",
   [FAMILY.JQ]: "jq",
+  [FAMILY.PATCH]: FAMILY.PATCH,
   [FAMILY.PYTHON]: "cpython",
   [FAMILY.TAR]: "libarchive",
 } as const

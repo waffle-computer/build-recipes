@@ -18,6 +18,7 @@ export const stagedProgramFamilies = [
   FAMILY.HOSTCTL,
   FAMILY.INIT,
   FAMILY.JQ,
+  FAMILY.PATCH,
   FAMILY.PYTHON,
   FAMILY.RIPGREP,
   FAMILY.SED,
